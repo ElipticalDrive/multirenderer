@@ -13,7 +13,8 @@
 //! changes included. With the feature `skip_unchanged` not requested by the view the steady
 //! frame runs the inputs and the storage again; with writing whole (`Options::write_changed` off) the edit's
 //! frame uploads more; the images are the same either way. What is kept is of the cells now held:
-//! a storage lets go of those that left.
+//! a storage lets go of those that left. A component keeping what it makes on disk answers,
+//! given that back, as when it makes it anew.
 use mr_testing::unopened;
 use std::{collections::BTreeMap, hash::{DefaultHasher, Hash, Hasher}, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}};
 
@@ -833,4 +834,12 @@ fn a_node_holding_more_with_every_change_is_found() {
     let (wrong, [words, bytes]) = departed_held(&lib, "box_list", &Component { new, ..c }).expect("on the host");
     assert_eq!(words, 0.0, "it gives no words");
     assert_eq!(wrong.len(), 2, "after the walk and after the jump, {bytes} times the bytes: {wrong:#?}");
+}
+
+/// Every component given back what it kept on disk answers as when it makes that anew.
+#[test]
+fn a_component_given_back_what_it_kept_answers_as_made_anew() {
+    let lib = mr_parts::library();
+    let wrong: Vec<String> = lib.made().parts.iter().filter_map(|p| check::given_back(&lib, p.name, &p.component).err()).collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

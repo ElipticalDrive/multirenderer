@@ -295,6 +295,9 @@ fn port(p: &Port, name: String) -> PortAbout {
     if let Some(input) = p.starts_as {
         notes.push(format!("fed late or iterated, starts as this run's `{input}`"));
     }
+    if let Some(output) = p.kept_as {
+        notes.push(format!("given back what `{output}` was kept as on disk, by the system: no edge enters it"));
+    }
     if p.list {
         notes.push(format!("a list: each edge enters a member of its own (`{0}.0`, `{0}.1`)", p.name));
     }

@@ -1305,6 +1305,28 @@ pub fn state_reads(lib: &Library, c: &Component) -> Result<crate::known::StateRe
     crate::known::undeclared_state_reads(lib, c, &[inputs], &seen)
 }
 
+/// Whether component `name` (`c`) answers, given back what it kept on disk
+/// ([`Port::kept_as`](fn@crate::Port::kept_as)), as when it makes that anew: how many of its values were
+/// compared ([`crate::known::given_back`]), on its known answers' inputs, else on those of a
+/// reference of its type, by the inputs' names; none where it keeps nothing.
+pub fn given_back(lib: &Library, name: &str, c: &Component) -> Result<usize, String> {
+    if c.inputs.iter().all(|p| p.kept_as.is_none()) {
+        return Ok(0);
+    }
+    let made = lib.made();
+    let mut frames = crate::known::known_reads(c);
+    for r in references_in(&made, c) {
+        let r = decl(lib, r).expect("listed");
+        if !frames.is_empty() {
+            break;
+        }
+        let at: Vec<Option<usize>> = c.inputs.iter().map(|p| r.inputs.iter().position(|q| q.name == p.name && q.typed() == p.typed())).collect();
+        let of = |mut given: Vec<Option<Value>>| at.iter().map(|k| given.get_mut((*k)?)?.take()).collect();
+        frames = crate::known::known_reads(&r).into_iter().map(of).collect();
+    }
+    crate::known::given_back(lib, c, &frames, &|port, v| probed(&made, port, v)).map_err(|why| format!("component `{name}`: {why}"))
+}
+
 /// Every component of the library with what the check of undeclared state reads made of it
 /// ([`state_reads`]): `Err` where it writes its state and reads it without declaring it.
 pub fn undeclared_state_reads(lib: &Library) -> Vec<(&'static str, Result<crate::known::StateReads, String>)> {
@@ -2071,8 +2093,9 @@ fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Com
     let same = same_data(lib, c);
     let mut before = before(lib, c);
     let group = |i: usize| same.iter().position(|g| g.contains(&i));
-    // An input an iterated edge feeds is fed by nothing else, a list by its members.
-    let closed = |i: &usize| c.inputs[*i].list || ci.iter().any(|p| p.1 == *i);
+    // An input an iterated edge feeds is fed by nothing else, a list by its members, and what is
+    // kept on disk is given back by the system ([`given_back`]).
+    let closed = |i: &usize| c.inputs[*i].list || c.inputs[*i].kept_as.is_some() || ci.iter().any(|p| p.1 == *i);
     before.retain(|(then, now)| !closed(then) && !closed(now));
     // What feeds input `i` by its ways `ways` (each with whether it is a case of its own), or by the
     // value another input had the run before; the reference's port is none where it lacks it

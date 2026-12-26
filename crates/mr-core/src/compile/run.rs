@@ -171,6 +171,7 @@ impl Program {
         crate::tally::time("run", None, || {
             self.parts.clear();
             self.part("feed the producers", Program::feed_producers);
+            self.part("read what is kept on disk", Program::read_kept);
             let out = self.contained(|p| {
                 p.run();
                 p.part("give to the producers", Program::give);
@@ -179,6 +180,7 @@ impl Program {
                 let out = p.part("read the outputs back", |p| outputs.into_iter().map(|(name, slot)| of(p, name, slot)).collect());
                 p.changes_received();
                 p.label_outputs();
+                p.part("keep on disk", Program::keep);
                 out
             })?;
             if self.options.deterministic && !self.producers.is_empty() {
@@ -215,7 +217,7 @@ impl Program {
     /// not run) and no run of its writer wrote it since they were read; else read now into the
     /// slot's scratch memory and copied once into the shared words: into the memory of the words
     /// read last if nothing outside holds them and they are as long, else into new memory.
-    fn output_words(&mut self, slot: usize) -> Arc<[u32]> {
+    pub(super) fn output_words(&mut self, slot: usize) -> Arc<[u32]> {
         let (writes, run) = (self.unwritten(slot), self.counted.runs_begun);
         let last = self.read.remove(&slot);
         if let Some((w, f, words)) = &last && (*f == run || Some(*w) == writes) {

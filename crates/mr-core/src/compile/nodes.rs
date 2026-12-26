@@ -138,6 +138,16 @@ impl Making<'_> {
         self.nodes.len() - 1
     }
 
+    /// The engine where the system's own nodes run: a native API on the host.
+    pub(super) fn host(&mut self) -> Result<Vec<usize>, Invalid> {
+        let devices = Devices::of(self.lib);
+        let native = |d: usize| devices.slots[d].apis.iter().copied().find(|&a| self.lib.apis()[a].1.facts.native);
+        match devices.host.and_then(|d| Some((d, native(d)?))) {
+            Some((device, api)) => Ok(vec![self.engine(&devices, device, api)?]),
+            None => Ok(vec![]),
+        }
+    }
+
     /// Binds every input bound to slot `from` to `to` instead; returns their nodes, one per
     /// input.
     pub(super) fn rebind(&mut self, from: usize, to: Option<usize>) -> Vec<usize> {
@@ -514,7 +524,7 @@ pub(crate) fn check_declaration(c: &crate::Component, lib: &Library) -> Result<(
     if let Some(k) = c.knobs.iter().find(|k| crate::model::NODE_KNOBS.iter().any(|d| d.name == k.name)) {
         return Err(format!("it declares a knob `{}`, which the system itself gives a node", k.name));
     }
-    if let Some(why) = crate::lists::misfit(c) {
+    if let Some(why) = crate::lists::misfit(c).or_else(|| super::kept_data::misfit(c)) {
         return Err(why);
     }
     for (p, port) in c.outputs.iter().enumerate() {

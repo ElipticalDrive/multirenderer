@@ -8,7 +8,7 @@ use crate::{Invalid, Library, backend::{ApiFacts, Backend}, model::{Combine, Dom
 /// can run on it.
 pub(super) struct DeviceSlot {
     pub(super) name: &'static str,
-    apis: Vec<usize>,
+    pub(super) apis: Vec<usize>,
 }
 
 /// The run's device configuration: every device slot some API of the library reaches on this

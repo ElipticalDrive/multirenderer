@@ -98,6 +98,7 @@ mod failure;
 mod fuse;
 mod handed;
 mod keep;
+mod kept_data;
 mod labels;
 mod late;
 mod native;
@@ -120,6 +121,8 @@ mod take_over;
 mod unchanged;
 mod batch;
 mod values;
+#[cfg(test)]
+mod kept_data_tests;
 #[cfg(test)]
 mod labels_tests;
 #[cfg(test)]
@@ -474,6 +477,8 @@ pub struct Program {
     known: Known,
     /// The labels of its values, where any are asked for ([`labels`]).
     labels: Labels,
+    /// What its nodes keep on disk and are given back ([`kept_data`]).
+    keeping: Vec<kept_data::Keeping>,
     /// What the caller set and asked for.
     caller: CallerSet,
     /// What is counted across the programs compiled from it.

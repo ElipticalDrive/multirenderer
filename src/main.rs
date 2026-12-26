@@ -1144,7 +1144,9 @@ fn main() -> ExitCode {
     if args.first().is_none_or(|c| c != "worker") {
         mr_parts::warned(&mr_parts::library(), &mr_parts::worlds()).iter().for_each(|w| eprintln!("warning: {w}"));
     }
-    match run(&args) {
+    let ran = run(&args);
+    mr_core::on_disk::written();
+    match ran {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{e}");

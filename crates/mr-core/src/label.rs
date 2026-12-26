@@ -7,7 +7,9 @@
 //! node's output is labelled by the code of its maker ([`crate::far::Code`]), what the maker is made
 //! with (its knobs, the features it does without, the parts its values hold), and the labels of the inputs
 //! it reads, the empty value of an input nothing came for among them. Two values of one label hold
-//! the same; two holding the same may have two labels (a world edited and edited back).
+//! the same; two holding the same may have two labels (a world edited and edited back). What was
+//! kept of the very value and given back ([`crate::Port::kept_as`](fn@crate::Port::kept_as)) is that value, and no
+//! input of the label; what another component kept is, so a value made from it says so.
 //!
 //! What depends on more than that has no label, and why is said: a value over a late edge or made
 //! on a cycle, a state going on from itself by anything but changes, what one run alone received of
@@ -141,6 +143,8 @@ pub(crate) struct Made {
     /// Per input node of changes it is made of, when that was last given whole
     /// ([`crate::Program::restarted`]), by a number growing with each (0: never but at the start).
     pub(crate) whole: Arc<BTreeMap<String, u64>>,
+    /// Whether anything but empty changes, and what arrived of nothing, is in it.
+    pub(crate) any: bool,
 }
 
 impl Labelled {
@@ -162,8 +166,8 @@ impl Labelled {
     }
 }
 
-/// The nodes and input nodes of a structure whose values are labelled: those stating so and all
-/// they are made of. None where no node does.
+/// The nodes and input nodes of a structure whose values are labelled: those stating so, those
+/// keeping what they make on disk, and all they are made of. None where no node does.
 #[derive(Debug, Default)]
 pub(crate) struct Asking {
     nodes: HashSet<String>,
@@ -179,6 +183,8 @@ struct Start {
     opened: bool,
     /// The digest of its value as the structure gives it.
     given: Label,
+    /// That value is empty.
+    empty: bool,
     /// The digest of its knobs, which act on whatever enters.
     knobs: Label,
 }
@@ -201,7 +207,7 @@ impl Entered {
 impl Asking {
     /// Of `structure`, its input nodes `inputs` nodes of it, `component` declaring each node.
     pub(crate) fn of(structure: &BuiltStructure, inputs: &[Input], component: impl Fn(&NodeSpec) -> Option<Component>) -> Asking {
-        let asks = |n: &&NodeSpec| component(n).is_some_and(|c| c.outputs.iter().any(|o| o.labelled));
+        let asks = |n: &&NodeSpec| component(n).is_some_and(|c| c.outputs.iter().any(|o| o.labelled) || c.inputs.iter().any(|i| i.kept_as.is_some()));
         let mut todo: Vec<&str> = structure.nodes.iter().filter(asks).map(|n| n.id.as_str()).collect();
         let mut nodes = HashSet::new();
         while let Some(id) = todo.pop() {
@@ -213,6 +219,7 @@ impl Asking {
             changes: i.port().changes.is_some(),
             opened: i.opened().is_some(),
             given: value(i.element(), i.given().map_or(&[], |w| w)),
+            empty: i.given().is_none_or(|w| w.is_empty()),
             knobs: i.knob_values().into_iter().fold(Digest::of("knobs"), Digest::bits).end(),
         };
         let asked = inputs.iter().filter(|i| nodes.contains(&i.node)).map(|i| (i.node.clone(), start(i))).collect();
@@ -296,7 +303,8 @@ impl Asking {
         let label = Digest::of("input").label(of).label(start.knobs).named(fields).end();
         let whole = start.changes.then(|| (name.to_string(), entered.whole)).into_iter().collect();
         let by = if start.changes { Digest::of("changes").label(start.knobs).end() } else { label };
-        Labelled::As(Made { label, by: Some(by), whole: Arc::new(whole) })
+        let any = !start.changes || !start.empty || of != start.given;
+        Labelled::As(Made { label, by: Some(by), whole: Arc::new(whole), any })
     }
 
     /// The label of input node `name` as it starts.

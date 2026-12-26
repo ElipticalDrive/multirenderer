@@ -830,6 +830,7 @@ fn serving(
     let again = builder.clone();
     let make = move |source: &str| make(source, structure.as_ref(), &again);
     answer(stream, Asker::OtherProcess, (&built, Some(builder)), source, make, |_, _, _| None);
+    crate::on_disk::written();
     Ok(())
 }
 

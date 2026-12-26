@@ -54,6 +54,9 @@ pub struct Port {
     /// before, over a late edge or an iterated one ([`Port::starts_as`](fn@Port::starts_as));
     /// none: over a late edge the empty value of its type, and no iterated edge feeds it.
     pub starts_as: Option<&'static str>,
+    /// For an input: the output (by name) of its node that the system keeps on disk and gives back
+    /// here ([`Port::kept_as`](fn@Port::kept_as)); no edge enters it.
+    pub kept_as: Option<&'static str>,
     /// For an input: whether it is a list ([`Port::list`](fn@Port::list)).
     pub list: bool,
     /// Regions of its type's values ([`Region`]): on an input, the node accepts only values
@@ -276,6 +279,7 @@ impl Port {
             spare: false,
             asynchronous: false,
             starts_as: None,
+            kept_as: None,
             list: false,
             within: vec![],
             type_fns: vec![],
@@ -673,6 +677,21 @@ impl Port {
     /// may name is checked ([`crate::meta::refused`]).
     pub fn starts_as(mut self, input: &'static str) -> Port {
         self.starts_as = Some(input);
+        self
+    }
+    /// An input given back what its node's output `output`, of the same type, was kept as on disk
+    /// ([`crate::on_disk`]), by the system and no edge: the value made of the very data the node
+    /// reads in this run, in the run it reads it. It stands for all that data, and what a node
+    /// holding state had taken in before: the node takes it in place of both, and answers from then
+    /// on as if it had made it anew ([`crate::check::given_back`] shows one that does not).
+    ///
+    /// It is empty where nothing was kept, and once the data was taken in: a node folding changes
+    /// into its state has it in the run its state begins with, any other as long as its data
+    /// stands. The part of the structure the node is in waits for the disk, so the caller's part,
+    /// which waits for nothing, refuses such a node. The input is optional, and its type has a
+    /// stored form.
+    pub fn kept_as(mut self, output: &'static str) -> Port {
+        self.kept_as = Some(output);
         self
     }
     /// An input taking several edges, each a member of its own (`PORT.0`, `PORT.1`, ...) with its

@@ -11,13 +11,14 @@
 //! component that made it, the extent and the length, and a digest of all that and the data,
 //! checked on reading. A label not found is only nothing kept. A damaged file is a failure naming
 //! the file and its maker: nothing is made anew silently in its place, and clearing the data mends
-//! it. What cannot be written is a warning, never the failure of a program.
+//! it. What cannot be written is a warning, never the failure of a program. It is written in the
+//! background ([`write_later`]), one file at a time; a process about to end waits for it ([`written`]).
 
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, atomic::{AtomicU64, Ordering}};
 use std::time::SystemTime;
 
 /// Whether something keeps files on disk, to load them again. An API that does keeps its builds
@@ -369,7 +370,7 @@ impl Data {
         let mut bytes = vec![];
         match opened(&path).and_then(|mut f| f.read_to_end(&mut bytes)) {
             Ok(_) => {}
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) if [ErrorKind::NotFound, ErrorKind::NotADirectory].contains(&e.kind()) => return Ok(None),
             Err(e) => return Err(format!("{}: {e}", path.display())),
         };
         let maker = maker_in(&bytes).map_or("a component its header no longer names".into(), |m| format!("`{m}`"));
@@ -378,6 +379,16 @@ impl Data {
         })?;
         touch(&path);
         Ok(Some(value))
+    }
+
+    /// The labels beginning with `beginning` something is kept under, each with the component that
+    /// made it, in the order of the labels.
+    pub fn under(&self, beginning: &str) -> Vec<(String, String)> {
+        let named = |p: &PathBuf| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(beginning));
+        let ours = within(&self.files.at).into_iter().filter(|p| named(p) && p.extension().is_some_and(|x| x == self.files.ending));
+        let mut all: Vec<_> = ours.filter_map(|p| Some((self.files.key(&p), maker_of(&p)?))).collect();
+        all.sort();
+        all
     }
 
     /// Keeps under `label` what the component `maker` made, of `extent` with the stored form
@@ -422,6 +433,101 @@ impl Data {
         });
         drop(file);
         placed
+    }
+}
+
+/// What a node made, to be written as the user's data ([`write_later`]).
+pub(crate) struct Later {
+    /// The label it is kept under, and the component that made it.
+    pub(crate) file: String,
+    pub(crate) maker: String,
+    pub(crate) extent: Vec<u32>,
+    pub(crate) words: Arc<[u32]>,
+    /// The labels of what it takes the place of: removed once it is written.
+    pub(crate) instead: Vec<String>,
+}
+
+/// Which node of which program made a value.
+type By = (u64, String);
+
+/// What waits to be written, the oldest first, and whether a thread is writing.
+#[derive(Default)]
+struct Waiting {
+    values: Vec<(By, Later)>,
+    writing: bool,
+}
+
+static WAITING: Mutex<Waiting> = Mutex::new(Waiting { values: vec![], writing: false });
+/// Told when nothing waits and nothing is written any more.
+static WRITTEN: Condvar = Condvar::new();
+
+fn waiting() -> MutexGuard<'static, Waiting> {
+    WAITING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// `later`, made by `by`, is written in the background, after what waits: one value at a time, one
+/// that still waits replaced by a newer of the same node. What cannot be written is a warning.
+pub(crate) fn write_later(by: By, mut later: Later) {
+    let mut all = waiting();
+    if let Some((_, before)) = all.values.iter_mut().find(|v| v.0 == by) {
+        later.instead.append(&mut before.instead);
+        *before = later;
+    } else {
+        all.values.push((by, later));
+    }
+    if all.writing {
+        return;
+    }
+    let started = std::thread::Builder::new().name("keeping data".into()).spawn(write_all);
+    match started {
+        Ok(_) => all.writing = true,
+        Err(e) => {
+            all.values.clear();
+            eprintln!("warning: what nodes made is not kept on disk: no thread to write it: {e}");
+        }
+    }
+}
+
+/// Writes what waits until nothing does.
+fn write_all() {
+    /// Whatever ends the writing, nothing waits for it.
+    struct Over;
+    impl Drop for Over {
+        fn drop(&mut self) {
+            waiting().writing = false;
+            WRITTEN.notify_all();
+        }
+    }
+    let mut over = None;
+    loop {
+        let mut all = waiting();
+        if all.values.is_empty() {
+            // Within the lock: what comes after starts another thread.
+            all.writing = false;
+            std::mem::forget(over.take());
+            WRITTEN.notify_all();
+            return;
+        }
+        over.get_or_insert(Over);
+        let (_, Later { file, maker, extent, words, instead }) = all.values.remove(0);
+        drop(all);
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let wrote = Data::of_user().map_err(|e| format!("warning: what `{maker}` made is not kept on disk: {e}")).and_then(|data| {
+            data.write(&file, &maker, &extent, &bytes)?;
+            instead.iter().filter(|i| **i != file).for_each(|i| _ = data.remove(i));
+            Ok(())
+        });
+        if let Err(why) = wrote {
+            eprintln!("{why}");
+        }
+    }
+}
+
+/// Waits until all that was given to be kept on disk is written.
+pub fn written() {
+    let mut all = waiting();
+    while all.writing {
+        all = WRITTEN.wait(all).unwrap_or_else(|e| e.into_inner());
     }
 }
 
@@ -486,12 +592,16 @@ fn maker_in(bytes: &[u8]) -> Option<String> {
     Some(line.strip_prefix("maker ")?.strip_suffix('\n')?.to_string())
 }
 
+/// The maker the header of the file at `path` names, if it can be read there.
+fn maker_of(path: &Path) -> Option<String> {
+    let mut head = vec![];
+    opened(path).and_then(|f| f.take(HEADER).read_to_end(&mut head)).ok()?;
+    maker_in(&head)
+}
+
 /// What the listing says the data at `path` is of.
 fn described(path: &Path) -> String {
-    let mut head = vec![];
-    let read = opened(path).and_then(|f| f.take(HEADER).read_to_end(&mut head));
-    let maker = read.ok().and_then(|_| maker_in(&head));
-    maker.map_or("not recorded".into(), |m| format!("made by `{m}`"))
+    maker_of(path).map_or("not recorded".into(), |m| format!("made by `{m}`"))
 }
 
 /// The value the file `bytes` of `label` holds, or what is wrong with the file.

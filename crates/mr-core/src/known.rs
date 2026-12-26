@@ -444,6 +444,73 @@ pub fn undeclared_state_reads(lib: &crate::Library, c: &Component, reads: &[Vec<
     Ok(StateReads::Compared { runs })
 }
 
+/// Whether a node of `c`, given back the value it kept of an output ([`crate::Port::kept_as`](fn@crate::Port::kept_as)), answers as the
+/// one that made it anew: on the frames `frames` (values of its declared inputs), a value kept as
+/// each ended, one node goes on from the frames before, and another begins with that frame, given
+/// the value beside it as it comes back from its stored form. Every output of that frame and those
+/// after is compared, word for word: the stored ones, and the open ones as `seen` sees them. How
+/// many were; an error where they differ, or where nothing could be compared.
+pub fn given_back(lib: &crate::Library, c: &Component, frames: &[Vec<Option<Value>>], seen: Seen) -> Result<usize, String> {
+    let sets: Vec<Vec<Option<&Value>>> = frames.iter().map(|r| r.iter().map(Option::as_ref).collect()).collect();
+    let (c, knobs) = &whole_made(&listed(c, &sets));
+    let native = |f: &usize| c.functions[*f].apis.iter().any(|a| lib.apis().iter().any(|(n, d)| n == a && d.facts.native));
+    let mut order: Vec<usize> = (0..c.functions.len()).filter(native).collect();
+    order.sort_by_key(|&f| !c.functions[f].writes_state());
+    let node = || catch_unwind(AssertUnwindSafe(|| (c.new)(knobs))).map_err(|p| format!("making the node panicked: {}", said(&p)));
+    let words = |outputs: &[Option<Value>], p: usize| {
+        let v = outputs[p].as_ref()?;
+        match c.outputs[p].stored {
+            Some(s) => Some((s.upload)(v)),
+            None => catch_unwind(AssertUnwindSafe(|| seen(&c.outputs[p], v))).ok().flatten(),
+        }
+    };
+    let run = |node: &mut dyn crate::DynNode, k: usize, given: Option<(usize, &Value)>| {
+        let mut inputs = spread(c, knobs, &sets[k])?;
+        // The empty value where nothing is given back, as the system gives it.
+        let none = |p: &crate::Port| p.kept_as.and(p.stored).map(|s| (s.download)(&[], None, s.held));
+        let empty: Vec<Option<Value>> = c.inputs.iter().map(none).collect();
+        empty.iter().enumerate().filter(|(_, e)| e.is_some()).for_each(|(i, e)| inputs[i] = e.as_ref());
+        given.into_iter().for_each(|(i, v)| inputs[i] = Some(v));
+        call_all((c, knobs), node, &order, &inputs)
+    };
+    let mut compared = 0;
+    for (i, port) in c.inputs.iter().enumerate() {
+        let Some(p) = port.kept_as.and_then(|o| c.outputs.iter().position(|q| q.name == o)) else { continue };
+        for k in 0..sets.len() {
+            let mut anew = node()?;
+            for before in 0..k {
+                run(&mut *anew, before, None)?;
+            }
+            let mut ours = run(&mut *anew, k, None)?;
+            let Some(kept) = words(&ours, p).filter(|w| !w.is_empty()) else { continue };
+            let stored = c.outputs[p].stored.expect("kept: stored");
+            let value = (stored.download)(&kept, None, stored.held);
+            let mut back = node()?;
+            let mut theirs = run(&mut *back, k, Some((i, &value)))?;
+            for at in k..sets.len() {
+                if at > k {
+                    (ours, theirs) = (run(&mut *anew, at, None)?, run(&mut *back, at, None)?);
+                }
+                for o in 0..c.outputs.len() {
+                    let (a, b) = (words(&ours, o), words(&theirs, o));
+                    if a != b {
+                        let when = if at == k { "in that run".into() } else { format!("{} run(s) later", at - k) };
+                        return Err(format!(
+                            "given back what `{}` was kept as after frame {k}, `{}` is another {when} than where it is made anew: `{}` stands for all it is made of, and the node takes the whole of it in",
+                            c.outputs[p].name, c.outputs[o].name, port.name
+                        ));
+                    }
+                    compared += usize::from(a.is_some());
+                }
+            }
+        }
+    }
+    match compared {
+        0 => Err("nothing it gives, given back what it kept, could be compared with what it makes anew: give it, or a reference of its type, known answers".into()),
+        n => Ok(n),
+    }
+}
+
 /// Runs every known answer of `c`: how many passed, or why it is not trusted (it has none, one
 /// failed or expects nothing, or two have one name and settings).
 pub fn trust(c: &Component) -> Result<usize, String> {

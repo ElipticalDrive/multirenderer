@@ -100,6 +100,14 @@ fn bind_edge(
     };
     let (out, inp) = (&m.nodes[from.0].decl.outputs[from.1], &m.nodes[to.0].decl.inputs[to.1]);
     let slot = m.nodes[from.0].slots[from.1];
+    if let Some(output) = inp.kept_as {
+        errors.push(invalid(&at, format!(
+            "`{}` is given back what `{}.{output}` was kept as on disk, by the system alone: leave it unconnected",
+            edge.to, edge.to.node
+        )));
+        edges.refused.insert(to);
+        return None;
+    }
     if out.ty != inp.ty {
         let (carries, takes) = (out.category_name(), inp.category_name());
         let why = crate::split::whole_or_piece(out, inp).unwrap_or_default();

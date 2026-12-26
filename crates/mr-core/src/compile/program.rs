@@ -398,6 +398,7 @@ impl Program {
         let planned = refused.of(plan_nodes(&split.callers, lib, given));
         let gives: Vec<asynchronous::Gift> = split.gives.iter().flat_map(|g| g.gifts()).cloned().collect();
         let caller = (lines.scheduler(), &requests, &gives[..], Some(computes.as_deref()));
+        refused.add(super::kept_data::in_the_callers(&split.callers, lib, given_structure));
         let callers = Program::checked(&split.callers, lib, options, given, &engines, &planned, caller);
         let make_callers = callers.map_err(|e| refused.add(e));
         if to != To::JudgeDiverted {
@@ -606,6 +607,8 @@ impl Program {
         let given = Given { arrivals, gates, inputs };
         let (mut m, mut errors) = make_nodes(structure, lib, given, reuse, planned);
         let mut edges = bind_edges(&mut m, structure, arrivals, &mut errors);
+        // The caller's part waits for no disk: refused there ([`super::kept_data::in_the_callers`]).
+        let mut keeping = if callers { vec![] } else { super::kept_data::bind(&mut m, &mut errors) };
         let MadeAgain { arriving, over_gates, shadow } = made_again(&mut m, given, &mut edges.late, &mut errors);
         let OverGates { all: over_gates, own: crossed_own, root: crossed_root, lost } = over_gates;
         let far_open = far_open(&m, given, &arriving);
@@ -685,6 +688,9 @@ impl Program {
         // on are made over, and what is watched.
         let mut handed = Taken::default().and(rounds.iter().flat_map(|r| &r.fed).map(|f| f.slot));
         over_gates.iter().for_each(|c| handed.open(&plan, &c.closure, &c.values));
+        handed.slots.extend(keeping.iter().map(|k| plan.nodes[k.node].slots[k.output]));
+        // One made of what another gives back is read after it.
+        keeping.sort_by_key(|k| full.iter().position(|c| c.0 == k.node));
         let far = far_open.iter().flat_map(|o| &o.gifts).map(|g| &g.1);
         gifts.iter().chain(hands.iter().map(|h| &h.1)).chain(far).for_each(|g| handed.gift(&plan, g));
         let kept = handed.and(watched.iter().map(|w| w.1));
@@ -890,6 +896,7 @@ impl Program {
                 gives: None,
                 known,
                 labels: super::Labels::default(),
+                keeping,
                 caller: CallerSet::default(),
                 counted: Counted { build_costs, ..Counted::default() },
                 lib: lib.clone(),

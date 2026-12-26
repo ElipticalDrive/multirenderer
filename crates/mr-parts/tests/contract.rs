@@ -217,6 +217,11 @@ const COMPONENT: Kind = Kind {
             when: Listed, by: "mr_core::meta::start_misfit", ask: refused, said: "starts as `absent`, which is no other input of its type",
             planted: || passing(|c| c.inputs[0].starts_as = Some("absent")),
         }),
+        says("an input given back what an output was kept as on disk names one of its type", Author, Refusal {
+            when: Listed, by: "mr_core::compile::nodes::check_declaration", ask: refused, said: "given back what `absent` was kept as on disk, which is no output of it",
+            planted: || passing(|c| c.inputs[0].kept_as = Some("absent")),
+        }),
+        says("given back what it kept on disk it answers as when it makes that anew", Author, Test("kept::a_component_given_back_what_it_kept_answers_as_made_anew")),
         says("an output made to come nearer to an input's truth names one of its type", Author, Refusal {
             when: Listed, by: "mr_core::meta::towards_misfit", ask: refused, said: "comes nearer to the truth of `absent`, which is no input of its type",
             planted: || passing(|c| c.outputs[0].towards = Some("absent")),

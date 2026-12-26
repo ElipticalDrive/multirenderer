@@ -271,6 +271,8 @@ fn draw(lib: &Library, seed: u64, nodes: usize, attempt: u64, from: Option<usize
         }
         for (i, input) in c.inputs.iter().enumerate().filter(|(_, p)| !p.list) {
             let bind = match input.need {
+                // The system's to give.
+                _ if input.kept_as.is_some() => false,
                 _ if crate::lists::member(input.name).is_some_and(|m| m.1 > 0) => rng.one_in(2),
                 Need::Always => true,
                 Need::Optional => rng.one_in(2),

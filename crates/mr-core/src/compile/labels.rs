@@ -40,6 +40,35 @@ pub(crate) struct Labels {
     made: HashMap<(usize, usize), Labelled>,
     /// Those of the outputs stating they are labelled, as of the last run.
     last: Vec<OutputLabel>,
+    /// Per node here keeping what it makes on disk, by id, how that stands
+    /// ([`super::kept_data`]).
+    pub(super) kept: HashMap<String, Kept>,
+    /// By what the values its nodes keep are told from another program's as they wait to be written.
+    pub(super) writer: Option<u64>,
+}
+
+/// What a node keeps of what it makes on disk stands so.
+#[derive(Default)]
+pub(super) struct Kept {
+    /// The label of what it made in the last run that made anything.
+    pub(super) looked: Option<Label>,
+    /// The label of what was read or given to be written last.
+    pub(super) at: Option<Label>,
+    /// What it began from, where another component made that: by its file's name.
+    pub(super) from: Option<Label>,
+    /// The file it was given to be written to last, but for the one of the data it began with.
+    pub(super) later: Option<String>,
+}
+
+/// What an output is made by and of ([`Program::making`]).
+pub(super) struct MadeOf {
+    /// The digest of its maker and what that is made with, and of its maker's code alone.
+    by: Label,
+    pub(super) code: Label,
+    /// It is made of state folded from changes.
+    pub(super) folds: bool,
+    /// Per input read, its name and label.
+    pub(super) reads: Vec<(&'static str, Labelled)>,
 }
 
 impl Labels {
@@ -51,8 +80,8 @@ impl Labels {
 
     /// Goes on knowing what `old`, whose program its own takes over from, did.
     pub(super) fn go_on(&mut self, old: Labels) {
-        let Labels { entered, took, fresh, lacks, began, last, .. } = old;
-        *self = Labels { asking: self.asking.clone(), entered, took, fresh, lacks, began, last, ..Labels::default() };
+        let Labels { entered, took, fresh, lacks, began, last, kept, writer, .. } = old;
+        *self = Labels { asking: self.asking.clone(), entered, took, fresh, lacks, began, last, kept, writer, ..Labels::default() };
     }
 
     /// Told anew what is labelled, what entered so far, and the inputs its state is still to be
@@ -78,6 +107,14 @@ impl Labels {
     /// The state of node `id` started over.
     pub(super) fn begins(&mut self, id: &str) {
         self.began.remove(id);
+        self.kept.remove(id);
+    }
+
+    /// Node `id` begins this run from what another component kept, the file named `from`; none:
+    /// from none.
+    pub(super) fn begins_from(&mut self, id: &str, from: Option<Label>) {
+        self.kept.entry(id.into()).or_default().from = from;
+        self.made.clear();
     }
 
     /// This run's values are others than the last's; `took` arrived for it.
@@ -169,7 +206,7 @@ impl Program {
     }
 
     /// The label of output `p` of node `n` of this run, worked out once a run.
-    fn label_at(&mut self, n: usize, p: usize) -> Labelled {
+    pub(super) fn label_at(&mut self, n: usize, p: usize) -> Labelled {
         if let Some(l) = self.labels.made.get(&(n, p)) {
             return l.clone();
         }
@@ -205,10 +242,20 @@ impl Program {
         if self.rounds.iter().any(|r| r.body.iter().any(|c| c.0 == n)) {
             return Labelled::not(format!("`{}` is made in rounds, on a cycle", node.id));
         }
-        let made = match Making::of(&node.decl, p) {
-            Ok(made) => made,
-            Err(why) => return Labelled::not(format!("`{}` {why}", node.id)),
-        };
+        match self.making(n, p) {
+            Ok(MadeOf { by, reads, .. }) => {
+                let of: Vec<Labelled> = reads.into_iter().map(|(_, l)| l).collect();
+                joined(Digest::of("output").label(by), Digest::of("output").label(by), &of)
+            }
+            Err(why) => Labelled::Not(why),
+        }
+    }
+
+    /// What output `p` of node `n`, a component's, is made by and of in this run, or why that is
+    /// not known.
+    pub(super) fn making(&mut self, n: usize, p: usize) -> Result<MadeOf, Arc<str>> {
+        let node = &self.plan.nodes[n];
+        let made = Making::of(&node.decl, p).map_err(|why| format!("`{}` {why}", node.id))?;
         let (component, id) = (node.component.clone(), node.id.clone());
         let mut by = Digest::of("node").text(&component).text(node.decl.outputs[p].name);
         let knobs = &node.knobs;
@@ -224,22 +271,27 @@ impl Program {
         // Every input's, whatever the first says: each state on the way is looked at in each run.
         let bound: Vec<(usize, usize)> = bound.iter().filter_map(|&(i, _, slot)| Some((i, slot?))).collect();
         let of: Vec<(usize, Labelled)> = bound.into_iter().map(|(i, slot)| (i, self.label_of(slot))).collect();
-        let code = match code {
-            Ok(code) => code,
-            Err(why) => return Labelled::Not(why),
-        };
+        let code = code?;
         if made.folds {
             let began = self.labels.began.entry(id.clone()).or_default();
             for (i, l) in &of {
                 let Labelled::As(Made { by: Some(by), .. }) = l else { continue };
                 if began.entry(*i).or_insert(*by) != by {
-                    return Labelled::not(format!("the state of `{id}` began before what it is made of was made otherwise"));
+                    return Err(format!("the state of `{id}` began before what it is made of was made otherwise").into());
                 }
             }
         }
-        let by = by.label(code).end();
-        let of: Vec<Labelled> = of.into_iter().map(|(_, l)| l).collect();
-        joined(Digest::of("output").label(by), Digest::of("output").label(by), &of)
+        if let Some(from) = self.labels.kept.get(&id).and_then(|k| k.from) {
+            by = by.text("begun from").label(from);
+        }
+        let decl = &self.plan.nodes[n].decl;
+        let reads = of.into_iter().map(|(i, l)| (decl.inputs[i].name, l)).collect();
+        Ok(MadeOf { by: by.label(code).end(), code, folds: made.folds, reads })
+    }
+
+    /// The digest of the code of component `name`, worked out once.
+    pub(super) fn code_of(&mut self, name: &str) -> Result<Label, Arc<str>> {
+        self.labels.codes.entry(name.into()).or_insert_with_key(|c| code(&self.lib, c)).clone()
     }
 
     /// The label of output `p` of arriving node `n`: of changes, and where it holds the last value
@@ -256,7 +308,7 @@ impl Program {
             None if held && self.known.took(&node.id) => Labelled::Unasked,
             None => {
                 let label = Digest::of("nothing arrived").text(&port.category_name()).end();
-                Labelled::As(Made { label, by: None, whole: Arc::default() })
+                Labelled::As(Made { label, by: None, whole: Arc::default(), any: false })
             }
         }
     }
@@ -350,7 +402,7 @@ impl Program {
 /// The label of `label` and that of each of `of` in turn, made by `by` of what makes each; or the
 /// first there is none of, and why.
 fn joined(mut label: Digest, mut by: Digest, of: &[Labelled]) -> Labelled {
-    let (mut whole, mut came) = (std::collections::BTreeMap::new(), true);
+    let (mut whole, mut came, mut any) = (std::collections::BTreeMap::new(), true, of.is_empty());
     for l in of {
         let Labelled::As(made) = l else {
             return Labelled::not(l.said().err().unwrap_or_default());
@@ -361,12 +413,13 @@ fn joined(mut label: Digest, mut by: Digest, of: &[Labelled]) -> Labelled {
             None => by.text("nothing"),
         };
         came &= made.by.is_some();
+        any |= made.any;
         // The one given whole longest ago, where it comes by several ways.
         for (i, &given) in &*made.whole {
             whole.entry(i.clone()).and_modify(|w: &mut u64| *w = given.min(*w)).or_insert(given);
         }
     }
-    Labelled::As(Made { label: label.end(), by: came.then(|| by.end()), whole: Arc::new(whole) })
+    Labelled::As(Made { label: label.end(), by: came.then(|| by.end()), whole: Arc::new(whole), any })
 }
 
 /// What makes an output, by what its component declares.
@@ -402,6 +455,8 @@ impl Making {
         let mut reads: Vec<usize> = makes.iter().flat_map(|f| own(f)).collect();
         reads.sort_unstable();
         reads.dedup();
+        // What is given back of the value itself is that value, not what it is made of.
+        reads.retain(|&i| decl.inputs[i].kept_as.is_none());
         let goes_on = makes.iter().any(|f| f.reads.contains(&Read::State) && f.writes.contains(&Write::State));
         let changes = |i: &usize| decl.inputs[*i].changes.is_some();
         let (some, all) = (reads.iter().any(changes), reads.iter().all(changes));

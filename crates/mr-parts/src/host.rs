@@ -521,10 +521,10 @@ const FAILED: &str = "failed: ";
 /// The checks of the components `a`'s program defines, each as a component of the library is
 /// checked: the library takes it ([`meta::refusal`]), every feature it declares can be on
 /// ([`check::never_on`]), what is warned of its knobs is said ([`unstated`]), it declares the state it reads
-/// ([`check::state_reads`]), and, where some reference of its type judges it, its check against
+/// ([`check::state_reads`]), it answers alike given back what it kept on disk ([`check::given_back`]), and, where some reference of its type judges it, its check against
 /// that reference at every placement its code offers ([`check::check`], over `sampling`), each
 /// score judged by the loss the component states alone ([`guard::beyond_loss`]: one not reachable on
-/// this machine is no failure). One no reference judges meets the first three. The library's own
+/// this machine is no failure). One no reference judges meets the first four. The library's own
 /// components are not checked again, nor scores held against the records (the library's).
 pub fn checks(a: &Assembled, sampling: &Sampling) -> Checked {
     let (lib, mut out) = (&a.library, Checked::default());
@@ -542,6 +542,10 @@ pub fn checks(a: &Assembled, sampling: &Sampling) -> Checked {
             }
             Ok(StateReads::NotCovered(why)) => out.lines.push(format!("{name}: state reads not covered: {why}")),
             Ok(_) => {}
+        }
+        if let Err(why) = check::given_back(lib, name, &c) {
+            out.failures.push(why);
+            continue;
         }
         if !check::has_reference(lib, &c) {
             out.lines.push(format!("{name}: no reference of its type judges it: checked by its declaration alone"));

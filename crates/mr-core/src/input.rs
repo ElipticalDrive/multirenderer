@@ -457,6 +457,7 @@ fn opened_port(structure: &BuiltStructure, lib: &Library, name: &str) -> Result<
         need: Need::Always,
         asynchronous: false,
         starts_as: None,
+        kept_as: None,
         within: vec![],
         offers: vec![],
         uses: vec![],
