@@ -291,12 +291,26 @@ fn a_name_clicked_in_the_status_is_selected() {
 /// What the last frame ran, as it is marked beside the lines: each node the program places
 /// (all but the two finding light no view asks for) is listed with the most times one of its functions ran, as the status's functions give it;
 /// once nothing the spine reads changes, a frame runs some node not at all (listed with 0,
-/// marked as unchanged).
+/// marked as unchanged). The marks are of the program shown: the one made as the file was opened,
+/// before a world was chosen, asks for no feature and places no node of one, and it is shown until
+/// the program of what was chosen gives a frame.
 #[test]
 fn the_lines_are_marked_with_what_the_last_frame_ran() {
-    let mut e = editor("spine", &[]);
+    let mut e = Editor::launched(Launch::TestThread);
     let listed = |e: &Editor| open(e).session.status().map(|s| (cost::ran(open(e).doc.graph(), s), s.ran.clone()));
-    until_shown(&mut e, SIZE, "a frame ran", |e| listed(e).is_some_and(|(_, ran)| !ran.is_empty()));
+    let ran_some = |e: &Editor| e.compiled() && listed(e).is_some_and(|(_, ran)| !ran.is_empty());
+    // Paused, a program gives its first frame and stays at it.
+    make(&mut e, &["pause", &format!("open {}", common::source("spine"))]);
+    until_shown(&mut e, SIZE, "the first frame as opened", ran_some);
+    make(&mut e, &common::shipped_lines("spine").iter().map(String::as_str).collect::<Vec<_>>());
+    let (nodes, ran) = listed(&e).unwrap();
+    let of_features = ["arriving", "openness", "share"];
+    assert!(!ran.is_empty() && nodes.iter().all(|n| !of_features.contains(&n.0.as_str())), "{nodes:?}");
+    // Running, it follows what was chosen; made anew while paused, it stays at its first frame.
+    make(&mut e, &["run"]);
+    until_shown(&mut e, SIZE, "the program of the world chosen", |e| e.compiled());
+    make(&mut e, &["pause", "restart"]);
+    until_shown(&mut e, SIZE, "its first frame", ran_some);
     let (nodes, ran) = listed(&e).unwrap();
     // Read for the features bounces and occlusion alone: not there while neither is requested.
     let unasked = ["arriving", "openness"];
@@ -307,6 +321,7 @@ fn the_lines_are_marked_with_what_the_last_frame_ran() {
         let theirs = ran.iter().filter(|r| r.rsplit_once('.').unwrap().0 == id).count();
         assert!(*most <= theirs && (*most > 0) == (theirs > 0), "{id}: {most} of {ran:?}");
     }
+    make(&mut e, &["run"]);
     until_shown(&mut e, SIZE, "a node unchanged", |e| listed(e).is_some_and(|(nodes, _)| nodes.iter().any(|n| n.1 == 0)));
 }
 
