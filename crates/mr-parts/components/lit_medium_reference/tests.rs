@@ -1,6 +1,6 @@
 use super::*;
 use crate::edges::ray_query;
-use crate::edges::the_world::lighting::sky::{direct, Lights};
+use crate::edges::the_world::lighting::{lights::Light, sky::{direct, Lights}};
 use crate::image::Rgb;
 
 /// How far a ray meeting nothing is followed.
@@ -16,7 +16,7 @@ const LIGHTS: Lights = Lights { sky: [0.1, 0.2, 0.3], sides: [0.5, 0.25, 1.0, 0.
 fn in_the_open_the_closed_form() {
     let mut s = 5u64;
     let mut next = move || mr_seeded::next(&mut s);
-    let light = Light::direction([0.6, 0.8, 0.0], [0.75, 0.5, 0.25], 0.0);
+    let light = Light::direction([0.6, 0.8, 0.0], [0.75, 0.5, 0.25], 1.0, 0.0);
     let ls = [light];
     for i in 0..2000 {
         let f = (next() >> 8) as f64 / 16_777_216.0;
@@ -35,7 +35,7 @@ fn in_the_open_the_closed_form() {
         assert_eq!(c.map(f32::to_bits), surface.map(f32::to_bits));
         let got = through(&ray, 0.0, length, &m, steps, &ls, 0.0, |_, _| [1.0; 3]).of(*surface);
         for k in 0..3 {
-            let want = f64::from(c[k]) * (1.0 - all) + f64::from(light.strength[k]) * all;
+            let want = f64::from(c[k]) * (1.0 - all) + f64::from(light.strength()[k]) * all;
             assert!((f64::from(got[k]) - want).abs() < 2.0e-7, "{density} {steps}");
         }
     }
@@ -45,7 +45,7 @@ fn in_the_open_the_closed_form() {
 /// and gives the answers of that.
 #[test]
 fn each_feature_left_out_gives_its_answers() {
-    for (without, answers) in [("coloured_shadows", known::grey()), ("lighting", medium_stretches::known::unlit(3))] {
+    for (without, answers) in [("coloured_shadows", known::grey()), ("lighting", medium_stretches::known::unlit(4))] {
         let c = component();
         let new = c.new.clone();
         let c = Component { new: mr_core::node_maker(move |k| new(&mr_core::Knobs { without: vec![without], ..k.clone() })), ..c };

@@ -1,7 +1,7 @@
 //! The world's lighting, a part of the world ([`super`]) whose own parts are members: `sky`
 //! (the sky's colour and its light on a face by the side it faces, [`sky`]) and `lights` (a list of
-//! lights: points, directions and areas, [`lights`]) and `media` (a list of media: boxes of
-//! space filled with matter taking light away and scattering it, [`media`]).
+//! lights: points, directions, areas and ambient light, [`lights`]) and `media` (a list of media:
+//! boxes of space filled with matter taking light away and scattering it, [`media`]).
 pub mod lights;
 pub mod media;
 pub mod sky;
@@ -13,7 +13,7 @@ pub(crate) struct Lighting;
 
 const PARTS: &[TypePart] = &[
     TypePart { name: "sky", doc: "the sky's colour and its light on a face by the side it faces", needs: &[] },
-    TypePart { name: "lights", doc: "a list of lights: points, directions and areas", needs: &[] },
+    TypePart { name: "lights", doc: "a list of lights: points, directions, areas and ambient light", needs: &[] },
     TypePart { name: "media", doc: "a list of media: boxes of space filled with matter taking light away and scattering it", needs: &[] },
 ];
 
@@ -32,8 +32,8 @@ pub fn members() -> Port {
 }
 
 /// The lighting of a world stating `W` of its own, as its members' values: its sky
-/// ([`sky::feed`]), its lights, the sun of the world's day and what it states beside it
-/// ([`lights::feed`]), and its media ([`media::feed`]).
+/// ([`sky::feed`]), its lights, the sun of the world's day, its ambient light and what it states
+/// beside them ([`lights::feed`]), and its media ([`media::feed`]).
 pub fn member<W: super::Own>(path: &str) -> Option<crate::NewFeed> {
     let lights = |p: &str| crate::feed::leaf(p, lights::feed::<W>);
     let sky = |p: &str| crate::feed::leaf(p, sky::feed::<W>);

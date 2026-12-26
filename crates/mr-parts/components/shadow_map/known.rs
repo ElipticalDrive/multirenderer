@@ -43,7 +43,7 @@ pub fn answers() -> Vec<Known> {
         given(laid::of(&[on(1), on(3), Hit::<Full>::MISS])),
         given(View { w: 3, h: 1, ..View::EMPTY }),
         given(Arc::new(Rays(vec![down(1.0), down(3.0), down(5.0)])) as camera::Value),
-        given(Arc::new(vec![Light::direction([0.0, 1.0, 0.0], [1.0; 3], 0.0)]) as lights::Value),
+        given(Arc::new(vec![Light::direction([0.0, 1.0, 0.0], [1.0; 3], 1.0, 0.0)]) as lights::Value),
         given(Arc::new(ray_query::Kept(Slab)) as ray_query::Value),
     ];
     let expect = Expect::asked(|v: &Value| {

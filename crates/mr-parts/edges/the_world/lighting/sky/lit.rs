@@ -1,42 +1,43 @@
 //! The colour of a face under the lights, written once for the shaders to draw on, in Rust
-//! ([`face`], drawing on [`Lights::side`]) and the light on a face in WGSL ([`WGSL`],
-//! declared by a shader's lights port through [`port`]); the colour of a hit, a miss's sky or
-//! the lit surface each passed on by the shader, in Rust ([`colour`]) and WGSL
-//! ([`colour_wgsl!`]).
-use mr_core::Port;
-
-use mr_core::Vec3;
+//! ([`face`], drawing on [`Lights::side`], and on the list of lights for its ambient ones) and the
+//! light on a face in WGSL ([`WGSL`], declared by a shader's lights port through [`port`]); the
+//! colour of a hit, a miss's sky or the lit surface each passed on by the shader, in Rust
+//! ([`colour`]) and WGSL ([`colour_wgsl!`]).
+use mr_core::{Port, Vec3};
 
 use super::Lights;
+use crate::edges::the_world::lighting::lights::{self, Light};
 
-/// The colour `c` of a face of orientation `n` (asked only when lit) under the lights `lit`:
-/// lit, `c` times the light on the face's side; unlit (`None`), `c` as it is.
+/// The colour `c` of a face of orientation `n` (asked only when lit) under the sky's light `lit`
+/// and the ambient lights of `list` counting by `faintest` ([`lights::ambient`]): lit, `c` times
+/// the light on the face's side plus `c` times each ambient light's strength; unlit (`None`), `c`
+/// as it is.
 #[inline]
-pub fn face(c: Vec3, n: impl FnOnce() -> [f32; 3], lit: Option<Lights>) -> Vec3 {
+pub fn face(c: Vec3, n: impl FnOnce() -> [f32; 3], lit: Option<Lights>, list: &[Light], faintest: f32) -> Vec3 {
     match lit {
         Some(l) => {
             let side = l.side(n());
-            c.map(|c| c * side)
+            lights::ambient(c.map(|c| c * side), c, list, faintest)
         }
         None => c,
     }
 }
 
-/// The colour of a hit of `material` (0: a miss) under the lights `lit`: lit, `miss(sky)` on a
-/// miss and on a hit `then(c, lights)` of `c` the surface's colour `surface()` by [`face`]
-/// (orientation `n()`); unlit, black on a miss and `surface()` as it is; each bare (the system puts it in
-/// its form).
+/// The colour of a hit of `material` (0: a miss) under the lights `lit` and `list`: lit,
+/// `miss(sky)` on a miss and on a hit `then(c, lights)` of `c` the surface's colour `surface()` by
+/// [`face`] (orientation `n()`); unlit, black on a miss and `surface()` as it is; each bare (the
+/// system puts it in its form).
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub fn colour(
-    material: u16, lit: Option<Lights>,
+    material: u16, lit: Option<Lights>, list: &[Light], faintest: f32,
     miss: impl FnOnce(Vec3) -> Vec3, surface: impl FnOnce() -> Vec3,
     n: impl FnOnce() -> [f32; 3], then: impl FnOnce(Vec3, &Lights) -> Vec3,
 ) -> crate::image::Rgb {
     if material == 0 {
         return crate::image::Rgb(lit.map_or([0.0; 3], |l| miss(l.sky)));
     }
-    let c = face(surface(), n, lit);
+    let c = face(surface(), n, lit, list, faintest);
     crate::image::Rgb(match lit {
         Some(l) => then(c, &l),
         None => c,
@@ -44,17 +45,23 @@ pub fn colour(
 }
 
 /// The same as [`colour`] per pixel in WGSL, for a shader whose input ports are named `hits`
-/// (holding their orientation when lit, and their place with textures), `materials`, `sky`
-/// and `pictures`: `fn $self.colour(px, screen, h) -> Rgb`, the
+/// (holding their orientation when lit, and their place with textures), `materials`, `lights`,
+/// `sky` and `pictures`: `fn $self.colour(px, screen, h) -> Rgb`, the
 /// materials' colour black where the list is empty (a picture shows all the same); `$miss` a
 /// WGSL expression of the colour on a miss (of `l` the lights, `px`, `screen`), `$then` one of
-/// the colour on a hit (of `c` the surface's colour times the light on its side, `l`, `h`).
+/// the colour on a hit (of `c` the surface's colour times the light on its side and
+/// each ambient light's, `l`, `h`).
 /// With the feature `textures` it calls the node's own `$self.surface(h, c)`
 /// (`materials::seen_wgsl!`, which the node holds).
 macro_rules! colour_wgsl {
     ($miss:literal, $then:literal) => {
         concat!(
             "
+$with lighting
+",
+            crate::edges::the_world::lighting::lights::ambient_wgsl!(),
+            "
+$end
 fn $self.colour(px: vec2<u32>, screen: vec2<u32>, h: $type.hits) -> Rgb {
 $with lighting
     let l = $any.sky(0u);
@@ -75,7 +82,7 @@ $with textures
     s = $self.surface(h, s);
 $end
 $with lighting
-    let c = s * lights_side(l, vec3<f32>(h.nx, h.ny, h.nz));
+    let c = $self.ambient(s * lights_side(l, vec3<f32>(h.nx, h.ny, h.nz)), s);
     let o = ", $then, ";
     return Rgb(o.x, o.y, o.z);
 $else

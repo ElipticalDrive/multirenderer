@@ -102,13 +102,12 @@ pub fn narrow(c: [f64; 3]) -> Vec3 {
 
 /// The sun of `d` as a direction light of angular size `size` (radians), s the sine of the
 /// sun's elevation: towards the sun mirrored in the horizon plane (up taken as |s|: a unit
-/// vector never down, continuous over the horizon), its strength smooth(0, 0.1, s) times
-/// (1, 0.5, 0.2) turning white by smooth(0, 0.5, s).
+/// vector never down, continuous over the horizon), its intensity smooth(0, 0.1, s), its
+/// colour (1, 0.5, 0.2) turning white by smooth(0, 0.5, s).
 pub(crate) fn sun_light(d: &Day, size: f32) -> Light {
     let [x, s, z] = d.sun();
     let colour = blend([1.0, 0.5, 0.2], [1.0; 3], smooth(0.0, 0.5, s));
-    let strength = colour.map(|c| c * smooth(0.0, 0.1, s));
-    Light::direction(super::unit(narrow([x, s.abs(), z])), narrow(strength), size)
+    Light::direction(super::unit(narrow([x, s.abs(), z])), narrow(colour), smooth(0.0, 0.1, s) as f32, size)
 }
 
 /// The knob of the sun's angular size, radians (0: a point, the hard shadow exactly).

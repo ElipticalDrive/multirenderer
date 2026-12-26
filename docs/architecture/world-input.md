@@ -52,6 +52,7 @@
   A light may carry a texture where its kind allows one, as if on a sphere around it: the light
   leaving in a direction is changed by the texture's transparency there (owner, 2026-12-26).
   **◇** That is a feature, by the rule of [Features](features.md).
+  A spot light is a point light with a texture, no kind of its own (owner, 2026-12-26).
   A light's size (a softness, a diameter, an area) is one feature, extent, stated by the view
   beside lighting and read only by the lights input of a shading that casts rays across a light
   (owner, 2026-12-13). Without it every light that has a size is seen at its centre, one ray along

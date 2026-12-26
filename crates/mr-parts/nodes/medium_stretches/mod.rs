@@ -19,11 +19,11 @@ use crate::edges::{
     camera, camera_data,
     light_share::{self, COLOUR},
     medium_stretch::{self, Seen},
-    the_world::{self, lighting::{lights::{self, Light}, media::{self, Medium}, sky::{self, direct}}},
+    the_world::{self, lighting::{lights, media::{self, Medium}, sky::{self, direct}}, materials::pictures},
 };
 #[cfg(test)]
 use crate::edges::ray_query::{RayQuery, Set};
-use crate::featured::{COLOURED_SHADOWS, EXTENT, LIGHTING, TRANSPARENCY};
+use crate::featured::{COLOURED_SHADOWS, EXTENT, LIGHTING, LIGHT_TEXTURES, TRANSPARENCY};
 use mr_core::{Access, Domain, FnDecl, MetaField, Out, Port, Ray, Read, Write};
 
 /// The subtype: how the light is taken away and scattered in.
@@ -43,7 +43,7 @@ mr_core::node_type! {
         sky: sky::Lights,
         lights: lights::Value,
     }
-    may_take { share: light_share::Value }
+    may_take { light_textures: pictures::Value, share: light_share::Value }
     gives { stretch: medium_stretch::Value }
     form: &[MetaField::IS_COMPARED, SCATTERING],
 }
@@ -54,7 +54,8 @@ pub(crate) const VIEW: usize = 1;
 pub(crate) const CAMERA: usize = 2;
 pub(crate) const SKY: usize = 3;
 pub(crate) const LIGHTS: usize = 4;
-pub(crate) const SHARE: usize = 5;
+pub(crate) const CAST: usize = 5;
+pub(crate) const SHARE: usize = 6;
 
 /// The inputs of a component scattering the light of the sky alone, read by `sky`, in this order:
 /// the media, the view, the camera (for techniques working once a frame on what it sees), the
@@ -64,16 +65,18 @@ pub(crate) fn ports(sky: Port) -> Vec<Port> {
     [media::reading("media"), camera_data::port("view"), camera::port("camera")].into_iter().chain(lit).collect()
 }
 
-/// The sky's light as a medium scattering it alone reads it: the same with lights of a size and
-/// with surfaces letting light through, so it supports both.
+/// The sky's light as a medium scattering it alone reads it: the same with lights of a size,
+/// with lights of a texture and with surfaces letting light through, so it supports all three.
 pub(crate) fn unshadowed() -> Port {
-    the_world::port("sky").reads("lighting.sky").reads_with("lighting.sky", EXTENT).reads_with("lighting.sky", TRANSPARENCY)
+    the_world::port("sky").reads("lighting.sky").reads_with("lighting.sky", EXTENT).reads_with("lighting.sky", LIGHT_TEXTURES).reads_with("lighting.sky", TRANSPARENCY)
 }
 
-/// The inputs of a component scattering the lights' light: [`ports`], and the shares of the lights,
-/// only with lighting too, per colour with coloured shadows.
+/// The inputs of a component scattering the lights' light: [`ports`], the textures the lights shine
+/// through (with light textures) and the shares of the lights, both only with lighting too, the
+/// shares per colour with coloured shadows.
 pub(crate) fn ports_lit() -> Vec<Port> {
     let mut inputs = ports(the_world::port("sky").reads("lighting.sky"));
+    inputs.push(lights::textures_port().only_with(LIGHTING));
     inputs.push(light_share::port("share").reads_with(COLOUR, COLOURED_SHADOWS).only_with(LIGHTING));
     inputs
 }
@@ -96,7 +99,7 @@ pub(crate) fn function(apis: Vec<&'static str>, reads: &[(usize, Access)]) -> Fn
 }
 
 /// What the function of a component marching the lights' shafts reads beside the media.
-pub(crate) const LIT: &[(usize, Access)] = &[(LIGHTS, Access::AtAny), (SHARE, Access::Calls)];
+pub(crate) const LIT: &[(usize, Access)] = &[(LIGHTS, Access::AtAny), (CAST, Access::AtAny), (SHARE, Access::Calls)];
 
 /// Medium `which` of the world's list `media` where a stretch of `length` holds some of it that
 /// takes light away; none past the list, over no length and where it takes nothing.
@@ -146,7 +149,7 @@ pub fn steps(k: &mr_core::Knobs) -> u32 {
 /// Whether one ray from `p` towards `light` meets nothing before it, as its share of every colour:
 /// for the unit tests of the marches.
 #[cfg(test)]
-pub(crate) fn sees<I: Set, Q: RayQuery<I> + ?Sized>(query: &Q, light: &Light, p: [f32; 3]) -> [f32; 3] {
+pub(crate) fn sees<I: Set, Q: RayQuery<I> + ?Sized>(query: &Q, light: &lights::Light, p: [f32; 3]) -> [f32; 3] {
     let met = query.cast(&Ray { origin: p, dir: lights::toward(light, p) }, lights::reach(light, p, 1000.0));
     if met.is_none() { [1.0; 3] } else { [0.0; 3] }
 }
@@ -165,8 +168,8 @@ pub fn unlit(m: &Medium, ray: &Ray, from: f32, length: f32) -> Seen {
 /// from its middle: `shared(index, t, point)` per colour, the light's index in `ls`, the middle's t
 /// along the ray and its place.
 #[allow(clippy::too_many_arguments)]
-pub fn through(
-    m: &Medium, ray: &Ray, from: f32, length: f32, steps: u32, ls: &[Light], faintest: f32,
+pub fn through<'a>(
+    m: &Medium, ray: &Ray, from: f32, length: f32, steps: u32, ls: impl Into<lights::Lit<'a>>, faintest: f32,
     shared: impl Fn(usize, f32, [f32; 3]) -> [f32; 3],
 ) -> Seen {
     let n = steps as f32;

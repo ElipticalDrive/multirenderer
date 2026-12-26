@@ -34,9 +34,9 @@ impl RayQuery<Full> for Slabs {
 
 /// Toward -z, of no extent; the same half a radian across; a point between the two first panes.
 const LIGHTS: [Light; 3] = [
-    Light::direction([0.0, 0.0, -1.0], [1.0; 3], 0.0),
-    Light::direction([0.0, 0.0, -1.0], [1.0; 3], 0.5),
-    Light::point([0.5, 0.5, 2.5], [1.0; 3]),
+    Light::direction([0.0, 0.0, -1.0], [1.0; 3], 1.0, 0.0),
+    Light::direction([0.0, 0.0, -1.0], [1.0; 3], 1.0, 0.5),
+    Light::point([0.5, 0.5, 2.5], [1.0; 3], 1.0),
 ];
 
 /// A question: the point's z, the light, the one number and the colours'.

@@ -639,11 +639,11 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     assert_eq!(of(&app, &file).running(), Some(Running::Unsaved));
     let end = |node: &str, port: &str| mr_core::structure::End { node: node.into(), port: port.into() };
     let input = |name: &str| end(name, mr_core::structure::INPUT_PORT);
-    let into = [(end("raster", "hits"), "hits"), (input("world"), "materials"), (input("world"), "sky"), (input("view"), "view")];
+    let into = [(end("raster", "hits"), "hits"), (input("world"), "materials"), (input("world"), "lights"), (input("world"), "sky"), (input("view"), "view")];
     for (from, port) in &into {
         edit(&mut app, Edit::Bind(EdgeId { from: from.clone(), to: end("more", port) }));
     }
-    let reads = ["more.read(\"hits\", raster.out(\"hits\"));", "more.read(\"materials\", world);", "more.read(\"sky\", world);", "more.read(\"view\", view);"];
+    let reads = ["more.read(\"hits\", raster.out(\"hits\"));", "more.read(\"materials\", world);", "more.read(\"lights\", world);", "more.read(\"sky\", world);", "more.read(\"view\", view);"];
     let bound = reads.iter().fold(added.clone(), |t, r| last(&t, r));
     assert_eq!(text(&app), bound, "{:?}", app.editor.refused);
     edit(&mut app, Edit::RenameNode { id: "cam".into(), to: "eye".into() });

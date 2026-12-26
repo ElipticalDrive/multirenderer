@@ -2,14 +2,16 @@
 //! else the colour of the material (material k at index k - 1, past the end the last, none in an
 //! empty list: black) times the light of the side the surface looks most towards (+x, -x, +y,
 //! -y, +z, -z: its orientation's largest component, of equal ones the first; none: up), each product an f32 one. The factors are powers of two and their sums, so the
-//! products are exact. With pictures: where the material has a picture on the side hit, the
-//! texel at the place in place of its colour (column u times the width, row v times the height,
-//! cut, kept inside), with every feature on at the coordinates its corners state; no pictures (the cases before): the colours.
+//! products are exact; plus its colour times each ambient light's strength, the other lights of the
+//! list shown by none of this type. With pictures: where the material has a picture on the side
+//! hit, the texel at the place in place of its colour (column u times the width, row v times the
+//! height, cut, kept inside), with every feature on at the coordinates its corners state; no
+//! pictures (the cases before): the colours.
 use std::sync::Arc;
 
 use crate::edges::{
     field::{self, Field},
-    the_world::lighting::sky::Lights,
+    the_world::lighting::{lights::{self, Light}, sky::Lights},
     the_world::materials::{self, Material, levels, pictures::{self, Face, Picture, SQUARE, Textures}},
     ray_query::{Hit, Full, Place},
 };
@@ -35,6 +37,10 @@ fn case(name: &'static str, screen: View, hits: Vec<Hit<Full>>, colours: &[Rgb],
 }
 
 fn pictured(name: &'static str, screen: View, hits: Vec<Hit<Full>>, colours: &[Rgb], pics: Textures, colours_out: Vec<impl Into<Rgb>>) -> Known {
+    lit(name, screen, hits, colours, vec![], pics, colours_out)
+}
+
+fn lit(name: &'static str, screen: View, hits: Vec<Hit<Full>>, colours: &[Rgb], lights: Vec<Light>, pics: Textures, colours_out: Vec<impl Into<Rgb>>) -> Known {
     let colours_out: Vec<Rgb> = colours_out.into_iter().map(Into::into).collect();
     let hits: Vec<Hit<Full>> = hits;
     let hits = crate::edges::ray_query::laid::of(&hits);
@@ -48,6 +54,7 @@ fn pictured(name: &'static str, screen: View, hits: Vec<Hit<Full>>, colours: &[R
                 given(hits),
                 given(screen),
                 given(list),
+                given(Arc::new(lights) as lights::Value),
                 given(LIGHTS),
                 given(Arc::new(pics) as pictures::Value),
                 given(Arc::new(levels::Levels::default()) as levels::Value),
@@ -117,6 +124,23 @@ pub fn answers() -> Vec<Known> {
             vec![oriented(1, [0.6, -0.8, 0.0]), oriented(2, [0.0, 0.6, 0.8]), oriented(1, [0.6, 0.0, -0.6])],
             &[ONE, TWO],
             vec![times(ONE, 0.125), times(TWO, 0.75), times(ONE, 0.5)],
+        ),
+        // Facing -y material 1 (0.5, 0.25, 1) is lit by its side's 0.125, by the first ambient
+        // light's (1, 0.5, 2) times 0.25 and by the second's 0.125: (0.5, 0.375, 0.75) in all. The
+        // sun and the point light are not this type's to show, nor is a miss lit.
+        lit(
+            "ambient lights, on every side alike, no other light",
+            View { w: 2, h: 1, ..View::EMPTY },
+            vec![hit(1, [0, -1, 0]), Hit::MISS],
+            &[ONE],
+            vec![
+                Light::direction([0.0, -1.0, 0.0], [1.0; 3], 1.0, 0.0),
+                Light::ambient([1.0, 0.5, 2.0], 0.25),
+                Light::point([0.0, -2.0, 0.0], [1.0; 3], 4.0),
+                Light::ambient([1.0; 3], 0.125),
+            ],
+            Textures::default(),
+            vec![[0.25, 0.09375, 0.75], [0.1, 0.2, 0.3]],
         ),
         // No colours: a hit is black, a miss the sky.
         case("an empty list", View { w: 2, h: 1, ..View::EMPTY }, vec![hit(3, [-1, 0, 0]), Hit::MISS], &[], vec![[0.0; 3], [0.1, 0.2, 0.3]]),

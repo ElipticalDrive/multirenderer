@@ -30,9 +30,10 @@ impl Shares for Shared {
 /// The known answer of the media `ms` under the sky `sky` and the lights `ls`, their shares as
 /// `told` where the node takes them: each stretch `asked`, each number within 1e-6.
 pub(crate) fn case(name: &'static str, ms: &[Medium], sky: Lights, ls: &[Light], told: Option<Told>, asked: Vec<Asked>) -> Known {
-    let shares = told.map(|told| given(Arc::new(Shared(told)) as light_share::Value));
+    // No textures of the lights, then their shares.
+    let shares = told.map(|told| [None, given(Arc::new(Shared(told)) as light_share::Value)]);
     let lit = [given(sky), given(Arc::new(ls.to_vec()) as lights::Value)];
-    answer(name, ms, lit.into_iter().chain(shares).collect(), asked)
+    answer(name, ms, lit.into_iter().chain(shares.into_iter().flatten()).collect(), asked)
 }
 
 /// The known answers without lighting, of a node taking `lit` inputs of light, none given: of the

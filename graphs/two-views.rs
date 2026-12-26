@@ -46,10 +46,12 @@ impl Build for Renderer {
         shade.hits(prim.hits);
         shade.materials(world);
         shade.sky(world);
+        shade.lights(world);
         shade.view(view);
         drawn.hits(down.hits);
         drawn.materials(world);
         drawn.sky(world);
+        drawn.lights(world);
         drawn.view(above);
         s.output(shade.colour).named("image");
         s.output(drawn.colour).named("map");

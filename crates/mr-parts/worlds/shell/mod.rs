@@ -9,7 +9,7 @@
 use mr_core::KnobDecl;
 
 use crate::setting;
-use crate::edges::the_world::lighting::lights::{self, Light};
+use crate::edges::the_world::{lighting::lights::{self, Light}, materials::pictures::Picture};
 use crate::sphere::Sphere;
 
 /// The values of a turn of the point light round the shell's centre, its radius and its height
@@ -17,6 +17,14 @@ use crate::sphere::Sphere;
 const TURN: u32 = 24;
 const ORBIT: f64 = 8.0;
 const HEIGHT: f64 = 4.0;
+/// How far across the point light is, cells.
+const WIDE: f32 = 2.0;
+/// The spot light: how far above the shell's centre it hangs, the angle of its cone from side to
+/// side and the softness of its edge, degrees, and the texels along a side of its texture.
+const ABOVE: f32 = 24.0;
+const ANGLE: f32 = 50.0;
+const SOFT: f32 = 5.0;
+const TEXELS: u32 = 256;
 
 use crate::edges::{
     the_world::lighting::sky::{Lighting, Lights},
@@ -58,9 +66,11 @@ impl Coloured for Shape {
 }
 
 impl Lighting for Shape {
-    /// A pale blue sky; full light from above, little from below, less along z than along x.
+    /// A pale blue sky; full light from above, none from below, less along z than along x.
     const LIGHTS: Lights =
-        Lights { sky: [0.55, 0.7, 0.9], sides: [0.8, 0.8, 1.0, 0.45, 0.65, 0.65] };
+        Lights { sky: [0.55, 0.7, 0.9], sides: [0.35, 0.35, 0.55, 0.0, 0.2, 0.2] };
+    /// White, on every face alike.
+    const AMBIENT: Light = Light::ambient([1.0; 3], 0.45);
 }
 
 /// The settings, in the order a feed is given their values: the shape's, then `edits` and
@@ -75,7 +85,7 @@ const SETTINGS: &[KnobDecl] = &[
 /// The shell as a world the program feeds input nodes with.
 pub fn world() -> crate::World {
     crate::edges::the_world::world::<Shape>(
-        "A hollow sphere of radius cells, thickness thick, centred on cell (8, 8, 8) (materials 1 and 5); then `edits` cells a value. Colours, a sky and side lights.",
+        "A hollow sphere of radius cells, thickness thick, centred on cell (8, 8, 8) (materials 1 and 5); then `edits` cells a value. Colours, a sky and side lights, a point light with a diameter and a spot light.",
         SETTINGS,
     )
 }
@@ -83,16 +93,23 @@ pub fn world() -> crate::World {
 impl crate::edges::the_world::Own for Shape {
     const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;
 
-    /// Beside the day's sun: a second, bluish direction light from the west-north-west and
-    /// above, and a warm point light circling the shell's centre above it, a turn every
-    /// `TURN` values.
+    /// Beside the day's sun and its ambient light: a second, bluish direction light from the
+    /// west-north-west and above, a warm point light `WIDE` across circling the shell's centre
+    /// above it, a turn every `TURN` values, and a spot light looking down from above the centre: a
+    /// point light through the texture of a cone ([`lights::cone`]).
     fn beside(value: u32) -> Vec<Light> {
         let angle = std::f64::consts::TAU * f64::from(value % TURN) / f64::from(TURN);
         let c = f64::from(crate::sphere::CENTRE);
         let at = [c + ORBIT * angle.cos(), c + HEIGHT, c + ORBIT * angle.sin()].map(|x| x as f32);
         vec![
-            Light::direction(lights::unit([-0.8, 0.5, -0.3]), [0.25, 0.3, 0.45], 0.1),
-            Light::point(at, [900.0, 720.0, 540.0]),
+            Light::direction(lights::unit([-0.8, 0.5, -0.3]), [0.25, 0.3, 0.45], 1.0, 0.1),
+            Light::point(at, [1.0, 0.8, 0.6], 900.0).wide(WIDE),
+            Light::point([c as f32, c as f32 + ABOVE, c as f32], [0.8, 0.9, 1.0], 2500.0).textured(Self::COLOURS.len() as u32, [0.0, -1.0, 0.0]),
         ]
+    }
+
+    /// The spot light's cone.
+    fn cast() -> Vec<Picture> {
+        vec![lights::cone(TEXELS, ANGLE.to_radians(), SOFT.to_radians())]
     }
 }

@@ -24,7 +24,7 @@ fn feed(path: &str) -> Option<mr_parts::NewFeed> {
             Box::new(move || cells.take().unwrap_or_default().into_iter().flat_map(|([x, y, z], m)| [x as u32, y as u32, z as u32, m.into()]).collect())
         }),
         "lighting.lights" => Some(|_| {
-            let numbers = [1.0f32, 0.0, 0.0, 1.0, 1.0, 1.0].into_iter().chain([0.0; 7]);
+            let numbers = [1.0f32, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0].into_iter().chain([0.0; 11]);
             let words: Vec<u32> = std::iter::once(1).chain(numbers.map(f32::to_bits)).collect();
             Box::new(move || words.clone())
         }),
@@ -283,6 +283,7 @@ fn hits_of(made: &[(&str, &'static str)], hits: &str, gpu: bool) -> mr_core::Bui
         hits.read("view", view);
         shade.read("hits", hits.out("hits"));
         shade.read("materials", world);
+        shade.read("lights", world);
         shade.read("sky", world);
         shade.read("view", view);
         s.output(shade.out("colour")).named("image");

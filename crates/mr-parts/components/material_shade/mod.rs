@@ -10,7 +10,7 @@ mod known;
 
 use crate::edges::{
     field,
-    the_world::lighting::sky,
+    the_world::lighting::{lights::{self, Light}, sky},
     the_world::materials,
     ray_query::{Hit, Orientation},
 };
@@ -24,19 +24,23 @@ type Features = Has<sky::Lit, materials::Features<Nil>>;
 /// The colour of a hit, made with the features `F`: lit, the sky on a miss and the colour times
 /// the light on the face's side; unlit, black and the colour as it is. With levels, the texel of
 /// the level the ray's footprint chooses.
-fn colour<S: Members, F: Members>(h: &Hit<S>, list: &[materials::Material], f: &F, seen: materials::Seen) -> Rgb {
+fn colour<S: Members, F: Members>(h: &Hit<S>, list: &[materials::Material], lights: &[Light], faintest: f32, f: &F, seen: materials::Seen) -> Rgb {
     let surface = || seen.surface(h, list);
     let n = || h.part::<Orientation>();
     let lit = f.get::<sky::Lit>();
-    sky::lit::colour(h.material, lit, |sky| sky, surface, n, |c, _| c)
+    sky::lit::colour(h.material, lit, lights, faintest, |sky| sky, surface, n, |c, _| c)
 }
 
-/// The node, made with the features `F`.
-struct Node(mr_core::Chosen<Features>);
+/// The node: how strong an ambient light counts (`lights::faintest`) and the features it is made
+/// with.
+struct Node {
+    faintest: f32,
+    features: mr_core::Chosen<Features>,
+}
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        shading::run(io, self.0, |_, h, list, f, seen| colour::<_, _>(h, list, f, seen))
+        shading::run(io, self.features, |_, h, list, lights, f, seen| colour::<_, _>(h, list, lights, self.faintest, f, seen))
     }
 }
 
@@ -50,8 +54,8 @@ pub fn component() -> Component {
         meta: &[("is", "reference")],
         known: mr_core::known_maker(known::answers),
         ..Component::new(
-            "Reference: the material's colour times the light on the face's side; sky on a miss. Unlit: the material's colour, black on a miss.",
-            mr_core::node_maker(|k| Box::new(Node(mr_core::made_with::<Features>(k)))),
+            "Reference: the material's colour times the light on the face's side and of the ambient lights; sky on a miss. Unlit: the material's colour, black on a miss.",
+            mr_core::node_maker(|k| Box::new(Node { faintest: lights::faintest(k), features: mr_core::made_with::<Features>(k) })),
         )
     })
 }

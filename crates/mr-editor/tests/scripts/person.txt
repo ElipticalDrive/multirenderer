@@ -40,6 +40,9 @@ ask input
 choose lights
 rename-input lights lighting
 connect lighting shade.sky
+ask input
+choose light list
+connect list shade.lights
 ask output
 choose shade.colour
 rename-output colour image

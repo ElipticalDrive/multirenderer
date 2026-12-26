@@ -40,6 +40,7 @@ impl Build for Renderer {
         shade.materials(world);
         shade.sky(world);
         shade.lights(world);
+        shade.light_textures(world);
         shade.camera(cam.camera);
         shade.share(share.share);
         shade.query(walk.query);

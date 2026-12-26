@@ -12,12 +12,15 @@ use mr_core::Ray;
 /// The share of `light` seen from `origin`, in `N` numbers ([`light_share::numbers`]): the mean over
 /// `rays` rays, ray `i` along `dir(i)` up to the light ([`lights::reach`], a direction light's
 /// `far`), of what goes along each (`ray_query::panes::seen`: without `panes` every surface stops
-/// it).
+/// it); the whole of an ambient light, which no ray goes towards.
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn seen<I: Set, Q: RayQuery<I> + ?Sized, J: Set, B: RayQuery<J> + ?Sized, S: Passes, const N: usize>(
     query: &Q, panes: Option<&Panes<B, S>>, origin: [f32; 3], light: &Light, far: f32, rays: u32, dir: impl Fn(u32) -> [f32; 3],
 ) -> [f32; N] {
+    if !light.placed() {
+        return [1.0; N];
+    }
     panes::seen(query, panes, lights::reach(light, origin, far), rays, |i| Ray { origin, dir: dir(i) }, light_share::numbers)
 }
 
@@ -56,6 +59,7 @@ macro_rules! seen_wgsl {
 // A light of no extent: one ray along d, by the loop casting across the others.
 // Made without the feature extent: the same, every light of no extent.
 fn $self.seen(px: vec2<u32>, origin: vec3<f32>, l: Light, d: vec3<f32>) -> f32 {
+    if (!light_placed(l)) { return 1.0; }
     let e = light_extent(l, origin);
     let u = e[0];
     let v = e[1];
@@ -119,7 +123,7 @@ mod tests {
     #[test]
     fn open_roofed_and_at_the_edge() {
         let seen = |from, to, radius: f32, rays| {
-            let light = Light::direction([0.0, 1.0, 0.0], [1.0; 3], 2.0 * radius.atan());
+            let light = Light::direction([0.0, 1.0, 0.0], [1.0; 3], 1.0, 2.0 * radius.atan());
             share(&Roof { from, to }, [0.0, 0.0, 0.25], &light, [3, 5], rays)
         };
         for rays in [1, 4, 8, 16] {
@@ -142,7 +146,7 @@ mod tests {
         let mut hidden = 0;
         for i in 0..4000 {
             let d = lights::unit([f() * 2.0 - 1.0, f() + 1.0 / 16.0, f() * 2.0 - 1.0]);
-            let light = Light::direction(d, [1.0; 3], 0.0);
+            let light = Light::direction(d, [1.0; 3], 1.0, 0.0);
             let from = f() * 4.0 - 2.0;
             let roof = Roof { from, to: from + f() * 8.0 };
             let origin = [f() * 4.0 - 2.0, f() * 0.5, f()];

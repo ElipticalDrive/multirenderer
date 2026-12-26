@@ -28,6 +28,7 @@ impl Build for Renderer {
         shade.hits(march.hits);
         shade.materials(world);
         shade.sky(world);
+        shade.lights(world);
         march.view(view);
         shade.view(view);
         s.output(shade.colour).named("image");

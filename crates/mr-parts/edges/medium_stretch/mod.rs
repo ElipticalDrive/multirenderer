@@ -12,7 +12,7 @@
 //! technique may keep what it finds once a frame by the pixel and the distance.
 use std::sync::Arc;
 
-use crate::featured::{LIGHT_SEEN, MEDIA_BETWEEN_SURFACES};
+use crate::featured::{LIGHT_SCATTERED, LIGHT_SEEN, MEDIA_BETWEEN_SURFACES};
 use crate::indirect::Indirect;
 use mr_core::{ApiType, Category, Difference, Element, ElementPart, Field, Io, Number, Port, Ray, TypePart, Vec3, math::rounding_steps};
 
@@ -90,13 +90,13 @@ const WGSL: &str = "struct MediumSeen { kept: vec3<f32>, added: vec3<f32> }
 ";
 
 /// A port carrying what a world's media do over a stretch. It states no empty value: what nobody
-/// finds is not nothing, so it is never carried late. How much of the lights a medium sees is in
-/// it, so what concerns that is asked of its provider.
+/// finds is not nothing, so it is never carried late. How much of the lights a medium sees and
+/// the light it scatters are in it, so what concerns those is asked of its provider.
 pub fn port(name: &'static str) -> Port {
     Port::of::<Value>(name)
         .code("scalar", concat!(module_path!(), "::{open}"))
         .code("wgsl", WGSL)
-        .category(Category::new("medium stretches", "Asked for a stretch of a ray, what a medium of the world keeps of the light and adds to it there.").carrying(&[LIGHT_SEEN]))
+        .category(Category::new("medium stretches", "Asked for a stretch of a ray, what a medium of the world keeps of the light and adds to it there.").carrying(&[LIGHT_SEEN, LIGHT_SCATTERED]))
         .generators(&["told_stretch"])
 }
 

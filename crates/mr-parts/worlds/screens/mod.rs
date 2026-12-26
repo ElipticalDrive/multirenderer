@@ -20,7 +20,7 @@ use mr_core::KnobDecl;
 
 use crate::setting;
 use crate::edges::{
-    the_world::lighting::sky::{Lighting, Lights},
+    the_world::lighting::{lights::Light, sky::{Lighting, Lights}},
     the_world::materials::{Coloured},
     the_world::geometry::{self, Change, Edited, Seeded},
 };
@@ -107,9 +107,11 @@ impl Coloured for Shape {
 }
 
 impl Lighting for Shape {
-    /// A pale sky; warm light from above, cool from below, the sides between.
+    /// A pale sky; warm light from above, none from below, the sides between.
     const LIGHTS: Lights =
-        Lights { sky: [0.75, 0.8, 0.9], sides: [0.9, 0.85, 0.75, 0.4, 0.55, 0.7] };
+        Lights { sky: [0.75, 0.8, 0.9], sides: [0.5, 0.45, 0.35, 0.0, 0.15, 0.3] };
+    /// White, on every face alike.
+    const AMBIENT: Light = Light::ambient([1.0; 3], 0.4);
 }
 
 /// The settings, in the order a feed is given their values: the shape's, then `edits` and

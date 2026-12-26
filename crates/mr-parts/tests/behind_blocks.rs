@@ -28,7 +28,7 @@ fn feed<const BLOCKS: bool>(path: &str) -> Option<mr_parts::NewFeed> {
             Box::new(move || given.take().unwrap_or_default())
         }),
         "lighting.lights" => Some(|_| {
-            let numbers = [-0.48f32, 0.8, -0.36, 0.5, 0.5, 0.5].into_iter().chain([0.0; 7]);
+            let numbers = [-0.48f32, 0.8, -0.36, 0.5, 0.5, 0.5, 1.0].into_iter().chain([0.0; 11]);
             let words: Vec<u32> = std::iter::once(1).chain(numbers.map(f32::to_bits)).collect();
             Box::new(move || words.clone())
         }),

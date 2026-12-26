@@ -34,6 +34,12 @@ pub(crate) const LIGHT_SEEN: mr_core::Kind =
 pub(crate) const LIGHT_ARRIVING: mr_core::Kind =
     mr_core::Kind { name: "light arriving", doc: "the light arriving at a surface from other surfaces, their colours in it" };
 
+/// The light a medium scatters towards the eye: the kind of information what a medium does over a
+/// stretch of a ray carries (`edges::medium_stretch`) beside how much of a light is seen from
+/// there.
+pub(crate) const LIGHT_SCATTERED: mr_core::Kind =
+    mr_core::Kind { name: "light scattered", doc: "the light a medium scatters towards the eye, the lights' colours in it" };
+
 /// Lighting: the light falling on a face by its side, and the sky where a ray meets nothing.
 /// Without it a face shows its material's colour as it is and a miss is black; a port reading
 /// lights exists only with it.
@@ -118,14 +124,25 @@ pub const FOOTPRINT: Feature = Feature {
     concerns: &[COLOUR],
 };
 
-/// Extent: a light's size, a direction light's disc and an area light's parallelogram alike,
+/// Extent: a light's size, a direction light's disc, a point's diameter and an area light's
+/// parallelogram alike,
 /// shadow rays cast towards places across it. Without it every light is seen at its centre (one
 /// ray along `lights::toward`, the hard shadow); a port reading lights across their extent
 /// declares it.
 pub const EXTENT: Feature = Feature {
     name: "extent",
-    doc: "a light's size (a direction light's disc, an area light's parallelogram), shadow rays towards places across it; without it: each light seen at its centre, one ray towards it",
+    doc: "a light's size (a direction light's disc, a point light's diameter, an area light's parallelogram), shadow rays towards places across it; without it: each light seen at its centre, one ray towards it",
     concerns: &[COLOUR, LIGHT_SEEN, LIGHT_ARRIVING],
+};
+
+/// Light textures: a light shining through the texture it names of the world's map, spread over the
+/// sphere around it, so by the direction its light leaves in, per colour (`lights::coordinates`): a
+/// spot light is a point light with a texture dark outside its cone. Without it every light shines
+/// alike every way; a port reading the map for the lights exists only with it.
+pub(crate) const LIGHT_TEXTURES: Feature = Feature {
+    name: "light_textures",
+    doc: "a light shining through the texture it names, by the direction its light leaves in, per colour (a spot light: a point light with a texture dark outside its cone); without it: every light alike every way",
+    concerns: &[COLOUR, LIGHT_ARRIVING, LIGHT_SCATTERED],
 };
 
 /// Bounces: light reaching a surface off what a ray leaving it meets, beside the light it takes
@@ -160,7 +177,7 @@ pub(crate) const COLOURED_SHADOWS: Feature = Feature {
 /// The features a view can request ([`crate::edges::camera_data`]), in the order its parts
 /// hold them: a feature requested by the view is declared above and listed here, nowhere else.
 pub(crate) const VIEWED: &[Feature] = &[
-    LIGHTING, EXTENT, TEXTURES, FRACTIONAL_COORDINATES, MIP_LEVELS, FOOTPRINT, TRANSPARENCY, MEDIA, MEDIA_BETWEEN_SURFACES, BOUNCES, OCCLUSION,
+    LIGHTING, EXTENT, LIGHT_TEXTURES, TEXTURES, FRACTIONAL_COORDINATES, MIP_LEVELS, FOOTPRINT, TRANSPARENCY, MEDIA, MEDIA_BETWEEN_SURFACES, BOUNCES, OCCLUSION,
     COLOURED_SHADOWS, MESH_TEXTURES,
 ];
 

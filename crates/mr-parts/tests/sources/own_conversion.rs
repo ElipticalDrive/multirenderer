@@ -51,7 +51,7 @@ impl Build for Renderer {
         raster.read("camera", cam.out("camera"));
         raster.read("faces", exposed.out("faces"));
         raster.read("view", view);
-        let shade = s.add(FaceShade).named("shade").view(view).materials(world).sky(world);
+        let shade = s.add(FaceShade).named("shade").view(view).materials(world).lights(world).sky(world);
         shade.read("hits", raster.out("hits"));
         let dim = s.add(Brighten { by: 0.5 }).colour(shade.colour).view(view);
         let bright = s.add(Brighten { by: 2.0 }).colour(shade.colour).view(view);

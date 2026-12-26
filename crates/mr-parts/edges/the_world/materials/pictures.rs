@@ -440,6 +440,12 @@ impl Textures {
         Some((f, *self.rects.get(f.id as usize)?))
     }
 
+    /// The texel of texture `number` nearest the coordinates `at`, each 0 to 1, whatever maps it;
+    /// `None` where there is none. The same in WGSL: [`numbered_wgsl!`].
+    pub(crate) fn numbered(&self, number: u32, at: [f32; 2]) -> Option<Vec3> {
+        self.whole().at(number, at)
+    }
+
     /// Its textures each shown whole: as without [`FRACTIONAL_COORDINATES`].
     pub(crate) fn whole(&self) -> Shown<'_> {
         Shown::of(self, false)
@@ -706,6 +712,33 @@ fn $self.stated_texel(n: u32, at: vec2<f32>, c: vec3<f32>) -> vec3<f32> {
     };
 }
 pub(crate) use stated_texel_wgsl;
+
+/// The same as [`Textures::numbered`] in WGSL, for `concat!`, its textures on the port `$port`:
+/// `fn $self.$name(n: u32, at: vec2<f32>, c: vec3<f32>) -> vec3<f32>`, `c` where there is none.
+macro_rules! numbered_wgsl {
+    ($port:literal, $name:literal) => {
+        concat!(
+            "fn $self.", $name, "(n: u32, at: vec2<f32>, c: vec3<f32>) -> vec3<f32> {
+    if ($count.", $port, " == 0u) { return c; }
+    let rects = 1u + 60u * $any.", $port, "(0u).w;
+    let many = $any.", $port, "(rects).w;
+    if (n >= many) { return c; }
+    let r = rects + 1u + 4u * n;
+    let size = vec2<u32>($any.", $port, "(r + 2u).w, $any.", $port, "(r + 3u).w);
+    if (size.x == 0u || size.y == 0u) { return c; }
+    let x = $any.", $port, "(r).w + min(u32(at.x * f32(size.x)), size.x - 1u);
+    let y = $any.", $port, "(r + 1u).w + min(u32(at.y * f32(size.y)), size.y - 1u);
+    let map = rects + 1u + 4u * many;
+    let mw = $any.", $port, "(map).w;
+    if (x >= mw || y >= $any.", $port, "(map + 1u).w) { return c; }
+    let t = map + 2u + 3u * (y * mw + x);
+    return vec3<f32>(bitcast<f32>($any.", $port, "(t).w), bitcast<f32>($any.", $port, "(t + 1u).w), bitcast<f32>($any.", $port, "(t + 2u).w));
+}
+"
+        )
+    };
+}
+pub(crate) use numbered_wgsl;
 
 const TYPES: &[ApiType] = &[ApiType { api: "wgsl", name: "PictureWord", decls: "struct PictureWord { w: u32 }\n" }];
 

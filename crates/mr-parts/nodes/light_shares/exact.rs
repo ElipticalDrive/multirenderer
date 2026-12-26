@@ -51,6 +51,10 @@ pub fn drawn([x, y]: [i32; 2]) -> [f64; 2] {
 pub fn sampled<I: Set, Q: RayQuery<I> + ?Sized, J: Set, B: RayQuery<J> + ?Sized, S: Passes, const N: usize>(
     query: &Q, panes: Option<&Panes<B, S>>, origin: [f32; 3], light: &Light, far: f32, across: bool, places: impl Iterator<Item = [f64; 2]>,
 ) -> [f64; N] {
+    // No ray goes towards an ambient light: nothing stops it.
+    if !light.placed() {
+        return [1.0; N];
+    }
     let reach = lights::reach(light, origin, far);
     let along = |dir| exactly(query, panes, &Ray { origin, dir }, reach, light_share::exactly::<N>);
     if !across || narrow(light, origin) {
@@ -100,7 +104,7 @@ mod tests {
 
     /// A direction light straight up whose disc has radius `r` at distance 1.
     fn light(r: f32) -> Light {
-        Light::direction(UP, [1.0; 3], 2.0 * r.atan())
+        Light::direction(UP, [1.0; 3], 1.0, 2.0 * r.atan())
     }
     /// [`seen_fraction`]'s bound per straight edge of the outline across a disc.
     const BOUND: f64 = 130.0 / 4096.0;
@@ -156,6 +160,25 @@ mod tests {
         }
     }
 
+    /// A point light 2 above the origin and 1 / 4 across is there the disc of radius 1 / 16 at
+    /// distance 1: a roof at height 1 hiding all of x above 0 leaves half of it, one from x = 1 /
+    /// 32 (half its radius) on 0.804 of it, by the quadrature and by the techniques' places over
+    /// many pixels; without a diameter it is all or nothing. An ambient light is whole under any
+    /// roof.
+    #[test]
+    fn a_point_light_with_a_diameter_is_seen_as_a_disc() {
+        let lamp = |diameter| Light::point([0.0, 2.0, 0.0], [1.0; 3], 1.0).wide(diameter);
+        for (edge, seen) in [(0.0, 0.5), (0.03125, 0.804), (-1.0, 0.0), (1.0, 1.0)] {
+            let got = seen_fraction(&Roof { edge }, [0.0; 3], &lamp(0.25), FAR);
+            assert!((got - seen).abs() <= BOUND, "a roof from {edge}: {got}, not {seen}");
+            let m = 4096u32;
+            let sum: f32 = (0..m).map(|i| super::super::panes::across::<Plain, _, Plain, Roof, _, 1>(&Roof { edge }, None::<&Panes<Roof>>, [0.0; 3], &lamp(0.25), FAR, UP, [i % 64, i / 64], 8, true)[0]).sum();
+            assert!((f64::from(sum) / f64::from(m) - seen).abs() <= 0.02, "a roof from {edge}, by places: {}", sum / m as f32);
+        }
+        assert_eq!(seen_fraction(&Roof { edge: 0.03125 }, [0.0; 3], &lamp(0.0), FAR), 1.0);
+        assert_eq!(seen_fraction(&Roof { edge: -1.0 }, [0.0; 3], &Light::ambient([1.0; 3], 1.0), FAR), 1.0);
+    }
+
     /// A corner of a roof: the plane y = 1 where x and z are both at least `edge`, met within tmax.
     struct Corner {
         edge: f32,
@@ -176,7 +199,7 @@ mod tests {
     /// u = +x, v = +z, at distance 2), seen from the origin: under a [`Corner`] at y = 1 a ray to
     /// the light's place (x, z) meets the roof at (x / 2, z / 2).
     fn square() -> Light {
-        Light { kind: lights::Kind::Area, at: [0.0, 2.0, 0.0], strength: [1.0; 3], size: 0.0, u: [1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0] }
+        Light::area([0.0, 2.0, 0.0], [1.0; 3], 1.0, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0])
     }
 
     /// The square's shape bound per straight edge of the outline.

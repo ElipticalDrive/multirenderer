@@ -49,8 +49,7 @@ struct Place {
 pub struct Map {
     laid: Laid,
     size: i32,
-    /// The light's radius: the tangent of a direction light's angular one, half an area's
-    /// diagonal; 0 for a light of no extent or not seen across it.
+    /// The light's radius ([`lights::radius`]); 0 for a light of no extent or not seen across it.
     radius: f32,
     /// Per texel, face by face and row by row: how far its ray went, `f32::MAX` where it met
     /// nothing.
@@ -82,18 +81,6 @@ fn across(d: [f32; 3]) -> ([f32; 3], [f32; 3]) {
     (u, cross(d, u))
 }
 
-/// The radius of `light` ([`Map::radius`]).
-fn radius(light: &Light) -> f32 {
-    match light.kind {
-        // Its extent is the same from every point.
-        Kind::Direction => length(lights::extent(light, [0.0; 3]).0),
-        _ => {
-            let corner = |s: f32| length([0, 1, 2].map(|k| light.u[k] + s * light.v[k]));
-            corner(1.0).max(corner(-1.0))
-        }
-    }
-}
-
 /// The lowest and highest of `values`.
 fn bounds(values: impl Iterator<Item = f32>) -> [f32; 2] {
     values.fold([f32::MAX, f32::MIN], |[a, b], v| [a.min(v), b.max(v)])
@@ -111,13 +98,16 @@ impl Map {
     /// `far` before the nearest point as the light reaches (a light with a place: from
     /// there to whatever stands farthest, a point being asked at any distance from it).
     pub fn cast<I: Set, Q: RayQuery<I> + ?Sized>(light: &Light, extent: bool, far: f32, points: &[[f32; 3]], query: &Q, k: &Knobs) -> Map {
-        let radius = if extent { radius(light) } else { 0.0 };
+        let radius = if extent { lights::radius(light) } else { 0.0 };
         let n = k.size;
         let met = |origin, dir, tmax| query.cast(&Ray { origin, dir }, tmax).map_or(f32::MAX, |h| h.t);
         let texels = || (0..n).flat_map(|j| (0..n).map(move |i| [i as f32 + 0.5, j as f32 + 0.5]));
+        let none = || (Laid::Cube { at: light.at, shown: [false; 6] }, vec![]);
         let (laid, met) = match light.kind {
             // No point: cast for none.
-            _ if points.is_empty() => (Laid::Cube { at: light.at, shown: [false; 6] }, vec![]),
+            _ if points.is_empty() => none(),
+            // No ray goes towards it, and no point lies towards a face of its cube.
+            Kind::Ambient => none(),
             Kind::Direction => {
                 let d = light.at;
                 let (u, v) = across(d);

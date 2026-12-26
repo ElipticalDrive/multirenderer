@@ -61,6 +61,7 @@
 #[path = "labels.rs"] mod labels;
 #[path = "late.rs"] mod late;
 #[path = "light_share.rs"] mod light_share;
+#[path = "light_textures.rs"] mod light_textures;
 #[path = "linked.rs"] mod linked;
 #[path = "lists.rs"] mod lists;
 #[path = "lockstep.rs"] mod lockstep;

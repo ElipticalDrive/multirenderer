@@ -20,7 +20,7 @@ impl DynNode for Node {
         let r = |i: u32, lo: f32, specials: &[f32]| number(hash(s ^ i), lo, 1.0, specials);
         self.frame += 1;
         let d = [r(0, -1.0, &[]), r(1, 1.0 / 16.0, &[]), r(2, -1.0, &[])];
-        let light = Light::direction(lights::unit(d), [3, 4, 5].map(|i| r(i, 0.0, &[0.0, 1.0])), 0.0);
+        let light = Light::direction(lights::unit(d), [3, 4, 5].map(|i| r(i, 0.0, &[0.0, 1.0])), 1.0, 0.0);
         io.put::<lights::Value>(0, Arc::new(vec![light]));
     }
 }

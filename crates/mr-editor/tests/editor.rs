@@ -1886,6 +1886,7 @@ fn a_program_of_typed_nodes_edited_builds_what_was_shown() {
         Edit::SetComponent { id: "more".into(), component: "face_shade".into() },
         Edit::Bind(hits.clone()),
         Edit::Bind(world("materials")),
+        Edit::Bind(world("lights")),
         Edit::Bind(world("sky")),
         Edit::Bind(view("more")),
         Edit::SetTiming { edge: hits, timing: Timing::Late },
@@ -3093,6 +3094,7 @@ fn a_group_stands_in_the_structure_and_the_report() {
         let r = s.node("face_shade").named("r");
         let g = s.group("world").named("g").member("materials", a).member("lighting", b);
         r.read("sky", g);
+        r.read("lights", g);
         r.read("materials", g.out("materials"));
         s.output(g).named("whole");
     });
@@ -3104,7 +3106,7 @@ fn a_group_stands_in_the_structure_and_the_report() {
     assert!(program(Edit::AddInput { name: "g".into(), ty: "world".into() }).unwrap_err().contains("the name of a group"));
     let items = [Item::Input("a".into()), Item::Input("b".into()), Item::Node("r".into())];
     let copied = gesture::fragment(&g, &items);
-    assert_eq!((&copied.groups, copied.edges.len()), (&g.groups, 2));
+    assert_eq!((&copied.groups, copied.edges.len()), (&g.groups, 3));
     assert!(gesture::fragment(&g, &items[1..]).groups.is_empty());
     let (pasted, _) = gesture::paste(&g, &copied);
     let twice = program(pasted).unwrap();
@@ -3113,7 +3115,7 @@ fn a_group_stands_in_the_structure_and_the_report() {
 
     let library = Described::new(&mr_parts::library());
     assert_eq!(library.edge_type(&g, &g.edges[0]).as_deref(), Some("world"));
-    assert_eq!(library.edge_type(&g, &g.edges[1]).as_deref(), Some("world materials"));
+    assert_eq!(library.edge_type(&g, &g.edges[2]).as_deref(), Some("world materials"));
 
     // Shown running: its two makers joined for the caller, who reads the output whole.
     let build = "        let a = s.input(\"world materials\").named(\"a\");\n\

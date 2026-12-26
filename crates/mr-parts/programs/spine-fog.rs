@@ -32,6 +32,7 @@ impl Build for Renderer {
         shade.hits(prim.hits);
         shade.materials(world);
         shade.sky(world);
+        shade.lights(world);
         prim.view(view);
         shade.view(view);
         share.hits(prim.hits);

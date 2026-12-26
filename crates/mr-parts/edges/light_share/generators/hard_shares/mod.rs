@@ -13,6 +13,7 @@ const WGSL: &str = "
 fn $self.share.share(p: vec3<f32>, which: u32, px: vec2<u32>) -> $type.share {
     if (which >= $count.lights) { return $type.share(0.0); }
     let l = $any.lights(which);
+    if (!light_placed(l)) { return $type.share(1.0); }
     let q = $query.cast(Ray(p, light_toward(l, p)), light_reach(l, p, $knob.light_reach));
     return $type.share(select(0.0, 1.0, q.material == 0u));
 }

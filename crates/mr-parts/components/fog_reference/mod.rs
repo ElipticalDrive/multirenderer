@@ -54,7 +54,7 @@ pub fn component() -> Component {
         inputs: medium_stretches::ports(medium_stretches::unshadowed()),
         outputs: vec![medium_stretches::stretch()],
         functions: vec![medium_stretches::function(vec!["scalar"], &[(SKY, Access::AtAny)])],
-        code: vec![("scalar", concat!("$with extent\n$end\n$with transparency\n$end\n$with lighting\n$end\n", module_path!(), "::{stretch}"))],
+        code: vec![("scalar", concat!("$with extent\n$end\n$with light_textures\n$end\n$with transparency\n$end\n$with lighting\n$end\n", module_path!(), "::{stretch}"))],
         meta: &[("is", "reference"), ("scattering", "sky_scattered")],
         known: mr_core::known_maker(known::answers),
         ..Component::new(

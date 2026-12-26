@@ -21,13 +21,13 @@ fn over_the_block() -> BuiltStructure {
     g
 }
 
-/// One light of `kind` in its stored form (kind; place; strength; angular size; the half-edges
-/// u, v): at (6, 1.5, 0.5), of `strength`, half-edges (0, 1, 0) and (0, 0, 1) (an area: kind 2; a
-/// point at the area's centre: kind 0).
-fn lamp(kind: u32, strength: f32) -> Vec<u32> {
-    let s = strength;
-    let fs = [6.0, 1.5, 0.5, s, s, s, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
-    std::iter::once(kind).chain(fs.map(f32::to_bits)).collect()
+/// One light of `kind` in its stored form (kind; place; colour; intensity; size; the half-edges
+/// u, v; texture; the way it faces): at (6, 1.5, 0.5), white, of `intensity`, `size` across,
+/// half-edges (0, 1, 0) and (0, 0, 1) (an area: kind 2; a point at the area's centre: kind 0), no
+/// texture.
+fn lamp(kind: u32, intensity: f32, size: f32) -> Vec<u32> {
+    let fs = [6.0, 1.5, 0.5, 1.0, 1.0, 1.0, intensity, size, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    std::iter::once(kind).chain(fs.map(f32::to_bits)).chain([0; 4]).collect()
 }
 
 /// What `g` shows under each of `lights`, the colours of a pixel summed; `None` where its device
@@ -54,22 +54,27 @@ fn shown<const N: usize>(g: &BuiltStructure, lights: [Vec<u32>; N]) -> Option<[V
 /// share seen. Each ray finds all or nothing, 3/4 of them all: over the n = 48 x 48 pixels, one ray
 /// each at least, their mean is within 4 sqrt(3/16 / n) = 0.037 of 3/4. (A light taken for its
 /// centre gives 1; its square taken for the disc within it, 0.80.)
+///
+/// A point light there 2 across is the disc of radius 1 within that square: of it the part above a
+/// line half a radius below its centre is seen, 1 - (acos(1/2) - sqrt(3) / 4) / pi = 0.804 of it.
 #[test]
-fn a_block_s_top_sees_three_quarters_of_a_light_reaching_below_it() {
+fn a_block_s_top_sees_the_part_of_a_light_above_it() {
     let _keep = mr_core::Keep::new();
     let here = over_the_block();
     let mut there = here.clone();
     all_on_gpu(&mut there);
     for (on, g) in [("cpu", here), ("gpu", there)] {
-        let Some([dark, point, area]) = shown(&g, [lamp(0, 0.0), lamp(0, 2.0), lamp(2, 2.0)]) else {
+        let Some([dark, point, area, disc]) = shown(&g, [lamp(0, 0.0, 0.0), lamp(0, 2.0, 0.0), lamp(2, 2.0, 0.0), lamp(0, 2.0, 2.0)]) else {
             eprintln!("{on}: no device, skipped");
             continue;
         };
         assert!(dark.len() == (SIDE * SIDE) as usize && point.iter().zip(&dark).all(|(p, d)| p > d), "{on}: the point is not seen from everywhere");
-        let shares: Vec<f64> = (0..dark.len()).map(|i| (area[i] - dark[i]) / (point[i] - dark[i])).collect();
-        assert!(shares.iter().all(|s| (-1e-3..=1.001).contains(s)), "{on}: a share beyond none or all");
-        let (n, mean) = (shares.len() as f64, shares.iter().sum::<f64>() / shares.len() as f64);
-        eprintln!("{on}: {mean} of the light seen");
-        assert!((mean - 0.75).abs() <= 4.0 * (3.0 / 16.0 / n).sqrt(), "{on}: {mean} of the light seen, 3/4 by hand");
+        for (what, light, seen) in [("square", area, 0.75), ("disc", disc, 0.804)] {
+            let shares: Vec<f64> = (0..dark.len()).map(|i| (light[i] - dark[i]) / (point[i] - dark[i])).collect();
+            assert!(shares.iter().all(|s| (-1e-3..=1.001).contains(s)), "{on}: a share beyond none or all of the {what}");
+            let (n, mean) = (shares.len() as f64, shares.iter().sum::<f64>() / shares.len() as f64);
+            eprintln!("{on}: {mean} of the {what} seen");
+            assert!((mean - seen).abs() <= 4.0 * (seen * (1.0 - seen) / n).sqrt(), "{on}: {mean} of the {what} seen, {seen} by hand");
+        }
     }
 }

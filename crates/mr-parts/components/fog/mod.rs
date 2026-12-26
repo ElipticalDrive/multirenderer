@@ -26,8 +26,11 @@ fn $self.stretch.seen(ray: Ray, start: f32, length: f32, which: u32, px: vec2<u3
     medium_stretches::found_wgsl!(),
     "    let tau = $self.media_depth(me, ray, start, length);
 $with lighting
-    // The sky's light, unshadowed: the same with lights of a size and with surfaces letting light through.
+    // The sky's light, unshadowed: the same with lights of a size or
+    // of a texture and with surfaces letting light through.
 $with extent
+$end
+$with light_textures
 $end
 $with transparency
 $end
@@ -84,7 +87,7 @@ pub fn component() -> Component {
         functions: vec![medium_stretches::function(vec!["scalar", "wgsl"], &[(SKY, Access::AtAny)])],
         code: vec![
             ("wgsl", WGSL),
-            ("scalar", concat!("$with extent\n$end\n$with transparency\n$end\n$with lighting\n$end\n", module_path!(), "::{stretch}")),
+            ("scalar", concat!("$with extent\n$end\n$with light_textures\n$end\n$with transparency\n$end\n$with lighting\n$end\n", module_path!(), "::{stretch}")),
         ],
         meta: &[("is", "technique"), ("scattering", "sky_scattered")],
         // Of the light kept: exp(-tau) is off by the share tau is off by times tau, so by the more

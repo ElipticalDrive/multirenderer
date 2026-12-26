@@ -19,7 +19,7 @@ fn cells(low: [i32; 3], high: [i32; 3], keep: impl Fn([i32; 3]) -> bool) -> Soli
     span(0).flat_map(|x| span(1).flat_map(move |y| span(2).map(move |z| [x, y, z]))).filter(|&c| keep(c)).map(|c| (c, 1)).collect()
 }
 
-const UP: Light = Light::direction([0.0, 1.0, 0.0], [1.0; 3], 0.0);
+const UP: Light = Light::direction([0.0, 1.0, 0.0], [1.0; 3], 1.0, 0.0);
 const KNOBS: Knobs = Knobs { size: 64, filter: 0, bias: 1.0, search: 8 };
 /// As far as a light reaches here.
 const FAR: f32 = 1000.0;
@@ -58,7 +58,7 @@ fn a_slab_shadows_the_floor_under_it() {
 #[test]
 fn a_light_in_a_closed_box_lights_its_inside_alone() {
     let shell = Cells(cells([0; 3], [6; 3], |c| c.iter().any(|&x| x == 0 || x == 6)));
-    let light = Light::point([3.4, 3.6, 3.5], [1.0; 3]);
+    let light = Light::point([3.4, 3.6, 3.5], [1.0; 3], 1.0);
     let mut points = vec![];
     for a in 0..3 {
         for (i, j) in (1..6).flat_map(|i| (1..6).map(move |j| (i, j))) {
@@ -83,8 +83,8 @@ fn an_extent_of_nothing_changes_nothing() {
     let (mut world, points) = floor(0.5);
     world.extend(cells([4, 3, 4], [7, 3, 7], |c| c != [5, 3, 5]));
     let world = Cells(world);
-    let slanted = Light::direction(lights::unit([0.3, 1.0, 0.2]), [1.0; 3], 0.0);
-    let point = Light::point([5.5, 7.0, 6.5], [1.0; 3]);
+    let slanted = Light::direction(lights::unit([0.3, 1.0, 0.2]), [1.0; 3], 1.0, 0.0);
+    let point = Light::point([5.5, 7.0, 6.5], [1.0; 3], 1.0);
     for light in [UP, slanted, point, Light { kind: Kind::Area, ..point }] {
         for filter in 0..=3 {
             let k = Knobs { filter, ..KNOBS };
@@ -126,7 +126,7 @@ fn an_area_lights_penumbra_is_as_wide_as_its_diagonal_makes_it() {
     let k = Knobs { size: 128, search: 16, bias: 4.0, ..KNOBS };
     for half in [0.25f32, 0.5] {
         let (u, v) = ([half, 0.0, 0.0], [0.0, 0.0, half]);
-        let light = Light { kind: Kind::Area, u, v, ..Light::point([6.0, 8.0, 6.03], [1.0; 3]) };
+        let light = Light { kind: Kind::Area, u, v, ..Light::point([6.0, 8.0, 6.03], [1.0; 3], 1.0) };
         let map = Map::cast(&light, true, FAR, &points, &Cells(world.clone()), &k);
         let (side, steps) = (2.0 * 8.0 / 128.0, 16.0);
         let shares: Vec<f32> = (0..=384).map(|i| 4.5 + i as f32 * side / steps).map(|x| map.share([x, OFF, 6.0], &k).expect("cast for it")).collect();
@@ -147,7 +147,7 @@ fn a_map_says_nothing_of_points_it_was_not_cast_for() {
     for p in [[-1.0, OFF, 6.0], [6.0, OFF, 13.0], [6.0, -2.0, 6.0], [6.0, 2.0, 6.0]] {
         assert_eq!(sheet.share(p, &KNOBS), None, "{p:?}");
     }
-    let cube = Map::cast(&Light::point([6.0, 20.0, 6.0], [1.0; 3]), false, FAR, &points, &world, &KNOBS);
+    let cube = Map::cast(&Light::point([6.0, 20.0, 6.0], [1.0; 3], 1.0), false, FAR, &points, &world, &KNOBS);
     assert_eq!([[6.0, 5.0, 6.0], [6.0, 25.0, 6.0]].map(|p| cube.share(p, &KNOBS)), [Some(1.0), None]);
     assert_eq!(Map::cast(&UP, false, FAR, &[], &world, &KNOBS).share(points[0], &KNOBS), None);
 }

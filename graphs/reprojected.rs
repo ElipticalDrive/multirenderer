@@ -36,6 +36,7 @@ impl Build for Renderer {
         shade.hits(rays.hits);
         shade.materials(world);
         shade.sky(world);
+        shade.lights(world);
         shade.view(view);
         moved.colour(shade.colour);
         moved.last(blend.colour.late());

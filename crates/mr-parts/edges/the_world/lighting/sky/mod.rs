@@ -1,6 +1,8 @@
 //! A world's lights and sky, as the world ideally looks, once a frame: the colour seen where a
 //! ray meets nothing (the sky), and the light falling on a face by the axis direction it faces
-//! (+x, -x, +y, -y, +z, -z), a factor of the face's colour (1: its colour as it is). A plain value
+//! (+x, -x, +y, -y, +z, -z), a factor of the face's colour (1: its colour as it is). Light falling
+//! on every face alike is no part of it: that is an ambient light of the list
+//! ([`super::lights`]), so a world states it once. A plain value
 //! set at an input node by the world; read from no words, all zeros (a black sky, no light).
 pub mod direct;
 pub mod knobs;
@@ -70,9 +72,13 @@ impl Lights {
     }
 }
 
-/// A world whose lights and sky are the same every value: what [`feed`] needs of it.
+/// A world whose lights and sky are the same every value: what [`feed`] and [`super::lights::feed`]
+/// need of it.
 pub trait Lighting {
+    /// Its sky, and what falls on a face by its side beyond what falls on every one.
     const LIGHTS: Lights;
+    /// What falls on every face alike, an ambient light of its list.
+    const AMBIENT: super::lights::Light;
 }
 
 /// The lights and sky of a [`Lighting`] world, each value.

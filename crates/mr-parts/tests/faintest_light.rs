@@ -31,8 +31,8 @@ fn picture(p: Program) -> Vec<f32> {
     let mut fed = mr_parts::Fed::with(p, mr_testing::tests_world()).unwrap_or_else(|e| panic!("{e}"));
     mr_parts::set_size(&mut fed, SIZE).unwrap();
     fed.feeder.feed(&mut fed.program).unwrap_or_else(|e| panic!("{e}"));
-    let light: [f32; 13] = [10.0, 4.0, 9.0, 2.0, 2.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-    let words = std::iter::once(0).chain(light.map(f32::to_bits)).collect();
+    let light: [f32; 7] = [10.0, 4.0, 9.0, 1.0, 1.0, 1.0, 2.0];
+    let words = std::iter::once(0).chain(light.map(f32::to_bits)).chain([0; 11]).collect();
     let element = fed.program.input_element(LIGHTS).unwrap_or_else(|e| panic!("{e}: {:?}", fed.program.inputs())).clone();
     fed.program.set_input(LIGHTS, &element, words).unwrap_or_else(|e| panic!("{e}"));
     let out = fed.program.next_values().unwrap_or_else(|e| panic!("{e}"));
@@ -69,7 +69,7 @@ fn a_medium_leaves_out_a_faint_light_alike_on_cpu_and_gpu() {
 
 #[test]
 fn a_change_of_the_knob_leaves_stale_the_nodes_lit_by_the_lights_alone() {
-    for (name, lit) in [("spine-lit-medium", vec!["shade", "shafts"]), ("spine", vec![])] {
+    for (name, lit) in [("spine-lit-medium", vec!["shade", "shafts"]), ("spine", vec!["shade"])] {
         let p = program(name, 16, false).expect("the CPU");
         assert_eq!(p.incomplete("faintest_light", 8.0), lit, "{name}");
         assert!(p.incomplete("faintest_light", 16.0).is_empty(), "{name}");

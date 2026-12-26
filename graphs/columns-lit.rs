@@ -40,6 +40,7 @@ impl Build for Renderer {
         arriving.materials(world);
         arriving.sky(world);
         arriving.lights(world);
+        arriving.light_textures(world);
         arriving.query(rays.query);
         arriving.share(share.share);
         arriving.view(view);
@@ -52,6 +53,7 @@ impl Build for Renderer {
         shade.materials(world);
         shade.sky(world);
         shade.lights(world);
+        shade.light_textures(world);
         shade.camera(cam.camera);
         shade.share(share.share);
         shade.query(rays.query);

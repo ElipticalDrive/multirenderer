@@ -92,9 +92,15 @@ pub trait Own: materials::Coloured + lighting::sky::Lighting + Sized + 'static {
     /// default none, its defaults small already.
     const SMALL: &'static [(&'static str, f64)] = &[];
 
-    /// The lights it states beside the day's sun at its value number `value` (0 the first
-    /// value it is fed): by default none.
+    /// The lights it states beside the day's sun and its ambient light at its value number `value`
+    /// (0 the first value it is fed): by default none.
     fn beside(_value: u32) -> Vec<lighting::lights::Light> {
+        vec![]
+    }
+
+    /// The textures its lights name, in the world's map after those made from its colours (one a
+    /// colour), so numbered from `COLOURS.len()` on: by default none.
+    fn cast() -> Vec<materials::pictures::Picture> {
         vec![]
     }
 }
@@ -112,9 +118,10 @@ pub fn world<W: Own>(doc: &'static str, settings: &'static [mr_core::KnobDecl]) 
     crate::World { doc, settings: lighting::lights::day::with_day(settings), port, feed: feed::<W>, repeats, small: W::SMALL }
 }
 
-/// What its members' values use: the sky lighting, lights of a size their extent, pictures
-/// textures (fractional coordinates where a face's corners do not cover its picture once, and transparency where one refines the light let through), a material letting light
-/// through transparency, media media.
+/// What its members' values use: the sky lighting, lights of a size their extent, lights naming a
+/// texture light textures, pictures textures (fractional coordinates where a face's corners do not
+/// cover its picture once, and transparency where one refines the light let through), a material
+/// letting light through transparency, media media.
 pub fn uses() -> Vec<crate::Uses> {
     vec![lighting::sky::uses(), lighting::lights::uses(), materials::pictures::uses(), materials::transmission::uses(), lighting::media::uses()]
 }

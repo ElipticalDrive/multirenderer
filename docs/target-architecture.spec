@@ -341,6 +341,7 @@ G8l o:12-08 is  "the lighting part holds a list of lights; a sun is a direction 
 G24 o:12-26 is  "a light states its colour and its intensity and is of one of four kinds: direction (parallel, uniform; a softness, its angular size), point (a diameter), ambient (uniform, without direction), area (shining from a surface)"
 G24a o:12-26 may "a light carries a texture where its kind allows one, as if on a sphere around it: the light leaving in a direction is changed by the texture's transparency there"
 G24b p is  "a light's texture is a feature [F1c]"
+G24c o:12-26 is  "a spot light is a point light with a texture, no kind of its own [G24]"
 G8m o:12-13 is  "a light's size (a softness, a diameter, an area) is one feature (extent), stated by the view beside lighting, read only by the lights input of a shading casting rays across a light; without it every light that has a size is seen at its centre by one reduction; a view asking it is refused for a structure holding a reader that sees lights only at their centre" -- [G8l]
 G8n o:12-23 is  "bounced light and ambient occlusion are features of the one shading by the world's lights, as a light's size is, with no shading type of their own; where both are asked only the bounces are rendered"
 G8r o:12-23 must "the picture, the reference too, always follows the threshold of faint lights, with no toggle for it; the view requests the threshold, a tunable number on a logarithmic knob"

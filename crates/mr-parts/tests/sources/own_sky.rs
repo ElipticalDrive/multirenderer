@@ -1,7 +1,7 @@
 //! A renderer built through its host in the tests with a source of its own: the faces of
 //! `own.rs`'s renderer lit by `own_sky`, a source this program defines (a still evening sky,
-//! reading nothing), not by the world's lights, and posterized by a component of its own,
-//! `own_levels`.
+//! reading nothing), beside the world's ambient light, not by the world's own sky, and posterized
+//! by a component of its own, `own_levels`.
 use std::any::TypeId;
 
 use mr_core::{
@@ -67,6 +67,7 @@ impl Build for Renderer {
         raster.read("faces", exposed.out("faces"));
         shade.read("hits", raster.out("hits"));
         shade.read("materials", world);
+        shade.read("lights", world);
         shade.read("sky", sky.out("sky"));
         raster.read("view", view);
         shade.read("view", view);

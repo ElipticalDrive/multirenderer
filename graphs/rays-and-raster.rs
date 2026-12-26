@@ -34,10 +34,12 @@ impl Build for Renderer {
         cast.hits(prim.hits);
         cast.materials(world);
         cast.sky(world);
+        cast.lights(world);
         cast.view(view);
         drawn.hits(raster.hits);
         drawn.materials(world);
         drawn.sky(world);
+        drawn.lights(world);
         drawn.view(view);
         s.output(cast.colour).named("rays");
         s.output(drawn.colour).named("raster");

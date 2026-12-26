@@ -98,6 +98,7 @@ impl Build for Renderer {
         shade.read("hits", raster.out("hits"));
         shade.read("materials", world);
         shade.read("sky", world);
+        shade.read("lights", world);
         raster.read("view", view);
         shade.read("view", view);
         levels.read("colour", shade.out("colour"));

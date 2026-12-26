@@ -174,6 +174,7 @@ const REPLAY: &[Held] = &[
             n3.read("view", i1);
             n3.read("materials", i2);
             n3.read("sky", i3);
+            n3.read("lights", i3);
             s.output(n3.out("colour")).named("n3_colour");
             s.output(n0.out("hits")).named("n0_hits");
         },

@@ -22,7 +22,7 @@ use crate::edges::{
     ray_query::{self, Behind, Hit, Orientation, RayQuery, Set, panes::{layers, layers_knob}},
     sky_openness::{Occluded, Openness},
     the_world::lighting::{lights, sky::{self, direct, Lighted, Lights}},
-    the_world::materials::{self, transmission::{self, Transparent}},
+    the_world::materials::{self, pictures, transmission::{self, Transparent}},
 };
 use crate::image::Rgb;
 use crate::nodes::lit_shading::{self, Asks, Inputs};
@@ -121,6 +121,7 @@ pub fn colour<
     list: &materials::Value,
     l: Option<&Lights>,
     ls: Option<&lights::Value>,
+    cast: Option<&pictures::Value>,
     cam: &C,
     share: Option<&L>,
     openness: Option<&N>,
@@ -132,7 +133,7 @@ pub fn colour<
     transmission: Option<&transmission::Value>,
 ) -> Rgb {
     let panes = query.and_then(|q| lit_shading::panes(q, transmission, seen.textures(), node.layers));
-    let asks = Asks::of(l, ls, share, f.holds::<Coloured>(), openness, arriving);
+    let asks = Asks::of(l, ls, cast, share, f.holds::<Coloured>(), openness, arriving);
     let first: &Ray = &cam.ray(px, extent);
     let media = lit_shading::between(stretch, node.media, first, px);
     lit_shading::through(h, first, node.far, panes.as_ref(), media.as_ref(), |h, ray| {
@@ -140,9 +141,9 @@ pub fn colour<
     })
 }
 materials::seen_holdings!([ray_query::holdings] colour<C: Camera, L: Shares, N: Openness, A: Arriving, M: Stretches, Q: RayQuery<I>>(node: &Node, px: [u32; 2], extent: [u32; 2],
-    h: &Hit<O>, list: &materials::Value, l: Option<&Lights>, ls: Option<&lights::Value>, cam: &C, share: Option<&L>,
+    h: &Hit<O>, list: &materials::Value, l: Option<&Lights>, ls: Option<&lights::Value>, cast: Option<&pictures::Value>, cam: &C, share: Option<&L>,
     openness: Option<&N>, arriving: Option<&A>, stretch: Option<&M>, query: Option<&Q>) -> Rgb;
-    []; [lighting: Lighted, occlusion: Occluded, bounces: Bounced, coloured_shadows: Coloured, transparency: Transparent => ref transmission: &transmission::Value,
+    []; [lighting: Lighted, occlusion: Occluded, bounces: Bounced, coloured_shadows: Coloured, light_textures: lights::Cast, transparency: Transparent => ref transmission: &transmission::Value,
     media_between_surfaces: Between]);
 
 impl DynNode for Node {
@@ -166,7 +167,7 @@ pub fn component() -> Component {
         functions: vec![lit_shading::function(vec!["scalar", "wgsl"])],
         code: vec![
             ("wgsl", WGSL),
-            ("scalar", materials::seen_code!([ray_query::holdings_code] ("colour", "hits", "query"); []; [lighting, occlusion, bounces, coloured_shadows, transparency, media_between_surfaces])),
+            ("scalar", materials::seen_code!([ray_query::holdings_code] ("colour", "hits", "query"); []; [lighting, occlusion, bounces, coloured_shadows, light_textures, transparency, media_between_surfaces])),
         ],
         meta: &[("is", "technique")],
         cases: mr_core::Cases { keeps: crate::edges::camera::AS_ROUNDED.to_vec(), ..Default::default() },

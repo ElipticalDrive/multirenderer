@@ -10,14 +10,14 @@ use crate::nodes::medium_stretches::known::{Asked, case};
 use mr_core::known::Known;
 
 const LIGHTS: Lights = Lights { sky: [0.1, 0.2, 0.3], sides: [0.5, 0.25, 1.0, 0.125, 0.75, 0.375] };
-const LIGHT: Light = Light::direction([0.0, 1.0, 0.0], [1.0, 0.5, 0.25], 0.0);
+const LIGHT: Light = Light::direction([0.0, 1.0, 0.0], [1.0, 0.5, 0.25], 1.0, 0.0);
 
 /// A second light, whose share is a quarter everywhere.
-const LAMP: Light = Light::direction([1.0, 0.0, 0.0], [0.25, 1.0, 0.5], 0.0);
+const LAMP: Light = Light::direction([1.0, 0.0, 0.0], [0.25, 1.0, 0.5], 1.0, 0.0);
 
 /// exp(-tau) of the light kept, and the light's strength times the share `lit` scattered in.
 fn seen(tau: f64, lit: f64) -> [[f64; 3]; 2] {
-    [[(-tau).exp(); 3], LIGHT.strength.map(|s| f64::from(s) * lit)]
+    [[(-tau).exp(); 3], LIGHT.strength().map(|s| f64::from(s) * lit)]
 }
 
 const CLEAR: [[f64; 3]; 2] = [[1.0; 3], [0.0; 3]];
@@ -50,7 +50,7 @@ fn answers_of(coloured: bool) -> Vec<Known> {
     let (first, second) = (1.0 - (-0.04f64).exp(), (-0.04f64).exp() - (-0.08f64).exp());
     let near = if coloured { [0.5, 0.25, 0.75] } else { [0.5; 3] };
     let partly = [0, 1, 2].map(|k| {
-        f64::from(LIGHT.strength[k]) * (near[k] * first + 0.5 * second) + f64::from(LAMP.strength[k]) * 0.25 * (first + second)
+        f64::from(LIGHT.strength()[k]) * (near[k] * first + 0.5 * second) + f64::from(LAMP.strength()[k]) * 0.25 * (first + second)
     });
     let told = |p: [f32; 3], which: usize| match which {
         0 if p[2] < 2.0 => [0.5, 0.25, 0.75],

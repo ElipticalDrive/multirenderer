@@ -1,10 +1,11 @@
 //! The share of each of a world's lights seen from any point: how much of it nothing in between
 //! stops. Its definition: the share of rays from the point towards the light (across its extent: a
-//! direction light's angular size, an area light's edges, a point's none) meeting nothing before
-//! it (`lights::reach`), a ray through surfaces letting light through bringing the product of the
-//! shares they let through. It takes the view, its hits and its camera for techniques working once
-//! a frame on what is seen (a map fitted to it); one casting its rays where it is asked reads none
-//! of them, and what no function reads is not made for it.
+//! direction light's angular size, a point's diameter, an area light's edges) meeting nothing
+//! before it (`lights::reach`), a ray through surfaces letting light through bringing the product
+//! of the shares they let through; of an ambient light, which comes from no place, always the
+//! whole. It takes the view, its hits and its camera for techniques working once a frame on what is
+//! seen (a map fitted to it); one casting its rays where it is asked reads none of them, and what
+//! no function reads is not made for it.
 //!
 //! Its components casting rays share their inputs ([`ports`], [`ports_through`]), the function's
 //! reads ([`function`]), what a point's share is found from ([`Around`]) and the rays towards a light

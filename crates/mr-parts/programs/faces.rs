@@ -23,6 +23,7 @@ impl Build for Renderer {
         shade.hits(raster.hits);
         shade.materials(world);
         shade.sky(world);
+        shade.lights(world);
         raster.view(view);
         shade.view(view);
         s.output(shade.colour).named("image");

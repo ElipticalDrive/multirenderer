@@ -1,17 +1,18 @@
 //! Shading lit by the world's lights, written once for the shaders of its family: a hit's
 //! colour is the material's colour times the sky's light on the face's side times the share of
-//! that light reaching the hit (1 where nothing occludes it), plus per light of the list the
-//! material's colour times the light's strength at the hit point times n . d times the share of
-//! the light seen from there, where n . d is above 0 (d the direction toward the light: the
-//! functions of `lights`); each step an f32 one, the terms summed exactly and rounded once by
+//! that light reaching the hit (1 where nothing occludes it), plus per ambient light of the list
+//! the material's colour times its strength times that same share, plus per other light the
+//! material's colour times its strength at the hit point times n . d times the share of it seen
+//! from there, where n . d is above 0 (d the direction toward the light: the functions of
+//! `lights`); each step an f32 one, the terms summed exactly and rounded once by
 //! `crate::mean::Exact`, so in any order and with no compiler fusing a product into the sum
-//! ([`lit`], [`shade`]); the same in WGSL ([`shade_wgsl!`]). The hit point: the ray at
-//! the hit's `t` ([`at`]), plus the orientation times [`OFFSET`] ([`point`]). And the places on
-//! a light's extent its rays are cast towards, drawn per pixel ([`place`]).
+//! ([`lit`], [`shade`]); the same in WGSL ([`shade_wgsl!`]). The hit point: the ray at the hit's
+//! `t` ([`at`]), plus the orientation times [`OFFSET`] ([`point`]). And the places on a light's
+//! extent its rays are cast towards, drawn per pixel ([`place`]).
 use mr_core::{Ray, Vec3};
 
 use super::Lights;
-use crate::edges::the_world::lighting::lights::{self, Light};
+use crate::edges::the_world::lighting::lights::{self, Light, Lit};
 use crate::image::Rgb;
 use crate::random::hash;
 
@@ -32,15 +33,19 @@ pub fn point(at: [f32; 3], n: [f32; 3]) -> [f32; 3] {
 
 /// The colour of a hit of colour `c` oriented `n` at point `p`, under the sky's light `l` of
 /// which the share `open` of the side's light reaches it (1 where nothing occludes it) and
-/// `lights`: c side open plus, per light, c times its strength at `p` times n . d times its
-/// share seen per colour `seen(index, light, d)` (each 0 to 1; the index in `lights`), d its
-/// [`lights::toward`] from `p`, asked only of a light counting at `p`, its strength there
-/// reaching `faintest`, and where n . d is above 0 ([`lights::summed`]).
+/// `lights`: c side open plus, per ambient light, c times its strength times open and, per other
+/// light, c times its strength at `p` times n . d times its share seen per colour `seen(index,
+/// light, d)` (each 0 to 1; the index in `lights`), d its [`lights::toward`] from `p`, asked only
+/// of a light counting at `p`, its strength there reaching `faintest`, and where n . d is above 0
+/// ([`lights::summed`]).
 #[allow(clippy::too_many_arguments)]
 #[inline]
-pub fn lit(c: Vec3, n: [f32; 3], l: &Lights, open: f32, list: &[Light], p: [f32; 3], faintest: f32, mut seen: impl FnMut(usize, &Light, Vec3) -> Vec3) -> Rgb {
+pub fn lit<'a>(c: Vec3, n: [f32; 3], l: &Lights, open: f32, list: impl Into<Lit<'a>>, p: [f32; 3], faintest: f32, mut seen: impl FnMut(usize, &Light, Vec3) -> Vec3) -> Rgb {
     let side = l.side(n);
     Rgb(lights::summed(c.map(|c| c * side * open), c, list, p, faintest, |i, light| {
+        if !light.placed() {
+            return [open; 3];
+        }
         let d = lights::toward(light, p);
         let facing = n[0] * d[0] + n[1] * d[1] + n[2] * d[2];
         if facing > 0.0 { seen(i, light, d).map(|share| facing * share) } else { [0.0; 3] }
@@ -51,7 +56,7 @@ pub fn lit(c: Vec3, n: [f32; 3], l: &Lights, open: f32, list: &[Light], p: [f32;
 /// `seen(point, index, light, d)`.
 #[allow(clippy::too_many_arguments)]
 #[inline]
-pub fn shade(c: Vec3, n: [f32; 3], t: f32, ray: &Ray, l: &Lights, list: &[Light], faintest: f32, mut seen: impl FnMut([f32; 3], usize, &Light, Vec3) -> Vec3) -> Rgb {
+pub fn shade<'a>(c: Vec3, n: [f32; 3], t: f32, ray: &Ray, l: &Lights, list: impl Into<Lit<'a>>, faintest: f32, mut seen: impl FnMut([f32; 3], usize, &Light, Vec3) -> Vec3) -> Rgb {
     let origin = point(at(ray, t), n);
     lit(c, n, l, 1.0, list, origin, faintest, |i, light, d| seen(origin, i, light, d))
 }
@@ -81,7 +86,7 @@ macro_rules! shade_wgsl {
             "
 $with lighting
 ",
-            crate::edges::the_world::lighting::lights::sum_wgsl!($lights, ", px: vec2<u32>, n: vec3<f32>", ", px, n"),
+            crate::edges::the_world::lighting::lights::sum_wgsl!($lights, ", px: vec2<u32>, n: vec3<f32>, open: f32", ", px, n, open"),
             "
 $end
 fn $self.colour(px: vec2<u32>, screen: vec2<u32>, h: $type.", $hits, ") -> Rgb {
@@ -112,16 +117,18 @@ $with lighting
     let origin = r.origin + r.dir * h.t + n * (1.0 / 1024.0);
     let open = $self.open(px, origin, n);
     // Per component: a vector times two numbers the GPU multiplies in another order (NVIDIA).
-    let ambient = vec3<f32>(c.x * side * open, c.y * side * open, c.z * side * open);
-    return $self.gathered(px, origin, n, c, $self.light_sum(origin, ambient, c, px, n));
+    let own = vec3<f32>(c.x * side * open, c.y * side * open, c.z * side * open);
+    return $self.gathered(px, origin, n, c, $self.light_sum(origin, own, c, px, n, open));
 $else
     return Rgb(c.x, c.y, c.z);
 $end
 }
 
 $with lighting
-// n . d times the light's share seen from p, 0 where n . d is not above 0.
-fn $self.share(which: u32, li: Light, p: vec3<f32>, px: vec2<u32>, n: vec3<f32>) -> vec3<f32> {
+// Of an ambient light the share open; else n . d times the light's share seen from p, 0 where n . d
+// is not above 0.
+fn $self.share(which: u32, li: Light, p: vec3<f32>, px: vec2<u32>, n: vec3<f32>, open: f32) -> vec3<f32> {
+    if (!light_placed(li)) { return vec3<f32>(open); }
     let d = light_toward(li, p);
     let facing = n.x * d.x + n.y * d.y + n.z * d.z;
     if (facing > 0.0) { return vec3<f32>(facing * $self.seen(px, p, which, li, d)); }

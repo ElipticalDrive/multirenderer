@@ -46,6 +46,7 @@ impl Build for Renderer {
         shade.hits(raster.hits);
         shade.materials(world);
         shade.sky(world);
+        shade.lights(world);
         holes.view(view);
         disc.view(view);
         raster.view(view);

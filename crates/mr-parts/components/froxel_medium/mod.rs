@@ -33,8 +33,9 @@ use crate::edges::{
     medium_stretch::{self, Seen, Stretches},
     ray_query::bodies,
     the_world::lighting::{lights, media, sky::{self, direct, Lighted}},
+    the_world::materials::pictures,
 };
-use crate::nodes::medium_stretches::{self, CAMERA, LIGHTS, LIT, MEDIA, SHARE, VIEW};
+use crate::nodes::medium_stretches::{self, CAMERA, CAST, LIGHTS, LIT, MEDIA, SHARE, VIEW};
 use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Members, Ray, Read, Spacing, Write};
 
 /// The boxes of the view's volume and which lights each sees.
@@ -129,7 +130,7 @@ pub fn inject<C: Camera + ?Sized, L: Shares + ?Sized, F: Members>(node: &mut Nod
 /// say, beyond them the share given beside the lights, asked over any stretch.
 pub struct Boxed<L> {
     media: media::Value,
-    lit: Option<(lights::Value, L)>,
+    lit: Option<(lights::Kept, L)>,
     steps: u32,
     faintest: f32,
     boxes: Arc<Boxes>,
@@ -141,7 +142,7 @@ impl<L: Shares> Stretches for Boxed<L> {
         let Some(m) = medium_stretches::found(&self.media, which, length) else { return Seen::CLEAR };
         let Some((ls, share)) = &self.lit else { return medium_stretches::unlit(m, ray, from, length) };
         let own = |light, p| light_share::per_colour(share, self.boxes.coloured, p, light, px);
-        medium_stretches::through(m, ray, from, length, self.steps, ls, self.faintest, |light, t, p| {
+        medium_stretches::through(m, ray, from, length, self.steps, ls.lit(), self.faintest, |light, t, p| {
             self.boxes.sees(px, t, light).unwrap_or_else(|| own(light, p))
         })
     }
@@ -150,11 +151,11 @@ impl<L: Shares> Stretches for Boxed<L> {
 /// Its media, for scalar code built together (the shares compiled in where the build gives them as
 /// their provider's own value) and its node's own `call` alike.
 #[inline]
-pub fn stretch<L: Shares>(node: &Node, media: &media::Value, ls: Option<&lights::Value>, share: Option<L>) -> Boxed<L> {
-    Boxed { media: Arc::clone(media), lit: ls.cloned().zip(share), steps: node.steps, faintest: node.faintest, boxes: Arc::clone(&node.boxes) }
+pub fn stretch<L: Shares>(node: &Node, media: &media::Value, ls: Option<&lights::Value>, cast: Option<&pictures::Value>, share: Option<L>) -> Boxed<L> {
+    Boxed { media: Arc::clone(media), lit: ls.map(|ls| lights::Kept::of(ls, cast)).zip(share), steps: node.steps, faintest: node.faintest, boxes: Arc::clone(&node.boxes) }
 }
 crate::featured::featured!(inject<C: Camera, L: Shares>(node: &mut Node, view: &View, cam: &C, ls: Option<&lights::Value>, share: Option<&L>);
-    [coloured_shadows: Coloured, lighting: Lighted]);
+    [coloured_shadows: Coloured, light_textures: lights::Cast, lighting: Lighted]);
 
 impl DynNode for Node {
     fn call(&mut self, f: usize, io: &mut Io) {
@@ -164,7 +165,7 @@ impl DynNode for Node {
             inject(self, io.input(VIEW), &**cam, io.input_if(LIGHTS), share, self.features);
         } else {
             let share = io.input_if::<light_share::Value>(SHARE).cloned();
-            let boxed = stretch(self, io.input(MEDIA), io.input_if(LIGHTS), share);
+            let boxed = stretch(self, io.input(MEDIA), io.input_if(LIGHTS), io.input_if(CAST), share);
             medium_stretch::put(io, 0, boxed);
         }
     }
@@ -197,7 +198,7 @@ pub fn component() -> Component {
         outputs: vec![medium_stretches::stretch().carries("share")],
         knobs,
         functions: vec![inject, stretch],
-        code: vec![("scalar", crate::featured::featured_code!("inject, stretch"; [coloured_shadows, lighting]))],
+        code: vec![("scalar", crate::featured::featured_code!("inject, stretch"; [coloured_shadows, light_textures, lighting]))],
         meta: &[("is", "technique"), ("scattering", "seen_through")],
         loss: mr_core::Loss::Design,
         ..Component::new(

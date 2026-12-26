@@ -37,6 +37,7 @@ impl Build for Renderer {
         shade.materials(world);
         shade.sky(world);
         shade.lights(world);
+        shade.light_textures(world);
         shade.camera(cam.camera);
         shade.share(share.share);
         prim.view(view);
@@ -46,6 +47,7 @@ impl Build for Renderer {
         shafts.camera(cam.camera);
         shafts.sky(world);
         shafts.lights(world);
+        shafts.light_textures(world);
         shafts.share(share.share);
         seen.colour(shade.colour);
         seen.view(view);

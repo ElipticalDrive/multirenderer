@@ -28,6 +28,9 @@ connect material shade.materials
 ask input
 choose lights
 connect lights shade.sky
+ask input
+choose light list
+connect list shade.lights
 ask output
 choose shade.colour
 save

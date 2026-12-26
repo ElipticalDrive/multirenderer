@@ -51,6 +51,7 @@ mr_core::node_type! {
         share: light_share::Value,
     }
     may_take {
+        light_textures: pictures::Value,
         pictures: pictures::Value,
         transmission: transmission::Value,
     }
@@ -59,15 +60,17 @@ mr_core::node_type! {
 }
 
 /// The inputs of a component of this type, in this order: the view, the materials' colours, the
-/// sky's light, the lights, the query (its hits holding their orientation, and with textures on
-/// meshes their place in the texture map, with transparency where the ray leaves them), the shares
-/// (per colour with coloured shadows), the pictures and the light the materials let through.
+/// sky's light, the lights and the textures they shine through (with light textures), the query
+/// (its hits holding their orientation, and with textures on meshes their place in the texture map,
+/// with transparency where the ray leaves them), the shares (per colour with coloured shadows), the
+/// pictures and the light the materials let through.
 pub(crate) fn ports() -> Vec<Port> {
     vec![
         camera_data::port("view"),
         the_world::port("materials").reads("materials.colours"),
         sky::lit::port("sky"),
         lights::reading("lights"),
+        lights::textures_port(),
         ray_query::port("query").reads(ray_query::ORIENTATION).reads_with(ray_query::MAPPED, MESH_TEXTURES).reads_with(ray_query::EXIT, TRANSPARENCY),
         light_share::port("share").reads_with(COLOUR, COLOURED_SHADOWS),
         materials::pictures_port(),
@@ -75,11 +78,13 @@ pub(crate) fn ports() -> Vec<Port> {
     ]
 }
 
-/// The inputs of [`ports`] called, the pictures' and the light's let through.
-pub(crate) const QUERY: usize = 4;
-pub(crate) const SHARE: usize = 5;
-pub(crate) const PICTURES: usize = 6;
-const TRANSMISSION: usize = 7;
+/// The inputs of [`ports`] holding the lights' textures and called, the pictures' and the light's
+/// let through.
+pub(crate) const CAST: usize = 4;
+pub(crate) const QUERY: usize = 5;
+pub(crate) const SHARE: usize = 6;
+pub(crate) const PICTURES: usize = 7;
+const TRANSMISSION: usize = 8;
 
 /// The output of a component of this type: what its shares support (a light's extent, say), the
 /// light brought does too.
@@ -90,7 +95,7 @@ pub(crate) fn arriving() -> Port {
 /// The functions of a component drawing anew each frame, in `apis`: `advance`, once a frame,
 /// writing its state, and the open function `arriving`, reading it and [`ports`].
 pub(crate) fn functions(apis: Vec<&'static str>) -> Vec<FnDecl> {
-    let own = [(1, Access::AtAny), (2, Access::AtAny), (3, Access::AtAny), (QUERY, Access::Calls), (SHARE, Access::Calls), (PICTURES, Access::AtAny), (TRANSMISSION, Access::AtAny)];
+    let own = [(1, Access::AtAny), (2, Access::AtAny), (3, Access::AtAny), (CAST, Access::AtAny), (QUERY, Access::Calls), (SHARE, Access::Calls), (PICTURES, Access::AtAny), (TRANSMISSION, Access::AtAny)];
     let arriving = FnDecl {
         reads: [Read::State].into_iter().chain(own.map(|(input, how)| Read::Input { input, how })).collect(),
         writes: vec![Write::Output { port: 0, how: Out::Callable }],
@@ -106,7 +111,7 @@ pub(crate) fn functions(apis: Vec<&'static str>) -> Vec<FnDecl> {
 pub struct Around<Q, L, F> {
     pub list: materials::Value,
     pub sky: Lights,
-    pub lights: lights::Value,
+    pub lights: lights::Kept,
     pub query: Q,
     pub share: L,
     pub features: F,
@@ -169,12 +174,12 @@ fn gathered<I: Set, Q: RayQuery<I>, S: Passes>(panes: &Panes<Q, S>, ray: &Ray, r
 /// `port` as its dynamic form.
 pub fn run<F: Members, S: Arriving + Send + Sync + 'static>(
     io: &mut Io, port: usize, f: F,
-    arriving: impl Fn(&materials::Value, &Lights, &lights::Value, Asked, light_share::Value, Kept, Option<&transmission::Value>) -> S,
+    arriving: impl Fn(&materials::Value, &Lights, &lights::Value, Option<&pictures::Value>, Asked, light_share::Value, Kept, Option<&transmission::Value>) -> S,
 ) {
     let pictures = Kept::read(io, &f, PICTURES);
     let share = io.input::<light_share::Value>(SHARE).clone();
     let transmission = f.holds::<Transparent>().then(|| io.input_if::<transmission::Value>(TRANSMISSION)).flatten();
-    let made = arriving(io.input(1), io.input(2), io.input(3), ray_query::input(io, QUERY), share, pictures, transmission);
+    let made = arriving(io.input(1), io.input(2), io.input(3), io.input_if(CAST), ray_query::input(io, QUERY), share, pictures, transmission);
     arriving_light::put(io, port, made);
 }
 

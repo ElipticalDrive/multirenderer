@@ -102,9 +102,6 @@ fn shaded(shader: &str, asked: bool, gpu: bool) -> BuiltStructure {
         let shade = placed(s.node(shader).named("shade"), unit);
         spine(s, view, cells, [cam, store, walk, prim, shade]);
         shade.read("pictures", cells);
-        if ports.contains(&"lights") {
-            shade.read("lights", cells);
-        }
         if ports.contains(&"camera") {
             shade.read("camera", cam.out("camera"));
         }
@@ -240,7 +237,7 @@ fn middle(far: f32, mesh: Option<&[f32]>, parts: [&str; 5], gpu: bool) -> Option
         }
         shade.read("hits", prim.out("hits"));
         lv.read("pictures", cells);
-        for port in ["materials", "sky", "pictures"] {
+        for port in ["materials", "lights", "sky", "pictures"] {
             shade.read(port, cells);
         }
         shade.read("levels", lv.out("levels"));

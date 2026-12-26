@@ -40,6 +40,7 @@ impl Build for Renderer {
         shade.hits(raster.hits);
         shade.materials(world);
         shade.sky(world);
+        shade.lights(world);
         shade.view(view);
         share.hits(raster.hits);
         share.camera(cam.camera);

@@ -2,7 +2,7 @@
 # Written by `multirenderer graphs index`, never by hand.
 
 boxes-raster
-  source: 2cd6f6ea9b63a401
+  source: 585ebbfc7f465463
   nodes: 4
   kinds: blocks_hits | octree_blocks | default unit + gpu | post
   node types: blocks_hits, changes_blocks, shading, view_camera
@@ -11,7 +11,7 @@ boxes-raster
   devices: gpu
 
 coarse-afar
-  source: 553a46a389eef56b
+  source: 7d78a6b0282bdef5
   nodes: 6
   kinds: volume_coarsened | dense_grid | default unit | post
   node types: changes_volume, query_hits, shading, view_camera, volume_coarsened, volume_query
@@ -19,7 +19,7 @@ coarse-afar
   inputs: camera data, world
 
 columns-lit
-  source: dd83602ffa7f3cbe
+  source: 007895373e04bbb1
   nodes: 7
   kinds: height_hits | top_surface → height_march | default unit | post
   node types: arriving_lights, changes_surface, height_hits, height_query, light_shares, lit_shading, view_camera
@@ -27,7 +27,7 @@ columns-lit
   inputs: camera data, world
 
 discover-lit
-  source: 410b79673916b4b5
+  source: 54074aa0e223654d
   nodes: 11
   kinds: hits_tiles | pinhole_camera + dense_grid → dda | default unit | post, late, iterated
   node types: changes_volume, face_hits, faces_triangles, hits_faces_kept, hits_tiles, light_shares, lit_shading, tiled_hits, triangles_query, view_camera, volume_query
@@ -35,7 +35,7 @@ discover-lit
   inputs: camera data, world
 
 faces-culled
-  source: a7ccef331aa23442
+  source: dce342f42dd1936e
   nodes: 5
   kinds: faces_directed | exposed_faces | default unit + gpu | post
   node types: changes_faces, face_hits, faces_directed, shading, view_camera
@@ -44,7 +44,7 @@ faces-culled
   devices: gpu
 
 half-filled
-  source: ba641869c560e9ad
+  source: 260b3d523184b387
   nodes: 6
   kinds: query_hits | dense_grid → dda | default unit | post
   node types: changes_volume, hits_filled, query_hits, shading, view_camera, volume_query
@@ -52,7 +52,7 @@ half-filled
   inputs: camera data, world
 
 last-distances
-  source: 3b26f6e545d2b38b
+  source: 5429aa3d1d0519d5
   nodes: 5
   kinds: query_hits | dense_grid → dda | default unit | post, late
   node types: changes_volume, query_hits, shading, view_camera, volume_query
@@ -60,7 +60,7 @@ last-distances
   inputs: camera data, world
 
 mesh-copies
-  source: 27699b443ebdd207
+  source: e419fd6eb0c92729
   nodes: 7
   kinds: query_pair | dense_grid → dda | default unit | post
   node types: changes_volume, query_hits, query_pair, shading, triangles_query, view_camera, volume_query
@@ -68,7 +68,7 @@ mesh-copies
   inputs: camera data, instances, triangles, world
 
 mesh-laid-out
-  source: 0a685f4072a09328
+  source: 493f24e8066b101c
   nodes: 4
   kinds: triangles_hits | none | default unit | reference
   node types: instances_triangles, shading, triangles_hits, view_camera
@@ -76,7 +76,7 @@ mesh-laid-out
   inputs: camera data, instances, triangles, world
 
 mesh-to-cells
-  source: fd312ba7dbea5ef1
+  source: ff7bc233d6d86873
   nodes: 9
   kinds: query_pair | conservative_voxels → hashed_cells → dda + dense_grid → dda | default unit | post
   node types: changes_volume, query_hits, query_pair, shading, triangles_changes, view_camera, volume_query
@@ -84,7 +84,7 @@ mesh-to-cells
   inputs: camera data, triangles, world
 
 path-traced
-  source: b0944845973e4c9b
+  source: a3aa38731486960a
   nodes: 9
   kinds: query_hits | dense_grid → dda | default unit | post, late
   node types: arriving_lights, changes_volume, colour_history, light_shares, lit_shading, query_hits, sky_opennesses, view_camera, volume_query
@@ -92,7 +92,7 @@ path-traced
   inputs: camera data, world
 
 quads-hardware
-  source: 7fc7ce34aa520169
+  source: 2c2d9a8a4b17b5cb
   nodes: 6
   kinds: query_hits | greedy_faces → quads_to_triangles → hardware_triangle_query | default unit + gpu | post
   node types: changes_quads, quads_triangles, query_hits, shading, triangles_query, view_camera
@@ -101,7 +101,7 @@ quads-hardware
   devices: gpu
 
 raster-in-fog
-  source: a740a63c3147152b
+  source: f29f588cb6c0fa85
   nodes: 9
   kinds: face_hits | exposed_faces → dense_grid → dda | default unit | post
   node types: changes_faces, changes_volume, face_hits, light_shares, medium, medium_stretches, shading, view_camera, volume_query
@@ -109,7 +109,7 @@ raster-in-fog
   inputs: camera data, world
 
 raster-lit
-  source: e59999b36dca3fe0
+  source: 2fa06a11e1ec3b20
   nodes: 8
   kinds: triangles_hits | greedy_faces → quads_to_triangles → brick_map → dda | default unit + gpu | post
   node types: changes_quads, changes_volume, light_shares, lit_shading, quads_triangles, triangles_hits, view_camera, volume_query
@@ -118,7 +118,7 @@ raster-lit
   devices: gpu
 
 rays-and-raster
-  source: 9d59cbcea2de3088
+  source: c1870a291f4f55e3
   nodes: 8
   kinds: query_hits | dense_grid → dda → exposed_faces | default unit | post
   node types: changes_faces, changes_volume, face_hits, query_hits, shading, view_camera, volume_query
@@ -126,7 +126,7 @@ rays-and-raster
   inputs: camera data, world
 
 reprojected
-  source: 2d562f9f7754ee6e
+  source: 597b99d0a6a134ea
   nodes: 8
   kinds: query_hits | dense_grid → dda | default unit | post, late
   node types: changes_volume, colour_history, history_moved, query_hits, shading, view_camera, volume_query
@@ -134,7 +134,7 @@ reprojected
   inputs: camera data, world
 
 screen-shadows
-  source: f86201f9c389728e
+  source: d9c4e52ffe143006
   nodes: 7
   kinds: query_hits | dense_grid → dda | default unit | post
   node types: changes_volume, hits_query, light_shares, lit_shading, query_hits, view_camera, volume_query
@@ -142,7 +142,7 @@ screen-shadows
   inputs: camera data, world
 
 shadows-behind
-  source: f788875881d3e900
+  source: 5511c489e52b7dc0
   nodes: 7
   kinds: face_hits | exposed_faces → linear_octree → octree_stack_walk | default unit | post, asynchronous, gated
   node types: changes_faces, changes_volume, face_hits, light_shares, lit_shading, view_camera, volume_query
@@ -150,7 +150,7 @@ shadows-behind
   inputs: camera data, world
 
 splat-lit
-  source: 53e5cc51588fe9f3
+  source: ea4275f3d53acd45
   nodes: 7
   kinds: points_hits | kept_points → dense_grid → dda | default unit | post
   node types: changes_points, changes_volume, light_shares, lit_shading, points_hits, view_camera, volume_query
@@ -158,7 +158,7 @@ splat-lit
   inputs: camera data, world
 
 textures-mipped
-  source: 8c4f5f20452fdb56
+  source: b89be224f56d0c02
   nodes: 6
   kinds: query_hits | dense_grid → dda → picture_levels | default unit | reference, post
   node types: changes_volume, pictures_levels, query_hits, shading, view_camera, volume_query
@@ -166,7 +166,7 @@ textures-mipped
   inputs: camera data, world
 
 through-a-lens
-  source: 55a34327338224b7
+  source: c3aae111047ff92d
   nodes: 9
   kinds: query_hits | dense_grid → dda | default unit | post
   node types: changes_volume, distance_tone, quantised, query_hits, shading, tone, view_camera, volume_query
@@ -174,7 +174,7 @@ through-a-lens
   inputs: camera data, world
 
 two-views
-  source: 72056c29ea4a5b24
+  source: 9078a58939bf2117
   nodes: 8
   kinds: query_hits | dense_grid → dda + orthographic_camera | default unit | plain
   node types: changes_volume, query_hits, shading, view_camera, volume_query
@@ -182,7 +182,7 @@ two-views
   inputs: camera data, world
 
 worlds-joined
-  source: e6a057385aedfb32
+  source: 05127d65a6c57bfe
   nodes: 8
   kinds: query_pair | dense_grid → dda + sparse_octree → octree_stack_walk | default unit | post
   node types: changes_volume, query_hits, query_pair, shading, view_camera, volume_query

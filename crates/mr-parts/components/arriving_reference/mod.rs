@@ -19,7 +19,7 @@ use crate::edges::{
     arriving_light::Arriving,
     light_share::{self, Coloured, Shares},
     ray_query::{self, Behind, Exiting, Finds, Full, Hit, MeshTextured, Orientation, panes::{layers, layers_knob, through}},
-    the_world::{lighting::{lights, sky::{direct, knobs, Lights}}, materials::{self, Kept, transmission::{self, Transparent}}},
+    the_world::{lighting::{lights, sky::{direct, knobs, Lights}}, materials::{self, Kept, pictures, transmission::{self, Transparent}}},
 };
 use crate::directions;
 use crate::image::Rgb;
@@ -96,7 +96,7 @@ fn back<Q: Finds, L: Shares, F: Members>(a: &Around<Q, L, F>, ray: &Ray, reach: 
         let spot = ray_query::spot_on(met, ray, m);
         let (c, off) = (a.pictures.seen().surface(spot, &a.list), direct::point(q, m));
         let share = |which| light_share::per_colour(&a.share, a.features.holds::<Coloured>(), off, which, px);
-        direct::lit(c, m, &a.sky, 1.0, &a.lights, off, faintest, |which, _, _| share(which))
+        direct::lit(c, m, &a.sky, 1.0, a.lights.lit(), off, faintest, |which, _, _| share(which))
     };
     let Some(panes) = a.panes() else {
         return gives(&a.met(ray, reach).map_or(Hit::MISS, |h| h.to()), ray).0;
@@ -114,10 +114,10 @@ fn back<Q: Finds, L: Shares, F: Members>(a: &Around<Q, L, F>, ray: &Ray, reach: 
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn arriving<Q: Finds, L: Shares, F: Members>(
-    node: &Node, list: &materials::Value, sky: &Lights, lights: &lights::Value, query: Q, share: L, features: F, pictures: Kept,
+    node: &Node, list: &materials::Value, sky: &Lights, lights: &lights::Value, cast: Option<&pictures::Value>, query: Q, share: L, features: F, pictures: Kept,
     transmission: Option<&transmission::Value>,
 ) -> Brought<Q, L, F> {
-    let around = Around { list: list.clone(), sky: *sky, lights: lights.clone(), query, share, features, pictures, transmission: transmission.cloned(), layers: node.layers };
+    let around = Around { list: list.clone(), sky: *sky, lights: lights::Kept::of(lights, cast), query, share, features, pictures, transmission: transmission.cloned(), layers: node.layers };
     Brought { around, faintest: node.faintest, along: Along::Drawn { seed: node.seed, reach: node.reach, frame: node.frame } }
 }
 
@@ -125,21 +125,21 @@ pub fn arriving<Q: Finds, L: Shares, F: Members>(
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn truth<Q: Finds, L: Shares, F: Members>(
-    node: &Node, list: &materials::Value, sky: &Lights, lights: &lights::Value, query: Q, share: L, features: F, pictures: Kept,
+    node: &Node, list: &materials::Value, sky: &Lights, lights: &lights::Value, cast: Option<&pictures::Value>, query: Q, share: L, features: F, pictures: Kept,
     transmission: Option<&transmission::Value>,
 ) -> Brought<Q, L, F> {
-    let around = Around { list: list.clone(), sky: *sky, lights: lights.clone(), query, share, features, pictures, transmission: transmission.cloned(), layers: node.layers };
+    let around = Around { list: list.clone(), sky: *sky, lights: lights::Kept::of(lights, cast), query, share, features, pictures, transmission: transmission.cloned(), layers: node.layers };
     Brought { around, faintest: node.faintest, along: Along::All { far: node.far } }
 }
-materials::kept_featured!(arriving, truth<Q: Finds, L: Shares>(node: &Node, list: &materials::Value, sky: &Lights, lights: &lights::Value, query: Q, share: L) -> Brought<Q, L, F>;
-    []; [coloured_shadows: Coloured, mesh_textures: MeshTextured, transparency: Transparent => ref transmission: &transmission::Value]);
+materials::kept_featured!(arriving, truth<Q: Finds, L: Shares>(node: &Node, list: &materials::Value, sky: &Lights, lights: &lights::Value, cast: Option<&pictures::Value>, query: Q, share: L) -> Brought<Q, L, F>;
+    []; [coloured_shadows: Coloured, light_textures: lights::Cast, mesh_textures: MeshTextured, transparency: Transparent => ref transmission: &transmission::Value]);
 
 impl DynNode for Node {
     fn call(&mut self, f: usize, io: &mut Io) {
         match f {
             0 => advance(self),
-            1 => arriving_lights::run(io, 0, self.features, |list, sky, ls, query, share, pics, through| arriving(self, list, sky, ls, query, share, self.features, pics, through)),
-            _ => arriving_lights::run(io, 1, self.features, |list, sky, ls, query, share, pics, through| truth(self, list, sky, ls, query, share, self.features, pics, through)),
+            1 => arriving_lights::run(io, 0, self.features, |list, sky, ls, cast, query, share, pics, through| arriving(self, list, sky, ls, cast, query, share, self.features, pics, through)),
+            _ => arriving_lights::run(io, 1, self.features, |list, sky, ls, cast, query, share, pics, through| truth(self, list, sky, ls, cast, query, share, self.features, pics, through)),
         }
     }
 }
@@ -157,7 +157,7 @@ pub fn component() -> Component {
         outputs: vec![arriving_lights::arriving(), Port { name: "truth", ..arriving_lights::arriving() }.truth_of("arriving")],
         knobs: knobs::BOUNCES.into_iter().chain([layers_knob()]).collect(),
         functions,
-        code: vec![("scalar", materials::kept_code!("arriving" and "truth, advance"; []; [coloured_shadows, mesh_textures, transparency]))],
+        code: vec![("scalar", materials::kept_code!("arriving" and "truth, advance"; []; [coloured_shadows, light_textures, mesh_textures, transparency]))],
         meta: &[("is", "reference")],
         known: mr_core::known_maker(known::answers),
         ..Component::new(

@@ -99,7 +99,10 @@ const fn before(z: f32) -> f32 {
 }
 
 const SKY: Lights = Lights { sky: [0.125, 0.25, 0.5], sides: [0.5, 0.25, 1.0, 0.125, 0.75, 0.375] };
-const LIGHTS: [Light; 2] = [Light::direction([0.0, 0.0, -1.0], [0.5, 0.25, 1.0], 0.0), Light::direction([0.0, 0.0, -1.0], [1.0, 1.0, 0.5], 0.0)];
+const LIGHTS: [Light; 2] = [Light::direction([0.0, 0.0, -1.0], [0.5, 0.25, 1.0], 1.0, 0.0), Light::direction([0.0, 0.0, -1.0], [1.0, 1.0, 0.5], 1.0, 0.0)];
+
+/// The first of [`LIGHTS`] through texture 0, (0.5, 0.25, 0.75) every way, and an ambient light.
+const CAST: [Light; 2] = [LIGHTS[0].textured(0, [0.0, 0.0, 1.0]), Light::ambient([1.0, 0.5, 0.25], 0.5)];
 
 /// What a case is made of: its hits, the slabs its query meets, its lights and their shares.
 struct Look {
@@ -138,7 +141,7 @@ fn case_at(at: Vec<(&'static str, &'static str)>, x: f32, [alone, gaining]: [&'s
     let known = |name, arriving: Option<arriving_light::Value>, want: Vec<[f32; 3]>| {
         let want: field::Value<Rgb> = Arc::new(Field { values: want.into_iter().map(Rgb).collect() });
         let inputs = vec![
-            given(laid.clone()), given(View { w, h: 1, ..View::EMPTY }), given(list.clone()), given(SKY), given(Arc::new(lights.to_vec()) as lights::Value),
+            given(laid.clone()), given(View { w, h: 1, ..View::EMPTY }), given(list.clone()), given(SKY), given(Arc::new(lights.to_vec()) as lights::Value), given(pics.clone()),
             given(cam.clone()), given(share.clone()), openness.clone().and_then(given), arriving.and_then(given), given(stretch.clone()), given(query.clone()),
             given(pics.clone()), None, given(numbers.clone()),
         ];
@@ -181,6 +184,14 @@ fn answers_of(through: bool, coloured: bool, between: bool) -> Vec<Known> {
         },
         vec![[0.1875, 0.09375, 0.375], [0.4375, 0.15625, 1.375], of(coloured, [0.4375, 0.171875, 1.25], [0.4375, 0.1875, 1.0]), SKY.sky],
         vec![[0.25, 0.15625, 0.875], [0.5, 0.21875, 1.875], of(coloured, [0.5, 0.234375, 1.75], [0.5, 0.25, 1.5]), SKY.sky],
+    );
+    // The light through its texture, seen whole, brings (0.125, 0.015625, 0.75); the ambient one,
+    // whose share no node is asked, half of (1, 0.5, 0.25) of the colour, (0.25, 0.0625, 0.125).
+    let cast = case(
+        ["a light through its texture and an ambient light", "a light through its texture, an ambient light and light arriving"],
+        Look { hits: vec![slab(4.0, 5)], slabs: vec![], lights: &CAST, told: |_, which| if which == 0 { [1.0; 3] } else { NEVER }, openness: None, media: NONE },
+        vec![[0.5625, 0.171875, 1.25]],
+        vec![[0.625, 0.234375, 1.75]],
     );
     // Facing +y (n . toward = 0) the colour times 1; facing +z (-1) times 0.75; no orientation, as
     // facing +y: no share is asked. Light arriving adds the same.
@@ -306,7 +317,7 @@ fn answers_of(through: bool, coloured: bool, between: bool) -> Vec<Known> {
         vec![of(through && between, [0.23046875; 3], [0.375; 3])],
         vec![of(through && between, [0.296875, 0.36328125, 0.49609375], white)],
     );
-    [shares, turned, sky, two, behind, touching, dimmed, body, border, apart, media].into_iter().flatten().collect()
+    [shares, cast, turned, sky, two, behind, touching, dimmed, body, border, apart, media].into_iter().flatten().collect()
 }
 
 /// The answers of a node made with every feature.

@@ -17,7 +17,7 @@ use std::collections::HashSet;
 
 use crate::random::{hash, hash3};
 use crate::edges::{
-    the_world::lighting::sky::{Lighting, Lights},
+    the_world::lighting::{lights::Light, sky::{Lighting, Lights}},
     the_world::materials::{Coloured},
     the_world::geometry::{self, Edited, Seeded, Change},
 };
@@ -174,9 +174,11 @@ impl Coloured for Shape {
 }
 
 impl Lighting for Shape {
-    /// A soft blue sky; warm light from above, little from below, the sides between.
+    /// A soft blue sky; warm light from above, none from below, the sides between.
     const LIGHTS: Lights =
-        Lights { sky: [0.6, 0.75, 0.9], sides: [0.75, 0.7, 1.0, 0.35, 0.6, 0.7] };
+        Lights { sky: [0.6, 0.75, 0.9], sides: [0.4, 0.35, 0.65, 0.0, 0.25, 0.35] };
+    /// White, on every face alike.
+    const AMBIENT: Light = Light::ambient([1.0; 3], 0.35);
 }
 
 /// The settings, in the order a feed is given their values: the shape's, then `edits` and

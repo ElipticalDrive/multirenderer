@@ -2,9 +2,11 @@
 # Written only when asked (`multirenderer scores record`); a later score of a key is judged against it.
 fog vs fog_reference (scalar on cpu)	stretch.samples	77042/98208	kept=10532 largest 99 by 0,8341,1232,560,196,98,84,21	added=14859 largest 4 by 0,13365,1486,8
 fog vs fog_reference (scalar on cpu; extent without)	stretch.samples	77042/98208	kept=10532 largest 99 by 0,8341,1232,560,196,98,84,21	added=14859 largest 4 by 0,13365,1486,8
+fog vs fog_reference (scalar on cpu; light_textures without)	stretch.samples	77042/98208	kept=10532 largest 99 by 0,8341,1232,560,196,98,84,21	added=14859 largest 4 by 0,13365,1486,8
 fog vs fog_reference (scalar on cpu; lighting without)	stretch.samples	87676/98208	kept=10532 largest 99 by 0,8341,1232,560,196,98,84,21
 fog vs fog_reference (scalar on cpu; transparency without)	stretch.samples	77042/98208	kept=10532 largest 99 by 0,8341,1232,560,196,98,84,21	added=14859 largest 4 by 0,13365,1486,8
 fog vs fog_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	stretch.samples	64642/98208	kept=29668 largest 750552 by 0,20806,6405,1659,329,224,119,42,35,21,14,0,0,0,0,0,0,7,0,0,7	added=16632 largest 13 by 0,13211,2496,652,273
 fog vs fog_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; extent without)	stretch.samples	64642/98208	kept=29668 largest 750552 by 0,20806,6405,1659,329,224,119,42,35,21,14,0,0,0,0,0,0,7,0,0,7	added=16632 largest 13 by 0,13211,2496,652,273
+fog vs fog_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; light_textures without)	stretch.samples	64642/98208	kept=29668 largest 750552 by 0,20806,6405,1659,329,224,119,42,35,21,14,0,0,0,0,0,0,7,0,0,7	added=16632 largest 13 by 0,13211,2496,652,273
 fog vs fog_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; lighting without)	stretch.samples	68001/98208	kept=30207 largest 750552 by 0,21163,6601,1645,315,259,84,49,49,14,14,0,0,0,0,0,0,7,0,0,7
 fog vs fog_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; transparency without)	stretch.samples	64642/98208	kept=29668 largest 750552 by 0,20806,6405,1659,329,224,119,42,35,21,14,0,0,0,0,0,0,7,0,0,7	added=16632 largest 13 by 0,13211,2496,652,273

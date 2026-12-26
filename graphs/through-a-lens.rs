@@ -35,6 +35,7 @@ impl Build for Renderer {
         shade.hits(prim.hits);
         shade.materials(world);
         shade.sky(world);
+        shade.lights(world);
         shade.view(view);
         focus.colour(shade.colour);
         focus.hits(prim.hits);

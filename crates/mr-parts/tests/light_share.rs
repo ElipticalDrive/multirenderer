@@ -164,7 +164,6 @@ fn what_feeds_a_shading_s_feature_is_not_made_without_it() {
             let [cam, store, walk, prim] = of.map(|(c, id)| s.node(c).named(id));
             let shade = s.node("lit_shade").named("shade");
             mr_testing::spine(s, view, world, [cam, store, walk, prim, shade]);
-            shade.read("lights", world);
             shade.read("camera", cam.out("camera"));
             shade.read("pictures", world);
             mr_testing::shared(s, "light_rays", None, view, world, [cam, walk, prim, shade]);

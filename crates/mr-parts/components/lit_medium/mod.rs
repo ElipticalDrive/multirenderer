@@ -30,8 +30,9 @@ use crate::edges::{
     light_share::{self, Coloured, Shares},
     medium_stretch::{self, Seen, Stretches},
     the_world::lighting::{lights, media, sky::Lighted},
+    the_world::materials::pictures,
 };
-use crate::nodes::medium_stretches::{self, LIGHTS, LIT, MEDIA, SHARE};
+use crate::nodes::medium_stretches::{self, CAST, LIGHTS, LIT, MEDIA, SHARE};
 use mr_core::{Component, DynNode, Io, Members, Ray};
 
 /// The steps (f32s in between) the scalar march keeps within of its own sum in f64, by the
@@ -103,7 +104,7 @@ pub struct Node {
 /// any stretch.
 pub struct Marched<L, F> {
     media: media::Value,
-    lit: Option<(lights::Value, L)>,
+    lit: Option<(lights::Kept, L)>,
     steps: u32,
     faintest: f32,
     features: F,
@@ -115,7 +116,7 @@ impl<L: Shares, F: Members> Stretches for Marched<L, F> {
         let Some(m) = medium_stretches::found(&self.media, which, length) else { return Seen::CLEAR };
         let Some((ls, share)) = &self.lit else { return medium_stretches::unlit(m, ray, from, length) };
         let coloured = self.features.holds::<Coloured>();
-        medium_stretches::through(m, ray, from, length, self.steps, ls, self.faintest, |light, _, p| {
+        medium_stretches::through(m, ray, from, length, self.steps, ls.lit(), self.faintest, |light, _, p| {
             light_share::per_colour(share, coloured, p, light, px)
         })
     }
@@ -124,16 +125,16 @@ impl<L: Shares, F: Members> Stretches for Marched<L, F> {
 /// Its media, for scalar code built together (the shares compiled in where the build gives them as
 /// their provider's own value) and its node's own `call` alike.
 #[inline]
-pub fn stretch<L: Shares, F: Members>(node: &Node, media: &media::Value, ls: Option<&lights::Value>, share: Option<L>, features: F) -> Marched<L, F> {
-    Marched { media: Arc::clone(media), lit: ls.cloned().zip(share), steps: node.steps, faintest: node.faintest, features }
+pub fn stretch<L: Shares, F: Members>(node: &Node, media: &media::Value, ls: Option<&lights::Value>, cast: Option<&pictures::Value>, share: Option<L>, features: F) -> Marched<L, F> {
+    Marched { media: Arc::clone(media), lit: ls.map(|ls| lights::Kept::of(ls, cast)).zip(share), steps: node.steps, faintest: node.faintest, features }
 }
-crate::featured::featured!(stretch<L: Shares>(node: &Node, media: &media::Value, ls: Option<&lights::Value>, share: Option<L>) -> Marched<L, F>;
-    [coloured_shadows: Coloured, lighting: Lighted]; open);
+crate::featured::featured!(stretch<L: Shares>(node: &Node, media: &media::Value, ls: Option<&lights::Value>, cast: Option<&pictures::Value>, share: Option<L>) -> Marched<L, F>;
+    [coloured_shadows: Coloured, light_textures: lights::Cast, lighting: Lighted]; open);
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
         let share = io.input_if::<light_share::Value>(SHARE).cloned();
-        let marched = stretch(self, io.input(MEDIA), io.input_if(LIGHTS), share, self.features);
+        let marched = stretch(self, io.input(MEDIA), io.input_if(LIGHTS), io.input_if(CAST), share, self.features);
         medium_stretch::put(io, 0, marched);
     }
 }
@@ -146,7 +147,7 @@ pub fn component() -> Component {
         outputs: vec![medium_stretches::stretch().carries("share")],
         knobs: crate::edges::the_world::lighting::sky::knobs::LIT_MEDIUM.to_vec(),
         functions: vec![medium_stretches::function(vec!["scalar", "wgsl"], LIT)],
-        code: vec![("wgsl", WGSL), ("scalar", crate::featured::featured_code!("stretch"; [coloured_shadows, lighting]))],
+        code: vec![("wgsl", WGSL), ("scalar", crate::featured::featured_code!("stretch"; [coloured_shadows, light_textures, lighting]))],
         meta: &[("is", "technique"), ("scattering", "seen_through")],
         // Of the light kept as fog's: 0 on a GPU for a number below 2^-126.
         // At the most steps none is stated: the middle of a part may lie a rounding step from the

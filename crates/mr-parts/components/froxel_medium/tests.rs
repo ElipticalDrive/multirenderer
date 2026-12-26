@@ -66,7 +66,7 @@ fn shared(tile: u32, steps: u32, over: (f32, f32), ls: &[Light], share: &impl Sh
     let view = View { w: extent[0], h: extent[1], ..View::EMPTY };
     let features = node.features;
     inject(&mut node, &view, &cam, Some(&ls), Some(share), features);
-    let made = stretch(&node, &ms, Some(&ls), Some(share));
+    let made = stretch(&node, &ms, Some(&ls), None, Some(share));
     pixels(extent).map(|px| Rgb(made.seen(&cam.ray(px, extent), over.0, over.1, 0, px).of(*COLOUR))).collect()
 }
 
@@ -106,8 +106,8 @@ fn a_part_filling_a_box_is_a_ray_per_part() {
         let k = case % SLICES;
         let from = f() * 128.0;
         let query = Roof { from, to: from + f() * 64.0, ..far };
-        let light = Light::direction(lights::unit([f() - 0.5, f() + 0.1, f() - 0.5]), [f(), f(), f()], 0.0);
-        let lamp = Light::point([f() * 5.0, 2.0 + f() * 9.0, f() * 128.0], [f() * 50.0; 3]);
+        let light = Light::direction(lights::unit([f() - 0.5, f() + 0.1, f() - 0.5]), [f(), f(), f()], 1.0, 0.0);
+        let lamp = Light::point([f() * 5.0, 2.0 + f() * 9.0, f() * 128.0], [f() * 50.0; 3], 1.0);
         let ls = [light, lamp, light];
         let got = picture(1, 1, slice(k), &ls, &query);
         let want = asked(1, slice(k), &ls, |i, p| {
@@ -125,7 +125,7 @@ fn a_part_filling_a_box_is_a_ray_per_part() {
 /// whatever the tile.
 #[test]
 fn a_light_blocked_for_half_the_slices_darkens_only_those() {
-    let ls = [Light::direction([0.0, 1.0, 0.0], [1.0, 0.5, 0.25], 0.0), Light::direction([0.0, -1.0, 0.0], [0.25, 0.5, 1.0], 0.0)];
+    let ls = [Light::direction([0.0, 1.0, 0.0], [1.0, 0.5, 0.25], 1.0, 0.0), Light::direction([0.0, -1.0, 0.0], [0.25, 0.5, 1.0], 1.0, 0.0)];
     let half = SLICES / 2;
     let query = Roof { wall: 500.0, from: (2 * half * half) as f32, to: 1000.0 };
     for tile in [1, 2, 4, 32] {
@@ -145,7 +145,7 @@ fn a_light_blocked_for_half_the_slices_darkens_only_those() {
 /// beginning among them.
 #[test]
 fn beyond_the_last_slice_a_share_per_part() {
-    let ls = [Light::direction([0.0, 1.0, 0.0], [1.0, 0.5, 0.25], 0.0)];
+    let ls = [Light::direction([0.0, 1.0, 0.0], [1.0, 0.5, 0.25], 1.0, 0.0)];
     let query = Roof { wall: 200.0, from: 160.0, to: 1000.0 };
     let m = (128.0, 72.0);
     let got = picture(32, 9, m, &ls, &query);
@@ -168,7 +168,7 @@ fn a_box_keeps_a_share_of_each_colour_or_one_number() {
     fn told(p: [f32; 3], which: usize) -> [f32; 3] {
         [[0.5, 0.25, 0.75], [p[2] / 128.0, 0.0, 1.0]][which]
     }
-    let ls = [Light::direction([0.0, 1.0, 0.0], [1.0, 0.5, 0.25], 0.0), Light::direction([0.0, -1.0, 0.0], [0.25, 0.5, 1.0], 0.0)];
+    let ls = [Light::direction([0.0, 1.0, 0.0], [1.0, 0.5, 0.25], 1.0, 0.0), Light::direction([0.0, -1.0, 0.0], [0.25, 0.5, 1.0], 1.0, 0.0)];
     for k in 0..SLICES {
         let [grey, coloured] = [false, true].map(|coloured| shared(1, 1, slice(k), &ls, &Told, coloured));
         assert_eq!(bits(&coloured), bits(&asked(1, slice(k), &ls, |i, p| told(p, i))), "slice {k}");

@@ -9,7 +9,7 @@
 
 use crate::edges::{
     field,
-    the_world::lighting::sky::{self, Lights},
+    the_world::lighting::{lights::{self, Light}, sky::{self, Lights}},
     the_world::materials,
     ray_query::{self, Hit, Orientation},
 };
@@ -24,15 +24,15 @@ fn gradient(fall: f32, y: u32, rows: u32) -> f32 {
 }
 
 /// The function per pixel, made with the features `F`: lit, the sky times the row's gradient on
-/// a miss and the colour times the light on the face's side; unlit, black and the colour as it
-/// is.
+/// a miss and the colour times the light on the face's side and of the ambient lights; unlit, black
+/// and the colour as it is.
 #[inline]
 #[allow(clippy::too_many_arguments)]
-fn shade<O: Members, F: Members>(fall: f32, px: [u32; 2], screen: [u32; 2], h: &Hit<O>, list: &[materials::Material], f: &F, seen: materials::Seen) -> Rgb {
+fn shade<O: Members, F: Members>(fall: f32, px: [u32; 2], screen: [u32; 2], h: &Hit<O>, list: &[materials::Material], lights: &[Light], faintest: f32, f: &F, seen: materials::Seen) -> Rgb {
     let surface = || seen.surface(h, list);
     let n = || h.part::<Orientation>();
     let miss = |sky: [f32; 3]| sky.map(|c| c * gradient(fall, px[1], screen[1]));
-    sky::lit::colour(h.material, f.get::<sky::Lit>(), miss, surface, n, |c, _| c)
+    sky::lit::colour(h.material, f.get::<sky::Lit>(), lights, faintest, miss, surface, n, |c, _| c)
 }
 
 /// The same per pixel, in WGSL.
@@ -41,25 +41,30 @@ const WGSL: &str = shading::wgsl!(
     "c"
 );
 
-/// The node, made with the features `F`; its field: `fall`.
-pub struct Node(f32, mr_core::Chosen<holds::Features>);
+/// The node: `fall`, how strong an ambient light counts (`lights::faintest`) and the features it is
+/// made with.
+pub struct Node {
+    fall: f32,
+    faintest: f32,
+    features: mr_core::Chosen<holds::Features>,
+}
 
 /// `colour` per pixel, for scalar code built together, its hits holding `O`, made with the
 /// features `F` (given last).
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub fn colour<O: Members, F: Members>(
-    node: &Node, px: [u32; 2], extent: [u32; 2], h: &Hit<O>, list: &materials::Value, f: F, seen: materials::Seen,
+    node: &Node, px: [u32; 2], extent: [u32; 2], h: &Hit<O>, list: &materials::Value, ls: Option<&lights::Value>, f: F, seen: materials::Seen,
 ) -> Rgb {
-    shade::<_, _>(node.0, px, extent, h, list, &f, seen)
+    shade::<_, _>(node.fall, px, extent, h, list, ls.map_or(&[], |l| l), node.faintest, &f, seen)
 }
-materials::seen_holdings!([ray_query::holdings] colour<>(node: &Node, px: [u32; 2], extent: [u32; 2], h: &Hit<O>, list: &materials::Value)
-    -> Rgb; [lighting: sky::Lit => l: &Lights]);
+materials::seen_holdings!([ray_query::holdings] colour<>(node: &Node, px: [u32; 2], extent: [u32; 2], h: &Hit<O>, list: &materials::Value,
+    ls: Option<&lights::Value>) -> Rgb; [lighting: sky::Lit => l: &Lights]);
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let (extent, fall) = (io.extent, self.0);
-        shading::run(io, self.1, |px, h, list, f, seen| shade::<_, _>(fall, px, extent, h, list, f, seen))
+        let extent = io.extent;
+        shading::run(io, self.features, |px, h, list, lights, f, seen| shade::<_, _>(self.fall, px, extent, h, list, lights, self.faintest, f, seen))
     }
 }
 
@@ -83,9 +88,9 @@ pub fn component() -> Component {
         meta: &[("is", "technique")],
         loss: mr_core::Loss::Design,
         ..Component::new(
-            "Colour from the material, times the light on the face's side; on a miss the sky darkening towards the bottom of the image by `fall` (lossy: the reference shows the sky itself). Unlit: the material's colour, black on a miss.",
+            "Colour from the material, times the light on the face's side and of the ambient lights; on a miss the sky darkening towards the bottom of the image by `fall` (lossy: the reference shows the sky itself). Unlit: the material's colour, black on a miss.",
             mr_core::node_maker(|k| {
-                Box::new(Node(k.get("fall") as f32, mr_core::made_with::<holds::Features>(k)))
+                Box::new(Node { fall: k.get("fall") as f32, faintest: lights::faintest(k), features: mr_core::made_with::<holds::Features>(k) })
             }),
         )
     })
@@ -116,7 +121,7 @@ mod tests {
                 n = [0, 1, 2].map(|_| (next() % 5) as f32 - 2.0);
             }
             let h = Hit::<Full>::new(1.0, [0; 3], material).orientation(|| n);
-            let got = shade::<_, _>(0.5, px, screen, &h, &list, &f, materials::Seen::default());
+            let got = shade::<_, _>(0.5, px, screen, &h, &list, &[], 0.0, &f, materials::Seen::default());
             let want = if material == 0 {
                 let g = 1.0 - 0.5 * ((px[1] as f32 + 0.5) / 9.0);
                 lights.sky.map(|c| c * g)
@@ -125,7 +130,7 @@ mod tests {
             };
             assert_eq!(got, Rgb(want), "{px:?} {material} {n:?}");
             if material == 0 {
-                assert_eq!(shade::<_, _>(0.0, px, screen, &h, &list, &f, materials::Seen::default()), Rgb(lights.sky));
+                assert_eq!(shade::<_, _>(0.0, px, screen, &h, &list, &[], 0.0, &f, materials::Seen::default()), Rgb(lights.sky));
             }
         }
     }

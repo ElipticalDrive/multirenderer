@@ -4,10 +4,7 @@
 //! of its own, whose mean is the material's flat colour, so a world looks alike with and without
 //! textures. Each channel strays from the flat colour by at most half its distance to 0 or 1,
 //! the nearer; a channel at 0 or 1 (or outside) stays flat.
-use super::{
-    Coloured,
-    pictures::{Picture, Textures},
-};
+use super::pictures::{Picture, Textures};
 use mr_core::Vec3;
 
 /// The pictures' width and height in texels.
@@ -16,9 +13,10 @@ pub(crate) const SIZE: u32 = 16;
 /// How far a channel strays, as a part of its distance to the nearer of 0 and 1.
 const DEPTH: f32 = 0.5;
 
-/// The textures of materials coloured `colours` (material 1 and up at index 0 and up).
-pub fn of(colours: &[Vec3]) -> Textures {
-    let pictures: Vec<Picture> = colours.iter().enumerate().map(|(k, &c)| picture(k as u32 + 1, c)).collect();
+/// The textures of materials coloured `colours` (material 1 and up at index 0 and up), and the
+/// textures `others`, which no material shows, after them in the map.
+fn of(colours: &[Vec3], others: Vec<Picture>) -> Textures {
+    let pictures: Vec<Picture> = colours.iter().enumerate().map(|(k, &c)| picture(k as u32 + 1, c)).chain(others).collect();
     Textures::packed(&pictures, &(0..colours.len() as u32).map(|k| [Some(k); 6]).collect::<Vec<_>>())
 }
 
@@ -61,9 +59,10 @@ fn grain(material: u32, x: u32, y: u32) -> f32 {
     (h & 0xFFFF) as f32 / 65535.0 - 0.5
 }
 
-/// The textures of a [`Coloured`] world made by the rule from its colours, each value.
-pub fn feed<C: Coloured>(values: &[f64]) -> crate::Feed {
-    let words = of(&C::colours(values)).words();
+/// The textures of a world made by the rule from its colours, and those its lights name
+/// ([`super::super::Own::cast`]), each value.
+pub fn feed<W: super::super::Own>(values: &[f64]) -> crate::Feed {
+    let words = of(&W::colours(values), W::cast()).words();
     Box::new(move || words.clone())
 }
 
@@ -74,7 +73,7 @@ mod tests {
     #[test]
     fn each_picture_is_16_by_16_its_mean_the_flat_colour_inside_0_to_1() {
         let colours = [[0.6, 0.55, 0.5], [0.7; 3], [0.0, 1.0, 0.95], [0.2, 0.3, 0.8], [0.5; 3]];
-        let p = of(&colours);
+        let p = of(&colours, vec![]);
         assert_eq!(p.map.size, [5 * SIZE, SIZE]);
         for (k, c) in colours.iter().enumerate() {
             use super::super::pictures::{Face, Rect, SQUARE};

@@ -310,6 +310,7 @@ fn two_cameras_of_two_sizes_feed_two_outputs() {
             prim.read("view", view);
             shade.read("view", view);
             shade.read("materials", world);
+            shade.read("lights", world);
             shade.read("sky", world);
             s.output(shade.out("colour")).named(&format!("{size}_image"));
         }

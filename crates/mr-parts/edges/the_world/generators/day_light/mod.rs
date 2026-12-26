@@ -59,12 +59,12 @@ mod tests {
     fn known_answers() {
         let noon = at(12.0, 0.0);
         assert!(near(noon.at, [0.0, 1.0, 0.0]), "noon at the equator: the zenith, {noon:?}");
-        assert_eq!(noon.strength, [1.0; 3]);
+        assert_eq!(noon.strength(), [1.0; 3]);
         assert!(near(at(6.0, 0.0).at, [1.0, 0.0, 0.0]), "hour 6: the horizon east");
         assert!(near(at(18.0, 0.0).at, [-1.0, 0.0, 0.0]), "hour 18: the horizon west");
         for latitude in [0.0, 45.0, -60.0] {
             let night = at(0.0, latitude);
-            assert_eq!(night.strength, [0.0; 3], "midnight at {latitude}");
+            assert_eq!(night.strength(), [0.0; 3], "midnight at {latitude}");
             assert!(night.at[1] >= 0.0 && night.at.iter().all(|c| c.is_finite()));
         }
         assert!(near(at(0.0, 0.0).at, [0.0, 1.0, 0.0]), "the nadir hands over the zenith");
@@ -86,7 +86,7 @@ mod tests {
                     let s = day::sun_light(&d, 0.0);
                     let len = s.at.iter().map(|c| c * c).sum::<f32>().sqrt();
                     assert!((len - 1.0).abs() < 1e-6, "{d:?}: length {len}");
-                    assert!(s.at[1] >= 0.0 && s.strength.iter().all(|c| (0.0..=1.0).contains(c)), "{d:?}: {s:?}");
+                    assert!(s.at[1] >= 0.0 && s.strength().iter().all(|c| (0.0..=1.0).contains(c)), "{d:?}: {s:?}");
                 }
             }
         }
@@ -102,11 +102,11 @@ mod tests {
             let now = at(6.0 + f64::from(i) * step, 0.0);
             for k in 0..3 {
                 assert!((now.at[k] - last.at[k]).abs() < 1e-3, "direction jumps at {i}");
-                assert!((now.strength[k] - last.strength[k]).abs() < 1e-3, "strength jumps at {i}");
+                assert!((now.strength()[k] - last.strength()[k]).abs() < 1e-3, "strength jumps at {i}");
             }
             last = now;
         }
-        assert_eq!(at(6.0 - step, 0.0).strength, [0.0; 3]);
-        assert!(at(6.0 + 10.0 * step, 0.0).strength[0] > 0.0);
+        assert_eq!(at(6.0 - step, 0.0).strength(), [0.0; 3]);
+        assert!(at(6.0 + 10.0 * step, 0.0).strength()[0] > 0.0);
     }
 }

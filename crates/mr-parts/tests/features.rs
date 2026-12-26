@@ -152,6 +152,7 @@ fn by_side(s: &Structure, gpu: bool) {
     prim.read("view", view);
     shade.read("hits", prim.out("hits"));
     shade.read("materials", world);
+    shade.read("lights", world);
     shade.read("sky", world);
     shade.read("view", view);
     s.output(shade.out("colour")).named("image");

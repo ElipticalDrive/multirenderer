@@ -45,7 +45,7 @@ impl Shares for Told {
 }
 
 const SKY: Lights = Lights { sky: [0.5, 0.25, 0.125], sides: [0.5, 0.25, 1.0, 0.125, 0.75, 0.375] };
-const LIGHT: Light = Light::direction([0.0, 0.0, 1.0], [0.5, 0.25, 1.0], 0.0);
+const LIGHT: Light = Light::direction([0.0, 0.0, 1.0], [0.5, 0.25, 1.0], 1.0, 0.0);
 
 /// What is met by the rays asked for the truth: nothing; all heading to +x, a wall facing -x; all
 /// heading up, a lid 100 away, past the reach of the one ray drawn, facing down.
@@ -120,7 +120,8 @@ fn truly(name: &'static str, shape: fn() -> Shape, asked: Vec<([f32; 3], [f32; 3
             given(View::EMPTY),
             given(list()),
             given(SKY),
-            given(Arc::new(vec![Light::direction([0.0, -1.0, 0.0], [0.5, 0.25, 1.0], 0.0)]) as lights::Value),
+            given(Arc::new(vec![Light::direction([0.0, -1.0, 0.0], [0.5, 0.25, 1.0], 1.0, 0.0)]) as lights::Value),
+            None,
             given(Arc::new(ray_query::Kept(shape())) as ray_query::Value),
             given(Arc::new(Half) as light_share::Value),
             given(Arc::new(Textures::default()) as pictures::Value),
@@ -188,6 +189,7 @@ fn answers_of(coloured: bool) -> Vec<Known> {
             given(list()),
             given(SKY),
             given(Arc::new(vec![LIGHT]) as lights::Value),
+            None,
             given(Arc::new(ray_query::Kept(Floor { there })) as ray_query::Value),
             given(Arc::new(Told) as light_share::Value),
             given(Arc::new(Textures::default()) as pictures::Value),

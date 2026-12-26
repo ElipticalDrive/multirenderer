@@ -29,6 +29,7 @@ impl Build for Renderer {
         shade.hits(disc.hits);
         shade.materials(world);
         shade.sky(world);
+        shade.lights(world);
         seed.view(view);
         disc.view(view);
         shade.view(view);

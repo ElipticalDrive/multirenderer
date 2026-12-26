@@ -15,6 +15,8 @@ const MIDDLE: usize = (SIDE / 2 * SIDE + SIDE / 2) as usize;
 
 /// The one light's strength in each colour, a direction light shining towards -z.
 const STRENGTH: f32 = 0.4;
+/// The ambient light's, in each colour.
+const AMBIENT: f32 = 0.4;
 
 /// The ways of showing it: name, walk, rays, shares of the light, shading, whether on the GPU.
 const WAYS: [(&str, [&str; 4], bool); 3] = [
@@ -24,13 +26,16 @@ const WAYS: [(&str, [&str; 4], bool); 3] = [
 ];
 
 /// The feed of the world whose pictures differ by side (blocks at x = 0, 2, 4 of materials 1, 2,
-/// 3), its lights one direction light towards -z of strength [`STRENGTH`], by members' paths.
+/// 3), its lights one direction light towards -z of strength [`STRENGTH`] and an
+/// ambient one of [`AMBIENT`], by members' paths.
 fn lit(path: &str) -> Option<mr_parts::NewFeed> {
     if path == "lighting.lights" {
-        // Kind, direction, strength, angular size, half-edges.
+        // Kind, direction, colour, intensity; then size, half-edges, texture, facing.
         return Some(|_| Box::new(|| {
-            let numbers = [0.0, 0.0, -1.0, STRENGTH, STRENGTH, STRENGTH].into_iter().chain([0.0; 7]);
-            std::iter::once(1).chain(numbers.map(f32::to_bits)).collect()
+            let sun = [0.0, 0.0, -1.0, 1.0, 1.0, 1.0, STRENGTH].into_iter().chain([0.0; 11]);
+            let ambient = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0, AMBIENT].into_iter().chain([0.0; 11]);
+            let stored = |kind, numbers: Vec<f32>| std::iter::once(kind).chain(numbers.into_iter().map(f32::to_bits));
+            stored(1, sun.collect()).chain(stored(3, ambient.collect())).collect()
         }));
     }
     let worlds = mr_parts::worlds();
@@ -54,7 +59,6 @@ fn scene(eye: [f32; 3], at: [f32; 3], parts: [&str; 4], gpu: bool, textures: boo
         let store = s.node("dense_grid").named("store");
         let [walk, prim, shade] = [(parts[0], "walk"), (parts[1], "prim"), (parts[3], "shade")].map(|(c, id)| placed(s.node(c).named(id), unit));
         spine(s, view, cells, [cam, store, walk, prim, shade]);
-        shade.read("lights", cells);
         shade.read("camera", cam.out("camera"));
         mr_testing::shared(s, parts[2], unit, view, cells, [cam, walk, prim, shade]);
         if pictures {

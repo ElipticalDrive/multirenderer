@@ -23,9 +23,10 @@ use std::sync::Arc;
 use crate::edges::{
     light_share::{self, Coloured, Shares},
     medium_stretch::{self, Seen, Stretches},
-    the_world::lighting::{lights::{self, Light}, media::{self, Medium}, sky::Lighted},
+    the_world::lighting::{lights, media::{self, Medium}, sky::Lighted},
+    the_world::materials::pictures,
 };
-use crate::nodes::medium_stretches::{self, LIGHTS, LIT, MEDIA, SHARE};
+use crate::nodes::medium_stretches::{self, CAST, LIGHTS, LIT, MEDIA, SHARE};
 use mr_core::{Component, DynNode, Io, Members, Ray};
 
 /// The most parts of a stretch.
@@ -61,7 +62,7 @@ fn unlit(ray: &Ray, a: f64, s: f64, m: &Medium) -> Seen {
 /// What the medium `m` lit by `ls` does over the stretch of `ray` from `a` of length `s`, of light
 /// i of them the share `shared(i, point)` seen from a point.
 #[allow(clippy::too_many_arguments)]
-fn through(ray: &Ray, a: f64, s: f64, m: &Medium, steps: u32, ls: &[Light], faintest: f32, shared: impl Fn(usize, [f32; 3]) -> [f32; 3]) -> Seen {
+fn through<'a>(ray: &Ray, a: f64, s: f64, m: &Medium, steps: u32, ls: impl Into<lights::Lit<'a>>, faintest: f32, shared: impl Fn(usize, [f32; 3]) -> [f32; 3]) -> Seen {
     let mut added = [0.0; 3];
     for (i, _, strength) in lights::reaching(ls, at(ray, a + s * 0.5), faintest) {
         let lit = scattered(ray, a, s, m, steps, |p| shared(i, p));
@@ -82,7 +83,7 @@ pub struct Node {
 /// any stretch.
 pub struct Marched<L, F> {
     media: media::Value,
-    lit: Option<(lights::Value, L)>,
+    lit: Option<(lights::Kept, L)>,
     steps: u32,
     faintest: f32,
     features: F,
@@ -94,22 +95,22 @@ impl<L: Shares, F: Members> Stretches for Marched<L, F> {
         let (from, length) = (f64::from(from), f64::from(length));
         let Some((ls, share)) = &self.lit else { return unlit(ray, from, length, m) };
         let shared = |light, p| light_share::per_colour(share, self.features.holds::<Coloured>(), p, light, px);
-        through(ray, from, length, m, self.steps, ls, self.faintest, shared)
+        through(ray, from, length, m, self.steps, ls.lit(), self.faintest, shared)
     }
 }
 
 /// Its media, for scalar code built together and its node's own `call` alike.
 #[inline]
-pub fn stretch<L: Shares, F: Members>(node: &Node, media: &media::Value, ls: Option<&lights::Value>, share: Option<L>, features: F) -> Marched<L, F> {
-    Marched { media: Arc::clone(media), lit: ls.cloned().zip(share), steps: node.steps, faintest: node.faintest, features }
+pub fn stretch<L: Shares, F: Members>(node: &Node, media: &media::Value, ls: Option<&lights::Value>, cast: Option<&pictures::Value>, share: Option<L>, features: F) -> Marched<L, F> {
+    Marched { media: Arc::clone(media), lit: ls.map(|ls| lights::Kept::of(ls, cast)).zip(share), steps: node.steps, faintest: node.faintest, features }
 }
-crate::featured::featured!(stretch<L: Shares>(node: &Node, media: &media::Value, ls: Option<&lights::Value>, share: Option<L>) -> Marched<L, F>;
-    [coloured_shadows: Coloured, lighting: Lighted]; open);
+crate::featured::featured!(stretch<L: Shares>(node: &Node, media: &media::Value, ls: Option<&lights::Value>, cast: Option<&pictures::Value>, share: Option<L>) -> Marched<L, F>;
+    [coloured_shadows: Coloured, light_textures: lights::Cast, lighting: Lighted]; open);
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
         let share = io.input_if::<light_share::Value>(SHARE).cloned();
-        let marched = stretch(self, io.input(MEDIA), io.input_if(LIGHTS), share, self.features);
+        let marched = stretch(self, io.input(MEDIA), io.input_if(LIGHTS), io.input_if(CAST), share, self.features);
         medium_stretch::put(io, 0, marched);
     }
 }
@@ -122,7 +123,7 @@ pub fn component() -> Component {
         outputs: vec![medium_stretches::stretch().carries("share")],
         knobs: crate::edges::the_world::lighting::sky::knobs::LIT_MEDIUM.to_vec(),
         functions: vec![medium_stretches::function(vec!["scalar"], LIT)],
-        code: vec![("scalar", crate::featured::featured_code!("stretch"; [coloured_shadows, lighting]))],
+        code: vec![("scalar", crate::featured::featured_code!("stretch"; [coloured_shadows, light_textures, lighting]))],
         meta: &[("is", "reference"), ("scattering", "seen_through")],
         known: mr_core::known_maker(known::answers),
         ..Component::new(

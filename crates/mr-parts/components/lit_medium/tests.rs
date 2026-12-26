@@ -36,7 +36,7 @@ fn case(next: &mut impl FnMut() -> u32, i: usize) -> (Light, Roof, Hit<Full>, Ra
     let mut f = || (next() >> 8) as f32 / 16_777_216.0;
     let d = [f() * 2.0 - 1.0, f() + 1.0 / 16.0, f() * 2.0 - 1.0];
     let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-    let light = Light::direction(d.map(|c| c / len), [f(), f(), f()], 0.0);
+    let light = Light::direction(d.map(|c| c / len), [f(), f(), f()], 1.0, 0.0);
     let from = f() * 4.0 - 2.0;
     let roof = Roof { from, to: from + f() * 4.0 };
     let normals = [[0, 1, 0], [1, 0, 0], [0, 0, -1], [0, -1, 0]];
@@ -96,7 +96,7 @@ fn in_the_open_the_closed_form() {
         let length = if h.material == 0 { FAR } else { h.t };
         let (c, left) = (one_ray(&h, &ray, &light, &open), (-f64::from(density) * f64::from(length)).exp());
         for k in 0..3 {
-            let want = f64::from(c[k]) * left + f64::from(light.strength[k]) * (1.0 - left);
+            let want = f64::from(c[k]) * left + f64::from(light.strength()[k]) * (1.0 - left);
             worst = worst.max((f64::from(got[k]) - want).abs() as f32);
         }
     }
@@ -109,7 +109,7 @@ fn in_the_open_the_closed_form() {
 /// exactly the shares of the parts before x = 0 (in f64, within 1e-6).
 #[test]
 fn a_shaft() {
-    let light = Light::direction([0.0, 1.0, 0.0], [1.0, 1.0, 1.0], 0.0);
+    let light = Light::direction([0.0, 1.0, 0.0], [1.0, 1.0, 1.0], 1.0, 0.0);
     let roof = Roof { from: 0.0, to: 100.0 };
     let h = ray_query::axis_hit(20.0, [10, 0, 0], [-1, 0, 0], 1);
     let ray = Ray { origin: [-10.0, 0.5, 0.25], dir: [1.0, 0.0, 0.0] };
@@ -153,7 +153,7 @@ fn within_steps_of_its_sum_in_f64() {
         let left = |i: u32| (-d * l * f64::from(i) / n).exp();
         let lit: f64 = (0..steps).filter(|&i| free(direct::at(&ray, length * ((i as f32 + 0.5) / steps as f32)))).map(|i| left(i) - left(i + 1)).sum();
         for k in 0..3 {
-            let want = (f64::from(c[k]) * left(steps) + f64::from(light.strength[k]) * lit) as f32;
+            let want = (f64::from(c[k]) * left(steps) + f64::from(light.strength()[k]) * lit) as f32;
             let off = (got[k].to_bits() as i64 - want.to_bits() as i64).unsigned_abs() as u32;
             assert!(off <= BOUND(d * l), "case {i} density {density} steps {steps} t {length}: {off} steps");
         }

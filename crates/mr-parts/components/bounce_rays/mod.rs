@@ -17,7 +17,7 @@ use crate::edges::{
     arriving_light::Arriving,
     light_share::{self, Coloured, Shares},
     ray_query::{self, Finds, Hit, MeshTextured, Orientation, panes::{layers, layers_knob}},
-    the_world::{lighting::{lights, sky::{direct, knobs, Lights}}, materials::{self, Kept, transmission::{self, Transparent}}},
+    the_world::{lighting::{lights, sky::{direct, knobs, Lights}}, materials::{self, Kept, pictures, transmission::{self, Transparent}}},
 };
 use crate::image::Rgb;
 use crate::nodes::arriving_lights::{self, Around};
@@ -60,7 +60,7 @@ impl<Q: Finds, L: Shares, F: Members> Bounce<Q, L, F> {
         // Along a bounce ray no camera made: read at a point.
         let spot = ray_query::spot_on(b, ray, m);
         let (c, from, coloured) = (a.pictures.seen().surface(spot, &a.list), direct::point(at, m), a.features.holds::<Coloured>());
-        direct::lit(c, m, &a.sky, 1.0, &a.lights, from, self.faintest, |which, _, _| light_share::per_colour(&a.share, coloured, from, which, px))
+        direct::lit(c, m, &a.sky, 1.0, a.lights.lit(), from, self.faintest, |which, _, _| light_share::per_colour(&a.share, coloured, from, which, px))
     }
 }
 
@@ -82,21 +82,21 @@ impl<Q: Finds, L: Shares, F: Members> Arriving for Bounce<Q, L, F> {
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn arriving<Q: Finds, L: Shares, F: Members>(
-    node: &Node, list: &materials::Value, sky: &Lights, lights: &lights::Value, query: Q, share: L, features: F, pictures: Kept,
+    node: &Node, list: &materials::Value, sky: &Lights, lights: &lights::Value, cast: Option<&pictures::Value>, query: Q, share: L, features: F, pictures: Kept,
     transmission: Option<&transmission::Value>,
 ) -> Bounce<Q, L, F> {
-    let around = Around { list: list.clone(), sky: *sky, lights: lights.clone(), query, share, features, pictures, transmission: transmission.cloned(), layers: node.layers };
+    let around = Around { list: list.clone(), sky: *sky, lights: lights::Kept::of(lights, cast), query, share, features, pictures, transmission: transmission.cloned(), layers: node.layers };
     Bounce { around, seed: node.seed, reach: node.reach, frame: node.frame, faintest: node.faintest }
 }
-materials::kept_featured!(arriving<Q: Finds, L: Shares>(node: &Node, list: &materials::Value, sky: &Lights, lights: &lights::Value, query: Q, share: L) -> Bounce<Q, L, F>;
-    []; [coloured_shadows: Coloured, mesh_textures: MeshTextured, transparency: Transparent => ref transmission: &transmission::Value]);
+materials::kept_featured!(arriving<Q: Finds, L: Shares>(node: &Node, list: &materials::Value, sky: &Lights, lights: &lights::Value, cast: Option<&pictures::Value>, query: Q, share: L) -> Bounce<Q, L, F>;
+    []; [coloured_shadows: Coloured, light_textures: lights::Cast, mesh_textures: MeshTextured, transparency: Transparent => ref transmission: &transmission::Value]);
 
 impl DynNode for Node {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
             return advance(self);
         }
-        arriving_lights::run(io, 0, self.features, |list, sky, ls, query, share, pics, through| arriving(self, list, sky, ls, query, share, self.features, pics, through));
+        arriving_lights::run(io, 0, self.features, |list, sky, ls, cast, query, share, pics, through| arriving(self, list, sky, ls, cast, query, share, self.features, pics, through));
     }
 }
 
@@ -108,7 +108,7 @@ pub fn component() -> Component {
         outputs: vec![arriving_lights::arriving()],
         knobs: knobs::BOUNCES.into_iter().chain([layers_knob()]).collect(),
         functions: arriving_lights::functions(vec!["scalar"]),
-        code: vec![("scalar", materials::kept_code!("arriving, advance"; []; [coloured_shadows, mesh_textures, transparency]))],
+        code: vec![("scalar", materials::kept_code!("arriving, advance"; []; [coloured_shadows, light_textures, mesh_textures, transparency]))],
         meta: &[("is", "technique")],
         // Of a ray through surfaces the colours composited front to back in f32: exact where every
         // surface stops a ray.

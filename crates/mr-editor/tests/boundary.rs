@@ -502,6 +502,7 @@ fn two_views() -> BuiltStructure {
             shade.read("hits", prim.out("hits"));
             shade.read("materials", world);
             shade.read("sky", world);
+            shade.read("lights", world);
             shade.read("view", view);
             s.output(shade.out("colour")).named(output);
         }
@@ -515,11 +516,11 @@ fn each_output_shows_the_features_of_its_own_view() {
     let views: Vec<_> = open(&e).session.status().unwrap().features.iter().map(|f| (f.output.clone(), f.views.clone())).collect();
     let named = |o: &str, v: &str| (o.to_string(), vec![v.to_string()]);
     assert_eq!(views, [named("lit", "near"), named("flat", "far")]);
-    // Nothing is made twice for a feature: every edge of the structure is made once, but the one
+    // Nothing is made twice for a feature: every edge of the structure is made once, but those
     // the far view's lighting, not requested, leaves out.
     let made = &open(&e).session.status().unwrap().made_from;
     let edges = open(&e).doc.graph().edges.iter().map(|g| format!("{} -> {}", g.from, g.to));
-    let kept: Vec<String> = edges.filter(|g| g != "world.value -> shade_f.sky").collect();
+    let kept: Vec<String> = edges.filter(|g| !["world.value -> shade_f.sky", "world.value -> shade_f.lights"].contains(&g.as_str())).collect();
     assert_eq!(*made, kept);
     // Each output's row is its own view's knob, its `left out` line its own view's.
     let sets = |input: &str| Sets::Field { input: input.into(), field: "lighting".into(), driven: false };
@@ -894,6 +895,7 @@ fn pictured_beside(hits: bool) -> Editor {
         shade.read("hits", prim.out("hits"));
         shade.read("materials", cells);
         shade.read("sky", cells);
+        shade.read("lights", cells);
         shade.read("view", view);
         shade.read("pictures", cells);
         s.output(shade.out("colour")).named("image");
