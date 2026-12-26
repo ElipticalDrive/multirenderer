@@ -24,7 +24,7 @@ use std::{
     },
 };
 
-use crate::{asynchronous::Arrival, backend::Plan};
+use crate::{asynchronous::{Arrival, ComesFrom, Feed}, backend::Plan};
 use super::Program;
 
 /// The switches a value was made since, by number: it holds nothing made before any of them of
@@ -53,13 +53,15 @@ pub(crate) struct Known {
     coming: HashMap<String, u64>,
     /// The arriving nodes made of what this section gives: the node giving it, the arriving one.
     back: Vec<(usize, usize)>,
-    /// Per arriving node, every node its values are made of, in any section ([`Arrival::behind`]).
+    /// Per arriving node, every node its values are made of, in any section ([`ComesFrom::behind`]).
     behind: HashMap<usize, Vec<String>>,
     /// Per arriving node, the input nodes of other sections its values are made of through nodes
-    /// holding no state ([`Arrival::fills`]).
+    /// holding no state ([`ComesFrom::fills`]).
     fills: HashMap<usize, Vec<String>>,
-    /// The arriving nodes whose values are made of those alone ([`Arrival::again`]).
+    /// The arriving nodes whose values are made of those alone ([`ComesFrom::again`]).
     again: HashSet<usize>,
+    /// Per one of those, where its values wait on the way ([`ComesFrom::way`]).
+    way: HashMap<usize, Vec<Feed>>,
     /// The arriving nodes holding the last value that arrived ([`Arrival::holds`]).
     holds: HashSet<usize>,
 }
@@ -67,17 +69,25 @@ pub(crate) struct Known {
 impl Known {
     /// Of the program of `plan`, `arrivals` what arrives there.
     pub(super) fn of(plan: &Plan, arrivals: &[Arrival]) -> Known {
-        let at = |id: &str| plan.nodes.iter().position(|n| n.id == id);
         let mut known = Known::default();
-        for a in arrivals {
-            let Some(n) = at(&a.node) else { continue };
-            known.back.extend(a.back.iter().filter_map(|s| Some((at(s)?, n))));
-            known.fills.insert(n, a.fills.clone());
-            known.behind.insert(n, a.behind.clone());
-            known.again.extend(a.again.then_some(n));
-            known.holds.extend(a.holds.then_some(n));
-        }
+        known.holds.extend(arrivals.iter().filter(|a| a.holds).filter_map(|a| plan.nodes.iter().position(|n| n.id == a.node)));
+        known.made_of(plan, arrivals.iter().map(|a| (&a.node, &a.of)));
         known
+    }
+
+    /// The values of each of `arriving`, by id, are made of what is said beside it.
+    fn made_of<'a>(&mut self, plan: &Plan, arriving: impl Iterator<Item = (&'a String, &'a ComesFrom)>) {
+        let at = |id: &str| plan.nodes.iter().position(|n| n.id == id);
+        self.back.clear();
+        self.again.clear();
+        for (node, of) in arriving {
+            let Some(n) = at(node) else { continue };
+            self.back.extend(of.back.iter().filter_map(|s| Some((at(s)?, n))));
+            self.fills.insert(n, of.fills.clone());
+            self.behind.insert(n, of.behind.clone());
+            self.again.extend(of.again.then_some(n));
+            self.way.insert(n, of.way.clone());
+        }
     }
 
     /// The nodes giving what comes back, each with the arriving node it comes back at.
@@ -100,6 +110,12 @@ impl Known {
     /// all its values.
     pub(super) fn given_again(&self, n: usize) -> bool {
         self.again.contains(&n)
+    }
+
+    /// Where the values of arriving node `n`, made again so ([`Known::given_again`]), wait on the
+    /// way from those input nodes, the first places first.
+    pub(super) fn way(&self, n: usize) -> &[Feed] {
+        self.way.get(&n).map_or(&[], Vec::as_slice)
     }
 
     /// Whether arriving node `n` holds the last value that arrived in a run nothing arrives in.
@@ -133,6 +149,12 @@ impl Program {
     /// What it knows of the switches its values were made since.
     pub(crate) fn known(&self) -> &Known {
         &self.known
+    }
+
+    /// Other parts changed, this one's program did not: the values of each of `arriving`, by id, are
+    /// made of what is said beside it from now on.
+    pub(crate) fn arrives_from(&mut self, arriving: &[(String, ComesFrom)]) {
+        self.known.made_of(&self.plan, arriving.iter().map(|(n, of)| (n, of)));
     }
 
     /// What `nodes` give from now on is made since `switches` too; of the arriving ones among

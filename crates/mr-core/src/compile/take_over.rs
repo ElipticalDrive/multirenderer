@@ -407,7 +407,7 @@ impl Program {
         let slot = |o: &usize| slot_back.get(o).copied();
         self.emit_room = old.emit_room.iter().filter_map(|((o, k), &r)| Some(((slot(o)?, *k), r))).collect();
         self.empty_now = old.empty_now.iter().filter_map(slot).collect();
-        self.emptied = old.emptied.iter().filter_map(slot).collect();
+        self.left_out = old.left_out.iter().map(|(id, s)| (id.clone(), s.iter().filter_map(slot).collect())).collect();
         // Open functions `old` had not, or holding other parts than before: called late, the empty
         // value.
         let outputs = self.plan.nodes.iter().flat_map(|n| &n.slots);

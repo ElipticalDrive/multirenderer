@@ -1,9 +1,9 @@
 //! Knobs and inputs set on a running program.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::{input::{InputElement, InputSet}, label::Labelled, renderer::Knob};
+use crate::{asynchronous::Nodes, input::{InputElement, InputSet}, label::Labelled, renderer::Knob};
 use super::{
     Program, Slot, Source, each_once,
     builds::{BuildWhen, Made, build_timed},
@@ -212,7 +212,6 @@ impl Program {
     /// one left standing is taken in by no second run. A state it filled that starts over later
     /// is given what is held then by the program around ([`Program::restarted`]).
     pub(super) fn changes_received(&mut self) {
-        self.emptied.clear();
         let compared = self.unchanged.counts();
         for n in 0..self.plan.nodes.len() {
             let Some(giver) = self.dynamic[n].as_any_mut().downcast_mut::<crate::input::Giver>() else { continue };
@@ -494,33 +493,127 @@ impl Program {
 
     /// The state of `nodes` started over: the input nodes filling it are named, to be given whole
     /// ([`Program::restarted`]), and the changes of theirs that still wait for it, on late and
-    /// asynchronous edges, are dropped, being among what is given. Those another state, an output
-    /// or another part is made of too stay, as do those made of more than those inputs, which
-    /// nothing gives again.
+    /// asynchronous edges however many edges back, are none for it, being among what is given.
+    /// Another state, an output or another part takes them all the same; those made of more than
+    /// those inputs, which nothing gives again, it takes too.
     pub(super) fn filled_again(&mut self, nodes: &[usize]) {
         self.inputs_read(nodes).into_iter().for_each(|i| self.restart(i));
         nodes.iter().for_each(|&n| self.labels.begins(&self.plan.nodes[n].id));
-        // Per value read on the way from the inputs, its reader and its slot.
-        let read = |p: &Program, n: usize| p.slots_read(n).into_iter().map(move |s| (n, s)).collect::<Vec<_>>();
-        let mut todo: Vec<(usize, usize)> = nodes.iter().filter(|&&n| self.holds_state(n)).flat_map(|&n| read(self, n)).collect();
+        let filled: Vec<usize> = nodes.iter().copied().filter(|&n| self.holds_state(n)).collect();
+        let slots = filled.iter().flat_map(|&n| self.slots_read(n)).collect();
+        let ids = filled.iter().map(|&n| self.plan.nodes[n].id.clone()).collect::<BTreeSet<_>>();
+        self.leave_out(slots, &ids.into(), true);
+    }
+
+    /// What the late edges on the way to node `of` hold is none for `nodes`, whose state, in
+    /// another part reading `of`, began again.
+    pub(crate) fn leave_out_late(&mut self, of: &str, nodes: &Nodes) {
+        let node = self.plan.nodes.iter().find(|n| n.id == of);
+        self.leave_out(node.map_or(vec![], |n| n.slots.clone()), nodes, false);
+    }
+
+    /// The changes that wait, on edges `slots` are made of through nodes holding no state, are none
+    /// for `nodes`: those late edges hold, and those of the producers read where `arriving`.
+    fn leave_out(&mut self, mut slots: Vec<usize>, nodes: &Nodes, arriving: bool) {
+        if nodes.is_empty() {
+            return;
+        }
         let mut i = 0;
-        while i < todo.len() {
-            let (reader, slot) = todo[i];
+        while i < slots.len() {
+            let slot = slots[i];
             i += 1;
             let Some(&(w, _)) = self.plan.writer.get(&slot) else { continue };
-            let dropped = self.plan.ports[slot].changes.is_some() && self.given_again(slot);
-            if dropped && self.plan.late.contains_key(&slot) && self.fills_alone(reader, nodes) {
-                self.emptied.insert(slot);
+            let none = self.plan.ports[slot].changes.is_some() && self.given_again(slot);
+            if let Some(&source) = self.plan.late.get(&slot).filter(|_| none) {
+                nodes.iter().for_each(|n| _ = self.left_out.entry(n.clone()).or_default().insert(source));
             }
             if self.known.arrives(w) {
-                if dropped && self.fills_alone(w, nodes) {
-                    self.feeds.iter().for_each(|f| f.empty(&self.plan.nodes[w].id));
+                if none && arriving {
+                    self.known.way(w).iter().for_each(|f| f.begin_again(nodes));
                 }
             } else if !self.holds_state(w) {
-                let more = read(self, w).into_iter().filter(|r| !todo.contains(r)).collect::<Vec<_>>();
-                todo.extend(more);
+                slots.extend(self.slots_read(w).into_iter().filter(|s| !slots.contains(s)).collect::<Vec<_>>());
             }
         }
+    }
+
+    /// The nodes the changes node `of` gave in the last run are none for ([`Program::left_out`]).
+    pub(crate) fn none_for(&self, of: &str) -> Nodes {
+        let all = self.left_out.iter().filter(|(_, s)| !s.is_empty());
+        let slots = || self.plan.nodes.iter().filter(|n| n.id == of).flat_map(|n| &n.slots);
+        all.filter(|(_, s)| slots().any(|o| s.contains(o))).map(|(id, _)| id.clone()).collect::<BTreeSet<_>>().into()
+    }
+
+    /// As a run begins, its late slots given their values: which slots' changes are none for which
+    /// nodes ([`Program::filled_again`]) follows from those of the run before and from what arrived,
+    /// through late edges and nodes holding no state. A slot nothing else reads holds none at all.
+    pub(super) fn follow_left_out(&mut self) {
+        let (was, arrived) = (std::mem::take(&mut self.left_out), std::mem::take(&mut self.arrived_but));
+        if was.is_empty() && arrived.is_empty() {
+            return;
+        }
+        let at = |p: &Program, ids: &[&String]| -> Vec<usize> { (0..p.plan.nodes.len()).filter(|&n| ids.contains(&&p.plan.nodes[n].id)).collect() };
+        let changes = |p: &Program, s: usize| p.plan.ports[s].changes.is_some();
+        let mut now: HashMap<String, HashSet<usize>> = HashMap::new();
+        for (l, source) in self.plan.late.clone() {
+            let ids: Vec<&String> = was.iter().filter(|(_, s)| s.contains(&source)).map(|(id, _)| id).collect();
+            if ids.is_empty() || !changes(self, l) {
+                continue;
+            }
+            let nodes = at(self, &ids);
+            let readers = (0..self.plan.nodes.len()).filter(|&r| self.plan.nodes[r].bound.contains(&Some(l)));
+            if readers.collect::<Vec<_>>().into_iter().all(|r| self.fills_alone(r, &nodes)) {
+                let stored = self.plan.ports[l].stored.expect("checked: a late edge has a stored form");
+                self.slots[l] = Slot { native: Some((stored.download)(&[], None, stored.held)), ..Slot::default() };
+                self.starting.insert(l);
+                continue;
+            }
+            ids.into_iter().for_each(|id| _ = now.entry(id.clone()).or_default().insert(l));
+        }
+        for (w, but) in arrived {
+            let nodes = at(self, &but.iter().collect::<Vec<_>>());
+            if self.fills_alone(w, &nodes) {
+                self.feeds.iter().for_each(|f| f.takes_no_change(&self.plan.nodes[w].id));
+                continue;
+            }
+            let slots = self.plan.nodes[w].slots.iter().copied().filter(|&s| changes(self, s)).collect::<Vec<_>>();
+            but.iter().for_each(|id| now.entry(id.clone()).or_default().extend(slots.iter().copied()));
+        }
+        // On through the nodes that hold no state, made of nothing else that changes.
+        let hands_on: Vec<usize> = (0..self.plan.nodes.len()).filter(|&m| !self.holds_state(m) && !self.known.arrives(m) && self.far_run(m).is_none()).collect();
+        for none in now.values_mut() {
+            loop {
+                let had = none.len();
+                for &m in &hands_on {
+                    let read: Vec<usize> = self.slots_read(m).into_iter().filter(|&s| changes(self, s)).collect();
+                    if !read.is_empty() && read.iter().all(|s| none.contains(s)) {
+                        none.extend(self.plan.nodes[m].slots.iter().copied().filter(|&s| changes(self, s)));
+                    }
+                }
+                if none.len() == had {
+                    break;
+                }
+            }
+        }
+        self.left_out = now;
+    }
+
+    /// `run`, the calls of node `n` alone, the slots whose changes are none for it
+    /// ([`Program::left_out`]) holding none meanwhile.
+    pub(super) fn leaving_out(&mut self, n: usize, run: impl FnOnce(&mut Program)) {
+        let slots: Vec<usize> = self.left_out.get(&self.plan.nodes[n].id).into_iter().flatten().copied().collect();
+        let empty = |p: &Program, s: usize| {
+            let stored = p.plan.ports[s].stored.expect("changes have a stored form");
+            Slot { native: Some((stored.download)(&[], None, stored.held)), ..Slot::default() }
+        };
+        let kept: Vec<Slot> = slots.iter().map(|&s| { let none = empty(self, s); std::mem::replace(&mut self.slots[s], none) }).collect();
+        run(self);
+        slots.into_iter().zip(kept).for_each(|(s, slot)| self.slots[s] = slot);
+    }
+
+    /// Whether some slot holds changes that are none for node `n`, whose state began again.
+    pub(super) fn leaves_out(&self, n: usize) -> bool {
+        !self.left_out.is_empty() && self.left_out.contains_key(&self.plan.nodes[n].id) && self.holds_state(n)
     }
 
     /// Whether the value of `slot` is made of input nodes alone, through nodes holding no state:

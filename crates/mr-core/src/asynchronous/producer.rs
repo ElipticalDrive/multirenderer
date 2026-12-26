@@ -15,7 +15,7 @@ use crate::{
     label::{Asking, Labelled},
     scheduler::{Scheduler, Work},
 };
-use super::{open::Gift, parts::{Part, invalid}, queue::{Mark, Reader}, run::{Arrival, Feed, Given, Gives, PartProgram, Shared, Stopped, drop_contained}};
+use super::{open::Gift, parts::{Part, invalid}, queue::{Mark, Reader}, run::{Arrival, ComesFrom, Feed, Given, Gives, PartProgram, Shared, Stopped, drop_contained}};
 
 /// The producers of a program ([`Program::asked_in_runs`]).
 pub struct AskedInRuns(Vec<Arc<Shared>>);
@@ -141,6 +141,8 @@ pub(crate) struct Producer {
     pub(super) inside: Vec<String>,
     /// What its program was compiled for.
     compiled: Compiled,
+    /// What arrives there is made of, by arriving node, as its program knows it.
+    made_of: Vec<(String, ComesFrom)>,
     /// The engines its program runs on (opened where its part was checked).
     pub(super) engines: Vec<Engine>,
 }
@@ -211,6 +213,8 @@ pub(super) struct Remade {
     /// that read them now.
     edges: Vec<(usize, EdgeShown)>,
     sources: Vec<Given>,
+    /// What arrives there is made of now, by arriving node.
+    made_of: Vec<(String, ComesFrom)>,
     /// Its program, where the one that runs is not what the part makes.
     pub(super) anew: Option<Anew>,
 }
@@ -491,10 +495,11 @@ impl Producer {
     pub(super) fn remake(&self, part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::input::Input], changed: HashSet<String>) -> Result<Remade, Vec<Invalid>> {
         let Part { structure, edges, arrivals, sources, checked, asking, .. } = part;
         let seen = Compiled::of(&structure, &arrivals, gates, inputs, &sources);
+        let made_of = made_of(&arrivals);
         // A part made only of input nodes runs nothing.
         if seen == self.compiled || !self.fed.is_empty() {
             let edges = edges.into_iter().zip(self.edges.iter().map(|(_, e)| e.clone())).collect();
-            return Ok(Remade { edges, sources, anew: None });
+            return Ok(Remade { edges, sources, made_of, anew: None });
         }
         let make = checked.expect("checked in the gathering").make;
         let made = self.shared.change(|r| {
@@ -509,7 +514,7 @@ impl Producer {
         let mut made = made;
         made.0.begin_labels(&asking);
         let edges = edges.into_iter().zip(made.0.edges().to_vec()).collect();
-        Ok(Remade { edges, sources, anew: Some(Anew { made, seen, changed }) })
+        Ok(Remade { edges, sources, made_of, anew: Some(Anew { made, seen, changed }) })
     }
 
     /// From now on it gives what it finishes to the parts reading it in `remade`, its program
@@ -520,7 +525,7 @@ impl Producer {
     /// `switch`.
     pub(super) fn take_over(&mut self, remade: Remade, switch: u64) -> Vec<String> {
         let mut restarted = vec![];
-        let Remade { edges, sources, anew } = remade;
+        let Remade { edges, sources, made_of, anew } = remade;
         let read = |sources: &[Given]| sources.iter().map(|s| (s.node.clone(), s.readers.clone())).collect::<Vec<_>>();
         if let Some(Anew { made, seen, changed }) = anew {
             self.feeds = made.0.feeds().to_vec();
@@ -535,10 +540,13 @@ impl Producer {
             });
             restarted = named.unwrap_or_default();
             self.compiled = seen;
-        } else if self.fed.is_empty() && read(&sources) != read(&self.sources) {
-            let _ = self.shared.change(|r| r.sources = sources.clone());
+        } else if self.fed.is_empty() && (read(&sources) != read(&self.sources) || !filled_alike(&made_of, &self.made_of)) {
+            let _ = self.shared.change(|r| {
+                r.sources = sources.clone();
+                r.program.arrives_from(&made_of);
+            });
         }
-        (self.edges, self.sources) = (edges, sources);
+        (self.edges, self.sources, self.made_of) = (edges, sources, made_of);
         restarted
     }
 
@@ -571,6 +579,16 @@ impl Producer {
             let _ = self.shared.change(|r| r.program.told_labels(asking, entered, lacking));
         }
     }
+}
+
+/// Whether the same input nodes fill what arrives in `a` and `b`, by the same way.
+fn filled_alike(a: &[(String, ComesFrom)], b: &[(String, ComesFrom)]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|((m, a), (n, b))| m == n && a.fills == b.fills && a.again == b.again && a.way == b.way)
+}
+
+/// What each of `arrivals` is made of, by its node.
+fn made_of(arrivals: &[Arrival]) -> Vec<(String, ComesFrom)> {
+    arrivals.iter().map(|a| (a.node.clone(), a.of.clone())).collect()
 }
 
 /// `make`, a crash in it a refusal of the compiler's.
@@ -626,6 +644,7 @@ pub(super) fn start(part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::
         feeds: program.feeds().to_vec(),
         inside,
         compiled: Compiled::of(&structure, &arrivals, gates, inputs, &sources),
+        made_of: made_of(&arrivals),
         engines,
         shared,
     };

@@ -90,6 +90,37 @@ fn the_spine_switches_lighting_off_and_on_as_compiled_for_each() {
     assert_eq!(switched.program.switching().unwrap().refused, vec![]);
 }
 
+/// A feature switched on before the program with it is compiled is shown from the frame that
+/// program first runs, whole: the member of the world it alone reads, held by nobody before, is fed
+/// to that very frame, so each frame is one of the two requests', as it gives it alone.
+#[test]
+fn a_feature_switched_on_before_it_is_compiled_shows_no_frame_without_its_member() {
+    let lib = mr_parts::library();
+    let (mut lit, mut unlit) = (fed(&spine(1.0, false), &lib), fed(&spine(0.0, false), &lib));
+    let (lit_frames, unlit_frames) = (frames(&mut lit, 6), frames(&mut unlit, 6));
+    // Ready between two frames, and while one was fed.
+    for waited in [true, false] {
+        let mut switched = fed(&spine(0.0, true), &lib);
+        assert!(frames(&mut switched, 2) == unlit_frames[..2]);
+        switched.program.set_knob("view", "lighting", 1.0).unwrap();
+        if waited {
+            switched.program.finish_preparing().unwrap();
+        }
+        let mut shown = vec![];
+        while shown.iter().filter(|lit| **lit).count() < 2 {
+            let k = shown.len().min(3) + 2;
+            let got = switched.frame().unwrap().remove(0).words.to_vec();
+            let is_lit = got == lit_frames[k];
+            assert!(is_lit || got == unlit_frames[k], "waited {waited}: frame {} after the switch is neither lit nor unlit", shown.len());
+            shown.push(is_lit);
+            if shown.len() == 100 {
+                switched.program.finish_preparing().unwrap();
+            }
+        }
+        assert!(shown.is_sorted(), "waited {waited}: lit, then not: {shown:?}");
+    }
+}
+
 #[test]
 fn a_feature_the_structure_does_not_support_is_refused_in_the_set() {
     let lib = mr_parts::library();
@@ -1360,6 +1391,125 @@ fn state_going_on_beside_one_begun_again_takes_every_change_that_waited() {
             assert_eq!((0..10).map(|_| first_word(&mut p)).last(), Some(want), "{at}");
         }
     }
+}
+
+/// What `out` of `g` counts 12 runs after its input `k` of steps is given whole again, 6 in all, and
+/// `stays` began again, `runs` runs after 2 steps more than the 3 before were set: the steps `stays`
+/// is to hold, each once.
+fn after_a_change(g: &BuiltStructure, lib: &Library, runs: usize) -> Vec<Vec<u32>> {
+    let element = mr_core::InputElement::of("Steps", &[]);
+    let mut p = in_turns(g, lib);
+    let set = |p: &mut Program, steps: usize| p.set_input("k", &element, vec![1; steps]).unwrap();
+    let last = |p: &mut Program, runs: usize| (0..runs).map(|_| p.next_values().unwrap()).last();
+    let counts = |p: &mut Program, runs: usize| last(p, runs).unwrap().iter().map(|o| o.words.to_vec()).collect::<Vec<_>>();
+    set(&mut p, 3);
+    assert!(counts(&mut p, 12).iter().all(|w| w[..] == [3]), "before the change");
+    set(&mut p, 2);
+    last(&mut p, runs);
+    p.set_knob("stays", "by", 1.0).unwrap();
+    assert_eq!(p.restarted(), ["k"]);
+    set(&mut p, 6);
+    counts(&mut p, 12)
+}
+
+/// So it does however many edges on which changes wait lie between the input and the state: two
+/// asynchronous ones or three, the parts between handing them on, one of those over a late edge of
+/// its own, or a single one whose values a gate holds under way.
+#[test]
+fn state_begun_again_takes_no_change_that_waited_edges_back() {
+    let lib = planted_library();
+    let mut wrong = vec![];
+    for (between, late) in [(vec!["q"], false), (vec!["q", "r"], false), (vec!["q", "r"], true), (vec![], false)] {
+        let stops: Vec<String> = std::iter::once("k".to_string()).chain(between.iter().map(|n| format!("{n}.out"))).collect();
+        let inputs: Vec<String> = between.iter().map(|n| format!("{n}.x")).chain(["stays.c".to_string()]).collect();
+        let mut edges: Vec<(&str, &str, char)> = stops.iter().zip(&inputs).map(|(a, b)| (&a[..], &b[..], if late && b == "r.x" { '<' } else { '~' })).collect();
+        edges.push(("one.out", "stays.x", ' '));
+        let nodes: Vec<(&str, &str)> = between.iter().map(|&n| (n, "relays")).chain([("stays", "adds_by")]).collect();
+        let mut g = behind_shine(&nodes, &edges, "stays.out");
+        g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+        if between.is_empty() {
+            let gate = mr_core::structure::GateSpec { knobs: vec![("latency".into(), 2.0)], ..Default::default() };
+            g.edges.iter_mut().find(|e| e.to.node == "stays" && e.to.port == "c").unwrap().gates.push(gate);
+        }
+        for runs in 0..6 {
+            let got = after_a_change(&g, &lib, runs);
+            if got != [[6]] {
+                wrong.push(format!("through {between:?} (late between them: {late}), {runs} runs after a change: {got:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "not 6:\n{}", wrong.join("\n"));
+}
+
+/// So it does where a structure handed made a part further back another, the part of the state
+/// staying as it was: what waits on the way there is now is what is left out.
+#[test]
+fn state_begun_again_takes_no_change_that_waited_behind_a_part_made_another() {
+    let lib = planted_library();
+    let element = mr_core::InputElement::of("Steps", &[]);
+    // The steps handed on to `stays`, a part of its own, by `q`, `r` and `t`: `q` alone in its part, or
+    // behind `p` there.
+    let through = |more: bool| {
+        let nodes = [("q", "relays"), ("r", "relays"), ("t", "relays"), ("own", "one"), ("stays", "adds_by"), ("after", "hands_later")];
+        let edges = [("q.out", "r.x", '~'), ("r.out", "t.x", '~'), ("t.out", "stays.c", '~'), ("own.out", "stays.x", ' '), ("stays.out", "after.x", '~')];
+        let first: &[(&str, &str, char)] = if more { &[("k", "p.x", '~'), ("p.out", "q.x", ' ')] } else { &[("k", "q.x", '~')] };
+        let more: &[(&str, &str)] = if more { &[("p", "relays")] } else { &[] };
+        let mut g = behind_shine(&[&nodes[..], more].concat(), &[&edges[..], first].concat(), "after.out");
+        g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+        g
+    };
+    let mut wrong = vec![];
+    for runs in 0..8 {
+        let mut p = in_turns(&through(false), &lib);
+        let set = |p: &mut Program, steps: usize| p.set_input("k", &element, vec![1; steps]).unwrap();
+        // `n` runs, all there is given whole wherever it is asked for.
+        let run = |p: &mut Program, n: usize, all: usize| -> Option<u32> {
+            (0..n).map(|_| {
+                if p.restarted().contains(&"k".to_string()) {
+                    set(p, all);
+                }
+                first_word(p)
+            }).last()
+        };
+        set(&mut p, 3);
+        assert_eq!(run(&mut p, 16, 3), Some(3));
+        hand(&mut p, &through(true)).unwrap();
+        run(&mut p, 24, 3);
+        set(&mut p, 2);
+        run(&mut p, runs, 5);
+        p.set_knob("stays", "by", 1.0).unwrap();
+        let got = run(&mut p, 24, 6);
+        if got != Some(6) {
+            wrong.push(format!("{runs} runs after a change: {got:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "not 6:\n{}", wrong.join("\n"));
+}
+
+/// So it does where another state, one that goes on, reads the same edge: that one takes the change
+/// that waited, the one begun again does not.
+#[test]
+fn state_begun_again_takes_no_change_that_waited_for_another_too() {
+    let lib = planted_library();
+    let mut wrong = vec![];
+    for (how, through) in [('~', false), ('~', true), ('<', false), ('<', true)] {
+        let from = if through { "q.out" } else { "k" };
+        let edges = [
+            ("k", "q.x", if how == '~' { '~' } else { ' ' }), (from, "stays.c", how), ("one.out", "stays.x", ' '), (from, "goes.c", how), ("one.out", "goes.x", ' '),
+        ];
+        let mut g = behind_shine(&[("q", "relays"), ("stays", "adds_by"), ("goes", "adds_by")], &edges, "goes.out");
+        g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+        g.outputs.push(("stays".into(), mr_testing::end("stays.out")));
+        for runs in 0..6 {
+            let got = after_a_change(&g, &lib, runs);
+            // Set before a run took the change, what is given whole stands in its place at the input.
+            let goes = if runs == 0 && got[0] == [3 + 6] { 3 + 6 } else { 3 + 2 + 6 };
+            if got != [[goes], [6]] {
+                wrong.push(format!("edge {how}, through a node: {through}, {runs} runs after a change: {got:?}, not [[{goes}], [6]]"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// A producer's node starts over by its name though the caller's part reads what it gives, a node

@@ -84,7 +84,9 @@
 //! finished and what waited for it are gone; the parts beside it go on with it. The caller's part
 //! is kept whatever its nodes. A value carries the switches it was made since, so what a switch
 //! makes otherwise starts over the state made of it in every part, as it arrives
-//! ([`crate::compile::Since`]). While it works a part may ask whether a newer value waits
+//! ([`crate::compile::Since`]). State begun again is given the input filling it whole, so the
+//! changes of that input still on their way to it, however many edges back, carry its node's name
+//! ([`queue::Mark`]) and are none for it as they arrive, whatever else takes them. While it works a part may ask whether a newer value waits
 //! for it ([`crate::Io::newer_waits`]); one that never asks pays nothing.
 //!
 //! A type with neither an empty value nor a stored form, or open functions whose type states
@@ -119,5 +121,5 @@ pub(crate) use open::{Called, Gift, HandedClosure, empties, handed, stored_besid
 pub(crate) use parts::{AsyncEdge, Split, Together, split};
 pub use producer::AskedInRuns;
 pub(crate) use producer::{Lines, Instead, Producer, asked_in_runs, mark_read, round, settled, stand_in, standing};
-pub(crate) use queue::{KNOBS, Mark, OfPorts, PartId, Words, waiting};
-pub(crate) use run::{Arrival, Feed, Gives, Tap, arrive_as, feeds};
+pub(crate) use queue::{KNOBS, Mark, Nodes, OfPorts, PartId, Words, waiting};
+pub(crate) use run::{Arrival, ComesFrom, Feed, Gives, Tap, arrive_as, feeds};

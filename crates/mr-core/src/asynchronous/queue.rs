@@ -74,6 +74,9 @@ pub(super) struct Line {
     pub(super) labels: Vec<OutputLabel>,
     /// The input nodes filling state its runs started over as a value arrived, not yet asked.
     pub(super) restarted: Vec<String>,
+    /// The nodes whose state, made of what a source node of this name gives, began again since its
+    /// last run began: what its late edges hold is none for them (`Program::leave_out_late`).
+    pub(super) begun_again: Vec<(String, Nodes)>,
 }
 
 impl Line {
@@ -127,6 +130,27 @@ pub(crate) struct Mark {
     pub(crate) since: Since,
     /// Its labels.
     pub(crate) labels: OfPorts,
+    /// The nodes whose state began again since it was made: its changes are given them again whole,
+    /// so they take none of them from it ([`Queue::begin_again`]).
+    pub(crate) but: Nodes,
+}
+
+/// Nodes of a structure, by id, in whatever part.
+pub(crate) type Nodes = Arc<BTreeSet<String>>;
+
+impl Mark {
+    /// Whether changes beside it and `other` may be joined: made since the same switches, and for
+    /// the same nodes.
+    fn alike(&self, other: &Mark) -> bool {
+        self.since == other.since && self.but == other.but
+    }
+
+    /// Its changes are none for `nodes` either.
+    fn leaves_out(&mut self, nodes: &Nodes) {
+        if !nodes.is_subset(&self.but) {
+            Arc::make_mut(&mut self.but).extend(nodes.iter().cloned());
+        }
+    }
 }
 
 /// Per output of a value given another part, its label; none where they are not asked for
@@ -178,9 +202,10 @@ pub(super) struct Queue {
     /// taken again by the next one after a run left.
     pub(super) kept: Option<(Vec<Words>, Mark)>,
     pub(super) again: Option<(Vec<Words>, Mark)>,
-    /// The number of the producer's run last begun as what waited was emptied ([`Queue::empty`]):
-    /// what that run and those before it finish later is emptied too.
-    pub(super) emptied: Option<u64>,
+    /// The nodes whose state began again while a run of the producer may have been under way, with
+    /// the number of the run last begun then: what that run and those before it finish later is
+    /// none for them either ([`Queue::begin_again`]).
+    begun_again: Vec<(u64, Nodes)>,
     /// The part reading it started a run (on a cycle, its first run reads the empty value).
     pub(super) started: bool,
     /// Nothing that runs reads what waits here ([`super::producer::mark_read`]): no run of the
@@ -229,7 +254,7 @@ impl Queue {
             held: None,
             kept: None,
             again: None,
-            emptied: None,
+            begun_again: vec![],
             started: false,
             unread: false,
             by,
@@ -264,15 +289,15 @@ impl Queue {
     /// `value`, `mark` beside it, joins those waiting. Where as many wait as may
     /// and its writer is not held back: of changes it joins the newest waiting, taken with it,
     /// none lost; any other value replaces the oldest, counted where `counted` and the queue is
-    /// read. Changes made since a switch the newest was not never join it: they wait at a place
-    /// more, one a switch.
+    /// read. Changes made since a switch the newest was not never join it, nor those made since a
+    /// state reading them began again: they wait at a place more, one a switch.
     ///
     /// The values piled on the newest are joined into one once their words reach twice what
     /// they were after the last such joining, and at least twice [`crate::PILE_FLOOR`]: what
     /// waits stays within twice the joined size (a join keeping each cell's last change: the
     /// cells changed), and joining costs a constant times the words that arrived.
     pub(super) fn put(&mut self, value: Vec<Words>, mark: Mark, counted: bool) {
-        let alike = self.values.back().is_some_and(|p| p.mark.since == mark.since);
+        let alike = self.values.back().is_some_and(|p| p.mark.alike(&mark));
         if !self.has_room() && (alike || !self.of_changes()) {
             if self.of_changes()
                 && let Some(Place { values: newest, mark: beside, pile, piled }) = self.values.back_mut()
@@ -298,7 +323,7 @@ impl Queue {
 
     /// What a run of the part reading it takes: the oldest value waiting; where an output's
     /// type states that its values are changes, every value waiting (but for those made since a
-    /// switch the oldest was not, the next run's), an output of such a type
+    /// switch the oldest was not, or since a state reading them began again, the next run's), an output of such a type
     /// holding theirs joined by the type's join in one call, oldest first (the cost of the sum
     /// of their sizes), and any other the newest's; with it, what goes beside the newest.
     /// Those before the first that `takes` takes by that are dropped, counted as replaced.
@@ -311,7 +336,7 @@ impl Queue {
         let mut mark = first.mark;
         let mut all = first.values;
         while self.of_changes()
-            && let Some(next) = self.values.pop_front_if(|p| p.mark.since == mark.since)
+            && let Some(next) = self.values.pop_front_if(|p| p.mark.alike(&mark))
         {
             self.taken += next.count();
             all.extend(next.values);
@@ -320,27 +345,31 @@ impl Queue {
         Some((join_all(&self.changes, all)?, mark))
     }
 
-    /// The changes that wait change nothing, nor will those of the producer's runs up to number
-    /// `begun`, finished later: they are given again whole, what reads them having started over.
-    /// Outputs of any other type, and how many values wait, are as they were.
-    pub(super) fn empty(&mut self, begun: u64) {
-        self.emptied = Some(begun);
-        for place in &mut self.values {
-            place.values.iter_mut().for_each(|v| no_change(&self.changes, v));
-            place.pile = None;
+    /// The changes that wait, and those the producer's runs up to number `begun` finish later, are
+    /// none for `nodes`, whose state began again and is given them again whole; for whatever else
+    /// reads them they are what they were.
+    pub(super) fn begin_again(&mut self, nodes: &Nodes, begun: u64) {
+        if !self.of_changes() {
+            return;
         }
-        for (value, _) in self.kept.iter_mut().chain(&mut self.again) {
-            no_change(&self.changes, value);
-        }
+        self.begun_again.push((begun, nodes.clone()));
+        let waiting = self.values.iter_mut().map(|p| &mut p.mark);
+        waiting.chain(self.again.iter_mut().map(|a| &mut a.1)).for_each(|m| m.leaves_out(nodes));
     }
 
-    /// `value`, finished by the producer's run number `run`, as it is to wait here
-    /// ([`Queue::empty`]).
-    pub(super) fn finished(&self, mut value: Vec<Words>, run: u64) -> Vec<Words> {
-        if self.emptied.is_some_and(|e| run <= e) {
-            no_change(&self.changes, &mut value);
+    /// What goes beside a value the producer's run number `run` finished, `mark`, as it is to wait
+    /// here ([`Queue::begin_again`]).
+    pub(super) fn finished(&mut self, mut mark: Mark, run: u64) -> Mark {
+        self.begun_again.retain(|(begun, _)| run <= *begun);
+        self.begun_again.iter().for_each(|(_, nodes)| mark.leaves_out(nodes));
+        mark
+    }
+
+    /// What the part took as its run started changes nothing.
+    pub(super) fn takes_no_change(&mut self) {
+        if let Some(held) = &mut self.held {
+            no_change(&self.changes, held);
         }
-        value
     }
 
     /// No value waits.

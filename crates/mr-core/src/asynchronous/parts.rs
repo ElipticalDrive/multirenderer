@@ -21,7 +21,7 @@ use super::{
     open::{Gift, HandedClosure, closure_of, gifts},
     producer::{Lines, Paused, Producer, start},
     queue::{PartId, Queue, ReadBy, Reader, waiting},
-    run::{Arrival, Given, Gives, Shared},
+    run::{Arrival, ComesFrom, Feed, Given, Gives, Shared},
     whole::Whole,
 };
 
@@ -615,10 +615,7 @@ impl Split {
                     reader: reader.map(|k| self.parts[k].nodes.clone()),
                     observed: None,
                     holds: false,
-                    back: vec![],
-                    behind: vec![],
-                    fills: vec![],
-                    again: false,
+                    of: ComesFrom::default(),
                 };
                 let by = ReadBy::Edge { to_gates: reader.is_some_and(gates_only), in_cycle };
                 self.arrive(reader, arrival, most, shown.clone(), by);
@@ -680,10 +677,7 @@ impl Split {
             reader: None,
             observed: Some(name.into()),
             holds: false,
-            back: vec![],
-            behind: vec![],
-            fills: vec![],
-            again: false,
+            of: ComesFrom::default(),
         }, ReadBy::Observation);
         Ok(())
     }
@@ -713,10 +707,7 @@ impl Split {
                 reader: None,
                 observed: None,
                 holds: true,
-                back: vec![],
-                behind: vec![],
-                fills: vec![],
-                again: false,
+                of: ComesFrom::default(),
             }, ReadBy::Output);
         }
     }
@@ -730,7 +721,7 @@ impl Split {
     }
 
     /// Says of everything arriving what it is made of through the whole structure
-    /// ([`Arrival::back`], [`Arrival::fills`], [`Arrival::again`]).
+    /// ([`ComesFrom`]).
     fn follow(&mut self, whole: &Whole) {
         let nodes = &whole.structure.nodes;
         // Per node, those it reads; and those its functions read where it holds no state.
@@ -759,17 +750,33 @@ impl Split {
             }
             seen
         };
+        // Per queue values wait in, the node they are of, the nodes that node hands on, and those of
+        // the part reading it (none: the caller's).
+        let all = self.parts.iter().flat_map(|p| &p.arrivals).chain(&self.arrivals);
+        let mut waits: Vec<(usize, Vec<usize>, Reader, Feed)> = all.filter_map(|a| {
+            let n = whole.node(&a.node)?;
+            Some((n, behind(n, &handed), a.reader.clone(), Feed(a.shared.clone(), vec![(a.node.clone(), a.reader.clone())])))
+        }).collect();
+        // What another's values are made of is made of less.
+        waits.sort_by_key(|w| w.1.len());
         let given: Vec<Vec<String>> = self.parts.iter().map(|p| p.sources.iter().map(|s| s.of.clone()).collect()).collect();
         let of_callers = self.gives.iter().flat_map(|g| &g.sources).map(|s| s.of.clone()).collect();
         let arrivals = self.parts.iter_mut().zip(given).map(|(p, given)| (&mut p.arrivals, given));
         for (arrivals, given) in arrivals.chain([(&mut self.arrivals, of_callers)]) {
             for a in arrivals {
                 let Some(n) = whole.node(&a.node) else { continue };
-                a.behind = behind(n, &before).into_iter().map(|m| nodes[m].id.clone()).collect();
-                a.back = given.iter().filter(|s| a.behind.contains(s)).cloned().collect();
+                let all: Vec<String> = behind(n, &before).into_iter().map(|m| nodes[m].id.clone()).collect();
+                let back = given.iter().filter(|s| all.contains(s)).cloned().collect();
                 let handed_by = behind(n, &handed);
-                a.again = handed_by.iter().all(|&m| whole.is_input(m) || !handed[m].is_empty());
-                a.fills = handed_by.into_iter().filter(|&m| whole.is_input(m)).map(|m| nodes[m].id.clone()).collect();
+                let again = handed_by.iter().all(|&m| whole.is_input(m) || !handed[m].is_empty());
+                let mut way = vec![];
+                if again {
+                    let on_the_way = |reader: &Reader| reader.as_ref().is_none_or(|r| handed_by.iter().any(|&m| r.contains(&nodes[m].id)));
+                    let of = waits.iter().filter(|(m, _, reader, _)| if *m == n { *reader == a.reader } else { handed_by.contains(m) && on_the_way(reader) });
+                    way.extend(of.map(|w| w.3.clone()));
+                }
+                let fills = handed_by.into_iter().filter(|&m| whole.is_input(m)).map(|m| nodes[m].id.clone()).collect();
+                a.of = ComesFrom { back, behind: all, fills, again, way };
             }
         }
     }

@@ -14,7 +14,7 @@ use crate::{
     model::{Out, Write},
     scheduler::{Scheduler, Step, Task, Work, waiting as waiting_for},
 };
-use super::{open::{Gift, HandedClosure}, queue::{Line, Mark, OfPorts, Queue, ReadBy, Reader, Words, changes}};
+use super::{open::{Gift, HandedClosure}, queue::{Line, Mark, Nodes, OfPorts, Queue, ReadBy, Reader, Words, changes}};
 
 /// A part as the scheduler and the parts reading it see it: its line and what runs it.
 pub(super) struct Shared {
@@ -226,7 +226,13 @@ impl PartProgram {
         line.in_run = true;
         line.begun += 1;
         let (set, entered) = line.taken();
+        let begun_again = std::mem::take(&mut line.begun_again);
         drop(line);
+        for (node, nodes) in begun_again {
+            if let Some(s) = self.sources.iter().find(|s| s.node == node) {
+                self.program.leave_out_late(&s.of, &nodes);
+            }
+        }
         self.take(&set, entered);
         let out = self.run();
         let restarted = self.program.restarted();
@@ -288,7 +294,7 @@ impl PartProgram {
         for Given { node, gifts, .. } in self.sources.iter().filter(|s| s.made) {
             all.push((node.clone(), gifts.iter().map(&mut words).collect::<Result<_, _>>()?));
         }
-        let beside = |s: &Given| Mark { since: self.program.known().since(&s.of), labels: self.program.gift_labels(&s.of, &s.gifts, &[]) };
+        let beside = |s: &Given| Mark { since: self.program.known().since(&s.of), labels: self.program.gift_labels(&s.of, &s.gifts, &[]), but: self.program.none_for(&s.of) };
         let marks: Vec<Mark> = self.sources.iter().filter(|s| s.made).map(beside).collect();
         Ok(all.into_iter().zip(marks).map(|((node, words), mark)| (node, words, mark)).collect())
     }
@@ -306,7 +312,8 @@ impl PartProgram {
             let Some((_, words, mark)) = values.iter().find(|(n, ..)| n == node) else { continue };
             for r in readers {
                 let queue = line.queues.get_mut(&(node.clone(), r.clone())).expect("made with the producer");
-                queue.put(queue.finished(words.clone(), run), mark.clone(), false);
+                let mark = queue.finished(mark.clone(), run);
+                queue.put(words.clone(), mark, false);
             }
         }
         drop(line);
@@ -333,6 +340,15 @@ impl Gives {
         self.gifts().filter_map(Gift::stored)
     }
 
+    /// A run of the caller's part begins: per source something made of began again since the run
+    /// before ([`Line::begun_again`]), the node making it and what began again.
+    pub(crate) fn begins(&self) -> Vec<(String, Nodes)> {
+        let mut line = self.shared.lock();
+        line.begun += 1;
+        let of = |node: &String| self.sources.iter().find(|s| s.node == *node).map(|s| s.of.clone());
+        std::mem::take(&mut line.begun_again).into_iter().filter_map(|(node, nodes)| Some((of(&node)?, nodes))).collect()
+    }
+
     /// Its sources its program makes.
     fn made(&self) -> impl Iterator<Item = &Given> {
         self.sources.iter().filter(|s| s.made)
@@ -351,18 +367,20 @@ impl Gives {
     /// After a run: per source made, the words of each output it gives ([`Gift`]) join the values
     /// waiting for each producer reading it; where as many as may wait are waiting, they
     /// replace the oldest, counted. The caller never waits. `known`: the switches they were made
-    /// since; `labels`: per source, theirs.
-    pub(crate) fn give(&self, known: &Known, labels: Vec<OfPorts>, mut words: impl FnMut(&Gift) -> Words) {
+    /// since; `beside`: per source, its labels and the nodes its changes are none for.
+    pub(crate) fn give(&self, known: &Known, beside: Vec<(OfPorts, Nodes)>, mut words: impl FnMut(&Gift) -> Words) {
         let values: Vec<Vec<Words>> = self
             .made()
             .map(|s| s.gifts.iter().map(&mut words).collect())
             .collect();
         let mut line = self.shared.lock();
-        for ((Given { node, of, readers, .. }, value), labels) in self.made().zip(values).zip(labels) {
-            let mark = Mark { since: known.since(of), labels };
+        let run = line.begun;
+        for ((Given { node, of, readers, .. }, value), (labels, but)) in self.made().zip(values).zip(beside) {
+            let mark = Mark { since: known.since(of), labels, but };
             for r in readers {
                 let queue = line.queues.get_mut(&(node.clone(), r.clone())).expect("made with the caller's gives");
-                queue.put(value.clone(), mark.clone(), true);
+                let mark = queue.finished(mark.clone(), run);
+                queue.put(value.clone(), mark, true);
             }
         }
         self.shared.rouse(&line);
@@ -385,6 +403,14 @@ impl Gives {
 /// queues on it this program takes from.
 #[derive(Clone)]
 pub(crate) struct Feed(pub(super) Arc<Shared>, pub(super) Vec<(String, Reader)>);
+
+/// The same queues of the same line.
+impl PartialEq for Feed {
+    fn eq(&self, other: &Feed) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) && self.1 == other.1
+    }
+}
+
 
 impl Feed {
     /// At the start of a run of its reader: tells the producer its reader runs and takes the
@@ -434,15 +460,27 @@ impl Feed {
         }
     }
 
-    /// The changes waiting for arriving node `node`, or being made for it, change nothing
-    /// ([`Queue::empty`]).
-    pub(crate) fn empty(&self, node: &str) {
+    /// The changes waiting in its queues, or being made for them, are none for `nodes`, whose state
+    /// began again ([`Queue::begin_again`]); nor are those the producer's late edges hold.
+    pub(crate) fn begin_again(&self, nodes: &Nodes) {
         let mut line = self.0.lock();
         let begun = line.begun;
-        for key in self.1.iter().filter(|k| k.0 == node) {
+        for key in &self.1 {
             if let Some(queue) = line.queues.get_mut(key) {
-                queue.empty(begun);
+                queue.begin_again(nodes, begun);
             }
+            let late = (key.0.clone(), nodes.clone());
+            if !line.begun_again.contains(&late) {
+                line.begun_again.push(late);
+            }
+        }
+    }
+
+    /// What was taken for arriving node `node` changes nothing.
+    pub(crate) fn takes_no_change(&self, node: &str) {
+        let mut line = self.0.lock();
+        for key in self.1.iter().filter(|k| k.0 == node) {
+            line.queues.get_mut(key).expect("made with the arriving node").takes_no_change();
         }
     }
 
@@ -495,6 +533,13 @@ pub(crate) struct Arrival {
     /// that did (the empty value before the first), not the empty value; of a type whose
     /// values are changes, the empty value (no change twice).
     pub(crate) holds: bool,
+    /// What its values are made of through the whole structure.
+    pub(crate) of: ComesFrom,
+}
+
+/// What the values of an arriving node are made of, through the whole structure.
+#[derive(Clone, Default)]
+pub(crate) struct ComesFrom {
     /// The nodes of the reading part whose values, given to other parts, its values are made of:
     /// it is what comes back of them.
     pub(crate) back: Vec<String>,
@@ -505,6 +550,9 @@ pub(crate) struct Arrival {
     pub(crate) fills: Vec<String>,
     /// Its values are made of those input nodes alone: given again, they make again all of them.
     pub(crate) again: bool,
+    /// Where so, every place on the way from those input nodes where its values wait, itself
+    /// among them, what comes before another before it: their lines and queues.
+    pub(crate) way: Vec<Feed>,
 }
 
 /// Made only by the system, from an [`Arrival`].

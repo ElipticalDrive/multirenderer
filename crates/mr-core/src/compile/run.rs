@@ -295,9 +295,9 @@ impl Program {
         for (name, slot) in given.iter().filter(|g| made(&g.0)) {
             words.insert(name, (self.output_words(*slot), self.slots[*slot].extent));
         }
-        let labels: Vec<_> = gives.sources().map(|(of, gifts)| self.gift_labels(of, gifts, &given)).collect();
+        let beside: Vec<_> = gives.sources().map(|(of, gifts)| (self.gift_labels(of, gifts, &given), self.none_for(of))).collect();
         let known = std::mem::take(&mut self.known);
-        gives.give(&known, labels, |g| match g {
+        gives.give(&known, beside, |g| match g {
             asynchronous::Gift::Stored(n) => words.remove(n.as_str()).expect("every given output is kept"),
             asynchronous::Gift::Open(ids, values, empties) => (self.closure_state(ids, values, empties).into(), None),
         });
@@ -323,6 +323,8 @@ impl Program {
         if self.failed.is_some() {
             return;
         }
+        let begun_again = self.gives.as_ref().map_or(vec![], |g| g.0.begins());
+        begun_again.iter().for_each(|(of, nodes)| self.leave_out_late(of, nodes));
         let mut taken: Vec<(String, asynchronous::Mark)> = vec![];
         // One with no far machine to do without is made to its end, or fails.
         let kept = !self.feeds.is_empty() && self.far_runs().any(crate::far::Running::falls_back);
@@ -331,6 +333,8 @@ impl Program {
             self.labels.next(vec![]);
             return;
         }
+        let at = |id: &String| self.plan.nodes.iter().position(|n| n.id == *id).expect("an arriving node");
+        self.arrived_but = taken.iter().filter(|t| !t.1.but.is_empty()).map(|(id, m)| (at(id), m.but.clone())).collect();
         let (taken, mut labels): (Vec<_>, Vec<_>) = taken.into_iter().map(|(id, m)| ((id.clone(), m.since), (id, m.labels))).unzip();
         // Made otherwise since the value before, what is made of it starts over.
         match self.contained(|p| p.arrived_since(taken)) {
@@ -446,6 +450,7 @@ impl Program {
         self.times.clear();
         self.part("carry values over", |p| {
             p.carry_late();
+            p.follow_left_out();
             p.carry_open();
             p.carry_arrived();
         });
@@ -476,8 +481,23 @@ impl Program {
         }
     }
 
-    /// Runs the functions of `span` of the schedule once, in order.
+    /// Runs the functions of `span` of the schedule once, in order: those of a node some of what it
+    /// reads is none for ([`Program::leaves_out`]) apart from the rest.
     pub(super) fn run_span(&mut self, span: std::ops::Range<usize>) {
+        let mut start = span.start;
+        for i in span.clone() {
+            let n = self.schedule[i].0;
+            if self.leaves_out(n) {
+                self.run_calls(start..i);
+                self.leaving_out(n, |p| p.run_calls(i..i + 1));
+                start = i + 1;
+            }
+        }
+        self.run_calls(start..span.end);
+    }
+
+    /// [`Program::run_span`] of functions reading what their slots hold.
+    fn run_calls(&mut self, span: std::ops::Range<usize>) {
         let mut i = span.start;
         while i < span.end {
             let (n, f) = self.schedule[i];

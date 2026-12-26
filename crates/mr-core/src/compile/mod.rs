@@ -333,9 +333,13 @@ pub struct Program {
     shadow_copy: HashSet<(usize, usize)>,
     /// The slots of [`Plan::empty`] holding their type's empty value this run.
     empty_now: HashSet<usize>,
-    /// The late slots that hold no change in the next run whatever their source held
-    /// ([`Program::filled_again`]).
-    emptied: HashSet<usize>,
+    /// Per node whose state began again, by id and in whatever part, the slots whose changes, of
+    /// the run under way or else the last, are none for it: it is given them again whole
+    /// ([`Program::filled_again`], [`Program::leave_out`]).
+    left_out: HashMap<String, HashSet<usize>>,
+    /// Per node whose values arrived for the run beginning, those that began again since they
+    /// were made.
+    arrived_but: Vec<(usize, crate::asynchronous::Nodes)>,
     /// Open functions arriving from another program: where their words arrive, the slot they
     /// are read from and the nodes made again for them (`arrived_shadows`).
     arriving: Vec<Arriving>,
