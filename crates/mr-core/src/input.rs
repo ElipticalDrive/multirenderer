@@ -433,6 +433,7 @@ fn opened_port(structure: &BuiltStructure, lib: &Library, name: &str) -> Result<
         asynchronous: false,
         starts_as: None,
         kept_as: None,
+        reads_own: None,
         within: vec![],
         offers: vec![],
         uses: vec![],

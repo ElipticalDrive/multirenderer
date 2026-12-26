@@ -143,6 +143,8 @@ pub struct DeclaredPort {
     pub starts_as: Option<&'static str>,
     /// The output it is given back as that was kept on disk ([`Port::kept_as`](field@Port::kept_as)).
     pub kept_as: Option<&'static str>,
+    /// The output of its own node it reads ([`Port::reads_own`](field@Port::reads_own)).
+    pub reads_own: Option<&'static str>,
     /// Whether it is a list ([`Port::list`](field@Port::list)).
     pub list: bool,
     /// The inputs whose features it carries ([`Port::carries`](field@Port::carries)).
@@ -165,6 +167,7 @@ impl Declared {
             asynchronous: p.asynchronous,
             starts_as: p.starts_as,
             kept_as: p.kept_as,
+            reads_own: p.reads_own,
             list: p.list,
             carries: p.carries.clone(),
             gives: p.gives.clone(),
@@ -190,7 +193,7 @@ impl Declared {
             let like = ports.iter().find(|p| p.ty_name == d.ty).map(|p| (*p).clone());
             let like = like.unwrap_or_else(|| Port { ty_name: d.ty, ..Port::of::<Unknown>(d.name) });
             let (need, asynchronous) = (d.need, d.asynchronous);
-            Port { name: d.name, need, asynchronous, starts_as: d.starts_as, kept_as: d.kept_as, list: d.list, carries: d.carries.clone(), gives: d.gives.clone(), within: vec![], only_with: vec![], reads: vec![], back: None, receiver: None, says: None, hears: None, ..like }
+            Port { name: d.name, need, asynchronous, starts_as: d.starts_as, kept_as: d.kept_as, reads_own: d.reads_own, list: d.list, carries: d.carries.clone(), gives: d.gives.clone(), within: vec![], only_with: vec![], reads: vec![], back: None, receiver: None, says: None, hears: None, ..like }
         };
         let name = self.name;
         Component {
@@ -291,6 +294,7 @@ pub(super) fn declared_out(m: Out, d: &Declared) -> Out {
         let m = need_out(m.str(p.name).str(p.ty), &p.need).u32(p.asynchronous as u32).u32(p.list as u32);
         let m = option(m, &p.starts_as, |m, s| m.str(s));
         let m = option(m, &p.kept_as, |m, s| m.str(s));
+        let m = option(m, &p.reads_own, |m, s| m.str(s));
         names_out(names_out(m, &p.carries), &p.gives)
     };
     let m = count(count(option(m.str(d.name).str(d.doc), &d.node_type, |m, t| m.str(t)), &d.inputs, port), &d.outputs, port);
@@ -302,8 +306,8 @@ pub(super) fn declared_out(m: Out, d: &Declared) -> Out {
 pub(super) fn declared_in(m: &mut In) -> io::Result<Declared> {
     let port = |m: &mut In| {
         let (name, ty, need, asynchronous, list) = (m.name()?, m.name()?, need_in(m)?, m.u32()? != 0, m.u32()? != 0);
-        let (starts_as, kept_as) = (optional(m, In::name)?, optional(m, In::name)?);
-        Ok(DeclaredPort { name, ty, need, asynchronous, starts_as, kept_as, list, carries: names_in(m)?, gives: names_in(m)? })
+        let (starts_as, kept_as, reads_own) = (optional(m, In::name)?, optional(m, In::name)?, optional(m, In::name)?);
+        Ok(DeclaredPort { name, ty, need, asynchronous, starts_as, kept_as, reads_own, list, carries: names_in(m)?, gives: names_in(m)? })
     };
     let (name, doc, node_type) = (m.name()?, m.name()?, optional(m, In::name)?);
     let (inputs, outputs) = (list(m, port)?, list(m, port)?);
@@ -430,7 +434,10 @@ mod tests {
         let types = |make: crate::MakeNodeType| Library::new(vec![], vec![("numbers", make)], vec![]);
         let c = Component {
             is: Some(TypeId::of::<u32>()),
-            inputs: vec![Port { need: Need::OneOf("either"), asynchronous: true, starts_as: Some("c"), kept_as: Some("b"), ..Port::of::<u32>("a") }],
+            inputs: vec![
+                Port { need: Need::OneOf("either"), asynchronous: true, starts_as: Some("c"), kept_as: Some("b"), ..Port::of::<u32>("a") },
+                Port::of::<f32>("d").reads_own("b"),
+            ],
             outputs: vec![Port { carries: vec!["a"], ..Port::of::<f32>("b") }],
             // One stating no default is told from one stating 0.
             knobs: vec![knob, KnobDecl { name: "unstated", default: None, ..knob }, KnobDecl { name: "zero", default: Some(0.0), ..knob }],
@@ -444,7 +451,7 @@ mod tests {
         assert_eq!(back, declared);
         let lib = Declared::added(types(|| NodeType { is: Some(TypeId::of::<f32>()), ..Default::default() }), &[back]);
         let held = lib.component("mine").unwrap();
-        let ports = |c: &Component| c.inputs.iter().chain(&c.outputs).map(|p| (p.name, p.ty_name, p.need, p.asynchronous, p.starts_as, p.kept_as, p.carries.clone())).collect::<Vec<_>>();
+        let ports = |c: &Component| c.inputs.iter().chain(&c.outputs).map(|p| (p.name, p.ty_name, p.need, p.asynchronous, p.starts_as, p.kept_as, p.reads_own, p.carries.clone())).collect::<Vec<_>>();
         assert_eq!(ports(&held), ports(&c));
         assert_eq!((declared.node_type, held.is), (Some("numbers"), Some(TypeId::of::<f32>())));
         assert_eq!((held.doc, held.knobs, held.meta), (c.doc, c.knobs, c.meta));

@@ -413,6 +413,7 @@ impl Program {
         for n in featured.nodes.iter_mut().filter(|n| asked_at.contains(&n.id)) {
             n.knobs.retain(|(k, _)| crate::model::NODE_KNOBS.iter().all(|d| d.name != k));
         }
+        featured.edges.extend(read_of_own(&featured, lib));
         let origins: Vec<usize> = split_of.iter().map(|&k| origins[k]).collect();
         let (expanded, inputs) = &refused.of(crate::input::expand(&featured, lib));
         let mut gated = refused.of(gate::expand(expanded, lib, options.gates_async, inputs, (&there, &origins)));
@@ -1144,4 +1145,26 @@ fn made_of_the_join(plan: &Plan, (slot, e, a): (usize, usize, usize), before: &i
              comes of them"
         ),
     )
+}
+
+/// The edges by which the nodes of `structure` read their own outputs
+/// ([`crate::Port::reads_own`](fn@crate::Port::reads_own)): asynchronous ones, from the output to the
+/// input stating it, of each such input the node has as it is made.
+fn read_of_own(structure: &BuiltStructure, lib: &Library) -> Vec<crate::structure::EdgeSpec> {
+    let mut edges = vec![];
+    for node in &structure.nodes {
+        let Some(decl) = crate::parts::component(lib, structure, node) else { continue };
+        let (decl, ..) = crate::features::strip(decl, &structure.without(&node.id));
+        let end = |port: &str| crate::structure::End { node: node.id.clone(), port: port.into() };
+        let own = decl.inputs.iter().filter_map(|i| Some((i, i.reads_own?))).filter(|(_, o)| decl.outputs.iter().any(|p| p.name == *o));
+        edges.extend(own.map(|(input, output)| crate::structure::EdgeSpec {
+            from: end(output),
+            to: end(input.name),
+            timing: crate::structure::Timing::asynchronous(),
+            gates: vec![],
+            observe: None,
+            places: node.places.clone(),
+        }));
+    }
+    edges
 }

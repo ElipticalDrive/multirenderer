@@ -319,6 +319,9 @@ fn port(p: &Port, name: String) -> PortAbout {
     if let Some(output) = p.kept_as {
         notes.push(format!("given back what `{output}` was kept as on disk, by the system: no edge enters it"));
     }
+    if let Some(output) = p.reads_own {
+        notes.push(format!("reads its own node's `{output}` as an async edge the system makes: no edge enters it"));
+    }
     if p.list {
         notes.push(format!("a list: each edge enters a member of its own (`{0}.0`, `{0}.1`)", p.name));
     }

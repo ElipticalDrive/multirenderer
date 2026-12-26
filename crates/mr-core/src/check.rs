@@ -2149,8 +2149,8 @@ fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Com
     let mut before = before(lib, c);
     let group = |i: usize| same.iter().position(|g| g.contains(&i));
     // An input an iterated edge feeds is fed by nothing else, a list by its members, and what is
-    // kept on disk is given back by the system ([`given_back`]).
-    let closed = |i: &usize| c.inputs[*i].list || c.inputs[*i].kept_as.is_some() || ci.iter().any(|p| p.1 == *i);
+    // kept on disk is given back by the system ([`given_back`]), as is what a node reads of itself.
+    let closed = |i: &usize| c.inputs[*i].list || c.inputs[*i].kept_as.is_some() || c.inputs[*i].reads_own.is_some() || ci.iter().any(|p| p.1 == *i);
     before.retain(|(then, now)| !closed(then) && !closed(now));
     // What feeds input `i` by its ways `ways` (each with whether it is a case of its own), or by the
     // value another input had the run before; the reference's port is none where it lacks it

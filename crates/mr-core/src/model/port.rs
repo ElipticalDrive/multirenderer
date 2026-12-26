@@ -57,6 +57,10 @@ pub struct Port {
     /// For an input: the output (by name) of its node that the system keeps on disk and gives back
     /// here ([`Port::kept_as`](fn@Port::kept_as)); no edge enters it.
     pub kept_as: Option<&'static str>,
+    /// For an input: the output (by name) of its own node that it reads
+    /// ([`Port::reads_own`](fn@Port::reads_own)), by an asynchronous edge the system makes; no
+    /// edge of a program enters it.
+    pub reads_own: Option<&'static str>,
     /// For an input: whether it is a list ([`Port::list`](fn@Port::list)).
     pub list: bool,
     /// Regions of its type's values ([`Region`]): on an input, the node accepts only values
@@ -327,6 +331,7 @@ impl Port {
             asynchronous: false,
             starts_as: None,
             kept_as: None,
+            reads_own: None,
             list: false,
             within: vec![],
             type_fns: vec![],
@@ -756,6 +761,17 @@ impl Port {
     /// stored form.
     pub fn kept_as(mut self, output: &'static str) -> Port {
         self.kept_as = Some(output);
+        self
+    }
+    /// An input reading its own node's output `output`, of the same type, as a value that node
+    /// gives: by an asynchronous edge from that output, which the system makes and no program
+    /// states. So it holds each value the functions writing that output finished, in one run, the
+    /// oldest first, and the empty value of its type in a run in which none arrived; where the
+    /// program running those functions reads it itself, each value in its next run, as over a
+    /// late edge ([`crate::asynchronous`]).
+    pub fn reads_own(mut self, output: &'static str) -> Port {
+        self.reads_own = Some(output);
+        self.asynchronous = true;
         self
     }
     /// An input taking several edges, each a member of its own (`PORT.0`, `PORT.1`, ...) with its

@@ -1755,6 +1755,70 @@ fn a_state_writer_runs_again_once_another_function_wrote_its_state() {
     }
 }
 
+/// A node counting its runs, with an input reading its own count ([`Port::reads_own`]): `count`
+/// holds the state and gives it as `n`; `show` gives as `out` what it reads of `n`, touching the
+/// state as well where `with_state`.
+fn counts_and_reads_itself(with_state: bool) -> Component {
+    struct Counts(u32);
+    impl DynNode for Counts {
+        fn call(&mut self, f: usize, io: &mut Io) {
+            if f == 0 {
+                self.0 += 1;
+                io.put(0, self.0);
+            } else {
+                let seen = *io.input::<u32>(0);
+                io.put(1, seen);
+            }
+        }
+    }
+    let of = |name, reads: Vec<Read>, writes: Vec<Write>| FnDecl { reads, writes, apis: vec!["native"], ..FnDecl::new(name, crate::Domain::Once) };
+    let out = |port| Write::Output { port, how: Out::One };
+    let seen = Read::Input { input: 0, how: Access::AtAny };
+    Component {
+        inputs: vec![num("seen").reads_own("n")],
+        outputs: vec![num("n"), num("out")],
+        functions: vec![
+            of("count", vec![Read::State], vec![Write::State, out(0)]),
+            of("show", if with_state { vec![seen, Read::State] } else { vec![seen] }, vec![out(1)]),
+        ],
+        ..Component::new("", crate::node_maker(|_| Box::new(Counts(0))))
+    }
+}
+
+/// An input stating that it reads its own node's output is bound by the system, by an asynchronous
+/// edge: read by a function holding the node's state it is the node's own part's, so each value
+/// arrives in the next run and the empty value in the first. An edge of the program entering it is
+/// refused, and so is a declaration naming no output, or one of another type.
+#[test]
+fn an_input_reading_its_own_nodes_output_is_bound_by_the_system() {
+    let mut lib = knobbed();
+    lib.components_mut().push(("counts", crate::component_maker(|| counts_and_reads_itself(true))));
+    let structure = built(|s| {
+        let n = s.node("counts").named("n");
+        s.output(n.out("n")).named("n");
+        s.output(n.out("out")).named("seen");
+    });
+    let mut p = Program::compile(&structure, &lib).unwrap();
+    let given: Vec<[u32; 2]> = (0..3).map(|_| p.next_values().unwrap()).map(|v| [v[0].words[0], v[1].words[0]]).collect();
+    assert_eq!(given, [[1, 0], [2, 1], [3, 2]]);
+    let wired = built(|s| {
+        let n = s.node("counts").named("n");
+        n.read("seen", s.node("knobbed").named("a").out("out"));
+        s.output(n.out("out")).named("seen");
+    });
+    let refused = Program::compile(&wired, &lib).err().expect("refused");
+    assert!(refused.iter().any(|e| e.to_string().contains("reads `n.n`, its own node's, by the system alone: leave it unconnected")), "{refused:?}");
+    let declared = |change: &dyn Fn(&mut Component)| {
+        let mut c = counts_and_reads_itself(true);
+        change(&mut c);
+        check_declaration(&c, &lib).err().unwrap_or_default()
+    };
+    assert_eq!(declared(&|_| {}), "");
+    assert_eq!(declared(&|c| c.inputs[0].reads_own = Some("absent")), "input `seen` reads its node's output `absent`, which does not exist");
+    let other = declared(&|c| c.outputs[0] = Port::of::<f32>("n"));
+    assert!(other.starts_with("input `seen` reads its node's output `n`, which carries "), "{other}");
+}
+
 /// A program replaced while its fused form is being built is let go at once: who observes an edge
 /// waits for no build of the program before.
 #[test]

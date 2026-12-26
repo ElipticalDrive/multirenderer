@@ -528,6 +528,21 @@ pub(crate) fn check_declaration(c: &crate::Component, lib: &Library) -> Result<(
     if let Some((_, why)) = crate::model::stated_twice(sizes) {
         return Err(why);
     }
+    for input in &c.inputs {
+        let Some(own) = input.reads_own else { continue };
+        let Some(output) = c.outputs.iter().find(|o| o.name == own) else {
+            return Err(format!("input `{}` reads its node's output `{own}`, which does not exist", input.name));
+        };
+        if output.ty != input.ty {
+            return Err(format!(
+                "input `{}` reads its node's output `{own}`, which carries {}, and takes {}",
+                input.name, output.category_name(), input.category_name()
+            ));
+        }
+        if input.list || input.kept_as.is_some() || input.starts_as.is_some() {
+            return Err(format!("input `{}` reads its node's output `{own}` and states that something else enters it", input.name));
+        }
+    }
     for (p, port) in c.outputs.iter().enumerate() {
         let writers = c.functions.iter().filter(|f| f.writes_output(p)).count();
         if writers != 1 {
