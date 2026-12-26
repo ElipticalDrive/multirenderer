@@ -3,10 +3,11 @@
 
   scripts/contract.py              the kinds, each with the type declaring one and its promises counted
   scripts/contract.py KIND...      each printed: what its type declares, then every promise (the
-                                   rule's text, as `spec.py ID` prints it, or its own words), who
-                                   keeps it and what holds it
-  scripts/contract.py --unheld     the promises nothing holds, then the ids of the specification's
-                                   rules no promise cites
+                                   section of the constitution it cites, by number and title, as
+                                   `spec.py N` prints it whole, or its own words), who keeps it
+                                   and what holds it
+  scripts/contract.py --unheld     the promises nothing holds, then the constitution's sections
+                                   no promise cites
 
 Read as text from the tables (`crates/*/tests/contract.rs`), whose tests hold that they are true
 (`check.py test contract`). It states nothing itself."""
@@ -58,12 +59,8 @@ def kinds():
 
 
 def rules():
-    """The specification's rules: id -> its text."""
-    found = {}
-    for _, _, raw, bare in spec.statements(spec.SPEC.read_text()):
-        if m := spec.RULE.match(bare):
-            found[m.group(1)] = raw
-    return found
+    """The constitution's sections: number -> its number, title and file."""
+    return {n: f"[{n}] {title} ({file})" for n, (file, title, _) in spec.by_number().items()}
 
 
 def declared(path):
@@ -113,11 +110,11 @@ def main():
             for rule, says, _, held, how in promises:
                 cited.add(rule)
                 if held in ("Nothing", "Untrue"):
-                    print(f"{name}: {f'{rule}: ' + first(' '.join(text[rule].split())) if rule else says}: {how}")
+                    print(f"{name}: {text[rule] if rule else says}: {how}")
         free = [r for r in text if r not in cited]
         for r in free:
-            print(" ".join(text[r].split())[:160])
-        print(f"contract: {len(free)} of {len(text)} rules cited by no promise")
+            print(text[r])
+        print(f"contract: {len(free)} of {len(text)} sections cited by no promise")
         return 0
     if not args:
         for name, ty, promises in all_kinds:

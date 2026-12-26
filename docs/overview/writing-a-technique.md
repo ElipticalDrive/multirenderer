@@ -116,5 +116,5 @@ runs every check the new one must meet, the cheapest first. A renderer may also 
 in its own source, as [this one](../../crates/mr-parts/tests/sources/own.rs) does.
 
 The details are in the [components' README](../../crates/mr-parts/components/README.md), the rules
-in [nodes](../architecture/nodes.md) and [devices, APIs and
-kernels](../architecture/devices-apis-and-kernels.md). Next: [checking](checking.md).
+in [nodes](../architecture/nodes.md) and [topology, devices and
+APIs](../architecture/topology.md). Next: [checking](checking.md).

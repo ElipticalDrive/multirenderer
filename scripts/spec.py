@@ -1,158 +1,137 @@
 #!/usr/bin/env python3
-"""Lint of the symbolic form of the target architecture (docs/target-architecture.spec).
+"""The constitution (docs/architecture/, the one source): its sections by number, and its lint.
 
   scripts/spec.py            check; prints problems and one line of totals; exit 1 on a problem
-  scripts/spec.py ID...      print those rules (e.g. `spec.py G12 Q7`)
-  scripts/spec.py symbols    print every declared symbol with the number of times it is used
+  scripts/spec.py N...       print those sections (`spec.py G17 Q7`)
 
-Checked: every section is a heading of the document (the files of
-docs/architecture/, in the order its README.md lists them), in its order, none missing; no file of
-the folder is left out of that list; rule ids are unique; every `[ID]` names a rule; every rule has an author (o, p)
-and a mode; every word used outside quotes and comments is a keyword, a variable (one or two
-characters) or a declared symbol; every declared symbol but an enum and its values is used."""
+A section is a heading that begins with its numbers (`### G17 Title`, `### G12, G13 Title`,
+`### C4–C10 Title`: a range holds every number in it) down to the next heading, or a row of the
+vocabulary's tables (`| **Term** | O5 | meaning |`). A number is one or two capitals and at most
+three digits.
+Checked: a number heads one section only; every number cited anywhere in the tree (`[G17]` in
+text, `rule("G17", ..)` in a contract table) heads a section; every file of the directory stands
+in the README's index with the numbers it holds, and the index names no other; no word the
+vocabulary retires stands outside its row there; no file is longer than LIMIT words."""
 import pathlib
 import re
+import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-SPEC = ROOT / "docs/target-architecture.spec"
 DOC = ROOT / "docs/architecture"
-LISTED = re.compile(r"^- \[[^\]]+\]\(([\w-]+\.md)\)", re.M)
-MODES = "is must never may default accept open"
-KEYWORDS = set(("all some no one in and or not if then else iff unless when where only true false "
-                "sort enum fn rel const " + MODES).split())
-RULE = re.compile(r"^([A-Z]{1,2}\d+[a-z]?)\s+(\S+)\s+(\S+)\s")
-WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-REF = re.compile(r"\[([A-Z]{1,2}\d+[a-z]?)\]")
+LIMIT = 2500
+ID = r"[A-Z]{1,2}\d{1,3}"
+HEADING = re.compile(rf"#+ ({ID}(?:(?:, |–){ID})*) (.+)")
+ROW = re.compile(rf"\| \*\*([^|*]+)\*\* \| ({ID}(?:, {ID})*) \| .*\|")
+INDEXED = re.compile(r"\| \[[^\]]+\]\(([\w-]+\.md)\) \|.*\|([^|\n]*)\|")
+CITED = re.compile(rf"\[({ID}[a-z]?)\](?!\()|\brule\(\s*\"({ID}[a-z]?)\"")
+RETIRED = "## Retired words"
+TEXT = (".md", ".rs", ".py", ".wgsl", ".toml", ".yml")
 
 
-def bare(line):
-    """The line without quoted text and without its comment."""
-    out, quoted, i = [], False, 0
-    while i < len(line):
-        c = line[i]
-        if c == '"':
-            quoted = not quoted
-        elif not quoted and line.startswith("--", i):
-            break
-        elif not quoted:
-            out.append(c)
-        i += 1
-    return "".join(out)
-
-
-def statements(text):
-    """(line number, section, raw text, bare text) per statement; indented lines continue one."""
-    found, section = [], None
-    for number, line in enumerate(text.splitlines(), 1):
-        if line.startswith("## "):
-            section = line[3:].strip()
-            found.append([number, section, line, ""])
-        elif line.startswith("#") or not line.strip():
-            continue
-        elif line[0].isspace() and found:
-            found[-1][2] += "\n" + line
-            found[-1][3] += " " + bare(line)
-        elif section is not None:
-            found.append([number, section, line, bare(line)])
+def numbers(listed):
+    """The numbers a heading, a row or a cell of the index lists: `G12, G13`, `C4–C10`."""
+    found = []
+    for part in filter(None, (p.strip() for p in listed.split(","))):
+        first, _, last = part.partition("–")
+        letter, low = re.fullmatch(r"([A-Z]+)(\d+)", first).groups()
+        high = re.fullmatch(r"([A-Z]+)(\d+)", last).group(2) if last else low
+        found += [f"{letter}{n}" for n in range(int(low), int(high) + 1)]
     return found
 
 
-def declared(b):
-    """The symbols a declaration statement introduces."""
-    kind, _, rest = b.partition(" ")
-    if kind == "sort":
-        return [part.split("<")[0].strip() for part in rest.split(",")]
-    if kind == "enum":
-        name, _, values = rest.partition("=")
-        return [name.strip()] + [m.group(0) for v in values.split("|") if (m := WORD.search(v))]
-    if kind in ("fn", "const"):
-        return [n.strip() for n in rest.split(":")[0].split(",")]
-    if kind == "rel":
-        return re.findall(r"([A-Za-z_][A-Za-z0-9_]*)\s*\(", rest)
-    return []
+def sections():
+    """Every section: (its numbers, its file's name, its title, its text, its line)."""
+    found = []
+    for file in sorted(DOC.glob("*.md")):
+        lines = file.read_text().splitlines()
+        for i, line in enumerate(lines):
+            if m := HEADING.fullmatch(line):
+                end = next((k for k in range(i + 1, len(lines)) if lines[k].startswith("#")), len(lines))
+                found.append((numbers(m.group(1)), file.name, m.group(2), "\n".join(lines[i:end]).rstrip(), i + 1))
+            elif m := ROW.fullmatch(line):
+                found.append((numbers(m.group(2)), file.name, m.group(1), line, i + 1))
+    return found
+
+
+def by_number():
+    """Number -> (file, title, text), of the sections; of a number heading two, the first."""
+    found = {}
+    for held, file, title, text, _ in sections():
+        for n in held:
+            found.setdefault(n, (file, title, text))
+    return found
+
+
+def retired():
+    """The words the vocabulary retires, and the lines of its file that may hold them."""
+    lines = (DOC / "vocabulary.md").read_text().splitlines()
+    start = next((i for i, l in enumerate(lines) if l == RETIRED), len(lines))
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("#")), len(lines))
+    rows = {i + 1: m.group(1) for i in range(start, end) if (m := re.match(r"\| \*\*([^|*]+)\*\* \|", lines[i]))}
+    return sorted(set(rows.values())), set(rows)
+
+
+def tracked():
+    """The tree's own text files, vendored code apart."""
+    out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    return [ROOT / f for f in out.split("\0") if f.endswith(TEXT) and not f.startswith("vendor/") and (ROOT / f).is_file()]
+
+
+def lint():
+    problems, found, seen = [], sections(), {}
+    for held, file, _, _, line in found:
+        for n in held:
+            if n in seen:
+                problems.append(f"{file}:{line}: {n} heads a section twice (first: {seen[n]})")
+            seen.setdefault(n, f"{file}:{line}")
+    cited = 0
+    for file in tracked():
+        for number, line in enumerate(file.read_text(errors="replace").splitlines(), 1):
+            for m in CITED.finditer(line):
+                cited += 1
+                if (n := m.group(1) or m.group(2)) not in seen:
+                    problems.append(f"{file.relative_to(ROOT)}:{number}: {n} is cited and heads no section")
+    index = {m.group(1): numbers(m.group(2)) for m in INDEXED.finditer((DOC / "README.md").read_text())}
+    files = sorted(p.name for p in DOC.glob("*.md") if p.name != "README.md")
+    for f in files:
+        holds = sorted(n for held, file, _, _, _ in found if file == f for n in held)
+        if f not in index:
+            problems.append(f"docs/architecture/{f} is not in the README's index")
+        elif set(index[f]) != set(holds):
+            differing = sorted(set(index[f]) ^ set(holds))
+            problems.append(f"docs/architecture/{f}: the README's index and the file differ in {', '.join(differing)}")
+    problems += [f"the README's index names {f}, which is no file" for f in index if f not in files]
+    words, allowed = retired()
+    if not words:
+        problems.append(f"vocabulary.md: no `{RETIRED}` with its words")
+    banned = re.compile(r"\b(" + "|".join(map(re.escape, words or ["\0"])) + r")s?\b", re.I)
+    for f in files + ["README.md"]:
+        text = (DOC / f).read_text()
+        if len(text.split()) > LIMIT:
+            problems.append(f"docs/architecture/{f}: {len(text.split())} words, more than {LIMIT}")
+        for number, line in enumerate(text.splitlines(), 1):
+            if (m := banned.search(line)) and not (f == "vocabulary.md" and number in allowed):
+                problems.append(f"docs/architecture/{f}:{number}: the retired word `{m.group(1)}`")
+    for p in problems:
+        print(p)
+    print(f"spec: {len(seen)} numbers on {len(found)} sections in {len(files) + 1} files, {cited} citations, "
+          f"{len(problems)} problem(s)")
+    return 1 if problems else 0
 
 
 def main():
-    text = SPEC.read_text()
-    found = statements(text)
-    files = LISTED.findall((DOC / "README.md").read_text())
-    headings = [h[3:].strip() for f in files for h in (DOC / f).read_text().splitlines()
-                if h.startswith("## ")]
-    problems, symbols, rules, uses, values = [], {}, {}, {}, set()
-    for f in sorted(p.name for p in DOC.glob("*.md")):
-        if f != "README.md" and f not in files:
-            problems.append(f"docs/architecture/{f} is not listed in its README.md")
-    sections = [s[1] for s in found if s[2].startswith("## ")]
-    own = [s for s in sections if s != "Notation"]
-    for s in own:
-        if s not in headings:
-            problems.append(f"section `{s}` is not a heading of the document")
-    if [h for h in headings if h in own] != own:
-        problems.append("sections are not in the document's order")
-    for h in headings:
-        if h not in own and h != "Open questions":
-            problems.append(f"the document's section `{h}` is missing")
-    for number, section, raw, b in found:
-        if raw.startswith("## "):
-            continue
-        first = b.split(" ", 1)[0]
-        if first in ("sort", "enum", "fn", "rel", "const"):
-            if first == "enum":
-                values.update(declared(b))
-            for name in declared(b):
-                if name in symbols:
-                    problems.append(f"line {number}: `{name}` declared twice (first on line {symbols[name]})")
-                symbols.setdefault(name, number)
-        elif m := RULE.match(b):
-            rule, who, mode = m.groups()
-            if rule in rules:
-                problems.append(f"line {number}: rule {rule} defined twice")
-            rules[rule] = (number, section, raw, who)
-            if not re.fullmatch(r"p|o(:\d\d-\d\d)?", who):
-                problems.append(f"line {number}: {rule}: author `{who}` is not o, o:MM-DD or p")
-            if mode not in MODES.split():
-                problems.append(f"line {number}: {rule}: mode `{mode}` is not one of: {MODES}")
-        else:
-            problems.append(f"line {number}: neither a declaration nor a rule: {raw.splitlines()[0][:60]}")
-    for number, section, raw, b in found:
-        if raw.startswith("## "):
-            continue
-        for ref in REF.findall(b):
-            if ref not in rules:
-                problems.append(f"line {number}: [{ref}] names no rule")
-        body = REF.sub(" ", b)
-        if m := RULE.match(body):
-            body = body[m.end():]
-        for word in WORD.findall(body):
-            if len(word) <= 2 or word in KEYWORDS:
-                continue
-            if word not in symbols:
-                problems.append(f"line {number}: `{word}` is not declared")
-            uses[word] = uses.get(word, 0) + 1
-    for name, number in symbols.items():
-        if uses.get(name, 0) < 2 and name not in values:  # its own declaration counts once
-            problems.append(f"line {number}: `{name}` is declared and never used")
-
     args = sys.argv[1:]
-    if args == ["symbols"]:
-        for name in sorted(symbols, key=str.lower):
-            print(f"{name:28} line {symbols[name]:4}  used {uses.get(name, 1) - 1}")
-        return 0
-    if args:
-        for a in args:
-            if a in rules:
-                print(f"[{rules[a][1]}]\n{rules[a][2]}\n")
-            else:
-                print(f"no rule {a}\n")
-        return 0
-    for p in dict.fromkeys(problems):
-        print(p)
-    owner = sum(1 for r in rules.values() if r[3] != "p")
-    informal = sum(1 for r in rules.values() if '"' in r[2])
-    print(f"spec: {len(rules)} rules ({owner} owner, {len(rules) - owner} proposals; {informal} hold "
-          f"quoted prose), {len(symbols)} symbols, {len(own)} sections, {len(dict.fromkeys(problems))} problem(s)")
-    return 1 if problems else 0
+    if not args:
+        return lint()
+    known = by_number()
+    for a in args:
+        if a in known:
+            file, _, text = known[a]
+            print(f"docs/architecture/{file}\n{text}\n")
+        else:
+            print(f"no section {a}\n")
+    return 0 if all(a in known for a in args) else 1
 
 
 if __name__ == "__main__":

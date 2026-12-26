@@ -95,5 +95,5 @@ To see it run, [install it or build it](../../README.md#install), then follow th
 - [A tour of the editor](editor-tour.md)
 
 The rules behind all this are in the [architecture](../architecture/README.md), beginning with its
-[vision](../architecture/vision.md); the [editor's reference](../editor/README.md) describes every
+[vision](../architecture/principles.md); the [editor's reference](../editor/README.md) describes every
 pane and gesture.

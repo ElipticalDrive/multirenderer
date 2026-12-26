@@ -48,7 +48,7 @@ fn a_table_pointing_at_nothing_is_found() {
     let part: &'static str = mr_parts::PARTS[0].name;
     let refusal = Refusal { when: Listed, by: "mr_core::meta::absent", ask: refused, planted: || passing(|_| {}), said: "" };
     let promises = vec![
-        rule("Z999", Author, Review),
+        rule("no such", Author, Review),
         says("a", Author, Type("mr_core::Component::absent")),
         says("b", Author, Test("binding::absent")),
         says("c", Author, Test("binding::wanted")),
@@ -62,7 +62,7 @@ fn a_table_pointing_at_nothing_is_found() {
     let found = astray(std::slice::from_ref(&kind));
     let part = format!("names the part `{part}`");
     let wanted = [
-        "no type `mr_core::Absent`", "no rule `Z999`", "a: no `mr_core::Component::absent`", "b: no test", "c: no test", "d: the build says no",
+        "no type `mr_core::Absent`", "no rule `no such`", "a: no `mr_core::Component::absent`", "b: no test", "c: no test", "d: the build says no",
         "e: no `mr_core::meta::absent`", "e: promised twice", "is said by a rule or in words", &part,
     ];
     let missed: Vec<_> = wanted.iter().filter(|w| !found.iter().any(|f| f.contains(**w))).collect();
@@ -110,30 +110,30 @@ const COMPONENT: Kind = Kind {
             when: Listed, by: "mr_core::meta::misfit_in_type", ask: refused, said: "states no node type the library declares",
             planted: || passing(|c| c.is = Some(TypeId::of::<u8>())),
         }),
-        rule("Q9e", Author, Refusal {
+        rule("Q9", Author, Refusal {
             when: Listed, by: "mr_core::meta::fit", ask: refused, said: "its metadata does not fit the form of its node type",
             planted: || passing(|c| c.meta = &[]),
         }),
-        rule("Q8b", Author, Refusal {
+        rule("Q8", Author, Refusal {
             when: Listed, by: "mr_core::meta::port_misfit", ask: refused, said: "is none its type names",
             planted: || passing(|c| c.inputs[0].name = "other"),
         }),
-        rule("Q8f", Author, Type("mr_core::Port::need")),
-        rule("Q8g", Author, Refusal {
+        rule("Q8", Author, Type("mr_core::Port::need")),
+        rule("Q8", Author, Refusal {
             when: Listed, by: "mr_core::meta::port_misfit", ask: refused, said: "which its type says every component having it needs",
             planted: || passing(|c| c.inputs[0].need = Need::Optional),
         }),
-        rule("Q8c", Core, Test("input_kinds::an_edge_waits_for_a_component_having_its_input_of_either_kind")),
-        rule("Q8h", Core, Test("input_kinds::an_output_no_reference_gives_is_compared_with_nothing_and_said")),
+        rule("Q8", Core, Test("input_kinds::an_edge_waits_for_a_component_having_its_input_of_either_kind")),
+        rule("Q8", Core, Test("input_kinds::an_output_no_reference_gives_is_compared_with_nothing_and_said")),
         rule("N1", Author, Type("mr_core::DynNode")),
-        rule("N2a", Author, Review),
+        rule("N2", Author, Review),
         rule("N3", Core, Type("mr_core::Io")),
-        rule("N5a", Core, Test("added_parts::adding_parts_touches_only_their_files")),
-        rule("N5b", Author, Test("binding::no_part_named_outside_itself")),
+        rule("N5", Core, Test("added_parts::adding_parts_touches_only_their_files")),
+        rule("N5", Author, Test("binding::no_part_named_outside_itself")),
         rule("N6", Author, Type("mr_core::FnDecl")),
-        rule("N6b", Author, Test("state_reads::every_component_of_the_library_declares_the_state_it_reads")),
+        rule("N6", Author, Test("state_reads::every_component_of_the_library_declares_the_state_it_reads")),
         says("a function changes no state it does not declare it writes", Author, Test("references::a_function_changes_no_state_it_does_not_declare")),
-        rule("N6w", Author, Refusal {
+        rule("N6", Author, Refusal {
             when: Listed, by: "mr_core::compile::nodes::check_declaration", ask: refused, said: "is written by 2 functions, not one",
             planted: || passing(|c| c.functions.push(FnDecl { name: "again", ..c.functions[0].clone() })),
         }),
@@ -146,7 +146,7 @@ const COMPONENT: Kind = Kind {
             planted: || passing(|c| (c.functions[0].domain, c.functions[0].reads) = (Domain::Items { input: 0 }, vec![])),
         }),
         rule("N7", Author, Type("mr_core::Out::Scatter")),
-        rule("N7c", Author, Refusal {
+        rule("N7", Author, Refusal {
             when: Listed, by: "mr_core::compile::nodes::check_declaration", ask: refused, said: "which runs such a function several times per call",
             planted: || {
                 const ONE: &Shape = &Shape::new(|_| [1, 1]);
@@ -155,15 +155,15 @@ const COMPONENT: Kind = Kind {
                 running(ApiFacts { repeats: &[Combine::Nearest], ..FACTS }, |c| c.functions[0].writes = writes)
             },
         }),
-        rule("N7d", Author, Refusal {
+        rule("N7", Author, Refusal {
             when: Listed, by: "mr_core::compile::nodes::check_declaration", ask: refused, said: "runs once a run and has no index",
             planted: || passing(|c| c.functions[0].reads = vec![Read::Input { input: 0, how: Access::AtOwn }]),
         }),
-        rule("N6g", Author, Refusal {
+        rule("N6", Author, Refusal {
             when: Listed, by: "mr_core::compile::nodes::band", ask: refused, said: "which has no order of calls to band",
             planted: || passing(|c| c.functions[0].band = 2),
         }),
-        rule("N6h", Author, Refusal {
+        rule("N6", Author, Refusal {
             when: Listed, by: "mr_core::compile::nodes::band", ask: refused, said: "runs bands of at most",
             planted: || running(ApiFacts { band: 4, ..FACTS }, |c| (c.functions[0].domain, c.functions[0].band) = (Domain::Items { input: 0 }, 8)),
         }),
@@ -191,11 +191,11 @@ const COMPONENT: Kind = Kind {
         says("every top-level name of its WGSL is its own", Author, Test("component::every_top_level_name_of_a_components_wgsl_is_its_own")),
         says("a line of its code that chooses names what it declares", Author, Test("component::every_directive_of_a_components_code_names_what_it_declares")),
         says("its element function for the CPU takes its arguments in the order of its inputs", Author, Test("scalar_calls::every_scalar_function_takes_its_arguments_in_input_order")),
-        rule("C13d", Author, Test("scalar_calls::a_dynamic_form_calls_the_element_functions_its_component_names")),
+        rule("C13", Author, Test("scalar_calls::a_dynamic_form_calls_the_element_functions_its_component_names")),
         says("it reaches for no file, environment, clock, network or device", Author, Test("binding::no_part_reaches_for_files_the_environment_the_clock_or_the_network")),
-        rule("O1y", Author, Review),
-        rule("A4a", Author, Review),
-        rule("F7b", Author, Test("parts::a_part_read_with_a_feature_declares_it")),
+        rule("O1", Author, Review),
+        rule("A4", Author, Review),
+        rule("F7", Author, Test("parts::a_part_read_with_a_feature_declares_it")),
         says("each feature it declares can be on", Author, Test("features::every_feature_declared_can_be_on")),
         says("a feature its code for an API lacks is refused there", Core, Test("features::a_feature_the_code_of_an_api_lacks_is_refused_there")),
         says("it stands in the place of any other of its node type, refused only for a reason", Author, Test("swaps::every_component_of_a_nodes_type_stands_in_its_place")),
@@ -208,8 +208,8 @@ const COMPONENT: Kind = Kind {
                 c.inputs[0] = c.inputs[0].clone().within(region, &[]);
             }),
         }),
-        rule("Q11c", Author, Test("guard::rounding_beyond_its_stated_bound_is_said_and_fails_nothing")),
-        rule("Q11w", Author, Refusal {
+        rule("Q11", Author, Test("guard::rounding_beyond_its_stated_bound_is_said_and_fails_nothing")),
+        rule("Q11", Author, Refusal {
             when: Listed, by: "mr_core::Loss::misfit", ask: refused, said: "it declares no such knob",
             planted: || passing(|c| c.loss = Loss::RoundingAt(&[], &[(Departs::Knob("absent", 1.0), &[])])),
         }),
@@ -226,7 +226,7 @@ const COMPONENT: Kind = Kind {
             when: Listed, by: "mr_core::meta::towards_misfit", ask: refused, said: "comes nearer to the truth of `absent`, which is no input of its type",
             planted: || passing(|c| c.outputs[0].towards = Some("absent")),
         }),
-        rule("Q11m", Author, Test("truth::an_effect_is_measured_against_the_truth_of_what_it_is_fed")),
+        rule("Q11", Author, Test("truth::an_effect_is_measured_against_the_truth_of_what_it_is_fed")),
         rule("L5", Core, Test("failure::a_crash_in_any_node_leaves_the_program_running")),
     ],
 };
@@ -238,15 +238,15 @@ const REFERENCE: Kind = Kind {
     made_of: &["Cases", "Rank", "Covers", "Keeps"],
     all: |seen| meaning(seen, Meaning::Reference),
     promises: &[
-        rule("Q9a", Author, Review),
+        rule("Q9", Author, Review),
         says("it is written for clarity alone", Author, Review),
         rule("Q10", Core, Test("references::an_untrusted_reference_scores_nothing")),
         says("it passes its known answers", Author, Test("references::every_reference_passes_its_known_answers")),
-        rule("Q10a", Author, Refusal {
+        rule("Q10", Author, Refusal {
             when: Checked, by: "mr_core::known::trust_reference", ask: untrusted, said: "1 known answer(s): a reference needs",
             planted: || answering(|_| {}, || vec![answer("one")]),
         }),
-        rule("Q10b", Author, Refusal {
+        rule("Q10", Author, Refusal {
             when: Checked, by: "mr_core::known::trust_reference", ask: untrusted, said: "no known answer at it differs",
             planted: || answering(
                 |c| {
@@ -260,12 +260,12 @@ const REFERENCE: Kind = Kind {
             when: Checked, by: "mr_core::known::trust_reference", ask: untrusted, said: "it covers case `side` by `side`, which is no knob of it",
             planted: || answering(|c| c.cases.covers = vec![Covers::of(SIDE)], || vec![answer("one"), answer("two")]),
         }),
-        rule("Q15b", Author, Test("cases::a_case_stated_right_scores_all_and_wrong_lower_on_the_made_inputs_only")),
+        rule("Q15", Author, Test("cases::a_case_stated_right_scores_all_and_wrong_lower_on_the_made_inputs_only")),
         says("every case it covers is met by what is made to check it", Author, Test("cases::every_decided_case_the_library_states_is_exercised")),
-        rule("Q15g", Core, Test("references::a_case_answered_otherwise_than_stated_is_said_and_fails_nothing")),
-        rule("Q15j", Core, Test("cases::a_case_not_covered_or_not_stated_marks_the_component_and_refuses_nothing")),
-        rule("Q15c", Core, Test("cases::a_free_case_scores_equal_for_each_allowed_answer_and_is_named")),
-        rule("Q15f", Author, Refusal {
+        rule("Q15", Core, Test("references::a_case_answered_otherwise_than_stated_is_said_and_fails_nothing")),
+        rule("Q15", Core, Test("cases::a_case_not_covered_or_not_stated_marks_the_component_and_refuses_nothing")),
+        rule("Q15", Core, Test("cases::a_free_case_scores_equal_for_each_allowed_answer_and_is_named")),
+        rule("Q15", Author, Refusal {
             when: Listed, by: "mr_core::meta::misfit_in_type", ask: refused, said: "can be left free, and it declares no rank",
             planted: || sided(|c| c.cases.covers = vec![Covers::of(SIDE)]),
         }),
@@ -285,7 +285,7 @@ const REFERENCE: Kind = Kind {
             planted: || library(vec![passer(), stating("reference"), stating("reference")], passes, vec![]),
         }),
         says("it states the range of a knob its techniques state one of", Author, Test("knob_ranges::references_state_their_techniques_ranges")),
-        rule("Q11d", Author, Test("truth::a_technique_is_held_to_the_contract_and_scored_against_the_truth")),
+        rule("Q11", Author, Test("truth::a_technique_is_held_to_the_contract_and_scored_against_the_truth")),
     ],
 };
 
@@ -336,18 +336,18 @@ const KNOB: Kind = Kind {
             when: Listed, by: "mr_core::model::declared_twice", ask: refused, said: "declares two knobs named `size`",
             planted: || passing(|c| c.knobs = vec![KnobDecl { name: "size", default: Some(0.0), ..KnobDecl::NONE }; 2]),
         }),
-        rule("O1z", Author, Test("knob_ranges::every_knob_states_its_default_and_what_it_does")),
-        rule("O1c", Core, Test("declarations::a_knob_stating_no_default_is_0_and_warned_of")),
+        rule("O1", Author, Test("knob_ranges::every_knob_states_its_default_and_what_it_does")),
+        rule("O1", Core, Test("declarations::a_knob_stating_no_default_is_0_and_warned_of")),
         says("its default, its modes and the ends of its range stand on its steps", Author, Test("knob_ranges::every_knob_states_values_on_its_steps_and_a_walk_it_can_take")),
-        rule("O1w", Core, Type("mr_core::model::as_read")),
-        rule("O1x", Author, Review),
-        rule("Q13c", Core, Test("declarations::a_declared_range_reaches_the_library_and_clamps_nothing")),
-        rule("Q13b", Core, Test("references::every_technique_scores_against_its_reference")),
-        rule("Q13g", Core, Test("references::one_feature_more_adds_one_check_and_no_reference")),
-        rule("Q13e", Core, Test("guard::a_score_at_a_knobs_end_is_judged_by_its_stated_loss_alone")),
-        rule("Q13h", Core, Test("guard::a_score_at_a_knobs_end_is_recorded_with_the_knobs_value")),
+        rule("O1", Core, Type("mr_core::model::as_read")),
+        rule("O1", Author, Review),
+        rule("Q13", Core, Test("declarations::a_declared_range_reaches_the_library_and_clamps_nothing")),
+        rule("Q13", Core, Test("references::every_technique_scores_against_its_reference")),
+        rule("Q13", Core, Test("references::one_feature_more_adds_one_check_and_no_reference")),
+        rule("Q13", Core, Test("guard::a_score_at_a_knobs_end_is_judged_by_its_stated_loss_alone")),
+        rule("Q13", Core, Test("guard::a_score_at_a_knobs_end_is_recorded_with_the_knobs_value")),
         says("set while the program runs, it shows as if compiled so", Core, Test("refed::a_knob_set_live_shows_as_compiled")),
-        rule("F6n", Core, Test("recompiling::a_change_of_the_knob_leaves_stale_only_the_nodes_asking_it")),
+        rule("F6", Core, Test("recompiling::a_change_of_the_knob_leaves_stale_only_the_nodes_asking_it")),
     ],
 };
 
@@ -413,10 +413,10 @@ const EDGE_TYPE: Kind = Kind {
         says("an optional function of it a component requires is given, or adapted from what is, else refused", Core, Test("optional::a_required_function_without_adapter_is_refused")),
         says("its empty value offers what it says one offers", Author, Test("optional::an_empty_value_offers_what_its_type_says")),
         rule("T11", Core, Test("joints::each_edge_type_travels_each_way_it_can_as_it_does_plainly")),
-        rule("Q18d", Core, Test("joints::each_edge_type_travels_each_way_it_can_as_it_does_plainly")),
-        rule("T11d", Author, Test("written_form::a_form_an_api_s_extension_lacks_is_refused")),
+        rule("Q18", Core, Test("joints::each_edge_type_travels_each_way_it_can_as_it_does_plainly")),
+        rule("T11", Author, Test("written_form::a_form_an_api_s_extension_lacks_is_refused")),
         says("a split it states gives its values back word for word", Author, Test("split_type::every_type_stating_a_split_gives_its_values_back_word_for_word")),
-        rule("T20b", Core, Test("shares::each_algorithm_of_a_type_is_checked")),
+        rule("T20", Core, Test("shares::each_algorithm_of_a_type_is_checked")),
         says("what it offers beyond its ports is said in its declaration, which the build calls by its directory", Author, Type("mr_parts::EdgeType::observers")),
         says("the checks walk over it whether or not a component carries it", Core, Test("declarations::an_edge_type_no_component_carries_is_walked")),
         says("a directory declares it", Author, Walk {
@@ -449,7 +449,7 @@ const GENERATOR: Kind = Kind {
     made_of: &[],
     all: |seen| meaning(seen, Meaning::Generator),
     promises: &[
-        rule("T11e", Author, Walk {
+        rule("T11", Author, Walk {
             ask: |seen, g| {
                 let made = seen.library.made();
                 let ports = made.parts.iter().flat_map(|p| p.component.inputs.iter().chain(&p.component.outputs));
@@ -462,8 +462,8 @@ const GENERATOR: Kind = Kind {
                 (library(vec![unlisted.clone()], passes, vec![]), Thing::new("one", unlisted))
             },
         }),
-        rule("Q11s", Author, Test("references::the_first_generator_of_each_type_gives_picked_cases_alone")),
-        rule("L4c", Program, Refusal {
+        rule("Q11", Author, Test("references::the_first_generator_of_each_type_gives_picked_cases_alone")),
+        rule("L4", Program, Refusal {
             when: Compiled, by: "mr_core::compile::program::no_generator", ask: uncompiled, said: "belongs outside the structure",
             planted: || {
                 let mut seen = library(vec![Component { meta: &[("is", "generator")], ..passer() }], passes, vec![]);
@@ -507,7 +507,7 @@ const NODE_TYPE: Kind = Kind {
             when: Listed, by: "mr_core::meta::refused", ask: refused, said: "has no identity",
             planted: || library(vec![], || NodeType { is: None, ..passes() }, vec![]),
         }),
-        rule("Q9h", Author, Refusal {
+        rule("Q9", Author, Refusal {
             when: Listed, by: "mr_core::meta::refused", ask: refused, said: "are one type: a node type is declared in one place",
             planted: || {
                 let mut seen = passing(|_| {});
@@ -531,11 +531,11 @@ const NODE_TYPE: Kind = Kind {
             planted: || (passing(|_| {}), Thing::new("passing", NodeType { outputs: vec![OutputOf::new("other", EdgeOf::of::<u32>())], ..passes() })),
         }),
         rule("Q9", Author, Test("references::a_technique_no_reference_covers_is_found_unless_stated_unchecked")),
-        rule("Q9i", Author, Refusal {
+        rule("Q9", Author, Refusal {
             when: Listed, by: "mr_core::meta::offers_meaning", ask: refused, said: "offers no value carrying a meaning to the checks",
             planted: || library(vec![Component { meta: &[], ..passer() }], || NodeType { form: &[], ..passes() }, vec![]),
         }),
-        rule("Q9j", Author, Refusal {
+        rule("Q9", Author, Refusal {
             when: Listed, by: "mr_core::meta::fit", ask: refused, said: "is a subtype, whose values are those its references declare",
             planted: || {
                 const SUBTYPE: MetaField = MetaField { name: "sort", values: &[MetaValue { name: "odd", meaning: None }], subtype: true, ..MetaField::NONE };
@@ -558,13 +558,13 @@ const NODE_TYPE: Kind = Kind {
                 library(vec![], || NodeType { inputs: TWO(), same: vec![vec!["a", "b"]], ..passes() }, vec![])
             },
         }),
-        rule("Q15h", Author, Type("mr_core::NodeType::cases")),
-        rule("Q15i", Author, Refusal {
+        rule("Q15", Author, Type("mr_core::NodeType::cases")),
+        rule("Q15", Author, Refusal {
             when: Listed, by: "mr_core::meta::case_misfit", ask: refused, said: "whose answers are `left`, `right`, `any`",
             planted: || sided(|c| c.cases.keeps = vec![Keeps { case: "side", mode: "up", apis: &[] }]),
         }),
-        rule("Q14a", Author, Test("references::the_declared_checks_of_every_source_are_the_contracts_of_its_outputs")),
-        rule("Q14b", Author, Refusal {
+        rule("Q14", Author, Test("references::the_declared_checks_of_every_source_are_the_contracts_of_its_outputs")),
+        rule("Q14", Author, Refusal {
             when: Listed, by: "mr_core::meta::checks", ask: refused, said: "the library has no reference taking and giving that",
             planted: || {
                 let source = || NodeType { inputs: vec![], checked_by: vec![CheckedBy { inputs: vec![EdgeOf::of::<u32>()], outputs: vec![] }], ..passes() };
@@ -572,7 +572,7 @@ const NODE_TYPE: Kind = Kind {
             },
         }),
         says("a kind of thing added to it touches it and its components alone", Core, Test("cases::a_kind_added_to_one_type_touches_that_type_and_its_nodes_only")),
-        rule("Q9k", Author, Review),
+        rule("Q9", Author, Review),
     ],
 };
 
@@ -605,7 +605,9 @@ const FEATURE: Kind = Kind {
                 (passing(|c| c.inputs[0].only_with = vec![shine]), Thing::new("shine", shine))
             },
         }),
-        rule("F8a", Core, Type("mr_core::of_system::OF_SYSTEM")),
+        // All of them stand in one file of the library's crate, in code the parts share.
+        rule("F1", Author, Review),
+        rule("F8", Core, Type("mr_core::of_system::OF_SYSTEM")),
     ],
 };
 
@@ -616,8 +618,8 @@ const API: Kind = Kind {
     made_of: &[],
     all: |seen| seen.library.apis().iter().map(|(n, d)| Thing::new(n, d.clone())).collect(),
     promises: &[
-        rule("D5a", Author, Type("mr_core::ApiFacts")),
-        rule("D5b", Core, Test("binding::no_part_named_outside_itself")),
+        rule("D5", Author, Type("mr_core::ApiFacts")),
+        rule("D5", Core, Test("binding::no_part_named_outside_itself")),
         says("its code is a shader only where it is text", Author, Walk {
             ask: |_, t| {
                 let f = t.of::<ApiDecl>().facts;
@@ -650,7 +652,7 @@ const WORLD: Kind = Kind {
         }),
         says("it feeds the same values each time, and something first", Author, Test("worlds::every_world_feeds_the_same_values_twice_and_something_first")),
         says("a program runs in it", Author, Test("worlds::every_world_runs_through_the_general_program")),
-        rule("G8e", Program, Test("worlds::an_input_several_worlds_feed_is_refused_unless_one_is_chosen")),
+        rule("G8", Program, Test("worlds::an_input_several_worlds_feed_is_refused_unless_one_is_chosen")),
     ],
 };
 
@@ -661,7 +663,7 @@ const OPTION: Kind = Kind {
     made_of: &[],
     all: |_| Options::KNOBS.iter().map(|o| Thing::new(o.knob.name, (o.get, o.put, o.knob))).collect(),
     promises: &[
-        rule("C3a", Author, Type("mr_core::Options::KNOBS")),
+        rule("C3", Author, Type("mr_core::Options::KNOBS")),
         says("set to its default, or to an end of its range, it has that value", Author, Walk {
             ask: |_, t| {
                 let (get, put, knob) = *t.of::<Setting>();
@@ -677,7 +679,7 @@ const OPTION: Kind = Kind {
                 (passing(|_| {}), Thing::new("deaf", deaf))
             },
         }),
-        rule("I6b", Core, Test("failure::a_time_limit_set_live_is_given_to_the_node_s_calls_alone")),
+        rule("I6", Core, Test("failure::a_time_limit_set_live_is_given_to_the_node_s_calls_alone")),
     ],
 };
 
@@ -692,7 +694,7 @@ const UNIT: Kind = Kind {
     all: |seen| seen.structures.iter().flat_map(|(n, g)| g.topology.units.iter().map(move |u| Thing::new(format!("{n}: {}", u.name), u.clone()))).collect(),
     promises: &[
         rule("D21", Program, Test("topology::what_is_no_topology_is_refused_saying_why")),
-        rule("D21a", Core, Test("topology::units_owning_more_cores_than_the_machine_has_are_said_so")),
+        rule("D21", Core, Test("topology::units_owning_more_cores_than_the_machine_has_are_said_so")),
         says("one on another GPU gives the same", Core, Test("topology::nodes_run_on_several_gpus")),
     ],
 };
@@ -704,10 +706,10 @@ const PROGRAM: Kind = Kind {
     made_of: &[],
     all: |_| mr_parts::programs().iter().map(|p| Thing::new(p.name, *p)).collect(),
     promises: &[
-        rule("Q18f", Program, Test("programs::every_shipped_program_runs")),
-        rule("R7c", Program, Test("programs::no_two_shipped_programs_stand_for_one_structure")),
-        rule("R9a", Program, Type("mr_core::structure::RENDERER")),
-        rule("R9b", Program, Type("mr_core::structure::Build")),
+        rule("Q18", Program, Test("programs::every_shipped_program_runs")),
+        rule("R7", Program, Test("programs::no_two_shipped_programs_stand_for_one_structure")),
+        rule("R9", Program, Type("mr_core::structure::RENDERER")),
+        rule("R9", Program, Type("mr_core::structure::Build")),
         says("it names a component only as a string, as its structure does", Program, Test("binding::a_program_names_components_only_as_a_structure_file_does")),
         says("every node of it is known by the place in its file that made it", Core, Test("programs::every_node_of_a_shipped_program_was_made_in_its_file")),
         says("a component of its own is defined once, under a name the library lacks", Program, Test("host::a_component_of_the_program_is_defined_once_under_a_name_the_library_lacks")),
@@ -747,10 +749,10 @@ const GATE: Kind = Kind {
     all: |_| vec![Thing::new("a gate", gated(&[]))],
     promises: &[
         says("without latency or loss it changes nothing", Core, Test("gates::every_edge_gated_without_latency_gives_the_plain_frames")),
-        rule("I2c", Core, Test("gates::a_lossy_gate_leaves_zeros_where_pieces_were_lost")),
+        rule("I2", Core, Test("gates::a_lossy_gate_leaves_zeros_where_pieces_were_lost")),
         says("an edge of any type at any loss runs, or fails alone", Core, Test("gates::every_edge_at_loss_runs_or_fails_contained")),
-        rule("I4a", Core, Test("gates::latency_is_added_to_every_frame_and_gates_add_up")),
-        rule("I4b", Core, Test("gates::a_gated_asynchronous_edge_never_holds_the_frame")),
+        rule("I4", Core, Test("gates::latency_is_added_to_every_frame_and_gates_add_up")),
+        rule("I4", Core, Test("gates::a_gated_asynchronous_edge_never_holds_the_frame")),
     ],
 };
 
@@ -768,10 +770,10 @@ const RECORD: Kind = Kind {
         says("it is a file per component", Core, Test("guard::a_record_is_a_file_per_component")),
         says("written and read, it is the same", Core, Test("guard::a_record_reads_back")),
         rule("Q3", Core, Type("mr_core::check::Ideal")),
-        rule("Q4e", Core, Test("guard::a_planted_wrong_component_is_said_worse")),
-        rule("Q4f", Core, Test("guard::a_recorded_key_no_longer_given_fails_until_recorded_anew")),
+        rule("Q4", Core, Test("guard::a_planted_wrong_component_is_said_worse")),
+        rule("Q4", Core, Test("guard::a_recorded_key_no_longer_given_fails_until_recorded_anew")),
         says("a recorded component giving no score fails", Core, Test("guard::a_recorded_component_giving_no_score_fails")),
-        rule("Q13u", Core, Test("guard::only_a_reference_against_itself_may_give_its_input_back")),
+        rule("Q13", Core, Test("guard::only_a_reference_against_itself_may_give_its_input_back")),
         says("an output of a type without a measure is compared by equality alone, and missing elements are counted", Core, Test("measures::unmeasured_is_equality_only_and_missing_is_counted")),
     ],
 };

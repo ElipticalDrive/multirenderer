@@ -1,8 +1,8 @@
 //! What every thing of a kind must keep, and what holds it to that: the form of the contract
 //! tables (`tests/contract.rs` of mr-parts, and of mr-editor for its own kinds) and the
 //! questions their tests put to them. A statement stands in one place: in the Rust type where a
-//! type can force it, else as a [`Promise`], which cites a rule of the specification by its id or,
-//! where no rule says it, says it itself. `scripts/contract.py` prints a kind, and lists what
+//! type can force it, else as a [`Promise`], which cites a section of the constitution by its number
+//! or, where no section says it, says it itself. `scripts/contract.py` prints a kind, and lists what
 //! nothing holds. The work of a table is one entry per kind and per promise, never one per
 //! thing, nor per pair of things.
 use std::any::Any;
@@ -68,7 +68,7 @@ pub struct Kind {
 
 /// One thing kept, by whom, and what holds it.
 pub struct Promise {
-    /// The rule of the specification saying it, by its id; empty where none does.
+    /// The section of the constitution saying it, by its number; empty where none does.
     pub rule: &'static str,
     /// What is kept, in words, where no rule says it; else empty.
     pub says: &'static str,
@@ -138,7 +138,7 @@ pub enum When {
     Compiled,
 }
 
-/// The promise the rule `id` of the specification states.
+/// The promise the section `id` of the constitution states.
 pub const fn rule(id: &'static str, by: By, held: Held) -> Promise {
     Promise { rule: id, says: "", by, held }
 }
@@ -270,20 +270,53 @@ fn runs(test: &str) -> bool {
     })
 }
 
-/// The rules of the specification, by id.
+/// The numbers of the constitution's sections (`docs/architecture/`): those a heading begins with
+/// (`### G12, G13 Title`; `### C4–C10 Title`, a range holding every number in it) and those of a
+/// row of the vocabulary (`| **Term** | O5 | .. |`).
 pub fn rules() -> BTreeSet<String> {
-    let text = read(root().join("docs/target-architecture.spec"));
-    let id = |l: &str| {
-        let (id, who) = (l.split_whitespace().next()?, l.split_whitespace().nth(1)?);
-        let named = id.starts_with(|c: char| c.is_ascii_uppercase()) && id.contains(|c: char| c.is_ascii_digit());
-        (!l.starts_with(char::is_whitespace) && named && (who == "p" || who == "o" || who.starts_with("o:"))).then(|| id.to_string())
+    let number = |word: &str| {
+        let digits = word.trim_start_matches(|c: char| c.is_ascii_uppercase());
+        let letters = &word[..word.len() - digits.len()];
+        let named = (1..=2).contains(&letters.len()) && !digits.is_empty() && digits.bytes().all(|c| c.is_ascii_digit());
+        named.then(|| (letters.to_string(), digits.parse::<u32>().unwrap_or(0)))
     };
-    text.lines().filter_map(id).collect()
+    let mut found = BTreeSet::new();
+    let files = std::fs::read_dir(root().join("docs/architecture")).expect("the constitution").flatten();
+    for text in files.map(|file| read(file.path())) {
+        for line in text.lines() {
+            let listed = match line.split(" | ").nth(1) {
+                Some(cell) if line.starts_with("| **") => cell,
+                _ if line.starts_with('#') => line.trim_start_matches('#'),
+                _ => continue,
+            };
+            for word in listed.split_whitespace().map(|w| w.trim_end_matches(',')) {
+                let (first, last) = word.split_once('–').unwrap_or((word, word));
+                let (Some((letter, low)), Some((_, high))) = (number(first), number(last)) else { break };
+                found.extend((low..=high).map(|n| format!("{letter}{n}")));
+            }
+        }
+    }
+    found
 }
 
-/// What `kinds` point at that is not there: a type, a function, a test, a rule or words of the
-/// build script, each by its text; a promise said both by a rule and in words, or by neither; two
-/// kinds of one name, or a kind promising one thing twice; and a part of the library named.
+/// What tells one holder of a section from another of the same: its words, where it has any.
+fn told(held: &Held) -> Option<(&'static str, &'static str)> {
+    match held {
+        Held::Type(s) => Some(("type", s)),
+        Held::Build(s) => Some(("build", s)),
+        Held::Test(s) => Some(("test", s)),
+        Held::Review => Some(("review", "")),
+        Held::Nothing => Some(("nothing", "")),
+        Held::Untrue => Some(("untrue", "")),
+        Held::Walk { .. } | Held::Refusal { .. } => None,
+    }
+}
+
+/// What `kinds` point at that is not there: a type, a function, a test, a section or words of the
+/// build script, each by its text; a promise said both by a section and in words, or by neither; two
+/// kinds of one name, or a kind promising one thing twice (the same words, or a section twice with
+/// one holder: a section holds several statements, each with a holder of its own); and a part of
+/// the library named.
 pub fn astray(kinds: &[Kind]) -> Vec<String> {
     let mut out = vec![];
     let named = |dir: PathBuf| (dir.file_name().expect("a crate's name").to_string_lossy().replace('-', "_"), dir);
@@ -307,7 +340,8 @@ pub fn astray(kinds: &[Kind]) -> Vec<String> {
             if !p.rule.is_empty() && !rules.contains(p.rule) {
                 say(format!("no rule `{}`", p.rule));
             }
-            if kind.promises[..k].iter().any(|q| q.named() == at) {
+            let held = |q: &Promise| told(&q.held).is_some() && told(&q.held) == told(&p.held);
+            if kind.promises[..k].iter().any(|q| q.named() == at && (p.rule.is_empty() || held(q))) {
                 say(format!("{at}: promised twice"));
             }
             match &p.held {

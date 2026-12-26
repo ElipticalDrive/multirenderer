@@ -1,63 +1,64 @@
-# Target architecture
+# The constitution
 
 For what the project is, with pictures, begin with the [overview](../overview/README.md).
 
-**Accepted by the project owner, 2026-11-29; amended with the owner's answers and reorganised
-2026-11-30.** This is what the bench is meant to be. The code is being rebuilt to it from an
-empty skeleton; the earlier tree, with its own documents, is kept under the git tag `old-tree`.
+This directory is the constitution of the library: the rules by which anyone, person or agent,
+edits it. It prescribes what the library is to be; plans, progress, measurements and the
+differences of today's code live elsewhere. It is the one source: nothing restates it and nothing
+is generated from it.
 
-**How to read it.** Lines marked **◇** are the agent's: they hold as the others do, and the
-owner may overrule them at any time. Who changes the document, and how, is said in [Keeping to
-this document](keeping-to-this-document.md). Unmarked lines are the owner's statements, put into
-other words (dated where the date is known); the grouping and headings are editorial. Each
-statement is made once, in the section it belongs to. The document states the target only:
-plans, progress, measurements and the differences of today's code live elsewhere.
+## Layers
 
-**Symbolic form.** [target-architecture.spec](../target-architecture.spec) restates every statement
-here as a numbered rule over declared symbols, in the same sections and order, so that a design
-or a piece of code can be held against a rule by its id. This text is the authority: where the
-two disagree the symbolic form is wrong, and a change of meaning is made here first.
-`scripts/spec.py` checks its form and prints rules by id.
+A statement lives in exactly one of them.
 
-**Revision of 2026-12-21.** The owner moved the architecture from a graph run in frames to a
-structure built by a Rust program, run asynchronously over a topology described through the
-same API. The new statements stand in [Philosophy](philosophy.md) 1, the
-[Vocabulary](vocabulary.md), [The program](program.md), [Timing](timing.md),
-Splitting under [Edge types](edge-types.md), Topology under
-[Devices, APIs and kernels](devices-apis-and-kernels.md) and Control. Older lines are kept as
-they were said. **◇** Until each is restated, an older line is read thus: *a kernel* is a unit of
-the topology; *a frame* is one value of the group the line's outputs travel in, and *the previous
-frame* that group's value before it; a line that holds only because frames are system-wide falls.
-The text before the revision is under the git tag `pre-rust-api`.
+| Layer | Says | Home |
+|---|---|---|
+| Principles | why | [Principles](principles.md); [Derived principles](derived-principles.md), the agent's reading of the owner |
+| Rules | what must hold | the numbered sections of the other files |
+| Contract | per kind of thing, who is bound by a section and what holds them to it | the tables `crates/*/tests/contract.rs`, printed by `scripts/contract.py KIND` |
+| Procedures and costs | how a thing is added, changed or removed, the check that ends it, and what it costs | `procedures/`, not written yet; the costs are measured by `scripts/cost.py` |
 
-Files, in the document's order (`scripts/spec.py` reads this list):
+**Order of authority.** Principles over rules over contract over procedures. A promise of the
+contract cites a section by its number and never restates it; a procedure names the check that
+holds a section and never states it. A cost that grows is a warning, never an error (owner,
+2026-12-26).
 
-- [Vision](vision.md): what the bench is for: the two directions of exploration
-- [Values](values.md): what the project weighs, and in which order
-- [Philosophy](philosophy.md): the principles every design is held against
-- [Derived principles](derived-principles.md): the owner's general way of judging the work, as the agent reads it from the owner's words (a reading; the owner corrects it)
-- [Vocabulary](vocabulary.md): what each term means
-- [The program](program.md): the Rust program that builds and runs the structure
-- [The structure](structure.md): what a program builds: how its nodes are wired
-- [The boundary](boundary.md): input and output nodes, and what enters and leaves by them
-- [Post-processing](post-processing.md): the post effects the program runs after the structure
-- [The world's input](world-input.md): the world as one edge: geometry, materials, lighting, media
-- [Loading a world in parts](world-loading.md): how regions are asked for and provided while the renderer runs
-- [Colour](colour.md): the one form colour leaves the renderer in
-- [Timing](timing.md): when an edge's value arrives: groups, late and asynchronous edges
-- [Edge types](edge-types.md): data types on edges, their storage, splitting and conversion
-- [Nodes](nodes.md): node types, components, what a function states, work that creates work
-- [Devices, APIs and kernels](devices-apis-and-kernels.md): devices, APIs, the topology and kernels
-- [Control and compilation](control-and-compilation.md): control, compile-time options, fusion, builds
-- [Speed](speed.md): what speed demands
-- [Correctness and ideal-ness](correctness-and-ideal-ness.md): the scale outputs are judged on, and its two levels
-- [Node types and references](node-references.md): what a node type is and what its nodes are held against
-- [Checking a component](component-checks.md): generators, rounding bounds, regions and settings
-- [Corner cases](corner-cases.md): a technique's policy, and how the reference follows it
-- [Checking a pipeline](pipeline-checks.md): what holds a pipeline, no pipeline being judged by another
-- [Validity and failure](validity-and-failure.md): refusals before code is made, failures while running
-- [Gates and isolation](gates-and-isolation.md): gates, what they connect and what stays isolated
-- [Features](features.md): optional capabilities: supported, requested, never paid for unused
-- [The editor](the-editor.md): what the editor is to the architecture
-- [Keeping to this document](keeping-to-this-document.md): how the code is held to these rules
-- [Open questions](open-questions.md): what is not decided
+## How to read it
+
+- It is prose in numbered sections. A number (`G17`) stands on a section, is never changed and
+  never used again. `scripts/spec.py G17` prints the section; text cites it as `[G17]`, a contract
+  table as `rule("G17", ..)`.
+- Lines marked **◇** are the agent's: they hold as the others do, and the owner may overrule them
+  at any time. Unmarked lines are the owner's statements, put into other words (dated where the
+  date is known).
+- Each statement is made once, in the section it belongs to.
+- Who changes it, and how: [Keeping to this document](keeping-to-this-document.md).
+- `scripts/check.py spec` holds its form: a number heads one section, every number cited anywhere
+  in the tree exists, every file stands below with its numbers, no retired word of the
+  [Vocabulary](vocabulary.md) stands, and no file grows past 2500 words.
+
+## Files and their sections
+
+| File | Holds | Sections |
+|---|---|---|
+| [Principles](principles.md) | why: the vision, the values, and the philosophy every design is held against | A1–A16, P1–P9, V1–V13 |
+| [Derived principles](derived-principles.md) | the owner's general way of judging the work, as the agent reads it from the owner's words (a reading; the owner corrects it) | |
+| [Vocabulary](vocabulary.md) | what each term means, and the words retired | O2–O13, O15–O24 |
+| [The program and its structure](program.md) | the Rust program that builds and runs the structure, its host and workers, and how nodes are wired | G1–G5, R1–R12, X2 |
+| [The boundary](boundary.md) | input and output nodes, the view, and the one form colour leaves the renderer in | G6, G9–G10, G19, G34 |
+| [Post-processing](post-processing.md) | the post effects the program runs after the structure | G7 |
+| [The world](world.md) | the world as one edge, and how its regions are loaded while the renderer runs | G8, G22–G23, G25–G33 |
+| [What the world holds](world-parts.md) | the world's lights, what a point sees of them, its media and its textures | F9, G20–G21, G24 |
+| [Timing](timing.md) | when an edge's value arrives: sections, groups, late and asynchronous edges | G11–G18 |
+| [Edge types](edge-types.md) | data types on edges: what crosses, parts, identity, splitting, serialization | T1–T16, T20–T23 |
+| [Nodes](nodes.md) | what a node, a knob and a function state; scatters; work that creates work | N1–N12, O1 |
+| [Topology, devices and APIs](topology.md) | machines, units, devices and APIs | D1–D15, D20–D24, X3 |
+| [Control, compilation and speed](compilation.md) | control, compile-time options, fusion, builds, and what speed demands | C1, C3–C18, S1–S7 |
+| [Correctness and ideal-ness](correctness.md) | the scale outputs are judged on, and what holds a pipeline, none being judged by another | Q1–Q6, Q16–Q21 |
+| [Node types and references](references.md) | what a node type is, the references its nodes are held against, and corner cases | Q7–Q10, Q14–Q15 |
+| [Checking a component](component-checks.md) | generators, rounding bounds, settling, regions and settings | Q11–Q13 |
+| [Validity and failure](validity-and-failure.md) | refusals before code is made, failures while running | L1–L8 |
+| [Gates and isolation](gates-and-isolation.md) | gates, what they simulate, and what stays isolated | I1–I6 |
+| [Features](features.md) | properties of the picture: supported, requested, never paid for unused | F1–F8 |
+| [The editor](the-editor.md) | what the editor is to the architecture | E1–E5, E7–E11 |
+| [Keeping to this document](keeping-to-this-document.md) | who changes a rule and how; the binding tests | K1–K3, K5–K6 |

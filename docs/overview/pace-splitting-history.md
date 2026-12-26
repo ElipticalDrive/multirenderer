@@ -86,4 +86,4 @@ To try either, save the changed copy beside `spine.rs` and build, as in
 [writing a renderer](writing-a-renderer.md), or open it in the [editor](editor-tour.md).
 
 The rules are in [timing](../architecture/timing.md), [edge types](../architecture/edge-types.md)
-and [devices, APIs and kernels](../architecture/devices-apis-and-kernels.md).
+and [topology, devices and APIs](../architecture/topology.md).

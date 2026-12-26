@@ -118,5 +118,5 @@ shade.hits(prim.hit);
 Both ways mix freely. What neither shows Rust, such as an input left unconnected, the library
 [refuses](refusals.md) when it compiles the structure.
 
-The rules are in the architecture: [the program](../architecture/program.md) and
-[the structure](../architecture/structure.md). Next: [combinations](combinations.md).
+The rules are in the architecture: [the program and its
+structure](../architecture/program.md). Next: [combinations](combinations.md).

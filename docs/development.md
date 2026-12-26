@@ -35,9 +35,8 @@ GUI, tools and documents) is kept under the git tag `old-tree`.
 
 ## Checking
 
-`python3 scripts/check.py` lints the architecture's symbolic form
-([docs/target-architecture.spec](target-architecture.spec); `scripts/spec.py ID` prints a
-rule), builds, runs clippy and the tests, warnings counting as failures
+`python3 scripts/check.py` lints the constitution ([docs/architecture/](architecture/README.md):
+its numbers, citations, index and retired words; `scripts/spec.py G17` prints a section), builds, runs clippy and the tests, warnings counting as failures
 (one Windows target is
 cross-checked with clippy; `all` checks both and makes the release build; full logs in
 `target/logs/`). Among the tests are the

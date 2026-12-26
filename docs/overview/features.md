@@ -77,5 +77,5 @@ $ target/release/multirenderer time spine 64x40 5 --world=forest world.edits=24
 `shade.colour` stands for the walk, the rays and the shading, which were compiled into one function.
 This skipping is a feature too, asked for by the view unless it is told otherwise.
 
-The rules are in [features](../architecture/features.md) and [speed](../architecture/speed.md).
+The rules are in [features](../architecture/features.md) and [speed](../architecture/compilation.md).
 Next: [pace, splitting and history](pace-splitting-history.md).

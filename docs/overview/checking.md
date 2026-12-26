@@ -57,6 +57,6 @@ checks one component as the run of all checks does each.
 Renderers are not compared with one another: a combination rests on the checks of its parts, and on
 tests that a compiled renderer gives what its parts give alone.
 
-The rules are in the architecture: [node types and references](../architecture/node-references.md),
+The rules are in the architecture: [node types and references](../architecture/references.md),
 [checking a component](../architecture/component-checks.md) and
-[checking a pipeline](../architecture/pipeline-checks.md). Next: [refusals](refusals.md).
+[checking a pipeline](../architecture/correctness.md). Next: [refusals](refusals.md).

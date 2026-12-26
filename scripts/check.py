@@ -19,7 +19,7 @@ exists yet.
   scripts/check.py counts [DIR...]
   scripts/check.py hang --self-check
 
-Default: spec build clippy test. `spec`: the lint of the architecture's symbolic form
+Default: spec build clippy test. `spec`: the lint of the constitution, docs/architecture/
 (`scripts/spec.py`). `build`: the workspace and its tests in the `verify` profile
 (optimised, debug assertions and overflow checks on), warnings count as failures. `clippy`:
 clippy over the workspace, every warning a failure. Clippy brings the cross-check of one Windows
