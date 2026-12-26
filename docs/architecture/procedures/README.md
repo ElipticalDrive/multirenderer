@@ -20,6 +20,7 @@ touched among them. Where an action has a check beside it, its page says so.
 | [Adding a knob](add-knob.md) | a number a person or a program may set |
 | [Adding a program](add-program.md) | a shipped renderer; a graph kept as source |
 | [Changing a part others stand on](change-a-part.md) | a reference, a type, a generator, shared code |
+| [Making it faster](make-faster.md) | a part or shared code, what it gives staying as it is |
 | [Removing a part](remove-a-part.md) | any of the above |
 
 A rule is changed as [Keeping to this document](../keeping-to-this-document.md) says.
