@@ -120,7 +120,7 @@ fn planted(g: &BuiltStructure, deterministic: bool) -> (Program, Arc<Seen>) {
 fn until(p: &mut Program, is: impl Fn(&Program) -> bool) {
     let start = Instant::now();
     while !is(p) {
-        assert!(start.elapsed() < Duration::from_secs(60), "a producer stopped: {:?}", p.ran_on());
+        assert!(start.elapsed() < Duration::from_secs(60), "what is waited for never came: {:?}", p.ran_on());
         p.next_stored().unwrap_or_else(|f| panic!("{f}"));
     }
 }
@@ -164,10 +164,12 @@ fn each_unit_runs_what_is_placed_on_it_on_its_cores() {
     for stated in [false, true] {
         let g = built(|s| units(s, stated));
         let (mut p, seen) = planted(&g, false);
-        // Ten producers and their ten readers: these run at their own pace, so each is waited for.
+        // Ten producers and their ten readers: these run at their own pace, so each is waited for,
+        // and so are the two cores of a unit busy at once, which a loaded machine makes rare.
         until(&mut p, |p| {
-            let calls: Vec<u64> = p.ran_on().iter().flat_map(|r| r.calls.iter().map(|c| c.1)).collect();
-            calls.len() == 20 && calls.iter().all(|&n| n >= 20)
+            let ran = p.ran_on();
+            let calls: Vec<u64> = ran.iter().flat_map(|r| r.calls.iter().map(|c| c.1)).collect();
+            calls.len() == 20 && calls.iter().all(|&n| n >= 20) && on(&ran, "two").at_once >= 2
         });
         let ran = p.ran_on();
         let (one, two) = (on(&ran, "one"), on(&ran, "two"));
@@ -183,7 +185,6 @@ fn each_unit_runs_what_is_placed_on_it_on_its_cores() {
             assert!(seen.most(k) <= r.cores, "{} at once: {r:?}", seen.most(k));
             assert!(r.calls.iter().all(|c| c.1 >= 20), "{r:?}");
         }
-        assert_eq!(two.at_once, 2, "four producers never kept two cores busy");
     }
 }
 
