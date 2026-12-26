@@ -618,7 +618,9 @@ const FAILED: &str = "failed: ";
 /// that reference at every placement its code offers ([`check::check`], over `sampling`), each
 /// score judged by the loss the component states alone ([`guard::beyond_loss`]: one not reachable on
 /// this machine is no failure). One no reference judges meets the first four. Each way it gives a
-/// node of its own is held to what it says it loses, as a type's is ([`check::own_way_round_trips`]).
+/// node of its own is held to what it says it loses, as a type's is ([`check::own_way_round_trips`]),
+/// and so is each way of an edge type that only its own components state
+/// ([`check::own_type_round_trips`]).
 /// The library's own components are not checked again, nor scores held against the records (the
 /// library's).
 pub fn checks(a: &Assembled, sampling: &Sampling) -> Checked {
@@ -651,6 +653,12 @@ pub fn checks(a: &Assembled, sampling: &Sampling) -> Checked {
                 Some(why) => out.failures.push(format!("{s}: {why}")),
                 None => out.lines.push(s.to_string()),
             }
+        }
+    }
+    for (ty, way, tried) in check::own_type_round_trips(lib, &a.own) {
+        match tried {
+            Ok(n) => out.lines.push(format!("`{ty}`: way `{way}` gives back every value of {n} tried")),
+            Err(why) => out.failures.push(format!("`{ty}`: way `{way}`: {why}")),
         }
     }
     for (name, tried) in check::own_way_round_trips(&a.structure, lib) {

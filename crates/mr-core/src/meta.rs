@@ -86,6 +86,11 @@ impl Made {
         self.parts.iter().flat_map(|p| p.component.inputs.iter().chain(&p.component.outputs))
     }
 
+    /// A port of each edge type the library's edge types declare, their members among them.
+    pub(crate) fn declared(&self) -> &[Port] {
+        &self.edges[..self.declared]
+    }
+
     /// A port of each edge type a component carries and no edge type of the library declares: a
     /// program's own.
     pub fn undeclared(&self) -> &[Port] {
@@ -381,7 +386,7 @@ fn declared_misfit(lib: &Library) -> Vec<String> {
 
 /// Adds to `types` a port of `port`'s type and of each of its members', to any depth, each type
 /// once.
-fn with_members(port: &Port, types: &mut Vec<Port>) {
+pub(crate) fn with_members(port: &Port, types: &mut Vec<Port>) {
     if types.iter().any(|p| p.ty == port.ty) {
         return;
     }

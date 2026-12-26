@@ -500,11 +500,17 @@ fn make(c: &mut Content, edit: &Edit) -> Result<(), String> {
         Edit::SetKnob { id, knob, value } => set(&mut node(g, id)?.knobs, knob, *value),
         Edit::SetKnobMode { id, knob, mode } => {
             let lib = mr_parts::library();
-            let declared = mr_core::split::component_of(g, &lib, id);
-            let spec = node(g, id)?;
-            let decls = declared.map_or(vec![], |c| lib.node_knobs(&c));
-            let value = mr_core::model::knob_value(&decls, knob, mode)?;
-            set(&mut spec.knobs, knob, Some(value));
+            node(g, id)?;
+            let Some(declared) = mr_core::split::component_of(g, &lib, id) else {
+                // Of no known type, a mode's name has no value: refused as compiling refuses the
+                // node, or, where what it is bound to is at fault, the structure.
+                let all = mr_core::Program::refused(g, &lib, Default::default());
+                let here: Vec<String> = all.iter().filter(|e| e.at == *id).map(|e| e.reason.clone()).collect();
+                let why = if here.is_empty() { all.iter().map(ToString::to_string).collect() } else { here };
+                return Err(why.join("; "));
+            };
+            let value = mr_core::model::knob_value(&lib.node_knobs(&declared), knob, mode)?;
+            set(&mut node(g, id)?.knobs, knob, Some(value));
         }
 
         Edit::Bind(EdgeId { from, to }) => {
@@ -1884,4 +1890,27 @@ impl Document {
 /// When the file at `path` was changed last.
 fn stamp(path: &Path) -> Option<SystemTime> {
     fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mr_core::{Program, Structure};
+
+    /// A mode's name set on a node of no known type, by its component or by the type a `read` is
+    /// told: refused as compiling refuses the node, and nothing is said of the name.
+    #[test]
+    fn a_mode_set_on_a_node_of_no_known_type_is_refused_for_the_type_alone() {
+        let s = Structure::default();
+        s.node("no_such_part").named("strange");
+        let read = s.node("read").named("read").of("no such type");
+        s.output(read.out("value")).named("o");
+        let content = Content { header: String::new(), graph: s.built().unwrap() };
+        let refused = Program::refused(&content.graph, &mr_parts::library(), Default::default());
+        for (id, knob) in [("strange", "way"), ("read", "way")] {
+            let Err(why) = apply(&content, &Edit::SetKnobMode { id: id.into(), knob: knob.into(), mode: "stored".into() }) else { panic!("{id}: taken") };
+            let core: Vec<&str> = refused.iter().filter(|e| e.at == id).map(|e| e.reason.as_str()).collect();
+            assert!(!core.is_empty() && why == core.join("; "), "{id}: `{why}`, the core: {core:?}");
+        }
+    }
 }

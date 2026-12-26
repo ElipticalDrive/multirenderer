@@ -73,7 +73,7 @@ pub fn way<W: Way>() -> Choice {
 
 /// A way of a type as its ports carry it, the choice ([`Choice`]) of the knob [`WAY`]: its own
 /// [`Way`], or its stored form.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Streaming(Choice);
 
 /// What a [`Streaming`] does.

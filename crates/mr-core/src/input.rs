@@ -51,32 +51,37 @@ fn found(made: &crate::meta::Made) -> &[(String, Port)] {
     made.stored.get_or_init(|| find(made))
 }
 
+/// `p`, a port of a type of the declarations `made`, as an input node of that type has it.
+pub(crate) fn input_port(made: &crate::meta::Made, p: &Port) -> Port {
+    // A type exists only with the features every port of it does: one port's own are no type's.
+    let mut only_with = p.only_with.clone();
+    only_with.retain(|f| made.ports().filter(|q| q.ty == p.ty).all(|q| q.only_with.contains(f)));
+    // The type's own facts and the features it exists only with: what one port of it
+    // states of its node (its regions, functions, parts read, given or carried) is no
+    // input's.
+    Port {
+        name: INPUT_PORT,
+        need: Need::Always,
+        asynchronous: false,
+        within: vec![],
+        offers: vec![],
+        uses: vec![],
+        only_with,
+        carries: vec![],
+        reads: vec![],
+        gives: vec![],
+        receiver: None,
+        says: None,
+        hears: None,
+        ..p.clone()
+    }
+}
+
 /// [`stored_types`] of the declarations `made`.
 fn find(made: &crate::meta::Made) -> Vec<(String, Port)> {
     let mut out: Vec<(String, Port)> = vec![];
     for p in made.edges.iter().filter(|p| p.stored.is_some() || p.has_members()) {
-        // A type exists only with the features every port of it does: one port's own are no type's.
-        let mut only_with = p.only_with.clone();
-        only_with.retain(|f| made.ports().filter(|q| q.ty == p.ty).all(|q| q.only_with.contains(f)));
-        // The type's own facts and the features it exists only with: what one port of it
-        // states of its node (its regions, functions, parts read, given or carried) is no
-        // input's.
-        let port = Port {
-            name: INPUT_PORT,
-            need: Need::Always,
-            asynchronous: false,
-            within: vec![],
-            offers: vec![],
-            uses: vec![],
-            only_with,
-            carries: vec![],
-            reads: vec![],
-            gives: vec![],
-            receiver: None,
-            says: None,
-            hears: None,
-            ..p.clone()
-        };
+        let port = input_port(made, p);
         out.push((port.category_name(), port));
     }
     // The system's own, which no component need carry: what a node `read` takes.

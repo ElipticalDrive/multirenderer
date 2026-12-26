@@ -74,13 +74,17 @@ const GIVEN: [u32; 4] = [3, 1, 4_000_000_000, 5];
 /// The library with a source of numbers whose type states the ways `port` does.
 fn library(port: fn(&'static str) -> Port) -> Library {
     let mut lib = mr_parts::library();
-    let source = move || Component {
+    lib.components_mut().push(("planted_numbers", mr_core::component_maker(move || source(port))));
+    lib
+}
+
+/// A source of numbers whose type states the ways `port` does.
+fn source(port: fn(&'static str) -> Port) -> Component {
+    Component {
         outputs: vec![port("numbers")],
         functions: vec![FnDecl { writes: vec![Write::Output { port: 0, how: Out::One }], apis: vec!["scalar"], ..FnDecl::new("give", Domain::Once) }],
         ..Component::new("Gives numbers.", mr_core::node_maker(|_| Box::new(Gives(GIVEN.to_vec()))))
-    };
-    lib.components_mut().push(("planted_numbers", mr_core::component_maker(source)));
-    lib
+    }
 }
 
 fn both(name: &'static str) -> Port {
@@ -396,6 +400,25 @@ fn a_programs_own_way_that_loses_what_it_says_it_keeps_is_caught_by_its_name() {
     // One turning values of another type than its node's is held to nothing, and said.
     let other = checked(mr_core::way::<OfText>());
     assert!(other.failures.len() == 1 && other.failures[0].contains("`way of_text`"), "{other:?}");
+}
+
+/// The checks a program's host makes of what it defines hold the ways of an edge type that only its
+/// own component carries to what each says of itself, by their names, and pass those that keep it.
+#[test]
+fn the_ways_of_an_edge_type_a_programs_own_component_carries_are_held_to_what_they_say() {
+    let checked = |port: fn(&'static str) -> Port| {
+        let s = Structure::default();
+        let own = s.own_node("own_numbers", move || source(port)).named("source");
+        s.output(own.out("numbers")).named("o");
+        let checked = mr_parts::host::checks(&s.assembled(mr_parts::library()).unwrap(), &mr_core::check::Sampling::default());
+        let of_the_type = |all: &[String]| all.iter().filter(|l| l.starts_with("`planted numbers`")).cloned().collect::<Vec<_>>();
+        (of_the_type(&checked.failures), of_the_type(&checked.lines))
+    };
+    let (failures, lines) = checked(both);
+    assert!(failures.len() == 1 && ["`broken`", "loses nothing"].iter().all(|w| failures[0].contains(w)), "{failures:?}");
+    assert!(lines.len() == 2 && lines[0].contains("`stored`") && lines[1].contains("`shifted`"), "{lines:?}");
+    let (failures, lines) = checked(|name| numbers(name).streams::<Shifted>());
+    assert!(failures.is_empty() && lines.len() == 2, "{failures:?} {lines:?}");
 }
 
 /// A mode's name set on a node whose component is not known, by the program or by a named setting:

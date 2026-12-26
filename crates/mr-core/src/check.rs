@@ -1522,11 +1522,40 @@ fn values_of(lib: &Library, port: &crate::Port, place: &Place) -> Result<(Vec<Va
 /// the way's knobs. Each value is written at the knobs' defaults, and at each mode of each knob, or
 /// each end of its range, the others at theirs.
 pub fn way_round_trips(lib: &Library) -> Vec<(String, &'static str, Result<usize, String>)> {
+    let types = crate::input::stored_types(lib).into_iter().filter(|(_, p)| p.stored.is_some());
+    ways_back(lib, types.map(|(_, port)| (port.ways(), port)).collect())
+}
+
+/// [`way_round_trips`] of the ways that only the components `own` of `lib`, a program's own,
+/// state: those a port of theirs (or a member of one) has and the library's edge type of its type,
+/// if it declares one, has not.
+pub fn own_type_round_trips(lib: &Library, own: &[String]) -> Vec<(String, &'static str, Result<usize, String>)> {
+    let made = lib.made();
+    let mut found: Vec<(Vec<crate::Streaming>, crate::Port)> = vec![];
+    for part in made.parts.iter().filter(|p| own.iter().any(|o| o == p.name)) {
+        for port in part.component.inputs.iter().chain(&part.component.outputs) {
+            let mut types = vec![];
+            crate::meta::with_members(port, &mut types);
+            for p in types.iter().filter(|p| p.stored.is_some()) {
+                let mut ways = p.ways();
+                let declared = made.declared().iter().find(|d| d.ty == p.ty).map_or(vec![], |d| d.ways());
+                ways.retain(|w| !declared.contains(w) && !found.iter().any(|(all, q)| q.ty == p.ty && all.contains(w)));
+                if !ways.is_empty() {
+                    found.push((ways, crate::input::input_port(&made, p)));
+                }
+            }
+        }
+    }
+    ways_back(lib, found)
+}
+
+/// [`way_round_trips`] of the ways given with each port, over values of its type.
+fn ways_back(lib: &Library, types: Vec<(Vec<crate::Streaming>, crate::Port)>) -> Vec<(String, &'static str, Result<usize, String>)> {
     let Some(place) = beside_the_system(lib) else { return vec![] };
     let mut out = vec![];
-    for (ty, port) in crate::input::stored_types(lib).into_iter().filter(|(_, p)| p.stored.is_some()) {
+    for (ways, port) in types {
         let values = values_of(lib, &port, &place);
-        for way in port.ways() {
+        for way in ways {
             // Of a value holding other parts than the port, that way of the variant holding those.
             let tried = all_back(&values, |form, words| {
                 let port = port.holding(form.held);
@@ -1534,7 +1563,7 @@ pub fn way_round_trips(lib: &Library) -> Vec<(String, &'static str, Result<usize
                 let by = ways.iter().find(|w| w.name() == way.name()).ok_or(": the variant of its type holding its parts states no such way")?;
                 written_back(&port, by, form, words)
             });
-            out.push((ty.clone(), way.name(), tried));
+            out.push((port.category_name(), way.name(), tried));
         }
     }
     out
