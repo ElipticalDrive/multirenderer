@@ -970,7 +970,8 @@ fn prune(root: &Path, kept: &Path) {
 
 /// Compiles `text` into a library exporting `key`, and returns it: a file of its own beside
 /// `lib`, to be renamed into place there when done, so builds running at once never see each other's
-/// halves.
+/// halves. The libraries it is built against are looked at again once the compiler is done: of one
+/// replaced meanwhile it may have read either file, so what it made is not used.
 fn compile(t: &Toolchain, text: &str, for_machine: bool, lib: &Path, key: u64) -> Result<PathBuf, String> {
     let tmp = beside(lib);
     let src = tmp.with_extension("rs");
@@ -1001,8 +1002,12 @@ fn compile(t: &Toolchain, text: &str, for_machine: bool, lib: &Path, key: u64) -
             let _ = std::fs::remove_file(&path);
         }
     }
-    if !out.status.success() {
+    let unchanged = t.core.unchanged().and_then(|()| t.parts.unchanged());
+    if unchanged.is_err() || !out.status.success() {
         let _ = std::fs::remove_file(&tmp);
+    }
+    unchanged?;
+    if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
         let head: String = err.lines().take(30).collect::<Vec<_>>().join("\n");
         return Err(format!("rustc failed on the build:\n{head}\n--- source ---\n{text}"));

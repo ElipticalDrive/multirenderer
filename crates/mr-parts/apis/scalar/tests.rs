@@ -62,3 +62,41 @@ fn held(port: &mr_core::Port, out: &mut Vec<mr_core::Port>) {
         }
     }
 }
+
+/// A library this process runs replaced on disk while the compiler runs, after it was found
+/// unchanged: what was compiled may be linked against the other, so it is refused as replaced and
+/// removed. A script stands in for the compiler, writing what it is asked for and, where it is told
+/// to, putting a copy in the place of a library first.
+#[cfg(unix)]
+#[test]
+fn a_library_replaced_while_the_compiler_runs_is_told() {
+    use super::{Running, Toolchain, compile};
+    let dir = std::env::temp_dir().join(format!("mr_replaced_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let [core, parts, script, lib] = ["core", "parts", "compiler", "lib.built"].map(|n| dir.join(n));
+    for (replaced, fails) in [(None, false), (Some(&core), false), (Some(&parts), false), (Some(&core), true)] {
+        std::fs::write(&core, b"core").unwrap();
+        std::fs::write(&parts, b"parts").unwrap();
+        let replace = replaced.map_or(String::new(), |l| format!("cp '{0}' '{0}.new'; mv '{0}.new' '{0}'; ", l.display()));
+        let text = format!("#!/bin/sh\n{replace}while [ \"$1\" != -o ]; do shift; done; echo built > \"$2\"; exit {}\n", u8::from(fails));
+        // Written by a process of its own: a file this one has open for writing, which another
+        // thread's child may hold on to, cannot be run.
+        let write = "printf %s \"$1\" > \"$2\" && chmod +x \"$2\"";
+        let wrote = std::process::Command::new("sh").args(["-c", write, "sh", &text]).arg(&script).status().unwrap();
+        assert!(wrote.success());
+        let rustc = Box::leak(script.clone().into_boxed_path());
+        let t = Toolchain { rustc, core: Running::of(&core), parts: Running::of(&parts), deps: vec![], key: 0 };
+        let made = compile(&t, "", false, &lib, 1);
+        match (replaced, made) {
+            (None, made) => std::fs::remove_file(made.unwrap()).unwrap(),
+            (Some(l), made) => {
+                let said = made.expect_err("built against a replaced library");
+                assert!(said.contains("replaced on disk") && said.contains(&*l.to_string_lossy()), "{said}");
+            }
+        }
+        let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        left.sort();
+        assert_eq!(left, ["compiler", "core", "parts"]);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

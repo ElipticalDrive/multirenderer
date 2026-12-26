@@ -20,6 +20,12 @@ pub struct Running {
 }
 
 impl Running {
+    /// The file at `path`, as one loaded.
+    #[cfg(test)]
+    pub fn of(path: &Path) -> Self {
+        Running { path: path.into(), id: system::id(path).unwrap() }
+    }
+
     /// Whether the file at its path is still the one loaded. A build is linked against the
     /// file there, so one built against a library replaced on disk (rebuilt while the process
     /// runs) would not fit the one loaded. Windows lets nothing write, remove or rename over a
@@ -167,7 +173,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let (path, aside) = (dir.join("one"), dir.join("aside"));
         std::fs::write(&path, b"same").unwrap();
-        let of = Running { path: path.clone(), id: system::id(&path).unwrap() };
+        let of = Running::of(&path);
         of.unchanged().unwrap();
         std::fs::rename(&path, &aside).unwrap();
         std::fs::write(&path, b"same").unwrap();
