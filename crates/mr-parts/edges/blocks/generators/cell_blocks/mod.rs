@@ -1,5 +1,6 @@
-//! The reference of a world's boxes: every non-empty cell its own block of one cell, by cell
-//! (z, y, x) order of the cells' map. The cut that merges nothing.
+//! The reference of a world's boxes: every non-empty cell its own block of one cell, from the last
+//! cell to the first, so that of two side by side the first given is not the lesser cell and a
+//! reader that takes the one is told from a reader that takes the other. The cut that merges nothing.
 mod known;
 
 use std::collections::BTreeMap;
@@ -18,7 +19,7 @@ impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
         let changes: &geometry::Value = io.input(0);
         geometry::Cells::apply(&mut self.0, changes);
-        let out = self.0.iter().map(|(&cell, &material)| Block { cell, extent: [1, 1, 1], material }).collect();
+        let out = self.0.iter().rev().map(|(&cell, &material)| Block { cell, extent: [1, 1, 1], material }).collect();
         io.put::<blocks::Value>(0, Arc::new(out));
     }
 }

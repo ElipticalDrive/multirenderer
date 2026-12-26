@@ -46,11 +46,9 @@ fn $self.hits(i: u32, count: u32, screen: vec2<u32>, blk: Block) {
             var near = -FAR;
             var far = FAR;
             // The places of those two planes in the one order of planes reached at once
-            // (Block::enter): a ray moving up passes x, y, z, then one moving down z, y, x.
+            // (Block::enter): it passes x, y, z of those it moves down, then z, y, x of those it moves up.
             var entered = 0u;
             var left = 0u;
-            // How many planes more it comes in by at once.
-            var more = 0u;
             var axis = 3u;
             var inside = true;
             for (var a = 0u; a < 3u; a++) {
@@ -63,15 +61,16 @@ fn $self.hits(i: u32, count: u32, screen: vec2<u32>, blk: Block) {
                 let t2 = (hi[a] - ray.origin[a]) / d;
                 let enters = min(t1, t2);
                 let leaves = max(t1, t2);
-                let order = select(5u - a, a, d > 0.0);
-                if (enters == near) { more++; }
-                if (enters > near) { more = 0u; }
+                let order = select(a, 5u - a, d > 0.0);
                 if (enters > near || (enters == near && order > entered)) { near = enters; axis = a; entered = order; }
                 if (leaves < far || (leaves == far && order < left)) { far = leaves; left = order; }
             }
-            if (!inside || axis == 3u || near > far || (near == far && entered >= left) || !(near >= 0.0 && near <= tmax)) { continue; }
+            if (!inside || axis == 3u || near > far || !(near >= 0.0 && near <= tmax)) { continue; }
             var cell = base;
             var n = vec3<f32>(0.0);
+            // How many planes it passes at that t before the face it comes in by, three more where it
+            // leaves by one of them, only touching the block (blocks::Entered).
+            var more = select(0u, 3u, near == far && entered > left);
             if (ray.dir[axis] > 0.0) {
                 n[axis] = -1.0;
             } else {
@@ -83,7 +82,13 @@ fn $self.hits(i: u32, count: u32, screen: vec2<u32>, blk: Block) {
                 var v = ray.origin[c];
                 if (ray.dir[c] != 0.0) { v = ray.origin[c] + near * ray.dir[c]; }
                 var k = i32(floor(v));
-                if (v == f32(k)) { k -= 1; }
+                let plane = round(v);
+                if (ray.dir[c] != 0.0 && (plane - ray.origin[c]) / ray.dir[c] == near) {
+                    let up = ray.dir[c] > 0.0;
+                    let passed = select(c, 5u - c, up) < entered;
+                    more += u32(passed);
+                    k = i32(plane) - i32(passed != up);
+                } else if (v == f32(k)) { k -= 1; }
                 cell[c] = clamp(k, base[c], base[c] + ext[c] - 1);
             }
             var h: $type.hits;
@@ -92,7 +97,7 @@ $holds hits.orientation
             h.nx = n.x; h.ny = n.y; h.nz = n.z;
 $end
 ", ray_query::placed_wgsl!("h"), "
-            // Of blocks entered at one t the one behind the fewest planes (blocks::Entered). Stepped up
+            // Of blocks entered at one t the one behind the fewest planes. Stepped up
             // from the least number a device keeps at least, as t may be 0, of either sign.
             let steps = max(bitcast<u32>(abs(near)), 0x00800000u) + more;
             $scatter.hits(y * screen.x + x, bitcast<f32>(steps), h);

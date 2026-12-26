@@ -5,7 +5,7 @@
 //! face the ray enters the box through, of the cell of the box that face belongs to; a ray
 //! through the line between two cells of that face takes the lesser cell (by z, y, x) as the
 //! faces' shared order does. A ray starting inside a box does not meet it. It covers its type's
-//! corner cases by knobs of their names: of boxes entered at equal t ([`blocks_hits::TIE`]) by
+//! corner cases by knobs of their names: of boxes entered at equal t, in the plane they share ([`blocks_hits::TIE`]) by
 //! default the first by the shared order wins, the face's cell then its normal
 //! ([`faces::tie_key`]); a ray meeting an edge exactly ([`EDGE`]) falls by default on the side it
 //! is cast.
@@ -105,35 +105,57 @@ mod tests {
     use mr_seeded::next;
     use super::*;
 
-    /// Boxes sharing edges, met by rays through those edges exactly, on whole numbers: whatever the
-    /// way the ray goes, the nearest entry is by a face no other box touches.
+    /// Two boxes side by side round a corner, of one cell or longer, met by rays through that corner
+    /// or an edge at it exactly, on whole numbers, also starting there: whatever the way the ray
+    /// goes, the nearest entry is by a face of a cell that the other does not cover, and one box
+    /// alone gives of the faces entered at once the one of least normal.
     #[test]
     fn no_face_between_two_boxes_is_entered_first() {
-        let mut met = 0;
-        // Each set of the 2 x 2 x 2 cells around the origin but none, a box each.
-        for set in 1..256u32 {
-            let cells: Vec<[i32; 3]> = (0..8).filter(|k| set >> k & 1 == 1).map(|k| [k & 1, k >> 1 & 1, k >> 2].map(|x| x - 1)).collect();
-            for way in 0..27 {
-                let d = [way % 3 - 1, way / 3 % 3 - 1, way / 9 - 1];
-                if d.iter().filter(|&&x| x != 0).count() < 2 {
-                    continue;
+        // Along each axis before the corner, behind it, or both.
+        let spans = [(-1, 1), (0, 1), (-1, 2)];
+        let boxes: Vec<blocks::Block> = (0..27)
+            .map(|k| [k % 3, k / 3 % 3, k / 9].map(|i| spans[i]))
+            .map(|s| blocks::Block { cell: s.map(|x| x.0), extent: s.map(|x| x.1), material: 1 })
+            .collect();
+        let covers = |b: &blocks::Block, c: [i32; 3]| (0..3).all(|a| (b.cell[a]..b.cell[a] + b.extent[a] as i32).contains(&c[a]));
+        let (mut met, mut wrong) = (0, vec![]);
+        for (way, from) in (0..27).flat_map(|way| [(way, 0.0), (way, 4.0)]) {
+            let d = [way % 3 - 1, way / 3 % 3 - 1, way / 9 - 1];
+            if d.iter().filter(|&&x| x != 0).count() < 2 {
+                continue;
+            }
+            // Half a cell beside the corner along an axis it does not move on.
+            let o = d.map(|x| if x == 0 { 0.5 } else { -from * x as f32 });
+            let enter = |b: &blocks::Block| b.enter(o, d.map(|x| x as f32), 100.0);
+            // One it starts in it does not meet, so it may see a face from there: entered before the start.
+            let back = [0, 1, 2].map(|k| o[k] - 4.0 * d[k] as f32);
+            let outside = |b: &&blocks::Block| b.enter(back, d.map(|x| x as f32), 100.0).is_none_or(|e| e.t >= 4.0);
+            for a in boxes.iter().filter(outside) {
+                if let Some(e) = enter(a) {
+                    // The faces whose planes it reaches at that t, as it comes to them.
+                    let planes = [0, 1, 2].map(|k| if d[k] > 0 { a.cell[k] } else { a.cell[k] + a.extent[k] as i32 });
+                    let at_once = (0..3).filter(|&k| d[k] != 0 && (planes[k] as f32 - o[k]) / d[k] as f32 == e.t);
+                    let least = at_once.map(|k| [0, 1, 2].map(|c| if c == k { -d[k] as i8 } else { 0 })).min();
+                    if Some(e.normal) != least {
+                        wrong.push(format!("{a:?} along {d:?} from {from}: by {:?}, the least {least:?}", e.normal));
+                    }
                 }
-                // Through the origin, the corner all eight share, half a cell beside it along an
-                // axis it does not move on.
-                let o = d.map(|x| if x == 0 { 0.5 } else { -4.0 * x as f32 });
-                let entries = cells.iter().filter_map(|&cell| blocks::Block { cell, extent: [1; 3], material: 1 }.enter(o, d.map(|x| x as f32), 100.0));
-                let Some(blocks::Entered { cell, normal: n, .. }) = entries.min_by(|a, b| a.near.total_cmp(&b.near)) else { continue };
-                let before = [0, 1, 2].map(|a| cell[a] + i32::from(n[a]));
-                assert!(!cells.contains(&before), "{cells:?} along {d:?}: {cell:?} by {n:?}, which {before:?} covers");
-                met += 1;
+                for b in boxes.iter().filter(outside).filter(|b| !b.covers().any(|(c, _)| covers(a, c))) {
+                    let Some(e) = [a, b].into_iter().filter_map(enter).min_by(|a, b| a.near.total_cmp(&b.near)) else { continue };
+                    let before = [0, 1, 2].map(|k| e.cell[k] + i32::from(e.normal[k]));
+                    if covers(a, before) || covers(b, before) {
+                        wrong.push(format!("{a:?}, {b:?} along {d:?} from {from}: {:?} by {:?}", e.cell, e.normal));
+                    }
+                    met += 1;
+                }
             }
         }
+        assert!(wrong.is_empty(), "{} wrong of {met}:\n{}", wrong.len(), wrong[..wrong.len().min(12)].join("\n"));
         assert!(met > 2000, "only {met} met");
     }
 
     /// Over random single cells (the boxes one cell each) and random rays, the slab entry is the
-    /// hit of the faces' reference: the nearest face `faces::meet` finds of the cell's six; of
-    /// those met at once, at an edge, any, and one touched there alone perhaps none.
+    /// hit of the faces' reference: the nearest face `faces::meet` finds of the cell's six.
     #[test]
     fn a_cells_entry_is_the_nearest_face_met() {
         let mut s = 9u64;
@@ -158,26 +180,26 @@ mod tests {
                 continue;
             }
             let b = blocks::Block { cell, extent: [1, 1, 1], material: 1 };
-            let mut want: Vec<(f32, Face)> = vec![];
+            let mut want: Option<(f32, Face)> = None;
             for a in 0..3 {
                 for n in [-1i8, 1] {
                     let mut normal = [0i8; 3];
                     normal[a] = n;
                     let f = Face { cell, normal, material: 1 };
                     let Some(t) = faces::meet(&f, o, d).filter(|&t| t <= 1000.0) else { continue };
-                    want.push((t, f));
+                    if want.is_none_or(|(bt, bf)| t < bt || (t == bt && faces::tie_key(&f) < faces::tie_key(&bf))) {
+                        want = Some((t, f));
+                    }
                 }
             }
             let got = b.enter(o, d, 1000.0).map(|e| (e.t, Face { cell: e.cell, normal: e.normal, material: b.material }));
             // Only a ray starting inside the cell differs (its faces are all behind it).
-            let nearest = want.iter().map(|w| w.0).reduce(f32::min);
-            want.retain(|w| Some(w.0) == nearest);
-            match (got, want.len()) {
-                (Some((t, f)), 1..) => {
+            match (got, want) {
+                (Some((t, f)), Some((wt, wf))) => {
                     met += 1;
-                    assert!(want.iter().any(|(wt, wf)| (t - wt).abs() <= 1e-3 * wt.max(1.0) && f == *wf), "round {round}: {got:?} vs {want:?}");
+                    assert!((t - wt).abs() <= 1e-3 * wt.max(1.0) && f == wf, "round {round}: {got:?} vs {want:?}");
                 }
-                (None, 0 | 2..) => {}
+                (None, None) => {}
                 _ => {
                     let inside = (0..3).all(|a| o[a] >= cell[a] as f32 && o[a] <= cell[a] as f32 + 1.0);
                     let rim = (0..3).any(|a| d[a] == 0.0 && (o[a] == cell[a] as f32 || o[a] == cell[a] as f32 + 1.0));

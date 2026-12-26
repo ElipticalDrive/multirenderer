@@ -22,10 +22,11 @@ pub struct Block {
 pub(crate) struct Entered {
     pub t: f32,
     /// What tells the nearer of two blocks' entries: `t`, a rounding step farther per plane passed there
-    /// before the one it comes in by.
+    /// before the one it comes in by, and three more for a block only touched there.
     pub near: f32,
     /// The face entered as a face of the cell of the block it belongs to: that cell (on the line
-    /// between two, the lesser) and the face's normal.
+    /// between two, the one the order of planes puts the ray in; the lesser along an axis it does
+    /// not move on) and the face's normal.
     pub cell: [i32; 3],
     pub normal: [i8; 3],
 }
@@ -33,18 +34,20 @@ pub(crate) struct Entered {
 impl Block {
     /// Where the ray from `o` along `d` enters it from outside, within `tmax`.
     ///
-    /// Planes across the axes the ray moves on that it reaches at one `t` (it meets an edge or
-    /// corner) it passes in one order, the same for every box: x, y, z of those it moves up, then z, y, x of
-    /// those it moves down, as the ray moved aside by less than any number does (most along x, least along z).
-    /// So of blocks sharing an edge it enters each as on that one side of it, one after another
-    /// ([`Entered::near`]) though at one `t`, and the first never by a face that lies between two of
-    /// them; a block it only touches on the other side it does not meet.
+    /// Planes of cells across the axes the ray moves on that it reaches at one `t` (it meets an edge or
+    /// corner) it passes in one order, the same for every block: x, y, z of those it moves down, then
+    /// z, y, x of those it moves up, as the ray moved aside by less than any number does (most along
+    /// x, least along z). So it comes into a block by the last of the block's planes: of the faces
+    /// entered at once the one of least normal. And of blocks sharing an edge it enters each as on that
+    /// one side of it, one after another ([`Entered::near`]) though at one `t`, the first never by a
+    /// face that lies between two of them; a block it only touches, on the other side, it meets after them.
     pub(crate) fn enter(&self, o: [f32; 3], d: [f32; 3], tmax: f32) -> Option<Entered> {
         let lo = self.cell.map(|c| c as f32);
         let hi: [f32; 3] = [0, 1, 2].map(|a| lo[a] + self.extent[a] as f32);
-        // Where it is inside all pairs of planes, each end with the place of its plane in the order,
-        // and how many planes more it comes in by at once.
-        let (mut near, mut far, mut more) = ((f32::NEG_INFINITY, 0), (f32::INFINITY, 0), 0);
+        // The place in the order of the plane it meets along axis `a`.
+        let place = |a: usize| if d[a] > 0.0 { 5 - a } else { a };
+        // Where it is inside all pairs of planes, each end with the place of its plane.
+        let (mut near, mut far) = ((f32::NEG_INFINITY, 0), (f32::INFINITY, 0));
         for a in 0..3 {
             if d[a] == 0.0 {
                 if o[a] < lo[a] || o[a] > hi[a] {
@@ -53,19 +56,20 @@ impl Block {
                 continue;
             }
             let (t1, t2) = ((lo[a] - o[a]) / d[a], (hi[a] - o[a]) / d[a]);
-            let order = if d[a] > 0.0 { a } else { 5 - a };
-            let (enters, leaves) = ((t1.min(t2), order), (t1.max(t2), order));
-            more = if enters.0 == near.0 { more + 1 } else if enters > near { 0 } else { more };
+            let (enters, leaves) = ((t1.min(t2), place(a)), (t1.max(t2), place(a)));
             near = if enters > near { enters } else { near };
             far = if leaves < far { leaves } else { far };
         }
         let (t, order) = near;
-        if near >= far || !(0.0..=tmax).contains(&t) {
+        if t > far.0 || !(0.0..=tmax).contains(&t) {
             return None;
         }
+        // Left by a plane before it is entered: touched.
+        let touched = near > far;
         let a = order.min(5 - order);
         let mut cell = self.cell;
         let mut normal = [0i8; 3];
+        let mut near = if touched { t.next_up().next_up().next_up() } else { t };
         if d[a] > 0.0 {
             normal[a] = -1;
         } else {
@@ -75,12 +79,19 @@ impl Block {
         for c in (0..3).filter(|&c| c != a) {
             let v = if d[c] == 0.0 { o[c] } else { o[c] + t * d[c] };
             let mut i = v.floor() as i32;
-            if v == i as f32 {
+            // A plane of cells reached at the same t, whether the block ends there or not: passed before
+            // the face, or after.
+            let plane = v.round();
+            if d[c] != 0.0 && (plane - o[c]) / d[c] == t {
+                let passed = place(c) < order;
+                near = if passed { near.next_up() } else { near };
+                i = plane as i32 - i32::from(passed != (d[c] > 0.0));
+            } else if v == i as f32 {
                 i -= 1;
             }
             cell[c] = i.clamp(self.cell[c], self.cell[c] + self.extent[c] as i32 - 1);
         }
-        Some(Entered { t, near: (0..more).fold(t, |t, _| t.next_up()), cell, normal })
+        Some(Entered { t, near, cell, normal })
     }
 
     /// The cells it covers as (cell, material), x innermost, z outermost.

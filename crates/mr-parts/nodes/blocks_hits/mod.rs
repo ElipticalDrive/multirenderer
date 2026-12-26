@@ -4,14 +4,15 @@ pub(crate) mod known;
 use crate::edges::{blocks, camera, camera_data, ray_query};
 use mr_core::{Case, MetaField, Mode};
 
-/// Boxes entered at equal t: the first by the faces' shared order ([`crate::edges::faces::tie_key`]) of the face
+/// Boxes entered at equal t, by a ray in the plane they share (those round an edge the ray meets it
+/// enters one after another, [`blocks::Block::enter`]): the first by the faces' shared order ([`crate::edges::faces::tie_key`]) of the face
 /// entered, the first of the set as given, or any of them.
 pub const TIE: Case = Case {
     name: "tie",
     doc: "of boxes entered at equal t: 0 by the shared order, 1 the first given, 2 any",
     answers: &[Mode { value: 0.0, name: "ordered" }, Mode { value: 1.0, name: "first" }],
     any: ray_query::any(2.0),
-    ..Case::NONE
+    made: &[camera::BETWEEN, camera_data::ODD],
 };
 
 mr_core::node_type! {

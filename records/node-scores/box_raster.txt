@@ -1,4 +1,6 @@
 # Scores recorded by the guard: KEY, OUTPUT, EQUAL/TOTAL, KIND=COUNT[ largest STEPS by N0,N1,...]..., tab-separated.
 # Written only when asked (`multirenderer scores record`); a later score of a key is judged against it.
+box_raster vs box_rays (scalar on cpu; camera between; view odd; case edge cast; case tie first)	hits	65340/65340
 box_raster vs box_rays (scalar on cpu; case edge cast; case tie first)	hits	61380/61380
-box_raster vs box_rays (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; case edge any; case tie any)	hits	36015/61380	place=15853 largest 472 by 0,2767,3402,4976,3836,758,94,9,5,6	direction=16300 largest 5 by 0,1107,15164,29	t=12829 largest 5 by 0,10422,2397,10	footprint=6852 largest 1 by 0,6852
+box_raster vs box_rays (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; camera between; view odd; case edge any; case tie any)	hits	32751/65340	direction=31851 largest 4 by 0,13103,18701,47	place=22818 largest 108 by 0,1270,4613,6849,7607,2120,323,36	t=14164 largest 6 by 0,10808,3292,64	footprint=2271 largest 1 by 0,2271
+box_raster vs box_rays (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; case edge any; case tie any)	hits	36008/61380	place=15845 largest 472 by 0,2762,3400,4971,3839,759,94,9,5,6	direction=16309 largest 5 by 0,1107,15173,29	t=12831 largest 5 by 0,10428,2393,10	footprint=6852 largest 1 by 0,6852
