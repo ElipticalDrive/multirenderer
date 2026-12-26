@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use crate::{DynNode, backend::Plan, model::{Access, Domain, Out, Read, Write}};
+use crate::{DynNode, backend::Plan, model::{Access, Domain, Read, Write}};
 use super::{
     Call, Node, NodeState,
     bind::open_function,
@@ -74,57 +74,8 @@ pub(super) fn place(
         }
     }
     given_along(plan, &mut p.shadow_engines);
-    let placed = seen.iter().map(|&(n, f, _)| (n, f)).collect();
-    p.errors.extend(misread(plan, unsure, used, placed));
     p.errors.extend(unadapted(plan, engines, exec, &seen, used));
     ((p.native_open, p.shadow_engines, p.words), p.errors)
-}
-
-/// Why input `input` of node `n`, read as `how` says, is of another kind than what is bound to it:
-/// open functions read as a stored value, or a stored value called.
-fn other_kind(plan: &Plan, n: usize, input: usize, how: Access) -> Option<Invalid> {
-    let node = &plan.nodes[n];
-    let slot = node.bound[input]?;
-    // (One of an edge refused has none.)
-    let &(p, g) = plan.writer.get(&slot)?;
-    let callable = plan.out_kind(p, g, plan.writer_port(slot)) == Out::Callable;
-    let at = || format!("{}.{}", node.id, node.decl.inputs[input].name);
-    match (how, callable) {
-        (Access::Calls, false) => Some(invalid(at(), "is called, and what is bound to it is stored, not open")),
-        (Access::Calls, true) | (_, false) => None,
-        (_, true) => Some(invalid(at(), "is read as stored, and what is bound to it is open")),
-    }
-}
-
-/// The reads of another kind than what is bound ([`other_kind`]) of the functions not `used`, and of
-/// the open functions they call, but those `placed`, whose reads were checked: a structure wired
-/// wrongly is refused wherever its nodes stand, whatever reads them.
-fn misread(plan: &Plan, unsure: &HashSet<usize>, used: &HashSet<Call>, placed: HashSet<Call>) -> Vec<(usize, Invalid)> {
-    let (mut refused, mut seen) = (vec![], placed);
-    let mut todo: Vec<Call> = plan
-        .nodes
-        .iter()
-        .enumerate()
-        .flat_map(|(n, node)| node.decl.functions.iter().enumerate().map(move |(f, decl)| ((n, f), decl)))
-        .filter(|(c, decl)| decl.domain != Domain::Open && !used.contains(c))
-        .map(|(c, _)| c)
-        .collect();
-    while let Some((n, f)) = todo.pop() {
-        if unsure.contains(&n) || plan.shadow.contains_key(&n) || !seen.insert((n, f)) {
-            continue;
-        }
-        for r in &plan.nodes[n].decl.functions[f].reads {
-            let Read::Input { input, how } = *r else { continue };
-            match other_kind(plan, n, input, how) {
-                Some(e) => refused.push((n, e)),
-                None if how == Access::Calls => {
-                    todo.extend(plan.nodes[n].bound[input].and_then(|slot| plan.writer.get(&slot)));
-                }
-                None => {}
-            }
-        }
-    }
-    refused
 }
 
 /// Refuses each input requiring an optional function its provider (or its type's empty value,
@@ -308,10 +259,6 @@ impl Placing<'_> {
         let (plan, node, engine) = (self.plan, &self.plan.nodes[n], &self.engines[e]);
         // An unconnected input is not read: the node sees it is not there.
         let Some(slot) = node.bound[input] else { return };
-        if let Some(e) = other_kind(plan, n, input, how) {
-            self.errors.push((n, e));
-            return;
-        }
         let (p, g) = plan.writer[&slot];
         match how {
             Access::Calls => self.todo.push((p, g, e)),

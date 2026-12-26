@@ -1935,6 +1935,99 @@ fn a_node_has_code_where_it_runs_its_functions_and_its_open_ones_run_where_calle
     assert_eq!(apis(&half), ["native"]);
 }
 
+/// A library of planted open functions (`Opened`): `gives` them, over nothing; `calls` gives them over
+/// those it calls; `takes` calls them; `makes` writes them as one stored value; `reads` reads
+/// them as one, as does `turns`, which feeds that input from round to round, from `first` on.
+fn opened_or_stored() -> Library {
+    fn port(name: &'static str) -> Port {
+        let types = &[crate::ApiType { api: "text", name: "u32", decls: "" }];
+        let stored = crate::Stored { types, ..crate::Stored::new(1, |_| vec![0], |_, _, _| Box::new(0u32)) };
+        let empty = crate::Empty { native: || Box::new(0u32), code: &[("text", "")], offers: &[] };
+        Port::of::<u32>(name).stored(stored).asynchronous().empty(empty)
+    }
+    let part = |reads: Option<Access>, out: Out| Component {
+        inputs: reads.map(|_| port("in")).into_iter().collect(),
+        outputs: vec![port("out")],
+        functions: vec![FnDecl {
+            reads: reads.map(|how| Read::Input { input: 0, how }).into_iter().collect(),
+            writes: vec![Write::Output { port: 0, how: out }],
+            apis: vec!["native", "text"],
+            ..FnDecl::new("f", if out == Out::Callable { crate::Domain::Open } else { crate::Domain::Once })
+        }],
+        code: vec![("text", "")],
+        ..component(false, num("out"))
+    };
+    let turns = move || Component {
+        inputs: vec![port("in").starts_as("first"), port("first")],
+        ..part(Some(Access::AtAny), Out::Work)
+    };
+    let mut lib = lib();
+    lib.components_mut().extend([
+        ("gives", crate::component_maker(move || part(None, Out::Callable))),
+        ("calls", crate::component_maker(move || part(Some(Access::Calls), Out::Callable))),
+        ("takes", crate::component_maker(move || part(Some(Access::Calls), Out::One))),
+        ("makes", crate::component_maker(move || part(None, Out::One))),
+        ("reads", crate::component_maker(move || part(Some(Access::AtAny), Out::One))),
+        ("turns", crate::component_maker(turns)),
+    ]);
+    lib
+}
+
+/// An input called and bound to a stored value, or read as stored and bound to open functions, is
+/// refused once, however the edge into it is marked and however what is made over it is read: in
+/// the run, as the run before ended, from another program or across a gate, where the node's open
+/// functions are made again.
+#[test]
+fn a_value_of_the_other_kind_is_refused_however_it_is_read() {
+    let _keep = crate::Keep::new();
+    type Mark = fn(crate::structure::Edge<'_>);
+    let marks: [(&str, Mark); 4] =
+        [("in the run", |_| {}), ("late", |e| _ = e.late()), ("asynchronous", |e| _ = e.asynchronous()), ("gated", |e| _ = e.gate(Gate::default()))];
+    let lib = opened_or_stored();
+    let refused = |g: &BuiltStructure| -> Vec<String> {
+        Program::compile(g, &lib).err().into_iter().flatten().map(|e| e.to_string()).collect()
+    };
+    let called_stored = "c.in: is called, and what is bound to it is stored, not open: bind it to an output that gives open functions";
+    let read_open = "is read as stored, and what is bound to it is open: bind it to an output that is a stored value";
+    let mut wrong = vec![];
+    for (into, bind) in marks {
+        // Called natively, and by code holding words.
+        for ((from, read), device) in marks.into_iter().flat_map(|m| [(m, "host"), (m, "dev")]) {
+            let called = built(|s| {
+                let (m, c, t) = (s.node("makes").named("m"), s.node("calls").named("c"), s.node("takes").named("t"));
+                let t = t.within(s.unit(&[device]).named("k"));
+                bind(c.read("in", m.out("out")));
+                read(t.read("in", c.out("out")));
+                s.output(t.out("out")).named("shown");
+            });
+            let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| refused(&called)));
+            if !got.as_ref().is_ok_and(|r| *r == [called_stored]) {
+                wrong.push(format!("called {into}, read {from} on {device}: {:?}", got.map_err(|_| "panicked")));
+            }
+        }
+        let stored = built(|s| {
+            let (g, r) = (s.node("gives").named("g"), s.node("reads").named("r"));
+            bind(r.read("in", g.out("out")));
+            s.output(r.out("out")).named("shown");
+        });
+        let got = refused(&stored);
+        if got != [format!("r.in: {read_open}")] {
+            wrong.push(format!("read as stored {into}: {got:?}"));
+        }
+    }
+    let fed = built(|s| {
+        let (g, t) = (s.node("gives").named("g"), s.node("turns").named("t"));
+        t.read("first", g.out("out"));
+        t.read("in", t.out("out")).iterated();
+        s.output(t.out("out")).named("shown");
+    });
+    let got = refused(&fed);
+    if got != [format!("t.in: {read_open}")] {
+        wrong.push(format!("fed from round to round: {got:?}"));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// A component is checked once per API its code is in, on the first slot the API reaches: a run
 /// with more devices of a kind multiplies no check.
 #[test]

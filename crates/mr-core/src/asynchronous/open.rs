@@ -2,7 +2,7 @@
 //! makes them again.
 use std::collections::HashMap;
 
-use crate::{Domain, Port, structure::{BuiltStructure, EdgeSpec, End, Timing}, wire};
+use crate::{Domain, Out, Port, Write, structure::{BuiltStructure, EdgeSpec, End, Timing}, wire};
 use super::whole::Whole;
 
 /// What a source hands on for one output read asynchronously: the stored form of one of its
@@ -299,7 +299,12 @@ fn visit(
             }
             let Some(p) = whole.at(&e.from) else { continue };
             // Across gates, the output called is their source's.
-            let (_, port) = source_of(whole, &e.from)?;
+            let (source, port) = source_of(whole, &e.from)?;
+            // One stored is refused in the program the edge is in, as its input is bound.
+            let callable = Write::Output { port, how: Out::Callable };
+            if !whole.component(&structure.nodes[source]).is_some_and(|c| c.functions.iter().any(|f| f.writes.contains(&callable))) {
+                continue;
+            }
             let made = made_through(e, j, arrives);
             let to = visit(whole, arrives, (p, made), called, index, read)?;
             if made != Made::Itself && !called[to].empties.contains(&port) {

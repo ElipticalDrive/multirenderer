@@ -1111,6 +1111,8 @@ fn faulty_library() -> Library {
         ("wordless", mr_core::component_maker(wordless)),
         ("relay", mr_core::component_maker(|| relay(Access::Calls))),
         ("relay_stored", mr_core::component_maker(|| relay(Access::AtAny))),
+        // One stored value of a type stating no stored form.
+        ("formless", mr_core::component_maker(|| planted(vec![], vec![opened("h")], vec![once("hold", &[], &[0])], |_| Box::new(Opens)))),
         ("unwritten", mr_core::component_maker(|| planted(vec![], vec![words("out")], vec![], |_| Box::new(Base)))),
     ]);
     lib
@@ -1297,7 +1299,7 @@ fn a_producers_fault_is_refused_beside_another() {
     // the producer's fault (on its node, on the edge into it, in what is planted), what names it
     // and how many refusals there are in all (the lacking support, the fault, what follows it:
     // the input a mismatched edge leaves unbound).
-    let faults: [(Plant, &str, usize); 18] = [
+    let faults: [(Plant, &str, usize); 19] = [
         (|f| { f.o.knob("zz", 1); }, "o: `opens` has no knob `zz`", 2),
         (|f| { f.o.read("view", f.v); }, "`o.view` takes one edge and `v.value -> o.view` binds it already", 2),
         (|f| { f.bound.fuse(); }, "v.value -> o.view: marked `fuse`, and it cannot be: `o` reads it other than at its own index", 2),
@@ -1322,7 +1324,12 @@ fn a_producers_fault_is_refused_beside_another() {
         }, "`u.x` takes one edge and `u.out -> u.x` binds it already", 2),
         (|f| { let r = relayed(f, "relay"); r.read("h", r.out("g")).late(); }, "a self-reference", 2),
         (|f| { let r = relayed(f, "relay"); r.read("h", r.out("g")).gate(Gate::default()); }, "call themselves across gates", 2),
-        (|f| { let r = relayed(f, "relay_stored"); r.read("h", r.out("g")).gate(Gate::default()); }, "open functions carried across a gate read", 2),
+        (|f| {
+            let r = relayed(f, "relay_stored");
+            r.read("h", f.s.node("formless").named("w").out("h"));
+            f.s.node("asks").named("k").read("f", r.out("g")).gate(Gate::default());
+        }, "open functions carried across a gate read", 2),
+        (|f| { let r = relayed(f, "relay_stored"); r.read("h", r.out("g")).gate(Gate::default()); }, "r.h: is read as stored, and what is bound to it is open", 2),
         (|f| { based(f, "tied"); f.s.unit(&["nowhere"]).named("k"); }, "no device `nowhere` in this run", 2),
         (|f| { based(f, "tied"); f.s.unit(&["cpu", "cpu"]).named("k"); }, "device `cpu` given twice", 2),
         (|f| {

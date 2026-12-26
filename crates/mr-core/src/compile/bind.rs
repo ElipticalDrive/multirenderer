@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::{Port, asynchronous::Arrival, structure::{EdgeSpec, End, BuiltStructure, Timing}, model::{Need, Out, Write}};
+use crate::{Port, asynchronous::Arrival, structure::{EdgeSpec, End, BuiltStructure, Timing}, model::{Access, Need, Out, Read, Write}};
 use super::{
     Node,
     arrived::Arriving,
@@ -42,7 +42,16 @@ pub(super) fn bind_edges(m: &mut Making, structure: &BuiltStructure, arrivals: &
     // What an iterated edge feeds holds what the input it starts as holds until the first round
     // ends: bound to that one's slot, it is read, written before and kept as that one is.
     for it in &edges.iterated {
-        let ((n, i), node) = (it.input, &mut m.nodes[it.input.0]);
+        let (n, i) = it.input;
+        let start = edges.ends.iter().position(|e| *e == Some((n, it.start)));
+        let first = start.and_then(|k| find(&m.nodes, &structure.edges[k].from, true).ok());
+        let open = first.map(|(from, port)| open_function(&m.nodes[from], port).is_some());
+        let node = &mut m.nodes[n];
+        if let Some(refused) = open.and_then(|open| other_kind(node, i, open)) {
+            errors.push(refused);
+            edges.refused.insert(it.input);
+            continue;
+        }
         node.bound[i] = node.bound[it.start];
         if node.bound[i].is_some() || edges.refused.contains(&it.input) {
             continue;
@@ -68,6 +77,21 @@ pub(super) fn bind_edges(m: &mut Making, structure: &BuiltStructure, arrivals: &
     let Edges { iterated, refused, .. } = &mut edges;
     iterated.retain(|it| !refused.contains(&it.input));
     edges
+}
+
+/// Why input `input` of `node` cannot be bound to open functions (`open`) or to a stored value: a
+/// function of it reads the other kind. Asked of every edge before any is followed, so that what is
+/// made of the calls behind an input (nodes made again as a run ended, past a gate, as they arrived)
+/// finds open functions at each.
+fn other_kind(node: &Node, input: usize, open: bool) -> Option<Invalid> {
+    let other = |r: &Read| matches!(*r, Read::Input { input: i, how } if i == input && (how == Access::Calls) != open);
+    node.decl.functions.iter().any(|f| f.reads.iter().any(other)).then(|| {
+        let at = format!("{}.{}", node.id, node.decl.inputs[input].name);
+        invalid(&at, match open {
+            true => "is read as stored, and what is bound to it is open: bind it to an output that is a stored value",
+            false => "is called, and what is bound to it is stored, not open: bind it to an output that gives open functions",
+        })
+    })
 }
 
 /// Binds `edge`; returns the input it binds (node, input), if it does.
@@ -115,6 +139,14 @@ fn bind_edge(
         edges.unsure.insert(to.0);
         return None;
     }
+    let open = open_function(&m.nodes[from.0], from.1).is_some();
+    if edge.timing != Timing::Iterated
+        && let Some(refused) = other_kind(&m.nodes[to.0], to.1, open)
+    {
+        errors.push(refused);
+        edges.refused.insert(to);
+        return None;
+    }
     if let Some(k) = edges.ends.iter().position(|e| *e == Some(to)) {
         let port = &edge.to.port;
         errors.push(invalid(&at, format!(
@@ -138,7 +170,6 @@ fn bind_edge(
     let bound = if edge.timing == Timing::Late || (edge.timing.is_asynchronous() && !arrivals.iter().any(|a| a.node == edge.from.node)) {
         // Bound once every edge is: an open value to the node of the source's state as it ended
         // the run before, a stored one to a slot of its own.
-        let open = open_function(&m.nodes[from.0], from.1).is_some();
         if let Some(reason) = carried_late(out, open) {
             errors.push(invalid(&at, format!("mismatched types: {} carries {reason}", structure.end_said(&edge.from))));
             edges.refused.insert(to);
