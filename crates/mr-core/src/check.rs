@@ -2895,10 +2895,11 @@ type Lacks = Vec<(usize, Vec<(usize, usize)>)>;
 /// ([`ways_named`]); every later candidate of the same base holding the ways one error names is
 /// refused alike and skipped unbuilt, so the walk costs about the sum of the inputs' ways, not
 /// their product; an error naming none concerns them all, every later one of its base skipped
-/// (a device that cannot be opened is tried once per base, not once per candidate). What is
+/// (so a device that cannot be opened is tried once per way its refusal names, once per base where
+/// it names none, never once per candidate). What is
 /// refused is kept in `lacks`, for a later walk over the same candidates. Where
-/// nothing was made, every refusal traced and none a fault: the failure, naming what was not
-/// given and the ways' inputs ([`without_ways`]).
+/// nothing was made, every refusal traced, none a fault and none for what cannot be reached here:
+/// the failure, naming what was not given and the ways' inputs ([`without_ways`]).
 fn walk<P>(
     tried: impl Iterator<Item = usize>, lacks: &mut Lacks, locate: impl Fn(usize) -> (usize, Vec<(usize, usize)>), mut build: impl FnMut(usize) -> Result<P, Option<Vec<crate::Invalid>>>,
 ) -> Walked<P> {
@@ -2925,6 +2926,8 @@ fn walk<P>(
                 said.push(one);
             }
         }
+        // What cannot be reached here says nothing of what the ways would give: no verdict on them.
+        traced &= Refused::of(&errors) != Refused::Unreachable;
         let sets: Vec<Vec<(usize, usize)>> = errors.iter().map(|e| ways_named(e, &held)).collect();
         if sets.is_empty() || sets.iter().any(Vec::is_empty) {
             // Naming no way, it holds for every candidate of the base: each is skipped.
@@ -3617,6 +3620,14 @@ mod tests {
         // Of two bases, each refused naming no way: one built of each, the product never walked.
         let bases = walk(0..ways * ways, &mut vec![], |k| (k / (ways * ways / 2), vec![(0, k / ways), (6, k % ways)]), |_| Err::<usize, _>(Some(vec![Invalid::unreachable("device", "cannot be opened")])));
         assert!(bases.first.is_none() && bases.built == 2, "built {}", bases.built);
+        // One way's device cannot be opened, its refusal naming the way: no verdict on the ways.
+        let unopened = walk(0..4, &mut vec![], |k| (0, vec![(0, k)]), |k| {
+            Err::<usize, _>(Some(vec![match k {
+                2 => Invalid::unreachable("device", "cannot be opened; `i0w2_p` runs on it"),
+                _ => Invalid::unfit("c", format!("reads what `i0w{k}_p` does not give")),
+            }]))
+        });
+        assert!(unopened.failure.is_none() && unopened.built == 4, "{:?}, built {}", unopened.failure, unopened.built);
     }
 
     /// A refusal's errors name the ways held they concern by what the names of a way's nodes
