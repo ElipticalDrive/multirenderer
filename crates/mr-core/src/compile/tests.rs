@@ -497,6 +497,117 @@ fn asked(p: &mut Program, times: usize) -> Vec<Vec<u32>> {
     (0..times).map(|_| p.next_values().unwrap_or_else(|f| panic!("{f}")).iter().map(|v| v.words[0]).collect()).collect()
 }
 
+/// Two functions of one node run apart from its others and from each other: three sections, the
+/// node one in each. One of them held, the other goes on with the node; neither is called on an
+/// object that counted.
+#[test]
+fn two_functions_of_a_node_run_apart_each_at_its_own_pace() {
+    let structure = built(|s| {
+        let n = s.node("counts").named("n");
+        s.output(n.out("n")).named("n");
+        s.output(n.out("out")).named("seen");
+        s.output(n.out("again")).named("again");
+    });
+    let (mut p, log) = apart(Shaped { too: true, ..Shaped::default() }, crate::Merge::Off, &structure);
+    assert_eq!(p.producers.len(), 3, "the node's own section and one for each function apart");
+    let held = crate::asynchronous::Paused::new(&p.producers[2..]);
+    let given = asked(&mut p, 5);
+    assert_eq!(called(&log, "count").0, [1, 2, 3, 4, 5]);
+    assert_eq!(called(&log, "show").0, [1001, 1002, 1003, 1004, 1005], "{given:?}");
+    assert_eq!(called(&log, "too").0, [0u32; 0], "held: {given:?}");
+    drop(held);
+    let given = asked(&mut p, 2);
+    assert_eq!(called(&log, "too").0, [1006, 1007], "{given:?}");
+    assert_eq!(called(&log, "show").0.len(), 7);
+    let on_others: Vec<u32> = ["show", "too"].iter().flat_map(|f| called(&log, f).1).collect();
+    assert!(on_others.iter().all(|count| *count == 0), "called on objects that never counted: {on_others:?}");
+}
+
+/// A function that would run apart, whose output its node's others read by an ordinary edge, is
+/// joined back to them: one part, the node whole in it on one object, its own edge a late one.
+#[test]
+fn a_function_apart_joined_back_to_its_node_by_an_ordinary_edge_is_its_parts() {
+    let structure = built(|s| {
+        let n = s.node("counts").named("n");
+        n.read("back", n.out("out"));
+        s.output(n.out("n")).named("n");
+    });
+    let (mut p, log) = apart(Shaped { back: true, ..Shaped::default() }, crate::Merge::Off, &structure);
+    assert!(p.producers.is_empty(), "one part");
+    assert_eq!(asked(&mut p, 3), [[1], [2], [3]]);
+    // `show` runs first each run, on the count of the run before, on the object that counts.
+    assert_eq!(called(&log, "show"), (vec![1000, 1001, 1002], vec![0, 1, 2]));
+    assert_eq!(called(&log, "count"), (vec![1, 2, 3], vec![1000, 1001, 1002]));
+}
+
+/// An input read by a function apart and by its node's others reaches both. From an input node,
+/// which is in every part reading it, the two stay apart and each is given what the caller
+/// set, the edge shown once; from a node, whose every value both are to read of one run, they
+/// are one part.
+#[test]
+fn an_input_read_by_a_function_apart_and_its_nodes_others_reaches_both() {
+    let shaped = Shaped { beside: true, ..Shaped::default() };
+    let fed = built(|s| {
+        let n = s.node("counts").named("n");
+        n.read("x", s.input("Steps").named("k"));
+        s.output(n.out("n")).named("n");
+        s.output(n.out("out")).named("seen");
+    });
+    let (mut p, log) = apart(shaped, crate::Merge::Off, &fed);
+    assert_eq!(p.producers.len(), 2);
+    p.set_input("k", &crate::InputElement::of("Steps", &[]), vec![3, 4]).unwrap();
+    let given = asked(&mut p, 4);
+    assert_eq!(called(&log, "count").1, [7, 0, 0, 0], "the change reaches the node's others, once: {given:?}");
+    let shown = called(&log, "show").0;
+    assert_eq!(shown.iter().filter(|v| **v % 1000 > 6).count(), 1, "and the function apart, once: {shown:?}");
+    assert!(called(&log, "show").1.iter().all(|count| *count == 0));
+    let edges: Vec<&String> = p.edges().iter().map(|e| &e.edge).filter(|e| e.contains("n.x")).collect();
+    assert_eq!(edges, ["k.value -> n.x"], "one edge of the structure, shown once");
+    let made = built(|s| {
+        let n = s.node("counts").named("n");
+        n.read("x", s.node("a").named("a").out("out"));
+        s.output(n.out("n")).named("n");
+        s.output(n.out("out")).named("seen");
+    });
+    let log = Called::default();
+    let mut lib = folding(&Told::default(), &Told::default());
+    let c = counts_apart(shaped, &log);
+    lib.components_mut().push(("counts", crate::component_maker(move || c.clone())));
+    let options = Options { deterministic: true, merge: crate::Merge::Off, ..Options::default() };
+    let p = Program::compile_with(&made, &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(p.producers.is_empty(), "both read each value of `a` in one run");
+}
+
+/// The edge by which a node reads its own output is one like any other: where its two parts are
+/// provably in lockstep they are one, the node whole in it, the edge an ordinary one, and each
+/// count is shown in the run that made it; with merging off they are two.
+#[test]
+fn a_nodes_own_edge_is_collapsed_where_its_parts_are_in_lockstep() {
+    let structure = built(|s| {
+        let n = s.node("counts").named("n");
+        let t = s.node("taking").named("t");
+        t.read("in", n.out("out")).asynchronous();
+        s.output(t.out("out")).named("o");
+    });
+    let shaped = Shaped { pure: true, ..Shaped::default() };
+    let own = |p: &Program| p.edges().iter().find(|e| e.edge == "n.n -> n.seen").and_then(|e| e.lockstep_said()).expect("said of the node's own edge");
+    let (mut one, log) = apart(shaped, Options::default().merge, &structure);
+    assert_eq!(one.producers.len(), 1, "{}", own(&one));
+    assert!(own(&one).starts_with("in lockstep"), "{}", own(&one));
+    asked(&mut one, 4);
+    let (counts, shown) = (called(&log, "count").0, called(&log, "show"));
+    assert!(counts.len() >= 3 && counts.len() == shown.0.len(), "{counts:?} {shown:?}");
+    assert!(counts.iter().zip(&shown.0).all(|(n, out)| n + 1000 == *out), "each count shown in its run: {counts:?} {shown:?}");
+    assert_eq!(shown.1, counts, "on the object that counts");
+    let (mut two, log) = apart(shaped, crate::Merge::Off, &structure);
+    assert_eq!(two.producers.len(), 2);
+    assert!(own(&two).contains("the option `merge` is off"), "{}", own(&two));
+    asked(&mut two, 4);
+    let (counts, shown) = (called(&log, "count").0, called(&log, "show"));
+    // The first may be of the empty value: the function ran before a count was there.
+    assert!(shown.0.iter().all(|out| *out == 1000 || counts.contains(&(out - 1000))) && shown.1.iter().all(|count| *count == 0), "{counts:?} {shown:?}");
+}
+
 /// A knob set at run time reaches every part holding the node, and so does starting it over:
 /// the section the node is of and that of a function apart, the caller's part where that holds
 /// the one or the other.
