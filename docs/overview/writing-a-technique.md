@@ -115,6 +115,7 @@ The first copies a component that is like the new one and marks every place to r
 runs every check the new one must meet, the cheapest first. A renderer may also define a component
 in its own source, as [this one](../../crates/mr-parts/tests/sources/own.rs) does.
 
-The details are in the [components' README](../../crates/mr-parts/components/README.md), the rules
+The steps are in [Adding a component](../architecture/procedures/add-component.md), how its functions
+take their arguments in the [components' README](../../crates/mr-parts/components/README.md), the rules
 in [nodes](../architecture/nodes.md) and [topology, devices and
 APIs](../architecture/topology.md). Next: [checking](checking.md).

@@ -1,0 +1,25 @@
+# Adding a knob
+
+**When.** A number in a part that could be tuned, or a variant of an algorithm that exists. A
+property of the picture that costs more is [a feature](add-feature.md).
+
+**Steps.**
+
+1. A `KnobDecl` in the component's `knobs`: name, default, a sentence, `range`, `step` in its own
+   unit, `spacing` where it is walked in ratio, `modes` where its values are choices with names. A
+   knob that several components share stands beside their edge type (`edges/field/knobs.rs`), a
+   function of the default, which each component states.
+2. If it changes what the outcome should be, the reference of the type gets the same knob, with the
+   same range, step and spacing; if it only changes how the outcome is reached, the reference has
+   none.
+3. The code reads it: `k.get("NAME")` when the node is made, `$knob.NAME` in WGSL.
+4. `scripts/check.py component NAME` for the component, and for its reference if that changed: the
+   two ends of the range are scored, and their keys join the record.
+5. Commit the record with it.
+
+**Ends when** `scripts/check.py changed BASE` passes.
+
+**Never.** A knob that no code reads: no check finds one, so look at its two ends in the record. A
+record's key per combination of knobs.
+
+**Cost.** `keys_per`, `rec_lines_per` and `rec_bytes_per`; `in_per`.

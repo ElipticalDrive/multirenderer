@@ -421,6 +421,18 @@ const EDGE_TYPE: Kind = Kind {
             when: Declared, by: "mr_core::Port::offers", ask: refused, said: "states no optional function",
             planted: || passing(|c| c.outputs[0] = c.outputs[0].clone().offers("absent")),
         }),
+        says("a feature its input node can request is one some component declares", Author, Walk {
+            ask: |seen, t| {
+                let known = features(seen);
+                let stated = t.of::<Port>().parts.as_ref().map_or(&[][..], |p| p.stated);
+                let lone: Vec<_> = stated.iter().filter(|n| !known.iter().any(|f| f.name == **n)).collect();
+                kept(lone.is_empty(), format!("no component declares {lone:?}"))
+            },
+            planted: || {
+                let parts = Parts { parts: &[], variant: variant(|_| Port::of::<u32>("")), stated: &["shine"], members: false, input_knobs: &[] };
+                (passing(|_| {}), Thing::new("number", Port::of::<u32>("").parts(parts)))
+            },
+        }),
         says("a value written by a way it states and read back is that value, or within what the way states it loses", Author, Test("streams::every_way_of_every_type_gives_its_values_back")),
         says("having parts, it states how a value and an element are narrowed to some of them", Author, Test("declarations::a_type_with_parts_without_narrow_or_to_is_refused_with_its_name")),
         says("an optional function of it a component requires is given, or adapted from what is, else refused", Core, Test("optional::a_required_function_without_adapter_is_refused")),
@@ -633,6 +645,7 @@ const API: Kind = Kind {
     promises: &[
         rule("D5", Author, Type("mr_core::ApiFacts")),
         rule("D5", Core, Test("binding::no_part_named_outside_itself")),
+        says("a native one holds the code of every form a type states", Author, Test("host::a_conversion_stands_between_the_library_s_components")),
         says("its code is a shader only where it is text", Author, Walk {
             ask: |_, t| {
                 let f = t.of::<ApiDecl>().facts;

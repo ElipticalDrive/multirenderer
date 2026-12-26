@@ -8,7 +8,9 @@ self-contained: its `mod.rs` exists, and no file outside its own paths says its 
 (a program, test, script or other part naming it depends on it, so a change to it can break what
 `component NAME` does not run; documentation, `docs/` and markdown, runs nothing and is not
 read). Anything else takes the fallback, with `references` (every score) where a path lies under
-`SCORED`, code every score hangs on. Beside the fallback too, `component N` runs for each
+`SCORED`, code every score hangs on, and the test files that hold the contract of the kind of part it
+lies in (`KEPT`; contract.py `holding` reads them from the kind's table), `graphs` for a graph kept as
+source. Beside the fallback too, `component N` runs for each
 component touched or added (a path of its directory changed, its mod.rs there; where every path
 is components' own, a record alone counts), so it checks no less than the shortcut would; and
 where every path is components' own but some are named elsewhere, the test files that name
@@ -30,6 +32,8 @@ FALLBACK = ["clippy", "test", "units", "binding"]
 # The scheduler, compiler and checker, what tests share, and what components' code is made of.
 SCORED = ("crates/mr-core/", "crates/mr-testing/",
           *(f"crates/mr-parts/{d}/" for d in ("src", "edges", "nodes", "apis", "build")))
+# Where the library's other kinds of thing lie, whose contracts have tables; `src`: what they share.
+KEPT = re.compile(r"^crates/mr-parts/(nodes|edges|apis|worlds|programs|src)/")
 TEST_FILE = re.compile(r"^(?:crates/[^/]+/)?tests/([^/]+)\.rs$")
 
 
@@ -39,14 +43,15 @@ def owner(path):
     return m and (m[1] or m[2])
 
 
-def choose(paths, exists, named_by, judged_by, fallback=FALLBACK, there=lambda path: True):
+def choose(paths, exists, named_by, judged_by, fallback=FALLBACK, there=lambda path: True,
+           holding=lambda where: ()):
     """(kind, check.py arguments, components to gate, components to score, reason) for the changed
     `paths`: kind `component` (no arguments), `fallback` (its arguments `fallback` and the test
     files the change asks for), or `none`. To score: those a changed one judges, neither gated
     nor scored by the arguments. `exists(name)`: its mod.rs is there; `named_by(name)`: the files
     outside its own paths saying its name (empty if none); `judged_by(name)`: the components whose
     recorded scores are against it; `there(path)`: the file is there (a test file removed is not
-    asked for)."""
+    asked for); `holding(where)`: the test files holding the contract of what lies there (`KEPT`)."""
     if not paths:
         return "none", [], [], [], "nothing changed"
     names = sorted({owner(p) for p in paths if owner(p)})
@@ -74,6 +79,10 @@ def choose(paths, exists, named_by, judged_by, fallback=FALLBACK, there=lambda p
     gated = [n for n in names if exists(n)
              and (not outside or any(p.startswith(f"{COMPONENTS}{n}/") for p in paths))]
     touched = sorted({m[1] for p in paths if (m := TEST_FILE.match(p)) and there(p)} | naming
+                     | {t for p in paths if (m := KEPT.match(p)) for t in holding(m[1])}
+                     # One removed: what is left of it (its record) breaks the tables' promises.
+                     | {t for n in names if not exists(n) for t in holding("src")}
+                     | ({"graphs"} if any(p.startswith("graphs/") for p in paths) else set())
                      | ({"references"} if apart or any(p.startswith(SCORED) for p in paths) else set()))
     more = [t for t in touched if t not in FALLBACK and t not in fallback] if "test" in fallback else []
     args = [*fallback, *more]
@@ -124,7 +133,7 @@ def self_check():
         ([f"{d}alpha/mod.rs", "records/node-scores/alpha.txt", "records/fuzz-scores/alpha.txt"],
          ("component", [], ["alpha"], [])),
         ([f"{d}alpha/tests.rs", f"{d}beta/mod.rs"], ("component", [], ["alpha", "beta"], [])),
-        ([f"{d}alpha/mod.rs", "crates/mr-parts/src/lib.rs"], ("fallback", references, ["alpha"], [])),
+        ([f"{d}alpha/mod.rs", "crates/mr-parts/src/lib.rs"], ("fallback", [*references, "tables"], ["alpha"], [])),
         # A type arriving with its reference and a technique of it: both are gated by themselves.
         ([f"{d}alpha/mod.rs", f"{d}beta/mod.rs", "crates/mr-parts/nodes/new.rs"],
          ("fallback", references, ["alpha", "beta"], [])),
@@ -149,6 +158,9 @@ def self_check():
         (["crates/mr-parts/nodes/shade/mod.rs"], ("fallback", references, [], [])),
         (["crates/mr-parts/apis/wgsl/mod.rs"], ("fallback", references, [], [])),
         (["crates/mr-parts/programs/spine.rs"], ("fallback", FALLBACK, [], [])),
+        # What holds the contract of its kind.
+        (["crates/mr-parts/worlds/plain/mod.rs"], ("fallback", [*FALLBACK, "tables", "worlds"], [], [])),
+        (["graphs/plain.rs"], ("fallback", [*FALLBACK, "graphs"], [], [])),
         (["crates/mr-editor/src/doc.rs"], ("fallback", FALLBACK, [], [])),
         (["crates/mr-parts/tests/spine.rs"], ("fallback", [*FALLBACK, "spine"], [], [])),
         # A test file removed: none to run.
@@ -157,8 +169,8 @@ def self_check():
         (["records/node-scores/README.txt"], ("fallback", FALLBACK, [], [])),
         ([f"{d}named/mod.rs"], ("fallback", [*FALLBACK, "spine"], ["named"], [])),
         ([f"{d}named/mod.rs", f"{d}alpha/mod.rs"], ("fallback", [*FALLBACK, "spine"], ["alpha", "named"], [])),
-        ([f"{d}named/mod.rs", "crates/mr-parts/src/lib.rs"], ("fallback", references, ["named"], [])),
-        ([f"{d}gone/mod.rs"], ("fallback", FALLBACK, [], [])),
+        ([f"{d}named/mod.rs", "crates/mr-parts/src/lib.rs"], ("fallback", [*references, "tables"], ["named"], [])),
+        ([f"{d}gone/mod.rs"], ("fallback", [*FALLBACK, "tables"], [], [])),
         ([], ("none", [], [], [])),
     ]
     bad = []
@@ -166,7 +178,8 @@ def self_check():
         got = choose(ps, lambda n: n != "gone",
                      lambda n: ["crates/mr-parts/tests/spine.rs", "programs/x.rs"] if n == "named" else [],
                      lambda n: {"judge": ["alpha", "named"], "apart": ["alpha", "gone"]}.get(n, []), *other,
-                     there=lambda p: "removed" not in p)
+                     there=lambda p: "removed" not in p,
+                     holding=lambda where: {"worlds": ["tables", "worlds"], "src": ["tables"]}.get(where, ()))
         if got[:4] != want:
             bad.append(f"{ps}: {got[:4]}, not {want}")
     lines = [("guard: alpha vs ref (cpu): no record yet; now 1/1", True),

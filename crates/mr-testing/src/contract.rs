@@ -282,7 +282,7 @@ pub fn rules() -> BTreeSet<String> {
     };
     let mut found = BTreeSet::new();
     let files = std::fs::read_dir(root().join("docs/architecture")).expect("the constitution").flatten();
-    for text in files.map(|file| read(file.path())) {
+    for text in files.map(|file| file.path()).filter(|path| path.is_file()).map(read) {
         for line in text.lines() {
             let listed = match line.split(" | ").nth(1) {
                 Some(cell) if line.starts_with("| **") => cell,

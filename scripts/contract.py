@@ -58,6 +58,21 @@ def kinds():
     return found
 
 
+def holding(where):
+    """The test files holding what whoever adds a thing under crates/mr-parts/`where` must keep:
+    the tables' own, whose walks go over every thing, and those the table of the kind lying there
+    names (its `dir`; a program is a file, not a directory). What the core keeps for the kind is
+    held where the core changes."""
+    tables = ROOT / "crates/mr-parts/tests/contract.rs"
+    found = {tables.stem}
+    for body in TABLE.findall(tables.read_text()):
+        if f'    dir: "{where}",' in body or where == "programs" and '    name: "program",' in body:
+            for m in PROMISE.finditer(body):
+                if m.group(3) != "Core" and m.group(4) == "Test":
+                    found.add(re.match(r'\("(\w+)::', body[m.end():]).group(1))
+    return found
+
+
 def rules():
     """The constitution's sections: number -> its number, title and file."""
     return {n: f"[{n}] {title} ({file})" for n, (file, title, _) in spec.by_number().items()}

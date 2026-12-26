@@ -42,7 +42,7 @@ said: (0) clippy over the workspace, failing on a lint in the component's direct
 tests included; a lint elsewhere is said, not failed); (a) its own unit tests
 (`components::NAME::` of the library's tests); (b) the binding
 and metadata rules asked of its directory alone (tests/component.rs: the naming rule, the
-library's refusals, undeclared state reads); (c) its WGSL linted (directive lines, builtin
+library's refusals, undeclared state reads) and the library's knobs' defaults and ranges; (c) its WGSL linted (directive lines, builtin
 names at module scope, WGSL's grammar); (d) `one NAME`; (f) it stands in the place of its
 type's context in the shipped structures or, where that cannot show it, of the smallest other that
 can, at every placement its code offers (swaps.rs for the one name); (g) sampled structures grown
@@ -63,7 +63,8 @@ origin/main; `git diff --name-only BASE` and the untracked files), one line sayi
 why: `component NAME` for each component when every path is a component's own and each is
 named nowhere outside its own paths (the rule: scripts/changed.py), else the fallback, the
 arguments after `--else` (default: `clippy test units binding`, the test files the change
-touches, and `references` where it touches code every score hangs on), and beside it `component
+touches, those holding the contract of the kind of part it touches, and `references` where it touches
+code every score hangs on), and beside it `component
 NAME` for each component touched or added, whatever else changed; when every path is
 components' own but some are named elsewhere, the fallback also runs the test files naming
 them. A component so gated that has no record fails, told the command that makes it. Those a changed component judges (their recorded scores are
@@ -948,6 +949,9 @@ def component(name, record, gate=False):
     flags = ["--workspace", "--profile", "verify"]
     if not (ROOT / "crates/mr-parts/components" / name / "mod.rs").is_file():
         sys.exit(f"component {name}: no crates/mr-parts/components/{name}/mod.rs")
+    if gate and (left := [f"{p.relative_to(ROOT)}:{n}" for p in (ROOT / "crates/mr-parts/components" / name).rglob("*.rs")
+                          for n, l in enumerate(p.read_text().splitlines(), 1) if "// NEW(" in l]):
+        sys.exit(f"component {name}: FAILED: copied places still to be rewritten: {', '.join(left)}")
     stages = []
     began = [time.monotonic()]
     at = [""]
@@ -997,7 +1001,12 @@ def component(name, record, gate=False):
     env = {"MR_CHECK_COMPONENT": name}
     s, t = cargo(["test", "-q", *flags, *exact("component", "its_directory_keeps_the_naming_rule",
                   "the_library_takes_it"), "--ignored", "--nocapture"], logs / "test-component-rules.log", env)
-    stage(tests(f"(b) {name}: binding and metadata rules", s, t))
+    failed = tests(f"(b) {name}: binding and metadata rules", s, t)
+    # Its knobs, held by the walk over every one the library declares.
+    s, t = cargo(["test", "-q", *flags, *exact("knob_ranges", "every_knob_states_its_default_and_what_it_does",
+                  "every_knob_states_values_on_its_steps_and_a_walk_it_can_take", "references_state_their_techniques_ranges")],
+                 logs / "test-component-knobs.log")
+    stage(tests(f"(b) {name}: knobs", s, t) or failed)
     begin("(c) wgsl")
     s, t = cargo(["test", "-q", *flags, *exact("component", "its_wgsl_is_well_formed"), "--ignored"],
                  logs / "test-component-wgsl.log", env)
@@ -1063,6 +1072,7 @@ def holds_tests(path):
 
 if what[0] == "changed":
     import changed
+    import contract
     a = changed_args
     if a == ["--self-check"]:
         sys.exit(changed.self_check())
@@ -1076,7 +1086,7 @@ if what[0] == "changed":
         changed.paths(ROOT, a[0] if a else None),
         lambda n: (ROOT / changed.COMPONENTS / n / "mod.rs").is_file(),
         lambda n: changed.named_by(ROOT, n), lambda n: changed.judged_by(ROOT, n),
-        *([fallback] if fallback else []), there=holds_tests)
+        *([fallback] if fallback else []), there=holds_tests, holding=contract.holding)
     if kind == "none":
         sys.exit(print(f"changed: nothing to gate ({why})"))
     gates = [" ".join(chosen), f"component {' '.join(names)}" if names else "",

@@ -89,6 +89,32 @@ fn no_part_named_outside_itself() {
     assert!(v.is_empty(), "{}", v.join("\n"));
 }
 
+/// The mark `scripts/new_component.py` leaves at each place of a copy still to be rewritten.
+const TO_REWRITE: &str = concat!("// NEW", "(");
+
+/// The places in the Rust files under `dir` still marked [`TO_REWRITE`].
+fn marked_in(dir: &Path) -> Vec<String> {
+    let mut all = vec![];
+    files(dir, true, &mut all);
+    let marked = |f: &PathBuf| {
+        let text = fs::read_to_string(f).unwrap_or_default();
+        let at = text.lines().enumerate().filter(|(_, l)| l.contains(TO_REWRITE));
+        at.map(|(n, _)| format!("{}:{}: a place of a copied part, still to be rewritten", f.display(), n + 1)).collect::<Vec<_>>()
+    };
+    all.iter().filter(|f| f.extension().is_some_and(|e| e == "rs")).flat_map(marked).collect()
+}
+
+#[test]
+fn no_copied_part_is_left_to_be_rewritten() {
+    let left = marked_in(&root());
+    assert!(left.is_empty(), "{}", left.join("\n"));
+    let planted = root().join("target/binding/marked");
+    let _ = fs::remove_dir_all(&planted);
+    fs::create_dir_all(&planted).unwrap();
+    fs::write(planted.join("planted.rs"), format!("{TO_REWRITE}x) code: rewrite\nfn x() {{}}\n")).unwrap();
+    assert_eq!(marked_in(&planted).len(), 1);
+}
+
 /// The node types of the library's components ([`types`]) and of the fixture components among
 /// `added`, which this build's library lacks: each states its own in its line `Is`.
 pub(crate) fn types_with<'a>(added: &'a [(&'static str, String, PathBuf)]) -> Vec<(&'a str, &'a str)> {

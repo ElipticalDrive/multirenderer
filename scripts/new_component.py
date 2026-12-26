@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""A new component's directory made from an existing one's, to be rewritten in place.
+"""A new part made from an existing one, to be rewritten in place: a component, or a node type, a
+world or a program.
 
-  scripts/new_component.py NAME --like PATTERN [--dry-run]
+  scripts/new_component.py NAME --like PATTERN [--dry-run]       a component
+  scripts/new_component.py NAME --like KIND/PATTERN [--dry-run]  KIND: nodes, worlds or programs
 
 Copies `crates/mr-parts/components/PATTERN/` to `crates/mr-parts/components/NAME/`, renames
 PATTERN's name in it (the word `PATTERN` and its CamelCase form, as the binding rule reads
@@ -16,8 +18,10 @@ the type's other techniques (a technique giving fewer than the others cannot sta
 place in a structure whose readers read them), by the test `the_parts_of_its_type` of
 tests/component.rs (a build of that test where it is not built yet); how the unit test's helper
 is imported; and the checks it will meet (`scripts/check.py component NAME`). Nothing outside
-the new directory is written; records are made by the check (stage d). `--dry-run`: prints the
-plan, writes nothing."""
+the new directory is written; records are made by the check (stage d). Of the other kinds the copy
+is renamed and marked alike, and the page of docs/architecture/procedures/ to follow is said; an
+edge type or an API is written by hand, as its page says. A mark left standing fails `binding` and
+`check.py changed`. `--dry-run`: prints the plan, writes nothing."""
 import os
 import pathlib
 import re
@@ -27,6 +31,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PARTS = ROOT / "crates/mr-parts"
 KINDS = ("components", "nodes", "edges", "apis", "worlds")
+PAGES = {"nodes": "add-node-type", "worlds": "add-world", "programs": "add-program"}  # copied beside components
 
 args = sys.argv[1:]
 if {"-h", "--help"} & set(args) or len(args) not in (3, 4) or args[1] != "--like" or args[3:] not in ([], ["--dry-run"]):
@@ -34,13 +39,18 @@ if {"-h", "--help"} & set(args) or len(args) not in (3, 4) or args[1] != "--like
 name, pattern, dry = args[0], args[2], "--dry-run" in args
 if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
     sys.exit(f"`{name}`: a name is lower snake case (it becomes a module)")
-src = PARTS / "components" / pattern
-if not (src / "mod.rs").is_file():
-    sys.exit(f"`{pattern}`: no component directory {src.relative_to(ROOT)}")
+kind, _, pattern = pattern.rpartition("/")
+kind = kind or "components"
+if kind not in ("components", *PAGES):
+    sys.exit(f"`{kind}`: copied are components, {', '.join(PAGES)}; the others: docs/architecture/procedures/README.md")
+one_file = kind == "programs"
+src = PARTS / kind / (f"{pattern}.rs" if one_file else pattern)
+if not (src if one_file else src / "mod.rs").is_file():
+    sys.exit(f"`{pattern}`: no {src.relative_to(ROOT)}")
 # A name another part has, or a word code elsewhere says as a name, breaks the binding rule.
-if taken := [k for k in KINDS if (PARTS / k / name).exists()]:
+if taken := [k for k in KINDS if (PARTS / k / name).exists()] + ["programs"] * (PARTS / "programs" / f"{name}.rs").exists():
     sys.exit(f"`{name}`: already a part ({', '.join(taken)})")
-dst = PARTS / "components" / name
+dst = PARTS / kind / (f"{name}.rs" if one_file else name)
 
 
 def camel(n):
@@ -78,6 +88,8 @@ def marked(text):
             what = "code", "code an API reads (WGSL text, or the path of the scalar function): rewrite"
         elif re.match(r"(pub(\(crate\))? )?fn component\(\)", t):
             what = "fact", "the component's ports, knobs, functions and facts: state this technique's (cases, regions, knobs, apis, loss)"
+        elif re.match(r"(pub fn world\(\)|mr_core::node_type! )", t):
+            what = "fact", "what it declares: state its own"
         elif re.match(r"(pub(\(crate\))? )?(const )?fn \w+", t) and not in_test:
             what = "code", "the pattern's code: rewrite, or keep where it is the same"
         elif t.startswith("cases:") or t.startswith("regions:"):
@@ -108,9 +120,9 @@ def ports():
 
 
 
-parts = ports()
-reference = '("is", "reference")' in (src / "mod.rs").read_text()
-files = sorted(p for p in src.rglob("*") if p.is_file() and not (reference and p.name == "known.rs"))
+parts = ports() if kind == "components" else ""
+reference = kind == "components" and '("is", "reference")' in (src / "mod.rs").read_text()
+files = [src] if one_file else sorted(p for p in src.rglob("*") if p.is_file() and not (reference and p.name == "known.rs"))
 plan = []
 for f in files:
     rel = f.relative_to(src)
@@ -120,16 +132,19 @@ for f in files:
         new, marks = marked(new)
         plan.append((rel, marks, text.count("\n")))
     if not dry:
-        (dst / rel).parent.mkdir(parents=True, exist_ok=True)
-        (dst / rel).write_text(new)
+        to = dst if one_file else dst / rel
+        to.parent.mkdir(parents=True, exist_ok=True)
+        to.write_text(new)
 
-print(f"{'would make' if dry else 'made'} {dst.relative_to(ROOT)}/ from {pattern} ({len(files)} files)")
+print(f"{'would make' if dry else 'made'} {dst.relative_to(ROOT)} from {pattern} ({len(files)} files)")
 KINDS_OF_MARK = ("code", "doc", "fact", "test")
 for rel, marks, n in plan:
     counted = ", ".join(f"{marks.count(k)} {k}" for k in KINDS_OF_MARK if k in marks)
-    print(f" {rel}: {n} lines, {len(marks)} places marked `{MARK} KIND:` ({counted or 'none'})")
+    print(f" {src.name if one_file else rel}: {n} lines, {len(marks)} places marked `{MARK} KIND:` ({counted or 'none'})")
 
 
+if kind != "components":
+    sys.exit(print(f"rewrite each marked place and drop its mark, then go on as docs/architecture/procedures/{PAGES[kind]}.md says"))
 print(f"""
 The parts of its node type's ports, per technique of the type (`gives`, `carries` an input's
 parts; `reads` on inputs): a technique giving fewer parts than the others cannot stand in

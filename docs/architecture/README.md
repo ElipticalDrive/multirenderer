@@ -16,7 +16,7 @@ A statement lives in exactly one of them.
 | Principles | why | [Principles](principles.md); [Derived principles](derived-principles.md), the agent's reading of the owner |
 | Rules | what must hold | the numbered sections of the other files |
 | Contract | per kind of thing, who is bound by a section and what holds them to it | the tables `crates/*/tests/contract.rs`, printed by `scripts/contract.py KIND` |
-| Procedures and costs | how a thing is added, changed or removed, the check that ends it, and what it costs | `procedures/`, not written yet; the costs are measured by `scripts/cost.py` |
+| Procedures and costs | how a thing is added, changed or removed, the check that ends it, and what it costs | a page each, [Procedures](procedures/README.md) their index; the costs are measured by `scripts/cost.py` |
 
 **Order of authority.** Principles over rules over contract over procedures. A promise of the
 contract cites a section by its number and never restates it; a procedure names the check that
@@ -35,7 +35,8 @@ holds a section and never states it. A cost that grows is a warning, never an er
 - Who changes it, and how: [Keeping to this document](keeping-to-this-document.md).
 - `scripts/check.py spec` holds its form: a number heads one section, every number cited anywhere
   in the tree exists, every file stands below with its numbers, no retired word of the
-  [Vocabulary](vocabulary.md) stands, and no file grows past 2500 words.
+  [Vocabulary](vocabulary.md) stands, no file grows past 2500 words, and each procedure has its parts
+  and stands in its index.
 
 ## Files and their sections
 

@@ -11,11 +11,15 @@ three digits.
 Checked: a number heads one section only; every number cited anywhere in the tree (`[G17]` in
 text, `rule("G17", ..)` in a contract table) heads a section; every file of the directory stands
 in the README's index with the numbers it holds, and the index names no other; no word the
-vocabulary retires stands outside its row there; no file is longer than LIMIT words."""
+vocabulary retires stands outside its row there; no file is longer than LIMIT words. Of the
+procedures (`procedures/`): each stands in their README's index and has the parts of PARTS in that order, a
+link of theirs leads to a file, and a cost named is a column of `cost.py`."""
 import pathlib
 import re
 import subprocess
 import sys
+
+import cost
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs/architecture"
@@ -26,6 +30,7 @@ ROW = re.compile(rf"\| \*\*([^|*]+)\*\* \| ({ID}(?:, {ID})*) \| .*\|")
 INDEXED = re.compile(r"\| \[[^\]]+\]\(([\w-]+\.md)\) \|.*\|([^|\n]*)\|")
 CITED = re.compile(rf"\[({ID}[a-z]?)\](?!\()|\brule\(\s*\"({ID}[a-z]?)\"")
 RETIRED = "## Retired words"
+PARTS = ("**When.**", "**Steps.**", "**Ends when**", "**Never.**", "**Cost.**")  # of a procedure
 TEXT = (".md", ".rs", ".py", ".wgsl", ".toml", ".yml")
 
 
@@ -78,6 +83,24 @@ def tracked():
     return [ROOT / f for f in out.split("\0") if f.endswith(TEXT) and not f.startswith("vendor/") and (ROOT / f).is_file()]
 
 
+def procedures():
+    """What is wrong with the pages of `procedures/`, their index among them."""
+    pages, problems = DOC / "procedures", []
+    listed = set(re.findall(r"^\| \[[^\]]+\]\(([\w-]+\.md)\) \|", (pages / "README.md").read_text(), re.M))
+    there = {p.name for p in pages.glob("*.md")} - {"README.md"}
+    problems += [f"procedures/README.md: {f} is in the index or the directory, not in both" for f in sorted(listed ^ there)]
+    for page in sorted(pages.glob("*.md")):
+        text, name = page.read_text(), f"procedures/{page.name}"
+        at = [text.find(f"\n{part}") for part in PARTS]
+        if page.name in there and (-1 in at or at != sorted(at)):
+            problems.append(f"{name}: not the parts {' '.join(PARTS)}, each beginning a line, in that order")
+        problems += [f"{name}: a link to {to}, which is not there"
+                     for to in re.findall(r"\]\(([^)#:]+)[^)]*\)", text) if not (pages / to).exists()]
+        problems += [f"{name}: `{c}` is no column of cost.py"
+                     for c in re.findall(r"`(\w+_(?:per|s|mb|lines|other))`", text) if c not in cost.COLUMNS]
+    return problems
+
+
 def lint():
     problems, found, seen = [], sections(), {}
     for held, file, _, _, line in found:
@@ -106,7 +129,9 @@ def lint():
     if not words:
         problems.append(f"vocabulary.md: no `{RETIRED}` with its words")
     banned = re.compile(r"\b(" + "|".join(map(re.escape, words or ["\0"])) + r")s?\b", re.I)
-    for f in files + ["README.md"]:
+    problems += procedures()
+    pages = [f"procedures/{p.name}" for p in sorted((DOC / "procedures").glob("*.md"))]
+    for f in files + ["README.md"] + pages:
         text = (DOC / f).read_text()
         if len(text.split()) > LIMIT:
             problems.append(f"docs/architecture/{f}: {len(text.split())} words, more than {LIMIT}")
@@ -115,7 +140,7 @@ def lint():
                 problems.append(f"docs/architecture/{f}:{number}: the retired word `{m.group(1)}`")
     for p in problems:
         print(p)
-    print(f"spec: {len(seen)} numbers on {len(found)} sections in {len(files) + 1} files, {cited} citations, "
+    print(f"spec: {len(seen)} numbers on {len(found)} sections in {len(files) + 1} files, {len(pages)} pages of procedures, {cited} citations, "
           f"{len(problems)} problem(s)")
     return 1 if problems else 0
 

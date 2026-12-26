@@ -11,7 +11,8 @@ GUI, tools and documents) is kept under the git tag `old-tree`.
 
 - `crates/mr-core`: what every part shares; it names no component and no edge type.
 - `crates/mr-parts`: the library. One directory per component (`components/<name>/`) and per
-  edge type (`edges/<name>/`), found by its `build.rs`; adding one is adding its directory. The
+  edge type (`edges/<name>/`), found by its `build.rs`; adding one is adding its directory. How each kind of thing is
+  added, changed or removed: [Procedures](architecture/procedures/README.md). The
   shipped renderers are Rust programs, one file each (`programs/<name>.rs`), known by that name.
 - `graphs/`: graphs kept as source, the same Rust programs, one file each, built into nothing: they
   stand beside the crates because no crate is made of them ([Graphs kept as
@@ -36,7 +37,7 @@ GUI, tools and documents) is kept under the git tag `old-tree`.
 ## Checking
 
 `python3 scripts/check.py` lints the constitution ([docs/architecture/](architecture/README.md):
-its numbers, citations, index and retired words; `scripts/spec.py G17` prints a section), builds, runs clippy and the tests, warnings counting as failures
+its numbers, citations, index, retired words and procedures; `scripts/spec.py G17` prints a section), builds, runs clippy and the tests, warnings counting as failures
 (one Windows target is
 cross-checked with clippy; `all` checks both and makes the release build; full logs in
 `target/logs/`). Among the tests are the

@@ -8,30 +8,7 @@ function, the facts it states; and its dynamic form (`mr_core::DynNode`).
 `scripts/check.py one NAME` checks the component alone as the whole run checks each (known
 answers, the check against its reference, its scores printed and guarded): seconds, warm.
 
-## Adding a component
-
-1. `scripts/new_component.py NAME --like PATTERN` copies PATTERN's directory to `NAME/`,
-   renames it, and marks every place holding PATTERN's own algorithm or statement
-   (`// NEW(NAME) code:`, `doc:`, `fact:`, `test:`), left in place so the copy builds and
-   passes PATTERN's checks until rewritten. It prints the parts each port of the node type
-   gives or reads in the type's other techniques and the checks to come. `--dry-run` writes
-   nothing.
-2. Rewrite each marked place and drop its mark (`grep -n 'NEW(NAME)' .../NAME/`): the module
-   doc and the component's doc, the facts (cases, regions, knobs, `loss`: `Loss::Design`
-   where it is lossy by design, `Loss::Rounding` where it rounds otherwise than its reference, with the largest difference in steps seen per device
-   (`Loss::RoundingAt` where that depends on a knob or a feature: at each such value), `settles` where it builds up its result from frame to frame: within how many frames, the APIs it has code for), its scalar code, its WGSL where PATTERN has some.
-3. Its unit test first: its scalar function against its type's reference, bit for bit, over a
-   few thousand made inputs with ties, in seconds; the helper is
-   `use crate::same_bits::{Made, same_bits};` in the test module.
-4. `scripts/check.py component NAME`: everything it meets, cheapest first, stopping at the
-   first failure: (0) clippy, (a) its unit tests, (b) naming and metadata rules, (c) its WGSL,
-   (d) `one NAME` (a probe through the first technique whose output it probes), the scores it
-   made then written as its record (`records/node-scores/NAME.txt`; `--no-record`: not), (f)
-   it in the place of a node of its type in the smallest shipped structure that can show it, (g)
-   a few sampled structures grown from it. A new key below 100 % of a component stating no `loss`
-   is printed loudly.
-   After a change to a component others are scored against, `scripts/check.py changed` holds
-   their scores against their records too, in one run.
+How one is added: [Adding a component](../../../docs/architecture/procedures/add-component.md).
 
 ## Arguments of a function's code
 
