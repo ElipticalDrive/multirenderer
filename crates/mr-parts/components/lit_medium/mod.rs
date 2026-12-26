@@ -149,16 +149,12 @@ pub fn component() -> Component {
         functions: vec![medium_stretches::function(vec!["scalar", "wgsl"], LIT)],
         code: vec![("wgsl", WGSL), ("scalar", crate::featured::featured_code!("stretch"; [coloured_shadows, light_textures, lighting]))],
         meta: &[("is", "technique"), ("scattering", "seen_through")],
-        // Of the light kept as fog's: 0 on a GPU for a number below 2^-126.
-        // At the most steps none is stated: the middle of a part may lie a rounding step from the
-        // reference's across the edge of an area light's shadow, so that part (1/32 of the light
-        // scattered in) is dark in the one and lit in the other; one such traced has its middle at y =
-        // 2.243013, the reference's at 2.2430131. No rounding of the sum, and any count of parts can
-        // meet an edge so; the more parts, the likelier.
-        loss: mr_core::Loss::RoundingAt(
-            &[("cpu", 212), ("gpu", 750552)],
-            &[(mr_core::Departs::Knob("steps", 1.0), &[("cpu", 212), ("gpu", 750552)])],
-        ),
+        // Of the light kept, as fog's: 0 on a GPU for a number below 2^-126, where the steps of f32
+        // are 2^-149, so 750552 of them is less than 2^-129. The whole stretch's depth says it, no part of it: the
+        // same at every number of parts. The light added is within 117 steps at each. Only a part whose
+        // middle lies a rounding step from the reference's across the edge of a shadow could differ
+        // by more, being dark in the one and lit in the other: no rounding of the sum.
+        loss: mr_core::Loss::Rounding(&[("cpu", 212), ("gpu", 750552)]),
         ..Component::new(
             "The world's media lit by its lights over a stretch of a ray: exp(-optical depth) of the light kept, and each light's strength times the medium's scattering share times the shares of 1 - exp(-optical depth) of the stretch's parts scattered in, each times the share of the light seen from its middle, as the node giving the shares says; without lighting nothing is scattered in.",
             mr_core::node_maker(|k| {

@@ -2,7 +2,7 @@
 //! blocks whenever they change, walked per pixel's ray with a stack, nodes the ray does not
 //! enter before the nearest hit so far passed by. Each block a leaf holds is entered by the slab
 //! method as the blocks' reference enters it (`box_rays`: the face entered, of the cell of the
-//! block it belongs to; at an edge or corner the face of least order), up to `tmax`; the nearest
+//! block it belongs to; at an edge or corner as [`Block::enter`] says), up to `tmax`; the nearest
 //! wins, of equally near ones the first by the faces' shared order ([`faces::tie_key`]). A ray
 //! starting inside a block does not meet it. Nothing hit: `Hit::MISS`. Scalar only, as the
 //! reference: the tree is the node's state, made by code on the host.
@@ -53,18 +53,19 @@ pub fn build(node: &mut Node, set: &blocks::Value) {
 pub fn hits<I: Members, O: Members, C: Camera + ?Sized>(node: &Node, px: [u32; 2], screen: [u32; 2], cam: &C, (_, gives): (I, O)) -> Hit<O> {
     let set: &[Block] = node.blocks.as_deref().map_or(&[], |b| &b[..]);
     let ray = cam.ray(px, screen);
-    let mut best: Option<(f32, Face)> = None;
+    // How near it is, its t and the face entered.
+    let mut best: Option<(f32, f32, Face)> = None;
     node.tree.walk(ray.origin, ray.dir, node.tmax, |i| {
         let b = &set[i as usize];
-        if let Some((t, f)) = b.enter(ray.origin, ray.dir, node.tmax)
-            .map(|(t, cell, normal)| (t, Face { cell, normal, material: b.material }))
-            && best.is_none_or(|(bt, bf)| t < bt || (t == bt && faces::tie_key(&f) < faces::tie_key(&bf)))
+        if let Some((near, t, f)) = b.enter(ray.origin, ray.dir, node.tmax)
+            .map(|e| (e.near, e.t, Face { cell: e.cell, normal: e.normal, material: b.material }))
+            && best.is_none_or(|(bn, _, bf)| near < bn || (near == bn && faces::tie_key(&f) < faces::tie_key(&bf)))
         {
-            best = Some((t, f));
+            best = Some((near, t, f));
         }
         best.map_or(f32::INFINITY, |b| b.0)
     });
-    best.map_or(Hit::miss(gives), |(t, f)| Hit::of(gives, t, f.cell, f.material).orientation(|| f.normal.map(f32::from)).placed(&ray))
+    best.map_or(Hit::miss(gives), |(_, t, f)| Hit::of(gives, t, f.cell, f.material).orientation(|| f.normal.map(f32::from)).placed(&ray))
 }
 ray_query::holdings!(hits<C: Camera>(node: &Node, px: [u32; 2], screen: [u32; 2], cam: &C) -> Hit<O>; sets);
 
@@ -159,11 +160,11 @@ mod tests {
                     let ray = cam.ray([x, y], [view.w, view.h]);
                     let want = set
                         .iter()
-                        .filter_map(|b| b.enter(ray.origin, ray.dir, 1000.0).map(|(t, cell, normal)| (t, Face { cell, normal, material: b.material })))
-                        .min_by(|a, b| a.0.total_cmp(&b.0).then(faces::tie_key(&a.1).cmp(&faces::tie_key(&b.1))));
+                        .filter_map(|b| b.enter(ray.origin, ray.dir, 1000.0).map(|e| (e.near, e.t, Face { cell: e.cell, normal: e.normal, material: b.material })))
+                        .min_by(|a, b| a.0.total_cmp(&b.0).then(faces::tie_key(&a.2).cmp(&faces::tie_key(&b.2))));
                     match want {
                         None => assert_eq!(got.material, 0, "round {round} px {x},{y}"),
-                        Some((t, f)) => {
+                        Some((_, t, f)) => {
                             met += 1;
                             assert_eq!((got.t, got.cell, got.material), (t, f.cell, f.material), "round {round} px {x},{y}")
                         }

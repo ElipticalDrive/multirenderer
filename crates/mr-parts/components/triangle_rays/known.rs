@@ -9,18 +9,38 @@
 //! triangle met in the list plus one.
 use std::sync::Arc;
 
+use crate::through::Through;
 use crate::edges::{
-    camera::{self, Rays},
+    camera::{self, Camera, Rays},
     camera_data::View,
     ray_query::{self, Full, Hit},
     triangles::{self, Triangle},
 };
+use crate::cone::Cast;
 use mr_core::Ray;
 use mr_core::known::{Expect, Frame, Known, given};
 
+/// A camera of one ray, `cast` as it rounds it, `meant` without rounding.
+struct Rounded {
+    cast: Ray,
+    meant: Ray,
+}
+
+impl Camera for Rounded {
+    fn ray(&self, _: [u32; 2], _: [u32; 2]) -> Cast {
+        Cast::point(self.cast)
+    }
+    fn exact(&self, _: [u32; 2], _: [u32; 2]) -> Option<Through> {
+        Some(Through::of(&self.meant))
+    }
+}
+
 fn case(name: &'static str, screen: View, rays: Vec<Ray>, set: Vec<Triangle>, hits: Vec<Hit<Full>>) -> Known {
     let hits = ray_query::placed_along(hits, &rays);
-    let cam: camera::Value = Arc::new(Rays(rays));
+    seen(name, screen, Arc::new(Rays(rays)), set, hits)
+}
+
+fn seen(name: &'static str, screen: View, cam: camera::Value, set: Vec<Triangle>, hits: Vec<Hit<Full>>) -> Known {
     let set: triangles::Value = set.into();
     let want: Vec<Hit<Full>> = hits;
     let want = crate::edges::ray_query::laid::of(&want);
@@ -51,8 +71,34 @@ fn one(name: &'static str, set_to: (&'static str, &'static str), at: (f32, f32),
     Known { at: vec![set_to], ..case(name, view, vec![up(at.0, at.1)], set, vec![want]) }
 }
 
+/// Up through (2, 0), rounded to (2, `y`), a least number of 2^-24 above, at each rank with the edges
+/// free, `kept` what it meets of `set` there.
+fn rounded(name: &'static str, y: f32, set: &[Triangle], kept: [Hit<Full>; 3]) -> Vec<Known> {
+    let cast = up(2.0, 2.0f32.powi(-24));
+    let view = View { w: 1, h: 1, ..View::EMPTY };
+    [("rank", "0"), ("rank", "1"), ("rank", "2")].into_iter().zip(kept).map(|(rank, hit)| {
+        let hits = ray_query::placed_along(vec![hit], &[cast]);
+        Known { at: vec![("edge", "any"), rank], ..seen(name, view, Arc::new(Rounded { cast, meant: up(2.0, y) }), set.to_vec(), hits) }
+    }).collect()
+}
+
 pub fn answers() -> Vec<Known> {
-    vec![
+    // T, y from 0 up, and its mirror in y = 0, U, whose normal (4, 0, 0) x (0, -4, 0) = (0, 0, -16)
+    // points towards the ray. The ray is cast 2^-24 above their edge y = 0, so into T, weighing
+    // `[2 / 4, 2^-24 / 4]`; its point weighs -2^-24 / 4 of U's third corner.
+    let u = Triangle { corners: [[0.0, 0.0, 5.0], [4.0, 0.0, 5.0], [0.0, -4.0, 5.0]], ..flat(5.0, 3) };
+    let third = 2.0f32.powi(-26);
+    let on_t = hit(5.0, [2, 0, 5], 2, 1).with::<ray_query::Weights>(|| ([0.5, third], 1).into());
+    let on_u = Hit::new(5.0, [2, 0, 5], 3).orientation(|| [0.0, 0.0, -1.0]).with::<ray_query::Weights>(|| ([0.5, -third], 2).into());
+    let edges = [
+        // Without rounding it meets the edge exactly: it may see either.
+        rounded("an edge met before the ray is rounded", 0.0, &[flat(5.0, 2), u], [on_t, on_u, on_u]),
+        // The edge of T alone: T, or past it.
+        rounded("an edge of one triangle met before the ray is rounded", 0.0, &[flat(5.0, 2)], [on_t, Hit::MISS, Hit::MISS]),
+        // Without rounding it passes beside the edge, however little: T alone.
+        rounded("a ray beside an edge before it is rounded", f32::MIN_POSITIVE, &[flat(5.0, 2), u], [on_t; 3]),
+    ];
+    edges.into_iter().flatten().chain([
         // T at z = 5. Pixel 0 up through (1, 1): t = 16 * 5 / 16 = 5. Pixel 1 through (3, 3):
         // past the long edge x + y = 4, a miss. Pixel 2 through (2, 0): on the edge y = 0,
         // edges included. Pixel 3 along +x in the plane z = 5 (n . d = 0): no hit.
@@ -102,5 +148,6 @@ pub fn answers() -> Vec<Known> {
                 vec![Hit::MISS],
             )
         },
-    ]
+    ])
+    .collect()
 }

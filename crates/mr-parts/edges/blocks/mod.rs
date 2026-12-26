@@ -17,15 +17,34 @@ pub struct Block {
     pub material: u16,
 }
 
+/// Where a ray enters a block from outside.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Entered {
+    pub t: f32,
+    /// What tells the nearer of two blocks' entries: `t`, a rounding step farther per plane passed there
+    /// before the one it comes in by.
+    pub near: f32,
+    /// The face entered as a face of the cell of the block it belongs to: that cell (on the line
+    /// between two, the lesser) and the face's normal.
+    pub cell: [i32; 3],
+    pub normal: [i8; 3],
+}
+
 impl Block {
-    /// Where the ray from `o` along `d` enters it from outside, within `tmax`: the distance and
-    /// the face entered as a face of the cell of the box it belongs to: that cell and the
-    /// face's normal (of faces entered at once, the least by cell (z, y, x), then normal).
-    pub(crate) fn enter(&self, o: [f32; 3], d: [f32; 3], tmax: f32) -> Option<(f32, [i32; 3], [i8; 3])> {
+    /// Where the ray from `o` along `d` enters it from outside, within `tmax`.
+    ///
+    /// Planes across the axes the ray moves on that it reaches at one `t` (it meets an edge or
+    /// corner) it passes in one order, the same for every box: x, y, z of those it moves up, then z, y, x of
+    /// those it moves down, as the ray moved aside by less than any number does (most along x, least along z).
+    /// So of blocks sharing an edge it enters each as on that one side of it, one after another
+    /// ([`Entered::near`]) though at one `t`, and the first never by a face that lies between two of
+    /// them; a block it only touches on the other side it does not meet.
+    pub(crate) fn enter(&self, o: [f32; 3], d: [f32; 3], tmax: f32) -> Option<Entered> {
         let lo = self.cell.map(|c| c as f32);
         let hi: [f32; 3] = [0, 1, 2].map(|a| lo[a] + self.extent[a] as f32);
-        let (mut near, mut far) = (f32::NEG_INFINITY, f32::INFINITY);
-        let mut entries = [f32::NEG_INFINITY; 3];
+        // Where it is inside all pairs of planes, each end with the place of its plane in the order,
+        // and how many planes more it comes in by at once.
+        let (mut near, mut far, mut more) = ((f32::NEG_INFINITY, 0), (f32::INFINITY, 0), 0);
         for a in 0..3 {
             if d[a] == 0.0 {
                 if o[a] < lo[a] || o[a] > hi[a] {
@@ -34,36 +53,34 @@ impl Block {
                 continue;
             }
             let (t1, t2) = ((lo[a] - o[a]) / d[a], (hi[a] - o[a]) / d[a]);
-            entries[a] = t1.min(t2);
-            near = near.max(entries[a]);
-            far = far.min(t1.max(t2));
+            let order = if d[a] > 0.0 { a } else { 5 - a };
+            let (enters, leaves) = ((t1.min(t2), order), (t1.max(t2), order));
+            more = if enters.0 == near.0 { more + 1 } else if enters > near { 0 } else { more };
+            near = if enters > near { enters } else { near };
+            far = if leaves < far { leaves } else { far };
         }
-        if near > far || !(0.0..=tmax).contains(&near) {
+        let (t, order) = near;
+        if near >= far || !(0.0..=tmax).contains(&t) {
             return None;
         }
-        // Of the axes entered at the nearest t (an edge or corner), the face of least order.
-        (0..3)
-            .filter(|&a| entries[a] == near)
-            .map(|a| {
-                let mut cell = self.cell;
-                let mut normal = [0i8; 3];
-                if d[a] > 0.0 {
-                    normal[a] = -1;
-                } else {
-                    normal[a] = 1;
-                    cell[a] += self.extent[a] as i32 - 1;
-                }
-                for c in (0..3).filter(|&c| c != a) {
-                    let v = if d[c] == 0.0 { o[c] } else { o[c] + near * d[c] };
-                    let mut i = v.floor() as i32;
-                    if v == i as f32 {
-                        i -= 1;
-                    }
-                    cell[c] = i.clamp(self.cell[c], self.cell[c] + self.extent[c] as i32 - 1);
-                }
-                (near, cell, normal)
-            })
-            .min_by_key(|&(_, cell, normal)| ([cell[2], cell[1], cell[0]], normal))
+        let a = order.min(5 - order);
+        let mut cell = self.cell;
+        let mut normal = [0i8; 3];
+        if d[a] > 0.0 {
+            normal[a] = -1;
+        } else {
+            normal[a] = 1;
+            cell[a] += self.extent[a] as i32 - 1;
+        }
+        for c in (0..3).filter(|&c| c != a) {
+            let v = if d[c] == 0.0 { o[c] } else { o[c] + t * d[c] };
+            let mut i = v.floor() as i32;
+            if v == i as f32 {
+                i -= 1;
+            }
+            cell[c] = i.clamp(self.cell[c], self.cell[c] + self.extent[c] as i32 - 1);
+        }
+        Some(Entered { t, near: (0..more).fold(t, |t, _| t.next_up()), cell, normal })
     }
 
     /// The cells it covers as (cell, material), x innermost, z outermost.

@@ -3,9 +3,12 @@
 //! the ray passes on the inner side of all three edges, decided exactly, [`super::sides`]), and
 //! the nearest kept with the corner cases decided by knobs ([`Rules`], [`nearest`]).
 use super::Triangle;
+use crate::through::Through;
 use mr_core::{Case, Keeps, Mode, Ray};
 
 /// A point on an edge or corner of a triangle: a corner case of the node types meeting triangles.
+/// Left free of who casts a view's rays, who rounds them, a ray that without rounding meets an edge
+/// exactly may fall on any side of it ([`nearest`]).
 pub const EDGE: Case = Case {
     name: "edge",
     doc: "a point on an edge or corner: 0 closed (the triangle's), 1 open (not), 2 any",
@@ -144,6 +147,11 @@ impl Rules {
         Rules { closed, overlap, starts: &[true], rank: k.get(rank) as usize }
     }
 
+    /// Whether a point on an edge is left free.
+    pub fn any_side(&self) -> bool {
+        self.closed.len() > 1
+    }
+
     /// These, the triangle a ray starts on decided by the value `start` of a knob: 0 met, 1 missed,
     /// else either.
     pub fn starting(self, start: f64) -> Rules {
@@ -156,24 +164,86 @@ impl Rules {
     }
 }
 
+/// A triangle met: how far along the ray, its normal, whether from the side that points to, its index
+/// in the list, itself.
+type Met = (f64, V, bool, u32, Triangle);
+
+/// The equally nearest triangles of `set` on each side of the edges the ray `through` meets
+/// exactly, `ray` the same rounded, within `[0, tmax]`; none where it meets none. A side is the ray turned
+/// towards it by less than any number: the edges met lie around it as lines through one point, a
+/// side between each two next to each other. Which triangles a side is inside is told by the signs of how the ray
+/// turned passes those edges, and which of them is nearest by turning it a little.
+fn on_each_side(set: impl Iterator<Item = Triangle>, through: &Through, ray: &Ray, tmax: f64) -> Vec<Vec<Met>> {
+    let (o, d) = (ray.origin.map(f64::from), ray.dir.map(f64::from));
+    // The triangles met, edges their own: where it passes each edge, and what a turn `e` adds
+    // to the determinant that says so, `e . m`.
+    let mut met = vec![];
+    for (i, tri) in (0u32..).zip(set) {
+        let edges = super::edges(tri.corners);
+        if let Some((t, n)) = plane(&tri, ray, tmax) {
+            let sides = edges.map(|(x, y)| through.side(x, y));
+            if super::within(sides, true).is_some() {
+                let turns = edges.map(|(x, y)| cross(sub(x.map(f64::from), o), sub(y.map(f64::from), o)));
+                met.push((t, n, i, tri, sides, turns));
+            }
+        }
+    }
+    // Two directions across the ray, and the angles between them at which it stays on an edge met.
+    let least = (0..3).min_by(|&a, &b| d[a].abs().total_cmp(&d[b].abs())).unwrap_or(0);
+    let unit = |v: V| v.map(|x| x / dot(v, v).sqrt());
+    let u = unit(cross(d, [0, 1, 2].map(|k| f64::from(u8::from(k == least)))));
+    let v = unit(cross(d, u));
+    let edges = met.iter().flat_map(|(.., sides, turns)| (0..3).filter(|&k| sides[k] == 0).map(|k| turns[k]));
+    let mut angles: Vec<f64> = edges.flat_map(|m| [cross(d, m), cross(m, d)]).map(|e| dot(e, v).atan2(dot(e, u))).collect();
+    angles.sort_by(f64::total_cmp);
+    let next = angles.iter().skip(1).copied().chain(angles.first().map(|a| a + std::f64::consts::TAU));
+    let between = angles.iter().zip(next).filter(|(a, b)| *b - *a > 1e-9).map(|(a, b)| (a + b) / 2.0);
+    between.map(|angle| {
+        let e = [0, 1, 2].map(|k| u[k] * angle.cos() + v[k] * angle.sin());
+        let turned = [0, 1, 2].map(|k| d[k] + e[k] * 1e-6);
+        let mut near: Vec<(f64, Met)> = vec![];
+        for (t, n, i, tri, sides, turns) in &met {
+            let across = |k: usize| if sides[k] == 0 { dot(e, turns[k]).total_cmp(&0.0) as i32 } else { sides[k] };
+            if let Some(sign) = super::within([0, 1, 2].map(across), false) {
+                let at = dot(*n, sub(tri.corners[0].map(f64::from), o)) / dot(*n, turned);
+                if near.first().is_none_or(|(b, _)| at <= *b) {
+                    near.retain(|(b, _)| at == *b);
+                    near.push((at, (*t, *n, sign > 0, *i, *tri)));
+                }
+            }
+        }
+        near.into_iter().map(|(_, m)| m).collect()
+    }).collect()
+}
+
 /// The answer of rank `rules.rank` (the last where there are fewer) of the distinct answers the
 /// `rules` allow along `ray` within `[0, tmax]` over the triangles `set` lists: per rule of the start and of
 /// the edges, the equally nearest triangles, each made a hit by `hit` (t, the normal, whether met from the side
 /// it points to, its index in `set`, the triangle), those the rule of overlaps keeps added to the answers by `allow`
-/// (none: a miss).
+/// (none: a miss). Where the edges are left free and `through` is `ray` before whoever cast it rounded
+/// it, what is met on each side of the edges it meets exactly is allowed too.
 pub fn nearest<H: Copy>(
     set: impl Iterator<Item = Triangle> + Clone,
     ray: &Ray,
+    through: Option<&Through>,
     tmax: f64,
     rules: &Rules,
     hit: impl Fn(f64, V, bool, u32, &Triangle) -> H,
     allow: impl Fn(&mut Vec<Option<H>>, &[H]),
 ) -> Option<H> {
     let mut answers = vec![];
+    let mut allowing = |near: &[Met]| {
+        let hits: Vec<H> = near.iter().map(|(t, n, f, i, tri)| hit(*t, *n, *f, *i, tri)).collect();
+        match rules.overlap {
+            Overlap::First => allow(&mut answers, &hits[..hits.len().min(1)]),
+            Overlap::Last => allow(&mut answers, &hits[hits.len().saturating_sub(1)..]),
+            Overlap::Any => allow(&mut answers, &hits),
+        }
+    };
     let ways = rules.starts.iter().flat_map(|&start| rules.closed.iter().map(move |&closed| (start, closed)));
     for (start, closed) in ways {
         // The nearest, in the order listed.
-        let mut near: Vec<(f64, V, bool, u32, Triangle)> = vec![];
+        let mut near: Vec<Met> = vec![];
         for (i, tri) in (0u32..).zip(set.clone()) {
             // Whether it is inside is asked last, of those no farther than the nearest so far: by
             // far the dearest of what must hold.
@@ -186,12 +256,10 @@ pub fn nearest<H: Copy>(
                 near.push((t, n, facing, i, tri));
             }
         }
-        let hits: Vec<H> = near.iter().map(|(t, n, f, i, tri)| hit(*t, *n, *f, *i, tri)).collect();
-        match rules.overlap {
-            Overlap::First => allow(&mut answers, &hits[..hits.len().min(1)]),
-            Overlap::Last => allow(&mut answers, &hits[hits.len().saturating_sub(1)..]),
-            Overlap::Any => allow(&mut answers, &hits),
-        }
+        allowing(&near);
+    }
+    if let Some(through) = through.filter(|_| rules.any_side()) {
+        on_each_side(set, through, ray, tmax).iter().for_each(|near| allowing(near));
     }
     answers.get(rules.rank).or(answers.last()).copied().flatten()
 }

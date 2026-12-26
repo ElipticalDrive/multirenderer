@@ -60,6 +60,7 @@
 #[path = "knob_ranges.rs"] mod knob_ranges;
 #[path = "labels.rs"] mod labels;
 #[path = "late.rs"] mod late;
+#[path = "light_kept.rs"] mod light_kept;
 #[path = "light_share.rs"] mod light_share;
 #[path = "light_textures.rs"] mod light_textures;
 #[path = "linked.rs"] mod linked;
@@ -73,6 +74,7 @@
 #[path = "mip_levels.rs"] mod mip_levels;
 #[path = "needed_parts.rs"] mod needed_parts;
 #[path = "observe.rs"] mod observe;
+#[path = "on_edges.rs"] mod on_edges;
 #[path = "one_library.rs"] mod one_library;
 #[path = "open_compiled.rs"] mod open_compiled;
 #[path = "optional.rs"] mod optional;

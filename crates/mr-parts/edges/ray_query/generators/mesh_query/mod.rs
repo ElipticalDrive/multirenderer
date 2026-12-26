@@ -37,7 +37,7 @@ impl Finds for Mesh {
         };
         let copies = self.instances.as_ref().map(|i| &i[..]);
         let set = instances::each(&self.triangles, copies, |i, t| t.moved(|p| instances::placed(i, p)));
-        reference::nearest(set, ray, f64::from(tmax), &self.rules, hit, ray_query::allow_all)
+        reference::nearest(set, ray, None, f64::from(tmax), &self.rules, hit, ray_query::allow_all)
     }
 }
 

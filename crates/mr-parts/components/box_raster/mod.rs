@@ -3,7 +3,9 @@
 //! bounds' hull of its eight corners, each pixel in it entered by the slab method, as
 //! `box_rays` does), and the nearest hit per pixel wins (a scatter), of equally near ones the
 //! first. A ray starting inside a block does not meet it. Nothing hit: `Hit::miss(gives)`. A ray
-//! entering at an edge or corner takes the face of least order, as `box_rays` does.
+//! through an edge or corner passes the planes meeting there in one order, the same for every block
+//! ([`Block::enter`]), of blocks entered at one distance the one behind the fewest planes the
+//! nearer, so it is given no face lying between two blocks.
 use std::sync::Arc;
 
 use crate::edges::{
@@ -33,8 +35,9 @@ const WGSL: &str = concat!("
 fn $self.hits(i: u32, count: u32, screen: vec2<u32>, blk: Block) {
     let base = vec3<i32>(blk.cx, blk.cy, blk.cz);
     let ext = vec3<i32>(i32(blk.ex), i32(blk.ey), i32(blk.ez));
+    // Each of a whole number, so a plane two blocks share is one number, reached at one t, for both.
     let lo = vec3<f32>(base);
-    let hi = lo + vec3<f32>(ext);
+    let hi = vec3<f32>(base + ext);
     let tmax = f32($knob.view_reach);
     let r = $camera.bounds(lo, hi, screen);
     for (var y = r.y; y < r.w; y++) {
@@ -42,8 +45,13 @@ fn $self.hits(i: u32, count: u32, screen: vec2<u32>, blk: Block) {
             let ray = $camera.ray(vec2<u32>(x, y), screen);
             var near = -FAR;
             var far = FAR;
+            // The places of those two planes in the one order of planes reached at once
+            // (Block::enter): a ray moving up passes x, y, z, then one moving down z, y, x.
+            var entered = 0u;
+            var left = 0u;
+            // How many planes more it comes in by at once.
+            var more = 0u;
             var axis = 3u;
-            var order = 6u;
             var inside = true;
             for (var a = 0u; a < 3u; a++) {
                 let d = ray.dir[a];
@@ -53,13 +61,15 @@ fn $self.hits(i: u32, count: u32, screen: vec2<u32>, blk: Block) {
                 }
                 let t1 = (lo[a] - ray.origin[a]) / d;
                 let t2 = (hi[a] - ray.origin[a]) / d;
-                let e = min(t1, t2);
-                // Of faces entered at once the least normal: -x, -y, -z, then +z, +y, +x.
-                let rank = select(5u - a, a, d > 0.0);
-                if (e > near || (e == near && rank < order)) { near = e; axis = a; order = rank; }
-                far = min(far, max(t1, t2));
+                let enters = min(t1, t2);
+                let leaves = max(t1, t2);
+                let order = select(5u - a, a, d > 0.0);
+                if (enters == near) { more++; }
+                if (enters > near) { more = 0u; }
+                if (enters > near || (enters == near && order > entered)) { near = enters; axis = a; entered = order; }
+                if (leaves < far || (leaves == far && order < left)) { far = leaves; left = order; }
             }
-            if (!inside || axis == 3u || near > far || !(near >= 0.0 && near <= tmax)) { continue; }
+            if (!inside || axis == 3u || near > far || (near == far && entered >= left) || !(near >= 0.0 && near <= tmax)) { continue; }
             var cell = base;
             var n = vec3<f32>(0.0);
             if (ray.dir[axis] > 0.0) {
@@ -82,14 +92,17 @@ $holds hits.orientation
             h.nx = n.x; h.ny = n.y; h.nz = n.z;
 $end
 ", ray_query::placed_wgsl!("h"), "
-            $scatter.hits(y * screen.x + x, near, h);
+            // Of blocks entered at one t the one behind the fewest planes (blocks::Entered). Stepped up
+            // from the least number a device keeps at least, as t may be 0, of either sign.
+            let steps = max(bitcast<u32>(abs(near)), 0x00800000u) + more;
+            $scatter.hits(y * screen.x + x, bitcast<f32>(steps), h);
         }
     }
 }
 ");
 
-/// Block `block` drawn into the `screen`: each pixel it is entered through, with the distance
-/// and the hit, for scalar code built together (the camera compiled in where the build gives
+/// Block `block` drawn into the `screen`: each pixel it is entered through, with how near it is
+/// ([`blocks::Entered`]) and the hit, for scalar code built together (the camera compiled in where the build gives
 /// it as its provider's own value) and its node's own `call` alike.
 #[inline]
 #[allow(clippy::too_many_arguments)]
@@ -107,9 +120,9 @@ pub fn hits<I: Members, O: Members, C: Camera + ?Sized>(
     for y in y0..y1 {
         for x in x0..x1 {
             let ray = cam.ray([x, y], screen);
-            if let Some((t, cell, normal)) = block.enter(ray.origin, ray.dir, node.tmax) {
-                let hit = Hit::of(gives, t, cell, block.material).orientation(|| normal.map(f32::from)).placed(&ray);
-                hits.push((y * screen[0] + x, t, hit));
+            if let Some(e) = block.enter(ray.origin, ray.dir, node.tmax) {
+                let hit = Hit::of(gives, e.t, e.cell, block.material).orientation(|| e.normal.map(f32::from)).placed(&ray);
+                hits.push((y * screen[0] + x, e.near, hit));
             }
         }
     }

@@ -1,7 +1,8 @@
 //! The exact sides of a ray at a triangle's edges against whole-number arithmetic, at every
 //! scale of `f32` (subnormal to near the largest), and a ray through an edge off any grid.
-use super::{sides, within};
-use crate::random::hash;
+use super::{edges, sides, within};
+use crate::{random::hash, through::Through};
+use mr_core::Ray;
 
 /// `det[d, x - o, y - o]` of numbers on the grid of 2^-10, in whole numbers.
 fn exact(o: [f32; 3], d: [f32; 3], x: [f32; 3], y: [f32; 3]) -> i32 {
@@ -28,6 +29,9 @@ fn sides_are_exact_at_every_scale() {
         let (o, d, a, b, c) = (v(0), v(3), v(6), v(9), v(12));
         let want = [(a, c), (b, a), (c, b)].map(|(x, y)| exact(o, d, x, y));
         zeros += want.iter().filter(|s| **s == 0).count();
+        // A ray held without rounding (here of coordinates that need none) passes them alike.
+        let through = Through::of(&Ray { origin: o, dir: d });
+        assert_eq!(edges([a, b, c]).map(|(x, y)| through.side(x, y)), want, "{n}: {o:?} {d:?} {a:?} {b:?} {c:?}");
         // Points scaled by 2^p, the direction by 2^q: the signs stay.
         for (p, q) in [(0, 0), (-130, 5), (110, -120), (-120, -20), (120, 0)] {
             // By powers of two within f32's range, each step exact.

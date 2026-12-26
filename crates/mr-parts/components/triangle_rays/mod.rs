@@ -5,7 +5,8 @@
 //! is met. Seen from both sides; a hit names the cell just behind its point along the ray and
 //! the triangle's orientation turned towards the ray. Slow by design and simple enough to trust.
 //! It covers its type's corner cases ([`triangles_hits::EDGE`], [`triangles_hits::TIE`],
-//! [`reference::PLANE`]) by knobs of their names; of the answers a free case allows it gives the one
+//! [`reference::PLANE`]) by knobs of their names, an edge left free also for the camera's ray
+//! before it is rounded, on each side of an edge that one meets exactly; of the answers a free case allows it gives the one
 //! of knob `rank`.
 mod known;
 
@@ -38,7 +39,8 @@ pub fn hits<I: Members, O: Members, C: Camera + ?Sized>(node: &Node, px: [u32; 2
         let hit = hit.orientation(|| triangles::orientation(n, facing)).placed(&ray);
         hit.with::<ray_query::Weights>(|| reference::weights_of(tri, i, o, d, t).into())
     };
-    reference::nearest(set.iter().copied(), &ray, f64::from(node.tmax), &node.rules, hit, ray_query::allow_all).unwrap_or(Hit::miss(gives))
+    let through = if node.rules.any_side() { cam.exact(px, screen) } else { None };
+    reference::nearest(set.iter().copied(), &ray, through.as_ref(), f64::from(node.tmax), &node.rules, hit, ray_query::allow_all).unwrap_or(Hit::miss(gives))
 }
 ray_query::holdings!(hits<C: Camera>(node: &Node, px: [u32; 2], screen: [u32; 2],
     set: &triangles::Value, cam: &C) -> Hit<O>; sets);

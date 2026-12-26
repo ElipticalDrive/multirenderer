@@ -173,7 +173,8 @@ pub fn component() -> Component {
         cases: mr_core::Cases { keeps: crate::edges::camera::AS_ROUNDED.to_vec(), ..Default::default() },
         // Rounding: exact on the CPU without transparency; with it its front-to-back sums in f32
         // differ from the reference's back-to-front ones in f64, a rounding more with each surface
-        // and stretch summed: by up to 4 steps, 5 seen with up to 64 surfaces and without textures.
+        // and stretch summed, and one more where a light has a texture, whose texel its strength is
+        // multiplied by: by up to 5 steps, 4 without the lights' textures.
         // On a GPU the hit point rounds otherwise (the camera's ray and the query's t by another
         // formula), which a point light's inverse-square term amplifies: 107 steps seen on llvmpipe,
         // 90 on NVIDIA; without bounces, the side's light dimmed by how open the sky is instead, 172
@@ -181,11 +182,11 @@ pub fn component() -> Component {
         // two cells share, so do rays from it towards some lights, and which cells those meet is
         // no matter of rounding: no bound holds there.
         loss: mr_core::Loss::RoundingAt(
-            &[("cpu", 4), ("gpu", 107)],
+            &[("cpu", 5), ("gpu", 107)],
             &[
                 (mr_core::Departs::Without("transparency"), &[("cpu", 0), ("gpu", 107)]),
                 (mr_core::Departs::Without("bounces"), &[("cpu", 4), ("gpu", 172)]),
-                (mr_core::Departs::Without("textures"), &[("cpu", 5), ("gpu", 107)]),
+                (mr_core::Departs::Without("light_textures"), &[("cpu", 4), ("gpu", 107)]),
                 (mr_core::Departs::Knob("layers", 1.0), &[("cpu", 1), ("gpu", 107)]),
                 (mr_core::Departs::Knob("layers", 64.0), &[("cpu", 5), ("gpu", 107)]),
             ],

@@ -299,8 +299,14 @@ pub(crate) const LOSS: mr_core::Loss = mr_core::Loss::Rounding(&[("cpu", 1291), 
 /// number times a power of two, each product of three added exactly into numbers of 16-bit
 /// digits), so no rounding and no fused operation can change them; the same in WGSL
 /// (`triangle_sides`, declared with the type).
-pub(crate) fn sides(o: [f32; 3], d: [f32; 3], [a, b, c]: [[f32; 3]; 3]) -> [i32; 3] {
-    [(a, c), (b, a), (c, b)].map(|(x, y)| side(o, d, x, y))
+pub(crate) fn sides(o: [f32; 3], d: [f32; 3], corners: [[f32; 3]; 3]) -> [i32; 3] {
+    edges(corners).map(|(x, y)| side(o, d, x, y))
+}
+
+/// The edges of the triangle `[a, b, c]`, each from one corner to another, in the order and the way
+/// [`sides`] asks them.
+pub(crate) fn edges([a, b, c]: [[f32; 3]; 3]) -> [([f32; 3], [f32; 3]); 3] {
+    [(a, c), (b, a), (c, b)]
 }
 
 /// Whether [`sides`] put the ray's point in the triangle (its edges its own if `closed`), and

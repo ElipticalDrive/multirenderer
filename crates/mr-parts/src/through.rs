@@ -100,6 +100,33 @@ impl Through {
         sum.last().map_or(0, |&x| sign(x)) * self.sign(a)
     }
 
+    /// On which side of the line through the points `x` and `y` it passes, without rounding: the sign
+    /// of `det[d, x - o, y - o]`, `d` its direction and `o` its origin; 0 where it meets that line (or
+    /// runs beside it).
+    pub(crate) fn side(&self, x: [f32; 3], y: [f32; 3]) -> i32 {
+        let sign = |x: f64| i32::from(x > 0.0) - i32::from(x < 0.0);
+        let from = |p: [f32; 3]| sub(p.map(f64::from), self.origin.map(f64::from));
+        let (u, v) = (from(x), from(y));
+        let axes = [0, 1, 2].map(|i| (i, (i + 1) % 3, (i + 2) % 3));
+        // Far beside it: known at once, only for speed.
+        let size: f64 = axes.iter().map(|&(i, j, k)| self.near[i].abs() * ((u[j] * v[k]).abs() + (u[k] * v[j]).abs())).sum();
+        let near = dot(self.near, cross(u, v));
+        if near.abs() > 1e-12 * size {
+            return sign(near);
+        }
+        let (o, mut sum) = (self.origin, vec![]);
+        for (i, j, k) in axes {
+            for (a, b, times) in [(j, k, 1.0), (k, j, -1.0)] {
+                // (x_a - o_a) (y_b - o_b), each product of two f32 exact in f64.
+                for (p, q) in [(x[a], y[b]), (-x[a], o[b]), (-o[a], y[b]), (o[a], o[b])] {
+                    let by = f64::from(p) * f64::from(q) * times;
+                    self.dir[i].iter().flat_map(|&d| product(by, d)).for_each(|x| grow(&mut sum, x));
+                }
+            }
+        }
+        sum.last().map_or(0, |&x| sign(x))
+    }
+
     /// How far from its origin `at`, a point on it but for rounding, lies, in lengths of a
     /// direction `dir` along it.
     pub(crate) fn gone(&self, at: [f32; 3], dir: [f32; 3]) -> f64 {
