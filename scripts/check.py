@@ -551,11 +551,10 @@ def opened(path, binary):
 
 
 # Modules that run alone, after the others (and in CI's shares on the first only), each for a
-# reason: `builds` empties and counts the shared cache of compiled builds
-# (`target/verify/mr-builds`) that every other test binary fills; the editor's `timing` holds
-# the tests whose assertion is a bound on wall time, which a neighbour busy beside them
-# lengthens, so its tests also run one at a time (ALONE's value: the arguments after `--`).
-ALONE = {"builds": [], "timing": ["--test-threads=1"]}
+# reason: the editor's `timing` holds the tests whose assertion is a bound on wall time, which a
+# neighbour busy beside them lengthens, so its tests also run one at a time (ALONE's value: the
+# arguments after `--`).
+ALONE = {"timing": ["--test-threads=1"]}
 
 
 # GPU memory (GB) that must be free for a test process to start: one takes up to 0.7 (2026-12-24),

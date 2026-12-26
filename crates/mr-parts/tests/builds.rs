@@ -12,11 +12,14 @@
 //! API planted here keeps builds too); each kept build is listed with what it is of and can
 //! be removed alone, an unknown key removing nothing and a loaded build refused; cleared, the
 //! cache is empty and the next run builds anew. The cache is seen across processes: the test
-//! runs itself as a child process for each step. Names no component and no API of the parts.
+//! runs itself as a child process for each step, all from a directory of its own ([`Place`]),
+//! where no other process changes a library or a build. Names no component and no API of the parts.
 use mr_testing::{built, frame, placed, structure};
 use mr_parts::{Fed, planted};
+use mr_parts::libraries::{Running, running};
 use std::env::consts::{DLL_EXTENSION, DLL_SUFFIX};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime};
@@ -37,13 +40,16 @@ const CHILD: &str = "MR_BUILDS_CHILD";
 
 /// Set in a child process whose library holds the planted API too.
 const PLANTED: &str = "MR_BUILDS_PLANTED";
-/// Where the planted API keeps its builds, a file each, named by its key.
-const PLANTED_AT: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/builds-planted");
 /// The planted build its API refuses to remove, as one loaded.
 const HELD: &str = "held";
 
+/// Where the planted API keeps its builds, a file each, named by its key: in the test's [`Place`].
+fn planted_at() -> PathBuf {
+    std::env::current_exe().unwrap().with_file_name("planted")
+}
+
 fn planted_list() -> Result<Kept, String> {
-    let files = fs::read_dir(PLANTED_AT)
+    let files = fs::read_dir(planted_at())
         .into_iter()
         .flatten()
         .map(|e| {
@@ -53,19 +59,19 @@ fn planted_list() -> Result<Kept, String> {
             KeptFile { of: "planted".into(), key, bytes: m.len(), used: m.modified().unwrap() }
         })
         .collect();
-    Ok(Kept { at: PLANTED_AT.into(), files })
+    Ok(Kept { at: planted_at(), files })
 }
 
 fn planted_remove(key: &str) -> Result<(), String> {
     if key == HELD {
         return Err("held".into());
     }
-    fs::remove_file(Path::new(PLANTED_AT).join(key)).map_err(|e| e.to_string())
+    fs::remove_file(planted_at().join(key)).map_err(|e| e.to_string())
 }
 
 fn planted_clear() -> Result<Kept, String> {
     let kept = planted_list()?;
-    fs::remove_dir_all(PLANTED_AT).map_err(|e| e.to_string())?;
+    fs::remove_dir_all(planted_at()).map_err(|e| e.to_string())?;
     Ok(kept)
 }
 
@@ -280,6 +286,73 @@ fn a_knob_changed_before_the_fused_form_runs_builds_again_only_the_code_holding_
     }
 }
 
+/// A directory of this test alone, holding this program, the libraries it runs and the crates they
+/// were built with, each file the same one as cargo's (a hard link) until either name is given
+/// another. Cargo's own is every build's in this tree: one beside this test puts other libraries
+/// there, against which nothing built before is found or fits, and every program running from it
+/// adds to its cache of builds and removes from it. Removed with all it holds when dropped.
+struct Place(PathBuf);
+
+impl Place {
+    /// The place of this process's test, given the libraries it runs.
+    fn new(libraries: [Running; 2]) -> Self {
+        let place = Place(Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("builds-{}", std::process::id())));
+        // One left by a process of this number that was killed.
+        let _ = fs::remove_dir_all(&place.0);
+        // Laid out as cargo's, which is how a build finds the crates.
+        let crates = place.0.join("build").join("all").join("linked").join("out");
+        fs::create_dir_all(&crates).unwrap();
+        fs::hard_link(std::env::current_exe().unwrap(), place.program()).unwrap();
+        for library in &libraries {
+            fs::hard_link(&library.path, place.0.join(library.path.file_name().unwrap())).unwrap();
+            library.unchanged().expect("another build put its library in the place of this test's as it began");
+        }
+        let within = |d: &Path| fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
+        let beside = libraries[0].path.parent().unwrap();
+        let profile = beside.ancestors().find(|d| d.join("build").is_dir()).unwrap_or(beside);
+        let units = within(&profile.join("build")).iter().flat_map(|c| within(c)).map(|unit| unit.join("out")).collect::<Vec<_>>();
+        for file in [profile.to_path_buf(), profile.join("deps")].iter().chain(&units).flat_map(|d| within(d)) {
+            let name = file.file_name().unwrap();
+            let of_a_crate = file.extension().is_some_and(|x| x == "rlib" || x == "rmeta" || x == DLL_EXTENSION);
+            if !of_a_crate || libraries.iter().any(|l| l.path.file_name() == Some(name)) {
+                continue;
+            }
+            match fs::hard_link(&file, crates.join(name)) {
+                // Linked from another directory, or removed by a build since it was listed.
+                Err(e) if matches!(e.kind(), ErrorKind::AlreadyExists | ErrorKind::NotFound) => {}
+                linked => linked.unwrap(),
+            }
+        }
+        place
+    }
+
+    /// This program there.
+    fn program(&self) -> PathBuf {
+        self.0.join(std::env::current_exe().unwrap().file_name().unwrap())
+    }
+
+    /// Runs `command`, a program there, with the libraries there: Windows looks beside the
+    /// program first, other systems where a variable says.
+    fn command(&self) -> Command {
+        let mut command = Command::new(self.program());
+        if cfg!(not(windows)) {
+            let set = std::env::var_os(SEARCHED).unwrap_or_default();
+            let all = std::iter::once(self.0.clone()).chain(std::env::split_paths(&set));
+            command.env(SEARCHED, std::env::join_paths(all).unwrap());
+        }
+        command
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The variable naming where the system looks for libraries, where one does.
+const SEARCHED: &str = "LD_LIBRARY_PATH";
+
 /// Runs this test as a child process doing `what`; returns what it printed.
 fn child(what: &str) -> String {
     child_limited(what, None)
@@ -288,16 +361,18 @@ fn child(what: &str) -> String {
 /// [`child`] with the kept builds' size limit set to `limit` bytes, or left at its default.
 fn child_limited(what: &str, limit: Option<u64>) -> String {
     let mut command = Command::new(std::env::current_exe().unwrap());
-    command
-        .args(["--exact", mr_testing::test_name(module_path!(), "builds_listed_cached_and_checked").as_str(), "--nocapture", "--test-threads=1"])
-        .env(CHILD, what)
-        .env_remove(BUILDS_LIMIT)
-        .env_remove(PLANTED);
+    command.env_remove(BUILDS_LIMIT).env_remove(PLANTED);
     // A limited child's library holds the planted API too.
     if let Some(limit) = limit {
         command.env(BUILDS_LIMIT, limit.to_string()).env(PLANTED, "1");
     }
-    let out = command.output().unwrap();
+    done(command, what)
+}
+
+/// Runs `command`, this program, as this test doing `what`; returns what it printed.
+fn done(mut command: Command, what: &str) -> String {
+    let this = mr_testing::test_name(module_path!(), "builds_listed_cached_and_checked");
+    let out = command.args(["--exact", this.as_str(), "--nocapture", "--test-threads=1"]).env(CHILD, what).output().unwrap();
     let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "child `{what}` failed:\n{text}");
     text
@@ -353,7 +428,7 @@ fn replace_by_copy(lib: &Path) {
 fn child_replaced() {
     let first = compile(&structure(CPU), options(true, Builds::Wait)).unwrap();
     let node = first.builds()[0].function.split('.').next().unwrap().to_string();
-    replace_by_copy(&mr_parts::libraries::running("mr_parts").unwrap().path);
+    replace_by_copy(&running("mr_parts").unwrap().path);
     let mut renamed = structure(CPU);
     let new = format!("{node}_renamed");
     let ends = renamed.edges.iter_mut().flat_map(|e| [&mut e.from, &mut e.to]);
@@ -383,8 +458,9 @@ fn put(path: &Path, bytes: &[u8]) {
 }
 
 /// One test, so its steps run in order: the last replaces the library of parts on disk, after
-/// which this process could build nothing new. What builds runs in a child: this process loads
-/// no build, so none it changes or clears on disk is in use (Windows would keep it).
+/// which their process could build nothing new. The steps run in a child, from a [`Place`] of this
+/// test, and what builds in children of that one: it loads no build, so none it changes or clears
+/// on disk is in use (Windows would keep it).
 #[test]
 fn builds_listed_cached_and_checked() {
     match std::env::var(CHILD).as_deref() {
@@ -397,17 +473,33 @@ fn builds_listed_cached_and_checked() {
             a_knob_builds_only_the_code_holding_it();
             return a_knob_changed_before_the_fused_form_runs_builds_again_only_the_code_holding_it();
         }
+        Ok("steps") => {
+            for library in ["mr_core", "mr_parts"].map(|name| running(name).unwrap().path) {
+                assert_eq!(library.parent(), std::env::current_exe().unwrap().parent(), "a library that is not this test's own");
+            }
+            say_skipped(&child("listed"));
+            return a_stale_build_is_never_loaded();
+        }
         _ => {}
     }
-    child("listed").lines().filter(|l| l.contains("skipped")).for_each(|l| eprintln!("{l}"));
-    a_stale_build_is_never_loaded();
+    match (running("mr_core"), running("mr_parts")) {
+        (Ok(core), Ok(parts)) => {
+            let place = Place::new([core, parts]);
+            say_skipped(&done(place.command(), "steps"));
+        }
+        (Err(e), _) | (_, Err(e)) => {
+            say_skipped(&child("listed"));
+            eprintln!("{e}: native builds are not made here, skipped");
+        }
+    }
+}
+
+/// Says what a child `said` it skipped.
+fn say_skipped(said: &str) {
+    said.lines().filter(|l| l.contains("skipped")).for_each(|l| eprintln!("{l}"));
 }
 
 fn a_stale_build_is_never_loaded() {
-    if let Err(e) = mr_parts::libraries::running("mr_parts") {
-        eprintln!("{e}: native builds are not made here, skipped");
-        return;
-    }
     // First: compiled, or found in the cache from an earlier run.
     let out = child("builds");
     let first = notes(&out);
@@ -531,9 +623,8 @@ fn the_cache_stays_under_its_limit_and_is_cleared(lib: &Path) {
         age(at, days * 86_400);
     };
     let (older, newer) = (dir.join(format!("mr_built_00000000000000a1{DLL_SUFFIX}")), dir.join(format!("mr_built_00000000000000a2{DLL_SUFFIX}")));
-    let other = Path::new(PLANTED_AT);
-    let _ = fs::remove_dir_all(other);
-    fs::create_dir_all(other).unwrap();
+    let other = planted_at();
+    fs::create_dir_all(&other).unwrap();
     let (held, first, third) = (other.join(HELD), other.join("first"), other.join("third"));
     for (path, days) in [(&held, 5000), (&first, 4000), (&older, 3000), (&third, 2000), (&newer, 1000)] {
         fake(path, days);
