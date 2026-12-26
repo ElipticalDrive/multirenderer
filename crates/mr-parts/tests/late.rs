@@ -6,12 +6,10 @@
 //! across them, fused or not, CPU and GPU forms of a structure alike. An edge carrying open
 //! functions carries them over its node's state as the run before ended (a volume, a walk:
 //! the world's edits seen a frame late). The first frame takes the empty value of the type (no
-//! items, a grid of empty elements; open functions: every ray misses, so one colour), a grid
-//! also the first after its grid changes size (the frame's size set anew; shown on the CPU and
-//! the GPU, fused and not); a value with no grid extent of its own (a set of items, open
-//! functions, an input value) is carried across a change of size. A camera states no
-//! empty value, so it is refused as a type mismatch. A cycle is
-//! invalid unless a timing breaks it: the iterated edge of a structure replaced by a plain edge is
+//! items, a grid of empty elements; open functions: every ray misses, a camera sees nothing, so one
+//! colour), a grid also the first after its grid changes size (the frame's size set anew; shown on
+//! the CPU and the GPU, fused and not); a value with no grid extent of its own (a set of items, open
+//! functions, an input value) is carried across a change of size. A cycle is invalid unless a timing breaks it: the iterated edge of a structure replaced by a plain edge is
 //! refused, by a late one runs. Structures are configured only by knobs on node ids; no component
 //! is named. In a shipped program, whose receivers want all of the world, nothing is there for what
 //! receivers may say back over late edges of the system's own.
@@ -140,13 +138,7 @@ fn a_late_edge_carries_the_previous_frame() {
                 let edge = format!("{} -> {}", g.edges[k].from, g.edges[k].to);
                 let mut p = match compile(&late, fuse).unwrap() {
                     Ok(p) => p,
-                    Err(e) => {
-                        assert!(
-                            e.iter().all(|e| *e == (Why::TypeMismatch, edge.as_str())),
-                            "{name}, {edge} late: {e:?}"
-                        );
-                        continue;
-                    }
+                    Err(e) => panic!("{name}, {edge} late: {e:?}"),
                 };
                 let shown = p.edge_shown(k).unwrap();
                 assert_eq!(shown.how, EdgeHow::Late, "{name}, {edge}");

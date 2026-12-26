@@ -5,12 +5,13 @@
 //! the nearer hit of the pair less far apart is taken (the left or the upper one among equally
 //! near ones). At the frame's border, or with the pairs equally far apart, it is the nearest of
 //! the four. The cast pixels are kept. Lossy by design against hits cast at every pixel, the
-//! reference of its type: half of the pixels hold a neighbour's hit. Scalar only.
+//! reference of its type: half of the pixels hold a neighbour's hit, which lies along the
+//! neighbour's ray: the camera of the rays is given. Scalar only.
 mod known;
 
 use crate::edges::ray_query::{Hit, laid};
-use crate::nodes::hits_filled::{cast, filler, nearer, nearest};
-use mr_core::{Access, Component};
+use crate::nodes::hits_filled::{Fills, cast, filling, filling_code, lender, nearer, nearest};
+use mr_core::Component;
 
 /// How far apart the distances of `a` and `b` are: 0 for two misses, infinitely for a hit and
 /// a miss.
@@ -23,42 +24,48 @@ fn apart<S>(a: &Hit<S>, b: &Hit<S>) -> f64 {
     }
 }
 
-/// The nearer hit of the pair of neighbours less far apart, the pairs being `left` and `right`,
-/// `above` and `below`; none if both are equally far apart.
+/// Which of the neighbours `left`, `above`, `right` and `below` holds the nearer hit of the pair less
+/// far apart, the pairs being the first and third, the second and fourth; none if both are equally
+/// far apart.
 #[inline]
-fn along<S: Copy>([left, above, right, below]: [Hit<S>; 4]) -> Option<Hit<S>> {
+fn along<S>([left, above, right, below]: [Hit<S>; 4]) -> Option<usize> {
     let (across, down) = (apart(&left, &right), apart(&above, &below));
     if across == down {
         return None;
     }
-    let (first, second) = if across < down { (left, right) } else { (above, below) };
-    Some(if nearer(&second, &first) { second } else { first })
+    let (first, second, at) = if across < down { (left, right, 0) } else { (above, below, 1) };
+    Some(if nearer(&second, &first) { at + 2 } else { at })
 }
 
-/// The value of pixel `px` of a `screen` whose hits are `hits` (an index outside them a miss).
-pub fn filled<S: Copy, H: laid::Indexed<S> + ?Sized>(hits: &H, px: [u32; 2], screen: [u32; 2]) -> Hit<S> {
-    let at = |x: u32, y: u32| hits.hit((y * screen[0] + x) as usize);
-    let [x, y] = px;
-    if cast(px) {
-        return at(x, y);
+/// A pixel not cast takes the nearer hit of the pair beside it less far apart.
+pub struct Along;
+
+impl Fills for Along {
+    #[inline]
+    fn whose<S: Copy, H: laid::Indexed<S> + ?Sized>(hits: &H, px: [u32; 2], screen: [u32; 2]) -> [u32; 2] {
+        let [x, y] = px;
+        if cast(px) {
+            return px;
+        }
+        if x > 0 && y > 0 && x + 1 < screen[0] && y + 1 < screen[1] {
+            let beside = [[x - 1, y], [x, y - 1], [x + 1, y], [x, y + 1]];
+            if let Some(k) = along(beside.map(|[x, y]| hits.hit((y * screen[0] + x) as usize))) {
+                return beside[k];
+            }
+        }
+        nearest(hits, px, screen)
     }
-    let inside = x > 0 && y > 0 && x + 1 < screen[0] && y + 1 < screen[1];
-    let chosen = inside.then(|| along([at(x - 1, y), at(x, y - 1), at(x + 1, y), at(x, y + 1)])).flatten();
-    chosen.unwrap_or_else(|| nearest(hits, px, screen))
 }
+filling!(Along);
 
 pub type Is<'s> = crate::nodes::hits_filled::HitsFilled<'s>;
 
 pub fn component() -> Component {
     Component {
-        meta: &[("is", "technique")],
-        loss: mr_core::Loss::Design,
         known: mr_core::known_maker(known::answers),
-        ..filler(
-            "The hits with the pixels of odd x + y filled from their neighbours along the direction they change less in. Lossy by design.",
-            Access::AtAny,
-            vec!["scalar"],
-            filled,
+        ..lender::<Along>(
+            "The hits with the pixels of odd x + y filled from their neighbours along the direction they change less in; with the camera of the rays they lie along. Lossy by design.",
+            ("scalar", filling_code!()),
         )
     }
 }
@@ -70,6 +77,11 @@ mod tests {
 
     fn hit(t: f32) -> Hit<Plain> {
         Hit::new(t, [t as i32, 0, 0], 1)
+    }
+
+    /// The hit [`along`] chooses.
+    fn along(beside: [Hit<Plain>; 4]) -> Option<Hit<Plain>> {
+        super::along(beside).map(|k| beside[k])
     }
 
     #[test]
@@ -105,8 +117,9 @@ mod tests {
             let count = |fill: &dyn Fn([u32; 2]) -> Hit<Plain>| {
                 (0..32 * 32).filter(|&i| fill(pixel(i)) != truth(pixel(i))).count()
             };
-            let four = |px| if cast(px) { truth(px) } else { nearest(&hits[..], px, screen) };
-            (count(&|px| filled(&hits[..], px, screen)), count(&four))
+            let at = |[x, y]: [u32; 2]| hits[(y * 32 + x) as usize];
+            let four = |px| if cast(px) { truth(px) } else { at(nearest(&hits[..], px, screen)) };
+            (count(&|px| at(Along::whose(&hits[..], px, screen))), count(&four))
         });
         assert_eq!(wrong, [(1, 11), (8, 16), (32, 32)]);
     }

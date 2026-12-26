@@ -44,7 +44,7 @@ faces-culled
   devices: gpu
 
 half-filled
-  source: 260b3d523184b387
+  source: 6bcabc0eec586d51
   nodes: 6
   kinds: query_hits | dense_grid → dda | default unit | post
   node types: changes_volume, hits_filled, query_hits, shading, view_camera, volume_query
@@ -126,8 +126,8 @@ rays-and-raster
   inputs: camera data, world
 
 reprojected
-  source: c8128e913775ab6a
-  nodes: 8
+  source: 21de35186f0eecc8
+  nodes: 7
   kinds: query_hits | dense_grid → dda | default unit | post, late
   node types: changes_volume, colour_history, history_moved, query_hits, shading, view_camera, volume_query
   components: bilinear_reprojection, dda, dense_grid, face_shade, jittered_rays, pinhole_camera, variance_clip_history

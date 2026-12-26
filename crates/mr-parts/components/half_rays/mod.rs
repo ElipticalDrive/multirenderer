@@ -9,12 +9,11 @@
 use std::sync::Arc;
 
 use crate::edges::{
-    camera::{self, Camera},
+    camera::{self, Camera, lent::{Casts, Lent}},
     camera_data::{self, View},
     field,
     ray_query::{self, Finds, Held, Hit, Members, Reach, laid},
 };
-use crate::nodes::query_hits::{Casts, Lent};
 use mr_core::{Access, Combine, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
 
 pub struct Node {

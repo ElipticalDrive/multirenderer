@@ -51,6 +51,7 @@
 #[path = "given_parts.rs"] mod given_parts;
 #[path = "groups.rs"] mod groups;
 #[path = "guard.rs"] mod guard;
+#[path = "hits_on_rays.rs"] mod hits_on_rays;
 #[path = "host.rs"] mod host;
 #[path = "identity.rs"] mod identity;
 #[path = "input_kinds.rs"] mod input_kinds;

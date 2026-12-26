@@ -28,6 +28,7 @@ impl Build for Renderer {
         prim.view(view);
         fill.hits(prim.hits);
         fill.view(view);
+        fill.camera(cam.camera);
         shade.hits(fill.hits);
         shade.materials(world);
         shade.sky(world);

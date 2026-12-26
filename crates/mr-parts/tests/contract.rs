@@ -587,6 +587,7 @@ const NODE_TYPE: Kind = Kind {
                 library(vec![], || NodeType { inputs: TWO(), same: vec![vec!["a", "b"]], ..passes() }, vec![])
             },
         }),
+        says("a component of it giving, for a ray, what another ray met says which ray that was", Author, Test("hits_on_rays::hits_lie_on_the_rays_of_the_camera_given_with_them")),
         rule("Q15", Author, Type("mr_core::NodeType::cases")),
         rule("Q15", Author, Refusal {
             when: Listed, by: "mr_core::meta::case_misfit", ask: refused, said: "whose answers are `left`, `right`, `any`",

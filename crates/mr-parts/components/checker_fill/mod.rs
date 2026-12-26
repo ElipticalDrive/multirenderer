@@ -5,34 +5,34 @@
 //! first in that order among equally near ones). The cast pixels are kept. Lossy by design
 //! against hits cast at every pixel, the reference of its type: half of the pixels hold a
 //! neighbour's hit (another t, another cell at edges), as `half_rays` gives a quarter of them its
-//! block's. Its output's type equals its input's, a filter: wired between a writer and a reader,
-//! never fed back to itself. Scalar only.
+//! block's. The hit lies along the neighbour's ray, so the camera of the rays is given, for whoever
+//! asks where a hit is. Its output's type equals its input's, a filter: wired between a writer and a
+//! reader, never fed back to itself. Scalar only.
 mod known;
 
-use crate::edges::ray_query::{Hit, laid};
-use crate::nodes::hits_filled::{cast, filler, nearest};
-use mr_core::{Access, Component};
+use crate::edges::ray_query::laid;
+use crate::nodes::hits_filled::{Fills, cast, filling, filling_code, lender, nearest};
+use mr_core::Component;
 
-/// The value of pixel `px` of a `screen` whose hits are `hits` (an index outside them a miss).
-pub fn filled<S: Copy, H: laid::Indexed<S> + ?Sized>(hits: &H, px: [u32; 2], screen: [u32; 2]) -> Hit<S> {
-    if cast(px) {
-        return hits.hit((px[1] * screen[0] + px[0]) as usize);
+/// A pixel not cast takes the nearest of the four beside it.
+pub struct Four;
+
+impl Fills for Four {
+    #[inline]
+    fn whose<S: Copy, H: laid::Indexed<S> + ?Sized>(hits: &H, px: [u32; 2], screen: [u32; 2]) -> [u32; 2] {
+        if cast(px) { px } else { nearest(hits, px, screen) }
     }
-    nearest(hits, px, screen)
 }
+filling!(Four);
 
 pub type Is<'s> = crate::nodes::hits_filled::HitsFilled<'s>;
 
 pub fn component() -> Component {
     Component {
-        meta: &[("is", "technique")],
-        loss: mr_core::Loss::Design,
         known: mr_core::known_maker(known::answers),
-        ..filler(
-            "The hits with the pixels of odd x + y filled from their neighbours: the nearest of those left, above, right and below.",
-            Access::AtAny,
-            vec!["scalar"],
-            filled,
+        ..lender::<Four>(
+            "The hits with the pixels of odd x + y filled from their neighbours: the nearest of those left, above, right and below; with the camera of the rays they lie along.",
+            ("scalar", filling_code!()),
         )
     }
 }
@@ -40,10 +40,16 @@ pub fn component() -> Component {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::edges::ray_query::Plain;
+    use crate::edges::ray_query::{Hit, Plain};
 
     fn hit(t: f32) -> Hit<Plain> {
         Hit::new(t, [t as i32, 0, 0], 1)
+    }
+
+    /// The hit pixel `px` of a `screen` is given.
+    fn filled(hits: &[Hit<Plain>], px: [u32; 2], screen: [u32; 2]) -> Hit<Plain> {
+        let [x, y] = Four::whose(hits, px, screen);
+        hits[(y * screen[0] + x) as usize]
     }
 
     #[test]

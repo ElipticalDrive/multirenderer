@@ -3,6 +3,7 @@
 //! distance, each camera stating its own two numbers. A reader of the footprint takes it from the
 //! hit (the part `footprint` of hits, given by whoever casts the ray), never from the camera data.
 pub mod exact;
+pub mod lent;
 pub mod moving;
 
 use std::sync::Arc;
@@ -144,8 +145,8 @@ pub fn open(v: &Value) -> &(dyn Camera + Send + Sync) {
 /// `[x0, y0, x1, y1)` holding every pixel whose ray can meet the box `lo..hi` (the whole
 /// screen is always right).
 ///
-/// It states no empty value: its contract gives a ray through every pixel, and no ray is the
-/// ray of no camera, so a camera is never carried late or asynchronously.
+/// Its empty value sees nothing ([`Nowhere`]): whatever is asked of it, a reader finds what it
+/// finds of a true camera with nothing in view, never a place on the frame.
 pub fn port(name: &'static str) -> Port {
     Port::of::<Value>(name).category(Category::new(
         "cameras",
@@ -155,7 +156,32 @@ pub fn port(name: &'static str) -> Port {
         "// A camera provides: fn $self.PORT.ray(px: vec2<u32>, screen: vec2<u32>) -> Ray\n\
          // fn $self.PORT.cone(screen: vec2<u32>) -> vec2<f32> (width, spread)\n\
          // and fn $self.PORT.bounds(lo: vec3<f32>, hi: vec3<f32>, screen: vec2<u32>) -> vec4<u32>\n",
-    ).generators(&["picked_camera", "random_camera"])
+    ).empty(mr_core::Empty {
+        native: || Box::new(Arc::new(Nowhere) as Value),
+        code: &[(
+            "wgsl",
+            "fn $self.value.ray(px: vec2<u32>, screen: vec2<u32>) -> Ray {\n    return Ray(vec3<f32>(0.0, 2147483648.0, 0.0), vec3<f32>(0.0, 1.0, 0.0));\n}\n\
+             fn $self.value.cone(screen: vec2<u32>) -> vec2<f32> { return vec2<f32>(0.0); }\n\
+             fn $self.value.bounds(lo: vec3<f32>, hi: vec3<f32>, screen: vec2<u32>) -> vec4<u32> { return vec4<u32>(0u); }\n",
+        )],
+        offers: &[],
+    }).generators(&["picked_camera", "random_camera"])
+}
+
+/// The camera there is before there was one. It sees no point, and none of its rays meets anything:
+/// each starts at 2^31, the top of the highest cell a whole number of 32 bits names, and goes up.
+struct Nowhere;
+
+impl Camera for Nowhere {
+    fn ray(&self, _: [u32; 2], _: [u32; 2]) -> Cast {
+        Cast::point(Ray { origin: [0.0, 2147483648.0, 0.0], dir: [0.0, 1.0, 0.0] })
+    }
+    fn bounds(&self, _: &[Vec3], _: [u32; 2]) -> [u32; 4] {
+        [0; 4]
+    }
+    fn pixel(&self, _: Vec3, _: [u32; 2]) -> Option<[f32; 2]> {
+        None
+    }
 }
 
 /// How far a ray of a screen column may stray from the column's vertical plane and still count

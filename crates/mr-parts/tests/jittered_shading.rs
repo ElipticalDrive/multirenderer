@@ -81,9 +81,9 @@ fn a_floor_lit_evenly_keeps_its_light_wherever_its_pixels_rays_go() {
     }
 }
 
-/// The test world by rays moved within their pixels, each frame's picture blended with the last,
-/// moved from the camera node `from` gives to the last frame's of the pixels' centres; without,
-/// each frame's own.
+/// The test world, textured, by rays moved within their pixels, each frame's picture blended with the
+/// last, moved to this frame's camera from the last frame's, each as the node `from` gives it;
+/// without, each frame's own.
 fn kept(from: Option<&str>) -> BuiltStructure {
     built(|s| {
         let view = s.input("camera data").named("view").field("w", 256).field("h", 160).field("textures", 1);
@@ -112,10 +112,9 @@ fn kept(from: Option<&str>) -> BuiltStructure {
         moved.read("last", blend.out("colour")).late();
         moved.read("hits", rays.out("hits"));
         moved.read("last_hits", rays.out("hits")).late();
-        moved.read("camera", if from == "cam" { cam.out("camera") } else { rays.out("camera") });
-        let before = s.node("pinhole_camera").named("before");
-        before.read("view", view).late();
-        moved.read("last_camera", before.out("camera"));
+        let seen_by = if from == "cam" { cam } else { rays };
+        moved.read("camera", seen_by.out("camera"));
+        moved.read("last_camera", seen_by.out("camera")).late();
         moved.read("view", view);
         blend.read("colour", shade.out("colour"));
         blend.read("last", moved.out("colour"));
@@ -125,8 +124,8 @@ fn kept(from: Option<&str>) -> BuiltStructure {
 }
 
 /// Of a textured world, whose picture changes within its cells, a picture kept over frames is
-/// nearer the mean of many frames' pictures moved from the camera of the rays moved, along which
-/// the hits lie, than from that of the pixels' centres, the camera still. While it moves the two
+/// nearer the mean of many frames' pictures moved between the cameras of the rays moved, along which
+/// the hits lie, than between those of the pixels' centres, the camera still. While it moves the two
 /// are about equally near, and both far nearer than one frame alone.
 #[test]
 fn a_picture_kept_over_frames_is_moved_from_the_camera_of_its_rays() {

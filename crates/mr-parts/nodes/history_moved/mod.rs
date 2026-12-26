@@ -2,9 +2,8 @@
 //! the world, which the last frame's camera saw at some pixel; where that pixel hit the same cell
 //! its colour is taken, elsewhere this frame's own. The structures wire it so: `last` from the
 //! colour history's output over a late edge, `last_hits` from the hits over a late edge,
-//! `last_camera` a second camera node fed the view by a late edge; the output goes to the colour
-//! history's input
-//! `last`, so every rejection technique after it works on reprojected colours.
+//! `last_camera` from the same camera as `camera` over a late edge; the output goes to the colour
+//! history's input `last`, so every rejection technique after it works on reprojected colours.
 //!
 //! Its components share their inputs ([`ports`]), their function's reads ([`function`]) and the run
 //! of their element functions ([`run`]).

@@ -3,13 +3,17 @@
 //! pixels of odd x + y too, which only a reference may read: a technique takes them as not cast.
 mod known;
 
-use crate::edges::ray_query::{Held, Hit, laid};
-use crate::nodes::hits_filled::filler;
+use crate::edges::ray_query::laid;
+use crate::nodes::hits_filled::{Fills, keeper};
 use mr_core::{Access, Component};
 
-/// The hit cast at pixel `px` of a `screen`, of its hits `hits`.
-fn kept(hits: &laid::HitField, px: [u32; 2], screen: [u32; 2]) -> Hit<Held> {
-    hits.get((px[1] * screen[0] + px[0]) as usize)
+/// Each pixel its own hit.
+struct Kept;
+
+impl Fills for Kept {
+    fn whose<S: Copy, H: laid::Indexed<S> + ?Sized>(_: &H, px: [u32; 2], _: [u32; 2]) -> [u32; 2] {
+        px
+    }
 }
 
 pub type Is<'s> = crate::nodes::hits_filled::HitsFilled<'s>;
@@ -18,11 +22,6 @@ pub fn component() -> Component {
     Component {
         meta: &[("is", "reference")],
         known: mr_core::known_maker(known::answers),
-        ..filler(
-            "Reference: the hit cast at each pixel, those a technique takes as not cast too.",
-            Access::AtOwn,
-            vec!["scalar"],
-            kept,
-        )
+        ..keeper::<Kept>("Reference: the hit cast at each pixel, those a technique takes as not cast too.", Access::AtOwn, "scalar")
     }
 }

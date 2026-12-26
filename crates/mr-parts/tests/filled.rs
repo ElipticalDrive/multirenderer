@@ -61,12 +61,17 @@ fn stirred(ty: Port) -> Component {
 fn twice(lib: &Library, name: &str, place: &Place, knobs: &[(String, f64)]) -> (BuiltStructure, Library) {
     let c = lib.component(name).unwrap();
     let hits = c.outputs[0].carries[0];
-    let view = c.inputs.iter().find(|i| i.name != hits).expect("the view").name;
     let ty = c.inputs.iter().find(|i| i.name == hits).unwrap().clone();
     let mut g = structure("plain");
     let last = shown(&g).id.clone();
     let cast = g.edges.iter().find(|e| e.to.node == last && e.from.node == rays(&g).id).expect("the rays' hits read").from.clone();
-    let size = g.edges.iter().find(|e| e.to.node == cast.node && e.to.port == view).expect("the rays' view").from.clone();
+    // Its other inputs (the view, the camera of the hits): what the rays are cast by, by its type.
+    let rays = lib.component(&g.nodes.iter().find(|n| n.id == cast.node).expect("the rays").component).unwrap();
+    let read = |ty: std::any::TypeId| {
+        let e = g.edges.iter().find(|e| e.to.node == cast.node && rays.inputs.iter().any(|i| i.name == e.to.port && i.typed() == ty));
+        e.expect("read by the rays").from.clone()
+    };
+    let others: Vec<_> = c.inputs.iter().filter(|i| i.name != hits).map(|i| (i.name, read(i.typed()))).collect();
     g.nodes.retain(|n| n.id != last);
     g.edges.retain(|e| e.to.node != last);
     // What the shading alone read of the view is asked no more.
@@ -78,7 +83,7 @@ fn twice(lib: &Library, name: &str, place: &Place, knobs: &[(String, f64)]) -> (
     edge(&cast, "stir.in");
     for (id, from) in [("a", &cast), ("b", &end("stir.out"))] {
         edge(from, &format!("{id}.{hits}"));
-        edge(&size, &format!("{id}.{view}"));
+        others.iter().for_each(|(name, from)| edge(from, &format!("{id}.{name}")));
     }
     g.nodes.push(node_of("stir", "stirred"));
     for id in ["a", "b"] {
