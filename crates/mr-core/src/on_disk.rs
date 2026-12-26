@@ -366,8 +366,9 @@ impl Data {
     /// or cannot be read is a failure, naming it.
     pub fn read(&self, label: &str) -> Result<Option<Value>, String> {
         let path = self.file(label)?;
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
+        let mut bytes = vec![];
+        match opened(&path).and_then(|mut f| f.read_to_end(&mut bytes)) {
+            Ok(_) => {}
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(format!("{}: {e}", path.display())),
         };
@@ -412,14 +413,15 @@ impl Data {
             file.write_all(bytes)?;
             file.set_modified(SystemTime::now())?;
             // On the disk before it takes its place: a machine going down leaves no half there.
-            file.sync_all()?;
-            // There a lock keeps readers out, who may open it as soon as it is in its place.
-            if cfg!(windows) { file.unlock() } else { Ok(()) }
+            file.sync_all()
         })();
         let done = done.map_err(|e: std::io::Error| format!("{}: {e}", part.display()));
-        done.and_then(|()| place(&part, &path)).inspect_err(|_| {
+        // Locked until it is in its place: let go before, another would remove it as left.
+        let placed = done.and_then(|()| place(&part, &path)).inspect_err(|_| {
             let _ = fs::remove_file(&part);
-        })
+        });
+        drop(file);
+        placed
     }
 }
 
@@ -443,6 +445,14 @@ fn locked_beside(path: &Path) -> Result<(PathBuf, File), String> {
             return Ok((part, file));
         }
     }
+}
+
+/// The kept file at `path`, to be read: once its writer, who holds it locked until it is in its
+/// place, has let go of it (on Windows a lock keeps readers out).
+fn opened(path: &Path) -> std::io::Result<File> {
+    let file = File::open(path)?;
+    file.lock_shared()?;
+    Ok(file)
 }
 
 /// Removes from `dir` the files whose writers ended before finishing them: those no one holds
@@ -479,7 +489,7 @@ fn maker_in(bytes: &[u8]) -> Option<String> {
 /// What the listing says the data at `path` is of.
 fn described(path: &Path) -> String {
     let mut head = vec![];
-    let read = File::open(path).and_then(|f| f.take(HEADER).read_to_end(&mut head));
+    let read = opened(path).and_then(|f| f.take(HEADER).read_to_end(&mut head));
     let maker = read.ok().and_then(|_| maker_in(&head));
     maker.map_or("not recorded".into(), |m| format!("made by `{m}`"))
 }
