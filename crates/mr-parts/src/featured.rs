@@ -29,6 +29,11 @@ use crate::image::COLOUR;
 pub(crate) const LIGHT_SEEN: mr_core::Kind =
     mr_core::Kind { name: "light seen", doc: "how much of a light is seen from a point, what lies between taken away" };
 
+/// How much of the sky is seen from a surface: the kind of information how open the sky is there
+/// carries (`edges::sky_openness`), apart from the colour made of it.
+pub(crate) const SKY_SEEN: mr_core::Kind =
+    mr_core::Kind { name: "sky seen", doc: "how much of the sky is seen from a surface, what lies near taken away" };
+
 /// The light arriving at a surface from other surfaces: the kind of information what a technique
 /// finding it gives carries (`edges::arriving_light`), apart from the colour made of it.
 pub(crate) const LIGHT_ARRIVING: mr_core::Kind =
@@ -73,7 +78,7 @@ pub(crate) const FRACTIONAL_COORDINATES: Feature = Feature {
 pub(crate) const TRANSPARENCY: Feature = Feature {
     name: "transparency",
     doc: "a surface letting through its material's share of light (a number, a texture refining it), what lies behind seen and lit through it; without it: every surface opaque",
-    concerns: &[COLOUR, LIGHT_SEEN, LIGHT_ARRIVING],
+    concerns: &[COLOUR, LIGHT_SEEN, SKY_SEEN, LIGHT_ARRIVING],
 };
 
 /// Media: the world's media ([`crate::edges::the_world::lighting::media`]) between the eye and

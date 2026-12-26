@@ -43,6 +43,10 @@ pub struct Port {
     pub element: Option<Stored>,
     /// For an input: whether the node needs it connected.
     pub need: Need,
+    /// For an optional input existing only with a feature: whether its node does the feature
+    /// without it too ([`Port::spare`](fn@Port::spare)). Of any other such input the feature needs
+    /// it: left unconnected, its node does not support the feature ([`crate::features`]).
+    pub spare: bool,
     /// For an input: whether it takes an asynchronous edge (a value arriving at a time not
     /// known in advance; see [`crate::Program`]). An input that does not declare it refuses one.
     pub asynchronous: bool,
@@ -269,6 +273,7 @@ impl Port {
             streamings: vec![],
             element: None,
             need: Need::Always,
+            spare: false,
             asynchronous: false,
             starts_as: None,
             list: false,
@@ -687,6 +692,13 @@ impl Port {
     pub fn optional(mut self) -> Port {
         self.need = Need::Optional;
         self
+    }
+    /// An input the node can do without, and the features it exists only with too: read only with
+    /// them, and left unconnected they are supported as with it
+    /// ([`Port::spare`](field@Port::spare)).
+    pub fn spare(mut self) -> Port {
+        self.spare = true;
+        self.optional()
     }
     /// An input that is one of the alternatives in `group`.
     pub fn one_of(mut self, group: &'static str) -> Port {

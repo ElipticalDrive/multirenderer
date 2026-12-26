@@ -301,6 +301,9 @@ fn port(p: &Port, name: String) -> PortAbout {
     if !p.only_with.is_empty() {
         notes.push(format!("exists only with {}", mr_core::features::named(p.only_with.iter().map(|f| f.name))));
     }
+    if p.spare {
+        notes.push("the node does those features without it too".into());
+    }
     if !p.offers.is_empty() {
         notes.push(format!("offers {}", p.offers.join(", ")));
     }

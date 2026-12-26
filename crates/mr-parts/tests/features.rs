@@ -935,6 +935,63 @@ fn a_mesh_without_its_place_in_the_texture_map_is_refused_textures_on_meshes() {
     }
 }
 
+/// `g` with the edges into `input` left out, one at least.
+fn unwired(mut g: BuiltStructure, input: &str) -> BuiltStructure {
+    let before = g.edges.len();
+    g.edges.retain(|e| e.to.to_string() != input);
+    assert!(g.edges.len() < before, "no edge into {input}");
+    g
+}
+
+/// The node giving a mesh's hits their place in the texture map does so by the mesh's triangles: fed
+/// none it stands there giving nothing, and textures on meshes are refused as with the node
+/// left out, naming the input; where the view does not request them it compiles. The placements of
+/// copies are a spare input: a mesh standing once has none and is textured.
+#[test]
+fn a_mesh_s_place_in_the_texture_map_is_refused_without_the_triangles() {
+    let lib = mr_parts::library();
+    for name in ["mesh", "spine-mesh"] {
+        let asking = |asked: f64| {
+            let mut g = mr_testing::structure(name);
+            set_field(&mut g, "view", "mesh_textures", Some(asked));
+            g
+        };
+        assert!(asking(1.0).edges.iter().all(|e| e.to.to_string() != "mapped.instances"), "{name} places no copies");
+        compiled(&asking(1.0), &lib).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let e = refused(&unwired(asking(1.0), "mapped.triangles"), &lib);
+        assert!(e.contains("requests `mesh_textures`") && e.contains("support is lost at `mapped.query -> "), "{name}: {e}");
+        assert!(e.contains("`mapped` gives it only by its input `triangles`, which nothing feeds"), "{name}: {e}");
+        let p = compiled(&unwired(asking(0.0), "mapped.triangles"), &lib).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(p.features()[0].unsupported.contains(&"mesh_textures"), "{name}: {:?}", p.features()[0]);
+    }
+}
+
+/// How open the sky is and the light arriving from other surfaces are found by rays going on
+/// through what lets light through, so with transparency requested each is refused where its node
+/// is not fed what the world's materials let through, naming the node; where the shading does not
+/// ask for either, or no transparency is requested, the same structure compiles.
+#[test]
+fn openness_and_arriving_light_without_what_lets_light_through_are_refused_transparency() {
+    let lib = mr_parts::library();
+    for (feature, node) in [("occlusion", "openness"), ("bounces", "arriving")] {
+        let asking = |own: f64, through: f64| {
+            let mut g = mr_testing::structure("spine-lit");
+            for f in ["occlusion", "bounces"] {
+                set_field(&mut g, "view", f, Some(if f == feature { own } else { 0.0 }));
+            }
+            set_field(&mut g, "view", "transparency", Some(through));
+            g
+        };
+        let without = |own, through| unwired(asking(own, through), &format!("{node}.transmission"));
+        compiled(&asking(1.0, 1.0), &lib).unwrap_or_else(|e| panic!("{node}: {e}"));
+        let e = refused(&without(1.0, 1.0), &lib);
+        assert!(e.contains(&format!("shade.{node}: reads `{node}.{node}`")) && e.contains("requests `transparency`"), "{node}: {e}");
+        for (own, through) in [(0.0, 1.0), (1.0, 0.0)] {
+            compiled(&without(own, through), &lib).unwrap_or_else(|e| panic!("{node}: {e}"));
+        }
+    }
+}
+
 /// A chain of two nodes each adding a feature of its own to one kind of information, both
 /// requested, is valid in both orders: neither asks the one before it for what it brings itself,
 /// so nobody asks that one for it. Before one supporting neither, on the way to the output, both are

@@ -25,13 +25,14 @@ mr_core::node_type! {
 }
 
 /// The inputs of a component of this type, in this order: the query, the triangles it is over
-/// and the instances placing its copies (both only with textures on meshes) and the view, read for
+/// and the instances placing its copies (both only with textures on meshes, which needs the triangles;
+/// a mesh standing once has no instances) and the view, read for
 /// its request of the feature alone.
 pub(crate) fn ports() -> Vec<Port> {
     vec![
         ray_query::port("inner").reads_with(ray_query::WEIGHTS, MESH_TEXTURES),
         triangles::port("triangles").reads_with(triangles::COORDINATES, MESH_TEXTURES).only_with(MESH_TEXTURES).optional(),
-        instances::port("instances").only_with(MESH_TEXTURES).optional(),
+        instances::port("instances").only_with(MESH_TEXTURES).spare(),
         camera_data::port("view"),
     ]
 }

@@ -4,6 +4,7 @@
 //! the orientation of the surface there; of a surface with no orientation, 1.
 use std::sync::Arc;
 
+use crate::featured::SKY_SEEN;
 use crate::indirect::Indirect;
 use mr_core::{ApiType, Category, Difference, Element, ElementPart, Field, Io, Number, Port, TypePart, math::rounding_steps};
 
@@ -61,7 +62,7 @@ pub fn port(name: &'static str) -> Port {
     Port::of::<Value>(name)
         .code("scalar", concat!(module_path!(), "::{open}"))
         .code("wgsl", "// How open the sky is provides: fn $self.PORT.open(p: vec3<f32>, n: vec3<f32>, px: vec2<u32>) -> f32\n")
-        .category(Category::new("sky openness", "Asked at a point of a surface, how much of the sky's light on its side reaches it."))
+        .category(Category::new("sky openness", "Asked at a point of a surface, how much of the sky's light on its side reaches it.").carrying(&[SKY_SEEN]))
         .generators(&["told_openness"])
 }
 

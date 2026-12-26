@@ -12,11 +12,12 @@
 //! given on demand only with it; an optional one only where it is bound: left unconnected, the
 //! structure does not use the feature) while no optional input of its node existing only with it is
 //! left unbound ([`supported_by`]; of one existing with several features together, the feature it
-//! adds to the others is so lost, not one the node does without it), or when it carries an input whose bound value supports it, again
+//! adds to the others is so lost, not one the node does without it; one stated spare,
+//! [`Port::spare`](fn@Port::spare), loses none), or when it carries an input whose bound value supports it, again
 //! while no optional input of its node existing only with it is left unbound: as if the type of the
 //! value it gives held a flag per feature. A feature read through a part its type gives by itself
 //! ([`crate::Follows`]) is supported only where something on the path gives that part, wherever
-//! something could ([`ungiven`]). An output node
+//! something could, and a node gives it only where what it gives it by is bound ([`ungiven`]). An output node
 //! supports what the port it shows supports; two outputs of one structure may support different
 //! sets.
 //!
@@ -167,14 +168,20 @@ pub fn supported_by(c: &Component, p: usize, bound: impl Fn(&str) -> bool) -> BT
 /// node would do them in part at most. Of one existing with several, those it adds to the others:
 /// not one that another input exists with while asking fewer of them, which the node does without
 /// it (light alone, where the input is of a feature refining it); all of them where none is so.
+/// None of an input the node does its features without too ([`Port::spare`](field@Port::spare)).
 fn unfed(c: &Component, bound: impl Fn(&str) -> bool) -> BTreeSet<&'static str> {
+    unfed_by(c, bound).into_iter().flat_map(|(_, features)| features).collect()
+}
+
+/// [`unfed`], per input left unbound.
+fn unfed_by(c: &Component, bound: impl Fn(&str) -> bool) -> Vec<(&Port, BTreeSet<&'static str>)> {
     let with = |i: &Port| i.exists_with().into_iter().map(|f| f.name).collect::<BTreeSet<_>>();
     let each: Vec<BTreeSet<&'static str>> = c.inputs.iter().map(with).collect();
-    let left = c.inputs.iter().zip(&each).filter(|(i, _)| i.need == Need::Optional && !bound(i.name));
-    left.flat_map(|(_, all)| {
+    let left = c.inputs.iter().zip(&each).filter(|(i, _)| i.need == Need::Optional && !i.spare && !bound(i.name));
+    left.map(|(i, all)| {
         let without = |f: &&&'static str| each.iter().any(|e| e.contains(**f) && e.len() < all.len() && e.is_subset(all));
         let adds: Vec<&'static str> = all.iter().filter(|f| !without(f)).copied().collect();
-        if adds.is_empty() { all.iter().copied().collect() } else { adds }
+        (i, if adds.is_empty() { all.clone() } else { adds.into_iter().collect() })
     }).collect()
 }
 

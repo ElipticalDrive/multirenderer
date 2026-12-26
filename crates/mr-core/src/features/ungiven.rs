@@ -5,10 +5,11 @@
 //! what writes the value gives the part, and where nothing could: the value lacks what the part is
 //! made of. It could be given where a component of the library, taking a value of the type and
 //! handing it on with the part, reads of it with the same feature parts the value's writer gives
-//! itself. There the feature is lost.
+//! itself. There the feature is lost. So it is at a node that gives the part and does the feature by
+//! an input nothing feeds: it stands there giving none.
 use std::collections::HashSet;
 
-use super::writers;
+use super::{is_bound, unfed_by, writers};
 use crate::structure::{BuiltStructure, EdgeSpec};
 use crate::{Component, Feature, Library, Parts, Port};
 
@@ -63,6 +64,10 @@ fn lacking(
         let (m, c) = (at.0, comps[at.0].as_ref()?);
         let (id, out) = (&structure.nodes[m].id, &c.outputs[at.1]);
         if out.gives.contains(&part) {
+            let by = unfed_by(c, |i| is_bound(structure, m, i)).into_iter().find(|(_, features)| features.contains(feature.name));
+            if let Some((by, _)) = by {
+                return Some((edge.clone(), format!("`{id}` gives it only by its input `{}`, which nothing feeds", by.name)));
+            }
             continue;
         }
         if !out.carries.is_empty() {
