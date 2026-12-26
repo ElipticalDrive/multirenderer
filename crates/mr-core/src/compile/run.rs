@@ -178,6 +178,7 @@ impl Program {
                 let outputs: Vec<_> = p.outputs.iter().filter(given).cloned().collect();
                 let out = p.part("read the outputs back", |p| outputs.into_iter().map(|(name, slot)| of(p, name, slot)).collect());
                 p.changes_received();
+                p.label_outputs();
                 out
             })?;
             if self.options.deterministic && !self.producers.is_empty() {
@@ -291,8 +292,9 @@ impl Program {
         for (name, slot) in &given {
             words.insert(name, (self.output_words(*slot), self.slots[*slot].extent));
         }
+        let labels: Vec<_> = gives.sources().map(|(of, gifts)| self.gift_labels(of, gifts, &given)).collect();
         let known = std::mem::take(&mut self.known);
-        gives.give(&known, |g| match g {
+        gives.give(&known, labels, |g| match g {
             asynchronous::Gift::Stored(n) => words.remove(n.as_str()).expect("every given output is kept"),
             asynchronous::Gift::Open(ids, values, empties) => (self.closure_state(ids, values, empties).into(), None),
         });
@@ -318,16 +320,22 @@ impl Program {
         if self.failed.is_some() {
             return;
         }
-        let mut taken = vec![];
+        let mut taken: Vec<(String, asynchronous::Mark)> = vec![];
         // One with no far machine to do without is made to its end, or fails.
         let kept = !self.feeds.is_empty() && self.far_runs().any(crate::far::Running::falls_back);
         self.failed = self.feeds.iter().find_map(|f| f.next(&self.known, &mut taken, kept));
         if self.failed.is_some() || taken.is_empty() {
+            self.labels.next(vec![]);
             return;
         }
+        let (taken, mut labels): (Vec<_>, Vec<_>) = taken.into_iter().map(|(id, m)| ((id.clone(), m.since), (id, m.labels))).unzip();
         // Made otherwise since the value before, what is made of it starts over.
         match self.contained(|p| p.arrived_since(taken)) {
-            Ok(Ok(stale)) => self.feeds.iter().for_each(|f| f.forget(&stale)),
+            Ok(Ok(stale)) => {
+                self.feeds.iter().for_each(|f| f.forget(&stale));
+                labels.retain(|(id, _)| !stale.contains(id));
+                self.labels.next(labels);
+            }
             Ok(Err(reason)) => {
                 // Where a machine lost is why, it may be run without.
                 let lost = self.far_runs().find_map(crate::far::Running::lost).map(Box::new);

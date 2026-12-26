@@ -9,6 +9,7 @@ use crate::{
     Library, Port,
     compile::{Checked, Engine, Invalid, Merge, Options, Program, plan_nodes},
     gate::Gate,
+    label::Asking,
     structure::{EdgeSpec, End, BuiltStructure, NodeSpec},
     lockstep,
     model::{Out, Read, Write},
@@ -38,6 +39,8 @@ pub(super) struct Part {
     /// and those compiled anew: its line is of them, the queues it reads are kept under them
     /// ([`Reader`]).
     pub(super) nodes: Arc<BTreeSet<String>>,
+    /// What is labelled of the whole structure ([`crate::label`]).
+    pub(super) asking: Arc<Asking>,
     /// It checked in the gathering of the structure's refusals ([`Split::check_parts`]).
     pub(super) checked: Option<Checked>,
 }
@@ -142,6 +145,8 @@ pub(crate) struct Split {
     /// Per edge of the structure split, where it is asynchronous between two parts: collapsed, its
     /// two parts run as one, or why not ([`lockstep::apart`]).
     pub(crate) lockstep: Vec<Option<Result<(), String>>>,
+    /// What is labelled ([`crate::label`]).
+    pub(crate) asking: Arc<Asking>,
     parts: Vec<Part>,
     /// Every queue of the lines, on its line: made where it is not yet there.
     queues: Vec<(Arc<Shared>, (String, Reader), Queue)>,
@@ -166,6 +171,7 @@ pub(crate) fn split(
     merge: Merge,
 ) -> (Split, Vec<Invalid>) {
     let whole = Whole::new(structure, lib, gates, inputs);
+    let asking = Arc::new(Asking::of(structure, inputs, |n| whole.component(n)));
     let roots = joined_nodes(&whole, together);
     let apart = outputs_apart(&whole, &roots);
     if !structure.edges.iter().any(|e| e.asynchronous) && apart.is_empty() {
@@ -175,6 +181,7 @@ pub(crate) fn split(
             arrivals: vec![],
             gives: None,
             lockstep: vec![None; structure.edges.len()],
+            asking,
             parts: vec![],
             queues: vec![],
         };
@@ -269,6 +276,7 @@ pub(crate) fn split(
         // A running program's line of the producer of the same nodes goes on.
         shared: lines.parts.iter().find(|(nodes, _)| *nodes == held[k]).map_or_else(|| Shared::new(&lines.scheduler, home(k)), |(_, s)| s.clone()),
         nodes: held[k].clone(),
+        asking: asking.clone(),
         checked: None,
     });
     let mut split = Split {
@@ -278,6 +286,7 @@ pub(crate) fn split(
         gives: None,
         lockstep,
         parts: parts.collect(),
+        asking: asking.clone(),
         queues: vec![],
     };
     for (spec, by) in structure.nodes.iter().zip(&held_by) {
@@ -895,7 +904,7 @@ impl Split {
             now.clear();
         }
         for p in producers {
-            p.hold(inputs);
+            p.hold(inputs, &self.asking);
         }
         Ok(taken)
     }

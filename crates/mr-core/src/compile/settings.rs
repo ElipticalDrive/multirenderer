@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use crate::{input::{InputElement, InputSet}, renderer::Knob};
+use crate::{input::{InputElement, InputSet}, label::Labelled, renderer::Knob};
 use super::{
     Program, Slot, Source, each_once,
     builds::{BuildWhen, Made, build_timed},
@@ -159,9 +159,14 @@ impl Program {
             true => self.switch.as_ref().and_then(|s| s.port_of(&element.ty)),
             false => self.waiting(name),
         };
+        // The one place values enter, before any joins another.
+        let (entered, label) = self.entering(name, element, &words);
         match away {
             true => _ = self.caller.whole.remove(name),
-            false => self.give_input(name, element, words.clone())?,
+            false => self.give_input(name, element, words.clone(), label)?,
+        }
+        if entered.is_some() || !words.is_empty() {
+            self.entered(name, entered);
         }
         crate::input::set_whole(&mut self.caller.inputs, name, element, words, waits.as_ref());
         Ok(())
@@ -175,8 +180,8 @@ impl Program {
         own.or_else(|| self.producers.iter().find_map(|p| p.waiting(name)))
     }
 
-    /// [`Program::set_input`], without keeping what was set.
-    pub(crate) fn give_input(&mut self, name: &str, element: &InputElement, words: Arc<[u32]>) -> Result<(), String> {
+    /// [`Program::set_input`], without keeping what was set; `label`: that of what entered so far.
+    pub(crate) fn give_input(&mut self, name: &str, element: &InputElement, words: Arc<[u32]>, label: Labelled) -> Result<(), String> {
         if let Some(f) = &self.failed {
             return Err(f.to_string());
         }
@@ -191,12 +196,13 @@ impl Program {
         };
         let whole = self.caller.whole.remove(name);
         for (p, words) in held.into_iter().zip(theirs) {
-            self.producers[p].set_input(name, words, whole)?;
+            self.producers[p].set_input(name, words, whole, label.clone())?;
         }
         if let Some(words) = mine {
             let compared = self.unchanged.counts();
             let changed = self.giver(name)?.set(words, compared, whole)?;
             self.input_changed(name, changed);
+            self.labels.enter([(name.to_string(), label)]);
         }
         Ok(())
     }
@@ -223,9 +229,11 @@ impl Program {
     /// rest as it was ([`crate::Field`]); refused as [`Program::set_input`] is, or when the
     /// type has no such field.
     pub fn set_input_field(&mut self, name: &str, field: &str, value: f64) -> Result<(), String> {
+        let (entered, label) = self.entering_field(name, field, value);
         if !self.switched_away(name) {
-            self.give_input_field(name, field, value)?;
+            self.give_input_field(name, field, value, label)?;
         }
+        self.entered(name, entered);
         crate::input::set_field(&mut self.caller.inputs, name, field, value);
         Ok(())
     }
@@ -244,15 +252,16 @@ impl Program {
         &self.caller.inputs
     }
 
-    /// [`Program::set_input_field`], without keeping what was set.
-    pub(crate) fn give_input_field(&mut self, name: &str, field: &str, value: f64) -> Result<(), String> {
+    /// [`Program::set_input_field`], without keeping what was set; `label`: that of what entered
+    /// so far.
+    pub(crate) fn give_input_field(&mut self, name: &str, field: &str, value: f64, label: Labelled) -> Result<(), String> {
         if let Some(f) = &self.failed {
             return Err(f.to_string());
         }
         // In every part holding it ([`Program::give_input`]).
         let mut held = false;
         for p in self.producers.iter_mut().filter(|p| p.has(name)) {
-            p.set_input_field(name, field, value)?;
+            p.set_input_field(name, field, value, label.clone())?;
             held = true;
         }
         if held && self.own_input(name).is_none() {
@@ -263,6 +272,7 @@ impl Program {
         let words = crate::input::with_fields(&giver.port, giver.value.as_ref().map(|v| v.one().to_vec()), &[(field.to_string(), value)])?;
         let changed = giver.set(words.expect("fields given").into(), compared, true)?;
         self.input_changed(name, changed);
+        self.labels.enter([(name.to_string(), label)]);
         Ok(())
     }
 
@@ -296,6 +306,7 @@ impl Program {
 
     /// Input node `input` is one of [`Program::restarted`], named once.
     pub(super) fn restart(&mut self, input: String) {
+        self.labels.lacks(&input);
         if !self.caller.restarted.contains(&input) {
             self.caller.restarted.push(input);
         }
@@ -488,6 +499,7 @@ impl Program {
     /// nothing gives again.
     pub(super) fn filled_again(&mut self, nodes: &[usize]) {
         self.inputs_read(nodes).into_iter().for_each(|i| self.restart(i));
+        nodes.iter().for_each(|&n| self.labels.begins(&self.plan.nodes[n].id));
         // Per value read on the way from the inputs, its reader and its slot.
         let read = |p: &Program, n: usize| p.slots_read(n).into_iter().map(move |s| (n, s)).collect::<Vec<_>>();
         let mut todo: Vec<(usize, usize)> = nodes.iter().filter(|&&n| self.holds_state(n)).flat_map(|&n| read(self, n)).collect();

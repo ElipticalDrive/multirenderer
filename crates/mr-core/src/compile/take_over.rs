@@ -357,6 +357,7 @@ impl Program {
     /// ([`super::since`]).
     pub(super) fn take_over(&mut self, old: &mut Program, map: &Mapping, switch: u64) {
         self.knows_as(old, &map.otherwise, switch);
+        self.labels.go_on(std::mem::take(&mut old.labels));
         let mut dynamic: Vec<Option<Box<dyn DynNode>>> = std::mem::take(&mut old.dynamic).into_iter().map(Some).collect();
         let mut states: Vec<Option<NodeState>> = std::mem::take(&mut old.states).into_iter().map(Some).collect();
         let back: HashMap<usize, usize> = map.nodes.iter().enumerate().filter_map(|(n, m)| Some(((*m)?, n))).collect();
@@ -425,7 +426,10 @@ impl Program {
                 // New here, or holding other parts now: fields are set over the value the text
                 // gives; a value set whole is given again where it holds the parts now held,
                 // changes not (what they changed goes on).
+                // What entered is what did, given again.
+                let entered = self.caller.entered.get(&set.name).copied();
                 let _ = self.set_input_again(&set);
+                self.caller.entered.extend(entered.map(|e| (set.name.clone(), e)));
             }
         }
     }

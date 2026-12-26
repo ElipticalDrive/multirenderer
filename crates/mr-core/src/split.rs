@@ -555,6 +555,7 @@ pub(crate) fn bare(of: &Port, name: &'static str) -> Port {
         gives: vec![],
         truth_of: None,
         towards: None,
+        labelled: false,
         ..of.clone()
     }
 }

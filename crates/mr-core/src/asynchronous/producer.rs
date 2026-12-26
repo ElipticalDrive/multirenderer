@@ -7,14 +7,15 @@ use std::{
 
 use crate::{
     Library, Port,
-    compile::{Checked, EdgeShown, Engine, Failure, Invalid, Mapping, Program, Since, panic_text},
+    compile::{Checked, EdgeShown, Engine, Failure, Invalid, Mapping, OutputLabel, Program, panic_text},
     gate::Gate,
     structure::{EdgeSpec, End, BuiltStructure, NodeSpec},
     far::Lost,
     input::{InputElement, InputSet},
+    label::{Asking, Labelled},
     scheduler::{Scheduler, Work},
 };
-use super::{open::Gift, parts::{Part, invalid}, queue::Reader, run::{Arrival, Feed, Given, Gives, PartProgram, Shared, Stopped, drop_contained}};
+use super::{open::Gift, parts::{Part, invalid}, queue::{Mark, Reader}, run::{Arrival, Feed, Given, Gives, PartProgram, Shared, Stopped, drop_contained}};
 
 /// The producers of a program ([`Program::asked_in_runs`]).
 pub struct AskedInRuns(Vec<Arc<Shared>>);
@@ -312,17 +313,18 @@ impl Producer {
 
     /// Given what the caller set at one of its input nodes, as a producer begun since: whole, then
     /// its fields. Changes are not: what they changed is given whole ([`Program::restarted`]).
-    pub(crate) fn given_before(&mut self, set: &InputSet) {
+    /// `label`: that of all of it.
+    pub(crate) fn given_before(&mut self, set: &InputSet, label: &Labelled) {
         if self.ports.get(&set.name).is_none_or(|p| p.changes.is_some()) {
             return;
         }
         if let Some((element, words)) = &set.words
             && let Ok(words) = self.takes(&set.name, element, &words.one())
         {
-            let _ = self.set_input(&set.name, words, true);
+            let _ = self.set_input(&set.name, words, true, label.clone());
         }
         for (field, value) in &set.fields {
-            let _ = self.set_input_field(&set.name, field, *value);
+            let _ = self.set_input_field(&set.name, field, *value, label.clone());
         }
     }
 
@@ -378,14 +380,14 @@ impl Producer {
 
     /// Sets one of its input nodes to `words` ([`Producer::takes`]) from its next run on, never
     /// waiting for a run under way. Changes join those set since its last run began, as its run
-    /// takes them, but where `whole`: they are all it takes.
-    pub(crate) fn set_input(&mut self, node: &str, words: Arc<[u32]>, whole: bool) -> Result<(), String> {
+    /// takes them, but where `whole`: they are all it takes. `label`: that of what entered so far.
+    pub(crate) fn set_input(&mut self, node: &str, words: Arc<[u32]>, whole: bool, label: Labelled) -> Result<(), String> {
         if self.fed.contains_key(node) {
-            return self.give(node, &words);
+            return self.give(node, &words, label);
         }
         let (port, element) = self.input(node)?;
         let waits = (!whole).then_some(port);
-        self.set(node, |set| crate::input::set_whole(set, node, element, words, waits))
+        self.set(node, label, |set| crate::input::set_whole(set, node, element, words, waits))
     }
 
     /// The port of its input node `node`, of a type of changes, where changes set there wait for
@@ -401,14 +403,18 @@ impl Producer {
         waits.then(|| port.clone())
     }
 
-    /// `set` joins what the caller set for its next run ([`Line::set`]).
-    fn set(&self, node: &str, set: impl FnOnce(&mut Vec<InputSet>)) -> Result<(), String> {
+    /// `set` joins what the caller set for its next run ([`Line::set`]), with the label its input
+    /// node `node` has from then on.
+    fn set(&self, node: &str, label: Labelled, set: impl FnOnce(&mut Vec<InputSet>)) -> Result<(), String> {
         let mut line = self.shared.lock();
         match &line.failed {
             Some(f) => Err(f.to_string()),
             None if !line.has_program => Err(Stopped::Ended.said(node)),
             None => {
                 set(&mut line.set);
+                if label.is_asked() {
+                    line.entered.insert(node.into(), label);
+                }
                 Ok(())
             }
         }
@@ -417,7 +423,8 @@ impl Producer {
     /// A value the caller set at input node `node` of a part made only of input nodes: it joins
     /// the values waiting for each part reading it, the caller never waiting; where as many as
     /// may wait are waiting, it replaces the oldest, counted (as the caller's part's are).
-    pub(super) fn give(&mut self, node: &str, words: &[u32]) -> Result<(), String> {
+    /// `label`: that of what entered so far.
+    pub(super) fn give(&mut self, node: &str, words: &[u32], label: Labelled) -> Result<(), String> {
         let (port, now) = self.fed.get_mut(node).expect("an input fed by the caller");
         let stored = port.stored.expect("an input's type is stored");
         if !words.len().is_multiple_of(stored.words) {
@@ -427,17 +434,18 @@ impl Producer {
         if let Some(f) = &self.shared.lock().failed {
             return Err(f.to_string());
         }
-        self.put(node, words);
+        self.put(node, words, label);
         Ok(())
     }
 
     /// `words` join the values of input node `node` waiting for each part reading it.
-    fn put(&self, node: &str, words: &[u32]) {
+    fn put(&self, node: &str, words: &[u32], label: Labelled) {
+        let mark = Mark { labels: label.is_asked().then(|| Arc::from([label])), ..Mark::default() };
         let mut line = self.shared.lock();
         for source in self.sources.iter().filter(|s| s.node == node) {
             for r in &source.readers {
                 let queue = line.queues.get_mut(&(node.to_string(), r.clone())).expect("made with the producer");
-                queue.put(vec![(Arc::from(words), None)], Since::default(), true);
+                queue.put(vec![(Arc::from(words), None)], mark.clone(), true);
             }
         }
         self.shared.rouse(&line);
@@ -451,15 +459,15 @@ impl Producer {
     }
 
     /// Sets a field of one of its input nodes ([`Program::set_input_field`]) from its next
-    /// run on.
-    pub(crate) fn set_input_field(&mut self, node: &str, field: &str, value: f64) -> Result<(), String> {
+    /// run on. `label`: that of what entered so far.
+    pub(crate) fn set_input_field(&mut self, node: &str, field: &str, value: f64, label: Labelled) -> Result<(), String> {
         if let Some((port, now)) = self.fed.get(node) {
             let words = crate::input::with_fields(port, Some(now.clone()), &[(field.to_string(), value)])?.expect("fields given");
-            return self.give(node, &words);
+            return self.give(node, &words, label);
         }
         // Refused here, so that its run takes it.
         crate::input::with_fields(self.input(node)?.0, None, &[(field.to_string(), value)])?;
-        self.set(node, |set| crate::input::set_field(set, node, field, value))
+        self.set(node, label, |set| crate::input::set_field(set, node, field, value))
     }
 
     /// Makes `change` to its program, between two of its runs.
@@ -477,7 +485,7 @@ impl Producer {
     /// what runs (its nodes' state, slots, what it finished) where told
     /// ([`Producer::take_over`]). `changed`: the sources whose values hold other parts than before.
     pub(super) fn remake(&self, part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::input::Input], changed: HashSet<String>) -> Result<Remade, Vec<Invalid>> {
-        let Part { structure, edges, arrivals, sources, checked, .. } = part;
+        let Part { structure, edges, arrivals, sources, checked, asking, .. } = part;
         let seen = Compiled::of(&structure, &arrivals, gates, inputs, &sources);
         // A part made only of input nodes runs nothing.
         if seen == self.compiled || !self.fed.is_empty() {
@@ -494,6 +502,8 @@ impl Producer {
                 Stopped::Ended => invalid("a producer", "its thread ended"),
             }])
         })?;
+        let mut made = made;
+        made.0.begin_labels(&asking);
         let edges = edges.into_iter().zip(made.0.edges().to_vec()).collect();
         Ok(Remade { edges, sources, anew: Some(Anew { made, seen, changed }) })
     }
@@ -529,8 +539,9 @@ impl Producer {
     }
 
     /// Its input nodes as `inputs` now hold; one of them the caller is the producer of, whose
-    /// value holds other parts than before, has the value the text gives.
-    pub(super) fn hold(&mut self, inputs: &[crate::input::Input]) {
+    /// value holds other parts than before, has the value the text gives, labelled as `asking`
+    /// says.
+    pub(super) fn hold(&mut self, inputs: &[crate::input::Input], asking: &Asking) {
         let own = || inputs.iter().filter(|i| self.nodes.contains(&i.node));
         self.inputs = own().map(|i| (i.node.clone(), i.element().clone())).collect();
         self.ports = own().map(|i| (i.node.clone(), i.port().clone())).collect();
@@ -542,7 +553,19 @@ impl Producer {
                 given.extend(i.given().map(|w| (i.node.clone(), w.clone())));
             }
         }
-        given.iter().for_each(|(node, words)| self.put(node, words));
+        given.iter().for_each(|(node, words)| self.put(node, words, asking.start(node)));
+    }
+
+    /// The labels of its outputs stating they are labelled, as of its last run.
+    pub(crate) fn labels(&self) -> Vec<OutputLabel> {
+        self.shared.lock().labels.clone()
+    }
+
+    /// Its program is told what is labelled ([`crate::compile::Labels::told`]), between two runs.
+    pub(crate) fn tell_labels(&self, asking: &Arc<Asking>, entered: &HashMap<String, Labelled>, lacking: &[String]) {
+        if self.is_task() {
+            let _ = self.shared.change(|r| r.program.told_labels(asking, entered, lacking));
+        }
     }
 }
 
@@ -565,7 +588,7 @@ impl Drop for Producer {
 /// Starts one producer: its program compiled and handed to the scheduler, which runs it once a
 /// part reading it runs.
 pub(super) fn start(part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::input::Input]) -> Result<Producer, Vec<Invalid>> {
-    let Part { structure, edges, arrivals, sources, inside, shared, nodes, checked } = part;
+    let Part { structure, edges, arrivals, sources, inside, shared, nodes, checked, asking } = part;
     let Checked { engines, make } = checked.expect("checked in the gathering");
     let called = arrivals.iter().flat_map(|a| a.opened.iter().flatten().flat_map(|c| &c.nodes)).map(|c| c.origin.clone()).collect();
     let arriving: HashSet<String> = arrivals.iter().map(|a| a.node.clone()).collect();
@@ -582,9 +605,10 @@ pub(super) fn start(part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::
     // run only on a value arriving, roused when one joins what it reads.
     let on_arrival = !arrivals.is_empty() && structure.nodes.iter().all(|n| arriving.contains(&n.id) || gates.iter().any(|g| g.node == n.id && g.far().is_none()));
     let links = Arc::new(crate::gate::Links::default());
-    let program = contained_compiler(|| {
+    let mut program = contained_compiler(|| {
         crate::gate::opening_into(&links, || make(&structure, lib, (&arrivals, gates, inputs)))
     })?;
+    program.begin_labels(&asking);
     let mut producer = Producer {
         inputs: program.input_elements().into_iter().filter(|(n, _)| !arriving.contains(n)).collect(),
         ports: inputs.iter().filter(|i| nodes.contains(&i.node)).map(|i| (i.node.clone(), i.port().clone())).collect(),
@@ -618,7 +642,7 @@ pub(super) fn start(part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::
     let own = inputs.iter().filter(|i| producer.fed.contains_key(&i.node));
     let given: Vec<_> = own.filter_map(|i| Some((&i.node, i.given()?))).collect();
     for (node, words) in given {
-        producer.give(node, words).map_err(|e| vec![invalid(node, e)])?;
+        producer.give(node, words, asking.start(node)).map_err(|e| vec![invalid(node, e)])?;
     }
     Ok(producer)
 }

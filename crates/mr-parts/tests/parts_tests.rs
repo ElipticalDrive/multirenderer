@@ -58,6 +58,7 @@
 #[path = "kept.rs"] mod kept;
 #[path = "knob_grids.rs"] mod knob_grids;
 #[path = "knob_ranges.rs"] mod knob_ranges;
+#[path = "labels.rs"] mod labels;
 #[path = "late.rs"] mod late;
 #[path = "light_share.rs"] mod light_share;
 #[path = "linked.rs"] mod linked;

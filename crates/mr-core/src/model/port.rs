@@ -104,6 +104,8 @@ pub struct Port {
     /// measures how far the output and the input each are from it ([`crate::check::Towards`]):
     /// a measurement beside the comparison with the reference, failing nothing.
     pub towards: Option<&'static str>,
+    /// For an output: whether its values are labelled ([`Port::labelled`](fn@Port::labelled)).
+    pub labelled: bool,
     /// Where its type's values are changes ([`Port::changes`](fn@Port::changes)), how they
     /// join: a part reading it less often than they are made receives every one, in order, none
     /// twice.
@@ -284,6 +286,7 @@ impl Port {
             category: None,
             truth_of: None,
             towards: None,
+            labelled: false,
             changes: None,
             numbered: None,
             generators: &[],
@@ -649,6 +652,12 @@ impl Port {
     /// holds the next value its producer finished, or the empty value of its type.
     pub fn asynchronous(mut self) -> Port {
         self.asynchronous = true;
+        self
+    }
+    /// An output whose values are labelled ([`crate::label`]): each known by a digest of all it
+    /// was made from and by, which the system works out ([`crate::Program::labels`]).
+    pub fn labelled(mut self) -> Port {
+        self.labelled = true;
         self
     }
     /// An input that, where no value came before, holds this run's value of the input `input`, of

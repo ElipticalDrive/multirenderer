@@ -60,6 +60,8 @@ pub(crate) struct Known {
     fills: HashMap<usize, Vec<String>>,
     /// The arriving nodes whose values are made of those alone ([`Arrival::again`]).
     again: HashSet<usize>,
+    /// The arriving nodes holding the last value that arrived ([`Arrival::holds`]).
+    holds: HashSet<usize>,
 }
 
 impl Known {
@@ -73,6 +75,7 @@ impl Known {
             known.fills.insert(n, a.fills.clone());
             known.behind.insert(n, a.behind.clone());
             known.again.extend(a.again.then_some(n));
+            known.holds.extend(a.holds.then_some(n));
         }
         known
     }
@@ -97,6 +100,16 @@ impl Known {
     /// all its values.
     pub(super) fn given_again(&self, n: usize) -> bool {
         self.again.contains(&n)
+    }
+
+    /// Whether arriving node `n` holds the last value that arrived in a run nothing arrives in.
+    pub(super) fn holds(&self, n: usize) -> bool {
+        self.holds.contains(&n)
+    }
+
+    /// Whether a value arrived at arriving node `id` yet.
+    pub(super) fn took(&self, id: &str) -> bool {
+        self.took.contains_key(id)
     }
 
     /// The switches what node `id` gives now was made since.

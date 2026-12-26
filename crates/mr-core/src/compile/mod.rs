@@ -98,6 +98,7 @@ mod failure;
 mod fuse;
 mod handed;
 mod keep;
+mod labels;
 mod late;
 mod native;
 mod nodes;
@@ -119,6 +120,8 @@ mod take_over;
 mod unchanged;
 mod batch;
 mod values;
+#[cfg(test)]
+mod labels_tests;
 #[cfg(test)]
 mod tests;
 
@@ -160,6 +163,8 @@ pub(crate) use program::Checked;
 pub(crate) use failure::{panic_text, unrefused};
 pub(crate) use late::{carried_late, late_id};
 pub(crate) use handed::has as handed_has;
+pub use labels::OutputLabel;
+pub(crate) use labels::Labels;
 pub(crate) use since::{Known, Since, another};
 pub(crate) use take_over::Mapping;
 
@@ -228,6 +233,8 @@ struct CallerSet {
     knobs: Vec<Knob>,
     /// The inputs set ([`Program::inputs_set`]).
     inputs: Vec<InputSet>,
+    /// What entered at each input node, as labels are made of it ([`crate::label`]).
+    entered: HashMap<String, crate::label::Entered>,
     /// The input nodes read by a node a knob remade or a switch started over, not yet asked
     /// ([`Program::restarted`]).
     restarted: Vec<String>,
@@ -465,6 +472,8 @@ pub struct Program {
     gives: Option<(asynchronous::Gives, Vec<(String, usize)>)>,
     /// The switches its values, and those it reads, were made since ([`since`]).
     known: Known,
+    /// The labels of its values, where any are asked for ([`labels`]).
+    labels: Labels,
     /// What the caller set and asked for.
     caller: CallerSet,
     /// What is counted across the programs compiled from it.

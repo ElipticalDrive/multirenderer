@@ -6,7 +6,7 @@ use std::{
     sync::Arc,
 };
 
-use crate::{Port, compile::{Failure, Since}, far::Lost, structure::EdgeSpec, input::InputSet, model::{KnobDecl, Spacing}};
+use crate::{Port, compile::{Failure, OutputLabel, Since}, far::Lost, label::Labelled, structure::EdgeSpec, input::InputSet, model::{KnobDecl, Spacing}};
 use super::open::HandedClosure;
 
 /// The knobs an asynchronous edge has.
@@ -68,6 +68,10 @@ pub(super) struct Line {
     /// What the caller set at its input nodes since its last run began: taken as the next
     /// begins, so a caller setting one never waits for a run under way.
     pub(super) set: Vec<InputSet>,
+    /// The labels of what `set` holds, by input node.
+    pub(super) entered: HashMap<String, Labelled>,
+    /// Those of its outputs stating they are labelled, as of its last run.
+    pub(super) labels: Vec<OutputLabel>,
     /// The input nodes filling state its runs started over as a value arrived, not yet asked.
     pub(super) restarted: Vec<String>,
 }
@@ -83,6 +87,11 @@ impl Line {
     /// ([`Line::lost`]), of which they see no more than that nothing arrives.
     pub(super) fn fails(&self) -> Option<&Failure> {
         self.failed.as_ref().filter(|_| self.lost().is_none())
+    }
+
+    /// What the caller set since the last run began, with its labels, taken.
+    pub(super) fn taken(&mut self) -> (Vec<InputSet>, HashMap<String, Labelled>) {
+        (std::mem::take(&mut self.set), std::mem::take(&mut self.entered))
     }
 
     /// Whether the producer is to start nothing now: it stops with its program, a change waits
@@ -111,13 +120,27 @@ fn carries(ports: &[Port], closures: &[Option<HandedClosure>]) -> Carries {
 /// grid, that grid's width and height.
 pub(crate) type Words = (Arc<[u32]>, Option<[u32; 2]>);
 
+/// What goes beside a value given another part.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Mark {
+    /// The switches it was made since.
+    pub(crate) since: Since,
+    /// Its labels.
+    pub(crate) labels: OfPorts,
+}
+
+/// Per output of a value given another part, its label; none where they are not asked for
+/// ([`crate::label`]).
+pub(crate) type OfPorts = Option<Arc<[Labelled]>>;
+
 /// What waits at one place of a queue: a value, or where values of changes joined a full queue
 /// ([`Queue::put`]) several, oldest first, each its asynchronous outputs in their stored form.
 #[derive(Clone)]
 pub(super) struct Place {
     values: Vec<Vec<Words>>,
-    /// The switches they were made since, one and all.
-    since: Since,
+    /// The switches they were made since, one and all, and the labels of the newest: of changes,
+    /// those of all before it too.
+    mark: Mark,
     /// Where values pile here: the pile's words, and what they were after it was last joined (0:
     /// not yet).
     pile: Option<(usize, usize)>,
@@ -153,8 +176,8 @@ pub(super) struct Queue {
     pub(super) held: Option<Vec<Words>>,
     /// Where the reader's run may be left ([`super::Feed::next`]): what it took as its run started,
     /// taken again by the next one after a run left.
-    pub(super) kept: Option<(Vec<Words>, Since)>,
-    pub(super) again: Option<(Vec<Words>, Since)>,
+    pub(super) kept: Option<(Vec<Words>, Mark)>,
+    pub(super) again: Option<(Vec<Words>, Mark)>,
     /// The number of the producer's run last begun as what waited was emptied ([`Queue::empty`]):
     /// what that run and those before it finish later is emptied too.
     pub(super) emptied: Option<u64>,
@@ -238,7 +261,7 @@ impl Queue {
         self.changes.iter().any(Option::is_some)
     }
 
-    /// `value`, made since the switches `since`, joins those waiting. Where as many wait as may
+    /// `value`, `mark` beside it, joins those waiting. Where as many wait as may
     /// and its writer is not held back: of changes it joins the newest waiting, taken with it,
     /// none lost; any other value replaces the oldest, counted where `counted` and the queue is
     /// read. Changes made since a switch the newest was not never join it: they wait at a place
@@ -248,15 +271,16 @@ impl Queue {
     /// they were after the last such joining, and at least twice [`crate::PILE_FLOOR`]: what
     /// waits stays within twice the joined size (a join keeping each cell's last change: the
     /// cells changed), and joining costs a constant times the words that arrived.
-    pub(super) fn put(&mut self, value: Vec<Words>, since: Since, counted: bool) {
-        let alike = self.values.back().is_some_and(|p| p.since == since);
+    pub(super) fn put(&mut self, value: Vec<Words>, mark: Mark, counted: bool) {
+        let alike = self.values.back().is_some_and(|p| p.mark.since == mark.since);
         if !self.has_room() && (alike || !self.of_changes()) {
             if self.of_changes()
-                && let Some(Place { values: newest, pile, piled, .. }) = self.values.back_mut()
+                && let Some(Place { values: newest, mark: beside, pile, piled }) = self.values.back_mut()
             {
                 let (words, joined) = pile.get_or_insert_with(|| (newest.iter().map(|v| words_of(v)).sum(), 0));
                 *words += words_of(&value);
                 newest.push(value);
+                *beside = mark;
                 if *words >= 2 * (*joined).max(crate::PILE_FLOOR) {
                     let all = std::mem::take(newest);
                     *piled += all.len() as u64 - 1;
@@ -269,30 +293,31 @@ impl Queue {
             self.values.pop_front();
             self.replaced += u64::from(counted && !self.unread);
         }
-        self.values.push_back(Place { values: vec![value], since, pile: None, piled: 0 });
+        self.values.push_back(Place { values: vec![value], mark, pile: None, piled: 0 });
     }
 
     /// What a run of the part reading it takes: the oldest value waiting; where an output's
     /// type states that its values are changes, every value waiting (but for those made since a
     /// switch the oldest was not, the next run's), an output of such a type
     /// holding theirs joined by the type's join in one call, oldest first (the cost of the sum
-    /// of their sizes), and any other the newest's; with it, the switches it was made since.
+    /// of their sizes), and any other the newest's; with it, what goes beside the newest.
     /// Those before the first that `takes` takes by that are dropped, counted as replaced.
-    pub(super) fn take(&mut self, takes: impl Fn(&Since) -> bool) -> Option<(Vec<Words>, Since)> {
-        while let Some(stale) = self.values.pop_front_if(|p| !takes(&p.since)) {
+    pub(super) fn take(&mut self, takes: impl Fn(&Since) -> bool) -> Option<(Vec<Words>, Mark)> {
+        while let Some(stale) = self.values.pop_front_if(|p| !takes(&p.mark.since)) {
             self.replaced += stale.count();
         }
         let first = self.values.pop_front()?;
-        let since = first.since.clone();
         self.taken += first.count();
+        let mut mark = first.mark;
         let mut all = first.values;
         while self.of_changes()
-            && let Some(next) = self.values.pop_front_if(|p| p.since == since)
+            && let Some(next) = self.values.pop_front_if(|p| p.mark.since == mark.since)
         {
             self.taken += next.count();
             all.extend(next.values);
+            mark = next.mark;
         }
-        Some((join_all(&self.changes, all)?, since))
+        Some((join_all(&self.changes, all)?, mark))
     }
 
     /// The changes that wait change nothing, nor will those of the producer's runs up to number

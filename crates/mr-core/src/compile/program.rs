@@ -438,6 +438,7 @@ impl Program {
         }
         let given = (&split.arrivals[..], &gated.gates[..], &inputs[..]);
         let mut program = (make_callers.make)(&split.callers, lib, given)?;
+        program.labels.begin(&split.asking);
         program.counted.traffic = traffic;
         program.edge_of = origins;
         program.source = Source::BuiltStructure(Box::new(given_structure.clone()));
@@ -484,6 +485,7 @@ impl Program {
         match over {
             Some((old, map)) => {
                 let ran: Vec<_> = old.producers.iter().map(|p| p.runs_on().0).collect();
+                let asked = !old.labels.asking.none();
                 let switch = super::another();
                 let mut producers = std::mem::take(&mut old.producers);
                 let remade = split.remake(&mut producers, lib, &gated.gates, inputs, (&*old, switch));
@@ -497,12 +499,14 @@ impl Program {
                 // fills its state.
                 let held = |set: &&InputSet| map.held.iter().any(|(n, e)| *n == set.name && self.input_element(n).ok() == Some(e));
                 let set: Vec<InputSet> = self.caller.inputs.iter().filter(held).cloned().collect();
+                let labels: Vec<_> = set.iter().map(|set| self.entry(&set.name)).collect();
                 for p in self.producers.iter_mut().filter(|p| !ran.contains(&p.runs_on().0)) {
-                    set.iter().for_each(|set| p.given_before(set));
+                    set.iter().zip(&labels).for_each(|(set, label)| p.given_before(set, label));
                 }
                 let begun = self.producers.iter().filter(|p| !ran.contains(&p.runs_on().0));
                 let filling: Vec<String> = begun.flat_map(|p| p.state_inputs.clone()).collect();
                 filling.into_iter().for_each(|i| self.restart(i));
+                self.tell_labels(asked, |p| !ran.contains(&p.runs_on().0));
                 split.prune();
                 asynchronous::mark_read(&self.feeds, &self.producers, gives.as_ref());
                 taken.end(self, switch);
@@ -885,6 +889,7 @@ impl Program {
                 feeds: asynchronous::feeds(arrivals, &heard),
                 gives: None,
                 known,
+                labels: super::Labels::default(),
                 caller: CallerSet::default(),
                 counted: Counted { build_costs, ..Counted::default() },
                 lib: lib.clone(),

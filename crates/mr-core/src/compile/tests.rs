@@ -15,7 +15,7 @@ impl Backend for NativeBackend {
 struct TextBackend;
 impl Backend for TextBackend {}
 
-fn apis() -> Vec<(&'static str, ApiDecl)> {
+pub(super) fn apis() -> Vec<(&'static str, ApiDecl)> {
     vec![
         (
             "native",

@@ -20,6 +20,7 @@ pub mod guard;
 pub mod identity;
 pub mod input;
 pub mod known;
+pub mod label;
 pub mod lists;
 mod lockstep;
 pub mod math;
