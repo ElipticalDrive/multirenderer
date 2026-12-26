@@ -291,6 +291,9 @@ impl Layout for Cells {
     fn grow_reads() -> Vec<usize> {
         vec![0]
     }
+    fn held(&self) -> Vec<([i32; 3], u16)> {
+        held(&self.state, &self.slots)
+    }
     const TAKES_WORDS: bool = true;
     fn of_words(words: Vec<Vec<u32>>) -> Cells {
         Cells::of_table(&words[1], &words[2], 0)

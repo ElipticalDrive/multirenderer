@@ -1,8 +1,11 @@
 # Scores recorded by the guard: KEY, OUTPUT, EQUAL/TOTAL, KIND=COUNT[ largest STEPS by N0,N1,...]..., tab-separated.
 # Written only when asked (`multirenderer scores record`); a later score of a key is judged against it.
+# changed=N/TOTAL of INPUT: of TOTAL values of the output, N differ bit for bit from those of its input INPUT (of the output's type and item count; one field per such input); 0 fails the check.
 sparse_octree vs cell_map (scalar on cpu; changes cells within 2^29 of the origin)	volume.samples	36828/36828
 sparse_octree vs cell_map (scalar on cpu; changes cells within 2^29 of the origin)	volume.empty	36828/36828
 sparse_octree vs cell_map (scalar on cpu; changes cells within 2^29 of the origin)	volume.cursor	36828/36828
+sparse_octree vs cell_map (scalar on cpu; changes cells within 2^29 of the origin)	held	19152/19152	changed=19111/22356 of changes
 sparse_octree vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; changes cells within 2^29 of the origin)	volume.samples	36828/36828
 sparse_octree vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; changes cells within 2^29 of the origin)	volume.empty	36828/36828
 sparse_octree vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; changes cells within 2^29 of the origin)	volume.cursor	36828/36828
+sparse_octree vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; changes cells within 2^29 of the origin)	held	19152/19152	changed=19111/22356 of changes

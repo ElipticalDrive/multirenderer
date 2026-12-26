@@ -33,6 +33,9 @@ pub struct Layers {
 
 impl Layout for Layers {
     type By = geometry::Value;
+    fn held(&self) -> Vec<([i32; 3], u16)> {
+        self.layers.iter().flat_map(|(material, cells)| cells.iter().map(|&c| (c, *material))).collect()
+    }
     fn apply(&mut self, cell: [i32; 3], material: u16) {
         let old = self.layers.iter_mut().position(|(_, cells)| cells.remove(&cell));
         if old.is_some() != (material != 0) {

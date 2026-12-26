@@ -25,6 +25,11 @@ fn code(r: [i32; 3]) -> u64 {
     (0..21).fold(0, |c, b| (0..3).fold(c, |c, a| c | (((r[a] >> b) as u64 & 1) << (3 * b + a))))
 }
 
+/// The offset whose Morton code is `c` ([`code`]).
+fn offset(c: u64) -> [i32; 3] {
+    [0, 1, 2].map(|a| (0..21).fold(0, |v, b| v | ((c >> (3 * b + a) & 1) as i32) << b))
+}
+
 #[derive(Clone, Default)]
 pub struct Cells {
     /// The bounds of the cells held, kept by the changes and as the code reads them: lowest
@@ -102,6 +107,12 @@ fn $self.volume.material(cell: vec3<i32>) -> u32 {
 
 impl Layout for Cells {
     type By = geometry::Value;
+    /// Its array's entries, each once: a gap is a copy of the next, or past them all.
+    fn held(&self) -> Vec<([i32; 3], u16)> {
+        let slots = self.sorted.slots();
+        let last = |&(i, e): &(usize, &(u64, u16))| *e != Slot::END && slots.get(i + 1) != Some(e);
+        slots.iter().enumerate().filter(last).map(|(_, &(c, m))| (offset(c).map(|v| v - HALF), m)).collect()
+    }
     fn apply(&mut self, cell: [i32; 3], material: u16) {
         if cell.iter().any(|&v| !(-HALF..HALF).contains(&v)) {
             return;

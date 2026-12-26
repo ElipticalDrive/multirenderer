@@ -222,6 +222,10 @@ fn $self.volume.material(cell: vec3<i32>) -> u32 {
 
 impl Layout for Cells {
     type By = geometry::Value;
+    /// Its tables' cells.
+    fn held(&self) -> Vec<([i32; 3], u16)> {
+        self.slots.iter().filter(|s| s.1 != 0).copied().collect()
+    }
     fn apply(&mut self, cell: [i32; 3], material: u16) {
         let old = self.cells.get(&cell).copied().unwrap_or(0);
         if old == material {

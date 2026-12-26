@@ -39,17 +39,22 @@ impl DynNode for Node {
             let changes: &geometry::Value = io.input(0);
             let cells = Arc::make_mut(&mut self.0);
             geometry::Cells::apply(&mut cells.0, changes);
-        } else {
+        } else if f == 1 {
             voxel_volume::give(io, 0, volume(self));
+        } else {
+            let mut held: Vec<geometry::Change> = self.0.0.iter().map(|(&c, &m)| (c, m).into()).collect();
+            held.sort_by_key(|c| [c.cell[2], c.cell[1], c.cell[0]]);
+            io.put::<geometry::Value>(1, Arc::new(held));
         }
     }
 }
 
 /// The reference, as the component of its node type declares it.
 pub fn reference() -> Component {
+    let changes = crate::edges::the_world::port("changes").reads("geometry").asynchronous();
     Component {
-        inputs: vec![crate::edges::the_world::port("changes").reads("geometry").asynchronous()],
-        outputs: vec![voxel_volume::port("volume")],
+        outputs: vec![voxel_volume::port("volume"), voxel_volume::kept::held_port(&changes)],
+        inputs: vec![changes],
         functions: vec![
             FnDecl {
                 reads: vec![Read::Input { input: 0, how: Access::AtAny }, Read::State],
@@ -62,6 +67,12 @@ pub fn reference() -> Component {
                 writes: vec![Write::Output { port: 0, how: Out::Callable }],
                 apis: vec!["scalar"],
                 ..FnDecl::new("volume", Domain::Open)
+            },
+            FnDecl {
+                reads: vec![Read::State],
+                writes: vec![Write::Output { port: 1, how: Out::Emit }],
+                apis: vec!["scalar"],
+                ..FnDecl::new("held", Domain::Once)
             },
         ],
         code: vec![("scalar", concat!(module_path!(), "::{volume}"))],

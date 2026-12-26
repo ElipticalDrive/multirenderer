@@ -71,7 +71,10 @@ fn a_storage_keeping_what_left_or_was_replaced_is_found() {
     const PASSING: &str = "passing_cells";
     let with = |fault: Option<Takes>, passing: bool| {
         let mut lib = crate::library();
-        let whole = Component { meta: &[("is", "technique")], ..super::reference() };
+        let mut whole = Component { meta: &[("is", "technique")], ..super::reference() };
+        // Its volume alone, which the check asks around the origin.
+        whole.outputs.truncate(1);
+        whole.functions.truncate(2);
         let planted = |takes: Takes| mr_core::node_maker(move |_| Box::new(Forgetful(BTreeMap::new(), takes)));
         let c = match fault {
             Some(takes) => Component { new: planted(takes), code: vec![], ..whole },
