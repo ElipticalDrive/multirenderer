@@ -20,7 +20,7 @@ use std::{
 };
 
 use crate::naming;
-use naming::{PARTS, SKIP, code_of, files, parts, root, types, violations, violations_typed};
+use naming::{PARTS, SKIP, code_of, files, parts, root, said, types, violations, violations_typed};
 
 /// Files of a copy by their path, each with the file it copies.
 type Files = BTreeMap<PathBuf, PathBuf>;
@@ -99,7 +99,7 @@ fn marked_in(dir: &Path) -> Vec<String> {
     let marked = |f: &PathBuf| {
         let text = fs::read_to_string(f).unwrap_or_default();
         let at = text.lines().enumerate().filter(|(_, l)| l.contains(TO_REWRITE));
-        at.map(|(n, _)| format!("{}:{}: a place of a copied part, still to be rewritten", f.display(), n + 1)).collect::<Vec<_>>()
+        at.map(|(n, _)| format!("{}:{}: a place of a copied part, still to be rewritten", said(f), n + 1)).collect::<Vec<_>>()
     };
     all.iter().filter(|f| f.extension().is_some_and(|e| e == "rs")).flat_map(marked).collect()
 }
@@ -219,7 +219,7 @@ fn said_in(dir: &Path) -> Vec<String> {
         for (n, line) in fs::read_to_string(file).unwrap_or_default().lines().enumerate() {
             let lower = line.to_lowercase();
             for w in NOT_IN_CORE.iter().filter(|w| lower.contains(*w)) {
-                out.push(format!("{}:{}: {w}", file.display(), n + 1));
+                out.push(format!("{}:{}: {w}", said(file), n + 1));
             }
         }
     }
@@ -344,7 +344,7 @@ fn reached_in(dir: &Path) -> Vec<String> {
         for (n, paths) in imports_of(&code) {
             for w in NOT_IN_A_PART.iter().filter(|w| w.contains("::")) {
                 if paths.iter().any(|p| p == w || p.starts_with(&format!("{w}::"))) {
-                    out.push(format!("{}:{n}: {w}: {why}", file.display()));
+                    out.push(format!("{}:{n}: {w}: {why}", said(file)));
                 }
             }
         }
@@ -354,7 +354,7 @@ fn reached_in(dir: &Path) -> Vec<String> {
                     !line[..i].ends_with(ident) && !line[i + w.len()..].starts_with(ident)
                 });
                 if whole {
-                    out.push(format!("{}:{}: {w}: {why}", file.display(), n + 1));
+                    out.push(format!("{}:{}: {w}: {why}", said(file), n + 1));
                 }
             }
         }

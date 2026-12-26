@@ -205,6 +205,11 @@ pub fn violations_of(root: &Path, only: Option<(&str, &str)>) -> Vec<String> {
     violations_typed(root, only, &types())
 }
 
+/// `path` as said to people and held against what is expected: with `/` on every system.
+pub fn said(path: &Path) -> String {
+    path.display().to_string().replace(std::path::MAIN_SEPARATOR, "/")
+}
+
 /// [`violations_of`] with the components' node types `types` (component, type).
 pub fn violations_typed(root: &Path, only: Option<(&str, &str)>, types: &[(&str, &str)]) -> Vec<String> {
     let parts = parts(root);
@@ -237,10 +242,7 @@ pub fn violations_typed(root: &Path, only: Option<(&str, &str)>, types: &[(&str,
             let says = source || states_structures(file.strip_prefix(root).unwrap());
             let value = *kind == "components" && !says && names_value(&code, name);
             if !file.starts_with(dir) && !user && (names(&code, name) || value) {
-                out.push(format!(
-                    "{} names {kind}/{name}",
-                    file.strip_prefix(root).unwrap().display()
-                ));
+                out.push(format!("{} names {kind}/{name}", said(file.strip_prefix(root).unwrap())));
             }
         }
     }

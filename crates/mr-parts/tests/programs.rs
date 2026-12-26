@@ -298,7 +298,7 @@ fn every_node_of_a_shipped_program_was_made_in_its_file() {
         let file = format!("crates/mr-parts/programs/{}.rs", p.name);
         for n in &p.built().unwrap().nodes {
             let at = n.places.made.unwrap_or_else(|| panic!("{}: {} has no place", p.name, n.id));
-            assert!(at.file.ends_with(&file), "{}: {} at {at}", p.name, n.id);
+            assert!(std::path::Path::new(at.file).ends_with(&file), "{}: {} at {at}", p.name, n.id);
             let line = p.text.lines().nth(at.line as usize - 1).unwrap();
             let (_, value) = mr_parts::PLACED.iter().find(|(c, _)| *c == n.component).unwrap();
             assert!(line.contains(&format!("s.add({value})")), "{}: {} at {at}: {line}", p.name, n.id);
