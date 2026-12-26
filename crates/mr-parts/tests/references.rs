@@ -1558,12 +1558,14 @@ impl<'a> Wiring<'a> {
         if let Some(m) = self.made.iter().find(fits) {
             return Some(m.from.clone());
         }
+        // As an edge binds them: the same type whole, standing as the same member of it.
+        let gives = |o: &Port| o.ty == input.ty && o.typed() == input.typed();
         let parts = self.parts;
         let mut order: Vec<&Part> = parts.iter().filter(|p| !path.contains(&p.0)).collect();
-        let fused = |p: &Part| self.sharing && p.1.outputs.iter().position(|o| o.typed() == input.typed()).is_some_and(|o| fuses(&p.1, o));
+        let fused = |p: &Part| self.sharing && p.1.outputs.iter().position(gives).is_some_and(|o| fuses(&p.1, o));
         order.sort_by_key(|p| (!fused(p), p.2 != Some(Meaning::Generator)));
         for (name, c, _) in order {
-            let Some(port) = c.outputs.iter().position(|o| o.typed() == input.typed()) else { continue };
+            let Some(port) = c.outputs.iter().position(gives) else { continue };
             let out = &c.outputs[port];
             if out.stored_form().is_none() && !apis.iter().all(|a| opens(c, port, a)) {
                 continue;
