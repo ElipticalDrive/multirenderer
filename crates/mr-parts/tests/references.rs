@@ -633,12 +633,6 @@ fn references_match_themselves() {
 /// One frame of an output: its words and their stored form.
 type Shown = (Vec<u32>, mr_core::Stored);
 
-/// The first generator the type of `input` lists: its name, its declaration and its output of
-/// the type.
-fn listed(lib: &Library, input: &Port) -> Option<(&'static str, Component, &'static str)> {
-    listed_at(lib, input, 0)
-}
-
 /// The generator of number `nth` of those the type of `input` lists, the last where there are
 /// fewer: its name, its declaration and its output of the type.
 fn listed_at(lib: &Library, input: &Port, nth: usize) -> Option<(&'static str, Component, &'static str)> {
@@ -650,7 +644,7 @@ fn listed_at(lib: &Library, input: &Port, nth: usize) -> Option<(&'static str, C
     input.generators.iter().filter_map(gives).take(nth + 1).last()
 }
 
-/// The most generators listed by an input of `c`, or of a generator [`fed_whole`] feeds it from.
+/// The most generators listed by an input of `c`, or of a generator [`fed`] feeds it from.
 fn feedings(lib: &Library, c: &Component) -> usize {
     let of = |input: &Port| {
         let from = |n| listed_at(lib, input, n).map_or(0, |(_, made, _)| feedings(lib, &made));
@@ -659,25 +653,16 @@ fn feedings(lib: &Library, c: &Component) -> usize {
     c.inputs.iter().map(of).max().unwrap_or(1).max(1)
 }
 
-/// Feeds each input of node `into` of `g` (component `c`) but `but` from the first generator its
-/// type lists, node `i{K}` for input K.
-fn fed(g: &mut BuiltStructure, lib: &Library, into: &str, c: &Component, but: Option<usize>) {
+/// Feeds each input of node `into` of `g` (component `c`) but `but` from the generator of number
+/// `nth` of those its type lists ([`listed_at`]), node `INTO_i{K}` for input K, and so on, each
+/// input of a generator (a ray query reads a volume) fed alike.
+fn fed(g: &mut BuiltStructure, lib: &Library, into: &str, c: &Component, but: Option<usize>, nth: usize) {
     for (i, input) in c.inputs.iter().enumerate().filter(|&(i, _)| Some(i) != but) {
-        let (from, _, port) = listed(lib, input).unwrap_or_else(|| panic!("no generator gives input `{}` of `{into}`", input.name));
-        g.nodes.push(node_of(&format!("i{i}"), from));
-        g.edges.push(link(&format!("i{i}.{port}"), &format!("{into}.{}", input.name)));
-    }
-}
-
-/// Every input of node `into` of `c` fed by the generator of number `nth` of those its type lists
-/// ([`listed_at`]), node `INTO_i{K}` for input K, and so on, each generator's inputs fed alike.
-fn fed_whole(g: &mut BuiltStructure, lib: &Library, into: &str, c: &Component, nth: usize) {
-    for (i, input) in c.inputs.iter().enumerate() {
         let (from, made, port) = listed_at(lib, input, nth).unwrap_or_else(|| panic!("no generator gives input `{}` of `{into}`", input.name));
         let id = format!("{into}_i{i}");
         g.nodes.push(node_of(&id, from));
         g.edges.push(link(&format!("{id}.{port}"), &format!("{into}.{}", input.name)));
-        fed_whole(g, lib, &id, &made, nth);
+        fed(g, lib, &id, &made, None, nth);
     }
 }
 
@@ -718,8 +703,8 @@ fn probed(
     g.nodes.extend([node_of("g", generator), in_k("p", name)]);
     g.edges.push(link(&format!("g.{port}"), &format!("p.{}", probe.inputs[at].name)));
     // A generator made from other types' values (a ray query of a volume) is fed by theirs.
-    fed_whole(&mut g, lib, "g", made, nth);
-    fed(&mut g, lib, "p", probe, Some(at));
+    fed(&mut g, lib, "g", made, None, nth);
+    fed(&mut g, lib, "p", probe, Some(at), 0);
     show(&mut g, "out", &format!("p.{}", probe.outputs[0].name));
     three_frames(lib, &g)
 }
@@ -793,7 +778,7 @@ fn elements(lib: &Library, (name, c, port): (&str, &Component, &Port), seeds: im
         if c.knobs.iter().any(|k| k.name == "seed") {
             g.nodes[0].knobs.push(("seed".into(), seed.into()));
         }
-        fed_whole(&mut g, lib, "g", c, 0);
+        fed(&mut g, lib, "g", c, None, 0);
         if port.stored_form().is_some() {
             show(&mut g, "out", &format!("g.{}", port.name));
         } else {
@@ -801,7 +786,7 @@ fn elements(lib: &Library, (name, c, port): (&str, &Component, &Port), seeds: im
             g.nodes.push(node_of("p", probe.name));
             g.edges.push(link(&format!("g.{}", port.name), &format!("p.{}", probe.component.inputs[at].name)));
             // What asks it is the same at every seed, but for the frame's number.
-            fed(&mut g, lib, "p", &probe.component, Some(at));
+            fed(&mut g, lib, "p", &probe.component, Some(at), 0);
             show(&mut g, "out", &format!("p.{}", probe.component.outputs[0].name));
         }
         for (words, stored) in frames(lib, &g, Sampling::FRAMES).expect("the CPU") {
@@ -919,7 +904,15 @@ fn stored_on_both(lib: &Library) -> Vec<(&'static str, &'static str, Vec<&'stati
     out
 }
 
+/// Three frames of `generator`'s stored output `port` as [`stored_made`] states them; `None` where
+/// the device does not open.
 fn stored_frames(lib: &Library, generator: &str, port: &str, api: Option<&str>) -> Option<Vec<Shown>> {
+    three_frames(lib, &stored_made(lib, generator, port, api))
+}
+
+/// The structure showing `generator`'s stored output `port`, natively or, where one is given, in the
+/// GPU API `api`, what it reads made by the generators listed first.
+fn stored_made(lib: &Library, generator: &str, port: &str, api: Option<&str>) -> BuiltStructure {
     let mut g = match api {
         None => BuiltStructure { nodes: vec![node_of("g", generator)], ..BuiltStructure::default() },
         Some(api) => {
@@ -928,9 +921,27 @@ fn stored_frames(lib: &Library, generator: &str, port: &str, api: Option<&str>) 
         }
     };
     let c = lib.component(generator).expect("a component");
-    fed(&mut g, lib, "g", &c, None);
+    fed(&mut g, lib, "g", &c, None, 0);
     show(&mut g, "out", &format!("g.{port}"));
-    three_frames(lib, &g)
+    g
+}
+
+/// Every generator of the library builds as [`a_generator_keeps_its_promises`] runs it: each stored
+/// output natively, one made from other types' values fed by theirs.
+#[test]
+fn every_generator_builds_where_it_is_checked_alone() {
+    let lib = mr_parts::library();
+    let made = lib.made();
+    let (mut built, mut refused) = (0, vec![]);
+    for p in made.parts.iter().filter(|p| p.meaning == Some(Meaning::Generator)) {
+        for port in p.component.outputs.iter().filter(|o| o.stored_form().is_some()) {
+            built += 1;
+            if let Err(e) = mr_testing::compile_feeding(&stored_made(&lib, p.name, port.name, None), &lib, Default::default()) {
+                refused.push(format!("{}.{}: {e:?}", p.name, port.name));
+            }
+        }
+    }
+    assert!(built > 0 && refused.is_empty(), "{} of {built} refused:\n{}", refused.len(), refused.join("\n"));
 }
 
 /// Where each of `on_both` (as [`stored_on_both`] gives them) differs on a GPU API from
