@@ -1,9 +1,10 @@
 //! That the checks ask hits at both ends of a ray (where it is asked from and up to, both
 //! counting): every reference giving a ray query, found by its type, planted as a technique leaving
 //! one end out.
+use crate::planted::around;
 use crate::reach::Reach;
 use mr_core::check::{Sampling, check};
-use mr_core::{Cases, Component, DynNode, Io, Knobs, Meaning, Ray};
+use mr_core::{Cases, Component, Knobs, Meaning, Ray};
 
 use super::{CONTACTS, Finds, Hit, Members, Value};
 
@@ -19,25 +20,20 @@ impl Finds for Short {
     }
 }
 
-/// A reference's node, its query made [`Short`].
-struct Node(Box<dyn DynNode>, LeavesOut);
-
-impl DynNode for Node {
-    fn call(&mut self, f: usize, io: &mut Io) {
-        self.0.call(f, io);
-        if let Some(q) = io.take_output(0) {
-            let q = q.downcast::<Value>().expect("a ray query");
-            super::put(io, 0, Short(*q, self.1));
-        }
-    }
-}
-
 /// `reference` as a technique leaving out `out`, its knobs at their defaults.
 fn planted(reference: Component, out: LeavesOut) -> Component {
     let (new, knobs) = (reference.new.clone(), reference.knobs.iter().map(|k| (k.name, k.default_value())).collect::<Vec<_>>());
     Component {
         doc: "Planted technique.",
-        new: mr_core::node_maker(move |k| Box::new(Node(new(&Knobs { values: knobs.clone(), ..k.clone() }), out))),
+        new: mr_core::node_maker(move |k| {
+            around(new(&Knobs { values: knobs.clone(), ..k.clone() }), move |inner, f, io| {
+                inner.call(f, io);
+                if let Some(q) = io.take_output(0) {
+                    let q = q.downcast::<Value>().expect("a ray query");
+                    super::put(io, 0, Short(*q, out));
+                }
+            })
+        }),
         meta: &[("is", "technique")],
         knobs: vec![],
         known: mr_core::known_maker(mr_core::known::none),

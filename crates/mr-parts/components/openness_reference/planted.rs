@@ -6,8 +6,9 @@ use crate::edges::{
     sky_openness::Openness,
 };
 use crate::nodes::sky_opennesses;
+use crate::planted::around;
 use mr_core::check::{Sampling, TRUTH, check};
-use mr_core::{Component, Departs, DynNode, Io, Nil, Ray};
+use mr_core::{Component, Departs, Nil, Ray};
 
 /// Openness by four diagonals on the side of +x alone, each mirrored to the surface's side.
 struct OneSided<Q>(Q, f32);
@@ -27,18 +28,6 @@ impl<Q: Finds> Openness for OneSided<Q> {
     }
 }
 
-/// The reference's node, its contract those rays (`reach` in lengths of a diagonal), its truth its own.
-struct Sided(Box<dyn DynNode>, f32);
-
-impl DynNode for Sided {
-    fn call(&mut self, function: usize, io: &mut Io) {
-        match function {
-            0 => sky_opennesses::run(io, 0, Nil, |q, _, _| OneSided(q, self.1)),
-            _ => self.0.call(function, io),
-        }
-    }
-}
-
 /// The reference as the library holds it.
 fn whole() -> Component {
     crate::library().component(own()).expect("in the library")
@@ -49,14 +38,20 @@ fn own() -> &'static str {
     module_path!().split("::").nth(2).expect("the component's directory")
 }
 
-/// The reference, its contract cast to one side; trusted by the known answers of its truth, those
-/// of its contract being its own rays'.
+/// The reference, its contract cast to one side (`reach` in lengths of a diagonal), its truth its
+/// own; trusted by the known answers of its truth, those of its contract being its own rays'.
 fn sided() -> Component {
     let made = whole();
     let (new, known) = (made.new.clone(), made.known.clone());
     Component {
         code: vec![],
-        new: mr_core::node_maker(move |k| Box::new(Sided(new(k), k.get("reach") as f32))),
+        new: mr_core::node_maker(move |k| {
+            let reach = k.get("reach") as f32;
+            around(new(k), move |inner, function, io| match function {
+                0 => sky_opennesses::run(io, 0, Nil, |q, _, _| OneSided(q, reach)),
+                _ => inner.call(function, io),
+            })
+        }),
         known: mr_core::known_maker(move || known().into_iter().filter(|k| k.frames.iter().all(|f| f.expect[0].is_none())).collect()),
         ..made
     }

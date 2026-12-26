@@ -5,9 +5,10 @@
 use std::sync::Arc;
 
 use crate::edges::voxel_volume::{self, VoxelVolume};
+use crate::planted::around;
 use mr_core::check::{Sampling, check, has_reference};
 use mr_core::meta::meaning;
-use mr_core::{Component, Cursor, DynNode, Io, Library, Meaning};
+use mr_core::{Component, Cursor, Library, Meaning};
 
 /// A volume answering as the one inside but for what is planted.
 struct Lying {
@@ -36,30 +37,6 @@ impl VoxelVolume for Lying {
     }
 }
 
-/// The node of the storage, its volume handed over wrapped.
-struct Planted {
-    inner: Box<dyn DynNode>,
-    empty: bool,
-    cursor: bool,
-}
-
-impl DynNode for Planted {
-    fn call(&mut self, f: usize, io: &mut Io) {
-        self.inner.call(f, io);
-        if let Some(v) = io.take_output(0) {
-            let inner = v.downcast::<voxel_volume::Value>().expect("a volume").as_ref().clone();
-            let lying = Lying { inner, empty: self.empty, cursor: self.cursor };
-            io.put::<voxel_volume::Value>(0, Arc::new(lying));
-        }
-    }
-    fn words_version(&self) -> u64 {
-        self.inner.words_version()
-    }
-    fn words(&self) -> Vec<Vec<u32>> {
-        self.inner.words()
-    }
-}
-
 /// The first storage of the library: a compared component with a reference giving only a
 /// volume, all its functions running in scalar code.
 fn storage(lib: &Library) -> &'static str {
@@ -85,7 +62,15 @@ fn planted(name: &str, empty: bool, cursor: bool) -> Component {
         f.apis.retain(|a| *a == "scalar");
     }
     c.code.retain(|(a, _)| *a != "scalar" && *a != "wgsl");
-    c.new = mr_core::node_maker(move |k| Box::new(Planted { inner: new(k), empty, cursor }));
+    c.new = mr_core::node_maker(move |k| {
+        around(new(k), move |inner, f, io| {
+            inner.call(f, io);
+            if let Some(v) = io.take_output(0) {
+                let inner = v.downcast::<voxel_volume::Value>().expect("a volume").as_ref().clone();
+                io.put::<voxel_volume::Value>(0, Arc::new(Lying { inner, empty, cursor }));
+            }
+        })
+    });
     c
 }
 

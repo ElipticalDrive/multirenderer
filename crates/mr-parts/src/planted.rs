@@ -1,15 +1,78 @@
 //! Shapes planted by this crate's tests (`tests/shapes.rs`, `tests/rounds.rs`), compiled into the library only
 //! with the feature `planted` (the crate's own tests turn it on), so that code the scalar API
-//! builds can call them as it calls parts' code; and a time limit of a test ([`within`]). Not
-//! parts: no directory, in no list of the library; the tests declare the components around these
-//! node objects.
+//! builds can call them as it calls parts' code; a time limit of a test ([`within`]); and a node
+//! around another ([`around`]). Not parts: no directory, in no list of the library; the tests
+//! declare the components around these node objects.
 // The scalar convention passes the carried value (`&Vec<u32>`) and one argument per read and write.
 #![allow(clippy::ptr_arg, clippy::too_many_arguments)]
 
 use std::sync::{OnceLock, mpsc};
 use std::time::Duration;
 
-use mr_core::{ApiType, DynNode, Io, Port, Stored, Value};
+use mr_core::{ApiType, DynNode, GridSize, Io, Port, Splitting, Stored, Value};
+
+/// [`around`].
+struct Around<F> {
+    inner: Box<dyn DynNode>,
+    call: F,
+}
+
+// A method the trait gives a default is forwarded too: left out, the node inside would lose it
+// in silence.
+#[deny(clippy::missing_trait_methods)]
+impl<F: FnMut(&mut dyn DynNode, usize, &mut Io) + Send + 'static> DynNode for Around<F> {
+    fn call(&mut self, function: usize, io: &mut Io) {
+        (self.call)(&mut *self.inner, function, io);
+    }
+    fn extents(&self) -> Vec<Option<[u32; 2]>> {
+        self.inner.extents()
+    }
+    fn read_over(&self, input: usize) -> Option<GridSize> {
+        self.inner.read_over(input)
+    }
+    fn hands_on(&self) -> bool {
+        self.inner.hands_on()
+    }
+    fn joins(&self) -> Option<&Splitting> {
+        self.inner.joins()
+    }
+    fn splits(&self) -> Option<&Splitting> {
+        self.inner.splits()
+    }
+    fn words_version(&self) -> u64 {
+        self.inner.words_version()
+    }
+    fn words(&self) -> Vec<Vec<u32>> {
+        self.inner.words()
+    }
+    fn words_since(&self, since: u64) -> Vec<Option<Vec<u32>>> {
+        self.inner.words_since(since)
+    }
+    fn grow(&mut self, read: &mut dyn FnMut(usize) -> Vec<u32>) -> Option<Vec<Vec<u32>>> {
+        self.inner.grow(read)
+    }
+    fn grow_reads(&self) -> Vec<usize> {
+        self.inner.grow_reads()
+    }
+    fn refusal_reads(&self) -> Vec<usize> {
+        self.inner.refusal_reads()
+    }
+    fn refused(&self, read: &mut dyn FnMut(usize) -> Vec<u32>) -> Option<String> {
+        self.inner.refused(read)
+    }
+    fn takes_words(&self) -> bool {
+        self.inner.takes_words()
+    }
+    fn take_words(&mut self, words: Vec<Vec<u32>>) {
+        self.inner.take_words(words);
+    }
+}
+
+/// A node whose calls are `call`, given the node `inner`, the function called and what the call
+/// sees; everything else asked of it is asked of `inner`.
+pub fn around(inner: Box<dyn DynNode>, call: impl FnMut(&mut dyn DynNode, usize, &mut Io) + Send + 'static) -> Box<dyn DynNode> {
+    Box::new(Around { inner, call })
+}
 
 /// Runs `test` on a thread of its own and fails with what it fails with, or, where it takes
 /// longer than `limit`, at that: a wait within one of its frames that no check between two frames
