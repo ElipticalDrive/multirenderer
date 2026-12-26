@@ -3,10 +3,6 @@
 What stands where and how it is checked. What the project is: the [overview](overview/README.md);
 installing and trying it: the [root README](../README.md).
 
-**State:** the foundation is being rebuilt from an empty skeleton to
-[docs/architecture/](architecture/README.md). The previous tree (its renderers,
-GUI, tools and documents) is kept under the git tag `old-tree`.
-
 ## Layout
 
 A directory holds one kind of thing, and an entry is named by the thing, by the one name it has

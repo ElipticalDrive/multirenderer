@@ -68,14 +68,13 @@ the CPU only:
 | 9 | 29 | 26 | 7 | 3 | 3 | 2 | 2 | 81 | 162 |
 
 Their product is about 139 million renderers from one program. Not every one of them is valid: of
-200 drawn at random while `toned` still had seven nodes (`openness` and `arriving` came after), 189
+200 drawn at random from the choices of the seven nodes other than `openness` and `arriving`, 189
 passed the compiler's check, and the other 11 were [refused](refusals.md) because a part asked to
 run on the GPU had no code for it. Of the valid ones 20 were run, and all gave a picture. The 162
 are what had to be written; the millions are not work for anyone.
 
-This lasts only while a new technique costs its own directory and nothing elsewhere. The
-project counts that: over 56 components added in December 2026, a component took 145 lines
-in its own directory and 0.6 outside it, on average
+What a new technique costs outside its own directory is counted: over 56 components added in
+December 2026, a component took 145 lines in its own directory and 0.6 outside it, on average
 ([`records/cost.tsv`](../../records/cost.tsv)).
 
 `target/release/multirenderer parts` lists the components, the types of node and the types of value.

@@ -1,11 +1,9 @@
 # The editor
 
 Reference for a person using the editor: what it shows, what each gesture does and what it keeps.
-For a first look, take the [tour](../overview/editor-tour.md). The program's Rust source is the way
-to describe a pipeline, and the editor shows and edits it there: beside each line stands what it makes. The shipped renderers are Rust
-programs built in, known by name (`spine`), the first edit of one making your own copy; a `.rs` file of your own opens in the
-editor, built and run by its host ([Editing](editing.md)). `edit` takes a shipped renderer's name or
-a `.rs` file's path. Names of parts and programs in this text are examples of what is typed.
+For a first look, take the [tour](../overview/editor-tour.md). The editor shows the program's Rust
+source, [the document](../architecture/the-editor.md), with what each line makes beside it. Names of
+parts and programs in this text are examples of what is typed.
 
 Files:
 

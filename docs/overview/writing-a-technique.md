@@ -22,7 +22,7 @@ fn outline(colours: &[Rgb], px: [u32; 2], size: [u32; 2], strength: f32) -> Rgb 
 ```
 
 **The same for the GPU**, in WGSL. `$self` and `$knob` are filled in per node, so two outlines in
-one shader do not collide. Today each algorithm is written once per language, and the
+one shader do not collide. Each algorithm is written once per language, and the
 [check](checking.md) is what holds the two texts together.
 
 ```wgsl
@@ -91,6 +91,7 @@ mr_core::node_type! {
     Tone: "Maps a view's colours to shown ones.";
     takes { colour: field::Value<Rgb>, view: camera_data::View }
     gives { colour: field::Value<Rgb> }
+    of { colour: [view] }
     form: &[MetaField::IS_COMPARED, EFFECT],
 }
 ```

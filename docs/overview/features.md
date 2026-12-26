@@ -2,8 +2,7 @@
 
 Lighting, textures, transparency, fog and the like are *features*. A renderer supports those its
 nodes can carry through to the output, and the view asks for the ones wanted. Where the view says
-nothing of a feature, it is asked for if the world shown uses it. Nothing is switched on inside a
-technique.
+nothing of a feature, it is asked for if the world shown uses it.
 
 ## Asked for or not
 

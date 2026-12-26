@@ -1,7 +1,7 @@
 ## The boundary
 
-The editor owns what is beyond the program: what each input node is fed and where each output
-goes.
+What each input node is fed and where each output goes are set in the editor, being beyond the
+program's [boundary](../architecture/boundary.md).
 
 **An input node** shows its name, its type and a row per field of its type. The mark in front
 of a field says who sets it:
@@ -48,6 +48,5 @@ shown), and what was last written.
 
 **The program's own page** (the Inspector with nothing selected): the program's head comment (its
 `//!` lines, which `describe` writes anew); `run`: the compile options with their documentation
-(`fuse`, `builds` in the background or waiting, `swap checks`, `for this machine`, `gates async`,
-`join rounds on device`, `write changed words`). The program runs in a worker process,
+(those `multirenderer help` lists). The program runs in a worker process,
 whose crash of any kind leaves the editor running; it tells its reasons with their places.

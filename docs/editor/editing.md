@@ -104,7 +104,7 @@ gestures is under [Keys and gestures](keys-and-gestures.md):
 - *Edge menu* (`…` at an edge): timing and fusion, one entry per word a script has for them, each labelled
   with its word and what it is (`late: handed on to the next frame`; an edge has one mark, so
   a timing takes the place of a fusion mark and back), the edge's own knobs and each gate's knobs as
-  rows, add a gate (a gate is removed in the source), `observe as` a name,
+  rows, add a gate, ✖ at a gate removes it, `observe as` a name,
   `show in the view`, `to X.port instead` / `from X.port instead` for the other ports the edge
   fits, remove.
 - *Port menu* (a click on a port's name): on an output port, `output` (an output node of it) and

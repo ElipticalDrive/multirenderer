@@ -1,7 +1,7 @@
 ## Starting it
 
 `multirenderer` alone opens the editor as it was left. `multirenderer edit RENDERER...` opens the
-programs named, in place of the programs that were open; how each was fed and run last time (what feeds its
+programs named (each a shipped renderer's name or a `.rs` file's path), in place of the programs that were open; how each was fed and run last time (what feeds its
 inputs, where its outputs go, how it is run)
 is applied to it again. The command line's `run`, `show`, `time` and `fly` stand
 beside it.

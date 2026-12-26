@@ -14,9 +14,9 @@ compared with the last. In December 2026 they were, among others:
 
 | Technique | Reference | On | Equal answers |
 |---|---|---|---|
-| `dda` | `brute_walk` | CPU | 12,276 of 12,276 |
-| `edge_outline` | `sobel_reference` | CPU | 23,012 of 24,552 |
-| `half_rays` | `pixel_rays` | CPU | 24,789 of 49,104 |
+| `dda` | `brute_walk` | CPU | 36,828 of 36,828 |
+| `edge_outline` | `sobel_reference` | CPU | 58,664 of 61,380 |
+| `half_rays` | `pixel_rays` | CPU | 77,039 of 110,484 |
 
 `dda` must be exact and is. `edge_outline` adds its numbers in another order than its reference, so it
 rounds otherwise, and it states by how much at most. `half_rays` is meant to lose something.
@@ -36,15 +36,15 @@ pixels differ, along the edges:
 ## A fault the eye misses
 
 `fixed_step_march` follows a ray in steps of a fixed length and so passes over thin corners. This is
-`spine` with `walk=fixed_step_march`, and the 6,002 pixels it gets wrong:
+`spine` with `walk=fixed_step_march`, and the 6,015 pixels it gets wrong:
 
 | The picture | What is wrong in it |
 |---|---|
 | ![The forest, with slight speckles on the ground](pictures/fixed-steps.webp) | ![Red dots all over the forest, densest on the ground](pictures/fixed-steps-difference.webp) |
 
-Had `dda` this fault, its score would fall from 12,276 equal answers to 3,940, and the check would say
-so with the kinds of difference found, such as `wrong cell`. The repository's tests plant faults like
-it to make sure that the check still notices.
+Against `brute_walk` it scores 35,191 of 49,104, and the check says what kinds of difference it
+found, such as `wrong cell`. The repository's tests plant faults to make sure that the check still
+notices.
 
 ## Running the checks
 
@@ -53,9 +53,6 @@ python3 scripts/check.py one edge_outline
 ```
 
 checks one component as the run of all checks does each.
-
-Renderers are not compared with one another: a combination rests on the checks of its parts, and on
-tests that a compiled renderer gives what its parts give alone.
 
 The rules are in the architecture: [node types and references](../architecture/references.md),
 [checking a component](../architecture/component-checks.md) and
