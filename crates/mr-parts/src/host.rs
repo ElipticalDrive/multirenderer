@@ -211,7 +211,9 @@ fn taken_tables(manifest: &str, root: &Path) -> String {
         }
         if keep {
             let line = match line.split_once("path = \"") {
-                Some((before, path)) if !Path::new(path).is_absolute() => format!("{before}path = \"{}/{path}", root.display()),
+                Some((before, rest)) if let Some((path, after)) = rest.split_once('"') && !Path::new(path).is_absolute() => {
+                    format!("{before}path = {:?}{after}", root.join(path).display().to_string())
+                }
                 _ => line.to_string(),
             };
             taken.push_str(&line);
@@ -614,4 +616,20 @@ pub fn check(source: &Path) -> Result<Checked, Vec<Diagnostic>> {
         checked.failures.push(format!("its checks ended so ({}): {}", ran.status, stderr.trim()));
     }
     Ok(checked)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A patch's path stands in a host's manifest as text of TOML, where a backslash (a path of
+    /// Windows has one before every name) begins an escape.
+    #[test]
+    fn a_patch_is_taken_from_a_root_with_backslashes() {
+        let manifest = "[package]\nname = \"x\"\n[patch.crates-io]\nnaga = { path = \"vendor/naga\", package = \"naga\" }\n";
+        let root = Path::new(r"C:\mr\bench");
+        let taken = taken_tables(manifest, root);
+        let naga = root.join("vendor/naga").display().to_string().replace('\\', r"\\");
+        assert_eq!(taken.trim(), format!("[patch.crates-io]\nnaga = {{ path = \"{naga}\", package = \"naga\" }}"));
+    }
 }
