@@ -1,5 +1,5 @@
 //! A heightfield march: one ray per pixel, each stepped column by column over the world's top
-//! surface, then the spine's shading. Any camera.
+//! surface, then shading by face direction. Any camera.
 use mr_core::structure::{Build, Structure};
 use mr_parts::parts::{FaceShade, HeightMarch, PinholeCamera, Primary, TopSurface};
 

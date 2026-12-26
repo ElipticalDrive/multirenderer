@@ -108,6 +108,9 @@ fn rendered_of(g: &BuiltStructure, name: &str) -> Option<Rendered> {
     Some((words, sources, fed.program))
 }
 
+/// The features the spine supports.
+const SPINES: [&str; 9] = ["bounces", "coloured_shadows", "extent", "footprint", "light_textures", "lighting", "mesh_textures", "occlusion", "transparency"];
+
 #[test]
 fn the_spine_lit_and_unlit_are_alike_on_cpu_and_gpu() {
     let (lit, lit_src, lit_p) = rendered("spine", None).unwrap();
@@ -119,7 +122,9 @@ fn the_spine_lit_and_unlit_are_alike_on_cpu_and_gpu() {
     assert!(lit_p.edges().iter().any(|e| e.edge.contains(".sky")));
     assert!(unlit_p.inputs().iter().all(|(n, _)| !n.starts_with("world.lighting")), "{:?}", unlit_p.inputs());
     assert!(unlit_p.edges().iter().all(|e| !e.edge.contains(".sky")));
-    assert_eq!((lit_p.features()[0].left_out.clone(), unlit_p.features()[0].left_out.clone()), (vec!["footprint", "mesh_textures"], vec!["footprint", "lighting", "mesh_textures"]));
+    let (lit_without, unlit_without) = (&lit_p.features()[0].left_out, &unlit_p.features()[0].left_out);
+    assert_eq!(lit_without, &SPINES.into_iter().filter(|f| *f != "lighting").collect::<Vec<_>>());
+    assert_eq!(unlit_without, &SPINES);
     // The code built names the set of features it is made with, `Has` lighting where lit.
     let named = |s: &String, how: &str| s.split(how).skip(1).any(|t| t.split(['>', ',']).next().is_some_and(|p| p.ends_with("::features::lighting")));
     assert!(lit_src.iter().any(|s| named(s, "Has<")), "the lit code built: {lit_src:?}");
@@ -131,31 +136,6 @@ fn the_spine_lit_and_unlit_are_alike_on_cpu_and_gpu() {
     assert_eq!((gpu_lit, gpu_unlit), (lit, unlit), "GPU = CPU");
     assert!(gpu_lit_src.iter().any(|s| s.contains("ights")), "the lights in the lit shader");
     assert!(!gpu_unlit_src.is_empty() && gpu_unlit_src.iter().all(|s| !s.contains("ights")), "{gpu_unlit_src:?}");
-}
-
-/// The spine shaded by the sky's light by side alone: a camera, a storage, a walk, primary rays
-/// and `face_shade`, no light of the world's lights; the last three on the GPU where `gpu`.
-fn by_side(s: &Structure, gpu: bool) {
-    let unit = gpu.then(|| s.unit(&["gpu"]).named("gpu"));
-    let view = s.input("camera data").named("view").field("w", 320).field("h", 200);
-    let world = s.input("world").named("world");
-    let cam = s.node("pinhole_camera").named("cam");
-    let store = s.node("dense_grid").named("store");
-    let walk = placed(s.node("dda").named("walk"), unit);
-    let prim = placed(s.node("primary").named("prim"), unit);
-    let shade = placed(s.node("face_shade").named("shade"), unit);
-    cam.read("view", view);
-    store.read("changes", world);
-    walk.read("volume", store.out("volume"));
-    prim.read("camera", cam.out("camera"));
-    prim.read("query", walk.out("query"));
-    prim.read("view", view);
-    shade.read("hits", prim.out("hits"));
-    shade.read("materials", world);
-    shade.read("lights", world);
-    shade.read("sky", world);
-    shade.read("view", view);
-    s.output(shade.out("colour")).named("image");
 }
 
 /// What a program does: the functions it calls, those handing it an input's value among them, those
@@ -171,20 +151,18 @@ fn done(p: &Program) -> [Vec<String>; 3] {
 }
 
 /// Lit by the world's lights only where the view asks for lighting: without it the spine with
-/// shadow rays, bounces and occlusion gives the picture of the spine shaded by side, unlit as
+/// shadow rays, bounces and occlusion gives the picture of the plain program, unlit as
 /// well, to the bit, calls the same functions (none handing it the lights) and stores the same
 /// values; no source built for it names a light. On the CPU and on the GPU.
 #[test]
 fn unlit_the_world_s_lights_leave_no_trace() {
     for places in ["", " walk.place=gpu prim.place=gpu shade.place=gpu"] {
         for asked in ["", " view.occlusion=1", " view.bounces=1 view.coloured_shadows=1 view.extent=1"] {
-            let lit = format!("spine-lit{asked}{places}");
+            let lit = format!("spine{asked}{places}");
             let Some((image, sources, p)) = rendered(&lit, Some(0.0)) else { continue };
-            let mut plain = built(|s| by_side(s, !places.is_empty()));
-            set_field(&mut plain, "view", "lighting", Some(0.0));
-            let (want, _, plain) = rendered_of(&plain, "the spine by side").expect("a device opened just now");
+            let (want, _, plain) = rendered(&format!("plain{places}"), Some(0.0)).expect("a device opened just now");
             assert_eq!(done(&p), done(&plain), "{lit}: functions called, run, values stored");
-            assert!(image == want, "{lit}: the picture is not that shaded by side");
+            assert!(image == want, "{lit}: the picture is not the plain program's");
             assert!(!sources.is_empty() && !sources.iter().any(|s| names_a_light(s)), "{lit}: {sources:?}");
         }
     }
@@ -286,17 +264,18 @@ fn show_lists_each_outputs_features() {
     let check = |said: &str, left_out: &[&str]| {
         let lists = listed(said);
         let of = |h: &str| lists.iter().find(|(k, _)| k == h).map(|(_, n)| n.clone()).unwrap_or_else(|| panic!("no `{h}`: {said}"));
-        assert_eq!(of("supported"), ["footprint", "lighting", "mesh_textures"], "{said}");
+        assert_eq!(of("supported"), SPINES, "{said}");
         assert_eq!(of("left out"), left_out, "{said}");
-        assert_eq!(of("does not apply"), ["coloured_shadows"], "a colour is no share of a light: {said}");
+        assert_eq!(of("does not apply"), [""; 0], "{said}");
         let unsupported = of("not supported");
-        for name in ["extent", "media", "mip_levels", "textures", "transparency"] {
+        for name in ["fractional_coordinates", "media", "media_between_surfaces", "mip_levels", "textures"] {
             assert!(unsupported.iter().any(|n| n == name), "`{name}` not among the unsupported: {said}");
         }
     };
-    check(&show(None), &["footprint", "mesh_textures"]);
+    let without: Vec<&str> = SPINES.into_iter().filter(|f| *f != "lighting").collect();
+    check(&show(None), &without);
     // The view not requesting lighting: left out.
-    check(&show(Some("view.lighting=0")), &["footprint", "lighting", "mesh_textures"]);
+    check(&show(Some("view.lighting=0")), &SPINES);
 }
 
 /// An output beside the picture supporting no feature the picture leaves out: support holds per
@@ -324,6 +303,7 @@ fn each_output_says_its_own_features() {
     let alike: Vec<&str> = declared.values().filter(|f| !["lighting", "footprint", "mesh_textures"].contains(&f.name) && f.concerns.iter().any(|k| lit.contains(k))).map(|f| f.name).collect();
     let said: Vec<_> = p.features().iter().map(|f| (f.output.as_str(), f.supported.clone(), f.left_out.clone(), f.unsupported.clone())).collect();
     assert_eq!(said, [("image", vec!["footprint", "lighting", "mesh_textures"], vec!["footprint", "lighting", "mesh_textures"], alike), ("hits", vec![], vec![], vec![])]);
+    assert_eq!(p.features()[0].does_not_apply, ["coloured_shadows"], "a colour is no share of a light");
     assert_eq!(p.features()[1].does_not_apply, all);
 }
 
@@ -336,7 +316,7 @@ fn every_shipped_structure_supports_per_output_what_its_views_request() {
     // Beside the shipped programs, the components a setting chooses in them.
     let set = &[
         "spine walk=brute_walk",
-        "spine-lit view.extent=1",
+        "spine view.extent=1",
         "faces raster=hardware_face_raster raster.place=gpu shade.place=gpu",
         "blocks bvh=hardware_box_query prim.place=gpu shade.place=gpu",
     ];
@@ -1020,7 +1000,7 @@ fn openness_and_arriving_light_without_what_lets_light_through_are_refused_trans
     let lib = mr_parts::library();
     for (feature, node) in [("occlusion", "openness"), ("bounces", "arriving")] {
         let asking = |own: f64, through: f64| {
-            let mut g = mr_testing::structure("spine-lit");
+            let mut g = mr_testing::structure("spine");
             for f in ["occlusion", "bounces"] {
                 set_field(&mut g, "view", f, Some(if f == feature { own } else { 0.0 }));
             }

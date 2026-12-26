@@ -1273,7 +1273,7 @@ fn a_structure_drawn_asks_for_the_light_and_the_media_it_holds() {
     for node in ["share", "shafts"] {
         assert!(finds(&made, node) && !finds(&drawn, node), "{node}: {:?}, drawn {:?}", calls(&made), calls(&drawn));
     }
-    assert_eq!(of(&bare("spine-lit")).1, std::slice::from_ref(&lit));
+    assert_eq!(of(&bare("spine")).1, std::slice::from_ref(&lit));
     let mut refused = drawn;
     refused.edges.retain(|e| e.to != end("seen.stretch"));
     assert!(of(&refused).1.iter().all(|(f, _)| f == "lighting"));
@@ -1283,7 +1283,7 @@ fn a_structure_drawn_asks_for_the_light_and_the_media_it_holds() {
     dark.edges.retain(|e| e.to != end("shade.lights"));
     assert_eq!(of(&dark).1, []);
     // The sky's light read of a giver of cells alone, which gives none on demand.
-    let mut unlit = bare("spine-lit");
+    let mut unlit = bare("spine");
     let cells = lib.component("conservative_voxels").expect("a component of the library");
     unlit.nodes.push(node_of("cells", "conservative_voxels"));
     unlit.inputs.push(mr_testing::input_node("mesh", &cells.inputs[0].category_name(), &[]));

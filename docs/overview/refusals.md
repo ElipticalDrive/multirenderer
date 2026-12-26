@@ -29,7 +29,7 @@ failed: spine
 $ target/release/multirenderer run spine --world=forest view.textures=1 image=none
 spine: world `forest` uses lighting
 spine: making the program failed: spine is invalid:
-  image, view: its view `view` requests `textures`, which this output does not support: support is lost at `prim.hits -> shade.hits`, `view.value -> shade.view`, a reader neither supporting it nor carrying it on (its reader, of the output's type, asks for it: the type carries a kind of information the feature concerns)
+  image, view: its view `view` requests `textures`, which this output does not support: support is lost at `prim.hits -> shade.hits`, `cam.camera -> shade.camera`, `share.share -> shade.share`, `openness.openness -> shade.openness`, `arriving.arriving -> shade.arriving`, `view.value -> shade.view`, a reader neither supporting it nor carrying it on (its reader, of the output's type, asks for it: the type carries a kind of information the feature concerns)
 failed: spine
 ```
 

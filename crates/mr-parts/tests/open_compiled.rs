@@ -38,7 +38,7 @@ fn native_callers_make_no_indirect_call_of_open_functions_compiled_in() {
     let _keep = mr_core::Keep::new();
     let mut seen = 0;
     // Beside the shipped programs, the native callers of open functions a setting chooses.
-    for (name, g) in shipped_and(&["spine walk=brute_walk", "spine-lit view.extent=1"]) {
+    for (name, g) in shipped_and(&["spine walk=brute_walk", "spine view.extent=1"]) {
         let Some((dynamic, through)) = counted(&g, Options { fuse: false, ..Options::default() }) else {
             eprintln!("SKIPPED: {name}: its devices cannot be opened here");
             continue;

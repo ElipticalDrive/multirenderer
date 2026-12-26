@@ -248,7 +248,7 @@ fn edited(g: &BuiltStructure, e: &str) -> BuiltStructure {
 fn a_session_follows_its_program() {
     let drive = Drive { launch: Launch::TestThread, ..Drive::default() };
     // The rays into the open have a knob, and the picture shows it.
-    let g = structure("spine-lit view.occlusion=1");
+    let g = structure("spine view.occlusion=1");
     let (prim, _, camera_edge, hits) = spine_ids();
     let mut s = Session::start("spine", &g, &chosen(&g), &drive, Leaving::default());
     s.shown_at([64, 40]);
@@ -886,8 +886,8 @@ fn a_knob_typed_beside_its_line_is_set_live_and_a_refused_one_shown() {
     let ctx = egui::Context::default();
     // One whose picture shows it: how far the rays into the open go, asked for.
     let node = "openness";
-    let steps = script::parse(&format!("{}front status\npick node {node}\nwait compiled", world_lines("spine-lit"))).unwrap();
-    let text = common::program_text("spine-lit").replacen(".field(\"h\", 200)", ".field(\"h\", 200).field(\"occlusion\", 1)", 1);
+    let steps = script::parse(&format!("{}front status\npick node {node}\nwait compiled", world_lines("spine"))).unwrap();
+    let text = common::program_text("spine").replacen(".field(\"h\", 200)", ".field(\"h\", 200).field(\"occlusion\", 1)", 1);
     let mut app = App::new(&[common::shared("spine-occluded-", &text)], Some(Script::new(steps)), Launch::TestThread);
     let t = Instant::now();
     let mut frame = frames(&ctx);
@@ -1705,7 +1705,10 @@ fn a_click_on_a_mark_switches_who_sets_a_field() {
     let flown = loop {
         let texts = frame(&mut app, vec![]);
         let flown = marks(&texts, "✈");
-        if flown.len() == 6 && app.editor.compiled() && !app.editor.shown().unwrap().session.outputs().is_empty() {
+        // Its code built: what is then said above the program's text, the features left out, takes
+        // more lines than what was said before, and moves the marks down.
+        let built = texts.iter().any(|t| t.0.starts_with("runs; left out: "));
+        if built && flown.len() == 6 && app.editor.compiled() && !app.editor.shown().unwrap().session.outputs().is_empty() {
             break flown;
         }
         assert!(began.elapsed() < Duration::from_secs(300), "{texts:?}");
@@ -3163,7 +3166,7 @@ fn a_unit_added_is_written_before_what_uses_it() {
 #[test]
 fn a_feature_no_view_requests_is_said_in_the_log() {
     let drive = Drive { launch: Launch::TestThread, ..Drive::default() };
-    let g = structure("spine-lit");
+    let g = structure("spine");
     let mut s = Session::start("unrequested", &g, &chosen(&g), &drive, Leaving::default());
     s.shown_at([32, 20]);
     let said = until(&mut s, &drive, "a frame", |s| !s.outputs().is_empty());

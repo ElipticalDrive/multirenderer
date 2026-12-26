@@ -30,12 +30,12 @@ hits are cut before the shading and the colours joined after it:
 
 ```diff
  let prim = s.add(Primary).named("prim");
--let shade = s.add(FaceShade).named("shade");
+-let shade = s.add(LitShade).named("shade");
 +let core = s.unit(&["cpu"]).cores(1).named("core");
 +let card = s.unit(&["gpu"]).named("card");
 +let both = s.work_group(&[core, card]).named("both");
 +let cut = s.node("split").named("cut");
-+let shade = s.add(FaceShade).named("shade").within(both);
++let shade = s.add(LitShade).named("shade").within(both);
 +let joined = s.node("join").named("joined");
  cam.view(view);
 @@
@@ -64,7 +64,7 @@ with the last mix:
  let walk = s.add(Dda).named("walk");
 -let prim = s.add(Primary).named("prim");
 +let prim = s.add(JitteredRays).named("prim");
- let shade = s.add(FaceShade).named("shade");
+ let shade = s.add(LitShade).named("shade");
 @@
  shade.view(view);
 -s.output(shade.colour).named("image");

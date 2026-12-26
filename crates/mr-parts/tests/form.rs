@@ -58,22 +58,22 @@ fn clipped_at_the_headroom(name: &str) -> Option<f32> {
 }
 
 #[test]
-fn a_shipped_structure_gives_its_colour_clipped_at_its_headroom() {
-    let top = clipped_at_the_headroom("spine").expect("the CPU");
-    eprintln!("spine: largest channel at headroom 2: {top}");
-    if let Some(top) = clipped_at_the_headroom("spine walk.place=gpu prim.place=gpu shade.place=gpu") {
-        eprintln!("spine on the GPU: largest channel at headroom 2: {top}");
+fn a_plain_structure_gives_its_colour_clipped_at_its_headroom() {
+    let top = clipped_at_the_headroom("plain").expect("the CPU");
+    eprintln!("plain: largest channel at headroom 2: {top}");
+    if let Some(top) = clipped_at_the_headroom("plain walk.place=gpu prim.place=gpu shade.place=gpu") {
+        eprintln!("plain on the GPU: largest channel at headroom 2: {top}");
     }
 }
 
-/// The lit writers too: spine-lit, its light reaching above 1, clipped at headroom 0
-/// and not at 2, on the CPU and the GPU.
+/// The writers lit by the world's lights too: the spine, its light reaching above 1, clipped at
+/// headroom 0 and not at 2, on the CPU and the GPU.
 #[test]
 fn a_lit_writer_gives_its_colour_clipped_at_its_headroom() {
-    let top = clipped_at_the_headroom("spine-lit").expect("the CPU");
-    assert!(top > 1.0, "spine-lit: nothing above 1 at headroom 2 ({top})");
-    if let Some(top) = clipped_at_the_headroom("spine-lit walk.place=gpu prim.place=gpu shade.place=gpu") {
-        assert!(top > 1.0, "spine-lit on the GPU: nothing above 1 at headroom 2 ({top})");
+    let top = clipped_at_the_headroom("spine").expect("the CPU");
+    assert!(top > 1.0, "spine: nothing above 1 at headroom 2 ({top})");
+    if let Some(top) = clipped_at_the_headroom("spine walk.place=gpu prim.place=gpu shade.place=gpu") {
+        assert!(top > 1.0, "spine on the GPU: nothing above 1 at headroom 2 ({top})");
     }
 }
 

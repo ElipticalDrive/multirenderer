@@ -1,5 +1,6 @@
-//! The spine with textures: a picture on the sides of blocks' materials, the texel at the place
-//! hit in place of the flat colour (pictures fed by the world of textured blocks).
+//! The spine shaded by face direction, with textures: a picture on the sides of blocks' materials,
+//! the texel at the place hit in place of the flat colour (pictures fed by the world of textured
+//! blocks).
 use mr_core::structure::{Build, Structure};
 use mr_parts::parts::{Dda, DenseGrid, FaceShade, PinholeCamera, Primary};
 

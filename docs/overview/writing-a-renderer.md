@@ -48,8 +48,8 @@ gives the value alone.
 
 ## Making your own
 
-Copy `spine-lit.rs`, which is `spine` lit by the world's lights ([its nodes](combinations.md)), to a
-new file `toned.rs` in the same directory. Then give the picture a tone curve before it leaves:
+Copy `spine.rs` to a new file `toned.rs` in the same directory. Then give the picture a tone curve
+before it leaves:
 
 ```diff
  shade.view(view);

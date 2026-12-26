@@ -79,7 +79,7 @@ fn third_fed(g: &BuiltStructure) -> Vec<u32> {
 #[test]
 fn rays_across_lights_made_without_the_extent_shade_as_one_ray_each_bit_for_bit() {
     let _keep = mr_core::Keep::new();
-    let soft = structure("spine-lit view.extent=1");
+    let soft = structure("spine view.extent=1");
     assert!(asks_extent(&soft), "the soft structure asks the extent");
     let without = asking(&soft, false);
     // One ray towards each light's centre, by another component.
@@ -101,7 +101,7 @@ fn rays_across_lights_made_without_the_extent_shade_as_one_ray_each_bit_for_bit(
 fn a_view_asking_the_extent_is_refused_for_a_structure_holding_a_hard_reader() {
     let lib = with_one_ray();
     // The spine, each light's share found by one ray.
-    let mut hard = structure("spine-lit");
+    let mut hard = structure("spine");
     mr_testing::node_mut(&mut hard, "share").component = "one_ray".into();
     // A medium's shares found so, those of the surfaces behind it by rays across the lights.
     let mut medium = structure("spine-lit-medium");

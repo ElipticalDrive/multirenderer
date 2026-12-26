@@ -59,7 +59,7 @@ fn crossed(name: &str) {
 
 #[test]
 fn a_surface_leaves_out_a_faint_light_alike_on_cpu_and_gpu() {
-    crossed("spine-lit");
+    crossed("spine");
 }
 
 #[test]

@@ -34,13 +34,13 @@ textured: left out: textures, which `view` says it does without
 ```
 
 A renderer that cannot give what the world uses is refused, never quietly run without it. `spine`
-knows no transparency and no textures:
+knows no textures:
 
 ```console
 $ target/release/multirenderer run spine --world=glass_shell image=none
 spine: world `glass_shell` uses lighting, textures, transparency
 [...]
-  asked for as the world uses it; to go without: view.textures=0 view.transparency=0
+  asked for as the world uses it; to go without: view.textures=0
 failed: spine
 ```
 
@@ -48,10 +48,10 @@ What a renderer supports is worked out from its nodes. `target/release/multirend
 --world=forest` says it for `spine`:
 
 ```text
-// output node image features: supported footprint, lighting, mesh_textures; left out footprint, mesh_textures; does not apply coloured_shadows; not supported bounces, extent, fractional_coordinates, light_textures, media, media_between_surfaces, mip_levels, occlusion, textures, transparency
+// output node image features: supported bounces, coloured_shadows, extent, footprint, light_textures, lighting, mesh_textures, occlusion, transparency; left out bounces, coloured_shadows, extent, footprint, light_textures, mesh_textures, occlusion, transparency; does not apply none; not supported fractional_coordinates, media, media_between_surfaces, mip_levels, textures
 ```
 
-`footprint` and `mesh_textures` are supported and were not asked for, so they are named as left out.
+All it supports but `lighting` was not asked for, so it is named as left out.
 Asking for one that is not supported is [refused](refusals.md).
 
 ## A frame in which nothing changed
@@ -73,7 +73,8 @@ $ target/release/multirenderer time spine 64x40 5 --world=forest world.edits=24
   0 device waits per frame; the last frame ran: world.geometry.give store.update shade.colour
 ```
 
-`shade.colour` stands for the walk, the rays and the shading, which were compiled into one function.
+`shade.colour` stands for the walk, the rays, the lights' shares and the shading, which were compiled
+into one function.
 This skipping is a feature too, asked for by the view unless it is told otherwise.
 
 The rules are in [features](../architecture/features.md) and [speed](../architecture/compilation.md).

@@ -218,7 +218,7 @@ fn a_technique_goes_with_what_stands_for_the_rest_of_the_light() {
     }
     for (name, id, _) in planted {
         let picture = |feature: &str| {
-            let mut g = mr_testing::structure(&format!("spine-lit {feature}"));
+            let mut g = mr_testing::structure(&format!("spine {feature}"));
             mr_testing::node_mut(&mut g, id).component = name.into();
             let made = mr_testing::compile_feeding(&g, &lib, Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() });
             let mut p = made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{name} {feature}: {e:?}"));

@@ -289,7 +289,7 @@ fn a_name_clicked_in_the_status_is_selected() {
 }
 
 /// What the last frame ran, as it is marked beside the lines: each node the program places
-/// is listed with the most times one of its functions ran, as the status's functions give it;
+/// (all but the two finding light no view asks for) is listed with the most times one of its functions ran, as the status's functions give it;
 /// once nothing the spine reads changes, a frame runs some node not at all (listed with 0,
 /// marked as unchanged).
 #[test]
@@ -298,7 +298,10 @@ fn the_lines_are_marked_with_what_the_last_frame_ran() {
     let listed = |e: &Editor| open(e).session.status().map(|s| (cost::ran(open(e).doc.graph(), s), s.ran.clone()));
     until_shown(&mut e, SIZE, "a frame ran", |e| listed(e).is_some_and(|(_, ran)| !ran.is_empty()));
     let (nodes, ran) = listed(&e).unwrap();
-    let ids: BTreeSet<_> = open(&e).doc.graph().nodes.iter().map(|n| n.id.clone()).collect();
+    // Read for the features bounces and occlusion alone: not there while neither is requested.
+    let unasked = ["arriving", "openness"];
+    let mut ids: BTreeSet<_> = open(&e).doc.graph().nodes.iter().map(|n| n.id.clone()).collect();
+    assert!(unasked.iter().all(|n| ids.remove(*n)), "{ids:?}");
     assert_eq!(nodes.iter().map(|n| n.0.clone()).collect::<BTreeSet<_>>(), ids, "every node is placed");
     for (id, most) in &nodes {
         let theirs = ran.iter().filter(|r| r.rsplit_once('.').unwrap().0 == id).count();

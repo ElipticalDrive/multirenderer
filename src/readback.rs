@@ -11,7 +11,7 @@ use mr_core::{Program, compile::unreachable};
 use mr_parts::flown::{Given, Pose, steered};
 
 /// The renderers and sizes measured when none are given.
-const RENDERERS: &[&str] = &["spine", "spine walk.place=gpu prim.place=gpu shade.place=gpu"];
+const RENDERERS: &[&str] = &["spine", "spine walk.place=gpu prim.place=gpu share.place=gpu shade.place=gpu"];
 const SIZES: &[[u32; 2]] = &[[1920, 1080], [640, 400]];
 /// The part of a shot the Cost pane calls reading the outputs back.
 const READ_BACK: &str = "read the outputs back";

@@ -12,11 +12,11 @@ const SIDE: u32 = 48;
 const LIGHTS: &str = "world.lighting.lights";
 const PICTURES: &str = "world.materials.pictures";
 
-/// `spine-lit`, its view close above the top (at y = 1) of the block over x from 2 to 3 and z from
+/// `spine`, its view close above the top (at y = 1) of the block over x from 2 to 3 and z from
 /// 0 to 1, wholly on it, the picture's middle column of the plane x = 2.5; asking light textures or
 /// not.
 fn over_the_block(textures: bool) -> BuiltStructure {
-    let mut g = structure("spine-lit");
+    let mut g = structure("spine");
     let eye = [("x", 2.5), ("y", 1.5), ("z", 0.49), ("tx", 2.5), ("ty", 1.0), ("tz", 0.5)];
     for (field, value) in eye.into_iter().chain([("w", f64::from(SIDE)), ("h", f64::from(SIDE)), ("light_textures", f64::from(u8::from(textures)))]) {
         set_field(&mut g, "view", field, Some(value));
@@ -127,7 +127,7 @@ fn without_the_feature_the_code_compiled_is_that_of_a_structure_binding_none() {
 fn a_view_asking_light_textures_is_refused_where_they_are_not_served() {
     let mut medium = structure("spine-lit-medium");
     medium.edges.retain(|e| (e.to.node.as_str(), e.to.port.as_str()) != ("shafts", "light_textures"));
-    for (holding, mut g) in [("a shading of ambient light alone", structure("plain")), ("textures bound to nothing", unbound(structure("spine-lit"))), ("a medium taking none", medium)] {
+    for (holding, mut g) in [("a shading of ambient light alone", structure("plain")), ("textures bound to nothing", unbound(structure("spine"))), ("a medium taking none", medium)] {
         set_field(&mut g, "view", "light_textures", Some(1.0));
         let Some(made) = compiled(&g, &mr_parts::library(), Options::default()) else { continue };
         let Err(errors) = made else { panic!("{holding}: a view asking light textures compiled") };

@@ -1,5 +1,5 @@
-//! A column march: the world's top surface as a heightfield, marched once per screen column,
-//! then the spine's shading. The camera is level, looking down by lens shift (exact).
+//! A column march: the world's top surface as a heightfield, marched once per screen column, then
+//! shading by face direction. The camera is level, looking down by lens shift (exact).
 use mr_core::structure::{Build, Structure};
 use mr_parts::parts::{ColumnMarch, FaceShade, PinholeCamera, TopSurface};
 

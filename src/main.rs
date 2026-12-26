@@ -84,8 +84,8 @@ const USAGE: &str = "usage (RENDERER: a shipped renderer's name, as spine; edit 
   multirenderer readback [RENDERER...] [WxH...]
                                                what reading the outputs back costs (the Cost
                                                pane's row, functions timed): per renderer (default
-                                               spine, and spine with its walk, primary rays
-                                               and shading on the GPU) and
+                                               spine, and spine with its walk, its rays and
+                                               shading on the GPU) and
                                                size (default 1920x1080 640x400), camera still
                                                and turning every frame, every output asked for
                                                and only the first: medians of that part and of
@@ -94,7 +94,8 @@ const USAGE: &str = "usage (RENDERER: a shipped renderer's name, as spine; edit 
                                                30, after 10); one whose devices do not open
                                                here is said SKIPPED
   multirenderer yardstick cpu|gpu|gpu-compute [WxH] [FRAMES]
-                                               the same for the spine written by hand, as an image
+                                               the same for the spine shaded by material and
+                                               face, written by hand, as an image
                                                (gpu-compute: nothing read back, one wait for all)
   multirenderer scores [record] [COMPONENT...] [--ways=N]
                                                every node check's score (of the components named,

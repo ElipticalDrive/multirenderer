@@ -1,6 +1,6 @@
-//! The spine shaded under the world's lights, seen through the world's media lit by its lights: light
-//! shafts by lit_medium over the stretches of the camera's rays through_media walks. The share of each light a hit or a point of a medium sees is found by one
-//! node, by shadow rays through the same walk.
+//! The spine seen through the world's media lit by its lights: light shafts by lit_medium over the
+//! stretches of the camera's rays through_media walks. The share of each light a hit or a point of
+//! a medium sees is found by one node, by shadow rays through the same walk.
 use mr_core::structure::{Build, Structure};
 use mr_parts::parts::{
     Dda, DenseGrid, LightRays, LitMedium, LitShade, PinholeCamera, Primary, ThroughMedia,

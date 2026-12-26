@@ -1,6 +1,6 @@
-//! The spine with its world streamed: each value the caller sets at the world input (the world,
-//! then edits) waits for the storage and reaches it in a frame of its own; any number may wait,
-//! so none is lost.
+//! The spine shaded by face direction, its world streamed: each value the caller sets at the world
+//! input (the world, then edits) waits for the storage and reaches it in a frame of its own; any
+//! number may wait, so none is lost.
 use mr_core::structure::{Build, Structure};
 use mr_parts::parts::{Dda, DenseGrid, FaceShade, PinholeCamera, Primary};
 

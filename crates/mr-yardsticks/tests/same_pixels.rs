@@ -1,5 +1,6 @@
-//! The yardsticks make the spine structure's pixels: the CPU loop those of the spine run on the
-//! CPU, the shader those of the spine run all on the GPU, for two world sizes and two screens.
+//! The yardsticks make the pixels of the structure they stand for, the spine shaded by material
+//! and face (`plain`): the CPU loop those of it run on the CPU, the shader those of it run all on
+//! the GPU, for two world sizes and two screens.
 use mr_testing::structure;
 
 use mr_core::Program;

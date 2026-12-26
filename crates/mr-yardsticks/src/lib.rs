@@ -1,6 +1,6 @@
 //! Yardsticks: the spine (a pinhole camera over the small test world in a dense grid, walked cell
 //! by cell, shaded by material and face) written by hand as one Rust loop and as one WGSL shader,
-//! with no structure, no nodes and no compiler. They make the same pixels as the spine structure
+//! with no structure, no nodes and no compiler. They make the same pixels as the structure
 //! and measure what the system's generality costs against code written for the one case.
 //!
 //! They are measuring instruments, not parts: nothing in the library uses them, and they copy

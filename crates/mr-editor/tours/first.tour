@@ -1,5 +1,6 @@
 # A guided first program: a camera and a world, one voxel storage, a walk, primary rays and
-# shading (spine), ending with a picture in the view. The words in braces are the library's own.
+# shading by face direction, ending with a picture in the view. The words in braces are the
+# library's own.
 
 say Add an input node of the type camera data: press "{menu add}" over the program's text, choose
 say "{menu input}" and pick its type, camera data. Its line is written into the source, and what

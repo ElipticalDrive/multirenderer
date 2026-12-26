@@ -28,21 +28,21 @@ to four pixels.
 ## A technique that loses on purpose
 
 `half_rays` casts a ray for every second pixel and fills in the rest. A low score is no fault here;
-it says what the saving costs. In the overview's picture, with `prim=half_rays`, 4,774 of 144,000
-pixels differ, along the edges:
+it says what the saving costs. In the overview's picture, with `prim=half_rays`, 6,710 of 144,000
+pixels differ, along the edges and where small patches are lit:
 
-![Red dots along the outlines of the trees and the ground, where pixels differ](pictures/half-rays-difference.webp)
+![Red dots along the outlines of the trees and the ground and in patches of light, where pixels differ](pictures/half-rays-difference.webp)
 
 ## A fault the eye misses
 
 `fixed_step_march` follows a ray in steps of a fixed length and so passes over thin corners. This is
-`spine` with `walk=fixed_step_march`, and the 6,015 pixels it gets wrong:
+`spine` with `walk=fixed_step_march`, and the 9,234 pixels it gets wrong:
 
 | The picture | What is wrong in it |
 |---|---|
-| ![The forest, with slight speckles on the ground](pictures/fixed-steps.webp) | ![Red dots all over the forest, densest on the ground](pictures/fixed-steps-difference.webp) |
+| ![The forest, with speckles on the ground and hardly a patch of sunlight](pictures/fixed-steps.webp) | ![Red dots all over the forest, densest on the ground](pictures/fixed-steps-difference.webp) |
 
-Against `brute_walk` it scores 35,191 of 49,104, and the check says what kinds of difference it
+Against `brute_walk` it scores 36,626 of 49,104, and the check says what kinds of difference it
 found, such as `wrong cell`. The repository's tests plant faults to make sure that the check still
 notices.
 

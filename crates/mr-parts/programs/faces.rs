@@ -1,5 +1,5 @@
-//! Rasterised faces: the world's exposed faces scattered into the screen, nearest wins, then the
-//! spine's shading.
+//! Rasterised faces: the world's exposed faces scattered into the screen, nearest wins, then
+//! shading by face direction.
 use mr_core::structure::{Build, Structure};
 use mr_parts::parts::{ExposedFaces, FaceRaster, FaceShade, PinholeCamera};
 
