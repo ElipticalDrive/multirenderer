@@ -8,7 +8,7 @@
 //! Where its volume offers a cursor, the walk keeps it from one lookup to the next along the
 //! ray (each lookup resuming where the last left off); else its code holds none.
 use crate::edges::{
-    ray_query::{self, Finds, Hit, Members, Rules},
+    ray_query::{self, Finds, Hit, Members, Reach, Rules},
     voxel_volume::{self, VoxelVolume, stepping::{self, Dda}},
 };
 use mr_core::{
@@ -37,10 +37,10 @@ impl<V: VoxelVolume, C: Choices> Walk<V, C> {
 }
 
 impl<V: VoxelVolume, C: Choices> Finds for Walk<V, C> {
-    fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
+    fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
         let (skip, cursor) = (self.3.on(EMPTY), self.3.on(CURSOR));
         let ((lo, hi), shift) = (self.1, self.2);
-        let mut w = Dda::enter(ray, lo, hi, tmax)?;
+        let mut w = Dda::enter(ray, lo, hi, reach)?;
         // The cube last asked.
         let mut asked = [i32::MIN; 3];
         let mut at = Cursor::default();
@@ -73,9 +73,9 @@ impl<V: VoxelVolume, C: Choices> Finds for Walk<V, C> {
 const WGSL: &str = concat!(
     crate::edges::voxel_volume::stepping::hit_wgsl!(),
     "
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     var miss: $type.query;
-    var w = volume_dda_enter(ray, $volume.bounds_min(), $volume.bounds_max(), tmax);
+    var w = volume_dda_enter(ray, $volume.bounds_min(), $volume.bounds_max(), tmin, tmax);
     if (!w.inside) { return miss; }
     let limit = volume_dda_limit(w);
 $if volume.empty
@@ -201,12 +201,12 @@ mod tests {
     fn cast(origin: [f32; 3], dir: [f32; 3]) -> Option<Hit<Full>> {
         let cells = CELLS.map(|c| (c, 1)).to_vec();
         let ray = Ray { origin, dir };
-        let want = nearest_cell_in(&cells, &ray, 1000.0, Rules { contact: Contact::Step, ..Rules::default() }, Full::NONE);
+        let want = nearest_cell_in(&cells, &ray, Reach::to(1000.0), Rules { contact: Contact::Step, ..Rules::default() }, Full::NONE);
         let volume: voxel_volume::Value = Arc::new(voxel_volume::Given { bounds: ([0; 3], [2; 3]), cells });
         let plain = Walk::over(volume.clone(), 0, Off(Off(No)));
-        let got: Option<Hit<Full>> = plain.cast(&ray, 1000.0);
+        let got: Option<Hit<Full>> = plain.cast(&ray, Reach::to(1000.0));
         let skipping = Walk::over(volume, 0, On(Off(No)));
-        let skipping: Option<Hit<Full>> = skipping.cast(&ray, 1000.0);
+        let skipping: Option<Hit<Full>> = skipping.cast(&ray, Reach::to(1000.0));
         let bits = |h: Option<Hit<Full>>| h.map(|h| (h.t.to_bits(), h.cell, h.part::<Orientation>().map(f32::to_bits)));
         assert_eq!(bits(got), bits(want), "{ray:?}");
         assert_eq!(bits(skipping), bits(want), "{ray:?}, skipping");
@@ -251,11 +251,11 @@ mod tests {
             let origin = [0; 3].map(|_| snap(random() * 12.0 - 3.0));
             let dir = [0; 3].map(|_| snap(random() * 2.0 - 1.0));
             let ray = Ray { origin, dir };
-            let want = nearest_cell_in(&cells, &ray, 1000.0, rules, Full::NONE);
+            let want = nearest_cell_in(&cells, &ray, Reach::to(1000.0), rules, Full::NONE);
             let volume: voxel_volume::Value = Arc::new(voxel_volume::Given { bounds: ([-1; 3], [5; 3]), cells });
-            let plain: Option<Hit<Full>> = Walk::over(volume.clone(), 0, Off(Off(No))).cast(&ray, 1000.0);
-            let skipping: Option<Hit<Full>> = Walk::over(volume.clone(), 0, On(Off(No))).cast(&ray, 1000.0);
-            let sided: Option<Hit<Full>> = Walk::over(volume, 1 << (k % 3), On(Off(No))).cast(&ray, 1000.0);
+            let plain: Option<Hit<Full>> = Walk::over(volume.clone(), 0, Off(Off(No))).cast(&ray, Reach::to(1000.0));
+            let skipping: Option<Hit<Full>> = Walk::over(volume.clone(), 0, On(Off(No))).cast(&ray, Reach::to(1000.0));
+            let sided: Option<Hit<Full>> = Walk::over(volume, 1 << (k % 3), On(Off(No))).cast(&ray, Reach::to(1000.0));
             assert_eq!(bits(sided), bits(want), "{ray:?}, side {}", 1 << (k % 3));
             assert_eq!(bits(plain), bits(want), "{ray:?}");
             assert_eq!(bits(skipping), bits(want), "{ray:?}, skipping");
@@ -288,8 +288,8 @@ mod tests {
         let ray = Ray { origin: [-30.0, -1.3, 2.2], dir: [47.0, 4.3, -11.2] };
         for (states, knob, side) in [(1, 0, 1), (2, 0, 2), (8, 0, 8), (16, 0, 16), (8, 2, 2), (2, 16, 16), (8, 7, 4)] {
             let volume = Sided(states, Default::default());
-            let plain: Option<Hit<Full>> = Walk::over(&volume, knob, Off(Off(No))).cast(&ray, 1000.0);
-            let skipping: Option<Hit<Full>> = Walk::over(&volume, knob, On(Off(No))).cast(&ray, 1000.0);
+            let plain: Option<Hit<Full>> = Walk::over(&volume, knob, Off(Off(No))).cast(&ray, Reach::to(1000.0));
+            let skipping: Option<Hit<Full>> = Walk::over(&volume, knob, On(Off(No))).cast(&ray, Reach::to(1000.0));
             assert_eq!(skipping.map(|h| h.cell), Some([17, 3, -9]), "side {side}");
             assert_eq!(skipping.map(|h| h.cell), plain.map(|h| h.cell));
             let asked = volume.1.into_inner().unwrap();

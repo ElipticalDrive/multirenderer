@@ -9,7 +9,7 @@
 //! keeping max-height mipmaps (each square's highest top and lowest bottom) a ray passing above
 //! a square's highest column skips it whole; over a volume not offering `empty` its plain walk
 //! is built. Where its volume offers a cursor, the walk keeps it from one lookup to the next.
-use crate::edges::{ray_query::{Hit, Members}, voxel_volume::{VoxelVolume, stepping::Dda}};
+use crate::edges::{ray_query::{Hit, Members, Reach}, voxel_volume::{VoxelVolume, stepping::Dda}};
 use crate::nodes::volume_query::walks::{self, Stepping, Walk};
 use mr_core::{Choices, Component, Cursor, Ray};
 
@@ -26,11 +26,11 @@ impl Stepping for Steps {
     fn find<V: VoxelVolume, C: Choices, O: Members>(
         walk: &Walk<V, Self, C>,
         ray: &Ray,
-        tmax: f32,
+        reach: Reach,
         none: O,
     ) -> Option<Hit<O>> {
         let (lo, hi) = walk.bounds;
-        let mut w = Dda::enter(ray, lo, hi, tmax)?;
+        let mut w = Dda::enter(ray, lo, hi, reach)?;
         let (o, d) = (ray.origin, ray.dir);
         // The square last asked at each level.
         let mut asked = [[i32::MIN; 2]; SHIFTS.len()];
@@ -85,9 +85,9 @@ impl Stepping for Steps {
 const WGSL: &str = concat!(
     crate::edges::voxel_volume::stepping::hit_wgsl!(),
     "
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     var miss: $type.query;
-    var w = volume_dda_enter(ray, $volume.bounds_min(), $volume.bounds_max(), tmax);
+    var w = volume_dda_enter(ray, $volume.bounds_min(), $volume.bounds_max(), tmin, tmax);
     if (!w.inside) { return miss; }
     let lo = w.lo;
     let hi = w.hi;
@@ -227,10 +227,10 @@ mod tests {
                 }
                 let ray = Ray { origin, dir };
                 let rules = Rules { contact: Contact::Step, ..Rules::default() };
-                let want = nearest_cell_in(&cells, &ray, 1000.0, rules, Full::NONE);
-                let plain: Option<Hit<Full>> = Walk::over(&volume, Steps, Off(Off(No))).cast(&ray, 1000.0);
+                let want = nearest_cell_in(&cells, &ray, Reach::to(1000.0), rules, Full::NONE);
+                let plain: Option<Hit<Full>> = Walk::over(&volume, Steps, Off(Off(No))).cast(&ray, Reach::to(1000.0));
                 let before = volume.1.get();
-                let skipping: Option<Hit<Full>> = Walk::over(&volume, Steps, On(Off(No))).cast(&ray, 1000.0);
+                let skipping: Option<Hit<Full>> = Walk::over(&volume, Steps, On(Off(No))).cast(&ray, Reach::to(1000.0));
                 skipped += volume.1.get() - before;
                 let bits = |h: Option<Hit<Full>>| h.map(|h| (h.t.to_bits(), h.cell, h.part::<Orientation>().map(f32::to_bits)));
                 assert_eq!(bits(plain), bits(want), "{ray:?}");

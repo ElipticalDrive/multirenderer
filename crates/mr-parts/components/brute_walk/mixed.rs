@@ -1,7 +1,7 @@
 //! Case `contact` left free is free of each ray, with planted queries of cells.
 use crate::edges::{
     ray_query::{
-        self, Contact, Finds, Hit, Members, Rules,
+        self, Contact, Finds, Hit, Members, Reach, Rules,
         mixed::{Resolve, free_of_each_ray, like, resolved},
     },
     voxel_volume,
@@ -12,9 +12,9 @@ use mr_core::{Component, DynNode, Io, Knobs, Ray};
 struct Contacts(Vec<ray_query::Cell>, Resolve);
 
 impl Finds for Contacts {
-    fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
+    fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
         let contact = [Contact::Touch, Contact::Step];
-        resolved(self.1, ray, |mode| ray_query::nearest_cell_in(&self.0, ray, tmax, Rules { contact: contact[mode], ..Rules::default() }, none))
+        resolved(self.1, ray, |mode| ray_query::nearest_cell_in(&self.0, ray, reach, Rules { contact: contact[mode], ..Rules::default() }, none))
     }
 }
 

@@ -13,7 +13,7 @@ use crate::edges::{
     camera_data::View,
     field::{self, Field},
     medium_stretch::{self, Seen, Stretches},
-    ray_query::{self, Exit, Full, Hit, RayQuery},
+    ray_query::{self, Exit, Full, Hit, RayQuery, Reach},
     the_world::materials::{pictures::{self, Picture, TRANSMISSION, Textures}, transmission::{self, Transmission}},
 };
 use crate::image::Rgb;
@@ -24,18 +24,18 @@ use mr_core::known::{Expect, Frame, Known, given};
 struct Cells(Vec<(i32, u16)>);
 
 impl RayQuery<Full> for Cells {
-    /// Along +x alone: the nearest cell not behind the origin, from within one at t 0.
-    fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<Full>> {
+    /// Along +x alone: the nearest cell not behind where it is asked from, from within one there.
+    fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Full>> {
         let [x, y, z] = ray.origin;
         assert_eq!(ray.dir, [1.0, 0.0, 0.0], "a ray of its own");
         if !(0.0..1.0).contains(&y) || !(0.0..1.0).contains(&z) {
             return None;
         }
-        let ahead = self.0.iter().filter(|(c, _)| (c + 1) as f32 > x);
+        let ahead = self.0.iter().filter(|(c, _)| (c + 1) as f32 - x > reach.from);
         let &(c, material) = ahead.min_by_key(|(c, _)| *c)?;
-        let t = (c as f32 - x).max(0.0);
-        let n = if t > 0.0 { [-1, 0, 0] } else { [0; 3] };
-        (t <= tmax).then(|| ray_query::axis_hit(t, [c, 0, 0], n, material).with::<Exit>(|| (c + 1) as f32 - x))
+        let t = (c as f32 - x).max(reach.from);
+        let n = if t > reach.from { [-1, 0, 0] } else { [0; 3] };
+        reach.holds(t).then(|| ray_query::axis_hit(t, [c, 0, 0], n, material).with::<Exit>(|| (c + 1) as f32 - x))
     }
 }
 

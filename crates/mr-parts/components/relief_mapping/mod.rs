@@ -10,7 +10,7 @@
 //! below 100 % against the references.
 use crate::edges::{
     heightfield::{self, Heightfield},
-    ray_query::{self, Finds, Hit, Members},
+    ray_query::{self, Finds, Hit, Members, Reach},
 };
 use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Ray, Read, Write};
 
@@ -44,14 +44,14 @@ impl<H: Heightfield> March<H> {
 }
 
 impl<H: Heightfield> Finds for March<H> {
-    fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
+    fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
         let (lo, hi) = self.1;
         if (0..2).any(|i| hi[i] <= lo[i]) {
             return None;
         }
         let (o, d) = (ray.origin, ray.dir);
-        // Where the ray is within the plane's box (each axis [lo, hi)) within [0, tmax].
-        let (mut t0, mut t1) = (0.0f32, tmax);
+        // Where the ray is within the plane's box (each axis [lo, hi)) within the reach.
+        let (mut t0, mut t1) = (reach.from, reach.to);
         // The axis whose plane the ray entered the box by (none: it starts inside).
         let mut entered = None;
         for (i, a) in AXES.into_iter().enumerate() {
@@ -65,7 +65,7 @@ impl<H: Heightfield> Finds for March<H> {
             }
             let (near, far) = if d[a] > 0.0 { (l, h) } else { (h, l) };
             let (near, far) = ((near - o[a]) / d[a], (far - o[a]) / d[a]);
-            if before && near >= t0 {
+            if before && near >= t0 && (near > reach.from || d[a] < 0.0) {
                 t0 = near;
                 entered = Some(a);
             }
@@ -136,7 +136,7 @@ fn $self.solid(p: vec3<f32>, lo: vec2<i32>, hi: vec2<i32>) -> u32 {
     return 0u;
 }
 
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     var miss: $type.query;
     let lo = $heightfield.bounds_min();
     let hi = $heightfield.bounds_max();
@@ -145,7 +145,7 @@ fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
     let d = ray.dir;
     let lof = vec2<f32>(lo);
     let hif = vec2<f32>(hi);
-    var t0 = 0.0;
+    var t0 = tmin;
     var t1 = tmax;
     var entered = -1;
     for (var i = 0; i < 2; i++) {
@@ -156,7 +156,7 @@ fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
         if (d[a] == 0.0) { continue; }
         let near = (select(hif[i], lof[i], d[a] > 0.0) - o[a]) / d[a];
         let far = (select(lof[i], hif[i], d[a] > 0.0) - o[a]) / d[a];
-        if (select(over, under, d[a] > 0.0) && near >= t0) { t0 = near; entered = a; }
+        if (select(over, under, d[a] > 0.0) && near >= t0 && (near > tmin || d[a] < 0.0)) { t0 = near; entered = a; }
         t1 = min(t1, far);
     }
     if (!(t0 <= t1)) { return miss; }
@@ -274,7 +274,7 @@ mod tests {
         let column = heightfield::Column { bottom: 0, top: 0, material: 3 };
         let h = heightfield::Given { bounds: ([0, 0], [1, 1]), columns: vec![([0, 0], column)] };
         let ray = Ray { origin: [0.5, 3.0, 0.5], dir: [0.0, -1.0, 0.0] };
-        let hit: Hit<Full> = march(h, 0.125, 12).cast(&ray, 1000.0).unwrap();
+        let hit: Hit<Full> = march(h, 0.125, 12).cast(&ray, Reach::to(1000.0)).unwrap();
         assert_eq!((hit.cell, hit.material), ([0, 0, 0], 3));
         assert!((hit.t - 2.0).abs() <= 2.0f32.powi(-12), "{}", hit.t);
     }
@@ -294,7 +294,7 @@ mod tests {
             (two(), [-0.75, 2.5, 0.5], [1.0, -0.5, 0.0], 1.75, [1, 1, 0], [-1.0, 0.0, 0.0]),
         ];
         for (h, origin, dir, t, cell, normal) in cases {
-            let hit: Hit<Full> = march(h, 0.5, 6).cast(&Ray { origin, dir }, 1000.0).unwrap();
+            let hit: Hit<Full> = march(h, 0.5, 6).cast(&Ray { origin, dir }, Reach::to(1000.0)).unwrap();
             assert_eq!((hit.t, hit.cell, hit.part::<ray_query::Orientation>()), (t, cell, normal), "{origin:?}");
         }
     }
@@ -304,7 +304,7 @@ mod tests {
         let column = heightfield::Column { bottom: 0, top: 0, material: 3 };
         let h = heightfield::Given { bounds: ([0, 0], [1, 1]), columns: vec![([0, 0], column)] };
         let ray = Ray { origin: [0.5, -2.25, 0.5], dir: [0.0, 1.0, 0.0] };
-        let hit: Hit<Full> = march(h, 0.5, 6).cast(&ray, 2.25).unwrap();
+        let hit: Hit<Full> = march(h, 0.5, 6).cast(&ray, Reach::to(2.25)).unwrap();
         assert_eq!((hit.t, hit.cell, hit.part::<ray_query::Orientation>()), (2.25, [0, 0, 0], [0.0, -1.0, 0.0]));
     }
 
@@ -329,8 +329,8 @@ mod tests {
             let ours = march(h, 0.125, 12);
             for _ in 0..40 {
                 let ray = made.ray_at([0; 3], [6, 8, 6]);
-                let got: Option<Hit<Full>> = ours.cast(&ray, 1000.0);
-                let want = nearest_cell_in(&cells, &ray, 1000.0, Rules::default(), Full::NONE);
+                let got: Option<Hit<Full>> = ours.cast(&ray, Reach::to(1000.0));
+                let want = nearest_cell_in(&cells, &ray, Reach::to(1000.0), Rules::default(), Full::NONE);
                 if let Some(g) = &got {
                     hits += 1;
                     assert!(cells.iter().any(|(c, m)| *c == g.cell && *m == g.material), "{k}: {ray:?} {g:?}");

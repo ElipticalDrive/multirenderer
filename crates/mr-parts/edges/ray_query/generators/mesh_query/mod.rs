@@ -13,7 +13,7 @@ mod mixed;
 
 use crate::edges::{
     instances,
-    ray_query::{self, Finds, Hit, Members},
+    ray_query::{self, Finds, Hit, Members, Reach},
     triangles::{self, Triangle, reference::{self, Rules}},
 };
 use crate::nodes::triangles_query;
@@ -27,7 +27,7 @@ pub struct Mesh {
 }
 
 impl Finds for Mesh {
-    fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
+    fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
         let (o, d) = (ray.origin.map(f64::from), ray.dir.map(f64::from));
         let hit = |t, n, facing, i, tri: &Triangle| {
             let hit = Hit::of(none, t as f32, ray_query::cell_behind64(o, d, t, reference::into(n, facing)), tri.material);
@@ -37,7 +37,7 @@ impl Finds for Mesh {
         };
         let copies = self.instances.as_ref().map(|i| &i[..]);
         let set = instances::each(&self.triangles, copies, |i, t| t.moved(|p| instances::placed(i, p)));
-        reference::nearest(set, ray, None, f64::from(tmax), &self.rules, hit, ray_query::allow_all)
+        reference::nearest(set, ray, None, reach, &self.rules, hit, ray_query::allow_all)
     }
 }
 

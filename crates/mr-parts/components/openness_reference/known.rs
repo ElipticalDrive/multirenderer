@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::edges::{
     camera_data::View,
-    ray_query::{self, Exit, Full, Hit, RayQuery},
+    ray_query::{self, Exit, Full, Hit, RayQuery, Reach},
     sky_openness::Value,
     the_world::materials::{pictures::{self, Picture, TRANSMISSION, Textures}, transmission::{self, Transmission}},
 };
@@ -22,9 +22,9 @@ struct Wall {
 const WALL: Hit<Full> = ray_query::axis_hit(1.0, [1, 0, 3], [-1, 0, 0], 1);
 
 impl RayQuery<Full> for Wall {
-    fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<Full>> {
+    fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Full>> {
         let heading = ray.dir[0] > 0.0 && ray.dir[2] < 0.0 && ray.origin[0] < 1.0;
-        ((self.everywhere || heading) && tmax <= 2.0).then_some(WALL)
+        ((self.everywhere || heading) && reach.to <= 2.0).then_some(WALL)
     }
 }
 
@@ -37,17 +37,17 @@ struct Water {
 }
 
 impl RayQuery<Full> for Water {
-    fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<Full>> {
+    fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Full>> {
         let (y, up) = (ray.origin[1], ray.dir[1]);
         if up <= 0.0 {
             return None;
         }
         let tops: &[(f32, u16)] = if self.two { &[(0.5, 2), (1.0, 3)] } else { &[(1.0, 2)] };
-        if let Some(&(top, material)) = tops.iter().find(|(top, _)| *top > y) {
-            return Some(Hit { material, ..ray_query::axis_hit(0.0, [0; 3], [0; 3], 1) }.with::<Exit>(|| (top - y) / up));
+        if let Some(&(top, material)) = tops.iter().find(|(top, _)| *top > y + up * reach.from) {
+            return Some(Hit { material, ..ray_query::axis_hit(reach.from, [0; 3], [0; 3], 1) }.with::<Exit>(|| (top - y) / up));
         }
         let t = (3f32.sqrt() - y) / up;
-        (self.lid && t <= tmax).then_some(Hit { t, ..WALL })
+        (self.lid && reach.holds(t)).then_some(Hit { t, ..WALL })
     }
 }
 
@@ -92,11 +92,11 @@ enum Shape {
 }
 
 impl RayQuery<Full> for Shape {
-    fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<Full>> {
+    fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Full>> {
         let met = match self {
             Shape::Open => false,
             Shape::Side => ray.dir[0] > 0.0,
-            Shape::Lid => ray.dir[1] > 0.0 && 3f32.sqrt() / ray.dir[1] <= tmax,
+            Shape::Lid => ray.dir[1] > 0.0 && 3f32.sqrt() / ray.dir[1] <= reach.to,
         };
         met.then_some(WALL)
     }

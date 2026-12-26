@@ -3,6 +3,7 @@
 //! callers meeting one triangle with many rays: [`prepare`] once, [`meet_prepared`] per ray: Möller and Trumbore's
 //! barycentric coordinates, edges included, decided before any division; where one is within
 //! its rounding of an edge, decided exactly by [`super::sides`].
+use crate::reach::Reach;
 use super::Triangle;
 
 pub fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -55,17 +56,17 @@ pub(crate) fn prepare(tri: &Triangle) -> Prepared {
     Prepared { corners: tri.corners, e1: sub(b, a), e2: sub(c, a) }
 }
 
-/// Where the ray from `o` along `d` meets `tri` within `[0, tmax]`: the computed t, and whether
+/// Where the ray from `o` along `d` meets `tri` within `reach`: the computed t, and whether
 /// from the side its normal points to. Inside by the signs of `u`, `v` and `det - u - v` where
 /// each is clear of its rounding ([`bounds`]), else decided exactly; a ray in the plane misses.
 /// [`prepare`] and then [`meet_prepared`], for one ray.
-pub(crate) fn meet(tri: &Triangle, o: [f32; 3], d: [f32; 3], tmax: f32) -> Option<(f32, bool)> {
-    meet_prepared(&prepare(tri), o, d, tmax)
+pub(crate) fn meet(tri: &Triangle, o: [f32; 3], d: [f32; 3], reach: Reach) -> Option<(f32, bool)> {
+    meet_prepared(&prepare(tri), o, d, reach)
 }
 
 /// [`meet`] of the triangle `tri` was prepared from, per ray (WGSL
-/// `triangle_meet_prepared(tri, o, d, tmax) -> vec2<f32>`).
-pub(crate) fn meet_prepared(tri: &Prepared, o: [f32; 3], d: [f32; 3], tmax: f32) -> Option<(f32, bool)> {
+/// `triangle_meet_prepared(tri, o, d, tmin, tmax) -> vec2<f32>`).
+pub(crate) fn meet_prepared(tri: &Prepared, o: [f32; 3], d: [f32; 3], reach: Reach) -> Option<(f32, bool)> {
     let (e1, e2) = (tri.e1, tri.e2);
     let p = cross(d, e2);
     let det = dot(e1, p);
@@ -85,5 +86,5 @@ pub(crate) fn meet_prepared(tri: &Prepared, o: [f32; 3], d: [f32; 3], tmax: f32)
         return None;
     }
     let t = dot(e2, q) * (1.0 / det);
-    (t >= 0.0 && t <= tmax).then_some((t, sign > 0))
+    reach.holds(t).then_some((t, sign > 0))
 }

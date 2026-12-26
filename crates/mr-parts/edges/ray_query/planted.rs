@@ -6,6 +6,7 @@
 //! add them.
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::reach::Reach;
 use mr_core::{Access, Component, Domain, DynNode, ElementPart, FnDecl, Io, KnobDecl, Number, Out, Ray, Read, TypePart, Write};
 
 use super::{Asked, Finds, Full, Held, Hit, Members, RayQuery, Set};
@@ -42,12 +43,12 @@ impl ElementPart for Mark {
 pub struct Plane;
 
 impl Finds for Plane {
-    fn find<S: Members>(&self, ray: &Ray, tmax: f32, none: S) -> Option<Hit<S>> {
+    fn find<S: Members>(&self, ray: &Ray, reach: Reach, none: S) -> Option<Hit<S>> {
         if !(ray.dir[1] < 0.0 && ray.origin[1] > 0.0) {
             return None;
         }
         let t = -ray.origin[1] / ray.dir[1];
-        if !(0.0..=tmax).contains(&t) {
+        if !reach.holds(t) {
             return None;
         }
         let hit = Hit::of(none, t, super::cell_behind(ray, t, [0.0, 1.0, 0.0], super::BEHIND), 1).orientation(|| [0.0, 1.0, 0.0]);
@@ -74,11 +75,11 @@ impl DynNode for PlaneNode {
 }
 
 const PLANE_WGSL: &str = "
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     var h: $type.query;
     if (!(ray.dir.y < 0.0 && ray.origin.y > 0.0)) { return h; }
     let t = -ray.origin.y / ray.dir.y;
-    if (!(t <= tmax)) { return h; }
+    if (!(t >= tmin && t <= tmax)) { return h; }
     let cell = ray_query_cell_behind(ray, t, vec3<f32>(0.0, 1.0, 0.0), 1.0 / 1024.0);
     h.t = t; h.cx = cell.x; h.cy = cell.y; h.cz = cell.z; h.material = 1u;
 $holds query.orientation
@@ -110,10 +111,10 @@ pub fn plane() -> Component {
 struct Marked(Asked);
 
 impl Finds for Marked {
-    fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
+    fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
         let mark = Full::position::<Mark>().expect("the mark declared");
         let asked = Held::new(none.bits() | 1 << mark);
-        self.0.find(ray, tmax, asked).filter(|h| h.part::<Mark>() == GIVEN).map(|h| h.kept_in(none))
+        self.0.find(ray, reach, asked).filter(|h| h.part::<Mark>() == GIVEN).map(|h| h.kept_in(none))
     }
 }
 
@@ -128,8 +129,8 @@ impl DynNode for ReaderNode {
 }
 
 const READER_WGSL: &str = "
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
-    let h = $marked.cast(ray, tmax);
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
+    let h = $marked.cast(ray, tmin, tmax);
     var miss: $type.query;
     if (h.mark != 5u) { return miss; }
     return $as.query.marked(h);
@@ -188,7 +189,7 @@ impl DynNode for CastNode {
     fn call(&mut self, _: usize, io: &mut Io) {
         let query = super::input(io, 1);
         let met = |r: &Ray| {
-            let h: Hit = query.cast(r, 1000.0).unwrap_or(Hit::MISS);
+            let h: Hit = query.cast(r, Reach::to(1000.0)).unwrap_or(Hit::MISS);
             Ray { origin: [h.t, h.material.into(), r.dir[0]], dir: h.cell.map(|c| c as f32) }
         };
         let met = io.input::<super::batch::Value>(0).iter().map(met).collect();

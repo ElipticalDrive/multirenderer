@@ -1,7 +1,7 @@
 //! Case `edge` left free is free of each ray, with planted triangle queries.
 use crate::edges::{
     ray_query::{
-        self, Finds, Hit, Members,
+        self, Finds, Hit, Members, Reach,
         mixed::{Resolve, free_of_each_ray, like, resolved},
     },
     triangles,
@@ -15,7 +15,7 @@ struct Edges(triangles::Value, Resolve);
 
 impl Edges {
     /// The nearest triangle (of equal ones the first) met by `ray`, its edges its own if `closed`.
-    fn nearest<O: Members>(&self, ray: &Ray, tmax: f32, closed: bool, none: O) -> Option<Hit<O>> {
+    fn nearest<O: Members>(&self, ray: &Ray, reach: Reach, closed: bool, none: O) -> Option<Hit<O>> {
         let (o, d) = (ray.origin.map(f64::from), ray.dir.map(f64::from));
         let mut best: Option<(f64, V, bool, u16, usize)> = None;
         for (i, tri) in self.0.iter().enumerate() {
@@ -23,7 +23,7 @@ impl Edges {
             let n = cross(sub(b, a), sub(c, a));
             let towards = dot(n, d);
             let t = dot(n, sub(a, o)) / towards;
-            if towards == 0.0 || t < 0.0 || t as f32 > tmax || best.is_some_and(|b| b.0 <= t) {
+            if towards == 0.0 || t < 0.0 || !reach.holds(t as f32) || best.is_some_and(|b| b.0 <= t) {
                 continue;
             }
             let p = [0, 1, 2].map(|k| o[k] + t * d[k]);
@@ -43,8 +43,8 @@ impl Edges {
 }
 
 impl Finds for Edges {
-    fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
-        resolved(self.1, ray, |mode| self.nearest(ray, tmax, mode == 0, none))
+    fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
+        resolved(self.1, ray, |mode| self.nearest(ray, reach, mode == 0, none))
     }
 }
 

@@ -82,6 +82,7 @@
 #[path = "orientation.rs"] mod orientation;
 #[path = "own_knobs.rs"] mod own_knobs;
 #[path = "parts.rs"] mod parts;
+#[path = "past_an_edge.rs"] mod past_an_edge;
 #[path = "picture_files.rs"] mod picture_files;
 #[path = "pictures_sheet.rs"] mod pictures_sheet;
 #[path = "place_on_gpu.rs"] mod place_on_gpu;

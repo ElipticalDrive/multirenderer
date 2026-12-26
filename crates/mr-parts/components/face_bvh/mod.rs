@@ -13,7 +13,7 @@ use crate::edges::{
     camera_data,
     faces::{self, Face},
     field,
-    ray_query::{self, Hit, Members, laid},
+    ray_query::{self, Hit, Members, Reach, laid},
 };
 use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
 
@@ -61,7 +61,7 @@ pub fn hits<I: Members, O: Members, C: Camera + ?Sized>(
 ) -> Hit<O> {
     let ray = cam.ray(px, screen);
     let mut best: Option<(f32, &Face)> = None;
-    node.tree.walk(ray.origin, ray.dir, node.tmax, |i| {
+    node.tree.walk(ray.origin, ray.dir, Reach::to(node.tmax), |i| {
         let f = &set[i as usize];
         if let Some(t) = faces::meet(f, ray.origin, ray.dir).filter(|&t| t <= node.tmax)
             && best.is_none_or(|(bt, bf)| t < bt || (t == bt && faces::tie_key(f) < faces::tie_key(bf)))

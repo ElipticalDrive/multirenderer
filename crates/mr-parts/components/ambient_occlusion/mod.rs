@@ -39,7 +39,7 @@ $with transparency
 $else
     var free = 0u;
     for (var i = 0u; i < rays; i++) {
-        let q = $query.cast(Ray(p, $self.occlusion(rays, i, n)), $knob.reach);
+        let q = $query.cast(Ray(p, $self.occlusion(rays, i, n)), 0.0, $knob.reach);
         if (q.material == 0u) { free += 1u; }
     }
     return $self.quotient(i32(free), i32(rays));

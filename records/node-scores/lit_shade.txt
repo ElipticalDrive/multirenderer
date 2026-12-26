@@ -1,21 +1,21 @@
 # Scores recorded by the guard: KEY, OUTPUT, EQUAL/TOTAL, KIND=COUNT[ largest STEPS by N0,N1,...]..., tab-separated.
 # Written only when asked (`multirenderer scores record`); a later score of a key is judged against it.
 # at=VALUE: the score of an end of a knob's range (`KNOB lowest`, `KNOB highest` in its key), the knob at VALUE; one at another VALUE is no record of it.
-lit_shade vs lit_reference (scalar on cpu; bounces without; case edge cast)	colour	880930/1055736	z=68398 largest 3 by 0,68134,264	y=89750 largest 4 by 0,89387,362,1	x=91860 largest 3 by 0,91741,119
-lit_shade vs lit_reference (scalar on cpu; case edge cast)	colour	879192/1055736	z=69243 largest 5 by 0,68585,655,3	y=94083 largest 4 by 0,93002,1078,3	x=88929 largest 4 by 0,88388,538,3
-lit_shade vs lit_reference (scalar on cpu; coloured_shadows without; case edge cast)	colour	879192/1055736	z=69243 largest 5 by 0,68585,655,3	y=94083 largest 4 by 0,93002,1078,3	x=88929 largest 4 by 0,88388,538,3
-lit_shade vs lit_reference (scalar on cpu; footprint without; case edge cast)	colour	879785/1055736	z=69088 largest 5 by 0,68429,656,3	y=93420 largest 4 by 0,92337,1080,3	x=89306 largest 4 by 0,88764,539,3
-lit_shade vs lit_reference (scalar on cpu; fractional_coordinates without; case edge cast)	colour	879163/1055736	z=69153 largest 5 by 0,68496,654,3	y=94129 largest 4 by 0,93057,1069,3	x=89019 largest 4 by 0,88466,550,3
-lit_shade vs lit_reference (scalar on cpu; layers highest; case edge cast)	colour	879190/1055736	at=64	z=69253 largest 5 by 0,68596,654,3	y=94096 largest 4 by 0,92998,1095,3	x=88930 largest 4 by 0,88383,544,3
+lit_shade vs lit_reference (scalar on cpu; bounces without; case edge cast)	colour	885586/1055736	z=64131 largest 3 by 0,63899,232	x=86880 largest 4 by 0,86721,158,1	y=86463 largest 3 by 0,86194,269
+lit_shade vs lit_reference (scalar on cpu; case edge cast)	colour	883463/1055736	z=65794 largest 5 by 0,65332,461,1	x=85229 largest 4 by 0,84583,642,4	y=90677 largest 4 by 0,89523,1152,2
+lit_shade vs lit_reference (scalar on cpu; coloured_shadows without; case edge cast)	colour	883463/1055736	z=65794 largest 5 by 0,65332,461,1	x=85229 largest 4 by 0,84583,642,4	y=90677 largest 4 by 0,89523,1152,2
+lit_shade vs lit_reference (scalar on cpu; footprint without; case edge cast)	colour	883927/1055736	z=65622 largest 5 by 0,65160,461,1	x=85302 largest 4 by 0,84655,643,4	y=90013 largest 4 by 0,88858,1153,2
+lit_shade vs lit_reference (scalar on cpu; fractional_coordinates without; case edge cast)	colour	883420/1055736	z=65702 largest 5 by 0,65243,458,1	x=85325 largest 4 by 0,84670,651,4	y=90734 largest 4 by 0,89588,1144,2
+lit_shade vs lit_reference (scalar on cpu; layers highest; case edge cast)	colour	883469/1055736	at=64	z=65781 largest 5 by 0,65318,462,1	x=85218 largest 4 by 0,84565,649,4	y=90686 largest 4 by 0,89514,1170,2
 lit_shade vs lit_reference (scalar on cpu; layers lowest; case edge cast)	colour	1036356/1055736	at=1	x=10008 largest 1 by 0,10008	y=11803 largest 1 by 0,11803	z=743 largest 1 by 0,743
-lit_shade vs lit_reference (scalar on cpu; light_textures without; case edge cast)	colour	878179/1055736	z=69254 largest 4 by 0,68659,586,9	y=93347 largest 4 by 0,92230,1112,5	x=91494 largest 4 by 0,90912,581,1
-lit_shade vs lit_reference (scalar on cpu; lighting without; case edge cast)	colour	895204/1055736	x=81318 largest 3 by 0,81189,129	y=84321 largest 3 by 0,84233,88	z=64517 largest 3 by 0,64309,208
-lit_shade vs lit_reference (scalar on cpu; media without; case edge cast; view holds no media)	colour	1016538/1055736	y=22599 largest 2 by 0,22572,27	x=21708 largest 3 by 0,21692,16	z=4533 largest 2 by 0,4524,9
-lit_shade vs lit_reference (scalar on cpu; media_between_surfaces without; case edge cast)	colour	1016538/1055736	y=22599 largest 2 by 0,22572,27	x=21708 largest 3 by 0,21692,16	z=4533 largest 2 by 0,4524,9
-lit_shade vs lit_reference (scalar on cpu; mesh_textures without; case edge cast)	colour	879192/1055736	z=69243 largest 5 by 0,68585,655,3	y=94083 largest 4 by 0,93002,1078,3	x=88929 largest 4 by 0,88388,538,3
-lit_shade vs lit_reference (scalar on cpu; mip_levels without; case edge cast)	colour	879785/1055736	z=69088 largest 5 by 0,68429,656,3	y=93420 largest 4 by 0,92337,1080,3	x=89306 largest 4 by 0,88764,539,3
-lit_shade vs lit_reference (scalar on cpu; occlusion without; case edge cast)	colour	879192/1055736	z=69243 largest 5 by 0,68585,655,3	y=94083 largest 4 by 0,93002,1078,3	x=88929 largest 4 by 0,88388,538,3
-lit_shade vs lit_reference (scalar on cpu; textures without; case edge cast)	colour	880496/1055736	z=88408 largest 4 by 0,87556,847,5	y=81828 largest 4 by 0,80800,1025,3	x=85704 largest 4 by 0,85068,630,6
+lit_shade vs lit_reference (scalar on cpu; light_textures without; case edge cast)	colour	882722/1055736	z=65486 largest 4 by 0,65103,377,6	x=88153 largest 4 by 0,87461,688,4	y=89973 largest 4 by 0,88893,1079,1
+lit_shade vs lit_reference (scalar on cpu; lighting without; case edge cast)	colour	900487/1055736	x=76092 largest 3 by 0,76006,86	y=79685 largest 3 by 0,79596,89	z=56209 largest 3 by 0,56041,168
+lit_shade vs lit_reference (scalar on cpu; media without; case edge cast; view holds no media)	colour	1016308/1055736	y=22877 largest 2 by 0,22849,28	x=21556 largest 3 by 0,21541,15	z=4472 largest 2 by 0,4463,9
+lit_shade vs lit_reference (scalar on cpu; media_between_surfaces without; case edge cast)	colour	1016308/1055736	y=22877 largest 2 by 0,22849,28	x=21556 largest 3 by 0,21541,15	z=4472 largest 2 by 0,4463,9
+lit_shade vs lit_reference (scalar on cpu; mesh_textures without; case edge cast)	colour	883463/1055736	z=65794 largest 5 by 0,65332,461,1	x=85229 largest 4 by 0,84583,642,4	y=90677 largest 4 by 0,89523,1152,2
+lit_shade vs lit_reference (scalar on cpu; mip_levels without; case edge cast)	colour	883927/1055736	z=65622 largest 5 by 0,65160,461,1	x=85302 largest 4 by 0,84655,643,4	y=90013 largest 4 by 0,88858,1153,2
+lit_shade vs lit_reference (scalar on cpu; occlusion without; case edge cast)	colour	883463/1055736	z=65794 largest 5 by 0,65332,461,1	x=85229 largest 4 by 0,84583,642,4	y=90677 largest 4 by 0,89523,1152,2
+lit_shade vs lit_reference (scalar on cpu; textures without; case edge cast)	colour	886701/1055736	z=83725 largest 5 by 0,83089,633,3	x=79901 largest 4 by 0,79282,611,8	y=77950 largest 4 by 0,76873,1076,1
 lit_shade vs lit_reference (scalar on cpu; transparency without; case edge cast)	colour	1117116/1117116
 lit_shade vs lit_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; bounces without; transparency without; case edge any)	colour	895966/982080	y=68602 largest 41 by 0,64258,3852,468,17,4,3	x=47314 largest 37 by 0,44082,3016,200,10,5,1	z=32173 largest 46 by 0,28817,2593,613,149,0,1
 lit_shade vs lit_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; coloured_shadows without; transparency without; case edge any; share holds no colour)	colour	831830/982080	y=45037 largest 41 by 0,41630,3074,318,9,3,3	x=109280 largest 37 by 0,105987,3162,118,8,4,1	z=20367 largest 46 by 0,17526,2033,798,9,0,1

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::edges::{
     camera::{self, Camera},
     field,
-    ray_query::{self, Finds, Held, Hit, Members, laid},
+    ray_query::{self, Finds, Held, Hit, Members, Reach, laid},
     tiles::{self, Tile},
     voxel_volume::{self, VoxelVolume},
 };
@@ -61,7 +61,7 @@ fn $self.discover(i: u32, count: u32, screen: vec2<u32>, t: Tile) {
     if (c.x0 >= c.x1 || c.y0 >= c.y1) { return; }
     if (c.x1 - c.x0 == 1u && c.y1 - c.y0 == 1u) {
         let ray = $camera.ray(vec2<u32>(c.x0, c.y0), screen);
-        let h = $query.cast(ray, f32($knob.view_reach));
+        let h = $query.cast(ray, 0.0, f32($knob.view_reach));
         var out = $as.hits.query(h);
 ", ray_query::placed_wgsl!(), "
         $scatter.hits(c.y0 * screen.x + c.x0, 0.0, out);
@@ -119,7 +119,7 @@ pub fn discover<I, O, C, Q>(
 {
     let Some(t) = clip(tile, node.seen) else { return };
     if t.size() == [1, 1] {
-        let hit = ray_query::cast_placed(query, &cam.ray([t.x0, t.y0], screen), node.tmax, sets);
+        let hit = ray_query::cast_placed(query, &cam.ray([t.x0, t.y0], screen), Reach::to(node.tmax), sets);
         hits.push((t.y0 * screen[0] + t.x0, 0.0, hit));
     } else {
         children.extend(t.quarters());

@@ -5,14 +5,15 @@
 use super::{Triangle, Value, meet::meet};
 use crate::tree_mesh::{Corners, Items, Meets, Mesh, Node};
 use crate::kd_tree;
+use crate::reach::Reach;
 use mr_core::Element;
 
 /// A family's code: its walk in WGSL, and the path of its scalar query.
 pub type Family = (&'static str, &'static str);
 
 impl Meets for Value {
-    fn meet(&self, i: u32, o: [f32; 3], d: [f32; 3], tmax: f32) -> Option<(f32, bool)> {
-        meet(&self[i as usize], o, d, tmax)
+    fn meet(&self, i: u32, o: [f32; 3], d: [f32; 3], reach: Reach) -> Option<(f32, bool)> {
+        meet(&self[i as usize], o, d, reach)
     }
     fn material(&self, i: u32) -> u16 {
         self[i as usize].material
@@ -102,7 +103,7 @@ const KD_WGSL: &str = concat!(
     crate::edges::triangles::hit_wgsl!(),
     "
 
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     let o = ray.origin;
     let d = ray.dir;
     var best = -1;
@@ -111,8 +112,8 @@ fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
     var limit = tmax;
     let rlo = vec3<f32>(bitcast<f32>($self.root[0]), bitcast<f32>($self.root[1]), bitcast<f32>($self.root[2]));
     let rhi = vec3<f32>(bitcast<f32>($self.root[3]), bitcast<f32>($self.root[4]), bitcast<f32>($self.root[5]));
-    var t0 = 0.0;
-    var t1 = limit * (1.0 + 1.0 / 65536.0) + 1.1754944e-38;
+    var t0 = ray_query_short(tmin);
+    var t1 = ray_query_past(limit);
     var inside = true;
     for (var a = 0u; a < 3u; a++) {
         if (d[a] == 0.0) {
@@ -124,7 +125,7 @@ fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
         t0 = max(t0, min(a1, a2));
         t1 = min(t1, max(a1, a2));
     }
-    // Each entry: the node (as a float), tmin, tmax.
+    // Each entry: the node (as a float), where the ray enters it, where it leaves it.
     var stack: array<vec3<f32>, 32>;
     stack[0] = vec3<f32>(0.0, t0, t1);
     var top = 1u;
@@ -133,15 +134,15 @@ fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
         top -= 1u;
         let e = stack[top];
         let n = u32(e.x);
-        let tmin = e.y;
+        let tnear = e.y;
         let tfar = e.z;
-        if (tmin > limit * (1.0 + 1.0 / 65536.0) + 1.1754944e-38) { continue; }
+        if (tnear > ray_query_past(limit)) { continue; }
         let first = $self.nodes[4u * n + 2u];
         let count = $self.nodes[4u * n + 3u];
         if (count != 0xFFFFFFFFu) {
             for (var j = first; j < first + count; j++) {
                 let k = $self.order[j];
-                let m = $self.meet(k, o, d, tmax);
+                let m = $self.meet(k, o, d, tmin, tmax);
                 if (triangle_offer(k, m, &best, &bt, &facing)) { limit = min(limit, bt); }
             }
             continue;
@@ -168,16 +169,16 @@ fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
             }
             if (ts_lo > tfar) {
                 do_far = false;
-            } else if (ts_hi < tmin) {
+            } else if (ts_hi < tnear) {
                 do_near = false;
             }
         }
         if (do_far) {
-            stack[top] = vec3<f32>(f32(far), max(ts_lo, tmin), tfar);
+            stack[top] = vec3<f32>(f32(far), max(ts_lo, tnear), tfar);
             top += 1u;
         }
         if (do_near) {
-            stack[top] = vec3<f32>(f32(near), tmin, min(ts_hi, tfar));
+            stack[top] = vec3<f32>(f32(near), tnear, min(ts_hi, tfar));
             top += 1u;
         }
     }

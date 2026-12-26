@@ -127,13 +127,6 @@ impl Through {
         sum.last().map_or(0, |&x| sign(x))
     }
 
-    /// How far from its origin `at`, a point on it but for rounding, lies, in lengths of a
-    /// direction `dir` along it.
-    pub(crate) fn gone(&self, at: [f32; 3], dir: [f32; 3]) -> f64 {
-        let d = dir.map(f64::from);
-        dot(sub(at.map(f64::from), self.origin.map(f64::from)), d) / dot(d, d)
-    }
-
     /// Whether it meets an edge of the cell grid, two planes at once, within `reach` ahead: what
     /// lies there is not asked. Only for speed: where it meets none, all its sides are one.
     pub(crate) fn meets_an_edge(&self, reach: f32) -> bool {

@@ -2,15 +2,15 @@
 //! first query's (so a world of voxels and a mesh, or any two, are asked as one world by every
 //! place that casts rays).
 
-use crate::edges::ray_query::{self, Finds, Hit, Members};
+use crate::edges::ray_query::{self, Finds, Hit, Members, Reach};
 use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Ray, Read, Write};
 
 pub struct Join<A, B>(A, B);
 
 impl<A: Finds, B: Finds> Finds for Join<A, B> {
-    fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
-        let a = self.0.find(ray, tmax, none);
-        match self.1.find(ray, tmax, none) {
+    fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
+        let a = self.0.find(ray, reach, none);
+        match self.1.find(ray, reach, none) {
             Some(b) if a.is_none_or(|a| b.t < a.t) => Some(b),
             _ => a,
         }
@@ -18,9 +18,9 @@ impl<A: Finds, B: Finds> Finds for Join<A, B> {
 }
 
 const WGSL: &str = "
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
-    let a = $first.cast(ray, tmax);
-    let b = $second.cast(ray, tmax);
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
+    let a = $first.cast(ray, tmin, tmax);
+    let b = $second.cast(ray, tmin, tmax);
     if (b.material != 0u && (a.material == 0u || b.t < a.t)) { return $as.query.second(b); }
     return $as.query.first(a);
 }

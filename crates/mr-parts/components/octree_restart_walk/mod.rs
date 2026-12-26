@@ -7,7 +7,7 @@
 //! stepping would leave it, crossing the same faces at the same distances (so it hits exactly
 //! what the plain walk hits); else its plain code is built. Where its volume offers a cursor,
 //! the walk keeps it from one lookup to the next.
-use crate::edges::{ray_query::{Hit, Members}, voxel_volume::{VoxelVolume, stepping::Dda}};
+use crate::edges::{ray_query::{Hit, Members, Reach}, voxel_volume::{VoxelVolume, stepping::Dda}};
 use crate::nodes::volume_query::walks::{self, Stepping, Walk};
 use mr_core::{Choices, Component, Cursor, Ray};
 
@@ -26,11 +26,11 @@ impl Stepping for Steps {
     fn find<V: VoxelVolume, C: Choices, O: Members>(
         walk: &Walk<V, Self, C>,
         ray: &Ray,
-        tmax: f32,
+        reach: Reach,
         none: O,
     ) -> Option<Hit<O>> {
         let (lo, hi) = walk.bounds;
-        let mut w = Dda::enter(ray, lo, hi, tmax)?;
+        let mut w = Dda::enter(ray, lo, hi, reach)?;
         // The root's level: the smallest cube from the bounds' lowest cell holding them (a cube
         // of level `l` is `1 << l` cells a side, aligned from there).
         let extent = (0..3).map(|a| hi[a] - lo[a]).max().unwrap_or(1) as u32;
@@ -72,9 +72,9 @@ impl Stepping for Steps {
 const WGSL: &str = concat!(
     crate::edges::voxel_volume::stepping::hit_wgsl!(),
     "
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     var miss: $type.query;
-    var w = volume_dda_enter(ray, $volume.bounds_min(), $volume.bounds_max(), tmax);
+    var w = volume_dda_enter(ray, $volume.bounds_min(), $volume.bounds_max(), tmin, tmax);
     if (!w.inside) { return miss; }
     let lo = w.lo;
     let hi = w.hi;

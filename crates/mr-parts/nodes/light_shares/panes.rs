@@ -76,7 +76,7 @@ $end
         let x = f32(p.x) * (1.0 / 2048.0);
         let y = f32(p.y) * (1.0 / 2048.0);
         let dir = select(d + (x * u + y * v), d, none);
-        let q = $query.cast(Ray(origin, dir), reach);
+        let q = $query.cast(Ray(origin, dir), 0.0, reach);
         if (q.material == 0u) { free += 1; }
     }
     return $self.quotient(free, i32(rays));
@@ -89,25 +89,25 @@ pub(crate) use seen_wgsl;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::edges::ray_query::{Hit, Plain};
+    use crate::edges::ray_query::{Hit, Plain, Reach};
 
     /// As far as a light reaches here.
     const FAR: f32 = 1000.0;
 
-    /// A roof: the plane y = 1 over x from `from` to `to` (every z), met within tmax.
+    /// A roof: the plane y = 1 over x from `from` to `to` (every z).
     struct Roof {
         from: f32,
         to: f32,
     }
 
     impl RayQuery<Plain> for Roof {
-        fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<Plain>> {
+        fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Plain>> {
             if ray.dir[1] <= 0.0 {
                 return None;
             }
             let t = (1.0 - ray.origin[1]) / ray.dir[1];
             let x = ray.origin[0] + ray.dir[0] * t;
-            (t <= tmax && x >= self.from && x <= self.to).then_some(Hit { material: 1, ..Hit::MISS })
+            (reach.holds(t) && x >= self.from && x <= self.to).then_some(Hit { material: 1, ..Hit::MISS })
         }
     }
 
@@ -150,7 +150,7 @@ mod tests {
             let from = f() * 4.0 - 2.0;
             let roof = Roof { from, to: from + f() * 8.0 };
             let origin = [f() * 4.0 - 2.0, f() * 0.5, f()];
-            let one = if roof.cast(&Ray { origin, dir: d }, FAR).is_none() { 1.0 } else { 0.0 };
+            let one = if roof.cast(&Ray { origin, dir: d }, Reach::to(FAR)).is_none() { 1.0 } else { 0.0 };
             hidden += u32::from(one == 0.0);
             assert_eq!(share(&roof, origin, &light, [i % 320, i % 200], 1 + i % 16), one, "case {i}");
         }

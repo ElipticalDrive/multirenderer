@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use crate::edges::{
     blocks,
-    ray_query::{self, Finds, Hit, Members},
+    ray_query::{self, Finds, Hit, Members, Reach},
 };
 use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Ray, Read, Write};
 
@@ -33,18 +33,18 @@ impl Default for Kept {
 pub struct Bvh(Arc<Kept>);
 
 impl Finds for Bvh {
-    fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
+    fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
         let (o, d) = (ray.origin, ray.dir);
         let mut best: Option<(f32, Option<usize>, [i32; 3], u16)> = None;
         let key = |c: [i32; 3]| [c[2], c[1], c[0]];
-        self.0.tree.walk(o, d, tmax, |i| {
+        self.0.tree.walk(o, d, reach, |i| {
             let b = &self.0.blocks[i as usize];
-            if let Some((t, axis, cell)) = crate::box_tree::meet(b.cell, b.extent, o, d, tmax)
+            if let Some((t, axis, cell)) = crate::box_tree::meet(b.cell, b.extent, o, d, reach)
                 && best.is_none_or(|(bt, _, bc, _)| t < bt || (t == bt && key(cell) < key(bc)))
             {
                 best = Some((t, axis, cell, b.material));
             }
-            best.map_or(tmax, |b| b.0)
+            best.map_or(reach.to, |b| b.0)
         });
         best.map(|(t, axis, cell, m)| Hit::of(none, t, cell, m).orientation(|| ray_query::face(axis, d)))
     }
@@ -63,19 +63,20 @@ fn $self.corner(n: u32, k: u32) -> vec3<f32> {
     return vec3<f32>(bitcast<f32>($self.nodes[w]), bitcast<f32>($self.nodes[w + 1u]), bitcast<f32>($self.nodes[w + 2u]));
 }
 
-// Whether the ray passes through node n anywhere within [0, limit] (taken a little longer).
-fn $self.enters(n: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> bool {
+// Whether the ray passes through node n anywhere within [tmin, limit] (taken a little wider).
+fn $self.enters(n: u32, o: vec3<f32>, d: vec3<f32>, tmin: f32, limit: f32) -> bool {
     let lo = $self.corner(n, 0u);
     let hi = $self.corner(n, 1u);
-    return ray_query_box_enter(lo, hi, o, d, limit) >= 0.0;
+    return ray_query_box_enter(lo, hi, o, d, tmin, limit) >= 0.0;
 }
 
-// Where the ray meets block k within [0, tmax] (ray_query_block_meet on the block's cell and extent).
-fn $self.meet(k: u32, o: vec3<f32>, d: vec3<f32>, tmax: f32, cell: ptr<function, vec3<i32>>) -> vec2<f32> {
-    return ray_query_block_meet($self.blocks[2u * k].xyz, $self.blocks[2u * k + 1u].xyz, o, d, tmax, cell);
+// Where the ray meets block k within [tmin, tmax] (ray_query_block_meet on the block's cell and
+// extent).
+fn $self.meet(k: u32, o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32, cell: ptr<function, vec3<i32>>) -> vec2<f32> {
+    return ray_query_block_meet($self.blocks[2u * k].xyz, $self.blocks[2u * k + 1u].xyz, o, d, tmin, tmax, cell);
 }
 
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     let o = ray.origin;
     let d = ray.dir;
     // The nearest met so far: block, t, axis, cell.
@@ -89,7 +90,7 @@ fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
     while (top > 0u) {
         top -= 1u;
         let n = stack[top];
-        if (!$self.enters(n, o, d, bt)) { continue; }
+        if (!$self.enters(n, o, d, tmin, bt)) { continue; }
         let first = $self.nodes[8u * n + 6u];
         let count = $self.nodes[8u * n + 7u];
         if (count == 0xFFFFFFFFu) {
@@ -101,7 +102,7 @@ fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
         for (var j = first; j < first + count; j++) {
             let k = $self.order[j];
             var cell = vec3<i32>(0);
-            let e = $self.meet(k, o, d, tmax, &cell);
+            let e = $self.meet(k, o, d, tmin, tmax, &cell);
             if (e.x >= 0.0 && (best < 0 || e.x < bt || (e.x == bt && ray_query_before(cell, bcell)))) {
                 best = i32(k);
                 bt = e.x;
@@ -267,10 +268,11 @@ mod tests {
                     continue;
                 }
                 let ray = Ray { origin: o, dir: d };
-                let got: Option<Hit<ray_query::Full>> = q.cast(&ray, 1000.0);
-                let want: Option<Hit<ray_query::Full>> = ray_query::nearest_cell(&cells, &ray, 1000.0, ray_query::Full::NONE);
+                let reach = ray_query::trees::random_reach(&mut |m| r(m) as u32);
+                let got: Option<Hit<ray_query::Full>> = q.cast(&ray, reach);
+                let want: Option<Hit<ray_query::Full>> = ray_query::nearest_cell(&cells, &ray, reach, ray_query::Full::NONE);
                 met += usize::from(want.is_some());
-                assert_eq!(got, want, "round {round}: {ray:?}");
+                assert_eq!(got, want, "round {round}: {ray:?}, {reach:?}");
             }
         }
         assert!(met > 10000, "only {met} rays met");

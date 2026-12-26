@@ -1,5 +1,5 @@
 //! Rays against a mesh ([`crate::tree_mesh`]) through an octree built as a kd-tree ([`tree`])
-//! over the triangles' boxes, walked front to back with a stack of (node, tmin, tmax).
+//! over the triangles' boxes, walked front to back with a stack of (node, entry, exit).
 mod tree;
 use crate::edges::{ray_query::trees, triangles::{self, Value, trees::KD_TREE}};
 use crate::tree_mesh::{Rule, boxes};

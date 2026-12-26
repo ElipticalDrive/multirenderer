@@ -8,7 +8,7 @@ use std::sync::Arc;
 use crate::edges::{
     camera::{self, Rays},
     camera_data::View,
-    ray_query::{self, Hit, Full, RayQuery},
+    ray_query::{self, Hit, Full, RayQuery, Reach},
     tiles::{self, Tile},
 };
 use mr_core::Ray;
@@ -24,8 +24,8 @@ const FAR: Hit<Full> = ray_query::axis_hit(2000.0, [2000, 0, 0], [-1, 0, 0], 2);
 const M: Hit<Full> = Hit::MISS;
 
 impl RayQuery<Full> for Three {
-    fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<Full>> {
-        [([0.0, 0.0, 1.0], NEAR), ([0.0, 1.0, 0.0], UP), ([1.0, 0.0, 0.0], FAR)].into_iter().find(|(d, h)| ray.dir == *d && h.t <= tmax).map(|(_, h)| h)
+    fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Full>> {
+        [([0.0, 0.0, 1.0], NEAR), ([0.0, 1.0, 0.0], UP), ([1.0, 0.0, 0.0], FAR)].into_iter().find(|(d, h)| ray.dir == *d && reach.holds(h.t)).map(|(_, h)| h)
     }
 }
 

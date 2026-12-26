@@ -9,7 +9,7 @@ use crate::edges::{
     arriving_light::Value,
     camera_data::View,
     light_share::{self, Shares},
-    ray_query::{self, Exit, Full, Hit, RayQuery},
+    ray_query::{self, Exit, Full, Hit, RayQuery, Reach},
     the_world::{
         lighting::{lights::{self, Light}, sky::Lights},
         materials::{self, Material, pictures::{self, Textures}, transmission::{self, Transmission}},
@@ -28,9 +28,9 @@ struct Floor {
 const FLOOR: Hit<Full> = ray_query::axis_hit(0.0, [0, 0, 3], [0, 0, 1], 1);
 
 impl RayQuery<Full> for Floor {
-    fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<Full>> {
+    fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Full>> {
         let turned = ray.origin[2] >= 4.0 || ray.dir[2] <= 0.0;
-        (self.there && ray.origin[0] < 1.0 && turned && tmax == 8.0).then_some(FLOOR)
+        (self.there && ray.origin[0] < 1.0 && turned && reach == Reach::to(8.0)).then_some(FLOOR)
     }
 }
 
@@ -62,20 +62,21 @@ enum Shape {
 }
 
 impl RayQuery<Full> for Shape {
-    fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<Full>> {
+    fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Full>> {
+        let (y, up) = (ray.origin[1], ray.dir[1]);
         let (met, hit) = match self {
-            Shape::Water { .. } if ray.dir[1] <= 0.0 => (false, FLOOR),
-            Shape::Water { .. } if ray.origin[1] < 1.0 => {
-                let within = Hit { material: 2, ..ray_query::axis_hit(0.0, [0; 3], [0; 3], 1) };
-                (true, within.with::<Exit>(|| (1.0 - ray.origin[1]) / ray.dir[1]))
+            Shape::Water { .. } if up <= 0.0 => (false, FLOOR),
+            Shape::Water { .. } if y + up * reach.from < 1.0 => {
+                let within = Hit { material: 2, ..ray_query::axis_hit(reach.from, [0; 3], [0; 3], 1) };
+                (true, within.with::<Exit>(|| (1.0 - y) / up))
             }
-            Shape::Water { lid } => (*lid, ray_query::axis_hit((2.0 - ray.origin[1]) / ray.dir[1], [0, 2, 0], [0, -1, 0], 1)),
+            Shape::Water { lid } => (*lid, ray_query::axis_hit((2.0 - y) / up, [0, 2, 0], [0, -1, 0], 1)),
             Shape::Open => (false, FLOOR),
             Shape::Side => (ray.dir[0] > 0.0, ray_query::axis_hit(0.0, [0; 3], [-1, 0, 0], 1)),
-            Shape::Lid => (ray.dir[1] > 0.0, ray_query::axis_hit(100.0, [0, 100, 0], [0, -1, 0], 1)),
-            Shape::Low => (ray.dir[1] > 0.0, ray_query::axis_hit(4.0 / ray.dir[1].max(1e-6), [0, 4, 0], [0, -1, 0], 1)),
+            Shape::Lid => (up > 0.0, ray_query::axis_hit(100.0, [0, 100, 0], [0, -1, 0], 1)),
+            Shape::Low => (up > 0.0, ray_query::axis_hit(4.0 / up.max(1e-6), [0, 4, 0], [0, -1, 0], 1)),
         };
-        (met && hit.t <= tmax).then_some(hit)
+        (met && reach.holds(hit.t)).then_some(hit)
     }
 }
 

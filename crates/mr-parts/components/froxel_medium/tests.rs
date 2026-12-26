@@ -1,6 +1,6 @@
 use super::*;
 use crate::edges::camera::Rays;
-use crate::edges::ray_query::{Hit, Plain, RayQuery};
+use crate::edges::ray_query::{Hit, Plain, RayQuery, Reach};
 use crate::edges::the_world::lighting::lights::Light;
 use crate::edges::the_world::lighting::media::Medium;
 use crate::image::Rgb;
@@ -15,7 +15,7 @@ struct Roof {
 }
 
 impl RayQuery<Plain> for Roof {
-    fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<Plain>> {
+    fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Plain>> {
         let t = if ray.dir == [0.0, 0.0, 1.0] {
             self.wall - ray.origin[2]
         } else {
@@ -26,7 +26,7 @@ impl RayQuery<Plain> for Roof {
             }
             t
         };
-        (t <= tmax).then_some(Hit { material: 1, t, ..Hit::MISS })
+        reach.holds(t).then_some(Hit { material: 1, t, ..Hit::MISS })
     }
 }
 

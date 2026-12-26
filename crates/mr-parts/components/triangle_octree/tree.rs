@@ -4,7 +4,7 @@
 //! holds a range of a shared list of items. A cut that does not pay (no item fewer on a side, or
 //! over 1.5 references per item) makes a leaf. The boxes are widened by a margin far above their
 //! rounding (2^-18 of their size, and 2^-18), so a ray meeting an item passes through every leaf
-//! region listing it. The walk goes front to back with a stack of (node, tmin, tmax).
+//! region listing it. The walk goes front to back with a stack of (node, entry, exit).
 
 use crate::kd_tree;
 pub use crate::kd_tree::Tree;

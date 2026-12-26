@@ -8,7 +8,7 @@ use crate::edges::{
     camera::{self, Rays},
     camera_data::View,
     light_share::{Shares, Value},
-    ray_query::{self, Full, Hit, RayQuery, axis_hit, laid},
+    ray_query::{self, Full, Hit, RayQuery, Reach, axis_hit, laid},
     the_world::lighting::lights::{self, Light},
 };
 use mr_core::{Ray, known::{Expect, Frame, Known, given}};
@@ -17,7 +17,7 @@ use mr_core::{Ray, known::{Expect, Frame, Known, given}};
 struct Slab;
 
 impl RayQuery<Full> for Slab {
-    fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<Full>> {
+    fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Full>> {
         let [x, y, z] = ray.origin;
         let under = x < 2.0 && z < 50.0;
         let t = match ray.dir {
@@ -25,7 +25,7 @@ impl RayQuery<Full> for Slab {
             [0.0, 1.0, 0.0] if under && y < 4.0 => 4.0 - y,
             _ => return None,
         };
-        (t <= tmax).then_some(axis_hit(t, [0, 0, 0], [0, 1, 0], 1))
+        reach.holds(t).then_some(axis_hit(t, [0, 0, 0], [0, 1, 0], 1))
     }
 }
 

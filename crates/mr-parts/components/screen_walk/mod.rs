@@ -1,10 +1,10 @@
 //! The reference of a ray query answered from a view's hits: the ray walked pixel by pixel in
-//! `f64`. From s (0 at first) a step h = 2^-12 max(1, s) is doubled until the point is seen in
-//! another pixel or `tmax` is reached; the crossing between the last two points is then bisected
-//! 64 times. Between s and the crossing the ray is in one pixel, its depth along that pixel's ray
-//! linear in s, so where it is in the pixel's slab is solved, not sampled; the first s found is
-//! the hit. Beyond the frame the ray is walked through the frame's sides and corners, each one
-//! region, as through pixels.
+//! `f64`. From s (where it is asked from at first) a step h = 2^-12 max(1, s) is doubled until the
+//! point is seen in another pixel or the end of its reach is come to; the crossing between the last
+//! two points is then bisected 64 times. Between s and the crossing the ray is in one pixel, its
+//! depth along that pixel's ray linear in s, so where it is in the pixel's slab is solved, not
+//! sampled; the first s found is the hit. Beyond the frame the ray is walked through the frame's
+//! sides and corners, each one region, as through pixels.
 //!
 //! Its limit: exact where what a pixel sees is convex (a pinhole, an orthographic camera), since
 //! a ray then enters and leaves a pixel once. With a panorama a pixel entered and left within one
@@ -17,7 +17,7 @@ use crate::edges::{
     camera::{self, Camera},
     camera_data::{self, View},
     field,
-    ray_query::{self, Finds, Hit, Members, laid},
+    ray_query::{self, Finds, Hit, Members, Reach, laid},
 };
 use crate::nodes::hits_query::{self, Line, Slabs};
 use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Ray, Read, Write};
@@ -37,10 +37,10 @@ impl<S, H: Deref<Target: laid::Indexed<S>>, C: Camera> Walk<S, H, C> {
 }
 
 impl<S, H: Deref<Target: laid::Indexed<S>>, C: Camera> Finds for Walk<S, H, C> {
-    fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
+    fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
         let line = Line::of(ray);
-        let end = f64::from(tmax.min(f32::MAX));
-        let mut s = 0.0;
+        let end = f64::from(reach.to.min(f32::MAX));
+        let mut s = f64::from(reach.from);
         while s <= end {
             let pixel = self.pixel(&line, s);
             // The last point known to be in the pixel, and the first known not to be.

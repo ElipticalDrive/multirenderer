@@ -16,12 +16,12 @@ const WGSL: &str = "
 @group(0) @binding($bind.1) var<storage, read_write> $self.cells: array<vec4<i32>>;
 @group(0) @binding($boxes.0) var $self.scene: acceleration_structure;
 
-// Where the ray enters cell `c` within [0, tmax]: t and the axis entered across (-1: it starts
+// Where the ray enters cell `c` within [tmin, tmax]: t and the axis entered across (-1: it starts
 // inside), or t < 0 if it misses.
-fn $self.enter(o: vec3<f32>, d: vec3<f32>, c: vec3<i32>, tmax: f32) -> vec2<f32> {
+fn $self.enter(o: vec3<f32>, d: vec3<f32>, c: vec3<i32>, tmin: f32, tmax: f32) -> vec2<f32> {
     let lo = vec3<f32>(c);
     let hi = lo + vec3<f32>(1.0);
-    var t0 = 0.0;
+    var t0 = tmin;
     var t1 = tmax;
     var axis = -1.0;
     for (var a = 0; a < 3; a++) {
@@ -40,20 +40,20 @@ fn $self.enter(o: vec3<f32>, d: vec3<f32>, c: vec3<i32>, tmax: f32) -> vec2<f32>
     return vec2<f32>(t0, axis);
 }
 
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     var miss: $type.query;
     var q: ray_query;
     // The nearest box met so far (index, t): of equally near ones the first in (z, y, x) order.
     var best = -1;
     var bt = tmax;
     // The device finds the boxes by distances of its own rounding, and may leave out one met at
-    // exactly the end; which are within tmax is decided here.
-    rayQueryInitialize(&q, $self.scene, RayDesc(0u, 0xFFu, 0.0, ray_query_past(tmax), ray.origin, ray.dir));
+    // exactly an end; which are within tmin and tmax is decided here.
+    rayQueryInitialize(&q, $self.scene, RayDesc(0u, 0xFFu, ray_query_short(tmin), ray_query_past(tmax), ray.origin, ray.dir));
     while (rayQueryProceed(&q)) {
         let c = rayQueryGetCandidateIntersection(&q);
         if (c.kind == RAY_QUERY_INTERSECTION_AABB) {
             let k = i32(c.primitive_index);
-            let e = $self.enter(ray.origin, ray.dir, $self.cells[k].xyz, tmax);
+            let e = $self.enter(ray.origin, ray.dir, $self.cells[k].xyz, tmin, tmax);
             if (e.x >= 0.0 && (best < 0 || e.x < bt || (e.x == bt && $self.before($self.cells[k].xyz, $self.cells[best].xyz)))) {
                 best = k;
                 bt = e.x;
@@ -63,7 +63,7 @@ fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
     }
     if (best < 0) { return miss; }
     let cell = $self.cells[best];
-    let e = $self.enter(ray.origin, ray.dir, cell.xyz, tmax);
+    let e = $self.enter(ray.origin, ray.dir, cell.xyz, tmin, tmax);
 $holds query.orientation
     var normal = vec3<i32>(0);
 $end

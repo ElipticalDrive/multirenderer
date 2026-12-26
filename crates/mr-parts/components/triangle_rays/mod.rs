@@ -14,7 +14,7 @@ use crate::edges::{
     camera::{self, Camera},
     camera_data,
     field,
-    ray_query::{self, Hit, Members, laid},
+    ray_query::{self, Hit, Members, Reach, laid},
     triangles::{self, reference::{self, Rules}},
 };
 use crate::nodes::triangles_hits;
@@ -40,7 +40,7 @@ pub fn hits<I: Members, O: Members, C: Camera + ?Sized>(node: &Node, px: [u32; 2
         hit.with::<ray_query::Weights>(|| reference::weights_of(tri, i, o, d, t).into())
     };
     let through = if node.rules.any_side() { cam.exact(px, screen) } else { None };
-    reference::nearest(set.iter().copied(), &ray, through.as_ref(), f64::from(node.tmax), &node.rules, hit, ray_query::allow_all).unwrap_or(Hit::miss(gives))
+    reference::nearest(set.iter().copied(), &ray, through.as_ref(), Reach::to(node.tmax), &node.rules, hit, ray_query::allow_all).unwrap_or(Hit::miss(gives))
 }
 ray_query::holdings!(hits<C: Camera>(node: &Node, px: [u32; 2], screen: [u32; 2],
     set: &triangles::Value, cam: &C) -> Hit<O>; sets);

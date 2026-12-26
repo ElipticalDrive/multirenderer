@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use crate::edges::{
     instances::{self, Instance},
-    ray_query::{self, Full, Hit, Kept, Mapped, RayQuery, Steps, Stretch, Weights},
+    ray_query::{self, Full, Hit, Kept, Mapped, RayQuery, Reach, Steps, Stretch, Weights},
     triangles::{self, Coordinates, Cornered, Triangle},
 };
 use crate::spot::{InPicture, Strides};
@@ -23,7 +23,7 @@ use mr_core::known::{Frame, Known, given};
 struct Fixed(Hit<Full>);
 
 impl RayQuery<Full> for Fixed {
-    fn cast(&self, _: &Ray, _: f32) -> Option<Hit<Full>> {
+    fn cast(&self, _: &Ray, _: Reach) -> Option<Hit<Full>> {
         Some(self.0)
     }
 }

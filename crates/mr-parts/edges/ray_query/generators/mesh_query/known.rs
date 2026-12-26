@@ -366,7 +366,7 @@ mod tests {
                 for _ in 0..1000 {
                     let mut point = |by: f32| [0; 3].map(|_| (mr_seeded::unit(&mut s) - 0.5) * by);
                     let asked = ray(point(60.0), point(1.0));
-                    let (ours, theirs): (Option<Hit<Full>>, Option<Hit<Full>>) = (a.cast(&asked, 1000.0), b.cast(&asked, 1000.0));
+                    let (ours, theirs): (Option<Hit<Full>>, Option<Hit<Full>>) = (a.cast(&asked, 1000.0.into()), b.cast(&asked, 1000.0.into()));
                     assert_eq!(ours, theirs, "{meshes}, {lists}, seed {seed}, {asked:?}");
                     met += u32::from(ours.is_some());
                 }

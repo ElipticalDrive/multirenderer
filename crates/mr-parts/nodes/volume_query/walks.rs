@@ -4,7 +4,7 @@
 //! code chooses by, and how it finds the first non-empty cell; it is handed the volume, the
 //! volume's bounds and its own fields (made from its knobs) as [`Walk`].
 use crate::edges::{
-    ray_query::{self, Finds, Hit, Members, Rules},
+    ray_query::{self, Finds, Hit, Members, Reach, Rules},
     voxel_volume::{self, VoxelVolume, stepping},
 };
 use mr_core::{
@@ -18,11 +18,11 @@ pub trait Stepping: Copy + Send + Sync + 'static {
     /// `empty` (skipping what is empty, [`Walk::skips`]), `cursor` (kept from one lookup to the
     /// next by [`Walk::empty`] and [`Walk::material`]).
     const CHOOSES: &'static [&'static str];
-    /// The first non-empty cell `ray` steps to within `[0, tmax]` ([`Finds::find`]).
+    /// The first non-empty cell `ray` steps to within `reach` ([`Finds::find`]).
     fn find<V: VoxelVolume, C: Choices, O: Members>(
         walk: &Walk<V, Self, C>,
         ray: &Ray,
-        tmax: f32,
+        reach: Reach,
         none: O,
     ) -> Option<Hit<O>>;
 }
@@ -78,8 +78,8 @@ impl<V: VoxelVolume, S: Stepping, C: Choices> Walk<V, S, C> {
 
 impl<V: VoxelVolume, S: Stepping, C: Choices> Finds for Walk<V, S, C> {
     #[inline]
-    fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
-        S::find(self, ray, tmax, none)
+    fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
+        S::find(self, ray, reach, none)
     }
 }
 
@@ -138,7 +138,7 @@ pub fn component<S: Stepping>(
 #[cfg(test)]
 mod tests {
     use crate::edges::{
-        ray_query::{self, Contact, Full, Hit, Rules, Set, nearest_cell_in},
+        ray_query::{self, Contact, Full, Hit, Reach, Rules, Set, nearest_cell_in},
         voxel_volume,
     };
     use mr_core::{
@@ -147,7 +147,7 @@ mod tests {
     };
     use std::sync::Arc;
 
-    type Asked = (Ray, f32, Option<Hit<Full>>);
+    type Asked = (Ray, Reach, Option<Hit<Full>>);
 
     /// `v` moved `by` float steps.
     fn nudged(v: f32, by: i32) -> f32 {
@@ -156,7 +156,8 @@ mod tests {
 
     /// Cells around the edge through `corner` along axis `c`, within bounds two cells each way,
     /// and rays passing that edge within a few float steps, each with the reference's hit. Half
-    /// the rays run diagonally, at one speed on the axes they move on.
+    /// the rays run diagonally, at one speed on the axes they move on; every third is asked from a
+    /// distance within a few float steps of the edge's, before it, at it or past it.
     fn at_an_edge(corner: [i32; 3], c: usize, seed: &mut u64) -> (voxel_volume::Given, Vec<Asked>) {
         let mut random = |n: u32| mr_seeded::below(seed, n) as i32;
         let (a, b) = ((c + 1) % 3, (c + 2) % 3);
@@ -192,7 +193,10 @@ mod tests {
                     dir = [0, 1, 2].map(|i| if dir[i] == 0.0 { 0.0 } else { target[i] - origin[i] });
                 }
                 let ray = Ray { origin, dir };
-                (ray, 1000.0, nearest_cell_in(&cells, &ray, 1000.0, rules, Full::NONE))
+                let edge = if diagonal { back } else { 1.0 };
+                let from = if k % 3 == 0 { nudged(edge, random(9) - 4) } else { 0.0 };
+                let reach = Reach { from, to: 1000.0 };
+                (ray, reach, nearest_cell_in(&cells, &ray, reach, rules, Full::NONE))
             })
             .collect();
         (voxel_volume::Given { bounds: (corner.map(|v| v - 2), corner.map(|v| v + 2)), cells }, asked)
@@ -205,9 +209,9 @@ mod tests {
         let cells = vec![([-1, 0, 0], 1)];
         let ray = Ray { origin: [0.5f32.next_down(), 0.5, 0.5], dir: [-1.0, 1.0, 0.0] };
         let rules = Rules { contact: Contact::Step, ..Rules::default() };
-        let want = nearest_cell_in(&cells, &ray, 1000.0, rules, Full::NONE);
+        let want = nearest_cell_in(&cells, &ray, Reach::to(1000.0), rules, Full::NONE);
         assert!(want.is_some());
-        (voxel_volume::Given { bounds: ([-1; 3], [5; 3]), cells }, vec![(ray, 1000.0, want)])
+        (voxel_volume::Given { bounds: ([-1; 3], [5; 3]), cells }, vec![(ray, Reach::to(1000.0), want)])
     }
 
     /// Every technique of the type not lossy by design, found by the type and run natively:

@@ -33,15 +33,15 @@ impl Node {
     /// What the ray meets in turn, each letting light through but perhaps the last (a miss the end
     /// of the media), and whether that one ends the ray (else the count did).
     fn met<Q: Finds + ?Sized>(&self, ray: &Ray, query: &Q, lets: &impl Passes) -> (Vec<Hit<Full>>, bool) {
-        let (mut gone, mut met) = (0.0, Vec::<Hit<Full>>::new());
+        let (mut asked, mut met) = (0.0, Vec::<Hit<Full>>::new());
         for _ in 0..self.follows.cells {
-            let h = self.follows.met(query, ray, gone);
-            let on = self.follows.goes_on(lets, ray, gone, met.last(), &h);
+            let h = self.follows.met(query, ray, asked);
+            let on = self.follows.goes_on(lets, ray, met.last(), &h);
             met.push(h);
             if !on {
                 return (met, true);
             }
-            gone += leaving(&h);
+            asked = leaving(&h);
         }
         (met, false)
     }

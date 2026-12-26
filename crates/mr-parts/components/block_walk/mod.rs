@@ -9,15 +9,15 @@ mod known;
 
 use crate::edges::{
     blocks,
-    ray_query::{self, Allowed, Finds, Hit, Members, Rules},
+    ray_query::{self, Allowed, Finds, Hit, Members, Reach, Rules},
 };
 use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Ray, Read, Write};
 
 pub struct Cells(ray_query::Binned, Allowed);
 
 impl Finds for Cells {
-    fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
-        ray_query::nearest_cell_by(&self.0, ray, tmax, &self.1, none)
+    fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
+        ray_query::nearest_cell_by(&self.0, ray, reach, &self.1, none)
     }
 }
 

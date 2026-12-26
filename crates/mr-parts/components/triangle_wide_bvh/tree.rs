@@ -4,6 +4,7 @@
 //! holding it). The binary tree is then collapsed into [`Wide`]
 //! nodes of up to four children, as the walk meets them.
 
+use crate::reach::Reach;
 use crate::box_tree::{self, Bound, INNER, box_enter};
 use crate::tree_mesh::{Walk, never_empty};
 
@@ -120,11 +121,12 @@ impl Tree {
     }
 
     /// Calls `visit` with the items of every leaf the ray from `o` along `d` passes through
-    /// within the limit `visit` returns (the nearest hit so far): of a wide node's children the
-    /// entered ones pushed far to near, a popped child whose entry lies past the limit passed by.
+    /// within `reach`, up to what `visit` returns (the nearest hit so far): of a wide node's
+    /// children the entered ones pushed far to near, a popped child whose entry lies past the limit
+    /// passed by.
     #[inline]
-    pub fn walk(&self, o: [f32; 3], d: [f32; 3], tmax: f32, mut visit: impl FnMut(u32) -> f32) {
-        let mut limit = tmax;
+    pub fn walk(&self, o: [f32; 3], d: [f32; 3], reach: Reach, mut visit: impl FnMut(u32) -> f32) {
+        let mut left = reach;
         let mut stack = [(0u32, 0.0f32); 128];
         // The root: a wide node (index 0) entered at 0.
         stack[0] = (0, 0.0);
@@ -133,13 +135,13 @@ impl Tree {
         while top > 0 {
             top -= 1;
             let (kid, t) = stack[top];
-            if !root && t > limit * (1.0 + 1.0 / 65536.0) + f32::MIN_POSITIVE {
+            if !root && t > left.widened().to {
                 continue;
             }
             if kid & LEAFBIT != 0 && kid != NONE {
                 let (first, count) = (kid & 0x0FFF_FFFF, kid >> 28 & 7);
                 for &i in &self.order[first as usize..(first + count) as usize] {
-                    limit = limit.min(visit(i));
+                    left = left.up_to(visit(i));
                 }
                 continue;
             }
@@ -151,7 +153,7 @@ impl Tree {
                 if w.kid[c] == NONE {
                     continue;
                 }
-                if let Some(t) = box_enter(w.lo[c], w.hi[c], o, d, limit) {
+                if let Some(t) = box_enter(w.lo[c], w.hi[c], o, d, left) {
                     // Insertion keeping the nearest last.
                     let mut j = n;
                     while j > 0 && got[j - 1].0 < t {
@@ -171,8 +173,8 @@ impl Tree {
 }
 
 impl Walk for Tree {
-    fn walk(&self, o: [f32; 3], d: [f32; 3], tmax: f32, mut visit: impl FnMut(u32, f32) -> f32) {
-        Tree::walk(self, o, d, tmax, |i| visit(i, f32::INFINITY));
+    fn walk(&self, o: [f32; 3], d: [f32; 3], reach: Reach, mut visit: impl FnMut(u32, f32) -> f32) {
+        Tree::walk(self, o, d, reach, |i| visit(i, f32::INFINITY));
     }
     fn words(&self) -> Vec<Vec<u32>> {
         vec![self.node_words(), never_empty(&self.order)]

@@ -4,5 +4,5 @@ distance_step vs brute_walk (scalar on cpu; case contact step; case tie held; ca
 distance_step vs brute_walk (scalar on cpu; case contact step; case tie held; case crossing xyz; volume offers no empty)	query.hits	12276/12276
 distance_step vs brute_walk (scalar on cpu; query contacts; case contact step; case tie held; case crossing xyz)	query.hits	36828/36828
 distance_step vs brute_walk (scalar on cpu; query contacts; case contact step; case tie held; case crossing xyz; volume offers no empty)	query.hits	12276/12276
-distance_step vs brute_walk (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; case contact step; case tie held; case crossing any)	query.hits	44337/49104	t=4767 largest 2 by 0,4761,6
-distance_step vs brute_walk (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; query contacts; case contact step; case tie held; case crossing any)	query.hits	45296/49104	t=3808 largest 2 by 0,3804,4
+distance_step vs brute_walk (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; case contact step; case tie held; case crossing any)	query.hits	44746/49104	t=4358 largest 2 by 0,4352,6
+distance_step vs brute_walk (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; query contacts; case contact step; case tie held; case crossing any)	query.hits	45813/49104	t=3291 largest 1 by 0,3291

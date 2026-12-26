@@ -1,6 +1,6 @@
 //! Rays against a mesh ([`crate::tree_mesh`]) through a kd-tree built by the surface area
 //! heuristic ([`tree`]) over the triangles' boxes (a triangle across a plane listed on both
-//! sides), walked front to back with a stack of (node, tmin, tmax).
+//! sides), walked front to back with a stack of (node, entry, exit).
 mod tree;
 use crate::edges::{ray_query::trees, triangles::{self, Value, trees::KD_TREE}};
 use crate::tree_mesh::{Rule, boxes};

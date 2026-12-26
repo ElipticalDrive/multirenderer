@@ -21,6 +21,7 @@ use crate::edges::{
 use crate::box_tree::slab;
 use crate::image::Rgb;
 use crate::random::{hash, uniform};
+use crate::reach::Reach;
 use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, KnobDecl, Out, Read, Write};
 
 /// The rays of the truth along each side of a pixel: with twice as many it moves by far less than
@@ -68,7 +69,7 @@ impl Scene {
         let ray = self.camera.ray(px, screen);
         let (mut near, mut colour) = (f32::MAX, GROUND);
         for (lo, hi, c) in &self.solids {
-            if let Some((t, axis)) = slab(*lo, *hi, ray.origin, ray.dir, near).filter(|(t, _)| *t < near) {
+            if let Some((t, axis)) = slab(*lo, *hi, ray.origin, ray.dir, Reach::to(near)).filter(|(t, _)| *t < near) {
                 (near, colour) = (t, c.map(|c| c * axis.map_or(1.0, |a| FACING[a])));
             }
         }

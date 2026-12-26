@@ -22,7 +22,7 @@ use crate::edges::{
     the_world::{self, lighting::{lights, media::{self, Medium}, sky::{self, direct}}, materials::pictures},
 };
 #[cfg(test)]
-use crate::edges::ray_query::{RayQuery, Set};
+use crate::edges::ray_query::{RayQuery, Reach, Set};
 use crate::featured::{COLOURED_SHADOWS, EXTENT, LIGHTING, LIGHT_TEXTURES, TRANSPARENCY};
 use mr_core::{Access, Domain, FnDecl, MetaField, Out, Port, Ray, Read, Write};
 
@@ -150,7 +150,7 @@ pub fn steps(k: &mr_core::Knobs) -> u32 {
 /// for the unit tests of the marches.
 #[cfg(test)]
 pub(crate) fn sees<I: Set, Q: RayQuery<I> + ?Sized>(query: &Q, light: &lights::Light, p: [f32; 3]) -> [f32; 3] {
-    let met = query.cast(&Ray { origin: p, dir: lights::toward(light, p) }, lights::reach(light, p, 1000.0));
+    let met = query.cast(&Ray { origin: p, dir: lights::toward(light, p) }, Reach::to(lights::reach(light, p, 1000.0)));
     if met.is_none() { [1.0; 3] } else { [0.0; 3] }
 }
 

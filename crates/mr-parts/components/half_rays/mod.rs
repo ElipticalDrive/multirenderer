@@ -10,7 +10,7 @@ use crate::edges::{
     camera::{self, Camera},
     camera_data::{self, View},
     field,
-    ray_query::{self, Finds, Held, Hit, Members, laid},
+    ray_query::{self, Finds, Held, Hit, Members, Reach, laid},
 };
 use mr_core::{Access, Combine, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
 
@@ -43,7 +43,7 @@ pub fn hits<I: Members, O: Members, C: Camera + ?Sized, Q: Finds + ?Sized>(
     sets: (I, O),
 ) {
     let (screen, x0, y0) = ([view.w, view.h], px[0] * 2, px[1] * 2);
-    let hit = ray_query::cast_placed(query, &cam.ray([x0, y0], screen), node.tmax, sets);
+    let hit = ray_query::cast_placed(query, &cam.ray([x0, y0], screen), Reach::to(node.tmax), sets);
     for y in y0..(y0 + 2).min(screen[1]) {
         hits.extend((x0..(x0 + 2).min(screen[0])).map(|x| (y * screen[0] + x, 0.0, hit)));
     }
@@ -117,7 +117,7 @@ mod tests {
     struct Echo;
 
     impl RayQuery<Full> for Echo {
-        fn cast(&self, ray: &Ray, _: f32) -> Option<Hit<Full>> {
+        fn cast(&self, ray: &Ray, _: Reach) -> Option<Hit<Full>> {
             let c = ray.dir.map(|d| d.to_bits() as i32);
             Some(ray_query::axis_hit(1.0, c, [0, 0, 1], 1))
         }
@@ -143,7 +143,7 @@ mod tests {
             for y in 0..h {
                 for x in 0..w {
                     let ray = cam.ray([x & !1, y & !1], [w, h]);
-                    let want = Echo.cast(&ray, 1000.0).map(|h| h.placed(&ray));
+                    let want = Echo.cast(&ray, Reach::to(1000.0)).map(|h| h.placed(&ray));
                     assert_eq!(out[(y * w + x) as usize], want, "pixel {x} {y} of {w} x {h}");
                 }
             }

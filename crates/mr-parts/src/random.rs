@@ -7,6 +7,7 @@
 /// One draw in this many is special.
 pub(crate) const SPECIAL: u32 = 4;
 
+use crate::reach::Reach;
 use mr_core::Ray;
 
 /// A well mixed word of `x`.
@@ -182,12 +183,14 @@ fn exact_grid(range: u32) -> (u32, f32) {
     (range << m, f32::from_bits((127 - m) << 23))
 }
 
-/// Ray `i` of seed `seed` and its `tmax`, as a probe of ray queries asks it: from and towards
+/// Ray `i` of seed `seed` and its reach, as a probe of ray queries asks it: from and towards
 /// points of the box of `range` cells each side of the origin, each coordinate [`exact`], or, a
 /// special ray, on a grid of 1/64 of a cell; one in eight with a direction component zero, one in
-/// four with a short `tmax` (else 1000); `aim`: made to meet cells where they touch (starting on a
-/// face, through an edge or a corner, or along a face, a quarter each; coordinates floored).
-pub fn ray(i: u32, seed: u32, range: u32, aim: bool) -> (Ray, f32) {
+/// four within a short reach (else 1000), one in four asked from a distance along it, up to where it
+/// was aimed, on no grid (so a face is met just there only where it is asked so, [`at_an_end`]);
+/// `aim`: made to meet cells where they touch (starting on a face, through an edge or a corner, or
+/// along a face, a quarter each; coordinates floored).
+pub fn ray(i: u32, seed: u32, range: u32, aim: bool) -> (Ray, Reach) {
     let s = hash(seed);
     let r = |k: u32| hash(s ^ (16 * i + k));
     let grid = special(r(8));
@@ -213,44 +216,47 @@ pub fn ray(i: u32, seed: u32, range: u32, aim: bool) -> (Ray, f32) {
         dir[1] = 1.0;
     }
     let p = r(7);
-    let tmax = if !p.is_multiple_of(4) {
-        1000.0
-    } else if grid {
-        (p / 4 % (64 * range)) as f32 * (1.0 / 64.0)
-    } else {
-        exact(r(9), range).abs()
+    let reach = match p % 4 {
+        0 if grid => Reach::to((p / 4 % (64 * range)) as f32 * (1.0 / 64.0)),
+        0 => Reach::to(exact(r(9), range).abs()),
+        1 => Reach { from: exact(r(14), 1).abs(), to: 1000.0 },
+        _ => Reach::to(1000.0),
     };
-    (Ray { origin, dir }, tmax)
+    (Ray { origin, dir }, reach)
 }
 
-/// An end of what a touching ray may meet (`0 <= t <= tmax`), asked of ray `i` of seed `seed`.
+/// An end of what a touching ray may meet (both ends of its reach count), asked of ray `i` of seed
+/// `seed`.
 enum End {
     /// Up to exactly the `t` it meets something at.
     Last,
-    /// From exactly where this ray, along an axis, meets something, on that axis (the index).
+    /// Starting exactly where this ray, along an axis, meets something, on that axis (the index).
     First(Ray, usize),
+    /// This ray, along an axis, asked from exactly the `t` it meets something at.
+    From(Ray),
 }
 
-/// The end ray `i` of seed `seed` is asked at: one in four the last, one in four the first, along
-/// a random axis from a point of the box of `range` cells each side of the origin, off any grid
-/// (so it meets faces, not edges).
+/// The end ray `i` of seed `seed` is asked at: one in four the last, one in four each of the
+/// first two, along a random axis from a point of the box of `range` cells each side of the origin,
+/// off any grid (so it meets faces, not edges).
 fn end(i: u32, seed: u32, range: u32) -> Option<End> {
     let s = hash(seed);
     let r = |k: u32| hash(s ^ (16 * i + k));
     let e = r(10);
     match e % 4 {
         0 => Some(End::Last),
-        1 => {
+        k @ (1 | 2) => {
             let (a, mut dir) = ((e / 4 % 3) as usize, [0.0; 3]);
             dir[a] = if (e / 12).is_multiple_of(2) { 1.0 } else { -1.0 };
-            Some(End::First(Ray { origin: [11, 12, 13].map(|k| exact(r(k), range)), dir }, a))
+            let along = Ray { origin: [11, 12, 13].map(|k| exact(r(k), range)), dir };
+            Some(if k == 1 { End::First(along, a) } else { End::From(along) })
         }
         _ => None,
     }
 }
 
-/// The ray `i` of seed `seed`, drawn as `ray` up to `tmax`, moved to the end it is asked at
-/// ([`end`]), by where `meets` (the `t` a query itself gives along a ray, of any length) says
+/// The ray `i` of seed `seed`, drawn as `ray` within `reach`, moved to the end it is asked at
+/// ([`end`]), by where `meets` (the `t` a query itself gives along a ray within a reach) says
 /// something is: so the end is the query's own number to the bit. As drawn where nothing is met. A
 /// start is taken to the nearest 1/1024 on the axis it was found along, which undoes the rounding
 /// of `t` for a face on that grid; its other coordinates are the drawn ones.
@@ -258,18 +264,25 @@ pub(crate) fn at_an_end(
     i: u32,
     seed: u32,
     range: u32,
-    (mut ray, mut tmax): (Ray, f32),
-    meets: impl Fn(&Ray) -> Option<f32>,
-) -> (Ray, f32) {
+    (mut ray, mut reach): (Ray, Reach),
+    meets: impl Fn(&Ray, Reach) -> Option<f32>,
+) -> (Ray, Reach) {
+    const FAR: Reach = Reach::to(1000.0);
     match end(i, seed, range) {
-        Some(End::Last) => tmax = meets(&ray).unwrap_or(tmax),
+        Some(End::Last) => reach.to = meets(&ray, Reach { to: FAR.to, ..reach }).unwrap_or(reach.to),
         Some(End::First(along, a)) => {
-            if let Some(t) = meets(&along) {
+            if let Some(t) = meets(&along, FAR) {
+                reach.from = 0.0;
                 ray.origin = along.origin;
                 ray.origin[a] = ((along.origin[a] + along.dir[a] * t) * 1024.0).round_ties_even() * (1.0 / 1024.0);
             }
         }
+        Some(End::From(along)) => {
+            if let Some(t) = meets(&along, FAR) {
+                (ray, reach) = (along, Reach { from: t, ..FAR });
+            }
+        }
         None => {}
     }
-    (ray, tmax)
+    (ray, reach)
 }

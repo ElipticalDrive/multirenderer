@@ -6,7 +6,7 @@
 //! `behind`), and where asked the triangle's orientation as the edge type of triangles states it. The triangles are kept as the node's state, given to the
 //! device as words.
 use crate::edges::{
-    ray_query::{self, Finds, Hit, Members},
+    ray_query::{self, Finds, Hit, Members, Reach},
     triangles::{self, kept::Kept},
 };
 use crate::tree_mesh::Nearest;
@@ -16,10 +16,10 @@ use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Ray
 pub struct Mesh(triangles::Value, f32);
 
 impl Finds for Mesh {
-    fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
+    fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
         let mut best = Nearest::default();
         for i in 0..self.0.len() as u32 {
-            best.offer(&self.0, i, ray.origin, ray.dir, tmax);
+            best.offer(&self.0, i, ray.origin, ray.dir, reach);
         }
         ray_query::trees::hit(&self.0, ray, self.1, best.0, none).map(ray_query::trees::thin)
     }
@@ -39,7 +39,7 @@ const WGSL: &str = concat!(
 ",
     crate::edges::triangles::hit_wgsl!(),
     "
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     var best = -1;
     var bt = 0.0;
     var facing = false;
@@ -47,7 +47,7 @@ fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
     let d = ray.dir;
     let count = $len.0 / 10u;
     for (var k = 0u; k < count; k++) {
-        _ = triangle_offer(k, $self.meet(k, o, d, tmax), &best, &bt, &facing);
+        _ = triangle_offer(k, $self.meet(k, o, d, tmin, tmax), &best, &bt, &facing);
     }
     var miss: $type.query;
     if (best < 0) { return miss; }

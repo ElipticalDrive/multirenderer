@@ -16,7 +16,7 @@ use crate::edges::{
     camera_data,
     light_share::{self, COLOUR},
     medium_stretch::Gathered,
-    ray_query::{self, Asked, Behind, Exiting, Finds, Full, Hit, MeshTextured, Oriented, Placed, RayQuery, Set, panes::{Panes, Passes, Way}},
+    ray_query::{self, Asked, Behind, Exiting, Finds, Full, Hit, MeshTextured, Oriented, Placed, RayQuery, Reach, Set, panes::{Panes, Passes, Way}},
     the_world::{self, lighting::{lights, sky::{self, Lights, direct}}, materials::{self, Kept, pictures, transmission::{self, Transparent}}},
 };
 use crate::directions;
@@ -126,9 +126,9 @@ impl<Q: Finds, L, F: Members> Around<Q, L, F> {
     #[inline]
     pub fn met(&self, ray: &Ray, reach: f32) -> Option<Hit<Placed>> {
         if self.features.holds::<MeshTextured>() {
-            RayQuery::<Placed>::cast(&self.query, ray, reach)
+            RayQuery::<Placed>::cast(&self.query, ray, Reach::to(reach))
         } else {
-            RayQuery::<Oriented>::cast(&self.query, ray, reach).map(|h| h.to())
+            RayQuery::<Oriented>::cast(&self.query, ray, Reach::to(reach)).map(|h| h.to())
         }
     }
 
@@ -146,7 +146,7 @@ impl<Q: Finds, L, F: Members> Around<Q, L, F> {
     /// what `gives` says (the sky's light on a miss), nearest first, each step an f32 one: the way
     /// of a technique.
     #[inline]
-    pub fn through<S: Passes>(&self, panes: &Panes<Q, S>, ray: &Ray, reach: f32, gives: impl Fn(&Hit<Full>, &Ray) -> Rgb) -> [f32; 3] {
+    pub fn through<S: Passes>(&self, panes: &Panes<Q, S>, ray: &Ray, reach: f32, gives: impl Fn(&Hit<Full>) -> Rgb) -> [f32; 3] {
         if self.features.holds::<MeshTextured>() {
             gathered::<Behind, _, _>(panes, ray, reach, gives)
         } else {
@@ -157,11 +157,11 @@ impl<Q: Finds, L, F: Members> Around<Q, L, F> {
 
 /// [`Around::through`] by a query asked for hits holding `I`.
 #[inline]
-fn gathered<I: Set, Q: RayQuery<I>, S: Passes>(panes: &Panes<Q, S>, ray: &Ray, reach: f32, gives: impl Fn(&Hit<Full>, &Ray) -> Rgb) -> [f32; 3] {
+fn gathered<I: Set, Q: RayQuery<I>, S: Passes>(panes: &Panes<Q, S>, ray: &Ray, reach: f32, gives: impl Fn(&Hit<Full>) -> Rgb) -> [f32; 3] {
     let mut light = Gathered::EYE;
-    panes.each(Way::first(panes.met(ray, reach), ray), |gone| reach - gone, |way, surface| {
+    panes.each(ray, Way::first(panes.met(ray, Reach::to(reach))), reach, |way, surface| {
         if surface {
-            light.surface(*gives(&way.h, &way.ray), panes.share(&way.h));
+            light.surface(*gives(&way.h), panes.share(&way.h));
         }
         light.left != [0.0; 3]
     });

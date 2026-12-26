@@ -9,7 +9,7 @@
 
 use mr_testing::exact::{compare, met};
 use mr_testing::unopened;
-use mr_parts::{Fed, image::Image};
+use mr_parts::{Fed, image::Image, reach::Reach};
 use mr_core::{BuiltStructure, Ray};
 use mr_testing::{built, placed};
 
@@ -244,20 +244,20 @@ fn a_mesh_far_from_the_origin_is_hit_in_the_cell_behind_its_face() {
 
 /// The rays of `query_probe` (its `seed`, 64x64, in the box of 12 cells, not aimed), as the
 /// probe makes them.
-fn rays(seed: u32) -> Vec<(Ray, f32)> {
+fn rays(seed: u32) -> Vec<(Ray, Reach)> {
     (0..64 * 64).map(|i| mr_parts::random::ray(i, seed, 12, false)).collect()
 }
 
 /// Two crowded meshes of squares of 1 to 4 cells, each asked by a triangle query, the two joined,
 /// on the CPU and the GPU. Each API's join is the nearer of its own two hits, the first's of equal
 /// ones, to the bit; each hit is of a triangle met nearest, exactly, at t within a few rounding
-/// steps (a triangle met at `tmax` within them may be missed). Where the two APIs' joins differ, the triangles they hit are met at one distance:
-/// t is `dot * (1 / det)` in `f32`, rounded otherwise on the device, and alike for both triangles
-/// only where one's determinant is a power of two times the other's: not of a side of 3 cells and
-/// one of 1, 2 or 4 in a plane, nor of any two planes. Within one mesh that is the triangle
-/// query's stated overlap `any`; between the meshes the join decides the two t it is given as it
-/// states. So sides of 3 are no region to check the join's tie in: where the reference is given
-/// one t twice, the device is not.
+/// steps (a triangle met at an end of the reach within them may be missed). Where the two APIs'
+/// joins differ, the triangles they hit are met at one distance: t is `dot * (1 / det)` in `f32`,
+/// rounded otherwise on the device, and alike for both triangles only where one's determinant is a
+/// power of two times the other's: not of a side of 3 cells and one of 1, 2 or 4 in a plane, nor of
+/// any two planes. Within one mesh that is the triangle query's stated overlap `any`; between the
+/// meshes the join decides the two t it is given as it states. So sides of 3 are no region to check
+/// the join's tie in: where the reference is given one t twice, the device is not.
 #[test]
 fn joined_meshes_differ_between_apis_only_where_their_triangles_are_met_at_one_distance() {
     // Its many programs find the devices open.
@@ -327,8 +327,8 @@ fn joined_meshes_differ_between_apis_only_where_their_triangles_are_met_at_one_d
                         continue;
                     };
                     let exact = (at.0 as f64 / at.1 as f64) as f32;
-                    // Met at `tmax` within rounding: kept or not as the computed t rounds.
-                    if h[7] == 0 && mr_core::math::rounding_steps(exact, ray.1) <= 4 {
+                    // Met at an end within rounding: kept or not as the computed t rounds.
+                    if [ray.1.from, ray.1.to].iter().any(|end| mr_core::math::rounding_steps(exact, *end) <= 4) {
                         continue;
                     }
                     let steps = mr_core::math::rounding_steps(t_of(h), exact);

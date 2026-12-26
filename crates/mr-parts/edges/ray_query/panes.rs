@@ -1,6 +1,6 @@
 //! A ray going on through the surfaces it meets that let light through: what it needs ([`Panes`]:
 //! the query asked again behind each, what light one lets through, given by the reader), a
-//! step behind a surface ([`leaving`], [`from`]), what it meets there ([`Panes::behind`]), one
+//! step behind a surface ([`leaving`]), what it meets there ([`Panes::behind`]), one
 //! surface after another ([`Panes::each`]), and the share of light going along rays through them
 //! ([`seen`], in WGSL [`passing_wgsl!`]): asked towards a light and of the open sky alike. As
 //! plainly as it is stated, for the references: the surfaces met listed ([`met`]), what passes them
@@ -11,7 +11,7 @@
 //! surface there, met at the face the ray crosses; two touching cells whose materials both let
 //! light through have none between them, so no face there dims, colours or counts. Of one material
 //! they are one body; of two the ray crosses a border, told to whoever asks where the matter changes.
-use super::{Exit, Full, Hit, Orientation, Place, RayQuery, Set, side};
+use super::{Exit, Full, Hit, Orientation, Place, RayQuery, Reach, Set, side};
 use crate::{cone::Cast, image::Rgb, spot::LetsLight};
 use mr_core::{Members, Ray};
 
@@ -35,7 +35,11 @@ pub fn layers(k: &mr_core::Knobs) -> u32 {
     (k.get("layers") as u32).max(1)
 }
 
-/// How far a ray goes on behind the place it leaves a surface, in units of its direction.
+/// How far behind the place it leaves a surface a ray is asked from, in units of its direction. Asked
+/// from that place itself it would touch what lies beside it: two faces it crosses at once, or two
+/// triangles sharing an edge, are met a rounding step or more apart, in what order the device's
+/// rounding says, and a thing passed for no longer than that would be a surface on one device and
+/// not on another. The ray itself is not moved ([`Reach`]).
 pub(crate) const OFFSET: f32 = 1.0 / 1024.0;
 
 /// What light the things a ray meets let through, as a reader finds it.
@@ -46,16 +50,16 @@ pub trait Passes {
     /// border between two has no side.
     fn clear(&self, material: u16) -> bool;
 
-    /// Whether no surface lies between `a` and `b`, met by a ray cast from where it left `a`: both
-    /// have an inside, `b` begins where `a` ends (the ray starts within it), and both let light
-    /// through.
+    /// Whether no surface lies between `a` and `b`, met by the ray asked from where it left `a`
+    /// ([`leaving`]): both have an inside, `b` begins where `a` ends (the ray is within it there), and
+    /// both let light through.
     #[inline]
     fn joined(&self, a: &Hit<Full>, b: &Hit<Full>) -> bool {
         let inside = |h: &Hit<Full>| h.part::<Exit>() > h.t;
-        b.material != 0 && b.t <= 0.0 && inside(a) && inside(b) && self.clear(a.material) && self.clear(b.material)
+        b.material != 0 && b.t <= leaving(a) && inside(a) && inside(b) && self.clear(a.material) && self.clear(b.material)
     }
 
-    /// Whether light goes on behind `h`, met by `ray`, cast from where the one before, `before`,
+    /// Whether light goes on behind `h`, met by `ray` asked from where the one before, `before`,
     /// was left (none: the first met): where a surface lies there, whether that lets any through
     /// at the place the ray meets it, else as the body it is of does. Not on a miss. What a walk
     /// telling cell by cell asks, as [`Panes::each`] goes on from surface to surface.
@@ -65,7 +69,7 @@ pub trait Passes {
             return h.material != 0;
         }
         let h = h.placed(&Cast::point(*ray));
-        self.share(&if before.is_some() { entered(h, ray) } else { h }) != [0.0; 3]
+        self.share(&before.map_or(h, |b| entered(h, ray, leaving(b)))) != [0.0; 3]
     }
 }
 
@@ -123,20 +127,18 @@ pub struct Panes<'a, Q: ?Sized, S = Opaque> {
 /// along one in any world made: past them the next is taken for a surface, so a ray ends.
 const TOUCHING: u32 = 4096;
 
-/// How far a ray has come: a hit, the ray it was met by, and how far from the first ray's origin
-/// that one starts, in units of its direction.
+/// How far a ray has come: a hit, and how far along it the query was asked from for it.
 #[derive(Clone, Copy, Debug)]
 pub struct Way {
     pub h: Hit<Full>,
-    pub ray: Ray,
-    pub gone: f32,
+    pub from: f32,
 }
 
 impl Way {
-    /// At `h`, the first met, by `ray`.
+    /// At `h`, the first the ray meets.
     #[inline]
-    pub fn first(h: Hit<Full>, ray: &Ray) -> Way {
-        Way { h, ray: *ray, gone: 0.0 }
+    pub fn first(h: Hit<Full>) -> Way {
+        Way { h, from: 0.0 }
     }
 }
 
@@ -152,23 +154,22 @@ impl<'a, Q: ?Sized, S: Passes> Panes<'a, Q, S> {
         self.passes.share(h)
     }
 
-    /// The next surface behind that of `way`, which lets light through (a miss where nothing is
-    /// met): the query asked again from where the ray leaves it plus 1/1024, up to `reach` of how
-    /// far the ray has gone, and so on through every cell touching the one before with no surface
+    /// The next surface along `ray` behind that of `way`, which lets light through (a miss where
+    /// nothing is met): the query asked again from where the ray leaves it plus 1/1024, up to
+    /// `reach`, and so on through every cell touching the one before with no surface
     /// between them ([`Passes::joined`]), each told to `crossed` on the way. A surface touching what
     /// the ray leaves is met at the face it crosses ([`entered`]).
     #[inline]
-    pub fn behind<I: Set>(&self, way: &Way, reach: impl Fn(f32) -> f32, mut crossed: impl FnMut(&Way)) -> Way
+    pub fn behind<I: Set>(&self, ray: &Ray, way: &Way, reach: f32, mut crossed: impl FnMut(&Way)) -> Way
     where
         Q: RayQuery<I>,
     {
         let mut at = *way;
         for _ in 0..TOUCHING {
-            let t = leaving(&at.h);
-            let (ray, gone) = (from(&at.ray, t), at.gone + t);
-            let next = Way { h: self.met(&ray, reach(gone)), ray, gone };
+            let from = leaving(&at.h);
+            let next = Way { h: self.met(ray, Reach { from, to: reach }), from };
             if !self.passes.joined(&at.h, &next.h) {
-                return Way { h: entered(next.h, &ray), ..next };
+                return Way { h: entered(next.h, ray, from), ..next };
             }
             crossed(&next);
             at = next;
@@ -176,13 +177,13 @@ impl<'a, Q: ?Sized, S: Passes> Panes<'a, Q, S> {
         at
     }
 
-    /// Tells `on` the surfaces met along a ray one after another from `way`, the first, on, each
+    /// Tells `on` the surfaces met along `ray` one after another from `way`, the first, on, each
     /// with `true`, and before each but the first the cells crossed on the way to it with no surface
-    /// between them, with `false` ([`Panes::behind`], up to `reach` of how far the ray has gone):
+    /// between them, with `false` ([`Panes::behind`], up to `reach`):
     /// until `on` says of a surface that no light is left to go on, nothing is met (a miss, told
     /// last) or `layers` surfaces were. Whether it ended where nothing is met.
     #[inline]
-    pub fn each<I: Set>(&self, mut way: Way, reach: impl Fn(f32) -> f32, mut on: impl FnMut(&Way, bool) -> bool) -> bool
+    pub fn each<I: Set>(&self, ray: &Ray, mut way: Way, reach: f32, mut on: impl FnMut(&Way, bool) -> bool) -> bool
     where
         Q: RayQuery<I>,
     {
@@ -190,7 +191,7 @@ impl<'a, Q: ?Sized, S: Passes> Panes<'a, Q, S> {
             if !on(&way, true) || way.h.material == 0 || k == self.layers {
                 break;
             }
-            way = self.behind(&way, &reach, |crossed| _ = on(crossed, false));
+            way = self.behind(ray, &way, reach, |crossed| _ = on(crossed, false));
         }
         way.h.material == 0
     }
@@ -205,7 +206,7 @@ impl<'a, Q: ?Sized, S: Passes> Panes<'a, Q, S> {
         Q: RayQuery<I>,
     {
         let mut left = [1.0f32; N];
-        let open = self.each(Way::first(self.met(ray, reach), ray), |gone| reach - gone, |way, surface| {
+        let open = self.each(ray, Way::first(self.met(ray, Reach::to(reach))), reach, |way, surface| {
             if surface && way.h.material != 0 {
                 let s = numbers(self.share(&way.h));
                 (0..N).for_each(|k| left[k] *= s[k]);
@@ -215,26 +216,26 @@ impl<'a, Q: ?Sized, S: Passes> Panes<'a, Q, S> {
         if open { left } else { [0.0; N] }
     }
 
-    /// The hit of the query along `ray` up to `reach`, holding every part: those it gives, and
-    /// the place its caster gives ([`Hit::placed`]); a miss where it meets nothing, or `reach`
-    /// is below 0.
+    /// The hit of the query along `ray` within `reach`, holding every part: those it gives, and
+    /// the place its caster gives ([`Hit::placed`]); a miss where it meets nothing, or there is
+    /// nothing of `reach`.
     #[inline]
-    pub(crate) fn met<I: Set>(&self, ray: &Ray, reach: f32) -> Hit<Full>
+    pub(crate) fn met<I: Set>(&self, ray: &Ray, reach: Reach) -> Hit<Full>
     where
         Q: RayQuery<I>,
     {
-        let met = if reach < 0.0 { None } else { self.query.cast(ray, reach) };
+        let met = if reach.some() { self.query.cast(ray, reach) } else { None };
         met.map_or(Hit::MISS, |b| b.to::<Full>().placed(&Cast::point(*ray)))
     }
 }
 
-/// `h`, met by `ray` going on behind a surface, on the face the ray came into its cell by where it
-/// starts within it, a little behind the ray's origin: as it is met with nothing before it.
+/// `h`, met by `ray` asked from `from` behind a surface, on the face the ray came into its cell by
+/// where it is within it there, a little before: as it is met with nothing before it.
 #[inline]
-fn entered(h: Hit<Full>, ray: &Ray) -> Hit<Full> {
-    let within = h.material != 0 && h.t <= 0.0 && h.part::<Exit>() > h.t;
+fn entered(h: Hit<Full>, ray: &Ray, from: f32) -> Hit<Full> {
+    let within = h.material != 0 && h.t <= from && h.part::<Exit>() > h.t;
     let Some((t, n)) = within.then(|| super::entry_of(ray, h.cell)).flatten() else { return h };
-    Hit { t, ..h }.orientation(|| n).placed(&Cast::point(*ray))
+    Hit { t: t.min(from), ..h }.orientation(|| n).placed(&Cast::point(*ray))
 }
 
 /// Where on a cell's surface `h` lies: the side it names and the place on it.
@@ -243,17 +244,11 @@ pub(crate) fn on(h: &Hit<Full>) -> (usize, [f32; 2]) {
     (side(h.part::<Orientation>()), h.part::<Place>())
 }
 
-/// Where a ray goes on behind the surface `h` it met: where it leaves it plus [`OFFSET`], in
-/// units of its direction.
+/// Where along a ray the query is asked from behind the surface `h` it met: where it leaves it plus
+/// [`OFFSET`], in units of its direction.
 #[inline]
 pub(crate) fn leaving(h: &Hit<Full>) -> f32 {
     h.part::<Exit>() + OFFSET
-}
-
-/// `ray` from `t` along it on.
-#[inline]
-pub(crate) fn from(ray: &Ray, t: f32) -> Ray {
-    Ray { origin: [0, 1, 2].map(|k| ray.origin[k] + ray.dir[k] * t), dir: ray.dir }
 }
 
 /// The mean over `rays` rays, `ray(i)` the i-th, of the share of light going along each up to
@@ -266,7 +261,7 @@ pub fn seen<I: Set, Q: RayQuery<I> + ?Sized, J: Set, B: RayQuery<J> + ?Sized, S:
     query: &Q, panes: Option<&Panes<B, S>>, reach: f32, rays: u32, ray: impl Fn(u32) -> Ray, numbers: impl Fn([f32; 3]) -> [f32; N],
 ) -> [f32; N] {
     let Some(panes) = panes else {
-        let free = (0..rays).filter(|&i| query.cast(&ray(i), reach).is_none()).count();
+        let free = (0..rays).filter(|&i| query.cast(&ray(i), Reach::to(reach)).is_none()).count();
         return [free as f32 / rays as f32; N];
     };
     let mut sums = [crate::mean::Exact::default(); N];
@@ -284,9 +279,9 @@ pub fn exactly<I: Set, Q: RayQuery<I> + ?Sized, J: Set, B: RayQuery<J> + ?Sized,
     query: &Q, panes: Option<&Panes<B, S>>, ray: &Ray, reach: f32, numbers: impl Fn([f32; 3]) -> [f64; N],
 ) -> [f64; N] {
     let Some(panes) = panes else {
-        return [if query.cast(ray, reach).is_none() { 1.0 } else { 0.0 }; N];
+        return [if query.cast(ray, Reach::to(reach)).is_none() { 1.0 } else { 0.0 }; N];
     };
-    let met = met(panes, panes.met(ray, reach), ray, |gone| reach - gone);
+    let met = met(panes, panes.met(ray, Reach::to(reach)), ray, reach);
     let (last, before) = met.split_last().expect("the first");
     if last.way.h.material != 0 {
         return [0.0; N];
@@ -298,19 +293,19 @@ pub fn exactly<I: Set, Q: RayQuery<I> + ?Sized, J: Set, B: RayQuery<J> + ?Sized,
 }
 
 /// Whether no surface lies between two hits in WGSL ([`Passes::joined`]): `fn $self.joined(a:
-/// $type.query, b: $type.query) -> bool`; and where a ray came into what it starts within
-/// ([`entered`]): `fn $self.entered(ray: Ray, h: $type.query) -> $type.query`; for a node whose
-/// input `query` gives hits holding their orientation and exit, holding `$self.clear`.
+/// $type.query, b: $type.query) -> bool`; and where a ray came into what it is within where asked
+/// from ([`entered`]): `fn $self.entered(ray: Ray, h: $type.query, tmin: f32) -> $type.query`; for
+/// a node whose input `query` gives hits holding their orientation and exit, holding `$self.clear`.
 macro_rules! joined_wgsl {
     () => {
         "
 fn $self.joined(a: $type.query, b: $type.query) -> bool {
     let inside = a.exit > a.t && b.exit > b.t;
-    return b.material != 0u && b.t <= 0.0 && inside && $self.clear(a.material) && $self.clear(b.material);
+    return b.material != 0u && b.t <= a.exit + 0.0009765625 && inside && $self.clear(a.material) && $self.clear(b.material);
 }
 
-fn $self.entered(ray: Ray, h: $type.query) -> $type.query {
-    if (h.material == 0u || h.t > 0.0 || h.exit <= h.t) { return h; }
+fn $self.entered(ray: Ray, h: $type.query, tmin: f32) -> $type.query {
+    if (h.material == 0u || h.t > tmin || h.exit <= h.t) { return h; }
     let cell = vec3<f32>(vec3<i32>(h.cx, h.cy, h.cz));
     var at = 0.0;
     var axis = -1;
@@ -326,7 +321,7 @@ fn $self.entered(ray: Ray, h: $type.query) -> $type.query {
     var n = vec3<f32>(0.0);
     n[axis] = select(1.0, -1.0, ray.dir[axis] > 0.0);
     var out = h;
-    out.t = min(at, 0.0);
+    out.t = min(at, tmin);
     out.nx = n.x;
     out.ny = n.y;
     out.nz = n.z;
@@ -346,23 +341,19 @@ pub(crate) use joined_wgsl;
 macro_rules! passing_wgsl {
     () => {
         concat!($crate::edges::ray_query::panes::joined_wgsl!(), "
-struct $self.Way { h: $type.query, ray: Ray, gone: f32 }
-
-// The hit along the ray from gone on; nothing beyond the reach.
-fn $self.met(ray: Ray, gone: f32, reach: f32) -> $self.Way {
-    var h = $query.cast(ray, max(reach - gone, 0.0));
-    if (reach - gone < 0.0) { h.material = 0u; }
-    return $self.Way(h, ray, gone);
+// The hit along the ray from tmin on; nothing beyond the reach.
+fn $self.met(ray: Ray, tmin: f32, reach: f32) -> $type.query {
+    var h = $query.cast(ray, min(tmin, reach), reach);
+    if (tmin > reach) { h.material = 0u; }
+    return h;
 }
 
-fn $self.behind(way: $self.Way, reach: f32) -> $self.Way {
-    var at = way;
+fn $self.behind(ray: Ray, h: $type.query, reach: f32) -> $type.query {
+    var at = h;
     for (var i = 0; i < 4096; i++) {
-        let t = at.h.exit + 0.0009765625;
-        let next = $self.met(Ray(at.ray.origin + at.ray.dir * t, at.ray.dir), at.gone + t, reach);
-        if (!$self.joined(at.h, next.h)) {
-            return $self.Way($self.entered(next.ray, next.h), next.ray, next.gone);
-        }
+        let t = at.exit + 0.0009765625;
+        let next = $self.met(ray, t, reach);
+        if (!$self.joined(at, next)) { return $self.entered(ray, next, t); }
         at = next;
     }
     return at;
@@ -371,12 +362,12 @@ fn $self.behind(way: $self.Way, reach: f32) -> $self.Way {
 fn $self.passing(ray: Ray, reach: f32) -> f32 {
     let layers = max(u32($knob.layers), 1u);
     var left = 1.0;
-    var way = $self.met(ray, 0.0, reach);
+    var h = $self.met(ray, 0.0, reach);
     for (var k = 1u; k <= layers; k++) {
-        if (way.h.material == 0u) { return left; }
-        left *= $self.let_through(way.ray, way.h);
+        if (h.material == 0u) { return left; }
+        left *= $self.let_through(ray, h);
         if (left == 0.0 || k == layers) { break; }
-        way = $self.behind(way, reach);
+        h = $self.behind(ray, h, reach);
     }
     return 0.0;
 }
@@ -392,21 +383,20 @@ pub struct Met {
     pub way: Way,
 }
 
-/// The surfaces met along a ray from `h`, met along `ray`, each with the ray it was met by: behind
-/// each letting light through the next ([`Panes::behind`]), up to `reach` of how far the ray has
-/// gone from `ray`'s origin, until a surface lets nothing through, nothing is met (a miss, listed
-/// last), or `layers` were met.
+/// The surfaces met along `ray` from `h`, the first: behind each letting light through the next
+/// ([`Panes::behind`]), up to `reach`, until a surface lets nothing through, nothing is met (a
+/// miss, listed last), or `layers` were met.
 pub fn met<J: Set, B: RayQuery<J> + ?Sized, S: Passes>(
-    panes: &Panes<B, S>, h: Hit<Full>, ray: &Ray, reach: impl Fn(f32) -> f32,
+    panes: &Panes<B, S>, h: Hit<Full>, ray: &Ray, reach: f32,
 ) -> Vec<Met> {
-    let mut met = vec![Met { crossed: vec![], way: Way::first(h, ray) }];
+    let mut met = vec![Met { crossed: vec![], way: Way::first(h) }];
     while met.len() < panes.layers as usize {
         let last = &met[met.len() - 1].way;
         if last.h.material == 0 || panes.share(&last.h) == [0.0; 3] {
             break;
         }
         let mut crossed = vec![];
-        let way = panes.behind(last, &reach, |c| crossed.push(*c));
+        let way = panes.behind(ray, last, reach, |c| crossed.push(*c));
         met.push(Met { crossed, way });
     }
     met
@@ -414,21 +404,21 @@ pub fn met<J: Set, B: RayQuery<J> + ?Sized, S: Passes>(
 
 /// The colour seen along `ray`, whose first hit is `h`, each surface shaded by
 /// `shade`: without `panes` (transparency off), the first surface alone; with it, of the surfaces
-/// [`met`] along the ray, up to `reach` of how far it has gone, from the last the colour so far is
+/// [`met`] along the ray, up to `reach`, from the last the colour so far is
 /// the surface's colour times the share it does not let through plus the colour behind it times the
 /// share it lets through ([`Panes::share`]), each step an f64 one; the light let through the last
 /// met is lost. The colour leaving surface i (from 1 on) arrives at the one before it as
 /// `arrives(met, i, colour)`.
 pub fn through<O: Members, J: Set, B: RayQuery<J> + ?Sized, S: Passes>(
-    h: &Hit<O>, ray: &Ray, panes: Option<&Panes<B, S>>, reach: impl Fn(f32) -> f32, arrives: impl Fn(&[Met], usize, [f64; 3]) -> [f64; 3],
-    shade: impl Fn(&Hit<Full>, &Ray) -> Rgb,
+    h: &Hit<O>, ray: &Ray, panes: Option<&Panes<B, S>>, reach: f32, arrives: impl Fn(&[Met], usize, [f64; 3]) -> [f64; 3],
+    shade: impl Fn(&Hit<Full>) -> Rgb,
 ) -> Rgb {
     let h = h.kept_in(Full::NONE);
-    let Some(panes) = panes else { return shade(&h, ray) };
+    let Some(panes) = panes else { return shade(&h) };
     let met = met(panes, h, ray, reach);
     let mut out = [0.0f64; 3];
     for (i, Met { way, .. }) in met.iter().enumerate().rev() {
-        let (c, s) = (shade(&way.h, &way.ray), panes.share(&way.h));
+        let (c, s) = (shade(&way.h), panes.share(&way.h));
         out = [0, 1, 2].map(|j| c[j] as f64 * (1.0 - s[j] as f64) + out[j] * s[j] as f64);
         if i > 0 {
             out = arrives(&met, i, out);
@@ -446,19 +436,19 @@ mod tests {
     struct Cells(Vec<([i32; 3], u16)>);
 
     impl RayQuery<Full> for Cells {
-        fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<Full>> {
-            let h: Hit<Full> = nearest_cell_in(&self.0, ray, tmax, Rules::default(), Full::NONE)?;
+        fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Full>> {
+            let h: Hit<Full> = nearest_cell_in(&self.0, ray, reach, Rules::default(), Full::NONE)?;
             Some(h.with::<Exit>(|| crate::edges::ray_query::exit_of(ray, h.cell)))
         }
     }
 
     /// The first thing letting no light through along `ray` among `cells`, and where it is met.
-    fn last(cells: &Cells, ray: &Ray) -> (Hit<Full>, [f32; 3]) {
+    fn last(cells: &Cells, ray: &Ray) -> (Way, [f32; 3]) {
         let share = |h: &Hit<Full>| if h.material > 1 { [1.0; 3] } else { [0.0; 3] };
         let panes = Panes::new(cells, 64, Lets { share, clear: |m| m > 1 });
-        let met = met(&panes, panes.met(ray, 1000.0), ray, |gone| 1000.0 - gone);
+        let met = met(&panes, panes.met(ray, Reach::to(1000.0)), ray, 1000.0);
         let way = met.last().expect("the first").way;
-        (way.h, from(&way.ray, way.h.t).origin)
+        (way, [0, 1, 2].map(|k| ray.origin[k] + ray.dir[k] * way.h.t))
     }
 
     /// A floor under blocks letting light through, of two materials side by side, and a wall beside
@@ -482,8 +472,8 @@ mod tests {
         for (origin, dir, cell, n, at) in cases {
             let ray = Ray { origin, dir };
             for blocks in [false, true] {
-                let (h, p) = last(&covered(blocks), &ray);
-                assert_eq!((h.cell, h.part::<Orientation>()), (cell, n), "blocks {blocks}");
+                let (way, p) = last(&covered(blocks), &ray);
+                assert_eq!((way.h.cell, way.h.part::<Orientation>()), (cell, n), "blocks {blocks}");
                 assert!((0..3).all(|k| (p[k] - at[k]).abs() < 1.0e-6), "blocks {blocks}: {p:?}, not {at:?}");
             }
         }
@@ -501,8 +491,9 @@ mod tests {
             let origin = [f() * 6.0 - 5.0, 3.0 + f(), f() * 6.0 - 2.0];
             let to = [f() * 3.0 - 0.25, f() * 1.5 - 0.25, f() * 2.0];
             let ray = Ray { origin, dir: [0, 1, 2].map(|k| to[k] - origin[k]) };
-            let ((a, p), (b, q)) = (last(&bare, &ray), last(&blocks, &ray));
-            touching += u32::from(b.material == 1 && b.t <= 0.0);
+            let ((a, p), (way, q)) = (last(&bare, &ray), last(&blocks, &ray));
+            let (a, b) = (a.h, way.h);
+            touching += u32::from(b.material == 1 && way.from > 0.0 && b.t <= way.from);
             let near = |a: &[f32], b: &[f32]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1.0e-5);
             let same = a.cell == b.cell && a.part::<Orientation>() == b.part::<Orientation>();
             if !(same && near(&p, &q) && near(&a.part::<Place>(), &b.part::<Place>())) {

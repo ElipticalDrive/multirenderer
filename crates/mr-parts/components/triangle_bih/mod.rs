@@ -43,7 +43,7 @@ fn $self.fin(t: f32) -> f32 {
     return clamp(t, -FAR, FAR);
 }
 
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     let o = ray.origin;
     let d = ray.dir;
     var best = -1;
@@ -53,8 +53,8 @@ fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
     // Through the box of all items.
     let blo = vec3<f32>(bitcast<f32>($self.nodes[0]), bitcast<f32>($self.nodes[1]), bitcast<f32>($self.nodes[2]));
     let bhi = vec3<f32>(bitcast<f32>($self.nodes[3]), bitcast<f32>($self.nodes[4]), bitcast<f32>($self.nodes[5]));
-    var near = 0.0;
-    var far = tmax * (1.0 + 1.0 / 65536.0) + 1.1754944e-38;
+    var near = ray_query_short(tmin);
+    var far = ray_query_past(tmax);
     for (var a = 0u; a < 3u; a++) {
         if (d[a] == 0.0) {
             if (o[a] < blo[a] || o[a] > bhi[a]) { far = -1.0; }
@@ -127,7 +127,7 @@ fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
         }
         for (var j = first; j < first + count; j++) {
             let k = $self.order[j];
-            let m = $self.meet(k, o, d, tmax);
+            let m = $self.meet(k, o, d, tmin, tmax);
             if (triangle_offer(k, m, &best, &bt, &facing)) { limit = min(limit, bt); }
         }
     }

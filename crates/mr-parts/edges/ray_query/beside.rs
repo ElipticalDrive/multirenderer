@@ -9,7 +9,7 @@
 //! nothing: the side is dropped.
 use std::cell::Cell;
 
-use super::{Exit, Finds, Hit, Members, exit_of};
+use super::{Exit, Finds, Hit, Members, Reach, exit_of};
 use crate::{box_tree::box_enter, sides::{self, Entry, Turned, reached}, through::Through};
 use mr_core::{Ray, math::rounding_steps};
 
@@ -21,30 +21,29 @@ const TURNS: [f64; 2] = [1.0 / 262144.0, 1.0 / 16384.0];
 /// meets.
 pub struct Beside<'a, Q: ?Sized> {
     query: &'a Q,
-    side: Option<(&'a Through, &'a Turned<'a>)>,
+    side: Option<&'a Turned<'a>>,
     /// Whether something was met of which the side cannot be told.
     lost: Cell<bool>,
 }
 
-/// Whether what `h` met along `ray` is its cell (and not a thing within it): met where the ray
-/// comes into it, or started within.
-fn is_cell<S>(h: &Hit<S>, ray: &Ray) -> bool {
+/// Whether what `h` met along `ray`, asked from `from`, is its cell (and not a thing within it): met
+/// where the ray comes into it, or started within.
+fn is_cell<S>(h: &Hit<S>, ray: &Ray, from: f32) -> bool {
     let lo = h.cell.map(|c| c as f32);
-    h.t == 0.0 || box_enter(lo, lo.map(|c| c + 1.0), ray.origin, ray.dir, f32::MAX).is_some_and(|t| rounding_steps(t, h.t) <= 8)
+    h.t == from || box_enter(lo, lo.map(|c| c + 1.0), ray.origin, ray.dir, Reach::to(f32::MAX)).is_some_and(|t| rounding_steps(t, h.t) <= 8)
 }
 
 impl<Q: Finds + ?Sized> Finds for Beside<'_, Q> {
-    /// `ray`: the pixel's, or the same from a place farther along it.
-    fn find<S: Members>(&self, ray: &Ray, tmax: f32, none: S) -> Option<Hit<S>> {
-        let own = self.query.find(ray, tmax, none);
-        let Some((through, turned)) = self.side else { return own };
-        let gone = through.gone(ray.origin, ray.dir);
+    /// `ray`: the pixel's.
+    fn find<S: Members>(&self, ray: &Ray, reach: Reach, none: S) -> Option<Hit<S>> {
+        let own = self.query.find(ray, reach, none);
+        let Some(turned) = self.side else { return own };
         // A little farther than asked: what lies at its end may be reached a step later beside it.
         let found = TURNS.map(|by| {
-            let about = turned.about(ray, gone, by);
-            self.query.find(&about, tmax * (1.0 + by as f32), none).map(|h| (h, is_cell(&h, &about)))
+            let about = turned.about(ray, by);
+            self.query.find(&about, Reach { to: reach.to * (1.0 + by as f32), ..reach }, none).map(|h| (h, is_cell(&h, &about, reach.from)))
         });
-        if found.iter().flatten().any(|(_, cell)| !cell) || own.is_some_and(|h| !is_cell(&h, ray)) {
+        if found.iter().flatten().any(|(_, cell)| !cell) || own.is_some_and(|h| !is_cell(&h, ray, reach.from)) {
             self.lost.set(true);
             return own;
         }
@@ -63,11 +62,11 @@ impl<Q: Finds + ?Sized> Finds for Beside<'_, Q> {
         };
         let t = reached(ray, plane);
         // Started within it: met at once, by no face.
-        let normal = if t < 0.0 { [0.0; 3] } else { normal.map(f32::from) };
-        let met = Hit { t: t.max(0.0), ..h }.orientation(|| normal);
+        let normal = if t < reach.from { [0.0; 3] } else { normal.map(f32::from) };
+        let met = Hit { t: t.max(reach.from), ..h }.orientation(|| normal);
         // Only what the query itself gives.
         let met = if h.part::<Exit>() == 0.0 { met } else { met.with::<Exit>(|| exit_of(ray, h.cell)) };
-        (t <= tmax).then_some(met)
+        (t <= reach.to).then_some(met)
     }
 }
 
@@ -85,7 +84,7 @@ pub(crate) fn on_each_side<Q: Finds + ?Sized, T: Copy + PartialEq>(
     let cast = ask(None).0;
     let Some(through) = free.filter(|t| t.meets_an_edge(reach)) else { return cast };
     let turned: Vec<Turned> = Turned::each(&through).collect();
-    let sides = turned.iter().map(|t| ask(Some((&through, t)))).filter(|(_, lost)| !lost).map(|(a, _)| vec![a]);
+    let sides = turned.iter().map(|t| ask(Some(t))).filter(|(_, lost)| !lost).map(|(a, _)| vec![a]);
     let answers = sides::allowed(vec![cast], sides, sides::distinct);
     super::ranked(&answers, rank).unwrap_or(cast)
 }
@@ -99,9 +98,9 @@ pub(crate) mod worked {
     struct Cells(Vec<ray_query::Cell>);
 
     impl RayQuery<Full> for Cells {
-        fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<Full>> {
+        fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Full>> {
             use mr_core::Set;
-            nearest_cell(&self.0, ray, tmax, Full::NONE)
+            nearest_cell(&self.0, ray, reach, Full::NONE)
         }
     }
 

@@ -70,7 +70,7 @@ impl<Q: Finds, L: Shares, F: Members> Arriving for Bounce<Q, L, F> {
         let a = &self.around;
         let ray = Ray { origin: p, dir: arriving_lights::drawn(self.seed, px, self.frame, n) };
         if let Some(panes) = a.panes() {
-            let gives = |h: &Hit<_>, ray: &Ray| if h.material == 0 { Rgb(a.sky.sky) } else { self.given(h, ray, px) };
+            let gives = |h: &Hit<_>| if h.material == 0 { Rgb(a.sky.sky) } else { self.given(h, &ray, px) };
             return a.through(&panes, &ray, self.reach, gives);
         }
         a.met(&ray, self.reach).map_or(a.sky.sky, |b| self.given(&b, &ray, px).0)

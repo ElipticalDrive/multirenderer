@@ -19,7 +19,7 @@ use crate::edges::{
     field::{self, Field},
     light_share::{self, Shares},
     medium_stretch::{self, Seen, Stretches},
-    ray_query::{self, Exit, Full, Hit, RayQuery},
+    ray_query::{self, Exit, Full, Hit, RayQuery, Reach},
     sky_openness::{self, Openness},
     the_world::lighting::{lights::{self, Light}, sky::Lights},
     the_world::materials::{self, Material, pictures::{self, Picture, TRANSMISSION, Textures}, transmission::{self, Transmission}},
@@ -28,16 +28,16 @@ use crate::image::Rgb;
 use mr_core::known::{Expect, Frame, Known, given};
 use mr_core::Ray;
 
-/// Meets the first of its slabs, each from its `t` to its exit along z, not behind a ray along +z;
-/// one it starts within at t 0, looking nowhere.
+/// Meets the first of its slabs, each from its `t` to its exit along z, not behind where a ray along
+/// +z is asked from; one it is within there at that distance, looking nowhere.
 struct Slabs(Vec<Hit<Full>>);
 
 impl RayQuery<Full> for Slabs {
-    fn cast(&self, ray: &Ray, _: f32) -> Option<Hit<Full>> {
+    fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Full>> {
         let z = ray.origin[2];
-        let h = self.0.iter().find(|h| h.part::<Exit>() > z)?;
-        let met = Hit { t: (h.t - z).max(0.0), ..*h }.with::<Exit>(|| h.part::<Exit>() - z);
-        Some(if h.t > z { met } else { met.orientation(|| [0.0; 3]) })
+        let h = self.0.iter().find(|h| h.part::<Exit>() - z > reach.from)?;
+        let met = Hit { t: (h.t - z).max(reach.from), ..*h }.with::<Exit>(|| h.part::<Exit>() - z);
+        Some(if h.t - z > reach.from { met } else { met.orientation(|| [0.0; 3]) })
     }
 }
 

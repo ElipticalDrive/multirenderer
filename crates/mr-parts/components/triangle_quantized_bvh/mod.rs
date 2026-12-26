@@ -45,7 +45,7 @@ fn $self.byte(n: u32, k: u32) -> u32 {
     return ($self.nodes[5u * n + k / 4u] >> (8u * (k % 4u))) & 255u;
 }
 
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     let o = ray.origin;
     let d = ray.dir;
     var best = -1;
@@ -63,7 +63,7 @@ fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
         let n = stack[top];
         let blo = box[2u * top];
         let bhi = box[2u * top + 1u];
-        if (ray_query_box_enter(blo, bhi, o, d, limit) < 0.0) { continue; }
+        if (ray_query_box_enter(blo, bhi, o, d, tmin, limit) < 0.0) { continue; }
         let first = $self.nodes[5u * n + 3u];
         let count = $self.nodes[5u * n + 4u];
         if (count == 0xFFFFFFFFu) {
@@ -80,7 +80,7 @@ fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
         }
         for (var j = first; j < first + count; j++) {
             let k = $self.order[j];
-            let m = $self.meet(k, o, d, tmax);
+            let m = $self.meet(k, o, d, tmin, tmax);
             if (triangle_offer(k, m, &best, &bt, &facing)) { limit = min(limit, bt); }
         }
     }

@@ -3,9 +3,9 @@
 //! them says (`edges::medium_stretch`), taken from the eye on: the share of the light still seen and
 //! the light gathered so far (`medium_stretch::Gathered`), at the end c times the one plus the
 //! other, each step an f32 one. The stretches are found cell by cell (`ray_query::bodies`): the
-//! query asked again from where the ray left the last cell plus 1/1024, that far along the camera's
-//! ray, as long as light goes on behind the cell, by its number and its texture where the ray meets
-//! it (`medium::Follows`), and at most `cells` times (a knob). Without the feature `media` the colour
+//! query asked again along the camera's ray from where it left the last cell plus 1/1024, as long
+//! as light goes on behind the cell, by its number and its texture where the ray meets it
+//! (`medium::Follows`), and at most `cells` times (a knob). Without the feature `media` the colour
 //! as it is.
 use crate::edges::{
     camera::Camera,
@@ -31,7 +31,7 @@ $holds view.transparency
     "$end
 $end
 $end
-// Whether the ray goes on behind the cell h, met by ray r behind the cell before (not before: the
+// Whether the ray r goes on behind the cell h, met from where it left the cell before (not later: the
 // first met; panes::Passes::goes_on).
 fn $self.goes_on(r: Ray, later: bool, before: $type.query, h: $type.query) -> bool {
 $holds view.media_between_surfaces
@@ -41,7 +41,7 @@ $holds view.transparency
 $holds view.textures
     if (h.material == 0u) { return false; }
     if (!later) { return $self.let_through(r, h) > 0.0; }
-    return $self.joined(before, h) || $self.let_through(r, $self.entered(r, h)) > 0.0;
+    return $self.joined(before, h) || $self.let_through(r, $self.entered(r, h, before.exit + 0.0009765625)) > 0.0;
 $else
     return $self.clear(h.material);
 $end
@@ -61,21 +61,20 @@ $with media
     var left = vec3<f32>(1.0);
     var gathered = vec3<f32>(0.0);
     // Where the body the ray is in began, the medium inside it, where the last cell was left and
-    // how far along the ray the query is asked from.
+    // where along the ray the query is asked from.
     var open = 0.0;
     var within = 0u;
     var last = 0.0;
-    var gone = 0.0;
+    var asked = 0.0;
     var before: $type.query;
     for (var k = 0u; k <= cells; k++) {
         // The cells counted out: what is met now is not seen, the body ends at its last cell.
         let ended = k == cells;
         // Nothing met before the media end is as nothing met at all.
-        let on = Ray(ray.origin + ray.dir * gone, ray.dir);
-        var h = $query.cast(on, max(reach - gone, 0.0));
-        if (gone > reach) { h.material = 0u; }
-        let start = select(select(last, gone + h.t, h.t > 0.0), max(reach, last), h.material == 0u);
-        if (ended || h.material == 0u || h.t > 0.0 || h.material != within) {
+        var h = $query.cast(ray, min(asked, reach), reach);
+        if (asked > reach) { h.material = 0u; }
+        let start = select(select(last, h.t, h.t > asked), max(reach, last), h.material == 0u);
+        if (ended || h.material == 0u || h.t > asked || h.material != within) {
             // The body, then the space behind it.
             for (var i = 0u; i < 2u && !(ended && i == 1u); i++) {
                 let near = select(open, last, i == 1u);
@@ -89,10 +88,10 @@ $with media
             open = start;
             within = h.material;
         }
-        if (ended || !$self.goes_on(on, k > 0u, before, h)) { break; }
+        if (ended || !$self.goes_on(ray, k > 0u, before, h)) { break; }
         before = h;
-        last = gone + h.exit;
-        gone += h.exit + 0.0009765625;
+        last = h.exit;
+        asked = h.exit + 0.0009765625;
     }
     o = left * o + gathered;
 $end
@@ -111,17 +110,17 @@ impl Node {
     /// thing `query` meets that `lets` says light does not go on behind.
     #[inline]
     fn walked<Q: Finds + ?Sized, M: Stretches + ?Sized>(&self, px: [u32; 2], c: Rgb, ray: &Ray, query: &Q, stretch: &M, lets: &impl Passes) -> Rgb {
-        let (mut walk, mut light, mut gone) = (Walk::start(self.follows.far), Gathered::EYE, 0.0);
+        let (mut walk, mut light, mut asked) = (Walk::start(self.follows.far), Gathered::EYE, 0.0);
         let mut on = |from, length, which| light.through(&stretch.seen(ray, from, length, which, px));
         let (mut whole, mut before) = (false, None);
         for _ in 0..self.follows.cells {
-            let h = self.follows.met(query, ray, gone);
-            walk.meets(gone, &h, &mut on);
-            whole = !self.follows.goes_on(lets, ray, gone, before.as_ref(), &h);
+            let h = self.follows.met(query, ray, asked);
+            walk.meets(asked, &h, &mut on);
+            whole = !self.follows.goes_on(lets, ray, before.as_ref(), &h);
             if whole {
                 break;
             }
-            gone += leaving(&h);
+            asked = leaving(&h);
             before = Some(h);
         }
         if !whole {

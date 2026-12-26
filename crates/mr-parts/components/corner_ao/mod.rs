@@ -15,7 +15,7 @@
 
 use crate::edges::{
     light_share,
-    ray_query::{Exiting, Finds, Plain, RayQuery, panes::{Panes, Passes}},
+    ray_query::{Exiting, Finds, Plain, RayQuery, Reach, panes::{Panes, Passes}},
     sky_openness::{self, Openness},
     the_world::materials::{self, Kept, transmission::{self, Transparent}},
 };
@@ -28,9 +28,9 @@ use mr_core::{Component, DynNode, Io, Members, Ray};
 fn stops<Q: Finds, S: Passes>(query: &Q, panes: Option<&Panes<Q, S>>, c: [i32; 3], n: [f32; 3]) -> f32 {
     let ray = Ray { origin: c.map(|x| x as f32 + 0.5), dir: n };
     let Some(panes) = panes else {
-        return if RayQuery::<Plain>::cast(query, &ray, 0.25).is_some() { 1.0 } else { 0.0 };
+        return if RayQuery::<Plain>::cast(query, &ray, Reach::to(0.25)).is_some() { 1.0 } else { 0.0 };
     };
-    let h = panes.met::<Exiting>(&ray, 0.25);
+    let h = panes.met::<Exiting>(&ray, Reach::to(0.25));
     if h.material == 0 {
         return 0.0;
     }
@@ -86,7 +86,7 @@ const WGSL: &str = concat!(
     "$end
 fn $self.stops(c: vec3<i32>, n: vec3<f32>) -> f32 {
     let ray = Ray(vec3<f32>(c) + vec3<f32>(0.5), n);
-    let q = $query.cast(ray, 0.25);
+    let q = $query.cast(ray, 0.0, 0.25);
 $with transparency
     if (q.material == 0u) { return 0.0; }
     return 1.0 - $self.let_through(ray, q);
@@ -184,8 +184,8 @@ mod tests {
     struct Cells(Vec<([i32; 3], u16)>);
 
     impl Finds for Cells {
-        fn find<S: Members>(&self, ray: &Ray, tmax: f32, none: S) -> Option<Hit<S>> {
-            nearest_cell_in(&self.0, ray, tmax, Rules::default(), none).map(|h| h.with::<crate::edges::ray_query::Exit>(|| exit_of(ray, h.cell)))
+        fn find<S: Members>(&self, ray: &Ray, reach: Reach, none: S) -> Option<Hit<S>> {
+            nearest_cell_in(&self.0, ray, reach, Rules::default(), none).map(|h| h.with::<crate::edges::ray_query::Exit>(|| exit_of(ray, h.cell)))
         }
     }
 

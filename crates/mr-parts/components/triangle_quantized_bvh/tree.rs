@@ -6,6 +6,7 @@
 //! decoded box on each axis, rounded outward so the decoded box holds the true one; the walk
 //! decodes the children of a node from the node's own decoded box.
 
+use crate::reach::Reach;
 use crate::box_tree::{self, Bound, INNER, box_enter};
 use crate::tree_mesh::{Walk, never_empty};
 
@@ -101,18 +102,18 @@ impl Tree {
     }
 
     /// Calls `visit` with the items of every leaf the ray from `o` along `d` passes through
-    /// within the limit `visit` returns (the nearest hit so far), with a stack of nodes to visit
-    /// each with its decoded box.
+    /// within `reach`, up to what `visit` returns (the nearest hit so far), with a stack of nodes
+    /// to visit each with its decoded box.
     #[inline]
-    pub fn walk(&self, o: [f32; 3], d: [f32; 3], tmax: f32, mut visit: impl FnMut(u32) -> f32) {
-        let mut limit = tmax;
+    pub fn walk(&self, o: [f32; 3], d: [f32; 3], reach: Reach, mut visit: impl FnMut(u32) -> f32) {
+        let mut left = reach;
         let mut stack = [(0u32, [[0.0f32; 3]; 2]); 64];
         stack[0] = (0, [[self.root[0], self.root[1], self.root[2]], [self.root[3], self.root[4], self.root[5]]]);
         let mut top = 1;
         while top > 0 {
             top -= 1;
             let (n, [lo, hi]) = stack[top];
-            if box_enter(lo, hi, o, d, limit).is_none() {
+            if box_enter(lo, hi, o, d, left).is_none() {
                 continue;
             }
             let w = &self.packed[5 * n as usize..5 * n as usize + 5];
@@ -130,7 +131,7 @@ impl Tree {
                 }
             } else {
                 for &i in &self.order[first as usize..(first + count) as usize] {
-                    limit = limit.min(visit(i));
+                    left = left.up_to(visit(i));
                 }
             }
         }
@@ -138,8 +139,8 @@ impl Tree {
 }
 
 impl Walk for Tree {
-    fn walk(&self, o: [f32; 3], d: [f32; 3], tmax: f32, mut visit: impl FnMut(u32, f32) -> f32) {
-        Tree::walk(self, o, d, tmax, |i| visit(i, f32::INFINITY));
+    fn walk(&self, o: [f32; 3], d: [f32; 3], reach: Reach, mut visit: impl FnMut(u32, f32) -> f32) {
+        Tree::walk(self, o, d, reach, |i| visit(i, f32::INFINITY));
     }
     fn words(&self) -> Vec<Vec<u32>> {
         vec![self.node_words(), never_empty(&self.order), self.root_words()]
@@ -192,7 +193,7 @@ mod tests {
         for (i, b) in boxes.iter().enumerate() {
             let c = [0, 1, 2].map(|a| (b[0][a] + b[1][a]) * 0.5);
             let mut met = false;
-            tree.walk([c[0] - 30.0, c[1], c[2]], [1.0, 0.0, 0.0], 1000.0, |k| {
+            tree.walk([c[0] - 30.0, c[1], c[2]], [1.0, 0.0, 0.0], Reach::to(1000.0), |k| {
                 met |= k as usize == i;
                 1000.0
             });

@@ -9,14 +9,14 @@
 //! as the edge type of triangles states it. The triangles are kept as the node's state, given to
 //! the device as words.
 use crate::edges::{
-    ray_query::{self, Finds, Hit, Members},
+    ray_query::{self, Finds, Hit, Members, Reach},
     triangles::{self, Triangle, kept::Kept},
 };
 use crate::edges::triangles::meet::sub;
 use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Ray, Read, Write};
-/// Where the ray from `o` along `d` meets `tri` within `[0, tmax]` by the watertight
+/// Where the ray from `o` along `d` meets `tri` within `reach` by the watertight
 /// intersection: t, and whether from the side its normal points to.
-fn meet(tri: &Triangle, o: [f32; 3], d: [f32; 3], tmax: f32) -> Option<(f32, bool)> {
+fn meet(tri: &Triangle, o: [f32; 3], d: [f32; 3], reach: Reach) -> Option<(f32, bool)> {
     // The axis of the largest |d| (the first of equal ones) goes to z, the others keep their
     // cyclic order (swapped where d runs towards -z).
     let mut kz = 0;
@@ -64,7 +64,7 @@ fn meet(tri: &Triangle, o: [f32; 3], d: [f32; 3], tmax: f32) -> Option<(f32, boo
         num = 0.0;
     }
     let t = num / det;
-    (t >= 0.0 && t <= tmax).then_some((t, sign > 0))
+    reach.holds(t).then_some((t, sign > 0))
 }
 
 /// What the signs of `u`, `v` and `det - u - v` clear of their rounding tell.
@@ -90,12 +90,12 @@ fn clear(x: [f32; 3], bound: [f32; 3]) -> Clear {
 pub struct Mesh(triangles::Value, f32);
 
 impl Finds for Mesh {
-    fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
+    fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
         let (o, d) = (ray.origin, ray.dir);
         // The nearest so far: t, the triangle, the side met, its index.
         let mut best: Option<(f32, &Triangle, bool, u32)> = None;
         for (i, tri) in (0u32..).zip(self.0.iter()) {
-            if let Some((t, facing)) = meet(tri, o, d, tmax)
+            if let Some((t, facing)) = meet(tri, o, d, reach)
                 && best.is_none_or(|(b, ..)| t < b)
             {
                 best = Some((t, tri, facing, i));
@@ -123,8 +123,8 @@ const WGSL: &str = concat!(
     crate::edges::triangles::hit_wgsl!(),
     "
 
-// Where the ray meets triangle k within [0, tmax]: (t, 1 facing or -1 not), or t < 0: missed.
-fn $self.meet(k: u32, o: vec3<f32>, d: vec3<f32>, tmax: f32) -> vec2<f32> {
+// Where the ray meets triangle k within [tmin, tmax]: (t, 1 facing or -1 not), or t < 0: missed.
+fn $self.meet(k: u32, o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> vec2<f32> {
     let none = vec2<f32>(-1.0, 0.0);
     var kz = 0u;
     if (abs(d.y) > abs(d[kz])) { kz = 1u; }
@@ -179,11 +179,11 @@ fn $self.meet(k: u32, o: vec3<f32>, d: vec3<f32>, tmax: f32) -> vec2<f32> {
     var num = terms.x + terms.y + terms.z;
     if (abs(num) <= (abs(terms.x) + abs(terms.y) + abs(terms.z)) * (1.0 / 524288.0) + tiny) { num = 0.0; }
     let t = num / det;
-    if (!(t >= 0.0 && t <= tmax)) { return none; }
+    if (!(t >= tmin && t <= tmax)) { return none; }
     return vec2<f32>(t, sign);
 }
 
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     var best = -1;
     var bt = 0.0;
     var facing = false;
@@ -191,7 +191,7 @@ fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
     let d = ray.dir;
     let count = $len.0 / 10u;
     for (var k = 0u; k < count; k++) {
-        _ = triangle_offer(k, $self.meet(k, o, d, tmax), &best, &bt, &facing);
+        _ = triangle_offer(k, $self.meet(k, o, d, tmin, tmax), &best, &bt, &facing);
     }
     var miss: $type.query;
     if (best < 0) { return miss; }
@@ -307,7 +307,7 @@ mod tests {
             if d == [0.0; 3] {
                 continue;
             }
-            let (got, want) = (meet(&tri, o, d, 1000.0), triangles::meet::meet(&tri, o, d, 1000.0));
+            let (got, want) = (meet(&tri, o, d, Reach::to(1000.0)), triangles::meet::meet(&tri, o, d, Reach::to(1000.0)));
             assert_eq!(got.is_some(), want.is_some(), "{tri:?} {o:?} {d:?}: {got:?} {want:?}");
             if let (Some((t, f)), Some((u, g))) = (got, want) {
                 assert_eq!(f, g, "{tri:?} {o:?} {d:?}");
@@ -324,7 +324,7 @@ mod tests {
     #[test]
     fn a_ray_on_an_edge_hits() {
         let tri = Triangle { corners: [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 2.0, 0.0]], material: 1, parts: crate::edges::triangles::none() };
-        assert_eq!(meet(&tri, [1.0, 1.0, 1.0], [0.0, 0.0, -1.0], 100.0), Some((1.0, true)));
+        assert_eq!(meet(&tri, [1.0, 1.0, 1.0], [0.0, 0.0, -1.0], 100.0.into()), Some((1.0, true)));
     }
 
     /// A hit's weights name the triangle met by its index plus one (0 is no triangle).
@@ -334,7 +334,7 @@ mod tests {
         let mesh = Mesh(vec![at(0.0), at(1.0)].into(), ray_query::BEHIND);
         for (z, id) in [(-1.0, 1), (2.0, 2)] {
             let ray = Ray { origin: [0.5, 0.5, z], dir: [0.0, 0.0, -z.signum()] };
-            let hit: Hit<ray_query::Full> = mesh.cast(&ray, 100.0).unwrap();
+            let hit: Hit<ray_query::Full> = mesh.cast(&ray, Reach::to(100.0)).unwrap();
             assert_eq!(hit.part::<ray_query::Weights>(), ray_query::Weighed([0.25, 0.25], id));
         }
     }

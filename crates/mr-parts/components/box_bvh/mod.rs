@@ -15,7 +15,7 @@ use crate::edges::{
     blocks::{self, Block},
     faces::{self, Face},
     field,
-    ray_query::{self, Hit, Members, laid},
+    ray_query::{self, Hit, Members, Reach, laid},
 };
 use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
 
@@ -55,7 +55,7 @@ pub fn hits<I: Members, O: Members, C: Camera + ?Sized>(node: &Node, px: [u32; 2
     let ray = cam.ray(px, screen);
     // How near it is, its t and the face entered.
     let mut best: Option<(f32, f32, Face)> = None;
-    node.tree.walk(ray.origin, ray.dir, node.tmax, |i| {
+    node.tree.walk(ray.origin, ray.dir, Reach::to(node.tmax), |i| {
         let b = &set[i as usize];
         if let Some((near, t, f)) = b.enter(ray.origin, ray.dir, node.tmax)
             .map(|e| (e.near, e.t, Face { cell: e.cell, normal: e.normal, material: b.material }))

@@ -28,6 +28,7 @@ use crate::indirect::Indirect;
 
 use mr_core::{ApiType, Category, Difference, Element, ElementPart, Family, Field, Io, Knobs, Number, Parts, Port, Ray, Said, Stored, TypePart, math::{self, rounding_steps}};
 
+pub use crate::reach::Reach;
 pub use mr_core::{Members, Set};
 
 /// The part of a hit given on demand: the surface's orientation where the ray met it.
@@ -249,8 +250,8 @@ pub(crate) fn exit_of(ray: &Ray, cell: [i32; 3]) -> f32 {
     })
 }
 
-/// Where `ray`, starting within the cell `cell`, came into it: how far behind its origin (a `t` of at
-/// most 0) and the orientation of the face, the nearest of the planes it came into the cell's slab
+/// Where `ray`, within the cell `cell` for a part of it, comes into it: its `t` (below 0 behind its
+/// origin) and the orientation of the face, the nearest of the planes it came into the cell's slab
 /// by on each axis it moves along; none where it moves along none.
 #[inline]
 pub(crate) fn entry_of(ray: &Ray, cell: [i32; 3]) -> Option<(f32, [f32; 3])> {
@@ -258,7 +259,7 @@ pub(crate) fn entry_of(ray: &Ray, cell: [i32; 3]) -> Option<(f32, [f32; 3])> {
         let side = cell[a] as f32 + if ray.dir[a] > 0.0 { 0.0 } else { 1.0 };
         ((side - ray.origin[a]) / ray.dir[a], a)
     });
-    planes.max_by(|a, b| a.0.total_cmp(&b.0)).map(|(t, a)| (t.min(0.0), face(Some(a), ray.dir)))
+    planes.max_by(|a, b| a.0.total_cmp(&b.0)).map(|(t, a)| (t, face(Some(a), ray.dir)))
 }
 
 /// The parts of a hit that follow from what every hit holds (its cell and the ray), given by
@@ -271,8 +272,8 @@ const FOLLOWS: mr_core::Follows = mr_core::Follows { parts: &[EXIT, MAPPED, STRE
 /// [`FOLLOWS`] in WGSL: around a query's `cast`, its hit given what follows ([`Hit::followed`],
 /// [`exit_of`]).
 const FOLLOWS_WGSL: &str = "// A query's hit given what follows from it (ray_query::Hit::followed).
-fn $self.PORT.given_cast(ray: Ray, tmax: f32) -> $type.PORT {
-    var h = $self.PORT.cast(ray, tmax);
+fn $self.PORT.given_cast(ray: Ray, tmin: f32, tmax: f32) -> $type.PORT {
+    var h = $self.PORT.cast(ray, tmin, tmax);
 $holds PORT.exit
     if (h.material != 0u) {
         let side = vec3<f32>(vec3<i32>(h.cx, h.cy, h.cz)) + select(vec3<f32>(0.0), vec3<f32>(1.0), ray.dir > vec3<f32>(0.0));
@@ -302,8 +303,8 @@ pub struct Followed<Q>(pub Q, pub u32);
 
 impl<Q: Finds> Finds for Followed<Q> {
     #[inline]
-    fn find<S: Members>(&self, ray: &Ray, tmax: f32, none: S) -> Option<Hit<S>> {
-        self.0.find(ray, tmax, none).map(|h| h.followed(ray, self.1))
+    fn find<S: Members>(&self, ray: &Ray, reach: Reach, none: S) -> Option<Hit<S>> {
+        self.0.find(ray, reach, none).map(|h| h.followed(ray, self.1))
     }
 }
 
@@ -709,8 +710,8 @@ pub(crate) fn placed_along<S: Set>(hits: Vec<Hit<S>>, rays: &[Ray]) -> Vec<Hit<S
 /// What a caster's hits hold of `query`'s first hit along `ray` (a miss: none), giving what the
 /// caster gives where held ([`Hit::placed`]): every caster of rays the same way.
 #[inline]
-pub(crate) fn cast_placed<I: Members, O: Members, Q: Finds + ?Sized>(query: &Q, ray: &Cast, tmax: f32, (asks, gives): (I, O)) -> Hit<O> {
-    query.find(ray, tmax, asks).map_or(Hit::miss(gives), |h| h.kept_in(gives).placed(ray))
+pub(crate) fn cast_placed<I: Members, O: Members, Q: Finds + ?Sized>(query: &Q, ray: &Cast, reach: Reach, (asks, gives): (I, O)) -> Hit<O> {
+    query.find(ray, reach, asks).map_or(Hit::miss(gives), |h| h.kept_in(gives).placed(ray))
 }
 
 /// The loss of a caster of hits through a camera: a GPU rounds the camera's ray otherwise, which
@@ -915,10 +916,10 @@ fn ray_query_cell_behind(ray: Ray, t: f32, n: vec3<f32>, behind: f32) -> vec3<i3
 ";
 
 /// The WGSL every ray query port declares (with [`SIDE_WGSL`], [`PLACE_WGSL`] and
-/// [`CELL_WGSL`]): [`crate::box_tree::box_enter`] as `ray_query_box_enter(lo, hi, o, d, limit)`
+/// [`CELL_WGSL`]): [`crate::box_tree::box_enter`] as `ray_query_box_enter(lo, hi, o, d, tmin, limit)`
 /// (-1: none), and the blocks' slab and meet ([`crate::box_tree::meet`]) as `ray_query_slab`,
 /// `ray_query_block_meet` and `ray_query_before`.
-pub const WGSL: &str = "// A ray query provides: fn $self.PORT.cast(ray: Ray, tmax: f32) -> $type.PORT (material 0: nothing hit)
+pub const WGSL: &str = "// A ray query provides: fn $self.PORT.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.PORT (material 0: nothing hit)
 
 // A little past limit, for a search of boxes whose distances round, so that an item met at
 // exactly limit is not passed by; what is met there is held to limit itself (box_tree::box_enter).
@@ -926,9 +927,14 @@ fn ray_query_past(limit: f32) -> f32 {
     return limit * (1.0 + 1.0 / 65536.0) + 1.1754944e-38;
 }
 
-// Where the ray enters the box lo .. hi within [0, limit], or -1 (box_tree::box_enter).
-fn ray_query_box_enter(lo: vec3<f32>, hi: vec3<f32>, o: vec3<f32>, d: vec3<f32>, limit: f32) -> f32 {
-    var near = 0.0;
+// A little short of tmin, likewise.
+fn ray_query_short(tmin: f32) -> f32 {
+    return tmin * (1.0 - 1.0 / 65536.0);
+}
+
+// Where the ray enters the box lo .. hi within [tmin, limit], or -1 (box_tree::box_enter).
+fn ray_query_box_enter(lo: vec3<f32>, hi: vec3<f32>, o: vec3<f32>, d: vec3<f32>, tmin: f32, limit: f32) -> f32 {
+    var near = ray_query_short(tmin);
     var far = ray_query_past(limit);
     for (var a = 0u; a < 3u; a++) {
         if (d[a] == 0.0) {
@@ -944,10 +950,10 @@ fn ray_query_box_enter(lo: vec3<f32>, hi: vec3<f32>, o: vec3<f32>, d: vec3<f32>,
     return -1.0;
 }
 
-// The ray's span inside the box lo .. hi within [0, tmax] (box_tree::slab): where it
+// The ray's span inside the box lo .. hi within [tmin, tmax] (box_tree::slab): where it
 // starts and the axis entered across there (-1: none); t < 0: it does not meet it.
-fn ray_query_slab(lo: vec3<f32>, hi: vec3<f32>, o: vec3<f32>, d: vec3<f32>, tmax: f32) -> vec2<f32> {
-    var t0 = 0.0;
+fn ray_query_slab(lo: vec3<f32>, hi: vec3<f32>, o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> vec2<f32> {
+    var t0 = tmin;
     var t1 = tmax;
     var axis = -1;
     for (var a = 0; a < 3; a++) {
@@ -965,15 +971,15 @@ fn ray_query_slab(lo: vec3<f32>, hi: vec3<f32>, o: vec3<f32>, d: vec3<f32>, tmax
     return vec2<f32>(t0, f32(axis));
 }
 
-// Where the ray meets the block of cells base .. base + ext within [0, tmax]: t and the axis entered across (-1: none, it
-// starts inside) as the cell met (into *cell) is met on its own; t < 0: it does not meet it.
-// The cell: of the block's cells within one of the point where the ray meets the block along
-// each axis the ray moves on but the one entered across, the nearest, of equally near ones the
-// least by (z, y, x) (box_tree::meet).
-fn ray_query_block_meet(base: vec3<i32>, ext: vec3<i32>, o: vec3<f32>, d: vec3<f32>, tmax: f32, cell: ptr<function, vec3<i32>>) -> vec2<f32> {
+// Where the ray meets the block of cells base .. base + ext within [tmin, tmax]: t and the axis
+// entered across (-1: none, it starts inside) as the cell met (into *cell) is met on its own; t <
+// 0: it does not meet it. The cell: of the block's cells within one of the point where the ray
+// meets the block along each axis the ray moves on but the one entered across, the nearest, of
+// equally near ones the least by (z, y, x) (box_tree::meet).
+fn ray_query_block_meet(base: vec3<i32>, ext: vec3<i32>, o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32, cell: ptr<function, vec3<i32>>) -> vec2<f32> {
     let top = base + ext - vec3<i32>(1);
     let lo = vec3<f32>(base);
-    let e = ray_query_slab(lo, lo + vec3<f32>(ext), o, d, tmax);
+    let e = ray_query_slab(lo, lo + vec3<f32>(ext), o, d, tmin, tmax);
     if (e.x < 0.0) { return e; }
     let axis = i32(e.y);
     var near = base;
@@ -996,7 +1002,7 @@ fn ray_query_block_meet(base: vec3<i32>, ext: vec3<i32>, o: vec3<f32>, d: vec3<f
             if (step[a] != 0 && (a == axis || d[a] == 0.0)) { skip = true; }
         }
         if (skip) { continue; }
-        let m = ray_query_slab(vec3<f32>(c), vec3<f32>(c) + vec3<f32>(1.0), o, d, tmax);
+        let m = ray_query_slab(vec3<f32>(c), vec3<f32>(c) + vec3<f32>(1.0), o, d, tmin, tmax);
         if (m.x >= 0.0 && (best.x < 0.0 || m.x < best.x || (m.x == best.x && ray_query_before(c, bc)))) {
             best = m;
             bc = c;
@@ -1051,7 +1057,7 @@ fn words(held: u32) -> Words {
         let members: Vec<String> = all.iter().map(|&(f, n)| format!("{f}: {}", wgsl(n))).collect();
         let decls = format!("struct {name} {{ {} }}\n", members.join(", "));
         let types = vec![ApiType { api: "wgsl", name, decls: Box::leak(decls.into_boxed_str()) }];
-        let miss = format!("fn $self.value.cast(ray: Ray, tmax: f32) -> {name} {{\n    var miss: {name};\n    return miss;\n}}\n");
+        let miss = format!("fn $self.value.cast(ray: Ray, tmin: f32, tmax: f32) -> {name} {{\n    var miss: {name};\n    return miss;\n}}\n");
         let empty = vec![("wgsl", &*Box::leak(miss.into_boxed_str()))];
         Words { fields: Box::leak(fields.into_boxed_slice()), types: Box::leak(types.into_boxed_slice()), empty: Box::leak(empty.into_boxed_slice()) }
     })
@@ -1232,24 +1238,25 @@ fn measure(a: &[u32], b: &[u32], held: u32) -> Vec<Difference> {
     out
 }
 
-/// What a ray query answers, as its callers ask it: the first hit with `0 <= t <= tmax`, if any,
-/// holding the parts `S`. Every query ([`Finds`]) answers it for every set as a type.
+/// What a ray query answers, as its callers ask it: the first hit within the reach asked
+/// ([`Reach`]), if any, its distances from the ray's origin, holding the parts `S`. Every query
+/// ([`Finds`]) answers it for every set as a type.
 pub trait RayQuery<S: Set = Plain> {
-    fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<S>>;
+    fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<S>>;
 }
 
-/// A ray query as its provider writes it: the first hit with `0 <= t <= tmax`, if any, holding
+/// A ray query as its provider writes it: the first hit within the reach asked, if any, holding
 /// the parts `none` holds (made from it, [`Hit::of`]), each given only where held. One body for
 /// every set, a set as a type (built code, each choice a constant) or known at run time
 /// ([`Held`], the native form).
 pub trait Finds {
-    fn find<S: Members>(&self, ray: &Ray, tmax: f32, none: S) -> Option<Hit<S>>;
+    fn find<S: Members>(&self, ray: &Ray, reach: Reach, none: S) -> Option<Hit<S>>;
 }
 
 impl<S: Set, Q: Finds + ?Sized> RayQuery<S> for Q {
     #[inline]
-    fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<S>> {
-        self.find(ray, tmax, S::NONE)
+    fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<S>> {
+        self.find(ray, reach, S::NONE)
     }
 }
 
@@ -1259,12 +1266,12 @@ pub type Held = mr_core::Chosen<Full>;
 /// A query as the system holds it (natively, called at run time): asked with a set known at run
 /// time; every query ([`Finds`]) is one, one instance of its code for every set.
 pub trait Native: Send + Sync {
-    fn find_held(&self, ray: &Ray, tmax: f32, none: Held) -> Option<Hit<Held>>;
+    fn find_held(&self, ray: &Ray, reach: Reach, none: Held) -> Option<Hit<Held>>;
 }
 
 impl<Q: Finds + Send + Sync> Native for Q {
-    fn find_held(&self, ray: &Ray, tmax: f32, none: Held) -> Option<Hit<Held>> {
-        self.find(ray, tmax, none)
+    fn find_held(&self, ray: &Ray, reach: Reach, none: Held) -> Option<Hit<Held>> {
+        self.find(ray, reach, none)
     }
 }
 
@@ -1272,8 +1279,8 @@ impl<Q: Finds + Send + Sync> Native for Q {
 /// asked.
 impl Finds for dyn Native {
     #[inline]
-    fn find<S: Members>(&self, ray: &Ray, tmax: f32, none: S) -> Option<Hit<S>> {
-        self.find_held(ray, tmax, Held::new(none.bits())).map(|h| h.kept_in(none))
+    fn find<S: Members>(&self, ray: &Ray, reach: Reach, none: S) -> Option<Hit<S>> {
+        self.find_held(ray, reach, Held::new(none.bits())).map(|h| h.kept_in(none))
     }
 }
 
@@ -1283,24 +1290,24 @@ pub type Value = Arc<dyn Native>;
 /// A reference to one asks it (code built together holds its providers' values so).
 impl<T: Finds + ?Sized> Finds for &T {
     #[inline]
-    fn find<S: Members>(&self, ray: &Ray, tmax: f32, none: S) -> Option<Hit<S>> {
-        (**self).find(ray, tmax, none)
+    fn find<S: Members>(&self, ray: &Ray, reach: Reach, none: S) -> Option<Hit<S>> {
+        (**self).find(ray, reach, none)
     }
 }
 
 /// A shared one asks it.
 impl<T: Finds + ?Sized> Finds for Arc<T> {
     #[inline]
-    fn find<S: Members>(&self, ray: &Ray, tmax: f32, none: S) -> Option<Hit<S>> {
-        (**self).find(ray, tmax, none)
+    fn find<S: Members>(&self, ray: &Ray, reach: Reach, none: S) -> Option<Hit<S>> {
+        (**self).find(ray, reach, none)
     }
 }
 
 /// Its dynamic form: each call counted.
 impl<T: Finds> Finds for Indirect<T> {
-    fn find<S: Members>(&self, ray: &Ray, tmax: f32, none: S) -> Option<Hit<S>> {
+    fn find<S: Members>(&self, ray: &Ray, reach: Reach, none: S) -> Option<Hit<S>> {
         self.tick();
-        self.0.find(ray, tmax, none)
+        self.0.find(ray, reach, none)
     }
 }
 
@@ -1537,7 +1544,7 @@ pub(crate) use holdings_lines;
 struct Misses;
 
 impl Finds for Misses {
-    fn find<S: Members>(&self, _: &Ray, _: f32, _: S) -> Option<Hit<S>> {
+    fn find<S: Members>(&self, _: &Ray, _: Reach, _: S) -> Option<Hit<S>> {
         None
     }
 }
@@ -1582,8 +1589,8 @@ pub struct Kept<Q>(pub Q);
 
 impl<Q: RayQuery<Full>> Finds for Kept<Q> {
     #[inline]
-    fn find<S: Members>(&self, ray: &Ray, tmax: f32, none: S) -> Option<Hit<S>> {
-        self.0.cast(ray, tmax).map(|h| h.kept_in(none))
+    fn find<S: Members>(&self, ray: &Ray, reach: Reach, none: S) -> Option<Hit<S>> {
+        self.0.cast(ray, reach).map(|h| h.kept_in(none))
     }
 }
 
@@ -1592,8 +1599,8 @@ pub struct Asked(Value, u32);
 
 impl Finds for Asked {
     #[inline]
-    fn find<S: Members>(&self, ray: &Ray, tmax: f32, none: S) -> Option<Hit<S>> {
-        self.0.find_held(ray, tmax, Held::new(none.bits() & !self.1)).map(|h| h.kept_in(none))
+    fn find<S: Members>(&self, ray: &Ray, reach: Reach, none: S) -> Option<Hit<S>> {
+        self.0.find_held(ray, reach, Held::new(none.bits() & !self.1)).map(|h| h.kept_in(none))
     }
 }
 
@@ -1615,8 +1622,8 @@ pub fn narrow(v: &mr_core::Value, _: u32) -> mr_core::Value {
 pub type Cell = ([i32; 3], u16);
 
 /// The references' walk as it stands by default ([`Rules::default`]).
-pub(crate) fn nearest_cell<O: Members>(cells: &[([i32; 3], u16)], ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
-    touched_cell(cells, ray, tmax, Rules::default(), none)
+pub(crate) fn nearest_cell<O: Members>(cells: &[([i32; 3], u16)], ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
+    touched_cell(cells, ray, reach, Rules::default(), none)
 }
 
 /// How a ray meets cells where it touches their faces, edges or corners (it starts on a face
@@ -1805,24 +1812,24 @@ pub(crate) const DIVIDED: mr_core::Loss = mr_core::Loss::Rounding(&[("gpu", 2)])
 /// The references' walk, by `rules`: `ray` against the box of every cell of `cells`, the
 /// nearest kept (references list cells in (z, y, x) order). Slow by design and simple enough to
 /// trust.
-pub(crate) fn nearest_cell_in<O: Members>(cells: &[([i32; 3], u16)], ray: &Ray, tmax: f32, rules: Rules, none: O) -> Option<Hit<O>> {
+pub(crate) fn nearest_cell_in<O: Members>(cells: &[([i32; 3], u16)], ray: &Ray, reach: Reach, rules: Rules, none: O) -> Option<Hit<O>> {
     match rules.contact {
-        Contact::Touch => touched_cell(cells, ray, tmax, rules, none),
-        Contact::Step => stepped_cell(cells, ray, tmax, rules.crossing, none),
+        Contact::Touch => touched_cell(cells, ray, reach, rules, none),
+        Contact::Step => stepped_cell(cells, ray, reach, rules.crossing, none),
     }
 }
 
 /// The answer by `allowed`: of one way to decide as [`nearest_cell_in`], else the one of its rank.
-pub(crate) fn nearest_cell_by<O: Members>(world: &Binned, ray: &Ray, tmax: f32, allowed: &Allowed, none: O) -> Option<Hit<O>> {
-    let cells = &world.touchable(ray, tmax)[..];
+pub(crate) fn nearest_cell_by<O: Members>(world: &Binned, ray: &Ray, reach: Reach, allowed: &Allowed, none: O) -> Option<Hit<O>> {
+    let cells = &world.touchable(ray, reach)[..];
     let mut answers = vec![];
     for &rules in &allowed.rules {
         if allowed.tied && rules.contact == Contact::Touch {
             let mut near = vec![];
-            touched(cells, ray, tmax, rules, none).for_each(|h| tied(&mut near, h));
+            touched(cells, ray, reach, rules, none).for_each(|h| tied(&mut near, h));
             allow_all(&mut answers, &near);
         } else {
-            allow(&mut answers, nearest_cell_in(cells, ray, tmax, rules, none));
+            allow(&mut answers, nearest_cell_in(cells, ray, reach, rules, none));
         }
     }
     ranked(&answers, allowed.rank).flatten()
@@ -1831,8 +1838,8 @@ pub(crate) fn nearest_cell_by<O: Members>(world: &Binned, ray: &Ray, tmax: f32, 
 /// The cells of `cells` the ray touches as closed boxes, each tested: what [`Binned`] finds
 /// through its bins.
 #[cfg(test)]
-fn touchable(cells: &[Cell], ray: &Ray, tmax: f32) -> Vec<Cell> {
-    cells.iter().copied().filter(|&c| touch(c, ray, tmax, CLOSED, Plain::NONE).is_some()).collect()
+fn touchable(cells: &[Cell], ray: &Ray, reach: Reach) -> Vec<Cell> {
+    cells.iter().copied().filter(|&c| touch(c, ray, reach, CLOSED, Plain::NONE).is_some()).collect()
 }
 
 /// Every cell closed ([`Contact::Touch`], [`Tie::First`]).
@@ -1896,14 +1903,14 @@ impl Binned {
     /// to decide meets only these, so each looks at them alone. A box holds its cells' boxes and
     /// is met by the same arithmetic (rounding keeps the order of what it rounds), so a ray
     /// touching a cell meets every box around it.
-    fn touchable(&self, ray: &Ray, tmax: f32) -> Vec<Cell> {
+    fn touchable(&self, ray: &Ray, reach: Reach) -> Vec<Cell> {
         let (mut seen, mut open) = (vec![], vec![]);
         if !self.cells.is_empty() {
             open.push(0);
         }
         while let Some(b) = open.pop() {
             let bin: &Bin = &self.bins[b];
-            if !meets(bin.lo, bin.hi, ray, tmax) {
+            if !meets(bin.lo, bin.hi, ray, reach) {
                 continue;
             }
             match bin.halves {
@@ -1913,14 +1920,14 @@ impl Binned {
         }
         seen.sort_unstable();
         let cells = seen.into_iter().map(|i| self.cells[i as usize]);
-        cells.filter(|&c| touch(c, ray, tmax, CLOSED, Plain::NONE).is_some()).collect()
+        cells.filter(|&c| touch(c, ray, reach, CLOSED, Plain::NONE).is_some()).collect()
     }
 }
 
-/// Whether the ray meets the closed box from `lo` to `hi` within `tmax`: [`touch`] of
+/// Whether the ray meets the closed box from `lo` to `hi` within `reach`: [`touch`] of
 /// [`CLOSED`] over a box of any size, step for step.
-fn meets(lo: [f32; 3], hi: [f32; 3], ray: &Ray, tmax: f32) -> bool {
-    let (mut t0, mut t1) = (0.0f32, tmax);
+fn meets(lo: [f32; 3], hi: [f32; 3], ray: &Ray, reach: Reach) -> bool {
+    let (mut t0, mut t1) = (reach.from, reach.to);
     for a in CLOSED.crossing {
         let (o, d) = (ray.origin[a], ray.dir[a]);
         if d == 0.0 {
@@ -2036,9 +2043,9 @@ pub(crate) fn ranked<A: Copy>(answers: &[A], rank: usize) -> Option<A> {
 }
 
 /// The nearest of `cells` as closed boxes ([`Contact::Touch`]).
-fn touched_cell<O: Members>(cells: &[Cell], ray: &Ray, tmax: f32, rules: Rules, none: O) -> Option<Hit<O>> {
+fn touched_cell<O: Members>(cells: &[Cell], ray: &Ray, reach: Reach, rules: Rules, none: O) -> Option<Hit<O>> {
     let mut best: Option<Hit<O>> = None;
-    for h in touched(cells, ray, tmax, rules, none) {
+    for h in touched(cells, ray, reach, rules, none) {
         let later = |b: Hit<O>| b.t < h.t || (b.t == h.t && (rules.tie == Tie::Held || b.cell < h.cell));
         if !best.is_some_and(later) {
             best = Some(h);
@@ -2048,13 +2055,13 @@ fn touched_cell<O: Members>(cells: &[Cell], ray: &Ray, tmax: f32, rules: Rules, 
 }
 
 /// Each of `cells` met as a closed box ([`Contact::Touch`]), in the order listed.
-fn touched<O: Members>(cells: &[Cell], ray: &Ray, tmax: f32, rules: Rules, none: O) -> impl Iterator<Item = Hit<O>> {
-    cells.iter().filter_map(move |&c| touch(c, ray, tmax, rules, none))
+fn touched<O: Members>(cells: &[Cell], ray: &Ray, reach: Reach, rules: Rules, none: O) -> impl Iterator<Item = Hit<O>> {
+    cells.iter().filter_map(move |&c| touch(c, ray, reach, rules, none))
 }
 
 /// The cell `(cell, material)` met as a closed box ([`Contact::Touch`]), if it is.
-fn touch<O: Members>((cell, material): Cell, ray: &Ray, tmax: f32, rules: Rules, none: O) -> Option<Hit<O>> {
-    let (mut t0, mut t1, mut axis) = (0.0f32, tmax, None);
+fn touch<O: Members>((cell, material): Cell, ray: &Ray, reach: Reach, rules: Rules, none: O) -> Option<Hit<O>> {
+    let (mut t0, mut t1, mut axis) = (reach.from, reach.to, None);
     for a in rules.crossing {
         let (o, d, lo) = (ray.origin[a], ray.dir[a], cell[a] as f32);
         if d == 0.0 {
@@ -2075,33 +2082,35 @@ fn touch<O: Members>((cell, material): Cell, ray: &Ray, tmax: f32, rules: Rules,
 
 /// The first cell of `cells` a walk stepping face by face visits ([`Contact::Step`]), faces met
 /// at once crossed in the order `crossing`, each cell tested on its own: the distances at which
-/// the ray enters and leaves each axis's slab of it.
-fn stepped_cell<O: Members>(cells: &[([i32; 3], u16)], ray: &Ray, tmax: f32, crossing: [usize; 3], none: O) -> Option<Hit<O>> {
+/// the ray enters and leaves each axis's slab of it. A slab holds the ray's start by them as
+/// `[lo, lo + 1)` holds a point: a face met just where it is asked from is behind it going up, ahead
+/// going down.
+fn stepped_cell<O: Members>(cells: &[([i32; 3], u16)], ray: &Ray, reach: Reach, crossing: [usize; 3], none: O) -> Option<Hit<O>> {
     // The best so far, ordered by (t in, t out, axes entered at t in).
     let mut best: Option<(Hit<O>, f32, usize)> = None;
     'cells: for &(cell, material) in cells {
         let (mut entry, mut exit) = ([None; 3], [f32::INFINITY; 3]);
         for a in 0..3 {
             let (o, d, lo) = (ray.origin[a], ray.dir[a], cell[a] as f32);
-            let inside = o >= lo && o < lo + 1.0;
             if d == 0.0 {
-                if !inside {
+                if o < lo || o >= lo + 1.0 {
                     continue 'cells;
                 }
                 continue;
             }
             let (enter, leave) = if d > 0.0 { ((lo - o) / d, (lo + 1.0 - o) / d) } else { ((lo + 1.0 - o) / d, (lo - o) / d) };
-            if !inside {
-                if enter < 0.0 {
-                    continue 'cells;
-                }
+            let from = reach.from;
+            if leave < from || (leave == from && d > 0.0) {
+                continue 'cells;
+            }
+            if enter > from || (enter == from && d < 0.0) {
                 entry[a] = Some(enter);
             }
             exit[a] = leave;
         }
-        let t_in = entry.iter().flatten().fold(0.0f32, |m, &e| m.max(e));
+        let t_in = entry.iter().flatten().fold(reach.from, |m, &e| m.max(e));
         let t_out = exit.iter().fold(f32::INFINITY, |m, &e| m.min(e));
-        if t_in > tmax || t_in > t_out {
+        if t_in > reach.to || t_in > t_out {
             continue;
         }
         // As places in the order of crossing.
@@ -2123,15 +2132,16 @@ fn stepped_cell<O: Members>(cells: &[([i32; 3], u16)], ray: &Ray, tmax: f32, cro
     best.map(|(h, ..)| h)
 }
 
-/// For known answers: rays asked with their `tmax` and the hit expected of each (`None`: none),
-/// its orientation too (known answers are run on whole values).
-pub fn answers(asked: Vec<(Ray, f32, Option<Hit<Full>>)>) -> mr_core::known::Expect {
+/// For known answers: rays asked within their reach (a number: up to it) and the hit expected of
+/// each (`None`: none), its orientation too (known answers are run on whole values).
+pub fn answers<R: Into<Reach> + Copy + Send + Sync + 'static>(asked: Vec<(Ray, R, Option<Hit<Full>>)>) -> mr_core::known::Expect {
     mr_core::known::Expect::asked(move |q: &Value| {
         asked
             .iter()
-            .filter_map(|(ray, tmax, want)| {
-                let got: Option<Hit<Full>> = q.cast(ray, *tmax);
-                (got != *want).then(|| format!("{ray:?} up to {tmax}: {got:?}, expected {want:?}"))
+            .filter_map(|(ray, reach, want)| {
+                let reach: Reach = (*reach).into();
+                let got: Option<Hit<Full>> = q.cast(ray, reach);
+                (got != *want).then(|| format!("{ray:?} within {reach:?}: {got:?}, expected {want:?}"))
             })
             .collect()
     })
@@ -2185,7 +2195,7 @@ pub(crate) fn hits_what_the_references_stepping_hits(walks: [Caster; 2]) {
         let dir = [0; 3].map(|_| snap(random() * 2.0 - 1.0));
         let ray = Ray { origin, dir };
         let rules = Rules { contact: Contact::Step, ..Rules::default() };
-        let want = nearest_cell_in(&cells, &ray, 1000.0, rules, Full::NONE);
+        let want = nearest_cell_in(&cells, &ray, Reach::to(1000.0), rules, Full::NONE);
         let bits = |h: Option<Hit<Full>>| h.map(|h| (h.t.to_bits(), h.cell, h.part::<Orientation>().map(f32::to_bits)));
         for walk in walks {
             let got = walk(&cells, &ray);
@@ -2206,8 +2216,8 @@ pub(crate) mod worked {
     /// The cells of a world (at most one run of cells over any (x, z)) and the rays asked of it.
     type World = (Vec<Cell>, Vec<Asked>);
 
-    /// A ray, its `tmax` and the hit expected.
-    type Asked = (Ray, f32, Option<Hit<Full>>);
+    /// A ray, the reach it is asked within and the hit expected.
+    type Asked = (Ray, Reach, Option<Hit<Full>>);
 
     const X: usize = 0;
     const Y: usize = 1;
@@ -2224,6 +2234,7 @@ pub(crate) mod worked {
             _ => panic!("no answers for contact {contact}"),
         };
         let one = |cell: [i32; 3], asked| (vec![(cell, 1)], asked);
+        let far = Reach::to(100.0);
         match (case, mode) {
             ("contact", "touch" | "step") => {
                 // From (1, 0.5, 0.5), on the face x = 1 of the cell at 0: closed, the cell holds the
@@ -2236,23 +2247,53 @@ pub(crate) mod worked {
                 let start = one(
                     [0; 3],
                     vec![
-                        (ray(on, [1.0, 0.0, 0.0]), 100.0, ahead),
-                        (ray(on, [-1.0, 0.0, 0.0]), 100.0, back),
-                        (ray([-2.0, 0.5, 0.5], [1.0, 0.0, 0.0]), 100.0, hit(2.0, [0; 3], [-1, 0, 0])),
+                        (ray(on, [1.0, 0.0, 0.0]), far, ahead),
+                        (ray(on, [-1.0, 0.0, 0.0]), far, back),
+                        (ray([-2.0, 0.5, 0.5], [1.0, 0.0, 0.0]), far, hit(2.0, [0; 3], [-1, 0, 0])),
                     ],
                 );
+                // The cell at 0 along x from -2 and back from 3, its faces at t = 2 and 3 both
+                // ways, asked from before it, from its near face, from within, from its far face
+                // and from past it. On a face each answers as from the origin there: closed, the
+                // ray is within; half-open, going up it is past the face, going down not yet.
+                let (up, down) = (ray([-2.0, 0.5, 0.5], [1.0, 0.0, 0.0]), ray([3.0, 0.5, 0.5], [-1.0, 0.0, 0.0]));
+                let within = |t| hit(t, [0; 3], [0; 3]);
+                let asked = |ray: Ray, from, want| (ray, Reach { from, ..far }, want);
+                let begun = one(
+                    [0; 3],
+                    vec![
+                        asked(up, 1.5, hit(2.0, [0; 3], [-1, 0, 0])),
+                        asked(up, 2.0, within(2.0)),
+                        asked(up, 2.5, within(2.5)),
+                        asked(up, 3.0, if step { None } else { within(3.0) }),
+                        asked(up, 3.5, None),
+                        asked(down, 1.5, hit(2.0, [0; 3], [1, 0, 0])),
+                        asked(down, 2.0, if step { hit(2.0, [0; 3], [1, 0, 0]) } else { within(2.0) }),
+                        asked(down, 2.5, within(2.5)),
+                        asked(down, 3.0, within(3.0)),
+                        asked(down, 3.5, None),
+                    ],
+                );
+                // Asked from t = 2 + 6/4096, where x is 1 - 1/4096 and y 1 - 2^-26, which no f32
+                // holds: the point there rounds to y = 1, in the cell above. The ray itself crosses
+                // x = 1 at t = 2 + 7/4096 and y = 1 only at 2 + 8/4096, so it never touches that
+                // cell.
+                let aslant = ray([-1.0 - 7.0 / 4096.0, 1.0 - 1025.0 / 16777216.0, -1.0 - 2.0 / 4096.0], [1.0, 1.0 / 32768.0, 1.0]);
+                let past_an_edge = asked(aslant, 2.0 + 6.0 / 4096.0, hit(2.0 + 7.0 / 4096.0, [1, 0, 1], [-1, 0, 0]));
                 // From the middle of (0, 0, 0) along (1, 1, 0), through the edge x = y = 1 at t = 0.5,
                 // x before y. Closed, the cells across x, across y and across both are each touched
                 // there (the last by the axis crossed first, x). Stepping goes across x, then across
                 // y: the cell across y alone is never in, the one across both entered by y.
-                let edge = |want| vec![(ray([0.5; 3], [1.0, 1.0, 0.0]), 100.0, want)];
+                let edge = |want| vec![(ray([0.5; 3], [1.0, 1.0, 0.0]), far, want)];
                 vec![
                     start,
+                    begun,
+                    (vec![([1, 0, 1], 1), ([0, 1, 1], 1)], vec![past_an_edge]),
                     one([1, 0, 0], edge(hit(0.5, [1, 0, 0], [-1, 0, 0]))),
                     one([0, 1, 0], edge(if step { None } else { hit(0.5, [0, 1, 0], [0, -1, 0]) })),
                     one([1, 1, 0], edge(hit(0.5, [1, 1, 0], if step { [0, -1, 0] } else { [-1, 0, 0] }))),
-                    // Too far at tmax 0.25, met at tmax 0.5 itself.
-                    one([1, 0, 0], vec![(ray([0.5; 3], [1.0, 1.0, 0.0]), 0.25, None), (ray([0.5; 3], [1.0, 1.0, 0.0]), 0.5, hit(0.5, [1, 0, 0], [-1, 0, 0]))]),
+                    // Too far up to 0.25, met up to 0.5 itself.
+                    one([1, 0, 0], vec![(ray([0.5; 3], [1.0, 1.0, 0.0]), Reach::to(0.25), None), (ray([0.5; 3], [1.0, 1.0, 0.0]), Reach::to(0.5), hit(0.5, [1, 0, 0], [-1, 0, 0]))]),
                 ]
             }
             ("crossing", _) => {
@@ -2273,7 +2314,7 @@ pub(crate) mod worked {
                 // touched, each entered by the first of the axes it lies across.
                 let across = |axes: &[usize]| [X, Y, Z].map(|a| axes.contains(&a) as i32);
                 let by = |a: usize| [X, Y, Z].map(|b| -((a == b) as i8));
-                let corner = |cell, want| one(cell, vec![(ray([0.5; 3], [1.0; 3]), 100.0, want)]);
+                let corner = |cell, want| one(cell, vec![(ray([0.5; 3], [1.0; 3]), far, want)]);
                 let mut worlds = vec![];
                 for axes in [&[X][..], &[Y], &[Z], &[X, Y], &[X, Z], &[Y, Z], &[X, Y, Z]] {
                     let cell = across(axes);
@@ -2286,7 +2327,7 @@ pub(crate) mod worked {
                     worlds.push(corner(cell, want));
                 }
                 // One face alone: nothing is met at once.
-                worlds.push(one([2, 0, 0], vec![(ray([0.5; 3], [1.0, 0.0, 0.0]), 100.0, hit(1.5, [2, 0, 0], [-1, 0, 0]))]));
+                worlds.push(one([2, 0, 0], vec![(ray([0.5; 3], [1.0, 0.0, 0.0]), far, hit(1.5, [2, 0, 0], [-1, 0, 0]))]));
                 worlds
             }
             ("tie", "held" | "first") => {
@@ -2298,10 +2339,10 @@ pub(crate) mod worked {
                 let up = |cell, material| Some(axis_hit(2.0, cell, [0, 1, 0], material));
                 let first = mode == "first" && !step;
                 vec![
-                    (vec![([0, 0, 1], 1), ([1, 0, 1], 2)], vec![(down, 100.0, if first { up([0, 0, 1], 1) } else { up([1, 0, 1], 2) })]),
-                    (vec![([1, 0, 0], 2), ([0, 0, 1], 1)], vec![(down, 100.0, if first { up([0, 0, 1], 1) } else { None })]),
+                    (vec![([0, 0, 1], 1), ([1, 0, 1], 2)], vec![(down, far, if first { up([0, 0, 1], 1) } else { up([1, 0, 1], 2) })]),
+                    (vec![([1, 0, 0], 2), ([0, 0, 1], 1)], vec![(down, far, if first { up([0, 0, 1], 1) } else { None })]),
                     // Off the planes one cell is met alone.
-                    (vec![([0, 0, 1], 1), ([1, 0, 1], 2)], vec![(ray([0.5, 3.0, 1.5], [0.0, -1.0, 0.0]), 100.0, up([0, 0, 1], 1))]),
+                    (vec![([0, 0, 1], 1), ([1, 0, 1], 2)], vec![(ray([0.5, 3.0, 1.5], [0.0, -1.0, 0.0]), far, up([0, 0, 1], 1))]),
                 ]
             }
             _ => panic!("no answers for {case} {mode}"),
@@ -2409,7 +2450,7 @@ mod tests {
 
     fn cast(cells: &[[i32; 3]], origin: [f32; 3], dir: [f32; 3], contact: Contact) -> Option<([i32; 3], f32, [i8; 3])> {
         let cells: Vec<([i32; 3], u16)> = cells.iter().map(|&c| (c, 1)).collect();
-        nearest_cell_in(&cells, &Ray { origin, dir }, 1000.0, Rules { contact, ..Rules::default() }, Full::NONE).map(|h| (h.cell, h.t, h.part::<Orientation>().map(|c| c as i8)))
+        nearest_cell_in(&cells, &Ray { origin, dir }, Reach::to(1000.0), Rules { contact, ..Rules::default() }, Full::NONE).map(|h| (h.cell, h.t, h.part::<Orientation>().map(|c| c as i8)))
     }
 
     /// A hit's exit, as the type gives it ([`Hit::followed`]), is where the ray leaves the
@@ -2423,7 +2464,7 @@ mod tests {
             let rules = Rules { contact, ..Rules::default() };
             let near = |origin| {
                 let ray = Ray { origin, dir };
-                nearest_cell_in(&cells, &ray, 1000.0, rules, Full::NONE).map(|h| h.followed(&ray, bit(EXIT)))
+                nearest_cell_in(&cells, &ray, Reach::to(1000.0), rules, Full::NONE).map(|h| h.followed(&ray, bit(EXIT)))
             };
             let first = near([0.0, 0.5, 0.5]).expect("met");
             assert_eq!((first.cell, first.t, first.part::<Exit>()), ([2, 0, 0], 2.0, 3.0), "{contact:?}");
@@ -2466,15 +2507,16 @@ mod tests {
                     0 => [0; 3].map(|_| next(1000) as f32 / 500.0 - 1.0),
                     _ => [0; 3].map(|_| next(5) as f32 / 2.0 - 1.0),
                 };
-                let (ray, tmax) = (Ray { origin, dir }, [1000.0, 2.0, 0.5][next(3) as usize]);
-                let near = touchable(&cells, &ray, tmax);
-                assert_eq!(binned.touchable(&ray, tmax), near, "{ray:?} up to {tmax} in {cells:?}");
+                let to = [1000.0, 2.0, 0.5][next(3) as usize];
+                let (ray, reach) = (Ray { origin, dir }, Reach { from: [0.0, 0.0, 0.25, 0.5][next(4) as usize], to });
+                let near = touchable(&cells, &ray, reach);
+                assert_eq!(binned.touchable(&ray, reach), near, "{ray:?} within {reach:?} in {cells:?}");
                 for &rules in &ways {
-                    let said = || format!("{ray:?} up to {tmax} by {rules:?} in {cells:?}");
-                    let all = nearest_cell_in(&cells, &ray, tmax, rules, Full::NONE);
-                    assert_eq!(bits(all), bits(nearest_cell_in(&near, &ray, tmax, rules, Full::NONE)), "{}", said());
+                    let said = || format!("{ray:?} within {reach:?} by {rules:?} in {cells:?}");
+                    let all = nearest_cell_in(&cells, &ray, reach, rules, Full::NONE);
+                    assert_eq!(bits(all), bits(nearest_cell_in(&near, &ray, reach, rules, Full::NONE)), "{}", said());
                     let touched = |c: &[Cell]| {
-                        touched(c, &ray, tmax, rules, Full::NONE).map(|h| bits(Some(h))).collect::<Vec<_>>()
+                        touched(c, &ray, reach, rules, Full::NONE).map(|h| bits(Some(h))).collect::<Vec<_>>()
                     };
                     assert_eq!(touched(&cells), touched(&near), "{}", said());
                     if all.is_some() { met += 1 } else { missed += 1 }
@@ -2535,7 +2577,7 @@ mod tests {
         let ray = Ray { origin: [0.5, 0.5, 0.5], dir: [1.0, 1.0, 0.0] };
         let cast = |cell, contact| {
             let rules = Rules { contact, crossing: [1, 0, 2], ..Rules::default() };
-            nearest_cell_in(&[(cell, 1)], &ray, 1000.0, rules, Full::NONE)
+            nearest_cell_in(&[(cell, 1)], &ray, Reach::to(1000.0), rules, Full::NONE)
         };
         assert_eq!(cast([1, 0, 0], Contact::Step), None);
         assert_eq!(cast([0, 1, 0], Contact::Step), Some(axis_hit(0.5, [0, 1, 0], [0, -1, 0], 1)));
@@ -2550,7 +2592,7 @@ mod tests {
     #[test]
     fn a_ray_in_the_plane_of_a_shared_face() {
         let ray = Ray { origin: [1.0, 3.0, 1.0], dir: [0.0, -1.0, 0.0] };
-        let cast = |cells: &[([i32; 3], u16)], tie| nearest_cell_in(cells, &ray, 1000.0, Rules { tie, ..Rules::default() }, Full::NONE);
+        let cast = |cells: &[([i32; 3], u16)], tie| nearest_cell_in(cells, &ray, Reach::to(1000.0), Rules { tie, ..Rules::default() }, Full::NONE);
         let cells = [([1, 0, 0], 2), ([0, 0, 1], 1)];
         assert_eq!(cast(&cells, Tie::Held), None);
         assert_eq!(cast(&cells, Tie::First), Some(axis_hit(2.0, [0, 0, 1], [0, 1, 0], 1)));
@@ -2569,7 +2611,7 @@ mod tests {
         let cells = [([1, 0, 0], 3), ([0, 0, 1], 1), ([1, 0, 1], 2)];
         let up = |cell, material| Some(axis_hit(2.0, cell, [0, 1, 0], material));
         let rules = [Tie::Held, Tie::First].map(|tie| Rules { tie, ..Rules::default() }).to_vec();
-        let by = |cells: &[Cell], rank| nearest_cell_by(&cells.to_vec().into(), &ray, 1000.0, &Allowed { rules: rules.clone(), tied: true, rank }, Full::NONE);
+        let by = |cells: &[Cell], rank| nearest_cell_by(&cells.to_vec().into(), &ray, Reach::to(1000.0), &Allowed { rules: rules.clone(), tied: true, rank }, Full::NONE);
         let three = [up([1, 0, 1], 2), up([1, 0, 0], 3), up([0, 0, 1], 1), up([0, 0, 1], 1)];
         assert_eq!([0, 1, 2, 3].map(|rank| by(&cells, rank)), three);
         assert_eq!([0, 1, 2].map(|rank| by(&cells[..2], rank)), [None, up([1, 0, 0], 3), up([0, 0, 1], 1)]);

@@ -7,7 +7,7 @@
 //! taken, so what stands farther than that many steps is missed, however long the ray. It scores below 100 %
 //! against the references, by the cells it misses; a step far below the cells' size scores nearer to it.
 use crate::edges::{
-    ray_query::{self, Finds, Hit, Members},
+    ray_query::{self, Finds, Hit, Members, Reach},
     voxel_volume::{self, VoxelVolume, stepping},
 };
 use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Ray, Read, Write};
@@ -22,12 +22,12 @@ const MOST: u32 = 1 << 14;
 pub struct March<V>(V, ([i32; 3], [i32; 3]), f32);
 
 impl<V: VoxelVolume> Finds for March<V> {
-    fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
+    fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
         let (lo, hi) = self.1;
         if (0..3).any(|a| hi[a] <= lo[a]) {
             return None;
         }
-        let (t_in, t_out, axis) = stepping::enter(ray, lo.map(|v| v as f32), hi.map(|v| v as f32), tmax)?;
+        let (t_in, t_out, axis) = stepping::enter(ray, lo.map(|v| v as f32), hi.map(|v| v as f32), reach)?;
         let (o, d) = (ray.origin, ray.dir);
         let step = self.2.max(LEAST);
         let samples = (((t_out - t_in) / step) as u32).min(MOST);
@@ -60,11 +60,11 @@ impl<V: VoxelVolume> Finds for March<V> {
 
 /// The same march in WGSL.
 const WGSL: &str = "
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     var miss: $type.query;
     let lo = $volume.bounds_min();
     let hi = $volume.bounds_max();
-    let e = volume_enter(ray, lo, hi, tmax);
+    let e = volume_enter(ray, lo, hi, tmin, tmax);
     if (!e.inside) { return miss; }
     let o = ray.origin;
     let d = ray.dir;

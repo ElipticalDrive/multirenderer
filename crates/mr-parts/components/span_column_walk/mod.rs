@@ -7,7 +7,7 @@
 //! 4 and 2 cells along it, jumping over the empty ones; else its plain code is built, which asks
 //! the cells one by one. The cell hit, its distance and its face are those of a walk stepping
 //! face by face. Where its volume offers a cursor, the walk keeps it from one lookup to the next.
-use crate::edges::{ray_query::{Hit, Members}, voxel_volume::{VoxelVolume, stepping::Dda}};
+use crate::edges::{ray_query::{Hit, Members, Reach}, voxel_volume::{VoxelVolume, stepping::Dda}};
 use crate::nodes::volume_query::walks::{self, Stepping, Walk};
 use mr_core::{Choices, Component, Cursor, Ray};
 
@@ -20,11 +20,11 @@ impl Stepping for Steps {
     fn find<V: VoxelVolume, C: Choices, O: Members>(
         walk: &Walk<V, Self, C>,
         ray: &Ray,
-        tmax: f32,
+        reach: Reach,
         none: O,
     ) -> Option<Hit<O>> {
         let (lo, hi) = walk.bounds;
-        let w = Dda::enter(ray, lo, hi, tmax)?;
+        let w = Dda::enter(ray, lo, hi, reach)?;
         let (t, t_out, mut cell, axis) = (w.t, w.t_out, w.cell, w.axis);
         let (step, face) = (w.step, |a: usize, f: i32| w.face(a, f));
         // The distance and the axis the ray entered the column across.
@@ -104,11 +104,11 @@ impl Stepping for Steps {
 
 /// The same walk in WGSL.
 const WGSL: &str = "
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     var miss: $type.query;
     let lo = $volume.bounds_min();
     let hi = $volume.bounds_max();
-    let w = volume_dda_enter(ray, lo, hi, tmax);
+    let w = volume_dda_enter(ray, lo, hi, tmin, tmax);
     if (!w.inside) { return miss; }
     let o = ray.origin;
     let d = ray.dir;
@@ -229,8 +229,8 @@ mod tests {
             Arc::new(voxel_volume::Given { bounds: ([-1; 3], [5; 3]), cells: cells.to_vec() })
         };
         ray_query::hits_what_the_references_stepping_hits([
-            &|cells, ray| Walk::over(of(cells), Steps, Off(Off(No))).cast(ray, 1000.0),
-            &|cells, ray| Walk::over(of(cells), Steps, On(Off(No))).cast(ray, 1000.0),
+            &|cells, ray| Walk::over(of(cells), Steps, Off(Off(No))).cast(ray, Reach::to(1000.0)),
+            &|cells, ray| Walk::over(of(cells), Steps, On(Off(No))).cast(ray, Reach::to(1000.0)),
         ]);
     }
 }

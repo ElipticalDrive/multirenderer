@@ -22,12 +22,13 @@ const WGSL: &str = "
 @group(0) @binding($bind.1) var<storage, read_write> $self.blocks: array<vec4<i32>>;
 @group(0) @binding($boxes.0) var $self.scene: acceleration_structure;
 
-// Where the ray meets block k within [0, tmax] (ray_query_block_meet on the block's cell and extent).
-fn $self.enter(k: u32, o: vec3<f32>, d: vec3<f32>, tmax: f32, cell: ptr<function, vec3<i32>>) -> vec2<f32> {
-    return ray_query_block_meet($self.blocks[2u * k].xyz, $self.blocks[2u * k + 1u].xyz, o, d, tmax, cell);
+// Where the ray meets block k within [tmin, tmax] (ray_query_block_meet on the block's cell and
+// extent).
+fn $self.enter(k: u32, o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32, cell: ptr<function, vec3<i32>>) -> vec2<f32> {
+    return ray_query_block_meet($self.blocks[2u * k].xyz, $self.blocks[2u * k + 1u].xyz, o, d, tmin, tmax, cell);
 }
 
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     var miss: $type.query;
     var q: ray_query;
     // The nearest met so far: block, t, axis, cell.
@@ -36,14 +37,14 @@ fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
     var baxis = -1;
     var bcell = vec3<i32>(0);
     // The device finds the boxes by distances of its own rounding, and may leave out one met at
-    // exactly the end; which are within tmax is decided here.
-    rayQueryInitialize(&q, $self.scene, RayDesc(0u, 0xFFu, 0.0, ray_query_past(tmax), ray.origin, ray.dir));
+    // exactly an end; which are within tmin and tmax is decided here.
+    rayQueryInitialize(&q, $self.scene, RayDesc(0u, 0xFFu, ray_query_short(tmin), ray_query_past(tmax), ray.origin, ray.dir));
     while (rayQueryProceed(&q)) {
         let c = rayQueryGetCandidateIntersection(&q);
         if (c.kind == RAY_QUERY_INTERSECTION_AABB) {
             let k = c.primitive_index;
             var cell = vec3<i32>(0);
-            let e = $self.enter(k, ray.origin, ray.dir, tmax, &cell);
+            let e = $self.enter(k, ray.origin, ray.dir, tmin, tmax, &cell);
             if (e.x >= 0.0 && (best < 0 || e.x < bt || (e.x == bt && ray_query_before(cell, bcell)))) {
                 best = i32(k);
                 bt = e.x;

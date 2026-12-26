@@ -15,7 +15,7 @@ use crate::edges::{
     camera::{self, Camera, Cast},
     camera_data,
     field,
-    ray_query::{self, Finds, Hit, Members, laid},
+    ray_query::{self, Finds, Hit, Members, Reach, laid},
 };
 use crate::through::Through;
 use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, KnobDecl, Out, Read, Samplings, Vec3, Write};
@@ -109,7 +109,7 @@ pub fn hits<I: Members, O: Members, C: Camera + ?Sized, Q: Finds + ?Sized>(
     let moved = camera(node, cam);
     // Its footprint asked of the camera only where the hits hold it.
     let ray = if gives.holds::<ray_query::Footprint>() { moved.ray(px, extent) } else { moved.fine(px, extent) };
-    ray_query::cast_placed(query, &ray, node.tmax, (asks, gives))
+    ray_query::cast_placed(query, &ray, Reach::to(node.tmax), (asks, gives))
 }
 ray_query::holdings!(hits<C: Camera, Q: Finds>(node: &Node, px: [u32; 2], extent: [u32; 2],
     cam: &C, query: &Q) -> Hit<O>; sets);
@@ -190,7 +190,7 @@ mod tests {
     struct Echo;
 
     impl RayQuery<Full> for Echo {
-        fn cast(&self, ray: &Ray, _: f32) -> Option<Hit<Full>> {
+        fn cast(&self, ray: &Ray, _: Reach) -> Option<Hit<Full>> {
             let c = ray.dir.map(|d| d.to_bits() as i32);
             Some(ray_query::axis_hit(1.0, c, [0, 0, 1], 1))
         }
@@ -212,7 +212,7 @@ mod tests {
                     // The finer grid's ray, the footprint its pixel's.
                     let fine = cam.ray([px[0] * grid + j[0], px[1] * grid + j[1]], [screen[0] * grid, screen[1] * grid]);
                     let want = crate::cone::Cast { cone: cam.ray(px, screen).cone, ..fine };
-                    assert_eq!(got, Echo.cast(&want, 1000.0).expect("a hit").placed(&want));
+                    assert_eq!(got, Echo.cast(&want, Reach::to(1000.0)).expect("a hit").placed(&want));
                     // The camera given is the one cast by: its ray that ray, and the place it
                     // sees a point of it at that pixel.
                     let given = camera(&node, &cam);
@@ -224,7 +224,7 @@ mod tests {
                     assert!((x0..x1).contains(&px[0]) && (y0..y1).contains(&px[1]));
                     if grid == 1 {
                         let ray = cam.ray(px, screen);
-                        assert_eq!(got, Echo.cast(&ray, 1000.0).expect("a hit").placed(&ray));
+                        assert_eq!(got, Echo.cast(&ray, Reach::to(1000.0)).expect("a hit").placed(&ray));
                     }
                 }
             }

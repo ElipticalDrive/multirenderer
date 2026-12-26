@@ -310,7 +310,7 @@ fn syntax_error(resolved: &str) -> Option<String> {
 
 /// Code that a planted mistake breaks, one each.
 const PLANTED: &str = "
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     var miss: $type.query;
     let lo = $volume.bounds_min();
 $if volume.empty

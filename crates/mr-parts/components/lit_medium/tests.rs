@@ -1,5 +1,5 @@
 use super::*;
-use crate::edges::ray_query::{self, Full, Hit, Orientation, Plain, RayQuery};
+use crate::edges::ray_query::{self, Full, Hit, Orientation, Plain, RayQuery, Reach};
 use crate::edges::the_world::lighting::sky::{Lights, direct};
 use crate::edges::the_world::lighting::{lights::Light, media::Medium};
 use crate::edges::the_world::materials;
@@ -11,20 +11,20 @@ const FAR: f32 = 128.0;
 /// How far the light reaches.
 const REACH: f32 = 1000.0;
 
-/// A roof: the plane y = 1 over x from `from` to `to` (every z), met within tmax.
+/// A roof: the plane y = 1 over x from `from` to `to` (every z).
 struct Roof {
     from: f32,
     to: f32,
 }
 
 impl RayQuery<Plain> for Roof {
-    fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<Plain>> {
+    fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Plain>> {
         if ray.dir[1] <= 0.0 {
             return None;
         }
         let t = (1.0 - ray.origin[1]) / ray.dir[1];
         let x = ray.origin[0] + ray.dir[0] * t;
-        (t <= tmax && x >= self.from && x <= self.to).then_some(Hit { material: 1, ..Hit::MISS })
+        (reach.holds(t) && x >= self.from && x <= self.to).then_some(Hit { material: 1, ..Hit::MISS })
     }
 }
 
@@ -53,7 +53,7 @@ fn one_ray<Q: RayQuery<Plain>>(h: &Hit<Full>, ray: &Ray, light: &Light, query: &
     }
     let n = h.part::<Orientation>();
     let c = materials::colour(&LIST, h.material);
-    direct::shade(c, n, h.t, ray, &LIGHTS, &[*light], 0.0, |origin, _, _, dir| if query.cast(&Ray { origin, dir }, REACH).is_none() { [1.0; 3] } else { [0.0; 3] })
+    direct::shade(c, n, h.t, ray, &LIGHTS, &[*light], 0.0, |origin, _, _, dir| if query.cast(&Ray { origin, dir }, Reach::to(REACH)).is_none() { [1.0; 3] } else { [0.0; 3] })
 }
 
 /// The surface as one shadow ray shows it ([`one_ray`]) seen through a medium of `density`, in
@@ -148,7 +148,7 @@ fn within_steps_of_its_sum_in_f64() {
         let got = shade(&h, &ray, density, steps, &light, &roof);
         let c = one_ray(&h, &ray, &light, &roof);
         let length = if h.material == 0 { FAR } else { h.t };
-        let free = |o| roof.cast(&Ray { origin: o, dir: light.at }, REACH).is_none();
+        let free = |o| roof.cast(&Ray { origin: o, dir: light.at }, Reach::to(REACH)).is_none();
         let (d, l, n) = (f64::from(density), f64::from(length), f64::from(steps));
         let left = |i: u32| (-d * l * f64::from(i) / n).exp();
         let lit: f64 = (0..steps).filter(|&i| free(direct::at(&ray, length * ((i as f32 + 0.5) / steps as f32)))).map(|i| left(i) - left(i + 1)).sum();

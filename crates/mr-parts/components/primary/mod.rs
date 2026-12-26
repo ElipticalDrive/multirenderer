@@ -5,7 +5,7 @@ use crate::edges::{
     camera_data,
     camera::{self, Camera},
     field,
-    ray_query::{self, Finds, Hit, Members, laid},
+    ray_query::{self, Finds, Hit, Members, Reach, laid},
 };
 use mr_core::{Extent, Access, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
 
@@ -19,13 +19,13 @@ fn hit<C: Camera + ?Sized, I: Members, O: Members, Q: Finds + ?Sized>(
     tmax: f32,
     sets: (I, O),
 ) -> Hit<O> {
-    ray_query::cast_placed(query, &cam.ray(px, screen), tmax, sets)
+    ray_query::cast_placed(query, &cam.ray(px, screen), Reach::to(tmax), sets)
 }
 
 const WGSL: &str = concat!("
 fn $self.hits(px: vec2<u32>, screen: vec2<u32>) -> $type.hits {
     let ray = $camera.ray(px, screen);
-    let h = $query.cast(ray, f32($knob.view_reach));
+    let h = $query.cast(ray, 0.0, f32($knob.view_reach));
     var out = $as.hits.query(h);
 ", ray_query::placed_wgsl!(), "
     return out;

@@ -12,7 +12,7 @@ use crate::edges::{
     camera::{self, Camera},
     camera_data,
     field,
-    ray_query::{self, Held, Hit, Members, laid},
+    ray_query::{self, Held, Hit, Members, Reach, laid},
     triangles::{self, Triangle, meet},
 };
 use crate::nodes::triangles_hits::pixel_hit_wgsl;
@@ -63,7 +63,7 @@ pub fn hits<I: Members, O: Members, C: Camera + ?Sized>(
     for y in y0..y1 {
         for x in x0..x1 {
             let ray = cam.ray([x, y], screen);
-            let met = meet::meet_prepared(&prepared, ray.origin, ray.dir, node.tmax);
+            let met = meet::meet_prepared(&prepared, ray.origin, ray.dir, Reach::to(node.tmax));
             if let Some((t, facing)) = met {
                 let n = tri.orientation(facing);
                 let cell = ray_query::cell_behind(&ray, t, n, ray_query::BEHIND);

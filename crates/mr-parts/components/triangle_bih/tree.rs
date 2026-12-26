@@ -6,6 +6,7 @@
 //! bounds are widened by a margin far above their rounding (2^-18 of their size, and 2^-18),
 //! so a ray meeting an item is found to pass every plane that bounds it.
 
+use crate::reach::Reach;
 use crate::box_tree::margin;
 use crate::tree_mesh::{Walk, never_empty};
 
@@ -129,12 +130,12 @@ impl Tree {
     }
 
     /// Calls `visit` with the items of every leaf the ray from `o` along `d` passes through
-    /// within the limit `visit` returns (the nearest hit so far), the nearer child first, with
-    /// a stack of (node, entry, exit).
+    /// within `reach`, up to what `visit` returns (the nearest hit so far), the nearer child first,
+    /// with a stack of (node, entry, exit).
     #[inline]
-    pub fn walk(&self, o: [f32; 3], d: [f32; 3], tmax: f32, mut visit: impl FnMut(u32) -> f32) {
+    pub fn walk(&self, o: [f32; 3], d: [f32; 3], reach: Reach, mut visit: impl FnMut(u32) -> f32) {
         // Through the box of all items.
-        let (mut near, mut far) = (0.0f32, tmax * (1.0 + 1.0 / 65536.0) + f32::MIN_POSITIVE);
+        let Reach { from: mut near, to: mut far } = reach.widened();
         for a in 0..3 {
             if d[a] == 0.0 {
                 if o[a] < self.lo[a] || o[a] > self.hi[a] {
@@ -149,14 +150,14 @@ impl Tree {
         if near > far {
             return;
         }
-        let mut limit = tmax;
+        let mut limit = reach.to;
         let mut stack = [(0u32, 0.0f32, 0.0f32); DEPTH + 4];
         stack[0] = (0, near - slack(near), far + slack(far));
         let mut top = 1;
         while top > 0 {
             top -= 1;
-            let (n, tmin, tmax) = stack[top];
-            if tmin > limit + slack(limit) {
+            let (n, enter, leave) = stack[top];
+            if enter > limit + slack(limit) {
                 continue;
             }
             let b = &self.nodes[n as usize];
@@ -168,7 +169,7 @@ impl Tree {
             }
             let a = b.axis as usize;
             // The intervals of the left child and of the right child (empty: entry past exit).
-            let (mut li, mut ri) = ((tmin, tmax), (tmin, tmax));
+            let (mut li, mut ri) = ((enter, leave), (enter, leave));
             let mut left_first = true;
             if d[a] == 0.0 {
                 if o[a] > b.l {
@@ -180,12 +181,12 @@ impl Tree {
             } else {
                 let (tl, tr) = ((b.l - o[a]) / d[a], (b.r - o[a]) / d[a]);
                 if d[a] > 0.0 {
-                    li.1 = tmax.min(tl + slack(tl));
-                    ri.0 = tmin.max(tr - slack(tr));
+                    li.1 = leave.min(tl + slack(tl));
+                    ri.0 = enter.max(tr - slack(tr));
                 } else {
                     left_first = false;
-                    li.0 = tmin.max(tl - slack(tl));
-                    ri.1 = tmax.min(tr + slack(tr));
+                    li.0 = enter.max(tl - slack(tl));
+                    ri.1 = leave.min(tr + slack(tr));
                 }
             }
             let (l, r) = (b.first, b.first + 1);
@@ -201,8 +202,8 @@ impl Tree {
 }
 
 impl Walk for Tree {
-    fn walk(&self, o: [f32; 3], d: [f32; 3], tmax: f32, mut visit: impl FnMut(u32, f32) -> f32) {
-        Tree::walk(self, o, d, tmax, |i| visit(i, f32::INFINITY));
+    fn walk(&self, o: [f32; 3], d: [f32; 3], reach: Reach, mut visit: impl FnMut(u32, f32) -> f32) {
+        Tree::walk(self, o, d, reach, |i| visit(i, f32::INFINITY));
     }
     fn words(&self) -> Vec<Vec<u32>> {
         vec![self.node_words(), never_empty(&self.order)]

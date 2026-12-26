@@ -10,7 +10,7 @@
 //! found by one bit operation (the highest bit in which their offsets differ), the flags of
 //! the levels below it are cleared and the descent resumes from the lowest level still
 //! flagged. Where its volume offers a cursor, the walk keeps it from one lookup to the next.
-use crate::edges::{ray_query::{Hit, Members}, voxel_volume::{VoxelVolume, stepping::Dda}};
+use crate::edges::{ray_query::{Hit, Members, Reach}, voxel_volume::{VoxelVolume, stepping::Dda}};
 use crate::nodes::volume_query::walks::{self, Stepping, Walk};
 use mr_core::{Choices, Component, Cursor, Ray};
 
@@ -36,11 +36,11 @@ impl Stepping for Steps {
     fn find<V: VoxelVolume, C: Choices, O: Members>(
         walk: &Walk<V, Self, C>,
         ray: &Ray,
-        tmax: f32,
+        reach: Reach,
         none: O,
     ) -> Option<Hit<O>> {
         let (lo, hi) = walk.bounds;
-        let mut w = Dda::enter(ray, lo, hi, tmax)?;
+        let mut w = Dda::enter(ray, lo, hi, reach)?;
         // The root's level: the smallest cube from the bounds' lowest cell holding them (a cube
         // of level `l` is `1 << l` cells a side, aligned from there).
         let extent = (0..3).map(|a| hi[a] - lo[a]).max().unwrap_or(1) as u32;
@@ -96,9 +96,9 @@ impl Stepping for Steps {
 const WGSL: &str = concat!(
     crate::edges::voxel_volume::stepping::hit_wgsl!(),
     "
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     var miss: $type.query;
-    var w = volume_dda_enter(ray, $volume.bounds_min(), $volume.bounds_max(), tmax);
+    var w = volume_dda_enter(ray, $volume.bounds_min(), $volume.bounds_max(), tmin, tmax);
     if (!w.inside) { return miss; }
     let lo = w.lo;
     let hi = w.hi;
@@ -215,13 +215,13 @@ mod tests {
         let given = voxel_volume::Given { bounds, cells: cells.to_vec() };
         let plain = Walk::over(voxel_volume::Given { bounds, cells: cells.to_vec() }, Steps, Off(Off(No)));
         let skipping = Walk::over(Exact(given), Steps, On(Off(No)));
-        [plain.cast(ray, 1000.0), skipping.cast(ray, 1000.0)]
+        [plain.cast(ray, Reach::to(1000.0)), skipping.cast(ray, Reach::to(1000.0))]
     }
 
     fn cast(origin: [f32; 3], dir: [f32; 3]) -> Option<Hit<Full>> {
         let cells = CELLS.map(|c| (c, 1)).to_vec();
         let ray = Ray { origin, dir };
-        let want = nearest_cell_in(&cells, &ray, 1000.0, Rules { contact: Contact::Step, ..Rules::default() }, Full::NONE);
+        let want = nearest_cell_in(&cells, &ray, Reach::to(1000.0), Rules { contact: Contact::Step, ..Rules::default() }, Full::NONE);
         let [plain, skipping] = walks(([0; 3], [2; 3]), &cells, &ray);
         assert_eq!(bits(plain), bits(want), "{ray:?}");
         assert_eq!(bits(skipping), bits(want), "{ray:?}, skipping");
@@ -251,7 +251,7 @@ mod tests {
                 bits(plain)
             },
             |(cells, ray)| {
-                bits(nearest_cell_in(cells, ray, 1000.0, Rules { contact: Contact::Step, ..Rules::default() }, Full::NONE))
+                bits(nearest_cell_in(cells, ray, Reach::to(1000.0), Rules { contact: Contact::Step, ..Rules::default() }, Full::NONE))
             },
         );
         let hits = answers.iter().filter(|a| a.is_some()).count();

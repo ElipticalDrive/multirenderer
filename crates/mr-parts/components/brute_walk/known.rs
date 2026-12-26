@@ -33,7 +33,7 @@ fn own() -> Vec<Known> {
     vec![
         // Cells A [0,0,0] (material 1) and B [0,0,3] (material 2) on the z axis at x, y 0..1.
         case(
-            "the nearer of two cells; a miss; beyond tmax",
+            "the nearer of two cells; a miss; beyond the reach",
             Given { bounds: ([0, 0, 0], [1, 1, 4]), cells: vec![([0, 0, 0], 1), ([0, 0, 3], 2)] },
             vec![
                 // From z = -2 along +z: A's face z = 0 at t = 2, before B's z = 3 at t = 5.

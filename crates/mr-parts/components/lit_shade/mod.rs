@@ -136,8 +136,8 @@ pub fn colour<
     let asks = Asks::of(l, ls, cast, share, f.holds::<Coloured>(), openness, arriving);
     let first: &Ray = &cam.ray(px, extent);
     let media = lit_shading::between(stretch, node.media, first, px);
-    lit_shading::through(h, first, node.far, panes.as_ref(), media.as_ref(), |h, ray| {
-        shade(h, ray, px, list, node.faintest, asks.as_ref(), seen)
+    lit_shading::through(h, first, node.far, panes.as_ref(), media.as_ref(), |h| {
+        shade(h, first, px, list, node.faintest, asks.as_ref(), seen)
     })
 }
 materials::seen_holdings!([ray_query::holdings] colour<C: Camera, L: Shares, N: Openness, A: Arriving, M: Stretches, Q: RayQuery<I>>(node: &Node, px: [u32; 2], extent: [u32; 2],
@@ -150,7 +150,7 @@ impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
         lit_shading::run(io, self.features, |px, h, ray, i: &Inputs| {
             let media = i.media(self.media, ray, px);
-            lit_shading::through::<_, Behind, _, _, _>(h, ray, self.far, i.panes(self.layers).as_ref(), media.as_ref(), |h, ray| {
+            lit_shading::through::<_, Behind, _, _, _>(h, ray, self.far, i.panes(self.layers).as_ref(), media.as_ref(), |h| {
                 shade(h, ray, px, i.list, self.faintest, i.asks.as_ref(), i.seen)
             })
         });

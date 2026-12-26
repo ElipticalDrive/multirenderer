@@ -3,6 +3,7 @@
 //! per item, at most 64 along an axis; each item listed in every cell its box, widened by 2^-12
 //! of a cell, overlaps. A ray walks the cells it passes in order (a 3D DDA), each cell's items
 //! given with the distance the ray leaves the cell at.
+use crate::reach::Reach;
 
 /// The most cells along an axis.
 const MOST: u32 = 64;
@@ -72,16 +73,16 @@ impl Grid {
     }
 
     /// Calls `visit(item, leave)` with the items of every cell the ray from `o` along `d`
-    /// passes within `[0, tmax]`, in order, `leave` where it leaves the cell (taken a little
+    /// passes within `reach`, in order, `leave` where it leaves the cell (taken a little
     /// longer, past its rounding); stops after a cell once `visit` returned (the nearest hit so
     /// far) no further than the cell's end.
     #[inline]
-    pub fn walk(&self, o: [f32; 3], d: [f32; 3], tmax: f32, mut visit: impl FnMut(u32, f32) -> f32) {
+    pub fn walk(&self, o: [f32; 3], d: [f32; 3], reach: Reach, mut visit: impl FnMut(u32, f32) -> f32) {
         if self.res[0] == 0 {
             return;
         }
         let hi: [f32; 3] = [0, 1, 2].map(|a| self.lo[a] + self.size[a] * self.res[a] as f32);
-        let (mut near, mut far) = (0.0f32, tmax);
+        let (mut near, mut far) = (reach.widened().from, reach.to);
         for a in 0..3 {
             if d[a] == 0.0 {
                 if o[a] < self.lo[a] || o[a] > hi[a] {

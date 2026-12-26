@@ -138,7 +138,7 @@ pub fn colour<
     let media = lit_shading::between(stretch, node.media, first, px);
     node.on_each_side(h.t, || cam.exact(px, extent), |side| {
         let a = Around { px, list, asks: asks.as_ref(), seen, side };
-        through(h, first, panes.as_ref(), |gone| node.far - gone, |met, i, c| media.as_ref().map_or(c, |m| m.arrives(met, i, c)), |h, ray| node.surface(h, ray, &a))
+        through(h, first, panes.as_ref(), node.far, |met, i, c| media.as_ref().map_or(c, |m| m.arrives(met, i, c)), |h| node.surface(h, first, &a))
     })
 }
 materials::seen_holdings!([ray_query::holdings] colour<C: Camera, L: Shares, N: Openness, A: Arriving, M: Stretches, Q: RayQuery<I>>(node: &Node, px: [u32; 2], extent: [u32; 2],
@@ -154,7 +154,7 @@ impl DynNode for Node {
             let arrives = |met: &[_], i, c| media.as_ref().map_or(c, |m| m.arrives(met, i, c));
             self.on_each_side(h.t, || i.camera.exact(px, i.extent), |side| {
                 let a = Around { px, list: i.list, asks: i.asks.as_ref(), seen: i.seen, side };
-                through::<_, Behind, _, _>(h, ray, i.panes(self.layers).as_ref(), |gone| self.far - gone, arrives, |h, ray| self.surface(h, ray, &a))
+                through::<_, Behind, _, _>(h, ray, i.panes(self.layers).as_ref(), self.far, arrives, |h| self.surface(h, ray, &a))
             })
         });
     }

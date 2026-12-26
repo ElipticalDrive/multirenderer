@@ -72,14 +72,14 @@ pub fn sampled<I: Set, Q: RayQuery<I> + ?Sized, J: Set, B: RayQuery<J> + ?Sized,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::edges::ray_query::{Hit, Plain};
+    use crate::edges::ray_query::{Hit, Plain, Reach};
 
     /// [`super::seen_fraction`] where every surface stops a ray, in one number.
     fn seen_fraction<Q: RayQuery<Plain>>(query: &Q, origin: [f32; 3], light: &Light, far: f32) -> f64 {
         super::seen_fraction::<_, _, _, _, _, 1>(query, None::<&Panes<Q>>, origin, light, far, true, 64)[0]
     }
 
-    /// A roof: the plane y = 1 where x is at least `edge` (every z), met within tmax. Seen from the
+    /// A roof: the plane y = 1 where x is at least `edge` (every z). Seen from the
     /// origin with the light straight up (u = +x, v = -z), it blocks the disc of radius r where its x
     /// is at least edge / r: a straight outline.
     struct Roof {
@@ -87,13 +87,13 @@ mod tests {
     }
 
     impl RayQuery<Plain> for Roof {
-        fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<Plain>> {
+        fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Plain>> {
             if ray.dir[1] <= 0.0 {
                 return None;
             }
             let t = (1.0 - ray.origin[1]) / ray.dir[1];
             let x = ray.origin[0] + ray.dir[0] * t;
-            (t <= tmax && x >= self.edge).then_some(Hit { material: 1, ..Hit::MISS })
+            (reach.holds(t) && x >= self.edge).then_some(Hit { material: 1, ..Hit::MISS })
         }
     }
 
@@ -179,19 +179,19 @@ mod tests {
         assert_eq!(seen_fraction(&Roof { edge: -1.0 }, [0.0; 3], &Light::ambient([1.0; 3], 1.0), FAR), 1.0);
     }
 
-    /// A corner of a roof: the plane y = 1 where x and z are both at least `edge`, met within tmax.
+    /// A corner of a roof: the plane y = 1 where x and z are both at least `edge`.
     struct Corner {
         edge: f32,
     }
 
     impl RayQuery<Plain> for Corner {
-        fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<Plain>> {
+        fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Plain>> {
             if ray.dir[1] <= 0.0 {
                 return None;
             }
             let t = (1.0 - ray.origin[1]) / ray.dir[1];
             let [x, z] = [0, 2].map(|k| ray.origin[k] + ray.dir[k] * t);
-            (t <= tmax && x >= self.edge && z >= self.edge).then_some(Hit { material: 1, ..Hit::MISS })
+            (reach.holds(t) && x >= self.edge && z >= self.edge).then_some(Hit { material: 1, ..Hit::MISS })
         }
     }
 

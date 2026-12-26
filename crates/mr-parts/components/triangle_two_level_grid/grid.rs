@@ -7,6 +7,7 @@
 //! by 2^-12 of a sub-cell, overlaps. A ray walks the top cells it passes in order (a 3D DDA) and
 //! in each the sub-cells, each sub-cell's items given with the distance the ray leaves it at.
 
+use crate::reach::Reach;
 use crate::tree_mesh::{Walk, never_empty};
 
 /// The most top cells along an axis.
@@ -163,16 +164,16 @@ impl Grid {
     }
 
     /// Calls `visit(item, leave)` with the items of every sub-cell the ray from `o` along `d`
-    /// passes within `[0, tmax]`, in order, `leave` where it leaves the sub-cell (taken a little
+    /// passes within `reach`, in order, `leave` where it leaves the sub-cell (taken a little
     /// longer, past its rounding); stops after a sub-cell once `visit` returned (the nearest hit
     /// so far) no further than the sub-cell's end.
     #[inline]
-    pub fn walk(&self, o: [f32; 3], d: [f32; 3], tmax: f32, mut visit: impl FnMut(u32, f32) -> f32) {
+    pub fn walk(&self, o: [f32; 3], d: [f32; 3], reach: Reach, mut visit: impl FnMut(u32, f32) -> f32) {
         if self.res[0] == 0 {
             return;
         }
         let hi: [f32; 3] = [0, 1, 2].map(|a| self.lo[a] + self.size[a] * self.res[a] as f32);
-        let (mut near, mut far) = (0.0f32, tmax);
+        let (mut near, mut far) = (reach.widened().from, reach.to);
         for a in 0..3 {
             if d[a] == 0.0 {
                 if o[a] < self.lo[a] || o[a] > hi[a] {
@@ -210,8 +211,8 @@ impl Grid {
 }
 
 impl Walk for Grid {
-    fn walk(&self, o: [f32; 3], d: [f32; 3], tmax: f32, visit: impl FnMut(u32, f32) -> f32) {
-        Grid::walk(self, o, d, tmax, visit);
+    fn walk(&self, o: [f32; 3], d: [f32; 3], reach: Reach, visit: impl FnMut(u32, f32) -> f32) {
+        Grid::walk(self, o, d, reach, visit);
     }
     fn words(&self) -> Vec<Vec<u32>> {
         let top = never_empty(&self.top_words());

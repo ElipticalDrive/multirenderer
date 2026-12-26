@@ -169,7 +169,7 @@ impl<M: Stretches + ?Sized> Behind<'_, M> {
     /// next it met, `way`.
     #[inline]
     pub fn on(&self, walk: &mut Walk, way: &Way, gathered: &mut Gathered) {
-        walk.meets(way.gone, &way.h, |from, length, which| gathered.through(&self.stretch.seen(self.ray, from, length, which, self.px)));
+        walk.meets(way.from, &way.h, |from, length, which| gathered.through(&self.stretch.seen(self.ray, from, length, which, self.px)));
     }
 
     /// The light `c` leaving surface `i` (from 1 on) of those `met` along the ray as it arrives at
@@ -273,27 +273,27 @@ pub fn run(io: &mut Io, f: impl Members, shade: impl Fn([u32; 2], &Hit<Held>, &R
     io.put::<field::Value<Rgb>>(0, Arc::new(out));
 }
 
-/// Front to back along the camera's ray: the colour `shade(hit, ray)` gives each surface met
+/// Front to back along the camera's ray: the colour `shade(hit)` gives each surface met
 /// (a miss too), each weighted by the share of light let through by the surfaces before
 /// it and by the share it does not let through itself ([`Panes::share`]), the next found behind each
 /// letting light through ([`Panes::each`]) as far as `far` along the ray ([`far()`]), until a
 /// surface lets nothing through, the sky, or `panes.layers` surfaces were met; the light let
 /// through the last of those is lost. With `media` what lies behind the first surface is seen
 /// through the media between it and the first. Each step an f32 one ([`Gathered`]). Without `panes`
-/// (transparency off): `shade(h, ray)` alone.
+/// (transparency off): `shade(h)` alone.
 pub fn through<O: Members, I: Set, Q: RayQuery<I> + ?Sized, S: Passes, M: Stretches + ?Sized>(
-    h: &Hit<O>, ray: &Ray, far: f32, panes: Option<&Panes<Q, S>>, media: Option<&Behind<M>>, shade: impl Fn(&Hit<Full>, &Ray) -> Rgb,
+    h: &Hit<O>, ray: &Ray, far: f32, panes: Option<&Panes<Q, S>>, media: Option<&Behind<M>>, shade: impl Fn(&Hit<Full>) -> Rgb,
 ) -> Rgb {
-    let way = Way::first(h.kept_in(Full::NONE), ray);
-    let Some(panes) = panes else { return shade(&way.h, ray) };
+    let way = Way::first(h.kept_in(Full::NONE));
+    let Some(panes) = panes else { return shade(&way.h) };
     let (mut walk, mut light) = (media.map(|m| (m, Walk::behind(&way.h, m.far))), Gathered::EYE);
     let mut first = true;
-    panes.each(way, |gone| far - gone, |way, surface| {
+    panes.each(ray, way, far, |way, surface| {
         if let Some((media, walk)) = walk.as_mut().filter(|_| !std::mem::take(&mut first)) {
             media.on(walk, way, &mut light);
         }
         if surface {
-            light.surface(*shade(&way.h, &way.ray), panes.share(&way.h));
+            light.surface(*shade(&way.h), panes.share(&way.h));
         }
         light.left != [0.0; 3]
     });

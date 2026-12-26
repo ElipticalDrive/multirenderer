@@ -57,7 +57,7 @@ fn $self.least(next: vec3<f32>) -> u32 {
     return a;
 }
 
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     let o = ray.origin;
     let d = ray.dir;
     var best = -1;
@@ -69,7 +69,7 @@ fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
     let size = vec3<f32>(bitcast<f32>($self.shape[3]), bitcast<f32>($self.shape[4]), bitcast<f32>($self.shape[5]));
     let hi = lo + size * vec3<f32>(res);
     // The grid's span along the ray (grid::Grid::walk).
-    var near = 0.0;
+    var near = ray_query_short(tmin);
     var far = tmax;
     for (var a = 0u; a < 3u; a++) {
         if (d[a] == 0.0) {
@@ -101,10 +101,10 @@ fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
                 let sa = $self.least(sn);
                 let sleave = min(sn[sa], leave);
                 let j0 = first + u32((sh.z * sres.y + sh.y) * sres.x + sh.x);
-                let limit = min(tmax, sleave * (1.0 + 1.0 / 65536.0) + 1.1754944e-38);
+                let limit = min(tmax, ray_query_past(sleave));
                 for (var j = $self.starts[j0]; j < $self.starts[j0 + 1u]; j++) {
                     let i = $self.items[j];
-                    let m = $self.meet(i, o, d, limit);
+                    let m = $self.meet(i, o, d, tmin, limit);
                     _ = triangle_offer(i, m, &best, &bt, &facing);
                 }
                 if ((best >= 0 && bt <= sleave) || sleave >= leave) { break; }

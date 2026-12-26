@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::box_tree::{self, Tree};
 use crate::edges::{
     instances::{self, Instance},
-    ray_query::{self, Finds, Hit, Members, trees},
+    ray_query::{self, Finds, Hit, Members, Reach, trees},
     triangles::{self, Triangle, Value},
 };
 use crate::tree_mesh::{self, Items, Meets, Mesh, Nearest, Rule, never_empty};
@@ -49,8 +49,8 @@ impl Placed<'_> {
 }
 
 impl Meets for Placed<'_> {
-    fn meet(&self, i: u32, o: [f32; 3], d: [f32; 3], tmax: f32) -> Option<(f32, bool)> {
-        triangles::meet::meet(&self.at(i), o, d, tmax)
+    fn meet(&self, i: u32, o: [f32; 3], d: [f32; 3], reach: Reach) -> Option<(f32, bool)> {
+        triangles::meet::meet(&self.at(i), o, d, reach)
     }
     fn material(&self, i: u32) -> u16 {
         self.mesh[i as usize % self.mesh.len()].material
@@ -69,25 +69,25 @@ pub struct Query {
     copies: Option<Copies>,
 }
 
-/// The nearest triangle of `mesh`'s `copies` along the ray before `tmax`: the copies' tree walked
+/// The nearest triangle of `mesh`'s `copies` along the ray within `reach`: the copies' tree walked
 /// and, in each copy reached, the mesh's, its boxes placed.
-fn nearest(mesh: &Mesh<Value, Tree>, copies: &Copies, placed: &Placed, ray: &Ray, tmax: f32) -> Option<(f32, u32, bool)> {
+fn nearest(mesh: &Mesh<Value, Tree>, copies: &Copies, placed: &Placed, ray: &Ray, reach: Reach) -> Option<(f32, u32, bool)> {
     let (o, d, n) = (ray.origin, ray.dir, placed.mesh.len() as u32);
     let mut best = Nearest::default();
-    copies.tree.walk(o, d, tmax, |c| {
+    copies.tree.walk(o, d, reach, |c| {
         let by = &placed.list[c as usize];
         let bounds = |b: &box_tree::Bound| instances::placed_box(by, b.lo, b.hi);
-        mesh.tree.walk_as(bounds, o, d, tmax.min(best.t()), |k| best.offer(placed, c * n + k, o, d, tmax));
+        mesh.tree.walk_as(bounds, o, d, reach.up_to(best.t()), |k| best.offer(placed, c * n + k, o, d, reach));
         best.t()
     });
     best.0
 }
 
 impl Finds for Query {
-    fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
-        let Some(copies) = &self.copies else { return self.mesh.find(ray, tmax, none) };
+    fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
+        let Some(copies) = &self.copies else { return self.mesh.find(ray, reach, none) };
         let placed = Placed { mesh: &self.mesh.items, list: &copies.list };
-        trees::hit(&placed, ray, self.mesh.behind, nearest(&self.mesh, copies, &placed, ray, tmax), none).map(trees::thin)
+        trees::hit(&placed, ray, self.mesh.behind, nearest(&self.mesh, copies, &placed, ray, reach), none).map(trees::thin)
     }
 }
 
@@ -249,21 +249,21 @@ fn $self.corner(k: u32, c: u32) -> vec3<f32> {
 ",
     crate::box_tree::enters_wgsl!("enters_top", "top_nodes"),
     "
-// Whether the ray passes through node n's box within [0, limit], in copy `copy` where there are
+// Whether the ray passes through node n's box within [tmin, limit], in copy `copy` where there are
 // instances.
-fn $self.enters(n: u32, copy: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> bool {
+fn $self.enters(n: u32, copy: u32, o: vec3<f32>, d: vec3<f32>, tmin: f32, limit: f32) -> bool {
 ",
     crate::box_tree::node_box_wgsl!("nodes"),
     "    if ($bound.instances) {
         let b = $self.placed_box(copy, lo, hi);
-        return ray_query_box_enter(b[0], b[1], o, d, limit) >= 0.0;
+        return ray_query_box_enter(b[0], b[1], o, d, tmin, limit) >= 0.0;
     }
-    return ray_query_box_enter(lo, hi, o, d, limit) >= 0.0;
+    return ray_query_box_enter(lo, hi, o, d, tmin, limit) >= 0.0;
 }
 
 // The mesh's tree walked, in copy `copy` where there are instances: the nearest triangle so far,
 // of index best at bt (none: best below 0), taken on.
-fn $self.walk(copy: u32, o: vec3<f32>, d: vec3<f32>, tmax: f32, best: ptr<function, i32>, bt: ptr<function, f32>,
+fn $self.walk(copy: u32, o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32, best: ptr<function, i32>, bt: ptr<function, f32>,
     facing: ptr<function, bool>) {
     var limit = tmax;
     if (*best >= 0) { limit = min(limit, *bt); }
@@ -274,7 +274,7 @@ fn $self.walk(copy: u32, o: vec3<f32>, d: vec3<f32>, tmax: f32, best: ptr<functi
     while (top > 0u) {
         top -= 1u;
         let n = stack[top];
-        if (!$self.enters(n, copy, o, d, limit)) { continue; }
+        if (!$self.enters(n, copy, o, d, tmin, limit)) { continue; }
         let first = $self.nodes[8u * n + 6u];
         let count = $self.nodes[8u * n + 7u];
         if (count == 0xFFFFFFFFu) {
@@ -285,14 +285,14 @@ fn $self.walk(copy: u32, o: vec3<f32>, d: vec3<f32>, tmax: f32, best: ptr<functi
         }
         for (var j = first; j < first + count; j++) {
             let k = before + $self.order[j];
-            let m = $self.meet(k, o, d, tmax);
+            let m = $self.meet(k, o, d, tmin, tmax);
             if (triangle_offer(k, m, best, bt, facing)) { limit = min(limit, *bt); }
         }
     }
 }
 
 // The tree over the copies walked, and the mesh's in each copy reached.
-fn $self.walk_copies(o: vec3<f32>, d: vec3<f32>, tmax: f32, best: ptr<function, i32>, bt: ptr<function, f32>,
+fn $self.walk_copies(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32, best: ptr<function, i32>, bt: ptr<function, f32>,
     facing: ptr<function, bool>) {
     var limit = tmax;
     var stack: array<u32, 64>;
@@ -301,7 +301,7 @@ fn $self.walk_copies(o: vec3<f32>, d: vec3<f32>, tmax: f32, best: ptr<function, 
     while (top > 0u) {
         top -= 1u;
         let n = stack[top];
-        if (!$self.enters_top(n, o, d, limit)) { continue; }
+        if (!$self.enters_top(n, o, d, tmin, limit)) { continue; }
         let first = $self.top_nodes[8u * n + 6u];
         let count = $self.top_nodes[8u * n + 7u];
         if (count == 0xFFFFFFFFu) {
@@ -311,20 +311,20 @@ fn $self.walk_copies(o: vec3<f32>, d: vec3<f32>, tmax: f32, best: ptr<function, 
             continue;
         }
         for (var j = first; j < first + count; j++) {
-            $self.walk($self.top_order[j], o, d, tmax, best, bt, facing);
+            $self.walk($self.top_order[j], o, d, tmin, tmax, best, bt, facing);
             if (*best >= 0) { limit = min(limit, *bt); }
         }
     }
 }
 
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     var best = -1;
     var bt = 0.0;
     var facing = false;
     if ($bound.instances) {
-        $self.walk_copies(ray.origin, ray.dir, tmax, &best, &bt, &facing);
+        $self.walk_copies(ray.origin, ray.dir, tmin, tmax, &best, &bt, &facing);
     } else {
-        $self.walk(0u, ray.origin, ray.dir, tmax, &best, &bt, &facing);
+        $self.walk(0u, ray.origin, ray.dir, tmin, tmax, &best, &bt, &facing);
     }
     var miss: $type.query;
     if (best < 0) { return miss; }
@@ -359,11 +359,12 @@ pub(crate) fn answers_as_every_triangle_tried(rule: fn() -> Rule<Tree>) {
         let carried = query(&carried);
         for _ in 0..200 {
             let Some(ray) = trees::random_ray(&mut r) else { continue };
-            let got: Option<Hit<Full>> = q.cast(&ray, 1000.0);
-            let want: Option<Hit<Full>> = trees::every_item_tried(&listed, listed.len(), &ray, 1000.0, BEHIND, Full::NONE).map(trees::thin);
+            let reach = trees::random_reach(&mut r);
+            let got: Option<Hit<Full>> = q.cast(&ray, reach);
+            let want: Option<Hit<Full>> = trees::every_item_tried(&listed, listed.len(), &ray, reach, BEHIND, Full::NONE).map(trees::thin);
             met += want.is_some() as u32;
-            assert_eq!(got, want, "round {round}, ray {ray:?}, {list:?}");
-            assert_eq!(carried.cast(&ray, 1000.0), want, "round {round}, ray {ray:?}, carried as words");
+            assert_eq!(got, want, "round {round}, ray {ray:?}, {reach:?}, {list:?}");
+            assert_eq!(carried.cast(&ray, reach), want, "round {round}, ray {ray:?}, carried as words");
         }
     }
     assert!(met > 5000 && flat > 50, "only {met} rays met, {flat} copies of no extent");

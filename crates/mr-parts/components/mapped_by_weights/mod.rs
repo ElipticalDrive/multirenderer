@@ -7,7 +7,7 @@
 //! is.
 use crate::edges::{
     instances::{self, Instance},
-    ray_query::{self, Finds, Hit, Mapped, Members, Steps, Stretch, Weighed, Weights},
+    ray_query::{self, Finds, Hit, Mapped, Members, Reach, Steps, Stretch, Weighed, Weights},
     triangles::{self, Cornered, meet::sub},
 };
 use crate::nodes::mapped_query::{self, Mesh};
@@ -32,10 +32,10 @@ fn shown(mesh: &Mesh, id: u32) -> Result<(Cornered, [[f32; 3]; 2]), InPicture> {
 
 impl<Q: Finds> Finds for Mapping<Q> {
     #[inline]
-    fn find<S: Members>(&self, ray: &Ray, tmax: f32, none: S) -> Option<Hit<S>> {
+    fn find<S: Members>(&self, ray: &Ray, reach: Reach, none: S) -> Option<Hit<S>> {
         match &self.mesh {
             Some(mesh) if mapped_query::asked(none) => {
-                let h = self.inner.find(ray, tmax, ray_query::with_weights(none))?;
+                let h = self.inner.find(ray, reach, ray_query::with_weights(none))?;
                 let Weighed(w, id) = h.part::<Weights>();
                 let h = h.kept_in(none);
                 Some(match shown(mesh, id) {
@@ -46,7 +46,7 @@ impl<Q: Finds> Finds for Mapping<Q> {
                         .with::<Steps>(|| triangles::steps(e1, e2, at, ray.dir)),
                 })
             }
-            _ => self.inner.find(ray, tmax, none),
+            _ => self.inner.find(ray, reach, none),
         }
     }
 }
@@ -87,8 +87,8 @@ fn $self.steps(e1: vec3<f32>, e2: vec3<f32>, d1: vec2<f32>, d2: vec2<f32>, dir: 
 }
 $end
 $end
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
-    let h = $inner.cast(ray, tmax);
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
+    let h = $inner.cast(ray, tmin, tmax);
     var out = $as.query.inner(h);
 $with mesh_textures
 $holds query.mapped

@@ -25,7 +25,7 @@ fn $self.pixel_hit(i: u32, tri: $type.triangles, prepared: TrianglePrepared, px:
     let ray = $camera.ray(px, screen);
     let o = ray.origin;
     let d = ray.dir;
-    let met = triangle_meet_prepared(prepared, o, d, tmax);
+    let met = triangle_meet_prepared(prepared, o, d, 0.0, tmax);
     if (met.x < 0.0) { return h; }
     let t = met.x;
     let n = triangle_cross(prepared.e1, prepared.e2);

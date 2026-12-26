@@ -8,7 +8,7 @@ use crate::edges::{
     camera_data,
     camera::{self, Camera, EDGE},
     field,
-    ray_query::{self, Finds, Hit, Members, beside, laid},
+    ray_query::{self, Finds, Hit, Members, Reach, beside, laid},
 };
 use mr_core::{Extent, Access, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
 
@@ -35,7 +35,7 @@ pub fn hits<I: Members, O: Members, C: Camera + ?Sized, Q: Finds + ?Sized>(
 ) -> Hit<O> {
     let ray = cam.ray(px, extent);
     let free = if node.any_side { cam.exact(px, extent) } else { None };
-    beside::on_each_side(query, node.tmax, free, node.rank, |q| ray_query::cast_placed(q, &ray, node.tmax, (asks, gives)))
+    beside::on_each_side(query, node.tmax, free, node.rank, |q| ray_query::cast_placed(q, &ray, Reach::to(node.tmax), (asks, gives)))
 }
 ray_query::holdings!(hits<C: Camera, Q: Finds>(
     node: &Node, px: [u32; 2], extent: [u32; 2], cam: &C, query: &Q) -> Hit<O>; sets);

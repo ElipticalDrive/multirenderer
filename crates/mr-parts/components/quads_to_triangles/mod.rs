@@ -59,7 +59,7 @@ mod tests {
                 let origin = [x - 2.0 * dir[0], 1.0 - 2.0 * dir[1], 3.0];
                 let ray = Ray { origin, dir };
                 for side in [&long, &short] {
-                    assert!(side.iter().any(|t| triangles::reference::meet(t, &ray, 10.0, true).is_some()), "{x} {dir:?}");
+                    assert!(side.iter().any(|t| triangles::reference::meet(t, &ray, 10.0.into(), true).is_some()), "{x} {dir:?}");
                 }
             }
         }

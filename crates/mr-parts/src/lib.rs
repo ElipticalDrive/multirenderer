@@ -514,6 +514,7 @@ pub mod paint;
 pub(crate) mod picked;
 pub(crate) mod real;
 pub mod probe;
+pub mod reach;
 pub mod tree_mesh;
 pub mod random;
 #[cfg(test)]

@@ -1,19 +1,21 @@
-//! That the checks ask hits at both ends of a ray (`0 <= t <= tmax`, both counting): every
-//! reference giving a ray query, found by its type, planted as a technique leaving one end out.
+//! That the checks ask hits at both ends of a ray (where it is asked from and up to, both
+//! counting): every reference giving a ray query, found by its type, planted as a technique leaving
+//! one end out.
+use crate::reach::Reach;
 use mr_core::check::{Sampling, check};
 use mr_core::{Cases, Component, DynNode, Io, Knobs, Meaning, Ray};
 
 use super::{CONTACTS, Finds, Hit, Members, Value};
 
-/// The hits a planted query leaves out, by their `t` and the ray's `tmax`.
-type LeavesOut = fn(f32, f32) -> bool;
+/// The hits a planted query leaves out, by their `t` and the reach asked.
+type LeavesOut = fn(f32, Reach) -> bool;
 
 /// A query without the hits left out.
 struct Short(Value, LeavesOut);
 
 impl Finds for Short {
-    fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
-        self.0.find(ray, tmax, none).filter(|h| !self.1(h.t, tmax))
+    fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
+        self.0.find(ray, reach, none).filter(|h| !self.1(h.t, reach))
     }
 }
 
@@ -71,8 +73,8 @@ fn a_query_leaving_out_an_end_of_the_ray_is_found_whatever_it_asks() {
         if !c.outputs.first().is_some_and(|o| o.typed() == std::any::TypeId::of::<Value>()) {
             continue;
         }
-        let [none, last, first] = [|_, _| false, |t, tmax| t == tmax, |t, _| t == 0.0].map(|out: LeavesOut| wrong(p.name, c, out));
-        println!("{}: wrong of all: whole {none:?}, without t = tmax {last:?}, without t = 0 {first:?}", p.name);
+        let [none, last, first] = [|_: f32, _: Reach| false, |t: f32, reach: Reach| t == reach.to, |t: f32, reach: Reach| t == reach.from].map(|out: LeavesOut| wrong(p.name, c, out));
+        println!("{}: wrong of all: whole {none:?}, without its end {last:?}, without its start {first:?}", p.name);
         // A reference whose cases no touching rays exercise is asked none.
         if none.1 == 0 {
             continue;

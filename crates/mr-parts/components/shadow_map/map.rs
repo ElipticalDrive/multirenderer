@@ -8,7 +8,7 @@
 //! to each side), is at most what its ray met: the wider the filter, the farther a slanted
 //! surface's own depth strays within it.
 use crate::edges::{
-    ray_query::{RayQuery, Set},
+    ray_query::{RayQuery, Reach, Set},
     the_world::lighting::lights::{self, Kind, Light},
 };
 use mr_core::Ray;
@@ -100,7 +100,7 @@ impl Map {
     pub fn cast<I: Set, Q: RayQuery<I> + ?Sized>(light: &Light, extent: bool, far: f32, points: &[[f32; 3]], query: &Q, k: &Knobs) -> Map {
         let radius = if extent { lights::radius(light) } else { 0.0 };
         let n = k.size;
-        let met = |origin, dir, tmax| query.cast(&Ray { origin, dir }, tmax).map_or(f32::MAX, |h| h.t);
+        let met = |origin, dir, tmax| query.cast(&Ray { origin, dir }, Reach::to(tmax)).map_or(f32::MAX, |h| h.t);
         let texels = || (0..n).flat_map(|j| (0..n).map(move |i| [i as f32 + 0.5, j as f32 + 0.5]));
         let none = || (Laid::Cube { at: light.at, shown: [false; 6] }, vec![]);
         let (laid, met) = match light.kind {

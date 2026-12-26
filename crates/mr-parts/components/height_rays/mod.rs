@@ -9,7 +9,7 @@ use crate::edges::{
     camera::{self, Camera},
     field,
     heightfield::{self, Heightfield},
-    ray_query::{self, Hit, Members, laid},
+    ray_query::{self, Hit, Members, Reach, laid},
 };
 use mr_core::{Extent, Access, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
 
@@ -35,7 +35,7 @@ pub fn list<H: Heightfield + ?Sized>(node: &mut Node, h: &H) {
 #[inline]
 pub fn hits<I: Members, O: Members, C: Camera + ?Sized>(node: &Node, px: [u32; 2], extent: [u32; 2], cam: &C, (_, gives): (I, O)) -> Hit<O> {
     let ray = cam.ray(px, extent);
-    ray_query::nearest_cell(&node.cells, &ray, node.tmax, gives).map_or(Hit::miss(gives), |h| h.placed(&ray))
+    ray_query::nearest_cell(&node.cells, &ray, Reach::to(node.tmax), gives).map_or(Hit::miss(gives), |h| h.placed(&ray))
 }
 ray_query::holdings!(hits<C: Camera>(node: &Node, px: [u32; 2], extent: [u32; 2], cam: &C) -> Hit<O>; sets);
 

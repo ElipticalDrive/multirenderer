@@ -4,6 +4,7 @@
 //! the nearest kept with the corner cases decided by knobs ([`Rules`], [`nearest`]).
 use super::Triangle;
 use crate::through::Through;
+use crate::reach::Reach;
 use mr_core::{Case, Keeps, Mode, Ray};
 
 /// A point on an edge or corner of a triangle: a corner case of the node types meeting triangles.
@@ -74,11 +75,11 @@ pub fn rectangle(cell: [i32; 3], normal: [i8; 3], extent: [u32; 2], material: u1
     })
 }
 
-/// Where the ray meets `tri` within `[0, tmax]`, and whether from the side its normal points to:
+/// Where the ray meets `tri` within `reach`, and whether from the side its normal points to:
 /// its plane met there ([`plane`]), the point inside.
 #[cfg(test)]
-pub(crate) fn meet(tri: &Triangle, ray: &Ray, tmax: f64, closed: bool) -> Option<(f64, V, bool)> {
-    let (t, n) = plane(tri, ray, tmax)?;
+pub(crate) fn meet(tri: &Triangle, ray: &Ray, reach: Reach, closed: bool) -> Option<(f64, V, bool)> {
+    let (t, n) = plane(tri, ray, reach)?;
     Some((t, n, inside(tri, ray, closed)?))
 }
 
@@ -88,10 +89,10 @@ fn inside(tri: &Triangle, ray: &Ray, closed: bool) -> Option<bool> {
     super::within(super::sides(ray.origin, ray.dir, tri.corners), closed).map(|sign| sign > 0)
 }
 
-/// Where the ray meets the plane of `tri` within `[0, tmax]`, and the triangle's normal: the
-/// distance in `f64`, held to `tmax` as the hit gives it, an `f32` (so a ray asked up to a hit's
+/// Where the ray meets the plane of `tri` within `reach`, and the triangle's normal: the
+/// distance in `f64`, held to `reach` as the hit gives it, an `f32` (so a ray asked up to a hit's
 /// own `t` reaches it).
-fn plane(tri: &Triangle, ray: &Ray, tmax: f64) -> Option<(f64, V)> {
+fn plane(tri: &Triangle, ray: &Ray, reach: Reach) -> Option<(f64, V)> {
     let (o, d) = (ray.origin.map(f64::from), ray.dir.map(f64::from));
     let [a, b, c] = tri.corners.map(|p| p.map(f64::from));
     let n = cross(sub(b, a), sub(c, a));
@@ -100,7 +101,7 @@ fn plane(tri: &Triangle, ray: &Ray, tmax: f64) -> Option<(f64, V)> {
         return None;
     }
     let t = dot(n, sub(a, o)) / towards;
-    (t >= 0.0 && f64::from(t as f32) <= tmax).then_some((t, n))
+    (t >= 0.0 && reach.holds(t as f32)).then_some((t, n))
 }
 
 /// The way into a triangle of normal `n` from the side a ray met it on (`facing`: the side `n`
@@ -123,8 +124,8 @@ pub struct Rules {
     /// Whether a triangle's edges are its own: one way, or both where free.
     closed: &'static [bool],
     overlap: Overlap,
-    /// Whether a triangle the ray starts on (its `t`, as the hit gives it, 0) is met there: one
-    /// way, or both where free.
+    /// Whether a triangle the ray starts on (its `t`, as the hit gives it, where it is asked from)
+    /// is met there: one way, or both where free.
     starts: &'static [bool],
     /// Which of the distinct answers allowed.
     rank: usize,
@@ -169,18 +170,18 @@ impl Rules {
 type Met = (f64, V, bool, u32, Triangle);
 
 /// The equally nearest triangles of `set` on each side of the edges the ray `through` meets
-/// exactly, `ray` the same rounded, within `[0, tmax]`; none where it meets none. A side is the ray turned
+/// exactly, `ray` the same rounded, within `reach`; none where it meets none. A side is the ray turned
 /// towards it by less than any number: the edges met lie around it as lines through one point, a
 /// side between each two next to each other. Which triangles a side is inside is told by the signs of how the ray
 /// turned passes those edges, and which of them is nearest by turning it a little.
-fn on_each_side(set: impl Iterator<Item = Triangle>, through: &Through, ray: &Ray, tmax: f64) -> Vec<Vec<Met>> {
+fn on_each_side(set: impl Iterator<Item = Triangle>, through: &Through, ray: &Ray, reach: Reach) -> Vec<Vec<Met>> {
     let (o, d) = (ray.origin.map(f64::from), ray.dir.map(f64::from));
     // The triangles met, edges their own: where it passes each edge, and what a turn `e` adds
     // to the determinant that says so, `e . m`.
     let mut met = vec![];
     for (i, tri) in (0u32..).zip(set) {
         let edges = super::edges(tri.corners);
-        if let Some((t, n)) = plane(&tri, ray, tmax) {
+        if let Some((t, n)) = plane(&tri, ray, reach) {
             let sides = edges.map(|(x, y)| through.side(x, y));
             if super::within(sides, true).is_some() {
                 let turns = edges.map(|(x, y)| cross(sub(x.map(f64::from), o), sub(y.map(f64::from), o)));
@@ -217,16 +218,17 @@ fn on_each_side(set: impl Iterator<Item = Triangle>, through: &Through, ray: &Ra
 }
 
 /// The answer of rank `rules.rank` (the last where there are fewer) of the distinct answers the
-/// `rules` allow along `ray` within `[0, tmax]` over the triangles `set` lists: per rule of the start and of
-/// the edges, the equally nearest triangles, each made a hit by `hit` (t, the normal, whether met from the side
-/// it points to, its index in `set`, the triangle), those the rule of overlaps keeps added to the answers by `allow`
-/// (none: a miss). Where the edges are left free and `through` is `ray` before whoever cast it rounded
-/// it, what is met on each side of the edges it meets exactly is allowed too.
+/// `rules` allow along `ray` within `reach` over the triangles `set` lists: per rule of the start
+/// and of the edges, the equally nearest triangles, each made a hit by `hit` (t, the normal,
+/// whether met from the side it points to, its index in `set`, the triangle), those the rule of
+/// overlaps keeps added to the answers by `allow` (none: a miss). Where the edges are left free and
+/// `through` is `ray` before whoever cast it rounded it, what is met on each side of the edges it
+/// meets exactly is allowed too.
 pub fn nearest<H: Copy>(
     set: impl Iterator<Item = Triangle> + Clone,
     ray: &Ray,
     through: Option<&Through>,
-    tmax: f64,
+    reach: Reach,
     rules: &Rules,
     hit: impl Fn(f64, V, bool, u32, &Triangle) -> H,
     allow: impl Fn(&mut Vec<Option<H>>, &[H]),
@@ -247,8 +249,8 @@ pub fn nearest<H: Copy>(
         for (i, tri) in (0u32..).zip(set.clone()) {
             // Whether it is inside is asked last, of those no farther than the nearest so far: by
             // far the dearest of what must hold.
-            if let Some((t, n)) = plane(&tri, ray, tmax)
-                && (start || t as f32 != 0.0)
+            if let Some((t, n)) = plane(&tri, ray, reach)
+                && (start || t as f32 != reach.from)
                 && near.first().is_none_or(|&(b, ..)| t <= b)
                 && let Some(facing) = inside(&tri, ray, closed)
             {
@@ -259,7 +261,7 @@ pub fn nearest<H: Copy>(
         allowing(&near);
     }
     if let Some(through) = through.filter(|_| rules.any_side()) {
-        on_each_side(set, through, ray, tmax).iter().for_each(|near| allowing(near));
+        on_each_side(set, through, ray, reach).iter().for_each(|near| allowing(near));
     }
     answers.get(rules.rank).or(answers.last()).copied().flatten()
 }

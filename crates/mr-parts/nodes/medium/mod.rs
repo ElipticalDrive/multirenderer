@@ -19,7 +19,7 @@ use crate::edges::{
     camera, camera_data,
     field::{self, Field},
     medium_stretch,
-    ray_query::{self, Asked, Finds, Full, Hit, RayQuery, bodies, panes::{Passes, from}},
+    ray_query::{self, Asked, Finds, Full, Hit, RayQuery, Reach, bodies, panes::Passes},
     the_world::{self, materials::{pictures::{self, Shown}, transmission::{self, Transmission}}},
 };
 use crate::featured::{FRACTIONAL_COORDINATES, MEDIA, MEDIA_BETWEEN_SURFACES, TEXTURES, TRANSPARENCY};
@@ -148,20 +148,20 @@ impl Follows {
         transmission::lets(list, Shown::asked(pictures, self.textures))
     }
 
-    /// What `ray` meets of `query` from `gone` along it on; a miss where that is nothing before the
+    /// What `ray` meets of `query` from `from` along it on; a miss where that is nothing before the
     /// media end.
     #[inline]
-    pub fn met<Q: Finds + ?Sized>(&self, query: &Q, ray: &Ray, gone: f32) -> Hit<Full> {
-        let ahead = self.far - gone;
-        let met = if ahead < 0.0 { None } else { RayQuery::<Full>::cast(query, &from(ray, gone), ahead) };
+    pub fn met<Q: Finds + ?Sized>(&self, query: &Q, ray: &Ray, from: f32) -> Hit<Full> {
+        let reach = Reach { from, to: self.far };
+        let met = if reach.some() { RayQuery::<Full>::cast(query, ray, reach) } else { None };
         met.unwrap_or(Hit::MISS)
     }
 
-    /// Whether `ray` goes on behind `h`, met from `gone` along it on behind `before` (none: the
-    /// first met), of what `lets` says is let through.
+    /// Whether `ray` goes on behind `h`, met from where it left `before` on (none: the first met),
+    /// of what `lets` says is let through.
     #[inline]
-    pub fn goes_on(&self, lets: &impl Passes, ray: &Ray, gone: f32, before: Option<&Hit<Full>>, h: &Hit<Full>) -> bool {
-        self.on && lets.goes_on(before, h, &from(ray, gone))
+    pub fn goes_on(&self, lets: &impl Passes, ray: &Ray, before: Option<&Hit<Full>>, h: &Hit<Full>) -> bool {
+        self.on && lets.goes_on(before, h, ray)
     }
 }
 

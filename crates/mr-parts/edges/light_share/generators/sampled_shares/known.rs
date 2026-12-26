@@ -11,7 +11,7 @@ use crate::edges::{
     camera::{self, Rays},
     camera_data::View,
     light_share::{Shares, Value},
-    ray_query::{self, Exit, Full, Hit, RayQuery, laid},
+    ray_query::{self, Exit, Full, Hit, RayQuery, Reach, laid},
     the_world::{
         lighting::lights::{self, Light},
         materials::{pictures::{self, Picture, TRANSMISSION, Textures}, transmission::{self, Transmission}},
@@ -24,11 +24,11 @@ use mr_core::known::{Expect, Frame, Known, given};
 struct Slabs(Vec<Hit<Full>>);
 
 impl RayQuery<Full> for Slabs {
-    fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<Full>> {
+    fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Full>> {
         let z = ray.origin[2];
-        let h = self.0.iter().rev().find(|h| h.t < z)?;
-        let met = Hit { t: (z - h.part::<Exit>()).max(0.0), ..*h }.with::<Exit>(|| z - h.t).orientation(|| [0.0, 0.0, 1.0]);
-        (met.t <= tmax).then_some(met)
+        let h = self.0.iter().rev().find(|h| z - h.t > reach.from)?;
+        let met = Hit { t: (z - h.part::<Exit>()).max(reach.from), ..*h }.with::<Exit>(|| z - h.t).orientation(|| [0.0, 0.0, 1.0]);
+        reach.holds(met.t).then_some(met)
     }
 }
 

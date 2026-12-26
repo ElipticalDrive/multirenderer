@@ -18,7 +18,7 @@ mod known;
 use crate::edges::{
     arriving_light::Arriving,
     light_share::{self, Coloured, Shares},
-    ray_query::{self, Behind, Exiting, Finds, Full, Hit, MeshTextured, Orientation, panes::{layers, layers_knob, through}},
+    ray_query::{self, Behind, Exiting, Finds, Full, Hit, MeshTextured, Orientation, Reach, panes::{layers, layers_knob, through}},
     the_world::{lighting::{lights, sky::{direct, knobs, Lights}}, materials::{self, Kept, pictures, transmission::{self, Transparent}}},
 };
 use crate::directions;
@@ -87,7 +87,7 @@ impl<Q: Finds, L: Shares, F: Members> Arriving for Brought<Q, L, F> {
 /// there asked for pixel `px`; the sky where it meets nothing; with transparency through what lets
 /// light through.
 fn back<Q: Finds, L: Shares, F: Members>(a: &Around<Q, L, F>, ray: &Ray, reach: f32, faintest: f32, px: [u32; 2]) -> [f32; 3] {
-    let gives = |met: &Hit<Full>, ray: &Ray| {
+    let gives = |met: &Hit<Full>| {
         if met.material == 0 {
             return Rgb(a.sky.sky);
         }
@@ -99,13 +99,13 @@ fn back<Q: Finds, L: Shares, F: Members>(a: &Around<Q, L, F>, ray: &Ray, reach: 
         direct::lit(c, m, &a.sky, 1.0, a.lights.lit(), off, faintest, |which, _, _| share(which))
     };
     let Some(panes) = a.panes() else {
-        return gives(&a.met(ray, reach).map_or(Hit::MISS, |h| h.to()), ray).0;
+        return gives(&a.met(ray, reach).map_or(Hit::MISS, |h| h.to())).0;
     };
-    let (ahead, straight) = (|gone| reach - gone, |_: &[_], _: usize, c| c);
+    let straight = |_: &[_], _: usize, c| c;
     if a.features.holds::<MeshTextured>() {
-        through::<_, Behind, _, _>(&panes.met::<Behind>(ray, reach), ray, Some(&panes), ahead, straight, gives).0
+        through::<_, Behind, _, _>(&panes.met::<Behind>(ray, Reach::to(reach)), ray, Some(&panes), reach, straight, gives).0
     } else {
-        through::<_, Exiting, _, _>(&panes.met::<Exiting>(ray, reach), ray, Some(&panes), ahead, straight, gives).0
+        through::<_, Exiting, _, _>(&panes.met::<Exiting>(ray, Reach::to(reach)), ray, Some(&panes), reach, straight, gives).0
     }
 }
 

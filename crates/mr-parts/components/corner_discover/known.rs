@@ -10,7 +10,7 @@ use std::sync::Arc;
 use crate::edges::{
     camera::{self, Camera},
     camera_data::View,
-    ray_query::{self, Full, Hit, RayQuery, Set},
+    ray_query::{self, Full, Hit, RayQuery, Reach, Set},
     tiles::{self, Tile},
     voxel_volume::{self, Given},
 };
@@ -23,8 +23,8 @@ const WALL: [([i32; 3], u16); 4] = [([0, 0, 4], 1), ([1, 0, 4], 1), ([0, 1, 4], 
 struct Wall;
 
 impl RayQuery<Full> for Wall {
-    fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<Full>> {
-        ray_query::nearest_cell(&WALL, ray, tmax, Full::NONE)
+    fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Full>> {
+        ray_query::nearest_cell(&WALL, ray, reach, Full::NONE)
     }
 }
 

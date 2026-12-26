@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::edges::{
     camera::{self, Camera, Rays},
     camera_data::View,
-    ray_query::{self, Hit, Full, RayQuery},
+    ray_query::{self, Hit, Full, RayQuery, Reach},
     tiles::{self, Tile},
     voxel_volume::{self, Given},
 };
@@ -23,8 +23,8 @@ const NEAR: Hit<Full> = ray_query::axis_hit(4.0, [0, 0, 4], [0, 0, -1], 1);
 const M: Hit<Full> = Hit::MISS;
 
 impl RayQuery<Full> for Ahead {
-    fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<Full>> {
-        (ray.dir == [0.0, 0.0, 1.0] && NEAR.t <= tmax).then_some(NEAR)
+    fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Full>> {
+        (ray.dir == [0.0, 0.0, 1.0] && reach.holds(NEAR.t)).then_some(NEAR)
     }
 }
 

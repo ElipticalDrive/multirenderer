@@ -21,7 +21,7 @@ use crate::edges::{
     camera::{self, Camera},
     camera_data::{self, View},
     field,
-    ray_query::{self, Finds, Hit, Members, laid},
+    ray_query::{self, Finds, Hit, Members, Reach, laid},
 };
 use crate::nodes::hits_query::{self, Line, Slabs};
 use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Ray, Read, Spacing, Write};
@@ -48,23 +48,24 @@ struct End {
 }
 
 impl<S, H: Deref<Target: laid::Indexed<S>>, C: Camera> Trace<S, H, C> {
-    /// The ends of the part of `line` up to `far` in front of the camera; `None` where none is.
-    fn ends(&self, line: &Line, far: f64) -> Option<[End; 2]> {
+    /// The ends of the part of `line` between `near` and `far` in front of the camera; `None` where
+    /// none is.
+    fn ends(&self, line: &Line, near: f64, far: f64) -> Option<[End; 2]> {
         let seen = |s| self.slabs.seen(line, s);
-        let (mut front, mut back) = match (seen(0.0), seen(far)) {
+        let (mut front, mut back) = match (seen(near), seen(far)) {
             (None, None) => return None,
             (Some(a), Some(b)) => {
                 let axis = longer(a, b);
                 let long = b[axis] - a[axis];
                 // The middle's place on the line is w0 : w1 apart from its two ends.
-                let u = match seen(far / 2.0) {
+                let u = match seen((near + far) / 2.0) {
                     Some(m) if long.abs() >= POINT => ((m[axis] - a[axis]) / long).clamp(1e-9, 1.0 - 1e-9),
                     _ => 0.5,
                 };
-                return Some([End { s: 0.0, at: a, w: 1.0 - u }, End { s: far, at: b, w: u }]);
+                return Some([End { s: near, at: a, w: 1.0 - u }, End { s: far, at: b, w: u }]);
             }
-            (Some(_), None) => (0.0, far),
-            (None, Some(_)) => (far, 0.0),
+            (Some(_), None) => (near, far),
+            (None, Some(_)) => (far, near),
         };
         let kept = front;
         for _ in 0..64 {
@@ -97,12 +98,13 @@ fn pixel(at: [f64; 2]) -> [i64; 2] {
 }
 
 impl<S, H: Deref<Target: laid::Indexed<S>>, C: Camera> Finds for Trace<S, H, C> {
-    fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
-        if tmax.is_nan() || tmax < 0.0 {
+    fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
+        let reach = reach.up_to(FAR);
+        if !reach.some() {
             return None;
         }
         let line = Line::of(ray);
-        let [a, b] = self.ends(&line, f64::from(tmax.min(FAR)))?;
+        let [a, b] = self.ends(&line, f64::from(reach.from), f64::from(reach.to))?;
         let axis = longer(a.at, b.at);
         let long = [0, 1].map(|k| b.at[k] - a.at[k]);
         if long[axis].abs() < POINT {
@@ -229,7 +231,7 @@ mod tests {
         let through = |i: u32| camera.ray([i % 33, i / 33], [33, 33]).ray.dir;
         let hits: Vec<Hit<Plain>> = (0..33 * 33).map(|i| Hit::new(8.0 / through(i)[2], [0, 0, 8], 7)).collect();
         let hits = Arc::new(laid::HitField::of(0, &hits));
-        query(&Node { depth: 1.0, stride }, hits, camera, &view).cast(&Ray { origin, dir }, 100.0)
+        query(&Node { depth: 1.0, stride }, hits, camera, &view).cast(&Ray { origin, dir }, Reach::to(100.0))
     }
 
     /// From before the eye's plane, from behind it, towards the eye from behind the wall and

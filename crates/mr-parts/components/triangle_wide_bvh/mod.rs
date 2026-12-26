@@ -37,7 +37,7 @@ fn $self.child_box(w: u32, c: u32, hi: bool) -> vec3<f32> {
     return vec3<f32>(bitcast<f32>($self.nodes[b]), bitcast<f32>($self.nodes[b + 1u]), bitcast<f32>($self.nodes[b + 2u]));
 }
 
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     let o = ray.origin;
     let d = ray.dir;
     var best = -1;
@@ -53,13 +53,13 @@ fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
     while (top > 0u) {
         top -= 1u;
         let kid = stack[top];
-        if (!root && times[top] > limit * (1.0 + 1.0 / 65536.0) + 1.1754944e-38) { continue; }
+        if (!root && times[top] > ray_query_past(limit)) { continue; }
         if ((kid & 0x80000000u) != 0u) {
             let first = kid & 0x0FFFFFFFu;
             let count = (kid >> 28u) & 7u;
             for (var j = first; j < first + count; j++) {
                 let k = $self.order[j];
-                let m = $self.meet(k, o, d, tmax);
+                let m = $self.meet(k, o, d, tmin, tmax);
                 if (triangle_offer(k, m, &best, &bt, &facing)) { limit = min(limit, bt); }
             }
             continue;
@@ -72,7 +72,7 @@ fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
         for (var c = 0u; c < 4u; c++) {
             let cw = $self.nodes[w + 24u + c];
             if (cw == 0xFFFFFFFFu) { continue; }
-            let t = ray_query_box_enter($self.child_box(w, c, false), $self.child_box(w, c, true), o, d, limit);
+            let t = ray_query_box_enter($self.child_box(w, c, false), $self.child_box(w, c, true), o, d, tmin, limit);
             if (t < 0.0) { continue; }
             // Insertion keeping the nearest last.
             var j = n;

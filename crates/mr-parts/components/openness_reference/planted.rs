@@ -21,7 +21,7 @@ impl<Q: Finds> Openness for OneSided<Q> {
             let e = [1.0, y, z];
             let along = n[0] * e[0] + n[1] * e[1] + n[2] * e[2];
             let dir = [0, 1, 2].map(|k| if along < 0.0 { e[k] - 2.0 * along * n[k] } else { e[k] });
-            RayQuery::<Plain>::cast(&self.0, &Ray { origin: p, dir }, self.1).is_none()
+            RayQuery::<Plain>::cast(&self.0, &Ray { origin: p, dir }, self.1.into()).is_none()
         };
         [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)].iter().filter(|e| free(e)).count() as f32 / 4.0
     }

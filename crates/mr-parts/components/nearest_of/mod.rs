@@ -2,7 +2,7 @@
 //! equal t as its knob covering [`query_pair::JOIN`] says; a miss of one gives the other's answer.
 mod known;
 
-use crate::edges::ray_query::{self, Finds, Hit, Members};
+use crate::edges::ray_query::{self, Finds, Hit, Members, Reach};
 use crate::nodes::query_pair;
 use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Ray, Read, Write};
 
@@ -10,8 +10,8 @@ use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Ray, Read, Wr
 pub struct Both<A, B>(A, B, bool);
 
 impl<A: Finds, B: Finds> Finds for Both<A, B> {
-    fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
-        let hits = [self.0.find(ray, tmax, none), self.1.find(ray, tmax, none)];
+    fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
+        let hits = [self.0.find(ray, reach, none), self.1.find(ray, reach, none)];
         let mut best: Option<Hit<O>> = None;
         for h in hits.into_iter().flatten() {
             if best.is_none_or(|b| h.t < b.t || (h.t == b.t && self.2)) {

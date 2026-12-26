@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::edges::{
     camera::{self, Rays},
-    ray_query::{self, Hit, Full, RayQuery},
+    ray_query::{self, Hit, Full, RayQuery, Reach},
 };
 use mr_core::known::{Expect, Frame, Known, given};
 use crate::edges::camera_data::View;
@@ -18,10 +18,10 @@ const NEAR: Hit<Full> = ray_query::axis_hit(4.0, [0, 0, 4], [0, 0, -1], 1);
 const FAR: Hit<Full> = ray_query::axis_hit(2000.0, [2000, 0, 0], [-1, 0, 0], 2);
 
 impl RayQuery<Full> for Two {
-    fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<Full>> {
+    fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Full>> {
         match ray.dir {
-            [0.0, 0.0, 1.0] if NEAR.t <= tmax => Some(NEAR),
-            [1.0, 0.0, 0.0] if FAR.t <= tmax => Some(FAR),
+            [0.0, 0.0, 1.0] if reach.holds(NEAR.t) => Some(NEAR),
+            [1.0, 0.0, 0.0] if reach.holds(FAR.t) => Some(FAR),
             _ => None,
         }
     }

@@ -1,8 +1,8 @@
 //! A triangle query decides its edges exactly: rays aimed through the edges and corners of
 //! touching meshes (cells' contacts) with their other coordinates off any grid, on every API,
 //! each hit or miss what exact arithmetic gives, at t within rounding steps (a triangle met at
-//! `tmax` within them may be missed, as the computed t rounds). Rounded barycentric coordinates
-//! put such points outside (before: 7 rays of 12288 on the CPU, 11 on the GPU).
+//! an end of the reach within them may be missed, as the computed t rounds). Rounded barycentric
+//! coordinates put such points outside (before: 7 rays of 12288 on the CPU, 11 on the GPU).
 use mr_testing::exact::{compare, met};
 use mr_testing::{built, placed};
 
@@ -66,7 +66,7 @@ fn every_hit_and_miss_through_edges_and_corners_is_exact_on_every_api() {
                 let fine = match (got, exact) {
                     (Some(a), Some(b)) => steps(a, b),
                     (None, None) => true,
-                    (None, Some(b)) => steps(b, ray.1),
+                    (None, Some(b)) => steps(b, ray.1.from) || steps(b, ray.1.to),
                     (Some(_), None) => false,
                 };
                 if !fine {

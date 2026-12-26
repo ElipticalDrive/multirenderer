@@ -1,8 +1,10 @@
 //! A kd-tree over items given by their boxes: space split by planes, an item reaching across a
 //! plane listed on both sides; a leaf holds a range of a shared list of items. The boxes are
 //! widened by a margin far above their rounding ([`widen`]), so a ray meeting an item passes
-//! through every leaf region listing it. The walk goes front to back with a stack of (node, tmin,
-//! tmax). Shared by the techniques building kd-trees: each gives only its rule for a node's plane.
+//! through every leaf region listing it. The walk goes front to back with a stack of (node, where
+//! the ray enters it, where it leaves it). Shared by the techniques building kd-trees: each gives
+//! only its rule for a node's plane.
+use crate::reach::Reach;
 
 use crate::box_tree::widen;
 
@@ -98,11 +100,11 @@ impl Tree {
     }
 
     /// Calls `visit` with the items of every leaf the ray from `o` along `d` passes through
-    /// within the limit `visit` returns (the nearest hit so far), front to back.
+    /// within `reach`, up to what `visit` returns (the nearest hit so far), front to back.
     #[inline]
-    pub fn walk(&self, o: [f32; 3], d: [f32; 3], tmax: f32, mut visit: impl FnMut(u32) -> f32) {
-        let mut limit = tmax;
-        let (mut t0, mut t1) = (0.0f32, limit * (1.0 + 1.0 / 65536.0) + f32::MIN_POSITIVE);
+    pub fn walk(&self, o: [f32; 3], d: [f32; 3], reach: Reach, mut visit: impl FnMut(u32) -> f32) {
+        let mut left = reach;
+        let Reach { from: mut t0, to: mut t1 } = reach.widened();
         for a in 0..3 {
             if d[a] == 0.0 {
                 if o[a] < self.lo[a] || o[a] > self.hi[a] {
@@ -122,14 +124,14 @@ impl Tree {
         let mut top = 1;
         while top > 0 {
             top -= 1;
-            let (k, tmin, tfar) = stack[top];
-            if tmin > limit * (1.0 + 1.0 / 65536.0) + f32::MIN_POSITIVE {
+            let (k, tnear, tfar) = stack[top];
+            if tnear > left.widened().to {
                 continue;
             }
             let n = &self.nodes[k as usize];
             if n.count != INNER {
                 for &i in &self.order[n.first as usize..(n.first + n.count) as usize] {
-                    limit = limit.min(visit(i));
+                    left = left.up_to(visit(i));
                 }
                 continue;
             }
@@ -149,16 +151,16 @@ impl Tree {
                 }
                 if ts_lo > tfar {
                     do_far = false;
-                } else if ts_hi < tmin {
+                } else if ts_hi < tnear {
                     do_near = false;
                 }
             }
             if do_far {
-                stack[top] = (far, ts_lo.max(tmin), tfar);
+                stack[top] = (far, ts_lo.max(tnear), tfar);
                 top += 1;
             }
             if do_near {
-                stack[top] = (near, tmin, ts_hi.min(tfar));
+                stack[top] = (near, tnear, ts_hi.min(tfar));
                 top += 1;
             }
         }

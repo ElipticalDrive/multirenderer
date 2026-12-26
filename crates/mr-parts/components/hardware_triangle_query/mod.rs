@@ -28,11 +28,11 @@ const WGSL: &str = concat!(
 ",
     crate::edges::triangles::hit_wgsl!(),
     "
-// Where the ray meets triangle k, which the device named, from its corners: t, not below 0, and 1
+// Where the ray meets triangle k, which the device named, from its corners: t, not below tmin, and 1
 // where met from the side its normal points to, else -1: the sign of the determinant
 // triangle_meet divides by, where within its rounding told by triangle_sides. A determinant
 // rounded to 0 gives no t: met, the device's, stands.
-fn $self.met(k: u32, o: vec3<f32>, d: vec3<f32>, met: f32) -> vec2<f32> {
+fn $self.met(k: u32, o: vec3<f32>, d: vec3<f32>, tmin: f32, met: f32) -> vec2<f32> {
     let a = $self.corner(k, 0u);
     let b = $self.corner(k, 1u);
     let c = $self.corner(k, 2u);
@@ -43,23 +43,23 @@ fn $self.met(k: u32, o: vec3<f32>, d: vec3<f32>, met: f32) -> vec2<f32> {
         facing = s.x + s.y + s.z > 0;
     }
     var t = met;
-    if (det != 0.0) { t = max(triangle_dot(c - a, triangle_cross(o - a, b - a)) * (1.0 / det), 0.0); }
+    if (det != 0.0) { t = max(triangle_dot(c - a, triangle_cross(o - a, b - a)) * (1.0 / det), tmin); }
     return vec2<f32>(t, select(-1.0, 1.0, facing));
 }
 
-fn $self.query.cast(ray: Ray, tmax: f32) -> $type.query {
+fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     var miss: $type.query;
     var q: ray_query;
     // The device tells triangles by distances of its own rounding, hundreds of steps off where the
     // ray grazes, and may leave out one met at exactly the end: it is asked well past it. Which is
     // within tmax is decided here; past the nearest there is none nearer.
     let past = ray_query_past(tmax * (1.0 + 1.0 / 4096.0));
-    rayQueryInitialize(&q, $self.scene, RayDesc(0u, 0xFFu, 0.0, past, ray.origin, ray.dir));
+    rayQueryInitialize(&q, $self.scene, RayDesc(0u, 0xFFu, tmin, past, ray.origin, ray.dir));
     while (rayQueryProceed(&q)) {}
     let named = rayQueryGetCommittedIntersection(&q);
     if (named.kind != RAY_QUERY_INTERSECTION_TRIANGLE) { return miss; }
     let k = named.primitive_index;
-    let m = $self.met(k, ray.origin, ray.dir, named.t);
+    let m = $self.met(k, ray.origin, ray.dir, tmin, named.t);
     if (m.x > tmax) { return miss; }
     return $self.hit(k, ray, m.x, m.y > 0.0, f32($knob.behind));
 }

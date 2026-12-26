@@ -6,13 +6,14 @@ use super::{
     EXIT, Exit, Finds, Hit, Members, ORIENTATION, WEIGHTS, Weights, cell_behind, held_out, port, put,
 };
 use crate::tree_mesh::{Corners, Items, Meets, Mesh, Node, Rule, Walk};
+use crate::reach::Reach;
 use mr_core::{
     Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Port, Ray, Read, Write,
 };
 
 impl<I: Items, T: Walk> Finds for Mesh<I, T> {
-    fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
-        hit(&self.items, ray, self.behind, self.nearest(ray.origin, ray.dir, tmax), none).map(thin)
+    fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
+        hit(&self.items, ray, self.behind, self.nearest(ray.origin, ray.dir, reach), none).map(thin)
     }
 }
 
@@ -139,13 +140,13 @@ pub(crate) fn every_item_tried<I: Meets, O: Members>(
     items: &I,
     count: usize,
     ray: &Ray,
-    tmax: f32,
+    reach: Reach,
     behind: f32,
     none: O,
 ) -> Option<Hit<O>> {
     let mut want: Option<(f32, u32, bool)> = None;
     for i in 0..count as u32 {
-        if let Some((t, facing)) = items.meet(i, ray.origin, ray.dir, tmax)
+        if let Some((t, facing)) = items.meet(i, ray.origin, ray.dir, reach)
             && want.is_none_or(|(bt, ..)| t < bt)
         {
             want = Some((t, i, facing));
@@ -174,6 +175,14 @@ pub(crate) fn random_ray(r: &mut dyn FnMut(u32) -> u32) -> Option<Ray> {
     (dir != [0.0; 3]).then_some(Ray { origin, dir })
 }
 
+/// The part of such a ray asked on: up to 1000, half of them from its origin, half from a distance on
+/// a grid, before, at and behind what it meets.
+#[cfg(test)]
+pub(crate) fn random_reach(r: &mut impl FnMut(u32) -> u32) -> Reach {
+    let from = if r(2) == 0 { 0.0 } else { r(64) as f32 / 32.0 };
+    Reach { from, to: 1000.0 }
+}
+
 /// Through the tree `rule` builds (its knobs at their defaults) the query answers as trying
 /// every item in turn does, over random items ([`Items::random`]) and random rays (through
 /// corners and in planes).
@@ -194,10 +203,11 @@ pub(crate) fn answers_as_every_item_tried<I: Items, T: Walk>(rule: Rule<T>) {
         let mesh = node.query();
         for _ in 0..200 {
             let Some(ray) = random_ray(&mut r) else { continue };
-            let got: Option<Hit<Full>> = mesh.cast(&ray, 1000.0);
-            let want: Option<Hit<Full>> = every_item_tried(&items, items.corners().len(), &ray, 1000.0, super::BEHIND, Full::NONE).map(thin);
+            let reach = random_reach(&mut r);
+            let got: Option<Hit<Full>> = mesh.cast(&ray, reach);
+            let want: Option<Hit<Full>> = every_item_tried(&items, items.corners().len(), &ray, reach, super::BEHIND, Full::NONE).map(thin);
             met += want.is_some() as u32;
-            assert_eq!(got, want, "round {round}, ray {ray:?}");
+            assert_eq!(got, want, "round {round}, ray {ray:?}, {reach:?}");
         }
     }
     assert!(met > 5000, "only {met} rays met");
@@ -209,6 +219,6 @@ pub(crate) fn hits_at<I: Items, T: Walk>(rule: Rule<T>, items: I, ray: Ray, t: f
     let mut node = Node::<I, T>::new(rule.build, &mr_core::Knobs::default(), 0, super::BEHIND);
     node.take(items);
     use super::RayQuery;
-    let hit: Hit<super::Full> = node.query().cast(&ray, 100.0).unwrap();
+    let hit: Hit<super::Full> = node.query().cast(&ray, Reach::to(100.0)).unwrap();
     assert_eq!((hit.t, hit.material), (t, material));
 }

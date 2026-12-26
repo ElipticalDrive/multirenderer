@@ -7,9 +7,9 @@ box_grid_query vs block_walk (scalar on cpu; density highest; query contacts; ca
 box_grid_query vs block_walk (scalar on cpu; density lowest; case contact any; case crossing any; case tie held)	query.hits	36828/36828	at=0.1
 box_grid_query vs block_walk (scalar on cpu; density lowest; query contacts; case contact any; case crossing any; case tie held)	query.hits	36828/36828	at=0.1
 box_grid_query vs block_walk (scalar on cpu; query contacts; case contact any; case crossing any; case tie held)	query.hits	36828/36828
-box_grid_query vs block_walk (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; case contact any; case crossing any; case tie held)	query.hits	32869/36828	t=3959 largest 2 by 0,3953,6
-box_grid_query vs block_walk (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; density highest; case contact any; case crossing any; case tie held)	query.hits	32869/36828	at=16	t=3959 largest 2 by 0,3953,6
-box_grid_query vs block_walk (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; density highest; query contacts; case contact any; case crossing any; case tie held)	query.hits	33775/36828	at=16	t=3053 largest 2 by 0,3049,4
-box_grid_query vs block_walk (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; density lowest; case contact any; case crossing any; case tie held)	query.hits	32869/36828	at=0.1	t=3959 largest 2 by 0,3953,6
-box_grid_query vs block_walk (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; density lowest; query contacts; case contact any; case crossing any; case tie held)	query.hits	33775/36828	at=0.1	t=3053 largest 2 by 0,3049,4
-box_grid_query vs block_walk (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; query contacts; case contact any; case crossing any; case tie held)	query.hits	33775/36828	t=3053 largest 2 by 0,3049,4
+box_grid_query vs block_walk (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; case contact any; case crossing any; case tie held)	query.hits	33215/36828	t=3613 largest 2 by 0,3607,6
+box_grid_query vs block_walk (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; density highest; case contact any; case crossing any; case tie held)	query.hits	33215/36828	at=16	t=3613 largest 2 by 0,3607,6
+box_grid_query vs block_walk (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; density highest; query contacts; case contact any; case crossing any; case tie held)	query.hits	34202/36828	at=16	t=2626 largest 1 by 0,2626
+box_grid_query vs block_walk (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; density lowest; case contact any; case crossing any; case tie held)	query.hits	33215/36828	at=0.1	t=3613 largest 2 by 0,3607,6
+box_grid_query vs block_walk (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; density lowest; query contacts; case contact any; case crossing any; case tie held)	query.hits	34202/36828	at=0.1	t=2626 largest 1 by 0,2626
+box_grid_query vs block_walk (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; query contacts; case contact any; case crossing any; case tie held)	query.hits	34202/36828	t=2626 largest 1 by 0,2626

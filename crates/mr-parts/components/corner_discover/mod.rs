@@ -22,7 +22,7 @@ use crate::edges::{
     camera::{self, Camera},
     faces::{self, Face},
     field,
-    ray_query::{self, Finds, Held, Hit, Members, Set, laid},
+    ray_query::{self, Finds, Held, Hit, Members, Reach, Set, laid},
     tiles::{self, Tile},
     voxel_volume::{self, VoxelVolume},
 };
@@ -82,10 +82,10 @@ fn ask<I: Members, Q: Finds + ?Sized, V: VoxelVolume + ?Sized>(
     query: &Q,
     volume: &V,
     ray: &Ray,
-    tmax: f32,
+    reach: Reach,
     asks: I,
 ) -> (Hit<I>, Option<Face>) {
-    match query.find(ray, tmax, asks) {
+    match query.find(ray, reach, asks) {
         Some(h) => (h, face_of(volume, ray, &h)),
         None => (Hit::miss(asks), None),
     }
@@ -187,7 +187,7 @@ $end
 // A pixel cast: its hit, its face's normal and 1 in w (0 for none).
 fn $self.cast(px: vec2<u32>, screen: vec2<u32>, hit: ptr<function, $type.query>) -> vec4<i32> {
     let ray = $camera.ray(px, screen);
-    *hit = $query.cast(ray, f32($knob.view_reach));
+    *hit = $query.cast(ray, 0.0, f32($knob.view_reach));
     if ((*hit).material == 0u) { return vec4<i32>(0); }
     return $self.face_of(ray, (*hit).t, vec3<i32>((*hit).cx, (*hit).cy, (*hit).cz));
 }
@@ -307,7 +307,7 @@ pub fn discover<I, O, C, V, Q>(
     at.sort();
     at.dedup();
     let rays: Vec<_> = at.iter().map(|&px| cam.ray(px, screen)).collect();
-    let cast: Vec<_> = rays.iter().map(|ray| ask(query, volume, ray, node.tmax, asks)).collect();
+    let cast: Vec<_> = rays.iter().map(|ray| ask(query, volume, ray, Reach::to(node.tmax), asks)).collect();
     let [w, h] = t.size();
     if w <= 2 && h <= 2 {
         for ((&[x, y], &(hit, face)), ray) in at.iter().zip(&cast).zip(&rays) {
@@ -326,7 +326,7 @@ pub fn discover<I, O, C, V, Q>(
                 let hit = match faces::meet(&f, ray.origin, ray.dir).filter(|&d| d <= node.tmax) {
                     Some(d) => holding(Hit::of(asks, d, f.cell, f.material), Some(f), &ray, gives),
                     None => {
-                        let (hit, face) = ask(query, volume, &ray, node.tmax, asks);
+                        let (hit, face) = ask(query, volume, &ray, Reach::to(node.tmax), asks);
                         holding(hit, face, &ray, gives)
                     }
                 };
@@ -451,9 +451,9 @@ mod tests {
     struct Counted<'a>(&'a [([i32; 3], u16)], Cell<u32>);
 
     impl Finds for Counted<'_> {
-        fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
+        fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
             self.1.set(self.1.get() + 1);
-            ray_query::nearest_cell(self.0, ray, tmax, none)
+            ray_query::nearest_cell(self.0, ray, reach, none)
         }
     }
 
@@ -500,7 +500,7 @@ mod tests {
         assert_eq!((children.len(), rays), (0, 4));
         assert_eq!(hits[36].cell, [0, 0, 4]);
         let query = Counted(&[([2, 0, 3], 2), ([0, 0, 4], 1)], Cell::new(0));
-        assert_eq!(query.find(&aside, 1000.0, Full::NONE).map(|h| h.cell), Some([2, 0, 3]), "a ray of its own sees it");
+        assert_eq!(query.find(&aside, Reach::to(1000.0), Full::NONE).map(|h| h.cell), Some([2, 0, 3]), "a ray of its own sees it");
     }
 
     /// The face of a hit is the side its ray crosses going in, a hidden side passed over.

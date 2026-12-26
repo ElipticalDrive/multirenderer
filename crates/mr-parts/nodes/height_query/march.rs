@@ -5,7 +5,7 @@
 //! same faces at the same distances, so that it hits the same whatever is known.
 use crate::edges::{
     heightfield::Heightfield,
-    ray_query::{Finds, Hit, Members},
+    ray_query::{Finds, Hit, Members, Reach},
     voxel_volume::stepping,
 };
 use mr_core::Ray;
@@ -48,27 +48,28 @@ impl<H: Heightfield, A> March<H, A> {
 }
 
 impl<H: Heightfield, A: Ahead> Finds for March<H, A> {
-    fn find<O: Members>(&self, ray: &Ray, tmax: f32, none: O) -> Option<Hit<O>> {
+    fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
         let (lo, hi) = self.bounds;
         if (0..2).any(|i| hi[i] <= lo[i]) {
             return None;
         }
         let (o, d) = (ray.origin, ray.dir);
-        // Where the ray enters the plane's box within [0, tmax] (a box unbounded in height), and
+        // Where the ray enters the plane's box within the reach (a box unbounded in height), and
         // the axis entered (of the plane's, by its index there).
         let low = [lo[0] as f32, f32::NEG_INFINITY, lo[1] as f32];
         let high = [hi[0] as f32, f32::INFINITY, hi[1] as f32];
-        let (mut t, t_out, axis) = stepping::enter(ray, low, high, tmax)?;
+        let (mut t, t_out, axis) = stepping::enter(ray, low, high, reach)?;
         let axis = axis.and_then(|a| AXES.iter().position(|&x| x == a));
         let step = AXES.map(|a| if d[a] > 0.0 { 1 } else { -1 });
         // The distance to face `f` of axis `a` (where a cell index changes).
         let face = |a: usize, f: i32| (f as f32 - o[a]) / d[a];
         // The cell on axis `a` once the faces crossed before the crossing of axis `by` at `t`
-        // (nearer, or as near and the axis lower) are, found from the point there; `none` by: at
-        // the start.
-        let reached = |a: usize, t: f32, by: Option<usize>| {
-            let first = o[a].floor() as i32;
-            let Some(by) = by.filter(|_| d[a] != 0.0) else { return first };
+        // (nearer, or as near and the axis lower) are, from cell `first` on, found from the point
+        // there.
+        let crossing = |a: usize, first: i32, t: f32, by: usize| {
+            if d[a] == 0.0 {
+                return first;
+            }
             let up = d[a] > 0.0;
             let step = if up { 1 } else { -1 };
             let crossed = |f: i32| face(a, f) < t || (face(a, f) == t && a < by);
@@ -84,6 +85,14 @@ impl<H: Heightfield, A: Ahead> Finds for March<H, A> {
             }
             c
         };
+        // The cell on each axis where the ray is asked from: a face met just there is crossed going
+        // up, not yet going down.
+        let begun = [0, 1, 2].map(|a| {
+            let first = o[a].floor() as i32;
+            if reach.from > 0.0 { crossing(a, first, reach.from, if d[a] > 0.0 { a + 1 } else { 0 }) } else { first }
+        });
+        // The same from there on; no `by`: at the start.
+        let reached = |a: usize, t: f32, by: Option<usize>| by.map_or(begun[a], |by| crossing(a, begun[a], t, by));
         let mut cell = [0; 2];
         for (i, a) in AXES.into_iter().enumerate() {
             cell[i] = if axis == Some(i) {
@@ -132,9 +141,9 @@ impl<H: Heightfield, A: Ahead> Finds for March<H, A> {
             if let Some(c) = self.heightfield.column(cell[0], cell[1]) {
                 // Where the ray enters and leaves the column's heights, [bottom, top + 1).
                 let (b, top) = (c.bottom, c.top + 1);
-                let inside = o[1] >= b as f32 && o[1] < top as f32;
+                let inside = begun[1] >= b && begun[1] < top;
                 let (near, far) = if d[1] > 0.0 { (b, top) } else { (top, b) };
-                let ahead = inside || (d[1] != 0.0 && (o[1] < b as f32) == (d[1] > 0.0));
+                let ahead = inside || (d[1] != 0.0 && (begun[1] < b) == (d[1] > 0.0));
                 let y1 = if d[1] == 0.0 { f32::INFINITY } else { face(1, far) };
                 // Whether crossing (t, axis) comes before another.
                 let before = |x: (f32, usize), y: (f32, usize)| x.0 < y.0 || (x.0 == y.0 && x.1 < y.1);

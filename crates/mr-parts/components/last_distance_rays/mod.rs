@@ -8,16 +8,15 @@
 //!
 //! Lossy by design: a surface nearer than the hint's distance less `back` that the hint does not
 //! hold (it came into view since, or the view moved) is missed, whatever lies behind it given,
-//! unless the ray would start inside it. A larger `back` misses less and passes over less. Elsewhere the distance is rounded once more, being
-//! the sum of where the ray starts and how far it goes from there (at most 3 rounding steps off in
-//! the unit test's made worlds). Scalar only.
+//! unless the ray would start inside it. A larger `back` misses less and passes over less. Elsewhere
+//! the hit is the whole ray's own: the ray is asked from there, not moved. Scalar only.
 use crate::edges::{
     camera::{self, Camera},
     camera_data,
     field,
-    ray_query::{self, Exit, Finds, Hit, Members, Plain, Set, laid},
+    ray_query::{self, Finds, Hit, Members, Plain, Reach, Set, laid},
 };
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, KnobDecl, Out, Ray, Read, Write};
+use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, KnobDecl, Out, Read, Write};
 
 pub struct Node {
     tmax: f32,
@@ -39,19 +38,13 @@ pub fn hits<I: Members, O: Members, C: Camera + ?Sized, Q: Finds + ?Sized>(
     (asks, gives): (I, O),
 ) -> Hit<O> {
     let ray = cam.ray(px, extent);
-    // Where the ray starts, if past its origin and before its end.
+    // Where the ray is asked from, if past its origin and before its end; a thing it is within there
+    // it met before.
     let start = hint.filter(|h| h.material != 0).map(|h| h.t - node.back).filter(|&s| s > 0.0 && s < node.tmax);
-    let met = start.and_then(|s| {
-        let origin = [0, 1, 2].map(|a| ray.origin[a] + ray.dir[a] * s);
-        let h = query.find(&Ray { origin, dir: ray.dir }, node.tmax - s, asks).filter(|h| h.t > 0.0)?;
-        // Its distances counted from the ray's own origin; an exit before the hit is one the
-        // query does not give (its value of none), left so.
-        let exit = h.part::<Exit>();
-        Some(Hit { t: s + h.t, ..h }.with::<Exit>(|| if exit < h.t { exit } else { s + exit }))
-    });
+    let met = start.and_then(|from| query.find(&ray, Reach { from, to: node.tmax }, asks).filter(|h| h.t > from));
     match met {
         Some(h) => h.kept_in(gives).placed(&ray),
-        None => ray_query::cast_placed(query, &ray, node.tmax, (asks, gives)),
+        None => ray_query::cast_placed(query, &ray, Reach::to(node.tmax), (asks, gives)),
     }
 }
 ray_query::holdings!(hits<C: Camera, Q: Finds>(node: &Node, px: [u32; 2], extent: [u32; 2],
@@ -115,8 +108,12 @@ pub fn component() -> Component {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::edges::{camera::Pinhole, ray_query::Full};
+    use crate::edges::{
+        camera::Pinhole,
+        ray_query::{Exit, Full},
+    };
     use crate::same_bits::Made;
+    use mr_core::Ray;
     use mr_core::math::rounding_steps;
 
     const SCREEN: [u32; 2] = [24, 16];
@@ -126,8 +123,8 @@ mod tests {
     struct Cells(Vec<ray_query::Cell>, u32);
 
     impl Finds for Cells {
-        fn find<S: Members>(&self, ray: &Ray, tmax: f32, none: S) -> Option<Hit<S>> {
-            ray_query::nearest_cell(&self.0, ray, tmax, none).map(|h| h.followed(ray, self.1))
+        fn find<S: Members>(&self, ray: &Ray, reach: Reach, none: S) -> Option<Hit<S>> {
+            ray_query::nearest_cell(&self.0, ray, reach, none).map(|h| h.followed(ray, self.1))
         }
     }
 
@@ -147,7 +144,7 @@ mod tests {
             let cam = Pinhole::looking(eye, [target[0] + 0.3, target[1], target[2] + 0.1], 60.0, 0.0);
             for i in 0..SCREEN[0] * SCREEN[1] {
                 let px = [i % SCREEN[0], i / SCREEN[0]];
-                let whole = ray_query::cast_placed(&cells, &cam.ray(px, SCREEN), 1000.0, (Full::NONE, Full::NONE));
+                let whole = ray_query::cast_placed(&cells, &cam.ray(px, SCREEN), Reach::to(1000.0), (Full::NONE, Full::NONE));
                 f(&cam, &cells, px, whole);
             }
         }
@@ -165,7 +162,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hint_of_the_same_hits_gives_them_but_for_rounding() {
+    fn a_hint_of_the_same_hits_gives_them() {
         let (mut met, mut other, mut steps, mut exit) = (0, 0, 0, 0);
         each(|cam, cells, px, whole| {
             let got = hinted(cam, cells, px, 1.0, Some(whole));
@@ -178,8 +175,7 @@ mod tests {
             exit = exit.max(rounding_steps(got.part::<Exit>(), whole.part::<Exit>()));
         });
         assert!(met > 1000 && other == 0, "{met} hits, {other} others");
-        // The most seen, in rounding steps of each.
-        assert_eq!((steps, exit), (3, 6));
+        assert_eq!((steps, exit), (0, 0), "rounding steps of the distance and of the exit");
     }
 
     /// A wall at z = 20 seen before, a nearer one since that holds the point the ray would start

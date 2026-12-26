@@ -13,7 +13,7 @@ use crate::edges::{
     camera::{self, Camera},
     camera_data::{self, View},
     field,
-    ray_query::{self, Finds, Held, Hit, Members, laid},
+    ray_query::{self, Finds, Held, Hit, Members, Reach, laid},
 };
 use mr_core::{Access, Combine, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Samplings, Write};
 
@@ -56,7 +56,7 @@ pub fn hits<I: Members, O: Members, C: Camera + ?Sized, Q: Finds + ?Sized>(
     let (screen, x0, y) = ([view.w, view.h], px[0] * 2, px[1]);
     let cast = x0 + (y.wrapping_add(node.frame) & 1);
     let cast = if cast < screen[0] { cast } else { x0 };
-    let hit = ray_query::cast_placed(query, &cam.ray([cast, y], screen), node.tmax, sets);
+    let hit = ray_query::cast_placed(query, &cam.ray([cast, y], screen), Reach::to(node.tmax), sets);
     hits.extend((x0..(x0 + 2).min(screen[0])).map(|x| (y * screen[0] + x, 0.0, hit)));
 }
 ray_query::holdings!(hits<C: Camera, Q: Finds>(node: &Node, px: [u32; 2], extent: [u32; 2],
@@ -142,7 +142,7 @@ mod tests {
     struct Echo;
 
     impl RayQuery<Full> for Echo {
-        fn cast(&self, ray: &Ray, _: f32) -> Option<Hit<Full>> {
+        fn cast(&self, ray: &Ray, _: Reach) -> Option<Hit<Full>> {
             let c = ray.dir.map(|d| d.to_bits() as i32);
             Some(ray_query::axis_hit(1.0, c, [0, 0, 1], 1))
         }
@@ -171,7 +171,7 @@ mod tests {
                 }
                 let at = |x: u32, y: u32| {
                     let ray = cam.ray([x, y], [w, h]);
-                    Echo.cast(&ray, 1000.0).map(|h| h.placed(&ray))
+                    Echo.cast(&ray, Reach::to(1000.0)).map(|h| h.placed(&ray))
                 };
                 let mut exact = 0;
                 for y in 0..h {

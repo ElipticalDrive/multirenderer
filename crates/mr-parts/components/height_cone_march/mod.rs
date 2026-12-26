@@ -173,7 +173,7 @@ pub fn component() -> Component {
 mod tests {
     use super::*;
     use crate::edges::heightfield::{Column, Given};
-    use crate::edges::ray_query::{Full, Hit, Orientation, RayQuery};
+    use crate::edges::ray_query::{Full, Hit, Orientation, RayQuery, Reach};
     use crate::nodes::height_query::march::Unknown;
     use crate::same_bits::Made;
     use std::cell::Cell;
@@ -209,10 +209,10 @@ mod tests {
             h.map(|h| (h.t.to_bits(), h.cell, h.material, h.part::<Orientation>().map(f32::to_bits)))
         };
         let every = Counting(h, Cell::default());
-        let want: Option<Hit<Full>> = March::over(&every, Unknown).cast(&ray, 1000.0);
+        let want: Option<Hit<Full>> = March::over(&every, Unknown).cast(&ray, Reach::to(1000.0));
         let asked = clears.each_ref().map(|clear| {
             let some = Counting(h, Cell::default());
-            let got: Option<Hit<Full>> = March::over(&some, clear.clone()).cast(&ray, 1000.0);
+            let got: Option<Hit<Full>> = March::over(&some, clear.clone()).cast(&ray, Reach::to(1000.0));
             assert_eq!(bits(&got), bits(&want), "reach {}: {ray:?}", clear.reach);
             some.1.get()
         });

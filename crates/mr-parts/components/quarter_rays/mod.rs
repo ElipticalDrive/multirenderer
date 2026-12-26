@@ -13,7 +13,7 @@ use crate::edges::{
     camera::{self, Camera, EDGE},
     camera_data,
     field,
-    ray_query::{self, Finds, Held, Hit, Members, beside, laid},
+    ray_query::{self, Finds, Held, Hit, Members, Reach, beside, laid},
     tiles::{self, Tile},
     voxel_volume,
 };
@@ -52,7 +52,7 @@ pub fn quarter<I: Members, O: Members, C: Camera + ?Sized, Q: Finds + ?Sized>(
     if t.size() == [1, 1] {
         let ray = cam.ray([t.x0, t.y0], screen);
         let free = if node.any_side { cam.exact([t.x0, t.y0], screen) } else { None };
-        let hit = beside::on_each_side(query, node.tmax, free, node.rank, |q| ray_query::cast_placed(q, &ray, node.tmax, sets));
+        let hit = beside::on_each_side(query, node.tmax, free, node.rank, |q| ray_query::cast_placed(q, &ray, Reach::to(node.tmax), sets));
         hits.push((t.y0 * screen[0] + t.x0, 0.0, hit));
     } else {
         children.extend(t.quarters());

@@ -33,13 +33,13 @@ macro_rules! corner_wgsl {
 pub(crate) use corner_wgsl;
 
 /// The WGSL of the meeting of one triangle of a list `corner_wgsl!` reads: `fn $self.meet(k, o, d,
-/// tmax) -> vec2<f32>`, where the ray meets triangle `k` within `[0, tmax]` (`triangle_meet`).
+/// tmin, tmax) -> vec2<f32>`, where the ray meets triangle `k` within `[tmin, tmax]` (`triangle_meet`).
 macro_rules! meet_wgsl {
     () => {
         concat!(
-            "// Where the ray meets triangle k within [0, tmax] (triangle_meet).\n",
-            "fn $self.meet(k: u32, o: vec3<f32>, d: vec3<f32>, tmax: f32) -> vec2<f32> {\n",
-            "    return triangle_meet($self.corner(k, 0u), $self.corner(k, 1u), $self.corner(k, 2u), o, d, tmax);\n",
+            "// Where the ray meets triangle k within [tmin, tmax] (triangle_meet).\n",
+            "fn $self.meet(k: u32, o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> vec2<f32> {\n",
+            "    return triangle_meet($self.corner(k, 0u), $self.corner(k, 1u), $self.corner(k, 2u), o, d, tmin, tmax);\n",
             "}\n"
         )
     };
@@ -412,9 +412,9 @@ fn side(o: [f32; 3], d: [f32; 3], x: [f32; 3], y: [f32; 3]) -> i32 {
 }
 
 /// What WGSL code sees of a triangle, and [`sides`] in WGSL (`triangle_sides(o, d, a, b, c) ->
-/// vec3<i32>`, the same digits), and [`meet::meet`] in WGSL (`triangle_meet(a, b, c, o, d, tmax)
+/// vec3<i32>`, the same digits), and [`meet::meet`] in WGSL (`triangle_meet(a, b, c, o, d, tmin, tmax)
 /// -> vec2<f32>`: (t, 1 facing or -1 not), or t < 0: missed; in two parts `triangle_prepare(a, b,
-/// c) -> TrianglePrepared` and `triangle_meet_prepared(tri, o, d, tmax)`, [`meet::prepare`] and
+/// c) -> TrianglePrepared` and `triangle_meet_prepared(tri, o, d, tmin, tmax)`, [`meet::prepare`] and
 /// [`meet::meet_prepared`]; with `triangle_cross`, `triangle_dot`).
 const STRUCT: &str = "struct Triangle {
     ax: f32, ay: f32, az: f32, bx: f32, by: f32, bz: f32, cx: f32, cy: f32, cz: f32, material: u32
@@ -550,15 +550,15 @@ fn triangle_prepare(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> TrianglePrepare
     return TrianglePrepared(a, b, c, b - a, c - a);
 }
 
-// Where the ray meets the triangle (a, b, c) within [0, tmax]: (t, 1 facing or -1 not), or t < 0:
+// Where the ray meets the triangle (a, b, c) within [tmin, tmax]: (t, 1 facing or -1 not), or t < 0:
 // missed (meet::meet): triangle_prepare, then triangle_meet_prepared.
-fn triangle_meet(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, o: vec3<f32>, d: vec3<f32>, tmax: f32)
+fn triangle_meet(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32)
     -> vec2<f32> {
-    return triangle_meet_prepared(triangle_prepare(a, b, c), o, d, tmax);
+    return triangle_meet_prepared(triangle_prepare(a, b, c), o, d, tmin, tmax);
 }
 
 // triangle_meet of the triangle tri was prepared from, per ray (meet::meet_prepared).
-fn triangle_meet_prepared(tri: TrianglePrepared, o: vec3<f32>, d: vec3<f32>, tmax: f32)
+fn triangle_meet_prepared(tri: TrianglePrepared, o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32)
     -> vec2<f32> {
     let none = vec2<f32>(-1.0, 0.0);
     let e1 = tri.e1;
@@ -591,7 +591,7 @@ fn triangle_meet_prepared(tri: TrianglePrepared, o: vec3<f32>, d: vec3<f32>, tma
     }
     if (det == 0.0) { return none; }
     let t = triangle_dot(e2, q) * (1.0 / det);
-    if (!(t >= 0.0 && t <= tmax)) { return none; }
+    if (!(t >= tmin && t <= tmax)) { return none; }
     return vec2<f32>(t, sign);
 }
 

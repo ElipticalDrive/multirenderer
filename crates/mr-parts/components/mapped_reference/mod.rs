@@ -8,7 +8,7 @@ mod known;
 
 use crate::edges::{
     instances::{self, Instance},
-    ray_query::{self, Finds, Hit, Mapped, Members, Steps, Stretch, Weighed, Weights},
+    ray_query::{self, Finds, Hit, Mapped, Members, Reach, Steps, Stretch, Weighed, Weights},
     triangles::{self, Triangle, reference},
 };
 use crate::nodes::mapped_query::{self, Mesh};
@@ -42,9 +42,9 @@ fn placed(mesh: &Mesh, Weighed([w1, w2], id): Weighed, dir: [f32; 3]) -> (InPict
 }
 
 impl<Q: Finds> Finds for Exact<Q> {
-    fn find<S: Members>(&self, ray: &Ray, tmax: f32, none: S) -> Option<Hit<S>> {
-        let Some(mesh) = self.mesh.as_ref().filter(|_| mapped_query::asked(none)) else { return self.inner.find(ray, tmax, none) };
-        let h = self.inner.find(ray, tmax, ray_query::with_weights(none))?;
+    fn find<S: Members>(&self, ray: &Ray, reach: Reach, none: S) -> Option<Hit<S>> {
+        let Some(mesh) = self.mesh.as_ref().filter(|_| mapped_query::asked(none)) else { return self.inner.find(ray, reach, none) };
+        let h = self.inner.find(ray, reach, ray_query::with_weights(none))?;
         let (place, most, way) = placed(mesh, h.part::<Weights>(), ray.dir);
         Some(h.kept_in(none).with::<Mapped>(|| place).with::<Stretch>(|| most).with::<Steps>(|| way))
     }

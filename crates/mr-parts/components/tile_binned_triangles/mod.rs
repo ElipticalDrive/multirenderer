@@ -12,7 +12,7 @@ use crate::edges::{
     camera::{self, Camera},
     camera_data::{self, View},
     field,
-    ray_query::{self, Hit, Members, laid},
+    ray_query::{self, Hit, Members, Reach, laid},
     triangles,
 };
 use crate::tree_mesh::Nearest;
@@ -71,7 +71,7 @@ pub fn hits<I: Members, O: Members, C: Camera + ?Sized>(
     let mut best = Nearest::default();
     let Some(bin) = node.bins.get(((px[1] / size) * node.across + px[0] / size) as usize) else { return Hit::miss(gives) };
     for &i in bin {
-        best.offer(set, i, ray.origin, ray.dir, node.tmax);
+        best.offer(set, i, ray.origin, ray.dir, Reach::to(node.tmax));
     }
     let hit = ray_query::trees::hit(set, &ray, ray_query::BEHIND, best.0, gives);
     hit.map_or(Hit::miss(gives), |h| h.placed(&ray))
@@ -189,7 +189,7 @@ mod tests {
                     let ray = cam.ray([x, y], screen);
                     let mut want: Option<(f32, u16)> = None;
                     for tri in set.iter() {
-                        if let Some((t, _)) = meet(tri, ray.origin, ray.dir, 1000.0)
+                        if let Some((t, _)) = meet(tri, ray.origin, ray.dir, 1000.0.into())
                             && want.is_none_or(|(bt, _)| t < bt)
                         {
                             want = Some((t, tri.material));

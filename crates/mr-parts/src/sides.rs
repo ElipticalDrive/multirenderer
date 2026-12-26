@@ -147,9 +147,9 @@ impl<'a> Turned<'a> {
         out
     }
 
-    /// `ray`, starting on it `gone` from the eye, turned to this side by about `by` of its
+    /// `ray`, the one it is of as cast, turned to this side by about `by` of its
     /// length: only to find what lies there, each thing found then held against the exact ray.
-    pub fn about(&self, ray: &Ray, gone: f64, by: f64) -> Ray {
+    pub fn about(&self, ray: &Ray, by: f64) -> Ray {
         let d = ray.dir.map(f64::from);
         let third = [2, 0, 1];
         // Products `d_a e_b - d_b e_a` of these signs, adding up to 0 as those of an `e` do.
@@ -163,8 +163,7 @@ impl<'a> Turned<'a> {
         }
         let most = w.iter().fold(0.0f64, |m, x| m.max(x.abs()));
         let e = cross(w, d).map(|x| x / most * by);
-        let moved = |k: usize, x: f32, times: f64| (f64::from(x) + e[k] * times) as f32;
-        Ray { origin: [0, 1, 2].map(|k| moved(k, ray.origin[k], gone)), dir: [0, 1, 2].map(|k| moved(k, ray.dir[k], 1.0)) }
+        Ray { origin: ray.origin, dir: [0, 1, 2].map(|k| (f64::from(ray.dir[k]) + e[k]) as f32) }
     }
 }
 
@@ -240,7 +239,7 @@ mod tests {
             let ray = Ray { origin: [0.0; 3], dir };
             let through = Through::of(&ray);
             for t in Turned::each(&through) {
-                let d = t.about(&ray, 0.0, 1.0 / 1024.0).dir.map(f64::from);
+                let d = t.about(&ray, 1.0 / 1024.0).dir.map(f64::from);
                 for i in 0..3 {
                     let (a, b) = (i, (i + 1) % 3);
                     let (da, db) = (f64::from(dir[a]), f64::from(dir[b]));

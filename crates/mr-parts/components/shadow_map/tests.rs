@@ -1,5 +1,5 @@
 use super::*;
-use crate::edges::ray_query::{Hit, Plain, Rules, nearest_cell_in};
+use crate::edges::ray_query::{Hit, Plain, Reach, Rules, nearest_cell_in};
 
 /// Solid cells, each with its material.
 type Solid = Vec<([i32; 3], u16)>;
@@ -8,8 +8,8 @@ type Solid = Vec<([i32; 3], u16)>;
 struct Cells(Solid);
 
 impl RayQuery<Plain> for Cells {
-    fn cast(&self, ray: &Ray, tmax: f32) -> Option<Hit<Plain>> {
-        nearest_cell_in(&self.0, ray, tmax, Rules::default(), Plain::NONE)
+    fn cast(&self, ray: &Ray, reach: Reach) -> Option<Hit<Plain>> {
+        nearest_cell_in(&self.0, ray, reach, Rules::default(), Plain::NONE)
     }
 }
 

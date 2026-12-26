@@ -4,9 +4,9 @@
 //! length, and so none. Stated once for whoever walks a ray, step by step ([`Walk`]), and as plainly
 //! for the references ([`stretches`]).
 //!
-//! A hit at t 0 is a cell the ray was cast from within: the eye's, or one touching the cell just
-//! left (a gap below the offset a ray goes on by, 1/1024, is taken as none). So its stretch begins
-//! where the last cell was left.
+//! A hit just where the query was asked from is a cell the ray is within there: the eye's, or one
+//! touching the cell just left (a gap below the offset a ray goes on by, 1/1024, is taken as none).
+//! So its stretch begins where the last cell was left.
 use super::{Exit, Full, Hit, panes::leaving};
 
 /// How far along a ray the media are gathered, in units of its direction: the view's knob
@@ -42,19 +42,20 @@ impl Walk {
         Walk { open: h.t, within: h.material as usize, left: h.part::<Exit>(), far }
     }
 
-    /// The ray, cast again from `gone` on, meets `h` (a miss: nothing as far as it is followed): each stretch
-    /// that ends there, from the nearest on, is given to `stretch` (from, length, which).
+    /// The ray, asked again from `asked` on, meets `h` (a miss: nothing as far as it is followed):
+    /// each stretch that ends there, from the nearest on, is given to `stretch` (from, length,
+    /// which).
     #[inline]
-    pub fn meets(&mut self, gone: f32, h: &Hit<Full>, mut stretch: impl FnMut(f32, f32, usize)) {
+    pub fn meets(&mut self, asked: f32, h: &Hit<Full>, mut stretch: impl FnMut(f32, f32, usize)) {
         let within = h.material as usize;
         let start = if h.material == 0 {
             self.far.max(self.left)
-        } else if h.t > 0.0 {
-            gone + h.t
+        } else if h.t > asked {
+            h.t
         } else {
             self.left
         };
-        if h.material == 0 || h.t > 0.0 || within != self.within {
+        if h.material == 0 || h.t > asked || within != self.within {
             let mut on = |from: f32, to: f32, which| {
                 let to = to.min(self.far);
                 if to > from {
@@ -65,7 +66,7 @@ impl Walk {
             on(self.left, start, 0);
             (self.open, self.within) = (start, within);
         }
-        self.left = if h.material == 0 { start } else { gone + h.part::<Exit>() };
+        self.left = if h.material == 0 { start } else { h.part::<Exit>() };
     }
 
     /// The ray is followed no further: the body it is in, up to where it left the last cell met.
@@ -86,22 +87,22 @@ pub struct Stretch {
     pub which: usize,
 }
 
-/// Where the ray meeting `hits` in turn, each cast from where it left the one before
+/// Where the ray meeting `hits` in turn, each asked from where it left the one before
 /// ([`leaving`]), is in each: the whole cell, from where it comes in to where it leaves it, in f64, none of
 /// it past `far` ([`far()`]); a miss as the end of the space there.
 pub fn cells<'a>(hits: impl IntoIterator<Item = &'a Hit<Full>>, far: f32) -> Vec<Stretch> {
     let far = f64::from(far);
-    let (mut gone, mut out) = (0.0f64, Vec::<Stretch>::new());
+    let (mut asked, mut out) = (0.0f32, Vec::<Stretch>::new());
     for h in hits {
         let left = out.last().map_or(0.0, |c| c.to);
-        let to = gone + f64::from(h.part::<Exit>());
-        let (from, to, which) = match (h.material, h.t > 0.0) {
+        let to = f64::from(h.part::<Exit>());
+        let (from, to, which) = match (h.material, h.t > asked) {
             (0, _) => (far, far, 0),
-            (m, true) => (gone + f64::from(h.t), to, m.into()),
+            (m, true) => (f64::from(h.t), to, m.into()),
             (m, false) => (left, to, m.into()),
         };
         out.push(Stretch { from: from.min(far), to: to.min(far), which });
-        gone += f64::from(leaving(h));
+        asked = leaving(h);
     }
     out
 }
@@ -135,18 +136,17 @@ mod tests {
     const FAR: f32 = 128.0;
 
     /// The hits of a ray from x `from` along +x of the cells `row` (x, material), nearest first, each
-    /// cast from where the one before was left, a miss last; and where each was cast from.
+    /// asked from where the one before was left, a miss last; and where each was asked from.
     fn met(row: &[(i32, u16)], from: f32) -> Vec<(f32, Hit<Full>)> {
-        let (mut gone, mut out) = (0.0, vec![]);
+        let (mut asked, mut out) = (0.0f32, vec![]);
         loop {
-            let x = from + gone;
-            let Some(&(c, m)) = row.iter().find(|(c, _)| (c + 1) as f32 > x) else {
-                out.push((gone, Hit::MISS));
+            let Some(&(c, m)) = row.iter().find(|(c, _)| (c + 1) as f32 - from > asked) else {
+                out.push((asked, Hit::MISS));
                 return out;
             };
-            let h = axis_hit((c as f32 - x).max(0.0), [c, 0, 0], [-1, 0, 0], m).with::<Exit>(|| (c + 1) as f32 - x);
-            out.push((gone, h));
-            gone += leaving(&h);
+            let h = axis_hit((c as f32 - from).max(asked), [c, 0, 0], [-1, 0, 0], m).with::<Exit>(|| (c + 1) as f32 - from);
+            out.push((asked, h));
+            asked = leaving(&h);
         }
     }
 
@@ -154,7 +154,7 @@ mod tests {
     fn both(row: &[(i32, u16)], from: f32) -> [Vec<(f32, f32, usize)>; 2] {
         let met = met(row, from);
         let (mut walk, mut steps) = (Walk::start(FAR), vec![]);
-        met.iter().for_each(|(gone, h)| walk.meets(*gone, h, |from, length, which| steps.push((from, length, which))));
+        met.iter().for_each(|(asked, h)| walk.meets(*asked, h, |from, length, which| steps.push((from, length, which))));
         let cells = cells(met.iter().map(|(_, h)| h), FAR);
         let eye = Stretch { from: 0.0, to: 0.0, which: 0 };
         let all: Vec<Stretch> = [eye].into_iter().chain(cells).collect();

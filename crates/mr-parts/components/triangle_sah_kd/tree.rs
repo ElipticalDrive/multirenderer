@@ -3,7 +3,7 @@
 //! across a plane listed on both sides; a leaf holds a range of a shared list of items. The boxes
 //! are widened by a margin far above their rounding (2^-18 of their size, and 2^-18), so a ray
 //! meeting an item passes through every leaf region listing it. The walk goes front to back with
-//! a stack of (node, tmin, tmax).
+//! a stack of (node, entry, exit).
 
 use crate::kd_tree;
 pub use crate::kd_tree::Tree;

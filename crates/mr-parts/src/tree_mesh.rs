@@ -8,6 +8,7 @@
 //! it, the node's calls and the component are the query's edge type's.
 use std::sync::Arc;
 
+use crate::reach::Reach;
 use mr_core::Knobs;
 
 /// The corners of an item, as a rule is given them.
@@ -15,8 +16,8 @@ pub(crate) type Corners = [[f32; 3]; 3];
 
 /// Items a ray meets, by index.
 pub trait Meets {
-    /// Where a ray from `o` along `d` meets item `i` before `tmax`, and the side met.
-    fn meet(&self, i: u32, o: [f32; 3], d: [f32; 3], tmax: f32) -> Option<(f32, bool)>;
+    /// Where a ray from `o` along `d` meets item `i` within `reach`, and the side met.
+    fn meet(&self, i: u32, o: [f32; 3], d: [f32; 3], reach: Reach) -> Option<(f32, bool)>;
     fn material(&self, i: u32) -> u16;
     /// The orientation of item `i`, met on the side `facing`.
     fn orientation(&self, i: u32, facing: bool) -> [f32; 3];
@@ -49,18 +50,18 @@ pub trait Items: Meets + Clone + Default + Send + Sync + 'static {
 
 /// A tree a ray walks over the items' indices.
 pub trait Walk: Default + Send + Sync + 'static {
-    /// Calls `visit` with each item a ray from `o` along `d` may meet before `tmax` and the
+    /// Calls `visit` with each item a ray from `o` along `d` may meet within `reach` and the
     /// distance up to which a hit on it counts there (infinity: wherever it is met; a grid: up
     /// to where the ray leaves the cell listing it), parts beyond the t `visit` returns (the
     /// nearest hit so far) passed by.
-    fn walk(&self, o: [f32; 3], d: [f32; 3], tmax: f32, visit: impl FnMut(u32, f32) -> f32);
+    fn walk(&self, o: [f32; 3], d: [f32; 3], reach: Reach, visit: impl FnMut(u32, f32) -> f32);
     /// The words its WGSL reads after the items', one list per binding, none empty.
     fn words(&self) -> Vec<Vec<u32>>;
 }
 
 impl Walk for crate::box_tree::Tree {
-    fn walk(&self, o: [f32; 3], d: [f32; 3], tmax: f32, mut visit: impl FnMut(u32, f32) -> f32) {
-        crate::box_tree::Tree::walk(self, o, d, tmax, |i| visit(i, f32::INFINITY));
+    fn walk(&self, o: [f32; 3], d: [f32; 3], reach: Reach, mut visit: impl FnMut(u32, f32) -> f32) {
+        crate::box_tree::Tree::walk(self, o, d, reach, |i| visit(i, f32::INFINITY));
     }
     fn words(&self) -> Vec<Vec<u32>> {
         vec![self.node_words(), never_empty(&self.order)]
@@ -68,8 +69,8 @@ impl Walk for crate::box_tree::Tree {
 }
 
 impl Walk for crate::kd_tree::Tree {
-    fn walk(&self, o: [f32; 3], d: [f32; 3], tmax: f32, mut visit: impl FnMut(u32, f32) -> f32) {
-        crate::kd_tree::Tree::walk(self, o, d, tmax, |i| visit(i, f32::INFINITY));
+    fn walk(&self, o: [f32; 3], d: [f32; 3], reach: Reach, mut visit: impl FnMut(u32, f32) -> f32) {
+        crate::kd_tree::Tree::walk(self, o, d, reach, |i| visit(i, f32::INFINITY));
     }
     fn words(&self) -> Vec<Vec<u32>> {
         vec![self.node_words(), never_empty(&self.order), self.root_words()]
@@ -77,8 +78,8 @@ impl Walk for crate::kd_tree::Tree {
 }
 
 impl Walk for crate::grid::Grid {
-    fn walk(&self, o: [f32; 3], d: [f32; 3], tmax: f32, visit: impl FnMut(u32, f32) -> f32) {
-        crate::grid::Grid::walk(self, o, d, tmax, visit);
+    fn walk(&self, o: [f32; 3], d: [f32; 3], reach: Reach, visit: impl FnMut(u32, f32) -> f32) {
+        crate::grid::Grid::walk(self, o, d, reach, visit);
     }
     fn words(&self) -> Vec<Vec<u32>> {
         vec![self.shape_words(), self.starts.clone(), never_empty(&self.items)]
@@ -115,10 +116,10 @@ pub struct Mesh<I, T> {
 }
 
 impl<I: Items, T: Walk> Mesh<I, T> {
-    /// The nearest item a ray from `o` along `d` meets before `tmax`: t, its index, the side.
-    pub fn nearest(&self, o: [f32; 3], d: [f32; 3], tmax: f32) -> Option<(f32, u32, bool)> {
+    /// The nearest item a ray from `o` along `d` meets within `reach`: t, its index, the side.
+    pub fn nearest(&self, o: [f32; 3], d: [f32; 3], reach: Reach) -> Option<(f32, u32, bool)> {
         let mut best = Nearest::default();
-        self.tree.walk(o, d, tmax, |i, until| best.offer(&self.items, i, o, d, tmax.min(until)));
+        self.tree.walk(o, d, reach, |i, until| best.offer(&self.items, i, o, d, reach.up_to(until)));
         best.0
     }
 }
@@ -129,13 +130,13 @@ impl<I: Items, T: Walk> Mesh<I, T> {
 pub(crate) struct Nearest(pub Option<(f32, u32, bool)>);
 
 impl Nearest {
-    /// Meets item `i` of `items` by a ray from `o` along `d` before `tmax`, kept if nearer than
+    /// Meets item `i` of `items` by a ray from `o` along `d` within `reach`, kept if nearer than
     /// the nearest so far; the nearest t so far (infinity before any), past which a walk passes
     /// parts by.
     #[inline]
-    pub fn offer<I: Meets>(&mut self, items: &I, i: u32, o: [f32; 3], d: [f32; 3], tmax: f32)
+    pub fn offer<I: Meets>(&mut self, items: &I, i: u32, o: [f32; 3], d: [f32; 3], reach: Reach)
     -> f32 {
-        if let Some((t, facing)) = items.meet(i, o, d, tmax)
+        if let Some((t, facing)) = items.meet(i, o, d, reach)
             && self.0.is_none_or(|(bt, bi, _)| t < bt || (t == bt && i < bi))
         {
             self.0 = Some((t, i, facing));

@@ -6,6 +6,7 @@
 //! (blocks, faces, points, triangles): a leaf holds the items' indices. The node layout, the
 //! margin, the walk and the flattening are shared too by the trees built by other rules ([`sah`],
 //! and the techniques' own: Morton codes, clustering, spatial splits), each keeping only its rule.
+use crate::reach::Reach;
 
 pub(crate) mod sah;
 
@@ -114,12 +115,12 @@ fn split(boxes: &[[[f32; 3]; 2]], tree: &mut Tree, start: usize, end: usize, at:
     split(boxes, tree, start + mid, end, first + 1);
 }
 
-/// The ray's span inside the box `lo .. hi` within `[0, tmax]` by the slab method, closed along
-/// the axes it moves on, half-open along one it does not: where it starts (0 where it starts
-/// inside) and the axis entered across there (of axes entered at once the first; none: it
+/// The ray's span inside the box `lo .. hi` within `reach` by the slab method, closed along
+/// the axes it moves on, half-open along one it does not: where it starts (`reach.from` where it
+/// starts inside) and the axis entered across there (of axes entered at once the first; none: it
 /// starts inside).
-pub(crate) fn slab(lo: [f32; 3], hi: [f32; 3], o: [f32; 3], d: [f32; 3], tmax: f32) -> Option<(f32, Option<usize>)> {
-    let (mut t0, mut t1, mut axis) = (0.0f32, tmax, None);
+pub(crate) fn slab(lo: [f32; 3], hi: [f32; 3], o: [f32; 3], d: [f32; 3], reach: Reach) -> Option<(f32, Option<usize>)> {
+    let (mut t0, mut t1, mut axis) = (reach.from, reach.to, None);
     for a in 0..3 {
         if d[a] == 0.0 {
             if o[a] < lo[a] || o[a] >= hi[a] {
@@ -138,16 +139,16 @@ pub(crate) fn slab(lo: [f32; 3], hi: [f32; 3], o: [f32; 3], d: [f32; 3], tmax: f
 }
 
 /// Where the ray from `o` along `d` meets the block of least cell `base` and `extent` cells
-/// within `[0, tmax]`: the cell of it the ray meets and
+/// within `reach`: the cell of it the ray meets and
 /// t and the axis entered across (none: it starts inside) as that cell is met on its own. The
 /// cell is found near the point where the ray meets the block: of the block's cells within one
 /// of it along each axis the ray moves on but the one entered across, each met on its own
 /// ([`slab`]), the nearest, of equally near ones the least by (z, y, x), as the walk references
 /// choose among cells.
-pub(crate) fn meet(base: [i32; 3], extent: [u32; 3], o: [f32; 3], d: [f32; 3], tmax: f32) -> Option<(f32, Option<usize>, [i32; 3])> {
+pub(crate) fn meet(base: [i32; 3], extent: [u32; 3], o: [f32; 3], d: [f32; 3], reach: Reach) -> Option<(f32, Option<usize>, [i32; 3])> {
     let lo = base.map(|c| c as f32);
     let hi: [f32; 3] = [0, 1, 2].map(|a| lo[a] + extent[a] as f32);
-    let (t0, axis) = slab(lo, hi, o, d, tmax)?;
+    let (t0, axis) = slab(lo, hi, o, d, reach)?;
     let last = |a: usize| base[a] + extent[a] as i32 - 1;
     let near = [0, 1, 2].map(|a| {
         if Some(a) == axis {
@@ -168,7 +169,7 @@ pub(crate) fn meet(base: [i32; 3], extent: [u32; 3], o: [f32; 3], d: [f32; 3], t
             continue;
         }
         let c = cell.map(|v| v as f32);
-        let Some((t, entered)) = slab(c, c.map(|v| v + 1.0), o, d, tmax) else { continue };
+        let Some((t, entered)) = slab(c, c.map(|v| v + 1.0), o, d, reach) else { continue };
         let key = |c: [i32; 3]| [c[2], c[1], c[0]];
         if best.is_none_or(|(bt, _, bc)| t < bt || (t == bt && key(cell) < key(bc))) {
             best = Some((t, entered, cell));
@@ -191,8 +192,8 @@ macro_rules! node_box_wgsl {
 pub(crate) use node_box_wgsl;
 
 /// The WGSL of a tree's walk over the nodes a component keeps in its storage `$self.nodes` (eight
-/// words each: `lo`, `hi` as `f32`, `first`, `count`): `fn $self.enters(n, o, d, limit) -> bool`,
-/// whether the ray passes through node `n`'s box within `[0, limit]` ([`box_enter`]); under the
+/// words each: `lo`, `hi` as `f32`, `first`, `count`): `fn $self.enters(n, o, d, tmin, limit) -> bool`,
+/// whether the ray passes through node `n`'s box within `[tmin, limit]` ([`box_enter`]); under the
 /// name `$enters` over the storage `$nodes` where given.
 macro_rules! enters_wgsl {
     () => {
@@ -200,24 +201,24 @@ macro_rules! enters_wgsl {
     };
     ($enters:literal, $nodes:literal) => {
         concat!(
-            "// Whether the ray passes through node n's box within [0, limit] (box_tree::box_enter).\n",
-            "fn $self.", $enters, "(n: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> bool {\n",
+            "// Whether the ray passes through node n's box within [tmin, limit] (box_tree::box_enter).\n",
+            "fn $self.", $enters, "(n: u32, o: vec3<f32>, d: vec3<f32>, tmin: f32, limit: f32) -> bool {\n",
             crate::box_tree::node_box_wgsl!($nodes),
-            "    return ray_query_box_enter(lo, hi, o, d, limit) >= 0.0;\n",
+            "    return ray_query_box_enter(lo, hi, o, d, tmin, limit) >= 0.0;\n",
             "}\n"
         )
     };
 }
 pub(crate) use enters_wgsl;
 
-/// Where the ray from `o` along `d` enters the box `lo` .. `hi` within `[0, limit]`, `limit`
-/// taken a little longer than given (so an item met at `limit` is not passed by): the distance
-/// (0 where it starts inside), or none. The box entry of the techniques walking trees of boxes;
-/// in WGSL `ray_query_box_enter(lo, hi, o, d, limit)`, -1 for none, which every ray query
-/// port declares.
+/// Where the ray from `o` along `d` enters the box `lo` .. `hi` within `reach` taken a little wider
+/// than given (so an item met at an end of it is not passed by, [`Reach::widened`]): the distance
+/// (where that begins if it starts inside), or none. The box entry of the techniques walking trees
+/// of boxes; in WGSL `ray_query_box_enter(lo, hi, o, d, tmin, limit)`, -1 for none, which every ray
+/// query port declares.
 #[inline]
-pub fn box_enter(lo: [f32; 3], hi: [f32; 3], o: [f32; 3], d: [f32; 3], limit: f32) -> Option<f32> {
-    let (mut near, mut far) = (0.0f32, limit * (1.0 + 1.0 / 65536.0) + f32::MIN_POSITIVE);
+pub fn box_enter(lo: [f32; 3], hi: [f32; 3], o: [f32; 3], d: [f32; 3], reach: Reach) -> Option<f32> {
+    let Reach { from: mut near, to: mut far } = reach.widened();
     for a in 0..3 {
         if d[a] == 0.0 {
             if o[a] < lo[a] || o[a] > hi[a] {
@@ -246,10 +247,11 @@ impl Tree {
     }
 
     /// Calls `visit` with the items of every leaf the ray from `o` along `d` passes through
-    /// within the limit `visit` returns (the nearest hit so far), with a stack of nodes to visit.
+    /// within `reach`, up to what `visit` returns (the nearest hit so far), with a stack of nodes
+    /// to visit.
     #[inline]
-    pub fn walk(&self, o: [f32; 3], d: [f32; 3], tmax: f32, visit: impl FnMut(u32) -> f32) {
-        self.walk_as(|b| (b.lo, b.hi), o, d, tmax, visit);
+    pub fn walk(&self, o: [f32; 3], d: [f32; 3], reach: Reach, visit: impl FnMut(u32) -> f32) {
+        self.walk_as(|b| (b.lo, b.hi), o, d, reach, visit);
     }
 
     /// [`Tree::walk`], each node's box the one `bounds` gives of it (the nodes placed elsewhere).
@@ -259,17 +261,17 @@ impl Tree {
         bounds: impl Fn(&Bound) -> ([f32; 3], [f32; 3]),
         o: [f32; 3],
         d: [f32; 3],
-        tmax: f32,
+        reach: Reach,
         mut visit: impl FnMut(u32) -> f32,
     ) {
-        let mut limit = tmax;
+        let mut left = reach;
         let mut stack = [0u32; 64];
         let mut top = 1;
         while top > 0 {
             top -= 1;
             let b = &self.nodes[stack[top] as usize];
             let (lo, hi) = bounds(b);
-            if box_enter(lo, hi, o, d, limit).is_none() {
+            if box_enter(lo, hi, o, d, left).is_none() {
                 continue;
             }
             if b.count == INNER {
@@ -278,7 +280,7 @@ impl Tree {
                 top += 2;
             } else {
                 for &i in &self.order[b.first as usize..(b.first + b.count) as usize] {
-                    limit = limit.min(visit(i));
+                    left = left.up_to(visit(i));
                 }
             }
         }
