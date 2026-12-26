@@ -135,7 +135,7 @@ pub fn edge_type() -> crate::EdgeType {
         uses: vec![lighting::sky::uses(), lighting::lights::uses(), materials::pictures::uses(), materials::transmission::uses(), lighting::media::uses()],
         between: vec![geometry::between()],
         observers: vec![materials::observer()],
-        ..crate::EdgeType::of(port).and(materials::levels::output("")).and(world_state::port(""))
+        ..crate::EdgeType::of(port).and(materials::levels::output("")).and(world_state::port("")).grid_of::<world_state::Sample>()
     }
 }
 

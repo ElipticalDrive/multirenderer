@@ -4,9 +4,10 @@
 //! given, cannot be given). A state is whole, so a newer one of its maker stands in place of all its
 //! older ones, and which it is says its serial. A maker is what writes an edge: where the states of
 //! several are made one, whoever makes it is its maker.
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use mr_core::{Category, Field, Number, PartBits, Port, Stored};
+use mr_core::{ApiType, Category, Difference, Element, Field, Number, PartBits, Port, Stored, math};
 
 /// The strategy wanting all the edge holds: there is nothing to ask for, so nothing is said back.
 pub const ALL: &str = "all";
@@ -84,6 +85,11 @@ pub enum Mark {
 }
 
 impl Entry {
+    /// Whether `cell` lies in its box.
+    #[inline]
+    pub fn holds(&self, cell: [i32; 3]) -> bool {
+        (0..3).all(|a| self.lo[a] <= cell[a] && cell[a] < self.hi[a])
+    }
     /// Whether what it says is said of all `other` is of: its whole box, all its information.
     fn covers(&self, other: &Entry) -> bool {
         let within = (0..3).all(|a| self.lo[a] <= other.lo[a] && other.hi[a] <= self.hi[a]);
@@ -147,13 +153,18 @@ const ENTRY: usize = 10;
 impl State {
     /// It as an edge carries it.
     pub fn value(&self) -> Value {
+        collect(self.words())
+    }
+
+    /// Its stored form.
+    pub fn words(&self) -> Vec<u32> {
         let h = &self.hints;
         let mut words = vec![self.serial, self.as_of, h.unit, h.room, h.take.to_bits(), h.give.to_bits(), h.drop.to_bits()];
         for e in &self.entries {
             words.extend(e.lo.iter().chain(&e.hi).map(|&c| c as u32));
             words.extend([e.info, e.priority.to_bits(), e.mark as u32, e.as_of]);
         }
-        Value(words.into())
+        words
     }
 }
 
@@ -173,6 +184,12 @@ impl Value {
     }
 }
 
+/// The state whose stored form is `words` (scalar code built together pushes them as items).
+#[inline]
+pub fn collect(words: Vec<u32>) -> Value {
+    Value(words.into())
+}
+
 /// A port carrying the states of one maker: of those made since a reader's last run it takes the
 /// newest alone.
 pub fn port(name: &'static str) -> Port {
@@ -181,10 +198,87 @@ pub fn port(name: &'static str) -> Port {
     let down = |words: &[u32], _: Option<mr_core::Value>, _: PartBits| Box::new(Value(words.into())) as mr_core::Value;
     Port::of::<Value>(name)
         .category(Category::new("world state", "What one side of a world's edge wants, holds or cannot give, box by box."))
+        .code("scalar", concat!(module_path!(), "::{collect}"))
         .stored(Stored { fields: FIELDS, shared: Some("u32"), ..Stored::new(1, up, down) })
         .changes(newest)
         .together(together)
-        .generators(&["picked_states"])
+        .generators(&["picked_states", "random_state"])
+}
+
+/// What a state says of one cell, as a probe stores it: the same however its boxes are cut and
+/// in whatever order they come.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sample {
+    pub cell: [i32; 3],
+    /// The marks of the entries whose box holds the cell: bit `m` for the mark of number `m`.
+    pub marks: u32,
+    /// The highest priority among those entries; 0 with none.
+    pub priority: f32,
+    /// The state's own `as_of`; 0 where nothing is stated.
+    pub as_of: u32,
+}
+
+impl Sample {
+    /// What `state` says of each of `cells`: its entries gone over once, a small box asking for its own
+    /// cells, another each cell asked, so a state of very many boxes is sampled as fast as it is read.
+    pub fn of(state: Option<&State>, cells: &[[i32; 3]]) -> Vec<Sample> {
+        let as_of = state.map_or(0, |s| s.as_of);
+        let mut all: Vec<Sample> = cells.iter().map(|&cell| Sample { cell, as_of, ..Sample::default() }).collect();
+        let mut at: HashMap<[i32; 3], Vec<usize>> = HashMap::new();
+        cells.iter().enumerate().for_each(|(k, &cell)| at.entry(cell).or_default().push(k));
+        for e in state.iter().flat_map(|s| &s.entries) {
+            let mut say = |k: usize| {
+                let s = &mut all[k];
+                s.priority = if s.marks == 0 { e.priority } else { s.priority.max(e.priority) };
+                s.marks |= 1 << e.mark as u32;
+            };
+            let held: i64 = (0..3).map(|a| (i64::from(e.hi[a]) - i64::from(e.lo[a])).clamp(0, 1 << 20)).product();
+            if held < cells.len() as i64 {
+                let [x, y, z] = [0, 1, 2].map(|a| e.lo[a]..e.hi[a]);
+                let own = z.flat_map(|z| y.clone().flat_map({ let x = x.clone(); move |y| x.clone().map(move |x| [x, y, z]) }));
+                own.filter_map(|cell| at.get(&cell)).flatten().for_each(|&k| say(k));
+            } else {
+                (0..cells.len()).filter(|&k| e.holds(cells[k])).for_each(say);
+            }
+        }
+        all
+    }
+}
+
+const SAMPLE_WGSL: &str = "struct StateSample { cx: i32, cy: i32, cz: i32, marks: u32, priority: f32, as_of: u32 }\n";
+
+impl Element for Sample {
+    const CATEGORY: Category = Category::new("state samples", "A cell of a world and what a state says of it.");
+    const WORDS: usize = 6;
+    const FIELDS: &'static [Field] = &[
+        Field { name: "cx", word: 0, number: Number::I32 },
+        Field { name: "cy", word: 1, number: Number::I32 },
+        Field { name: "cz", word: 2, number: Number::I32 },
+        Field { name: "marks", word: 3, number: Number::U32 },
+        Field { name: "priority", word: 4, number: Number::F32 },
+        Field { name: "as_of", word: 5, number: Number::U32 },
+    ];
+    const TYPES: &'static [ApiType] = &[ApiType { api: "wgsl", name: "StateSample", decls: SAMPLE_WGSL }];
+    #[inline]
+    fn write(&self, out: &mut Vec<u32>) {
+        out.extend(self.cell.map(|c| c as u32));
+        out.extend([self.marks, self.priority.to_bits(), self.as_of]);
+    }
+    #[inline]
+    fn read(w: &[u32]) -> Self {
+        let cell = [w[0], w[1], w[2]].map(|c| c as i32);
+        Sample { cell, marks: w[3], priority: f32::from_bits(w[4]), as_of: w[5] }
+    }
+    /// Another cell asked, other marks (the priorities then say nothing), the priority in rounding
+    /// steps, another value it was made from.
+    const MEASURE: Option<fn(&Self, &Self) -> Vec<Difference>> = Some(|a, b| {
+        let kinds = [("wrong place", a.cell != b.cell), ("wrong marks", a.marks != b.marks), ("wrong as_of", a.as_of != b.as_of)];
+        let mut all: Vec<_> = kinds.into_iter().filter(|k| k.1).map(|(kind, _)| Difference { kind, steps: None }).collect();
+        if a.marks == b.marks && a.priority != b.priority {
+            all.push(Difference { kind: "priority", steps: Some(math::rounding_steps(a.priority, b.priority)) });
+        }
+        all
+    });
 }
 
 /// States of one maker as one: the one of the greatest serial, of equal ones the last. A value
@@ -306,6 +400,25 @@ mod tests {
         let said = State { serial: 9, as_of: 4, hints: Hints::default(), entries: vec![held] };
         assert_eq!(answered(Some(&state.value())).state(), Some(said));
         assert_eq!(answered(None).state(), Some(State::default()));
+    }
+
+    /// Boxes cut otherwise, listed in another order, say the same of every cell; a cell of two boxes has
+    /// both marks and the higher priority, and one of none has none.
+    #[test]
+    fn a_sample_does_not_tell_how_boxes_are_cut() {
+        let entry = |lo: i32, hi: i32, mark, priority| Entry { lo: [lo, 0, 0], hi: [hi, 2, 2], info: 0, priority, mark, as_of: 3 };
+        let state = |entries: &[Entry]| State { serial: 1, as_of: 3, entries: entries.to_vec(), ..State::default() };
+        let whole = state(&[entry(0, 6, Mark::Seen, 0.5), entry(5, 8, Mark::Given, 0.25)]);
+        let cut = state(&[entry(5, 8, Mark::Given, 0.25), entry(2, 6, Mark::Seen, 0.5), entry(0, 2, Mark::Seen, 0.5)]);
+        // Asked of few cells each is held to every box; of many, a box asks for its own.
+        for cells in [vec![[5, 1, 0], [8, 1, 0]], (-20..20).map(|x| [x, 1, 0]).chain([[5, 1, 0]]).collect()] {
+            let of = |s: &State| Sample::of(Some(s), &cells);
+            assert_eq!(of(&whole), of(&cut));
+            let two = Sample { cell: [5, 1, 0], marks: 1 << 3 | 1 << 4, priority: 0.5, as_of: 3 };
+            assert!(of(&whole).iter().filter(|s| s.cell == two.cell).all(|s| *s == two));
+            assert!(of(&whole).contains(&Sample { cell: [8, 1, 0], as_of: 3, ..Sample::default() }));
+        }
+        assert_eq!(Sample::of(None, &[[0; 3]]), [Sample::default()]);
     }
 
     /// A state is the same read back from what crosses, every mark and every sign of a coordinate;

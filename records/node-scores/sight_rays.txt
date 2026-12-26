@@ -1,0 +1,8 @@
+# Scores recorded by the guard: KEY, OUTPUT, EQUAL/TOTAL, KIND=COUNT[ largest STEPS by N0,N1,...]..., tab-separated.
+# Written only when asked (`multirenderer scores record`); a later score of a key is judged against it.
+# at=VALUE: the score of an end of a knob's range (`KNOB lowest`, `KNOB highest` in its key), the knob at VALUE; one at another VALUE is no record of it.
+sight_rays vs sight_reference (scalar on cpu)	seen.samples	58416/110484	priority=48107 largest 6271953 by 0,2,0,0,0,0,0,0,0,0,0,0,48,0,292,2287,2427,4468,5449,9401,10914,10641,2048,130	wrong marks=3961
+sight_rays vs sight_reference (scalar on cpu; apart highest)	seen.samples	58042/110484	at=256	priority=12806 largest 9805027 by 0,3,0,0,0,0,0,0,0,0,0,0,0,0,0,1,589,168,574,302,4298,4128,1809,540,394	wrong marks=39636
+sight_rays vs sight_reference (scalar on cpu; apart lowest)	seen.samples	109410/110484	at=1	priority=1074 largest 2 by 0,908,166
+sight_rays vs sight_reference (scalar on cpu; side highest)	seen.samples	25781/110484	at=1024	priority=83753 largest 12170348 by 0,0,0,0,0,0,0,0,0,0,0,0,0,0,491,5375,4570,6678,9688,14817,19308,19604,2856,258,108	wrong marks=950
+sight_rays vs sight_reference (scalar on cpu; side lowest)	seen.samples	99301/110484	at=1	wrong marks=10427	priority=756 largest 2410381 by 0,12,1,0,0,0,0,0,0,0,0,0,2,0,10,40,67,110,208,166,106,26,8
