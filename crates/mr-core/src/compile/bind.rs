@@ -118,7 +118,7 @@ fn bind_edge(
     let (from, to) = match (from, to) {
         (Ok(f), Ok(t)) => (f, t),
         (f, t) => {
-            edges.unsure.extend(t.iter().map(|t| t.0));
+            edges.refused.extend(&t);
             errors.extend([f.err(), t.err()].into_iter().flatten());
             return None;
         }

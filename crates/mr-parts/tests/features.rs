@@ -1239,6 +1239,28 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
             wired(&[("ya", "base"), ("yp", "pass")], &[("ya.out", "yp.x"), ("ya.out", "yp.x")], |_| {}),
             &[(Why::Twice, "ya.out -> yp.x")],
         ),
+        // From no node, from no output, what an iterated edge's input starts as from no node, and a
+        // knob the edge's timing does not have.
+        (
+            wired(&[("qp", "pass")], &[("gone.out", "qp.x")], |_| {}),
+            &[(Why::Unknown, "gone.out")],
+        ),
+        (
+            wired(&[("qb", "base"), ("qo", "pass")], &[("qb.nothing", "qo.x")], |_| {}),
+            &[(Why::Unknown, "qb.nothing")],
+        ),
+        (
+            wired(&[("qw", "wordless"), ("qr", "relay"), ("qk", "asks")], &[("qw.f", "qr.f"), ("gone.g", "qr.first"), ("qr.g", "qr.h"), ("qr.g", "qk.f")], |g| g.edges[2].timing = Timing::Iterated),
+            &[(Why::Unknown, "gone.g")],
+        ),
+        (
+            wired(&[("qs", "opens"), ("qt", "asks")], &[("qv", "qs.view"), ("qs.f", "qt.f")], |g| {
+                g.inputs.push(input_node("qv", "Vec<Sight<0>>", &[]));
+                g.edges[1].timing = Timing::Asynchronous { knobs: vec![("zz".into(), 1.0)] };
+                show(g, "qshown", "qt.out");
+            }),
+            &[(Why::Unknown, "qs.f -> qt.f")],
+        ),
         (
             wired(&[("lw", "wordless"), ("lr", "relay"), ("lk", "asks")], &[("lw.f", "lr.f"), ("lr.g", "lr.h"), ("lr.g", "lk.f")], |g| g.edges[1].timing = Timing::Late),
             &[(Why::SelfReference, "lr.h")],

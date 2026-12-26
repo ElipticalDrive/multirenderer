@@ -707,6 +707,17 @@ fn invalid_structures_say_why_where() {
         b.read("in", a.out("out"));
     });
     assert_eq!(r, [(Why::TypeMismatch, "a.out -> b.in")]);
+    let r = reasons(|s: &Structure| {
+        let a = s.node("source").named("a");
+        s.node("double").named("b").read("in", a.out("nothing"));
+    });
+    assert_eq!(r, [(Why::Unknown, "a.nothing")]);
+    // Into no input, the one it needs is not connected: both are so.
+    let r = reasons(|s: &Structure| {
+        let a = s.node("source").named("a");
+        s.node("double").named("b").read("nothing", a.out("out"));
+    });
+    assert_eq!(r, [(Why::Unknown, "b.nothing"), (Why::MissingInput, "b")]);
     assert_eq!(
         reasons(|s: &Structure| {
             s.node("double").named("b");
