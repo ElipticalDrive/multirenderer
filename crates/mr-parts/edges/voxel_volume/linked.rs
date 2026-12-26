@@ -86,8 +86,8 @@ fn pass(ty: Port, counts: Arc<Counts>) -> Component {
     }
 }
 
-/// The spine's structure cut to its hits (camera, storage, walk, rays), output `hits`; the ids of
-/// its storage and walk.
+/// The tests' plain program, the unlit spine, cut to its hits (camera, storage, walk, rays),
+/// output `hits`; the ids of its storage and walk.
 struct Spine {
     g: BuiltStructure,
     store: String,
@@ -103,7 +103,7 @@ type Named<'a> = (&'a str, &'a str, &'a str);
 
 /// The spine's hits by its shape (camera, storage, walk, rays found as the tests find them).
 fn spine() -> Spine {
-    let full = mr_testing::structure("spine");
+    let full = mr_testing::structure("plain");
     let (cam, store) = (mr_testing::unfed(&full), mr_testing::storage(&full));
     let ids = [cam, store, mr_testing::walk(&full), mr_testing::rays(&full)];
     let kept: Vec<String> = ids.iter().map(|n| n.id.clone()).collect();
