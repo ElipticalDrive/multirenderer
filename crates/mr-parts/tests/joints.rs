@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use mr_core::structure::Timing;
 use mr_core::{Builds, Component, BuiltStructure, Library, Options, Port, Program, UnitSpec, Value, check::Compared, component_maker};
-use mr_testing::{compiled, frame_stored, rounding_bound, shipped};
+use mr_testing::{compiled, frame_stored, rounding_bound, shipped, unopened};
 
 const SIZE: [u32; 2] = [64, 40];
 
@@ -78,13 +78,14 @@ fn options() -> Options {
     Options { fuse: false, deterministic: true, builds: Builds::Wait, ..Options::default() }
 }
 
-/// Why edge `k` of `g` cannot travel `way`, no code made to say so; `None`: it can.
+/// Why edge `k` of `g` cannot travel `way`, no code made to say so; `None`: it can, or a device
+/// that is not opened here keeps it from being told ([`differs`] then says that).
 fn refused(g: &BuiltStructure, k: usize, way: Way, lib: &Library, engines: [&str; 2]) -> Option<String> {
     let Some((plain, there)) = travelling(g, k, way, engines) else {
         return Some("an input node's value is the caller's".into());
     };
     let why = |g: &BuiltStructure| Program::refused(g, lib, options());
-    [there, plain].iter().map(why).find(|e| !e.is_empty()).map(|e| mr_core::compile::said(&e))
+    [there, plain].iter().map(why).find(|e| !e.is_empty() && !unopened(e)).map(|e| mr_core::compile::said(&e))
 }
 
 /// The outputs of the last of [`FRAMES`] frames of `g`; why it is refused (`None`: a device not
