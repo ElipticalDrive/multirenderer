@@ -1139,7 +1139,7 @@ fn knobs_of_both(a: &BuiltStructure, b: &BuiltStructure, lib: &Library) -> Optio
             out.push((n.id.clone(), knob.clone(), *v));
         }
         for (knob, _) in m.knobs.iter().filter(|(k, _)| !n.knobs.iter().any(|(l, _)| l == k)) {
-            out.push((n.id.clone(), knob.clone(), describe::knob_default(lib, &n.component, knob)?));
+            out.push((n.id.clone(), knob.clone(), describe::knob_default(lib, b, &n.id, knob)?));
         }
     }
     Some(out)
@@ -1464,7 +1464,8 @@ impl Session {
                 knobs.push((node, knob, value));
                 continue;
             }
-            let took = graph.nodes.iter_mut().find(|n| n.id == node).filter(|n| describe::knob_default(&lib, &n.component, &knob).is_some());
+            let takes = describe::knob_default(&lib, &graph, &node, &knob).is_some();
+            let took = graph.nodes.iter_mut().find(|n| n.id == node).filter(|_| takes);
             match took {
                 Some(n) => {
                     n.knobs.retain(|k| k.0 != knob);

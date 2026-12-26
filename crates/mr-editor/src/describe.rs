@@ -1,6 +1,8 @@
 //! What the library declares, as the editor needs it: from declarations only.
 use std::{
     any::TypeId,
+    borrow::Cow,
+    cell::RefCell,
     collections::{BTreeMap, HashMap, HashSet},
 };
 
@@ -20,9 +22,9 @@ use crate::{
     doc::{EdgeId, Item},
 };
 
-/// The declared default of knob `knob` of a node of `component`; `None`: it has none of that name.
-pub(crate) fn knob_default(lib: &Library, component: &str, knob: &str) -> Option<f64> {
-    lib.node_knobs(&lib.component(component)?).iter().find(|k| k.name == knob).map(|k| k.default_value())
+/// The declared default of knob `knob` of node `node` of `graph`; `None`: it has none of that name.
+pub(crate) fn knob_default(lib: &Library, graph: &BuiltStructure, node: &str, knob: &str) -> Option<f64> {
+    lib.node_knobs(&mr_core::split::component_of(graph, lib, node)?).iter().find(|k| k.name == knob).map(|k| k.default_value())
 }
 
 /// A port, as its component declares it (or only as an edge names it).
@@ -234,6 +236,11 @@ pub struct Described {
     /// The components programs run by their hosts define, as they declare them: found by name,
     /// not listed among the library's.
     own: HashMap<&'static str, About>,
+    /// The library described, with those added to it: what a node's component is made from
+    /// ([`Described::of_node`]).
+    lib: Library,
+    /// What was last said of nodes whose component is made for what is bound to them.
+    typed: RefCell<Vec<(BuiltStructure, String, Option<About>)>>,
     /// The name each type a port carries is shown by.
     names: HashMap<TypeId, String>,
     /// The stored types, by name.
@@ -424,6 +431,8 @@ impl Described {
         Described {
             components,
             own: HashMap::new(),
+            lib: lib.clone(),
+            typed: RefCell::default(),
             node_types: made.types.iter().map(node_type).collect(),
             edge_types: edge_types(lib, &names),
             api_facts: lib.apis().iter().map(|(n, d)| api(n, d)).collect(),
@@ -442,6 +451,10 @@ impl Described {
     /// Knows the components `declared` of `lib` (a program's own, [`mr_parts::host::library`])
     /// by name from now on.
     pub fn own(&mut self, lib: &Library, declared: &[mr_core::worker::Declared]) {
+        let new: Vec<mr_core::worker::Declared> = declared.iter().filter(|d| !self.components.contains_key(d.name)).cloned().collect();
+        self.lib.components_mut().retain(|c| !new.iter().any(|d| d.name == c.0));
+        self.lib = mr_core::worker::Declared::added(self.lib.clone(), &new);
+        self.typed.get_mut().clear();
         for d in declared {
             if let Some(c) = lib.component(d.name) {
                 let mut about = about(lib, &mut self.names, d.name, c);
@@ -550,12 +563,34 @@ impl Described {
     /// Whether what an output hands on has a stored form (`true` where that is not known).
     pub fn stored(&self, graph: &BuiltStructure, from: &End) -> bool {
         let Some(n) = graph.nodes.iter().find(|n| n.id == from.node) else { return true };
-        let port = self.component(&n.component).and_then(|c| c.outputs.iter().find(|p| p.name == from.port));
-        port.is_none_or(|p| p.stored)
+        let about = self.of_node(graph, n);
+        about.and_then(|c| c.outputs.iter().find(|p| p.name == from.port).map(|p| p.stored)).unwrap_or(true)
     }
 
     pub fn component(&self, name: &str) -> Option<&About> {
         self.components.get(name).or_else(|| self.own.get(name))
+    }
+
+    /// The component node `node` of `graph` is an instance of: the one of the name it gives, or
+    /// the one the compiler makes of that name for what is bound to it
+    /// ([`mr_core::split::component_of`]).
+    pub fn of_node(&self, graph: &BuiltStructure, node: &NodeSpec) -> Option<Cow<'_, About>> {
+        if let Some(about) = self.component(&node.component) {
+            return Some(Cow::Borrowed(about));
+        }
+        let kept = |t: &&(BuiltStructure, String, Option<About>)| t.1 == node.id && t.0 == *graph;
+        if let Some(t) = self.typed.borrow().iter().find(kept) {
+            return t.2.clone().map(Cow::Owned);
+        }
+        let made = mr_core::split::component_of(graph, &self.lib, &node.id);
+        let made = made.map(|c| about(&self.lib, &mut self.names.clone(), &node.component, c));
+        let mut typed = self.typed.borrow_mut();
+        // As many as the generic nodes of the graphs open are likely to be.
+        if typed.len() >= 64 {
+            typed.remove(0);
+        }
+        typed.push((graph.clone(), node.id.clone(), made.clone()));
+        made.map(Cow::Owned)
     }
 
     /// The input `port` that component `name` does without: it has none, and another component of
@@ -579,7 +614,7 @@ impl Described {
     /// The type an edge's end carries, as its node or input node declares it.
     pub fn carried(&self, graph: &BuiltStructure, end: &End, output: bool) -> Option<String> {
         if let Some(n) = graph.nodes.iter().find(|n| n.id == end.node) {
-            let c = self.component(&n.component)?;
+            let c = self.of_node(graph, n)?;
             let ports = if output { &c.outputs } else { &c.inputs };
             return ports.iter().find(|p| p.takes(&end.port))?.ty.clone();
         }
@@ -601,7 +636,7 @@ impl Described {
     /// What there is to say of `node`, its ports as `graph` has them: a list stands as its members
     /// bound, in the order of their numbers, and the one an edge more enters.
     pub fn node(&self, graph: &BuiltStructure, node: &NodeSpec) -> NodeAbout {
-        let component = self.component(&node.component).cloned();
+        let component = self.of_node(graph, node).map(Cow::into_owned);
         let (declared, mut outputs) = component.as_ref().map_or((vec![], vec![]), |c| (c.inputs.clone(), c.outputs.clone()));
         let mut inputs = vec![];
         for p in declared {

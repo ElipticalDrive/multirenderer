@@ -372,6 +372,6 @@ pub fn reasons(library: &Described, open: &Open, item: &Item) -> Vec<String> {
     let here = |at: &str| crate::describe::places(open.doc.graph(), at).iter().any(|p| matches!(p, crate::describe::Place::Item(i, _) if i == item));
     let failure = open.session.failure().filter(|f| here(&f.at)).map(|f| f.to_string());
     let reasons = open.session.reasons().iter().filter(|r| here(&r.at)).map(|r| r.to_string());
-    let component = open.doc.graph().nodes.iter().find(|n| matches!(item, Item::Node(id) if n.id == *id)).and_then(|n| library.component(&n.component));
+    let component = open.doc.graph().nodes.iter().find(|n| matches!(item, Item::Node(id) if n.id == *id)).and_then(|n| library.of_node(open.doc.graph(), n));
     reasons.chain(failure).chain(component.and_then(|c| c.refused.clone())).collect()
 }

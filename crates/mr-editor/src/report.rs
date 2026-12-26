@@ -235,7 +235,7 @@ fn told(status: &Status, graph: &BuiltStructure, library: &Described, out: &mut 
         let node = graph.nodes.iter().find(|n| n.id == *id);
         let unit = node.map(|n| n.unit.clone().unwrap_or_else(|| "default".into()));
         let given = graph.inputs.iter().any(|i| i.name == *id);
-        let component = node.map_or(Cell::weak(if given { "input" } else { "-" }), |n| Cell { tip: library.component(&n.component).map_or("", |c| c.doc).into(), ..Cell::new(&n.component) });
+        let component = node.map_or(Cell::weak(if given { "input" } else { "-" }), |n| Cell { tip: library.of_node(graph, n).map_or("", |c| c.doc).into(), ..Cell::new(&n.component) });
         vec![Cell::at(graph, id), component, unit.map_or(Cell::weak("-"), Cell::new), Cell::new(engines.join(", "))]
     };
     const PLACED: &[Column] = &[("node", false), ("component", false), ("unit", false), ("runs in", false)];

@@ -282,7 +282,9 @@ impl Seen<'_> {
     /// The rows of the knobs every one of `nodes` has: set on one row, a knob is set on each, one
     /// edit.
     fn knobs_of_all(&self, ui: &mut Ui, id: Id, nodes: &[&NodeSpec], faults: &[String], did: &mut Did) {
-        let declared: Vec<&[KnobDecl]> = nodes.iter().map(|n| self.editor.library.component(&n.component).map_or(&[][..], |c| &c.knobs)).collect();
+        let graph = self.open.doc.graph();
+        let abouts: Vec<_> = nodes.iter().map(|n| self.editor.library.of_node(graph, n)).collect();
+        let declared: Vec<&[KnobDecl]> = abouts.iter().map(|a| a.as_ref().map_or(&[][..], |c| &c.knobs)).collect();
         for d in declared.first().copied().unwrap_or_default() {
             let theirs: Option<Vec<&KnobDecl>> = declared.iter().map(|of| of.iter().find(|k| k.name == d.name)).collect();
             let Some(theirs) = theirs else { continue };

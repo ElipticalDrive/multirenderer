@@ -1157,3 +1157,30 @@ fn a_fault_of_one_of_many_is_shown_on_their_group() {
     assert_eq!(opened.len(), 2, "{opened:?}");
     assert!(opened.iter().any(|m| (m.center().y - name.center().y).abs() < 2.0 && m.right() <= name.left()), "{opened:?}, {name:?}");
 }
+
+/// A generic node's component is made for what is bound to it: the panel lists its knobs as any
+/// other's, and one set there is written into the source.
+#[test]
+fn a_generic_nodes_way_and_its_knobs_are_listed_and_written_into_the_source() {
+    let write = "        let edits = s.input(\"world changes\").named(\"edits\");\n        s.node(\"write\").named(\"written\").read(\"value\", edits);\n";
+    let changed = move |text: String| text.replacen("        s.output(shade.colour)", &format!("{write}        s.output(shade.colour)"), 1);
+    let mut h = Hand::own_changed("spine", changed, "collapse left on\ncollapse bottom on\npick node written");
+    h.size = egui::vec2(2000.0, 900.0);
+    h.settle();
+    let listed = |h: &Hand, name: &str| h.texts.iter().any(|t| t.0 == name);
+    assert!(listed(&h, "way") && listed(&h, "axis"), "{:?}", h.texts.iter().map(|t| &t.0).collect::<Vec<_>>());
+    let source = |h: &Hand| h.app.editor.shown().unwrap().doc.text();
+    let made = h.app.editor.shown().unwrap().session.counts().0;
+    h.press("stored");
+    h.press("runs");
+    h.settle();
+    let written = |h: &Hand, call: &str| assert!(source(h).contains(call), "{:?}\n{}", h.app.editor.refused, source(h));
+    written(&h, ".named(\"written\").knob(\"way\", 1)");
+    h.press("z");
+    h.press("x");
+    h.settle();
+    written(&h, ".knob(\"axis\", 0)");
+    // Set in the running program, none made anew.
+    let open = h.app.editor.shown().unwrap();
+    assert_eq!((open.running(), open.session.counts().0), (Some(Running::Live), made));
+}

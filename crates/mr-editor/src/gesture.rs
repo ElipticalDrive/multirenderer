@@ -99,7 +99,7 @@ pub fn connect(library: &Described, graph: &BuiltStructure, id: EdgeId) -> Edit 
         return Edit::Bind(id);
     };
     let closes = feeds(graph, &id.to.node, &id.from.node);
-    let input = |n: &NodeSpec| library.component(&n.component)?.inputs.iter().find(|p| p.takes(&id.to.port));
+    let input = |n: &NodeSpec| library.of_node(graph, n)?.inputs.iter().find(|p| p.takes(&id.to.port)).cloned();
     let start = graph.nodes.iter().find(|n| n.id == id.to.node).and_then(input).and_then(|p| p.starts_as);
     let start = start.map(|port| End { node: id.to.node.clone(), port: port.into() });
     match start.filter(|s| closes && !there.iterated && !graph.edges.iter().any(|e| e.to == *s)) {
@@ -136,18 +136,18 @@ pub fn change_component(library: &Described, graph: &BuiltStructure, id: &str, c
     let mut edits = vec![];
     let mut said = vec![];
     if let (Some(about), Some(node)) = (library.component(component), graph.nodes.iter().find(|n| n.id == id)) {
-        let was = library.component(&node.component);
+        let was = library.of_node(graph, node);
         let ty = |list: &[crate::describe::PortAbout], port: &str| list.iter().find(|p| p.takes(port)).map(|p| p.ty.clone());
         let same = |of: fn(&crate::describe::About) -> &[crate::describe::PortAbout], e: &End| {
             let is = ty(of(about), &e.port);
             // One the component there leaves unread is known by its node type; of a port not
             // described, the name alone tells.
             let unread = || library.unread(&node.component, &e.port).map(|p| p.ty.clone());
-            let known = was.and_then(|w| ty(of(w), &e.port)).or_else(unread).flatten();
+            let known = was.as_ref().and_then(|w| ty(of(w), &e.port)).or_else(unread).flatten();
             e.node != id || is.is_some_and(|is| known.is_none() || is.is_none() || is == known)
         };
         // Of another type a component does without nothing of what the one there takes.
-        let of_type = was.is_some_and(|w| w.node_type.is_some() && w.node_type.map(|t| t.0) == about.node_type.map(|t| t.0));
+        let of_type = was.as_ref().is_some_and(|w| w.node_type.is_some() && w.node_type.map(|t| t.0) == about.node_type.map(|t| t.0));
         let unread = |e: &End| of_type && e.node == id && library.unread(component, &e.port).is_some();
         for e in graph.edges.iter().filter(|e| !(same(|a| &a.inputs, &e.to) || unread(&e.to)) || !same(|a| &a.outputs, &e.from)) {
             edits.push(Edit::Unbind(EdgeId::of(e)));
@@ -259,7 +259,7 @@ pub fn show(graph: &BuiltStructure, from: &End) -> (String, Option<Command>) {
 /// The other ports of the edge's node (`target`: at its input) that it fits, as it would be there.
 pub fn elsewhere(library: &Described, graph: &BuiltStructure, id: &EdgeId, target: bool) -> Vec<(String, EdgeId)> {
     let end = if target { &id.to } else { &id.from };
-    let Some(about) = graph.nodes.iter().find(|n| n.id == end.node).and_then(|n| library.component(&n.component)) else { return vec![] };
+    let Some(about) = graph.nodes.iter().find(|n| n.id == end.node).and_then(|n| library.of_node(graph, n)) else { return vec![] };
     let Some(ty) = library.carried(graph, if target { &id.from } else { &id.to }, target) else { return vec![] };
     let ports = if target { &about.inputs } else { &about.outputs };
     let others = ports.iter().filter(|p| p.name != end.port && p.ty.as_ref() == Some(&ty));

@@ -664,12 +664,12 @@ pub fn groups(o: &Offer, choice: &Choice) -> Vec<Group> {
         Choice::OutputFrom { name } => outputs(o, o.graph.outputs.iter().find(|p| p.0 == *name).map(|p| &p.1)),
         Choice::Unit { id } => {
             let Some(n) = node(o.graph, id) else { return vec![] };
-            let about = o.library.component(&n.component);
+            let about = o.library.of_node(o.graph, n);
             let no = |unit: Option<&str>| {
                 let devices = o.library.devices_of(o.graph, unit);
                 let has = |a: &About| devices.iter().any(|d| d.apis.iter().any(|api| a.apis.contains(api)));
                 let of = devices.iter().map(|d| format!("{}: {}", d.name, d.apis.join(", "))).collect::<Vec<_>>().join("; ");
-                about.filter(|a| !has(a)).map(|_| format!("`{}` has code in none of its devices' APIs ({of})", n.component))
+                about.as_ref().filter(|a| !has(a)).map(|_| format!("`{}` has code in none of its devices' APIs ({of})", n.component))
             };
             let host = o.library.host().map_or("", |d| d.name);
             let default = Entry { now: n.unit.is_none(), no: no(None), ..plain(NONE, "the default unit".into(), format!("lives on the host's device, {host}")) };
@@ -678,10 +678,10 @@ pub fn groups(o: &Offer, choice: &Choice) -> Vec<Group> {
         }
         Choice::Api { id } => {
             let Some(n) = node(o.graph, id) else { return vec![] };
-            let about = o.library.component(&n.component);
+            let about = o.library.of_node(o.graph, n);
             let devices = o.library.devices_of(o.graph, n.unit.as_deref());
             let no = |api: &&str| match () {
-                _ if about.is_some_and(|a| !a.apis.contains(api)) => Some(format!("`{}` has no code in it", n.component)),
+                _ if about.as_ref().is_some_and(|a| !a.apis.contains(api)) => Some(format!("`{}` has no code in it", n.component)),
                 _ if !devices.iter().any(|d| d.apis.contains(api)) => Some("no device of its unit supports it".into()),
                 _ => None,
             };
@@ -693,11 +693,11 @@ pub fn groups(o: &Offer, choice: &Choice) -> Vec<Group> {
         Choice::Devices { id } => {
             let Some(n) = node(o.graph, id) else { return vec![] };
             let devices = o.library.devices_of(o.graph, n.unit.as_deref());
-            let about = o.library.component(&n.component);
+            let about = o.library.of_node(o.graph, n);
             let entry = |d: &crate::describe::Device| {
                 let no = match () {
                     _ if !devices.iter().any(|e| e.name == d.name) => Some("not a device of its unit".into()),
-                    _ if about.is_some_and(|a| !d.apis.iter().any(|api| a.apis.contains(api))) => Some(format!("`{}` has code in none of its APIs", n.component)),
+                    _ if about.as_ref().is_some_and(|a| !d.apis.iter().any(|api| a.apis.contains(api))) => Some(format!("`{}` has code in none of its APIs", n.component)),
                     _ => None,
                 };
                 Entry { now: n.on.iter().any(|e| e == d.name), no, ..plain(d.name, d.name.into(), format!("APIs: {}", d.apis.join(", "))) }

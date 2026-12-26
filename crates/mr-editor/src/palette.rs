@@ -201,7 +201,7 @@ fn forms(o: &Offer, line: &str, table: &[(&str, &str, &str)]) -> Vec<(String, St
 
 /// The knobs of a node's component.
 fn knobs(o: &Offer, node: Option<&mr_core::structure::NodeSpec>) -> Vec<mr_core::KnobDecl> {
-    let about = node.and_then(|n| o.library.component(&n.component));
+    let about = node.and_then(|n| o.library.of_node(o.graph, n));
     about.map_or(vec![], |a| a.knobs.clone())
 }
 
