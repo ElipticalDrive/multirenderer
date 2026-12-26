@@ -144,8 +144,8 @@ fn cell<const AMONG: bool>(path: &str) -> Option<mr_parts::NewFeed> {
 }
 
 /// The cell at the origin met at each of its edges, the ray at rest or moving either way along it, and
-/// at each corner, by every walk that steps through cells or columns: the hit is of that cell, by the
-/// face of least normal of those entered at once, as of a block. The planes met at once are as far
+/// at each corner, by every walk that steps or samples its way through cells or columns: the hit is of
+/// that cell, by the face of least normal of those entered at once, as of a block. The planes met at once are as far
 /// from the eye along each axis and the ray as fast along each, so every device finds them at one `t`.
 #[test]
 fn a_cell_walked_into_at_any_edge_or_corner_gives_the_face_of_least_normal() {
@@ -154,7 +154,7 @@ fn a_cell_walked_into_at_any_edge_or_corner_gives_the_face_of_least_normal() {
     let made_of = lib.made();
     let walks = |like: &str, api: &str| {
         let ty = made_of.type_name(made_of.part(like).expect("listed")).expect("typed");
-        let all = made_of.of_type(ty).filter(|p| p.meaning == Some(mr_core::Meaning::Compared) && p.component.loss != mr_core::Loss::Design);
+        let all = made_of.of_type(ty).filter(|p| p.meaning == Some(mr_core::Meaning::Compared));
         let all = all.filter(|p| p.component.functions.iter().all(|f| f.apis.contains(&api)));
         all.map(|p| p.name).collect::<Vec<_>>()
     };

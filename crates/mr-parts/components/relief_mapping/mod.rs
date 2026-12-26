@@ -4,18 +4,19 @@
 //! first point inside a column's solid span, then a binary search (`refine` halvings) between
 //! it and the step before. Cheap per step, no column-by-column stepping.
 //! Lossy by design: a feature thinner than a step is missed, the distance of a hit is the
-//! search's (within a step's `2^-refine` of the surface), and the orientation is derived from the
-//! cells of the last two points; and at most [`MOST`] points of a ray are searched, so what stands
+//! search's (within a step's `2^-refine` of the surface), and the orientation is of the face by
+//! which the ray comes into the span found, whatever it met between two points before; and at
+//! most [`MOST`] points of a ray are searched, so what stands
 //! farther than that many steps is missed, however long the ray. It scores
 //! below 100 % against the references.
+use crate::crossing;
 use crate::edges::{
     heightfield::{self, Heightfield},
     ray_query::{self, Finds, Hit, Members, Reach},
+    voxel_volume::stepping,
 };
 use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Ray, Read, Write};
 
-/// The plane's axes in a ray's coordinates.
-const AXES: [usize; 2] = [0, 2];
 /// The step between points, in cells of the plane; and the halvings of the binary search.
 const STEP: f64 = 0.5;
 const REFINE: f64 = 6.0;
@@ -29,17 +30,14 @@ const HALVINGS: u32 = 30;
 pub struct March<H>(H, ([i32; 2], [i32; 2]), f32, u32);
 
 impl<H: Heightfield> March<H> {
-    /// The column's material if the point is inside a solid span (0: none), and its cell.
-    fn solid(&self, p: [f32; 3]) -> (u16, [i32; 3]) {
+    /// The column whose solid span the point is inside, if any, and its cell.
+    fn solid(&self, p: [f32; 3]) -> Option<(heightfield::Column, [i32; 3])> {
         let (lo, hi) = self.1;
         let c = p.map(|v| v.clamp(-1.0e9, 1.0e9).floor() as i32);
         if c[0] < lo[0] || c[0] >= hi[0] || c[2] < lo[1] || c[2] >= hi[1] {
-            return (0, c);
+            return None;
         }
-        match self.0.column(c[0], c[2]) {
-            Some(col) if col.bottom <= c[1] && c[1] <= col.top => (col.material, c),
-            _ => (0, c),
-        }
+        self.0.column(c[0], c[2]).filter(|col| col.bottom <= c[1] && c[1] <= col.top).map(|col| (col, c))
     }
 }
 
@@ -50,30 +48,11 @@ impl<H: Heightfield> Finds for March<H> {
             return None;
         }
         let (o, d) = (ray.origin, ray.dir);
-        // Where the ray is within the plane's box (each axis [lo, hi)) within the reach.
-        let (mut t0, mut t1) = (reach.from, reach.to);
-        // The axis whose plane the ray entered the box by (none: it starts inside).
-        let mut entered = None;
-        for (i, a) in AXES.into_iter().enumerate() {
-            let (l, h) = (lo[i] as f32, hi[i] as f32);
-            let (before, past) = if d[a] > 0.0 { (o[a] < l, o[a] >= h) } else { (o[a] >= h, o[a] < l) };
-            if past || (d[a] == 0.0 && before) {
-                return None;
-            }
-            if d[a] == 0.0 {
-                continue;
-            }
-            let (near, far) = if d[a] > 0.0 { (l, h) } else { (h, l) };
-            let (near, far) = ((near - o[a]) / d[a], (far - o[a]) / d[a]);
-            if before && near >= t0 && (near > reach.from || d[a] < 0.0) {
-                t0 = near;
-                entered = Some(a);
-            }
-            t1 = t1.min(far);
-        }
-        if t0 > t1 {
-            return None;
-        }
+        // Where the ray is within the plane's box (unbounded in height) within the reach, and
+        // whether it came in from outside.
+        let low = [lo[0] as f32, f32::NEG_INFINITY, lo[1] as f32];
+        let high = [hi[0] as f32, f32::INFINITY, hi[1] as f32];
+        let (t0, t1, entered) = stepping::enter(ray, low, high, reach)?;
         let along = d[0].abs().max(d[2].abs());
         let along = if along == 0.0 { d[1].abs() } else { along };
         if along == 0.0 {
@@ -86,7 +65,7 @@ impl<H: Heightfield> Finds for March<H> {
         let (mut found, mut before) = (None, t0);
         for k in 0..=samples {
             let t = (t0 + k as f32 * dt).min(t1);
-            if self.solid(at(t)).0 != 0 {
+            if self.solid(at(t)).is_some() {
                 found = Some((t, k));
                 break;
             }
@@ -96,31 +75,19 @@ impl<H: Heightfield> Finds for March<H> {
         let (mut below, mut upper) = (before, t);
         for _ in 0..self.3.min(HALVINGS) {
             let mid = 0.5 * (below + upper);
-            if self.solid(at(mid)).0 != 0 {
+            if self.solid(at(mid)).is_some() {
                 upper = mid;
             } else {
                 below = mid;
             }
         }
-        let (material, cell) = self.solid(at(upper));
-        let cb = self.solid(at(below)).1;
-        Some(Hit::of(none, upper, cell, material).orientation(|| {
-            if first == 0 {
-                return ray_query::face(entered, d);
-            }
-            // The face entered: of the axes the cell changed along, the last crossed.
-            let mut axis = None;
-            let mut latest = f32::NEG_INFINITY;
-            for a in 0..3 {
-                if cb[a] != cell[a] && d[a] != 0.0 {
-                    let boundary = if d[a] > 0.0 { cell[a] } else { cell[a] + 1 };
-                    let ta = (boundary as f32 - o[a]) / d[a];
-                    if ta >= latest {
-                        (latest, axis) = (ta, Some(a));
-                    }
-                }
-            }
-            ray_query::face(axis, d)
+        let (column, cell) = self.solid(at(upper))?;
+        Some(Hit::of(none, upper, cell, column.material).orientation(|| {
+            // Begun inside the column: by no face.
+            let outside = first > 0 || entered.is_some();
+            let (low, high) = ([cell[0], column.bottom, cell[2]], [cell[0], column.top, cell[2]]);
+            let into = || crossing::into(o, d, low.map(|c| c as f32), high.map(|c| (c + 1) as f32));
+            ray_query::face(outside.then(into).flatten(), d)
         }))
     }
 }
@@ -147,7 +114,7 @@ fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     let hif = vec2<f32>(hi);
     var t0 = tmin;
     var t1 = tmax;
-    var entered = -1;
+    var entered = false;
     for (var i = 0; i < 2; i++) {
         let a = 2 * i;
         let under = o[a] < lof[i];
@@ -156,7 +123,7 @@ fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
         if (d[a] == 0.0) { continue; }
         let near = (select(hif[i], lof[i], d[a] > 0.0) - o[a]) / d[a];
         let far = (select(lof[i], hif[i], d[a] > 0.0) - o[a]) / d[a];
-        if (select(over, under, d[a] > 0.0) && near >= t0 && (near > tmin || d[a] < 0.0)) { t0 = near; entered = a; }
+        if (select(over, under, d[a] > 0.0) && near >= t0 && (near > tmin || d[a] < 0.0)) { t0 = near; entered = true; }
         t1 = min(t1, far);
     }
     if (!(t0 <= t1)) { return miss; }
@@ -186,20 +153,13 @@ fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     let cell = vec3<i32>(floor(clamp(p, vec3<f32>(-1.0e9), vec3<f32>(1.0e9))));
     var h: $type.query;
     h.t = upper; h.cx = cell.x; h.cy = cell.y; h.cz = cell.z;
-    h.material = $self.solid(p, lo, hi);
+    let col = $heightfield.column(cell.x, cell.z);
+    h.material = col.material;
 $holds query.orientation
-    var axis = entered;
-    if (first != 0u) {
-        axis = -1;
-        let cb = vec3<i32>(floor(clamp(o + d * below, vec3<f32>(-1.0e9), vec3<f32>(1.0e9))));
-        var latest = -FAR;
-        for (var a = 0; a < 3; a++) {
-            if (cb[a] != cell[a] && d[a] != 0.0) {
-                let boundary = select(cell[a] + 1, cell[a], d[a] > 0.0);
-                let ta = (f32(boundary) - o[a]) / d[a];
-                if (ta >= latest) { latest = ta; axis = a; }
-            }
-        }
+    // Begun inside the column: by no face.
+    var axis = -1;
+    if (first != 0u || entered) {
+        axis = crossing_into(o, d, vec3<f32>(vec3<i32>(cell.x, col.bottom, cell.z)), vec3<f32>(vec3<i32>(cell.x, col.top, cell.z) + 1));
     }
     h.nx = 0.0; h.ny = 0.0; h.nz = 0.0;
     if (axis >= 0) {
@@ -233,7 +193,7 @@ pub type Is<'s> = crate::nodes::height_query::HeightQuery<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![heightfield::port("heightfield")],
+        inputs: vec![heightfield::port("heightfield").code("wgsl", crate::crossing::WGSL)],
         outputs: vec![ray_query::port("query").gives(ray_query::ORIENTATION)],
         knobs: vec![
             KnobDecl { name: "step", default: Some(STEP), doc: "the distance between points of the linear search, in cells of the plane (at least 1/64)", ..Default::default() },

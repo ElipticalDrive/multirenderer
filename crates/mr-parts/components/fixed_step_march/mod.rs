@@ -1,9 +1,9 @@
 //! A walk: samples the ray at a fixed step (the knob `step`, in units of the ray's direction,
 //! from where it enters the volume's bounds) and reports the first sample in a non-empty cell.
 //! Lossy by design: a cell the ray crosses between two samples is missed, the distance of a hit
-//! is the sample's (up to a step past the face), and the face (the hit's orientation) is
-//! guessed from the last step, the one of the axes whose cell index changed that was crossed
-//! last (from the point of entry for a first sample); and at most [`MOST`] samples of a ray are
+//! is the sample's (up to a step past the face), and the face (the hit's orientation) is that by
+//! which the ray comes into the cell found, whatever it met since the sample before; and at most
+//! [`MOST`] samples of a ray are
 //! taken, so what stands farther than that many steps is missed, however long the ray. It scores below 100 %
 //! against the references, by the cells it misses; a step far below the cells' size scores nearer to it.
 use crate::crossing;
@@ -32,31 +32,18 @@ impl<V: VoxelVolume> Finds for March<V> {
         let (o, d) = (ray.origin, ray.dir);
         let step = self.2.max(LEAST);
         let samples = (((t_out - t_in) / step) as u32).min(MOST);
-        let mut before: Option<[i32; 3]> = None;
         for k in 0..=samples {
             let t = t_in + k as f32 * step;
             let cell = [0, 1, 2].map(|a| (o[a] + d[a] * t).floor() as i32);
             if (0..3).all(|a| lo[a] <= cell[a] && cell[a] < hi[a]) {
                 let material = self.0.material(cell);
                 if material != 0 {
-                    // The axis crossed last of those whose cell changed since the last sample.
-                    let last = |a: usize| (cell[a] + (d[a] < 0.0) as i32) as f32 - o[a];
-                    let crossed = before.map_or(axis, |b| {
-                        (0..3).filter(|&a| cell[a] != b[a] && d[a] != 0.0).max_by(|&x, &y| {
-                            let place = |a: usize| crossing::place(a, d[a] > 0.0);
-                            (last(x) / d[x]).total_cmp(&(last(y) / d[y])).then_with(|| place(x).cmp(&place(y)))
-                        })
-                    });
-                    return Some(Hit::of(none, t, cell, material).orientation(|| {
-                        let mut n = [0.0; 3];
-                        if let Some(a) = crossed {
-                            n[a] = if d[a] > 0.0 { -1.0 } else { 1.0 };
-                        }
-                        n
-                    }));
+                    // Begun inside the cell: by no face.
+                    let outside = k > 0 || axis.is_some();
+                    let into = || crossing::into(o, d, cell.map(|c| c as f32), cell.map(|c| (c + 1) as f32));
+                    return Some(Hit::of(none, t, cell, material).orientation(|| ray_query::face(outside.then(into).flatten(), d)));
                 }
             }
-            before = Some(cell);
         }
         None
     }
@@ -74,11 +61,8 @@ fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     let d = ray.dir;
     let t0 = e.t_in;
     let t1 = e.t_out;
-    let axis = e.axis;
     let step = max(f32($knob.step), 0.015625);
     let samples = min(u32((t1 - t0) / step), 16384u);
-    var before = vec3<i32>(0);
-    var seen = false;
     for (var k = 0u; k <= samples; k++) {
         let t = t0 + f32(k) * step;
         let cell = vec3<i32>(floor(o + d * t));
@@ -88,18 +72,9 @@ fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
                 var h: $type.query;
                 h.t = t; h.cx = cell.x; h.cy = cell.y; h.cz = cell.z; h.material = m;
 $holds query.orientation
-                var crossed = axis;
-                var latest = 0.0;
-                if (seen) {
-                    crossed = -1;
-                    let place = crossing_places(d > vec3<f32>(0.0));
-                    for (var a = 0; a < 3; a++) {
-                        if (cell[a] != before[a] && d[a] != 0.0) {
-                            let n = (f32(cell[a] + select(0, 1, d[a] < 0.0)) - o[a]) / d[a];
-                            if (crossed < 0 || n > latest || (n == latest && place[a] > place[crossed])) { crossed = a; latest = n; }
-                        }
-                    }
-                }
+                // Begun inside the cell: by no face.
+                var crossed = -1;
+                if (k > 0u || e.axis >= 0) { crossed = crossing_into(o, d, vec3<f32>(cell), vec3<f32>(cell + 1)); }
                 var normal = vec3<f32>(0.0);
                 if (crossed >= 0) { normal[crossed] = select(1.0, -1.0, d[crossed] > 0.0); }
                 h.nx = normal.x; h.ny = normal.y; h.nz = normal.z;
@@ -107,8 +82,6 @@ $end
                 return h;
             }
         }
-        before = cell;
-        seen = true;
     }
     return miss;
 }
