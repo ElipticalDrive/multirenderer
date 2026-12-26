@@ -28,6 +28,7 @@ pub fn component() -> Component {
         "Shares of light the materials let through picked by hand, a list a frame.",
         crate::edges::the_world::port("transmission").gives("materials.transmission"),
         FnDecl { apis: vec!["scalar"], ..picked::give(Out::Emit) },
+        1.0,
         vec![],
         |_| lists(),
     )

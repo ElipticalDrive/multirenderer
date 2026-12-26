@@ -16,6 +16,7 @@ pub fn component() -> mr_core::Component {
 
 fn rule() -> Rule<tree::Tree> {
     Rule {
+        behind: crate::edges::ray_query::BEHIND as f64,
         knobs: vec![mr_core::KnobDecl {
             name: "radius",
             default: Some(8.0),

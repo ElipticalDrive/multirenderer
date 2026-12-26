@@ -98,7 +98,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![voxel_volume::port("volume"), camera::port("camera"), camera_data::port("view")],
         outputs: vec![voxel_volume::port("volume")],
-        knobs: volume_coarsened::knobs(),
+        knobs: vec![volume_coarsened::coarseness(0.0), volume_coarsened::levels(3.0)],
         functions: vec![
             FnDecl {
                 reads: vec![Read::Input { input: 0, how: Access::Calls }],

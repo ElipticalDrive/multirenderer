@@ -3,7 +3,7 @@
 //! port, the family's code and the rule. A hit names the cell just behind its point along the
 //! ray (how far, the knob `behind`), and where asked the item's orientation.
 use super::{
-    BEHIND, EXIT, Exit, Finds, Hit, Members, ORIENTATION, WEIGHTS, Weights, cell_behind, held_out, port, put,
+    EXIT, Exit, Finds, Hit, Members, ORIENTATION, WEIGHTS, Weights, cell_behind, held_out, port, put,
 };
 use crate::tree_mesh::{Corners, Items, Meets, Mesh, Node, Rule, Walk};
 use mr_core::{
@@ -71,7 +71,7 @@ pub fn component<I: Items, T: Walk>(
     rule: Rule<T>,
 ) -> Component {
     let build = rule.build;
-    declared(doc, vec![items], family, rule.knobs, I::LOSS, move |k| Box::new(node::<I, T>(build, k)))
+    declared(doc, vec![items], family, (rule.behind, rule.knobs), I::LOSS, move |k| Box::new(node::<I, T>(build, k)))
 }
 
 /// The node made with the knobs `k` whose tree over items `I` `build` builds.
@@ -80,19 +80,20 @@ pub fn node<I: Items, T: Walk>(build: fn(&[Corners], &mr_core::Knobs) -> T, k: &
 }
 
 /// The component `doc` reading `inputs` when they change and answering from what `make` then
-/// holds of them, with its code (its walk in WGSL, the path of its scalar query), its `knobs`
-/// after the query's and its `loss`: what every query through a tree declares.
+/// holds of them, with its code (its walk in WGSL, the path of its scalar query), the default of the
+/// query's knob `behind` with its own `knobs` after it, and its `loss`: what every query through a
+/// tree declares.
 pub fn declared(
     doc: &'static str,
     inputs: Vec<Port>,
     (wgsl, scalar): (&'static str, &'static str),
-    knobs: Vec<KnobDecl>,
+    (behind, knobs): (f64, Vec<KnobDecl>),
     loss: mr_core::Loss,
     make: impl Fn(&mr_core::Knobs) -> Box<dyn DynNode> + Send + Sync + 'static,
 ) -> Component {
     let behind = KnobDecl {
         name: "behind",
-        default: Some(BEHIND as f64),
+        default: Some(behind),
         doc: "how far past a hit along the ray, at the least, in units of length, the point \
               naming its cell is taken",
         ..Default::default()
@@ -188,13 +189,13 @@ pub(crate) fn answers_as_every_item_tried<I: Items, T: Walk>(rule: Rule<T>) {
     for round in 0..400 {
         let mut r = |m: u32| next(&mut s) % m;
         let items = I::random(&mut r);
-        let mut node = Node::<I, T>::new(build, &knobs, 0, BEHIND);
+        let mut node = Node::<I, T>::new(build, &knobs, 0, super::BEHIND);
         node.take(items.clone());
         let mesh = node.query();
         for _ in 0..200 {
             let Some(ray) = random_ray(&mut r) else { continue };
             let got: Option<Hit<Full>> = mesh.cast(&ray, 1000.0);
-            let want: Option<Hit<Full>> = every_item_tried(&items, items.corners().len(), &ray, 1000.0, BEHIND, Full::NONE).map(thin);
+            let want: Option<Hit<Full>> = every_item_tried(&items, items.corners().len(), &ray, 1000.0, super::BEHIND, Full::NONE).map(thin);
             met += want.is_some() as u32;
             assert_eq!(got, want, "round {round}, ray {ray:?}");
         }
@@ -205,7 +206,7 @@ pub(crate) fn answers_as_every_item_tried<I: Items, T: Walk>(rule: Rule<T>) {
 /// The hit along `ray` through the tree `rule` builds over `items` is at `t`, of `material`.
 #[cfg(test)]
 pub(crate) fn hits_at<I: Items, T: Walk>(rule: Rule<T>, items: I, ray: Ray, t: f32, material: u16) {
-    let mut node = Node::<I, T>::new(rule.build, &mr_core::Knobs::default(), 0, BEHIND);
+    let mut node = Node::<I, T>::new(rule.build, &mr_core::Knobs::default(), 0, super::BEHIND);
     node.take(items);
     use super::RayQuery;
     let hit: Hit<super::Full> = node.query().cast(&ray, 100.0).unwrap();

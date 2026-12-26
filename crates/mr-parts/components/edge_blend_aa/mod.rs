@@ -14,6 +14,7 @@
 //! operands lie within rounding steps of each other can turn (the threshold, or which pair is
 //! along the edge): the pixel then stays or is blended the
 //! other way, by no number of rounding steps; the blend itself loses nothing.
+use crate::edges::field::knobs::edge_blend;
 use crate::edges::{
     camera_data,
     field::{self, mean::Exact},
@@ -90,7 +91,7 @@ pub struct Node {
 /// Each neighbour's weight of [`WHOLE`] at `strength`: the knob held to 0 ..= 1, counted in its
 /// steps (8192ths), as the WGSL counts it.
 fn share(strength: f64) -> i32 {
-    mr_core::in_steps(strength.clamp(0.0, 1.0), field::knobs::step(&field::knobs::EDGE_BLEND, "strength")) as i32
+    mr_core::in_steps(strength.clamp(0.0, 1.0), edge_blend::STEP) as i32
 }
 
 /// `smoothed` per pixel, for scalar code built together.
@@ -107,7 +108,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour").towards("colour")],
-        knobs: crate::edges::field::knobs::EDGE_BLEND.to_vec(),
+        knobs: vec![edge_blend::threshold(0.0625), edge_blend::strength(0.5)],
         functions: vec![field::window::function("smoothed", &camera_data::PIXELS, vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{smoothed}"))],
         meta: &[("is", "technique"), ("effect", "blending")],

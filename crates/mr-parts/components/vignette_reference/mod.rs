@@ -5,6 +5,7 @@
 //! truth: the same worked in f64 and rounded to f32 once.
 mod known;
 
+use crate::edges::field::knobs::corners;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use crate::real::Real;
@@ -38,7 +39,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour"), field::port::<Rgb>("truth").carries("colour").truth_of("colour")],
-        knobs: crate::edges::field::knobs::CORNERS.to_vec(),
+        knobs: vec![corners::strength(0.5)],
         functions: field::map::with_truth(FnDecl { apis: vec!["scalar"], ..field::map::function("vignetted", &camera_data::PIXELS) }),
         meta: &[("is", "reference"), ("effect", "vignetting")],
         known: mr_core::known_maker(known::answers),

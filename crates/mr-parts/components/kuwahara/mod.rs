@@ -9,6 +9,7 @@
 //! nearest f32 (`field::mean`, the same words in scalar code and WGSL), as the reference's f64
 //! sum and quotient are wherever they are exact. `radius` 0 gives the input back exactly (a
 //! window of the pixel alone).
+use crate::edges::field::knobs::quadrants;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use mr_core::Component;
@@ -108,7 +109,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::QUADRANTS.to_vec(),
+        knobs: vec![quadrants::radius(3.0)],
         functions: vec![field::window::function("smoothed", &camera_data::PIXELS, vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{smoothed}"))],
         meta: &[("is", "technique"), ("effect", "painting")],

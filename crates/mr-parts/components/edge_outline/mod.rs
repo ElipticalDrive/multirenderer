@@ -7,6 +7,7 @@
 //! gives the input back exactly. One function per pixel reading the window (`Access::AtAny`),
 //! in f32; the weights are powers of two, so only the order of the additions and the lumas'
 //! products (fused into one step or not) part it from its reference, by rounding steps.
+use crate::edges::field::knobs::outline;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use mr_core::Component;
@@ -60,7 +61,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::OUTLINE.to_vec(),
+        knobs: vec![outline::strength(1.0)],
         functions: vec![field::window::function("outlined", &camera_data::PIXELS, vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{outlined}"))],
         meta: &[("is", "technique"), ("effect", "outlining")],

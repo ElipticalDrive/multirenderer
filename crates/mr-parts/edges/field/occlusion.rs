@@ -1,7 +1,7 @@
 //! The knobs of a darkening by the nearer pixels of a window, led by each pixel's distance,
 //! written once for screen-space ambient occlusion and its reference: `reach`, `bias`, `range`
-//! and `strength` ([`KNOBS`]), the largest reach [`MOST`], the knobs as both read them, in
-//! f32, `strength` in whole [`STEPS`]ths ([`Occlusion::of`]), and the whole weights of the
+//! and `strength` (each a function of the default its node states), the largest reach [`MOST`],
+//! the knobs as both read them, in f32, `strength` in whole [`STEPS`]ths ([`Occlusion::of`]), and the whole weights of the
 //! colour and of black whose mean is the darkened colour ([`Occlusion::weights`]).
 use mr_core::{KnobDecl, Knobs};
 
@@ -15,37 +15,49 @@ pub(crate) const STEPS: u32 = 128;
 
 const _: () = assert!(STEPS * (2 * MOST + 1).pow(2) <= super::mean::MOST_WEIGHT as u32);
 
-/// The knobs of such a darkening.
-pub const KNOBS: [KnobDecl; 4] = [
+/// The knob `reach`.
+pub(crate) const fn reach(default: f64) -> KnobDecl {
     KnobDecl {
         name: "reach",
-        default: Some(2.0),
+        default: Some(default),
         doc: "the window's half side r, 0 to 4 (whole; held to 4, the window its exact mean is sized for): (2 r + 1)^2 pixels around each pixel",
         range: Some((0.0, 4.0)),
         step: 1.0,
         ..KnobDecl::NONE
-    },
+    }
+}
+
+/// The knob `bias`.
+pub(crate) const fn bias(default: f64) -> KnobDecl {
     KnobDecl {
         name: "bias",
-        default: Some(0.25),
+        default: Some(default),
         doc: "the distance, 0 or more, a neighbour must lie nearer than the pixel to count as an occluder",
         ..KnobDecl::NONE
-    },
+    }
+}
+
+/// The knob `range`.
+pub(crate) const fn range(default: f64) -> KnobDecl {
     KnobDecl {
         name: "range",
-        default: Some(4.0),
+        default: Some(default),
         doc: "the distance, above 0, beyond which a nearer neighbour is no occluder: a far-off foreground casts no halo",
         ..KnobDecl::NONE
-    },
+    }
+}
+
+/// The knob `strength`.
+pub(crate) const fn strength(default: f64) -> KnobDecl {
     KnobDecl {
         name: "strength",
-        default: Some(0.5),
+        default: Some(default),
         doc: "the darkening when every pixel of the window occludes, 0 to 1 in steps of 1/128 (held to 0 to 1, the weights its exact mean is sized for)",
         range: Some((0.0, 1.0)),
         step: 1.0 / STEPS as f64,
         ..KnobDecl::NONE
-    },
-];
+    }
+}
 
 /// The knobs as the darkening reads them.
 pub(crate) struct Occlusion {

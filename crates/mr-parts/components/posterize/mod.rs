@@ -9,6 +9,7 @@
 //! levels are correctly rounded quotients: Rust's division in the scalar code,
 //! [`field::map::quotient_wgsl!`] in WGSL, so both give the same words. A NaN channel is
 //! outside the accepted inputs.
+use crate::edges::field::knobs::levels;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use mr_core::Component;
@@ -91,7 +92,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::LEVELS.to_vec(),
+        knobs: vec![levels::levels(5.0)],
         functions: vec![field::map::function("posterized", &camera_data::PIXELS)],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{Node::posterized}"))],
         meta: &[("is", "technique"), ("effect", "posterizing")],

@@ -8,6 +8,7 @@
 //! mean is the window's exact weighted sum over the weights' sum, rounded once to the nearest
 //! f32 (`field::mean`); the weights' sum is at most `(r + 1)^4 16`, within what it takes up to
 //! the largest radius, 4. `radius` 0 gives the input back exactly.
+use crate::edges::field::knobs::bilateral;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use mr_core::Component;
@@ -94,7 +95,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::BILATERAL.to_vec(),
+        knobs: vec![bilateral::radius(2.0), bilateral::falloff(8.0)],
         functions: vec![field::window::function("filtered", &camera_data::PIXELS, vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{filtered}"))],
         meta: &[("is", "technique"), ("effect", "smoothing")],

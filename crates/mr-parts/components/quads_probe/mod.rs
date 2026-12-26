@@ -26,6 +26,7 @@ pub fn component() -> Component {
          meets, and its copies.",
         ports,
         (&camera_data::PIXELS, "scalar"),
+        1.0,
         |v: &quads::Value| {
             let covered = v.iter().flat_map(|q| q.covers());
             probe::seen(covered)

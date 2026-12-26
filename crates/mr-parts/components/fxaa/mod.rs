@@ -24,6 +24,7 @@
 //! neighbour or by another share, differing by as much as the ramp climbs there, the more the
 //! longer the edge is followed, never by a colour that is not between the pixel's and a
 //! neighbour's.
+use crate::edges::field::knobs::edge_search;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use mr_core::Component;
@@ -186,7 +187,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour").towards("colour")],
-        knobs: crate::edges::field::knobs::EDGE_SEARCH.to_vec(),
+        knobs: vec![edge_search::contrast(0.125), edge_search::floor(0.03125), edge_search::search(8.0)],
         functions: vec![field::window::function("smoothed", &camera_data::PIXELS, vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{smoothed}"))],
         meta: &[("is", "technique"), ("effect", "antialiasing")],

@@ -33,7 +33,7 @@ pub type Is<'s> = crate::nodes::lights_source::LightsSource<'s>;
 pub fn component() -> Component {
     Component {
         outputs: vec![crate::edges::the_world::port("sky").gives("lighting.sky")],
-        knobs: day::knobs(),
+        knobs: day::knobs(Day { hour: 12.0, latitude: 45.0, day: 80.0 }).to_vec(),
         functions: vec![FnDecl {
             writes: vec![Write::Output { port: 0, how: Out::One }],
             apis: vec!["scalar"],

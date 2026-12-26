@@ -5,6 +5,7 @@
 //! input back.
 mod known;
 
+use crate::edges::field::knobs::levels;
 use std::sync::Arc;
 
 use crate::edges::{camera_data, field};
@@ -55,7 +56,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::LEVELS.to_vec(),
+        knobs: vec![levels::levels(5.0)],
         functions: vec![FnDecl { apis: vec!["scalar"], ..field::map::function("posterized", &camera_data::PIXELS) }],
         meta: &[("is", "reference"), ("effect", "posterizing")],
         known: mr_core::known_maker(known::answers),

@@ -8,6 +8,7 @@
 //! The colours are taken to lie on the frame's grid, row by row; nothing states that a field
 //! read at any index has its reader's grid (a late edge's first frame gives an empty one), so a
 //! pixel past the field's end is black.
+use crate::edges::field::knobs::glow;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use mr_core::Component;
@@ -69,7 +70,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::BLOOM.to_vec(),
+        knobs: vec![glow::threshold(1.0)],
         functions: vec![field::window::function("bloomed", &camera_data::PIXELS, vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{bloomed}"))],
         meta: &[("is", "technique"), ("effect", "glow")],

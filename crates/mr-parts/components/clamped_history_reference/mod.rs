@@ -11,6 +11,7 @@
 //! subtype is held to equality.
 mod known;
 
+use crate::edges::field::knobs::history;
 use crate::edges::field::space::Space;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
@@ -55,7 +56,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), crate::nodes::colour_history::last(), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: [&crate::edges::field::knobs::HISTORY[..], &[field::space::KNOB]].concat(),
+        knobs: vec![history::weight(0.25), field::space::knob(0.0)],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }, Read::Input { input: 1, how: Access::AtOwn }],
             writes: vec![Write::Output { port: 0, how: Out::One }],

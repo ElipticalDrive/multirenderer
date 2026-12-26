@@ -17,11 +17,11 @@ use mr_core::{Members, Ray};
 
 /// The knob `layers` of a component seeing through surfaces ([`Panes`]): the most surfaces met
 /// along one ray, the light let through the last of them lost; its technique and its reference
-/// state it alike.
-pub(crate) fn layers_knob() -> mr_core::KnobDecl {
+/// have it alike, each stating its default.
+pub(crate) fn layers_knob(default: f64) -> mr_core::KnobDecl {
     mr_core::KnobDecl {
         name: "layers",
-        default: Some(8.0),
+        default: Some(default),
         doc: "the most surfaces met along one ray, 1 or more (whole); the light let through the last of them is lost",
         range: Some((1.0, 64.0)),
         step: 1.0,

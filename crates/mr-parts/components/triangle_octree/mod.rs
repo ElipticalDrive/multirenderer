@@ -18,6 +18,7 @@ pub fn component() -> mr_core::Component {
 
 fn rule() -> Rule<tree::Tree> {
     Rule {
+        behind: crate::edges::ray_query::BEHIND as f64,
         knobs: vec![],
         build: |c, _| tree::build(&boxes(c)),
     }

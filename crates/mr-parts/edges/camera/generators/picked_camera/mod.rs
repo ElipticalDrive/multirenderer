@@ -38,7 +38,7 @@ pub fn component() -> Component {
         "Pinhole cameras of poses and lenses picked by hand, one a frame.",
         camera::port("camera").within(camera::level("in_plane"), &[("level", 1.0)]).within(camera::BETWEEN, &[("between", 1.0)]),
         vec![
-            picked::seed(),
+            picked::seed(1.0),
             either("level", "1: level cameras only", &[Mode { value: 0.0, name: "any" }, Mode { value: 1.0, name: "level" }]),
             KnobDecl { name: "in_plane", default: Some(camera::IN_PLANE as f64), doc: "with level 1: how far a ray may stray from the vertical plane of its screen column (camera::level)", ..Default::default() },
             either("between", "1: cameras in a plane between two layers of cells along x only", &[Mode { value: 0.0, name: "any" }, Mode { value: 1.0, name: "between" }]),

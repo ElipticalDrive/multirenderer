@@ -163,7 +163,7 @@ pub fn component() -> Component {
     crate::featured::by_view(Component {
         inputs: lit_shading::ports(),
         outputs: vec![lit_shading::colour()],
-        knobs: vec![layers_knob()],
+        knobs: vec![layers_knob(8.0)],
         functions: vec![lit_shading::function(vec!["scalar", "wgsl"])],
         code: vec![
             ("wgsl", WGSL),

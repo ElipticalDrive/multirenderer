@@ -7,6 +7,7 @@
 //! (`field::mean::rounded`), rounded once. `radius` 0 gives the pixel back.
 mod known;
 
+use crate::edges::field::knobs::bilateral;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use mr_core::Component;
@@ -49,7 +50,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::BILATERAL.to_vec(),
+        knobs: vec![bilateral::radius(2.0), bilateral::falloff(8.0)],
         functions: vec![field::window::function("filtered", &camera_data::PIXELS, vec!["scalar"])],
         meta: &[("is", "reference"), ("effect", "smoothing")],
         known: mr_core::known_maker(known::answers),

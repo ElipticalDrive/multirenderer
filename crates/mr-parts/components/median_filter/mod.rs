@@ -5,6 +5,7 @@
 //! the result is one of the nine values and the scalar code, the WGSL and the reference (a sort)
 //! agree bit for bit. `radius` 0 (below 1) gives the input back exactly. One function per pixel
 //! reading the window (`Access::AtAny`).
+use crate::edges::field::knobs::median;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use mr_core::Component;
@@ -74,7 +75,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::MEDIAN.to_vec(),
+        knobs: vec![median::radius(1.0)],
         functions: vec![field::window::function("median_of", &camera_data::PIXELS, vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{median_of}"))],
         meta: &[("is", "technique"), ("effect", "denoising")],

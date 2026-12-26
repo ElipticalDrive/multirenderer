@@ -55,7 +55,7 @@ pub fn reference() -> Component {
     Component {
         inputs: vec![camera::port("camera"), ray_query::port("query"), camera_data::port("view")],
         outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>("hits").carries("query"))],
-        knobs: vec![EDGE.knob(), ray_query::rank_knob()],
+        knobs: vec![EDGE.knob(0.0), ray_query::rank_knob(0.0)],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::Calls }, Read::Input { input: 1, how: Access::Calls }],
             writes: vec![Write::Output { port: 0, how: Out::One }],

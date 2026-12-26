@@ -199,18 +199,20 @@ impl<V: Any, E: Meet + 'static, W: Any + Send + Sync> DynNode for Node<V, E, W> 
 
 /// A probe of values `V` of the port `set`, its code for the API `api`: `elements` gives what
 /// a ray meets of a value; one sample per sample of `view` (`shape` gives the grid of its
-/// words), `value` makes them the value `W` of the port `samples`; knob `seed` chooses the rays.
+/// words), `value` makes them the value `W` of the port `samples`; knob `seed`,
+/// `seed` its default, chooses the rays.
 pub fn component<V: Any, E: Meet + 'static, W: Any + Send + Sync>(
     doc: &'static str,
     [set, view, samples]: [Port; 3],
     (shape, api): (&'static mr_core::Shape, &'static str),
+    seed: f64,
     elements: fn(&V) -> Vec<E>,
     value: fn(Vec<E::Hit>) -> W,
 ) -> Component {
     Component {
         inputs: vec![set, view],
         outputs: vec![samples],
-        knobs: vec![KnobDecl { name: "seed", default: Some(1.0), doc: "which rays", step: 1.0, ..KnobDecl::NONE }],
+        knobs: vec![KnobDecl { name: "seed", default: Some(seed), doc: "which rays", step: 1.0, ..KnobDecl::NONE }],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }],
             writes: vec![Write::Output { port: 0, how: Out::One }],
@@ -275,6 +277,7 @@ mod tests {
             "planted",
             [Port::of::<Vec<[f32; 3]>>("balls"), Port::of::<u32>("view"), Port::of::<Vec<u32>>("hits")],
             (&EIGHT, "planted_api"),
+            1.0,
             |v: &Vec<[f32; 3]>| v.iter().map(|&c| Ball(c)).collect(),
             |values: Vec<u32>| values,
         );

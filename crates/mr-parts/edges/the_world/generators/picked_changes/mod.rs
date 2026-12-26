@@ -106,6 +106,7 @@ pub fn component() -> Component {
         "Worlds and edits picked by hand, a frame of a script after another.",
         crate::edges::the_world::port("changes").gives("geometry").within(geometry::NEAR_2_20, &[]).within(geometry::NEAR_2_29, &[]),
         FnDecl { apis: vec!["scalar"], ..picked::give(Out::Emit) },
+        1.0,
         vec![],
         |_| changes(),
     )

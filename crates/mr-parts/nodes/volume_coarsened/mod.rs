@@ -24,27 +24,29 @@ mr_core::node_type! {
     form: &[MetaField::IS_COMPARED, RULE],
 }
 
-/// The knobs every component of the type declares.
-pub fn knobs() -> Vec<KnobDecl> {
-    vec![
-        KnobDecl {
-            name: "coarseness",
-            default: Some(0.0),
-            doc: "how many footprints wide a block may be, in stops: 2^coarseness",
-            range: Some((-2.0, 3.0)),
-            step: 0.25,
-            ..KnobDecl::NONE
-        },
-        KnobDecl {
-            name: "levels",
-            default: Some(3.0),
-            doc: "the coarsest level: blocks of 2^levels cells a side",
-            range: Some((0.0, 6.0)),
-            step: 1.0,
-            spacing: Spacing::Linear,
-            ..KnobDecl::NONE
-        },
-    ]
+/// The knob `coarseness` every component of the type declares, stating its default.
+pub fn coarseness(default: f64) -> KnobDecl {
+    KnobDecl {
+        name: "coarseness",
+        default: Some(default),
+        doc: "how many footprints wide a block may be, in stops: 2^coarseness",
+        range: Some((-2.0, 3.0)),
+        step: 0.25,
+        ..KnobDecl::NONE
+    }
+}
+
+/// The knob `levels` every component of the type declares, stating its default.
+pub fn levels(default: f64) -> KnobDecl {
+    KnobDecl {
+        name: "levels",
+        default: Some(default),
+        doc: "the coarsest level: blocks of 2^levels cells a side",
+        range: Some((0.0, 6.0)),
+        step: 1.0,
+        spacing: Spacing::Linear,
+        ..KnobDecl::NONE
+    }
 }
 
 /// The knobs' values.

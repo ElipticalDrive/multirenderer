@@ -45,7 +45,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![ray_query::port("first"), ray_query::port("second")],
         outputs: vec![ray_query::port("query").carries("first").carries("second")],
-        knobs: vec![query_pair::JOIN.knob()],
+        knobs: vec![query_pair::JOIN.knob(0.0)],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::Calls }, Read::Input { input: 1, how: Access::Calls }],
             writes: vec![Write::Output { port: 0, how: Out::Callable }],

@@ -93,7 +93,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: field::matrix::KNOBS.to_vec(),
+        knobs: vec![field::matrix::saturation(0.5), field::matrix::hue(0.0), field::matrix::sepia(0.0)],
         functions: vec![field::map::function("graded", &camera_data::PIXELS)],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{graded}"))],
         meta: &[("is", "technique"), ("effect", "grading")],

@@ -41,7 +41,8 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour"), field::port::<Rgb>("truth").carries("colour").truth_of("colour")],
-        knobs: field::exposure::FILMIC.to_vec(),
+        // Hable's exposure bias and white point.
+        knobs: vec![field::exposure::exposure(2.0), field::exposure::white(11.2)],
         functions: field::map::with_truth(FnDecl { apis: vec!["scalar"], ..field::map::function("toned", &camera_data::PIXELS) }),
         meta: &[("is", "reference"), ("effect", "filmic")],
         known: mr_core::known_maker(known::answers),

@@ -35,6 +35,7 @@
 //! found) or a `threshold` at or past every luma difference gives the input back bit for bit
 //! through the same arithmetic, but for -0 (an exact 0 is +0) and channels not finite (outside
 //! the accepted inputs).
+use crate::edges::field::knobs::runs;
 use crate::edges::{
     camera_data,
     field::{self, mean::Exact},
@@ -265,7 +266,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour").towards("colour")],
-        knobs: crate::edges::field::knobs::RUNS.to_vec(),
+        knobs: vec![runs::threshold(0.0625), runs::reach(4.0), runs::blend(0.0)],
         functions: vec![field::window::function("smoothed", &camera_data::PIXELS, vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{smoothed}"))],
         meta: &[("is", "technique"), ("effect", "morphological")],

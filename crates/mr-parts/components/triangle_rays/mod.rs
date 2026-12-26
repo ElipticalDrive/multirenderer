@@ -62,10 +62,10 @@ pub fn component() -> Component {
         inputs: vec![triangles::port("triangles"), camera::port("camera"), camera_data::port("view")],
         outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>("hits").gives(ray_query::ORIENTATION)).gives(ray_query::WEIGHTS)],
         knobs: vec![
-            triangles_hits::EDGE.knob(),
-            triangles_hits::TIE.knob(),
-            reference::PLANE.knob(),
-            ray_query::rank_knob(),
+            triangles_hits::EDGE.knob(0.0),
+            triangles_hits::TIE.knob(0.0),
+            reference::PLANE.knob(0.0),
+            ray_query::rank_knob(0.0),
         ],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }, Read::Input { input: 1, how: Access::Calls }],

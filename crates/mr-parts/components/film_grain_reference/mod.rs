@@ -6,6 +6,7 @@
 //! from below. Strength 0 gives the input back.
 mod known;
 
+use crate::edges::field::knobs::grain;
 use std::sync::Arc;
 
 use crate::edges::{camera_data::{self, View}, field};
@@ -47,15 +48,14 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view").reads(camera_data::FRAME)],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::GRAIN.to_vec(),
+        knobs: vec![grain::strength(409.0 / 4096.0), grain::seed(0.0)],
         functions: vec![FnDecl { apis: vec!["scalar"], ..field::map::also_whole(field::map::function("grained", &camera_data::PIXELS), 1) }],
         meta: &[("is", "reference"), ("effect", "grain")],
         known: mr_core::known_maker(known::answers),
         ..Component::new(
             "Reference: film grain, the frame's plane of offsets hashed with its number made first, then each channel moved by strength times its pixel's.",
             mr_core::node_maker(|k| {
-                let step = crate::edges::field::knobs::step(&crate::edges::field::knobs::GRAIN, "strength");
-                let steps = mr_core::in_steps(k.get("strength").clamp(0.0, 1.0), step) as u32;
+                let steps = mr_core::in_steps(k.get("strength").clamp(0.0, 1.0), grain::STEP) as u32;
                 let seed = (k.get("seed") as u32).min(16777216);
                 Box::new(Node { steps, seed })
             }),

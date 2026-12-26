@@ -4,6 +4,7 @@
 //! index arithmetic alone and no averaging, so the scalar code, the WGSL and the reference agree
 //! bit for bit; `n` 1 gives the input back exactly. One function per pixel reading the colours
 //! at any index (`Access::AtAny`).
+use crate::edges::field::knobs::blocks;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use mr_core::Component;
@@ -52,7 +53,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::BLOCKS.to_vec(),
+        knobs: vec![blocks::n(4.0)],
         functions: vec![field::window::function("pixelated", &camera_data::PIXELS, vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{pixelated}"))],
         meta: &[("is", "technique"), ("effect", "mosaic")],

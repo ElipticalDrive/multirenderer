@@ -3,6 +3,7 @@
 //! black) sorted, and the fifth taken. `radius` below 1 gives the pixel back.
 mod known;
 
+use crate::edges::field::knobs::median;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use mr_core::Component;
@@ -25,7 +26,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::MEDIAN.to_vec(),
+        knobs: vec![median::radius(1.0)],
         functions: vec![field::window::function("median_of", &camera_data::PIXELS, vec!["scalar"])],
         meta: &[("is", "reference"), ("effect", "denoising")],
         known: mr_core::known_maker(known::answers),

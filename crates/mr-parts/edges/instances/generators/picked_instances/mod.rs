@@ -40,6 +40,7 @@ pub fn component() -> Component {
         "Placements of copies of a mesh picked by hand, a list a frame.",
         instances::port("instances").within(instances::WHOLE, &[("whole", 1.0)]),
         FnDecl { apis: vec!["scalar"], ..picked::give(Out::Emit) },
+        1.0,
         vec![KnobDecl { name: "whole", default: Some(0.0), doc: "1: those alone whose copies each place cells on cells", step: 1.0, ..Default::default() }],
         kept,
     )

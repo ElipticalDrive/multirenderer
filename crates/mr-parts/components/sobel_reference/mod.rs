@@ -6,6 +6,7 @@
 //! c · (1 - `strength` · min(|gx| + |gy|, 1)). `strength` 0 gives the pixel back.
 mod known;
 
+use crate::edges::field::knobs::outline;
 use std::sync::Arc;
 
 use crate::edges::{camera_data, field};
@@ -50,7 +51,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::OUTLINE.to_vec(),
+        knobs: vec![outline::strength(1.0)],
         functions: vec![field::window::function("outlined", &camera_data::PIXELS, vec!["scalar"])],
         meta: &[("is", "reference"), ("effect", "outlining")],
         known: mr_core::known_maker(known::answers),

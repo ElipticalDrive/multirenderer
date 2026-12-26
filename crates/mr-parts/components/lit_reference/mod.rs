@@ -166,7 +166,7 @@ pub fn component() -> Component {
     crate::featured::by_view(Component {
         inputs: lit_shading::ports(),
         outputs: vec![lit_shading::colour()],
-        knobs: vec![layers_knob(), EDGE.knob(), ray_query::rank_knob()],
+        knobs: vec![layers_knob(8.0), EDGE.knob(0.0), ray_query::rank_knob(0.0)],
         functions: vec![lit_shading::function(vec!["scalar"])],
         code: vec![("scalar", materials::seen_code!([ray_query::holdings_code] ("colour", "hits", "query"); []; [lighting, occlusion, bounces, coloured_shadows, light_textures, transparency, media_between_surfaces]))],
         meta: &[("is", "reference")],

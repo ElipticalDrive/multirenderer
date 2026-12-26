@@ -9,6 +9,7 @@
 //! `strength` 0 gives the pixel back.
 mod known;
 
+use crate::edges::field::knobs::sharpening;
 use std::sync::Arc;
 
 use crate::edges::{
@@ -65,7 +66,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour"), field::port::<Rgb>("truth").carries("colour").truth_of("colour")],
-        knobs: crate::edges::field::knobs::SHARPENING.to_vec(),
+        knobs: vec![sharpening::strength(0.5), sharpening::adapt(1.0)],
         functions: field::map::with_truth(field::window::function("sharpened", &camera_data::PIXELS, vec!["scalar"])),
         meta: &[("is", "reference"), ("effect", "sharpening")],
         known: mr_core::known_maker(known::answers),

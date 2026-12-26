@@ -4,6 +4,7 @@
 //! back to the colour and rounded to f32 once. A pixel past the colours' end is black.
 mod known;
 
+use crate::edges::field::knobs::glow;
 use std::sync::Arc;
 
 use crate::edges::{
@@ -57,7 +58,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::BLOOM.to_vec(),
+        knobs: vec![glow::threshold(1.0)],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }],
             writes: vec![Write::Output { port: 0, how: Out::One }],

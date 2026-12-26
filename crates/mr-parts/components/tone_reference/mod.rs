@@ -5,6 +5,7 @@
 //! worked in f64 and rounded to f32 once.
 mod known;
 
+use crate::edges::field::knobs::white;
 use crate::edges::{
     camera_data,
     field,
@@ -38,7 +39,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour"), field::port::<Rgb>("truth").carries("colour").truth_of("colour")],
-        knobs: crate::edges::field::knobs::WHITE.to_vec(),
+        knobs: vec![white::white(2.0)],
         functions: field::map::with_truth(FnDecl { apis: vec!["scalar"], ..field::map::function("toned", &camera_data::PIXELS) }),
         meta: &[("is", "reference"), ("effect", "curve")],
         known: mr_core::known_maker(known::answers),

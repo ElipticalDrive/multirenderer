@@ -1,7 +1,7 @@
 //! The sun's place in the sky at an hour of a day, for generators of a day's light: knobs
 //! `hour` (0 to 24, fractions allowed, local solar time: 12 the sun's highest), `latitude`
 //! (degrees, -90 to 90, north positive) and `day` (of the year, 0 the first of January; 80
-//! the March equinox, the default). Axes: +x east, +y up, +z south.
+//! the March equinox). Axes: +x east, +y up, +z south.
 //!
 //! The plain solar-position rule: the declination d = 23.44 deg sin(2 pi (day - 80) / 365),
 //! the hour angle h = 15 deg (hour - 12), and with the latitude p the direction towards the sun
@@ -16,24 +16,25 @@ use super::{Kind, Light};
 use crate::setting;
 use mr_core::{Element, InputKnob, KnobDecl, Knobs, Vec3};
 
-/// The day's three numbers; the one place of each, read by [`knobs`] and [`INPUT_KNOBS`].
-const DAY: [KnobDecl; 3] = [
-    setting::share("hour", 12.0, (0.0, 24.0), "local solar time, 0 to 24 (12: noon)"),
-    setting::share("latitude", 45.0, (-90.0, 90.0), "degrees north (negative: south), -90 to 90"),
-    setting::share("day", 80.0, (0.0, 365.0), "day of the year from 0 (80: the March equinox)"),
-];
-
-/// The knobs of a day's light: the hour, the latitude, the day of the year.
-pub fn knobs() -> Vec<KnobDecl> {
-    DAY.to_vec()
+/// The knobs of a day's light: the hour, the latitude, the day of the year, at the default day
+/// `default`, which the node having them states.
+pub const fn knobs(default: Day) -> [KnobDecl; 3] {
+    [
+        setting::share("hour", default.hour, (0.0, 24.0), "local solar time, 0 to 24 (12: noon)"),
+        setting::share("latitude", default.latitude, (-90.0, 90.0), "degrees north (negative: south), -90 to 90"),
+        setting::share("day", default.day, (0.0, 365.0), "day of the year from 0 (80: the March equinox)"),
+    ]
 }
+
+/// The day the world's input node states as its default, the one a world is fed at before its knobs act.
+const SHOWN: Day = Day { hour: 12.0, latitude: 45.0, day: 80.0 };
 
 /// The day as knobs of the world's input node: the hour, latitude and day the world is shown
 /// at, acting on its lights ([`follow`]).
 pub(crate) const INPUT_KNOBS: &[InputKnob] = &[input_knob(0), input_knob(1), input_knob(2)];
 
 const fn input_knob(i: usize) -> InputKnob {
-    InputKnob { knob: DAY[i], apply: follow, member: "lighting.lights", recompiles: false, widens: false }
+    InputKnob { knob: knobs(SHOWN)[i], apply: follow, member: "lighting.lights", recompiles: false, widens: false }
 }
 
 /// One light of a world's list in its stored form as the day of `knobs` makes it: the light the
@@ -45,9 +46,10 @@ fn follow(words: &mut [u32], at: usize, knobs: &[(&str, f64)]) {
     if at != 0 || light.kind != Kind::Direction {
         return;
     }
-    let of = |i: usize| knobs.iter().find(|k| k.0 == DAY[i].name).map_or(DAY[i].default_value(), |k| k.1);
+    let of = |name: &str, shown: f64| knobs.iter().find(|k| k.0 == name).map_or(shown, |k| k.1);
+    let day = Day { hour: of("hour", SHOWN.hour), latitude: of("latitude", SHOWN.latitude), day: of("day", SHOWN.day) };
     let mut sun = vec![];
-    sun_light(&Day { hour: of(0), latitude: of(1), day: of(2) }, light.size).write(&mut sun);
+    sun_light(&day, light.size).write(&mut sun);
     words.copy_from_slice(&sun);
 }
 
@@ -111,8 +113,8 @@ pub(crate) fn sun_light(d: &Day, size: f32) -> Light {
 }
 
 /// The knob of the sun's angular size, radians (0: a point, the hard shadow exactly).
-pub(crate) fn size_knob() -> KnobDecl {
-    setting::share("sun_size", 0.0, (0.0, 1.5), "the sun's angular size, radians (0: hard shadows)")
+pub(crate) fn size_knob(default: f64) -> KnobDecl {
+    setting::share("sun_size", default, (0.0, 1.5), "the sun's angular size, radians (0: hard shadows)")
 }
 
 /// `own` and then the setting of [`size_knob`], made once for each `own` (the worlds are listed
@@ -120,21 +122,16 @@ pub(crate) fn size_knob() -> KnobDecl {
 pub(crate) fn with_day(own: &'static [KnobDecl]) -> &'static [KnobDecl] {
     static MADE: OnceLock<Mutex<HashMap<usize, &'static [KnobDecl]>>> = OnceLock::new();
     let mut made = MADE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    made.entry(own.as_ptr() as usize).or_insert_with(|| Box::leak(own.iter().copied().chain([size_knob()]).collect()))
-}
-
-/// The day of [`DAY`]'s defaults, the one a world is fed at before its input's knobs act.
-fn default_day() -> Day {
-    Day { hour: DAY[0].default_value(), latitude: DAY[1].default_value(), day: DAY[2].default_value() }
+    made.entry(own.as_ptr() as usize).or_insert_with(|| Box::leak(own.iter().copied().chain([size_knob(0.0)]).collect()))
 }
 
 /// The lights of a world's settings' values, the same each value: the sun of [`sun_light`] alone
-/// at the default day, of the size of the last setting, that of [`size_knob`] (as
+/// at the day [`SHOWN`], of the size of the last setting, that of [`size_knob`] (as
 /// [`crate::edges::the_world::world`] places it); the world input's knobs make it follow the
 /// day ([`INPUT_KNOBS`]).
 pub fn feed(values: &[f64]) -> crate::Feed {
     let size = *values.last().expect("the sun's size");
     let mut words = vec![];
-    Element::write(&sun_light(&default_day(), size as f32), &mut words);
+    Element::write(&sun_light(&SHOWN, size as f32), &mut words);
     Box::new(move || words.clone())
 }

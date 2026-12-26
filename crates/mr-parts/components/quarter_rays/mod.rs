@@ -87,7 +87,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![camera::port("camera"), voxel_volume::port("volume"), ray_query::port("query"), tiles::port("tiles").starts_as("first"), camera_data::port("view"), tiles::port("first").optional()],
         outputs: vec![tiles::port("children"), ray_query::casting(field::parted::<ray_query::Hits>("hits").carries("query"))],
-        knobs: vec![EDGE.knob(), ray_query::rank_knob()],
+        knobs: vec![EDGE.knob(0.0), ray_query::rank_knob(0.0)],
         functions: vec![FnDecl {
             reads: vec![
                 Read::Input { input: 0, how: Access::Calls },

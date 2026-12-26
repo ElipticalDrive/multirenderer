@@ -258,10 +258,10 @@ impl Case {
     /// differs: `..Case::NONE`, or `..Default::default()` outside a constant).
     pub const NONE: Case = Case { name: "", doc: "", answers: &[], any: None, made: &[] };
 
-    /// The knob of a reference covering it, named as it is: its modes the answers, the first the
-    /// default.
-    pub fn knob(&self) -> KnobDecl {
-        KnobDecl { name: self.name, default: self.answers.first().map(|a| a.value), doc: self.doc, modes: self.answers, ..KnobDecl::NONE }
+    /// The knob of a reference covering it, named as it is: its modes the answers, its default
+    /// the value `default` the reference states.
+    pub fn knob(&self, default: f64) -> KnobDecl {
+        KnobDecl { name: self.name, default: Some(default), doc: self.doc, modes: self.answers, ..KnobDecl::NONE }
     }
 
     /// Its answers by name, the free one last.

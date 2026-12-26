@@ -106,7 +106,7 @@ pub fn component() -> Component {
     crate::featured::by_view(Component {
         inputs: arriving_lights::ports(),
         outputs: vec![arriving_lights::arriving()],
-        knobs: knobs::BOUNCES.into_iter().chain([layers_knob()]).collect(),
+        knobs: vec![knobs::bounces::seed(1.0), knobs::bounces::reach(8.0), layers_knob(8.0)],
         functions: arriving_lights::functions(vec!["scalar"]),
         code: vec![("scalar", materials::kept_code!("arriving, advance"; []; [coloured_shadows, light_textures, mesh_textures, transparency]))],
         meta: &[("is", "technique")],

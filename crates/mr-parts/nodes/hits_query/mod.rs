@@ -23,11 +23,11 @@ mr_core::node_type! {
     form: &[MetaField::IS_COMPARED],
 }
 
-/// The knob every component of the type declares.
-pub fn thickness() -> KnobDecl {
+/// The knob every component of the type declares, stating its default.
+pub fn thickness(default: f64) -> KnobDecl {
     KnobDecl {
         name: "thickness",
-        default: Some(0.0),
+        default: Some(default),
         doc: "how deep what a pixel saw is taken to be, as the log2 of cells: 2^thickness",
         range: Some((-4.0, 4.0)),
         step: 0.25,

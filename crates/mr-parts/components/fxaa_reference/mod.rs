@@ -13,6 +13,7 @@
 //! worked in f64 and rounded to f32 once.
 mod known;
 
+use crate::edges::field::knobs::edge_search;
 use std::sync::Arc;
 
 use crate::edges::{
@@ -100,7 +101,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::EDGE_SEARCH.to_vec(),
+        knobs: vec![edge_search::contrast(0.125), edge_search::floor(0.03125), edge_search::search(8.0)],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }],
             writes: vec![Write::Output { port: 0, how: Out::One }],

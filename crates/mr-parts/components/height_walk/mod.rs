@@ -40,7 +40,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![heightfield::port("heightfield")],
         outputs: vec![ray_query::port("query").gives(ray_query::ORIENTATION)],
-        knobs: Rules::knobs(),
+        knobs: vec![ray_query::CONTACT.knob(0.0), ray_query::CROSSING.knob(0.0), ray_query::TIE.knob(0.0), ray_query::rank_knob(0.0)],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::Calls }],
             writes: vec![Write::Output { port: 0, how: Out::Callable }],

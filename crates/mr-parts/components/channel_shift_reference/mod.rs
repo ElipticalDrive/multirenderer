@@ -5,6 +5,7 @@
 //! then taken.
 mod known;
 
+use crate::edges::field::knobs::shift;
 use std::sync::Arc;
 
 use crate::edges::{camera_data, field};
@@ -61,7 +62,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::SHIFT.to_vec(),
+        knobs: vec![shift::n(2.0)],
         functions: vec![field::window::function("shifted", &camera_data::PIXELS, vec!["scalar"])],
         meta: &[("is", "reference"), ("effect", "fringing")],
         known: mr_core::known_maker(known::answers),

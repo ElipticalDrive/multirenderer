@@ -137,7 +137,7 @@ pub fn component() -> Component {
     crate::featured::by_view(Component {
         inputs: medium::ports(),
         outputs: vec![medium::colour()],
-        knobs: vec![medium::cells_knob()],
+        knobs: vec![medium::cells_knob(64.0)],
         functions: vec![medium::function(vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", crate::featured::featured_code!("through"; [media]))],
         meta: &[("is", "technique")],

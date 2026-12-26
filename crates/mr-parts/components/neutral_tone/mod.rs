@@ -70,7 +70,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: field::exposure::NEUTRAL.to_vec(),
+        knobs: vec![field::exposure::exposure(1.0)],
         functions: vec![field::map::function("toned", &camera_data::PIXELS)],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{Node::toned}"))],
         meta: &[("is", "technique"), ("effect", "neutral")],

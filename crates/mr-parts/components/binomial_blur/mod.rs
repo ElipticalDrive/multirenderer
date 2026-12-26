@@ -4,6 +4,7 @@
 //! (1 - s) c + s b. The weighted mean is the exact sum over 16 rounded once to the nearest f32
 //! (`field::mean`, the same words in scalar code and WGSL); `strength` 0 gives the input back
 //! exactly and 1 the blur. One function per pixel reading the window (`Access::AtAny`).
+use crate::edges::field::knobs::binomial;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use mr_core::Component;
@@ -70,7 +71,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::BINOMIAL.to_vec(),
+        knobs: vec![binomial::strength(1.0)],
         functions: vec![field::window::function("blurred", &camera_data::PIXELS, vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{blurred}"))],
         meta: &[("is", "technique"), ("effect", "blurring")],

@@ -24,6 +24,7 @@ pub fn component() -> Component {
         "Lights and sky picked by hand, one a frame.",
         crate::edges::the_world::port("sky").gives("lighting.sky"),
         FnDecl { apis: vec!["scalar"], ..picked::give(Out::One) },
+        1.0,
         vec![],
         |_| lights(),
     )

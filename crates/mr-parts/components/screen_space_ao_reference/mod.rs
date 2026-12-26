@@ -63,7 +63,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), field::parted::<ray_query::Hits>("hits"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: field::occlusion::KNOBS.to_vec(),
+        knobs: vec![field::occlusion::reach(2.0), field::occlusion::bias(0.25), field::occlusion::range(4.0), field::occlusion::strength(0.5)],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtOwn }, Read::Input { input: 1, how: Access::AtAny }],
             writes: vec![Write::Output { port: 0, how: Out::One }],

@@ -24,7 +24,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: field::radial::KNOBS.to_vec(),
+        knobs: vec![field::radial::samples(8.0), field::radial::strength(0.25), field::radial::x(0.5), field::radial::y(0.5)],
         functions: vec![field::window::function("blurred", &camera_data::PIXELS, vec!["scalar"])],
         meta: &[("is", "reference"), ("effect", "zooming")],
         known: mr_core::known_maker(known::answers),

@@ -56,6 +56,7 @@ pub fn component() -> Component {
         "Textures of the materials' faces picked by hand, a world's a frame.",
         crate::edges::the_world::port("pictures").gives("materials.pictures"),
         FnDecl { apis: vec!["scalar"], ..picked::give(Out::Emit) },
+        1.0,
         vec![],
         |_| textures(),
     )

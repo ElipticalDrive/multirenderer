@@ -118,7 +118,7 @@ pub fn component() -> Component {
     crate::featured::by_view(Component {
         inputs: sky_opennesses::ports(),
         outputs: vec![sky_openness::port("openness"), sky_openness::port("truth").truth_of("openness")],
-        knobs: knobs::OCCLUSION_RAYS.into_iter().chain([layers_knob()]).collect(),
+        knobs: vec![knobs::occlusion_rays::occlusion_rays(4.0), knobs::occlusion_rays::reach(2.0), layers_knob(8.0)],
         functions: vec![openness, truth],
         code: vec![("scalar", materials::kept_code!("openness" and "truth"; []; [transparency]))],
         meta: &[("is", "reference")],

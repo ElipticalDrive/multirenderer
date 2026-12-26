@@ -7,6 +7,7 @@
 //! ([`crate::mean::rounded_sum`]), another way than the technique's integer digits.
 mod known;
 
+use crate::edges::field::knobs::relief;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use mr_core::Component;
@@ -35,7 +36,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::EMBOSS.to_vec(),
+        knobs: vec![relief::strength(1.0), relief::direction(0.0)],
         functions: vec![field::window::function("embossed", &camera_data::PIXELS, vec!["scalar"])],
         meta: &[("is", "reference"), ("effect", "embossing")],
         known: mr_core::known_maker(known::answers),

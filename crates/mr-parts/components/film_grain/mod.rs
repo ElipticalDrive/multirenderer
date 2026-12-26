@@ -6,6 +6,7 @@
 //! 1 in steps of 1/4096: so s (h - 1/2) is a product of two numbers of 13
 //! and 12 bits, exact in f32, and the sum is the only rounding, the same fused or not; scalar
 //! code and WGSL give the same words. `strength` 0 gives the input back bit for bit.
+use crate::edges::field::knobs::grain;
 use crate::edges::{camera_data::{self, View}, field};
 use crate::image::Rgb;
 use crate::random;
@@ -81,7 +82,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view").reads(camera_data::FRAME)],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::GRAIN.to_vec(),
+        knobs: vec![grain::strength(409.0 / 4096.0), grain::seed(0.0)],
         functions: vec![field::map::also_whole(field::map::function("grained", &camera_data::PIXELS), 1)],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{Node::grained}"))],
         meta: &[("is", "technique"), ("effect", "grain")],

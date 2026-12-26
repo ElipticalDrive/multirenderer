@@ -1207,8 +1207,8 @@ fn every_picked_case_is_scored_where_an_input_is_anothers_value_of_before() {
         ]);
         let words = |name| list(name).generators(&["picked_words"]);
         lib.components_mut().extend([
-            ("picked_words", mr_core::component_of::<Counting<false>>(move || picked::component("Picked words.", words("out"), give(), vec![], |_| numbered(1, |k| vec![k])))),
-            ("picked_listed", mr_core::component_of::<Duo>(move || picked::component("Picked lists.", listed("out"), give(), vec![], |_| numbered(101, |k| Listed(vec![k]))))),
+            ("picked_words", mr_core::component_of::<Counting<false>>(move || picked::component("Picked words.", words("out"), give(), 1.0, vec![], |_| numbered(1, |k| vec![k])))),
+            ("picked_listed", mr_core::component_of::<Duo>(move || picked::component("Picked lists.", listed("out"), give(), 1.0, vec![], |_| numbered(101, |k| Listed(vec![k]))))),
             ("beside_reference", mr_core::component_of::<Beside>(|| beside(REFERENCE, 0))),
             ("beside", mr_core::component_of::<Beside>(move || {
                 let mut c = beside(TECHNIQUE, wrong_at);

@@ -112,7 +112,7 @@ pub fn component() -> Component {
     crate::featured::by_view(Component {
         inputs: light_shares::ports_through(),
         outputs: vec![light_share::port("share").gives(light_share::COLOUR)],
-        knobs: knobs::SOFT_SHADOWS.into_iter().chain([layers_knob()]).collect(),
+        knobs: vec![knobs::soft_shadows::rays(8.0), layers_knob(8.0)],
         functions: vec![light_shares::function_through(vec!["scalar"])],
         code: vec![("scalar", materials::kept_code!("share"; [extent]; [transparency, coloured_shadows]))],
         meta: &[("is", "generator")],

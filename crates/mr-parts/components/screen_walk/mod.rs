@@ -102,7 +102,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::parted::<ray_query::Hits>("hits"), camera::port("camera"), camera_data::port("view")],
         outputs: vec![ray_query::port("query")],
-        knobs: vec![hits_query::thickness()],
+        knobs: vec![hits_query::thickness(0.0)],
         functions: vec![FnDecl {
             reads: vec![
                 Read::Input { input: 0, how: Access::AtAny },

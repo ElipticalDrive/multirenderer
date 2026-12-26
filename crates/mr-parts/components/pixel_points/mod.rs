@@ -65,7 +65,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![camera::port("camera"), points::port("points"), camera_data::port("view")],
         outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>("hits").gives(ray_query::ORIENTATION))],
-        knobs: vec![points_hits::TIE.knob(), ray_query::rank_knob()],
+        knobs: vec![points_hits::TIE.knob(0.0), ray_query::rank_knob(0.0)],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::Calls }, Read::Input { input: 1, how: Access::AtAny }],
             writes: vec![Write::Output { port: 0, how: Out::One }],

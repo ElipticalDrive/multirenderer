@@ -56,32 +56,40 @@ pub fn stated(saturation: f64, hue: f64, sepia: f64) -> [[i32; 3]; 3] {
     q
 }
 
-/// The knobs of a node applying the matrix.
-pub const KNOBS: [KnobDecl; 3] = [
+/// The knob `saturation`.
+pub(crate) const fn saturation(default: f64) -> KnobDecl {
     KnobDecl {
         name: "saturation",
-        default: Some(0.5),
+        default: Some(default),
         doc: "how far from grey (by the luma weights) each colour is taken, 0 to 2 (clamped): 0 grey, 1 unchanged, 2 twice as far",
         range: Some((0.0, 2.0)),
         ..KnobDecl::NONE
-    },
+    }
+}
+
+/// The knob `hue`.
+pub(crate) const fn hue(default: f64) -> KnobDecl {
     KnobDecl {
         name: "hue",
-        default: Some(0.0),
+        default: Some(default),
         doc: "the turn about the grey axis, in degrees; positive takes red towards green, 120 red to green",
         range: Some((-180.0, 180.0)),
         ..KnobDecl::NONE
-    },
+    }
+}
+
+/// The knob `sepia`.
+pub(crate) const fn sepia(default: f64) -> KnobDecl {
     KnobDecl {
         name: "sepia",
-        default: Some(0.0),
+        default: Some(default),
         doc: "the blend towards the stated sepia matrix, 0 to 1 (clamped); 0 none",
         range: Some((0.0, 1.0)),
         ..KnobDecl::NONE
-    },
-];
+    }
+}
 
-/// The matrix of a node's knobs ([`KNOBS`]).
+/// The matrix of a node's knobs ([`saturation`], [`hue`], [`sepia`]).
 pub fn of(k: &mr_core::Knobs) -> [[i32; 3]; 3] {
     stated(k.get("saturation"), k.get("hue"), k.get("sepia"))
 }

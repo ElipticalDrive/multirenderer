@@ -94,7 +94,13 @@ fn declared(placing: bool) -> Component {
     Component {
         inputs: vec![triangles::port("triangles")],
         outputs: vec![ray_query::port("query").gives(ray_query::ORIENTATION).gives(ray_query::WEIGHTS).gives(ray_query::EXIT)],
-        knobs: CASES.iter().map(Case::knob).chain([ray_query::rank_knob()]).collect(),
+        knobs: vec![
+            triangles_query::EDGE.knob(0.0),
+            reference::OVERLAP.knob(0.0),
+            reference::PLANE.knob(0.0),
+            triangles_query::START.knob(0.0),
+            ray_query::rank_knob(0.0),
+        ],
         functions: vec![FnDecl {
             reads: (0..=usize::from(placing)).map(|input| Read::Input { input, how: Access::AtAny }).collect(),
             writes: vec![Write::Output { port: 0, how: Out::Callable }],

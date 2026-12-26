@@ -188,7 +188,7 @@ pub fn component() -> Component {
         apis: vec!["scalar"],
         ..FnDecl::new("inject", Domain::Once)
     };
-    let mut knobs = sky::knobs::LIT_MEDIUM.to_vec();
+    let mut knobs = vec![sky::knobs::lit_steps::steps(8.0)];
     knobs.extend([
         knob("tile", 8.0, (4.0, 32.0), "how many pixels along each side of a box of the view's volume, whose lights are found once"),
         knob("slices", 32.0, (8.0, 64.0), "how many boxes one behind another, thinner near the eye"),

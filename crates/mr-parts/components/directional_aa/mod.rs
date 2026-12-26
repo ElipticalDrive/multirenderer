@@ -20,6 +20,7 @@
 //! whose operands lie within rounding steps of each other can turn (the threshold, or which way
 //! the edge runs): the pixel then stays or is blurred
 //! the other way, by no number of rounding steps; the blur and the mix themselves lose nothing.
+use crate::edges::field::knobs::along_edges;
 use crate::edges::{
     camera_data,
     field::{self, mean::Exact},
@@ -110,7 +111,7 @@ pub struct Node {
 /// The blur's weight of [`WHOLE`] at `strength`: the knob held to 0 ..= 1, counted in its steps
 /// (16384ths), as the WGSL counts it.
 fn share(strength: f64) -> i32 {
-    mr_core::in_steps(strength.clamp(0.0, 1.0), field::knobs::step(&field::knobs::DIRECTIONAL_AA, "strength")) as i32
+    mr_core::in_steps(strength.clamp(0.0, 1.0), along_edges::STEP) as i32
 }
 
 /// `smooth` per pixel, for scalar code built together.
@@ -127,7 +128,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour").towards("colour")],
-        knobs: crate::edges::field::knobs::DIRECTIONAL_AA.to_vec(),
+        knobs: vec![along_edges::threshold(0.0625), along_edges::reach(2.0), along_edges::strength(1.0)],
         functions: vec![field::window::function("smoothed", &camera_data::PIXELS, vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{smoothed}"))],
         meta: &[("is", "technique"), ("effect", "directional")],

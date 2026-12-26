@@ -9,6 +9,7 @@
 //! reference agree bit for bit; `strength` 0 gives the input back exactly. One function per
 //! pixel reading the colours at any index (`Access::AtAny`). It moves the whole image: limiting
 //! it to some pixels (those showing water) would be a mask input, not built.
+use crate::edges::field::knobs::ripple;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use mr_core::Component;
@@ -82,7 +83,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: field::knobs::RIPPLE.to_vec(),
+        knobs: vec![ripple::strength(3.0), ripple::scale(24.0), ripple::phase(0.0)],
         functions: vec![field::window::function("distorted", &camera_data::PIXELS, vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{distorted}"))],
         meta: &[("is", "technique"), ("effect", "distortion")],

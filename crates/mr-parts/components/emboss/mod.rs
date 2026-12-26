@@ -7,6 +7,7 @@
 //! scalar code and WGSL), taken over 256, n = 256 s the count of `strength`'s steps, so no compiler fuses or
 //! reorders it and it is its reference's value to the bit. `strength` 0 gives the grey. One
 //! function per pixel reading two colours (`Access::AtAny`).
+use crate::edges::field::knobs::relief;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use mr_core::Component;
@@ -79,7 +80,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::EMBOSS.to_vec(),
+        knobs: vec![relief::strength(1.0), relief::direction(0.0)],
         functions: vec![field::window::function("embossed", &camera_data::PIXELS, vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{embossed}"))],
         meta: &[("is", "technique"), ("effect", "embossing")],
@@ -88,7 +89,7 @@ pub fn component() -> Component {
             "Emboss: each channel 1/2 plus the difference of two opposite neighbours times a strength in 256ths, rounded once.",
             mr_core::node_maker(|k| {
                 Box::new(Node {
-                    strength: mr_core::in_steps(k.get("strength").clamp(0.0, 4.0), field::knobs::step(&field::knobs::EMBOSS, "strength")) as u32,
+                    strength: mr_core::in_steps(k.get("strength").clamp(0.0, 4.0), relief::STEP) as u32,
                     direction: (k.get("direction") as u32).clamp(0, 7),
                 })
             }),

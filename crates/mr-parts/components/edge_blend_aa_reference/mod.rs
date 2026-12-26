@@ -11,6 +11,7 @@
 //! operands lie within rounding steps of each other.
 mod known;
 
+use crate::edges::field::knobs::edge_blend;
 use std::sync::Arc;
 
 use crate::edges::{
@@ -61,7 +62,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::EDGE_BLEND.to_vec(),
+        knobs: vec![edge_blend::threshold(0.0625), edge_blend::strength(0.5)],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }],
             writes: vec![Write::Output { port: 0, how: Out::One }],
@@ -73,8 +74,7 @@ pub fn component() -> Component {
         ..Component::new(
             "Reference: antialiasing by an edge blend on one image, its lumas and gradient exact, the blend's mean exact and rounded once.",
             mr_core::node_maker(|k| {
-                let step = crate::edges::field::knobs::step(&crate::edges::field::knobs::EDGE_BLEND, "strength");
-                let q = mr_core::in_steps(k.get("strength").clamp(0.0, 1.0), step) as i32;
+                let q = mr_core::in_steps(k.get("strength").clamp(0.0, 1.0), edge_blend::STEP) as i32;
                 Box::new(Node { threshold: Exactly::from(k.get("threshold")).times(1000.0), q })
             }),
         )

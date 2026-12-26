@@ -5,6 +5,7 @@
 //! to f32; mixed with the pixel by `strength` in f32 as (1 - s) c + s b. `strength` 0 gives the pixel back.
 mod known;
 
+use crate::edges::field::knobs::binomial;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use mr_core::Component;
@@ -33,7 +34,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::BINOMIAL.to_vec(),
+        knobs: vec![binomial::strength(1.0)],
         functions: vec![field::window::function("blurred", &camera_data::PIXELS, vec!["scalar"])],
         meta: &[("is", "reference"), ("effect", "blurring")],
         known: mr_core::known_maker(known::answers),

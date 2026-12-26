@@ -4,6 +4,7 @@
 //! the edge's own and one past the colours' end black. Integer index arithmetic alone and no
 //! sums, so the scalar code, the WGSL and the reference agree bit for bit; `n` 0 gives the input
 //! back exactly. One function per pixel reading the colours at any index (`Access::AtAny`).
+use crate::edges::field::knobs::shift;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use mr_core::Component;
@@ -51,7 +52,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::SHIFT.to_vec(),
+        knobs: vec![shift::n(2.0)],
         functions: vec![field::window::function("shifted", &camera_data::PIXELS, vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{shifted}"))],
         meta: &[("is", "technique"), ("effect", "fringing")],

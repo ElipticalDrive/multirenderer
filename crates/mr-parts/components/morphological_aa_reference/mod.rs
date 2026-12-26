@@ -21,6 +21,7 @@
 //! expansions and rounded once. Equal to the technique on every value.
 mod known;
 
+use crate::edges::field::knobs::runs;
 use std::sync::Arc;
 
 use crate::edges::{
@@ -133,7 +134,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::RUNS.to_vec(),
+        knobs: vec![runs::threshold(0.0625), runs::reach(4.0), runs::blend(0.0)],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }],
             writes: vec![Write::Output { port: 0, how: Out::One }],

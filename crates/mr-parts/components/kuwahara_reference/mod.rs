@@ -6,6 +6,7 @@
 //! tie, and its channels' f64 sums are divided by `n` and rounded to f32.
 mod known;
 
+use crate::edges::field::knobs::quadrants;
 use std::sync::Arc;
 
 use crate::edges::{camera_data, field};
@@ -91,7 +92,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::QUADRANTS.to_vec(),
+        knobs: vec![quadrants::radius(3.0)],
         functions: vec![field::window::function("smoothed", &camera_data::PIXELS, vec!["scalar"])],
         meta: &[("is", "reference"), ("effect", "painting")],
         known: mr_core::known_maker(known::answers),

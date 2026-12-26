@@ -250,7 +250,7 @@ const REFERENCE: Kind = Kind {
             when: Checked, by: "mr_core::known::trust_reference", ask: untrusted, said: "no known answer at it differs",
             planted: || answering(
                 |c| {
-                    c.knobs = vec![SIDE.knob()];
+                    c.knobs = vec![SIDE.knob(0.0)];
                     c.cases.covers = vec![Covers::of(SIDE)];
                 },
                 || vec![answer("one"), answer("two")],

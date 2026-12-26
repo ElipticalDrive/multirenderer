@@ -26,6 +26,7 @@ pub fn component() -> Component {
          meets, and the cell's copies.",
         ports,
         (&camera_data::PIXELS, "scalar"),
+        1.0,
         |v: &blocks::Value| probe::seen_cells(v.iter().flat_map(|b| b.covers())),
         |hits| Arc::new(Field { values: hits.into_iter().map(Sample::from).collect() }),
     )

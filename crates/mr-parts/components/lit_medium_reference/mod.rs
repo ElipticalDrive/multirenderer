@@ -18,6 +18,7 @@ mod known;
 #[cfg(test)]
 mod tests;
 
+use crate::edges::the_world::lighting::sky::knobs::lit_steps;
 use std::sync::Arc;
 
 use crate::edges::{
@@ -121,7 +122,7 @@ pub fn component() -> Component {
     crate::featured::by_view(Component {
         inputs: medium_stretches::ports_lit(),
         outputs: vec![medium_stretches::stretch().carries("share")],
-        knobs: crate::edges::the_world::lighting::sky::knobs::LIT_MEDIUM.to_vec(),
+        knobs: vec![lit_steps::steps(8.0)],
         functions: vec![medium_stretches::function(vec!["scalar"], LIT)],
         code: vec![("scalar", crate::featured::featured_code!("stretch"; [coloured_shadows, light_textures, lighting]))],
         meta: &[("is", "reference"), ("scattering", "seen_through")],

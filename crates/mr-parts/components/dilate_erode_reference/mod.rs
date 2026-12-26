@@ -4,6 +4,7 @@
 //! 0 gives the pixel back.
 mod known;
 
+use crate::edges::field::knobs::grow;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use mr_core::Component;
@@ -27,7 +28,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::GROW.to_vec(),
+        knobs: vec![grow::grow(1.0)],
         functions: vec![field::window::function("morphed", &camera_data::PIXELS, vec!["scalar"])],
         meta: &[("is", "reference"), ("effect", "dilation")],
         known: mr_core::known_maker(known::answers),

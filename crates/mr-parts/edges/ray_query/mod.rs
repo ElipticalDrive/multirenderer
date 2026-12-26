@@ -1635,8 +1635,8 @@ pub(crate) const ORDERED: mr_core::Keeps = mr_core::Keeps { case: "tie", mode: "
 pub(crate) const RANK: mr_core::Rank = mr_core::Rank { knob: "rank", most: 64 };
 
 /// The knob of [`RANK`].
-pub(crate) fn rank_knob() -> mr_core::KnobDecl {
-    mr_core::KnobDecl { name: RANK.knob, default: Some(0.0), doc: "where a case is left free (`any`): which of the distinct answers allowed, the last where there are fewer", ..Default::default() }
+pub(crate) fn rank_knob(default: f64) -> mr_core::KnobDecl {
+    mr_core::KnobDecl { name: RANK.knob, default: Some(default), doc: "where a case is left free (`any`): which of the distinct answers allowed, the last where there are fewer", ..Default::default() }
 }
 
 /// What a walk reference's knobs allow: the ways to decide, and which of the answers they give.
@@ -1689,12 +1689,7 @@ impl Rules {
     /// The corner cases the walk references cover.
     const CASES: [mr_core::Case; 3] = [CONTACT, CROSSING, TIE];
 
-    /// The walk references' knobs, at their defaults [`Rules::default`].
-    pub fn knobs() -> Vec<mr_core::KnobDecl> {
-        Rules::CASES.iter().map(mr_core::Case::knob).chain([rank_knob()]).collect()
-    }
-
-    /// The walk references' cases, by those knobs.
+    /// The walk references' cases, by the knobs of their names and of [`RANK`].
     pub(crate) fn cases() -> mr_core::Cases {
         mr_core::Cases { covers: Rules::CASES.map(mr_core::Covers::of).to_vec(), rank: Some(RANK), ..Default::default() }
     }

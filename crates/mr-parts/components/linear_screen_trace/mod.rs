@@ -180,7 +180,7 @@ pub fn component() -> Component {
         inputs: vec![field::parted::<ray_query::Hits>("hits"), camera::port("camera"), camera_data::port("view")],
         outputs: vec![ray_query::port("query")],
         knobs: vec![
-            hits_query::thickness(),
+            hits_query::thickness(0.0),
             KnobDecl {
                 name: "stride",
                 default: Some(1.0),

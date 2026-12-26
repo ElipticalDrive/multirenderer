@@ -1,21 +1,18 @@
 //! The knobs of the curves over a colour's brightness, stated once for each technique and its
-//! reference: `exposure` (each channel multiplied by it before the curve) and the curves' own.
+//! reference but for the defaults, which each node states: `exposure` (each channel multiplied by it
+//! before the curve) and the curves' own.
 use crate::image::Rgb;
 use mr_core::KnobDecl;
 
-/// The knob `exposure` at `default`.
-const fn exposure(default: f64) -> KnobDecl {
+/// The knob `exposure`.
+pub(crate) const fn exposure(default: f64) -> KnobDecl {
     KnobDecl { name: "exposure", default: Some(default), doc: "each channel is multiplied by it before the curve", ..KnobDecl::NONE }
 }
 
-/// Hable's filmic curve: `exposure` (his exposure bias 2 by default) and `white` (11.2).
-pub(crate) const FILMIC: [KnobDecl; 2] = [
-    exposure(2.0),
-    KnobDecl { name: "white", default: Some(11.2), doc: "the exposed brightness the curve maps to 1", ..KnobDecl::NONE },
-];
-
-/// The Khronos PBR Neutral tone mapper: `exposure` alone (1).
-pub(crate) const NEUTRAL: [KnobDecl; 1] = [exposure(1.0)];
+/// The knob `white` of Hable's filmic curve.
+pub(crate) const fn white(default: f64) -> KnobDecl {
+    KnobDecl { name: "white", default: Some(default), doc: "the exposed brightness the curve maps to 1", ..KnobDecl::NONE }
+}
 
 /// Hable's filmic curve f at `x >= 0` as the one fraction
 /// x (0.042 x + 0.005) / (x (0.045 x + 0.15) + 0.018), in f32 in this order, each product,

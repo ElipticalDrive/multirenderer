@@ -12,6 +12,7 @@
 //! maxima, the clamp, the flat cross), so no rounding turns a choice. The weight is one
 //! quotient, `strength` · ((|max| + |min| - `adapt` · (max - min)) / (|max| + |min|)), whose
 //! numerator is exactly 0 where the weight is (`adapt` 1, a cross reaching 0) and never below.
+use crate::edges::field::knobs::sharpening;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use mr_core::Component;
@@ -101,7 +102,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::SHARPENING.to_vec(),
+        knobs: vec![sharpening::strength(0.5), sharpening::adapt(1.0)],
         functions: vec![field::window::function("sharpened", &camera_data::PIXELS, vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{sharpened}"))],
         meta: &[("is", "technique"), ("effect", "sharpening")],

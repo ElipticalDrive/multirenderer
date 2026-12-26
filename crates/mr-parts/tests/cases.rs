@@ -385,7 +385,7 @@ fn picks(cases: &[Case]) -> NodeType {
 
 /// The case of ties covered, but for its answer `middle`.
 fn tie(c: &mut Component) {
-    c.knobs.push(KnobDecl { modes: &TIE.answers[..2], ..TIE.knob() });
+    c.knobs.push(KnobDecl { modes: &TIE.answers[..2], ..TIE.knob(0.0) });
     c.knobs.push(KnobDecl { name: "rank", doc: "which of the tied where any", ..Default::default() });
     c.cases.covers.push(Covers::of(TIE));
     c.cases.rank = Some(Rank { knob: "rank", most: 16 });
@@ -437,7 +437,7 @@ fn pick_ref_empty() -> Component {
     );
     c.is = is::<Pick>();
     // By a knob of another name than the case's.
-    c.knobs.push(KnobDecl { name: "of_empty", ..EMPTY.knob() });
+    c.knobs.push(KnobDecl { name: "of_empty", ..EMPTY.knob(0.0) });
     c.cases.covers.push(Covers { case: EMPTY, knob: "of_empty" });
     c.known = mr_core::known_maker(empty_answers);
     c
@@ -923,7 +923,7 @@ fn a_case_or_an_answer_its_type_does_not_describe_is_refused() {
 #[test]
 fn a_case_not_covered_or_not_stated_marks_the_component_and_refuses_nothing() {
     let knobbed = || Component {
-        knobs: vec![KnobDecl { modes: &TIE.answers[..2], ..TIE.knob() }],
+        knobs: vec![KnobDecl { modes: &TIE.answers[..2], ..TIE.knob(0.0) }],
         ..pick(|k| Box::new(Pick { last: k.get("tie") == 1.0, nothing: false }), vec![])
     };
     let mut one = library();

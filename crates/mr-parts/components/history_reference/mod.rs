@@ -5,6 +5,7 @@
 //! once ([`field::mean::rounded_sum`]).
 mod known;
 
+use crate::edges::field::knobs::history;
 use std::sync::Arc;
 
 use crate::edges::{
@@ -47,7 +48,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), crate::nodes::colour_history::last(), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::HISTORY.to_vec(),
+        knobs: vec![history::weight(0.25)],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtOwn }, Read::Input { input: 1, how: Access::AtOwn }],
             writes: vec![Write::Output { port: 0, how: Out::One }],

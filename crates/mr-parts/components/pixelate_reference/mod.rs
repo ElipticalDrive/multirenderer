@@ -4,6 +4,7 @@
 //! (cut at the frame's edges) into a frame of the input's size; the node's rows are then taken.
 mod known;
 
+use crate::edges::field::knobs::blocks;
 use std::sync::Arc;
 
 use crate::edges::{camera_data, field};
@@ -49,7 +50,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::BLOCKS.to_vec(),
+        knobs: vec![blocks::n(4.0)],
         functions: vec![field::window::function("pixelated", &camera_data::PIXELS, vec!["scalar"])],
         meta: &[("is", "reference"), ("effect", "mosaic")],
         known: mr_core::known_maker(known::answers),

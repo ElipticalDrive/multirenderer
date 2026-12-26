@@ -39,7 +39,7 @@ pub fn component() -> Component {
     let sky = KnobDecl { name: "sky_size", default: Some(0.2), doc: "the second direction light's angular size, radians", range: Some((0.0, 1.5)), ..Default::default() };
     Component {
         outputs: vec![crate::edges::the_world::port("lights").gives("lighting.lights")],
-        knobs: day::knobs().into_iter().chain([day::size_knob(), sky]).collect(),
+        knobs: day::knobs(Day { hour: 12.0, latitude: 45.0, day: 80.0 }).into_iter().chain([day::size_knob(0.0), sky]).collect(),
         functions: vec![FnDecl {
             writes: vec![Write::Output { port: 0, how: Out::One }],
             apis: vec!["scalar"],

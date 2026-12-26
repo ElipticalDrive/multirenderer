@@ -6,6 +6,7 @@
 //! quotient, product and sum one correctly rounded operation (in WGSL the quotients by `divide`
 //! and the sums by `exact_sum2`, which no compiler fuses into a product): the words of its
 //! reference.
+use crate::edges::field::knobs::corners;
 use crate::edges::{
     camera_data,
     field,
@@ -57,7 +58,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: crate::edges::field::knobs::CORNERS.to_vec(),
+        knobs: vec![corners::strength(0.5)],
         functions: vec![field::map::function("vignetted", &camera_data::PIXELS)],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{vignetted}"))],
         meta: &[("is", "technique"), ("effect", "vignetting")],

@@ -28,6 +28,7 @@ pub fn component() -> Component {
         "Material colours picked by hand, a list a frame.",
         crate::edges::the_world::port("materials").gives("materials.colours"),
         FnDecl { apis: vec!["scalar"], ..picked::give(Out::Emit) },
+        1.0,
         vec![],
         |_| lists(),
     )

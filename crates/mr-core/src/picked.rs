@@ -47,9 +47,9 @@ pub fn misfit<'a>(whys: impl IntoIterator<Item = &'a str>) -> Option<String> {
     Some(format!("{} cases, of which a check meets {}, never: {}; an edge type's list keeps what the type's contract needs, and a case one component needs is stated on that component (`Cases::own`)", whys.len(), places(), missed.join("; ")))
 }
 
-/// The knob `seed` of a generator of picked cases.
-pub fn seed() -> KnobDecl {
-    KnobDecl { name: "seed", default: Some(1.0), doc: "where in the list of cases it starts", step: 1.0, ..Default::default() }
+/// The knob `seed` of a generator of picked cases, which states its default.
+pub fn seed(default: f64) -> KnobDecl {
+    KnobDecl { name: "seed", default: Some(default), doc: "where in the list of cases it starts", step: 1.0, ..Default::default() }
 }
 
 struct Node<V> {
@@ -72,18 +72,19 @@ pub fn give(how: Out) -> FnDecl {
     FnDecl { reads: vec![Read::State], writes: vec![Write::State, Write::Output { port: 0, how }], ..FnDecl::new("give", Domain::Once) }
 }
 
-/// The generator of the cases `cases` gives of its knobs (`seed`, then `knobs`), one a frame,
-/// written to `output` by `function` ([`give`]).
+/// The generator of the cases `cases` gives of its knobs (`seed`, its default `at`, then
+/// `knobs`), one a frame, written to `output` by `function` ([`give`]).
 pub fn component<V: Clone + Send + Sync + 'static>(
     doc: &'static str,
     output: Port,
     function: FnDecl,
+    at: f64,
     knobs: Vec<KnobDecl>,
     cases: impl Fn(&Knobs) -> Cases<V> + Send + Sync + 'static,
 ) -> Component {
     Component {
         outputs: vec![output],
-        knobs: std::iter::once(seed()).chain(knobs).collect(),
+        knobs: std::iter::once(seed(at)).chain(knobs).collect(),
         functions: vec![function],
         meta: &[("is", MetaValue::GENERATOR.name)],
         ..Component::new(doc, crate::node_maker(move |k: &Knobs| Box::new(Node { cases: cases(k), seed: k.get("seed") as u32, frame: 0 })))
@@ -117,7 +118,7 @@ impl OwnCases {
     /// ([`give`], with the native API they are made in).
     pub fn of<V: Clone + Send + Sync + 'static>(input: &'static str, output: Port, function: FnDecl, cases: Cases<V>) -> OwnCases {
         let whys = cases.iter().map(|(why, _)| *why).collect();
-        OwnCases { input, whys, giver: component("Cases a component states of its own.", output, function, vec![], move |_| cases.clone()) }
+        OwnCases { input, whys, giver: component("Cases a component states of its own.", output, function, 1.0, vec![], move |_| cases.clone()) }
     }
 
     /// The name of their generator in the check of component `component`.

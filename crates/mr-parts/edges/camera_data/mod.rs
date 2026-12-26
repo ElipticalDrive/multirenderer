@@ -199,7 +199,7 @@ fn variant(held: u32) -> Port {
 /// `faintest_light`, needing recompilation, is how faint a light still counts, `view_reach`,
 /// `light_reach` and `media_reach`, needing it too, how far the camera's ray, a light and a medium
 /// reach, `anisotropy`, needing it too, how many samples a texture read takes at most.
-const KNOBS: &[InputKnob] = &[LEVEL, HEADROOM, PRECISION, WHITE, FAINTEST_LIGHT, VIEW_REACH, LIGHT_REACH, MEDIA_REACH, ANISOTROPY];
+const KNOBS: &[InputKnob] = &[LEVEL, HEADROOM, PRECISION, WHITE, FAINTEST_LIGHT, view_reach(1000.0), light_reach(1000.0), media_reach(128.0), ANISOTROPY];
 
 /// The headroom of the colour form above full white, in whole bits; 0 (none): SDR. More than the
 /// highest the colour's form holds is refused by it ([`HIGHEST`](crate::image::HIGHEST)).
@@ -271,34 +271,28 @@ pub(crate) const FAINTEST_LIGHT: InputKnob = InputKnob {
 /// How far the camera's ray goes, in units of its direction, from the eye to all it meets, also behind
 /// what lets light through: read by every node asking what a pixel sees and by the shading going on
 /// behind it ([`far`]), the references too.
-pub(crate) const VIEW_REACH: InputKnob = reach(
-    "view_reach",
-    1000.0,
-    "How far from the eye things are seen, also behind what lets light through; beyond it is the sky.",
-);
+const fn view_reach(default: f64) -> InputKnob {
+    reach("view_reach", default, "How far from the eye things are seen, also behind what lets light through; beyond it is the sky.")
+}
 
 /// How far the camera's ray goes, in units of its direction: the view's knob `view_reach` reaching a
 /// node made with `k` (WGSL: `$knob.view_reach`).
 pub(crate) fn far(k: &mr_core::Knobs) -> f32 {
-    k.recompiled(VIEW_REACH.knob.name).expect("a view reaches every node following the camera's rays") as f32
+    k.recompiled("view_reach").expect("a view reaches every node following the camera's rays") as f32
 }
 
 /// How far a thing may stand from a point and still hide a light with a direction from it, in units of
 /// distance: read by every node casting rays towards the world's lights (`lights::far`), the
 /// references too. A light with a place hides behind what stands before it, however far.
-pub(crate) const LIGHT_REACH: InputKnob = reach(
-    "light_reach",
-    1000.0,
-    "How far from a point a thing may stand and still shadow it from a light that has a direction alone, as the sun.",
-);
+const fn light_reach(default: f64) -> InputKnob {
+    reach("light_reach", default, "How far from a point a thing may stand and still shadow it from a light that has a direction alone, as the sun.")
+}
 
 /// How far along the camera's ray the world's media are gathered, in units of distance: read by
 /// every node following a ray through them (`ray_query::bodies::far`), the references too.
-pub(crate) const MEDIA_REACH: InputKnob = reach(
-    "media_reach",
-    128.0,
-    "How far from the eye the world's media are seen; beyond it they take away and add no light.",
-);
+const fn media_reach(default: f64) -> InputKnob {
+    reach("media_reach", default, "How far from the eye the world's media are seen; beyond it they take away and add no light.")
+}
 
 /// A knob of a distance, by its ratio, up to one no world made reaches.
 const fn reach(name: &'static str, default: f64, doc: &'static str) -> InputKnob {

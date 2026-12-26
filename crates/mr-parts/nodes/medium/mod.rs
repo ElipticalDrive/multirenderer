@@ -89,12 +89,12 @@ impl ElementPart for Mediated {
     const NONE: () = ();
 }
 
-/// The knob `cells` of a component of this type ([`Follows`]); its technique and its reference state
-/// it alike.
-pub(crate) fn cells_knob() -> mr_core::KnobDecl {
+/// The knob `cells` of a component of this type ([`Follows`]); its technique and its reference have
+/// it alike, each stating its default.
+pub(crate) fn cells_knob(default: f64) -> mr_core::KnobDecl {
     mr_core::KnobDecl {
         name: "cells",
-        default: Some(64.0),
+        default: Some(default),
         doc: "the most cells met along one ray, 1 or more (whole); behind the last of them no medium is seen",
         range: Some((1.0, 1024.0)),
         step: 1.0,

@@ -1,5 +1,5 @@
 //! The space a colour is judged in where a filter compares it with its neighbours, the knob
-//! `space` ([`KNOB`]) of the filter and its reference alike: RGB as given, or YCoCg (Malvar,
+//! `space` ([`knob`]) of the filter and its reference alike: RGB as given, or YCoCg (Malvar,
 //! Sullivan, 2003: luma `r/4 + g/2 + b/4` and the chromas `r/2 - b/2`, `-r/4 + g/2 - b/4`),
 //! whose axes fit a neighbourhood's colours tighter. Each coordinate is the sum of terms, each a
 //! channel scaled by a power of two and so exact in f32 ([`Space::terms`], the first
@@ -16,14 +16,16 @@ use mr_core::{KnobDecl, Mode};
 /// The modes of the knob `space`.
 pub const MODES: [Mode; 2] = [Mode { value: 0.0, name: "rgb" }, Mode { value: 1.0, name: "ycocg" }];
 
-/// The knob `space`: the space a colour is judged in, stated by a filter and its reference.
-pub const KNOB: KnobDecl = KnobDecl {
-    name: "space",
-    default: Some(0.0),
-    doc: "the space the colours are compared in: 0 rgb (the channels as given), 1 ycocg (luma and two chromas)",
-    modes: &MODES,
-    ..KnobDecl::NONE
-};
+/// The knob `space`: the space a colour is judged in, had by a filter and its reference, each stating its default.
+pub const fn knob(default: f64) -> KnobDecl {
+    KnobDecl {
+        name: "space",
+        default: Some(default),
+        doc: "the space the colours are compared in: 0 rgb (the channels as given), 1 ycocg (luma and two chromas)",
+        modes: &MODES,
+        ..KnobDecl::NONE
+    }
+}
 
 /// A space of colours, as the knob `space` picks it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
