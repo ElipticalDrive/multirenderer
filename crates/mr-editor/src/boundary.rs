@@ -704,7 +704,7 @@ pub fn output(graph: &BuiltStructure, library: &Described, o: &Outside, name: &s
             let doc = library.features.get(f).map_or("", |f| f.doc);
             rows(s, feature(f, o.used(f), doc), &|ty| library.stated(ty).contains(f))
         });
-        // Those of the system itself, which every structure has.
+        // The view's knobs of the system itself, which every structure has.
         let of_system = OF_SYSTEM.iter().flat_map(|f| {
             rows(s, feature(f.name, f.default, f.doc), &|ty| library.of_system(ty).contains(f))
         });

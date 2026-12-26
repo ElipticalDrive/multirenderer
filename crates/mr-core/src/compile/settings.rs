@@ -50,7 +50,7 @@ impl Program {
     /// other knob of an input node is one of its fields, set as [`Program::set_input_field`]
     /// sets it; a part it requests, or a knob it takes, is refused as a knob of no node is.
     ///
-    /// A knob of a view requesting a feature of the system ([`crate::of_system`]) remakes and
+    /// A view's knob of the system ([`crate::of_system`]) remakes and
     /// compiles nothing either: every part does as asked from its next run on. So does one the
     /// system gives a node ([`crate::model::NODE_KNOBS`]): its state goes on.
     ///

@@ -2399,11 +2399,11 @@ fn a_structure_handed_reading_a_value_late_there_starts_over_what_is_made_of_it(
     assert_eq!(given.into_inner(), [Ok(()), Ok(())]);
 }
 
-/// What the views request of the system is requested of the far side too, as it is when first
+/// What the views ask of the system is asked of the far side too, as it is when first
 /// asked and as it is set while running: a counter said pure counts there in every run while
 /// skipping what did not change is off, once more when it is on again, and then no more.
 #[test]
-fn a_far_side_follows_what_is_requested_of_the_system() {
+fn a_far_side_follows_what_is_asked_of_the_system() {
     const SKIP: &str = mr_core::compile::SKIP_UNCHANGED.name;
     let side = start_built("far-asked", "k", "still plus");
     far::reach("far-asked", side.1, key("k"));

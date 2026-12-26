@@ -2976,7 +2976,7 @@ fn every_tip_goes_through_one_place() {
 
 /// The view input lists the knobs its type states besides its fields, each its default where
 /// unsaid, with the type's one sentence as its hint (`level` among the knobs of the column
-/// march's view), and the features of the system itself; a field that is neither has no hint.
+/// march's view), and the knobs of the system itself; a field that is neither has no hint.
 #[test]
 fn the_view_input_lists_its_knobs_with_their_hints() {
     let library = Described::new(&mr_parts::library());
@@ -2991,7 +2991,7 @@ fn the_view_input_lists_its_knobs_with_their_hints() {
         if knobs.contains(&f.name.as_str()) {
             assert!(doc.ends_with('.') && doc.matches(". ").count() == 0, "{}: {doc}", f.name);
         } else {
-            // A feature of the system itself is said by what the system says of it.
+            // A knob of the system itself is said by what the system says of it.
             let said = mr_core::of_system::OF_SYSTEM.iter().find(|s| s.name == f.name).map_or("", |s| s.doc);
             assert_eq!(doc, said, "{}", f.name);
         }

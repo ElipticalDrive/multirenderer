@@ -213,9 +213,9 @@ pub fn set_field(g: &mut BuiltStructure, input: &str, field: &str, value: Option
     fields.extend(value.map(|v| (field.to_string(), v)));
 }
 
-/// `g`, of `lib`, its views not requesting `feature`, a feature of the system itself
-/// ([`mr_core::of_system`]); where it has no view, given one nothing reads, which requests as any.
-pub fn without(g: &BuiltStructure, lib: &Library, feature: &str) -> BuiltStructure {
+/// `g`, of `lib`, the knob `knob` of the system itself ([`mr_core::of_system`]) off at its views;
+/// where it has no view, given one nothing reads, which has it as any.
+pub fn without(g: &BuiltStructure, lib: &Library, knob: &str) -> BuiltStructure {
     let types = mr_core::input::stored_types(lib);
     let views: Vec<&String> = types.iter().filter(|(_, p)| p.parts.as_ref().is_some_and(|p| !p.stated.is_empty())).map(|t| &t.0).collect();
     let mut out = g.clone();
@@ -223,8 +223,8 @@ pub fn without(g: &BuiltStructure, lib: &Library, feature: &str) -> BuiltStructu
         out.inputs.push(input_node("the asking view", views.first().expect("a type of views"), &[]));
     }
     for i in out.inputs.iter_mut().filter(|i| views.contains(&&i.ty)) {
-        i.fields.retain(|f| f.0 != feature);
-        i.fields.push((feature.into(), 0.0));
+        i.fields.retain(|f| f.0 != knob);
+        i.fields.push((knob.into(), 0.0));
     }
     out
 }

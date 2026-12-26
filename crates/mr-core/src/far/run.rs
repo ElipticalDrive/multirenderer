@@ -184,8 +184,8 @@ fn leaving(structure: &BuiltStructure, nodes: &[String]) -> Vec<End> {
 /// the machine's units on the machine running it (this one, there), each edge between them; an input
 /// node for each value entering them, named by the output it is, of its type and nothing more
 /// stated; and an output for each value leaving them, named by the output it shows. The
-/// program's input nodes all stand there by name and type, so that what a view requests of the
-/// system ([`crate::of_system`]) is requested there too. Of open functions entering, the
+/// program's input nodes all stand there by name and type, so that what a view asks of the
+/// system ([`crate::of_system`]) is asked there too. Of open functions entering, the
 /// components of the nodes they are made over are named ([`Opened`]): made again there, they are
 /// code that machine runs. Refused where it has none of its units.
 pub fn cut(structure: &BuiltStructure, lib: &Library, machine: &str) -> Result<Vec<BuiltStructure>, String> {
@@ -404,7 +404,7 @@ pub(crate) struct There {
     knobs: Vec<Knob>,
     /// What it runs, as that machine is asked ([`identity`]).
     identity: Arc<str>,
-    /// Its input nodes requesting features of the system ([`crate::of_system`]).
+    /// Its input nodes having knobs of the system ([`crate::of_system`]).
     views: Vec<String>,
     entering: Vec<Enters>,
     leaving: Vec<End>,

@@ -10,7 +10,7 @@
 //! storage, and uploads no more than the changes or the words they changed; its image is the
 //! one a program made anew from the patched world gives. Before, every function of the
 //! schedule ran in every frame (`Program::calls`), the storage's update over an empty list of
-//! changes included. With the feature `skip_unchanged` not requested by the view the steady
+//! changes included. With the view's knob `skip_unchanged` off the steady
 //! frame runs the inputs and the storage again; with writing whole (`Options::write_changed` off) the edit's
 //! frame uploads more; the images are the same either way. What is kept is of the cells now held:
 //! a storage lets go of those that left. A component keeping what it makes on disk answers,
@@ -38,7 +38,7 @@ impl Run {
         Run::with(structure, Options::default(), true)
     }
 
-    /// [`Run::new`] compiled with `options`, skipping what did not change requested or not.
+    /// [`Run::new`] compiled with `options`, skipping what did not change on or off.
     fn with(structure: &str, options: Options, skips: bool) -> Option<Run> {
         let g = asking(&mr_testing::structure(structure), &mr_parts::library(), skips);
         // Built code in place from the first frame: no build swapped in between frames.
@@ -73,12 +73,12 @@ impl Run {
     }
 }
 
-/// `g`, its views requesting that what did not change is skipped, or not.
+/// `g`, skipping what did not change on or off at its views.
 fn asking(g: &BuiltStructure, lib: &Library, skips: bool) -> BuiltStructure {
     if skips { g.clone() } else { mr_testing::without(g, lib, SKIP) }
 }
 
-/// The feature's name.
+/// The knob's name.
 const SKIP: &str = mr_core::compile::SKIP_UNCHANGED.name;
 
 /// The first world's geometry the structure's world source gives (all of it, as changes).
@@ -149,7 +149,7 @@ fn a_structure_is_kept_while_nothing_changes_and_patched_by_what_changed() {
 type Frames = [(Image, Vec<String>, usize); 2];
 
 /// A first frame, then a steady one and one editing a few cells, with `options`, skipping what
-/// did not change requested or not.
+/// did not change on or off.
 fn steady_and_edit(structure: &str, options: Options, skips: bool) -> Option<Frames> {
     let world = first_world(structure);
     let mut run = Run::with(structure, options, skips)?;
@@ -160,7 +160,7 @@ fn steady_and_edit(structure: &str, options: Options, skips: bool) -> Option<Fra
 }
 
 #[test]
-fn the_feature_off_and_writing_whole_give_the_same_images_and_counts_its_difference() {
+fn the_knob_off_and_writing_whole_give_the_same_images_and_counts_its_difference() {
     let _keep = mr_core::Keep::new();
     let (mut shown, mut more) = (0, 0);
     for structure in ["spine", "spine walk.place=gpu prim.place=gpu shade.place=gpu", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
@@ -186,12 +186,12 @@ fn the_feature_off_and_writing_whole_give_the_same_images_and_counts_its_differe
     assert!(more > 0 || shown == 1, "writing whole uploaded no more on any structure");
 }
 
-/// The feature set while the program runs, off, on and off again, over steady frames and edits:
+/// The knob set while the program runs, off, on and off again, over steady frames and edits:
 /// each frame's image is that of the program never switched, off runs every function in every
 /// frame, and on, its first run runs everything (over no changes, all but what runs once per
 /// change) and those after what they would.
 #[test]
-fn the_feature_switched_while_running_changes_no_frame() {
+fn the_knob_switched_while_running_changes_no_frame() {
     let _keep = mr_core::Keep::new();
     let mut shown = 0;
     for structure in ["spine", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
@@ -203,7 +203,7 @@ fn the_feature_switched_while_running_changes_no_frame() {
         // no call of its own).
         let (_, calls, _) = still.frame(&world);
         switched.frame(&world);
-        // Per frame, whether the feature is requested and whether cells change.
+        // Per frame, whether the knob is on and whether cells change.
         let frames = [(true, false), (true, true), (false, false), (false, false), (false, true), (true, false), (true, false), (true, true), (false, true), (false, false), (true, true), (true, false), (true, false)];
         let (mut edit, mut before) = (few(&world), true);
         for (k, (on, edits)) in frames.into_iter().enumerate() {

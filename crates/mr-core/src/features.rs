@@ -60,7 +60,7 @@
 //!
 //! Which of the features requested the values shown use is asked of [`used`].
 //!
-//! A feature of the system itself concerns no value and is none of these: [`crate::of_system`].
+//! A view's knob of the system itself changes no picture and is none of these: [`crate::of_system`].
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 mod ungiven;

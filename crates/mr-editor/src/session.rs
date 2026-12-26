@@ -1202,7 +1202,7 @@ fn knobs_of_both(a: &BuiltStructure, b: &BuiltStructure, lib: &Library) -> Optio
         for (field, v) in j.fields.iter().filter(|f| !i.fields.contains(f)) {
             out.push((j.name.clone(), field.clone(), *v));
         }
-        // A feature of the system said no longer is as where unsaid.
+        // A knob of the system said no longer is as where unsaid.
         for f in OF_SYSTEM {
             let said = |i: &InputSpec| i.fields.iter().any(|(n, _)| n == f.name);
             if said(i) && !said(j) {

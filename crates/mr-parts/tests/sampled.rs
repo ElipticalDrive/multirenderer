@@ -547,8 +547,8 @@ enum Change {
     Split,
 }
 
-/// `options` with every option off that changes no result; the feature skipping what did not
-/// change, which changes none either, is off beside them.
+/// `options` with every option off that changes no result; the view's knob for skipping what did
+/// not change, which changes none either, is off beside them.
 fn plainly(options: Options) -> Options {
     Options { fold: false, join_on_device: false, write_changed: false, merge: Merge::Off, ..options }
 }

@@ -131,8 +131,7 @@ pub fn empty(port: &Port) -> Vec<u32> {
 }
 
 /// Whether `name`, said as a field of an input node of `port`'s type, is no field of its value
-/// ([`with_fields`]): a part it requests, a feature of the system a view requests, or a knob of
-/// the node.
+/// ([`with_fields`]): a part it requests, a view's knob of the system, or a knob of the node.
 pub(crate) fn passed_over(port: &Port, name: &str) -> bool {
     let stated = port.parts.as_ref().map_or(&[][..], |p| p.stated);
     let of_system = !stated.is_empty() && crate::of_system::of_system(name).is_some();
@@ -188,7 +187,7 @@ pub fn declared(port: &Port) -> impl Iterator<Item = &'static crate::InputKnob> 
 }
 
 /// Every name a setting of an input node of `port`'s type is given by: the parts it requests,
-/// the features of the system a view requests, its knobs and the fields of its value.
+/// a view's knobs of the system, its own knobs and the fields of its value.
 pub(crate) fn settable(port: &Port) -> Vec<&'static str> {
     let stated = port.parts.as_ref().map_or(&[][..], |p| p.stated);
     let of_system = crate::of_system::OF_SYSTEM.iter().filter(|_| !stated.is_empty()).map(|f| f.name);

@@ -293,7 +293,7 @@ fn viewed() -> Component {
     Component { inputs: vec![look()], ..component(true, num("out")) }
 }
 
-/// The view `v`, read by nothing, requesting `value` of [`SKIP_UNCHANGED`].
+/// The view `v`, read by nothing, its knob [`SKIP_UNCHANGED`] at `value`.
 fn asking_view(value: f64) -> crate::structure::InputSpec {
     crate::structure::InputSpec { name: "v".into(), ty: "Look".into(), fields: vec![(SKIP_UNCHANGED.name.into(), value)], knobs: vec![], places: Default::default() }
 }
@@ -930,7 +930,7 @@ fn a_value_given_is_let_go_before_its_writer_is_called_again() {
 /// An output nothing wrote since it was last read is not read back again: a run in which no
 /// function ran reads none and hands the reader the very words it got before (the same shared
 /// buffer, no word copied); a run whose writers ran reads them, copying each word once, and
-/// with the feature not requested every run does.
+/// with [`SKIP_UNCHANGED`] off every run does.
 #[test]
 fn an_output_nothing_wrote_since_it_was_read_is_not_read_again() {
     let structure = built(|s| {
@@ -961,12 +961,11 @@ fn an_output_nothing_wrote_since_it_was_read_is_not_read_again() {
     }
 }
 
-/// The feature not requested, nothing is counted or marked for it, from the next run on; what
-/// was read before counts begun anew is not taken for a run's of theirs. Any view requesting it
-/// is enough; a value but 0 and 1 is refused, set and stated, and so is a knob of its name at no
-/// view.
+/// [`SKIP_UNCHANGED`] off, nothing is counted or marked for it, from the next run on; what was
+/// read before counts begun anew is not taken for a run's of theirs. On at any view is
+/// enough; a value but 0 and 1 is refused, set and stated, and so is a knob of its name at no view.
 #[test]
-fn what_did_not_change_is_skipped_while_a_view_requests_it() {
+fn what_did_not_change_is_skipped_while_the_knob_is_on_at_a_view() {
     let structure = built(|s| {
         s.output(s.node("dial").named("a").out("out")).named("o");
     });

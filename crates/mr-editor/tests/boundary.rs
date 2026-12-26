@@ -453,18 +453,18 @@ fn a_world_using_what_the_program_lacks_is_refused_at_the_view_s_rows() {
     assert!(!placed(&e, "transparency").refused.is_empty() && placed(&e, "textures").refused.is_empty());
 }
 
-/// A feature of the system itself is a row of an output beside the others, on where unsaid, and a
-/// knob of the view's own lines; set off, on by no word said, and off again it reaches the program
+/// A view's knob of the system itself is a row of an output beside the features, on where unsaid,
+/// and one of the view's own lines; set off, on by no word said, and off again it reaches the program
 /// running, none compiled for it, and the frame is the same.
 #[test]
-fn an_output_shows_the_features_of_the_system_and_sets_them_live() {
+fn an_output_shows_the_view_s_knobs_of_the_system_and_sets_them_live() {
     const SKIP: &str = mr_core::compile::SKIP_UNCHANGED.name;
     let mut e = editor(&two_views());
     let lit = settled(&mut e, SIZE);
     until(&mut e, SIZE, "the status", |e| open(e).session.status().is_some_and(|s| s.features.len() == 2));
     let r = row(&lines(&e, "lit"), SKIP);
     let sets = Sets::Field { input: "near".into(), field: SKIP.into(), driven: false };
-    let k = r.decl.expect("a feature declared");
+    let k = r.decl.expect("a knob declared");
     assert_eq!((r.value, k.default_value(), k.modes.len(), r.sets.clone()), (1.0, 1.0, 2, sets));
     assert!(!k.doc.is_empty());
     assert_eq!(row(&lines(&e, "near"), SKIP).value, 1.0);

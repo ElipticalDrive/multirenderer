@@ -39,7 +39,7 @@ putting one in beside the others or taking it out; `view` where a tile can show 
 per feature its path supports, each the knob of the view feeding it (the input node the program
 names; on or off; set as that input's field is; fed by several views, a row per view, named
 `FEATURE (VIEW)`), `left out: ...` for what its view does not request and, dim, `FEATURE: not
-supported here`. The features of the system itself (`skip_unchanged`) are rows beside them, on
+supported here`. The view's knobs of the system itself (`skip_unchanged`) are rows beside them, on
 where the view says nothing, set on the running program. A feature switched off in what runs
 because no value drawn uses it says so below its row, which keeps what was chosen (`FEATURE: off
 while no view shown uses it`). With two views in a program, each output

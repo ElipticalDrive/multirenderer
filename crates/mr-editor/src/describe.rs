@@ -6,7 +6,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
 };
 
-use mr_core::of_system::{OF_SYSTEM, SystemFeature};
+use mr_core::of_system::{OF_SYSTEM, SystemKnob};
 use mr_core::{
     check,
     Component, Feature, BuiltStructure, KnobDecl, Library, Meaning, MetaField, Mode, Need, Number, Port, Stored, TypeFn, ApiDecl, ApiFacts, Cache, NodeType,
@@ -528,9 +528,9 @@ impl Described {
         self.types.iter().find(|t| t.0 == ty).and_then(|t| t.1.parts.as_ref()).map_or(&[], |p| p.stated)
     }
 
-    /// The features of the system ([`mr_core::of_system`]) an input node of type `ty` requests by
-    /// its knobs: all, of a type stating features.
-    pub fn of_system(&self, ty: &str) -> &'static [SystemFeature] {
+    /// The knobs of the system ([`mr_core::of_system`]) an input node of type `ty` has: all, of a
+    /// type stating features.
+    pub fn of_system(&self, ty: &str) -> &'static [SystemKnob] {
         if self.stated(ty).is_empty() { &[] } else { OF_SYSTEM }
     }
 
@@ -733,7 +733,7 @@ impl Described {
             for &name in port.parts.as_ref().map_or(&[][..], |p| p.stated) {
                 out.push(about(feature(name, false, "")));
             }
-            // The features of the system a view requests: as the system has them where unsaid.
+            // A view's knobs of the system: as the system has them where unsaid.
             for f in self.of_system(&i.ty) {
                 out.push(about(feature(f.name, f.default, f.doc)));
             }

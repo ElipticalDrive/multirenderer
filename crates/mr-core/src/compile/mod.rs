@@ -502,7 +502,7 @@ pub struct Program {
     lib: Library,
     /// What need not run again ([`unchanged`]).
     unchanged: unchanged::Unchanged,
-    /// The features of the system its views request ([`crate::of_system`]), shared by its parts.
+    /// What its views and nodes ask of the system ([`crate::of_system`]), shared by its parts.
     requests: Arc<crate::of_system::Requests>,
     /// The switchable set its structure states, and what is compiled for it ([`switch`]); none
     /// where it states none.

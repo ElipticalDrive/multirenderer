@@ -111,7 +111,7 @@ fn two_knobs_of_one_name_in_one_declaration_are_refused() {
         p.stored = p.stored.map(|s| Stored { input_knobs: &[K, K], ..s });
     });
     assert!(said.contains(&twice("edge type `camera data`")), "{said:#?}");
-    // One name for two settings of one view: a knob, and a part it requests, a feature of the
+    // One name for two settings of one view: a knob, and a part it requests, a knob of the
     // system or a field of its value.
     let c = mr_parts::library().component("pinhole_camera").expect("a camera");
     let view = c.inputs.into_iter().find(|p| p.stored.is_some_and(|s| !s.input_knobs.is_empty())).expect("a view");

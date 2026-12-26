@@ -14,8 +14,8 @@
 //! after it; a producer whose own nodes the switch changes starts fresh, what waited for it and
 //! what it finished lost, and the parts beside it go on with it; an input node made a section of
 //! its own as the program runs gives the value its text states, once; what the
-//! caller counts (a gate's bytes, calls through open values) goes on being counted. A feature of
-//! the system itself (`mr_core::of_system`) is switched by its knob in no set, every part of the
+//! caller counts (a gate's bytes, calls through open values) goes on being counted. A view's
+//! knob of the system itself (`mr_core::of_system`) is switched in no set, every part of the
 //! program following, and stays as set over a switch and an observation.
 use mr_core::{
     Access, Builds, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure, Io, Isolated, Kind, Library,
@@ -2543,9 +2543,9 @@ fn no_set_prepares_nothing() {
     assert_eq!(compiled(&g, &lib).unwrap().switching(), None);
 }
 
-// ---- A feature of the system itself.
+// ---- A view's knob of the system itself.
 
-/// The feature switched.
+/// The knob switched.
 const SKIP: &str = mr_core::compile::SKIP_UNCHANGED.name;
 
 /// A view read by nothing; a constant tallied twice over, read late and tallied again; a constant
@@ -2575,7 +2575,7 @@ fn tallied(tag: usize) -> BuiltStructure {
 /// for the caller's part among it). Off, every function of the caller's part and of a producer
 /// runs in every run of its part; on, once more, and then only where something changed.
 #[test]
-fn a_feature_of_the_system_is_switched_in_every_part_and_changes_no_value() {
+fn a_knob_of_the_system_is_switched_in_every_part_and_changes_no_value() {
     let lib = planted_library();
     let options = Options { deterministic: true, merge: Merge::Off, ..options() };
     let made = |tag| Program::compile_with(&tallied(tag), &lib, options).unwrap_or_else(|e| panic!("{}", mr_core::compile::said(&e)));
@@ -2602,7 +2602,7 @@ fn a_feature_of_the_system_is_switched_in_every_part_and_changes_no_value() {
 /// Set off, it stays off over a switch of the set and an observation, and on again reaches the
 /// program they made; no knob of it makes a program.
 #[test]
-fn a_feature_of_the_system_stays_as_set_over_a_switch() {
+fn a_knob_of_the_system_stays_as_set_over_a_switch() {
     let lib = planted_library();
     let mut p = compiled(&planted_structure(3, &[true, false, false], &["gleam"]), &lib).unwrap();
     p.finish_preparing().unwrap();

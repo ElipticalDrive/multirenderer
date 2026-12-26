@@ -1,16 +1,15 @@
-//! What the system itself reads while a program runs: features of its own, requested by views,
-//! and knobs every node may have ([`crate::model::NODE_KNOBS`]).
+//! What the system itself reads while a program runs: knobs of its own at views, and knobs every
+//! node may have ([`crate::model::NODE_KNOBS`]).
 //!
-//! A feature of the system is what it does of its own accord, whatever the values it moves. Such
-//! a feature concerns no kind of information ([`crate::Kind`]), so no
-//! edge asks for it, no component supports it and no type holds a part for it: the system
-//! declares it once ([`OF_SYSTEM`]), and every input node whose type states features
-//! ([`crate::Parts::stated`]: a view) requests it by a knob of its name, as it requests those
+//! A view's knob of the system sets what the system does of its own accord, whatever the values it
+//! moves. It changes no picture and so is no feature: no edge asks for it, no component supports it
+//! and no type holds a part for it. The system declares it once ([`OF_SYSTEM`]), and every input
+//! node whose type states features ([`crate::Parts::stated`]: a view) has it, said as those are
 //! (`input view : T NAME=0`), read by nothing or not.
 //!
-//! The request is of the whole program, the caller's part and its producers alike: requested
-//! while any view requests it, and as it is where nothing is said ([`SystemFeature::default`])
-//! where the structure has no view. The parts share one [`Requests`], read as each run begins, so
+//! It is of the whole program, the caller's part and its producers alike: on while any view has it
+//! on, and as it is where nothing is said ([`SystemKnob::default`]) where the structure has no
+//! view. The parts share one [`Requests`], read as each run begins, so
 //! setting the knob ([`crate::Program::set_knob`]) compiles nothing and what runs goes on. A far
 //! machine's program is told with the shots asked of it ([`crate::far`]).
 //!
@@ -23,22 +22,22 @@ use std::time::Duration;
 
 use crate::{BuiltStructure, Library, compile::{Invalid, Why}, model::TIME_LIMIT};
 
-/// A feature of the system itself (see the module's text).
+/// A view's knob of the system itself (see the module's text).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SystemFeature {
-    /// The feature's name: its knob's at a view.
+pub struct SystemKnob {
+    /// Its name at a view.
     pub name: &'static str,
-    /// What the feature is.
+    /// What it sets.
     pub doc: &'static str,
-    /// Whether a view saying nothing of it requests it.
+    /// Whether it is on at a view saying nothing of it.
     pub default: bool,
 }
 
-/// Every feature of the system.
-pub const OF_SYSTEM: &[SystemFeature] = &[crate::compile::SKIP_UNCHANGED];
+/// Every knob of the system at a view.
+pub const OF_SYSTEM: &[SystemKnob] = &[crate::compile::SKIP_UNCHANGED];
 
-/// The feature of the system named `name`.
-pub fn of_system(name: &str) -> Option<&'static SystemFeature> {
+/// The view's knob of the system named `name`.
+pub fn of_system(name: &str) -> Option<&'static SystemKnob> {
     OF_SYSTEM.iter().find(|f| f.name == name)
 }
 
@@ -52,13 +51,13 @@ pub(crate) fn time_limit(node: &str, value: f64) -> Result<Option<Duration>, Str
     Ok((ms > 0.0).then(|| Duration::from_millis(ms as u64)))
 }
 
-/// What a program is asked of the system: the features its views request and the system's knobs
-/// at its nodes, shared by its parts.
+/// What a program is asked of the system: the system's knobs at its views and at its nodes, shared
+/// by its parts.
 #[derive(Debug)]
 pub(crate) struct Requests {
-    /// Per view, whether it requests each of [`OF_SYSTEM`].
+    /// Per view, whether each is on of [`OF_SYSTEM`].
     views: Mutex<Vec<(String, Vec<bool>)>>,
-    /// Whether each of [`OF_SYSTEM`] is requested.
+    /// Whether each of [`OF_SYSTEM`] is on.
     asked: Vec<AtomicBool>,
     /// Per node of this machine having [`TIME_LIMIT`], how long a call of it may take.
     limits: Mutex<HashMap<String, Option<Duration>>>,
@@ -140,7 +139,7 @@ impl Requests {
         }
     }
 
-    /// Requested is what any view requests.
+    /// On is what is on at any view.
     fn join(&self) {
         let views = self.views();
         for (k, f) in OF_SYSTEM.iter().enumerate() {
@@ -149,14 +148,13 @@ impl Requests {
         }
     }
 
-    /// Whether `feature` is requested now.
-    pub(crate) fn ask(&self, feature: &SystemFeature) -> bool {
-        OF_SYSTEM.iter().position(|f| f == feature).is_some_and(|k| self.asked[k].load(SeqCst))
+    /// Whether `knob` is on now.
+    pub(crate) fn ask(&self, knob: &SystemKnob) -> bool {
+        OF_SYSTEM.iter().position(|f| f == knob).is_some_and(|k| self.asked[k].load(SeqCst))
     }
 
     /// Knob `name` of the view or node `view` set to `value`, from each part's next run on; `None`
-    /// where `view` is neither, or a node of a far machine, or `name` no feature or knob of the
-    /// system.
+    /// where `view` is neither, or a node of a far machine, or `name` no knob of the system.
     pub(crate) fn set(&self, view: &str, name: &str, value: f64) -> Option<Result<(), String>> {
         if name == TIME_LIMIT.name {
             let mut limits = self.limits();
@@ -166,7 +164,7 @@ impl Requests {
         let k = OF_SYSTEM.iter().position(|f| f.name == name)?;
         self.views().iter().find(|v| v.0 == view)?;
         if value != 0.0 && value != 1.0 {
-            return Some(Err(format!("knob `{name}` requests a feature, 1 (requested) or 0, not {value}")));
+            return Some(Err(format!("knob `{name}` is 1 (on) or 0 (off), not {value}")));
         }
         self.views().iter_mut().filter(|v| v.0 == view).for_each(|v| v.1[k] = value == 1.0);
         self.join();

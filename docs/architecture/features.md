@@ -154,11 +154,11 @@
 
 ### F8 Not doing unchanged work again
 
-- Not doing work again where nothing changed is a feature (owner, 2026-12-24): requested through the
-  view as the others are, shown beside them in the editor, switched on and off while the renderer
-  runs. A pipeline not requesting it runs everything in every run and pays nothing for it: nothing
-  is counted, marked, compared or kept. **◇** It is a feature of the system itself: it concerns no
-  kind of information, so no edge asks for it and no component or type states anything of it. Every
-  view requests it by a knob needing no recompilation, on where nothing is said; it is of the whole
-  program, its producers and far machines among it, requested while any view requests it. No value
-  rests on it: that a change arrives once holds in both settings.
+- Not doing work again where nothing changed is no feature but a knob of the view, since it changes
+  no picture (owner, 2026-12-26). It is shown beside the features in the editor and switched on and
+  off while the renderer runs. With it off a pipeline runs everything in every run and pays nothing
+  for it: nothing is counted, marked, compared or kept (owner, 2026-12-24). **◇** What it sets is
+  the system's own doing: no edge asks for it and no component or type states anything of it. Every
+  view has it, needing no recompilation, on where nothing is said; it is of the whole program, its
+  producers and far machines among it, on while any view has it on. No value rests on it: that a
+  change arrives once holds in both settings.

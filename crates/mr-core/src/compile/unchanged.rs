@@ -30,9 +30,9 @@
 //! gates, at late or copied slots, in nodes made again for others' state. Built code swapped in
 //! and knobs set run everything once again.
 //!
-//! All of it is one feature of the system ([`SKIP_UNCHANGED`], [`crate::of_system`]), requested
-//! or not as a run begins. Not requested, every function runs in every run, and nothing is
-//! counted, marked, compared or kept for it. Requested while running, the counts begin with that
+//! All of it is one knob of the system at a view ([`SKIP_UNCHANGED`], [`crate::of_system`]), on or
+//! off as a run begins. Off, every function runs in every run, and nothing is counted, marked,
+//! compared or kept for it. Set on while running, the counts begin with that
 //! run, which finds no mark and so runs everything there is to run (a function run once per item
 //! of nothing has none). No value rests on it: what must not happen twice (a change that arrived
 //! handed on, [`crate::asynchronous`]) is its giver's to see to, in either setting.
@@ -44,10 +44,10 @@ use std::{
 
 use crate::model::{Domain, Read, Write};
 use super::Program;
-use crate::of_system::SystemFeature;
+use crate::of_system::SystemKnob;
 
-/// The feature: work on what did not change is not done again.
-pub const SKIP_UNCHANGED: SystemFeature = SystemFeature {
+/// The knob: work on what did not change is not done again.
+pub const SKIP_UNCHANGED: SystemKnob = SystemKnob {
     name: "skip_unchanged",
     doc: "work on what did not change since the last run is not done again, its results kept; without it: every function runs in every run, and nothing is kept or compared for it",
     default: true,
@@ -56,7 +56,7 @@ pub const SKIP_UNCHANGED: SystemFeature = SystemFeature {
 /// What a run did of what it could leave, and what says so.
 #[derive(Default)]
 pub(super) struct Unchanged {
-    /// The counts and marks, while the feature is requested ([`SKIP_UNCHANGED`]).
+    /// The counts and marks, while the knob is on ([`SKIP_UNCHANGED`]).
     kept: Option<Counts>,
     /// Whether every function runs now, whatever its mark (in rounds).
     pub(super) all: bool,
@@ -120,7 +120,7 @@ impl Program {
         }
     }
 
-    /// The counts, while the feature is requested.
+    /// The counts, while the knob is on.
     fn counts(&mut self) -> &mut Counts {
         self.unchanged.kept.as_mut().expect("counted")
     }
