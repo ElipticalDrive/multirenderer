@@ -5,8 +5,9 @@
 //! always cast. Lossy by design against the rays through every pixel (the reference of the
 //! type, `pixel_rays`): an uncast pixel holds its neighbour's hit (another t, another cell at
 //! edges); the cast half is exact. The fill uses the current frame only: a fill from the frame
-//! before (temporal) would read hits of an older camera, which the type cannot say. Scalar only,
-//! as its pattern `pixel_rays`.
+//! before (temporal) would read hits of an older camera, which the type cannot say. A pair's hit
+//! lies along the ray cast for it, so the frame's camera of the rays cast ([`Lent`]) is given on the
+//! output `camera`, for whoever asks where a hit is. Scalar only, as its pattern `pixel_rays`.
 use std::sync::Arc;
 
 use crate::edges::{
@@ -15,6 +16,7 @@ use crate::edges::{
     field,
     ray_query::{self, Finds, Held, Hit, Members, Reach, laid},
 };
+use crate::nodes::query_hits::{Casts, Lent};
 use mr_core::{Access, Combine, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Samplings, Write};
 
 pub struct Node {
@@ -37,6 +39,26 @@ pub fn advance(node: &mut Node) {
     node.frame = node.frame.wrapping_add(1);
 }
 
+/// The pixels cast in the frame of this number: of each pair the one of the frame's parity, or the
+/// only one.
+pub struct Parity(u32);
+
+impl Casts for Parity {
+    #[inline]
+    fn cast_for(&self, [x, y]: [u32; 2], screen: [u32; 2]) -> [u32; 2] {
+        let first = x & !1;
+        let cast = first + (y.wrapping_add(self.0) & 1);
+        [if cast < screen[0] { cast } else { first }, y]
+    }
+}
+
+/// The frame's camera of the rays cast, for scalar code built together (the camera compiled in
+/// where the build gives it as its provider's own value) and its node's own `call` alike.
+#[inline]
+pub fn camera<C: Camera>(node: &Node, cam: C) -> Lent<C, Parity> {
+    Lent { cam, casts: Parity(node.frame) }
+}
+
 /// Pair `px` (pixels `2 px[0]`, `2 px[0] + 1` of row `px[1]`): the pixel of this frame's parity
 /// cast, its hit scattered to both; for scalar code built together (camera and query compiled
 /// in where the build gives them as their providers' own values) and its node's own `call`
@@ -54,9 +76,8 @@ pub fn hits<I: Members, O: Members, C: Camera + ?Sized, Q: Finds + ?Sized>(
     sets: (I, O),
 ) {
     let (screen, x0, y) = ([view.w, view.h], px[0] * 2, px[1]);
-    let cast = x0 + (y.wrapping_add(node.frame) & 1);
-    let cast = if cast < screen[0] { cast } else { x0 };
-    let hit = ray_query::cast_placed(query, &cam.ray([cast, y], screen), Reach::to(node.tmax), sets);
+    let cast = Parity(node.frame).cast_for([x0, y], screen);
+    let hit = ray_query::cast_placed(query, &cam.ray(cast, screen), Reach::to(node.tmax), sets);
     hits.extend((x0..(x0 + 2).min(screen[0])).map(|x| (y * screen[0] + x, 0.0, hit)));
 }
 ray_query::holdings!(hits<C: Camera, Q: Finds>(node: &Node, px: [u32; 2], extent: [u32; 2],
@@ -86,8 +107,11 @@ impl DynNode for Node {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
             advance(self);
-        } else {
+        } else if f == 1 {
             self.run(io)
+        } else {
+            let cam = io.input::<camera::Value>(0).clone();
+            camera::give(io, 1, camera(self, cam));
         }
     }
 }
@@ -97,7 +121,7 @@ pub type Is<'s> = crate::nodes::query_hits::QueryHits<'s>;
 pub fn component() -> Component {
     Component {
         inputs: vec![camera::port("camera"), ray_query::port("query"), camera_data::port("view")],
-        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>("hits").carries("query"))],
+        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>("hits").carries("query")), camera::port("camera")],
         functions: vec![
             FnDecl {
                 reads: vec![Read::State],
@@ -117,13 +141,19 @@ pub fn component() -> Component {
                 apis: vec!["scalar"],
                 ..FnDecl::new("hits", Domain::Grid(Extent { input: 2, shape: &PAIRS }))
             },
+            FnDecl {
+                reads: vec![Read::State, Read::Input { input: 0, how: Access::Calls }],
+                writes: vec![Write::Output { port: 1, how: Out::Callable }],
+                apis: vec!["scalar"],
+                ..FnDecl::new("camera", Domain::Open)
+            },
         ],
-        code: vec![("scalar", ray_query::holdings_code!("hits", ["advance"], "hits", "query"))],
+        code: vec![("scalar", ray_query::holdings_code!("hits", ["advance", "camera"], "hits", "query"))],
         meta: &[("is", "technique")],
         cases: mr_core::Cases { keeps: vec![camera::AS_CAST], ..Default::default() },
         loss: mr_core::Loss::Design,
         ..Component::new(
-            "The first hit along the camera's ray through half the pixels, a checkerboard alternating by frame, each other pixel given its cast neighbour's.",
+            "The first hit along the camera's ray through half the pixels, a checkerboard alternating by frame, each other pixel given its cast neighbour's; with the camera of the rays cast.",
             mr_core::node_maker(|k| Box::new(Node { tmax: camera_data::far(k), frame: 0, held: ray_query::held_out(k, 0) })),
         )
     }
@@ -177,6 +207,9 @@ mod tests {
                 for y in 0..h {
                     for x in 0..w {
                         let got = out[(y * w + x) as usize].expect("every pixel written");
+                        // The camera given is that of the rays cast.
+                        let ray = camera(&node, &cam).ray([x, y], [w, h]);
+                        assert_eq!(Some(got), Echo.cast(&ray, Reach::to(1000.0)).map(|h| h.placed(&ray)));
                         let partner = if x % 2 == 0 { (x + 1).min(w - 1) } else { x - 1 };
                         if Some(got) == at(x, y) {
                             exact += 1;

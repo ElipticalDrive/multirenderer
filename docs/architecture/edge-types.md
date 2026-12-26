@@ -38,6 +38,11 @@ far.
   types.
 - **◇** A type is stated as what any future producer must provide, never as what today's one
   producer happens to do.
+- So of the camera: a technique that moves its rays (by jitter, say) gives out a camera edge, the
+  first camera changed as its rays are. Shading, or anything else, is given that one, and no reader
+  knows or asks which camera it receives (owner, 2026-12-26). **◇** Which camera a reader is given
+  is the program's wiring: no type states which one its hits were cast with, and nothing compares
+  two.
 - Screen fields are one generic type with the value type as a parameter; each value type makes a
   distinct type, and what is written once per type is written once for all of them.
 

@@ -3,7 +3,9 @@
 //! upscale; blocks at the right and bottom edges of a frame of odd size are cut to it). Lossy by
 //! design against the rays through every pixel (the reference of the type, `pixel_rays`): a
 //! quarter of the pixels is exact, the others hold their block's hit (another t, another cell at
-//! edges). Scalar only, as its pattern `pixel_rays`.
+//! edges). A block's hit lies along the ray cast for it, so the camera of the rays cast
+//! ([`Lent`]) is given on the output `camera`, for whoever asks where a hit is. Scalar only, as its
+//! pattern `pixel_rays`.
 use std::sync::Arc;
 
 use crate::edges::{
@@ -12,6 +14,7 @@ use crate::edges::{
     field,
     ray_query::{self, Finds, Held, Hit, Members, Reach, laid},
 };
+use crate::nodes::query_hits::{Casts, Lent};
 use mr_core::{Access, Combine, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
 
 pub struct Node {
@@ -25,6 +28,23 @@ const BLOCKS: mr_core::Shape = mr_core::Shape::new("blocks", |words| {
     let v = View::of(words);
     [v.w.div_ceil(2), v.h.div_ceil(2)]
 });
+
+/// The pixels cast: the top left one of each block.
+pub struct Corners;
+
+impl Casts for Corners {
+    #[inline]
+    fn cast_for(&self, px: [u32; 2], _: [u32; 2]) -> [u32; 2] {
+        px.map(|v| v & !1)
+    }
+}
+
+/// The camera of the rays cast, for scalar code built together (the camera compiled in where the
+/// build gives it as its provider's own value) and its node's own `call` alike.
+#[inline]
+pub fn camera<C: Camera>(_: &Node, cam: C) -> Lent<C, Corners> {
+    Lent { cam, casts: Corners }
+}
 
 /// Block `px` (pixels `2 px` to `2 px + 1` along each axis): its top left pixel cast, the hit
 /// scattered to the block's pixels in the frame; for scalar code built together (camera and
@@ -72,8 +92,13 @@ impl Node {
 }
 
 impl DynNode for Node {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        self.run(io)
+    fn call(&mut self, f: usize, io: &mut Io) {
+        if f == 0 {
+            self.run(io)
+        } else {
+            let cam = io.input::<camera::Value>(0).clone();
+            camera::give(io, 1, camera(self, cam));
+        }
     }
 }
 
@@ -82,23 +107,31 @@ pub type Is<'s> = crate::nodes::query_hits::QueryHits<'s>;
 pub fn component() -> Component {
     Component {
         inputs: vec![camera::port("camera"), ray_query::port("query"), camera_data::port("view")],
-        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>("hits").carries("query"))],
-        functions: vec![FnDecl {
-            reads: vec![
-                Read::Input { input: 0, how: Access::Calls },
-                Read::Input { input: 1, how: Access::Calls },
-                Read::Input { input: 2, how: Access::AtAny },
-            ],
-            writes: vec![Write::Output { port: 0, how: Out::Scatter(Combine::Unique, Extent { input: 2, shape: &camera_data::PIXELS }) }],
-            apis: vec!["scalar"],
-            ..FnDecl::new("hits", Domain::Grid(Extent { input: 2, shape: &BLOCKS }))
-        }],
-        code: vec![("scalar", ray_query::holdings_code!("hits", "hits", "query"))],
+        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>("hits").carries("query")), camera::port("camera")],
+        functions: vec![
+            FnDecl {
+                reads: vec![
+                    Read::Input { input: 0, how: Access::Calls },
+                    Read::Input { input: 1, how: Access::Calls },
+                    Read::Input { input: 2, how: Access::AtAny },
+                ],
+                writes: vec![Write::Output { port: 0, how: Out::Scatter(Combine::Unique, Extent { input: 2, shape: &camera_data::PIXELS }) }],
+                apis: vec!["scalar"],
+                ..FnDecl::new("hits", Domain::Grid(Extent { input: 2, shape: &BLOCKS }))
+            },
+            FnDecl {
+                reads: vec![Read::Input { input: 0, how: Access::Calls }],
+                writes: vec![Write::Output { port: 1, how: Out::Callable }],
+                apis: vec!["scalar"],
+                ..FnDecl::new("camera", Domain::Open)
+            },
+        ],
+        code: vec![("scalar", ray_query::holdings_code!("hits", ["camera"], "hits", "query"))],
         meta: &[("is", "technique")],
         cases: mr_core::Cases { keeps: vec![camera::AS_CAST], ..Default::default() },
         loss: mr_core::Loss::Design,
         ..Component::new(
-            "The first hit along the camera's ray through the top left pixel of each block of 2 x 2, given to the block.",
+            "The first hit along the camera's ray through the top left pixel of each block of 2 x 2, given to the block; with the camera of the rays cast.",
             mr_core::node_maker(|k| Box::new(Node { tmax: camera_data::far(k), held: ray_query::held_out(k, 0) })),
         )
     }
@@ -145,6 +178,12 @@ mod tests {
                     let ray = cam.ray([x & !1, y & !1], [w, h]);
                     let want = Echo.cast(&ray, Reach::to(1000.0)).map(|h| h.placed(&ray));
                     assert_eq!(out[(y * w + x) as usize], want, "pixel {x} {y} of {w} x {h}");
+                    // The camera given is that of the rays cast, a point of one within its bounds.
+                    let given = camera(&node, &cam);
+                    assert_eq!(given.ray([x, y], [w, h]), ray);
+                    let on = [0, 1, 2].map(|k| ray.origin[k] + 3.0 * ray.dir[k]);
+                    let [x0, y0, x1, y1] = given.bounds(&[on], [w, h]);
+                    assert!((x0..x1).contains(&x) && (y0..y1).contains(&y));
                 }
             }
         }

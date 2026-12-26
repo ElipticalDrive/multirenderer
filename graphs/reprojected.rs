@@ -42,7 +42,7 @@ impl Build for Renderer {
         moved.last(blend.colour.late());
         moved.hits(rays.hits);
         moved.last_hits(rays.hits.late());
-        moved.camera(cam.camera);
+        moved.camera(rays.camera);
         moved.last_camera(before.camera);
         moved.view(view);
         blend.colour(shade.colour);

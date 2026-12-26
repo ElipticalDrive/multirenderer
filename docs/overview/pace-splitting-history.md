@@ -66,6 +66,13 @@ with the last mix:
 +let prim = s.add(JitteredRays).named("prim");
  let shade = s.add(LitShade).named("shade");
 @@
+ share.hits(prim.hits);
+-share.camera(cam.camera);
++share.camera(prim.camera);
+@@
+-shade.camera(cam.camera);
++shade.camera(prim.camera);
+@@
  shade.view(view);
 -s.output(shade.colour).named("image");
 +let blend = s.add(TemporalAccumulate).named("blend");
@@ -75,8 +82,9 @@ with the last mix:
 +s.output(blend.colour).named("image");
 ```
 
-`JitteredRays` and `TemporalAccumulate` take the place of `Primary` in the `use` line. Over a few
-frames the steps along the edges smooth out. A piece of the picture, enlarged:
+`JitteredRays` and `TemporalAccumulate` take the place of `Primary` in the `use` line. `JitteredRays`
+gives the camera its rays belong to, and what asks where a hit is reads that one. Over a few frames
+the steps along the edges smooth out. A piece of the picture, enlarged:
 
 | `spine` | With history, after 16 frames |
 |---|---|
