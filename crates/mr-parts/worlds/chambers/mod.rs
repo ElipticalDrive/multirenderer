@@ -148,8 +148,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("wall", 2.0, (1.0, 62.0), "thickness of a wall, cells (1 to pitch - 2)"),
     setting::size("door", 4.0, (1.0, 63.0), "width and height of a door, cells (1 to the room's inside)"),
     setting::count("doors", 60.0, (0.0, 100.0), "per cent of the walls between rooms with a door, 0 sealed (0 to 100)"),
-    setting::seed("which doors' places and which edits"),
-    setting::edits("cells changed each value after the first"),
+    setting::seed(0.0, "which doors' places and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
 ];
 
 /// The chambers as a world the program feeds input nodes with.
@@ -161,6 +161,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] =
         &[("size", 32.0), ("pitch", 8.0), ("wall", 1.0), ("door", 3.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Shape>;

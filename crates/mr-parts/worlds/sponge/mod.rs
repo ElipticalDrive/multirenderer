@@ -153,8 +153,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::count("split", 3.0, (3.0, 5.0), "how many parts a cell is cut into along each axis (3 to 5)"),
     setting::size("cell", 1.0, (1.0, 8.0), "edge of the deepest blocks, cells (1 to 8)"),
     setting::share("skip", 0.0, (0.0, 1.0), "share of the holes filled again as solid blocks (0 to 1; 0 is the exact figure)"),
-    setting::edits("cells changed each value after the first"),
-    setting::seed("which holes are filled again and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
+    setting::seed(0.0, "which holes are filled again and which edits"),
 ];
 
 /// The sponge as a world the program feeds input nodes with.
@@ -166,6 +166,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] = &[("levels", 3.0), ("skip", 0.2)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;
 }

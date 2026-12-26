@@ -159,8 +159,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("thickness", 1.0, (1.0, 32.0), "cells through each shell (1 to radius / 2)"),
     setting::count("windows", 12.0, (0.0, 32.0), "windows cut in each shell (0 to 32)"),
     setting::share("window", 6.0, (0.0, 64.0), "across a window, cells (0 to radius / shells)"),
-    setting::edits("cells changed each value after the first"),
-    setting::seed("the windows' directions, which shell cuts which, and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
+    setting::seed(0.0, "the windows' directions, which shell cuts which, and which edits"),
 ];
 
 /// The nested shells as a world the program feeds input nodes with.
@@ -172,6 +172,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] =
         &[("radius", 20.0), ("shells", 3.0), ("window", 5.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;

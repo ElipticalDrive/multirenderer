@@ -102,8 +102,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::count("nz", 3.0, (-4.0, 4.0), "the normal's z, a whole number (-4 to 4); all three 0 is one full cube"),
     setting::size("spacing", 12.0, (2.0, 64.0), "steps of the dot product from one sheet to the next (2 to 64)"),
     setting::size("thickness", 2.0, (1.0, 64.0), "steps of the dot product a sheet is thick (1 to spacing: at spacing the cube is full)"),
-    setting::edits("cells changed each value after the first"),
-    setting::seed("which edits (the sheets are not random)"),
+    setting::edits(0.0, "cells changed each value after the first"),
+    setting::seed(0.0, "which edits (the sheets are not random)"),
 ];
 
 /// The slanted sheets as a world the program feeds input nodes with.
@@ -115,6 +115,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] =
         &[("extent", 32.0), ("spacing", 8.0), ("thickness", 2.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;

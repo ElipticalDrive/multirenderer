@@ -120,8 +120,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("extent", 128.0, (8.0, 1024.0), "edge of the cube, cells (at least 8)"),
     setting::size("count", 12.0, (1.0, 64.0), "balls (1 to 64)"),
     setting::size("size", 6.0, (1.0, 64.0), "cells across a ball (1 to extent / bins - 1, bins the cube root of count rounded up)"),
-    setting::edits("cells changed each value after the first"),
-    setting::seed("where the balls are and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
+    setting::seed(0.0, "where the balls are and which edits"),
 ];
 
 /// The far field as a world the program feeds input nodes with.
@@ -133,5 +133,6 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;
 }

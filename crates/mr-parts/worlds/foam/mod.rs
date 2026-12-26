@@ -144,8 +144,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("size", 64.0, (1.0, 256.0), "edge of the cube, cells (1 to 256)"),
     setting::size("block", 12.0, (4.0, 64.0), "edge of the blocks, each holding one chamber's point, cells (4 to 64)"),
     setting::size("thickness", 1.0, (1.0, 32.0), "most difference of the two nearest distances in a wall (1 to block / 2)"),
-    setting::edits("cells changed each value after the first"),
-    setting::seed("where each block's point lies and its colour, and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
+    setting::seed(0.0, "where each block's point lies and its colour, and which edits"),
 ];
 
 /// The foam as a world the program feeds input nodes with.
@@ -157,6 +157,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] =
         &[("size", 24.0), ("block", 8.0), ("thickness", 1.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;

@@ -163,8 +163,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("spacing", 16.0, (4.0, 64.0), "edge of the squares, each holding one pillar, cells (4 to 64)"),
     setting::size("width", 4.0, (1.0, 31.0), "cells from the pillar to a stair's outer edge (1 to (spacing - 2) / 2)"),
     setting::size("storey", 12.0, (2.0, 64.0), "steps a turn, the height of one storey, cells (2 to 64)"),
-    setting::edits("cells changed each value after the first"),
-    setting::seed("each stair's starting step and turning, and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
+    setting::seed(0.0, "each stair's starting step and turning, and which edits"),
 ];
 
 /// The helix as a world the program feeds input nodes with.
@@ -176,6 +176,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] =
         &[("size", 24.0), ("spacing", 8.0), ("width", 3.0), ("storey", 6.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;

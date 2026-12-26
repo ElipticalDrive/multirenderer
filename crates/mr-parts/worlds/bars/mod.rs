@@ -112,9 +112,9 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("pitch", 4.0, (2.0, 256.0), "cells from one bar to the next (2 to 256, at least width + 1)"),
     setting::count("turn", 16.0, (0.0, 512.0), "the bars move one cell along x per this many along z, 0 none (0 to 512)"),
     setting::size("tall", 2.0, (1.0, 64.0), "height of a bar above the floor, cells (1 to 64)"),
-    setting::switch("alternate", "1: every other bar a material of its own, stripes; 0 one material"),
-    setting::seed("which edits"),
-    setting::edits("cells changed each value after the first"),
+    setting::switch("alternate", 0.0, "1: every other bar a material of its own, stripes; 0 one material"),
+    setting::seed(0.0, "which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
 ];
 
 /// The bars as a world the program feeds input nodes with.
@@ -126,6 +126,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] =
         &[("size", 32.0), ("width", 1.0), ("pitch", 3.0), ("turn", 5.0), ("tall", 4.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Shape>;

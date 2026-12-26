@@ -130,8 +130,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::share("density", 0.5, (0.0, 1.0), "share of the squares holding a needle (0 to 1)"),
     setting::size("low", 8.0, (1.0, 256.0), "the least height of a needle, cells (1 to high)"),
     setting::size("high", 40.0, (1.0, 256.0), "the greatest height of a needle, cells (1 to extent - 1)"),
-    setting::edits("cells changed each value after the first"),
-    setting::seed("which squares hold a needle, where in them, how tall, and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
+    setting::seed(0.0, "which squares hold a needle, where in them, how tall, and which edits"),
 ];
 
 /// The needles as a world the program feeds input nodes with.
@@ -143,6 +143,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] =
         &[("extent", 32.0), ("cell", 3.0), ("density", 0.6), ("low", 4.0), ("high", 12.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;

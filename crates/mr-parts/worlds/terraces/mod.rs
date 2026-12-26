@@ -123,8 +123,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("relief", 16.0, (1.0, 128.0), "cells from the lowest ground to the highest (1 to extent - 1)"),
     setting::share("flat", 0.5, (0.0, 1.0), "share of each terrace that is level ground (0 to 1)"),
     setting::size("step", 4.0, (1.0, 64.0), "cells from one terrace to the next (1 to relief)"),
-    setting::edits("cells changed each value after the first"),
-    setting::seed("which hills and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
+    setting::seed(0.0, "which hills and which edits"),
 ];
 
 /// The terraces as a world the program feeds input nodes with.
@@ -136,5 +136,6 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;
 }

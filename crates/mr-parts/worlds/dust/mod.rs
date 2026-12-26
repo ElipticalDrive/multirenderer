@@ -86,8 +86,8 @@ impl Lighting for Shape {
 const SETTINGS: &[KnobDecl] = &[
     setting::size("size", 32.0, (2.0, 256.0), "edge of the cube, cells (at least 2)"),
     setting::share("density", 0.05, (0.0, 1.0), "share of the cells of even coordinates holding a grain (0 to 1)"),
-    setting::edits("cells changed each value after the first"),
-    setting::seed("which cells hold grains and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
+    setting::seed(0.0, "which cells hold grains and which edits"),
 ];
 
 /// The dust as a world the program feeds input nodes with.
@@ -99,5 +99,6 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;
 }

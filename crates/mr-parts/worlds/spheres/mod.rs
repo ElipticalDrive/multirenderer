@@ -127,8 +127,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("size", 64.0, (1.0, 256.0), "edge of the cube, cells (1 to 256)"),
     setting::size("spacing", 16.0, (3.0, 64.0), "edge of a grid cell holding one ball, cells (3 to 64)"),
     setting::size("radius", 7.0, (1.0, 31.0), "largest radius of a ball, cells (1 to (spacing - 1) / 2)"),
-    setting::seed("which balls, and which edits"),
-    setting::edits("cells changed each value after the first"),
+    setting::seed(0.0, "which balls, and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
 ];
 
 /// The balls as a world the program feeds input nodes with.
@@ -140,6 +140,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] =
         &[("size", 24.0), ("spacing", 8.0), ("radius", 3.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Shape>;

@@ -151,8 +151,8 @@ const SETTINGS: &[KnobDecl] = &[
     KnobDecl { step: 2.0, ..setting::size("hex", 12.0, (4.0, 64.0), "cells from a room's centre to each neighbour's (4 to 64, even)") },
     setting::size("thickness", 1.0, (1.0, 32.0), "walls' thickness across, cells (1 to hex / 2)"),
     setting::size("storey", 16.0, (2.0, 64.0), "cells from one floor to the next (2 to 64)"),
-    setting::edits("cells changed each value after the first"),
-    setting::seed("which rooms' floors are open, and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
+    setting::seed(0.0, "which rooms' floors are open, and which edits"),
 ];
 
 /// The honeycomb as a world the program feeds input nodes with.
@@ -164,6 +164,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] =
         &[("size", 24.0), ("hex", 8.0), ("thickness", 1.0), ("storey", 6.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;

@@ -190,8 +190,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("high", 16.0, (1.0, 128.0), "the tallest a trunk may be, cells (1 to extent - 1)"),
     setting::size("canopy", 3.0, (1.0, 32.0), "radius of a canopy around its trunk's top, cells (1 to extent / 4)"),
     setting::share("leaves", 0.6, (0.0, 1.0), "share of a canopy's cells that are leaves, the rest holes (0 to 1)"),
-    setting::edits("cells changed each value after the first"),
-    setting::seed("the ground's waves, where the trees stand, their heights, their leaves and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
+    setting::seed(0.0, "the ground's waves, where the trees stand, their heights, their leaves and which edits"),
 ];
 
 /// The forest as a world the program feeds input nodes with.
@@ -203,6 +203,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] =
         &[("extent", 24.0), ("trees", 4.0), ("high", 12.0), ("canopy", 2.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;

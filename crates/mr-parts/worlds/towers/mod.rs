@@ -88,8 +88,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("size", 32.0, (4.0, 256.0), "edge of the floor, cells (at least 4)"),
     setting::size("spacing", 4.0, (2.0, 64.0), "cells from one tower to the next (at least 2)"),
     setting::size("height", 24.0, (2.0, 255.0), "the tallest a tower may be, cells above the floor (at least 2, below size)"),
-    setting::edits("cells changed each value after the first"),
-    setting::seed("which towers' heights and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
+    setting::seed(0.0, "which towers' heights and which edits"),
 ];
 
 /// The towers as a world the program feeds input nodes with.
@@ -101,5 +101,6 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;
 }

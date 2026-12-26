@@ -122,8 +122,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("window", 3.0, (1.0, 64.0), "edge of a square window, cells (1 to 64)"),
     setting::size("bar", 1.0, (1.0, 64.0), "width of the bars between windows, cells (1 to 64)"),
     setting::count("shift", 3.0, (0.0, 127.0), "most cells a wall's window grid is shifted by (0 to window + bar - 1)"),
-    setting::edits("cells changed each value after the first"),
-    setting::seed("each wall's shift, and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
+    setting::seed(0.0, "each wall's shift, and which edits"),
 ];
 
 /// The screens as a world the program feeds input nodes with.
@@ -135,6 +135,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] =
         &[("size", 24.0), ("spacing", 3.0), ("window", 2.0), ("shift", 2.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;

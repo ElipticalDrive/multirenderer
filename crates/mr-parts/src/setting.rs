@@ -18,17 +18,17 @@ pub(crate) const fn share(name: &'static str, default: f64, range: (f64, f64), d
     KnobDecl { name, default: Some(default), doc, range: Some(range), ..KnobDecl::NONE }
 }
 
-/// Off (0, the default) or on (1).
-pub(crate) const fn switch(name: &'static str, doc: &'static str) -> KnobDecl {
-    KnobDecl { name, default: Some(0.0), doc, modes: &[Mode { value: 0.0, name: "off" }, Mode { value: 1.0, name: "on" }], ..KnobDecl::NONE }
+/// Off (0) or on (1).
+pub(crate) const fn switch(name: &'static str, default: f64, doc: &'static str) -> KnobDecl {
+    KnobDecl { name, default: Some(default), doc, modes: &[Mode { value: 0.0, name: "off" }, Mode { value: 1.0, name: "on" }], ..KnobDecl::NONE }
 }
 
-/// How many cells a world changes each value after the first (none by default).
-pub(crate) const fn edits(doc: &'static str) -> KnobDecl {
-    count("edits", 0.0, (0.0, 1024.0), doc)
+/// How many cells a world changes each value after the first.
+pub(crate) const fn edits(default: f64, doc: &'static str) -> KnobDecl {
+    count("edits", default, (0.0, 1024.0), doc)
 }
 
 /// Which of a world's random choices: any whole number.
-pub(crate) const fn seed(doc: &'static str) -> KnobDecl {
-    count("seed", 0.0, (0.0, 255.0), doc)
+pub(crate) const fn seed(default: f64, doc: &'static str) -> KnobDecl {
+    count("seed", default, (0.0, 255.0), doc)
 }

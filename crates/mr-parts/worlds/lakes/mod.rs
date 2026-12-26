@@ -126,8 +126,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("relief", 24.0, (1.0, 128.0), "height of the highest ground, cells (1 to 128)"),
     setting::size("hill", 24.0, (2.0, 256.0), "cells between the hills' lattice points (2 to 256)"),
     setting::count("level", 10.0, (0.0, 129.0), "columns lower than this are water up to it, 0 or 1 none (0 to 129)"),
-    setting::seed("which hills and which edits"),
-    setting::edits("cells changed each value after the first"),
+    setting::seed(0.0, "which hills and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
 ];
 
 /// The lakes as a world the program feeds input nodes with.
@@ -139,6 +139,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] =
         &[("size", 32.0), ("relief", 12.0), ("hill", 8.0), ("level", 6.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Shape>;

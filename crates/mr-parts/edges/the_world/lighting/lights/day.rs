@@ -117,12 +117,15 @@ pub(crate) fn size_knob(default: f64) -> KnobDecl {
     setting::share("sun_size", default, (0.0, 1.5), "the sun's angular size, radians (0: hard shadows)")
 }
 
-/// `own` and then the setting of [`size_knob`], made once for each `own` (the worlds are listed
-/// anew each time they are asked for); the day is the world input's knobs ([`INPUT_KNOBS`]).
-pub(crate) fn with_day(own: &'static [KnobDecl]) -> &'static [KnobDecl] {
-    static MADE: OnceLock<Mutex<HashMap<usize, &'static [KnobDecl]>>> = OnceLock::new();
+/// `own` and then the setting of [`size_knob`] at the default `size`, made once for each of
+/// both (the worlds are listed anew each time they are asked for); the day is the world input's
+/// knobs ([`INPUT_KNOBS`]).
+pub(crate) fn with_day(own: &'static [KnobDecl], size: f64) -> &'static [KnobDecl] {
+    type Made = HashMap<(usize, usize, u64), &'static [KnobDecl]>;
+    static MADE: OnceLock<Mutex<Made>> = OnceLock::new();
     let mut made = MADE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    made.entry(own.as_ptr() as usize).or_insert_with(|| Box::leak(own.iter().copied().chain([size_knob(0.0)]).collect()))
+    let of = (own.as_ptr() as usize, own.len(), size.to_bits());
+    made.entry(of).or_insert_with(|| Box::leak(own.iter().copied().chain([size_knob(size)]).collect()))
 }
 
 /// The lights of a world's settings' values, the same each value: the sun of [`sun_light`] alone

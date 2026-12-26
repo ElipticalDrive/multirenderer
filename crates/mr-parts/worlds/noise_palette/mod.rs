@@ -113,8 +113,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("size", 32.0, (1.0, 256.0), "edge of the box, cells (1 to 256)"),
     setting::size("materials", 8.0, (1.0, 65535.0), "kinds of material (1 to 65535)"),
     setting::size("patch", 1.0, (1.0, 256.0), "cells on a side of a patch of one material, 1 every cell by itself (1 to 256)"),
-    setting::seed("which materials where, and which edits"),
-    setting::edits("cells changed each value after the first"),
+    setting::seed(0.0, "which materials where, and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
 ];
 
 /// The noise palette as a world the program feeds input nodes with.
@@ -126,6 +126,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] =
         &[("size", 16.0), ("materials", 6.0), ("patch", 2.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Shape>;

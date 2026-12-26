@@ -115,8 +115,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("low", 4.0, (1.0, 128.0), "the lowest a building may be, cells above the ground (1 to high)"),
     setting::size("high", 24.0, (1.0, 256.0), "the tallest a building may be, cells above the ground (1 to extent - 1)"),
     setting::share("court", 0.25, (0.0, 1.0), "share of the lots left open as courts (0 to 1)"),
-    setting::edits("cells changed each value after the first"),
-    setting::seed("which lots are courts, the buildings' heights and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
+    setting::seed(0.0, "which lots are courts, the buildings' heights and which edits"),
 ];
 
 /// The city as a world the program feeds input nodes with.
@@ -128,6 +128,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] =
         &[("extent", 24.0), ("block", 8.0), ("high", 12.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;

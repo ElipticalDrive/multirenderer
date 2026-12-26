@@ -98,8 +98,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("run", 4.0, (1.0, 64.0), "cells along x for each cell of rise (1 to 64)"),
     setting::count("slant", 0.0, (0.0, 64.0), "cells along z for each cell of rise, 0 none (0 to 64)"),
     setting::size("rise", 16.0, (1.0, 256.0), "steps before the height wraps to the lowest (1 to 256)"),
-    setting::seed("which edits"),
-    setting::edits("cells changed each value after the first"),
+    setting::seed(0.0, "which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
 ];
 
 /// The stairs as a world the program feeds input nodes with.
@@ -111,6 +111,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] =
         &[("size", 24.0), ("run", 3.0), ("slant", 5.0), ("rise", 6.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Shape>;

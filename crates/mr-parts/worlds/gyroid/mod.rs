@@ -134,8 +134,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("extent", 64.0, (8.0, 256.0), "edge of the cube, cells (at least 8)"),
     setting::size("period", 16.0, (4.0, 1024.0), "cells to one repeat of the surface on each axis (4 to 4 · extent: at 4 the wall is a cell or two thick, at the top one part of it fills the cube)"),
     setting::share("thickness", 0.35, (0.0, 2.0), "a cell is full where the function is under this in absolute value (0 to 2: empty at 0, full from 1.5)"),
-    setting::edits("cells changed each value after the first"),
-    setting::seed("which edits (the gyroid itself is not random)"),
+    setting::edits(0.0, "cells changed each value after the first"),
+    setting::seed(0.0, "which edits (the gyroid itself is not random)"),
 ];
 
 /// The gyroid as a world the program feeds input nodes with.
@@ -147,6 +147,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] =
         &[("extent", 32.0), ("period", 12.0), ("thickness", 0.4)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;

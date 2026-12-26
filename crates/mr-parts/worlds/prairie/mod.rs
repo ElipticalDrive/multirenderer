@@ -120,8 +120,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("tall", 20.0, (2.0, 128.0), "height of a post above the floor, cells (2 to 128)"),
     setting::size("rarity", 512.0, (1.0, 65536.0), "one column in about this many holds a post, 65536 none (1 to 65536)"),
     setting::count("ripple", 0.0, (0.0, 64.0), "one column in about this many is one cell higher, 0 none (0 to 64; 1 is 2)"),
-    setting::seed("which posts, which ripples and which edits"),
-    setting::edits("cells changed each value after the first"),
+    setting::seed(0.0, "which posts, which ripples and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
 ];
 
 /// The prairie as a world the program feeds input nodes with.
@@ -133,6 +133,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] =
         &[("size", 32.0), ("rarity", 40.0), ("ripple", 3.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Shape>;

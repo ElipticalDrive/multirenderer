@@ -256,8 +256,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("large", 7.0, (1.0, 64.0), "the largest radius of an island, cells (1 to (extent / squares - 3) / 2, squares the least number whose square holds islands)"),
     setting::share("bridges", 0.6, (0.0, 1.0), "share of the pairs of islands side by side joined by a bridge (0 to 1)"),
     setting::share("roughness", 0.5, (0.0, 1.0), "how much of its radius an island's surface loses at most, as a share of a half (0 to 1)"),
-    setting::edits("cells changed each value after the first"),
-    setting::seed("where the islands float, their sizes, their surface, which are joined and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
+    setting::seed(0.0, "where the islands float, their sizes, their surface, which are joined and which edits"),
 ];
 
 /// The islands as a world the program feeds input nodes with.
@@ -269,6 +269,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] =
         &[("extent", 32.0), ("islands", 4.0), ("small", 2.0), ("large", 4.0), ("bridges", 1.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;

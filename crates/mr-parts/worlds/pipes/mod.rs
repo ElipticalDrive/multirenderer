@@ -108,8 +108,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("size", 48.0, (4.0, 128.0), "edge of the cube, cells (4 to 128)"),
     setting::size("pitch", 12.0, (4.0, 64.0), "cells between the tubes' axes along each axis (4 to 64)"),
     setting::size("bore", 5.0, (1.0, 61.0), "inner side of a tube, cells (1 to pitch - 3)"),
-    setting::seed("which edits"),
-    setting::edits("cells changed each value after the first"),
+    setting::seed(0.0, "which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
 ];
 
 /// The pipes as a world the program feeds input nodes with.
@@ -121,6 +121,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] = &[("size", 24.0), ("pitch", 8.0), ("bore", 4.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Shape>;
 }

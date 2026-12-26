@@ -145,8 +145,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("width", 3.0, (1.0, 16.0), "corridor width and height, cells (1 to 16)"),
     setting::size("wall", 1.0, (1.0, 8.0), "wall thickness, cells (1 to 8)"),
     setting::size("storeys", 1.0, (1.0, 16.0), "storeys, each its own maze (1 to 16)"),
-    setting::seed("which maze, and which edits"),
-    setting::edits("cells changed each value after the first"),
+    setting::seed(0.0, "which maze, and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
 ];
 
 /// The maze as a world the program feeds input nodes with.
@@ -158,6 +158,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] = &[("size", 5.0), ("width", 2.0), ("wall", 1.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Shape>;
 }

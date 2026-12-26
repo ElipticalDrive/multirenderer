@@ -78,8 +78,8 @@ impl Lighting for Shape {
 const SETTINGS: &[KnobDecl] = &[
     setting::size("radius", 40.0, (2.0, 128.0), "outer radius, cells (at least 2)"),
     setting::size("thickness", 1.0, (1.0, 64.0), "cells through the shell (1 to radius)"),
-    setting::edits("cells changed each value after the first"),
-    setting::seed("which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
+    setting::seed(0.0, "which edits"),
 ];
 
 /// The shell as a world the program feeds input nodes with.
@@ -91,6 +91,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;
 
     /// Beside the day's sun and its ambient light: a second, bluish direction light from the

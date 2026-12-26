@@ -87,8 +87,8 @@ impl Lighting for Look {
 /// The settings, in the order a feed is given their values.
 const SETTINGS: &[KnobDecl] = &[
     setting::size("size", 32.0, (10.0, 256.0), "edge of the floor, cells (at least 10)"),
-    setting::edits("cells changed each value after the first (at most size)"),
-    setting::seed("which edits"),
+    setting::edits(0.0, "cells changed each value after the first (at most size)"),
+    setting::seed(0.0, "which edits"),
 ];
 
 /// Its world changes, value by value.
@@ -113,6 +113,7 @@ pub fn world() -> crate::World {
 use crate::edges::the_world::lighting::media::Medium;
 
 impl crate::edges::the_world::Own for Look {
+    const SUN_SIZE: f64 = 0.0;
     const GEOMETRY: crate::NewFeed = changes;
     /// A ground fog around the cells, thinning with height (0.05 at height 1, halving over 2 going
     /// up), so a structure showing media shows some.

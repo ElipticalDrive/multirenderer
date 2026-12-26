@@ -126,8 +126,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("height", 9.0, (1.0, 32.0), "air between a floor and the next, cells (1 to 32)"),
     setting::size("pillars", 16.0, (4.0, 64.0), "cells from one pillar to the next, along x and z (4 to 64)"),
     setting::count("holes", 30.0, (0.0, 100.0), "share of the tiles of 4 by 4 cells that are holes in a floor, percent (0 to 100)"),
-    setting::seed("which holes, and which edits"),
-    setting::edits("cells changed each value after the first"),
+    setting::seed(0.0, "which holes, and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
 ];
 
 /// The overhangs as a world the program feeds input nodes with.
@@ -139,6 +139,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] =
         &[("size", 32.0), ("storeys", 3.0), ("height", 5.0), ("pillars", 8.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Shape>;

@@ -98,8 +98,8 @@ const SETTINGS: &[KnobDecl] = &[
     setting::size("size", 32.0, (2.0, 256.0), "edge of the cube, cells (at least 2)"),
     setting::size("scale", 8.0, (2.0, 64.0), "cells across a cell of the noise (at least 2)"),
     setting::share("open", 0.45, (0.0, 1.0), "the noise's level below which a cell is carved (0: solid, 1: empty)"),
-    setting::edits("cells changed each value after the first"),
-    setting::seed("which cells are carved and which edits"),
+    setting::edits(0.0, "cells changed each value after the first"),
+    setting::seed(0.0, "which cells are carved and which edits"),
 ];
 
 /// The caves as a world the program feeds input nodes with.
@@ -111,6 +111,7 @@ pub fn world() -> crate::World {
 }
 
 impl crate::edges::the_world::Own for Shape {
+    const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] = &[("size", 16.0)];
     const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;
 }
