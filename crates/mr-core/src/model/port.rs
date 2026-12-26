@@ -94,6 +94,9 @@ pub struct Port {
     /// For an input: of the parts it reads, those read only while what reaches its node from the
     /// input nodes says so, all of what is listed ([`Port::reads_while`](fn@Port::reads_while)).
     pub only_while: Vec<(&'static str, &'static [Said])>,
+    /// For an input the node can do without ([`Port::spare`](field@Port::spare)): what the input nodes
+    /// say, all of it, while it cannot ([`Port::needed_while`](fn@Port::needed_while)); none: it always can.
+    pub needed_while: &'static [Said],
     /// For an output: the parts of its type (by name) its node gives on demand, beside those
     /// it carries ([`Port::carries`](field@Port::carries)); a part held and not given is its
     /// type's value of none, and a reader reading it is refused ([`crate::parts`]).
@@ -233,6 +236,8 @@ pub struct Feature {
 pub enum Said {
     /// It requests the part of this name ([`Parts::stated`](field@Parts::stated)).
     Requested(&'static str),
+    /// It does not.
+    Unrequested(&'static str),
     /// Its knob needing recompilation of this name ([`crate::InputKnob::recompiles`]) is at most this.
     AtMost(&'static str, f64),
     /// Such a knob is more than this.
@@ -245,6 +250,7 @@ impl Said {
     pub fn holds(&self, requested: impl Fn(&str) -> bool, knob: impl Fn(&str) -> Option<f64>) -> bool {
         match *self {
             Said::Requested(part) => requested(part),
+            Said::Unrequested(part) => !requested(part),
             Said::AtMost(name, most) => knob(name).is_some_and(|v| v <= most),
             Said::Above(name, least) => knob(name).is_some_and(|v| v > least),
         }
@@ -319,6 +325,7 @@ impl Port {
             held: 0,
             reads: vec![],
             only_while: vec![],
+            needed_while: &[],
             gives: vec![],
             category: None,
             truth_of: None,
@@ -755,6 +762,16 @@ impl Port {
     pub fn spare(mut self) -> Port {
         self.spare = true;
         self.optional()
+    }
+    /// An input the node can do without ([`Port::spare`](fn@Port::spare)) but while all of `said`, of
+    /// features alone, holds of what the input nodes request: left unconnected, the last feature it
+    /// says requested that is not, or the last of all where each is, is then lost to the node
+    /// ([`crate::features`]), so a structure requesting them all is refused and any other is not.
+    /// Connected, it brings its node no feature.
+    pub fn needed_while(mut self, said: &'static [Said]) -> Port {
+        assert!(!said.iter().any(|s| matches!(s, Said::AtMost(..) | Said::Above(..))), "`{}`: needed by a knob's value", self.name);
+        self.needed_while = said;
+        self.spare()
     }
     /// An input that is one of the alternatives in `group`.
     pub fn one_of(mut self, group: &'static str) -> Port {

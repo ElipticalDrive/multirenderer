@@ -966,6 +966,47 @@ fn a_mesh_s_place_in_the_texture_map_is_refused_without_the_triangles() {
     }
 }
 
+/// What the media take the textures for is what refines the light let through: fed none, they see a
+/// picture right wherever the view asks for media and not for transparency and textures too, or for
+/// media between surfaces, which the shading then sees itself. All three asked, it is refused, naming the
+/// input; and any one of them that would complete the three is said not to be supported.
+#[test]
+fn the_media_need_the_textures_only_where_these_refine_what_they_see_through() {
+    let lib = mr_parts::library();
+    let asking = |of: [bool; 4]| {
+        let mut g = mr_testing::structure("spine-lit-medium");
+        let more = [
+            ("walk.query", "shade.query"), ("world", "shade.transmission"), ("world", "shade.pictures"), ("shafts.stretch", "shade.stretch"),
+            ("world", "share.transmission"), ("world", "share.pictures"),
+        ];
+        g.edges.extend(more.map(|(from, to)| mr_testing::link(from, to)));
+        for (f, on) in ["media", "transparency", "textures", "media_between_surfaces"].into_iter().zip(of) {
+            set_field(&mut g, "view", f, Some(f64::from(u8::from(on))));
+        }
+        g
+    };
+    for of in (0..16).map(|k| [0, 1, 2, 3].map(|b| k >> b & 1 != 0)) {
+        let [media, transparency, textures, between] = of;
+        if between && !(media && transparency) {
+            continue; // Asked of nothing alone.
+        }
+        compiled(&asking(of), &lib).unwrap_or_else(|e| panic!("{of:?}, fed: {e}"));
+        let bare = unwired(asking(of), "seen.pictures");
+        if of == [true, true, true, false] {
+            let e = refused(&bare, &lib);
+            assert!(e.contains("requests `textures`") && e.contains("support is lost at `seen.pictures`"), "{e}");
+            assert!(e.contains("which `seen` needs where `media`, `transparency` and `textures` are requested together"), "{e}");
+            continue;
+        }
+        let p = compiled(&bare, &lib).unwrap_or_else(|e| panic!("{of:?}: {e}"));
+        let lacks = |f| p.features()[0].unsupported.contains(&f);
+        let one = |f, others: [bool; 2]| assert_eq!(lacks(f), !between && others == [true; 2], "{f} of {of:?}");
+        one("media", [transparency, textures]);
+        one("transparency", [media, textures]);
+        one("textures", [media, transparency]);
+    }
+}
+
 /// How open the sky is and the light arriving from other surfaces are found by rays going on
 /// through what lets light through, so with transparency requested each is refused where its node
 /// is not fed what the world's materials let through, naming the node; where the shading does not

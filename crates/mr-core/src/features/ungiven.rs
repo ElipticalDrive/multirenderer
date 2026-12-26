@@ -1,4 +1,5 @@
-//! Features read through a part nothing on the path gives.
+//! Features lost at a node though what it declares says it does them: read through a part nothing on
+//! the path gives, or needing an input left unconnected for what is requested ([`unmet`]).
 //!
 //! A part a type gives by itself ([`crate::Follows`]) reaches its reader whether or not a node
 //! gives it, so the reader's code alone does not say that a feature reading it is done. It is done where
@@ -7,19 +8,22 @@
 //! handing it on with the part, reads of it with the same feature parts the value's writer gives
 //! itself. There the feature is lost. So it is at a node that gives the part and does the feature by
 //! an input nothing feeds: it stands there giving none.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::{is_bound, unfed_by, writers};
+use crate::parts::Held;
 use crate::structure::{BuiltStructure, EdgeSpec};
-use crate::{Component, Feature, Library, Parts, Port};
+use crate::{Component, Feature, Library, Parts, Port, Said};
 
-/// A feature a node reads through a part that nothing gives, where something could.
+/// A feature a node reads through a part that nothing gives, where something could, or does only by
+/// an input nothing feeds.
+#[derive(Clone)]
 pub(super) struct Ungiven {
-    /// The node reading the part.
+    /// The node losing it.
     pub node: usize,
     pub feature: &'static str,
-    /// The edge out of the node not giving the part.
-    pub edge: EdgeSpec,
+    /// Where, as said: the edge out of the node not giving the part, or the input.
+    pub at: String,
     /// Why it is lost there, as said.
     pub why: String,
 }
@@ -37,9 +41,42 @@ pub(super) fn ungiven(structure: &BuiltStructure, comps: &[Option<Component>], l
                     format!("where `{}` does it by the part `{part}` of its input `{}`: {lacks}", structure.nodes[n].id, input.name)
                 };
                 let lost = lacking(structure, comps, lib, (n, input), part, feature);
-                let ungiven = |(edge, lacks)| Ungiven { node: n, feature: feature.name, edge, why: reads(lacks) };
+                let ungiven = |(edge, lacks): (EdgeSpec, String)| Ungiven {
+                    node: n,
+                    feature: feature.name,
+                    at: format!("{} -> {}", edge.from, edge.to),
+                    why: reads(lacks),
+                };
                 out.extend(lost.map(ungiven));
             }
+        }
+    }
+    out
+}
+
+/// Every feature a node loses by an input it can do without but while features are requested
+/// together ([`Port::needed_while`](fn@Port::needed_while)), left unconnected: where one of them is
+/// not requested, that one, which cannot be added; where each is, the last. `held`: what each node's
+/// inputs hold of what is requested ([`crate::parts::stated`]).
+pub(super) fn unmet(structure: &BuiltStructure, comps: &[Option<Component>], held: &HashMap<String, Held>) -> Vec<Ungiven> {
+    let mut out = vec![];
+    for (n, c) in comps.iter().enumerate() {
+        let (Some(c), id) = (c, &structure.nodes[n].id) else { continue };
+        let requested = |f: &str| {
+            let of = |p: &Port| p.parts.as_ref().is_some_and(|t| t.stated.contains(&f) && held.get(id).is_some_and(|h| h.input(p.name) & t.bits([f]) != 0));
+            c.inputs.iter().any(of)
+        };
+        for input in c.inputs.iter().filter(|i| !i.needed_while.is_empty() && !is_bound(structure, n, i.name)) {
+            let (met, open): (Vec<&Said>, Vec<&Said>) = input.needed_while.iter().partition(|s| s.holds(requested, |_| None));
+            let last = |of: &[&Said]| of.iter().rev().find_map(|s| if let Said::Requested(f) = s { Some(*f) } else { None });
+            let lost = match open[..] {
+                [] => last(&met),
+                [_] => last(&open),
+                _ => None,
+            };
+            let asked = input.needed_while.iter().filter_map(|s| if let Said::Requested(f) = s { Some(*f) } else { None });
+            let why = format!("which `{id}` needs where {} are requested together, and nothing is connected to it", super::named(asked));
+            out.extend(lost.map(|feature| Ungiven { node: n, feature, at: format!("{id}.{}", input.name), why }));
         }
     }
     out

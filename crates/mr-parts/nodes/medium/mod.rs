@@ -52,10 +52,11 @@ const TRANSMISSION: usize = 6;
 /// The inputs of a component of this type, in this order: the shaded colours, the view, the camera,
 /// the query, and what the media do over a stretch, the textures refining the light let through and
 /// the light the materials let through, all read only with the feature `media`: a view asking it is
-/// refused where nobody gives them. Whether the view goes on through surfaces, with media between
-/// them and with textures, it reads as the view says it: what the colour given shows of each is its
-/// shading's to support. Which side of a cell its rays meet it reads only where a texture may say
-/// something there.
+/// refused where nobody gives the stretches or the light let through, and where nobody gives the
+/// textures only if it asks too for what they may refine ([`REFINED`]). Whether the view goes on
+/// through surfaces, with media between them and with textures, it reads as the view says it: what
+/// the colour given shows of each is its shading's to support. Which side of a cell its rays meet it
+/// reads only where a texture may say something there.
 pub(crate) fn ports() -> Vec<Port> {
     vec![
         field::port::<Rgb>("colour"),
@@ -64,14 +65,19 @@ pub(crate) fn ports() -> Vec<Port> {
         camera::port("camera"),
         ray_query::port("query").reads(ray_query::EXIT).reads_while(ray_query::ORIENTATION, REFINED),
         medium_stretch::port("stretch").only_with(MEDIA).optional(),
-        the_world::port("pictures").reads("materials.pictures").only_with(MEDIA).optional(),
+        the_world::port("pictures").reads("materials.pictures").only_with(MEDIA).needed_while(REFINED),
         the_world::port("transmission").reads("materials.transmission").only_with(MEDIA).optional(),
     ]
 }
 
 /// What a view says for which a texture may refine what the cells a node of this type goes on behind
 /// let through.
-const REFINED: &[Said] = &[Said::Requested(MEDIA.name), Said::Requested(TRANSPARENCY.name), Said::Requested(TEXTURES.name)];
+const REFINED: &[Said] = &[
+    Said::Requested(MEDIA.name),
+    Said::Requested(TRANSPARENCY.name),
+    Said::Requested(TEXTURES.name),
+    Said::Unrequested(MEDIA_BETWEEN_SURFACES.name),
+];
 
 /// The output of a component of this type: what the colour given supports, it does too.
 pub(crate) fn colour() -> Port {

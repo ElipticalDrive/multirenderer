@@ -13,7 +13,8 @@
 //! structure does not use the feature) while no optional input of its node existing only with it is
 //! left unbound ([`supported_by`]; of one existing with several features together, the feature it
 //! adds to the others is so lost, not one the node does without it; one stated spare,
-//! [`Port::spare`](fn@Port::spare), loses none), or when it carries an input whose bound value supports it, again
+//! [`Port::spare`](fn@Port::spare), loses none, but one needed while features are requested together,
+//! [`Port::needed_while`](fn@Port::needed_while), the one of them that completes them), or when it carries an input whose bound value supports it, again
 //! while no optional input of its node existing only with it is left unbound: as if the type of the
 //! value it gives held a flag per feature. A feature read through a part its type gives by itself
 //! ([`crate::Follows`]) is supported only where something on the path gives that part, wherever
@@ -185,6 +186,12 @@ fn unfed_by(c: &Component, bound: impl Fn(&str) -> bool) -> Vec<(&Port, BTreeSet
     }).collect()
 }
 
+/// What the nodes of `structure` lose of the features they declare ([`ungiven`]), `stated` what is
+/// requested of each.
+fn lost(structure: &BuiltStructure, comps: &[Option<Component>], lib: &Library, stated: &HashMap<String, crate::parts::Held>) -> Vec<Ungiven> {
+    [ungiven::ungiven(structure, comps, lib), ungiven::unmet(structure, comps, stated)].concat()
+}
+
 /// The features of `ungiven` lost at node `n`: it does none of them ([`ungiven`]).
 fn lost_at(ungiven: &[Ungiven], n: usize) -> BTreeSet<&'static str> {
     ungiven.iter().filter(|u| u.node == n).map(|u| u.feature).collect()
@@ -235,7 +242,8 @@ pub(crate) fn told_lacking((structure, lib): (&BuiltStructure, &Library), apart:
     let ((structure, lib), _) = crate::split::typed(&structure, &listed);
     let structure = &*crate::groups::direct(&structure);
     let comps: Vec<Option<Component>> = structure.nodes.iter().map(|n| lib.component(&n.component)).collect();
-    let (supports, library) = (supports(structure, &comps, &ungiven::ungiven(structure, &comps, &lib)), declared(&lib));
+    let (stated, _) = crate::parts::stated(structure, &lib);
+    let (supports, library) = (supports(structure, &comps, &lost(structure, &comps, &lib, &stated)), declared(&lib));
     let given = |node: &str, input: &str| {
         let into = structure.edges.iter().filter(|e| e.to.node == node && e.to.port == input);
         let mut from = into.flat_map(|e| structure.sources(&e.from)).map(|e| supports.get(&port_at(structure, &comps, &e)?));
@@ -416,7 +424,8 @@ pub fn apply_with_origins(structure: &BuiltStructure, lib: &Library) -> Result<A
 pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (Applied, Vec<Invalid>) {
     let structure = &*crate::groups::direct(structure);
     let comps: Vec<Option<Component>> = structure.nodes.iter().map(|n| lib.component(&n.component)).collect();
-    let ungiven = ungiven::ungiven(structure, &comps, lib);
+    let (stated, _) = crate::parts::stated(structure, lib);
+    let ungiven = lost(structure, &comps, lib, &stated);
     let supports = supports(structure, &comps, &ungiven);
     let mut errors = vec![];
     let library = declared(lib);
@@ -424,7 +433,6 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (Applied, V
     let port_of = |e: &End| port_at(structure, &comps, e);
     // A feature one of a node's inputs states the parts of (its value requested at an input
     // node, `crate::parts::stated`) is on where that input holds it; every other feature off.
-    let (stated, _) = crate::parts::stated(structure, lib);
     let on: Vec<HashSet<&'static str>> = structure
         .nodes
         .iter()
@@ -581,7 +589,7 @@ fn lacking(asking: &Asking, lib: &Library) -> Vec<Invalid> {
                 }
             }
             if let Some(u) = ungiven.iter().find(|u| u.node == at.0 && u.feature == f) {
-                return (at, format!("`{} -> {}`", u.edge.from, u.edge.to), Some(&u.why));
+                return (at, format!("`{}`", u.at), Some(&u.why));
             }
             let edges: Vec<String> = into(None).into_iter().map(|e| format!("`{} -> {}`", e.from, e.to)).collect();
             return (at, if edges.is_empty() { format!("`{id}`") } else { edges.join(", ") }, None);
