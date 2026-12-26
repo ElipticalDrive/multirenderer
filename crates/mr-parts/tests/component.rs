@@ -12,7 +12,8 @@
 //!
 //! Not ignored, over the whole library: the lint; every top-level WGSL name of the edge types
 //! and the prelude declared once, none a builtin's or a keyword; every top-level name of a
-//! component's WGSL written `$self.NAME`; a new value of a subtype taken with its reference
+//! component's WGSL written `$self.NAME`; no WGSL names an element whose name goes by the parts
+//! a value holds (`$type.PORT` does); a new value of a subtype taken with its reference
 //! (a planted reference and technique of it, no type touched), one no reference states refused.
 use crate::naming;
 
@@ -78,6 +79,7 @@ fn its_wgsl_is_well_formed() {
     for (i, (_, code)) in c.code.iter().filter(|(api, _)| *api == text).enumerate() {
         found.extend(lint(code).into_iter().map(|e| format!("its WGSL #{i}: {e}")));
     }
+    found.extend(elements_named(&c, text));
     assert!(found.is_empty(), "{name}:\n{}", found.join("\n"));
 }
 
@@ -357,6 +359,125 @@ fn every_components_wgsl_passes_the_lint() {
         }
     }
     assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+/// The names `api` gives the element of `p`'s type that not every variant of it declares (none:
+/// a type of one element, or one naming a builtin's): each value declares the element holding
+/// what it holds, so code naming one of these builds with some values and not with others. A
+/// member is a value of its own type, the same beside whatever others: of a type of members,
+/// those of its members' types.
+fn varying(p: &mr_core::Port, api: &'static str) -> BTreeSet<&'static str> {
+    let Some(parts) = &p.parts else { return BTreeSet::new() };
+    if p.has_members() {
+        return (0..parts.parts.len()).flat_map(|k| varying(&p.member(k), api)).collect();
+    }
+    let of = |held| {
+        let q = p.holding(held);
+        let types = q.stored.iter().chain(&q.element).filter_map(|s| s.element(api));
+        types.filter(|t| !t.decls.trim().is_empty()).map(|t| t.name).collect::<BTreeSet<_>>()
+    };
+    let sets: Vec<_> = parts.sets_checked().into_iter().map(of).collect();
+    sets.iter().flatten().copied().filter(|n| sets.iter().any(|s| !s.contains(n))).collect()
+}
+
+/// Whether `code` has the word `name`, comments aside (`$` forms are other words).
+fn has_word(code: &str, name: &str) -> bool {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '$' || c == '.';
+    code.lines().any(|l| uncomment(l).split(|c| !word(c)).any(|w| w == name))
+}
+
+/// Where the code of `c` for `api` names an element of one of its ports' types that goes by the
+/// parts held ([`varying`]).
+fn elements_named(c: &mr_core::Component, api: &'static str) -> Vec<String> {
+    let mut found = vec![];
+    for p in c.inputs.iter().chain(&c.outputs) {
+        for n in varying(p, api) {
+            if c.code.iter().any(|(a, code)| *a == api && has_word(code, n)) {
+                found.push(format!("its {api} code names `{n}`, the element of `{0}` holding certain parts alone: write `$type.{0}`", p.name));
+            }
+        }
+    }
+    found
+}
+
+/// Code names the element of a port whose type states parts by `$type.PORT`, never by the name
+/// one variant declares: components' code, and a type's own in each variant (there a name that
+/// variant declares is its own).
+#[test]
+fn no_wgsl_names_an_element_that_goes_by_the_parts_held() {
+    let lib = mr_parts::library();
+    let text = text_api(&lib);
+    let mut found = vec![];
+    for &(name, _) in lib.components() {
+        let c = lib.component(name).unwrap();
+        found.extend(elements_named(&c, text).into_iter().map(|e| format!("{name}: {e}")));
+    }
+    let made = lib.made();
+    let mut types = BTreeSet::new();
+    let mut seen = 0;
+    for p in made.edges.iter().chain(made.ports()).filter(|p| types.insert(p.ty_name)) {
+        let names = varying(p, text);
+        seen += names.len();
+        for held in p.parts.iter().flat_map(|parts| parts.sets_checked()) {
+            let q = p.holding(held);
+            let own: Vec<_> = q.decls(text).into_iter().flat_map(top_level).collect();
+            for n in names.iter().filter(|n| !own.iter().any(|o| o == *n)) {
+                if q.all_code().any(|(a, code)| *a == text && has_word(code, n)) {
+                    found.push(format!("edge type `{}` holding {held:#b}: its code names `{n}`, which it does not declare", p.ty_name));
+                }
+            }
+        }
+    }
+    assert!(seen > 0, "no type's element goes by its parts: nothing was checked");
+    assert!(found.is_empty(), "{} names:\n{}", found.len(), found.join("\n"));
+}
+
+/// A planted type whose element is `Bare` or, holding its part, `Bare_more`: code naming either
+/// is found, in a function of the raster form too, and `$type.PORT`, a comment or a longer word
+/// is not; a type of one name is free to be named, also as a member beside others, and a member
+/// whose own type states the part is not.
+#[test]
+fn a_planted_element_named_as_one_variant_is_found() {
+    use mr_core::{ApiType, Component, Parts, Port, Stored, TypePart};
+    const PARTS: &[TypePart] = &[TypePart { name: "more", doc: "a second word", needs: &[] }];
+    static BARE: &[ApiType] = &[ApiType { api: "text", name: "Bare", decls: "struct Bare { v: u32 }" }];
+    static MORE: &[ApiType] = &[ApiType { api: "text", name: "Bare_more", decls: "struct Bare_more { v: u32, more: u32 }" }];
+    fn of(types: &'static [ApiType], words: usize) -> Port {
+        let upload = |v: &mr_core::Value| v.downcast_ref::<Vec<u32>>().expect("words").clone();
+        Port::of::<Vec<u32>>("x").stored(Stored { types, ..Stored::new(words, upload, |w, _, _| Box::new(w.to_vec())) })
+    }
+    fn variant(held: u32) -> Port {
+        let port = if held == 0 { of(BARE, 1) } else { of(MORE, 2) };
+        port.parts(Parts { parts: PARTS, variant: mr_core::variant(variant), stated: &[], members: false, input_knobs: &[] })
+    }
+    let found = |port: Port, code: &'static str| {
+        let node = mr_core::node_maker(|_| unreachable!("never made"));
+        elements_named(&Component { inputs: vec![Port { name: "x", ..port }], code: vec![("text", code)], ..Component::new("Planted.", node) }, "text")
+    };
+    for (code, name) in [
+        ("fn $self.f(i: u32, x: Bare) {}", "`Bare`"),
+        ("fn $self.f_at(i: u32, x: Bare, px: vec2<u32>) {}", "`Bare`"),
+        ("fn $self.f(i: u32) { var x: array<Bare_more, 2>; }", "`Bare_more`"),
+    ] {
+        let said = found(variant(0), code);
+        assert!(said.len() == 1 && said[0].contains(name) && said[0].contains("`$type.x`"), "{code}: {said:?}");
+        assert_eq!(found(of(BARE, 1), code), Vec::<String>::new(), "{code}: a type of one element");
+    }
+    const MEMBERS: &[TypePart] =
+        &[TypePart { name: "bare", doc: "words", needs: &[] }, TypePart { name: "lone", doc: "words", needs: &[] }];
+    static LONE: &[ApiType] = &[ApiType { api: "text", name: "Lone", decls: "struct Lone { v: u32 }" }];
+    fn members(held: u32) -> Port {
+        match held {
+            1 => variant(0),
+            2 => of(LONE, 1),
+            _ => Port::of::<Vec<u64>>("x"),
+        }
+    }
+    let both = || members(0).parts(Parts { parts: MEMBERS, variant: mr_core::variant(members), stated: &[], members: true, input_knobs: &[] });
+    assert_eq!(found(both(), "fn $self.f(i: u32, x: Lone) {}"), Vec::<String>::new());
+    assert_eq!(found(both(), "fn $self.f(i: u32, x: Bare) {}").len(), 1);
+    let good = "fn $self.f(i: u32, x: $type.x) { let Barely = 1; } // a Bare";
+    assert_eq!(found(variant(0), good), Vec::<String>::new());
 }
 
 /// WGSL's keywords, which no name may be.

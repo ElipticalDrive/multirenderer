@@ -13,14 +13,14 @@ struct Node;
 
 /// The cover of a triangle (the pixels the camera bounds it to) and its meet at one pixel.
 const WGSL: &str = concat!(pixel_hit_wgsl!(), "
-fn $self.hits_cover(i: u32, count: u32, screen: vec2<u32>, tri: Triangle) -> vec4<u32> {
+fn $self.hits_cover(i: u32, count: u32, screen: vec2<u32>, tri: $type.triangles) -> vec4<u32> {
     let a = vec3<f32>(tri.ax, tri.ay, tri.az);
     let b = vec3<f32>(tri.bx, tri.by, tri.bz);
     let c = vec3<f32>(tri.cx, tri.cy, tri.cz);
     return $camera.bounds(min(a, min(b, c)), max(a, max(b, c)), screen);
 }
 
-fn $self.hits_at(i: u32, count: u32, screen: vec2<u32>, tri: Triangle, px: vec2<u32>) {
+fn $self.hits_at(i: u32, count: u32, screen: vec2<u32>, tri: $type.triangles, px: vec2<u32>) {
     let a = vec3<f32>(tri.ax, tri.ay, tri.az);
     let b = vec3<f32>(tri.bx, tri.by, tri.bz);
     let c = vec3<f32>(tri.cx, tri.cy, tri.cz);

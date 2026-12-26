@@ -41,7 +41,8 @@
 //!   the node's own, as a float literal;
 //! - `$type.PORT`: the WGSL type of the element of its input or output `PORT` (by its stored
 //!   form), as the value there holds it: for a type stating parts given on demand
-//!   ([`mr_core::Parts`]), the type holding the parts that value holds;
+//!   ([`mr_core::Parts`]), the type holding the parts that value holds, which has a name of its
+//!   own: code naming one of them builds only where the value holds just those parts;
 //!   The element a type of open functions answers with ([`mr_core::Port::element`]) is named
 //!   so too;
 //! - `$as.PORT.FROM(value)`: `value`, an element of input or output `FROM`, as the element of

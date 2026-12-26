@@ -26,7 +26,7 @@ pub struct Node {
 
 /// The same in WGSL, one call per triangle.
 const WGSL: &str = concat!(pixel_hit_wgsl!(), "
-fn $self.hits(i: u32, count: u32, screen: vec2<u32>, tri: Triangle) {
+fn $self.hits(i: u32, count: u32, screen: vec2<u32>, tri: $type.triangles) {
     let a = vec3<f32>(tri.ax, tri.ay, tri.az);
     let b = vec3<f32>(tri.bx, tri.by, tri.bz);
     let c = vec3<f32>(tri.cx, tri.cy, tri.cz);

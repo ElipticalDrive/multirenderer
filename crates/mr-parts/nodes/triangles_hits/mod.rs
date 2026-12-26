@@ -19,7 +19,7 @@ macro_rules! pixel_hit_wgsl {
     () => {
         concat!(
             "
-fn $self.pixel_hit(i: u32, tri: Triangle, prepared: TrianglePrepared, px: vec2<u32>,
+fn $self.pixel_hit(i: u32, tri: $type.triangles, prepared: TrianglePrepared, px: vec2<u32>,
     screen: vec2<u32>, tmax: f32) -> $type.hits {
     var h: $type.hits;
     let ray = $camera.ray(px, screen);
