@@ -214,7 +214,9 @@ impl Text {
             let by = ui.input(|i| i.smooth_scroll_delta.y);
             if by != 0.0 && ui.rect_contains_pointer(right) {
                 let mut state = scrolled.state;
-                state.offset.y = (state.offset.y - by).max(0.0);
+                // Held to its end here: the next frame draws what is stored before it holds it.
+                let end = (scrolled.content_size.y - scrolled.inner_rect.height()).max(0.0);
+                state.offset.y = (state.offset.y - by).clamp(0.0, end);
                 state.store(ui.ctx(), scrolled.id);
                 ui.ctx().request_repaint();
             }

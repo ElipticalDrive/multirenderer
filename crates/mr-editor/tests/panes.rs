@@ -307,7 +307,7 @@ fn the_lines_are_marked_with_what_the_last_frame_ran() {
 /// The times beside the lines from those the run measured: per node (input, output), its
 /// functions' time summed (a node of several functions shows their sum), averaged over the frames
 /// kept (a status seen again is not another frame), its share of all; a node run on a device is
-/// not measured, neither shown as costing nothing nor shared in; with no times, nothing.
+/// not measured, neither shown as costing nothing nor shared in; a frame that ran nothing changes nothing.
 #[test]
 fn the_heat_map_shows_each_nodes_share_of_the_frames_measured_time() {
     let ms = |m: u64| Some(Duration::from_millis(m));
@@ -317,9 +317,9 @@ fn the_heat_map_shows_each_nodes_share_of_the_frames_measured_time() {
         s
     };
     let mut heat = cost::Heat::default();
-    heat.feed(Some(&frame(30)));
-    heat.feed(Some(&frame(30)));
-    heat.feed(Some(&frame(50)));
+    heat.feed(&frame(30));
+    heat.feed(&frame(30));
+    heat.feed(&frame(50));
     let costs = heat.costs();
     let cost = |id: &str| costs.iter().find(|c| c.0 == id).unwrap().1;
     assert_eq!(cost("h").took, Duration::from_millis(40), "the mean of two frames: {costs:?}");
@@ -336,12 +336,13 @@ fn the_heat_map_shows_each_nodes_share_of_the_frames_measured_time() {
     let took: Duration = costs.iter().map(|c| c.1.took).sum();
     assert!((shares - 1.0).abs() < 1e-5 && took == Duration::from_millis(46), "{costs:?}");
     for _ in 0..cost::WINDOW {
-        heat.feed(Some(&frame(10)));
-        heat.feed(Some(&frame(12)));
+        heat.feed(&frame(10));
+        heat.feed(&frame(12));
     }
     assert_eq!(heat.costs().iter().find(|c| c.0 == "h").unwrap().1.took, Duration::from_millis(11), "the last frames only");
-    heat.feed(None);
-    assert!(heat.costs().is_empty());
+    let kept = heat.costs();
+    heat.feed(&mr_core::Status::unmade(None, vec![]));
+    assert_eq!(heat.costs(), kept, "a frame that ran nothing measured nothing");
 }
 
 /// The heat map's toggle: off, as by default, the run is not asked to measure and gives no
@@ -358,7 +359,7 @@ fn the_heat_map_asks_the_run_for_times_only_while_on() {
     until_shown(&mut e, SIZE, "times measured", |e| times(e).is_some_and(|t| !t.is_empty()));
     let status = open(&e).session.status().unwrap().clone();
     let mut heat = cost::Heat::default();
-    heat.feed(Some(&status));
+    heat.feed(&status);
     let costs = heat.costs();
     let measured: Duration = status.times.iter().filter_map(|t| t.1).sum();
     let ids: BTreeSet<_> = status.node_times().into_iter().map(|n| n.0).collect();
@@ -471,7 +472,7 @@ fn observing() -> String {
 
 /// The tiles of value `value`, each its rectangle.
 fn tiles(h: &Hand, value: &str) -> Vec<egui::Rect> {
-    h.clipped.iter().filter(|t| t.0.contains(&format!(" · {value} · "))).map(|t| t.2).collect()
+    h.clipped.iter().filter(|t| t.0.contains(&format!(" · {value} shows "))).map(|t| t.2).collect()
 }
 
 /// A value taken out of the View has a pane of its own: its tile is drawn there once and not among

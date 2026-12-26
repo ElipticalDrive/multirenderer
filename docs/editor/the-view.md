@@ -1,7 +1,8 @@
 ## The view
 
 A tile per output that goes to the view and per observed edge shown, of every open program, side
-by side. A tile shows its value scaled to fit, and in its corner: program, output name and type;
+by side. A tile shows its value scaled to fit, and in its corner: program, output name, the port
+it shows (`image shows shade.colour`; of an observed edge, the one it comes from) and type;
 frames per second and the frame time; the program's state when it is not plain `runs` (a failure
 whole, with `↻ restart`); what the output leaves out; the element under the pointer (each field of
 it by name and value). O hides these texts.

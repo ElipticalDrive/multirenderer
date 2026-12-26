@@ -1339,3 +1339,81 @@ fn a_needed_output_an_edge_carries_is_offered() {
     assert_eq!(outputs(&h)[1..], [("hits".to_string(), "prim".to_string(), "hits".to_string())]);
     assert!(!h.texts.iter().any(|t| t.0.starts_with("add output")), "{}", h.text());
 }
+
+/// The source scrolled to its end, by the wheel over the code or over what stands beside it: no
+/// frame draws it further up than where it comes to rest, which would leave a bar under it.
+#[test]
+fn the_source_is_never_drawn_scrolled_past_its_end() {
+    for over in ["the code", "what stands beside it"] {
+        let mut h = Hand::new("spine", "wait compiled\ncollapse right on\ncollapse bottom on");
+        h.size.y = 320.0;
+        h.settle();
+        let text = h.app.editor.shown().unwrap().doc.text();
+        let (code, clip) = h.clipped.iter().find(|t| t.0 == text).map(|t| (t.1, t.2)).expect("the source is shown");
+        let at = pos2(if over == "the code" { clip.center().x } else { clip.right() + 100.0 }, clip.center().y);
+        let mut highest = code.top();
+        h.at(at);
+        for _ in 0..4 {
+            let wheel = Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -4000.0), phase: egui::TouchPhase::Move, modifiers: h.mods };
+            h.frame(vec![wheel]);
+            for _ in 0..40 {
+                // Not drawn at all: scrolled out of sight.
+                highest = highest.min(h.seen(&text).map_or(f32::NEG_INFINITY, |t| t.top()));
+                h.frame(vec![]);
+            }
+        }
+        h.settle();
+        let rest = h.find(&text).top();
+        assert!(rest < code.top() - 100.0, "not scrolled over {over}: {code:?} {rest}");
+        assert!(highest >= rest - 1.0, "over {over} drawn at {highest}, at rest at {rest}");
+    }
+}
+
+/// A tile says beside its output's name the port it shows, of the program that runs. Where an
+/// output's choice is made, a port is shown instead or, at a click beside it, as well (what the
+/// output shows staying), and what it showed before is listed first.
+#[test]
+fn a_tile_says_the_port_it_shows_and_another_is_shown_as_well_or_instead() {
+    let mut h = Hand::own_changed("spine", |t| t, "wait compiled\ncollapse left on");
+    h.size = vec2(2000.0, 900.0);
+    h.settle();
+    let was = h.graph().outputs[0].clone();
+    assert_eq!(was.0, "image");
+    let hits = format!("{}.hits", prim_id());
+    let titles = |h: &Hand, says: &str| h.texts.iter().filter(|t| t.0.contains(says)).count();
+    assert_eq!(titles(&h, &format!(" · image shows {} · ", was.1)), 1, "{:?}", h.texts);
+    let ask = |h: &mut Hand| {
+        h.click(h.named(&Item::Output("image".into())).center());
+        let from = h.graph().outputs.iter().find(|o| o.0 == "image").unwrap().1.to_string();
+        h.press(&format!("shows {from} ⏷"));
+        assert!(matches!(h.asked(), Some(Asked::Pick(Choice::OutputFrom { .. }))), "{:?}", h.asked());
+    };
+    // As well: the output shows what it did, the port a tile of its own.
+    ask(&mut h);
+    h.write(&hits);
+    let row = h.top(&hits).y;
+    let also = h.texts.iter().rfind(|t| t.0 == "👁 as well" && (t.1.center().y - row).abs() < 4.0).expect("offered").1.center();
+    h.click(also);
+    h.settle();
+    assert!(h.asked().is_none());
+    assert_eq!(h.graph().outputs.iter().find(|o| o.0 == "image"), Some(&was));
+    assert_eq!((titles(&h, &format!(" · image shows {} · ", was.1)), titles(&h, &format!(" shows {hits} · "))), (1, 1), "{:?}", h.texts);
+    // Instead: the title of the output says so, once the program runs so.
+    ask(&mut h);
+    h.write(&hits);
+    h.press(&hits);
+    assert_eq!(h.graph().outputs.iter().find(|o| o.0 == "image").unwrap().1.to_string(), hits);
+    h.run("save");
+    while titles(&h, &format!(" · image shows {hits} · ")) == 0 {
+        h.frame(vec![]);
+    }
+    h.settle();
+    // What it showed before leads the list, and a click brings it back.
+    ask(&mut h);
+    let header = h.top("shown before");
+    let first = h.texts.iter().any(|t| t.0 == was.1.to_string() && t.1.center().y > header.y && t.1.center().y < header.y + 30.0 && (t.1.left() - header.x).abs() < 100.0);
+    assert!(first, "{header:?} {:?}", h.texts);
+    h.write(&was.1.to_string());
+    h.key(Key::Enter);
+    assert_eq!(h.graph().outputs.iter().find(|o| o.0 == "image"), Some(&was));
+}

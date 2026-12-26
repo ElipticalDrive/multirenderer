@@ -1682,6 +1682,15 @@ impl Document {
         !self.redo.is_empty()
     }
 
+    /// What the output node `name` showed before what it shows now, by the edits that can be taken
+    /// back.
+    pub fn showed(&self, name: &str) -> Option<&End> {
+        let of = |g: &'_ BuiltStructure| g.outputs.iter().position(|o| o.0 == name);
+        let now = &self.shown.outputs[of(&self.shown)?].1;
+        let before = self.undo.iter().rev().filter_map(|s| Some(&s.content.graph.outputs[of(&s.content.graph)?].1));
+        before.into_iter().find(|end| *end != now)
+    }
+
     /// Takes the last edit back; false: there is none.
     pub fn undo(&mut self) -> bool {
         let Some(to) = self.undo.pop() else { return false };

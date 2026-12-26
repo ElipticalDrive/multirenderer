@@ -12,6 +12,10 @@ than its room is cut: a click on the name selects the node and opens it in full.
 its placement, each port with its edges and its knobs as rows stand under the name.
 
 - *The component*, and in full the unit, the API and the devices: a click opens the picker.
+- *What an output shows* (`shows shade.colour ⏷`): the picker lists every port, first the one shown
+  before the last change (`shown before`). A click on a port shows it instead of what the output
+  shows; `👁 as well`, at the right of its row, shows it in a tile of its own as `👁` at an edge does,
+  and the output stays as it is.
 - *What it reads and who reads it*: a click goes to the line making that, and selects it.
 - *An edge*, at a port: `👁` observes it and shows it in the view (`not 👁` where its value has no
   stored form, the tip says so), `👁 NAME` ends that, `…` is its menu (timing, fusion, knobs,
@@ -42,7 +46,8 @@ Run once, it says nothing.
 **What it costs.** While `🔥 cost` over the text is on, the run measures the wall time of each
 function a frame runs (the option `time functions`, off by default), and each node says its
 milliseconds and its share of the frame's measured time; a node of several functions says their
-sum. The times are averaged over the last 8 frames measured. A node run on a device says
+sum. The times are averaged over the last 8 frames measured; a
+frame that ran nothing measured nothing, and the times stand. A node run on a device says
 `not measured`: its time is not known, never shown as cheap.
 
 **The Cost pane** (🔥 Cost, `show cost`) is the same measuring as a table. Shown, it turns the

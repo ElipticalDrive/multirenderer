@@ -1125,6 +1125,27 @@ fn many_made_by_one_line_are_a_group_opened_by_a_click() {
     assert_eq!(cells(&h), [""; 0]);
 }
 
+/// The time beside a line stands from the first frame measured on, however rarely the window looks
+/// and whatever ran since: between two looks the program goes on, and a frame that ran nothing
+/// takes no time measured away.
+#[test]
+fn a_time_beside_a_line_stands_however_rarely_it_is_looked_at() {
+    let (mut h, made) = looped(3, "dark.view(view);");
+    h.press("🔥 cost");
+    h.settle();
+    for look in 0..6 {
+        let value = Some(if look % 2 == 0 { 0.25 } else { 0.125 });
+        h.app.editor.push(Command::Edit(Which::Shown, Edit::SetKnob { id: "dark_0".into(), knob: "strength".into(), value }));
+        h.frame(vec![]);
+        // Longer than the program is asked what it ran: a frame of nothing new is told of too.
+        std::thread::sleep(Duration::from_millis(700));
+        h.frame(vec![]);
+        let at = h.beside(made, "3 ×").center().y;
+        let time = h.texts.iter().filter(|t| (t.1.center().y - at).abs() < 2.0).find_map(|t| ms(&t.0));
+        assert!(time.is_some(), "no time beside at look {look}: {:?}", h.texts);
+    }
+}
+
 /// The vignettes that stand beside the lines each by itself (its name, its component after it), as
 /// read: rows from the top, each from the left.
 fn cells(h: &Hand) -> Vec<String> {

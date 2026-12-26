@@ -1130,7 +1130,7 @@ fn programs_are_built_anew_from_nothing() {
 fn the_picker_filters_and_lists_what_fits_first() {
     let library = Described::new(&mr_parts::library());
     let g = structure("spine");
-    let offer = Offer { library: &library, graph: &g, recent: &[], around: &Around::default(), asked: None, typed: "", heads: &Default::default(), open: &[] };
+    let offer = Offer { library: &library, graph: &g, recent: &[], around: &Around::default(), asked: None, typed: "", heads: &Default::default(), open: &[], doc: None };
     let entries = |choice: &Choice| choose::groups(&offer, choice).into_iter().flat_map(|g| g.entries).collect::<Vec<_>>();
     // Every component once, under its node type.
     let all = entries(&Choice::Node { bound: None });
@@ -2479,10 +2479,10 @@ fn the_open_picker_says_what_each_program_is_made_of() {
     let recent = [bare.clone()];
     let g = structure("spine");
     let none = Default::default();
-    let unread = Offer { library: &library, graph: &g, recent: &recent, around: &Around::default(), asked: None, typed: "", heads: &none, open: &[] };
+    let unread = Offer { library: &library, graph: &g, recent: &recent, around: &Around::default(), asked: None, typed: "", heads: &none, open: &[], doc: None };
     let listed = choose::listed(&unread, &Choice::File { beside: false });
     let heads: choose::Heads = listed.into_iter().map(|p| (p.clone(), choose::head(&p))).collect();
-    let offer = Offer { library: &library, graph: &g, recent: &recent, around: &Around::default(), asked: None, typed: "", heads: &heads, open: &[] };
+    let offer = Offer { library: &library, graph: &g, recent: &recent, around: &Around::default(), asked: None, typed: "", heads: &heads, open: &[], doc: None };
     let groups = choose::groups(&offer, &Choice::File { beside: false });
     let entries: Vec<&choose::Entry> = groups.iter().flat_map(|g| &g.entries).filter(|e| e.key != "New").collect();
     let graphs = mr_editor::graphs::set().graphs();
@@ -2523,7 +2523,7 @@ fn the_open_picker_says_what_each_program_is_made_of() {
 fn open_picker(library: &Described, g: &BuiltStructure) -> (choose::Heads, Vec<choose::Group>) {
     let none = Default::default();
     let choice = Choice::File { beside: false };
-    let unread = Offer { library, graph: g, recent: &[], around: &Around::default(), asked: None, typed: "", heads: &none, open: &[] };
+    let unread = Offer { library, graph: g, recent: &[], around: &Around::default(), asked: None, typed: "", heads: &none, open: &[], doc: None };
     let heads: choose::Heads = choose::listed(&unread, &choice).into_iter().map(|p| (p.clone(), choose::head(&p))).collect();
     let groups = choose::groups(&Offer { heads: &heads, ..unread }, &choice);
     (heads, groups)

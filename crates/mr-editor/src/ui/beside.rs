@@ -21,7 +21,7 @@ use crate::{
     describe::{self, NodeAbout, PortAbout},
     doc::{EdgeId, Edit, Item, Made},
     editor::{Editor, Open},
-    cost::{self, Heat, NodeCost},
+    cost::{self, NodeCost},
     explain::{self, BUILDING, FOLDED, INFORMATION, Key, OBSERVED, OPEN, OPENED, Pointed, READERS, READS, ROUNDS, UNCHANGED, WARNING, look},
     gesture,
     ui::tip::Tip,
@@ -40,7 +40,6 @@ const CELL: f32 = 150.0;
 /// What is kept of one program's column.
 #[derive(Default)]
 pub(super) struct Beside {
-    heat: Heat,
     /// How tall each entry was drawn last, in a row or in full.
     tall: HashMap<(String, bool), f32>,
     /// The several of one call (named by the first) folded or opened by the user: whether open.
@@ -408,8 +407,8 @@ impl Beside {
         did
     }
 
-    fn seen<'a>(&mut self, editor: &'a Editor, open: &'a Open, ui: &Ui) -> Seen<'a> {
-        let (ran, costs) = cost::run(open, &mut self.heat);
+    fn seen<'a>(&self, editor: &'a Editor, open: &'a Open, ui: &Ui) -> Seen<'a> {
+        let (ran, costs) = cost::run(open);
         Seen { editor, open, ran, costs, size: egui::TextStyle::Monospace.resolve(ui.style()).size * 0.95, whole: whole(&open.selected).map(Made::Item) }
     }
 

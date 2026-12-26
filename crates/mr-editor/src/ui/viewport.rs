@@ -355,6 +355,9 @@ impl Ui {
             None => tile.name.clone(),
         };
         if let Of::Value(_, ty) = &tile.of {
+            if let Some(port) = tile.value().and_then(|name| session.port(name)) {
+                line += &format!(" shows {port}");
+            }
             line += &format!(" · {ty}");
             if let Some((fps, seconds)) = session.speed() {
                 line += &format!("   {fps:.0} fps  {:.2} ms", seconds * 1e3);

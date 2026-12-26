@@ -14,7 +14,7 @@ use crate::{
     boundary::{self, Around, Change},
     command::{Command, Which},
     describe::{About, Described, PortAbout},
-    doc::{Content, EdgeId, Edit, Item},
+    doc::{Content, Document, EdgeId, Edit, Item},
     editor::same_file,
     gesture::{self, Loose},
     graphs::{self, MadeOf},
@@ -71,6 +71,8 @@ pub struct Entry {
     pub now: bool,
     /// Why it cannot fit.
     pub no: Option<String>,
+    /// The key by which it is had as well as what there is now, which stays, where it can be.
+    pub also: Option<String>,
     /// Whether the end of its text says most (a path's does): where the text is cut, its
     /// beginning gives way.
     pub tail: bool,
@@ -230,6 +232,8 @@ pub struct Offer<'a> {
     pub heads: &'a Heads,
     /// The open programs.
     pub open: &'a [crate::editor::Open],
+    /// The document the structure is of, for what it was before.
+    pub doc: Option<&'a Document>,
 }
 
 /// What was read of each program, or why it does not read.
@@ -540,16 +544,18 @@ pub fn components(library: &Described, now: Option<&str>, no: &dyn Fn(&About) ->
     out
 }
 
-/// Every output of the program, by node.
-fn outputs(o: &Offer, now: Option<&End>) -> Vec<Group> {
+/// Before the key of what is shown as well as what an output shows.
+const ALSO: &str = "also ";
+
+/// Every output of the program, by node; of the output `of`, first what it showed before, each but
+/// the one it shows to be shown instead or as well.
+fn outputs(o: &Offer, of: Option<&str>) -> Vec<Group> {
+    let now = of.and_then(|name| o.graph.outputs.iter().find(|p| p.0 == name)).map(|p| &p.1);
     let mut out = vec![];
-    let entry = |end: End, name: &str, ty: &str| Entry {
-        key: end.to_string(),
-        text: name.into(),
-        doc: ty.into(),
-        now: now == Some(&end),
-        no: gesture::handed_out(o.library, o.graph, &end).err(),
-        ..Entry::default()
+    let entry = |end: End, name: &str, ty: &str| {
+        let no = gesture::handed_out(o.library, o.graph, &end).err();
+        let also = (of.is_some() && no.is_none() && now != Some(&end)).then(|| format!("{ALSO}{end}"));
+        Entry { key: end.to_string(), text: name.into(), doc: ty.into(), now: now == Some(&end), no, also, ..Entry::default() }
     };
     for n in &o.graph.nodes {
         let about = o.library.node(o.graph, n);
@@ -560,6 +566,10 @@ fn outputs(o: &Offer, now: Option<&End>) -> Vec<Group> {
     let end = |name: &String| End { node: name.clone(), port: mr_core::structure::INPUT_PORT.into() };
     let inputs = o.graph.inputs.iter().map(|i| entry(end(&i.name), &i.name, &i.ty)).collect();
     out.push(Group { name: "inputs".into(), doc: "the values given to the program".into(), entries: inputs });
+    if let Some(before) = of.and_then(|name| o.doc?.showed(name)) {
+        let entries: Vec<Entry> = out.iter().flat_map(|g| &g.entries).filter(|e| e.key == before.to_string()).cloned().collect();
+        out.insert(0, Group { name: "shown before".into(), doc: "what it showed until it was last changed".into(), entries });
+    }
     out
 }
 
@@ -661,7 +671,7 @@ pub fn groups(o: &Offer, choice: &Choice) -> Vec<Group> {
             one("stored types", "what an input node may carry", o.library.stored_types().into_iter().map(entry).collect())
         }
         Choice::Output => outputs(o, None),
-        Choice::OutputFrom { name } => outputs(o, o.graph.outputs.iter().find(|p| p.0 == *name).map(|p| &p.1)),
+        Choice::OutputFrom { name } => outputs(o, Some(name)),
         Choice::Unit { id } => {
             let Some(n) = node(o.graph, id) else { return vec![] };
             let about = o.library.of_node(o.graph, n);
@@ -868,14 +878,16 @@ pub fn toggled<T: Clone + PartialEq>(list: &[T], x: &T) -> Vec<T> {
 /// What picking `key` makes.
 pub fn pick(o: &Offer, choice: &Choice, key: &str) -> Result<Picked, String> {
     // The palette's arguments are any words: the command made of them says what is wrong.
-    if !matches!(choice, Choice::Palette { .. }) && !groups(o, choice).iter().any(|g| g.entries.iter().any(|e| e.key == key)) {
+    if !matches!(choice, Choice::Palette { .. }) && !groups(o, choice).iter().any(|g| g.entries.iter().any(|e| e.key == key || e.also.as_deref() == Some(key))) {
         return Err(format!("the picker has no `{key}`"));
     }
     let name = (key != NONE).then(|| key.to_string());
     let edit = |e| Command::Edit(Which::Shown, e);
     let around = |c| Command::Around(Which::Shown, c);
     let added = |item: Item, e| vec![edit(e), Command::Pick { items: vec![item], add: false }];
+    let also = key.strip_prefix(ALSO);
     let end = || {
+        let key = also.unwrap_or(key);
         let (node, port) = key.split_once('.').unwrap_or((key, mr_core::structure::INPUT_PORT));
         End { node: node.into(), port: port.into() }
     };
@@ -909,6 +921,7 @@ pub fn pick(o: &Offer, choice: &Choice, key: &str) -> Result<Picked, String> {
             let name = gesture::new_output(o.graph, &end());
             added(Item::Output(name.clone()), Edit::AddOutput { name, from: end() })
         }
+        Choice::OutputFrom { .. } if also.is_some() => vec![Command::SeePort(end())],
         Choice::OutputFrom { name } => vec![edit(Edit::SetOutputFrom { name: name.clone(), from: end() })],
         Choice::Unit { id } => vec![edit(Edit::SetUnit { id: id.clone(), unit: name })],
         Choice::Api { id } => vec![edit(Edit::SetApi { id: id.clone(), api: name })],

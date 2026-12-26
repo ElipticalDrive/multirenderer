@@ -133,7 +133,7 @@ impl NodeCost {
     }
 }
 
-/// The time per node of the last [`WINDOW`] frames measured, fed the status once a frame.
+/// The time per node of the last [`WINDOW`] frames measured, fed each status its program tells.
 #[derive(Clone, Debug, Default)]
 pub struct Heat {
     /// The times last fed: a status seen again is not another frame.
@@ -143,15 +143,12 @@ pub struct Heat {
 }
 
 impl Heat {
-    /// Keeps the frame `status` says of, if it measured one not kept yet; with no times (the
-    /// run measures none), forgets them all.
-    pub fn feed(&mut self, status: Option<&Status>) {
-        let times = status.map_or(&[][..], |s| &s.times[..]);
-        if times.is_empty() {
-            *self = Heat::default();
-        } else if times != self.last {
-            self.last = times.to_vec();
-            self.frames.push_back(status.expect("times").node_times());
+    /// Keeps the frame `status` says of, if it measured one not kept yet: one that ran nothing
+    /// measured nothing, and those kept stay.
+    pub fn feed(&mut self, status: &Status) {
+        if !status.times.is_empty() && status.times != self.last {
+            self.last.clone_from(&status.times);
+            self.frames.push_back(status.node_times());
             if self.frames.len() > WINDOW {
                 self.frames.pop_front();
             }
@@ -185,14 +182,14 @@ impl Heat {
 /// Per node, what the last frame ran of it and what it cost.
 pub type Ran = (Vec<(String, usize)>, Vec<(String, NodeCost)>);
 
-/// What the last frame ran of each node of `open` and what each cost ([`ran`], [`Heat::costs`]),
-/// `heat` fed what its running program reports where its functions are timed.
-pub(crate) fn run(open: &Open, heat: &mut Heat) -> Ran {
+/// What the last frame ran of each node of `open` and, where its functions are timed, what each
+/// cost ([`ran`], [`Heat::costs`]).
+pub(crate) fn run(open: &Open) -> Ran {
     // Of a program that does not compile nothing ran: what runs is another.
     let status = open.session.status().filter(|_| open.session.reasons().is_empty());
     let ran = status.map_or(vec![], |s| ran(open.doc.graph(), s));
-    heat.feed(status.filter(|_| open.around.options.time_functions));
-    (ran, heat.costs())
+    let timed = status.is_some() && open.around.options.time_functions;
+    (ran, open.session.heat().filter(|_| timed).map_or(vec![], Heat::costs))
 }
 
 /// Per node of `graph` the program places, what the last frame ran of it: the most times one

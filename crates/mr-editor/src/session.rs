@@ -46,7 +46,7 @@ use std::{
 };
 
 use mr_core::of_system::OF_SYSTEM;
-use mr_core::{Failure, BuiltStructure, Invalid, Isolated, Knob, Library, Options, Program, Renderer, Shot, Status, SwapCheck, Worker, compile::{Format, Output, said}, features::Supported, requested::Judgement, worker::Reported, structure::{InputSpec, NodeSpec, Settings}};
+use mr_core::{Failure, BuiltStructure, Invalid, Isolated, Knob, Library, Options, Program, Renderer, Shot, Status, SwapCheck, Worker, compile::{Format, Output, said}, features::Supported, requested::Judgement, worker::Reported, structure::{EdgeSpec, End, InputSpec, NodeSpec, Settings}};
 use mr_parts::{
     chain::{Effect, appended},
     flown::Pose,
@@ -56,6 +56,7 @@ use mr_parts::{
 };
 
 use crate::{
+    cost::Heat,
     doc::EdgeId,
     boundary::{self, Around, Boundary, Values},
     describe,
@@ -227,6 +228,9 @@ struct Got {
     building: bool,
     status: Option<Arc<Status>>,
     cost: Option<Arc<Cost>>,
+    /// The times of the last frames measured: each status told is fed to it here, as the window
+    /// may look at the newest alone.
+    heat: Heat,
     /// An output asked for is not computed yet, its program being compiled; and the count of
     /// frames with the one that last ended such a wait.
     awaited: bool,
@@ -510,6 +514,7 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: 
                     got.answered = got.frames;
                 }
                 got.failure = got.failure.take().or(status.failure.clone());
+                got.heat.feed(&status);
                 got.status = Some(status);
             }
             Some(Err(f)) => got.failure = got.failure.take().or(Some(f)),
@@ -604,6 +609,8 @@ struct Run {
     status: Option<Arc<Status>>,
     /// With times measured, what the last frame measured cost.
     cost: Option<Arc<Cost>>,
+    /// What each node cost of the last frames measured.
+    heat: Heat,
     /// When each of the last frames was given, and what it took.
     times: VecDeque<(Instant, f64)>,
     told: Told,
@@ -687,6 +694,7 @@ impl Run {
             building: false,
             status: None,
             cost: None,
+            heat: Heat::default(),
             times: VecDeque::new(),
             told: Told::default(),
         }
@@ -715,7 +723,7 @@ impl Run {
         self.of = of;
         let take = hand.then_some((self.count, chained));
         self.tell(|s| {
-            s.knobs.extend(knobs);
+            set_later(&mut s.knobs, knobs);
             s.chain = nodes;
             s.take = take.or(s.take.take());
         });
@@ -753,6 +761,9 @@ impl Run {
         self.frames = got.frames;
         self.failure.clone_from(&got.failure);
         self.building = got.building;
+        if self.status.as_ref().map(Arc::as_ptr) != got.status.as_ref().map(Arc::as_ptr) {
+            self.heat.clone_from(&got.heat);
+        }
         self.status.clone_from(&got.status);
         if !self.around.options.time_functions {
             got.cost = None;
@@ -1155,6 +1166,16 @@ fn features_of(g: &BuiltStructure, lib: &Library) -> Vec<(String, &'static str, 
     g.inputs.iter().flat_map(of).collect()
 }
 
+/// `more` to be set after `waiting`, before the next frame: a knob set again takes the place of its
+/// value not set yet, which no frame would show. Kept, those of a knob changed faster than they are
+/// set would be ever more, and the next frame never come.
+fn set_later(waiting: &mut Vec<Knob>, more: Vec<Knob>) {
+    for knob in more {
+        waiting.retain(|w| (&w.0, &w.1) != (&knob.0, &knob.1));
+        waiting.push(knob);
+    }
+}
+
 /// The nodes and input nodes `g` and `as_in` both have are set in `g` as in `as_in`.
 fn set_as(g: &mut BuiltStructure, as_in: &BuiltStructure) {
     let fields: Vec<_> = both_inputs(g, as_in).map(|(_, j)| (j.name.clone(), j.fields.clone())).collect();
@@ -1555,7 +1576,7 @@ impl Session {
             (Some(knobs), Some(run)) if self.reasons.is_empty() || self.hosted.is_some() => match self.unhanded {
                 true => {
                     run.of = self.runs.clone();
-                    run.tell(|s| s.knobs.extend(knobs));
+                    run.tell(|s| set_later(&mut s.knobs, knobs));
                 }
                 false => {
                     let lib = run.rebuilt.as_ref().map_or(&self.lib, |r| &r.lib).clone();
@@ -1882,6 +1903,21 @@ impl Session {
         self.current.as_ref()?.cost.as_deref()
     }
 
+    /// The times of the last frames its program measured (none where it measures none).
+    pub(crate) fn heat(&self) -> Option<&Heat> {
+        self.current.as_ref().map(|r| &r.heat)
+    }
+
+    /// The port whose value the program shown gives under `name`: an output's, or that of an edge
+    /// observed.
+    pub fn port(&self, name: &str) -> Option<&End> {
+        let run = self.current.as_ref()?;
+        let output = run.runs.outputs.iter().find(|o| o.0 == name).map(|o| &o.1);
+        let edge = self.observed().iter().find(|o| o.0 == name).map(|o| o.1.as_str());
+        let observed = |e: &&EdgeSpec| e.observe.as_deref() == Some(name) || edge.is_some_and(|id| EdgeId::of(e).to_string() == id);
+        output.or_else(|| run.runs.edges.iter().find(observed).map(|e| &e.from))
+    }
+
     /// What it says it observes: the name, and the edge of its structure ([`Status::observed`]).
     pub fn observed(&self) -> &[(String, String)] {
         self.status().map_or(&[], |s| &s.observed)
@@ -1916,5 +1952,22 @@ impl Drop for Session {
         if let Some(h) = self.hosted.take() {
             self.leaving.leave(h);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// However often a knob is changed before a frame, the frame sets it once, to its last value;
+    /// each other knob keeps its own.
+    #[test]
+    fn a_knob_changed_again_before_a_frame_is_set_once() {
+        let knob = |node: &str, name: &str, v: f64| (node.to_string(), name.to_string(), v);
+        let mut waiting = vec![knob("a", "size", 1.0), knob("b", "size", 2.0)];
+        for k in 0..1000 {
+            set_later(&mut waiting, vec![knob("a", "size", k.into()), knob("a", "reach", 3.0)]);
+        }
+        assert_eq!(waiting, [knob("b", "size", 2.0), knob("a", "size", 999.0), knob("a", "reach", 3.0)]);
     }
 }

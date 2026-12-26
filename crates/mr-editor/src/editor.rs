@@ -868,7 +868,7 @@ impl Editor {
         static EMPTY: std::sync::LazyLock<(mr_core::BuiltStructure, Around)> = std::sync::LazyLock::new(Default::default);
         let (graph, around) = self.shown().map_or((&EMPTY.0, &EMPTY.1), |o| (o.doc.graph(), &o.around));
         let asked = self.shown().map(|o| &o.asks.asked);
-        Offer { library: &self.library, graph, recent: &self.recent, around, asked, typed, heads: &self.heads, open: &self.graphs }
+        Offer { library: &self.library, graph, recent: &self.recent, around, asked, typed, heads: &self.heads, open: &self.graphs, doc: self.shown().map(|o| &o.doc) }
     }
 
     /// What a picker lists, `typed` in its filter: [`choose::groups`], the palette's commands

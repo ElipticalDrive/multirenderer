@@ -357,7 +357,17 @@ impl Picker {
                         }
                         Row::Branch(..) => {}
                         Row::Entry(k, depth, e) => {
-                            entry(ui, e, rect.with_min_x(rect.min.x + *depth as f32 * INDENT), *k == self.at, response.hovered());
+                            let mut rect = rect.with_min_x(rect.min.x + *depth as f32 * INDENT);
+                            // At its right end, over the entry: had as well.
+                            if let Some(key) = &e.also {
+                                let button = egui::Button::new(RichText::new(AS_WELL).size(11.0 * super::text_scale(ui))).small();
+                                let place = rect.with_min_x(rect.max.x - as_well(ui));
+                                rect.max.x = place.min.x;
+                                if ui.place(place, button).tip("shown in the view beside what the output shows, which stays; a click on the entry shows it instead").clicked() {
+                                    picked = Some(key.clone());
+                                }
+                            }
+                            entry(ui, e, rect, *k == self.at, response.hovered());
                             // In a window a click keys it and a double click picks it; else a click picks it.
                             if response.double_clicked() || response.clicked() && !self.windowed {
                                 picked = Some(e.key.clone());
@@ -524,6 +534,14 @@ const MARGIN: f32 = 16.0;
 /// Room left for what an entry says of itself, where it says something.
 const SAID: f32 = 140.0;
 
+/// The button of an entry that can be had as well as what there is.
+const AS_WELL: &str = concat!(glyph!(observed), " as well");
+
+/// The room that button has.
+fn as_well(ui: &Ui) -> f32 {
+    80.0 * super::text_scale(ui)
+}
+
 /// The width an entry is drawn whole in: its name and marks, some of what it says.
 fn wanted(ui: &Ui, e: &Entry) -> f32 {
     let s = super::text_scale(ui);
@@ -531,6 +549,7 @@ fn wanted(ui: &Ui, e: &Entry) -> f32 {
     let marks: f32 = e.marks.iter().map(|m| wide(m, 11.0) + 13.0).sum();
     let said = if e.no.is_some() || !e.doc.is_empty() { SAID } else { 0.0 };
     let said = said + if e.picture.is_some() { PICTURED * s * WIDE + 8.0 } else { 0.0 };
+    let said = said + if e.also.is_some() { as_well(ui) } else { 0.0 };
     // As `entry` places them, and the scroll bar.
     24.0 + wide(e.text.lines().next().unwrap_or(""), 13.0) + 8.0 + marks + said + MARGIN
 }
