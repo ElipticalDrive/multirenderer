@@ -609,7 +609,7 @@ fn counted(ty: &str) -> mr_core::Library {
         ("item_words", mr_core::component_maker(|| part(vec![numbers("in")], numbers("out"), Domain::Once, Access::AtAny, one(), |_| Box::new(Words(|v| v.downcast_ref::<Vec<u32>>().expect("numbers").clone()))))),
         ("input_words", mr_core::component_maker(move || {
             let upload = input(&ty).stored.expect("a stored form").upload;
-            part(vec![input(&ty)], numbers("out"), Domain::Once, Access::AtAny, one(), move |_| Box::new(Words(upload)))
+            part(vec![input(&ty)], numbers("out"), Domain::Once, Access::AtAny, one(), move |_| Box::new(Words(upload))).passive()
         })),
     ]);
     lib

@@ -62,7 +62,7 @@ pub type Is<'s> = crate::nodes::changes_quads::ChangesQuads<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![crate::edges::the_world::port("changes").reads("geometry").asynchronous()],
+        inputs: vec![crate::edges::the_world::port("changes").reads("geometry").passive().asynchronous()],
         outputs: vec![quads::port("quads")],
         functions: vec![geometry::from_changes("quads")],
         meta: &[("is", "technique")],

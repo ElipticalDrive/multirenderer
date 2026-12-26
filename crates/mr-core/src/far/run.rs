@@ -587,6 +587,7 @@ fn port_named(port: &Port, name: &End) -> Port {
         carries: vec![],
         reads: vec![],
         gives: vec![],
+        receiver: None,
         ..port.clone()
     }
 }

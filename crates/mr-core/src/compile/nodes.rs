@@ -352,6 +352,12 @@ fn made_of(
         .or_else(|| crate::parts::component(lib, structure, spec))
         .ok_or_else(|| wrong(Why::Unknown, format!("no component `{}` in the library", spec.component)))?;
     check_declaration(&decl, lib).map_err(|e| wrong(Why::Part, format!("component `{}` declares itself wrongly: {e}", spec.component)))?;
+    // As it is declared: the members its ports stand as here state nothing of their own. What the
+    // system places itself hands on what is said, and is no receiver.
+    let listed = if system.is_none() { lib.component(&spec.component) } else { None };
+    if let Some(why) = listed.and_then(|c| crate::model::receiver_misfit(&c)) {
+        return Err(wrong(Why::Part, format!("component `{}`: {why}", spec.component)));
+    }
     let (decl, own, left_out) = crate::features::strip(decl, &structure.without(id));
     let unit = if system.is_some() { Some(&units.host) } else { units.by_name.get(&spec.unit.as_deref()) };
     if unit.is_none() {

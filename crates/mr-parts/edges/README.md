@@ -40,6 +40,10 @@ in a program names one (`.by("NAME")`), and the first stated is the type's defau
 parts `split` and `join` then work on it, as does splitting a node across devices; a type stating
 none is not split.
 
+A type whose receivers say something back over its edges names the type of that (`Port::back`).
+Each component taking it then states on that input how it has its part in it: `.passive()`, or
+`.strategies(&[..])` with the names of its strategies; one stating neither is refused by name.
+
 A type whose values can be written as a raw stream and read back states how: each way a
 `mr_core::Way` (a name, `write`, `read`, its knobs, what it loses, what it makes of missing
 pieces) and one more `Port::streams` in the type's directory, nothing elsewhere. A type with a

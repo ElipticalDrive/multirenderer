@@ -392,7 +392,8 @@ pub(crate) fn component(word: &str, of: &Port, own: &[(&str, Choice)], lib: &Lib
             ..FnDecl::new(function, Domain::Once)
         }],
         ..Component::new(doc, crate::node_maker(move |k| Box::new(Generic { port: held.clone(), knobs: k.clone(), writes })))
-    };
+    }
+    .passive();
     let with: String = own.iter().map(|(name, _)| format!(", {name}")).collect();
     (Some((kept(&format!("{word} of {}{with}", of.ty_name)), c)), wrong)
 }

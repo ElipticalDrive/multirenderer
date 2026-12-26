@@ -149,7 +149,7 @@ pub type Is<'s> = crate::nodes::changes_query::ChangesQuery<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![crate::edges::the_world::port("changes").reads("geometry").asynchronous()],
+        inputs: vec![crate::edges::the_world::port("changes").reads("geometry").passive().asynchronous()],
         outputs: vec![ray_query::port("query").gives(ray_query::ORIENTATION)],
         functions: vec![
             FnDecl {

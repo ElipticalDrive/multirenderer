@@ -226,7 +226,7 @@ pub type Is<'s> = crate::nodes::changes_volume::ChangesVolume<'s>;
 pub fn component() -> Component {
     kept::component::<Mips>(
         "A dense grid of materials under a pyramid of occupancy bits that answers `empty`.",
-        crate::edges::the_world::port("changes").reads("geometry").asynchronous(),
+        crate::edges::the_world::port("changes").reads("geometry").strategies(&[crate::edges::the_world::world_state::ALL]).asynchronous(),
         voxel_volume::port("volume").offers("empty"),
         Update::Once,
         Some(WGSL),

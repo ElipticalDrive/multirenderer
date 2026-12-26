@@ -406,7 +406,7 @@ pub fn component() -> Component {
     // It accepts only worlds spanning less than it holds.
     kept::component::<Tree>(
         "A tree branching 4x4x4 with a 64-bit child mask per node, children packed by popcount.",
-        crate::edges::the_world::port("changes").reads("geometry").asynchronous().within(geometry::NEAR_2_29, &[]),
+        crate::edges::the_world::port("changes").reads("geometry").strategies(&[crate::edges::the_world::world_state::ALL]).asynchronous().within(geometry::NEAR_2_29, &[]),
         voxel_volume::port("volume").offers("empty"),
         Update::Once,
         Some(WGSL),

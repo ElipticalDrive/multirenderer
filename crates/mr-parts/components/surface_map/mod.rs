@@ -88,7 +88,7 @@ pub fn component() -> Component {
         ..FnDecl::new(name, Domain::Open)
     };
     Component {
-        inputs: vec![crate::edges::the_world::port("changes").reads("geometry").asynchronous()],
+        inputs: vec![crate::edges::the_world::port("changes").reads("geometry").passive().asynchronous()],
         outputs: vec![heightfield::port("heightfield"), voxel_volume::port("filled")],
         functions: vec![
             FnDecl {

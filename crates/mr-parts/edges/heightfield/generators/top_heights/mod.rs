@@ -242,7 +242,7 @@ pub fn filled(node: &Node) -> Arc<Surface> {
 pub fn technique() -> Component {
     let kept = kept::component_of::<Surface>(
         "The world's top surface: one solid column per (x, z), lowest to highest cell, of the highest cell's material.",
-        crate::edges::the_world::port("changes").reads("geometry").asynchronous(),
+        crate::edges::the_world::port("changes").reads("geometry").passive().asynchronous(),
         vec![heightfield::port("heightfield"), voxel_volume::port("filled")],
         Update::Once,
         vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{heightfield, filled}"))],

@@ -56,6 +56,7 @@ fn pass(k: usize) -> Component {
             mr_core::node_maker(move |_| Box::new(Pass(stored))),
         )
     }
+    .passive()
 }
 
 /// The library with a planted pass-through `pass_K` for each stored type.

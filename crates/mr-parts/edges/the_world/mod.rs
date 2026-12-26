@@ -8,6 +8,7 @@
 pub mod geometry;
 pub mod lighting;
 pub mod materials;
+pub mod world_state;
 
 use mr_core::{Category, Parts, Port, TypePart};
 
@@ -119,7 +120,8 @@ pub fn world<W: Own>(doc: &'static str, settings: &'static [mr_core::KnobDecl]) 
     crate::World { doc, settings: lighting::lights::day::with_day(settings, W::SUN_SIZE), port, feed: feed::<W>, repeats, small: W::SMALL }
 }
 
-/// Beside the world, its textures' levels, which a node makes of its pictures. What its members'
+/// Beside the world, its textures' levels, which a node makes of its pictures, and what the sides of
+/// its edge say to each other ([`world_state`]). What its members'
 /// values use: the sky lighting, lights of a size their extent, lights naming a
 /// texture light textures, pictures textures (fractional coordinates where a face's corners do not
 /// cover its picture once, and transparency where one refines the light let through), a material
@@ -131,7 +133,7 @@ pub fn edge_type() -> crate::EdgeType {
         uses: vec![lighting::sky::uses(), lighting::lights::uses(), materials::pictures::uses(), materials::transmission::uses(), lighting::media::uses()],
         between: vec![geometry::between()],
         observers: vec![materials::observer()],
-        ..crate::EdgeType::of(port).and(materials::levels::output(""))
+        ..crate::EdgeType::of(port).and(materials::levels::output("")).and(world_state::port(""))
     }
 }
 

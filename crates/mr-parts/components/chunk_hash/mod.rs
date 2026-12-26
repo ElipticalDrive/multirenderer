@@ -240,7 +240,7 @@ pub type Is<'s> = crate::nodes::changes_volume::ChangesVolume<'s>;
 pub fn component() -> Component {
     kept::component::<Chunks>(
         "Dense 16x16x16 chunks in a hash map by chunk, empty chunks absent; lookups resume from a cursor.",
-        crate::edges::the_world::port("changes").reads("geometry").asynchronous(),
+        crate::edges::the_world::port("changes").reads("geometry").strategies(&[crate::edges::the_world::world_state::ALL]).asynchronous(),
         voxel_volume::port("volume").offers("empty").offers("cursor"),
         Update::Once,
         Some(WGSL),

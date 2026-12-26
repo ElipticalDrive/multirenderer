@@ -135,7 +135,7 @@ pub type Is<'s> = crate::nodes::changes_volume::ChangesVolume<'s>;
 pub fn component() -> Component {
     kept::component::<Layers>(
         "One hash set of cells per material in use, asked material by material: the worst case for many materials.",
-        crate::edges::the_world::port("changes").reads("geometry").asynchronous(),
+        crate::edges::the_world::port("changes").reads("geometry").strategies(&[crate::edges::the_world::world_state::ALL]).asynchronous(),
         voxel_volume::port("volume"),
         Update::Once,
         Some(WGSL),

@@ -262,7 +262,7 @@ impl Layout for Grid {
 pub fn technique() -> Component {
     let kept = kept::component::<Grid>(
         "A dense box of cells, laid anew around the non-empty ones when a change falls outside it.",
-        crate::edges::the_world::port("changes").reads("geometry").asynchronous(),
+        crate::edges::the_world::port("changes").reads("geometry").strategies(&[crate::edges::the_world::world_state::ALL]).asynchronous(),
         voxel_volume::port("volume").offers("empty").offers("empty_side"),
         Update::PerChange,
         Some(WGSL),

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use mr_core::{Access, BuiltStructure, Category, Component, Domain, DynNode, FnDecl, Io, Library, Options, Out, Port, Program, Read, Stored, Structure, Write};
 
-use crate::edges::the_world::{self, geometry};
+use crate::edges::the_world::{self, geometry, world_state};
 use crate::edges::voxel_volume::{self, VoxelVolume, kept};
 
 /// Materials, one a cell asked: a type of this test's own.
@@ -208,7 +208,7 @@ fn planting<const DROPS: bool>() -> Library {
     let mut lib = asking();
     let is = lib.component(saving(&lib)[0].0).unwrap().is;
     let planted = move || {
-        let changes = the_world::port("changes").reads("geometry").asynchronous();
+        let changes = the_world::port("changes").reads("geometry").strategies(&[world_state::ALL]).asynchronous();
         let c = kept::component::<Planted<DROPS>>("A planted storage.", changes, voxel_volume::port("volume"), kept::Update::Once, None);
         Component { is, code: vec![], ..c }
     };

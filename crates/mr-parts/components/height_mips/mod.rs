@@ -331,7 +331,7 @@ pub type Is<'s> = crate::nodes::changes_surface::ChangesSurface<'s>;
 pub fn component() -> Component {
     kept::component_of::<Mips>(
         "The world's top surface with max-height mipmaps: one solid column per (x, z), and per square of 2^l columns their lowest bottom and highest top, answering whether a box is empty.",
-        crate::edges::the_world::port("changes").reads("geometry").asynchronous(),
+        crate::edges::the_world::port("changes").reads("geometry").passive().asynchronous(),
         vec![heightfield::port("heightfield"), voxel_volume::port("filled").offers("empty")],
         Update::Once,
         vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{heightfield, filled}"))],

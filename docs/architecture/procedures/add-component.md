@@ -17,7 +17,8 @@ copied from a reference.
    thousand made inputs with ties (`use crate::same_bits::{Made, same_bits};`).
 3. Rewrite each marked place and drop its mark: the docs; the facts (cases, regions, knobs, APIs;
    `loss`: `Design` where it is lossy by design, `Rounding` or `RoundingAt` with the largest
-   difference seen; `settles` where it builds its result up over several outputs); the scalar code;
+   difference seen; `settles` where it builds its result up over several outputs; on an input
+   taking the world's changes `.passive()` or `.strategies(..)`); the scalar code;
    the WGSL. `grep -rn 'NEW(NAME)'` finds what is left. How its functions take their arguments:
    [components](../../../crates/mr-parts/components/README.md).
 4. `scripts/check.py component NAME`: all it meets, cheapest first, stopping at the first failure.

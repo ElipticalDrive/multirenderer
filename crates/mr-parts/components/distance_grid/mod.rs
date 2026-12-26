@@ -256,7 +256,7 @@ pub type Is<'s> = crate::nodes::changes_volume::ChangesVolume<'s>;
 pub fn component() -> Component {
     kept::component::<Grid>(
         "A dense grid keeping per empty cell its Chebyshev distance to the nearest non-empty cell.",
-        crate::edges::the_world::port("changes").reads("geometry").asynchronous(),
+        crate::edges::the_world::port("changes").reads("geometry").strategies(&[crate::edges::the_world::world_state::ALL]).asynchronous(),
         voxel_volume::port("volume").offers("empty"),
         Update::Once,
         Some(WGSL),

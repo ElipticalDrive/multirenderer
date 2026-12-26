@@ -10,6 +10,7 @@ use mr_core::{
     Write,
 };
 
+use super::world_state;
 use crate::list;
 
 mod runs;
@@ -184,9 +185,9 @@ impl Element for Change {
 }
 
 /// A port carrying world changes; stored, one `Change` per item, and written as runs of cells too
-/// (`runs`).
+/// (`runs`). What its receivers say back is a [`world_state`].
 pub fn port(name: &'static str) -> Port {
-    list::port::<Change>(name).changes(joined).streams::<runs::Runs>()
+    list::port::<Change>(name).changes(joined).streams::<runs::Runs>().back(world_state::port)
 }
 
 /// Changes made one after another as one: each cell's last change, where the cell first

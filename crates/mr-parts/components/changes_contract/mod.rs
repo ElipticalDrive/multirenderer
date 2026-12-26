@@ -26,7 +26,7 @@ pub type Is<'s> = crate::nodes::changes_breaches::ChangesBreaches<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![crate::edges::the_world::port("changes").reads("geometry")],
+        inputs: vec![crate::edges::the_world::port("changes").reads("geometry").passive()],
         outputs: vec![contract::port("breaches")],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }],

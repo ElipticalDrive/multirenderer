@@ -180,7 +180,8 @@ impl Declared {
     }
 
     /// The component as `lib` can hold it: its ports those of `lib` of the same types (named
-    /// and needed as declared), its nodes refused, for its code runs in the worker only.
+    /// and needed as declared), its nodes refused, for its code runs in the worker only. What it
+    /// reads of a type's parts and says back over its edges its own process has held it to.
     pub fn component(&self, lib: &Library) -> Component {
         let made = lib.made();
         let ports: Vec<&Port> = made.ports().chain(&made.edges).collect();
@@ -188,7 +189,7 @@ impl Declared {
             let like = ports.iter().find(|p| p.ty_name == d.ty).map(|p| (*p).clone());
             let like = like.unwrap_or_else(|| Port { ty_name: d.ty, ..Port::of::<Unknown>(d.name) });
             let (need, asynchronous) = (d.need, d.asynchronous);
-            Port { name: d.name, need, asynchronous, starts_as: d.starts_as, kept_as: d.kept_as, list: d.list, carries: d.carries.clone(), gives: d.gives.clone(), within: vec![], only_with: vec![], reads: vec![], ..like }
+            Port { name: d.name, need, asynchronous, starts_as: d.starts_as, kept_as: d.kept_as, list: d.list, carries: d.carries.clone(), gives: d.gives.clone(), within: vec![], only_with: vec![], reads: vec![], back: None, receiver: None, ..like }
         };
         let name = self.name;
         Component {

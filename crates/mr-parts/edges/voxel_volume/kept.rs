@@ -284,7 +284,7 @@ pub enum Update {
 /// input's changes, by itself where they are a member of the value bound there.
 pub fn held_port(changes: &Port) -> Port {
     let own = changes.standing().unwrap_or_else(|| changes.clone());
-    Port { name: "held", asynchronous: false, within: vec![], reads: vec![], ..own }
+    Port { name: "held", asynchronous: false, within: vec![], reads: vec![], receiver: None, ..own }
 }
 
 /// A storage's component: input `changes` (`changes`, a port of [`Layout::By`]), output

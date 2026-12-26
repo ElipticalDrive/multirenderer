@@ -537,6 +537,7 @@ impl Side {
                 }),
             )
         }
+        .passive()
     }
 }
 
@@ -557,6 +558,7 @@ pub(crate) fn bare(of: &Port, name: &'static str) -> Port {
         towards: None,
         labelled: false,
         kept_as: None,
+        receiver: None,
         ..of.clone()
     }
 }

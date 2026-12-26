@@ -41,7 +41,8 @@ fn library() -> Library {
             ..FnDecl::new("fold", Domain::Once)
         }],
         ..Component::new("Counts the values it folded.", mr_core::node_maker(|_| Box::new(Folds(0))))
-    };
+    }
+    .passive();
     let mut lib = mr_parts::library();
     lib.components_mut().push(("folds", mr_core::component_maker(move || folds.clone())));
     lib.with_code(Code::of(&[("folds", "d")], &[("folds", &["folds"])], &[], &[]))

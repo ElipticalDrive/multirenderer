@@ -205,6 +205,47 @@ fn a_wrong_function_fact_is_refused_when_the_part_is_listed() {
     assert_eq!(refused(reading), ["component `number` declares itself wrongly: `give` reads input 0, which does not exist"]);
 }
 
+/// An input of a type that is answered back states how it has its part in that: one stating
+/// neither is refused by its component and its name where the component is listed, and, with its
+/// kind, where it is a program's own, before anything is compiled; as is one of no such type
+/// stating something, one of no strategy and one of a strategy twice.
+#[test]
+fn a_receiver_stating_neither_is_refused_by_name() {
+    fn asked(name: &'static str) -> Port {
+        Port::of::<f32>(name).category(mr_core::Category::new("wishes", "What is wanted."))
+    }
+    type Stating = fn(Port) -> Port;
+    let refused = |fault: Stating| {
+        let mut c = user(Domain::Once, Out::One, "m::{f}", "t::{at, collect}");
+        c.functions[0].reads = vec![Read::Input { input: 0, how: Access::AtAny }];
+        c.inputs[0] = fault(c.inputs[0].clone().category(mr_core::Category::new("numbers", "A number.")));
+        let lib = Library::new(vec![("user", mr_core::component_maker(move || c.clone()))], vec![("passing", passing)], fusing());
+        let g = Structure::default();
+        g.node("user").named("x");
+        let compiled = mr_core::Program::refused(&g.built().unwrap(), &lib, Default::default());
+        let of_kind = |e: &mr_core::Invalid| (e.why == mr_core::Why::Part).then(|| (e.at.clone(), e.reason.clone()));
+        let compiled: Vec<_> = compiled.iter().filter_map(of_kind).collect();
+        let listed = meta::refused(&lib);
+        assert_eq!(compiled, listed.iter().map(|why| ("x".to_string(), why.clone())).collect::<Vec<_>>());
+        listed
+    };
+    let neither = "component `user`: its input `a` takes numbers, whose receivers say wishes back, and states neither \
+                   that it is a passive reader (`Port::passive`) nor its strategies (`Port::strategies`)";
+    assert_eq!(refused(|p| p.back(asked)), [neither]);
+    let right: [Stating; 3] = [|p| p, |p| p.back(asked).passive(), |p| p.back(asked).strategies(&["all", "near"])];
+    for stated in right {
+        assert_eq!(refused(stated), Vec::<String>::new());
+    }
+    let wrong: [(Stating, &str); 3] = [
+        (|p| p.passive(), "states how it answers back, and nothing is said back over an edge of numbers as it reads it"),
+        (|p| p.back(asked).strategies(&[]), "states that it has strategies, and none of them"),
+        (|p| p.back(asked).strategies(&["all", "all"]), "states the strategy `all` twice"),
+    ];
+    for (fault, why) in wrong {
+        assert_eq!(refused(fault), [format!("component `user`: its input `a` {why}")]);
+    }
+}
+
 /// A known answer expecting nothing of any output, or standing twice, is refused by its name:
 /// either would count as an answer and prove nothing.
 #[test]

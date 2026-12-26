@@ -155,7 +155,7 @@ pub type Is<'s> = crate::nodes::hits_tiles::HitsTiles<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![field::parted::<ray_query::Hits>("hits"), crate::edges::the_world::port("changes").reads("geometry"), camera::port("camera"), camera_data::port("view")],
+        inputs: vec![field::parted::<ray_query::Hits>("hits"), crate::edges::the_world::port("changes").reads("geometry").passive(), camera::port("camera"), camera_data::port("view")],
         outputs: vec![tiles::port("tiles")],
         knobs: vec![
             KnobDecl { name: "size", default: Some(8.0), doc: "the side of a block, pixels", step: 1.0, ..Default::default() },

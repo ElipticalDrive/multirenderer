@@ -123,6 +123,11 @@ pub struct Port {
     /// join: a part reading it less often than they are made receives every one, in order, none
     /// twice.
     pub changes: Option<ChangesJoin>,
+    /// Where its type is answered back ([`Port::back`](fn@Port::back)): the type of what its
+    /// receivers say, as a port of it of a name.
+    pub back: Option<fn(&'static str) -> Port>,
+    /// For an input of a type answered back: how it has its part in that ([`Receiver`]).
+    pub receiver: Option<Receiver>,
     /// The field of its type's stored form holding which frame a value is of
     /// ([`Port::numbered`](fn@Port::numbered)).
     pub numbered: Option<&'static str>,
@@ -332,6 +337,8 @@ impl Port {
             towards: None,
             labelled: false,
             changes: None,
+            back: None,
+            receiver: None,
             numbered: None,
             generators: &[],
             follows: None,
@@ -575,6 +582,7 @@ impl Port {
             empty: v.empty,
             category: v.category,
             changes: v.changes,
+            back: v.back,
             numbered: v.numbered,
             offers: vec![],
             uses: vec![],

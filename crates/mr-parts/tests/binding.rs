@@ -240,7 +240,8 @@ fn the_core_names_no_image_colour_screen_or_pixel() {
 }
 
 /// What a part never reaches for: files, the environment, the clock and the network. Camera, time
-/// and the world enter through the boundary, and nothing reaches a node by another route.
+/// and the world enter through the boundary, and nothing reaches a node by another route; what a
+/// part wants of the world it says over the world's edge.
 const NOT_IN_A_PART: &[&str] =
     &["std::fs", "std::env", "std::time", "std::net", "SystemTime", "Instant", "wgpu"];
 
@@ -340,7 +341,7 @@ fn reached_in(dir: &Path) -> Vec<String> {
         let text = fs::read_to_string(file).unwrap_or_default();
         let code = without_test_items(&code_of(&text));
         let why = "a part reaches nothing past the boundary (camera, time and the world enter \
-                   through it, and a part requests no loading)";
+                   through it, and what a part wants of the world it says over the world's edge)";
         for (n, paths) in imports_of(&code) {
             for w in NOT_IN_A_PART.iter().filter(|w| w.contains("::")) {
                 if paths.iter().any(|p| p == w || p.starts_with(&format!("{w}::"))) {

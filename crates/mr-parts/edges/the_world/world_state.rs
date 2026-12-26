@@ -1,0 +1,190 @@
+//! What one side of a world's edge says to the other: its maker's state, never a single message.
+//! A head says which value of the edge it was made from, and hints of what its maker takes
+//! cheapest; then come entries, each a box of cells with what is so of it (it is wanted, held,
+//! given, cannot be given). A state is whole, so a newer one of its maker stands in place of all its
+//! older ones, and which it is says its serial. A maker is what writes an edge: where the states of
+//! several are made one, whoever makes it is its maker.
+use std::sync::Arc;
+
+use mr_core::{Category, Field, Number, PartBits, Port, Stored};
+
+/// The strategy wanting all the edge holds: there is nothing to ask for, so nothing is said back.
+pub const ALL: &str = "all";
+
+/// What an edge carrying a state holds: its words, the head's and then each entry's; none where
+/// nothing is stated.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Value(Arc<[u32]>);
+
+/// A state, as its maker says it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct State {
+    /// Which of its maker's values it is, counted by the maker: a later one has a greater number,
+    /// also where the maker's own state began again in between.
+    pub serial: u32,
+    /// The serial of the edge's value its maker had taken in when it made this one; 0: none.
+    pub as_of: u32,
+    /// What its maker takes cheapest.
+    pub hints: Hints,
+    /// What is so of which boxes.
+    pub entries: Vec<Entry>,
+}
+
+/// What the maker of a state knows of itself, in cells and in one unit of cost: taking one cell
+/// alone. Each is optional, 0 where not stated.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Hints {
+    /// The side of the aligned cubes it takes in cheapest.
+    pub unit: u32,
+    /// The cells it has room for yet.
+    pub room: u32,
+    /// The cost of taking in a cell of a whole unit.
+    pub take: f32,
+    /// The cost of giving a cell.
+    pub give: f32,
+    /// The cost of dropping a cell.
+    pub drop: f32,
+}
+
+/// What is so of one box.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Entry {
+    /// Its lowest cell.
+    pub lo: [i32; 3],
+    /// The cell past its highest on each axis; any box, of whatever sides and place.
+    pub hi: [i32; 3],
+    /// Which information about it, as bits of the parts of the type the state is about; 0: all the
+    /// edge holds.
+    pub info: PartBits,
+    /// How much it matters: the higher, the sooner.
+    pub priority: f32,
+    /// What is so of it.
+    pub mark: Mark,
+    /// The serial of the edge's value of which this is so.
+    pub as_of: u32,
+}
+
+/// What is so of a box, by its number in the stored form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// It is to be received.
+    Wanted = 1,
+    /// Its maker holds it.
+    Held = 2,
+    /// It is seen from the view.
+    Seen = 3,
+    /// It was given.
+    Given = 4,
+    /// It cannot be given now, and is to be asked for again.
+    NotNow = 5,
+    /// It cannot be given at all.
+    CannotEver = 6,
+    /// Its maker does not need it any more.
+    LetGo = 7,
+}
+
+impl Mark {
+    /// Every mark.
+    pub const ALL: [Mark; 7] = [Mark::Wanted, Mark::Held, Mark::Seen, Mark::Given, Mark::NotNow, Mark::CannotEver, Mark::LetGo];
+}
+
+/// The words of the head, and of an entry.
+const HEAD: usize = 7;
+const ENTRY: usize = 10;
+
+impl State {
+    /// It as an edge carries it.
+    pub fn value(&self) -> Value {
+        let h = &self.hints;
+        let mut words = vec![self.serial, self.as_of, h.unit, h.room, h.take.to_bits(), h.give.to_bits(), h.drop.to_bits()];
+        for e in &self.entries {
+            words.extend(e.lo.iter().chain(&e.hi).map(|&c| c as u32));
+            words.extend([e.info, e.priority.to_bits(), e.mark as u32, e.as_of]);
+        }
+        Value(words.into())
+    }
+}
+
+impl Value {
+    /// The state it holds; none where nothing is stated, or its words are those of no state.
+    pub fn state(&self) -> Option<State> {
+        let (&[serial, as_of, unit, room, take, give, drop], entries) = self.0.split_first_chunk::<HEAD>()?;
+        let [take, give, drop] = [take, give, drop].map(f32::from_bits);
+        let (entries, []) = entries.as_chunks::<ENTRY>() else { return None };
+        let entry = |&[x, y, z, u, v, w, info, priority, mark, as_of]: &[u32; ENTRY]| {
+            let mark = Mark::ALL.into_iter().find(|m| *m as u32 == mark)?;
+            let [lo, hi] = [[x, y, z], [u, v, w]].map(|c| c.map(|c| c as i32));
+            Some(Entry { lo, hi, info, priority: f32::from_bits(priority), mark, as_of })
+        };
+        let entries = entries.iter().map(entry).collect::<Option<Vec<Entry>>>()?;
+        Some(State { serial, as_of, hints: Hints { unit, room, take, give, drop }, entries })
+    }
+}
+
+/// A port carrying the states of one maker: of those made since a reader's last run it takes the
+/// newest alone.
+pub fn port(name: &'static str) -> Port {
+    const FIELDS: &[Field] = &[Field { name: "word", word: 0, number: Number::U32 }];
+    let up = |v: &mr_core::Value| v.downcast_ref::<Value>().expect("a state").0.to_vec();
+    let down = |words: &[u32], _: Option<mr_core::Value>, _: PartBits| Box::new(Value(words.into())) as mr_core::Value;
+    Port::of::<Value>(name)
+        .category(Category::new("world state", "What one side of a world's edge wants, holds or cannot give, box by box."))
+        .stored(Stored { fields: FIELDS, ..Stored::new(1, up, down) })
+        .changes(newest)
+}
+
+/// States of one maker as one: the one of the greatest serial, of equal ones the last. A value
+/// stating nothing stands in place of none.
+fn newest(values: &[&[u32]], into: &mut Vec<u32>) {
+    let stated = values.iter().filter(|v| !v.is_empty());
+    into.extend(stated.max_by_key(|v| v[0]).copied().unwrap_or_default());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wanting(serial: u32, x: i32) -> State {
+        let entry = |mark| Entry { lo: [x, -7, 0], hi: [x + 3, 4, 1], info: 5, priority: 0.5, mark, as_of: 2 };
+        let hints = Hints { unit: 4, room: 640, take: 0.25, give: 0.0, drop: 1.5 };
+        State { serial, as_of: serial / 2, hints, entries: Mark::ALL.map(entry).to_vec() }
+    }
+
+    fn joined(values: &[&Value]) -> Value {
+        let words: Vec<&[u32]> = values.iter().map(|v| &*v.0).collect();
+        let mut into = vec![];
+        port("").changes.expect("a type of changes")(&words, &mut into);
+        Value(into.into())
+    }
+
+    /// Of any number of one maker's states waiting, in whatever order and however grouped, the
+    /// newest is left whole and nothing of an older one; a value stating nothing takes the place
+    /// of none.
+    #[test]
+    fn the_newest_state_of_a_maker_replaces_its_older_ones() {
+        let (first, second, none) = (wanting(8, 1).value(), wanting(9, -40).value(), Value::default());
+        let third = State { entries: vec![], ..wanting(10, 0) }.value();
+        assert_eq!(joined(&[&first, &second]), second);
+        assert_eq!(joined(&[&second, &first]), second);
+        assert_eq!(joined(&[&first, &second, &third]), third);
+        assert_eq!(joined(&[&joined(&[&first, &third]), &second]), third);
+        assert_eq!(joined(&[&none, &first, &none]), first);
+        assert_eq!(joined(&[&none, &none]), none);
+    }
+
+    /// A state is the same read back from what crosses, every mark and every sign of a coordinate;
+    /// words cut short, or of no mark there is, are none.
+    #[test]
+    fn a_state_crosses_whole() {
+        let state = wanting(3, -5);
+        let stored = port("").stored.unwrap();
+        let words = (stored.upload)(&(Box::new(state.value()) as mr_core::Value));
+        assert_eq!(words.len(), HEAD + ENTRY * state.entries.len());
+        let back = |words: &[u32]| (stored.download)(words, None, 0).downcast_ref::<Value>().unwrap().state();
+        assert_eq!(back(&words), Some(state));
+        assert_eq!((back(&[]), back(&words[..words.len() - 1])), (None, None));
+        let mut other = words;
+        other[HEAD + 8] = 0;
+        assert_eq!(back(&other), None);
+    }
+}

@@ -115,6 +115,7 @@ fn component<C: Conversion>(c: &C, lib: &Library) -> Component {
         functions: vec![function],
         ..Component::new(C::DOC, crate::node_maker(move |_| Box::new(Running(c.clone()))))
     }
+    .passive()
 }
 
 /// A port named `name` of the type of `like`, without what `like` states of its own component:
@@ -132,6 +133,7 @@ fn of_its_type(like: &Port, name: &'static str) -> Port {
         uses: vec![],
         only_with: vec![],
         carries: vec![],
+        receiver: None,
         ..like.clone()
     }
 }
