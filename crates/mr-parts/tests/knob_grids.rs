@@ -15,8 +15,13 @@ use mr_parts::planted::{self, laid};
 use mr_testing::{built, placed};
 
 /// The grid of a node's knobs, and the same turned.
-const GRID: GridSize = GridSize::Knobs(&laid::ACROSS);
-const TURNED: GridSize = GridSize::Knobs(&laid::TURNED);
+// Functions, not constants: on Windows no constant can hold the address of another library's static.
+fn grid() -> GridSize {
+    GridSize::Knobs(&laid::ACROSS)
+}
+fn turned() -> GridSize {
+    GridSize::Knobs(&laid::TURNED)
+}
 
 /// The sizes set one after the other: the first, a larger, a smaller, none, one again.
 const SIZES: [[u32; 2]; 5] = [[9, 3], [20, 10], [2, 5], [0, 3], [9, 3]];
@@ -73,10 +78,10 @@ fn $self.tilt(px: vec2<u32>, extent: vec2<u32>, v: u32) -> u32 {
 /// `tilt` over the grid `over`.
 fn laid_over(over: GridSize) -> Component {
     let functions = vec![
-        FnDecl { writes: vec![out(0, Out::One)], ..FnDecl::new("lay", Domain::Grid(GRID)) },
+        FnDecl { writes: vec![out(0, Out::One)], ..FnDecl::new("lay", Domain::Grid(grid())) },
         FnDecl {
             reads: vec![own(0)],
-            writes: vec![out(1, Out::One), out(2, Out::Scatter(Combine::Unique, TURNED))],
+            writes: vec![out(1, Out::One), out(2, Out::Scatter(Combine::Unique, turned()))],
             ..FnDecl::new("tilt", Domain::Grid(over))
         },
     ];
@@ -105,7 +110,7 @@ fn $self.strew(i: u32, count: u32, area: vec2<u32>, a: u32) {
 ";
 
 fn strewn() -> Component {
-    let writes = vec![out(0, Out::Scatter(Combine::Unique, GRID))];
+    let writes = vec![out(0, Out::Scatter(Combine::Unique, grid()))];
     let f = FnDecl { reads: vec![own(0)], writes, ..FnDecl::new("strew", Domain::Items { input: 0 }) };
     sized(vec![cut("a")], vec![list("v")], vec![f], |_| Box::new(Strewn), ["", STREWN])
 }
@@ -124,7 +129,7 @@ impl DynNode for Whole {
 }
 
 fn whole() -> Component {
-    let f = FnDecl { writes: vec![out(0, Out::Whole(GRID))], ..FnDecl::new("sum", Domain::Once) };
+    let f = FnDecl { writes: vec![out(0, Out::Whole(grid()))], ..FnDecl::new("sum", Domain::Once) };
     sized(vec![], vec![list("v")], vec![f], |_| Box::new(Whole), ["", ""])
 }
 
@@ -147,13 +152,13 @@ fn $self.trail(px: vec2<u32>, extent: vec2<u32>, last: u32) -> u32 {
 ";
 
 fn trail() -> Component {
-    let f = FnDecl { reads: vec![own(0)], writes: vec![out(0, Out::One)], ..FnDecl::new("trail", Domain::Grid(GRID)) };
+    let f = FnDecl { reads: vec![own(0)], writes: vec![out(0, Out::One)], ..FnDecl::new("trail", Domain::Grid(grid())) };
     sized(vec![cut("last")], vec![cut("v")], vec![f], |_| Box::new(Trail), ["", TRAIL])
 }
 
 /// `lay` alone, its value dividing into shares.
 fn plain() -> Component {
-    let f = FnDecl { writes: vec![out(0, Out::One)], ..FnDecl::new("lay", Domain::Grid(GRID)) };
+    let f = FnDecl { writes: vec![out(0, Out::One)], ..FnDecl::new("lay", Domain::Grid(grid())) };
     sized(vec![], vec![cut("v")], vec![f], |k| Box::new(laid::Laid::new(k)), ["", ""])
 }
 
@@ -182,8 +187,8 @@ fn astray() -> Component {
 fn library() -> Library {
     let mut lib = mr_parts::library();
     lib.components_mut().extend([
-        ("laid", mr_core::component_maker(|| laid_over(GRID))),
-        ("laid_turned", mr_core::component_maker(|| laid_over(TURNED))),
+        ("laid", mr_core::component_maker(|| laid_over(grid()))),
+        ("laid_turned", mr_core::component_maker(|| laid_over(turned()))),
         ("strewn", mr_core::component_maker(strewn)),
         ("whole", mr_core::component_maker(whole)),
         ("trail", mr_core::component_maker(trail)),

@@ -210,7 +210,10 @@ fn component(inputs: Vec<Port>, outputs: Vec<Port>, f: FnDecl, new: impl Fn(&mr_
     }
 }
 
-const FRAME: mr_core::GridSize = Extent { input: 0, shape: &planted::FRAME };
+// A function, not a constant: on Windows no constant can hold the address of another library's static.
+fn frame() -> mr_core::GridSize {
+    Extent { input: 0, shape: &planted::FRAME }
+}
 
 /// A function over the frame (stated from input 0) reading input 1 as `how` (none: no input).
 fn over_frame(name: &'static str, how: Option<Access>, out: Out) -> FnDecl {
@@ -218,7 +221,7 @@ fn over_frame(name: &'static str, how: Option<Access>, out: Out) -> FnDecl {
         reads: how.map(|how| Read::Input { input: 1, how }).into_iter().collect(),
         writes: vec![Write::Output { port: 0, how: out }],
         apis: vec![apis().0, apis().1],
-        ..FnDecl::new(name, Domain::Grid(FRAME))
+        ..FnDecl::new(name, Domain::Grid(frame()))
     }
 }
 
