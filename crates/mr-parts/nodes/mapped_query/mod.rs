@@ -1,18 +1,19 @@
 //! A mesh's ray query whose hits hold their place in the world's texture map (the hits' part
 //! `mapped`): of a hit on a triangle the texture its corners name ([`triangles::Coordinates`]) and
-//! their coordinates weighted by the hit's weights, and how far they go per unit of the world where
-//! the mesh's copy hit is placed; any other hit as it is. Placed between a query
+//! their coordinates weighted by the hit's weights, and, asked for apart, how far they go per unit of
+//! the world where the mesh's copy hit is placed, at most (the part `stretch`) or by the ray's way over
+//! the triangle (`steps`); any other hit as it is. Placed between a query
 //! over triangles and what reads it, so a reader of a texture knows neither the mesh nor what was
 //! hit, and any technique meeting triangles goes with it. Without the feature `mesh_textures` the
 //! query as it is.
 //!
 //! Its components share their ports ([`ports`], [`query`]), their function ([`function`]) and how a
 //! hit names its triangle and its copy ([`Mesh::hit`]).
-use crate::edges::{camera_data, instances, ray_query, triangles};
+use crate::edges::{camera_data, instances, ray_query::{self, Mapped, Steps, Stretch}, triangles};
 use crate::featured::MESH_TEXTURES;
 use instances::Instance;
 use triangles::{Coordinates, Cornered, Triangle};
-use mr_core::{Access, Domain, FnDecl, Io, Knobs, MetaField, Out, Port, Read, Write};
+use mr_core::{Access, Domain, FnDecl, Io, Knobs, Members, MetaField, Out, Port, Read, Write};
 
 mr_core::node_type! {
     MappedQuery: "A mesh's ray query whose hits hold their place in the texture map: of a hit on triangle (id - 1) mod n of the mesh of n, the texture its corners name and their coordinates weighted by the hit's weights; any other hit as it is.";
@@ -37,9 +38,16 @@ pub(crate) fn ports() -> Vec<Port> {
     ]
 }
 
-/// The output: the query, its hits holding their place in the texture map too.
+/// The output: the query, its hits holding their place in the texture map too, and how far its
+/// coordinates go.
 pub(crate) fn query() -> Port {
-    ray_query::port("query").carries("inner").gives(ray_query::MAPPED)
+    ray_query::port("query").carries("inner").gives(ray_query::MAPPED).gives(ray_query::STRETCH).gives(ray_query::STEPS)
+}
+
+/// Whether hits holding the parts `none` holds hold any this node gives.
+#[inline]
+pub(crate) fn asked(none: impl Members) -> bool {
+    none.holds::<Mapped>() || none.holds::<Stretch>() || none.holds::<Steps>()
 }
 
 /// The function giving the output, in `apis`.

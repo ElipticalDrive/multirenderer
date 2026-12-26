@@ -13,19 +13,20 @@
 //! is 1 or less, as for a ray of zero width), kept to the texture's last level. Level 0 is read as
 //! without levels. A block's face shows its whole picture across its side of one unit, or where its
 //! corners' coordinates count (fractional) as much of it as they span ([`Shown::texels`]); a hit
-//! stating its own place in the map says how far its coordinates go per unit
-//! ([`crate::spot::InPicture`]). Of columns and rows the more texels count.
+//! stating its own place in the map says how far its coordinates go per unit at most
+//! ([`crate::spot::Spot`]). Of columns and rows the more texels count.
 //!
 //! Where the view lets a read take more than one sample (its knob `anisotropy`, the value of
-//! [`Mipped`]), a block's face seen aslant is read along the long side of the ray's footprint: an
-//! ellipse on the face, as wide as the ray across the way the ray goes over it and longer along that
-//! way by the slope ([`axes`]). Of its two sides, each in texels, `n` is how many times the longer
+//! [`Mipped`]), a surface seen aslant is read along the long side of the ray's footprint: an
+//! ellipse on it, as wide as the ray across the way the ray goes over it and longer along that way by
+//! the slope ([`sides`]; on a block's face [`axes`]). Of its two sides, each in texels, `n` is how many times the longer
 //! holds the shorter, rounded up, at most the knob's ([`samples`]); the mean of `n` samples evenly
-//! along the longer, each of the level a footprint an `n`th of it chooses ([`Levels::along`]; the
-//! rule of `EXT_texture_filter_anisotropic`, with the ray's footprint in place of a pixel's
-//! derivatives). What lies past the face's edge is left out, the samples spread over what is on it
-//! ([`within`]). A place in the map a hit states says how far its coordinates go and not which way,
-//! so it is read by one sample.
+//! along the longer, each of the level a footprint an `n`th of it chooses ([`mean`]; the rule of
+//! `EXT_texture_filter_anisotropic`, with the ray's footprint in place of a pixel's derivatives):
+//! one filter, moving over a block's face ([`Levels::along`]), or, of a hit stating its own place in the
+//! map, over the picture itself, the hit saying how far its coordinates go along the ray's way and
+//! across it ([`Levels::stated_along`]). What lies past the face's edge, or the edge of a picture not
+//! repeated past it, is left out, the samples spread over what is on it ([`within`]).
 //!
 //! Levels exist only with the feature [`MIP_LEVELS`] (read only where textures are): a port
 //! reading them exists only with it, and is optional (unconnected: the nearest texel, as
@@ -41,7 +42,7 @@ use mr_core::{ApiType, Category, ElementPart, Field, Number, Port, Stored, TypeP
 
 use super::pictures::{Picture, Rect, Shown, Textures};
 use crate::cone::Cone;
-use crate::spot::InPicture;
+use crate::spot::Strides;
 
 #[cfg(test)]
 #[path = "levels_tests.rs"]
@@ -162,9 +163,15 @@ pub(crate) fn axes(side: usize, t: f64, dir: [f64; 3], n: [f64; 3], cone: Cone) 
     let [u, v] = crate::side::across(side, dir);
     let len = u.hypot(v);
     let [u, v] = if len > 0.0 { [u / len, v / len] } else { [1.0, 0.0] };
-    let long = footprint64(1.0, t, dir, n, cone);
-    let wide = cone.at(t * (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt());
+    let [long, wide] = sides(t, dir, n, cone);
     [[long * u, long * v], [-wide * v, wide * u]]
+}
+
+/// The two sides of that ellipse in units of the world: along the way the ray goes over the surface,
+/// and across it.
+pub(crate) fn sides(t: f64, dir: [f64; 3], n: [f64; 3], cone: Cone) -> [f64; 2] {
+    let wide = cone.at(t * (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt());
+    [footprint64(1.0, t, dir, n, cone), wide]
 }
 
 /// How many samples a footprint `long` by `short` texels takes, at most `most`: as many as the
@@ -188,6 +195,33 @@ pub(crate) fn within(place: [f64; 2], axis: [f64; 2]) -> [f64; 2] {
     })
 }
 
+/// The mean of the samples, at most `most`, a footprint takes whose two sides are the ways `axes`,
+/// `texels` texels long, about `middle` (see the module): `sample` gives one at a place, of the
+/// footprint given it. `held` to the unit square, what lies past its edges is left out ([`within`]).
+/// Summed in `f64`; `None` where a sample is.
+fn mean(
+    texels: [f64; 2], axes: [[f64; 2]; 2], middle: [f32; 2], held: bool, most: i64,
+    sample: impl Fn([f32; 2], f64) -> Option<Vec3>,
+) -> Option<Vec3> {
+    let longer = usize::from(texels[1] > texels[0]);
+    let n = samples(texels[longer], texels[1 - longer], most);
+    let each = texels[longer] / n as f64;
+    if n == 1 {
+        return sample(middle, each);
+    }
+    let axis = axes[longer];
+    let kept = |x: f64| if held { x.clamp(0.0, 1.0) } else { x };
+    let middle = middle.map(|x| kept(f64::from(x)));
+    let [from, to] = if held { within(middle, axis) } else { [-0.5, 0.5] };
+    let mut sum = [0.0; 3];
+    for i in 0..n {
+        let s = from + (to - from) * (i as f64 + 0.5) / n as f64;
+        let c = sample([0, 1].map(|k| kept(middle[k] + s * axis[k]) as f32), each)?;
+        sum = [0, 1, 2].map(|k| sum[k] + f64::from(c[k]));
+    }
+    Some(sum.map(|c| (c / n as f64) as f32))
+}
+
 /// The level a footprint `f` chooses among `count` levels past the picture: `floor(log2 f)`, 0
 /// where `f` is 1 or less (or not a number), at most `count`.
 pub fn level(f: f64, count: usize) -> usize {
@@ -209,40 +243,42 @@ impl Levels {
     }
 
     /// The colour of `material` on `side` at `place` seen with the footprint of sides `axes`
-    /// ([`axes`]), by at most `most` samples along the longer (see the module): their mean, summed in
-    /// `f64`; `None` where the material has no texture there.
+    /// ([`axes`]), by at most `most` samples along the longer ([`mean`]); `None` where the material has no
+    /// texture there.
     pub(crate) fn along(&self, shown: Shown, material: u16, side: usize, place: [f32; 2], axes: [[f64; 2]; 2], most: i64) -> Option<Vec3> {
         let (f, r) = shown.textures().mapped(material, side)?;
         let (right, down) = shown.steps(f, side, place);
         let gone = |a: [f64; 2], i: usize| f64::from(r.size[i]) * (a[0] * f64::from(right[i]) + a[1] * f64::from(down[i]));
         let texels = axes.map(|a| gone(a, 0).hypot(gone(a, 1)));
-        let longer = usize::from(texels[1] > texels[0]);
-        let n = samples(texels[longer], texels[1 - longer], most);
-        let sample = |at| self.texel(shown, material, side, at, |_| texels[longer] / n as f64);
-        if n == 1 {
-            return sample(place);
-        }
-        let (axis, middle) = (axes[longer], place.map(f64::from));
-        let [from, to] = within(middle, axis);
-        let mut sum = [0.0; 3];
-        for i in 0..n {
-            let s = from + (to - from) * (i as f64 + 0.5) / n as f64;
-            let c = sample([0, 1].map(|k| (middle[k] + s * axis[k]).clamp(0.0, 1.0) as f32))?;
-            sum = [0, 1, 2].map(|k| sum[k] + f64::from(c[k]));
-        }
-        Some(sum.map(|c| (c / n as f64) as f32))
+        mean(texels, axes, place, true, most, |at, f| self.texel(shown, material, side, at, |_| f))
     }
 
-    /// The texel at the place `s` a hit states, seen with the footprint `footprint` as
-    /// [`Levels::texel`]'s is, the coordinates going `s.stretch` per unit of the world: level 0 as
-    /// [`Shown::at`] reads it; `None` where there is no such texture.
-    pub(crate) fn at(&self, shown: Shown, number: u32, s: &InPicture, footprint: impl FnOnce(f64) -> f64) -> Option<Vec3> {
+    /// The texel of texture `number` at the place `at` a hit states, seen with the footprint
+    /// `footprint` as [`Levels::texel`]'s is, the coordinates going `stretch` at most per unit of the
+    /// world; `None` where there is no such texture.
+    pub(crate) fn at(&self, shown: Shown, number: u32, at: [f32; 2], stretch: [f32; 2], footprint: impl FnOnce(f64) -> f64) -> Option<Vec3> {
         let [w, h] = shown.textures().rects.get(number as usize)?.size;
+        let [u, v] = stretch.map(f64::from);
+        self.stated(shown, number, at, footprint((f64::from(w) * u).max(f64::from(h) * v)))
+    }
+
+    /// The colour of texture `number` at the place `at` a hit states, seen with a footprint of the
+    /// sides `sides` ([`sides`]), over which the coordinates go `steps` per unit of the world, by at most
+    /// `most` samples along the longer ([`mean`]); `None` where there is no such texture.
+    pub(crate) fn stated_along(&self, shown: Shown, number: u32, at: [f32; 2], steps: &Strides, [long, wide]: [f64; 2], most: i64) -> Option<Vec3> {
+        let size = shown.textures().rects.get(number as usize)?.size.map(f64::from);
+        let axes = [steps.along.map(|s| long * f64::from(s)), steps.across.map(|s| wide * f64::from(s))];
+        let texels = axes.map(|a| (size[0] * a[0]).hypot(size[1] * a[1]));
+        mean(texels, axes, at, !shown.repeats(), most, |at, f| self.stated(shown, number, at, f))
+    }
+
+    /// The texel of texture `number` at the place `at` a hit states, of the level a footprint of `f`
+    /// texels chooses: level 0 as [`Shown::at`] reads it.
+    fn stated(&self, shown: Shown, number: u32, at: [f32; 2], f: f64) -> Option<Vec3> {
         let levels = self.textures.get(number as usize).map_or(&[][..], Vec::as_slice);
-        let [u, v] = s.stretch.map(f64::from);
-        match level(footprint((f64::from(w) * u).max(f64::from(h) * v)), levels.len()) {
-            0 => shown.at(number, s.at),
-            l => nearest(&levels[l - 1], shown.held(s.at)),
+        match level(f, levels.len()) {
+            0 => shown.at(number, at),
+            l => nearest(&levels[l - 1], shown.held(at)),
         }
     }
 

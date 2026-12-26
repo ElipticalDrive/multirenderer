@@ -200,15 +200,20 @@ fn texel(i: u8) -> [f32; 3] {
 }
 
 /// The -z side of the block of [`sixteen`], or in its place a square of two triangles showing its
-/// picture as it does, `copies` of it where some are given, seen straight on at (4.3, 0.6) from
-/// `far` away with mip levels: the pixel in the middle. `None` where the device does not open here.
+/// picture as it does, `copies` of it where some are given, seen at (4.3, 0.6) from `far` before it
+/// with mip levels: the pixel in the middle. `None` where the device does not open here.
 fn middle(far: f32, mesh: Option<&[f32]>, parts: [&str; 5], gpu: bool) -> Option<[f32; 3]> {
+    aslant([far, 0.0], 1, mesh, parts, gpu)
+}
+
+/// The structure [`aslant`] shows, all but the mesh's own query on the GPU where `gpu`.
+fn square([far, lean]: [f32; 2], most: i32, mesh: Option<&[f32]>, parts: [&str; 5], gpu: bool) -> BuiltStructure {
     let [rays, shader, walk, tris, mapped] = parts;
-    let g = built(|s| {
+    built(|s| {
         let unit = gpu.then(|| s.unit(&["gpu"]));
         let view = s.input("camera data").named("view").field("w", f64::from(SIDE)).field("h", f64::from(SIDE));
-        let view = view.field("x", 4.3).field("y", 0.6).field("z", -f64::from(far)).field("tx", 4.3).field("ty", 0.6).field("tz", 0);
-        let view = view.field("textures", 1).field("mip_levels", 1).field("footprint", 1).field("lighting", 0);
+        let view = view.field("x", 4.3 + f64::from(lean * far)).field("y", 0.6).field("z", -f64::from(far)).field("tx", 4.3).field("ty", 0.6).field("tz", 0);
+        let view = view.field("textures", 1).field("mip_levels", 1).field("footprint", 1).field("lighting", 0).field("anisotropy", most);
         view.field("mesh_textures", i32::from(mesh.is_some()));
         let cells = s.input("world").named("cells");
         let cam = s.node("pinhole_camera").named("cam");
@@ -243,7 +248,12 @@ fn middle(far: f32, mesh: Option<&[f32]>, parts: [&str; 5], gpu: bool) -> Option
         shade.read("levels", lv.out("levels"));
         shade.read("view", view);
         s.output(shade.out("colour")).named("image");
-    });
+    })
+}
+
+/// [`middle`], the eye `lean` to the side for each 1 before it, a read taking at most `most` samples.
+fn aslant(from: [f32; 2], most: i32, mesh: Option<&[f32]>, parts: [&str; 5], gpu: bool) -> Option<[f32; 3]> {
+    let g = square(from, most, mesh, parts, gpu);
     // The side as it is seen from -z: its picture's top left at the block's greatest x and y.
     let corner = |[x, y]: [f32; 2]| ([x, y, 0.0], [5.0 - x, 1.0 - y]);
     let [a, b, c, d] = [[5.0, 1.0], [4.0, 1.0], [4.0, 0.0], [5.0, 0.0]].map(corner);
@@ -277,6 +287,17 @@ fn middle(far: f32, mesh: Option<&[f32]>, parts: [&str; 5], gpu: bool) -> Option
     Some(shown.0[(SIDE / 2 * SIDE + SIDE / 2) as usize])
 }
 
+/// The references, the techniques on the CPU and those on the GPU.
+const WAYS: [([&str; 5], bool); 3] = [
+    (["pixel_rays", "material_shade", "brute_walk", "triangle_walk", "mapped_reference"], false),
+    (["primary", "face_shade", "dda", "triangle_bvh", "mapped_by_weights"], false),
+    (["primary", "face_shade", "dda", "triangle_bvh", "mapped_by_weights"], true),
+];
+
+fn alike(a: [f32; 3], b: [f32; 3]) -> bool {
+    a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5)
+}
+
 /// A square of two triangles in a block's side's place, showing its picture as the side does, shows
 /// at every distance the level the side shows: of its 4 texels across, a pixel covering 2 tan 30 /
 /// 33 of the distance, 0.7 from 5 away (the texel itself), 2.8 from 20, 5.6 from 40 (level 2, the
@@ -285,13 +306,7 @@ fn middle(far: f32, mesh: Option<&[f32]>, parts: [&str; 5], gpu: bool) -> Option
 #[test]
 fn a_mesh_shows_the_level_of_the_texels_it_holds_per_unit() {
     let _keep = mr_core::Keep::new();
-    let ways = [
-        (["pixel_rays", "material_shade", "brute_walk", "triangle_walk", "mapped_reference"], false),
-        (["primary", "face_shade", "dda", "triangle_bvh", "mapped_by_weights"], false),
-        (["primary", "face_shade", "dda", "triangle_bvh", "mapped_by_weights"], true),
-    ];
-    let alike = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5);
-    for (parts, gpu) in ways {
+    for (parts, gpu) in WAYS {
         let name = format!("{} gpu {gpu}", parts[1]);
         let Some(near) = middle(5.0, None, parts, gpu) else {
             eprintln!("{name}: no device, skipped");
@@ -314,5 +329,56 @@ fn a_mesh_shows_the_level_of_the_texels_it_holds_per_unit() {
         let slanted = [1.0, 0.0, 0.0, 0.0, 0.0, 4.0, 0.0, -1.8, 3.0, 0.0, 1.0, -12.9];
         let copy = middle(5.0, Some(&slanted), parts, gpu).expect("opened before");
         assert!(alike(copy, texel(6)), "{name}: the slanted copy shows {copy:?}");
+    }
+}
+
+/// Seen at a grazing angle, 3.75 to the side for each 1 before it, by a ray of the middle pixel from
+/// 7.76 away: 0.27 wide there, so 1.09 texels across its way and 4.2 along it. By one sample that is
+/// level 2, the mean of all; by up to 4 the texels themselves, evenly over what of that way lies on
+/// the picture: from 0.7 - 0.53 to its edge, at 0.28, 0.48, 0.69 and 0.90 of its row 1. Triangles show
+/// it as the block's side does.
+#[test]
+fn a_mesh_at_a_grazing_angle_is_read_along_its_footprint_as_a_side_is() {
+    let _keep = mr_core::Keep::new();
+    let mean = |of: &[u8]| of.iter().map(|i| texel(*i)).fold([0.0; 3], |s, t| [0, 1, 2].map(|c| s[c] + t[c] / of.len() as f32));
+    let (all, row) = (mean(&(0..16).collect::<Vec<_>>()), mean(&[5, 5, 6, 7]));
+    let mut wrong = vec![];
+    for (parts, gpu) in WAYS {
+        for (what, mesh) in [("the block's side", None), ("the triangles", Some(&[][..]))] {
+            for (most, want) in [(1, all), (4, row), (16, row)] {
+                let Some(got) = aslant([2.0, 3.75], most, mesh, parts, gpu) else {
+                    eprintln!("{} gpu {gpu}: no device, skipped", parts[1]);
+                    continue;
+                };
+                if !alike(got, want) {
+                    wrong.push(format!("{} gpu {gpu}, {what} by {most} samples: {got:?}, not {want:?}", parts[1]));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A hit on a mesh carries how far its coordinates go as the read of the texture takes it: by one
+/// sample at most, by more along the ray's way and across it, without mip levels neither. A change of
+/// the knob past 1 leaves stale whoever holds such a hit, a further one the shader alone.
+#[test]
+fn a_hit_on_a_mesh_carries_the_steps_its_read_takes_alone() {
+    for (most, mips, want) in [(1, 1, &["stretch"][..]), (4, 1, &["steps"]), (1, 0, &[]), (4, 0, &[])] {
+        let mut g = square([2.0, 3.75], most, Some(&[]), WAYS[1].0, false);
+        for f in ["mip_levels", "footprint"] {
+            mr_testing::set_field(&mut g, "view", f, Some(f64::from(mips)));
+        }
+        let p = compiled(&g).unwrap_or_else(|e| panic!("{e:?}"));
+        for edge in ["map.query -> prim.query", "prim.hits -> shade.hits"] {
+            let held = &p.edges().iter().find(|e| e.edge == edge).unwrap_or_else(|| panic!("no {edge}")).parts;
+            let held: Vec<_> = held.iter().copied().filter(|x| ["stretch", "steps"].contains(x)).collect();
+            assert_eq!(held, want, "{edge}, {most} samples, mip levels {mips}");
+        }
+        if mips == 1 {
+            let mut stale = p.incomplete("anisotropy", 8.0);
+            stale.sort();
+            assert_eq!(stale, if most == 1 { vec!["map", "prim", "shade"] } else { vec!["shade"] }, "from {most} samples");
+        }
     }
 }

@@ -295,6 +295,31 @@ pub fn stretch(e1: V, e2: V, at: [[f64; 2]; 3]) -> [f64; 2] {
     })
 }
 
+/// How far u and v go per unit of the world along the way a ray of direction `dir` goes over the
+/// triangle of [`stretch`], and across it, in `f64`: a vector `x e1 + y e2` in its plane, over which a
+/// coordinate goes `x d1 + y d2`, has x and y of its products p1 and p2 with the edges by `x = (p1 g22 -
+/// p2 g12) / det`, `y = (p2 g11 - p1 g12) / det`; so also what `dir` is along the plane, its products
+/// the same. Across is e1 x e2 crossed with it; a ray straight on goes along e1. Zero of a triangle of no area.
+pub fn steps(e1: V, e2: V, at: [[f64; 2]; 3], dir: V) -> [[f64; 2]; 2] {
+    let (g11, g12, g22) = (dot(e1, e1), dot(e1, e2), dot(e2, e2));
+    let n = cross(e1, e2);
+    let det = dot(n, n);
+    if det == 0.0 {
+        return [[0.0; 2]; 2];
+    }
+    let parts = |v: V| {
+        let (p1, p2) = (dot(v, e1), dot(v, e2));
+        [(p1 * g22 - p2 * g12) / det, (p2 * g11 - p1 * g12) / det]
+    };
+    let within = |[x, y]: [f64; 2]| [0, 1, 2].map(|k| x * e1[k] + y * e2[k]);
+    let along = within(parts(dir));
+    let way = if along == [0.0; 3] { e1 } else { along };
+    [way, cross(n, way)].map(|v| {
+        let ([x, y], len) = (parts(v), dot(v, v).sqrt());
+        [0, 1].map(|i| (x * (at[1][i] - at[0][i]) + y * (at[2][i] - at[0][i])) / len)
+    })
+}
+
 /// The barycentric weights of the point `p` in the triangle with corners `corners`, in `f64`,
 /// as [`interpolated`] weighs the corners: each corner's the area of the triangle `p` makes with
 /// the other two, signed along the triangle's normal, over the whole triangle's area; a

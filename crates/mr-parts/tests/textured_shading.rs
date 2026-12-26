@@ -353,10 +353,11 @@ fn a_copy_drawn_out_to_a_line_goes_nowhere_per_unit() {
         }
         let out = mr_testing::outputs_at(&mut p, [1, 1]).unwrap_or_else(|e| panic!("{e}"));
         let words = &out.iter().find(|o| o.name == "hits").unwrap().words;
-        // The place in the map is the last part stated, the material after it.
-        let [picture, _, _, u, v, material] = *words.last_chunk().unwrap();
+        // The place in the map and how far its coordinates go, at most and by the ray's way, are the
+        // last parts stated, the material after them.
+        let [picture, _, _, gone @ .., material]: [u32; 10] = *words.last_chunk().unwrap();
         assert_eq!((picture, material), (2, 7), "{name}, gpu {gpu}: the triangle is met, its picture named");
-        assert_eq!([u, v].map(f32::from_bits), [0.0; 2], "{name}, gpu {gpu}");
+        assert_eq!(gone.map(f32::from_bits), [0.0; 6], "{name}, gpu {gpu}");
     }
 }
 

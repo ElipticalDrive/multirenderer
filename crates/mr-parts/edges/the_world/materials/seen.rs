@@ -83,23 +83,28 @@ impl<'a> Seen<'a> {
     /// it has a picture at the place on the side met, the texel the filter in force reads there; of
     /// a hit stating its own place in the map ([`crate::spot::InPicture`]) the texel there, filtered alike.
     /// With levels: the texel of the level the ray's footprint there chooses (the footprint in
-    /// `f64` by its definition, [`levels::footprint64`]; zero width, level 0), or on a block's face
-    /// the mean of the samples along it the view lets the read take ([`Levels::along`]); else the
-    /// nearest texel.
+    /// `f64` by its definition, [`levels::footprint64`]; zero width, level 0), or the mean of the
+    /// samples along it the view lets the read take ([`Levels::along`], [`Levels::stated_along`]);
+    /// else the nearest texel.
     #[inline]
     pub fn surface(&self, at: impl Into<Spot>, list: &[super::Material]) -> Vec3 {
         let s: Spot = at.into();
         let levels = self.levels.filter(|_| s.cone != Cone::POINT);
-        let foot = |texels| levels::footprint64(texels, f64::from(s.t), s.dir.map(f64::from), s.n.map(f64::from), s.cone);
+        let (t, dir, n) = (f64::from(s.t), s.dir.map(f64::from), s.n.map(f64::from));
+        let foot = |texels| levels::footprint64(texels, t, dir, n, s.cone);
         if let (Some(p), stated @ 1..) = (self.pictures, s.mapped.picture) {
-            let texel = stated.checked_sub(2).and_then(|n| levels.map_or_else(|| p.at(n, s.mapped.at), |(l, _)| l.at(p, n, &s.mapped, foot)));
+            let at = s.mapped.at;
+            let texel = stated.checked_sub(2).and_then(|k| match levels {
+                Some((l, most)) if most > 1 => l.stated_along(p, k, at, &s.steps, levels::sides(t, dir, n, s.cone), most),
+                Some((l, _)) => l.at(p, k, at, s.stretch, foot),
+                None => p.at(k, at),
+            });
             return texel.unwrap_or_else(|| super::colour(list, s.material));
         }
         match (self.pictures, levels) {
             (Some(p), Some((l, most))) => {
                 let seen = if most > 1 {
-                    let axes = levels::axes(s.side, f64::from(s.t), s.dir.map(f64::from), s.n.map(f64::from), s.cone);
-                    l.along(p, s.material, s.side, s.place, axes, most)
+                    l.along(p, s.material, s.side, s.place, levels::axes(s.side, t, dir, n, s.cone), most)
                 } else {
                     l.texel(p, s.material, s.side, s.place, foot)
                 };
@@ -216,14 +221,14 @@ pub(crate) use unread_wgsl;
 /// the texel of the level the footprint (`levels_footprint`, the levels port's) chooses;
 /// without, `$self.texel(m, side, place, c)` (`pictures::texel_wgsl!`). A hit stating its place in
 /// the map is read there: `$self.stated_texel(n, at, c)` (`pictures::stated_texel_wgsl!`), with mip
-/// levels `$self.stated_level_texel(n, at, stretch, t, dir, n, cone, c)`.
+/// levels `$self.stated_level_texel(n, at, stretch, steps, t, dir, n, cone, c)`.
 macro_rules! seen_wgsl {
     ($hits:literal) => {
         concat!(
             "\n$with textures\n",
             $crate::edges::the_world::materials::pictures::texel_wgsl!(),
             "$with mip_levels\n",
-            $crate::edges::the_world::materials::level_texel_wgsl!(),
+            $crate::edges::the_world::materials::level_texel_wgsl!($hits),
             "$end
 $holds ", $hits, ".mapped
 ",
@@ -250,7 +255,15 @@ $holds ", $hits, ".footprint
 $end
 $holds ", $hits, ".mapped
     if (h.tex > 1u) {
-        return $self.stated_level_texel(h.tex - 2u, vec2<f32>(h.tu, h.tv), vec2<f32>(h.su, h.sv), h.t, dir, n, cone, c);
+        var stretch = vec2<f32>(0.0);
+$holds ", $hits, ".stretch
+        stretch = vec2<f32>(h.su, h.sv);
+$end
+        var steps = vec4<f32>(0.0);
+$holds ", $hits, ".steps
+        steps = vec4<f32>(h.lu, h.lv, h.wu, h.wv);
+$end
+        return $self.stated_level_texel(h.tex - 2u, vec2<f32>(h.tu, h.tv), stretch, steps, h.t, dir, n, cone, c);
     }
 $end
     return $self.level_texel(h.material, ray_query_side(n), place, h.t, dir, n, cone, c);
@@ -273,12 +286,15 @@ pub(crate) use seen_wgsl;
 /// [`Levels::texel`] reads with the footprint [`levels::footprint64`] states (in `f32`); a cone
 /// of zero width, level 0: `$self.texel(m, side, place, c)`; `c` where it has no texture there. With
 /// the view's `anisotropy` above 1 (a constant of the code, nothing of it left at 1) as
-/// [`Levels::along`] reads; `$self.sampled(m, f, id, side, place, l, c)` one sample, of level `l`.
+/// [`Levels::along`] reads, by `$self.averaged(m, f, id, side, middle, long, wide, texels, held, c)`,
+/// the mean of the samples along the longer of the two sides of the footprint (`levels::mean`);
+/// `$self.sampled(m, f, id, side, place, l, c)` one sample, of level `l`, where `f` is 0 of the
+/// texture `id` at the place a hit on the port `$hits` states.
 /// `$self.level(id, foot)` the level the footprint `foot` chooses of the texture of number plus one
 /// `id`, `$self.nearest(id, l, p, c)` the texel of its level `l` nearest the coordinates `p`.
 macro_rules! level_texel_wgsl {
-    () => {
-        "fn $self.level_texel(m: u32, side: u32, place: vec2<f32>, t: f32, dir: vec3<f32>, n: vec3<f32>, cone: vec2<f32>, c: vec3<f32>) -> vec3<f32> {
+    ($hits:literal) => {
+        concat!("fn $self.level_texel(m: u32, side: u32, place: vec2<f32>, t: f32, dir: vec3<f32>, n: vec3<f32>, cone: vec2<f32>, c: vec3<f32>) -> vec3<f32> {
     if ($count.pictures == 0u || $count.levels == 0u || (cone.x == 0.0 && cone.y == 0.0)) { return $self.texel(m, side, place, c); }
     let f = $self.mapping(m, side);
     if (f == 0u) { return c; }
@@ -292,7 +308,6 @@ $else
     let s = select(vec4<f32>(1.0, 0.0, 0.0, 1.0), vec4<f32>(0.0, 1.0, 1.0, 0.0), ($any.pictures(f + 1u).w & 1u) != 0u);
     let texels = f32(max(r.z, r.w));
 $end
-    var foot = levels_footprint(texels, t, dir, n, cone);
     if ($knob.anisotropy > 1) {
         let way = levels_way(side, dir);
         let long = levels_footprint(1.0, t, dir, n, cone) * way;
@@ -300,26 +315,40 @@ $end
         let size = vec2<f32>(f32(r.z), f32(r.w));
         let a = length(size * (long.x * s.xy + long.y * s.zw));
         let b = length(size * (wide.x * s.xy + wide.y * s.zw));
-        let axis = select(long, wide, b > a);
-        foot = max(a, b);
-        let short = min(a, b);
-        if (foot > short) {
-            var taps = i32($knob.anisotropy);
-            if (foot < short * f32($knob.anisotropy)) { taps = i32(ceil(foot / short)); }
-            let l = $self.level(id, foot / f32(taps));
-            let on = levels_within(levels_within(vec2<f32>(-0.5, 0.5), place.x, axis.x), place.y, axis.y);
-            var sum = vec3<f32>(0.0);
-            for (var i = 0; i < $knob.anisotropy; i++) {
-                if (i >= taps) { break; }
-                let at = place + (on.x + (on.y - on.x) * (f32(i) + 0.5) / f32(taps)) * axis;
-                sum += $self.sampled(m, f, id, side, clamp(at, vec2<f32>(0.0), vec2<f32>(1.0)), l, c);
-            }
-            return sum / f32(taps);
-        }
+        return $self.averaged(m, f, id, side, place, long, wide, vec2<f32>(a, b), true, c);
     }
-    return $self.sampled(m, f, id, side, place, $self.level(id, foot), c);
+    return $self.sampled(m, f, id, side, place, $self.level(id, levels_footprint(texels, t, dir, n, cone)), c);
+}
+fn $self.averaged(m: u32, f: u32, id: u32, side: u32, middle: vec2<f32>, long: vec2<f32>, wide: vec2<f32>, texels: vec2<f32>, held: bool, c: vec3<f32>) -> vec3<f32> {
+    let axis = select(long, wide, texels.y > texels.x);
+    let foot = max(texels.x, texels.y);
+    let short = min(texels.x, texels.y);
+    if (!(foot > short)) { return $self.sampled(m, f, id, side, middle, $self.level(id, foot), c); }
+    var taps = i32($knob.anisotropy);
+    if (foot < short * f32($knob.anisotropy)) { taps = i32(ceil(foot / short)); }
+    let l = $self.level(id, foot / f32(taps));
+    var place = middle;
+    var on = vec2<f32>(-0.5, 0.5);
+    if (held) {
+        place = clamp(middle, vec2<f32>(0.0), vec2<f32>(1.0));
+        on = levels_within(levels_within(on, place.x, axis.x), place.y, axis.y);
+    }
+    var sum = vec3<f32>(0.0);
+    for (var i = 0; i < $knob.anisotropy; i++) {
+        if (i >= taps) { break; }
+        var at = place + (on.x + (on.y - on.x) * (f32(i) + 0.5) / f32(taps)) * axis;
+        if (held) { at = clamp(at, vec2<f32>(0.0), vec2<f32>(1.0)); }
+        sum += $self.sampled(m, f, id, side, at, l, c);
+    }
+    return sum / f32(taps);
 }
 fn $self.sampled(m: u32, f: u32, id: u32, side: u32, place: vec2<f32>, l: u32, c: vec3<f32>) -> vec3<f32> {
+$holds ", $hits, ".mapped
+    if (f == 0u) {
+        if (l == 0u) { return $self.stated_texel(id - 1u, place, c); }
+        return $self.nearest(id, l, $self.stated_held(place), c);
+    }
+$end
     if (l == 0u) { return $self.texel(m, side, place, c); }
     return $self.nearest(id, l, $self.coordinates(f, side, place), c);
 }
@@ -337,24 +366,33 @@ fn $self.nearest(id: u32, l: u32, p: vec2<f32>, c: vec3<f32>) -> vec3<f32> {
     let i = $any.levels(head).w + 3u * (y * w + x);
     return vec3<f32>(bitcast<f32>($any.levels(i).w), bitcast<f32>($any.levels(i + 1u).w), bitcast<f32>($any.levels(i + 2u).w));
 }
-"
+")
     };
 }
 pub(crate) use level_texel_wgsl;
 
 /// The level read of a place a hit states, after [`level_texel_wgsl!`] and
-/// `pictures::stated_texel_wgsl!`: `$self.stated_level_texel(k, at, stretch, t, dir, n, cone, c)`,
-/// as [`Levels::at`] reads texture `k`; a cone of zero width, level 0.
+/// `pictures::stated_texel_wgsl!`: `$self.stated_level_texel(k, at, stretch, steps, t, dir, n, cone,
+/// c)`, as [`Levels::at`] reads texture `k`, or with the view's `anisotropy` above 1 as
+/// [`Levels::stated_along`] does; a cone of zero width, level 0.
 macro_rules! stated_level_texel_wgsl {
     () => {
-        "fn $self.stated_level_texel(k: u32, at: vec2<f32>, stretch: vec2<f32>, t: f32, dir: vec3<f32>, n: vec3<f32>, cone: vec2<f32>, c: vec3<f32>) -> vec3<f32> {
+        "fn $self.stated_level_texel(k: u32, at: vec2<f32>, stretch: vec2<f32>, steps: vec4<f32>, t: f32, dir: vec3<f32>, n: vec3<f32>, cone: vec2<f32>, c: vec3<f32>) -> vec3<f32> {
     if ($count.pictures == 0u || $count.levels == 0u || (cone.x == 0.0 && cone.y == 0.0)) { return $self.stated_texel(k, at, c); }
     if (k >= $any.levels(0u).w) { return $self.stated_texel(k, at, c); }
     let r = $self.rect(k + 1u);
+    if ($knob.anisotropy > 1) {
+        let long = levels_footprint(1.0, t, dir, n, cone) * steps.xy;
+        let wide = (cone.x + cone.y * t * length(dir)) * steps.zw;
+        let size = vec2<f32>(f32(r.z), f32(r.w));
+        var held = true;
+$with fractional_coordinates
+        held = false;
+$end
+        return $self.averaged(0u, 0u, k + 1u, 0u, at, long, wide, vec2<f32>(length(size * long), length(size * wide)), held, c);
+    }
     let texels = max(f32(r.z) * stretch.x, f32(r.w) * stretch.y);
-    let l = $self.level(k + 1u, levels_footprint(texels, t, dir, n, cone));
-    if (l == 0u) { return $self.stated_texel(k, at, c); }
-    return $self.nearest(k + 1u, l, $self.stated_held(at), c);
+    return $self.sampled(0u, 0u, k + 1u, 0u, at, $self.level(k + 1u, levels_footprint(texels, t, dir, n, cone)), c);
 }
 "
     };

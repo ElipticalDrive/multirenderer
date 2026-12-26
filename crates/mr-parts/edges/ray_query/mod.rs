@@ -23,10 +23,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::cone::{Cast, Cone};
-use crate::spot::{InPicture, Spot};
+use crate::spot::{InPicture, Spot, Strides};
 use crate::indirect::Indirect;
 
-use mr_core::{ApiType, Category, Difference, Element, ElementPart, Family, Field, Io, Knobs, Number, Parts, Port, Ray, Stored, TypePart, math::{self, rounding_steps}};
+use mr_core::{ApiType, Category, Difference, Element, ElementPart, Family, Field, Io, Knobs, Number, Parts, Port, Ray, Said, Stored, TypePart, math::{self, rounding_steps}};
 
 pub use mr_core::{Members, Set};
 
@@ -45,6 +45,12 @@ pub(crate) const EXIT: &str = "exit";
 pub(crate) const WEIGHTS: &str = "weights";
 /// The part of a hit given on demand: its place in the world's texture map ([`Mapped`]).
 pub(crate) const MAPPED: &str = "mapped";
+/// The part of a hit given on demand: how far the coordinates of its place in the texture map go at
+/// most per unit of the world ([`Stretch`]).
+pub(crate) const STRETCH: &str = "stretch";
+/// The part of a hit given on demand: how far they go along the ray's way over the surface and
+/// across it ([`Steps`]).
+pub(crate) const STEPS: &str = "steps";
 /// The parts whoever casts the rays gives itself ([`Hit::placed`], [`placed_wgsl`]), never asked
 /// of the query it casts them into.
 const CAST: [&str; 3] = [PLACE, DIRECTION, FOOTPRINT];
@@ -119,32 +125,97 @@ pub struct Mapped;
 impl ElementPart for Mapped {
     const PART: TypePart = TypePart {
         name: MAPPED,
-        doc: "the place in the world's texture map the hit states: the texture's number plus two (tex; 1: showing none, 0: not stated, read by material and side), the coordinates there in the picture's own units (tu, tv) and how far each goes at most per unit of the world along the surface (su, sv)",
+        doc: "the place in the world's texture map the hit states: the texture's number plus two (tex; 1: showing none, 0: not stated, read by material and side) and the coordinates there in the picture's own units (tu, tv)",
         needs: &[],
     };
     type Value = InPicture;
     const NONE: InPicture = InPicture::NONE;
-    const FIELDS: &'static [(&'static str, Number)] =
-        &[("tex", Number::U32), ("tu", Number::F32), ("tv", Number::F32), ("su", Number::F32), ("sv", Number::F32)];
+    const FIELDS: &'static [(&'static str, Number)] = &[("tex", Number::U32), ("tu", Number::F32), ("tv", Number::F32)];
     #[inline]
     fn write(v: &InPicture, out: &mut Vec<u32>) {
         out.push(v.picture);
-        out.extend([v.at, v.stretch].as_flattened().iter().map(|c| c.to_bits()));
+        out.extend(v.at.map(f32::to_bits));
     }
     #[inline]
     fn read(w: &[u32]) -> InPicture {
-        let f = |k: usize| f32::from_bits(w[k]);
-        InPicture { picture: w[0], at: [f(1), f(2)], stretch: [f(3), f(4)] }
+        InPicture { picture: w[0], at: [f32::from_bits(w[1]), f32::from_bits(w[2])] }
     }
-    /// Another picture; else the larger of the coordinates' difference, as the place
-    /// ([`pair_steps`]), and the stretch's in rounding steps.
+    /// Another picture; else the coordinates' difference, as the place ([`pair_steps`]).
     fn differ(a: &InPicture, b: &InPicture) -> Option<Difference> {
         if a.picture != b.picture {
             return Some(Difference { kind: MAPPED, steps: None });
         }
-        let stretch = (0..2).map(|k| rounding_steps(a.stretch[k], b.stretch[k])).max();
-        let steps = pair_steps(a.at, b.at).max(stretch.filter(|s| *s > 0));
-        steps.map(|steps| Difference { kind: MAPPED, steps: Some(steps) })
+        pair_steps(a.at, b.at).map(|steps| Difference { kind: MAPPED, steps: Some(steps) })
+    }
+}
+
+/// How far the coordinates of a hit's place in the texture map ([`Mapped`]) go, as a part of hits:
+/// u and v each at most per unit of the world along the surface, the lengths of their gradients.
+/// What a texture's level is chosen by where a read takes one sample ([`seeing`]).
+pub struct Stretch;
+
+impl ElementPart for Stretch {
+    const PART: TypePart = TypePart {
+        name: STRETCH,
+        doc: "how far each of the coordinates of the place in the texture map goes at most per unit of the world along the surface (su, sv); zero where no such place is stated",
+        needs: &[],
+    };
+    type Value = [f32; 2];
+    const NONE: [f32; 2] = [0.0; 2];
+    const FIELDS: &'static [(&'static str, Number)] = &[("su", Number::F32), ("sv", Number::F32)];
+    #[inline]
+    fn write(v: &[f32; 2], out: &mut Vec<u32>) {
+        out.extend(v.map(f32::to_bits));
+    }
+    #[inline]
+    fn read(w: &[u32]) -> [f32; 2] {
+        [f32::from_bits(w[0]), f32::from_bits(w[1])]
+    }
+    /// In rounding steps, the more of the two.
+    fn differ(a: &[f32; 2], b: &[f32; 2]) -> Option<Difference> {
+        let steps = (0..2).map(|k| rounding_steps(a[k], b[k])).max().filter(|s| *s > 0);
+        steps.map(|steps| Difference { kind: STRETCH, steps: Some(steps) })
+    }
+}
+
+/// How far the coordinates of a hit's place in the texture map ([`Mapped`]) go by the ray's way, as
+/// a part of hits ([`Strides`]): per unit of the world along the way the ray goes over the surface, and
+/// across it, that way turned a quarter about the surface's normal (the triangle's, its edges'
+/// product); of a ray straight on, whose way is none, the triangle's first edge in its place. What
+/// a texture is read by along the footprint's long side, where a read may take more than one
+/// sample ([`seeing`]).
+pub struct Steps;
+
+impl ElementPart for Steps {
+    const PART: TypePart = TypePart {
+        name: STEPS,
+        doc: "how far each of the coordinates of the place in the texture map goes per unit of the world along the ray's way over the surface (lu, lv) and across that way (wu, wv); zero where no such place is stated",
+        needs: &[],
+    };
+    type Value = Strides;
+    const NONE: Strides = Strides::NONE;
+    const FIELDS: &'static [(&'static str, Number)] =
+        &[("lu", Number::F32), ("lv", Number::F32), ("wu", Number::F32), ("wv", Number::F32)];
+    #[inline]
+    fn write(v: &Strides, out: &mut Vec<u32>) {
+        out.extend([v.along, v.across].as_flattened().iter().map(|c| c.to_bits()));
+    }
+    #[inline]
+    fn read(w: &[u32]) -> Strides {
+        let f = |k: usize| f32::from_bits(w[k]);
+        Strides { along: [f(0), f(1)], across: [f(2), f(3)] }
+    }
+    /// In steps of [`math::UNIT_STEP`] of a coordinate's gradient, the more of the two coordinates: of
+    /// each what it goes both ways, against the length of that pair, so a way it hardly goes counts
+    /// by the whole gradient, as the direction does.
+    fn differ(a: &Strides, b: &Strides) -> Option<Difference> {
+        let of = |w: &Strides, k: usize| [w.along[k], w.across[k]].map(f64::from);
+        let steps = (0..2).filter_map(|k| {
+            let ([al, aw], [bl, bw]) = (of(a, k), of(b, k));
+            let far = (al - bl).hypot(aw - bw) / al.hypot(aw).max(bl.hypot(bw));
+            (al != bl || aw != bw).then(|| if far.is_finite() { ((far / math::UNIT_STEP).ceil() as u64).max(1) } else { u64::MAX })
+        });
+        steps.max().map(|steps| Difference { kind: STEPS, steps: Some(steps) })
     }
 }
 
@@ -193,9 +264,9 @@ pub(crate) fn entry_of(ray: &Ray, cell: [i32; 3]) -> Option<(f32, [f32; 3])> {
 /// The parts of a hit that follow from what every hit holds (its cell and the ray), given by
 /// the type where a query does not give them ([`mr_core::Follows`], [`Hit::followed`]): where
 /// the ray leaves the hit's cell ([`Exit`]), and that it states no place in the texture map
-/// ([`Mapped`], its value of none: its material and side say it). A query whose hits are not
-/// cells (a thin triangle's) gives them itself.
-const FOLLOWS: mr_core::Follows = mr_core::Follows { parts: &[EXIT, MAPPED], native: followed, code: &[("wgsl", FOLLOWS_WGSL)] };
+/// ([`Mapped`], its value of none: its material and side say it; so are [`Stretch`] and
+/// [`Steps`]). A query whose hits are not cells (a thin triangle's) gives them itself.
+const FOLLOWS: mr_core::Follows = mr_core::Follows { parts: &[EXIT, MAPPED, STRETCH, STEPS], native: followed, code: &[("wgsl", FOLLOWS_WGSL)] };
 
 /// [`FOLLOWS`] in WGSL: around a query's `cast`, its hit given what follows ([`Hit::followed`],
 /// [`exit_of`]).
@@ -437,7 +508,9 @@ macro_rules! declared {
                 ($crate::edges::ray_query::Exit, "exit", Exit),
                 ($crate::edges::ray_query::Weights, "weights", Weights),
                 ($crate::edges::ray_query::Footprint, "footprint", Footprint),
-                ($crate::edges::ray_query::Mapped, "mapped", Mapped)
+                ($crate::edges::ray_query::Mapped, "mapped", Mapped),
+                ($crate::edges::ray_query::Stretch, "stretch", Stretch),
+                ($crate::edges::ray_query::Steps, "steps", Steps)
             ] $(, $a)*
         }
     };
@@ -653,13 +726,25 @@ pub(crate) fn casting(hits: Port) -> Port {
 /// The input of hits `hits` of a shader reading pictures: reading what a read of a texture takes
 /// of a hit beside its orientation ([`Spot`]): its place with textures, the ray's direction with
 /// mip levels, its footprint with the feature footprint, its place in the texture map with
-/// textures on meshes.
+/// textures on meshes; and with mip levels too how far that place's coordinates go, by what the read
+/// does with it: at most where it takes one sample, by the ray's way where it may take more.
 pub(crate) fn seeing(hits: Port) -> Port {
     hits.reads_with(PLACE, crate::featured::TEXTURES)
         .reads_with(DIRECTION, crate::featured::MIP_LEVELS)
         .reads_with(FOOTPRINT, crate::featured::FOOTPRINT)
         .reads_with(MAPPED, crate::featured::MESH_TEXTURES)
+        .reads_while(STRETCH, ONE_SAMPLE)
+        .reads_while(STEPS, MORE_SAMPLES)
 }
+
+/// What a view says for which the texture on a mesh is read at one level, by one sample, and by as
+/// many along the ray's footprint as its knob `anisotropy` lets a read take.
+const ONE_SAMPLE: &[Said] = &[
+    Said::Requested(crate::featured::MESH_TEXTURES.name),
+    Said::Requested(crate::featured::MIP_LEVELS.name),
+    Said::AtMost("anisotropy", 1.0),
+];
+const MORE_SAMPLES: &[Said] = &[ONE_SAMPLE[0], ONE_SAMPLE[1], Said::Above("anisotropy", 1.0)];
 
 /// Where a hit met its surface, as a read of a texture sees it: each part it does not hold, its
 /// value of none.
@@ -668,7 +753,8 @@ impl<S: mr_core::Members> From<&Hit<S>> for Spot {
     fn from(h: &Hit<S>) -> Spot {
         let n = h.part::<Orientation>();
         let (place, dir, cone) = (h.part::<Place>(), h.part::<Direction>(), h.part::<Footprint>());
-        Spot { material: h.material, side: side(n), place, t: h.t, dir, n, cone, mapped: h.part::<Mapped>() }
+        let (mapped, stretch, steps) = (h.part::<Mapped>(), h.part::<Stretch>(), h.part::<Steps>());
+        Spot { material: h.material, side: side(n), place, t: h.t, dir, n, cone, mapped, stretch, steps }
     }
 }
 

@@ -106,9 +106,43 @@ fn a_stated_place_is_read_at_the_level_of_its_stretch() {
     let p = Picture { size: [4, 2], texels: (0..8).map(|i| [(i % 4) as f32; 3]).collect() };
     let t = Textures::packed(&[p], &[[Some(0), None, None, None, None, None]]);
     let l = made(&t);
-    let at = |number, stretch| l.at(t.whole(), number, &InPicture { picture: 2, at: [0.1, 0.4], stretch }, |f| f).map(|c| c[0]);
+    let at = |number, stretch| l.at(t.whole(), number, [0.1, 0.4], stretch, |f| f).map(|c| c[0]);
     assert_eq!([[0.0; 2], [0.25; 2], [0.5; 2], [1.0; 2]].map(|s| at(0, s)), [Some(0.0), Some(0.0), Some(0.5), Some(1.5)]);
     assert_eq!(at(1, [1.0; 2]), None);
+}
+
+/// The place a hit states on a plane whose coordinates go as those of [`leaning`]'s face do, u to the
+/// right and v down, so along the ray's way as that leans, and across it turned a quarter: read as
+/// the face is, however many samples the read may take.
+#[test]
+fn a_stated_place_is_read_along_the_footprint_as_a_face_is() {
+    for lean in [[3.8, 0.0], [0.0, 3.8], [-3.8, 0.0], [2.0, 2.5], [0.0, 0.0], [0.7, -5.0]] {
+        let (t, s) = leaning(lean);
+        let mapped = crate::spot::InPicture { picture: 2, at: [0.5; 2] };
+        let len = lean[0].hypot(lean[1]);
+        let along = if len > 0.0 { lean.map(|x: f32| x / len) } else { [1.0, 0.0] };
+        let steps = Strides { along, across: [-along[1], along[0]] };
+        let stated = crate::spot::Spot { mapped, steps, stretch: [1.0; 2], ..s };
+        for most in [1, 2, 4, 16] {
+            assert_eq!(read(&t, stated, most), read(&t, s, most), "{lean:?}, {most} samples");
+        }
+    }
+}
+
+/// A place near the picture's edge: held to the picture, what lies past it is left out, repeated it is
+/// read on from the other side. Of 8 columns 0 to 7, at u 0.25 by a way of 1 along u, a footprint 8
+/// texels long and 2 wide by 4 samples of level 1: held, over 0 to 0.75, in columns 0, 2, 3 and 5 of
+/// the picture, of the level's 0, 1, 1 and 2, whose means are 0.5, 2.5, 2.5, 4.5; repeated, over -0.25 to
+/// 0.75, in 7, 1, 3 and 5: 6.5, 0.5, 2.5 and 4.5. A place stated past the edge is held to it.
+#[test]
+fn samples_past_a_stated_pictures_edge_are_left_out_or_repeated() {
+    let (t, _) = leaning([0.0; 2]);
+    let (l, steps) = (made(&t), Strides { along: [1.0, 0.0], across: [0.0, 0.25] });
+    let red = |fractional, u| l.stated_along(Shown::of(&t, fractional), 0, [u, 0.5], &steps, [1.0, 1.0], 4).map(|c| c[0]);
+    assert_eq!([red(false, 0.25), red(true, 0.25)], [Some(2.5), Some(3.5)]);
+    assert_eq!([red(false, -3.0), red(false, 0.0)], [Some(1.5); 2]);
+    assert_eq!(red(true, 5.25), red(true, 0.25));
+    assert_eq!(l.stated_along(t.whole(), 1, [0.5; 2], &steps, [1.0, 1.0], 4), None, "no such texture");
 }
 
 /// The +z face of a block showing an 8 by 8 texture whose texel's red is its column, its green its row,

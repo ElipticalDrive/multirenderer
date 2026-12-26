@@ -11,6 +11,7 @@ pub mod trees;
 
 use std::sync::Arc;
 
+use crate::spot::Strides;
 use mr_core::{Across, ApiType, Category, Chosen, Difference, Element, ElementPart, Field, Has, Io, Members, Nil, Not, Number, Parts, Port, Set, Stored, TypePart, math::rounding_steps};
 
 /// The WGSL of a triangle list a component keeps in its storage `$self.tris` (ten words each, as
@@ -259,6 +260,34 @@ pub(crate) fn stretch(e1: [f32; 3], e2: [f32; 3], at: [[f32; 2]; 3]) -> [f32; 2]
         let (d1, d2) = (b[i] - a[i], c[i] - a[i]);
         length([0, 1, 2].map(|k| d1 * e2[k] - d2 * e1[k])) / area
     })
+}
+
+/// How far u and v go per unit of the world along the way a ray of direction `dir` goes over the
+/// triangle of [`stretch`], and across it, that way turned a quarter about e1 x e2 (a ray straight
+/// on: e1 for the way). A coordinate's gradient turned so a quarter is `g = (du1 e2 - du2 e1) / |e1 x
+/// e2|`: along the way it goes `g . across`, across it `-g . way`, both of length 1. Zero of a
+/// triangle of no area. In `f64`, as what is left of `dir` along a surface met nearly straight on is
+/// a small difference; [`reference::steps`] by the edges' products.
+#[inline]
+pub(crate) fn steps(e1: [f32; 3], e2: [f32; 3], at: [[f32; 2]; 3], dir: [f32; 3]) -> Strides {
+    use reference::{cross, dot};
+    let [e1, e2, dir] = [e1, e2, dir].map(|v| v.map(f64::from));
+    let unit = |v: [f64; 3]| {
+        let len = dot(v, v).sqrt();
+        (len > 0.0).then(|| v.map(|x| x / len))
+    };
+    let n = cross(e1, e2);
+    let area = dot(n, n).sqrt();
+    let Some(n) = unit(n) else { return Strides::NONE };
+    let Some(across) = unit(cross(n, dir)).or_else(|| unit(cross(n, e1))) else { return Strides::NONE };
+    let way = cross(across, n);
+    let [a, b, c] = at.map(|p| p.map(f64::from));
+    let gone = [0, 1].map(|i| {
+        let (d1, d2) = (b[i] - a[i], c[i] - a[i]);
+        let g = [0, 1, 2].map(|k| (d1 * e2[k] - d2 * e1[k]) / area);
+        [dot(g, across) as f32, -dot(g, way) as f32]
+    });
+    Strides { along: gone.map(|g| g[0]), across: gone.map(|g| g[1]) }
 }
 
 /// The weights of corners b and c of the triangle `corners` where the ray from `o` along `d`

@@ -298,6 +298,12 @@ impl<'a> Shown<'a> {
         self.read_at(f.id, || self.coordinates(f, side, place))
     }
 
+    /// Whether a picture repeats past its edges at the coordinates a hit states ([`Shown::held`]).
+    #[inline]
+    pub(crate) fn repeats(&self) -> bool {
+        self.fractional
+    }
+
     /// The coordinates `at` a hit states ([`crate::spot::InPicture`]) kept in the picture: with
     /// fractional coordinates repeated past its edges, else held to them.
     #[inline]
