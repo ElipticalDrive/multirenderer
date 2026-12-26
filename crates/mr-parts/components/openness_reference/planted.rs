@@ -64,8 +64,8 @@ fn sided() -> Component {
 
 /// Of the points, the share a technique casting the rays of the contract of `reference` answers
 /// less than half or more than twice the truth, with four rays (the default) and with eight; it is
-/// exact by that contract.
-fn far(reference: fn() -> Component) -> [f64; 2] {
+/// exact by that contract. With its scores as recorded, at four.
+fn far(reference: fn() -> Component) -> ([f64; 2], Vec<mr_core::guard::Recorded>) {
     let mut lib = crate::library();
     let (_, make) = lib.components_mut().iter_mut().find(|(n, _)| *n == own()).expect("in the library");
     *make = mr_core::component_maker(reference);
@@ -76,23 +76,46 @@ fn far(reference: fn() -> Component) -> [f64; 2] {
         c
     })));
     let scores = check(&lib, "a_planted_technique", &Sampling { seeds: vec![1], ..Sampling::default() });
-    [None, Some(Departs::Knob("occlusion_rays", 8.0))].map(|at| {
+    let recorded = scores.iter().filter(|s| s.departs.is_empty()).filter_map(|s| s.outcome.as_ref().ok()).map(mr_core::guard::recorded).collect();
+    let shares = [None, Some(Departs::Knob("occlusion_rays", 8.0))].map(|at| {
         let usual = scores.iter().filter(|s| s.departs.iter().eq(at.iter()));
         let outputs: Vec<_> = usual.flat_map(|s| s.outcome.as_ref().unwrap_or_else(|e| panic!("{}: {e:?}", s.placement)).outputs.clone()).collect();
         assert!(!outputs.is_empty() && outputs.iter().all(|o| o.total > 0 && o.equal == o.total), "exact by the contract: {outputs:?}");
         // From 2^24 steps on: a factor of two or more.
         let off: usize = outputs.iter().filter_map(|o| o.kind(TRUTH)).map(|k| k.steps.iter().skip(25).sum::<usize>()).sum();
         off as f64 / outputs.iter().map(|o| o.total).sum::<usize>() as f64
-    })
+    });
+    (shares, recorded)
 }
 
 #[test]
 fn rays_to_one_side_are_further_from_the_true_openness() {
-    let ([own, eight], [wrong, _]) = std::thread::scope(|s| {
+    let (([own, eight], recorded), ([wrong, _], sided)) = std::thread::scope(|s| {
         let own = s.spawn(|| far(whole));
         let wrong = far(sided);
         (own.join().expect("scored"), wrong)
     });
     assert!(own > 0.0 && wrong > 1.4 * own, "far from the truth: by its own rays {own}, by those to one side {wrong}");
     assert!(eight < 0.8 * own, "far from the truth: by four rays {own}, by eight {eight}");
+    // The guard says so of the shares at each distance alone: with the largest the same, as one
+    // answer of 0 against a small truth makes it.
+    assert!(!recorded.is_empty() && recorded.len() == sided.len());
+    let judged = |was: &mr_core::guard::Recorded, now: &mr_core::guard::Recorded| {
+        let mut was = was.clone();
+        for (w, n) in was.iter_mut().zip(now) {
+            let largest = |o: &mut mr_core::guard::Output, to: Option<u64>| {
+                let (at, _) = o.kinds.iter_mut().find(|k| k.name == TRUTH)?.steps.as_mut()?;
+                *at = to.unwrap_or(*at);
+                Some(*at)
+            };
+            let now = largest(&mut n.clone(), None);
+            largest(w, now);
+        }
+        mr_core::guard::judge(Some(&was), now)
+    };
+    for (own, sided) in recorded.iter().zip(&sided) {
+        let verdict = judged(own, sided);
+        assert!(matches!(&verdict, mr_core::guard::Verdict::Worse(why) if why.contains("off the truth") && !why.contains("largest")), "{verdict:?}");
+        assert_eq!(judged(own, own), mr_core::guard::Verdict::Equal);
+    }
 }

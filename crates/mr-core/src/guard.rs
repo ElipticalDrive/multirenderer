@@ -52,9 +52,10 @@
 //! rounding step off is better, from one step to three is worse; between kinds without steps
 //! no order is made. An output no longer compared, or with fewer elements compared, is lost,
 //! whatever its shares. The kind `truth` ([`crate::check::TRUTH`]: the distance from the truth a
-//! reference gives beside its contract) is judged by its largest steps alone, and is never a
-//! loss beyond a stated bound. After those stands, for an output made to come nearer to an input's
-//! truth ([`crate::check::Towards`]), `towards=MEAN from BEFORE of INPUT`: its mean distance from that
+//! reference gives beside its contract) is judged so too, by its largest steps and by the share at
+//! least so far off, apart from the kinds off the contract, and is never a loss beyond a stated
+//! bound. After those stands, for an output made to come nearer to an input's truth
+//! ([`crate::check::Towards`]), `towards=MEAN from BEFORE of INPUT`: its mean distance from that
 //! truth in steps, and the input's own; farther than recorded is worse, whatever is equal to the
 //! reference.
 
@@ -106,11 +107,10 @@ pub struct Kind {
 
 impl Output {
     /// How many elements are at least `2^(k-1)` steps off (`k` from 1), or of a kind without
-    /// steps; the distance from the truth ([`TRUTH`]) not among them (it is judged by its
-    /// largest steps alone).
-    fn off(&self, k: usize) -> usize {
-        let contract = self.kinds.iter().filter(|d| d.name != TRUTH);
-        contract.map(|d| d.steps.as_ref().map_or(d.count, |(_, by)| by.iter().skip(k).sum())).sum()
+    /// steps: from the truth ([`TRUTH`]) with `truth`, else from the contract, apart from each other.
+    fn off(&self, k: usize, truth: bool) -> usize {
+        let of = self.kinds.iter().filter(|d| (d.name == TRUTH) == truth);
+        of.map(|d| d.steps.as_ref().map_or(d.count, |(_, by)| by.iter().skip(k).sum())).sum()
     }
 
     /// The largest `k` worth asking [`Output::off`] about.
@@ -481,9 +481,10 @@ pub fn judge(was: Option<&Recorded>, now: &Recorded) -> Verdict {
         for d in w.kinds.iter().filter(|k| !n.kinds.iter().any(|m| m.name == k.name)) {
             better.push(format!("{}: no `{}` left", w.name, d.name));
         }
-        for k in 1..=n.reach().max(w.reach()) {
-            let (a, b) = (n.off(k), w.off(k));
-            let said = || format!("{}: {a} of {} at least {} off (or of a kind without steps), was {b} of {}", w.name, n.total, distance(k), w.total);
+        for (k, truth) in (1..=n.reach().max(w.reach())).flat_map(|k| [(k, false), (k, true)]) {
+            let (a, b) = (n.off(k, truth), w.off(k, truth));
+            let from = if truth { "off the truth" } else { "off (or of a kind without steps)" };
+            let said = || format!("{}: {a} of {} at least {} {from}, was {b} of {}", w.name, n.total, distance(k), w.total);
             if less(b, w.total, a, n.total) {
                 worse.push(said());
             } else if less(a, n.total, b, w.total) {
@@ -1040,19 +1041,21 @@ mod tests {
         assert_eq!(judge(Some(&out(4, 4)), &out(8, 8)), Verdict::Equal);
     }
 
-    /// The distance from the truth is judged by its largest steps alone: farther is worse,
-    /// nearer better, and its elements are never counted as off from the contract.
+    /// The distance from the truth is judged by its largest steps and by how many elements lie each
+    /// doubling away: farther is worse, nearer better, also where the largest is the same, as one
+    /// answer of 0 makes it; its elements are never counted as off from the contract.
     #[test]
-    fn the_truth_is_judged_by_its_largest_steps() {
-        let out = |largest: u64, count| {
-            let mut by = vec![0; (u64::BITS - largest.leading_zeros()) as usize + 1];
-            *by.last_mut().unwrap() = count;
-            let truth = Kind { name: crate::check::TRUTH.into(), count, steps: Some((largest, by)) };
-            vec![Output { name: "out".into(), equal: 4, total: 4, at: None, kinds: vec![truth], changed: vec![], towards: vec![], settled: None }]
+    fn the_truth_is_judged_by_its_distances() {
+        let out = |largest: u64, by: &[usize]| {
+            let truth = Kind { name: crate::check::TRUTH.into(), count: by.iter().sum(), steps: Some((largest, by.to_vec())) };
+            vec![Output { name: "out".into(), equal: 9, total: 9, at: None, kinds: vec![truth], changed: vec![], towards: vec![], settled: None }]
         };
-        assert_eq!(judge(Some(&out(2, 1)), &out(2, 4)), Verdict::Equal);
-        assert!(matches!(&judge(Some(&out(2, 4)), &out(3, 4)), Verdict::Worse(why) if why.contains("`truth` largest 3 steps, was 2")));
-        assert!(matches!(judge(Some(&out(2, 4)), &out(1, 4)), Verdict::Better(_)));
-        assert_eq!(out(5, 4)[0].off(1), 0);
+        let was = out(7, &[0, 5, 2, 1]);
+        assert_eq!(judge(Some(&was), &was), Verdict::Equal);
+        assert!(matches!(&judge(Some(&was), &out(8, &[0, 5, 2, 0, 1])), Verdict::Worse(why) if why.contains("`truth` largest 8 steps, was 7")));
+        let farther = judge(Some(&was), &out(7, &[0, 4, 3, 1]));
+        assert_eq!(farther, Verdict::Worse("out: 4 of 9 at least 2 steps off the truth, was 3 of 9".into()));
+        assert!(matches!(judge(Some(&was), &out(7, &[0, 6, 1, 1])), Verdict::Better(_)));
+        assert_eq!((was[0].off(1, false), was[0].off(1, true)), (0, 8));
     }
 }
