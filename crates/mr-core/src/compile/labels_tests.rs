@@ -29,6 +29,19 @@ impl DynNode for Store {
     }
 }
 
+struct ShowsItself(Store);
+impl DynNode for ShowsItself {
+    fn call(&mut self, f: usize, io: &mut Io) {
+        match f {
+            0 => self.0.call(f, io),
+            _ => {
+                let v = *io.input::<u32>(1);
+                io.put(1, v);
+            }
+        }
+    }
+}
+
 struct Times(u32);
 impl DynNode for Times {
     fn call(&mut self, _: usize, io: &mut Io) {
@@ -83,7 +96,15 @@ fn library(labelled: bool, digest: &str) -> Library {
     // Its state goes on by a number that is no change.
     let mut counts = shows(true);
     counts.functions = once(vec![read(0), Read::State], vec![Write::State, one]);
-    let all = [("store", store), ("times", times), ("show", shows(false)), ("shown", shows(true)), ("counts", counts)];
+    // `store`, with a function showing what it reads of the node's own output, touching no
+    // state: it runs apart from the node's other.
+    let mut shows_itself = store.clone();
+    shows_itself.inputs.push(num("seen").reads_own("out"));
+    shows_itself.outputs.push(out(num("shown")));
+    let show = FnDecl { reads: vec![read(1)], writes: vec![Write::Output { port: 1, how: Out::One }], pure: true, apis: vec!["native"], ..FnDecl::new("show", Domain::Once) };
+    shows_itself.functions.push(show);
+    shows_itself.new = crate::node_maker(|_| Box::new(ShowsItself(Store(0))));
+    let all = [("store", store), ("times", times), ("show", shows(false)), ("shown", shows(true)), ("counts", counts), ("shows_itself", shows_itself)];
     let names: Vec<&str> = all.iter().map(|c| c.0).collect();
     let digests: Vec<(&str, &str)> = names.iter().map(|n| (*n, if *n == "store" { digest } else { "d" })).chain([("core", "c")]).collect();
     let own: Vec<[&str; 1]> = names.iter().map(|n| [*n]).collect();
@@ -302,3 +323,37 @@ fn a_program_compiled_anew_goes_on_with_its_labels() {
         assert_eq!(label(&mut p), Ok(of(a, 2, "d", &[&[1, 2], &[3]])));
     }
 }
+
+/// A node two parts hold, a function of it running apart from its other, has each of its
+/// labelled outputs labelled once, by the part writing it, and as where the two parts are one
+/// (in lockstep, merged): the label tells what a value is made of, not which part made it.
+#[test]
+fn a_node_two_parts_hold_labels_each_output_once() {
+    let g = built(|s| {
+        let t = s.node("times").named("t").knob("by", 2);
+        t.read("in", s.input("Steps").named("k"));
+        let n = s.node("shows_itself").named("n");
+        n.read("changes", t.out("out"));
+        let show = s.node("show").named("show");
+        show.read("in", n.out("shown")).asynchronous();
+        s.output(show.out("out")).named("out");
+    });
+    let labels = |merge: crate::Merge| {
+        let options = Options { deterministic: true, merge, ..Options::default() };
+        let mut p = Program::compile_with(&g, &library(true, "d"), options).unwrap_or_else(|e| panic!("{e:?}"));
+        set(&mut p, &[1, 2]);
+        for _ in 0..6 {
+            p.next_values().unwrap();
+        }
+        let mut all = p.labels();
+        all.sort_by(|a, b| a.1.cmp(&b.1));
+        (p.producers.len(), all)
+    };
+    let (apart, two) = labels(crate::Merge::Off);
+    let (merged, one) = labels(Options::default().merge);
+    assert_eq!((apart, merged), (2, 1), "two parts hold the node, or one");
+    let named: Vec<(&str, &str, bool)> = two.iter().map(|l| (l.0.as_str(), l.1.as_str(), l.2.is_ok())).collect();
+    assert_eq!(named, [("n", "out", true), ("n", "shown", true)], "{two:?}");
+    assert_eq!(two, one);
+}
+

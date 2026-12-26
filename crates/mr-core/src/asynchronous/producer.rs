@@ -310,6 +310,13 @@ impl Producer {
         self.nodes.contains(node) || self.inputs.iter().any(|(n, _)| n == node)
     }
 
+    /// Whether it holds functions of node `node` and is not the part the node is of
+    /// ([`Producer::has`]): the node's others run apart from them, in that part
+    /// ([`crate::structure::Half`]).
+    pub(crate) fn holds_functions(&self, node: &str) -> bool {
+        !self.has(node) && self.compiled.nodes.iter().any(|n| n.id == node && !n.component.is_empty())
+    }
+
     /// Per source node, the values every part reading it took so far; of one read in lockstep
     /// within it, one a run ([`Taken`]).
     pub(crate) fn arrived(&self) -> Vec<(String, Taken)> {

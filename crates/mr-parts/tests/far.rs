@@ -83,6 +83,23 @@ impl DynNode for Counter {
     }
 }
 
+/// [`Counter`] with a function `show` giving as `shown` the numbers it reads as `seen`, the node's
+/// own: it touches no state, and runs apart from the one counting.
+#[derive(Default)]
+struct CounterShows(Counter);
+
+impl DynNode for CounterShows {
+    fn call(&mut self, f: usize, io: &mut Io) {
+        match f {
+            0 => self.0.call(f, io),
+            _ => {
+                let seen = io.input::<Numbers>(0).clone();
+                io.put_value(1, Box::new(seen));
+            }
+        }
+    }
+}
+
 /// [`Counter`], the far side it runs on ended as it is to give its third number.
 struct Ending(Counter);
 
@@ -466,6 +483,15 @@ fn library() -> Library {
         functions: vec![f(vec![], false)],
         ..Component::new("Other numbers each run.", mr_core::node_maker(|_| Box::new(Counter::default())))
     };
+    let counter_shows = Component {
+        inputs: vec![numbers("seen").reads_own("numbers")],
+        outputs: vec![numbers("numbers"), numbers("shown")],
+        functions: vec![f(vec![], false), FnDecl { writes: vec![Write::Output { port: 1, how: Out::One }], ..f(input(), true) }],
+        ..Component::new("Other numbers each run, and those it reads of its own.", mr_core::node_maker(|_| Box::new(CounterShows::default())))
+    };
+    let functions = &counter_shows.functions;
+    assert_eq!(functions[1].name, "f");
+    let counter_shows = Component { functions: vec![functions[0].clone(), FnDecl { name: "show", ..functions[1].clone() }], ..counter_shows.clone() };
     let plus = Component {
         inputs: vec![numbers("numbers")],
         outputs: vec![numbers("more")],
@@ -632,6 +658,7 @@ fn library() -> Library {
         ("narrow", mr_core::component_maker(move || narrow.clone())),
         ("wide", mr_core::component_maker(move || wide.clone())),
         ("counter", mr_core::component_maker(move || counter.clone())),
+        ("counter_shows", mr_core::component_maker(move || counter_shows.clone())),
         ("still", mr_core::component_maker(move || still.clone())),
         ("ending", mr_core::component_maker(move || ending.clone())),
         ("failing", mr_core::component_maker(move || failing.clone())),
@@ -646,7 +673,7 @@ fn library() -> Library {
         ("rays_ending", mr_core::component_maker(rays_ending)),
         ("elsewhere", mr_core::component_maker(move || elsewhere.clone())),
     ]);
-    let planted = ["sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "narrow", "wide", "counter", "still", "ending", "failing", "plus", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
+    let planted = ["sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "narrow", "wide", "counter", "counter_shows", "still", "ending", "failing", "plus", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
     derived(lib, &planted)
 }
 
@@ -1164,6 +1191,9 @@ fn crossing(case: &str, far: bool) -> mr_core::structure::Assembled {
             s.output(more.out("more")).named("o");
         }
         // One node there reading another there at its own pace: two sections of one machine.
+        // A node there, a function of which runs apart from its other: the numbers it shows of
+        // its own, read here.
+        "function_apart" => read_here(s.node("counter_shows").named("counted").within(a).out("shown")),
         "apart" => {
             let there = s.node("passing").named("there").within(a);
             there.read("numbers", s.node("counter").named("counted").within(a).out("numbers")).asynchronous();
@@ -1491,6 +1521,15 @@ fn open_functions_cross_to_a_far_machine_in_a_part_read_at_its_own_pace() {
 fn an_asynchronous_edge_between_two_sections_of_a_far_machine_hands_over_as_here() {
     let given = alike("apart", &["a"], 4, |_, _| {});
     assert!(given[3][0].1.first().is_some_and(|n| *n > 2001), "a later run's arrived: {given:?}");
+}
+
+/// A node two parts hold, a function of it running apart from its other, stands on a far machine
+/// as it stands here: what the function shows of the node's own numbers is given alike, run by
+/// run.
+#[test]
+fn a_node_two_parts_hold_stands_on_a_far_machine_as_here() {
+    let given = alike("function_apart", &["a"], 4, |_, _| {});
+    assert!(given[3][0].1.first().is_some_and(|n| *n > 1001), "a later run's arrived: {given:?}");
 }
 
 /// [`alike`] for a row another width each run read late: `empty` at each place of the width it

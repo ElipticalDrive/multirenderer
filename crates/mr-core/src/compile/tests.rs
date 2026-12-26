@@ -398,6 +398,164 @@ fn reasons(program: impl FnOnce(&Structure)) -> Vec<Invalid> {
     compile(program).err().expect("expected invalid")
 }
 
+/// How [`counts_apart`] is shaped: a second function apart, `too`; `count` reading the input
+/// `back`; `count` and `show` both reading the input `x`, steps; `show` pure.
+#[derive(Clone, Copy, Default)]
+struct Shaped {
+    too: bool,
+    back: bool,
+    beside: bool,
+    pure: bool,
+}
+
+/// What the functions of [`counts_apart`] did, a call each: the function, what it gave, and
+/// what it read beside: `count` its inputs' sum, the others the count of the object called.
+type Called = std::sync::Arc<std::sync::Mutex<Vec<(&'static str, u32, u32)>>>;
+
+/// A node counting its runs, by its knob `by` each: `count` holds the state and gives it as `n`;
+/// `show` gives as `out` what it reads of `n` ([`Port::reads_own`]) plus 1000 `by`, touching no
+/// state, and so does `too`, as `again`, where there is one ([`Shaped`]).
+fn counts_apart(shaped: Shaped, log: &Called) -> Component {
+    struct Counts {
+        by: u32,
+        count: u32,
+        /// Per function, the inputs it reads beside: numbers, then steps.
+        reads: [(Vec<usize>, Vec<usize>); 3],
+        log: Called,
+    }
+    impl DynNode for Counts {
+        fn call(&mut self, f: usize, io: &mut Io) {
+            let (numbers, steps) = &self.reads[f];
+            let read: u32 = numbers.iter().map(|&i| *io.input::<u32>(i)).sum::<u32>() + steps.iter().flat_map(|&i| &io.input::<Steps>(i).0).sum::<u32>();
+            let (name, gave, beside) = match f {
+                0 => {
+                    self.count += self.by;
+                    ("count", self.count, read)
+                }
+                _ => ([" ", "show", "too"][f], read + 1000 * self.by, self.count),
+            };
+            io.put(f, gave);
+            self.log.lock().unwrap().push((name, gave, beside));
+        }
+    }
+    let log = log.clone();
+    let mut inputs = vec![num("seen").reads_own("n")];
+    let mut reads: [(Vec<usize>, Vec<usize>); 3] = [(vec![], vec![]), (vec![0], vec![]), (vec![], vec![])];
+    if shaped.too {
+        reads[2].0.push(inputs.len());
+        inputs.push(num("seen too").reads_own("n"));
+    }
+    if shaped.back {
+        reads[0].0.push(inputs.len());
+        inputs.push(num("back"));
+    }
+    if shaped.beside {
+        reads[0].1.push(inputs.len());
+        reads[1].1.push(inputs.len());
+        inputs.push(steps("x"));
+    }
+    let function = |f: usize, name| {
+        let all = reads[f].0.iter().chain(&reads[f].1).map(|&input| Read::Input { input, how: Access::AtAny });
+        let state = if f == 0 { vec![Read::State] } else { vec![] };
+        let mut writes = vec![Write::Output { port: f, how: Out::One }];
+        writes.extend((f == 0).then_some(Write::State));
+        FnDecl { reads: all.chain(state).collect(), writes, pure: f > 0 && shaped.pure, apis: vec!["native"], ..FnDecl::new(name, crate::Domain::Once) }
+    };
+    let mut functions = vec![function(0, "count"), function(1, "show")];
+    functions.extend(shaped.too.then(|| function(2, "too")));
+    let mut outputs = vec![num("n"), num("out")];
+    outputs.extend(shaped.too.then(|| num("again")));
+    Component {
+        inputs,
+        outputs,
+        functions,
+        knobs: vec![crate::KnobDecl { name: "by", default: Some(1.0), doc: "its step", ..crate::KnobDecl::NONE }],
+        ..Component::new("", crate::node_maker(move |k| Box::new(Counts { by: k.get("by") as u32, count: 0, reads: reads.clone(), log: log.clone() })))
+    }
+}
+
+/// `structure` compiled, deterministic, with [`counts_apart`] so `shaped` as `counts`; and what
+/// its functions did.
+fn apart(shaped: Shaped, merge: crate::Merge, structure: &BuiltStructure) -> (Program, Called) {
+    let log = Called::default();
+    let mut lib = knobbed();
+    let c = counts_apart(shaped, &log);
+    lib.components_mut().push(("counts", crate::component_maker(move || c.clone())));
+    // `taking`, joined to what it reads as `with` by an ordinary edge.
+    let beside = || Component { inputs: vec![Port::of::<u32>("in").asynchronous(), Port::of::<u32>("with")], ..component(true, num("out")) };
+    lib.components_mut().push(("taking beside", crate::component_maker(beside)));
+    let options = Options { deterministic: true, merge, ..Options::default() };
+    (Program::compile_with(structure, &lib, options).unwrap_or_else(|e| panic!("{e:?}")), log)
+}
+
+/// What `function` gave so far, and what it read beside, a call each.
+fn called(log: &Called, function: &str) -> (Vec<u32>, Vec<u32>) {
+    log.lock().unwrap().iter().filter(|c| c.0 == function).map(|c| (c.1, c.2)).unzip()
+}
+
+fn asked(p: &mut Program, times: usize) -> Vec<Vec<u32>> {
+    (0..times).map(|_| p.next_values().unwrap_or_else(|f| panic!("{f}")).iter().map(|v| v.words[0]).collect()).collect()
+}
+
+/// A knob set at run time reaches every part holding the node, and so does starting it over:
+/// the section the node is of and that of a function apart, the caller's part where that holds
+/// the one or the other.
+#[test]
+fn a_knob_set_at_run_time_reaches_every_part_holding_the_node() {
+    // Which part is the caller's: none of the node's, that of its function apart, its own.
+    for (outputs, producers) in [(&["n", "out"][..], 2), (&["out"], 1), (&[], 1)] {
+        let structure = built(|s| {
+            let n = s.node("counts").named("n");
+            outputs.iter().for_each(|o| _ = s.output(n.out(o)).named(o));
+            if outputs.is_empty() {
+                let t = s.node("taking beside").named("t");
+                t.read("in", n.out("out")).asynchronous();
+                t.read("with", n.out("n"));
+                s.output(t.out("out")).named("o");
+            }
+        });
+        let (mut p, log) = apart(Shaped::default(), crate::Merge::Off, &structure);
+        assert_eq!(p.producers.len(), producers, "{outputs:?}");
+        asked(&mut p, 3);
+        p.set_knob("n", "by", 3.0).unwrap_or_else(|e| panic!("{outputs:?}: {e}"));
+        let before = (called(&log, "count").0.len(), called(&log, "show").0.len());
+        asked(&mut p, 3);
+        let (counts, shown) = (called(&log, "count").0[before.0..].to_vec(), called(&log, "show").0[before.1..].to_vec());
+        assert!(!counts.is_empty() && counts.iter().all(|n| n % 3 == 0), "{outputs:?}: the node's others count by it: {counts:?}");
+        assert!(!shown.is_empty() && shown.iter().all(|out| *out >= 3000), "{outputs:?}: the function apart shows by it: {shown:?}");
+        assert!(p.set_knob("n", "no", 1.0).is_err());
+        p.start_over("n").unwrap_or_else(|e| panic!("{outputs:?}: {e}"));
+        let before = called(&log, "count").0.len();
+        asked(&mut p, 2);
+        assert_eq!(called(&log, "count").0[before..].first(), Some(&3), "{outputs:?}: started over");
+    }
+}
+
+/// A program compiled anew takes over a node two parts hold: its state goes on where it was, and
+/// each part is the section it was (an observation made compiles every part anew).
+#[test]
+fn a_program_compiled_anew_takes_over_a_node_two_parts_hold() {
+    let structure = built(|s| {
+        let n = s.node("counts").named("n");
+        let t = s.node("taking").named("t");
+        t.read("in", n.out("n")).asynchronous();
+        s.output(t.out("out")).named("o");
+        s.output(n.out("out")).named("seen");
+    });
+    let (mut p, log) = apart(Shaped::default(), crate::Merge::Off, &structure);
+    let sections = p.producers.len();
+    asked(&mut p, 3);
+    let before = (called(&log, "count").0, called(&log, "show").0);
+    p.observe(0, Some("watched")).unwrap();
+    assert_eq!(p.producers.len(), sections);
+    asked(&mut p, 3);
+    let (counts, shown) = (called(&log, "count").0, called(&log, "show"));
+    let (last, next) = (before.0.last().copied().unwrap(), counts[before.0.len()]);
+    assert_eq!(next, last + 1, "the count goes on: {counts:?}");
+    assert!(shown.0.len() > before.1.len() && shown.0.windows(2).all(|w| w[0] <= w[1]), "and so does what is shown of it: {shown:?}");
+    assert!(shown.1.iter().all(|count| *count == 0), "on an object that never counted: {shown:?}");
+}
+
 /// The value of node `id`'s first output, shown, after one run (what nothing reads does not
 /// run).
 fn run(program: impl FnOnce(&Structure), id: &str) -> u32 {

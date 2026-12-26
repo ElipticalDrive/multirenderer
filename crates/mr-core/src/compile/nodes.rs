@@ -408,6 +408,13 @@ fn made_of(
     if let Some(half) = structure.half(id) {
         let (held, kept) = decl.holding(&half.functions);
         (decl, own) = (held, kept.into_iter().map(|k| own[k]).collect());
+        // What is kept on disk is kept and given back by one part: the one writing it.
+        let written = |output: &str| decl.outputs.iter().position(|o| o.name == output).is_some_and(|p| decl.functions.iter().any(|f| f.writes_output(p)));
+        if let Some((input, output)) = decl.inputs.iter().find_map(|i| Some((i.name, i.kept_as?))).filter(|(_, o)| !written(o)) {
+            errors.push(wrong(Why::Conflict, format!(
+                "its input `{input}` is given back what `{output}` was kept as on disk, and a function reading it runs apart from the one writing `{output}`, in another part of the structure: what is kept is given back in the part that keeps it"
+            )));
+        }
     }
     let unit = if system.is_some() { Some(&units.host) } else { units.by_name.get(&spec.unit.as_deref()) };
     if unit.is_none() {

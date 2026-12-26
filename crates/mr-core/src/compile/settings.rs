@@ -392,16 +392,36 @@ impl Program {
             Source::BuiltStructure(s) => crate::far::run_with(s, node),
             Source::Part => None,
         };
+        // A node is one, with one set of knobs, in every part holding functions of it: the
+        // part it is of first, then each holding functions that run apart from its others.
+        let apart: Vec<usize> = (0..self.producers.len()).filter(|&p| self.producers[p].holds_functions(node)).collect();
         if let Some(p) = self.producers.iter().position(|p| p.has(run.as_deref().unwrap_or(node))) {
             self.try_knob(node, knob, value)?;
-            let restarted = self.producers[p].set_knob(node, knob, value)?;
-            restarted.into_iter().for_each(|i| self.restart(i));
+            for p in std::iter::once(p).chain(apart) {
+                let restarted = self.producers[p].set_knob(node, knob, value)?;
+                restarted.into_iter().for_each(|i| self.restart(i));
+            }
+            if self.holds_functions(node) {
+                self.knob_contained(node, knob, |p| p.set_knob_unguarded(node, knob, value))?;
+            }
             return Ok(());
         }
         if let Some(run) = (0..self.plan.nodes.len()).filter_map(|n| self.far_run(n)).find(|r| r.has(node)) {
             return run.set_knob(node, knob, value);
         }
-        self.knob_contained(node, knob, |p| p.set_knob_unguarded(node, knob, value))
+        self.knob_contained(node, knob, |p| p.set_knob_unguarded(node, knob, value))?;
+        for p in apart {
+            let restarted = self.producers[p].set_knob(node, knob, value)?;
+            restarted.into_iter().for_each(|i| self.restart(i));
+        }
+        Ok(())
+    }
+
+    /// Whether this program holds functions of node `node` itself: it is a node of its own here,
+    /// not what arrives of another part's.
+    fn holds_functions(&self, node: &str) -> bool {
+        let n = self.plan.nodes.iter().position(|p| p.id == node);
+        n.is_some_and(|n| !self.plan.nodes[n].component.is_empty() && !self.known().arrives(n))
     }
 
     /// Refuses knob `knob` of node `node` of another program at `value` where code of this one
@@ -523,10 +543,26 @@ impl Program {
         let held = |p: &crate::asynchronous::Producer| p.has(run.as_deref().unwrap_or(node));
         // What it gives another part arrives there at a node of its name.
         let here = self.plan.nodes.iter().position(|p| p.id == node);
-        if let Some(p) = self.producers.iter().position(held).filter(|_| here.is_none_or(|n| self.known().arrives(n))) {
-            let restarted = self.producers[p].start_over(node)?;
-            restarted.into_iter().for_each(|i| self.restart(i));
-            return Ok(());
+        // Every part holding functions of it starts over what it holds: the part the node is
+        // of, and each holding functions that run apart from its others.
+        let apart: Vec<usize> = (0..self.producers.len()).filter(|&p| self.producers[p].holds_functions(node)).collect();
+        let begin = |p: &mut Program, n: usize| {
+            p.contained(|p| {
+                let all = p.given_next(n);
+                all.iter().for_each(|&m| p.object_anew(m));
+                p.begin_again(&all);
+            })
+            .map_err(|f| f.to_string())
+        };
+        if let Some(p) = self.producers.iter().position(held).filter(|_| here.is_none_or(|n| self.known().arrives(n) || self.holds_functions(node))) {
+            for p in std::iter::once(p).chain(apart) {
+                let restarted = self.producers[p].start_over(node)?;
+                restarted.into_iter().for_each(|i| self.restart(i));
+            }
+            return match here.filter(|_| self.holds_functions(node)) {
+                Some(n) => begin(self, n),
+                None => Ok(()),
+            };
         }
         // One on a far machine starts over there.
         if let Some(run) = (0..self.plan.nodes.len()).filter_map(|n| self.far_run(n)).find(|r| r.has(node)) {
@@ -536,12 +572,12 @@ impl Program {
         if self.plan.nodes[n].component.is_empty() {
             return Err(format!("`{node}` is the system's own: it holds no state to start over"));
         }
-        self.contained(|p| {
-            let all = p.given_next(n);
-            all.iter().for_each(|&m| p.object_anew(m));
-            p.begin_again(&all);
-        })
-        .map_err(|f| f.to_string())
+        begin(self, n)?;
+        for p in apart {
+            let restarted = self.producers[p].start_over(node)?;
+            restarted.into_iter().for_each(|i| self.restart(i));
+        }
+        Ok(())
     }
 
     /// The state of `nodes` is what their objects, just made, hold, the input nodes filling it

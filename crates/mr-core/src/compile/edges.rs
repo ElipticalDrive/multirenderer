@@ -289,8 +289,9 @@ impl Program {
     /// `A.x -> B.y`.
     pub fn made_from(&self) -> Vec<String> {
         let Source::BuiltStructure(structure) = &self.source else { return vec![] };
-        let of = |i: &usize| format!("{} -> {}", structure.edges[*i].from, structure.edges[*i].to);
-        self.edge_of.iter().map(of).collect()
+        // One the system made, by which a node reads its own output, is made of no edge given.
+        let of = |(shown, i): (&EdgeShown, &usize)| structure.edges.get(*i).map_or_else(|| shown.edge.clone(), |e| format!("{} -> {}", e.from, e.to));
+        self.edges.iter().zip(&self.edge_of).map(of).collect()
     }
 
     /// What it observes: per edge made observed, the name it is observed under and the edge of

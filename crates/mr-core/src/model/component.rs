@@ -342,17 +342,25 @@ impl Component {
 
     /// It as a part of a structure holding only the functions named `functions` of its node has
     /// it ([`crate::structure::Half`]): those functions alone, each input none of them reads
-    /// optional; and the index of each among the functions it had.
+    /// optional and given back nothing kept ([`Port::kept_as`](fn@Port::kept_as)), each output
+    /// another of the node's functions writes not this part's to label
+    /// ([`Port::labelled`](fn@Port::labelled)): the part holding its writer does, once; and the
+    /// index of each among the functions it had.
     pub(crate) fn holding(mut self, functions: &[&'static str]) -> (Component, Vec<usize>) {
         let all = std::mem::take(&mut self.functions);
         let mut kept = vec![];
-        for (k, f) in all.into_iter().enumerate().filter(|(_, f)| functions.contains(&f.name)) {
-            kept.push(k);
-            self.functions.push(f);
+        for (k, f) in all.into_iter().enumerate() {
+            if functions.contains(&f.name) {
+                kept.push(k);
+                self.functions.push(f);
+            } else {
+                (0..self.outputs.len()).filter(|&p| f.writes_output(p)).for_each(|p| self.outputs[p].labelled = false);
+            }
         }
         for i in 0..self.inputs.len() {
             if !self.functions.iter().any(|f| f.reads_input(i)) {
                 self.inputs[i].need = Need::Optional;
+                self.inputs[i].kept_as = None;
             }
         }
         (self, kept)

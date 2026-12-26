@@ -110,10 +110,38 @@ fn keeps(whole: u32, beside: bool) -> Component {
     Component { knobs: vec![BY], ..component(vec![steps("changes"), kept], vec![sum("out"), num("built")], true, new) }
 }
 
+/// [`Store`] with a function `show` giving as `shown` what it reads as `seen`: called on an object
+/// of its own where it runs apart.
+struct ShowsKept(Box<dyn DynNode>);
+impl DynNode for ShowsKept {
+    fn call(&mut self, f: usize, io: &mut Io) {
+        match f {
+            0 => self.0.call(f, io),
+            _ => {
+                let v = *io.input::<u32>(2);
+                io.put(2, v);
+            }
+        }
+    }
+}
+
+/// `store` with a function showing what it reads of the node's own `built`, touching no state: it
+/// runs apart from the one that keeps. `kept`: it reads what was kept too.
+fn shows_kept(kept: bool) -> Component {
+    let mut c = keeps(1, false);
+    c.inputs.push(num("seen").reads_own("built"));
+    c.outputs.push(num("shown"));
+    let reads = std::iter::once(read(2)).chain(kept.then(|| read(1))).collect();
+    c.functions.push(FnDecl { reads, writes: vec![Write::Output { port: 2, how: Out::One }], apis: vec!["native"], ..FnDecl::new("show", Domain::Once) });
+    let new = c.new.clone();
+    c.new = crate::node_maker(move |k| Box::new(ShowsKept(new(k))));
+    c
+}
+
 fn library() -> Library {
     let square = component(vec![num("n"), sum("kept").optional().kept_as("out")], vec![sum("out"), num("built")], false, |_| Box::new(Square));
     let shown = component(vec![sum("in").asynchronous(), num("built").asynchronous()], vec![sum("out"), num("built")], false, |_| Box::new(Show));
-    of(vec![("store", keeps(1, false)), ("tens", keeps(10, false)), ("square", square), ("show", shown)])
+    of(vec![("store", keeps(1, false)), ("tens", keeps(10, false)), ("square", square), ("show", shown), ("shows_kept", shows_kept(false))])
 }
 
 /// The library of `all`, the code of each of a digest of its own.
@@ -143,6 +171,9 @@ fn shown(component: &'static str, asynchronous: bool) -> BuiltStructure {
             read.asynchronous();
         }
         s.output(show.out(if to == "in" { "out" } else { to })).named(from);
+    }
+    if component == "shows_kept" {
+        s.output(keeper.out("shown")).named("shown");
     }
     s.built().unwrap_or_else(|e| panic!("{e}"))
 }
@@ -255,6 +286,25 @@ fn what_was_kept_is_made_once_over_two_processes_and_no_change_is_lost() {
     assert_eq!(run("other"), "[[3, 0], [8, 1]]");
     assert_eq!(run("at once"), "[15, 1]", "data nothing was kept of");
     assert_eq!(run("at once"), "[15, 0]", "and now it is");
+}
+
+/// A node two parts hold, a function of it running apart from the one that keeps, keeps and is
+/// given back once, in the part writing what is kept: as the node with no such function.
+#[test]
+fn a_node_two_parts_hold_keeps_and_is_given_back_once() {
+    if act().is_some() {
+        let p = compiled("shows_kept");
+        assert_eq!(p.producers.len(), 3, "the node's part, its function's, and the one showing");
+        return say(given_each("shows_kept", &[&[1, 2], &[4]]));
+    }
+    let dir = Dir::new("two-parts");
+    let run = || process("a_node_two_parts_hold_keeps_and_is_given_back_once", "each", &dir.0).0;
+    assert_eq!(run(), "[[3, 1], [7, 2]]");
+    assert_eq!(dir.files().len(), 2);
+    assert_eq!(run(), "[[3, 0], [7, 1]]", "given back what it began with, and the change after added to it");
+    // A function reading what was kept apart from the one writing it: refused, by name.
+    let all = refused(true, |c| *c = shows_kept(true));
+    assert!(all.iter().any(|e| e.starts_with("keeper: ") && e.contains("runs apart from the one writing `out`")), "{all:?}");
 }
 
 /// However many changes come, a node keeps what it began with and what it holds last.

@@ -414,10 +414,12 @@ impl Program {
             n.knobs.retain(|(k, _)| crate::model::NODE_KNOBS.iter().all(|d| d.name != k));
         }
         let (own, wired, wrong) = read_of_own(&featured, lib);
+        // Made of no edge of the structure as given, each is its own origin, past those.
+        let own_origins = (0..own.len()).map(|k| given_structure.edges.len() + k);
+        let origins: Vec<usize> = split_of.iter().map(|&k| origins[k]).chain(own_origins).collect();
         featured.edges.extend(own);
         featured.refused.extend(wired);
         refused.add(wrong);
-        let origins: Vec<usize> = split_of.iter().map(|&k| origins[k]).collect();
         let (expanded, inputs) = &refused.of(crate::input::expand(&featured, lib));
         let mut gated = refused.of(gate::expand(expanded, lib, options.gates_async, inputs, (&there, &origins)));
         let together = gated.together(&joined);
