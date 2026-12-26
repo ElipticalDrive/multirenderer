@@ -8,7 +8,7 @@ use crate::{
     boundary,
     command::{Command, Which},
     describe::PortAbout,
-    doc::{EdgeId, Edit, Item, Timing},
+    doc::{EdgeId, Edit, Item},
     editor::{Editor, Open},
     explain::{READERS, READS},
 };
@@ -84,9 +84,9 @@ fn port(ui: &mut Ui, p: &PortAbout, bound: &[String]) {
 
 /// An edge from the side of one end, the timing said where it is not plain.
 pub(super) fn mark(e: &EdgeSpec) -> String {
-    match Timing::of(e) {
-        Timing::InFrame => String::new(),
-        _ => format!("  ({})", e.timing()),
+    match e.timing.in_run() {
+        true => String::new(),
+        false => format!("  ({})", e.timing.word()),
     }
 }
 
@@ -221,8 +221,8 @@ impl Inspector {
         let ty = editor.library.edge_type(g, e);
         ui.heading(RichText::new(id.to_string()).strong());
         line(ui, "type", RichText::new(ty.as_deref().unwrap_or("not known")).color(type_colour(ty.as_deref())));
-        line(ui, "timing", e.timing());
-        line(ui, "fusion", match e.fuse {
+        line(ui, "timing", e.timing.word());
+        line(ui, "fusion", match e.timing.fuse() {
             None => "as the rules decide",
             Some(true) => "marked `fuse`",
             Some(false) => "marked `apart`",
@@ -230,9 +230,9 @@ impl Inspector {
         line(ui, "observed", e.observe.as_deref().unwrap_or("no"));
         said(ui, &why);
         let salt = ui.id().with(("edge", open.id, id.to_string()));
-        if !e.declared_knobs().is_empty() || !e.knobs.is_empty() {
+        if !e.timing.declared_knobs().is_empty() {
             head(ui, "knobs");
-            if let Some((knob, value)) = rows(ui, salt, e.declared_knobs(), &e.knobs, &why, &|_| true) {
+            if let Some((knob, value)) = rows(ui, salt, e.timing.declared_knobs(), e.timing.knobs(), &why, &|_| true) {
                 edits.push(Edit::SetEdgeKnob { edge: id.clone(), knob, value });
             }
         }

@@ -102,9 +102,9 @@ pub fn connect(library: &Described, graph: &BuiltStructure, id: EdgeId) -> Edit 
     let input = |n: &NodeSpec| library.of_node(graph, n)?.inputs.iter().find(|p| p.takes(&id.to.port)).cloned();
     let start = graph.nodes.iter().find(|n| n.id == id.to.node).and_then(input).and_then(|p| p.starts_as);
     let start = start.map(|port| End { node: id.to.node.clone(), port: port.into() });
-    match start.filter(|s| closes && !there.iterated && !graph.edges.iter().any(|e| e.to == *s)) {
+    match start.filter(|s| closes && Timing::of(there) != Timing::Iterated && !graph.edges.iter().any(|e| e.to == *s)) {
         Some(to) => Edit::Several(vec![Edit::Rebind { edge: EdgeId::of(there), to: EdgeId { from: there.from.clone(), to } }, Edit::Bind(id)]),
-        None if there.iterated && !closes => Edit::Several(vec![Edit::Unbind(EdgeId::of(there)), Edit::Bind(id)]),
+        None if Timing::of(there) == Timing::Iterated && !closes => Edit::Several(vec![Edit::Unbind(EdgeId::of(there)), Edit::Bind(id)]),
         None => Edit::Rebind { edge: EdgeId::of(there), to: id },
     }
 }

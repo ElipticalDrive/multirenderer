@@ -17,6 +17,7 @@
 use mr_testing::{compiled, frame, frame_stored, structure, unopened};
 
 use mr_parts::{Fed, image::Image};
+use mr_core::structure::Timing;
 use mr_core::{Builds, EdgeHow, BuiltStructure, Options, Program, UnitSpec};
 use mr_testing::built;
 
@@ -133,8 +134,7 @@ fn a_late_edge_carries_the_previous_frame() {
             let (mut carried, mut opened, mut grids) = (0, 0, 0);
             for k in 0..g.edges.len() {
                 let mut late = g.clone();
-                late.edges[k].late = true;
-                late.edges[k].fuse = None;
+                late.edges[k].timing = Timing::Late;
                 late.edges[k].observe = Some(SEEN.into());
                 let edge = format!("{} -> {}", g.edges[k].from, g.edges[k].to);
                 let mut p = match compile(&late, fuse).unwrap() {
@@ -225,8 +225,7 @@ fn late_edges_from_one_output_each_carry_its_value() {
             let e = &g.edges[all[0]];
             let mut late = g.clone();
             for &k in &all {
-                late.edges[k].late = true;
-                late.edges[k].fuse = None;
+                late.edges[k].timing = Timing::Late;
             }
             let mut p = compile(&late, true).unwrap().unwrap_or_else(|e| panic!("{name}, {from} late: {e:?}"));
             let got = frames(&mut p, SCREEN, FRAMES);
@@ -268,7 +267,7 @@ fn a_late_value_read_by_a_writer_compiled_into_its_reader() {
     }
     let port = out.rsplit('.').next().unwrap();
     g.outputs = vec![("image".into(), mr_testing::end(&format!("again.{port}")))];
-    g.edges.iter_mut().find(|e| e.to.to_string() == colour_in).unwrap().late = true;
+    g.edges.iter_mut().find(|e| e.to.to_string() == colour_in).unwrap().timing = Timing::Late;
     let made = lib.listed(component).unwrap().1();
     for &api in &made.functions[0].apis {
         let native = lib.apis().iter().find(|(n, _)| *n == api).unwrap().1.facts.native;
@@ -300,10 +299,10 @@ fn a_late_value_read_by_a_writer_compiled_into_its_reader() {
 fn a_cycle_needs_a_timing() {
     for name in ["discover", "discover store.place=gpu walk.place=gpu disc.place=gpu shade.place=gpu"] {
         let g = structure(name);
-        let k = g.edges.iter().position(|e| e.iterated).expect("an iterated edge");
+        let k = g.edges.iter().position(|e| e.timing == Timing::Iterated).expect("an iterated edge");
         // The cycle closed by a plain edge, the input's other edge removed.
         let mut plain = g.clone();
-        plain.edges[k].iterated = false;
+        plain.edges[k].timing = Timing::default();
         let to = plain.edges[k].to.clone();
         plain.edges.retain(|e| e.to != to || e.from == g.edges[k].from);
         let Some(refused) = compile(&plain, true) else {
@@ -315,7 +314,7 @@ fn a_cycle_needs_a_timing() {
         assert!(refused.iter().any(|e| e.reason.contains("cycle")), "{refused:?}");
         let mut late = plain.clone();
         let k = late.edges.iter().position(|e| e.to == to).unwrap();
-        late.edges[k].late = true;
+        late.edges[k].timing = Timing::Late;
         let mut p = compile(&late, true).unwrap().unwrap_or_else(|e| panic!("{name}, late: {e:?}"));
         frames(&mut p, SCREEN, FRAMES);
         println!("{name}, late: runs");
@@ -639,14 +638,16 @@ fn values_with_no_grid_extent_are_carried_across_a_change_of_size() {
         }
         for (from, to, is_late) in [("c.out", "a.in", false), ("c.out", "i.in", true), ("a.f", "t.f", true), (size.name.as_str(), "v.in", true)] {
             let mut edge = mr_testing::link(from, to);
-            edge.late = is_late;
+            if is_late {
+                edge.timing = Timing::Late;
+            }
             late.edges.push(edge);
         }
         for (name, at) in [("items", "i.out"), ("open", "t.out"), ("input", "v.out")] {
             mr_testing::show(&mut late, name, at);
         }
         let mut plain = late.clone();
-        plain.edges.iter_mut().for_each(|e| e.late = false);
+        plain.edges.iter_mut().filter(|e| e.timing == Timing::Late).for_each(|e| e.timing = Timing::default());
         // The image and the planted outputs arrive together: one part, the frame.
         let run = |g: &BuiltStructure| -> Option<Vec<Frame>> {
             let (mut g, mut lib) = (g.clone(), lib.clone());

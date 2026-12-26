@@ -2,7 +2,7 @@
 //! makes them again.
 use std::collections::HashMap;
 
-use crate::{Domain, Port, structure::{BuiltStructure, EdgeSpec, End}, wire};
+use crate::{Domain, Port, structure::{BuiltStructure, EdgeSpec, End, Timing}, wire};
 use super::whole::Whole;
 
 /// What a source hands on for one output read asynchronously: the stored form of one of its
@@ -197,7 +197,7 @@ enum Made {
 /// through a late edge (an asynchronous one within a program is late there), as the program
 /// holds them for its source; through one arriving (`arrives`), as they arrived.
 fn made_through(e: &EdgeSpec, j: usize, arrives: &dyn Fn(usize) -> bool) -> Made {
-    match (e.asynchronous && arrives(j), e.late || e.asynchronous) {
+    match (e.timing.is_asynchronous() && arrives(j), e.timing == Timing::Late || e.timing.is_asynchronous()) {
         (true, _) => Made::Arrived,
         (false, true) => Made::Late,
         _ => Made::Itself,

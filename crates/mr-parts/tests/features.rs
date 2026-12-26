@@ -28,7 +28,7 @@ use mr_core::{
     Library, Options, Out, Port, Program, Read, Stored, UnitSpec, Value, Write,
 };
 use mr_parts::planted;
-use mr_core::structure::{Edge, Gate, Input, Node, Structure};
+use mr_core::structure::{Edge, Gate, Input, Node, Structure, Timing};
 use mr_testing::{built, placed, set_field};
 
 const SIZE: [u32; 2] = [64, 40];
@@ -1107,7 +1107,7 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
             &["tb.out -> tp.x: a gate's `loss` is a share from 0 to 1"],
         ),
         (
-            wired(&[("sb", "base"), ("sp", "pass")], &[("sb.out", "sp.x")], |g| g.edges[0].asynchronous = true),
+            wired(&[("sb", "base"), ("sp", "pass")], &[("sb.out", "sp.x")], |g| g.edges[0].timing = Timing::asynchronous()),
             &["sb.out -> sp.x: mismatched types: sp.x does not take"],
         ),
         // Nodes: of no component, one declaring itself wrongly, two of a name.
@@ -1137,7 +1137,7 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
             &["ya.out -> yp.x: `yp.x` takes one edge and `ya.out -> yp.x` binds it already"],
         ),
         (
-            wired(&[("lw", "wordless"), ("lr", "relay"), ("lk", "asks")], &[("lw.f", "lr.f"), ("lr.g", "lr.h"), ("lr.g", "lk.f")], |g| g.edges[1].late = true),
+            wired(&[("lw", "wordless"), ("lr", "relay"), ("lk", "asks")], &[("lw.f", "lr.f"), ("lr.g", "lr.h"), ("lr.g", "lk.f")], |g| g.edges[1].timing = Timing::Late),
             &["lr.h: a self-reference"],
         ),
         (
@@ -1146,7 +1146,7 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
         ),
         // A device not opened, and placement.
         (
-            wired(&[("of", "wordless"), ("ob", "base"), ("ot", "tied_nowhere"), ("op", "pass")], &[("of.f", "ot.f"), ("ob.out", "ot.x"), ("ot.out", "op.x")], |g| g.edges[2].fuse = Some(true)),
+            wired(&[("of", "wordless"), ("ob", "base"), ("ot", "tied_nowhere"), ("op", "pass")], &[("of.f", "ot.f"), ("ob.out", "ot.x"), ("ot.out", "op.x")], |g| g.edges[2].timing = Timing::InRun { fuse: Some(true) }),
             &["cpu: cannot be opened for `unopenable`"],
         ),
         (
@@ -1159,11 +1159,11 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
             &["ca.pass, cb.pass: a cycle with no timing to break it"],
         ),
         (
-            wired(&[("rb", "base"), ("rp", "pass")], &[("rb.out", "rp.first"), ("rp.out", "rp.x")], |g| g.edges[1].iterated = true),
+            wired(&[("rb", "base"), ("rp", "pass")], &[("rb.out", "rp.first"), ("rp.out", "rp.x")], |g| g.edges[1].timing = Timing::Iterated),
             &["rp.out -> rp.x: mismatched types: an iterated edge carries a set of items"],
         ),
         (
-            wired(&[("ma", "base"), ("mp", "pass")], &[("ma.out", "mp.x")], |g| g.edges[0].fuse = Some(true)),
+            wired(&[("ma", "base"), ("mp", "pass")], &[("ma.out", "mp.x")], |g| g.edges[0].timing = Timing::InRun { fuse: Some(true) }),
             &["ma.out -> mp.x: marked `fuse`, and it cannot be"],
         ),
         // What a check follows through an input refused: open functions handed between programs made
@@ -1171,7 +1171,7 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
         (
             wired(&[("eo", "opens"), ("er", "relay"), ("en", "nothing"), ("ek", "asks")], &[("ev", "eo.view"), ("eo.f", "er.f"), ("en.g", "er.h"), ("er.g", "ek.f")], |g| {
                 g.inputs.push(input_node("ev", "Vec<Sight<0>>", &[]));
-                g.edges[3].asynchronous = true;
+                g.edges[3].timing = Timing::asynchronous();
                 show(g, "eshown", "ek.out");
             }),
             &["en: no component `nothing` in the library"],
@@ -1179,7 +1179,7 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
         (
             wired(&[("ha", "base"), ("hp", "pass"), ("hq", "pass")], &[("ha.out", "hp.first"), ("hp.out", "hq.x"), ("hq.out", "hp.x")], |g| {
                 g.edges[1].gates.push(gated(&[("loss", 2.0)]));
-                g.edges[2].iterated = true;
+                g.edges[2].timing = Timing::Iterated;
             }),
             &["hp.out -> hq.x: a gate's `loss` is a share from 0 to 1"],
         ),
@@ -1188,7 +1188,7 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
             wired(&[("jw", "wordless"), ("jr", "relay"), ("jk", "asks"), ("jo", "relay")], &[("jw.f", "jr.f"), ("jr.g", "jr.h"), ("jr.g", "jo.f"), ("jr.g", "jo.first"), ("jo.g", "jo.h"), ("jo.g", "jk.f")], |g| {
                 g.edges[1].gates.push(gated(&[]));
                 g.edges[3].gates.push(gated(&[]));
-                g.edges[4].iterated = true;
+                g.edges[4].timing = Timing::Iterated;
             }),
             &["gate 1 of jr.g -> jr.h: its open functions call themselves", "gate 1 of jr.g -> jo.first: its open functions call themselves"],
         ),
@@ -1196,8 +1196,8 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
         (
             wired(&[("ao", "opens"), ("ak", "asks")], &[("av", "ao.view"), ("ao.f", "ak.f")], |g| {
                 g.inputs.push(input_node("av", "Vec<Sight<0>>", &[]));
-                g.edges[0].fuse = Some(true);
-                g.edges[1].asynchronous = true;
+                g.edges[0].timing = Timing::InRun { fuse: Some(true) };
+                g.edges[1].timing = Timing::asynchronous();
                 show(g, "shown", "ak.out");
             }),
             &["av.value -> ao.view: marked `fuse`, and it cannot be"],

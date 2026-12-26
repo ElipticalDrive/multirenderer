@@ -10,7 +10,7 @@ use crate::{
     compile::{Checked, Engine, Invalid, Merge, Options, Program, plan_nodes},
     gate::Gate,
     label::Asking,
-    structure::{EdgeSpec, End, BuiltStructure, NodeSpec},
+    structure::{EdgeSpec, End, BuiltStructure, NodeSpec, Timing},
     lockstep,
     model::{Out, Read, Write},
     source::Places,
@@ -174,7 +174,7 @@ pub(crate) fn split(
     let asking = Arc::new(Asking::of(structure, inputs, |n| whole.component(n)));
     let roots = joined_nodes(&whole, together);
     let apart = outputs_apart(&whole, &roots);
-    if !structure.edges.iter().any(|e| e.asynchronous) && apart.is_empty() {
+    if !structure.edges.iter().any(|e| e.timing.is_asynchronous()) && apart.is_empty() {
         let unsplit = Split {
             callers: structure.clone(),
             edges: (0..structure.edges.len()).collect(),
@@ -229,7 +229,7 @@ pub(crate) fn split(
     }
     // Whether parts are in lockstep needs every asynchronous edge known: with one refused, the
     // parts are checked apart. Any other refusal is found again in the structure collapsed.
-    let known = !structure.edges.iter().any(|e| e.asynchronous && refused_inputs.contains(&e.to));
+    let known = !structure.edges.iter().any(|e| e.timing.is_asynchronous() && refused_inputs.contains(&e.to));
     if known && lockstep.contains(&Some(Ok(()))) {
         return collapsed(structure, lib, gates, inputs, (lines, together), merge, &lockstep);
     }
@@ -322,7 +322,7 @@ fn joined_nodes(whole: &Whole, together: &[Together]) -> Vec<usize> {
         let (a, b) = (root(&mut parent, a), root(&mut parent, b));
         parent[a] = b;
     };
-    for e in whole.structure.edges.iter().filter(|e| !e.asynchronous) {
+    for e in whole.structure.edges.iter().filter(|e| !e.timing.is_asynchronous()) {
         if let (Some(a), Some(b)) = (whole.at(&e.from), whole.at(&e.to))
             && whole.joins(a, b)
         {
@@ -378,7 +378,7 @@ fn observed_twice(structure: &BuiltStructure, errors: &mut Vec<Invalid>) -> Hash
 fn asynchronous_edges(whole: &Whole, refused_inputs: &mut Vec<End>, errors: &mut Vec<Invalid>) -> Vec<AsyncEdge> {
     let structure = whole.structure;
     let mut edges = vec![];
-    for (i, e) in structure.edges.iter().enumerate().filter(|(_, e)| e.asynchronous && !structure.refused.contains(&e.to)) {
+    for (i, e) in structure.edges.iter().enumerate().filter(|(_, e)| e.timing.is_asynchronous() && !structure.refused.contains(&e.to)) {
         let (Some(from), Some(to)) = (whole.at(&e.from), whole.at(&e.to)) else {
             for end in [&e.from, &e.to] {
                 if whole.at(end).is_none() {
@@ -464,7 +464,7 @@ fn holders(whole: &Whole, roots: &[usize], part_of: &[PartId]) -> Vec<Vec<PartId
     let mut sizes: HashMap<usize, usize> = HashMap::new();
     roots.iter().for_each(|&r| *sizes.entry(r).or_default() += 1);
     let mut held_by: Vec<Vec<PartId>> = part_of.iter().map(|&k| vec![k]).collect();
-    for e in structure.edges.iter().filter(|e| !e.asynchronous) {
+    for e in structure.edges.iter().filter(|e| !e.timing.is_asynchronous()) {
         if let (Some(a), Some(b)) = (whole.at(&e.from), whole.at(&e.to))
             && !whole.joins(a, b)
         {
@@ -551,9 +551,7 @@ fn collapsed(
     let gone: Vec<usize> = (0..lockstep.len()).filter(|&k| lockstep[k] == Some(Ok(()))).collect();
     let mut one = structure.clone();
     for &k in &gone {
-        one.edges[k].asynchronous = false;
-        // The knobs of an asynchronous edge: an ordinary one has none.
-        one.edges[k].knobs.clear();
+        one.edges[k].timing = Timing::default();
     }
     let (mut split, refused) = split(&one, lib, gates, inputs, lines, together, merge);
     for k in gone {
@@ -632,7 +630,7 @@ impl Split {
         for (i, e) in whole.structure.edges.iter().enumerate() {
             let e = EdgeSpec { observe: e.observe.clone().filter(|_| !unobserved.contains(&i)), ..e.clone() };
             let from_input = whole.at(&e.from).is_some_and(|a| whole.at(&e.to).is_some_and(|b| !whole.joins(a, b)));
-            let end = if e.asynchronous || from_input { &e.to } else { &e.from };
+            let end = if e.timing.is_asynchronous() || from_input { &e.to } else { &e.from };
             let Some(k) = whole.at(end).and_then(|n| part_of[n]) else {
                 self.callers.edges.push(e);
                 self.edges.push(i);

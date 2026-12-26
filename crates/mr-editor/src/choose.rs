@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use mr_core::{BuiltStructure, UnitSpec, structure::{End, NodeSpec}};
+use mr_core::{BuiltStructure, UnitSpec, structure::{End, NodeSpec, Timing}};
 
 use mr_parts::sink::Sink;
 
@@ -372,7 +372,7 @@ pub const RANKS: [&str; 4] = ["image by", "storage", "runs on", "variant"];
 /// declare.
 pub fn kinds(library: &Described, graph: &BuiltStructure) -> Vec<String> {
     let graph = &graph.ungrouped();
-    let now: Vec<_> = graph.edges.iter().filter(|e| !e.late && !e.iterated).collect();
+    let now: Vec<_> = graph.edges.iter().filter(|e| !matches!(e.timing, Timing::Late | Timing::Iterated)).collect();
     fn reached_from<'g>(now: &[&'g mr_core::structure::EdgeSpec], from: &'g str) -> BTreeSet<&'g str> {
         let mut seen: BTreeSet<&str> = [from].into();
         loop {
@@ -453,9 +453,9 @@ pub fn kinds(library: &Described, graph: &BuiltStructure) -> Vec<String> {
     let flags = [
         ("reference", behind.iter().any(|n| about(n).is_some_and(|a| a.reference))),
         ("post", order.iter().any(|n| *n != meet && after.contains(n))),
-        ("asynchronous", graph.edges.iter().any(|e| e.asynchronous)),
-        ("late", graph.edges.iter().any(|e| e.late)),
-        ("iterated", graph.edges.iter().any(|e| e.iterated)),
+        ("asynchronous", graph.edges.iter().any(|e| e.timing.is_asynchronous())),
+        ("late", graph.edges.iter().any(|e| e.timing == Timing::Late)),
+        ("iterated", graph.edges.iter().any(|e| e.timing == Timing::Iterated)),
         ("gated", graph.edges.iter().any(|e| !e.gates.is_empty())),
     ];
     let variant = flags.iter().filter(|f| f.1).map(|f| f.0).collect::<Vec<_>>().join(", ");

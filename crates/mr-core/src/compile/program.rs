@@ -572,7 +572,7 @@ impl Program {
         let (given, outputs) = self.outputs.drain(..).partition(|(n, _)| names.contains(n));
         self.outputs = outputs;
         for (e, shown) in structure.edges.iter().zip(shown) {
-            if e.asynchronous && gives.gives(&e.from.node) && self.producers.iter().any(|p| p.has(&e.to.node)) {
+            if e.timing.is_asynchronous() && gives.gives(&e.from.node) && self.producers.iter().any(|p| p.has(&e.to.node)) {
                 shown.as_mut().expect("in one part").replaces = true;
             }
         }
@@ -740,7 +740,7 @@ impl Program {
             .edges
             .iter()
             .zip(&ends)
-            .filter_map(|(e, end)| Some(((*end)?, e.fuse?)))
+            .filter_map(|(e, end)| Some(((*end)?, e.timing.fuse()?)))
             .collect();
         let on = options.fuse;
         // The marks asked of the fused form as it stands before any build: whether an edge fuses

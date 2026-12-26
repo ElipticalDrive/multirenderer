@@ -234,7 +234,7 @@ fn the_menus_of_edge_and_port_do_what_they_say() {
         assert_eq!(Timing::of(&choose(&mut h, entry)), row.0, "{entry}");
     }
     for (row, entry) in FUSIONS.iter().zip(&fusions) {
-        assert_eq!(choose(&mut h, entry).fuse, row.0, "{entry}");
+        assert_eq!(choose(&mut h, entry).timing.fuse(), row.0, "{entry}");
     }
     menu(&mut h);
     h.press("add a gate");

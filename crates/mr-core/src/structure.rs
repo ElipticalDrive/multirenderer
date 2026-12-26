@@ -68,7 +68,7 @@
 //! ([`node_type!`](crate::node_type)); a mark is put on the value read.
 //!
 //! ```
-//! use mr_core::structure::{Holds, Part, Structure};
+//! use mr_core::structure::{Holds, Part, Structure, Timing};
 //!
 //! pub struct Whole;
 //! pub struct Member;
@@ -98,7 +98,7 @@
 //! walk.more(walk.hits.late());
 //! s.output(walk.hits);
 //! let g = s.built().unwrap();
-//! assert_eq!(g.edges.iter().map(|e| (e.to.port.as_str(), e.late)).collect::<Vec<_>>(), [("rays", false), ("eye", false), ("more", true)]);
+//! assert_eq!(g.edges.iter().map(|e| (e.to.port.as_str(), e.timing == Timing::Late)).collect::<Vec<_>>(), [("rays", false), ("eye", false), ("more", true)]);
 //! # }
 //! ```
 //!
@@ -151,7 +151,7 @@
 use std::{cell::RefCell, collections::BTreeSet};
 
 use crate::{
-    Component, KnobDecl, Library, MakeNodeType, UnitSpec, asynchronous,
+    Component, KnobDecl, Library, MakeNodeType, UnitSpec,
     model::knob_value,
     source::{Call, Place, Places},
 };
@@ -161,7 +161,7 @@ mod conversion;
 mod settings;
 mod typed;
 mod written;
-pub use built::{BuiltStructure, EdgeSpec, End, GateSpec, GroupSpec, Kept, INPUT_PORT, InputSpec, NodeSpec, Opened, Through};
+pub use built::{BuiltStructure, EdgeSpec, End, GateSpec, GroupSpec, Kept, INPUT_PORT, InputSpec, NodeSpec, Opened, Through, Timing};
 pub use conversion::{CONVERSION_FORM, Conversion, Converted, GivesOf, TakesOf};
 pub use settings::{PLACE, Said, Settings};
 pub use typed::{Given, Holds, Marked, Part, Placed, Read, Reads};
@@ -263,7 +263,8 @@ struct MadeEdge {
 /// How an edge is read: what the calls marking it say.
 #[derive(Clone, Default)]
 struct How {
-    marks: Vec<Mark>,
+    /// The timing each call marking it states: one at most, else it is refused.
+    marks: Vec<Timing>,
     knobs: Values,
     gates: Vec<Gate>,
     observe: Option<String>,
@@ -276,13 +277,29 @@ struct MadeOutput {
     places: Places,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Mark {
-    Fuse,
-    Apart,
-    Iterated,
-    Late,
-    Async,
+impl How {
+    /// The timing stated; refused where two are, or where a knob is set that the one stated does
+    /// not have.
+    fn timing(&self) -> Result<Timing, String> {
+        let stated = match &self.marks[..] {
+            [] => Timing::default(),
+            [one] => one.clone(),
+            [one, other, ..] => {
+                let said = |t: &Timing| t.mark().expect("a mark's timing");
+                return Err(format!(
+                    "marked `{}` and `{}`: an edge has one timing, and `fuse` and `apart` are said of one read in the run it is made in",
+                    said(one),
+                    said(other)
+                ));
+            }
+        };
+        let knobs = numbers(&self.knobs, stated.declared_knobs());
+        match (stated, self.knobs.first()) {
+            (Timing::Asynchronous { .. }, _) => Ok(Timing::Asynchronous { knobs: knobs? }),
+            (other, Some((name, _))) => Err(other.no_knob(name)),
+            (other, None) => Ok(other),
+        }
+    }
 }
 
 /// A component a program defines, for the library it is compiled with, and its node type where
@@ -380,7 +397,8 @@ pub struct Output<'s> {
     from: Source,
 }
 
-/// An edge of a [`Structure`]: one port reading one output. It has one mark at most.
+/// An edge of a [`Structure`]: one port reading one output. It has one timing: of two marks, each
+/// saying one, the structure is refused.
 #[derive(Clone, Copy)]
 pub struct Edge<'s> {
     of: &'s Structure,
@@ -643,18 +661,9 @@ impl Structure {
         for e in &made.edges {
             let (from, to) = (end(&e.from), End { node: nodes[e.to].clone(), port: e.port.clone() });
             let said = |why: String| format!("edge {from} -> {to}: {why}");
-            if e.how.marks.len() > 1 {
-                return Err(said(format!("marked more than once ({:?})", e.how.marks)));
-            }
-            let is = |m: Mark| e.how.marks.contains(&m);
-            let decls = if is(Mark::Async) { asynchronous::KNOBS } else { &[] };
             let gate = |g: &Gate| Ok(GateSpec { knobs: numbers(&g.knobs, crate::gate::KNOBS)?, holds: None, places: g.places.clone() });
             g.edges.push(EdgeSpec {
-                fuse: (is(Mark::Fuse) || is(Mark::Apart)).then(|| is(Mark::Fuse)),
-                iterated: is(Mark::Iterated),
-                late: is(Mark::Late),
-                asynchronous: is(Mark::Async),
-                knobs: numbers(&e.how.knobs, decls).map_err(said)?,
+                timing: e.how.timing().map_err(said)?,
                 gates: e.how.gates.iter().map(gate).collect::<Result<_, String>>().map_err(said)?,
                 observe: e.how.observe.clone(),
                 places: e.how.places.clone(),
@@ -937,31 +946,31 @@ macro_rules! says_how {
         /// Marks it `fuse`: it must be fused.
         #[track_caller]
         pub fn fuse(self) -> $gives {
-            self.said(Call::Fuse, "", |e| e.marks.push(Mark::Fuse))
+            self.said(Call::Fuse, "", |e| e.marks.push(Timing::InRun { fuse: Some(true) }))
         }
 
         /// Marks it `apart`: it is never fused.
         #[track_caller]
         pub fn apart(self) -> $gives {
-            self.said(Call::Apart, "", |e| e.marks.push(Mark::Apart))
+            self.said(Call::Apart, "", |e| e.marks.push(Timing::InRun { fuse: Some(false) }))
         }
 
         /// Marks it `iterated`: its value is read in the next round.
         #[track_caller]
         pub fn iterated(self) -> $gives {
-            self.said(Call::Iterated, "", |e| e.marks.push(Mark::Iterated))
+            self.said(Call::Iterated, "", |e| e.marks.push(Timing::Iterated))
         }
 
         /// Marks it `late`: the value read is the one before.
         #[track_caller]
         pub fn late(self) -> $gives {
-            self.said(Call::Late, "", |e| e.marks.push(Mark::Late))
+            self.said(Call::Late, "", |e| e.marks.push(Timing::Late))
         }
 
         /// Marks it `async`: its producer runs at its own pace.
         #[track_caller]
         pub fn asynchronous(self) -> $gives {
-            self.said(Call::Asynchronous, "", |e| e.marks.push(Mark::Async))
+            self.said(Call::Asynchronous, "", |e| e.marks.push(Timing::asynchronous()))
         }
 
         /// Sets its knob `name`, one its mark declares.

@@ -146,7 +146,7 @@ fn choices(o: &Offer, line: &str, arg: &Arg) -> Vec<(String, String)> {
             let edge = o.graph.edges.iter().find(|e| Some(&e.from) == end("A.out").as_ref() && Some(&e.to) == end("B.in").as_ref());
             let declared = match given(line, "N") {
                 Some(_) => mr_core::gate::KNOBS,
-                None => edge.map_or(&[][..], |e| e.declared_knobs()),
+                None => edge.map_or(&[][..], |e| e.timing.declared_knobs()),
             };
             declared.iter().map(|k| (k.name.to_string(), k.doc.to_string())).collect()
         }

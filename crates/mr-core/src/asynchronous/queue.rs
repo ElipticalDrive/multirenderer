@@ -23,7 +23,7 @@ pub(crate) const KNOBS: &[KnobDecl] = &[KnobDecl {
 /// How many finished values may wait on asynchronous edge `e` (`None`: any number), or why
 /// what it says is no such number.
 pub(crate) fn waiting(e: &EdgeSpec) -> Result<Option<u64>, String> {
-    let v = e.knob("waiting").ok_or("not an asynchronous edge")?;
+    let v = e.timing.knob("waiting").ok_or("not an asynchronous edge")?;
     if v == f64::INFINITY {
         Ok(None)
     } else if v >= 1.0 {

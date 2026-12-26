@@ -14,7 +14,7 @@ use crate::{
     model::{Out, Write},
     of_system::Requests,
     scheduler::waiting,
-    structure::{BuiltStructure, EdgeSpec, End, INPUT_PORT, InputSpec, Opened},
+    structure::{BuiltStructure, EdgeSpec, End, INPUT_PORT, InputSpec, Opened, Timing},
     wire,
 };
 use super::{Fault, Lost, Session, identity};
@@ -61,7 +61,7 @@ pub(crate) fn sections(structure: &BuiltStructure, machine: &str) -> Vec<Vec<Str
     let at = |id: &str| nodes.iter().position(|n| *n == id);
     // Per node, the first node of its section.
     let mut first: Vec<usize> = (0..nodes.len()).collect();
-    for e in structure.edges.iter().filter(|e| !e.asynchronous) {
+    for e in structure.edges.iter().filter(|e| !e.timing.is_asynchronous()) {
         let Some(to) = at(&e.to.node) else { continue };
         for from in structure.sources(&e.from).iter().filter_map(|s| at(&s.node)) {
             let (a, b) = (first[from].min(first[to]), first[from].max(first[to]));
@@ -147,7 +147,7 @@ fn entering(structure: &BuiltStructure, nodes: &[String]) -> Vec<Enters> {
         }
         let whole = e.from.port == INPUT_PORT && !structure.nodes.iter().any(|n| n.id == e.from.node);
         let output = if whole { e.from.node.clone() } else { e.from.to_string() };
-        let plain = !e.iterated && !e.late && !e.asynchronous && e.gates.is_empty() && e.observe.is_none();
+        let plain = e.timing.in_run() && e.gates.is_empty() && e.observe.is_none();
         let (count, shared) = seen.entry(output.clone()).or_default();
         let name = match shared.clone().filter(|_| plain) {
             Some(name) => name,
@@ -245,11 +245,7 @@ fn cut_of(structure: &BuiltStructure, lib: &Library, machine: &str, nodes: &[Str
         Some(x) => EdgeSpec {
             from: End { node: x.name.clone(), port: INPUT_PORT.into() },
             to: e.to.clone(),
-            fuse: None,
-            iterated: false,
-            late: false,
-            asynchronous: false,
-            knobs: vec![],
+            timing: Timing::default(),
             gates: vec![],
             observe: None,
             places: e.places.clone(),
@@ -973,7 +969,7 @@ pub(crate) fn again<'g>(
         fn node(e: &EdgeSpec) -> (At<'_>, At<'_>) {
             ((None, &e.from.node), (None, &e.to.node))
         }
-        let plain = edges.iter().filter(|(_, e, a, b)| !e.iterated && round.contains(a) && round.contains(b));
+        let plain = edges.iter().filter(|(_, e, a, b)| e.timing != Timing::Iterated && round.contains(a) && round.contains(b));
         let plain: Vec<(At, At)> = plain.map(|(_, e, ..)| node(e)).collect();
         if plain.iter().any(|&(x, _)| reached(x, &plain).contains(&x)) {
             left.extend(round.iter().filter_map(|x| x.0));

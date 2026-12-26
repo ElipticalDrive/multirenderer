@@ -113,7 +113,7 @@ impl Menu {
         let timing = Timing::ALL.iter().map(|&(t, word, line)| {
             // An edge has one mark: a timing takes the place of `fuse` or `apart`, and back.
             let set = Edit::SetTiming { edge: id.clone(), timing: t };
-            let edit = match t != Timing::InFrame && e.fuse.is_some() {
+            let edit = match t != Timing::InFrame && e.timing.fuse().is_some() {
                 true => Edit::Several(vec![Edit::SetFusion { edge: id.clone(), fuse: None }, set]),
                 false => set,
             };
@@ -126,13 +126,13 @@ impl Menu {
                 true => Edit::Several(vec![Edit::SetTiming { edge: id.clone(), timing: Timing::InFrame }, set]),
                 false => set,
             };
-            (row_label(word, line), e.fuse == f, edit)
+            (row_label(word, line), e.timing.fuse() == f, edit)
         });
         one_of(ui, "fusion", fusion.collect());
         let salt = Id::new(("edge menu", id.to_string()));
-        if !e.declared_knobs().is_empty() || !e.knobs.is_empty() {
+        if !e.timing.declared_knobs().is_empty() {
             ui.separator();
-            if let Some((knob, value)) = inspector::rows(ui, salt, e.declared_knobs(), &e.knobs, &[], &|_| true) {
+            if let Some((knob, value)) = inspector::rows(ui, salt, e.timing.declared_knobs(), e.timing.knobs(), &[], &|_| true) {
                 given.edit(Edit::SetEdgeKnob { edge: id.clone(), knob, value });
             }
         }

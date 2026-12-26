@@ -16,6 +16,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use mr_core::structure::Timing;
 use mr_core::{ApiDecl, Backend, Bind, Buf, Builds, Built, Calls, Component, DynNode, MakeComponent, BuiltStructure, Group, InputElement, Invalid, Io, Options, Plan, Program};
 use mr_testing::built;
 
@@ -681,7 +682,7 @@ fn a_time_limit_reaches_the_calls_of_a_producer() {
     let ms = |n| Some(Duration::from_millis(n));
     let apart = |limit: Option<f64>| {
         on_gpu(|g| {
-            g.edges.iter_mut().filter(|e| e.from.node == "prim").for_each(|e| e.asynchronous = true);
+            g.edges.iter_mut().filter(|e| e.from.node == "prim").for_each(|e| e.timing = Timing::asynchronous());
             let prim = g.nodes.iter_mut().find(|n| n.id == "prim").unwrap();
             prim.knobs.extend(limit.map(|v| (LIMIT.to_string(), v)));
         })

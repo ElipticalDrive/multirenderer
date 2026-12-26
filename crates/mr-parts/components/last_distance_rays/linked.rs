@@ -2,7 +2,7 @@
 //! world and view stand still: the first frame, its hint all misses, is the structure's without a
 //! hint bit for bit; each frame after meets the same but for the rounding of its distances,
 //! some of which it moves (the hint is read).
-use mr_core::{BuiltStructure, Options, structure::EdgeSpec};
+use mr_core::{BuiltStructure, Options, structure::{EdgeSpec, Timing}};
 use mr_testing::{compiled, fed, frame_stored, structure, link, shown};
 
 const SCREEN: [u32; 2] = [64, 40];
@@ -28,7 +28,7 @@ fn its_own_hits_of_the_frame_before_are_its_hint() {
     for fuse in [false, true] {
         let mut g = structure("spine prim=last_distance_rays");
         let whole = hits(g.clone(), fuse);
-        g.edges.push(EdgeSpec { late: true, ..link("prim.hits", "prim.hint") });
+        g.edges.push(EdgeSpec { timing: Timing::Late, ..link("prim.hits", "prim.hint") });
         let hinted = hits(g, fuse);
         assert!(hinted[0] == whole[0], "the first frame has no hint");
         for (frame, ((got, each), (want, _))) in hinted.iter().zip(&whole).enumerate().skip(1) {

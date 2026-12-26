@@ -35,7 +35,7 @@ use std::any::TypeId;
 use crate::{
     Access, Component, Domain, Failure, InputElement, InputValue, Library, Meaning, Mode, Need, Out, Program, Read, UnitSpec, Write,
     check::{Place, components, edge, node, placements, regions, staying},
-    structure::{EdgeSpec, End, BuiltStructure, INPUT_PORT, InputSpec},
+    structure::{EdgeSpec, End, BuiltStructure, INPUT_PORT, InputSpec, Timing},
 };
 
 /// At most this many nodes per structure unless [`sample_of`] is given another number.
@@ -121,7 +121,7 @@ fn leads(g: &BuiltStructure, from: &str, to: &str) -> bool {
 /// Whether node `from` leads to node `to` within one run: through plain edges only, not late,
 /// asynchronous or iterated ones.
 fn leads_in_run(g: &BuiltStructure, from: &str, to: &str) -> bool {
-    reaches(g, from, to, |e| !e.late && !e.asynchronous && !e.iterated)
+    reaches(g, from, to, |e| e.timing.in_run())
 }
 
 fn reaches(g: &BuiltStructure, from: &str, to: &str, take: impl Fn(&EdgeSpec) -> bool) -> bool {
@@ -146,9 +146,9 @@ fn reaches(g: &BuiltStructure, from: &str, to: &str, take: impl Fn(&EdgeSpec) ->
 fn from_input(rng: &mut Rng, input: &str, node: &str, port: &str, takes_async: bool, late: usize) -> EdgeSpec {
     let mut e = edge((input, INPUT_PORT), (node, port));
     if takes_async && rng.one_in(3) {
-        e.asynchronous = true;
-    } else {
-        e.late = rng.one_in(late);
+        e.timing = Timing::asynchronous();
+    } else if rng.one_in(late) {
+        e.timing = Timing::Late;
     }
     e
 }
@@ -358,11 +358,13 @@ fn draw(lib: &Library, seed: u64, nodes: usize, attempt: u64, from: Option<usize
             let mut e = edge((&src, parts[made[from.0].part].1.outputs[from.1].name), (&dst, parts[made[k].part].1.inputs[i].name));
             if leads(&g, &dst, &src) {
                 // A cycle: mostly broken by a late edge.
-                e.late = !rng.one_in(8);
+                if !rng.one_in(8) {
+                    e.timing = Timing::Late;
+                }
             } else if takes_async && rng.one_in(3) {
-                e.asynchronous = true;
-            } else {
-                e.late = rng.one_in(late);
+                e.timing = Timing::asynchronous();
+            } else if rng.one_in(late) {
+                e.timing = Timing::Late;
             }
             g.edges.push(e);
         }
@@ -392,7 +394,7 @@ fn draw(lib: &Library, seed: u64, nodes: usize, attempt: u64, from: Option<usize
             let dst = format!("n{k}");
             let at = |port: &str| g.edges.iter().position(|e| e.to.node == dst && e.to.port == port);
             let (bound, begun) = (at(input.name), at(start));
-            if !bound.is_some_and(|e| !g.edges[e].late && !g.edges[e].asynchronous) || !rng.one_in(2) {
+            if !bound.is_some_and(|e| g.edges[e].timing.in_run()) || !rng.one_in(2) {
                 continue;
             }
             let back: Vec<(usize, usize)> = made
@@ -403,7 +405,7 @@ fn draw(lib: &Library, seed: u64, nodes: usize, attempt: u64, from: Option<usize
                 .collect();
             if let Some(&(n, o)) = rng.pick(&back) {
                 let mut e = edge((&format!("n{n}"), parts[made[n].part].1.outputs[o].name), (&dst, input.name));
-                e.iterated = true;
+                e.timing = Timing::Iterated;
                 match (bound, begun) {
                     (Some(b), None) => g.edges[b].to.port = start.into(),
                     (Some(b), Some(_)) => _ = g.edges.remove(b),

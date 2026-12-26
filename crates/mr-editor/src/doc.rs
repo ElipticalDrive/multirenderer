@@ -21,7 +21,7 @@ use std::{
 
 use mr_core::{
     BuiltStructure, UnitSpec,
-    structure::{EdgeSpec, End, GateSpec, InputSpec, NodeSpec},
+    structure::{self, EdgeSpec, End, GateSpec, InputSpec, NodeSpec},
 };
 
 use mr_core::source::{Call, Place};
@@ -281,11 +281,21 @@ impl Timing {
 
     /// Of an edge.
     pub fn of(e: &EdgeSpec) -> Timing {
-        match e {
-            _ if e.iterated => Timing::Iterated,
-            _ if e.late => Timing::Late,
-            _ if e.asynchronous => Timing::Async,
-            _ => Timing::InFrame,
+        match e.timing {
+            structure::Timing::InRun { .. } => Timing::InFrame,
+            structure::Timing::Late => Timing::Late,
+            structure::Timing::Asynchronous { .. } => Timing::Async,
+            structure::Timing::Iterated => Timing::Iterated,
+        }
+    }
+
+    /// It as an edge holds it, nothing else said of the edge.
+    fn stated(self) -> structure::Timing {
+        match self {
+            Timing::InFrame => structure::Timing::default(),
+            Timing::Late => structure::Timing::Late,
+            Timing::Async => structure::Timing::asynchronous(),
+            Timing::Iterated => structure::Timing::Iterated,
         }
     }
 }
@@ -497,11 +507,7 @@ fn make(c: &mut Content, edit: &Edit) -> Result<(), String> {
             g.edges.push(EdgeSpec {
                 from: from.clone(),
                 to: to.clone(),
-                fuse: None,
-                iterated: false,
-                late: false,
-                asynchronous: false,
-                knobs: vec![],
+                timing: structure::Timing::default(),
                 gates: vec![],
                 observe: None,
                 places: Default::default(),
@@ -522,21 +528,27 @@ fn make(c: &mut Content, edit: &Edit) -> Result<(), String> {
         }
         Edit::SetTiming { edge: id, timing } => {
             let e = edge(g, id)?;
-            if e.fuse.is_some() && *timing != Timing::InFrame {
+            if e.timing.fuse().is_some() && *timing != Timing::InFrame {
                 return Err("an edge marked `fuse` or `apart` is in the frame: take that mark off first".into());
             }
-            e.iterated = *timing == Timing::Iterated;
-            e.late = *timing == Timing::Late;
-            e.asynchronous = *timing == Timing::Async;
+            if Timing::of(e) != *timing {
+                e.timing = timing.stated();
+            }
         }
         Edit::SetFusion { edge: id, fuse } => {
-            let e = edge(g, id)?;
-            if fuse.is_some() && Timing::of(e) != Timing::InFrame {
-                return Err(format!("the edge is marked `{}`: only an edge in the frame is marked `fuse` or `apart`", e.timing()));
+            match &mut edge(g, id)?.timing {
+                structure::Timing::InRun { fuse: now } => *now = *fuse,
+                other if fuse.is_some() => {
+                    return Err(format!("the edge is marked `{}`: only an edge in the frame is marked `fuse` or `apart`", other.word()));
+                }
+                _ => {}
             }
-            e.fuse = *fuse;
         }
-        Edit::SetEdgeKnob { edge: id, knob, value } => set(&mut edge(g, id)?.knobs, knob, *value),
+        Edit::SetEdgeKnob { edge: id, knob, value } => match &mut edge(g, id)?.timing {
+            structure::Timing::Asynchronous { knobs } => set(knobs, knob, *value),
+            other if value.is_some() => return Err(other.no_knob(knob)),
+            _ => {}
+        },
         Edit::AddGate { edge: id } => edge(g, id)?.gates.push(GateSpec::default()),
         Edit::RemoveGate { edge: id, gate: i } => {
             gate(g, id, *i)?;
@@ -900,8 +912,8 @@ fn made_by(g: &BuiltStructure) -> Vec<Edit> {
         let id = EdgeId::of(e);
         all.push(Edit::Bind(id.clone()));
         all.extend((Timing::of(e) != Timing::InFrame).then(|| Edit::SetTiming { edge: id.clone(), timing: Timing::of(e) }));
-        all.extend(e.fuse.map(|f| Edit::SetFusion { edge: id.clone(), fuse: Some(f) }));
-        all.extend(e.knobs.iter().map(|(k, v)| Edit::SetEdgeKnob { edge: id.clone(), knob: k.clone(), value: Some(*v) }));
+        all.extend(e.timing.fuse().map(|f| Edit::SetFusion { edge: id.clone(), fuse: Some(f) }));
+        all.extend(e.timing.knobs().iter().map(|(k, v)| Edit::SetEdgeKnob { edge: id.clone(), knob: k.clone(), value: Some(*v) }));
         all.extend(e.observe.iter().map(|o| Edit::Observe { edge: id.clone(), name: Some(o.clone()) }));
         for (k, gate) in e.gates.iter().enumerate() {
             all.push(Edit::AddGate { edge: id.clone() });
@@ -1448,7 +1460,7 @@ impl Document {
             true => Err(format!("`{n}` is the name of a node or an input already")),
             false => Ok(()),
         };
-        let bare = |e: &EdgeSpec| e.fuse.is_none() && !(e.iterated || e.late || e.asynchronous) && e.knobs.is_empty() && e.gates.is_empty() && e.observe.is_none();
+        let bare = |e: &EdgeSpec| e.timing == structure::Timing::default() && e.gates.is_empty() && e.observe.is_none();
         // The edges there are now: built and not taken out since, or added since.
         let kept = g.edges.iter().filter(|e| e.places.made.is_none_or(|m| code.here(m, file).is_some()));
         let mut edges: Vec<(EdgeId, Option<Place>)> = kept.map(|e| (EdgeId::of(e), e.places.made)).collect();
@@ -1531,6 +1543,12 @@ impl Document {
                 for (call, is) in [(Call::Iterated, Timing::Iterated), (Call::Late, Timing::Late), (Call::Asynchronous, Timing::Async)] {
                     let value = (*timing == is).then_some(Value::Nothing);
                     splices.extend(source.set(made, None, call, None, value.as_ref()).map_err(at)?);
+                }
+                // The knobs another timing declares go with it.
+                for (other, ..) in Timing::ALL.iter().filter(|t| t.0 != *timing) {
+                    for knob in other.stated().declared_knobs() {
+                        splices.extend(source.set(made, None, Call::Knob, Some(knob.name), None).map_err(at)?);
+                    }
                 }
                 Ok((splices, None))
             }

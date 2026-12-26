@@ -18,6 +18,7 @@ use std::{
     time::Duration,
 };
 
+use mr_core::structure::Timing;
 use mr_core::{
     Builds, Component, DynNode, MakeComponent, InputElement, Invalid, Io, Isolated, Knob, Options, Program, Renderer, Shot, Status,
     Unmade, Worker, compile::Format, worker,
@@ -686,7 +687,7 @@ fn with_history() -> mr_core::BuiltStructure {
     history.knobs.push(("weight".into(), 0.25));
     g.nodes.push(history);
     let mut last = mr_testing::link("history.colour", "history.last");
-    last.late = true;
+    last.timing = Timing::Late;
     g.edges.extend([mr_testing::link(&from.to_string(), "history.colour"), mr_testing::link(&view, "history.view"), last]);
     g.outputs[0] = (name, mr_testing::end("history.colour"));
     g.outputs.push(("bare".into(), from));

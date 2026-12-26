@@ -2,7 +2,7 @@
 //! calls the structure records ([`Structure`]); the parent module's documentation shows them.
 use std::marker::PhantomData;
 
-use super::{Definition, Gate, Group, How, Input, Mark, Node, Output, Place, Setting, Structure, says_how};
+use super::{Definition, Gate, Group, How, Input, Node, Output, Place, Setting, Structure, Timing, says_how};
 use crate::source::Call;
 
 /// A type whose value, read as it stands, gives one of type `T`: each type its own, and a type

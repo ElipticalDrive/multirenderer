@@ -254,7 +254,7 @@ impl Settling<'_> {
         for e in g.structure.edges.iter_mut().filter(|e| g.feeds.iter().any(|(input, _)| *input == e.from.node)) {
             e.gates.insert(0, GateSpec::holding(Kept::Still));
         }
-        let late = |id: &str, from: &crate::Port, to: &crate::Port| EdgeSpec { late: true, ..edge((id, from.name), (id, to.name)) };
+        let late = |id: &str, from: &crate::Port, to: &crate::Port| EdgeSpec { timing: Timing::Late, ..edge((id, from.name), (id, to.name)) };
         for &(i, o) in own {
             let (input, output) = (&self.c.inputs[i], &self.c.outputs[o]);
             g.edge(self.lib, late("c", output, input));

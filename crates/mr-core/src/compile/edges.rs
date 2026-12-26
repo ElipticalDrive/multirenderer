@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use crate::{asynchronous, backend::Plan, structure::{EdgeSpec, BuiltStructure}, model::{Access, Read}};
+use crate::{asynchronous, backend::Plan, structure::{EdgeSpec, BuiltStructure, Timing}, model::{Access, Read}};
 use super::{Program, Source, engines::Engine, failure::{Invalid, invalid}, fuse::Refusals};
 
 /// How an edge of the structure came out of compilation.
@@ -177,7 +177,7 @@ pub(super) fn bound<'g>(structure: &'g BuiltStructure, ends: &[Option<(usize, us
 pub(super) fn check_marks(edges: &[BoundEdge], shown: &[EdgeShown], fuse: bool) -> Result<(), Vec<Invalid>> {
     let mut errors = vec![];
     for ((e, _), shown) in edges.iter().zip(shown) {
-        match (&shown.how, e.fuse) {
+        match (&shown.how, e.timing.fuse()) {
             (EdgeHow::Stored(reason), Some(true)) if fuse => {
                 errors.push(invalid(&shown.edge, format!("marked `fuse`, and it cannot be: {reason}")))
             }
@@ -212,11 +212,11 @@ pub(super) fn edge_report(
                     how: Access::Calls,
                 }
             });
-            let how = if e.iterated {
+            let how = if e.timing == Timing::Iterated {
                 EdgeHow::Iterated
-            } else if e.late {
+            } else if e.timing == Timing::Late {
                 EdgeHow::Late
-            } else if e.asynchronous {
+            } else if e.timing.is_asynchronous() {
                 let waiting = asynchronous::waiting(e).expect("checked when the structure was split");
                 EdgeHow::Asynchronous { waiting }
             } else if let Some(reason) = why.get(&(n, input)).filter(|_| !calls) {

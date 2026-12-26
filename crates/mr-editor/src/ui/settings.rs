@@ -55,7 +55,7 @@ impl Settings {
             let item = Item::Edge(edge.clone());
             let by = edge.clone();
             let edit = move |knob, value| Edit::SetEdgeKnob { edge: by.clone(), knob, value };
-            groups.push(Knobs { title: title.clone(), what: "edge".into(), item: item.clone(), declared: e.declared_knobs().to_vec(), set: &e.knobs, edit: Box::new(edit) });
+            groups.push(Knobs { title: title.clone(), what: "edge".into(), item: item.clone(), declared: e.timing.declared_knobs().to_vec(), set: e.timing.knobs(), edit: Box::new(edit) });
             for (i, gate) in e.gates.iter().enumerate() {
                 let edge = edge.clone();
                 let edit = move |knob, value| Edit::SetGateKnob { edge: edge.clone(), gate: i, knob, value };

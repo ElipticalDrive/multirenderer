@@ -46,7 +46,7 @@ use crate::guard::Lacking;
 
 use crate::{
     ApiType, Cells, Component, Difference, Domain, Element, Library, Measure, Mode, Need, Out, Region, Options, Program, Stored, Takes, Write, Meaning, Rank, UnitSpec, Value,
-    structure::{EdgeSpec, End, BuiltStructure, GateSpec, Kept, NodeSpec},
+    structure::{EdgeSpec, End, BuiltStructure, GateSpec, Kept, NodeSpec, Timing},
 };
 
 /// What a check samples: each seed is set on every node declaring a knob `seed`, and the
@@ -1331,11 +1331,7 @@ pub(crate) fn edge(from: (&str, &str), to: (&str, &str)) -> EdgeSpec {
     EdgeSpec {
         from: End { node: from.0.into(), port: from.1.into() },
         to: End { node: to.0.into(), port: to.1.into() },
-        fuse: None,
-        iterated: false,
-        late: false,
-        asynchronous: false,
-        knobs: vec![],
+        timing: Timing::default(),
         gates: vec![],
         observe: None,
         places: Default::default(),
@@ -1969,7 +1965,7 @@ fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Com
     for (who, n, pairs) in nodes {
         for &(o, i) in pairs {
             let mut e = edge((who, n.outputs[o].name), (who, n.inputs[i].name));
-            e.iterated = true;
+            e.timing = Timing::Iterated;
             base.edge(lib, e);
         }
     }

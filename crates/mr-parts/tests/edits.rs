@@ -9,6 +9,7 @@
 use mr_testing::{edge_mut, structure, images, node_mut};
 
 use mr_parts::image::Image;
+use mr_core::structure::Timing;
 use mr_core::{BuiltStructure, Options, Program};
 
 const SCREEN: [u32; 2] = [160, 100];
@@ -73,7 +74,7 @@ fn two_lists_of_edits_set_before_one_run_both_arrive() {
     let near = structure("spine");
     // The edits waiting on an asynchronous edge for the storage to take them.
     let mut waiting = near.clone();
-    edge_mut(&mut waiting, "world", "store.changes").asynchronous = true;
+    edge_mut(&mut waiting, "world", "store.changes").timing = Timing::asynchronous();
     // Per edit its cell and the material it is set to, a wall where the camera looks.
     let block = |x: u32, material: u32| {
         (0..6).flat_map(move |a| (0..6).map(move |b| [x + a, 1 + b, 16, material])).collect::<Vec<_>>()

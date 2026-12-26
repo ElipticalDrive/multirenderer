@@ -67,7 +67,7 @@ use std::time::{Duration, Instant};
 
 use mr_parts::image::Image;
 use mr_parts::planted::within;
-use mr_core::structure::{End, NodeSpec};
+use mr_core::structure::{End, NodeSpec, Timing};
 use mr_core::{Access, Builds, Component, Domain, DynNode, EdgeHow, FnDecl, BuiltStructure, InputElement, Io, KnobDecl, Knobs, Library, Options, Out, Port, Program, Read, Stored, Write};
 use mr_core::structure::{Edge, Gate, Node, Structure};
 use mr_testing::{built, edge_mut, node_mut, on_gpu, placed};
@@ -95,7 +95,7 @@ fn framed(g: &BuiltStructure, node: &str) -> bool {
         if g.outputs.iter().any(|(_, e)| e.node == n) {
             return true;
         }
-        for e in g.edges.iter().filter(|e| !e.asynchronous) {
+        for e in g.edges.iter().filter(|e| !e.timing.is_asynchronous()) {
             for (a, b) in [(&e.from.node, &e.to.node), (&e.to.node, &e.from.node)] {
                 if *a == n && !seen.contains(b) {
                     seen.push(b.clone());
@@ -279,13 +279,10 @@ fn an_asynchronous_edge_streams_from_its_producer() {
         for k in 0..g.edges.len() {
             let edge = format!("{} -> {}", g.edges[k].from, g.edges[k].to);
             let mut with = g.clone();
-            with.edges[k].asynchronous = true;
-            with.edges[k].fuse = None;
             // An input the caller feeds: any number of its values may wait.
             let from_input = g.inputs.iter().any(|i| i.name == g.edges[k].from.node);
-            if from_input {
-                with.edges[k].knobs.push(("waiting".into(), f64::INFINITY));
-            }
+            let knobs = if from_input { vec![("waiting".into(), f64::INFINITY)] } else { vec![] };
+            with.edges[k].timing = Timing::Asynchronous { knobs };
             let mut p = match fed(&with, &lib).unwrap() {
                 Ok(p) => p,
                 Err(e) => {
@@ -300,8 +297,7 @@ fn an_asynchronous_edge_streams_from_its_producer() {
             assert_eq!(shown.how, if from_input { EdgeHow::Asynchronous { waiting: None } } else { ONE_WAITS }, "{name}, {edge}");
             // The world before any value: the same edge from the previous frame, in its first.
             let mut late = g.clone();
-            late.edges[k].late = true;
-            late.edges[k].fuse = None;
+            late.edges[k].timing = Timing::Late;
             let mut late = fed(&late, &lib).unwrap().unwrap();
             // An input is set by the caller, never produced by the frame, though other readers
             // read it in the frame (the world's other parts).
@@ -453,8 +449,8 @@ fn wrapped_spine(slow: &Arc<Slow>) -> (BuiltStructure, Library) {
         .clone();
     lib.components_mut().push(("slowed", slowed(make, slow)));
     g.nodes[w].component = "slowed".into();
-    for e in &mut g.edges {
-        e.asynchronous = e.from.node == "world";
+    for e in g.edges.iter_mut().filter(|e| e.from.node == "world") {
+        e.timing = Timing::asynchronous();
     }
     (g, lib)
 }
@@ -534,8 +530,8 @@ fn a_source_joined_to_the_outputs_is_produced_by_the_frame() {
     let k = g.edges.iter().position(|e| e.from.node == "world").unwrap();
     g.outputs.push(("world".into(), g.edges[k].from.clone()));
     let (mut with, mut late) = (g.clone(), g);
-    with.edges[k].asynchronous = true;
-    late.edges[k].late = true;
+    with.edges[k].timing = Timing::asynchronous();
+    late.edges[k].timing = Timing::Late;
     let (mut lib, mut late_lib) = (library(), library());
     mr_testing::together(&mut with, &mut lib);
     mr_testing::together(&mut late, &mut late_lib);
@@ -716,8 +712,7 @@ fn a_producer_takes_asynchronous_edges_as_the_frame_does() {
         let plain: Vec<Image> = (0..2 * VALUES).map(|_| image(&mut plain)).collect();
         let (r, world, _) = relayed(&g, &mut lib, &slow);
         let mut late = g.clone();
-        late.edges[world].late = true;
-        late.edges[world].fuse = None;
+        late.edges[world].timing = Timing::Late;
         let empty = image(&mut compile(&late, &lib).unwrap().unwrap());
         let mut streamed = 0;
         for a in 0..r.edges.len() {
@@ -726,8 +721,7 @@ fn a_producer_takes_asynchronous_edges_as_the_frame_does() {
                 let pair = format!("{} and {}", shown(a), shown(b));
                 let mut with = r.clone();
                 for k in [a, b] {
-                    with.edges[k].asynchronous = true;
-                    with.edges[k].fuse = None;
+                    with.edges[k].timing = Timing::asynchronous();
                 }
                 let mut p = match compile(&with, &lib).unwrap() {
                     Ok(p) => p,
@@ -782,13 +776,12 @@ fn a_producer_takes_asynchronous_edges_as_the_frame_does() {
 fn wrapped_relayed_spine(slow: &Arc<Slow>) -> (BuiltStructure, Library) {
     let (g, mut lib) = wrapped_spine(slow);
     let mut plain = g.clone();
-    for e in &mut plain.edges {
-        e.asynchronous = false;
+    for e in plain.edges.iter_mut().filter(|e| e.timing.is_asynchronous()) {
+        e.timing = Timing::default();
     }
     let (mut r, _, pair) = relayed(&plain, &mut lib, slow);
     for k in pair {
-        r.edges[k].asynchronous = true;
-        r.edges[k].fuse = None;
+        r.edges[k].timing = Timing::asynchronous();
     }
     (r, lib)
 }
@@ -842,8 +835,8 @@ fn a_producer_reading_itself_runs() {
     let (mut g, world, [to_relay, _]) = relayed(&structure("spine"), &mut lib, &slow);
     // The relay reads what it gives, and the frame reads it too.
     g.edges[to_relay].from = g.edges[world].from.clone();
-    for e in &mut g.edges {
-        e.asynchronous = e.from.node == "relay";
+    for e in g.edges.iter_mut().filter(|e| e.from.node == "relay") {
+        e.timing = Timing::asynchronous();
     }
     let mut p = compile(&g, &lib).unwrap().unwrap_or_else(|e| panic!("{e:?}"));
     for _ in 0..VALUES {
@@ -873,7 +866,7 @@ fn plain_frames(n: usize) -> (Image, Vec<Image>) {
     let g = structure("spine");
     let mut late = g.clone();
     let world = late.edges.iter().position(|e| e.from.node == "world").unwrap();
-    late.edges[world].late = true;
+    late.edges[world].timing = Timing::Late;
     let empty = image(&mut compile(&late, &lib).unwrap().unwrap());
     let mut plain = compile(&g, &lib).unwrap().unwrap();
     (empty, (0..n).map(|_| image(&mut plain)).collect())
@@ -891,8 +884,8 @@ fn as_many_values_wait_on_an_edge_as_it_says() {
     // Said nothing (one waits), one, four.
     for (said, most) in [(None, 1), (Some(1.0), 1), (Some(4.0), 4)] {
         let (mut g, lib) = wrapped_spine(&slow);
-        let k = g.edges.iter().position(|e| e.asynchronous).unwrap();
-        g.edges[k].knobs.extend(said.map(|v| ("waiting".to_string(), v)));
+        let k = g.edges.iter().position(|e| e.timing.is_asynchronous()).unwrap();
+        g.edges[k].timing = Timing::Asynchronous { knobs: said.map(|v| ("waiting".to_string(), v)).into_iter().collect() };
         slow.source_runs.store(0, Ordering::SeqCst);
         let mut p = compile(&g, &lib).unwrap().unwrap();
         assert_eq!(p.edges()[k].how, EdgeHow::Asynchronous { waiting: Some(most) });
@@ -913,8 +906,8 @@ fn as_many_values_wait_on_an_edge_as_it_says() {
     }
     // Any number.
     let (mut g, lib) = wrapped_spine(&slow);
-    let k = g.edges.iter().position(|e| e.asynchronous).unwrap();
-    g.edges[k].knobs.push(("waiting".into(), f64::INFINITY));
+    let k = g.edges.iter().position(|e| e.timing.is_asynchronous()).unwrap();
+    g.edges[k].timing = Timing::Asynchronous { knobs: vec![("waiting".into(), f64::INFINITY)] };
     slow.delay.store(1, Ordering::SeqCst);
     slow.source_runs.store(0, Ordering::SeqCst);
     let mut p = compile(&g, &lib).unwrap().unwrap();
@@ -942,16 +935,16 @@ fn a_producer_reading_a_producer_is_bounded_alike() {
     let (mut g, lib) = wrapped_relayed_spine(&slow);
     // The world's values wait for the relay, the relay's for the frame.
     let (world_most, relay_most) = (3, 2);
-    for e in g.edges.iter_mut().filter(|e| e.asynchronous) {
+    for e in g.edges.iter_mut().filter(|e| e.timing.is_asynchronous()) {
         let most = if e.from.node == "world" { world_most } else { relay_most };
-        e.knobs.push(("waiting".into(), most as f64));
+        e.timing = Timing::Asynchronous { knobs: vec![("waiting".into(), most as f64)] };
     }
     slow.source_runs.store(0, Ordering::SeqCst);
     slow.relay_runs.store(0, Ordering::SeqCst);
     let mut p = compile(&g, &lib).unwrap().unwrap();
     for (k, e) in g.edges.iter().enumerate() {
         let shown = p.edge_shown(k).unwrap();
-        if e.asynchronous {
+        if e.timing.is_asynchronous() {
             let most = if e.from.node == "world" { world_most } else { relay_most };
             assert_eq!(shown.how, EdgeHow::Asynchronous { waiting: Some(most) });
         }
@@ -1246,22 +1239,14 @@ fn a_change_asked_of_a_producer_whose_thread_dies_is_answered() {
 #[test]
 fn a_knob_an_edge_does_not_have_is_refused() {
     let lib = library();
-    let marked = |timing: &str, knob: &str, value: f64| {
+    let set = |knob: &str, value: f64| {
         let mut g = mr_testing::structure("spine");
-        let e = edge_mut(&mut g, "world", "store.changes");
-        match timing {
-            "late" => e.late = true,
-            "async" => e.asynchronous = true,
-            "apart" => e.fuse = Some(false),
-            "fuse" => e.fuse = Some(true),
-            _ => assert!(timing.is_empty()),
-        }
-        e.knobs.push((knob.into(), value));
+        edge_mut(&mut g, "world", "store.changes").timing = Timing::Asynchronous { knobs: vec![(knob.into(), value)] };
         g
     };
-    let refused = |timing: &str, knob: &str, value: f64, says: &str| {
-        let with = format!("{timing} {knob}={value}");
-        let g = marked(timing, knob, value);
+    let refused = |knob: &str, value: f64, says: &str| {
+        let with = format!("async {knob}={value}");
+        let g = set(knob, value);
         let e = compile(&g, &lib).unwrap().err().unwrap_or_else(|| panic!("`{with}` compiled"));
         println!("{with}: {}", e[0]);
         assert!(
@@ -1270,15 +1255,23 @@ fn a_knob_an_edge_does_not_have_is_refused() {
             "{with}: {e:?}"
         );
     };
-    refused("async", "depth", 2.0, "no knob `depth`");
-    for timing in ["", "late", "apart", "fuse"] {
-        refused(timing, "waiting", 2.0, "no knob `waiting`");
+    refused("depth", 2.0, "no knob `depth`");
+    // An edge of another timing holds none: the program stating one is refused.
+    type Mark = fn(Edge) -> Edge;
+    let others: [(Mark, &str); 5] =
+        [(|e| e, "in this frame"), (|e| e.late(), "late"), (|e| e.iterated(), "iterated"), (|e| e.apart(), "in this frame"), (|e| e.fuse(), "in this frame")];
+    for (marked, timing) in others {
+        let s = mr_core::Structure::default();
+        let (a, b) = (s.node("some_part").named("a"), s.node("some_part").named("b"));
+        marked(b.read("in", a.out("out"))).knob("waiting", 2);
+        let why = format!("edge a.out -> b.in: the edge has no knob `waiting` (its timing, {timing}, declares none)");
+        assert_eq!(s.built().unwrap_err(), why);
     }
     for value in [0.0, 0.4, -1.0, f64::NAN, f64::NEG_INFINITY] {
-        refused("async", "waiting", value, "a whole number from 1, or inf");
+        refused("waiting", value, "a whole number from 1, or inf");
     }
     // Set, it is taken, and the program runs.
-    image(&mut compile(&marked("async", "waiting", 2.0), &lib).unwrap().unwrap());
+    image(&mut compile(&set("waiting", 2.0), &lib).unwrap().unwrap());
 }
 
 /// spine-async: its world input streamed to the storage, any number of values waiting.
@@ -1295,7 +1288,7 @@ fn an_input_node_streams_to_its_reader() {
     let plain: Vec<Image> = (0..2 * VALUES).map(|_| fed_image(&mut plain)).collect();
     let g = parse("spine-async");
     let mut p = fed(&g, &lib).unwrap().unwrap_or_else(|e| panic!("{e:?}"));
-    let k = g.edges.iter().position(|e| e.asynchronous).unwrap();
+    let k = g.edges.iter().position(|e| e.timing.is_asynchronous()).unwrap();
     assert_eq!(p.edge_shown(k).map(|e| &e.how), Some(&EdgeHow::Asynchronous { waiting: None }), "{:?}", p.edges());
     // Values set with no frame between: all wait.
     for _ in 0..VALUES {
@@ -1313,7 +1306,7 @@ fn an_input_node_streams_to_its_reader() {
     // One may wait: three set join the one waiting, none replaced; the frame takes them and the
     // one it sets. Then five more set, and a frame.
     let mut one = g.clone();
-    one.edges.iter_mut().filter(|e| e.asynchronous).for_each(|e| e.knobs = vec![("waiting".into(), 1.0)]);
+    one.edges.iter_mut().filter(|e| e.timing.is_asynchronous()).for_each(|e| e.timing = Timing::Asynchronous { knobs: vec![("waiting".into(), 1.0)] });
     let mut p = fed(&one, &lib).unwrap().unwrap();
     for (set, seen) in [(3, 4), (5, 10)] {
         for _ in 0..set {

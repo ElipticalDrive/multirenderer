@@ -75,7 +75,7 @@ use crate::{
     Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Library, Mode, Port, Read, Spacing, Stored,
     compile::{EdgeShown, Invalid},
     far::{Run, StatedBy, There, Written, machine_of},
-    structure::{EdgeSpec, End, GateSpec, Kept, BuiltStructure, NodeSpec, Through},
+    structure::{EdgeSpec, End, GateSpec, Kept, BuiltStructure, NodeSpec, Through, Timing},
     model::{Out, Write},
     scheduler::waiting,
     wire,
@@ -509,12 +509,12 @@ pub(crate) fn expand(
         }
     };
     let crosses = |e: &EdgeSpec| far(&e.from.node) != far(&e.to.node);
-    let plain = |e: &EdgeSpec| !(e.iterated || e.late || e.asynchronous);
+    let plain = |e: &EdgeSpec| e.timing.in_run();
     // Whether it becomes an asynchronous edge, where asked of it.
     let takes = |e: &EdgeSpec| component(&e.to).and_then(|c| c.inputs.iter().find(|p| p.name == e.to.port).map(|p| p.asynchronous));
     let forced = |e: &EdgeSpec| force && plain(e) && (crosses(e) || !e.gates.is_empty()) && takes(e) == Some(true);
     let (twice, wrong) = crate::far::again(structure, &places, far, |e| {
-        !structure.refused.contains(&e.to) && !e.late && !e.asynchronous && !forced(e)
+        !structure.refused.contains(&e.to) && e.timing != Timing::Late && !e.timing.is_asynchronous() && !forced(e)
     });
     errors.extend(wrong);
     let read = read_here(structure, &far);
@@ -574,7 +574,7 @@ pub(crate) fn expand(
                 let there = format!("observed on machine `{}`, both its ends there", on(m));
                 let refused = match source {
                     _ if taken => Some(format!("observed as `{name}`, a name another output has")),
-                    _ if e.late || e.iterated => Some(format!(
+                    _ if matches!(e.timing, Timing::Late | Timing::Iterated) => Some(format!(
                         "{there}, and late or iterated: not built; observe an edge with no such mark, or one read on \
                          this machine"
                     )),
@@ -654,9 +654,9 @@ pub(crate) fn expand(
         let refused = if let Some(p) = other {
             let why = crate::split::whole_or_piece(&port, p).unwrap_or_default();
             Some(format!("mismatched types: {} carries {}, {} takes {}{why}", e.from, port.category_name(), e.to, p.category_name()))
-        } else if to_far.is_some() && e.asynchronous && into.is_some_and(|p| !p.asynchronous) {
+        } else if to_far.is_some() && e.timing.is_asynchronous() && into.is_some_and(|p| !p.asynchronous) {
             Some(format!("mismatched types: {} does not take an asynchronous edge", e.to))
-        } else if e.fuse == Some(true) {
+        } else if e.timing.fuse() == Some(true) {
             Some(format!("a gated edge is never fused: its gates stand on it in the compiled program{between}"))
         } else if how != Some(Out::Callable) && port.stored.is_none() {
             Some(format!(
@@ -695,8 +695,7 @@ pub(crate) fn expand(
         };
         let forced = match into {
             Some(_) if forced(e) => {
-                last.asynchronous = true;
-                last.fuse = None;
+                last.timing = Timing::asynchronous();
                 Some(Ok(()))
             }
             Some(_) if force && plain(e) => {
@@ -709,7 +708,7 @@ pub(crate) fn expand(
         // asynchronously too, with the edge's knobs: its source's part never waits for the
         // gates, and the values it gives wait for them as for the node ungated, each crossing
         // once, in order.
-        let caller = last.asynchronous;
+        let caller = last.timing.is_asynchronous();
         let mut from = match from_far {
             Some(m) => run_of(&mut runs, m).leaves(&e.from, &port, written, over.clone()),
             None => e.from.clone(),
@@ -740,11 +739,7 @@ pub(crate) fn expand(
             out.structure.edges.push(EdgeSpec {
                 from: from.clone(),
                 to: to.clone(),
-                fuse: None,
-                iterated: false,
-                late: false,
-                asynchronous: caller && i == 0,
-                knobs: if caller && i == 0 { e.knobs.clone() } else { vec![] },
+                timing: if caller && i == 0 { last.timing.clone() } else { Timing::default() },
                 gates: vec![],
                 observe: None,
                 places: e.places.clone(),
@@ -758,9 +753,9 @@ pub(crate) fn expand(
             let over = over.map(|c| if from_far.is_some() { c.named(crate::compile::arrived_id) } else { c });
             let knobs = &structure.held(&e.to.node).knobs;
             // Its writer's grid is known here; else a late one is fitted to its reader's.
-            let fitted = tc.inputs.iter().position(|p| e.late && written.over.is_none() && p.name == e.to.port);
+            let fitted = tc.inputs.iter().position(|p| e.timing == Timing::Late && written.over.is_none() && p.name == e.to.port);
             let grid = fitted.and_then(|i| tc.functions.iter().find_map(|f| f.grid_read(i))).map(|g| StatedBy::of(&tc, g));
-            last.to = run_of(&mut runs, m).enters(origins[of], &e.to, &port, (reader, e.late, grid), knobs, over);
+            last.to = run_of(&mut runs, m).enters(origins[of], &e.to, &port, (reader, e.timing == Timing::Late, grid), knobs, over);
         }
         // Entering with others as one value, it is there already.
         let one = out.structure.edges.iter().position(|d| to_far.is_some() && d.to == last.to);

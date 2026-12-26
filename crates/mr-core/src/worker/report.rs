@@ -7,7 +7,7 @@ use std::io;
 use super::{count, list, option, optional, strings_in, strings_out};
 use crate::{
     Component, BuiltStructure, KnobDecl, Library, Machine, Mode, Need, Port, Spacing, UnitSpec,
-    structure::{End, EdgeSpec, GateSpec, GroupSpec, InputSpec, NodeSpec},
+    structure::{End, EdgeSpec, GateSpec, GroupSpec, InputSpec, NodeSpec, Timing},
     source::{Call, Place, Places},
     wire::{In, Out},
 };
@@ -55,9 +55,7 @@ pub(super) fn built_out(m: Out, structure: &BuiltStructure) -> Result<Out, Strin
         places_out(m, &g.places)
     });
     let m = count(m, edges, |m, e| {
-        let m = end_out(end_out(m, &e.from), &e.to);
-        let m = option(m, &e.fuse, |m, f| m.u32(*f as u32));
-        let m = numbers_out(m.u32(e.iterated as u32).u32(e.late as u32).u32(e.asynchronous as u32), &e.knobs);
+        let m = timing_out(end_out(end_out(m, &e.from), &e.to), &e.timing);
         let m = count(m, &e.gates, |m, g| places_out(numbers_out(m, &g.knobs), &g.places));
         places_out(option(m, &e.observe, |m, o| m.str(o)), &e.places)
     });
@@ -93,12 +91,10 @@ pub(super) fn built_in(m: &mut In) -> io::Result<BuiltStructure> {
         Ok(GroupSpec { name, ty, members, places: places_in(m)? })
     })?;
     g.edges = list(m, |m| {
-        let (from, to, fuse) = (end_in(m)?, end_in(m)?, optional(m, |m| m.u32().map(|f| f != 0))?);
-        let (iterated, late, asynchronous) = (m.u32()? != 0, m.u32()? != 0, m.u32()? != 0);
-        let knobs = numbers_in(m)?;
+        let (from, to, timing) = (end_in(m)?, end_in(m)?, timing_in(m)?);
         let gates = list(m, |m| Ok(GateSpec { knobs: numbers_in(m)?, holds: None, places: places_in(m)? }))?;
         let observe = optional(m, |m| m.str())?;
-        Ok(EdgeSpec { from, to, fuse, iterated, late, asynchronous, knobs, gates, observe, places: places_in(m)? })
+        Ok(EdgeSpec { from, to, timing, gates, observe, places: places_in(m)? })
     })?;
     g.outputs = list(m, |m| Ok((m.str()?, end_in(m)?)))?;
     g.places = places_in(m)?;
@@ -212,6 +208,25 @@ impl Declared {
 /// `items` kept as long as the process lives.
 fn kept_slice<T>(items: Vec<T>) -> &'static [T] {
     Box::leak(items.into_boxed_slice())
+}
+
+fn timing_out(m: Out, t: &Timing) -> Out {
+    match t {
+        Timing::InRun { fuse } => option(m.u32(0), fuse, |m, f| m.u32(*f as u32)),
+        Timing::Iterated => m.u32(1),
+        Timing::Late => m.u32(2),
+        Timing::Asynchronous { knobs } => numbers_out(m.u32(3), knobs),
+    }
+}
+
+fn timing_in(m: &mut In) -> io::Result<Timing> {
+    Ok(match m.u32()? {
+        0 => Timing::InRun { fuse: optional(m, |m| m.u32().map(|f| f != 0))? },
+        1 => Timing::Iterated,
+        2 => Timing::Late,
+        3 => Timing::Asynchronous { knobs: numbers_in(m)? },
+        _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "an edge's timing")),
+    })
 }
 
 fn need_out(m: Out, n: &Need) -> Out {
@@ -340,6 +355,9 @@ mod tests {
         let cam = s.node("some_camera").knob("tilt", 0.5).within(all).api("some_api").on(&["dev"]).by("some way").of("some category");
         let g = s.group("some members").member("a", view);
         cam.read("view", view).asynchronous().knob("latency", 2).observe("seen");
+        cam.read("before", view).late();
+        cam.read("again", view).iterated();
+        cam.read("beside", view).apart();
         cam.read("more", g).fuse().gate(crate::structure::Gate::default().knob("latency", 3));
         s.output(cam.out("out")).named("shown");
         let structure = s.built().unwrap();

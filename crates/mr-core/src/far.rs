@@ -123,7 +123,7 @@ use std::{
 
 use crate::{
     InputValue, Knob, Library, Program,
-    structure::{Assembled, BuiltStructure, EdgeSpec},
+    structure::{Assembled, BuiltStructure, EdgeSpec, Timing},
     compile::Failure,
     renderer::{Renderer, Shot, Unmade},
     wire::{In, Out},
@@ -397,16 +397,18 @@ fn cut_lines(cut: &BuiltStructure) -> Vec<String> {
         let members: Vec<String> = members.iter().map(|(m, end)| format!("{m} {end}")).collect();
         lines.push(format!("group {name} of {ty}: {}", members.join(", ")));
     }
-    for EdgeSpec { from, to, fuse, iterated, late, asynchronous, knobs: set, gates, observe, places: _ } in edges {
+    for EdgeSpec { from, to, timing, gates, observe, places: _ } in edges {
         let mut line = format!("edge {from} -> {to}");
-        fuse.iter().for_each(|f| line.push_str(if *f { ", fused" } else { ", apart" }));
-        for (is, said) in [(iterated, ", iterated"), (late, ", late"), (asynchronous, ", asynchronous")] {
-            if *is {
-                line.push_str(said);
-            }
-        }
-        if !set.is_empty() {
-            line.push_str(&format!(", knobs{}", knobs(set)));
+        line.push_str(match timing {
+            Timing::InRun { fuse: None } => "",
+            Timing::InRun { fuse: Some(true) } => ", fused",
+            Timing::InRun { fuse: Some(false) } => ", apart",
+            Timing::Iterated => ", iterated",
+            Timing::Late => ", late",
+            Timing::Asynchronous { .. } => ", asynchronous",
+        });
+        if !timing.knobs().is_empty() {
+            line.push_str(&format!(", knobs{}", knobs(timing.knobs())));
         }
         for crate::structure::GateSpec { knobs: k, holds, places: _ } in gates {
             line.push_str(&format!(", a gate{} of knobs{}", holds.map_or(String::new(), |h| format!(" {h}")), knobs(k)));

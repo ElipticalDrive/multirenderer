@@ -46,7 +46,7 @@
 //! in one run, the reader never waiting for it (see [`crate::Program`]).
 //!
 //! Besides its mark an edge takes knobs, as a node does; which it has is its timing's to
-//! declare ([`EdgeSpec::declared_knobs`]). An `async` edge has `waiting`: how many finished
+//! declare ([`Timing::declared_knobs`]). An `async` edge has `waiting`: how many finished
 //! values may wait on it (a whole number from 1, the default, or `inf`: any number).
 //!
 //! An edge may carry gates, each with its own knobs
@@ -117,22 +117,39 @@ pub struct EdgeSpec {
     pub from: End,
     /// The input end.
     pub to: End,
-    /// `Some(true)`: marked `fuse`; `Some(false)`: marked `apart`; `None`: the rules decide.
-    pub fuse: Option<bool>,
-    /// Marked `iterated`: its value reaches the input in the next round of the run.
-    pub iterated: bool,
-    /// Marked `late`: its value reaches the input in the next run.
-    pub late: bool,
-    /// Marked `async`: its value reaches the input whenever its producer finishes one.
-    pub asynchronous: bool,
-    /// Its knobs as set, by name; what it does not set has its declared default.
-    pub knobs: Vec<(String, f64)>,
+    /// When its value reaches the input.
+    pub timing: Timing,
     /// The gates on it, in the order what crosses passes them.
     pub gates: Vec<GateSpec>,
     /// Its value is handed to the caller under this name.
     pub observe: Option<String>,
     /// Where the program said it.
     pub places: Places,
+}
+
+/// When an edge's value reaches its input: one of four, each with what is said of an edge of it alone.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Timing {
+    /// No timing marked: in the run it is made in.
+    InRun {
+        /// `Some(true)`: marked `fuse`; `Some(false)`: marked `apart`; `None`: the rules decide.
+        fuse: Option<bool>,
+    },
+    /// Marked `iterated`: in the next round of the run.
+    Iterated,
+    /// Marked `late`: in the next run.
+    Late,
+    /// Marked `async`: whenever its producer finishes one.
+    Asynchronous {
+        /// Its knobs as set, by name; what it does not set has its declared default.
+        knobs: Vec<(String, f64)>,
+    },
+}
+
+impl Default for Timing {
+    fn default() -> Timing {
+        Timing::InRun { fuse: None }
+    }
 }
 
 /// A gate on an edge: its knobs as set, by name ([`crate::gate::KNOBS`]).
@@ -185,33 +202,77 @@ impl GateSpec {
     }
 }
 
-impl EdgeSpec {
-    /// Its timing, as said of it.
-    pub fn timing(&self) -> &'static str {
+impl Timing {
+    /// The asynchronous one, no knob set.
+    pub fn asynchronous() -> Timing {
+        Timing::Asynchronous { knobs: vec![] }
+    }
+
+    /// Whether the value arrives in the run it is made in.
+    pub fn in_run(&self) -> bool {
+        matches!(self, Timing::InRun { .. })
+    }
+
+    /// Whether the value arrives whenever its producer finishes one.
+    pub fn is_asynchronous(&self) -> bool {
+        matches!(self, Timing::Asynchronous { .. })
+    }
+
+    /// Whether its edge is marked `fuse` (`Some(true)`) or `apart`; `None`: neither.
+    pub fn fuse(&self) -> Option<bool> {
         match self {
-            _ if self.iterated => "iterated",
-            _ if self.late => "late",
-            _ if self.asynchronous => "async",
-            _ => "in this frame",
+            Timing::InRun { fuse } => *fuse,
+            _ => None,
         }
     }
 
-    /// The knobs its timing declares.
+    /// It, as said of an edge.
+    pub fn word(&self) -> &'static str {
+        match self {
+            Timing::InRun { .. } => "in this frame",
+            Timing::Iterated => "iterated",
+            Timing::Late => "late",
+            Timing::Asynchronous { .. } => "async",
+        }
+    }
+
+    /// The method marking an edge so ([`crate::structure::Edge`]); `None`: an edge with no mark.
+    pub(super) fn mark(&self) -> Option<&'static str> {
+        match self {
+            Timing::InRun { fuse } => fuse.map(|f| if f { "fuse" } else { "apart" }),
+            Timing::Iterated => Some("iterated"),
+            Timing::Late => Some("late"),
+            Timing::Asynchronous { .. } => Some("asynchronous"),
+        }
+    }
+
+    /// The knobs it declares.
     pub fn declared_knobs(&self) -> &'static [KnobDecl] {
-        if self.asynchronous {
-            asynchronous::KNOBS
-        } else {
-            &[]
+        if self.is_asynchronous() { asynchronous::KNOBS } else { &[] }
+    }
+
+    /// Its knobs as set, by name.
+    pub fn knobs(&self) -> &[(String, f64)] {
+        match self {
+            Timing::Asynchronous { knobs } => knobs,
+            _ => &[],
         }
     }
 
     /// The value of its knob `name`: as set (the last time) and on
     /// its steps, else the declared default;
-    /// `None` where its timing declares no such knob.
+    /// `None` where it declares no such knob.
     pub fn knob(&self, name: &str) -> Option<f64> {
         let declared = self.declared_knobs().iter().find(|k| k.name == name)?;
-        let set = self.knobs.iter().rev().find(|(n, _)| n == name);
+        let set = self.knobs().iter().rev().find(|(n, _)| n == name);
         Some(set.map_or(declared.default_value(), |(_, v)| declared.rounded(*v)))
+    }
+
+    /// Why an edge of it has no knob `name`, which it does not declare.
+    pub fn no_knob(&self, name: &str) -> String {
+        let has: Vec<_> = self.declared_knobs().iter().map(|k| k.name).collect();
+        let has = if has.is_empty() { "none".to_string() } else { has.join(", ") };
+        format!("the edge has no knob `{name}` (its timing, {}, declares {has})", self.word())
     }
 }
 

@@ -7,7 +7,7 @@
 //! there, picture and structure; what names nothing there is refused by name, with what there is.
 use mr_core::{
     Component, BuiltStructure, KnobDecl, Options, Topology, UnitSpec,
-    structure::{EdgeSpec, Gate, Node, NodeSpec, Settings, Structure, written},
+    structure::{EdgeSpec, Gate, Node, NodeSpec, Settings, Structure, Timing, written},
     source::{Call, Place, Places},
 };
 use mr_testing::{end, gated, input_node, link, node_of};
@@ -99,8 +99,8 @@ fn the_example_builds_what_it_says() {
         ],
         edges: vec![
             link("view", "cam.pose"),
-            EdgeSpec { late: true, ..link("cam.eye", "some_walk.eye") },
-            EdgeSpec { asynchronous: true, knobs: set(&[("waiting", f64::INFINITY)]), ..link("cam.rays", "some_walk.rays") },
+            EdgeSpec { timing: Timing::Late, ..link("cam.eye", "some_walk.eye") },
+            EdgeSpec { timing: Timing::Asynchronous { knobs: set(&[("waiting", f64::INFINITY)]) }, ..link("cam.rays", "some_walk.rays") },
             EdgeSpec { observe: Some("seen".into()), gates, ..link("cam.more", "some_walk.more") },
         ],
         outputs: vec![("shown".into(), end("some_walk.hits"))],
@@ -172,7 +172,9 @@ fn what_no_structure_is_is_refused() {
         },
         "more than one output or observed edge named `x`",
     );
-    refused(&|s| { let n = s.node("a"); n.read("in", n.out("out")).late().iterated(); }, "marked more than once");
+    refused(&|s| { let n = s.node("a"); n.read("in", n.out("out")).late().iterated(); }, "edge a.out -> a.in: marked `late` and `iterated`");
+    refused(&|s| { let n = s.node("a"); n.read("in", n.out("out")).asynchronous().knob("waiting", 2).late(); }, "marked `asynchronous` and `late`");
+    refused(&|s| { let n = s.node("a"); n.read("in", n.out("out")).fuse().late(); }, "marked `fuse` and `late`");
     for name in ["two words", "a.b", "a=b", ""] {
         refused(&|s| { s.node("a").named(name); }, &format!("`{name}`: a name is one word without `.` or `=`"));
         refused(&|s| { s.unit(&["a"]).named(name); }, "a name is one word");
@@ -189,12 +191,11 @@ fn what_no_structure_is_is_refused() {
     // A structure no program builds is written as none, and says why where it is said.
     let whole = || BuiltStructure { nodes: vec![node_of("a", "b")], edges: vec![link("a.out", "a.in")], ..BuiltStructure::default() };
     type Change = fn(&mut BuiltStructure);
-    let changes: [(Change, &str); 8] = [
+    let changes: [(Change, &str); 7] = [
         (|g| g.edges[0].from = end("c.d"), "no node is named `c`"),
         (|g| g.nodes[0].unit = Some("k".into()), "no unit is named `k`"),
         (|g| g.nodes.push(node_of("a", "b")), "more than one input node, node or group named `a`"),
         (|g| g.nodes[0].id = "two words".into(), "a name is one word"),
-        (|g| (g.edges[0].late, g.edges[0].iterated) = (true, true), "marked more than once"),
         (|g| (g.edges[0].observe, g.outputs) = (Some("x".into()), vec![("x".into(), end("a.out"))]), "more than one output or observed edge named `x`"),
         (|g| g.checked = true, "only the system sets"),
         (|g| g.without.push(("a".into(), vec!["lighting"])), "only the system sets"),

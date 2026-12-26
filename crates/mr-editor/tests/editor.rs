@@ -49,7 +49,7 @@ fn edits(g: &BuiltStructure) -> Vec<Vec<Edit>> {
     let s = str::to_string;
     let (node, edge) = (&g.nodes[0], &g.edges[0]);
     let (n, e) = (node.id.clone(), id(edge));
-    let plain = id(g.edges.iter().find(|e| e.fuse.is_none() && Timing::of(e) == Timing::InFrame).unwrap());
+    let plain = id(g.edges.iter().find(|e| e.timing == Default::default()).unwrap());
     let (i, o) = (g.inputs[0].name.clone(), g.outputs[0].0.clone());
     let gate = Edit::AddGate { edge: e.clone() };
     let unit = Edit::AddUnit { name: s("kk"), devices: vec![s("a"), s("b")] };
@@ -74,7 +74,11 @@ fn edits(g: &BuiltStructure) -> Vec<Vec<Edit>> {
             .map(|timing| Edit::SetTiming { edge: plain.clone(), timing })
             .to_vec(),
         [Some(true), Some(false), None].map(|fuse| Edit::SetFusion { edge: plain.clone(), fuse }).to_vec(),
-        vec![Edit::SetEdgeKnob { edge: e.clone(), knob: s("waiting"), value: Some(3.0) }],
+        vec![
+            Edit::SetTiming { edge: plain.clone(), timing: Timing::Async },
+            Edit::SetEdgeKnob { edge: plain.clone(), knob: s("waiting"), value: Some(3.0) },
+            Edit::SetTiming { edge: plain, timing: Timing::Late },
+        ],
         vec![gate.clone(), Edit::RemoveGate { edge: e.clone(), gate: 0 }],
         vec![gate, Edit::SetGateKnob { edge: e.clone(), gate: 0, knob: s("latency"), value: Some(20.0) }],
         vec![Edit::Observe { edge: e.clone(), name: Some(s("seen")) }, Edit::Observe { edge: e, name: None }],
@@ -168,6 +172,22 @@ fn every_edit_is_exact_and_undone() {
     assert!(taken > refused.len(), "{refused:#?}");
 }
 
+/// The bound of an asynchronous edge is its timing's: given another, the source says it no more.
+#[test]
+fn an_edge_no_longer_asynchronous_says_no_bound() {
+    let g = |mark: fn(mr_core::structure::Edge)| mr_testing::built(|s| {
+        let (a, b) = (s.node("c").named("a"), s.node("c").named("b"));
+        mark(b.read("in", a.out("out")));
+        s.output(b.out("out")).named("o");
+    });
+    let mut doc = made(&g(|e| _ = e.asynchronous().knob("waiting", 3)));
+    let edge = id(&doc.graph().edges[0]);
+    for (timing, mark) in [(Timing::Late, (|e| _ = e.late()) as fn(mr_core::structure::Edge)), (Timing::InFrame, |_| {})] {
+        doc.edit(&Edit::SetTiming { edge: edge.clone(), timing }).unwrap();
+        assert_eq!(doc.text(), made(&g(mark)).text());
+    }
+}
+
 /// What an edit says, and nothing else.
 #[test]
 fn edits_drop_and_rename_only_what_they_say() {
@@ -203,6 +223,7 @@ fn edits_drop_and_rename_only_what_they_say() {
         Edit::RenameNode { id: s("a"), to: s("i") },
         Edit::AddInput { name: s("a"), ty: s("T") },
         Edit::SetFusion { edge: edge.clone(), fuse: Some(true) },
+        Edit::SetEdgeKnob { edge: edge.clone(), knob: s("waiting"), value: Some(3.0) },
         Edit::Bind(edge.clone()),
         Edit::RemoveGate { edge, gate: 0 },
         Edit::Several(vec![Edit::RemoveNode { id: s("a") }, Edit::RemoveNode { id: s("a") }]),
@@ -495,7 +516,7 @@ fn trailing_spine() -> BuiltStructure {
     trail.knobs.push(("weight".into(), 0.01));
     g.nodes.push(trail);
     let mut last = mr_testing::link("trail.colour", "trail.last");
-    last.late = true;
+    last.timing = mr_core::structure::Timing::Late;
     g.edges.extend([mr_testing::link(&picture.to_string(), "trail.colour"), mr_testing::link("view", "trail.view"), last]);
     g.outputs = vec![("image".into(), end("trail", "colour")), ("present".into(), picture)];
     g
@@ -788,7 +809,13 @@ fn reasons_land_on_the_nodes_and_edges_at_fault() {
             (Edit::SetUnit { id: node.clone(), unit: Some("nowhere".into()) }, Item::Node(node.clone())),
             (Edit::SetComponent { id: node.clone(), component: "some_component".into() }, Item::Node(node.clone())),
             (Edit::SetKnob { id: node.clone(), knob: "some_knob".into(), value: Some(1.0) }, Item::Node(node.clone())),
-            (Edit::SetEdgeKnob { edge: id(kept), knob: "some_knob".into(), value: Some(1.0) }, Item::Edge(id(kept))),
+            (
+                Edit::Several(vec![
+                    Edit::SetTiming { edge: id(kept), timing: Timing::Async },
+                    Edit::SetEdgeKnob { edge: id(kept), knob: "some_knob".into(), value: Some(1.0) },
+                ]),
+                Item::Edge(id(kept)),
+            ),
             (Edit::SetInputType { name: g.inputs[0].name.clone(), ty: "SomeType".into() }, Item::Input(g.inputs[0].name.clone())),
             (Edit::SetOutputFrom { name: g.outputs[0].0.clone(), from: end(node, "nothing") }, Item::Node(node.clone())),
         ];
@@ -1047,14 +1074,14 @@ fn built(g: &BuiltStructure) -> BuiltStructure {
         }
     }
     let mut edges: Vec<_> = g.edges.iter().collect();
-    edges.sort_by_key(|e| e.iterated);
+    edges.sort_by_key(|e| Timing::of(e) == Timing::Iterated);
     for e in edges {
         if !now(&app).edges.iter().any(|f| id(f) == id(e)) {
             s(&mut app, format!("connect {} {}", e.from, e.to));
         }
         let ends = format!("{} {}", e.from, e.to);
         if Timing::of(e) != Timing::InFrame {
-            s(&mut app, format!("timing {ends} {}", e.timing()));
+            s(&mut app, format!("timing {ends} {}", e.timing.word()));
         }
         for (k, gate) in e.gates.iter().enumerate() {
             s(&mut app, format!("add-gate {ends}"));
@@ -1091,7 +1118,7 @@ fn programs_are_built_anew_from_nothing() {
     let mut gated = structure("discover");
     let edge = gated.edges.iter().position(|e| Timing::of(e) == Timing::InFrame).unwrap();
     gated.edges[edge].gates.push(mr_core::structure::GateSpec { knobs: vec![("latency".into(), 20.0)], ..Default::default() });
-    assert!(gated.edges.iter().any(|e| e.iterated));
+    assert!(gated.edges.iter().any(|e| Timing::of(e) == Timing::Iterated));
     let gpu = structure("spine walk.place=gpu prim.place=gpu shade.place=gpu");
     assert!(!gpu.topology.units.is_empty());
     for g in [structure("spine"), gpu, gated] {
@@ -1242,7 +1269,7 @@ fn a_component_changed_keeps_what_both_have() {
 #[test]
 fn edges_give_way_or_become_the_start() {
     let g = structure("discover");
-    let iterated = g.edges.iter().find(|e| e.iterated).unwrap();
+    let iterated = g.edges.iter().find(|e| Timing::of(e) == Timing::Iterated).unwrap();
     let first = g.edges.iter().find(|e| e.to.node == iterated.to.node && e.to.port == "first").unwrap();
     let library = Described::new(&mr_parts::library());
     let applied = |graph: &BuiltStructure, edit: &Edit| apply(&Content { header: String::new(), graph: graph.clone() }, edit).unwrap().graph;
@@ -1874,7 +1901,7 @@ fn a_program_of_typed_nodes_edited_builds_what_was_shown() {
     assert!(!text.contains("shade.materials("), "{text}");
     let of = |g: &BuiltStructure| {
         let mut nodes: Vec<_> = g.nodes.iter().map(|n| (n.id.clone(), n.component.clone())).collect();
-        let mut edges: Vec<_> = g.edges.iter().map(|e| (e.to.to_string(), e.from.to_string(), e.late)).collect();
+        let mut edges: Vec<_> = g.edges.iter().map(|e| (e.to.to_string(), e.from.to_string(), Timing::of(e) == Timing::Late)).collect();
         nodes.sort();
         edges.sort();
         (nodes, edges)
@@ -1943,7 +1970,7 @@ fn a_component_of_another_node_type_leaves_a_source_that_builds() {
     let of = |g: &BuiltStructure| {
         let g = sorted(g);
         let nodes: Vec<_> = g.nodes.iter().map(|n| (n.id.clone(), n.component.clone(), n.knobs.clone())).collect();
-        let edges: Vec<_> = g.edges.iter().map(|e| (id(e).to_string(), e.late)).collect();
+        let edges: Vec<_> = g.edges.iter().map(|e| (id(e).to_string(), Timing::of(e) == Timing::Late)).collect();
         (nodes, edges, g.outputs)
     };
     assert_eq!(of(built.graph()), of(&shown(&app)), "{now}");

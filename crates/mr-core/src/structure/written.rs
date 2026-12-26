@@ -228,18 +228,8 @@ pub fn written(structure: &BuiltStructure, description: &str, typed: impl Fn(&st
             return Err(format!("edge {} -> {}: an input node reads nothing", e.from, e.to));
         }
         let (to, from) = (of(&objects, "node", &e.to.node)?, read(&e.from)?);
-        let marks = [
-            (e.fuse == Some(true), ".fuse()"),
-            (e.fuse == Some(false), ".apart()"),
-            (e.iterated, ".iterated()"),
-            (e.late, ".late()"),
-            (e.asynchronous, ".asynchronous()"),
-        ];
-        if marks.iter().filter(|m| m.0).count() > 1 {
-            return Err(format!("edge {} -> {}: marked more than once", e.from, e.to));
-        }
-        let mut calls: Vec<String> = marks.iter().filter(|m| m.0).map(|m| m.1.to_string()).collect();
-        calls.extend(sets(".knob", &e.knobs));
+        let mut calls: Vec<String> = e.timing.mark().iter().map(|m| format!(".{m}()")).collect();
+        calls.extend(sets(".knob", e.timing.knobs()));
         calls.extend(e.observe.iter().map(|n| format!(".observe({n:?})")));
         calls.extend(e.gates.iter().map(|g| format!(".gate(Gate::default(){})", sets(".knob", &g.knobs).collect::<String>())));
         // An input its type names is a method, the marks on the value read; another is read by name.

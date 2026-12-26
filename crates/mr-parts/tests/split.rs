@@ -234,7 +234,7 @@ fn split_and_join_are_placed_and_observed_as_any_part() {
 fn a_split_hands_on_the_parts_its_readers_read() {
     let mut g = structure("spine");
     let view = mr_testing::input_of(&g, "camera data").to_string();
-    mr_testing::edge_mut(&mut g, &format!("{view}.value"), "prim.view").late = true;
+    mr_testing::edge_mut(&mut g, &format!("{view}.value"), "prim.view").timing = mr_core::structure::Timing::Late;
     let cut = split(&g, "shade", "hits", "colour", 2);
     let words = |mut g: BuiltStructure| {
         mr_testing::show(&mut g, "hits", "prim.hits");

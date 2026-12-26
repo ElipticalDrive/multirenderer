@@ -686,7 +686,7 @@ fn the_structure_marks_fusion_per_edge() {
             .iter_mut()
             .find(|e| e.to.to_string() == edge_to)
             .unwrap()
-            .fuse = Some(mark);
+            .timing = mr_core::structure::Timing::InRun { fuse: Some(mark) };
         g
     };
     let how = |p: &Program, edge_to: &str| {

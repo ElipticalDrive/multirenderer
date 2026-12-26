@@ -8,6 +8,7 @@
 //! way no structure can take is said with why. A crossing planted to lose its value is caught.
 use std::collections::BTreeMap;
 
+use mr_core::structure::Timing;
 use mr_core::{Builds, Component, BuiltStructure, Library, Options, Port, Program, UnitSpec, Value, check::Compared, component_maker};
 use mr_testing::{compiled, frame_stored, rounding_bound, shipped};
 
@@ -67,8 +68,8 @@ fn travelling(g: &BuiltStructure, k: usize, way: Way, engines: [&str; 2]) -> Opt
             }
             put(&mut there, &to, b);
         }
-        Way::Late => there.edges[k].late = true,
-        Way::Asynchronous => there.edges[k].asynchronous = true,
+        Way::Late => there.edges[k].timing = Timing::Late,
+        Way::Asynchronous => there.edges[k].timing = Timing::asynchronous(),
     }
     Some((plain, there))
 }
@@ -126,7 +127,7 @@ fn carrying(lib: &Library, structures: &[(String, BuiltStructure)]) -> BTreeMap<
     order.sort_by_key(|&i| structures[i].1.nodes.len());
     for i in order {
         let g = &structures[i].1;
-        for (k, e) in g.edges.iter().enumerate().filter(|(_, e)| !e.iterated && !e.late && !e.asynchronous) {
+        for (k, e) in g.edges.iter().enumerate().filter(|(_, e)| e.timing.in_run()) {
             let Some(c) = g.nodes.iter().find(|n| n.id == e.to.node).and_then(|n| lib.component(&n.component)) else { continue };
             // Its type may take what this component has no input for (fog, the shares of the lights):
             // the edge then carries nothing.

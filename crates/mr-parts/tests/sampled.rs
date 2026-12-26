@@ -636,7 +636,7 @@ fn split(g: &BuiltStructure, k: usize, port: Option<(&str, Option<&str>)>, out: 
 fn first_split(g: &BuiltStructure, lib: &Library, seed: u64) -> Option<Result<Program, String>> {
     let plain = |port: &str, id: &str| {
         let mut to = g.edges.iter().filter(|e| e.to.node == id && e.to.port == port);
-        to.any(|e| !e.late && !e.asynchronous && !e.iterated)
+        to.any(|e| e.timing.in_run())
     };
     g.nodes.iter().enumerate().filter(|(_, n)| n.unit.is_none()).find_map(|(k, n)| {
         let c = lib.component(&n.component)?;
@@ -763,7 +763,7 @@ fn one_structure(t: &mut Tally, seed: u64, drawn: BuiltStructure, sizes: Vec<Siz
     let g = asking(&drawn, &lib);
     t.sampled += 1;
     for e in &g.edges {
-        *t.timings.entry(e.timing()).or_default() += 1;
+        *t.timings.entry(e.timing.word()).or_default() += 1;
     }
     if let Err(why) = written(&g, "", |_| None) {
         return finding(t, seed, &drawn, &sizes, format!("no program builds it: {why}"));

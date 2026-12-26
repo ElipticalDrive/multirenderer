@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use egui::vec2;
-use mr_editor::{App, command::Command, doc::Timing, session::Launch};
+use mr_editor::{App, command::Command, session::Launch};
 
 use crate::common;
 use common::*;
@@ -58,7 +58,7 @@ fn a_large_frame_is_shown_without_the_window_waiting() {
 #[test]
 fn closing_does_not_wait_for_a_renderer() {
     let g = mr_testing::structure("reference");
-    let e = g.edges.iter().find(|e| e.fuse.is_none() && Timing::of(e) == Timing::InFrame).unwrap();
+    let e = g.edges.iter().find(|e| e.timing == Default::default()).unwrap();
     let (a, b) = (&e.from, &e.to);
     let mut h = Hand::new("reference", &format!("add-gate {a} {b}\ngate-knob {a} {b} 0 latency 1000"));
     h.settle();

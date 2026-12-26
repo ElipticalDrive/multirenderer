@@ -228,7 +228,7 @@ fn a_lists_method_hands_it_a_member_more() {
         x.size(a.out("none")).items(a.out("out")).items(a.out("out").late());
         s.output(x.out).named("out");
     });
-    let into: Vec<(&str, bool)> = g.edges.iter().map(|e| (e.to.port.as_str(), e.late)).collect();
+    let into: Vec<(&str, bool)> = g.edges.iter().map(|e| (e.to.port.as_str(), e.timing == mr_core::structure::Timing::Late)).collect();
     assert_eq!(into, [("size", false), ("items.0", false), ("items.1", true)]);
 }
 

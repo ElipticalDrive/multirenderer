@@ -5,7 +5,7 @@
 use std::any::TypeId;
 
 use mr_core::identity::{Apart, apart};
-use mr_core::structure::{BuiltStructure, EdgeSpec};
+use mr_core::structure::{BuiltStructure, EdgeSpec, Timing};
 use mr_core::{Access, Category, Component, Domain, DynNode, EdgeOf, Feature, FnDecl, InputOf, Io, Kind, Library, NodeType, Out, OutputOf, Port, Read, Write, component_maker, node_maker};
 use mr_testing::{link, node_of, structure};
 
@@ -101,7 +101,7 @@ fn built(nodes: &[&str], edges: &[&str]) -> BuiltStructure {
     let node = |n: &&str| n.split_once(' ').map(|(id, c)| node_of(id, c)).unwrap();
     let edge = |e: &&str| {
         let words: Vec<&str> = e.split(' ').collect();
-        EdgeSpec { late: words.len() > 2, ..link(words[0], words[1]) }
+        EdgeSpec { timing: if words.len() > 2 { Timing::Late } else { Timing::default() }, ..link(words[0], words[1]) }
     };
     BuiltStructure { nodes: nodes.iter().map(node).collect(), edges: edges.iter().map(edge).collect(), ..Default::default() }
 }

@@ -21,7 +21,7 @@ use mr_core::{
     Access, Builds, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure, Io, Kind, Library,
     Merge, Options, Out, Parts, Port, Program, Read, Stored, TypePart, Value, Write,
 };
-use mr_core::structure::{Gate, Node, Output, Structure};
+use mr_core::structure::{Gate, Node, Output, Structure, Timing};
 use mr_parts::planted;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -111,7 +111,7 @@ fn a_history_shows_nothing_of_the_lighting_switched_off() {
     history.knobs.push(("weight".into(), 0.25));
     g.nodes.push(history);
     let mut last = mr_testing::link("history.colour", "history.last");
-    last.late = true;
+    last.timing = Timing::Late;
     g.edges.extend([mr_testing::link(&from.to_string(), "history.colour"), mr_testing::link("view", "history.view"), last]);
     g.outputs = vec![(name, mr_testing::end("history.colour")), ("bare".into(), from)];
     let mut p = fed(&g, &lib);
@@ -1001,7 +1001,7 @@ fn a_switch_resets_what_is_made_otherwise() {
         let mut g = planted_structure(1, &[false], &["shine"]);
         g.nodes.extend([mr_testing::node_of("hands", "hands"), mr_testing::node_of("trails", "trails")]);
         let mut late = mr_testing::link(&format!("{last}.out"), "trails.last");
-        late.late = true;
+        late.timing = Timing::Late;
         g.edges.extend([mr_testing::link("shines.out", "hands.x"), mr_testing::link("hands.out", "trails.x"), late]);
         g.outputs[0].1 = mr_testing::end("trails.out");
         let mut p = compiled(&g, &lib).unwrap();
@@ -1022,10 +1022,11 @@ fn behind_shine(nodes: &[(&str, &str)], edges: &[(&str, &str, char)], out: &str)
     g.nodes.extend(nodes.iter().map(|(id, c)| mr_testing::node_of(id, c)));
     g.edges.extend(edges.iter().map(|&(from, to, how)| {
         let mut e = mr_testing::link(from, to);
-        (e.late, e.asynchronous) = (how == '<', how == '~');
-        if e.asynchronous {
-            e.knobs.push(("waiting".into(), 3.0));
-        }
+        e.timing = match how {
+            '<' => Timing::Late,
+            '~' => Timing::Asynchronous { knobs: vec![("waiting".into(), 3.0)] },
+            _ => Timing::default(),
+        };
         e
     }));
     g.outputs[0].1 = mr_testing::end(out);
@@ -2150,7 +2151,7 @@ fn an_input_made_a_section_as_the_program_runs_gives_its_stated_value_once() {
         let mut structure = growing(extra);
         structure.inputs.push(mr_testing::input_node("k", "Steps", &[("step", 1.0)]));
         let edge = mr_testing::edge_mut(&mut structure, "d.out", "p.x");
-        (edge.from, edge.asynchronous) = (mr_testing::end("k"), false);
+        (edge.from, edge.timing) = (mr_testing::end("k"), Timing::default());
         let mut g = Giving::new(&structure);
         // What arrived once `least` did, some runs later.
         let settled = |g: &mut Giving, least: u32| {
@@ -2166,7 +2167,7 @@ fn an_input_made_a_section_as_the_program_runs_gives_its_stated_value_once() {
             }
         };
         assert_eq!(settled(&mut g, 1), 1, "{extra}");
-        mr_testing::edge_mut(&mut structure, "k", "p.x").asynchronous = true;
+        mr_testing::edge_mut(&mut structure, "k", "p.x").timing = Timing::asynchronous();
         assert_eq!(hand(&mut g.p, &structure), Ok(()), "{extra}");
         assert_eq!(settled(&mut g, 2), 2, "{extra}");
     }
@@ -2330,7 +2331,7 @@ fn a_feature_of_the_system_stays_as_set_over_a_switch() {
 fn trailing(g: &mut BuiltStructure, id: &str, from: &str) {
     g.nodes.push(mr_testing::node_of(id, "trails"));
     let mut late = mr_testing::link(&format!("{id}.out"), &format!("{id}.last"));
-    late.late = true;
+    late.timing = Timing::Late;
     g.edges.extend([mr_testing::link(from, &format!("{id}.x")), late]);
 }
 
@@ -2489,7 +2490,7 @@ fn a_node_a_structure_handed_brings_reads_the_empty_value_late_at_first() {
     mr_testing::node_mut(&mut g, "asks").unit = Some("gpu".into());
     let edges = [("ticks.f", "asks.f"), ("asks.out", "pile.x"), ("pile.out", "pile.last"), ("sum.out", "pile.beside")];
     let mut edges = edges.map(|(a, b)| mr_testing::link(a, b));
-    (edges[0].late, edges[2].late) = (true, true);
+    (edges[0].timing, edges[2].timing) = (Timing::Late, Timing::Late);
     g.edges.extend(edges);
     mr_testing::show(&mut g, "piled", "pile.out");
     let Some(mut fresh) = mr_testing::made(&g, &lib, options()) else {
@@ -2717,7 +2718,7 @@ fn a_structure_that_cannot_take_over_leaves_the_program_running() {
 fn a_program_that_has_failed_takes_no_structure() {
     let mut g = summed();
     mr_testing::node_mut(&mut g, "sum").component = "refuses".into();
-    g.edges.retain(|e| !e.late);
+    g.edges.retain(|e| e.timing != Timing::Late);
     let mut p = compiled(&g, &planted_library()).unwrap();
     let failure = p.next_values().expect_err("the node refuses").to_string();
     assert!(failure.contains("planted refusal"), "{failure}");
@@ -2788,7 +2789,7 @@ fn a_history_of_the_picture_is_put_behind_a_running_spine() {
         history.unit = gpu.then(|| g.topology.units[0].name.clone());
         g.nodes.push(history);
         let mut last = mr_testing::link("history.colour", "history.last");
-        last.late = true;
+        last.timing = Timing::Late;
         g.edges.extend([mr_testing::link(&from, "history.colour"), mr_testing::link("view", "history.view"), last]);
         g.outputs = vec![("image".into(), mr_testing::end("history.colour")), ("bare".into(), mr_testing::end(&from))];
         p.program.take_structure(&g);

@@ -24,7 +24,7 @@
 //! part.
 use std::collections::HashSet;
 
-use crate::{Component, Merge, asynchronous::{AsyncEdge, PartId}, structure::BuiltStructure};
+use crate::{Component, Merge, asynchronous::{AsyncEdge, PartId}, structure::{BuiltStructure, Timing}};
 
 /// A structure as split, for [`apart`].
 pub(crate) struct Parts<'a> {
@@ -123,7 +123,7 @@ fn unmerged(parts: &Parts, e: &AsyncEdge) -> Option<String> {
     }
     // An input node is in every part reading it.
     let at = |node: &str| structure.nodes.iter().position(|m| m.id == node);
-    let input_read = structure.edges.iter().filter(|e| !e.asynchronous).find_map(|e| {
+    let input_read = structure.edges.iter().filter(|e| !e.timing.is_asynchronous()).find_map(|e| {
         let (from, to) = (at(&e.from.node)?, at(&e.to.node)?);
         ((parts.is_input)(from) && parts.of[to] == reader).then_some(from)
     });
@@ -133,7 +133,7 @@ fn unmerged(parts: &Parts, e: &AsyncEdge) -> Option<String> {
     // A reader keeping something from run to run is another after a run on no value.
     let within = |n: &str| structure.nodes.iter().position(|m| m.id == n).is_some_and(|n| parts.of[n] == reader);
     let mut own = structure.edges.iter().filter(|e| within(&e.from.node) && within(&e.to.node));
-    if let Some(e) = own.find(|e| e.late || e.asynchronous) {
+    if let Some(e) = own.find(|e| e.timing == Timing::Late || e.timing.is_asynchronous()) {
         return Some(format!("its reader's part keeps the value of `{}` from run to run", e.from.node));
     }
     parts.nodes(reader).find_map(|n| {

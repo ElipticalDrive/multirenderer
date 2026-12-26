@@ -116,8 +116,7 @@ pub fn node_of(id: &str, component: &str) -> NodeSpec {
 /// The edge `from -> to` ([`end`]) as a structure holds one, unmarked.
 pub fn link(from: &str, to: &str) -> EdgeSpec {
     let (from, to) = (end(from), end(to));
-    let (fuse, iterated, late, asynchronous) = Default::default();
-    EdgeSpec { from, to, fuse, iterated, late, asynchronous, knobs: vec![], gates: vec![], observe: None, places: Default::default() }
+    EdgeSpec { from, to, timing: Default::default(), gates: vec![], observe: None, places: Default::default() }
 }
 
 /// The input node `name` of type `ty` as a structure holds one, given `fields`.
@@ -446,7 +445,7 @@ pub fn same_structures(structures: &[(String, BuiltStructure)]) -> Vec<String> {
         let mut nodes: Vec<(String, String)> = g.nodes.iter().map(|n| (n.id.clone(), of(&n.component).to_string())).collect();
         nodes.extend(g.inputs.iter().map(|i| (i.name.clone(), i.ty.clone())));
         nodes.extend(g.groups.iter().map(|x| (x.name.clone(), x.ty.clone())));
-        let mut edges: Vec<_> = g.edges.iter().map(|e| (e.from.to_string(), e.to.to_string(), Some((e.timing(), e.fuse == Some(false))))).collect();
+        let mut edges: Vec<_> = g.edges.iter().map(|e| (e.from.to_string(), e.to.to_string(), Some((e.timing.word(), e.timing.fuse() == Some(false))))).collect();
         edges.extend(g.outputs.iter().map(|(name, from)| (from.to_string(), name.clone(), None)));
         edges.extend(g.groups.iter().flat_map(|x| x.members.iter().map(|(m, from)| (from.to_string(), format!("{}.{m}", x.name), None))));
         nodes.sort();

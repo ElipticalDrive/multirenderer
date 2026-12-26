@@ -44,7 +44,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mr_parts::{Fed, image::Image};
-use mr_core::structure::{Edge, EdgeSpec, End, Gate, GateSpec, NodeSpec, Structure};
+use mr_core::structure::{Edge, EdgeSpec, End, Gate, GateSpec, NodeSpec, Structure, Timing};
 use mr_testing::built;
 use mr_core::{
     Access, Builds, Component, Domain, DynNode, EdgeHow, FnDecl, BuiltStructure, Io, Library, MakeComponent, Options, Out, Port, Program, Read,
@@ -104,10 +104,17 @@ fn gate(knobs: &[(&str, f64)]) -> GateSpec {
     }
 }
 
+/// Its mark `fuse` or `apart` taken off, if it has one.
+fn unfused(e: &mut EdgeSpec) {
+    if e.timing.in_run() {
+        e.timing = Timing::default();
+    }
+}
+
 fn gated(g: &BuiltStructure, k: usize, gates: Vec<GateSpec>) -> BuiltStructure {
     let mut with = g.clone();
     with.edges[k].gates = gates;
-    with.edges[k].fuse = None;
+    unfused(&mut with.edges[k]);
     with
 }
 
@@ -149,14 +156,13 @@ fn every_edge_gated_without_latency_gives_the_plain_frames() {
             assert!(same(&frames(&mut p), &want), "{name}, {edge} gated: frames differ");
             // From the previous frame, through the gate: the late structure's frames.
             let mut late = g.clone();
-            late.edges[k].late = true;
-            late.edges[k].fuse = None;
+            late.edges[k].timing = Timing::Late;
             let late_want = match compile(&late, &lib).unwrap() {
                 Ok(mut p) => frames(&mut p),
                 Err(_) => continue,
             };
             let mut late_gated = gated(&late, k, vec![gate(&[])]);
-            late_gated.edges[k].late = true;
+            late_gated.edges[k].timing = Timing::Late;
             let mut p = compile(&late_gated, &lib).unwrap().unwrap();
             let report = p.edge_shown(k).unwrap();
             assert_eq!(report.how, EdgeHow::Late, "{name}, {edge}");
@@ -243,15 +249,14 @@ fn arrived(p: &Program, e: &mr_core::structure::EdgeSpec) -> u64 {
 fn a_gated_asynchronous_edge_never_holds_the_frame() {
     let lib = mr_parts::library();
     let g = structure("spine-async");
-    let k = g.edges.iter().position(|e| e.asynchronous).expect("an asynchronous edge");
+    let k = g.edges.iter().position(|e| e.timing.is_asynchronous()).expect("an asynchronous edge");
     let edge = shown(&g.edges[k]);
     let mut sync = g.clone();
-    sync.edges[k].asynchronous = false;
-    sync.edges[k].knobs.clear();
+    sync.edges[k].timing = Timing::default();
     let mut plain = compile(&sync, &lib).unwrap().unwrap();
     let plain: Vec<Vec<Image>> = (0..VALUES).map(|_| shot(&mut plain)).collect();
     let mut late = sync.clone();
-    late.edges[k].late = true;
+    late.edges[k].timing = Timing::Late;
     let empty = shot(&mut compile(&late, &lib).unwrap().unwrap());
     let latency = 150.0;
     let start = Instant::now();
@@ -392,7 +397,7 @@ fn a_gate_on_an_iterated_edge_is_crossed_once_a_round() {
     let _keep = mr_core::Keep::new();
     let mut lib = mr_parts::library();
     let g = structure("discover");
-    let k = g.edges.iter().position(|e| e.iterated).expect("an iterated edge");
+    let k = g.edges.iter().position(|e| e.timing == Timing::Iterated).expect("an iterated edge");
     let (edge, node) = (shown(&g.edges[k]), g.edges[k].to.node.clone());
     // The same structure, the calls of the node taking the rounds counted, the items fed back
     // read after the rounds too.
@@ -435,7 +440,7 @@ fn a_gate_on_an_iterated_edge_is_crossed_once_a_round() {
                 continue;
             };
             let images = frames(&mut plain.unwrap());
-            let k = g.edges.iter().position(|e| e.iterated).expect("an iterated edge");
+            let k = g.edges.iter().position(|e| e.timing == Timing::Iterated).expect("an iterated edge");
             let mut p = compile(&gated(&g, k, gates.clone()), &lib).unwrap().unwrap();
             let (out, times) = timed(&mut p);
             assert!(same(&out, &images), "{name} {latencies:?}: frames differ");
@@ -453,13 +458,13 @@ fn gates_are_written_on_edges() {
     // The renderer's asynchronous edge, as `state` states it anew.
     let edged = |state: &dyn Fn(&mut EdgeSpec)| {
         let mut g = structure("spine-async");
-        let a = g.edges.iter().position(|e| e.asynchronous).unwrap();
-        g.edges[a].knobs.clear();
+        let a = g.edges.iter().position(|e| e.timing.is_asynchronous()).unwrap();
+        g.edges[a].timing = Timing::asynchronous();
         state(&mut g.edges[a]);
         (g, a)
     };
     let (g, a) = edged(&|e| {
-        e.knobs.push(("waiting".into(), 2.0));
+        e.timing = Timing::Asynchronous { knobs: vec![("waiting".into(), 2.0)] };
         e.gates = vec![gate(&[("latency", 5.0)]), gate(&[("bandwidth", 3.0), ("piece", 500.0)])];
     });
     assert_eq!(g.edges[a].gates[0].knob("bandwidth"), Some(0.0), "the default");
@@ -482,8 +487,7 @@ fn gates_are_written_on_edges() {
         (&[], "a gated edge is never fused"),
     ] {
         let (g, _) = edged(&|e| {
-            e.asynchronous = false;
-            e.fuse = bad.is_empty().then_some(true);
+            e.timing = Timing::InRun { fuse: bad.is_empty().then_some(true) };
             e.gates = vec![gate(bad)];
         });
         let e = Program::compile_with(&g, &lib, options()).map(mr_testing::fed).err().unwrap();
@@ -552,7 +556,7 @@ fn through_pass(gates: Vec<GateSpec>) -> (BuiltStructure, Library) {
     out.from = End { node: "pass".into(), port: "out".into() };
     g.edges[k].to = End { node: "pass".into(), port: "in".into() };
     g.edges[k].gates = gates;
-    g.edges[k].fuse = None;
+    unfused(&mut g.edges[k]);
     g.edges.push(out);
     g.outputs.push(("crossed".into(), End { node: "pass".into(), port: "out".into() }));
     (g, lib)
@@ -645,7 +649,9 @@ fn every_edge_at_loss_runs_or_fails_contained() {
         for late in [false, true] {
             let edge = shown(&g.edges[k]);
             let mut with = gated(&g, k, lossy());
-            with.edges[k].late |= late;
+            if late {
+                with.edges[k].timing = Timing::Late;
+            }
             let mut p = match compile(&with, &lib).unwrap() {
                 Ok(p) => p,
                 Err(e) => {
@@ -669,7 +675,7 @@ fn every_edge_at_loss_runs_or_fails_contained() {
     assert!(ran > 0);
     // The world's asynchronous edge: frames run while values arrive with holes.
     let g = structure("spine-async");
-    let k = g.edges.iter().position(|e| e.asynchronous).expect("an asynchronous edge");
+    let k = g.edges.iter().position(|e| e.timing.is_asynchronous()).expect("an asynchronous edge");
     let mut p = compile(&gated(&g, k, lossy()), &lib).unwrap().unwrap();
     let start = Instant::now();
     while arrived(&p, &g.edges[k]) < 2 {
@@ -681,7 +687,7 @@ fn every_edge_at_loss_runs_or_fails_contained() {
     }
     // The iterated edge, resending: its plain frames.
     let g = structure("discover");
-    let k = g.edges.iter().position(|e| e.iterated).expect("an iterated edge");
+    let k = g.edges.iter().position(|e| e.timing == Timing::Iterated).expect("an iterated edge");
     let want = frames(&mut compile(&g, &lib).unwrap().unwrap());
     let resend = vec![gate(&[("loss", 0.5), ("resend", 1.0), ("piece", 64.0)])];
     let mut p = compile(&gated(&g, k, resend), &lib).unwrap().unwrap();
@@ -724,9 +730,9 @@ fn every_open_edge_gated_carries_the_state_its_functions_run_over() {
                 // From the frame before, through the gate: as the late edge ungated, or refused
                 // as it is (a type stating no empty value).
                 let mut late = g.clone();
-                late.edges[k].late = true;
+                late.edges[k].timing = Timing::Late;
                 let mut late_gated = with.clone();
-                late_gated.edges[k].late = true;
+                late_gated.edges[k].timing = Timing::Late;
                 match (compile(&late, &lib).unwrap(), compile(&late_gated, &lib).unwrap()) {
                     (Ok(mut l), Ok(mut lg)) => {
                         assert!(same(&frames(&mut lg), &frames(&mut l)), "{name}, {edge} late, gated at {latency} ms: frames differ");
@@ -789,7 +795,7 @@ fn open_functions_crossing_a_gate_call_late_ones_as_ungated() {
                 // The called edge late: the crossing functions call what it held as the frame
                 // before ended (its type's empty value in the first frame), as ungated.
                 let mut late = g.clone();
-                late.edges[j].late = true;
+                late.edges[j].timing = Timing::Late;
                 let want = match compile(&late, &lib).unwrap() {
                     Ok(mut p) => frames(&mut p),
                     Err(e) => {

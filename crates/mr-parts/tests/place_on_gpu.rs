@@ -15,7 +15,7 @@
 use std::any::TypeId;
 
 use mr_core::compile::StoredOutput;
-use mr_core::structure::{EdgeSpec, NodeSpec};
+use mr_core::structure::{EdgeSpec, NodeSpec, Timing};
 use mr_core::{Component, BuiltStructure, Library, Meaning, Options};
 use mr_testing::{compiled, frame_stored, link, node_of, pictured_by_side, shipped_and, show};
 
@@ -112,7 +112,7 @@ fn again(c: &Component, id: &str) -> Vec<EdgeSpec> {
     let back = |p: &mr_core::Port| {
         let out = c.outputs.iter().find(|o| o.ty == p.ty)?;
         let edge = link(&format!("{id}.{}", out.name), &format!("{id}.{}", p.name));
-        Some(EdgeSpec { iterated: true, ..edge })
+        Some(EdgeSpec { timing: Timing::Iterated, ..edge })
     };
     c.inputs.iter().filter_map(back).collect()
 }

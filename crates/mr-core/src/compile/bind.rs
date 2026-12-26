@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::{Port, asynchronous::Arrival, structure::{EdgeSpec, End, BuiltStructure}, model::{Need, Out, Write}};
+use crate::{Port, asynchronous::Arrival, structure::{EdgeSpec, End, BuiltStructure, Timing}, model::{Need, Out, Write}};
 use super::{
     Node,
     arrived::Arriving,
@@ -80,15 +80,9 @@ fn bind_edge(
     errors: &mut Vec<Invalid>,
 ) -> Option<(usize, usize)> {
     let at = structure.edge_said(edge);
-    let declared = edge.declared_knobs();
-    for (name, _) in &edge.knobs {
-        if !declared.iter().any(|k| k.name == name) {
-            let has: Vec<_> = declared.iter().map(|k| k.name).collect();
-            errors.push(invalid(&at, format!(
-                "the edge has no knob `{name}` (its timing, {}, declares {})",
-                edge.timing(),
-                if has.is_empty() { "none".to_string() } else { has.join(", ") }
-            )));
+    for (name, _) in edge.timing.knobs() {
+        if !edge.timing.declared_knobs().iter().any(|k| k.name == name) {
+            errors.push(invalid(&at, edge.timing.no_knob(name)));
         }
     }
     let (from, to) = (find(&m.nodes, &edge.from, true), find(&m.nodes, &edge.to, false));
@@ -123,7 +117,7 @@ fn bind_edge(
         edges.refused.insert(to);
         return None;
     }
-    if edge.iterated {
+    if edge.timing == Timing::Iterated {
         let inputs = &m.nodes[to.0].decl.inputs;
         let Some(start) = inp.starts_as.and_then(|s| inputs.iter().position(|p| p.name == s && p.ty == inp.ty)) else {
             errors.push(invalid(&at, format!("`{}` is fed back by an iterated edge and its type states no input it starts as", edge.to)));
@@ -133,7 +127,7 @@ fn bind_edge(
         edges.iterated.push(Iterated { at, from: structure.end_said(&edge.from), input: to, start, slot });
         return Some(to);
     }
-    let bound = if edge.late || (edge.asynchronous && !arrivals.iter().any(|a| a.node == edge.from.node)) {
+    let bound = if edge.timing == Timing::Late || (edge.timing.is_asynchronous() && !arrivals.iter().any(|a| a.node == edge.from.node)) {
         // Bound once every edge is: an open value to the node of the source's state as it ended
         // the run before, a stored one to a slot of its own.
         let open = open_function(&m.nodes[from.0], from.1).is_some();

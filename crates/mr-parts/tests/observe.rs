@@ -19,7 +19,7 @@
 //! meaning to the checks and their type; no part is named.
 
 use mr_testing::{compiled, structure};
-use mr_core::structure::{End, GateSpec};
+use mr_core::structure::{End, GateSpec, Timing};
 use mr_core::compile::Output;
 use mr_core::{Builds, BuiltStructure, Invalid, Library, Options, Value};
 use mr_parts::Fed;
@@ -146,7 +146,7 @@ fn observed_with_every_timing() {
             let edge = shown(&g.edges[k]);
             // Late: the value its source held at the end of the frame before.
             let mut obs = g.clone();
-            obs.edges[k].late = true;
+            obs.edges[k].timing = Timing::Late;
             obs.edges[k].observe = Some(SEEN.into());
             if open(&lib, &g, &g.edges[k].from) {
                 // Open functions: a handle, the source's functions over its state as the frame
@@ -195,7 +195,7 @@ fn observed_with_every_timing() {
         for k in 0..g.edges.len() {
             let edge = shown(&g.edges[k]);
             let mut obs = g.clone();
-            obs.edges[k].asynchronous = true;
+            obs.edges[k].timing = Timing::asynchronous();
             obs.edges[k].observe = Some(SEEN.into());
             let Ok(mut p) = compile(&obs, true, edits).unwrap() else { continue };
             let want = as_output(&g, &g.edges[k].from, FRAMES, edits);
@@ -247,7 +247,7 @@ fn late_handle(lib: &Library, g: &BuiltStructure, k: usize, edits: f64) -> Optio
             args.push(Some(format!("arg{j}")));
         }
         let mut late = base.clone();
-        late.edges[k].late = true;
+        late.edges[k].timing = Timing::Late;
         let mut p = match compile(&late, true, edits)? {
             Ok(p) => p,
             Err(e) => {
@@ -349,7 +349,9 @@ fn an_open_edge_is_called_from_outside() {
                     let mut bound = h.edges[e].clone();
                     bound.to = End { node: "q".into(), port: inp.name.into() };
                     bound.observe = None;
-                    bound.fuse = None;
+                    if bound.timing.in_run() {
+                        bound.timing = Timing::default();
+                    }
                     if h.edges[e].observe.is_none() {
                         h.edges[e].observe = Some(format!("arg{j}"));
                     }
@@ -468,11 +470,11 @@ fn an_edge_a_producer_reads_is_observed() {
     let mut world = compile(&plain_g, false, edits).unwrap().unwrap_or_else(|e| panic!("{e:?}"));
     // The values the world gave so far, one a frame.
     let mut plain: Vec<Vec<Output>> = vec![];
-    g.edges[k].asynchronous = true;
+    g.edges[k].timing = Timing::asynchronous();
     let reader = g.nodes.iter().find(|n| n.id == g.edges[k].to.node).unwrap().clone();
     g.nodes.push(mr_core::structure::NodeSpec { id: "beside".into(), ..reader });
     let mut inner = g.edges[k].clone();
-    inner.asynchronous = false;
+    inner.timing = Timing::default();
     inner.to.node = "beside".into();
     inner.observe = Some(SEEN.into());
     let edge = shown(&inner);
@@ -534,7 +536,7 @@ fn probe_for(lib: &Library, g: &mut BuiltStructure, ty: std::any::TypeId) -> Opt
                 args.push(None);
                 continue;
             }
-            let free = |e: &mr_core::structure::EdgeSpec| !e.asynchronous && e.observe.is_none() && carried(lib, &h, &e.to) == Some(inp.ty);
+            let free = |e: &mr_core::structure::EdgeSpec| !e.timing.is_asynchronous() && e.observe.is_none() && carried(lib, &h, &e.to) == Some(inp.ty);
             let Some(e) = h.edges.iter().position(free) else { continue 'probes };
             h.edges[e].observe = Some(format!("arg{j}"));
             args.push(Some(format!("arg{j}")));
@@ -583,13 +585,13 @@ fn open_functions_a_producer_reads_are_observed() {
     let want = probed(&probe, &args, &plain_frames[2], plain.handle(SEEN).unwrap_or_else(|e| panic!("{e}")));
     let image = named(&plain_frames[2], "image").unwrap().clone();
     let empty = (mr_core::known::whole(&probe).inputs.iter().find(|p| p.ty == ty).unwrap().empty.expect("an empty value").native)();
-    g.edges[k].asynchronous = true;
+    g.edges[k].timing = Timing::asynchronous();
     for (id, of) in [("beside", g.edges[k].to.node.clone()), ("bwalk", "walk".to_string())] {
         let spec = g.nodes.iter().find(|n| n.id == of).unwrap().clone();
         g.nodes.push(mr_core::structure::NodeSpec { id: id.into(), ..spec });
     }
     let mut world = g.edges[k].clone();
-    world.asynchronous = false;
+    world.timing = Timing::default();
     world.to.node = "beside".into();
     let mut inner = g.edges[v].clone();
     (inner.from.node, inner.to.node) = ("beside".into(), "bwalk".into());

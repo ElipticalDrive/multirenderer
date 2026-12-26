@@ -20,7 +20,7 @@
 //! structure wrote the output over, followed back through its edges; every effect before the step
 //! reads that one too, and no value over the grid of another. Where it is the view handed in, the
 //! picture has its size already, and no node is added.
-use mr_core::structure::{EdgeSpec, End, INPUT_PORT, NodeSpec};
+use mr_core::structure::{EdgeSpec, End, INPUT_PORT, NodeSpec, Timing};
 use mr_core::{Component, BuiltStructure, Library, Port};
 
 /// One post effect of a chain: a library component by its name, its knobs, and its place.
@@ -315,8 +315,9 @@ pub fn appended(structure: &BuiltStructure, lib: &Library, effects: &[Effect], l
                 },
             };
             let to = End { node: id.clone(), port: input.name.into() };
-            let (fuse, observe, knobs, gates, places) = Default::default();
-            made.edges.push(EdgeSpec { from, to, fuse, iterated: false, late: own, asynchronous: false, knobs, gates, observe, places });
+            let (observe, gates, places) = Default::default();
+            let timing = if own { Timing::Late } else { Timing::default() };
+            made.edges.push(EdgeSpec { from, to, timing, gates, observe, places });
         }
         made.nodes.push(placed(structure, lib, effect, &c, id.clone(), writer)?);
         (end, ty) = (End { node: id, port: out.name.into() }, out.category_name());
