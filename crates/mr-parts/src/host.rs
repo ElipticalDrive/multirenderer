@@ -389,8 +389,10 @@ fn build_of(of: &Path, sources: &[PathBuf]) -> Result<Vec<Host>, Vec<Diagnostic>
         }
         _ if diagnostics.iter().any(|d| d.error) => Err(diagnostics),
         _ => {
-            let errors: Vec<&str> = cargo_said.lines().filter(|l| l.contains("error")).collect();
-            let why = if errors.is_empty() { cargo_said.trim().to_string() } else { errors.join("; ") };
+            // From the first error on: what a build script said stands in the lines after it.
+            let lines = || cargo_said.lines().map(str::trim).filter(|l| !l.is_empty());
+            let first = lines().position(|l| l.starts_with("error")).unwrap_or(0);
+            let why = lines().skip(first).collect::<Vec<_>>().join("; ");
             Err(said(format!("the build failed ({ended}): {why}")))
         }
     }

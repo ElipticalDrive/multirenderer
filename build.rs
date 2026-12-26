@@ -35,8 +35,13 @@ pub(crate) fn main() {
             let name = dll.file_name();
             let name = name.to_string_lossy();
             if name.starts_with("std-") && name.ends_with(".dll") {
-                fs::copy(dll.path(), profile.join(&*name))
-                    .expect("std's DLL copied beside the program");
+                let (from, to) = (dll.path(), profile.join(&*name));
+                // One there already may be loaded, by this very script too (cargo has it look
+                // there), and Windows lets no file in use be written.
+                let there = fs::read(&to).ok();
+                if there.is_none() || there != fs::read(&from).ok() {
+                    fs::copy(from, to).expect("std's DLL copied beside the program");
+                }
             }
         }
         return;
