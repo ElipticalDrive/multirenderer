@@ -189,6 +189,8 @@ fn told(status: &Status, graph: &BuiltStructure, library: &Described, out: &mut 
         cores_over,
         diverted,
         apart,
+        // Said in the log as it is found: a size given later ends it.
+        sizeless: _,
     } = status;
 
     let counts: [(&str, u64, &str); 5] = [

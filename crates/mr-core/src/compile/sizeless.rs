@@ -11,9 +11,10 @@ use crate::{GridSize, Library, Port, Shape, structure::{BuiltStructure, End, Inp
 use super::{Program, Source};
 
 impl Program {
-    /// Per input node whose size was missed (module doc), the warning said, in the order they were.
-    pub fn sizeless(&self) -> Vec<String> {
-        self.caller.sizeless.iter().map(|s| s.1.clone()).collect()
+    /// Per input node whose size was missed (module doc), its name and the warning said, in the order
+    /// they were.
+    pub fn sizeless(&self) -> &[(String, String)] {
+        &self.caller.sizeless
     }
 
     /// Says of each output the run just gave over a grid of nothing which input nodes were never

@@ -112,7 +112,7 @@ fn an_input_of_each_stored_type_reaches_its_reader_and_holds() {
         assert_eq!(p.outputs(), vec![("o".to_string(), name.clone())], "{name}");
         let empty = input::empty(port);
         assert_eq!(*output(&mut p), empty, "{name}: unset, the empty value");
-        assert_eq!(p.sizeless(), Vec::<String>::new(), "{name}: an empty value that is no grid is an answer");
+        assert_eq!(p.sizeless(), [], "{name}: an empty value that is no grid is an answer");
         let stored = port.stored.unwrap();
         // What a type stating a form gives out: the canonical words put in the form by the
         // system's own function for it in the API it runs in, the knobs at their values where the
@@ -497,13 +497,13 @@ fn an_output_empty_for_an_input_never_given_a_size_says_so_once() {
     };
     let mut p = fed(&g);
     p.set_input_field(&name, "x", 1.0).unwrap();
-    assert_eq!(p.sizeless(), Vec::<String>::new(), "before a frame");
+    assert_eq!(p.sizeless(), [], "before a frame");
     for _ in 0..3 {
         assert_eq!(frame(&mut p), (Some([0, 0]), 0));
         let said = p.sizeless();
         assert_eq!(said.len(), 1, "{said:?}");
         for named in [format!("input node `{name}`"), format!("`{w}` and `{h}` of `{name}`")] {
-            assert!(said[0].contains(&named), "{said:?}");
+            assert!(said[0].0 == name && said[0].1.contains(&named), "{said:?}");
         }
     }
     mr_parts::set_size(&mut p, SCREEN).unwrap();
@@ -518,7 +518,7 @@ fn an_output_empty_for_an_input_never_given_a_size_says_so_once() {
     stated.inputs[at].fields.push((h.into(), 0.0));
     for (how, mut p) in [("a field", by_field), ("whole", whole), ("the structure", fed(&stated))] {
         assert_eq!(frame(&mut p), (Some([0, 0]), 0), "{how}");
-        assert_eq!(p.sizeless(), Vec::<String>::new(), "{how}");
+        assert_eq!(p.sizeless(), [], "{how}");
     }
 }
 

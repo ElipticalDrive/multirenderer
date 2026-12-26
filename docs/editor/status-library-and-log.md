@@ -27,4 +27,5 @@ each, the device's name); worlds (what they feed, their settings).
 The kinds are `compiled`, `reasons`, `refused`, `failures`, `restarts`, `builds`, `swaps`,
 `files`, `commands` and `other`, each with a tick to show or hide it. `copy` puts the
 lines shown on the clipboard. A line that names a node or edge, a click selects it
-(showing its program). Reasons, refused knobs and failures are red.
+(showing its program). An output empty because no size was ever given to an input node is a line
+beginning `warning:`, once for each such input. Reasons, refused knobs and failures are red.

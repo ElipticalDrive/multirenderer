@@ -3208,3 +3208,53 @@ fn the_line_over_a_programs_text_is_one_row_whatever_it_says() {
     let texts = (0..90).map(|_| frame(&mut app, vec![])).last().unwrap();
     assert_eq!(said(&texts), before + 1, "its tip: {texts:?}");
 }
+
+/// The cells of the grid its input states, each 1.
+struct Cells;
+
+impl mr_core::DynNode for Cells {
+    fn call(&mut self, _: usize, io: &mut mr_core::Io) {
+        let cells: Vec<u32> = io.indices().map(|_| 1).collect();
+        io.put(0, cells);
+    }
+}
+
+/// An input no size was ever given, whose output is empty for it, is warned of in the log once, at
+/// that input, also when another program is made of the same. The input is of a type the editor sets
+/// no size of: a list, as many cells as it has words.
+#[test]
+fn an_input_never_given_a_size_is_warned_of_in_the_log_once() {
+    use mr_core::{Component, Domain, Extent, FnDecl, Out, Port, Shape, Stored, Value, Write};
+    const EACH: Shape = Shape::new("each", |words| [words.len() as u32, 1]);
+    let list = |name| {
+        let upload = |v: &Value| v.downcast_ref::<Vec<u32>>().expect("a list").clone();
+        let download = |w: &[u32], _: Option<Value>, _: u32| -> Value { Box::new(w.to_vec()) };
+        Port::of::<Vec<u32>>(name).stored(Stored::new(1, upload, download))
+    };
+    let mut lib = mr_parts::library();
+    let cells = Component {
+        inputs: vec![list("size")],
+        outputs: vec![list("cells")],
+        functions: vec![FnDecl {
+            writes: vec![Write::Output { port: 0, how: Out::One }],
+            apis: vec!["scalar"],
+            ..FnDecl::new("fill", Domain::Grid(Extent { input: 0, shape: &EACH }))
+        }],
+        ..Component::new("As many cells as its input has words.", mr_core::node_maker(|_| Box::new(Cells)))
+    };
+    lib.components_mut().push(("cells", mr_core::component_maker(move || cells.clone())));
+    let g = mr_testing::built(|s: &mr_core::structure::Structure| {
+        let made = s.node("cells").named("made");
+        made.read("size", s.input(&list("size").category_name()).named("many"));
+        s.output(made.out("cells")).named("out");
+    });
+    let drive = Drive { launch: Launch::TestThread, ..Drive::default() };
+    let mut s = Session::with_library("sizeless", &g, lib, &Around::default(), &drive, Leaving::default());
+    s.shown_at([32, 20]);
+    let mut said = until(&mut s, &drive, "a frame", |s| !s.outputs().is_empty());
+    let first = s.counts().0;
+    s.restart(&drive);
+    said.extend(until(&mut s, &drive, "a frame of another", |s| s.counts().0 > first && matches!(s.state(), State::Runs { .. })));
+    let warned: Vec<_> = said.iter().filter(|w| w.text.starts_with("warning: ")).collect();
+    assert!(warned.len() == 1 && warned[0].at == "many" && warned[0].text.contains("never given a size"), "{said:#?}");
+}
