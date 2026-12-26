@@ -12,6 +12,7 @@ use mr_core::{ApiType, Category, Element, ElementPart, Field, Number, Port, Type
 use super::pictures::{Shown, TRANSMISSION};
 use crate::featured::TRANSPARENCY;
 use crate::list;
+use crate::spot::LetsLight;
 
 /// [`TRANSPARENCY`] as a member of the set of features a node is made with
 /// (`crate::featured`).
@@ -57,7 +58,7 @@ pub fn number(list: &[Transmission], material: u16) -> f32 {
 /// the texel of [`TRANSMISSION`] at the place on the side `at` gives (asked only with textures)
 /// where the material maps that texture there; the number and the texel each kept within 0 to 1.
 #[inline]
-pub fn share(list: &[Transmission], pics: Option<Shown>, material: u16, at: impl FnOnce() -> (usize, [f32; 2])) -> [f32; 3] {
+fn share(list: &[Transmission], pics: Option<Shown>, material: u16, at: impl FnOnce() -> (usize, [f32; 2])) -> [f32; 3] {
     let number = number(list, material);
     let texel = pics.filter(|_| number > 0.0).and_then(|p| {
         let (side, place) = at();
@@ -66,27 +67,58 @@ pub fn share(list: &[Transmission], pics: Option<Shown>, material: u16, at: impl
     texel.map_or([number; 3], |c| c.map(|x| number * x.clamp(0.0, 1.0)))
 }
 
+/// What the things a ray meets let through in a world of the numbers `list` and the textures `pics`
+/// (none: not read): of a surface its [`share`] at the place met, of a body its number. The one
+/// answer to whether something is seen through, for whoever's ray goes on behind it.
+#[inline]
+pub fn lets<'a>(list: &'a [Transmission], pics: Option<Shown<'a>>) -> Lets<'a> {
+    Lets { list, pics }
+}
+
+/// [`lets`]'s answer.
+#[derive(Clone, Copy)]
+pub struct Lets<'a> {
+    list: &'a [Transmission],
+    pics: Option<Shown<'a>>,
+}
+
+impl LetsLight for Lets<'_> {
+    #[inline]
+    fn share(&self, material: u16, at: impl FnOnce() -> (usize, [f32; 2])) -> [f32; 3] {
+        share(self.list, self.pics, material, at)
+    }
+    #[inline]
+    fn clear(&self, material: u16) -> bool {
+        number(self.list, material) > 0.0
+    }
+}
+
 /// The share of light the hit `h` of the port `query`, met along `r`, lets through, one number, in
 /// WGSL: [`share`] and the mean of its colours, `fn $self.let_through(r: Ray, h: $type.query) -> f32`,
 /// and whether cells of a material let light through, whatever a texture says,
 /// `fn $self.clear(material: u32) -> bool`; for a node with the inputs `transmission` and `pictures`
-/// and hits holding their orientation, holding `divide_wgsl!`.
+/// and hits holding their orientation, holding `divide_wgsl!`. `let_through_wgsl!(TEXTURES,
+/// FRACTIONAL)`: the lines choosing whether textures refine it, and whether at the coordinates
+/// stated, of a node taking either from its view and not as a feature of its own.
 macro_rules! let_through_wgsl {
     () => {
+        $crate::edges::the_world::materials::transmission::let_through_wgsl!("$with textures", "$with fractional_coordinates")
+    };
+    ($textures:literal, $fractional:literal) => {
         concat!(
             "fn $self.number(material: u32) -> f32 {
     if (material == 0u || material > $count.transmission) { return 0.0; }
     return clamp($any.transmission(material - 1u).share, 0.0, 1.0);
 }
 fn $self.clear(material: u32) -> bool { return $self.number(material) > 0.0; }
-$with textures
+", $textures, "
 ",
-            $crate::edges::the_world::materials::pictures::texel_wgsl!(),
+            $crate::edges::the_world::materials::pictures::texel_wgsl!($fractional),
             $crate::edges::the_world::materials::pictures::datum_wgsl!(),
             "$end
 fn $self.let_through(r: Ray, h: $type.query) -> f32 {
     let number = $self.number(h.material);
-$with textures
+", $textures, "
     if (number == 0.0) { return 0.0; }
     let n = vec3<f32>(h.nx, h.ny, h.nz);
     let place = ray_query_place(r, h.t, vec3<i32>(h.cx, h.cy, h.cz), n);

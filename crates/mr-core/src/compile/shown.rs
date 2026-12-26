@@ -1,5 +1,7 @@
 //! What a program says of itself: where its nodes run, its ports, calls, handles.
 
+use std::collections::HashSet;
+
 use crate::Value;
 use super::Program;
 
@@ -40,16 +42,48 @@ impl Program {
 
     /// The nodes a change of the knob needing recompilation `knob` ([`crate::InputKnob`]) to
     /// `value` (on its steps) leaves stale: those whose code asked it ([`crate::Knobs::recompiled`]) and was
-    /// made at another value. The change is complete only once each is compiled again; none:
-    /// it is complete.
+    /// made at another value, and those holding a value whose parts it changes
+    /// ([`crate::Port::reads_while`](fn@crate::Port::reads_while)). The change is complete only once
+    /// each is compiled again; none: it is complete.
     pub fn incomplete(&self, knob: &str, value: f64) -> Vec<String> {
         let declared = self.plan.nodes.iter().flat_map(|n| &n.decl.inputs).flat_map(crate::input::declared);
         let value = declared.map(|k| k.knob).find(|k| k.name == knob).map_or(value, |k| k.rounded(value));
         let stale = |k: &crate::Knobs| k.asked_recompiling().iter().any(|&(n, v)| n == knob && v != value);
-        let mut ids: Vec<String> = self.plan.nodes.iter().filter(|n| stale(&n.knobs)).map(|n| n.id.clone()).collect();
+        let other = self.held_otherwise(knob, value);
+        let holds = |n: &crate::backend::PlanNode| n.bound.iter().flatten().chain(&n.slots).any(|s| other.contains(s));
+        let mut ids: Vec<String> = self.plan.nodes.iter().filter(|n| stale(&n.knobs) || holds(n)).map(|n| n.id.clone()).collect();
         ids.sort();
         ids.dedup();
         ids
+    }
+
+    /// The slots whose values hold other parts with `knob` at `value`: of each input reading a part
+    /// more or less then, what is bound to it and what that carries.
+    fn held_otherwise(&self, knob: &str, value: f64) -> HashSet<usize> {
+        let mut todo: Vec<(usize, &str)> = vec![];
+        for n in &self.plan.nodes {
+            let stated = |i: usize, part: &str| n.decl.inputs[i].parts.as_ref().is_some_and(|p| p.stated.contains(&part));
+            let requested = |part: &str| n.knobs.held_in.iter().any(|&(i, p)| p == part && stated(i, p));
+            let now = |k: &str| n.knobs.recompiling.iter().find(|(m, _)| *m == k).map(|(_, v)| *v);
+            let then = |k: &str| now(k).map(|v| if k == knob { value } else { v });
+            for (i, port) in n.decl.inputs.iter().enumerate() {
+                let turned = port.only_while.iter().filter(|(_, said)| said.iter().all(|s| s.holds(requested, now)) != said.iter().all(|s| s.holds(requested, then)));
+                todo.extend(turned.filter_map(|&(part, _)| Some((n.bound[i]?, part))));
+            }
+        }
+        let mut seen = HashSet::new();
+        while let Some((slot, part)) = todo.pop() {
+            if !seen.insert((slot, part)) {
+                continue;
+            }
+            let Some(&(n, _)) = self.plan.writer.get(&slot) else { continue };
+            let writer = &self.plan.nodes[n];
+            for out in writer.decl.outputs.iter().zip(&writer.slots).filter(|&(o, &s)| s == slot && !o.gives.contains(&part)).map(|(o, _)| o) {
+                let carried = writer.decl.inputs.iter().zip(&writer.bound).filter(|(i, _)| out.carries.contains(&i.name));
+                todo.extend(carried.filter_map(|(_, b)| Some(((*b)?, part))));
+            }
+        }
+        seen.into_iter().map(|(slot, _)| slot).collect()
     }
 
     /// The names of the devices the program opened back ends on, where a device has a name of

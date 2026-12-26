@@ -16,7 +16,7 @@ use crate::edges::{
     camera_data,
     light_share::{self, COLOUR},
     medium_stretch::Gathered,
-    ray_query::{self, Asked, Behind, Exiting, Finds, Full, Hit, MeshTextured, Oriented, Placed, RayQuery, Set, panes::{Lets, Panes, Passes, Way, on}},
+    ray_query::{self, Asked, Behind, Exiting, Finds, Full, Hit, MeshTextured, Oriented, Placed, RayQuery, Set, panes::{Panes, Passes, Way}},
     the_world::{self, lighting::{lights, sky::{self, Lights, direct}}, materials::{self, Kept, pictures, transmission::{self, Transparent}}},
 };
 use crate::directions;
@@ -139,8 +139,7 @@ impl<Q: Finds, L, F: Members> Around<Q, L, F> {
             return None;
         }
         let (list, pics) = (self.transmission.as_ref()?, self.pictures.seen().textures());
-        let share = move |h: &Hit<Full>| transmission::share(list, pics, h.material, || on(h));
-        Some(Panes::new(&self.query, self.layers, Lets { share, clear: |material| transmission::number(list, material) > 0.0 }))
+        Some(Panes::new(&self.query, self.layers, transmission::lets(list, pics)))
     }
 
     /// The light coming back along `ray` up to `reach` through `panes`, each surface met giving back

@@ -12,7 +12,7 @@
 //! light through have none between them, so no face there dims, colours or counts. Of one material
 //! they are one body; of two the ray crosses a border, told to whoever asks where the matter changes.
 use super::{Exit, Full, Hit, Orientation, Place, RayQuery, Set, side};
-use crate::{cone::Cast, image::Rgb};
+use crate::{cone::Cast, image::Rgb, spot::LetsLight};
 use mr_core::{Members, Ray};
 
 /// The knob `layers` of a component seeing through surfaces ([`Panes`]): the most surfaces met
@@ -45,6 +45,40 @@ pub trait Passes {
     /// Whether cells of `material` let light through, whatever a texture on a side of them says: a
     /// border between two has no side.
     fn clear(&self, material: u16) -> bool;
+
+    /// Whether no surface lies between `a` and `b`, met by a ray cast from where it left `a`: both
+    /// have an inside, `b` begins where `a` ends (the ray starts within it), and both let light
+    /// through.
+    #[inline]
+    fn joined(&self, a: &Hit<Full>, b: &Hit<Full>) -> bool {
+        let inside = |h: &Hit<Full>| h.part::<Exit>() > h.t;
+        b.material != 0 && b.t <= 0.0 && inside(a) && inside(b) && self.clear(a.material) && self.clear(b.material)
+    }
+
+    /// Whether light goes on behind `h`, met by `ray`, cast from where the one before, `before`,
+    /// was left (none: the first met): where a surface lies there, whether that lets any through
+    /// at the place the ray meets it, else as the body it is of does. Not on a miss. What a walk
+    /// telling cell by cell asks, as [`Panes::each`] goes on from surface to surface.
+    #[inline]
+    fn goes_on(&self, before: Option<&Hit<Full>>, h: &Hit<Full>, ray: &Ray) -> bool {
+        if h.material == 0 || before.is_some_and(|b| self.joined(b, h)) {
+            return h.material != 0;
+        }
+        let h = h.placed(&Cast::point(*ray));
+        self.share(&if before.is_some() { entered(h, ray) } else { h }) != [0.0; 3]
+    }
+}
+
+/// What the world's materials say, of a surface at the place it was met.
+impl<L: LetsLight> Passes for L {
+    #[inline]
+    fn share(&self, h: &Hit<Full>) -> [f32; 3] {
+        LetsLight::share(self, h.material, || on(h))
+    }
+    #[inline]
+    fn clear(&self, material: u16) -> bool {
+        LetsLight::clear(self, material)
+    }
 }
 
 /// [`Passes`] as two functions say it.
@@ -118,19 +152,10 @@ impl<'a, Q: ?Sized, S: Passes> Panes<'a, Q, S> {
         self.passes.share(h)
     }
 
-    /// Whether no surface lies between `a` and `b`, met by a ray cast from where it left `a`: both
-    /// have an inside, `b` begins where `a` ends (the ray starts within it), and both let light
-    /// through.
-    #[inline]
-    fn joined(&self, a: &Hit<Full>, b: &Hit<Full>) -> bool {
-        let inside = |h: &Hit<Full>| h.part::<Exit>() > h.t;
-        b.material != 0 && b.t <= 0.0 && inside(a) && inside(b) && self.passes.clear(a.material) && self.passes.clear(b.material)
-    }
-
     /// The next surface behind that of `way`, which lets light through (a miss where nothing is
     /// met): the query asked again from where the ray leaves it plus 1/1024, up to `reach` of how
     /// far the ray has gone, and so on through every cell touching the one before with no surface
-    /// between them ([`Panes::joined`]), each told to `crossed` on the way. A surface touching what
+    /// between them ([`Passes::joined`]), each told to `crossed` on the way. A surface touching what
     /// the ray leaves is met at the face it crosses ([`entered`]).
     #[inline]
     pub fn behind<I: Set>(&self, way: &Way, reach: impl Fn(f32) -> f32, mut crossed: impl FnMut(&Way)) -> Way
@@ -142,7 +167,7 @@ impl<'a, Q: ?Sized, S: Passes> Panes<'a, Q, S> {
             let t = leaving(&at.h);
             let (ray, gone) = (from(&at.ray, t), at.gone + t);
             let next = Way { h: self.met(&ray, reach(gone)), ray, gone };
-            if !self.joined(&at.h, &next.h) {
+            if !self.passes.joined(&at.h, &next.h) {
                 return Way { h: entered(next.h, &ray), ..next };
             }
             crossed(&next);
@@ -272,16 +297,17 @@ pub fn exactly<I: Set, Q: RayQuery<I> + ?Sized, J: Set, B: RayQuery<J> + ?Sized,
     })
 }
 
-/// The share of light going along a ray in WGSL, one number, as `Panes::passing` states it:
-/// `fn $self.passing(ray: Ray, reach: f32) -> f32`, for a node with the knob `layers` and an input
-/// `query` whose hits hold their orientation and exit, holding what a hit `h` met along `r` lets
-/// through, `fn $self.let_through(r: Ray, h: $type.query) -> f32`, and whether cells of a material
-/// do, `fn $self.clear(material: u32) -> bool`. The next surface ([`Panes::behind`]):
-/// `$self.behind`, where the ray came into what it starts within ([`entered`]): `$self.entered`.
-macro_rules! passing_wgsl {
+/// Whether no surface lies between two hits in WGSL ([`Passes::joined`]): `fn $self.joined(a:
+/// $type.query, b: $type.query) -> bool`; and where a ray came into what it starts within
+/// ([`entered`]): `fn $self.entered(ray: Ray, h: $type.query) -> $type.query`; for a node whose
+/// input `query` gives hits holding their orientation and exit, holding `$self.clear`.
+macro_rules! joined_wgsl {
     () => {
         "
-struct $self.Way { h: $type.query, ray: Ray, gone: f32 }
+fn $self.joined(a: $type.query, b: $type.query) -> bool {
+    let inside = a.exit > a.t && b.exit > b.t;
+    return b.material != 0u && b.t <= 0.0 && inside && $self.clear(a.material) && $self.clear(b.material);
+}
 
 fn $self.entered(ray: Ray, h: $type.query) -> $type.query {
     if (h.material == 0u || h.t > 0.0 || h.exit <= h.t) { return h; }
@@ -306,6 +332,21 @@ fn $self.entered(ray: Ray, h: $type.query) -> $type.query {
     out.nz = n.z;
     return out;
 }
+"
+    };
+}
+pub(crate) use joined_wgsl;
+
+/// The share of light going along a ray in WGSL, one number, as `Panes::passing` states it:
+/// `fn $self.passing(ray: Ray, reach: f32) -> f32`, for a node with the knob `layers` and an input
+/// `query` whose hits hold their orientation and exit, holding what a hit `h` met along `r` lets
+/// through, `fn $self.let_through(r: Ray, h: $type.query) -> f32`, and whether cells of a material
+/// do, `fn $self.clear(material: u32) -> bool`. The next surface ([`Panes::behind`]):
+/// `$self.behind`; with [`joined_wgsl!`].
+macro_rules! passing_wgsl {
+    () => {
+        concat!($crate::edges::ray_query::panes::joined_wgsl!(), "
+struct $self.Way { h: $type.query, ray: Ray, gone: f32 }
 
 // The hit along the ray from gone on; nothing beyond the reach.
 fn $self.met(ray: Ray, gone: f32, reach: f32) -> $self.Way {
@@ -319,8 +360,7 @@ fn $self.behind(way: $self.Way, reach: f32) -> $self.Way {
     for (var i = 0; i < 4096; i++) {
         let t = at.h.exit + 0.0009765625;
         let next = $self.met(Ray(at.ray.origin + at.ray.dir * t, at.ray.dir), at.gone + t, reach);
-        let inside = at.h.exit > at.h.t && next.h.exit > next.h.t;
-        if (!(next.h.material != 0u && next.h.t <= 0.0 && inside && $self.clear(at.h.material) && $self.clear(next.h.material))) {
+        if (!$self.joined(at.h, next.h)) {
             return $self.Way($self.entered(next.ray, next.h), next.ray, next.gone);
         }
         at = next;
@@ -340,7 +380,7 @@ fn $self.passing(ray: Ray, reach: f32) -> f32 {
     }
     return 0.0;
 }
-"
+")
     };
 }
 pub(crate) use passing_wgsl;

@@ -32,7 +32,7 @@ use crate::edges::{
     field::{self, Field},
     light_share::{self, COLOUR, Coloured},
     medium_stretch::{self, Between, Gathered, Stretches, exact},
-    ray_query::{self, Asked, Full, Held, Hit, RayQuery, Set, laid, bodies::{self, Walk, cells, stretches}, panes::{Lets, Met, Panes, Passes, Way, on}},
+    ray_query::{self, Asked, Full, Held, Hit, RayQuery, Set, laid, bodies::{self, Walk, cells, stretches}, panes::{Met, Panes, Passes, Way}},
     sky_openness::{self, Openness},
     the_world::{self, lighting::{lights, sky::{self, Lighted, Lights}}, materials::{self, Seen, levels, pictures, transmission::{self, Transparent}}},
 };
@@ -138,10 +138,7 @@ pub(crate) fn function(apis: Vec<&'static str>) -> FnDecl {
 pub fn panes<'a, Q: ?Sized>(
     query: &'a Q, list: Option<&'a transmission::Value>, pics: Option<pictures::Shown<'a>>, layers: u32,
 ) -> Option<Panes<'a, Q, impl Passes>> {
-    list.map(|list| {
-        let share = move |h: &Hit<Full>| transmission::share(list, pics, h.material, || on(h));
-        Panes::new(query, layers, Lets { share, clear: |material| transmission::number(list, material) > 0.0 })
-    })
+    list.map(|list| Panes::new(query, layers, transmission::lets(list, pics)))
 }
 
 /// How far a node of this type made with `k` and the features `f` follows the camera's ray behind

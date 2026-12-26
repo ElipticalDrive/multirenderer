@@ -91,6 +91,9 @@ pub struct Port {
     /// For an input: the parts of its type (by name) the node reads, each always or only with
     /// one of the node's own features on.
     pub reads: Vec<(&'static str, Option<Feature>)>,
+    /// For an input: of the parts it reads, those read only while what reaches its node from the
+    /// input nodes says so, all of what is listed ([`Port::reads_while`](fn@Port::reads_while)).
+    pub only_while: Vec<(&'static str, &'static [Said])>,
     /// For an output: the parts of its type (by name) its node gives on demand, beside those
     /// it carries ([`Port::carries`](field@Port::carries)); a part held and not given is its
     /// type's value of none, and a reader reading it is refused ([`crate::parts`]).
@@ -224,6 +227,30 @@ pub struct Feature {
     pub concerns: &'static [Kind],
 }
 
+/// What an input node says of itself, reaching a node through the values it is fed
+/// ([`Port::reads_while`](fn@Port::reads_while)).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Said {
+    /// It requests the part of this name ([`Parts::stated`](field@Parts::stated)).
+    Requested(&'static str),
+    /// Its knob needing recompilation of this name ([`crate::InputKnob::recompiles`]) is at most this.
+    AtMost(&'static str, f64),
+    /// Such a knob is more than this.
+    Above(&'static str, f64),
+}
+
+impl Said {
+    /// Whether it holds where `requested` says which parts are requested and `knob` what each knob
+    /// needing recompilation is; one that does not reach the node says nothing, so it does not hold.
+    pub fn holds(&self, requested: impl Fn(&str) -> bool, knob: impl Fn(&str) -> Option<f64>) -> bool {
+        match *self {
+            Said::Requested(part) => requested(part),
+            Said::AtMost(name, most) => knob(name).is_some_and(|v| v <= most),
+            Said::Above(name, least) => knob(name).is_some_and(|v| v > least),
+        }
+    }
+}
+
 /// What a node needs of one of its inputs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Need {
@@ -291,6 +318,7 @@ impl Port {
             parts: None,
             held: 0,
             reads: vec![],
+            only_while: vec![],
             gives: vec![],
             category: None,
             truth_of: None,
@@ -380,6 +408,14 @@ impl Port {
     /// ([`crate::meta::refused`]).
     pub fn reads_with(self, part: &'static str, feature: Feature) -> Port {
         self.reads_part(part, Some(feature))
+    }
+    /// An input whose node reads the part `part` of its type only while all of `said` holds of
+    /// what reaches the node from the structure's input nodes: a part of that kind its code asks
+    /// nothing of otherwise is then neither held nor computed. It declares no feature: whether the
+    /// node supports one is said by its other ports.
+    pub fn reads_while(mut self, part: &'static str, said: &'static [Said]) -> Port {
+        self.only_while.push((part, said));
+        self.reads_part(part, None)
     }
     fn reads_part(mut self, part: &'static str, feature: Option<Feature>) -> Port {
         self.stating(part);
@@ -514,6 +550,7 @@ impl Port {
         Port {
             parts: v.parts,
             reads: self.reads.iter().filter_map(|&(p, f)| Some((sub(p)?, f))).collect(),
+            only_while: self.only_while.iter().filter_map(|&(p, said)| Some((sub(p)?, said))).collect(),
             gives: self.gives.iter().filter_map(|&p| sub(p)).collect(),
             carries: self.carries.iter().map(|c| crate::members::name(c, own)).collect(),
             starts_as: self.starts_as.map(|s| crate::members::name(s, own)),

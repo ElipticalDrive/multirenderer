@@ -2,8 +2,9 @@
 //! from what its readers read.
 //!
 //! An input states the parts of its type its node reads ([`Port::reads`]), always or only with
-//! one of the node's own features on; an output carrying an input whose type states parts
-//! ([`Port::carries`]: its own type, or another stating parts of the same names, as a field of
+//! one of the node's own features on, or only while its input nodes say so
+//! ([`Port::reads_while`]: a feature requested, a knob needing recompilation above a value or at
+//! most one); an output carrying an input whose type states parts ([`Port::carries`]: its own type, or another stating parts of the same names, as a field of
 //! hits carries the query it asks) passes the demand on it to that input, part by name, but for
 //! the parts it gives itself; a structure output or an observed edge asks every part of what it
 //! shows. A part asked asks the parts of the same value it needs ([`crate::TypePart::needs`]),
@@ -447,6 +448,13 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
     // The parts input nodes state, held forward, apart from those given on demand.
     let (stated_out, mut errors) = t.stated();
     let stated = |p: &Port| p.parts.as_ref().map_or(0, Parts::stated_bits);
+    // What a node reads only while its input nodes say so ([`crate::Said`]).
+    let (knobs, knobs_refused) = t.recompiling();
+    let says = |n: usize, said: &crate::Said| {
+        let bits = |o: At| stated_out.get(&o).copied().unwrap_or(0);
+        let requested = |part: &str| edges.iter().any(|&(o, i)| i.0 == n && names(out_port(o), bits(o)).contains(&part));
+        said.holds(requested, |name| knobs.get(&n)?.iter().find(|(k, _)| *k == name).map(|(_, v)| *v))
+    };
     // What each input reads itself, its features as the node is made.
     let mut reads: HashMap<(usize, usize), u32> = HashMap::new();
     for (n, p) in ports.iter().enumerate() {
@@ -454,7 +462,8 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
         let without = structure.without(ids[n]);
         for (i, p) in inputs.iter().enumerate() {
             let Some(parts) = &p.parts else { continue };
-            let on = p.reads.iter().filter(|(_, f)| f.is_none_or(|f| !without.contains(&f.name))).map(|(part, _)| *part);
+            let said = |part: &str| p.only_while.iter().filter(|(q, _)| *q == part).all(|(_, all)| all.iter().all(|s| says(n, s)));
+            let on = p.reads.iter().filter(|(part, f)| f.is_none_or(|f| !without.contains(&f.name)) && said(part)).map(|(part, _)| *part);
             reads.insert((n, i), parts.closed(parts.bits(on)) & !parts.stated_bits());
         }
     }
@@ -630,8 +639,7 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
             ));
         }
     }
-    let (knobs, refused) = t.recompiling();
-    errors.extend(refused);
+    errors.extend(knobs_refused);
     // A recompiling knob reaching a node of the name of a knob of its own: `$knob.NAME` in its
     // code would be either; refused, not one silently chosen.
     for (&n, values) in &knobs {

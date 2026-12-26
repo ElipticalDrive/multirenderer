@@ -18,7 +18,7 @@ pub(crate) use panes::seen_wgsl;
 use crate::edges::{
     camera, camera_data, field,
     light_share,
-    ray_query::{self, Finds, Full, Hit, laid, panes::{Lets, Panes, Passes, on}},
+    ray_query::{self, Finds, laid, panes::{Panes, Passes}},
     the_world::{
         lighting::lights::{self, Light},
         materials::{self, Kept, pictures, transmission::{self, Transparent}},
@@ -124,8 +124,7 @@ impl<Q: Finds, F: Members> Around<Q, F> {
             return None;
         }
         let (list, pics) = (self.transmission.as_ref()?, self.pictures.seen().textures());
-        let share = move |h: &Hit<Full>| transmission::share(list, pics, h.material, || on(h));
-        Some(Panes::new(&self.query, self.layers, Lets { share, clear: |material| transmission::number(list, material) > 0.0 }))
+        Some(Panes::new(&self.query, self.layers, transmission::lets(list, pics)))
     }
 }
 

@@ -9,7 +9,7 @@
 //! point's openness is found from ([`Around`]) and the run ([`run`]).
 use crate::edges::{
     camera_data,
-    ray_query::{self, Finds, Full, Hit, panes::{Lets, Panes, Passes, on}},
+    ray_query::{self, Finds, panes::{Panes, Passes}},
     sky_openness::{self, Openness},
     the_world::materials::{self, Kept, pictures, transmission::{self, Transparent}},
 };
@@ -81,8 +81,7 @@ impl<Q: Finds, F: Members> Around<Q, F> {
             return None;
         }
         let (list, pics) = (self.transmission.as_ref()?, self.pictures.seen().textures());
-        let share = move |h: &Hit<Full>| transmission::share(list, pics, h.material, || on(h));
-        Some(Panes::new(&self.query, layers, Lets { share, clear: |material| transmission::number(list, material) > 0.0 }))
+        Some(Panes::new(&self.query, layers, transmission::lets(list, pics)))
     }
 }
 

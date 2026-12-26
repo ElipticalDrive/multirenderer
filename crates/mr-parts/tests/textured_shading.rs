@@ -430,3 +430,82 @@ fn a_free_triangle_behind_a_pane_shows_its_texel() {
         assert!(close(img[MIDDLE], want), "{name}: {:?}, expected {want:?}", img[MIDDLE]);
     }
 }
+
+/// The feed of a pane one cell thick at the origin, of material 1 that lets light through by a texture
+/// alone, of two texels side by side, clear and opaque, and 4 behind it a wall of material 2; around
+/// them a medium taking away 1/8 of the light per unit of distance, in the cells none.
+fn half_a_pane(path: &str) -> Option<mr_parts::NewFeed> {
+    match path {
+        "geometry" => Some(|_| {
+            let wall = (-3..4).flat_map(|x| (-3..4).map(move |y| [x as u32, y as u32, 5, 2]));
+            let mut cells = Some(wall.chain([[0, 0, 0, 1]]).flatten().collect::<Vec<u32>>());
+            Box::new(move || cells.take().unwrap_or_default())
+        }),
+        "materials.transmission" => Some(|_| Box::new(|| vec![1.0f32.to_bits()])),
+        "materials.pictures" => Some(|_| Box::new(|| {
+            let corners = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0f32].map(f32::to_bits);
+            // No material shows an image; one texture, the whole map of 2 by 1 texels.
+            let mut words = vec![0, 1, 0, 0, 2, 1, 2, 1];
+            words.extend([1.0, 1.0, 1.0, 0.0, 0.0, 0.0f32].map(f32::to_bits));
+            // One use as data, of the key of the name `transmission`, by one material.
+            words.extend([1, 0x0792_80e5, 1]);
+            words.extend([1, 0].into_iter().chain(corners).cycle().take(6 * 10));
+            words
+        })),
+        // What it takes away; what it scatters; no light, phase, height or refraction.
+        "lighting.media" => Some(|_| Box::new(|| {
+            [0.125, 0.125, 0.125, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0f32].map(f32::to_bits).to_vec()
+        })),
+        _ => lit(path),
+    }
+}
+
+/// The middle pixel of `shade` seen through the media (or where not `media` as it is) by `seen`, on
+/// the GPU where `gpu`, looking at the pane of [`half_a_pane`] straight on from 2 before it at `x`.
+fn through_half_a_pane(x: f64, media: bool, [shade, seen]: [&str; 2], gpu: bool) -> Option<[f32; 3]> {
+    let mut g = mr_testing::structure("spine-lit-medium view.transparency=1 view.textures=1 view.lighting=0");
+    let pose = [("x", x), ("y", 0.5), ("z", -2.0), ("tx", x), ("ty", 0.5), ("tz", 0.5), ("shift", 0.0), ("media", f64::from(u8::from(media)))];
+    pose.into_iter().for_each(|(f, v)| mr_testing::set_field(&mut g, "view", f, Some(v)));
+    let more = [("walk.query", "shade.query"), ("world", "shade.transmission"), ("world", "shade.pictures"), ("world", "share.transmission"), ("world", "share.pictures")];
+    g.edges.extend(more.map(|(from, to)| mr_testing::link(from, to)));
+    mr_testing::node_mut(&mut g, "shade").component = shade.into();
+    mr_testing::node_mut(&mut g, "seen").component = seen.into();
+    if gpu {
+        mr_testing::on_gpu(&mut g, |n| n.id == "seen");
+    }
+    let mut all = mr_parts::worlds();
+    all.retain(|w| w.0 == mr_testing::pictured_by_side());
+    all[0].1.feed = half_a_pane;
+    let fed = |p: Program| {
+        let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
+        let feeder = Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
+        Fed::of(p, feeder)
+    };
+    recorded::image(&g, [SIDE; 2], fed).map(|(pixels, ..)| pixels[MIDDLE])
+}
+
+/// A ray is followed through the media as far as it is seen: 2 of the medium to the pane where it
+/// meets the opaque texel, and where it meets the clear one the 4 behind the pane too, by the
+/// technique on the CPU and the GPU and by the references; so each colour is exp(-1/4), or
+/// exp(-3/4), of what it is without media.
+#[test]
+fn a_medium_is_seen_up_to_the_texel_that_stops_the_ray() {
+    let _keep = mr_core::Keep::new();
+    let ways = [(["lit_reference", "through_media_reference"], false), (["lit_shade", "through_media"], false), (["lit_shade", "through_media"], true)];
+    let mut seen = vec![];
+    // The side facing the eye shows its picture's left where x is large.
+    for (x, tau) in [(0.75, 0.75f32), (0.25, 0.25)] {
+        for (parts, gpu) in ways {
+            let of = |media| through_half_a_pane(x, media, parts, gpu);
+            let (Some(plain), Some(got)) = (of(false), of(true)) else {
+                eprintln!("no device, skipped");
+                continue;
+            };
+            let want = plain.map(|c| c * (-tau).exp());
+            assert!(plain.iter().all(|c| *c > 0.0), "{parts:?} at x {x}: nothing seen");
+            assert!(close(got, want), "{parts:?}, gpu {gpu}, at x {x}: {got:?} of {plain:?}, expected {want:?}");
+            seen.push(plain);
+        }
+    }
+    assert!(seen.first() != seen.last(), "the pane and the wall behind it look alike");
+}

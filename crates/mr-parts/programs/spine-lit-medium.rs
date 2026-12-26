@@ -54,6 +54,7 @@ impl Build for Renderer {
         seen.camera(cam.camera);
         seen.query(walk.query);
         seen.stretch(shafts.stretch);
+        seen.pictures(world);
         seen.transmission(world);
         s.output(seen.colour).named("image");
     }

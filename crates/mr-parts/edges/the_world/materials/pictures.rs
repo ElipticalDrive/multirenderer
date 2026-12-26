@@ -242,6 +242,12 @@ impl<'a> Shown<'a> {
         Shown { textures, fractional }
     }
 
+    /// `textures` so, where a node is given any and its view asks for them.
+    #[inline]
+    pub(crate) fn asked(textures: Option<&'a Value>, asked: Option<bool>) -> Option<Shown<'a>> {
+        Some(Shown::of(textures?, asked?))
+    }
+
     /// The textures themselves.
     #[inline]
     pub(crate) fn textures(&self) -> &'a Textures {
@@ -587,10 +593,14 @@ pub(crate) use picture_file;
 /// width, height; past the last, all 0) and `$self.coordinates(f, side, place)` the coordinates
 /// the mapping at item `f` has at `place` on `side` ([`Shown::coordinates`]: with the feature
 /// `fractional_coordinates` those between its corners' own, `$self.stated_corner`, by how far they
-/// go across the face and down it there, `$self.face_steps`: [`Face::steps`]).
+/// go across the face and down it there, `$self.face_steps`: [`Face::steps`]); `texel_wgsl!(LINE)`:
+/// the line choosing those, of a node taking that from its view and not as a feature of its own.
 macro_rules! texel_wgsl {
     () => {
-        "fn $self.texel(m: u32, side: u32, place: vec2<f32>, c: vec3<f32>) -> vec3<f32> {
+        $crate::edges::the_world::materials::pictures::texel_wgsl!("$with fractional_coordinates")
+    };
+    ($fractional:literal) => {
+        concat!("fn $self.texel(m: u32, side: u32, place: vec2<f32>, c: vec3<f32>) -> vec3<f32> {
     let f = $self.mapping(m, side);
     if (f == 0u) { return c; }
     return $self.texel_through(f, side, place, c);
@@ -615,7 +625,7 @@ fn $self.rect(id: u32) -> vec4<u32> {
     let r = rects + 1u + 4u * (id - 1u);
     return vec4<u32>($any.pictures(r).w, $any.pictures(r + 1u).w, $any.pictures(r + 2u).w, $any.pictures(r + 3u).w);
 }
-$with fractional_coordinates
+", $fractional, "
 fn $self.stated_corner(f: u32, k: u32) -> vec2<f32> {
     let i = f + 2u + 2u * k;
     return vec2<f32>(bitcast<f32>($any.pictures(i).w), bitcast<f32>($any.pictures(i + 1u).w));
@@ -633,7 +643,7 @@ fn $self.face_steps(f: u32, side: u32, place: vec2<f32>) -> vec4<f32> {
 }
 $end
 fn $self.coordinates(f: u32, side: u32, place: vec2<f32>) -> vec2<f32> {
-$with fractional_coordinates
+", $fractional, "
     let a = $self.stated_corner(f, 0u);
     let far = $self.stated_corner(f, 1u) + $self.stated_corner(f, 3u) - $self.stated_corner(f, 2u);
     let steps = $self.face_steps(f, side, place);
@@ -654,7 +664,7 @@ fn $self.map_texel(x: u32, y: u32, c: vec3<f32>) -> vec3<f32> {
     let t = map + 2u + 3u * (y * mw + x);
     return vec3<f32>(bitcast<f32>($any.pictures(t).w), bitcast<f32>($any.pictures(t + 1u).w), bitcast<f32>($any.pictures(t + 2u).w));
 }
-"
+")
     };
 }
 pub(crate) use texel_wgsl;

@@ -3,6 +3,16 @@
 //! names the other.
 use crate::cone::Cone;
 
+/// What light a world's materials let through, as whoever's ray goes on behind what it meets asks it:
+/// told by the world's materials, asked by the ray query edge type (`ray_query::panes`).
+pub trait LetsLight {
+    /// The share of light, per colour, `material` lets through on the side of its block and at the
+    /// place on it (as in [`Spot`]) `at` says.
+    fn share(&self, material: u16, at: impl FnOnce() -> (usize, [f32; 2])) -> [f32; 3];
+    /// Whether it lets light through whatever a texture on a side of it says.
+    fn clear(&self, material: u16) -> bool;
+}
+
 /// A hit's place in the world's texture map, as the hit states it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(C)]

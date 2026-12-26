@@ -3,7 +3,9 @@
 //! distance, that in cells of material 2 1/4, those in the others nothing, none adding any. So a
 //! colour c is seen as c exp(-tau), tau the sum of the lengths crossed times what the medium there
 //! takes away; in f64, each number within 1e-6. Cells of material 2 let all light through, those of
-//! 3 half of it, those of 1 none.
+//! 3 half of it, those of 1 none; those of 4 all or none by their texture, two texels side by side
+//! on every side of them, clear to its left and opaque to its right: seen along +x, z goes to the
+//! right.
 use std::sync::Arc;
 
 use crate::edges::{
@@ -12,7 +14,7 @@ use crate::edges::{
     field::{self, Field},
     medium_stretch::{self, Seen, Stretches},
     ray_query::{self, Exit, Full, Hit, RayQuery},
-    the_world::materials::transmission::{self, Transmission},
+    the_world::materials::{pictures::{self, Picture, TRANSMISSION, Textures}, transmission::{self, Transmission}},
 };
 use crate::image::Rgb;
 use mr_core::Ray;
@@ -67,13 +69,21 @@ fn asked(name: &'static str, at: Vec<(&'static str, &'static str)>, ray: Ray, qu
         if near { vec![] } else { vec![format!("{:?}, not {want:?} within 1e-6", got.values)] }
     });
     let stretch: medium_stretch::Value = Arc::new(Told);
-    let list: transmission::Value = Arc::new([0.0, 1.0, 0.5].map(|share| Transmission { share }).to_vec());
-    let inputs = vec![given(colours), given(View { w: 1, h: 1, ..View::EMPTY }), given(camera), given(query), given(stretch), given(list)];
+    let list: transmission::Value = Arc::new([0.0, 1.0, 0.5, 1.0].map(|share| Transmission { share }).to_vec());
+    let halves = Picture { size: [2, 1], texels: vec![[1.0; 3], [0.0; 3]] };
+    let sides: &[[Option<u32>; 6]] = &[[None; 6], [None; 6], [None; 6], [Some(0); 6]];
+    let pics: pictures::Value = Arc::new(Textures::packed_with(&[halves], &[], &[(TRANSMISSION, sides)]));
+    let inputs = vec![given(colours), given(View { w: 1, h: 1, ..View::EMPTY }), given(camera), given(query), given(stretch), given(pics), given(list)];
     Known { name, at, frames: vec![Frame { inputs, expect: vec![Some(expect)] }] }
 }
 
 /// The eye of every case but where one says another.
 const EYE: [f32; 3] = [-2.0, 0.5, 0.5];
+/// Where the ray meets the left texel of material 4's sides, and the right one.
+#[cfg(test)]
+const LEFT: [f32; 3] = [-2.0, 0.5, 0.25];
+#[cfg(test)]
+const RIGHT: [f32; 3] = [-2.0, 0.5, 0.75];
 
 /// The answers of a node made for a view asking for media between surfaces (or for no
 /// transparency): the medium around the cells up to the first met, the rest the shading's.
@@ -117,6 +127,13 @@ pub fn through() -> Vec<Known> {
         case("a wall behind glass", EYE, &[(0, 3), (4, 1)], 5.0 / 8.0),
         // Two materials side by side: at the border the medium changes.
         case("water touching glass", EYE, &[(0, 2), (1, 3), (3, 1)], 3.0 / 8.0 + 1.0 / 4.0),
+        // 2 before the cell of 4 and 2 behind it, whose own medium takes nothing.
+        case("through the clear texel", LEFT, &[(0, 4), (3, 1)], 4.0 / 8.0),
+        case("up to the opaque texel", RIGHT, &[(0, 4), (3, 1)], 2.0 / 8.0),
+        // It touches the water, so has no side there; 2 behind it.
+        case("no texel where two cells touch", RIGHT, &[(0, 2), (1, 4), (4, 1)], 4.0 / 8.0 + 1.0 / 4.0),
+        // Apart from it by one it has.
+        case("an opaque texel behind water", RIGHT, &[(0, 2), (2, 4), (4, 1)], 3.0 / 8.0 + 1.0 / 4.0),
     ]
 }
 
