@@ -358,7 +358,12 @@ fn made_of(
     if let Some(why) = listed.and_then(|c| crate::model::receiver_misfit(&c)) {
         return Err(wrong(Why::Part, format!("component `{}`: {why}", spec.component)));
     }
-    let (decl, own, left_out) = crate::features::strip(decl, &structure.without(id));
+    let (mut decl, mut own, left_out) = crate::features::strip(decl, &structure.without(id));
+    // The functions of it this part of the structure holds, where another holds the rest.
+    if let Some(half) = structure.half(id) {
+        let (held, kept) = decl.holding(&half.functions);
+        (decl, own) = (held, kept.into_iter().map(|k| own[k]).collect());
+    }
     let unit = if system.is_some() { Some(&units.host) } else { units.by_name.get(&spec.unit.as_deref()) };
     if unit.is_none() {
         errors.push(wrong(Why::Unknown, format!("no unit `{}`", spec.unit.as_deref().unwrap_or_default())));

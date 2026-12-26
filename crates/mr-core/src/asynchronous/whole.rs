@@ -54,7 +54,7 @@ impl<'a> Whole<'a> {
         match (self.gates.iter().find(|g| g.node == node.id), self.inputs.iter().find(|i| i.node == node.id)) {
             (Some(g), _) => Some(g.component(self.lib)),
             (_, Some(i)) => Some(i.component(self.lib)),
-            _ => crate::parts::component(self.lib, self.structure, node),
+            _ => self.structure.declared(self.lib, node),
         }
     }
 }

@@ -1757,20 +1757,24 @@ fn a_state_writer_runs_again_once_another_function_wrote_its_state() {
 
 /// A node counting its runs, with an input reading its own count ([`Port::reads_own`]): `count`
 /// holds the state and gives it as `n`; `show` gives as `out` what it reads of `n`, touching the
-/// state as well where `with_state`.
-fn counts_and_reads_itself(with_state: bool) -> Component {
-    struct Counts(u32);
+/// state as well where `with_state`. Each logs what it gave, a call each, in `log`.
+fn counts_and_reads_itself(with_state: bool, log: &Gave) -> Component {
+    struct Counts(u32, Gave);
     impl DynNode for Counts {
         fn call(&mut self, f: usize, io: &mut Io) {
             if f == 0 {
                 self.0 += 1;
                 io.put(0, self.0);
+                self.1.lock().unwrap()[0].push(self.0);
             } else {
                 let seen = *io.input::<u32>(0);
                 io.put(1, seen);
+                // The count of the object it is called on: it touches none.
+                self.1.lock().unwrap()[1].push(seen + 100 * self.0);
             }
         }
     }
+    let log = log.clone();
     let of = |name, reads: Vec<Read>, writes: Vec<Write>| FnDecl { reads, writes, apis: vec!["native"], ..FnDecl::new(name, crate::Domain::Once) };
     let out = |port| Write::Output { port, how: Out::One };
     let seen = Read::Input { input: 0, how: Access::AtAny };
@@ -1781,8 +1785,52 @@ fn counts_and_reads_itself(with_state: bool) -> Component {
             of("count", vec![Read::State], vec![Write::State, out(0)]),
             of("show", if with_state { vec![seen, Read::State] } else { vec![seen] }, vec![out(1)]),
         ],
-        ..Component::new("", crate::node_maker(|_| Box::new(Counts(0))))
+        ..Component::new("", crate::node_maker(move |_| Box::new(Counts(0, log.clone()))))
     }
+}
+
+/// What `count` and `show` of [`counts_and_reads_itself`] gave, a call each.
+type Gave = std::sync::Arc<std::sync::Mutex<[Vec<u32>; 2]>>;
+
+/// A function that declares it reads its own node asynchronously and touches no state runs apart
+/// from the node's others: its section held for five runs, it holds nothing, the node counting on;
+/// let go, it takes the newest count in the run that made it, those it missed counted, and the
+/// caller has what it made of it the next time it asks. It is called on an object of the node that
+/// never counted: no state reaches it. A node of the same functions whose reader touches the state
+/// is one section's, as before.
+#[test]
+fn a_function_reading_no_state_is_held_and_its_node_runs_on() {
+    let options = Options { deterministic: true, merge: crate::Merge::Off, ..Options::default() };
+    let structure = built(|s| {
+        let n = s.node("counts").named("n");
+        s.output(n.out("n")).named("n");
+        s.output(n.out("out")).named("seen");
+    });
+    let compiled = |with_state: bool| {
+        let gave = Gave::default();
+        let mut lib = knobbed();
+        let c = counts_and_reads_itself(with_state, &gave);
+        lib.components_mut().push(("counts", crate::component_maker(move || c.clone())));
+        (Program::compile_with(&structure, &lib, options).unwrap_or_else(|e| panic!("{e:?}")), gave)
+    };
+    let (whole, _) = compiled(true);
+    assert!(whole.producers.is_empty(), "a reader touching the state is its node's section's");
+    let (mut p, gave) = compiled(false);
+    assert_eq!(p.producers.len(), 2, "the node's own section and that of the function apart");
+    let ask = |p: &mut Program| p.next_values().unwrap_or_else(|f| panic!("{f}")).iter().map(|v| v.words[0]).collect::<Vec<u32>>();
+    let held = crate::asynchronous::Paused::new(&p.producers[1..]);
+    let asked: Vec<Vec<u32>> = (0..5).map(|_| ask(&mut p)).collect();
+    assert_eq!(gave.lock().unwrap().clone(), [vec![1, 2, 3, 4, 5], vec![]], "the node ran on: {asked:?}");
+    assert!(asked.iter().all(|v| v[1] == 0), "nothing of the function held: {asked:?}");
+    // An output another section makes reaches the caller the next time it asks.
+    assert_eq!(asked[4][0], 4, "{asked:?}");
+    drop(held);
+    let after: Vec<Vec<u32>> = (0..2).map(|_| ask(&mut p)).collect();
+    // Each of them takes the newest count, in the run it was made in, on an object of the node that
+    // never counted (a count there would show in the hundreds).
+    assert_eq!(gave.lock().unwrap()[1], [6, 7], "{after:?}");
+    assert_eq!(after, [[5, 0], [6, 6]], "what it made reaches the caller the next time it asks");
+    assert_eq!(p.replaced(), [("n".to_string(), 5)], "the counts it missed while held are counted");
 }
 
 /// An input stating that it reads its own node's output is bound by the system, by an asynchronous
@@ -1792,7 +1840,9 @@ fn counts_and_reads_itself(with_state: bool) -> Component {
 #[test]
 fn an_input_reading_its_own_nodes_output_is_bound_by_the_system() {
     let mut lib = knobbed();
-    lib.components_mut().push(("counts", crate::component_maker(|| counts_and_reads_itself(true))));
+    let counts = counts_and_reads_itself(true, &Gave::default());
+    let planted = counts.clone();
+    lib.components_mut().push(("counts", crate::component_maker(move || planted.clone())));
     let structure = built(|s| {
         let n = s.node("counts").named("n");
         s.output(n.out("n")).named("n");
@@ -1809,7 +1859,7 @@ fn an_input_reading_its_own_nodes_output_is_bound_by_the_system() {
     let refused = Program::compile(&wired, &lib).err().expect("refused");
     assert!(refused.iter().any(|e| e.to_string().contains("reads `n.n`, its own node's, by the system alone: leave it unconnected")), "{refused:?}");
     let declared = |change: &dyn Fn(&mut Component)| {
-        let mut c = counts_and_reads_itself(true);
+        let mut c = counts.clone();
         change(&mut c);
         check_declaration(&c, &lib).err().unwrap_or_default()
     };

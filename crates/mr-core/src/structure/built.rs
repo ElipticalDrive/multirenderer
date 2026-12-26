@@ -374,6 +374,10 @@ pub struct BuiltStructure {
     /// Per node, the features (by name) it is made without, as [`crate::features::apply`]
     /// traced them from the view; set by the compiler.
     pub without: Vec<(String, Vec<&'static str>)>,
+    /// Per node this structure holds only some functions of ([`Half`]), which; set by the
+    /// compiler, where it divides a structure into the parts that run apart
+    /// ([`crate::asynchronous`]).
+    pub halves: Vec<(String, Half)>,
     /// Per node, the parts of their types its ports hold, as [`crate::parts::apply`] traced
     /// them from the readers; set by the compiler.
     pub held: Vec<(String, crate::parts::Held)>,
@@ -413,6 +417,18 @@ pub struct BuiltStructure {
     /// ([`Call::Output`](crate::source::Call), and `Named` where it was given one), and which
     /// unit is the default one (`DefaultUnit`).
     pub places: Places,
+}
+
+/// The functions of a node that one part of a structure holds, where another part holds the node's
+/// others: a function that reads its own node's output asynchronously and touches no state runs
+/// apart from the rest ([`crate::Port::reads_own`](fn@crate::Port::reads_own)). The node is one, of
+/// one id, declaration and knobs, in every part holding functions of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Half {
+    /// The node, by its id.
+    pub of: String,
+    /// The functions held, by name.
+    pub functions: Vec<&'static str>,
 }
 
 /// Open functions entering or leaving a far machine's part of a program ([`crate::far`]): what
@@ -468,6 +484,18 @@ impl BuiltStructure {
     /// ([`BuiltStructure::without`](field@BuiltStructure::without)).
     pub fn without(&self, node: &str) -> Vec<&'static str> {
         self.without.iter().find(|(n, _)| n == node).map_or(vec![], |(_, w)| w.clone())
+    }
+    /// What its node `node` declares in `lib`, with the functions alone that it holds of it
+    /// ([`BuiltStructure::half`]); none of an unknown component.
+    pub(crate) fn declared(&self, lib: &crate::Library, node: &NodeSpec) -> Option<crate::Component> {
+        let Some(half) = self.half(&node.id) else { return crate::parts::component(lib, self, node) };
+        let whole = NodeSpec { id: half.of.clone(), ..node.clone() };
+        crate::parts::component(lib, self, &whole).map(|c| c.holding(&half.functions).0)
+    }
+    /// The functions it holds of node `node`, where not all
+    /// ([`BuiltStructure::halves`](field@BuiltStructure::halves)).
+    pub fn half(&self, node: &str) -> Option<&Half> {
+        self.halves.iter().find(|(n, _)| n == node).map(|(_, h)| h)
     }
     /// What node `node`'s ports hold ([`BuiltStructure::held`](field@BuiltStructure::held)).
     pub fn held(&self, node: &str) -> crate::parts::Held {

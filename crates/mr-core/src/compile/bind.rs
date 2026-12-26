@@ -134,7 +134,7 @@ fn bind_edge(
         return None;
     }
     if let Some(output) = inp.reads_own
-        && !(edge.timing.is_asynchronous() && edge.from == End { node: edge.to.node.clone(), port: output.into() })
+        && !(edge.timing.is_asynchronous() && edge.from.port == output && (edge.from.node == edge.to.node || arrivals.iter().any(|a| a.node == edge.from.node)))
     {
         errors.push(Invalid::new(Why::Twice, &at, format!(
             "`{}` reads `{}.{output}`, its own node's, by the system alone: leave it unconnected",

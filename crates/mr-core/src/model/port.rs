@@ -768,7 +768,9 @@ impl Port {
     /// states. So it holds each value the functions writing that output finished, in one run, the
     /// oldest first, and the empty value of its type in a run in which none arrived; where the
     /// program running those functions reads it itself, each value in its next run, as over a
-    /// late edge ([`crate::asynchronous`]).
+    /// late edge ([`crate::asynchronous`]). A function reading such an input that neither reads
+    /// nor writes its node's state runs apart from the node's other functions: what joins it to
+    /// anything is the edges of the ports it reads and writes, as they join nodes.
     pub fn reads_own(mut self, output: &'static str) -> Port {
         self.reads_own = Some(output);
         self.asynchronous = true;

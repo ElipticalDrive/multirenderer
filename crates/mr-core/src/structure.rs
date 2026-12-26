@@ -190,7 +190,7 @@ mod settings;
 mod typed;
 mod written;
 pub use building::Builder;
-pub use built::{BuiltStructure, EdgeSpec, End, GateSpec, GroupSpec, Kept, INPUT_PORT, InputSpec, NodeSpec, Opened, ProgramKnob, ProgramKnobs, Through, Timing};
+pub use built::{BuiltStructure, EdgeSpec, End, GateSpec, GroupSpec, Half, Kept, INPUT_PORT, InputSpec, NodeSpec, Opened, ProgramKnob, ProgramKnobs, Through, Timing};
 pub use conversion::{CONVERSION_FORM, Conversion, Converted, GivesOf, TakesOf};
 pub use settings::{PLACE, Said, Settings};
 pub use typed::{Given, Holds, Marked, Part, Placed, Read, Reads};

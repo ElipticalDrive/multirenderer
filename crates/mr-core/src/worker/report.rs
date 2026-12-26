@@ -16,9 +16,10 @@ use crate::{
 /// structure builds, each named, as it would be lost.
 pub(super) fn built_out(m: Out, structure: &BuiltStructure) -> Result<Out, String> {
     // Every field named: one added is either reported below or the system's.
-    let BuiltStructure { topology, inputs, nodes, groups, edges, outputs, without, held, asked, given, opened, stated, back, gated, refused, checked, unoffered, knobs, places } = structure;
+    let BuiltStructure { topology, inputs, nodes, groups, edges, outputs, without, halves, held, asked, given, opened, stated, back, gated, refused, checked, unoffered, knobs, places } = structure;
     let set = [
         (!without.is_empty(), "the features its nodes are made without"),
+        (!halves.is_empty(), "the functions it holds of nodes whose others run apart"),
         (!held.is_empty(), "the parts its values hold"),
         (!asked.is_empty(), "the parts asked of its outputs"),
         (given.is_some(), "the parts its inputs are given"),

@@ -10,7 +10,7 @@ use crate::{
     compile::{Checked, Demand, Engine, Invalid, Merge, Options, Program, Why, plan_nodes},
     gate::Gate,
     label::Asking,
-    structure::{EdgeSpec, End, BuiltStructure, NodeSpec, Timing},
+    structure::{EdgeSpec, End, BuiltStructure, Half, NodeSpec, Timing},
     lockstep,
     model::{Out, Read, Write},
     scheduler::Scheduler,
@@ -67,6 +67,8 @@ pub(crate) struct AsyncEdge {
 
 /// A source node read asynchronously.
 struct Source {
+    /// The node it is of; `node` is the name it arrives under ([`arrives_as`]).
+    of: String,
     node: String,
     /// The outputs read so, how each is written and, of open functions, what they are made over.
     ports: Vec<Port>,
@@ -88,7 +90,7 @@ impl Source {
         Given {
             made: vec![true; self.ports.len()],
             node: self.node.clone(),
-            of: self.node.clone(),
+            of: self.of.clone(),
             gifts: gifts(&self.ports, &self.closures, |port| output_name(part, &self.node, port)),
             readers: self.readers.iter().map(|r| r.part.map(|k| held[k].clone())).collect(),
         }
@@ -150,6 +152,8 @@ pub(crate) struct Split {
     /// What is labelled ([`crate::label`]).
     pub(crate) asking: Arc<Asking>,
     parts: Vec<Part>,
+    /// What arrives under a name that is not its node's ([`arrives_as`]): the name, and the node.
+    named: Vec<(String, String)>,
     /// Every queue of the lines, on its line: made where it is not yet there.
     queues: Vec<(Arc<Shared>, (String, Reader), Queue)>,
 }
@@ -160,6 +164,164 @@ pub(crate) struct Split {
 /// going on: an asynchronous edge refused crosses to no part, its input marked in every one
 /// ([`BuiltStructure::refused`](field@BuiltStructure::refused)).
 pub(crate) fn split(
+    structure: &BuiltStructure,
+    lib: &Library,
+    gates: &[Gate],
+    inputs: &[crate::input::Input],
+    lines: &Lines,
+    together: &[Together],
+    merge: Merge,
+) -> (Split, Vec<Invalid>) {
+    let Some(halved) = halved(structure, lib, gates, inputs) else {
+        return split_whole(structure, lib, gates, inputs, lines, together, merge);
+    };
+    let (mut split, refused) = split_whole(&halved.structure, lib, gates, inputs, lines, together, merge);
+    split.rejoin(&halved);
+    (split, refused)
+}
+
+/// The id, while a structure is split, of the functions of node `node` that run apart from its
+/// others as `function` does ([`halved`]): a node's of its own there, no node's anywhere else.
+fn half_id(node: &str, function: &str) -> String {
+    format!("{node} {function}")
+}
+
+/// A structure whose nodes with functions running apart ([`crate::Component::apart`]) each stand
+/// as several: the node holding its other functions, and one per such function ([`half_id`]),
+/// each stating what it holds ([`BuiltStructure::halves`](field@BuiltStructure::halves)). An edge
+/// stands at the one writing its output and the one reading its input.
+struct Halved {
+    structure: BuiltStructure,
+    /// How many edges the structure itself has: they stand first, at their indices.
+    edges: usize,
+    /// Per edge after those, the edge it is another reader's copy of: an input read by functions
+    /// that are not all one of these nodes.
+    copies: Vec<usize>,
+}
+
+/// `structure` with the functions that run apart standing as nodes of their own ([`Halved`]);
+/// none where no node has such a function, which is then split as it is.
+fn halved(structure: &BuiltStructure, lib: &Library, gates: &[Gate], inputs: &[crate::input::Input]) -> Option<Halved> {
+    let whole = Whole::new(structure, lib, gates, inputs);
+    let declared = structure.nodes.iter().enumerate().filter_map(|(n, node)| Some((n, whole.component(node)?)));
+    let apart: Vec<(&String, crate::Component, Vec<usize>)> =
+        declared.map(|(n, c)| (&structure.nodes[n].id, c.apart(), c)).filter(|a| !a.1.is_empty()).map(|(id, apart, c)| (id, c, apart)).collect();
+    if apart.is_empty() {
+        return None;
+    }
+    let mut one = structure.clone();
+    for (id, c, fs) in &apart {
+        let Some(node) = structure.nodes.iter().find(|n| n.id == **id) else { continue };
+        let rest = (0..c.functions.len()).filter(|f| !fs.contains(f)).map(|f| c.functions[f].name).collect();
+        one.halves.push(((*id).clone(), Half { of: (*id).clone(), functions: rest }));
+        for &f in fs {
+            let name = c.functions[f].name;
+            one.nodes.push(NodeSpec { id: half_id(id, name), ..node.clone() });
+            one.halves.push((half_id(id, name), Half { of: (*id).clone(), functions: vec![name] }));
+        }
+    }
+    let found = |id: &str| apart.iter().find(|(node, ..)| *node == id);
+    // The one writing the output `end`.
+    let writer = |end: &End| -> String {
+        let Some((_, c, fs)) = found(&end.node) else { return end.node.clone() };
+        let port = c.outputs.iter().position(|p| p.name == end.port);
+        let by = fs.iter().find(|&&f| port.is_some_and(|p| c.functions[f].how_written(p).is_some()));
+        by.map_or_else(|| end.node.clone(), |&f| half_id(&end.node, c.functions[f].name))
+    };
+    // Those reading the input `end`: the node's others first, also where nothing reads it.
+    let readers = |end: &End| -> Vec<String> {
+        let Some((_, c, fs)) = found(&end.node) else { return vec![end.node.clone()] };
+        let Some(i) = c.inputs.iter().position(|p| p.name == end.port) else { return vec![end.node.clone()] };
+        let reads = |f: &usize| c.functions[*f].reads_input(i);
+        let mut by: Vec<String> = fs.iter().filter(|f| reads(f)).map(|&f| half_id(&end.node, c.functions[f].name)).collect();
+        if by.is_empty() || (0..c.functions.len()).filter(|f| !fs.contains(f)).any(|f| reads(&f)) {
+            by.insert(0, end.node.clone());
+        }
+        by
+    };
+    let mut copies = vec![];
+    for (i, e) in structure.edges.iter().enumerate() {
+        one.edges[i].from.node = writer(&e.from);
+        let mut to = readers(&e.to).into_iter();
+        one.edges[i].to.node = to.next().expect("one at least");
+        for node in to {
+            let to = End { node, port: e.to.port.clone() };
+            one.edges.push(EdgeSpec { to, observe: None, ..one.edges[i].clone() });
+            copies.push(i);
+        }
+    }
+    for (_, end) in &mut one.outputs {
+        end.node = writer(end);
+    }
+    let refused = structure.refused.iter().flat_map(|e| readers(e).into_iter().map(|node| End { node, port: e.port.clone() }));
+    one.refused.extend(refused.collect::<Vec<_>>());
+    Some(Halved { structure: one, edges: structure.edges.len(), copies })
+}
+
+/// The name under which what node `from` gives arrives in the part `to` reading it
+/// asynchronously: its id; but, of a node the part itself holds functions of
+/// ([`BuiltStructure::halves`](field@BuiltStructure::halves)), a name of the system's own, the id
+/// being the node's there.
+fn arrives_as(structure: &BuiltStructure, part_of: &[PartId], from: usize, to: PartId) -> String {
+    let id = &structure.nodes[from].id;
+    let Some(half) = structure.half(id) else { return id.clone() };
+    let holds = |n: usize| part_of[n] == to && structure.half(&structure.nodes[n].id).is_some_and(|h| h.of == half.of);
+    if half.of == *id && (0..part_of.len()).any(holds) { format!("{id} of its own") } else { id.clone() }
+}
+
+/// `structure`, a part's of a structure halved (`one`), with each node it holds functions of
+/// standing as that node again, once, stating the functions held where they are not all its
+/// node's; `edges` its edges' indices, each made that of the edge it is a copy of (`original`),
+/// a copy beside what it copies left out.
+fn rejoined(structure: &mut BuiltStructure, edges: &mut Vec<usize>, one: &BuiltStructure, original: &dyn Fn(usize) -> usize) {
+    structure.halves.clear();
+    let held: Vec<(String, &Half)> = structure.nodes.iter().filter_map(|n| Some((n.id.clone(), one.half(&n.id)?))).collect();
+    let here = |id: &str| held.iter().find(|(h, _)| h == id).map(|(_, half)| half.of.clone());
+    let mut nodes: Vec<NodeSpec> = vec![];
+    for mut node in std::mem::take(&mut structure.nodes) {
+        let Some(of) = here(&node.id) else {
+            nodes.push(node);
+            continue;
+        };
+        if !nodes.iter().any(|n| n.id == of) {
+            node.id = of;
+            nodes.push(node);
+        }
+    }
+    structure.nodes = nodes;
+    for (k, (_, half)) in held.iter().enumerate() {
+        if held[..k].iter().any(|(_, h)| h.of == half.of) {
+            continue;
+        }
+        let functions: Vec<&'static str> = held.iter().filter(|(_, h)| h.of == half.of).flat_map(|(_, h)| h.functions.iter().copied()).collect();
+        let all: usize = one.halves.iter().filter(|(_, h)| h.of == half.of).map(|(_, h)| h.functions.len()).sum();
+        if functions.len() < all {
+            structure.halves.push((half.of.clone(), Half { of: half.of.clone(), functions }));
+        }
+    }
+    let rename = |end: &mut End| {
+        if let Some(of) = here(&end.node) {
+            end.node = of;
+        }
+    };
+    let (mut kept, mut indices): (Vec<EdgeSpec>, Vec<usize>) = (vec![], vec![]);
+    for (mut e, i) in std::mem::take(&mut structure.edges).into_iter().zip(std::mem::take(edges)) {
+        rename(&mut e.from);
+        rename(&mut e.to);
+        let i = original(i);
+        let twice = kept.iter().zip(&indices).any(|(k, &j)| j == i && k.from == e.from && k.to == e.to);
+        if !twice {
+            kept.push(e);
+            indices.push(i);
+        }
+    }
+    (structure.edges, *edges) = (kept, indices);
+    structure.outputs.iter_mut().for_each(|(_, end)| rename(end));
+    structure.refused.iter_mut().for_each(rename);
+}
+
+/// [`split`] of a structure as it stands, each node in one part.
+fn split_whole(
     structure: &BuiltStructure,
     lib: &Library,
     gates: &[Gate],
@@ -181,6 +343,7 @@ pub(crate) fn split(
             lockstep: vec![None; structure.edges.len()],
             asking,
             parts: vec![],
+            named: vec![],
             queues: vec![],
         };
         return (unsplit, vec![]);
@@ -295,6 +458,7 @@ pub(crate) fn split(
         lockstep,
         parts: parts.collect(),
         asking: asking.clone(),
+        named: vec![],
         queues: vec![],
     };
     for (spec, by) in structure.nodes.iter().zip(&held_by) {
@@ -515,14 +679,15 @@ struct Sources {
 fn sources(structure: &BuiltStructure, part_of: &[PartId], producers: usize, edges: Vec<AsyncEdge>) -> Sources {
     let mut all = Sources { producers: (0..producers).map(|_| vec![]).collect(), callers: vec![] };
     for AsyncEdge { edge, from, to, port, how, waiting, closure } in edges {
+        let node = arrives_as(structure, part_of, from, part_of[to]);
         let (from, to) = (part_of[from], part_of[to]);
-        let node = &structure.edges[edge].from.node;
+        let of = &structure.edges[edge].from.node;
         let of_part = match from {
             Some(k) => &mut all.producers[k],
             None => &mut all.callers,
         };
-        let s = of_part.iter().position(|s| s.node == *node).unwrap_or_else(|| {
-            of_part.push(Source { node: node.clone(), ports: vec![], outs: vec![], closures: vec![], readers: vec![] });
+        let s = of_part.iter().position(|s| s.node == node).unwrap_or_else(|| {
+            of_part.push(Source { of: of.clone(), node: node.clone(), ports: vec![], outs: vec![], closures: vec![], readers: vec![] });
             of_part.len() - 1
         });
         let source = &mut of_part[s];
@@ -560,7 +725,7 @@ fn collapsed(
     for &k in &gone {
         one.edges[k].timing = Timing::default();
     }
-    let (mut split, refused) = split(&one, lib, gates, inputs, lines, together, merge);
+    let (mut split, refused) = split_whole(&one, lib, gates, inputs, lines, together, merge);
     for k in gone {
         split.lockstep[k] = Some(Ok(()));
         let node = &structure.edges[k].from.node;
@@ -573,6 +738,57 @@ fn collapsed(
 }
 
 impl Split {
+    /// It, the split of a structure halved, as the split of the structure itself: every node
+    /// one node again in each part holding functions of it ([`rejoined`]), and what is said of
+    /// nodes and edges said of the structure's own. A part goes on being known by what it holds
+    /// ([`Part::nodes`]), two parts holding functions of one node so told apart.
+    fn rejoin(&mut self, halved: &Halved) {
+        let one = &halved.structure;
+        let original = |i: usize| if i < halved.edges { i } else { halved.copies[i - halved.edges] };
+        for (k, &i) in halved.copies.iter().enumerate() {
+            let copys = self.lockstep[halved.edges + k].take();
+            if self.lockstep[i].is_none() {
+                self.lockstep[i] = copys;
+            }
+        }
+        self.lockstep.truncate(halved.edges);
+        let fold = |ids: &mut Vec<String>| {
+            let mut folded: Vec<String> = vec![];
+            for id in ids.drain(..) {
+                let id = one.half(&id).map_or(id, |h| h.of.clone());
+                if !folded.contains(&id) {
+                    folded.push(id);
+                }
+            }
+            *ids = folded;
+        };
+        let comes = |arrivals: &mut Vec<Arrival>| {
+            for a in arrivals {
+                fold(&mut a.of.back);
+                fold(&mut a.of.behind);
+                fold(&mut a.of.fills);
+            }
+        };
+        let gives = |sources: &mut Vec<Given>| {
+            for s in sources {
+                if let Some(half) = one.half(&s.of) {
+                    s.of = half.of.clone();
+                }
+            }
+        };
+        rejoined(&mut self.callers, &mut self.edges, one, &original);
+        comes(&mut self.arrivals);
+        if let Some(g) = &mut self.gives {
+            gives(&mut g.sources);
+        }
+        for part in &mut self.parts {
+            rejoined(&mut part.structure, &mut part.edges, one, &original);
+            comes(&mut part.arrivals);
+            gives(&mut part.sources);
+            fold(&mut part.inside);
+        }
+    }
+
     /// The structure of `part` and what arrives there.
     fn part(&mut self, part: PartId) -> (&mut BuiltStructure, &mut Vec<Arrival>) {
         match part {
@@ -599,16 +815,19 @@ impl Split {
     fn add_sources(&mut self, whole: &Whole, part_of: &[PartId], part: PartId, shared: &Arc<Shared>, sources: Vec<Source>) {
         // A producer part made only of gates (the part of an asynchronous gated edge's gates).
         let gates_only = |k: usize| (0..part_of.len()).filter(|&n| part_of[n] == Some(k)).all(|n| whole.is_on_edge(n));
-        for Source { node, ports, outs, closures, readers } in sources {
+        for Source { of, node, ports, outs, closures, readers } in sources {
             for (p, _) in ports.iter().zip(&closures).filter(|(_, c)| c.is_none()) {
-                let end = End { node: node.clone(), port: p.name.into() };
+                let end = End { node: of.clone(), port: p.name.into() };
                 self.part(part).0.outputs.push((output_name(part, &node, p.name), end));
             }
-            let gated = whole.structure.gated.iter().find(|(gate, _)| *gate == node);
+            if node != of {
+                self.named.push((node.clone(), of.clone()));
+            }
+            let gated = whole.structure.gated.iter().find(|(gate, _)| *gate == of);
             // What a far machine's run gives is said as its nodes there give it.
-            let far = whole.gates.iter().find(|g| g.node == node).and_then(|g| g.far());
+            let far = whole.gates.iter().find(|g| g.node == of).and_then(|g| g.far());
             let shown = far.map(|run| run.makers(&ports));
-            let shown = shown.as_ref().unwrap_or_else(|| gated.map_or(&node, |(_, through)| &through.source.node));
+            let shown = shown.as_ref().unwrap_or_else(|| gated.map_or(&of, |(_, through)| &through.source.node));
             for SourceReader { part: reader, most } in readers {
                 let arrival = Arrival {
                     node: node.clone(),
@@ -635,8 +854,13 @@ impl Split {
             let e = EdgeSpec { observe: e.observe.clone().filter(|_| !unobserved.contains(&i)), ..e.clone() };
             let from_input = whole.at(&e.from).is_some_and(|a| whole.at(&e.to).is_some_and(|b| !whole.joins(a, b)));
             let end = if e.timing.is_asynchronous() || from_input { &e.to } else { &e.from };
+            // What arrives from another part is read of the node standing for it there.
+            let mut placed = e.clone();
+            if let (true, Some(a), Some(b)) = (arrives(i), whole.at(&e.from), whole.at(&e.to)) {
+                placed.from.node = arrives_as(whole.structure, part_of, a, part_of[b]);
+            }
             let Some(k) = whole.at(end).and_then(|n| part_of[n]) else {
-                self.callers.edges.push(e);
+                self.callers.edges.push(placed);
                 self.edges.push(i);
                 continue;
             };
@@ -645,7 +869,7 @@ impl Split {
             {
                 errors.push(Invalid::new(Why::TypeMismatch, whole.structure.edge_said(&e), reason));
             }
-            self.parts[k].structure.edges.push(e);
+            self.parts[k].structure.edges.push(placed);
             self.parts[k].edges.push(i);
         }
     }
@@ -756,9 +980,11 @@ impl Split {
         };
         // Per queue values wait in, the node they are of, the nodes that node hands on, and those of
         // the part reading it (none: the caller's).
+        let named = std::mem::take(&mut self.named);
+        let node_of = |name: &str| whole.node(name).or_else(|| named.iter().find(|(n, _)| n == name).and_then(|(_, of)| whole.node(of)));
         let all = self.parts.iter().flat_map(|p| &p.arrivals).chain(&self.arrivals);
         let mut waits: Vec<(usize, Vec<usize>, Reader, Feed)> = all.filter_map(|a| {
-            let n = whole.node(&a.node)?;
+            let n = node_of(&a.node)?;
             Some((n, behind(n, &handed), a.reader.clone(), Feed(a.shared.clone(), vec![(a.node.clone(), a.reader.clone())])))
         }).collect();
         // What another's values are made of is made of less.
@@ -768,7 +994,7 @@ impl Split {
         let arrivals = self.parts.iter_mut().zip(given).map(|(p, given)| (&mut p.arrivals, given));
         for (arrivals, given) in arrivals.chain([(&mut self.arrivals, of_callers)]) {
             for a in arrivals {
-                let Some(n) = whole.node(&a.node) else { continue };
+                let Some(n) = node_of(&a.node) else { continue };
                 let all: Vec<String> = behind(n, &before).into_iter().map(|m| nodes[m].id.clone()).collect();
                 let back = given.iter().filter(|s| all.contains(s)).cloned().collect();
                 let handed_by = behind(n, &handed);

@@ -18,6 +18,16 @@
 //! of that program: each value its source finishes reaches the input in the program's next run, the
 //! empty value in its first.
 //!
+//! A node is one part's with all its functions, but for those that state themselves apart
+//! ([`crate::Component::apart`]): a function reading an input that reads its own node's output
+//! ([`crate::Port::reads_own`](fn@crate::Port::reads_own)), and neither reading nor writing the
+//! node's state, is joined to what the edges of the ports it reads and writes join it to, and to
+//! its node by nothing. Where that makes it another part's, both parts hold the node, of the one
+//! id, declaration and knobs, each with the functions it runs
+//! ([`crate::structure::Half`]) on an object of its own, so no state crosses: the one reads what
+//! the other gives as any part reads another's node, the node arriving there under a name of the
+//! system's (`NODE of its own`). A node with no such function is split as ever.
+//!
 //! Outputs made by different parts are asynchronous to each other: where two or more parts that
 //! run something (not made only of input nodes) make the structure's outputs, each of them is a
 //! producer, its outputs reaching the caller's part as an asynchronous edge's values do, through

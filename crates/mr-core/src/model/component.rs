@@ -331,6 +331,33 @@ impl Default for Keeps {
 }
 
 impl Component {
+    /// Its functions that run apart from its nodes' others, by index: each that reads an input
+    /// reading the node's own output ([`Port::reads_own`](fn@Port::reads_own)), neither reads nor
+    /// writes the node's state and is run by the system (an open function runs where it is called).
+    pub(crate) fn apart(&self) -> Vec<usize> {
+        let own = |f: &FnDecl| (0..self.inputs.len()).any(|i| self.inputs[i].reads_own.is_some() && f.reads_input(i));
+        let apart = |f: &FnDecl| f.domain != Domain::Open && !f.reads_state() && !f.writes_state() && own(f);
+        (0..self.functions.len()).filter(|&f| apart(&self.functions[f])).collect()
+    }
+
+    /// It as a part of a structure holding only the functions named `functions` of its node has
+    /// it ([`crate::structure::Half`]): those functions alone, each input none of them reads
+    /// optional; and the index of each among the functions it had.
+    pub(crate) fn holding(mut self, functions: &[&'static str]) -> (Component, Vec<usize>) {
+        let all = std::mem::take(&mut self.functions);
+        let mut kept = vec![];
+        for (k, f) in all.into_iter().enumerate().filter(|(_, f)| functions.contains(&f.name)) {
+            kept.push(k);
+            self.functions.push(f);
+        }
+        for i in 0..self.inputs.len() {
+            if !self.functions.iter().any(|f| f.reads_input(i)) {
+                self.inputs[i].need = Need::Optional;
+            }
+        }
+        (self, kept)
+    }
+
     /// Whether what its nodes give is the same in every run: every function pure and reading
     /// nothing, no state either, and no output of changes, which would be given anew each run.
     pub(crate) fn always_the_same(&self) -> bool {

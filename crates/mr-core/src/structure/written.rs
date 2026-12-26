@@ -95,8 +95,8 @@ pub struct Typed {
 /// A component or a choice its program defines is written by its name alone: what it is, no structure says.
 pub fn written(structure: &BuiltStructure, description: &str, typed: impl Fn(&str) -> Option<Typed>) -> Result<String, String> {
     // Every field named: one added is either written below or the system's.
-    let BuiltStructure { topology, inputs, nodes, groups, edges, outputs, without, held, asked, given, opened, stated, back, gated, refused, checked, unoffered, knobs: _, places: _ } = structure;
-    let set = [!without.is_empty(), !held.is_empty(), !asked.is_empty(), given.is_some(), !opened.is_empty(), !stated.is_empty(), !back.is_empty(), !gated.is_empty(), !refused.is_empty(), *checked, !unoffered.is_empty()];
+    let BuiltStructure { topology, inputs, nodes, groups, edges, outputs, without, halves, held, asked, given, opened, stated, back, gated, refused, checked, unoffered, knobs: _, places: _ } = structure;
+    let set = [!without.is_empty(), !halves.is_empty(), !held.is_empty(), !asked.is_empty(), given.is_some(), !opened.is_empty(), !stated.is_empty(), !back.is_empty(), !gated.is_empty(), !refused.is_empty(), *checked, !unoffered.is_empty()];
     let holding = edges.iter().flat_map(|e| &e.gates).any(|g| g.holds.is_some());
     if set.contains(&true) || holding || inputs.iter().any(|i| !i.knobs.is_empty()) {
         return Err("it holds what only the system sets".into());

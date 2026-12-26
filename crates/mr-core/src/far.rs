@@ -371,6 +371,7 @@ fn cut_lines(cut: &BuiltStructure) -> Vec<String> {
         edges,
         outputs,
         without,
+        halves,
         held,
         asked,
         given,
@@ -447,6 +448,7 @@ fn cut_lines(cut: &BuiltStructure) -> Vec<String> {
     // Set by the compiler, the system or the checks, never in a cut as made: written all the same.
     let set = [
         (!without.is_empty()).then(|| format!("without {without:?}")),
+        (!halves.is_empty()).then(|| format!("holding {halves:?}")),
         (!held.is_empty()).then(|| format!("held {held:?}")),
         given.as_ref().map(|given| format!("given {given:?}")),
         (!stated.is_empty()).then(|| format!("stated {stated:?}")),
