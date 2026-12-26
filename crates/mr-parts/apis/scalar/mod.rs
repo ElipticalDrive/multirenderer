@@ -4,7 +4,7 @@
 //!
 //! Code compiled together. A function whose reads are fused is built: Rust source calling the
 //! components' own element functions, written for the group and compiled by `rustc` (the one
-//! whose std this process runs) into a library linked against the very `mr_core` and `mr_parts`
+//! those libraries were built with) into a library linked against the very `mr_core` and `mr_parts`
 //! libraries the process has loaded, then loaded into it. Built once per source and cached
 //! next to those libraries (`mr-builds/`, a directory per key of the toolchain), keyed by the
 //! source, rustc's version, the libraries' contents and, for a build for the machine
@@ -82,6 +82,7 @@ mod tests;
 pub mod extension;
 
 use std::collections::HashMap;
+use std::env::consts::DLL_EXTENSION;
 use std::fmt::Write as _;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -93,6 +94,8 @@ use mr_core::{
     on_disk::{Files, beside, of_file, place, touch},
     trim_kept,
 };
+
+use crate::libraries::{Running, running, rustc};
 
 struct Scalar;
 
@@ -740,90 +743,34 @@ fn formed(plan: &Plan, n: usize, slot: usize, e: &str) -> String {
 const HELPERS: &str = "#[allow(dead_code)]\n#[inline(always)]\nfn typed<V: ?Sized, E>(_: for<'a> fn(&'a V, usize) -> &'a E, e: E) -> E {\n    e\n}\n\
     #[allow(dead_code)]\n#[inline(always)]\nfn absent<'a, V: ?Sized, D: ?Sized>(_: fn(&'a V) -> &'a D) -> Option<&'a D> {\n    None\n}\n";
 
-/// Shared libraries this process has loaded whose file name starts with `prefix`, with the
-/// inode each was mapped from.
-fn loaded(prefix: &str) -> Vec<(PathBuf, u64)> {
-    let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
-    let mut out: Vec<(PathBuf, u64)> = maps
-        .lines()
-        .filter_map(|l| {
-            let mut w = l.split_whitespace();
-            let inode = w.nth(4)?.parse().ok()?;
-            Some((PathBuf::from(w.next()?), inode))
-        })
-        .filter(|(p, _)| {
-            p.file_name().and_then(|f| f.to_str()).is_some_and(|f| f.starts_with(prefix) && f.contains(".so"))
-        })
-        .collect();
-    out.dedup();
-    out
-}
-
-/// The inode of the file at `path` now.
-fn inode(path: &Path) -> Result<u64, String> {
-    let m = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    #[cfg(unix)]
-    return Ok(std::os::unix::fs::MetadataExt::ino(&m));
-    #[cfg(not(unix))]
-    return Err(format!("cannot tell whether {} is the file loaded ({m:?})", path.display()));
-}
-
-/// A library this process runs: where, and the inode it was loaded from.
-struct Lib {
-    path: PathBuf,
-    inode: u64,
-}
-
-impl Lib {
-    /// Whether the file at its path is still the one loaded. A build is linked against the
-    /// file there, so one built against a library replaced on disk (rebuilt while the process
-    /// runs) would not fit the one loaded.
-    fn unchanged(&self) -> Result<(), String> {
-        match inode(&self.path)? == self.inode {
-            true => Ok(()),
-            false => Err(format!(
-                "{} was replaced on disk since this process loaded it: a build linked against it \
-                 would not fit (start the process anew to build)",
-                self.path.display()
-            )),
-        }
-    }
-}
-
 /// What a build is made with: rustc, the core and parts libraries this process runs, and
 /// the directories holding the crates those were built with; and what keys its builds.
 struct Toolchain {
-    rustc: PathBuf,
-    core: Lib,
-    parts: Lib,
+    rustc: &'static Path,
+    core: Running,
+    parts: Running,
     deps: Vec<PathBuf>,
     /// A hash of everything a build depends on besides its source: rustc's version (`-vV`),
     /// the contents of the core and parts libraries this process runs, and their paths.
     key: u64,
 }
 
-/// The directories of the cargo target directory `profile` (`target/<profile>`) holding
-/// compiled crates: `deps/`, and each unit's `build/<crate>/<hash>/out/`. Stale crates there
-/// do no harm: rustc picks each by the hash its user recorded.
-fn crate_dirs(profile: &Path) -> Vec<PathBuf> {
+/// The directories holding the crates the library at `lib` was built with, in the cargo target
+/// directory (`target/<profile>`) it lies in, at its top or in its own unit's: `deps/`, and each
+/// unit's `build/<crate>/<hash>/out/`. Stale crates there do no harm: rustc picks each by the
+/// hash its user recorded.
+fn crate_dirs(lib: &Path) -> Vec<PathBuf> {
+    let beside = lib.parent().expect("a file");
+    let profile = beside.ancestors().find(|d| d.join("build").is_dir()).unwrap_or(beside);
     let read = |d: &Path| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
     let mut dirs = vec![profile.to_path_buf(), profile.join("deps")];
     for unit in read(&profile.join("build")).iter().flat_map(|c| read(c)) {
         dirs.push(unit.join("out"));
     }
     dirs.retain(|d| {
-        read(d).iter().any(|f| f.extension().is_some_and(|x| x == "rlib" || x == "rmeta" || x == "so"))
+        read(d).iter().any(|f| f.extension().is_some_and(|x| x == "rlib" || x == "rmeta" || x == DLL_EXTENSION))
     });
     dirs
-}
-
-/// The one library of this process whose file name starts with `prefix`.
-fn one(prefix: &str) -> Result<Lib, String> {
-    let found = loaded(prefix);
-    match &found[..] {
-        [(path, inode)] => Ok(Lib { path: path.clone(), inode: *inode }),
-        _ => Err(format!("cannot tell which `{prefix}*` library this process runs (found {found:?})")),
-    }
 }
 
 /// The directory builds against the library of parts at `parts` are cached under.
@@ -834,12 +781,9 @@ fn builds_root(parts: &Path) -> PathBuf {
 fn toolchain() -> Result<&'static Toolchain, String> {
     static T: OnceLock<Result<Toolchain, String>> = OnceLock::new();
     T.get_or_init(|| {
-        // std lives in <sysroot>/lib/rustlib/<target>/lib.
-        let std = one("libstd-")?;
-        let sysroot = std.path.ancestors().nth(5).ok_or("std is not in a sysroot")?;
-        let rustc = sysroot.join("bin/rustc");
-        let (core, parts) = (one("libmr_core.")?, one("libmr_parts.")?);
-        let version = std::process::Command::new(&rustc)
+        let rustc = rustc();
+        let (core, parts) = (running("mr_core")?, running("mr_parts")?);
+        let version = std::process::Command::new(rustc)
             .arg("-vV")
             .output()
             .map_err(|e| format!("running {}: {e}", rustc.display()))?;
@@ -852,7 +796,7 @@ fn toolchain() -> Result<&'static Toolchain, String> {
             // Replaced while it was read: the contents hashed may not be the ones loaded.
             lib.unchanged()?;
         }
-        let deps = crate_dirs(parts.path.parent().expect("a file"));
+        let deps = crate_dirs(&parts.path);
         Ok(Toolchain { rustc, core, parts, deps, key: h.finish() })
     })
     .as_ref()
@@ -885,12 +829,12 @@ static LOADED: Mutex<Option<HashMap<u64, (Entry, PathBuf)>>> = Mutex::new(None);
 /// file beside each says what it is of.
 fn builds(root: PathBuf) -> Files {
     let of = |lib: &Path| std::fs::read_to_string(of_file(lib)).unwrap_or_else(|_| "not recorded".into());
-    Files { at: root, prefix: "mr_built_", ending: "so", of }
+    Files { at: root, prefix: "mr_built_", ending: DLL_EXTENSION, of }
 }
 
 /// The builds kept next to this process's library of parts.
 fn kept() -> Result<Files, String> {
-    Ok(builds(builds_root(&one("libmr_parts.")?.path)))
+    Ok(builds(builds_root(&running("mr_parts")?.path)))
 }
 
 /// Removes the build of `key`, unless this process has loaded it.
@@ -914,12 +858,13 @@ enum Origin {
 /// The name of the symbol a build exports its key under, checked when it is loaded.
 const KEY_SYMBOL: &[u8] = b"mr_built_key";
 
-/// Loads the build at `lib`, if it exports `key`.
-fn load(lib: &Path, key: u64) -> Result<Entry, String> {
+/// Loads the build at `lib`, if it exports `key`: its entry, good while the library given with it
+/// is not dropped.
+fn load(lib: &Path, key: u64) -> Result<(Entry, libloading::Library), String> {
     // SAFETY: a library in the builds directory is made by this module (from a source it
     // wrote, against the very libraries loaded here: the key covers both, and is checked
     // before anything else is used); it exports `mr_built_key: u64` and `mr_built` of type
-    // `Entry`, and is never unloaded.
+    // `Entry`, and is unloaded only where the entry given is not used.
     unsafe {
         let l = libloading::Library::new(lib).map_err(|e| format!("loading {}: {e}", lib.display()))?;
         let found: *const u64 = *l.get::<*const u64>(KEY_SYMBOL).map_err(|e| format!("{}: {e}", lib.display()))?;
@@ -927,8 +872,7 @@ fn load(lib: &Path, key: u64) -> Result<Entry, String> {
             return Err(format!("{} holds the build of key {:016x}, not {key:016x}", lib.display(), *found));
         }
         let e: Entry = *l.get::<Entry>(b"mr_built").map_err(|e| format!("{}: {e}", lib.display()))?;
-        std::mem::forget(l);
-        Ok(e)
+        Ok((e, l))
     }
 }
 
@@ -950,7 +894,7 @@ fn build_and_load_untallied(text: &str, for_machine: bool, of: &str, caches: &[C
     text.hash(&mut h);
     for_machine.hash(&mut h);
     if for_machine {
-        machine(&t.rustc)?.hash(&mut h);
+        machine(t.rustc)?.hash(&mut h);
     }
     let key = h.finish();
     if let Some((e, lib)) = LOADED.lock().unwrap().get_or_insert_default().get(&key) {
@@ -969,7 +913,8 @@ fn build_and_load_untallied(text: &str, for_machine: bool, of: &str, caches: &[C
         // Held from loading to recording it, so no build added meanwhile removes the file.
         let mut loaded = LOADED.lock().unwrap();
         match lib.is_file().then(|| load(&lib, key)) {
-            Some(Ok(entry)) => {
+            Some(Ok((entry, l))) => {
+                std::mem::forget(l);
                 loaded.get_or_insert_default().insert(key, (entry, lib.clone()));
                 touch(&lib);
                 return Ok((entry, Origin::Disk(lib)));
@@ -982,15 +927,25 @@ fn build_and_load_untallied(text: &str, for_machine: bool, of: &str, caches: &[C
     let entry = {
         let mut loaded = LOADED.lock().unwrap();
         // Loaded before it takes its place, so a build in the cache is one that loads.
-        let entry = load(&made, key).and_then(|entry| {
-            // Only for the listing: one that cannot be written is shown as not recorded.
-            let _ = std::fs::write(of_file(&lib), of);
-            place(&made, &lib)?;
-            Ok(entry)
-        });
-        let entry = entry.inspect_err(|_| {
-            let _ = std::fs::remove_file(&made);
-        })?;
+        let (entry, l) = load(&made, key)
+            .and_then(|(entry, l)| {
+                // Only for the listing: one that cannot be written is shown as not recorded.
+                let _ = std::fs::write(of_file(&lib), of);
+                match place(&made, &lib) {
+                    Ok(()) => Ok((entry, l)),
+                    // Not every system puts a file in the place of one that is loaded: another
+                    // process built the same meanwhile and runs it, so this one does too.
+                    Err(e) => {
+                        drop(l);
+                        let _ = std::fs::remove_file(&made);
+                        load(&lib, key).map_err(|_| e)
+                    }
+                }
+            })
+            .inspect_err(|_| {
+                let _ = std::fs::remove_file(&made);
+            })?;
+        std::mem::forget(l);
         loaded.get_or_insert_default().insert(key, (entry, lib.clone()));
         entry
     };
@@ -1021,7 +976,7 @@ fn compile(t: &Toolchain, text: &str, for_machine: bool, lib: &Path, key: u64) -
     let src = tmp.with_extension("rs");
     let full = format!("{text}\n#[unsafe(no_mangle)]\npub static mr_built_key: u64 = 0x{key:016x};\n");
     std::fs::write(&src, &full).map_err(|e| format!("{}: {e}", src.display()))?;
-    let mut cmd = std::process::Command::new(&t.rustc);
+    let mut cmd = std::process::Command::new(t.rustc);
     cmd.args(["--edition", "2024", "--crate-type", "cdylib", "--crate-name", "mr_built", "-C", "opt-level=3"])
         .args(["-C", "prefer-dynamic", "-C", "debuginfo=0", "-A", "non_upper_case_globals"]);
     if for_machine {
@@ -1038,7 +993,14 @@ fn compile(t: &Toolchain, text: &str, for_machine: bool, lib: &Path, key: u64) -
         .arg(&tmp)
         .arg(&src);
     let out = cmd.output().map_err(|e| format!("running {}: {e}", t.rustc.display()))?;
-    let _ = std::fs::remove_file(&src);
+    // The source, and what a linker writes beside the library to link others against it.
+    let made = tmp.file_stem().expect("a file");
+    for entry in std::fs::read_dir(tmp.parent().expect("a file")).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path != tmp && Path::new(&entry.file_name()).file_prefix() == Some(made) {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
     if !out.status.success() {
         let _ = std::fs::remove_file(&tmp);
         let err = String::from_utf8_lossy(&out.stderr);
@@ -1200,7 +1162,7 @@ fn type_checked(units: &[(String, String)]) -> Vec<(String, String)> {
     if let Err(e) = std::fs::write(&src, &text) {
         return vec![("crate".into(), e.to_string())];
     }
-    let mut cmd = std::process::Command::new(&t.rustc);
+    let mut cmd = std::process::Command::new(t.rustc);
     cmd.args(["--edition", "2024", "--crate-type", "lib", "--crate-name", "mr_checked", "--emit=metadata"])
         .args(["-A", "non_upper_case_globals", "-A", "warnings", "--error-format=short"]);
     for d in &t.deps {

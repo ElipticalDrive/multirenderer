@@ -21,6 +21,7 @@ use std::{env, fmt::Write as _, fs, path::Path};
 mod code;
 
 fn main() {
+    compiler();
     let manifest = env::var("CARGO_MANIFEST_DIR").unwrap();
     let roots = [Path::new(&manifest)];
     let mut code = String::new();
@@ -168,6 +169,18 @@ fn main() {
         code,
     )
     .unwrap();
+}
+
+/// Tells the library which compiler it is built with, by its path in its sysroot (`rustc.txt`): what
+/// cargo runs may be a proxy that chooses one by the directory it is run in.
+fn compiler() {
+    println!("cargo::rerun-if-env-changed=RUSTC");
+    let rustc = env::var("RUSTC").expect("cargo sets RUSTC");
+    let out = std::process::Command::new(rustc).args(["--print", "sysroot"]).output().expect("rustc runs");
+    let sysroot = String::from_utf8(out.stdout).expect("a UTF-8 path");
+    let path = Path::new(sysroot.trim()).join("bin").join(format!("rustc{}", env::consts::EXE_SUFFIX));
+    let to = Path::new(&env::var("OUT_DIR").unwrap()).join("rustc.txt");
+    fs::write(to, path.to_str().expect("a UTF-8 path")).unwrap();
 }
 
 /// Writes `code.rs`: what the code of the library's parts is (`build/code.rs`), the parts of the

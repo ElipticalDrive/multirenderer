@@ -43,6 +43,7 @@ log = "0.4"
 # The Vulkan wgpu's devices are driven through (wgpu's own version): memory shared between processes.
 ash = { version = "0.38", default-features = false }
 rustix = { version = "1", default-features = false, features = ["process", "std"] }
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
 [dependencies]
 mr-core.workspace = true

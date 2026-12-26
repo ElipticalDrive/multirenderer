@@ -15,6 +15,7 @@
 //! runs itself as a child process for each step. Names no component and no API of the parts.
 use mr_testing::{built, frame, placed, structure};
 use mr_parts::{Fed, planted};
+use std::env::consts::{DLL_EXTENSION, DLL_SUFFIX};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -308,11 +309,11 @@ fn notes(out: &str) -> Vec<&str> {
     out.lines().filter_map(|l| l.split_once("BUILD ").map(|(_, n)| n)).collect()
 }
 
-/// The cached library a note names.
+/// The cached library a note names: the first thing in parentheses.
 fn cached(note: &str) -> PathBuf {
-    let start = note.find('/').expect("a path");
-    let end = note[start..].find(".so").expect("a library") + start + 3;
-    PathBuf::from(&note[start..end])
+    let (_, named) = note.split_once('(').expect("a path");
+    let end = named.find(DLL_SUFFIX).expect("a library") + DLL_SUFFIX.len();
+    PathBuf::from(&named[..end])
 }
 
 /// In a child: compiles the CPU structure fused, waiting for its builds, prints each build's note
@@ -331,27 +332,19 @@ fn child_builds(for_machine: bool) {
     }
 }
 
-/// The libraries of this process whose file names start with `prefix`.
-fn mapped(prefix: &str) -> Vec<PathBuf> {
-    let maps = fs::read_to_string("/proc/self/maps").unwrap_or_default();
-    let mut out: Vec<PathBuf> = maps
-        .lines()
-        .filter_map(|l| l.split_whitespace().nth(5))
-        .map(PathBuf::from)
-        .filter(|p| p.file_name().and_then(|f| f.to_str()).is_some_and(|f| f.starts_with(prefix) && f.contains(".so")))
-        .collect();
-    out.dedup();
-    out
-}
-
 /// Replaces `lib` on disk by a copy of itself (the same bytes and time, another file), as a
-/// rebuild replaces it while a process runs.
+/// rebuild replaces it while a process runs. Where the system puts nothing in the place of a
+/// loaded file, it is first renamed (and stays, under that name, until the next run).
 fn replace_by_copy(lib: &Path) {
-    let tmp = lib.with_extension("so.copy");
+    let (tmp, aside) = (lib.with_extension("copy"), lib.with_extension("aside"));
     fs::copy(lib, &tmp).unwrap();
     let modified = fs::metadata(lib).unwrap().modified().unwrap();
     fs::File::options().write(true).open(&tmp).unwrap().set_modified(modified).unwrap();
-    fs::rename(&tmp, lib).unwrap();
+    if fs::rename(&tmp, lib).is_err() {
+        let _ = fs::remove_file(&aside);
+        fs::rename(lib, &aside).unwrap();
+        fs::rename(&tmp, lib).unwrap();
+    }
 }
 
 /// In a child: builds once (so the toolchain is known and fits), replaces the library of parts
@@ -360,8 +353,7 @@ fn replace_by_copy(lib: &Path) {
 fn child_replaced() {
     let first = compile(&structure(CPU), options(true, Builds::Wait)).unwrap();
     let node = first.builds()[0].function.split('.').next().unwrap().to_string();
-    let [parts] = &mapped("libmr_parts.")[..] else { panic!("which library of parts?") };
-    replace_by_copy(parts);
+    replace_by_copy(&mr_parts::libraries::running("mr_parts").unwrap().path);
     let mut renamed = structure(CPU);
     let new = format!("{node}_renamed");
     let ends = renamed.edges.iter_mut().flat_map(|e| [&mut e.from, &mut e.to]);
@@ -382,34 +374,38 @@ fn child_replaced() {
     println!("REFUSED {}", failed[0].reason.lines().next().unwrap());
 }
 
-/// Puts `bytes` at `path` as another file renamed into place: a library loaded by a process
-/// (this one, by the other test) is never written in place, which would pull its mapped pages
-/// from under that process (SIGBUS).
+/// Puts `bytes` at `path` as another file renamed into place: a library loaded by a process is
+/// never written in place, which would pull its mapped pages from under that process (SIGBUS).
 fn put(path: &Path, bytes: &[u8]) {
-    let tmp = path.with_extension("so.put");
+    let tmp = path.with_extension("put");
     fs::write(&tmp, bytes).unwrap();
     fs::rename(&tmp, path).unwrap();
 }
 
 /// One test, so its steps run in order: the last replaces the library of parts on disk, after
-/// which this process could build nothing new.
+/// which this process could build nothing new. What builds runs in a child: this process loads
+/// no build, so none it changes or clears on disk is in use (Windows would keep it).
 #[test]
 fn builds_listed_cached_and_checked() {
     match std::env::var(CHILD).as_deref() {
         Ok("builds") => return child_builds(true),
         Ok("baseline") => return child_builds(false),
         Ok("replaced") => return child_replaced(),
+        Ok("single") => return single_builds_are_listed_and_removed(),
+        Ok("listed") => {
+            every_build_is_listed_with_its_cost();
+            a_knob_builds_only_the_code_holding_it();
+            return a_knob_changed_before_the_fused_form_runs_builds_again_only_the_code_holding_it();
+        }
         _ => {}
     }
-    every_build_is_listed_with_its_cost();
-    a_knob_builds_only_the_code_holding_it();
-    a_knob_changed_before_the_fused_form_runs_builds_again_only_the_code_holding_it();
+    child("listed").lines().filter(|l| l.contains("skipped")).for_each(|l| eprintln!("{l}"));
     a_stale_build_is_never_loaded();
 }
 
 fn a_stale_build_is_never_loaded() {
-    if !Path::new("/proc/self/maps").is_file() {
-        eprintln!("no /proc/self/maps: native builds are not made here, skipped");
+    if let Err(e) = mr_parts::libraries::running("mr_parts") {
+        eprintln!("{e}: native builds are not made here, skipped");
         return;
     }
     // First: compiled, or found in the cache from an earlier run.
@@ -447,9 +443,9 @@ fn a_stale_build_is_never_loaded() {
     // a process's first build; this one's stay.
     let root = lib.parent().unwrap().parent().unwrap();
     assert!(root.ends_with("mr-builds"), "{}", root.display());
-    let (stale_dir, stale_file) = (root.join("0123456789abcdef"), root.join("mr_built_0123456789abcdef.so"));
+    let (stale_dir, stale_file) = (root.join("0123456789abcdef"), root.join(format!("mr_built_0123456789abcdef{DLL_SUFFIX}")));
     fs::create_dir_all(&stale_dir).unwrap();
-    fs::write(stale_dir.join("mr_built_0.so"), b"stale").unwrap();
+    fs::write(stale_dir.join(format!("mr_built_0{DLL_SUFFIX}")), b"stale").unwrap();
     fs::write(&stale_file, b"stale").unwrap();
     let out = child("builds");
     assert!(notes(&out).iter().all(|n| n.contains("loaded from the cache")), "{out}");
@@ -513,7 +509,7 @@ fn kept(clear: bool) -> Vec<Kept> {
 fn files(root: &Path) -> Vec<PathBuf> {
     let read = |d: &Path| fs::read_dir(d).unwrap().map(|e| e.unwrap().path()).collect::<Vec<_>>();
     let mut all: Vec<PathBuf> =
-        read(root).iter().flat_map(|d| read(d)).filter(|p| p.extension().is_some_and(|x| x == "so")).collect();
+        read(root).iter().flat_map(|d| read(d)).filter(|p| p.extension().is_some_and(|x| x == DLL_EXTENSION)).collect();
     all.sort();
     all
 }
@@ -526,7 +522,7 @@ fn the_cache_stays_under_its_limit_and_is_cleared(lib: &Path) {
     let before = used(lib);
     child("builds");
     assert!(used(lib) > before + Duration::from_secs(1800), "a loaded build not marked as used");
-    single_builds_are_listed_and_removed(lib);
+    child("single");
     // Builds nobody asked for in years (of 1 MB each), of two APIs, their ages interleaved,
     // the oldest of all refusing removal, and a limit with room for all but two of them:
     // adding a build removes the two least recently used of all that can be removed.
@@ -534,7 +530,7 @@ fn the_cache_stays_under_its_limit_and_is_cleared(lib: &Path) {
         fs::File::create(at).unwrap().set_len(1_000_000).unwrap();
         age(at, days * 86_400);
     };
-    let (older, newer) = (dir.join("mr_built_00000000000000a1.so"), dir.join("mr_built_00000000000000a2.so"));
+    let (older, newer) = (dir.join(format!("mr_built_00000000000000a1{DLL_SUFFIX}")), dir.join(format!("mr_built_00000000000000a2{DLL_SUFFIX}")));
     let other = Path::new(PLANTED_AT);
     let _ = fs::remove_dir_all(other);
     fs::create_dir_all(other).unwrap();
@@ -573,9 +569,9 @@ fn the_cache_stays_under_its_limit_and_is_cleared(lib: &Path) {
 }
 
 /// Every kept build is listed under a key with what it is of; the keys given remove those
-/// builds alone; an unknown key removes nothing; a build this process loaded (`lib`, by the
-/// first step) is refused.
-fn single_builds_are_listed_and_removed(lib: &Path) {
+/// builds alone; an unknown key removes nothing; a build this process loaded is refused. In a
+/// child.
+fn single_builds_are_listed_and_removed() {
     let caches: Vec<(&str, Cache)> = mr_parts::library().apis().iter().map(|(name, api)| (*name, api.cache)).collect();
     // Every build of every API that keeps some: the key to type, and the build.
     let listed = || -> Vec<(String, KeptFile)> {
@@ -600,17 +596,17 @@ fn single_builds_are_listed_and_removed(lib: &Path) {
         let [key] = &found[..] else { panic!("{stem} listed once, found {found:?}") };
         key.clone()
     };
-    let program = compile(&structure(CPU), options(true, Builds::Wait)).unwrap();
+    let program = compile(&structure(CPU), Options { for_machine: true, ..options(true, Builds::Wait) }).unwrap();
+    let how = program.builds().iter().map(|b| b.how.as_ref().unwrap()).find(|how| how.contains("loaded from the cache"));
+    let lib = &cached(how.expect("this process has loaded no build"));
     let name = lib.file_name().unwrap().to_str().unwrap();
-    let build = program.builds().iter().find(|b| b.how.as_ref().unwrap().contains("already loaded"));
-    assert!(build.is_some(), "this process has loaded no build");
     let loaded = key(lib);
     let (_, shown) = listed().into_iter().find(|(k, _)| *k == loaded).unwrap();
     assert!(program.builds().iter().any(|b| shown.of.contains(&b.function)), "{name} is of {}", shown.of);
     assert_eq!(shown.bytes, fs::metadata(lib).unwrap().len());
 
     let dir = lib.parent().unwrap();
-    let (a, b) = (dir.join("mr_built_00000000000000b1.so"), dir.join("mr_built_00000000000000b2.so"));
+    let (a, b) = (dir.join(format!("mr_built_00000000000000b1{DLL_SUFFIX}")), dir.join(format!("mr_built_00000000000000b2{DLL_SUFFIX}")));
     fs::write(&a, b"one").unwrap();
     fs::write(&b, b"two!").unwrap();
     let before = keys();

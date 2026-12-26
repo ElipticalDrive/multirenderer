@@ -28,6 +28,10 @@ ash.workspace = true
 # Takes that memory's descriptor from the process that made it.
 rustix.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+# Which libraries the process runs, and from which files (src/libraries.rs).
+windows-sys.workspace = true
+
 [lib]
 # A Rust dylib: generated builds link against this same compiled library and are loaded at run time.
 crate-type = ["dylib"]

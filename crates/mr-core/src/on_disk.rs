@@ -225,11 +225,18 @@ impl Files {
     }
 
     /// Removes the directory with all it holds; returns what was kept. A file being made in it at
-    /// the same time cannot take its place, which its maker says.
+    /// the same time cannot take its place, which its maker says. Where the system keeps a file a
+    /// process has loaded, that one stays, and every other goes: a failure saying so.
     pub fn clear(&self) -> Result<Kept, String> {
         let kept = self.list();
         match fs::remove_dir_all(&self.at) {
-            Err(e) if e.kind() != ErrorKind::NotFound => Err(format!("{}: {e}", self.at.display())),
+            Err(e) if e.kind() != ErrorKind::NotFound => {
+                for file in &kept.files {
+                    let _ = self.remove(&file.key, |_| false);
+                }
+                let left = self.finished().len();
+                Err(format!("{}: {e} ({left} of {} files stay)", self.at.display(), kept.files.len()))
+            }
             _ => Ok(kept),
         }
     }
