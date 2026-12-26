@@ -31,8 +31,8 @@ target) in processes of its own; `test FILE...` only those test files (e.g.
 `test edits spine` for `crates/*/tests/{edits,spine}.rs`), for a step's own tests; a name may
 carry its directory and `.rs` (dropped), one matching no test file of the workspace is an
 error before anything is built, and a run of names in which no test ran fails. `release`:
-the release build. `windows`: zero-warning cross-checks for both Windows targets (installed by
-`rust-toolchain.toml`) when named (or by `all`). `all`: everything. `one NAME...`: the
+the release build of the program, no part planted for tests in it. `windows`: zero-warning
+cross-checks for both Windows targets (installed by `rust-toolchain.toml`) when named (or by `all`). `all`: everything. `one NAME...`: the
 components named alone, side by side, as the whole run checks every component (its known answers, its check against its reference, its scores
 printed and guarded against its record: references.rs `the_components_mr_check_one_names`; a
 probe, having no reference of its type, through the first technique whose output it probes,
@@ -103,6 +103,9 @@ sys.stdout.reconfigure(line_buffering=True)
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if {"-h", "--help"} & set(sys.argv[1:]):
     sys.exit(print(__doc__))
+# What cargo builds for the program as it is shipped: it and the crates it is made of, not the
+# whole workspace, whose mr-testing asks for the parts planted for tests.
+PROGRAM = ["-p", "multirenderer"]
 logs = ROOT / "target" / "logs"
 logs.mkdir(parents=True, exist_ok=True)
 what = sys.argv[1:] or ["spec", "layout", "build", "clippy", "test"]
@@ -715,7 +718,7 @@ def run_tests(files):
     # `planted` feature, replaced it, and the binary would not start. Not in a worktree: nobody
     # starts its binary, and the build waits its turn among the checkouts for nothing it judges.
     if (ROOT / ".git").is_dir():
-        cargo(["build", "-q", "--workspace", "--profile", "verify"], logs / "test-rebuild.log")
+        cargo(["build", "-q", *PROGRAM, "--profile", "verify"], logs / "test-rebuild.log")
     return max((d[0] for d in done), default=0), text
 
 
@@ -836,7 +839,7 @@ def one(names, alone=True, record=False, judged=False):
     failed = tests(f"scores of the {len(names)} judged" if judged else f"one {' '.join(names)}", s, t)
     # As after a test run: the plain dylib left in `target/verify`.
     if alone:
-        cargo(["build", "-q", *flags], logs / "test-rebuild.log")
+        cargo(["build", "-q", *PROGRAM, "--profile", "verify"], logs / "test-rebuild.log")
     return failed, said
 
 
@@ -1137,7 +1140,7 @@ def step(w):
         s, t = cargo(["build", "--workspace", "--all-targets", "--profile", "verify", "--message-format=short"], logs / "build-verify.log")
         rc |= compiled("build verify", s, t)
     elif w == "release":
-        s, t = cargo(["build", "--workspace", "--release", "--message-format=short"], logs / "build-release.log")
+        s, t = cargo(["build", *PROGRAM, "--release", "--message-format=short"], logs / "build-release.log")
         rc |= compiled("build release", s, t)
     elif w == "clippy":
         s, t = cargo(["clippy", "--workspace", "--all-targets", "--message-format=short", "--", "-D", "warnings"], logs / "clippy.log")
