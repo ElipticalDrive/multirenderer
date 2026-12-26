@@ -13,12 +13,14 @@
 //! once) is type checked in the same way, an open function inside the build of its caller. A
 //! failure names the component and the function whose build holds it (`node.function`).
 //!
-//! And from the components' texts: the dynamic form a component writes names the element functions
-//! its scalar code names, so it calls them and does not state again what they work out.
+//! And from the components' texts: the dynamic form a component writes calls the element functions
+//! its scalar code names (as the library holds that code, whatever wrote it), itself or through
+//! other functions of its file, or goes with them to one function of the file, and does not state
+//! again what they work out.
 use crate::naming;
 use mr_core::Domain;
 use mr_core::check::{check_program, fused_check_plan};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 
 #[test]
@@ -89,15 +91,27 @@ fn every_scalar_function_takes_its_arguments_in_input_order() {
     assert!(failed.is_empty(), "{} functions do not check:\n{}", failed.len(), report.join("\n"));
 }
 
-/// The element functions the component's code `text` names as its scalar code, where it states
-/// them itself (`concat!(module_path!(), "::{NAME, ...}")`), each by its last name.
-fn elements_named(text: &str) -> Option<Vec<String>> {
-    // Comments out, strings kept whole: a list of names holds spaces.
-    let code = text.lines().filter(|l| !l.trim_start().starts_with("//"));
-    let dense: String = code.flat_map(str::split_whitespace).collect();
-    let (_, entry) = dense.split_once("(\"scalar\",concat!(module_path!(),\"::{")?;
-    let (names, _) = entry.split_once('}')?;
-    Some(names.split(',').filter_map(|n| n.rsplit("::").next()).map(str::to_string).collect())
+/// The element functions the scalar code `entry` names (`PATH::{NAME, ...}`), each by its last name,
+/// whatever chooses its types: of a choice (`$with`, `$holds` .. `$else` .. `$end`) the first way.
+fn elements_named(entry: &str) -> Vec<String> {
+    let mut left_out = false;
+    let mut chosen = String::new();
+    for line in entry.lines().map(str::trim) {
+        match line {
+            "$else" => left_out = true,
+            "$end" => left_out = false,
+            l if left_out || l.starts_with("$with ") || l.starts_with("$holds ") => {}
+            l => chosen.push_str(l),
+        }
+    }
+    let names = chosen.split_once('{').and_then(|(_, n)| n.rsplit_once('}')).map_or("", |(n, _)| n);
+    // The commas between names stand in no `<..>`.
+    let mut depth = 0;
+    let between = |c: char| {
+        depth += i32::from(c == '<') - i32::from(c == '>');
+        c == ',' && depth == 0
+    };
+    names.split(between).filter_map(|n| n.rsplit("::").next()).map(|n| n.trim().to_string()).collect()
 }
 
 /// The dynamic forms `text` writes: each `impl DynNode`, to the brace closing it at the line's
@@ -121,28 +135,96 @@ fn dynamic_forms(text: &str) -> String {
     out
 }
 
+/// The functions the component's code `code` writes, by name: each its text after its name, to the
+/// brace closing it at its own indent.
+fn functions(code: &str) -> HashMap<&str, String> {
+    let (mut out, mut open): (HashMap<&str, String>, _) = (HashMap::new(), None);
+    for line in code.lines() {
+        let before = line.split_once("fn ").filter(|(b, _)| b.split_whitespace().all(|w| w == "const" || w.starts_with("pub")));
+        if let (None, Some((before, rest))) = (open, before) {
+            let name = &rest[..rest.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(rest.len())];
+            open = Some((name, before.len() - before.trim_start().len()));
+            out.entry(name).or_default().push_str(&rest[name.len()..]);
+            open = open.filter(|_| !line.ends_with('}'));
+        } else if let Some((name, indent)) = open {
+            out.entry(name).or_default().extend([line, "\n"]);
+            open = open.filter(|_| line.trim() != "}" || line.len() != indent + 1);
+        }
+    }
+    out
+}
+
+/// The names `text` calls, names by a path (`Node::toned`, the last of it) or hands on last to a call,
+/// being none it binds itself (`run(self, io, graded)`).
+fn called(text: &str) -> HashSet<&str> {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let names = text.split(|c: char| !word(c)).filter(|w| !w.is_empty());
+    let at = |w: &str| w.as_ptr() as usize - text.as_ptr() as usize;
+    names.filter(|w| {
+        let after = &text[at(w) + w.len()..];
+        let handed = after.starts_with(')') && !text.contains(&format!("let {w} "));
+        after.starts_with('(') || after.starts_with("::<") || text[..at(w)].ends_with("::") || handed
+    }).collect()
+}
+
+/// Of the element functions `elements` of a component whose code is `code`, those its dynamic form
+/// (`forms`, [`dynamic_forms`]) does not call: neither at once nor through other functions of the
+/// file, nor does it and the element function go to one function of the file working it out.
+fn uncalled<'a>(elements: &'a [String], forms: &str, code: &str) -> Vec<&'a str> {
+    let functions = functions(code);
+    // A form stated by `called!` is given its element function, not calling it.
+    let given = forms.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|_| forms.contains("called!("));
+    let mut reached: HashSet<&str> = called(forms).into_iter().chain(given).collect();
+    let mut new: Vec<&str> = reached.iter().copied().collect();
+    while let Some(name) = new.pop() {
+        let Some(text) = functions.get(name).filter(|_| !elements.iter().any(|e| e == name)) else { continue };
+        new.extend(called(text).into_iter().filter(|n| reached.insert(n)));
+    }
+    let shared = |e: &str| functions.get(e).is_some_and(|text| called(text).iter().any(|n| functions.contains_key(n) && reached.contains(n)));
+    elements.iter().map(String::as_str).filter(|e| !reached.contains(e) && !shared(e)).collect()
+}
+
+/// Planted: a form calling its element function, through another function of the file or not; one
+/// going where the element function goes; and one stating again what it works out, which is told,
+/// though a value of it bears the function's name.
+#[test]
+fn a_dynamic_form_stating_its_element_function_again_is_told() {
+    let element = "pub fn hits(x: u32) -> u32 {\n    one(x) + 1\n}\n\nfn one(x: u32) -> u32 {\n    x\n}\n";
+    let told = |call: &str, more: &str| {
+        let forms = format!("impl DynNode for Node {{\n    fn call(&mut self, _: usize, io: &mut Io) {{\n        {call}\n    }}\n}}\n");
+        uncalled(&["hits".to_string()], &forms, &format!("{element}{forms}{more}")).len()
+    };
+    let run = |does: &str| format!("impl Node {{\n    fn run(&self, io: &mut Io) {{\n        {does}\n    }}\n}}\n");
+    assert_eq!(told("io.put(0, hits(2));", ""), 0);
+    assert_eq!(told("self.run(io)", &run("io.put(0, hits(2));")), 0);
+    assert_eq!(told("io.put(0, one(2) + 1);", ""), 0);
+    assert_eq!(told("let hits = 2 + 1; io.put(0, hits);", ""), 1);
+    assert_eq!(told("self.run(io)", &run("io.put(0, 2 + 1);")), 1);
+}
+
 #[test]
 fn a_dynamic_form_calls_the_element_functions_its_component_names() {
+    let lib = mr_parts::library();
     let mut files = vec![];
     ["components", "edges"].iter().for_each(|kind| naming::files(&naming::root().join(naming::PARTS).join(kind), false, &mut files));
     let (mut held, mut elsewhere, mut apart) = (0, vec![], vec![]);
     for file in files.iter().filter(|f| f.ends_with("mod.rs")) {
         let text = fs::read_to_string(file).unwrap();
-        if !text.contains("pub fn component()") || !text.contains("\"scalar\",") {
+        let name = file.parent().and_then(|d| d.file_name()).unwrap_or_default().to_string_lossy();
+        let Some(entry) = lib.component(&name).and_then(|c| c.code("scalar")) else { continue };
+        if !entry.split('{').next().is_some_and(|path| path.contains(&format!("::{name}::"))) {
+            elsewhere.push(format!("{name}: its element functions are shared code's"));
             continue;
         }
-        let name = file.parent().and_then(|d| d.file_name()).unwrap_or_default().to_string_lossy();
-        let (Some(elements), forms) = (elements_named(&text), dynamic_forms(&naming::code_of(&text))) else {
-            elsewhere.push(format!("{name}: its scalar code is named by shared code"));
-            continue;
-        };
+        let code = naming::code_of(&text);
+        let (elements, forms) = (elements_named(entry), dynamic_forms(&code));
+        assert!(!elements.is_empty(), "{name}: no element function read in its scalar code:\n{entry}");
         if forms.is_empty() {
             elsewhere.push(format!("{name}: its dynamic form is shared code's"));
             continue;
         }
         held += 1;
-        let said: HashSet<&str> = forms.split(|c: char| !c.is_alphanumeric() && c != '_').collect();
-        apart.extend(elements.iter().filter(|e| !said.contains(e.as_str())).map(|e| format!("{name}: `{e}`")));
+        apart.extend(uncalled(&elements, &forms, &code).into_iter().map(|e| format!("{name}: `{e}`")));
     }
     println!("{held} components held to their element functions; not held:\n{}", elsewhere.join("\n"));
     assert!(held > 0);

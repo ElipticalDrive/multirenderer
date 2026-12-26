@@ -6,21 +6,20 @@
 //!
 //! Lossy by design against its reference: it blends up to four pixels where the reference takes
 //! the nearest one.
-use std::sync::Arc;
-
 use crate::edges::{
-    camera::{self, Camera},
-    camera_data,
+    camera::Camera,
     field,
     ray_query::{self, Hit, laid},
 };
 use crate::image::Rgb;
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
+use crate::nodes::history_moved;
+use mr_core::Component;
 
 pub struct Node;
 
 /// `moved` per pixel, for scalar code built together (the cameras compiled in where the build
-/// gives them as their providers' own values) and its node's own `call` alike.
+/// gives them as their providers' own values) and its node's own `call`
+/// ([`history_moved::run`]) alike.
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub fn moved<S, T, H, C, D>(
@@ -72,51 +71,15 @@ ray_query::holdings!(moved<H: laid::Indexed<O>, C: Camera, D: Camera>(node: &Nod
     screen: [u32; 2], own: &Rgb, last: &field::Value<Rgb>, hit: &Hit<I>, last_hits: &H, cam: &C,
     last_cam: &D) -> Rgb);
 
-impl DynNode for Node {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let colours: field::Value<Rgb> = io.input::<field::Value<Rgb>>(0).clone();
-        let last: field::Value<Rgb> = io.input::<field::Value<Rgb>>(1).clone();
-        let hits: laid::Value = io.input::<laid::Value>(2).clone();
-        let last_hits: laid::Value = io.input::<laid::Value>(3).clone();
-        let cam = io.input::<camera::Value>(4).clone();
-        let last_cam = io.input::<camera::Value>(5).clone();
-        let screen = io.extent;
-        let out = field::Field::from_fn(io, |px| {
-            let i = px[1] as usize * screen[0] as usize + px[0] as usize;
-            let (own, hit) = (&colours.values[i], &hits.get(i));
-            moved(self, px, screen, own, &last, hit, &*last_hits, &*cam, &*last_cam)
-        });
-        io.put::<field::Value<Rgb>>(0, Arc::new(out));
-    }
-}
+crate::called::called!(Node, history_moved::run, moved);
 
-pub type Is<'s> = crate::nodes::history_moved::HistoryMoved<'s>;
+pub type Is<'s> = history_moved::HistoryMoved<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![
-            field::port::<Rgb>("colour"),
-            crate::nodes::history_moved::last(),
-            field::parted::<ray_query::Hits>("hits"),
-            field::parted::<ray_query::Hits>("last_hits"),
-            camera::port("camera"),
-            camera::port("last_camera"),
-            camera_data::port("view"),
-        ],
+        inputs: history_moved::ports(),
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        functions: vec![FnDecl {
-            reads: vec![
-                Read::Input { input: 0, how: Access::AtOwn },
-                Read::Input { input: 1, how: Access::AtAny },
-                Read::Input { input: 2, how: Access::AtOwn },
-                Read::Input { input: 3, how: Access::AtAny },
-                Read::Input { input: 4, how: Access::Calls },
-                Read::Input { input: 5, how: Access::Calls },
-            ],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
-            apis: vec!["scalar"],
-            ..FnDecl::new("moved", Domain::Grid(Extent { input: 6, shape: &camera_data::PIXELS }))
-        }],
+        functions: vec![history_moved::function(vec!["scalar"])],
         code: vec![("scalar", ray_query::holdings_code!("moved", "last_hits", "hits"))],
         meta: &[("is", "technique")],
         loss: mr_core::Loss::Design,
