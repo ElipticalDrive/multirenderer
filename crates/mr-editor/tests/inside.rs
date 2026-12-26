@@ -126,6 +126,10 @@ fn every_value_of_the_shipped_programs_is_shown() {
         }
         let mut p = match Program::compile(&g, &lib) {
             Ok(p) => p,
+            Err(e) if mr_testing::unopened(&e) => {
+                eprintln!("SKIPPED: {name}: its devices cannot be opened here");
+                continue;
+            }
             Err(e) => panic!("{name}: {e:?}"),
         };
         for v in p.next_values().unwrap_or_else(|f| panic!("{name}: {f}")) {

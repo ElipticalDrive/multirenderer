@@ -15,11 +15,13 @@ use mr_testing::{built, edge_mut, end, link};
 const SCREEN: [u32; 2] = [64, 40];
 
 /// The images of the third frame of `g` (the world arrives on the first; the third runs after
-/// any frame that checks a build), and the calls made through dynamic forms in it.
-fn counted(g: &BuiltStructure, options: Options) -> (Vec<(String, Image)>, u64) {
-    let mut p = mr_testing::compile_feeding(g, &mr_parts::library(), options)
-        .map(mr_testing::fed)
-        .unwrap_or_else(|e| panic!("{e:?}"));
+/// any frame that checks a build), and the calls made through dynamic forms in it; `None` where
+/// its devices cannot be opened here.
+fn counted(g: &BuiltStructure, options: Options) -> Option<(Vec<(String, Image)>, u64)> {
+    let mut p = match mr_testing::compile_feeding(g, &mr_parts::library(), options) {
+        Err(e) if mr_testing::unopened(&e) => return None,
+        made => made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}")),
+    };
     mr_parts::set_size(&mut p, SCREEN).unwrap();
     p.frame().unwrap();
     p.frame().unwrap();
@@ -28,7 +30,7 @@ fn counted(g: &BuiltStructure, options: Options) -> (Vec<(String, Image)>, u64) 
     let out = p.frame().unwrap();
     let calls = open.calls();
     open.counting(false);
-    (mr_parts::images(&out, Some(SCREEN)), calls)
+    Some((mr_parts::images(&out, Some(SCREEN)), calls))
 }
 
 #[test]
@@ -37,14 +39,17 @@ fn native_callers_make_no_indirect_call_of_open_functions_compiled_in() {
     let mut seen = 0;
     // Beside the shipped programs, the native callers of open functions a setting chooses.
     for (name, g) in shipped_and(&["spine walk=brute_walk", "spine-lit view.extent=1"]) {
-        let (dynamic, through) = counted(&g, Options { fuse: false, ..Options::default() });
+        let Some((dynamic, through)) = counted(&g, Options { fuse: false, ..Options::default() }) else {
+            eprintln!("SKIPPED: {name}: its devices cannot be opened here");
+            continue;
+        };
         if through == 0 {
             // No open function called natively (on a device, or none at all).
             continue;
         }
         seen += 1;
         let built = Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() };
-        let (compiled, left) = counted(&g, built);
+        let (compiled, left) = counted(&g, built).expect("opened above");
         eprintln!("{name}: {through} calls through dynamic forms unfused, {left} built");
         assert_eq!(left, 0, "{name}: calls through dynamic forms in the built form");
         assert!(dynamic == compiled, "{name}: the built form gives the dynamic form's image");
@@ -134,10 +139,10 @@ fn a_caller_of_a_query_holding_fewer_parts_than_its_hits_is_built() {
     let _keep = mr_core::Keep::new();
     for query in ["plain", "walk"] {
         let g = shadowed(query);
-        let (dynamic, through) = counted(&g, Options { fuse: false, ..Options::default() });
+        let (dynamic, through) = counted(&g, Options { fuse: false, ..Options::default() }).expect("on the CPU");
         assert!(through > 0, "{query}: the maps call their query through its dynamic form");
         let built = Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() };
-        let (compiled, left) = counted(&g, built);
+        let (compiled, left) = counted(&g, built).expect("opened above");
         assert_eq!(left, 0, "{query}: calls through dynamic forms in the built form");
         assert!(dynamic == compiled, "{query}: the built form gives the dynamic form's image");
     }

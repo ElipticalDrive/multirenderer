@@ -223,7 +223,9 @@ fn a_provider_planted_first_changes_no_check() {
     }
     assert!(failures(&judged).is_empty(), "{:#?}", failures(&judged));
     assert!(judged.iter().all(|j| matches!(j.verdict, Verdict::Equal | Verdict::Unchecked(_))), "{judged:#?}");
-    let keys: std::collections::BTreeSet<&String> = judged.iter().map(|j| &j.key).collect();
+    // Recorded is what was checked: on a device that cannot be opened here, nothing.
+    let checked = judged.iter().filter(|j| !matches!(j.verdict, Verdict::Unchecked(_)));
+    let keys: std::collections::BTreeSet<&String> = checked.map(|j| &j.key).collect();
     assert_eq!(keys, records.scores.keys().collect(), "a key added or gone");
 }
 
@@ -504,7 +506,7 @@ fn a_device_that_cannot_be_opened_is_unchecked_unless_required() {
     };
     let mut lib = changing::library();
     let (name, mut c) = (KEPT, lib.component(KEPT).unwrap());
-    let (facts, forms, combines) = lib.system().map(|((_, d), _)| (d.facts, d.forms, d.combines)).expect("an API the system runs in");
+    let (own, facts, forms, combines) = lib.system().map(|((n, d), _)| (*n, d.facts, d.forms, d.combines)).expect("an API the system runs in");
     lib.apis_mut().push((
         "unopenable",
         mr_core::ApiDecl {
@@ -526,7 +528,9 @@ fn a_device_that_cannot_be_opened_is_unchecked_unless_required() {
         println!("{s}");
     }
     assert!(scores.iter().any(there), "no score on the device not opened");
-    assert!(scores.iter().filter(|s| !there(s)).all(|s| s.outcome.is_ok()));
+    // Of the others those the system runs itself: a device of its own this machine may lack.
+    let here = |s: &&mr_core::check::Score| s.placement.starts_with(&format!("{own} "));
+    assert!(scores.iter().any(|s| here(&s)) && scores.iter().filter(here).all(|s| s.outcome.is_ok()));
     let mut record = Records::default();
     let gone = format!("{name} vs {} (unopenable on nowhere; a device of another run)", scores[0].reference);
     record.scores.insert(gone.clone(), vec![]);

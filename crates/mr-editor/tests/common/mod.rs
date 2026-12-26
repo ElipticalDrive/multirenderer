@@ -389,6 +389,15 @@ pub fn keyed(text: String) -> String {
     text.replace("Primary", "JitteredRays")
 }
 
+/// Whether the devices the shipped program `name` asks for open here; said where they do not.
+pub fn opens(name: &str) -> bool {
+    let made = mr_testing::compiled(&mr_testing::structure(name), &mr_parts::library(), mr_core::Options::default());
+    if made.is_none() {
+        eprintln!("SKIPPED: {name}: its devices cannot be opened here");
+    }
+    made.is_some()
+}
+
 /// The text of the source of program `name`, shipped or the tests' own ([`mr_testing::program`]).
 pub fn program_text(name: &str) -> &'static str {
     mr_testing::program(name).text

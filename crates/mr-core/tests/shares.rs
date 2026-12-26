@@ -61,6 +61,10 @@ fn a_whole_run_asserts_a_count_at_once() {
 /// file and the share lacking a count.
 #[test]
 fn the_counts_of_eight_shares_are_summed_by_check_py() {
+    let python = std::process::Command::new("python3").arg("--version").output();
+    if !python.is_ok_and(|o| o.status.success()) {
+        return eprintln!("SKIPPED: no python3 runs here");
+    }
     let (a, b) = ("values_made: technique stating a case scored on made values", "values_made: case met by values sampled as usual");
     // Two more counts check.py has no list of, reported by every share as one.
     let rest = "every_technique: knob modes tried\t1\na_planted_bug: techniques checked with a bug planted\t1\n";

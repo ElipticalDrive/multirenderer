@@ -2226,7 +2226,8 @@ fn a_feature_the_code_of_an_api_lacks_is_refused_there() {
     };
     let options = Options { builds: Builds::Wait, ..Options::default() };
     let gathered = Program::refused(&structure(1, true, true), &lib, options);
-    if mr_core::compile::unreachable(&gathered) {
+    // The planted fault beside it is refused either way.
+    if gathered.iter().any(|e| e.why == Why::Unreachable) {
         eprintln!("SKIPPED dim on the GPU: {gathered:?}");
         return;
     }

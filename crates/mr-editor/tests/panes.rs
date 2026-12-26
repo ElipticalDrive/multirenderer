@@ -99,6 +99,9 @@ fn the_status_lists_what_the_program_reports() {
 /// storages; no reason names it, and no other node is told of.
 #[test]
 fn a_node_given_two_storages_is_told_of_and_nothing_is_wrong() {
+    if !crate::common::opens("discover-incremental-gpu") {
+        return;
+    }
     let mut e = editor("discover-incremental-gpu", &[]);
     until_shown(&mut e, SIZE, "frames", |e| e.compiled() && open(e).session.status().is_some_and(|s| !s.ran.is_empty()));
     let apart = open(&e).session.status().unwrap().apart.clone();

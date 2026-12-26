@@ -85,8 +85,10 @@ fn planted(t: &'static str, r: &'static str, copy: &'static str) -> (Library, Ar
 /// Per score, per output: (equal, total, the kinds but truth, truth as (count, largest)).
 type Seen = Vec<(usize, usize, Vec<(String, usize, Option<u64>)>, Option<(usize, Option<u64>)>)>;
 
+/// Of the scores given: one on a device that cannot be opened here is none.
 fn seen(scores: &[Score]) -> Seen {
-    let ideals = scores.iter().map(|s| s.outcome.as_ref().unwrap_or_else(|e| panic!("{}: {e:?}", s.placement)));
+    let given = scores.iter().filter(|s| !s.outcome.as_ref().is_err_and(|e| e.unreachable));
+    let ideals = given.map(|s| s.outcome.as_ref().unwrap_or_else(|e| panic!("{}: {e:?}", s.placement)));
     ideals
         .flat_map(|i| i.outputs.iter())
         .map(|o| {

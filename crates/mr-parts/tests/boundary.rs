@@ -425,18 +425,21 @@ fn the_look_the_world_feeds_shades_the_frame() {
     let (colours, sky) = ("world.materials.colours", "world.lighting.sky");
     let changed: &[(&str, &str, f64)] = &[(colours, "r", 0.0), (colours, "b", 1.0), (sky, "r", 1.0), (sky, "yp", 0.5)];
     let shot = |name: &str, set: &[(&str, &str, f64)]| {
-        let mut p = mr_testing::fed(Program::compile(&structure(name), &lib).unwrap());
+        let made = mr_testing::compiled(&structure(name), &lib, Options::default())?;
+        let mut p = mr_testing::fed(made.unwrap());
         mr_parts::set_size(&mut p, s).unwrap();
         p.feeder.feed(&mut p.program).unwrap();
         for (input, field, v) in set {
             p.program.set_input_field(input, field, *v).unwrap();
         }
-        mr_parts::images(&p.program.next_values().unwrap(), Some(s)).remove(0).1
+        Some(mr_parts::images(&p.program.next_values().unwrap(), Some(s)).remove(0).1)
     };
-    let (plain, other) = (shot("spine", &[]), shot("spine", changed));
+    let [plain, other] = [&[][..], changed].map(|set| shot("spine", set).expect("on the CPU"));
     assert!(plain.rgb != other.rgb, "the changed look left the frame as it was");
     for (what, set, want) in [("as fed", &[][..], &plain), ("with the look changed", changed, &other)] {
-        let got = shot("spine walk.place=gpu prim.place=gpu shade.place=gpu", set);
+        let Some(got) = shot("spine walk.place=gpu prim.place=gpu shade.place=gpu", set) else {
+            return eprintln!("SKIPPED on the GPU: none can be opened here");
+        };
         assert!(got == *want, "on the GPU {what}: {} of the CPU's pixels", got.matching(want));
     }
 }
