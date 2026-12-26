@@ -3231,8 +3231,10 @@ fn ways(lib: &Library, c: &Component, modes: &[(&'static str, Mode)], candidates
 /// the other ways run give, so a provider added, changed or removed renames no key and adds
 /// none (one offering what none did adds the variant with it). A part an output's type gives
 /// itself ([`crate::Follows`]) is no choice of the code, so a type giving one more renames no
-/// key either. Of the rest (a knob reaching it,
-/// a feature it is made with), each answered no here and yes in another variant run (`all`), so
+/// key either; nor is a part an input is read for only while the input nodes say so
+/// ([`crate::Port::reads_while`](fn@crate::Port::reads_while)) anything its provider lacks: that nobody asked it
+/// follows from what was requested. Of the rest (such a part, a knob reaching it, a feature it is
+/// made with), each answered no here and yes in another variant run (`all`), so
 /// a choice answered alike in every variant changes no key.
 fn variant(c: &Component, choices: &[(crate::Choice, bool)], all: &[&Choices]) -> Vec<String> {
     use crate::Choice::{InputHolds, Offered, OutputHolds, Recompiled, With};
@@ -3245,9 +3247,10 @@ fn variant(c: &Component, choices: &[(crate::Choice, bool)], all: &[&Choices]) -
         let of = |p: &crate::Port| p.parts.as_ref().is_some_and(|t| p.given_bits(t.bits([part])) != 0);
         c.outputs.get(o).is_some_and(of)
     };
+    let asked_by_request = |i: usize, part: &str| c.inputs.get(i).is_some_and(|p| p.only_while.iter().any(|(q, _)| *q == part));
     let declared = |choice: &crate::Choice| match choice {
         Offered(i, name) => c.inputs.get(*i).is_some_and(|p| p.type_fns.iter().any(|f| f.name == name)),
-        InputHolds(i, part) => states(c.inputs.get(*i), part),
+        InputHolds(i, part) => states(c.inputs.get(*i), part) && !asked_by_request(*i, part),
         OutputHolds(o, part) => states(c.outputs.get(*o), part) && !follows(*o, part),
         Recompiled(_) | With(_) => false,
     };
@@ -3657,7 +3660,8 @@ mod tests {
     /// A key's variant words are what the ports' types declare and the way lacks, whatever the
     /// other ways run: a function no provider offers is named alone (a provider offering it,
     /// added later, adds its own variant and renames none); a feature answered alike in every
-    /// variant names nothing, nor does a part an output's type gives itself.
+    /// variant names nothing, nor does a part an output's type gives itself, nor one read only while
+    /// it is requested.
     #[test]
     fn the_words_of_a_variant_are_of_what_its_type_declares() {
         use crate::Choice::{Offered, With};
@@ -3672,6 +3676,12 @@ mod tests {
         assert_eq!(variant(&c, &lacking[1..], &[&lacking[1..].to_vec(), &with]), ["without planted_feature"]);
         const PARTS: &[crate::TypePart] = &[crate::TypePart { name: "near", doc: "", needs: &[] }, crate::TypePart { name: "far", doc: "", needs: &[] }];
         let parts = crate::Parts { parts: PARTS, variant: crate::variant(|_| unreachable!()), stated: &[], members: false, input_knobs: &[] };
+        // Read only while a feature is requested, a part not held is nothing its provider lacks.
+        let y = crate::Port::of::<Vec<u32>>("y").parts(parts.clone()).reads("far").reads_while("near", &[crate::Said::Requested("planted_feature")]);
+        let read = Component { inputs: vec![y], ..Component::new("", crate::node_maker(|_| unreachable!())) };
+        let held = |near| -> Choices { vec![(crate::Choice::InputHolds(0, "far".into()), false), (crate::Choice::InputHolds(0, "near".into()), near)] };
+        assert_eq!(variant(&read, &held(false), &[&held(false)]), ["y holds no far"]);
+        assert_eq!(variant(&read, &held(false), &[&held(false), &held(true)]), ["y holds no far", "y holds no near"], "beside a way it is held in");
         let follows = crate::Follows { parts: &["far"], native: |_, _| unreachable!(), code: &[] };
         let out = crate::Port::of::<Vec<u32>>("out").parts(parts).follows(follows);
         let asked: Choices = ["near", "far"].map(|p| (crate::Choice::OutputHolds(0, p.into()), false)).to_vec();
