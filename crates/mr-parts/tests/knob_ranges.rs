@@ -86,11 +86,12 @@ fn two_knobs_of_one_name_in_one_declaration_are_refused() {
     let twice = |of: &str| format!("{of} declares two knobs named `k`: the second could never be set");
     assert_eq!(meta::refused(&mr_parts::library()), Vec::<String>::new());
     assert_eq!(mr_parts::refused_worlds(&mr_parts::worlds()), Vec::<String>::new());
-    // The planted component first, so that its ports are the ones their types are read from.
+    // The planted component's ports first among the types' own declarations, so that its types are read from them.
     let refused = |change: &dyn Fn(&mut Component)| {
         let mut lib = mr_parts::library();
         let mut c = lib.component("pinhole_camera").expect("a camera");
         change(&mut c);
+        lib.edges_mut().insert(0, ("planted", c.inputs.clone()));
         lib.components_mut().insert(0, ("planted", mr_core::component_maker(move || c.clone())));
         meta::refused(&lib)
     };
