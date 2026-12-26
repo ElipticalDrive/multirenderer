@@ -43,7 +43,7 @@ impl Settings {
         let g = open.doc.graph();
         let mut groups: Vec<Knobs> = vec![];
         for n in &g.nodes {
-            let about = editor.library.node(g, n);
+            let about = open.doc.library().node(g, n);
             let declared = about.component.map_or(vec![], |c| c.knobs);
             let id = n.id.clone();
             let edit = move |knob, value| Edit::SetKnob { id: id.clone(), knob, value };
@@ -81,7 +81,7 @@ impl Settings {
                     ui.label(RichText::new(&k.title).strong());
                     ui.weak(&k.what);
                 });
-                let why = reasons(&editor.library, open, &k.item);
+                let why = reasons(open.doc.library(), open, &k.item);
                 let id = ui.id().with(("settings", shown, &heading));
                 if let Some((knob, value)) = rows(ui, id, &k.declared, k.set, &why, &keep) {
                     edits.push((k.edit)(knob, value));

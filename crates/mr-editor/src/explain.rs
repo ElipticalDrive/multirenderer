@@ -183,7 +183,7 @@ pub fn at(editor: &Editor, pointed: Option<&Pointed>) -> Explained {
     let said = match (pointed, open) {
         (Some(Pointed::Said(lines)), _) => lines.clone(),
         (Some(Pointed::Item(i)), Some(open)) => item(editor, open, i),
-        (Some(Pointed::Port(end, input)), Some(open)) => port(editor, open, end, *input),
+        (Some(Pointed::Port(end, input)), Some(open)) => port(open, end, *input),
         _ => vec![],
     };
     if !said.is_empty() {
@@ -198,14 +198,14 @@ pub fn at(editor: &Editor, pointed: Option<&Pointed>) -> Explained {
 
 /// Sentences of one port of the shown program: its type, what feeds or reads it, why it is
 /// unconnected; then the reasons naming its node.
-pub fn port(editor: &Editor, open: &Open, end: &End, input: bool) -> Vec<String> {
+pub fn port(open: &Open, end: &End, input: bool) -> Vec<String> {
     let g = open.doc.graph();
     let Some(n) = g.nodes.iter().find(|n| n.id == end.node) else { return vec![] };
-    let about = editor.library.node(g, n);
+    let about = open.doc.library().node(g, n);
     let ports = if input { &about.inputs } else { &about.outputs };
     let Some(p) = ports.iter().find(|p| p.name == end.port) else { return vec![] };
     let mut out = port_said(g, end, input, p);
-    out.extend(reasons(&editor.library, open, &Item::Node(end.node.clone())).into_iter().map(|r| format!("The program says of its node: {r}")));
+    out.extend(reasons(open.doc.library(), open, &Item::Node(end.node.clone())).into_iter().map(|r| format!("The program says of its node: {r}")));
     out
 }
 
@@ -297,7 +297,7 @@ fn type_of(ty: Option<&str>) -> String {
 /// Sentences of one item of the shown program.
 pub fn item(editor: &Editor, open: &Open, item: &Item) -> Vec<String> {
     let g = open.doc.graph();
-    let lib = &editor.library;
+    let lib = open.doc.library();
     let mut out = vec![];
     match item {
         Item::Node(id) => {

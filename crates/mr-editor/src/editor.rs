@@ -75,13 +75,13 @@ impl Asks {
 impl Open {
     /// Looks at the features the values `read` use, and those written every frame
     /// ([`Switched::look`]).
-    fn look(&mut self, library: &Described, read: Option<&[String]>) -> bool {
+    fn look(&mut self, read: Option<&[String]>) -> bool {
         self.asks.look(&self.doc, self.session.library(), self.doc.around());
         let read = read.map(|r| r.iter().chain(&self.doc.around().write).cloned().collect::<BTreeSet<_>>());
         let ends = read.as_ref().map(|names| names.iter().filter_map(|n| self.given_by(n).cloned()).collect::<Vec<End>>());
         let computes = self.session.status().and_then(|s| s.asking.computes.as_ref());
         let settled = read.is_some_and(|r| computes.is_some_and(|c| c.iter().eq(&r)));
-        self.switched.look((self.asks.change, &self.asks.asked.structure), (library, self.session.library(), self.doc.around().options), ends.as_deref(), settled)
+        self.switched.look((self.asks.change, &self.asks.asked.structure), (self.doc.library(), self.session.library(), self.doc.around().options), ends.as_deref(), settled)
     }
 
     /// Whether a value of that name is given: an output, or an edge observed.
@@ -225,7 +225,8 @@ pub struct Wanted {
 }
 
 pub struct Editor {
-    /// What the library declares.
+    /// What the library declares; of an open program, its document says what its nodes are
+    /// ([`Document::library`]).
     pub library: Described,
     pub graphs: Vec<Open>,
     /// The one shown, by its number.
@@ -342,7 +343,7 @@ impl Default for Editor {
         let leaving = Leaving::default();
         let library = mr_parts::library();
         let mut editor = Editor {
-            library: Described::new(&library),
+            library: Described::default(),
             graphs: vec![],
             shown: None,
             opened: 0,
@@ -651,7 +652,7 @@ impl Editor {
             if !self.paused {
                 // What the chain of post effects reads is no value shown: with one, all are in use.
                 let used = read.as_deref().filter(|_| self.chain.effects.is_empty());
-                let switched = open.look(&self.library, used);
+                let switched = open.look(used);
                 if switched || open.followed != open.doc.version() {
                     open.followed = open.doc.version();
                     open.session.lay(&open.switched.laid);
@@ -670,14 +671,13 @@ impl Editor {
             open.session.tick(&drive, &mut lines);
             // Its source built anew is shown: the document is its structure from now on.
             if let Some(rebuilt) = open.session.rebuilt() {
-                if let Some(other) = open.doc.rebuilt(rebuilt.graph, rebuilt.text.as_deref()) {
+                warned.extend(own_warned(&rebuilt.reported.own));
+                if let Some(other) = open.doc.rebuilt(rebuilt) {
                     said.push((name.clone(), Said::new(Kind::File, "", other)));
                 }
                 if open.session.follows(open.doc.graph()) {
                     open.followed = open.doc.version();
                 }
-                self.library.own(&rebuilt.lib, &rebuilt.reported.own);
-                warned.extend(own_warned(&rebuilt.reported.own));
             }
             said.extend(lines.into_iter().map(|l| (name.clone(), l)));
         }
@@ -867,7 +867,8 @@ impl Editor {
         static EMPTY: std::sync::LazyLock<(mr_core::BuiltStructure, Around)> = std::sync::LazyLock::new(Default::default);
         let (graph, around) = self.shown().map_or((&EMPTY.0, &EMPTY.1), |o| (o.doc.graph(), o.doc.around()));
         let asked = self.shown().map(|o| &o.asks.asked);
-        Offer { library: &self.library, graph, recent: &self.recent, around, asked, typed, heads: &self.heads, open: &self.graphs, doc: self.shown().map(|o| &o.doc) }
+        let library = self.shown().map_or(&self.library, |o| o.doc.library());
+        Offer { library, graph, recent: &self.recent, around, asked, typed, heads: &self.heads, open: &self.graphs, doc: self.shown().map(|o| &o.doc) }
     }
 
     /// What a picker lists, `typed` in its filter: [`choose::groups`], the palette's commands
@@ -912,12 +913,12 @@ impl Editor {
     /// Makes `change` of the program at `at`.
     fn around(&mut self, at: usize, change: &Change) -> Result<(), String> {
         let open = &self.graphs[at];
-        change.refused(open.doc.graph(), &self.library, open.session.observed())?;
+        change.refused(open.doc.graph(), open.doc.library(), open.session.observed())?;
         let mut change = change.clone();
         // A field locked has the value it had, the editor's from then on.
         if let Change::Lock { input, field, value } = &mut change {
             let spec = open.doc.graph().inputs.iter().find(|i| i.name == *input).expect("not refused");
-            *value = value.or_else(|| self.outside(open).now(&self.library, spec, field));
+            *value = value.or_else(|| self.outside(open).now(open.doc.library(), spec, field));
         }
         let open = &mut self.graphs[at];
         open.doc.surround(&change);
@@ -968,9 +969,8 @@ impl Editor {
     fn start(&mut self, id: u64, mut doc: Document) -> Open {
         let around = doc.around().clone();
         let source = doc.take_source();
-        let lib = source.as_ref().map_or_else(mr_parts::library, |s| mr_parts::host::library(&s.reported));
+        let lib = doc.library().lib().clone();
         if let Some(s) = &source {
-            self.library.own(&lib, &s.reported.own);
             self.warn(own_warned(&s.reported.own));
         }
         if self.pose.is_none() {
@@ -981,7 +981,7 @@ impl Editor {
         let mut switched = Switched::default();
         let asks = Asks::of(&doc, &lib, &around);
         if source.is_none() {
-            switched.look((asks.change, &asks.asked.structure), (&self.library, &lib, around.options), None, false);
+            switched.look((asks.change, &asks.asked.structure), (doc.library(), &lib, around.options), None, false);
         }
         let session = match source {
             Some(source) => Session::hosted(&doc.name(), source, &around, &drive, self.leaving.clone()),
@@ -1097,7 +1097,8 @@ impl Editor {
             Command::Edit(which, edit) => {
                 let (edit, not_kept) = match edit {
                     Edit::SetComponent { id, component } => {
-                        gesture::change_component(&self.library, self.graphs[self.find(&which)?].doc.graph(), &id, &component)
+                        let doc = &self.graphs[self.find(&which)?].doc;
+                        gesture::change_component(doc.library(), doc.graph(), &id, &component)
                     }
                     edit => (edit, vec![]),
                 };
@@ -1259,9 +1260,9 @@ impl Editor {
             Command::Dismiss => self.asked = None,
             Command::Choose(key) => self.choose(&key)?,
             Command::Connect(id) => {
-                let graph = self.get(&Which::Shown)?.doc.graph().clone();
-                let edit = gesture::connect(&self.library, &graph, id);
-                self.get(&Which::Shown)?.doc.edit(&edit)?;
+                let doc = &mut self.get(&Which::Shown)?.doc;
+                let edit = gesture::connect(doc.library(), doc.graph(), id);
+                doc.edit(&edit)?;
                 self.steer();
             }
             Command::Rewire { edge, to } => {
@@ -1379,7 +1380,7 @@ impl Editor {
     /// Shows what `from` hands on, named and made so by `seen`, in the view.
     fn see(&mut self, from: &End, (name, made): (String, Option<Command>)) -> Result<(), String> {
         let open = &self.graphs[self.find(&Which::Shown)?];
-        gesture::handed_out(&self.library, open.doc.graph(), from).map_err(|no| format!("{from} cannot be shown: it {no}"))?;
+        gesture::handed_out(open.doc.library(), open.doc.graph(), from).map_err(|no| format!("{from} cannot be shown: it {no}"))?;
         let made = made.map(|c| self.make(c)).transpose()?.is_some();
         let open = self.get(&Which::Shown)?;
         // An edge observed is seen under every name its program gives it.
@@ -1407,8 +1408,7 @@ impl Editor {
     /// Takes the pose of the first open program that states one, if none is flown yet.
     fn steer(&mut self) {
         if self.pose.is_none() {
-            let lib = mr_parts::library();
-            self.pose = self.graphs.iter().find_map(|o| boundary::pose(o.doc.graph(), &lib));
+            self.pose = self.graphs.iter().find_map(|o| boundary::pose(o.doc.graph(), o.doc.library().lib()));
         }
     }
 

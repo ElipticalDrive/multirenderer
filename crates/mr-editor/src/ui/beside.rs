@@ -154,7 +154,7 @@ impl Seen<'_> {
             reasons.map(|r| r.to_string()).collect()
         };
         match made {
-            Made::Item(item) => explain::reasons(&self.editor.library, self.open, item),
+            Made::Item(item) => explain::reasons(self.open.doc.library(), self.open, item),
             Made::Unit(name) => of(describe::Place::Unit(name.clone())),
             Made::Knob(name) => of(describe::Place::Knob(name.clone())),
         }
@@ -199,14 +199,14 @@ impl Seen<'_> {
     fn edge(&self, ui: &mut Ui, e: &EdgeSpec, others: &[End], did: &mut Did) {
         let (g, id) = (self.open.doc.graph(), EdgeId::of(e));
         let item = Item::Edge(id.clone());
-        let faults = explain::reasons(&self.editor.library, self.open, &item);
+        let faults = explain::reasons(self.open.doc.library(), self.open, &item);
         let colour = if faults.is_empty() { knobs::BRIGHT } else { look(Key::Wrong).words };
         for other in others {
             if self.goes(ui, self.words(format!("{other}{}", inspector::mark(e))).color(colour), self.at(other), did).hovered() {
                 super::explain::point(ui, Some(Pointed::Item(item.clone())));
             }
         }
-        match (&e.observe, gesture::handed_out(&self.editor.library, g, &e.from)) {
+        match (&e.observe, gesture::handed_out(self.open.doc.library(), g, &e.from)) {
             (Some(name), _) => {
                 if self.link(ui, self.words(format!("{OBSERVED} {name}")), "observed under this name; a click ends it").clicked() {
                     did.commands.push(Command::Around(Which::Id(self.open.id), Change::Observe { edge: id, name: None }));
@@ -298,7 +298,7 @@ impl Seen<'_> {
     /// edit.
     fn knobs_of_all(&self, ui: &mut Ui, id: Id, nodes: &[&NodeSpec], faults: &[String], did: &mut Did) {
         let graph = self.open.doc.graph();
-        let abouts: Vec<_> = nodes.iter().map(|n| self.editor.library.of_node(graph, n)).collect();
+        let abouts: Vec<_> = nodes.iter().map(|n| self.open.doc.library().of_node(graph, n)).collect();
         let declared: Vec<&[KnobDecl]> = abouts.iter().map(|a| a.as_ref().map_or(&[][..], |c| &c.knobs)).collect();
         for d in declared.first().copied().unwrap_or_default() {
             let theirs: Option<Vec<&KnobDecl>> = declared.iter().map(|of| of.iter().find(|k| k.name == d.name)).collect();
@@ -579,7 +579,7 @@ impl Beside {
             match made {
                 Made::Item(Item::Node(n)) => {
                     let Some(n) = node(n) else { return };
-                    let about = seen.editor.library.node(g, n);
+                    let about = seen.open.doc.library().node(g, n);
                     let colour = if about.component.is_some() { knobs::BRIGHT } else { look(Key::Unknown).words };
                     seen.pick(ui, seen.words(format!("{} {OPEN}", n.component)).color(colour), Choice::Component { id: n.id.clone() }, by_hand, did);
                 }
@@ -589,7 +589,7 @@ impl Beside {
                     seen.pick(ui, words, Choice::InputType { name: name.clone() }, by_hand, did);
                     // In full it stands under the row, with what else is set there.
                     let input = g.inputs.iter().find(|i| i.name == *name).filter(|_| !full);
-                    if let Some((fed, choice)) = input.and_then(|i| boundary::fed(&seen.editor.library, doc.around(), i)) {
+                    if let Some((fed, choice)) = input.and_then(|i| boundary::fed(seen.open.doc.library(), doc.around(), i)) {
                         seen.pick(ui, seen.words(format!("{fed} {OPEN}")), choice, None, did);
                     }
                 }
@@ -632,7 +632,7 @@ impl Beside {
                     ui.end_row();
                 }
                 seen.placed(ui, n, false, by_hand, did);
-                seen.knobs(ui, n, &seen.editor.library.node(g, n));
+                seen.knobs(ui, n, &seen.open.doc.library().node(g, n));
             }
         };
         let head = if cell { ui.horizontal_wrapped(row) } else { ui.horizontal(row) };
@@ -690,7 +690,7 @@ impl Beside {
         match item {
             Item::Node(name) => {
                 let Some(n) = g.nodes.iter().find(|n| n.id == *name) else { return };
-                let about = seen.editor.library.node(g, n);
+                let about = seen.open.doc.library().node(g, n);
                 inspector::said(ui, &faults);
                 for told in explain::information(open, item) {
                     ui.add(Label::new(seen.words(told).color(look(Key::Apart).words)).wrap());
@@ -722,7 +722,7 @@ impl Beside {
                 did.commands.extend(lines::all(ui, id, &rows));
             }
             Item::Output(name) => {
-                let mut rows = boundary::output(g, &seen.editor.library, &seen.editor.outside(open), name);
+                let mut rows = boundary::output(g, seen.open.doc.library(), &seen.editor.outside(open), name);
                 inspector::said(ui, &boundary::place(&mut rows, faults));
                 if let Some((_, from)) = g.outputs.iter().find(|o| o.0 == *name) {
                     ui.horizontal(|ui| {

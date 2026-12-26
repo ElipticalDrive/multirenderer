@@ -175,7 +175,7 @@ fn a_source_runs_in_its_host_and_is_swapped_anew_when_edited() {
     let lighting = rebuilt.graph.inputs.iter().find(|i| i.name == "view").unwrap().fields.iter().find(|f| f.0 == "lighting").unwrap().1;
     assert_eq!((lighting, knob(&rebuilt.graph, "levels", "levels")), (0.0, Some(3.0)));
     until(&mut s, &drive, "a frame of the new one", |s| posterized(s, 3));
-    doc.rebuilt(rebuilt.graph, rebuilt.text.as_deref());
+    doc.rebuilt(rebuilt);
     assert_eq!(knob(doc.graph(), "levels", "levels"), Some(3.0));
 
     // A source that does not build: the program running stays, the diagnostic its reason.
@@ -1265,4 +1265,55 @@ fn a_generic_nodes_way_and_its_knobs_are_listed_and_written_into_the_source() {
     // Set in the running program, none made anew.
     let open = h.app.editor.shown().unwrap();
     assert_eq!((open.running(), open.session.counts().0), (Some(Running::Live), made));
+}
+
+/// Two programs open, each defining the way `mine` and the component `own_turned` with knobs of its
+/// own: of each the panel lists its own knobs, whichever was opened last, and also once the other
+/// is closed.
+#[test]
+fn a_definition_is_the_programs_that_states_it_whatever_others_are_open() {
+    let ctx = egui::Context::default();
+    let files = ["own-way-one", "own-way-two"].map(|name| scratch_of("own_way", name));
+    edit(&files[1], "\"way_turns\"", "\"way_shift\"");
+    edit(&files[1], "\"own_turns\"", "\"own_shift\"");
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("hosted-own-way");
+    let _ = fs::remove_dir_all(&dir);
+    let mut app = App::kept(&files.each_ref().map(|f| f.display().to_string()), None, dir, Launch::TestThread);
+    for f in &files {
+        settle(&mut app, &ctx, "running", |a| a.editor.graphs.len() == 2 && of(a, f).running() == Some(Running::AsShown));
+    }
+    let listed = |app: &mut App, file: &Path| {
+        app.editor.push(Command::Open { path: file.display().to_string(), beside: false });
+        let found = ["written", "kept"].map(|node| {
+            app.editor.push(Command::Pick { items: vec![Item::Node(node.into())], add: false });
+            frame(app, &ctx);
+            let texts = frame(app, &ctx);
+            let all = ["way_turns", "way_shift", "own_turns", "own_shift"];
+            all.into_iter().filter(|k| texts.iter().any(|t| t == k)).collect::<Vec<_>>()
+        });
+        assert_eq!(app.editor.shown().unwrap().doc.path, of(app, file).doc.path);
+        found.concat()
+    };
+    for (file, own) in [(0, ["way_turns", "own_turns"]), (1, ["way_shift", "own_shift"]), (0, ["way_turns", "own_turns"])] {
+        assert_eq!(listed(&mut app, &files[file]), own, "{}", files[file].display());
+    }
+    app.editor.push(Command::Close(Which::Shown));
+    assert_eq!(listed(&mut app, &files[1]), ["way_shift", "own_shift"]);
+    assert_eq!(app.editor.graphs.len(), 1);
+}
+
+/// A mode is set by its name on a node of the program's own component, and on one given a way of
+/// the program's own: found in what the program defines, written into its source.
+#[test]
+fn a_mode_of_a_programs_own_definition_is_set_by_name() {
+    let file = scratch_of("own_way", "own-way-mode");
+    let mut doc = Document::open(&file).unwrap();
+    for (node, name, mode, value) in [("kept", "end", "far", 1.0), ("written", "way", "mine", 1.0)] {
+        let set = Edit::SetKnobMode { id: node.into(), knob: name.into(), mode: mode.into() };
+        assert_eq!(doc.edit(&set), Ok(()), "{node}");
+        assert_eq!(knob(doc.graph(), node, name), Some(value), "{node}");
+        assert!(doc.text().contains(&format!(".knob({name:?}, {mode:?})")), "{}", doc.text());
+        let none = Edit::SetKnobMode { id: node.into(), knob: name.into(), mode: "no such mode".into() };
+        assert!(doc.edit(&none).unwrap_err().contains("no such mode"));
+    }
 }

@@ -4,6 +4,7 @@ use std::{
     borrow::Cow,
     cell::RefCell,
     collections::{BTreeMap, HashMap, HashSet},
+    sync::{Arc, LazyLock},
 };
 
 use mr_core::of_system::{OF_SYSTEM, SystemKnob};
@@ -13,6 +14,7 @@ use mr_core::{
     compile::Output,
     structure::{CONVERSION_FORM, EdgeSpec, End, InputSpec, NodeSpec},
     input, meta,
+    worker::{Declared, Reported},
 };
 
 use mr_parts::{Dimensions, Viewpoint};
@@ -256,17 +258,41 @@ pub enum Place {
     Knob(String),
 }
 
-/// The library described.
+/// What a document's nodes are looked up in: the library described, one for all of them, and
+/// beside it what the document's own program defines, no other's.
 pub struct Described {
-    components: HashMap<&'static str, About>,
-    /// The components programs run by their hosts define, as they declare them: found by name,
-    /// not listed among the library's.
+    shared: Arc<Shared>,
+    /// The components the program defines, as it declares them: found by name, not listed among
+    /// the library's.
     own: HashMap<&'static str, About>,
-    /// The library described, with those added to it: what a node's component is made from
-    /// ([`Described::of_node`]).
+    /// The library described, with what the program defines added: what a node's component is made
+    /// from ([`Described::of_node`]).
     lib: Library,
     /// What was last said of nodes whose component is made for what is bound to them.
     typed: RefCell<Vec<(BuiltStructure, String, Option<About>)>>,
+}
+
+impl Default for Described {
+    /// This crate's library, described once in this process, and nothing of a program's own.
+    fn default() -> Described {
+        static LIBRARY: LazyLock<(Arc<Shared>, Library)> = LazyLock::new(|| {
+            let lib = mr_parts::library();
+            (Arc::new(Shared::new(&lib)), lib)
+        });
+        Described { shared: LIBRARY.0.clone(), own: HashMap::new(), lib: LIBRARY.1.clone(), typed: RefCell::default() }
+    }
+}
+
+impl std::ops::Deref for Described {
+    type Target = Shared;
+    fn deref(&self) -> &Shared {
+        &self.shared
+    }
+}
+
+/// The library described, whatever a program defines.
+pub struct Shared {
+    components: HashMap<&'static str, About>,
     /// The name each type a port carries is shown by.
     names: HashMap<TypeId, String>,
     /// The stored types, by name.
@@ -447,8 +473,8 @@ fn about(lib: &Library, names: &mut HashMap<TypeId, String>, name: &str, c: Comp
     }
 }
 
-impl Described {
-    pub fn new(lib: &Library) -> Described {
+impl Shared {
+    fn new(lib: &Library) -> Shared {
         let types = input::stored_types(lib);
         let mut names: HashMap<TypeId, String> = types.iter().map(|(n, p)| (p.ty, n.clone())).collect();
         let made = lib.made();
@@ -466,11 +492,8 @@ impl Described {
             NodeTypeAbout { name, doc: t.doc, takes, gives, form: t.form }
         };
         let observers = mr_parts::observers();
-        Described {
+        Shared {
             components,
-            own: HashMap::new(),
-            lib: lib.clone(),
-            typed: RefCell::default(),
             node_types: made.types.iter().map(node_type).collect(),
             edge_types: edge_types(lib, &names),
             api_facts: lib.apis().iter().map(|(n, d)| api(n, d)).collect(),
@@ -485,31 +508,37 @@ impl Described {
             names,
         }
     }
+}
 
-    /// Knows the components `declared` of `lib` (a program's own, [`mr_parts::host::library`]) and
-    /// the choices it gives nodes by name from now on.
-    pub fn own(&mut self, lib: &Library, declared: &[mr_core::worker::Declared]) {
-        let new: Vec<mr_core::worker::Declared> = declared.iter().filter(|d| !self.components.contains_key(d.name)).cloned().collect();
-        self.lib.components_mut().retain(|c| !new.iter().any(|d| d.name == c.0));
-        self.lib = mr_core::worker::Declared::added(self.lib.clone(), &new);
-        if !lib.choices().is_empty() {
-            let known = self.lib.choices_mut();
-            known.retain(|c| !lib.choices().iter().any(|d| d.0 == c.0));
-            known.extend(lib.choices().iter().cloned());
-        }
-        self.typed.get_mut().clear();
-        for d in declared {
-            if let Some(c) = lib.component(d.name) {
-                let mut about = about(lib, &mut self.names, d.name, c);
-                // Of a type the program defines too, which no library here holds: its own holds
-                // the component to it, and its form is that of every such type.
-                if let (None, Some(ty)) = (about.node_type, d.node_type) {
+impl Described {
+    /// The library `lib` described, nothing of a program's own beside it.
+    pub fn new(lib: &Library) -> Described {
+        Described { shared: Arc::new(Shared::new(lib)), own: HashMap::new(), lib: lib.clone(), typed: RefCell::default() }
+    }
+
+    /// This crate's library and what a program defines, its components and the choices it gives
+    /// nodes, as its host reported them.
+    pub fn of_program(reported: &Reported) -> Described {
+        let (library, lib) = (Described::default(), mr_parts::host::library(reported));
+        let mut names = library.names.clone();
+        let described = |d: &Declared| {
+            let about = about(&lib, &mut names, d.name, lib.component(d.name)?);
+            // Of a type the program defines too, which no library here holds: its own holds
+            // the component to it, and its form is that of every such type.
+            Some((d.name, match (about.node_type, d.node_type) {
+                (None, Some(ty)) => {
                     let (node_type, refused) = (Some((ty, "A node type the program defines.")), None);
-                    about = About { node_type, refused, unchecked: unchecked(CONVERSION_FORM, d.meta), ..about };
+                    About { node_type, refused, unchecked: unchecked(CONVERSION_FORM, d.meta), ..about }
                 }
-                self.own.insert(d.name, about);
-            }
-        }
+                _ => about,
+            }))
+        };
+        Described { own: reported.own.iter().filter_map(described).collect(), lib, ..library }
+    }
+
+    /// The library described, with what the program defines added.
+    pub fn lib(&self) -> &Library {
+        &self.lib
     }
 
     /// Every component, by name.

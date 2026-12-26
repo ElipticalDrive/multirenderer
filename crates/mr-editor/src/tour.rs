@@ -120,7 +120,8 @@ impl Done {
     }
 
     /// Whether it holds of structure `open`.
-    pub fn holds(&self, open: &Open, library: &Described) -> bool {
+    pub fn holds(&self, open: &Open) -> bool {
+        let library = open.doc.library();
         let g = open.doc.graph();
         let of = |component: &str, end: &End| g.nodes.iter().any(|n| n.id == end.node && n.component == component);
         let at = |s: &Side, end: &End| match s {
@@ -285,13 +286,13 @@ impl Playing {
     }
 
     /// Goes on past every step whose conditions hold of `open`.
-    pub fn follow(&mut self, open: &Open, library: &Described) {
+    pub fn follow(&mut self, open: &Open) {
         if self.held.is_some_and(|v| v == open.doc.version()) {
             return;
         }
         self.held = None;
         while let Some(s) = self.step()
-            && s.done.iter().all(|d| d.holds(open, library))
+            && s.done.iter().all(|d| d.holds(open))
         {
             self.at += 1;
         }
@@ -338,7 +339,7 @@ impl crate::editor::Editor {
     pub(crate) fn follow_tour(&mut self) {
         let Some(mut playing) = self.tour.take() else { return };
         if let Some(open) = self.shown() {
-            playing.follow(open, &self.library);
+            playing.follow(open);
         }
         self.tour = Some(playing);
     }

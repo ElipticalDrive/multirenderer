@@ -52,7 +52,7 @@ pub use crate::explain::reasons;
 /// The lines of input node `i` of the shown program, the reasons naming a row placed under it;
 /// the other reasons of `why`. The inspector and the Inputs pane draw them alike.
 pub fn input(editor: &Editor, open: &Open, i: &mr_core::structure::InputSpec, why: Vec<String>) -> (Vec<boundary::Line>, Vec<String>) {
-    let mut lines = boundary::input(open.doc.graph(), &editor.library, &editor.outside(open), i);
+    let mut lines = boundary::input(open.doc.graph(), open.doc.library(), &editor.outside(open), i);
     let rest = boundary::place(&mut lines, why);
     (lines, rest)
 }
@@ -101,7 +101,7 @@ impl Inspector {
         let id = open.id;
         ScrollArea::vertical().id_salt(("inspector", id)).auto_shrink(false).show(ui, |ui| {
             match open.selected.as_slice() {
-                [Item::Edge(e)] => self.edge(editor, open, e, ui, &mut edits),
+                [Item::Edge(e)] => self.edge(open, e, ui, &mut edits),
                 [item] => self.node(editor, open, item, ui, &mut edits, &mut commands),
                 [] => self.graph(editor, open, ui, &mut commands),
                 many => {
@@ -121,7 +121,7 @@ impl Inspector {
 
     fn node(&self, editor: &Editor, open: &Open, item: &Item, ui: &mut Ui, edits: &mut Vec<Edit>, commands: &mut Vec<Command>) {
         let g = open.doc.graph();
-        let why = reasons(&editor.library, open, item);
+        let why = reasons(open.doc.library(), open, item);
         let outgoing = |name: &str, port: Option<&str>| -> Vec<String> {
             let from = |e: &&EdgeSpec| e.from.node == name && port.is_none_or(|p| e.from.port == p);
             let edges = g.edges.iter().filter(from).map(|e| format!("{READERS} {}{}", e.to, mark(e)));
@@ -144,18 +144,18 @@ impl Inspector {
             }
             Item::Output(name) => {
                 let Some((_, from)) = g.outputs.iter().find(|o| o.0 == *name) else { return };
-                let ty = editor.library.carried(g, from, true);
+                let ty = open.doc.library().carried(g, from, true);
                 ui.heading(RichText::new(name).strong());
                 line(ui, "output of", from.to_string());
                 line(ui, "type", RichText::new(ty.as_deref().unwrap_or("not known")).color(type_colour(ty.as_deref())));
-                let mut lines = boundary::output(g, &editor.library, &editor.outside(open), name);
+                let mut lines = boundary::output(g, open.doc.library(), &editor.outside(open), name);
                 said(ui, &boundary::place(&mut lines, why));
                 head(ui, "goes");
                 commands.extend(lines::all(ui, ui.id().with(("output", open.id, name)), &lines));
             }
             Item::Node(id) => {
                 let Some(n) = g.nodes.iter().find(|n| n.id == *id) else { return };
-                let about = editor.library.node(g, n);
+                let about = open.doc.library().node(g, n);
                 ui.heading(RichText::new(id).strong());
                 line(ui, "component", RichText::new(&n.component).strong());
                 line(ui, "made", n.places.to_string());
@@ -214,11 +214,11 @@ impl Inspector {
         }
     }
 
-    fn edge(&self, editor: &Editor, open: &Open, id: &EdgeId, ui: &mut Ui, edits: &mut Vec<Edit>) {
+    fn edge(&self, open: &Open, id: &EdgeId, ui: &mut Ui, edits: &mut Vec<Edit>) {
         let g = open.doc.graph();
         let Some(e) = g.edges.iter().find(|e| EdgeId::of(e) == *id) else { return };
-        let why = reasons(&editor.library, open, &Item::Edge(id.clone()));
-        let ty = editor.library.edge_type(g, e);
+        let why = reasons(open.doc.library(), open, &Item::Edge(id.clone()));
+        let ty = open.doc.library().edge_type(g, e);
         ui.heading(RichText::new(id.to_string()).strong());
         line(ui, "type", RichText::new(ty.as_deref().unwrap_or("not known")).color(type_colour(ty.as_deref())));
         line(ui, "timing", e.timing.word());
@@ -247,7 +247,7 @@ impl Inspector {
         let status = open.session.status().filter(|_| compiles);
         match status.and_then(|s| s.edge_shown(&id.to_string())) {
             Some(how) => came_out(ui, how),
-            None if editor.library.stands_unread(g, e) => _ = ui.weak(crate::describe::UNREAD),
+            None if open.doc.library().stands_unread(g, e) => _ = ui.weak(crate::describe::UNREAD),
             None => _ = ui.weak(if compiles { "nothing yet" } else { "the program does not compile" }),
         }
     }

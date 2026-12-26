@@ -340,7 +340,7 @@ fn feeds(editor: &mut Editor, ctx: &Context, id: u64) {
         return;
     }
     let open = editor.graphs.iter().find(|o| o.id == id);
-    if let Some(choice) = open.and_then(|o| crate::boundary::feeds(o.doc.graph(), &editor.library)) {
+    if let Some(choice) = open.and_then(|o| crate::boundary::feeds(o.doc.graph(), o.doc.library())) {
         editor.push(Command::Select(Which::Id(id)));
         editor.push(Command::Ask(crate::command::Ask::pick(choice)));
     }

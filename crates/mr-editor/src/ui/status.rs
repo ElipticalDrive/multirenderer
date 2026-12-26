@@ -136,7 +136,7 @@ pub fn pane(editor: &mut Editor, ui: &mut egui::Ui) {
                     if runs_another {
                         ui.weak("What follows is of the last program that compiled.");
                     }
-                    for g in report::groups(open, &editor.library, editor.disk.now()) {
+                    for g in report::groups(open, open.doc.library(), editor.disk.now()) {
                         group(editor, ui, &g, &mut pushed, |ui, pushed| {
                             match g.key {
                                 "frames" => {

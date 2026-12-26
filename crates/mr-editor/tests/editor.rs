@@ -22,7 +22,7 @@ use mr_editor::{
     command::{Asked, Command, Which},
     describe::{self, Described},
     gesture::{self, Loose},
-    doc::{Content, Document, EdgeId, Edit, Item, Made, Timing, apply},
+    doc::{Content, Document, EdgeId, Edit, Item, Made, Timing},
     docks::{Docks, Group, Place, Side},
     editor::{Asking, Running},
     prefs::{self, Kept, Scales, Was},
@@ -35,6 +35,11 @@ use mr_parts::flown::Pose;
 use crate::common;
 use common::*;
 
+
+/// [`mr_editor::doc::apply`], of a program defining nothing of its own.
+fn apply(content: &Content, edit: &Edit) -> Result<Content, String> {
+    mr_editor::doc::apply(content, edit, &mr_parts::library())
+}
 
 fn end(node: &str, port: &str) -> End {
     End { node: node.into(), port: port.into() }

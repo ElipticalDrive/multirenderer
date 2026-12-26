@@ -21,7 +21,7 @@ use std::{
 };
 
 use mr_core::{
-    BuiltStructure, UnitSpec, model::knob_value,
+    BuiltStructure, Library, UnitSpec, model::knob_value,
     structure::{self, EdgeSpec, End, GateSpec, InputSpec, NodeSpec},
 };
 
@@ -30,8 +30,9 @@ use mr_core::structure::Settings;
 
 use crate::{
     boundary::{Around, Change},
+    describe::Described,
     editor::same_file,
-    session::Source,
+    session::{Rebuilt, Source},
     splice::{self, Source as Text, Splice, Value},
 };
 
@@ -459,14 +460,14 @@ fn drop_edges(g: &mut BuiltStructure, id: &str) {
     g.groups.iter_mut().for_each(|g| g.members.retain(|(_, from)| from.node != id));
 }
 
-/// `content` with `edit` made, or why it cannot be made.
-pub fn apply(content: &Content, edit: &Edit) -> Result<Content, String> {
+/// `content` with `edit` made, its nodes' components those of `lib`, or why it cannot be made.
+pub fn apply(content: &Content, edit: &Edit, lib: &Library) -> Result<Content, String> {
     let mut to = content.clone();
-    make(&mut to, edit)?;
+    make(&mut to, edit, lib)?;
     Ok(to)
 }
 
-fn make(c: &mut Content, edit: &Edit) -> Result<(), String> {
+fn make(c: &mut Content, edit: &Edit, lib: &Library) -> Result<(), String> {
     let g = &mut c.graph;
     match edit {
         Edit::SetOwnKnob { knob, .. } => return Err(format!("knob `{knob}` of the program's own changes what it builds: it is set by itself")),
@@ -499,12 +500,11 @@ fn make(c: &mut Content, edit: &Edit) -> Result<(), String> {
         Edit::SetDevices { id, on } => node(g, id)?.on = on.clone(),
         Edit::SetKnob { id, knob, value } => set(&mut node(g, id)?.knobs, knob, *value),
         Edit::SetKnobMode { id, knob, mode } => {
-            let lib = mr_parts::library();
             node(g, id)?;
-            let Some(declared) = mr_core::split::component_of(g, &lib, id) else {
+            let Some(declared) = mr_core::split::component_of(g, lib, id) else {
                 // Of no known type, a mode's name has no value: refused as compiling refuses the
                 // node, or, where what it is bound to is at fault, the structure.
-                let all = mr_core::Program::refused(g, &lib, Default::default());
+                let all = mr_core::Program::refused(g, lib, Default::default());
                 let here: Vec<String> = all.iter().filter(|e| e.at == *id).map(|e| e.reason.clone()).collect();
                 let why = if here.is_empty() { all.iter().map(ToString::to_string).collect() } else { here };
                 return Err(why.join("; "));
@@ -665,7 +665,7 @@ fn make(c: &mut Content, edit: &Edit) -> Result<(), String> {
         Edit::Paste(_) => {}
         Edit::Several(edits) => {
             for e in edits {
-                make(c, e)?;
+                make(c, e, lib)?;
             }
         }
     }
@@ -680,6 +680,8 @@ pub struct Document {
     /// The file it was read from as a copy (never its file, never written).
     pub from: Option<PathBuf>,
     content: Content,
+    /// What its nodes are looked up in ([`Document::library`]).
+    library: Described,
     undo: Vec<Step>,
     redo: Vec<Step>,
     /// Counts the structures a program run by its host was built to: a step of the history
@@ -877,9 +879,9 @@ pub fn line_in(at: &str, file: &Path) -> Option<u32> {
 /// `edit` as the edits it makes in order, none several, a node duplicated written out as a node
 /// added and what is set on it, by `c` as the edits before each leave it (made in it here). Of a
 /// node no edit of those makes anew (its component the program's own, or split), the node and why.
-fn flat(c: &mut Content, edit: &Edit) -> Result<Vec<Edit>, (String, String)> {
+fn flat(c: &mut Content, edit: &Edit, lib: &Library) -> Result<Vec<Edit>, (String, String)> {
     if let Edit::Several(all) = edit {
-        let all = all.iter().map(|e| flat(c, e)).collect::<Result<Vec<_>, _>>()?;
+        let all = all.iter().map(|e| flat(c, e, lib)).collect::<Result<Vec<_>, _>>()?;
         return Ok(all.concat());
     }
     let parts = match edit {
@@ -897,7 +899,7 @@ fn flat(c: &mut Content, edit: &Edit) -> Result<Vec<Edit>, (String, String)> {
         }
         e => vec![e.clone()],
     };
-    make(c, edit).map_err(|e| (String::new(), e))?;
+    make(c, edit, lib).map_err(|e| (String::new(), e))?;
     Ok(parts)
 }
 
@@ -994,7 +996,8 @@ impl Document {
         let (path, from) = if copy { (None, Some(path)) } else { (Some(path), None) };
         let stamp = hosted.as_deref().and_then(stamp);
         let code = code.map(|text| Code { saved: text.clone(), built: text.clone(), text, shipped: hosted.is_none(), stamp, ..Code::default() });
-        let mut doc = Document { path, from, content, hosted, source, settings: settings.clone(), code, ..Document::default() };
+        let library = source.as_ref().map_or_else(Described::default, |s| Described::of_program(&s.reported));
+        let mut doc = Document { path, from, content, library, hosted, source, settings: settings.clone(), code, ..Document::default() };
         doc.reshow();
         Ok(doc)
     }
@@ -1233,21 +1236,23 @@ impl Document {
         self.source.take()
     }
 
-    /// The structure its source builds now, built from the source's text `text` (`None`: the one it was
-    /// built from before, as where its own knobs are given other values), its program shown: its structure from now on, saved as it is; a step of the history before gives back
-    /// its source's text alone.
+    /// The structure its source builds now and what its program defines, built from the source's
+    /// text (none: the one it was built from before, as where its own knobs are given other
+    /// values), its program shown: its own from now on, saved as it is; a step of the history
+    /// before gives back its source's text alone.
     /// Where the structure was edited since it was built and the build gives another,
     /// that is said (once): the build's is shown whatever was.
-    pub fn rebuilt(&mut self, graph: BuiltStructure, text: Option<&str>) -> Option<String> {
+    pub fn rebuilt(&mut self, Rebuilt { graph, reported, text, .. }: Rebuilt) -> Option<String> {
         let edited = std::mem::take(&mut self.shaped);
         let other = edited && structure(&graph) != structure(&self.content.graph);
         self.content.graph = graph;
+        self.library = Described::of_program(&reported);
         self.reshow();
         self.builds += 1;
         if let Some(code) = self.code.as_mut() {
             // Built from the same text again, what was set live in it is so still.
             if let Some(text) = text.filter(|t| *t != code.built) {
-                (code.built, code.live) = (text.into(), None);
+                (code.built, code.live) = (text, None);
             }
             code.moved = Splice::between(&code.built, &code.text).into_iter().collect();
             code.added = vec![];
@@ -1273,6 +1278,12 @@ impl Document {
     /// What its draft keeps: its source's text.
     pub(crate) fn draft_text(&self) -> String {
         self.text()
+    }
+
+    /// What its nodes are looked up in: the library, and what its own program defines, as its
+    /// structure was built.
+    pub fn library(&self) -> &Described {
+        &self.library
     }
 
     pub fn content(&self) -> &Content {
@@ -1373,7 +1384,7 @@ impl Document {
         }
         // Applied to the structure shown at once, and spliced into its source: refused by
         // either, neither changes.
-        let to = apply(&self.content, edit)?;
+        let to = apply(&self.content, edit, self.library.lib())?;
         if self.code.as_ref().is_some_and(|c| c.shipped) {
             if to == self.content && !matches!(edit, Edit::Paste(_)) {
                 return Ok(());
@@ -1445,7 +1456,7 @@ impl Document {
         let mut unwritten = vec![];
         // The content the whole edit leaves.
         let mut after = self.content.clone();
-        let all = flat(&mut after, edit).map_err(|(id, why)| {
+        let all = flat(&mut after, edit, self.library.lib()).map_err(|(id, why)| {
             let made = self.content.graph.nodes.iter().find(|n| n.id == id).and_then(|n| n.places.made);
             let at = made.and_then(|p| code.here(p, file)).map(|at| format!(":{}", code.text[..at].matches('\n').count() + 1));
             format!("{}{}: {why}", file.display(), at.unwrap_or_default())
@@ -1908,7 +1919,7 @@ mod tests {
         let content = Content { header: String::new(), graph: s.built().unwrap() };
         let refused = Program::refused(&content.graph, &mr_parts::library(), Default::default());
         for (id, knob) in [("strange", "way"), ("read", "way")] {
-            let Err(why) = apply(&content, &Edit::SetKnobMode { id: id.into(), knob: knob.into(), mode: "stored".into() }) else { panic!("{id}: taken") };
+            let Err(why) = apply(&content, &Edit::SetKnobMode { id: id.into(), knob: knob.into(), mode: "stored".into() }, &mr_parts::library()) else { panic!("{id}: taken") };
             let core: Vec<&str> = refused.iter().filter(|e| e.at == id).map(|e| e.reason.as_str()).collect();
             assert!(!core.is_empty() && why == core.join("; "), "{id}: `{why}`, the core: {core:?}");
         }

@@ -24,7 +24,7 @@ impl Inputs {
         ScrollArea::vertical().id_salt(("inputs", open.id)).auto_shrink(false).show(ui, |ui| {
             let mut any = false;
             for i in &open.doc.graph().inputs {
-                let why = inspector::reasons(&editor.library, open, &Item::Input(i.name.clone()));
+                let why = inspector::reasons(open.doc.library(), open, &Item::Input(i.name.clone()));
                 let (lines, rest) = inspector::input(editor, open, i, why);
                 let feeds = boundary::summary(&lines);
                 let heading = format!("{} {} {feeds}", i.name, i.ty);

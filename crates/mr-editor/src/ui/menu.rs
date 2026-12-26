@@ -78,11 +78,11 @@ impl Menu {
                     Of::Add => add(ui, &mut given),
                     Of::Item(Item::Edge(id)) => {
                         if let Some(e) = graph.edges.iter().find(|e| EdgeId::of(e) == *id) {
-                            self.edge(ui, &editor.library, graph, e, &mut given);
+                            self.edge(ui, open.doc.library(), graph, e, &mut given);
                         }
                     }
                     Of::Item(item) => node(ui, graph, item, &mut given),
-                    Of::Port { end, output } => port(ui, &editor.library, graph, end, *output, &mut given),
+                    Of::Port { end, output } => port(ui, open.doc.library(), graph, end, *output, &mut given),
                 });
             });
         // What opened a picker is closed by it.
