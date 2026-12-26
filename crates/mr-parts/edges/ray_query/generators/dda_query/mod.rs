@@ -190,7 +190,7 @@ pub fn component() -> Component {
 mod tests {
     use crate::edges::ray_query::{RayQuery, Set};
     use super::*;
-    use crate::edges::ray_query::{Contact, Full, Orientation, axis_hit, nearest_cell_in};
+    use crate::edges::ray_query::{Full, Orientation, axis_hit, nearest_cell_in};
     use mr_core::{No, Off, On};
     use std::sync::Arc;
 
@@ -201,7 +201,7 @@ mod tests {
     fn cast(origin: [f32; 3], dir: [f32; 3]) -> Option<Hit<Full>> {
         let cells = CELLS.map(|c| (c, 1)).to_vec();
         let ray = Ray { origin, dir };
-        let want = nearest_cell_in(&cells, &ray, Reach::to(1000.0), Rules { contact: Contact::Step, ..Rules::default() }, Full::NONE);
+        let want = nearest_cell_in(&cells, &ray, Reach::to(1000.0), Rules::STEPPED, Full::NONE);
         let volume: voxel_volume::Value = Arc::new(voxel_volume::Given { bounds: ([0; 3], [2; 3]), cells });
         let plain = Walk::over(volume.clone(), 0, Off(Off(No)));
         let got: Option<Hit<Full>> = plain.cast(&ray, Reach::to(1000.0));
@@ -241,7 +241,7 @@ mod tests {
     fn random_rays_hit_what_the_references_stepping_hits() {
         let mut seed = 12345u64;
         let mut random = move || mr_seeded::below(&mut seed, 1000) as f32 / 1000.0;
-        let rules = Rules { contact: Contact::Step, ..Rules::default() };
+        let rules = Rules::STEPPED;
         let bits = |h: Option<Hit<Full>>| h.map(|h| (h.t.to_bits(), h.cell, h.part::<Orientation>().map(f32::to_bits)));
         for k in 0..3000 {
             let mut cells: Vec<([i32; 3], u16)> = (0..40).map(|_| ([0; 3].map(|_| (random() * 6.0) as i32 - 1), 1)).collect();
@@ -285,7 +285,7 @@ mod tests {
     /// knob gives (rounded down to a power of two), each once as the ray enters it, and hits what the plain walk hits.
     #[test]
     fn it_asks_empty_of_cubes_of_the_side_its_volume_states() {
-        let ray = Ray { origin: [-30.0, -1.3, 2.2], dir: [47.0, 4.3, -11.2] };
+        let ray = Ray { origin: [-30.0, -1.3, 2.2], dir: [47.5, 4.8, -10.7] };
         for (states, knob, side) in [(1, 0, 1), (2, 0, 2), (8, 0, 8), (16, 0, 16), (8, 2, 2), (2, 16, 16), (8, 7, 4)] {
             let volume = Sided(states, Default::default());
             let plain: Option<Hit<Full>> = Walk::over(&volume, knob, Off(Off(No))).cast(&ray, Reach::to(1000.0));

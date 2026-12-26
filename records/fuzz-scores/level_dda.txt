@@ -1,24 +1,6 @@
 # Scores fuzzed, each key's distribution: `next`, COMPONENT, NEXT SEED; KEY; under it OUTPUT, MEASURE, SEEDS; under that EQUAL/TOTAL, HOW OFTEN; tab-separated.
 # Written by `multirenderer fuzz`; a key's set with a finding is not counted. A key whose lines are removed is recorded anew.
 next	level_dda	6
-level_dda vs brute_walk (scalar on cpu; case contact step; case crossing xyz)
-	query.hits	equal	4-5
-		4092/4092	2
-level_dda vs brute_walk (scalar on cpu; case contact step; case crossing xyz; volume offers no cursor)
-	query.hits	equal	4-5
-		4092/4092	2
-level_dda vs brute_walk (scalar on cpu; case contact step; case crossing xyz; volume offers no cursor; volume offers no empty)
-	query.hits	equal	4-5
-		4092/4092	2
-level_dda vs brute_walk (scalar on cpu; query contacts; case contact step; case crossing xyz)
-	query.hits	equal	4-5
-		4092/4092	2
-level_dda vs brute_walk (scalar on cpu; query contacts; case contact step; case crossing xyz; volume offers no cursor)
-	query.hits	equal	4-5
-		4092/4092	2
-level_dda vs brute_walk (scalar on cpu; query contacts; case contact step; case crossing xyz; volume offers no cursor; volume offers no empty)
-	query.hits	equal	4-5
-		4092/4092	2
 level_dda vs brute_walk (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; case contact step; case crossing any)
 	query.hits	equal	4-5
 		3275/4092	1

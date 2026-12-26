@@ -198,7 +198,7 @@ pub fn component() -> Component {
 mod tests {
     use super::*;
     use crate::edges::{
-        ray_query::{Contact, Full, Orientation, RayQuery, Rules, Set, axis_hit, nearest_cell_in},
+        ray_query::{Full, Orientation, RayQuery, Rules, Set, axis_hit, nearest_cell_in},
         voxel_volume,
     };
     use mr_core::{No, Off, On};
@@ -232,7 +232,7 @@ mod tests {
     fn cast(origin: [f32; 3], dir: [f32; 3]) -> Option<Hit<Full>> {
         let cells = CELLS.map(|c| (c, 1)).to_vec();
         let ray = Ray { origin, dir };
-        let want = nearest_cell_in(&cells, &ray, Reach::to(1000.0), Rules { contact: Contact::Step, ..Rules::default() }, Full::NONE);
+        let want = nearest_cell_in(&cells, &ray, Reach::to(1000.0), Rules::STEPPED, Full::NONE);
         let given = voxel_volume::Given { bounds: ([0; 3], [2; 3]), cells };
         let plain = Walk::over(Exact(given), Steps { stack: 3 }, Off(Off(No)));
         let got: Option<Hit<Full>> = plain.cast(&ray, Reach::to(1000.0));
@@ -277,7 +277,7 @@ mod tests {
                         bits(hit)
                     },
                     |(cells, ray)| {
-                        let rules = Rules { contact: Contact::Step, ..Rules::default() };
+                        let rules = Rules::STEPPED;
                         bits(nearest_cell_in(cells, ray, Reach::to(1000.0), rules, Full::NONE))
                     },
                 );

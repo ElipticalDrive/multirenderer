@@ -182,7 +182,7 @@ pub fn component() -> Component {
 mod tests {
     use super::*;
     use crate::edges::{
-        ray_query::{Contact, Full, Orientation, RayQuery, Rules, Set, axis_hit, nearest_cell_in},
+        ray_query::{Full, Orientation, RayQuery, Rules, Set, axis_hit, nearest_cell_in},
         voxel_volume,
     };
     use mr_core::{No, Off, On};
@@ -221,7 +221,7 @@ mod tests {
     fn cast(origin: [f32; 3], dir: [f32; 3]) -> Option<Hit<Full>> {
         let cells = CELLS.map(|c| (c, 1)).to_vec();
         let ray = Ray { origin, dir };
-        let want = nearest_cell_in(&cells, &ray, Reach::to(1000.0), Rules { contact: Contact::Step, ..Rules::default() }, Full::NONE);
+        let want = nearest_cell_in(&cells, &ray, Reach::to(1000.0), Rules::STEPPED, Full::NONE);
         let [plain, skipping] = walks(([0; 3], [2; 3]), &cells, &ray);
         assert_eq!(bits(plain), bits(want), "{ray:?}");
         assert_eq!(bits(skipping), bits(want), "{ray:?}, skipping");
@@ -251,7 +251,7 @@ mod tests {
                 bits(plain)
             },
             |(cells, ray)| {
-                bits(nearest_cell_in(cells, ray, Reach::to(1000.0), Rules { contact: Contact::Step, ..Rules::default() }, Full::NONE))
+                bits(nearest_cell_in(cells, ray, Reach::to(1000.0), Rules::STEPPED, Full::NONE))
             },
         );
         let hits = answers.iter().filter(|a| a.is_some()).count();

@@ -33,14 +33,13 @@ impl Stepping for Steps {
         let limit = (hi[0] - lo[0] + hi[2] - lo[2]) as usize + 1;
         let mut at = Cursor::default();
         for _ in 0..limit {
-            // The column is left across the nearer of its x and z faces (x on a tie).
+            // The column is left across the nearer of its x and z faces.
             let (nx, nz) = (face(0, cell[0] + (step[0] > 0) as i32), face(2, cell[2] + (step[2] > 0) as i32));
-            let (t_col, axis_col) = if nx.total_cmp(&nz).is_le() { (nx, 0) } else { (nz, 2) };
+            let (t_col, axis_col) = if (nx, w.place(0)) < (nz, w.place(2)) { (nx, 0) } else { (nz, 2) };
             // The cells along y: from the one entered in to the one left in (the y faces
-            // crossed before that distance, or as near with the axis lower than the one left
-            // across), as the steps would cross them.
+            // crossed before that distance, or as near and before the one left across), as the steps would cross them.
             let first = cell[1];
-            let last = w.reached(1, t_col, axis_col, first);
+            let last = w.reached(1, t_col, w.place(axis_col), first);
             // The interval within the bounds; the ray leaves them inside the column when not
             // all of it is.
             let within = last.clamp(lo[1], hi[1] - 1);
@@ -114,6 +113,7 @@ fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     let d = ray.dir;
     let t1 = w.t_out;
     let step = w.step;
+    let place = crossing_places(step > vec3<i32>(0));
     var cell = w.cell;
     var t_in = w.t;
     var axis_in = w.axis;
@@ -126,9 +126,9 @@ $end
         let nz = select(FAR, (f32(cell.z + select(0, 1, step.z > 0)) - o.z) / d.z, d.z != 0.0);
         var t_col = nx;
         var axis_col = 0;
-        if (nz < nx) { t_col = nz; axis_col = 2; }
+        if (nz < nx || (nz == nx && place.z < place.x)) { t_col = nz; axis_col = 2; }
         let first = cell.y;
-        let last = volume_dda_reached(w, ray, 1, t_col, axis_col, first);
+        let last = volume_dda_reached(w, ray, 1, t_col, place[axis_col], first);
         let within = clamp(last, lo.y, hi.y - 1);
         let y_lo = min(first, within);
         let y_hi = max(first, within) + 1;

@@ -1,6 +1,6 @@
 //! A walk: steps a ray cell by cell through a voxel volume's bounds (Amanatides and Woo) and
 //! stops at the first non-empty cell, choosing the axis of each step with no branch: the
-//! distances to the three faces are compared into masks (the lowest axis on a tie, as a branching
+//! distances to the three faces are compared into masks (on a tie as a branching
 //! walk chooses) and the cell, the distance and the face crossed are selected or multiplied by
 //! them. It never asks the volume's empty-cube function; where its volume offers a cursor, the
 //! walk keeps it from one lookup to the next. It visits exactly the cells of the plain walk.
@@ -84,7 +84,7 @@ mod tests {
     use super::*;
     use mr_core::{No, Off, On};
     use crate::edges::{
-        ray_query::{Contact, Full, Orientation, RayQuery, Rules, Set, nearest_cell_in},
+        ray_query::{Full, Orientation, RayQuery, Rules, Set, nearest_cell_in},
         voxel_volume,
     };
     use std::sync::Arc;
@@ -114,7 +114,7 @@ mod tests {
                 continue;
             }
             let ray = Ray { origin, dir };
-            let want = bits(nearest_cell_in(&cells, &ray, Reach::to(1000.0), Rules { contact: Contact::Step, ..Rules::default() }, Full::NONE));
+            let want = bits(nearest_cell_in(&cells, &ray, Reach::to(1000.0), Rules::STEPPED, Full::NONE));
             assert_eq!(bits(plain.cast(&ray, Reach::to(1000.0))), want, "{ray:?}");
             assert_eq!(bits(cursor.cast(&ray, Reach::to(1000.0))), want, "{ray:?}, keeping a cursor");
             hits += usize::from(want.is_some());

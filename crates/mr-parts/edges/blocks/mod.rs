@@ -35,17 +35,16 @@ impl Block {
     /// Where the ray from `o` along `d` enters it from outside, within `tmax`.
     ///
     /// Planes of cells across the axes the ray moves on that it reaches at one `t` (it meets an edge or
-    /// corner) it passes in one order, the same for every block: x, y, z of those it moves down, then
-    /// z, y, x of those it moves up, as the ray moved aside by less than any number does (most along
-    /// x, least along z). So it comes into a block by the last of the block's planes: of the faces
-    /// entered at once the one of least normal. And of blocks sharing an edge it enters each as on that
+    /// corner) it passes in one order, the same for every block ([`crate::crossing::place`]). So it
+    /// comes into a block by the last of the block's planes: of the faces entered at once the one
+    /// of least normal. And of blocks sharing an edge it enters each as on that
     /// one side of it, one after another ([`Entered::near`]) though at one `t`, the first never by a
     /// face that lies between two of them; a block it only touches, on the other side, it meets after them.
     pub(crate) fn enter(&self, o: [f32; 3], d: [f32; 3], tmax: f32) -> Option<Entered> {
         let lo = self.cell.map(|c| c as f32);
         let hi: [f32; 3] = [0, 1, 2].map(|a| lo[a] + self.extent[a] as f32);
         // The place in the order of the plane it meets along axis `a`.
-        let place = |a: usize| if d[a] > 0.0 { 5 - a } else { a };
+        let place = |a: usize| crate::crossing::place(a, d[a] > 0.0);
         // Where it is inside all pairs of planes, each end with the place of its plane.
         let (mut near, mut far) = ((f32::NEG_INFINITY, 0), (f32::INFINITY, 0));
         for a in 0..3 {

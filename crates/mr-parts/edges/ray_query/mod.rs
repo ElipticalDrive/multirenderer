@@ -1656,7 +1656,7 @@ pub const CONTACT: mr_core::Case = mr_core::Case {
 /// The order faces met at once are crossed in ([`Rules::crossing`]): a corner case of the same types.
 pub const CROSSING: mr_core::Case = mr_core::Case {
     name: "crossing",
-    doc: "the order faces met at once are crossed in: 0 xyz, 1 xzy, 2 yxz, 3 yzx, 4 zxy, 5 zyx, 6 any",
+    doc: "the order faces met at once are crossed in: 0 xyz, 1 xzy, 2 yxz, 3 yzx, 4 zxy, 5 zyx, 6 any, 7 by the ray's way (crossing::place)",
     answers: &[
         mr_core::Mode { value: 0.0, name: "xyz" },
         mr_core::Mode { value: 1.0, name: "xzy" },
@@ -1664,6 +1664,7 @@ pub const CROSSING: mr_core::Case = mr_core::Case {
         mr_core::Mode { value: 3.0, name: "yzx" },
         mr_core::Mode { value: 4.0, name: "zxy" },
         mr_core::Mode { value: 5.0, name: "zyx" },
+        mr_core::Mode { value: 7.0, name: "way" },
     ],
     any: any(6.0),
     made: &[],
@@ -1697,23 +1698,47 @@ pub enum Tie {
     First,
 }
 
+/// The order in which faces met at once are crossed: the answers of the corner case [`CROSSING`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Crossing {
+    /// One order of the axes, whatever way the ray goes.
+    Axes([usize; 3]),
+    /// The one of blocks and of whatever steps, by the way the ray goes along each axis
+    /// ([`crate::crossing::place`]).
+    Way,
+}
+
+impl Crossing {
+    /// The axes in the order a ray along `dir` crosses their faces in.
+    fn axes(self, dir: [f32; 3]) -> [usize; 3] {
+        match self {
+            Crossing::Axes(axes) => axes,
+            Crossing::Way => {
+                let mut axes = [0, 1, 2];
+                axes.sort_unstable_by_key(|&a| crate::crossing::place(a, dir[a] > 0.0));
+                axes
+            }
+        }
+    }
+}
+
 /// How the walk references decide their corner cases.
 #[derive(Clone, Copy, Debug)]
 pub struct Rules {
     pub contact: Contact,
     /// The order in which faces met at once (through an edge or a corner) are crossed: the
     /// corner case `crossing`; its free mode `any` is what rounded distances decide.
-    pub crossing: [usize; 3],
+    pub crossing: Crossing,
     pub tie: Tie,
 }
 
 impl Default for Rules {
     fn default() -> Rules {
-        Rules { contact: Contact::Touch, crossing: [0, 1, 2], tie: Tie::Held }
+        Rules { contact: Contact::Touch, crossing: Crossing::Axes([0, 1, 2]), tie: Tie::Held }
     }
 }
 
-/// The orders of [`Rules::crossing`], in the values' order of the knob `crossing`.
+/// The orders of [`Crossing::Axes`], in the values' order of the knob `crossing`.
 const CROSSINGS: [[usize; 3]; 6] = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
 
 /// The free answer of a case of hits: the value `value` of the knob covering it.
@@ -1751,8 +1776,9 @@ impl Allowed {
             v => vec![Contact::of(v)],
         };
         let crossings = match k.get("crossing") {
-            6.0 => CROSSINGS.to_vec(),
-            v => vec![CROSSINGS[v.clamp(0.0, 5.0) as usize]],
+            6.0 => CROSSINGS.map(Crossing::Axes).to_vec(),
+            7.0 => vec![Crossing::Way],
+            v => vec![Crossing::Axes(CROSSINGS[v.clamp(0.0, 5.0) as usize])],
         };
         let tied = k.get("tie") == 2.0;
         let mut rules = vec![];
@@ -1779,6 +1805,10 @@ impl Allowed {
 pub(crate) const CONTACTS: mr_core::Region = mr_core::Region { name: "contacts", ty: std::any::TypeId::of::<Value>, takes: mr_core::Takes::Nothing, test: |_, _| true };
 
 impl Rules {
+    /// The cells a walk visits that steps ([`Rules::stepping`] states it of a technique).
+    #[cfg(test)]
+    pub(crate) const STEPPED: Rules = Rules { contact: Contact::Step, crossing: Crossing::Way, tie: Tie::Held };
+
     /// The corner cases the walk references cover.
     const CASES: [mr_core::Case; 3] = [CONTACT, CROSSING, TIE];
 
@@ -1795,13 +1825,13 @@ impl Rules {
         mr_core::Cases { keeps: keeps.to_vec(), ..Default::default() }
     }
 
-    /// For a technique whose walk steps ([`Contact::Step`]): cells half-open, crossing in the axes' order in
+    /// For a technique whose walk steps ([`Contact::Step`]): cells half-open, crossing by the ray's way in
     /// scalar, where its distances round as the reference's, in any in WGSL (whose division is
     /// exact to a few rounding steps, so which of two faces met at once is nearer is the
     /// device's rounding).
     pub(crate) fn stepping() -> mr_core::Cases {
         let keeps = |case, mode, apis| mr_core::Keeps { case, mode, apis };
-        mr_core::Cases { keeps: vec![keeps("contact", "step", &[]), keeps("tie", "held", &[]), keeps("crossing", "xyz", &["scalar"]), keeps("crossing", "any", &["wgsl"])], ..Default::default() }
+        mr_core::Cases { keeps: vec![keeps("contact", "step", &[]), keeps("tie", "held", &[]), keeps("crossing", "way", &["scalar"]), keeps("crossing", "any", &["wgsl"])], ..Default::default() }
     }
 }
 
@@ -1815,7 +1845,7 @@ pub(crate) const DIVIDED: mr_core::Loss = mr_core::Loss::Rounding(&[("gpu", 2)])
 pub(crate) fn nearest_cell_in<O: Members>(cells: &[([i32; 3], u16)], ray: &Ray, reach: Reach, rules: Rules, none: O) -> Option<Hit<O>> {
     match rules.contact {
         Contact::Touch => touched_cell(cells, ray, reach, rules, none),
-        Contact::Step => stepped_cell(cells, ray, reach, rules.crossing, none),
+        Contact::Step => stepped_cell(cells, ray, reach, rules.crossing.axes(ray.dir), none),
     }
 }
 
@@ -1843,7 +1873,7 @@ fn touchable(cells: &[Cell], ray: &Ray, reach: Reach) -> Vec<Cell> {
 }
 
 /// Every cell closed ([`Contact::Touch`], [`Tie::First`]).
-const CLOSED: Rules = Rules { contact: Contact::Touch, crossing: [0, 1, 2], tie: Tie::First };
+const CLOSED: Rules = Rules { contact: Contact::Touch, crossing: Crossing::Axes([0, 1, 2]), tie: Tie::First };
 
 /// A world's cells as listed, binned once into nested boxes (each half of its parent's cells,
 /// split at the median along its longest side) so that a ray looks only into the boxes it
@@ -1928,7 +1958,7 @@ impl Binned {
 /// [`CLOSED`] over a box of any size, step for step.
 fn meets(lo: [f32; 3], hi: [f32; 3], ray: &Ray, reach: Reach) -> bool {
     let (mut t0, mut t1) = (reach.from, reach.to);
-    for a in CLOSED.crossing {
+    for a in 0..3 {
         let (o, d) = (ray.origin[a], ray.dir[a]);
         if d == 0.0 {
             if o < lo[a] || o > hi[a] {
@@ -2062,7 +2092,7 @@ fn touched<O: Members>(cells: &[Cell], ray: &Ray, reach: Reach, rules: Rules, no
 /// The cell `(cell, material)` met as a closed box ([`Contact::Touch`]), if it is.
 fn touch<O: Members>((cell, material): Cell, ray: &Ray, reach: Reach, rules: Rules, none: O) -> Option<Hit<O>> {
     let (mut t0, mut t1, mut axis) = (reach.from, reach.to, None);
-    for a in rules.crossing {
+    for a in rules.crossing.axes(ray.dir) {
         let (o, d, lo) = (ray.origin[a], ray.dir[a], cell[a] as f32);
         if d == 0.0 {
             if o < lo || o > lo + 1.0 || (o == lo + 1.0 && rules.tie == Tie::Held) {
@@ -2194,8 +2224,7 @@ pub(crate) fn hits_what_the_references_stepping_hits(walks: [Caster; 2]) {
         let origin = [0; 3].map(|_| snap(random() * 12.0 - 3.0));
         let dir = [0; 3].map(|_| snap(random() * 2.0 - 1.0));
         let ray = Ray { origin, dir };
-        let rules = Rules { contact: Contact::Step, ..Rules::default() };
-        let want = nearest_cell_in(&cells, &ray, Reach::to(1000.0), rules, Full::NONE);
+        let want = nearest_cell_in(&cells, &ray, Reach::to(1000.0), Rules::STEPPED, Full::NONE);
         let bits = |h: Option<Hit<Full>>| h.map(|h| (h.t.to_bits(), h.cell, h.part::<Orientation>().map(f32::to_bits)));
         for walk in walks {
             let got = walk(&cells, &ray);
@@ -2297,34 +2326,42 @@ pub(crate) mod worked {
                 ]
             }
             ("crossing", _) => {
-                // The order the axes are crossed in, as the mode's name says it.
-                let order = match mode {
-                    "xyz" => [X, Y, Z],
-                    "xzy" => [X, Z, Y],
-                    "yxz" => [Y, X, Z],
-                    "yzx" => [Y, Z, X],
-                    "zxy" => [Z, X, Y],
-                    "zyx" => [Z, Y, X],
+                // The ways asked, up or down along each axis, and the order the axes are crossed in,
+                // as the mode's name says it; by the ray's way, going up along all, down along all, down
+                // along y alone.
+                let up = |order: [usize; 3]| vec![([1i32; 3], order)];
+                let ways = match mode {
+                    "xyz" => up([X, Y, Z]),
+                    "xzy" => up([X, Z, Y]),
+                    "yxz" => up([Y, X, Z]),
+                    "yzx" => up([Y, Z, X]),
+                    "zxy" => up([Z, X, Y]),
+                    "zyx" => up([Z, Y, X]),
+                    "way" => vec![([1; 3], [Z, Y, X]), ([-1; 3], [X, Y, Z]), ([1, -1, 1], [Y, Z, X])],
                     _ => panic!("no answers for {case} {mode}"),
                 };
                 // From the middle of (0, 0, 0) along (1, 1, 1), through the corner (1, 1, 1) at
                 // t = 0.5: three faces at once. Stepping is in the cell across the first axis, then
                 // the one across the first two, then the one across all three, each entered by the
                 // axis just crossed, and in no other cell of the corner. Closed, all seven are
-                // touched, each entered by the first of the axes it lies across.
+                // touched, each entered by the first of the axes it lies across. Going down along an
+                // axis is the same from the cell's other side.
                 let across = |axes: &[usize]| [X, Y, Z].map(|a| axes.contains(&a) as i32);
-                let by = |a: usize| [X, Y, Z].map(|b| -((a == b) as i8));
-                let corner = |cell, want| one(cell, vec![(ray([0.5; 3], [1.0; 3]), far, want)]);
                 let mut worlds = vec![];
                 for axes in [&[X][..], &[Y], &[Z], &[X, Y], &[X, Z], &[Y, Z], &[X, Y, Z]] {
                     let cell = across(axes);
-                    let first = *order.iter().find(|a| axes.contains(a)).expect("one");
-                    let visited = cell == across(&order[..axes.len()]);
-                    let want = match step {
-                        true => visited.then(|| axis_hit(0.5, cell, by(order[axes.len() - 1]), 1)),
-                        false => hit(0.5, cell, by(first)),
-                    };
-                    worlds.push(corner(cell, want));
+                    let asked = ways.iter().map(|&(way, order)| {
+                        let by = |a: usize| [X, Y, Z].map(|b| if a == b { -way[a] as i8 } else { 0 });
+                        let first = *order.iter().find(|a| axes.contains(a)).expect("one");
+                        let visited = cell == across(&order[..axes.len()]);
+                        let want = match step {
+                            true => visited.then(|| axis_hit(0.5, cell, by(order[axes.len() - 1]), 1)),
+                            false => hit(0.5, cell, by(first)),
+                        };
+                        let from = [X, Y, Z].map(|a| (cell[a] - if axes.contains(&a) { way[a] } else { 0 }) as f32 + 0.5);
+                        (ray(from, way.map(|w| w as f32)), far, want)
+                    });
+                    worlds.push(one(cell, asked.collect()));
                 }
                 // One face alone: nothing is met at once.
                 worlds.push(one([2, 0, 0], vec![(ray([0.5; 3], [1.0, 0.0, 0.0]), far, hit(1.5, [2, 0, 0], [-1, 0, 0]))]));
@@ -2491,7 +2528,7 @@ mod tests {
             |h: Option<Hit<Full>>| h.map(|h| (h.t.to_bits(), h.cell, h.material, h.part::<Orientation>()));
         let mut ways = vec![];
         for contact in [Contact::Touch, Contact::Step] {
-            for crossing in CROSSINGS {
+            for crossing in CROSSINGS.map(Crossing::Axes).into_iter().chain([Crossing::Way]) {
                 ways.extend([Tie::Held, Tie::First].map(|tie| Rules { contact, crossing, tie }));
             }
         }
@@ -2576,7 +2613,7 @@ mod tests {
     fn a_ray_through_an_edge_crossed_the_other_way() {
         let ray = Ray { origin: [0.5, 0.5, 0.5], dir: [1.0, 1.0, 0.0] };
         let cast = |cell, contact| {
-            let rules = Rules { contact, crossing: [1, 0, 2], ..Rules::default() };
+            let rules = Rules { contact, crossing: Crossing::Axes([1, 0, 2]), ..Rules::default() };
             nearest_cell_in(&[(cell, 1)], &ray, Reach::to(1000.0), rules, Full::NONE)
         };
         assert_eq!(cast([1, 0, 0], Contact::Step), None);

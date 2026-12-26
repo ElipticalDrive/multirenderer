@@ -138,7 +138,7 @@ pub fn component<S: Stepping>(
 #[cfg(test)]
 mod tests {
     use crate::edges::{
-        ray_query::{self, Contact, Full, Hit, Reach, Rules, Set, nearest_cell_in},
+        ray_query::{self, Full, Hit, Reach, Rules, Set, nearest_cell_in},
         voxel_volume,
     };
     use mr_core::{
@@ -172,7 +172,7 @@ mod tests {
             }
         }
         cells.sort_by_key(|&(c, _)| [c[2], c[1], c[0]]);
-        let rules = Rules { contact: Contact::Step, ..Rules::default() };
+        let rules = Rules::STEPPED;
         let asked = (0..64)
             .map(|k| {
                 let mut target = corner.map(|v| v as f32);
@@ -208,7 +208,7 @@ mod tests {
     fn past_an_edge() -> (voxel_volume::Given, Vec<Asked>) {
         let cells = vec![([-1, 0, 0], 1)];
         let ray = Ray { origin: [0.5f32.next_down(), 0.5, 0.5], dir: [-1.0, 1.0, 0.0] };
-        let rules = Rules { contact: Contact::Step, ..Rules::default() };
+        let rules = Rules::STEPPED;
         let want = nearest_cell_in(&cells, &ray, Reach::to(1000.0), rules, Full::NONE);
         assert!(want.is_some());
         (voxel_volume::Given { bounds: ([-1; 3], [5; 3]), cells }, vec![(ray, Reach::to(1000.0), want)])

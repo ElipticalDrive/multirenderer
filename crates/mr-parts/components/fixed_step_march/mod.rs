@@ -6,6 +6,7 @@
 //! last (from the point of entry for a first sample); and at most [`MOST`] samples of a ray are
 //! taken, so what stands farther than that many steps is missed, however long the ray. It scores below 100 %
 //! against the references, by the cells it misses; a step far below the cells' size scores nearer to it.
+use crate::crossing;
 use crate::edges::{
     ray_query::{self, Finds, Hit, Members, Reach},
     voxel_volume::{self, VoxelVolume, stepping},
@@ -41,7 +42,10 @@ impl<V: VoxelVolume> Finds for March<V> {
                     // The axis crossed last of those whose cell changed since the last sample.
                     let last = |a: usize| (cell[a] + (d[a] < 0.0) as i32) as f32 - o[a];
                     let crossed = before.map_or(axis, |b| {
-                        (0..3).filter(|&a| cell[a] != b[a] && d[a] != 0.0).max_by(|&x, &y| (last(x) / d[x]).total_cmp(&(last(y) / d[y])))
+                        (0..3).filter(|&a| cell[a] != b[a] && d[a] != 0.0).max_by(|&x, &y| {
+                            let place = |a: usize| crossing::place(a, d[a] > 0.0);
+                            (last(x) / d[x]).total_cmp(&(last(y) / d[y])).then_with(|| place(x).cmp(&place(y)))
+                        })
                     });
                     return Some(Hit::of(none, t, cell, material).orientation(|| {
                         let mut n = [0.0; 3];
@@ -88,10 +92,11 @@ $holds query.orientation
                 var latest = 0.0;
                 if (seen) {
                     crossed = -1;
+                    let place = crossing_places(d > vec3<f32>(0.0));
                     for (var a = 0; a < 3; a++) {
                         if (cell[a] != before[a] && d[a] != 0.0) {
                             let n = (f32(cell[a] + select(0, 1, d[a] < 0.0)) - o[a]) / d[a];
-                            if (crossed < 0 || n >= latest) { crossed = a; latest = n; }
+                            if (crossed < 0 || n > latest || (n == latest && place[a] > place[crossed])) { crossed = a; latest = n; }
                         }
                     }
                 }

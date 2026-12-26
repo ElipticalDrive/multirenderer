@@ -3,6 +3,7 @@
 //! the plane) and stops at the first column whose solid span it meets while over it, passing over
 //! what the technique knows to be free ([`Ahead`]) to where the stepping would come, across the
 //! same faces at the same distances, so that it hits the same whatever is known.
+use crate::crossing::{self, AFTER};
 use crate::edges::{
     heightfield::Heightfield,
     ray_query::{Finds, Hit, Members, Reach},
@@ -12,8 +13,6 @@ use mr_core::Ray;
 
 /// The plane's axes in a ray's coordinates.
 const AXES: [usize; 2] = [0, 2];
-/// After every axis, in the order of faces crossed at once.
-const AFTER: usize = 3;
 
 /// What a march is told of the free space ahead of a ray.
 pub trait Ahead {
@@ -63,16 +62,18 @@ impl<H: Heightfield, A: Ahead> Finds for March<H, A> {
         let step = AXES.map(|a| if d[a] > 0.0 { 1 } else { -1 });
         // The distance to face `f` of axis `a` (where a cell index changes).
         let face = |a: usize, f: i32| (f as f32 - o[a]) / d[a];
-        // The cell on axis `a` once the faces crossed before the crossing of axis `by` at `t`
-        // (nearer, or as near and the axis lower) are, from cell `first` on, found from the point
+        // The place of a face of axis `a` among those met at one distance.
+        let place = |a: usize| crossing::place(a, d[a] > 0.0);
+        // The cell on axis `a` once the faces crossed before the crossing of place `by` at `t`
+        // (nearer, or as near and their place less) are, from cell `first` on, found from the point
         // there.
-        let crossing = |a: usize, first: i32, t: f32, by: usize| {
+        let crossed_to = |a: usize, first: i32, t: f32, by: usize| {
             if d[a] == 0.0 {
                 return first;
             }
             let up = d[a] > 0.0;
             let step = if up { 1 } else { -1 };
-            let crossed = |f: i32| face(a, f) < t || (face(a, f) == t && a < by);
+            let crossed = |f: i32| face(a, f) < t || (face(a, f) == t && place(a) < by);
             let mut c = (o[a] + d[a] * t).floor() as i32;
             while (c - first) * step > 0 && !crossed(c + !up as i32) {
                 c -= step;
@@ -89,27 +90,27 @@ impl<H: Heightfield, A: Ahead> Finds for March<H, A> {
         // up, not yet going down.
         let begun = [0, 1, 2].map(|a| {
             let first = o[a].floor() as i32;
-            if reach.from > 0.0 { crossing(a, first, reach.from, if d[a] > 0.0 { a + 1 } else { 0 }) } else { first }
+            if reach.from > 0.0 { crossed_to(a, first, reach.from, if d[a] > 0.0 { AFTER } else { 0 }) } else { first }
         });
         // The same from there on; no `by`: at the start.
-        let reached = |a: usize, t: f32, by: Option<usize>| by.map_or(begun[a], |by| crossing(a, begun[a], t, by));
+        let reached = |a: usize, t: f32, by: Option<usize>| by.map_or(begun[a], |by| crossed_to(a, begun[a], t, by));
         let mut cell = [0; 2];
         for (i, a) in AXES.into_iter().enumerate() {
             cell[i] = if axis == Some(i) {
                 if step[i] > 0 { lo[i] } else { hi[i] - 1 }
             } else {
-                reached(a, t, axis.map(|i| AXES[i]))
+                reached(a, t, axis.map(|i| place(AXES[i])))
             };
             if cell[i] < lo[i] || cell[i] >= hi[i] {
                 return None;
             }
         }
-        // What the ray crossed into a column across the plane's axis `i`: the face's normal and the
-        // axis (at the start no face, before all axes).
+        // What the ray crossed into a column across the plane's axis `i`: the face's normal and
+        // its place (at the start no face, before all).
         let across = |i: usize| {
             let mut normal = [0i8; 3];
             normal[AXES[i]] = -step[i] as i8;
-            (normal, Some(AXES[i]))
+            (normal, Some(place(AXES[i])))
         };
         let (mut normal, mut by) = axis.map_or(([0; 3], None), across);
         // The distance to each side this column is left through, computed afresh (no drift).
@@ -125,10 +126,11 @@ impl<H: Heightfield, A: Ahead> Finds for March<H, A> {
                     return None;
                 }
                 // On to the column stood over at `free`, entered across the last face crossed at or
-                // before it (of those crossed at once the higher axis), as steps would enter it.
+                // before it (of those crossed at once the last), as steps would enter it.
                 let there = AXES.map(|a| reached(a, free, Some(AFTER)));
                 let crossed = |i: usize| (face(AXES[i], there[i] + (step[i] < 0) as i32), i);
-                let last = (0..2).filter(|&i| there[i] != cell[i]).map(crossed).max_by(|x, y| x.0.total_cmp(&y.0));
+                let later = |x: &(f32, usize), y: &(f32, usize)| x.0.total_cmp(&y.0).then_with(|| place(AXES[x.1]).cmp(&place(AXES[y.1])));
+                let last = (0..2).filter(|&i| there[i] != cell[i]).map(crossed).max_by(later);
                 if let Some((at, i)) = last {
                     if (0..2).any(|i| there[i] < lo[i] || there[i] >= hi[i]) {
                         return None;
@@ -137,7 +139,8 @@ impl<H: Heightfield, A: Ahead> Finds for March<H, A> {
                     (normal, by) = across(i);
                 }
             }
-            let i = if next(cell, 0) <= next(cell, 1) { 0 } else { 1 };
+            let side = |i: usize| (next(cell, i), place(AXES[i]));
+            let i = if side(0) < side(1) { 0 } else { 1 };
             if let Some(c) = self.heightfield.column(cell[0], cell[1]) {
                 // Where the ray enters and leaves the column's heights, [bottom, top + 1).
                 let (b, top) = (c.bottom, c.top + 1);
@@ -145,17 +148,16 @@ impl<H: Heightfield, A: Ahead> Finds for March<H, A> {
                 let (near, far) = if d[1] > 0.0 { (b, top) } else { (top, b) };
                 let ahead = inside || (d[1] != 0.0 && (begun[1] < b) == (d[1] > 0.0));
                 let y1 = if d[1] == 0.0 { f32::INFINITY } else { face(1, far) };
-                // Whether crossing (t, axis) comes before another.
-                let before = |x: (f32, usize), y: (f32, usize)| x.0 < y.0 || (x.0 == y.0 && x.1 < y.1);
-                let left = (next(cell, i), AXES[i]);
+                // A crossing, its distance and place, comes before another where it is less.
+                let left = side(i);
                 // Entered within the heights, or the heights entered within the column.
-                let entered = by.is_none() && inside || by.is_some_and(|x| before((t, x), (y1, 1)) && (inside || !before((t, x), (face(1, near), 1))));
+                let y0 = (face(1, near), place(1));
+                let entered = by.is_none() && inside || by.is_some_and(|x| (t, x) < (y1, place(1)) && (inside || (t, x) >= y0));
                 if ahead && entered {
                     let y = reached(1, t, by).clamp(c.bottom, c.top);
                     return Some(Hit::of(none, t, [cell[0], y, cell[1]], c.material).orientation(|| normal.map(f32::from)));
                 }
-                let y0 = (face(1, near), 1);
-                if ahead && !inside && y0.0 <= t_out && before(y0, left) && by.is_none_or(|x| before((t, x), y0)) {
+                if ahead && !inside && y0.0 <= t_out && y0 < left && by.is_none_or(|x| (t, x) < y0) {
                     let y = if d[1] > 0.0 { c.bottom } else { c.top };
                     return Some(Hit::of(none, y0.0, [cell[0], y, cell[1]], c.material).orientation(|| [0.0, -d[1].signum(), 0.0]));
                 }

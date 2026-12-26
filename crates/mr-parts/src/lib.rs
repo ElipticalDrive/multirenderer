@@ -489,6 +489,7 @@ pub(crate) mod called;
 pub mod kd_tree;
 pub mod chain;
 pub mod cone;
+pub(crate) mod crossing;
 pub mod spot;
 pub(crate) mod directions;
 pub mod display;

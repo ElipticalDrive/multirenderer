@@ -171,7 +171,7 @@ mod tests {
     use super::*;
     use mr_core::{No, Off, On};
     use crate::edges::{
-        ray_query::{Contact, Full, Orientation, RayQuery, Rules, Set, nearest_cell_in},
+        ray_query::{Full, Orientation, RayQuery, Rules, Set, nearest_cell_in},
         voxel_volume,
     };
 
@@ -226,7 +226,7 @@ mod tests {
                     dir[next(3) as usize] = 0.0;
                 }
                 let ray = Ray { origin, dir };
-                let rules = Rules { contact: Contact::Step, ..Rules::default() };
+                let rules = Rules::STEPPED;
                 let want = nearest_cell_in(&cells, &ray, Reach::to(1000.0), rules, Full::NONE);
                 let plain: Option<Hit<Full>> = Walk::over(&volume, Steps, Off(Off(No))).cast(&ray, Reach::to(1000.0));
                 let before = volume.1.get();

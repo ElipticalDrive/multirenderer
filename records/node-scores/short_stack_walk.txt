@@ -1,8 +1,8 @@
 # Scores recorded by the guard: KEY, OUTPUT, EQUAL/TOTAL, KIND=COUNT[ largest STEPS by N0,N1,...]..., tab-separated.
 # Written only when asked (`multirenderer scores record`); a later score of a key is judged against it.
-short_stack_walk vs brute_walk (scalar on cpu; case contact step; case tie held; case crossing xyz; volume offers no cursor)	query.hits	36828/36828
-short_stack_walk vs brute_walk (scalar on cpu; case contact step; case tie held; case crossing xyz; volume offers no cursor; volume offers no empty)	query.hits	12276/12276
-short_stack_walk vs brute_walk (scalar on cpu; query contacts; case contact step; case tie held; case crossing xyz; volume offers no cursor)	query.hits	36828/36828
-short_stack_walk vs brute_walk (scalar on cpu; query contacts; case contact step; case tie held; case crossing xyz; volume offers no cursor; volume offers no empty)	query.hits	12276/12276
+short_stack_walk vs brute_walk (scalar on cpu; case contact step; case tie held; case crossing way; volume offers no cursor)	query.hits	36828/36828
+short_stack_walk vs brute_walk (scalar on cpu; case contact step; case tie held; case crossing way; volume offers no cursor; volume offers no empty)	query.hits	12276/12276
+short_stack_walk vs brute_walk (scalar on cpu; query contacts; case contact step; case tie held; case crossing way; volume offers no cursor)	query.hits	36828/36828
+short_stack_walk vs brute_walk (scalar on cpu; query contacts; case contact step; case tie held; case crossing way; volume offers no cursor; volume offers no empty)	query.hits	12276/12276
 short_stack_walk vs brute_walk (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; case contact step; case tie held; case crossing any; volume offers no cursor)	query.hits	44746/49104	t=4358 largest 2 by 0,4352,6
-short_stack_walk vs brute_walk (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; query contacts; case contact step; case tie held; case crossing any; volume offers no cursor)	query.hits	45813/49104	t=3291 largest 1 by 0,3291
+short_stack_walk vs brute_walk (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; query contacts; case contact step; case tie held; case crossing any; volume offers no cursor)	query.hits	45809/49104	t=3295 largest 1 by 0,3295

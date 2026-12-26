@@ -46,9 +46,10 @@ fn $self.hits(i: u32, count: u32, screen: vec2<u32>, blk: Block) {
             var near = -FAR;
             var far = FAR;
             // The places of those two planes in the one order of planes reached at once
-            // (Block::enter): it passes x, y, z of those it moves down, then z, y, x of those it moves up.
-            var entered = 0u;
-            var left = 0u;
+            // (Block::enter).
+            let place = crossing_places(ray.dir > vec3<f32>(0.0));
+            var entered = 0;
+            var left = 0;
             var axis = 3u;
             var inside = true;
             for (var a = 0u; a < 3u; a++) {
@@ -61,7 +62,7 @@ fn $self.hits(i: u32, count: u32, screen: vec2<u32>, blk: Block) {
                 let t2 = (hi[a] - ray.origin[a]) / d;
                 let enters = min(t1, t2);
                 let leaves = max(t1, t2);
-                let order = select(a, 5u - a, d > 0.0);
+                let order = place[a];
                 if (enters > near || (enters == near && order > entered)) { near = enters; axis = a; entered = order; }
                 if (leaves < far || (leaves == far && order < left)) { far = leaves; left = order; }
             }
@@ -85,7 +86,7 @@ fn $self.hits(i: u32, count: u32, screen: vec2<u32>, blk: Block) {
                 let plane = round(v);
                 if (ray.dir[c] != 0.0 && (plane - ray.origin[c]) / ray.dir[c] == near) {
                     let up = ray.dir[c] > 0.0;
-                    let passed = select(c, 5u - c, up) < entered;
+                    let passed = place[c] < entered;
                     more += u32(passed);
                     k = i32(plane) - i32(passed != up);
                 } else if (v == f32(k)) { k -= 1; }
@@ -159,7 +160,7 @@ pub type Is<'s> = crate::nodes::blocks_hits::BlocksHits<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![camera::port("camera"), blocks::port("blocks"), camera_data::port("view")],
+        inputs: vec![camera::port("camera"), blocks::port("blocks").code("wgsl", crate::crossing::WGSL), camera_data::port("view")],
         outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>("hits").gives(ray_query::ORIENTATION))],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::Calls }, Read::Input { input: 1, how: Access::AtOwn }],

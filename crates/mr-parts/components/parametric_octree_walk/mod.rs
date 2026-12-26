@@ -9,10 +9,10 @@
 //! Where its volume offers `empty` (is this whole box empty?), a node is skipped when it is
 //! empty, else it is descended to the cells; a node outside the bounds is skipped. Distances
 //! are those of the faces, so the cell hit and its distance are those of a walk stepping face by
-//! face; of faces met at once (an edge or a corner) the order of the nodes may differ from the
-//! step's, so it scores below 100 % where such a tie decides. Where its volume offers a cursor,
-//! the walk keeps it from one lookup to the next.
+//! face, faces met at once (an edge or a corner) taken in the step's order too. Where its volume
+//! offers a cursor, the walk keeps it from one lookup to the next.
 use crate::edges::{ray_query::{Hit, Members, Reach}, voxel_volume::{VoxelVolume, stepping::Dda}};
+use crate::crossing;
 use crate::nodes::volume_query::walks::{self, Stepping, Walk};
 use mr_core::{Choices, Component, Cursor, Ray};
 
@@ -35,13 +35,13 @@ fn first_node(t0: [f32; 3], tm: [f32; 3]) -> u32 {
 }
 
 /// The child after `child`: across the nearest of its far planes (the middle plane of an axis
-/// the ray is still on the near side of, else the node's exit, the lowest axis on a tie), or 8
-/// where that leaves the node.
-fn next_node(child: u32, tm: [f32; 3], t1: [f32; 3]) -> u32 {
+/// the ray is still on the near side of, else the node's exit, of those met at once the one of the
+/// least place), or 8 where that leaves the node.
+fn next_node(child: u32, tm: [f32; 3], t1: [f32; 3], place: [usize; 3]) -> u32 {
     let far = |a: usize| if child & (4 >> a) == 0 { tm[a] } else { t1[a] };
     let mut best = 0;
     for a in 1..3 {
-        if far(a) < far(best) {
+        if (far(a), place[a]) < (far(best), place[best]) {
             best = a;
         }
     }
@@ -68,6 +68,8 @@ impl Stepping for Steps {
         // The way the ray goes on each axis, along which the nodes' children are taken (an
         // axis it does not move on is taken as up).
         let sg = d.map(|v| if v < 0.0 { -1 } else { 1 });
+        // The places of the axes' planes among those met at one distance.
+        let place = [0, 1, 2].map(|a| crossing::place(a, d[a] > 0.0));
         // The root: the smallest cube from the lowest cell holding the bounds (a node of level
         // `l` is `1 << l` cells a side).
         let extent = (0..3).map(|a| hi[a] - lo[a]).max().unwrap_or(1) as u32;
@@ -91,12 +93,12 @@ impl Stepping for Steps {
             (t0, t1, tm)
         };
         // Whether the cells the ray steps through meet a node with these distances: the events
-        // (a distance and an axis, ordered by the distance, the lower axis first on a tie, as
-        // the steps cross them) of its last entry on an axis come before those of its first
-        // exit, the exit not before the ray began, the entry within `[t_in, t_out]`.
+        // (a distance and a place, in the order the steps cross them) of its last entry on an axis
+        // come before those of its first exit, the exit not before the ray began, the entry within `[t_in, t_out]`.
         let meets = |t0: [f32; 3], t1: [f32; 3]| {
             let (enter, leave) = (t0.into_iter().fold(f32::NEG_INFINITY, f32::max), t1.into_iter().fold(f32::INFINITY, f32::min));
-            let (by, out) = ([2, 1, 0].into_iter().find(|&a| t0[a] >= enter), (0..3).find(|&a| t1[a] <= leave));
+            let by = (0..3).filter(|&a| t0[a] >= enter).map(|a| place[a]).max();
+            let out = (0..3).filter(|&a| t1[a] <= leave).map(|a| place[a]).min();
             (enter < leave || (enter == leave && by < out)) && leave >= t_in && enter <= t_out
         };
         // Whether a box of cells is not behind the cell the ray begins in (the cells it steps
@@ -135,7 +137,7 @@ impl Stepping for Steps {
             }
             let level = root - depth - 1;
             let half = 1i32 << level;
-            next[depth] = next_node(child, f_tm[depth], f_t1[depth]);
+            next[depth] = next_node(child, f_tm[depth], f_t1[depth], place);
             // The child: its corner and its distances, those of the node cut at the middle.
             let (mut corner, mut c0, mut c1) = (near[depth], f_t0[depth], f_t1[depth]);
             for a in 0..3 {
@@ -159,10 +161,11 @@ impl Stepping for Steps {
                 if material == 0 {
                     continue;
                 }
-                // Entered at the greatest distance of its three axes (the highest on a tie), of
+                // Entered at the greatest distance of its three axes (the last crossed on a tie), of
                 // those crossed: going up, the ray begins past a face met just where it is asked from.
                 let latest = c0.into_iter().fold(f32::NEG_INFINITY, f32::max);
-                let across = [2, 1, 0].into_iter().find(|&a| c0[a] >= latest && !(d[a] > 0.0 && c0[a] == reach.from));
+                let crossed = |&a: &usize| c0[a] >= latest && !(d[a] > 0.0 && c0[a] == reach.from);
+                let across = (0..3).filter(crossed).max_by_key(|&a| place[a]);
                 return Some(Hit::of(none, latest, blo, material).orientation(|| {
                     let mut n = [0.0; 3];
                     if let Some(a) = across {
@@ -200,16 +203,13 @@ fn $self.t_mid(o: vec3<f32>, d: vec3<f32>, corner: vec3<i32>, sg: vec3<i32>, hs:
     let behind = select(vec3<f32>(-FAR), vec3<f32>(FAR), o < vec3<f32>(corner + vec3<i32>(hs)));
     return select(behind, (vec3<f32>(corner + sg * hs) - o) / d, d != vec3<f32>(0.0));
 }
-fn $self.meets(t0: vec3<f32>, t1: vec3<f32>, tin: f32, tout: f32) -> bool {
+fn $self.meets(t0: vec3<f32>, t1: vec3<f32>, place: vec3<i32>, tin: f32, tout: f32) -> bool {
     let enter = max(t0.x, max(t0.y, t0.z));
     let leave = min(t1.x, min(t1.y, t1.z));
-    var by = 0;
-    if (t0.y >= enter) { by = 1; }
-    if (t0.z >= enter) { by = 2; }
-    var out = 2;
-    if (t1.y <= leave) { out = 1; }
-    if (t1.x <= leave) { out = 0; }
-    return (enter < leave || (enter == leave && by < out)) && leave >= tin && enter <= tout;
+    let by = select(vec3<i32>(-1), place, t0 >= vec3<f32>(enter));
+    let out = select(vec3<i32>(CROSSING_AFTER), place, t1 <= vec3<f32>(leave));
+    let passed = max(by.x, max(by.y, by.z)) < min(out.x, min(out.y, out.z));
+    return (enter < leave || (enter == leave && passed)) && leave >= tin && enter <= tout;
 }
 fn $self.first_node(t0: vec3<f32>, tm: vec3<f32>) -> u32 {
     var child = 0u;
@@ -222,12 +222,12 @@ fn $self.first_node(t0: vec3<f32>, tm: vec3<f32>) -> u32 {
     }
     return child;
 }
-fn $self.next_node(child: u32, tm: vec3<f32>, t1: vec3<f32>) -> u32 {
+fn $self.next_node(child: u32, tm: vec3<f32>, t1: vec3<f32>, place: vec3<i32>) -> u32 {
     let bits = vec3<u32>(4u, 2u, 1u);
     let far = select(tm, t1, (vec3<u32>(child) & bits) != vec3<u32>(0u));
     var best = 0;
-    if (far.y < far[best]) { best = 1; }
-    if (far.z < far[best]) { best = 2; }
+    if (far.y < far.x || (far.y == far.x && place.y < place.x)) { best = 1; }
+    if (far.z < far[best] || (far.z == far[best] && place.z < place[best])) { best = 2; }
     if ((child & bits[best]) == 0u) { return child | bits[best]; }
     return 8u;
 }
@@ -243,6 +243,7 @@ fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     let t1 = w.t_out;
     let cell = w.cell;
     let sg = select(vec3<i32>(1), vec3<i32>(-1), d < vec3<f32>(0.0));
+    let place = crossing_places(d > vec3<f32>(0.0));
     let extent = max(hi.x - lo.x, max(hi.y - lo.y, hi.z - lo.z));
     var root = 1u;
     for (; root < 30u && (1 << root) < extent; root++) {}
@@ -278,7 +279,7 @@ $end
         }
         let level = root - u32(depth) - 1u;
         let hs = 1 << level;
-        f_next[depth] = $self.next_node(child, f_tm[depth], f_t1[depth]);
+        f_next[depth] = $self.next_node(child, f_tm[depth], f_t1[depth], place);
         var corner = f_near[depth];
         var c0 = f_t0[depth];
         var c1 = f_t1[depth];
@@ -296,7 +297,7 @@ $end
         let bhi = blo + vec3<i32>(hs);
         if (any(bhi <= lo) || any(blo >= hi)) { continue; }
         let holds = all(blo <= cell) && all(cell < bhi);
-        if (!(holds || $self.meets(c0, c1, t0, t1))) { continue; }
+        if (!(holds || $self.meets(c0, c1, place, t0, t1))) { continue; }
         var behind = false;
         for (var a = 0; a < 3; a++) {
             if (d[a] == 0.0) {
@@ -318,7 +319,8 @@ $end
             var th = m_enter;
             var across = -1;
             for (var a = 0; a < 3; a++) {
-                if (c0[a] >= m_enter && !(d[a] > 0.0 && c0[a] == tmin)) { across = a; }
+                let later = across < 0 || place[a] > place[across];
+                if (c0[a] >= m_enter && !(d[a] > 0.0 && c0[a] == tmin) && later) { across = a; }
             }
             var h: $type.query;
             h.t = th; h.cx = blo.x; h.cy = blo.y; h.cz = blo.z; h.material = mat;
