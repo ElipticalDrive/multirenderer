@@ -81,6 +81,9 @@ $end
 
 $with media_between_surfaces
 // Without transparency nothing is seen behind the first surface: no media lie between.
+$holds view.media
+// Nor then does it matter whether there are any.
+$end
 $end
 
 $holds share.colour

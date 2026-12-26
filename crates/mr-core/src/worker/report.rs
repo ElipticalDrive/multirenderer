@@ -268,7 +268,8 @@ fn names_in(m: &mut In) -> io::Result<Vec<&'static str>> {
 fn knob_out(m: Out, k: &KnobDecl) -> Out {
     let m = count(option(m.str(k.name), &k.default, |m, v| m.f64(*v)).str(k.doc), k.modes, |m, mode| m.f64(mode.value).str(mode.name));
     let m = option(m, &k.range, |m, (lo, hi)| m.f64(*lo).f64(*hi));
-    m.f64(k.step).u32(u32::from(k.spacing == Spacing::Logarithmic))
+    let m = m.f64(k.step).u32(u32::from(k.spacing == Spacing::Logarithmic));
+    option(m, &k.only_with, |m, f| m.str(f))
 }
 
 /// The declaration of a knob reported ([`knob_out`]).
@@ -286,7 +287,8 @@ fn knob_in(m: &mut In) -> io::Result<KnobDecl> {
     let range = optional(m, |m| Ok((m.f64()?, m.f64()?)))?;
     let step = m.f64()?;
     let spacing = if m.u32()? == 1 { Spacing::Logarithmic } else { Spacing::Linear };
-    Ok(KnobDecl { name, default, doc, modes, range, step, spacing })
+    let only_with = optional(m, In::name)?;
+    Ok(KnobDecl { name, default, doc, modes, range, step, spacing, only_with })
 }
 
 /// The declaration `d` reported.
@@ -431,6 +433,7 @@ mod tests {
             range: Some((1.0, 2.0)),
             step: 0.25,
             spacing: Spacing::Logarithmic,
+            only_with: Some("a feature"),
         };
         let types = |make: crate::MakeNodeType| Library::new(vec![], vec![("numbers", make)], vec![]);
         let c = Component {

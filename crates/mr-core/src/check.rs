@@ -164,8 +164,8 @@ pub struct Score {
     /// the component states ([`crate::Loss`], [`crate::guard::beyond_loss`]).
     pub extreme: Option<f64>,
     /// Of the first of its check's scores leaving out a feature, or setting a knob, where its
-    /// component gave the same otherwise: that it ignores it, or that no input showed it; of the
-    /// first of all, each knob no code read ([`shows`]).
+    /// component gave the same otherwise: that it ignores it, or that no input showed it; where it
+    /// states so and did not, that; of the first of all, each knob no code read ([`shows`]).
     pub shows: Vec<shows::Shows>,
     /// Its ideal-ness, or why none was made there ([`Unscored`]).
     pub outcome: Result<Ideal, Unscored>,
@@ -2700,7 +2700,7 @@ fn check_untallied(lib: &Library, name: &str, sampling: &Sampling) -> Vec<Score>
     for (place, policy) in places.iter().flat_map(|p| policies(lib, &c, Some(p.api)).into_iter().map(move |q| (p.clone(), q))) {
         if trusted.iter().any(|(n, ok)| *n == policy.reference && *ok) {
             let r = decl(lib, policy.reference).expect("listed");
-            for set in ends(&c, &r) {
+            for set in ends(lib, &c, &r) {
                 work.push(Err((lacking_left_out(&c, &set, place.api), place.clone(), policy.clone(), None)));
             }
         }
@@ -2780,7 +2780,9 @@ fn check_untallied(lib: &Library, name: &str, sampling: &Sampling) -> Vec<Score>
     let work: Vec<_> = work.into_iter().enumerate().collect();
     scores.extend(each_at_once(&work, scored).into_iter().flatten());
     let follows = |reference: &str, k: &'static str, name: &'static str| decl(lib, reference).is_some_and(|r| !followed(&c, &r, &[(k, Mode { value: 0.0, name })]).is_empty());
-    shows::tell(&mut scores, &c, follows);
+    let native = |api: &str| lib.apis().iter().any(|(n, d)| *n == api && d.facts.native);
+    let unmoved: Vec<(&str, Vec<&str>)> = places.iter().map(|p| (p.shown.as_str(), c.unmoved(p.api, native(p.api)))).collect();
+    shows::tell(&mut scores, &c, follows, |placement, name| unmoved.iter().any(|(p, names)| *p == placement && names.contains(&name)));
     if scores.is_empty() {
         scores.push(unscored("-", format!("component `{name}`: no reference was set to judge it at any of its placements")));
     }
@@ -2820,18 +2822,30 @@ pub fn mode_sets(lib: &Library, c: &Component) -> Vec<Vec<(&'static str, Mode)>>
             sets.push(set);
         }
     }
+    for f in &leavable(c) {
+        sets.push(base.iter().copied().chain(hiding(lib, c, f).into_iter().chain([*f]).map(|f| (f, WITHOUT))).collect());
+    }
+    sets
+}
+
+/// The features a check of `c` can leave out: each a port of it exists only with, and each it reads
+/// of an input stating it.
+fn leavable(c: &Component) -> Vec<&'static str> {
     let mut features: Vec<&'static str> = c.inputs.iter().chain(&c.outputs).flat_map(crate::Port::features).map(|f| f.name).collect();
     let said = |p: &crate::Port| p.parts.as_ref().map_or(&[][..], |t| t.stated).iter().copied().filter(|s| p.reads.iter().any(|(r, _)| r == s)).collect::<Vec<_>>();
     features.extend(c.inputs.iter().flat_map(said));
     features.sort();
     features.dedup();
+    features
+}
+
+/// The features of `c` hiding its feature or knob `name`, as its node type states
+/// ([`crate::NodeType::hides`]).
+fn hiding(lib: &Library, c: &Component, name: &str) -> Vec<&'static str> {
     let made = lib.made();
     let hides = made.type_at(c).map_or(&[][..], |t| &made.types[t].1.hides);
-    for f in &features {
-        let hiding = hides.iter().filter(|(over, under)| under.contains(f) && features.contains(over)).map(|(over, _)| *over);
-        sets.push(base.iter().copied().chain(hiding.chain([*f]).map(|f| (f, WITHOUT))).collect());
-    }
-    sets
+    let over: Vec<&'static str> = hides.iter().filter(|(_, under)| under.contains(&name)).map(|(over, _)| *over).collect();
+    if over.is_empty() { over } else { leavable(c).into_iter().filter(|f| over.contains(f)).collect() }
 }
 
 /// Whether `modes` leave out feature `f` of `c` (a mode naming no knob of `c`).
@@ -2912,8 +2926,8 @@ fn at_value(c: &Component, modes: &[(&'static str, Mode)]) -> Option<f64> {
 /// The settings of the knobs of numbers `c` declares (without modes, no corner case, none its
 /// reference `r` declares with modes): each end of its range that is not its default, one knob
 /// at a time, every other knob at its default (a knob with modes at the mode of its default
-/// value, else its first) and no feature left out.
-fn ends(c: &Component, r: &Component) -> Vec<Vec<(&'static str, Mode)>> {
+/// value, else its first) and no feature left out but those hiding the knob ([`hiding`]).
+fn ends(lib: &Library, c: &Component, r: &Component) -> Vec<Vec<(&'static str, Mode)>> {
     let case = |k: &crate::KnobDecl| c.cases.covers.iter().any(|d| d.knob == k.name);
     let base = defaults(c);
     let numbers = |k: &&crate::KnobDecl| k.modes.is_empty() && !case(k) && !r.knobs.iter().any(|d| d.name == k.name && !d.modes.is_empty());
@@ -2921,7 +2935,8 @@ fn ends(c: &Component, r: &Component) -> Vec<Vec<(&'static str, Mode)>> {
     for k in c.knobs.iter().filter(numbers) {
         let Some((lo, hi)) = k.range else { continue };
         for (value, name) in [lo, hi].into_iter().zip(ENDS).filter(|(v, _)| *v != k.default_value()) {
-            sets.push(base.iter().copied().chain([(k.name, Mode { value, name })]).collect());
+            let hiding = hiding(lib, c, k.name).into_iter().map(|f| (f, WITHOUT));
+            sets.push(base.iter().copied().chain(hiding).chain([(k.name, Mode { value, name })]).collect());
         }
     }
     sets
@@ -3791,7 +3806,8 @@ mod tests {
         const MODES: &[Mode] = &[Mode { value: 0.0, name: "off" }, Mode { value: 1.0, name: "on" }];
         let knob = |name, range| crate::KnobDecl { name, default: Some(1.0), range, ..Default::default() };
         let with = |knobs: Vec<crate::KnobDecl>| Component { knobs, ..Component::new("", crate::node_maker(|_| unreachable!())) };
-        let of = |c: &Component, r: &Component| ends(c, r).into_iter().map(|s| (s.last().map(|(k, m)| (*k, m.name, m.value)).unwrap(), at_value(c, &s))).collect::<Vec<_>>();
+        let lib = Library::new(vec![], vec![], vec![]);
+        let of = |c: &Component, r: &Component| ends(&lib, c, r).into_iter().map(|s| (s.last().map(|(k, m)| (*k, m.name, m.value)).unwrap(), at_value(c, &s))).collect::<Vec<_>>();
         let (none, alone) = (with(vec![]), with(vec![knob("reach", Some((0.0, 4.0)))]));
         let both = [(("reach", "lowest", 0.0), Some(0.0)), (("reach", "highest", 4.0), Some(4.0))];
         assert_eq!(of(&alone, &none), both);
@@ -3801,7 +3817,7 @@ mod tests {
         assert_eq!(of(&with(vec![knob("reach", None)]), &none), []);
         let two = with(vec![crate::KnobDecl { modes: MODES, ..knob("way", None) }, knob("reach", Some((0.0, 4.0))), knob("size", Some((0.0, 2.0)))]);
         assert_eq!(of(&two, &none).len(), 4);
-        assert!(ends(&two, &none).iter().all(|s| s.len() == 2 && s[0].0 == "way"), "one knob at a time beside the modes");
+        assert!(ends(&lib, &two, &none).iter().all(|s| s.len() == 2 && s[0].0 == "way"), "one knob at a time beside the modes");
     }
 
     /// A score of `equal` of 100 elements equal, the others differing by `steps` steps each

@@ -201,7 +201,7 @@ impl<'s> Node<'s> {
 /// value of the run before, as `input: that other`
 /// ([`NodeType::before`](crate::NodeType::before)), `of` per output the inputs its data comes
 /// from, as `output: [inputs]` ([`NodeType::of`](field@crate::NodeType::of)),
-/// `hides` each feature hiding others, as `FEATURE: [those it hides]`
+/// `hides` each feature hiding others or knobs, as `FEATURE: [those it hides]`
 /// ([`NodeType::hides`](field@crate::NodeType::hides)),
 /// `checked_by` the node types checking a source's
 /// contract ([`CheckedBy`](crate::CheckedBy)), each as `(what it takes) -> (what it gives)`,

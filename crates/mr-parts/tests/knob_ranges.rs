@@ -228,7 +228,9 @@ fn a_knob_no_code_reads_is_told_and_one_of_cost_alone_is_not() {
         let judged = mr_core::guard::Records::default().judge(&lib, &scores);
         assert!(scores.iter().all(|s| s.outcome.is_ok()), "{scores:#?}");
         assert!(passes.is_none() || scores.iter().any(|s| s.modes.contains(&("passes", "highest"))), "{scores:#?}");
-        let said = mr_core::guard::declared(&judged);
+        // (One ignoring the knob is off its reference at the ends too: scores that fail.)
+        let unshown = mr_core::guard::failures(&judged).into_iter().filter(|f| f.starts_with(mr_core::guard::NOT_SHOWN));
+        let said: Vec<String> = unshown.chain(mr_core::guard::declared(&judged)).collect();
         println!("{said:#?}");
         said
     };

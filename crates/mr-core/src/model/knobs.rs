@@ -34,6 +34,10 @@ pub struct KnobDecl {
     /// needing 0 as well as orders of magnitude is better stated in stops (a logarithm already,
     /// spaced evenly).
     pub spacing: Spacing,
+    /// The feature it counts only with, by name, if any (the surfaces a ray goes on through, only
+    /// with transparency): it changes nothing where a node is made without it, so nothing in an API
+    /// whose code lacks the feature ([`Component::unmoved`]).
+    pub only_with: Option<&'static str>,
 }
 
 /// The whole number of steps of size `step` a value on its steps is (a knob's value as code
@@ -79,7 +83,7 @@ impl Spacing {
 impl KnobDecl {
     /// A knob stating nothing: no name, no default, no doc, no modes, no range, no step, linear.
     pub const NONE: KnobDecl =
-        KnobDecl { name: "", default: None, doc: "", modes: &[], range: None, step: 0.0, spacing: Spacing::Linear };
+        KnobDecl { name: "", default: None, doc: "", modes: &[], range: None, step: 0.0, spacing: Spacing::Linear, only_with: None };
 
     /// The value it has when the structure does not set it: the default stated, else 0.
     pub const fn default_value(&self) -> f64 {

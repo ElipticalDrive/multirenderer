@@ -37,7 +37,7 @@ mr_core::node_type! {
     may_take { stretch: medium_stretch::Value, pictures: pictures::Value, transmission: transmission::Value }
     gives { colour: field::Value<Rgb> }
     of { colour: [view] }
-    hides { MEDIA_BETWEEN_SURFACES: [TRANSPARENCY, TEXTURES, FRACTIONAL_COORDINATES] }
+    hides { MEDIA_BETWEEN_SURFACES: [TRANSPARENCY, TEXTURES, FRACTIONAL_COORDINATES, CELLS] }
     cases { camera::EDGE }
     form: &[MetaField::IS_COMPARED],
 }
@@ -106,18 +106,20 @@ impl ElementPart for Mediated {
     const NONE: () = ();
 }
 
-/// The knob `cells` of a component of this type ([`Follows`]); its technique and its reference have
-/// it alike, each stating its default.
+/// The knob `cells` of a component of this type ([`Follows`]), its default left to each.
+const CELLS: mr_core::KnobDecl = mr_core::KnobDecl {
+    name: "cells",
+    doc: "the most cells met along one ray, 1 or more (whole); behind the last of them no medium is seen",
+    range: Some((1.0, 1024.0)),
+    step: 1.0,
+    spacing: mr_core::Spacing::Logarithmic,
+    only_with: Some(TRANSPARENCY.name),
+    ..mr_core::KnobDecl::NONE
+};
+
+/// [`CELLS`] of a component stating its default; its technique and its reference have it alike.
 pub(crate) fn cells_knob(default: f64) -> mr_core::KnobDecl {
-    mr_core::KnobDecl {
-        name: "cells",
-        default: Some(default),
-        doc: "the most cells met along one ray, 1 or more (whole); behind the last of them no medium is seen",
-        range: Some((1.0, 1024.0)),
-        step: 1.0,
-        spacing: mr_core::Spacing::Logarithmic,
-        ..Default::default()
-    }
+    mr_core::KnobDecl { default: Some(default), ..CELLS }
 }
 
 /// How a node follows a ray through the cells letting light through: up to `cells` of them, as

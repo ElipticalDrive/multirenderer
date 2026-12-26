@@ -125,7 +125,8 @@
   its default, the reference fed the same value where it declares the knob under the same name (one
   the technique alone has says how it works, so its reference stays as it is). Knobs are varied one
   at a time from the defaults, a knob's modes alike (each mode alone, every other knob at its
-  default) and a feature left out alone, never as a product: a component gains at most two settings
+  default) and a feature left out alone (one that others hide, as its node type states, beside
+  those, and a knob so hidden too), never as a product: a component gains at most two settings
   per such knob, one per other mode, one per feature. **◇** Each end is judged against the loss the
   component states alone (exact where it states none; no wrong element where it states rounding, a
   difference beyond its bound said and failing nothing; any score where it is lossy by design), its
@@ -143,6 +144,11 @@
   was compared with everywhere is refused, since the technique did nothing there (apart from the
   settings above, and from a reference checked against itself, whose type's ideal may be its input),
   and so is a declared feature that no input reads, since it could never be on.
+- **◇** A declared feature that no input of the check shows, the component and its reference giving
+  the same with it and without, fails the check, and so does a knob both have. Where a feature
+  changes nothing in an API, the component's code there states it: all it chooses by the feature is
+  empty. A knob that counts only with a feature says so in its declaration, and changes nothing
+  where the code lacks the feature. A statement the check finds false fails it too.
 - **◇** A part of an output that the component's code tests is withheld alone, together with the
   parts of that output that need it (asking one asks them again), from every way the check runs;
   everything that remains (of the node, its reference and what feeds them) must equal bit for bit

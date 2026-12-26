@@ -719,7 +719,7 @@ fn scores(record: bool, names: &[String]) -> Result<(), String> {
     let judged: Vec<mr_core::guard::Judged> = judged.iter().filter(failed).cloned().collect();
     match mr_core::guard::failures(&judged) {
         f if f.is_empty() => Ok(()),
-        f => Err(format!("{} scores failed, gone or comparing less than recorded", f.len())),
+        f => Err(format!("{} scores failed, gone or comparing less than recorded, or features and knobs not shown", f.len())),
     }
 }
 

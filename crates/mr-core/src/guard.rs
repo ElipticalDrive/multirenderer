@@ -175,9 +175,10 @@ pub struct Judged {
     /// ([`Score::otherwise`]): said with the verdict and told as a worse score is
     /// ([`tell_worse`]), never failing it.
     pub otherwise: Option<String>,
-    /// That its component ignores a feature or knob it declares, that the inputs of its check show
-    /// nothing of it, or that no code reads the knob ([`Score::shows`](field@Score::shows)): said
-    /// with the verdict and told as a worse score is, never failing it.
+    /// That its component ignores a feature or knob it declares, or that no code reads the knob
+    /// ([`Score::shows`](field@Score::shows)): said with the verdict and told as a worse score is,
+    /// never failing it. That the inputs of its check show nothing of it, or that it is stated to
+    /// change nothing and does: said so too, a failure of the check ([`failures`]).
     pub shows: Vec<Told>,
     /// What else is said with the verdict, no key of its own: the corner cases left untested
     /// ([`Score::untested`]), the inputs not fed inside a region
@@ -905,10 +906,18 @@ pub fn unrecordable(judged: &[Judged]) -> Vec<String> {
 }
 
 /// The failures among scores judged: each failed, gone or comparing less than
-/// recorded, shown.
+/// recorded, shown; then each feature or knob a component declares that the inputs of its check do
+/// not show, or that changes what it gives though it states otherwise.
 pub fn failures(judged: &[Judged]) -> Vec<String> {
     let failing = |v: &Verdict| matches!(v, Verdict::Lost(_) | Verdict::Failed(_) | Verdict::Gone);
-    judged.iter().filter(|j| failing(&j.verdict)).map(ToString::to_string).collect()
+    let scores = judged.iter().filter(|j| failing(&j.verdict)).map(ToString::to_string);
+    scores.chain(told(judged, Shown::NotShown, NOT_SHOWN)).chain(told(judged, Shown::Misstated, MISSTATED)).collect()
+}
+
+/// What `judged` tell of features and knobs that is `shown`, a line each, led by `lead`.
+fn told(judged: &[Judged], shown: Shown, lead: &str) -> impl Iterator<Item = String> {
+    let all = judged.iter().flat_map(|j| j.shows.iter().map(move |t| (t, &j.key)));
+    all.filter(move |(t, _)| t.shown == shown).map(move |(t, key)| format!("{lead}{key}: {}", t.said))
 }
 
 /// What leads each worse score's line of [`tell_worse`] (`scripts/check.py` gathers them by it).
@@ -924,8 +933,11 @@ pub const UNREAD: &str = "declared and never read: ";
 /// What leads its line of each feature or knob a component declares and ignores.
 pub const IGNORED: &str = "declared and ignored: ";
 
-/// What leads its line of each feature or knob the inputs of a component's check do not show.
+/// What leads its failure of each feature or knob the inputs of a component's check do not show.
 pub const NOT_SHOWN: &str = "declared and not shown: ";
+
+/// What leads its failure of each feature or knob a component states changes nothing, and does.
+pub const MISSTATED: &str = "stated to change nothing, and does: ";
 
 /// The worse among scores judged, a line each: the key, what is worse, the score recorded and
 /// the one now. They fail nothing.
@@ -939,16 +951,14 @@ pub fn otherwise(judged: &[Judged]) -> Vec<String> {
     judged.iter().filter(|j| j.otherwise.is_some()).map(|j| format!("{OTHERWISE}{j}")).collect()
 }
 
-/// The knobs no code reads, the features and knobs ignored, then those not shown, among scores
-/// judged, a line each. They fail nothing.
+/// The knobs no code reads, then the features and knobs ignored, among scores judged, a line each.
+/// They fail nothing.
 pub fn declared(judged: &[Judged]) -> Vec<String> {
-    let all = || judged.iter().flat_map(|j| j.shows.iter().map(move |t| (t, &j.key)));
-    let of = |shown: Shown, lead: &'static str| all().filter(move |(t, _)| t.shown == shown).map(move |(t, key)| format!("{lead}{key}: {}", t.said));
-    of(Shown::Unread, UNREAD).chain(of(Shown::Ignored, IGNORED)).chain(of(Shown::NotShown, NOT_SHOWN)).collect()
+    told(judged, Shown::Unread, UNREAD).chain(told(judged, Shown::Ignored, IGNORED)).collect()
 }
 
 /// Says the worse among scores judged ([`worse`]), those of a corner case answered otherwise
-/// than stated ([`otherwise`]) and the features and knobs unread, ignored or not shown
+/// than stated ([`otherwise`]) and the features and knobs unread or ignored
 /// ([`declared`]) out of the test that judged them: written to the standard output itself, which the
 /// test harness does not capture as it does what `println!` says, so it is seen though the test
 /// passes.

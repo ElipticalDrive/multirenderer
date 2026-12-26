@@ -429,6 +429,50 @@ impl Component {
         out
     }
 
+    /// The features and knobs it states change nothing of what its code for API `api` gives
+    /// (`native`: an API of the host's own code), by name, read from that code and its
+    /// declaration. A feature the code chooses by where it does nothing, neither with it nor
+    /// without: every block chosen by it (`$with FEATURE`, `$holds PORT.PART` of a part read only
+    /// with it, or of one that is what an input node states) holds no code, a comment at most
+    /// saying why; of a native API, whose text names the function alone and not what it is
+    /// given, only one no input exists with. And a knob counting only with a feature
+    /// ([`KnobDecl::only_with`](field@crate::KnobDecl::only_with)) the code lacks.
+    pub fn unmoved(&self, api: &str, native: bool) -> Vec<&'static str> {
+        let Some(text) = self.code(api) else { return vec![] };
+        let chooses = |line: &str| -> Vec<&'static str> {
+            if let Some(f) = line.strip_prefix("$with ") {
+                return self.inputs.iter().chain(&self.outputs).flat_map(Port::features).map(|g| g.name).filter(|g| *g == f.trim()).collect();
+            }
+            let Some((p, part)) = line.strip_prefix("$holds ").and_then(|c| c.trim().split_once('.')) else { return vec![] };
+            let Some(p) = self.inputs.iter().chain(&self.outputs).find(|q| q.name == p) else { return vec![] };
+            let stated = p.parts.as_ref().map_or(&[][..], |t| t.stated).iter().copied().filter(|s| *s == part);
+            stated.chain(p.reads.iter().filter(|(r, _)| *r == part).filter_map(|(_, f)| f.map(|f| f.name))).collect()
+        };
+        // The features each open block is chosen by, and those choosing any block, whether one
+        // of those holds code.
+        let mut open: Vec<Vec<&'static str>> = vec![];
+        let mut found: Vec<(&'static str, bool)> = vec![];
+        for line in text.lines().map(str::trim) {
+            if ["$if ", "$with ", "$holds ", "$each "].iter().any(|c| line.starts_with(c)) {
+                let by = chooses(line);
+                for f in &by {
+                    if !found.iter().any(|(g, _)| g == f) {
+                        found.push((*f, false));
+                    }
+                }
+                open.push(by);
+            } else if line == "$end" {
+                open.pop();
+            } else if !(line.is_empty() || line == "$else" || line.starts_with("//")) {
+                found.iter_mut().filter(|(f, _)| open.iter().flatten().any(|g| g == f)).for_each(|(_, code)| *code = true);
+            }
+        }
+        let given = |f: &str| native && self.inputs.iter().flat_map(Port::exists_with).any(|g| g.name == f);
+        let lacks = self.lacks(api);
+        let knobs = self.knobs.iter().filter(|k| k.only_with.is_some_and(|f| lacks.contains(&f))).map(|k| k.name);
+        found.into_iter().filter(|(f, code)| !code && !given(f)).map(|(f, _)| f).chain(knobs).collect()
+    }
+
     /// Whether function `f` can run in API `api` (`native`: an API of the host's own code): it
     /// lists the API and, unless native, the component gives code text for it. The compiler
     /// refuses a function running anywhere else; a called function runs where its node is put,
@@ -472,6 +516,27 @@ mod tests {
         assert_eq!(loss.rounding_on("other", &[]), 6);
         assert_eq!((loss.bound_on("cpu"), loss.bound_on("gpu"), loss.bound_on("other")), (Some(6), Some(3), None));
         assert_eq!((Loss::None.stated_at("cpu", &[]), Loss::Design.stated_at("cpu", &[])), (None, None));
+    }
+
+    /// What its code states changes nothing: a feature all it chooses by is empty but for comments,
+    /// in no other choice's code either; natively none an input exists with; and a knob counting
+    /// only with a feature the code lacks.
+    #[test]
+    fn what_changes_nothing_is_read_from_the_code() {
+        let port = |name: &'static str| Port::of::<u32>(name).only_with(Feature { name, doc: "", concerns: &[] });
+        let knob = KnobDecl { name: "k", only_with: Some("a"), ..KnobDecl::NONE };
+        let of = |text: &'static str, native| {
+            let c = Component { inputs: vec![port("a")], outputs: vec![port("b")], knobs: vec![knob], code: vec![("x", text)], ..Component::new("", maker()) };
+            assert!(c.unmoved("y", native).is_empty());
+            c.unmoved("x", native)
+        };
+        assert_eq!(of("$with a\n  // Why.\n$else\n\n$end\ncode", false), ["a"]);
+        assert_eq!(of("$with a\n$end\n$with b\n$end\ncode", true), ["b"]);
+        assert_eq!(of("$with a\n$end\n$with a\ncode\n$end", false), Vec::<&str>::new());
+        assert_eq!(of("$with a\n$else\ncode\n$end", false), Vec::<&str>::new());
+        assert_eq!(of("$with a\n$with b\n$end\ncode\n$end", false), ["b"]);
+        assert_eq!(of("$with a\n$with b\ncode\n$end\n$end", false), Vec::<&str>::new());
+        assert_eq!(of("code", false), ["k"]);
     }
 
     /// A statement of what the component has not, of a knob's default, or made twice is refused.

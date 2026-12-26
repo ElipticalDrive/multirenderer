@@ -2065,7 +2065,7 @@ impl DynNode for Small {
 
 /// A component declaring a feature and giving the same without it, where its reference does not,
 /// is told by its check: the component, the feature and the inputs, out of the test and failing
-/// nothing. One whose reference gives the same too is told otherwise: its inputs do not show the
+/// nothing. One whose reference gives the same too fails it: its inputs do not show the
 /// feature. One heeding the feature is told nothing of it.
 #[test]
 fn a_feature_declared_and_ignored_is_told_and_one_no_input_shows_apart() {
@@ -2090,13 +2090,7 @@ fn a_feature_declared_and_ignored_is_told_and_one_no_input_shows_apart() {
             }
         })
     };
-    let sampling = mr_core::check::Sampling { seeds: vec![1], frames: 2, ways: 4 };
-    let told = |lib: &Library| {
-        let scores = mr_core::check::check(lib, "planted_shade", &sampling);
-        let judged = mr_core::guard::Records::default().judge(lib, &scores);
-        assert!(mr_core::guard::failures(&judged).is_empty(), "{judged:#?}");
-        mr_core::guard::declared(&judged).into_iter().filter(|l| l.contains(&format!("`{FEATURE}`"))).collect::<Vec<_>>()
-    };
+    let told = |lib: &Library| told_of(lib, "planted_shade", 2, &[FEATURE]);
     let ignoring: Making = |_, without, _| without;
     let small: Making = |with, without, of| Box::new(Small { with, without, output: of.outputs[0].clone() });
     let heeding: Making = |with, _, _| with;
@@ -2123,9 +2117,57 @@ fn a_feature_declared_and_ignored_is_told_and_one_no_input_shows_apart() {
     }
 }
 
-/// A feature another one hides, as its node type states, is shown by the check leaving that one
-/// out: with the statement taken from the type, no input shows it. Its sets of modes are as many
-/// either way.
+/// What the check of component `name`, `frames` frames of one seed, tells of the features and knobs
+/// `of`, failing or not; that it fails for nothing but a feature or knob.
+fn told_of(lib: &Library, name: &str, frames: usize, of: &[&str]) -> Vec<String> {
+    let scores = mr_core::check::check(lib, name, &mr_core::check::Sampling { seeds: vec![1], frames, ways: 4 });
+    let judged = mr_core::guard::Records::default().judge(lib, &scores);
+    let failed = mr_core::guard::failures(&judged);
+    assert!(failed.iter().all(|f| [mr_core::guard::NOT_SHOWN, mr_core::guard::MISSTATED].iter().any(|l| f.starts_with(l))), "{failed:#?}");
+    failed.into_iter().chain(mr_core::guard::declared(&judged)).filter(|l| of.iter().any(|f| l.contains(&format!("`{f}`")))).collect()
+}
+
+/// A feature no input can show, since it changes nothing, is stated so by the code of each API:
+/// what it chooses by the feature is empty. With code there instead the check fails, at that API
+/// alone; and so it does where the statement is false.
+#[test]
+fn a_feature_changing_nothing_is_stated_by_the_code_alone() {
+    const EMPTY: &str = "$with extent\n$end\n";
+    let lib = mr_parts::library();
+    let fog = lib.component("fog").unwrap();
+    let planted = |code: Vec<(&'static str, &'static str)>, new: Option<mr_core::MakeNode>| {
+        let c = Component { code, new: new.unwrap_or(fog.new.clone()), known: mr_core::known_maker(Vec::new), ..fog.clone() };
+        let mut lib = lib.clone();
+        lib.components_mut().push(("planted_fog", mr_core::component_maker(move || c.clone())));
+        let said = told_of(&lib, "planted_fog", 2, &["extent"]);
+        println!("{said:#?}");
+        said
+    };
+    assert!(fog.code.iter().all(|(_, text)| text.matches(EMPTY).count() == 1), "{:?}", fog.code);
+    assert_eq!(planted(fog.code.clone(), None), Vec::<String>::new());
+    // The same code whichever way it is chosen, or a line that does nothing: no statement.
+    let chosen = |api: &str, text: &str| match api {
+        "scalar" => format!("$with extent\n{0}\n$else\n{0}\n$end\n", text.replace(EMPTY, "")),
+        _ => text.replace(EMPTY, "$with extent\n    let planted = 0u;\n$end\n"),
+    };
+    let usual = mr_core::check::check(&lib, "fog", &mr_core::check::Sampling { seeds: vec![1], frames: 2, ways: 4 });
+    let reached = |api: &str| usual.iter().any(|s| s.placement.starts_with(&format!("{api} on ")) && s.outcome.is_ok());
+    for (at, (api, _)) in fog.code.iter().enumerate() {
+        let mut code = fog.code.clone();
+        code[at].1 = chosen(api, code[at].1).leak();
+        let said = planted(code, None);
+        assert!(said.len() == usize::from(reached(api)) && said.iter().all(|l| l.starts_with(mr_core::guard::NOT_SHOWN) && l.contains(&format!("({api} on "))), "{said:#?}");
+    }
+    // Made without the feature, natively another component's node.
+    let (own, other) = (fog.new.clone(), lib.component("told_stretch").unwrap().new);
+    let changing = mr_core::node_maker(move |k| if k.with("extent") { own(k) } else { other(k) });
+    let said = planted(fog.code.clone(), Some(changing));
+    assert!(said.len() == 1 && said[0].starts_with(mr_core::guard::MISSTATED) && said[0].contains("(scalar on "), "{said:#?}");
+}
+
+/// A feature or knob a feature hides, as its node type states, is shown by the check leaving that
+/// one out: with the statement taken from the type, no input shows it. Its sets of modes are as
+/// many either way.
 #[test]
 fn a_feature_another_hides_is_shown_with_that_one_left_out() {
     let lib = mr_parts::library();
@@ -2140,17 +2182,12 @@ fn a_feature_another_hides_is_shown_with_that_one_left_out() {
         let stated = lib.types().iter().map(|(_, t)| t()).find(|t| t.is == is).unwrap();
         mr_core::NodeType { hides: vec![], ..stated }
     };
-    let sampling = mr_core::check::Sampling { seeds: vec![1], frames: 4, ways: 4 };
-    let told = |lib: &Library| {
-        let scores = mr_core::check::check(lib, "through_media", &sampling);
-        let judged = mr_core::guard::Records::default().judge(lib, &scores);
-        assert!(mr_core::guard::failures(&judged).is_empty(), "{judged:#?}");
-        mr_core::guard::declared(&judged).into_iter().filter(|l| l.contains("`transparency`")).collect::<Vec<_>>()
-    };
+    let told = |lib: &Library| told_of(lib, "through_media", 4, &["transparency", "cells"]);
     assert_eq!(told(&lib), Vec::<String>::new());
     let said = told(&unsaid);
     println!("{said:#?}");
-    assert!(!said.is_empty() && said.iter().all(|l| l.contains(mr_core::guard::NOT_SHOWN)), "{said:#?}");
+    assert!(said.iter().all(|l| l.starts_with(mr_core::guard::NOT_SHOWN)), "{said:#?}");
+    assert!(["`transparency`", "`cells`"].iter().all(|n| said.iter().any(|l| l.contains(n))), "{said:#?}");
     let sets = |lib: &Library| mr_core::check::mode_sets(lib, &c).len();
     assert_eq!(sets(&lib), sets(&unsaid));
 }

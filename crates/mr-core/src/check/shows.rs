@@ -3,8 +3,10 @@
 //! and whether its reference does. The runs are those a check makes anyway (its defaults, each
 //! feature left out alone or, one others hide, beside those, each other mode and each end of the
 //! range of one knob alone); each keeps a digest of what the two gave ([`Given`]), and runs fed alike
-//! are held against each other. So a component declaring a feature or knob and ignoring it is told, as
-//! is one whose inputs cannot show it: a measurement, never a failure.
+//! are held against each other. So a component declaring a feature or knob and ignoring it is told, a
+//! measurement, never a failure. One whose inputs cannot show it fails its check, since nothing was
+//! tried, unless the component states for the API that it changes nothing there
+//! ([`Component::unmoved`]); and so does one stating that of what does change what it gives.
 //!
 //! A knob its reference does not state changes how the outcome is reached, not what it should be,
 //! so that it changes nothing is no fault: it may change the cost alone (a tile's size). Told of
@@ -57,7 +59,8 @@ pub(super) fn digest(words: &[u32], held: crate::PartBits) -> u64 {
 }
 
 /// What a check shows of a feature or knob its component declares, where the component gives the
-/// same with it set otherwise, on every input of the check ([`Score::shows`](field@Score::shows)).
+/// same with it set otherwise, on every input of the check, or states so and does not
+/// ([`Score::shows`](field@Score::shows)).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shows {
     /// The feature or knob, by name.
@@ -71,13 +74,17 @@ pub struct Shows {
     pub inputs: Vec<(&'static str, Vec<String>)>,
 }
 
-/// What a check shows of a feature or knob changing nothing ([`Shows`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a check shows of a feature or knob ([`Shows`]); of what two runs show, the later of these
+/// stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Shown {
-    /// The component ignores it: its reference gives something else with it set otherwise.
-    Ignored,
     /// Nothing: the reference, heeding it too, gives the same as well.
     NotShown,
+    /// The component ignores it: its reference gives something else with it set otherwise.
+    Ignored,
+    /// The component gives something else with it set otherwise: told only where it states that
+    /// it does not ([`Component::unmoved`]).
+    Misstated,
     /// No code of the component read the knob, at any placement.
     Unread,
 }
@@ -92,15 +99,14 @@ impl Shows {
         match self.shown {
             Shown::Ignored => format!("`{component}` declares {kind} `{n}` and ignores it: it gives the same {same} on every input of its check{fed}, where `{reference}` does not"),
             Shown::NotShown => format!("the inputs of `{component}`'s check do not show {kind} `{n}`: `{reference}` gives the same {same} on every one, as it does{fed}"),
+            Shown::Misstated => format!("`{component}` states that {kind} `{n}` changes nothing there, and it does not give the same {same}{fed}"),
             Shown::Unread => format!("`{component}` declares {kind} `{n}` and no code of it reads it, on any input of its check{fed}"),
         }
     }
 
     /// What it and `other`, of the same feature or knob at another value, show together.
     fn and(mut self, other: Shows) -> Shows {
-        if other.shown == Shown::Ignored {
-            self.shown = Shown::Ignored;
-        }
+        self.shown = self.shown.max(other.shown);
         other.inputs.iter().for_each(|(i, by)| by.iter().for_each(|g| read_from(&mut self.inputs, i, g)));
         self
     }
@@ -119,8 +125,11 @@ fn read_from(inputs: &mut Vec<(&'static str, Vec<String>)>, input: &'static str,
 /// placement and reference, on the first of the scores setting it otherwise than the check's
 /// defaults do ([`super::mode_sets`], [`super::ends`]), those held against the scores differing in
 /// it alone; and on the first of all, each knob no code read ([`unread`]). `follows` (a reference,
-/// a knob and a mode or end by name): whether the reference is set alike.
-pub(super) fn tell(scores: &mut [Score], c: &Component, follows: impl Fn(&str, &'static str, &'static str) -> bool) {
+/// a knob and a mode or end by name): whether the reference is set alike. `unmoved` (a placement and
+/// a feature or knob): whether `c` states that it changes nothing there ([`Component::unmoved`]).
+pub(super) fn tell(
+    scores: &mut [Score], c: &Component, follows: impl Fn(&str, &'static str, &'static str) -> bool, unmoved: impl Fn(&str, &str) -> bool,
+) {
     let usual = defaults(c);
     let set = |s: &Score| -> Vec<(&'static str, &'static str)> { s.modes.iter().copied().filter(|e| !usual.iter().any(|(k, m)| (*k, m.name) == *e)).collect() };
     let beside = |s: &Score, name: &str| -> Vec<(&'static str, &'static str)> { s.modes.iter().copied().filter(|(k, _)| *k != name).collect() };
@@ -154,7 +163,12 @@ pub(super) fn tell(scores: &mut [Score], c: &Component, follows: impl Fn(&str, &
     let unread = unread(scores, c);
     for (i, name, heeded, shows) in told {
         if heeded && !unread.iter().any(|u| u.name == name) {
-            scores[i].shows.extend(shows);
+            let unmoved = unmoved(&scores[i].placement, name);
+            scores[i].shows.extend(shows.filter(|s| match s.shown {
+                Shown::NotShown => !unmoved,
+                Shown::Misstated => unmoved,
+                Shown::Ignored | Shown::Unread => true,
+            }));
         }
     }
     if let Some(first) = scores.first_mut() {
@@ -175,8 +189,8 @@ fn unread(scores: &[Score], c: &Component) -> Vec<Shows> {
 }
 
 /// What the scores `with` a feature and those `without` it show ([`Shows`]), or those with a knob
-/// (`knob`) at its default and those at another value; none where the component gives something
-/// else, where a score was not made, or where no two runs were fed alike.
+/// (`knob`) at its default and those at another value; none where a score was not made, or where
+/// no two runs were fed alike.
 fn shown(name: &'static str, knob: bool, with: &[&Score], without: &[&Score]) -> Option<Shows> {
     let mut shown = Shown::NotShown;
     let mut inputs: Vec<(&'static str, Vec<String>)> = vec![];
@@ -186,12 +200,11 @@ fn shown(name: &'static str, knob: bool, with: &[&Score], without: &[&Score]) ->
         for g in given(s)? {
             let Some(h) = without.iter().filter(|(made, _)| *made == s.made).flat_map(|(_, all)| all).find(|h| h.fed_as(&g)) else { continue };
             let (ours, theirs) = g.differs(h);
-            if ours {
-                return None;
-            }
-            if theirs {
-                shown = Shown::Ignored;
-            }
+            shown = shown.max(match (ours, theirs) {
+                (true, _) => Shown::Misstated,
+                (false, true) => Shown::Ignored,
+                (false, false) => Shown::NotShown,
+            });
             g.fed.iter().for_each(|f| read_from(&mut inputs, f.input, &f.giver));
         }
     }
