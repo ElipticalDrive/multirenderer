@@ -15,7 +15,7 @@
   they keep being supported as such.
 - The set of features is in effect constant: the whole set supported now keeps being supported (the
   list above, with animated non-voxel instances integrated with the world, lighting integrated with
-  meshes, and transparent meshes and voxels among them), and most likely no more will be added.
+  meshes, and transparent meshes and voxels among them).
 - Animation of meshes, lighting integrated with meshes, transparent meshes and transparent voxels
   (transparent: conducting some amount of light, not necessarily all), the emulation of refraction,
   and every other particular effect of light are each a feature (owner, 2026-11-30). So are bloom,
