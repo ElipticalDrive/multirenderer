@@ -57,11 +57,13 @@ do choose face_shade
 done edge primary.hits face_shade.hits
 
 say The shading reads the world's materials and lighting: connect the world input to the
-say shading's port "materials", and again to its port "sky".
+say shading's port "materials", and again to its ports "sky" and "lights".
 do connect world shade.materials
 do connect world shade.sky
+do connect world shade.lights
 done edge world face_shade.materials
 done edge world face_shade.sky
+done edge world face_shade.lights
 
 say And the view input to the shading's port "view".
 do connect data shade.view
