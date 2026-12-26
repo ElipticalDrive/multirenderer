@@ -1233,7 +1233,7 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
         ),
         (
             wired(&[("xb", "base"), ("xm", "blind"), ("xp", "pass")], &[("xb.out", "xm.x"), ("xm.out", "xp.x")], |_| {}),
-            &[(Why::TypeMismatch, "xm.out -> xp.x"), (Why::MissingInput, "xp")],
+            &[(Why::TypeMismatch, "xm.out -> xp.x")],
         ),
         (
             wired(&[("ya", "base"), ("yp", "pass")], &[("ya.out", "yp.x"), ("ya.out", "yp.x")], |_| {}),
@@ -1340,8 +1340,8 @@ fn a_producers_fault_is_refused_beside_another() {
     // placement, order, rounds, offers, an input unconnected, types mismatched: planted in a
     // node `u` of the producer reading `o.f`):
     // the producer's fault (on its node, on the edge into it, in what is planted), what names it
-    // and how many refusals there are in all (the lacking support, the fault, what follows it:
-    // the input a mismatched edge leaves unbound).
+    // and how many refusals there are in all (the lacking support and the fault, once per output
+    // lacking it and per place at fault).
     let faults: [(Plant, Why, &str, usize); 19] = [
         (|f| { f.o.knob("zz", 1); }, Why::Unknown, "o", 2),
         (|f| { f.o.read("view", f.v); }, Why::Twice, "v.value -> o.view", 2),
@@ -1359,7 +1359,7 @@ fn a_producers_fault_is_refused_beside_another() {
             let w = f.s.node("tied").named("w");
             w.read("f", base.out("out"));
             w.read("x", base.out("out"));
-        }, Why::TypeMismatch, "ub.out -> w.f", 3),
+        }, Why::TypeMismatch, "ub.out -> w.f", 2),
         (|f| {
             let u = looped(f);
             u.read("x", u.out("out")).iterated();

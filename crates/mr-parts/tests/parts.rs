@@ -2198,7 +2198,7 @@ fn an_input_of_another_type_is_refused_for_the_type() {
             sum.read("x", i);
             shows(s, &[("s", sum)]);
         }));
-        assert_eq!(e[0], (why, at), "{e:?}");
+        assert_eq!(e, [(why, at)]);
     }
 }
 

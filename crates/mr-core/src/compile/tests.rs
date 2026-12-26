@@ -706,7 +706,7 @@ fn invalid_structures_say_why_where() {
         let b = s.node("double").named("b");
         b.read("in", a.out("out"));
     });
-    assert_eq!(r[0], (Why::TypeMismatch, "a.out -> b.in"), "{r:?}");
+    assert_eq!(r, [(Why::TypeMismatch, "a.out -> b.in")]);
     assert_eq!(
         reasons(|s: &Structure| {
             s.node("double").named("b");

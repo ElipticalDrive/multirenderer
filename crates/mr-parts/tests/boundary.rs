@@ -179,7 +179,7 @@ fn unread_mismatched_and_shown_inputs() {
     assert!(p.set_input("unused", &InputElement::of(b, &[]), vec![]).is_err());
     let wrong = passed(b, 0, &[]);
     let errors = Program::compile(&wrong, &lib).err().expect("a mismatch compiled");
-    assert_eq!(errors[0], (Why::TypeMismatch, "i.value -> p.in"), "{errors:?}");
+    assert_eq!(errors, [(Why::TypeMismatch, "i.value -> p.in")]);
     let shown = |ty: &str| {
         built(|s| {
             s.output(s.input(ty).named("i")).named("o");

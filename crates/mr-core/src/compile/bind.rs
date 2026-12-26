@@ -137,7 +137,7 @@ fn bind_edge(
         let (carries, takes) = (out.category_name(), inp.category_name());
         let why = crate::split::whole_or_piece(out, inp).unwrap_or_default();
         errors.push(Invalid::new(Why::TypeMismatch, &at, format!("mismatched types: {} carries {carries}, {} takes {takes}{why}", structure.end_said(&edge.from), edge.to)));
-        edges.unsure.insert(to.0);
+        edges.refused.insert(to);
         return None;
     }
     let open = open_function(&m.nodes[from.0], from.1).is_some();
