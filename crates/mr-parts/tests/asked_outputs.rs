@@ -27,7 +27,12 @@
 //!
 //! Outputs no edge joins, each made by a part of its own: one not asked for, its part runs nothing,
 //! nor does what that part alone reads; a part reading the same source goes on at its pace, and the
-//! changes the source made meanwhile reach the part left out once it is asked for again, each once.
+//! changes the source made meanwhile reach the part left out once it is asked for again, each once;
+//! how many values arrived from the source goes on being counted by the part that reads it.
+//!
+//! What a part gives that nothing reads is not made, though the part runs for something else: of a
+//! producer, by a node or by one of a node's functions, and of the caller's part alike. Read again,
+//! it is made from then on, and the state made of it starts over.
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use std::time::Instant;
 
@@ -359,7 +364,10 @@ fn an_output_a_part_of_its_own_makes_costs_nothing_while_not_asked_for() {
     assert_eq!(p.asking().switches, 1);
     let left = count();
     assert!(left.iter().all(|&n| n > 0), "every part ran while asked for: {left:?}");
+    let arrived = |p: &Program| p.arrived().iter().find(|(node, _)| node == "both").expect("arriving").1;
+    let before = arrived(&p);
     let shown: Vec<u64> = (0..20).map(|_| frame(&mut p, "a")).collect();
+    assert_eq!(arrived(&p), before + 20, "counted by the part that reads them");
     let hidden = count();
     assert_eq!([b, alone, c].map(|k| hidden[k]), [b, alone, c].map(|k| left[k]), "left out, they run nothing: {left:?} -> {hidden:?}");
     assert_eq!([both, a].map(|k| hidden[k]), [both, a].map(|k| left[k] + 20), "asked for, each runs in every frame");
@@ -370,4 +378,162 @@ fn an_output_a_part_of_its_own_makes_costs_nothing_while_not_asked_for() {
     assert!(took >= hidden[both], "{took} of the {} steps made while it was left out", hidden[both]);
     let again = count();
     assert!([b, alone, c].iter().all(|&k| again[k] > hidden[k]), "{hidden:?} -> {again:?}");
+}
+
+/// Hands on the steps of its input, a function of its own per output, each counted from `at` on.
+struct Relay(Runs, usize);
+impl DynNode for Relay {
+    fn call(&mut self, f: usize, io: &mut Io) {
+        self.0[self.1 + f].fetch_add(1, Ordering::SeqCst);
+        io.put(f, Steps(io.input::<Steps>(0).0.clone()));
+    }
+}
+
+/// Gives every step it took since its state began, and hands on what else it reads.
+struct Total(Runs, usize, Vec<u32>);
+impl DynNode for Total {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        self.0[self.1].fetch_add(1, Ordering::SeqCst);
+        self.2.extend(&io.input::<Steps>(0).0);
+        io.put(0, self.2.clone());
+    }
+    fn words(&self) -> Vec<Vec<u32>> {
+        vec![self.2.clone()]
+    }
+}
+
+/// Hands on its input `in`, and reads `with`, which so is of its part.
+struct Beside;
+impl DynNode for Beside {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        io.put(0, io.input::<Vec<u32>>(0).clone());
+    }
+}
+
+/// [`counting`] with `relay` (one output), `relays` (two), `total` and `beside`.
+fn relaying(runs: &Runs) -> Library {
+    let mut lib = counting(runs);
+    let native: Vec<&'static str> = lib.apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect();
+    let function = move |name, reads: usize, port| FnDecl {
+        reads: (0..reads).map(|input| Read::Input { input, how: Access::AtAny }).collect(),
+        writes: vec![Write::Output { port, how: Out::One }],
+        apis: native.clone(),
+        ..FnDecl::new(name, Domain::Once)
+    };
+    let at = || vec![KnobDecl { name: "at", ..Default::default() }];
+    for (name, outputs) in [("relay", &["out"][..]), ("relays", &["out", "more"])] {
+        let (runs, function) = (runs.clone(), function.clone());
+        lib.components_mut().push((name, mr_core::component_maker(move || {
+            let runs = runs.clone();
+            Component {
+                inputs: vec![steps("in")],
+                outputs: outputs.iter().map(|o| steps(o)).collect(),
+                functions: (0..outputs.len()).map(|k| function(outputs[k], 1, k)).collect(),
+                knobs: at(),
+                ..Component::new("A planted node.", mr_core::node_maker(move |k| Box::new(Relay(runs.clone(), k.get("at") as usize))))
+            }
+        })));
+    }
+    let (runs, once) = (runs.clone(), function.clone());
+    lib.components_mut().push(("total", mr_core::component_maker(move || {
+        let (runs, mut run) = (runs.clone(), once("run", 1, 0));
+        run.reads.push(Read::State);
+        run.writes.push(Write::State);
+        Component {
+            inputs: vec![steps("in").asynchronous()],
+            outputs: vec![taken("out")],
+            functions: vec![run],
+            knobs: at(),
+            ..Component::new("A planted node.", mr_core::node_maker(move |k| Box::new(Total(runs.clone(), k.get("at") as usize, vec![]))))
+        }
+    })));
+    lib.components_mut().push(("beside", mr_core::component_maker(move || Component {
+        inputs: vec![taken("in").asynchronous(), steps("with")],
+        outputs: vec![taken("out")],
+        functions: vec![function("run", 2, 0)],
+        ..Component::new("A planted node.", mr_core::node_maker(|_| Box::new(Beside)))
+    })));
+    lib
+}
+
+/// `made` gives its steps on twice, by two nodes or by two functions of one (`one_node`), each read
+/// asynchronously: the first shown as `a`, the second totalled by a part of its own and shown as
+/// `b`. What gives them is a producer, or (`callers`) the caller's part, which shows `b` too.
+fn given_twice(one_node: bool, callers: bool) -> BuiltStructure {
+    built(|s| {
+        let node = |component: &'static str, name: &'static str, at: usize| s.node(component).named(name).knob("at", at as i32);
+        let made = node("step", "made", 0);
+        let x = node(if one_node { "relays" } else { "relay" }, "x", 1);
+        x.read("in", made.out("out"));
+        let second = match one_node {
+            true => x.out("more"),
+            false => {
+                let y = node("relay", "y", 2);
+                y.read("in", made.out("out"));
+                y.out("out")
+            }
+        };
+        let (a, b) = (node("total", "a", 3), node("total", "b", 4));
+        a.read("in", x.out("out")).asynchronous();
+        b.read("in", second).asynchronous();
+        for (name, total) in [("a", a), ("b", b)] {
+            let shown = match callers {
+                false => total.out("out"),
+                true => {
+                    let beside = s.node("beside").named(if name == "a" { "beside_a" } else { "beside_b" });
+                    beside.read("in", total.out("out")).asynchronous();
+                    beside.read("with", made.out("out"));
+                    beside.out("out")
+                }
+            };
+            s.output(shown).named(name);
+        }
+    })
+}
+
+#[test]
+fn what_a_producer_gives_that_nothing_reads_is_not_made() {
+    given_twice_one_is_made(false);
+}
+
+#[test]
+fn what_the_callers_part_gives_that_nothing_reads_is_not_made() {
+    given_twice_one_is_made(true);
+}
+
+/// [`given_twice`], `b` left out and asked for again, twice.
+fn given_twice_one_is_made(callers: bool) {
+    for one_node in [false, true] {
+        let case = format!("{} of {}", if one_node { "one node" } else { "two nodes" }, if callers { "the caller's part" } else { "a producer" });
+        let runs: Runs = Arc::default();
+        let options = Options { narrow_after: 0, builds: Builds::Wait, deterministic: true, merge: Merge::Off, ..Options::default() };
+        let mut p = Program::compile_with(&given_twice(one_node, callers), &relaying(&runs), options).unwrap_or_else(|e| panic!("{case}: {e:?}"));
+        let count = || [0, 1, 2, 3, 4].map(|k| runs[k].load(Ordering::SeqCst));
+        let frame = |p: &mut Program, name: &str| {
+            p.next_values().unwrap().iter().find(|o| o.name == name).unwrap_or_else(|| panic!("{case}: no output {name}")).words.to_vec()
+        };
+        let follow = |of: &[u32]| of.windows(2).all(|w| w[1] == w[0] + 1);
+        let mut early = (0..6).map(|_| frame(&mut p, "b")).last().unwrap();
+        assert!(early.len() >= 2 && early[0] == 1 && follow(&early), "{case}: {early:?}");
+        for round in 0..2 {
+            p.want_outputs(Some(&["a"])).unwrap();
+            assert_eq!(p.asking().switches, 2 * round + 1, "{case}");
+            let left = count();
+            let shown = (0..20).map(|_| frame(&mut p, "a")).last().unwrap();
+            let hidden = count();
+            assert_eq!([2, 4].map(|k| hidden[k]), [2, 4].map(|k| left[k]), "{case}: nothing reads what they make: {left:?} -> {hidden:?}");
+            assert_eq!([0, 1, 3].map(|k| hidden[k]), [0, 1, 3].map(|k| left[k] + 20), "{case}: read, each runs in every frame");
+            assert!(shown[0] == 1 && follow(&shown), "{case}: what is read goes on: {shown:?}");
+            // Read again: first the value finished before it was left out, then what is made from
+            // now on, in state that starts over.
+            p.want_outputs(None).unwrap();
+            let got: Vec<Vec<u32>> = (0..8).map(|_| frame(&mut p, "b")).collect();
+            assert!(got[0].starts_with(&early) && follow(&got[0]) && u64::from(*got[0].last().unwrap()) <= left[0], "{case}: after {early:?}: {got:?}");
+            let last = got.last().unwrap();
+            assert!(last.len() >= 4 && u64::from(last[0]) > hidden[0] && follow(last), "{case}: after {hidden:?}: {got:?}");
+            early = last.clone();
+            let shown = frame(&mut p, "a");
+            assert!(shown[0] == 1 && follow(&shown), "{case}: beside it, all goes on: {shown:?}");
+        }
+    }
 }

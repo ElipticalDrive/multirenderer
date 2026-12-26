@@ -599,7 +599,7 @@ impl Program {
     /// A part of a structure (the caller's, a producer's), expanded and split, laid out as
     /// [`Program::compile_with`] compiles it, its arrivals, gates and input nodes given, its nodes
     /// `planned` ([`plan_nodes`]), run by `scheduler`, handing `gifts` on to other parts, a list per
-    /// source (the caller's part: said so by the outputs it computes, all where it names none), what
+    /// thing given (the caller's part: said so by the outputs it computes, all where it names none), what
     /// the views request of the system in `requests`, on the engines `reuse` where it runs on them,
     /// none opened: what it needs of devices and of other parts, by which what is read is known, and
     /// what checks it then ([`Laid`]): the engines asked for opened, no code made (the node objects
@@ -715,7 +715,7 @@ impl Program {
                 true => Taken::default(),
                 false => made().fold(own, |kept, g| kept.given(&plan, &outputs, g)),
             };
-            // A producer making less than all it gives computes that alone.
+            // A producer computes what it makes of what it gives, that alone.
             if !callers && demand.made.contains(&false) {
                 computes = Some(made().flatten().filter_map(asynchronous::Gift::stored).cloned().collect());
             }
@@ -970,10 +970,10 @@ pub(crate) struct Laid<'a> {
 }
 
 /// What some of a part needs: the engines it runs on, each with the nodes running there, and the
-/// arriving nodes it reads, by name.
+/// arriving nodes it reads, by name, each with the output read (its index).
 pub(crate) struct Needs {
     pub(crate) engines: BTreeMap<usize, BTreeSet<usize>>,
-    pub(crate) heard: HashSet<String>,
+    pub(crate) heard: HashSet<(String, usize)>,
 }
 
 impl Needs {
@@ -988,12 +988,17 @@ impl Needs {
     }
 }
 
-/// The arriving nodes something reads, where the slots `read` and the states of the nodes `states`
-/// are: themselves or as the nodes made again for the open functions arriving there.
-fn heard(plan: &Plan, arriving: &[Arriving], read: &HashSet<usize>, states: &HashSet<usize>) -> HashSet<String> {
-    let is_read = |n: usize| states.contains(&n) || plan.nodes[n].slots.iter().any(|s| read.contains(s));
-    let mut heard: HashSet<String> = (0..plan.nodes.len()).filter(|&n| is_read(n)).map(|n| plan.nodes[n].id.clone()).collect();
-    heard.extend(arriving.iter().filter(|a| a.shadows.iter().any(|&s| is_read(s))).filter_map(|a| Some(a.tap.arriving()?.to_string())));
+/// The outputs of arriving nodes something reads, where the slots `read` and the states of the nodes
+/// `states` are: themselves or as the nodes made again for the open functions arriving there.
+fn heard(plan: &Plan, arriving: &[Arriving], read: &HashSet<usize>, states: &HashSet<usize>) -> HashSet<(String, usize)> {
+    let of_node = |n: usize| {
+        let node = &plan.nodes[n];
+        let is_read = move |s: &usize| states.contains(&n) || read.contains(s);
+        node.slots.iter().enumerate().filter(move |(_, s)| is_read(s)).map(|(port, _)| (node.id.clone(), port))
+    };
+    let mut heard: HashSet<(String, usize)> = (0..plan.nodes.len()).flat_map(of_node).collect();
+    let made_again = arriving.iter().filter(|a| a.shadows.iter().any(|&s| of_node(s).next().is_some()));
+    heard.extend(made_again.filter_map(|a| a.tap.arriving().map(|(node, port)| (node.to_string(), port))));
     heard
 }
 
@@ -1003,10 +1008,10 @@ fn heard(plan: &Plan, arriving: &[Arriving], read: &HashSet<usize>, states: &Has
 pub(crate) struct Demand {
     /// The engines to open, each with the nodes read that run there.
     pub(crate) open: BTreeMap<usize, BTreeSet<usize>>,
-    /// Per thing it gives, whether it makes it: all but what needs a device not opened, which only
-    /// what nobody reads stands on.
+    /// Per thing it gives, whether it makes it: what is read, and all it can of a part nothing is
+    /// read of.
     pub(crate) made: Vec<bool>,
-    /// Whether it cannot run, for such a device, and need not: nobody reads what it gives.
+    /// Whether it makes nothing, and so need not run: nobody reads what it gives.
     pub(crate) idle: bool,
 }
 

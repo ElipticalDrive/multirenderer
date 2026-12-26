@@ -15,7 +15,7 @@ use crate::{
     label::{Asking, Labelled},
     scheduler::{Scheduler, Work},
 };
-use super::{open::Gift, parts::Part, queue::{Line, Mark, Reader}, run::{Arrival, ComesFrom, Feed, Given, Gives, PartProgram, Shared, Stopped, drop_contained}};
+use super::{open::Gift, parts::Part, queue::{Line, Mark, Reader}, run::{Arrival, ComesFrom, Feed, Given, Gives, PartProgram, Shared, Stopped, Taken, drop_contained}};
 
 /// The producers of a program ([`Program::asked_in_runs`]).
 pub struct AskedInRuns(Vec<Arc<Shared>>);
@@ -157,7 +157,7 @@ type MadeOver = (Vec<String>, Vec<(String, usize)>);
 /// there started fresh), its nodes as stated (their knobs as set), per input node the values of
 /// its knobs, what its far runs ask of their machines, and what the open functions it hands on are
 /// made over (nodes, and the values they read), whose state it keeps up, and what it gives that it
-/// does not make, a device it needs not opened ([`super::demand`]).
+/// does not make ([`super::demand`]), by its source and which of what that hands on.
 struct Compiled {
     edges: Vec<EdgeSpec>,
     outputs: Vec<(String, End)>,
@@ -167,7 +167,7 @@ struct Compiled {
     knobs: Vec<Vec<f64>>,
     far: Vec<crate::far::Run>,
     handed: BTreeSet<MadeOver>,
-    unmade: BTreeSet<String>,
+    unmade: BTreeSet<(String, usize)>,
 }
 
 impl Compiled {
@@ -185,7 +185,10 @@ impl Compiled {
                 Gift::Open(nodes, values, _) => Some((nodes.clone(), values.clone())),
                 Gift::Stored(_) => None,
             }).collect(),
-            unmade: sources.iter().filter(|s| !s.made).map(|s| s.node.clone()).collect(),
+            unmade: sources.iter().flat_map(|s| {
+                let unmade = s.made.iter().enumerate().filter(|(_, made)| !**made);
+                unmade.map(|(k, _)| (s.node.clone(), k))
+            }).collect(),
         }
     }
 }
@@ -283,7 +286,8 @@ pub(crate) fn round(producers: &[Producer]) {
 /// ([`Queue::unread`](super::queue::Queue::unread)): read is what the caller's program takes
 /// (`callers`) and what a producer takes, one of whose own queues is read. What only parts nobody
 /// reads take, a ring of them too, is unread, and those parts run nothing. Changes given meanwhile
-/// join what waits, none lost to a part read again; of any other type the newest waits.
+/// join what waits, none lost to a part read again; of any other type the newest waits. Of a value
+/// not made whole meanwhile none waits, and the part starts over ([`super::demand`]).
 pub(crate) fn mark_read(callers: &[Feed], producers: &[Producer], gives: Option<&Gives>) {
     let mut read: Vec<&Feed> = vec![];
     let mut todo: Vec<&Feed> = callers.iter().collect();
@@ -307,10 +311,13 @@ impl Producer {
     }
 
     /// Per source node, the values every part reading it took so far; of one read in lockstep
-    /// within it, one a run.
-    pub(crate) fn arrived(&self) -> Vec<(String, u64)> {
-        let begun = self.shared.lock().begun;
-        let inside = self.inside.iter().map(|n| (n.clone(), begun));
+    /// within it, one a run ([`Taken`]).
+    pub(crate) fn arrived(&self) -> Vec<(String, Taken)> {
+        let took = {
+            let line = self.shared.lock();
+            (line.queues.values().all(|q| q.unread), line.begun)
+        };
+        let inside = self.inside.iter().map(|n| (n.clone(), took));
         self.shared.arrived().into_iter().chain(inside).collect()
     }
 
@@ -612,6 +619,11 @@ impl Drop for Producer {
     }
 }
 
+/// Whether a part's `structure` is made only of `inputs`: the caller's values are its values.
+pub(super) fn only_inputs(structure: &BuiltStructure, inputs: &[crate::input::Input]) -> bool {
+    structure.nodes.iter().all(|n| inputs.iter().any(|i| i.node == n.id))
+}
+
 /// Starts one producer: its program compiled and handed to the scheduler, which runs it once a
 /// part reading it runs.
 pub(super) fn start(part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::input::Input]) -> Result<Producer, Vec<Invalid>> {
@@ -620,7 +632,7 @@ pub(super) fn start(part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::
     let called = arrivals.iter().flat_map(|a| a.opened.iter().flatten().flat_map(|c| &c.nodes)).map(|c| c.origin.clone()).collect();
     let arriving: HashSet<String> = arrivals.iter().map(|a| a.node.clone()).collect();
     // Made only of input nodes: nothing to run, the caller's values are its values.
-    let fed: HashMap<String, (Port, Vec<u32>)> = match structure.nodes.iter().all(|n| inputs.iter().any(|i| i.node == n.id)) {
+    let fed: HashMap<String, (Port, Vec<u32>)> = match only_inputs(&structure, inputs) {
         true => inputs
             .iter()
             .filter(|i| nodes.contains(&i.node))

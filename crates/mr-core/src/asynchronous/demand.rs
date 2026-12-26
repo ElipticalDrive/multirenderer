@@ -1,33 +1,45 @@
 //! What is read of each part of a structure, over all its parts: which devices are opened for it,
 //! and what it makes.
 //!
-//! Read is what the caller's part takes, and what a part takes to make something that is. Its
-//! devices are opened, and refused where they cannot be; what nobody reads opens none. What a part
-//! gives that nobody reads it makes all the same where every device needed is open, so that it is
-//! there once asked for ([`super::producer::mark_read`]: nothing is run for it until then); else it
-//! is left out, and the part compiled anew once something reads it.
+//! Read is what the caller's part takes, and what a part takes to make something that is: per
+//! output given, followed back as within a part ([`Needs`]). Its devices are opened, and refused
+//! where they cannot be; what nobody reads opens none. A part something is read of makes that
+//! alone; it is compiled anew once more is read, or less. State made for the rest is not kept up
+//! meanwhile: read again, it starts over, as state nothing reads does within a part.
+//!
+//! A part nothing is read of runs nothing ([`super::producer::mark_read`]) and costs nothing as it
+//! stands: it stays made for all it gives, to go on where it stopped, but for what needs a device
+//! not open and what is made of something not made, which would be made of a part of the values.
 use std::{collections::HashSet, sync::Arc};
 
-use crate::compile::{Demand, Laid};
+use crate::compile::{Demand, Laid, Needs};
 use super::run::{Arrival, Given, Shared};
 
 /// A part, as what it reads and gives is followed through it: what arrives there, its line (none:
-/// it gives nothing) and what it gives; laid out.
-pub(super) type Part<'a> = ((&'a [Arrival], Option<&'a Arc<Shared>>, &'a [Given]), &'a Laid<'a>);
+/// it gives nothing), what it gives and whether it is made only of input nodes; laid out.
+pub(super) type Part<'a> = ((&'a [Arrival], Option<&'a Arc<Shared>>, &'a [Given], bool), &'a Laid<'a>);
 
 /// What is asked of each of `parts`, the caller's last.
 pub(super) fn demanded(parts: &[Part]) -> Vec<Demand> {
-    // What part `p` hears at the arriving nodes `heard`: the parts making it, and which of what
-    // each gives.
-    let makers = |p: usize, heard: &HashSet<String>| -> Vec<(usize, usize)> {
-        let arrivals = parts[p].0.0.iter().filter(|a| heard.contains(&a.node));
-        let maker = |a: &Arrival| {
-            let q = parts.iter().position(|((_, line, _), _)| line.is_some_and(|l| Arc::ptr_eq(l, &a.shared)))?;
-            Some((q, parts[q].0.2.iter().position(|s| s.node == a.node)?))
-        };
-        arrivals.filter_map(maker).collect()
+    // Of what arriving node `a` stands for: the part making it, and which of what that gives it is
+    // (over all its sources, one after the other).
+    let given = |a: &Arrival| -> Option<(usize, std::ops::Range<usize>)> {
+        let q = parts.iter().position(|((_, line, ..), _)| line.is_some_and(|l| Arc::ptr_eq(l, &a.shared)))?;
+        let sources = parts[q].0.2;
+        let at = sources.iter().position(|s| s.node == a.node)?;
+        let first = sources[..at].iter().map(|s| s.gifts.len()).sum();
+        Some((q, first..first + sources[at].gifts.len()))
     };
-    let mut demands: Vec<Demand> = parts.iter().map(|(p, _)| Demand { made: vec![false; p.2.len()], ..Demand::default() }).collect();
+    // What part `p` hears where it needs `needs`: the parts making it, and which of what each gives.
+    let makers = |p: usize, needs: &Needs| -> Vec<(usize, usize)> {
+        let heard = |a: &Arrival| {
+            let (q, all) = given(a)?;
+            Some(all.enumerate().filter(|(port, _)| needs.heard.contains(&(a.node.clone(), *port))).map(move |(_, s)| (q, s)).collect::<Vec<_>>())
+        };
+        parts[p].0.0.iter().filter_map(heard).flatten().collect()
+    };
+    let mut demands: Vec<Demand> =
+        parts.iter().map(|(_, laid)| Demand { made: vec![false; laid.gives.len()], ..Demand::default() }).collect();
     let caller = parts.len() - 1;
     let mut read = HashSet::new();
     let mut todo = vec![(caller, None)];
@@ -37,20 +49,31 @@ pub(super) fn demanded(parts: &[Part]) -> Vec<Demand> {
         for (&e, nodes) in &needs.engines {
             demands[p].open.entry(e).or_default().extend(nodes);
         }
-        todo.extend(makers(p, &needs.heard).into_iter().filter(|m| read.insert(*m)).map(|(q, s)| (q, Some(s))));
+        todo.extend(makers(p, needs).into_iter().filter(|m| read.insert(*m)).map(|(q, s)| (q, Some(s))));
     }
     let is_open = |p: usize, demand: &Demand, e: &usize| demand.open.contains_key(e) || parts[p].1.open.contains(e);
     for (p, demand) in demands.iter_mut().enumerate() {
         let laid = parts[p].1;
-        let made = laid.gives.iter().map(|n| n.engines.keys().all(|e| is_open(p, demand, e))).collect();
-        let runs = p == caller || read.iter().any(|r| r.0 == p) || laid.own.engines.keys().all(|e| is_open(p, demand, e));
-        (demand.made, demand.idle) = (made, !runs);
+        // The values of a part made only of input nodes are the caller's: nothing runs for them.
+        let of_inputs = parts[p].0.3;
+        demand.made = match !of_inputs && (p == caller || read.iter().any(|r| r.0 == p)) {
+            true => (0..laid.gives.len()).map(|s| read.contains(&(p, s))).collect(),
+            false => laid.gives.iter().map(|n| n.engines.keys().all(|e| is_open(p, demand, e))).collect(),
+        };
     }
-    // What is made of something not made is not made either.
+    // What nobody reads is not made of a value something of which is not made, which does not wait
+    // for it ([`Given::join`]).
+    let whole = |demands: &[Demand], p: usize, needs: &Needs| {
+        let heard = parts[p].0.0.iter().filter(|a| needs.heard.iter().any(|h| h.0 == a.node));
+        heard.filter_map(given).all(|(q, all)| demands[q].made[all].iter().all(|&made| made))
+    };
     while let Some((p, s)) = (0..parts.len()).flat_map(|p| (0..demands[p].made.len()).map(move |s| (p, s))).find(|&(p, s)| {
-        demands[p].made[s] && makers(p, &parts[p].1.gives[s].heard).iter().any(|&(q, t)| !demands[q].made[t])
+        demands[p].made[s] && !read.contains(&(p, s)) && !whole(&demands, p, &parts[p].1.gives[s])
     }) {
         demands[p].made[s] = false;
+    }
+    for (p, demand) in demands.iter_mut().enumerate() {
+        demand.idle = p != caller && !demand.made.contains(&true);
     }
     demands
 }

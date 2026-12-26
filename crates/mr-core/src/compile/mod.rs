@@ -165,7 +165,7 @@ pub(crate) use arrived::arrived_id;
 pub(crate) use program::{featured, stages};
 pub(crate) use engines::Engine;
 pub(crate) use nodes::{check_declaration, plan_nodes};
-pub(crate) use program::{Checked, Demand, Laid};
+pub(crate) use program::{Checked, Demand, Laid, Needs};
 pub(crate) use failure::{panic_text, unrefused};
 pub(crate) use late::{carried_late, late_id};
 pub(crate) use handed::has as handed_has;

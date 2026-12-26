@@ -19,7 +19,7 @@ use crate::{
 use super::{
     demand::demanded,
     open::{Gift, HandedClosure, closure_of, gifts},
-    producer::{Lines, Paused, Producer, start},
+    producer::{Lines, Paused, Producer, only_inputs, start},
     queue::{PartId, Queue, ReadBy, Reader, waiting},
     run::{Arrival, ComesFrom, Feed, Given, Gives, Shared},
     whole::Whole,
@@ -87,11 +87,11 @@ impl Source {
     /// It as the part `part` running it gives it, the producers' nodes `held`.
     fn given(&self, part: PartId, held: &[Arc<BTreeSet<String>>]) -> Given {
         Given {
+            made: vec![true; self.ports.len()],
             node: self.node.clone(),
             of: self.node.clone(),
             gifts: gifts(&self.ports, &self.closures, |port| output_name(part, &self.node, port)),
             readers: self.readers.iter().map(|r| r.part.map(|k| held[k].clone())).collect(),
-            made: true,
         }
     }
 }
@@ -483,6 +483,11 @@ fn holders(whole: &Whole, roots: &[usize], part_of: &[PartId]) -> Vec<Vec<PartId
     held_by
 }
 
+/// Each thing `sources` hand on, one after the other.
+fn each_gift(sources: &[Given]) -> Vec<&[Gift]> {
+    sources.iter().flat_map(|s| s.gifts.iter().map(std::slice::from_ref)).collect()
+}
+
 /// The sources of the asynchronous edges, by the part running them.
 struct Sources {
     /// Per producer.
@@ -712,7 +717,7 @@ impl Split {
     /// `gift` of producer `k`, of its output `from`, reaches the caller's part as `arrival`, one
     /// value waiting at most: the producer runs one value ahead until the caller took it (an observation never holds it).
     fn give_caller(&mut self, k: usize, (gift, from): (Gift, &End), arrival: Arrival, by: ReadBy) {
-        self.parts[k].sources.push(Given { node: arrival.node.clone(), of: from.node.clone(), gifts: vec![gift], readers: vec![None], made: true });
+        self.parts[k].sources.push(Given { node: arrival.node.clone(), of: from.node.clone(), gifts: vec![gift], readers: vec![None], made: vec![true] });
         let shown = arrival.node.clone();
         self.arrive(None, arrival, Some(1), shown, by);
     }
@@ -936,16 +941,16 @@ impl Split {
             let reuse = producers.iter().find(|p| p.0 == part.nodes).map_or(&[][..], |p| &p.1[..]);
             let given = (&part.arrivals[..], gates, inputs);
             let (planned, wrong) = plan_nodes(&part.structure, lib, given);
-            let gifts = part.sources.iter().map(|s| &s.gifts[..]).collect();
+            let gifts = each_gift(&part.sources);
             laid.push((Program::laid(&part.structure, lib, options, given, reuse, &planned, (&part.shared.scheduler, requests, gifts, None)), wrong));
         }
         let given = (&self.arrivals[..], gates, inputs);
         let (planned, wrong) = plan_nodes(&self.callers, lib, given);
         let sources = self.gives.as_ref().map_or(&[][..], |g| &g.sources[..]);
-        let gifts = sources.iter().map(|s| &s.gifts[..]).collect();
+        let gifts = each_gift(sources);
         laid.push((Program::laid(&self.callers, lib, options, given, engines, &planned, (scheduler, requests, gifts, Some(asked))), wrong));
-        let parts = self.parts.iter().map(|p| (&p.arrivals[..], Some(&p.shared), &p.sources[..]));
-        let parts = parts.chain([(&self.arrivals[..], self.gives.as_ref().map(|g| &g.shared), sources)]);
+        let parts = self.parts.iter().map(|p| (&p.arrivals[..], Some(&p.shared), &p.sources[..], only_inputs(&p.structure, inputs)));
+        let parts = parts.chain([(&self.arrivals[..], self.gives.as_ref().map(|g| &g.shared), sources, false)]);
         let demands = demanded(&parts.zip(&laid).map(|(p, l)| (p, &l.0)).collect::<Vec<_>>());
         let mut checked = vec![];
         for ((laid, wrong), demand) in laid.into_iter().zip(&demands) {
@@ -953,7 +958,10 @@ impl Split {
             checked.push((laid.check)(demand));
         }
         let callers = checked.pop().expect("the caller's part, last");
-        let makes = |sources: &mut [Given], demand: &Demand| sources.iter_mut().zip(&demand.made).for_each(|(s, &made)| s.made = made);
+        let makes = |sources: &mut [Given], demand: &Demand| {
+            let mut made = demand.made.iter();
+            sources.iter_mut().for_each(|s| s.made = made.by_ref().take(s.gifts.len()).copied().collect());
+        };
         self.gives.iter_mut().for_each(|g| makes(&mut g.sources, demands.last().expect("the caller's")));
         for ((part, checked), demand) in self.parts.iter_mut().zip(checked).zip(&demands) {
             makes(&mut part.sources, demand);

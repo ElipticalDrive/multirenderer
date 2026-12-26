@@ -2,7 +2,7 @@
 //! schedule's functions in order, and what it gives. The scheduler runs a producer's part by
 //! asking its program the same way ([`crate::scheduler`]); no part is run otherwise.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{HashMap, HashSet}, sync::Arc};
 
 use crate::{Backend, Cells, DynNode, Io, Value, asynchronous, model::{Access, Combine, Domain, Out, Read, Write}, scheduler::{self, Placed}};
 use super::{Program, Slot, Source, bind::written, failure::Failure, native::{give_adapted, io_of}, share::{Format, Shared}};
@@ -318,14 +318,14 @@ impl Program {
     fn give(&mut self) {
         let Some((gives, given)) = self.gives.take() else { return };
         let mut words: HashMap<&str, asynchronous::Words> = HashMap::new();
-        let made = |name: &String| gives.sources().any(|s| s.1.iter().any(|g| g.stored() == Some(name)));
-        for (name, slot) in given.iter().filter(|g| made(&g.0)) {
+        let made: HashSet<&String> = gives.names_made().collect();
+        for (name, slot) in given.iter().filter(|g| made.contains(&g.0)) {
             words.insert(name, (self.output_words(*slot), self.slots[*slot].extent));
         }
         let beside: Vec<_> = gives.sources().map(|(of, gifts)| (self.gift_labels(of, gifts, &given), self.none_for(of))).collect();
         let known = std::mem::take(&mut self.known);
         gives.give(&known, beside, |g| match g {
-            asynchronous::Gift::Stored(n) => words.remove(n.as_str()).expect("every given output is kept"),
+            asynchronous::Gift::Stored(n) => words.remove(n.as_str()).expect("every output made is kept"),
             asynchronous::Gift::Open(ids, values, empties) => (self.closure_state(ids, values, empties).into(), None),
         });
         self.known = known;
@@ -341,7 +341,7 @@ impl Program {
     pub fn replaced(&self) -> Vec<(String, u64)> {
         let mut all = self.gives.as_ref().map_or(vec![], |(g, _)| g.replaced());
         all.extend(self.producers.iter().flat_map(|p| p.replaced()));
-        per_source(all, u64::max)
+        per_source(all, u64::max).into_iter().filter(|&(_, k)| k > 0).collect()
     }
 
     /// Tells every producer this program reads that it runs; a producer that failed
@@ -400,11 +400,12 @@ impl Program {
     /// Per source node of an asynchronous edge, how many of its values have arrived in runs
     /// so far (each in one run; a run in which none arrived holds the empty value). Reported
     /// by the edge as drawn: under its source node, the values its reader took, whatever gates
-    /// stand on it (their part taking a value is no arrival).
+    /// stand on it (their part taking a value is no arrival). Of several parts reading one, the
+    /// least; a part nobody reads takes none and is not counted while another is read.
     pub fn arrived(&self) -> Vec<(String, u64)> {
-        let mut all: Vec<(String, u64)> = self.producers.iter().flat_map(|p| p.arrived()).collect();
+        let mut all: Vec<(String, asynchronous::Taken)> = self.producers.iter().flat_map(|p| p.arrived()).collect();
         all.extend(self.gives.iter().flat_map(|(g, _)| g.arrived()));
-        per_source(all, u64::min)
+        per_source(all, asynchronous::Taken::min).into_iter().map(|(n, (_, k))| (n, k)).filter(|&(_, k)| k > 0).collect()
     }
 
     /// How many tasks its scheduler runs: its producers, those made only of input nodes (which
@@ -933,16 +934,15 @@ impl Program {
 }
 
 /// Counts per source node as drawn, those of one node given by several producers (a gated
-/// edge's source and its gates) joined by `join`, sorted; nodes at zero left out.
-fn per_source(all: Vec<(String, u64)>, join: impl Fn(u64, u64) -> u64) -> Vec<(String, u64)> {
-    let mut per: Vec<(String, u64)> = vec![];
+/// edge's source and its gates) joined by `join`, sorted.
+fn per_source<T: Copy>(all: Vec<(String, T)>, join: impl Fn(T, T) -> T) -> Vec<(String, T)> {
+    let mut per: Vec<(String, T)> = vec![];
     for (n, k) in all {
         match per.iter_mut().find(|(m, _)| *m == n) {
             Some((_, j)) => *j = join(*j, k),
             None => per.push((n, k)),
         }
     }
-    per.retain(|&(_, k)| k > 0);
-    per.sort();
+    per.sort_by(|a, b| a.0.cmp(&b.0));
     per
 }
