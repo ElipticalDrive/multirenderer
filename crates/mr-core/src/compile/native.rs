@@ -67,7 +67,7 @@ impl Program {
             unfit: vec![],
         };
         self.engines[e]
-            .backend
+            .backend()
             .call_built(&self.built[&(n, f, e)].0, &mut group);
         let mut outs: Vec<(usize, Option<Value>)> = vec![];
         for (b, v) in binds.iter().zip(group.binds) {
@@ -100,7 +100,7 @@ impl Program {
         adapted = self.adapted((n, f), &io);
         give_adapted(&mut io, node, &adapted);
         let own = self.own_fn.get(&(n, f)).copied().unwrap_or(f);
-        self.engines[e].backend.call(self.dynamic[n].as_mut(), own, &mut io);
+        self.engines[e].backend().call(self.dynamic[n].as_mut(), own, &mut io);
         // What it wrote on a port of members standing as one member is that member's value.
         for (o, m) in crate::members::standing(&node.knobs.members_out) {
             if io.outputs[m].is_none() {

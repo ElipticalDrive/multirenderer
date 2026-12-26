@@ -1,7 +1,6 @@
 //! The nodes of a program being compiled: made from the structure's, and added by the system.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 use crate::{
     Component, DynNode, GridSize, Knobs, Library, UnitSpec,
@@ -139,12 +138,12 @@ impl Making<'_> {
     }
 
     /// The engine where the system's own nodes run: a native API on the host.
-    pub(super) fn host(&mut self) -> Result<Vec<usize>, Invalid> {
+    pub(super) fn host(&mut self) -> Vec<usize> {
         let devices = Devices::of(self.lib);
         let native = |d: usize| devices.slots[d].apis.iter().copied().find(|&a| self.lib.apis()[a].1.facts.native);
         match devices.host.and_then(|d| Some((d, native(d)?))) {
-            Some((device, api)) => Ok(vec![self.engine(&devices, device, api)?]),
-            None => Ok(vec![]),
+            Some((device, api)) => vec![self.engine(&devices, device, api)],
+            None => vec![],
         }
     }
 
@@ -161,17 +160,13 @@ impl Making<'_> {
         bound
     }
 
-    /// The engine of API `api` on device `device` (indices), opened if it is not yet.
-    fn engine(&mut self, devices: &Devices, device: usize, api: usize) -> Result<usize, Invalid> {
-        let (device, (name, api)) = (devices.slots[device].name, &self.lib.apis()[api]);
-        if let Some(e) = self.engines.iter().position(|e| e.device == device && e.api == *name) {
-            return Ok(e);
-        }
-        let backend = (api.open)(device).map_err(|err| super::not_opened(device, name, err))?;
-        let backend: Arc<dyn crate::Backend> = Arc::from(backend);
-        super::keep::opened(device, name, api.facts.native, &backend);
-        self.engines.push(Engine { device, api: name, facts: api.facts, forms: api.forms, combines: api.combines, backend });
-        Ok(self.engines.len() - 1)
+    /// The engine of API `api` on device `device` (indices), opened once something read runs there.
+    fn engine(&mut self, devices: &Devices, device: usize, api: usize) -> usize {
+        let (device, api) = (devices.slots[device].name, &self.lib.apis()[api]);
+        self.engines.iter().position(|e| (e.device, e.api) == (device, api.0)).unwrap_or_else(|| {
+            self.engines.push(Engine::new(device, api));
+            self.engines.len() - 1
+        })
     }
 }
 
@@ -294,18 +289,16 @@ pub(crate) fn plan_nodes(
     (planned, errors)
 }
 
-/// The nodes of `structure` as `planned` ([`plan_nodes`] of it), opening the engines they run on
-/// beside those of `reuse`; no object made ([`Object`]). With them, the engines not opened: a
-/// node on one runs on nothing known.
+/// The nodes of `structure` as `planned` ([`plan_nodes`] of it), with the engines they run on
+/// beside those of `reuse`; no object made ([`Object`]) and no engine opened.
 pub(super) fn make_nodes<'a>(
     structure: &BuiltStructure,
     lib: &'a Library,
     given: Given,
     reuse: &[Engine],
     planned: &[Option<Planned>],
-) -> (Making<'a>, Vec<Invalid>) {
+) -> Making<'a> {
     let devices = Devices::of(lib);
-    let mut errors = vec![];
     let mut m = Making {
         lib,
         nodes: vec![],
@@ -325,19 +318,10 @@ pub(super) fn make_nodes<'a>(
         m.misfits.extend(unfit.iter().map(|e| (n, e.clone())));
         m.homeless.extend(homeless.then_some(n));
         m.feature_own.extend(own.iter().enumerate().filter(|&(f, &k)| f != k).map(|(f, &k)| ((n, f), k)));
-        let mut engines = vec![];
-        for &(device, api) in chosen {
-            match m.engine(&devices, device, api) {
-                Ok(e) => engines.push(e),
-                Err(e) => errors.push(e),
-            }
-        }
-        if engines.len() < chosen.len() {
-            engines.clear();
-        }
+        let engines = chosen.iter().map(|&(device, api)| m.engine(&devices, device, api)).collect();
         add_node(&mut m, given, spec, decl.clone(), knobs.clone(), engines);
     }
-    (m, errors)
+    m
 }
 
 /// What a node is made of, its knobs not set yet, and the reads its features left out

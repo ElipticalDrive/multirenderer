@@ -56,8 +56,8 @@ impl Program {
     /// its own (`Backend::device_name`), each once, in the order opened.
     pub fn device_names(&self) -> Vec<String> {
         let mut names: Vec<String> = vec![];
-        for e in &self.engines {
-            let name = e.backend.device_name();
+        for backend in self.engines.iter().filter_map(super::engines::Engine::opened) {
+            let name = backend.device_name();
             if !name.is_empty() && !names.contains(&name) {
                 names.push(name);
             }

@@ -6,7 +6,8 @@
 //! producers of its inputs; within a node, the functions writing the state it reads). A cycle
 //! of such dependencies that no iterated edge breaks makes the structure invalid.
 //!
-//! Placement: a node's functions run on its back end. An open function runs where its caller
+//! Placement: a node's functions run on its back end, its device opened once it is known that
+//! something reads what runs there (`Demand`). An open function runs where its caller
 //! does, compiled into it, so its provider needs code for the caller's API; its state reaches
 //! the caller through the node's own words ([`crate::DynNode::words`]) when the caller's API
 //! holds words. A stored value read by another back end than wrote it crosses through its
@@ -162,7 +163,7 @@ pub(crate) use arrived::arrived_id;
 pub(crate) use program::{featured, stages};
 pub(crate) use engines::Engine;
 pub(crate) use nodes::{check_declaration, plan_nodes};
-pub(crate) use program::Checked;
+pub(crate) use program::{Checked, Demand, Laid};
 pub(crate) use failure::{panic_text, unrefused};
 pub(crate) use late::{carried_late, late_id};
 pub(crate) use handed::has as handed_has;

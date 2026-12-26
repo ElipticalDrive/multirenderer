@@ -248,7 +248,7 @@ impl Program {
     fn join_on_device(&mut self, slot: usize, how: Out, on_device: &mut HashMap<usize, OnDevice>) -> bool {
         let s = &self.slots[slot];
         let Some((e, from, count)) = s.held.first().cloned() else { return false };
-        let backend = self.engines[e].backend.clone();
+        let backend = self.engines[e].backend().clone();
         if !self.options.join_on_device || self.host_reads.contains(&slot) || s.native.is_some() || !backend.joins() {
             return false;
         }

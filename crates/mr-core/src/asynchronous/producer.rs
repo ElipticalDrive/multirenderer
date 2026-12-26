@@ -154,7 +154,8 @@ type MadeOver = (Vec<String>, Vec<(String, usize)>);
 /// ([`crate::parts`]), per arriving node the line it takes from (another once the producer
 /// there started fresh), its nodes as stated (their knobs as set), per input node the values of
 /// its knobs, what its far runs ask of their machines, and what the open functions it hands on are
-/// made over (nodes, and the values they read), whose state it keeps up.
+/// made over (nodes, and the values they read), whose state it keeps up, and what it gives that it
+/// does not make, a device it needs not opened ([`super::demand`]).
 struct Compiled {
     edges: Vec<EdgeSpec>,
     outputs: Vec<(String, End)>,
@@ -164,6 +165,7 @@ struct Compiled {
     knobs: Vec<Vec<f64>>,
     far: Vec<crate::far::Run>,
     handed: BTreeSet<MadeOver>,
+    unmade: BTreeSet<String>,
 }
 
 impl Compiled {
@@ -181,6 +183,7 @@ impl Compiled {
                 Gift::Open(nodes, values, _) => Some((nodes.clone(), values.clone())),
                 Gift::Stored(_) => None,
             }).collect(),
+            unmade: sources.iter().filter(|s| !s.made).map(|s| s.node.clone()).collect(),
         }
     }
 }
@@ -193,6 +196,7 @@ impl PartialEq for Compiled {
             && self.nodes == other.nodes
             && self.knobs == other.knobs
             && self.handed == other.handed
+            && self.unmade == other.unmade
             && self.arriving.len() == other.arriving.len()
             && self.arriving.iter().zip(&other.arriving).all(|((a, s), (b, t))| a == b && Arc::ptr_eq(s, t))
             && self.far.len() == other.far.len()

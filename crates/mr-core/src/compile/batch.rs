@@ -156,7 +156,7 @@ impl Program {
     /// A copy of node `n`'s state on engine `e` as it stands, in memory kept where there is some.
     fn start_copy(&mut self, e: usize, n: usize) -> Vec<(Buf, usize)> {
         self.state_on(e, n);
-        let backend = &self.engines[e].backend;
+        let backend = self.engines[e].backend();
         let copy = self.states[n].copies.get_mut(&e).expect("made current");
         copy.buffers
             .iter()
@@ -210,7 +210,7 @@ impl Program {
         for &n in refusers {
             let mut waited = 0;
             let mut bytes = 0;
-            let backend = &self.engines[e].backend;
+            let backend = self.engines[e].backend();
             let copy = &self.states[n].copies[&e];
             let mut words = |k: usize| {
                 read.get(&(n, k)).cloned().unwrap_or_else(|| {
@@ -239,7 +239,7 @@ impl Program {
             self.states[n].changes += 1;
             let mut waited = 0;
             let mut bytes = 0;
-            let backend = &self.engines[e].backend;
+            let backend = self.engines[e].backend();
             let copy = &self.states[n].copies[&e];
             let mut words = |k: usize| {
                 read.remove(&(n, k)).unwrap_or_else(|| {
@@ -290,7 +290,7 @@ impl Program {
             // Nothing to call: what it emits is no items, what it writes per call none.
             for b in &binds {
                 if let Bind::Emit(slot) | Bind::Output(slot) = *b {
-                    let buf = self.engines[e].backend.alloc(1);
+                    let buf = self.engines[e].backend().alloc(1);
                     self.slots[slot] = Slot { native: None, held: vec![(e, buf, 0)], extent: None };
                 }
             }
@@ -323,7 +323,7 @@ impl Program {
             (None, _) => Calls::Once,
         };
         let limit = self.requests.time_limit(&self.plan.nodes[n].id);
-        self.engines[e].backend.run(&self.built[&(n, f, e)].0, &refs, calls, extent, limit);
+        self.engines[e].backend().run(&self.built[&(n, f, e)].0, &refs, calls, extent, limit);
         if !self.submitted.contains(&(e, (n, f))) {
             self.submitted.push((e, (n, f)));
         }
@@ -386,7 +386,7 @@ impl Program {
                 let len = grid.unwrap_or(count);
                 let buf = match self.spare(slot, e, len) {
                     Some(buf) => buf,
-                    None => self.engines[e].backend.alloc(len * stored.words),
+                    None => self.engines[e].backend().alloc(len * stored.words),
                 };
                 outs.values.push((slot, buf.clone(), len, grid.is_some()));
                 Some(buf)
@@ -394,7 +394,7 @@ impl Program {
             Bind::Emit(slot) => {
                 let words = self.plan.ports[slot].stored.expect("checked").words;
                 let room = (*self.emit_room.entry((slot, self.round)).or_insert(64)).max(1);
-                let buf = self.engines[e].backend.alloc(room * words);
+                let buf = self.engines[e].backend().alloc(room * words);
                 outs.emitted.push((slot, buf.clone(), room));
                 Some(buf)
             }
@@ -407,7 +407,7 @@ impl Program {
             },
             Bind::Keys(slot) if self.keyed(slot) => {
                 let len = scattered.iter().find(|s| s.0 == slot).expect("a scatter's keys").1;
-                let buf = self.engines[e].backend.alloc(len.max(1));
+                let buf = self.engines[e].backend().alloc(len.max(1));
                 self.keys.insert(slot, Keys::Held(e, buf.clone(), len));
                 Some(buf)
             }
@@ -417,7 +417,7 @@ impl Program {
                 Some(self.cross(e, HostWords::Empty(slot), vec![empty]))
             }
             Bind::Count(slot) => {
-                let buf = self.engines[e].backend.alloc(1);
+                let buf = self.engines[e].backend().alloc(1);
                 let (_, items, room) = outs.emitted.iter().find(|x| x.0 == slot).expect("emit first").clone();
                 self.slots[slot] = Slot { native: None, held: vec![(e, items, room)], extent: None };
                 done.counted.insert(slot, Counted { counter: buf.clone(), room, emission: done.emissions.len() });

@@ -285,11 +285,11 @@ impl PartProgram {
             Gift::Open(ids, values, empties) => program.closure_words(ids, values, empties).map(|w| (w.into(), None)),
         };
         let mut all = vec![];
-        for Given { node, gifts, .. } in &self.sources {
+        for Given { node, gifts, .. } in self.sources.iter().filter(|s| s.made) {
             all.push((node.clone(), gifts.iter().map(&mut words).collect::<Result<_, _>>()?));
         }
         let beside = |s: &Given| Mark { since: self.program.known().since(&s.of), labels: self.program.gift_labels(&s.of, &s.gifts, &[]) };
-        let marks: Vec<Mark> = self.sources.iter().map(beside).collect();
+        let marks: Vec<Mark> = self.sources.iter().filter(|s| s.made).map(beside).collect();
         Ok(all.into_iter().zip(marks).map(|((node, words), mark)| (node, words, mark)).collect())
     }
 
@@ -333,28 +333,32 @@ impl Gives {
         self.gifts().filter_map(Gift::stored)
     }
 
+    /// Its sources its program makes.
+    fn made(&self) -> impl Iterator<Item = &Given> {
+        self.sources.iter().filter(|s| s.made)
+    }
+
     /// What it gives.
     pub(crate) fn gifts(&self) -> impl Iterator<Item = &Gift> {
         self.sources.iter().flat_map(|s| &s.gifts)
     }
 
-    /// Per source, the node making it and what it gives of it.
+    /// Per source made, the node making it and what it gives of it.
     pub(crate) fn sources(&self) -> impl Iterator<Item = (&String, &[Gift])> {
-        self.sources.iter().map(|s| (&s.of, &s.gifts[..]))
+        self.made().map(|s| (&s.of, &s.gifts[..]))
     }
 
-    /// After a run: per source, the words of each output it gives ([`Gift`]) join the values
+    /// After a run: per source made, the words of each output it gives ([`Gift`]) join the values
     /// waiting for each producer reading it; where as many as may wait are waiting, they
     /// replace the oldest, counted. The caller never waits. `known`: the switches they were made
     /// since; `labels`: per source, theirs.
     pub(crate) fn give(&self, known: &Known, labels: Vec<OfPorts>, mut words: impl FnMut(&Gift) -> Words) {
         let values: Vec<Vec<Words>> = self
-            .sources
-            .iter()
+            .made()
             .map(|s| s.gifts.iter().map(&mut words).collect())
             .collect();
         let mut line = self.shared.lock();
-        for ((Given { node, of, readers, .. }, value), labels) in self.sources.iter().zip(values).zip(labels) {
+        for ((Given { node, of, readers, .. }, value), labels) in self.made().zip(values).zip(labels) {
             let mark = Mark { since: known.since(of), labels };
             for r in readers {
                 let queue = line.queues.get_mut(&(node.clone(), r.clone())).expect("made with the caller's gives");
@@ -648,6 +652,8 @@ pub(super) struct Given {
     pub(super) gifts: Vec<Gift>,
     /// The parts reading it.
     pub(super) readers: Vec<Reader>,
+    /// Whether its program makes it ([`super::demand`]).
+    pub(super) made: bool,
 }
 
 /// Where a reading program takes the state words of open functions that arrived.

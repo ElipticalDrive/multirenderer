@@ -155,7 +155,7 @@ fn open_compiled_in(
     } else if !w.pure || w.writes != [Write::Output { port: plan.writer_port(slot), how: Out::Callable }] {
         Err(Some(format!("`{}` is not pure or writes more than its open functions", plan.name(p, g))))
     } else {
-        engine.backend.can_fuse(plan, (n, f), (p, g)).map_err(Some)
+        engine.can_fuse(plan, (n, f), (p, g)).map_err(Some)
     }
 }
 
@@ -227,7 +227,7 @@ fn refused(
     } else if w.writes != [Write::Output { port: plan.writer_port(slot), how: Out::One }] {
         Some(format!("the writer `{}` writes more than that one value", plan.name(p, g)))
     } else {
-        engine.backend.can_fuse(plan, (n, f), (p, g)).err()
+        engine.can_fuse(plan, (n, f), (p, g)).err()
     }
 }
 
@@ -267,6 +267,15 @@ impl Taken {
         self.open(plan, &nodes, &values);
     }
 
+    /// With what it takes for `gifts`, handed on to other parts, those stored by their names among
+    /// `outputs`.
+    pub(super) fn given(mut self, plan: &Plan, outputs: &[(String, usize)], gifts: &[Gift]) -> Taken {
+        gifts.iter().for_each(|g| self.gift(plan, g));
+        let stored = |o: &&(String, usize)| gifts.iter().any(|g| g.stored() == Some(&o.0));
+        self.slots.extend(outputs.iter().filter(stored).map(|o| o.1));
+        self
+    }
+
     /// With the value of `slots` too.
     pub(super) fn and(&self, slots: impl IntoIterator<Item = usize>) -> Taken {
         let mut with = self.clone();
@@ -284,7 +293,12 @@ fn every(plan: &Plan) -> Vec<Call> {
 /// what is left when nothing nobody reads is made. What else a structure holds is used by nothing, so
 /// it is not asked whether that could run.
 pub(super) fn used(plan: &Plan, taken: &Taken) -> HashSet<Call> {
-    run_and_read(plan, &HashSet::new(), &every(plan), taken).0.into_iter().collect()
+    used_and_read(plan, taken).0.into_iter().collect()
+}
+
+/// [`used`], with the slots read stored and the nodes whose state is.
+pub(super) fn used_and_read(plan: &Plan, taken: &Taken) -> (Vec<Call>, HashSet<usize>, HashSet<usize>) {
+    run_and_read(plan, &HashSet::new(), &every(plan), taken)
 }
 
 /// Per feature some input exists with ([`crate::Port::only_with`]), the nodes [`used`] for it alone:

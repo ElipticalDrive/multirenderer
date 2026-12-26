@@ -200,7 +200,7 @@ impl Program {
         }
         let stored = self.plan.ports[slot].stored.expect("checked: an output is stored");
         let (engine, buffer, count) = s.held.first().cloned().expect("a value was not produced");
-        let device = self.engines[engine].backend.device_name();
+        let device = self.engines[engine].backend().device_name();
         Some(Lives { device, buffer, words: count * stored.words, stored, engine })
     }
 
@@ -291,7 +291,8 @@ impl Program {
     fn give(&mut self) {
         let Some((gives, given)) = self.gives.take() else { return };
         let mut words: HashMap<&str, asynchronous::Words> = HashMap::new();
-        for (name, slot) in &given {
+        let made = |name: &String| gives.sources().any(|s| s.1.iter().any(|g| g.stored() == Some(name)));
+        for (name, slot) in given.iter().filter(|g| made(&g.0)) {
             words.insert(name, (self.output_words(*slot), self.slots[*slot].extent));
         }
         let labels: Vec<_> = gives.sources().map(|(of, gifts)| self.gift_labels(of, gifts, &given)).collect();
@@ -858,7 +859,7 @@ impl Program {
         let mut calls = vec![];
         for (k, ((mate, member), mut io)) in mates.iter_mut().zip(members).zip(ios).enumerate() {
             give_adapted(&mut io, node, &adapted[k]);
-            calls.push((member.share().clone(), (member, &*self.engines[self.exec[n][k]].backend, mate, io)));
+            calls.push((member.share().clone(), (member, &**self.engines[self.exec[n][k]].backend(), mate, io)));
         }
         let run = |(member, backend, mate, mut io): (&Placed, &dyn Backend, &mut Box<dyn DynNode>, Io)| {
             member.run(1, || backend.call(mate.as_mut(), function, &mut io));

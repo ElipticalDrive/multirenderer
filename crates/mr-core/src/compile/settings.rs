@@ -757,7 +757,7 @@ impl Program {
     /// them, holds knob values of any of `nodes`.
     fn holding_now(&self, keys: impl Iterator<Item = (usize, usize, usize)>, nodes: &[usize]) -> Vec<(usize, usize, usize)> {
         // Per engine, those of `nodes` whose values its code holds.
-        let bakes = |e: &Engine, m: usize| e.backend.bakes_knobs(&self.plan, m);
+        let bakes = |e: &Engine, m: usize| e.opened().is_some_and(|b| b.bakes_knobs(&self.plan, m));
         let baked = |e: &Engine| nodes.iter().copied().filter(|&m| bakes(e, m)).collect();
         let baked: Vec<Vec<usize>> = self.engines.iter().map(baked).collect();
         let holds = |&(m, f, e): &(usize, usize, usize)| {
@@ -785,7 +785,7 @@ impl Program {
         let mut made = vec![];
         for key @ (m, f, e) in rebuild {
             let engine = &self.engines[e];
-            let (b, cost) = build_timed(&*engine.backend, engine.api, &self.plan, (m, f), BuildWhen::Knob);
+            let (b, cost) = build_timed(&**engine.backend(), engine.api, &self.plan, (m, f), BuildWhen::Knob);
             self.counted.build_costs.push(cost);
             match b {
                 Ok(b) => made.push((key, b)),

@@ -72,7 +72,7 @@ impl Program {
     /// Replaces each of `into` by the first words of its buffer of `bufs` on engine `e`, in one
     /// wait for its device ([`crate::Backend::read`]).
     pub(super) fn read_back(&mut self, e: usize, bufs: &[(&Buf, usize)], into: &mut [Vec<u32>]) {
-        waiting(|| self.engines[e].backend.read(bufs, into));
+        waiting(|| self.engines[e].backend().read(bufs, into));
         self.has_read(e, 1, bufs.iter().map(|(_, w)| 4 * w).sum());
     }
 
@@ -302,7 +302,7 @@ impl Program {
     /// equal), unless the options say otherwise ([`crate::Options::write_changed`]); else a
     /// buffer is uploaded whole.
     fn send(&mut self, e: usize, kept: Option<(Buf, Vec<u32>)>, words: Vec<u32>) -> (Buf, Vec<u32>) {
-        let backend = self.engines[e].backend.clone();
+        let backend = self.engines[e].backend().clone();
         if let Some((buf, sent)) = kept
             && self.options.write_changed
             && sent.len() == words.len()
@@ -321,7 +321,7 @@ impl Program {
     /// A buffer on engine `e` holding `words`, counted as written from the host.
     pub(super) fn upload(&mut self, e: usize, words: &[u32]) -> Buf {
         self.uploaded += 4 * words.len();
-        self.engines[e].backend.upload(words)
+        self.engines[e].backend().upload(words)
     }
 
     /// Each of `words` uploaded to engine `e`, with its length: a state's bindings as a copy

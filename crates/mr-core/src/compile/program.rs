@@ -1,6 +1,6 @@
 //! Compiling: a structure and its library made into a program, step by step.
 
-use std::{borrow::Cow, collections::{BTreeSet, HashMap, HashSet}, panic::{AssertUnwindSafe, catch_unwind}, sync::Arc};
+use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, HashMap, HashSet}, panic::{AssertUnwindSafe, catch_unwind}, sync::Arc};
 
 use crate::{
     Library,
@@ -23,9 +23,9 @@ use super::{
     edges::{EdgeHow, EdgeShown, bound, check_marks, edge_report},
     engines::Engine,
     failure::{Invalid, Refusals, invalid, panic_text},
-    fuse::{Taken, fused_schedule, fusions, mark_unread, used, used_for},
+    fuse::{Taken, fused_schedule, fusions, mark_unread, used, used_and_read, used_for},
     late::{LATE, Late, shadow_copies},
-    nodes::{Given, Making, Planned, SystemNode, make_nodes, plan_nodes, units_refused},
+    nodes::{Given, Making, Planned, SystemNode, make_nodes, units_refused},
     options::{Builds, Options},
     order::order,
     over_gates::{OverGates, crossed_shadows, given_after},
@@ -393,13 +393,11 @@ impl Program {
         let mut split = refused.of(asynchronous::split(&gated.structure, lib, &gated.gates, inputs, &lines, &together, options.merge));
         // Every producer's part and the caller's checked, no code made: what makes each,
         // kept for where it is made.
-        refused.add(split.check_parts(lib, options, &requests, (&gated.gates, inputs), &producers));
-        let given = (&split.arrivals[..], &gated.gates[..], &inputs[..]);
-        let planned = refused.of(plan_nodes(&split.callers, lib, given));
-        let gives: Vec<asynchronous::Gift> = split.gives.iter().flat_map(|g| g.gifts()).cloned().collect();
-        let caller = (lines.scheduler(), &requests, &gives[..], Some(computes.as_deref()));
+        let around = (&gated.gates[..], &inputs[..]);
+        let caller = (lines.scheduler(), &engines[..], computes.as_deref());
+        let (wrong, callers) = split.checked(lib, options, &requests, around, &producers, caller);
+        refused.add(wrong);
         refused.add(super::kept_data::in_the_callers(&split.callers, lib, given_structure));
-        let callers = Program::checked(&split.callers, lib, options, given, &engines, &planned, caller);
         let make_callers = callers.map_err(|e| refused.add(e));
         if to != To::JudgeDiverted {
             let own = refused.found().to_vec();
@@ -580,32 +578,34 @@ impl Program {
         self.gives = Some((gives, given));
     }
 
-    /// A part of a structure (the caller's, a producer's), expanded and split, checked as
+    /// A part of a structure (the caller's, a producer's), expanded and split, laid out as
     /// [`Program::compile_with`] compiles it, its arrivals, gates and input nodes given, its nodes
-    /// `planned` ([`plan_nodes`]), run by `scheduler`, handing `gifts` on to other parts (the
-    /// caller's part: said so by the outputs it computes, all where it names none), what the views request of the system in `requests`, on the engines `reuse` where it runs on them, no
-    /// code made (the engines it runs on opened, and the node objects asked whether they take
-    /// words made: [`words_refused`]): every refusal
+    /// `planned` ([`plan_nodes`]), run by `scheduler`, handing `gifts` on to other parts, a list per
+    /// source (the caller's part: said so by the outputs it computes, all where it names none), what
+    /// the views request of the system in `requests`, on the engines `reuse` where it runs on them,
+    /// none opened: what it needs of devices and of other parts, by which what is read is known, and
+    /// what checks it then ([`Laid`]): the engines asked for opened, no code made (the node objects
+    /// asked whether they take words made: [`words_refused`]), every refusal
     /// of it but those of `planned` and those marked in `structure` (none where nothing else is),
     /// or what makes its objects, its code and its program. A check that needs what is refused of a
     /// node passes that node over, and only it. Its making fails only where what is made says so: a
     /// backend's build, a mark read from built code, a gate's link that cannot be opened.
-    pub(crate) fn checked(
-        structure: &BuiltStructure,
-        lib: &Library,
+    pub(crate) fn laid<'a>(
+        structure: &'a BuiltStructure,
+        lib: &'a Library,
         options: Options,
-        (arrivals, gates, inputs): Around,
+        (arrivals, gates, inputs): Around<'a>,
         reuse: &[Engine],
         planned: &[Option<Planned>],
-        (scheduler, requests, gifts, asked): (&Arc<Scheduler>, &Arc<Requests>, &[asynchronous::Gift], Option<CallersAsked>),
-    ) -> Result<Checked, Vec<Invalid>> {
+        (scheduler, requests, gifts, asked): Among<'a>,
+    ) -> Laid<'a> {
         // The caller's part is given the outputs it computes (none named: all); those of its
-        // outputs another part reads it always computes.
+        // outputs another part reads it computes whatever is asked.
         let callers = asked.is_some();
-        let computes: Asked = asked.flatten().map(<[String]>::to_vec);
-        let read_beside: Vec<&String> = gifts.iter().filter_map(asynchronous::Gift::stored).collect();
+        let mut computes: Asked = asked.flatten().map(<[String]>::to_vec);
         let given = Given { arrivals, gates, inputs };
-        let (mut m, mut errors) = make_nodes(structure, lib, given, reuse, planned);
+        let mut errors = vec![];
+        let mut m = make_nodes(structure, lib, given, reuse, planned);
         let mut edges = bind_edges(&mut m, structure, arrivals, &mut errors);
         // The caller's part waits for no disk: refused there ([`super::kept_data::in_the_callers`]).
         let mut keeping = if callers { vec![] } else { super::kept_data::bind(&mut m, &mut errors) };
@@ -635,7 +635,7 @@ impl Program {
         let Edges { mut iterated, ends, .. } = edges;
         // An input whose start is left unbound by what is refused starts no rounds.
         iterated.retain(|it| m.nodes[it.input.0].bound[it.input.1].is_some());
-        let Making { nodes, mut objects, exec, engines, slot_count, empty, feature_own, mut misfits, homeless, .. } = m;
+        let Making { nodes, mut objects, mut exec, engines, slot_count, empty, feature_own, mut misfits, homeless, .. } = m;
         // A gate on an edge hands on what it reads; a far machine's run makes what it gives.
         let is_gate = |n: &Node| matches!(SystemNode::of(given, &n.id), Some(SystemNode::Gate(g)) if given.gates[g].far().is_none());
         let mut hands_on: HashSet<usize> = (0..nodes.len()).filter(|&n| is_gate(&nodes[n])).collect();
@@ -652,7 +652,7 @@ impl Program {
             fold: options.fold,
             caches: lib.apis().iter().map(|(_, api)| api.cache).collect(),
         };
-        let states: Vec<NodeState> = plan
+        let mut states: Vec<NodeState> = plan
             .nodes
             .iter()
             .enumerate()
@@ -665,18 +665,6 @@ impl Program {
                 ..NodeState::default()
             })
             .collect();
-        // What observes open functions reads their value, as the system's outputs are read.
-        // The outputs the structure states narrow to those asked for; what another part reads,
-        // never.
-        let computed = |o: &&(String, usize)| {
-            computes.as_ref().is_none_or(|c| c.contains(&o.0)) || read_beside.contains(&&o.0)
-        };
-        let watched: Vec<(String, usize)> = outputs
-            .iter()
-            .filter(computed)
-            .cloned()
-            .chain(observed.iter().map(|o| (o.0.clone(), plan.nodes[o.1.0].slots[o.1.1])))
-            .collect();
         let (first, refused) = pieces_first(&plan, structure);
         errors.extend(refused);
         let after = [given_after(&plan, &over_gates), far_after(&plan, &far_open, &arriving), first].concat();
@@ -684,250 +672,341 @@ impl Program {
         errors.extend(refused);
         let (mut rounds, refused) = rounds_of(&plan, &iterated, blocks, &outputs);
         errors.extend(refused);
-        // What is read beside the functions' reads: what rounds feed back, what open functions handed
-        // on are made over, and what is watched.
+        // What the part itself reads beside its functions' reads: what rounds feed back, what open
+        // functions handed over gates and machines are made over, the outputs asked for, and what is
+        // observed (what observes open functions reads their value, as the outputs are read).
         let mut handed = Taken::default().and(rounds.iter().flat_map(|r| &r.fed).map(|f| f.slot));
         over_gates.iter().for_each(|c| handed.open(&plan, &c.closure, &c.values));
         handed.slots.extend(keeping.iter().map(|k| plan.nodes[k.node].slots[k.output]));
         // One made of what another gives back is read after it.
         keeping.sort_by_key(|k| full.iter().position(|c| c.0 == k.node));
         let far = far_open.iter().flat_map(|o| &o.gifts).map(|g| &g.1);
-        gifts.iter().chain(hands.iter().map(|h| &h.1)).chain(far).for_each(|g| handed.gift(&plan, g));
-        let kept = handed.and(watched.iter().map(|w| w.1));
+        hands.iter().map(|h| &h.1).chain(far).for_each(|g| handed.gift(&plan, g));
+        let given_on = |name: &String| gifts.iter().copied().flatten().any(|g| g.stored() == Some(name));
+        let asked_for = |o: &&(String, usize)| !given_on(&o.0) && computes.as_ref().is_none_or(|c| c.contains(&o.0));
+        let own = handed.and(outputs.iter().filter(asked_for).map(|o| o.1)).and(observed.iter().map(|o| plan.nodes[o.1.0].slots[o.1.1]));
         // What nothing reads is asked nowhere whether it can run where it stands; what only an
         // output not asked for reads is, as that may be asked for as the program runs.
-        let any = kept.and(outputs.iter().map(|o| o.1));
-        let used = used(&plan, &any);
-        misfits.retain(|(n, _)| used.iter().any(|c| c.0 == *n));
-        unsure.extend(misfits.iter().map(|u| u.0).filter(|n| homeless.contains(n)));
-        let ((mut native_open, shadow_engines, wanted), mut misplaced) = place(&plan, &engines, &exec, &states, &unsure, &used);
-        misplaced.append(&mut misfits);
-        let wanted = wanted.into_iter().filter(|(n, _)| !unsure.contains(n)).collect();
-        misplaced.extend(words_refused(wanted, &mut objects, &plan.nodes, given));
-        // What cannot run where it stands and is used for a feature alone is refused for it.
-        let needed_for = if misplaced.is_empty() { vec![] } else { used_for(&plan, &any) };
-        let (misplaced, unplaced): (Vec<usize>, Vec<Invalid>) = misplaced
-            .into_iter()
-            .map(|(n, mut e)| {
-                let features: Vec<&str> = needed_for.iter().filter(|f| e.unfit && f.1.contains(&n)).map(|f| f.0).collect();
-                if !features.is_empty() {
-                    let what = if features.len() == 1 { "the feature" } else { "the features" };
-                    e.reason = format!("{}; it runs for {what} {} alone", e.reason, crate::features::named(features));
-                }
-                (n, e)
-            })
-            .unzip();
-        errors.extend(unplaced);
-        // What nothing reads is written nowhere, and joined over no rounds.
-        let (read, states_read) = mark_unread(&mut plan, &full, &kept);
-        rounds.iter_mut().for_each(|r| r.collect.retain(|c| read.contains(&c.0)));
-        // The arriving nodes something reads, themselves or as the nodes made again for the open
-        // functions arriving there: what arrives at any other is not taken.
-        let is_read = |n: usize| states_read.contains(&n) || plan.nodes[n].slots.iter().any(|s| read.contains(s));
-        let mut heard: HashSet<String> = (0..plan.nodes.len()).filter(|&n| is_read(n)).map(|n| plan.nodes[n].id.clone()).collect();
-        heard.extend(arriving.iter().filter(|a| a.shadows.iter().any(|&s| is_read(s))).filter_map(|a| Some(a.tap.arriving()?.to_string())));
-        let (scheduler, requests) = (scheduler.clone(), requests.clone());
-        // Where the calls of the nodes the program placed run; the system's own run where their
-        // part does.
-        let place = |spec: &crate::structure::NodeSpec| {
-            SystemNode::of(given, &spec.id).is_none().then(|| (spec.id.clone(), scheduler.placed(&spec.id, spec.unit.as_deref(), callers)))
-        };
-        let by_id: HashMap<String, Placed> = structure.nodes.iter().filter_map(place).collect();
-        let places: Vec<Option<Placed>> = plan.nodes.iter().map(|n| by_id.get(&n.id).cloned()).collect();
-        // Where each member of a work group runs its share of a node on the group.
-        let shared = |spec: &crate::structure::NodeSpec| {
-            let group = structure.topology.unit(spec.unit.as_deref()?).filter(|u| u.is_group())?;
-            let members = group.members.iter().map(|m| scheduler.placed(&spec.id, Some(m), false)).collect();
-            Some((spec.id.clone(), members))
-        };
-        let by_id: HashMap<String, Vec<Placed>> = structure.nodes.iter().filter_map(shared).collect();
-        let members: Vec<Vec<Placed>> = plan.nodes.iter().map(|n| by_id.get(&n.id).cloned().unwrap_or_default()).collect();
-        let marks: HashMap<(usize, usize), bool> = structure
-            .edges
-            .iter()
-            .zip(&ends)
-            .filter_map(|(e, end)| Some(((*end)?, e.timing.fuse()?)))
-            .collect();
-        let on = options.fuse;
-        // The marks asked of the fused form as it stands before any build: whether an edge fuses
-        // needs both its ends known and placed (not the order, which decides of open functions
-        // alone), so nothing is said of one at a node refused.
-        let refused: HashSet<usize> = unsure.iter().copied().chain(misplaced).collect();
-        let (inline, why) = fusions(&plan, &engines, &exec, &marks, on, (&full, &kept), (&refused, &places));
-        let known = |&(_, (n, i)): &(_, (usize, usize))| {
-            let writer = plan.nodes[n].bound[i].and_then(|s| plan.writer.get(&s));
-            !refused.contains(&n) && writer.is_some_and(|w| !refused.contains(&w.0))
-        };
-        let marked: Vec<_> = bound(structure, &ends).into_iter().filter(known).collect();
-        let shown = edge_report(&plan, &engines, &exec, structure, &marked, &inline, &why);
-        errors.extend(check_marks(&marked, &shown, options.fuse).err().into_iter().flatten());
-        if !errors.is_empty() || !unsure.is_empty() {
-            return Err(errors);
-        }
-        let shadow_copy = shadow_copies(&plan, &full, &rounds, &states, &shadow_engines);
-        let opened = engines.clone();
-        let make = move |structure: &BuiltStructure, lib: &Library, (arrivals, gates, inputs): Around| {
-            let given = Given { arrivals, gates, inputs };
-            // The node objects not made for a check; a gate's link that cannot be opened is a
-            // failure of the machine's network, no fault of the structure.
-            let mut made = vec![];
-            let mut refused = vec![];
-            for (object, node) in objects.into_iter().zip(&plan.nodes) {
-                match object.make(node, given) {
-                    Ok(object) => made.push(object),
-                    Err(e) => refused.push(e),
+        let any = gifts.iter().fold(own.clone(), |any, g| any.given(&plan, &outputs, g)).and(outputs.iter().map(|o| o.1));
+        let needs = |taken: &Taken| Needs::of(&plan, &exec, &arriving, taken);
+        let laid = (needs(&own), gifts.iter().map(|g| needs(&own.clone().given(&plan, &outputs, g))).collect());
+        let open = (0..engines.len()).filter(|&e| engines[e].opened().is_some()).collect();
+        let check = move |demand: &Demand| {
+            let made = || gifts.iter().zip(&demand.made).filter(|g| *g.1).map(|g| *g.0);
+            let kept = match demand.idle {
+                true => Taken::default(),
+                false => made().fold(own, |kept, g| kept.given(&plan, &outputs, g)),
+            };
+            // A producer making less than all it gives computes that alone.
+            if !callers && demand.made.contains(&false) {
+                computes = Some(made().flatten().filter_map(asynchronous::Gift::stored).cloned().collect());
+            }
+            // What is read stands on open devices; a node on one that cannot be opened runs on
+            // nothing known.
+            for (&e, readers) in &demand.open {
+                let Err(why) = engines[e].open() else { continue };
+                let names = readers.iter().map(|&n| plan.nodes[n].id.as_str()).collect::<Vec<_>>();
+                errors.push(super::not_opened(engines[e].device, engines[e].api, why, &names));
+                for &n in readers {
+                    (exec[n], states[n].owner) = (vec![], None);
+                    unsure.insert(n);
                 }
             }
-            if !refused.is_empty() {
-                return Err(refused);
+            let full = if demand.idle { vec![] } else { full };
+            let used = used(&plan, &any);
+            misfits.retain(|(n, _)| used.iter().any(|c| c.0 == *n));
+            unsure.extend(misfits.iter().map(|u| u.0).filter(|n| homeless.contains(n)));
+            let ((mut native_open, shadow_engines, wanted), mut misplaced) = place(&plan, &engines, &exec, &states, &unsure, &used);
+            misplaced.append(&mut misfits);
+            let wanted = wanted.into_iter().filter(|(n, _)| !unsure.contains(n)).collect();
+            misplaced.extend(words_refused(wanted, &mut objects, &plan.nodes, given));
+            // What cannot run where it stands and is used for a feature alone is refused for it.
+            let needed_for = if misplaced.is_empty() { vec![] } else { used_for(&plan, &any) };
+            let (misplaced, unplaced): (Vec<usize>, Vec<Invalid>) = misplaced
+                .into_iter()
+                .map(|(n, mut e)| {
+                    let features: Vec<&str> = needed_for.iter().filter(|f| e.unfit && f.1.contains(&n)).map(|f| f.0).collect();
+                    if !features.is_empty() {
+                        let what = if features.len() == 1 { "the feature" } else { "the features" };
+                        e.reason = format!("{}; it runs for {what} {} alone", e.reason, crate::features::named(features));
+                    }
+                    (n, e)
+                })
+                .unzip();
+            errors.extend(unplaced);
+            // What nothing reads is written nowhere, and joined over no rounds.
+            let (read, states_read) = match demand.idle {
+                true => Default::default(),
+                false => mark_unread(&mut plan, &full, &kept),
+            };
+            rounds.iter_mut().for_each(|r| r.collect.retain(|c| read.contains(&c.0)));
+            // What arrives where nothing reads it is not taken.
+            let heard = heard(&plan, &arriving, &read, &states_read);
+            let (scheduler, requests) = (scheduler.clone(), requests.clone());
+            // Where the calls of the nodes the program placed run; the system's own run where their
+            // part does.
+            let place = |spec: &crate::structure::NodeSpec| {
+                SystemNode::of(given, &spec.id).is_none().then(|| (spec.id.clone(), scheduler.placed(&spec.id, spec.unit.as_deref(), callers)))
+            };
+            let by_id: HashMap<String, Placed> = structure.nodes.iter().filter_map(place).collect();
+            let places: Vec<Option<Placed>> = plan.nodes.iter().map(|n| by_id.get(&n.id).cloned()).collect();
+            // Where each member of a work group runs its share of a node on the group.
+            let shared = |spec: &crate::structure::NodeSpec| {
+                let group = structure.topology.unit(spec.unit.as_deref()?).filter(|u| u.is_group())?;
+                let members = group.members.iter().map(|m| scheduler.placed(&spec.id, Some(m), false)).collect();
+                Some((spec.id.clone(), members))
+            };
+            let by_id: HashMap<String, Vec<Placed>> = structure.nodes.iter().filter_map(shared).collect();
+            let members: Vec<Vec<Placed>> = plan.nodes.iter().map(|n| by_id.get(&n.id).cloned().unwrap_or_default()).collect();
+            let marks: HashMap<(usize, usize), bool> = structure
+                .edges
+                .iter()
+                .zip(&ends)
+                .filter_map(|(e, end)| Some(((*end)?, e.timing.fuse()?)))
+                .collect();
+            let on = options.fuse;
+            // The marks asked of the fused form as it stands before any build: whether an edge fuses
+            // needs both its ends known and placed (not the order, which decides of open functions
+            // alone), so nothing is said of one at a node refused.
+            let refused: HashSet<usize> = unsure.iter().copied().chain(misplaced).collect();
+            let (inline, why) = fusions(&plan, &engines, &exec, &marks, on, (&full, &kept), (&refused, &places));
+            let known = |&(_, (n, i)): &(_, (usize, usize))| {
+                let writer = plan.nodes[n].bound[i].and_then(|s| plan.writer.get(&s));
+                !refused.contains(&n) && writer.is_some_and(|w| !refused.contains(&w.0))
+            };
+            let marked: Vec<_> = bound(structure, &ends).into_iter().filter(known).collect();
+            let shown = edge_report(&plan, &engines, &exec, structure, &marked, &inline, &why);
+            errors.extend(check_marks(&marked, &shown, options.fuse).err().into_iter().flatten());
+            if !errors.is_empty() || !unsure.is_empty() {
+                return Err(errors);
             }
-            let mut dynamic = made;
-            hands_on.extend((0..dynamic.len()).filter(|&n| dynamic[n].hands_on()));
-            let handles = handles(&plan, &engines, &exec, &states, &dynamic, &mut native_open, observed);
-            // Nodes kept apart: their objects are not of the types their built code takes (a node
-            // made by other than its component's code: wrapped, substituted).
-            let mut apart = HashSet::new();
-            let bound = bound(structure, &ends);
-            let (edges, form, pending, built, build_costs, fused_keys) = loop {
-                let (inline, why) = fusions(&plan, &engines, &exec, &marks, on, (&full, &kept), (&apart, &places));
-                let edges = edge_report(&plan, &engines, &exec, structure, &bound, &inline, &why);
-                // Checked already as the structure stands: refused here only where built code took
-                // a node apart.
-                check_marks(&bound, &edges, options.fuse)?;
-                // The dynamic form runs every function something reads, every output stored.
-                let read = fused_schedule(&plan, &HashSet::new(), &full, &kept);
-                let schedule = if on { fused_schedule(&plan, &inline, &full, &kept) } else { read.clone() };
-                let reads = |schedule: &[Call]| host_reads(&plan, &exec, &engines, schedule, &native_open, &outputs, &rounds, options.join_on_device);
-                let dynamic_form = Form { inline: HashSet::new(), host_reads: reads(&read), schedule: read };
-                let fused_form = Form { inline, host_reads: reads(&schedule), schedule };
-                let fused_keys: Vec<(usize, usize, usize)> = to_build(&plan, &exec, &engines, &fused_form)
-                    .into_iter()
-                    .filter(|&(n, f, _)| fused_form.inline.iter().any(|&(m, g, _)| (m, g) == (n, f)))
-                    .collect();
-                // Run at once in the dynamic form, the fused one built apart; or in the fused one.
-                let (form, pending) = if options.builds == Builds::Background && !fused_keys.is_empty() {
-                    (dynamic_form, Some((fused_form, fused_keys.clone())))
-                } else {
-                    (fused_form, None)
+            let shadow_copy = shadow_copies(&plan, &full, &rounds, &states, &shadow_engines);
+            let opened = engines.clone();
+            let make = move |structure: &BuiltStructure, lib: &Library, (arrivals, gates, inputs): Around| {
+                let given = Given { arrivals, gates, inputs };
+                // The node objects not made for a check; a gate's link that cannot be opened is a
+                // failure of the machine's network, no fault of the structure.
+                let mut made = vec![];
+                let mut refused = vec![];
+                for (object, node) in objects.into_iter().zip(&plan.nodes) {
+                    match object.make(node, given) {
+                        Ok(object) => made.push(object),
+                        Err(e) => refused.push(e),
+                    }
+                }
+                if !refused.is_empty() {
+                    return Err(refused);
+                }
+                let mut dynamic = made;
+                hands_on.extend((0..dynamic.len()).filter(|&n| dynamic[n].hands_on()));
+                let handles = handles(&plan, &engines, &exec, &states, &dynamic, &mut native_open, observed);
+                // Nodes kept apart: their objects are not of the types their built code takes (a node
+                // made by other than its component's code: wrapped, substituted).
+                let mut apart = HashSet::new();
+                let bound = bound(structure, &ends);
+                let (edges, form, pending, built, build_costs, fused_keys) = loop {
+                    let (inline, why) = fusions(&plan, &engines, &exec, &marks, on, (&full, &kept), (&apart, &places));
+                    let edges = edge_report(&plan, &engines, &exec, structure, &bound, &inline, &why);
+                    // Checked already as the structure stands: refused here only where built code took
+                    // a node apart.
+                    check_marks(&bound, &edges, options.fuse)?;
+                    // The dynamic form runs every function something reads, every output stored.
+                    let read = fused_schedule(&plan, &HashSet::new(), &full, &kept);
+                    let schedule = if on { fused_schedule(&plan, &inline, &full, &kept) } else { read.clone() };
+                    let reads = |schedule: &[Call]| host_reads(&plan, &exec, &engines, schedule, &native_open, &outputs, &rounds, options.join_on_device);
+                    let dynamic_form = Form { inline: HashSet::new(), host_reads: reads(&read), schedule: read };
+                    let fused_form = Form { inline, host_reads: reads(&schedule), schedule };
+                    let fused_keys: Vec<(usize, usize, usize)> = to_build(&plan, &exec, &engines, &fused_form)
+                        .into_iter()
+                        .filter(|&(n, f, _)| fused_form.inline.iter().any(|&(m, g, _)| (m, g) == (n, f)))
+                        .collect();
+                    // Run at once in the dynamic form, the fused one built apart; or in the fused one.
+                    let (form, pending) = if options.builds == Builds::Background && !fused_keys.is_empty() {
+                        (dynamic_form, Some((fused_form, fused_keys.clone())))
+                    } else {
+                        (fused_form, None)
+                    };
+                    plan.inline = form.inline.clone();
+                    // A back end's own failure to build.
+                    let (built, build_costs) = build_now(&plan, &engines, to_build(&plan, &exec, &engines, &form))?;
+                    let unfit = unfit(&engines, &mut dynamic, &built);
+                    if unfit.is_subset(&apart) {
+                        break (edges, form, pending, built, build_costs, fused_keys);
+                    }
+                    apart.extend(unfit);
                 };
-                plan.inline = form.inline.clone();
-                // A back end's own failure to build.
-                let (built, build_costs) = build_now(&plan, &engines, to_build(&plan, &exec, &engines, &form))?;
-                let unfit = unfit(&engines, &mut dynamic, &built);
-                if unfit.is_subset(&apart) {
-                    break (edges, form, pending, built, build_costs, fused_keys);
+                let known = super::Known::of(&plan, arrivals);
+                let mut program = Program {
+                    plan,
+                    dynamic,
+                    exec,
+                    places,
+                    members,
+                    mates: HashMap::new(),
+                    pieces: HashMap::new(),
+                    scheduler,
+                    engines,
+                    schedule: form.schedule,
+                    rounds,
+                    keys: HashMap::new(),
+                    native_open,
+                    shadow_engines,
+                    shadow_copy,
+                    empty_now: HashSet::new(),
+                    emptied: HashSet::new(),
+                    own_fn: arriving.iter().flat_map(|a| a.own.iter().copied()).chain(crossed_own).chain(feature_own).collect(),
+                    over_gates,
+                    far_open,
+                    hands,
+                    given: HashMap::new(),
+                    given_knobs: HashMap::new(),
+                    kept_nodes: HashSet::new(),
+                    arrived_root: arriving.iter().flat_map(|a| a.shadows.iter().map(move |&s| (s, a.root))).collect(),
+                    arriving,
+                    slots: (0..slot_count).map(|_| Slot::default()).collect(),
+                    starting: HashSet::new(),
+                    last: (0..slot_count).map(|_| Slot::default()).collect(),
+                    scratch: vec![vec![]; slot_count],
+                    read: HashMap::new(),
+                    outputs_read: 0,
+                    words_copied: 0,
+                    shares: HashMap::new(),
+                    unwanted: HashSet::new(),
+                    host_reads: form.host_reads,
+                    outputs,
+                    hands_on,
+                    handles,
+                    source: Source::Part,
+                    features: vec![],
+                    apart: vec![],
+                    edge_of: vec![],
+                    joins: vec![],
+                    built,
+                    states,
+                    emit_room: HashMap::new(),
+                    round: 0,
+                    waits: 0,
+                    uploaded: 0,
+                    downloaded: 0,
+                    rounds_run: 0,
+                    batches_run: 0,
+                    times: vec![],
+                    parts: vec![],
+                    shot: None,
+                    host_words: HashMap::new(),
+                    edges,
+                    fused_build: None,
+                    alive: Alive::new(),
+                    build_failures: vec![],
+                    checking: None,
+                    swap_checks: options.swap_checks,
+                    options,
+                    checks: vec![],
+                    starts: HashMap::new(),
+                    running: vec![],
+                    submitted: vec![],
+                    inside: None,
+                    failed: None,
+                    producers: vec![],
+                    feeds: asynchronous::feeds(arrivals, &heard),
+                    gives: None,
+                    known,
+                    labels: super::Labels::default(),
+                    keeping,
+                    caller: CallerSet::default(),
+                    counted: Counted { build_costs, ..Counted::default() },
+                    lib: lib.clone(),
+                    unchanged: Default::default(),
+                    requests,
+                    switch: None,
+                    computes,
+                    asking: Default::default(),
+                    diverted: vec![],
+                    diverting: None,
+                };
+                if let Some((form, keys)) = pending {
+                    program.build_later(form, keys);
+                } else if program.swap_checks > 0 {
+                    let functions = each_once(fused_keys.iter().map(|&(n, f, _)| (n, f)));
+                    program.check_beside(functions, BuildWhen::Compile);
                 }
-                apart.extend(unfit);
+                Ok(program)
             };
-            let known = super::Known::of(&plan, arrivals);
-            let mut program = Program {
-                plan,
-                dynamic,
-                exec,
-                places,
-                members,
-                mates: HashMap::new(),
-                pieces: HashMap::new(),
-                scheduler,
-                engines,
-                schedule: form.schedule,
-                rounds,
-                keys: HashMap::new(),
-                native_open,
-                shadow_engines,
-                shadow_copy,
-                empty_now: HashSet::new(),
-                emptied: HashSet::new(),
-                own_fn: arriving.iter().flat_map(|a| a.own.iter().copied()).chain(crossed_own).chain(feature_own).collect(),
-                over_gates,
-                far_open,
-                hands,
-                given: HashMap::new(),
-                given_knobs: HashMap::new(),
-                kept_nodes: HashSet::new(),
-                arrived_root: arriving.iter().flat_map(|a| a.shadows.iter().map(move |&s| (s, a.root))).collect(),
-                arriving,
-                slots: (0..slot_count).map(|_| Slot::default()).collect(),
-                starting: HashSet::new(),
-                last: (0..slot_count).map(|_| Slot::default()).collect(),
-                scratch: vec![vec![]; slot_count],
-                read: HashMap::new(),
-                outputs_read: 0,
-                words_copied: 0,
-                shares: HashMap::new(),
-                unwanted: HashSet::new(),
-                host_reads: form.host_reads,
-                outputs,
-                hands_on,
-                handles,
-                source: Source::Part,
-                features: vec![],
-                apart: vec![],
-                edge_of: vec![],
-                joins: vec![],
-                built,
-                states,
-                emit_room: HashMap::new(),
-                round: 0,
-                waits: 0,
-                uploaded: 0,
-                downloaded: 0,
-                rounds_run: 0,
-                batches_run: 0,
-                times: vec![],
-                parts: vec![],
-                shot: None,
-                host_words: HashMap::new(),
-                edges,
-                fused_build: None,
-                alive: Alive::new(),
-                build_failures: vec![],
-                checking: None,
-                swap_checks: options.swap_checks,
-                options,
-                checks: vec![],
-                starts: HashMap::new(),
-                running: vec![],
-                submitted: vec![],
-                inside: None,
-                failed: None,
-                producers: vec![],
-                feeds: asynchronous::feeds(arrivals, &heard),
-                gives: None,
-                known,
-                labels: super::Labels::default(),
-                keeping,
-                caller: CallerSet::default(),
-                counted: Counted { build_costs, ..Counted::default() },
-                lib: lib.clone(),
-                unchanged: Default::default(),
-                requests,
-                switch: None,
-                computes,
-                asking: Default::default(),
-                diverted: vec![],
-                diverting: None,
-            };
-            if let Some((form, keys)) = pending {
-                program.build_later(form, keys);
-            } else if program.swap_checks > 0 {
-                let functions = each_once(fused_keys.iter().map(|&(n, f, _)| (n, f)));
-                program.check_beside(functions, BuildWhen::Compile);
-            }
-            Ok(program)
+            Ok(Checked { engines: opened, make: Box::new(make) })
         };
-        Ok(Checked { engines: opened, make: Box::new(make) })
+        Laid { own: laid.0, gives: laid.1, open, check: Box::new(check) }
     }
 }
 
-/// What the caller's part is asked to compute ([`Program::checked`]): the outputs asked for (all
+/// A part of a structure laid out, no device opened for it ([`Program::laid`]).
+pub(crate) struct Laid<'a> {
+    /// What it needs to run at all, and to make each thing it gives too.
+    pub(crate) own: Needs,
+    pub(crate) gives: Vec<Needs>,
+    /// Its engines open already.
+    pub(crate) open: HashSet<usize>,
+    /// What checks it, what is read of it known.
+    pub(crate) check: Check<'a>,
+}
+
+/// What some of a part needs: the engines it runs on, each with the nodes running there, and the
+/// arriving nodes it reads, by name.
+pub(crate) struct Needs {
+    pub(crate) engines: BTreeMap<usize, BTreeSet<usize>>,
+    pub(crate) heard: HashSet<String>,
+}
+
+impl Needs {
+    /// Of what runs where `taken` is taken of `plan`, its nodes on the engines `exec`.
+    fn of(plan: &Plan, exec: &[Vec<usize>], arriving: &[Arriving], taken: &Taken) -> Needs {
+        let (runs, read, states) = used_and_read(plan, taken);
+        let mut engines: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+        for n in runs.into_iter().map(|c| c.0) {
+            exec[n].iter().for_each(|&e| _ = engines.entry(e).or_default().insert(n));
+        }
+        Needs { engines, heard: heard(plan, arriving, &read, &states) }
+    }
+}
+
+/// The arriving nodes something reads, where the slots `read` and the states of the nodes `states`
+/// are: themselves or as the nodes made again for the open functions arriving there.
+fn heard(plan: &Plan, arriving: &[Arriving], read: &HashSet<usize>, states: &HashSet<usize>) -> HashSet<String> {
+    let is_read = |n: usize| states.contains(&n) || plan.nodes[n].slots.iter().any(|s| read.contains(s));
+    let mut heard: HashSet<String> = (0..plan.nodes.len()).filter(|&n| is_read(n)).map(|n| plan.nodes[n].id.clone()).collect();
+    heard.extend(arriving.iter().filter(|a| a.shadows.iter().any(|&s| is_read(s))).filter_map(|a| Some(a.tap.arriving()?.to_string())));
+    heard
+}
+
+/// What is asked of a part laid out, once what is read of every part is known
+/// ([`crate::asynchronous::demanded`]).
+#[derive(Default)]
+pub(crate) struct Demand {
+    /// The engines to open, each with the nodes read that run there.
+    pub(crate) open: BTreeMap<usize, BTreeSet<usize>>,
+    /// Per thing it gives, whether it makes it: all but what needs a device not opened, which only
+    /// what nobody reads stands on.
+    pub(crate) made: Vec<bool>,
+    /// Whether it cannot run, for such a device, and need not: nobody reads what it gives.
+    pub(crate) idle: bool,
+}
+
+/// What a part has of the structure's others ([`Program::laid`]): what runs it, what the views
+/// request, what it gives, a list per source, and what the caller's part is asked for (a
+/// producer's: none).
+pub(crate) type Among<'a> =
+    (&'a Arc<Scheduler>, &'a Arc<Requests>, Vec<&'a [asynchronous::Gift]>, Option<CallersAsked<'a>>);
+
+/// What checks a part laid out, what is read of it known.
+type Check<'a> = Box<dyn FnOnce(&Demand) -> Result<Checked, Vec<Invalid>> + 'a>;
+
+/// What the caller's part is asked to compute ([`Program::laid`]): the outputs asked for (all
 /// where none are named).
 pub(crate) type CallersAsked<'a> = Option<&'a [String]>;
 
-/// The arrivals, gates and input nodes of a part of a structure ([`Program::checked`]).
+/// The arrivals, gates and input nodes of a part of a structure ([`Program::laid`]).
 pub(crate) type Around<'a> = (&'a [Arrival], &'a [gate::Gate], &'a [crate::input::Input]);
 
-/// A part of a structure checked ([`Program::checked`]): the engines it runs on, opened, and what
+/// A part of a structure checked ([`Laid`]): the engines it runs on, those read opened, and what
 /// makes its objects, its code and its program, given the part again.
 pub(crate) struct Checked {
     pub(crate) engines: Vec<Engine>,

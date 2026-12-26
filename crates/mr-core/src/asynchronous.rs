@@ -107,6 +107,7 @@
 //! Not yet: the nodes made again follow a knob changed on the producer's node only when the
 //! program is compiled anew.
 
+mod demand;
 mod open;
 mod parts;
 mod producer;

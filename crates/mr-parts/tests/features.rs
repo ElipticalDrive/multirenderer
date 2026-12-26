@@ -1204,8 +1204,11 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
         ),
         // A device not opened, and placement.
         (
-            wired(&[("of", "wordless"), ("ob", "base"), ("ot", "tied_nowhere"), ("op", "pass")], &[("of.f", "ot.f"), ("ob.out", "ot.x"), ("ot.out", "op.x")], |g| g.edges[2].timing = Timing::InRun { fuse: Some(true) }),
-            &["cpu: cannot be opened for `unopenable`"],
+            wired(&[("of", "wordless"), ("ob", "base"), ("ot", "tied_nowhere"), ("op", "pass")], &[("of.f", "ot.f"), ("ob.out", "ot.x"), ("ot.out", "op.x")], |g| {
+                g.edges[2].timing = Timing::InRun { fuse: Some(true) };
+                show(g, "oshown", "op.out");
+            }),
+            &["cpu: cannot be opened for `unopenable`: planted: no such device; `ot` runs on it"],
         ),
         (
             wired(&[("pf", "wordless"), ("pb", "base"), ("pt", "tied_stored")], &[("pf.f", "pt.f"), ("pb.out", "pt.x")], |_| {}),
@@ -1298,7 +1301,9 @@ fn a_producers_fault_is_refused_beside_another() {
         (|f| { f.o.knob("zz", 1); }, "o: `opens` has no knob `zz`", 2),
         (|f| { f.o.read("view", f.v); }, "`o.view` takes one edge and `v.value -> o.view` binds it already", 2),
         (|f| { f.bound.fuse(); }, "v.value -> o.view: marked `fuse`, and it cannot be: `o` reads it other than at its own index", 2),
-        (|f| { based(f, "tied_nowhere"); }, "cannot be opened for `unopenable`: planted: no such device", 2),
+        // (Read, as a device nobody reads anything on is not opened: by an output, lacking the
+        // support too.)
+        (|f| { f.s.output(based(f, "tied_nowhere").0.out("out")).named("d"); }, "cannot be opened for `unopenable`: planted: no such device; `u` runs on it", 3),
         (|f| { based(f, "tied_stored"); }, "u.f: is read as stored, and what is bound to it is open", 2),
         (|f| { let u = reading(f, "u", "tied"); u.read("x", u.out("out")); }, "a cycle with no timing to break it", 2),
         (|f| { let u = looped(f); u.read("x", u.out("out")).iterated(); }, "an iterated edge carries a set of items, and u.out", 2),

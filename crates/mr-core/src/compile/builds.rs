@@ -1,7 +1,7 @@
 //! Builds: what one costs, fused code built in the background and swapped in.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::{DynNode, Group, backend::{Backend, Bind, Built, Plan}, model::{Bound, Domain}};
 use super::{Program, each_once, engines::Engine, failure::{Invalid, invalid, panic_text}, swap_checks::{Checking, Shown}};
@@ -154,7 +154,7 @@ type BuiltNow = (HashMap<(usize, usize, usize), (Built, Vec<Bind>)>, Vec<BuildCo
 pub(super) fn build_now(plan: &Plan, engines: &[Engine], keys: Vec<(usize, usize, usize)>) -> Result<BuiltNow, Vec<Invalid>> {
     let (mut built, mut costs, mut errors) = (HashMap::new(), vec![], vec![]);
     for (n, f, e) in keys {
-        let (made, cost) = build_timed(&*engines[e].backend, engines[e].api, plan, (n, f), BuildWhen::Compile);
+        let (made, cost) = build_timed(&**engines[e].backend(), engines[e].api, plan, (n, f), BuildWhen::Compile);
         costs.push(cost);
         match made {
             Ok(b) => {
@@ -193,7 +193,7 @@ pub(super) fn unfit<'a>(
         let mut group = Group { binds: binds_now, extent, extents, probe: true, unfit: vec![] };
         // What a back end does beyond its built code (a wrapped one) is no answer: a panic
         // there leaves the build as it is, its failures named when it runs.
-        let probe = std::panic::AssertUnwindSafe(|| engines[e].backend.call_built(b, &mut group));
+        let probe = std::panic::AssertUnwindSafe(|| engines[e].backend().call_built(b, &mut group));
         let _ = std::panic::catch_unwind(probe);
         unfit.extend(group.unfit.iter().filter_map(|&k| match binds[k] {
             Bind::State(m, _) => Some(m),
@@ -231,14 +231,13 @@ type Apart = (Made, Failed, Vec<BuildCost>);
 /// and API name of each engine.
 fn build_apart(
     plan: Plan,
-    backends: Vec<(Arc<dyn Backend>, &'static str)>,
+    engines: Vec<Engine>,
     keys: Vec<(usize, usize, usize)>,
 ) -> std::thread::JoinHandle<Apart> {
     std::thread::spawn(move || {
         let (mut done, mut failed, mut costs) = (vec![], vec![], vec![]);
         for (n, f, e) in keys {
-            let (backend, api) = &backends[e];
-            let (made, cost) = build_timed(&**backend, api, &plan, (n, f), BuildWhen::Background);
+            let (made, cost) = build_timed(&**engines[e].backend(), engines[e].api, &plan, (n, f), BuildWhen::Background);
             costs.push(cost);
             match made {
                 Ok(b) => done.push(((n, f, e), b)),
@@ -268,9 +267,9 @@ impl Program {
     /// are neither `made` nor `failed`, which stand.
     pub(super) fn build_rest(&mut self, form: Form, keys: Vec<(usize, usize, usize)>, made: Made, failed: Failed) {
         let plan = Plan { inline: form.inline.clone(), ..self.plan.clone() };
-        let backends = self.engines.iter().map(|e| (e.backend.clone(), e.api)).collect();
+        let engines = self.engines.clone();
         let stands = |k: &(usize, usize, usize)| made.iter().any(|m| m.0 == *k) || failed.iter().any(|f| f.0 == Some(*k));
-        let thread = build_apart(plan, backends, keys.iter().copied().filter(|k| !stands(k)).collect());
+        let thread = build_apart(plan, engines, keys.iter().copied().filter(|k| !stands(k)).collect());
         self.fused_build = Some(FusedBuild { form, keys, made, failed, changed: vec![], thread });
     }
 

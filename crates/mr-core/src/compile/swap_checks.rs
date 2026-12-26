@@ -69,7 +69,7 @@ impl Program {
                         continue;
                     }
                     let engine = &self.engines[e];
-                    let (b, cost) = build_timed(&*engine.backend, engine.api, &self.plan, (m, g), when);
+                    let (b, cost) = build_timed(&**engine.backend(), engine.api, &self.plan, (m, g), when);
                     self.counted.build_costs.push(cost);
                     match b {
                         Ok(b) => made.push(((m, g, e), b)),

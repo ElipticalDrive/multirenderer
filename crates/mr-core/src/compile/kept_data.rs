@@ -108,13 +108,7 @@ pub(super) fn bind(m: &mut Making, errors: &mut Vec<Invalid>) -> Vec<Keeping> {
             Some((i, n.decl.outputs.iter().position(|o| Some(o.name) == p.kept_as)?))
         }).collect();
         for (input, output) in kept {
-            let host = match m.host() {
-                Ok(host) => host,
-                Err(e) => {
-                    errors.push(e);
-                    return all;
-                }
-            };
+            let host = m.host();
             let n = &m.nodes[node];
             let (id, port) = (format!("kept {}.{}", n.id, n.decl.outputs[output].name), n.decl.inputs[input].clone());
             if port.held != n.decl.outputs[output].held {

@@ -153,7 +153,7 @@ impl Program {
             }
             let words = self.states[o].copies[&e].buffers.clone();
             let words = if self.shadow_copy.contains(&(s, e)) {
-                let backend = &self.engines[e].backend;
+                let backend = self.engines[e].backend();
                 let spare = std::mem::take(&mut self.states[s].copies.entry(e).or_default().buffers);
                 words
                     .iter()

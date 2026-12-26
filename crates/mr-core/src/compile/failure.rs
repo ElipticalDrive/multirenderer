@@ -90,10 +90,11 @@ pub(crate) fn unrefused<T>((made, refused): (T, Vec<Invalid>)) -> Result<T, Vec<
 /// a device lacks stays unreachable.
 pub const REQUIRE_GPU: &str = "MR_REQUIRE_GPU";
 
-/// The refusal of `device`, which could not be opened for API `api` with error `err`: what
-/// cannot be reached here, or a fault where [`REQUIRE_GPU`] is 1.
-pub fn not_opened(device: &str, api: &str, err: impl std::fmt::Display) -> Invalid {
-    let why = format!("cannot be opened for `{api}`: {err}");
+/// The refusal of `device`, which could not be opened for API `api`, on which the nodes `nodes`
+/// run, with error `err`: what cannot be reached here, or a fault where [`REQUIRE_GPU`] is 1.
+pub fn not_opened(device: &str, api: &str, err: impl std::fmt::Display, nodes: &[&str]) -> Invalid {
+    let run = if nodes.len() == 1 { "runs" } else { "run" };
+    let why = format!("cannot be opened for `{api}`: {err}; `{}` {run} on it", nodes.join("`, `"));
     match std::env::var(REQUIRE_GPU).is_ok_and(|v| v == "1") {
         true => Invalid::new(device, format!("{why} ({REQUIRE_GPU}=1: every device is to be opened)")),
         false => Invalid::unreachable(device, why),

@@ -151,7 +151,7 @@ impl Program {
         kept.retain(|k| !k.free());
         let was = into.as_ref().map(|k| (k.given.token.clone(), k.given.id, k.room));
         let engine = &self.engines[lives.engine];
-        let made = waiting(|| engine.backend.share(&lives.buffer, lives.words, into.map(|k| k.given.held)));
+        let made = waiting(|| engine.backend().share(&lives.buffer, lives.words, into.map(|k| k.given.held)));
         let made = made.map_err(|why| format!("{}: {why}", engine.on()));
         let api = engine.api.to_string();
         let given = made.map(|(held, token)| {

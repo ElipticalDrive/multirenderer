@@ -1,8 +1,9 @@
 //! The run's devices and APIs, and which of them each node runs on.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::{Invalid, Library, backend::{ApiFacts, Backend}, model::{Combine, Domain, Out, Write}};
+use super::Call;
+use crate::{Invalid, Library, backend::{ApiFacts, Backend, OpenApi, Plan}, model::{Combine, Domain, Out, Write}};
 
 /// A slot of the run's device configuration and the APIs (indices into the library's) that
 /// can run on it.
@@ -46,7 +47,14 @@ impl Devices {
     }
 }
 
-/// A back end opened for this program: an API on a device.
+/// A back end once it is opened, and the lock held to open it.
+#[derive(Default)]
+struct OpenedOnce {
+    opening: Mutex<()>,
+    backend: OnceLock<Arc<dyn Backend>>,
+}
+
+/// A back end of this program: an API on a device, opened once something read runs on it.
 #[derive(Clone)]
 pub(crate) struct Engine {
     pub(super) device: &'static str,
@@ -56,10 +64,44 @@ pub(crate) struct Engine {
     pub(super) forms: &'static [(&'static str, crate::FormCode)],
     /// Its extension's code of the combines types state ([`crate::ApiDecl::combines`]).
     pub(super) combines: &'static [(&'static str, crate::CombineCode)],
-    pub(super) backend: Arc<dyn Backend>,
+    open: OpenApi,
+    /// Opened, by whichever of the programs holding it needs it first.
+    opened: Arc<OpenedOnce>,
 }
 
 impl Engine {
+    /// API `api` on `device`, not opened.
+    pub(super) fn new(device: &'static str, (name, api): &(&'static str, crate::ApiDecl)) -> Engine {
+        let (facts, forms, combines, open) = (api.facts, api.forms, api.combines, api.open.clone());
+        Engine { device, api: name, facts, forms, combines, open, opened: Arc::default() }
+    }
+
+    /// Opens its device, if it is not open; or why that cannot be.
+    pub(super) fn open(&self) -> Result<(), String> {
+        let _one = self.opened.opening.lock().unwrap_or_else(|e| e.into_inner());
+        if self.opened().is_none() {
+            let backend: Arc<dyn Backend> = Arc::from((self.open)(self.device)?);
+            super::keep::opened(self.device, self.api, self.facts.native, &backend);
+            let _ = self.opened.backend.set(backend);
+        }
+        Ok(())
+    }
+
+    /// Its back end, if it is open.
+    pub(super) fn opened(&self) -> Option<&Arc<dyn Backend>> {
+        self.opened.backend.get()
+    }
+
+    /// Its back end, for what runs on it.
+    pub(super) fn backend(&self) -> &Arc<dyn Backend> {
+        self.opened().unwrap_or_else(|| panic!("{} is not open, and only what nothing reads stands there", self.on()))
+    }
+
+    /// Whether it can run function `writer` compiled into `reader`; not open, it is asked once it is.
+    pub(super) fn can_fuse(&self, plan: &Plan, reader: Call, writer: Call) -> Result<(), String> {
+        self.opened().map_or(Ok(()), |b| b.can_fuse(plan, reader, writer))
+    }
+
     /// `the API on the device`, for messages.
     pub(super) fn on(&self) -> String {
         format!("`{}` on `{}`", self.api, self.device)

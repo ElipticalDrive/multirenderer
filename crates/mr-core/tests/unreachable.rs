@@ -15,7 +15,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("crates/mr-core/src/compile/failure.rs", "Invalid { unfit: true, ..Invalid::new(at, reason) }"),
     ("crates/mr-core/src/compile/failure.rs", "Invalid { parts_not_given: true, ..Invalid::unfit(at, reason) }"),
     ("crates/mr-core/src/compile/failure.rs", "false => Invalid::unreachable(device, why),"),
-    ("crates/mr-core/src/compile/nodes.rs", "let backend = (api.open)(device).map_err(|err| super::not_opened(device, name, err))?;"),
+    ("crates/mr-core/src/compile/program.rs", "errors.push(super::not_opened(engines[e].device, engines[e].api, why, &names));"),
     ("crates/mr-parts/apis/wgsl/mod.rs", "return Err(Invalid::unreachable(plan.name(n, f), \"this device offers no hardware ray queries\"));"),
 ];
 

@@ -1948,3 +1948,6 @@ fn a_check_places_a_component_once_per_api_whatever_slots_it_reaches() {
 
 #[path = "members_tests.rs"]
 mod members;
+
+#[path = "opened_tests.rs"]
+mod opened;

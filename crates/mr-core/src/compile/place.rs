@@ -281,7 +281,8 @@ impl Placing<'_> {
                 )));
             }
         } else if !native {
-            if let Err(reason) = engine.backend.offers(plan, n, f) {
+            // Not open, it is asked once something read runs there.
+            if let Some(Err(reason)) = engine.opened().map(|b| b.offers(plan, n, f)) {
                 self.errors.push((n, Invalid::unfit(plan.name(n, f), reason)));
                 return false;
             }
@@ -432,7 +433,7 @@ pub(super) fn host_reads(
     let mut on_device = HashSet::new();
     for &(slot, _) in rounds.iter().flat_map(|r| &r.collect) {
         match exec[plan.writer[&slot].0][..] {
-            [e] if join_on_device && !engines[e].facts.native && engines[e].backend.joins() => on_device.insert(slot),
+            [e] if join_on_device && !engines[e].facts.native && engines[e].opened().is_some_and(|b| b.joins()) => on_device.insert(slot),
             _ => reads.insert(slot),
         };
     }
