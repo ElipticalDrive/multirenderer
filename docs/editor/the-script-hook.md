@@ -13,7 +13,7 @@ copy, its first edit making your own).
 
 | Command | Arguments | Does |
 |---|---|---|
-| `open` | `PATH [SETTING...]` | show the program in that file, opening it if it is not open; a program given settings (NODE=COMPONENT, NODE.place=UNIT, NAME.KEY=VALUE) is opened anew with them |
+| `open` | `PATH [SETTING...]` | show the program in that file, opening it if it is not open; a program given settings (NODE=COMPONENT, NODE.place=UNIT, NAME.KEY=VALUE, KNOB=VALUE) is opened anew with them |
 | `open-beside` | `PATH` | open the file another time, beside the one open |
 | `open-copy` | `PATH` | open the file as a copy: no file of its own, saving asks where and never writes that file |
 | `new` | `[PATH]` | a new program's source, its build empty, written to PATH (else the first free new.rs) and opened |
@@ -88,6 +88,7 @@ copy, its first edit making your own).
 | `api` | `ID API or -` | state a node's API (`-`: none) |
 | `on` | `ID DEV,DEV or -` | state the devices a node runs on (`-`: none) |
 | `knob` | `ID NAME VALUE or -` | set a node's knob (`-`: its default); VALUE is a number or the name of one of the knob's modes |
+| `own-knob` | `NAME VALUE or -` | set a knob of the program's own (`-`: its default), as a number or a mode's name: what it builds with it is swapped in, nothing built |
 | `bind` | `A.out B.in` | add an edge (a bare name is an input node) |
 | `unbind` | `A.out B.in` | remove an edge |
 | `rebind` | `A.out B.in C.out D.in` | take an edge to the last two ends |

@@ -12,7 +12,7 @@ use std::{fs, path::Path, process::ExitCode, time::Instant};
 use mr_core::{
     BUILDS_LIMIT, Cache, DATA_LIMIT, EdgeHow, BuiltStructure, Isolated, Library, Options, Program, Unmade, Worker, compile::Output, kept_limit,
     on_disk, remove_kept,
-    structure::Settings, worker,
+    structure::{Assembled, Settings}, worker,
 };
 use mr_parts::{
     Asked, Fed, Feeder, chain,
@@ -140,6 +140,7 @@ const USAGE: &str = "usage (RENDERER: a shipped renderer's name, as spine; edit 
   multirenderer builds clear [KEY...]          removes what these keys name only (an unknown
                                                key: nothing is removed); no key: all builds
   multirenderer builds clear data              removes all data nodes keep, and no build
+  KNOB=VALUE (anywhere)                        set a knob the program states of its own
   NODE.KNOB=VALUE (anywhere)                   set a knob before running (yardstick: world.size);
                                                a knob with named modes takes a mode's name for its
                                                number (an unknown name is refused naming the
@@ -344,7 +345,8 @@ fn number(node: &str, knob: &str, word: &str) -> Result<f64, String> {
     word.parse().map_err(|_| format!("bad value in `{node}.{knob}={word}`"))
 }
 
-/// The settings given ([`Settings`]): the one parser of `NODE=COMPONENT`, `NODE.KEY=VALUE`.
+/// The settings given ([`Settings`]): the one parser of `NODE=COMPONENT`, `NODE.KEY=VALUE` and
+/// `KNOB=VALUE`.
 fn settings() -> Result<Settings, String> {
     Settings::given()
 }
@@ -355,12 +357,13 @@ fn knobs() -> Result<Vec<(String, String, String)>, String> {
 }
 
 /// The outputs' connections given (`OUTPUT=SINK`), the settings of the component of a node of
-/// one of the renderers `paths` (`NODE=COMPONENT`) left out. Refused as a renderer is, where a
+/// one of the renderers `paths` (`NODE=COMPONENT`) and of their own knobs (`KNOB=VALUE`) left out. Refused as a renderer is, where a
 /// setting given names what it has not.
 fn connections(paths: &[String]) -> Result<Vec<(String, Sink)>, String> {
     let structures = paths.iter().map(|p| structure(p)).collect::<Result<Vec<_>, _>>()?;
-    let nodes: Vec<String> = structures.into_iter().flat_map(|g| g.nodes).map(|n| n.id).collect();
-    let node = |a: &String| a.split_once('=').is_some_and(|(n, _)| nodes.iter().any(|m| m == n));
+    let own = |g: &BuiltStructure| g.knobs.0.iter().map(|k| k.decl.name.to_string()).collect::<Vec<_>>();
+    let nodes: Vec<String> = structures.into_iter().flat_map(|g| [own(&g), g.nodes.into_iter().map(|n| n.id).collect()].concat()).collect();
+    let node = |a: &String| a.split_once('=').is_some_and(|(n, _)| n.ends_with('?') || nodes.iter().any(|m| m == n));
     sink::connections(&std::env::args().skip(1).filter(|a| !node(a)).collect::<Vec<_>>())
 }
 
@@ -917,11 +920,9 @@ fn run(args: &[String]) -> Result<(), String> {
         // or a structure handed with it (as the editor changed it), compiled with the library that
         // program assembles and the options given.
         Some("worker") if args.len() <= 2 && worker::asked_to_serve() => {
-            let given = |name: &str, structure: &BuiltStructure| -> Result<Program, Unmade> {
-                let made = shipped(name)?.assembled().map_err(|e| format!("{name}: {e}"))?;
-                Ok(Program::compile_with(structure, &made.library, options()?)?)
-            };
-            worker::serve_given(|name| compile(name).map(|(_, program)| program), given)?;
+            let build = |name: &str, settings: &Settings| shipped(name.split_whitespace().next().unwrap_or_default())?.assembled_with(settings);
+            let given = |a: &Assembled| -> Result<Program, Unmade> { Ok(Program::compile_with(&a.structure, &a.library, options()?)?) };
+            worker::serve_given(|name| compile(name).map(|(_, program)| program), build, given)?;
         }
         Some("program") if args.len() >= 2 => {
             // A directory given last takes the programs.

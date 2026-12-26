@@ -30,6 +30,8 @@ use super::{Builds, Invalid, Program, Source, program::{Beside, Running}, switch
 /// A structure handed, not taken over yet.
 pub(super) struct Handed {
     structure: Box<BuiltStructure>,
+    /// The library it is compiled with.
+    lib: Library,
     /// The program of it being compiled; none before its first compile, or where what it was
     /// compiled with changed.
     compiling: Option<Compiling>,
@@ -73,8 +75,14 @@ impl Program {
     /// Takes `structure` over (module doc): at once where builds are waited for, else before the
     /// first run after it is compiled. [`Program::took_structure`] tells when it did, or why not.
     pub fn take_structure(&mut self, structure: &BuiltStructure) {
+        self.take_structure_in(structure, &self.lib.clone());
+    }
+
+    /// [`Program::take_structure`], `structure` compiled with `lib`: another run of its program may
+    /// define other components ([`crate::structure::Builder::library`]).
+    pub fn take_structure_in(&mut self, structure: &BuiltStructure, lib: &Library) {
         self.caller.took = None;
-        self.caller.handed = Some(Handed { structure: Box::new(structure.clone()), compiling: None });
+        self.caller.handed = Some(Handed { structure: Box::new(structure.clone()), lib: lib.clone(), compiling: None });
         self.follow_lost(None, false);
         self.follow_handed();
     }
@@ -117,7 +125,7 @@ impl Program {
         loop {
             let compiling = match handed.compiling.take().filter(|c| c.with == with) {
                 Some(c) => c,
-                None => match self.compile_handed(&handed.structure, with.clone()) {
+                None => match self.compile_handed(&handed.structure, &handed.lib, with.clone()) {
                     Ok(c) => c,
                     Err(e) => return self.caller.took = Some(Err(e)),
                 },
@@ -158,7 +166,7 @@ impl Program {
 
     /// Compiles `structure` in the background, beside this program, or says why it cannot take
     /// over whatever it compiles to.
-    fn compile_handed(&self, structure: &BuiltStructure, with: With) -> Result<Compiling, String> {
+    fn compile_handed(&self, structure: &BuiltStructure, lib: &Library, with: With) -> Result<Compiling, String> {
         let Source::BuiltStructure(present) = &self.source else {
             return Err("a producer's program takes what the program holding the run takes".into());
         };
@@ -166,20 +174,20 @@ impl Program {
             return Err("it has other units than those what runs is placed on".into());
         }
         let structure = self.as_switched(structure);
-        let there = |g: &BuiltStructure, m: &str| crate::far::cut(g, &self.lib, m).ok();
+        let there = |g: &BuiltStructure, lib: &Library, m: &str| crate::far::cut(g, lib, m).ok();
         // What it runs without runs here, whatever the structure puts there.
         let runs = |m: &&str| !self.diverted.iter().any(|l| l.machine == *m);
         let mut machines = present.topology.far_machines().into_iter().filter(runs);
-        if let Some(m) = machines.find(|m| there(present, m) != there(&structure, m)) {
+        if let Some(m) = machines.find(|m| there(present, &self.lib, m) != there(&structure, lib, m)) {
             return Err(format!("it runs something else on far machine `{m}`, whose state stays with its program there"));
         }
-        self.compile_aside(structure, with, Running { computes: self.asked(), ..self.running() }, true)
+        self.compile_aside(structure, lib, with, Running { computes: self.asked(), ..self.running() }, true)
     }
 
-    /// Compiles `structure`, its features requested as switched, in the background with `running`;
+    /// Compiles `structure` of `lib`, its features requested as switched, in the background with `running`;
     /// `own`: a structure of the caller's, whose nodes are refused where they are generators.
-    pub(super) fn compile_aside(&self, structure: BuiltStructure, with: With, running: Running, own: bool) -> Result<Compiling, String> {
-        let (lib, options) = (self.lib.clone(), self.options);
+    pub(super) fn compile_aside(&self, structure: BuiltStructure, lib: &Library, with: With, running: Running, own: bool) -> Result<Compiling, String> {
+        let (lib, options) = (lib.clone(), self.options);
         let (send, arrive) = channel();
         let given = structure.clone();
         let thread = std::thread::Builder::new().name("a structure handed compiled".into());

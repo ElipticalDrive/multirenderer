@@ -29,16 +29,22 @@
   among the parts as such a node, an opaque part, joined to them by edges like any other: it is scheduled
   but not looked into, so it is neither fused nor checked part by part, and can stand on no other
   device.
-- One program stands for one structure; which component a node runs and where it runs are named
-  settings given to the program (on a command line, `share=light_rays walk.place=gpu`), not
-  another program (owner, 2026-12-23). **◇** Two programs build the same structure when they
+- One program, with its own knobs at given values, stands for one structure (owner, 2026-12-26). A
+  program states a knob while it builds, declared as a node's is, and gets its value there: how
+  many times a loop runs, for one. **◇** Set to another value, by name as any setting is, it has
+  the program build its structure anew in the running process, no Rust compiled; that is swapped in
+  as another structure is, what it leaves untouched keeping its state ([Timing](timing.md)). A
+  value outside its range is refused.
+- Which component a node runs and where it runs are named settings given to the program (on a
+  command line, `share=light_rays walk.place=gpu`), not another program (owner, 2026-12-23).
+  **◇** Two programs build the same structure when they
   hold the same nodes, by name and node type, joined by the same edges; **◇** an edge's marks
   (late, asynchronous, not fused) say when and how its value travels, so they belong to the
   edge, and two programs differing in marks are two structures. The component of a node,
   its unit, its knobs' values and the fields of an input node are not part of the structure, nor
   is which of its node type's inputs the chosen component reads: an input nothing reads costs
-  nothing. A node more or less, another node type or another edge is another structure, and
-  another program.
+  nothing. A node more or less, another node type or another edge is another structure: another
+  program's, or the same one's with its own knobs at other values.
 - **◇** A program may rebuild parts of its structure between values, as a knob needing
   recompilation does; a decision inside the making of one value belongs to a part.
 

@@ -139,6 +139,33 @@
 //! assert_eq!(a.library.types().len(), 1);
 //! ```
 //!
+//! **Knobs of its own.** A program may state a knob while it builds ([`Structure::knob`]), declared as
+//! a component declares one, and gets its value there: what it was given by name
+//! ([`Structure::given`], `KNOB=VALUE` of [`Settings`]), else its default. One program, with its own
+//! knobs at given values, stands for one structure; given others it is run again, by whoever holds it
+//! ([`crate::Isolated::build`]). A value outside the range is refused. One that counts is walked
+//! ([`Structure::times`]), and what is made meanwhile is known to be made by it.
+//!
+//! ```
+//! use mr_core::{KnobDecl, structure::{Settings, Structure}};
+//!
+//! let program = |s: &Structure| {
+//!     let layers = KnobDecl { name: "layers", default: Some(3.0), doc: "how many", range: Some((1.0, 8.0)), step: 1.0, ..KnobDecl::NONE };
+//!     for k in s.times(layers) {
+//!         s.node("some_layer").named(&format!("layer_{k}"));
+//!     }
+//! };
+//! let built = |words: &str| {
+//!     let s = Structure::given(&Settings::parse([words]).unwrap());
+//!     program(&s);
+//!     s.built()
+//! };
+//! assert_eq!(built("").unwrap().nodes.len(), 3);
+//! let five = built("layers=5").unwrap();
+//! assert_eq!((five.nodes.len(), five.knobs.0[0].makes.len()), (5, 5));
+//! assert_eq!(built("layers=9").unwrap_err(), "`layers=9`: knob `layers`: 9 is outside its range, 1 to 8");
+//! ```
+//!
 //! **Names.** An object has the name it is given. One given none is named, once the structure
 //! is asked for ([`Structure::built`]), after what it is: a node after its component, an input node after
 //! its type (its words joined by `_`), a group likewise, a unit after its devices (joined by `_`), a work group `work_group`, an output
@@ -146,9 +173,9 @@
 //! follows it, the first free from 2; objects named so are named in the order they were created,
 //! after every name given. Two objects given one name are refused, for a name says which is
 //! read: input nodes, nodes and groups share theirs, outputs and observed edges theirs, units have
-//! their own.
+//! their own; a knob of the program's own has a name none of those but a unit has.
 
-use std::{cell::RefCell, collections::BTreeSet};
+use std::{any::Any, cell::RefCell, collections::BTreeSet, sync::Arc};
 
 use crate::{
     Component, KnobDecl, Library, MakeNodeType, UnitSpec,
@@ -156,12 +183,14 @@ use crate::{
     source::{Call, Place, Places},
 };
 
+mod building;
 mod built;
 mod conversion;
 mod settings;
 mod typed;
 mod written;
-pub use built::{BuiltStructure, EdgeSpec, End, GateSpec, GroupSpec, Kept, INPUT_PORT, InputSpec, NodeSpec, Opened, Through, Timing};
+pub use building::Builder;
+pub use built::{BuiltStructure, EdgeSpec, End, GateSpec, GroupSpec, Kept, INPUT_PORT, InputSpec, NodeSpec, Opened, ProgramKnob, ProgramKnobs, Through, Timing};
 pub use conversion::{CONVERSION_FORM, Conversion, Converted, GivesOf, TakesOf};
 pub use settings::{PLACE, Said, Settings};
 pub use typed::{Given, Holds, Marked, Part, Placed, Read, Reads};
@@ -307,10 +336,45 @@ impl How {
 pub struct Definition {
     make: Box<dyn Fn(&Library) -> Component>,
     ty: Option<(&'static str, MakeNodeType)>,
+    of: Defined,
+}
+
+/// What a component a program defines is told by, in two runs of the program: what makes it, and how
+/// two such are compared.
+#[derive(Clone)]
+pub struct Defined {
+    by: Arc<dyn Any + Send + Sync>,
+    same: fn(&dyn Any, &dyn Any) -> bool,
+}
+
+impl std::fmt::Debug for Defined {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("defined by its program")
+    }
+}
+
+impl Defined {
+    /// Whether what this says, and `other`, of another run of the program, are surely one component.
+    pub(crate) fn same(&self, other: &Defined) -> bool {
+        (self.same)(&*self.by, &*other.by)
+    }
+}
+
+struct MadeKnob {
+    decl: KnobDecl,
+    value: f64,
+    /// The input nodes and nodes made in its rounds, by place.
+    makes: (Vec<usize>, Vec<usize>),
+    /// Whether it is being walked, now.
+    counts: bool,
+    places: Places,
 }
 
 #[derive(Default)]
 struct Made {
+    /// What the program is given.
+    settings: Settings,
+    knobs: Vec<MadeKnob>,
     units: Vec<MadeUnit>,
     /// The unit of the nodes put on none.
     default: Option<usize>,
@@ -434,6 +498,42 @@ fn owned(names: &[&str]) -> Vec<String> {
 }
 
 impl Structure {
+    /// One whose program is given `settings`: those of its own knobs ([`Structure::knob`]).
+    pub fn given(settings: &Settings) -> Structure {
+        Structure { made: RefCell::new(Made { settings: settings.clone(), ..Made::default() }) }
+    }
+
+    /// States a knob of the program's own, declared as a component declares one, and gives its value:
+    /// what the program was given ([`Structure::given`]), on the knob's steps, else its default.
+    #[track_caller]
+    pub fn knob(&self, decl: KnobDecl) -> f64 {
+        let mut made = self.made.borrow_mut();
+        if made.knobs.iter().any(|k| k.decl.name == decl.name) {
+            made.wrong.push(format!("the program states two knobs named `{}`", decl.name));
+        }
+        let value = made.settings.own(&decl).unwrap_or_else(|| decl.taken(decl.default_value()));
+        let value = value.unwrap_or_else(|e| {
+            made.wrong.push(e);
+            decl.default_value()
+        });
+        made.knobs.push(MadeKnob { decl, value, makes: Default::default(), counts: false, places: Places::made_at(Place::of_caller()) });
+        value
+    }
+
+    /// States a knob of the program's own that counts ([`Structure::knob`], its value a whole number),
+    /// and gives its rounds: `for k in s.times(decl)`. The structure says what each round made
+    /// ([`ProgramKnob::makes`]).
+    #[track_caller]
+    pub fn times(&self, decl: KnobDecl) -> Times<'_> {
+        let value = self.knob(decl);
+        let mut made = self.made.borrow_mut();
+        let whole = value >= 0.0 && value.fract() == 0.0 && value.is_finite();
+        if !whole {
+            made.wrong.push(format!("knob `{}` counts, and {value} is no whole number from 0", decl.name));
+        }
+        Times { of: self, at: made.knobs.len() - 1, left: 0..if whole { value as usize } else { 0 } }
+    }
+
     /// A unit of the topology ([`crate::topology`]) living on `devices` (slots of the run's
     /// device configuration). On the device the system itself runs on it owns cores, the whole
     /// CPU unless [`Unit::cores`] says how many; on any other it is driven by a unit that does.
@@ -484,7 +584,9 @@ impl Structure {
     /// An input node of the type named `ty` ([`crate::Port::category_name`]).
     #[track_caller]
     pub fn input(&self, ty: &str) -> Input<'_> {
-        let all = &mut self.made.borrow_mut().inputs;
+        let made = &mut *self.made.borrow_mut();
+        let all = &mut made.inputs;
+        made.knobs.iter_mut().filter(|k| k.counts).for_each(|k| k.makes.0.push(all.len()));
         all.push(MadeInput { name: None, ty: ty.into(), fields: vec![], places: Places::made_at(Place::of_caller()) });
         Input { of: self, at: all.len() - 1 }
     }
@@ -492,7 +594,9 @@ impl Structure {
     /// A node: an instance of the component named `component`.
     #[track_caller]
     pub fn node(&self, component: &str) -> Node<'_> {
-        let all = &mut self.made.borrow_mut().nodes;
+        let made = &mut *self.made.borrow_mut();
+        let all = &mut made.nodes;
+        made.knobs.iter_mut().filter(|k| k.counts).for_each(|k| k.makes.1.push(all.len()));
         let component = component.into();
         all.push(MadeNode { name: None, component, knobs: vec![], unit: None, api: None, on: vec![], by: None, of: None, places: Places::made_at(Place::of_caller()) });
         Node { of: self, at: all.len() - 1 }
@@ -503,13 +607,17 @@ impl Structure {
     /// library component's `component()` does. It is defined once, by the first node of it;
     /// more nodes of it are placed by its name ([`Structure::node`]).
     #[track_caller]
-    pub fn own_node(&self, name: &'static str, make: impl Fn() -> Component + Send + Sync + 'static) -> Node<'_> {
+    pub fn own_node<F: Fn() -> Component + Send + Sync + 'static>(&self, name: &'static str, make: F) -> Node<'_> {
+        // One made with values of the program's may be made with others.
+        let same = |a: &dyn Any, b: &dyn Any| size_of::<F>() == 0 && a.is::<F>() && b.is::<F>();
+        let make = Arc::new(make);
         {
             let mut made = self.made.borrow_mut();
             if made.own.iter().any(|(n, _)| *n == name) {
                 made.wrong.push(format!("component `{name}`, the program's own, is defined twice: more nodes of it are placed by its name"));
             } else {
-                made.own.push((name, Definition { make: Box::new(move |_| make()), ty: None }));
+                let made_by = make.clone();
+                made.own.push((name, Definition { make: Box::new(move |_| make()), ty: None, of: Defined { by: made_by, same } }));
             }
         }
         self.node(name)
@@ -550,7 +658,7 @@ impl Structure {
                 types.push((name, is));
                 added.push((name, make));
             }
-            let own = made.own.iter().map(|(n, d)| (*n, (d.make)(&lib)));
+            let own = made.own.iter().map(|(n, d)| (*n, Component { defined: Some(d.of.clone()), ..(d.make)(&lib) }));
             let own: Vec<_> = own.map(|(n, c)| (n, crate::component_maker(move || c.clone()))).collect();
             lib.components_mut().extend(own);
             lib.types_mut().extend(added);
@@ -603,12 +711,21 @@ impl Structure {
         }
         let given = made.units.iter().map(|k| (k.name.as_ref(), if k.members.is_empty() { k.devices.join("_") } else { "work_group".into() }));
         let units = names("unit", given, [])?;
+        let knobs: Vec<String> = made.knobs.iter().map(|k| k.decl.name.to_string()).collect();
+        for knob in &knobs {
+            named_well("the program's own knob", knob)?;
+            let named = made.inputs.iter().map(|i| &i.name).chain(made.nodes.iter().map(|n| &n.name)).chain(made.groups.iter().map(|g| &g.name));
+            let mut named = named.chain(made.outputs.iter().map(|o| &o.name)).chain(made.edges.iter().map(|e| &e.how.observe));
+            if named.any(|n| n.as_ref() == Some(knob)) {
+                return Err(format!("the program's own knob `{knob}` has the name of something it makes: a setting `{knob}=` would name both"));
+            }
+        }
         // Input nodes, nodes and groups are named together, in that order.
         let words = |ty: &str| ty.split_whitespace().collect::<Vec<_>>().join("_");
         let given = made.inputs.iter().map(|i| (i.name.as_ref(), words(&i.ty)));
         let given = given.chain(made.nodes.iter().map(|n| (n.name.as_ref(), n.component.clone())));
         let given = given.chain(made.groups.iter().map(|g| (g.name.as_ref(), words(&g.ty))));
-        let mut inputs = names("input node, node or group", given, [])?;
+        let mut inputs = names("input node, node or group", given, &knobs)?;
         let mut nodes = inputs.split_off(made.inputs.len());
         let groups = nodes.split_off(made.nodes.len());
         let end = |from: &Source| match from {
@@ -620,7 +737,7 @@ impl Structure {
             let shown = end(&o.from);
             (o.name.as_ref(), if matches!(o.from, Source::Input(_) | Source::Group(_, None)) { shown.node } else { shown.port })
         });
-        let outputs = names("output or observed edge", given, made.edges.iter().filter_map(|e| e.how.observe.as_ref()))?;
+        let outputs = names("output or observed edge", given, made.edges.iter().filter_map(|e| e.how.observe.as_ref()).chain(&knobs))?;
 
         let mut g = BuiltStructure::default();
         for (k, name) in made.units.iter().zip(&units) {
@@ -632,6 +749,10 @@ impl Structure {
         let fallback = |(machine, unit, places): &(String, usize, Places)| crate::Fallback { machine: machine.clone(), unit: units[*unit].clone(), places: places.clone() };
         g.topology.fallbacks = made.fallbacks.iter().map(fallback).collect();
         g.places = made.places.clone();
+        g.knobs.0 = made.knobs.iter().map(|k| {
+            let makes = k.makes.0.iter().map(|&i| &inputs[i]).chain(k.makes.1.iter().map(|&n| &nodes[n]));
+            ProgramKnob { decl: k.decl, value: k.value, makes: makes.cloned().collect(), places: k.places.clone() }
+        }).collect();
         for (i, name) in made.inputs.iter().zip(&inputs) {
             let fields = numbers(&i.fields, &[]).map_err(|e| format!("input node `{name}`: {e}"))?;
             g.inputs.push(InputSpec { name: name.clone(), ty: i.ty.clone(), fields, knobs: vec![], places: i.places.clone() });
@@ -685,6 +806,30 @@ impl Structure {
             g.outputs.push((name, end(&o.from)));
         }
         Ok(g)
+    }
+}
+
+/// The rounds of a knob that counts ([`Structure::times`]): 0, 1, ... What the program makes until
+/// they end, or this is dropped, is made by the knob.
+pub struct Times<'s> {
+    of: &'s Structure,
+    at: usize,
+    left: std::ops::Range<usize>,
+}
+
+impl Iterator for Times<'_> {
+    type Item = usize;
+
+    fn next(&mut self) -> Option<usize> {
+        let k = self.left.next();
+        self.of.made.borrow_mut().knobs[self.at].counts = k.is_some();
+        k
+    }
+}
+
+impl Drop for Times<'_> {
+    fn drop(&mut self) {
+        self.of.made.borrow_mut().knobs[self.at].counts = false;
     }
 }
 

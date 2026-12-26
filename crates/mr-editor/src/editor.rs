@@ -660,6 +660,7 @@ impl Editor {
                     open.followed = open.doc.version();
                     open.session.lay(&open.switched.laid);
                     open.session.follow(open.doc.graph(), &drive);
+                    open.session.give(open.doc.settings());
                 }
                 open.session.surround(&open.around, &drive);
             }
@@ -673,7 +674,7 @@ impl Editor {
             open.session.tick(&drive, &mut lines);
             // Its source built anew is shown: the document is its structure from now on.
             if let Some(rebuilt) = open.session.rebuilt() {
-                if let Some(other) = open.doc.rebuilt(rebuilt.graph, &rebuilt.text) {
+                if let Some(other) = open.doc.rebuilt(rebuilt.graph, rebuilt.text.as_deref()) {
                     said.push((name.clone(), Said::new(Kind::File, "", other)));
                 }
                 open.followed = open.doc.version();
@@ -985,7 +986,7 @@ impl Editor {
         }
         let session = match source {
             Some(source) => Session::hosted(&doc.name(), source, &around, &drive, self.leaving.clone()),
-            None => Session::laid_over(&doc.name(), doc.shipped(), doc.graph(), &switched.laid, &around, &drive, self.leaving.clone()),
+            None => Session::laid_over(&doc.name(), (doc.shipped(), doc.settings()), doc.graph(), &switched.laid, &around, &drive, self.leaving.clone()),
         };
         Open { id, followed: doc.version(), doc, session, around, switched, asks, selected: vec![] }
     }

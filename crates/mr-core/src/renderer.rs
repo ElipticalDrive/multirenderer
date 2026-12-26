@@ -30,7 +30,8 @@ use crate::{
     },
     features::Supported,
     input::{InputElement, InputSet},
-    structure::BuiltStructure,
+    structure::{BuiltStructure, Builder, Settings},
+    worker::Reported,
     wire::{In, Out, Wire},
 };
 
@@ -373,6 +374,12 @@ pub trait Isolated {
     /// cannot be handed at all, naming what of it would be lost.
     fn take_structure(&self, structure: &BuiltStructure) -> Reply<Result<(), String>>;
 
+    /// Runs its program again, given `settings` in place of those it was given: what it builds, with
+    /// the values of its own knobs it was built by, or why nothing ([`crate::structure::Builder`]).
+    /// Nothing is compiled, and what runs goes on: the structure, or a copy the caller changed, is
+    /// handed to it by [`Isolated::take_structure`], which knows the components that run defined.
+    fn build(&self, settings: &Settings) -> Reply<Result<Reported, String>>;
+
     /// Starts each of `nodes` over ([`Program::start_over`]), in order; the reply is why the first
     /// refused was, those before it started over. The next shot names the input nodes filling
     /// their state ([`Shot::restarted`]).
@@ -480,6 +487,8 @@ pub struct Renderer {
     wanted: Arc<Mutex<Asked>>,
     /// The structure handed and not taken over yet, kept apart from it.
     handed: Arc<Mutex<Option<BuiltStructure>>>,
+    /// Runs its program again; `None`: it was made of a structure alone.
+    builder: Option<Builder>,
     jobs: Option<Sender<Job>>,
     thread: Option<JoinHandle<()>>,
 }
@@ -532,11 +541,18 @@ impl Renderer {
             inputs: Arc::default(),
             wanted: Arc::default(),
             handed: Arc::default(),
+            builder: None,
             jobs: None,
             thread: None,
         };
         renderer.spawn(None);
         renderer
+    }
+
+    /// It, its structure built by `builder`: it runs the program again ([`Isolated::build`]).
+    pub fn built_by(mut self, builder: Builder) -> Renderer {
+        self.builder = Some(builder);
+        self
     }
 
     /// A new thread doing the work handed to it, first making its program, or, for a restart,
@@ -651,6 +667,21 @@ fn discard(program: &mut Result<Program, Failure>, why: Failure) {
     let _ = catch_unwind(AssertUnwindSafe(move || drop(dropped)));
 }
 
+/// What `run` gives, running a program again: a crash in it is why it built nothing.
+fn contained<T>(run: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|panic| Err(format!("its building panicked: {}", panic_text(&*panic))))
+}
+
+/// Hands `structure` to `p`, compiled with the library its program assembles for it, where it is
+/// one's.
+fn take(p: &mut Program, structure: &BuiltStructure, builder: Option<&Builder>) -> Result<(), String> {
+    match builder {
+        Some(b) => p.take_structure_in(structure, &contained(|| b.library(structure))?),
+        None => p.take_structure(structure),
+    }
+    Ok(())
+}
+
 /// A restart's work on the renderer's thread: the old program dropped, a new one made and the
 /// recorded knobs, inputs and outputs asked for set on it.
 fn remake(
@@ -660,12 +691,14 @@ fn remake(
     record: &Mutex<Vec<Knob>>,
     inputs: &Mutex<Vec<InputSet>>,
     (wanted, handed): (&Mutex<Asked>, &Mutex<Option<BuiltStructure>>),
+    builder: Option<&Builder>,
 ) -> Result<Restarted, Failure> {
     discard(program, ended());
     *program = made(make, reasons);
     let p = program.as_mut().map_err(|f| f.clone())?;
     if let Some(structure) = &*lock(handed) {
-        p.take_structure(structure);
+        // Built before: a program that no longer builds it runs on as made.
+        let _ = take(p, structure, builder);
     }
     want(p, &lock(wanted));
     let knobs = lock(record).clone();
@@ -717,11 +750,19 @@ impl Isolated for Renderer {
     }
 
     fn take_structure(&self, structure: &BuiltStructure) -> Reply<Result<(), String>> {
-        let (structure, handed) = (structure.clone(), self.handed.clone());
+        let (structure, handed, builder) = (structure.clone(), self.handed.clone(), self.builder.clone());
         self.ask(move |p| {
-            p.take_structure(&structure);
+            take(p, &structure, builder.as_ref())?;
             *lock(&handed) = Some(structure);
             Ok(())
+        })
+    }
+
+    fn build(&self, settings: &Settings) -> Reply<Result<Reported, String>> {
+        let (settings, builder) = (settings.clone(), self.builder.clone());
+        self.ask(move |_| {
+            let b = builder.ok_or("it was built by no program")?;
+            contained(|| b.build(&settings).map(|a| Reported::of(&a)))
         })
     }
 
@@ -734,8 +775,9 @@ impl Isolated for Renderer {
         let (tell, answer) = channel();
         let (make, record, inputs) = (self.make.clone(), self.knobs.clone(), self.inputs.clone());
         let (reasons, wanted) = (self.reasons.clone(), (self.wanted.clone(), self.handed.clone()));
+        let builder = self.builder.clone();
         let job: Job = Box::new(move |program| {
-            let _ = tell.send(remake(program, &make, &reasons, &record, &inputs, (&wanted.0, &wanted.1)));
+            let _ = tell.send(remake(program, &make, &reasons, &record, &inputs, (&wanted.0, &wanted.1), builder.as_ref()));
         });
         let alive = self.thread.as_ref().is_some_and(|t| !t.is_finished());
         let unsent = match &self.jobs {

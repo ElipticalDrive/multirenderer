@@ -96,6 +96,16 @@ impl KnobDecl {
         if self.step > 0.0 && value.is_finite() { (value / self.step).round() * self.step } else { value }
     }
 
+    /// The value a program's own knob ([`crate::Structure::knob`]) takes for `value`: on its steps,
+    /// refused outside its range, for what a program builds is stated over that alone.
+    pub fn taken(&self, value: f64) -> Result<f64, String> {
+        let value = self.rounded(value);
+        match self.range {
+            Some((low, high)) if !(low..=high).contains(&value) => Err(format!("knob `{}`: {value} is outside its range, {low} to {high}", self.name)),
+            _ => Ok(value),
+        }
+    }
+
     /// The value at `place` (0 to 1) of its range, spaced as it says, then on its steps; none
     /// without a range.
     pub fn at(&self, place: f64) -> Option<f64> {

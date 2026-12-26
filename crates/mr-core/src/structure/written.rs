@@ -90,10 +90,11 @@ pub struct Typed {
 /// [`Structure`](super::Structure) given ([`Build`](super::Build)). Refused where no program could build it: a structure
 /// holding what only the system sets, a name that is none, an edge marked twice, or edges, nodes
 /// and outputs naming what is not there. A node is placed as the Rust value `typed` gives of its
-/// component's name, by that name where it gives none or its type names no output read of it.
+/// component's name, by that name where it gives none or its type names no output read of it. It is
+/// the structure as built: the knobs of its program's own ([`super::ProgramKnobs`]) are not stated.
 pub fn written(structure: &BuiltStructure, description: &str, typed: impl Fn(&str) -> Option<Typed>) -> Result<String, String> {
     // Every field named: one added is either written below or the system's.
-    let BuiltStructure { topology, inputs, nodes, groups, edges, outputs, without, held, asked, given, opened, stated, gated, refused, checked, unoffered, places: _ } = structure;
+    let BuiltStructure { topology, inputs, nodes, groups, edges, outputs, without, held, asked, given, opened, stated, gated, refused, checked, unoffered, knobs: _, places: _ } = structure;
     let set = [!without.is_empty(), !held.is_empty(), !asked.is_empty(), given.is_some(), !opened.is_empty(), !stated.is_empty(), !gated.is_empty(), !refused.is_empty(), *checked, !unoffered.is_empty()];
     let holding = edges.iter().flat_map(|e| &e.gates).any(|g| g.holds.is_some());
     if set.contains(&true) || holding || inputs.iter().any(|i| !i.knobs.is_empty()) {

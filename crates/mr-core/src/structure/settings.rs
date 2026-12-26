@@ -1,8 +1,12 @@
 //! Named settings: values a program is given by name wherever it is named (a command line, a
 //! worker, a host's program, a test, the editor's open), applied to the structure it built
-//! before it is compiled. None changes the structure: the nodes, their types and the edges stay;
-//! a setting chooses what each holds.
+//! before it is compiled. A program's own knob is given to it as it builds
+//! ([`Structure::given`](super::Structure::given)), and changes what it builds; no other setting
+//! changes the structure: the nodes, their types and the edges stay, and it chooses what each holds.
 //!
+//! - `KNOB=VALUE`: a knob the program states of its own ([`Structure::knob`](super::Structure::knob)),
+//!   a number or the name of one of its modes, within its range. `KNOB?=VALUE` sets it where the
+//!   program states it, and else nothing: a program may state one only where another has some value.
 //! - `NODE=COMPONENT`: the component the node runs, one of its node type's. The knobs the
 //!   program wrote belong to the component it wrote them for: those the chosen one does not
 //!   declare fall away.
@@ -34,7 +38,8 @@
 //! set.apply(&mut structure, &mr_core::Library::new(vec![], vec![], vec![]), &[]).unwrap();
 //! assert_eq!(structure.inputs[0].fields, [("w".to_string(), 8.0)]);
 //! ```
-use crate::{BuiltStructure, Library, UnitSpec, model::knob_value};
+use super::ProgramKnobs;
+use crate::{BuiltStructure, KnobDecl, Library, UnitSpec, model::knob_value};
 
 /// The key of a node's unit: `NODE.place=UNIT`.
 pub const PLACE: &str = "place";
@@ -48,13 +53,16 @@ pub struct Said {
     pub key: Option<String>,
     /// The value, as written.
     pub value: String,
+    /// Written `?=`: of a knob of the program's own, nothing is set where it does not state it.
+    pub if_stated: bool,
 }
 
 impl std::fmt::Display for Said {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let is = if self.if_stated { "?=" } else { "=" };
         match &self.key {
-            Some(key) => write!(f, "{}.{key}={}", self.name, self.value),
-            None => write!(f, "{}={}", self.name, self.value),
+            Some(key) => write!(f, "{}.{key}{is}{}", self.name, self.value),
+            None => write!(f, "{}{is}{}", self.name, self.value),
         }
     }
 }
@@ -71,6 +79,7 @@ impl Settings {
         let mut all = vec![];
         for w in words.into_iter().filter(|w| !w.starts_with("--")) {
             let Some((named, value)) = w.split_once('=') else { continue };
+            let (named, if_stated) = named.strip_suffix('?').map_or((named, false), |n| (n, true));
             let (name, key) = match named.split_once('.') {
                 Some((n, k)) => (n, Some(k)),
                 None => (named, None),
@@ -78,7 +87,10 @@ impl Settings {
             if name.is_empty() || key.is_some_and(str::is_empty) {
                 return Err(format!("`{w}` is not NODE=COMPONENT or NAME.KEY=VALUE"));
             }
-            all.push(Said { name: name.into(), key: key.map(String::from), value: value.into() });
+            if if_stated && key.is_some() {
+                return Err(format!("`{w}`: `?=` is of a knob of the program's own, `KNOB?=VALUE`"));
+            }
+            all.push(Said { name: name.into(), key: key.map(String::from), value: value.into(), if_stated });
         }
         Ok(Settings(all))
     }
@@ -104,6 +116,27 @@ impl Settings {
         self.0.iter().filter(move |s| s.name == name).filter_map(|s| Some((s.key.as_deref()?, s.value.as_str())))
     }
 
+    /// Sets the program's own knob `knob` to `value` (`None`: to its default) where the program states it
+    /// (`?=`), over what they said of it.
+    pub fn set_own(&mut self, knob: &str, value: Option<f64>) {
+        self.0.retain(|s| s.key.is_some() || s.name != knob);
+        self.0.extend(value.map(|v| Said { name: knob.into(), key: None, value: v.to_string(), if_stated: true }));
+    }
+
+    /// The settings a program builds a structure of the own knobs `knobs` by.
+    pub fn building(knobs: &ProgramKnobs) -> Settings {
+        let mut all = Settings::default();
+        knobs.0.iter().for_each(|k| all.set_own(k.decl.name, Some(k.value)));
+        all
+    }
+
+    /// What they give the program's own knob `decl` ([`KnobDecl::taken`]), if they say it.
+    pub fn own(&self, decl: &KnobDecl) -> Option<Result<f64, String>> {
+        let said = self.0.iter().rev().find(|s| s.key.is_none() && s.name == decl.name)?;
+        let value = knob_value(std::slice::from_ref(decl), decl.name, &said.value).and_then(|v| decl.taken(v));
+        Some(value.map_err(|e| format!("`{said}`: {e}")))
+    }
+
     /// Applies them to `structure`, a structure built with `lib` (with the program's own
     /// components), the input nodes `others` feed left to those: the components first, then the
     /// rest. Refused at the first one naming what the structure or the library has not, saying
@@ -116,13 +149,23 @@ impl Settings {
 }
 
 /// `names` joined for a message.
-fn listed<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
+pub(super) fn listed<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
     let all: Vec<&str> = names.into_iter().collect();
     if all.is_empty() { "none".into() } else { all.join(", ") }
 }
 
 fn one(s: &Said, g: &mut BuiltStructure, lib: &Library, others: &[&str]) -> Result<(), String> {
     if others.contains(&s.name.as_str()) {
+        return Ok(());
+    }
+    if let Some(own) = g.knobs.named(&s.name).filter(|_| s.key.is_none()) {
+        // Given as it was built.
+        return match knob_value(&[own.decl], own.decl.name, &s.value).and_then(|v| own.decl.taken(v))? == own.value {
+            true => Ok(()),
+            false => Err(format!("a knob of the program's own, which built this structure with {}: another value builds another", own.value)),
+        };
+    }
+    if s.if_stated {
         return Ok(());
     }
     let is_output = g.outputs.iter().any(|(o, _)| *o == s.name);
@@ -140,7 +183,8 @@ fn one(s: &Said, g: &mut BuiltStructure, lib: &Library, others: &[&str]) -> Resu
             return Ok(());
         }
         let nodes = g.nodes.iter().map(|n| n.id.as_str()).chain(g.inputs.iter().map(|i| i.name.as_str()));
-        return Err(format!("no node or input node `{}` (there are: {})", s.name, listed(nodes)));
+        let own = if s.key.is_none() && !g.knobs.0.is_empty() { format!("; knobs of the program's own: {}", g.knobs.listed()) } else { String::new() };
+        return Err(format!("no node or input node `{}` (there are: {}{own})", s.name, listed(nodes)));
     };
     let running = g.nodes[at].component.clone();
     let decl = crate::split::component_of(g, lib, &s.name);

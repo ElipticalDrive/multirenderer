@@ -1,7 +1,9 @@
 //! A conversion a program defines and places as a Rust value: its node type
 //! ([`conversion!`](crate::conversion)) and what it does ([`Conversion`]); its component is made
 //! of the two. The parent module's documentation shows one.
-use super::{Definition, Part, Placed};
+use std::{any::Any, sync::Arc};
+
+use super::{Defined, Definition, Part, Placed};
 use crate::{Access, Component, Domain, DynNode, FnDecl, Io, Library, MetaField, MetaValue, NodeType, Out, Port, Read, Write};
 
 /// A conversion a program defines: a struct whose fields are its settings, placed by
@@ -17,6 +19,12 @@ pub trait Conversion: Clone + Send + Sync + 'static {
     type Is<'s>: Converted<'s>;
     /// What it gives for what it takes. What it changes of itself is there the next run.
     fn run(&mut self, takes: TakesOf<'_, Self>) -> GivesOf<Self>;
+    /// Whether it is, as placed, what `other`, placed by another run of the program, is: a node of it
+    /// then goes on where the program's own knobs are set ([`Structure::knob`](super::Structure::knob)),
+    /// else it starts over. One without fields is; one with fields says so by comparing them.
+    fn same(&self, _other: &Self) -> bool {
+        size_of::<Self>() == 0
+    }
 }
 
 /// The values a run of the conversion `C` takes.
@@ -66,7 +74,9 @@ impl<C: Conversion> Part for C {
     type Is<'s> = C::Is<'s>;
     fn defines(self) -> Option<Definition> {
         let ty = Some((<C::Is<'static> as Converted>::NAME, <C::Is<'static> as Converted>::declared as crate::MakeNodeType));
-        Some(Definition { make: Box::new(move |lib| component(&self, lib)), ty })
+        let same = |a: &dyn Any, b: &dyn Any| a.downcast_ref::<C>().zip(b.downcast_ref::<C>()).is_some_and(|(a, b)| a.same(b));
+        let of = Defined { by: Arc::new(self.clone()), same };
+        Some(Definition { make: Box::new(move |lib| component(&self, lib)), ty, of })
     }
 }
 

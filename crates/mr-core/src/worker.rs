@@ -45,7 +45,7 @@ use std::{
 use crate::{
     compile::{BuildWhen, EdgeHow, Failure, Format, Given, Output, Program, Shared},
     input::{InputElement, InputSet, SetWords},
-    structure::{Assembled, BuiltStructure},
+    structure::{Assembled, Builder, BuiltStructure, Settings},
     renderer::{self, Asked, InputValue, Isolated, Knob, Renderer, Reply, Restarted, Shot, Status, Unmade, keep, keep_inputs, lock},
     wire::{In, Out, Wire},
 };
@@ -63,6 +63,9 @@ const START_OVER: u32 = 5;
 pub(crate) const TOLD: u32 = 6;
 pub(crate) const KNOB: u32 = 7;
 pub(crate) const OVER: u32 = 9;
+
+/// Its program run again, given other settings.
+const BUILD: u32 = 10;
 /// Its program made anew was set as the one before: the inputs filling its state are given
 /// whole next ([`crate::Program::begun`]).
 const BEGUN: u32 = 8;
@@ -379,6 +382,15 @@ impl Isolated for Worker {
         Reply { answer }
     }
 
+    fn build(&self, settings: &Settings) -> Reply<Result<Reported, String>> {
+        let (tell, answer) = channel();
+        let words = settings.words();
+        self.hand(Box::new(move |link, _, process| {
+            let _ = tell.send(reported(link, process, strings_out(Out::new().u32(BUILD), &words)));
+        }));
+        Reply { answer }
+    }
+
     fn start_over(&self, nodes: Vec<String>) -> Reply<Result<(), String>> {
         let (tell, answer) = channel();
         self.hand(Box::new(move |link, _, process| {
@@ -439,6 +451,32 @@ pub struct Reported {
     pub own: Vec<Declared>,
 }
 
+impl Reported {
+    /// What was built, `a`, to be reported.
+    pub fn of(a: &Assembled) -> Reported {
+        let own = a.own.iter().filter_map(|n| Some(Declared::of(n, &a.library.component(n)?, &a.library))).collect();
+        Reported { structure: a.structure.clone(), own }
+    }
+}
+
+/// What the worker process answers `asked`: a structure it built, or why there is none.
+fn reported(link: &mut Link, process: &Mutex<Process>, asked: Out) -> Result<Result<Reported, String>, Failure> {
+    let mut m = exchange(link, process, |stream| {
+        asked.send(stream)?;
+        In::receive(stream)
+    })?;
+    let reported = |m: &mut In| Ok(Reported { structure: report::built_in(m)?, own: list(m, report::declared_in)? });
+    results(&mut m, reported, |m| m.str()).map_err(|e| failure(format!("answered wrongly: {e}")))
+}
+
+/// The answer [`reported`] reads.
+fn reporting(built: &Result<Reported, String>) -> Out {
+    let answer = built.as_ref().map_err(Clone::clone).and_then(|r| {
+        report::built_out(Out::new().u32(1), &r.structure).map(|m| count(m, &r.own, report::declared_out))
+    });
+    answer.unwrap_or_else(|e| Out::new().u32(0).str(&e))
+}
+
 impl Worker {
     /// The structure its program built, with the places of its calls and the components it
     /// defines, as the worker process reports it once its program is made (or failed); why
@@ -447,18 +485,9 @@ impl Worker {
     pub fn structure(&self) -> Reply<Result<Reported, String>> {
         let (tell, answer) = channel();
         self.hand(Box::new(move |link, _, process| {
-            let _ = tell.send(Worker::structure_of(link, process));
+            let _ = tell.send(reported(link, process, Out::new().u32(STRUCTURE)));
         }));
         Reply { answer }
-    }
-
-    fn structure_of(link: &mut Link, process: &Mutex<Process>) -> Result<Result<Reported, String>, Failure> {
-        let mut m = exchange(link, process, |stream| {
-            Out::new().u32(STRUCTURE).send(stream)?;
-            In::receive(stream)
-        })?;
-        let reported = |m: &mut In| Ok(Reported { structure: report::built_in(m)?, own: list(m, report::declared_in)? });
-        results(&mut m, reported, |m| m.str()).map_err(|e| failure(format!("answered wrongly: {e}")))
     }
 
     /// Changes what is asked of its program's outputs, and asks it of the process.
@@ -729,43 +758,53 @@ pub fn asked_to_serve() -> bool {
 pub fn serve<E: Into<Unmade>>(
     make: impl FnMut(&str) -> Result<Program, E> + Send + 'static,
 ) -> Result<(), String> {
-    serve_given(make, |_, _| Err(Unmade::new("this worker compiles by its source only", vec![])))
+    let mut make = make;
+    let make = move |source: &str, structure: Option<&BuiltStructure>, _: &Builder| match structure {
+        Some(_) => Err(Unmade::new("this worker compiles by its source only", vec![])),
+        None => make(source).map_err(Into::into),
+    };
+    serving(Arc::default(), |_, _| Err("this worker compiles by its source only".into()), make)
 }
 
-/// [`serve`], a structure handed ([`Worker::start_built`]) compiled by `compile`, given the source
-/// handed with it.
+/// [`serve`], a structure handed ([`Worker::start_built`], [`Isolated::take_structure`]) compiled by
+/// `compile` with the library of the program `build` runs, given the source handed at its start and
+/// settings ([`Builder`]).
 pub fn serve_given<E: Into<Unmade>, F: Into<Unmade>>(
     mut make: impl FnMut(&str) -> Result<Program, E> + Send + 'static,
-    mut compile: impl FnMut(&str, &BuiltStructure) -> Result<Program, F> + Send + 'static,
+    build: impl FnMut(&str, &Settings) -> Result<Assembled, String> + Send + 'static,
+    mut compile: impl FnMut(&Assembled) -> Result<Program, F> + Send + 'static,
 ) -> Result<(), String> {
-    serving(Arc::default(), move |source, structure| match structure {
-        Some(g) => compile(source, g).map_err(Into::into),
+    serving(Arc::default(), build, move |source, structure, builder| match structure {
+        Some(g) => compile(&Assembled { structure: g.clone(), library: builder.library(g)?, own: vec![] }).map_err(Into::into),
         None => make(source).map_err(Into::into),
     })
 }
 
-/// [`serve`], the program a structure `build` builds (a structure made
-/// ready to compile, [`crate::Structure::assembled`]), compiled by `compile`; asked, it reports
+/// [`serve`], the program a structure `build` builds given `settings` (a structure made
+/// ready to compile, [`crate::Structure::assembled`]), compiled by `compile`; it is run again
+/// where others are given ([`Isolated::build`]); asked, it reports
 /// that structure with its places and the components it defines ([`Worker::structure`]), or why
 /// it was not built. A structure handed ([`Worker::start_built`]) is compiled by `compile` in
 /// place of the structure's, with the library the building assembled (the components the
 /// program defines among them); the structure reported is the one built.
 pub fn serve_built<E: Into<Unmade>>(
-    mut build: impl FnMut() -> Result<Assembled, String> + Send + 'static,
+    settings: Settings,
+    mut build: impl FnMut(&Settings) -> Result<Assembled, String> + Send + 'static,
     mut compile: impl FnMut(&Assembled) -> Result<Program, E> + Send + 'static,
 ) -> Result<(), String> {
     let built: Built = Arc::default();
     let kept = built.clone();
-    serving(built, move |_, structure| {
+    let build = move |_: &str, settings: &Settings| {
         // Said where the building ends the program's making, a panic say.
         *lock(&kept) = Some(Err("its building did not end: see the program's failure".into()));
-        let assembled = build();
-        let declared = |a: &Assembled| a.own.iter().filter_map(|n| Some(Declared::of(n, &a.library.component(n)?, &a.library))).collect();
-        let reported = assembled.as_ref().map(|a| Reported { structure: a.structure.clone(), own: declared(a) });
-        *lock(&kept) = Some(reported.map_err(Clone::clone));
-        let assembled = assembled?;
+        let assembled = build(settings);
+        *lock(&kept) = Some(assembled.as_ref().map(Reported::of).map_err(Clone::clone));
+        assembled
+    };
+    serving(built, build, move |_, structure, builder| {
+        let assembled = builder.build(&settings)?;
         match structure {
-            Some(g) => compile(&Assembled { structure: g.clone(), ..assembled }).map_err(Into::into),
+            Some(g) => compile(&Assembled { structure: g.clone(), library: builder.library(g)?, own: assembled.own }).map_err(Into::into),
             None => compile(&assembled).map_err(Into::into),
         }
     })
@@ -776,7 +815,8 @@ pub(crate) type Built = Arc<Mutex<Option<Result<Reported, String>>>>;
 
 fn serving(
     built: Built,
-    mut make: impl FnMut(&str, Option<&BuiltStructure>) -> Result<Program, Unmade> + Send + 'static,
+    mut build: impl FnMut(&str, &Settings) -> Result<Assembled, String> + Send + 'static,
+    mut make: impl FnMut(&str, Option<&BuiltStructure>, &Builder) -> Result<Program, Unmade> + Send + 'static,
 ) -> Result<(), String> {
     let address = std::env::var(ADDRESS).map_err(|_| format!("{ADDRESS} is not set"))?;
     let cannot = |e: io::Error| format!("cannot connect to {address}: {e}");
@@ -785,7 +825,11 @@ fn serving(
     let mut m = In::receive(&mut stream).map_err(cannot)?;
     let source = m.str().map_err(cannot)?;
     let structure = optional(&mut m, report::built_in).map_err(cannot)?;
-    answer(stream, Asker::OtherProcess, &built, source, move |source| make(source, structure.as_ref()), |_, _, _| None);
+    let of = source.clone();
+    let builder = Builder::new(move |settings| build(&of, settings));
+    let again = builder.clone();
+    let make = move |source: &str| make(source, structure.as_ref(), &again);
+    answer(stream, Asker::OtherProcess, (&built, Some(builder)), source, make, |_, _, _| None);
     Ok(())
 }
 
@@ -816,12 +860,16 @@ impl Asker {
 pub(crate) fn answer(
     mut stream: TcpStream,
     asker: Asker,
-    built: &Built,
+    (built, builder): (&Built, Option<Builder>),
     source: String,
     mut make: impl FnMut(&str) -> Result<Program, Unmade> + Send + 'static,
     mut more: impl FnMut(u32, &mut In, &Renderer) -> Option<Out>,
 ) {
     let renderer = Renderer::start("worker", move || make(&source));
+    let renderer = match builder {
+        Some(b) => renderer.built_by(b),
+        None => renderer,
+    };
     // The formats asked for that do not reach the asker, by output, and why; and the shared
     // memory given, held until the asker says it holds it no more.
     let mut refused: Vec<(String, &str)> = vec![];
@@ -875,13 +923,19 @@ pub(crate) fn answer(
                 if renderer.status().wait().is_err() {
                     break;
                 }
-                let answer = match &*lock(built) {
-                    Some(Ok(r)) => report::built_out(Out::new().u32(1), &r.structure).map(|m| count(m, &r.own, report::declared_out)),
-                    Some(Err(e)) => Err(e.clone()),
-                    None => Err("its program was built by no structure".into()),
-                };
-                let answer = answer.unwrap_or_else(|e| Out::new().u32(0).str(&e));
+                let answer = lock(built).as_ref().map_or_else(|| reporting(&Err("its program was built by no structure".into())), reporting);
                 if answer.send(&mut stream).is_err() {
+                    break;
+                }
+                continue;
+            }
+            Ok(BUILD) => {
+                let Ok(words) = strings_in(&mut m) else { break };
+                let built = match Settings::parse(words.iter().map(String::as_str)) {
+                    Ok(settings) => renderer.build(&settings).wait().unwrap_or_else(|f| Err(f.to_string())),
+                    Err(e) => Err(e),
+                };
+                if reporting(&built).send(&mut stream).is_err() {
                     break;
                 }
                 continue;

@@ -364,6 +364,8 @@ fn cut_lines(cut: &BuiltStructure) -> Vec<String> {
         refused,
         checked,
         unoffered,
+        // How it came to be; what it is, the rest says.
+        knobs: _,
         places: _,
     } = cut;
     let knobs = |k: &[(String, f64)]| k.iter().map(|(n, v)| format!(" {n} {v}")).collect::<String>();
@@ -927,7 +929,7 @@ fn caller(
         }
         _ => None,
     };
-    worker::answer(stream, worker::Asker::OtherMachine, &worker::Built::default(), machine, made, more);
+    worker::answer(stream, worker::Asker::OtherMachine, (&worker::Built::default(), None), machine, made, more);
 }
 
 /// The key a caller's first message shows: its length read, and the rest only where it ends

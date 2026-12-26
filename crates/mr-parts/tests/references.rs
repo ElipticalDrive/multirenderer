@@ -2288,6 +2288,7 @@ fn breaking(name: &'static str, case: usize) -> Component {
         cases: Default::default(),
         loss: Default::default(),
         settles: None,
+        defined: None,
     };
     planted.meta = compared(&lib, &planted);
     planted

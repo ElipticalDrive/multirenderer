@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use egui::{CollapsingHeader, Color32, Id, Label, Pos2, Rect, Response, RichText, ScrollArea, Sense, Shape, Stroke, TextEdit, Ui, UiBuilder, ViewportId, Vec2};
 use mr_core::{
     KnobDecl,
-    structure::{EdgeSpec, End, NodeSpec},
+    structure::{EdgeSpec, End, NodeSpec, ProgramKnob},
 };
 
 use super::{type_colour, hint::{self, Under}, inspector, keys::{self, At, On}, knobs, lines};
@@ -149,10 +149,14 @@ impl Seen<'_> {
 
     /// The reasons naming `made`.
     fn faults(&self, made: &Made) -> Vec<String> {
-        let named = |at: &str, name: &str| describe::places(self.open.doc.graph(), at).contains(&describe::Place::Unit(name.into()));
+        let of = |place: describe::Place| {
+            let reasons = self.open.session.reasons().iter().filter(|r| describe::places(self.open.doc.graph(), &r.at).contains(&place));
+            reasons.map(|r| r.to_string()).collect()
+        };
         match made {
             Made::Item(item) => explain::reasons(&self.editor.library, self.open, item),
-            Made::Unit(name) => self.open.session.reasons().iter().filter(|r| named(&r.at, name)).map(|r| r.to_string()).collect(),
+            Made::Unit(name) => of(describe::Place::Unit(name.clone())),
+            Made::Knob(name) => of(describe::Place::Knob(name.clone())),
         }
     }
 
@@ -276,6 +280,18 @@ impl Seen<'_> {
         let Some(place) = self.open.doc.place_of(made) else { return };
         let file = std::path::Path::new(place.file).file_name().map_or(place.file.into(), |f| f.to_string_lossy());
         self.weak(ui, format!("{file}:{}", place.line)).tip(place.to_string());
+    }
+
+    /// The row of a knob of the program's own, `name`: one set has the program run again.
+    fn own_knob(&self, ui: &mut Ui, name: &str, did: &mut Did) {
+        let doc = &self.open.doc;
+        let Some(own) = doc.graph().knobs.named(name) else { return };
+        let refused = self.faults(&Made::Knob(name.into()));
+        let row = knobs::Row::declared(name, doc.own_knob(&own.decl), Some(&own.decl), &refused);
+        if let Some(to) = knobs::row(ui, ui.id().with(("own knob", name)), &row) {
+            let value = to.value().map(|v| v.to_string());
+            did.commands.push(Command::Edit(Which::Id(self.open.id), Edit::SetOwnKnob { knob: name.into(), value }));
+        }
     }
 
     /// The rows of the knobs every one of `nodes` has: set on one row, a knob is set on each, one
@@ -497,6 +513,9 @@ impl Beside {
                 let id = ui.id().with(("several", format!("{first:?}")));
                 ui.indent(id, |ui| {
                     inspector::said(ui, &faults);
+                    // How many there are, where a knob of the program's own counts them.
+                    let made_by = |k: &&ProgramKnob| made.iter().all(|m| matches!(m, Made::Item(Item::Node(id) | Item::Input(id)) if k.makes.contains(id)));
+                    g.knobs.0.iter().filter(made_by).for_each(|k| seen.own_knob(ui, k.decl.name, did));
                     seen.knobs_of_all(ui, id, &nodes, &faults, did);
                 });
             }
@@ -535,6 +554,12 @@ impl Beside {
         let by_hand = by_hand.as_deref();
         let faults = seen.faults(made);
         ui.spacing_mut().item_spacing = Vec2::new(7.0, 0.0);
+        if let Made::Knob(name) = made {
+            if placed {
+                seen.place(ui, made);
+            }
+            return seen.own_knob(ui, name, did);
+        }
         let row = |ui: &mut Ui| {
             if placed {
                 seen.place(ui, made);
@@ -548,6 +573,7 @@ impl Beside {
             match made {
                 Made::Item(item) => self.name(seen, item, ui, did),
                 Made::Unit(name) => _ = seen.weak(ui, format!("unit {name}")),
+                Made::Knob(_) => {}
             }
             let node = |id: &str| g.nodes.iter().find(|n| n.id == id);
             match made {
@@ -567,7 +593,7 @@ impl Beside {
                     let words = seen.words(format!("shows {} {OPEN}", from.unwrap_or_default()));
                     seen.pick(ui, words, Choice::OutputFrom { name: name.clone() }, by_hand, did);
                 }
-                Made::Item(Item::Edge(_)) => {}
+                Made::Item(Item::Edge(_)) | Made::Knob(_) => {}
                 Made::Unit(name) => {
                     let on = g.topology.unit(name).map_or(String::new(), |u| u.devices.join(","));
                     seen.pick(ui, seen.words(format!("= {on} {OPEN}")), Choice::UnitDevices { name: name.clone() }, by_hand, did);

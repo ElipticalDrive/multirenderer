@@ -148,7 +148,7 @@ impl Program {
         producers.iter_mut().for_each(|p| p.0 = standing(&p.0, &instead));
         let diverted = self.diverted.iter().chain(lost).cloned().collect();
         let running = Running { producers, lines: lines.standing(&instead), computes: self.asked(), diverted, ..self.running() };
-        self.compile_aside(self.as_switched(source), self.compiled_with(), running, false)
+        self.compile_aside(self.as_switched(source), &self.lib, self.compiled_with(), running, false)
     }
 
     /// The program fails by the loss of `lost`: what runs without them is refused for `why`.

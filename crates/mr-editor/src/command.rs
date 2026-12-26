@@ -334,6 +334,7 @@ fn edit(words: &[&str], rest: &str) -> Result<Option<Edit>, String> {
         ["unit", id, k] => Edit::SetUnit { id: s(id), unit: name(k) },
         ["api", id, a] => Edit::SetApi { id: s(id), api: name(a) },
         ["on", id, devices] => Edit::SetDevices { id: s(id), on: names(devices) },
+        ["own-knob", knob, v] => Edit::SetOwnKnob { knob: s(knob), value: (*v != "-").then(|| s(v)) },
         ["knob", id, knob, v] => match number(v) {
             Ok(value) => Edit::SetKnob { id: s(id), knob: s(knob), value },
             // Not a number: the name of a mode of the knob, said when the edit is made.

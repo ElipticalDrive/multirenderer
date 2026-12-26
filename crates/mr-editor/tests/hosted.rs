@@ -175,7 +175,7 @@ fn a_source_runs_in_its_host_and_is_swapped_anew_when_edited() {
     let lighting = rebuilt.graph.inputs.iter().find(|i| i.name == "view").unwrap().fields.iter().find(|f| f.0 == "lighting").unwrap().1;
     assert_eq!((lighting, knob(&rebuilt.graph, "levels", "levels")), (0.0, Some(3.0)));
     until(&mut s, &drive, "a frame of the new one", |s| posterized(s, 3));
-    doc.rebuilt(rebuilt.graph, &rebuilt.text);
+    doc.rebuilt(rebuilt.graph, rebuilt.text.as_deref());
     assert_eq!(knob(doc.graph(), "levels", "levels"), Some(3.0));
 
     // A source that does not build: the program running stays, the diagnostic its reason.
@@ -1158,6 +1158,67 @@ fn cells(h: &Hand) -> Vec<String> {
     }
     own.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
     own.into_iter().map(|c| c.2).collect()
+}
+
+/// A program states how many a loop makes as a knob of its own: the editor sets it at the group and
+/// beside the line that states it, in the process running, and shows what it makes; one step of the
+/// history, in no source.
+#[test]
+fn a_count_that_is_a_knob_of_the_program_is_set_at_its_group() {
+    let knob = "mr_core::KnobDecl { name: \"layers\", default: Some(3.0), doc: \"how many\", range: Some((1.0, 8.0)), step: 1.0, ..mr_core::KnobDecl::NONE }";
+    let change = darkened(3, "dark.view(view);");
+    let mut h = Hand::own_changed("spine", |text| change(text).replace("        for k in 0..3 {", &format!("        let layers = {knob};\n        for k in s.times(layers) {{")), "collapse left on\ncollapse right on\ncollapse bottom on");
+    h.size = egui::vec2(2000.0, 900.0);
+    h.settle();
+    let text = h.app.editor.shown().unwrap().doc.text();
+    let (stated, made) = (line(&text, "s.times(layers)"), line(&text, "s.add(Vignette)"));
+    let was = (text, h.app.editor.shown().unwrap().session.counts().0);
+    let own = |h: &Hand| h.texts.iter().filter(|t| t.0 == "layers").map(|t| t.1).collect::<Vec<_>>();
+    assert_eq!(own(&h).len(), 1);
+    assert!(h.band(stated).contains(own(&h)[0].center().y));
+    h.click(h.beside(made, "dark_1").center());
+    strengthen(&mut h, made, "0.25");
+
+    // At the group: its count clicked, the knob stands there too.
+    h.click(h.beside(made, "3 ×").center());
+    let there = *own(&h).iter().max_by(|a, b| a.top().total_cmp(&b.top())).unwrap();
+    assert_eq!(own(&h).len(), 2);
+    let set = |h: &mut Hand, at: egui::Rect, value: &str| {
+        h.click(egui::pos2(at.min.x - 100.0, at.center().y));
+        h.ctrl(egui::Key::A);
+        h.write(value);
+        h.key(egui::Key::Enter);
+        h.settle();
+    };
+    set(&mut h, there, "5");
+    assert_eq!(h.app.editor.refused, None);
+    assert_eq!(strengths(&h), [None, Some(0.25), None, None, None]);
+    h.beside(made, "5 ×");
+    let open = h.app.editor.shown().unwrap();
+    assert_eq!((open.doc.code().unwrap().built.clone(), open.session.counts().0), (was.0.clone(), was.1), "no build, no other process");
+    assert!(matches!(open.session.state(), State::Runs { .. }), "{}", open.session.state());
+    let runs = |h: &Hand| h.app.editor.shown().unwrap().session.status().is_some_and(|s| s.placement.iter().any(|p| p.0 == "dark_4"));
+    let t = Instant::now();
+    while !runs(&h) {
+        assert!(t.elapsed() < Duration::from_secs(120), "it does not run");
+        h.frame(vec![]);
+    }
+
+    // Beside its line; outside its range it is refused by name, and nothing changes.
+    let at = own(&h)[0];
+    set(&mut h, at, "9");
+    let why = h.app.editor.refused.clone().expect("refused");
+    assert!(why.contains("knob `layers`: 9 is outside its range, 1 to 8"), "{why}");
+    assert_eq!(strengths(&h).len(), 5);
+    h.run("own-knob layers 2");
+    h.settle();
+    assert_eq!(strengths(&h), [None, Some(0.25)]);
+    h.run("undo");
+    h.settle();
+    assert_eq!(strengths(&h).len(), 5);
+    h.run("own-knob layers -");
+    h.settle();
+    assert_eq!((strengths(&h).len(), h.app.editor.shown().unwrap().session.counts().0), (3, was.1));
 }
 
 /// What is wrong with one of many is shown on their group, and opened on that one alone.

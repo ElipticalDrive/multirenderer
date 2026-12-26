@@ -457,26 +457,22 @@ pub fn reported(source: &Path) -> Result<Reported, String> {
     worker.structure().wait().map_err(|f| f.to_string())?
 }
 
-/// What `R` builds ([`crate::assembled`]), the components it defines running `own`.
-fn made<R: Build>(own: &Own) -> Result<Assembled, String> {
-    let mut made = crate::assembled(structure::build::<R>)?;
+/// What `R` builds given `settings` ([`crate::assembled_with`]), the components it defines running
+/// `own`.
+fn made<R: Build>(own: &Own, settings: &Settings) -> Result<Assembled, String> {
+    let mut made = crate::assembled_with(structure::build::<R>, settings)?;
     own.put(&mut made);
     Ok(made)
 }
 
 /// Serves the renderer `R` as a worker ([`worker::serve_built`]): its structure, as an instance
-/// of it builds it, given the settings its command line gives ([`crate::set`]), compiled with
+/// of it builds it, given the settings its command line gives ([`crate::assembled_with`]), compiled with
 /// this library and the components it defines (running `own`), and the options its command
 /// line gives ([`options_given`]).
 pub fn serve<R: Build>(own: Own) -> Result<(), String> {
     let (options, settings) = (options_given()?, Settings::given()?);
     let compile = move |a: &Assembled| Program::compile_with(&a.structure, &a.library, options);
-    let made = move || {
-        let mut made = made::<R>(&own)?;
-        crate::set(&mut made, &settings)?;
-        Ok(made)
-    };
-    worker::serve_built(made, compile)
+    worker::serve_built(settings, move |settings| made::<R>(&own, settings), compile)
 }
 
 /// The argument asking a host's program to serve as a far machine ([`main`]).
@@ -494,12 +490,7 @@ fn far<R: Build>(own: Own) -> Result<(), String> {
     let address = std::env::args().nth(2).filter(|a| !a.starts_with("--") && !a.contains('='));
     let address = address.map(|a| a.parse().map_err(|e| format!("`{a}` is no address: {e}"))).transpose()?;
     let compile = move |a: &Assembled| Program::compile_with(&a.structure, &a.library, options);
-    let made = move || {
-        let mut made = made::<R>(&own)?;
-        crate::set(&mut made, &settings)?;
-        Ok(made)
-    };
-    mr_core::far::serve(address, key, made, compile)
+    mr_core::far::serve(address, key, move || made::<R>(&own, &settings), compile)
 }
 
 /// The command running the program of `host` as a far machine ([`FAR`]), compiling with
@@ -577,7 +568,7 @@ pub fn main<R: Build>(own: Own) -> Result<(), String> {
         Some(FAR) => return far::<R>(own),
         _ => return serve::<R>(own),
     }
-    let checked = checks(&made::<R>(&own)?, &Sampling::default());
+    let checked = checks(&made::<R>(&own, &Settings::default())?, &Sampling::default());
     checked.lines.iter().for_each(|l| println!("{}", l.replace('\n', " ")));
     checked.failures.iter().for_each(|f| println!("{FAILED}{}", f.replace('\n', " ")));
     match checked.failures.len() {

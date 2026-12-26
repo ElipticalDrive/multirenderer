@@ -48,7 +48,12 @@ impl Written {
     /// What it builds, ready to compile ([`assembled`]); the components it defines running its
     /// file's code, as the build derived it ([`mr_core::far::Code`]).
     pub fn assembled(&self) -> Result<mr_core::structure::Assembled, String> {
-        let mut a = assembled(self.program)?;
+        self.assembled_with(&Default::default())
+    }
+
+    /// [`Written::assembled`], the program given `settings` ([`assembled_with`]).
+    pub fn assembled_with(&self, settings: &mr_core::structure::Settings) -> Result<mr_core::structure::Assembled, String> {
+        let mut a = assembled_with(self.program, settings).map_err(|e| format!("{}: {e}", self.name))?;
         let runs = PROGRAMS_RUN.iter().find(|(n, _)| *n == self.name).map_or(&[][..], |(_, r)| *r);
         // A program defining no component leaves the library's code as it is, shared.
         if !a.own.is_empty() {
@@ -59,14 +64,7 @@ impl Written {
         Ok(a)
     }
 
-    /// What it builds with `settings` applied ([`set`]), ready to compile.
-    pub fn assembled_with(&self, settings: &mr_core::structure::Settings) -> Result<mr_core::structure::Assembled, String> {
-        let mut made = self.assembled().map_err(|e| format!("{}: {e}", self.name))?;
-        set(&mut made, settings).map_err(|e| format!("{}: {e}", self.name))?;
-        Ok(made)
-    }
-
-    /// The structure it builds with `settings` applied ([`set`]).
+    /// The structure it builds given `settings`.
     pub fn built_with(&self, settings: &mr_core::structure::Settings) -> Result<mr_core::BuiltStructure, String> {
         self.assembled_with(settings).map(|a| a.structure)
     }
@@ -106,9 +104,17 @@ pub fn typed(library: &mr_core::Library, component: &str) -> Option<mr_core::str
 /// the library with the components it defines added, as a program built in this process and one
 /// built through its host ([`host`]) are compiled.
 pub fn assembled(program: impl FnOnce(&mr_core::Structure)) -> Result<mr_core::structure::Assembled, String> {
-    let s = mr_core::Structure::default();
+    assembled_with(program, &Default::default())
+}
+
+/// [`assembled`], `program` given `settings`: those of its own knobs as it builds
+/// ([`mr_core::Structure::given`]), the others applied to what it built ([`set`]).
+pub fn assembled_with(program: impl FnOnce(&mr_core::Structure), settings: &mr_core::structure::Settings) -> Result<mr_core::structure::Assembled, String> {
+    let s = mr_core::Structure::given(settings);
     program(&s);
-    s.assembled(library())
+    let mut made = s.assembled(library())?;
+    set(&mut made, settings)?;
+    Ok(made)
 }
 
 /// `settings` applied to the structure `made` ([`mr_core::structure::Settings::apply`]), the

@@ -228,6 +228,8 @@ pub enum Place {
     /// A node or edge, and the port of it, if one is named.
     Item(Item, Option<String>),
     Unit(String),
+    /// A knob of the program's own.
+    Knob(String),
 }
 
 /// The library described.
@@ -721,7 +723,7 @@ impl Described {
 
 /// Where the place `at`, as the compiler or a failed program writes it, is in `graph`: an edge
 /// (`a.out -> b.in`), a node or a port or function of one (`a`, `a.x`), several of them
-/// between commas, an input or output node, a unit or a device of units. Empty: nowhere.
+/// between commas, an input or output node, a unit or a device of units, a knob of the program's own. Empty: nowhere.
 pub fn places(graph: &BuiltStructure, at: &str) -> Vec<Place> {
     if let Some((from, to)) = at.split_once(" -> ") {
         let edge = graph.edges.iter().find(|e| e.from.to_string() == from && e.to.to_string() == to);
@@ -743,6 +745,7 @@ pub fn places(graph: &BuiltStructure, at: &str) -> Vec<Place> {
             out.push(Place::Item(Item::Output(part.into()), None));
         }
         out.extend(graph.topology.units.iter().filter(|u| u.name == part || u.devices.iter().any(|d| d == part)).map(|u| Place::Unit(u.name.clone())));
+        out.extend(graph.knobs.named(part).map(|k| Place::Knob(k.decl.name.into())));
     }
     out.dedup();
     out

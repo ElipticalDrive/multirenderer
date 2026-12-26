@@ -29,6 +29,23 @@ at. The knobs of nodes are set the same way, as `NODE.KNOB=VALUE`. `target/relea
 Renderers of many other structures are kept as source, to open, change and build upon: [Graphs kept
 as source](graphs.md).
 
+## A knob of its own
+
+A program may state a knob while it builds, declared as a node's is, and gets its value there. One
+that counts is walked:
+
+```rust
+let layers = KnobDecl { name: "layers", default: Some(3.0), doc: "how many layers", range: Some((1.0, 8.0)), step: 1.0, ..KnobDecl::NONE };
+for k in s.times(layers) {
+    s.add(Vignette).named(&format!("layer_{k}"));
+}
+```
+
+`layers=5` on the command line makes five, and the editor shows the knob beside its line. Set there,
+the program is run again and what it builds is swapped in, without compiling any Rust; a node goes
+on where its name, its component and all it reads are as before, so name what should. `s.knob(...)`
+gives the value alone.
+
 ## Making your own
 
 Copy `spine-lit.rs`, which is `spine` with a shading lit by the world's lights and a node casting

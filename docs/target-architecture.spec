@@ -203,7 +203,7 @@ R7  p  may    "an opaque part: Rust the system schedules but does not look into,
 R7a o:12-22 may "a program defines components of its own: the structure takes such a component value, which the host adds to the library it compiles with; it meets the same checks as a library component"
 R7b o:12-24 may    "a program defines a node type of its own, as a struct in its Rust, and uses its nodes like any other"
 R7f p  may    "a program's own node type comes without a reference; its nodes are shown as unchecked, never as correct"
-R7c o:12-23 must "one program stands for one structure; the component a node runs and where it runs are named settings given to the program, not another program"
+R7c o:12-26 must "one program, with its own knobs at given values, stands for one structure: a program states a knob while it builds, as a node declares one, and gets its value there, and another value has it build anew in the running process; the component a node runs and where it runs are named settings given to the program, not another program"
 R7d p  is     "the same structure: the same nodes, by name and node type, joined by the same edges, an edge's marks (late, asynchronous, not fused) part of it; a node's component, unit, knob values, the fields of an input node and which declared inputs its component reads are no part of it"
 R8  p  may    "a program rebuilds parts of its structure between values; a decision inside one value's making belongs to a part"
 R9  o:12-22 never "a renderer's code holds an entry point"

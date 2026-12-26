@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use mr_core::{BuiltStructure, Options, Program, Status, Unmade, worker};
+use mr_core::{BuiltStructure, Options, structure::{Assembled, Settings}, Program, Status, Unmade, worker};
 use eframe::egui_wgpu;
 use mr_editor::{
     App,
@@ -47,13 +47,13 @@ fn child() {
     if env::var(CHILD).is_err() || !worker::asked_to_serve() {
         return;
     }
-    let assembled = |name: &str| mr_parts::program(name).ok_or(format!("no shipped program {name}"))?.assembled();
+    let build = |name: &str, settings: &Settings| mr_parts::program(name).ok_or(format!("no shipped program {name}"))?.assembled_with(settings);
     let by_name = move |name: &str| {
-        let made = assembled(name)?;
+        let made = build(name, &Settings::default())?;
         Program::compile_with(&made.structure, &made.library, Options::default()).map_err(Unmade::from)
     };
-    let handed = move |name: &str, graph: &BuiltStructure| Program::compile_with(graph, &assembled(name)?.library, Options::default()).map_err(Unmade::from);
-    worker::serve_given(by_name, handed).unwrap();
+    let handed = |a: &Assembled| Program::compile_with(&a.structure, &a.library, Options::default());
+    worker::serve_given(by_name, build, handed).unwrap();
 }
 
 /// This test binary started as a worker process ([`child`]).

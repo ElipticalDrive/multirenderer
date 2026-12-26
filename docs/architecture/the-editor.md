@@ -10,6 +10,9 @@
 - The editor shows the structure as built, so a knob that changes what is built changes what is
   shown. Nodes that one line made several times stand side by side at that line (owner,
   2026-12-26). **◇** More than a few are folded into one group with their count.
+- **◇** A knob of the program's own stands beside the line that states it, and one that counts also
+  at the group its rounds made. Set, it is a setting of the program as run, not written into the
+  source.
 - Knobs and API are beside the node's line, devices beside its kernel's; changes apply live where they can.
 - **◇** A knob changed live remakes its node from its knobs (its state starts over, as at the
   first frame) and rebuilds only code that holds knob values. The core states which input nodes

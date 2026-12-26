@@ -309,6 +309,49 @@ pub struct GroupSpec {
 /// The name of an input node's one output, and of a whole group.
 pub const INPUT_PORT: &str = "value";
 
+/// A knob the program states of its own ([`crate::Structure::knob`]) and the value the structure was
+/// built with.
+#[derive(Clone, Debug)]
+pub struct ProgramKnob {
+    /// Its declaration.
+    pub decl: KnobDecl,
+    /// The value the program was given for it.
+    pub value: f64,
+    /// Of one that counts ([`crate::Structure::times`]): the input nodes and nodes made in its
+    /// rounds, by name.
+    pub makes: Vec<String>,
+    /// Where the program stated it.
+    pub places: Places,
+}
+
+/// The knobs a program states of its own, in the order stated. They say how the structure came to be,
+/// and are no part of what it is: any two are equal, as [`Places`] are.
+#[derive(Clone, Debug, Default)]
+pub struct ProgramKnobs(pub Vec<ProgramKnob>);
+
+impl PartialEq for ProgramKnobs {
+    fn eq(&self, _: &ProgramKnobs) -> bool {
+        true
+    }
+}
+
+impl ProgramKnobs {
+    /// The one named `name`.
+    pub fn named(&self, name: &str) -> Option<&ProgramKnob> {
+        self.0.iter().find(|k| k.decl.name == name)
+    }
+
+    /// Their names and values: what the program builds this structure by.
+    pub fn values(&self) -> Vec<(&'static str, f64)> {
+        self.0.iter().map(|k| (k.decl.name, k.value)).collect()
+    }
+
+    /// Their names for a message.
+    pub fn listed(&self) -> String {
+        super::settings::listed(self.0.iter().map(|k| k.decl.name))
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 /// The whole structure a program built: units, input nodes, nodes, groups, edges and outputs, by
 /// names.
@@ -358,6 +401,8 @@ pub struct BuiltStructure {
     /// The inputs given none of their providers' optional functions, as if their providers
     /// offered none: a check's run of the same value with them hidden; set by the checks.
     pub unoffered: Vec<End>,
+    /// The knobs the program states of its own, with the values it was built by.
+    pub knobs: ProgramKnobs,
     /// Where the program said what is the whole's own: each output by its name
     /// ([`Call::Output`](crate::source::Call), and `Named` where it was given one), and which
     /// unit is the default one (`DefaultUnit`).

@@ -31,13 +31,25 @@ click on the arrow opens or folds them. A click on the count selects them all, a
 under it: one set there is set on each, one edit; `≠` before a knob says that they differ, the first
 one's value shown. A click on the name of one selects it, all of it under its row of them, its knobs
 its own. The row is marked `by hand`, the tip with the place and the reason: the knobs are live, and
-the source is edited for the rest, how many there are among it; a click on it goes to the line. The
+the source is edited for the rest, how many there are among it where that is a number written
+there; a click on it goes to the line. The
 source saved with another count is built and swapped in, and what it makes now stands there, the
 knobs set live kept. What another file makes is listed above the code with its file and line. A
 reason that names a node, an edge or a unit stands at the line that makes it, as a build's
 diagnostic does.
 
-Nothing of an edit made here is only here: each is a command, written into the source ([Editing](editing.md)).
+**A knob of the program's own** (`s.knob(...)`, or `s.times(...)` where it counts: [Writing a
+renderer](../overview/writing-a-renderer.md)) stands as a row beside the line that states it; one
+that counts stands also under the count of what its rounds made, once that is clicked. Set, the
+program is run again with it in the process it runs in, nothing built: what it makes now is shown at
+once and swapped in when compiled, the other nodes going on with their state and the knobs set live
+kept. A value outside its range is refused, and so is one the program builds nothing with, the
+reason at its line. It is a setting of the program, kept with the session as those it was opened
+with (`count=5`), and not written into the source: undo takes it back, and a shipped program takes
+one without a copy of your own. One stated only where another knob has some value is kept while it
+is not stated.
+
+Nothing else of an edit made here is only here: each is a command, written into the source ([Editing](editing.md)).
 
 **What the last frame ran.** A node none of whose functions ran (what they read being as before)
 says `◌ unchanged`; one whose function ran in rounds says `↻ ×N`, N the most times one of them ran.

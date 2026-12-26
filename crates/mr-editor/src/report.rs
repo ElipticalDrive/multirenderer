@@ -49,7 +49,7 @@ impl Cell {
     pub fn at(graph: &BuiltStructure, at: &str) -> Cell {
         let item = describe::places(graph, at).into_iter().find_map(|p| match p {
             Place::Item(i, _) => Some(i),
-            Place::Unit(_) => None,
+            Place::Unit(_) | Place::Knob(_) => None,
         });
         Cell { item, ..Cell::new(at) }
     }

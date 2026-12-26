@@ -122,11 +122,12 @@ fn child() {
     if crash.as_deref() == Some("triggered") {
         worker::serve(triggered).unwrap();
     } else {
-        let given = |_: &str, g: &mr_core::BuiltStructure| {
+        let build = |_: &str, settings: &mr_core::structure::Settings| mr_parts::assembled_with(|_| (), settings);
+        let given = |a: &mr_core::structure::Assembled| {
             let waiting = Options { builds: Builds::Wait, ..Options::default() };
-            compiled(g, &mr_parts::library(), waiting).unwrap()
+            compiled(&a.structure, &a.library, waiting).unwrap()
         };
-        worker::serve_given(move |_| make(&name, crash.as_deref()), given).unwrap();
+        worker::serve_given(move |_| make(&name, crash.as_deref()), build, given).unwrap();
     }
 }
 

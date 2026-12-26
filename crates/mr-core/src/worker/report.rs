@@ -7,7 +7,7 @@ use std::io;
 use super::{count, list, option, optional, strings_in, strings_out};
 use crate::{
     Component, BuiltStructure, KnobDecl, Library, Machine, Mode, Need, Port, Spacing, UnitSpec,
-    structure::{End, EdgeSpec, GateSpec, GroupSpec, InputSpec, NodeSpec, Timing},
+    structure::{End, EdgeSpec, GateSpec, GroupSpec, InputSpec, NodeSpec, ProgramKnob, Timing},
     source::{Call, Place, Places},
     wire::{In, Out},
 };
@@ -16,7 +16,7 @@ use crate::{
 /// structure builds, each named, as it would be lost.
 pub(super) fn built_out(m: Out, structure: &BuiltStructure) -> Result<Out, String> {
     // Every field named: one added is either reported below or the system's.
-    let BuiltStructure { topology, inputs, nodes, groups, edges, outputs, without, held, asked, given, opened, stated, gated, refused, checked, unoffered, places } = structure;
+    let BuiltStructure { topology, inputs, nodes, groups, edges, outputs, without, held, asked, given, opened, stated, gated, refused, checked, unoffered, knobs, places } = structure;
     let set = [
         (!without.is_empty(), "the features its nodes are made without"),
         (!held.is_empty(), "the parts its values hold"),
@@ -60,6 +60,7 @@ pub(super) fn built_out(m: Out, structure: &BuiltStructure) -> Result<Out, Strin
         places_out(option(m, &e.observe, |m, o| m.str(o)), &e.places)
     });
     let m = count(m, outputs, |m, (name, end)| end_out(m.str(name), end));
+    let m = count(m, &knobs.0, |m, k| places_out(strings_out(knob_out(m, &k.decl).f64(k.value), &k.makes), &k.places));
     Ok(places_out(m, places))
 }
 
@@ -97,6 +98,7 @@ pub(super) fn built_in(m: &mut In) -> io::Result<BuiltStructure> {
         Ok(EdgeSpec { from, to, timing, gates, observe, places: places_in(m)? })
     })?;
     g.outputs = list(m, |m| Ok((m.str()?, end_in(m)?)))?;
+    g.knobs.0 = list(m, |m| Ok(ProgramKnob { decl: knob_in(m)?, value: m.f64()?, makes: strings_in(m)?, places: places_in(m)? }))?;
     g.places = places_in(m)?;
     Ok(g)
 }
@@ -253,6 +255,31 @@ fn names_in(m: &mut In) -> io::Result<Vec<&'static str>> {
     list(m, In::name)
 }
 
+/// The declaration `k` of a knob reported.
+fn knob_out(m: Out, k: &KnobDecl) -> Out {
+    let m = count(option(m.str(k.name), &k.default, |m, v| m.f64(*v)).str(k.doc), k.modes, |m, mode| m.f64(mode.value).str(mode.name));
+    let m = option(m, &k.range, |m, (lo, hi)| m.f64(*lo).f64(*hi));
+    m.f64(k.step).u32(u32::from(k.spacing == Spacing::Logarithmic))
+}
+
+/// The declaration of a knob reported ([`knob_out`]).
+fn knob_in(m: &mut In) -> io::Result<KnobDecl> {
+    let (name, default, doc) = (m.name()?, optional(m, In::f64)?, m.name()?);
+    // Kept once each, though a program run again reports them again.
+    static KEPT: std::sync::Mutex<Vec<&'static [Mode]>> = std::sync::Mutex::new(vec![]);
+    let modes = list(m, |m| Ok(Mode { value: m.f64()?, name: m.name()? }))?;
+    let mut kept = KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let modes = kept.iter().copied().find(|k| **k == modes[..]).unwrap_or_else(|| {
+        kept.push(kept_slice(modes));
+        kept[kept.len() - 1]
+    });
+    drop(kept);
+    let range = optional(m, |m| Ok((m.f64()?, m.f64()?)))?;
+    let step = m.f64()?;
+    let spacing = if m.u32()? == 1 { Spacing::Logarithmic } else { Spacing::Linear };
+    Ok(KnobDecl { name, default, doc, modes, range, step, spacing })
+}
+
 /// The declaration `d` reported.
 pub(super) fn declared_out(m: Out, d: &Declared) -> Out {
     let port = |m: Out, p: &DeclaredPort| {
@@ -261,11 +288,7 @@ pub(super) fn declared_out(m: Out, d: &Declared) -> Out {
         names_out(names_out(m, &p.carries), &p.gives)
     };
     let m = count(count(option(m.str(d.name).str(d.doc), &d.node_type, |m, t| m.str(t)), &d.inputs, port), &d.outputs, port);
-    let m = count(m, &d.knobs, |m, k| {
-        let m = count(option(m.str(k.name), &k.default, |m, v| m.f64(*v)).str(k.doc), k.modes, |m, mode| m.f64(mode.value).str(mode.name));
-        let m = option(m, &k.range, |m, (lo, hi)| m.f64(*lo).f64(*hi));
-        m.f64(k.step).u32(u32::from(k.spacing == Spacing::Logarithmic))
-    });
+    let m = count(m, &d.knobs, knob_out);
     count(m, d.meta, |m, (field, value)| m.str(field).str(value))
 }
 
@@ -278,14 +301,7 @@ pub(super) fn declared_in(m: &mut In) -> io::Result<Declared> {
     };
     let (name, doc, node_type) = (m.name()?, m.name()?, optional(m, In::name)?);
     let (inputs, outputs) = (list(m, port)?, list(m, port)?);
-    let knobs = list(m, |m| {
-        let (name, default, doc) = (m.name()?, optional(m, In::f64)?, m.name()?);
-        let modes = kept_slice(list(m, |m| Ok(Mode { value: m.f64()?, name: m.name()? }))?);
-        let range = optional(m, |m| Ok((m.f64()?, m.f64()?)))?;
-        let step = m.f64()?;
-        let spacing = if m.u32()? == 1 { Spacing::Logarithmic } else { Spacing::Linear };
-        Ok(KnobDecl { name, default, doc, modes, range, step, spacing })
-    })?;
+    let knobs = list(m, knob_in)?;
     let meta = kept_slice(list(m, |m| Ok((m.name()?, m.name()?)))?);
     Ok(Declared { name, doc, node_type, inputs, outputs, knobs, meta })
 }

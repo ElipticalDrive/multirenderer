@@ -66,6 +66,18 @@ impl Program {
         Some((&node.id, node.decl.outputs[port].name, before))
     }
 
+    /// Whether node `n` is of the component node `m` of `old` is of: that of its name, or, of one a
+    /// program defines, run again since, the one so made ([`crate::structure::Defined`]): one holding
+    /// values may hold others.
+    fn same_component(&self, n: usize, old: &Program, m: usize) -> bool {
+        let (new, was) = (&self.plan.nodes[n], &old.plan.nodes[m]);
+        match (&new.decl.defined, &was.decl.defined) {
+            (Some(a), Some(b)) if self.lib.identity() != old.lib.identity() => a.same(b),
+            (Some(_), None) | (None, Some(_)) => false,
+            _ => new.component == was.component,
+        }
+    }
+
     /// The inputs (by index) node `n` reads something else on than node `m` of `old`, the same
     /// one, does on its input of that name.
     fn rewired(&self, n: usize, old: &Program, m: usize) -> Vec<usize> {
@@ -131,7 +143,7 @@ impl Program {
     pub(super) fn changed(&self, old: &Program, nodes: &[Option<usize>]) -> [Vec<(usize, usize)>; 2] {
         let both = || nodes.iter().enumerate().filter_map(|(n, m)| Some((n, (*m)?))).filter(|&(n, _)| !self.known.arrives(n));
         let (new, was) = (&self.plan.nodes, &old.plan.nodes);
-        let other = |n: usize, m: usize| new[n].component != was[m].component || !self.rewired(n, old, m).is_empty();
+        let other = |n: usize, m: usize| !self.same_component(n, old, m) || !self.rewired(n, old, m).is_empty();
         let there = |n: usize, m: usize| self.far_run(n).zip(old.far_run(m)).is_some_and(|(a, b)| a.made_otherwise(b));
         let others: Vec<(usize, usize)> = both().filter(|&(n, m)| other(n, m)).collect();
         let without = |n: usize, m: usize| new[n].knobs.without != was[m].knobs.without || there(n, m);
@@ -211,7 +223,7 @@ impl Program {
             // whose values are no longer the same; one with a state has nothing to go on with.
             let was = &old.plan.nodes[m];
             let same = |a: &[Port], b: &[Port]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.name == b.name);
-            if was.component == node.component && !same(&was.decl.outputs, &node.decl.outputs) && stateful(&node.decl) {
+            if self.same_component(n, old, m) && !same(&was.decl.outputs, &node.decl.outputs) && stateful(&node.decl) {
                 return Err(format!("compiled anew, node `{}` has other outputs than before", node.id));
             }
             nodes[n] = Some(m);
@@ -244,7 +256,7 @@ impl Program {
             let over = fresh.contains(&n) && stateful(&node.decl);
             // A node made again takes its knobs with its original's state.
             let given_others = || node.knobs.values != was.knobs.values && self.made_again_for(n).is_none();
-            if over || node.component != was.component || given_others() {
+            if over || !self.same_component(n, old, m) || given_others() {
                 nodes[n] = None;
             }
         }

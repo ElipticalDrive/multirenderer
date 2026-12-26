@@ -23,6 +23,11 @@
 //! again where its nodes still take them, and said where they do not. A build that fails keeps
 //! the program running, cargo's diagnostics its reasons.
 //!
+//! A knob of the program's own ([`mr_core::Structure::knob`]) changes what it builds: given others
+//! ([`Session::give`]) the program is run again in the process running it, no build, and what it built
+//! is handed to that ([`Isolated::build`], [`Isolated::take_structure`]), what runs going on; it is
+//! the document's as one built anew is.
+//!
 //! The chain of post effects ([`crate::chain`]) is nodes of the copy of the structure its program
 //! is handed ([`appended`]), never of the document's or the session's own. Another chain is another
 //! structure the running program takes over ([`Isolated::take_structure`]), what runs going on; one
@@ -46,7 +51,7 @@ use std::{
 };
 
 use mr_core::of_system::OF_SYSTEM;
-use mr_core::{Failure, BuiltStructure, Invalid, Isolated, Knob, Library, Options, Program, Renderer, Shot, Status, SwapCheck, Worker, compile::{Format, Output, said}, features::Supported, requested::Judgement, worker::Reported, structure::{EdgeSpec, End, InputSpec, NodeSpec, Settings}};
+use mr_core::{Failure, BuiltStructure, Invalid, Isolated, Knob, Library, Options, Program, Renderer, Shot, Status, SwapCheck, Worker, compile::{Format, Output, said}, features::Supported, requested::Judgement, worker::Reported, structure::{EdgeSpec, End, InputSpec, NodeSpec, Said as Setting, Settings}};
 use mr_parts::{
     chain::{Effect, appended},
     flown::Pose,
@@ -190,8 +195,11 @@ struct Shares {
     asked: Option<Vec<String>>,
     /// Knobs to set before its next frame.
     knobs: Vec<Knob>,
-    /// The structure to hand its program before its next frame, and its number among those handed.
-    take: Option<(u64, BuiltStructure)>,
+    /// The structure to hand its program before its next frame, its number among those handed, and
+    /// the library it is fed by.
+    take: Option<(u64, BuiltStructure, Library)>,
+    /// The settings its program is run again with, before its next frame ([`Isolated::build`]).
+    build: Option<Settings>,
     /// The number of the one handed, until its program tells whether it took over.
     taking: Option<u64>,
     /// The nodes of the chain of post effects.
@@ -224,6 +232,8 @@ struct Got {
     said: Vec<String>,
     /// The structures handed, by number, that took over, or why one did not.
     took: Vec<(u64, Result<(), String>)>,
+    /// What its program built, run again.
+    built: Option<Result<Reported, String>>,
     failure: Option<Failure>,
     building: bool,
     status: Option<Arc<Status>>,
@@ -259,8 +269,10 @@ enum Next {
 
 /// What is done to a program before a frame, in this order.
 struct Set {
-    /// The structure it is handed.
-    take: Option<BuiltStructure>,
+    /// The settings its program is run again with.
+    build: Option<Settings>,
+    /// The structure it is handed, and the library that is fed by.
+    take: Option<(BuiltStructure, Library)>,
     knobs: Vec<Knob>,
     /// The nodes started over (one it does not compute has nothing to start over).
     over: Vec<String>,
@@ -279,18 +291,19 @@ fn next(shared: &Shared, first: bool, told: Option<Instant>) -> Next {
             s = shared.wake.wait(s).unwrap_or_else(PoisonError::into_inner);
             continue;
         }
-        if first || s.take.is_some() || !s.knobs.is_empty() || s.jumped || s.again || s.goes_on() && s.pace.due() {
+        if first || s.take.is_some() || s.build.is_some() || !s.knobs.is_empty() || s.jumped || s.again || s.goes_on() && s.pace.due() {
             s.asking = true;
             let knobs = std::mem::take(&mut s.knobs);
-            let held = s.held || s.paused && (s.takes() || s.again);
+            let held = s.held || s.paused && (s.takes() || s.again || s.build.is_some());
             s.again = false;
-            let (at, take) = s.take.take().unzip();
+            let (at, take) = s.take.take().map(|(at, structure, lib)| (at, (structure, lib))).unzip();
+            let build = s.build.take();
             s.taking = at.or(s.taking);
             s.got.awaited |= s.asks_more();
             let (around, wanted, shared) = (s.around.clone(), s.wanted(), s.shares());
             s.asked.clone_from(&wanted);
             let over = if std::mem::take(&mut s.jumped) { s.chain.clone() } else { vec![] };
-            return Next::Frame { pose: s.pose, size: s.size, held, around, wanted, shared, set: Box::new(Set { take, knobs, over }) };
+            return Next::Frame { pose: s.pose, size: s.size, held, around, wanted, shared, set: Box::new(Set { build, take, knobs, over }) };
         }
         let stale = told.map_or(Duration::ZERO, |t| TOLD.saturating_sub(t.elapsed()));
         if stale.is_zero() {
@@ -319,7 +332,7 @@ fn shot(
 ) -> Result<Given, Failure> {
     let k = Instant::now();
     let mut took = None;
-    if let Some(structure) = &set.take {
+    if let Some((structure, _)) = &set.take {
         took = renderer.take_structure(structure).wait()?.err().map(Err);
     }
     let mut knobs_refused = vec![];
@@ -391,6 +404,9 @@ impl Shares {
 /// Drives `renderer`, running `graph`, until told to stop.
 fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: &Library, around: &Around) {
     let mut boundary = Boundary::of(graph, lib, around);
+    // The input nodes fed, and of what was handed last, until it takes over.
+    let mut fed_nodes = graph.inputs.clone();
+    let mut handed = None::<(BuiltStructure, Library)>;
     let (mut first, mut told) = (true, None::<Instant>);
     // The outputs last asked of the renderer: all, as it starts.
     let mut asked_for = None::<Vec<String>>;
@@ -407,7 +423,12 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: 
         match next(shared, first || !restarted.is_empty(), told) {
             Next::Stop => return,
             Next::Status => {}
-            Next::Frame { pose, size, held, around, wanted, shared: shares, set } => {
+            Next::Frame { pose, size, held, around, wanted, shared: shares, mut set } => {
+                if let Some(settings) = set.build.take() {
+                    let built = renderer.build(&settings).wait();
+                    shared.lock().got.built = Some(built.unwrap_or_else(|f| Err(f.to_string())));
+                }
+                handed = set.take.clone().or(handed);
                 let fed = Instant::now();
                 turn = Some(fed);
                 // Named again to a structure handed: it may give what the one before did not.
@@ -445,6 +466,12 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: 
                     && let Some(how) = g.took.take()
                     && let Some(n) = s.taking.take()
                 {
+                    // Other input nodes are fed anew, whole; the same ones go on.
+                    let same = |a: &[InputSpec], b: &[InputSpec]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (&a.name, &a.ty) == (&b.name, &b.ty));
+                    if let Some((structure, lib)) = handed.take().filter(|h| how.is_ok() && !same(&h.0.inputs, &fed_nodes)) {
+                        boundary = Boundary::of(&structure, &lib, &s.around);
+                        fed_nodes = structure.inputs;
+                    }
                     s.got.took.push((n, how));
                 }
                 // The first shown is of what it is handed.
@@ -596,6 +623,9 @@ struct Run {
     count: u64,
     /// Why its program could not take over the one handed last.
     untaken: Option<String>,
+    /// Whether that is one its program built, run again; and what it is run again with, until it answers.
+    restated: bool,
+    given: Option<Settings>,
     /// Of a source built anew: what the session is once it is shown.
     rebuilt: Option<Box<Rebuilt>>,
     around: Arc<Around>,
@@ -649,9 +679,11 @@ impl Run {
         let name = renderer.name().to_string();
         let Begun { of, chained, nodes, with_chain } = begun;
         let handed = if with_chain || chained == of { vec![] } else { vec![(1, chained.clone())] };
+        let take = handed.last().map(|(n, g)| (*n, g.clone(), lib.clone()));
         let runs = if with_chain { chained } else { of.clone() };
         let shares = Shares {
-            take: handed.last().cloned(),
+            take,
+            build: None,
             taking: None,
             pose: drive.pose.copied(),
             paused: drive.paused,
@@ -684,6 +716,8 @@ impl Run {
             runs,
             handed,
             untaken: None,
+            restated: false,
+            given: None,
             rebuilt: None,
             around,
             shared,
@@ -721,7 +755,7 @@ impl Run {
             self.handed.push((self.count, chained.clone()));
         }
         self.of = of;
-        let take = hand.then_some((self.count, chained));
+        let take = hand.then_some((self.count, chained, lib.clone()));
         self.tell(|s| {
             set_later(&mut s.knobs, knobs);
             s.chain = nodes;
@@ -737,6 +771,7 @@ impl Run {
             let (_, runs) = self.handed.drain(..=at).next_back().expect("found");
             match how {
                 Ok(()) => {
+                    self.restated = false;
                     let before = std::mem::replace(&mut self.runs, runs);
                     let gone = |o: &Output| before.outputs.iter().any(|b| b.0 == o.name) && !self.runs.outputs.iter().any(|r| r.0 == o.name);
                     if self.outputs.iter().any(gone) {
@@ -841,7 +876,7 @@ impl Run {
     /// for, so none brings it.
     fn awaits(&self) -> bool {
         let s = self.shared.lock();
-        s.got.failure.is_none() && (s.takes() || !s.got.took.is_empty() || !s.paused && (s.got.awaited || s.got.answered > self.frames || s.asks_more()))
+        s.got.failure.is_none() && (s.takes() || s.build.is_some() || self.given.is_some() || !s.got.took.is_empty() || !s.paused && (s.got.awaited || s.got.answered > self.frames || s.asks_more()))
     }
 
     /// Whether a frame is under way, was given and not taken, or is to come for a knob or with
@@ -964,6 +999,11 @@ pub struct Session {
     /// Of a source, whether the program compiled last was not handed the structure shown (it could
     /// not be: [`Worker::start_built`]), its knobs set on its own structure.
     unhanded: bool,
+    /// The settings its program is to be given, and those the structure followed was built by.
+    settings: Settings,
+    built: Settings,
+    /// Why its program built nothing given those.
+    unbuilt: Option<Invalid>,
     /// Of a shipped program: its name, handed a worker process started by [`Launch`] with the
     /// structure shown.
     shipped: Option<String>,
@@ -995,9 +1035,10 @@ pub struct Rebuilt {
     pub reported: Reported,
     /// The library it is shown and fed by ([`host::library`]).
     pub lib: Library,
-    host: Host,
-    /// The source's text it was built from.
-    pub text: String,
+    /// Of a source, its host.
+    host: Option<Host>,
+    /// The source's text it was built from; none of a shipped program's.
+    pub text: Option<String>,
     /// The structure its program is made of.
     runs: BuiltStructure,
 }
@@ -1015,9 +1056,9 @@ struct Hosted {
     /// The structure as its worker last reported it (the knobs set since: [`Session::graph`]'s).
     base: BuiltStructure,
     watch: Watch,
-    /// The worker of a host built anew, until it reports its structure, and the source's text
-    /// it was built from.
-    pending: Option<(Pending, String)>,
+    /// The worker of a host built anew, until it reports its structure, the source's text it was
+    /// built from and the settings it was given.
+    pending: Option<(Pending, String, Settings)>,
     /// The source's text the program shown was built from; `None`: none runs.
     runs: Option<String>,
 }
@@ -1188,6 +1229,34 @@ fn set_as(g: &mut BuiltStructure, as_in: &BuiltStructure) {
     }
 }
 
+/// `built`, a structure of `lib` a program built, with the knobs `live`, set live on what it built
+/// before, set on it again where its nodes take them, and said where they do not; the same with the
+/// fields of its input nodes among them, which are the editor's: shown over the structure; and those
+/// that are set.
+fn set_again(built: &BuiltStructure, lib: &Library, live: Vec<Knob>, say: &mut Vec<Said>) -> (BuiltStructure, BuiltStructure, Vec<Knob>) {
+    let (mut graph, mut set, mut knobs) = (built.clone(), built.clone(), vec![]);
+    for (node, knob, value) in live {
+        if let Some(i) = set.inputs.iter_mut().find(|i| i.name == node) {
+            i.fields.retain(|f| f.0 != knob);
+            i.fields.push((knob.clone(), value));
+            knobs.push((node, knob, value));
+            continue;
+        }
+        let takes = describe::knob_default(lib, &graph, &node, &knob).is_some();
+        let took = graph.nodes.iter_mut().find(|n| n.id == node).filter(|_| takes);
+        match took {
+            Some(n) => {
+                n.knobs.retain(|k| k.0 != knob);
+                n.knobs.push((knob.clone(), value));
+                knobs.push((node, knob, value));
+            }
+            None => say.push(Said::new(Kind::Refused, node.clone(), format!("knob {knob} of node {node}, set live, not set again: the source builds no node {node} taking it"))),
+        }
+    }
+    set.nodes.clone_from(&graph.nodes);
+    (graph, set, knobs)
+}
+
 impl Session {
     /// Starts `graph` running.
     pub fn start(name: &str, graph: &BuiltStructure, around: &Around, drive: &Drive, leaving: Leaving) -> Session {
@@ -1203,11 +1272,12 @@ impl Session {
 
     /// Starts `graph` running, `laid` over it; the structure of the shipped program `program`, where
     /// it is one's, in a worker process ([`Launch::Process`]) handed its name and that structure.
-    pub(crate) fn laid_over(name: &str, program: Option<&str>, graph: &BuiltStructure, laid: &Laid, around: &Around, drive: &Drive, leaving: Leaving) -> Session {
+    pub(crate) fn laid_over(name: &str, (program, settings): (Option<&str>, &Settings), graph: &BuiltStructure, laid: &Laid, around: &Around, drive: &Drive, leaving: Leaving) -> Session {
         let mut s = Session::new(name, graph, mr_parts::library(), around, drive, leaving);
         s.lay(laid);
         s.runs = s.run_as(graph);
         s.shipped = program.map(str::to_string);
+        (s.settings, s.built) = (settings.clone(), settings.clone());
         s.compile(drive);
         s
     }
@@ -1230,6 +1300,7 @@ impl Session {
         let watch = Watch::of(&source.file, &files, &source.text);
         let runs = source.host.is_some().then(|| source.text.clone());
         s.reasons = std::mem::take(&mut source.reasons);
+        (s.settings, s.built) = (source.settings.clone(), source.settings.clone());
         s.hosted = Some(Hosted { file: source.file, host: source.host, settings: source.settings, base: graph, watch, pending: None, runs });
         match source.started.take().filter(|_| around.options == Options::default() && features_of(&s.runs, &s.lib) == features_of(&s.graph, &s.lib)) {
             Some(worker) => {
@@ -1267,6 +1338,9 @@ impl Session {
             leaving,
             hosted: None,
             unhanded: false,
+            settings: Settings::default(),
+            built: Settings::default(),
+            unbuilt: None,
             shipped: None,
             rebuilt: None,
         }
@@ -1443,15 +1517,9 @@ impl Session {
     /// it again where its nodes take them, said where they do not. A
     /// build that fails is said, its diagnostics the reasons, the program running kept.
     fn rebuild(&mut self, drive: &Drive, say: &mut Vec<Said>) {
-        let Some(h) = &mut self.hosted else { return };
+        let Some(h) = &self.hosted else { return };
         match h.watch.built.try_recv() {
-            Ok((Ok(host), text)) => {
-                let worker = host::start_with(&host, &self.around.options, &h.settings);
-                let reply = worker.structure();
-                if let Some(((_, old, _), _)) = h.pending.replace(((host, worker, reply), text)) {
-                    self.leaving.leave(old);
-                }
-            }
+            Ok((Ok(host), text)) => self.start_host(host, text),
             Ok((Err(diagnostics), _)) => {
                 self.reasons = diagnosed(&diagnostics);
                 if self.reasons.is_empty() {
@@ -1461,8 +1529,10 @@ impl Session {
             }
             Err(_) => {}
         }
+        let Some(h) = &mut self.hosted else { return };
         let Some(answer) = h.pending.as_ref().and_then(|p| p.0.2.ready()) else { return };
-        let ((host, worker, _), text) = h.pending.take().expect("just looked at");
+        let ((host, worker, _), text, settings) = h.pending.take().expect("just looked at");
+        self.built = settings;
         let reported = match answer {
             Ok(Ok(reported)) => reported,
             Ok(Err(why)) | Err(Failure { reason: why, .. }) => {
@@ -1473,30 +1543,8 @@ impl Session {
             }
         };
         let lib = host::library(&reported);
-        let mut graph = reported.structure.clone();
-        // The same with the fields the editor sets.
-        let mut set = graph.clone();
-        let mut knobs = vec![];
-        for (node, knob, value) in knobs_between(&h.base, &self.graph, &self.lib).unwrap_or_default() {
-            // An input node's field is the editor's: shown over the structure, set on it again.
-            if let Some(i) = set.inputs.iter_mut().find(|i| i.name == node) {
-                i.fields.retain(|f| f.0 != knob);
-                i.fields.push((knob.clone(), value));
-                knobs.push((node, knob, value));
-                continue;
-            }
-            let takes = describe::knob_default(&lib, &graph, &node, &knob).is_some();
-            let took = graph.nodes.iter_mut().find(|n| n.id == node).filter(|_| takes);
-            match took {
-                Some(n) => {
-                    n.knobs.retain(|k| k.0 != knob);
-                    n.knobs.push((knob.clone(), value));
-                    knobs.push((node, knob, value));
-                }
-                None => say.push(Said::new(Kind::Refused, node.clone(), format!("knob {knob} of node {node}, set live, not set again: the source builds no node {node} taking it"))),
-            }
-        }
-        set.nodes.clone_from(&graph.nodes);
+        let live = knobs_between(&h.base, &self.graph, &self.lib).unwrap_or_default();
+        let (graph, set, knobs) = set_again(&reported.structure, &lib, live, say);
         // Its own structure is what its worker compiles: asked for other features, another is handed
         // the whole.
         let asked = boundary::asked(&set, &lib, &self.around).structure;
@@ -1512,7 +1560,7 @@ impl Session {
             }
             _ => (worker, knobs),
         };
-        let rebuilt = Rebuilt { graph, reported, lib: lib.clone(), host, text, runs: asked.clone() };
+        let rebuilt = Rebuilt { graph, reported, lib: lib.clone(), host: Some(host), text: Some(text), runs: asked.clone() };
         let (old_runs, old_lib) = (std::mem::replace(&mut self.runs, asked), std::mem::replace(&mut self.lib, lib));
         let begun = self.begun(&self.runs.clone(), false);
         self.unhanded = false;
@@ -1521,6 +1569,128 @@ impl Session {
         if let Some(run) = &mut self.next {
             run.rebuilt = Some(Box::new(rebuilt));
         }
+    }
+
+    /// The host `host` of its source, built from `text`, started; its worker is to report its
+    /// structure.
+    fn start_host(&mut self, host: Host, text: String) {
+        let Some(h) = &mut self.hosted else { return };
+        let worker = host::start_with(&host, &self.around.options, &h.settings);
+        let reply = worker.structure();
+        if let Some(((_, old, _), ..)) = h.pending.replace(((host, worker, reply), text, h.settings.clone())) {
+            self.leaving.leave(old);
+        }
+    }
+
+    /// Its program is given `settings` from now on: where the knobs of its own say otherwise than
+    /// before, it is run again and what it builds is followed ([`Session::restate`]).
+    pub fn give(&mut self, settings: &Settings) {
+        self.settings.clone_from(settings);
+        if let Some(h) = &mut self.hosted {
+            h.settings.clone_from(settings);
+        }
+    }
+
+    /// Has its program run again, given the settings it was last given ([`Session::give`]), where
+    /// the structure followed was built by others: by the process running it, which then takes the
+    /// structure over; where that failed or can be handed none, by another process of its host.
+    fn restate(&mut self, drive: &Drive, say: &mut Vec<Said>) {
+        let mut answer = None;
+        if let Some(run) = self.next.as_mut().or(self.current.as_mut())
+            && let Some(built) = run.shared.lock().got.built.take()
+        {
+            answer = run.given.take().filter(|s| *s == self.settings).map(|_| built);
+        }
+        if answer.is_none() {
+            if self.settings == self.built {
+                return;
+            }
+            let run = self.next.as_mut().or(self.current.as_mut());
+            if let Some(h) = &self.hosted {
+                if h.pending.is_some() {
+                    return;
+                }
+                match (run, &h.host) {
+                    (Some(run), _) if run.given.is_some() && run.failure.is_none() => {}
+                    (Some(run), _) if run.failure.is_none() && !self.unhanded => {
+                        run.given = Some(self.settings.clone());
+                        run.tell(|s| s.build = Some(self.settings.clone()));
+                    }
+                    (_, Some(host)) => {
+                        let (host, text) = (host.clone(), h.runs.clone().unwrap_or_default());
+                        self.start_host(host, text);
+                    }
+                    // It builds once its source does.
+                    (_, None) => {}
+                }
+                return;
+            }
+            let program = self.shipped.as_deref().and_then(mr_parts::program);
+            answer = program.map(|p| p.assembled_with(&self.settings).map(|a| Reported::of(&a)));
+        }
+        let before = std::mem::replace(&mut self.built, self.settings.clone());
+        if let Some(why) = self.unbuilt.take() {
+            self.reasons.retain(|r| *r != why);
+        }
+        match answer {
+            Some(Ok(reported)) => self.restated(reported, drive, say),
+            Some(Err(why)) => {
+                let own = |s: &&Setting| s.key.is_none() && !before.0.contains(s);
+                let at: Vec<&str> = self.built.0.iter().filter(|s| own(s)).map(|s| s.name.as_str()).collect();
+                let why = Invalid::new(at.join(", "), why);
+                say.push(Said::new(Kind::Reason, why.at.clone(), format!("does not build: {why}")));
+                self.reasons.push(why.clone());
+                self.unbuilt = Some(why);
+            }
+            None => {}
+        }
+    }
+
+    /// Follows the structure `reported` that its program built, run again: the newest program takes
+    /// it over, the knobs set live set on it again; it is the document's from now on, or once the
+    /// source built anew that it is of is shown.
+    fn restated(&mut self, reported: Reported, drive: &Drive, say: &mut Vec<Said>) {
+        let run = self.next.as_ref().or(self.current.as_ref());
+        let anew = run.and_then(|r| r.rebuilt.clone());
+        let live = match (&anew, &self.hosted) {
+            (Some(r), _) => knobs_between(&r.reported.structure, &r.graph, &r.lib),
+            (None, Some(h)) => knobs_between(&h.base, &self.graph, &self.lib),
+            (None, None) => None,
+        };
+        let lib = host::library(&reported);
+        let (graph, set, _) = set_again(&reported.structure, &lib, live.unwrap_or_default(), say);
+        let runs = self.laid.over(&boundary::asked(&set, &lib, &self.around).structure);
+        let chained = self.chained(&runs, &lib);
+        let taken = match self.next.as_mut().or(self.current.as_mut()) {
+            Some(run) if run.failure.is_none() => {
+                run.restated = true;
+                run.become_of(runs.clone(), chained, &lib);
+                true
+            }
+            _ => false,
+        };
+        let (host, text) = match (&anew, &self.hosted) {
+            (Some(r), _) => (r.host.clone(), r.text.clone()),
+            (None, Some(h)) => (h.host.clone(), h.runs.clone()),
+            (None, None) => (None, None),
+        };
+        let rebuilt = Rebuilt { graph, reported, lib, host, text, runs };
+        match (anew, &mut self.next) {
+            (Some(_), Some(next)) => next.rebuilt = Some(Box::new(rebuilt)),
+            _ => self.become_rebuilt(rebuilt),
+        }
+        if !taken {
+            self.compile(drive);
+        }
+    }
+
+    /// Follows `r`, which its program built: the document's from now on ([`Session::rebuilt`]).
+    fn become_rebuilt(&mut self, r: Rebuilt) {
+        if let Some(h) = &mut self.hosted {
+            (h.host, h.base, h.runs) = (r.host.clone(), r.reported.structure.clone(), r.text.clone());
+        }
+        (self.graph, self.runs, self.lib) = (r.graph.clone(), r.runs.clone(), r.lib.clone());
+        self.rebuilt = Some(r);
     }
 
     /// The structure of a source built anew whose program is shown now, once: the document's
@@ -1726,6 +1896,7 @@ impl Session {
             });
         }
         self.rebuild(drive, say);
+        self.restate(drive, say);
         if let Some(refused) = self.next.as_mut().and_then(|next| next.take(&mut self.written, say)) {
             let mut run = self.next.take().expect("just taken from");
             match &run.failure {
@@ -1742,10 +1913,8 @@ impl Session {
                 failure => {
                     self.reasons.clear();
                     if let Some(rebuilt) = run.rebuilt.clone() {
-                        let (h, r) = (self.hosted.as_mut().expect("rebuilt from its source"), *rebuilt);
-                        (h.host, h.base, h.runs) = (Some(r.host.clone()), r.reported.structure.clone(), Some(r.text.clone()));
-                        (self.graph, self.runs, self.lib) = (r.graph.clone(), r.runs.clone(), r.lib.clone());
-                        self.rebuilt = Some(r);
+                        self.become_rebuilt(*rebuilt);
+                        run.rebuilt = None;
                     }
                     match failure {
                         Some(f) => say.push(failed(f)),
@@ -1777,7 +1946,9 @@ impl Session {
             if let Some(why) = self.current.as_mut().and_then(|r| r.untaken.take())
                 && self.next.is_none()
             {
-                say.push(Said::new(Kind::Other, "", format!("the chain of post effects is compiled into a new program: {why}")));
+                let restated = self.current.as_mut().is_some_and(|r| std::mem::take(&mut r.restated));
+                let what = if restated { "what the program's own knobs make of it" } else { "the chain of post effects" };
+                say.push(Said::new(Kind::Other, "", format!("{what} is compiled into a new program: {why}")));
                 self.compile(drive);
             }
         }

@@ -77,6 +77,7 @@
 #[path = "open_compiled.rs"] mod open_compiled;
 #[path = "optional.rs"] mod optional;
 #[path = "orientation.rs"] mod orientation;
+#[path = "own_knobs.rs"] mod own_knobs;
 #[path = "parts.rs"] mod parts;
 #[path = "picture_files.rs"] mod picture_files;
 #[path = "pictures_sheet.rs"] mod pictures_sheet;

@@ -20,7 +20,7 @@ use std::{
 };
 
 use mr_core::{
-    BuiltStructure, UnitSpec,
+    BuiltStructure, UnitSpec, model::knob_value,
     structure::{self, EdgeSpec, End, GateSpec, InputSpec, NodeSpec},
 };
 
@@ -316,6 +316,10 @@ pub enum Edit {
     SetApi { id: String, api: Option<String> },
     SetDevices { id: String, on: Vec<String> },
     SetKnob { id: String, knob: String, value: Option<f64> },
+    /// A knob of the program's own ([`mr_core::Structure::knob`]), by a number or a mode's name (`None`:
+    /// its default): a setting the program is given, which builds its structure anew; it is in no
+    /// source.
+    SetOwnKnob { knob: String, value: Option<String> },
     /// The knob given the value of one of its modes, by the mode's name.
     SetKnobMode { id: String, knob: String, mode: String },
 
@@ -463,6 +467,7 @@ pub fn apply(content: &Content, edit: &Edit) -> Result<Content, String> {
 fn make(c: &mut Content, edit: &Edit) -> Result<(), String> {
     let g = &mut c.graph;
     match edit {
+        Edit::SetOwnKnob { knob, .. } => return Err(format!("knob `{knob}` of the program's own changes what it builds: it is set by itself")),
         Edit::AddNode { id, component } => {
             free(g, id)?;
             g.nodes.push(NodeSpec { id: id.clone(), component: component.clone(), knobs: vec![], unit: None, api: None, on: vec![], by: None, of: None, places: Default::default() });
@@ -678,7 +683,8 @@ pub struct Document {
     /// takes it.
     hosted: Option<PathBuf>,
     source: Option<Source>,
-    /// Of a program: the settings its structure was given when it was opened.
+    /// Of a program: the settings it is given: those it was opened with, and the knobs of its own set
+    /// since.
     settings: Settings,
     /// Of a program: its source's text.
     code: Option<Code>,
@@ -727,11 +733,13 @@ const OF_OWN: &str = "a shipped program is edited as the user's own copy of it";
 /// call is in that splice's text.
 type Added = (Made, Splice, usize);
 
-/// What a call of a program's source makes: an item, or a unit.
+/// What a call of a program's source makes: an item, a unit or a knob of the program's own.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Made {
     Item(Item),
     Unit(String),
+    /// A knob of the program's own.
+    Knob(String),
 }
 
 impl Made {
@@ -750,13 +758,14 @@ impl Made {
     }
 }
 
-/// A state of a document, to go back to: its structure, of the one built `build`th, and its
-/// program's source.
+/// A state of a document, to go back to: its structure, of the one built `build`th, its program's
+/// source and what that is given.
 #[derive(Clone)]
 struct Step {
     content: Content,
     code: Option<Code>,
     build: u64,
+    settings: Settings,
 }
 
 /// A program's source as its document holds it: the text shown, and its file's. Of a program
@@ -777,7 +786,7 @@ pub struct Code {
     stamp: Option<SystemTime>,
     /// The text the structure shown was built from, and the splices made since, in order:
     /// where a place it recorded is in the text now.
-    pub(crate) built: String,
+    pub built: String,
     moved: Vec<Splice>,
     /// What an edit added to the text since it was built, and where its call is now (the
     /// method's name): they are edited as those the structure recorded are.
@@ -981,7 +990,8 @@ impl Document {
         Ok(doc)
     }
 
-    /// The settings it was opened with ([`Document::open_with`]).
+    /// The settings its program is given: those it was opened with ([`Document::open_with`]), and the
+    /// knobs of its own set since.
     pub fn settings(&self) -> &Settings {
         &self.settings
     }
@@ -995,7 +1005,7 @@ impl Document {
     /// is a shipped program's (it asks for the user's own copy, [`Document::asks_own`]) or there
     /// is no change of the file to choose by.
     pub fn type_code(&mut self, typing: &Typing) -> Result<(), String> {
-        let before = Step { content: self.content.clone(), code: self.code.clone(), build: self.builds };
+        let before = self.step();
         let Some(code) = self.code.as_mut() else { return Err("it has no source".into()) };
         match typing {
             Typing::Text(text) if *text == code.text => return Ok(()),
@@ -1071,6 +1081,7 @@ impl Document {
             Made::Item(Item::Edge(id)) => g.edges.iter().find(|e| EdgeId::of(e) == *id)?.places.made,
             Made::Item(Item::Output(name)) => g.places.said(Call::Output, name),
             Made::Unit(name) => g.topology.units.iter().find(|u| u.name == *name)?.places.made,
+            Made::Knob(name) => g.knobs.named(name)?.places.made,
         }
     }
 
@@ -1104,17 +1115,21 @@ impl Document {
         let units = g.topology.units.iter().map(|u| u.places.made);
         let there = nodes.chain(edges).chain(outputs).chain(units).filter(|p| *p == Some(place)).count();
         let name = self.hosted().map_or(place.file.to_string(), |f| f.display().to_string());
-        (there > 1).then(|| format!("{name}:{}: one call there makes several (a loop): how many and what each is, is edited in the source", place.line))
+        let counted = g.knobs.0.iter().any(|k| g.nodes.iter().any(|n| n.places.made == Some(place) && k.makes.contains(&n.id)));
+        let what = if counted { "what each is" } else { "how many and what each is" };
+        (there > 1).then(|| format!("{name}:{}: one call there makes several (a loop): {what}, is edited in the source", place.line))
     }
 
-    /// What its source makes, but for its edges: units, inputs, nodes and outputs.
+    /// What its source makes, but for its edges: knobs of the program's own, units, inputs, nodes and
+    /// outputs.
     pub fn stands(&self) -> Vec<Made> {
         let g = self.graph();
         let units = g.topology.units.iter().map(|u| Made::Unit(u.name.clone()));
         let inputs = g.inputs.iter().map(|i| Item::Input(i.name.clone()));
         let nodes = g.nodes.iter().map(|n| Item::Node(n.id.clone()));
         let outputs = g.outputs.iter().map(|o| Item::Output(o.0.clone()));
-        units.chain(inputs.chain(nodes).chain(outputs).map(Made::Item)).collect()
+        let knobs = g.knobs.0.iter().map(|k| Made::Knob(k.decl.name.into()));
+        knobs.chain(units).chain(inputs.chain(nodes).chain(outputs).map(Made::Item)).collect()
     }
 
     /// What its source makes ([`Document::stands`]), what one call of it made together, in the
@@ -1154,6 +1169,7 @@ impl Document {
         let made = |p: Named| match p {
             Named::Item(item, _) => self.line_of(&Made::Item(item)),
             Named::Unit(name) => self.line_of(&Made::Unit(name)),
+            Named::Knob(name) => self.line_of(&Made::Knob(name)),
         };
         let lines = |at: &str| -> Vec<u32> {
             let own = self.hosted().and_then(|file| line_in(at, file));
@@ -1208,21 +1224,24 @@ impl Document {
         self.source.take()
     }
 
-    /// The structure its source builds now, built from the source's text `text`, its program
-    /// shown: its structure from now on, saved as it is; a step of the history before gives back
+    /// The structure its source builds now, built from the source's text `text` (`None`: the one it was
+    /// built from before, as where its own knobs are given other values), its program shown: its structure from now on, saved as it is; a step of the history before gives back
     /// its source's text alone.
     /// Where the structure was edited since it was built and the build gives another,
     /// that is said (once): the build's is shown whatever was.
-    pub fn rebuilt(&mut self, graph: BuiltStructure, text: &str) -> Option<String> {
+    pub fn rebuilt(&mut self, graph: BuiltStructure, text: Option<&str>) -> Option<String> {
         let edited = std::mem::take(&mut self.shaped);
         let other = edited && structure(&graph) != structure(&self.content.graph);
         self.content.graph = graph;
         self.reshow();
         self.builds += 1;
         if let Some(code) = self.code.as_mut() {
-            code.built = text.into();
-            code.moved = Splice::between(text, &code.text).into_iter().collect();
-            (code.live, code.added) = (None, vec![]);
+            // Built from the same text again, what was set live in it is so still.
+            if let Some(text) = text.filter(|t| *t != code.built) {
+                (code.built, code.live) = (text.into(), None);
+            }
+            code.moved = Splice::between(&code.built, &code.text).into_iter().collect();
+            code.added = vec![];
         }
         self.version += 1;
         other.then(|| "the source builds another structure than the edits made: the one it builds is shown".into())
@@ -1304,6 +1323,9 @@ impl Document {
     /// its source's text ([`Document::edit_source`]); of a shipped program, one that can be made
     /// asks for the user's own copy, where it is made ([`Document::asks_own`]).
     pub fn edit(&mut self, edit: &Edit) -> Result<(), String> {
+        if let Edit::SetOwnKnob { knob, value } = edit {
+            return self.set_own(knob, value.as_deref());
+        }
         // Applied to the structure shown at once, and spliced into its source: refused by
         // either, neither changes.
         let to = apply(&self.content, edit)?;
@@ -1321,13 +1343,42 @@ impl Document {
         };
         if to != self.content || code != self.code {
             let code = std::mem::replace(&mut self.code, code);
-            self.undo.push(Step { content: std::mem::replace(&mut self.content, to), code, build: self.builds });
+            self.undo.push(Step { content: std::mem::replace(&mut self.content, to), code, build: self.builds, settings: self.settings.clone() });
             self.reshow();
             self.redo.clear();
             self.version += 1;
             self.shaped |= self.hosted.is_some();
         }
         Ok(())
+    }
+
+    /// A step back to where it is.
+    fn step(&self) -> Step {
+        Step { content: self.content.clone(), code: self.code.clone(), build: self.builds, settings: self.settings.clone() }
+    }
+
+    /// Gives its program's own knob `knob` the value `value` says (a number or a mode's name; `None`: its
+    /// default), one step of its history: its session has the program run again. Of a shipped program
+    /// too: its source stays. Refused where the program states no such knob, or outside its range.
+    fn set_own(&mut self, knob: &str, value: Option<&str>) -> Result<(), String> {
+        let own = &self.content.graph.knobs;
+        let decl = own.named(knob).ok_or_else(|| format!("the program states no knob `{knob}` of its own (there are: {})", own.listed()))?.decl;
+        let value = value.map(|w| knob_value(&[decl], knob, w).and_then(|v| decl.taken(v))).transpose()?;
+        let mut settings = self.settings.clone();
+        settings.set_own(knob, value);
+        if settings != self.settings {
+            let step = self.step();
+            self.undo.push(step);
+            self.redo.clear();
+            self.settings = settings;
+            self.version += 1;
+        }
+        Ok(())
+    }
+
+    /// The value its program's own knob declared `decl` is given, built by it yet or not.
+    pub fn own_knob(&self, decl: &mr_core::KnobDecl) -> f64 {
+        self.settings.own(decl).and_then(Result::ok).unwrap_or(decl.default_value())
     }
 
     /// `edit` made in its source's text (the structure shown takes it as any does): a
@@ -1710,7 +1761,8 @@ impl Document {
     /// Goes to `step`: its structure where it is of the one shown, its source's text (the
     /// file's as it is); the step back to where it was.
     fn went(&mut self, step: Step) -> Step {
-        let back = Step { content: self.content.clone(), code: self.code.clone(), build: self.builds };
+        let back = self.step();
+        self.settings = step.settings;
         if step.build == self.builds {
             self.content = step.content;
             self.reshow();
