@@ -575,7 +575,7 @@ fn exact(name: &str, c: &Component) -> bool {
 /// is [`exact`]: the others run as they did, on equal values then.
 fn home(g: &BuiltStructure, lib: &Library) -> Option<(BuiltStructure, bool)> {
     const HOST: &str = "cpu";
-    let native: Vec<&str> = lib.apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect();
+    let native: Vec<&str> = lib.native_apis();
     let (mut home, mut moved, mut alike) = (g.clone(), false, true);
     for n in &mut home.nodes {
         let Some(unit) = n.unit.as_ref().and_then(|u| g.topology.unit(u)) else { continue };
@@ -894,7 +894,7 @@ fn hands(inputs: Vec<Port>, output: Port, new: fn(&mr_core::Knobs) -> Box<dyn Dy
         functions: vec![FnDecl {
             reads,
             writes: vec![Write::Output { port: 0, how: Out::One }],
-            apis: mr_parts::library().apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect(),
+            apis: mr_parts::library().native_apis(),
             ..FnDecl::new("hand", Domain::Once)
         }],
         ..Component::new("Hands on a value.", mr_core::node_maker(new))

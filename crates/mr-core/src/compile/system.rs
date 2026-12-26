@@ -56,18 +56,13 @@ pub(super) fn system_component(doc: &'static str, out: Port, function: FnDecl, c
     }
 }
 
-/// The APIs calling native code.
-pub(super) fn native_apis(lib: &Library) -> Vec<&'static str> {
-    lib.apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect()
-}
-
 /// Makes the node giving a stored value that crossed or arrived ([`Carried`]) as node `id`, of
 /// the type of `port`, run where node `beside` runs (the gate or arriving node, any native
 /// API); returns it. Its one function, once a run, writes the value whole.
 pub(super) fn carried_node(m: &mut Making, id: String, port: Port, beside: usize) -> usize {
     let give = FnDecl {
         writes: vec![Write::Output { port: 0, how: Out::One }],
-        apis: native_apis(m.lib),
+        apis: m.lib.native_apis(),
         pure: false,
         ..FnDecl::new("give", Domain::Once)
     };
@@ -91,7 +86,7 @@ pub(super) fn empty_for(m: &mut Making, slot: usize, port: &Port, beside: usize)
 /// function writing an output named `value`, its code the type's, for every native API and
 /// every API the type states code for.
 fn empty_node(port: &Port, empty: crate::Empty, lib: &Library) -> Component {
-    let mut apis = native_apis(lib);
+    let mut apis = lib.native_apis();
     for &(a, _) in empty.code {
         if !apis.contains(&a) {
             apis.push(a);

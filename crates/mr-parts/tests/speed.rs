@@ -6,7 +6,7 @@
 //! than the spread between runs are the same; fewer runs than the least are unsettled; an entry of an unknown measure survives a read and a
 //! write; another machine's or circumstance's entries are not compared. Records are made in the
 //! test, never written to disk. Names no component: the technique is found by its meaning to the checks (its type's metadata).
-use mr_testing::structure;
+use mr_testing::{around::around, structure};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 
@@ -14,7 +14,6 @@ use mr_core::compile::{BuildCost, BuildWhen};
 use mr_core::requested::{Circumstance, Clock, Pacer};
 use mr_core::speed::{self, Entry, Record, Under, Verdict, What};
 use mr_core::{Component, Library, Options, Program};
-use mr_parts::planted::Through;
 
 const RENDERER: &str = "spine";
 /// The fewest runs a pool needs here.
@@ -74,11 +73,11 @@ fn planted() -> (&'static str, Planting) {
                 // Every call costs `Ticks::cost` on the planted clock.
                 let new = mr_core::node_maker(move |k| {
                     let ticks = ticks.clone();
-                    let tick = move |_| {
+                    around(new(k), move |inner, f, io| {
                         ticks.now.fetch_add(ticks.cost.load(SeqCst), SeqCst);
                         ticks.calls.fetch_add(1, SeqCst);
-                    };
-                    Box::new(Through(new(k), tick))
+                        inner.call(f, io);
+                    })
                 });
                 Component { new, ..c }
             });

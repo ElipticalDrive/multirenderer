@@ -17,37 +17,11 @@
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use mr_core::check::{Sampling, TRUTH, Score, check};
-use mr_core::{BuiltStructure, Component, Domain, DynNode, Element, Io, Library, Meaning, Options, Out, Stored, Write};
+use mr_core::{BuiltStructure, Component, Domain, DynNode, Element, Io, Library, Meaning, Options, Out, Write};
 use mr_parts::image::Rgb;
 use mr_parts::planted::Words;
 use mr_parts::planted::changing::{self, KEPT, WHOLE};
-use mr_testing::{behind_the_output, end, made, structure};
-
-/// A node whose output `truth` is its output 0 with every word `by` up, through its stored form;
-/// `far` keeps the largest steps the type's measure finds between an element and the one so made.
-struct Shifted {
-    inner: Box<dyn DynNode>,
-    stored: Stored,
-    truth: usize,
-    by: u32,
-    far: Arc<AtomicU64>,
-}
-
-impl DynNode for Shifted {
-    fn call(&mut self, function: usize, io: &mut Io) {
-        self.inner.call(function, io);
-        let Some(value) = io.output(0) else { return };
-        let own = (self.stored.upload)(value);
-        let words: Vec<u32> = own.iter().map(|w| w.wrapping_add(self.by)).collect();
-        let (measure, n) = (self.stored.measure.expect("a type stating a measure"), self.stored.words);
-        for (a, b) in own.chunks(n).zip(words.chunks(n)) {
-            for d in measure(a, b, self.stored.held) {
-                self.far.fetch_max(d.steps.expect("a measure in steps"), Ordering::Relaxed);
-            }
-        }
-        io.put_value(self.truth, (self.stored.download)(&words, None, self.stored.held));
-    }
-}
+use mr_testing::{around::around, behind_the_output, end, made, structure};
 
 /// The library with reference `r` giving a truth every word two above its output's, and a copy of
 /// `r` (its own truth not stated) compared with it, named `copy`, stating technique `t`'s
@@ -74,7 +48,23 @@ fn planted(t: &'static str, r: &'static str, copy: &'static str) -> (Library, Ar
             Component {
                 outputs: vec![out, truth],
                 functions: functions.collect(),
-                new: mr_core::node_maker(move |k| Box::new(Shifted { inner: new(k), stored, truth: 1, by: 2, far: far.clone() })),
+                new: mr_core::node_maker(move |k| {
+                    let far = far.clone();
+                    // The truth made from output 0, through its stored form.
+                    around(new(k), move |inner, function, io| {
+                        inner.call(function, io);
+                        let Some(value) = io.output(0) else { return };
+                        let own = (stored.upload)(value);
+                        let words: Vec<u32> = own.iter().map(|w| w.wrapping_add(2)).collect();
+                        let (measure, n) = (stored.measure.expect("a type stating a measure"), stored.words);
+                        for (a, b) in own.chunks(n).zip(words.chunks(n)) {
+                            for d in measure(a, b, stored.held) {
+                                far.fetch_max(d.steps.expect("a measure in steps"), Ordering::Relaxed);
+                            }
+                        }
+                        io.put_value(1, (stored.download)(&words, None, stored.held));
+                    })
+                }),
                 ..c
             }
         });

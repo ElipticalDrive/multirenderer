@@ -47,8 +47,7 @@ fn view(name: &'static str) -> Port {
 }
 
 fn component(inputs: Vec<Port>, f: FnDecl, new: fn(&Knobs) -> Box<dyn DynNode>, scalar: &'static str, wgsl: &'static str) -> Component {
-    let code = vec![(apis().0, scalar), (apis().1, wgsl)];
-    Component { inputs, outputs: vec![list("out")], functions: vec![f], code, ..Component::new("A planted part.", mr_core::node_maker(new)) }
+    planted::component(inputs, vec![list("out")], vec![f], new, scalar, wgsl, apis())
 }
 
 /// Asks `precision` of its view.

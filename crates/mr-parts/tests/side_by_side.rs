@@ -7,14 +7,13 @@
 //! thread died; a restart that cannot compile shows why and may be tried again, a knob it
 //! refuses is kept for the next, and a healthy renderer restarted starts over. Names no
 //! component: a crash is injected by wrapping a node's component found from the structure.
-use mr_testing::{compiled, structure, outputs_at, sized};
+use mr_testing::{around::around, compiled, structure, outputs_at, sized};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::channel;
 
 use mr_core::{Component, DynNode, MakeComponent, BuiltStructure, InputElement, Io, Isolated, Knob, Library, Options, Program, Renderer};
-use mr_parts::planted::Through;
 
 const SCREEN: [u32; 2] = [64, 48];
 /// The spine shaded through a medium: primary rays (`prim`) and shading, two nodes with knobs.
@@ -173,7 +172,10 @@ fn failing(make: MakeComponent, steer: Arc<Steer>) -> MakeComponent {
                     "injected crash in a knob change"
                 );
                 let steer = steer.clone();
-                Box::new(Through(new(k), move |_| assert!(!steer.call_panics.load(Ordering::SeqCst), "injected crash")))
+                around(new(k), move |inner, f, io| {
+                    assert!(!steer.call_panics.load(Ordering::SeqCst), "injected crash");
+                    inner.call(f, io);
+                })
             }),
             ..c
         }

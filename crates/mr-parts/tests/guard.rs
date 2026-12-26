@@ -17,7 +17,8 @@
 use mr_core::check::{Sampling, check};
 use mr_core::guard::{Judged, Records, Verdict, WORSE, beyond, beyond_loss, failures, key, tell_worse, unstated, worse};
 use mr_core::{Component, Departs, Library, Loss};
-use mr_parts::planted::changing::{self, GROWING, KEPT, ROUNDED, STATED, UNSTATED, losing};
+use mr_parts::planted::changing::{self, GROWING, KEPT, ROUNDED, STATED, UNSTATED};
+use mr_testing::around::losing;
 
 /// `lib` with component `name` stating `loss` ([`Component::loss`]).
 fn stating(mut lib: Library, name: &str, loss: Loss) -> Library {
@@ -521,7 +522,7 @@ fn a_device_that_cannot_be_opened_is_unchecked_unless_required() {
     for f in &mut c.functions {
         f.apis.push("unopenable");
     }
-    lib.components_mut().iter_mut().find(|(n, _)| *n == name).unwrap().1 = mr_core::component_maker(move || c.clone());
+    mr_testing::remade(&mut lib, name, mr_core::component_maker(move || c.clone()));
     let scores = check(&lib, name, &Sampling { seeds: vec![1], frames: 1, ways: Sampling::WAYS });
     let there = |s: &mr_core::check::Score| s.placement == "unopenable on nowhere";
     for s in &scores {

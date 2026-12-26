@@ -38,7 +38,7 @@ fn numbers() -> Port {
 
 fn counter(declares: bool, reads_it: bool) -> Component {
     let reads = if declares { vec![Read::State] } else { vec![] };
-    let native = mr_parts::library().apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect();
+    let native = mr_parts::library().native_apis();
     let new_reading: fn(&mr_core::Knobs) -> Box<dyn DynNode> = |_| Box::new(Counter { ran: 0, reads_it: true });
     let new_setting: fn(&mr_core::Knobs) -> Box<dyn DynNode> = |_| Box::new(Counter { ran: 0, reads_it: false });
     Component {

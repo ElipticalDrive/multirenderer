@@ -373,7 +373,7 @@ pub(crate) fn component(word: &str, of: &Port, lib: &Library) -> Result<(&'stati
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }],
             writes: vec![Write::Output { port: 0, how: Out::One }],
-            apis: lib.apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect(),
+            apis: lib.native_apis(),
             ..FnDecl::new(function, Domain::Once)
         }],
         ..Component::new(doc, crate::node_maker(move |k| Box::new(Turning { port: held.clone(), knobs: k.clone(), writes })))

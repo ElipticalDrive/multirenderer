@@ -9,8 +9,8 @@
 //! dropped like any other. The workers are this test binary run again
 //! (`CHILD` says what to serve). Names no component: a crash is injected by wrapping a node's
 //! component found from the structure.
-use mr_parts::planted::{Through, within};
-use mr_testing::{compiled, opened, structure, outputs_at, sized};
+use mr_parts::planted::within;
+use mr_testing::{around::around, compiled, opened, structure, outputs_at, sized};
 use std::{
     env, fs,
     path::PathBuf,
@@ -380,7 +380,7 @@ fn trigger(name: &str) -> bool {
 }
 
 /// Crashes when triggered: called before each call of the node `prim` of a `triggered` worker.
-fn crash_if_triggered(_: usize) {
+fn crash_if_triggered() {
     assert!(!trigger("panic"), "injected crash");
     if trigger("hang") {
         // Never returns, as far as the test waits; ended at last, so a failing test leaves nothing.
@@ -402,7 +402,7 @@ fn triggered_component(make: MakeComponent) -> MakeComponent {
     mr_core::component_maker(move || {
         let c = make();
         let new = c.new.clone();
-        Component { new: mr_core::node_maker(move |k| Box::new(Through(new(k), crash_if_triggered))), ..c }
+        Component { new: mr_core::node_maker(move |k| around(new(k), |inner, f, io| { crash_if_triggered(); inner.call(f, io) })), ..c }
     })
 }
 

@@ -40,7 +40,7 @@ impl DynNode for Asks {
 /// The library with the node asking a volume at every cell of a box.
 fn asking() -> Library {
     let mut lib = crate::library();
-    let native: Vec<&str> = lib.apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect();
+    let native: Vec<&str> = lib.native_apis();
     let asks = move || Component {
         inputs: vec![voxel_volume::port("volume")],
         outputs: vec![materials("materials")],

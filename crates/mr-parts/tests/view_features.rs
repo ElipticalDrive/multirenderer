@@ -67,14 +67,7 @@ fn component(
     scalar: &'static str,
     wgsl: &'static str,
 ) -> Component {
-    let mut code = vec![];
-    if !scalar.is_empty() {
-        code.push((apis().0, scalar));
-    }
-    if !wgsl.is_empty() {
-        code.push((apis().1, wgsl));
-    }
-    Component { inputs, outputs, functions: vec![f], code, ..Component::new("A planted part.", mr_core::node_maker(new)) }
+    planted::component(inputs, outputs, vec![f], new, scalar, wgsl, apis())
 }
 
 /// A function over the frame (stated from input 0) reading inputs `reads` at its own index.

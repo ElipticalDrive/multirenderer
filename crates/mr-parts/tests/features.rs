@@ -1951,31 +1951,6 @@ fn a_node_object_is_one_type_for_every_set_of_its_features() {
     assert!(featured >= 10, "the library's components supporting features inside themselves: {featured}");
 }
 
-/// A node `inner` made, each output it gives then holding a word changed in its first element
-/// where `wrong`.
-struct Wrong {
-    inner: Box<dyn DynNode>,
-    wrong: bool,
-    outputs: Vec<Port>,
-}
-
-impl DynNode for Wrong {
-    fn call(&mut self, function: usize, io: &mut Io) {
-        self.inner.call(function, io);
-        for (o, port) in self.outputs.iter().enumerate().filter(|_| self.wrong) {
-            let (Some(stored), Some(v)) = (&port.stored, io.take_output(o)) else { continue };
-            let mut words = (stored.upload)(&v);
-            if let Some(w) = words.first_mut() {
-                *w = if *w == 12345.0f32.to_bits() { 54321.0f32.to_bits() } else { 12345.0f32.to_bits() };
-            }
-            io.put_value(o, (stored.download)(&words, Some(v), stored.held));
-        }
-    }
-    fn extents(&self) -> Vec<Option<[u32; 2]>> {
-        self.inner.extents()
-    }
-}
-
 /// A technique is scored with each feature it declares on through the path the feature adds,
 /// and with it left out without: of the reference `material_shade` planted as a technique
 /// beside it, a copy wrong only with lighting on (made as without it where made with it) scores
@@ -2000,7 +1975,22 @@ fn a_technique_is_scored_through_each_features_path() {
                     without.without.push(FEATURE);
                     return inner(&without);
                 }
-                Box::new(Wrong { inner: inner(k), wrong: !wrong_on && !on, outputs: outputs.clone() })
+                if wrong_on || on {
+                    return inner(k);
+                }
+                // A word changed in the first element of each output it gives.
+                let outputs = outputs.clone();
+                mr_testing::around::around(inner(k), move |inner, function, io| {
+                    inner.call(function, io);
+                    for (o, port) in outputs.iter().enumerate() {
+                        let (Some(stored), Some(v)) = (&port.stored, io.take_output(o)) else { continue };
+                        let mut words = (stored.upload)(&v);
+                        if let Some(w) = words.first_mut() {
+                            *w = if *w == 12345.0f32.to_bits() { 54321.0f32.to_bits() } else { 12345.0f32.to_bits() };
+                        }
+                        io.put_value(o, (stored.download)(&words, Some(v), stored.held));
+                    }
+                })
             });
             Component { meta: &[("is", "technique")], known: mr_core::known_maker(Vec::new), new, ..r.clone() }
         })
@@ -2123,7 +2113,7 @@ fn a_feature_declared_and_ignored_is_told_and_one_no_input_shows_apart() {
     // Shown by no input, whoever is asked.
     for new in [small, ignoring] {
         let mut planted = lib.clone();
-        planted.components_mut().iter_mut().find(|(n, _)| *n == REFERENCE).unwrap().1 = made(small, false);
+        mr_testing::remade(&mut planted, REFERENCE, made(small, false));
         planted.components_mut().push(("planted_shade", made(new, true)));
         let said = told(&planted);
         println!("{said:#?}");

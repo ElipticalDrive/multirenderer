@@ -3,6 +3,7 @@
 // Not by its file's name, which is an edge type's too: a path through it would read as naming that.
 #[path = "contract.rs"]
 pub mod kinds;
+pub mod around;
 pub mod divided;
 pub mod drawn;
 pub mod exact;
@@ -111,6 +112,11 @@ pub fn naming(name: &str, more: &'static str, like: &str) -> mr_core::NodeType {
     let like = ty.inputs.iter().find(|i| i.name == like).expect("an input of the type").edge;
     ty.inputs.push(mr_core::InputOf::new(more, like).had_by_some().needed_by_some());
     ty
+}
+
+/// Puts `make` in the place of the component `name` of `lib`.
+pub fn remade(lib: &mut Library, name: &str, make: mr_core::MakeComponent) {
+    lib.components_mut().iter_mut().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no component `{name}`")).1 = make;
 }
 
 /// Puts `make` in the place of the node type `name` of `lib`.
@@ -614,7 +620,7 @@ pub fn unbuildable(lib: &Library, name: &str) -> (&'static str, Library, Library
 /// `lib` with component `name` replaced by `c`.
 fn with(lib: &Library, name: &str, c: mr_core::Component) -> Library {
     let mut l = lib.clone();
-    l.components_mut().iter_mut().find(|(n, _)| *n == name).expect("listed").1 = mr_core::component_maker(move || c.clone());
+    remade(&mut l, name, mr_core::component_maker(move || c.clone()));
     l
 }
 
@@ -698,13 +704,12 @@ impl Branch {
     /// `lib` with the technique broken or mended, and of the parts giving the type only the
     /// two, made generators its input lists, the one offering first or second.
     pub fn library(&self, lib: &Library, broken: bool, offering_first: bool) -> Library {
-        let mut l = lib.clone();
         let mut c = if broken { self.broken.clone() } else { self.mended.clone() };
         let order = if offering_first { [self.offering, self.plain] } else { [self.plain, self.offering] };
         for input in c.inputs.iter_mut().filter(|i| i.name == self.input) {
             input.generators = Box::leak(Box::new(order));
         }
-        l.components_mut().iter_mut().find(|(n, _)| *n == self.name).expect("listed").1 = mr_core::component_maker(move || c.clone());
+        let mut l = with(lib, self.name, c);
         let ty = self.ty;
         l.components_mut().retain(|(n, m)| *n == self.offering || *n == self.plain || *n == self.name || !m().outputs.iter().any(|o| o.ty == ty));
         for (_, m) in l.components_mut().iter_mut().filter(|(n, _)| order.contains(n)) {
@@ -715,64 +720,31 @@ impl Branch {
     }
 }
 
-/// A node giving each output of a function the value it gave at the call of it before (stale;
-/// at its first call, that of a second call): wrong wherever what it reads changes between
-/// frames.
-struct Stale {
-    inner: Box<dyn mr_core::DynNode>,
-    outputs: usize,
-    last: std::collections::HashMap<(usize, usize), mr_core::Value>,
-}
-
-impl mr_core::DynNode for Stale {
-    fn call(&mut self, function: usize, io: &mut mr_core::Io) {
-        self.inner.call(function, io);
-        for o in 0..self.outputs {
-            let Some(now) = io.take_output(o) else { continue };
-            let before = match self.last.insert((function, o), now) {
-                Some(before) => before,
-                // At its first call, a second call's value.
-                None => {
-                    self.inner.call(function, io);
-                    io.take_output(o).expect("given at the first call")
-                }
-            };
-            io.put_value(o, before);
-        }
-    }
-    fn words_version(&self) -> u64 {
-        self.inner.words_version()
-    }
-    fn words(&self) -> Vec<Vec<u32>> {
-        self.inner.words()
-    }
-    fn grow(&mut self, read: &mut dyn FnMut(usize) -> Vec<u32>) -> Option<Vec<Vec<u32>>> {
-        self.inner.grow(read)
-    }
-    fn grow_reads(&self) -> Vec<usize> {
-        self.inner.grow_reads()
-    }
-    fn refusal_reads(&self) -> Vec<usize> {
-        self.inner.refusal_reads()
-    }
-    fn refused(&self, read: &mut dyn FnMut(usize) -> Vec<u32>) -> Option<String> {
-        self.inner.refused(read)
-    }
-    fn takes_words(&self) -> bool {
-        self.inner.takes_words()
-    }
-    fn take_words(&mut self, words: Vec<Vec<u32>>) {
-        self.inner.take_words(words);
-    }
-}
-
-/// `c` its node made [`Stale`] where `stale` says, given its knobs (as a native node chooses
-/// its code by them).
+/// `c`, its node where `stale` says, given its knobs (as a native node chooses its code by them),
+/// giving each output of a function the value it gave at the call of it before (stale; at its
+/// first call, that of a second call): wrong wherever what it reads changes between frames.
 fn stale_where(c: &mr_core::Component, stale: impl Fn(&mr_core::Knobs) -> bool + Send + Sync + 'static) -> mr_core::Component {
     let (new, outputs) = (c.new.clone(), c.outputs.len());
     let new = mr_core::node_maker(move |k| {
-        let inner = new(k);
-        if stale(k) { Box::new(Stale { inner, outputs, last: Default::default() }) } else { inner }
+        if !stale(k) {
+            return new(k);
+        }
+        let mut last = std::collections::HashMap::new();
+        around::around(new(k), move |inner, function, io| {
+            inner.call(function, io);
+            for o in 0..outputs {
+                let Some(now) = io.take_output(o) else { continue };
+                let before = match last.insert((function, o), now) {
+                    Some(before) => before,
+                    // At its first call, a second call's value.
+                    None => {
+                        inner.call(function, io);
+                        io.take_output(o).expect("given at the first call")
+                    }
+                };
+                io.put_value(o, before);
+            }
+        })
     });
     mr_core::Component { new, ..c.clone() }
 }
@@ -785,7 +757,7 @@ fn native_places(lib: &Library, c: &mr_core::Component) -> Vec<&'static str> {
 
 /// Planted: the library's first technique (compared with a reference) placed in a native API
 /// with an input that one part with code there gives offering a function and another gives
-/// without: its node [`Stale`] only where the input's provider offers it, the choice made as a
+/// without: its node stale ([`stale_where`]) only where the input's provider offers it, the choice made as a
 /// native node makes it ([`mr_core::Knobs::offered`]) ([`Branch`]; its API the native one).
 pub fn stale_branch(lib: &Library) -> Branch {
     let made = lib.made();
@@ -810,7 +782,7 @@ pub fn stale_branch(lib: &Library) -> Branch {
 }
 
 /// Planted: the library's first technique (compared with a reference, with inputs) placed in a
-/// native API with an output whose type states parts: its node [`Stale`] only where the
+/// native API with an output whose type states parts: its node stale ([`stale_where`]) only where the
 /// value on that output does not hold the type's first part, the choice made as a native node
 /// makes it ([`mr_core::Knobs::output_holds`]).
 pub fn stale_unheld(lib: &Library) -> Unheld {
@@ -848,10 +820,7 @@ pub struct Unheld {
 impl Unheld {
     /// `lib` with the technique broken or mended.
     pub fn library(&self, lib: &Library, broken: bool) -> Library {
-        let mut l = lib.clone();
-        let c = if broken { self.broken.clone() } else { self.mended.clone() };
-        l.components_mut().iter_mut().find(|(n, _)| *n == self.name).expect("listed").1 = mr_core::component_maker(move || c.clone());
-        l
+        with(lib, self.name, if broken { self.broken.clone() } else { self.mended.clone() })
     }
 }
 

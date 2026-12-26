@@ -15,7 +15,8 @@ use mr_core::fuzz::scores::{Distributions, histogram, quantile, ranges, seeds};
 use mr_core::fuzz::{self, Fuzz, Fuzzed, LEVEL, Limit, Replayed, Set, first_seed};
 use mr_core::guard::{Checked, Kind, Output, Records, failures};
 use mr_core::Library;
-use mr_parts::planted::changing::{self, KEPT, losing};
+use mr_parts::planted::changing::{self, KEPT};
+use mr_testing::around::losing;
 
 /// Whether the call of the state update is dropped: the check's seed, and how many calls came
 /// before it.

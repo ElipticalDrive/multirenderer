@@ -261,7 +261,7 @@ fn runs_when_the_view_moves(reading: bool) -> usize {
         let mut c = lib.component("faces_to_triangles").unwrap();
         let view = c.inputs.iter().position(|p| p.name == "view").unwrap();
         c.functions[0].reads.push(mr_core::Read::Input { input: view, how: mr_core::Access::AtAny });
-        lib.components_mut().iter_mut().find(|(n, _)| *n == "faces_to_triangles").unwrap().1 = mr_core::component_maker(move || c.clone());
+        mr_testing::remade(&mut lib, "faces_to_triangles", mr_core::component_maker(move || c.clone()));
     }
     let mut p = Program::compile_with(&g, &lib, Options { builds: Builds::Wait, ..Options::default() }).unwrap_or_else(|e| panic!("{e:?}"));
     for (name, el, w) in mr_testing::feeder(&p.inputs()).values(&[]) {
@@ -371,7 +371,7 @@ fn still_structure(lib: &Library, name: &str, changing: bool) -> Result<BuiltStr
     let mut g = BuiltStructure::default();
     fed_still(lib, &mut g, "c", name, None, &[], changing)?;
     let c = lib.component(name).expect("a component of the library");
-    let native: Vec<&str> = lib.apis().iter().filter(|a| a.1.facts.native).map(|a| a.0).collect();
+    let native: Vec<&str> = lib.native_apis();
     let mut on_device = vec![];
     for (p, port) in c.outputs.iter().enumerate() {
         let from = format!("c.{}", port.name);
@@ -458,7 +458,7 @@ fn with(lib: &Library, name: &str, c: Component) -> Library {
     let meta = if c.meta.contains(&("is", "generator")) { &[("is", "technique")] } else { c.meta };
     let c = Component { meta, ..c };
     let mut lib = lib.clone();
-    lib.components_mut().iter_mut().find(|(n, _)| *n == name).unwrap().1 = mr_core::component_maker(move || c.clone());
+    mr_testing::remade(&mut lib, name, mr_core::component_maker(move || c.clone()));
     lib
 }
 
@@ -582,7 +582,7 @@ fn a_function_counting_its_runs_planted_as_pure_is_found() {
     assert!(folds(&c).is_empty(), "it states that it runs regardless");
     c.functions[0].pure = true;
     assert_eq!(folds(&c), [0]);
-    lib.components_mut().iter_mut().find(|(n, _)| *n == "hole_tiles").unwrap().1 = mr_core::component_maker(move || c.clone());
+    mr_testing::remade(&mut lib, "hole_tiles", mr_core::component_maker(move || c.clone()));
     let g = still_structure(&lib, "hole_tiles", true).unwrap();
     let [skipping, all] = [true, false].map(|skip| over_changes(&lib, &g, skip).expect("on the host"));
     assert!(differs(&skipping, &all).is_some(), "the same blocks, not run: {:?}", skipping[2].1);
@@ -806,21 +806,6 @@ fn a_storage_lets_go_of_the_cells_that_left() {
     assert!(!held.is_empty(), "no component keeps state of changes");
 }
 
-/// A node that lets go of nothing: each call it holds the room of one window's cells more.
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-struct Hoards {
-    inner: Box<dyn DynNode>,
-    ever: Vec<Vec<[u32; 4]>>,
-}
-
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-impl DynNode for Hoards {
-    fn call(&mut self, function: usize, io: &mut Io) {
-        self.ever.push(vec![[0; 4]; 512]);
-        self.inner.call(function, io);
-    }
-}
-
 /// A component giving no words, planted to hold more with every change, is found by its bytes.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 #[test]
@@ -830,7 +815,14 @@ fn a_node_holding_more_with_every_change_is_found() {
     let c = lib.component("box_list").unwrap();
     assert!(keeps_changes(&lib, "box_list", &c));
     let of = c.new.clone();
-    let new = mr_core::node_maker(move |k| Box::new(Hoards { inner: of(k), ever: vec![] }));
+    let new = mr_core::node_maker(move |k| {
+        // Letting go of nothing: each call it holds the room of one window's cells more.
+        let mut ever: Vec<Vec<[u32; 4]>> = vec![];
+        mr_testing::around::around(of(k), move |inner, function, io| {
+            ever.push(vec![[0; 4]; 512]);
+            inner.call(function, io);
+        })
+    });
     let (wrong, [words, bytes]) = departed_held(&lib, "box_list", &Component { new, ..c }).expect("on the host");
     assert_eq!(words, 0.0, "it gives no words");
     assert_eq!(wrong.len(), 2, "after the walk and after the jump, {bytes} times the bytes: {wrong:#?}");

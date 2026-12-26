@@ -77,13 +77,7 @@ fn component(
     new: impl Fn(&mr_core::Knobs) -> Box<dyn DynNode> + Send + Sync + 'static,
     wgsl: &'static str,
 ) -> Component {
-    Component {
-        inputs,
-        outputs,
-        functions: vec![f],
-        code: if wgsl.is_empty() { vec![] } else { vec![(apis().1, wgsl)] },
-        ..Component::new("A planted part.", mr_core::node_maker(new))
-    }
+    planted::component(inputs, outputs, vec![f], new, "", wgsl, apis())
 }
 
 fn of_a(k: u32) -> u32 {

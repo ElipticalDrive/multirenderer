@@ -59,13 +59,7 @@ fn fed(name: &'static str, start: &'static str) -> Port {
 }
 
 fn component(inputs: Vec<Port>, outputs: Vec<Port>, functions: Vec<FnDecl>, new: fn(&mr_core::Knobs) -> Box<dyn DynNode>, wgsl: &'static str) -> Component {
-    Component {
-        inputs,
-        outputs,
-        functions,
-        code: if wgsl.is_empty() { vec![] } else { vec![(apis().1, wgsl)] },
-        ..Component::new("A planted round.", mr_core::node_maker(new))
-    }
+    planted::component(inputs, outputs, functions, new, "", wgsl, apis())
 }
 
 fn decl(name: &'static str, domain: Domain, reads: Vec<Read>, writes: Vec<Write>) -> FnDecl {

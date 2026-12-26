@@ -707,7 +707,7 @@ impl Run {
     /// those leaving are the open functions of the nodes the program makes again here
     /// ([`Run::opened`]), its own standing for them and never called.
     pub(crate) fn component(&self, lib: &Library) -> Component {
-        let apis: Vec<&'static str> = lib.apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect();
+        let apis: Vec<&'static str> = lib.native_apis();
         let stored = (0..self.inputs.len()).filter(|&k| self.inputs[k].open.is_none());
         let writes = |open: bool| -> Vec<Write> {
             let outputs = self.outputs.iter().enumerate().filter(|(_, o)| o.open.is_some() == open);

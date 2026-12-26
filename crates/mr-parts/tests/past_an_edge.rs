@@ -8,31 +8,14 @@
 //! Asked again from 1/1024 behind that, t = 2 + 6u, y is 1 - 2^-26 there, which no f32 holds: the
 //! point rounds to y = 1, into the block at (0, 1, 1). But the ray crosses x = 1 at t = 2 + 7u, and
 //! y = 1 only at t = 2 + 8u, so it passes that block by, on to the wall at z = 5, met at t = 6 + 2u.
-use mr_core::{Component, DynNode, Io, Library, Program};
-
-/// The camera of that ray alone: a node of an orthographic camera whose view is of no height, given
-/// what it holds (eye, forward, right, up, half the height, shift) and never aimed anew.
-struct One(Box<dyn DynNode>);
-
-impl DynNode for One {
-    fn call(&mut self, f: usize, io: &mut Io) {
-        if f > 0 {
-            self.0.call(f, io);
-        }
-    }
-    fn words_version(&self) -> u64 {
-        self.0.words_version()
-    }
-    fn words(&self) -> Vec<Vec<u32>> {
-        self.0.words()
-    }
-}
+use mr_core::{Component, Library, Program};
 
 /// How long the ray is outside the pane before the wall, in units of its direction: up to it, and
 /// from where it leaves it.
 const OUTSIDE: f64 = (1.0 + 7.0 / 4096.0) + 4.0;
 
-/// The library, its orthographic camera that of the one ray.
+/// The library, its orthographic camera that of the one ray: its view of no height, given what it
+/// holds (eye, forward, right, up, half the height, shift) and never aimed anew.
 fn library() -> Library {
     let mut lib = mr_parts::library();
     let camera = &mut lib.components_mut().iter_mut().find(|(n, _)| *n == "orthographic_camera").expect("listed").1;
@@ -44,7 +27,7 @@ fn library() -> Library {
             let (origin, dir) = ([-1.0 - 7.0 * U, 1.0 - 1025.0 / 16777216.0, -1.0 - 2.0 * U], [1.0, 1.0 / 32768.0, 1.0]);
             let mut node = new(k);
             node.take_words(vec![[origin, dir, [0.0; 3], [0.0; 3]].concat().into_iter().chain([0.0; 2]).map(f32::to_bits).collect()]);
-            Box::new(One(node))
+            mr_testing::around::dropping(node, |f, _| f == 0)
         }),
         // Not its scalar code, made for its own node.
         code: c.code.iter().copied().filter(|(api, _)| *api != "scalar").collect(),

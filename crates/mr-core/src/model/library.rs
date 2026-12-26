@@ -141,6 +141,11 @@ impl Library {
         &self.apis
     }
 
+    /// The names of the APIs calling native code, in the order listed.
+    pub fn native_apis(&self) -> Vec<&'static str> {
+        self.apis.iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect()
+    }
+
     /// The components to change in place; the library draws a new identity.
     pub fn components_mut(&mut self) -> &mut Vec<(&'static str, MakeComponent)> {
         self.identity = new_identity();

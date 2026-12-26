@@ -303,7 +303,7 @@ impl DynNode for Gather {
 /// The library with the planted `step` and `gather`, counting their runs in `runs`.
 fn counting(runs: &Runs) -> Library {
     let mut lib = mr_parts::library();
-    let native: Vec<&'static str> = lib.apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect();
+    let native: Vec<&'static str> = lib.native_apis();
     let planted = |inputs: Vec<Port>, output: Port, new: fn(Runs, usize) -> Box<dyn DynNode>| {
         let (runs, apis) = (runs.clone(), native.clone());
         mr_core::component_maker(move || {

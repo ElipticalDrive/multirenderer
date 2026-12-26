@@ -7,7 +7,7 @@ use mr_testing::{end, input_node, node_of};
 
 /// A node whose code is its own object's alone, so runs in every native API.
 fn gives(lib: &Library) -> Component {
-    let native = lib.apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect();
+    let native = lib.native_apis();
     let give = FnDecl { apis: native, writes: vec![Write::Output { port: 0, how: Out::One }], ..FnDecl::new("give", Domain::Once) };
     Component { functions: vec![give], ..planted::size(&[3, 5], planted::apis(lib)) }
 }

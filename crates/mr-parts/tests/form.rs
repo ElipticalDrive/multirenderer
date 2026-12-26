@@ -272,7 +272,7 @@ impl DynNode for Asked {
 /// are: `seen` a colour's, `over` a colour's by open functions, `asked` those of such functions.
 fn library() -> Library {
     let mut lib = bare::library();
-    let native = lib.apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect::<Vec<_>>();
+    let native = lib.native_apis();
     let part = |input: Port, output: Port, (read, out, domain), make: fn() -> Box<dyn DynNode>| {
         let function = FnDecl {
             reads: vec![Read::Input { input: 0, how: read }],

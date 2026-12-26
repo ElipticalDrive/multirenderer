@@ -735,41 +735,26 @@ fn a_time_limit_stays_across_a_switch() {
     });
 }
 
-/// A node passing every call through to its component's own, then putting [`Another`] on every
-/// output the function writes, each time it is called while [`MISPUTTING`].
-/// With per function the outputs it writes.
-struct Misputting(Box<dyn DynNode>, Vec<Vec<usize>>, Arc<Inject>);
-
-impl DynNode for Misputting {
-    fn call(&mut self, function: usize, io: &mut Io) {
-        self.0.call(function, io);
-        let how = self.2.misputting.load(Ordering::SeqCst);
-        for &p in self.1[function].iter().filter(|_| how > 0) {
-            self.2.misput.fetch_add(1, Ordering::SeqCst);
-            if how == 1 { io.put(p, Another) } else { io.put_value(p, Box::new(Another)) }
-        }
-    }
-    fn words_version(&self) -> u64 {
-        self.0.words_version()
-    }
-    fn words(&self) -> Vec<Vec<u32>> {
-        self.0.words()
-    }
-    fn takes_words(&self) -> bool {
-        self.0.takes_words()
-    }
-    fn take_words(&mut self, words: Vec<Vec<u32>>) {
-        self.0.take_words(words);
-    }
-}
-
+/// `make`, its nodes putting [`Another`] on every output a function writes after its own call,
+/// each time it is called while [`Inject::misputting`].
 fn misputting(make: &MakeComponent, inject: &Arc<Inject>) -> MakeComponent {
     let (make, inject) = (make.clone(), inject.clone());
     mr_core::component_maker(move || {
         let c = make();
         let writes: Vec<Vec<usize>> = c.functions.iter().map(|f| (0..c.outputs.len()).filter(|&p| f.writes_output(p)).collect()).collect();
         let (new, inject) = (c.new.clone(), inject.clone());
-        Component { new: mr_core::node_maker(move |k| Box::new(Misputting(new(k), writes.clone(), inject.clone()))), ..c }
+        let new = mr_core::node_maker(move |k| {
+            let (writes, inject) = (writes.clone(), inject.clone());
+            mr_testing::around::around(new(k), move |inner, function, io| {
+                inner.call(function, io);
+                let how = inject.misputting.load(Ordering::SeqCst);
+                for &p in writes[function].iter().filter(|_| how > 0) {
+                    inject.misput.fetch_add(1, Ordering::SeqCst);
+                    if how == 1 { io.put(p, Another) } else { io.put_value(p, Box::new(Another)) }
+                }
+            })
+        });
+        Component { new, ..c }
     })
 }
 

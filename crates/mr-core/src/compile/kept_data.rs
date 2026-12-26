@@ -28,7 +28,7 @@ use super::{
     failure::{Invalid, Why},
     labels::Kept,
     nodes::{Making, Object},
-    system::{native_apis, system_component},
+    system::system_component,
 };
 
 /// A node keeping an output on disk: the node, the output, and the system's node giving it back.
@@ -119,7 +119,7 @@ pub(super) fn bind(m: &mut Making, errors: &mut Vec<Invalid>) -> Vec<Keeping> {
                 // What was read for it is its state.
                 reads: vec![Read::State],
                 writes: vec![Write::Output { port: 0, how: Out::One }],
-                apis: native_apis(m.lib),
+                apis: m.lib.native_apis(),
                 ..FnDecl::new("give", Domain::Once)
             };
             let decl = system_component("Gives back what a node kept on disk.", port.clone().handed_on(), give, vec![]);

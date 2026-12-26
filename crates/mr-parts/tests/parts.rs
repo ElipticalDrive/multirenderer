@@ -193,20 +193,7 @@ fn list(name: &'static str) -> Port {
 // ---- The planted components.
 
 fn component(inputs: Vec<Port>, outputs: Vec<Port>, f: FnDecl, new: impl Fn(&mr_core::Knobs) -> Box<dyn DynNode> + Send + Sync + 'static, scalar: &'static str, wgsl: &'static str) -> Component {
-    let mut code = vec![];
-    if !scalar.is_empty() {
-        code.push((apis().0, scalar));
-    }
-    if !wgsl.is_empty() {
-        code.push((apis().1, wgsl));
-    }
-    Component {
-        inputs,
-        outputs,
-        functions: vec![f],
-        code,
-        ..Component::new("A planted part.", mr_core::node_maker(new))
-    }
+    planted::component(inputs, outputs, vec![f], new, scalar, wgsl, apis())
 }
 
 const FRAME: mr_core::GridSize = Extent { input: 0, shape: &planted::FRAME };

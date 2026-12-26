@@ -506,73 +506,6 @@ impl DynNode for Spot {
     }
 }
 
-/// A node with calls dropped: `drop` sees the function about to be called and says whether
-/// the call is dropped; every other call, and everything else, passed to the node inside.
-pub struct Dropping {
-    pub inner: Box<dyn DynNode>,
-    pub drop: Box<dyn FnMut(usize) -> bool + Send>,
-}
-
-impl DynNode for Dropping {
-    fn call(&mut self, function: usize, io: &mut Io) {
-        if !(self.drop)(function) {
-            self.inner.call(function, io);
-        }
-    }
-    fn words_version(&self) -> u64 {
-        self.inner.words_version()
-    }
-    fn words(&self) -> Vec<Vec<u32>> {
-        self.inner.words()
-    }
-    fn words_since(&self, since: u64) -> Vec<Option<Vec<u32>>> {
-        self.inner.words_since(since)
-    }
-    fn grow(&mut self, read: &mut dyn FnMut(usize) -> Vec<u32>) -> Option<Vec<Vec<u32>>> {
-        self.inner.grow(read)
-    }
-    fn grow_reads(&self) -> Vec<usize> {
-        self.inner.grow_reads()
-    }
-    fn refusal_reads(&self) -> Vec<usize> {
-        self.inner.refusal_reads()
-    }
-    fn refused(&self, read: &mut dyn FnMut(usize) -> Vec<u32>) -> Option<String> {
-        self.inner.refused(read)
-    }
-    fn takes_words(&self) -> bool {
-        self.inner.takes_words()
-    }
-    fn take_words(&mut self, words: Vec<Vec<u32>>) {
-        self.inner.take_words(words);
-    }
-}
-
-/// `lib` with component `name` replaced, under its own name, by one taking the check's seed (a knob
-/// `seed`, which every check sets) and dropping the calls of its function `function` that `drops`
-/// says: given that seed and how many calls of it came before.
-pub fn dropping(mut lib: mr_core::Library, name: &str, function: usize, drops: fn(u32, usize) -> bool) -> mr_core::Library {
-    let make = &mut lib.components_mut().iter_mut().find(|(n, _)| *n == name).expect("listed").1;
-    let original = make.clone();
-    *make = mr_core::component_maker(move || {
-        let mut c = original();
-        if !c.knobs.iter().any(|k| k.name == "seed") {
-            c.knobs.push(mr_core::KnobDecl { name: "seed", default: Some(0.0), doc: "the check's seed", ..Default::default() });
-        }
-        let new = c.new.clone();
-        c.new = mr_core::node_maker(move |k| {
-            let (seed, mut calls) = (k.get("seed") as u32, 0);
-            let drop = move |f| {
-                calls += (f == function) as usize;
-                f == function && drops(seed, calls - 1)
-            };
-            Box::new(Dropping { inner: new(k), drop: Box::new(drop) })
-        });
-        c
-    });
-    lib
-}
-
 /// Planted types stating parts given on demand, and the node objects and scalar code of the
 /// components using them (`tests/parts.rs`). `One<T>`: a word `v` and the part `twice` (2 v + 1)
 /// held where `T` is [`W`]; `Two<A, B>`: `v` and the parts `a` (3 v) and `b` (v + 100). The
@@ -1841,50 +1774,6 @@ impl DynNode for Half {
     }
 }
 
-/// A node passing every call and every question through to its node `0`, calling `1` first with
-/// the index of the function called: a part's own node, watched, timed or made to fail.
-pub struct Through<F>(pub Box<dyn DynNode>, pub F);
-
-impl<F: FnMut(usize) + Send + 'static> DynNode for Through<F> {
-    fn call(&mut self, function: usize, io: &mut Io) {
-        (self.1)(function);
-        self.0.call(function, io);
-    }
-    fn extents(&self) -> Vec<Option<[u32; 2]>> {
-        self.0.extents()
-    }
-    fn hands_on(&self) -> bool {
-        self.0.hands_on()
-    }
-    fn words_version(&self) -> u64 {
-        self.0.words_version()
-    }
-    fn words(&self) -> Vec<Vec<u32>> {
-        self.0.words()
-    }
-    fn words_since(&self, since: u64) -> Vec<Option<Vec<u32>>> {
-        self.0.words_since(since)
-    }
-    fn grow(&mut self, read: &mut dyn FnMut(usize) -> Vec<u32>) -> Option<Vec<Vec<u32>>> {
-        self.0.grow(read)
-    }
-    fn grow_reads(&self) -> Vec<usize> {
-        self.0.grow_reads()
-    }
-    fn refusal_reads(&self) -> Vec<usize> {
-        self.0.refusal_reads()
-    }
-    fn refused(&self, read: &mut dyn FnMut(usize) -> Vec<u32>) -> Option<String> {
-        self.0.refused(read)
-    }
-    fn takes_words(&self) -> bool {
-        self.0.takes_words()
-    }
-    fn take_words(&mut self, words: Vec<Vec<u32>>) {
-        self.0.take_words(words);
-    }
-}
-
 /// The APIs a planted part is written for, wherever `lib` lists them: the native one the system
 /// runs in ([`mr_core::Library::system`]) and the one whose text is a shader.
 pub fn apis(lib: &mr_core::Library) -> (&'static str, &'static str) {
@@ -1914,6 +1803,21 @@ pub fn size(words: &'static [u32], apis: (&'static str, &'static str)) -> mr_cor
         functions: vec![f],
         ..mr_core::Component::new("A planted size.", mr_core::node_maker(move |_| Box::new(Given(words.to_vec()))))
     }
+}
+
+/// A planted component of `functions`, its code for the first of `apis` `native` and for the
+/// second `device`, none where empty.
+pub fn component(
+    inputs: Vec<Port>,
+    outputs: Vec<Port>,
+    functions: Vec<mr_core::FnDecl>,
+    new: impl Fn(&mr_core::Knobs) -> Box<dyn DynNode> + Send + Sync + 'static,
+    native: &'static str,
+    device: &'static str,
+    apis: (&'static str, &'static str),
+) -> mr_core::Component {
+    let code = [(apis.0, native), (apis.1, device)].into_iter().filter(|(_, c)| !c.is_empty()).collect();
+    mr_core::Component { inputs, outputs, functions, code, ..mr_core::Component::new("A planted part.", mr_core::node_maker(new)) }
 }
 
 /// A pure function over the planted [`frame`] (stated by input 0) in both `apis`, reading the
@@ -2175,7 +2079,7 @@ pub mod changing {
         Shape, Write,
     };
 
-    use super::{ApiType, PLANTED, apis, dropping, elements};
+    use super::{ApiType, PLANTED, apis, elements};
 
     pub const SOURCE: &str = "planted_source";
     pub const WHOLE: &str = "planted_whole";
@@ -2604,11 +2508,6 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
             (SUMMED, mr_core::component_of::<Sums>(|| sums(false))),
         ]);
         lib
-    }
-
-    /// [`library`], [`KEPT`] missing the frames' readings `drops` says ([`dropping`]).
-    pub fn losing(drops: fn(u32, usize) -> bool) -> Library {
-        dropping(library(), KEPT, TAKE, drops)
     }
 }
 

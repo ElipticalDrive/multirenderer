@@ -562,7 +562,7 @@ impl Input {
                 outputs: vec![self.port.clone().handed_on()],
                 functions: vec![FnDecl {
                     writes: vec![Write::Output { port: 0, how: Out::Callable }],
-                    apis: lib.apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect(),
+                    apis: lib.native_apis(),
                     ..FnDecl::new("arrived", Domain::Open)
                 }],
                 ..Component::new("Hands on the open functions another machine gave.", crate::node_maker(made_by_the_system))
@@ -574,7 +574,7 @@ impl Input {
                 // Its value, set from outside, is its state.
                 reads: vec![Read::State],
                 writes: vec![Write::Output { port: 0, how: Out::One }],
-                apis: lib.apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect(),
+                apis: lib.native_apis(),
                 ..FnDecl::new("give", Domain::Once)
             }],
             ..Component::new(

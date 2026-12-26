@@ -73,7 +73,7 @@ fn a_part_added_feeds_no_check_until_a_type_lists_it() {
     // Listed, it is fed: the planted library does differ where a type says so.
     let mut listing = consumer.clone();
     listing.inputs[colours].generators = &["picked_colours", "random_colours", "shaded_colours", "a_planted_generator"];
-    planted.components_mut().iter_mut().find(|(n, _)| *n == NAME).unwrap().1 = component_maker(move || listing.clone());
+    mr_testing::remade(&mut planted, NAME, component_maker(move || listing.clone()));
     let listed = keyed(&planted, NAME);
     assert!(listed.keys().eq(before.keys()), "{listed:?} {before:?}");
     assert!(before.iter().all(|(k, n)| listed[k] > *n), "{listed:?} {before:?}");

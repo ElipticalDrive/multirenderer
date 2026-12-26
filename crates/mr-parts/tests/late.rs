@@ -349,7 +349,7 @@ impl mr_core::DynNode for Ask {
 fn linked() -> mr_core::Library {
     use mr_core::{Access, Component, Domain, FnDecl, Port, Read, Write, Out};
     fn part(inputs: Vec<Port>, outputs: Vec<Port>, domain: Domain, out: Out, calls: bool, new: fn(&mr_core::Knobs) -> Box<dyn mr_core::DynNode>) -> Component {
-        let native = mr_parts::library().apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect();
+        let native = mr_parts::library().native_apis();
         Component {
             inputs,
             outputs,
@@ -583,7 +583,7 @@ impl mr_core::DynNode for Words {
 fn counted(ty: &str) -> mr_core::Library {
     use mr_core::{Access, Component, Domain, FnDecl, Port, Read, Write, Out};
     fn part(inputs: Vec<Port>, output: Port, domain: Domain, how: Access, writes: Vec<Write>, new: impl Fn(&mr_core::Knobs) -> Box<dyn mr_core::DynNode> + Send + Sync + 'static) -> Component {
-        let native = mr_parts::library().apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect();
+        let native = mr_parts::library().native_apis();
         let reads = if inputs.is_empty() { vec![Read::State] } else { vec![Read::Input { input: 0, how }] };
         Component {
             inputs,

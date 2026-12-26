@@ -104,7 +104,7 @@ fn component<C: Conversion>(c: &C, lib: &Library) -> Component {
         writes: (0..ty.outputs.len()).map(|port| Write::Output { port, how: Out::One }).collect(),
         // Its code may keep state it does not declare.
         pure: false,
-        apis: lib.apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect(),
+        apis: lib.native_apis(),
         ..FnDecl::new("run", Domain::Once)
     };
     let c = c.clone();

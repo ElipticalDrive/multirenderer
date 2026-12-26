@@ -178,22 +178,6 @@ fn no_camera_of_a_view_declares_a_knob() {
     assert!(stating.is_empty(), "cameras stating knobs, the view's to say: {stating:?}");
 }
 
-/// A node doing its work `times` over, the last time's outputs given: what its knob costs.
-struct Over(Box<dyn mr_core::DynNode>, usize);
-
-impl mr_core::DynNode for Over {
-    fn call(&mut self, function: usize, io: &mut mr_core::Io) {
-        for _ in 1..self.1 {
-            self.0.call(function, io);
-            io.take_output(0).expect("the output written");
-        }
-        self.0.call(function, io);
-    }
-    fn extents(&self) -> Vec<Option<[u32; 2]>> {
-        self.0.extents()
-    }
-}
-
 /// A component's check tells of a knob no code of it reads, naming the component, the knob and what
 /// fed its inputs, and fails nothing; of a knob of cost alone, read and changing no result, which its
 /// reference does not state, it tells nothing. A knob the reference states too, read and heeded by
@@ -217,7 +201,17 @@ fn a_knob_no_code_reads_is_told_and_one_of_cost_alone_is_not() {
         let r = r.clone();
         mr_core::component_maker(move || {
             let of = r.clone();
-            let new = mr_core::node_maker(move |k| Box::new(Over((of.new)(&given(k)), passes.map_or(1, |p| p(k)))));
+            let new = mr_core::node_maker(move |k| {
+                let times = passes.map_or(1, |p| p(k));
+                // Its work done `times` over, the last time's output given: what its knob costs.
+                mr_testing::around::around((of.new)(&given(k)), move |inner, function, io| {
+                    for _ in 1..times {
+                        inner.call(function, io);
+                        io.take_output(0).expect("the output written");
+                    }
+                    inner.call(function, io);
+                })
+            });
             let mut c = Component { new, ..r.clone() };
             c.knobs.extend(passes.map(|_| PASSES));
             if technique {
@@ -228,7 +222,7 @@ fn a_knob_no_code_reads_is_told_and_one_of_cost_alone_is_not() {
     };
     let told = |reference: Given, given: Given, passes: Option<fn(&mr_core::Knobs) -> usize>| {
         let mut lib = lib.clone();
-        lib.components_mut().iter_mut().find(|(n, _)| *n == REFERENCE).unwrap().1 = made(reference, None, false);
+        mr_testing::remade(&mut lib, REFERENCE, made(reference, None, false));
         lib.components_mut().push((PLANTED, made(given, passes, true)));
         let scores = check::check(&lib, PLANTED, &check::Sampling { seeds: vec![1], frames: 2, ways: 4 });
         let judged = mr_core::guard::Records::default().judge(&lib, &scores);

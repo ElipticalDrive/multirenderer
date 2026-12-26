@@ -82,7 +82,7 @@ impl DynNode for Step {
 
 fn library(seen: &Arc<Seen>) -> Library {
     let mut lib = mr_parts::library();
-    let native: Vec<&'static str> = lib.apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect();
+    let native: Vec<&'static str> = lib.native_apis();
     let step = |reads: bool| {
         let (seen, native) = (seen.clone(), native.clone());
         mr_core::component_maker(move || {

@@ -60,7 +60,7 @@
 //! the empty value in a run in which none arrived (any other: the last again); long work asking
 //! whether a newer value waits stops once one does, work not asking finishes. Structures are
 //! configured only by node ids; no component is named.
-use mr_testing::{compiled, frame, frame_stored};
+use mr_testing::{around::around, compiled, frame, frame_stored};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -155,7 +155,7 @@ fn stream(port: Port) -> Component {
         functions: vec![FnDecl {
             reads: vec![Read::State],
             writes: vec![Write::State, Write::Output { port: 0, how: Out::Emit }],
-            apis: mr_parts::library().apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect(),
+            apis: mr_parts::library().native_apis(),
             ..FnDecl::new("changes", Domain::Once)
         }],
         ..Component::new(
@@ -410,28 +410,26 @@ fn maker(slow: &Arc<Slow>, make: fn(Arc<Slow>) -> Component) -> mr_core::MakeCom
     mr_core::component_maker(move || make(slow.clone()))
 }
 
-struct Slowed(Box<dyn DynNode>, Arc<Slow>);
-
-impl DynNode for Slowed {
-    fn call(&mut self, function: usize, io: &mut Io) {
-        if function == 0 {
-            self.1.hold(self.1.source_runs.fetch_add(1, Ordering::SeqCst) + 1);
-        }
-        std::thread::sleep(Duration::from_millis(self.1.delay.load(Ordering::SeqCst)));
-        if self.1.armed.load(Ordering::SeqCst) {
-            panic!("injected crash");
-        }
-        self.0.call(function, io);
-    }
-}
-
 /// Component `make`, its nodes slowed.
 fn slowed(make: mr_core::MakeComponent, slow: &Arc<Slow>) -> mr_core::MakeComponent {
     let slow = slow.clone();
     mr_core::component_maker(move || {
         let c = make();
         let (new, slow) = (c.new.clone(), slow.clone());
-        Component { new: mr_core::node_maker(move |k| Box::new(Slowed(new(k), slow.clone()))), ..c }
+        let new = mr_core::node_maker(move |k| {
+            let slow = slow.clone();
+            around(new(k), move |inner, function, io| {
+                if function == 0 {
+                    slow.hold(slow.source_runs.fetch_add(1, Ordering::SeqCst) + 1);
+                }
+                std::thread::sleep(Duration::from_millis(slow.delay.load(Ordering::SeqCst)));
+                if slow.armed.load(Ordering::SeqCst) {
+                    panic!("injected crash");
+                }
+                inner.call(function, io);
+            })
+        });
+        Component { new, ..c }
     })
 }
 
@@ -659,13 +657,7 @@ fn relayed(g: &BuiltStructure, lib: &mut Library, slow: &Arc<Slow>) -> (BuiltStr
         .unwrap();
     let input = reader.inputs.iter().find(|p| p.name == e.to.port).unwrap().clone();
     let (taken, given) = (input.name, source.outputs[out].name);
-    let native = lib
-        .apis()
-        .iter()
-        .filter(|(_, a)| a.facts.native)
-        .map(|(n, _)| *n)
-        .collect();
-    let ports: RelayPorts = (input, source.outputs[out].clone(), how, native);
+    let ports: RelayPorts = (input, source.outputs[out].clone(), how, lib.native_apis());
     lib.components_mut().retain(|(n, _)| *n != "relay");
     lib.components_mut().push(("relay", { let slow = slow.clone(); mr_core::component_maker(move || relay(ports.clone(), slow.clone())) }));
     let mut r = g.clone();
@@ -1037,7 +1029,7 @@ fn once(
     let reads = (0..inputs.len())
         .map(|input| Read::Input { input, how: Access::AtAny })
         .collect();
-    let native = library().apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect();
+    let native = library().native_apis();
     Component {
         inputs,
         outputs: vec![output],
@@ -1820,7 +1812,7 @@ fn opened_parts(empty: bool) -> [Component; 3] {
         let code = EMPTY.get_or_init(|| [(words_api(), "fn $self.value.f(x: u32) -> u32 { return 0u; }\n")]);
         port = port.empty(mr_core::Empty { native: || Box::new(std::sync::Arc::new(|_: u32| 0u32) as Opened), code, offers: &[] });
     }
-    let native: Vec<&'static str> = mr_parts::library().apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect();
+    let native: Vec<&'static str> = mr_parts::library().native_apis();
     let both: Vec<&'static str> = native.iter().copied().chain([words_api()]).collect();
     let counter = |calls: bool, new: fn(&Knobs) -> Box<dyn DynNode>| {
         let mut reads = vec![Read::State];
@@ -1950,7 +1942,7 @@ fn reading() -> Library {
     let reads = || {
         let port = opened_parts(true)[0].outputs[0].clone();
         let both: Vec<&'static str> =
-            library().apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).chain([words_api()]).collect();
+            library().native_apis().into_iter().chain([words_api()]).collect();
         Component {
             inputs: vec![Port { name: "b", ..port.clone() }, words_numbers("n")],
             outputs: vec![port],
@@ -3081,7 +3073,7 @@ fn a_value_given_whole_replaces_the_changes_a_producer_has_not_taken() {
     let mut take = lib.component("take").unwrap();
     take.functions[0].reads.push(Read::State);
     take.functions[0].writes.push(Write::State);
-    lib.components_mut().iter_mut().find(|(n, _)| *n == "take").unwrap().1 = mr_core::component_maker(move || take.clone());
+    mr_testing::remade(&mut lib, "take", mr_core::component_maker(move || take.clone()));
     let mut p = compile(&g, &lib).unwrap().unwrap();
     frames_until(&mut p, |_| s.took.lock().unwrap().len() == 1 && s.made.load(Ordering::SeqCst) >= 2, "the second run never began");
     let element = InputElement::of("Steps", &[]);

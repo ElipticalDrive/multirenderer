@@ -3,6 +3,7 @@
 //! (`mr_core::known`). Names no component: they are found by their types and their meaning to
 //! the checks, which their types' metadata forms give (`mr_core::meta`).
 use mr_testing::unopened;
+use mr_testing::around::{around, dropping};
 use mr_parts::planted::changing::{self, KEPT};
 use std::any::{Any, TypeId};
 use std::collections::BTreeSet;
@@ -435,7 +436,7 @@ fn a_technique_no_reference_covers_is_found_unless_stated_unchecked() {
     let (references, techniques) = (of(Meaning::Reference), of(Meaning::Compared));
     let mut planted = lib.clone();
     planted.components_mut().retain(|(n, _)| !references.contains(n));
-    planted.types_mut().iter_mut().find(|(n, _)| *n == ty).unwrap().1 = allowing_unchecked;
+    mr_testing::retyped(&mut planted, ty, allowing_unchecked);
     let c = p.component.clone();
     let meta: &'static [(&'static str, &'static str)] = Box::leak(c.meta.iter().map(|(f, _)| (*f, "unchecked")).collect::<Vec<_>>().into_boxed_slice());
     planted.components_mut().push(("stated_unchecked", mr_core::component_maker(move || Component { meta, ..c.clone() })));
@@ -459,7 +460,7 @@ fn every_type_read_lists_what_feeds_it() {
     for (list, n) in [(&[][..], 1), (&["nowhere"][..], 2)] {
         let mut c = lib.component(name).unwrap();
         c.inputs[0].generators = list;
-        lib.components_mut().iter_mut().find(|(n, _)| *n == name).unwrap().1 = mr_core::component_maker(move || c.clone());
+        mr_testing::remade(&mut lib, name, mr_core::component_maker(move || c.clone()));
         let refused = mr_core::meta::unfed(&lib);
         assert_eq!(refused.len(), n, "{refused:?}");
         assert!(refused[n - 1].contains(&format!("`{name}`")) && refused[n - 1].contains("lists no generator giving it"), "{refused:?}");
@@ -881,7 +882,7 @@ fn a_camera_wrong_only_on_a_corner_of_cells_scores_lower() {
                 let words = (stored.upload)(io.value(0).expect("a view"));
                 wrong && f == 0 && eye.iter().all(|&w| f32::from_bits(words[w]).fract() == 0.0)
             };
-            Box::new(Planted::dropping(new(k), on_corner))
+            dropping(new(k), on_corner)
         });
         c
     };
@@ -1017,7 +1018,7 @@ fn a_generator_giving_otherwise_on_the_gpu_is_found() {
     c.functions[0].writes = vec![Write::Output { port: 0, how: Out::One }];
     c.code.push((api, code));
     let mut planted = lib.clone();
-    planted.components_mut().iter_mut().find(|(n, _)| *n == name).unwrap().1 = mr_core::component_maker(move || c.clone());
+    mr_testing::remade(&mut planted, name, mr_core::component_maker(move || c.clone()));
     assert_eq!(stored_on_both(&planted).len(), stored_on_both(&lib).len() + 1);
     if stored_frames(&planted, name, planted.component(name).unwrap().outputs[0].name, Some(api)).is_none() {
         eprintln!("SKIPPED: the GPU cannot be opened");
@@ -1107,58 +1108,6 @@ fn cameras_made_inside_a_region_give_the_same_rays_on_the_gpu() {
     assert!(compared > 0, "no probe of cameras inside regions run on the GPU");
 }
 
-/// A component's node with something planted in each call: `call` is given the node inside, the
-/// function and what the call sees.
-struct Planted {
-    inner: Box<dyn DynNode>,
-    call: Box<Calling>,
-}
-
-/// What a planted node does when called.
-type Calling = dyn FnMut(&mut dyn DynNode, usize, &mut Io) + Send;
-
-impl Planted {
-    /// A node whose `drop` says, before each call, whether it is dropped.
-    fn dropping(inner: Box<dyn DynNode>, mut drop: impl FnMut(usize, &Io) -> bool + Send + 'static) -> Planted {
-        let call = move |inner: &mut dyn DynNode, f: usize, io: &mut Io| {
-            if !drop(f, io) {
-                inner.call(f, io);
-            }
-        };
-        Planted { inner, call: Box::new(call) }
-    }
-}
-
-impl DynNode for Planted {
-    fn call(&mut self, function: usize, io: &mut Io) {
-        (self.call)(&mut *self.inner, function, io);
-    }
-    fn words_version(&self) -> u64 {
-        self.inner.words_version()
-    }
-    fn words(&self) -> Vec<Vec<u32>> {
-        self.inner.words()
-    }
-    fn grow(&mut self, read: &mut dyn FnMut(usize) -> Vec<u32>) -> Option<Vec<Vec<u32>>> {
-        self.inner.grow(read)
-    }
-    fn grow_reads(&self) -> Vec<usize> {
-        self.inner.grow_reads()
-    }
-    fn refusal_reads(&self) -> Vec<usize> {
-        self.inner.refusal_reads()
-    }
-    fn refused(&self, read: &mut dyn FnMut(usize) -> Vec<u32>) -> Option<String> {
-        self.inner.refused(read)
-    }
-    fn takes_words(&self) -> bool {
-        self.inner.takes_words()
-    }
-    fn take_words(&mut self, words: Vec<Vec<u32>>) {
-        self.inner.take_words(words);
-    }
-}
-
 /// Technique `make` with a bug planted: the original but for its nodes, which drop one update
 /// of their state: the second call of `function`, writing only state (a frame's changes lost).
 fn planted(make: &MakeComponent, function: usize) -> MakeComponent {
@@ -1175,7 +1124,7 @@ fn planted_in(c: Component, function: usize) -> Component {
                 calls += (f == function) as usize;
                 f == function && calls == 2
             };
-            Box::new(Planted::dropping(new(k), drop))
+            dropping(new(k), drop)
         }),
         ..c
     }
@@ -1267,7 +1216,7 @@ fn ahead(make: &MakeComponent, function: usize, ahead: usize) -> MakeComponent {
                     }
                     inner.call(f, io);
                 };
-                Box::new(Planted { inner: new(k), call: Box::new(call) })
+                around(new(k), call)
             }),
             ..c
         }
@@ -1457,7 +1406,7 @@ fn watched_of(name: &'static str, c: Component, on: Watched, seen: Arc<Mutex<See
                     seen.lock().unwrap().1.insert(format!("`{}` changed the node's words", function.name));
                 }
             };
-            Box::new(Planted { inner, call: Box::new(call) })
+            around(inner, call)
         }),
         ..c
     }
@@ -2052,7 +2001,7 @@ fn narrowed(name: &'static str, input: usize, region: Region, stated: bool) -> C
             }
             false
         };
-        Box::new(Planted::dropping(new(k), drop))
+        dropping(new(k), drop)
     });
     c
 }
@@ -2156,7 +2105,7 @@ fn numbered((name, input, region, value, stated): Numbered, own: f64, fed: Fed) 
             }
             false
         };
-        Box::new(Planted::dropping(new(k), drop))
+        dropping(new(k), drop)
     });
     c
 }
@@ -2430,7 +2379,7 @@ fn a_technique_forgetting_a_part_its_type_would_give_is_refused() {
         };
         planted += 1;
         let mut l = lib.clone();
-        l.components_mut().iter_mut().find(|(n, _)| *n == p.name).unwrap().1 = mr_core::component_maker(move || c.clone());
+        mr_testing::remade(&mut l, p.name, mr_core::component_maker(move || c.clone()));
         let scores = check(&l, p.name, &sampling);
         let said: Vec<String> = scores.iter().map(ToString::to_string).collect();
         let named = |s: &Score| s.outcome.as_ref().is_err_and(|e| !e.unreachable && [output, part, s.reference.as_str()].iter().all(|n| e.why.contains(&format!("`{n}`"))));
@@ -2456,7 +2405,7 @@ fn a_component_naming_an_api_wrongly_is_refused() {
         .expect("a technique with code for an API not native");
     let with = |c: Component| {
         let mut l = lib.clone();
-        l.components_mut().iter_mut().find(|(n, _)| *n == name).unwrap().1 = mr_core::component_maker(move || c.clone());
+        mr_testing::remade(&mut l, name, mr_core::component_maker(move || c.clone()));
         l
     };
     let mut typo = c.clone();
@@ -2883,7 +2832,7 @@ fn on_edges(wrong: Wrong, planted: Arc<Mutex<BTreeSet<Vec<u32>>>>) -> Component 
             }
             io.put_value(0, (form.download)(&out, None, held));
         };
-        Box::new(Planted { inner: ranked(0), call: Box::new(call) })
+        around(ranked(0), call)
     });
     c
 }

@@ -405,7 +405,7 @@ fn a_technique_that_fails_is_found_at_a_placement_its_structure_does_not_give() 
     let mut planted = lib.clone();
     let c = lib.component(&name).unwrap();
     let failing = move || Component { new: mr_core::node_maker(|_| Box::new(Failing)), code: vec![], ..c.clone() };
-    planted.components_mut().iter_mut().find(|(n, _)| *n == name).unwrap().1 = mr_core::component_maker(failing);
+    mr_testing::remade(&mut planted, &name, mr_core::component_maker(failing));
     let made = planted.made();
     let _keep = mr_core::Keep::new();
     let (t, _) = component_swaps(&planted, &[(&file, &g, at)], made.part(&name).unwrap());

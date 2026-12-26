@@ -83,7 +83,7 @@ impl DynNode for Step {
 /// A planted node taking `inputs`, each asynchronously or not.
 fn step(seen: &Arc<Seen>, inputs: &'static [&'static str]) -> mr_core::MakeComponent {
     let seen = seen.clone();
-    let native: Vec<&'static str> = mr_parts::library().apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect();
+    let native: Vec<&'static str> = mr_parts::library().native_apis();
     let knob = |name| KnobDecl { name, ..Default::default() };
     mr_core::component_maker(move || {
         let seen = seen.clone();

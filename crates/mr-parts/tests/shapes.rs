@@ -86,13 +86,7 @@ fn decl(name: &'static str, domain: Domain, reads: Vec<Read>, writes: Vec<Write>
 }
 
 fn component(inputs: Vec<Port>, outputs: Vec<Port>, functions: Vec<FnDecl>, new: impl Fn(&mr_core::Knobs) -> Box<dyn DynNode> + Send + Sync + 'static, wgsl: &'static str) -> Component {
-    Component {
-        inputs,
-        outputs,
-        functions,
-        code: if wgsl.is_empty() { vec![] } else { vec![(apis().1, wgsl)] },
-        ..Component::new("A planted shape.", mr_core::node_maker(new))
-    }
+    planted::component(inputs, outputs, functions, new, "", wgsl, apis())
 }
 
 const fn at(input: usize, how: Access) -> Read {

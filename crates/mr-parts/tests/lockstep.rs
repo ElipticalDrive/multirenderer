@@ -23,7 +23,7 @@ use mr_testing::built;
 type Runs = Arc<Mutex<Vec<u32>>>;
 
 fn native() -> Vec<&'static str> {
-    mr_parts::library().apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect()
+    mr_parts::library().native_apis()
 }
 
 fn numbers(name: &'static str) -> Port {

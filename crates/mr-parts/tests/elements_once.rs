@@ -39,13 +39,7 @@ fn table_port(name: &'static str) -> Port {
 }
 
 fn component(inputs: Vec<Port>, outputs: Vec<Port>, f: FnDecl, new: fn() -> Box<dyn DynNode>, scalar: &'static str, wgsl: &'static str) -> Component {
-    Component {
-        inputs,
-        outputs,
-        functions: vec![f],
-        code: vec![(apis().0, scalar), (apis().1, wgsl)],
-        ..Component::new("A planted part.", mr_core::node_maker(move |_| new()))
-    }
+    planted::component(inputs, outputs, vec![f], move |_| new(), scalar, wgsl, apis())
 }
 
 const TABLE_WGSL: &str = "
@@ -98,7 +92,7 @@ fn count() -> Component {
         apis: vec![apis().0],
         ..FnDecl::new("count", Domain::Once)
     };
-    Component { code: vec![], ..component(vec![], vec![list("ks")], f, || Box::new(once::Count(ITEMS)), "", "") }
+    component(vec![], vec![list("ks")], f, || Box::new(once::Count(ITEMS)), "", "")
 }
 
 fn hoister() -> Component {
@@ -255,7 +249,7 @@ fn a_build_is_checked_beside_providers_reading_each_other_s_values() {
             apis: vec![apis().0],
             ..FnDecl::new("twice", Domain::Open)
         };
-        Component { code: vec![(apis().0, once::RELAY)], ..component(vec![table_port("table")], vec![table_port("table")], f, || Box::new(once::Relay), "", "") }
+        component(vec![table_port("table")], vec![table_port("table")], f, || Box::new(once::Relay), once::RELAY, "")
     };
     let both = || {
         let f = FnDecl {
@@ -265,7 +259,7 @@ fn a_build_is_checked_beside_providers_reading_each_other_s_values() {
             ..FnDecl::new("both", Domain::Once)
         };
         let inputs = vec![table_port("first"), table_port("second")];
-        Component { code: vec![(apis().0, once::BOTH)], ..component(inputs, vec![list("out")], f, || Box::new(once::Both), "", "") }
+        component(inputs, vec![list("out")], f, || Box::new(once::Both), once::BOTH, "")
     };
     let plain_asker = || {
         let mut c = Component { code: vec![], ..asker() };

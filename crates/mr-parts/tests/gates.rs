@@ -356,19 +356,6 @@ fn the_option_makes_gated_edges_asynchronous_where_their_input_takes_it() {
     assert!(made > 0 && not > 0, "made {made}, not {not}");
 }
 
-/// A node counting the calls of its functions (one a round) in its counter.
-/// A node counting the calls of the functions marked.
-struct Counted(Box<dyn DynNode>, Arc<AtomicU64>, Vec<bool>);
-
-impl DynNode for Counted {
-    fn call(&mut self, function: usize, io: &mut Io) {
-        if self.2[function] {
-            self.1.fetch_add(1, Ordering::SeqCst);
-        }
-        self.0.call(function, io);
-    }
-}
-
 /// Component `make`, its nodes counting in `rounds` the calls of its functions reading its
 /// input `input` (a call a round where an iterated edge feeds it).
 fn counted(make: MakeComponent, rounds: Arc<AtomicU64>, input: String) -> MakeComponent {
@@ -377,7 +364,15 @@ fn counted(make: MakeComponent, rounds: Arc<AtomicU64>, input: String) -> MakeCo
         let i = c.inputs.iter().position(|p| p.name == input).expect("the input counted");
         let marked: Vec<bool> = c.functions.iter().map(|f| f.reads_input(i)).collect();
         let (new, rounds) = (c.new.clone(), rounds.clone());
-        let new = mr_core::node_maker(move |k| Box::new(Counted(new(k), rounds.clone(), marked.clone())));
+        let new = mr_core::node_maker(move |k| {
+            let (rounds, marked) = (rounds.clone(), marked.clone());
+            mr_testing::around::around(new(k), move |inner, function, io| {
+                if marked[function] {
+                    rounds.fetch_add(1, Ordering::SeqCst);
+                }
+                inner.call(function, io);
+            })
+        });
         Component { new, ..c }
     })
 }
@@ -518,7 +513,7 @@ fn pass(ty: Port) -> Component {
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }],
             writes: vec![Write::Output { port: 0, how: Out::One }],
-            apis: mr_parts::library().apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect(),
+            apis: mr_parts::library().native_apis(),
             ..FnDecl::new("pass", Domain::Once)
         }],
         ..Component::new(
@@ -860,7 +855,7 @@ fn shown_node() -> Component {
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }],
             writes: vec![Write::Output { port: 0, how: Out::One }],
-            apis: mr_parts::library().apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect(),
+            apis: mr_parts::library().native_apis(),
             pure: false,
             ..FnDecl::new("run", Domain::Once)
         }],
@@ -961,7 +956,7 @@ impl DynNode for Count {
 }
 
 fn native() -> Vec<&'static str> {
-    mr_parts::library().apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect()
+    mr_parts::library().native_apis()
 }
 
 /// No input; output `out` giving the next number each run.

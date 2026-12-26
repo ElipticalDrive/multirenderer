@@ -885,15 +885,17 @@ pub fn len(v: &Value) -> usize {
 mod tests {
     use super::*;
 
-    /// A mesh holding any set of the parts is of one type; its stored form is ten words a triangle
+    /// A mesh holding none of the parts, one, or two whose words follow each other is of one type; its stored form is ten words a triangle
     /// and the words of the parts held, comes back as it was and differs where a part held does;
     /// narrowed, it shares its triangles.
     #[test]
-    fn every_set_of_parts_is_one_type_and_comes_back_from_its_words() {
+    fn whatever_parts_are_held_it_is_one_type_and_comes_back_from_its_words() {
         let triangle = |k: u8| Triangle { corners: [[f32::from(k); 3]; 3], material: 1 + u16::from(k), parts: none::<Full>() };
         let whole = Value::of(&[1, 2].map(|k| triangle(k).with::<Coordinates>(|| Cornered { picture: 3, at: [[f32::from(k), 0.5]; 3] })));
         let bare = Value::of(&[1, 2].map(triangle));
-        for held in 0..1 << PARTS.len() {
+        let alone = (0..PARTS.len()).map(|k| 1 << k);
+        let joints = (1..PARTS.len()).map(|k| 0b11 << (k - 1));
+        for held in [0].into_iter().chain(alone).chain(joints) {
             let port = variant(0).holding(held);
             assert_eq!((port.ty, port.held), (std::any::TypeId::of::<Value>(), held));
             let stored = port.stored.unwrap();

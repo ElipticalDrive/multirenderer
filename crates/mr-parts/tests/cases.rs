@@ -577,7 +577,7 @@ fn library() -> mr_core::Library {
 /// [`library`] with a second reference of pick's type and a technique keeping the case it decides.
 fn two_references() -> mr_core::Library {
     let mut lib = library();
-    lib.types_mut().iter_mut().find(|(n, _)| *n == "planted_pick").unwrap().1 = || picks(&[TIE, EMPTY]);
+    mr_testing::retyped(&mut lib, "planted_pick", || picks(&[TIE, EMPTY]));
     lib.components_mut().extend([("pick_ref_empty", mr_core::component_maker(pick_ref_empty)), ("pick_nothing", mr_core::component_maker(pick_nothing))]);
     lib
 }
@@ -745,7 +745,7 @@ fn pick_ref_endless() -> Component {
 fn a_reference_giving_no_rank_or_answers_without_end_is_refused() {
     let with = |of: fn() -> Component| {
         let mut lib = library();
-        lib.components_mut().iter_mut().find(|(n, _)| *n == "pick_ref").unwrap().1 = mr_core::component_maker(of);
+        mr_testing::remade(&mut lib, "pick_ref", mr_core::component_maker(of));
         lib
     };
     let said = "component `pick_ref` of node type `planted_pick`: ";
@@ -870,10 +870,10 @@ fn an_answer_at_an_undeclared_setting_is_refused() {
 #[test]
 fn a_technique_of_a_reference_with_a_mode_uncovered_is_not_scored() {
     let mut lib = library();
-    lib.components_mut().iter_mut().find(|(n, _)| *n == "pick_ref").unwrap().1 = mr_core::component_maker(|| Component {
+    mr_testing::remade(&mut lib, "pick_ref", mr_core::component_maker(|| Component {
         known: mr_core::known_maker(|| pick_answers().into_iter().filter(|k| k.at.is_empty()).collect()),
         ..pick_ref()
-    });
+    }));
     for name in ["pick_first", "pick_last"] {
         let s = scores(&lib, name);
         assert!(!s.is_empty());
@@ -1127,7 +1127,7 @@ fn land_checked() -> NodeType {
 fn a_source_is_checked_by_what_its_type_declares() {
     let with = |name: &str, of: fn() -> NodeType| {
         let mut lib = library();
-        lib.types_mut().iter_mut().find(|(n, _)| *n == name).unwrap().1 = of;
+        mr_testing::retyped(&mut lib, name, of);
         lib.components_mut().push(("source", mr_core::component_maker(|| Component { meta: TECHNIQUE, ..values() })));
         lib
     };
@@ -1156,7 +1156,7 @@ fn a_source_is_checked_by_what_its_type_declares() {
     let judged = |lib: &mr_core::Library| scores(lib, "source").iter().map(|s| (fraction(s), s.uncompared.clone())).collect::<Vec<_>>();
     let without = judged(&lib);
     assert!(!without.is_empty() && without.iter().all(|(_, none)| none.is_empty()), "{without:?}");
-    lib.components_mut().iter_mut().find(|(n, _)| *n == "source").unwrap().1 = mr_core::component_maker(|| {
+    mr_testing::remade(&mut lib, "source", mr_core::component_maker(|| {
         struct Spare(Values);
         impl DynNode for Spare {
             fn call(&mut self, f: usize, io: &mut Io) {
@@ -1167,7 +1167,7 @@ fn a_source_is_checked_by_what_its_type_declares() {
         let spare = once("spare", 0, vec![ONE]);
         let own = FnDecl { writes: vec![Write::Output { port: 1, how: Out::One }], ..c.functions[0].clone() };
         Component { meta: TECHNIQUE, outputs: vec![list("spare"), c.outputs[0].clone()], functions: vec![spare, own], new: mr_core::node_maker(|k| Box::new(Spare(Values { at: 1, seed: k.get("seed") as u32, ties: false, frame: 0 }))), ..c }
-    });
+    }));
     assert_eq!(judged(&lib), without.iter().map(|(f, _)| (*f, vec!["spare"])).collect::<Vec<_>>());
     // None declared: no reference of its type, as any other part.
     let lib = with("planted_values", values_type);
@@ -1267,7 +1267,7 @@ fn a_source_is_checked_by_every_type_its_type_declares_each_judging() {
     for (k, of) in types.into_iter().enumerate() {
         for swapped in [false, true] {
             let mut lib = library();
-            lib.types_mut().iter_mut().find(|(n, _)| *n == "planted_values").unwrap().1 = of;
+            mr_testing::retyped(&mut lib, "planted_values", of);
             lib.types_mut().extend([
                 ("planted_bounds", contract_type::<0> as fn() -> NodeType),
                 ("planted_form", contract_type::<1>),
@@ -1318,7 +1318,7 @@ fn a_source_is_checked_by_every_type_its_type_declares_each_judging() {
 #[test]
 fn a_generator_is_checked_by_the_contract_its_type_declares() {
     let mut lib = library();
-    lib.types_mut().iter_mut().find(|(n, _)| *n == "planted_values").unwrap().1 = values_checked_by::<Vec<u32>, Breaches<0>>;
+    mr_testing::retyped(&mut lib, "planted_values", values_checked_by::<Vec<u32>, Breaches<0>>);
     lib.types_mut().push(("planted_bounds", contract_type::<0>));
     lib.components_mut().extend([
         ("bounds", mr_core::component_maker(contract_of::<0>)),
@@ -1338,7 +1338,7 @@ fn a_generator_is_checked_by_the_contract_its_type_declares() {
     let large = judged("generator_large");
     assert!(large.iter().all(|f| *f < 1.0), "the breaching generator: {large:?}");
     // A type declaring no checks: its generator is not checked.
-    lib.types_mut().iter_mut().find(|(n, _)| *n == "planted_values").unwrap().1 = values_type;
+    mr_testing::retyped(&mut lib, "planted_values", values_type);
     let checked = mr_core::check::checked(&lib);
     assert!(!checked.contains(&"generator_right") && !checked.contains(&"generator_large"), "{checked:?}");
 }
@@ -1368,7 +1368,7 @@ fn total_draft_type() -> NodeType {
 fn a_kind_added_to_one_type_touches_that_type_and_its_nodes_only() {
     let before = library();
     let mut after = library();
-    after.types_mut().iter_mut().find(|(n, _)| *n == "planted_total").unwrap().1 = total_draft_type;
+    mr_testing::retyped(&mut after, "planted_total", total_draft_type);
     after.components_mut().push(("total_draft", mr_core::component_maker(|| total(&[("role", "draft"), ("carry", "wide")], |_| Box::new(Sum(0))))));
     assert!(mr_core::meta::refused(&after).is_empty(), "{:?}", mr_core::meta::refused(&after));
     assert_eq!(meanings(&before, &[]), meanings(&after, &["total_draft"]), "every other node is what it was");
@@ -1453,7 +1453,7 @@ fn every_decided_case_the_library_states_is_exercised() {
     let each = |&(name, otherwise_as): &(&'static str, Option<(&'static str, &'static str)>)| match otherwise_as {
         Some((case, mode)) => {
             let mut planted = lib.clone();
-            planted.components_mut().iter_mut().find(|(n, _)| *n == name).expect("listed").1 = mr_core::component_maker(move || otherwise(name, case, mode));
+            mr_testing::remade(&mut planted, name, mr_core::component_maker(move || otherwise(name, case, mode)));
             equal(&planted, name)
         }
         None => equal(&lib, name),

@@ -141,13 +141,7 @@ fn list(name: &'static str) -> Port {
 }
 
 fn component(inputs: Vec<Port>, outputs: Vec<Port>, f: FnDecl, new: impl Fn(&mr_core::Knobs) -> Box<dyn DynNode> + Send + Sync + 'static, wgsl: &'static str) -> Component {
-    Component {
-        inputs,
-        outputs,
-        functions: vec![f],
-        code: if wgsl.is_empty() { vec![] } else { vec![(apis().1, wgsl)] },
-        ..Component::new("A planted part.", mr_core::node_maker(new))
-    }
+    planted::component(inputs, outputs, vec![f], new, "", wgsl, apis())
 }
 
 /// A provider's values: [`DATA`], `get` counted; `fast`: answers `zero` itself.

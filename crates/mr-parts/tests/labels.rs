@@ -37,7 +37,7 @@ fn library() -> Library {
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }, Read::State],
             writes: vec![Write::State, Write::Output { port: 0, how: Out::One }],
-            apis: mr_parts::library().apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect(),
+            apis: mr_parts::library().native_apis(),
             ..FnDecl::new("fold", Domain::Once)
         }],
         ..Component::new("Counts the values it folded.", mr_core::node_maker(|_| Box::new(Folds(0))))
