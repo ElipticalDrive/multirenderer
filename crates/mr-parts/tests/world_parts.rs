@@ -11,16 +11,20 @@ fn inputs(g: &BuiltStructure) -> Vec<String> {
     p.inputs().into_iter().map(|(n, _)| n).collect()
 }
 
+/// Neither is it fed what only the nodes read that lighting alone reads: those finding the share of
+/// each light, how open the sky is and the light arriving from other surfaces.
 #[test]
 fn a_structure_reading_no_lighting_is_fed_none() {
-    let lit = structure("spine");
-    let mut unlit = lit.clone();
-    set_field(&mut unlit, "view", "lighting", Some(0.0));
-    assert_ne!(lit, unlit);
-    let (lit, unlit) = (inputs(&lit), inputs(&unlit));
-    assert!(lit.iter().any(|n| n == "world.lighting.sky"), "{lit:?}");
-    assert!(unlit.iter().all(|n| !n.starts_with("world.lighting")), "{unlit:?}");
-    assert!(unlit.iter().any(|n| n == "world.geometry") && unlit.iter().any(|n| n == "world.materials.colours"), "{unlit:?}");
+    for name in ["spine", "spine-lit"] {
+        let lit = structure(name);
+        let mut unlit = lit.clone();
+        set_field(&mut unlit, "view", "lighting", Some(0.0));
+        assert_ne!(lit, unlit);
+        let (lit, unlit) = (inputs(&lit), inputs(&unlit));
+        assert!(lit.iter().any(|n| n == "world.lighting.sky"), "{name}: {lit:?}");
+        assert!(unlit.iter().all(|n| !n.starts_with("world.lighting")), "{name}: {unlit:?}");
+        assert!(unlit.iter().any(|n| n == "world.geometry") && unlit.iter().any(|n| n == "world.materials.colours"), "{name}: {unlit:?}");
+    }
 }
 
 #[test]

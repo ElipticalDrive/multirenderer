@@ -1447,6 +1447,72 @@ fn left_out_its_input_is_not_bound() {
     assert_eq!(first_words(&mut p), [("a".to_string(), 1), ("b".to_string(), 1)]);
 }
 
+/// [`two_by`], what shiny glows from made of the input `g` by a node `n`, then by a ring of two over
+/// a late edge, `r` and `t`; beside them `w`, which nothing reads, of the input `u`.
+fn glowing_from_afar(shine: i32) -> BuiltStructure {
+    let mut g = two_by(shine, "blind");
+    g.inputs.push(mr_testing::input_node("u", "Words", &[]));
+    g.nodes.extend(["n", "r", "t", "w"].map(|id| mr_testing::node_of(id, "pass")));
+    mr_testing::edge_mut(&mut g, "g", "s.glow").from = mr_testing::end("t.out");
+    let links = [("g", "n.x"), ("n.out", "r.first"), ("t.out", "r.x"), ("r.out", "t.x"), ("u", "w.x")];
+    g.edges.extend(links.map(|(a, b)| mr_testing::link(a, b)));
+    mr_testing::edge_mut(&mut g, "t.out", "r.x").timing = mr_core::structure::Timing::Late;
+    g
+}
+
+/// What only an input existing with `shine` leads to is not there without it, a ring of nodes too:
+/// neither made nor called, its input nodes none of the program's. What nothing read as the
+/// structure was given stands as it did, and a node of no known component is refused all the same.
+#[test]
+fn what_a_feature_turned_off_leaves_unread_is_not_there() {
+    let lib = planted_library(&Arc::default());
+    for (shine, there) in [(0, false), (1, true)] {
+        let p = compiled(&glowing_from_afar(shine), &lib).unwrap();
+        let has = |id: &str| p.inputs().iter().any(|(n, _)| n == id);
+        assert_eq!((has("g"), has("u")), (there, true), "shine {shine}: {:?}", p.inputs());
+        let made = |id: &str| p.edges().iter().any(|e| e.edge.contains(&format!("-> {id}.")));
+        for id in ["n", "r", "t"] {
+            assert_eq!(made(id), there, "shine {shine}, {id}: {:?}", p.edges().iter().map(|e| &e.edge).collect::<Vec<_>>());
+        }
+        assert!(made("w") && made("s"), "shine {shine}");
+    }
+    let mut g = glowing_from_afar(0);
+    mr_testing::node_mut(&mut g, "n").component = "nothing".into();
+    let e = refused(&g, &lib);
+    assert!(holds(&e, Why::Unknown, "n", &["`nothing`"]), "{e:?}");
+}
+
+/// An edge observed is read, though the input it goes into exists only with `shine`: what it carries
+/// is handed out without it too. One from an output that is not there is refused, by both names.
+#[test]
+fn an_edge_observed_is_read_though_its_feature_is_off() {
+    let lib = planted_library(&Arc::default());
+    for shine in [0, 1] {
+        let mut g = glowing_from_afar(shine);
+        mr_testing::edge_mut(&mut g, "t.out", "s.glow").observe = Some("seen".into());
+        let mut p = compiled(&g, &lib).unwrap();
+        p.set_input("g", &InputElement::of("Words", &[]), vec![10]).unwrap();
+        let got = first_words(&mut p);
+        assert!(got.contains(&("seen".to_string(), 10)), "shine {shine}: {got:?}");
+        assert!(got.contains(&("a".to_string(), 1 + 10 * shine as u32)), "shine {shine}: {got:?}");
+    }
+    let sparkling = |shine| {
+        let mut g = built(|s| {
+            let e = extra_of(s, shine);
+            let j = s.node("shiny").named("j");
+            j.read("x", s.node("base").named("other").out("out"));
+            j.read("glow", e.out("sparkle"));
+            s.output(j.out("out")).named("o");
+        });
+        g.edges.push(mr_testing::link("v", "j.view"));
+        mr_testing::edge_mut(&mut g, "e.sparkle", "j.glow").observe = Some("seen".into());
+        g
+    };
+    assert!(first_words(&mut compiled(&sparkling(1), &lib).unwrap()).contains(&("seen".to_string(), 100)));
+    let e = refused(&sparkling(0), &lib);
+    assert!(holds(&e, Why::Unknown, "e.sparkle -> j.glow", &["`seen`", "`e.sparkle`", "`shine`"]), "{e:?}");
+}
+
 /// A function writing only an output existing with `shine` is called only with it on; a reader
 /// needing that output of a node made without it is refused, the reason naming the edge.
 #[test]

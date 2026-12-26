@@ -27,6 +27,9 @@ impl Program {
         {
             return crate::model::knob_value(&c.knobs, knob, word);
         }
+        if let Some(c) = self.left_out_node(node) {
+            return crate::model::knob_value(&c.knobs, knob, word);
+        }
         let n = self.plan.nodes.iter().find(|p| p.id == node).ok_or(format!("no node `{node}`"))?;
         crate::model::knob_value(&n.decl.knobs, knob, word)
     }
@@ -51,7 +54,8 @@ impl Program {
     /// compiles nothing either: every part does as asked from its next run on. So does one the
     /// system gives a node ([`crate::model::NODE_KNOBS`]): its state goes on.
     ///
-    /// One of a node on a far machine is set there, by the same rules ([`crate::far`]).
+    /// One of a node on a far machine is set there, by the same rules ([`crate::far`]). One of a node
+    /// a feature turned off leaves out ([`crate::features`]) is kept, for a program that has it.
     pub fn set_knob(&mut self, node: &str, knob: &str, value: f64) -> Result<(), String> {
         self.follow_lost(None, true);
         if let Some(asked) = self.requests.set(node, knob, value) {
@@ -72,6 +76,15 @@ impl Program {
             self.knobs_changed();
         }
         Ok(())
+    }
+
+    /// The declaration of node `node` of the structure where a feature turned off leaves it out of
+    /// this program ([`crate::features`]).
+    fn left_out_node(&self, node: &str) -> Option<crate::Component> {
+        let Source::BuiltStructure(s) = &self.source else { return None };
+        let there = self.plan.nodes.iter().any(|n| n.id == node) || self.producers.iter().any(|p| p.has(node));
+        let spec = s.nodes.iter().find(|n| n.id == node).filter(|_| !there && crate::far::run_with(s, node).is_none())?;
+        self.lib.component(&spec.component)
     }
 
     /// Knob `knob` of `node` joins those set ([`Program::knobs_set`]) at `value`.
@@ -330,6 +343,10 @@ impl Program {
             return Err(f.to_string());
         }
         self.settable(node)?;
+        if let Some(c) = self.left_out_node(node) {
+            let has = c.knobs.iter().any(|k| k.name == knob);
+            return if has { Ok(()) } else { Err(format!("`{node}` has no knob `{knob}`")) };
+        }
         // The programs calling open functions over the node as they arrive are told first
         // whether their code builds with the value: they take it with the state made with it.
         for p in self.producers.iter().filter(|p| !p.has(node)) {
@@ -450,7 +467,8 @@ impl Program {
     /// grid's of the size it has where it is read, as a switch starts over what it makes otherwise
     /// ([`super::switch`]); nothing is compiled. A history the node reads of its own output starts
     /// again, and no other does: what other nodes made of it before stays. A node on a far
-    /// machine starts over there ([`crate::far`]). Refused where there is
+    /// machine starts over there ([`crate::far`]); one a feature turned off leaves out has no state,
+    /// and starts so when it is there again. Refused where there is
     /// no such node, where it is the system's own (an input node, a gate) or made again for
     /// another, and by a failed program.
     pub fn start_over(&mut self, node: &str) -> Result<(), String> {
@@ -459,6 +477,9 @@ impl Program {
             return Err(f.to_string());
         }
         self.settable(node)?;
+        if self.left_out_node(node).is_some() {
+            return Ok(());
+        }
         // The part running a far machine's node is the one its run is of.
         let run = match &self.source {
             Source::BuiltStructure(s) => crate::far::run_with(s, node),

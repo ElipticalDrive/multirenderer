@@ -396,6 +396,11 @@ impl FnDecl {
             band: 1,
         }
     }
+    /// Whether it runs though nothing reads what it writes: it has an effect of its own, or writes
+    /// nothing at all.
+    pub(crate) fn runs_unread(&self) -> bool {
+        !self.pure || self.writes.is_empty()
+    }
     /// Whether it writes the node's state.
     pub fn writes_state(&self) -> bool {
         self.writes.contains(&Write::State)

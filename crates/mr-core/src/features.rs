@@ -46,7 +46,9 @@
 //! [`crate::parts::stated`] traces what each edge holds of them. A feature a node's ports exist
 //! only with is on for the node exactly where one of its inputs holds a stated part of that name;
 //! otherwise off, and then its ports existing only with it (alone or with others) are not bound,
-//! not written, and the functions writing only those are neither built nor called. Code of the
+//! not written, and the functions writing only those are neither built nor called; a node read
+//! through those inputs alone is not there, nor is what only it reads, input nodes among them (an
+//! edge observed is read whatever is off; one from an output that is not there is refused). Code of the
 //! functions that remain chooses at compile time (text code: `$with FEATURE`, see
 //! [`crate::chosen`]; a node object: [`crate::Knobs::with`]), never while running. No node is
 //! made twice for a feature: a feature wanted both ways in one structure is two view inputs, each
@@ -64,8 +66,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 mod ungiven;
 
 use ungiven::Ungiven;
-use crate::structure::{EdgeSpec, End, BuiltStructure, InputSpec};
-use crate::{Component, Feature, Invalid, Kind, Library, Need, Port, Read, Why, Write};
+use crate::structure::{EdgeSpec, End, BuiltStructure, GroupSpec, InputSpec};
+use crate::{Component, Feature, FnDecl, Invalid, Kind, Library, Need, Port, Read, Why, Write};
 
 crate::wire::wired! {
     /// What one output node supports: the features its path gives, those of them the view feeding
@@ -321,10 +323,10 @@ impl<'g> Asking<'g, '_> {
     }
 }
 
-/// The nodes and input nodes `node` is reached from, over any edges, itself among them.
-fn feeding(structure: &BuiltStructure, node: &str) -> HashSet<String> {
+/// The nodes and input nodes one of `nodes` is reached from, over any edges, themselves among them.
+fn feeding(structure: &BuiltStructure, nodes: impl IntoIterator<Item = String>) -> HashSet<String> {
     let mut seen: HashSet<String> = HashSet::new();
-    let mut todo = vec![node.to_string()];
+    let mut todo: Vec<String> = nodes.into_iter().collect();
     while let Some(at) = todo.pop() {
         if !seen.insert(at.clone()) {
             continue;
@@ -333,6 +335,17 @@ fn feeding(structure: &BuiltStructure, node: &str) -> HashSet<String> {
         todo.extend(into.flat_map(|e| structure.sources(&e.from)).map(|from| from.node));
     }
     seen
+}
+
+/// The nodes and input nodes of `structure` that something reads: an output, an observed edge (with
+/// the node it goes into), or a node that runs whether read or not (`runs`, by index), itself or
+/// through others. Of these nodes the compiler then says, by the same rule, which functions run
+/// (`compile::fuse`).
+fn read(structure: &BuiltStructure, runs: impl Fn(usize) -> bool) -> HashSet<String> {
+    let shown = structure.outputs.iter().flat_map(|(_, end)| structure.sources(end)).map(|from| from.node);
+    let observed = structure.edges.iter().filter(|e| e.observe.is_some()).map(|e| e.to.node.clone());
+    let running = structure.nodes.iter().enumerate().filter(|(n, _)| runs(*n)).map(|(_, s)| s.id.clone());
+    feeding(structure, shown.chain(observed).chain(running))
 }
 
 /// The features an input node of the type named `ty` requests by its knobs
@@ -344,7 +357,7 @@ pub(crate) fn stated_by(lib: &Library, ty: &str) -> &'static [&'static str] {
 /// The input nodes feeding `node` whose type states features (the views), each with those
 /// features, in the structure's order.
 fn views<'g>(structure: &'g BuiltStructure, lib: &Library, node: &str) -> Vec<(&'g InputSpec, &'static [&'static str])> {
-    let seen = feeding(structure, node);
+    let seen = feeding(structure, [node.to_string()]);
     let fed = structure.inputs.iter().filter(|i| seen.contains(i.name.as_str()));
     fed.map(|i| (i, stated_by(lib, &i.ty))).filter(|(_, s)| !s.is_empty()).collect()
 }
@@ -373,7 +386,7 @@ pub fn used(structure: &BuiltStructure, lib: &Library, shown: &[End]) -> Option<
     for end in shown.iter().flat_map(|e| g.sources(e)) {
         let port = crate::groups::output(g, lib, &end).ok()?;
         uses.push((end.node.clone(), port.parts.map_or(&[][..], |p| p.stated).iter().copied().collect()));
-        seen.extend(feeding(g, &end.node));
+        seen.extend(feeding(g, [end.node.clone()]));
     }
     for n in g.nodes.iter().filter(|n| seen.contains(&n.id)) {
         let c = lib.component(&n.component)?;
@@ -402,8 +415,8 @@ fn requested(structure: &BuiltStructure, lib: &Library, node: &str) -> (BTreeSet
 
 /// `structure` as compiled: each node made with the features its view input holds
 /// ([`BuiltStructure::without`](field@BuiltStructure::without) the others), edges into inputs and
-/// out of outputs that exist only with a feature off for their node dropped; with what each output
-/// supports.
+/// out of outputs that exist only with a feature off for their node dropped, and with them the nodes
+/// nothing reads any more; with what each output supports.
 pub fn apply(structure: &BuiltStructure, lib: &Library) -> Result<(BuiltStructure, Vec<Supported>), Vec<Invalid>> {
     apply_with_origins(structure, lib).map(|(g, s, _, _)| (g, s))
 }
@@ -427,7 +440,6 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (Applied, V
     let (stated, _) = crate::parts::stated(structure, lib);
     let ungiven = lost(structure, &comps, lib, &stated);
     let supports = supports(structure, &comps, &ungiven);
-    let mut errors = vec![];
     let library = declared(lib);
     let node_of = |e: &End| structure.nodes.iter().position(|s| s.id == e.node);
     let port_of = |e: &End| port_at(structure, &comps, e);
@@ -507,27 +519,35 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (Applied, V
     let untyped = structure.edges.iter().filter(|e| unknown.contains(&e.from.node) || unknown.contains(&e.to.node));
     let mut refused: Vec<End> = untyped.map(|e| e.to.clone()).collect();
     let mut origins = vec![];
+    // The refusals of the edges, each with the node it goes into.
+    let mut wrong: Vec<(&str, Invalid)> = vec![];
     let mut k = 0..;
-    out.edges.retain(|e| {
+    out.edges.retain(|_| {
         let origin = k.next().expect("unbounded");
+        let e = &structure.edges[origin];
         if let Some(n) = node_of(&e.to)
             && let Some(input) = comps[n].as_ref().and_then(|c| c.inputs.iter().find(|i| i.name == e.to.port))
             && !input.exists(|f| on[n].contains(f))
+            // Observed, it is read all the same.
+            && e.observe.is_none()
         {
             return false;
         }
         if let Some((m, p)) = port_of(&e.from) {
             let port = &comps[m].as_ref().expect("known").outputs[p];
             if !port.exists(|f| on[m].contains(f)) {
-                let reader = node_of(&e.to).and_then(|n| comps[n].as_ref()).and_then(|c| c.inputs.iter().find(|i| i.name == e.to.port));
-                if reader.is_some_and(|i| i.need == Need::Always) {
+                let input = |n: usize| Some((n, comps[n].as_ref()?.inputs.iter().find(|i| i.name == e.to.port)?));
+                let reader = node_of(&e.to).and_then(input);
+                let needed = reader.is_some_and(|(n, i)| i.need == Need::Always && i.exists(|f| on[n].contains(f)));
+                if needed || e.observe.is_some() {
                     let only = named(port.only_with.iter().map(|f| f.name));
                     let off = named(port.only_with.iter().map(|f| f.name).filter(|f| !on[m].contains(f)));
-                    errors.push(Invalid::new(
-                        Why::Unknown,
-                        &e.to,
-                        format!("reads `{}`, which exists only with {only}, and `{}` is made without {off}", e.from, e.from.node),
-                    ));
+                    let why = format!("`{}`, which exists only with {only}, and `{}` is made without {off}", e.from, e.from.node);
+                    let refusal = match &e.observe {
+                        Some(name) if !needed => Invalid::new(Why::Unknown, structure.edge_said(e), format!("observed as `{name}`, it carries {why}")),
+                        _ => Invalid::new(Why::Unknown, &e.to, format!("reads {why}")),
+                    };
+                    wrong.push((&e.to.node, refusal));
                     refused.push(e.to.clone());
                     origins.push(origin);
                     return true;
@@ -539,6 +559,32 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (Applied, V
         true
     });
     out.refused.extend(refused);
+    // What was read before those edges were dropped, and is no more, is not there. What nothing read
+    // as the structure was given stands, checked as any; so does a node of no known component, to be
+    // refused, and one on a far machine, whose program there is made of the structure as given.
+    let runs = |n: usize| {
+        let Some(c) = &comps[n] else { return true };
+        let spec = &structure.nodes[n];
+        let made = || strip(c.clone(), &out.without(&spec.id)).0;
+        structure.topology.machine_of(spec).far().is_some() || made().functions.iter().any(FnDecl::runs_unread)
+    };
+    let runs: Vec<bool> = (0..comps.len()).map(runs).collect();
+    let before = read(structure, |n| runs[n]);
+    let after = read(&out, |n| runs[n] || !before.contains(&structure.nodes[n].id));
+    let gone = |node: &str| before.contains(node) && !after.contains(node);
+    if before.iter().any(|node| gone(node)) {
+        wrong.retain(|(node, _)| !gone(node));
+        let stays: Vec<bool> = out.edges.iter().map(|e| !gone(&e.to.node)).collect();
+        let mut kept = stays.iter();
+        out.edges.retain(|_| *kept.next().expect("one each"));
+        let mut kept = stays.iter();
+        origins.retain(|_| *kept.next().expect("one each"));
+        let whole = |g: &GroupSpec| g.members.iter().all(|(_, m)| structure.sources(m).iter().all(|from| !gone(&from.node)));
+        out.groups.retain(whole);
+        out.nodes.retain(|n| !gone(&n.id));
+        out.without.retain(|(node, _)| !gone(node));
+    }
+    let errors = wrong.into_iter().map(|(_, e)| e).collect();
     // Of a far machine's part, the readers its outputs have are the rest's, where the whole
     // structure was judged.
     let lacking = if structure.given.is_some() { vec![] } else { lacking(&asking, lib) };

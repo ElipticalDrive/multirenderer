@@ -1017,6 +1017,41 @@ fn on_other_devices() -> Library {
     lib
 }
 
+/// A node only a feature leads to is not there while it is off, and what is set at it then is kept
+/// for when a switch brings it, by the rules it has there: a knob it has not is refused.
+#[test]
+fn a_knob_of_a_node_switched_away_is_set_before_it_is_switched_to() {
+    let mut lib = planted_library();
+    struct Stated(u32);
+    impl DynNode for Stated {
+        fn call(&mut self, _: usize, io: &mut Io) {
+            io.put(0, Words(vec![self.0]));
+        }
+    }
+    let states = || Component {
+        knobs: vec![mr_core::KnobDecl { name: "n", default: Some(10.0), doc: "what it gives", ..mr_core::KnobDecl::NONE }],
+        new: mr_core::node_maker(|k| Box::new(Stated(k.get("n") as u32))),
+        ..constant(0)
+    };
+    lib.components_mut().push(("states", mr_core::component_maker(states)));
+    let mut g = planted_structure(1, &[false], &["shine"]);
+    mr_testing::node_mut(&mut g, "ten").component = "states".into();
+    let mut p = all_ready(&g, &lib, options());
+    assert!(!p.calls().iter().any(|c| c.starts_with("ten.")), "{:?}", p.calls());
+    assert_eq!(value(&mut p), 1);
+    p.set_knob("ten", "n", 30.0).unwrap();
+    assert_eq!(p.knob_value("ten", "n", "30"), Ok(30.0));
+    p.start_over("ten").unwrap();
+    assert!(p.set_knob("ten", "none", 1.0).unwrap_err().contains("no knob `none`"));
+    assert!(p.set_knob("nothing", "n", 1.0).unwrap_err().contains("no node `nothing`"));
+    p.finish_preparing().unwrap();
+    for (on, want) in [(1.0, 31), (0.0, 1), (1.0, 31)] {
+        p.set_knob("v", "shine", on).unwrap();
+        p.finish_preparing().unwrap();
+        assert_eq!(value(&mut p), want, "shine {on}");
+    }
+}
+
 /// Whatever devices the nodes a feature brings run on, a combination compiled before another was
 /// switched to is switched to from it: the programs of a set run on the same devices.
 #[test]

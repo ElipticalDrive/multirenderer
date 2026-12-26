@@ -27,14 +27,15 @@
 //! another section, as the first value made otherwise arrives there ([`super::since`]);
 //! what keeps histories of the outputs outside is told too ([`Program::switched`]). Input values
 //! set are kept, also for input nodes the new one lacks, and given again where a later switch
-//! brings them back.
+//! brings them back; so are the knobs set on nodes the new one lacks, which it is compiled with.
 //!
 //! What the set's programs take and give is stated once, over all its combinations: the input
 //! nodes any of them has, which one requesting every member does (a feature brings ports, and
 //! takes none away), and the outputs each computes, those the running program does. Every program
 //! is compiled for them, and compiled again as the outputs asked for change ([`super::asked`]),
-//! so a switch finds none made for others. Their devices need no stating: every node of the
-//! structure stands in every combination, so each runs on the same ones.
+//! so a switch finds none made for others. A node only a feature leads to is not there without it,
+//! and may be what brings a device: each is compiled on the engines of the program running, which
+//! are never fewer after a switch, and compiled again where one it lacks came since.
 //!
 //! A producer of asynchronous edges is taken over with its state as a program
 //! compiled anew takes it over, by the same function ([`Beside::takes_over`]): compiled beside the
@@ -262,7 +263,7 @@ impl Switches {
     }
 
     /// Drops what cannot take over from `program`: compiled before a producer, or what the
-    /// caller's part gives them, came or went.
+    /// caller's part gives them, came or went, or before an engine came.
     fn drop_stale(&mut self, program: &Program) {
         let now = program.running();
         self.prepared.retain(|p| p.2.goes_on(&now));

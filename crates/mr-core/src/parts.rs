@@ -215,11 +215,16 @@ impl<'g> Table<'g> {
     }
     /// The parts its input nodes state ([`Parts::stated`](field@Parts::stated)), per output
     /// holding some: from each input node, along every edge and through every output carrying
-    /// an input holding them; and the refusals of what they state. A part stated that no
-    /// reader reads (itself or through the nodes passing the value on) is refused: a pipeline
-    /// is never asked for what it lacks. A node whose inputs of one type hold different sets of
-    /// its stated parts is refused: it is made one way.
+    /// an input holding them; and the refusals of what they state. A node whose inputs of one type
+    /// hold different sets of its stated parts is refused: it is made one way.
     fn stated(&self) -> (HashMap<At, u32>, Vec<Invalid>) {
+        let (out, _, errors) = self.stated_and_read();
+        (out, errors)
+    }
+
+    /// [`Table::stated`], with the stated parts some reader reads of each output (itself or through
+    /// the nodes passing the value on), stated or not.
+    fn stated_and_read(&self) -> (HashMap<At, u32>, HashMap<At, u32>, Vec<Invalid>) {
         let mask = |p: &Port| p.parts.as_ref().map_or(0, Parts::stated_bits);
         let (edges, carried) = (self.edges(), self.carried());
         let starting = self.starting(&edges);
@@ -277,24 +282,6 @@ impl<'g> Table<'g> {
                 break;
             }
         }
-        // Whether a reader supports a request is unknown where a node is of no known component or
-        // an edge is refused (each said elsewhere), and in a far machine's part, some of whose readers
-        // the rest of its program has: then no request is said unsupported.
-        let known = self.structure.given.is_none() && self.ports[..first].iter().all(Option::is_some) && self.structure.refused.is_empty();
-        for (k, spec) in self.structure.inputs.iter().enumerate() {
-            let at = (first + k, 0);
-            let lacking = out.get(&at).copied().unwrap_or(0) & !read_out.get(&at).copied().unwrap_or(0);
-            if lacking != 0 && known {
-                errors.push(Invalid::new(
-                    Why::Unsupported,
-                    &spec.name,
-                    format!(
-                        "requests {}, which none of its readers supports (none reads it, itself or through the nodes passing the value on)",
-                        names(self.out_port(at), lacking).iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ")
-                    ),
-                ));
-            }
-        }
         for (n, spec) in self.structure.nodes.iter().enumerate() {
             let mut bound: Vec<(At, u32)> = edges.iter().filter(|(_, i)| i.0 == n && mask(self.in_port(*i)) != 0).map(|&(_, i)| (i, held_in.get(&i).copied().unwrap_or(0))).collect();
             bound.sort();
@@ -315,7 +302,7 @@ impl<'g> Table<'g> {
             }
         }
         out.retain(|_, b| *b != 0);
-        (out, errors)
+        (out, read_out, errors)
     }
 }
 
@@ -404,6 +391,27 @@ impl Table<'_> {
             .collect();
         (per_node, errors)
     }
+}
+
+/// The refusals of the parts the input nodes of `structure` state that no reader reads (itself or
+/// through the nodes passing the value on): a pipeline is never asked for what it lacks. Asked of the
+/// structure as given, a reader another feature turned off leaves out ([`crate::features`]) among its
+/// readers. None where a node is of no known component, said elsewhere: what it reads is unknown.
+pub(crate) fn unsupported(structure: &BuiltStructure, lib: &Library) -> Vec<Invalid> {
+    let t = Table::of(structure, lib);
+    let first = structure.nodes.len();
+    if t.ports[..first].iter().any(Option::is_none) {
+        return vec![];
+    }
+    let (out, read, _) = t.stated_and_read();
+    let of = |at: At| out.get(&at).copied().unwrap_or(0) & !read.get(&at).copied().unwrap_or(0);
+    let lacking = structure.inputs.iter().enumerate().map(|(k, spec)| (spec, (first + k, 0))).filter(|&(_, at)| of(at) != 0);
+    let refusal = |(spec, at): (&crate::structure::InputSpec, At)| {
+        let requested: Vec<String> = names(t.out_port(at), of(at)).iter().map(|n| format!("`{n}`")).collect();
+        let why = "which none of its readers supports (none reads it, itself or through the nodes passing the value on)";
+        Invalid::new(Why::Unsupported, &spec.name, format!("requests {}, {why}", requested.join(", ")))
+    };
+    lacking.map(refusal).collect()
 }
 
 /// What the input nodes of `structure` state ([`Parts::stated`](field@Parts::stated)), carried

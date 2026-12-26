@@ -106,15 +106,27 @@ pub(crate) struct Featured<'a> {
     pub(crate) origins: Vec<usize>,
     pub(crate) refused: Vec<Invalid>,
     pub(crate) lacking: usize,
+    /// The refusals of what its views request that no reader supports, given by [`stages`]: judged
+    /// here, where the readers a feature turned off leaves out still stand.
+    unsupported: Vec<Invalid>,
 }
 
 /// The first of [`stages`]: the edges into optional inputs its components do without left out
-/// ([`crate::meta::taken`]), its nodes given the members of their lists
+/// ([`crate::meta::taken`]; one observed refused), its nodes given the members of their lists
 /// ([`crate::lists::listed`]), its generic parts made for the types bound to them
 /// ([`crate::split::typed`]), its features traced; what each refuses gathered.
 pub(crate) fn featured<'a>(structure: &'a BuiltStructure, lib: &'a Library) -> Featured<'a> {
-    let (structure, kept) = crate::meta::taken(structure, lib);
-    let (structure, listed_with, mut refused) = crate::lists::listed(structure, lib);
+    let given = structure;
+    let (structure, kept) = crate::meta::taken(given, lib);
+    // An edge observed is read or refused: one left out has no input whose value to hand out.
+    let left = given.edges.iter().enumerate().filter(|(k, _)| !kept.contains(k)).map(|(_, e)| e);
+    let unseen = left.filter_map(|e| {
+        let why = format!("observed as `{}`, and the component of `{}` does without the input `{}`", e.observe.as_ref()?, e.to.node, e.to.port);
+        Some(Invalid::new(Why::Unknown, given.edge_said(e), why))
+    });
+    let mut refused: Vec<Invalid> = unseen.collect();
+    let (structure, listed_with, wrong) = crate::lists::listed(structure, lib);
+    refused.extend(wrong);
     let ((typed, made_with), wrong) = crate::split::typed(&structure, &listed_with);
     refused.extend(wrong);
     // Parts made for types are in a library of their own, holding the lists' too.
@@ -124,14 +136,19 @@ pub(crate) fn featured<'a>(structure: &'a BuiltStructure, lib: &'a Library) -> F
     let origins = origins.into_iter().map(|k| kept[k]).collect();
     let count = lacking.len();
     refused.extend(wrong.into_iter().chain(lacking));
-    Featured { lib: made_with, featured, features, origins, refused, lacking: count }
+    // Unknown where an edge is refused, and in a far machine's part, some of whose readers the rest
+    // of its program has.
+    let known = typed.given.is_none() && featured.refused.is_empty();
+    let unsupported = if known { crate::parts::unsupported(&typed, &made_with) } else { vec![] };
+    Featured { lib: made_with, featured, features, origins, refused, lacking: count, unsupported }
 }
 
 /// The stages a structure goes through before its inputs are expanded, in their order: the first
 /// ([`featured`]), the knobs `knobs` set on the nodes as made, its members traced
 /// ([`crate::members`]); what each refuses gathered, those after it going on.
 pub(crate) fn stages<'a>(structure: &'a BuiltStructure, lib: &'a Library, knobs: &[Knob]) -> Staged<'a> {
-    let Featured { lib, mut featured, features, origins, mut refused, lacking: count } = featured(structure, lib);
+    let Featured { lib, mut featured, features, origins, mut refused, lacking: count, unsupported } = featured(structure, lib);
+    refused.extend(unsupported);
     for (node, knob, value) in knobs {
         if let Some(n) = featured.nodes.iter_mut().find(|n| n.id == *node) {
             n.knobs.retain(|(k, _)| k != knob);
@@ -203,10 +220,11 @@ struct Unstarted {
 
 impl Beside {
     /// Whether it can take over from the program `now` runs in: compiled beside it, or beside one
-    /// whose producers' lines are the same ones, and without every machine that one runs without.
+    /// whose producers' lines are the same ones, on its engines (and any more), and without every
+    /// machine that one runs without.
     pub(super) fn goes_on(&self, now: &Running) -> bool {
         let without = |lost: &Lost| self.program.diverted.iter().any(|l| l.machine == lost.machine);
-        self.unstarted.lines.are(&now.lines) && now.diverted.iter().all(without)
+        self.unstarted.lines.are(&now.lines) && self.program.on_engines(&now.engines) && now.diverted.iter().all(without)
     }
 
     /// The program, its producers started.

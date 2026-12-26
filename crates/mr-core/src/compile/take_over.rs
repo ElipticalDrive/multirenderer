@@ -185,6 +185,13 @@ impl Program {
         (changed.into_iter().map(|c| c.0).collect(), fresh, all)
     }
 
+    /// Whether it runs on `engines`, and any more after them: compiled beside a program on those, it
+    /// may have opened more.
+    pub(super) fn on_engines(&self, engines: &[Engine]) -> bool {
+        let same = |(a, b): (&Engine, &Engine)| (a.api, a.device) == (b.api, b.device);
+        engines.len() <= self.engines.len() && engines.iter().zip(&self.engines).all(same)
+    }
+
     /// Per node and per slot of this program, the same one of `old` (a program compiled beside it,
     /// on its engines and any more), where it has one: nodes by id
     /// (the k-th of an id the k-th), an output's slot by its node and port, a late slot or a
@@ -197,9 +204,7 @@ impl Program {
     /// Refused where engines are missing, a node of both with a state has other outputs, or one to
     /// be made anew ([`Mapping`]) keeps its state where it cannot be copied from.
     pub(super) fn mapping(&self, old: &Program) -> Result<Mapping, String> {
-        // Compiled on the engines of `old`, it may have opened more, after them.
-        let same = |(a, b): (&Engine, &Engine)| (a.api, a.device) == (b.api, b.device);
-        if old.engines.len() > self.engines.len() || !old.engines.iter().zip(&self.engines).all(same) {
+        if !self.on_engines(&old.engines) {
             return Err("compiled anew, it has other engines than before".into());
         }
         let mut seen: HashMap<&str, usize> = HashMap::new();

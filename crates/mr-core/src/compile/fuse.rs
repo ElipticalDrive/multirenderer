@@ -377,8 +377,7 @@ fn run_and_read(
     let mut back = Followed { plan, inline, writers, run, reading: HashSet::new(), todo: vec![], read, states };
     kept.slots.iter().for_each(|&s| back.slot(s));
     kept.states.iter().for_each(|&n| back.state(n));
-    let decl = |&(n, f): &Call| &plan.nodes[n].decl.functions[f];
-    all.iter().filter(|c| !decl(c).pure || decl(c).writes.is_empty()).for_each(|&c| back.runs(c));
+    all.iter().filter(|&&(n, f)| plan.nodes[n].decl.functions[f].runs_unread()).for_each(|&c| back.runs(c));
     while let Some(c) = back.todo.pop() {
         back.reads_of(c);
     }

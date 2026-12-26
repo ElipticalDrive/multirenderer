@@ -311,7 +311,7 @@ fn open(lib: &Library, g: &BuiltStructure, e: &End) -> bool {
 fn an_open_edge_is_called_from_outside() {
     let lib = mr_parts::library();
     let mut agreed = 0;
-    for name in ["plain", "faces.rs", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
+    for name in ["plain", "faces.rs", "spine-lit", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
         let edits = 24.0;
         let g = structure(name);
         for k in 0..g.edges.len() {

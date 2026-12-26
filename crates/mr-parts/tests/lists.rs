@@ -302,6 +302,27 @@ fn a_component_without_the_list_leaves_its_edges_unread() {
     assert_eq!(edges, 0, "each unread");
 }
 
+/// One of them observed is refused, by the edge and the observation's name: no input takes what it
+/// carries, so none is there to hand out. The component having the list hands it out.
+#[test]
+fn an_edge_observed_into_a_list_its_component_is_without_is_refused() {
+    let of = |component: &str| {
+        let mut g = around(component, |s, m| {
+            let a = named(s, "a", "items");
+            m.read_each("in", [a.out("out")]);
+        });
+        g.edges.iter_mut().find(|e| e.from.node == "a").expect("the edge").observe = Some("seen".into());
+        g
+    };
+    let made = |component: &str| Program::compile(&of(component), &library());
+    let mut p = made("merge").unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(p.next_values().unwrap().iter().any(|o| o.name == "seen"));
+    let e = made("merge_none").err().expect("refused");
+    let at = of("merge_none").edges.iter().find(|e| e.observe.is_some()).map(|e| format!("{} -> {}", e.from, e.to)).unwrap();
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert!(e[0] == (Why::Unknown, at.as_str()) && e[0].reason.contains("`seen`"), "{e:?}");
+}
+
 /// `q` reads in every round both what `p` gave in it and what itself gave in the round before
 /// (kept by `h`, which starts with no items), merged; and what it gives besides feeds `p`. Nothing
 /// is lost: `q` sees what a loop by hand does.
