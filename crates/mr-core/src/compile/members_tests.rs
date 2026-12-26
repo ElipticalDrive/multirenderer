@@ -608,7 +608,7 @@ fn knobs_a_type_of_members_states_act_on_the_member_they_name_seeing_every_knob_
 }
 
 /// The grid of one row as wide as the first word of what states it.
-static ROW: crate::Shape = crate::Shape::new(|w| [w.first().copied().unwrap_or(0), 1]);
+const ROW: crate::Shape = crate::Shape::new("row", |w| [w.first().copied().unwrap_or(0), 1]);
 
 /// Its set of sevens, one per index of the grid its call knows, written as `how`.
 fn row(how: Out) -> Component {

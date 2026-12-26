@@ -159,13 +159,13 @@ fn download(words: &[u32], _: Option<Value>, _: u32) -> Value {
 }
 
 /// The grid of one index per pixel of the output, row by row from the top left.
-pub static PIXELS: mr_core::Shape = mr_core::Shape::new(|words| {
+pub const PIXELS: mr_core::Shape = mr_core::Shape::new("pixels", |words| {
     let v = View::of(words);
     [v.w, v.h]
 });
 
 /// The grid of one index per column of the output.
-pub static COLUMNS: mr_core::Shape = mr_core::Shape::new(|words| {
+pub const COLUMNS: mr_core::Shape = mr_core::Shape::new("columns", |words| {
     [View::of(words).w, 1]
 });
 

@@ -556,7 +556,7 @@ fn a_component_stating_an_output_unread_is_refused() {
 
 #[test]
 fn a_scatter_its_api_runs_several_times_per_call_writes_nothing_but_scatters() {
-    static FOUR: crate::Shape = crate::Shape::new(|_| [4, 1]);
+    const FOUR: crate::Shape = crate::Shape::new("four", |_| [4, 1]);
     // A planted API running a unique scatter's function several times per call.
     let mut lib = lib();
     let mut twice = lib.apis().iter().find(|(n, _)| *n == "text").expect("text").1.clone();
@@ -1435,7 +1435,7 @@ impl DynNode for Measured {
 }
 
 /// The grid of one row as wide as the number at input 0.
-static ROW: crate::Shape = crate::Shape::new(|w| [w[0], 1]);
+const ROW: crate::Shape = crate::Shape::new("row", |w| [w[0], 1]);
 const WIDE: crate::GridSize = crate::Extent { input: 0, shape: &ROW };
 
 /// `Sevens`, its once-a-run function writing its output as `how`.

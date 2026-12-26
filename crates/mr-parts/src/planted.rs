@@ -35,7 +35,7 @@ pub fn within(limit: Duration, free: impl FnOnce(), test: impl FnOnce() + Send +
 
 /// The planted flat grid stated from a size's words (width, height): one row of one index per
 /// pixel.
-pub static FLAT: mr_core::Shape = mr_core::Shape::new(|words| {
+pub const FLAT: mr_core::Shape = mr_core::Shape::new("flat", |words| {
     match words {
         [w, h, ..] => [w * h, 1],
         _ => [0, 1],
@@ -43,7 +43,7 @@ pub static FLAT: mr_core::Shape = mr_core::Shape::new(|words| {
 });
 
 /// The planted frame stated from a size's words: one index per pixel, row by row.
-pub static FRAME: mr_core::Shape = mr_core::Shape::new(|words| {
+pub const FRAME: mr_core::Shape = mr_core::Shape::new("frame", |words| {
     match words {
         [w, h, ..] => [*w, *h],
         _ => [0, 0],
@@ -370,9 +370,9 @@ pub mod laid {
     pub const CODE: &str = concat!(module_path!(), "::{lay, tilt}");
 
     /// `across` wide, `down` high.
-    pub static ACROSS: KnobShape = KnobShape::new(|k| [k.get("across") as u32, k.get("down") as u32]);
+    pub const ACROSS: KnobShape = KnobShape::new("across", |k| [k.get("across") as u32, k.get("down") as u32]);
     /// `down` wide, `across` high.
-    pub static TURNED: KnobShape = KnobShape::new(|k| [k.get("down") as u32, k.get("across") as u32]);
+    pub const TURNED: KnobShape = KnobShape::new("turned", |k| [k.get("down") as u32, k.get("across") as u32]);
 
     pub struct Laid(pub u32);
 
@@ -2318,7 +2318,7 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
     }
 
     /// One row, an index per reading.
-    static EACH: Shape = Shape::new(|words| [words.len() as u32, 1]);
+    const EACH: Shape = Shape::new("each", |words| [words.len() as u32, 1]);
 
     fn readings() -> Port {
         elements::<Reading>("readings", apis(&crate::library()), "u32")

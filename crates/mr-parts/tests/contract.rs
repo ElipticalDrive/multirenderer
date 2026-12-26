@@ -149,7 +149,7 @@ const COMPONENT: Kind = Kind {
         rule("N7", Author, Refusal {
             when: Listed, by: "mr_core::compile::nodes::check_declaration", ask: refused, said: "which runs such a function several times per call",
             planted: || {
-                const ONE: &Shape = &Shape::new(|_| [1, 1]);
+                const ONE: &Shape = &Shape::new("one", |_| [1, 1]);
                 let scatter = Out::Scatter(Combine::Nearest, Extent { input: 0, shape: ONE });
                 let writes = vec![Write::Output { port: 0, how: scatter }, Write::State];
                 running(ApiFacts { repeats: &[Combine::Nearest], ..FACTS }, |c| c.functions[0].writes = writes)
@@ -166,6 +166,19 @@ const COMPONENT: Kind = Kind {
         rule("N6", Author, Refusal {
             when: Listed, by: "mr_core::compile::nodes::band", ask: refused, said: "runs bands of at most",
             planted: || running(ApiFacts { band: 4, ..FACTS }, |c| (c.functions[0].domain, c.functions[0].band) = (Domain::Items { input: 0 }, 8)),
+        }),
+        says("a grid's shape is known by its name, one shape's alone", Author, Refusal {
+            when: Listed, by: "mr_core::compile::nodes::check_declaration", ask: refused, said: "two shapes are named `one`",
+            planted: || {
+                const ONE: &Shape = &Shape::new("one", |_| [1, 1]);
+                const TWO: &Shape = &Shape::new("one", |_| [2, 1]);
+                passing(|c| {
+                    let over = |shape| Domain::Grid(Extent { input: 0, shape });
+                    let again = FnDecl { name: "again", domain: over(TWO), ..c.functions[0].clone() };
+                    c.functions[0].domain = over(ONE);
+                    c.functions.push(again);
+                })
+            },
         }),
         says("an API it names is one of the library's", Author, Refusal {
             when: Listed, by: "mr_core::meta::api_misfit", ask: refused, said: "which the library lacks",

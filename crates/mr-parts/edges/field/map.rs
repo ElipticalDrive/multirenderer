@@ -157,7 +157,7 @@ mod tests {
     crate::called::called!(Node, run, sized);
 
     /// The grid the first element of the input states, in its first two numbers.
-    static STATED: Shape = Shape::new(|words| [f32::from_bits(words[0]) as u32, f32::from_bits(words[1]) as u32]);
+    const STATED: Shape = Shape::new("stated", |words| [f32::from_bits(words[0]) as u32, f32::from_bits(words[1]) as u32]);
 
     /// Over a grid 5 wide and 3 high every call is given the grid's size, not its own index, and
     /// the value at its own index.

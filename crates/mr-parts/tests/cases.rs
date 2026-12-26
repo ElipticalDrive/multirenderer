@@ -444,7 +444,7 @@ fn pick_ref_empty() -> Component {
 }
 
 /// The index item `v` lands on, of eight; its distance is the value.
-static EIGHT: mr_core::Shape = mr_core::Shape::new(|_| {
+const EIGHT: mr_core::Shape = mr_core::Shape::new("eight", |_| {
     [8, 1]
 });
 

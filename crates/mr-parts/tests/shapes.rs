@@ -793,7 +793,7 @@ fn areas() -> Component {
 
 /// `spread` whose first scatter is into a grid half as long: the others keep their own.
 fn spread_half() -> Component {
-    static HALF: mr_core::Shape = mr_core::Shape::new(|w| [w[0] * w[1] / 2, 1]);
+    const HALF: mr_core::Shape = mr_core::Shape::new("half", |w| [w[0] * w[1] / 2, 1]);
     let mut c = spread_cpu();
     c.functions[0].writes[0] = out(0, Out::Scatter(Combine::Unique, Extent { input: 2, shape: &HALF }));
     c

@@ -16,12 +16,12 @@ fn other_grid(plan: &Plan, a: (usize, usize), b: (usize, usize)) -> Option<Strin
     let why = match (grid(a)?, grid(b)) {
         (GridSize::Extent { input: i, shape: x }, Some(GridSize::Extent { input: j, shape: y })) => {
             let (s, t) = (plan.nodes[a.0].bound[i], plan.nodes[b.0].bound[j]);
-            if std::ptr::eq(x, y) && s == t && s.is_some() {
+            if x == y && s == t && s.is_some() {
                 return None;
             }
             ""
         }
-        (GridSize::Knobs(x), Some(GridSize::Knobs(y))) => match (a.0 == b.0, std::ptr::eq(x, y)) {
+        (GridSize::Knobs(x), Some(GridSize::Knobs(y))) => match (a.0 == b.0, x == y) {
             (true, true) => return None,
             (true, false) => "",
             (false, _) => ": each node's own knobs size its grid, and two nodes' knobs are apart",

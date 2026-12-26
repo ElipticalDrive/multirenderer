@@ -21,7 +21,7 @@ pub struct Node {
 }
 
 /// The grid of one index per block of 2 x 2 pixels.
-static BLOCKS: mr_core::Shape = mr_core::Shape::new(|words| {
+const BLOCKS: mr_core::Shape = mr_core::Shape::new("blocks", |words| {
     let v = View::of(words);
     [v.w.div_ceil(2), v.h.div_ceil(2)]
 });

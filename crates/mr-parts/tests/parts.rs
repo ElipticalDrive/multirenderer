@@ -210,9 +210,28 @@ fn component(inputs: Vec<Port>, outputs: Vec<Port>, f: FnDecl, new: impl Fn(&mr_
     }
 }
 
-// A function, not a constant: on Windows no constant can hold the address of another library's static.
-fn frame() -> mr_core::GridSize {
-    Extent { input: 0, shape: &planted::FRAME }
+const FRAME: mr_core::GridSize = Extent { input: 0, shape: &planted::FRAME };
+
+/// A constant of another crate than the library's, as a program's own component states its grid
+/// ([`FRAME`]), holds a shape of the library and states the grid the library's own functions run
+/// over: in one library and in one structure the two are one shape, though each crate reads the
+/// place it stands at by another path.
+#[test]
+fn a_constant_holds_a_library_s_shape_and_states_the_same_grid() {
+    let (own, theirs) = (over_frame("f", None, Out::One), planted::over_frame("f", &[], apis()));
+    assert_eq!((own.domain, theirs.domain), (Domain::Grid(FRAME), Domain::Grid(FRAME)));
+    assert_ne!(own.domain, Domain::Grid(Extent { input: 0, shape: &planted::FLAT }));
+    let of = |f: FnDecl| component(vec![list("size")], vec![list("out")], f, p::new_plain, p::PLAIN, PLAIN);
+    let mut lib = mr_parts::library();
+    lib.components_mut().push(("own", mr_core::component_maker(move || of(own.clone()))));
+    lib.components_mut().push(("theirs", mr_core::component_maker(move || of(theirs.clone()))));
+    let g = mr_testing::built(|s| {
+        s.node("own").named("a");
+        s.node("theirs").named("b");
+    });
+    let compiled = Program::refused(&g, &lib, Options::default()).into_iter().map(|e| e.to_string());
+    let refused: Vec<String> = mr_core::meta::refused(&lib).into_iter().chain(compiled).filter(|e| e.contains("two shapes")).collect();
+    assert!(refused.is_empty(), "{refused:?}");
 }
 
 /// A function over the frame (stated from input 0) reading input 1 as `how` (none: no input).
@@ -221,7 +240,7 @@ fn over_frame(name: &'static str, how: Option<Access>, out: Out) -> FnDecl {
         reads: how.map(|how| Read::Input { input: 1, how }).into_iter().collect(),
         writes: vec![Write::Output { port: 0, how: out }],
         apis: vec![apis().0, apis().1],
-        ..FnDecl::new(name, Domain::Grid(frame()))
+        ..FnDecl::new(name, Domain::Grid(FRAME))
     }
 }
 

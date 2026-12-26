@@ -26,7 +26,7 @@ pub struct Node {
 }
 
 /// The grid of one index per pair of pixels along x.
-static PAIRS: mr_core::Shape = mr_core::Shape::new(|words| {
+const PAIRS: mr_core::Shape = mr_core::Shape::new("pairs", |words| {
     let v = View::of(words);
     [v.w.div_ceil(2), v.h]
 });

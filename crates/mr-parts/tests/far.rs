@@ -412,10 +412,10 @@ fn asks_node() -> Component {
 }
 
 /// One row, as wide as the first of the numbers stating it.
-static ROW: mr_core::Shape = mr_core::Shape::new(|w| [w.first().copied().unwrap_or(0), 1]);
+const ROW: mr_core::Shape = mr_core::Shape::new("row", |w| [w.first().copied().unwrap_or(0), 1]);
 
 /// One row, as wide as the knob `width`.
-static WIDTH: mr_core::KnobShape = mr_core::KnobShape::new(|k| [k.get("width") as u32, 1]);
+const WIDTH: mr_core::KnobShape = mr_core::KnobShape::new("width", |k| [k.get("width") as u32, 1]);
 
 /// Sevens, as many as the grid it writes whole has places.
 struct Sevens;

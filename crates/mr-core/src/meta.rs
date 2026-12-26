@@ -302,7 +302,7 @@ pub(crate) fn checks(made: &Made, name: &str, t: &NodeType) -> (Vec<Vec<&'static
 /// one declaration, of a component, an edge's timing, a gate or the options
 /// ([`crate::model::declared_twice`]), one name for two of what is set at an input node of an edge
 /// type (a part or a feature requested, a knob, a field of its value), a function's facts that no
-/// compile takes.
+/// compile takes, two shapes of one name in two components ([`crate::Shape`]).
 pub fn refused(lib: &Library) -> Vec<String> {
     let made = lib.made();
     let types = &made.types;
@@ -321,6 +321,9 @@ pub fn refused(lib: &Library) -> Vec<String> {
     out.extend(types.iter().flat_map(|(n, t)| of_misfit(n, t)));
     out.extend(of_unstated(types));
     out.extend(made.parts.iter().filter_map(|p| misfit(&made, lib, p.name, &p.component).or_else(|| undecided(lib, &made, p.name, &p.component))));
+    let sizes = |p: &Part| p.component.functions.iter().flat_map(crate::FnDecl::extents).map(|e| (format!("component `{}`", p.name), e)).collect::<Vec<_>>();
+    // (Two in one component are refused with it.)
+    out.extend(crate::model::stated_twice(made.parts.iter().flat_map(sizes)).filter(|(of, _)| of[0] != of[1]).map(|(_, why)| why));
     out.extend(declared_misfit(lib));
     out.extend(made.edges.iter().filter_map(|p| named_twice(&edge_type(p), crate::input::settable(p))));
     out.extend(made.edges.iter().filter_map(|p| declared_twice(&ways_of(p), &crate::stream::knobs(p))));

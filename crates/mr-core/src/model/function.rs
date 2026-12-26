@@ -2,38 +2,107 @@
 #[cfg(doc)]
 use super::*;
 use super::Knobs;
+use std::{collections::HashMap, panic::Location};
 
-/// How a value's stored words give a grid's width and height: declared once, as a `static`, and
-/// the same shape is that one static. A static has one address; a function may have several (a
-/// copy in each part of the build using it), so two uses of one function need not compare equal.
-#[derive(Debug)]
-pub struct Shape(fn(&[u32]) -> [u32; 2]);
+/// The name a shape states, and where it stands in the source: what it is known by. Neither its
+/// function's address (each part of a build may hold a copy) nor its own (no constant can hold that
+/// of another library's static on Windows).
+#[derive(Clone, Copy, Debug)]
+struct Named {
+    name: &'static str,
+    at: &'static Location<'static>,
+}
 
-impl Shape {
-    /// The shape `of` the words gives.
-    pub const fn new(of: fn(&[u32]) -> [u32; 2]) -> Shape {
-        Shape(of)
-    }
-    /// The width and height `words` state.
-    pub fn of(&self, words: &[u32]) -> [u32; 2] {
-        (self.0)(words)
+impl PartialEq for Named {
+    fn eq(&self, other: &Named) -> bool {
+        self.name == other.name
     }
 }
 
-/// How a node's own knobs give a grid's width and height: declared once, as a `static`, and
-/// compared by its address, as a [`Shape`] is.
-#[derive(Debug)]
-pub struct KnobShape(fn(&Knobs) -> [u32; 2]);
+impl Named {
+    /// Whether both are one declaration. A crate reads the path of another's source whole, its own
+    /// from the workspace's root.
+    fn is(&self, other: &Named) -> bool {
+        let (a, b) = (self.at, other.at);
+        let one_file = a.file().ends_with(b.file()) || b.file().ends_with(a.file());
+        self.name == other.name && one_file && (a.line(), a.column()) == (b.line(), b.column())
+    }
+}
+
+/// How a value's stored words give a grid's width and height: declared once, as a constant, and the
+/// same shape is the same name. Two shapes of one name are refused where components are listed and
+/// where a structure holds both ([`stated_twice`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Shape {
+    named: Named,
+    of: fn(&[u32]) -> [u32; 2],
+}
+
+impl PartialEq for Shape {
+    fn eq(&self, other: &Shape) -> bool {
+        self.named == other.named
+    }
+}
+
+impl Shape {
+    /// The shape `name`, which `of` the words gives.
+    #[track_caller]
+    pub const fn new(name: &'static str, of: fn(&[u32]) -> [u32; 2]) -> Shape {
+        Shape { named: Named { name, at: Location::caller() }, of }
+    }
+    /// The width and height `words` state.
+    pub fn of(&self, words: &[u32]) -> [u32; 2] {
+        (self.of)(words)
+    }
+}
+
+/// How a node's own knobs give a grid's width and height: declared once, as a constant, and known
+/// by its name, as a [`Shape`] is.
+#[derive(Clone, Copy, Debug)]
+pub struct KnobShape {
+    named: Named,
+    of: fn(&Knobs) -> [u32; 2],
+}
+
+impl PartialEq for KnobShape {
+    fn eq(&self, other: &KnobShape) -> bool {
+        self.named == other.named
+    }
+}
 
 impl KnobShape {
-    /// The shape `of` the knobs gives.
-    pub const fn new(of: fn(&Knobs) -> [u32; 2]) -> KnobShape {
-        KnobShape(of)
+    /// The shape `name`, which `of` the knobs gives.
+    #[track_caller]
+    pub const fn new(name: &'static str, of: fn(&Knobs) -> [u32; 2]) -> KnobShape {
+        KnobShape { named: Named { name, at: Location::caller() }, of }
     }
     /// The width and height `knobs` state.
     pub fn of(&self, knobs: &Knobs) -> [u32; 2] {
-        (self.0)(knobs)
+        (self.of)(knobs)
     }
+}
+
+/// Of the grids of `sizes`, each with who states it, the first two whose shapes are two
+/// declarations of one name, which would pass as one: who states each, and why they are refused.
+pub(crate) fn stated_twice<W: std::fmt::Display>(sizes: impl IntoIterator<Item = (W, GridSize)>) -> Option<([W; 2], String)> {
+    let mut seen: HashMap<(bool, &str), (W, Named)> = HashMap::new();
+    for (who, size) in sizes {
+        let (of_knobs, named) = match size {
+            GridSize::Extent { shape, .. } => (false, shape.named),
+            GridSize::Knobs(shape) => (true, shape.named),
+        };
+        match seen.remove(&(of_knobs, named.name)) {
+            Some((first, known)) if !known.is(&named) => {
+                let why = format!(
+                    "two shapes are named `{}`, one at {}:{} ({first}), one at {}:{} ({who}), and a shape is known by its name: give one another",
+                    named.name, known.at.file(), known.at.line(), named.at.file(), named.at.line()
+                );
+                return Some(([first, who], why));
+            }
+            known => _ = seen.insert((of_knobs, named.name), known.unwrap_or((who, named))),
+        }
+    }
+    None
 }
 
 /// What a grid's width and height are stated from (its indices run row by row, `width *
@@ -79,8 +148,8 @@ impl GridSize {
 impl PartialEq for GridSize {
     fn eq(&self, other: &GridSize) -> bool {
         match (self, other) {
-            (GridSize::Extent { input: a, shape: x }, GridSize::Extent { input: b, shape: y }) => a == b && std::ptr::eq(*x, *y),
-            (GridSize::Knobs(x), GridSize::Knobs(y)) => std::ptr::eq(*x, *y),
+            (GridSize::Extent { input: a, shape: x }, GridSize::Extent { input: b, shape: y }) => a == b && x == y,
+            (GridSize::Knobs(x), GridSize::Knobs(y)) => x == y,
             (GridSize::Extent { .. }, GridSize::Knobs(_)) | (GridSize::Knobs(_), GridSize::Extent { .. }) => false,
         }
     }

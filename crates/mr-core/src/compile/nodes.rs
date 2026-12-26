@@ -286,6 +286,17 @@ pub(crate) fn plan_nodes(
             }
         }
     }
+    let sizes = structure.nodes.iter().zip(&planned).filter_map(|(n, p)| Some((n, p.as_ref()?))).flat_map(|(n, p)| {
+        p.decl.functions.iter().flat_map(crate::FnDecl::extents).map(|e| (format!("component `{}`", n.component), &n.id, e))
+    });
+    let mut ids = HashMap::new();
+    let named = sizes.map(|(of, id, e)| {
+        ids.entry(of.clone()).or_insert(id);
+        (of, e)
+    });
+    if let Some(([_, later], why)) = crate::model::stated_twice(named) {
+        errors.push(invalid(ids[&later], why));
+    }
     (planned, errors)
 }
 
@@ -509,6 +520,10 @@ pub(crate) fn check_declaration(c: &crate::Component, lib: &Library) -> Result<(
         return Err(format!("it declares a knob `{}`, which the system itself gives a node", k.name));
     }
     if let Some(why) = crate::lists::misfit(c).or_else(|| super::kept_data::misfit(c)) {
+        return Err(why);
+    }
+    let sizes = c.functions.iter().flat_map(|f| f.extents().map(move |e| (format!("in `{}`", f.name), e)));
+    if let Some((_, why)) = crate::model::stated_twice(sizes) {
         return Err(why);
     }
     for (p, port) in c.outputs.iter().enumerate() {

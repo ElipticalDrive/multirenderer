@@ -261,7 +261,7 @@ mod tests {
 
     #[test]
     fn a_planted_set_a_ray_can_meet_is_probed_by_the_shared_loop() {
-        static EIGHT: mr_core::Shape = mr_core::Shape::new(|_| [8, 8]);
+        const EIGHT: mr_core::Shape = mr_core::Shape::new("eight", |_| [8, 8]);
         let one = samples(&[Ball([0.5; 3])], 0..64, 1);
         assert_eq!(one.len(), 64);
         // Every ray aims at a point inside the box of the one ball; those its sphere meets

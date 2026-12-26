@@ -449,7 +449,7 @@ fn summed() -> Component {
 }
 
 /// A row of [`changing::MANY`].
-static ROW: KnobShape = KnobShape::new(|_| [changing::MANY as u32, 1]);
+const ROW: KnobShape = KnobShape::new("row", |_| [changing::MANY as u32, 1]);
 
 /// The same in text, over a row, its members read at the call's own index.
 fn summed_text(wrong: u32, code: &'static str) -> Component {

@@ -325,13 +325,59 @@ fn user(domain: Domain, how: Out, code: &'static str, port: &'static str) -> Com
     }
 }
 
+/// A shape is known by its name, so two of one name are refused with where each stands, in one
+/// component, in two of a library and in two nodes of a structure; one shape in all of them is not,
+/// nor are two of two names.
+#[test]
+fn two_shapes_of_one_name_are_refused_naming_both() {
+    const ROW: mr_core::Shape = mr_core::Shape::new("row", |w| [w[0], 1]);
+    const COLUMN: mr_core::Shape = mr_core::Shape::new("column", |w| [1, w[0]]);
+    const OTHER: mr_core::Shape = mr_core::Shape::new("row", |w| [1, w[0]]);
+    type Of = &'static mr_core::Shape;
+    let over = |shape: Of| Domain::Grid(mr_core::Extent { input: 0, shape });
+    let one = move |shape: Of| user(over(shape), Out::One, "m::{f}", "t::{at, collect}");
+    let lib = |parts: Vec<(&'static str, Component)>| {
+        let parts = parts.into_iter().map(|(name, c)| (name, mr_core::component_maker(move || c.clone()))).collect();
+        Library::new(parts, vec![("passing", passing)], fusing())
+    };
+    let named = |e: &str| e.contains("two shapes are named `row`") && e.matches("declarations.rs:").count() == 2;
+    let shapes = |lib: &Library| -> Vec<String> { meta::refused(lib).into_iter().filter(|e| e.contains("two shapes")).collect() };
+    let within = |then: Of| {
+        let mut c = stating(&[("is", "reference")]);
+        let how = Out::Whole(mr_core::Extent { input: 0, shape: then });
+        (c.functions[0].domain, c.functions[0].writes) = (over(&ROW), vec![Write::Output { port: 0, how }]);
+        shapes(&Library::new(vec![("number", mr_core::component_maker(move || c.clone()))], vec![("number", typed)], vec![]))
+    };
+    assert!(within(&ROW).is_empty() && within(&COLUMN).is_empty());
+    let e = within(&OTHER);
+    assert!(e.len() == 1 && named(&e[0]) && e[0].matches("(in `give`)").count() == 2, "{e:?}");
+    for (shape, refused) in [(&ROW, false), (&COLUMN, false), (&OTHER, true)] {
+        let lib = lib(vec![("a", one(&ROW)), ("b", one(shape))]);
+        let g = mr_core::structure::Structure::default();
+        g.node("a").named("x");
+        g.node("b").named("y");
+        let at = |e: &mr_core::Invalid| e.reason.contains("two shapes").then(|| (e.at.clone(), e.reason.clone()));
+        let compiled = mr_core::Program::refused(&g.built().unwrap(), &lib, Default::default());
+        let (listed, compiled) = (shapes(&lib), compiled.iter().filter_map(at).collect::<Vec<_>>());
+        if !refused {
+            assert!(listed.is_empty() && compiled.is_empty(), "{listed:?} {compiled:?}");
+            continue;
+        }
+        assert_eq!((listed.len(), compiled.len()), (1, 1), "{listed:?} {compiled:?}");
+        for e in [&listed[0], &compiled[0].1] {
+            assert!(named(e) && e.contains("(component `a`)") && e.contains("(component `b`)"), "{e}");
+        }
+        assert_eq!(compiled[0].0, "y");
+    }
+}
+
 /// What a build of a fusing API needs of a function's code and of its ports' types is refused
 /// where the declaration lacks it, naming the function and what is lacking: its element item
 /// under some choice of its code, an open function reading at its own index, a function not
 /// open writing open functions, an item of a port's type a use takes (`collect` here).
 #[test]
 fn a_function_whose_build_lacks_an_item_is_refused_naming_it() {
-    static ONE: mr_core::Shape = mr_core::Shape::new(|_| [1, 1]);
+    const ONE: mr_core::Shape = mr_core::Shape::new("one", |_| [1, 1]);
     let grid = Domain::Grid(mr_core::Extent { input: 0, shape: &ONE });
     let lib = |c: Component| {
         let c = Arc::new(c);
@@ -368,7 +414,7 @@ fn every_domain_built_is_refused_lacking_what_its_build_takes() {
         c
     };
     let items = Domain::Items { input: 0 };
-    static ONE: mr_core::Shape = mr_core::Shape::new(|_| [1, 1]);
+    const ONE: mr_core::Shape = mr_core::Shape::new("one", |_| [1, 1]);
     let mut whole = calling(Domain::Once, "t::{open, collect}");
     whole.functions[0].writes = vec![Write::Output { port: 0, how: Out::Whole(mr_core::Extent { input: 0, shape: &ONE }) }];
     let mut once = user(Domain::Once, Out::One, "m::{f}", "t::{at}");
