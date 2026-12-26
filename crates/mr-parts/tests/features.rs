@@ -1255,7 +1255,7 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
                 g.edges[2].timing = Timing::InRun { fuse: Some(true) };
                 show(g, "oshown", "op.out");
             }),
-            &[(Why::Unreachable, "cpu")],
+            &[(Why::unopened(), "cpu")],
         ),
         (
             wired(&[("pf", "wordless"), ("pb", "base"), ("pt", "tied_stored")], &[("pf.f", "pt.f"), ("pb.out", "pt.x")], |_| {}),
@@ -1350,7 +1350,7 @@ fn a_producers_fault_is_refused_beside_another() {
         (|f| { f.bound.fuse(); }, Why::Conflict, "v.value -> o.view", 2),
         // (Read, as a device nobody reads anything on is not opened: by an output, lacking the
         // support too.)
-        (|f| { f.s.output(based(f, "tied_nowhere").0.out("out")).named("d"); }, Why::Unreachable, "cpu", 3),
+        (|f| { f.s.output(based(f, "tied_nowhere").0.out("out")).named("d"); }, Why::unopened(), "cpu", 3),
         (|f| { based(f, "tied_stored"); }, Why::TypeMismatch, "u.f", 2),
         (|f| { let u = reading(f, "u", "tied"); u.read("x", u.out("out")); }, Why::Cycle, "u.tie", 2),
         (|f| { let u = looped(f); u.read("x", u.out("out")).iterated(); }, Why::TypeMismatch, "u.out -> u.x", 2),

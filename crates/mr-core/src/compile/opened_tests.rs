@@ -4,6 +4,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use super::*;
 use crate::structure::Structure;
 
+/// Why the planted device cannot be opened.
+const NO_DEVICE: &str = "planted: no such device";
+
 /// The planted device: whether it can be opened, and how often it was.
 #[derive(Clone, Default)]
 struct Far(Arc<(AtomicBool, AtomicUsize)>);
@@ -19,7 +22,7 @@ impl Far {
         let far = self.clone();
         let open = move |_: &str| -> Result<Box<dyn Backend>, String> {
             if !far.0.0.load(Ordering::SeqCst) {
-                return Err("planted: no such device".into());
+                return Err(NO_DEVICE.into());
             }
             far.0.1.fetch_add(1, Ordering::SeqCst);
             Ok(Box::new(NativeBackend))
@@ -52,7 +55,14 @@ fn beside(beside: Beside, read: bool) -> BuiltStructure {
     })
 }
 
-const REFUSED: &str = "far: cannot be opened for `far api`: planted: no such device; `there` runs on it";
+/// The refusal of `there`, read, in `far`'s library: of the device, naming the node.
+fn refusal(way: Beside, far: &Far) -> String {
+    let refused = Program::refused(&beside(way, true), &far.library(), narrowed_at_once());
+    assert_eq!(refused, [(Why::unopened(), "far")]);
+    let said = refused[0].to_string();
+    assert!(["`there`", NO_DEVICE].iter().all(|w| said.contains(w)), "{said}");
+    said
+}
 
 /// The ways `there` stands on the device unread: alone; read by a node nobody reads; so over
 /// asynchronous edges, `there` being a part of its own (its reader beside it, or a part too).
@@ -99,7 +109,7 @@ fn a_device_is_opened_only_for_what_is_read() {
         let mut p = compile(false).unwrap_or_else(|e| panic!("way {k}: {e:?}"));
         assert_eq!(given(&mut p, "here"), 1, "way {k}");
         let refused: Vec<String> = compile(true).err().expect("refused").iter().map(|e| e.to_string()).collect();
-        assert_eq!(refused, [REFUSED], "way {k}");
+        assert_eq!(refused, [refusal(way, &far)], "way {k}");
         assert!(Program::refused(&beside(way, false), &lib, narrowed_at_once()).is_empty(), "way {k}");
         far.0.0.store(true, Ordering::SeqCst);
         let mut p = compile(false).unwrap();
@@ -128,7 +138,7 @@ fn a_device_is_opened_when_an_output_on_it_is_asked_for() {
             if there {
                 assert_eq!((given(&mut p, "there"), far.opened()), ([1, 2, 2, 8][k], 1), "way {k}: {:?}", p.asking().refused);
             } else {
-                assert_eq!(p.asking().refused, [(None, REFUSED.to_string())], "way {k}");
+                assert_eq!(p.asking().refused, [(None, refusal(way, &far))], "way {k}");
             }
         }
     }

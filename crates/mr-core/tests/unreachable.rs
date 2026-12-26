@@ -6,13 +6,13 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// The places allowed, as (file, the line's text): a device that cannot be opened (any back
-/// end: `compile::not_opened`, called where a device is opened, refuses as a fault under
-/// `MR_REQUIRE_GPU=1`), a capability the device lacks (`wgsl`: hardware ray queries),
+/// end: `compile::not_opened`, called where a device is opened; its kind, `Why::unopened`, is
+/// a fault under `MR_REQUIRE_GPU=1`), a capability the device lacks (`wgsl`: hardware ray queries),
 /// the constructor itself and the list of every kind.
 const ALLOWED: &[(&str, &str)] = &[
     ("crates/mr-core/src/compile/failure.rs", "Invalid { why, at: at.to_string(), reason: reason.to_string() }"),
     ("crates/mr-core/src/compile/failure.rs", "Why::PartsNotGiven, Why::Unreachable, Why::NotBuilt, Why::Build, Why::Failed,"),
-    ("crates/mr-core/src/compile/failure.rs", "false => Invalid::new(Why::Unreachable, device, why),"),
+    ("crates/mr-core/src/compile/failure.rs", "if std::env::var(REQUIRE_GPU).is_ok_and(|v| v == \"1\") { Why::Failed } else { Why::Unreachable }"),
     ("crates/mr-core/src/compile/program.rs", "errors.push(super::not_opened(engines[e].device, engines[e].api, why, &names));"),
     ("crates/mr-parts/apis/wgsl/mod.rs", "return Err(Invalid::new(Why::Unreachable, plan.name(n, f), \"this device offers no hardware ray queries\"));"),
 ];
