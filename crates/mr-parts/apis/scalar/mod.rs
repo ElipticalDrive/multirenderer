@@ -1008,11 +1008,51 @@ fn compile(t: &Toolchain, text: &str, for_machine: bool, lib: &Path, key: u64) -
     }
     unchanged?;
     if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        let head: String = err.lines().take(30).collect::<Vec<_>>().join("\n");
-        return Err(format!("rustc failed on the build:\n{head}\n--- source ---\n{text}"));
+        let all = String::from_utf8_lossy(&out.stderr);
+        let mut wrong = match all.trim() {
+            "" => format!("it said nothing ({})", out.status),
+            _ => errors(&all),
+        };
+        if let Some((end, _)) = wrong.char_indices().nth(SAID) {
+            let whole = lib.with_extension("said");
+            let place = match std::fs::write(&whole, &out.stderr) {
+                Ok(()) => whole.display().to_string(),
+                Err(e) => format!("not kept, {}: {e}", whole.display()),
+            };
+            wrong.truncate(end);
+            wrong.push_str(&format!("\n… cut here, all of it: {place}"));
+        }
+        return Err(format!("rustc failed on the build: {wrong}\n--- source ---\n{text}"));
     }
     Ok(tmp)
+}
+
+/// How many characters of what a failed build says is wrong are told; where there are more, all
+/// that was said is kept beside the build's place, in a file ending in `said`.
+const SAID: usize = 6000;
+
+/// The errors in `said`, what `rustc` wrote: each with what stands under it, the linker's own words
+/// among them, but not the linker's command line; no warning, and not the count of them all. All of
+/// it where nothing in it is known as an error.
+fn errors(said: &str) -> String {
+    let (mut kept, mut within, mut command) = (vec![], false, false);
+    for line in said.lines() {
+        // What is under a message is indented, or begins with the number of a line of source.
+        let begins = |word: &str| line.strip_prefix(word).is_some_and(|l| l.starts_with([':', '[']));
+        if begins("error") || begins("warning") {
+            within = begins("error") && !line.starts_with("error: aborting due to");
+            command = line.starts_with("error: linking with ");
+        }
+        let note = line.trim_start().strip_prefix("= note:").map(str::trim_start);
+        // The first note under it is the command, its words quoted; the next may say it is cut.
+        let of_command = command && note.is_some_and(|n| n.contains("\" \"") || n.starts_with("some arguments are omitted"));
+        command &= of_command || note.is_none();
+        if within && !of_command {
+            kept.push(line);
+        }
+    }
+    let kept = kept.join("\n");
+    if kept.is_empty() { said.trim().into() } else { kept.trim_end().into() }
 }
 
 impl Backend for Scalar {

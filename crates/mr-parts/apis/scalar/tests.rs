@@ -63,6 +63,17 @@ fn held(port: &mr_core::Port, out: &mut Vec<mr_core::Port>) {
     }
 }
 
+/// The program at `script`, which stands in for the compiler: a shell script, `text`.
+#[cfg(unix)]
+fn stand_in(script: &std::path::Path, text: &str) -> &'static std::path::Path {
+    // Written by a process of its own: a file this one has open for writing, which another
+    // thread's child may hold on to, cannot be run.
+    let write = "printf %s \"$1\" > \"$2\" && chmod +x \"$2\"";
+    let wrote = std::process::Command::new("sh").args(["-c", write, "sh", text]).arg(script).status().unwrap();
+    assert!(wrote.success());
+    Box::leak(script.to_path_buf().into_boxed_path())
+}
+
 /// A library this process runs replaced on disk while the compiler runs, after it was found
 /// unchanged: what was compiled may be linked against the other, so it is refused as replaced and
 /// removed. A script stands in for the compiler, writing what it is asked for and, where it is told
@@ -79,13 +90,7 @@ fn a_library_replaced_while_the_compiler_runs_is_told() {
         std::fs::write(&parts, b"parts").unwrap();
         let replace = replaced.map_or(String::new(), |l| format!("cp '{0}' '{0}.new'; mv '{0}.new' '{0}'; ", l.display()));
         let text = format!("#!/bin/sh\n{replace}while [ \"$1\" != -o ]; do shift; done; echo built > \"$2\"; exit {}\n", u8::from(fails));
-        // Written by a process of its own: a file this one has open for writing, which another
-        // thread's child may hold on to, cannot be run.
-        let write = "printf %s \"$1\" > \"$2\" && chmod +x \"$2\"";
-        let wrote = std::process::Command::new("sh").args(["-c", write, "sh", &text]).arg(&script).status().unwrap();
-        assert!(wrote.success());
-        let rustc = Box::leak(script.clone().into_boxed_path());
-        let t = Toolchain { rustc, core: Running::of(&core), parts: Running::of(&parts), deps: vec![], key: 0 };
+        let t = Toolchain { rustc: stand_in(&script, &text), core: Running::of(&core), parts: Running::of(&parts), deps: vec![], key: 0 };
         let made = compile(&t, "", false, &lib, 1);
         match (replaced, made) {
             (None, made) => std::fs::remove_file(made.unwrap()).unwrap(),
@@ -98,5 +103,49 @@ fn a_library_replaced_while_the_compiler_runs_is_told() {
         left.sort();
         assert_eq!(left, ["compiler", "core", "parts"]);
     }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A build that failed says what the compiler and the linker said is wrong, from its first line on:
+/// no warning, not the linker's command line; and one that says more than is told is cut, naming the
+/// file that holds all of it. What says nothing known as an error is told as it stands. A script
+/// stands in for the compiler, saying what `rustc` does.
+#[cfg(unix)]
+#[test]
+fn a_failed_build_says_what_the_compiler_and_the_linker_said() {
+    use super::{Running, SAID, Toolchain, compile};
+    let dir = std::env::temp_dir().join(format!("mr_said_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let [core, script, words, lib] = ["core", "compiler", "words", "lib.built"].map(|n| dir.join(n));
+    std::fs::write(&core, b"core").unwrap();
+    let text = format!("#!/bin/sh\ncat '{}' >&2\nexit 1\n", words.display());
+    let rustc = stand_in(&script, &text);
+    let running = || Running::of(&core);
+    let t = Toolchain { rustc, core: running(), parts: running(), deps: vec![], key: 0 };
+    let told = |said: &str| {
+        std::fs::write(&words, said).unwrap();
+        let why = compile(&t, "the source", false, &lib, 1).expect_err("the compiler failed");
+        why.strip_suffix("\n--- source ---\nthe source").unwrap_or_else(|| panic!("{why}")).to_string()
+    };
+    let warning = "warning: unused variable: `x`\n --> a.rs:2:49\n  |\n2 | let x = 3;\n  |     ^ help: prefix it\n\n".repeat(20);
+    let end = "error: aborting due to 1 previous error; 20 warnings emitted\n\nFor more information about this error, try `rustc --explain E0308`.\n";
+    let undefined = "rust-lld: error: undefined symbol: nowhere\n          >>> referenced by c.0\n\n          collect2: error: ld returned 1 exit status";
+    let linking = "error: linking with `cc` failed: exit status: 1\n  |\n";
+    let command = "  = note:  \"cc\" \"-m64\" \"/tmp/symbols.o\"\n  = note: some arguments are omitted. use `--verbose` to show all linker arguments\n";
+    assert_eq!(
+        told(&format!("{warning}{linking}{command}  = note: {undefined}\n          \n\n{end}")),
+        format!("rustc failed on the build: {linking}  = note: {undefined}")
+    );
+    let mismatched = "error[E0308]: mismatched types\n --> b.rs:1:27\n  |\n1 | \"a\"\n  | ^^^ expected `u32`";
+    assert_eq!(told(&format!("{mismatched}\n\n{warning}{mismatched}\n\n{end}")), format!("rustc failed on the build: {mismatched}\n\n{mismatched}"));
+    assert_eq!(told("killed\n"), "rustc failed on the build: killed");
+    assert_eq!(told(""), "rustc failed on the build: it said nothing (exit status: 1)");
+    // More than is told.
+    let long = format!("{linking}{command}  = note: {}", "undefined symbol: é\n          ".repeat(1000));
+    let why = told(&long);
+    let (cut, place) = why.rsplit_once("\n… cut here, all of it: ").unwrap_or_else(|| panic!("{why}"));
+    assert_eq!(cut.strip_prefix("rustc failed on the build: ").unwrap().chars().count(), SAID);
+    assert!(cut.contains("undefined symbol: é"), "{cut}");
+    assert_eq!(std::fs::read_to_string(place).unwrap(), long);
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -8,7 +8,8 @@ wanted marked); `against the rate wanted` (the judgements per circumstance: spee
 interval); `counts` (device waits, functions run and batches run in the last frame, bytes passed
 on and pieces dropped by gates); `asynchronous values` (arrived and replaced); `devices`; `placement` (each node's
 component, unit and what it runs in); `builds` (function, API, when, seconds, size, how;
-failures and those under way); `swap checks`; `inputs of different data` (each node two of whose
+failures, each by the first error of the compiler or the linker and on hover all they said is wrong,
+and those under way); `swap checks`; `inputs of different data` (each node two of whose
 inputs are expected to be of the same data and not known to be, what each is of and where they
 part; where there are any);
 `joining parts` (of the program's groups, where there are any); `features` (per output: supported, left out,
