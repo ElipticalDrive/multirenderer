@@ -14,7 +14,7 @@ use crate::random;
 use crate::edges::{
     voxel_volume::{
         self, VoxelVolume,
-        kept::{self, Extent, Layout, Update},
+        kept::{self, Cuboid, Extent, Layout, Update},
     },
     the_world::geometry,
 };
@@ -148,7 +148,7 @@ impl Cells {
 
     /// The cells a table holds, with their bounds, in a table of room for `more` cells besides.
     fn of_table(state: &[u32], words: &[u32], more: usize) -> Cells {
-        let map: HashMap<_, _> = held(state, words).into_iter().collect();
+        let map: HashMap<_, _> = held(state, words).collect();
         let extent = Extent::of(map.keys().copied());
         let (min, max) = extent.span();
         let mut c = Cells { map, min, max, extent, ..Cells::default() };
@@ -165,7 +165,7 @@ impl Cells {
 const WGSL: &str = concat!(
     "
 @group(0) @binding($bind.0) var<storage, read_write> $self.head: array<atomic<i32>, 8>;
-@group(0) @binding($bind.1) var<storage, read_write> $self.state: array<atomic<u32>>;
+@group(0) @binding($bind.1) var<storage, read_write> $self.slots: array<atomic<u32>>;
 @group(0) @binding($bind.2) var<storage, read_write> $self.cells: array<i32>;
 ",
     crate::random::cell_hash_wgsl!(),
@@ -188,7 +188,7 @@ fn $self.update(i: u32, count: u32, screen: vec2<u32>, ch: Change) {
     // At most half the slots are claimed, so a free one comes within `room` probes; a weak
     // exchange failing spuriously retries the same slot, within the bound too.
     for (var probe = 0u; probe < 2u * room; probe++) {
-        let st = atomicLoad(&$self.state[s]);
+        let st = atomicLoad(&$self.slots[s]);
         if (st == 2u && $self.holds(s, cell)) {
             $self.cells[4u * s + 3u] = i32(ch.material);
             if (ch.material != 0u) { $self.include(cell); }
@@ -204,13 +204,13 @@ fn $self.update(i: u32, count: u32, screen: vec2<u32>, ch: Change) {
                 }
                 counted = true;
             }
-            let r = atomicCompareExchangeWeak(&$self.state[s], 0u, 1u);
+            let r = atomicCompareExchangeWeak(&$self.slots[s], 0u, 1u);
             if (r.exchanged) {
                 $self.cells[4u * s] = cell.x;
                 $self.cells[4u * s + 1u] = cell.y;
                 $self.cells[4u * s + 2u] = cell.z;
                 $self.cells[4u * s + 3u] = i32(ch.material);
-                atomicStore(&$self.state[s], 2u);
+                atomicStore(&$self.slots[s], 2u);
                 $self.include(cell);
                 return;
             }
@@ -232,7 +232,7 @@ fn $self.volume.material(cell: vec3<i32>) -> u32 {
     let room = $len.1;
     var s = $self.cell_hash(cell) & (room - 1u);
     for (var probe = 0u; probe < room; probe++) {
-        let st = atomicLoad(&$self.state[s]);
+        let st = atomicLoad(&$self.slots[s]);
         if (st == 0u) { return 0u; }
         if (st == 2u && $self.holds(s, cell)) { return u32($self.cells[4u * s + 3u]); }
         s = (s + 1u) & (room - 1u);
@@ -291,8 +291,8 @@ impl Layout for Cells {
     fn grow_reads() -> Vec<usize> {
         vec![0]
     }
-    fn held(&self) -> Vec<([i32; 3], u16)> {
-        held(&self.state, &self.slots)
+    fn held(&self, asked: Cuboid) -> Vec<([i32; 3], u16)> {
+        kept::listed(self, asked, self.map.len(), held(&self.state, &self.slots))
     }
     const TAKES_WORDS: bool = true;
     fn of_words(words: Vec<Vec<u32>>) -> Cells {
@@ -301,11 +301,10 @@ impl Layout for Cells {
 }
 
 /// The non-empty cells a table holds, from its slot states and slots.
-fn held(state: &[u32], words: &[u32]) -> Vec<([i32; 3], u16)> {
+fn held(state: &[u32], words: &[u32]) -> impl Iterator<Item = ([i32; 3], u16)> {
     (0..state.len())
         .filter(|&s| state[s] == 2 && words[4 * s + 3] != 0)
         .map(|s| ([0, 1, 2].map(|a| words[4 * s + a] as i32), words[4 * s + 3] as u16))
-        .collect()
 }
 
 pub type Is<'s> = crate::nodes::changes_volume::ChangesVolume<'s>;

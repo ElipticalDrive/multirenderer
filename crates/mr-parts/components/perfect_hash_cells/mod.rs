@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use crate::edges::{
     voxel_volume::{
         self, VoxelVolume,
-        kept::{self, Extent, Layout, Update},
+        kept::{self, Cuboid, Extent, Layout, Update},
     },
     the_world::geometry,
 };
@@ -249,8 +249,8 @@ fn $self.volume.material(cell: vec3<i32>) -> u32 {
 impl Layout for Cells {
     type By = geometry::Value;
     /// Its tables' cells.
-    fn held(&self) -> Vec<([i32; 3], u16)> {
-        self.slots.iter().filter(|s| s.1 != 0).copied().collect()
+    fn held(&self, asked: Cuboid) -> Vec<([i32; 3], u16)> {
+        kept::listed(self, asked, self.cells.len(), self.slots.iter().filter(|s| s.1 != 0).copied())
     }
     fn apply(&mut self, cell: [i32; 3], material: u16) {
         geometry::Cells::set(&mut self.cells, cell, material);

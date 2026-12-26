@@ -96,6 +96,50 @@ impl Mark {
     pub const ALL: [Mark; 7] = [Mark::Wanted, Mark::Held, Mark::Seen, Mark::Given, Mark::NotNow, Mark::CannotEver, Mark::LetGo];
 }
 
+/// A box of cells: its lowest, and the cell past its highest on each axis.
+pub type Cuboid = ([i32; 3], [i32; 3]);
+
+/// The box a node giving the cells of one is asked for by `asked`, its input: that of the first
+/// entry; everything where nothing is bound there; none where no box is named.
+pub fn asked(asked: Option<&Value>) -> Option<Cuboid> {
+    let Some(asked) = asked else { return Some(([i32::MIN; 3], [i32::MAX; 3])) };
+    asked.state()?.entries.first().map(|e| (e.lo, e.hi))
+}
+
+/// [`asked`] in WGSL, of the input `asked` of the node whose code it joins: whether a box is asked
+/// for, its lowest cell and the cell past its highest; and [`answered`], as the node's function
+/// `state`, written to its output of that name.
+pub(crate) const ASKED_WGSL: &str = "
+fn $self.asks() -> bool { return !$bound.asked || $count.asked >= 17u; }
+fn $self.asked_cell(k: u32, open: i32) -> vec3<i32> {
+    if (!$bound.asked) { return vec3<i32>(open); }
+    return bitcast<vec3<i32>>(vec3<u32>($any.asked(k), $any.asked(k + 1u), $any.asked(k + 2u)));
+}
+fn $self.asked_lo() -> vec3<i32> { return $self.asked_cell(7u, -2147483647 - 1); }
+fn $self.asked_hi() -> vec3<i32> { return $self.asked_cell(10u, 2147483647); }
+fn $self.state() {
+    let named = $bound.asked && $count.asked >= 17u;
+    for (var k = 0u; k < 7u; k++) {
+        if (k < 2u) { $emit.state($any.asked(k)); } else { $emit.state(0u); }
+    }
+    if (!named) { return; }
+    for (var k = 7u; k < 15u; k++) { $emit.state($any.asked(k)); }
+    $emit.state(2u);
+    $emit.state($any.asked(1u));
+}
+";
+const _: () = assert!(HEAD == 7 && ENTRY == 10 && Mark::Held as u32 == 2, "as the WGSL has them");
+
+/// What a node says of the cells it gives for `asked`: that it holds the box asked for, as of the
+/// value of the edge the asker had taken in. The two are of one run, so of one value of the edge
+/// ([`Port::asynchronous`] is not stated of such an input); over a late edge the asker's is an
+/// older one, whose changes are in what is given too. Nothing asked: a state of no box.
+pub fn answered(asking: Option<&Value>) -> Value {
+    let state = asking.and_then(Value::state).unwrap_or_default();
+    let held = state.entries.first().map(|e| Entry { mark: Mark::Held, as_of: state.as_of, ..*e });
+    State { hints: Hints::default(), entries: held.into_iter().collect(), ..state }.value()
+}
+
 /// The words of the head, and of an entry.
 const HEAD: usize = 7;
 const ENTRY: usize = 10;
@@ -137,9 +181,10 @@ pub fn port(name: &'static str) -> Port {
     let down = |words: &[u32], _: Option<mr_core::Value>, _: PartBits| Box::new(Value(words.into())) as mr_core::Value;
     Port::of::<Value>(name)
         .category(Category::new("world state", "What one side of a world's edge wants, holds or cannot give, box by box."))
-        .stored(Stored { fields: FIELDS, ..Stored::new(1, up, down) })
+        .stored(Stored { fields: FIELDS, shared: Some("u32"), ..Stored::new(1, up, down) })
         .changes(newest)
         .together(together)
+        .generators(&["picked_states"])
 }
 
 /// States of one maker as one: the one of the greatest serial, of equal ones the last. A value
@@ -245,6 +290,22 @@ mod tests {
         let mut into = vec![];
         together(&[&a.value().0, &[]], &mut into);
         assert_eq!(into, Vec::<u32>::new());
+    }
+
+    /// A node is asked for the box of the first entry, for everything where nothing is bound and
+    /// for none by a state naming none; what it answers names that box alone, held as of what the
+    /// asker had taken in.
+    #[test]
+    fn the_first_box_is_the_one_asked_for() {
+        let state = wanting(9, 4);
+        assert_eq!(asked(Some(&state.value())), Some(([4, -7, 0], [7, 4, 1])));
+        assert_eq!(asked(None), Some(([i32::MIN; 3], [i32::MAX; 3])));
+        let none = State { entries: vec![], ..state.clone() }.value();
+        assert_eq!((asked(Some(&none)), asked(Some(&Value::default()))), (None, None));
+        let held = Entry { mark: Mark::Held, as_of: 4, ..state.entries[0] };
+        let said = State { serial: 9, as_of: 4, hints: Hints::default(), entries: vec![held] };
+        assert_eq!(answered(Some(&state.value())).state(), Some(said));
+        assert_eq!(answered(None).state(), Some(State::default()));
     }
 
     /// A state is the same read back from what crosses, every mark and every sign of a coordinate;

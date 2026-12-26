@@ -1,12 +1,13 @@
-//! What a storage gives out saves the world it keeps: every storage's, written as a stream, read
-//! back and loaded into others, is that world; a planted one that drops a cell is caught.
+//! What a storage gives out saves the world it keeps: of any box asked for, its cells; and of all
+//! of it, every storage's, given in pieces, each written as a stream, read back and loaded into
+//! others, is that world; a planted one that drops a cell is caught.
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 
 use mr_core::{Access, BuiltStructure, Category, Component, Domain, DynNode, FnDecl, Io, Library, Options, Out, Port, Program, Read, Stored, Structure, Write};
 
-use crate::edges::the_world::{self, geometry, world_state};
+use crate::edges::the_world::{self, geometry, world_state::{self, Entry, Mark, State}};
 use crate::edges::voxel_volume::{self, VoxelVolume, kept};
 
 /// Materials, one a cell asked: a type of this test's own.
@@ -98,25 +99,124 @@ fn giving(lib: &Library, name: &str, port: Port) -> &'static str {
     c.outputs.iter().find(|o| o.typed() == port.typed()).unwrap().name
 }
 
-/// Storage `name` keeping the world `world`, its volume asked at every cell; and, where `saved`,
-/// what it holds taken out as a stream.
-fn keeping(lib: &Library, name: &str, saved: bool) -> Program {
-    let s = Structure::default();
-    let storage = s.node(name).named("storage");
-    storage.read("changes", s.input("world"));
-    let asks = s.node("planted_asks").named("asks");
-    asks.read("volume", storage.out(giving(lib, name, voxel_volume::port(""))));
-    s.output(asks.out("materials")).named("materials");
-    if saved {
-        let write = s.node("write").named("write").knob("way", "runs");
-        write.read("value", storage.out(giving(lib, name, geometry::port(""))));
-        s.output(write.out("stream")).named("saved");
-    }
-    compiled(&s.built_in(lib).unwrap(), lib)
+/// The component giving what a storage holds in pieces, by the edge types of its ports alone: it
+/// takes and gives a world's changes, and says what it asks for and what it gave.
+fn pieces(lib: &Library) -> &'static str {
+    let (world, state) = (geometry::port("").typed(), world_state::port("").typed());
+    let of = |ports: &[Port], ty| ports.iter().filter(|p| p.typed() == ty).count();
+    let found = |c: Component| of(&c.inputs, world) == 2 && of(&c.outputs, world) == 1 && of(&c.outputs, state) == 2;
+    lib.components().iter().find(|(_, c)| found(c())).expect("a component giving pieces").0
 }
 
-/// What each of `storages`, made anew, says at every cell once the stream `saved` is loaded into it.
-fn loaded(lib: &Library, storages: &[&'static str], saved: Vec<u32>) -> Vec<Vec<u32>> {
+/// How a storage is asked for what it holds.
+#[derive(Clone, Copy, PartialEq)]
+enum Saved {
+    Not,
+    /// All of it, in pieces of so many cells a side, each given as it is (`pieces`) and as a stream.
+    InPieces(f64),
+    /// The box the input `asked` names.
+    Box,
+}
+
+/// Storage `name` on the unit of the device `on`, keeping the world `world`: what it holds given as
+/// `saved` says (`held` or `pieces`, and `state` or `given`, what that is), and, where `shown`, its
+/// volume asked at every cell; or `None` where no such device opens.
+fn keeping(lib: &Library, name: &str, on: &str, shown: bool, saved: Saved) -> Option<Program> {
+    let s = Structure::default();
+    let storage = s.node(name).named("storage").within(s.unit(&[on]).named("there"));
+    let world = s.input("world");
+    storage.read("changes", world);
+    if shown {
+        let asks = s.node("planted_asks").named("asks");
+        asks.read("volume", storage.out(giving(lib, name, voxel_volume::port(""))));
+        s.output(asks.out("materials")).named("materials");
+    }
+    let (held, state) = (giving(lib, name, geometry::port("")), giving(lib, name, world_state::port("")));
+    match saved {
+        Saved::Not => {}
+        Saved::Box => {
+            storage.read("asked", s.input("world state").named("asked"));
+            s.output(storage.out(held)).named("held");
+            s.output(storage.out(state)).named("state");
+        }
+        Saved::InPieces(side) => {
+            let walk = s.node(pieces(lib)).named("walk").knob("piece", side);
+            walk.read("changes", world);
+            let held = s.group(&the_world::port("").category_name()).named("kept").member("geometry", storage.out(held));
+            walk.read("held", held);
+            walk.read("state", storage.out(state));
+            storage.read("asked", walk.out("asks"));
+            let write = s.node("write").named("write").knob("way", "runs");
+            write.read("value", walk.out("piece"));
+            s.output(walk.out("piece")).named("pieces");
+            s.output(walk.out("given")).named("given");
+            s.output(write.out("stream")).named("saved");
+        }
+    }
+    let g = s.built_in(lib).unwrap_or_else(|e| panic!("{name}: {e}"));
+    match Program::compile_with(&g, lib, Options::default()) {
+        Err(e) if e.iter().any(|e| e.why == mr_core::Why::unopened()) => None,
+        p => Some(p.unwrap_or_else(|e| panic!("{e:?}\n{g}"))),
+    }
+}
+
+/// `words` as a state.
+fn stated(words: &[u32]) -> State {
+    let down = world_state::port("").stored.unwrap().download;
+    down(words, None, 0).downcast_ref::<world_state::Value>().unwrap().state().expect("a state")
+}
+
+fn set(p: &mut Program, name: &str, words: Vec<u32>) {
+    let element = p.input_element(name).unwrap().clone();
+    p.set_input(name, &element, words).unwrap();
+}
+
+/// What `p` gives in its next run, by the names of its outputs.
+fn next(p: &mut Program) -> BTreeMap<String, Vec<u32>> {
+    p.next_stored().unwrap_or_else(|e| panic!("{e}")).into_iter().map(|o| (o.0.to_string(), o.1.to_vec())).collect()
+}
+
+/// Runs `p`, given the changes `changes`, until all its storage holds is given, each run's outputs
+/// handed to `each`.
+fn saved(p: &mut Program, changes: Vec<u32>, mut each: impl FnMut(BTreeMap<String, Vec<u32>>)) {
+    set(p, "world.geometry", changes);
+    for _ in 0..100_000 {
+        let given = next(p);
+        let entries = stated(&given["given"]).entries;
+        each(given);
+        if matches!(&entries[..], [Entry { lo: [i32::MIN, ..], .. }]) {
+            return;
+        }
+    }
+    panic!("it never comes to an end");
+}
+
+/// Runs `p` until the program of the outputs asked for has taken over from the one before, for the
+/// `times`th time.
+fn taken_over(p: &mut Program, times: usize) {
+    for _ in 0..10_000_000 {
+        if p.asking().switches >= times {
+            return;
+        }
+        next(p);
+    }
+    panic!("never taken over");
+}
+
+/// The changes `words` taken into `world`.
+fn take(world: &mut World, words: &[u32]) {
+    for &[x, y, z, material] in words.as_chunks::<4>().0 {
+        let cell = [x, y, z].map(|v| v as i32);
+        match material {
+            0 => world.remove(&cell),
+            _ => world.insert(cell, material),
+        };
+    }
+}
+
+/// `storages`, made anew, taking in the streams given at the input `file`, one a run, their volumes
+/// asked at every cell.
+fn loading(lib: &Library, storages: &[&'static str]) -> Program {
     let s = Structure::default();
     let read = s.node("read").named("read").of("world changes").knob("way", "runs");
     read.read("stream", s.input("raw stream").named("file"));
@@ -127,24 +227,26 @@ fn loaded(lib: &Library, storages: &[&'static str], saved: Vec<u32>) -> Vec<Vec<
         asks.read("volume", storage.out(giving(lib, name, voxel_volume::port(""))));
         s.output(asks.out("materials")).named(&format!("materials{k}"));
     }
-    let mut p = compiled(&s.built_in(lib).unwrap(), lib);
-    let element = p.input_element("file").unwrap().clone();
-    p.set_input("file", &element, saved).unwrap();
-    p.next_stored().unwrap_or_else(|e| panic!("{storages:?}: {e}")).into_iter().map(|o| o.1.to_vec()).collect()
+    compiled(&s.built_in(lib).unwrap(), lib)
 }
 
-/// Where a world kept by storage `name`, saved after each of its edits and loaded into its
-/// reference and into the storage `next`, is another than the one the storage says it keeps.
+/// Where a world kept by storage `name`, saved in pieces of 8 cells a side after each of its edits
+/// and loaded into its reference and into the storage `next`, is another than the one the storage
+/// says it keeps: what is saved after an edit is what changed of the pieces before, and the new.
 fn lost(lib: &Library, (name, reference): (&'static str, &'static str), next: &'static str) -> Vec<String> {
-    let mut p = keeping(lib, name, true);
+    let mut p = keeping(lib, name, "cpu", true, Saved::InPieces(8.0)).expect("the CPU opens");
+    let into = [reference, next];
+    let mut others = loading(lib, &into);
     let (mut before, mut wrong) = (World::new(), vec![]);
-    let element = p.input_element("world.geometry").unwrap().clone();
     for (k, world) in worlds().into_iter().enumerate() {
-        p.set_input("world.geometry", &element, between(&before, &world)).unwrap();
-        let mut given = p.next_stored().unwrap_or_else(|e| panic!("{name}: {e}")).into_iter();
-        let (kept, saved) = (given.next().unwrap().1.to_vec(), given.next().unwrap().1.to_vec());
+        let (mut kept, mut loaded) = (vec![], BTreeMap::new());
+        saved(&mut p, between(&before, &world), |mut given| {
+            kept = given.remove("materials").unwrap();
+            set(&mut others, "file", given.remove("saved").unwrap());
+            loaded = self::next(&mut others);
+        });
         assert_eq!(kept.iter().filter(|m| **m != 0).count(), world.len(), "{name}: the box asked holds the world");
-        for (into, words) in [reference, next].iter().zip(loaded(lib, &[reference, next], saved)) {
+        for (into, words) in into.iter().zip(loaded.values()) {
             let cells = words.iter().zip(&kept).filter(|(a, b)| a != b).count();
             if cells > 0 {
                 wrong.push(format!("{name}, world {k}, saved and loaded into {into}: {cells} cells differ"));
@@ -155,9 +257,89 @@ fn lost(lib: &Library, (name, reference): (&'static str, &'static str), next: &'
     wrong
 }
 
-/// Every storage of the library gives out what it holds: saved, streamed, read back and loaded into
-/// the reference and into the storage listed after it, the world is the one it keeps at every cell,
-/// after edits too.
+/// The devices a component's code runs on, of the processor and the first GPU.
+fn devices(lib: &Library, name: &str) -> &'static [&'static str] {
+    let native = lib.native_apis();
+    // Where its state is: the update's code, the first function's.
+    let there = lib.component(name).unwrap().functions[0].apis.iter().any(|a| !native.contains(a));
+    if there { &["cpu", "gpu"] } else { &["cpu"] }
+}
+
+/// Every storage gives of a box asked for just the cells it holds there, whatever the box's sides
+/// and place, after edits too, wherever its state is; and says which box that is, as of the value
+/// of the edge the asker names; asked for none, nothing.
+#[test]
+fn a_box_of_odd_sides_is_given_cell_for_cell() {
+    let lib = asking();
+    let boxes = [([-3, -9, -1], [4, -2, 10]), ([-13, 0, -7], [12, 1, 8]), ([-1, 5, -9], [30, 40, 0]), ([-9; 3], [-9, 5, 5])];
+    let mut asked_there = 0;
+    for (name, _) in saving(&lib) {
+        for on in devices(&lib, name) {
+            let Some(mut p) = keeping(&lib, name, on, false, Saved::Box) else { continue };
+            asked_there += usize::from(*on != "cpu");
+            let mut before = World::new();
+            for (k, world) in worlds().into_iter().enumerate() {
+                let entries = boxes.get(k).map(|&(lo, hi)| Entry { lo, hi, info: 0, priority: 0.0, mark: Mark::Wanted, as_of: 0 });
+                let asked = State { serial: k as u32 + 7, as_of: k as u32 + 1, entries: entries.into_iter().collect(), ..State::default() };
+                let up = world_state::port("").stored.unwrap().upload;
+                set(&mut p, "world.geometry", between(&before, &world));
+                set(&mut p, "asked", up(&(Box::new(asked.value()) as mr_core::Value)));
+                let given = next(&mut p);
+                let inside = |c: &[i32; 3]| entries.is_some_and(|e| (0..3).all(|a| (e.lo[a]..e.hi[a]).contains(&c[a])));
+                let expected: World = world.iter().filter(|(c, _)| inside(c)).map(|(c, m)| (*c, *m)).collect();
+                let mut held = World::new();
+                take(&mut held, &given["held"]);
+                assert!(held == expected && given["held"].len() == 4 * held.len(), "{name} on {on}, world {k}");
+                let held = entries.map(|e| Entry { mark: Mark::Held, as_of: asked.as_of, ..e });
+                assert_eq!(stated(&given["state"]), State { entries: held.into_iter().collect(), ..asked }, "{name} on {on}, world {k}");
+                before = world;
+            }
+        }
+    }
+    eprintln!("{asked_there} storages asked on a GPU");
+}
+
+/// A world of `side` cells a side: a hill's surface, one cell thick, and a post at each corner.
+fn wide(side: i32) -> World {
+    let height = |x: i32, z: i32| (x * z / side + (x - side / 2).abs()) / 3;
+    let hill = (0..side * side).map(|k| (k % side, k / side)).map(|(x, z)| ([x, height(x, z), z], 1 + (x ^ z) as u32 % 7));
+    let posts = [[0, 0], [side - 1, 0], [0, side - 1], [side - 1, side - 1]];
+    hill.chain(posts.into_iter().flat_map(|[x, z]| (0..side).map(move |y| ([x, y, z], 9)))).collect()
+}
+
+/// A world of 256 cells a side is saved, piece by piece, from every storage whose state is on a GPU,
+/// no call over the limit it has: the pieces joined are the world, one edited while they are given,
+/// in pieces given and to come.
+#[test]
+fn a_world_256_a_side_is_saved_from_a_gpu_within_the_limit() {
+    let lib = asking();
+    let world = wide(256);
+    for (name, _) in saving(&lib).into_iter().filter(|s| devices(&lib, s.0).len() > 1) {
+        let Some(mut p) = keeping(&lib, name, "gpu", false, Saved::InPieces(32.0)) else { return };
+        let (mut kept, mut runs) = (World::new(), 0);
+        set(&mut p, "world.geometry", between(&World::new(), &world));
+        for _ in 0..3 {
+            take(&mut kept, &next(&mut p)["pieces"]);
+        }
+        // Of the first piece's cells and of the last's some cleared, some made another, and new ones.
+        let mut edited = world.clone();
+        for z in [0, 1, 254, 255] {
+            edited.retain(|c, _| c[2] != z || c[0] % 3 != 0);
+            edited.iter_mut().filter(|(c, _)| c[2] == z && c[0] % 3 == 1).for_each(|(_, m)| *m = 11);
+            edited.extend((0..9).map(|x| ([x, 200, z], 12)));
+        }
+        saved(&mut p, between(&world, &edited), |given| {
+            take(&mut kept, &given["pieces"]);
+            runs += 1;
+        });
+        assert!(kept == edited, "{name}: {} cells saved of {}", kept.len(), edited.len());
+        eprintln!("{name}: {runs} runs");
+    }
+}
+
+/// Every storage of the library gives out what it holds: saved in pieces, streamed, read back and
+/// loaded into the reference and into the storage listed after it, the world is the one it keeps at
+/// every cell, after edits too.
 #[test]
 fn a_world_any_storage_saves_is_that_world_loaded_into_another() {
     let lib = asking();
@@ -195,8 +377,8 @@ impl<const DROPS: bool> kept::Layout for Planted<DROPS> {
             self.0.insert(cell, material.into());
         }
     }
-    fn held(&self) -> Vec<([i32; 3], u16)> {
-        kept::held(self).into_iter().skip(DROPS.into()).collect()
+    fn held(&self, asked: world_state::Cuboid) -> Vec<([i32; 3], u16)> {
+        kept::held(self, asked).into_iter().skip(DROPS.into()).collect()
     }
     fn words(&self) -> Vec<Vec<u32>> {
         vec![]
@@ -238,21 +420,59 @@ fn a_storage_dropping_a_cell_when_saving_is_caught_by_its_name() {
     assert_eq!(judged(&planting::<false>()), (vec![], vec![]));
 }
 
-/// What a storage holds, asked for by nothing, is not made.
+/// What a storage holds, asked for by nothing, is not made: neither the storage's part of it nor
+/// that of the node holding the place runs, and nothing more is sent to a device.
 #[test]
 fn a_world_no_one_saves_costs_nothing() {
     let lib = asking();
     for (name, _) in saving(&lib) {
-        let ran = |saved: bool| {
-            let mut p = keeping(&lib, name, saved);
-            let element = p.input_element("world.geometry").unwrap().clone();
-            p.set_input("world.geometry", &element, between(&World::new(), &worlds()[0])).unwrap();
-            p.next_stored().unwrap_or_else(|e| panic!("{name}: {e}"));
-            p.ran().into_iter().filter(|f| f.starts_with("storage.")).collect::<Vec<_>>()
-        };
-        let (mut with, without) = (ran(true), ran(false));
-        with.retain(|f| f != "storage.held");
-        assert_eq!(with, without, "{name}");
-        assert_eq!(ran(true).len(), without.len() + 1, "{name}");
+        for on in devices(&lib, name) {
+            let ran = |saved: Saved, outputs: Option<&[&str]>| {
+                let mut p = keeping(&lib, name, on, true, saved)?;
+                if outputs.is_some() {
+                    p.want_outputs(outputs).unwrap();
+                    // What makes the others is left out once the program without them takes over.
+                    taken_over(&mut p, 1);
+                }
+                p.finish_builds();
+                let (mut before, mut ran) = (World::new(), vec![]);
+                for world in worlds() {
+                    set(&mut p, "world.geometry", between(&before, &world));
+                    next(&mut p);
+                    ran.push((p.ran(), p.uploaded()));
+                    before = world;
+                }
+                // The first run sends a device what the storage starts with, if none did before.
+                ran.remove(0);
+                Some(ran)
+            };
+            let Some(without) = ran(Saved::Not, None) else { continue };
+            let unread = ran(Saved::InPieces(8.0), Some(&["materials"])).unwrap();
+            assert_eq!(unread, without, "{name} on {on}");
+            let read = ran(Saved::InPieces(8.0), None).unwrap();
+            assert!(["storage.held", "storage.state", "walk.ask"].iter().all(|f| read[0].0.iter().any(|r| r == f)), "{name}: {read:?}");
+        }
     }
+}
+
+/// A world saved only once it is asked for, after edits, is all of the world then kept: the node
+/// holding the place, made of nothing before, is given the world whole as any state that starts over.
+#[test]
+fn a_world_asked_for_later_is_saved_whole() {
+    let lib = asking();
+    let storage = saving(&lib)[0].0;
+    let mut p = keeping(&lib, storage, "cpu", true, Saved::InPieces(8.0)).expect("the CPU opens");
+    p.want_outputs(Some(&["materials"])).unwrap();
+    taken_over(&mut p, 1);
+    let [first, edited, ..] = &worlds()[..] else { unreachable!() };
+    for (from, to) in [(&World::new(), first), (first, edited)] {
+        set(&mut p, "world.geometry", between(from, to));
+        next(&mut p);
+    }
+    p.want_outputs(None).unwrap();
+    taken_over(&mut p, 2);
+    assert_eq!(p.restarted(), ["world.geometry"]);
+    let mut kept = World::new();
+    saved(&mut p, between(&World::new(), edited), |given| take(&mut kept, &given["pieces"]));
+    assert!(kept == *edited, "{} cells saved of {}", kept.len(), edited.len());
 }

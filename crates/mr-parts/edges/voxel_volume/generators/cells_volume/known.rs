@@ -12,8 +12,8 @@ use mr_core::known::{Expect, Frame, Known, given};
 /// The changes `changes`, then the materials `asked` of cells and all that is `held`.
 fn frame(changes: Vec<([i32; 3], u16)>, asked: Vec<([i32; 3], u16)>, held: Vec<([i32; 3], u16)>) -> Frame {
     let value = |cells: Vec<([i32; 3], u16)>| -> geometry::Value { Arc::new(cells.into_iter().map(Change::from).collect()) };
-    let expect = vec![Some(voxel_volume::answers(asked)), Some(Expect::stored(value(held)))];
-    Frame { inputs: vec![given(value(changes))], expect }
+    let expect = vec![Some(voxel_volume::answers(asked)), Some(Expect::stored(value(held))), None];
+    Frame { inputs: vec![given(value(changes)), None], expect }
 }
 
 pub fn answers() -> Vec<Known> {

@@ -1,0 +1,260 @@
+//! Goes over what a storage holds, a box a run: the boxes asked for (`asked`; unbound,
+//! everything), those of the highest priority first, each cut along aligned cubes of `piece` cells a
+//! side. A cube of no cell is passed over, so cells lying far apart cost no run between them.
+//!
+//! It holds the place, and the storage nothing of it. It takes in the same changes as the storage,
+//! in the same run: of those, each to a cell of a piece already given is given again, cleared cells
+//! too; one elsewhere is in the piece to come. It keeps a bit a cell of the cubes holding one, and
+//! lets go of a cube whose last cell leaves: one coming there later is a piece again.
+mod known;
+
+use std::collections::{BTreeMap, BTreeSet, HashSet, btree_map::Entry as Place};
+use std::sync::Arc;
+
+use crate::edges::the_world::{
+    self,
+    geometry::{self, Change},
+    world_state::{self, Cuboid, Entry, Hints, Mark, State},
+};
+use crate::edges::voxel_volume::kept::held_port;
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Port, Read, Spacing, Write};
+
+/// The knob `piece`'s default: the largest power of two at which every storage, wherever its state
+/// is, gave a piece full of cells within a frame of a 60th of a second; at twice it the slowest took
+/// two.
+const PIECE: f64 = 16.0;
+/// The largest side a piece has: the bits kept of a cube grow with it cubed.
+const MOST: i32 = 256;
+
+/// An aligned cube by its place in cubes, z first: the order they are given in.
+type Cube = [i32; 3];
+
+/// Which cells of a cube are set, a bit each, and how many.
+struct Set {
+    cells: Vec<u64>,
+    count: u32,
+}
+
+impl Set {
+    fn new(side: i32) -> Set {
+        Set { cells: vec![0; (side as usize).pow(3).div_ceil(64)], count: 0 }
+    }
+
+    /// The cell of place `at` set, or not.
+    fn put(&mut self, at: usize, set: bool) {
+        let (word, bit) = (&mut self.cells[at / 64], 1 << (at % 64));
+        if (*word & bit != 0) != set {
+            *word ^= bit;
+            if set { self.count += 1 } else { self.count -= 1 }
+        }
+    }
+}
+
+/// A box asked for, and how far it is given.
+struct Asked {
+    of: Entry,
+    /// The cubes meeting it whose cells are yet to be given, and those given.
+    rest: BTreeSet<Cube>,
+    given: BTreeSet<Cube>,
+}
+
+struct Node {
+    /// The side of a piece.
+    side: i32,
+    /// Its runs, and the values of the edge it took in that changed something.
+    runs: u32,
+    values: u32,
+    /// The cubes holding a cell.
+    set: BTreeMap<Cube, Set>,
+    /// The boxes asked for, those to be given first before the others.
+    boxes: Vec<Asked>,
+    /// The piece of this run.
+    now: Option<Entry>,
+    /// The changes of this run to cells given before it.
+    again: Vec<Change>,
+}
+
+/// What is asked for where nothing says it: everything.
+fn everything() -> Entry {
+    let (lo, hi) = world_state::asked(None).expect("everything");
+    Entry { lo, hi, info: 0, priority: 0.0, mark: Mark::Wanted, as_of: 0 }
+}
+
+/// The part of the box of `of` within `cube`, of `side` cells a side, if they meet.
+fn within(of: &Entry, cube: Cube, side: i32) -> Option<Cuboid> {
+    let [z, y, x] = cube.map(|c| i64::from(c) * i64::from(side));
+    let at = [x, y, z];
+    let lo = [0, 1, 2].map(|a| at[a].max(of.lo[a].into()) as i32);
+    let hi = [0, 1, 2].map(|a| (at[a] + i64::from(side)).min(of.hi[a].into()) as i32);
+    (0..3).all(|a| lo[a] < hi[a]).then_some((lo, hi))
+}
+
+impl Asked {
+    /// Nothing of it given yet, `set` the cubes holding what there is to give.
+    fn new(of: Entry, set: &BTreeMap<Cube, Set>, side: i32) -> Asked {
+        Asked { rest: set.keys().copied().filter(|&c| within(&of, c, side).is_some()).collect(), of, given: BTreeSet::new() }
+    }
+
+    fn holds(&self, cell: [i32; 3]) -> bool {
+        (0..3).all(|a| (self.of.lo[a]..self.of.hi[a]).contains(&cell[a]))
+    }
+}
+
+impl Node {
+    /// The cube holding `cell`, and the cell's place in it.
+    fn cube(&self, [x, y, z]: [i32; 3]) -> (Cube, usize) {
+        let at = [z, y, x].map(|v| v.rem_euclid(self.side) as usize);
+        let side = self.side as usize;
+        ([z, y, x].map(|v| v.div_euclid(self.side)), (at[0] * side + at[1]) * side + at[2])
+    }
+
+    /// Takes in this run's changes and what is asked for, and goes on to the next piece.
+    fn next(&mut self, changes: &[Change], asked: Option<&world_state::Value>) {
+        self.runs = self.runs.wrapping_add(1);
+        self.values = self.values.wrapping_add(u32::from(!changes.is_empty()));
+        let mut again = vec![];
+        for &c in changes {
+            let (cube, at) = self.cube(c.cell);
+            if self.boxes.iter().any(|b| b.given.contains(&cube) && b.holds(c.cell)) {
+                again.push(c);
+            }
+            match (self.set.entry(cube), c.material) {
+                (Place::Vacant(_), 0) => {}
+                (Place::Vacant(new), _) => {
+                    new.insert(Set::new(self.side)).put(at, true);
+                    for b in self.boxes.iter_mut().filter(|b| within(&b.of, cube, self.side).is_some()) {
+                        b.rest.insert(cube);
+                    }
+                }
+                (Place::Occupied(mut set), material) => {
+                    set.get_mut().put(at, material != 0);
+                    if set.get().count == 0 {
+                        set.remove();
+                        for b in &mut self.boxes {
+                            b.rest.remove(&cube);
+                            b.given.remove(&cube);
+                        }
+                    }
+                }
+            }
+        }
+        self.again = again;
+        match asked {
+            None if self.boxes.is_empty() => self.ask(vec![everything()]),
+            None => {}
+            // One stating nothing leaves what was asked before.
+            Some(asked) => {
+                if let Some(state) = asked.state() {
+                    self.ask(state.entries.into_iter().filter(|e| e.mark == Mark::Wanted).collect());
+                }
+            }
+        }
+        self.now = self.boxes.iter_mut().find_map(|b| {
+            let cube = b.rest.pop_first()?;
+            b.given.insert(cube);
+            let (lo, hi) = within(&b.of, cube, self.side).expect("kept where they meet");
+            Some(Entry { lo, hi, ..b.of })
+        });
+    }
+
+    /// The boxes `wanted` are those asked for from now on, each once; one asked for before keeps
+    /// its place, and one no more asked for loses it.
+    fn ask(&mut self, mut wanted: Vec<Entry>) {
+        wanted.sort_by(|a, b| b.priority.total_cmp(&a.priority));
+        let mut before = std::mem::take(&mut self.boxes);
+        for of in wanted {
+            let same = |b: &Asked| (b.of.lo, b.of.hi) == (of.lo, of.hi);
+            if self.boxes.iter().any(same) {
+                continue;
+            }
+            let asked = match before.iter().position(same) {
+                Some(k) => Asked { of, ..before.swap_remove(k) },
+                None => Asked::new(of, &self.set, self.side),
+            };
+            self.boxes.push(asked);
+        }
+    }
+
+    /// What it asks the storage for in this run.
+    fn asks(&self) -> world_state::Value {
+        State { serial: self.runs, as_of: self.values, hints: Hints::default(), entries: self.now.into_iter().collect() }.value()
+    }
+
+    /// This run's piece, of the cells `held` of the box asked for, and the changes to those given
+    /// before it: a cell of both as the storage holds it.
+    fn piece(&self, held: &geometry::Value) -> geometry::Value {
+        if self.again.is_empty() {
+            return held.clone();
+        }
+        let cells: HashSet<[i32; 3]> = held.iter().map(|c| c.cell).collect();
+        let again = self.again.iter().filter(|c| !cells.contains(&c.cell));
+        Arc::new(held.iter().chain(again).copied().collect())
+    }
+
+    /// What is given so far, all as of the value of the edge the storage says (`state`): of a box
+    /// all of which is, the box; of another, those of its pieces that hold a cell yet.
+    fn given(&self, state: &world_state::Value) -> world_state::Value {
+        let as_of = state.state().map_or(0, |s| s.as_of);
+        let entries = self.boxes.iter().flat_map(|b| {
+            let given = move |(lo, hi)| Entry { lo, hi, mark: Mark::Given, as_of, ..b.of };
+            let whole = b.rest.is_empty().then(|| given((b.of.lo, b.of.hi)));
+            let pieces = b.given.iter().filter(|_| !b.rest.is_empty());
+            whole.into_iter().chain(pieces.filter_map(move |&c| within(&b.of, c, self.side)).map(given))
+        });
+        State { serial: self.runs, as_of, hints: Hints::default(), entries: entries.collect() }.value()
+    }
+}
+
+impl DynNode for Node {
+    fn call(&mut self, f: usize, io: &mut Io) {
+        match f {
+            0 => {
+                self.next(io.input::<geometry::Value>(0), io.input_if(3));
+                io.put(0, self.asks());
+            }
+            1 => io.put(1, self.piece(io.input(1))),
+            _ => io.put(2, self.given(io.input(2))),
+        }
+    }
+}
+
+pub type Is<'s> = crate::nodes::held_pieces::HeldPieces<'s>;
+
+pub fn component() -> Component {
+    let reads = |input| Read::Input { input, how: Access::AtAny };
+    let gives = |port| Write::Output { port, how: Out::Emit };
+    let of_state = |name, input, port| FnDecl { reads: vec![reads(input), Read::State], writes: vec![gives(port)], apis: vec!["scalar"], ..FnDecl::new(name, Domain::Once) };
+    let changes = the_world::port("changes").reads("geometry").passive().asynchronous();
+    Component {
+        outputs: vec![world_state::port("asks"), Port { name: "piece", ..held_port(&changes) }, world_state::port("given")],
+        inputs: vec![
+            changes.clone(),
+            the_world::port("held").reads("geometry").passive(),
+            world_state::port("state"),
+            world_state::port("asked").optional().asynchronous(),
+        ],
+        knobs: vec![KnobDecl {
+            name: "piece",
+            default: Some(PIECE),
+            doc: "the most cells a side of a piece: a run gives one, and a larger one holds the storage longer",
+            range: Some((1.0, MOST as f64)),
+            step: 1.0,
+            spacing: Spacing::Logarithmic,
+            ..KnobDecl::NONE
+        }],
+        functions: vec![
+            FnDecl { reads: vec![reads(0), reads(3), Read::State], writes: vec![Write::State, gives(0)], apis: vec!["scalar"], ..FnDecl::new("ask", Domain::Once) },
+            of_state("piece", 1, 1),
+            of_state("given", 2, 2),
+        ],
+        meta: &[("is", "reference")],
+        known: mr_core::known_maker(known::answers),
+        ..Component::new(
+            "What a storage holds, a box a run, and every change since to what was given.",
+            mr_core::node_maker(|k| {
+                let side = (k.get("piece") as i32).clamp(1, MOST);
+                Box::new(Node { side, runs: 0, values: 0, set: BTreeMap::new(), boxes: vec![], now: None, again: vec![] })
+            }),
+        )
+    }
+}

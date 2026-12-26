@@ -10,7 +10,7 @@ use crate::edges::{
     voxel_volume::{
         self, VoxelVolume,
         gapped::{Gapped, Slot},
-        kept::{self, Extent, Layout, Update},
+        kept::{self, Cuboid, Extent, Layout, Update},
     },
     the_world::geometry,
 };
@@ -108,10 +108,11 @@ fn $self.volume.material(cell: vec3<i32>) -> u32 {
 impl Layout for Cells {
     type By = geometry::Value;
     /// Its array's entries, each once: a gap is a copy of the next, or past them all.
-    fn held(&self) -> Vec<([i32; 3], u16)> {
+    fn held(&self, asked: Cuboid) -> Vec<([i32; 3], u16)> {
         let slots = self.sorted.slots();
         let last = |&(i, e): &(usize, &(u64, u16))| *e != Slot::END && slots.get(i + 1) != Some(e);
-        slots.iter().enumerate().filter(last).map(|(_, &(c, m))| (offset(c).map(|v| v - HALF), m)).collect()
+        let cells = slots.iter().enumerate().filter(last).map(|(_, &(c, m))| (offset(c).map(|v| v - HALF), m));
+        kept::listed(self, asked, slots.len(), cells)
     }
     fn apply(&mut self, cell: [i32; 3], material: u16) {
         if cell.iter().any(|&v| !(-HALF..HALF).contains(&v)) {

@@ -73,6 +73,7 @@ fn a_storage_keeping_what_left_or_was_replaced_is_found() {
         let mut lib = crate::library();
         let mut whole = Component { meta: &[("is", "technique")], ..super::reference() };
         // Its volume alone, which the check asks around the origin.
+        whole.inputs.truncate(1);
         whole.outputs.truncate(1);
         whole.functions.truncate(2);
         let planted = |takes: Takes| mr_core::node_maker(move |_| Box::new(Forgetful(BTreeMap::new(), takes)));

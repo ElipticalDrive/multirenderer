@@ -1,17 +1,33 @@
 //! What every storage kept by a batch of changes shares, written once: its node (the layout
 //! shared with built code, and a count of the updates that changed it), the update over the
-//! batch, the words its code holds and when they change, what it holds given out ([`held`]), and
-//! its functions' declarations. A storage states only its layout ([`Layout`]): how one change applies, what it needs to
-//! grow first and to finish a batch, its words, what each output gives of it and, if its code
-//! updates on the GPU, how it grows and is made from its words there.
+//! batch, the words its code holds and when they change, the cells it holds of a box asked for
+//! given out ([`held`]), and its functions' declarations. A storage states only its layout
+//! ([`Layout`]): how one change applies, what it needs to grow first and to finish a batch, its
+//! words, what each output gives of it and, if its code updates on the GPU, how it grows and is
+//! made from its words there.
 use std::{any::Any, collections::BTreeMap, sync::Arc};
 
 use super::VoxelVolume;
 use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Port, Read, Write};
 
+/// A box of cells: its lowest, and the cell past its highest on each axis.
+pub type Cuboid = ([i32; 3], [i32; 3]);
+
 /// A batch of changes as a storage takes it: each cell with its new material (0: cleared). A
 /// frame's changes are a set: no cell twice.
 pub trait Changes: Any + Send + Sync {
+    /// What is said back over their edge ([`Port::back`]), by which a storage is asked for a box of
+    /// what it holds and says which it gave.
+    type Said: Any + Send + Sync;
+    /// The box asked for by `asked`, the input of that name: everything where nothing is bound
+    /// there; none where it names none.
+    fn asked(asked: Option<&Self::Said>) -> Option<Cuboid>;
+    /// What a storage says of the cells it gives for `asked`.
+    fn answered(asked: Option<&Self::Said>) -> Self::Said;
+    /// Both in WGSL, of the input `asked` and the output `state` of the node whose code it joins:
+    /// `$self.asks()`, whether a box is asked for, `$self.asked_lo()` and `$self.asked_hi()`, its
+    /// lowest cell and the cell past its highest, and the function `state`.
+    const SAID_WGSL: &'static str;
     fn each(&self) -> impl Iterator<Item = ([i32; 3], u16)> + '_;
     /// The batch setting `cells`, no cell twice.
     fn of(cells: Vec<([i32; 3], u16)>) -> Self;
@@ -51,19 +67,25 @@ pub trait Layout: VoxelVolume + Clone + Default + Send + Sync + 'static {
     fn grow_reads() -> Vec<usize> {
         vec![]
     }
-    /// Every non-empty cell it holds with its material, each once, in any order: by default asked
-    /// of its volume ([`held`]). A layout whose cells may lie far apart and which offers no `empty`
-    /// states its own, over what its lookups read.
-    fn held(&self) -> Vec<([i32; 3], u16)> {
-        held(self)
+    /// Every non-empty cell it holds of the box `asked` with its material, each once, in any
+    /// order: by default asked of its volume ([`held`]). A layout whose cells may lie far apart and
+    /// which offers no `empty` states its own, over what its lookups read ([`listed`]), as does one
+    /// that gives a box aligned to its own parts faster.
+    fn held(&self, asked: Cuboid) -> Vec<([i32; 3], u16)> {
+        held(self, asked)
     }
     /// Its value at output `port`, a view of the layout (by default those of [`component`]: the
-    /// volume, then what it holds, as the changes from nothing to it, sorted by (z, y, x)).
+    /// volume; what it holds of the box its input `asked` names, as the changes from nothing to it,
+    /// sorted by (z, y, x); and what that is, [`Changes::answered`]).
     fn give(io: &mut Io, port: usize, layout: Arc<Self>) {
-        if port == 0 {
-            return super::give(io, port, layout);
+        match port {
+            0 => super::give(io, port, layout),
+            1 => {
+                let asked = Self::By::asked(io.input_if(1));
+                io.put(port, sorted::<Self::By>(asked.map_or(vec![], |b| layout.held(b))));
+            }
+            _ => io.put(port, Self::By::answered(io.input_if(1))),
         }
-        io.put(port, sorted::<Self::By>(layout.held()));
     }
     /// Whether it is made from its code's words ([`Layout::of_words`]).
     const TAKES_WORDS: bool = false;
@@ -80,11 +102,11 @@ fn sorted<B: Changes>(mut cells: Vec<([i32; 3], u16)>) -> B {
     B::of(cells)
 }
 
-/// Every non-empty cell of `volume` with its material, by what any volume answers: its bounds
-/// divided into aligned cubes, those it says are empty passed over, the others halved down to the
-/// side it answers best at, there each cell asked.
-pub fn held<V: VoxelVolume + ?Sized>(volume: &V) -> Vec<([i32; 3], u16)> {
-    let (min, max) = volume.bounds();
+/// Every non-empty cell of `volume` in the box `asked` with its material, by what any volume
+/// answers: the box within its bounds divided into aligned cubes, those it says are empty passed
+/// over, the others halved down to the side it answers best at, there each cell asked.
+pub fn held<V: VoxelVolume + ?Sized>(volume: &V, asked: Cuboid) -> Vec<([i32; 3], u16)> {
+    let (min, max) = within(volume, asked);
     let mut cells = vec![];
     if (0..3).any(|a| max[a] <= min[a]) {
         return cells;
@@ -126,14 +148,33 @@ pub fn held<V: VoxelVolume + ?Sized>(volume: &V) -> Vec<([i32; 3], u16)> {
     cells
 }
 
-/// [`held`] in WGSL, for a storage whose state lives where its code runs: the cells of the bounds
-/// in order, one after another in the one call the function is. So its time grows with the box, not
-/// with what is held: seconds from 256 cells a side, where a call may meet its time limit and the
-/// run fail, naming it. The same storage on the CPU has no such limit.
+/// The box `asked` within the bounds of `volume`.
+fn within<V: VoxelVolume + ?Sized>(volume: &V, asked: Cuboid) -> Cuboid {
+    let (min, max) = volume.bounds();
+    ([0, 1, 2].map(|a| min[a].max(asked.0[a])), [0, 1, 2].map(|a| max[a].min(asked.1[a])))
+}
+
+/// [`held`] of a volume that lists its non-empty cells with their materials, `count` of them:
+/// those of the list in the box, or the volume asked at each cell of a box of fewer.
+pub fn listed<V: VoxelVolume>(volume: &V, asked: Cuboid, count: usize, cells: impl Iterator<Item = ([i32; 3], u16)>) -> Vec<([i32; 3], u16)> {
+    let (lo, hi) = within(volume, asked);
+    let side = |a: usize| (i64::from(hi[a]) - i64::from(lo[a])).max(0) as u128;
+    if side(0) * side(1) * side(2) < count as u128 {
+        return held(volume, asked);
+    }
+    cells.filter(|(c, _)| (0..3).all(|a| (lo[a]..hi[a]).contains(&c[a]))).collect()
+}
+
+/// [`held`] in WGSL, for a storage whose state lives where its code runs: the cells of the box
+/// within the bounds in order, one after another in the one call the function is. So its time grows
+/// with that box, not with what is held: seconds from 256 cells a side, where a call may meet its
+/// time limit and the run fail, naming it. A large world is asked for in pieces
+/// ([`crate::nodes::held_pieces`]).
 const HELD_WGSL: &str = "
 fn $self.held() {
-    let lo = $self.volume.bounds_min();
-    let hi = $self.volume.bounds_max();
+    if (!$self.asks()) { return; }
+    let lo = max($self.asked_lo(), $self.volume.bounds_min());
+    let hi = min($self.asked_hi(), $self.volume.bounds_max());
     for (var z = lo.z; z < hi.z; z++) {
         for (var y = lo.y; y < hi.y; y++) {
             for (var x = lo.x; x < hi.x; x++) {
@@ -280,17 +321,53 @@ pub enum Update {
     PerChange,
 }
 
-/// The output `held` of a storage kept by what its input `changes` takes: of the type of that
-/// input's changes, by itself where they are a member of the value bound there.
-pub fn held_port(changes: &Port) -> Port {
-    let own = changes.standing().unwrap_or_else(|| changes.clone());
-    Port { name: "held", asynchronous: false, within: vec![], reads: vec![], receiver: None, ..own }
+/// The type of the changes a storage takes at its input `changes`: by itself where they are a
+/// member of the value bound there.
+fn own(changes: &Port) -> Port {
+    changes.standing().unwrap_or_else(|| changes.clone())
 }
 
-/// A storage's component: input `changes` (`changes`, a port of [`Layout::By`]), output
-/// `volume` (`volume`, a port of this type with what it offers) and `held`, what it holds as the
-/// changes from nothing to it, functions `update` (where [`Update`] says), `volume`, in scalar
-/// code ([`Kept::volume`]) and in `wgsl` where it has that, and `held`, where the update runs.
+/// The output `held` of a storage kept by what its input `changes` takes: of the type of that
+/// input's changes.
+pub fn held_port(changes: &Port) -> Port {
+    Port { name: "held", asynchronous: false, within: vec![], reads: vec![], receiver: None, ..own(changes) }
+}
+
+/// The port `name` of a storage of what is said back over the edge of its input `changes`.
+fn said_port(changes: &Port, name: &'static str) -> Port {
+    own(changes).back.expect("a storage's changes are answered back")(name)
+}
+
+/// The input `asked` of a storage kept by what its input `changes` takes: the box `held` is to give
+/// the cells of ([`Changes::asked`]); unbound, everything. The storage keeps nothing of it, so what
+/// is asked for next is the asker's to know.
+pub fn asked_port(changes: &Port) -> Port {
+    said_port(changes, "asked").optional()
+}
+
+/// Its output `state`: which box `held` gives, and as of which value of the edge
+/// ([`Changes::answered`]).
+pub fn state_port(changes: &Port) -> Port {
+    said_port(changes, "state")
+}
+
+/// The functions giving a storage's outputs `held` and `state`, of the indices `held` and the one
+/// after, from its input `asked`, of index 1, in `apis`, where its state is.
+pub fn giving_held(held: usize, apis: Vec<&'static str>) -> [FnDecl; 2] {
+    let asked = Read::Input { input: 1, how: Access::AtAny };
+    let gives = |port| vec![Write::Output { port, how: Out::Emit }];
+    [
+        FnDecl { reads: vec![asked, Read::State], writes: gives(held), apis: apis.clone(), ..FnDecl::new("held", Domain::Once) },
+        FnDecl { reads: vec![asked], writes: gives(held + 1), apis, ..FnDecl::new("state", Domain::Once) },
+    ]
+}
+
+/// A storage's component: inputs `changes` (`changes`, a port of [`Layout::By`]) and `asked`
+/// ([`asked_port`]); outputs `volume` (`volume`, a port of this type with what it offers), `held`,
+/// what it holds of the box asked for as the changes from nothing to it, and `state`, which box
+/// that is and as of which value of the edge; functions `update` (where [`Update`] says), `volume`,
+/// in scalar code ([`Kept::volume`]) and in `wgsl` where it has that, `held`, where the update
+/// runs, and `state`.
 pub fn component<T: Layout>(
     doc: &'static str,
     changes: Port,
@@ -303,18 +380,14 @@ pub fn component<T: Layout>(
     let scalar = format!("{}::{{Kept::<{layout}>::volume}}", module_path!()).leak();
     let wgsl = wgsl.map(|w| match update {
         Update::Once => w,
-        Update::PerChange => &*[w, HELD_WGSL].concat().leak(),
+        Update::PerChange => &*[w, T::By::SAID_WGSL, HELD_WGSL].concat().leak(),
     });
     let code = wgsl.map(|w| ("wgsl", w)).into_iter().chain([("scalar", &*scalar)]).collect();
-    let held = held_port(&changes);
+    let (asked, held, state) = (asked_port(&changes), held_port(&changes), state_port(&changes));
     let mut c = component_of::<T>(doc, changes, vec![volume], update, code);
-    c.functions.push(FnDecl {
-        reads: vec![Read::State],
-        writes: vec![Write::Output { port: c.outputs.len(), how: Out::Emit }],
-        apis: c.functions[0].apis.clone(),
-        ..FnDecl::new("held", Domain::Once)
-    });
-    c.outputs.push(held);
+    c.functions.extend(giving_held(c.outputs.len(), c.functions[0].apis.clone()));
+    c.inputs.push(asked);
+    c.outputs.extend([held, state]);
     c
 }
 
@@ -398,7 +471,11 @@ mod tests {
         let (mut shown, mut wrong) = (0, vec![]);
         for (name, make) in crate::library().components() {
             let c = make();
-            let [input] = &c.inputs[..] else { continue };
+            let Some((input, others)) = c.inputs.split_first() else { continue };
+            if others.iter().any(|p| p.need != mr_core::Need::Optional) {
+                continue;
+            }
+            let unbound = vec![None; others.len()];
             let input = input.standing().unwrap_or_else(|| input.clone());
             let Some(volume) = c.outputs.iter().position(|o| o.typed() == voxel_volume::port("volume").typed()) else { continue };
             let (Some(stored), true) = (input.stored, input.changes.is_some()) else { continue };
@@ -415,7 +492,7 @@ mod tests {
                 let come = window(at).filter(|&cell| before.is_none_or(|b| !inside(b, cell))).map(|cell| (cell, 1));
                 let words: Vec<u32> = gone.chain(come).flat_map(|([x, y, z], m)| [x as u32, y as u32, z as u32, m]).collect();
                 let changes = (stored.download)(&words, None, stored.held);
-                let given = known::call(&c, &[Some(&changes)]).unwrap_or_else(|e| panic!("{name}: {e}"));
+                let given = known::call(&c, &[&[Some(&changes)][..], &unbound].concat()).unwrap_or_else(|e| panic!("{name}: {e}"));
                 let said = given[volume].as_ref().and_then(|v| v.downcast_ref::<voxel_volume::Value>()).expect("a volume");
                 let (lo, hi) = said.bounds();
                 assert!((0..3).all(|a| lo[a] <= at && hi[a] >= at + SIDE), "{name} at {at}: {lo:?} to {hi:?}");

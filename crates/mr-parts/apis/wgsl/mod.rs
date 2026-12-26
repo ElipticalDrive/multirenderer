@@ -81,7 +81,8 @@
 //!   (the first is the function's return value).
 //! - `$any.PORT(k)`: the element at index `k` of what is bound to input `PORT` (read at any
 //!   index), its zero value past the end or when the input is not connected; `$count.PORT`:
-//!   the number of its elements (0 when not connected).
+//!   the number of its elements (0 when not connected). In a shader of another function, one that
+//!   only functions called once a run read is as if not connected.
 //! - lines `$if PORT.NAME`, `$else`, `$end`: code with and without the optional function
 //!   `NAME` of input `PORT`'s type, the one kept chosen by whether the node bound there offers
 //!   it ([`mr_core::chosen_code`]); the other is left out of the shader. Alike, a line `$with
@@ -1125,11 +1126,16 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
          var<private> sys_at: u32;\n"
     );
     // An input read at any index: its stored elements bound and their number, read through
-    // `n{m}_any_{i}(k)` (the zero value past the end) and `n{m}_count_{i}()`; not connected,
-    // no elements.
+    // `n{m}_any_{i}(k)` (the zero value past the end) and `n{m}_count_{i}()`; not connected, or
+    // read by nothing here, no elements.
     for &(m, i) in &any_names {
         let element = element(&nodes[m].decl.inputs[i]);
-        let Some(slot) = nodes[m].bound[i] else {
+        // A node's code comes whole. What only its functions called once a run read, which run
+        // nowhere but in a shader of their own, is not bound in another's, where it may not be
+        // made yet: as if not connected.
+        let mut readers = nodes[m].decl.functions.iter().enumerate().filter(|(_, d)| d.reads_input(i)).peekable();
+        let elsewhere = readers.peek().is_some() && readers.all(|(k, d)| d.domain == Domain::Once && (m, k) != (n, f));
+        let Some(slot) = nodes[m].bound[i].filter(|_| !elsewhere) else {
             entry += &format!(
                 "fn n{m}_count_{i}() -> u32 {{ return 0u; }}\n\
                  fn n{m}_any_{i}(k: u32) -> {element} {{ return {element}(); }}\n"

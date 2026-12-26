@@ -14,7 +14,7 @@ use crate::random;
 use crate::edges::{
     voxel_volume::{
         self, VoxelVolume,
-        kept::{self, Extent, Layout, Update},
+        kept::{self, Cuboid, Extent, Layout, Update},
     },
     the_world::geometry,
 };
@@ -33,8 +33,9 @@ pub struct Layers {
 
 impl Layout for Layers {
     type By = geometry::Value;
-    fn held(&self) -> Vec<([i32; 3], u16)> {
-        self.layers.iter().flat_map(|(material, cells)| cells.iter().map(|&c| (c, *material))).collect()
+    fn held(&self, asked: Cuboid) -> Vec<([i32; 3], u16)> {
+        let count = self.layers.iter().map(|l| l.1.len()).sum();
+        kept::listed(self, asked, count, self.layers.iter().flat_map(|(material, cells)| cells.iter().map(|&c| (c, *material))))
     }
     fn apply(&mut self, cell: [i32; 3], material: u16) {
         let old = self.layers.iter_mut().position(|(_, cells)| cells.remove(&cell));
