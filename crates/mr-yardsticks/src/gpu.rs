@@ -16,6 +16,9 @@ fn material(cell: vec3<i32>) -> u32 {
     return cells[(l.z * params.size.y + l.y) * params.size.x + l.x];
 }
 
+// The order in which planes met at one t are passed, least first (`place` of the CPU's loop).
+fn place(a: i32, up: bool) -> i32 { return select(a, 5 - a, up); }
+
 // The material hit (0: none) and the normal of the face entered.
 fn walk(o: vec3<f32>, d: vec3<f32>, tmax: f32, normal_out: ptr<function, vec3<i32>>) -> u32 {
     let lo = params.min;
@@ -35,7 +38,10 @@ fn walk(o: vec3<f32>, d: vec3<f32>, tmax: f32, normal_out: ptr<function, vec3<i3
         let tb = (hif[a] - o[a]) / d[a];
         let near = select(tb, ta, ta < tb);
         let far = select(ta, tb, ta < tb);
-        if (near > t0) { t0 = near; axis = a; }
+        if (near > t0 || (near == t0 && axis >= 0 && place(axis, d[axis] > 0.0) < place(a, d[a] > 0.0))) {
+            t0 = near;
+            axis = a;
+        }
         t1 = min(t1, far);
     }
     if (!(t0 <= t1)) { return 0u; }
@@ -59,7 +65,10 @@ fn walk(o: vec3<f32>, d: vec3<f32>, tmax: f32, normal_out: ptr<function, vec3<i3
         for (var a = 0; a < 3; a++) {
             if (d[a] != 0.0) {
                 let n = (f32(cell[a] + select(0, 1, step[a] > 0)) - o[a]) / d[a];
-                if (best < 0 || n < bt) { best = a; bt = n; }
+                if (best < 0 || n < bt || (n == bt && place(a, d[a] > 0.0) < place(best, d[best] > 0.0))) {
+                    best = a;
+                    bt = n;
+                }
             }
         }
         cell[best] += step[best];

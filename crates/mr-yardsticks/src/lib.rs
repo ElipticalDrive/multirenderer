@@ -168,6 +168,13 @@ pub fn cpu_frame(grid: &Grid, pose: Pose, screen: Screen, tmax: f32, out: &mut V
     }
 }
 
+/// The order in which planes met at one distance are passed, least first: x, y, z of those the ray
+/// moves down along, then z, y, x of those it moves up along (the structure's `crossing::place`,
+/// written out here since a yardstick draws on nothing of the library).
+fn place(a: usize, up: bool) -> usize {
+    if up { 5 - a } else { a }
+}
+
 /// The first non-empty cell along the ray: its material and the normal of the face entered.
 fn cast(g: &Grid, o: Vec3, d: Vec3, tmax: f32) -> Option<(u32, [i32; 3])> {
     let lo = g.min;
@@ -175,6 +182,7 @@ fn cast(g: &Grid, o: Vec3, d: Vec3, tmax: f32) -> Option<(u32, [i32; 3])> {
     if (0..3).any(|a| hi[a] <= lo[a]) {
         return None;
     }
+    let place = |a: usize| place(a, d[a] > 0.0);
     let (mut t0, mut t1, mut axis) = (0.0f32, tmax, None);
     for a in 0..3 {
         let (lof, hif) = (lo[a] as f32, hi[a] as f32);
@@ -186,7 +194,7 @@ fn cast(g: &Grid, o: Vec3, d: Vec3, tmax: f32) -> Option<(u32, [i32; 3])> {
         }
         let (ta, tb) = ((lof - o[a]) / d[a], (hif - o[a]) / d[a]);
         let (near, far) = if ta < tb { (ta, tb) } else { (tb, ta) };
-        if near > t0 {
+        if near > t0 || near == t0 && axis.is_some_and(|b| place(b) < place(a)) {
             (t0, axis) = (near, Some(a));
         }
         t1 = t1.min(far);
@@ -220,7 +228,7 @@ fn cast(g: &Grid, o: Vec3, d: Vec3, tmax: f32) -> Option<(u32, [i32; 3])> {
                 ((cell[a] + (step[a] > 0) as i32) as f32 - o[a]) / d[a]
             }
         };
-        let a = (0..3).min_by(|&x, &y| next(x).total_cmp(&next(y))).unwrap();
+        let a = (0..3).min_by(|&x, &y| next(x).total_cmp(&next(y)).then(place(x).cmp(&place(y)))).unwrap();
         let t = next(a);
         cell[a] += step[a];
         if t > t1 || cell[a] < lo[a] || cell[a] >= hi[a] {
