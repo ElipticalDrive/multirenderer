@@ -60,6 +60,6 @@ fn upload<T: Element>(v: &mr_core::Value) -> Vec<u32> {
     out
 }
 
-fn download<T: Element>(words: &[u32], _: Option<mr_core::Value>, _: u32) -> mr_core::Value {
+fn download<T: Element>(words: &[u32], _: Option<mr_core::Value>, _: mr_core::PartBits) -> mr_core::Value {
     Box::new(collect(words.chunks_exact(T::WORDS).map(T::read).collect::<Vec<T>>()))
 }

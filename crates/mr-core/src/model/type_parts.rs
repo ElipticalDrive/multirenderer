@@ -25,7 +25,7 @@ pub struct Follows {
     pub parts: &'static [&'static str],
     /// The value `v` giving the parts whose bits are set, natively (the value a provider's
     /// object put).
-    pub native: fn(&Value, u32) -> Value,
+    pub native: fn(&Value, crate::PartBits) -> Value,
     /// Per API whose code is text, the code around a provider's function giving the parts:
     /// `$self.PORT.given_NAME`, of the signature of the provider's `$self.PORT.NAME` and calling
     /// it, compiled in as the function a reader calls; in it lines `$holds PORT.PART` choose by
@@ -62,11 +62,16 @@ pub struct Parts {
     pub input_knobs: &'static [crate::InputKnob],
 }
 
+/// A set of the parts a type states, a bit each in the order they are stated ([`Parts::bits`]): the
+/// one place saying how wide such a set is, and so how many parts a type may state
+/// ([`Parts::MOST`]).
+pub type PartBits = u32;
+
 /// Gives a type's port holding the parts whose bits are set ([`Parts::variant`]).
-pub type Variant = std::sync::Arc<dyn Fn(u32) -> Port + Send + Sync>;
+pub type Variant = std::sync::Arc<dyn Fn(PartBits) -> Port + Send + Sync>;
 
 /// `f` held as a [`Variant`].
-pub fn variant(f: impl Fn(u32) -> Port + Send + Sync + 'static) -> Variant {
+pub fn variant(f: impl Fn(PartBits) -> Port + Send + Sync + 'static) -> Variant {
     std::sync::Arc::new(f)
 }
 
@@ -77,16 +82,16 @@ impl std::fmt::Debug for Parts {
 }
 
 impl Parts {
-    /// The most parts a type may state: a set of them is the bits of a `u32`, and the set of all
-    /// is worked as one bit past the last, less one.
-    pub const MOST: usize = 31;
+    /// The most parts a type may state: a set of them is the bits of a [`PartBits`], and the set
+    /// of all is worked as one bit past the last, less one.
+    pub const MOST: usize = PartBits::BITS as usize - 1;
     /// The bits of all its parts.
-    pub fn all(&self) -> u32 {
+    pub fn all(&self) -> PartBits {
         (1 << self.parts.len()) - 1
     }
     /// The sets of its parts a check of the type goes over, each once: none, each part alone and
     /// all, so its work grows with the parts, not with the sets of them.
-    pub fn sets_checked(&self) -> Vec<u32> {
+    pub fn sets_checked(&self) -> Vec<PartBits> {
         let mut sets = vec![0];
         sets.extend((0..self.parts.len()).map(|k| 1 << k));
         if self.parts.len() > 1 {
@@ -96,13 +101,13 @@ impl Parts {
     }
     /// The bits of the parts named in `names` (other names ignored); a name `PART.SUB` (a
     /// part of a member, [`Parts::members`]) names its part `PART`.
-    pub fn bits<'a>(&self, names: impl IntoIterator<Item = &'a str>) -> u32 {
+    pub fn bits<'a>(&self, names: impl IntoIterator<Item = &'a str>) -> PartBits {
         let head = |n: &'a str| n.split_once('.').map_or(n, |(h, _)| h);
         names.into_iter().filter_map(|n| self.parts.iter().position(|p| p.name == head(n))).fold(0, |m, k| m | 1 << k)
     }
     /// `bits` with the bits of the parts each part set needs ([`TypePart::needs`]), and those
     /// they need, to the end: what asking the parts of `bits` asks.
-    pub fn closed(&self, mut bits: u32) -> u32 {
+    pub fn closed(&self, mut bits: PartBits) -> PartBits {
         loop {
             let needed = self.names(bits).into_iter().filter_map(|n| self.parts.iter().find(|p| p.name == n)).fold(bits, |m, p| m | self.bits(p.needs.iter().copied()));
             if needed == bits {
@@ -112,11 +117,11 @@ impl Parts {
         }
     }
     /// The bits of the parts its input nodes state ([`Parts::stated`](field@Parts::stated)).
-    pub fn stated_bits(&self) -> u32 {
+    pub fn stated_bits(&self) -> PartBits {
         self.bits(self.stated.iter().copied())
     }
     /// The names of the parts whose bits are set in `held`.
-    pub fn names(&self, held: u32) -> Vec<&'static str> {
+    pub fn names(&self, held: PartBits) -> Vec<&'static str> {
         self.parts.iter().enumerate().filter(|(k, _)| held >> k & 1 == 1).map(|(_, p)| p.name).collect()
     }
 }
@@ -134,7 +139,7 @@ pub trait Family: 'static {
     const CATEGORY: Category;
     /// The port of its container of elements holding the parts whose bits are set in `held`,
     /// stating no category (the container's: [`Family::CATEGORY`] its element's).
-    fn port(held: u32) -> Port;
+    fn port(held: PartBits) -> Port;
 }
 
 #[cfg(test)]
@@ -146,7 +151,7 @@ mod tests {
         TypePart { name, doc: "", needs: &[] }
     }
 
-    fn parts(parts: &'static [TypePart], of: impl Fn(u32) -> Port + Send + Sync + 'static) -> Parts {
+    fn parts(parts: &'static [TypePart], of: impl Fn(PartBits) -> Port + Send + Sync + 'static) -> Parts {
         Parts { parts, variant: variant(of), stated: &[], members: false, input_knobs: &[] }
     }
 
@@ -157,7 +162,7 @@ mod tests {
     fn a_port_holding_parts_is_made_by_one_variant() {
         const THREE: &[TypePart] = &[part("a"), part("b"), part("c")];
         static CALLS: AtomicUsize = AtomicUsize::new(0);
-        fn of(held: u32) -> Port {
+        fn of(held: PartBits) -> Port {
             CALLS.fetch_add(1, Ordering::Relaxed);
             const CODE: [&str; 8] = ["0", "1", "2", "3", "4", "5", "6", "7"];
             Port::of::<u32>("").code("text", CODE[held as usize]).stored(Stored::new(1, |_| vec![], |_, _, _| Box::new(())))
@@ -188,6 +193,6 @@ mod tests {
         assert_eq!(port.holding(!0).held.count_ones() as usize, Parts::MOST);
         let refused = std::panic::catch_unwind(|| of(0).parts(parts(MANY, of))).expect_err("refused");
         let why = refused.downcast_ref::<String>().expect("said");
-        assert!(why.contains("states 32 parts") && why.contains("31 at most"), "{why}");
+        assert!(why.contains(&format!("states {} parts", MANY.len())) && why.contains(&format!("{} at most", Parts::MOST)), "{why}");
     }
 }

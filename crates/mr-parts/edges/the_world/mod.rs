@@ -28,7 +28,7 @@ const PARTS: &[TypePart] = &[
     TypePart { name: "lighting", doc: "the sky and its light, and the lights", needs: &[] },
 ];
 
-fn variant(held: u32) -> Port {
+fn variant(held: mr_core::PartBits) -> Port {
     match held {
         1 => geometry::port(""),
         2 => materials::members(),

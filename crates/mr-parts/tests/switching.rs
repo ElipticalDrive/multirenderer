@@ -297,7 +297,7 @@ struct Words(Vec<u32>);
 
 fn words(name: &'static str) -> Port {
     let upload = |v: &Value| v.downcast_ref::<Words>().expect("words").0.clone();
-    let download = |w: &[u32], _: Option<Value>, _: u32| -> Value { Box::new(Words(w.to_vec())) };
+    let download = |w: &[u32], _: Option<Value>, _: mr_core::PartBits| -> Value { Box::new(Words(w.to_vec())) };
     let category = Category::new("Words", "A planted list of words.").carrying(&[LOOK]);
     Port::of::<Words>(name).stored(Stored::new(1, upload, download)).category(category)
 }
@@ -366,7 +366,7 @@ struct Steps(Vec<u32>);
 
 fn steps(name: &'static str) -> Port {
     let upload = |v: &Value| v.downcast_ref::<Steps>().expect("steps").0.clone();
-    let download = |w: &[u32], _: Option<Value>, _: u32| -> Value { Box::new(Steps(w.to_vec())) };
+    let download = |w: &[u32], _: Option<Value>, _: mr_core::PartBits| -> Value { Box::new(Steps(w.to_vec())) };
     const STEP: &[mr_core::Field] = &[mr_core::Field { name: "step", word: 0, number: mr_core::Number::U32 }];
     Port::of::<Steps>(name).stored(Stored { fields: STEP, ..Stored::new(1, upload, download) }).changes(mr_core::end_to_end)
 }
@@ -466,7 +466,7 @@ struct Count(u32);
 
 fn count(name: &'static str) -> Port {
     let upload = |v: &Value| vec![v.downcast_ref::<Count>().expect("a count").0];
-    let download = |w: &[u32], _: Option<Value>, _: u32| -> Value { Box::new(Count(w[0])) };
+    let download = |w: &[u32], _: Option<Value>, _: mr_core::PartBits| -> Value { Box::new(Count(w[0])) };
     Port::of::<Count>(name).stored(Stored::new(1, upload, download))
 }
 
@@ -792,9 +792,9 @@ fn tallying(later: bool) -> Component {
 /// A planted view of one Rust type whatever features it requests, no form of it saying which.
 struct Glance(u32);
 
-fn glance(_: u32) -> Port {
+fn glance(_: mr_core::PartBits) -> Port {
     let upload = |v: &Value| vec![v.downcast_ref::<Glance>().expect("a glance").0];
-    let download = |w: &[u32], _: Option<Value>, _: u32| -> Value { Box::new(Glance(w[0])) };
+    let download = |w: &[u32], _: Option<Value>, _: mr_core::PartBits| -> Value { Box::new(Glance(w[0])) };
     let parts = Parts { parts: planted::sight::SIGHT_PARTS, variant: mr_core::variant(glance), stated: &["shine", "gleam", "glint"], members: false, input_knobs: &[] };
     Port::of::<Glance>("view").stored(Stored::new(1, upload, download)).parts(parts)
 }
@@ -802,13 +802,13 @@ fn glance(_: u32) -> Port {
 /// A planted value of one Rust type whatever it holds, `held` saying it: words, and the part
 /// `more` given on demand.
 struct Bag {
-    held: u32,
+    held: mr_core::PartBits,
     words: Vec<u32>,
 }
 
-fn bag_holding(held: u32) -> Port {
+fn bag_holding(held: mr_core::PartBits) -> Port {
     let upload = |v: &Value| v.downcast_ref::<Bag>().expect("a bag").words.clone();
-    let download = |w: &[u32], _: Option<Value>, held: u32| -> Value { Box::new(Bag { held, words: w.to_vec() }) };
+    let download = |w: &[u32], _: Option<Value>, held: mr_core::PartBits| -> Value { Box::new(Bag { held, words: w.to_vec() }) };
     let parts = &[TypePart { name: "more", doc: "planted", needs: &[] }];
     let parts = Parts { parts, variant: mr_core::variant(bag_holding), stated: &[], members: false, input_knobs: &[] };
     Port::of::<Bag>("bag").stored(Stored { held, ..Stored::new(1, upload, download) }).parts(parts)
@@ -822,7 +822,7 @@ fn bag(name: &'static str) -> Port {
 struct Bagging(bool);
 impl DynNode for Bagging {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, Bag { held: u32::from(self.0), words: vec![1] });
+        io.put(0, Bag { held: mr_core::PartBits::from(self.0), words: vec![1] });
     }
 }
 
@@ -831,13 +831,13 @@ fn bagging() -> Component {
     Component { outputs: vec![bag("out").gives("more")], functions: vec![once("bag", &[])], ..Component::new("A planted part.", new) }
 }
 
-/// What its bag holds, how many words, and whether it was made with `shine`, which it reads the
+/// Whether its bag holds anything, how many words, and whether it was made with `shine`, which it reads the
 /// part `more` with: a feature bringing no input.
 struct Peeking(bool);
 impl DynNode for Peeking {
     fn call(&mut self, _: usize, io: &mut Io) {
         let bag = io.input::<Bag>(0);
-        let seen = vec![bag.held, bag.words.len() as u32, u32::from(self.0)];
+        let seen = vec![u32::from(bag.held != 0), bag.words.len() as u32, u32::from(self.0)];
         io.put(0, Words(seen));
     }
 }

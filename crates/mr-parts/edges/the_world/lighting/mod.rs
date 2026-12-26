@@ -17,7 +17,7 @@ const PARTS: &[TypePart] = &[
     TypePart { name: "media", doc: "a list of media: boxes of space filled with matter taking light away and scattering it", needs: &[] },
 ];
 
-fn variant(held: u32) -> Port {
+fn variant(held: mr_core::PartBits) -> Port {
     match held {
         1 => sky::port(""),
         2 => lights::port(""),

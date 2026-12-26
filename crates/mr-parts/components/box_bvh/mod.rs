@@ -22,7 +22,7 @@ use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read,
 pub struct Node {
     tmax: f32,
     /// The parts its hits hold.
-    held: u32,
+    held: mr_core::PartBits,
     /// The blocks the tree was built over.
     blocks: Option<blocks::Value>,
     tree: tree::Tree,

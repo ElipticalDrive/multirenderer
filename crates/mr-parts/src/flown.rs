@@ -156,7 +156,7 @@ impl Given {
             let (mut element, mut port) = held.unwrap_or_else(|| crate::input_held(structure, lib, &i.name))?;
             if whole {
                 let of = input::stored_type(lib, &i.ty)?;
-                let all = of.parts.as_ref().map_or(0, |p| ((1u64 << p.parts.len()) - 1) as u32);
+                let all = of.parts.as_ref().map_or(0, mr_core::Parts::all);
                 let wide = of.holding(all);
                 if wide.stored.is_some() {
                     (element, port) = (InputElement::given(&i.ty, &of, all), wide);

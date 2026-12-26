@@ -41,16 +41,16 @@
 use std::collections::HashMap;
 
 use crate::structure::{End, BuiltStructure, INPUT_PORT, NodeSpec};
-use crate::{Component, Invalid, Knobs, Library, Parts, Port, Why};
+use crate::{Component, Invalid, Knobs, Library, PartBits, Parts, Port, Why};
 
 /// What one node's ports hold: per input and per output (by name), the bits of the parts held
 /// ([`crate::Parts::bits`]); a port not listed holds none.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Held {
     /// Per input, its name and the bits of the parts its value holds.
-    pub inputs: Vec<(&'static str, u32)>,
+    pub inputs: Vec<(&'static str, PartBits)>,
     /// Per output, its name and the bits of the parts its value holds.
-    pub outputs: Vec<(&'static str, u32)>,
+    pub outputs: Vec<(&'static str, PartBits)>,
     /// The knobs needing recompilation ([`crate::InputKnob::recompiles`]) whose values reach
     /// its inputs from the input nodes stating them, through the edges and the nodes passing a
     /// value of their type on: each name once, with its value.
@@ -58,15 +58,15 @@ pub struct Held {
 }
 
 impl Held {
-    fn of(list: &[(&'static str, u32)], port: &str) -> u32 {
+    fn of(list: &[(&'static str, PartBits)], port: &str) -> PartBits {
         list.iter().find(|(p, _)| *p == port).map_or(0, |(_, m)| *m)
     }
     /// The bits of the parts held on input `port`; 0 where none.
-    pub fn input(&self, port: &str) -> u32 {
+    pub fn input(&self, port: &str) -> PartBits {
         Held::of(&self.inputs, port)
     }
     /// The bits of the parts held on output `port`; 0 where none.
-    pub fn output(&self, port: &str) -> u32 {
+    pub fn output(&self, port: &str) -> PartBits {
         Held::of(&self.outputs, port)
     }
 }
@@ -102,7 +102,7 @@ pub fn knobs(mut knobs: Knobs, decl: &Component, held: &Held) -> Knobs {
 }
 
 /// The parts of `port`'s type whose bits are set in `bits`, by name.
-pub fn names(port: &Port, bits: u32) -> Vec<&'static str> {
+pub fn names(port: &Port, bits: PartBits) -> Vec<&'static str> {
     port.parts.as_ref().map_or(vec![], |p| p.names(bits))
 }
 
@@ -114,17 +114,17 @@ pub(crate) fn given(port: &Port) -> Vec<String> {
 }
 
 /// [`given`], as bits.
-pub(crate) fn given_bits(port: &Port) -> u32 {
+pub(crate) fn given_bits(port: &Port) -> PartBits {
     port.held & !port.parts.as_ref().map_or(0, Parts::stated_bits)
 }
 
 /// `bits` of `port`'s parts with the parts they need ([`crate::Parts::closed`]).
-fn closed(port: &Port, bits: u32) -> u32 {
+fn closed(port: &Port, bits: PartBits) -> PartBits {
     port.parts.as_ref().map_or(bits, |p| p.closed(bits))
 }
 
 /// The bits `bits` of `from`'s parts as those of `to`'s of the same names.
-fn by_name(from: &Port, to: &Port, bits: u32) -> u32 {
+fn by_name(from: &Port, to: &Port, bits: PartBits) -> PartBits {
     match (&from.parts, &to.parts) {
         (Some(f), Some(t)) => t.bits(f.names(bits)),
         _ => 0,
@@ -217,19 +217,19 @@ impl<'g> Table<'g> {
     /// holding some: from each input node, along every edge and through every output carrying
     /// an input holding them; and the refusals of what they state. A node whose inputs of one type
     /// hold different sets of its stated parts is refused: it is made one way.
-    fn stated(&self) -> (HashMap<At, u32>, Vec<Invalid>) {
+    fn stated(&self) -> (HashMap<At, PartBits>, Vec<Invalid>) {
         let (out, _, errors) = self.stated_and_read();
         (out, errors)
     }
 
     /// [`Table::stated`], with the stated parts some reader reads of each output (itself or through
     /// the nodes passing the value on), stated or not.
-    fn stated_and_read(&self) -> (HashMap<At, u32>, HashMap<At, u32>, Vec<Invalid>) {
+    fn stated_and_read(&self) -> (HashMap<At, PartBits>, HashMap<At, PartBits>, Vec<Invalid>) {
         let mask = |p: &Port| p.parts.as_ref().map_or(0, Parts::stated_bits);
         let (edges, carried) = (self.edges(), self.carried());
         let starting = self.starting(&edges);
         let mut errors = vec![];
-        let mut out: HashMap<At, u32> = HashMap::new();
+        let mut out: HashMap<At, PartBits> = HashMap::new();
         let first = self.structure.nodes.len();
         for (k, spec) in self.structure.inputs.iter().enumerate() {
             let Some(parts) = self.ports[first + k].as_ref().and_then(|p| p.1[0].parts.as_ref()) else { continue };
@@ -255,14 +255,14 @@ impl<'g> Table<'g> {
             }
         }
         // Held forward; supported (read) backward.
-        let mut held_in: HashMap<At, u32> = HashMap::new();
-        let mut read_in: HashMap<At, u32> = HashMap::new();
+        let mut held_in: HashMap<At, PartBits> = HashMap::new();
+        let mut read_in: HashMap<At, PartBits> = HashMap::new();
         for &(_, i) in edges.iter().chain(&carried) {
             let port = self.in_port(i);
             let reads = port.parts.as_ref().map_or(0, |p| p.bits(port.reads.iter().map(|(r, _)| *r)));
             read_in.insert(i, reads & mask(port));
         }
-        let mut read_out: HashMap<At, u32> = HashMap::new();
+        let mut read_out: HashMap<At, PartBits> = HashMap::new();
         loop {
             let before = (held_in.clone(), out.clone(), read_in.clone(), read_out.clone());
             for &(o, i) in &edges {
@@ -283,12 +283,12 @@ impl<'g> Table<'g> {
             }
         }
         for (n, spec) in self.structure.nodes.iter().enumerate() {
-            let mut bound: Vec<(At, u32)> = edges.iter().filter(|(_, i)| i.0 == n && mask(self.in_port(*i)) != 0).map(|&(_, i)| (i, held_in.get(&i).copied().unwrap_or(0))).collect();
+            let mut bound: Vec<(At, PartBits)> = edges.iter().filter(|(_, i)| i.0 == n && mask(self.in_port(*i)) != 0).map(|&(_, i)| (i, held_in.get(&i).copied().unwrap_or(0))).collect();
             bound.sort();
             bound.dedup();
             for (k, &(a, x)) in bound.iter().enumerate() {
                 if let Some(&(b, y)) = bound[k + 1..].iter().find(|(b, y)| self.in_port(*b).ty == self.in_port(a).ty && *y != x) {
-                    let said = |at: At, bits: u32| {
+                    let said = |at: At, bits: PartBits| {
                         let held = names(self.in_port(at), bits);
                         format!("`{}` holds {}", self.in_port(at).name, if held.is_empty() { "none".into() } else { held.join(", ") })
                     };
@@ -462,7 +462,7 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
         said.holds(requested, |name| knobs.get(&n)?.iter().find(|(k, _)| *k == name).map(|(_, v)| *v))
     };
     // What each input reads itself, its features as the node is made.
-    let mut reads: HashMap<(usize, usize), u32> = HashMap::new();
+    let mut reads: HashMap<(usize, usize), PartBits> = HashMap::new();
     for (n, p) in ports.iter().enumerate() {
         let Some((inputs, _)) = p else { continue };
         let without = structure.without(ids[n]);
@@ -474,7 +474,7 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
         }
     }
     let mut asked_in = reads.clone();
-    let mut asked_out: HashMap<(usize, usize), u32> = HashMap::new();
+    let mut asked_out: HashMap<(usize, usize), PartBits> = HashMap::new();
     let all = |p: &Port| p.parts.as_ref().map_or(0, Parts::all);
     for (name, end) in &structure.outputs {
         if let Some(o) = output_at(end) {
@@ -492,7 +492,7 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
     let (carried, starting) = (t.carried(), t.starting(&edges));
     // What must be given (read, beside what is only shown), traced alike.
     let mut need_in = reads.clone();
-    let mut need_out: HashMap<(usize, usize), u32> = HashMap::new();
+    let mut need_out: HashMap<(usize, usize), PartBits> = HashMap::new();
     // A value the rest of a program gives holds what it holds there, whoever reads it here.
     for (name, parts) in structure.given.iter().flatten() {
         let Some(o) = output_at(&End { node: name.clone(), port: INPUT_PORT.into() }) else { continue };
@@ -584,7 +584,7 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
     let observed = |o: (usize, usize), i: (usize, usize)| {
         structure.edges.iter().any(|e| e.observe.is_some() && output_at(&e.from) == Some(o) && input_at(&e.to) == Some(i))
     };
-    let mut given: HashMap<(usize, usize), u32> = HashMap::new();
+    let mut given: HashMap<(usize, usize), PartBits> = HashMap::new();
     let mut refused_at: Vec<End> = vec![];
     for &(o, i) in &edges {
         let brought = asked_out.get(&o).copied().unwrap_or(0);

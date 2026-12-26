@@ -16,7 +16,7 @@ use mr_core::{Extent, Access, Component, Domain, DynNode, FnDecl, Io, Out, Read,
 pub struct Node {
     tmax: f32,
     /// The parts its hits hold.
-    held: u32,
+    held: mr_core::PartBits,
     /// The heightfield's cells (`list`).
     cells: Vec<ray_query::Cell>,
 }

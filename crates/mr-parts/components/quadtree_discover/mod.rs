@@ -21,7 +21,7 @@ use mr_core::{Extent, Access, Combine, Component, Domain, DynNode, FnDecl, Io, O
 pub struct Node {
     tmax: f32,
     /// The parts its hits hold.
-    held: u32,
+    held: mr_core::PartBits,
     /// What the camera sees of the volume's bounds, `[x0, y0, x1, y1)` (`sight`).
     seen: [u32; 4],
     version: u64,

@@ -446,7 +446,7 @@ fn a_planted_element_named_as_one_variant_is_found() {
         let upload = |v: &mr_core::Value| v.downcast_ref::<Vec<u32>>().expect("words").clone();
         Port::of::<Vec<u32>>("x").stored(Stored { types, ..Stored::new(words, upload, |w, _, _| Box::new(w.to_vec())) })
     }
-    fn variant(held: u32) -> Port {
+    fn variant(held: mr_core::PartBits) -> Port {
         let port = if held == 0 { of(BARE, 1) } else { of(MORE, 2) };
         port.parts(Parts { parts: PARTS, variant: mr_core::variant(variant), stated: &[], members: false, input_knobs: &[] })
     }
@@ -466,7 +466,7 @@ fn a_planted_element_named_as_one_variant_is_found() {
     const MEMBERS: &[TypePart] =
         &[TypePart { name: "bare", doc: "words", needs: &[] }, TypePart { name: "lone", doc: "words", needs: &[] }];
     static LONE: &[ApiType] = &[ApiType { api: "text", name: "Lone", decls: "struct Lone { v: u32 }" }];
-    fn members(held: u32) -> Port {
+    fn members(held: mr_core::PartBits) -> Port {
         match held {
             1 => variant(0),
             2 => of(LONE, 1),

@@ -188,9 +188,9 @@ fn unread_mismatched_and_shown_inputs() {
     };
     let mut p = Program::compile(&shown(a), &lib).unwrap();
     // A structure output asks every part its type states, so the value holds them all.
-    let port = types()[0].1.holding(u32::MAX);
+    let port = types()[0].1.holding(mr_core::PartBits::MAX);
     let words = value(&port, 1);
-    let element = InputElement::of(a, &port.parts.map_or(vec![], |p| p.names(u32::MAX)));
+    let element = InputElement::of(a, &port.parts.map_or(vec![], |p| p.names(mr_core::PartBits::MAX)));
     p.set_input("i", &element, words.clone()).unwrap();
     let stored = port.stored.unwrap();
     assert_eq!(*output(&mut p), (stored.upload)(&(stored.download)(&words, None, stored.held)));

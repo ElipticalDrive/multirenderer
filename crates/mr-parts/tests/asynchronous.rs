@@ -2799,7 +2799,7 @@ struct Steps(Vec<u32>);
 /// A port of [`Steps`], stating that its values are changes joined by `join` where one is given.
 fn steps(name: &'static str, join: Option<mr_core::ChangesJoin>) -> Port {
     let upload = |v: &mr_core::Value| v.downcast_ref::<Steps>().expect("steps").0.clone();
-    let download = |w: &[u32], _: Option<mr_core::Value>, _: u32| -> mr_core::Value { Box::new(Steps(w.to_vec())) };
+    let download = |w: &[u32], _: Option<mr_core::Value>, _: mr_core::PartBits| -> mr_core::Value { Box::new(Steps(w.to_vec())) };
     let port = Port::of::<Steps>(name).stored(Stored::new(1, upload, download));
     match join {
         Some(join) => port.changes(join),
@@ -3128,7 +3128,7 @@ fn last_of_each(values: &[&[u32]], into: &mut Vec<u32>) {
 fn values_of_changes_piling_up_for_a_stalled_reader_stay_within_twice_their_join() {
     let keyed = |name| {
         let upload = |v: &mr_core::Value| v.downcast_ref::<Keyed>().expect("keyed").0.clone();
-        let download = |w: &[u32], _: Option<mr_core::Value>, _: u32| -> mr_core::Value { Box::new(Keyed(w.to_vec())) };
+        let download = |w: &[u32], _: Option<mr_core::Value>, _: mr_core::PartBits| -> mr_core::Value { Box::new(Keyed(w.to_vec())) };
         Port::of::<Keyed>(name).stored(Stored::new(2, upload, download)).changes(last_of_each)
     };
     let mut lib = library();

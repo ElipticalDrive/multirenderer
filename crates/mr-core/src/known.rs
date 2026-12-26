@@ -95,7 +95,7 @@ fn extent(c: &Component, knobs: &Knobs, f: usize, inputs: &[Option<&Value>]) -> 
 /// turn, to any depth ([`crate::members`]); a value given for such a port holding one member is
 /// that member's ([`spread`]).
 fn whole_made(c: &Component) -> (Component, Knobs) {
-    let all = |ports: &[crate::Port], list: &mut Vec<(&'static str, u32)>, named: &dyn Fn(&crate::Port, &str) -> bool| {
+    let all = |ports: &[crate::Port], list: &mut Vec<(&'static str, crate::PartBits)>, named: &dyn Fn(&crate::Port, &str) -> bool| {
         let mut more = false;
         for p in ports {
             if let Some(parts) = &p.parts

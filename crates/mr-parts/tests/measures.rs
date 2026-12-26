@@ -110,7 +110,7 @@ fn unmeasured_is_equality_only_and_missing_is_counted() {
     fn upload(_: &Value) -> Vec<u32> {
         vec![]
     }
-    fn download(_: &[u32], _: Option<Value>, _: u32) -> Value {
+    fn download(_: &[u32], _: Option<Value>, _: mr_core::PartBits) -> Value {
         Box::new(())
     }
     let s = Stored { ..Stored::new(2, upload, download) };

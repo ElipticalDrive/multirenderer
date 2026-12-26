@@ -291,7 +291,7 @@ pub(crate) enum Identity {
     Own(TypeId),
     /// By the type's stored form, as far as it says what it is (its functions tell nothing), and
     /// how far a piece reads.
-    Stored { words: usize, held: u32, fields: &'static [Field], reach: Across },
+    Stored { words: usize, held: crate::PartBits, fields: &'static [Field], reach: Across },
 }
 
 impl std::fmt::Debug for Splitting {

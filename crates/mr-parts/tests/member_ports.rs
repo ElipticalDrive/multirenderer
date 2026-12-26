@@ -46,14 +46,14 @@ const NEST: &[TypePart] = &[
 ];
 const INNER: &[TypePart] = &[TypePart { name: "u", doc: "a member of open functions", needs: &[] }];
 
-fn inner_variant(held: u32) -> Port {
+fn inner_variant(held: mr_core::PartBits) -> Port {
     match held {
         1 => Port::of::<U>("").category(Category::new("nest inner u", "values by index")),
         _ => Port::of::<Inner>("").category(Category::new("nest inner", "a member of members")),
     }
 }
 
-fn nest_variant(held: u32) -> Port {
+fn nest_variant(held: mr_core::PartBits) -> Port {
     match held {
         1 => Port::of::<A>("").category(Category::new("nest a", "values by index")),
         2 => inner_variant(0).parts(Parts { parts: INNER, variant: mr_core::variant(inner_variant), stated: &[], members: true, input_knobs: &[] }),
@@ -244,7 +244,7 @@ const DUO: &[TypePart] = &[
 
 fn listed(name: &'static str) -> Port {
     let upload = |v: &Value| v.downcast_ref::<Listed>().expect("a member").0.clone();
-    let download = |w: &[u32], _: Option<Value>, _: u32| Box::new(Listed(w.to_vec())) as Value;
+    let download = |w: &[u32], _: Option<Value>, _: mr_core::PartBits| Box::new(Listed(w.to_vec())) as Value;
     Port::of::<Listed>(name)
         .category(Category::new("duo a", "a stored member"))
         .stored(Stored {
@@ -253,7 +253,7 @@ fn listed(name: &'static str) -> Port {
         })
 }
 
-fn duo_variant(held: u32) -> Port {
+fn duo_variant(held: mr_core::PartBits) -> Port {
     match held {
         1 => listed(""),
         2 => Port::of::<A>("").category(Category::new("duo b", "values by index")),
@@ -729,29 +729,29 @@ const TREE: &[TypePart] = &[
 const TREE_X: &[TypePart] = &[TypePart { name: "a", doc: "a stored member", needs: &[] }];
 const TREE_Y: &[TypePart] = &[TypePart { name: "b", doc: "a stored member", needs: &[] }];
 
-fn members(port: Port, parts: &'static [TypePart], variant: fn(u32) -> Port) -> Port {
+fn members(port: Port, parts: &'static [TypePart], variant: fn(mr_core::PartBits) -> Port) -> Port {
     port.parts(Parts { parts, variant: mr_core::variant(variant), stated: &[], members: true, input_knobs: &[] })
 }
 
-fn x_variant(held: u32) -> Port {
+fn x_variant(held: mr_core::PartBits) -> Port {
     let upload = |v: &Value| v.downcast_ref::<nested::A>().expect("its list").0.clone();
-    let download = |w: &[u32], _: Option<Value>, _: u32| Box::new(nested::A(w.to_vec())) as Value;
+    let download = |w: &[u32], _: Option<Value>, _: mr_core::PartBits| Box::new(nested::A(w.to_vec())) as Value;
     match held {
         1 => Port::of::<nested::A>("").category(Category::new("tree x a", "a list")).stored(Stored::new(1, upload, download)),
         _ => Port::of::<X>("").category(Category::new("tree x", "one list")),
     }
 }
 
-fn y_variant(held: u32) -> Port {
+fn y_variant(held: mr_core::PartBits) -> Port {
     let upload = |v: &Value| v.downcast_ref::<nested::B>().expect("its list").0.clone();
-    let download = |w: &[u32], _: Option<Value>, _: u32| Box::new(nested::B(w.to_vec())) as Value;
+    let download = |w: &[u32], _: Option<Value>, _: mr_core::PartBits| Box::new(nested::B(w.to_vec())) as Value;
     match held {
         1 => Port::of::<nested::B>("").category(Category::new("tree y b", "a list")).stored(Stored::new(1, upload, download)),
         _ => Port::of::<Y>("").category(Category::new("tree y", "one list")),
     }
 }
 
-fn tree_variant(held: u32) -> Port {
+fn tree_variant(held: mr_core::PartBits) -> Port {
     match held {
         1 => members(x_variant(0), TREE_X, x_variant),
         2 => members(y_variant(0), TREE_Y, y_variant),
@@ -892,7 +892,7 @@ fn a_member_has_a_place_where_no_port_above_it_stands_for_it() {
 /// one for each part held.
 #[derive(Clone)]
 struct Three {
-    held: u32,
+    held: mr_core::PartBits,
     words: Vec<u32>,
 }
 
@@ -904,14 +904,14 @@ const THREE: &[TypePart] = &[
     TypePart { name: "z", doc: "a part stated", needs: &[] },
 ];
 
-fn width(held: u32) -> usize {
+fn width(held: mr_core::PartBits) -> usize {
     1 + held.count_ones() as usize
 }
 
 /// How a [`Three`] holding the parts `HELD` divides; it takes no other.
-struct Holding<const HELD: u32>;
+struct Holding<const HELD: mr_core::PartBits>;
 
-impl<const HELD: u32> mr_core::Split for Holding<HELD> {
+impl<const HELD: mr_core::PartBits> mr_core::Split for Holding<HELD> {
     const NAME: &'static str = "held";
     type Value = Three;
     type Piece = Three;
@@ -932,14 +932,14 @@ impl<const HELD: u32> mr_core::Split for Holding<HELD> {
 
 /// Every variant shares one Rust type and one `upload`; that of `x` and `y` alone divides their
 /// values.
-fn three_variant(held: u32) -> Port {
+fn three_variant(held: mr_core::PartBits) -> Port {
     let upload = |v: &Value| v.downcast_ref::<Three>().expect("its value").words.clone();
-    let download = |w: &[u32], _: Option<Value>, held: u32| Box::new(Three { held, words: w.to_vec() }) as Value;
+    let download = |w: &[u32], _: Option<Value>, held: mr_core::PartBits| Box::new(Three { held, words: w.to_vec() }) as Value;
     let port = Port::of::<Three>("").category(Category::new("planted threes", "a word and three parts")).stored(Stored::new(width(held), upload, download));
     if held == 0b11 { port.splits::<Holding<0b11>>() } else { port.splits::<Holding<0>>() }
 }
 
-struct Threes(u32);
+struct Threes(mr_core::PartBits);
 
 impl DynNode for Threes {
     fn call(&mut self, _: usize, io: &mut Io) {

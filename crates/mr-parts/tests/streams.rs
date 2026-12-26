@@ -55,7 +55,7 @@ impl Way for Broken {
 
 fn numbers(name: &'static str) -> Port {
     let up = |v: &mr_core::Value| v.downcast_ref::<Numbers>().expect("numbers").to_vec();
-    let down = |w: &[u32], _: Option<mr_core::Value>, _: u32| Box::new(Arc::new(w.to_vec()) as Numbers) as mr_core::Value;
+    let down = |w: &[u32], _: Option<mr_core::Value>, _: mr_core::PartBits| Box::new(Arc::new(w.to_vec()) as Numbers) as mr_core::Value;
     Port::of::<Numbers>(name).category(Category::new("planted numbers", "Whole numbers.")).stored(Stored::new(1, up, down))
 }
 

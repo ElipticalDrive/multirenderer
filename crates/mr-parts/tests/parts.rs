@@ -103,7 +103,7 @@ fn upload<E: Elem>(v: &Value) -> Vec<u32> {
     out
 }
 
-fn download<E: Elem>(w: &[u32], _: Option<Value>, _: u32) -> Value {
+fn download<E: Elem>(w: &[u32], _: Option<Value>, _: mr_core::PartBits) -> Value {
     Box::new(w.chunks_exact(E::WORDS).map(E::read).collect::<Vec<E>>())
 }
 
@@ -124,7 +124,7 @@ const TWO_PARTS: &[TypePart] = &[TypePart { name: "a", doc: "3 v, counted", need
 const ONE0: &str = "struct One0 { v: u32 }";
 const ONE1: &str = "struct One1 { v: u32, twice: u32 }";
 
-fn one_variant(held: u32) -> Port {
+fn one_variant(held: mr_core::PartBits) -> Port {
     static T0: OnceLock<[ApiType; 1]> = OnceLock::new();
     static T1: OnceLock<[ApiType; 1]> = OnceLock::new();
     let port = match held {
@@ -139,7 +139,7 @@ fn one(name: &'static str) -> Port {
     Port { name, ..one_variant(0) }
 }
 
-fn two_variant(held: u32) -> Port {
+fn two_variant(held: mr_core::PartBits) -> Port {
     static T: [OnceLock<[ApiType; 1]>; 4] = [OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new()];
     let port = match held {
         0 => grid::<Two<(), ()>>(&T[0], "Two0", "struct Two0 { v: u32 }", p::two0::CODE),
@@ -155,7 +155,7 @@ fn two(name: &'static str) -> Port {
 }
 
 /// The open type `Look`: `look(i, extent)`, the element of `One` at index i.
-fn look_variant(held: u32) -> Port {
+fn look_variant(held: mr_core::PartBits) -> Port {
     static E: [OnceLock<[(&'static str, &'static str); 1]>; 2] = [OnceLock::new(), OnceLock::new()];
     let port = match held {
         0 => Port::of::<p::Looks<()>>("").code(apis().0, p::LOOK_CODE).code(apis().1, "struct One0 { v: u32 }").empty(mr_core::Empty {
@@ -2398,9 +2398,9 @@ fn hits_and_their_node_objects_are_one_type_for_every_set_of_parts() {
     let field = giver.outputs.into_iter().find(|p| p.name == end.port).expect("its output");
     let parts = field.parts.clone().expect("a type stating parts");
     let names: Vec<&'static str> = parts.parts.iter().map(|p| p.name).collect();
-    let n = names.len() as u32;
-    let sets: Vec<u32> = [0, (1 << n) - 1].into_iter().chain((0..n).map(|k| 1 << k)).collect();
-    let held = |bits: u32| -> Vec<&'static str> {
+    let n = names.len();
+    let sets: Vec<mr_core::PartBits> = [0, (1 << n) - 1].into_iter().chain((0..n).map(|k| 1 << k)).collect();
+    let held = |bits: mr_core::PartBits| -> Vec<&'static str> {
         names.iter().enumerate().filter(|(k, _)| bits >> k & 1 == 1).map(|(_, &p)| p).collect()
     };
     let one = |mut types: Vec<std::any::TypeId>| {
@@ -2422,7 +2422,7 @@ fn hits_and_their_node_objects_are_one_type_for_every_set_of_parts() {
             continue;
         }
         holding += 1;
-        let made = |bits: u32| {
+        let made = |bits: mr_core::PartBits| {
             let at = |ports: &[usize]| {
                 ports.iter().flat_map(|&i| held(bits).into_iter().map(move |p| (i, p))).collect()
             };

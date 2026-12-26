@@ -42,7 +42,7 @@ pub fn triangles(set: &faces::Value) -> Vec<Triangle> {
 /// `held`: the parts its triangles hold; `textured`: made with textures (the input `pictures`);
 /// `fractional`: with fractional coordinates.
 struct Node {
-    held: u32,
+    held: mr_core::PartBits,
     textured: bool,
     fractional: bool,
 }

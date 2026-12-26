@@ -2,7 +2,7 @@
 //! makes them again.
 use std::collections::HashMap;
 
-use crate::{Domain, Out, Port, Write, structure::{BuiltStructure, EdgeSpec, End, Timing}, wire};
+use crate::{Domain, Out, Port, Write, structure::{BuiltStructure, EdgeSpec, End, Timing}, wire::{self, Wire}};
 use super::whole::Whole;
 
 /// What a source hands on for one output read asynchronously: the stored form of one of its
@@ -102,7 +102,7 @@ impl HandedClosure {
     /// Itself in a message to another machine, field by field.
     pub(crate) fn put(&self, m: wire::Out) -> wire::Out {
         let pairs = |m: wire::Out, l: &[(usize, usize)]| l.iter().fold(m.u64(l.len() as u64), |m, p| m.u64(p.0 as u64).u64(p.1 as u64));
-        let bits = |m: wire::Out, l: &[(&'static str, u32)]| l.iter().fold(m.u64(l.len() as u64), |m, p| m.str(p.0).u32(p.1));
+        let bits = |m: wire::Out, l: &[(&'static str, crate::PartBits)]| l.iter().fold(m.u64(l.len() as u64), |m, p| p.1.put(m.str(p.0)));
         self.nodes.iter().fold(m.u64(self.output as u64).u64(self.nodes.len() as u64), |m, c| {
             let m = m.str(&c.id).str(&c.origin).str(&c.component);
             let m = c.knobs.iter().fold(m.u64(c.knobs.len() as u64), |m, k| m.str(&k.0).f64(k.1));
@@ -133,8 +133,8 @@ impl HandedClosure {
                 reads: list(m, |m| Ok((n(m)?, n(m)?)))?,
                 empties: list(m, n)?,
                 held: crate::parts::Held {
-                    inputs: list(m, |m| Ok((m.name()?, m.u32()?)))?,
-                    outputs: list(m, |m| Ok((m.name()?, m.u32()?)))?,
+                    inputs: list(m, |m| Ok((m.name()?, crate::PartBits::take(m)?)))?,
+                    outputs: list(m, |m| Ok((m.name()?, crate::PartBits::take(m)?)))?,
                     knobs: list(m, |m| Ok((m.name()?, m.f64()?)))?,
                 },
             })

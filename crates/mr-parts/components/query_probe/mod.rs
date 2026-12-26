@@ -115,7 +115,7 @@ pub struct Node {
     aim: bool,
     ends: bool,
     /// The parts its hits hold.
-    held: u32,
+    held: mr_core::PartBits,
 }
 
 /// The query's answer along the ray of pixel `px`, for scalar code built together (the query

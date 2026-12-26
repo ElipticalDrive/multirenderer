@@ -177,7 +177,7 @@ const PRELUDE: &str = concat!(
 /// holding every part; none for a port absent or of a type declaring none.
 fn part_fields(p: Option<&Port>) -> Vec<&'static str> {
     let Some(parts) = p.and_then(|p| p.parts.as_ref()) else { return vec![] };
-    let all = (parts.variant)((1u32 << parts.parts.len()) - 1);
+    let all = (parts.variant)(parts.all());
     all.stored.or(all.element).map_or(vec![], |s| s.fields.iter().map(|f| f.name).collect())
 }
 
@@ -1498,7 +1498,7 @@ mod tests {
 
     /// A type of a word `k` declaring the parts `a` (fields `a0`, `a1`) and `b` (field `b0`):
     /// its element holding the parts whose bits are set in `held`.
-    fn variant(held: u32) -> Port {
+    fn variant(held: mr_core::PartBits) -> Port {
         const K: Field = Field { name: "k", word: 0, number: Number::U32 };
         const fn f(name: &'static str, word: usize) -> Field {
             Field { name, word, number: Number::F32 }

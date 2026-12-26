@@ -67,7 +67,7 @@ type Numbers = Arc<Vec<u32>>;
 
 fn numbers(name: &'static str) -> Port {
     let up = |v: &mr_core::Value| v.downcast_ref::<Numbers>().expect("numbers").to_vec();
-    let down = |w: &[u32], _: Option<mr_core::Value>, _: u32| Box::new(Arc::new(w.to_vec()) as Numbers) as mr_core::Value;
+    let down = |w: &[u32], _: Option<mr_core::Value>, _: mr_core::PartBits| Box::new(Arc::new(w.to_vec()) as Numbers) as mr_core::Value;
     // Split by their stored form where a work group runs over them.
     Port::of::<Numbers>(name).stored(Stored::new(1, up, down)).splits_as_stored(mr_core::Across::Anywhere)
 }
@@ -122,16 +122,16 @@ struct Wide(Vec<u32>);
 
 const PAIR_PARTS: &[TypePart] = &[TypePart { name: "twice", doc: "each number doubled", needs: &[] }];
 
-fn pair_variant(held: u32) -> Port {
+fn pair_variant(held: mr_core::PartBits) -> Port {
     let port = match held {
         0 => {
             let up = |v: &mr_core::Value| v.downcast_ref::<Arc<Narrow>>().expect("narrow").0.clone();
-            let down = |w: &[u32], _: Option<mr_core::Value>, _: u32| Box::new(Arc::new(Narrow(w.to_vec()))) as mr_core::Value;
+            let down = |w: &[u32], _: Option<mr_core::Value>, _: mr_core::PartBits| Box::new(Arc::new(Narrow(w.to_vec()))) as mr_core::Value;
             Port::of::<Arc<Narrow>>("").stored(Stored::new(1, up, down))
         }
         _ => {
             let up = |v: &mr_core::Value| v.downcast_ref::<Arc<Wide>>().expect("wide").0.clone();
-            let down = |w: &[u32], _: Option<mr_core::Value>, _: u32| Box::new(Arc::new(Wide(w.to_vec()))) as mr_core::Value;
+            let down = |w: &[u32], _: Option<mr_core::Value>, _: mr_core::PartBits| Box::new(Arc::new(Wide(w.to_vec()))) as mr_core::Value;
             Port::of::<Arc<Wide>>("").stored(Stored::new(2, up, down))
         }
     };
@@ -195,7 +195,7 @@ struct Lit(Vec<u32>);
 
 fn lit(name: &'static str) -> Port {
     let up = |v: &mr_core::Value| v.downcast_ref::<Lit>().expect("lit").0.clone();
-    let down = |w: &[u32], _: Option<mr_core::Value>, _: u32| Box::new(Lit(w.to_vec())) as mr_core::Value;
+    let down = |w: &[u32], _: Option<mr_core::Value>, _: mr_core::PartBits| Box::new(Lit(w.to_vec())) as mr_core::Value;
     Port::of::<Lit>(name).stored(Stored::new(1, up, down)).category(Category::new("lit numbers", "numbers of light").carrying(&[LIGHT]))
 }
 
@@ -233,7 +233,7 @@ struct Member<const K: usize>(Vec<u32>);
 
 fn member<const K: usize>(category: Category) -> Port {
     let up = |v: &mr_core::Value| v.downcast_ref::<Member<K>>().expect("a member").0.clone();
-    let down = |w: &[u32], _: Option<mr_core::Value>, _: u32| Box::new(Member::<K>(w.to_vec())) as mr_core::Value;
+    let down = |w: &[u32], _: Option<mr_core::Value>, _: mr_core::PartBits| Box::new(Member::<K>(w.to_vec())) as mr_core::Value;
     Port::of::<Member<K>>("").stored(Stored::new(1, up, down)).category(category)
 }
 
@@ -242,7 +242,7 @@ const DUO: &[TypePart] = &[
     TypePart { name: "b", doc: "the numbers doubled", needs: &[] },
 ];
 
-fn duo_variant(held: u32) -> Port {
+fn duo_variant(held: mr_core::PartBits) -> Port {
     match held {
         1 => member::<0>(Category::new("duo a", "numbers")),
         2 => member::<1>(Category::new("duo b", "the numbers doubled")),
@@ -2291,7 +2291,7 @@ struct Steps(Vec<u32>);
 
 fn steps(name: &'static str) -> Port {
     let up = |v: &mr_core::Value| v.downcast_ref::<Steps>().expect("steps").0.clone();
-    let down = |w: &[u32], _: Option<mr_core::Value>, _: u32| Box::new(Steps(w.to_vec())) as mr_core::Value;
+    let down = |w: &[u32], _: Option<mr_core::Value>, _: mr_core::PartBits| Box::new(Steps(w.to_vec())) as mr_core::Value;
     Port::of::<Steps>(name).stored(Stored::new(1, up, down)).changes(mr_core::end_to_end)
 }
 

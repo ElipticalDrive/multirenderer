@@ -12,7 +12,7 @@ use std::any::Any;
 use std::fmt::Debug;
 use std::marker::PhantomData;
 
-use super::{Difference, Knobs, Number, TypePart};
+use super::{Difference, Knobs, Number, PartBits, TypePart};
 
 /// A part of an element given on demand ([`TypePart`]), as a type: its value and its words.
 pub trait ElementPart: Send + Sync + 'static {
@@ -55,7 +55,7 @@ pub trait Members: Copy + Debug + PartialEq + Send + Sync + 'static {
         self.get::<X>().is_some()
     }
     /// The bits of the members it holds (bit `i` member `i` of its shape).
-    fn bits(&self) -> u32;
+    fn bits(&self) -> PartBits;
     /// `to` with each member both hold set to this one's value.
     fn keep_in<T: Members>(&self, to: T) -> T;
 }
@@ -67,19 +67,19 @@ pub trait Set: Members + Default {
     /// How many parts its shape lists.
     const COUNT: u32;
     /// Bit `i` set where part `i` is held.
-    const BITS: u32;
+    const BITS: PartBits;
     /// The words of the parts held.
     const WORDS: usize;
     /// Every part held at its value [`ElementPart::NONE`].
     const NONE: Self;
     /// Each part set in `bits` (bit 0 its first) at its value in a node made with `k`
     /// ([`ElementPart::made`]), the others at none: a knob is asked by the parts held alone.
-    fn made(bits: u32, k: &Knobs) -> Self;
+    fn made(bits: PartBits, k: &Knobs) -> Self;
     /// The bit of part `X` in its shape, if it lists it.
     fn position<X: ElementPart>() -> Option<u32>;
     /// `to` with each part held here whose bit is set in `bits` (bit 0 this one's first) set to
     /// this one's value.
-    fn keep_held<T: Members>(&self, bits: u32, to: T) -> T;
+    fn keep_held<T: Members>(&self, bits: PartBits, to: T) -> T;
     /// Writes the words of the parts held, in order.
     fn write(&self, out: &mut Vec<u32>);
     /// The parts held from their words.
@@ -92,21 +92,21 @@ pub trait Set: Members + Default {
     fn fields(out: &mut Vec<(&'static str, Number)>);
     /// The fields of the parts of this shape set in `bits`, in order: [`Set::fields`] of the
     /// set holding them, for code knowing the set only at run time.
-    fn fields_held(bits: u32, out: &mut Vec<(&'static str, Number)>);
+    fn fields_held(bits: PartBits, out: &mut Vec<(&'static str, Number)>);
     /// Where the parts of the set of this shape holding those set in `bits` (bit 0 its first)
     /// lie in a value of it, by the rules of `#[repr(C)]` (every set type is): computed from the
     /// bits, for code knowing the set only at run time.
-    fn laid_held(bits: u32) -> Laid;
+    fn laid_held(bits: PartBits) -> Laid;
     /// The offset of each part, where held, in a value this set lies in at offset `at`: where
     /// the compiler laid them (`offset_of!`), to check [`Set::laid_held`] against.
     fn placed(at: usize, out: &mut Vec<Option<usize>>);
     /// `to` with the parts of this shape set in `bits` read from `words`, their fields in order
     /// (as [`Set::write`] writes those of a set holding them).
-    fn read_held<T: Members>(bits: u32, words: &[u32], to: T) -> T;
+    fn read_held<T: Members>(bits: PartBits, words: &[u32], to: T) -> T;
     /// The words of the parts of this shape set in `bits`, `from`'s values of them, in order.
-    fn write_held<T: Members>(bits: u32, from: &T, out: &mut Vec<u32>);
+    fn write_held<T: Members>(bits: PartBits, from: &T, out: &mut Vec<u32>);
     /// How the parts of this shape set in `bits` differ between `a` and `b`, in order.
-    fn differ_held<T: Members>(bits: u32, a: &T, b: &T, out: &mut Vec<Difference>);
+    fn differ_held<T: Members>(bits: PartBits, a: &T, b: &T, out: &mut Vec<Difference>);
 }
 
 /// Where the parts of a set lie in a value of it: its size and alignment and the offset of each
@@ -161,7 +161,7 @@ pub struct Not<X, R>(pub PhantomData<X>, pub R);
 
 /// The bits of the members of shape `Shape` a node is made with, as features by their names
 /// ([`Knobs::with`]).
-pub(crate) fn with_bits<Shape: Set>(k: &Knobs) -> u32 {
+pub(crate) fn with_bits<Shape: Set>(k: &Knobs) -> PartBits {
     let mut members = vec![];
     Shape::parts(&mut members);
     members.iter().enumerate().filter(|(_, m)| k.with(m.name)).fold(0, |m, (b, _)| m | 1 << b)
@@ -172,13 +172,13 @@ pub(crate) fn with_bits<Shape: Set>(k: &Knobs) -> u32 {
 /// set of the shape, each member's work done where held, nothing where not.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Chosen<Shape> {
-    bits: u32,
+    bits: PartBits,
     values: Shape,
 }
 
 impl<Shape: Set> Chosen<Shape> {
     /// The members set in `bits` held, each at its value of none.
-    pub fn new(bits: u32) -> Chosen<Shape> {
+    pub fn new(bits: PartBits) -> Chosen<Shape> {
         assert!(bits >> Shape::COUNT == 0, "members held beyond the {} its shape lists", Shape::COUNT);
         Chosen { bits, values: Shape::NONE }
     }
@@ -198,7 +198,7 @@ impl<Shape: Set> Members for Chosen<Shape> {
         if self.held::<X>() { self.values.get::<X>() } else { None }
     }
     #[inline]
-    fn bits(&self) -> u32 {
+    fn bits(&self) -> PartBits {
         self.bits
     }
     #[inline]
@@ -251,7 +251,7 @@ impl Members for Nil {
         None
     }
     #[inline]
-    fn bits(&self) -> u32 {
+    fn bits(&self) -> PartBits {
         0
     }
     #[inline]
@@ -262,10 +262,10 @@ impl Members for Nil {
 
 impl Set for Nil {
     const COUNT: u32 = 0;
-    const BITS: u32 = 0;
+    const BITS: PartBits = 0;
     const WORDS: usize = 0;
     const NONE: Nil = Nil;
-    fn made(_: u32, _: &Knobs) -> Nil {
+    fn made(_: PartBits, _: &Knobs) -> Nil {
         Nil
     }
     #[inline]
@@ -273,7 +273,7 @@ impl Set for Nil {
         None
     }
     #[inline]
-    fn keep_held<T: Members>(&self, _: u32, to: T) -> T {
+    fn keep_held<T: Members>(&self, _: PartBits, to: T) -> T {
         to
     }
     #[inline]
@@ -285,16 +285,16 @@ impl Set for Nil {
     fn differ(&self, _: &Nil, _: &mut Vec<Difference>) {}
     fn parts(_: &mut Vec<TypePart>) {}
     fn fields(_: &mut Vec<(&'static str, Number)>) {}
-    fn fields_held(_: u32, _: &mut Vec<(&'static str, Number)>) {}
-    fn laid_held(_: u32) -> Laid {
+    fn fields_held(_: PartBits, _: &mut Vec<(&'static str, Number)>) {}
+    fn laid_held(_: PartBits) -> Laid {
         Laid { size: 0, align: 1, at: vec![] }
     }
     fn placed(_: usize, _: &mut Vec<Option<usize>>) {}
-    fn read_held<T: Members>(_: u32, _: &[u32], to: T) -> T {
+    fn read_held<T: Members>(_: PartBits, _: &[u32], to: T) -> T {
         to
     }
-    fn write_held<T: Members>(_: u32, _: &T, _: &mut Vec<u32>) {}
-    fn differ_held<T: Members>(_: u32, _: &T, _: &T, _: &mut Vec<Difference>) {}
+    fn write_held<T: Members>(_: PartBits, _: &T, _: &mut Vec<u32>) {}
+    fn differ_held<T: Members>(_: PartBits, _: &T, _: &T, _: &mut Vec<Difference>) {}
 }
 
 impl<X: ElementPart, R: Set> Members for Has<X, R> {
@@ -307,21 +307,21 @@ impl<X: ElementPart, R: Set> Members for Has<X, R> {
         if const { same::<X, Y>() } { Some(cast(self.0)) } else { self.1.get::<Y>() }
     }
     #[inline]
-    fn bits(&self) -> u32 {
+    fn bits(&self) -> PartBits {
         <Self as Set>::BITS
     }
     #[inline]
     fn keep_in<T: Members>(&self, to: T) -> T {
-        self.keep_held(u32::MAX, to)
+        self.keep_held(PartBits::MAX, to)
     }
 }
 
 impl<X: ElementPart, R: Set> Set for Has<X, R> {
     const COUNT: u32 = R::COUNT + 1;
-    const BITS: u32 = R::BITS << 1 | 1;
+    const BITS: PartBits = R::BITS << 1 | 1;
     const WORDS: usize = X::FIELDS.len() + R::WORDS;
     const NONE: Self = Has(X::NONE, R::NONE);
-    fn made(bits: u32, k: &Knobs) -> Self {
+    fn made(bits: PartBits, k: &Knobs) -> Self {
         Has(if bits & 1 == 1 { X::made(k) } else { X::NONE }, R::made(bits >> 1, k))
     }
     #[inline]
@@ -329,7 +329,7 @@ impl<X: ElementPart, R: Set> Set for Has<X, R> {
         if same::<X, Y>() { Some(0) } else { R::position::<Y>().map(|b| b + 1) }
     }
     #[inline]
-    fn keep_held<T: Members>(&self, bits: u32, to: T) -> T {
+    fn keep_held<T: Members>(&self, bits: PartBits, to: T) -> T {
         let v = self.0;
         let to = if bits & 1 == 1 { to.with::<X>(|| v) } else { to };
         self.1.keep_held(bits >> 1, to)
@@ -356,13 +356,13 @@ impl<X: ElementPart, R: Set> Set for Has<X, R> {
         out.extend_from_slice(X::FIELDS);
         R::fields(out);
     }
-    fn fields_held(bits: u32, out: &mut Vec<(&'static str, Number)>) {
+    fn fields_held(bits: PartBits, out: &mut Vec<(&'static str, Number)>) {
         if bits & 1 == 1 {
             out.extend_from_slice(X::FIELDS);
         }
         R::fields_held(bits >> 1, out);
     }
-    fn laid_held(bits: u32) -> Laid {
+    fn laid_held(bits: PartBits) -> Laid {
         let rest = R::laid_held(bits >> 1);
         if bits & 1 == 1 { rest.after::<X>() } else { rest.without() }
     }
@@ -370,20 +370,20 @@ impl<X: ElementPart, R: Set> Set for Has<X, R> {
         out.push(Some(at + std::mem::offset_of!(Self, 0)));
         R::placed(at + std::mem::offset_of!(Self, 1), out);
     }
-    fn read_held<T: Members>(bits: u32, words: &[u32], to: T) -> T {
+    fn read_held<T: Members>(bits: PartBits, words: &[u32], to: T) -> T {
         if bits & 1 == 0 {
             return R::read_held(bits >> 1, words, to);
         }
         let n = X::FIELDS.len();
         R::read_held(bits >> 1, &words[n..], to.with::<X>(|| X::read(&words[..n])))
     }
-    fn write_held<T: Members>(bits: u32, from: &T, out: &mut Vec<u32>) {
+    fn write_held<T: Members>(bits: PartBits, from: &T, out: &mut Vec<u32>) {
         if bits & 1 == 1 {
             X::write(&from.get::<X>().unwrap_or(X::NONE), out);
         }
         R::write_held(bits >> 1, from, out);
     }
-    fn differ_held<T: Members>(bits: u32, a: &T, b: &T, out: &mut Vec<Difference>) {
+    fn differ_held<T: Members>(bits: PartBits, a: &T, b: &T, out: &mut Vec<Difference>) {
         if bits & 1 == 1 {
             let (a_, b_) = (a.get::<X>().unwrap_or(X::NONE), b.get::<X>().unwrap_or(X::NONE));
             out.extend(X::differ(&a_, &b_));
@@ -402,21 +402,21 @@ impl<X: ElementPart, R: Set> Members for Not<X, R> {
         self.1.get::<Y>()
     }
     #[inline]
-    fn bits(&self) -> u32 {
+    fn bits(&self) -> PartBits {
         <Self as Set>::BITS
     }
     #[inline]
     fn keep_in<T: Members>(&self, to: T) -> T {
-        self.keep_held(u32::MAX, to)
+        self.keep_held(PartBits::MAX, to)
     }
 }
 
 impl<X: ElementPart, R: Set> Set for Not<X, R> {
     const COUNT: u32 = R::COUNT + 1;
-    const BITS: u32 = R::BITS << 1;
+    const BITS: PartBits = R::BITS << 1;
     const WORDS: usize = R::WORDS;
     const NONE: Self = Not(PhantomData, R::NONE);
-    fn made(bits: u32, k: &Knobs) -> Self {
+    fn made(bits: PartBits, k: &Knobs) -> Self {
         Not(PhantomData, R::made(bits >> 1, k))
     }
     #[inline]
@@ -424,7 +424,7 @@ impl<X: ElementPart, R: Set> Set for Not<X, R> {
         if same::<X, Y>() { Some(0) } else { R::position::<Y>().map(|b| b + 1) }
     }
     #[inline]
-    fn keep_held<T: Members>(&self, bits: u32, to: T) -> T {
+    fn keep_held<T: Members>(&self, bits: PartBits, to: T) -> T {
         self.1.keep_held(bits >> 1, to)
     }
     #[inline]
@@ -445,23 +445,23 @@ impl<X: ElementPart, R: Set> Set for Not<X, R> {
     fn fields(out: &mut Vec<(&'static str, Number)>) {
         R::fields(out);
     }
-    fn fields_held(bits: u32, out: &mut Vec<(&'static str, Number)>) {
+    fn fields_held(bits: PartBits, out: &mut Vec<(&'static str, Number)>) {
         R::fields_held(bits >> 1, out);
     }
-    fn laid_held(bits: u32) -> Laid {
+    fn laid_held(bits: PartBits) -> Laid {
         R::laid_held(bits >> 1).without()
     }
     fn placed(at: usize, out: &mut Vec<Option<usize>>) {
         out.push(None);
         R::placed(at + std::mem::offset_of!(Self, 1), out);
     }
-    fn read_held<T: Members>(bits: u32, words: &[u32], to: T) -> T {
+    fn read_held<T: Members>(bits: PartBits, words: &[u32], to: T) -> T {
         R::read_held(bits >> 1, words, to)
     }
-    fn write_held<T: Members>(bits: u32, from: &T, out: &mut Vec<u32>) {
+    fn write_held<T: Members>(bits: PartBits, from: &T, out: &mut Vec<u32>) {
         R::write_held(bits >> 1, from, out);
     }
-    fn differ_held<T: Members>(bits: u32, a: &T, b: &T, out: &mut Vec<Difference>) {
+    fn differ_held<T: Members>(bits: PartBits, a: &T, b: &T, out: &mut Vec<Difference>) {
         R::differ_held(bits >> 1, a, b, out);
     }
 }
@@ -574,7 +574,7 @@ mod tests {
     /// A set's bits are the parts it holds, its words theirs.
     #[test]
     fn a_set_knows_its_bits_and_words() {
-        fn seen<S: Set>() -> (u32, usize) {
+        fn seen<S: Set>() -> (PartBits, usize) {
             (S::BITS, S::WORDS)
         }
         let sets = [seen::<Not<A, Not<B, Nil>>>(), seen::<Has<A, Not<B, Nil>>>(), seen::<Not<A, Has<B, Nil>>>(), seen::<Shape>()];

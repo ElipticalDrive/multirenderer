@@ -979,7 +979,7 @@ fn triangles_drawn_on_a_work_group_give_the_hits_of_one_unit() {
 fn a_piece_of_triangles_keeps_the_parts_they_hold() {
     let lib = mr_parts::library();
     let plain = lib.component("triangle_raster").unwrap().inputs[0].clone();
-    let port = plain.holding(u32::MAX);
+    let port = plain.holding(mr_core::PartBits::MAX);
     let (form, plain) = (port.stored.unwrap(), plain.stored.unwrap());
     assert!(form.words > plain.words);
     let words: Vec<u32> = (0..12 * form.words as u32).map(|i| (i as f32).to_bits()).collect();

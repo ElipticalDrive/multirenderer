@@ -95,7 +95,7 @@ fn copies<T: Element>(of: &[T]) -> impl Iterator<Item = T> {
 
 /// The port of the fields of family `F`'s elements holding the parts set in `held` (the family's
 /// own: [`Family::port`]), stating them.
-fn parted_variant<F: Family>(held: u32) -> Port {
+fn parted_variant<F: Family>(held: mr_core::PartBits) -> Port {
     F::port(held).category(FIELD.of(const { &F::CATEGORY })).parts(Parts { parts: F::PARTS, variant: mr_core::variant(parted_variant::<F>), stated: &[], members: false, input_knobs: &[] })
 }
 
@@ -300,7 +300,7 @@ fn upload<T: Element>(v: &mr_core::Value) -> Vec<u32> {
     out
 }
 
-fn download<T: Element>(words: &[u32], reuse: Option<mr_core::Value>, _: u32) -> mr_core::Value {
+fn download<T: Element>(words: &[u32], reuse: Option<mr_core::Value>, _: mr_core::PartBits) -> mr_core::Value {
     let values = words.chunks_exact(T::WORDS).map(T::read);
     if let Some(mut old) = reuse
         && let Some(f) = old.downcast_mut::<Value<T>>().and_then(Arc::get_mut)

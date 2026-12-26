@@ -146,7 +146,7 @@ pub fn put<T: Shares + Send + Sync + 'static>(io: &mut Io, port: usize, v: T) {
 
 /// The share `v` for built code whose reader takes fewer parts than it holds: itself, asked for
 /// what its reader asks.
-pub fn narrow(v: &mr_core::Value, _: u32) -> mr_core::Value {
+pub fn narrow(v: &mr_core::Value, _: mr_core::PartBits) -> mr_core::Value {
     Box::new(v.downcast_ref::<Value>().expect("a light's share").clone())
 }
 
@@ -159,13 +159,13 @@ fn upload<const W: usize>(v: &mr_core::Value) -> Vec<u32> {
     v.downcast_ref::<Vec<[f32; W]>>().expect("shares").iter().flatten().map(|f| f.to_bits()).collect()
 }
 
-fn download<const W: usize>(words: &[u32], _: Option<mr_core::Value>, _: u32) -> mr_core::Value {
+fn download<const W: usize>(words: &[u32], _: Option<mr_core::Value>, _: mr_core::PartBits) -> mr_core::Value {
     let shares: Vec<[f32; W]> = words.as_chunks::<W>().0.iter().map(|w| w.map(f32::from_bits)).collect();
     Box::new(shares)
 }
 
 /// The port of the type holding the parts set in `held`.
-fn variant(held: u32) -> Port {
+fn variant(held: mr_core::PartBits) -> Port {
     let answers = match held & 1 {
         0 => Stored { types: ONE, ..Stored::new(1, upload::<1>, download::<1>) },
         _ => Stored { types: EACH, held: 1, ..Stored::new(4, upload::<4>, download::<4>) },

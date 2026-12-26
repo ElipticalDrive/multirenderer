@@ -15,7 +15,7 @@ const SIZE: [u32; 2] = [47, 32];
 
 /// Gives its input's values with that of each pixel of odd x + y replaced by the value of
 /// another pixel, far from it: read and written in the stored form of the parts held.
-struct Stirred(u32, Port);
+struct Stirred(mr_core::PartBits, Port);
 
 /// The pixel whose value pixel `i` of `n` is given.
 fn from(i: usize, n: usize) -> usize {

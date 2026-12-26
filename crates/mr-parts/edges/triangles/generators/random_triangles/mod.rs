@@ -16,7 +16,7 @@ use mr_core::{Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, Out, Read
 
 struct Node {
     /// The parts its triangles hold.
-    held: u32,
+    held: mr_core::PartBits,
     seed: u32,
     count: u32,
     range: u32,

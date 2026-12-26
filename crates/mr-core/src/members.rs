@@ -26,7 +26,7 @@ pub fn name(port: &str, part: &str) -> &'static str {
 }
 
 /// The members `port` holds by `bits`, in the order of its parts: (part's index, its name).
-fn held(port: &Port, bits: u32) -> Vec<(usize, &'static str)> {
+fn held(port: &Port, bits: crate::PartBits) -> Vec<(usize, &'static str)> {
     match &port.parts {
         Some(p) if p.members => p.parts.iter().enumerate().filter(|(k, _)| bits >> k & 1 == 1).map(|(k, t)| (k, t.name)).collect(),
         _ => vec![],
@@ -122,7 +122,7 @@ pub(crate) fn expand(decl: &mut Component, held: &Held) {
 /// Per port of a type of members among `ports` (declared, or as [`expand`] left them), each
 /// member held (`held` by the port's name): the port's index, the part's name, and the index of
 /// the port its member is (none where not expanded).
-pub(crate) fn indices(ports: &[Port], held: impl Fn(&str) -> u32) -> Vec<(usize, &'static str, usize)> {
+pub(crate) fn indices(ports: &[Port], held: impl Fn(&str) -> crate::PartBits) -> Vec<(usize, &'static str, usize)> {
     let mut out = vec![];
     for (i, p) in ports.iter().enumerate() {
         for (_, part) in self::held(p, held(p.name)) {

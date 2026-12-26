@@ -52,11 +52,11 @@ fn word<T: Word>() -> Port {
     Port::of::<T>("").category(Category::new(T::NAME, "a word")).stored(Stored::new(1, up, down))
 }
 
-fn members(port: Port, parts: &'static [TypePart], variant: fn(u32) -> Port) -> Port {
+fn members(port: Port, parts: &'static [TypePart], variant: fn(mr_core::PartBits) -> Port) -> Port {
     port.parts(Parts { parts, variant: mr_core::variant(variant), stated: &[], members: true, input_knobs: &[] })
 }
 
-fn inner_variant(held: u32) -> Port {
+fn inner_variant(held: mr_core::PartBits) -> Port {
     match held {
         1 => word::<U>(),
         2 => word::<V>(),
@@ -64,7 +64,7 @@ fn inner_variant(held: u32) -> Port {
     }
 }
 
-fn nest_variant(held: u32) -> Port {
+fn nest_variant(held: mr_core::PartBits) -> Port {
     match held {
         1 => inner(""),
         2 => word::<Plain>(),

@@ -28,7 +28,7 @@ pub struct Node {
     /// How far a ray may stray from its column's plane in exact mode.
     in_plane: f32,
     /// The parts its hits hold.
-    held: u32,
+    held: mr_core::PartBits,
 }
 
 /// Where `ray` first meets the solid box of the column at `(x, z)`, within `0..=tmax`: the same

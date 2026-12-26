@@ -290,7 +290,7 @@ $end
 ";
 
 /// The bit of part `name` among the parts of hits ([`PARTS`]).
-const fn bit(name: &str) -> u32 {
+const fn bit(name: &str) -> mr_core::PartBits {
     let mut k = 0;
     while !mr_core::named(name, PARTS[k].name) {
         k += 1;
@@ -299,7 +299,7 @@ const fn bit(name: &str) -> u32 {
 }
 
 /// A query whose hits are given what follows of the parts whose bits are set ([`FOLLOWS`]).
-pub struct Followed<Q>(pub Q, pub u32);
+pub struct Followed<Q>(pub Q, pub mr_core::PartBits);
 
 impl<Q: Finds> Finds for Followed<Q> {
     #[inline]
@@ -311,12 +311,12 @@ impl<Q: Finds> Finds for Followed<Q> {
 /// `q` giving what follows of the parts whose bits are set in `bits`: for built code, the
 /// scalar `given` of [`FOLLOWS`].
 #[inline]
-pub fn given<Q: Finds>(q: Q, bits: u32) -> Followed<Q> {
+pub fn given<Q: Finds>(q: Q, bits: mr_core::PartBits) -> Followed<Q> {
     Followed(q, bits)
 }
 
 /// The query `v` (natively) giving what follows of the parts whose bits are set in `bits`.
-fn followed(v: &mr_core::Value, bits: u32) -> mr_core::Value {
+fn followed(v: &mr_core::Value, bits: mr_core::PartBits) -> mr_core::Value {
     let query = v.downcast_ref::<Value>().expect("a ray query").clone();
     // Nothing is computed for the other parts: their values are those of none.
     Box::new(if bits & const { bit(EXIT) } == 0 { query } else { Arc::new(Followed(query, bits)) })
@@ -682,7 +682,7 @@ impl<S: Members> Hit<S> {
     /// ([`FOLLOWS`]), each only where held, a miss as it is: where the ray leaves its cell
     /// ([`exit_of`]).
     #[inline]
-    pub fn followed(self, ray: &Ray, bits: u32) -> Hit<S> {
+    pub fn followed(self, ray: &Ray, bits: mr_core::PartBits) -> Hit<S> {
         if self.material == 0 || bits & const { bit(EXIT) } == 0 {
             return self;
         }
@@ -1033,15 +1033,15 @@ struct Words {
 }
 
 /// The fields of the parts set in `held`.
-fn fields_held(held: u32) -> Vec<(&'static str, Number)> {
+fn fields_held(held: mr_core::PartBits) -> Vec<(&'static str, Number)> {
     let mut out = vec![];
     Full::fields_held(held, &mut out);
     out
 }
 
 /// [`Words`] of the set holding the parts set in `held`, made once.
-fn words(held: u32) -> Words {
-    static MADE: OnceLock<Mutex<HashMap<u32, Words>>> = OnceLock::new();
+fn words(held: mr_core::PartBits) -> Words {
+    static MADE: OnceLock<Mutex<HashMap<mr_core::PartBits, Words>>> = OnceLock::new();
     let mut made = MADE.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner());
     *made.entry(held).or_insert_with(|| {
         let names: Vec<&str> = PARTS.iter().enumerate().filter(|(k, _)| held >> k & 1 == 1).map(|(_, p)| p.name).collect();
@@ -1104,7 +1104,7 @@ impl<S: Set> Element for Hit<S> {
 }
 
 /// The bits of the parts the value on output `output` holds, as its node's knobs say.
-pub(crate) fn held_out(k: &Knobs, output: usize) -> u32 {
+pub(crate) fn held_out(k: &Knobs, output: usize) -> mr_core::PartBits {
     PARTS.iter().enumerate().filter(|(_, p)| k.output_holds(output, p.name)).fold(0, |m, (b, _)| m | 1 << b)
 }
 
@@ -1170,7 +1170,7 @@ impl Family for Hits {
     const PARTS: &'static [TypePart] = PARTS;
     type Shape = Full;
     const CATEGORY: Category = HITS;
-    fn port(held: u32) -> Port {
+    fn port(held: mr_core::PartBits) -> Port {
         let w = words(held);
         let stored = Stored {
             types: w.types,
@@ -1203,7 +1203,7 @@ fn upload_field(v: &mr_core::Value) -> Vec<u32> {
 }
 
 /// The field of hits holding the parts set in `held` of its stored form.
-fn download_field(words: &[u32], _: Option<mr_core::Value>, held: u32) -> mr_core::Value {
+fn download_field(words: &[u32], _: Option<mr_core::Value>, held: mr_core::PartBits) -> mr_core::Value {
     Box::new(Arc::new(laid::HitField::from_stored(held, words)) as laid::Value)
 }
 
@@ -1214,7 +1214,7 @@ pub fn to<A: Set, B: Set>(e: &Hit<A>) -> Hit<B> {
 }
 
 /// The hit holding the parts set in `held` of its stored words.
-fn stored_hit(w: &[u32], held: u32) -> Hit<Held> {
+fn stored_hit(w: &[u32], held: mr_core::PartBits) -> Hit<Held> {
     let none = Hit::of(Held::new(held), f32::from_bits(w[0]), [w[1] as i32, w[2] as i32, w[3] as i32], w[w.len() - 1] as u16);
     Hit { parts: Full::read_held(held, &w[4..], none.parts), ..none }
 }
@@ -1223,7 +1223,7 @@ fn stored_hit(w: &[u32], held: u32) -> Hit<Held> {
 /// (another cell or material, or a hit for a miss); else each part held in its own measure
 /// ([`ElementPart::differ`]), and t in rounding steps; where t is the same, another triangle
 /// named ([`WRONG_TRIANGLE`]; at another t it follows from the t).
-fn measure(a: &[u32], b: &[u32], held: u32) -> Vec<Difference> {
+fn measure(a: &[u32], b: &[u32], held: mr_core::PartBits) -> Vec<Difference> {
     let (a, b) = (stored_hit(a, held), stored_hit(b, held));
     if a.cell != b.cell || a.material != b.material {
         return vec![Difference { kind: WRONG_CELL, steps: None }];
@@ -1555,7 +1555,7 @@ fn misses() -> mr_core::Value {
 
 /// The query port of the set holding the parts set in `held`; the stored form of what it
 /// answers with a list of hits, as a field of them.
-fn query_variant(held: u32) -> Port {
+fn query_variant(held: mr_core::PartBits) -> Port {
     let w = words(held);
     let hits = Stored { types: w.types, fields: w.fields, measure: Some(measure), held, ..Stored::new(w.fields.len(), upload_field, download_field) };
     Port::of::<Value>("")
@@ -1595,7 +1595,7 @@ impl<Q: RayQuery<Full>> Finds for Kept<Q> {
 }
 
 /// A query asked without what a caster's hits give themselves ([`CAST`]): never asked of it.
-pub struct Asked(Value, u32);
+pub struct Asked(Value, mr_core::PartBits);
 
 impl Finds for Asked {
     #[inline]
@@ -1614,7 +1614,7 @@ pub fn input(io: &Io, i: usize) -> Asked {
 
 /// The query `v` for built code whose reader takes fewer parts than the query holds: the query
 /// itself, asked with what its reader asks.
-pub fn narrow(v: &mr_core::Value, _: u32) -> mr_core::Value {
+pub fn narrow(v: &mr_core::Value, _: mr_core::PartBits) -> mr_core::Value {
     Box::new(v.downcast_ref::<Value>().expect("a ray query").clone())
 }
 

@@ -18,7 +18,7 @@ pub struct Node {
     any_side: bool,
     rank: usize,
     /// The parts its hits hold.
-    held: u32,
+    held: mr_core::PartBits,
 }
 
 /// The query's answer along pixel `px`'s ray, for scalar code built together (camera and query

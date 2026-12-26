@@ -154,7 +154,7 @@ fn upload_numbered(v: &Value) -> Vec<u32> {
     v.downcast_ref::<View>().expect("camera data").words_numbered()
 }
 
-fn download(words: &[u32], _: Option<Value>, _: u32) -> Value {
+fn download(words: &[u32], _: Option<Value>, _: mr_core::PartBits) -> Value {
     Box::new(View::of(words))
 }
 
@@ -181,7 +181,7 @@ pub fn port(name: &'static str) -> Port {
 
 /// The port of the type holding the parts `held` names (bit 0: [`FRAME`]; the features, bits 1
 /// to 3, change nothing of the value).
-fn variant(held: u32) -> Port {
+fn variant(held: mr_core::PartBits) -> Port {
     let stored = match held & 1 {
         0 => Stored { types: TYPES, fields: FIELDS, input_knobs: KNOBS, ..Stored::new(WORDS, upload, download) },
         _ => Stored { types: NUMBERED_TYPES, fields: NUMBERED_FIELDS, input_knobs: KNOBS, ..Stored::new(WORDS + 1, upload_numbered, download) },

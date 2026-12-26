@@ -864,14 +864,14 @@ fn parted() -> &'static (String, Port) {
 }
 
 /// The words of a planted value of [`parted`]'s type holding `held`: three elements.
-fn words(held: u32) -> Vec<u32> {
+fn words(held: mr_core::PartBits) -> Vec<u32> {
     (1..=3 * parted().1.holding(held).stored.unwrap().words as u32).collect()
 }
 
 /// A planted once-a-frame node handing on a value holding `held`: the one it reads, else
 /// [`words`].
 struct Hands {
-    held: u32,
+    held: mr_core::PartBits,
     reads: bool,
 }
 
@@ -925,7 +925,7 @@ fn source() -> NodeType {
 }
 
 /// A node reading the parts `HELD` and handing on the element holding them, a type of its own.
-fn reader<const HELD: u32>() -> Component {
+fn reader<const HELD: mr_core::PartBits>() -> Component {
     let port = Port { name: "in", ..parted().1.clone() };
     let parts = port.parts.as_ref().unwrap().names(HELD);
     let input = parts.into_iter().fold(port.clone(), |p, part| p.reads(part));
@@ -970,8 +970,8 @@ fn slow() -> Component {
             self.0.call(i, io);
         }
     }
-    let new = |_: &mr_core::Knobs| -> Box<dyn DynNode> { Box::new(Slow(Hands { held: u32::MAX, reads: true })) };
-    hands(reader::<{ u32::MAX }>().inputs, reader::<{ u32::MAX }>().outputs.remove(0), new)
+    let new = |_: &mr_core::Knobs| -> Box<dyn DynNode> { Box::new(Slow(Hands { held: mr_core::PartBits::MAX, reads: true })) };
+    hands(reader::<{ mr_core::PartBits::MAX }>().inputs, reader::<{ mr_core::PartBits::MAX }>().outputs.remove(0), new)
 }
 
 /// Two outputs made apart, one by a node taking a while, compare frame by frame whatever their
@@ -979,7 +979,7 @@ fn slow() -> Component {
 /// the caller waits between them, the slow part finishing meanwhile, or not.
 #[test]
 fn outputs_made_apart_compare_whatever_their_pace() {
-    let lib = giving(&[("every", reader::<{ u32::MAX }>), ("slow", slow)]);
+    let lib = giving(&[("every", reader::<{ mr_core::PartBits::MAX }>), ("slow", slow)]);
     let g = built(|s| {
         let i = s.input(&parted().0).named("i");
         let (r, w) = (s.node("every").named("r"), s.node("slow").named("w"));
@@ -1008,7 +1008,7 @@ fn outputs_made_apart_compare_whatever_their_pace() {
 /// demand: none, all.
 #[test]
 fn an_input_is_fed_exactly_the_parts_it_holds() {
-    const ALL: u32 = u32::MAX;
+    const ALL: mr_core::PartBits = mr_core::PartBits::MAX;
     let (name, port) = parted();
     let parts = port.parts.clone().unwrap();
     let all = (1 << parts.parts.len()) - 1;
@@ -1038,7 +1038,7 @@ fn an_input_is_fed_exactly_the_parts_it_holds() {
 /// only with a feature, change none of the stored types there were.
 #[test]
 fn stored_types_are_the_same_whichever_component_carries_one_first() {
-    const ALL: u32 = u32::MAX;
+    const ALL: mr_core::PartBits = mr_core::PartBits::MAX;
     let before = input::stored_types(&mr_parts::library());
     let mut lib = mr_parts::library();
     let reads = mr_core::component_maker(reader::<ALL>);
@@ -1067,7 +1067,7 @@ struct Drops(u32, fn(u32) -> bool);
 
 impl DynNode for Drops {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let stored = parted().1.holding(u32::MAX).stored.unwrap();
+        let stored = parted().1.holding(mr_core::PartBits::MAX).stored.unwrap();
         let mut words = (stored.upload)(io.value(0).expect("connected"));
         if (self.1)(self.0) {
             words.truncate(words.len() - stored.words);
@@ -1079,7 +1079,7 @@ impl DynNode for Drops {
 
 /// [`reader`] of every part, wrong in every call but its first: its state undeclared.
 fn counts() -> Component {
-    let r = reader::<{ u32::MAX }>();
+    let r = reader::<{ mr_core::PartBits::MAX }>();
     hands(r.inputs, r.outputs[0].clone(), |_| Box::new(Drops(0, |calls| calls > 0)))
 }
 
@@ -1126,7 +1126,7 @@ fn marks() -> Component {
 /// under a change it is no fault of.
 #[test]
 fn a_fault_planted_for_each_change_is_caught() {
-    let lib = giving(&[("every", reader::<{ u32::MAX }>), ("counts", counts), ("skewed", skewed), ("marks", marks)]);
+    let lib = giving(&[("every", reader::<{ mr_core::PartBits::MAX }>), ("counts", counts), ("skewed", skewed), ("marks", marks)]);
     let two = |node: &str| built(|s| {
         let i = s.input(&parted().0).named("i");
         for (n, c) in [("a", node), ("b", "every")] {

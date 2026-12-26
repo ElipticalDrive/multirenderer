@@ -35,7 +35,7 @@ fn $self.hits(px: vec2<u32>, screen: vec2<u32>) -> $type.hits {
 pub struct Node {
     tmax: f32,
     /// The parts its hits hold.
-    held: u32,
+    held: mr_core::PartBits,
 }
 
 /// `hits` per pixel, for scalar code built together (one function per holding of its query

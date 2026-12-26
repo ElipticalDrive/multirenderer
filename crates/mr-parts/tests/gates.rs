@@ -499,7 +499,7 @@ fn gates_are_written_on_edges() {
 /// A planted node reading its input whole and writing it again through the stored form of the
 /// element its port (of the type it passes) holds (the bits of the parts held,
 /// [`mr_core::Parts`]).
-struct Pass(u32, Port);
+struct Pass(mr_core::PartBits, Port);
 
 impl DynNode for Pass {
     fn call(&mut self, _: usize, io: &mut Io) {

@@ -22,7 +22,7 @@ pub struct Node {
     tmax: f32,
     back: f32,
     /// The parts its hits hold.
-    held: u32,
+    held: mr_core::PartBits,
 }
 
 /// `hits` per pixel, for scalar code built together (camera and query compiled in where the
@@ -120,7 +120,7 @@ mod tests {
 
     /// Cells, asked by the references' walk, their hits given the parts of these bits that
     /// follow (their exit).
-    struct Cells(Vec<ray_query::Cell>, u32);
+    struct Cells(Vec<ray_query::Cell>, mr_core::PartBits);
 
     impl Finds for Cells {
         fn find<S: Members>(&self, ray: &Ray, reach: Reach, none: S) -> Option<Hit<S>> {

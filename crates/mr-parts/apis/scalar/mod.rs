@@ -166,7 +166,7 @@ fn giving(port: &mr_core::Port, f: &mr_core::TypeFn) -> Result<String, String> {
 
 /// Of open function `f` of node `n`: its type's `given` and the bits of the parts it gives
 /// itself on the output `f` writes ([`mr_core::Follows`]), where it gives any there.
-fn given(plan: &Plan, n: usize, f: usize) -> Result<Option<(String, u32)>, String> {
+fn given(plan: &Plan, n: usize, f: usize) -> Result<Option<(String, mr_core::PartBits)>, String> {
     let node = &plan.nodes[n];
     let Some(port) = node.decl.functions[f].writes.iter().find_map(|w| match *w {
         Write::Output { port, how: Out::Callable } => Some(port),
@@ -191,7 +191,7 @@ fn open(plan: &Plan, slot: usize) -> bool {
 /// held: [`mr_core::Parts::stated`]), all where it carries the value on. Code not
 /// asking takes the value as holding no part (an observed edge or another reader asks for more
 /// than the node reads), as its node's own code narrows it.
-fn taken(node: &mr_core::PlanNode, input: usize) -> (u32, u32) {
+fn taken(node: &mr_core::PlanNode, input: usize) -> (mr_core::PartBits, mr_core::PartBits) {
     let port = &node.decl.inputs[input];
     let Some(parts) = &port.parts else { return (0, 0) };
     let carried = node.decl.outputs.iter().any(|o| o.carries.contains(&port.name));
@@ -393,7 +393,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
         }
         /// A local holding the value bound to `slot` narrowed by `narrow` to the parts `taken`
         /// (an `Option` where `optional`): narrowed once per set taken, a local per form.
-        fn narrowed(&mut self, slot: usize, narrow: &str, taken: u32, optional: bool) -> String {
+        fn narrowed(&mut self, slot: usize, narrow: &str, taken: mr_core::PartBits, optional: bool) -> String {
             let k = self.bound(Bind::Input(slot));
             let value = self.once(format!("v{k}_{taken}"), format!("g.value_if({k}).map(|v| {narrow}(v, {taken}))"));
             let down = "v.downcast_ref().expect(\"narrowed\")";
@@ -406,7 +406,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
         /// than taken (`held`, `took`), narrowed to those (a value by its type's `narrow`, an
         /// element by its `to`, pinned by the `at` of the type holding the parts taken), as its
         /// node's own code narrows it.
-        fn taken(&mut self, slot: usize, get: &str, (held, took): (u32, u32), optional: bool, inlined: Option<(&str, &mut String)>) -> Result<String, String> {
+        fn taken(&mut self, slot: usize, get: &str, (held, took): (mr_core::PartBits, mr_core::PartBits), optional: bool, inlined: Option<(&str, &mut String)>) -> Result<String, String> {
             match inlined {
                 Some((e, _)) if held == took => Ok(e.to_string()),
                 Some((e, body)) => {

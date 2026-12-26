@@ -1179,7 +1179,7 @@ pub fn together(g: &mut BuiltStructure, lib: &mut Library) {
     let parts: Vec<TypePart> = g.outputs.iter().map(|(n, _)| TypePart { name: n.clone().leak(), doc: "a member", needs: &[] }).collect();
     let parts: &'static [TypePart] = parts.leak();
     let bare = || Port::of::<Together>("").category(Category::new(TOGETHER, "values arriving together"));
-    let variant = move |held: u32| match held.is_power_of_two() {
+    let variant = move |held: mr_core::PartBits| match held.is_power_of_two() {
         true => ports.get(held.trailing_zeros() as usize).cloned().unwrap_or_else(bare),
         false => bare(),
     };

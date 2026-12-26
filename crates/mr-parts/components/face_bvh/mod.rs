@@ -20,7 +20,7 @@ use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read,
 pub struct Node {
     tmax: f32,
     /// The parts its hits hold.
-    held: u32,
+    held: mr_core::PartBits,
     /// The faces the tree was built over.
     faces: Option<faces::Value>,
     tree: tree::Tree,

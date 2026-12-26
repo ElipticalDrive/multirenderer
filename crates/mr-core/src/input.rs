@@ -241,7 +241,7 @@ impl InputElement {
     /// What a value given to an input node of the type named `ty` (its port `port`) holding
     /// the parts `held` holds: those parts but what the input node states (a request by its
     /// knobs, [`crate::Parts::stated`](field@crate::Parts::stated), no part of the value).
-    pub fn given(ty: &str, port: &Port, held: u32) -> InputElement {
+    pub fn given(ty: &str, port: &Port, held: crate::PartBits) -> InputElement {
         let stated = port.parts.as_ref().map_or(0, crate::Parts::stated_bits);
         InputElement::of(ty, &crate::parts::names(port, held & !stated))
     }

@@ -47,7 +47,7 @@ fn word<T: Word>() -> Port {
     Port::of::<T>("").category(Category::new(T::CATEGORY, "a member of a pair")).stored(crate::Stored::new(1, up, down))
 }
 
-fn variant(held: u32) -> Port {
+fn variant(held: crate::PartBits) -> Port {
     match held {
         1 => word::<A>(),
         2 => word::<B>(),
@@ -381,7 +381,7 @@ impl Word for Plain {
     }
 }
 
-fn plain_variant(held: u32) -> Port {
+fn plain_variant(held: crate::PartBits) -> Port {
     match held {
         0 => word::<Plain>(),
         _ => {
@@ -395,7 +395,7 @@ fn plain_variant(held: u32) -> Port {
     }
 }
 
-fn inner_variant(held: u32) -> Port {
+fn inner_variant(held: crate::PartBits) -> Port {
     match held {
         1 => word::<U>(),
         2 => word::<V>(),
@@ -403,7 +403,7 @@ fn inner_variant(held: u32) -> Port {
     }
 }
 
-fn nest_variant(held: u32) -> Port {
+fn nest_variant(held: crate::PartBits) -> Port {
     match held {
         1 => inner_variant(0).parts(Parts { parts: INNER, variant: crate::variant(inner_variant), stated: &[], members: true, input_knobs: &[] }),
         2 => plain_variant(0).parts(Parts { parts: PLAIN, variant: crate::variant(plain_variant), stated: &[], members: false, input_knobs: &[] }),

@@ -23,7 +23,7 @@ const HEAD: usize = 5;
 /// offset of each declared part (by bit; `None` where not held), in bytes from the hit's start.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Layout {
-    pub bits: u32,
+    pub bits: mr_core::PartBits,
     pub size: usize,
     pub align: usize,
     pub at: Vec<Option<usize>>,
@@ -31,8 +31,8 @@ pub struct Layout {
 
 /// The layout of the hit holding the parts set in `bits`, computed from the set by the rules
 /// of `#[repr(C)]` (the head, then the set: [`mr_core::Set::laid_held`]), made once per set.
-pub fn layout(bits: u32) -> &'static Layout {
-    static MADE: OnceLock<Mutex<HashMap<u32, &'static Layout>>> = OnceLock::new();
+pub fn layout(bits: mr_core::PartBits) -> &'static Layout {
+    static MADE: OnceLock<Mutex<HashMap<mr_core::PartBits, &'static Layout>>> = OnceLock::new();
     let mut made = MADE.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner());
     made.entry(bits).or_insert_with(|| {
         let parts = Full::laid_held(bits);
@@ -65,7 +65,7 @@ pub type Value = Arc<HitField>;
 impl HitField {
     /// `len` misses holding the parts set in `bits` (every word zero: what a device's cleared
     /// grid reads as).
-    pub fn new(bits: u32, len: usize) -> HitField {
+    pub fn new(bits: mr_core::PartBits, len: usize) -> HitField {
         let layout = layout(bits);
         HitField { layout, words: vec![0; len * layout.size / 4] }
     }
@@ -78,7 +78,7 @@ impl HitField {
         out
     }
     /// The field of `hits` in order, holding the parts set in `bits`.
-    pub fn of<S: Members>(bits: u32, hits: &[Hit<S>]) -> HitField {
+    pub fn of<S: Members>(bits: mr_core::PartBits, hits: &[Hit<S>]) -> HitField {
         let mut out = HitField::new(bits, hits.len());
         hits.iter().enumerate().for_each(|(i, h)| out.set(i, h));
         out
@@ -129,7 +129,7 @@ impl HitField {
         (0..self.len()).map(|i| self.get(i))
     }
     /// It holding only the parts set in `bits` (of those it holds), every hit copied.
-    pub fn narrowed(&self, bits: u32) -> HitField {
+    pub fn narrowed(&self, bits: mr_core::PartBits) -> HitField {
         let mut out = HitField::new(bits, self.len());
         (0..self.len()).for_each(|i| out.set(i, &self.get(i)));
         out
@@ -147,7 +147,7 @@ impl HitField {
         out
     }
     /// The field of hits holding the parts set in `bits` of the stored form `words`.
-    pub fn from_stored(bits: u32, words: &[u32]) -> HitField {
+    pub fn from_stored(bits: mr_core::PartBits, words: &[u32]) -> HitField {
         let layout = layout(bits);
         let n = layout.size / 4;
         let mut out = Vec::with_capacity(words.len());
@@ -164,7 +164,7 @@ impl HitField {
 /// The run of a function giving a hit per index of its grid: output 0 the field, its hits
 /// holding the parts set in `bits`, of `f` at each index of the cells the node is given, called
 /// with the index, the grid's size and what its hits hold.
-pub fn run<S: Members>(io: &mut Io, bits: u32, mut f: impl FnMut([u32; 2], [u32; 2], Held) -> Hit<S>) {
+pub fn run<S: Members>(io: &mut Io, bits: mr_core::PartBits, mut f: impl FnMut([u32; 2], [u32; 2], Held) -> Hit<S>) {
     let (screen, held) = (io.extent, Held::new(bits));
     let out = HitField::from_fn(held, io, |px| f(px, screen, held));
     io.put::<Value>(0, Arc::new(out));
@@ -312,7 +312,7 @@ pub fn scattered<S: Set>(extent: [u32; 2], mut f: impl FnMut(u32) -> Option<Hit<
 
 /// The field `v` for built code whose reader takes fewer parts than it holds: those set in
 /// `taken` ([`HitField::narrowed`]).
-pub fn narrow(v: &mr_core::Value, taken: u32) -> mr_core::Value {
+pub fn narrow(v: &mr_core::Value, taken: mr_core::PartBits) -> mr_core::Value {
     let f = v.downcast_ref::<Value>().expect("a field of hits");
     Box::new(Arc::new(f.narrowed(taken)) as Value)
 }
@@ -388,7 +388,7 @@ mod tests {
     /// Per set: its layout computed from its bits is its type's as the compiler lays it out,
     /// and a hit holding a distinct word in each of its words is kept through a field (written
     /// natively, read natively, viewed as the type, stored and read back from its words).
-    struct Laid(Vec<u32>);
+    struct Laid(Vec<mr_core::PartBits>);
 
     impl Visit for Laid {
         fn visit<S: Set>(&mut self) {
@@ -415,7 +415,7 @@ mod tests {
         laid.visit::<Full>();
         Full::alone(&mut laid);
         let n = Full::COUNT;
-        let alone: Vec<u32> = (0..n).map(|k| 1 << k).collect();
+        let alone: Vec<mr_core::PartBits> = (0..n).map(|k| 1 << k).collect();
         assert_eq!(laid.0, [&[0, (1 << n) - 1][..], &alone].concat());
     }
 }

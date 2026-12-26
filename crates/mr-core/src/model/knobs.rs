@@ -353,7 +353,7 @@ impl Knobs {
     }
     /// The bits of the parts the value on output `output` (its port `port`) holds that its
     /// type gives itself ([`crate::Port::given_bits`]): its code asks nothing for them.
-    pub fn given_out(&self, output: usize, port: &crate::Port) -> u32 {
+    pub fn given_out(&self, output: usize, port: &crate::Port) -> crate::PartBits {
         let held = self.held_out.iter().filter(|h| h.0 == output).map(|h| h.1);
         port.parts.as_ref().map_or(0, |parts| port.given_bits(parts.bits(held)))
     }

@@ -410,8 +410,8 @@ const EDGE_TYPE: Kind = Kind {
         }),
         says("every word of its element is of a component it names", Author, Test("measures::every_stored_type_names_every_word_of_its_element")),
         says("a name of its WGSL at top level is declared once among all of them", Author, Test("component::every_top_level_wgsl_name_of_the_edge_types_and_the_prelude_is_declared_once")),
-        says("the parts it has are 31 at most", Author, Refusal {
-            when: Declared, by: "mr_core::Port::parts", ask: refused, said: "31 at most",
+        says("the parts it has are no more than a set of them has bits for", Author, Refusal {
+            when: Declared, by: "mr_core::Port::parts", ask: refused, said: "a set of them is held as the bits of one word",
             planted: || {
                 const MANY: &[TypePart] = &[TypePart { name: "part", doc: "", needs: &[] }; Parts::MOST + 1];
                 let parts = Parts { parts: MANY, variant: variant(|_| Port::of::<u32>("")), stated: &[], members: false, input_knobs: &[] };

@@ -50,7 +50,7 @@ pub struct Pair {
 }
 
 /// The digest of `words`, a value holding the parts `held`: with other parts it is another value.
-pub(super) fn digest(words: &[u32], held: u32) -> u64 {
+pub(super) fn digest(words: &[u32], held: crate::PartBits) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     (words, held).hash(&mut h);
     h.finish()

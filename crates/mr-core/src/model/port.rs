@@ -87,7 +87,7 @@ pub struct Port {
     pub parts: Option<Parts>,
     /// The parts of its type it holds, as bits, as [`Port::holding`] made it; 0: none, the type
     /// as declared.
-    pub held: u32,
+    pub held: crate::PartBits,
     /// For an input: the parts of its type (by name) the node reads, each always or only with
     /// one of the node's own features on.
     pub reads: Vec<(&'static str, Option<Feature>)>,
@@ -525,7 +525,7 @@ impl Port {
     /// parts ignored): its type's Rust type, stored form, declarations and functions, the
     /// node's facts and the port's own code kept. It and its stored form say what it holds
     /// ([`Port::held`], [`Stored::held`]).
-    pub fn holding(&self, held: u32) -> Port {
+    pub fn holding(&self, held: crate::PartBits) -> Port {
         let Some(parts) = &self.parts else { return self.clone() };
         let held = held & parts.all();
         let v = (parts.variant)(held);
@@ -659,7 +659,7 @@ impl Port {
     }
     /// The bits of the parts its value holds that its type gives itself ([`Follows`]): of an
     /// output holding `held`, those that follow which it neither gives nor carries.
-    pub fn given_bits(&self, held: u32) -> u32 {
+    pub fn given_bits(&self, held: crate::PartBits) -> crate::PartBits {
         let (Some(parts), Some(follows)) = (&self.parts, &self.follows) else { return 0 };
         if !self.carries.is_empty() {
             return 0;

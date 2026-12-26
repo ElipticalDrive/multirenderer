@@ -17,7 +17,7 @@ use mr_core::{Ray, Access, Component, Domain, DynNode, FnDecl, Io, Out, Read, Wr
 
 /// `held`: the parts its triangles hold; `fractional`: made with fractional coordinates.
 struct Node {
-    held: u32,
+    held: mr_core::PartBits,
     fractional: bool,
 }
 

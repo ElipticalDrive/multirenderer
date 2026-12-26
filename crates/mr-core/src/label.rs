@@ -72,6 +72,13 @@ impl Digest {
         self
     }
 
+    /// It with a set of parts put in.
+    pub(crate) fn held(mut self, held: crate::PartBits) -> Digest {
+        self.step(1);
+        self.step(held.into());
+        self
+    }
+
     /// `text` and how long it is.
     pub(crate) fn text(mut self, text: &str) -> Digest {
         self.step(text.len() as u64);

@@ -182,11 +182,11 @@ pub struct Difference {
 
 /// A stored type's measure over two elements' words: their differences, empty when equal; `held`
 /// the parts they hold ([`Stored::held`]).
-pub type Measure = fn(&[u32], &[u32], held: u32) -> Vec<Difference>;
+pub type Measure = fn(&[u32], &[u32], held: crate::PartBits) -> Vec<Difference>;
 
 /// The [`Measure`] of an [`Element`] type that states one, for its stored form.
 pub fn measure_of<T: Element>() -> Option<Measure> {
-    fn words<T: Element>(a: &[u32], b: &[u32], _: u32) -> Vec<Difference> {
+    fn words<T: Element>(a: &[u32], b: &[u32], _: crate::PartBits) -> Vec<Difference> {
         T::MEASURE.map_or(vec![], |m| m(&T::read(a), &T::read(b)))
     }
     T::MEASURE.map(|_| words::<T> as Measure)
@@ -208,11 +208,11 @@ pub struct Stored {
     /// The value from its stored form; `reuse`, when given, is an earlier value of the same
     /// port that nothing else holds, whose memory it may fill instead of allocating; `held` the
     /// parts its elements hold ([`Stored::held`]).
-    pub download: fn(words: &[u32], reuse: Option<Value>, held: u32) -> Value,
+    pub download: fn(words: &[u32], reuse: Option<Value>, held: crate::PartBits) -> Value,
     /// For a type stating parts given on demand ([`crate::Parts`]): the bits of those its
     /// elements hold, handed to `download` and `measure`, so one stored form serves every set of
     /// them; 0 for any other type.
-    pub held: u32,
+    pub held: crate::PartBits,
     /// The type's own measure of difference between two elements; `None`: compared for
     /// equality only.
     pub measure: Option<Measure>,
@@ -327,7 +327,7 @@ impl Stored {
     pub fn new(
         words: usize,
         upload: fn(&Value) -> Vec<u32>,
-        download: fn(&[u32], Option<Value>, u32) -> Value,
+        download: fn(&[u32], Option<Value>, crate::PartBits) -> Value,
     ) -> Stored {
         Stored { words, types: &[], shared: None, upload, download, held: 0, measure: None, fields: &[], input_knobs: &[], form: None, combine: None }
     }

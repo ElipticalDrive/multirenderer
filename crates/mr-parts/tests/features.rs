@@ -390,7 +390,7 @@ fn upload(v: &Value) -> Vec<u32> {
     v.downcast_ref::<Words>().expect("words").0.clone()
 }
 
-fn download(w: &[u32], _: Option<Value>, _: u32) -> Value {
+fn download(w: &[u32], _: Option<Value>, _: mr_core::PartBits) -> Value {
     Box::new(Words(w.to_vec()))
 }
 
@@ -404,7 +404,7 @@ struct Marks(Vec<u32>);
 
 fn marks(name: &'static str) -> Port {
     let upload = |v: &Value| v.downcast_ref::<Marks>().expect("marks").0.clone();
-    let download = |w: &[u32], _: Option<Value>, _: u32| -> Value { Box::new(Marks(w.to_vec())) };
+    let download = |w: &[u32], _: Option<Value>, _: mr_core::PartBits| -> Value { Box::new(Marks(w.to_vec())) };
     Port::of::<Marks>(name).stored(Stored { ..Stored::new(1, upload, download) })
 }
 
@@ -639,7 +639,7 @@ struct Share(u32);
 
 fn share(name: &'static str) -> Port {
     let upload = |v: &Value| vec![v.downcast_ref::<Share>().expect("a share").0];
-    let download = |w: &[u32], _: Option<Value>, _: u32| -> Value { Box::new(Share(w[0])) };
+    let download = |w: &[u32], _: Option<Value>, _: mr_core::PartBits| -> Value { Box::new(Share(w[0])) };
     let category = Category::new("Share", "A planted share.").carrying(&[PASSING]);
     Port::of::<Share>(name).stored(Stored { ..Stored::new(1, upload, download) }).category(category)
 }
@@ -801,10 +801,10 @@ struct Layers(Vec<u32>);
 fn layers(name: &'static str) -> Port {
     const PARTS: &[mr_core::TypePart] =
         &[mr_core::TypePart { name: "grain", doc: "planted", needs: &[] }, mr_core::TypePart { name: "finish", doc: "planted", needs: &[] }];
-    fn holding(held: u32) -> Port {
+    fn holding(held: mr_core::PartBits) -> Port {
         let upload = |v: &Value| v.downcast_ref::<Layers>().expect("layers").0.clone();
-        let download = |w: &[u32], _: Option<Value>, _: u32| -> Value { Box::new(Layers(w.to_vec())) };
-        let native = |v: &Value, _: u32| -> Value { Box::new(Layers(v.downcast_ref::<Layers>().expect("layers").0.clone())) };
+        let download = |w: &[u32], _: Option<Value>, _: mr_core::PartBits| -> Value { Box::new(Layers(w.to_vec())) };
+        let native = |v: &Value, _: mr_core::PartBits| -> Value { Box::new(Layers(v.downcast_ref::<Layers>().expect("layers").0.clone())) };
         let parts = mr_core::Parts { parts: PARTS, variant: mr_core::variant(holding), stated: &[], members: false, input_knobs: &[] };
         Port::of::<Layers>("")
             .stored(Stored { held, ..Stored::new(1, upload, download) })

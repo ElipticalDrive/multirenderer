@@ -165,7 +165,7 @@ impl Program {
         let mut of = self.making(k.node, k.output).ok()?;
         let port = &self.plan.nodes[k.node].decl.outputs[k.output];
         of.reads.sort_by_key(|r| r.0);
-        let mut data = Digest::of("data").text(port.name).text(&port.category_name()).words(&[port.held]);
+        let mut data = Digest::of("data").text(port.name).text(&port.category_name()).held(port.held);
         for (name, label) in &of.reads {
             data = data.text(name).label(label.said().ok()?);
         }

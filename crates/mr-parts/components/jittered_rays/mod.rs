@@ -28,7 +28,7 @@ pub struct Node {
     /// The frame's number: how many frames `advance` began.
     frame: u32,
     /// The parts its hits hold.
-    held: u32,
+    held: mr_core::PartBits,
 }
 
 impl Node {

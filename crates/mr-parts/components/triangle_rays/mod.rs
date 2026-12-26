@@ -24,7 +24,7 @@ use mr_core::{Access, Component, Covers, Domain, DynNode, Extent, FnDecl, Io, Ou
 pub struct Node {
     tmax: f32,
     rules: Rules,
-    held: u32,
+    held: mr_core::PartBits,
 }
 
 /// The nearest triangle along pixel `px`'s ray, for scalar code built together (the camera

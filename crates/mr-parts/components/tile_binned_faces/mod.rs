@@ -19,7 +19,7 @@ pub struct Node {
     tmax: f32,
     size: u32,
     /// The parts its hits hold.
-    held: u32,
+    held: mr_core::PartBits,
     /// Tiles across.
     across: u32,
     /// Per tile (row by row), the indices of the faces bounded into it (`bin`).

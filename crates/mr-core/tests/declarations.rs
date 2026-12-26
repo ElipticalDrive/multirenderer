@@ -19,7 +19,7 @@ fn upload(_: &Value) -> Vec<u32> {
     vec![]
 }
 
-fn download(_: &[u32], _: Option<Value>, _: u32) -> Value {
+fn download(_: &[u32], _: Option<Value>, _: mr_core::PartBits) -> Value {
     Box::new(())
 }
 
@@ -261,7 +261,7 @@ fn fusing() -> Vec<(&'static str, mr_core::ApiDecl)> {
 
 /// A port of a type with parts, its scalar code `code`.
 fn parted(code: &'static str) -> Port {
-    fn variant(_: u32) -> Port {
+    fn variant(_: mr_core::PartBits) -> Port {
         Port::of::<u32>("").category(mr_core::Category::new("tinted numbers", "A number, tinted where asked."))
     }
     let parts = mr_core::Parts {

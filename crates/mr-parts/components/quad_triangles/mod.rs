@@ -10,7 +10,7 @@ use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
 /// `held`: the parts its triangles are asked to hold. It gives none, so each holds its value of
 /// none (a value shown is asked to hold every part of its type).
 struct Node {
-    held: u32,
+    held: mr_core::PartBits,
 }
 
 impl DynNode for Node {

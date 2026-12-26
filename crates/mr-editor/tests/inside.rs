@@ -29,7 +29,7 @@ fn stored(words: usize, fields: &'static [Field]) -> Stored {
     fn upload(_: &Value) -> Vec<u32> {
         vec![]
     }
-    fn download(_: &[u32], _: Option<Value>, _: u32) -> Value {
+    fn download(_: &[u32], _: Option<Value>, _: mr_core::PartBits) -> Value {
         Box::new(())
     }
     Stored { fields, ..Stored::new(words, upload, download) }
@@ -67,7 +67,7 @@ fn a_port_of_members_is_described_by_what_stands_there() {
     fn word(w: &[u32]) -> u32 {
         w.first().copied().unwrap_or(0)
     }
-    fn variant(held: u32) -> Port {
+    fn variant(held: mr_core::PartBits) -> Port {
         match held {
             1 => Port::of::<One>("").category(Category::new("planted one", "a member"))
                 .stored(Stored::new(1, |v| vec![v.downcast_ref::<One>().unwrap().0], |w, _, _| Box::new(One(word(w))))),

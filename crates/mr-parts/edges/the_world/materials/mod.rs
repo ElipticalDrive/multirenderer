@@ -26,7 +26,7 @@ const PARTS: &[TypePart] = &[
     TypePart { name: "transmission", doc: "the share of light each material lets through, times its texture's where it maps one, per colour", needs: &[] },
 ];
 
-fn variant(held: u32) -> Port {
+fn variant(held: mr_core::PartBits) -> Port {
     match held {
         1 => port(""),
         2 => pictures::port(""),

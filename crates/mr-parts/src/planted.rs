@@ -80,7 +80,7 @@ pub mod grid {
 pub fn list(name: &'static str, (native, device): (&'static str, &'static str)) -> Port {
     static TYPES: OnceLock<[ApiType; 1]> = OnceLock::new();
     let upload = |v: &Value| v.downcast_ref::<Vec<u32>>().expect("a list").clone();
-    let download = |w: &[u32], _: Option<Value>, _: u32| -> Value { Box::new(w.to_vec()) };
+    let download = |w: &[u32], _: Option<Value>, _: mr_core::PartBits| -> Value { Box::new(w.to_vec()) };
     Port::of::<Vec<u32>>(name)
         .stored(Stored {
             types: TYPES.get_or_init(|| [ApiType { api: device, name: "u32", decls: "" }]),
@@ -1616,7 +1616,7 @@ pub mod sight {
         v.downcast_ref::<Vec<Sight<B>>>().expect("a sight").iter().map(|s| s.0).collect()
     }
 
-    pub fn sight_download<const B: u32>(w: &[u32], _: Option<Value>, _: u32) -> Value {
+    pub fn sight_download<const B: u32>(w: &[u32], _: Option<Value>, _: mr_core::PartBits) -> Value {
         Box::new(w.iter().map(|&x| Sight::<B>(x)).collect::<Vec<Sight<B>>>())
     }
 
@@ -1680,7 +1680,7 @@ pub mod sight {
 
     /// The port of the type holding the parts whose bits are `held`, stored for the API `words`
     /// (its `narrow` stated for the native API `native`).
-    pub fn sight_variant(native: &'static str, words: &'static str, held: u32) -> Port {
+    pub fn sight_variant(native: &'static str, words: &'static str, held: mr_core::PartBits) -> Port {
         let port = match held {
             0 => sight_of::<0>(native, words),
             1 => sight_of::<1>(native, words),
@@ -1787,7 +1787,7 @@ fn $self.tens(px: vec2<u32>, extent: vec2<u32>, x: $type.x, last: $type.last) ->
 #[derive(Clone, Copy)]
 pub struct Words {
     pub upload: fn(&mr_core::Value) -> Vec<u32>,
-    pub download: fn(&[u32], Option<mr_core::Value>, u32) -> mr_core::Value,
+    pub download: fn(&[u32], Option<mr_core::Value>, mr_core::PartBits) -> mr_core::Value,
 }
 
 /// The colours `f` gives for each index of the cells the call `io` sees covers, as a value of
@@ -2047,7 +2047,7 @@ pub fn elements<T: mr_core::Element>(name: &'static str, (native, device): (&'st
         v.downcast_ref::<Vec<T>>().expect("a list of its elements").iter().for_each(|e| e.write(&mut words));
         words
     }
-    fn download<T: mr_core::Element>(w: &[u32], _: Option<Value>, _: u32) -> Value {
+    fn download<T: mr_core::Element>(w: &[u32], _: Option<Value>, _: mr_core::PartBits) -> Value {
         Box::new(w.chunks(T::WORDS).map(T::read).collect::<Vec<T>>())
     }
     Port::of::<Vec<T>>(name)

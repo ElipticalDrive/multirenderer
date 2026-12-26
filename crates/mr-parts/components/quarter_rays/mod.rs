@@ -25,7 +25,7 @@ pub struct Node {
     any_side: bool,
     rank: usize,
     /// The parts its hits hold.
-    held: u32,
+    held: mr_core::PartBits,
 }
 
 /// Tile `tile` cut to the `screen`: a pixel cast (its hit scattered there), a larger tile

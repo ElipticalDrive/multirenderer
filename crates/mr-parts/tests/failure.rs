@@ -1002,7 +1002,7 @@ fn a_value_of_another_element_than_its_input_holds_is_refused_naming_the_input()
         let held = InputElement::of(name, &parts);
         assert_eq!(p.input_element("i"), Ok(&held));
         // Whole elements of the type held, and of another: the next type.
-        let words = |of: &mr_core::Port| vec![1; port.holding(u32::MAX).stored.unwrap().words * of.stored.unwrap().words];
+        let words = |of: &mr_core::Port| vec![1; port.holding(mr_core::PartBits::MAX).stored.unwrap().words * of.stored.unwrap().words];
         p.set_input("i", &held, words(port)).unwrap();
         // The program alone: no world feeds the input anew.
         let before = p.program.next_stored().unwrap()[0].1.clone();

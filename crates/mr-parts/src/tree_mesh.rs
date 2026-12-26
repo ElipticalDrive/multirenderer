@@ -158,7 +158,7 @@ pub struct Node<I, T> {
     /// How many times the items changed.
     pub version: u64,
     /// The parts its query's hits hold.
-    pub held: u32,
+    pub held: mr_core::PartBits,
     behind: f32,
     build: fn(&[Corners], &Knobs) -> T,
     /// The knobs it was made with, which its rule reads.
@@ -166,7 +166,7 @@ pub struct Node<I, T> {
 }
 
 impl<I: Items, T: Walk> Node<I, T> {
-    pub fn new(build: fn(&[Corners], &Knobs) -> T, knobs: &Knobs, held: u32, behind: f32) -> Self {
+    pub fn new(build: fn(&[Corners], &Knobs) -> T, knobs: &Knobs, held: mr_core::PartBits, behind: f32) -> Self {
         let (items, tree, version) = (I::default(), Arc::default(), 0);
         Node { items, tree, version, held, behind, build, knobs: knobs.clone() }
     }

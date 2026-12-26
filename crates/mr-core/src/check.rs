@@ -319,7 +319,7 @@ pub struct Compared {
     pub output: String,
     measure: Option<Measure>,
     /// The parts its elements hold ([`crate::Stored::held`]), handed to its measure.
-    held: u32,
+    held: crate::PartBits,
     words: usize,
     /// The elements equal to the reference's (the measure finding no difference counts as equal).
     pub equal: usize,

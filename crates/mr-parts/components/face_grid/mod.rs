@@ -21,7 +21,7 @@ use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, KnobDecl, 
 pub struct Node {
     tmax: f32,
     /// The parts its hits hold.
-    held: u32,
+    held: mr_core::PartBits,
     /// The faces the grid was built over.
     faces: Option<faces::Value>,
     density: f32,

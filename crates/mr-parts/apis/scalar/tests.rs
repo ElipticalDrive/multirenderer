@@ -27,7 +27,7 @@ fn code_chosen_by_holdings_asks_every_port_holding_parts() {
             for p in &ports {
                 // A part its input nodes state (a feature requested) chooses no code by `$holds`.
                 let stated = p.parts.as_ref().map_or(&[][..], |ps| ps.stated);
-                let named = |held: u32| {
+                let named = |held: mr_core::PartBits| {
                     let v = p.holding(held);
                     (v.ty, v.code.into_iter().find(|(api, _)| *api == "scalar"))
                 };

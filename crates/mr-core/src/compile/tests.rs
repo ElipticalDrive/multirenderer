@@ -175,7 +175,7 @@ fn set_port(name: &'static str) -> Port {
     fn upload(v: &Value) -> Vec<u32> {
         v.downcast_ref::<Set>().unwrap().clone()
     }
-    fn download(w: &[u32], _: Option<Value>, _: u32) -> Value {
+    fn download(w: &[u32], _: Option<Value>, _: crate::PartBits) -> Value {
         Box::new(w.to_vec())
     }
     Port::of::<Set>(name).stored(crate::Stored {
@@ -1862,7 +1862,7 @@ fn two_counts() -> Port {
         crate::TypePart { name: "a", doc: "a number", needs: &[] },
         crate::TypePart { name: "b", doc: "a number", needs: &[] },
     ];
-    let variant = |held: u32| match held {
+    let variant = |held: crate::PartBits| match held {
         1 | 2 => num(""),
         _ => Port::of::<TwoCounts>("").category(crate::Category::new("two counts", "two numbers")),
     };
@@ -1875,7 +1875,7 @@ fn two_numbers() -> Port {
         crate::TypePart { name: "a", doc: "a number", needs: &[] },
         crate::TypePart { name: "b", doc: "a number", needs: &[] },
     ];
-    let variant = |held: u32| match held {
+    let variant = |held: crate::PartBits| match held {
         1 | 2 => set_port(""),
         _ => Port::of::<TwoNumbers>("").category(crate::Category::new("two numbers", "two sets of numbers")),
     };

@@ -23,7 +23,7 @@ type Fill = fn(&laid::HitField, [u32; 2], [u32; 2]) -> Hit<Held>;
 
 struct Node {
     /// The parts its output's hits hold.
-    held: u32,
+    held: mr_core::PartBits,
     fill: Fill,
 }
 

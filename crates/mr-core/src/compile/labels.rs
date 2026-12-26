@@ -263,7 +263,7 @@ impl Program {
         let (parts_in, parts_out) = (&knobs.held_in, &knobs.held_out);
         by = by.text(&format!("{:?} {:?} {parts_in:?} {parts_out:?}", knobs.offered, knobs.without));
         for port in node.decl.inputs.iter().chain(&node.decl.outputs) {
-            by = by.text(port.name).text(&port.category_name()).words(&[port.held]);
+            by = by.text(port.name).text(&port.category_name()).held(port.held);
         }
         let bound: Vec<(usize, &str, Option<usize>)> = made.reads.iter().map(|&i| (i, node.decl.inputs[i].name, node.bound[i])).collect();
         by = bound.iter().fold(by, |d, (_, name, slot)| d.text(name).words(&[slot.is_some().into()]));

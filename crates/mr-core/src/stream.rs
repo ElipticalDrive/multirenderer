@@ -302,7 +302,7 @@ const CATEGORY: Category = Category::new("raw stream", "Bytes a value of some ty
 /// A port carrying a [`Stream`].
 pub fn port(name: &'static str) -> Port {
     let up = |v: &Value| v.downcast_ref::<Stream>().expect("a raw stream").words();
-    let down = |words: &[u32], _: Option<Value>, _: u32| Box::new(Stream::of_words(words)) as Value;
+    let down = |words: &[u32], _: Option<Value>, _: crate::PartBits| Box::new(Stream::of_words(words)) as Value;
     const FIELDS: &[Field] = &[Field { name: "word", word: 0, number: Number::U32 }];
     Port::of::<Stream>(name).category(CATEGORY).stored(Stored { fields: FIELDS, ..Stored::new(1, up, down) })
 }

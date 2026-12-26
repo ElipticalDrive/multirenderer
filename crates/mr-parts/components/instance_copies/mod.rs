@@ -8,7 +8,7 @@ use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
 
 /// `held`: the parts its triangles hold.
 struct Node {
-    held: u32,
+    held: mr_core::PartBits,
 }
 
 impl DynNode for Node {

@@ -17,7 +17,7 @@ use mr_core::{Access, Combine, Component, Domain, DynNode, Extent, FnDecl, Io, O
 pub struct Node {
     tmax: f32,
     /// The parts its hits hold.
-    held: u32,
+    held: mr_core::PartBits,
 }
 
 /// The grid of one index per block of 2 x 2 pixels.
