@@ -188,7 +188,7 @@ pub(crate) fn run(open: &Open) -> Ran {
     // Of a program that does not compile nothing ran: what runs is another.
     let status = open.session.status().filter(|_| open.session.reasons().is_empty());
     let ran = status.map_or(vec![], |s| ran(open.doc.graph(), s));
-    let timed = status.is_some() && open.around.options.time_functions;
+    let timed = status.is_some() && open.doc.around().options.time_functions;
     (ran, open.session.heat().filter(|_| timed).map_or(vec![], Heat::costs))
 }
 

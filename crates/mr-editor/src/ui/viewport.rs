@@ -217,8 +217,8 @@ impl Ui {
         for o in editor.graphs.iter().filter(|o| taken.is_none_or(|t| t.0.id == o.id)) {
             let name = o.name(&editor.graphs);
             let outputs = o.session.outputs();
-            let here = |name: &str| taken.map_or(o.around.apart(name).is_none(), |t| t.1 == name);
-            let viewed = |name: &str| o.around.viewed(name) && here(name);
+            let here = |name: &str| taken.map_or(o.doc.around().apart(name).is_none(), |t| t.1 == name);
+            let viewed = |name: &str| o.doc.around().viewed(name) && here(name);
             let shown: Vec<_> = outputs.iter().filter(|v| viewed(&v.name)).collect();
             let handles = o.session.status().map_or(&[][..], |s| &s.handles);
             let open: Vec<_> = handles.iter().filter(|h| viewed(&h.0)).collect();
@@ -331,8 +331,8 @@ impl Ui {
         // How it is shown, and its stored form.
         let shown = value.and_then(|(o, v)| {
             let stored = editor.library.value(v)?;
-            let look = o.around.look(&v.name).cloned().unwrap_or_else(|| values::usual(v, &stored, editor.library.shows(&v.ty)));
-            let max = if let Look::Field(f) = &look { o.around.max(&v.name, f) } else { None };
+            let look = o.doc.around().look(&v.name).cloned().unwrap_or_else(|| values::usual(v, &stored, editor.library.shows(&v.ty)));
+            let max = if let Look::Field(f) = &look { o.doc.around().max(&v.name, f) } else { None };
             Some((stored, look, max))
         });
         let tabled = shown.as_ref().is_some_and(|s| s.1 == Look::Table);

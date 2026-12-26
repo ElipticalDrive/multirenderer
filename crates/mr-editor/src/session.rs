@@ -441,6 +441,7 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: 
                 let values = match &mut boundary {
                     Ok(b) => {
                         b.follow(&around);
+                        b.set(&set.knobs);
                         b.values(pose.as_ref(), size, held)
                     }
                     // Its compilation says why, where it belongs.
@@ -1154,6 +1155,11 @@ fn bare(g: &BuiltStructure) -> BuiltStructure {
     g
 }
 
+/// Which edges of `g` are observed, each with its name.
+fn observed(g: &BuiltStructure) -> Vec<(EdgeId, Option<String>)> {
+    g.edges.iter().map(|e| (EdgeId::of(e), e.observe.clone())).collect()
+}
+
 /// The knobs to set to go from `a` to `b` (of nodes, and of input nodes: their fields), when
 /// nothing else differs but which edges are observed.
 fn knobs_between(a: &BuiltStructure, b: &BuiltStructure, lib: &Library) -> Option<Vec<Knob>> {
@@ -1184,6 +1190,10 @@ fn knobs_of_both(a: &BuiltStructure, b: &BuiltStructure, lib: &Library) -> Optio
             if said(i) && !said(j) {
                 out.push((j.name.clone(), f.name.into(), f64::from(u8::from(f.default))));
             }
+        }
+        // So is a field of its value, and a knob of the input node.
+        for (field, _) in i.fields.iter().filter(|(f, _)| !j.fields.iter().any(|(g, _)| g == f)) {
+            out.extend(describe::field_default(lib, &j.ty, field).map(|v| (j.name.clone(), field.clone(), v)));
         }
     }
     for (m, n) in both_nodes(a, b) {
@@ -1288,24 +1298,31 @@ impl Session {
         self.laid.over(&boundary::asked(graph, &self.lib, &self.around).structure)
     }
 
-    /// Starts the program `source` builds running in its host's worker (the one it was opened
-    /// with, where it compiles with the options `around` gives and its views ask for nothing more
-    /// than the source says), its files watched. Of a source
+    /// Starts the program `source` builds, what `around` sets over it, running in its host's worker
+    /// (the one it was opened with, where it compiles with the options `around` gives, its views
+    /// ask for nothing more than the source says and no other edge is observed), its files watched. Of a source
     /// that did not build nothing runs, its reasons are the session's, as after a build that
     /// failed: its program runs once its files changed and it built.
     pub fn hosted(name: &str, mut source: Source, around: &Around, drive: &Drive, leaving: Leaving) -> Session {
-        let (graph, lib) = (source.reported.structure.clone(), host::library(&source.reported));
+        let (base, lib) = (source.reported.structure.clone(), host::library(&source.reported));
+        let mut graph = base.clone();
+        around.over(&mut graph);
         let mut s = Session::new(name, &graph, lib, around, drive, leaving);
         let files = source.host.as_ref().map_or(vec![], |h| h.sources.clone());
         let watch = Watch::of(&source.file, &files, &source.text);
         let runs = source.host.is_some().then(|| source.text.clone());
         s.reasons = std::mem::take(&mut source.reasons);
         (s.settings, s.built) = (source.settings.clone(), source.settings.clone());
-        s.hosted = Some(Hosted { file: source.file, host: source.host, settings: source.settings, base: graph, watch, pending: None, runs });
-        match source.started.take().filter(|_| around.options == Options::default() && features_of(&s.runs, &s.lib) == features_of(&s.graph, &s.lib)) {
-            Some(worker) => {
+        s.hosted = Some(Hosted { file: source.file, host: source.host, settings: source.settings, base: base.clone(), watch, pending: None, runs });
+        let own = around.options == Options::default() && features_of(&s.runs, &s.lib) == features_of(&base, &s.lib) && observed(&s.runs) == observed(&base);
+        // The fields set over it are set on what the worker compiled, but for its features: they are
+        // the same, said or not.
+        match source.started.take().filter(|_| own).zip(knobs_between(&base, &s.graph, &s.lib)) {
+            Some((worker, mut knobs)) => {
+                let features = features_of(&base, &s.lib);
+                knobs.retain(|k| !features.iter().any(|f| (&f.0, f.1) == (&k.0, k.1.as_str())));
                 let begun = s.begun(&s.runs.clone(), false);
-                s.run(Box::new(worker), vec![], begun, drive);
+                s.run(Box::new(worker), knobs, begun, drive);
             }
             None => s.compile(drive),
         }
@@ -1544,11 +1561,14 @@ impl Session {
         };
         let lib = host::library(&reported);
         let live = knobs_between(&h.base, &self.graph, &self.lib).unwrap_or_default();
-        let (graph, set, knobs) = set_again(&reported.structure, &lib, live, say);
-        // Its own structure is what its worker compiles: asked for other features, another is handed
-        // the whole.
-        let asked = boundary::asked(&set, &lib, &self.around).structure;
-        let handed = (features_of(&asked, &lib) != features_of(&reported.structure, &lib)).then(|| {
+        let (graph, mut set, knobs) = set_again(&reported.structure, &lib, live, say);
+        self.around.over(&mut set);
+        // Its own structure is what its worker compiles: asked for other features, or to switch
+        // others, or another edge observed, another is handed the whole.
+        let asked = self.laid.over(&boundary::asked(&set, &lib, &self.around).structure);
+        let own = &reported.structure;
+        let other = features_of(&asked, &lib) != features_of(own, &lib) || switched::stated(&asked) != switched::stated(own) || observed(&asked) != observed(own);
+        let handed = other.then(|| {
             let mut command = host::command(&host, &self.around.options);
             command.args(h.settings.words());
             Worker::start_built(&self.name, command, "", &asked)
@@ -1658,7 +1678,8 @@ impl Session {
             (None, None) => None,
         };
         let lib = host::library(&reported);
-        let (graph, set, _) = set_again(&reported.structure, &lib, live.unwrap_or_default(), say);
+        let (graph, mut set, _) = set_again(&reported.structure, &lib, live.unwrap_or_default(), say);
+        self.around.over(&mut set);
         let runs = self.laid.over(&boundary::asked(&set, &lib, &self.around).structure);
         let chained = self.chained(&runs, &lib);
         let taken = match self.next.as_mut().or(self.current.as_mut()) {
@@ -1690,7 +1711,13 @@ impl Session {
             (h.host, h.base, h.runs) = (r.host.clone(), r.reported.structure.clone(), r.text.clone());
         }
         (self.graph, self.runs, self.lib) = (r.graph.clone(), r.runs.clone(), r.lib.clone());
+        self.around.over(&mut self.graph);
         self.rebuilt = Some(r);
+    }
+
+    /// Whether `graph` is what it follows ([`Session::follow`]).
+    pub(crate) fn follows(&self, graph: &BuiltStructure) -> bool {
+        self.graph == *graph
     }
 
     /// The structure of a source built anew whose program is shown now, once: the document's
@@ -1721,7 +1748,6 @@ impl Session {
         let mut knobs = knobs_between(&self.runs, &runs, &self.lib);
         // Observing another edge takes a program compiled anew (by its worker, of its own
         // structure: no build), as another feature stated switchable does.
-        let observed = |g: &BuiltStructure| g.edges.iter().map(|e| (EdgeId::of(e), e.observe.clone())).collect::<Vec<_>>();
         let more = |now: &[(&str, &str)]| switched::stated(&runs).iter().any(|f| !now.contains(f));
         // So does a feature asked for, or no longer, that is not stated switchable: a program may be
         // being refused for the one there is, and would never be told.

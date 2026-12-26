@@ -244,7 +244,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("save-as", "PATH", "save the program's source in another `.rs` file"),
     ("close", "", "close the shown program (asks first when it has unsaved edits)"),
     ("discard", "", "close the shown program, its unsaved edits dropped"),
-    ("undo", "", "undo the last edit of the shown program"),
+    ("undo", "", "undo the last edit of the shown program, or change of what stands around it"),
     ("redo", "", "redo it"),
     ("restart", "", "restart the shown program's renderer"),
     ("pause", "", "stop every renderer asking for frames and following edits"),

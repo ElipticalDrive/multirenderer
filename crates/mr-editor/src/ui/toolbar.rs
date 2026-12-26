@@ -67,7 +67,7 @@ impl Rate {
 fn worlds(editor: &mut Editor, ui: &mut egui::Ui) {
     let Some(open) = editor.shown() else { return };
     let all = boundary::feeders(open.doc.graph(), &editor.library);
-    let chosen = |w: &str| open.around.world.as_deref() == Some(w);
+    let chosen = |w: &str| open.doc.around().world.as_deref() == Some(w);
     let names: Vec<_> = all.iter().filter(|(w, _)| chosen(w.name)).map(|(w, _)| w.name).collect();
     let title = if names.is_empty() { "none chosen".into() } else { names.join(", ") };
     let tip = format!("the world: pick one to feed every input of the shown program it can ({})", keyed("world"));

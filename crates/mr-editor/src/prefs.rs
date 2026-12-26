@@ -141,7 +141,7 @@ impl Was {
         let path = o.doc.path.as_ref().or(from).map(|p| kept_as(p));
         let settings = o.doc.settings().clone();
         let copy = o.doc.path.is_none() && from.is_some();
-        Was { path, copy, settings, shown, around: Around { write: vec![], ..o.around.clone() }, text: o.doc.dirty().then(|| o.doc.draft_text()) }
+        Was { path, copy, settings, shown, around: Around { write: vec![], ..o.doc.around().clone() }, text: o.doc.dirty().then(|| o.doc.draft_text()) }
     }
 
     /// Its lines, without its text.

@@ -673,7 +673,7 @@ fn the_question_where_to_save_is_left() {
 fn a_value_of_modes_opens_its_list() {
     let mut h = Hand::new("spine", "wait compiled\nshow inspector");
     h.settle();
-    let builds = |h: &Hand| h.app.editor.shown().unwrap().around.options.builds;
+    let builds = |h: &Hand| h.app.editor.shown().unwrap().doc.around().options.builds;
     h.press("background");
     assert!(h.seen("wait").is_some(), "no list");
     h.press("wait");

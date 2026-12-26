@@ -7,7 +7,10 @@ over), built and opened in the shipped program's place, fed and shown as it was;
 is then made in it, not saved, and the log and a notice at the top say so once. An edit that cannot
 be made of the program is refused and makes no copy; where the copy does not build here, it is
 opened beside, the shipped program goes on, and the edit is not made. All edits of a program are on one undo stack (Ctrl+Z, Ctrl+Shift+Z or
-Ctrl+Y). Any edit other than a knob compiles the program anew on the renderer's thread (the window
+Ctrl+Y), and with them, in the order made, every change of what stands around it: fields typed or
+driven, edges observed, the world and its settings, where outputs go and how they are shown, the
+options. Not undone, as they change nothing of the program: where a value's pane is, writing files
+every frame, and measuring times. The user's own copy goes on with the history of the shipped program. Any edit other than a knob compiles the program anew on the renderer's thread (the window
 does not stall); the new program replaces the old one when it gave its first frame.
 
 **A program's Rust source** (a `.rs` file not built in) is opened by building its host (a small

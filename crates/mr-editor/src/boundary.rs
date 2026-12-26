@@ -83,6 +83,15 @@ pub struct Around {
     pub options: Options,
 }
 
+/// The one of `list` that `is` is now `to`, at its place; none, it is the last (`to` `None`: gone).
+fn put<T>(list: &mut Vec<T>, is: impl Fn(&T) -> bool, to: Option<T>) {
+    match (list.iter().position(is), to) {
+        (Some(at), Some(to)) => list[at] = to,
+        (Some(at), None) => drop(list.remove(at)),
+        (None, to) => list.extend(to),
+    }
+}
+
 /// A change of [`Around`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
@@ -247,12 +256,12 @@ impl Around {
                 }
             }
             Change::Field { input, field, value } => {
-                self.fields.retain(|f| (&f.0, &f.1) != (&input, &field));
-                self.fields.extend(value.map(|v| (input, field, v)));
+                let to = value.map(|v| (input.clone(), field.clone(), v));
+                put(&mut self.fields, |f| (&f.0, &f.1) == (&input, &field), to);
             }
             Change::Observe { edge, name } => {
-                self.observed.retain(|o| o.0 != edge);
-                self.observed.push((edge, name));
+                let to = (edge.clone(), name);
+                put(&mut self.observed, |o| o.0 == edge, Some(to));
             }
             // Driven again: the value typed is gone with it.
             Change::Drive { input, field } => {
@@ -261,9 +270,10 @@ impl Around {
             }
             Change::World(world) => self.world = Some(world),
             Change::Setting { world, setting, value } => {
-                self.settings.retain(|s| (&s.0, &s.1) != (&world, &setting));
-                self.settings.extend(value.map(|v| (world, setting, v)));
+                let to = value.map(|v| (world.clone(), setting.clone(), v));
+                put(&mut self.settings, |s| (&s.0, &s.1) == (&world, &setting), to);
             }
+            Change::Goes { output, to } if self.sinks.iter().filter(|s| s.0 == output).map(|s| &s.1).eq([&to]) => {}
             Change::Goes { output, to } => {
                 self.sinks.retain(|s| s.0 != output);
                 self.sinks.push((output, to));
@@ -284,16 +294,16 @@ impl Around {
                 self.sinks.extend(all.into_iter().map(|s| (output.clone(), s)));
             }
             Change::Look { output, look } => {
-                self.looks.retain(|l| l.0 != output);
-                self.looks.extend(look.map(|l| (output, l)));
+                let to = look.map(|l| (output.clone(), l));
+                put(&mut self.looks, |l| l.0 == output, to);
             }
             Change::Max { output, field, max } => {
-                self.maxima.retain(|m| (&m.0, &m.1) != (&output, &field));
-                self.maxima.extend(max.map(|m| (output, field, m)));
+                let to = max.map(|m| (output.clone(), field.clone(), m));
+                put(&mut self.maxima, |m| (&m.0, &m.1) == (&output, &field), to);
             }
             Change::Pane { output, place } => {
-                self.panes.retain(|p| p.0 != output);
-                self.panes.extend(place.map(|p| (output, p)));
+                let to = place.map(|p| (output.clone(), p));
+                put(&mut self.panes, |p| p.0 == output, to);
             }
             Change::Write { output, on } => {
                 self.write.retain(|o| *o != output);
@@ -308,6 +318,14 @@ impl Around {
                 }
             }
         }
+    }
+
+    /// It as undo gives it back where `now` stands: whole, but for what says how the program is
+    /// looked at and changes nothing of it: where panes are, what is being written to files every
+    /// frame and whether times are measured stay as they are now.
+    pub(crate) fn back_from(&self, now: &Around) -> Around {
+        let options = Options { time_functions: now.options.time_functions, ..self.options };
+        Around { panes: now.panes.clone(), write: now.write.clone(), options, ..self.clone() }
     }
 
     /// The changes that make it of the default, in their text form; what is written every frame
@@ -850,6 +868,12 @@ impl Boundary {
     pub fn follow(&mut self, around: &Around) {
         self.typed.clone_from(&around.typed);
         self.fields.clone_from(&around.fields);
+    }
+
+    /// The fields of its input nodes among `knobs`, set on the program running, are its structure's
+    /// from now on: what the values given each frame start from.
+    pub fn set(&mut self, knobs: &[(String, String, f64)]) {
+        knobs.iter().for_each(|(input, field, value)| self.given.set(input, field, *value));
     }
 
     /// The values of its next frame: steered by `pose`, of `size`, and the worlds' next values

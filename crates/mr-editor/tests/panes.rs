@@ -202,7 +202,7 @@ fn the_log_is_filtered_and_copied() {
     // is compiled anew: the log is read once nothing is under way.
     until_shown(&mut e, SIZE, "a frame", |e| e.compiled() && !open(e).session.outputs().is_empty());
     let node = open(&e).doc.graph().nodes[0].id.clone();
-    assert!(!refused(&mut e, "undo").is_empty());
+    assert!(!refused(&mut e, "redo").is_empty());
     let lines = |e: &Editor, k: Kind| e.lines().filter(|l| l.kind == k).count();
     let compiled = lines(&e, Kind::Compiled);
     assert!(compiled > 0);
@@ -354,7 +354,7 @@ fn the_heat_map_asks_the_run_for_times_only_while_on() {
     let mut e = editor("spine", &[]);
     let times = |e: &Editor| open(e).session.status().map(|s| s.times.clone());
     until_shown(&mut e, SIZE, "a frame ran", |e| open(e).session.status().is_some_and(|s| !s.ran.is_empty()));
-    assert!(!open(&e).around.options.time_functions && times(&e).unwrap().is_empty(), "off by default");
+    assert!(!open(&e).doc.around().options.time_functions && times(&e).unwrap().is_empty(), "off by default");
     e.push(boundary::timed(true));
     until_shown(&mut e, SIZE, "times measured", |e| times(e).is_some_and(|t| !t.is_empty()));
     let status = open(&e).session.status().unwrap().clone();
@@ -399,7 +399,7 @@ fn the_cost_pane_accounts_for_the_whole_frame_while_shown() {
     make(&mut e, &["show status"]);
     // A frame measured that ran no function holds no times either: the measuring is off once
     // the option is, and the cost goes with it.
-    let off = |e: &Editor| !open(e).around.options.time_functions && open(e).session.cost().is_none();
+    let off = |e: &Editor| !open(e).doc.around().options.time_functions && open(e).session.cost().is_none();
     until_shown(&mut e, SIZE, "no longer measured", |e| off(e) && times(e).is_some_and(|t| t.is_empty()));
 }
 
@@ -485,7 +485,7 @@ fn a_value_is_taken_out_of_the_view_into_a_pane_of_its_own() {
     h.run(&observing());
     h.settle();
     let place = |h: &Hand| h.app.editor.docks.taken().first().map(|p| h.app.editor.docks.place(*p));
-    let kept = |h: &Hand| h.app.editor.shown().unwrap().around.apart("hits");
+    let kept = |h: &Hand| h.app.editor.shown().unwrap().doc.around().apart("hits");
     assert_eq!((tiles(&h, "hits").len(), tiles(&h, "image").len(), place(&h)), (1, 1, None));
     let tab = "👁 hits";
     h.run("view-pane hits left");

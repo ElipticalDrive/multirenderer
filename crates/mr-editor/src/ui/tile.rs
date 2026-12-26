@@ -279,7 +279,7 @@ pub fn menu(ui: &mut egui::Ui, tile: Rect, open: &Open, shows: &Shows) -> (Vec<C
         }
         if let Look::Field(field) = look {
             ui.separator();
-            let typed = open.around.max(&output.name, field);
+            let typed = open.doc.around().max(&output.name, field);
             let now = match legend {
                 Some((c, Legend::Ramp { max, .. })) => c.said(*max).parse().ok(),
                 _ => None,
@@ -325,7 +325,7 @@ pub fn menu(ui: &mut egui::Ui, tile: Rect, open: &Open, shows: &Shows) -> (Vec<C
                 ui.close();
             }
         };
-        match open.around.apart(&output.name) {
+        match open.doc.around().apart(&output.name) {
             // Beside the View where that starts; from there its tab goes anywhere.
             None => gone(ui, "take out into a pane of its own", around(Change::Pane { output: name(), place: Some(Place::Group(Group::RightLower)) })),
             Some(_) => gone(ui, BACK_IN, around(Change::Pane { output: name(), place: None })),

@@ -270,14 +270,14 @@ fn every_edge_of_the_spine_is_seen() {
         let n = e.shown().unwrap().session.counts().1;
         until_shown(&mut e, SIZE, &line, |e| e.shown().unwrap().session.counts().1 > n + 1);
         assert_eq!(named(&e, "image").unwrap().words, image, "{line}: the frame is another");
-        assert_eq!(e.shown().unwrap().around.goes(&name), [mr_parts::sink::Sink::Window]);
+        assert_eq!(e.shown().unwrap().doc.around().goes(&name), [mr_parts::sink::Sink::Window]);
         seen += 1;
         // Taken out of the view it is put back by the same command, and no edit.
         make(&mut e, &format!("goes {name} nowhere"));
         let version = e.shown().unwrap().doc.version();
         assert!(make(&mut e, &line).is_empty());
-        assert_eq!((e.shown().unwrap().around.goes(&name), e.shown().unwrap().doc.version()), (vec![mr_parts::sink::Sink::Window], version));
-        // Observed no longer (the editor's: no edit to undo), the program is as it was.
+        assert_eq!((e.shown().unwrap().doc.around().goes(&name), e.shown().unwrap().doc.version()), (vec![mr_parts::sink::Sink::Window], version));
+        // Observed no longer, the program is as it was.
         assert!(make(&mut e, &format!("observe {} {} -", edge.from, edge.to)).is_empty());
         assert_eq!(*e.shown().unwrap().doc.graph(), g);
     }
@@ -340,8 +340,8 @@ fn looks_and_maxima_are_kept() {
     }
     assert!(make(&mut e, "show-as image table").is_empty() && make(&mut e, "max image x 2").is_empty());
     make(&mut e, "rename-output image picture");
-    // What was said of it goes with it (and stays, the renaming being undone).
-    let a = &e.shown().unwrap().around;
+    // What was said of it goes with it.
+    let a = e.shown().unwrap().doc.around();
     assert_eq!((a.look("picture"), a.max("picture", "x")), (Some(&Look::Table), Some(2.0)));
     assert_eq!(make(&mut e, "save-picture nothing a.png").len(), 1);
 }
@@ -423,7 +423,7 @@ fn a_tile_is_shown_as_its_menu_says() {
     let texts = at(&mut app, place);
     let material = texts.iter().find(|x| x.0 == "material").unwrap_or_else(|| panic!("{texts:?}"));
     let texts = at(&mut app, material.1.center());
-    assert_eq!(app.editor.shown().unwrap().around.look("prim_hits_shade"), Some(&Look::Field("material".into())));
+    assert_eq!(app.editor.shown().unwrap().doc.around().look("prim_hits_shade"), Some(&Look::Field("material".into())));
     assert!(texts.iter().any(|x| x.0 == "material ⏷"), "{texts:?}");
     // The element at a pixel, each field; then as a table.
     for l in ["point 1 5 5", "pause"] {

@@ -178,6 +178,17 @@ impl Given {
         set.filter(|(_, f)| !f.is_empty()).collect()
     }
 
+    /// Field `field` of input `name` is `value` in its structure from now on; nothing where that is
+    /// no input here or its value has no such field.
+    pub fn set(&mut self, name: &str, field: &str, value: f64) {
+        let Some((_, _, port, words)) = self.values.iter_mut().find(|v| v.0 == name) else { return };
+        if port.stored.is_some_and(|s| s.fields.iter().any(|f| f.name == field))
+            && let Ok(Some(set)) = input::with_fields(port, Some(words.clone()), &[(field.into(), value)])
+        {
+            *words = set;
+        }
+    }
+
     /// The words of each input `fields` names, its value in the structure with those fields set
     /// (fields of one input gathered).
     pub fn words(&self, fields: Vec<(String, Vec<(String, f64)>)>) -> Result<Vec<InputValue>, String> {

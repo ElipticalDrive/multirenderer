@@ -19,8 +19,8 @@ use mr_editor::{
     boundary::{self, Around, By, Line, Outside, Row, Sets},
     choose,
     choose::Choice,
-    command::{Ask, Asked, Command},
-    doc::Item,
+    command::{Ask, Asked, Command, Which},
+    doc::{Item, Typing},
     editor::{Editor, Open},
     explain,
     session::{Launch, State},
@@ -176,7 +176,7 @@ fn fields_are_driven_until_typed() {
     let spec = |e: &Editor, f: &str| open(e).doc.graph().inputs[0].fields.iter().find(|g| g.0 == f).unwrap().1;
     assert_eq!((spec(&e, "y") as f32, spec(&e, "w")), (eye[1] as f32, 64.0));
     // The editor's: kept beside the program, its source as it was.
-    assert!(!open(&e).doc.dirty() && open(&e).around.fields.iter().any(|f| f.1 == "w" && f.2 == 64.0), "{:?}", open(&e).around.fields);
+    assert!(!open(&e).doc.dirty() && open(&e).doc.around().fields.iter().any(|f| f.1 == "w" && f.2 == 64.0), "{:?}", open(&e).doc.around().fields);
     assert_eq!((by(&e, "y"), by(&e, "w"), by(&e, "h")), (By::Typed, By::Typed, By::View));
     assert_eq!(settled(&mut e, SIZE), moved);
     // It follows no longer; the others do.
@@ -234,7 +234,7 @@ fn with_hits() -> BuiltStructure {
 /// The world feeding each input of `e`'s shown program, by input, sorted.
 fn fed(e: &Editor) -> Vec<(String, String)> {
     let o = open(e);
-    let mut all: Vec<_> = o.doc.graph().inputs.iter().filter_map(|i| Some((i.name.clone(), o.around.world(&e.library, i)?.name.to_string()))).collect();
+    let mut all: Vec<_> = o.doc.graph().inputs.iter().filter_map(|i| Some((i.name.clone(), o.doc.around().world(&e.library, i)?.name.to_string()))).collect();
     all.sort();
     all
 }
@@ -266,7 +266,7 @@ fn each_inputs_world_line_picks_the_one_world_for_every_input() {
     e.push(Command::Ask(Ask::pick(Choice::Worlds)));
     e.push(Command::Choose(other.into()));
     assert!(e.frame().is_empty() && e.asked.is_none());
-    assert_eq!(open(&e).around.world.as_deref(), Some(other));
+    assert_eq!(open(&e).doc.around().world.as_deref(), Some(other));
     assert_eq!(fed(&e), these([other, other]));
     assert!(says(&lines(&e, "sky"), &format!("world: {other}")) && says(&lines(&e, "sky"), "fed by the same world"), "{:?}", lines(&e, "sky"));
     // Another: it feeds both.
@@ -390,7 +390,7 @@ fn features_are_rows_of_outputs() {
     assert_eq!((r.value, r.decl.map(|d| d.default_value())), (1.0, Some(1.0)));
     e.push(r.set(Some(0.0)));
     assert!(e.frame().is_empty());
-    assert!(!open(&e).doc.dirty() && open(&e).around.fields.iter().any(|f| f.1 == on && f.2 == 0.0), "{:?}", open(&e).around.fields);
+    assert!(!open(&e).doc.dirty() && open(&e).doc.around().fields.iter().any(|f| f.1 == on && f.2 == 0.0), "{:?}", open(&e).doc.around().fields);
     until(&mut e, SIZE, "the other frame", |e| e.compiled() && open(e).session.outputs()[0].words != lit);
     assert_eq!(row(&lines(&e, "image"), on).value, 0.0);
     assert!(leaves(&lines(&e, "image"), on));
@@ -748,11 +748,11 @@ fn an_output_goes_to_several_places() {
     make(&mut e, &["write image off"]);
     // Kept, and read back.
     let mut again = Around::default();
-    for line in open(&e).around.lines() {
+    for line in open(&e).doc.around().lines() {
         let Command::Around(_, c) = Command::parse(&line).unwrap() else { panic!("{line}") };
         again.take(&c);
     }
-    assert_eq!(again, open(&e).around);
+    assert_eq!(&again, open(&e).doc.around());
     // By the picker: what it goes to is marked, and picked is taken out or put in.
     make(&mut e, &["ask goes image", "choose view"]);
     let files = format!("to file {} and file {}", ppm.display(), words.display());
@@ -929,7 +929,7 @@ fn textures_are_a_feature_of_outputs_fed_by_the_textured_world() {
     // Off: rebuilt, another frame, the view's knob said so.
     e.push(r.set(Some(0.0)));
     assert!(e.frame().is_empty());
-    assert!(!open(&e).doc.dirty() && open(&e).around.fields.iter().any(|f| f.1 == "textures" && f.2 == 0.0), "{:?}", open(&e).around.fields);
+    assert!(!open(&e).doc.dirty() && open(&e).doc.around().fields.iter().any(|f| f.1 == "textures" && f.2 == 0.0), "{:?}", open(&e).doc.around().fields);
     until(&mut e, SIZE, "the other frame", |e| e.compiled() && open(e).session.outputs()[0].words != lit);
     assert_eq!(row(&lines(&e, "image"), "textures").value, 0.0);
     assert!(leaves(&lines(&e, "image"), "textures"), "{:?}", lines(&e, "image"));
@@ -970,7 +970,7 @@ fn a_feature_no_value_shown_uses_is_switched_off() {
     until(&mut e, SIZE, "the features stated, on", |e| switched(e, "textures") == Some(true));
     let (lit, hit) = (words(&e, "image"), words(&e, "hits"));
     let started = open(&e).session.counts().0;
-    let fields = open(&e).around.fields.clone();
+    let fields = open(&e).doc.around().fields.clone();
     let graph = open(&e).doc.graph().clone();
     let off = "textures: off while no view shown uses it";
     assert!(!says(&lines(&e, "image"), off));
@@ -982,7 +982,7 @@ fn a_feature_no_value_shown_uses_is_switched_off() {
     assert_eq!(words(&e, "hits"), hit, "the value shown is the same");
     assert_eq!(row(&lines(&e, "image"), "textures").value, 1.0);
     assert!(!leaves(&lines(&e, "image"), "textures"), "{:?}", lines(&e, "image"));
-    assert_eq!((&open(&e).around.fields, open(&e).doc.graph()), (&fields, &graph));
+    assert_eq!((&open(&e).doc.around().fields, open(&e).doc.graph()), (&fields, &graph));
     // The switch has its code built beside the frames going on.
     until(&mut e, SIZE, "the switched form built", |e| matches!(open(e).session.state(), State::Runs { .. }));
     let State::Runs { left_out } = open(&e).session.state() else { panic!("{:?}", open(&e).session.state()) };
@@ -1010,4 +1010,183 @@ fn a_feature_no_value_shown_uses_is_switched_off() {
     settled(&mut one, SIZE);
     until(&mut one, SIZE, "the status", |e| open(e).session.status().is_some_and(|s| !s.features.is_empty()));
     assert_eq!(open(&one).session.status().unwrap().switching, None);
+}
+
+/// Whether the frame last given has output `name`.
+fn gives(e: &Editor, name: &str) -> bool {
+    open(e).session.outputs().iter().any(|o| o.name == name)
+}
+
+/// Until the program shown runs with `hits` observed or not, its image as `like` says of it.
+fn until_seen(e: &mut Editor, what: &str, hits: bool, like: impl Fn(&[u32]) -> bool) {
+    until(e, SIZE, what, |e| {
+        let observed = open(e).session.observed().iter().any(|o| o.0 == "hits");
+        e.compiled() && observed == hits && gives(e, "image") && (!hits || gives(e, "hits")) && like(&words(e, "image"))
+    });
+}
+
+/// What stands around a program is undone and made again as its edits are, on their one history:
+/// a field typed and an edge observed, one after the other and after the program was started
+/// anew, on a thread and in a worker process, the frames following. Where a value's pane is and
+/// that times are measured are no step, and stay over one.
+#[test]
+fn what_stands_around_a_program_is_undone() {
+    let (_, _, hits, _) = spine_ids();
+    let g = structure("spine");
+    let to = g.edges.iter().find(|x| x.from.to_string() == hits).unwrap().to.to_string();
+    for launch in [Launch::TestThread, IN_PROCESS] {
+        let mut e = shipped_by("spine", launch);
+        let first = settled(&mut e, SIZE);
+        let (world, shown) = (open(&e).doc.around().clone(), open(&e).doc.graph().clone());
+        make(&mut e, &["input-field view fov 30"]);
+        until_seen(&mut e, "the field", false, |w| w != &first[..]);
+        let near = settled(&mut e, SIZE);
+        make(&mut e, &[&format!("observe {hits} {to} hits")]);
+        until_seen(&mut e, "the edge", true, |w| w == &near[..]);
+        let all = open(&e).doc.around().clone();
+        make(&mut e, &["undo"]);
+        until_seen(&mut e, "the edge undone", false, |w| w == &near[..]);
+        make(&mut e, &["undo"]);
+        assert_eq!((open(&e).doc.around(), open(&e).doc.graph()), (&world, &shown));
+        until_seen(&mut e, "the field undone", false, |w| w == &first[..]);
+        make(&mut e, &["redo", "redo"]);
+        assert_eq!(open(&e).doc.around(), &all);
+        until_seen(&mut e, "both again", true, |w| w == &near[..]);
+        // Started anew, it runs with both, and each is undone as before.
+        make(&mut e, &["restart", "view-pane hits left", "option time_functions 1"]);
+        until_seen(&mut e, "both, started anew", true, |w| w == &near[..]);
+        make(&mut e, &["undo", "undo"]);
+        until_seen(&mut e, "both undone", false, |w| w == &first[..]);
+        let around = open(&e).doc.around();
+        assert_eq!((&around.fields, around.observed.len()), (&world.fields, 0));
+        assert!(around.apart("hits").is_some() && around.options.time_functions, "{around:?}");
+        // A driven field typed is driven again, and typed again.
+        make(&mut e, &["lock view y 30.5"]);
+        until_seen(&mut e, "a driven field typed", false, |w| w != &first[..]);
+        let by = |e: &Editor| row(&lines(e, "view"), "y").by;
+        assert_eq!(by(&e), Some(By::Typed));
+        make(&mut e, &["undo"]);
+        until_seen(&mut e, "driven again", false, |w| w == &first[..]);
+        assert_eq!(by(&e), Some(By::Flown));
+        make(&mut e, &["redo"]);
+        assert_eq!(by(&e), Some(By::Typed));
+        make(&mut e, &["undo"]);
+        // Shown by one command, an edge is observed and in the view by one step.
+        let before = open(&e).doc.around().clone();
+        make(&mut e, &[&format!("show-edge {hits} {to}")]);
+        assert_ne!(open(&e).doc.around(), &before);
+        make(&mut e, &["undo"]);
+        assert_eq!(open(&e).doc.around(), &before);
+    }
+}
+
+/// On one history with the edits of the source: undone in the order made, also those made of the
+/// shipped program its source is the user's own copy of; an edge observed at a node renamed
+/// since is observed again once that is undone. Its source saved and built anew runs with the
+/// field and the edge as before, and both are undone after it.
+#[test]
+fn what_stands_around_a_program_is_undone_among_the_edits_of_its_source() {
+    let (prim, _, hits, _) = spine_ids();
+    let to = structure("spine").edges.iter().find(|x| x.from.to_string() == hits).unwrap().to.to_string();
+    let mut e = shipped_by("spine", IN_PROCESS);
+    e.programs = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("undone-around");
+    let _ = fs::remove_dir_all(&e.programs);
+    fs::create_dir_all(&e.programs).unwrap();
+    let first = settled(&mut e, SIZE);
+    let state = |e: &Editor| (open(e).doc.text(), open(e).doc.around().clone(), open(e).doc.graph().clone());
+    let mut states = vec![state(&e)];
+    let renamed = hits.replacen(&prim, "rays", 1);
+    for line in ["input-field view fov 30", &format!("observe {hits} {to} hits"), &format!("rename-node {prim} rays"), "input-field view fov 40", "rename-output image picture", &format!("observe {renamed} {to} seen")] {
+        make(&mut e, &[line]);
+        assert_ne!(state(&e), states[states.len() - 1], "{line}");
+        states.push(state(&e));
+    }
+    assert!(open(&e).doc.shipped().is_none() && open(&e).doc.dirty(), "the user's own copy");
+    for want in states.iter().rev().skip(1) {
+        make(&mut e, &["undo"]);
+        assert!(state(&e) == *want, "{:?}\nnot\n{:?}", state(&e).1, want.1);
+    }
+    for want in &states[1..] {
+        make(&mut e, &["redo"]);
+        assert!(state(&e) == *want, "{:?}\nnot\n{:?}", state(&e).1, want.1);
+    }
+    // Back to where the field and the edge alone are set, then an edit saved: built anew.
+    make(&mut e, &["undo", "undo", "undo", "undo"]);
+    until_seen(&mut e, "the field and the edge", true, |w| w != &first[..]);
+    let near = settled(&mut e, SIZE);
+    // (It states the lighting its world asks for: the edge is all its own structure lacks.)
+    let saved = open(&e).doc.text().replacen(".field(\"h\", 200)", ".field(\"h\", 200).field(\"lighting\", 1)", 1);
+    assert_ne!(saved, open(&e).doc.text());
+    e.push(Command::Code(Which::Shown, Typing::Text(saved.clone())));
+    let started = open(&e).session.counts().0;
+    make(&mut e, &["save"]);
+    until(&mut e, SIZE, "the build", |e| open(e).session.runs() == Some(saved.as_str()));
+    until_seen(&mut e, "both, built anew", true, |w| w == &near[..]);
+    settled(&mut e, SIZE);
+    assert_eq!(open(&e).session.counts().0, started + 1, "one program, of the edge from its start");
+    // The typing goes back in the text alone, the structure being of another build.
+    make(&mut e, &["undo", "undo"]);
+    until_seen(&mut e, "the edge undone", false, |w| w == &near[..]);
+    make(&mut e, &["undo"]);
+    until_seen(&mut e, "the field undone", false, |w| w == &first[..]);
+}
+
+/// A switch that waited for its compile starts state over as a frame begins, and names the input
+/// filling it: the editor gives that whole in the next. The light rays alone walk a storage of
+/// their own, so the lighting switched off leaves it out, and on again it is empty until the
+/// world is given; a knob set just before (one its rays through the centres show nothing of) has
+/// every program of the switch compiled again.
+#[test]
+fn a_switch_that_waited_for_its_compile_is_given_the_world_again() {
+    let g = built(|s| {
+        let view = s.input("camera data").named("view").field("w", 64).field("h", 40).field("lighting", 1).field("media", 0);
+        let world = s.input("world").named("world");
+        let cam = s.node("pinhole_camera").named("cam");
+        cam.read("view", view);
+        let query = |store: &str, walk: &str| {
+            let (store, walk) = (s.node("dense_grid").named(store), s.node("dda").named(walk));
+            store.read("changes", world);
+            walk.read("volume", store.out("volume"));
+            walk.out("query")
+        };
+        let (seen, lit) = (query("store", "walk"), query("shadowing", "between"));
+        let prim = s.node("jittered_rays").named("prim").knob("grid", 1);
+        prim.read("camera", cam.out("camera"));
+        prim.read("query", seen);
+        prim.read("view", view);
+        let share = s.node("light_rays").named("share");
+        share.read("hits", prim.out("hits"));
+        share.read("camera", cam.out("camera"));
+        share.read("lights", world);
+        share.read("query", lit.clone());
+        share.read("view", view);
+        let shade = s.node("lit_shade").named("shade");
+        shade.read("hits", prim.out("hits"));
+        for port in ["materials", "sky", "lights", "light_textures"] {
+            shade.read(port, world);
+        }
+        shade.read("camera", cam.out("camera"));
+        shade.read("share", share.out("share"));
+        shade.read("query", lit);
+        shade.read("view", view);
+        s.output(shade.out("colour")).named("image");
+        s.output(prim.out("hits")).named("hits");
+    });
+    let mut e = editor(&g);
+    settled(&mut e, SIZE);
+    until(&mut e, SIZE, "lighting stated, on", |e| switched(e, "lighting") == Some(true));
+    let lit = words(&e, "image");
+    let started = open(&e).session.counts().0;
+    for seed in 2..5 {
+        make(&mut e, &["goes image nowhere"]);
+        until(&mut e, SIZE, "switched off", |e| switched(e, "lighting") == Some(false));
+        make(&mut e, &[&format!("knob prim seed {seed}")]);
+        make(&mut e, &["goes image view"]);
+        until(&mut e, SIZE, "switched on", |e| switched(e, "lighting") == Some(true));
+        let n = open(&e).session.counts().1;
+        // The value kept from before is shown until the first of the switched program.
+        until(&mut e, SIZE, "frames after it", |e| words(e, "image") == lit || open(e).session.counts().1 >= n + 100);
+        assert!(words(&e, "image") == lit, "the shadows are the world's");
+    }
+    assert_eq!(open(&e).session.counts().0, started, "one program throughout");
 }

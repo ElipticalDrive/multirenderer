@@ -1,5 +1,6 @@
 //! An open program as a document: its structure, the leading comment lines of its file, every
-//! change as an [`Edit`], undo and redo.
+//! change as an [`Edit`], and what stands around it ([`Around`]), undo and redo over all of them
+//! one history.
 //!
 //! An edit is made exactly as asked: nothing is filled in, dropped or rewritten beyond what it
 //! says, and a structure that cannot run is as editable as any. An edit is refused, saying why,
@@ -28,6 +29,7 @@ use mr_core::source::{Call, Place};
 use mr_core::structure::Settings;
 
 use crate::{
+    boundary::{Around, Change},
     editor::same_file,
     session::Source,
     splice::{self, Source as Text, Splice, Value},
@@ -690,9 +692,9 @@ pub struct Document {
     code: Option<Code>,
     /// Of a program run by its host: its structure was edited since it was built.
     shaped: bool,
-    /// What the editor sets beyond the boundary ([`Document::beyond`]), and the structure shown:
-    /// its own with that over it.
-    beyond: crate::boundary::Around,
+    /// What stands around its structure ([`Document::around`]), and the structure shown: its own
+    /// with that over it.
+    around: Around,
     shown: BuiltStructure,
     /// Of a shipped program: an edit was asked of it since this was last taken.
     asks_own: bool,
@@ -759,13 +761,14 @@ impl Made {
 }
 
 /// A state of a document, to go back to: its structure, of the one built `build`th, its program's
-/// source and what that is given.
+/// source and what that is given, and what stood around it.
 #[derive(Clone)]
 struct Step {
     content: Content,
     code: Option<Code>,
     build: u64,
     settings: Settings,
+    around: Around,
 }
 
 /// A program's source as its document holds it: the text shown, and its file's. Of a program
@@ -1270,27 +1273,63 @@ impl Document {
         &self.content
     }
 
-    /// The structure shown and run: its own, what the editor sets beyond the boundary over it
-    /// ([`Document::beyond`]).
+    /// The structure shown and run: its own, what stands around it over it
+    /// ([`Document::around`]).
     pub fn graph(&self) -> &BuiltStructure {
         &self.shown
     }
 
-    /// Takes what the editor sets beyond the boundary of its structure ([`crate::boundary::Around`]:
-    /// the values of input nodes' fields, the edges observed), shown over what the program says;
-    /// none of it is in the program's source.
-    pub fn beyond(&mut self, around: &crate::boundary::Around) {
-        if (&around.fields, &around.observed) != (&self.beyond.fields, &self.beyond.observed) {
-            (self.beyond.fields, self.beyond.observed) = (around.fields.clone(), around.observed.clone());
+    /// What stands around its structure: how it is fed and run, and where its outputs go; the
+    /// values of input nodes' fields and the edges observed are shown over what the program says.
+    /// None of it is in the program's source.
+    pub fn around(&self) -> &Around {
+        &self.around
+    }
+
+    /// Makes `change` of what stands around it, a step of its history as an edit is, where it
+    /// changes what undo gives back ([`Around::back_from`]).
+    pub fn surround(&mut self, change: &Change) {
+        let before = self.around.clone();
+        self.surround_along(change);
+        if before.back_from(&self.around) != self.around {
+            self.undo.push(Step { around: before, ..self.step() });
+            self.redo.clear();
+        }
+    }
+
+    /// Makes `change` of what stands around it, no step of its own: with the step made last.
+    pub(crate) fn surround_along(&mut self, change: &Change) {
+        let over = (self.around.fields.clone(), self.around.observed.clone());
+        self.around.take(change);
+        if (&over.0, &over.1) != (&self.around.fields, &self.around.observed) {
             self.reshow();
             self.version += 1;
         }
     }
 
-    /// Makes the structure shown anew of its own and what the editor sets.
+    /// This one, just opened, standing in `around` from its first step on.
+    pub(crate) fn standing_in(mut self, around: Around) -> Document {
+        self.undo.iter_mut().for_each(|s| s.around.clone_from(&around));
+        self.around = around;
+        self.reshow();
+        self
+    }
+
+    /// This one, just opened, the user's own copy of the shipped program `was`: it stands as that
+    /// does and goes on with its history. The steps are of a structure it did not build, so they
+    /// give back what the program is given and what stood around it, its source as copied.
+    pub(crate) fn going_on_from(mut self, was: &mut Document) -> Document {
+        let of = |steps: &mut Vec<Step>| std::mem::take(steps).into_iter().map(|s| Step { build: u64::MAX, ..s }).collect();
+        (self.undo, self.redo) = (of(&mut was.undo), of(&mut was.redo));
+        self.around.clone_from(&was.around);
+        self.reshow();
+        self
+    }
+
+    /// Makes the structure shown anew of its own and what stands around it.
     fn reshow(&mut self) {
         self.shown = self.content.graph.clone();
-        self.beyond.over(&mut self.shown);
+        self.around.over(&mut self.shown);
     }
 
     /// Its program's source's text (empty: it has none).
@@ -1342,8 +1381,13 @@ impl Document {
             None => self.code.clone(),
         };
         if to != self.content || code != self.code {
-            let code = std::mem::replace(&mut self.code, code);
-            self.undo.push(Step { content: std::mem::replace(&mut self.content, to), code, build: self.builds, settings: self.settings.clone() });
+            let step = self.step();
+            self.undo.push(step);
+            (self.content, self.code) = (to, code);
+            // What was said of the one renamed is said of it.
+            if let Some((from, to)) = edit.renames() {
+                self.around.renamed(&from, &to);
+            }
             self.reshow();
             self.redo.clear();
             self.version += 1;
@@ -1354,7 +1398,7 @@ impl Document {
 
     /// A step back to where it is.
     fn step(&self) -> Step {
-        Step { content: self.content.clone(), code: self.code.clone(), build: self.builds, settings: self.settings.clone() }
+        Step { content: self.content.clone(), code: self.code.clone(), build: self.builds, settings: self.settings.clone(), around: self.around.clone() }
     }
 
     /// Gives its program's own knob `knob` the value `value` says (a number or a mode's name; `None`: its
@@ -1759,14 +1803,15 @@ impl Document {
     }
 
     /// Goes to `step`: its structure where it is of the one shown, its source's text (the
-    /// file's as it is); the step back to where it was.
+    /// file's as it is), what stood around it; the step back to where it was.
     fn went(&mut self, step: Step) -> Step {
         let back = self.step();
         self.settings = step.settings;
+        self.around = step.around.back_from(&self.around);
         if step.build == self.builds {
             self.content = step.content;
-            self.reshow();
         }
+        self.reshow();
         if let (Some(code), Some(to)) = (self.code.as_mut(), step.code) {
             // Of the same structure built, how it moved from the text built is the step's.
             match step.build == self.builds {

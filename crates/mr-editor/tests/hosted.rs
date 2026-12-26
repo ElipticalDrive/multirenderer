@@ -470,7 +470,7 @@ fn the_first_edit_of_a_shipped_program_makes_the_users_own_copy() {
     }
     let around = {
         frame(&mut app, &ctx);
-        app.editor.shown().unwrap().around.clone()
+        app.editor.shown().unwrap().doc.around().clone()
     };
     // Two at once: the second waits, and is of the same copy.
     app.editor.push(parse(&format!("rename-node {node} mine")));
@@ -481,7 +481,7 @@ fn the_first_edit_of_a_shipped_program_makes_the_users_own_copy() {
     assert_eq!((open.id, app.editor.graphs.len(), files()), (id, 1, 2));
     assert_eq!(open.doc.path.as_deref(), Some(own.as_path()));
     assert!(open.doc.graph().nodes.iter().any(|n| n.id == "mine") && open.doc.dirty());
-    assert_eq!(open.around.world, around.world);
+    assert_eq!(open.doc.around().world, around.world);
     assert_eq!(app.editor.refused, None);
     let code = open.doc.code().unwrap();
     assert!(code.text.contains(".named(\"mine\")") && code.text.contains(".named(\"picture\")"), "{}", code.text);

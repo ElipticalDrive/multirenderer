@@ -66,7 +66,7 @@ impl Text {
         let failed = open.session.failure().map(|f| mr_core::Invalid::new(f.at.clone(), format!("failed: {}", f.reason)));
         let reasons: Vec<mr_core::Invalid> = open.session.reasons().iter().cloned().chain(failed).collect();
         let diagnosed = open.doc.diagnosed(&reasons);
-        let timed = open.around.options.time_functions;
+        let timed = open.doc.around().options.time_functions;
         let selected = open.doc.lines_of(&open.selected);
         let stem = open.doc.from.as_ref().and_then(|f| f.file_stem()).map_or("program".into(), |s| s.to_string_lossy().into_owned());
         let dirty = open.doc.dirty();

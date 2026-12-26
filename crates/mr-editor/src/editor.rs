@@ -40,8 +40,6 @@ pub struct Open {
     pub id: u64,
     pub doc: Document,
     pub session: Session,
-    /// How it is fed and run, and where its outputs go.
-    pub around: Around,
     /// What is selected of it.
     pub selected: Vec<Item>,
     /// The features switched off in what runs.
@@ -78,12 +76,12 @@ impl Open {
     /// Looks at the features the values `read` use, and those written every frame
     /// ([`Switched::look`]).
     fn look(&mut self, library: &Described, read: Option<&[String]>) -> bool {
-        self.asks.look(&self.doc, self.session.library(), &self.around);
-        let read = read.map(|r| r.iter().chain(&self.around.write).cloned().collect::<BTreeSet<_>>());
+        self.asks.look(&self.doc, self.session.library(), self.doc.around());
+        let read = read.map(|r| r.iter().chain(&self.doc.around().write).cloned().collect::<BTreeSet<_>>());
         let ends = read.as_ref().map(|names| names.iter().filter_map(|n| self.given_by(n).cloned()).collect::<Vec<End>>());
         let computes = self.session.status().and_then(|s| s.asking.computes.as_ref());
         let settled = read.is_some_and(|r| computes.is_some_and(|c| c.iter().eq(&r)));
-        self.switched.look((self.asks.change, &self.asks.asked.structure), (library, self.session.library(), self.around.options), ends.as_deref(), settled)
+        self.switched.look((self.asks.change, &self.asks.asked.structure), (library, self.session.library(), self.doc.around().options), ends.as_deref(), settled)
     }
 
     /// Whether a value of that name is given: an output, or an edge observed.
@@ -465,7 +463,7 @@ impl Editor {
     fn take_out(&mut self) {
         let mut all = vec![];
         for o in &self.graphs {
-            for (output, place) in o.around.panes.iter().filter(|p| o.gives(&p.0) && o.around.viewed(&p.0)) {
+            for (output, place) in o.doc.around().panes.iter().filter(|p| o.gives(&p.0) && o.doc.around().viewed(&p.0)) {
                 let is = |t: &(u64, String)| t.0 == o.id && t.1 == *output;
                 let n = self.taken.iter().position(is).unwrap_or_else(|| {
                     self.taken.push((o.id, output.clone()));
@@ -485,9 +483,8 @@ impl Editor {
             let (id, output) = &self.taken[n as usize];
             let place = self.docks.place(p);
             let open = self.graphs.iter_mut().find(|o| o.id == *id);
-            let kept = open.and_then(|o| o.around.panes.iter_mut().find(|k| k.0 == *output));
-            if let Some(kept) = kept {
-                kept.1 = place;
+            if let Some(o) = open.filter(|o| o.doc.around().apart(output).is_some()) {
+                o.doc.surround_along(&Change::Pane { output: output.clone(), place: Some(place) });
             }
         }
     }
@@ -568,9 +565,9 @@ impl Editor {
         if tour && self.shown == Some(open.id) {
             return None;
         }
-        let is = |t: &(u64, Option<String>), name: &str| t.0 == open.id && t.1.as_deref().map_or(open.around.apart(name).is_none(), |n| n == name);
+        let is = |t: &(u64, Option<String>), name: &str| t.0 == open.id && t.1.as_deref().map_or(open.doc.around().apart(name).is_none(), |n| n == name);
         let drawn = |name: &str| self.view.drawn.as_ref().is_none_or(|d| d.iter().any(|t| is(t, name)));
-        let viewed = |name: &&String| open.around.viewed(name) && drawn(name);
+        let viewed = |name: &&String| open.doc.around().viewed(name) && drawn(name);
         // An observed edge is given under the names it says, beside the program's outputs.
         let observed = open.session.observed().iter().map(|o| &o.0);
         let beside = open.session.beside();
@@ -646,7 +643,6 @@ impl Editor {
             let name = self.graphs[i].name(&self.graphs);
             let read = self.outputs_read(i);
             let open = &mut self.graphs[i];
-            open.doc.beyond(&open.around);
             open.selected.retain(|s| s.is_in(open.doc.graph()));
             if open.doc.look() {
                 said.push((name.clone(), Said::new(Kind::File, "", "its source changed on disk under unsaved text: take the file's or keep yours")));
@@ -662,7 +658,7 @@ impl Editor {
                     open.session.follow(open.doc.graph(), &drive);
                     open.session.give(open.doc.settings());
                 }
-                open.session.surround(&open.around, &drive);
+                open.session.surround(open.doc.around(), &drive);
             }
             open.session.show(read);
             let of = |s: &&(u64, String)| s.0 == open.id;
@@ -677,7 +673,9 @@ impl Editor {
                 if let Some(other) = open.doc.rebuilt(rebuilt.graph, rebuilt.text.as_deref()) {
                     said.push((name.clone(), Said::new(Kind::File, "", other)));
                 }
-                open.followed = open.doc.version();
+                if open.session.follows(open.doc.graph()) {
+                    open.followed = open.doc.version();
+                }
                 self.library.own(&rebuilt.lib, &rebuilt.reported.own);
                 warned.extend(own_warned(&rebuilt.reported.own));
             }
@@ -699,7 +697,7 @@ impl Editor {
     /// again: measuring each node's time turned on itself stays.
     fn measure_for_cost(&mut self) {
         let wanted = Pane::named("cost").is_some_and(|p| self.docks.visible(p));
-        let shown = self.shown().map(|o| (o.id, o.around.options.time_functions));
+        let shown = self.shown().map(|o| (o.id, o.doc.around().options.time_functions));
         let timed = |id: u64, on: bool| {
             let value = on.then_some(1.0);
             Command::Around(Which::Id(id), Change::Option { name: "time_functions".into(), value })
@@ -711,7 +709,7 @@ impl Editor {
             }
             (_, _, Some(id)) if !wanted || shown.is_none_or(|s| s.0 != id) => {
                 self.cost_measures = None;
-                if self.graphs.iter().any(|o| o.id == id && o.around.options.time_functions) {
+                if self.graphs.iter().any(|o| o.id == id && o.doc.around().options.time_functions) {
                     self.push(timed(id, false));
                 }
             }
@@ -796,7 +794,7 @@ impl Editor {
         let said = |e: std::io::Error| format!("{}: {e}", path.display());
         let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(said)?;
         std::io::Write::write_all(&mut f, crate::doc::NEW.as_bytes()).map_err(said)?;
-        self.add(Document::unbuilt(&path)?, Around::default());
+        self.add(Document::unbuilt(&path)?);
         self.remember(&path);
         Ok(())
     }
@@ -812,7 +810,7 @@ impl Editor {
         self.files.put(&path, Way::Read, move || {
             let read = Document::open_with(&work, &settings).map(|d| if copy { d.into_copy() } else { d });
             Box::new(move |e: &mut Editor| {
-                e.add(read?, Around::default());
+                e.add(read?);
                 Ok(())
             }) as Then
         });
@@ -867,7 +865,7 @@ impl Editor {
     /// What a picker chooses among, `typed` in its filter.
     pub fn offer<'a>(&'a self, typed: &'a str) -> Offer<'a> {
         static EMPTY: std::sync::LazyLock<(mr_core::BuiltStructure, Around)> = std::sync::LazyLock::new(Default::default);
-        let (graph, around) = self.shown().map_or((&EMPTY.0, &EMPTY.1), |o| (o.doc.graph(), &o.around));
+        let (graph, around) = self.shown().map_or((&EMPTY.0, &EMPTY.1), |o| (o.doc.graph(), o.doc.around()));
         let asked = self.shown().map(|o| &o.asks.asked);
         Offer { library: &self.library, graph, recent: &self.recent, around, asked, typed, heads: &self.heads, open: &self.graphs, doc: self.shown().map(|o| &o.doc) }
     }
@@ -907,7 +905,7 @@ impl Editor {
     /// What the boundary of `open` is drawn from.
     pub fn outside<'a>(&'a self, open: &'a Open) -> Outside<'a> {
         let s = &open.session;
-        let of = Outside { pose: self.pose.as_ref(), size: s.size(), held: self.held, written: s.written(), asked: Some(&open.asks.asked), laid: Some(s.laid()), ..Outside::of(&open.around) };
+        let of = Outside { pose: self.pose.as_ref(), size: s.size(), held: self.held, written: s.written(), asked: Some(&open.asks.asked), laid: Some(s.laid()), ..Outside::of(open.doc.around()) };
         of.with(s.status())
     }
 
@@ -922,8 +920,7 @@ impl Editor {
             *value = value.or_else(|| self.outside(open).now(&self.library, spec, field));
         }
         let open = &mut self.graphs[at];
-        open.around.take(&change);
-        open.doc.beyond(&open.around);
+        open.doc.surround(&change);
         Ok(())
     }
 
@@ -948,9 +945,10 @@ impl Editor {
         }
     }
 
-    fn add(&mut self, doc: Document, around: Around) {
+    /// Opens `doc`, standing in what it stands in.
+    fn add(&mut self, doc: Document) {
         self.opened += 1;
-        let open = self.start(self.opened, doc, around);
+        let open = self.start(self.opened, doc);
         self.graphs.push(open);
         self.shown = Some(self.opened);
         self.say_reasons(self.graphs.len() - 1);
@@ -967,7 +965,8 @@ impl Editor {
     }
 
     /// The program `doc` of the number `id`, its session started.
-    fn start(&mut self, id: u64, mut doc: Document, around: Around) -> Open {
+    fn start(&mut self, id: u64, mut doc: Document) -> Open {
+        let around = doc.around().clone();
         let source = doc.take_source();
         let lib = source.as_ref().map_or_else(mr_parts::library, |s| mr_parts::host::library(&s.reported));
         if let Some(s) = &source {
@@ -988,7 +987,7 @@ impl Editor {
             Some(source) => Session::hosted(&doc.name(), source, &around, &drive, self.leaving.clone()),
             None => Session::laid_over(&doc.name(), (doc.shipped(), doc.settings()), doc.graph(), &switched.laid, &around, &drive, self.leaving.clone()),
         };
-        Open { id, followed: doc.version(), doc, session, around, switched, asks, selected: vec![] }
+        Open { id, followed: doc.version(), doc, session, switched, asks, selected: vec![] }
     }
 
     /// Whether the user's own copy of the shipped program `id` is being made.
@@ -1031,12 +1030,12 @@ impl Editor {
         let doc = read?;
         self.remember(path);
         let at = self.find(&Which::Id(id))?;
-        let around = self.graphs[at].around.clone();
         if doc.did_not_build() {
-            self.add(doc, around);
+            self.add(doc.standing_in(self.graphs[at].doc.around().clone()));
             return Err(format!("{}: your own copy of {shipped} does not build here: the edit is not made", path.display()));
         }
-        let open = self.start(id, doc, around);
+        let doc = doc.going_on_from(&mut self.graphs[at].doc);
+        let open = self.start(id, doc);
         let was = std::mem::replace(&mut self.graphs[at], open);
         let open = &mut self.graphs[at];
         open.selected = was.selected.clone();
@@ -1058,7 +1057,7 @@ impl Editor {
         if was.copy {
             doc = doc.into_copy();
         }
-        self.add(doc, was.around.clone());
+        self.add(doc.standing_in(was.around.clone()));
         Ok(self.opened)
     }
 
@@ -1105,7 +1104,6 @@ impl Editor {
                 let open = self.get(&which)?;
                 open.doc.edit(&edit)?;
                 if let Some((from, to)) = edit.renames() {
-                    open.around.renamed(&from, &to);
                     open.selected.iter_mut().filter(|s| **s == from).for_each(|s| *s = to.clone());
                     if let (Item::Output(a), Item::Output(b)) = (&from, &to) {
                         let id = open.id;
@@ -1180,7 +1178,7 @@ impl Editor {
             Command::WriteOne(which, output) => {
                 // Written on a thread; said once written, refused as a command is if it is not.
                 let open = &self.graphs[self.find(&which)?];
-                let (id, one) = (open.id, open.session.write_one(&open.around, &output, self.window.clone())?);
+                let (id, one) = (open.id, open.session.write_one(open.doc.around(), &output, self.window.clone())?);
                 // One job for all of them, of the first file's name.
                 let path = one.to.iter().find_map(|s| if let Sink::File(p) = s { Some(p.clone()) } else { None }).unwrap_or_default();
                 self.files.put(&path, Way::Write, move || {
@@ -1382,17 +1380,21 @@ impl Editor {
     fn see(&mut self, from: &End, (name, made): (String, Option<Command>)) -> Result<(), String> {
         let open = &self.graphs[self.find(&Which::Shown)?];
         gesture::handed_out(&self.library, open.doc.graph(), from).map_err(|no| format!("{from} cannot be shown: it {no}"))?;
-        if let Some(c) = made {
-            self.make(c)?;
-        }
+        let made = made.map(|c| self.make(c)).transpose()?.is_some();
         let open = self.get(&Which::Shown)?;
         // An edge observed is seen under every name its program gives it.
         let edge = open.doc.graph().edges.iter().find(|e| e.observe.as_deref() == Some(&name)).map(|e| EdgeId::of(e).to_string());
         let names = open.session.observed().iter().filter(|o| Some(&o.1) == edge.as_ref()).map(|o| o.0.clone());
         let names: Vec<String> = std::iter::once(name).chain(names).collect();
+        // Shown by one command, it is one step: with what made it, or with the first shown.
+        let mut along = made;
         for name in &names {
-            if !open.around.viewed(name) {
-                open.around.take(&Change::Also { output: name.clone(), to: Sink::Window, on: true });
+            if !open.doc.around().viewed(name) {
+                let change = Change::Also { output: name.clone(), to: Sink::Window, on: true };
+                match std::mem::replace(&mut along, true) {
+                    true => open.doc.surround_along(&change),
+                    false => open.doc.surround(&change),
+                }
             }
         }
         let id = open.id;

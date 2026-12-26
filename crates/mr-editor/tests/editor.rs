@@ -1108,7 +1108,7 @@ fn built(g: &BuiltStructure) -> BuiltStructure {
     let host = mr_parts::host::build(&path).unwrap_or_else(|d| panic!("{text}\n{d:?}"));
     let mut reported = mr_parts::host::start(&host, &mr_core::Options::default()).structure().wait().unwrap().unwrap();
     // The fields of its inputs are the editor's, beside the source, laid over its structure.
-    app.editor.shown().unwrap().around.over(&mut reported.structure);
+    app.editor.shown().unwrap().doc.around().over(&mut reported.structure);
     assert_eq!(sorted(&reported.structure), sorted(&now(&app)), "{text}");
     now(&app)
 }
@@ -1721,11 +1721,11 @@ fn a_click_on_a_mark_switches_who_sets_a_field() {
     let texts = clicked(&mut app, flown[2]);
     assert_eq!((marks(&texts, "✈").len(), marks(&texts, "⛶").len()), (5, 2));
     let open = app.editor.shown().unwrap();
-    let kept = open.around.fields.iter().any(|f| (f.0.as_str(), f.1.as_str(), f.2) == ("view", "z", z));
-    assert!(kept && !open.doc.dirty() && open.around.typed == [("view".to_string(), "z".to_string())], "{:?}", open.around);
+    let kept = open.doc.around().fields.iter().any(|f| (f.0.as_str(), f.1.as_str(), f.2) == ("view", "z", z));
+    assert!(kept && !open.doc.dirty() && open.doc.around().typed == [("view".to_string(), "z".to_string())], "{:?}", open.doc.around());
     let texts = clicked(&mut app, flown[2]);
     assert_eq!(marks(&texts, "✈").len(), 6);
-    assert!(app.editor.shown().unwrap().around.typed.is_empty());
+    assert!(app.editor.shown().unwrap().doc.around().typed.is_empty());
 }
 
 /// The document of the editor: the files of its folder, one after the other.
@@ -2736,10 +2736,10 @@ fn the_world_picker_lists_each_world_with_its_doc_and_card_and_picking_one_feeds
     app.editor.frame();
     assert!(app.editor.asked.is_none());
     let open = app.editor.shown().unwrap();
-    assert_eq!(open.around.world.as_deref(), Some(w));
+    assert_eq!(open.doc.around().world.as_deref(), Some(w));
     for i in &inputs {
         let spec = open.doc.graph().inputs.iter().find(|s| s.name == *i).unwrap();
-        assert_eq!(open.around.world(&app.editor.library, spec).map(|f| f.name), Some(w), "{i}");
+        assert_eq!(open.doc.around().world(&app.editor.library, spec).map(|f| f.name), Some(w), "{i}");
     }
 }
 
@@ -2856,7 +2856,7 @@ fn the_inputs_pane_lists_the_inputs_and_sets_a_field_as_the_inspector_does() {
     let fov = |app: &App| {
         let o = app.editor.shown().unwrap();
         let shown = o.doc.graph().inputs.iter().find(|i| i.name == "view").and_then(|i| i.fields.iter().rev().find(|f| f.0 == "fov")).map(|f| f.1);
-        (o.doc.text(), o.around.fields.clone(), shown)
+        (o.doc.text(), o.doc.around().fields.clone(), shown)
     };
     let was = fov(&app);
     typed(&mut app, "45");

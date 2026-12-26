@@ -22,6 +22,30 @@ use crate::{
     doc::{EdgeId, Item},
 };
 
+/// The fields of a value of `port`'s type, their defaults those of its empty value.
+fn held_fields(port: &mr_core::Port) -> Vec<KnobDecl> {
+    let fields = port.stored.map_or(&[][..], |s| s.fields);
+    let words = if fields.is_empty() { vec![] } else { input::empty(port) };
+    let decl = |f: &mr_core::Field| {
+        let word = words.get(f.word).copied().unwrap_or(0);
+        let empty = match f.number {
+            Number::F32 => f32::from_bits(word) as f64,
+            Number::U32 => word as f64,
+            Number::I32 => word as i32 as f64,
+        };
+        KnobDecl { name: f.name, default: Some(empty), ..KnobDecl::NONE }
+    };
+    fields.iter().map(decl).collect()
+}
+
+/// What field `field` of an input node of the type named `ty` is where nothing says it: a field of
+/// its value, or a knob of the input node; `None`: neither.
+pub(crate) fn field_default(lib: &Library, ty: &str, field: &str) -> Option<f64> {
+    let port = input::stored_type(lib, ty).ok()?;
+    let knobs = input::declared(&port).map(|k| k.knob);
+    held_fields(&port).into_iter().chain(knobs).find(|k| k.name == field).map(|k| k.default_value())
+}
+
 /// The declared default of knob `knob` of node `node` of `graph`; `None`: it has none of that name.
 pub(crate) fn knob_default(lib: &Library, graph: &BuiltStructure, node: &str, knob: &str) -> Option<f64> {
     lib.node_knobs(&mr_core::split::component_of(graph, lib, node)?).iter().find(|k| k.name == knob).map(|k| k.default_value())
@@ -698,17 +722,7 @@ impl Described {
         let mut out = vec![];
         let about = |k: KnobDecl| FieldAbout { name: k.name.into(), value: given(k.name).unwrap_or(k.default_value()), decl: Some(k) };
         if let Some((_, port)) = self.types.iter().find(|(n, _)| *n == i.ty) {
-            let fields = port.stored.map_or(&[][..], |s| s.fields);
-            let words = if fields.is_empty() { vec![] } else { input::empty(port) };
-            for f in fields {
-                let word = words.get(f.word).copied().unwrap_or(0);
-                let empty = match f.number {
-                    Number::F32 => f32::from_bits(word) as f64,
-                    Number::U32 => word as f64,
-                    Number::I32 => word as i32 as f64,
-                };
-                out.push(about(KnobDecl { name: f.name, default: Some(empty), ..KnobDecl::NONE }));
-            }
+            out.extend(held_fields(port).into_iter().map(about));
             // The features it requests by its knobs: 0 (not requested) where unsaid.
             for &name in port.parts.as_ref().map_or(&[][..], |p| p.stated) {
                 out.push(about(feature(name, false, "")));

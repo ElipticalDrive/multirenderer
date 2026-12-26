@@ -132,11 +132,11 @@ impl Done {
             Done::Input(t) => g.inputs.iter().any(|i| i.ty == *t),
             Done::Edge(a, b) => g.edges.iter().any(|e| at(a, &e.from) && at(b, &e.to)),
             Done::Output { component, port } => g.outputs.iter().any(|(_, e)| e.port == *port && of(component, e)),
-            Done::World(t) => g.inputs.iter().any(|i| i.ty == *t && open.around.world(library, i).is_some()),
+            Done::World(t) => g.inputs.iter().any(|i| i.ty == *t && open.doc.around().world(library, i).is_some()),
             Done::Knob { of, knob } => {
                 // With what the editor sets of its input nodes beside the program's source.
                 let mut g = g.clone();
-                open.around.over(&mut g);
+                open.doc.around().over(&mut g);
                 let default = library.knob(of, knob).map(|k| k.default_value());
                 let nodes = g.nodes.iter().filter(|n| n.component == *of).flat_map(|n| &n.knobs);
                 let inputs = g.inputs.iter().filter(|i| i.ty == *of).flat_map(|i| &i.fields);
