@@ -1,5 +1,6 @@
 //! A type's ways into a raw stream and back (`mr_core::Way`), and the generic nodes `write` and
-//! `read` calling them.
+//! `read` calling them; and a way a program gives one of them (`mr_core::choice`): picked by a named
+//! setting as a stated one is, no other node nor the library changed by it.
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -225,4 +226,176 @@ fn a_generic_node_with_no_type_or_way_is_refused_by_name() {
     refused(&s, Why::Conflict, "written", "`planted numbers`");
     refused(&s, Why::Part, "world_written", "`world`");
     refused(&s, Why::Part, "volume_written", "");
+}
+
+/// Numbers, the bits of each turned by `by`: a way of a program's own.
+struct Turned;
+
+impl Way for Turned {
+    const NAME: &'static str = "turned";
+    const KNOBS: &'static [KnobDecl] =
+        &[KnobDecl { name: "by", default: Some(1.0), doc: "how many bits each number is turned", range: Some((0.0, 31.0)), step: 1.0, ..KnobDecl::NONE }];
+    type Value = Numbers;
+    fn write(v: &Numbers, k: &Knobs) -> Vec<u8> {
+        v.iter().flat_map(|n| n.rotate_left(k.get("by") as u32).to_le_bytes()).collect()
+    }
+    fn read(bytes: &[u8], k: &Knobs) -> Result<Numbers, String> {
+        Ok(Arc::new(bytes.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b).rotate_right(k.get("by") as u32)).collect()))
+    }
+}
+
+/// The source's numbers written and read back by nodes given the way [`Turned`], and what is read
+/// written once more by a node given none.
+fn turned() -> Structure {
+    let s = Structure::default();
+    let source = s.node("planted_numbers").named("source");
+    let written = s.node("write").named("written").choice(mr_core::way::<Turned>());
+    written.read("value", source.out("numbers"));
+    let read = s.node("read").named("read").of("planted numbers").choice(mr_core::way::<Turned>());
+    read.read("stream", written.out("stream"));
+    let again = s.node("write").named("again");
+    again.read("value", read.out("value"));
+    s.output(read.out("value")).named("o");
+    s.output(written.out("stream")).named("bytes");
+    s.output(again.out("stream")).named("more");
+    s
+}
+
+#[test]
+fn a_programs_own_way_is_chosen_by_a_named_setting_and_read_back() {
+    let plain = library(both);
+    let mut a = turned().assembled(plain.clone()).unwrap();
+    let outputs = |p: &mut Program| -> Vec<Vec<u32>> { p.next_stored().unwrap().into_iter().map(|o| o.1.to_vec()).collect() };
+    // Given and not chosen: every value is what it is with the stated ways alone.
+    let stated = outputs(&mut compiled(&a.structure, &a.library));
+    assert_eq!(stated[0], GIVEN);
+    assert_eq!(stated[1], stated[2]);
+
+    let set = |a: &mut mr_core::structure::Assembled, words: &[&str]| Settings::parse(words.iter().copied()).unwrap().apply(&mut a.structure, &a.library, &[]);
+    set(&mut a, &["written.way=turned", "read.way=turned", "written.by=5", "read.by=5"]).unwrap();
+    let mut p = compiled(&a.structure, &a.library);
+    let own = outputs(&mut p);
+    assert_eq!(own[0], GIVEN);
+    assert!(own[1] != stated[1] && own[1].ends_with(&GIVEN.map(|n| n.rotate_left(5))), "{own:?}");
+    // Live too, and read by another setting than it was written by it fails as a stated one does.
+    p.set_knob("read", "by", 6.0).unwrap();
+    let why = run(&mut p).unwrap_err();
+    assert!(why.contains("at `by` 5, and is to be read at `by` 6"), "{why}");
+
+    // It is a mode of the nodes it is given, its knobs theirs; the node reading what one gives has
+    // the ways the type states, as every node of a program giving none.
+    let knobs = |g: &BuiltStructure, lib: &Library, id: &str| mr_core::split::component_of(g, lib, id).unwrap().knobs;
+    for id in ["written", "read"] {
+        let k = knobs(&a.structure, &a.library, id);
+        assert_eq!(k.iter().map(|k| k.name).collect::<Vec<_>>(), ["way", "more", "low", "by"]);
+        assert_eq!(k[0].modes.iter().map(|m| m.name).collect::<Vec<_>>(), ["stored", "shifted", "broken", "turned"]);
+    }
+    let without = through("stored", "stored").built_in(&plain).unwrap();
+    assert_eq!(knobs(&a.structure, &a.library, "again"), knobs(&without, &plain, "written"));
+    let refused = set(&mut a, &["again.way=turned"]).unwrap_err();
+    assert!(refused.contains("(stored = 0, shifted = 1, broken = 2)"), "{refused}");
+
+    // The library's own parts and their code are what they were.
+    let names = |lib: &Library| lib.components().iter().map(|c| c.0).collect::<Vec<_>>();
+    assert_eq!(names(&a.library), names(&plain));
+    assert!(a.library.components().iter().zip(plain.components()).all(|(a, b)| Arc::ptr_eq(&a.1, &b.1)));
+    assert_eq!(a.library.code(), plain.code());
+}
+
+/// Another way of the name `turned`, one of a name a type states, one naming a knob another way
+/// has, and one of values of another type.
+macro_rules! ways {
+    ($($is:ident $name:literal of $value:ty, $knob:literal;)*) => {$(
+        struct $is;
+        impl Way for $is {
+            const NAME: &'static str = $name;
+            const KNOBS: &'static [KnobDecl] = &[KnobDecl { name: $knob, default: Some(0.0), doc: "nothing", ..KnobDecl::NONE }];
+            type Value = $value;
+            fn write(_: &$value, _: &Knobs) -> Vec<u8> {
+                vec![]
+            }
+            fn read(_: &[u8], _: &Knobs) -> Result<$value, String> {
+                Ok(Default::default())
+            }
+        }
+    )*};
+}
+ways! {
+    TurnedAgain "turned" of Numbers, "other";
+    ShiftedAgain "shifted" of Numbers, "other";
+    SameKnob "same_knob" of Numbers, "more";
+    OfText "of_text" of String, "other";
+}
+
+#[test]
+fn a_choice_that_cannot_be_given_is_refused_by_name() {
+    let lib = library(both);
+    let given = |choices: Vec<mr_core::Choice>, component: &str| {
+        let s = Structure::default();
+        let source = s.node("planted_numbers").named("source");
+        let node = s.node(component).named("node");
+        choices.into_iter().for_each(|c| _ = node.choice(c));
+        if component == "write" {
+            node.read("value", source.out("numbers"));
+            s.output(node.out("stream")).named("o");
+        } else {
+            s.output(node.out("numbers")).named("o");
+        }
+        let a = s.assembled(lib.clone()).unwrap();
+        Program::refused(&a.structure, &a.library, Options::default())
+    };
+    let way = mr_core::way::<Turned>;
+    assert!(given(vec![way()], "write").is_empty());
+    let cases = [
+        (vec![mr_core::way::<ShiftedAgain>()], "write", Why::Twice, "the way `shifted`"),
+        (vec![way(), mr_core::way::<TurnedAgain>()], "write", Why::Twice, "the way `turned`"),
+        (vec![mr_core::way::<SameKnob>()], "write", Why::Twice, "`more`"),
+        (vec![mr_core::way::<OfText>()], "write", Why::TypeMismatch, "`planted numbers`"),
+        (vec![way()], "planted_numbers", Why::Conflict, "the way `turned`"),
+    ];
+    for (choices, component, why, named) in cases {
+        let all = given(choices, component);
+        assert!(all.len() == 1 && all[0] == (why, "node") && all[0].reason.contains(named), "{why:?}, {named}: {all:?}");
+    }
+    // Compiled with a library not holding it.
+    let a = turned().assembled(lib.clone()).unwrap();
+    let all = Program::refused(&a.structure, &lib, Options::default());
+    assert!(all.iter().any(|e| *e == (Why::Unknown, "written") && e.reason.contains("`way turned`")), "{all:?}");
+}
+
+/// [`Turned`] in all it declares, turning the other way.
+struct TurnedBack;
+
+impl Way for TurnedBack {
+    const NAME: &'static str = Turned::NAME;
+    const KNOBS: &'static [KnobDecl] = Turned::KNOBS;
+    type Value = Numbers;
+    fn write(v: &Numbers, k: &Knobs) -> Vec<u8> {
+        v.iter().flat_map(|n| n.rotate_right(k.get("by") as u32).to_le_bytes()).collect()
+    }
+    fn read(bytes: &[u8], k: &Knobs) -> Result<Numbers, String> {
+        Ok(Arc::new(bytes.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b).rotate_left(k.get("by") as u32)).collect()))
+    }
+}
+
+/// A program giving the way `turned` run again giving another declared alike: the node is another,
+/// and what runs is the way given last.
+#[test]
+fn a_node_given_another_way_of_the_same_name_is_made_anew() {
+    let made = |choice: mr_core::Choice| {
+        let s = Structure::default();
+        let source = s.node("planted_numbers").named("source");
+        let node = s.node("write").named("node").choice(choice).knob("way", "turned");
+        node.read("value", source.out("numbers"));
+        s.output(node.out("stream")).named("o");
+        s.assembled(library(both)).unwrap()
+    };
+    let (one, other) = (made(mr_core::way::<Turned>()), made(mr_core::way::<TurnedBack>()));
+    let options = Options { builds: mr_core::compile::Builds::Wait, ..Options::default() };
+    let mut p = Program::compile_with(&one.structure, &one.library, options).unwrap();
+    assert!(run(&mut p).unwrap().ends_with(&GIVEN.map(|n| n.rotate_left(1))));
+    p.take_structure_in(&other.structure, &other.library);
+    let taken = run(&mut p).unwrap();
+    assert_eq!(p.took_structure(), Some(Ok(())));
+    assert!(taken.ends_with(&GIVEN.map(|n| n.rotate_right(1))), "{taken:?}");
 }

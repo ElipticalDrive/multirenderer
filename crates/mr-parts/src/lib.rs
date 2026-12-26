@@ -45,7 +45,7 @@ impl Written {
         self.assembled().map(|a| a.structure)
     }
 
-    /// What it builds, ready to compile ([`assembled`]); the components it defines running its
+    /// What it builds, ready to compile ([`assembled`]); what it defines running its
     /// file's code, as the build derived it ([`mr_core::far::Code`]).
     pub fn assembled(&self) -> Result<mr_core::structure::Assembled, String> {
         self.assembled_with(&Default::default())
@@ -55,12 +55,7 @@ impl Written {
     pub fn assembled_with(&self, settings: &mr_core::structure::Settings) -> Result<mr_core::structure::Assembled, String> {
         let mut a = assembled_with(self.program, settings).map_err(|e| format!("{}: {e}", self.name))?;
         let runs = PROGRAMS_RUN.iter().find(|(n, _)| *n == self.name).map_or(&[][..], |(_, r)| *r);
-        // A program defining no component leaves the library's code as it is, shared.
-        if !a.own.is_empty() {
-            let code = a.library.code_mut();
-            let runs: Vec<String> = runs.iter().map(|r| r.to_string()).collect();
-            a.own.iter().for_each(|own| code.runs.push((own.clone(), runs.clone())));
-        }
+        a.running(&runs.iter().map(|r| r.to_string()).collect::<Vec<_>>());
         Ok(a)
     }
 

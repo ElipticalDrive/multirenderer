@@ -189,7 +189,7 @@ impl<'s> Node<'s> {
 
 /// Declares a node type, once: `node_type()` (its [`NodeType`](crate::NodeType)) and a struct, a
 /// placed node of the type, which is the type's identity, with a method per input and a field per
-/// output, by their names, beside a node's own (`named`, `knob`, `within`, `api`, `on`, `read`; a
+/// output, by their names, beside a node's own (`named`, `knob`, `choice`, `within`, `api`, `on`, `read`; a
 /// port of such a name is refused by the compiler). It names every input a component of the type can
 /// have, by its kind ([`InputOf`](crate::InputOf)): `takes` those every component has and needs,
 /// `takes_if_given` those every component has and some need, `may_need` those some components have
@@ -298,6 +298,13 @@ macro_rules! node_type {
             #[track_caller]
             pub fn knob(self, name: &str, value: impl Into<$crate::structure::Setting>) -> Self {
                 self.node.knob(name, value);
+                self
+            }
+
+            /// Gives it one more choice of one of its knobs ([`Node::choice`]($crate::structure::Node::choice)).
+            #[track_caller]
+            pub fn choice(self, choice: $crate::Choice) -> Self {
+                self.node.choice(choice);
                 self
             }
 

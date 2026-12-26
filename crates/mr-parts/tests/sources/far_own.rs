@@ -1,8 +1,9 @@
 //! A renderer built through its host in the tests with a component of its own on a far machine:
 //! `far_view`, a source of one camera view, on a unit of the machine [`MACHINE`], its view read
 //! here by `view_kept` (its other component, giving the view it reads), whose view is the output.
+//! The view crosses as a raw stream, written there and read here by a way of the program's own.
 use mr_core::{
-    Access, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write,
+    Access, Component, Domain, DynNode, FnDecl, Io, Knobs, Out, Read, Way, Write,
     structure::{Build, Structure},
 };
 use mr_parts::edges::camera_data::{self, View};
@@ -57,6 +58,21 @@ pub fn kept() -> Component {
     }
 }
 
+/// A view as its stored words, the last of them first.
+pub struct Backwards;
+
+impl Way for Backwards {
+    const NAME: &'static str = "backwards";
+    type Value = View;
+    fn write(v: &View, _: &Knobs) -> Vec<u8> {
+        v.words().iter().rev().flat_map(|w| w.to_le_bytes()).collect()
+    }
+    fn read(bytes: &[u8], _: &Knobs) -> Result<View, String> {
+        let words: Vec<u32> = bytes.as_chunks::<4>().0.iter().rev().map(|b| u32::from_le_bytes(*b)).collect();
+        Ok(View::of(&words))
+    }
+}
+
 /// The renderer.
 #[derive(Default)]
 pub struct Renderer;
@@ -67,7 +83,11 @@ impl Build for Renderer {
         let there = s.unit(&["cpu"]).named("there").on_machine(MACHINE);
         let given = s.own_node("far_view", given).named("given").within(there);
         let kept = s.own_node("view_kept", kept).named("kept");
-        kept.read("view", given.out("view"));
+        let written = s.node("write").named("written").within(there);
+        written.choice(mr_core::way::<Backwards>()).knob("way", "backwards").read("value", given.out("view"));
+        let read = s.node("read").named("read").of("camera data");
+        read.choice(mr_core::way::<Backwards>()).knob("way", "backwards").read("stream", written.out("stream"));
+        kept.read("view", read.out("value"));
         s.output(kept.out("view")).named("view");
     }
 }

@@ -522,7 +522,7 @@ pub(crate) fn expand(structure: &BuiltStructure, lib: &Library) -> ((BuiltStruct
             }
         };
         let node = |g: &mut BuiltStructure| {
-            g.nodes.push(NodeSpec { id: spec.name.clone(), component: format!("input : {}", spec.ty), knobs: vec![], unit: None, api: None, on: vec![], by: None, of: None, places: spec.places.clone() });
+            g.nodes.push(NodeSpec { id: spec.name.clone(), component: format!("input : {}", spec.ty), knobs: vec![], unit: None, api: None, on: vec![], by: None, of: None, choices: vec![], places: spec.places.clone() });
         };
         if opened.is_some() {
             node(&mut g);

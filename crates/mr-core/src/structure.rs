@@ -178,7 +178,7 @@
 use std::{any::Any, cell::RefCell, collections::BTreeSet, sync::Arc};
 
 use crate::{
-    Component, KnobDecl, Library, MakeNodeType, UnitSpec,
+    Choice, Component, KnobDecl, Library, MakeNodeType, UnitSpec,
     model::knob_value,
     source::{Call, Place, Places},
 };
@@ -272,6 +272,7 @@ struct MadeNode {
     on: Vec<String>,
     by: Option<String>,
     of: Option<String>,
+    choices: Vec<String>,
     places: Places,
 }
 
@@ -354,6 +355,10 @@ impl std::fmt::Debug for Defined {
 }
 
 impl Defined {
+    /// By `v`, equal to what tells the same component in another run.
+    pub(crate) fn by<T: PartialEq + Send + Sync + 'static>(v: T) -> Defined {
+        Defined { by: Arc::new(v), same: |a, b| a.downcast_ref::<T>().is_some_and(|a| Some(a) == b.downcast_ref::<T>()) }
+    }
     /// Whether what this says, and `other`, of another run of the program, are surely one component.
     pub(crate) fn same(&self, other: &Defined) -> bool {
         (self.same)(&*self.by, &*other.by)
@@ -389,6 +394,8 @@ struct Made {
     outputs: Vec<MadeOutput>,
     /// The components the program defines, by name ([`Structure::own_node`], [`Part::defines`]).
     own: Vec<(&'static str, Definition)>,
+    /// The choices it gives nodes, by the names it has for them ([`Node::choice`]).
+    choices: Vec<(&'static str, Choice)>,
     /// What was asked that no structure is, in words.
     wrong: Vec<String>,
 }
@@ -419,8 +426,8 @@ pub struct Structure {
 pub struct Assembled {
     /// The structure it built.
     pub structure: BuiltStructure,
-    /// The library it is compiled with: the one given, the components the program defines and
-    /// their node types added.
+    /// The library it is compiled with: the one given, the components the program defines, their
+    /// node types and the choices it gives nodes added.
     pub library: Library,
     /// Those components by name, in the order they were defined.
     pub own: Vec<String>,
@@ -495,6 +502,19 @@ impl Gate {
 
 fn owned(names: &[&str]) -> Vec<String> {
     names.iter().map(|n| n.to_string()).collect()
+}
+
+impl Assembled {
+    /// What the program defines, its components and the choices it gives nodes, running the parts
+    /// `runs` of the code ([`crate::far::Code`]), as the build derived them of its source. The
+    /// library's code stays as it is, shared, where it defines none.
+    pub fn running(&mut self, runs: &[String]) {
+        let choices = self.library.choices().iter().map(|c| c.0.to_string());
+        let own: Vec<String> = self.own.iter().cloned().chain(choices).collect();
+        if !own.is_empty() {
+            self.library.code_mut().runs.extend(own.into_iter().map(|name| (name, runs.to_vec())));
+        }
+    }
 }
 
 impl Structure {
@@ -598,7 +618,7 @@ impl Structure {
         let all = &mut made.nodes;
         made.knobs.iter_mut().filter(|k| k.counts).for_each(|k| k.makes.1.push(all.len()));
         let component = component.into();
-        all.push(MadeNode { name: None, component, knobs: vec![], unit: None, api: None, on: vec![], by: None, of: None, places: Places::made_at(Place::of_caller()) });
+        all.push(MadeNode { name: None, component, knobs: vec![], unit: None, api: None, on: vec![], by: None, of: None, choices: vec![], places: Places::made_at(Place::of_caller()) });
         Node { of: self, at: all.len() - 1 }
     }
 
@@ -633,10 +653,26 @@ impl Structure {
         free
     }
 
+    /// The name the program's structure has for `choice`: its knob's and its own, or where another
+    /// given has that, followed by a number, the first free from 2.
+    fn choice_named(&self, choice: Choice) -> &'static str {
+        let all = &mut self.made.borrow_mut().choices;
+        if let Some((name, _)) = all.iter().find(|(_, c)| *c == choice) {
+            return name;
+        }
+        let is = format!("{} {}", choice.knob(), choice.name());
+        let numbered = (2..).map(|n| format!("{is}{n}"));
+        let free = std::iter::once(is.clone()).chain(numbered).find(|n| !all.iter().any(|(o, _)| o == n)).expect("endless");
+        let free = crate::wire::kept(&free);
+        all.push((free, choice));
+        free
+    }
+
     /// The structure ready to compile: its structure ([`Structure::built_in`]) in `lib` with the
-    /// components the program defines added ([`Structure::own_node`], [`Conversion`]) and their
-    /// node types, one `lib` has by its identity being that one; `lib` as it is where it defines
-    /// none. Refused where a component or another type has the name of one of `lib`.
+    /// components the program defines added ([`Structure::own_node`], [`Conversion`]), the choices it
+    /// gives nodes ([`Node::choice`]) and their node types, one `lib` has by its identity being that
+    /// one; `lib` as it is where it defines none. Refused where a component or another type has the
+    /// name of one of `lib`.
     pub fn assembled(&self, mut lib: Library) -> Result<Assembled, String> {
         let made = self.made.borrow();
         if let Some((name, _)) = made.own.iter().find(|(n, _)| lib.listed(n).is_some()) {
@@ -663,7 +699,10 @@ impl Structure {
             lib.components_mut().extend(own);
             lib.types_mut().extend(added);
         }
-        let structure = self.built_in(&lib)?;
+        if !made.choices.is_empty() {
+            lib.choices_mut().extend(made.choices.iter().cloned());
+        }
+        let structure = self.built_with(Some(&lib))?;
         Ok(Assembled { structure, library: lib, own: made.own.iter().map(|(n, _)| n.to_string()).collect() })
     }
 
@@ -701,7 +740,13 @@ impl Structure {
     /// [`Structure::structure`], a knob's value also given as the name of one of its modes, as
     /// `lib`'s components and the program's own ([`Structure::own_node`]) declare them.
     pub fn built_in(&self, lib: &Library) -> Result<BuiltStructure, String> {
-        self.built_with(Some(lib))
+        let choices = self.made.borrow().choices.clone();
+        if choices.is_empty() {
+            return self.built_with(Some(lib));
+        }
+        let mut lib = lib.clone();
+        lib.choices_mut().extend(choices);
+        self.built_with(Some(&lib))
     }
 
     fn built_with(&self, lib: Option<&Library>) -> Result<BuiltStructure, String> {
@@ -772,6 +817,7 @@ impl Structure {
                 on: n.on.clone(),
                 by: n.by.clone(),
                 of: n.of.clone(),
+                choices: n.choices.clone(),
                 places: n.places.clone(),
             });
         }
@@ -1030,6 +1076,14 @@ impl<'s> Node<'s> {
     #[track_caller]
     pub fn of(self, ty: &str) -> Self {
         self.with(Call::Of, "", |n| n.of = Some(ty.into()))
+    }
+
+    /// Gives it one more choice of the knob `choice` is of ([`crate::choice`]), a way of a `write` or a
+    /// `read` ([`crate::way`]): a mode of that knob after those stated for it, its knobs the node's.
+    #[track_caller]
+    pub fn choice(self, choice: Choice) -> Self {
+        let name = self.of.choice_named(choice);
+        self.with(Call::Choice, name, |n| n.choices.push(name.into()))
     }
 
     /// What its output port `port` gives.

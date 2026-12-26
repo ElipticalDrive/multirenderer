@@ -19,17 +19,23 @@
 //! and the knobs of the ways are the node's own; those of a way not chosen do nothing. A type of no
 //! way is refused by name: an open function holds no data, and a type of members is written a
 //! member at a time. A value is written without the parts its type gives on demand.
-use std::any::Any;
-use std::collections::BTreeMap;
+//!
+//! **A program's own way.** A way is a choice of the knob ([`crate::choice`]), so a program gives one
+//! node one its type does not state: `.choice(way::<Mine>())`. It is one more mode of that node's
+//! knob, after the type's. Refused by name: one the type states, one naming a knob the node has, one
+//! turning values of another type, one given a node that is no `write` and no `read`.
+use std::any::{Any, TypeId};
 use std::marker::PhantomData;
 use std::ops::Range;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use crate::split::bare;
+use crate::structure::Defined;
 use crate::wire::kept;
-use crate::{Access, Category, Component, Domain, DynNode, Field, FnDecl, Io, KnobDecl, Knobs, Library, Mode, Number, Out, Port, Read, Stored, Value, Write};
+use crate::{Access, Category, Choice, Component, Domain, DynNode, Field, FnDecl, Io, KnobDecl, Knobs, Library, Number, Out, Port, Read, Stored, Value, Why, Write};
 
-/// A way of turning values of a type into a raw stream and back, stated once by the type.
+/// A way of turning values of a type into a raw stream and back, stated once by the type, or by a
+/// program for a node of its own ([`way`]).
 pub trait Way: 'static {
     /// Its name, one of its own among the ways of its type: a mode of the knob [`WAY`].
     const NAME: &'static str;
@@ -60,45 +66,52 @@ pub const STORED: &str = "stored";
 /// The knob of the generic nodes saying which way.
 pub const WAY: &str = "way";
 
-/// A way of a type as its ports carry it: its own [`Way`], or its stored form.
-#[derive(Clone)]
-pub struct Streaming {
-    name: &'static str,
-    knobs: &'static [KnobDecl],
-    loses: Option<u64>,
-    by: Arc<dyn Turns>,
+/// The way `W` as a choice a program gives a `write` or a `read` ([`crate::structure::Node::choice`]).
+pub fn way<W: Way>() -> Choice {
+    Streaming::of::<W>().0
 }
 
-impl std::fmt::Debug for Streaming {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        f.debug_struct("Streaming").field("name", &self.name).finish_non_exhaustive()
-    }
+/// A way of a type as its ports carry it, the choice ([`Choice`]) of the knob [`WAY`]: its own
+/// [`Way`], or its stored form.
+#[derive(Clone, Debug)]
+pub struct Streaming(Choice);
+
+/// What a [`Streaming`] does.
+struct Turning {
+    loses: Option<u64>,
+    /// The type of the values it turns, and its name; none: its port's.
+    of: Option<(TypeId, &'static str)>,
+    by: Box<dyn Turns>,
 }
 
 impl Streaming {
     /// The way `W`.
     pub fn of<W: Way>() -> Streaming {
-        Streaming { name: W::NAME, knobs: W::KNOBS, loses: W::LOSES, by: Arc::new(Own::<W>(PhantomData)) }
+        let of = Some((TypeId::of::<W::Value>(), std::any::type_name::<W::Value>()));
+        Streaming(Choice::new::<W>(WAY, W::NAME, W::KNOBS, Turning { loses: W::LOSES, of, by: Box::new(Own::<W>(PhantomData)) }))
     }
     /// The way every stored form gives: its words, the low byte of each first.
     pub(crate) fn as_stored(stored: Stored) -> Streaming {
-        Streaming { name: STORED, knobs: &[], loses: None, by: Arc::new(stored) }
+        Streaming(Choice::new::<AsStored>(WAY, STORED, &[], Turning { loses: None, of: None, by: Box::new(stored) }))
     }
     /// Its name among those of its type ([`Way::NAME`]).
     pub fn name(&self) -> &'static str {
-        self.name
+        self.0.name()
     }
     /// Its parameters ([`Way::KNOBS`]).
     pub fn knobs(&self) -> &'static [KnobDecl] {
-        self.knobs
+        self.0.knobs()
     }
     /// What it loses ([`Way::LOSES`]).
     pub fn loses(&self) -> Option<u64> {
-        self.loses
+        self.turning().loses
+    }
+    fn turning(&self) -> &Turning {
+        self.0.does().unwrap_or_else(|| crate::refuse(format!("{} runs in its program's worker only", self.0)))
     }
     /// The value `v` of the type of `port` as a stream, at the values `knobs` give its knobs.
     pub fn write(&self, port: &Port, v: &Value, knobs: &Knobs) -> Stream {
-        let body = self.by.write(v, knobs);
+        let body = self.turning().by.write(v, knobs);
         let mut out = self.header(port, knobs);
         out.extend((body.len() as u64).to_le_bytes());
         out.extend(body);
@@ -127,7 +140,7 @@ impl Streaming {
         let mut lacking: Vec<Range<usize>> = missing.iter().map(|m| m.start - begins..(m.end - begins).min(body.len())).collect();
         lacking.push(body.len()..whole);
         lacking.retain(|m| !m.is_empty());
-        if lacking.is_empty() { self.by.read(body, knobs) } else { self.by.read_lacking(body, &lacking, knobs) }
+        if lacking.is_empty() { self.turning().by.read(body, knobs) } else { self.turning().by.read_lacking(body, &lacking, knobs) }
     }
     /// What a stream of it begins with: the type of `port`, its name, and each of its knobs with
     /// the value `knobs` gives it.
@@ -139,9 +152,9 @@ impl Streaming {
             fill(out);
         };
         text(&mut out, &type_said(port));
-        text(&mut out, self.name);
-        out.extend((self.knobs.len() as u32).to_le_bytes());
-        for k in self.knobs {
+        text(&mut out, self.name());
+        out.extend((self.knobs().len() as u32).to_le_bytes());
+        for k in self.knobs() {
             text(&mut out, k.name);
             out.extend(knobs.get(k.name).to_le_bytes());
         }
@@ -157,13 +170,13 @@ impl Streaming {
         if ty != asked {
             return format!("the stream is of `{ty}`, and `{asked}` is to be read");
         }
-        if way != self.name {
-            return format!("the stream is written by the way `{way}`, and is to be read by `{}`", self.name);
+        if way != self.name() {
+            return format!("the stream is written by the way `{way}`, and is to be read by `{}`", self.name());
         }
-        let differs = values.iter().zip(self.knobs).find(|((n, v), k)| n != k.name || v.to_bits() != knobs.get(k.name).to_bits());
+        let differs = values.iter().zip(self.knobs()).find(|((n, v), k)| n != k.name || v.to_bits() != knobs.get(k.name).to_bits());
         match differs {
             Some(((n, v), k)) => format!("the stream is written at `{n}` {v}, and is to be read at `{}` {}", k.name, knobs.get(k.name)),
-            None => format!("the stream states {} knobs of the way `{way}`, which has {}", values.len(), self.knobs.len()),
+            None => format!("the stream states {} knobs of the way `{way}`, which has {}", values.len(), self.knobs().len()),
         }
     }
 }
@@ -319,32 +332,28 @@ const STREAM: &str = "stream";
 
 /// The knobs a generic node of the type of `port` has: which way, and those of every way.
 pub fn knobs(port: &Port) -> Vec<KnobDecl> {
-    let ways = port.ways();
-    if ways.is_empty() {
-        return vec![];
-    }
-    let way = KnobDecl {
-        name: WAY,
-        default: Some(0.0),
-        doc: "which of the ways its type states turns a value into a stream and back",
-        modes: modes(ways.iter().map(|w| w.name).collect()),
-        step: 1.0,
-        ..KnobDecl::NONE
-    };
-    let own = |w: &Streaming| {
-        let name = w.name;
-        w.knobs.iter().map(move |k| KnobDecl { doc: if k.doc.is_empty() { "" } else { kept(&format!("of the way `{name}`: {}", k.doc)) }, ..*k })
-    };
-    std::iter::once(way).chain(ways.iter().flat_map(own)).collect()
+    let ways: Vec<Choice> = port.ways().into_iter().map(|w| w.0).collect();
+    crate::choice::knobs(WAY, "which of the ways its type states turns a value into a stream and back", &ways)
 }
 
-/// The modes named `names`, numbered in their order; those of the same names are kept once.
-fn modes(names: Vec<&'static str>) -> &'static [Mode] {
-    static ALL: Mutex<BTreeMap<Vec<&'static str>, &'static [Mode]>> = Mutex::new(BTreeMap::new());
-    let mut all = ALL.lock().unwrap_or_else(PoisonError::into_inner);
-    all.entry(names).or_insert_with_key(|names| {
-        names.iter().enumerate().map(|(k, &name)| Mode { value: k as f64, name }).collect::<Vec<_>>().leak()
-    })
+/// `of` with the ways `own` its node is given following those its type states; and why each that
+/// cannot be is refused. One of a name there already is left out.
+fn with_own(of: &Port, own: &[Choice]) -> (Port, Vec<(Why, String)>) {
+    let (mut all, mut wrong) = (of.clone(), vec![]);
+    for c in own {
+        if all.ways().iter().any(|w| w.name() == c.name()) {
+            wrong.push((Why::Twice, format!("is given {c}, and one of that name is stated already for `{}`", of.category_name())));
+            continue;
+        }
+        let turns = c.does::<Turning>().and_then(|t| t.of).filter(|t| t.0 != of.ty);
+        if let Some((_, name)) = turns {
+            wrong.push((Why::TypeMismatch, format!("is given {c}, which turns values of `{name}`, and its value is `{}`, of `{}`", of.category_name(), of.ty_name)));
+        }
+        let said = format!("with {c} given it");
+        all.streamings.push(Streaming(c.clone()));
+        wrong.extend(crate::model::declared_twice(&said, &knobs(&all)).map(|why| (Why::Twice, why)));
+    }
+    (all, wrong)
 }
 
 /// Why a value of the type of `port` is neither written nor read.
@@ -353,46 +362,55 @@ fn no_way(port: &Port) -> String {
     format!("`{}` states no way into a raw stream and back: {why}", port.category_name())
 }
 
+/// A generic node's component, by its name.
+type Made = (&'static str, Component);
+
 /// The component of the generic node `word` for values of the type of `of`, run by any native API
-/// of `lib`; or why there is none.
-pub(crate) fn component(word: &str, of: &Port, lib: &Library) -> Result<(&'static str, Component), String> {
+/// of `lib`, its node given the choices `own`, each by its name in the library; or none, and what
+/// is refused. What it takes and gives states the ways of the type alone: its own are no other's.
+pub(crate) fn component(word: &str, of: &Port, own: &[(&str, Choice)], lib: &Library) -> (Option<Made>, Vec<(Why, String)>) {
     if of.ways().is_empty() {
-        return Err(no_way(of));
+        return (None, vec![(Why::Part, no_way(of))]);
     }
+    let given: Vec<Choice> = own.iter().map(|c| c.1.clone()).collect();
+    let (held, wrong) = with_own(of, &given);
     let (value, stream) = (bare(of, VALUE), Port { asynchronous: true, ..port(STREAM) });
     let writes = word == WRITE;
     let (doc, input, output, function) = match writes {
         true => ("Writes a value as a raw stream, by a way its type states.", value, stream, WRITE),
         false => ("Reads a value back from the raw stream it was written as.", stream, value.handed_on(), READ),
     };
-    let held = of.clone();
     let c = Component {
         inputs: vec![input],
         outputs: vec![output],
-        knobs: knobs(of),
+        knobs: knobs(&held),
+        defined: (!given.is_empty()).then(|| Defined::by(given)),
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }],
             writes: vec![Write::Output { port: 0, how: Out::One }],
             apis: lib.native_apis(),
             ..FnDecl::new(function, Domain::Once)
         }],
-        ..Component::new(doc, crate::node_maker(move |k| Box::new(Turning { port: held.clone(), knobs: k.clone(), writes })))
+        ..Component::new(doc, crate::node_maker(move |k| Box::new(Generic { port: held.clone(), knobs: k.clone(), writes })))
     };
-    Ok((kept(&format!("{word} of {}", of.ty_name)), c))
+    let with: String = own.iter().map(|(name, _)| format!(", {name}")).collect();
+    (Some((kept(&format!("{word} of {}{with}", of.ty_name)), c)), wrong)
 }
 
 /// A generic node: writes values of the type of `port`, or reads them back.
-struct Turning {
+struct Generic {
+    /// With the ways its node is given.
     port: Port,
     knobs: Knobs,
     writes: bool,
 }
 
-impl DynNode for Turning {
+impl DynNode for Generic {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let (ways, way) = (self.port.ways(), self.knobs.get(WAY));
-        let Some(by) = ways.iter().enumerate().find(|(k, _)| *k as f64 == way).map(|(_, w)| w) else {
-            crate::refuse(format!("`{}` states {} ways, and none is numbered {way}", self.port.category_name(), ways.len()));
+        let ways = self.port.ways();
+        let by = match crate::choice::chosen(WAY, ways.len(), &self.knobs) {
+            Ok(k) => &ways[k],
+            Err(why) => crate::refuse(format!("`{}` {why}", self.port.category_name())),
         };
         if self.writes {
             let v = io.value(0).expect("a value bound");

@@ -1,0 +1,109 @@
+//! A choice: one of the ways something is done, picked by the mode of a knob, with knobs of its own.
+//!
+//! Who states one is a type, for every node calling it (its ways into a raw stream, [`crate::Way`]),
+//! or a program, for one node of its own ([`crate::structure::Node::choice`]). A node's choices of one
+//! knob are the type's, then those given it: the knob's modes in that order, the knobs of every one
+//! the node's own, those of a choice not picked doing nothing. So a program's own is picked, set and
+//! read back as a stated one is, and no code tells the two apart.
+//!
+//! A structure names the choices given a node ([`crate::structure::NodeSpec::choices`]) and the library it
+//! is compiled with holds them under those names ([`Library::choices`](crate::Library::choices)), as it
+//! holds the components a program defines: what the library's own parts are is not changed by them.
+use std::any::{Any, TypeId};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use crate::wire::kept;
+use crate::{KnobDecl, Knobs, Mode};
+
+/// One of the values of a knob whose modes are ways of doing something: see the module.
+#[derive(Clone)]
+pub struct Choice {
+    knob: &'static str,
+    name: &'static str,
+    knobs: &'static [KnobDecl],
+    /// The type stating it: which choice it is, in this process.
+    of: TypeId,
+    does: Arc<dyn Any + Send + Sync>,
+}
+
+/// What a choice declared by a program run in another process is of: its code is there.
+struct Elsewhere;
+
+impl Choice {
+    /// The mode `name` of the knob `knob`, stated by the type `T`, with the knobs `knobs`; `does`:
+    /// what the code reading the knob calls.
+    pub(crate) fn new<T: 'static>(knob: &'static str, name: &'static str, knobs: &'static [KnobDecl], does: impl Any + Send + Sync) -> Choice {
+        Choice { knob, name, knobs, of: TypeId::of::<T>(), does: Arc::new(does) }
+    }
+    /// One as its declaration says it, its code running in another process only.
+    pub(crate) fn declared(knob: &'static str, name: &'static str, knobs: &'static [KnobDecl]) -> Choice {
+        Choice::new::<Elsewhere>(knob, name, knobs, ())
+    }
+    /// The knob it is a mode of.
+    pub fn knob(&self) -> &'static str {
+        self.knob
+    }
+    /// Its name, one of its own among the choices of its knob.
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+    /// Its parameters, knobs of the node.
+    pub fn knobs(&self) -> &'static [KnobDecl] {
+        self.knobs
+    }
+    /// What it does, a `D`; none where it is of another knob or its code runs in another process.
+    pub(crate) fn does<D: Any>(&self) -> Option<&D> {
+        self.does.downcast_ref()
+    }
+}
+
+/// Two are one where one type states them.
+impl PartialEq for Choice {
+    fn eq(&self, other: &Choice) -> bool {
+        let said = |c: &Choice| (c.of, c.knob, c.name, c.knobs);
+        said(self) == said(other)
+    }
+}
+
+/// `the KNOB `NAME``.
+impl std::fmt::Display for Choice {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "the {} `{}`", self.knob, self.name)
+    }
+}
+
+impl std::fmt::Debug for Choice {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.debug_struct("Choice").field("knob", &self.knob).field("name", &self.name).field("knobs", &self.knobs).finish_non_exhaustive()
+    }
+}
+
+/// The knobs of a node having the choices `all` of the knob `knob`, which does what `doc` says: that
+/// knob, at first the first of them, then each one's own. None where there is no choice.
+pub(crate) fn knobs(knob: &'static str, doc: &'static str, all: &[Choice]) -> Vec<KnobDecl> {
+    if all.is_empty() {
+        return vec![];
+    }
+    let which = KnobDecl { name: knob, default: Some(0.0), doc, modes: modes(all.iter().map(|c| c.name).collect()), step: 1.0, ..KnobDecl::NONE };
+    let own = |c: &Choice| {
+        let name = c.name;
+        c.knobs.iter().map(move |k| KnobDecl { doc: if k.doc.is_empty() { "" } else { kept(&format!("of the {knob} `{name}`: {}", k.doc)) }, ..*k })
+    };
+    std::iter::once(which).chain(all.iter().flat_map(own)).collect()
+}
+
+/// Which of `count` choices of the knob `knob` the values `knobs` pick, or why none.
+pub(crate) fn chosen(knob: &str, count: usize, knobs: &Knobs) -> Result<usize, String> {
+    let value = knobs.get(knob);
+    (0..count).find(|k| *k as f64 == value).ok_or_else(|| format!("states {count} {knob}s, and none is numbered {value}"))
+}
+
+/// The modes named `names`, numbered in their order; those of the same names are kept once.
+fn modes(names: Vec<&'static str>) -> &'static [Mode] {
+    static ALL: Mutex<BTreeMap<Vec<&'static str>, &'static [Mode]>> = Mutex::new(BTreeMap::new());
+    let mut all = ALL.lock().unwrap_or_else(PoisonError::into_inner);
+    all.entry(names).or_insert_with_key(|names| {
+        names.iter().enumerate().map(|(k, &name)| Mode { value: k as f64, name }).collect::<Vec<_>>().leak()
+    })
+}

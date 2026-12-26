@@ -1235,9 +1235,12 @@ fn child() {
     let built = env::var(BUILT).unwrap_or_else(|_| "counter plus".into());
     let older = env::var(OLDER).ok();
     let build = move || {
+        let known = |way, code| given_a_way(Some(&machine), way, Some(code));
         let mut built = match built.split_once(' ').filter(|_| !built.starts_with("rays")) {
             Some(("crossing", case)) => crossing(case, true),
             Some(("resting", case)) => resting(case, Some(&machine)),
+            Some((code @ ("a" | "older"), "way")) => known(mr_core::way::<Raised>(), if code == "a" { "known" } else { code }),
+            Some(("other", "way")) => known(mr_core::way::<Unraised>(), "known"),
             Some((source, reader)) => program(Some(&machine), source, reader),
             None if built == "grouped" => grouped(Some(&machine)),
             None if built.starts_with("rays") => {
@@ -2486,6 +2489,15 @@ fn a_far_side_built_from_source_states_its_own_component_s_code_and_its_features
     assert!(derived.runs.iter().any(|p| p == "edges/camera_data") && derived.runs.contains(&"mr-core".to_string()), "{derived:?}");
     assert_eq!(mr_parts::library().code().features, ["planted"], "the features this test's library is built with");
     let machine = far_own::MACHINE;
+    // The host's worker reports the way the source gives its nodes, as it is given here.
+    {
+        let (here, there) = (hosted_here(), mr_parts::host::reported(&far_source()).unwrap());
+        assert_eq!(there, mr_core::worker::Reported::of(&here));
+        let lib = mr_parts::host::library(&there);
+        let knobs = |g, lib| mr_core::split::component_of(g, lib, "read").unwrap().knobs;
+        assert_eq!(knobs(&there.structure, &lib), knobs(&here.structure, &here.library));
+        assert!(knobs(&there.structure, &lib)[0].modes.iter().any(|m| m.name == "backwards"));
+    }
     // The same source: what it runs there is what runs here.
     {
         let side = start_hosted(&far_source(), "k");
@@ -2574,6 +2586,94 @@ fn a_component_whose_code_is_not_known_stands_on_no_far_machine() {
     let serving = far::serve(None, key("k"), || Ok(own_on("far-unknown", 8)), compile);
     let refused = serving.expect_err("the far side refuses to serve it");
     assert!(refused.starts_with("given: ") && refused.contains(said) && refused.contains(how), "{refused}");
+}
+
+/// Numbers, one added to each; and under the same name none, with a knob of its own.
+struct Raised;
+struct Unraised;
+
+impl mr_core::Way for Raised {
+    const NAME: &'static str = "raised";
+    type Value = Numbers;
+    fn write(v: &Numbers, _: &mr_core::Knobs) -> Vec<u8> {
+        v.iter().flat_map(|n| n.wrapping_add(1).to_le_bytes()).collect()
+    }
+    fn read(bytes: &[u8], _: &mr_core::Knobs) -> Result<Numbers, String> {
+        Ok(Arc::new(bytes.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b).wrapping_sub(1)).collect()))
+    }
+}
+
+impl mr_core::Way for Unraised {
+    const NAME: &'static str = "raised";
+    const KNOBS: &'static [mr_core::KnobDecl] = &[mr_core::KnobDecl { name: "sum", default: Some(0.0), doc: "nothing", ..mr_core::KnobDecl::NONE }];
+    type Value = Numbers;
+    fn write(v: &Numbers, _: &mr_core::Knobs) -> Vec<u8> {
+        v.iter().flat_map(|n| n.to_le_bytes()).collect()
+    }
+    fn read(bytes: &[u8], _: &mr_core::Knobs) -> Result<Numbers, String> {
+        Ok(Arc::new(bytes.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect()))
+    }
+}
+
+/// A count written as a raw stream on machine `machine` (`None`: here) by the way `there`, and read
+/// back here by [`Raised`], ways of the program's own; `code`: what their code is, where known.
+fn given_a_way(machine: Option<&str>, there: mr_core::Choice, code: Option<&str>) -> mr_core::structure::Assembled {
+    let s = Structure::default();
+    let unit = s.unit(&["cpu"]).named("there");
+    machine.iter().for_each(|m| _ = unit.on_machine(m));
+    let source = s.node("counter").named("source");
+    let written = s.node("write").named("written").within(unit).choice(there).knob("way", "raised");
+    written.read("value", source.out("numbers"));
+    let read = s.node("read").named("read").of(&numbers("value").category_name()).choice(mr_core::way::<Raised>()).knob("way", "raised");
+    read.read("stream", written.out("stream"));
+    s.output(read.out("value")).named("o");
+    let mut a = s.assembled(library()).unwrap_or_else(|e| panic!("{e}"));
+    if let Some(code) = code {
+        a.library.code_mut().parts.push(("tests/far.rs ways".into(), code.into()));
+        a.running(&["tests/far.rs ways".into()]);
+    }
+    a
+}
+
+/// A way a program gives a node, made in this process, its code not known, is refused from a far
+/// machine by name, before anything runs, by the caller and by the far side alike; its code known, it
+/// runs there, and a far side whose nodes are given another way, or one of other code, is refused
+/// naming it.
+#[test]
+fn a_choice_made_in_the_process_stands_on_no_far_machine() {
+    let raised = mr_core::way::<Raised>;
+    let a = given_a_way(Some("far-choice"), raised(), None);
+    let all = Program::refused(&a.structure, &a.library, Options::default());
+    assert!(all.len() == 1 && all[0] == (Why::Placement, "written"), "{all:?}");
+    let said = "on machine `far-choice` it is given the way `raised`, whose code the build did not derive";
+    assert!(all[0].reason.contains(said) && all[0].reason.contains("built from source through the host"), "{all:?}");
+    let serving = far::serve(None, key("k"), || Ok(given_a_way(Some("far-choice"), mr_core::way::<Raised>(), None)), compile);
+    let refused = serving.expect_err("the far side refuses to serve it");
+    assert!(refused.starts_with("written: ") && refused.contains(said), "{refused}");
+
+    let mut one = compile(&given_a_way(None, raised(), None)).unwrap();
+    let cases = [
+        ("far-choice-same", "a way", None),
+        ("far-choice-code", "older way", Some("the code of tests/far.rs ways is older")),
+        ("far-choice-other", "other way", Some("choice way raised: KnobDecl { name: \"sum\"")),
+    ];
+    for (machine, built, differs) in cases {
+        let side = start_built(machine, "k", built);
+        far::reach(machine, side.1, key("k"));
+        let made = compile(&given_a_way(Some(machine), raised(), Some("known")));
+        match differs {
+            None => {
+                let mut p = made.unwrap_or_else(|e| panic!("{e}"));
+                for _ in 0..3 {
+                    assert_eq!(values(&mut p).unwrap(), values(&mut one).unwrap());
+                }
+            }
+            Some(named) => {
+                let refused = made.err().expect("another way there is refused");
+                assert!(refused.contains(machine) && refused.replace("\\\"", "\"").contains(named), "{refused}");
+            }
+        }
+    }
 }
 
 /// The far side running other than this program puts there is refused naming the line that

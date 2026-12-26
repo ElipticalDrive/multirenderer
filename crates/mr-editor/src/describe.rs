@@ -483,12 +483,17 @@ impl Described {
         }
     }
 
-    /// Knows the components `declared` of `lib` (a program's own, [`mr_parts::host::library`])
-    /// by name from now on.
+    /// Knows the components `declared` of `lib` (a program's own, [`mr_parts::host::library`]) and
+    /// the choices it gives nodes by name from now on.
     pub fn own(&mut self, lib: &Library, declared: &[mr_core::worker::Declared]) {
         let new: Vec<mr_core::worker::Declared> = declared.iter().filter(|d| !self.components.contains_key(d.name)).cloned().collect();
         self.lib.components_mut().retain(|c| !new.iter().any(|d| d.name == c.0));
         self.lib = mr_core::worker::Declared::added(self.lib.clone(), &new);
+        if !lib.choices().is_empty() {
+            let known = self.lib.choices_mut();
+            known.retain(|c| !lib.choices().iter().any(|d| d.0 == c.0));
+            known.extend(lib.choices().iter().cloned());
+        }
         self.typed.get_mut().clear();
         for d in declared {
             if let Some(c) = lib.component(d.name) {

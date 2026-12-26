@@ -338,6 +338,7 @@ fn an_open_edge_is_called_from_outside() {
                     on: vec![],
                     by: None,
                     of: None,
+                    choices: vec![],
                     places: Default::default(),
                 });
                 let mut args = vec![];

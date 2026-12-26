@@ -622,10 +622,25 @@ pub(crate) fn typed<'g, 'l>(structure: &'g BuiltStructure, lib: &'l Library) -> 
         Some(Invalid::new(Why::Conflict, &n.id, format!("is to divide by `{by}`, and it is no `split`: only one divides a value")))
     };
     let mut errors: Vec<Invalid> = structure.nodes.iter().filter_map(no_split_by).collect();
+    // The choices given a node, each by its name in the library.
+    let given = |n: &NodeSpec| -> Vec<(&'static str, crate::Choice)> {
+        let named = |name: &String| lib.choices().iter().find(|c| c.0 == name.as_str()).cloned();
+        n.choices.iter().filter_map(named).collect()
+    };
+    for n in &structure.nodes {
+        for name in n.choices.iter().filter(|name| !lib.choices().iter().any(|c| c.0 == name.as_str())) {
+            errors.push(Invalid::new(Why::Unknown, &n.id, format!("is given the choice `{name}`, and the library it is compiled with holds none of that name")));
+        }
+    }
     let streams = |n: &NodeSpec| stream::GENERIC.contains(&n.component.as_str()) && untyped(n, lib);
     for n in &structure.nodes {
         if let Some(of) = n.of.as_ref().filter(|_| !(streams(n) && n.component == stream::READ)) {
             errors.push(Invalid::new(Why::Conflict, &n.id, format!("is to read `{of}` back, and it is no `read`: only one is told its type")));
+        }
+    }
+    for n in structure.nodes.iter().filter(|n| !streams(n)) {
+        for (_, c) in given(n) {
+            errors.push(Invalid::new(Why::Conflict, &n.id, format!("is given {c}, and `{}` takes no choice of a `{}`", n.component, c.knob())));
         }
     }
     if sides.is_empty() && !structure.nodes.iter().any(streams) && !structure.topology.units.iter().any(|u| u.is_group()) {
@@ -651,19 +666,25 @@ pub(crate) fn typed<'g, 'l>(structure: &'g BuiltStructure, lib: &'l Library) -> 
         found
     };
     let (mut g, mut l) = (structure.clone(), lib.clone());
-    let made = |l: &mut Library, n: &mut NodeSpec, of: &Port| -> Result<(), Invalid> {
-        let (name, made) = stream::component(&n.component, of, lib).map_err(|why| Invalid::new(Why::Part, &n.id, why))?;
+    let made = |l: &mut Library, n: &mut NodeSpec, of: &Port| -> Vec<Invalid> {
+        let (made, wrong) = stream::component(&n.component, of, &given(n), lib);
+        let wrong = wrong.into_iter().map(|(why, said)| Invalid::new(why, &n.id, said)).collect();
+        let Some((name, made)) = made else { return wrong };
         if l.listed(name).is_none() {
             l.components_mut().push((name, crate::component_maker(move || made.clone())));
         }
-        (n.component, n.of) = (name.into(), None);
-        Ok(())
+        // The component says the type and the choices now.
+        (n.component, n.of, n.choices) = (name.into(), None, vec![]);
+        wrong
     };
     // What a `read` gives waits for nothing: the program says its type.
     for n in g.nodes.iter_mut().filter(|n| streams(n) && n.component == stream::READ) {
         let of = n.of.as_ref().ok_or_else(|| "names no type to read back (`of`): bytes do not say what they are of".to_string());
         let of = of.and_then(|of| crate::input::stored_type(lib, of));
-        errors.extend(of.map_err(|why| Invalid::new(Why::Unknown, &n.id, why)).and_then(|of| made(&mut l, n, &of)).err());
+        errors.extend(match of {
+            Ok(of) => made(&mut l, n, &of),
+            Err(why) => vec![Invalid::new(Why::Unknown, &n.id, why)],
+        });
     }
     // Per split made, the value it splits and the split it divides by.
     let mut wholes: HashMap<&str, (Port, Option<Splitting>)> = HashMap::new();
@@ -705,7 +726,7 @@ pub(crate) fn typed<'g, 'l>(structure: &'g BuiltStructure, lib: &'l Library) -> 
                 Ok(port) => port,
             };
             let Some(side) = side else {
-                errors.extend(made(&mut l, &mut g.nodes[n], &port).err());
+                errors.extend(made(&mut l, &mut g.nodes[n], &port));
                 return false;
             };
             // What a split splits, by the one named; what a join joins into, by the join the bundle

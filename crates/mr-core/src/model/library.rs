@@ -32,8 +32,8 @@ pub fn node_maker(f: impl Fn(&Knobs) -> Box<dyn DynNode> + Send + Sync + 'static
 }
 
 /// The parts the system may use: components, node types, edge types and APIs by name. The lists
-/// change only through [`Library::components_mut`], [`Library::types_mut`], [`Library::edges_mut`]
-/// and [`Library::apis_mut`], each drawing a new [`Library::identity`].
+/// change only through [`Library::components_mut`], [`Library::types_mut`], [`Library::edges_mut`],
+/// [`Library::apis_mut`] and [`Library::choices_mut`], each drawing a new [`Library::identity`].
 pub struct Library {
     /// The components by name; each makes its declaration.
     components: Vec<(&'static str, MakeComponent)>,
@@ -43,6 +43,8 @@ pub struct Library {
     edges: Vec<(&'static str, Vec<Port>)>,
     /// The APIs by name, as their parts declare them.
     apis: Vec<(&'static str, crate::ApiDecl)>,
+    /// The choices a program gives nodes of its own, by name ([`crate::choice`]).
+    choices: Vec<(&'static str, crate::Choice)>,
     /// The number drawn when the lists above were made or last changed ([`Library::identity`]).
     identity: u64,
     /// Every declaration made once, kept while the library keeps the identity it was made at
@@ -67,6 +69,7 @@ impl Clone for Library {
     fn clone(&self) -> Library {
         let mut copy = Library::new(self.components.clone(), self.types.clone(), self.apis.clone());
         copy.edges = self.edges.clone();
+        copy.choices = self.choices.clone();
         copy.identity = self.identity;
         copy.code = self.code.clone();
         copy.made = self.made.lock().unwrap_or_else(|e| e.into_inner()).clone().into();
@@ -86,7 +89,7 @@ impl Library {
     pub fn new(components: Vec<(&'static str, MakeComponent)>, types: Vec<(&'static str, MakeNodeType)>, apis: Vec<(&'static str, crate::ApiDecl)>) -> Library {
         let identity = new_identity();
         let (made, declared, made_count) = Default::default();
-        Library { components, types, edges: vec![], apis, identity, made, declared, made_count, code: Default::default() }
+        Library { components, types, edges: vec![], apis, choices: vec![], identity, made, declared, made_count, code: Default::default() }
     }
 
     /// It, its edge types being `edges`, by name, each with a port of every type it declares.
@@ -115,7 +118,7 @@ impl Library {
 
     /// Which lists this library has: a number drawn process-wide when it was made and anew at
     /// each change of its lists; a copy keeps it. Two libraries of one identity list the same
-    /// components, node types, edge types and APIs.
+    /// components, node types, edge types, APIs and choices.
     pub fn identity(&self) -> u64 {
         self.identity
     }
@@ -139,6 +142,12 @@ impl Library {
     /// The APIs by name, as their parts declare them.
     pub fn apis(&self) -> &[(&'static str, crate::ApiDecl)] {
         &self.apis
+    }
+
+    /// The choices a program gives nodes of its own, by the names its structure has for them
+    /// ([`crate::choice`]): none of a library no program is assembled with.
+    pub fn choices(&self) -> &[(&'static str, crate::Choice)] {
+        &self.choices
     }
 
     /// The names of the APIs calling native code, in the order listed.
@@ -175,6 +184,12 @@ impl Library {
     pub fn apis_mut(&mut self) -> &mut Vec<(&'static str, crate::ApiDecl)> {
         self.identity = new_identity();
         &mut self.apis
+    }
+
+    /// The choices to change in place; the library draws a new identity.
+    pub fn choices_mut(&mut self) -> &mut Vec<(&'static str, crate::Choice)> {
+        self.identity = new_identity();
+        &mut self.choices
     }
 
     /// How many component declarations this library has made so far (a copy starts at zero:
@@ -274,5 +289,7 @@ mod tests {
         changed(&lib, "edges_mut");
         lib.apis_mut().clear();
         changed(&lib, "apis_mut");
+        lib.choices_mut().clear();
+        changed(&lib, "choices_mut");
     }
 }

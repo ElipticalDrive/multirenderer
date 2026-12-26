@@ -92,6 +92,7 @@ pub struct Typed {
 /// and outputs naming what is not there. A node is placed as the Rust value `typed` gives of its
 /// component's name, by that name where it gives none or its type names no output read of it. It is
 /// the structure as built: the knobs of its program's own ([`super::ProgramKnobs`]) are not stated.
+/// A component or a choice its program defines is written by its name alone: what it is, no structure says.
 pub fn written(structure: &BuiltStructure, description: &str, typed: impl Fn(&str) -> Option<Typed>) -> Result<String, String> {
     // Every field named: one added is either written below or the system's.
     let BuiltStructure { topology, inputs, nodes, groups, edges, outputs, without, held, asked, given, opened, stated, gated, refused, checked, unoffered, knobs: _, places: _ } = structure;
@@ -197,6 +198,7 @@ pub fn written(structure: &BuiltStructure, description: &str, typed: impl Fn(&st
         }
         calls.extend(n.by.iter().map(|b| format!(".by({b:?})")));
         calls.extend(n.of.iter().map(|t| format!(".of({t:?})")));
+        calls.extend(n.choices.iter().map(|c| format!(".choice({c:?})")));
         calls.extend(sets(".knob", &n.knobs));
         let value = placed.get(n.id.as_str()).map(|t| t.path.rsplit("::").next().unwrap_or(&t.path));
         let made = value.map_or_else(|| format!("node({:?})", n.component), |value| format!("add({value})"));

@@ -43,6 +43,7 @@ use std::{
 };
 
 use crate::{
+    Choice, Library,
     compile::{BuildWhen, EdgeHow, Failure, Format, Given, Output, Program, Shared},
     input::{InputElement, InputSet, SetWords},
     structure::{Assembled, Builder, BuiltStructure, Settings},
@@ -449,13 +450,27 @@ pub struct Reported {
     /// library it was compiled with, as their declarations ([`Declared::added`] adds them to
     /// another library).
     pub own: Vec<Declared>,
+    /// The choices it gives nodes ([`crate::structure::Node::choice`]), as their declarations, by the
+    /// names the structure has for them.
+    pub choices: Vec<(&'static str, Choice)>,
 }
 
 impl Reported {
     /// What was built, `a`, to be reported.
     pub fn of(a: &Assembled) -> Reported {
         let own = a.own.iter().filter_map(|n| Some(Declared::of(n, &a.library.component(n)?, &a.library))).collect();
-        Reported { structure: a.structure.clone(), own }
+        let choices = a.library.choices().iter().map(|(n, c)| (*n, Choice::declared(c.knob(), c.name(), c.knobs()))).collect();
+        Reported { structure: a.structure.clone(), own, choices }
+    }
+
+    /// `lib` with what the program defines added, as declared: by it the structure is shown and fed
+    /// in another process.
+    pub fn added(&self, lib: Library) -> Library {
+        let mut lib = Declared::added(lib, &self.own);
+        if !self.choices.is_empty() {
+            lib.choices_mut().extend(self.choices.iter().cloned());
+        }
+        lib
     }
 }
 
@@ -465,14 +480,14 @@ fn reported(link: &mut Link, process: &Mutex<Process>, asked: Out) -> Result<Res
         asked.send(stream)?;
         In::receive(stream)
     })?;
-    let reported = |m: &mut In| Ok(Reported { structure: report::built_in(m)?, own: list(m, report::declared_in)? });
+    let reported = |m: &mut In| Ok(Reported { structure: report::built_in(m)?, own: list(m, report::declared_in)?, choices: list(m, report::choice_in)? });
     results(&mut m, reported, |m| m.str()).map_err(|e| failure(format!("answered wrongly: {e}")))
 }
 
 /// The answer [`reported`] reads.
 fn reporting(built: &Result<Reported, String>) -> Out {
     let answer = built.as_ref().map_err(Clone::clone).and_then(|r| {
-        report::built_out(Out::new().u32(1), &r.structure).map(|m| count(m, &r.own, report::declared_out))
+        report::built_out(Out::new().u32(1), &r.structure).map(|m| count(count(m, &r.own, report::declared_out), &r.choices, report::choice_out))
     });
     answer.unwrap_or_else(|e| Out::new().u32(0).str(&e))
 }

@@ -44,4 +44,5 @@ A type whose values can be written as a raw stream and read back states how: eac
 `mr_core::Way` (a name, `write`, `read`, its knobs, what it loses, what it makes of missing
 pieces) and one more `Port::streams` in the type's directory, nothing elsewhere. A type with a
 stored form has the way `stored` without stating it. The generic nodes `write` and `read` then
-work on it, the ways the modes of their knob `way` and the ways' knobs their own.
+work on it, the ways the modes of their knob `way` and the ways' knobs their own. A program gives one of these
+nodes a way of its own by `.choice(mr_core::way::<Mine>())`.

@@ -1360,6 +1360,7 @@ pub(crate) fn node(id: &str, component: &str, c: &Component, unit: Option<&str>,
         on: vec![],
         by: None,
         of: None,
+        choices: vec![],
         places: Default::default(),
     }
 }
@@ -3006,7 +3007,7 @@ impl Refused {
 }
 
 /// The choices a node's code tested, answered ([`Program::choices_of`]).
-type Choices = Vec<(crate::Choice, bool)>;
+type Choices = Vec<(crate::Test, bool)>;
 
 /// Per output of the checked node (its index), the parts left out of what the structure outputs
 /// showing it ask, by name.
@@ -3178,7 +3179,7 @@ fn ways(lib: &Library, c: &Component, modes: &[(&'static str, Mode)], candidates
     // ([`run_way`]), so the ways run grow with the parts, not with the subsets of them.
     let mut tested: Vec<(usize, Vec<String>)> = vec![];
     for (choice, _) in kept.iter().flat_map(|w| &w.choices) {
-        if let crate::Choice::OutputHolds(o, part) = choice
+        if let crate::Test::OutputHolds(o, part) = choice
             && candidates.shown.iter().any(|(p, _)| p == o)
             // The member an output stands as is its value, not a part to withhold.
             && c.outputs.get(*o).is_some_and(|p| p.standing().is_none())
@@ -3236,8 +3237,8 @@ fn ways(lib: &Library, c: &Component, modes: &[(&'static str, Mode)], candidates
 /// follows from what was requested. Of the rest (such a part, a knob reaching it, a feature it is
 /// made with), each answered no here and yes in another variant run (`all`), so
 /// a choice answered alike in every variant changes no key.
-fn variant(c: &Component, choices: &[(crate::Choice, bool)], all: &[&Choices]) -> Vec<String> {
-    use crate::Choice::{InputHolds, Offered, OutputHolds, Recompiled, With};
+fn variant(c: &Component, choices: &[(crate::Test, bool)], all: &[&Choices]) -> Vec<String> {
+    use crate::Test::{InputHolds, Offered, OutputHolds, Recompiled, With};
     let input = |i: usize| c.inputs.get(i).map_or("?", |p| p.name);
     let states = |p: Option<&crate::Port>, part: &str| {
         let of = |t: &crate::Parts| t.parts.iter().any(|q| part == q.name || part.strip_prefix(q.name).is_some_and(|r| r.starts_with('.')));
@@ -3248,7 +3249,7 @@ fn variant(c: &Component, choices: &[(crate::Choice, bool)], all: &[&Choices]) -
         c.outputs.get(o).is_some_and(of)
     };
     let asked_by_request = |i: usize, part: &str| c.inputs.get(i).is_some_and(|p| p.only_while.iter().any(|(q, _)| *q == part));
-    let declared = |choice: &crate::Choice| match choice {
+    let declared = |choice: &crate::Test| match choice {
         Offered(i, name) => c.inputs.get(*i).is_some_and(|p| p.type_fns.iter().any(|f| f.name == name)),
         InputHolds(i, part) => states(c.inputs.get(*i), part) && !asked_by_request(*i, part),
         OutputHolds(o, part) => states(c.outputs.get(*o), part) && !follows(*o, part),
@@ -3664,7 +3665,7 @@ mod tests {
     /// it is requested.
     #[test]
     fn the_words_of_a_variant_are_of_what_its_type_declares() {
-        use crate::Choice::{Offered, With};
+        use crate::Test::{Offered, With};
         let fns = crate::TypeFn { name: "planted_fn", ..crate::TypeFn::NONE };
         let c = Component { inputs: vec![crate::Port::of::<Vec<u32>>("x").type_fn(fns)], ..Component::new("", crate::node_maker(|_| unreachable!())) };
         let lacking: Choices = vec![(Offered(0, "planted_fn".into()), false), (With("planted_feature".into()), false)];
@@ -3679,12 +3680,12 @@ mod tests {
         // Read only while a feature is requested, a part not held is nothing its provider lacks.
         let y = crate::Port::of::<Vec<u32>>("y").parts(parts.clone()).reads("far").reads_while("near", &[crate::Said::Requested("planted_feature")]);
         let read = Component { inputs: vec![y], ..Component::new("", crate::node_maker(|_| unreachable!())) };
-        let held = |near| -> Choices { vec![(crate::Choice::InputHolds(0, "far".into()), false), (crate::Choice::InputHolds(0, "near".into()), near)] };
+        let held = |near| -> Choices { vec![(crate::Test::InputHolds(0, "far".into()), false), (crate::Test::InputHolds(0, "near".into()), near)] };
         assert_eq!(variant(&read, &held(false), &[&held(false)]), ["y holds no far"]);
         assert_eq!(variant(&read, &held(false), &[&held(false), &held(true)]), ["y holds no far", "y holds no near"], "beside a way it is held in");
         let follows = crate::Follows { parts: &["far"], native: |_, _| unreachable!(), code: &[] };
         let out = crate::Port::of::<Vec<u32>>("out").parts(parts).follows(follows);
-        let asked: Choices = ["near", "far"].map(|p| (crate::Choice::OutputHolds(0, p.into()), false)).to_vec();
+        let asked: Choices = ["near", "far"].map(|p| (crate::Test::OutputHolds(0, p.into()), false)).to_vec();
         let of = |out: crate::Port| variant(&Component { outputs: vec![out], ..Component::new("", crate::node_maker(|_| unreachable!())) }, &asked, &[&asked]);
         assert_eq!(of(out.clone()), ["out gives no near"], "its type gives the other");
         assert_eq!(of(out.gives("far")), ["out gives no near", "out gives no far"], "it gives the other itself");

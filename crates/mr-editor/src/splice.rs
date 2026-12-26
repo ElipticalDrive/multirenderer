@@ -173,7 +173,7 @@ fn part(component: &str) -> Option<String> {
 
 /// The methods every node has, whatever its type: any other of a node placed as a Rust value is
 /// an input of its type.
-const OF_ANY_NODE: [&str; 7] = ["named", "knob", "within", "api", "on", "read", "out"];
+const OF_ANY_NODE: [&str; 8] = ["named", "knob", "choice", "within", "api", "on", "read", "out"];
 
 /// The node type `component` of the library states, and its name.
 fn node_type(component: &str) -> Option<(&'static str, NodeType)> {

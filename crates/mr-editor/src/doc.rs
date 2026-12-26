@@ -111,7 +111,7 @@ fn built(at: &Path, settings: &Settings, build: bool) -> Result<Option<Built>, S
     }
     let text = fs::read_to_string(at).map_err(|e| format!("{}: {e}", at.display()))?;
     let file = at.canonicalize().map_err(|e| format!("{}: {e}", at.display()))?;
-    let none = mr_core::worker::Reported { structure: BuiltStructure::default(), own: vec![] };
+    let none = mr_core::worker::Reported { structure: BuiltStructure::default(), own: vec![], choices: vec![] };
     let mut source = Source { file: file.clone(), host: None, reported: none, started: None, settings: settings.clone(), text: text.clone(), reasons: vec![] };
     if !build {
         return Ok(Some(Built { text, graph: BuiltStructure::default(), source: Some(source) }));
@@ -472,7 +472,7 @@ fn make(c: &mut Content, edit: &Edit) -> Result<(), String> {
         Edit::SetOwnKnob { knob, .. } => return Err(format!("knob `{knob}` of the program's own changes what it builds: it is set by itself")),
         Edit::AddNode { id, component } => {
             free(g, id)?;
-            g.nodes.push(NodeSpec { id: id.clone(), component: component.clone(), knobs: vec![], unit: None, api: None, on: vec![], by: None, of: None, places: Default::default() });
+            g.nodes.push(NodeSpec { id: id.clone(), component: component.clone(), knobs: vec![], unit: None, api: None, on: vec![], by: None, of: None, choices: vec![], places: Default::default() });
         }
         Edit::RemoveNode { id } => {
             node(g, id)?;

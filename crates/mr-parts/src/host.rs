@@ -52,7 +52,7 @@ use mr_core::{
     known::StateReads,
     meta, on_disk,
     structure::{self, Assembled, Build, RENDERER, Settings},
-    worker::{self, Declared, Reported},
+    worker::{self, Reported},
 };
 
 /// What the components a renderer's source defines run, as its host's build derives it of the
@@ -66,12 +66,11 @@ pub struct Own {
 }
 
 impl Own {
-    /// `a` (a source's assembly, [`crate::assembled`]) with the components it defines running
+    /// `a` (a source's assembly, [`crate::assembled`]) with what it defines running
     /// this code.
     pub fn put(&self, a: &mut Assembled) {
-        let code = a.library.code_mut();
-        code.parts.push((self.part.clone(), self.digest.clone()));
-        a.own.iter().for_each(|own| code.runs.push((own.clone(), self.runs.clone())));
+        a.library.code_mut().parts.push((self.part.clone(), self.digest.clone()));
+        a.running(&self.runs);
     }
 }
 
@@ -480,10 +479,9 @@ pub fn start_with(host: &Host, options: &Options, settings: &Settings) -> Worker
 }
 
 /// The library a structure the worker reported ([`Reported`]) is shown and fed by in another
-/// process: this crate's, the components the program defines added as declared
-/// ([`Declared::added`]).
+/// process: this crate's, what the program defines added as declared ([`Reported::added`]).
 pub fn library(reported: &Reported) -> Library {
-    Declared::added(crate::library(), &reported.own)
+    reported.added(crate::library())
 }
 
 /// Each diagnostic a line.

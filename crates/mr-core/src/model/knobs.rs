@@ -245,7 +245,7 @@ pub struct Knobs {
 
 /// One choice a node's code tests ([`Knobs::tested`]).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Choice {
+pub enum Test {
     /// Whether the node bound to the input (index) offers the optional function named.
     Offered(usize, String),
     /// Whether the value on the input (index) holds the part named.
@@ -262,7 +262,7 @@ pub enum Choice {
 /// The choices a node's code asked of its knobs, each once, as one record its knobs' clones
 /// share; beside them the knobs whose values it read ([`Knobs::read`]).
 #[derive(Clone, Debug, Default)]
-pub struct Tested(std::sync::Arc<std::sync::Mutex<Vec<Choice>>>, std::sync::Arc<Names>);
+pub struct Tested(std::sync::Arc<std::sync::Mutex<Vec<Test>>>, std::sync::Arc<Names>);
 
 /// Names, each once, in a list only ever added to: code may read a knob for every element, on
 /// many threads, so finding a name there already takes no lock.
@@ -286,7 +286,7 @@ impl Names {
 }
 
 impl Tested {
-    fn add(&self, c: Choice) {
+    fn add(&self, c: Test) {
         let mut list = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !list.contains(&c) {
             list.push(c);
@@ -311,24 +311,24 @@ impl Knobs {
     /// ([`Knobs::recompiling`]); none where none reaches it. A node object chooses its code by
     /// it when it is made: asking it makes the node one a change of the knob recompiles.
     pub fn recompiled(&self, name: &str) -> Option<f64> {
-        self.tested.add(Choice::Recompiled(name.into()));
+        self.tested.add(Test::Recompiled(name.into()));
         self.recompiling.iter().find(|(n, _)| *n == name).map(|(_, v)| *v)
     }
     /// The values of the knobs needing recompilation its code asked ([`Knobs::recompiled`]).
     pub(crate) fn asked_recompiling(&self) -> Vec<(&'static str, f64)> {
         let list = self.tested.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-        let asked = |n: &str| list.iter().any(|c| matches!(c, Choice::Recompiled(m) if m == n));
+        let asked = |n: &str| list.iter().any(|c| matches!(c, Test::Recompiled(m) if m == n));
         self.recompiling.iter().copied().filter(|(n, _)| asked(n)).collect()
     }
     /// Whether its code asked whether the value on input `input` holds the part `part`
     /// ([`Knobs::input_holds`]): code not asking takes the value as holding no such part.
     pub fn asked_input(&self, input: usize, part: &str) -> bool {
         let list = self.tested.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        list.iter().any(|c| matches!(c, Choice::InputHolds(i, p) if *i == input && p == part))
+        list.iter().any(|c| matches!(c, Test::InputHolds(i, p) if *i == input && p == part))
     }
     /// Whether the value on input `input` holds the part `part` of its type.
     pub fn input_holds(&self, input: usize, part: &str) -> bool {
-        self.tested.add(Choice::InputHolds(input, part.into()));
+        self.tested.add(Test::InputHolds(input, part.into()));
         self.held_in.contains(&(input, part))
     }
     /// The input that is the member `part` of input `input`, a type of members
@@ -348,7 +348,7 @@ impl Knobs {
     }
     /// Whether the value written on output `output` holds the part `part` of its type.
     pub fn output_holds(&self, output: usize, part: &str) -> bool {
-        self.tested.add(Choice::OutputHolds(output, part.into()));
+        self.tested.add(Test::OutputHolds(output, part.into()));
         self.held_out.contains(&(output, part))
     }
     /// The bits of the parts the value on output `output` (its port `port`) holds that its
@@ -359,19 +359,19 @@ impl Knobs {
     }
     /// Whether the node is made with the feature named `feature`.
     pub fn with(&self, feature: &str) -> bool {
-        self.tested.add(Choice::With(feature.into()));
+        self.tested.add(Test::With(feature.into()));
         !self.without.contains(&feature)
     }
     /// Whether the node bound to input `input` offers the optional function `name` and the
     /// input uses it (chooses or requires it, [`crate::Use`]): a node object chooses its code by
     /// it when it is made, never while running; a function it does not use is never offered.
     pub fn offered(&self, input: usize, name: &str) -> bool {
-        self.tested.add(Choice::Offered(input, name.into()));
+        self.tested.add(Test::Offered(input, name.into()));
         self.offered.iter().any(|&(i, n)| i == input && n == name)
     }
     /// Each choice its code tested ([`Knobs::tested`]), sorted, with how its knobs answer it
     /// now: the variant of its code it is made in.
-    pub(crate) fn choices(&self) -> Vec<(Choice, bool)> {
+    pub(crate) fn choices(&self) -> Vec<(Test, bool)> {
         let mut list = self.tested.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         list.sort();
         list.into_iter()
@@ -382,13 +382,13 @@ impl Knobs {
             .collect()
     }
     /// How its knobs answer the choice `c`.
-    fn answers(&self, c: &Choice) -> bool {
+    fn answers(&self, c: &Test) -> bool {
         match c {
-            Choice::Offered(i, n) => self.offered.iter().any(|&(j, m)| j == *i && m == n),
-            Choice::InputHolds(i, p) => self.held_in.iter().any(|&(j, m)| j == *i && m == p),
-            Choice::OutputHolds(o, p) => self.held_out.iter().any(|&(j, m)| j == *o && m == p),
-            Choice::Recompiled(n) => self.recompiling.iter().any(|(m, _)| m == n),
-            Choice::With(f) => !self.without.iter().any(|w| w == f),
+            Test::Offered(i, n) => self.offered.iter().any(|&(j, m)| j == *i && m == n),
+            Test::InputHolds(i, p) => self.held_in.iter().any(|&(j, m)| j == *i && m == p),
+            Test::OutputHolds(o, p) => self.held_out.iter().any(|&(j, m)| j == *o && m == p),
+            Test::Recompiled(n) => self.recompiling.iter().any(|(m, _)| m == n),
+            Test::With(f) => !self.without.iter().any(|w| w == f),
         }
     }
     /// Whether `other` (the same node's, compiled again) answers every choice either's code
@@ -405,7 +405,7 @@ impl Knobs {
         let list = self.tested.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         let declared: Vec<&str> = decl.inputs.iter().chain(&decl.outputs).flat_map(|p| p.all_features()).map(|f| f.name).collect();
         let asked = list.iter().find_map(|c| match c {
-            Choice::With(f) if !declared.contains(&f.as_str()) => Some(f),
+            Test::With(f) if !declared.contains(&f.as_str()) => Some(f),
             _ => None,
         })?;
         Some(format!(

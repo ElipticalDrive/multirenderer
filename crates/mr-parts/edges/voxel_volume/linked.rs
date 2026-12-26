@@ -178,6 +178,7 @@ impl Spine {
                 on: vec![],
                 by: None,
                 of: None,
+                choices: vec![],
                 places: Default::default(),
             });
         }

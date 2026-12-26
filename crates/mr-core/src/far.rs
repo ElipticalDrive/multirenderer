@@ -307,7 +307,8 @@ impl Code {
 /// What a far machine runs, as both ends of a far edge compare it: `cut` (a program's [`cut`]),
 /// a line per unit, node, group, edge and output ([`cut_lines`]); per component it uses, by
 /// name, the ports (name and type) and functions (name and APIs) the library declares of it,
-/// and the parts of code it runs ([`Code`]); the features the library was built with; then the
+/// and the parts of code it runs ([`Code`]); per choice a program gives a node there
+/// ([`crate::choice`]) its knobs and its code likewise; the features the library was built with; then the
 /// digest of each of those parts. A line per item, so a difference is named by its line, both
 /// values in it: a unit, a node's component or knob, an edge, a component, the features or a
 /// part whose code differs; one the cut does not use is not in it.
@@ -324,14 +325,20 @@ pub fn identity(cut: &BuiltStructure, lib: &Library) -> String {
         }
         c.functions.iter().for_each(|f| text.push_str(&format!(" fn {} on {}", f.name, f.apis.join(", "))));
     }
+    for name in used_choices(cut) {
+        text.push_str(&format!("\nchoice {name}:"));
+        let knobs = lib.choices().iter().find(|c| c.0 == name).map(|c| c.1.knobs());
+        knobs.map_or(&[][..], |k| k).iter().for_each(|k| text.push_str(&format!(" {k:?}")));
+    }
     let features = &lib.code().features;
     let said = if features.is_empty() { "none".into() } else { features.join(" ") };
     text.push_str(&format!("\nthe library is built with the features {said}"));
     let mut parts: Vec<&str> = lib.code().always.iter().map(String::as_str).collect();
-    for name in used_components(cut) {
+    let choices = used_choices(cut).into_iter().map(|c| ("choice", c));
+    for (what, name) in used_components(cut).into_iter().map(|c| ("component", c)).chain(choices) {
         let runs = lib.code().runs(name);
         let said = runs.map_or("not derived by the build".into(), |r| r.join(" "));
-        text.push_str(&format!("\ncomponent {name} runs the code of {said}"));
+        text.push_str(&format!("\n{what} {name} runs the code of {said}"));
         parts.extend(runs.unwrap_or_default().iter().map(String::as_str));
     }
     parts.sort_unstable();
@@ -381,7 +388,7 @@ fn cut_lines(cut: &BuiltStructure) -> Vec<String> {
     }
     lines.extend(topology.default.iter().map(|d| format!("the default unit {d}")));
     lines.extend(inputs.iter().map(|i| format!("input {} of {}, fields{}", i.name, i.ty, knobs(&i.fields))));
-    for crate::structure::NodeSpec { id, component, knobs: set, unit, api, on, by, of, places: _ } in nodes {
+    for crate::structure::NodeSpec { id, component, knobs: set, unit, api, on, by, of, choices, places: _ } in nodes {
         let mut line = format!("node {id} runs {component}");
         unit.iter().for_each(|u| line.push_str(&format!(" on unit {u}")));
         api.iter().for_each(|a| line.push_str(&format!(" in {a}")));
@@ -390,6 +397,7 @@ fn cut_lines(cut: &BuiltStructure) -> Vec<String> {
         }
         by.iter().for_each(|b| line.push_str(&format!(" by {b}")));
         of.iter().for_each(|t| line.push_str(&format!(" of {t}")));
+        choices.iter().for_each(|c| line.push_str(&format!(", given the {c}")));
         if !set.is_empty() {
             line.push_str(&format!(", knobs{}", knobs(set)));
         }
@@ -442,7 +450,7 @@ fn cut_lines(cut: &BuiltStructure) -> Vec<String> {
 
 /// The nodes of the far machines of `structure` whose component the library has and the build
 /// derived no code of (one made in the process, neither shipped nor built from source through
-/// the host), each refused by name: what runs there could not be held to what runs here.
+/// the host), and those given a choice of which that holds ([`crate::choice`]), each refused by name: what runs there could not be held to what runs here.
 pub fn underived(structure: &BuiltStructure, lib: &Library) -> Vec<crate::Invalid> {
     let mut refused = vec![];
     for machine in structure.topology.far_machines() {
@@ -472,6 +480,20 @@ pub fn underived(structure: &BuiltStructure, lib: &Library) -> Vec<crate::Invali
                 ),
             ));
         }
+        let given = cuts.iter().flat_map(|cut| &cut.nodes).flat_map(|n| n.choices.iter().map(move |c| (n, c)));
+        for (n, name) in given.filter(|(_, c)| lib.code().runs(c).is_none()) {
+            // One the library does not hold is refused as unknown.
+            let Some((_, c)) = lib.choices().iter().find(|c| c.0 == name.as_str()) else { continue };
+            refused.push(crate::Invalid::new(
+                crate::Why::Placement,
+                &n.id,
+                format!(
+                    "on machine `{machine}` it is given {c}, whose code the build did not derive (made in this \
+                     process): a choice of a program's own stands on a far machine only where its code is known, \
+                     its program built from source through the host"
+                ),
+            ));
+        }
     }
     refused
 }
@@ -481,6 +503,14 @@ pub fn underived(structure: &BuiltStructure, lib: &Library) -> Vec<crate::Invali
 fn used_components(cut: &BuiltStructure) -> Vec<&str> {
     let again = cut.opened.iter().flat_map(|o| &o.components);
     let mut used: Vec<&str> = cut.nodes.iter().map(|n| &n.component).chain(again).map(String::as_str).collect();
+    used.sort_unstable();
+    used.dedup();
+    used
+}
+
+/// The choices the nodes of `cut` are given ([`crate::choice`]), by name, sorted.
+fn used_choices(cut: &BuiltStructure) -> Vec<&str> {
+    let mut used: Vec<&str> = cut.nodes.iter().flat_map(|n| &n.choices).map(String::as_str).collect();
     used.sort_unstable();
     used.dedup();
     used

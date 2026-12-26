@@ -6,7 +6,7 @@ use std::io;
 
 use super::{count, list, option, optional, strings_in, strings_out};
 use crate::{
-    Component, BuiltStructure, KnobDecl, Library, Machine, Mode, Need, Port, Spacing, UnitSpec,
+    Choice, Component, BuiltStructure, KnobDecl, Library, Machine, Mode, Need, Port, Spacing, UnitSpec,
     structure::{End, EdgeSpec, GateSpec, GroupSpec, InputSpec, NodeSpec, ProgramKnob, Timing},
     source::{Call, Place, Places},
     wire::{In, Out},
@@ -48,7 +48,7 @@ pub(super) fn built_out(m: Out, structure: &BuiltStructure) -> Result<Out, Strin
         let m = numbers_out(m.str(&n.id).str(&n.component), &n.knobs);
         let m = option(option(m, &n.unit, |m, u| m.str(u)), &n.api, |m, a| m.str(a));
         let m = option(option(strings_out(m, &n.on), &n.by, |m, b| m.str(b)), &n.of, |m, t| m.str(t));
-        places_out(m, &n.places)
+        places_out(strings_out(m, &n.choices), &n.places)
     });
     let m = count(m, groups, |m, g| {
         let m = count(m.str(&g.name).str(&g.ty), &g.members, |m, (name, end)| end_out(m.str(name), end));
@@ -84,7 +84,8 @@ pub(super) fn built_in(m: &mut In) -> io::Result<BuiltStructure> {
         let (id, component, knobs) = (m.str()?, m.str()?, numbers_in(m)?);
         let (unit, api) = (optional(m, |m| m.str())?, optional(m, |m| m.str())?);
         let (on, by, of) = (strings_in(m)?, optional(m, |m| m.str())?, optional(m, |m| m.str())?);
-        Ok(NodeSpec { id, component, knobs, unit, api, on, by, of, places: places_in(m)? })
+        let choices = strings_in(m)?;
+        Ok(NodeSpec { id, component, knobs, unit, api, on, by, of, choices, places: places_in(m)? })
     })?;
     g.groups = list(m, |m| {
         let (name, ty) = (m.str()?, m.str()?);
@@ -307,6 +308,17 @@ pub(super) fn declared_in(m: &mut In) -> io::Result<Declared> {
     let knobs = list(m, knob_in)?;
     let meta = kept_slice(list(m, |m| Ok((m.name()?, m.name()?)))?);
     Ok(Declared { name, doc, node_type, inputs, outputs, knobs, meta })
+}
+
+/// The choice `c` a program gives nodes of its own, by its name, reported as its declaration.
+pub(super) fn choice_out(m: Out, (name, c): &(&'static str, Choice)) -> Out {
+    count(m.str(name).str(c.knob()).str(c.name()), c.knobs(), knob_out)
+}
+
+/// A choice reported ([`choice_out`]).
+pub(super) fn choice_in(m: &mut In) -> io::Result<(&'static str, Choice)> {
+    let (name, knob, mode) = (m.name()?, m.name()?, m.name()?);
+    Ok((name, Choice::declared(knob, mode, kept_slice(list(m, knob_in)?))))
 }
 
 fn numbers_out(m: Out, v: &[(String, f64)]) -> Out {

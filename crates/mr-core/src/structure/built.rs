@@ -83,6 +83,9 @@ pub struct NodeSpec {
     /// Of a `read`: the type of the value it reads back, by the name an input node's is given by
     /// ([`crate::stream`]).
     pub of: Option<String>,
+    /// The choices its program gives it beside those stated for its knobs, each by its name in the
+    /// library it is compiled with ([`crate::choice`]).
+    pub choices: Vec<String>,
     /// Where the program said it.
     pub places: Places,
 }
@@ -91,7 +94,7 @@ impl NodeSpec {
     /// A node of the system's own, standing for something of the structure in a compiled program (a
     /// gate, or a value arriving): it names no component, as what it stands for declares it.
     pub(crate) fn system(id: String, places: Places) -> NodeSpec {
-        NodeSpec { id, component: String::new(), knobs: vec![], unit: None, api: None, on: vec![], by: None, of: None, places }
+        NodeSpec { id, component: String::new(), knobs: vec![], unit: None, api: None, on: vec![], by: None, of: None, choices: vec![], places }
     }
 }
 
