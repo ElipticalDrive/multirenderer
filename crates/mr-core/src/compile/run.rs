@@ -323,8 +323,11 @@ impl Program {
         if self.failed.is_some() {
             return;
         }
+        // A value arriving says itself whom it is none for.
+        let known = &self.known;
+        self.arrived_but.retain(|(n, _)| !known.arrives(*n));
         let begun_again = self.gives.as_ref().map_or(vec![], |g| g.0.begins());
-        begun_again.iter().for_each(|(of, nodes)| self.leave_out_late(of, nodes));
+        begun_again.iter().for_each(|b| self.leave_out_before(b));
         let mut taken: Vec<(String, asynchronous::Mark)> = vec![];
         // One with no far machine to do without is made to its end, or fails.
         let kept = !self.feeds.is_empty() && self.far_runs().any(crate::far::Running::falls_back);
@@ -334,7 +337,8 @@ impl Program {
             return;
         }
         let at = |id: &String| self.plan.nodes.iter().position(|n| n.id == *id).expect("an arriving node");
-        self.arrived_but = taken.iter().filter(|t| !t.1.but.is_empty()).map(|(id, m)| (at(id), m.but.clone())).collect();
+        let but: Vec<_> = taken.iter().filter(|t| !t.1.but.is_empty()).map(|(id, m)| (at(id), m.but.clone())).collect();
+        self.arrived_but.extend(but);
         let (taken, mut labels): (Vec<_>, Vec<_>) = taken.into_iter().map(|(id, m)| ((id.clone(), m.since), (id, m.labels))).unzip();
         // Made otherwise since the value before, what is made of it starts over.
         match self.contained(|p| p.arrived_since(taken)) {
@@ -482,14 +486,19 @@ impl Program {
     }
 
     /// Runs the functions of `span` of the schedule once, in order: those of a node some of what it
-    /// reads is none for ([`Program::leaves_out`]) apart from the rest.
+    /// reads is none for ([`Program::leaves_out`]), or taking it by turns ([`super::turns`]), apart
+    /// from the rest.
     pub(super) fn run_span(&mut self, span: std::ops::Range<usize>) {
         let mut start = span.start;
         for i in span.clone() {
             let n = self.schedule[i].0;
-            if self.leaves_out(n) {
+            let turns = self.takes_turns(n);
+            if turns || self.leaves_out(n) {
                 self.run_calls(start..i);
-                self.leaving_out(n, |p| p.run_calls(i..i + 1));
+                match turns {
+                    true => self.in_turn(n, |p| p.run_calls(i..i + 1)),
+                    false => self.leaving_out(n, |p| p.run_calls(i..i + 1)),
+                }
                 start = i + 1;
             }
         }

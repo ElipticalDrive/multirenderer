@@ -119,6 +119,7 @@ mod switch;
 mod system;
 mod since;
 mod take_over;
+mod turns;
 mod unchanged;
 mod batch;
 mod values;
@@ -337,9 +338,12 @@ pub struct Program {
     /// the run under way or else the last, are none for it: it is given them again whole
     /// ([`Program::filled_again`], [`Program::leave_out`]).
     left_out: HashMap<String, HashSet<usize>>,
-    /// Per node whose values arrived for the run beginning, those that began again since they
-    /// were made.
+    /// Per node whose values enter the part in the run beginning, or else the next, those whose
+    /// state began again since they were made: an arriving node, or an input node holding changes
+    /// set before.
     arrived_but: Vec<(usize, crate::asynchronous::Nodes)>,
+    /// What nodes reading changes that are none for some of those beside others are still to take.
+    turns: turns::Turns,
     /// Open functions arriving from another program: where their words arrive, the slot they
     /// are read from and the nodes made again for them (`arrived_shadows`).
     arriving: Vec<Arriving>,

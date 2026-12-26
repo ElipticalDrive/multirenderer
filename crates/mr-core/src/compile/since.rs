@@ -5,7 +5,10 @@
 //! edge carries the switches it was made since ([`Since`]), each a number of its own. A section
 //! taking a value made since a switch the one before was not starts over the state made of it, by
 //! the same rule and just before the run that reads it, and what it gives from then on is made
-//! since that switch too. So nothing waits: a value made before still goes to the state made
+//! since that switch too. The input filling that state is asked for whole
+//! ([`Program::restarted`]), and the value that arrived, which may be a part of it or the whole
+//! already, is among what is given then: it is none for that state ([`Program::filled_again`]).
+//! So nothing waits: a value made before still goes to the state made
 //! before, and the state that started over holds none. No section is told of another; one that runs nothing
 //! as the switch is made, no output it makes asked for, learns it the same way once it is again.
 //!

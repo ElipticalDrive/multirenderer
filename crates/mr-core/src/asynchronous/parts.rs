@@ -768,7 +768,8 @@ impl Split {
                 let all: Vec<String> = behind(n, &before).into_iter().map(|m| nodes[m].id.clone()).collect();
                 let back = given.iter().filter(|s| all.contains(s)).cloned().collect();
                 let handed_by = behind(n, &handed);
-                let again = handed_by.iter().all(|&m| whole.is_input(m) || !handed[m].is_empty());
+                let same = |m: usize| components[m].as_ref().is_some_and(crate::Component::always_the_same);
+                let again = handed_by.iter().all(|&m| whole.is_input(m) || !handed[m].is_empty() || same(m));
                 let mut way = vec![];
                 if again {
                     let on_the_way = |reader: &Reader| reader.as_ref().is_none_or(|r| handed_by.iter().any(|&m| r.contains(&nodes[m].id)));

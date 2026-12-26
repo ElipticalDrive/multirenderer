@@ -74,12 +74,48 @@ pub(super) struct Line {
     pub(super) labels: Vec<OutputLabel>,
     /// The input nodes filling state its runs started over as a value arrived, not yet asked.
     pub(super) restarted: Vec<String>,
-    /// The nodes whose state, made of what a source node of this name gives, began again since its
-    /// last run began: what its late edges hold is none for them (`Program::leave_out_late`).
-    pub(super) begun_again: Vec<(String, Nodes)>,
+    /// The state made of what it gives that began again since its last run began.
+    pub(super) begun_again: Vec<Begun>,
+    /// Its input nodes among `set` given whole: that replaces what its program still holds of them.
+    whole: BTreeSet<String>,
 }
 
+/// State made of what a node of a part gives, begun again in another part since that one's last run
+/// began: what the part's late edges and input nodes hold for it is none for it
+/// (`Program::leave_out_before`).
+#[derive(Clone, PartialEq)]
+pub(crate) struct Begun {
+    /// The node giving it, or the source node standing for it.
+    pub(crate) node: String,
+    /// The nodes whose state it is.
+    pub(crate) nodes: Nodes,
+    /// The part's input nodes given whole since: what they hold is for it.
+    pub(crate) given: BTreeSet<String>,
+}
+
+/// What the caller set at a part's input nodes since its last run began: the values, their labels
+/// and which were given whole.
+pub(super) type Set = (Vec<InputSet>, HashMap<String, Labelled>, BTreeSet<String>);
+
 impl Line {
+    /// Its input node `input` is given whole.
+    pub(super) fn given_whole(&mut self, input: &str) {
+        self.begun_again.iter_mut().for_each(|b| _ = b.given.insert(input.into()));
+    }
+
+    /// Its input node `input`, of those a run of its takes ([`Line::set`]), is.
+    pub(super) fn set_whole(&mut self, input: &str) {
+        self.whole.insert(input.into());
+        self.given_whole(input);
+    }
+
+    /// State of `nodes`, made of what its source node `node` gives, began again.
+    pub(super) fn begins_again(&mut self, node: &str, nodes: &Nodes) {
+        // Begun twice, it is given whole once more: what was given between is none for it either.
+        self.begun_again.retain(|b| b.node != node || b.nodes != *nodes);
+        self.begun_again.push(Begun { node: node.into(), nodes: nodes.clone(), given: BTreeSet::new() });
+    }
+
     /// The far machine lost that it failed by, where that names a fallback: the program holding
     /// the run sees to it ([`crate::compile`]).
     pub(super) fn lost(&self) -> Option<&Lost> {
@@ -92,9 +128,9 @@ impl Line {
         self.failed.as_ref().filter(|_| self.lost().is_none())
     }
 
-    /// What the caller set since the last run began, with its labels, taken.
-    pub(super) fn taken(&mut self) -> (Vec<InputSet>, HashMap<String, Labelled>) {
-        (std::mem::take(&mut self.set), std::mem::take(&mut self.entered))
+    /// What the caller set since the last run began, taken.
+    pub(super) fn taken(&mut self) -> Set {
+        (std::mem::take(&mut self.set), std::mem::take(&mut self.entered), std::mem::take(&mut self.whole))
     }
 
     /// Whether the producer is to start nothing now: it stops with its program, a change waits

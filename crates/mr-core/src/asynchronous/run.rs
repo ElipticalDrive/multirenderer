@@ -10,11 +10,10 @@ use crate::{
     Component, Domain, DynNode, FnDecl, Io, Library, Port, Stored,
     compile::{Failure, Known, Program, Since, panic_text},
     label::Labelled,
-    input::InputSet,
     model::{Out, Write},
     scheduler::{Scheduler, Step, Task, Work, waiting as waiting_for},
 };
-use super::{open::{Gift, HandedClosure}, queue::{Line, Mark, Nodes, OfPorts, Queue, ReadBy, Reader, Words, changes}};
+use super::{open::{Gift, HandedClosure}, queue::{Begun, Line, Mark, Nodes, OfPorts, Queue, ReadBy, Reader, Set, Words, changes}};
 
 /// A part as the scheduler and the parts reading it see it: its line and what runs it.
 pub(super) struct Shared {
@@ -95,8 +94,8 @@ impl Shared {
         }
         let out = self.contained(&mut self.program(), |r| {
             // What was set before it, first.
-            let (set, entered) = self.lock().taken();
-            r.take(&set, entered);
+            let set = self.lock().taken();
+            r.take(set);
             change(r)
         });
         let mut line = self.lock();
@@ -225,15 +224,16 @@ impl PartProgram {
         }
         line.in_run = true;
         line.begun += 1;
-        let (set, entered) = line.taken();
+        let set = line.taken();
         let begun_again = std::mem::take(&mut line.begun_again);
         drop(line);
-        for (node, nodes) in begun_again {
-            if let Some(s) = self.sources.iter().find(|s| s.node == node) {
-                self.program.leave_out_late(&s.of, &nodes);
+        self.take(set);
+        // After what was set: given whole since, it is for what began.
+        for b in begun_again {
+            if let Some(s) = self.sources.iter().find(|s| s.node == b.node) {
+                self.program.leave_out_before(&Begun { node: s.of.clone(), ..b });
             }
         }
-        self.take(&set, entered);
         let out = self.run();
         let restarted = self.program.restarted();
         let mut line = shared.lock();
@@ -262,13 +262,14 @@ impl PartProgram {
     /// Its input nodes take what the caller set at them ([`Line::set`]), each found a value of
     /// its node as it was set (of changes, all set since, joined; one of changes set nothing
     /// holds the empty value, as its program left it after its last run:
-    /// [`crate::Program::next_values`]); those of a failed program nothing. `entered`: the labels
-    /// they have with it.
-    fn take(&mut self, set: &[InputSet], entered: HashMap<String, Labelled>) {
+    /// [`crate::Program::next_values`]); those of a failed program nothing. With the labels they
+    /// have with it.
+    fn take(&mut self, (set, entered, whole): Set) {
         if self.program.failure().is_some() {
             return;
         }
-        for i in set {
+        self.program.given_whole_next(whole);
+        for i in &set {
             if let Some((element, words)) = &i.words {
                 self.program.give_input(&i.name, element, words.one(), Labelled::Unasked).expect("checked where it was set");
             }
@@ -341,12 +342,17 @@ impl Gives {
     }
 
     /// A run of the caller's part begins: per source something made of began again since the run
-    /// before ([`Line::begun_again`]), the node making it and what began again.
-    pub(crate) fn begins(&self) -> Vec<(String, Nodes)> {
+    /// before ([`Line::begun_again`]), of the node making it.
+    pub(crate) fn begins(&self) -> Vec<Begun> {
         let mut line = self.shared.lock();
         line.begun += 1;
         let of = |node: &String| self.sources.iter().find(|s| s.node == *node).map(|s| s.of.clone());
-        std::mem::take(&mut line.begun_again).into_iter().filter_map(|(node, nodes)| Some((of(&node)?, nodes))).collect()
+        std::mem::take(&mut line.begun_again).into_iter().filter_map(|b| Some(Begun { node: of(&b.node)?, ..b })).collect()
+    }
+
+    /// Input node `input` of the caller's part is given whole.
+    pub(crate) fn given_whole(&self, input: &str) {
+        self.shared.lock().given_whole(input);
     }
 
     /// Its sources its program makes.
@@ -461,7 +467,8 @@ impl Feed {
     }
 
     /// The changes waiting in its queues, or being made for them, are none for `nodes`, whose state
-    /// began again ([`Queue::begin_again`]); nor are those the producer's late edges hold.
+    /// began again ([`Queue::begin_again`]); nor are those the producer's late edges and input nodes
+    /// hold.
     pub(crate) fn begin_again(&self, nodes: &Nodes) {
         let mut line = self.0.lock();
         let begun = line.begun;
@@ -469,10 +476,7 @@ impl Feed {
             if let Some(queue) = line.queues.get_mut(key) {
                 queue.begin_again(nodes, begun);
             }
-            let late = (key.0.clone(), nodes.clone());
-            if !line.begun_again.contains(&late) {
-                line.begun_again.push(late);
-            }
+            line.begins_again(&key.0, nodes);
         }
     }
 
@@ -548,7 +552,8 @@ pub(crate) struct ComesFrom {
     /// The input nodes its values are made of through nodes holding no state, of whatever parts:
     /// given again, they fill again the state made of it.
     pub(crate) fills: Vec<String>,
-    /// Its values are made of those input nodes alone: given again, they make again all of them.
+    /// Its values are made of those input nodes alone, and of what is always the same
+    /// ([`Component::always_the_same`]): given again, they make again all of them.
     pub(crate) again: bool,
     /// Where so, every place on the way from those input nodes where its values wait, itself
     /// among them, what comes before another before it: their lines and queues.

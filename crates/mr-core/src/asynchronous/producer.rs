@@ -15,7 +15,7 @@ use crate::{
     label::{Asking, Labelled},
     scheduler::{Scheduler, Work},
 };
-use super::{open::Gift, parts::{Part, invalid}, queue::{Mark, Reader}, run::{Arrival, ComesFrom, Feed, Given, Gives, PartProgram, Shared, Stopped, drop_contained}};
+use super::{open::Gift, parts::{Part, invalid}, queue::{Line, Mark, Reader}, run::{Arrival, ComesFrom, Feed, Given, Gives, PartProgram, Shared, Stopped, drop_contained}};
 
 /// The producers of a program ([`Program::asked_in_runs`]).
 pub struct AskedInRuns(Vec<Arc<Shared>>);
@@ -395,7 +395,12 @@ impl Producer {
         }
         let (port, element) = self.input(node)?;
         let waits = (!whole).then_some(port);
-        self.set(node, label, |set| crate::input::set_whole(set, node, element, words, waits))
+        self.set(node, label, |line| {
+            crate::input::set_whole(&mut line.set, node, element, words, waits);
+            if whole {
+                line.set_whole(node);
+            }
+        })
     }
 
     /// The port of its input node `node`, of a type of changes, where changes set there wait for
@@ -413,13 +418,13 @@ impl Producer {
 
     /// `set` joins what the caller set for its next run ([`Line::set`]), with the label its input
     /// node `node` has from then on.
-    fn set(&self, node: &str, label: Labelled, set: impl FnOnce(&mut Vec<InputSet>)) -> Result<(), String> {
+    fn set(&self, node: &str, label: Labelled, set: impl FnOnce(&mut Line)) -> Result<(), String> {
         let mut line = self.shared.lock();
         match &line.failed {
             Some(f) => Err(f.to_string()),
             None if !line.has_program => Err(Stopped::Ended.said(node)),
             None => {
-                set(&mut line.set);
+                set(&mut line);
                 if label.is_asked() {
                     line.entered.insert(node.into(), label);
                 }
@@ -475,7 +480,7 @@ impl Producer {
         }
         // Refused here, so that its run takes it.
         crate::input::with_fields(self.input(node)?.0, None, &[(field.to_string(), value)])?;
-        self.set(node, label, |set| crate::input::set_field(set, node, field, value))
+        self.set(node, label, |line| crate::input::set_field(&mut line.set, node, field, value))
     }
 
     /// Makes `change` to its program, between two of its runs.

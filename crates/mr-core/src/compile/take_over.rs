@@ -7,7 +7,7 @@ use std::{
 };
 
 use crate::{Component, DynNode, Library, Port, backend::{Plan, PlanNode}, structure::BuiltStructure, input::InputElement};
-use super::{NodeState, Program, Source, engines::Engine, failure::{Invalid, invalid, panic_text}};
+use super::{NodeState, Program, Source, engines::Engine, failure::{Invalid, invalid, panic_text}, turns::Turns};
 
 /// Per node and per slot of a program compiled anew, the same one of the running program it
 /// takes over from ([`Program::mapping`]).
@@ -408,6 +408,9 @@ impl Program {
         self.emit_room = old.emit_room.iter().filter_map(|((o, k), &r)| Some(((slot(o)?, *k), r))).collect();
         self.empty_now = old.empty_now.iter().filter_map(slot).collect();
         self.left_out = old.left_out.iter().map(|(id, s)| (id.clone(), s.iter().filter_map(slot).collect())).collect();
+        self.arrived_but = std::mem::take(&mut old.arrived_but).into_iter().filter_map(|(m, but)| Some((*back.get(&m)?, but))).collect();
+        let here = |id: &str| self.plan.nodes.iter().any(|n| n.id == id);
+        self.turns = Turns::go_on(std::mem::take(&mut old.turns), here, slot);
         // Open functions `old` had not, or holding other parts than before: called late, the empty
         // value.
         let outputs = self.plan.nodes.iter().flat_map(|n| &n.slots);

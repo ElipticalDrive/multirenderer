@@ -327,6 +327,13 @@ impl Default for Keeps {
 }
 
 impl Component {
+    /// Whether what its nodes give is the same in every run: every function pure and reading
+    /// nothing, no state either, and no output of changes, which would be given anew each run.
+    pub(crate) fn always_the_same(&self) -> bool {
+        let same = |f: &FnDecl| f.pure && f.reads.is_empty();
+        !self.functions.is_empty() && self.functions.iter().all(same) && self.outputs.iter().all(|p| p.changes.is_none())
+    }
+
     /// A component described by `doc`, its nodes made by `new`, stating nothing else: no node
     /// type, ports, knobs, functions, code or metadata, no known answers ([`crate::known::none`]),
     /// no cases, no loss, no time to settle. A declaration states what differs from it (`..Component::new(doc, new)`).

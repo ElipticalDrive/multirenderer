@@ -855,6 +855,7 @@ impl Program {
                     empty_now: HashSet::new(),
                     left_out: HashMap::new(),
                     arrived_but: vec![],
+                    turns: super::turns::Turns::default(),
                     own_fn: arriving.iter().flat_map(|a| a.own.iter().copied()).chain(crossed_own).chain(feature_own).collect(),
                     over_gates,
                     far_open,

@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::{asynchronous::Nodes, input::{InputElement, InputSet}, label::Labelled, renderer::Knob};
+use crate::{asynchronous::{Begun, Nodes}, input::{InputElement, InputSet}, label::Labelled, renderer::Knob};
 use super::{
     Program, Slot, Source, each_once,
     builds::{BuildWhen, Made, build_timed},
@@ -195,6 +195,12 @@ impl Program {
             (Err(_), false) => None,
         };
         let whole = self.caller.whole.remove(name);
+        if whole {
+            // It replaces what the input still held, and is a change for whatever began before.
+            let nodes = &self.plan.nodes;
+            self.arrived_but.retain(|(n, _)| nodes[*n].id != name);
+            self.gives.iter().for_each(|g| g.0.given_whole(name));
+        }
         for (p, words) in held.into_iter().zip(theirs) {
             self.producers[p].set_input(name, words, whole, label.clone())?;
         }
@@ -493,7 +499,8 @@ impl Program {
 
     /// The state of `nodes` started over: the input nodes filling it are named, to be given whole
     /// ([`Program::restarted`]), and the changes of theirs that still wait for it, on late and
-    /// asynchronous edges however many edges back, are none for it, being among what is given.
+    /// asynchronous edges however many edges back or at the input nodes themselves, are none for it,
+    /// being among what is given; so is a value just arrived, for state that starts over by it.
     /// Another state, an output or another part takes them all the same; those made of more than
     /// those inputs, which nothing gives again, it takes too.
     pub(super) fn filled_again(&mut self, nodes: &[usize]) {
@@ -502,19 +509,26 @@ impl Program {
         let filled: Vec<usize> = nodes.iter().copied().filter(|&n| self.holds_state(n)).collect();
         let slots = filled.iter().flat_map(|&n| self.slots_read(n)).collect();
         let ids = filled.iter().map(|&n| self.plan.nodes[n].id.clone()).collect::<BTreeSet<_>>();
-        self.leave_out(slots, &ids.into(), true);
+        self.leave_out(slots, &ids.into(), None);
     }
 
-    /// What the late edges on the way to node `of` hold is none for `nodes`, whose state, in
-    /// another part reading `of`, began again.
-    pub(crate) fn leave_out_late(&mut self, of: &str, nodes: &Nodes) {
-        let node = self.plan.nodes.iter().find(|n| n.id == of);
-        self.leave_out(node.map_or(vec![], |n| n.slots.clone()), nodes, false);
+    /// The input nodes `names` are given their next values whole.
+    pub(crate) fn given_whole_next(&mut self, names: BTreeSet<String>) {
+        self.caller.whole.extend(names);
+    }
+
+    /// What the late edges on the way to node `began.node` hold, and the input nodes there not
+    /// given whole since, is none for the nodes whose state, in another part reading it, began again.
+    pub(crate) fn leave_out_before(&mut self, began: &Begun) {
+        let node = self.plan.nodes.iter().find(|n| n.id == began.node);
+        self.leave_out(node.map_or(vec![], |n| n.slots.clone()), &began.nodes, Some(&began.given));
     }
 
     /// The changes that wait, on edges `slots` are made of through nodes holding no state, are none
-    /// for `nodes`: those late edges hold, and those of the producers read where `arriving`.
-    fn leave_out(&mut self, mut slots: Vec<usize>, nodes: &Nodes, arriving: bool) {
+    /// for `nodes`: those late edges and input nodes hold, those nodes on the way are still to take,
+    /// and those of the producers read. `before`: said of a part before the one those nodes are in,
+    /// which told the producers, the input nodes there given whole since.
+    fn leave_out(&mut self, mut slots: Vec<usize>, nodes: &Nodes, before: Option<&BTreeSet<String>>) {
         if nodes.is_empty() {
             return;
         }
@@ -528,10 +542,21 @@ impl Program {
                 nodes.iter().for_each(|n| _ = self.left_out.entry(n.clone()).or_default().insert(source));
             }
             if self.known.arrives(w) {
-                if none && arriving {
+                if none && before.is_none() {
                     self.known.way(w).iter().for_each(|f| f.begin_again(nodes));
+                    // Taken for the run beginning, it waits there no more.
+                    self.arrived_but.push((w, nodes.clone()));
+                }
+            } else if self.own_input(&self.plan.nodes[w].id).is_some() {
+                if none && before.is_none_or(|given| !given.contains(&self.plan.nodes[w].id)) {
+                    self.arrived_but.push((w, nodes.clone()));
                 }
             } else if !self.holds_state(w) {
+                if !self.turns.none() {
+                    let mut turns = std::mem::take(&mut self.turns);
+                    turns.leave_out(&self.plan.nodes[w].id, nodes, |s| self.given_again(s));
+                    self.turns = turns;
+                }
                 slots.extend(self.slots_read(w).into_iter().filter(|s| !slots.contains(s)).collect::<Vec<_>>());
             }
         }
@@ -548,8 +573,9 @@ impl Program {
     /// nodes ([`Program::filled_again`]) follows from those of the run before and from what arrived,
     /// through late edges and nodes holding no state. A slot nothing else reads holds none at all.
     pub(super) fn follow_left_out(&mut self) {
+        self.turns.begin();
         let (was, arrived) = (std::mem::take(&mut self.left_out), std::mem::take(&mut self.arrived_but));
-        if was.is_empty() && arrived.is_empty() {
+        if was.is_empty() && arrived.is_empty() && self.turns.none() {
             return;
         }
         let at = |p: &Program, ids: &[&String]| -> Vec<usize> { (0..p.plan.nodes.len()).filter(|&n| ids.contains(&&p.plan.nodes[n].id)).collect() };
@@ -563,8 +589,7 @@ impl Program {
             let nodes = at(self, &ids);
             let readers = (0..self.plan.nodes.len()).filter(|&r| self.plan.nodes[r].bound.contains(&Some(l)));
             if readers.collect::<Vec<_>>().into_iter().all(|r| self.fills_alone(r, &nodes)) {
-                let stored = self.plan.ports[l].stored.expect("checked: a late edge has a stored form");
-                self.slots[l] = Slot { native: Some((stored.download)(&[], None, stored.held)), ..Slot::default() };
+                self.slots[l] = self.slot_of(l, &[]);
                 self.starting.insert(l);
                 continue;
             }
@@ -572,28 +597,39 @@ impl Program {
         }
         for (w, but) in arrived {
             let nodes = at(self, &but.iter().collect::<Vec<_>>());
-            if self.fills_alone(w, &nodes) {
+            if self.known.arrives(w) && self.fills_alone(w, &nodes) {
                 self.feeds.iter().for_each(|f| f.takes_no_change(&self.plan.nodes[w].id));
                 continue;
             }
             let slots = self.plan.nodes[w].slots.iter().copied().filter(|&s| changes(self, s)).collect::<Vec<_>>();
             but.iter().for_each(|id| now.entry(id.clone()).or_default().extend(slots.iter().copied()));
         }
-        // On through the nodes that hold no state, made of nothing else that changes.
-        let hands_on: Vec<usize> = (0..self.plan.nodes.len()).filter(|&m| !self.holds_state(m) && !self.known.arrives(m) && self.far_run(m).is_none()).collect();
-        for none in now.values_mut() {
-            loop {
-                let had = none.len();
-                for &m in &hands_on {
-                    let read: Vec<usize> = self.slots_read(m).into_iter().filter(|&s| changes(self, s)).collect();
-                    if !read.is_empty() && read.iter().all(|s| none.contains(s)) {
-                        none.extend(self.plan.nodes[m].slots.iter().copied().filter(|&s| changes(self, s)));
-                    }
-                }
-                if none.len() == had {
-                    break;
-                }
+        // On through the nodes that hold no state, each after those it reads: what such a node reads
+        // that is none for others beside it, it takes by turns.
+        let mut todo: Vec<usize> = (0..self.plan.nodes.len()).filter(|&m| !self.holds_state(m) && !self.known.arrives(m) && self.far_run(m).is_none()).collect();
+        while !todo.is_empty() {
+            let waits = |m: &usize| self.slots_read(*m).iter().any(|s| self.plan.writer.get(s).is_some_and(|w| w.0 != *m && todo.contains(&w.0)));
+            let (mut later, mut next): (Vec<usize>, Vec<usize>) = todo.iter().partition(|m| waits(m));
+            if next.is_empty() {
+                next = std::mem::take(&mut later);
             }
+            for m in next {
+                let mut read: Vec<usize> = self.slots_read(m).into_iter().filter(|&s| changes(self, s)).collect();
+                read.sort_unstable();
+                read.dedup();
+                if read.is_empty() {
+                    continue;
+                }
+                let but = |s: usize| now.iter().filter(|(_, none)| none.contains(&s)).map(|(id, _)| id.clone()).collect::<BTreeSet<_>>();
+                let reads: Vec<(usize, BTreeSet<String>)> = read.into_iter().map(|s| (s, but(s))).collect();
+                let none = match self.may_take_turns(m) {
+                    true => self.turns.reads((m, &self.plan.nodes[m].id), reads),
+                    false => reads.iter().skip(1).fold(reads[0].1.clone(), |all, r| &all & &r.1),
+                };
+                let slots: Vec<usize> = self.plan.nodes[m].slots.iter().copied().filter(|&s| changes(self, s)).collect();
+                none.into_iter().for_each(|id| now.entry(id).or_default().extend(slots.iter().copied()));
+            }
+            todo = later;
         }
         self.left_out = now;
     }
@@ -602,13 +638,8 @@ impl Program {
     /// ([`Program::left_out`]) holding none meanwhile.
     pub(super) fn leaving_out(&mut self, n: usize, run: impl FnOnce(&mut Program)) {
         let slots: Vec<usize> = self.left_out.get(&self.plan.nodes[n].id).into_iter().flatten().copied().collect();
-        let empty = |p: &Program, s: usize| {
-            let stored = p.plan.ports[s].stored.expect("changes have a stored form");
-            Slot { native: Some((stored.download)(&[], None, stored.held)), ..Slot::default() }
-        };
-        let kept: Vec<Slot> = slots.iter().map(|&s| { let none = empty(self, s); std::mem::replace(&mut self.slots[s], none) }).collect();
-        run(self);
-        slots.into_iter().zip(kept).for_each(|(s, slot)| self.slots[s] = slot);
+        let none = slots.into_iter().map(|s| (s, self.slot_of(s, &[]))).collect();
+        self.with_slots(none, run);
     }
 
     /// Whether some slot holds changes that are none for node `n`, whose state began again.
@@ -616,14 +647,15 @@ impl Program {
         !self.left_out.is_empty() && self.left_out.contains_key(&self.plan.nodes[n].id) && self.holds_state(n)
     }
 
-    /// Whether the value of `slot` is made of input nodes alone, through nodes holding no state:
-    /// given again, they make all of it again.
+    /// Whether the value of `slot` is made of input nodes alone, through nodes holding no state,
+    /// and of what is always the same ([`crate::Component::always_the_same`]): given again, they
+    /// make all of it again.
     fn given_again(&self, slot: usize) -> bool {
         let (mut slots, mut i) = (vec![slot], 0);
         while i < slots.len() {
             let Some(&(w, _)) = self.plan.writer.get(&slots[i]) else { return false };
             i += 1;
-            if self.own_input(&self.plan.nodes[w].id).is_some() || self.known.given_again(w) {
+            if self.own_input(&self.plan.nodes[w].id).is_some() || self.known.given_again(w) || self.plan.nodes[w].decl.always_the_same() {
                 continue;
             }
             let read = self.slots_read(w);

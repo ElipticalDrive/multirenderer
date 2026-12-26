@@ -415,6 +415,20 @@ fn passing() -> Component {
     Component { inputs: vec![steps("x")], outputs: vec![steps("out")], functions: vec![once("pass", &[0])], ..Component::new("A planted part.", new) }
 }
 
+/// The steps of its input `x`, then those of its input `y`.
+struct Merging;
+impl DynNode for Merging {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        io.put(0, Steps([0, 1].map(|i| io.input::<Steps>(i).0.clone()).concat()));
+    }
+}
+
+fn merging() -> Component {
+    let new = mr_core::node_maker(|_| Box::new(Merging));
+    let inputs = vec![steps("x").asynchronous(), steps("y").asynchronous()];
+    Component { inputs, outputs: vec![steps("out")], functions: vec![once("merge", &[0, 1])], ..Component::new("A planted part.", new) }
+}
+
 /// Hands on the words of its input `x`.
 struct Handing;
 impl DynNode for Handing {
@@ -768,6 +782,7 @@ fn planted_library() -> Library {
         ("keeps", mr_core::component_maker(keeping)),
         ("counts", mr_core::component_maker(counts)),
         ("passes", mr_core::component_maker(passing)),
+        ("merges", mr_core::component_maker(merging)),
         ("relays_glowing", mr_core::component_maker(relaying_glowing)),
         ("looks", mr_core::component_maker(looking)),
         ("hands", mr_core::component_maker(|| handing(&["x"], || Box::new(Handing)))),
@@ -2476,6 +2491,183 @@ fn a_feature_of_the_system_stays_as_set_over_a_switch() {
 }
 
 // ---- Another structure handed to a running program.
+
+/// Runs `p` `n` times, its input `k` given whole, `all` steps, wherever it is asked for, but the first
+/// `late` runs, which leave the asking unheard; the first word of each output of the last run.
+fn answering(p: &mut Program, (late, n): (usize, usize), all: usize) -> Vec<u32> {
+    let mut last = vec![];
+    for run in 0..n {
+        if run >= late && p.restarted().contains(&"k".to_string()) {
+            p.set_input("k", &mr_core::InputElement::of("Steps", &[]), vec![1; all]).unwrap();
+        }
+        last = p.next_values().unwrap().iter().map(|o| o.words.first().copied().unwrap_or(0)).collect();
+    }
+    last
+}
+
+/// State that starts over as the first value made since a switch arrives holds each change once,
+/// whatever that value is: a change, or the input whole, given because the switch started another
+/// state over at once. The part between, which the switch makes otherwise, starts fresh or goes on;
+/// the state is the caller's or a producer's.
+#[test]
+fn state_started_over_by_a_value_arriving_counts_the_input_given_whole_once() {
+    let lib = planted_library();
+    let element = mr_core::InputElement::of("Steps", &[]);
+    let mut wrong = vec![];
+    for (fresh, shown) in [(true, "stays.out"), (true, "after.out"), (false, "stays.out"), (false, "after.out")] {
+        let mut edges = vec![
+            ("k", "p.x", '~'), ("v", "p.view", ' '), ("p.out", "stays.c", '~'), ("shines.out", "stays.x", '~'), ("stays.out", "after.x", '~'),
+            ("k", "beside.c", '~'), ("shines.out", "beside.x", ' '), ("made.out", "p.glow", ' '),
+        ];
+        edges.retain(|e| shown == "after.out" || e.1 != "after.x");
+        let mut nodes = vec![("p", "relays_glowing"), ("made", "ten"), ("stays", "adds_by"), ("after", "hands_later"), ("beside", "adds_by")];
+        nodes.retain(|n| shown == "after.out" || n.0 != "after");
+        let mut g = behind_shine(&nodes, &edges, shown);
+        g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+        g.outputs.push(("beside".into(), mr_testing::end("beside.out")));
+        if !fresh {
+            // What `p` adds with `shine` is shown: made before too, in the part `p` is in, the caller's.
+            g.outputs.push(("made".into(), mr_testing::end("made.out")));
+        }
+        for runs in 0..5 {
+            let mut p = in_turns(&g, &lib);
+            p.set_input("k", &element, vec![1; 3]).unwrap();
+            assert_eq!(answering(&mut p, (0, 12), 3)[..2], [3, 3]);
+            p.set_input("k", &element, vec![1; 2]).unwrap();
+            answering(&mut p, (0, runs), 5);
+            p.set_knob("v", "shine", 1.0).unwrap();
+            assert_eq!(p.switching().unwrap().waiting, None);
+            let got = answering(&mut p, (0, 16), 5);
+            if got[0] != 5 {
+                wrong.push(format!("fresh {fresh}, {shown}, switched {runs} runs after a change: {got:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "not 5:\n{}", wrong.join("\n"));
+}
+
+/// State begun again takes no change its input still held when it began, where a run comes before
+/// the input is given whole, as a producer's on another thread may: the input in the state's own
+/// part or in one before it, the caller's or a producer's. State going on beside it takes it.
+#[test]
+fn state_begun_again_takes_no_change_its_input_still_held() {
+    let lib = planted_library();
+    let element = mr_core::InputElement::of("Steps", &[]);
+    let mut wrong = vec![];
+    for (first, second, shown) in [
+        (' ', ' ', "stays.out"), (' ', '<', "stays.out"), (' ', '~', "stays.out"), ('~', ' ', "stays.out"), ('~', '~', "stays.out"),
+        (' ', ' ', "after.out"), (' ', '<', "after.out"), (' ', '~', "after.out"), ('~', ' ', "after.out"), ('~', '~', "after.out"),
+    ] {
+        for goes in [false, true] {
+            // `q` in the part of `k` where `first` is none: a node handing on, `passes` reading in its part.
+            let q = if first == '~' { "relays" } else { "passes" };
+            let mut edges = vec![("k", "q.x", first), ("q.out", "stays.c", second), ("one.out", "stays.x", ' ')];
+            let mut nodes = vec![("q", q), ("stays", "adds_by")];
+            if shown == "after.out" {
+                nodes.push(("after", "hands_later"));
+                edges.push(("stays.out", "after.x", '~'));
+            }
+            if goes {
+                nodes.push(("goes", "adds_by"));
+                edges.extend([("q.out", "goes.c", second), ("one.out", "goes.x", ' ')]);
+            }
+            let mut g = behind_shine(&nodes, &edges, shown);
+            g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+            if goes {
+                g.outputs.push(("goes".into(), mr_testing::end("goes.out")));
+            }
+            for runs in 0..2 {
+                for late in 0..3 {
+                    let mut p = in_turns(&g, &lib);
+                    p.set_input("k", &element, vec![1; 3]).unwrap();
+                    assert_eq!(answering(&mut p, (0, 8), 3)[0], 3);
+                    p.set_input("k", &element, vec![1; 2]).unwrap();
+                    answering(&mut p, (0, runs), 5);
+                    p.set_knob("stays", "by", 1.0).unwrap();
+                    let got = answering(&mut p, (late, 14), 5);
+                    // Where no run came between, what is given whole stands in the change's place.
+                    let on = !goes || got[1] == 3 + 2 + 5 || late == 0 && runs == 0 && got[1] == 3 + 5;
+                    if got[0] != 5 || !on {
+                        wrong.push(format!("{first:?} {second:?}, {shown}, going on beside: {goes}, {runs} runs after a change, given whole {late} runs later: {got:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "not 5, or 10 beside:\n{}", wrong.join("\n"));
+}
+
+/// What is given whole stands in the place of a change its input still held, also where a knob set on
+/// another node of the input's part, a producer's, came between.
+#[test]
+fn an_input_given_whole_replaces_what_its_part_took_before_its_run() {
+    let lib = planted_library();
+    let edges = [
+        ("k", "goes.c", ' '), ("tallies.out", "goes.x", ' '), ("goes.out", "after.x", '~'), ("one.out", "tallies.x", '~'), ("k", "q.x", ' '), ("q.out", "stays.c", '~'), ("one.out", "stays.x", ' '),
+    ];
+    let mut g = behind_shine(&[("goes", "adds_by"), ("tallies", "tallies_later"), ("q", "passes"), ("stays", "adds_by"), ("after", "hands_later")], &edges, "stays.out");
+    g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+    g.outputs.push(("goes".into(), mr_testing::end("after.out")));
+    let mut p = in_turns(&g, &lib);
+    let element = mr_core::InputElement::of("Steps", &[]);
+    p.set_input("k", &element, vec![1; 3]).unwrap();
+    assert_eq!(answering(&mut p, (0, 12), 3), [3, 3]);
+    p.set_input("k", &element, vec![1; 2]).unwrap();
+    p.set_knob("stays", "by", 1.0).unwrap();
+    p.set_knob("tallies", "tag", 1.0).unwrap();
+    assert_eq!(answering(&mut p, (0, 12), 5), [5, 3 + 5]);
+}
+
+/// State begun again takes of a node joining two ways from its input only what came the way nothing
+/// was left out of: a change that waited on the longer is none for it, though the input given
+/// whole came the shorter in the same run. State going on beside it, reading the same node, takes both.
+#[test]
+fn state_begun_again_takes_what_is_heard_of_a_node_reading_a_change_left_out_too() {
+    let lib = planted_library();
+    let element = mr_core::InputElement::of("Steps", &[]);
+    let mut wrong = vec![];
+    for (long, on, goes) in [
+        ('~', ' ', false), ('<', ' ', false), ('~', ' ', true), ('<', ' ', true), ('~', '<', false), ('<', '<', true), ('~', '~', false), ('<', '~', true), ('~', '~', true),
+    ] {
+        let mut edges = vec![("k", "q.x", ' '), ("q.out", "m.x", long), ("k", "m.y", ' '), ("m.out", "stays.c", on), ("one.out", "stays.x", ' ')];
+        let mut nodes = vec![("q", "passes"), ("m", "merges"), ("stays", "adds_by")];
+        if goes {
+            nodes.push(("goes", "adds_by"));
+            edges.extend([("m.out", "goes.c", on), ("one.out", "goes.x", ' ')]);
+        }
+        let mut g = behind_shine(&nodes, &edges, "stays.out");
+        g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+        if goes {
+            g.outputs.push(("goes".into(), mr_testing::end("goes.out")));
+        }
+        for runs in 0..3 {
+            for late in 0..2 {
+                let mut p = in_turns(&g, &lib);
+                p.set_input("k", &element, vec![1; 3]).unwrap();
+                assert_eq!(answering(&mut p, (0, 8), 3)[0], 2 * 3);
+                p.set_input("k", &element, vec![1; 2]).unwrap();
+                answering(&mut p, (0, runs), 5);
+                p.set_knob("stays", "by", 1.0).unwrap();
+                let got = answering(&mut p, (late, 14), 5);
+                let on_as_before = !goes || got[1] == 2 * (3 + 2 + 5) || late == 0 && runs == 0 && got[1] == 2 * (3 + 5);
+                if got[0] != 2 * 5 || !on_as_before {
+                    wrong.push(format!("the longer way {long:?}, then {on:?}, going on beside: {goes}, {runs} runs after a change, given whole {late} runs later: {got:?}"));
+                }
+                // Begun again a second time, what was given whole may still wait at the node itself.
+                p.set_input("k", &element, vec![1; 2]).unwrap();
+                answering(&mut p, (0, runs), 7);
+                p.set_knob("stays", "by", 2.0).unwrap();
+                answering(&mut p, (0, late + 1), 7);
+                p.set_knob("stays", "by", 3.0).unwrap();
+                let got = answering(&mut p, (0, 14), 7);
+                if got[0] != 2 * 7 {
+                    wrong.push(format!("the longer way {long:?}, then {on:?}, going on beside: {goes}, begun again twice, {runs} runs after a change and {} later: {got:?}", late + 1));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "not 10, or 20 beside:\n{}", wrong.join("\n"));
+}
 
 /// `from` into a history over its own output, node `id` ([`Trailing`]): the sum so far.
 fn trailing(g: &mut BuiltStructure, id: &str, from: &str) {
