@@ -146,8 +146,12 @@ impl Program {
             return self.run_as(&mut of);
         }
         let mut found = None;
+        let fed = std::mem::take(&mut self.caller.fed);
         loop {
             self.follow_lost(found.take(), false);
+            if !fed {
+                self.follow_waiting();
+            }
             let out = self.run_as(&mut of);
             found = self.leave_lost();
             if found.is_none() {
@@ -156,17 +160,31 @@ impl Program {
         }
     }
 
-    /// [`Program::next_as`], once.
-    fn run_as<T>(&mut self, of: &mut impl FnMut(&mut Program, String, usize) -> T) -> Result<Vec<T>, Failure> {
-        // The structure handed taking over where it is ready, then a program computing the
-        // outputs asked for.
+    /// Values for the next run are about to be set: a program ready to take over from this one (a
+    /// switch waited for it, a structure handed, other outputs asked for) does so now, and none
+    /// does from here to that run, which so runs what was fed: with the input nodes named now
+    /// ([`Program::inputs`]), each holding what it said, the state begun again filled by what
+    /// [`Program::restarted`] names now. Without it, one ready by the run takes over as it begins,
+    /// what only it reads given no value yet.
+    pub fn about_to_be_fed(&mut self) {
+        self.follow_waiting();
+        self.caller.fed = true;
+    }
+
+    /// Whatever program is ready to take over from this one does: of the structure handed, then one
+    /// computing the outputs asked for, then the one a switch waits for.
+    fn follow_waiting(&mut self) {
         self.follow_handed();
         self.follow_asked(false);
         if self.switch.is_some() && self.diverting.is_none() {
-            // A switch waiting for its program, made between two runs; one refused is said
-            // there (`Program::switching`) and the program runs on.
+            // Made between two runs; one refused is said there (`Program::switching`) and the
+            // program runs on.
             let _ = self.switch_waiting();
         }
+    }
+
+    /// [`Program::next_as`], once.
+    fn run_as<T>(&mut self, of: &mut impl FnMut(&mut Program, String, usize) -> T) -> Result<Vec<T>, Failure> {
         self.producers_turn();
         crate::tally::time("run", None, || {
             self.parts.clear();

@@ -538,8 +538,10 @@ impl Feeder {
     }
 
     /// Sets each fed input of `program` to its next value (from the next frame), those whose
-    /// readers' state started over ([`Program::restarted`]) given what is held now.
+    /// readers' state started over ([`Program::restarted`]) given what is held now. What waits to
+    /// take over from it does so first, else after that frame ([`Program::about_to_be_fed`]).
     pub fn feed(&mut self, program: &mut Program) -> Result<(), String> {
+        program.about_to_be_fed();
         self.follow(&program.inputs());
         self.restart_inputs(&program.restarted());
         for (name, element, words) in self.values() {

@@ -90,34 +90,91 @@ fn the_spine_switches_lighting_off_and_on_as_compiled_for_each() {
     assert_eq!(switched.program.switching().unwrap().refused, vec![]);
 }
 
+/// Holds back, in `lib`, every thread preparing a combination with component `component` where the
+/// component's node is made, once told so (`true`): none is ready meanwhile. Told to let go
+/// (`false`), waits until one was held and each held has ended: what it made is ready, though
+/// nobody looked yet.
+fn held_back(lib: &mut Library, component: &str) -> impl Fn(bool) + use<> {
+    /// Whether threads are held; how many were, and how many of them have not ended.
+    type Held = std::sync::Arc<(std::sync::Mutex<(bool, u32, u32)>, std::sync::Condvar)>;
+    /// Tells of its thread's end when dropped, with what the thread keeps.
+    struct Ends(Held);
+    impl Drop for Ends {
+        fn drop(&mut self) {
+            self.0.0.lock().unwrap().2 -= 1;
+            self.0.1.notify_all();
+        }
+    }
+    thread_local!(static ENDS: std::cell::RefCell<Option<Ends>> = const { std::cell::RefCell::new(None) });
+    let held = Held::default();
+    let makes = held.clone();
+    let listed = lib.components_mut().iter_mut().find(|c| c.0 == component).expect("of the library");
+    let made = listed.1.clone();
+    listed.1 = mr_core::component_maker(move || {
+        let (mut c, held) = (made(), makes.clone());
+        let new = c.new.clone();
+        // Where a combination is prepared beside the program, and nowhere else.
+        c.new = mr_core::node_maker(move |k| {
+            let mut state = held.0.lock().unwrap();
+            if state.0 && std::thread::current().name() == Some("a switch prepared") {
+                if ENDS.with_borrow(Option::is_none) {
+                    ENDS.set(Some(Ends(held.clone())));
+                    (state.1, state.2) = (state.1 + 1, state.2 + 1);
+                    held.1.notify_all();
+                }
+                state = held.1.wait_while(state, |s| s.0).unwrap();
+            }
+            drop(state);
+            new(k)
+        });
+        c
+    });
+    move |on| {
+        let mut state = held.0.lock().unwrap();
+        if !on {
+            state = held.1.wait_while(state, |s| s.1 == 0).unwrap();
+        }
+        (state.0, state.1) = (on, 0);
+        held.1.notify_all();
+        if !on {
+            drop(held.1.wait_while(state, |s| s.2 > 0).unwrap());
+        }
+    }
+}
+
 /// A feature switched on before the program with it is compiled is shown from the frame that
 /// program first runs, whole: the member of the world it alone reads, held by nobody before, is fed
-/// to that very frame, so each frame is one of the two requests', as it gives it alone.
+/// to that very frame. Ready between two frames, that is the next; ready once a frame was fed,
+/// that frame is still the present program's and the one after it the first switched. So each frame
+/// is the one of the two requests' it is of, as that gives it alone.
 #[test]
 fn a_feature_switched_on_before_it_is_compiled_shows_no_frame_without_its_member() {
-    let lib = mr_parts::library();
+    let mut lib = mr_parts::library();
+    let hold = held_back(&mut lib, &mr_testing::node_mut(&mut spine(1.0, false), "shade").component);
     let (mut lit, mut unlit) = (fed(&spine(1.0, false), &lib), fed(&spine(0.0, false), &lib));
     let (lit_frames, unlit_frames) = (frames(&mut lit, 6), frames(&mut unlit, 6));
-    // Ready between two frames, and while one was fed.
-    for waited in [true, false] {
+    for once_fed in [false, true] {
+        hold(true);
         let mut switched = fed(&spine(0.0, true), &lib);
         assert!(frames(&mut switched, 2) == unlit_frames[..2]);
         switched.program.set_knob("view", "lighting", 1.0).unwrap();
-        if waited {
-            switched.program.finish_preparing().unwrap();
+        assert_eq!(switched.program.switching().unwrap().waiting, Some(vec![true]));
+        let mut got = frames(&mut switched, 1);
+        if once_fed {
+            switched.feeder.feed(&mut switched.program).unwrap();
         }
-        let mut shown = vec![];
-        while shown.iter().filter(|lit| **lit).count() < 2 {
-            let k = shown.len().min(3) + 2;
-            let got = switched.frame().unwrap().remove(0).words.to_vec();
-            let is_lit = got == lit_frames[k];
-            assert!(is_lit || got == unlit_frames[k], "waited {waited}: frame {} after the switch is neither lit nor unlit", shown.len());
-            shown.push(is_lit);
-            if shown.len() == 100 {
-                switched.program.finish_preparing().unwrap();
-            }
+        hold(false);
+        if once_fed {
+            got.push(switched.program.next_values().unwrap().remove(0).words.to_vec());
         }
-        assert!(shown.is_sorted(), "waited {waited}: lit, then not: {shown:?}");
+        got.extend(frames(&mut switched, 6 - 2 - got.len()));
+        assert_eq!(switched.program.switching().unwrap().present, [true]);
+        // Of each frame, whether it is the lit one, whether the unlit one.
+        let of: Vec<_> = (2..6).map(|k| (got[k - 2] == lit_frames[k], got[k - 2] == unlit_frames[k])).collect();
+        let expected: Vec<_> = (2..6).map(|k| (k > 2 + usize::from(once_fed), k <= 2 + usize::from(once_fed))).collect();
+        assert_eq!(of, expected, "ready once a frame was fed {once_fed}: (lit, unlit) per frame");
+        // None of its threads is left to be held with the next one's.
+        switched.program.finish_preparing().unwrap();
     }
 }
 
@@ -999,37 +1056,18 @@ fn a_switch_computes_the_outputs_asked_for_now() {
 /// observes is of the combination headed for.
 #[test]
 fn an_edge_observed_while_a_switch_waits_keeps_the_switch() {
-    type Held = std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>;
-    let held = Held::default();
     let mut lib = planted_library();
-    let makes = held.clone();
-    let waits = move || {
-        let (mut c, held) = (glowing(FEATURES[2]), makes.clone());
-        let new = c.new.clone();
-        // Where a combination is prepared beside the program, and nowhere else.
-        c.new = mr_core::node_maker(move |k| {
-            if std::thread::current().name() == Some("a switch prepared") {
-                drop(held.1.wait_while(held.0.lock().unwrap(), |held| *held).unwrap());
-            }
-            new(k)
-        });
-        c
-    };
-    lib.components_mut().iter_mut().find(|c| c.0 == "glints").unwrap().1 = mr_core::component_maker(waits);
-    let set = |on: bool| {
-        *held.0.lock().unwrap() = on;
-        held.1.notify_all();
-    };
+    let hold = held_back(&mut lib, "glints");
     let mut p = compiled(&planted_structure(3, &[true, false, false], &["shine", "gleam", "glint"]), &lib).unwrap();
     p.finish_preparing().unwrap();
-    set(true);
+    hold(true);
     p.set_knob("v", "shine", 0.0).unwrap();
     p.set_knob("v", "glint", 1.0).unwrap();
     let target = vec![false, false, true];
     let waiting = p.switching().unwrap().waiting;
     let observed = p.observe(0, Some("seen"));
     let present = p.switching().unwrap().present;
-    set(false);
+    hold(false);
     assert_eq!((waiting, observed), (Some(target.clone()), Ok(())));
     assert_eq!(present, target);
     p.finish_preparing().unwrap();

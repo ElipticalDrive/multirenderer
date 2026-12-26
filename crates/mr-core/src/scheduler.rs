@@ -5,8 +5,8 @@
 //! was taken, the caller set something); it then does one step on a core of its unit, which
 //! looks whether what it needs is there, and is ready again for as long as its steps do
 //! something. No task has a thread of its own: as many threads as the unit has cores, at most,
-//! run the ready ones, oldest first, a thread started only where a task is ready, a core free
-//! and no thread idle.
+//! run the ready ones at once, oldest first, a thread started only where a task is ready, a core
+//! free and no thread idle. More were started than there are cores only where some waited.
 //!
 //! Every unit's work runs on one group of cores ([`crate::topology`]: its own, or those of the
 //! unit driving it), each group ([`Group`]) scheduled by itself, all by the same rules. The whole
@@ -774,7 +774,9 @@ mod tests {
         settle(&scheduler, &works);
     }
 
-    /// On one core, a step waiting for what another task does leaves it the core.
+    /// On one core, a step waiting for what another task does (as one does whose program a caller
+    /// holds, changing or dropping it) leaves it the core: the other runs on a thread more, so two
+    /// threads ran on the one core, though never two at once.
     #[test]
     fn a_step_that_waits_leaves_its_core() {
         let scheduler = on(1);
@@ -788,5 +790,7 @@ mod tests {
         works.iter().for_each(|w| scheduler.rouse(w.clone()));
         settle(&scheduler, &works);
         assert_eq!(waits.left.load(Ordering::SeqCst), 0);
+        let share = &scheduler.groups[0];
+        assert_eq!((share.lock().threads, share.most.load(Ordering::SeqCst)), (2, 1));
     }
 }

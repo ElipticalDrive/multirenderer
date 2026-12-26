@@ -245,6 +245,8 @@ struct CallerSet {
     restarted: Vec<String>,
     /// Those named so, not given since: what is set there next is all they hold.
     whole: HashSet<String>,
+    /// The next run was fed: nothing takes over before it ([`Program::about_to_be_fed`]).
+    fed: bool,
     /// While it is compiled anew as a far machine: the input nodes given values made otherwise
     /// from then on ([`Program::told_anew`]).
     otherwise: Vec<String>,

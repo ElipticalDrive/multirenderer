@@ -1,7 +1,7 @@
 //! The scheduler: the parts a structure falls into at its asynchronous edges run when what they
 //! need is there, on the cores there are. Producers in chains, more of them than the machine has
-//! cores, run on no more threads than cores, and none on the caller's; every value arrives once,
-//! oldest first. A part that needs a value (made only of a gate) does not run while the producer
+//! cores, run no more at once than there are cores, and none on the caller's thread; every value
+//! arrives once, oldest first. A part that needs a value (made only of a gate) does not run while the producer
 //! it reads is held, however often the caller asks, and runs once a value. With the option
 //! `deterministic` every part runs on the caller's thread and two programs of a structure (two
 //! producers feeding one reader, one of them fed by a third) run their parts in the same order
@@ -23,8 +23,8 @@ use mr_testing::built;
 struct Seen {
     /// Per run of a planted node, in the order they began: its knob `id`, what it gave.
     runs: Mutex<Vec<(u32, u32)>>,
-    /// The threads they ran on.
-    threads: Mutex<HashSet<ThreadId>>,
+    /// The knob `id` of each and the threads it ran on.
+    by: Mutex<HashSet<(u32, ThreadId)>>,
     /// The runs of a node with the knob `held` beyond this many are held until it is raised.
     let_: AtomicU64,
     /// The planted runs under way.
@@ -33,7 +33,7 @@ struct Seen {
 
 impl Seen {
     fn new(let_: u64) -> Arc<Seen> {
-        Arc::new(Seen { runs: Mutex::default(), threads: Mutex::default(), let_: AtomicU64::new(let_), under_way: AtomicUsize::new(0) })
+        Arc::new(Seen { runs: Mutex::default(), by: Mutex::default(), let_: AtomicU64::new(let_), under_way: AtomicUsize::new(0) })
     }
 
     fn runs(&self) -> Vec<(u32, u32)> {
@@ -73,7 +73,7 @@ impl DynNode for Step {
         let read = (0..self.inputs).map(|i| io.input::<Vec<u32>>(i).first().copied().unwrap_or(0) % 1000);
         let gives = read.fold(0, |sum, v| sum * 10 + v) * 1000 + self.runs % 1000;
         self.seen.runs.lock().unwrap().push((self.id, gives));
-        self.seen.threads.lock().unwrap().insert(std::thread::current().id());
+        self.seen.by.lock().unwrap().insert((self.id, std::thread::current().id()));
         self.seen.under_way.fetch_sub(1, Ordering::SeqCst);
         assert!(self.runs != self.crash_at, "planted crash");
         io.put(0, vec![gives]);
@@ -132,15 +132,18 @@ fn until(p: &mut Program, what: &str, is: impl Fn() -> bool) {
     }
 }
 
-/// `n` chains of three producers, each read by a node of the caller's part.
-fn chains(n: usize) -> impl FnOnce(&Structure) {
+/// `n` chains of three producers, `held` or not, each read by a node of the caller's part.
+fn chains(n: usize, held: bool) -> impl FnOnce(&Structure) {
     move |s: &Structure| {
         for k in 0..n {
             let part = |component: &str, letter: &str, at: usize| {
                 s.node(component).named(&format!("{letter}{k}")).knob("id", f64::from((4 * k + at) as u32))
             };
-            let (a, b) = (part("source", "a", 0), part("one", "b", 1));
-            let (c, r) = (part("one", "c", 2), part("one", "r", 3));
+            let producer = |component: &str, letter: &str, at: usize| {
+                part(component, letter, at).knob("held", f64::from(u8::from(held)))
+            };
+            let (a, b) = (producer("source", "a", 0), producer("one", "b", 1));
+            let (c, r) = (producer("one", "c", 2), part("one", "r", 3));
             b.read("in", a.out("out")).asynchronous();
             c.read("in", b.out("out")).asynchronous();
             r.read("in", c.out("out")).asynchronous();
@@ -149,26 +152,41 @@ fn chains(n: usize) -> impl FnOnce(&Structure) {
     }
 }
 
+/// Every producer's first run held where it is, as many are under way as the machine has cores and
+/// no more, though more are ready; so no producer has a thread of its own. (How many threads ran
+/// them in the end is no measure of it: where a step waits, as on a caller dropping a program
+/// beside, its core is another thread's meanwhile, and one more may be started.)
 #[test]
 fn chains_of_three_producers_run_without_a_thread_each() {
     let cores = mr_core::cores::Pool::machine().size();
     // More producers than cores.
     let n = cores / 3 + 1;
     let seen = Seen::new(0);
-    let mut p = planted(&seen, chains(n), false);
+    let mut p = planted(&seen, chains(n, true), false);
+    // The caller's own runs are over as it looks.
+    let under_way = || seen.under_way.load(Ordering::SeqCst);
+    until(&mut p, "a core ran no producer", || under_way() >= cores);
+    for _ in 0..50 {
+        values(&mut p).unwrap();
+        assert!(under_way() <= cores, "{} of {} producers run at once on {cores} cores", under_way(), 3 * n);
+    }
+    seen.let_.store(u64::MAX, Ordering::SeqCst);
     until(&mut p, "a chain stopped", || (0..n).all(|k| seen.runs_of(4 * k as u32 + 2) >= 5));
     drop(p);
-    let threads = seen.threads.lock().unwrap().clone();
     let me = std::thread::current().id();
-    assert!(threads.contains(&me), "the caller's part runs where the caller asks");
-    assert!(threads.len() - 1 <= cores, "{} producers on {} threads, {cores} cores", 3 * n, threads.len() - 1);
-    println!("{} producers on {} threads, {cores} cores", 3 * n, threads.len() - 1);
+    // The nodes of a chain, by their places in it, that ran on the caller's thread or on others.
+    let on = |callers: bool| -> HashSet<u32> {
+        let by = seen.by.lock().unwrap();
+        by.iter().filter(|b| (b.1 == me) == callers).map(|b| b.0 % 4).collect()
+    };
+    assert_eq!(on(true), HashSet::from([3]), "the caller's part alone runs where the caller asks");
+    assert_eq!(on(false), HashSet::from([0, 1, 2]));
     // Deterministic, on none but the caller's.
     let seen = Seen::new(0);
-    let mut p = planted(&seen, chains(1), true);
+    let mut p = planted(&seen, chains(1, false), true);
     (0..10).for_each(|_| drop(values(&mut p).unwrap()));
     assert!(seen.runs_of(2) >= 5);
-    assert_eq!(*seen.threads.lock().unwrap(), HashSet::from([me]));
+    assert!(seen.by.lock().unwrap().iter().all(|b| b.1 == me));
 }
 
 #[test]
