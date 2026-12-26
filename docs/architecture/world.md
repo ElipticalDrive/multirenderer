@@ -9,10 +9,10 @@ What its parts hold: [lights, media, textures](world-parts.md).
   detail) is rendering, done by components in the structure. How its regions are loaded: below.
 - Only what supplies an authoritative world can give a measure of completeness, and only where that
   world may be compared with another (owner, 2026-12-24).
-- **◇** Which world feeds an input is chosen by the program around the structure (the editor, a
-  command, a test), never by the structure. There is no default world: where several worlds could
-  feed an input and none is chosen, the input is refused, naming it and those worlds; where one
-  could, it does.
+- **◇** Which world feeds an input is chosen by whatever uses the renderer (its program, the
+  worker, a viewer, a command, a test), never by the structure. There is no default world: where
+  several worlds could feed an input and none is chosen, the input is refused, naming it and those
+  worlds; where one could, it does.
 - The world keeps the data of what it ideally looks like (the colours of its materials, its sky, its
   lights), itself or in an entity it owns; it is a shading node's contract to render that
   accurately. A world may hold whatever kinds of data it wants; where it lacks some, the nodes that

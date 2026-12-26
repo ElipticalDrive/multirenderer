@@ -28,9 +28,9 @@
   one; the checking of a structure stays at its outputs in the divided form.
 - A post effect is a component under the same rules as any other (typed inputs, devices, knobs, a
   reference), only run by the program instead of the structure (owner, 2026-12-09).
-- The chain of post effects (which ones, in what order, their knobs) is a setting of the program
-  (the editor), outside the renderer: no part of the renderer holds it, and the program may keep it
-  with its own local state (owner, 2026-12-09).
+- The chain of post effects (which ones, in what order, their knobs) is a setting of whatever uses
+  the renderer (its program, the worker, a viewer), outside the renderer: no part of the renderer
+  holds it, and whatever uses it may keep it with its own local state (owner, 2026-12-09).
 - **◇** The boundary hands the chain the program's whole view: the view's type with every part given
   on demand, not only the parts the structure reads, so a post effect reading a part no node of the
   structure reads (the view's number) is not refused for it.

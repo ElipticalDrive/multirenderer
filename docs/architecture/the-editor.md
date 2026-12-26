@@ -4,7 +4,8 @@
 
 - The editor always follows the architecture: it has no mechanism of its own, and where the
   architecture changes the editor changes with it (owner, 2026-12-07).
-- Everything beyond the boundary is the editor's to decide ([G6]).
+- The editor is one thing that uses the renderer; everything beyond the boundary is for whatever
+  uses it to decide ([G6]).
 
 ### E1 The source is the document
 

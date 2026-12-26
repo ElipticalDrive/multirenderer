@@ -3,11 +3,12 @@
 ### G6 The structure meets the rest only at its input and output nodes
 
 - The structure meets the rest of the program only at named **input nodes** and **output nodes**,
-  which mark its boundary. The program around it (the editor) lets the user connect its own
-  functions to them: the render coordinates come in from the editor; a screen output goes to one
-  display or to several (the first by default), to a file, to nothing (headless) or to something
-  else. The renderer is agnostic to where its inputs come from and what its outputs are used for;
-  everything beyond the boundary is the editor's to decide (owner, 2026-11-30).
+  which mark its boundary. Whatever uses the renderer (its program, the worker, a viewer such as
+  the editor) lets the user connect its own functions to them: the render coordinates come in from
+  it; a screen output goes to one display or to several (the first by default), to a file, to
+  nothing (headless) or to something else. The renderer is agnostic to where its inputs come from
+  and what its outputs are used for; everything beyond the boundary is for whatever uses the
+  renderer to decide (owner, 2026-11-30).
 - Analysis happens inside the structure, ahead of the output node (owner, 2026-11-30).
 - The renderer only renders (owner, 2026-12-09). The program that uses it talks to it through the
   input nodes and receives its results through the output nodes; an edge that carries both ways, as
@@ -99,9 +100,9 @@ bits after the point, up to about 7.5).
   2026-12-08): the form is the working data wherever it is pertinent, and the common form of the
   colour the structure gives out.
 - There is one structure in a renderer, agnostic to what its outputs go to (owner, 2026-12-08). The
-  mapping to a display is done by the program (the editor) after the structure: it applies the
-  display's curve, clips to the headroom the display states and rounds to its codes, SDR or HDR
-  (owner, 2026-12-08).
+  mapping to a display is done by whatever uses the renderer (its program, the worker, a viewer)
+  after the structure: it applies the display's curve, clips to the headroom the display states and
+  rounds to its codes, SDR or HDR (owner, 2026-12-08).
 - The mapping to a display only converts to the display's codes and does no tone mapping: a tone
   curve is a post effect, working in the common form of the colour (owner, 2026-12-09). The
   resampling to the view's size stands before it (owner, 2026-12-09).
