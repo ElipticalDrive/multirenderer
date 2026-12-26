@@ -95,10 +95,11 @@ iterated, late or asynchronous.
 
 - The producer is the section of the structure joined to the edge's source by edges that are not
   asynchronous. It runs under control of its own, as a program on a thread of its own, so its reader
-  never waits for it. Each value it finishes reaches the input in exactly one run of its reader,
-  oldest first; in a run in which none arrived the input of the edge (unlike an output made by
-  another section, which holds the last value) holds the empty value of its type. A producer that
-  fails fails the program with its failure (owner, 2026-11-30).
+  never waits for it. When it runs, and what becomes of a value its reader has not taken, G18 says.
+  A value reaches a reader in one run at most, oldest first; in a run in which none arrived the
+  input of the edge (unlike an output made by another section, which holds the last value) holds the
+  empty value of its type. A producer that fails fails the program with its failure (owner,
+  2026-11-30).
 - When a switch of a feature (see [Features](features.md)) changes which nodes a section other than
   the main one holds, it is another section: it starts fresh, and its finished values still waiting
   to be read are lost (owner, 2026-12-24).
@@ -123,20 +124,27 @@ iterated, late or asynchronous.
   what another left, a lossy maker's included: whoever chooses that is responsible for it (owner,
   2026-12-26).
 
-### G18 How many values wait
+### G18 When a section runs, and what a slow reader misses
 
-- The producer starts its next value only once the reader took the last, so by default it is one
-  value ahead and nothing queues. How many values may wait is a knob of the edge: the use of memory
-  is the user's to control (owner, 2026-11-30).
-- Where the source of an asynchronous edge is joined to the structure's outputs, the main section
-  itself is the producer: each value it finishes reaches the input in the next run (as over a late
-  edge, without the reset on a change of size) (owner, 2026-11-30).
-- On a cycle made only of asynchronous edges, a reading producer counts as having taken a value when
-  it starts its next run (a queue of one inside the cycle), and its first run reads the empty value;
-  so such cycles exist without waiting on themselves for ever (owner, 2026-11-30).
-- Where the main section is the source and a producer the reader, both earlier rules stand: the main
-  section never waits, and the edge's knob bounds how many values wait. So when that many wait
-  untaken, the main section's newest value replaces the oldest of them; the number replaced is
-  shown, never silent. With the knob unbounded none is replaced, at the cost of memory (owner,
-  2026-11-30, accepting the proposal on condition that it follows from the rest without contrivance:
-  it is what the two rules leave).
+- A section runs when someone wants its next value: a reader with room for it, or the program asking
+  for an output. A reader has room while fewer values wait for it than its edge allows. With nobody
+  wanting the next value there is no work, which is no waiting (owner, 2026-12-26).
+- How many values may wait is a knob of the edge: the use of memory is the user's to control (owner,
+  2026-11-30). By default it is one: a reader has room once it took the last.
+- A slow reader never holds a section up: of several readers, one wanting is enough (owner,
+  2026-12-26).
+- What a slow reader has not taken is kept by the kind of value. Of a type of changes the values add
+  up, and none is ever lost. Of a whole state, once as many wait as the edge allows, the newest
+  replaces the oldest; the number replaced is counted and shown, never silent (owner, 2026-12-26).
+  With the knob unbounded none is replaced, at the cost of memory.
+- The rule holds for every section alike and names none: the main section runs for every picture
+  because the program asks for every picture (owner, 2026-12-26).
+- A section reading itself over an asynchronous edge takes each value in its next run, as over a
+  late edge but without the reset on a change of size (owner, 2026-11-30).
+- Cycles made only of asynchronous edges exist without waiting on themselves for ever (owner,
+  2026-11-30).
+  - **◇** That follows from the rule. No section on a cycle waits for a value, since a run in which
+    none arrived holds the empty one, so the first to run starts the cycle. It then goes on at its
+    own pace, each section wanted by the next, whatever a slower reader outside it takes. Where each
+    already has its next value waiting, nobody on the cycle wants one and it stands, until a reader
+    outside takes a value and wants the next.
