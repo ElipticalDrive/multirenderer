@@ -134,6 +134,8 @@ fn of_its_type(like: &Port, name: &'static str) -> Port {
         only_with: vec![],
         carries: vec![],
         receiver: None,
+        says: None,
+        hears: None,
         ..like.clone()
     }
 }

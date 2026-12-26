@@ -244,6 +244,15 @@ fn a_receiver_stating_neither_is_refused_by_name() {
     for (fault, why) in wrong {
         assert_eq!(refused(fault), [format!("component `user`: its input `a` {why}")]);
     }
+    // What it hears is said over an edge of its own that is answered back, in that type.
+    let hearing: [(Stating, &str); 3] = [
+        (|p| Port { hears: Some("b"), ..p }, "`b`, which it has not"),
+        (|p| Port { hears: Some("a"), ..p }, "`a`, over whose edges nothing is said back"),
+        (|p| Port { hears: Some("a"), ..p.back(asked).passive() }, "`a`, over whose edges wishes is said, and it is of numbers"),
+    ];
+    for (fault, why) in hearing {
+        assert_eq!(refused(fault), [format!("component `user`: its input `a` hears what is said over {why}")]);
+    }
 }
 
 /// A known answer expecting nothing of any output, or standing twice, is refused by its name:

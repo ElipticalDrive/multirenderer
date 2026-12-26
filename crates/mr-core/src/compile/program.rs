@@ -145,7 +145,8 @@ pub(crate) fn featured<'a>(structure: &'a BuiltStructure, lib: &'a Library) -> F
 
 /// The stages a structure goes through before its inputs are expanded, in their order: the first
 /// ([`featured`]), the knobs `knobs` set on the nodes as made, its members traced
-/// ([`crate::members`]); what each refuses gathered, those after it going on.
+/// ([`crate::members`]), and what the receivers of its edges say back carried to their writers
+/// ([`crate::back::carried`]); what each refuses gathered, those after it going on.
 pub(crate) fn stages<'a>(structure: &'a BuiltStructure, lib: &'a Library, knobs: &[Knob]) -> Staged<'a> {
     let Featured { lib, mut featured, features, origins, mut refused, lacking: count, unsupported } = featured(structure, lib);
     refused.extend(unsupported);
@@ -155,8 +156,10 @@ pub(crate) fn stages<'a>(structure: &'a BuiltStructure, lib: &'a Library, knobs:
             n.knobs.push((knob.clone(), *value));
         }
     }
-    let ((traced, split_of), wrong) = crate::members::gathered(&featured, &lib);
+    let ((mut traced, mut split_of), wrong) = crate::members::gathered(&featured, &lib);
     refused.extend(wrong);
+    let mut lib = lib;
+    refused.extend(crate::back::carried(&mut traced, &mut split_of, &mut lib));
     Staged { lib, featured, features, origins, traced, split_of, refused, lacking: count }
 }
 
@@ -462,6 +465,7 @@ impl Program {
         }
         let given = (&split.arrivals[..], &gated.gates[..], &inputs[..]);
         let mut program = (make_callers.make)(&split.callers, lib, given)?;
+        program.hold_back(&split.callers);
         program.labels.begin(&split.asking);
         program.counted.traffic = traffic;
         program.edge_of = origins;
@@ -607,6 +611,19 @@ impl Program {
         self.gives = Some((gives, given));
     }
 
+    /// Holds what receivers in the caller's part, `structure`, say back to its input nodes: the
+    /// outputs they say it by are no outputs of the structure.
+    fn hold_back(&mut self, structure: &BuiltStructure) {
+        for (input, name) in &structure.back {
+            let Some(at) = self.outputs.iter().position(|o| o.0 == *name) else { continue };
+            let (_, slot) = self.outputs.remove(at);
+            match self.back.iter_mut().find(|b| b.0 == *input) {
+                Some((_, slots)) => slots.push(slot),
+                None => self.back.push((input.clone(), vec![slot])),
+            }
+        }
+    }
+
     /// Says of the edges of `structure` (its gates expanded; `shown`, per edge) whose reader is not
     /// all their source's part runs for that values left untaken are replaced: the caller asks its
     /// own part and sets input nodes, and a part several read runs for any of them.
@@ -724,7 +741,8 @@ impl Program {
         let far = far_open.iter().flat_map(|o| &o.gifts).map(|g| &g.1);
         hands.iter().map(|h| &h.1).chain(far).for_each(|g| handed.gift(&plan, g));
         let given_on = |name: &String| gifts.iter().copied().flatten().any(|g| g.stored() == Some(name));
-        let asked_for = |o: &&(String, usize)| !given_on(&o.0) && computes.as_ref().is_none_or(|c| c.contains(&o.0));
+        let said_back = |name: &String| structure.back.iter().any(|(_, o)| o == name);
+        let asked_for = |o: &&(String, usize)| !given_on(&o.0) && (said_back(&o.0) || computes.as_ref().is_none_or(|c| c.contains(&o.0)));
         let own = handed.and(outputs.iter().filter(asked_for).map(|o| o.1)).and(observed.iter().map(|o| plan.nodes[o.1.0].slots[o.1.1]));
         // What nothing reads is asked nowhere whether it can run where it stands; what only an
         // output not asked for reads is, as that may be asked for as the program runs.
@@ -953,6 +971,7 @@ impl Program {
                     producers: vec![],
                     feeds: asynchronous::feeds(arrivals, &heard),
                     gives: None,
+                    back: vec![],
                     known,
                     labels: super::Labels::default(),
                     keeping,

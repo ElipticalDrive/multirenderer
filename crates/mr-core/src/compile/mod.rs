@@ -125,6 +125,8 @@ mod unchanged;
 mod batch;
 mod values;
 #[cfg(test)]
+mod back_tests;
+#[cfg(test)]
 mod kept_data_tests;
 #[cfg(test)]
 mod labels_tests;
@@ -253,6 +255,9 @@ struct CallerSet {
     /// While it is compiled anew as a far machine: the input nodes given values made otherwise
     /// from then on ([`Program::told_anew`]).
     otherwise: Vec<String>,
+    /// What was said back to its input nodes, the newest of each, not yet asked
+    /// ([`Program::back`]).
+    back: Vec<(String, Arc<[u32]>)>,
     /// The input nodes said to have been given no size, each with what was said
     /// ([`Program::sizeless`]).
     sizeless: Vec<(String, String)>,
@@ -490,6 +495,9 @@ pub struct Program {
     /// What the caller's part gives the producers reading it, and the slots of the outputs it
     /// gives.
     gives: Option<(asynchronous::Gives, Vec<(String, usize)>)>,
+    /// What receivers say back to its input nodes ([`crate::back`]): per input node, the slots of
+    /// what each says.
+    back: Vec<(String, Vec<usize>)>,
     /// The switches its values, and those it reads, were made since ([`since`]).
     known: Known,
     /// The labels of its values, where any are asked for ([`labels`]).

@@ -73,6 +73,8 @@ fn find(made: &crate::meta::Made) -> Vec<(String, Port)> {
             reads: vec![],
             gives: vec![],
             receiver: None,
+            says: None,
+            hears: None,
             ..p.clone()
         };
         out.push((port.category_name(), port));
@@ -439,6 +441,8 @@ fn opened_port(structure: &BuiltStructure, lib: &Library, name: &str) -> Result<
         reads: vec![],
         gives: vec![],
         receiver: None,
+        says: None,
+        hears: None,
         ..p
     })
 }

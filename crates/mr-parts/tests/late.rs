@@ -13,7 +13,8 @@
 //! empty value, so it is refused as a type mismatch. A cycle is
 //! invalid unless a timing breaks it: the iterated edge of a structure replaced by a plain edge is
 //! refused, by a late one runs. Structures are configured only by knobs on node ids; no component
-//! is named.
+//! is named. In a shipped program, whose receivers want all of the world, nothing is there for what
+//! receivers may say back over late edges of the system's own.
 use mr_testing::{compiled, frame, frame_stored, structure, unopened};
 
 use mr_parts::{Fed, image::Image};
@@ -677,4 +678,29 @@ fn values_with_no_grid_extent_are_carried_across_a_change_of_size() {
         }
         println!("{name}: a late set of items, open functions and input carried across each change of size");
     }
+}
+
+/// Every shipped program, whose receivers want all of the world, is compiled with nothing added for
+/// what might be said back: the structure and the parts are those without that stage of the
+/// compiler.
+#[test]
+fn a_world_wholly_wanted_compiles_as_before() {
+    use mr_core::members::{Through, through};
+    let compiled = |g: &BuiltStructure, lib: &mr_core::Library, stage| {
+        let made = through(g, lib, stage).unwrap_or_else(|e| panic!("{e:?}"));
+        let parts: Vec<&str> = made.library.components().iter().map(|c| c.0).collect();
+        (made.structure, parts.join(" "))
+    };
+    let mut receivers = 0;
+    for p in mr_parts::programs() {
+        let mr_core::structure::Assembled { structure: g, library: lib, .. } = p.assembled().unwrap();
+        let (before, after) = (compiled(&g, &lib, Through::Members), compiled(&g, &lib, Through::Back));
+        assert_eq!(after.0, before.0, "{}", p.name);
+        assert_eq!(after.1, before.1, "{}", p.name);
+        let strategic = |n: &&mr_core::structure::NodeSpec| {
+            lib.component(&n.component).is_some_and(|c| c.inputs.iter().any(|i| matches!(i.receiver, Some(mr_core::Receiver::Strategies(_)))))
+        };
+        receivers += g.nodes.iter().filter(strategic).count();
+    }
+    assert!(receivers > 0, "no shipped program has a receiver that might ask for less");
 }

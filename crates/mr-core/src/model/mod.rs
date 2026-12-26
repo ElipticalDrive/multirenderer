@@ -30,7 +30,7 @@ pub use cursor::*;
 pub use empty::*;
 pub use region::*;
 pub use receiver::Receiver;
-pub(crate) use receiver::misfit as receiver_misfit;
+pub(crate) use receiver::{is_at, misfit as receiver_misfit};
 pub use stored::*;
 pub use knobs::*;
 pub use function::*;

@@ -216,6 +216,7 @@ impl Viewer {
                     view.waits = shot.waits;
                     view.error = shot.refused.last().cloned();
                     view.restarted = shot.restarted;
+                    view.feeder.hear(&shot.back);
                     shot.outputs
                 }) {
                     Ok(mut outputs) => {

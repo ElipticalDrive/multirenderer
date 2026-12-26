@@ -1,6 +1,9 @@
 //! How a component taking an edge of a type that is answered back ([`Port::back`]) has its part in
 //! that: by strategies it states, or as a passive reader. There is no default: one stating neither
-//! is refused by its name and its input's ([`misfit`]).
+//! is refused by its name and its input's ([`misfit`]). What a side of such an edge says is an
+//! output of its node ([`Port::says`]), and what the other side says an optional input
+//! ([`Port::hears`]), whichever side it is; the system carries the one to the other
+//! ([`crate::back`]).
 use super::*;
 
 /// How an input has its part in what is said back over an edge of its type ([`Port::back`]).
@@ -29,6 +32,28 @@ impl Port {
     /// ([`Receiver::Strategies`]).
     pub fn strategies(mut self, names: &'static [&'static str]) -> Port {
         self.receiver = Some(Receiver::Strategies(names));
+        self
+    }
+    /// An output said to the other side of the edge at its node's port `port`, of a type answered
+    /// back ([`Port::back`]): where `port` is an input, what the node wants of that edge's source;
+    /// where it is an output, what the node says to its receivers with each value of it. Of an
+    /// input's, it is said where every receiver of the edge that has strategies says something.
+    pub fn says(mut self, port: &'static str) -> Port {
+        self.says = Some(port);
+        self
+    }
+    /// An input given what the other side of the edge at its node's port `port` says
+    /// ([`Port::says`]); left unconnected, as wherever nothing is said, the node does without it.
+    /// At an input `port` it is of the run of the value beside it; at an output, of the run before,
+    /// what several receivers say made one ([`Port::together`]).
+    pub fn hears(mut self, port: &'static str) -> Port {
+        self.hears = Some(port);
+        self.optional()
+    }
+    /// A port of a type whose values several makers say at once (for the edge type's constructor):
+    /// `join` makes one of each maker's newest, in their stored form.
+    pub fn together(mut self, join: ChangesJoin) -> Port {
+        self.together = Some(join);
         self
     }
 }
@@ -63,11 +88,46 @@ fn answered(port: &Port, outputs: &[Port], whole: bool) -> Option<Port> {
     })
 }
 
+/// Whether what is stated of port `named` is so of the port `port` of a structure's edge: that port
+/// or a member of it.
+pub(crate) fn is_at(named: &str, port: &str) -> bool {
+    port.strip_prefix(named).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+}
+
+/// Why `port` of `c`, said or heard over the edge at its port `named`, is of no such edge, if so.
+fn beside_none(c: &Component, port: &Port, named: &str) -> Option<String> {
+    let over = c.inputs.iter().chain(&c.outputs).find(|p| p.name == named);
+    let Some(over) = over else { return Some(format!("`{named}`, which it has not")) };
+    let Some(back) = answered(over, &c.outputs, false).or_else(|| answered(over, &[], true)).and_then(|of| of.back) else {
+        return Some(format!("`{named}`, over whose edges nothing is said back"));
+    };
+    let of = back("");
+    (of.ty != port.ty).then(|| format!("`{named}`, over whose edges {} is said, and it is of {}", of.category_name(), port.category_name()))
+}
+
+/// Why `c` says or hears wrongly what is said over its edges, if so: over no edge that is answered
+/// back, as another type than is said there, or as a passive reader.
+fn misheard(c: &Component) -> Option<String> {
+    let says = c.outputs.iter().filter_map(|p| Some((p, p.says?)));
+    says.clone()
+        .find_map(|(p, named)| Some(format!("its output `{}` is said over {}", p.name, beside_none(c, p, named)?)))
+        .or_else(|| {
+            let mut hears = c.inputs.iter().filter_map(|p| Some((p, p.hears?)));
+            hears.find_map(|(p, named)| Some(format!("its input `{}` hears what is said over {}", p.name, beside_none(c, p, named)?)))
+        })
+        .or_else(|| {
+            let passive = |named: &str| c.inputs.iter().any(|i| i.name == named && i.receiver == Some(Receiver::Passive));
+            says.clone().find(|(_, named)| passive(named)).map(|(p, named)| {
+                format!("its output `{}` is said back over its input `{named}`, a passive reader, which says nothing", p.name)
+            })
+        })
+}
+
 /// Why an input of `c` does not state rightly how it has its part in what is said back over its
 /// edge, if so, naming the input: it states nothing though its type is answered back, or something
-/// though it is not, or no strategy, or one twice.
+/// though it is not, or no strategy, or one twice; or what it says or hears there is of no such edge.
 pub(crate) fn misfit(c: &Component) -> Option<String> {
-    c.inputs.iter().find_map(|p| {
+    let stated = c.inputs.iter().find_map(|p| {
         let said = |why: String| Some(format!("its input `{}` {why}", p.name));
         match (answered(p, &c.outputs, false), p.receiver) {
             (Some(of), None) => {
@@ -85,5 +145,6 @@ pub(crate) fn misfit(c: &Component) -> Option<String> {
             },
             _ => None,
         }
-    })
+    });
+    stated.or_else(|| misheard(c))
 }

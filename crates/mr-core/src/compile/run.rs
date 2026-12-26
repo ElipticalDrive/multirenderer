@@ -202,6 +202,7 @@ impl Program {
             let out = self.contained(|p| {
                 p.run();
                 p.part("give to the producers", Program::give);
+                p.say_back();
                 let given = |o: &&(String, usize)| p.wants(&o.0) && p.computes(&o.0);
                 let outputs: Vec<_> = p.outputs.iter().filter(given).cloned().collect();
                 let out = p.part("read the outputs back", |p| outputs.into_iter().map(|(name, slot)| of(p, name, slot)).collect());
@@ -312,6 +313,30 @@ impl Program {
     /// Keeps `took`, the wall time of the last shot taking a run, if timing.
     pub(crate) fn shot_took(&mut self, took: std::time::Duration) {
         self.shot = self.timing().then_some(took);
+    }
+
+    /// After a run: what its receivers said back to input nodes in it stands in place of what they
+    /// said before ([`Program::back`]).
+    fn say_back(&mut self) {
+        for (input, slots) in std::mem::take(&mut self.back) {
+            let words: Vec<Arc<[u32]>> = slots.iter().map(|&s| self.output_words(s)).collect();
+            let join = self.plan.ports[slots[0]].together;
+            let one = crate::back::one(join, &words.iter().map(|w| &w[..]).collect::<Vec<_>>());
+            if !one.is_empty() {
+                self.caller.back.retain(|b| b.0 != input);
+                self.caller.back.push((input.clone(), one));
+            }
+            self.back.push((input, slots));
+        }
+    }
+
+    /// What the receivers of input nodes said back over their edges since this was last asked
+    /// ([`crate::back`]): per input node, the newest of it, in the stored form of its type, what
+    /// several said made one. The program around hands it to whatever gives that input node its
+    /// values, before the next; what that says with one is set at the input node
+    /// [`crate::back::told`] names. None where all is wanted. Asking takes it.
+    pub fn back(&mut self) -> Vec<(String, Arc<[u32]>)> {
+        std::mem::take(&mut self.caller.back)
     }
 
     /// After a run: what it gives the producers reading it joins what waits for them.

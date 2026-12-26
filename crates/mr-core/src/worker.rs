@@ -609,6 +609,7 @@ fn answering(shot: &Result<Shot, Failure>) -> Out {
         m = m.str(r);
     }
     m = count(m.u64(shot.waits as u64), &shot.restarted, |m, r| m.str(r)).u32(u32::from(shot.switched));
+    m = count(m, &shot.back, |m, (input, words)| m.str(input).words(words));
     m = option(m, &shot.took, |m, took| match took {
         Ok(()) => m.u32(1),
         Err(e) => m.u32(0).str(e),
@@ -638,6 +639,7 @@ pub(crate) fn answered(m: &mut In) -> io::Result<Result<Shot, Failure>> {
     let waits = m.u64()? as usize;
     let restarted = list(m, In::str)?;
     let switched = m.u32()? != 0;
+    let back = list(m, |m| Ok((m.str()?, m.words()?.into())))?;
     let took = optional(m, |m| results(m, |_| Ok(()), |m| m.str()))?;
     let outputs = match m.u32()? {
         0 => Err(Failure::take(m)?),
@@ -657,6 +659,7 @@ pub(crate) fn answered(m: &mut In) -> io::Result<Result<Shot, Failure>> {
         refused,
         waits,
         restarted,
+        back,
         switched,
         took,
     }))

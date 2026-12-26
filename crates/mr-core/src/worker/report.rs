@@ -16,7 +16,7 @@ use crate::{
 /// structure builds, each named, as it would be lost.
 pub(super) fn built_out(m: Out, structure: &BuiltStructure) -> Result<Out, String> {
     // Every field named: one added is either reported below or the system's.
-    let BuiltStructure { topology, inputs, nodes, groups, edges, outputs, without, held, asked, given, opened, stated, gated, refused, checked, unoffered, knobs, places } = structure;
+    let BuiltStructure { topology, inputs, nodes, groups, edges, outputs, without, held, asked, given, opened, stated, back, gated, refused, checked, unoffered, knobs, places } = structure;
     let set = [
         (!without.is_empty(), "the features its nodes are made without"),
         (!held.is_empty(), "the parts its values hold"),
@@ -24,6 +24,7 @@ pub(super) fn built_out(m: Out, structure: &BuiltStructure) -> Result<Out, Strin
         (given.is_some(), "the parts its inputs are given"),
         (!opened.is_empty(), "the open functions entering and leaving it"),
         (!stated.is_empty(), "what its generators state"),
+        (!back.is_empty(), "what is said back to its input nodes"),
         (!gated.is_empty(), "what its gates stand on"),
         (!refused.is_empty(), "the inputs refused of it"),
         (*checked, "that it is made for a check"),
@@ -189,7 +190,7 @@ impl Declared {
             let like = ports.iter().find(|p| p.ty_name == d.ty).map(|p| (*p).clone());
             let like = like.unwrap_or_else(|| Port { ty_name: d.ty, ..Port::of::<Unknown>(d.name) });
             let (need, asynchronous) = (d.need, d.asynchronous);
-            Port { name: d.name, need, asynchronous, starts_as: d.starts_as, kept_as: d.kept_as, list: d.list, carries: d.carries.clone(), gives: d.gives.clone(), within: vec![], only_with: vec![], reads: vec![], back: None, receiver: None, ..like }
+            Port { name: d.name, need, asynchronous, starts_as: d.starts_as, kept_as: d.kept_as, list: d.list, carries: d.carries.clone(), gives: d.gives.clone(), within: vec![], only_with: vec![], reads: vec![], back: None, receiver: None, says: None, hears: None, ..like }
         };
         let name = self.name;
         Component {

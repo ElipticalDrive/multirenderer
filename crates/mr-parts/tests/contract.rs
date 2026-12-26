@@ -238,6 +238,10 @@ const COMPONENT: Kind = Kind {
             when: Listed, by: "mr_core::model::receiver::misfit", ask: refused, said: "states neither that it is a passive reader",
             planted: || passing(|c| c.inputs[0].back = Some(Port::of::<u32>)),
         }),
+        says("what it says over an edge, or hears there, is said over an edge of its own that is answered back", Author, Refusal {
+            when: Listed, by: "mr_core::model::receiver::misheard", ask: refused, said: "is said over `absent`, which it has not",
+            planted: || passing(|c| c.outputs[0].says = Some("absent")),
+        }),
         says("given back what it kept on disk it answers as when it makes that anew", Author, Test("kept::a_component_given_back_what_it_kept_answers_as_made_anew")),
         says("an output made to come nearer to an input's truth names one of its type", Author, Refusal {
             when: Listed, by: "mr_core::meta::towards_misfit", ask: refused, said: "comes nearer to the truth of `absent`, which is no input of its type",

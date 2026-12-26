@@ -392,6 +392,9 @@ pub struct BuiltStructure {
     /// ([`crate::feed::Generated::joined`]), the fields that input node was given (the parts of its
     /// type it states held, as the input node would); set by the system.
     pub stated: Vec<(End, Vec<(String, f64)>)>,
+    /// What receivers say back to an input node ([`crate::back`]): the input node, and the output
+    /// each says it by, no output of the program's; set by the compiler.
+    pub back: Vec<(String, String)>,
     /// Per gate's node, the gate it stands for; set by the compiler.
     pub gated: Vec<(String, Through)>,
     /// The inputs an edge into which is refused already, or comes from what is: the edge stays, and

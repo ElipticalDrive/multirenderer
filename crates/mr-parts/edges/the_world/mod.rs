@@ -5,6 +5,8 @@
 //! transparency is: [`materials`]) and `lighting` (the sky and its light, and its lights:
 //! [`lighting`]). A node reads a part as `PART`, a part of
 //! a part as `PART.SUB` ([`Port::reads`]).
+#[cfg(test)]
+mod back_tests;
 pub mod geometry;
 pub mod lighting;
 pub mod materials;

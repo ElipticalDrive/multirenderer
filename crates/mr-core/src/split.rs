@@ -559,6 +559,8 @@ pub(crate) fn bare(of: &Port, name: &'static str) -> Port {
         labelled: false,
         kept_as: None,
         receiver: None,
+        says: None,
+        hears: None,
         ..of.clone()
     }
 }

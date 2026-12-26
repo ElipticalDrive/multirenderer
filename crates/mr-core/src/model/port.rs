@@ -128,6 +128,15 @@ pub struct Port {
     pub back: Option<fn(&'static str) -> Port>,
     /// For an input of a type answered back: how it has its part in that ([`Receiver`]).
     pub receiver: Option<Receiver>,
+    /// For an output: the port of its node over whose edge it is said to the other side
+    /// ([`Port::says`](fn@Port::says)).
+    pub says: Option<&'static str>,
+    /// For an input: the port of its node over whose edge the other side says it
+    /// ([`Port::hears`](fn@Port::hears)).
+    pub hears: Option<&'static str>,
+    /// Where values of its type are said by several makers at once: how those of one moment, one of
+    /// each, are one value ([`Port::together`](fn@Port::together)).
+    pub together: Option<ChangesJoin>,
     /// The field of its type's stored form holding which frame a value is of
     /// ([`Port::numbered`](fn@Port::numbered)).
     pub numbered: Option<&'static str>,
@@ -339,6 +348,9 @@ impl Port {
             changes: None,
             back: None,
             receiver: None,
+            says: None,
+            hears: None,
+            together: None,
             numbered: None,
             generators: &[],
             follows: None,

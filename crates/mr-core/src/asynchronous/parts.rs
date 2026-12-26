@@ -191,6 +191,14 @@ pub(crate) fn split(
     let mut edges = asynchronous_edges(&whole, &mut refused_inputs, &mut errors);
     let producers = producers(&whole, &roots, apart, &edges);
     let part_of: Vec<PartId> = roots.iter().map(|root| producers.iter().position(|p| p == root)).collect();
+    // What is said back to an input node is said to the caller, by its own part.
+    let mut back = structure.back.clone();
+    back.retain(|(input, name)| {
+        let end = structure.outputs.iter().find(|o| o.0 == *name).map(|o| &o.1);
+        let by = end.filter(|end| whole.at(end).is_some_and(|n| part_of[n].is_some()));
+        errors.extend(by.map(|by| crate::back::elsewhere(input, &by.node)));
+        by.is_none()
+    });
     // The caller sets one input node at a time, so values it alone makes cannot be one group's.
     for (join, set) in together.iter().filter_map(|(j, set)| Some((j.as_ref()?, set))) {
         let Some(first) = set.first().and_then(|n| whole.node(n)) else { continue };
@@ -280,7 +288,7 @@ pub(crate) fn split(
         checked: None,
     });
     let mut split = Split {
-        callers: BuiltStructure { outputs: structure.outputs.clone(), ..empty() },
+        callers: BuiltStructure { outputs: structure.outputs.clone(), back, ..empty() },
         edges: vec![],
         arrivals: vec![],
         gives: None,
@@ -349,12 +357,18 @@ fn outputs_apart(whole: &Whole, roots: &[usize]) -> Vec<usize> {
     }
     let runs: HashSet<usize> = (0..roots.len()).filter(|&n| !whole.is_input(n)).map(|n| roots[n]).collect();
     let mut apart: Vec<usize> = vec![];
-    for n in whole.structure.outputs.iter().filter_map(|(_, e)| whole.at(e)) {
+    for n in whole.structure.outputs.iter().filter(|(name, _)| !says_back(whole, name)).filter_map(|(_, e)| whole.at(e)) {
         if runs.contains(&roots[n]) && !apart.contains(&roots[n]) {
             apart.push(roots[n]);
         }
     }
     if apart.len() < 2 { vec![] } else { apart }
+}
+
+/// Whether output `name` is what a receiver says back to an input node ([`crate::back`]): it makes
+/// no part one whose outputs are asked for.
+fn says_back(whole: &Whole, name: &str) -> bool {
+    whole.structure.back.iter().any(|(_, back)| back == name)
 }
 
 /// The edges observed by a name another output has, each refused. Observations are outputs of the
@@ -446,7 +460,8 @@ fn asynchronous_edges(whole: &Whole, refused_inputs: &mut Vec<End>, errors: &mut
 /// read each part not joined to the outputs whose asynchronous edges reach another part. The
 /// rest is the caller's part, the producer of what it finishes.
 fn producers(whole: &Whole, roots: &[usize], apart: Vec<usize>, edges: &[AsyncEdge]) -> Vec<usize> {
-    let asked_for: HashSet<usize> = whole.structure.outputs.iter().filter_map(|(_, e)| whole.at(e)).map(|n| roots[n]).collect();
+    let stated = whole.structure.outputs.iter().filter(|(name, _)| !says_back(whole, name));
+    let asked_for: HashSet<usize> = stated.filter_map(|(_, e)| whole.at(e)).map(|n| roots[n]).collect();
     let mut producers = apart;
     for e in edges {
         let from = roots[e.from];

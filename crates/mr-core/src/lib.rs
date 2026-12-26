@@ -4,6 +4,7 @@
 #![warn(missing_docs)]
 
 mod asynchronous;
+pub mod back;
 pub mod backend;
 pub mod check;
 pub mod choice;

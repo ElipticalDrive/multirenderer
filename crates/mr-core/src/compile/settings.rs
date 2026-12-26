@@ -181,6 +181,9 @@ impl Program {
         let words: Arc<[u32]> = words.into();
         let whole = self.caller.whole.contains(name);
         let away = self.switched_away(name);
+        if !away && crate::back::is_told(name) && self.input_element(name).is_err() {
+            return Ok(());
+        }
         let waits = match away {
             _ if whole => None,
             true => self.switch.as_ref().and_then(|s| s.port_of(&element.ty)),

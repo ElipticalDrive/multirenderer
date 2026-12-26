@@ -81,6 +81,15 @@ pub trait Supplier: Send {
     /// is given to a reader made anew, joined after the newest value: a reader not made anew hears
     /// it too, and what it took away. Asked only of a supplier of changes.
     fn held(&mut self) -> Vec<u32>;
+    /// Hears what its readers say back over their edge ([`mr_core::Port::back`]), in the stored form
+    /// of that type, before its next value: the newest of it, said again as it is said again. Never
+    /// called while all is wanted; one that does not listen gives all.
+    fn wanted(&mut self, _said: &[u32]) {}
+    /// What it says to its readers with the value it gave last, or gave held, in the stored form of
+    /// the same type: a state, whole each time; empty where it says nothing.
+    fn told(&mut self) -> Vec<u32> {
+        vec![]
+    }
 }
 
 /// One input node fed.
@@ -214,6 +223,19 @@ impl Fed1 {
     fn of(input: &str, ty: &str, port: mr_core::Port, supplier: Box<dyn Supplier>, world: Option<usize>) -> Fed1 {
         let (input, element) = (input.into(), InputElement::of(ty, &[]));
         Fed1 { input, element, port, supplier, world, given: 0, newest: vec![], anew: false, gone: false }
+    }
+
+    /// `value` as its input's, and beside it what its supplier says with it, if anything.
+    fn telling(&mut self, value: Vec<u32>) -> Vec<InputValue> {
+        let mut all = vec![(self.input.clone(), self.element.clone(), value)];
+        if let Some(back) = self.port.back {
+            let told = self.supplier.told();
+            if !told.is_empty() {
+                let element = InputElement::of(&back("").category_name(), &[]);
+                all.push((mr_core::back::told(&self.input), element, told));
+            }
+        }
+        all
     }
 
     /// Its next value; all that is held then, where a reader's state started over.
@@ -485,14 +507,24 @@ impl Feeder {
     /// Each fed input's next value, in its stored form, for the next run of a program held
     /// elsewhere; that of one the program holds no more is made and given to nobody. `restarted`:
     /// the inputs whose readers' state started over, as the shot before named them
-    /// ([`mr_core::renderer::Shot::restarted`]), each given what is held now.
+    /// ([`mr_core::renderer::Shot::restarted`]), each given what is held now. What a supplier says
+    /// with its value goes beside it ([`mr_core::back::told`]).
     pub fn values(&mut self, restarted: &[String]) -> Vec<InputValue> {
         self.restart_inputs(restarted);
         let next = |f: &mut Fed1| {
             let value = f.next();
-            (!f.gone).then(|| (f.input.clone(), f.element.clone(), value))
+            if f.gone { vec![] } else { f.telling(value) }
         };
-        self.fed.iter_mut().filter_map(next).collect()
+        self.fed.iter_mut().flat_map(next).collect()
+    }
+
+    /// Hands each supplier what its input's readers said back, as the program ([`Program::back`])
+    /// or the shot before ([`mr_core::renderer::Shot::back`]) gave it: to be called before the next
+    /// values.
+    pub fn hear(&mut self, back: &[(String, std::sync::Arc<[u32]>)]) {
+        for (input, said) in back {
+            self.fed.iter_mut().filter(|f| f.input == *input).for_each(|f| f.supplier.wanted(said));
+        }
     }
 
     /// What is held now of each fed input of `inputs`, whose readers' state started over, in its
@@ -501,7 +533,7 @@ impl Feeder {
     /// changes is left out, the program holding its value whole.
     pub fn refed(&mut self, inputs: &[String]) -> Vec<InputValue> {
         let asked = self.fed.iter_mut().filter(|f| !f.gone && inputs.contains(&f.input));
-        asked.filter_map(|f| f.now().map(|v| (f.input.clone(), f.element.clone(), v))).collect()
+        asked.filter_map(|f| f.now().map(|v| f.telling(v))).flatten().collect()
     }
 
     /// The fed inputs as the program holds them now (`inputs`: name, type): where observing
@@ -545,6 +577,7 @@ impl Feeder {
     /// first, else after that run ([`Program::restarted`]).
     fn values_for(&mut self, program: &mut Program) -> Vec<InputValue> {
         let restarted = program.restarted();
+        self.hear(&program.back());
         self.follow(&program.inputs());
         self.values(&restarted)
     }
@@ -612,6 +645,7 @@ impl Fed {
         inputs.extend(self.feeder.values_for(&mut self.program));
         let shot = shoot(&mut self.program, vec![], inputs, true);
         self.feeder.restart_inputs(&shot.restarted);
+        self.feeder.hear(&shot.back);
         shot
     }
 

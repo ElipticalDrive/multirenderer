@@ -337,7 +337,7 @@ pub fn traced(structure: &BuiltStructure, lib: &Library) -> Result<(BuiltStructu
 /// compiler's stages, [`crate::compile::stages`]): an input of a type of members standing as its
 /// members held (`NAME.PART`); or what refuses it there, refusals of support aside.
 pub fn as_compiled(structure: &BuiltStructure, lib: &Library) -> Result<AsCompiled, Vec<crate::Invalid>> {
-    through(structure, lib, Through::Members)
+    through(structure, lib, Through::Back)
 }
 
 /// A structure through a prefix of the compiler's stages ([`through`]) with the library its nodes
@@ -379,8 +379,11 @@ impl AsCompiled {
 pub enum Through {
     /// Its generic parts made for the types bound to them, its features traced.
     Features,
-    /// Every stage before its inputs are expanded: what each port holds and its members traced.
+    /// What each port holds and its members traced.
     Members,
+    /// Every stage before its inputs are expanded: what is said back over its edges carried
+    /// ([`crate::back`]).
+    Back,
 }
 
 /// `structure` through the compiler's stages up to `stage`, with the library its nodes are made of
@@ -392,6 +395,12 @@ pub fn through(structure: &BuiltStructure, lib: &Library, stage: Through) -> Res
             (f.featured, f.lib, f.refused, f.lacking)
         }
         Through::Members => {
+            let mut f = crate::compile::featured(structure, lib);
+            let ((traced, _), wrong) = gathered(&f.featured, &f.lib);
+            f.refused.extend(wrong);
+            (traced, f.lib, f.refused, f.lacking)
+        }
+        Through::Back => {
             let s = crate::compile::stages(structure, lib, &[]);
             (s.traced, s.lib, s.refused, s.lacking)
         }

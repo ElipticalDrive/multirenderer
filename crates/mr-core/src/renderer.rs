@@ -58,6 +58,9 @@ pub struct Shot {
     /// here until the next run is made: values made knowing these are run by the program they are
     /// made for.
     pub restarted: Vec<String>,
+    /// What was said back to input nodes since the shot before ([`Program::back`]): whatever gives
+    /// those their values hears it before the next.
+    pub back: Vec<(String, std::sync::Arc<[u32]>)>,
     /// A feature was switched, by a knob set here or since the run before ([`Program::switched`]):
     /// what keeps histories of the outputs starts them over with these.
     pub switched: bool,
@@ -438,7 +441,7 @@ pub fn shoot(program: &mut Program, knobs: Vec<Knob>, inputs: Vec<InputValue>, a
     // What takes over once a run was made is of the next, and told with it; of no run, of this.
     let asked = (!ask).then(|| program.restarted());
     let (switched, took) = (program.switched(), program.took_structure());
-    Shot { outputs, refused, waits, restarted: asked.unwrap_or_else(|| program.restarted()), switched, took }
+    Shot { outputs, refused, waits, restarted: asked.unwrap_or_else(|| program.restarted()), back: program.back(), switched, took }
 }
 
 /// Sets `knobs`, then `inputs`: those refused and why, and per input whether it was taken.

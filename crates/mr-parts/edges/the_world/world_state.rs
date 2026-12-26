@@ -83,6 +83,14 @@ pub enum Mark {
     LetGo = 7,
 }
 
+impl Entry {
+    /// Whether what it says is said of all `other` is of: its whole box, all its information.
+    fn covers(&self, other: &Entry) -> bool {
+        let within = (0..3).all(|a| self.lo[a] <= other.lo[a] && other.hi[a] <= self.hi[a]);
+        within && (self.info == 0 || (other.info != 0 && other.info & !self.info == 0))
+    }
+}
+
 impl Mark {
     /// Every mark.
     pub const ALL: [Mark; 7] = [Mark::Wanted, Mark::Held, Mark::Seen, Mark::Given, Mark::NotNow, Mark::CannotEver, Mark::LetGo];
@@ -131,6 +139,7 @@ pub fn port(name: &'static str) -> Port {
         .category(Category::new("world state", "What one side of a world's edge wants, holds or cannot give, box by box."))
         .stored(Stored { fields: FIELDS, ..Stored::new(1, up, down) })
         .changes(newest)
+        .together(together)
 }
 
 /// States of one maker as one: the one of the greatest serial, of equal ones the last. A value
@@ -138,6 +147,46 @@ pub fn port(name: &'static str) -> Port {
 fn newest(values: &[&[u32]], into: &mut Vec<u32>) {
     let stated = values.iter().filter(|v| !v.is_empty());
     into.extend(stated.max_by_key(|v| v[0]).copied().unwrap_or_default());
+}
+
+/// The newest states of several makers, one each, as the state of one: what any of them wants is
+/// wanted. Of entries of one box and mark the highest priority stands, and all the information any
+/// of them names. A box is held, or let go, only where every maker says so of it. It was made from
+/// the oldest value any of them had; its serial is the sum of theirs, greater whenever one of them is
+/// newer; a hint is kept where all state the same. Nothing while one of them states nothing.
+fn together(values: &[&[u32]], into: &mut Vec<u32>) {
+    let states: Option<Vec<State>> = values.iter().map(|v| Value((*v).into()).state()).collect();
+    let Some(states) = states.filter(|s| !s.is_empty()) else { return };
+    let mut entries: Vec<Entry> = vec![];
+    for e in states.iter().flat_map(|s| &s.entries) {
+        let of_all = matches!(e.mark, Mark::Held | Mark::LetGo);
+        if of_all && !states.iter().all(|s| s.entries.iter().any(|o| o.mark == e.mark && o.covers(e))) {
+            continue;
+        }
+        match entries.iter_mut().find(|o| (o.lo, o.hi, o.mark) == (e.lo, e.hi, e.mark)) {
+            Some(o) => {
+                // None named is all of it.
+                o.info = if o.info == 0 || e.info == 0 { 0 } else { o.info | e.info };
+                (o.priority, o.as_of) = (o.priority.max(e.priority), o.as_of.min(e.as_of));
+            }
+            None => entries.push(*e),
+        }
+    }
+    let words = |of: fn(&Hints) -> u32| alike(states.iter().map(|s| of(&s.hints)));
+    let costs = |of: fn(&Hints) -> f32| alike(states.iter().map(|s| of(&s.hints)));
+    let one = State {
+        serial: states.iter().fold(0, |sum, s| sum.wrapping_add(s.serial)),
+        as_of: states.iter().map(|s| s.as_of).min().unwrap_or(0),
+        hints: Hints { unit: words(|h| h.unit), room: words(|h| h.room), take: costs(|h| h.take), give: costs(|h| h.give), drop: costs(|h| h.drop) },
+        entries,
+    };
+    into.extend_from_slice(&one.value().0);
+}
+
+/// The one value all of `values` are, or none stated (0).
+fn alike<T: Copy + PartialEq + Default>(mut values: impl Iterator<Item = T>) -> T {
+    let first = values.next().unwrap_or_default();
+    if values.all(|v| v == first) { first } else { T::default() }
 }
 
 #[cfg(test)]
@@ -170,6 +219,32 @@ mod tests {
         assert_eq!(joined(&[&joined(&[&first, &third]), &second]), third);
         assert_eq!(joined(&[&none, &first, &none]), first);
         assert_eq!(joined(&[&none, &none]), none);
+    }
+
+    /// The states of several makers as one want what any of them wants, a box wanted twice once, at
+    /// the higher priority and with all the information either names; a box one lets go stays while
+    /// another does not let it go; the oldest value any had is the one it was made from, and it is
+    /// newer whenever one of them is. While one of them states nothing, so does it.
+    #[test]
+    fn the_states_of_several_makers_are_one() {
+        let entry = |x: i32, mark, info, priority| Entry { lo: [x, 0, 0], hi: [x + 3, 5, 7], info, priority, mark, as_of: 2 };
+        let state = |serial, as_of, entries: &[Entry]| State { serial, as_of, hints: Hints { unit: 4, room: serial, ..Hints::default() }, entries: entries.to_vec() };
+        let one = |states: &[&State]| {
+            let words: Vec<Value> = states.iter().map(|s| s.value()).collect();
+            let mut into = vec![];
+            port("").together.expect("stated")(&words.iter().map(|v| &v.0[..]).collect::<Vec<_>>(), &mut into);
+            Value(into.into()).state()
+        };
+        let (wanted, gone) = (Mark::Wanted, Mark::LetGo);
+        let a = state(3, 9, &[entry(0, wanted, 1, 0.5), entry(1, wanted, 1, 0.1), entry(8, gone, 0, 0.0), entry(9, gone, 0, 0.0)]);
+        let b = state(5, 7, &[entry(0, wanted, 4, 0.2), entry(1, wanted, 0, 0.3), entry(8, gone, 0, 0.0)]);
+        let both = one(&[&a, &b]).expect("a state");
+        assert_eq!(both.entries, [entry(0, wanted, 5, 0.5), entry(1, wanted, 0, 0.3), entry(8, gone, 0, 0.0)]);
+        assert_eq!((both.serial, both.as_of), (8, 7));
+        assert_eq!(both.hints, Hints { unit: 4, ..Hints::default() }, "a hint they differ in is none");
+        let mut into = vec![];
+        together(&[&a.value().0, &[]], &mut into);
+        assert_eq!(into, Vec::<u32>::new());
     }
 
     /// A state is the same read back from what crosses, every mark and every sign of a coordinate;

@@ -876,6 +876,12 @@ impl Boundary {
         knobs.iter().for_each(|(input, field, value)| self.given.set(input, field, *value));
     }
 
+    /// What the frame before said back to its input nodes, heard by what feeds them
+    /// ([`mr_parts::Feeder::hear`]).
+    pub fn hear(&mut self, back: &[(String, std::sync::Arc<[u32]>)]) {
+        self.feeder.hear(back);
+    }
+
     /// The values of its next frame: steered by `pose`, of `size`, and the worlds' next values
     /// (held as they are while `held`, once the first were given). `restarted`: the inputs whose
     /// readers' state started over ([`mr_core::Program::restarted`]), given what is held now where

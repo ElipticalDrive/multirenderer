@@ -43,6 +43,11 @@ none is not split.
 A type whose receivers say something back over its edges names the type of that (`Port::back`).
 Each component taking it then states on that input how it has its part in it: `.passive()`, or
 `.strategies(&[..])` with the names of its strategies; one stating neither is refused by name.
+What a component says over such an edge is an output of that type (`Port::says`, naming its port
+there), and what the other side says an optional input (`Port::hears`); a source says and hears by the
+same two, naming its output. No program wires them: the compiler does, only where every receiver
+with strategies says something (`mr_core::back`). A program's supplier hears it by
+`Supplier::wanted` and says its side by `Supplier::told`.
 
 A type whose values can be written as a raw stream and read back states how: each way a
 `mr_core::Way` (a name, `write`, `read`, its knobs, what it loses, what it makes of missing

@@ -376,6 +376,7 @@ fn cut_lines(cut: &BuiltStructure) -> Vec<String> {
         given,
         opened,
         stated,
+        back,
         gated,
         refused,
         checked,
@@ -396,6 +397,7 @@ fn cut_lines(cut: &BuiltStructure) -> Vec<String> {
         lines.push(line);
     }
     lines.extend(topology.default.iter().map(|d| format!("the default unit {d}")));
+    lines.extend(back.iter().map(|(input, name)| format!("{name} is said back to {input}")));
     lines.extend(inputs.iter().map(|i| format!("input {} of {}, fields{}", i.name, i.ty, knobs(&i.fields))));
     for crate::structure::NodeSpec { id, component, knobs: set, unit, api, on, by, of, choices, places: _ } in nodes {
         let mut line = format!("node {id} runs {component}");
