@@ -37,7 +37,7 @@
 //! A component stating that it needs time to settle is also measured over a longer run
 //! ([`settling`]).
 //! A feature the component declares and gives the same without, on every input of the check, is
-//! told ([`shows`]).
+//! told, as is a knob giving the same at every value tried, and one no code reads ([`shows`]).
 pub mod settling;
 pub mod shows;
 
@@ -162,9 +162,10 @@ pub struct Score {
     /// score, which is judged against a record at that value alone; and it fails beyond the loss
     /// the component states ([`crate::Loss`], [`crate::guard::beyond_loss`]).
     pub extreme: Option<f64>,
-    /// Of the first of its check's scores leaving out a feature, where its component gave the same
-    /// with it: that it ignores the feature, or that no input showed it ([`shows`]).
-    pub feature: Option<shows::Shows>,
+    /// Of the first of its check's scores leaving out a feature, or setting a knob, where its
+    /// component gave the same otherwise: that it ignores it, or that no input showed it; of the
+    /// first of all, each knob no code read ([`shows`]).
+    pub shows: Vec<shows::Shows>,
     /// Its ideal-ness, or why none was made there ([`Unscored`]).
     pub outcome: Result<Ideal, Unscored>,
 }
@@ -230,8 +231,11 @@ pub struct Ideal {
     /// None is the rule; any is a failure ([`crate::guard::verdict`]).
     pub withheld: Vec<String>,
     /// Per way counted into it, what the component and its reference gave, as digests: held
-    /// against those of the check leaving out a feature ([`shows`]); of a contract's check none.
+    /// against those of the check leaving out a feature or setting a knob ([`shows`]); of a
+    /// contract's check none.
     pub given: Vec<shows::Given>,
+    /// The component's knobs its code read, by name ([`crate::Knobs::read`]).
+    pub read: Vec<&'static str>,
 }
 
 impl Ideal {
@@ -271,6 +275,7 @@ impl Ideal {
         self.open_only &= other.open_only;
         self.fed.extend(other.fed);
         self.given.extend(other.given);
+        self.read.extend(other.read);
         for d in other.devices {
             if !self.devices.contains(&d) {
                 self.devices.push(d);
@@ -2564,7 +2569,7 @@ fn check_untallied(lib: &Library, name: &str, sampling: &Sampling) -> Vec<Score>
     let c = lib.component(name).unwrap_or_else(|| panic!("no component `{name}`"));
     // Its many programs find their devices open.
     let _keep = crate::Keep::new();
-    let unscored = |reference: &str, e: String| Score { component: name.into(), reference: reference.into(), placement: "-".into(), modes: vec![], departs: vec![], regions: vec![], made: None, cases: vec![], free: vec![], untested: vec![], unfed: vec![], uncompared: vec![], variant: vec![], end: false, extreme: None, feature: None, outcome: Err(Unscored::failed(e)) };
+    let unscored = |reference: &str, e: String| Score { component: name.into(), reference: reference.into(), placement: "-".into(), modes: vec![], departs: vec![], regions: vec![], made: None, cases: vec![], free: vec![], untested: vec![], unfed: vec![], uncompared: vec![], variant: vec![], end: false, extreme: None, shows: vec![], outcome: Err(Unscored::failed(e)) };
     if let Some(why) = crate::meta::refusal(lib, name, &c) {
         return vec![unscored("-", why)];
     }
@@ -2701,7 +2706,7 @@ fn check_untallied(lib: &Library, name: &str, sampling: &Sampling) -> Vec<Score>
                         variant,
                         end: at_end,
                         extreme: at_value(&c, modes).filter(|_| *i >= ended),
-                        feature: None,
+                        shows: vec![],
                         outcome,
                     });
                 }
@@ -2711,7 +2716,8 @@ fn check_untallied(lib: &Library, name: &str, sampling: &Sampling) -> Vec<Score>
     };
     let work: Vec<_> = work.into_iter().enumerate().collect();
     scores.extend(each_at_once(&work, scored).into_iter().flatten());
-    shows::tell(&mut scores);
+    let follows = |reference: &str, k: &'static str, name: &'static str| decl(lib, reference).is_some_and(|r| !followed(&c, &r, &[(k, Mode { value: 0.0, name })]).is_empty());
+    shows::tell(&mut scores, &c, follows);
     if scores.is_empty() {
         scores.push(unscored("-", format!("component `{name}`: no reference was set to judge it at any of its placements")));
     }
@@ -3478,6 +3484,7 @@ fn run_way(c: &Component, contract: bool, mut way: Run, sampling: &Sampling, set
                 }
             }
         }
+        ideal.read.extend(p.knobs_read_by("c"));
         kept = ideal;
         next = seeds.next();
     }

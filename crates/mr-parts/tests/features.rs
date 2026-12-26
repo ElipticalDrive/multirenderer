@@ -1988,7 +1988,7 @@ fn a_feature_declared_and_ignored_is_told_and_one_no_input_shows_apart() {
         let scores = mr_core::check::check(lib, "planted_shade", &sampling);
         let judged = mr_core::guard::Records::default().judge(lib, &scores);
         assert!(mr_core::guard::failures(&judged).is_empty(), "{judged:#?}");
-        mr_core::guard::features(&judged).into_iter().filter(|l| l.contains(&format!("`{FEATURE}`"))).collect::<Vec<_>>()
+        mr_core::guard::declared(&judged).into_iter().filter(|l| l.contains(&format!("`{FEATURE}`"))).collect::<Vec<_>>()
     };
     let ignoring: Making = |_, without, _| without;
     let small: Making = |with, without, of| Box::new(Small { with, without, output: of.outputs[0].clone() });

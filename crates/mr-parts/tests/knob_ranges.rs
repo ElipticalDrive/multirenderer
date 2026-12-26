@@ -3,7 +3,8 @@
 //! stepped knob states values on its steps (its default, its range's ends, its modes); a range
 //! walked in ratio has both ends above 0; and a technique and a reference judging it that state a
 //! knob of the same name state the same range, step and spacing (one declaration for both, never
-//! two copies drifting apart). A camera of a view states no knob: what it shows is the view's to say.
+//! two copies drifting apart); and a knob no code reads is told by its component's check.
+//! A camera of a view states no knob: what it shows is the view's to say.
 use mr_core::{Among, Component, InputKnob, KnobDecl, Meaning, NodeType, Options, Parts, Spacing, Stored, check, meta, model::declared_twice};
 
 /// What is wrong with the declaration `k`: a default, an end or a mode off its steps, a step
@@ -175,4 +176,72 @@ fn no_camera_of_a_view_declares_a_knob() {
     assert!(cameras.len() > 1, "{cameras:?}");
     let stating: Vec<_> = cameras.iter().filter(|(_, knobs)| !knobs.is_empty()).collect();
     assert!(stating.is_empty(), "cameras stating knobs, the view's to say: {stating:?}");
+}
+
+/// A node doing its work `times` over, the last time's outputs given: what its knob costs.
+struct Over(Box<dyn mr_core::DynNode>, usize);
+
+impl mr_core::DynNode for Over {
+    fn call(&mut self, function: usize, io: &mut mr_core::Io) {
+        for _ in 1..self.1 {
+            self.0.call(function, io);
+            io.take_output(0).expect("the output written");
+        }
+        self.0.call(function, io);
+    }
+    fn extents(&self) -> Vec<Option<[u32; 2]>> {
+        self.0.extents()
+    }
+}
+
+/// A component's check tells of a knob no code of it reads, naming the component, the knob and what
+/// fed its inputs, and fails nothing; of a knob of cost alone, read and changing no result, which its
+/// reference does not state, it tells nothing. A knob the reference states too, read and heeded by
+/// the reference alone, is told as ignored; heeded by neither, as shown by no input.
+#[test]
+fn a_knob_no_code_reads_is_told_and_one_of_cost_alone_is_not() {
+    const REFERENCE: &str = "radial_reference";
+    const PLANTED: &str = "planted_blur";
+    const PASSES: KnobDecl = KnobDecl { name: "passes", default: Some(1.0), doc: "planted", range: Some((1.0, 3.0)), step: 1.0, ..KnobDecl::NONE };
+    let lib = mr_parts::library();
+    let r = lib.component(REFERENCE).unwrap();
+    // How the reference's maker is given its knobs: as they are, and with `samples` read but at its default.
+    type Given = fn(&mr_core::Knobs) -> mr_core::Knobs;
+    let heeding: Given = |k| k.clone();
+    let ignoring: Given = |k| {
+        k.get("samples");
+        let values = k.values.iter().map(|&(n, v)| (n, if n == "samples" { 8.0 } else { v })).collect();
+        mr_core::Knobs { values, ..k.clone() }
+    };
+    let made = |given: Given, passes: Option<fn(&mr_core::Knobs) -> usize>, technique: bool| {
+        let r = r.clone();
+        mr_core::component_maker(move || {
+            let of = r.clone();
+            let new = mr_core::node_maker(move |k| Box::new(Over((of.new)(&given(k)), passes.map_or(1, |p| p(k)))));
+            let mut c = Component { new, ..r.clone() };
+            c.knobs.extend(passes.map(|_| PASSES));
+            if technique {
+                (c.meta, c.known) = (&[("is", "technique"), ("effect", "zooming")], mr_core::known_maker(Vec::new));
+            }
+            c
+        })
+    };
+    let told = |reference: Given, given: Given, passes: Option<fn(&mr_core::Knobs) -> usize>| {
+        let mut lib = lib.clone();
+        lib.components_mut().iter_mut().find(|(n, _)| *n == REFERENCE).unwrap().1 = made(reference, None, false);
+        lib.components_mut().push((PLANTED, made(given, passes, true)));
+        let scores = check::check(&lib, PLANTED, &check::Sampling { seeds: vec![1], frames: 2, ways: 4 });
+        let judged = mr_core::guard::Records::default().judge(&lib, &scores);
+        assert!(scores.iter().all(|s| s.outcome.is_ok()), "{scores:#?}");
+        assert!(passes.is_none() || scores.iter().any(|s| s.modes.contains(&("passes", "highest"))), "{scores:#?}");
+        let said = mr_core::guard::declared(&judged);
+        println!("{said:#?}");
+        said
+    };
+    let holds = |said: Vec<String>, names: &[&str]| assert!(said.len() == 1 && names.iter().all(|n| said[0].contains(n)), "{said:#?}");
+    assert_eq!(told(heeding, heeding, None), Vec::<String>::new());
+    holds(told(heeding, heeding, Some(|_| 1)), &[mr_core::guard::UNREAD, "`planted_blur` declares knob `passes`", "colour by "]);
+    assert_eq!(told(heeding, heeding, Some(|k| k.get("passes") as usize)), Vec::<String>::new());
+    holds(told(heeding, ignoring, None), &[mr_core::guard::IGNORED, "`planted_blur` declares knob `samples` and ignores it", "colour by ", "`radial_reference` does not"]);
+    holds(told(ignoring, ignoring, None), &[mr_core::guard::NOT_SHOWN, "`planted_blur`'s check do not show knob `samples`", "colour by "]);
 }

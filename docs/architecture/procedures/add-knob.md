@@ -14,12 +14,14 @@ property of the picture that costs more is [a feature](add-feature.md).
    none.
 3. The code reads it: `k.get("NAME")` when the node is made, `$knob.NAME` in WGSL.
 4. `scripts/check.py component NAME` for the component, and for its reference if that changed: the
-   two ends of the range are scored, and their keys join the record.
+   two ends of the range are scored, and their keys join the record. It says, failing nothing, of a
+   knob that no code reads that it is never read; and of one the reference has too, whose results
+   at every value tried are the default's, that the component ignores it, or that no input shows
+   it. A knob the reference lacks may change the cost alone: read, it is not told.
 5. Commit the record with it.
 
 **Ends when** `scripts/check.py changed BASE` passes.
 
-**Never.** A knob that no code reads: no check finds one, so look at its two ends in the record. A
-record's key per combination of knobs.
+**Never.** A knob that the check says is never read. A record's key per combination of knobs.
 
 **Cost.** `keys_per`, `rec_lines_per` and `rec_bytes_per`; `in_per`.

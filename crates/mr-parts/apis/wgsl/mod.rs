@@ -935,10 +935,8 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
             }
             "knob" => node
                 .knobs
-                .values
-                .iter()
-                .find(|(k, _)| *k == name)
-                .map(|(_, v)| (format!("({v:?})"), false))
+                .read(name)
+                .map(|v| (format!("({v:?})"), false))
                 .ok_or(format!("no knob `{name}`")),
             "type" => element(name)
                 .map(|(t, _)| (t.name.to_string(), false))

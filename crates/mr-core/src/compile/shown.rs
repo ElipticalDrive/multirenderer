@@ -40,6 +40,12 @@ impl Program {
         all
     }
 
+    /// The knobs of node `id` whose values its code read so far ([`crate::Knobs::read`]; of every
+    /// node compiled from it).
+    pub(crate) fn knobs_read_by(&self, id: &str) -> Vec<&'static str> {
+        self.plan.nodes.iter().filter(|n| n.id == id).flat_map(|n| n.knobs.were_read()).collect()
+    }
+
     /// The nodes a change of the knob needing recompilation `knob` ([`crate::InputKnob`]) to
     /// `value` (on its steps) leaves stale: those whose code asked it ([`crate::Knobs::recompiled`]) and was
     /// made at another value, and those holding a value whose parts it changes

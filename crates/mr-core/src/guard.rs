@@ -62,7 +62,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use crate::check::{Ideal, Score, TRUTH, settling::{self, Settled}};
+use crate::check::{Ideal, Score, TRUTH, settling::{self, Settled}, shows::Shown};
 
 /// Where the record of node scores lives, from the repository's root: a directory holding a
 /// file per component.
@@ -175,10 +175,10 @@ pub struct Judged {
     /// ([`Score::otherwise`]): said with the verdict and told as a worse score is
     /// ([`tell_worse`]), never failing it.
     pub otherwise: Option<String>,
-    /// That its component ignores a feature it declares, or that the inputs of its check show
-    /// nothing of it ([`Score::feature`](field@Score::feature)): said with the verdict and told as a
-    /// worse score is, never failing it.
-    pub feature: Option<Told>,
+    /// That its component ignores a feature or knob it declares, that the inputs of its check show
+    /// nothing of it, or that no code reads the knob ([`Score::shows`](field@Score::shows)): said
+    /// with the verdict and told as a worse score is, never failing it.
+    pub shows: Vec<Told>,
     /// What else is said with the verdict, no key of its own: the corner cases left untested
     /// ([`Score::untested`]), the inputs not fed inside a region
     /// at its placement ([`Score::unfed`]), the outputs compared with nothing
@@ -186,12 +186,12 @@ pub struct Judged {
     pub beside: Vec<String>,
 }
 
-/// What is told of a feature by a score leaving it out ([`crate::check::shows`]).
+/// What is told of a feature or knob by the scores with it set otherwise ([`crate::check::shows`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Told {
-    /// Whether the component ignores it; else the inputs of the check do not show it.
-    pub ignored: bool,
-    /// The component, the feature and the inputs, in words.
+    /// What the check shows of it.
+    pub shown: Shown,
+    /// The component, the feature or knob and the inputs, in words.
     pub said: String,
 }
 
@@ -214,7 +214,7 @@ impl std::fmt::Display for Judged {
             (None, Some(stated)) => write!(f, "; {stated}")?,
             (None, None) => {}
         }
-        self.otherwise.iter().chain(self.feature.iter().map(|t| &t.said)).chain(&self.beside).try_for_each(|what| write!(f, "; {what}"))
+        self.otherwise.iter().chain(self.shows.iter().map(|t| &t.said)).chain(&self.beside).try_for_each(|what| write!(f, "; {what}"))
     }
 }
 
@@ -773,8 +773,8 @@ impl Records {
                     listed("compared with nothing, the reference not giving it", uncompared),
                 ];
                 let beside = beside.into_iter().flatten().chain(settled_otherwise(was.as_ref(), now.as_ref())).collect();
-                let feature = s.feature.as_ref().map(|f| Told { ignored: f.ignored, said: f.said(&s.component, &s.reference) });
-                Judged { key, now, was, verdict, beyond: beyond(lib, s), stated: stated(lib, s), otherwise: s.otherwise(), feature, beside }
+                let shows = s.shows.iter().map(|f| Told { shown: f.shown, said: f.said(&s.component, &s.reference) }).collect();
+                Judged { key, now, was, verdict, beyond: beyond(lib, s), stated: stated(lib, s), otherwise: s.otherwise(), shows, beside }
             })
             .collect();
         let mut checked = Checked::of(scores).knowing(lib);
@@ -783,7 +783,7 @@ impl Records {
         }
         let given: BTreeSet<String> = judged.iter().map(|j| j.key.clone()).collect();
         for (key, was) in self.scores.iter().filter(|(k, _)| !given.contains(*k) && checked.judges(k)) {
-            judged.push(Judged { key: key.clone(), now: None, was: Some(was.clone()), verdict: Verdict::Gone, beyond: None, stated: None, otherwise: None, feature: None, beside: vec![] });
+            judged.push(Judged { key: key.clone(), now: None, was: Some(was.clone()), verdict: Verdict::Gone, beyond: None, stated: None, otherwise: None, shows: vec![], beside: vec![] });
         }
         judged
     }
@@ -918,11 +918,14 @@ pub const WORSE: &str = "worse than recorded: ";
 /// ([`Judged::otherwise`]), gathered alike.
 pub const OTHERWISE: &str = "otherwise than stated: ";
 
-/// What leads its line of each feature a component declares and ignores ([`Judged::feature`]).
-pub const IGNORED: &str = "feature ignored: ";
+/// What leads its line of each knob a component declares and no code reads ([`Judged::shows`]).
+pub const UNREAD: &str = "declared and never read: ";
 
-/// What leads its line of each feature the inputs of a component's check do not show.
-pub const NOT_SHOWN: &str = "feature not shown: ";
+/// What leads its line of each feature or knob a component declares and ignores.
+pub const IGNORED: &str = "declared and ignored: ";
+
+/// What leads its line of each feature or knob the inputs of a component's check do not show.
+pub const NOT_SHOWN: &str = "declared and not shown: ";
 
 /// The worse among scores judged, a line each: the key, what is worse, the score recorded and
 /// the one now. They fail nothing.
@@ -936,19 +939,22 @@ pub fn otherwise(judged: &[Judged]) -> Vec<String> {
     judged.iter().filter(|j| j.otherwise.is_some()).map(|j| format!("{OTHERWISE}{j}")).collect()
 }
 
-/// The features ignored, then those not shown, among scores judged, a line each. They fail nothing.
-pub fn features(judged: &[Judged]) -> Vec<String> {
-    let of = |ignored: bool, lead: &'static str| judged.iter().filter_map(|j| Some((j.feature.as_ref()?, &j.key))).filter(move |(t, _)| t.ignored == ignored).map(move |(t, key)| format!("{lead}{key}: {}", t.said));
-    of(true, IGNORED).chain(of(false, NOT_SHOWN)).collect()
+/// The knobs no code reads, the features and knobs ignored, then those not shown, among scores
+/// judged, a line each. They fail nothing.
+pub fn declared(judged: &[Judged]) -> Vec<String> {
+    let all = || judged.iter().flat_map(|j| j.shows.iter().map(move |t| (t, &j.key)));
+    let of = |shown: Shown, lead: &'static str| all().filter(move |(t, _)| t.shown == shown).map(move |(t, key)| format!("{lead}{key}: {}", t.said));
+    of(Shown::Unread, UNREAD).chain(of(Shown::Ignored, IGNORED)).chain(of(Shown::NotShown, NOT_SHOWN)).collect()
 }
 
 /// Says the worse among scores judged ([`worse`]), those of a corner case answered otherwise
-/// than stated ([`otherwise`]) and the features ignored or not shown ([`features`]) out of the test that judged them: written to
-/// the standard output itself, which the test harness does not capture as it does what `println!`
-/// says, so it is seen though the test passes.
+/// than stated ([`otherwise`]) and the features and knobs unread, ignored or not shown
+/// ([`declared`]) out of the test that judged them: written to the standard output itself, which the
+/// test harness does not capture as it does what `println!` says, so it is seen though the test
+/// passes.
 pub fn tell_worse(judged: &[Judged]) {
     use std::io::Write;
-    let lines = [worse(judged), otherwise(judged), features(judged)].concat();
+    let lines = [worse(judged), otherwise(judged), declared(judged)].concat();
     if !lines.is_empty() {
         // From a line of its own: the harness may stand within one.
         let _ = std::io::stdout().lock().write_all(format!("\n{}\n", lines.join("\n")).as_bytes());
@@ -1061,7 +1067,7 @@ mod tests {
         assert!(matches!(&none, Verdict::Lost(why) if why.contains("out: no longer compared")), "{none:?}");
         let lower = judge(Some(&out(4, 4)), &out(3, 4));
         assert!(matches!(lower, Verdict::Worse(_)), "{lower:?}");
-        let failing = |verdict| failures(&[Judged { key: "a vs b (x)".into(), now: None, was: None, verdict, beyond: None, stated: None, otherwise: None, feature: None, beside: vec![] }]).len();
+        let failing = |verdict| failures(&[Judged { key: "a vs b (x)".into(), now: None, was: None, verdict, beyond: None, stated: None, otherwise: None, shows: vec![], beside: vec![] }]).len();
         assert_eq!([v, both, none, lower].map(failing), [1, 1, 1, 0]);
         assert_eq!(judge(Some(&out(4, 4)), &out(4, 4)), Verdict::Equal);
         assert_eq!(judge(Some(&out(4, 4)), &out(8, 8)), Verdict::Equal);

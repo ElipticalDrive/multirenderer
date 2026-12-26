@@ -359,6 +359,7 @@ const KNOB: Kind = Kind {
         rule("Q13", Core, Test("references::one_feature_more_adds_one_check_and_no_reference")),
         rule("Q13", Core, Test("guard::a_score_at_a_knobs_end_is_judged_by_its_stated_loss_alone")),
         rule("Q13", Core, Test("guard::a_score_at_a_knobs_end_is_recorded_with_the_knobs_value")),
+        says("a component whose code reads it nowhere is told by its check, as is one ignoring it where its reference does not; one of cost alone is not", Core, Test("knob_ranges::a_knob_no_code_reads_is_told_and_one_of_cost_alone_is_not")),
         says("set while the program runs, it shows as if compiled so", Core, Test("refed::a_knob_set_live_shows_as_compiled")),
         rule("F6", Core, Test("recompiling::a_change_of_the_knob_leaves_stale_only_the_nodes_asking_it")),
     ],

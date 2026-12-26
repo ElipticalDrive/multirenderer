@@ -260,9 +260,30 @@ pub enum Choice {
 }
 
 /// The choices a node's code asked of its knobs, each once, as one record its knobs' clones
-/// share.
+/// share; beside them the knobs whose values it read ([`Knobs::read`]).
 #[derive(Clone, Debug, Default)]
-pub struct Tested(std::sync::Arc<std::sync::Mutex<Vec<Choice>>>);
+pub struct Tested(std::sync::Arc<std::sync::Mutex<Vec<Choice>>>, std::sync::Arc<Names>);
+
+/// Names, each once, in a list only ever added to: code may read a knob for every element, on
+/// many threads, so finding a name there already takes no lock.
+#[derive(Debug, Default)]
+struct Names(std::sync::OnceLock<Box<(&'static str, Names)>>);
+
+impl Names {
+    fn add(&self, name: &'static str) {
+        let mut at = self;
+        loop {
+            let (n, next) = &**at.0.get_or_init(|| Box::new((name, Names::default())));
+            if *n == name {
+                return;
+            }
+            at = next;
+        }
+    }
+    fn all(&self) -> Vec<&'static str> {
+        std::iter::successors(self.0.get(), |n| n.1.0.get()).map(|n| n.0).collect()
+    }
+}
 
 impl Tested {
     fn add(&self, c: Choice) {
@@ -394,11 +415,19 @@ impl Knobs {
     }
     /// The value of knob `name`; panics if the component declares none so.
     pub fn get(&self, name: &str) -> f64 {
-        self.values
-            .iter()
-            .find(|(n, _)| *n == name)
-            .map(|(_, v)| *v)
-            .unwrap_or_else(|| panic!("knob `{name}` not declared"))
+        self.read(name).unwrap_or_else(|| panic!("knob `{name}` not declared"))
+    }
+    /// The value of knob `name` for the node's code, if the component declares one so. The knob
+    /// counts as read by it from here on ([`Knobs::were_read`]): an API writing a knob's value
+    /// into code takes it here.
+    pub fn read(&self, name: &str) -> Option<f64> {
+        let (name, value) = self.values.iter().find(|(n, _)| *n == name)?;
+        self.tested.1.add(name);
+        Some(*value)
+    }
+    /// The knobs whose values its code read ([`Knobs::read`]), by name.
+    pub(crate) fn were_read(&self) -> Vec<&'static str> {
+        self.tested.1.all()
     }
 }
 
