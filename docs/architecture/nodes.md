@@ -20,8 +20,8 @@
 
 ### N2 Loops are bounded
 
-- Its functions may loop. Every loop is bounded and every call finishes in finite time, so control
-  returns to the caller.
+- Its functions may loop. Every loop is bounded and every call finishes in finite time. **◇** So
+  the run it is part of ends, and the value that run makes exists.
 
 ### N3 A node knows its inputs only through their types
 
@@ -102,8 +102,8 @@ has to run regardless states itself not pure, or reads something that moves (own
 
 ### N8, N9 Work that creates work
 
-**Work that creates work** (a tile split into smaller tiles) is returned to the caller, which
-decides whether to call again.
+**Work that creates work** (a tile split into smaller tiles) is given out by the node, which never
+runs it itself; **◇** the system runs it, as follows.
 
 - **◇** In a structure: the node emits the new work into an output bound back to its input by an
   edge marked `iterated`. That input states another input of its node it starts as: it holds that
