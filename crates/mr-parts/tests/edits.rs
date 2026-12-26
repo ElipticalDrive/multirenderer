@@ -40,11 +40,11 @@ fn named<'a>(names: &[&'a str]) -> Vec<(&'a str, BuiltStructure)> {
     names.iter().map(|n| (*n, structure(n))).collect()
 }
 
-/// The spine's storage on the CPU walked on the GPU (the GPU's copy of the storage given only
-/// the words the edits change), and all of it on the GPU.
+/// The plain program's storage on the CPU walked on the GPU (the GPU's copy of the storage given
+/// only the words the edits change), and all of it on the GPU.
 #[test]
 fn spines_follow_edits_wherever_they_run() {
-    same(&structure("spine"), &named(&["spine walk.place=gpu prim.place=gpu shade.place=gpu", "spine cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"]));
+    same(&structure("plain"), &named(&["plain walk.place=gpu prim.place=gpu shade.place=gpu", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"]));
 }
 
 /// The exposed faces patched, rasterised on the GPU; and found afresh every frame (a knob the
@@ -71,7 +71,7 @@ fn top_surface_follows_edits_wherever_it_runs_and_patched_as_rebuilt() {
 /// a cell both set: the image is that of one list of all three, and not that of either alone.
 #[test]
 fn two_lists_of_edits_set_before_one_run_both_arrive() {
-    let near = structure("spine");
+    let near = structure("plain");
     // The edits waiting on an asynchronous edge for the storage to take them.
     let mut waiting = near.clone();
     edge_mut(&mut waiting, "world", "store.changes").timing = Timing::asynchronous();

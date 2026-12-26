@@ -121,13 +121,13 @@ fn without_the_feature_the_code_compiled_is_that_of_a_structure_binding_none() {
     assert!(sources(&over_the_block(true)).is_some_and(|s| reads(&s)), "asked, the textures are read");
 }
 
-/// The unshadowed shading of the spine takes no light's texture, and the lit one none where nothing
-/// binds them; nor does a medium of the lights' shafts then, behind a shading that does.
+/// The unshadowed shading of the plain program takes no light's texture, and the lit one none where
+/// nothing binds them; nor does a medium of the lights' shafts then, behind a shading that does.
 #[test]
 fn a_view_asking_light_textures_is_refused_where_they_are_not_served() {
     let mut medium = structure("spine-lit-medium");
     medium.edges.retain(|e| (e.to.node.as_str(), e.to.port.as_str()) != ("shafts", "light_textures"));
-    for (holding, mut g) in [("a shading of ambient light alone", structure("spine")), ("textures bound to nothing", unbound(structure("spine-lit"))), ("a medium taking none", medium)] {
+    for (holding, mut g) in [("a shading of ambient light alone", structure("plain")), ("textures bound to nothing", unbound(structure("spine-lit"))), ("a medium taking none", medium)] {
         set_field(&mut g, "view", "light_textures", Some(1.0));
         let Some(made) = compiled(&g, &mr_parts::library(), Options::default()) else { continue };
         let Err(errors) = made else { panic!("{holding}: a view asking light textures compiled") };

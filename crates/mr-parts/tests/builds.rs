@@ -29,7 +29,7 @@ use mr_core::{
 const SCREEN: [u32; 2] = [64, 48];
 /// The CPU structure whose fused build the cache is tested with, and one on the GPU.
 const CPU: &str = "spine";
-const GPU: &str = "spine cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu";
+const GPU: &str = "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu";
 /// The spine lit, for a knob its shaders hold.
 const LIT: &str = "spine-lit view.occlusion=1 cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu share.place=gpu openness.place=gpu shade.place=gpu";
 /// Set in a child process: what it is to do.

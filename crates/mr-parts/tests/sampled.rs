@@ -1290,9 +1290,9 @@ fn a_structure_drawn_asks_for_the_light_and_the_media_it_holds() {
     let mut refused = drawn;
     refused.edges.retain(|e| e.to != end("seen.stretch"));
     assert!(of(&refused).1.iter().all(|(f, _)| f == "lighting"));
-    // An ambient light is one of the world's lights, so the plain spine's shading reads them too.
-    assert_eq!(of(&bare("spine")).1, [lit]);
-    let mut dark = bare("spine");
+    // An ambient light is one of the world's lights, so the plain program's shading reads them too.
+    assert_eq!(of(&bare("plain")).1, [lit]);
+    let mut dark = bare("plain");
     dark.edges.retain(|e| e.to != end("shade.lights"));
     assert_eq!(of(&dark).1, []);
     // The sky's light read of a giver of cells alone, which gives none on demand.

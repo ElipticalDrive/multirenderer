@@ -6,8 +6,8 @@
 //! code never names the cursor's fields; results equal, descents fewer where the cursor is
 //! used, and without a cursor the reader's built code is the code of a reader that never knew
 //! cursors. With the library: a storage offering a cursor and one not (each storage's own cursor is
-//! the component checks') on the spine, its walk on the CPU and the GPU, equal to the spine as
-//! shipped, the cursor reported per edge and in the walk's shader or left out of both.
+//! the component checks') on the plain program, its walk on the CPU and the GPU, equal to the plain
+//! program as stated, the cursor reported per edge and in the walk's shader or left out of both.
 use mr_testing::{structure, recorded, stored_words, unopened};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -484,19 +484,19 @@ fn images(lib: &Library, g: &BuiltStructure) -> (mr_core::Program, Vec<Image>) {
 }
 
 /// A storage offering a cursor and one not ([`mr_testing::storages_with_and_without`]), the
-/// spine's walk on the CPU and on the GPU: images equal to those of the spine as shipped; the
-/// edge into the walk gives the storage's cursor or not; the walk's shader passes it to
-/// `material_at` and `empty_at` where given and holds none elsewhere.
+/// the plain program's walk on the CPU and on the GPU: images equal to those of the plain program
+/// as stated; the edge into the walk gives the storage's cursor or not; the walk's shader passes it
+/// to `material_at` and `empty_at` where given and holds none elsewhere.
 #[test]
 fn the_walk_resumes_the_storage_s_lookups_on_the_spine_where_it_offers_a_cursor() {
     let _keep = mr_core::Keep::new();
     let seen = Arc::new(Seen::default());
     let lib = library(&seen);
-    let spine = structure("spine");
+    let spine = structure("plain");
     let (_, shipped) = images(&lib, &spine);
     let storages = mr_testing::storages_with_and_without(&lib, &spine, "cursor", &[apis().0, apis().1]);
     let gpu = gpu_opens(&lib);
-    for (name, store) in ["spine", "spine walk.place=gpu prim.place=gpu shade.place=gpu"].into_iter().flat_map(|n| storages.map(|s| (n, s))) {
+    for (name, store) in ["plain", "plain walk.place=gpu prim.place=gpu shade.place=gpu"].into_iter().flat_map(|n| storages.map(|s| (n, s))) {
         let (on_gpu, cursor) = (name.contains("gpu"), store == storages[0]);
         if on_gpu && !gpu {
             continue;
@@ -522,16 +522,17 @@ fn the_walk_resumes_the_storage_s_lookups_on_the_spine_where_it_offers_a_cursor(
     }
 }
 
-/// The walk asks `empty` of cubes of the side the storage states (`empty_side`): the spine's
-/// storage with bricks of other sides than its default (its knob `brick`), on the CPU and on
-/// the GPU, gives images equal to those of the default's; the walk's shader asks the grid's own side.
+/// The walk asks `empty` of cubes of the side the storage states (`empty_side`): the plain
+/// program's storage with bricks of other sides than its default (its knob `brick`), on the CPU and
+/// on the GPU, gives images equal to those of the default's; the walk's shader asks the grid's own
+/// side.
 #[test]
 fn the_walk_asks_empty_of_cubes_of_the_side_the_storage_states() {
     let _keep = mr_core::Keep::new();
     let seen = Arc::new(Seen::default());
     let lib = library(&seen);
-    let (_, shipped) = images(&lib, &structure("spine"));
-    for name in ["spine", "spine walk.place=gpu prim.place=gpu shade.place=gpu"] {
+    let (_, shipped) = images(&lib, &structure("plain"));
+    for name in ["plain", "plain walk.place=gpu prim.place=gpu shade.place=gpu"] {
         for side in [1.0, 2.0, 8.0, 16.0] {
             let mut g = structure(name);
             let store_id = mr_testing::storage(&g).id.clone();

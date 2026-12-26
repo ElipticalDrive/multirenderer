@@ -63,7 +63,7 @@ fn twice(lib: &Library, name: &str, place: &Place, knobs: &[(String, f64)]) -> (
     let hits = c.outputs[0].carries[0];
     let view = c.inputs.iter().find(|i| i.name != hits).expect("the view").name;
     let ty = c.inputs.iter().find(|i| i.name == hits).unwrap().clone();
-    let mut g = structure("spine");
+    let mut g = structure("plain");
     let last = shown(&g).id.clone();
     let cast = g.edges.iter().find(|e| e.to.node == last && e.from.node == rays(&g).id).expect("the rays' hits read").from.clone();
     let size = g.edges.iter().find(|e| e.to.node == cast.node && e.to.port == view).expect("the rays' view").from.clone();

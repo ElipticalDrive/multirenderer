@@ -368,8 +368,8 @@ impl Hand {
     }
 }
 
-/// The source of the shipped program `name` in a file every test shares (written where it
-/// differs): a document edited as it is, no copy made first; its host is built once for all. A test that saves takes a file of its own ([`own_source`]).
+/// The source of the program `name` ([`program_text`]) in a file every test shares (written
+/// where it differs): a document edited as it is, no copy made first; its host is built once for all. A test that saves takes a file of its own ([`own_source`]).
 pub fn source(name: &str) -> String {
     shared(&format!("{name}-"), program_text(name))
 }
@@ -389,9 +389,9 @@ pub fn keyed(text: String) -> String {
     text.replace("Primary", "JitteredRays")
 }
 
-/// The text of the shipped program `name`'s source.
+/// The text of the source of program `name`, shipped or the tests' own ([`mr_testing::program`]).
 pub fn program_text(name: &str) -> &'static str {
-    mr_parts::program(name).unwrap_or_else(|| panic!("no program {name}")).text
+    mr_testing::program(name).text
 }
 
 /// [`source_of`], in a file of the test's own ([`own_dir`]): one it may save into.

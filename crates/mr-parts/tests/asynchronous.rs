@@ -76,9 +76,9 @@ const SCREEN: [u32; 2] = [80, 50];
 /// Values of the source each streaming run waits for.
 const VALUES: u64 = 5;
 const NAMES: [&str; 7] = [
-    "spine",
-    "spine walk.place=gpu prim.place=gpu shade.place=gpu",
-    "spine cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu",
+    "plain",
+    "plain walk.place=gpu prim.place=gpu shade.place=gpu",
+    "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu",
     "faces.rs",
     "faces raster.place=gpu shade.place=gpu",
     "heights",
@@ -178,9 +178,9 @@ fn stream(port: Port) -> Component {
     }
 }
 
-/// The library with the planted stream, of the type of spine's world input.
+/// The library with the planted stream, of the type of the plain program's world input.
 fn library() -> Library {
-    let g = mr_testing::structure("spine");
+    let g = mr_testing::structure("plain");
     let name = mr_testing::world(&g);
     let ty = g.inputs.iter().find(|i| i.name == name).unwrap().ty.clone();
     let port = mr_core::input::stored_type(&mr_parts::library(), &ty).unwrap();
@@ -435,9 +435,9 @@ fn slowed(make: mr_core::MakeComponent, slow: &Arc<Slow>) -> mr_core::MakeCompon
     })
 }
 
-/// spine with its world source wrapped and its edge made asynchronous.
+/// The plain program with its world source wrapped and its edge made asynchronous.
 fn wrapped_spine(slow: &Arc<Slow>) -> (BuiltStructure, Library) {
-    let mut g = structure("spine");
+    let mut g = structure("plain");
     let mut lib = library();
     let w = g.nodes.iter().position(|n| n.id == "world").unwrap();
     let make = lib
@@ -526,7 +526,7 @@ fn a_source_joined_to_the_outputs_is_produced_by_the_frame() {
     let slow = Arc::new(Slow::default());
     // The world, shown too, and read asynchronously: the frames of the edge marked late.
     // The image and the world arrive together: one part, the frame.
-    let mut g = structure("spine");
+    let mut g = structure("plain");
     let k = g.edges.iter().position(|e| e.from.node == "world").unwrap();
     g.outputs.push(("world".into(), g.edges[k].from.clone()));
     let (mut with, mut late) = (g.clone(), g);
@@ -832,7 +832,7 @@ fn an_inner_producer_crashing_fails_the_program_and_its_knob_reaches_it() {
 fn a_producer_reading_itself_runs() {
     let slow = Arc::new(Slow::default());
     let mut lib = library();
-    let (mut g, world, [to_relay, _]) = relayed(&structure("spine"), &mut lib, &slow);
+    let (mut g, world, [to_relay, _]) = relayed(&structure("plain"), &mut lib, &slow);
     // The relay reads what it gives, and the frame reads it too.
     g.edges[to_relay].from = g.edges[world].from.clone();
     for e in g.edges.iter_mut().filter(|e| e.from.node == "relay") {
@@ -863,7 +863,7 @@ fn runs_stop_at_with(p: &Program, runs: impl Fn() -> u64, want: impl Fn() -> u64
 /// The empty world's image and the plain structure's first `n` frames.
 fn plain_frames(n: usize) -> (Image, Vec<Image>) {
     let lib = library();
-    let g = structure("spine");
+    let g = structure("plain");
     let mut late = g.clone();
     let world = late.edges.iter().position(|e| e.from.node == "world").unwrap();
     late.edges[world].timing = Timing::Late;
@@ -1240,7 +1240,7 @@ fn a_change_asked_of_a_producer_whose_thread_dies_is_answered() {
 fn a_knob_an_edge_does_not_have_is_refused() {
     let lib = library();
     let set = |knob: &str, value: f64| {
-        let mut g = mr_testing::structure("spine");
+        let mut g = mr_testing::structure("plain");
         edge_mut(&mut g, "world", "store.changes").timing = Timing::Asynchronous { knobs: vec![(knob.into(), value)] };
         g
     };
@@ -1284,7 +1284,7 @@ fn a_knob_an_edge_does_not_have_is_refused() {
 fn an_input_node_streams_to_its_reader() {
     let lib = mr_parts::library();
     let parse = mr_testing::structure;
-    let mut plain = fed(&parse("spine"), &lib).unwrap().unwrap();
+    let mut plain = fed(&parse("plain"), &lib).unwrap().unwrap();
     let plain: Vec<Image> = (0..2 * VALUES).map(|_| fed_image(&mut plain)).collect();
     let g = parse("spine-async");
     let mut p = fed(&g, &lib).unwrap().unwrap_or_else(|e| panic!("{e:?}"));

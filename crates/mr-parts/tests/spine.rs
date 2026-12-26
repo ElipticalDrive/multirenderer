@@ -127,9 +127,9 @@ fn opens(g: &BuiltStructure, lib: &Library) -> bool {
     false
 }
 
-/// The spine, every node in a unit `gpu` of the device `gpu`.
+/// The plain program, every node in a unit `gpu` of the device `gpu`.
 fn all_on_the_gpu() -> BuiltStructure {
-    let mut g = structure("spine");
+    let mut g = structure("plain");
     mr_testing::on_gpu(&mut g, |_| true);
     g
 }
@@ -414,12 +414,12 @@ fn drawn_placements_over_two_engines_give_what_the_host_does() {
 /// frame what the host gives of the same edits. Skipped where `gpu` cannot be opened.
 #[test]
 fn state_edited_each_frame_reaches_its_reader_in_another_engine() {
-    if Program::compile(&structure("spine cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"), &mr_parts::library()).map(mr_testing::fed).is_err() {
+    if Program::compile(&structure("plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"), &mr_parts::library()).map(mr_testing::fed).is_err() {
         eprintln!("SKIPPED: `gpu` cannot be opened");
         return;
     }
     let (lib, from, again) = twice();
-    let mut g = structure("spine cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu");
+    let mut g = structure("plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu");
     let prim = Spine::of(&g).prim;
     for n in &mut g.nodes {
         n.api = Some(if n.id == prim { again } else { from }.into());
@@ -443,7 +443,7 @@ fn state_edited_each_frame_reaches_its_reader_in_another_engine() {
 #[test]
 fn a_node_chooses_its_api_and_is_refused_only_for_want_of_a_device() {
     let lib = mr_parts::library();
-    let spine = structure("spine");
+    let spine = structure("plain");
     let walk = Spine::of(&spine).walk;
     for (api, _) in lib.apis() {
         let mut g = spine.clone();
@@ -490,10 +490,10 @@ fn a_unit_on_one_device_drives_itself() {
 fn knobs_change_live() {
     let lib = mr_parts::library();
     let low = [("x", 30.0), ("y", 2.5), ("z", -6.0), ("ty", 6.0)];
-    let held = &frames_with(&views(&plain(&structure("spine")))[1], no_fusion())[1];
+    let held = &frames_with(&views(&plain(&structure("plain")))[1], no_fusion())[1];
     let all_gpu = all_on_the_gpu();
     for (what, g) in [
-        ("spine", structure("spine")),
+        ("plain", structure("plain")),
         ("all on the GPU", all_gpu),
     ] {
         let mut p = match Program::compile(&g, &lib).map(mr_testing::fed) {
@@ -541,15 +541,15 @@ fn fusion_off_and_on_agree() {
     // Its many programs find the devices open.
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
-    let s = Spine::of(&structure("spine"));
+    let s = Spine::of(&structure("plain"));
     let all_gpu = all_on_the_gpu();
     // Per structure: whether prim.hits fuses, and how many functions the fused form does not run
     // (on the CPU the camera's, the store's and the walk's open functions are compiled into the
     // rays too).
     let cases = [
-        ("spine", structure("spine"), true, 4),
-        ("spine, its rays with a knob", structure("spine prim=last_distance_rays"), true, 4),
-        ("spine walk.place=gpu prim.place=gpu shade.place=gpu", structure("spine walk.place=gpu prim.place=gpu shade.place=gpu"), true, 1),
+        ("plain", structure("plain"), true, 4),
+        ("plain, its rays with a knob", structure("plain prim=last_distance_rays"), true, 4),
+        ("plain walk.place=gpu prim.place=gpu shade.place=gpu", structure("plain walk.place=gpu prim.place=gpu shade.place=gpu"), true, 1),
         ("all on the GPU", all_gpu, true, 1),
     ];
     for (what, g, fuses, not_run) in cases {
@@ -679,7 +679,7 @@ fn fusion_off_and_on_agree() {
 fn the_structure_marks_fusion_per_edge() {
     use mr_core::EdgeHow;
     let lib = mr_parts::library();
-    let s = Spine::of(&structure("spine"));
+    let s = Spine::of(&structure("plain"));
     let marked = |name: &str, edge_to: &str, mark: bool| {
         let mut g = structure(name);
         g.edges
@@ -698,14 +698,14 @@ fn the_structure_marks_fusion_per_edge() {
             .clone()
     };
     // On the CPU the rule fuses (built together); `apart` keeps it stored.
-    let p = Program::compile(&structure("spine"), &lib).map(mr_testing::fed).unwrap();
+    let p = Program::compile(&structure("plain"), &lib).map(mr_testing::fed).unwrap();
     assert_eq!(how(&p, &s.hits_in), EdgeHow::Fused);
-    let p = Program::compile(&marked("spine", &s.hits_in, false), &lib).map(mr_testing::fed).unwrap();
+    let p = Program::compile(&marked("plain", &s.hits_in, false), &lib).map(mr_testing::fed).unwrap();
     assert_eq!(
         how(&p, &s.hits_in),
         EdgeHow::Stored("marked `apart`".into())
     );
-    let refused = Program::compile(&marked("spine", &s.camera_in, false), &lib).map(mr_testing::fed)
+    let refused = Program::compile(&marked("plain", &s.camera_in, false), &lib).map(mr_testing::fed)
         .err()
         .unwrap();
     assert!(
@@ -714,21 +714,21 @@ fn the_structure_marks_fusion_per_edge() {
     );
     // On the CPU an open function is compiled into its caller where the build can hold both;
     // with fusion off it is called through its value.
-    let p = Program::compile(&structure("spine"), &lib).map(mr_testing::fed).unwrap();
+    let p = Program::compile(&structure("plain"), &lib).map(mr_testing::fed).unwrap();
     assert_eq!(how(&p, &s.camera_in), EdgeHow::CompiledIn);
     let off = Options {
         fuse: false,
         ..Options::default()
     };
-    let p = Program::compile_with(&structure("spine"), &lib, off).map(mr_testing::fed).unwrap();
+    let p = Program::compile_with(&structure("plain"), &lib, off).map(mr_testing::fed).unwrap();
     assert_eq!(how(&p, &s.camera_in), EdgeHow::Called(Some("fusion is off".into())));
-    let p = Program::compile_with(&marked("spine", &s.hits_in, true), &lib, off).map(mr_testing::fed).unwrap();
+    let p = Program::compile_with(&marked("plain", &s.hits_in, true), &lib, off).map(mr_testing::fed).unwrap();
     assert_eq!(
         how(&p, &s.hits_in),
         EdgeHow::Stored("fusion is off".into())
     );
     // On the GPU the rule fuses; `apart` keeps it stored, `fuse` agrees.
-    let p = match Program::compile(&structure("spine walk.place=gpu prim.place=gpu shade.place=gpu"), &lib).map(mr_testing::fed) {
+    let p = match Program::compile(&structure("plain walk.place=gpu prim.place=gpu shade.place=gpu"), &lib).map(mr_testing::fed) {
         Ok(p) => p,
         Err(e) if unopened(&e) => {
             return eprintln!("SKIPPED: {e:?}");
@@ -739,9 +739,9 @@ fn the_structure_marks_fusion_per_edge() {
         (how(&p, &s.hits_in), how(&p, &s.camera_in)),
         (EdgeHow::Fused, EdgeHow::CompiledIn)
     );
-    let p = Program::compile(&marked("spine walk.place=gpu prim.place=gpu shade.place=gpu", &s.hits_in, true), &lib).map(mr_testing::fed).unwrap();
+    let p = Program::compile(&marked("plain walk.place=gpu prim.place=gpu shade.place=gpu", &s.hits_in, true), &lib).map(mr_testing::fed).unwrap();
     assert_eq!(how(&p, &s.hits_in), EdgeHow::Fused);
-    let p = Program::compile(&marked("spine walk.place=gpu prim.place=gpu shade.place=gpu", &s.hits_in, false), &lib).map(mr_testing::fed).unwrap();
+    let p = Program::compile(&marked("plain walk.place=gpu prim.place=gpu shade.place=gpu", &s.hits_in, false), &lib).map(mr_testing::fed).unwrap();
     assert_eq!(
         how(&p, &s.hits_in),
         EdgeHow::Stored("marked `apart`".into())
@@ -752,7 +752,7 @@ fn the_structure_marks_fusion_per_edge() {
         p.calls()
     );
     // Reader and writer on different back ends: `fuse` is refused with the rule's reason.
-    let mut split = marked("spine walk.place=gpu prim.place=gpu shade.place=gpu", &s.hits_in, true);
+    let mut split = marked("plain walk.place=gpu prim.place=gpu shade.place=gpu", &s.hits_in, true);
     split
         .nodes
         .iter_mut()

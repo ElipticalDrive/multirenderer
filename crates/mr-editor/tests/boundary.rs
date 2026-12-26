@@ -28,10 +28,11 @@ use mr_editor::{
 };
 use mr_parts::image::Image;
 
-/// The spine's rays and its edges, found by the structure's shape: the rays' id, the camera's edge
-/// into them (as `unbind` gives it), the rays' hits and the structure's output (the shading's).
+/// The plain program's rays and its edges, found by the structure's shape: the rays' id, the
+/// camera's edge into them (as `unbind` gives it), the rays' hits and the structure's output (the
+/// shading's).
 fn spine_ids() -> (String, String, String, String) {
-    let g = structure("spine");
+    let g = structure("plain");
     let prim = rays(&g);
     let wire = edge_between(&g, &unfed(&g).id, &prim.id);
     let hits = edge_between(&g, &prim.id, &shown(&g).id);
@@ -212,10 +213,10 @@ fn fields_are_driven_until_typed() {
     }
 }
 
-/// The spine with its lights from a second world input, `sky`: a structure of two inputs of type
-/// world.
+/// The plain program with its lights from a second world input, `sky`: a structure of two inputs of
+/// type world.
 fn two_worlds() -> BuiltStructure {
-    let mut g = structure("spine");
+    let mut g = structure("plain");
     let at = g.inputs.iter().position(|i| i.name == "world").unwrap();
     let mut sky = g.inputs[at].clone();
     sky.name = "sky".into();
@@ -224,9 +225,9 @@ fn two_worlds() -> BuiltStructure {
     g
 }
 
-/// The spine, its rays' hits an output `hits` too.
+/// The plain program, its rays' hits an output `hits` too.
 fn with_hits() -> BuiltStructure {
-    let mut g = structure("spine");
+    let mut g = structure("plain");
     show(&mut g, "hits", &spine_ids().2);
     g
 }
@@ -376,7 +377,7 @@ fn inputs_nothing_feeds_or_reads_say_so() {
 #[test]
 fn features_are_rows_of_outputs() {
     // Its own source: an output is added and saved into it.
-    let g = structure("spine");
+    let g = structure("plain");
     let mut e = unchosen_at(&common::own_source_of(&g), Launch::TestThread);
     make(&mut e, &world_lines(&g).iter().map(String::as_str).collect::<Vec<_>>());
     let lit = settled(&mut e, SIZE);
@@ -425,7 +426,7 @@ fn placed(e: &Editor, feature: &str) -> Row {
 #[test]
 fn a_world_using_what_the_program_lacks_is_refused_at_the_view_s_rows() {
     let mut e = Editor::launched(Launch::TestThread);
-    make(&mut e, &["open spine", "world glass_shell"]);
+    make(&mut e, &[&format!("open {}", common::source("plain")), "world glass_shell"]);
     let lacking = ["textures", "transparency"];
     let refused = |e: &Editor| !open(e).session.reasons().is_empty();
     until(&mut e, SIZE, "refused", refused);
@@ -785,7 +786,8 @@ fn alike(s: &Status) -> Status {
 #[test]
 fn a_storage_remade_by_a_knob_is_filled_again_from_the_world() {
     let g = structure("spine");
-    let store = mr_testing::storage(&g).clone();
+    let store = mr_testing::storage(&structure("plain")).clone();
+    assert!(g.nodes.iter().any(|n| (&n.id, &n.component) == (&store.id, &store.component)), "the shipped program's storage");
     let knobs = mr_parts::library().component(&store.component).expect("the storage's component").knobs;
     let mut cases = vec![];
     for k in &knobs {
@@ -813,7 +815,7 @@ fn a_storage_remade_by_a_knob_is_filled_again_from_the_world() {
     // The shipped program run in a worker process gives the same frame, and opened with
     // settings the frame of the structure they give, not the program's own.
     assert!(settled(&mut shipped_by("spine", IN_PROCESS), SIZE) == here, "in a process");
-    let set = "spine shade=sky_shade";
+    let set = "spine cam=orthographic_camera";
     let there = settled(&mut shipped_by(set, IN_PROCESS), SIZE);
     assert!(there == settled(&mut shipped_by(set, Launch::TestThread), SIZE), "{set} in a process");
     assert!(there != here, "{set} shows what the spine does");
@@ -1032,7 +1034,7 @@ fn until_seen(e: &mut Editor, what: &str, hits: bool, like: impl Fn(&[u32]) -> b
 #[test]
 fn what_stands_around_a_program_is_undone() {
     let (_, _, hits, _) = spine_ids();
-    let g = structure("spine");
+    let g = structure("plain");
     let to = g.edges.iter().find(|x| x.from.to_string() == hits).unwrap().to.to_string();
     for launch in [Launch::TestThread, IN_PROCESS] {
         let mut e = shipped_by("spine", launch);
@@ -1087,7 +1089,7 @@ fn what_stands_around_a_program_is_undone() {
 #[test]
 fn what_stands_around_a_program_is_undone_among_the_edits_of_its_source() {
     let (prim, _, hits, _) = spine_ids();
-    let to = structure("spine").edges.iter().find(|x| x.from.to_string() == hits).unwrap().to.to_string();
+    let to = structure("plain").edges.iter().find(|x| x.from.to_string() == hits).unwrap().to.to_string();
     let mut e = shipped_by("spine", IN_PROCESS);
     e.programs = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("undone-around");
     let _ = fs::remove_dir_all(&e.programs);

@@ -7,6 +7,7 @@ pub mod divided;
 pub mod drawn;
 pub mod exact;
 pub mod holders;
+pub mod plain;
 pub mod ports;
 pub mod recorded;
 pub mod scaled;
@@ -18,10 +19,19 @@ use mr_core::structure::{EdgeSpec, End, GateSpec, GroupSpec, INPUT_PORT, Input, 
 use mr_core::{Backend, Buf, Failure, BuiltStructure, InputValue, Invalid, Library, Options, Program, compile::StoredOutput};
 use mr_parts::{Fed, Feeder, image::Image};
 
-/// The shipped renderer (`mr_parts::programs`) `name`, also said as its program's file
-/// (`NAME.rs`): what code calls one whose bare name is a part's too, which only that part may say.
-fn program(name: &str) -> mr_parts::Written {
-    mr_parts::program(name.strip_suffix(".rs").unwrap_or(name)).unwrap_or_else(|| panic!("no shipped renderer is named {name}"))
+/// The programs the tests state for themselves, beside the shipped ones: [`plain`].
+fn own() -> [mr_parts::Written; 1] {
+    use mr_core::structure::Build;
+    [mr_parts::Written { name: "plain", text: include_str!("plain.rs"), program: |s| plain::Renderer.build(s) }]
+}
+
+/// The shipped renderer (`mr_parts::programs`) `name`, or the one of the tests' own of that name
+/// ([`own`]); also said as its program's file (`NAME.rs`): what code calls one whose bare name is
+/// a part's too, which only that part may say.
+pub fn program(name: &str) -> mr_parts::Written {
+    let name = name.strip_suffix(".rs").unwrap_or(name);
+    let own = own().into_iter().find(|p| p.name == name);
+    own.or_else(|| mr_parts::program(name)).unwrap_or_else(|| panic!("no renderer, shipped or the tests' own, is named {name}"))
 }
 
 /// The structures of the shipped renderers, by name, in its order.
@@ -231,8 +241,8 @@ pub fn edge_mut<'g>(g: &'g mut BuiltStructure, from: &str, to: &str) -> &'g mut 
     found.unwrap_or_else(|| panic!("no edge {from} -> {to}"))
 }
 
-/// The structure of the shipped renderer `name`; said `NAME SETTING...` (as the editor's `open`
-/// takes it), given those settings ([`Settings`]), its views asking for what the tests' world uses
+/// The structure of the renderer `name` ([`program`]); said `NAME SETTING...` (as the editor's
+/// `open` takes it), given those settings ([`Settings`]), its views asking for what the tests' world uses
 /// and it supports where they say nothing ([`asking`]).
 pub fn structure(name: &str) -> BuiltStructure {
     asking(&unasked(name), &world_uses()).0

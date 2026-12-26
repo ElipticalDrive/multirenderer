@@ -310,7 +310,7 @@ fn a_session_follows_its_program() {
 fn an_output_not_shown_keeps_its_last_value() {
     let drive = Drive { launch: Launch::TestThread, ..Drive::default() };
     let (prim, ..) = spine_ids();
-    let mut g = structure("spine prim=jittered_rays");
+    let mut g = structure("plain prim=jittered_rays");
     mr_testing::show(&mut g, "hits", &format!("{prim}.hits"));
     let mut s = Session::start("two", &g, &chosen(&g), &drive, Leaving::default());
     s.shown_at([64, 40]);
@@ -507,10 +507,10 @@ fn a_member_first_held_while_a_session_runs_is_fed() {
     }
 }
 
-/// The spine with its picture gone into a history `trail`, shown as `image`, the picture itself
-/// as `present`.
+/// The plain program with its picture gone into a history `trail`, shown as `image`, the picture
+/// itself as `present`.
 fn trailing_spine() -> BuiltStructure {
-    let mut g = structure("spine prim=jittered_rays");
+    let mut g = structure("plain prim=jittered_rays");
     let picture = g.outputs[0].1.clone();
     let mut trail = mr_testing::node_of("trail", "temporal_accumulate");
     trail.knobs.push(("weight".into(), 0.01));
@@ -860,16 +860,16 @@ fn a_type_has_one_colour_and_types_have_different_ones() {
     assert_eq!(colours.len(), types.len());
 }
 
-/// The spine's rays and camera and its edges between them, found by the program's shape: the rays'
-/// id and component, the camera's edge into them (as `unbind` and `pick-also` give it) and the
-/// rays' hits.
+/// The plain program's rays and camera and its edges between them, found by the program's shape:
+/// the rays' id and component, the camera's edge into them (as `unbind` and `pick-also` give it)
+/// and the rays' hits.
 /// [`common::shipped_lines`] as a script.
 fn world_lines(name: &str) -> String {
     common::shipped_lines(name).iter().map(|l| format!("{l}\n")).collect()
 }
 
 fn spine_ids() -> (String, String, String, String) {
-    let g = structure("spine");
+    let g = structure("plain");
     let prim = rays(&g);
     let wire = edge_between(&g, &unfed(&g).id, &prim.id);
     let hits = edge_between(&g, &prim.id, &shown(&g).id);
@@ -962,14 +962,14 @@ fn a_knob_typed_beside_its_line_is_set_live_and_a_refused_one_shown() {
 
 #[test]
 fn what_is_selected_is_renamed_and_removed() {
-    let mut app = App::new(&[source("spine")], None, Launch::TestThread);
+    let mut app = App::new(&[source("plain")], None, Launch::TestThread);
     let run = |app: &mut App, lines: &[String]| -> Vec<String> {
         lines.iter().for_each(|l| app.editor.push(Command::parse(l).unwrap()));
         app.editor.frame()
     };
     let lines = |lines: &[&str]| lines.iter().map(|l| l.to_string()).collect::<Vec<_>>();
     let (id, _, wire, _) = spine_ids();
-    let walk = mr_testing::walk(&structure("spine")).id.clone();
+    let walk = mr_testing::walk(&structure("plain")).id.clone();
     assert!(run(&mut app, &lines(&[&format!("pick node {id}"), &format!("pick-also edge {wire}"), &format!("pick-also node {walk}"), &format!("pick-also node {walk}")])).is_empty());
     let open = |app: &App| app.editor.shown().unwrap().selected.clone();
     assert_eq!(open(&app).len(), 2);
@@ -1564,7 +1564,7 @@ fn drafts_are_offered_after_an_improper_end_alone() {
     let dir = config("drafts");
     let file = dir.join("mine.rs");
     fs::create_dir_all(&dir).unwrap();
-    fs::write(&file, common::keyed(common::program_text("spine").into())).unwrap();
+    fs::write(&file, common::keyed(common::program_text("plain").into())).unwrap();
     let was = fs::read_to_string(&file).unwrap();
     let start = |paths: &[String]| {
         let mut app = App::kept(paths, None, dir.clone(), Launch::TestThread);

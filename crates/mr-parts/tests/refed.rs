@@ -34,7 +34,7 @@ fn frames(g: &BuiltStructure, change: impl FnOnce(&mut Program)) -> Result<[Vec<
 fn a_renderer_started_anew_is_given_the_world_held_now() {
     use mr_core::{Isolated, Renderer};
     let _keep = mr_core::Keep::new();
-    let g = structure("spine");
+    let g = structure("plain");
     if let Err(e) = Program::compile(&g, &mr_parts::library()) {
         assert!(unopened(&e), "{e:?}");
         eprintln!("SKIPPED: {e:?}");
@@ -139,7 +139,7 @@ fn twinned(g: &BuiltStructure) -> BuiltStructure {
 #[test]
 fn a_storage_remade_answers_as_the_one_beside_it() {
     let _keep = mr_core::Keep::new();
-    let (g, mut lib) = (structure("spine"), mr_parts::library());
+    let (g, mut lib) = (structure("plain"), mr_parts::library());
     let store = mr_testing::storage(&g);
     let component = lib.component(&store.component).expect("the storage's component");
     let knob = component.knobs.first().expect("a storage's knob");
@@ -196,7 +196,7 @@ impl mr_parts::Supplier for Window {
 #[test]
 fn a_storage_remade_is_given_what_the_programs_own_supplier_holds() {
     let _keep = mr_core::Keep::new();
-    let (g, mut lib) = (structure("spine"), mr_parts::library());
+    let (g, mut lib) = (structure("plain"), mr_parts::library());
     let store = mr_testing::storage(&g);
     let component = lib.component(&store.component).expect("the storage's component");
     let knob = component.knobs.first().expect("a storage's knob");

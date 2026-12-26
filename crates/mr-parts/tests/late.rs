@@ -24,9 +24,9 @@ use mr_testing::built;
 const SCREEN: [u32; 2] = [80, 50];
 const FRAMES: usize = 4;
 const NAMES: [&str; 5] = [
-    "spine",
-    "spine walk.place=gpu prim.place=gpu shade.place=gpu",
-    "spine cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu",
+    "plain",
+    "plain walk.place=gpu prim.place=gpu shade.place=gpu",
+    "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu",
     "faces.rs",
     "faces raster.place=gpu shade.place=gpu",
 ];
@@ -241,14 +241,14 @@ fn late_edges_from_one_output_each_carry_its_value() {
     }
 }
 
-/// A value carried late into a writer compiled into its reader (the spine with a planted
+/// A value carried late into a writer compiled into its reader (the plain program with a planted
 /// effect, halving each colour, shown and a second behind it, reading it fused): frame by frame, as the size changes (to no pixels and
 /// back), what the structure shows unfused, on the CPU and on the GPU (skipped where `gpu` cannot
 /// be opened); the first frame and each first one of another size show the empty value.
 #[test]
 fn a_late_value_read_by_a_writer_compiled_into_its_reader() {
     let lib = mr_parts::planted::bare::library();
-    let one = mr_testing::behind_the_output(&lib, &structure("spine"), mr_parts::planted::bare::HALVED);
+    let one = mr_testing::behind_the_output(&lib, &structure("plain"), mr_parts::planted::bare::HALVED);
     let (post_id, component) = (mr_testing::shown(&one).id.as_str(), mr_testing::shown(&one).component.as_str());
     let out = one.outputs[0].1.to_string();
     // The edges into the shown node, again into the second; the one from a node, from the first.
@@ -627,7 +627,7 @@ type Frame = Vec<(String, Vec<u32>)>;
 #[test]
 fn values_with_no_grid_extent_are_carried_across_a_change_of_size() {
     let _keep = mr_core::Keep::new();
-    for name in ["spine", "spine walk.place=gpu prim.place=gpu shade.place=gpu"] {
+    for name in ["plain", "plain walk.place=gpu prim.place=gpu shade.place=gpu"] {
         let g = structure(name);
         let sized = mr_parts::inputs_of(&g);
         let size = g.inputs.iter().find(|i| mr_parts::dimensioned(&sized).iter().any(|(n, _)| *n == i.name)).expect("an input holding the size");

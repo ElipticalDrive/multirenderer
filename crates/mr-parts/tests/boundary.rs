@@ -287,7 +287,7 @@ fn an_input_set_in_a_worker_equals_one_set_on_a_thread() {
 #[test]
 fn two_cameras_of_two_sizes_feed_two_outputs() {
     let lib = mr_parts::library();
-    let spine = structure("spine");
+    let spine = structure("plain");
     let two = built(|s| {
         let view = |name: &str, w: i32, h: i32| {
             s.input("camera data").named(name).field("w", w).field("h", h).field("lighting", 1)
@@ -360,7 +360,7 @@ fn kept(name: &str) -> (u32, u32, Vec<[u8; 3]>) {
 /// (`tests/fixtures/world/`); the edits change the image.
 #[test]
 fn a_world_given_through_the_input_equals_the_node_it_replaced() {
-    let mut p = mr_testing::fed(Program::compile(&structure("spine"), &mr_parts::library()).unwrap());
+    let mut p = mr_testing::fed(Program::compile(&structure("plain"), &mr_parts::library()).unwrap());
     p.feeder.set("world", "edits", 24.0).unwrap();
     let mut images = vec![];
     for k in 0..4 {

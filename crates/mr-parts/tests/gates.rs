@@ -1,30 +1,30 @@
-//! Gates on edges. Every edge of the spine (on the CPU and all on the GPU) and faces gated in
-//! turn with no latency gives the plain structure's frames (marked late too: the late structure's
-//! frames), or is refused as a type mismatch, saying why. On the first edge of spine that takes a
-//! gate (found by trying, none named): latency L makes every frame take at least L with the same
-//! frames, two gates add up, bandwidth B makes every frame take at least the bytes the relay
-//! passed over B (the relay's sockets are real: it passes bytes every frame). The world's
-//! asynchronous edge of spine-async gated: the first frame runs before any value arrives,
-//! which takes at least the latency, and each frame shows the plain structure's world after some
-//! number of its values, never fewer than before and never more than arrived, each value set
-//! once the one before is shown. With the option to make gated edges asynchronous, every in-frame
-//! edge gated is either made so (and streams) or reported with why not, the world's edge made
-//! so. The iterated edge of discover on the CPU and on the GPU gated: it stays
+//! Gates on edges. Every edge of the plain program (on the CPU and all on the GPU) and faces gated
+//! in turn with no latency gives the plain structure's frames (marked late too: the late
+//! structure's frames), or is refused as a type mismatch, saying why. On the first edge of the
+//! plain program that takes a gate (found by trying, none named): latency L makes every frame take
+//! at least L with the same frames, two gates add up, bandwidth B makes every frame take at least
+//! the bytes the relay passed over B (the relay's sockets are real: it passes bytes every frame).
+//! The world's asynchronous edge of spine-async gated: the first frame runs before any value
+//! arrives, which takes at least the latency, and each frame shows the plain structure's world
+//! after some number of its values, never fewer than before and never more than arrived, each value
+//! set once the one before is shown. With the option to make gated edges asynchronous, every
+//! in-frame edge gated is either made so (and streams) or reported with why not, the world's edge
+//! made so. The iterated edge of discover on the CPU and on the GPU gated: it stays
 //! iterated, frames equal the ungated ones (on the CPU the rounds' joined items too), and each
 //! frame takes at least each gate's latency once per round, a round's values crossing it, the
 //! empty one ending the rounds among them. A structure states gates and their knobs; a knob a gate lacks is refused.
-//! Loss: the edge out of spine's node `prim` led through a planted pass-through whose
+//! Loss: the edge out of the plain program's node `prim` led through a planted pass-through whose
 //! output is shown in its stored form: at loss 0 the plain frames; at loss 1 without resending
 //! the reader gets zeros of the value's length and the frame runs; at loss 0.5 with a seed the
 //! same holes every run, each piece's words either the plain run's or zeros, some of each;
 //! resending, the plain frames, later (at least three latencies a frame: pieces, notice, pieces
-//! again), the relays counting drops. Every edge of spine gated at loss 0.3, in its frame
-//! and late, the world's asynchronous edge of spine-async too, runs or fails contained;
+//! again), the relays counting drops. Every edge of the plain program gated at loss 0.3, in its
+//! frame and late, the world's asynchronous edge of spine-async too, runs or fails contained;
 //! the iterated edge of discover resending gives its plain frames. Every edge carrying
-//! open functions of spine (on the CPU, its walk on the GPU, all on the GPU) and spine-mesh
-//! gated (latency 0 and 5 ms): the state they run over crosses (the relay passes bytes), with
-//! the stored value they read where they read one (the triangles of spine-mesh), and the frames are
-//! the plain ones; late, the
+//! open functions of the plain program (on the CPU, its walk on the GPU, all on the GPU) and
+//! spine-mesh gated (latency 0 and 5 ms): the state they run over crosses (the relay passes bytes),
+//! with the stored value they read where they read one (the triangles of spine-mesh), and the
+//! frames are the plain ones; late, the
 //! late structure's (or the same mismatch); at loss 1 the frame runs or fails contained. A problem
 //! of a gated edge names the edge, quoting names as given. Values set on an input led through a
 //! gate to a planted node taking an asynchronous edge each arrive once, in order, however many
@@ -132,7 +132,7 @@ fn every_edge_gated_without_latency_gives_the_plain_frames() {
     // Its many programs find the devices open.
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
-    for name in ["spine", "spine cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", "faces.rs"] {
+    for name in ["plain", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", "faces.rs"] {
         let g = structure(name);
         let Some(plain) = compile(&g, &lib) else {
             eprintln!("SKIPPED: {name}");
@@ -174,10 +174,10 @@ fn every_edge_gated_without_latency_gives_the_plain_frames() {
     }
 }
 
-/// spine and the first of its edges that takes a gate.
+/// The plain program and the first of its edges that takes a gate.
 fn spine() -> (BuiltStructure, usize, Vec<Vec<Image>>) {
     let lib = mr_parts::library();
-    let g = structure("spine");
+    let g = structure("plain");
     let want = frames(&mut compile(&g, &lib).unwrap().unwrap());
     let k = (0..g.edges.len())
         .find(|&k| compile(&gated(&g, k, vec![gate(&[])]), &lib).unwrap().is_ok())
@@ -307,7 +307,7 @@ fn a_gated_asynchronous_edge_never_holds_the_frame() {
 #[test]
 fn the_option_makes_gated_edges_asynchronous_where_their_input_takes_it() {
     let lib = mr_parts::library();
-    let g = structure("spine");
+    let g = structure("plain");
     let forcing = Options {
         gates_async: true,
         ..options()
@@ -530,12 +530,12 @@ fn pass(ty: Port) -> Component {
     }
 }
 
-/// spine with the edge out of `prim` led through a planted pass-through (`pass`), its
+/// The plain program with the edge out of `prim` led through a planted pass-through (`pass`), its
 /// first part gated by `gates` and the pass-through's output shown as `crossed`; the library
 /// with the pass-through.
 fn through_pass(gates: Vec<GateSpec>) -> (BuiltStructure, Library) {
     let mut lib = mr_parts::library();
-    let mut g = structure("spine");
+    let mut g = structure("plain");
     let k = g.edges.iter().position(|e| e.from.node == "prim").expect("an edge out of prim");
     let from = g.edges[k].from.clone();
     let spec = g.nodes.iter().find(|n| n.id == from.node).unwrap();
@@ -643,7 +643,7 @@ fn a_lossy_gate_leaves_zeros_where_pieces_were_lost() {
 fn every_edge_at_loss_runs_or_fails_contained() {
     let lib = mr_parts::library();
     let lossy = || vec![gate(&[("loss", 0.3), ("seed", 3.0), ("piece", 64.0)])];
-    let g = structure("spine");
+    let g = structure("plain");
     let (mut ran, mut failed) = (0, vec![]);
     for k in 0..g.edges.len() {
         for late in [false, true] {
@@ -671,7 +671,7 @@ fn every_edge_at_loss_runs_or_fails_contained() {
             }
         }
     }
-    println!("spine at loss 0.3: {ran} frames ran; failed contained: {failed:?}");
+    println!("plain at loss 0.3: {ran} frames ran; failed contained: {failed:?}");
     assert!(ran > 0);
     // The world's asynchronous edge: frames run while values arrive with holes.
     let g = structure("spine-async");
@@ -708,7 +708,7 @@ fn every_open_edge_gated_carries_the_state_its_functions_run_over() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     let mut crossed = 0;
-    for name in ["spine", "spine walk.place=gpu prim.place=gpu shade.place=gpu", "spine cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", "spine-mesh"] {
+    for name in ["plain", "plain walk.place=gpu prim.place=gpu shade.place=gpu", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", "spine-mesh"] {
         let g = structure(name);
         let Some(plain) = compile(&g, &lib) else {
             eprintln!("SKIPPED: {name}");
@@ -784,7 +784,7 @@ fn open_functions_crossing_a_gate_call_late_ones_as_ungated() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     let mut crossed = 0;
-    for name in ["spine", "spine walk.place=gpu prim.place=gpu shade.place=gpu", "spine cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", "spine-mesh"] {
+    for name in ["plain", "plain walk.place=gpu prim.place=gpu shade.place=gpu", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", "spine-mesh"] {
         let g = structure(name);
         if compile(&g, &lib).is_none() {
             eprintln!("SKIPPED: {name}");

@@ -309,7 +309,7 @@ fn every_node_of_a_shipped_program_was_made_in_its_file() {
 /// The shipped program `name`'s structure given the settings `words`.
 fn given(name: &str, words: &[&str]) -> Result<BuiltStructure, String> {
     let settings = Settings::parse(words.iter().copied())?;
-    mr_parts::program(name).unwrap().built_with(&settings)
+    mr_testing::program(name).built_with(&settings)
 }
 
 #[test]
@@ -334,20 +334,20 @@ fn the_spine_placed_on_the_gpu_by_settings_is_the_spine_with_those_nodes_in_a_gp
 
 #[test]
 fn a_setting_chooses_a_component_of_the_node_s_type_a_knob_and_a_field() {
-    let g = given("spine", &["shade=sky_shade", "walk=brute_walk", "view.w=64", "view.w=32"]).unwrap();
+    let g = given("plain", &["shade=sky_shade", "walk=brute_walk", "view.w=64", "view.w=32"]).unwrap();
     let node = |id: &str| g.nodes.iter().find(|n| n.id == id).unwrap().component.clone();
     assert_eq!((node("shade"), node("walk")), ("sky_shade".to_string(), "brute_walk".to_string()));
     assert!(g.inputs[0].fields.contains(&("w".to_string(), 32.0)), "{:?}", g.inputs[0].fields);
     // The structure is the same: what each node runs is all that changed.
-    let spine = mr_testing::unasked("spine");
+    let spine = mr_testing::unasked("plain");
     assert_eq!((g.edges.len(), g.nodes.len()), (spine.edges.len(), spine.nodes.len()));
     // An output's connection is no setting.
-    assert_eq!(given("spine", &["image=none"]).unwrap(), spine);
+    assert_eq!(given("plain", &["image=none"]).unwrap(), spine);
 }
 
 #[test]
 fn a_setting_naming_nothing_there_is_refused_by_name_with_what_there_is() {
-    let refused = |words: &[&str]| given("spine", words).unwrap_err();
+    let refused = |words: &[&str]| given("plain", words).unwrap_err();
     let cases = [
         (&["shadd=face_shade"][..], "no node or input node `shadd` (there are: cam, store, walk, prim, shade, view, world)"),
         (&["shade=no_such_shade"], "no component `no_such_shade` (there are: "),
@@ -380,7 +380,7 @@ fn a_knob_named_place_cannot_be_set_by_name() {
 /// stays as the component and the place change, and a component with none has it refused.
 #[test]
 fn a_time_limit_is_the_node_s_whatever_it_runs_and_wherever() {
-    let node = |words: &[&str], id: &str| given("spine", words).unwrap().nodes.into_iter().find(|n| n.id == id).unwrap();
+    let node = |words: &[&str], id: &str| given("plain", words).unwrap().nodes.into_iter().find(|n| n.id == id).unwrap();
     let said = ("time_limit".to_string(), 50.0);
     for words in [
         &["shade.time_limit=50"][..],
@@ -396,8 +396,8 @@ fn a_time_limit_is_the_node_s_whatever_it_runs_and_wherever() {
     let e = Settings::parse(["n.time_limit=50"]).unwrap().apply(&mut a.structure, &a.library, &[]).unwrap_err();
     assert!(e.contains("`some_native` has no knob `time_limit`"), "{e}");
     // A node whose functions are only called by others makes no call of its own.
-    assert!(given("spine", &["walk.time_limit=50"]).unwrap_err().contains("has no knob `time_limit`"));
-    let mut wrong = given("spine", &[]).unwrap();
+    assert!(given("plain", &["walk.time_limit=50"]).unwrap_err().contains("has no knob `time_limit`"));
+    let mut wrong = given("plain", &[]).unwrap();
     for value in [-1.0, f64::NAN, f64::INFINITY] {
         wrong.nodes.iter_mut().find(|n| n.id == "shade").unwrap().knobs = vec![("time_limit".into(), value)];
         let e = mr_core::Program::compile(&wrong, &mr_parts::library()).map(|_| ()).unwrap_err();

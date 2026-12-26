@@ -40,8 +40,8 @@ fn a_compile_makes_each_named_component_once() {
 /// many declarations as none.
 #[test]
 fn a_program_compiled_anew_makes_no_declaration_again() {
-    let g = structure("spine");
-    assert!(!g.inputs.is_empty(), "spine has input nodes");
+    let g = structure("plain");
+    assert!(!g.inputs.is_empty(), "plain has input nodes");
     let calls = Arc::new(AtomicUsize::new(0));
     let mut lib = mr_parts::library();
     for (_, make) in lib.components_mut() {

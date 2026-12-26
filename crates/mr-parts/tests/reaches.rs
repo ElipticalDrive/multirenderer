@@ -302,7 +302,7 @@ fn a_wall_is_seen_as_far_as_the_view_reaches_by_every_way_of_hits() {
     let mut ways: Vec<String> = ["reference", "faces", "blocks", "heights", "cells-hardware", "columns", "columns-filled-gpu", "discover"].map(String::from).to_vec();
     ways.extend(["half_rays", "checkerboard_rays", "jittered_rays", "last_distance_rays"].map(|c| format!("spine prim={c}")));
     ways.extend(["face_rays", "face_bvh", "face_grid", "tile_binned_faces", "hardware_face_raster raster.place=gpu", "face_raster raster.place=gpu"].map(|c| format!("faces raster={c}")));
-    ways.push("spine cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu".into());
+    ways.push("plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu".into());
     ways.extend(["corner_discover", "quarter_rays"].map(|c| format!("discover disc={c}")));
     let mut all: Vec<_> = ways.iter().map(|way| (way.clone(), structure(way))).collect();
     let (points, blocks) = (&[("point_list", "points")][..], &[("box_list", "blocks")][..]);
@@ -340,9 +340,9 @@ fn a_change_of_a_reach_leaves_stale_the_nodes_reading_it_alone() {
     assert_eq!(stale("spine-lit-medium view.media=1", "light_reach"), ["share"]);
     assert_eq!(stale("spine-lit-medium view.media=1", "media_reach"), ["seen"]);
     for knob in ["light_reach", "media_reach"] {
-        assert!(stale("spine", knob).is_empty(), "{knob}");
+        assert!(stale("plain", knob).is_empty(), "{knob}");
     }
-    for (name, reading) in [("spine", &["prim"][..]), ("spine-lit-medium view.media=1", &["prim"]), ("faces", &["raster"]), ("spine-transparency", &["rays"]), ("spine-transparency view.transparency=1", &["rays", "shade"])] {
+    for (name, reading) in [("plain", &["prim"][..]), ("spine-lit-medium view.media=1", &["prim"]), ("faces", &["raster"]), ("spine-transparency", &["rays"]), ("spine-transparency view.transparency=1", &["rays", "shade"])] {
         assert_eq!(stale(name, "view_reach"), reading, "{name}");
     }
 }

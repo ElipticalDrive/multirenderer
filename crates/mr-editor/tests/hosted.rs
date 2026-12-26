@@ -849,7 +849,7 @@ fn beside_each_line_stands_what_it_makes() {
         let more = "        for name in [\"one\", \"two\"] {\n            s.add(PinholeCamera).named(name).read(\"view\", view);\n        }\n        extra::extra(s, view);\n";
         common::keyed(text.replacen("        s.output(", &format!("{more}        s.output("), 1))
     };
-    let mut h = Hand::changed("spine", change, "collapse left on\ncollapse right on\ncollapse bottom on");
+    let mut h = Hand::changed("plain", change, "collapse left on\ncollapse right on\ncollapse bottom on");
     h.size = egui::vec2(2000.0, 900.0);
     h.settle();
     let text = h.app.editor.shown().unwrap().doc.code().unwrap().text.clone();
@@ -984,7 +984,7 @@ fn darkened(count: usize, more: &str) -> impl Fn(String) -> String {
 /// A program of [`darkened`] in a file of the test's own, in a window wide enough, and the line of
 /// its call.
 fn looped(count: usize, more: &str) -> (Hand, u32) {
-    let mut h = Hand::own_changed("spine", darkened(count, more), "collapse left on\ncollapse right on\ncollapse bottom on");
+    let mut h = Hand::own_changed("plain", darkened(count, more), "collapse left on\ncollapse right on\ncollapse bottom on");
     h.size = egui::vec2(2000.0, 900.0);
     h.settle();
     let made = line(&h.app.editor.shown().unwrap().doc.text(), "s.add(Vignette)");
@@ -1167,7 +1167,7 @@ fn cells(h: &Hand) -> Vec<String> {
 fn a_count_that_is_a_knob_of_the_program_is_set_at_its_group() {
     let knob = "mr_core::KnobDecl { name: \"layers\", default: Some(3.0), doc: \"how many\", range: Some((1.0, 8.0)), step: 1.0, ..mr_core::KnobDecl::NONE }";
     let change = darkened(3, "dark.view(view);");
-    let mut h = Hand::own_changed("spine", |text| change(text).replace("        for k in 0..3 {", &format!("        let layers = {knob};\n        for k in s.times(layers) {{")), "collapse left on\ncollapse right on\ncollapse bottom on");
+    let mut h = Hand::own_changed("plain", |text| change(text).replace("        for k in 0..3 {", &format!("        let layers = {knob};\n        for k in s.times(layers) {{")), "collapse left on\ncollapse right on\ncollapse bottom on");
     h.size = egui::vec2(2000.0, 900.0);
     h.settle();
     let text = h.app.editor.shown().unwrap().doc.text();

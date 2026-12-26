@@ -243,8 +243,8 @@ fn observed<'a>(e: &'a Editor, name: &str) -> Vec<&'a Output> {
 #[test]
 fn every_edge_of_the_spine_is_seen() {
     let mut e = Editor::launched(Launch::TestThread);
-    assert!(make(&mut e, &format!("open {}", common::source("spine"))).is_empty());
-    for l in shipped_lines("spine") {
+    assert!(make(&mut e, &format!("open {}", common::source("plain"))).is_empty());
+    for l in shipped_lines("plain") {
         assert!(make(&mut e, &l).is_empty(), "{l}");
     }
     make(&mut e, "hold on");

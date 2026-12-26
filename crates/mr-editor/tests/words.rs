@@ -26,9 +26,9 @@ fn no_mark_is_unstated() {
 /// it, what that word means.
 #[test]
 fn a_compiled_edge_is_explained_with_its_words_meaning() {
-    let name = "spine";
+    let name = "plain";
     let mut e = Editor::launched(Launch::TestThread);
-    let lines = std::iter::once(format!("open {name}"));
+    let lines = std::iter::once(format!("open {}", crate::common::source(name)));
     for l in lines.chain(crate::common::shipped_lines(name)) {
         e.push(Command::parse(&l).unwrap());
         assert_eq!(e.settle(), Vec::<String>::new(), "{l}");

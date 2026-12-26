@@ -49,7 +49,7 @@ fn cpu_loop_makes_the_spines_pixels() {
             TMAX,
             &mut colours,
         );
-        let share = matching(&image(&colours), &structure_image("spine", size, screen));
+        let share = matching(&image(&colours), &structure_image("plain", size, screen));
         assert_eq!(share, 1.0, "size {size}: {:.3} % equal", 100.0 * share);
     }
 }
@@ -63,7 +63,7 @@ fn shader_makes_the_spines_pixels() {
         };
         let mut colours = vec![];
         spine.frame(&mut colours);
-        let share = matching(&image(&colours), &structure_image("spine cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", size, screen));
+        let share = matching(&image(&colours), &structure_image("plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", size, screen));
         assert_eq!(share, 1.0, "size {size}: {:.3} % equal", 100.0 * share);
     }
 }

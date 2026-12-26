@@ -552,7 +552,7 @@ fn the_nodes_of_a_chain_keep_their_names() {
 #[test]
 fn a_view_given_whole_stays_given_as_an_effect_reads_more_of_it() {
     let lib = mr_parts::library();
-    let g = structure("spine");
+    let g = structure("plain");
     let made = behind(&g, &lib, &[Effect::new(numbered_effect(&g), &[])]);
     let shown = &g.outputs[0].0;
     let options = Options { builds: mr_core::Builds::Wait, ..unbuilt() };
@@ -642,7 +642,7 @@ fn at_the_views_size_no_step_is_added() {
 #[test]
 fn effects_work_on_the_picture_as_made() {
     use mr_parts::planted::bare as planted;
-    let plain = structure("spine");
+    let plain = structure("plain");
     let shown = &plain.outputs[0].0;
     let (mut lib, g) = scaled(&plain, 0.5);
     lib.components_mut().push((planted::HALVED, mr_core::component_maker(planted::half)));

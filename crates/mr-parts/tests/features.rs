@@ -308,7 +308,7 @@ fn show_lists_each_outputs_features() {
 #[test]
 fn each_output_says_its_own_features() {
     let lib = mr_parts::library();
-    let mut g = mr_testing::structure("spine");
+    let mut g = mr_testing::structure("plain");
     mr_testing::set_field(&mut g, "view", "lighting", Some(0.0));
     mr_testing::show(&mut g, "hits", "prim.hits");
     let p = compiled(&g, &lib).unwrap();

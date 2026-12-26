@@ -64,7 +64,7 @@ fn said(e: &Editor, kind: Kind) -> Vec<String> {
 
 #[test]
 fn the_status_lists_what_the_program_reports() {
-    for name in ["spine", "spine-async"] {
+    for name in ["plain", "spine-async"] {
         let mut e = editor(name, &[]);
         until_shown(&mut e, SIZE, "frames", |e| e.compiled() && open(e).session.status().is_some() && open(e).session.over(Duration::from_secs(1)).is_some());
         let (g, status) = (open(&e).doc.graph().clone(), open(&e).session.status().unwrap().clone());
@@ -463,9 +463,9 @@ fn no_glyph_of_a_mark_is_written_where_the_marks_are_drawn() {
     }
 }
 
-/// The command observing the spine's hits under the name `hits`.
+/// The command observing the plain program's hits under the name `hits`.
 fn observing() -> String {
-    let g = mr_testing::structure("spine");
+    let g = mr_testing::structure("plain");
     let edge = mr_testing::edge_between(&g, &mr_testing::rays(&g).id, &mr_testing::shown(&g).id);
     format!("observe {} {} hits", edge.from, edge.to)
 }
@@ -481,7 +481,7 @@ fn tiles(h: &Hand, value: &str) -> Vec<egui::Rect> {
 /// pane is drawn first; the program closed, the pane is gone.
 #[test]
 fn a_value_is_taken_out_of_the_view_into_a_pane_of_its_own() {
-    let mut h = Hand::new("spine", "wait compiled");
+    let mut h = Hand::new("plain", "wait compiled");
     h.run(&observing());
     h.settle();
     let place = |h: &Hand| h.app.editor.docks.taken().first().map(|p| h.app.editor.docks.place(*p));
@@ -566,7 +566,7 @@ fn a_value_taken_out_is_where_it_was_after_a_restart() {
     let dir = std::env::temp_dir().join(format!("mr-editor-taken-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     let ctx = egui::Context::default();
-    let mut app = App::kept(&["spine".to_string()], None, dir.clone(), Launch::TestThread);
+    let mut app = App::kept(&[common::source("plain")], None, dir.clone(), Launch::TestThread);
     for l in ["pause", &observing(), "view-pane hits left", "tab keys left 0", "collapse left on", "view-pane image window"] {
         app.editor.push(Command::parse(l).unwrap());
     }

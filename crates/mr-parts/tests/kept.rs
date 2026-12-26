@@ -105,7 +105,7 @@ fn kept(ran: &[String]) -> bool {
 fn a_structure_is_kept_while_nothing_changes_and_patched_by_what_changed() {
     let _keep = mr_core::Keep::new();
     let mut shown = 0;
-    for structure in ["spine", "spine store=brick_map", "spine walk.place=gpu prim.place=gpu shade.place=gpu", "spine cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
+    for structure in ["spine", "spine store=brick_map", "spine walk.place=gpu prim.place=gpu shade.place=gpu", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
         let mut world = first_world(structure);
         let Some(mut run) = Run::new(structure) else { continue };
         let calls = run.p.calls();
@@ -163,7 +163,7 @@ fn steady_and_edit(structure: &str, options: Options, skips: bool) -> Option<Fra
 fn the_feature_off_and_writing_whole_give_the_same_images_and_counts_its_difference() {
     let _keep = mr_core::Keep::new();
     let (mut shown, mut more) = (0, 0);
-    for structure in ["spine", "spine walk.place=gpu prim.place=gpu shade.place=gpu", "spine cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
+    for structure in ["spine", "spine walk.place=gpu prim.place=gpu shade.place=gpu", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
         let Some(on) = steady_and_edit(structure, Options::default(), true) else { continue };
         let whole = Options { write_changed: false, ..Options::default() };
         let (Some(all), Some(whole)) = (steady_and_edit(structure, Options::default(), false), steady_and_edit(structure, whole, true)) else { continue };
@@ -194,7 +194,7 @@ fn the_feature_off_and_writing_whole_give_the_same_images_and_counts_its_differe
 fn the_feature_switched_while_running_changes_no_frame() {
     let _keep = mr_core::Keep::new();
     let mut shown = 0;
-    for structure in ["spine", "spine cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
+    for structure in ["spine", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"] {
         let world = first_world(structure);
         let (Some(mut still), Some(mut switched)) = (Run::new(structure), Run::new(structure)) else { continue };
         let g = mr_testing::structure(structure);

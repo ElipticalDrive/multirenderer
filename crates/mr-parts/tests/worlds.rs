@@ -195,7 +195,7 @@ fn asked(g: &BuiltStructure, world: &str) -> mr_parts::Asked {
 /// what was left out is named. What the view says is never changed.
 #[test]
 fn what_a_world_uses_is_asked_for_until_the_view_says_no() {
-    let g = mr_testing::unasked(PROGRAM);
+    let g = mr_testing::unasked("plain");
     let view = mr_testing::input_of(&g, "camera data").to_string();
     let mut lacking = std::collections::BTreeSet::new();
     for (world, w) in mr_parts::worlds() {
@@ -246,7 +246,7 @@ fn pictures_made_of_the_colours_use_no_textures() {
 /// yet: it is what says that the view is to ask.
 #[test]
 fn a_world_read_for_a_feature_alone_is_asked() {
-    let mut g = mr_testing::unasked(PROGRAM);
+    let mut g = mr_testing::unasked("plain");
     let (view, world) = (mr_testing::input_of(&g, "camera data").to_string(), mr_testing::world(&g).to_string());
     // The sky's light from a world input of its own.
     let mut light = g.inputs.iter().find(|i| i.name == world).unwrap().clone();

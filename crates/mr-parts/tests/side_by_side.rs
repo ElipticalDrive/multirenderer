@@ -20,7 +20,7 @@ const SCREEN: [u32; 2] = [64, 48];
 /// The spine shaded through a medium: primary rays (`prim`) and shading, two nodes with knobs.
 const MEDIUM: &str = "spine-lit-medium";
 const FRAMES: usize = 3;
-const NAMES: [&str; 4] = ["spine", "faces.rs", "spine cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", "faces raster.place=gpu shade.place=gpu"];
+const NAMES: [&str; 4] = ["spine", "faces.rs", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", "faces raster.place=gpu shade.place=gpu"];
 
 /// `g` compiled, or `None` where its devices cannot be opened here.
 fn compile(g: &BuiltStructure, lib: &Library, options: Options) -> Option<Result<Program, String>> {
@@ -372,7 +372,7 @@ fn a_restart_sets_the_inputs_again() {
 
 #[test]
 fn a_renderer_reports_its_pipeline_and_why_it_has_none() {
-    let name = "spine";
+    let name = "plain";
     let Some(Ok(_)) = compile(&structure(name), &mr_parts::library(), Options::default()) else { return };
     let r = Renderer::start(name, move || {
         let waiting = Options {
@@ -381,7 +381,7 @@ fn a_renderer_reports_its_pipeline_and_why_it_has_none() {
         };
         Program::compile_with(&structure(name), &mr_parts::library(), waiting)
     });
-    r.shoot_with(vec![], sized(&structure("spine"), SCREEN), true).wait().unwrap();
+    r.shoot_with(vec![], sized(&structure("plain"), SCREEN), true).wait().unwrap();
     let status = r.status().wait().unwrap();
     assert!(status.made && status.failure.is_none() && status.invalid.is_empty());
     assert_eq!(status.edges.len(), structure(name).edges.len(), "every edge, shown");

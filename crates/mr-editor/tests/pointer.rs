@@ -30,12 +30,12 @@ fn node(name: &str) -> Item {
     Item::Node(name.into())
 }
 
-/// A node of the spine, found by the program's shape.
+/// A node of the plain program, found by the program's shape.
 fn spine(find: for<'a> fn(&'a mr_core::BuiltStructure) -> &'a mr_core::structure::NodeSpec) -> mr_core::structure::NodeSpec {
-    find(&mr_testing::structure("spine")).clone()
+    find(&mr_testing::structure("plain")).clone()
 }
 
-/// The spine's rays, walk, camera and storage.
+/// The plain program's rays, walk, camera and storage.
 fn prim_id() -> String {
     spine(mr_testing::rays).id
 }
@@ -76,7 +76,7 @@ fn names_are_selected() {
 
 #[test]
 fn a_name_is_typed_anew_where_it_stands() {
-    let mut h = Hand::new("spine", LINES);
+    let mut h = Hand::new("plain", LINES);
     h.settle();
     let has = |h: &Hand, n: &str| h.graph().nodes.iter().any(|m| m.id == n);
     let rename = |h: &mut Hand, item: Item| {
@@ -108,7 +108,7 @@ fn a_name_is_typed_anew_where_it_stands() {
 
 #[test]
 fn the_menus_of_adding_and_of_a_node_do_what_they_say() {
-    let mut h = Hand::new("spine", LINES);
+    let mut h = Hand::new("plain", LINES);
     // As tall as all beside the lines needs, one of it in full.
     h.size.y = 1600.0;
     h.settle();
@@ -197,7 +197,7 @@ fn edge_menu(h: &Hand, node: &str, other: &str) -> Pos2 {
 
 #[test]
 fn the_menus_of_edge_and_port_do_what_they_say() {
-    let mut h = Hand::new("spine", LINES);
+    let mut h = Hand::new("plain", LINES);
     h.settle();
     let was = h.text();
     let edge = |h: &Hand| h.graph().edges.iter().find(|e| e.to.node == "shade" && e.to.port == "hits").unwrap().clone();
@@ -288,7 +288,7 @@ fn the_menus_of_edge_and_port_do_what_they_say() {
 
 #[test]
 fn a_new_node_is_picked_for_a_port_by_keys() {
-    let mut h = Hand::new("spine", LINES);
+    let mut h = Hand::new("plain", LINES);
     h.settle();
     let was = h.text();
     let (cam, port) = (cam_id(), h.edge_from(&cam_id()).from.port);
@@ -327,7 +327,7 @@ fn a_new_node_is_picked_for_a_port_by_keys() {
 
 #[test]
 fn copied_pasted_duplicated_and_deleted_by_keys() {
-    let mut h = Hand::new("spine", LINES);
+    let mut h = Hand::new("plain", LINES);
     h.settle();
     let was = h.text();
     h.click(h.node(&walk_id()));
@@ -356,7 +356,7 @@ fn copied_pasted_duplicated_and_deleted_by_keys() {
 
 #[test]
 fn a_value_is_typed_taken_and_put_back() {
-    let mut h = Hand::changed("spine", keyed, &format!("pick node {}\n{LINES}", prim_id()));
+    let mut h = Hand::changed("plain", keyed, &format!("pick node {}\n{LINES}", prim_id()));
     h.settle();
     let value = |h: &Hand| {
         // The value left of its name.
@@ -720,7 +720,7 @@ fn a_source_opens_as_its_host_reports_it() {
 /// beside its line (undone alike), and the filter keeps what has its words.
 #[test]
 fn every_knob_is_in_the_knobs_pane() {
-    let mut h = Hand::changed("spine", keyed, "wait compiled\nshow knobs");
+    let mut h = Hand::changed("plain", keyed, "wait compiled\nshow knobs");
     h.settle();
     // The texts painted together under the pane's filter: the pane.
     let f = h.find("filter: node, component or knob");
@@ -909,7 +909,7 @@ fn the_hint_line_says_what_can_be_done_where_the_pointer_is() {
 #[test]
 fn the_explain_pane_says_what_the_pointer_is_over() {
     let prim = prim_id();
-    let mut h = Hand::changed("spine", keyed, &format!("show explain\npick node {prim}\nwait compiled"));
+    let mut h = Hand::changed("plain", keyed, &format!("show explain\npick node {prim}\nwait compiled"));
     h.settle();
     let says = |h: &Hand, what: &str| h.texts.iter().any(|t| t.0.starts_with(what));
     let shown = |h: &Hand| h.texts.iter().map(|t| t.0.clone()).collect::<Vec<_>>();
@@ -1085,7 +1085,7 @@ fn every_mark_is_painted_as_its_row_says() {
     for (keys, lines, of, on) in by_script {
         // What is wrong is said by the build of the source saved, in a file of the test's own.
         let saved = lines.contains(&"save");
-        let mut h = if saved { Hand::own_changed("spine", keyed, LINES) } else { Hand::changed("spine", keyed, LINES) };
+        let mut h = if saved { Hand::own_changed("plain", keyed, LINES) } else { Hand::changed("plain", keyed, LINES) };
         h.settle();
         lines.iter().for_each(|l| h.run(l));
         h.settle();
@@ -1101,7 +1101,7 @@ fn every_mark_is_painted_as_its_row_says() {
     }
     // What a loop makes is changed by hand.
     let twice = "        for name in [\"one\", \"two\"] {\n            s.add(PinholeCamera).named(name).read(\"view\", view);\n        }\n";
-    let mut h = Hand::changed("spine", |text| text.replacen("        s.output(", &format!("{twice}        s.output("), 1), LINES);
+    let mut h = Hand::changed("plain", |text| text.replacen("        s.output(", &format!("{twice}        s.output("), 1), LINES);
     h.settle();
     // Said once over both: the rows from their count down to the first of them.
     let over = h.row_box(&node("one"));
@@ -1109,7 +1109,7 @@ fn every_mark_is_painted_as_its_row_says() {
     check(&h, "what a loop makes", &[Mark::ByHand, Mark::Several], over);
     // A value typed into a knob's row that is no number: clicked, typed and taken, as a user does.
     let prim = prim_id();
-    let mut h = Hand::changed("spine", keyed, LINES);
+    let mut h = Hand::changed("plain", keyed, LINES);
     h.settle();
     h.run(&format!("pick node {prim}"));
     let name = h.under(&prim, "seed");
@@ -1136,10 +1136,10 @@ fn every_mark_is_painted_as_its_row_says() {
     let apart: Holds = |h| h.app.editor.shown().unwrap().session.status().and_then(|s| s.apart.first().map(|a| a.node.clone()));
     let by_run: &[(Mark, &str, &[&str], Holds)] = &[
         (Mark::Apart, "discover-incremental-gpu", &[], apart),
-        (Mark::Building, "spine", &["option swap_checks 2"], building),
+        (Mark::Building, "plain", &["option swap_checks 2"], building),
         (Mark::Rounds, "discover", &[], rounds),
-        (Mark::Unchanged, "spine", &[], unchanged),
-        (Mark::Cost, "spine", &["option time_functions 1"], timed),
+        (Mark::Unchanged, "plain", &[], unchanged),
+        (Mark::Cost, "plain", &["option time_functions 1"], timed),
     ];
     for (mark, graph, lines, holds) in by_run {
         let mut h = Hand::new(graph, LINES);
@@ -1251,7 +1251,7 @@ fn the_programs_are_a_window_of_their_own() {
 /// as typed. The sentences explaining a row say the range where one is declared, else none.
 #[test]
 fn a_knob_with_a_declared_range_offers_a_slider_over_it() {
-    let mut h = Hand::changed("spine", keyed, "wait compiled\nshow knobs");
+    let mut h = Hand::changed("plain", keyed, "wait compiled\nshow knobs");
     let lib = &h.app.editor.library;
     let ranged = |n: &str| lib.component(n).and_then(|c| c.knobs.iter().find(|k| k.range.is_some()).cloned());
     let (component, knob) = lib.components().iter().find_map(|(n, _)| ranged(n).map(|k| (n.to_string(), k))).expect("a knob declaring a range");
@@ -1374,7 +1374,7 @@ fn the_source_is_never_drawn_scrolled_past_its_end() {
 /// output shows staying), and what it showed before is listed first.
 #[test]
 fn a_tile_says_the_port_it_shows_and_another_is_shown_as_well_or_instead() {
-    let mut h = Hand::own_changed("spine", |t| t, "wait compiled\ncollapse left on");
+    let mut h = Hand::own_changed("plain", |t| t, "wait compiled\ncollapse left on");
     h.size = vec2(2000.0, 900.0);
     h.settle();
     let was = h.graph().outputs[0].clone();

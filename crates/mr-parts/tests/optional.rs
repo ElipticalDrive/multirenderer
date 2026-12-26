@@ -6,8 +6,9 @@
 //! on the GPU, where the other code leaves no trace), a reader requiring `zero` (the
 //! provider's own or the adapter, equal results, also on a work group and in a frame with no
 //! value yet), a reader requiring `top` of a provider lacking it refused, and one requiring `rest`
-//! where the API its code runs in has no adapter. With the library: the spine's walk over a storage offering `empty` and
-//! one not (each storage's own `empty` is the component checks'), on the CPU and the GPU, fused and not, equal to the spine as shipped, the choice reported
+//! where the API its code runs in has no adapter. With the library: the plain program's walk over a
+//! storage offering `empty` and one not (each storage's own `empty` is the component checks'), on
+//! the CPU and the GPU, fused and not, equal to the plain program as stated, the choice reported
 //! per edge and seen in the shader.
 use mr_testing::{structure, recorded, stored_words, unopened};
 use std::collections::HashMap;
@@ -741,14 +742,14 @@ fn images(lib: &Library, g: &BuiltStructure, options: Options) -> (mr_core::Prog
 
 /// The library's walk over a storage offering `empty` and one not
 /// ([`mr_testing::storages_with_and_without`]), on the CPU and the GPU, fused and not:
-/// every image equals that of the spine as shipped, unfused; the edge into the walk says which
-/// code was chosen; on the GPU the walk's code asks `empty` only where offered.
+/// every image equals that of the plain program as stated, unfused; the edge into the walk says
+/// which code was chosen; on the GPU the walk's code asks `empty` only where offered.
 #[test]
 fn the_walk_skips_empty_cubes_only_where_its_storage_offers_it() {
     let _keep = mr_core::Keep::new();
     let seen = Arc::new(Seen::default());
     let lib = library(&seen);
-    let spine = structure("spine");
+    let spine = structure("plain");
     let (_, shipped) = images(&lib, &spine, Options { fuse: false, ..Options::default() });
     let storages = mr_testing::storages_with_and_without(&lib, &spine, "empty", &[apis().0, apis().1]);
     let gpu = gpu_opens(&lib);
