@@ -23,7 +23,8 @@ Default: spec layout build clippy test. `layout`: the lint of where everything l
 (`scripts/layout.py`). `spec`: the lint of the constitution, docs/architecture/
 (`scripts/spec.py`). `build`: the workspace and its tests in the `verify` profile
 (optimised, debug assertions and overflow checks on), warnings count as failures. `clippy`:
-clippy over the workspace, every warning a failure. Clippy brings the cross-check of one Windows
+clippy over the workspace, then over the program alone, without the parts planted for tests, every
+warning a failure. Clippy brings the cross-check of one Windows
 target with it (code gated by platform is otherwise seen by CI alone), begun beside clippy where
 memory allows. `test`: the workspace's tests in the
 `verify` profile, the binding tests among them, each test file (a module of its crate's one test
@@ -1145,6 +1146,10 @@ def step(w):
     elif w == "clippy":
         s, t = cargo(["clippy", "--workspace", "--all-targets", "--message-format=short", "--", "-D", "warnings"], logs / "clippy.log")
         rc |= compiled("clippy", s, t)
+        # The program alone: beside the tests, the library holds the parts planted for them, so a
+        # crate of the program naming one passes above and fails only as shipped.
+        s, t = cargo(["clippy", *PROGRAM, "--message-format=short", "--", "-D", "warnings"], logs / "clippy-program.log")
+        rc |= compiled("clippy of the program", s, t)
     elif w == "test":
         s, t = run_tests(files)
         rc |= tests("tests" + (f" {' '.join(files)}" if files else ""), s, t)
