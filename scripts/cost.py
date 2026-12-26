@@ -28,6 +28,7 @@ import fcntl
 import os
 import pathlib
 import re
+import statistics
 import subprocess
 import sys
 
@@ -258,9 +259,8 @@ def main(args):
     others = [p for p in per if p[6] != "components"]
     n = len(comps)
     # Totals over the added components, by column.
-    totals = {c: sum(p[i] for p in comps) for c, i in
-              (("in_per", 1), ("out_per", 2), ("rec_lines_per", 3), ("rec_bytes_per", 4), ("tests_per", 5),
-               ("keys_per", 7))}
+    of_part = {"in_per": 1, "out_per": 2, "rec_lines_per": 3, "rec_bytes_per": 4, "tests_per": 5, "keys_per": 7}
+    totals = {c: sum(p[i] for p in comps) for c, i in of_part.items()}
     totals["other_lines_per"] = diff["other"]
     totals["tests_added_per"] = diff["tests_added"]
     totals["rec_other"] = sum(diff["records"].values())
@@ -324,6 +324,12 @@ def main(args):
     grown = [x[0] for x in lines if x[4]]
     if grown:
         print(f"cost: WARNING: {', '.join(grown)} grew")
+        # A mean raised by a few parts is told apart from one raised by all of them.
+        for col in (c for c in grown if c in of_part):
+            i = of_part[col]
+            most = sorted(comps, key=lambda p: -p[i])
+            print(f"cost: {col}: median {g(statistics.median(p[i] for p in comps))}; the most: "
+                  + ", ".join(f"{p[0]} {p[i]}" for p in most[:3]))
     return int(build and chk is None)  # the component's check failed: its time was not measured
 
 
