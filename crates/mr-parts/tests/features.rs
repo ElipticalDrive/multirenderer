@@ -2123,6 +2123,38 @@ fn a_feature_declared_and_ignored_is_told_and_one_no_input_shows_apart() {
     }
 }
 
+/// A feature another one hides, as its node type states, is shown by the check leaving that one
+/// out: with the statement taken from the type, no input shows it. Its sets of modes are as many
+/// either way.
+#[test]
+fn a_feature_another_hides_is_shown_with_that_one_left_out() {
+    let lib = mr_parts::library();
+    let mut unsaid = lib.clone();
+    let c = lib.component("through_media").unwrap();
+    let at = lib.types().iter().position(|(_, t)| t().is == c.is).expect("its node type");
+    let stated = lib.types()[at].1;
+    assert!(!stated().hides.is_empty());
+    unsaid.types_mut()[at].1 = || {
+        let lib = mr_parts::library();
+        let is = lib.component("through_media").unwrap().is;
+        let stated = lib.types().iter().map(|(_, t)| t()).find(|t| t.is == is).unwrap();
+        mr_core::NodeType { hides: vec![], ..stated }
+    };
+    let sampling = mr_core::check::Sampling { seeds: vec![1], frames: 4, ways: 4 };
+    let told = |lib: &Library| {
+        let scores = mr_core::check::check(lib, "through_media", &sampling);
+        let judged = mr_core::guard::Records::default().judge(lib, &scores);
+        assert!(mr_core::guard::failures(&judged).is_empty(), "{judged:#?}");
+        mr_core::guard::declared(&judged).into_iter().filter(|l| l.contains("`transparency`")).collect::<Vec<_>>()
+    };
+    assert_eq!(told(&lib), Vec::<String>::new());
+    let said = told(&unsaid);
+    println!("{said:#?}");
+    assert!(!said.is_empty() && said.iter().all(|l| l.contains(mr_core::guard::NOT_SHOWN)), "{said:#?}");
+    let sets = |lib: &Library| mr_core::check::mode_sets(lib, &c).len();
+    assert_eq!(sets(&lib), sets(&unsaid));
+}
+
 /// No component of the library declares a feature it can never be made with
 /// ([`mr_core::check::never_on`]).
 #[test]

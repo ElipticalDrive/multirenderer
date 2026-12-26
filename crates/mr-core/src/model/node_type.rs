@@ -262,6 +262,10 @@ pub struct NodeType {
     /// second was fed the run before ([`crate::check`]). One a component has without the other is
     /// fed as any input.
     pub before: Vec<(&'static str, &'static str)>,
+    /// Features that hide others, by name, each with those that show nothing in what a component
+    /// gives while it is requested too (occlusion, which bounces stand for): a check shows one of
+    /// them with those hiding it left out ([`crate::check::mode_sets`]).
+    pub hides: Vec<(&'static str, Vec<&'static str>)>,
     /// Every output a component of it can give.
     pub outputs: Vec<OutputOf>,
     /// On a source's type (no inputs): the node types whose references check that its outputs

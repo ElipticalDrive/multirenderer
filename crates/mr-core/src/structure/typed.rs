@@ -201,6 +201,8 @@ impl<'s> Node<'s> {
 /// value of the run before, as `input: that other`
 /// ([`NodeType::before`](crate::NodeType::before)), `of` per output the inputs its data comes
 /// from, as `output: [inputs]` ([`NodeType::of`](field@crate::NodeType::of)),
+/// `hides` each feature hiding others, as `FEATURE: [those it hides]`
+/// ([`NodeType::hides`](field@crate::NodeType::hides)),
 /// `checked_by` the node types checking a source's
 /// contract ([`CheckedBy`](crate::CheckedBy)), each as `(what it takes) -> (what it gives)`,
 /// `cases` its corner cases ([`Case`](crate::Case)).
@@ -218,6 +220,7 @@ macro_rules! node_type {
         gives { $($output:ident: $gives:ty),* $(,)? }
         $(may_give { $($extra:ident: $given:ty),* $(,)? })?
         $(of { $($made:ident: [$($source:ident),* $(,)?]),* $(,)? })?
+        $(hides { $($over:path: [$($under:path),* $(,)?]),* $(,)? })?
         $(checked_by { $(($($checks:ty),*) -> ($($finds:ty),*)),* $(,)? })?
         $(cases { $($case:expr),* $(,)? })?
         form: $form:expr $(,)?
@@ -236,6 +239,7 @@ macro_rules! node_type {
                 same: vec![$($(vec![$(stringify!($of)),*]),*)?],
                 of: vec![$($((stringify!($made), vec![$(stringify!($source)),*])),*)?],
                 before: vec![$($((stringify!($then), stringify!($now))),*)?],
+                hides: vec![$($(($over.name, vec![$($under.name),*])),*)?],
                 outputs: vec![
                     $($crate::OutputOf::new(stringify!($output), $crate::EdgeOf::of::<$gives>()),)*
                     $($($crate::OutputOf::new(stringify!($extra), $crate::EdgeOf::of::<$given>()).given_by_some(),)*)?

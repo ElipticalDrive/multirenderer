@@ -37,6 +37,7 @@ mr_core::node_type! {
     may_take { stretch: medium_stretch::Value, pictures: pictures::Value, transmission: transmission::Value }
     gives { colour: field::Value<Rgb> }
     of { colour: [view] }
+    hides { MEDIA_BETWEEN_SURFACES: [TRANSPARENCY, TEXTURES, FRACTIONAL_COORDINATES] }
     cases { camera::EDGE }
     form: &[MetaField::IS_COMPARED],
 }

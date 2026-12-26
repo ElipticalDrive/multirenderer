@@ -1,10 +1,10 @@
 //! What a check's runs with a feature and without it, or with a knob at its default and at each
 //! other value tried, show of the feature or knob: whether the component gives anything otherwise,
 //! and whether its reference does. The runs are those a check makes anyway (its defaults, each
-//! feature left out alone, each other mode and each end of the range of one knob alone); each keeps
-//! a digest of what the two gave ([`Given`]), and runs fed alike are held against each other. So a
-//! component declaring a feature or knob and ignoring it is told, as is one whose inputs cannot show
-//! it: a measurement, never a failure.
+//! feature left out alone or, one others hide, beside those, each other mode and each end of the
+//! range of one knob alone); each keeps a digest of what the two gave ([`Given`]), and runs fed alike
+//! are held against each other. So a component declaring a feature or knob and ignoring it is told, as
+//! is one whose inputs cannot show it: a measurement, never a failure.
 //!
 //! A knob its reference does not state changes how the outcome is reached, not what it should be,
 //! so that it changes nothing is no fault: it may change the cost alone (a tile's size). Told of

@@ -98,7 +98,7 @@ fn told_apart(lib: &Library, name: &str) -> (usize, usize) {
     let c = lib.component(name).unwrap();
     let (mut ran, mut differing) = (0, 0);
     for place in placements(lib, &c) {
-        for modes in mode_sets(&c) {
+        for modes in mode_sets(lib, &c) {
             let own = modes.iter().filter(|(k, _)| c.knobs.iter().any(|d| d.name == *k));
             let knobs: Vec<(String, f64)> = own.map(|(k, m)| (k.to_string(), m.value)).collect();
             let (g, with) = twice(lib, name, &place, &knobs);

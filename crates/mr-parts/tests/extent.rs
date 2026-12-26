@@ -42,10 +42,12 @@ fn sunlit(g: &BuiltStructure) -> BuiltStructure {
 }
 
 /// The library with `one_ray` beside its components: the shares of lights by one ray towards each
-/// light's centre, which the type of shares has as a generator, as a node of a structure.
+/// light's centre, which the type of shares has as a generator, as a node of a structure: its knob
+/// `panes` 0, every surface stopping a ray.
 fn with_one_ray() -> Library {
     let mut lib = mr_parts::library();
-    let made = lib.component("hard_shares").expect("in the library");
+    let mut made = lib.component("hard_shares").expect("in the library");
+    made.knobs.iter_mut().find(|k| k.name == "panes").expect("declared").default = Some(0.0);
     let node = move || mr_core::Component { meta: &[], ..made.clone() };
     lib.components_mut().push(("one_ray", mr_core::component_maker(node)));
     lib

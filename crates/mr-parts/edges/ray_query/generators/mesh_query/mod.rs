@@ -6,8 +6,10 @@
 //! [`reference::PLANE`], [`triangles_query::START`]) by knobs of their names; of the answers a free
 //! case allows it gives the one of knob `rank`.
 //! As the reference it may be given instances: it then tries each triangle of each copy, placed as
-//! it is reached ([`instances::each`]). The generator takes none.
+//! it is reached ([`instances::each`]). The generator takes none; its hits hold their place in the
+//! texture map too, by what the triangles' corners hold ([`mapped`]).
 mod known;
+pub mod mapped;
 #[cfg(test)]
 mod mixed;
 
@@ -124,8 +126,29 @@ fn declared(placing: bool) -> Component {
 
 pub type Is<'s> = triangles_query::TrianglesQuery<'s>;
 
-/// The generator the type lists: the reference itself (of a mesh in place), so that its known
-/// answers vouch for what it feeds.
+/// The generator's node: the reference's, its hits mapped.
+struct Mapping(Node);
+
+impl DynNode for Mapping {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        let query = mapped::query(&self.0, io.input::<triangles::Value>(0));
+        ray_query::put(io, 0, query);
+    }
+}
+
+/// The generator the type lists: the reference itself (of a mesh in place), each hit's place in the
+/// texture map given as the reference of that gives it, so that the known answers of the two vouch
+/// for what it feeds.
 pub fn component() -> Component {
-    Component { meta: &[("is", "generator")], ..declared(false) }
+    let of = declared(false);
+    let mapped = [ray_query::MAPPED, ray_query::STRETCH, ray_query::STEPS];
+    Component {
+        inputs: vec![triangles::port("triangles").reads(triangles::COORDINATES)],
+        outputs: of.outputs.iter().cloned().map(|query| mapped.iter().fold(query, |q, part| q.gives(part))).collect(),
+        code: vec![("scalar", concat!(module_path!(), "::mapped::{query}"))],
+        meta: &[("is", "generator")],
+        known: mr_core::known_maker(Vec::new),
+        new: mr_core::node_maker(|k| Box::new(Mapping(Node { rules: Rules::of(k, "overlap", ray_query::RANK.knob).starting(k.get("start")), placing: false }))),
+        ..of
+    }
 }

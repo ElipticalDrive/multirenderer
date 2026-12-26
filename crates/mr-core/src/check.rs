@@ -17,7 +17,8 @@
 //! mode of the same name set to it, each input sampled inside the regions it accepts in
 //! that mode ([`crate::Port::within`]) by providers stating they stay inside them; alike with
 //! and without each feature its ports exist only with ([`crate::features`]: without it, mode
-//! `without`, every output of the structure supporting it leaves it out). A part of an output its
+//! `without`, every output of the structure supporting it leaves it out; one another hides, both
+//! where that one is left out). A part of an output its
 //! code tests is also withheld, one at a time (with the parts asking it), from each way run:
 //! what remains, of the node and of all the structure shows, is then to equal bit for bit what the
 //! same way gives with every part asked, a rule judging it ([`Ideal::withheld`]); no score of its
@@ -2636,7 +2637,7 @@ fn check_untallied(lib: &Library, name: &str, sampling: &Sampling) -> Vec<Score>
     // How it settles is measured once per API: where the API first comes, at the defaults (the
     // first modes) at its first placement.
     let mut settling: HashSet<&'static str> = HashSet::new();
-    for modes in mode_sets(&c) {
+    for modes in mode_sets(lib, &c) {
         for (place, policy) in places.iter().flat_map(|p| policies(lib, &c, Some(p.api)).into_iter().map(move |q| (p.clone(), q))) {
             let modes = lacking_left_out(&c, &modes, place.api);
             let key = (format!("{} {}", place.shown, policy.reference), modes.iter().map(|(k, m)| (*k, m.name)).collect());
@@ -2775,9 +2776,11 @@ pub(crate) fn regions(c: &Component, modes: &[(&'static str, Mode)], i: usize) -
 /// defaults ([`defaults`]: every feature a port of `c` exists only with kept), then each other
 /// mode a knob declares, that knob alone so set, then each such feature left out alone (its
 /// name, mode `without`), and so each feature it reads of an input stating it without declaring
-/// it (a view's that says what another node does). One knob or feature more adds its own sets, never a product: no two
-/// are varied together.
-pub fn mode_sets(c: &Component) -> Vec<Vec<(&'static str, Mode)>> {
+/// it (a view's that says what another node does). One that others of them hide, as its node type
+/// states ([`crate::NodeType::hides`]), shows nothing beside them, so it is left out where they are
+/// too, held against the set leaving out those alone. One knob or feature more adds its own sets,
+/// never a product: no two are varied together.
+pub fn mode_sets(lib: &Library, c: &Component) -> Vec<Vec<(&'static str, Mode)>> {
     let base = defaults(c);
     let mut sets = vec![base.clone()];
     for (i, (k, at)) in base.iter().enumerate() {
@@ -2793,8 +2796,11 @@ pub fn mode_sets(c: &Component) -> Vec<Vec<(&'static str, Mode)>> {
     features.extend(c.inputs.iter().flat_map(said));
     features.sort();
     features.dedup();
-    for f in features {
-        sets.push(base.iter().copied().chain([(f, WITHOUT)]).collect());
+    let made = lib.made();
+    let hides = made.type_at(c).map_or(&[][..], |t| &made.types[t].1.hides);
+    for f in &features {
+        let hiding = hides.iter().filter(|(over, under)| under.contains(f) && features.contains(over)).map(|(over, _)| *over);
+        sets.push(base.iter().copied().chain(hiding.chain([*f]).map(|f| (f, WITHOUT))).collect());
     }
     sets
 }
@@ -3589,7 +3595,7 @@ fn first_way(lib: &Library, name: &str, fed: bool) -> Result<(crate::Program, Op
     let policy = policies(lib, &c, Some(place.api)).into_iter().next().ok_or("no reference of its type")?;
     let r = crate::lists::fed(&decl(lib, policy.reference).ok_or("its reference is not listed")?).into_owned();
     let c = crate::lists::fed(&c).into_owned();
-    let modes = mode_sets(&c).into_iter().next().unwrap_or_default();
+    let modes = mode_sets(lib, &c).into_iter().next().unwrap_or_default();
     let setup = Setup { setting: &policy.setting, rank: policy.rank, ranks: 1, made: &[] };
     let candidates = structures(lib, name, &c, policy.reference, &r, &place, 0, Sampling::WAYS, true, &modes, &setup)?;
     let _keep = crate::Keep::new();

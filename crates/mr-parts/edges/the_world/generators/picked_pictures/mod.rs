@@ -35,6 +35,10 @@ fn textures() -> picked::Cases<pictures::Value> {
         of(0, [[0.5; 2]; 4]),
         of(1, SQUARE),
     ];
+    // A picture of 3 by 2 with a texel letting no light through, where the corners at one point lie.
+    let mut stopping = distinct([3, 2]);
+    stopping.texels[4] = [0.0; 3];
+    let of_turned = vec![Data { key: pictures::key(TRANSMISSION), faces: vec![turned; 8] }];
     [
         ("one of 4 by 4 on every side", Textures::packed(&[distinct([4, 4])], &all)),
         ("none at all", Textures::default()),
@@ -42,7 +46,7 @@ fn textures() -> picked::Cases<pictures::Value> {
         ("rectangles that overlap, reach outside the map, lie outside it, have no texel", Textures { map: distinct([4, 4]), rects, faces: vec![sides; 8], data: vec![Data { key: pictures::key(TRANSMISSION), faces: vec![sides; 8] }] }),
         ("one texel for all", Textures::packed(&[distinct([1, 1])], &all)),
         ("the light let through alone, no side's image", Textures::packed_with(&[distinct([2, 2])], &none, &[(TRANSMISSION, &all)])),
-        ("turned, mirrored, a part of a picture turned by half, past its edge, corners at one point, a number past the last", Textures { faces: vec![turned; 8], ..Textures::packed(&[distinct([3, 2])], &[]) }),
+        ("turned, mirrored, a part of a picture turned by half, past its edge, corners at one point, a number past the last; the light let through by them too, wholly stopped by a texel", Textures { faces: vec![turned; 8], data: of_turned, ..Textures::packed(&[stopping], &[]) }),
         ("two materials alone, on every other side", Textures::packed(&[distinct([2, 3])], &faces(|_, s| (s % 2 == 0).then_some(0))[..2])),
     ]
     .map(|(why, t)| (why, Arc::new(t)))

@@ -64,6 +64,7 @@ mr_core::node_type! {
     same { [hits, query] }
     gives { colour: field::Value<Rgb> }
     of { colour: [view] }
+    hides { BOUNCES: [OCCLUSION] }
     cases { camera::EDGE }
     form: &[MetaField::IS_COMPARED],
 }

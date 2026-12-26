@@ -67,7 +67,7 @@ fn off(_: &Knobs) -> Box<dyn DynNode> {
 }
 
 fn planted(new: fn(&Knobs) -> Box<dyn DynNode>, mode: &'static str) -> Component {
-    like(super::component(), new, "edge", mode)
+    like(super::declared(false), new, "edge", mode)
 }
 
 #[test]

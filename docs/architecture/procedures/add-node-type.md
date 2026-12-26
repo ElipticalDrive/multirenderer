@@ -9,8 +9,9 @@ type](add-edge-type.md) too.
 1. `scripts/new_component.py NAME --like nodes/PATTERN` copies a node type's directory, renamed and
    marked. Of `mr_core::node_type!`, state the inputs every component takes (`takes`) and those only
    some do (`may_take`), the outputs alike (`gives`, `may_give`), which inputs an output's data
-   comes from where it has several (`of`), its corner cases, and the metadata's form: `IS_COMPARED`
-   for a type that is checked, `IS_SOURCE` for one that makes what others read.
+   comes from where it has several (`of`), which feature hides which others (`hides`), its corner
+   cases, and the metadata's form: `IS_COMPARED` for a type that is checked, `IS_SOURCE` for one
+   that makes what others read.
 2. Its reference, [a component](add-component.md) stating `("is", "reference")`: the plainest code
    that does the job, on the CPU alone, with two known answers at least, worked by hand and
    expecting different outcomes. A known answer states every input of the reference, `None` for one

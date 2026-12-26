@@ -2905,7 +2905,7 @@ fn one_feature_more_adds_one_check_and_no_reference() {
         f
     };
     for name in &alike {
-        println!("{name}: features {:?}, {} sets of modes", features(&lib.component(name).unwrap()), mr_core::check::mode_sets(&lib.component(name).unwrap()).len());
+        println!("{name}: features {:?}, {} sets of modes", features(&lib.component(name).unwrap()), mr_core::check::mode_sets(&lib, &lib.component(name).unwrap()).len());
     }
     let planting = |c: Component| {
         let mut c = c;
@@ -2920,7 +2920,7 @@ fn one_feature_more_adds_one_check_and_no_reference() {
     }
     let grown = planted.component("lit_shade").unwrap();
     assert_eq!(features(&grown).len(), features(&lit).len() + 1);
-    assert_eq!(mr_core::check::mode_sets(&grown).len(), mr_core::check::mode_sets(&lit).len() + 1, "one set of modes more");
+    assert_eq!(mr_core::check::mode_sets(&planted, &grown).len(), mr_core::check::mode_sets(&lib, &lit).len() + 1, "one set of modes more");
     assert_eq!(mr_core::check::references_of(&planted, &grown), references, "no reference more");
     for name in &alike {
         assert_eq!(mr_core::check::references_of(&planted, &planted.component(name).unwrap()), references, "{name}");

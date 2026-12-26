@@ -169,7 +169,7 @@ impl OwnCases {
             let named: Vec<String> = g.iter().map(|&i| format!("`{}`", c.inputs[i].name)).collect();
             return Some(format!("its node type states its inputs {} to be of the same data: a value of one alone would not agree", named.join(", ")));
         }
-        let mut within = mode_sets(c).into_iter().flat_map(|modes| regions(c, &modes, i));
+        let mut within = mode_sets(lib, c).into_iter().flat_map(|modes| regions(c, &modes, i));
         within.find(|r| staying(output, &[*r]).is_none()).map(|r| format!("the input accepts values inside {} alone, where their generator's output does not state it stays", r.name))
     }
 }

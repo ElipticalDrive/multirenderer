@@ -3,5 +3,5 @@
 # at=VALUE: the score of an end of a knob's range (`KNOB lowest`, `KNOB highest` in its key), the knob at VALUE; one at another VALUE is no record of it.
 # changed=N/TOTAL of INPUT: of TOTAL values of the output, N differ bit for bit from those of its input INPUT (of the output's type and item count; one field per such input); 0 fails the check.
 last_distance_rays vs pixel_rays (scalar on cpu; back highest; case edge cast)	hits	219182/220968	at=8	wrong cell=1786	changed=197771/208692 of hint
-last_distance_rays vs pixel_rays (scalar on cpu; back lowest; case edge cast)	hits	216623/220968	at=0	wrong cell=4345	changed=197771/208692 of hint
-last_distance_rays vs pixel_rays (scalar on cpu; case edge cast)	hits	215704/220968	wrong cell=5264	changed=197771/208692 of hint
+last_distance_rays vs pixel_rays (scalar on cpu; back lowest; case edge cast)	hits	216624/220968	at=0	wrong cell=4344	changed=197771/208692 of hint
+last_distance_rays vs pixel_rays (scalar on cpu; case edge cast)	hits	215705/220968	wrong cell=5263	changed=197771/208692 of hint
