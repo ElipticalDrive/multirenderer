@@ -126,7 +126,7 @@ rays-and-raster
   inputs: camera data, world
 
 reprojected
-  source: 21de35186f0eecc8
+  source: c0529e883de5aa32
   nodes: 7
   kinds: query_hits | dense_grid → dda | default unit | post, late
   node types: changes_volume, colour_history, history_moved, query_hits, shading, view_camera, volume_query
