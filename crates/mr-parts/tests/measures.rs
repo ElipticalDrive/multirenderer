@@ -8,22 +8,11 @@ use std::any::TypeId;
 use mr_core::check::{Compared, MISSING};
 use mr_core::{Stored, Value};
 
-/// Every stored type of the library's ports that states a measure, once, with its name.
+/// Every stored type of the library that states a measure, once, with its name.
 fn measured() -> Vec<(&'static str, Stored)> {
-    let mut seen: Vec<TypeId> = vec![];
-    let mut out = vec![];
-    for (_, make) in mr_parts::library().components() {
-        let c = make();
-        for p in c.inputs.iter().chain(&c.outputs) {
-            if let Some(s) = p.stored.filter(|s| s.measure.is_some())
-                && !seen.contains(&p.ty)
-            {
-                seen.push(p.ty);
-                out.push((short(p.ty_name), s));
-            }
-        }
-    }
-    out
+    let made = mr_parts::library().made();
+    let stored = made.edges.iter().filter_map(|p| Some((short(p.ty_name), p.stored?)));
+    stored.filter(|(_, s)| s.measure.is_some()).collect()
 }
 
 /// A type's name without its paths: `Arc<Field<Hit>>`.
@@ -45,6 +34,14 @@ fn planted(name: &str, s: &Stored, k: usize, add: u32) -> Compared {
     c
 }
 
+/// Whether an element of all zeros but for word `k`, which is `value`, is one the type can hold:
+/// read as its value and written again it is the same words.
+fn holds(s: &Stored, k: usize, value: u32) -> bool {
+    let mut words = vec![0u32; s.words];
+    words[k] = value;
+    (s.upload)(&(s.download)(&words, None, s.held)) == words
+}
+
 /// The probes' sample types, the hit and the colour state measures; every word of each is
 /// seen by it; a word moved by one step reads as one step (largest 1) and moved further as
 /// further, of the same kind; a word with no steps (a wrong cell, material, count) reads as
@@ -61,7 +58,9 @@ fn planted_differences_read_by_kind() {
             let one = planted(name, s, k, 1);
             // Far by any measure: as a float just over 0.5 (100 alone is subnormal, under one
             // step of a measure in absolute steps), and its low bits seen by a word read as 16.
-            let far = planted(name, s, k, 0.5f32.to_bits() + 100);
+            // Of a word holding a few values alone (which kind of light), another of them.
+            let far = 0.5f32.to_bits() + 100;
+            let far = planted(name, s, k, if holds(s, k, far) { far } else { 2 });
             println!("{name}, word {k}: {one} | {far}");
             assert_eq!((one.equal, one.total), (0, 1));
             let kinds: Vec<&str> = one.kinds.iter().map(|d| d.name).collect();
@@ -124,25 +123,19 @@ fn unmeasured_is_equality_only_and_missing_is_counted() {
     assert!(c.to_string().contains("equality only"), "{c}");
 }
 
-/// Every stored type of the library's ports, once, with its name: also of a type with
+/// Every stored type of the library, once, with its name: also of a type with
 /// parts those holding none, each alone and all (the hits with and without the orientation).
 fn stored_types() -> Vec<(String, Stored)> {
     let mut seen: Vec<TypeId> = vec![];
     let mut out = vec![];
-    for (_, make) in mr_parts::library().components() {
-        let c = make();
-        for p in c.inputs.iter().chain(&c.outputs) {
-            let mut ports = vec![p.clone()];
-            if let Some(parts) = &p.parts {
-                ports.extend(parts.sets_checked().into_iter().map(|held| p.holding(held)));
-            }
-            for p in ports {
-                if let Some(s) = p.stored
-                    && !seen.contains(&p.ty)
-                {
-                    seen.push(p.ty);
-                    out.push((short(p.ty_name).to_string(), s));
-                }
+    for p in &mr_parts::library().made().edges {
+        let held = p.parts.as_ref().map_or(vec![], |parts| parts.sets_checked());
+        for p in std::iter::once(p.clone()).chain(held.into_iter().map(|held| p.holding(held))) {
+            if let Some(s) = p.stored
+                && !seen.contains(&p.ty)
+            {
+                seen.push(p.ty);
+                out.push((short(p.ty_name).to_string(), s));
             }
         }
     }

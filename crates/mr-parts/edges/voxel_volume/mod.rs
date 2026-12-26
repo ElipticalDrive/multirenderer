@@ -488,6 +488,10 @@ pub fn answers(asked: Vec<([i32; 3], u16)>) -> mr_core::known::Expect {
     })
 }
 
+pub fn edge_type() -> crate::EdgeType {
+    crate::EdgeType::of(port).grid_of::<Sample>().grid_of::<BoxSample>().grid_of::<WalkSample>()
+}
+
 /// The generators this type supplies: components making its values for the checks of its
 /// readers (and for tests stating structures), one directory each under `generators/`, found and
 /// listed in the library by the build as the components are.

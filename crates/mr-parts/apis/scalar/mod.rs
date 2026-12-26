@@ -1105,6 +1105,11 @@ impl Backend for Scalar {
     }
 }
 
+/// It makes no pictures: it draws by no device.
+pub fn painting() -> Option<crate::paint::Painting> {
+    None
+}
+
 pub fn api() -> ApiDecl {
     ApiDecl {
         facts: ApiFacts {

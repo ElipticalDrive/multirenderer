@@ -182,8 +182,7 @@ impl Declared {
     /// and needed as declared), its nodes refused, for its code runs in the worker only.
     pub fn component(&self, lib: &Library) -> Component {
         let made = lib.made();
-        let ports = made.parts.iter().flat_map(|p| p.component.inputs.iter().chain(&p.component.outputs));
-        let ports: Vec<&Port> = ports.collect();
+        let ports: Vec<&Port> = made.ports().chain(&made.edges).collect();
         let port = |d: &DeclaredPort| {
             let like = ports.iter().find(|p| p.ty_name == d.ty).map(|p| (*p).clone());
             let like = like.unwrap_or_else(|| Port { ty_name: d.ty, ..Port::of::<Unknown>(d.name) });

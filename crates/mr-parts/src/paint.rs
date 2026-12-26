@@ -1,6 +1,6 @@
 //! Pictures made on the device a window is drawn by, of values given in shared memory
 //! ([`mr_core::compile::Shared`]): nothing of them passes through the host. An API that can says
-//! so ([`Painting`], a `pub fn painting()` in its `mod.rs`), the types shown say each element's
+//! so ([`Painting`], given by `pub fn painting()` in its `mod.rs`), the types shown say each element's
 //! colour in its language ([`Observer::code`](crate::Observer)), and the display's one mapping
 //! ([`crate::display`]) is applied there as [`crate::image::Seen::on`] applies it here. A window
 //! drawn by wgpu opens its device as [`adapter`] and [`descriptor`] say, and asks [`Painters`].

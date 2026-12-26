@@ -117,6 +117,6 @@ pub fn port(name: &'static str) -> Port {
 }
 
 /// Textures are shown as a sheet of the materials' faces ([`sheet`]).
-pub fn observers() -> Vec<crate::Observer> {
-    vec![crate::Observer { ty: std::any::TypeId::of::<pictures::Value>(), seen: sheet::seen, code: &[] }]
+pub(crate) fn observer() -> crate::Observer {
+    crate::Observer { ty: std::any::TypeId::of::<pictures::Value>(), seen: sheet::seen, code: &[] }
 }

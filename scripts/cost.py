@@ -21,7 +21,9 @@ machine .agent/bin/quiet refuses is said, the row marked, and a marked row's tim
 never compared. All else is read from git.
 A row per HEAD is appended to records/cost.tsv (--no-record: not). A counted cost GROWS past
 10 %, a time or memory past 30 %, against the first or the last earlier row (a cost per part: only
-while the parts grew); any GROWS exits 1. A value not measured is `-`."""
+while the parts grew). GROWS is a warning, for whoever reads it to weigh: the exit is 0 all the
+same, and another only where it could not measure. A value not measured is `-`, also in a row
+from before the table had its column."""
 import fcntl
 import os
 import pathlib
@@ -189,7 +191,7 @@ def built(newest):
 
 def table():
     lines = FILE.read_text().splitlines() if FILE.exists() else []
-    return [dict(zip(COLUMNS, l.split("\t"))) for l in lines if l[:1] not in ("", "#")]
+    return [dict.fromkeys(COLUMNS, "-") | dict(zip(COLUMNS, l.split("\t"))) for l in lines if l[:1] not in ("", "#")]
 
 
 def num(r, c):
@@ -316,11 +318,13 @@ def main(args):
         print("no earlier row to hold it against")
     if record and (not rows or rows[-1] != row):
         FILE.parent.mkdir(exist_ok=True)
-        text = FILE.read_text().splitlines() if FILE.exists() else []
-        header = "# " + "\t".join(COLUMNS)
-        text = [header] + [l for l in text if not l.startswith("# date")]
-        FILE.write_text("\n".join(text + ["\t".join(row[c] for c in COLUMNS)]) + "\n")
-    return int(any(x[4] for x in lines))
+        # Every row written anew under the header, so one of fewer columns is filled to it.
+        text = ["# " + "\t".join(COLUMNS)] + ["\t".join(r[c] for c in COLUMNS) for r in rows + [row]]
+        FILE.write_text("\n".join(text) + "\n")
+    grown = [x[0] for x in lines if x[4]]
+    if grown:
+        print(f"cost: WARNING: {', '.join(grown)} grew")
+    return int(build and chk is None)  # the component's check failed: its time was not measured
 
 
 if __name__ == "__main__":

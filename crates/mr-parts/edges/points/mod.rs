@@ -106,6 +106,10 @@ pub fn answers(mut want: Vec<Covered>) -> mr_core::known::Expect {
     })
 }
 
+pub fn edge_type() -> crate::EdgeType {
+    crate::EdgeType::of(port)
+}
+
 /// The generators this type supplies: components making its values for the checks of its
 /// readers (and for tests stating structures), one directory each under `generators/`, found and
 /// listed in the library by the build as the components are.

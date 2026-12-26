@@ -381,26 +381,21 @@ pub(crate) const ODD: Region = Region {
     test: |v, _| v.downcast_ref::<View>().is_some_and(|v| v.w % 2 == 1 && v.h % 2 == 1),
 };
 
-/// The frame's number is set as the view's field `frame` where its value holds it.
-pub fn frame_numbers() -> Vec<crate::FrameNumber> {
-    vec![crate::FrameNumber { ty: std::any::TypeId::of::<View>(), part: FRAME, field: "frame" }]
-}
-
-/// A fly window steers camera data as eye and target (its fields `x y z`, `tx ty tz`).
-pub fn viewpoints() -> Vec<crate::Viewpoint> {
-    vec![crate::Viewpoint {
-        ty: std::any::TypeId::of::<View>(),
-        fields: ["x", "y", "z", "tx", "ty", "tz"],
-        of: |words| {
-            let v = View::of(words);
-            (v.eye.map(f64::from), v.target.map(f64::from))
-        },
-    }]
-}
-
-/// The command line and a window give the output's size as the camera data's fields `w h`.
-pub fn dimensions() -> Vec<crate::Dimensions> {
-    vec![crate::Dimensions { ty: std::any::TypeId::of::<View>(), fields: ["w", "h"] }]
+/// The frame's number is set as the view's field `frame` where its value holds it; a fly window
+/// steers camera data as eye and target (its fields `x y z`, `tx ty tz`); the command line and a
+/// window give the output's size as its fields `w h`.
+pub fn edge_type() -> crate::EdgeType {
+    let ty = std::any::TypeId::of::<View>();
+    let look = |words: &[u32]| {
+        let v = View::of(words);
+        (v.eye.map(f64::from), v.target.map(f64::from))
+    };
+    crate::EdgeType {
+        frame_numbers: vec![crate::FrameNumber { ty, part: FRAME, field: "frame" }],
+        viewpoints: vec![crate::Viewpoint { ty, fields: ["x", "y", "z", "tx", "ty", "tz"], of: look }],
+        dimensions: vec![crate::Dimensions { ty, fields: ["w", "h"] }],
+        ..crate::EdgeType::of(port)
+    }
 }
 
 /// The generators this type supplies: components making its values for the checks of its

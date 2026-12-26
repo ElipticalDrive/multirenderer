@@ -95,6 +95,10 @@ impl Element for Sample {
     });
 }
 
+pub fn edge_type() -> crate::EdgeType {
+    crate::EdgeType::of(port).grid_of::<Sample>()
+}
+
 /// The generators this type supplies: components making its values for the checks of its
 /// readers (and for tests stating structures), one directory each under `generators/`, found and
 /// listed in the library by the build as the components are.

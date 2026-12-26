@@ -3,15 +3,15 @@
 //! no other file lists it. A component's `mod.rs` has `pub fn component() -> mr_core::Component`
 //! and `pub type Is<'s>` (its node type's placed node, which is the type it is listed as of), and
 //! it is a Rust value in `parts`; a node type's `pub fn node_type() -> mr_core::NodeType`; an edge
-//! type's directory may hold `generators/`, every subdirectory of it with a `mod.rs` a generator
+//! type's `pub fn edge_type() -> crate::EdgeType`, and its directory may hold `generators/`, every
+//! subdirectory of it with a `mod.rs` a generator
 //! the type supplies (a component making its values, written as any and listed in the library with
 //! the others; the type's module includes their modules, `pub mod generators { include!(...) }`, as
-//! written here); an edge type's `mod.rs` may have `pub fn observers() -> Vec<crate::Observer>` and
-//! `pub fn viewpoints() -> Vec<crate::Viewpoint>`, `pub fn dimensions() -> Vec<crate::Dimensions>`,
-//! `pub fn frame_numbers() -> Vec<crate::FrameNumber>`, `pub fn uses() -> Vec<crate::Uses>`,
-//! `pub fn between() -> Vec<crate::Between>`; an API's has `pub fn api() -> mr_core::ApiDecl`
-//! and may have `pub fn painting() -> crate::paint::Painting`; a world's `pub fn world() ->
-//! crate::World` (worlds are the program's, not the library's: not in `PARTS`). Beside the parts, every `programs/<name>.rs` is a renderer written as a Rust program:
+//! written here); an API's has `pub fn api() -> mr_core::ApiDecl` and `pub fn painting() ->
+//! Option<crate::paint::Painting>`; a world's `pub fn world() ->
+//! crate::World` (worlds are the program's, not the library's: not in `PARTS`). Each is called by
+//! the code written here, so one missing or not `pub` does not build. Beside the parts, every
+//! `programs/<name>.rs` is a renderer written as a Rust program:
 //! a module whose struct `Renderer` builds it (`mr_core::structure::Build`).
 use std::{env, fmt::Write as _, fs, path::Path};
 
@@ -27,16 +27,11 @@ fn main() {
     let mut list = String::new();
     let mut components = String::new();
     let (mut typed, mut placed) = (String::new(), String::new());
-    let mut observers = String::new();
-    let mut uses = String::new();
-    let mut between = String::new();
     let mut apis = String::new();
+    let mut edges = String::new();
     let mut paintings = String::new();
     let mut types = String::new();
-    let mut viewpoints = String::new();
     let mut generators = String::new();
-    let mut dimensions = String::new();
-    let mut frame_numbers = String::new();
     let mut worlds = String::new();
     let mut linked = String::new();
     let out = env::var("OUT_DIR").unwrap();
@@ -108,16 +103,9 @@ fn main() {
                     writeln!(types, "            ({name:?}, nodes::{name}::node_type as fn() -> mr_core::NodeType),").unwrap();
                 } else if dir == "apis" {
                     writeln!(apis, "            ({name:?}, apis::{name}::api()),").unwrap();
-                    if fs::read_to_string(&path).unwrap_or_default().contains("pub fn painting()") {
-                        writeln!(paintings, "    all.push(({name:?}, apis::{name}::painting()));").unwrap();
-                    }
+                    writeln!(paintings, "        ({name:?}, apis::{name}::painting()),").unwrap();
                 } else {
-                    if fs::read_to_string(&path).unwrap_or_default().contains("pub fn dimensions()") {
-                        writeln!(dimensions, "    all.extend(edges::{name}::dimensions());").unwrap();
-                    }
-                    if fs::read_to_string(&path).unwrap_or_default().contains("pub fn frame_numbers()") {
-                        writeln!(frame_numbers, "    all.extend(edges::{name}::frame_numbers());").unwrap();
-                    }
+                    writeln!(edges, "        ({name:?}, edges::{name}::edge_type()),").unwrap();
                     let supplied = base.join(&name).join("generators");
                     let mut own: Vec<String> = fs::read_dir(&supplied).map_or(vec![], |d| {
                         d.filter_map(|e| e.ok()).filter(|e| e.path().join("mod.rs").is_file()).map(|e| e.file_name().into_string().expect("generator directory names are UTF-8")).collect()
@@ -135,18 +123,6 @@ fn main() {
                     if !own.is_empty() {
                         println!("cargo::rerun-if-changed={}", supplied.display());
                         fs::write(Path::new(&out).join("generators").join(format!("{name}.rs")), modules).unwrap();
-                    }
-                    if fs::read_to_string(&path).unwrap_or_default().contains("pub fn viewpoints()") {
-                        writeln!(viewpoints, "    all.extend(edges::{name}::viewpoints());").unwrap();
-                    }
-                    if fs::read_to_string(&path).unwrap_or_default().contains("pub fn uses()") {
-                        writeln!(uses, "    all.extend(edges::{name}::uses());").unwrap();
-                    }
-                    if fs::read_to_string(&path).unwrap_or_default().contains("pub fn between()") {
-                        writeln!(between, "    all.extend(edges::{name}::between());").unwrap();
-                    }
-                    if fs::read_to_string(&path).unwrap_or_default().contains("pub fn observers()") {
-                        writeln!(observers, "    all.extend(edges::{name}::observers());").unwrap();
                     }
                 }
             }
@@ -178,18 +154,13 @@ fn main() {
     writeln!(code, "/// Every part found, edge types, then components, then node types, then APIs, each kind sorted by name.\npub const PARTS: &[mr_core::Part] = &[\n{list}];").unwrap();
     writeln!(
         code,
-        "/// The library the system uses: every component (the edge types' generators among them, all by\n/// name), node type and API.\npub fn library() -> mr_core::Library {{\n    static CODE: std::sync::OnceLock<std::sync::Arc<mr_core::far::Code>> = std::sync::OnceLock::new();\n    let mut components = vec![\n{components}    ];\n    components.extend(generators());\n    components.sort_by_key(|(name, _)| *name);\n    mr_core::Library::new(\n        components,\n        vec![\n{types}        ],\n        vec![\n{apis}        ],\n    )\n    .with_code(CODE.get_or_init(|| std::sync::Arc::new(code())).clone())\n}}"
+        "/// The library the system uses: every component (the edge types' generators among them, all by\n/// name), node type, edge type and API.\npub fn library() -> mr_core::Library {{\n    static CODE: std::sync::OnceLock<std::sync::Arc<mr_core::far::Code>> = std::sync::OnceLock::new();\n    let mut components = vec![\n{components}    ];\n    components.extend(generators());\n    components.sort_by_key(|(name, _)| *name);\n    mr_core::Library::new(\n        components,\n        vec![\n{types}        ],\n        vec![\n{apis}        ],\n    )\n    .with_edges(edge_types().iter().map(|(name, t)| (*name, t.ports.clone())).collect())\n    .with_code(CODE.get_or_init(|| std::sync::Arc::new(code())).clone())\n}}"
     )
     .unwrap();
     writeln!(code, "/// Every generator an edge type supplies (its `generators/`), by name.\n#[allow(clippy::vec_init_then_push)]\npub fn generators() -> Vec<(&'static str, mr_core::MakeComponent)> {{\n    let mut all = vec![];\n{generators}    all\n}}").unwrap();
-    writeln!(code, "/// Every way an edge type offers to show its values as an image.\npub fn observers() -> Vec<Observer> {{\n    let mut all = vec![];\n{observers}    all\n}}").unwrap();
-    writeln!(code, "/// How each API that does makes pictures on a window's device, by name.\n#[allow(clippy::vec_init_then_push)]\npub fn paintings() -> Vec<(&'static str, paint::Painting)> {{\n    let mut all = vec![];\n{paintings}    all\n}}").unwrap();
-    writeln!(code, "/// Every way an edge type offers to say which features a value of it uses.\npub fn uses() -> Vec<Uses> {{\n    let mut all = vec![];\n{uses}    all\n}}").unwrap();
-    writeln!(code, "/// Every way an edge type offers to say what lies between two of its values.\npub fn between() -> Vec<Between> {{\n    let mut all = vec![];\n{between}    all\n}}").unwrap();
-    writeln!(code, "/// Every way an edge type offers to give its values as a width and height.\npub fn dimensions() -> Vec<Dimensions> {{\n    let mut all = vec![];\n{dimensions}    all\n}}").unwrap();
-    writeln!(code, "/// Every way an edge type offers to hold the frame's number.\npub fn frame_numbers() -> Vec<FrameNumber> {{\n    let mut all = vec![];\n{frame_numbers}    all\n}}").unwrap();
+    writeln!(code, "/// How each API that does makes pictures on a window's device, by name.\npub fn paintings() -> Vec<(&'static str, paint::Painting)> {{\n    let all = [\n{paintings}    ];\n    all.into_iter().filter_map(|(name, p)| Some((name, p?))).collect()\n}}").unwrap();
+    writeln!(code, "/// Every edge type as its directory declares it, by name, made once.\npub fn edge_types() -> &'static [(&'static str, EdgeType)] {{\n    static ALL: std::sync::OnceLock<Vec<(&'static str, EdgeType)>> = std::sync::OnceLock::new();\n    ALL.get_or_init(|| vec![\n{edges}    ])\n}}").unwrap();
     writeln!(code, "/// Every world the program may feed input nodes with, by name.\n#[allow(clippy::vec_init_then_push)]\npub fn worlds() -> Vec<(&'static str, World)> {{\n    let mut all = vec![];\n{worlds}    all\n}}").unwrap();
-    writeln!(code, "/// Every way an edge type offers to steer its values as a viewpoint.\npub fn viewpoints() -> Vec<Viewpoint> {{\n    let mut all = vec![];\n{viewpoints}    all\n}}").unwrap();
     // The parts' tests linked against the library as other crates link it (`tests/linked.rs`).
     fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("linked.rs"), linked).unwrap();
     fs::write(

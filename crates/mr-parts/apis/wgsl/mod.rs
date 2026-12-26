@@ -563,8 +563,8 @@ impl Wgsl {
 const NAME: &str = "wgsl";
 
 /// How it makes pictures on a window's device ([`crate::paint`]).
-pub fn painting() -> crate::paint::Painting {
-    paint::PAINTING
+pub fn painting() -> Option<crate::paint::Painting> {
+    Some(paint::PAINTING)
 }
 
 pub fn api() -> ApiDecl {

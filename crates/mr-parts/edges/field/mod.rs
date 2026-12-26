@@ -340,8 +340,23 @@ fn observer<T: Element + Into<Rgb>>(code: &'static [(&'static str, &'static str)
     crate::Observer { ty: std::any::TypeId::of::<Value<T>>(), seen: seen::<T>, code }
 }
 
-pub fn observers() -> Vec<crate::Observer> {
-    vec![observer::<Rgb>(SHOWN), observer::<Rgb8>(SHOWN_8)]
+/// The type as declared here: of a colour. A field of an element of another edge type's is declared
+/// by that type, which has it ([`crate::EdgeType::grid_of`]).
+pub fn edge_type() -> crate::EdgeType {
+    let observers = vec![observer::<Rgb>(SHOWN), observer::<Rgb8>(SHOWN_8)];
+    crate::EdgeType { observers, ..crate::EdgeType::of(port::<Rgb>) }
+}
+
+impl crate::EdgeType {
+    /// It, stating also grids of `T`, an element of its own.
+    pub(crate) fn grid_of<T: Element>(self) -> crate::EdgeType {
+        self.and(port::<T>(""))
+    }
+
+    /// It, stating also grids of the elements of `F`, a family of its own.
+    pub(crate) fn grid_of_family<F: Family>(self) -> crate::EdgeType {
+        self.and(parted::<F>(""))
+    }
 }
 
 /// The generators this type supplies: components making its values for the checks of its

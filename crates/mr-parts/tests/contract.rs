@@ -353,10 +353,10 @@ const KNOB: Kind = Kind {
 
 const EDGE_TYPE: Kind = Kind {
     name: "edge type",
-    ty: "mr_core::Port",
+    ty: "mr_parts::EdgeType",
     dir: "edges",
     made_of: &[
-        "Category", "Kind", "Stored", "ApiType", "Element", "Form", "Combining", "Difference", "Field", "Empty",
+        "Port", "Category", "Kind", "Stored", "ApiType", "Element", "Form", "Combining", "Difference", "Field", "Empty",
         "TypeFn", "Region", "Within", "Cursor", "CursorValue", "Parts", "TypePart", "Follows", "Family",
         "ElementPart", "Members", "Set", "Laid", "Nil", "Has", "Not", "Valued", "Chosen",
     ],
@@ -417,9 +417,28 @@ const EDGE_TYPE: Kind = Kind {
         rule("T11d", Author, Test("written_form::a_form_an_api_s_extension_lacks_is_refused")),
         says("a split it states gives its values back word for word", Author, Test("split_type::every_type_stating_a_split_gives_its_values_back_word_for_word")),
         rule("T20b", Core, Test("shares::each_algorithm_of_a_type_is_checked")),
-        // An optional function in a file of its own is found by the build in the text of that file.
-        says("an optional function it states for the CPU is one the build found by its declaration, not its text", Core, Nothing),
-        says("some component's port carries it", Author, Nothing),
+        says("what it offers beyond its ports is said in its declaration, which the build calls by its directory", Author, Type("mr_parts::EdgeType::observers")),
+        says("the checks walk over it whether or not a component carries it", Core, Test("declarations::an_edge_type_no_component_carries_is_walked")),
+        says("a directory declares it", Author, Walk {
+            ask: |seen, t| {
+                let made = seen.library.made();
+                kept(!made.undeclared().iter().any(|p| p.ty == t.of::<Port>().ty), "only a component's port states it")
+            },
+            planted: || {
+                let seen = passing(|_| {});
+                let first = edge_types(&seen).remove(0);
+                (seen, Thing::new("number", first))
+            },
+        }),
+        says("one directory declares it", Author, Refusal {
+            when: Listed, by: "mr_core::meta::refused", ask: refused, said: "`one` and `two` declare one edge type",
+            planted: || {
+                let number = || vec![Port::of::<u32>("")];
+                let mut seen = passing(|_| {});
+                *seen.library.edges_mut() = vec![("one", number()), ("two", number())];
+                seen
+            },
+        }),
     ],
 };
 
@@ -578,8 +597,14 @@ const FEATURE: Kind = Kind {
                 (seen, Thing::new("shine", feature("it shines")))
             },
         }),
-        // All of them stand in one file of the library's crate.
-        says("it is declared in a file of its own", Author, Untrue),
+        // Those of `src/featured.rs` cannot be left out: one declaration makes them and the list.
+        says("a view can request it", Author, Walk {
+            ask: |seen, t| kept(edge_types(seen).iter().filter_map(|p| p.parts.as_ref()).any(|p| p.stated.contains(&t.name.as_str())), "no edge type's input node states it"),
+            planted: || {
+                let shine = feature("it shines");
+                (passing(|c| c.inputs[0].only_with = vec![shine]), Thing::new("shine", shine))
+            },
+        }),
         rule("F8a", Core, Type("mr_core::of_system::OF_SYSTEM")),
     ],
 };
@@ -755,20 +780,9 @@ fn components(seen: &Seen) -> Vec<Thing> {
     seen.library.made().parts.iter().map(|p| Thing::new(p.name, p.component.clone())).collect()
 }
 
-/// A port of each edge type the components' ports carry, and of each its members are of.
+/// A port of each edge type of the library.
 fn edge_types(seen: &Seen) -> Vec<Port> {
-    fn with_members(p: &Port, out: &mut Vec<Port>) {
-        if out.iter().any(|q| q.ty == p.ty) {
-            return;
-        }
-        out.push(p.clone());
-        if let Some(parts) = p.parts.as_ref().filter(|q| q.members) {
-            (0..parts.parts.len()).for_each(|k| with_members(&p.member(k), out));
-        }
-    }
-    let mut out = vec![];
-    seen.library.made().parts.iter().flat_map(ports).for_each(|p| with_members(p, &mut out));
-    out
+    seen.library.made().edges.clone()
 }
 
 fn ports(p: &meta::Part) -> impl Iterator<Item = &Port> {

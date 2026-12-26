@@ -85,10 +85,10 @@ fn component<C: Conversion>(c: &C, lib: &Library) -> Component {
     let ty = <C::Is<'static> as Converted>::declared();
     let made = lib.made();
     let ports = |given: bool| made.parts.iter().flat_map(move |p| if given { &p.component.outputs } else { &p.component.inputs });
-    // Taken or given as the library's components take or give a value of the type; one none of
-    // them has is a plain value of the process.
+    // Taken or given as the library's components take or give a value of the type, else as the
+    // type is declared; one the library has not is a plain value of the process.
     let port = |name: &'static str, e: crate::EdgeOf, given: bool| {
-        let like = ports(given).chain(ports(!given)).find(|p| p.typed() == e.ty && p.truth_of.is_none());
+        let like = ports(given).chain(ports(!given)).chain(&made.edges).find(|p| p.typed() == e.ty && p.truth_of.is_none());
         let plain = || Port { ty: e.ty, ty_name: e.ty_name, ..Port::of::<()>(name) };
         like.map_or_else(plain, |p| of_its_type(p, name))
     };

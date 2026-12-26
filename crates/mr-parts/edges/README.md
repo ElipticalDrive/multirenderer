@@ -2,8 +2,11 @@ One directory per edge type, named by the type (lower snake case), holding a `mo
 the type itself and the components using it name it.
 
 `mod.rs` defines the carried value (an `Arc` of a trait object for a type of open functions; a
-stored form for a grid or a set of items) and `pub fn observers() -> Vec<crate::Observer>`,
-the ways its values can be shown as an image (often none); one may also state an element's colour in
+stored form for a grid or a set of items), its port, and `pub fn edge_type() -> crate::EdgeType`,
+which declares it: `crate::EdgeType::of(port)`, with `.grid_of::<Sample>()` for each element of its
+own that a field carries. The build finds it by its directory, and the library lists it whether or
+not a component carries it. What a type offers beyond its port is a field of that declaration. Its
+`observers` are the ways its values can be shown as an image; one may also state an element's colour in
 the language of an API that makes pictures on a window's device (`Observer::code`), which shows the
 same without reading the values back.
 
@@ -14,7 +17,7 @@ one, elements are compared for equality only.
 
 A stored form may name fields (`Stored::fields`): the numbers a one-element value is given by in
 text, as an input node's value in a program (`s.input("TYPE").field("x", 1)`) or on the command line. An
-edge type may also offer `pub fn viewpoints() -> Vec<crate::Viewpoint>`: how a fly window steers
+edge type may also offer `viewpoints`: how a fly window steers
 its values as an eye and a point looked at.
 
 An edge type may state regions of its values (`mr_core::Region`: a name and a test of a value,

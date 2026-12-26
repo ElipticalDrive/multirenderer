@@ -1419,7 +1419,8 @@ pub(crate) fn unplaced(lib: &Library, c: &Component) -> String {
 /// A fragment of structure providing a value: its nodes and edges, and the node and port giving it.
 type Way = (Generated, String, &'static str);
 
-/// Per type of the library's ports stating its splits and each split stated of it, once each and
+/// Per edge type stating its splits and each split stated of it, by the type or by a component's
+/// port of it, once each and
 /// found by itself (by the type's name and the split's): how many values its generators gave (as a
 /// component's inputs are given theirs) that split into pieces and joined by the join they carry
 /// come back word for word, or the first that did not. Each value is split over a few grids among
@@ -1432,19 +1433,18 @@ pub fn split_round_trips(lib: &Library) -> Vec<(&'static str, &'static str, Resu
     let place = Place { unit: None, api, shown: String::new() };
     let mut seen: Vec<(TypeId, crate::split::Identity)> = vec![];
     let mut out = vec![];
-    for (_, c) in components(lib) {
-        let ports = c.inputs.iter().chain(&c.outputs);
-        for (port, split) in ports.flat_map(|p| p.splittings.iter().map(move |s| (p, s))).filter(|(_, s)| !s.is_rejoin()) {
-            let stated = (port.typed(), split.identity());
-            if seen.contains(&stated) {
-                continue;
-            }
-            seen.push(stated);
-            // What the type's own code panics of is a finding.
-            let tried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| round_trips(lib, port, split, &place)));
-            let tried = tried.unwrap_or_else(|p| Err(format!("its split panicked: {}", crate::compile::panic_text(&*p))));
-            out.push((port.ty_name, split.name(), tried));
+    let made = lib.made();
+    let ports = made.edges.iter().chain(made.ports());
+    for (port, split) in ports.flat_map(|p| p.splittings.iter().map(move |s| (p, s))).filter(|(_, s)| !s.is_rejoin()) {
+        let stated = (port.typed(), split.identity());
+        if seen.contains(&stated) {
+            continue;
         }
+        seen.push(stated);
+        // What the type's own code panics of is a finding.
+        let tried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| round_trips(lib, port, split, &place)));
+        let tried = tried.unwrap_or_else(|p| Err(format!("its split panicked: {}", crate::compile::panic_text(&*p))));
+        out.push((port.ty_name, split.name(), tried));
     }
     out
 }
@@ -1491,7 +1491,7 @@ fn values_of(lib: &Library, port: &crate::Port, place: &Place) -> Result<(Vec<Va
     Ok((out, count))
 }
 
-/// Per stored type of the library's ports and each way it states of becoming a raw stream
+/// Per stored type of the library and each way it states of becoming a raw stream
 /// ([`crate::Way`]; the one its stored form gives among them), found by itself: how many values its
 /// generators gave (or its stored form made of drawn words) that written and read again are the
 /// value, or within what the way states it loses; or the first that was not, naming the values of

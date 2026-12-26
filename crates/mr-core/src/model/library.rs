@@ -31,14 +31,16 @@ pub fn node_maker(f: impl Fn(&Knobs) -> Box<dyn DynNode> + Send + Sync + 'static
     std::sync::Arc::new(f)
 }
 
-/// The parts the system may use: components, node types and APIs by name. The lists change
-/// only through [`Library::components_mut`], [`Library::types_mut`] and [`Library::apis_mut`],
-/// each drawing a new [`Library::identity`].
+/// The parts the system may use: components, node types, edge types and APIs by name. The lists
+/// change only through [`Library::components_mut`], [`Library::types_mut`], [`Library::edges_mut`]
+/// and [`Library::apis_mut`], each drawing a new [`Library::identity`].
 pub struct Library {
     /// The components by name; each makes its declaration.
     components: Vec<(&'static str, MakeComponent)>,
     /// The node types by name ([`NodeType`]).
     types: Vec<(&'static str, MakeNodeType)>,
+    /// The edge types by name, each with a port of every type it declares.
+    edges: Vec<(&'static str, Vec<Port>)>,
     /// The APIs by name, as their parts declare them.
     apis: Vec<(&'static str, crate::ApiDecl)>,
     /// The number drawn when the lists above were made or last changed ([`Library::identity`]).
@@ -64,6 +66,7 @@ pub struct Library {
 impl Clone for Library {
     fn clone(&self) -> Library {
         let mut copy = Library::new(self.components.clone(), self.types.clone(), self.apis.clone());
+        copy.edges = self.edges.clone();
         copy.identity = self.identity;
         copy.code = self.code.clone();
         copy.made = self.made.lock().unwrap_or_else(|e| e.into_inner()).clone().into();
@@ -83,7 +86,13 @@ impl Library {
     pub fn new(components: Vec<(&'static str, MakeComponent)>, types: Vec<(&'static str, MakeNodeType)>, apis: Vec<(&'static str, crate::ApiDecl)>) -> Library {
         let identity = new_identity();
         let (made, declared, made_count) = Default::default();
-        Library { components, types, apis, identity, made, declared, made_count, code: Default::default() }
+        Library { components, types, edges: vec![], apis, identity, made, declared, made_count, code: Default::default() }
+    }
+
+    /// It, its edge types being `edges`, by name, each with a port of every type it declares.
+    pub fn with_edges(mut self, edges: Vec<(&'static str, Vec<Port>)>) -> Library {
+        *self.edges_mut() = edges;
+        self
     }
 
     /// It, its parts' code being `code` ([`Library::code`]).
@@ -106,7 +115,7 @@ impl Library {
 
     /// Which lists this library has: a number drawn process-wide when it was made and anew at
     /// each change of its lists; a copy keeps it. Two libraries of one identity list the same
-    /// components, node types and APIs.
+    /// components, node types, edge types and APIs.
     pub fn identity(&self) -> u64 {
         self.identity
     }
@@ -119,6 +128,12 @@ impl Library {
     /// The node types by name ([`NodeType`]).
     pub fn types(&self) -> &[(&'static str, MakeNodeType)] {
         &self.types
+    }
+
+    /// The edge types by name, each with a port of every type it declares. What walks over edge
+    /// types goes over [`crate::meta::Made::edges`], which holds their members too.
+    pub fn edges(&self) -> &[(&'static str, Vec<Port>)] {
+        &self.edges
     }
 
     /// The APIs by name, as their parts declare them.
@@ -136,6 +151,12 @@ impl Library {
     pub fn types_mut(&mut self) -> &mut Vec<(&'static str, MakeNodeType)> {
         self.identity = new_identity();
         &mut self.types
+    }
+
+    /// The edge types to change in place; the library draws a new identity.
+    pub fn edges_mut(&mut self) -> &mut Vec<(&'static str, Vec<Port>)> {
+        self.identity = new_identity();
+        &mut self.edges
     }
 
     /// The APIs to change in place; the library draws a new identity.
@@ -224,7 +245,7 @@ mod tests {
         let other = Library::new(vec![("a", maker())], vec![], vec![]);
         assert_ne!(lib.identity(), other.identity(), "each library its own number");
         let was = lib.identity();
-        let _ = (lib.components().len(), lib.types().len(), lib.apis().len());
+        let _ = (lib.components().len(), lib.types().len(), lib.edges().len(), lib.apis().len());
         let _ = lib.listed("a");
         assert_eq!(lib.identity(), was, "a read keeps it");
         assert_eq!(lib.clone().identity(), was, "a copy keeps it");
@@ -237,6 +258,8 @@ mod tests {
         changed(&lib, "components_mut");
         lib.types_mut().clear();
         changed(&lib, "types_mut");
+        lib.edges_mut().clear();
+        changed(&lib, "edges_mut");
         lib.apis_mut().clear();
         changed(&lib, "apis_mut");
     }

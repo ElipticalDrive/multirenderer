@@ -163,8 +163,78 @@ pub fn program_at(at: impl AsRef<std::path::Path>) -> Result<Option<Written>, St
     Ok(built)
 }
 
+/// An edge type as its directory declares it (`pub fn edge_type()` in its `mod.rs`): the types of
+/// value it states, and what it offers of them beyond their ports.
+#[derive(Default)]
+pub struct EdgeType {
+    /// A port of each type of value it states, but for the members of one it states, which are
+    /// found by it ([`mr_core::Port::member`]).
+    pub ports: Vec<mr_core::Port>,
+    /// How its values are shown as an image.
+    pub observers: Vec<Observer>,
+    /// How its values are steered as a viewpoint.
+    pub viewpoints: Vec<Viewpoint>,
+    /// How its values are given as a width and height.
+    pub dimensions: Vec<Dimensions>,
+    /// How its values hold the frame's number.
+    pub frame_numbers: Vec<FrameNumber>,
+    /// Which features a value of it uses.
+    pub uses: Vec<Uses>,
+    /// What lies between two of its values.
+    pub between: Vec<Between>,
+}
+
+impl EdgeType {
+    /// The edge type of the values `port` carries, offering nothing: what it offers is stated
+    /// over it (`EdgeType { observers, ..EdgeType::of(port) }`).
+    pub fn of(port: fn(&'static str) -> mr_core::Port) -> EdgeType {
+        EdgeType::default().and(port(""))
+    }
+
+    /// It, stating also the values `port` carries.
+    pub fn and(mut self, port: mr_core::Port) -> EdgeType {
+        self.ports.push(port);
+        self
+    }
+}
+
+/// What the edge types offer of one kind.
+fn offered<T: Copy>(of: fn(&EdgeType) -> &[T]) -> Vec<T> {
+    edge_types().iter().flat_map(|(_, t)| of(t)).copied().collect()
+}
+
+/// Every way an edge type offers to show its values as an image.
+pub fn observers() -> Vec<Observer> {
+    offered(|t| &t.observers)
+}
+
+/// Every way an edge type offers to steer its values as a viewpoint.
+pub fn viewpoints() -> Vec<Viewpoint> {
+    offered(|t| &t.viewpoints)
+}
+
+/// Every way an edge type offers to give its values as a width and height.
+pub fn dimensions() -> Vec<Dimensions> {
+    offered(|t| &t.dimensions)
+}
+
+/// Every way an edge type offers to hold the frame's number.
+pub fn frame_numbers() -> Vec<FrameNumber> {
+    offered(|t| &t.frame_numbers)
+}
+
+/// Every way an edge type offers to say which features a value of it uses.
+pub fn uses() -> Vec<Uses> {
+    offered(|t| &t.uses)
+}
+
+/// Every way an edge type offers to say what lies between two of its values.
+pub fn between() -> Vec<Between> {
+    offered(|t| &t.between)
+}
+
 /// A way to steer values of one stored type as a viewpoint (an eye and a point looked at), as
-/// a fly window does; edge types offer them (`viewpoints()` in their `mod.rs`), found by type.
+/// a fly window does; edge types offer them ([`EdgeType::viewpoints`]), found by type.
 #[derive(Clone, Copy)]
 pub struct Viewpoint {
     pub ty: std::any::TypeId,
@@ -178,8 +248,8 @@ pub struct Viewpoint {
 pub type Look = ([f64; 3], [f64; 3]);
 
 /// A way to give values of one stored type as a width and height, as the command line (`WxH`)
-/// and a window (its size) give a frame's size; edge types offer them (`dimensions()` in their
-/// `mod.rs`), found by type.
+/// and a window (its size) give a frame's size; edge types offer them
+/// ([`EdgeType::dimensions`]), found by type.
 #[derive(Clone, Copy)]
 pub struct Dimensions {
     pub ty: std::any::TypeId,
@@ -189,8 +259,8 @@ pub struct Dimensions {
 
 /// A way a stored type holds the frame's number (which frame this one is, counted from the
 /// first, 1) as a part given on demand: set from outside with its value once a frame, where the
-/// value holds the part ([`frames`]); edge types offer them (`frame_numbers()` in their
-/// `mod.rs`), found by type.
+/// value holds the part ([`frames`]); edge types offer them
+/// ([`EdgeType::frame_numbers`]), found by type.
 #[derive(Clone, Copy)]
 pub struct FrameNumber {
     pub ty: std::any::TypeId,
@@ -457,7 +527,7 @@ pub mod through;
 pub use feed::{Asked, Fed, Feeder, Supplier};
 
 /// A way a stored type says which features a value of it uses, given in its stored form (a
-/// list of media holding one: media); edge types offer them (`uses()` in their `mod.rs`),
+/// list of media holding one: media); edge types offer them ([`EdgeType::uses`]),
 /// found by type. What a world uses follows from its members' values ([`World::features`]).
 #[derive(Clone, Copy)]
 pub struct Uses {
@@ -468,7 +538,7 @@ pub struct Uses {
 /// A way a stored type whose values are changes ([`mr_core::Port::changes`]) says what lies
 /// between two of its values, in their stored form: the changes making what `to` makes of
 /// nothing out of what `from` makes of nothing. An element alike in both is left out, and one
-/// `to` has not is taken away. Edge types offer them (`between()` in their `mod.rs`), found by type. Every
+/// `to` has not is taken away. Edge types offer them ([`EdgeType::between`]), found by type. Every
 /// such type a world feeds has one: the feeder says by it what is held now ([`Feeder`]).
 #[derive(Clone, Copy)]
 pub struct Between {
@@ -477,8 +547,8 @@ pub struct Between {
 }
 
 /// A way to show values of one stored type: what is seen of one, given in its stored form with
-/// the extent of the grid it was written over; edge types offer them (`observers()` in their
-/// `mod.rs`), found by type. `None`: the words do not fill that grid.
+/// the extent of the grid it was written over; edge types offer them
+/// ([`EdgeType::observers`]), found by type. `None`: the words do not fill that grid.
 #[derive(Clone, Copy)]
 pub struct Observer {
     pub ty: std::any::TypeId,

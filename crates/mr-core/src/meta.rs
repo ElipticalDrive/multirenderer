@@ -36,7 +36,14 @@ pub struct Made {
     pub types: Vec<(&'static str, NodeType)>,
     /// The components in the library's order.
     pub parts: Vec<Part>,
-    /// The stored types they carry, found once when first asked
+    /// A port of each edge type, each type once: those the library's edge types declare
+    /// ([`Library::edges`]) and their members, to any depth, whether or not a component carries
+    /// them; then those only its components carry ([`Made::undeclared`]). Every walk over edge
+    /// types goes over this list.
+    pub edges: Vec<Port>,
+    /// How many of [`Made::edges`] are declared: the first of them.
+    declared: usize,
+    /// The stored ones among them, found once when first asked
     /// ([`crate::input::stored_types`]).
     pub(crate) stored: std::sync::OnceLock<Vec<(String, crate::Port)>>,
 }
@@ -67,11 +74,21 @@ impl Made {
     }
 
     /// The name the user sees for edge type `e`: the category its ports declare
-    /// ([`crate::Port::category_name`]), from the first port of a component carrying it; a type
-    /// no component carries by its Rust type's name, paths cut.
+    /// ([`crate::Port::category_name`]); a type the library has not by its Rust type's name,
+    /// paths cut.
     pub fn edge_named(&self, e: &EdgeOf) -> String {
-        let mut ports = self.parts.iter().flat_map(|p| p.component.inputs.iter().chain(&p.component.outputs));
-        ports.find(|p| p.typed() == e.ty).map_or_else(|| crate::input::shortened(e.ty_name), crate::Port::category_name)
+        self.edges.iter().find(|p| p.typed() == e.ty).map_or_else(|| crate::input::shortened(e.ty_name), crate::Port::category_name)
+    }
+
+    /// Every port the components state.
+    pub fn ports(&self) -> impl Iterator<Item = &Port> {
+        self.parts.iter().flat_map(|p| p.component.inputs.iter().chain(&p.component.outputs))
+    }
+
+    /// A port of each edge type a component carries and no edge type of the library declares: a
+    /// program's own.
+    pub fn undeclared(&self) -> &[Port] {
+        &self.edges[self.declared..]
     }
 
     /// The components of node type `ty`, in the library's order.
@@ -103,7 +120,7 @@ impl Library {
         }
         let types: Vec<(&'static str, NodeType)> =
             self.types().iter().map(|(n, f)| (*n, f())).collect();
-        let mut made = Made { identity, types, parts: vec![], stored: Default::default() };
+        let mut made = Made { identity, types, parts: vec![], edges: vec![], declared: 0, stored: Default::default() };
         made.parts = self
             .components()
             .iter()
@@ -114,6 +131,11 @@ impl Library {
                 Part { name, component, ty, meaning }
             })
             .collect();
+        let mut edges = vec![];
+        self.edges().iter().flat_map(|e| &e.1).for_each(|p| with_members(p, &mut edges));
+        made.declared = edges.len();
+        made.ports().for_each(|p| with_members(p, &mut edges));
+        made.edges = edges;
         let made = Arc::new(made);
         *lock() = Some(made.clone());
         made
@@ -299,8 +321,9 @@ pub fn refused(lib: &Library) -> Vec<String> {
     out.extend(types.iter().flat_map(|(n, t)| of_misfit(n, t)));
     out.extend(of_unstated(types));
     out.extend(made.parts.iter().filter_map(|p| misfit(&made, lib, p.name, &p.component).or_else(|| undecided(lib, &made, p.name, &p.component))));
-    out.extend(carried(&made).iter().filter_map(|p| named_twice(&edge_type(p), crate::input::settable(p))));
-    out.extend(carried(&made).iter().filter_map(|p| declared_twice(&ways_of(p), &crate::stream::knobs(p))));
+    out.extend(declared_misfit(lib));
+    out.extend(made.edges.iter().filter_map(|p| named_twice(&edge_type(p), crate::input::settable(p))));
+    out.extend(made.edges.iter().filter_map(|p| declared_twice(&ways_of(p), &crate::stream::knobs(p))));
     out.extend(core_knobs().iter().filter_map(|(of, knobs)| declared_twice(of, knobs)));
     out
 }
@@ -318,8 +341,7 @@ pub fn knobs(lib: &Library) -> Vec<(String, Vec<KnobDecl>)> {
     let components = made.parts.iter().map(|p| (format!("component `{}`", p.name), p.component.knobs.clone()));
     let of_type = |p: &Port| (edge_type(p), crate::input::declared(p).map(|k| k.knob).collect());
     let of_ways = |p: &Port| (ways_of(p), crate::stream::knobs(p));
-    let types = carried(&made);
-    components.chain(types.iter().map(of_type)).chain(types.iter().map(of_ways)).chain(core_knobs()).collect()
+    components.chain(made.edges.iter().map(of_type)).chain(made.edges.iter().map(of_ways)).chain(core_knobs()).collect()
 }
 
 /// The declarations of [`knobs`] the core itself makes.
@@ -342,13 +364,15 @@ fn edge_type(port: &Port) -> String {
     format!("edge type `{}`", port.category_name())
 }
 
-/// A port of each edge type the components of `made` carry and of its members, each type once.
-fn carried(made: &Made) -> Vec<Port> {
-    let mut types = vec![];
-    for p in made.parts.iter().flat_map(|p| p.component.inputs.iter().chain(&p.component.outputs)) {
-        with_members(p, &mut types);
-    }
-    types
+/// What is wrong with what the edge types of `lib` declare: one declaring nothing, a type
+/// declared twice.
+fn declared_misfit(lib: &Library) -> Vec<String> {
+    let nothing = lib.edges().iter().filter(|e| e.1.is_empty()).map(|e| format!("edge type `{}` declares no port: nothing says what it carries", e.0));
+    let all: Vec<(&str, &Port)> = lib.edges().iter().flat_map(|(n, ports)| ports.iter().map(move |p| (*n, p))).collect();
+    let first = |p: &Port| all.iter().find(|(_, q)| q.ty == p.ty).expect("it is among them");
+    let twice = all.iter().filter(|(_, p)| !std::ptr::eq(first(p).1, *p));
+    let twice = twice.map(|(n, p)| format!("`{}` and `{n}` declare one {}: a type is declared in one place", first(p).0, edge_type(p)));
+    nothing.chain(twice).collect()
 }
 
 /// Adds to `types` a port of `port`'s type and of each of its members', to any depth, each type
@@ -501,18 +525,21 @@ fn undecided(lib: &Library, made: &Made, name: &str, c: &Component) -> Option<St
 pub fn unfed(lib: &Library) -> Vec<String> {
     let made = lib.made();
     let mut out: Vec<String> = vec![];
+    let mut say = |why: String| {
+        if !out.contains(&why) {
+            out.push(why);
+        }
+    };
+    let listed = |p: &Port| -> Vec<&Part> { p.generators.iter().filter_map(|g| made.part(g)).filter(|q| q.meaning == Some(Meaning::Generator)).collect() };
+    for p in made.edges.iter().chain(made.parts.iter().flat_map(|p| &p.component.inputs)) {
+        let known = listed(p);
+        for g in p.generators.iter().filter(|g| !known.iter().any(|q| q.name == **g)) {
+            say(format!("edge type `{}` lists `{g}`, which is no generator of the library", p.category_name()));
+        }
+    }
     for p in &made.parts {
         for i in &p.component.inputs {
-            let listed: Vec<&Part> = i.generators.iter().filter_map(|g| made.part(g)).filter(|q| q.meaning == Some(Meaning::Generator)).collect();
-            let mut say = |why: String| {
-                if !out.contains(&why) {
-                    out.push(why);
-                }
-            };
-            for g in i.generators.iter().filter(|g| !listed.iter().any(|q| q.name == **g)) {
-                say(format!("edge type `{}` lists `{g}`, which is no generator of the library", i.category_name()));
-            }
-            if !listed.iter().any(|q| q.component.outputs.iter().any(|o| o.typed() == i.typed())) {
+            if !listed(i).iter().any(|q| q.component.outputs.iter().any(|o| o.typed() == i.typed())) {
                 say(format!("component `{}`: its input `{}` is of edge type `{}`, which lists no generator giving it: no check can feed it", p.name, i.name, i.category_name()));
             }
         }

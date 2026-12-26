@@ -3,7 +3,7 @@
 //! carries: one function, once a run, handing on the value its caller set last (in its
 //! stored form, so it crosses to a worker process like everything else), else the value the
 //! structure gives. Setting it remakes no node and builds nothing: it is a value, not a knob.
-use std::{any::TypeId, sync::Arc};
+use std::sync::Arc;
 
 use crate::{
     Component, Domain, DynNode, FnDecl, Io, Library, Need, Out, Port, Read, Write,
@@ -38,9 +38,9 @@ pub(crate) fn shortened(ty_name: &str) -> String {
     out + &last(&path)
 }
 
-/// Every stored type the library's components carry, each once, by the name the user sees
-/// ([`Port::category_name`]), as the port of an input node of that type: the same whichever
-/// component carries it first; and the raw stream, the system's own ([`crate::stream`]).
+/// Every stored type of the library ([`crate::meta::Made::edges`]), each once, by the name the user
+/// sees ([`Port::category_name`]), as the port of an input node of that type; and the raw stream,
+/// the system's own ([`crate::stream`]).
 pub fn stored_types(lib: &Library) -> Vec<(String, Port)> {
     found(&lib.made()).to_vec()
 }
@@ -53,59 +53,32 @@ fn found(made: &crate::meta::Made) -> &[(String, Port)] {
 
 /// [`stored_types`] of the declarations `made`.
 fn find(made: &crate::meta::Made) -> Vec<(String, Port)> {
-    let mut seen: Vec<TypeId> = vec![];
     let mut out: Vec<(String, Port)> = vec![];
-    for c in made.parts.iter().map(|p| &p.component) {
-        for p in c.inputs.iter().chain(&c.outputs) {
-            let members = p.parts.as_ref().filter(|m| m.members).map_or(0, |m| m.parts.len());
-            // Its members, and theirs, to any depth.
-            let mut todo: Vec<Port> = (0..members).map(|k| p.member(k)).collect();
-            while let Some(m) = todo.pop() {
-                if let Some(parts) = m.parts.as_ref().filter(|q| q.members) {
-                    todo.extend((0..parts.parts.len()).map(|k| m.member(k)));
-                }
-                if !seen.contains(&m.ty) {
-                    seen.push(m.ty);
-                    let m = Port {
-                        name: INPUT_PORT,
-                        need: Need::Always,
-                        asynchronous: false,
-                        carries: vec![],
-                        reads: vec![],
-                        gives: vec![],
-                        ..m
-                    };
-                    out.push((m.category_name(), m));
-                }
-            }
-            // A type exists only with the features every port of it does: one port's own are no type's.
-            if let Some((_, first)) = out.iter_mut().find(|(_, o)| o.ty == p.ty) {
-                first.only_with.retain(|f| p.only_with.contains(f));
-            }
-            if (p.stored.is_some() || members > 0) && !seen.contains(&p.ty) {
-                seen.push(p.ty);
-                // The type's own facts and the features it exists only with: what one port of it
-                // states of its node (its regions, functions, parts read, given or carried) is no
-                // input's.
-                let port = Port {
-                    name: INPUT_PORT,
-                    need: Need::Always,
-                    asynchronous: false,
-                    within: vec![],
-                    offers: vec![],
-                    uses: vec![],
-                    carries: vec![],
-                    reads: vec![],
-                    gives: vec![],
-                    ..p.clone()
-                };
-                out.push((port.category_name(), port));
-            }
-        }
+    for p in made.edges.iter().filter(|p| p.stored.is_some() || p.has_members()) {
+        // A type exists only with the features every port of it does: one port's own are no type's.
+        let mut only_with = p.only_with.clone();
+        only_with.retain(|f| made.ports().filter(|q| q.ty == p.ty).all(|q| q.only_with.contains(f)));
+        // The type's own facts and the features it exists only with: what one port of it
+        // states of its node (its regions, functions, parts read, given or carried) is no
+        // input's.
+        let port = Port {
+            name: INPUT_PORT,
+            need: Need::Always,
+            asynchronous: false,
+            within: vec![],
+            offers: vec![],
+            uses: vec![],
+            only_with,
+            carries: vec![],
+            reads: vec![],
+            gives: vec![],
+            ..p.clone()
+        };
+        out.push((port.category_name(), port));
     }
     // The system's own, which no component need carry: what a node `read` takes.
     let stream = crate::stream::port(INPUT_PORT);
-    if !seen.contains(&stream.ty) {
+    if !out.iter().any(|(_, p)| p.ty == stream.ty) {
         out.push((stream.category_name(), stream));
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));

@@ -242,7 +242,7 @@ fn every_type_stating_a_split_gives_its_values_back_word_for_word() {
     // Each of the algorithms of a type stating several.
     assert!(all.iter().any(|(ty, by, _)| all.iter().any(|(other, another, _)| ty == other && by != another)), "{all:?}");
     // Planted: the first type found splits by a stored form losing an element.
-    let ports = lib.made().parts.iter().flat_map(|p| p.component.inputs.iter().chain(&p.component.outputs).cloned()).collect::<Vec<_>>();
+    let ports = lib.made().edges.clone();
     // The lists are among them.
     let split = |list: &str| ports.iter().any(|p| p.category_name() == list && !p.splittings.is_empty());
     let unsplit: Vec<_> = ["faces", "points", "quads", "triangles", "tiles", "instances"].into_iter().filter(|list| !split(list)).collect();
@@ -250,12 +250,14 @@ fn every_type_stating_a_split_gives_its_values_back_word_for_word() {
     let first = ports.iter().find(|p| p.ty_name == all[0].0).expect("the type found");
     FORM.set(first.stored_form().expect("a stored form")).ok();
     let mut planted = lib.clone();
+    let fault = |p: &mut Port| {
+        let wrong = Port { stored: Some(Stored { download: dropping, ..*FORM.get().unwrap() }), splittings: vec![], ..p.clone() };
+        p.splittings = wrong.splits_as_stored(Across::Anywhere).splittings;
+    };
+    planted.edges_mut().iter_mut().flat_map(|e| &mut e.1).filter(|p| p.ty == first.ty).for_each(fault);
     for (_, make) in planted.components_mut().iter_mut() {
         let mut c = make();
-        for p in c.inputs.iter_mut().chain(c.outputs.iter_mut()).filter(|p| p.ty == first.ty) {
-            let wrong = Port { stored: Some(Stored { download: dropping, ..*FORM.get().unwrap() }), splittings: vec![], ..p.clone() };
-            p.splittings = wrong.splits_as_stored(Across::Anywhere).splittings;
-        }
+        c.inputs.iter_mut().chain(c.outputs.iter_mut()).filter(|p| p.ty == first.ty).for_each(fault);
         *make = mr_core::component_maker(move || c.clone());
     }
     let caught = mr_core::check::split_round_trips(&planted);

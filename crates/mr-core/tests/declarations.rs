@@ -483,3 +483,27 @@ fn a_value_of_the_run_before_is_of_another_input_of_its_type() {
     assert_eq!(refused(&[("b", "a"), ("b", "c")]), [said("b", "c", ", but states what `b` is twice")]);
     assert_eq!(refused(&[("d", "b")]), [said("d", "b", ", and to be of the same data as others: it is of the data `b` is")]);
 }
+
+/// An edge type is of the library by its declaration: one no component carries is among the
+/// types an input node may be of, its knobs are among those declared, its generators are asked
+/// for, and what is wrong with it is refused and warned of, each naming it.
+#[test]
+fn an_edge_type_no_component_carries_is_walked() {
+    fn lone(names: [&'static str; 2]) -> Library {
+        let knob = |name| mr_core::InputKnob { knob: mr_core::KnobDecl { name, ..mr_core::KnobDecl::NONE }, apply: |_, _, _| {}, member: "", recompiles: false, widens: false };
+        let stored = Stored { input_knobs: names.map(knob).to_vec().leak(), ..Stored::new(1, upload, download) };
+        let category = mr_core::Category::new("lone numbers", "A number nobody carries.");
+        let port = Port::of::<u32>("").category(category).stored(stored).generators(&["absent"]);
+        Library::new(vec![], vec![], vec![]).with_edges(vec![("lone", vec![port])])
+    }
+    let sound = lone(["low", "high"]);
+    assert!(mr_core::input::stored_type(&sound, "lone numbers").is_ok());
+    assert_eq!(meta::refused(&sound), Vec::<String>::new());
+    assert!(meta::knobs(&sound).iter().any(|(of, knobs)| of == "edge type `lone numbers`" && knobs.len() == 2));
+    assert!(meta::warned(&sound).iter().any(|w| w.contains("edge type `lone numbers`")), "{:?}", meta::warned(&sound));
+    assert_eq!(meta::unfed(&sound), ["edge type `lone numbers` lists `absent`, which is no generator of the library"]);
+    let twice = meta::refused(&lone(["low", "low"]));
+    assert!(matches!(&twice[..], [why] if why.contains("edge type `lone numbers`") && why.contains("`low`")), "{twice:?}");
+    let nothing = Library::new(vec![], vec![], vec![]).with_edges(vec![("mute", vec![])]);
+    assert_eq!(meta::refused(&nothing), ["edge type `mute` declares no port: nothing says what it carries"]);
+}

@@ -10,6 +10,11 @@ impl Backend for Probe {
     }
 }
 
+/// It makes no pictures.
+pub fn painting() -> Option<crate::paint::Painting> {
+    None
+}
+
 pub fn api() -> ApiDecl {
     ApiDecl {
         facts: ApiFacts { native: true, shader: false, allocates: true, fuses: false, ties: &[], repeats: &[], band: u32::MAX },

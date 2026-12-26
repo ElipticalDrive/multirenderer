@@ -104,7 +104,7 @@ pub struct NodeTypeAbout {
     pub form: &'static [MetaField],
 }
 
-/// An edge type seen on ports.
+/// An edge type of the library.
 #[derive(Clone, Debug)]
 pub struct EdgeTypeAbout {
     pub name: String,
@@ -327,25 +327,27 @@ fn port(p: &Port, name: String) -> PortAbout {
     PortAbout { name: p.name.into(), ty: Some(name), ty_doc: p.category.map(|k| k.sentence()), need: p.need, asynchronous: p.asynchronous, starts_as: p.starts_as, list: p.list, stored, declared: true, notes }
 }
 
-/// The types ports of `lib` carry, by name.
+/// The edge types of `lib`, by name, each with the ports carrying it.
 fn edge_types(lib: &Library, names: &HashMap<TypeId, String>) -> Vec<EdgeTypeAbout> {
-    let mut out: BTreeMap<String, EdgeTypeAbout> = BTreeMap::new();
-    for part in &lib.made().parts {
-        let (component, c) = (part.name, part.component.clone());
+    let made = lib.made();
+    let named = |p: &Port| names.get(&p.ty).cloned().unwrap_or_else(|| p.category_name());
+    let about = |p: &Port| EdgeTypeAbout {
+        name: named(p),
+        doc: p.category.map(|k| k.sentence()),
+        words: p.stored.map(|s| s.words),
+        fields: p.stored.map_or(vec![], |s| s.fields.iter().map(|f| f.name).collect()),
+        functions: p.type_fns.iter().map(function).collect(),
+        parts: p.parts.as_ref().map_or(vec![], |p| p.parts.iter().map(|p| (p.name, p.doc)).collect()),
+        given: vec![],
+        taken: vec![],
+    };
+    let mut out: BTreeMap<String, EdgeTypeAbout> = made.edges.iter().map(|p| (named(p), about(p))).collect();
+    for part in &made.parts {
+        let c = &part.component;
         for (p, gives) in c.inputs.iter().map(|p| (p, false)).chain(c.outputs.iter().map(|p| (p, true))) {
-            let name = names[&p.ty].clone();
-            let t = out.entry(name.clone()).or_insert_with(|| EdgeTypeAbout {
-                name,
-                doc: p.category.map(|k| k.sentence()),
-                words: p.stored.map(|s| s.words),
-                fields: p.stored.map_or(vec![], |s| s.fields.iter().map(|f| f.name).collect()),
-                functions: p.type_fns.iter().map(function).collect(),
-                parts: p.parts.as_ref().map_or(vec![], |p| p.parts.iter().map(|p| (p.name, p.doc)).collect()),
-                given: vec![],
-                taken: vec![],
-            });
+            let t = out.get_mut(&named(p)).expect("the library lists every type a port carries");
             let ports = if gives { &mut t.given } else { &mut t.taken };
-            ports.push(format!("{component}.{}", p.name));
+            ports.push(format!("{}.{}", part.name, p.name));
         }
     }
     out.into_values().collect()

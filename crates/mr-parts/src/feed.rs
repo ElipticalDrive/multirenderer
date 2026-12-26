@@ -137,7 +137,7 @@ impl Held {
     fn of(port: &mr_core::Port, before: Vec<u32>) -> Option<Held> {
         let join = port.changes?;
         let between = crate::between().into_iter().find(|b| b.ty == port.ty).map(|b| b.changes);
-        let unsaid = || panic!("`{}`: a type of changes a world feeds states `between()`", port.ty_name);
+        let unsaid = || panic!("`{}`: a type of changes a world feeds offers `EdgeType::between`", port.ty_name);
         let between = between.unwrap_or_else(unsaid);
         Some(Held { join, between, later: vec![], first: 0, settled: 0, before })
     }

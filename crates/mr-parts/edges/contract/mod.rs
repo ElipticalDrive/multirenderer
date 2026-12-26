@@ -16,3 +16,7 @@ pub fn port(name: &'static str) -> Port {
         "One code per item probed of the ways it breaks its type's contract.",
     ))
 }
+
+pub fn edge_type() -> crate::EdgeType {
+    crate::EdgeType::of(port)
+}

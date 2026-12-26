@@ -411,21 +411,19 @@ fn every_top_level_wgsl_name_of_the_edge_types_and_the_prelude_is_declared_once(
     let text = text_api(&lib);
     // Each declaration text with its declarers.
     let mut texts: Vec<(&str, Vec<String>)> = vec![(PRELUDE, vec!["the prelude".into()])];
-    for &(name, _) in lib.components() {
-        let c = lib.component(name).unwrap();
-        for p in c.inputs.iter().chain(&c.outputs) {
-            let mut ports = vec![p.clone()];
-            if let Some(parts) = &p.parts {
-                ports.extend(parts.sets_checked().into_iter().map(|held| p.holding(held)));
-            }
-            for q in &ports {
-                let who = format!("edge type `{}`", q.ty_name);
-                for d in q.decls(text).into_iter().filter(|d| !d.trim().is_empty()) {
-                    match texts.iter_mut().find(|(t, _)| *t == d) {
-                        Some((_, by)) if by.contains(&who) => {}
-                        Some((_, by)) => by.push(who.clone()),
-                        None => texts.push((d, vec![who.clone()])),
-                    }
+    let made = lib.made();
+    for p in made.edges.iter().chain(made.ports()) {
+        let mut ports = vec![p.clone()];
+        if let Some(parts) = &p.parts {
+            ports.extend(parts.sets_checked().into_iter().map(|held| p.holding(held)));
+        }
+        for q in &ports {
+            let who = format!("edge type `{}`", q.ty_name);
+            for d in q.decls(text).into_iter().filter(|d| !d.trim().is_empty()) {
+                match texts.iter_mut().find(|(t, _)| *t == d) {
+                    Some((_, by)) if by.contains(&who) => {}
+                    Some((_, by)) => by.push(who.clone()),
+                    None => texts.push((d, vec![who.clone()])),
                 }
             }
         }

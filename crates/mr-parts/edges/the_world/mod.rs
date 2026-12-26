@@ -118,22 +118,20 @@ pub fn world<W: Own>(doc: &'static str, settings: &'static [mr_core::KnobDecl]) 
     crate::World { doc, settings: lighting::lights::day::with_day(settings), port, feed: feed::<W>, repeats, small: W::SMALL }
 }
 
-/// What its members' values use: the sky lighting, lights of a size their extent, lights naming a
+/// Beside the world, its textures' levels, which a node makes of its pictures. What its members'
+/// values use: the sky lighting, lights of a size their extent, lights naming a
 /// texture light textures, pictures textures (fractional coordinates where a face's corners do not
 /// cover its picture once, and transparency where one refines the light let through), a material
-/// letting light through transparency, media media.
-pub fn uses() -> Vec<crate::Uses> {
-    vec![lighting::sky::uses(), lighting::lights::uses(), materials::pictures::uses(), materials::transmission::uses(), lighting::media::uses()]
-}
-
-/// What lies between two values of its changes to the cells ([`geometry::between`]).
-pub fn between() -> Vec<crate::Between> {
-    vec![geometry::between()]
-}
-
-/// Textures are shown as a sheet of the materials' faces ([`materials::sheet`]).
-pub fn observers() -> Vec<crate::Observer> {
-    materials::observers()
+/// letting light through transparency, media media. What lies between two values is said of its
+/// changes to the cells. Textures are shown as a sheet of the materials' faces
+/// ([`materials::sheet`]).
+pub fn edge_type() -> crate::EdgeType {
+    crate::EdgeType {
+        uses: vec![lighting::sky::uses(), lighting::lights::uses(), materials::pictures::uses(), materials::transmission::uses(), lighting::media::uses()],
+        between: vec![geometry::between()],
+        observers: vec![materials::observer()],
+        ..crate::EdgeType::of(port).and(materials::levels::output(""))
+    }
 }
 
 /// The generators this type supplies: components making its values for the checks of its

@@ -4,6 +4,17 @@
 //! the library's ports.
 use std::any::TypeId;
 
+use mr_core::{Library, Port};
+
+/// Every port the library states, each with who states it: its edge types, carried or not, and its
+/// components.
+fn ports(library: &Library) -> Vec<(String, Port)> {
+    let made = library.made();
+    let types = made.edges.iter().map(|p| ("edge type".to_string(), p.clone()));
+    let of = |p: &mr_core::meta::Part| p.component.inputs.iter().chain(&p.component.outputs).map(|q| (p.name.to_string(), q.clone())).collect::<Vec<_>>();
+    types.chain(made.parts.iter().flat_map(of)).collect()
+}
+
 /// Each Rust type of the library's ports as declared (holding no part), with its whole
 /// category name, once per port; a port without a category or a sentence named.
 #[test]
@@ -12,34 +23,30 @@ fn every_port_type_declares_one_category_of_its_own() {
     let mut whole = vec![];
     let mut elements = vec![];
     let mut missing = vec![];
-    let library = mr_parts::library();
-    for (component, make) in library.components() {
-        let c = make();
-        for p in c.inputs.iter().chain(&c.outputs) {
-            let Some(category) = p.category.filter(|k| !k.name.is_empty()) else {
-                missing.push(format!("{component}.{}: {} declares no category", p.name, p.ty_name));
-                continue;
-            };
-            let mut said = Some(&category);
-            while let Some(k) = said {
-                if k.doc.trim().is_empty() {
-                    missing.push(format!("{component}.{}: category `{}` says nothing", p.name, k.name));
-                }
-                said = k.of;
+    for (component, p) in ports(&mr_parts::library()) {
+        let Some(category) = p.category.filter(|k| !k.name.is_empty()) else {
+            missing.push(format!("{component}.{}: {} declares no category", p.name, p.ty_name));
+            continue;
+        };
+        let mut said = Some(&category);
+        while let Some(k) = said {
+            if k.doc.trim().is_empty() {
+                missing.push(format!("{component}.{}: category `{}` says nothing", p.name, k.name));
             }
-            if let Some(parts) = &p.parts {
-                for held in parts.sets_checked() {
-                    let v = p.holding(held);
-                    assert_eq!(v.category, p.category, "{component}.{} holding {held:#b}", p.name);
-                }
+            said = k.of;
+        }
+        if let Some(parts) = &p.parts {
+            for held in parts.sets_checked() {
+                let v = p.holding(held);
+                assert_eq!(v.category, p.category, "{component}.{} holding {held:#b}", p.name);
             }
-            named.push((p.ty, p.ty_name, category.named()));
-            whole.push((component, p.name, category));
-            let mut inside = category.of;
-            while let Some(e) = inside {
-                elements.push((component, p.name, e));
-                inside = e.of;
-            }
+        }
+        named.push((p.ty, p.ty_name, category.named()));
+        whole.push((component.clone(), p.name, category));
+        let mut inside = category.of;
+        while let Some(e) = inside {
+            elements.push((component.clone(), p.name, e));
+            inside = e.of;
         }
     }
     assert!(missing.is_empty(), "{}", missing.join("\n"));
@@ -75,19 +82,17 @@ fn every_port_type_declares_one_category_of_its_own() {
 #[test]
 fn every_port_type_says_what_it_is_in_a_sentence() {
     let mut types = vec![];
-    for (component, make) in mr_parts::library().components() {
-        for p in make().inputs.iter().chain(&make().outputs) {
-            let k = p.category.unwrap_or_else(|| panic!("{component}.{}: no category", p.name));
-            let said = k.sentence();
-            let one = said.ends_with('.') && !said.contains(". ");
-            assert!(one, "{component}.{}: {said:?}", p.name);
-            if let Some(e) = k.of {
-                assert!(said.starts_with(&format!("A {} of {}: ", k.name, e.named())), "{said}");
-                assert!(said.to_lowercase().ends_with(&e.sentence().to_lowercase()), "{said}");
-            }
-            if !types.contains(&p.ty) {
-                types.push(p.ty);
-            }
+    for (component, p) in ports(&mr_parts::library()) {
+        let k = p.category.unwrap_or_else(|| panic!("{component}.{}: no category", p.name));
+        let said = k.sentence();
+        let one = said.ends_with('.') && !said.contains(". ");
+        assert!(one, "{component}.{}: {said:?}", p.name);
+        if let Some(e) = k.of {
+            assert!(said.starts_with(&format!("A {} of {}: ", k.name, e.named())), "{said}");
+            assert!(said.to_lowercase().ends_with(&e.sentence().to_lowercase()), "{said}");
+        }
+        if !types.contains(&p.ty) {
+            types.push(p.ty);
         }
     }
     assert!(types.len() > 20, "{} types", types.len());
@@ -99,23 +104,20 @@ fn every_port_type_says_what_it_is_in_a_sentence() {
 fn every_field_of_colours_is_seen() {
     let observers = mr_parts::observers();
     let (mut unseen, mut fields) = (vec![], 0);
-    for (component, make) in mr_parts::library().components() {
-        let c = make();
-        for p in c.inputs.iter().chain(&c.outputs) {
-            let coloured = p.category.is_some_and(|k| {
-                k.name == "field" && k.of.is_some_and(|e| e.carries(&mr_parts::image::COLOUR))
-            });
-            if !coloured {
-                continue;
-            }
-            fields += 1;
-            let held = p.parts.as_ref().map_or(vec![0], |parts| parts.sets_checked());
-            for held in held {
-                let ty = if p.parts.is_some() { p.holding(held).ty } else { p.ty };
-                if !observers.iter().any(|o| o.ty == ty) {
-                    let name = p.ty_name;
-                    unseen.push(format!("{component}.{}: no observer of {name}", p.name));
-                }
+    for (component, p) in ports(&mr_parts::library()) {
+        let coloured = p.category.is_some_and(|k| {
+            k.name == "field" && k.of.is_some_and(|e| e.carries(&mr_parts::image::COLOUR))
+        });
+        if !coloured {
+            continue;
+        }
+        fields += 1;
+        let held = p.parts.as_ref().map_or(vec![0], |parts| parts.sets_checked());
+        for held in held {
+            let ty = if p.parts.is_some() { p.holding(held).ty } else { p.ty };
+            if !observers.iter().any(|o| o.ty == ty) {
+                let name = p.ty_name;
+                unseen.push(format!("{component}.{}: no observer of {name}", p.name));
             }
         }
     }
