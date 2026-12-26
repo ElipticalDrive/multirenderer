@@ -955,13 +955,16 @@ fn giving(parts: &[(&'static str, Makes)]) -> Library {
     lib.components_mut().push(("gives", mr_core::component_of::<Hands>(generator)));
     lib.components_mut().extend(parts.iter().map(|(n, c)| (*n, mr_core::component_maker(*c))));
     lib.types_mut().push(("planted_source", source));
+    fn listing<'a>(ports: impl Iterator<Item = &'a mut Port>) {
+        ports.filter(|p| p.typed() == parted().1.typed()).for_each(|p| p.generators = &["gives"]);
+    }
+    // The type's own declaration, which an input node of it is made by, and every component's.
+    listing(lib.edges_mut().iter_mut().flat_map(|(_, ports)| ports));
     for (_, make) in lib.components_mut() {
         let own = make.clone();
         *make = mr_core::component_maker(move || {
             let mut c = own();
-            for p in c.inputs.iter_mut().chain(&mut c.outputs).filter(|p| p.typed() == parted().1.typed()) {
-                p.generators = &["gives"];
-            }
+            listing(c.inputs.iter_mut().chain(&mut c.outputs));
             c
         });
     }
@@ -1564,13 +1567,17 @@ fn a_component_more_changes_only_the_structures_it_is_drawn_into() {
     let mut more = lib.clone();
     let make = lib.listed(generator.name).unwrap().1.clone();
     more.components_mut().insert(0, ("planted_more", make));
+    let listing = move |p: &mut Port| {
+        if p.typed() == ty {
+            p.generators = Box::leak([&["planted_more"], p.generators].concat().into_boxed_slice());
+        }
+    };
+    more.edges_mut().iter_mut().flat_map(|(_, ports)| ports).for_each(listing);
     for (_, make) in more.components_mut() {
         let own = make.clone();
         *make = mr_core::component_maker(move || {
             let mut c = own();
-            for p in c.inputs.iter_mut().filter(|p| p.typed() == ty) {
-                p.generators = Box::leak([&["planted_more"], p.generators].concat().into_boxed_slice());
-            }
+            c.inputs.iter_mut().for_each(listing);
             c
         });
     }
