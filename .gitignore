@@ -1,6 +1,4 @@
 /target
-/runs
-/plans
 .idea/
 /.agent/
 /CLAUDE.local.md

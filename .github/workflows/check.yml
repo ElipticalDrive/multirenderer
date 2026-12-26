@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     # One machine cannot run every test inside its time (lavapipe: `references` alone took over
     # 75 minutes): the tests run as eight shares on eight machines (MR_CHECK_PART), everything
-    # else (spec, builds, clippy, the Windows cross-checks) on a ninth. A red share leaves the
+    # else (spec, layout, builds, clippy, the Windows cross-checks) on a ninth. A red share leaves the
     # others running: each gives its verdict.
     strategy:
       fail-fast: false
@@ -48,7 +48,7 @@ jobs:
                | tail -3 | sed 's/^/[watch] kernel: /'
            done) &
           if [ "${{ matrix.part }}" = static ]; then
-            python3 scripts/check.py spec build clippy release windows
+            python3 scripts/check.py spec layout build clippy release windows
           else
             MR_CHECK_PART=${{ matrix.part }}/8 python3 scripts/check.py test
           fi

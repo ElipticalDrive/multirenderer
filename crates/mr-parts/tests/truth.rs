@@ -141,7 +141,7 @@ fn a_truth_is_written_by_a_function_of_its_own() {
     assert!(shared.is_empty(), "functions writing a truth and more: {shared:?}");
 }
 
-/// Each that maps a colour, behind a structure's (`tests/light_share.rs` shows it of an open one): its contract alone read, the truth's function is not run;
+/// Each that maps a colour, behind a structure's (`tests/light_asked_of_nodes.rs` shows it of an open one): its contract alone read, the truth's function is not run;
 /// the truth alone read, it is.
 #[test]
 fn a_truth_nothing_reads_is_not_worked_out() {

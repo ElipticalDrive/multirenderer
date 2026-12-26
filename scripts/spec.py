@@ -11,8 +11,7 @@ three digits.
 Checked: a number heads one section only; every number cited anywhere in the tree (`[G17]` in
 text, `rule("G17", ..)` in a contract table) heads a section; every file of the directory stands
 in the README's index with the numbers it holds, and the index names no other; no word the
-vocabulary retires stands outside its row there; no file is longer than LIMIT words. Of the
-procedures (`procedures/`): each stands in their README's index and has the parts of PARTS in that order, a
+vocabulary retires stands outside its row there. Of the procedures (`procedures/`): each stands in their README's index and has the parts of PARTS in that order, a
 link of theirs leads to a file, and a cost named is a column of `cost.py`."""
 import pathlib
 import re
@@ -23,7 +22,6 @@ import cost
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs/architecture"
-LIMIT = 2500
 ID = r"[A-Z]{1,2}\d{1,3}"
 HEADING = re.compile(rf"#+ ({ID}(?:(?:, |–){ID})*) (.+)")
 ROW = re.compile(rf"\| \*\*([^|*]+)\*\* \| ({ID}(?:, {ID})*) \| .*\|")
@@ -133,8 +131,6 @@ def lint():
     pages = [f"procedures/{p.name}" for p in sorted((DOC / "procedures").glob("*.md"))]
     for f in files + ["README.md"] + pages:
         text = (DOC / f).read_text()
-        if len(text.split()) > LIMIT:
-            problems.append(f"docs/architecture/{f}: {len(text.split())} words, more than {LIMIT}")
         for number, line in enumerate(text.splitlines(), 1):
             if (m := banned.search(line)) and not (f == "vocabulary.md" and number in allowed):
                 problems.append(f"docs/architecture/{f}:{number}: the retired word `{m.group(1)}`")

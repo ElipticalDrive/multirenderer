@@ -35,8 +35,8 @@ holds a section and never states it. A cost that grows is a warning, never an er
 - Who changes it, and how: [Keeping to this document](keeping-to-this-document.md).
 - `scripts/check.py spec` holds its form: a number heads one section, every number cited anywhere
   in the tree exists, every file stands below with its numbers, no retired word of the
-  [Vocabulary](vocabulary.md) stands, no file grows past 2500 words, and each procedure has its parts
-  and stands in its index.
+  [Vocabulary](vocabulary.md) stands, and each procedure has its parts and stands in its index;
+  `scripts/check.py layout`, that no file grows past 2500 words.
 
 ## Files and their sections
 

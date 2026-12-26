@@ -60,8 +60,8 @@
 #[path = "knob_ranges.rs"] mod knob_ranges;
 #[path = "labels.rs"] mod labels;
 #[path = "late.rs"] mod late;
+#[path = "light_asked_of_nodes.rs"] mod light_asked_of_nodes;
 #[path = "light_kept.rs"] mod light_kept;
-#[path = "light_share.rs"] mod light_share;
 #[path = "light_textures.rs"] mod light_textures;
 #[path = "linked.rs"] mod linked;
 #[path = "lists.rs"] mod lists;

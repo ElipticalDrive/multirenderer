@@ -9,7 +9,7 @@ Before each step (and each stage of `component`) whose usual time passes 30 s, o
 expected time (the median of its last passing runs); before one not run yet, that no estimate
 exists yet.
 
-  scripts/check.py [spec|build|clippy|test [FILE...]|release|windows|all]...
+  scripts/check.py [spec|layout|build|clippy|test [FILE...]|release|windows|all]...
   (a FILE named `units`: every library's and binary's own unit tests and the documentation
   examples of the libraries that are only dylibs, which no tests/ file runs)
   scripts/check.py one NAME...
@@ -19,7 +19,8 @@ exists yet.
   scripts/check.py counts [DIR...]
   scripts/check.py hang --self-check
 
-Default: spec build clippy test. `spec`: the lint of the constitution, docs/architecture/
+Default: spec layout build clippy test. `layout`: the lint of where everything lies
+(`scripts/layout.py`). `spec`: the lint of the constitution, docs/architecture/
 (`scripts/spec.py`). `build`: the workspace and its tests in the `verify` profile
 (optimised, debug assertions and overflow checks on), warnings count as failures. `clippy`:
 clippy over the workspace, every warning a failure. Clippy brings the cross-check of one Windows
@@ -104,7 +105,7 @@ if {"-h", "--help"} & set(sys.argv[1:]):
     sys.exit(print(__doc__))
 logs = ROOT / "target" / "logs"
 logs.mkdir(parents=True, exist_ok=True)
-what = sys.argv[1:] or ["spec", "build", "clippy", "test"]
+what = sys.argv[1:] or ["spec", "layout", "build", "clippy", "test"]
 changed_args = []
 if what[0] == "changed":
     what, changed_args = ["changed"], what[1:]
@@ -115,8 +116,8 @@ if what[0] == "records" and what[1:] not in ([], ["--self-check"]):
 if what[0] == "component" and len(what) not in (2, 3) or what[0] == "component" and what[2:] not in ([], ["--no-record"]):
     sys.exit("component: name one component (and perhaps --no-record)")
 if "all" in what:
-    what = ["spec", "build", "clippy", "test", "release", "windows"]
-STEPS = {"spec", "build", "clippy", "test", "release", "windows"}
+    what = ["spec", "layout", "build", "clippy", "test", "release", "windows"]
+STEPS = {"spec", "layout", "build", "clippy", "test", "release", "windows"}
 # Clippy brings a Windows cross-check with it: code gated by platform is otherwise seen by CI
 # alone. Brought so, it checks one target (the code gated by `windows` is the same for both, and
 # the second costs as much again: 15 s of CPU after a one-line change in a component); `windows`
@@ -1118,8 +1119,8 @@ def step(w):
     rc = 0
     if w == "clippy" and "windows" in what and available_gb() >= BESIDE_GB:
         beside["windows"] = concurrent.futures.ThreadPoolExecutor(1).submit(windows_checks)
-    if w == "spec":
-        r = subprocess.run([sys.executable, str(ROOT / "scripts/spec.py")], cwd=ROOT)
+    if w in ("spec", "layout"):
+        r = subprocess.run([sys.executable, str(ROOT / f"scripts/{w}.py")], cwd=ROOT)
         rc |= r.returncode != 0
     elif w == "build":
         s, t = cargo(["build", "--workspace", "--all-targets", "--profile", "verify", "--message-format=short"], logs / "build-verify.log")

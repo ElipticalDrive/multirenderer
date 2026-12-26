@@ -60,7 +60,7 @@ program step by step, up to a picture in the view: each step says what to do and
 library's own words for what it names, and goes on once the program, or how it runs, is as the
 step says, however it was done. `do it for me` makes the step's script lines, `back` shows the step
 before (it stays until the program changes), `leave` closes it. The tour is a file of steps
-(`tours/`), its format in `tour.rs`.
+(`crates/mr-editor/tours/`), its format in `tour.rs`.
 
 **The toolbar,** left to right:
 
