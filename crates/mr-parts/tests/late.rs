@@ -18,7 +18,7 @@ use mr_testing::{compiled, frame, frame_stored, structure, unopened};
 
 use mr_parts::{Fed, image::Image};
 use mr_core::structure::Timing;
-use mr_core::{Builds, EdgeHow, BuiltStructure, Options, Program, UnitSpec};
+use mr_core::{Builds, EdgeHow, BuiltStructure, Options, Program, UnitSpec, Why};
 use mr_testing::built;
 
 const SCREEN: [u32; 2] = [80, 50];
@@ -141,7 +141,7 @@ fn a_late_edge_carries_the_previous_frame() {
                     Ok(p) => p,
                     Err(e) => {
                         assert!(
-                            e.iter().all(|e| e.reason.starts_with("mismatched types:") && e.reason.contains("states no empty value")),
+                            e.iter().all(|e| *e == (Why::TypeMismatch, edge.as_str())),
                             "{name}, {edge} late: {e:?}"
                         );
                         continue;
@@ -311,7 +311,7 @@ fn a_cycle_needs_a_timing() {
         };
         let refused = refused.err().expect("a cycle with no timing compiled");
         println!("{name}, plain: {refused:?}");
-        assert!(refused.iter().any(|e| e.reason.contains("cycle")), "{refused:?}");
+        assert!(refused.iter().any(|e| e.why == Why::Cycle), "{refused:?}");
         let mut late = plain.clone();
         let k = late.edges.iter().position(|e| e.to == to).unwrap();
         late.edges[k].timing = Timing::Late;
@@ -531,7 +531,7 @@ fn late_edges_calling_each_other_in_a_cycle_are_a_self_reference() {
         t.read("f", h.out("f")).late();
     });
     let e = run(cycle).expect_err("refused");
-    assert!(!e.is_empty() && e.iter().all(|e| e.reason.starts_with("a self-reference") && !e.reason.contains("mismatched")), "{e:?}");
+    assert!(!e.is_empty() && e.iter().all(|e| e.why == Why::SelfReference), "{e:?}");
     assert!(e.iter().all(|e| e.at.starts_with("g.b") || e.at.starts_with("h.b")), "{e:?}");
     let chain = built(|s| {
         let (b, h) = (s.node("base").named("b"), s.node("link").named("h"));

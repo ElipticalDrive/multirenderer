@@ -401,8 +401,8 @@ fn a_time_limit_is_the_node_s_whatever_it_runs_and_wherever() {
     for value in [-1.0, f64::NAN, f64::INFINITY] {
         wrong.nodes.iter_mut().find(|n| n.id == "shade").unwrap().knobs = vec![("time_limit".into(), value)];
         let e = mr_core::Program::compile(&wrong, &mr_parts::library()).map(|_| ()).unwrap_err();
-        let of_it: Vec<_> = e.iter().filter(|e| e.reason.contains("time_limit")).collect();
-        assert!(of_it.len() == 1 && of_it[0].at == "shade" && of_it[0].reason.contains("milliseconds"), "{e:?}");
+        let of_it: Vec<_> = e.iter().filter(|e| e.reason.contains("`time_limit`")).collect();
+        assert!(of_it.len() == 1 && *of_it[0] == (mr_core::Why::Value, "shade"), "{e:?}");
     }
 }
 

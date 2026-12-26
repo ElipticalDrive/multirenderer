@@ -370,7 +370,7 @@ fn child_replaced() {
     p.finish_builds();
     frame(&mut p, SCREEN).unwrap();
     let failed = p.build_failures();
-    assert!(!failed.is_empty() && failed[0].reason.contains("replaced on disk"), "{failed:?}");
+    assert!(!failed.is_empty() && failed[0].why == mr_core::Why::Build && failed[0].reason.contains("replaced on disk"), "{failed:?}");
     println!("REFUSED {}", failed[0].reason.lines().next().unwrap());
 }
 

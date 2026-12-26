@@ -13,7 +13,7 @@ use crate::{
 use super::{
     Call, Node,
     engines::{Devices, Engine, choose, splits},
-    failure::{Invalid, invalid, panic_text},
+    failure::{Invalid, Why, panic_text},
 };
 
 /// The nodes of a structure the system stands for, by id: what arrives from another program, gates
@@ -83,14 +83,14 @@ impl Object {
             Object::Component => {
                 let object = (node.decl.new)(&node.knobs);
                 match node.knobs.undeclared(&node.decl) {
-                    Some(why) => return Err(invalid(&node.id, why)),
+                    Some(why) => return Err(Invalid::new(Why::Part, &node.id, why)),
                     None => object,
                 }
             }
             Object::Made(object) => object,
             Object::System(SystemNode::Arrival(a)) => given.arrivals[a].receiver(),
             Object::System(SystemNode::Input(i)) => given.inputs[i].giver(),
-            Object::System(SystemNode::Gate(g)) => given.gates[g].crossing().map_err(|e| invalid(&node.id, e))?,
+            Object::System(SystemNode::Gate(g)) => given.gates[g].crossing().map_err(|e| Invalid::new(Why::Failed, &node.id, e))?,
         })
     }
 
@@ -203,10 +203,10 @@ fn units<'a>(structure: &'a BuiltStructure, devices: &Devices) -> (Units<'a>, Ve
         for d in list {
             match devices.slots.iter().position(|s| s.name == d) {
                 Some(i) if !ds.contains(&i) => ds.push(i),
-                Some(_) => errors.push(invalid(name, format!("device `{d}` given twice"))),
+                Some(_) => errors.push(Invalid::new(Why::Twice, name, format!("device `{d}` given twice"))),
                 None => {
                     let names: Vec<_> = devices.slots.iter().map(|d| d.name).collect();
-                    errors.push(invalid(name, format!("no device `{d}` in this run (there are: {})", names.join(", "))));
+                    errors.push(Invalid::new(Why::Unknown, name, format!("no device `{d}` in this run (there are: {})", names.join(", "))));
                 }
             }
         }
@@ -218,7 +218,7 @@ fn units<'a>(structure: &'a BuiltStructure, devices: &Devices) -> (Units<'a>, Ve
             false => apart.collect(),
         };
         if by_name.insert(Some(name), all).is_some() {
-            errors.push(invalid(name, "a second unit with this name"));
+            errors.push(Invalid::new(Why::Twice, name, "a second unit with this name"));
         }
     }
     // A default unit that is not there, or is a work group, is refused with the topology.
@@ -260,7 +260,7 @@ pub(crate) fn plan_nodes(
     let mut planned = vec![];
     for (k, spec) in structure.nodes.iter().enumerate() {
         if structure.nodes[..k].iter().any(|n| n.id == spec.id) {
-            errors.push(invalid(&spec.id, "a second node with this id"));
+            errors.push(Invalid::new(Why::Twice, &spec.id, "a second node with this id"));
             planned.push(None);
             continue;
         }
@@ -289,7 +289,7 @@ pub(crate) fn plan_nodes(
         (of, e)
     });
     if let Some(([_, later], why)) = crate::model::stated_twice(named) {
-        errors.push(invalid(ids[&later], why));
+        errors.push(Invalid::new(Why::Part, ids[&later], why));
     }
     (planned, errors)
 }
@@ -344,18 +344,18 @@ fn made_of(
     spec: &NodeSpec,
     errors: &mut Vec<Invalid>,
 ) -> Result<MadeOf, Invalid> {
-    let wrong = |e: String| invalid(&spec.id, e);
+    let wrong = |why: Why, e: String| Invalid::new(why, &spec.id, e);
     let id = &spec.id;
     let system = SystemNode::of(given, id);
     let decl = system
         .map(|s| s.component(given, lib))
         .or_else(|| crate::parts::component(lib, structure, spec))
-        .ok_or_else(|| wrong(format!("no component `{}` in the library", spec.component)))?;
-    check_declaration(&decl, lib).map_err(|e| wrong(format!("component `{}` declares itself wrongly: {e}", spec.component)))?;
+        .ok_or_else(|| wrong(Why::Unknown, format!("no component `{}` in the library", spec.component)))?;
+    check_declaration(&decl, lib).map_err(|e| wrong(Why::Part, format!("component `{}` declares itself wrongly: {e}", spec.component)))?;
     let (decl, own, left_out) = crate::features::strip(decl, &structure.without(id));
     let unit = if system.is_some() { Some(&units.host) } else { units.by_name.get(&spec.unit.as_deref()) };
     if unit.is_none() {
-        errors.push(wrong(format!("no unit `{}`", spec.unit.as_deref().unwrap_or_default())));
+        errors.push(wrong(Why::Unknown, format!("no unit `{}`", spec.unit.as_deref().unwrap_or_default())));
     }
     let group = system.is_none() && spec.unit.as_deref().and_then(|u| structure.topology.unit(u)).is_some_and(UnitSpec::is_group);
     let (mut chosen, mut unfit) = (vec![], vec![]);
@@ -369,7 +369,7 @@ fn made_of(
             }
         };
         if group && on.len() > 1 {
-            errors.push(wrong("is on a work group, whose members each run it on one device; it names several".into()));
+            errors.push(wrong(Why::Placement, "is on a work group, whose members each run it on one device; it names several".into()));
             chosen.clear();
             break;
         }
@@ -378,13 +378,13 @@ fn made_of(
     let homeless = !unfit.is_empty();
     let before = unfit.len();
     if group || chosen.len() > 1 {
-        unfit.extend(splits(&decl, group).err().map(|e| Invalid::unfit(id, e)));
+        unfit.extend(splits(&decl, group).err().map(|e| Invalid::new(Why::Unfit, id, e)));
     }
     if group && chosen.len() > 1
         && let Some(f) = decl.functions.iter().find(|f| matches!(f.domain, Domain::Items { .. }))
         && let Some((name, _)) = chosen.iter().map(|&(_, a)| &lib.apis()[a]).find(|(_, a)| !a.facts.native)
     {
-        unfit.push(Invalid::unfit(id, format!("is on a work group, and `{}` runs over the items of a piece, which `{name}` has no way to be given", f.name)));
+        unfit.push(Invalid::new(Why::Unfit, id, format!("is on a work group, and `{}` runs over the items of a piece, which `{name}` has no way to be given", f.name)));
     }
     // Not run in shares, it has nothing to say of where the others would run: the checks after
     // go on with the first.
@@ -413,7 +413,7 @@ fn knobs_of(
     for (name, value) in &spec.knobs {
         match knobs.values.iter_mut().find(|(n, _)| n == name) {
             Some(k) => k.1 = crate::model::as_read(&decl.knobs, name, *value),
-            None => errors.push(invalid(&spec.id, format!("`{}` has no knob `{name}`", spec.component))),
+            None => errors.push(Invalid::new(Why::Unknown, &spec.id, format!("`{}` has no knob `{name}`", spec.component))),
         }
     }
     let departs = crate::Departs::of(decl, &knobs.values, &knobs.without);
@@ -423,13 +423,14 @@ fn knobs_of(
     for (port, form) in decl.outputs.iter().filter_map(|p| Some((p.name, p.form_asked()?))) {
         let values = form.values(&knobs);
         if let Some(why) = (form.lacks)(&values) {
-            errors.push(invalid(&spec.id, format!("`{port}` is of `{}`, whose form cannot be made: {why}", form.name)));
+            errors.push(Invalid::new(Why::Value, &spec.id, format!("`{port}` is of `{}`, whose form cannot be made: {why}", form.name)));
         } else if let Some(why) = form.loses(&values, decl.loss, &departs, devices) {
-            errors.push(invalid(&spec.id, format!("`{port}` is of `{}`, and {why}", form.name)));
+            errors.push(Invalid::new(Why::Value, &spec.id, format!("`{port}` is of `{}`, and {why}", form.name)));
         }
         for (api, a) in lib.apis() {
             if lib.has_code(decl, api) && form.in_api(a.forms).is_none() {
-                errors.push(invalid(
+                errors.push(Invalid::new(
+                    Why::Part,
                     &spec.id,
                     format!("`{port}` is of `{}`, which states a form; the extension of API `{api}` holds no code of it", form.name),
                 ));
@@ -444,12 +445,13 @@ fn knobs_of(
             let p = &decl.outputs[port];
             let Some(c) = p.stored.and_then(|s| s.combine) else {
                 let why = format!("`{}` scatters into `{}` as its type states, and `{}` states no combine", f.name, p.name, p.category_name());
-                errors.push(invalid(&spec.id, why));
+                errors.push(Invalid::new(Why::Part, &spec.id, why));
                 continue;
             };
             for (api, a) in lib.apis() {
                 if lib.has_code(decl, api) && c.in_api(a.combines).is_none() {
-                    errors.push(invalid(
+                    errors.push(Invalid::new(
+                        Why::Part,
                         &spec.id,
                         format!("`{}` is of `{}`, which combines by `{}`; the extension of API `{api}` holds no code of it", p.name, p.category_name(), c.name),
                     ));

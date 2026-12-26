@@ -63,7 +63,7 @@ impl Text {
         }
         let (shipped, changed, said) = (code.shipped, code.changed.is_some(), code.said.clone().map(|s| (s, code.said_at)));
         let running = open.running();
-        let failed = open.session.failure().map(|f| mr_core::Invalid::new(f.at.clone(), format!("failed: {}", f.reason)));
+        let failed = open.session.failure().map(|f| mr_core::Invalid::new(mr_core::Why::Failed, f.at.clone(), format!("failed: {}", f.reason)));
         let reasons: Vec<mr_core::Invalid> = open.session.reasons().iter().cloned().chain(failed).collect();
         let diagnosed = open.doc.diagnosed(&reasons);
         let timed = open.doc.around().options.time_functions;

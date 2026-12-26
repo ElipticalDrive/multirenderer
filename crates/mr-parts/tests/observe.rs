@@ -21,7 +21,7 @@
 use mr_testing::{compiled, structure};
 use mr_core::structure::{End, GateSpec, Timing};
 use mr_core::compile::Output;
-use mr_core::{Builds, BuiltStructure, Invalid, Library, Options, Value};
+use mr_core::{Builds, BuiltStructure, Invalid, Library, Options, Value, Why};
 use mr_parts::Fed;
 use mr_parts::planted::within;
 
@@ -173,7 +173,7 @@ fn observed_with_every_timing() {
             obs.edges[k].gates = vec![GateSpec { knobs: vec![("latency".into(), 0.0)], ..Default::default() }];
             obs.edges[k].observe = Some(SEEN.into());
             match compile(&obs, true, edits).unwrap() {
-                Err(e) => assert!(e.iter().all(|e| e.reason.starts_with("mismatched types: a gate")), "{edge} gated: {e:?}"),
+                Err(e) => assert!(e.iter().all(|e| *e == (Why::TypeMismatch, edge.as_str())), "{edge} gated: {e:?}"),
                 Ok(mut p) => {
                     let report = p.edge_shown(k).unwrap();
                     assert!(report.observed.as_deref().is_some_and(|o| held(o, SEEN)), "{report}");
@@ -251,7 +251,7 @@ fn late_handle(lib: &Library, g: &BuiltStructure, k: usize, edits: f64) -> Optio
         let mut p = match compile(&late, true, edits)? {
             Ok(p) => p,
             Err(e) => {
-                assert!(e.iter().all(|e| e.reason.starts_with("mismatched types:") && e.reason.contains("states no empty value")), "{edge} late: {e:?}");
+                assert!(e.iter().all(|e| *e == (Why::TypeMismatch, edge.as_str())), "{edge} late: {e:?}");
                 return None;
             }
         };
@@ -454,8 +454,9 @@ fn a_name_observed_by_is_taken_once() {
     let edits = 0.0;
     let mut g = structure("plain");
     g.edges[0].observe = Some("image".into());
+    let first = format!("{} -> {}", g.edges[0].from, g.edges[0].to);
     let e = compile(&g, true, edits).unwrap().err().expect("a name taken twice");
-    assert!(e.iter().any(|e| e.reason.contains("another output")), "{e:?}");
+    assert_eq!(e, [(Why::Twice, first.as_str())]);
 }
 
 #[test]

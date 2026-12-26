@@ -41,7 +41,7 @@
 use std::collections::HashMap;
 
 use crate::structure::{End, BuiltStructure, INPUT_PORT, NodeSpec};
-use crate::{Component, Invalid, Knobs, Library, Parts, Port};
+use crate::{Component, Invalid, Knobs, Library, Parts, Port, Why};
 
 /// What one node's ports hold: per input and per output (by name), the bits of the parts held
 /// ([`crate::Parts::bits`]); a port not listed holds none.
@@ -129,10 +129,6 @@ fn by_name(from: &Port, to: &Port, bits: u32) -> u32 {
         (Some(f), Some(t)) => t.bits(f.names(bits)),
         _ => 0,
     }
-}
-
-fn invalid(at: impl ToString, reason: impl ToString) -> Invalid {
-    Invalid::new(at, reason)
 }
 
 
@@ -237,7 +233,7 @@ impl<'g> Table<'g> {
                 match *v {
                     0.0 => {}
                     1.0 => bits |= parts.bits([name.as_str()]),
-                    v => errors.push(invalid(&spec.name, format!("knob `{name}` requests a feature, 1 (requested) or 0, not {v}"))),
+                    v => errors.push(Invalid::new(Why::Value, &spec.name, format!("knob `{name}` requests a feature, 1 (requested) or 0, not {v}"))),
                 }
             }
             if bits != 0 {
@@ -289,7 +285,8 @@ impl<'g> Table<'g> {
             let at = (first + k, 0);
             let lacking = out.get(&at).copied().unwrap_or(0) & !read_out.get(&at).copied().unwrap_or(0);
             if lacking != 0 && known {
-                errors.push(Invalid::unfit(
+                errors.push(Invalid::new(
+                    Why::Unsupported,
                     &spec.name,
                     format!(
                         "requests {}, which none of its readers supports (none reads it, itself or through the nodes passing the value on)",
@@ -308,7 +305,8 @@ impl<'g> Table<'g> {
                         let held = names(self.in_port(at), bits);
                         format!("`{}` holds {}", self.in_port(at).name, if held.is_empty() { "none".into() } else { held.join(", ") })
                     };
-                    errors.push(invalid(
+                    errors.push(Invalid::new(
+                        Why::Conflict,
                         &spec.id,
                         format!("its inputs of one type hold different sets of the features stated: {} and {}; a node is made one way", said(a, x), said(b, y)),
                     ));
@@ -402,7 +400,7 @@ impl Table<'_> {
         twice.dedup_by(|a, b| (a.0, a.1) == (b.0, b.1));
         let errors = twice
             .into_iter()
-            .map(|(n, k, w, v)| invalid(self.ids[n], format!("two values of the knob `{k}` reach it, {w} and {v}; a node is made one way")))
+            .map(|(n, k, w, v)| Invalid::new(Why::Conflict, self.ids[n], format!("two values of the knob `{k}` reach it, {w} and {v}; a node is made one way")))
             .collect();
         (per_node, errors)
     }
@@ -602,7 +600,8 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
             && output_at(&e.from).is_none_or(|o| group(o.0).is_none())
         {
             refused_at.push(e.to.clone());
-            errors.push(Invalid::parts_not_given(
+            errors.push(Invalid::new(
+                Why::PartsNotGiven,
                 &e.to,
                 format!(
                     "reads the part(s) {} of {}, which `{}` does not give on demand (its port states no parts)",
@@ -623,8 +622,9 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
             let e = structure.edges.iter().find(|e| output_at(&e.from) == Some(o) && input_at(&e.to) == Some(i)).expect("an edge");
             let how = if read { "reads" } else { "carries to a reader" };
             refused_at.push(e.to.clone());
-            let make = if group(o.0).is_some() { Invalid::unfit } else { Invalid::parts_not_given };
-            errors.push(make(
+            let why = if group(o.0).is_some() { Why::Unfit } else { Why::PartsNotGiven };
+            errors.push(Invalid::new(
+                why,
                 &e.to,
                 format!(
                     "{how} the part(s) {} of {}, which `{}` {}",
@@ -647,7 +647,8 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
         for (k, _) in values.iter().filter(|(k, _)| c.knobs.iter().any(|d| d.name == *k)) {
             let declares = |p: &&Port| p.stored.is_some_and(|s| s.input_knobs.iter().any(|d| d.recompiles && d.knob.name == *k));
             let by: Vec<String> = ports[n].iter().flat_map(|p| &p.0).filter(declares).map(|p| format!("`{}` ({})", p.name, p.category_name())).collect();
-            errors.push(invalid(
+            errors.push(Invalid::new(
+                Why::Conflict,
                 ids[n],
                 format!(
                     "the knob `{k}` needing recompilation reaches it by its input(s) {}, and `{}` has a knob `{k}` of its own; `$knob.{k}` would be either",

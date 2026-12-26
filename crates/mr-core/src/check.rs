@@ -48,7 +48,7 @@ use crate::feed::Generated;
 use crate::guard::Lacking;
 
 use crate::{
-    ApiType, Cells, Component, Difference, Domain, Element, Library, Measure, Mode, Need, Out, Region, Options, Program, Stored, Takes, Write, Meaning, Rank, UnitSpec, Value,
+    ApiType, Cells, Component, Difference, Domain, Element, Library, Measure, Mode, Need, Out, Region, Options, Program, Stored, Takes, Write, Meaning, Rank, UnitSpec, Value, Why,
     structure::{EdgeSpec, End, BuiltStructure, GateSpec, Kept, NodeSpec, Timing},
 };
 
@@ -179,8 +179,8 @@ pub struct Unscored {
     /// Whether every structure tried (the structures in order up to the first that compiles, then
     /// each other way of feeding each input with the other inputs fed as in it; once per check) was
     /// refused only for what cannot be reached on this machine (a device that cannot be opened,
-    /// or lacks a capability the code declares; [`crate::Invalid::unreachable`]) or as a way
-    /// that does not fit ([`crate::Invalid::unfit`]), one at least for the first: not checked,
+    /// or lacks a capability the code declares; [`crate::Why::Unreachable`]) or as a way
+    /// that does not fit ([`crate::Why::unfit`]), one at least for the first: not checked,
     /// never a failure. Every structure refused as not fitting, any other refusal, of the
     /// component, its reference or any structure tried, whether or not another way compiled (code
     /// a provider chooses is seen only in its way), and any failed run, is a failure. A fault
@@ -2983,7 +2983,7 @@ fn without_ways(e: &str) -> String {
     out
 }
 
-/// Why one way of a check was refused, by the kinds its errors carry ([`crate::Invalid`]): for a
+/// Why one way of a check was refused, by the kinds its errors carry ([`crate::Why`]): for a
 /// fault where any error is neither unreachable nor unfit; else for what cannot be reached here
 /// where any is unreachable; else as not fitting.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2995,9 +2995,9 @@ enum Refused {
 
 impl Refused {
     fn of(errors: &[crate::Invalid]) -> Refused {
-        if errors.is_empty() || errors.iter().any(|e| !e.unreachable && !e.unfit) {
+        if errors.is_empty() || errors.iter().any(|e| e.why != Why::Unreachable && !e.why.unfit()) {
             Refused::Fault
-        } else if errors.iter().any(|e| e.unreachable) {
+        } else if errors.iter().any(|e| e.why == Why::Unreachable) {
             Refused::Unreachable
         } else {
             Refused::Unfit
@@ -3607,11 +3607,11 @@ mod tests {
             let (a, b) = (k / ways, k % ways);
             let mut e = vec![];
             if a != carried {
-                e.push(Invalid::unfit("c.planted_in", format!("reads the part(s) planted_part, which `i0w{a}_p` does not give on demand")));
+                e.push(Invalid::new(Why::Unfit, "c.planted_in", format!("reads the part(s) planted_part, which `i0w{a}_p` does not give on demand")));
             }
             if b != given {
                 // A refusal is one whatever its text holds.
-                e.push(Invalid::unfit("c.planted_other", format!("reads the part(s) planted_part; it has no other, and `i6w{b}_p` does not give it on demand")));
+                e.push(Invalid::new(Why::Unfit, "c.planted_other", format!("reads the part(s) planted_part; it has no other, and `i6w{b}_p` does not give it on demand")));
             }
             e
         };
@@ -3625,16 +3625,16 @@ mod tests {
         assert!(never.first.is_none() && never.built <= 2 * ways, "built {}", never.built);
         let why = never.failure.expect("a failure");
         assert!(why.contains("planted_part") && why.contains("`i0w*_p`") && why.contains("`i6w*_p`"), "{why}");
-        let untraced = walk(0..4, &mut vec![], |k| (0, vec![(0, k)]), |_| Err::<usize, _>(Some(vec![Invalid::unfit("c", "runs nowhere")])));
+        let untraced = walk(0..4, &mut vec![], |k| (0, vec![(0, k)]), |_| Err::<usize, _>(Some(vec![Invalid::new(Why::Unfit, "c", "runs nowhere")])));
         assert!(untraced.failure.is_none() && untraced.built == 1 && untraced.skipped == 3);
         // Of two bases, each refused naming no way: one built of each, the product never walked.
-        let bases = walk(0..ways * ways, &mut vec![], |k| (k / (ways * ways / 2), vec![(0, k / ways), (6, k % ways)]), |_| Err::<usize, _>(Some(vec![Invalid::unreachable("device", "cannot be opened")])));
+        let bases = walk(0..ways * ways, &mut vec![], |k| (k / (ways * ways / 2), vec![(0, k / ways), (6, k % ways)]), |_| Err::<usize, _>(Some(vec![Invalid::new(Why::Unreachable, "device", "cannot be opened")])));
         assert!(bases.first.is_none() && bases.built == 2, "built {}", bases.built);
         // One way's device cannot be opened, its refusal naming the way: no verdict on the ways.
         let unopened = walk(0..4, &mut vec![], |k| (0, vec![(0, k)]), |k| {
             Err::<usize, _>(Some(vec![match k {
-                2 => Invalid::unreachable("device", "cannot be opened; `i0w2_p` runs on it"),
-                _ => Invalid::unfit("c", format!("reads what `i0w{k}_p` does not give")),
+                2 => Invalid::new(Why::Unreachable, "device", "cannot be opened; `i0w2_p` runs on it"),
+                _ => Invalid::new(Why::Unfit, "c", format!("reads what `i0w{k}_p` does not give")),
             }]))
         });
         assert!(unopened.failure.is_none() && unopened.built == 4, "{:?}, built {}", unopened.failure, unopened.built);
@@ -3645,13 +3645,13 @@ mod tests {
     /// way's first); one naming none concerns all.
     #[test]
     fn a_refusal_names_the_ways_it_concerns() {
-        let hits = Invalid::unfit("c.hits", "reads the part(s) planted_part of planted type, which `i0w3_p` does not give on demand");
-        let carried = Invalid::unfit("i0w2_p.hits", "carries to a reader the part(s) planted_part, which `i0w2_i6w0_p` does not give on demand");
-        let query = Invalid::unfit("r.query", "reads the part(s) planted_part, which `i6w1_p` does not give on demand");
+        let hits = Invalid::new(Why::Unfit, "c.hits", "reads the part(s) planted_part of planted type, which `i0w3_p` does not give on demand");
+        let carried = Invalid::new(Why::Unfit, "i0w2_p.hits", "carries to a reader the part(s) planted_part, which `i0w2_i6w0_p` does not give on demand");
+        let query = Invalid::new(Why::Unfit, "r.query", "reads the part(s) planted_part, which `i6w1_p` does not give on demand");
         assert_eq!(ways_named(&hits, &[(0, 3), (6, 0)]), [(0, 3)]);
         assert_eq!(ways_named(&carried, &[(0, 2), (6, 0)]), [(0, 2)]);
         assert_eq!(ways_named(&query, &[(0, 2), (6, 1)]), [(6, 1)]);
-        assert_eq!(ways_named(&Invalid::unfit("c", "runs on `cpu` and has no `scalar` code"), &[(0, 0)]), []);
+        assert_eq!(ways_named(&Invalid::new(Why::Unfit, "c", "runs on `cpu` and has no `scalar` code"), &[(0, 0)]), []);
         let (hits, carried) = (hits.to_string(), carried.to_string());
         assert_eq!(without_ways(&hits), without_ways(&hits.replace("i0w3_p", "i0w7_p")));
         assert!(without_ways(&carried).contains("`i0w*_i6w*_p`"), "{}", without_ways(&carried));

@@ -5,7 +5,7 @@
 //! type's reference does is the component checks', whose lights hold two: `light_mix`.)
 use std::sync::{Arc, Mutex};
 
-use mr_core::{Builds, BuiltStructure, Options};
+use mr_core::{Builds, BuiltStructure, Options, Why};
 use mr_testing::{all_on_gpu, compiled, recorded, set_field, structure};
 
 const SIDE: u32 = 48;
@@ -131,7 +131,7 @@ fn a_view_asking_light_textures_is_refused_where_they_are_not_served() {
         set_field(&mut g, "view", "light_textures", Some(1.0));
         let Some(made) = compiled(&g, &mr_parts::library(), Options::default()) else { continue };
         let Err(errors) = made else { panic!("{holding}: a view asking light textures compiled") };
-        let named = errors.iter().find(|e| e.reason.contains("`light_textures`")).unwrap_or_else(|| panic!("{holding}: {errors:?}"));
+        let named = errors.iter().find(|e| e.why == Why::Unsupported && e.reason.contains("`light_textures`")).unwrap_or_else(|| panic!("{holding}: {errors:?}"));
         eprintln!("{holding}: {}: {}", named.at, named.reason);
     }
 }

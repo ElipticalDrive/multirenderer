@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::{
     Component, Domain, DynNode, FnDecl, Io, Library, Need, Out, Port, Read, Write,
-    compile::Invalid,
+    compile::{Invalid, Why},
     structure::{BuiltStructure, INPUT_PORT, NodeSpec},
 };
 
@@ -474,10 +474,6 @@ fn made_by_the_system(_: &crate::Knobs) -> Box<dyn DynNode> {
     unreachable!("an input node is made by the system")
 }
 
-fn invalid(at: impl ToString, reason: impl ToString) -> Invalid {
-    Invalid::new(at, reason)
-}
-
 /// Whether input node `spec` of `structure` is of a type it can stand as a node of: a stored type
 /// of the library, or open functions entering a far machine's part of a program, told what they
 /// are made over ([`crate::far`]).
@@ -505,7 +501,7 @@ pub(crate) fn expand(structure: &BuiltStructure, lib: &Library) -> ((BuiltStruct
     let mut none: Vec<&String> = vec![];
     for spec in &structure.inputs {
         if structure.inputs.iter().filter(|i| i.name == spec.name).count() > 1 {
-            errors.push(invalid(&spec.name, "a second input node with this name"));
+            errors.push(Invalid::new(Why::Twice, &spec.name, "a second input node with this name"));
             none.push(&spec.name);
             continue;
         }
@@ -520,7 +516,7 @@ pub(crate) fn expand(structure: &BuiltStructure, lib: &Library) -> ((BuiltStruct
         let port = match port {
             Ok(port) => port,
             Err(e) => {
-                errors.push(invalid(&spec.name, e));
+                errors.push(Invalid::new(Why::Unknown, &spec.name, e));
                 none.push(&spec.name);
                 continue;
             }
@@ -542,7 +538,7 @@ pub(crate) fn expand(structure: &BuiltStructure, lib: &Library) -> ((BuiltStruct
             Ok(given) if knobs.iter().all(|(k, v)| *v == k.knob.default_value()) => given,
             Ok(given) => Some(prepared(&port, &knobs, given.unwrap_or_else(|| empty(&port)))),
             Err(e) => {
-                errors.push(invalid(&spec.name, e));
+                errors.push(Invalid::new(Why::Value, &spec.name, e));
                 None
             }
         };

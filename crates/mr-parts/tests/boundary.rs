@@ -9,7 +9,7 @@ use std::{
     sync::OnceLock,
 };
 
-use mr_core::{Access, Builds, Component, Domain, DynNode, FnDecl, BuiltStructure, InputElement, InputValue, Io, Isolated, Library, Options, Out, Port, Program, Read, Renderer, Stored, Worker, Write, input, worker};
+use mr_core::{Access, Builds, Component, Domain, DynNode, FnDecl, BuiltStructure, InputElement, InputValue, Io, Isolated, Library, Options, Out, Port, Program, Read, Renderer, Stored, Worker, Write, input, worker, Why};
 use mr_testing::built;
 
 const SCREEN: [u32; 2] = [4, 3];
@@ -179,7 +179,7 @@ fn unread_mismatched_and_shown_inputs() {
     assert!(p.set_input("unused", &InputElement::of(b, &[]), vec![]).is_err());
     let wrong = passed(b, 0, &[]);
     let errors = Program::compile(&wrong, &lib).err().expect("a mismatch compiled");
-    assert!(errors.iter().any(|e| e.reason.contains("mismatched types")), "{errors:?}");
+    assert_eq!(errors[0], (Why::TypeMismatch, "i.value -> p.in"), "{errors:?}");
     let shown = |ty: &str| {
         built(|s| {
             s.output(s.input(ty).named("i")).named("o");
@@ -195,7 +195,7 @@ fn unread_mismatched_and_shown_inputs() {
     assert_eq!(*output(&mut p), (stored.upload)(&(stored.download)(&words, None, stored.held)));
     let unknown = shown("NoSuchType");
     let errors = Program::compile(&unknown, &lib).err().expect("an unknown type compiled");
-    assert!(errors.iter().any(|e| e.reason.contains("no stored type")), "{errors:?}");
+    assert_eq!(errors, [(Why::Unknown, "i")]);
 }
 
 /// The input of `g` (it has one) and the words of its value with its type's first field set
@@ -447,8 +447,8 @@ fn a_structure_without_the_look_cannot_shade() {
     let mut g = structure("spine");
     g.edges.retain(|e| e.from.node != "world" || e.to.node != "shade");
     let err = Program::compile(&g, &mr_parts::library()).err().expect("refused");
-    let shown = format!("{err:?}");
-    assert!(shown.contains("needs input `materials`, which is not connected") && shown.contains("needs input `sky`, which is not connected"), "{shown}");
+    let missing = |input: &str| err.iter().any(|e| *e == (Why::MissingInput, "shade") && e.reason.contains(&format!("`{input}`")));
+    assert!(missing("materials") && missing("sky"), "{err:?}");
 }
 
 /// One output named with several sinks goes to every one, by the program run: here a words file

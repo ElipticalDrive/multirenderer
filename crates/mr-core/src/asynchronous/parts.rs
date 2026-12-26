@@ -7,7 +7,7 @@ use std::{
 
 use crate::{
     Library, Port,
-    compile::{Checked, Demand, Engine, Invalid, Merge, Options, Program, plan_nodes},
+    compile::{Checked, Demand, Engine, Invalid, Merge, Options, Program, Why, plan_nodes},
     gate::Gate,
     label::Asking,
     structure::{EdgeSpec, End, BuiltStructure, NodeSpec, Timing},
@@ -155,10 +155,6 @@ pub(crate) struct Split {
     queues: Vec<(Arc<Shared>, (String, Reader), Queue)>,
 }
 
-pub(super) fn invalid(at: impl ToString, reason: impl ToString) -> Invalid {
-    Invalid::new(at, reason)
-}
-
 /// Splits `structure` at its asynchronous edges (see the module's documentation); a structure with
 /// none is the caller's part whole. The nodes of each set of `together`
 /// ([`crate::gate::Expanded::together`]) are one part's. And what is refused, the checks after it
@@ -200,7 +196,7 @@ pub(crate) fn split(
     for (join, set) in together.iter().filter_map(|(j, set)| Some((j.as_ref()?, set))) {
         let Some(first) = set.first().and_then(|n| whole.node(n)) else { continue };
         if part_of[first].is_some() && (0..roots.len()).all(|n| roots[n] != roots[first] || whole.is_input(n)) {
-            errors.push(invalid(join, "read asynchronously, and it joins input nodes alone, which the caller sets one at a time: its members cannot be known to arrive together"));
+            errors.push(Invalid::new(Why::NotBuilt, join, "read asynchronously, and it joins input nodes alone, which the caller sets one at a time: its members cannot be known to arrive together"));
         }
     }
     // An edge whose source's program reads it is a late edge of that program, its value kept
@@ -246,7 +242,7 @@ pub(crate) fn split(
             match closure_of(&whole, &arrives, &e.from) {
                 Ok(c) => a.closure = Some(c),
                 Err(reason) => {
-                    errors.push(invalid(structure.edge_said(e), reason));
+                    errors.push(Invalid::new(Why::TypeMismatch, structure.edge_said(e), reason));
                     refused_inputs.push(e.to.clone());
                     return false;
                 }
@@ -370,7 +366,7 @@ fn observed_twice(structure: &BuiltStructure, errors: &mut Vec<Invalid>) -> Hash
             && (structure.outputs.iter().any(|(n, _)| n == name) || structure.edges[..k].iter().any(|d| d.observe.as_ref() == Some(name)))
         {
             unobserved.insert(k);
-            errors.push(invalid(structure.edge_said(e), format!("observed as `{name}`, a name another output has")));
+            errors.push(Invalid::new(Why::Twice, structure.edge_said(e), format!("observed as `{name}`, a name another output has")));
         }
     }
     unobserved
@@ -385,7 +381,7 @@ fn asynchronous_edges(whole: &Whole, refused_inputs: &mut Vec<End>, errors: &mut
         let (Some(from), Some(to)) = (whole.at(&e.from), whole.at(&e.to)) else {
             for end in [&e.from, &e.to] {
                 if whole.at(end).is_none() {
-                    errors.push(invalid(end, format!("no node `{}`", end.node)));
+                    errors.push(Invalid::new(Why::Unknown, end, format!("no node `{}`", end.node)));
                 }
             }
             refused_inputs.push(e.to.clone());
@@ -404,7 +400,8 @@ fn asynchronous_edges(whole: &Whole, refused_inputs: &mut Vec<End>, errors: &mut
             ] {
                 if !ports.iter().any(|p| p.name == end.port) {
                     let names: Vec<_> = ports.iter().map(|p| p.name).collect();
-                    errors.push(invalid(
+                    errors.push(Invalid::new(
+                        Why::Unknown,
                         end,
                         format!("no {kind} `{}` (it has: {})", end.port, names.join(", ")),
                     ));
@@ -433,9 +430,9 @@ fn asynchronous_edges(whole: &Whole, refused_inputs: &mut Vec<End>, errors: &mut
         } else {
             crate::compile::carried_late(out, how == Some(Out::Callable)).map(|reason| format!("mismatched types: {} carries {reason}", structure.end_said(&e.from)))
         };
-        match (refused, waiting(e)) {
-            (Some(reason), _) | (None, Err(reason)) => {
-                errors.push(invalid(structure.edge_said(e), reason));
+        match (refused.map(|r| (Why::TypeMismatch, r)), waiting(e).map_err(|r| (Why::Value, r))) {
+            (Some((why, reason)), _) | (None, Err((why, reason))) => {
+                errors.push(Invalid::new(why, structure.edge_said(e), reason));
                 refused_inputs.push(e.to.clone());
             }
             (None, Ok(waiting)) => edges.push(AsyncEdge { edge: i, from, to, port: out.clone(), how, waiting, closure: None }),
@@ -639,7 +636,7 @@ impl Split {
             if let Some(name) = &e.observe
                 && let Err(reason) = self.observe(whole, arrives, k, &e.from, name)
             {
-                errors.push(invalid(whole.structure.edge_said(&e), reason));
+                errors.push(Invalid::new(Why::TypeMismatch, whole.structure.edge_said(&e), reason));
             }
             self.parts[k].structure.edges.push(e);
             self.parts[k].edges.push(i);
@@ -878,7 +875,7 @@ impl Split {
         }
         // A run under way when they were made to wait may have failed since.
         let failed = || remade.iter().filter(|(_, r)| r.anew.is_some()).find_map(|&(k, _)| producers[k].shared.lock().failed.clone());
-        if let Some(e) = refused.or_else(|| failed().map(|f| vec![invalid(&f.at, &f.reason)])) {
+        if let Some(e) = refused.or_else(|| failed().map(|f| vec![Invalid::new(Why::Failed, &f.at, &f.reason)])) {
             return Err(e);
         }
         self.install();

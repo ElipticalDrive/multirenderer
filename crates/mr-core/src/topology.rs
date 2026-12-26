@@ -29,7 +29,7 @@
 //! its memory; an edge between units on different machines is a gate with a real far end. A far
 //! one may name a fallback ([`Fallback`]), a unit of this machine its nodes run on where it does
 //! not answer.
-use crate::{Invalid, Library, source::Places};
+use crate::{Invalid, Library, Why, source::Places};
 
 /// A machine a unit is part of.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -160,18 +160,18 @@ impl Topology {
     fn no_fallbacks(&self) -> Vec<Invalid> {
         let mut out = vec![];
         for (k, Fallback { machine, unit, .. }) in self.fallbacks.iter().enumerate() {
-            let mut refuse = |why: String| out.push(Invalid::new(machine, format!("its fallback is unit `{unit}`{why}")));
+            let mut refuse = |why: Why, text: String| out.push(Invalid::new(why, machine, format!("its fallback is unit `{unit}`{text}")));
             if !self.far_machines().contains(&machine.as_str()) {
-                refuse(", and no unit is on a machine of this name".into());
+                refuse(Why::Unknown, ", and no unit is on a machine of this name".into());
             }
             if let Some(first) = self.fallbacks[..k].iter().find(|f| f.machine == *machine) {
-                refuse(format!(", and unit `{}` is it already: a machine names one", first.unit));
+                refuse(Why::Twice, format!(", and unit `{}` is it already: a machine names one", first.unit));
             }
             match self.unit(unit) {
-                None => refuse(", which is not there".into()),
-                Some(u) if u.is_group() => refuse(", which is a work group: a fallback is one unit".into()),
+                None => refuse(Why::Unknown, ", which is not there".into()),
+                Some(u) if u.is_group() => refuse(Why::Placement, ", which is a work group: a fallback is one unit".into()),
                 Some(u) if u.machine != Machine::This => {
-                    refuse(format!(" on {}: not built: a fallback stands on this machine", u.machine));
+                    refuse(Why::NotBuilt, format!(" on {}: not built: a fallback stands on this machine", u.machine));
                 }
                 Some(_) => {}
             }
@@ -180,16 +180,16 @@ impl Topology {
     }
 
     /// Why `group` is no work group.
-    fn no_group(&self, group: &UnitSpec) -> Vec<String> {
+    fn no_group(&self, group: &UnitSpec) -> Vec<(Why, String)> {
         let mut out = vec![];
         if group.cores.is_some() || group.driver.is_some() || !group.devices.is_empty() {
-            out.push("a work group owns no cores or devices and has no driver: its units do".into());
+            out.push((Why::Placement, "a work group owns no cores or devices and has no driver: its units do".into()));
         }
         for (k, m) in group.members.iter().enumerate() {
             match self.unit(m) {
-                None => out.push(format!("a work group of unit `{m}`, which is not there")),
-                Some(u) if u.is_group() => out.push(format!("a work group of `{m}`, which is one itself")),
-                Some(_) if group.members[..k].contains(m) => out.push(format!("unit `{m}` is given twice")),
+                None => out.push((Why::Unknown, format!("a work group of unit `{m}`, which is not there"))),
+                Some(u) if u.is_group() => out.push((Why::Placement, format!("a work group of `{m}`, which is one itself"))),
+                Some(_) if group.members[..k].contains(m) => out.push((Why::Twice, format!("unit `{m}` is given twice"))),
                 Some(_) => {}
             }
         }
@@ -198,7 +198,7 @@ impl Topology {
         if let Some((first, machine)) = on.next()
             && let Some((other, there)) = on.find(|(_, there)| there != &machine)
         {
-            out.push(format!("a work group's units are on one machine: `{first}` is on {machine}, and `{other}` on {there}"));
+            out.push((Why::Placement, format!("a work group's units are on one machine: `{first}` is on {machine}, and `{other}` on {there}")));
         }
         out
     }
@@ -209,27 +209,27 @@ impl Topology {
         let owns = |u: &UnitSpec| system.is_some_and(|on| u.devices.iter().any(|d| d == on));
         let mut out = Driven { groups: vec![Cores { units: vec![], size: machine }], of: vec![WHOLE; self.units.len()], default: WHOLE, refused: vec![] };
         for (k, u) in self.units.iter().enumerate() {
-            let mut refuse = |why: String| out.refused.push(Invalid::new(&u.name, why));
+            let mut refuse = |why: Why, reason: String| out.refused.push(Invalid::new(why, &u.name, reason));
             if u.machine != Machine::This {
                 // Its machine runs it: checked there.
                 if u.is_group() {
-                    refuse("a work group is on no machine of its own: its units are".into());
+                    refuse(Why::Placement, "a work group is on no machine of its own: its units are".into());
                 }
                 continue;
             }
             if u.is_group() {
-                self.no_group(u).into_iter().for_each(refuse);
+                self.no_group(u).into_iter().for_each(|(why, reason)| refuse(why, reason));
                 continue;
             }
             match (owns(u), u.cores, &u.driver) {
-                (true, _, Some(d)) => refuse(format!("it runs on cores of its own, so unit `{d}` cannot drive it")),
-                (true, Some(0), _) => refuse("a unit owns one core at least".into()),
-                (true, Some(n), _) if n > machine => refuse(format!("it is given {n} cores, and there are {machine}")),
+                (true, _, Some(d)) => refuse(Why::Placement, format!("it runs on cores of its own, so unit `{d}` cannot drive it")),
+                (true, Some(0), _) => refuse(Why::Placement, "a unit owns one core at least".into()),
+                (true, Some(n), _) if n > machine => refuse(Why::Placement, format!("it is given {n} cores, and there are {machine}")),
                 (true, Some(size), _) => {
                     out.of[k] = out.groups.len();
                     out.groups.push(Cores { units: vec![], size });
                 }
-                (false, Some(_), _) => refuse(format!(
+                (false, Some(_), _) => refuse(Why::Placement, format!(
                     "it is given cores, and lives on no device the system runs on (it lives on {})",
                     u.devices.join(", ")
                 )),
@@ -240,10 +240,10 @@ impl Topology {
         if let Some(name) = &self.default {
             match at(name) {
                 Some(k) if self.units[k].is_group() => {
-                    out.refused.push(Invalid::new(name, "the default unit, and it is a work group: what is placed nowhere is in no pieces"));
+                    out.refused.push(Invalid::new(Why::Placement, name, "the default unit, and it is a work group: what is placed nowhere is in no pieces"));
                 }
                 Some(k) => out.default = out.of[k],
-                None => out.refused.push(Invalid::new(name, "the default unit, and there is no unit of this name")),
+                None => out.refused.push(Invalid::new(Why::Unknown, name, "the default unit, and there is no unit of this name")),
             }
         }
         for (k, u) in self.units.iter().enumerate().filter(|(_, u)| !owns(u) && !u.is_group() && u.machine == Machine::This) {
@@ -252,8 +252,8 @@ impl Topology {
                 Some(d) => match at(d) {
                     Some(by) if owns(&self.units[by]) => out.of[by],
                     found => {
-                        let why = if found.is_some() { "owns no cores" } else { "is not there" };
-                        out.refused.push(Invalid::new(&u.name, format!("driven by unit `{d}`, which {why}")));
+                        let (why, what) = if found.is_some() { (Why::Placement, "owns no cores") } else { (Why::Unknown, "is not there") };
+                        out.refused.push(Invalid::new(why, &u.name, format!("driven by unit `{d}`, which {what}")));
                         WHOLE
                     }
                 },

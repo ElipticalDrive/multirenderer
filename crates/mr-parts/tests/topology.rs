@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use mr_core::structure::{Structure, Unit};
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, BuiltStructure, Io, KnobDecl, Library, Merge, Options, Out, Port, Program, RanOn, Read, Stored, Write};
+use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, BuiltStructure, Io, KnobDecl, Library, Merge, Options, Out, Port, Program, RanOn, Read, Stored, Write, Why, Invalid};
 use mr_parts::planted::{self, EveryNth, divided};
 use mr_testing::{built, frame_stored, structure, unopened};
 
@@ -290,7 +290,7 @@ fn shown(g: &BuiltStructure) -> Option<(Vec<Vec<u32>>, Vec<RanOn>)> {
     let program = match Program::compile(g, &mr_parts::library()) {
         Ok(p) => p,
         Err(e) => {
-            assert!(unopened(&e) || e.iter().all(|e| e.reason.starts_with("no device `gpu` in this run (there are: ")), "{e:?}");
+            assert!(unopened(&e) || e.iter().all(|e| e.why == Why::Unknown && e.reason.contains("`gpu`")), "{e:?}");
             eprintln!("SKIPPED: {e:?}");
             return None;
         }
@@ -487,38 +487,39 @@ fn a_gpu_not_given_is_refused() {
         s.output(s.node("source").named("a").within(s.unit(&["gpu2"]).named("u")).out("out")).named("a");
     });
     let said = Program::refused(&g, &library(&Arc::default()), Options::default());
-    let said: Vec<String> = said.iter().map(ToString::to_string).collect();
-    assert_eq!(said, ["u: no device `gpu2` in this run (there are: cpu, gpu)"]);
+    assert!(said == [(Why::Unknown, "u")] && said[0].reason.contains("`gpu2`") && said[0].reason.contains("cpu, gpu"), "{said:?}");
 }
 
-/// What states a topology, and how its refusal begins.
-type Case<'a> = (&'a dyn Fn(&Structure), String);
+/// What states a topology, the kind of its refusal and what that names.
+type Case<'a> = (&'a dyn Fn(&Structure), Why, String);
 
 #[test]
 fn what_is_no_topology_is_refused_saying_why() {
-    let refused = |state: &dyn Fn(&Structure)| -> Vec<String> {
+    let refused = |state: &dyn Fn(&Structure)| -> Vec<Invalid> {
         let g = built(|s| {
             state(s);
             s.output(s.node("source").named("a").out("out")).named("a");
         });
-        Program::refused(&g, &library(&Arc::default()), Options::default()).iter().map(|e| format!("{}: {}", e.at, e.reason)).collect()
+        Program::refused(&g, &library(&Arc::default()), Options::default())
     };
-    assert_eq!(refused(&|s| { s.unit(&[HOST]).cores(1).named("u"); }), Vec::<String>::new());
+    assert!(refused(&|s| { s.unit(&[HOST]).cores(1).named("u"); }).is_empty());
     let machine = mr_core::cores::Pool::machine().size();
     let cases: [Case; 11] = [
-        (&|s| { s.unit(&[HOST]).cores(0).named("u"); }, "u: a unit owns one core at least".into()),
-        (&|s| { s.unit(&[HOST]).cores(1 << 20).named("u"); }, format!("u: it is given {} cores, and there are {machine}", 1 << 20)),
+        (&|s| { s.unit(&[HOST]).cores(0).named("u"); }, Why::Placement, "one core".into()),
+        (&|s| { s.unit(&[HOST]).cores(1 << 20).named("u"); }, Why::Placement, format!("{} cores, and there are {machine}", 1 << 20)),
         (
             &|s| {
                 let by = s.unit(&[HOST]).named("by");
                 s.unit(&[HOST]).named("u").driven_by(by);
             },
-            "u: it runs on cores of its own, so unit `by` cannot drive it".into(),
+            Why::Placement,
+            "`by`".into(),
         ),
-        (&|s| { s.unit(&["nowhere"]).named("u"); }, "u: no device `nowhere` in this run (there are: ".into()),
+        (&|s| { s.unit(&["nowhere"]).named("u"); }, Why::Unknown, "`nowhere`".into()),
         (
             &|s| { s.unit(&["nowhere"]).cores(2).named("u"); },
-            "u: it is given cores, and lives on no device the system runs on (it lives on nowhere)".into(),
+            Why::Placement,
+            "nowhere".into(),
         ),
         (
             &|s| {
@@ -526,12 +527,14 @@ fn what_is_no_topology_is_refused_saying_why() {
                 let there = s.unit(&[HOST]).named("there").on_machine("far");
                 s.work_group(&[here, there]).named("u");
             },
-            "u: a work group's units are on one machine: `here` is on this machine, and `there` on machine `far`".into(),
+            Why::Placement,
+            "`here` is on this machine, and `there` on machine `far`".into(),
         ),
         // What a far machine's fallback cannot be, said at the machine.
         (
             &|s| s.fallback("u", s.unit(&[HOST]).named("here")),
-            "u: its fallback is unit `here`, and no unit is on a machine of this name".into(),
+            Why::Unknown,
+            "`here`".into(),
         ),
         (
             &|s| {
@@ -539,35 +542,38 @@ fn what_is_no_topology_is_refused_saying_why() {
                 s.fallback("u", s.unit(&[HOST]).named("one"));
                 s.fallback("u", s.unit(&[HOST]).named("other"));
             },
-            "u: its fallback is unit `other`, and unit `one` is it already: a machine names one".into(),
+            Why::Twice,
+            "`other`, and unit `one`".into(),
         ),
         (
             &|s| {
                 s.unit(&[HOST]).named("there").on_machine("u");
                 s.fallback("u", s.work_group(&[s.unit(&[HOST]).cores(1)]).named("all"));
             },
-            "u: its fallback is unit `all`, which is a work group: a fallback is one unit".into(),
+            Why::Placement,
+            "`all`".into(),
         ),
         (
             &|s| {
                 s.unit(&[HOST]).named("there").on_machine("u");
                 s.fallback("u", s.unit(&[HOST]).named("away").on_machine("elsewhere"));
             },
-            "u: its fallback is unit `away` on machine `elsewhere`: not built: a fallback stands on this machine".into(),
+            Why::NotBuilt,
+            "`away` on machine `elsewhere`".into(),
         ),
         // What is placed there, in a program of its own, is said nothing of.
-        (&|s| producers(s, Some(s.unit(&["nowhere"]).named("u")), "p", 0, 1), "u: no device `nowhere` in this run (there are: ".into()),
+        (&|s| producers(s, Some(s.unit(&["nowhere"]).named("u")), "p", 0, 1), Why::Unknown, "`nowhere`".into()),
     ];
-    for (state, why) in cases {
+    for (state, why, named) in cases {
         let said = refused(state);
-        assert_eq!(said.iter().filter(|e| e.starts_with(&why)).count(), 1, "{why}: {said:?}");
-        assert!(said.iter().all(|e| e.starts_with("u: ")), "{why}: {said:?}");
+        assert_eq!(said.iter().filter(|e| e.why == why && e.reason.contains(&named)).count(), 1, "{why:?}, {named}: {said:?}");
+        assert!(said.iter().all(|e| e.at == "u"), "{why:?}, {named}: {said:?}");
         // Beside a node no unit has to do with, bound to nothing: each says what it says alone.
         let mut beside = refused(&|s| {
             state(s);
             s.node("one").named("other");
         });
-        assert_eq!(beside.pop().as_deref(), Some("other: needs input `in`, which is not connected"), "{why}");
+        assert!(beside.pop().is_some_and(|e| e == (Why::MissingInput, "other")), "{why:?}, {named}");
         assert_eq!(beside, said);
     }
 }

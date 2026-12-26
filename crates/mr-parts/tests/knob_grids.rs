@@ -9,7 +9,7 @@
 //! scatters join, as those a value sizes. A shape asking a knob the node has not is refused.
 use mr_core::{
     Access, Builds, BuiltStructure, Combine, Component, Domain, DynNode, EdgeHow, FnDecl, GridSize, Io, KnobDecl, KnobShape, Library, Options, Out, Port,
-    Program, Read, Write,
+    Program, Read, Write, Why,
 };
 use mr_parts::planted::{self, laid};
 use mr_testing::{built, placed};
@@ -335,6 +335,6 @@ fn a_shape_asking_a_knob_its_node_has_not_is_refused() {
         s.output(s.node("astray").named("a").out("v")).named("v");
     });
     let refused = Program::compile(&g, &library()).err().expect("refused");
-    let why = "`sum` states a grid's size from its node's knobs, which fails at their defaults: knob `wide` not declared";
-    assert!(refused.iter().any(|e| e.reason.contains(why)), "{refused:?}");
+    assert_eq!(refused, [(Why::Part, "a")]);
+    assert!(refused[0].reason.contains("`sum`") && refused[0].reason.contains("`wide`"), "{refused:?}");
 }

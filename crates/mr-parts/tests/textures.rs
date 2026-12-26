@@ -11,7 +11,7 @@
 //! asks textures in vain, and every shipped output of hits gives the place.
 use mr_testing::unopened;
 
-use mr_core::{Builds, BuiltStructure, Options, Program};
+use mr_core::{Builds, BuiltStructure, Options, Program, Why};
 use mr_parts::Fed;
 use mr_testing::recorded;
 use mr_core::structure::{Input, InputSpec, Node, Structure, Unit};
@@ -623,8 +623,7 @@ fn textures_asked_of_hits_without_a_place_are_refused() {
     match Program::compile(&g, &lib) {
         Ok(_) => panic!("compiled"),
         Err(e) => {
-            let said = mr_core::compile::said(&e);
-            assert!(said.contains("place"), "{said}");
+            assert!(!e.is_empty() && e.iter().all(|e| *e == (Why::PartsNotGiven, "shade.hits")) && e.iter().any(|e| e.reason.contains("place")), "{e:?}");
         }
     }
     let mut off = g.clone();

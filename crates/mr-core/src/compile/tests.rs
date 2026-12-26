@@ -394,13 +394,8 @@ fn compile(program: impl FnOnce(&Structure)) -> Result<Program, Vec<Invalid>> {
     Program::compile(&built(program), &lib())
 }
 
-fn reasons(program: impl FnOnce(&Structure)) -> Vec<String> {
-    compile(program)
-        .err()
-        .expect("expected invalid")
-        .into_iter()
-        .map(|e| e.to_string())
-        .collect()
+fn reasons(program: impl FnOnce(&Structure)) -> Vec<Invalid> {
+    compile(program).err().expect("expected invalid")
 }
 
 /// The value of node `id`'s first output, shown, after one run (what nothing reads does not
@@ -444,7 +439,7 @@ fn a_node_needs_only_the_inputs_it_says_it_needs() {
     assert_eq!(run(both, "s"), 3);
     assert_eq!(
         reasons(|s| { fed_sum(s, &["bias"]); }),
-        ["s: needs one of its inputs `a`, `b` connected (operand)"]
+        [(Why::MissingInput, "s")]
     );
 }
 
@@ -500,13 +495,13 @@ fn an_iterated_edge_runs_its_cycle_in_rounds_until_it_carries_nothing() {
             c.read("in", h.out("done"));
             h.read("in", h.out("next")).iterated();
         }),
-        ["h.next -> h.in: `h.in` is fed back, and `h.first`, which it starts as, is not connected: the rounds have nothing to begin with"]
+        [(Why::MissingInput, "h.next -> h.in")]
     );
     let r = reasons(|s| {
         let h = begun(s).1;
         h.read("in", s.node("seeds").named("t").out("out")).iterated();
     });
-    assert_eq!(r, ["t.out -> h.in: mismatched types: an iterated edge closes a cycle of the run, and `f` reads the input without leading to `t.f`, which writes the value"]);
+    assert_eq!(r, [(Why::TypeMismatch, "t.out -> h.in")]);
     // The only way back is a late edge: the iterated edge closes no cycle of the run.
     let late = |s: &Structure| {
         let s_2 = s.node("seeds").named("s");
@@ -517,15 +512,14 @@ fn an_iterated_edge_runs_its_cycle_in_rounds_until_it_carries_nothing() {
         t.read("in", h.out("next")).iterated();
     };
     let r = reasons(late);
-    assert_eq!(r.len(), 1, "{r:?}");
-    assert!(r[0].starts_with("h.next -> t.in: mismatched types: an iterated edge closes a cycle of the run"), "{r:?}");
+    assert_eq!(r, [(Why::TypeMismatch, "h.next -> t.in")]);
     // (That an iterated edge carries items is refused of a planted type that states a start:
     // `an_iterated_edge_of_other_than_items_is_a_type_mismatch`.)
     let r = reasons(|s: &Structure| {
         let b = s.node("double").named("b");
         b.read("in", b.out("out")).iterated();
     });
-    assert_eq!(r, ["b.out -> b.in: `b.in` is fed back by an iterated edge and its type states no input it starts as"]);
+    assert_eq!(r, [(Why::TypeMismatch, "b.out -> b.in")]);
 }
 
 /// Whatever the timings of the two, a second edge into an input is refused, naming the first.
@@ -539,8 +533,8 @@ fn a_second_edge_into_an_input_is_refused_naming_both() {
                 first(h.read("in", seeds.out("out")));
                 second(h.read("in", h.out("next")));
             });
-            let said = "h.next -> h.in: `h.in` takes one edge and `s.out -> h.in` binds it already; several edges enter a node only as members of a list input (`in.0`, `in.1`) where its type declares one";
-            assert_eq!(r, [said]);
+            assert_eq!(r, [(Why::Twice, "h.next -> h.in")]);
+            assert!(r[0].reason.contains("`s.out -> h.in`"), "{}", r[0]);
         }
     }
 }
@@ -623,8 +617,9 @@ fn a_feature_no_port_declares_is_refused_by_name() {
             s.node(component).named("b").read("in", a.out("out"));
         })
     };
-    let why = with("asks_undeclared").err().expect("refused").iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n");
-    assert!(why.contains("b:") && why.contains("`planted_feature`") && why.contains("only_with"), "{why}");
+    let e = with("asks_undeclared").err().expect("refused");
+    assert_eq!(e, [(Why::Part, "b")]);
+    assert!(e[0].reason.contains("`planted_feature`") && e[0].reason.contains("`only_with`"), "{e:?}");
     with("asks_declared").unwrap_or_else(|e| panic!("{e:?}"));
 }
 
@@ -711,24 +706,24 @@ fn invalid_structures_say_why_where() {
         let b = s.node("double").named("b");
         b.read("in", a.out("out"));
     });
-    assert!(r[0].starts_with("a.out -> b.in: mismatched types"), "{r:?}");
+    assert_eq!(r[0], (Why::TypeMismatch, "a.out -> b.in"), "{r:?}");
     assert_eq!(
         reasons(|s: &Structure| {
             s.node("double").named("b");
         }),
-        ["b: needs input `in`, which is not connected"]
+        [(Why::MissingInput, "b")]
     );
     assert_eq!(
         reasons(|s: &Structure| {
             s.node("source").named("a").knob("k", 1);
         }),
-        ["a: `source` has no knob `k`"]
+        [(Why::Unknown, "a")]
     );
     assert_eq!(
         reasons(|s: &Structure| {
             s.node("nothing").named("a");
         }),
-        ["a: no component `nothing` in the library"]
+        [(Why::Unknown, "a")]
     );
     let r =
         reasons(|s: &Structure| {
@@ -737,31 +732,25 @@ fn invalid_structures_say_why_where() {
             b.read("in", a.out("out"));
             a.read("in", b.out("out"));
         });
-    assert_eq!(r, ["a.f, b.f: a cycle with no timing to break it"]);
+    assert_eq!(r, [(Why::Cycle, "a.f, b.f")]);
     let r = reasons(|s: &Structure| {
         let a = s.node("bare").named("a");
         let b = s.node("double").named("b");
         b.read("in", a.out("out")).gate(Gate::default().knob("latency", 0));
     });
-    assert_eq!(
-        r,
-        ["a.out -> b.in: mismatched types: a gate on an edge carrying u32, which has no stored form to send: a gate sends what crosses as bytes, and a value is bytes only in its type's stored form"]
-    );
+    assert_eq!(r, [(Why::TypeMismatch, "a.out -> b.in")]);
     let r = reasons(|s: &Structure| {
         let a = s.node("bare").named("a");
         s.output(a.out("out")).named("shown");
     });
-    assert!(
-        r[0].starts_with("a.out: mismatched types: output `shown` carries u32, which has no stored form"),
-        "{r:?}"
-    );
+    assert_eq!(r, [(Why::TypeMismatch, "a.out")]);
     // So too where the API holds words: one reason for one fault.
     let r = reasons(|s: &Structure| {
         let k = s.unit(&["dev"]).named("k");
         let a = s.node("text_source").named("a").within(k);
         s.output(a.out("out")).named("shown");
     });
-    assert_eq!(r, ["a.out: mismatched types: output `shown` carries u32, which has no stored form"]);
+    assert_eq!(r, [(Why::TypeMismatch, "a.out")]);
 }
 
 #[test]
@@ -775,7 +764,7 @@ fn devices_apis_and_units_are_chosen_or_refused_generically() {
         reasons(|s: &Structure| {
             s.node("source").named("a").api("text");
         }),
-        ["a: no device of its unit supports API `text` (`host` supports native)"]
+        [(Why::Placement, "a")]
     );
     // On a device supporting it, what is missing is the component's code.
     assert_eq!(
@@ -783,7 +772,7 @@ fn devices_apis_and_units_are_chosen_or_refused_generically() {
             let k = s.unit(&["dev"]).named("k");
             s.output(s.node("source").named("a").within(k).out("out")).named("shown");
         }),
-        ["a.f: runs on `dev` and has no `text` code"]
+        [(Why::Unfit, "a.f")]
     );
     // A unit of two devices: the API decides the device where only one supports it.
     let both = |on: &'static [&'static str]| {
@@ -796,24 +785,22 @@ fn devices_apis_and_units_are_chosen_or_refused_generically() {
     assert_eq!(run(both(&["host"]), "a"), 1);
     assert_eq!(
         reasons(both(&["dev"])),
-        ["a.f: runs on `dev` and has no `text` code"]
+        [(Why::Unfit, "a.f")]
     );
     // Splitting across devices: only per-index work over a grid without state splits.
     assert_eq!(
         reasons(both(&["host", "dev"])),
-        [
-            "a: is split across devices, and `f` is not a function over a grid writing one value per index or scattering, and no state"
-        ]
+        [(Why::Unfit, "a")]
     );
     assert_eq!(
         reasons(both(&["host", "host"])),
-        ["a: device `host` given twice"]
+        [(Why::Twice, "a")]
     );
     assert_eq!(
         reasons(|s: &Structure| {
             s.unit(&["elsewhere"]).named("k");
         }),
-        ["k: no device `elsewhere` in this run (there are: host, dev)"]
+        [(Why::Unknown, "k")]
     );
 }
 
@@ -851,7 +838,7 @@ fn what_nothing_reads_is_not_refused_for_where_it_stands() {
         assert_eq!(p.next_values().unwrap()[0].words[..], [1], "{why}");
         for shown in ["there", "after"] {
             let e = made(Some(shown)).err().expect("refused");
-            assert!(e.iter().any(|e| e.at == "there" && e.reason.contains(why)), "{shown}: {e:?}");
+            assert!(e.iter().any(|e| *e == (Why::Unfit, "there")), "{why}, {shown}: {e:?}");
         }
     }
 }
@@ -1003,8 +990,8 @@ fn what_did_not_change_is_skipped_while_a_view_requests_it() {
     assert!(p.set_knob("a", SKIP_UNCHANGED.name, 0.0).is_err());
     let mut wrong = structure.clone();
     wrong.inputs.push(asking_view(2.0));
-    let e = said(&Program::compile(&wrong, &lib()).err().expect("refused"));
-    assert!(e.contains("`skip_unchanged` requests a feature") && e.contains("not 2"), "{e}");
+    let e = Program::compile(&wrong, &lib()).err().expect("refused");
+    assert_eq!(e, [(Why::Value, "v")]);
 }
 
 /// A planted set of changes, each a number to add.
@@ -1770,7 +1757,7 @@ fn who_drops_a_program_does_not_wait_for_its_build() {
         }
         fn build(&self, _: &Plan, _: usize, _: usize) -> Result<(crate::Built, Vec<crate::Bind>), Invalid> {
             drop(HELD.1.wait_while(HELD.0.lock().unwrap(), |held| *held).unwrap());
-            Err(Invalid::new("planted", "builds nothing"))
+            Err(Invalid::new(Why::Build, "planted", "builds nothing"))
         }
     }
     struct Copies;
@@ -1928,8 +1915,8 @@ fn a_node_has_code_where_it_runs_its_functions_and_its_open_ones_run_where_calle
         s.node("only_open").named("a").within(k);
     };
     let r = Program::compile(&built(text), &lib);
-    let r: Vec<String> = r.err().expect("refused").iter().map(ToString::to_string).collect();
-    assert!(r.contains(&"a.build: runs on `dev` and has no `text` code".to_string()), "{r:?}");
+    let r = r.err().expect("refused");
+    assert!(r.iter().any(|e| *e == (Why::Unfit, "a.build")), "{r:?}");
     // Built in `text` but its open function not: the node may be put there, its callers not.
     assert!(lib.has_code(&half, "text") && !lib.open_in(&half, "text"));
     assert_eq!(apis(&half), ["native"]);
@@ -1984,11 +1971,10 @@ fn a_value_of_the_other_kind_is_refused_however_it_is_read() {
     let marks: [(&str, Mark); 4] =
         [("in the run", |_| {}), ("late", |e| _ = e.late()), ("asynchronous", |e| _ = e.asynchronous()), ("gated", |e| _ = e.gate(Gate::default()))];
     let lib = opened_or_stored();
-    let refused = |g: &BuiltStructure| -> Vec<String> {
-        Program::compile(g, &lib).err().into_iter().flatten().map(|e| e.to_string()).collect()
-    };
-    let called_stored = "c.in: is called, and what is bound to it is stored, not open: bind it to an output that gives open functions";
-    let read_open = "is read as stored, and what is bound to it is open: bind it to an output that is a stored value";
+    let refused = |g: &BuiltStructure| -> Vec<Invalid> { Program::compile(g, &lib).err().unwrap_or_default() };
+    // One refusal, at the input, saying what to bind it to instead.
+    let one = |e: &[Invalid], at: &str, cure: &str| *e == [(Why::TypeMismatch, at)] && e[0].reason.contains(cure);
+    let (gives_open, is_stored) = ("bind it to an output that gives open functions", "bind it to an output that is a stored value");
     let mut wrong = vec![];
     for (into, bind) in marks {
         // Called natively, and by code holding words.
@@ -2001,7 +1987,7 @@ fn a_value_of_the_other_kind_is_refused_however_it_is_read() {
                 s.output(t.out("out")).named("shown");
             });
             let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| refused(&called)));
-            if !got.as_ref().is_ok_and(|r| *r == [called_stored]) {
+            if !got.as_ref().is_ok_and(|r| one(r, "c.in", gives_open)) {
                 wrong.push(format!("called {into}, read {from} on {device}: {:?}", got.map_err(|_| "panicked")));
             }
         }
@@ -2011,7 +1997,7 @@ fn a_value_of_the_other_kind_is_refused_however_it_is_read() {
             s.output(r.out("out")).named("shown");
         });
         let got = refused(&stored);
-        if got != [format!("r.in: {read_open}")] {
+        if !one(&got, "r.in", is_stored) {
             wrong.push(format!("read as stored {into}: {got:?}"));
         }
     }
@@ -2022,7 +2008,7 @@ fn a_value_of_the_other_kind_is_refused_however_it_is_read() {
         s.output(t.out("out")).named("shown");
     });
     let got = refused(&fed);
-    if got != [format!("t.in: {read_open}")] {
+    if !one(&got, "t.in", is_stored) {
         wrong.push(format!("fed from round to round: {got:?}"));
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));

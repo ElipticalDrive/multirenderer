@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::{Value, backend::{Buf, Join, Plan}, model::{Combine, Out, Write}};
-use super::{Program, failure::{Invalid, invalid}, order::Block};
+use super::{Program, failure::{Invalid, Why}, order::Block};
 
 /// An edge marked `iterated`, while compiling: the input it binds (node, input), the input of that
 /// node it starts as and the slot it carries.
@@ -84,12 +84,14 @@ pub(super) fn rounds_of(
             let from = &it.from;
             let how = how_written(wn, wf, p);
             if !how.is_some_and(Out::emits) {
-                errors.push(invalid(
+                errors.push(Invalid::new(
+                    Why::TypeMismatch,
                     &it.at,
                     format!("mismatched types: an iterated edge carries a set of items, and {from} ({}) is not items emitted", port.category_name()),
                 ));
             } else if how != Some(Out::Work) {
-                errors.push(invalid(
+                errors.push(Invalid::new(
+                    Why::TypeMismatch,
                     &it.at,
                     format!(
                         "mismatched types: an iterated edge carries work that ends when fed back, and {from} ({}) is items emitted without that statement (Out::Work)",
@@ -97,7 +99,8 @@ pub(super) fn rounds_of(
                     ),
                 ));
             } else if port.stored.is_none() {
-                errors.push(invalid(
+                errors.push(Invalid::new(
+                    Why::TypeMismatch,
                     &it.at,
                     format!(
                         "mismatched types: an iterated edge needs the stored form of its items (the system counts, copies and joins them only through it), and {from} ({}) has none",
@@ -134,7 +137,8 @@ pub(super) fn rounds_of(
                     }
                     Out::Emit | Out::Work | Out::Scatter(..) => plan.ports[slot].category_name(),
                 };
-                errors.push(invalid(
+                errors.push(Invalid::new(
+                    Why::TypeMismatch,
                     format!("{}.{}", plan.nodes[n].id, plan.nodes[n].decl.outputs[p].name),
                     format!(
                         "mismatched types: read after the rounds of {at}, its rounds' values are joined, and the system joins values only through their stored form, of which {unjoined} has none"

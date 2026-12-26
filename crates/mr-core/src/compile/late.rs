@@ -7,7 +7,7 @@ use crate::{backend::Plan, model::{Access, Read}};
 use super::{
     Call, NodeState,
     bind::output_of,
-    failure::{Invalid, invalid},
+    failure::{Invalid, Why},
     nodes::{Making, Object, open_functions},
     rounds::Rounds,
     system::empty_for,
@@ -235,7 +235,7 @@ impl Late {
                     // Made first unless the late edges call each other in a cycle.
                     Some(LATE) => {
                         let at = format!("{}.{}", original.id, original.decl.inputs[input].name);
-                        errors.push(invalid(&at, format!(
+                        errors.push(Invalid::new(Why::SelfReference, &at, format!(
                             "a self-reference: the late edge into {at} carries open functions that call (through late edges) the open functions of {}, each call around the cycle asking for a run further back, without end",
                             original.id
                         )));

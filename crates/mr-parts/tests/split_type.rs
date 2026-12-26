@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use mr_core::structure::{Structure, Unit};
-use mr_core::{Access, Across, Cells, Component, Domain, DynNode, FnDecl, BuiltStructure, Io, Joins, Library, Options, Out, Port, Program};
+use mr_core::{Access, Across, Cells, Component, Domain, DynNode, FnDecl, BuiltStructure, Io, Joins, Library, Options, Out, Port, Program, Why, Invalid};
 use mr_core::{Read, Split, Stored, Write, split::joined};
 
 /// The type split: numbers.
@@ -168,8 +168,19 @@ fn run((g, lib): &(BuiltStructure, Library)) -> Vec<u32> {
     p.next_stored().unwrap_or_else(|f| panic!("{f}")).remove(0).1.to_vec()
 }
 
-fn said((g, lib): &(BuiltStructure, Library)) -> String {
-    Program::refused(g, lib, Options::default()).iter().map(|e| e.to_string()).collect::<Vec<_>>().join("\n")
+fn refused((g, lib): &(BuiltStructure, Library)) -> Vec<Invalid> {
+    Program::refused(g, lib, Options::default())
+}
+
+/// That `e` has a refusal of kind `why` at `at`, naming each of `named`.
+fn assert_among(e: &[Invalid], why: Why, at: &str, named: &[&str]) {
+    let one = |e: &Invalid| *e == (why, at) && named.iter().all(|n| e.reason.contains(n));
+    assert!(e.iter().any(one), "{why:?} at {at}, {named:?}: {e:?}");
+}
+
+/// That `e` is one refusal, of kind `why` at `at`, naming each of `named`.
+fn assert_one(e: &[Invalid], why: Why, at: &str, named: &[&str]) {
+    assert!(*e == [(why, at)] && named.iter().all(|n| e[0].reason.contains(n)), "{why:?} at {at}, {named:?}: {e:?}");
 }
 
 #[test]
@@ -187,8 +198,8 @@ fn a_program_joins_by_its_own_join_checked_to_take_the_piece_and_give_the_whole(
     let runs = placed(&numbers, 3);
     let want: Vec<u32> = [&runs[6..], &runs[3..6], &runs[..3]].concat();
     assert_eq!(run(&reversed), want);
-    let elsewhere = said(&program(3, "elsewhere", Some(mr_core::joining::<Elsewhere>)));
-    assert!(elsewhere.contains("joined: its join gives `alloc::vec::Vec<f32>`, and the bundle bound to it joins into"), "{elsewhere}");
+    let elsewhere = refused(&program(3, "elsewhere", Some(mr_core::joining::<Elsewhere>)));
+    assert_one(&elsewhere, Why::TypeMismatch, "joined", &["`alloc::vec::Vec<f32>`"]);
 }
 
 #[test]
@@ -203,8 +214,7 @@ fn a_whole_given_for_a_piece_and_a_piece_for_a_whole_are_refused_by_name() {
         let lib = library();
         (s.built_in(&lib).unwrap(), lib)
     };
-    let why = said(&whole);
-    assert!(why.contains("it gives a whole `") && why.contains("put a `split` between"), "{why}");
+    assert_among(&refused(&whole), Why::TypeMismatch, "source.numbers -> placed.run", &["put a `split` between"]);
     let piece = {
         let s = Structure::default();
         let cut = s.node("split").named("cut");
@@ -218,8 +228,7 @@ fn a_whole_given_for_a_piece_and_a_piece_for_a_whole_are_refused_by_name() {
         let lib = library();
         (s.built_in(&lib).unwrap(), lib)
     };
-    let why = said(&piece);
-    assert!(why.contains("it gives a piece (`") && why.contains("put a `join` between"), "{why}");
+    assert_among(&refused(&piece), Why::TypeMismatch, "placed.placed -> summed.numbers", &["put a `join` between"]);
 }
 
 /// The stored form of the type planted wrong ([`dropping`]).
@@ -323,8 +332,8 @@ fn a_member_is_given_the_piece_its_own_member_wrote_of_a_type_stating_no_split()
     let once = placed(&numbers, 3);
     assert_eq!(of("first"), Some(once.clone()));
     assert_eq!(of("o"), Some(once.iter().zip(&numbers).map(|(p, n)| 2 * p - n).collect()));
-    let why = said(&twice(2, Some(3)));
-    assert!(why.contains("work group `all`, and is read on `other`") && why.contains("states no split"), "{why}");
+    let e = refused(&twice(2, Some(3)));
+    assert!(e.iter().any(|e| e.why == Why::TypeMismatch && e.reason.contains("`all`") && e.reason.contains("`other`")), "{e:?}");
 }
 
 /// A member reading both the piece its own member wrote and those pieces joined whole: the join
@@ -360,9 +369,7 @@ fn beside(members: usize, apart: bool) -> (BuiltStructure, Library) {
 fn a_member_reading_its_own_piece_and_their_join_is_refused_naming_both_reads() {
     let numbers: Vec<u32> = (0..COUNT).collect();
     for members in [1, 2, 3] {
-        let why = said(&beside(members, false));
-        let both = "reads on `run` the piece its own member of `placed` wrote, and on `whole` what is made of `early`";
-        assert!(why.starts_with("beside") && why.contains(both) && !why.contains("cycle"), "{members} members: {why}");
+        assert_one(&refused(&beside(members, false)), Why::Conflict, "beside", &["`run`", "`placed`", "`whole`", "`early`"]);
         let once = placed(&numbers, members);
         let apart: Vec<u32> = once.iter().zip(&numbers).map(|(p, n)| 3 * p - n).collect();
         assert_eq!(run(&beside(members, true)), apart, "{members} members, apart");
@@ -458,20 +465,15 @@ fn a_split_divides_by_any_algorithm_of_its_type() {
 
 #[test]
 fn a_split_by_an_algorithm_its_type_does_not_state_is_refused_listing_those_it_does() {
-    let unknown = said(&paired(Some("diagonal"), None, None));
-    let why = "states no split named `diagonal`: it states `runs`, `dealt`";
-    assert!(unknown.starts_with("one: ") && unknown.contains(why), "{unknown}");
+    assert_one(&refused(&paired(Some("diagonal"), None, None)), Why::Unknown, "one", &["`diagonal`", "`runs`, `dealt`"]);
 }
 
 #[test]
 fn an_algorithm_named_by_a_node_that_splits_nothing_is_refused() {
-    let elsewhere = said(&paired(None, None, Some("dealt")));
-    assert_eq!(elsewhere, "source: is to divide by `dealt`, and it is no `split`: only one divides a value");
+    assert_one(&refused(&paired(None, None, Some("dealt"))), Why::Conflict, "source", &["`dealt`"]);
 }
 
 #[test]
 fn a_node_reading_the_pieces_of_two_algorithms_is_refused_naming_both() {
-    let mixed = said(&paired(None, Some("dealt"), None));
-    let why = "in the pieces of `one`, by `runs`, and of `two`, by `dealt`";
-    assert!(mixed.starts_with("sum: ") && mixed.contains(why), "{mixed}");
+    assert_one(&refused(&paired(None, Some("dealt"), None)), Why::Unfit, "sum", &["`one`, by `runs`", "`two`, by `dealt`"]);
 }

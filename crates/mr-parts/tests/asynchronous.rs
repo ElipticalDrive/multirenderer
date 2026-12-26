@@ -68,7 +68,7 @@ use std::time::{Duration, Instant};
 use mr_parts::image::Image;
 use mr_parts::planted::within;
 use mr_core::structure::{End, NodeSpec, Timing};
-use mr_core::{Access, Builds, Component, Domain, DynNode, EdgeHow, FnDecl, BuiltStructure, InputElement, Io, KnobDecl, Knobs, Library, Options, Out, Port, Program, Read, Stored, Write};
+use mr_core::{Access, Builds, Component, Domain, DynNode, EdgeHow, FnDecl, BuiltStructure, InputElement, Io, KnobDecl, Knobs, Library, Options, Out, Port, Program, Read, Stored, Write, Why};
 use mr_core::structure::{Edge, Gate, Node, Structure};
 use mr_testing::{built, edge_mut, node_mut, on_gpu, placed};
 
@@ -287,7 +287,7 @@ fn an_asynchronous_edge_streams_from_its_producer() {
                 Ok(p) => p,
                 Err(e) => {
                     assert!(
-                        e.iter().all(|e| e.reason.contains("does not take an asynchronous edge")),
+                        e.iter().all(|e| e.why == Why::TypeMismatch),
                         "{name}, {edge} async: {e:?}"
                     );
                     continue;
@@ -727,7 +727,7 @@ fn a_producer_takes_asynchronous_edges_as_the_frame_does() {
                     Ok(p) => p,
                     Err(e) => {
                         assert!(
-                            e.iter().all(|e| e.reason.contains("does not take an asynchronous edge")),
+                            e.iter().all(|e| e.why == Why::TypeMismatch),
                             "{name}, {pair} async: {e:?}"
                         );
                         continue;
@@ -1244,18 +1244,18 @@ fn a_knob_an_edge_does_not_have_is_refused() {
         edge_mut(&mut g, "world", "store.changes").timing = Timing::Asynchronous { knobs: vec![(knob.into(), value)] };
         g
     };
-    let refused = |knob: &str, value: f64, says: &str| {
+    let refused = |knob: &str, value: f64, why: Why| {
         let with = format!("async {knob}={value}");
         let g = set(knob, value);
         let e = compile(&g, &lib).unwrap().err().unwrap_or_else(|| panic!("`{with}` compiled"));
         println!("{with}: {}", e[0]);
         assert!(
             // Said at the edge, or at each member's edge it is made of.
-            e.iter().any(|e| e.at.contains("-> store.changes") && e.reason.contains(says)),
+            e.iter().any(|e| e.why == why && e.at.contains("-> store.changes") && e.reason.contains(&format!("`{knob}`"))),
             "{with}: {e:?}"
         );
     };
-    refused("depth", 2.0, "no knob `depth`");
+    refused("depth", 2.0, Why::Unknown);
     // An edge of another timing holds none: the program stating one is refused.
     type Mark = fn(Edge) -> Edge;
     let others: [(Mark, &str); 5] =
@@ -1268,7 +1268,7 @@ fn a_knob_an_edge_does_not_have_is_refused() {
         assert_eq!(s.built().unwrap_err(), why);
     }
     for value in [0.0, 0.4, -1.0, f64::NAN, f64::NEG_INFINITY] {
-        refused("waiting", value, "a whole number from 1, or inf");
+        refused("waiting", value, Why::Value);
     }
     // Set, it is taken, and the program runs.
     image(&mut compile(&set("waiting", 2.0), &lib).unwrap().unwrap());
@@ -1868,7 +1868,7 @@ fn open_functions_cross_as_the_state_of_the_nodes_they_are_made_over() {
     let structure = given(PLAIN, ASYNC);
     // Without an empty value: a mismatch of types.
     let e = compile(&structure, &opened(false)).unwrap().err().expect("refused");
-    assert!(e.len() == 1 && e[0].reason.starts_with("mismatched types: g.f carries") && e[0].reason.contains("states no empty value"), "{e:?}");
+    assert!(e.len() == 1 && e[0].why == Why::TypeMismatch && e[0].at.starts_with("g.f -> "), "{e:?}");
     // With one: each value the producer finished, the open functions over the state of the
     // source and of the node they call as the run ended (k runs: k + 100 k), arrives in one
     // frame, oldest first; a frame with none holds the empty value (0). The reading program
@@ -2134,7 +2134,7 @@ fn late_open_functions_call_late_ones_as_they_stood_the_frame_before() {
         t.read("f", h.out("f")).late();
     });
     let e = compile(&cycle, &opened(true)).unwrap().err().expect("refused");
-    assert!(!e.is_empty() && e.iter().all(|e| e.reason.starts_with("a self-reference")), "{e:?}");
+    assert!(!e.is_empty() && e.iter().all(|e| e.why == Why::SelfReference), "{e:?}");
 }
 
 /// A planted node as `Counter`, except that it cannot take its words back.
@@ -2198,7 +2198,7 @@ fn open_functions_called_natively_over_words_need_their_component_to_take_them()
     };
     let arrive = called("base_nw", ASYNC);
     let e = compile(&arrive, &wordless()).unwrap().err().expect("refused");
-    assert!(e.len() == 1 && e[0].reason.starts_with("invalid in ") && e[0].reason.contains("no code to rebuild that state here"), "{e:?}");
+    assert!(e == [(Why::Unfit, "b as it arrived.f")], "{e:?}");
     arrive_counted(&called("base", ASYNC), "taking its words, ", 100);
     let ticking = |component: &str| {
         let mut g = called(component, PLAIN);
@@ -2214,7 +2214,7 @@ fn open_functions_called_natively_over_words_need_their_component_to_take_them()
     let got: Vec<u32> = (0..3).map(|_| frame_stored(&mut p, SCREEN).unwrap().iter().find(|o| o.0 == "t").unwrap().1[0]).collect();
     assert_eq!(got, vec![100, 200, 300]);
     let e = compile(&ticking("ticking_nw"), &wordless()).unwrap().err().expect("refused");
-    assert!(e.len() == 1 && e[0].reason.starts_with("invalid in ") && e[0].reason.contains("no code to rebuild that state here"), "{e:?}");
+    assert!(e.len() == 1 && e[0].why == Why::Unfit && e[0].at.starts_with("b."), "{e:?}");
 }
 
 /// Open functions observed whose state arrived, called by their reader in the API holding words:

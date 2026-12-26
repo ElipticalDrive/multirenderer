@@ -92,7 +92,7 @@ use mr_core::{
     Access, ApiDecl, ApiFacts, BUILDS_LIMIT, Backend, Bind, Built, Cache, Combine, Domain, DynNode, Group, Invalid, Io,
     Need, Out, Plan, Reach, Read, Tie, Write, kept_limit,
     on_disk::{Files, beside, of_file, place, touch},
-    trim_kept,
+    trim_kept, Why,
 };
 
 use crate::libraries::{Running, running, rustc};
@@ -1035,7 +1035,7 @@ impl Backend for Scalar {
         buildable(plan, p, g, false, None)
     }
     fn build(&self, plan: &Plan, n: usize, f: usize) -> Result<(Built, Vec<Bind>), Invalid> {
-        let fail = |reason: String| Invalid::new(plan.name(n, f), reason);
+        let fail = |reason: String| Invalid::new(Why::Build, plan.name(n, f), reason);
         let (text, binds) = source(plan, n, f).map_err(fail)?;
         let (entry, origin) =
             build_and_load(&text, plan.for_machine, &described(plan, n, f), &plan.caches).map_err(|why| fail(failed(plan, n, f, why)))?;

@@ -3,7 +3,7 @@
 //! (`half`), neither forming what it writes, give their colours saturated at 2^headroom, below
 //! zero kept: in the dynamic form, built, fused and on the GPU, alike.
 //! Both are of [`mr_parts::planted::bare`], their ports found by what they are.
-use mr_core::{Builds, Component, BuiltStructure, Options, Program};
+use mr_core::{Builds, Component, BuiltStructure, Options, Program, Why};
 use mr_parts::planted;
 use mr_parts::planted::bare::{bright, found, half, library};
 use mr_testing::{built, placed};
@@ -95,11 +95,14 @@ fn a_bare_colour_above_the_top_is_written_at_the_top_on_the_gpu() {
     }
 }
 
-/// The refusals of `lib` compiling the structure's dynamic way, as text.
+/// The refusals of `lib` compiling the structure's dynamic way, each of a part, as text.
 fn refused(lib: &mr_core::Library) -> String {
     match Program::compile_with(&structure(0, true, false), lib, ways()[0].1) {
         Ok(_) => panic!("compiled"),
-        Err(e) => format!("{e:?}"),
+        Err(e) => {
+            assert!(e.iter().all(|e| e.why == Why::Part), "{e:?}");
+            format!("{e:?}")
+        }
     }
 }
 

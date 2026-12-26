@@ -33,7 +33,7 @@ use std::collections::HashMap;
 
 use mr_core::{
     Access, Combine, Component, Domain, DynNode, EdgeOf, Extent, FnDecl, GridSize, BuiltStructure, InputOf, Io, MetaField, NodeType, Options, Out, OutputOf,
-    Port, Program, Read, Write,
+    Port, Program, Read, Write, Why, Invalid,
 };
 use mr_parts::planted;
 use mr_core::structure::{Gate, Node, Structure};
@@ -784,10 +784,10 @@ fn a_scatter_combined_as_its_type_states_folds_alone_and_over_the_rounds() {
         }
     }
     // A type stating a combine the scalar API's extension lacks is refused, naming both.
-    let refused = format!("{:?}", Program::compile(&ramped("stray", false), &lib).map(|_| ()).expect_err("refused"));
+    let refused = Program::compile(&ramped("stray", false), &lib).map(|_| ()).expect_err("refused");
     let stray = planted::elements::<planted::Stray>("count", apis(), "u32").category_name();
-    let named = format!("of `{stray}`, which combines by `nowhere`; the extension of API `{}` holds no code of it", apis().0);
-    assert!(refused.contains(&named), "{refused}");
+    let named = [format!("`{stray}`"), "`nowhere`".into(), format!("API `{}`", apis().0)];
+    assert!(refused.iter().any(|e| e.why == Why::Part && named.iter().all(|n| e.reason.contains(n))), "{refused:?}");
 }
 
 #[test]
@@ -825,8 +825,8 @@ fn a_scatter_combined_as_its_type_states_on_the_device_is_the_cpu_sum_within_its
         }
     }
     // An ordered combine is refused by wgsl, which lands values in any order, by name.
-    let refused = format!("{:?}", Program::compile(&structure(&ramped("ordered_sum", false), true), &lib).map(|_| ()).expect_err("refused"));
-    assert!(refused.contains("the combine `u32 sum` is ordered, and wgsl lands values in any order"), "{refused}");
+    let refused = Program::compile(&structure(&ramped("ordered_sum", false), true), &lib).map(|_| ()).expect_err("refused");
+    assert!(refused.iter().any(|e| e.why == Why::Unfit && e.reason.contains("`u32 sum` is ordered")), "{refused:?}");
 }
 
 #[test]
@@ -863,8 +863,8 @@ fn elements_of_several_words_summed_on_the_device_are_the_cpu_sum_word_by_word()
         }
     }
     // A combine of several words not stated word by word is refused by name.
-    let refused = format!("{:?}", Program::compile(&structure(&ramped("lumped", false), true), &lib).map(|_| ()).expect_err("refused"));
-    assert!(refused.contains("the combine `u32 sum` is not stated word by word"), "{refused}");
+    let refused = Program::compile(&structure(&ramped("lumped", false), true), &lib).map(|_| ()).expect_err("refused");
+    assert!(refused.iter().any(|e| e.why == Why::Unfit && e.reason.contains("`u32 sum` is not stated word by word")), "{refused:?}");
     // A scatter of one word is the text it was: the word the value's bits, at its index.
     let p = Program::compile_with(&self::structure(&ramped("sum", false), true), &lib, wait).unwrap_or_else(|e| panic!("{e:?}"));
     let (_, decl) = lib.apis().iter().find(|(n, _)| *n == apis().1).expect("wgsl");
@@ -1248,11 +1248,8 @@ fn an_iterated_edge_of_other_than_items_is_a_type_mismatch() {
         x.read("in", x.out("last")).iterated();
         shows(s, "seen", x, "seen");
     });
-    let r: Vec<String> = Program::compile(&structure, &library()).err().expect("refused").iter().map(ToString::to_string).collect();
-    assert_eq!(
-        r,
-        ["x.last -> x.in: mismatched types: an iterated edge carries a set of items, and x.last (Vec<u32>) is not items emitted"]
-    );
+    let r = Program::compile(&structure, &library()).err().expect("refused");
+    assert_eq!(r, [(Why::TypeMismatch, "x.last -> x.in")]);
 }
 
 #[test]
@@ -1270,19 +1267,16 @@ fn an_iterated_edge_from_items_merely_emitted_is_a_type_mismatch() {
             shows(s, "out", x, "out");
         })
     };
-    let r: Vec<String> = Program::compile(&filtered(true), &library()).err().expect("refused").iter().map(ToString::to_string).collect();
-    assert_eq!(
-        r,
-        ["x.out -> x.in: mismatched types: an iterated edge carries work that ends when fed back, and x.out (Vec<u32>) is items emitted without that statement (Out::Work)"]
-    );
+    let r = Program::compile(&filtered(true), &library()).err().expect("refused");
+    assert_eq!(r, [(Why::TypeMismatch, "x.out -> x.in")]);
     // Wired between a writer and a reader, it runs.
     Program::compile(&filtered(false), &library()).unwrap_or_else(|e| panic!("{e:?}"));
 }
 
 #[test]
 fn rounds_over_values_with_no_stored_form_are_type_mismatches() {
-    let reasons = |g: &BuiltStructure| -> Vec<String> {
-        Program::compile(g, &library()).err().expect("refused").iter().map(ToString::to_string).collect()
+    let reasons = |g: &BuiltStructure| -> Vec<Invalid> {
+        Program::compile(g, &library()).err().expect("refused")
     };
     // The iterated edge's own items.
     // The seed's items through the node `x` of `component`, its `a` fed back, `last` shown.
@@ -1295,10 +1289,7 @@ fn rounds_over_values_with_no_stored_form_are_type_mismatches() {
         })
     };
     let r = reasons(&through("step_bare_a"));
-    assert_eq!(
-        r,
-        ["x.a -> x.in: mismatched types: an iterated edge needs the stored form of its items (the system counts, copies and joins them only through it), and x.a (Vec<u32>) has none"]
-    );
+    assert_eq!(r, [(Why::TypeMismatch, "x.a -> x.in")]);
     // Items emitted in the rounds and read after them, by another node.
     let read_after = built(|s| {
         let (seed, x, y) = (named(s, "s", "seed"), named(s, "x", "step_bare_seen"), named(s, "y", "pass"));
@@ -1309,10 +1300,7 @@ fn rounds_over_values_with_no_stored_form_are_type_mismatches() {
         shows(s, "out", y, "out");
     });
     let r = reasons(&read_after);
-    assert_eq!(
-        r,
-        ["x.seen: mismatched types: read after the rounds of x.a -> x.in, its rounds' values are joined, and the system joins values only through their stored form, of which Vec<u32> has none"]
-    );
+    assert_eq!(r, [(Why::TypeMismatch, "x.seen")]);
     // Not read after the rounds, the same node runs.
     let frame = |g: &BuiltStructure| Program::compile(g, &library()).unwrap_or_else(|e| panic!("{e:?}")).next_stored().unwrap_or_else(|f| panic!("{f}"));
     assert_eq!(frame(&through("step_bare_seen"))[0].1, frame(&through("step"))[0].1);

@@ -22,7 +22,7 @@ use super::{
     builds::{Alive, BuildWhen, Form, build_now, to_build, unfit},
     edges::{EdgeHow, EdgeShown, bound, check_marks, edge_report},
     engines::Engine,
-    failure::{Invalid, Refusals, invalid, panic_text},
+    failure::{Invalid, Refusals, Why, panic_text},
     fuse::{Taken, fused_schedule, fusions, mark_unread, used, used_and_read, used_for},
     late::{LATE, Late, shadow_copies},
     nodes::{Given, Making, Planned, SystemNode, make_nodes, units_refused},
@@ -75,7 +75,7 @@ fn no_generator(structure: &BuiltStructure, lib: &Library) -> Result<(), Vec<Inv
         .filter(|n| made.part(&n.component).is_some_and(|p| p.meaning == Some(crate::Meaning::Generator)))
         .map(|n| {
             let why = format!("`{}` is a generator: it belongs outside the structure, feeding an input node", n.component);
-            Invalid::new(&n.id, why)
+            Invalid::new(Why::Generator, &n.id, why)
         })
         .collect();
     if refused.is_empty() { Ok(()) } else { Err(refused) }
@@ -218,7 +218,7 @@ impl Beside {
     /// The program, taking over what runs in `old` ([`Program::take_over`]); refused where it
     /// cannot be made ready, `old` then unchanged.
     pub(super) fn takes_over(mut self, old: &mut Program) -> Result<Program, Vec<Invalid>> {
-        let refused = |e| vec![invalid("the program", e)];
+        let refused = |e| vec![Invalid::new(Why::Failed, "the program", e)];
         let map = self.program.mapping(old).map_err(refused)?;
         self.program.make_ready(old, &map).map_err(refused)?;
         self.program.finish(self.unstarted, Some((old, &map)))?;
@@ -231,7 +231,7 @@ fn compiling<T>(structure: &BuiltStructure, make: impl FnOnce() -> Result<T, Vec
     let key = crate::tally::key(&structure.to_string());
     crate::tally::time("compile", Some(key), || {
         catch_unwind(AssertUnwindSafe(make))
-            .unwrap_or_else(|panic| Err(vec![invalid("the compiler", format!("panicked: {}", panic_text(&*panic)))]))
+            .unwrap_or_else(|panic| Err(vec![Invalid::new(Why::Failed, "the compiler", format!("panicked: {}", panic_text(&*panic)))]))
     })
 }
 
@@ -420,7 +420,7 @@ impl Program {
                         lost.push(l);
                     }
                 }
-                Err(fault) => faults.push(invalid(run.node(), fault)),
+                Err(fault) => faults.push(Invalid::new(Why::Failed, run.node(), fault)),
             }
         }
         if !faults.is_empty() {
@@ -725,7 +725,7 @@ impl Program {
             let (misplaced, unplaced): (Vec<usize>, Vec<Invalid>) = misplaced
                 .into_iter()
                 .map(|(n, mut e)| {
-                    let features: Vec<&str> = needed_for.iter().filter(|f| e.unfit && f.1.contains(&n)).map(|f| f.0).collect();
+                    let features: Vec<&str> = needed_for.iter().filter(|f| e.why.unfit() && f.1.contains(&n)).map(|f| f.0).collect();
                     if !features.is_empty() {
                         let what = if features.len() == 1 { "the feature" } else { "the features" };
                         e.reason = format!("{}; it runs for {what} {} alone", e.reason, crate::features::named(features));
@@ -1070,7 +1070,8 @@ fn made_of_the_join(plan: &Plan, (slot, e, a): (usize, usize, usize), before: &i
     let of_join = |s: usize| plan.writer.get(&s).is_some_and(|&w| w.0 == a || before(w).iter().any(|b| b.0 == a));
     let other = node.bound.iter().position(|s| s.is_some_and(|s| s != slot && of_join(s))).map_or_else(String::new, input);
     let (writer, taker) = (&plan.nodes[plan.writer[&slot].0].id, &plan.nodes[a].id);
-    invalid(
+    Invalid::new(
+        Why::Conflict,
         &node.id,
         format!(
             "reads on `{own}` the piece its own member of `{writer}` wrote, and on `{other}` what is made of `{taker}` \

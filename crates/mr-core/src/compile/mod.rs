@@ -152,7 +152,7 @@ use self::{
 pub use asked::Asking;
 pub use builds::{BuildCost, BuildWhen};
 pub use edges::{EdgeHow, EdgeShown, FnGiven, Given, REPLACES};
-pub use failure::{Failure, Invalid, REQUIRE_GPU, not_opened, refuse, said, unfinished, unreachable};
+pub use failure::{Failure, Invalid, REQUIRE_GPU, Why, not_opened, refuse, said, unfinished, unreachable};
 pub use keep::Keep;
 pub use options::{Builds, Merge, OptionDecl, Options};
 pub use run::{Lives, Output, StoredOutput};

@@ -7,7 +7,7 @@ use std::{
 };
 
 use crate::{Component, DynNode, Library, Port, backend::{Plan, PlanNode}, structure::BuiltStructure, input::InputElement};
-use super::{NodeState, Program, Source, engines::Engine, failure::{Invalid, invalid, panic_text}, turns::Turns};
+use super::{NodeState, Program, Source, engines::Engine, failure::{Invalid, Why, panic_text}, turns::Turns};
 
 /// Per node and per slot of a program compiled anew, the same one of the running program it
 /// takes over from ([`Program::mapping`]).
@@ -476,7 +476,7 @@ impl Program {
         make: super::program::Make,
     ) -> Result<(Program, Mapping), Vec<Invalid>> {
         let mut program = make(structure, lib, given)?;
-        let refused = |e| vec![invalid("the producer's program", e)];
+        let refused = |e| vec![Invalid::new(Why::Failed, "the producer's program", e)];
         let map = program.mapping(self).map_err(refused)?;
         program.make_ready(self, &map).map_err(refused)?;
         Ok((program, map))

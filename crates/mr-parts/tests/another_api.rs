@@ -74,7 +74,7 @@ fn a_node_with_code_for_two_native_apis_says_which() {
         outputs: vec![("size".into(), end("g.size"))],
         ..Default::default()
     };
-    let refused = format!("{:?}", Program::compile(&on(None), &lib).map(|_| ()).expect_err("two fit"));
-    assert!(refused.contains("several back ends fit; say which"), "{refused}");
+    let refused = Program::compile(&on(None), &lib).map(|_| ()).expect_err("two fit");
+    assert_eq!(refused, [(mr_core::Why::Placement, "g")]);
     Program::compile(&on(Some("another")), &lib).unwrap_or_else(|e| panic!("{e:?}"));
 }

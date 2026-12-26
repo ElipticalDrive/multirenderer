@@ -22,7 +22,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 
 use crate::structure::{End, BuiltStructure, GroupSpec, INPUT_PORT};
-use crate::{Invalid, Library, Port};
+use crate::{Invalid, Library, Port, Why};
 
 crate::wire::wired! {
     /// The joining part of a group in a compiled program (see the module's documentation).
@@ -215,33 +215,33 @@ fn refused(structure: &BuiltStructure, lib: &Library) -> Refused {
         _ => false,
     };
     for (k, g) in structure.groups.iter().enumerate() {
-        let mut refuse = |why: String| errors.push(Invalid::new(&g.name, why));
+        let mut refuse = |why: Why, reason: String| errors.push(Invalid::new(why, &g.name, reason));
         let nodes = structure.nodes.iter().map(|n| &n.id).chain(structure.inputs.iter().map(|i| &i.name));
         if nodes.chain(structure.groups[..k].iter().map(|g| &g.name)).any(|n| *n == g.name) {
-            refuse("a second node, input node or group with this name".into());
+            refuse(Why::Twice, "a second node, input node or group with this name".into());
         }
         let port = match crate::input::stored_type(lib, &g.ty) {
             Ok(port) if port.has_members() => port,
             Ok(_) => {
-                refuse(format!("`{}` is no type of members, so no group's", g.ty));
+                refuse(Why::TypeMismatch, format!("`{}` is no type of members, so no group's", g.ty));
                 continue;
             }
             Err(e) => {
-                refuse(e);
+                refuse(Why::Unknown, e);
                 continue;
             }
         };
         if g.members.is_empty() {
-            refuse("a group given no member".into());
+            refuse(Why::MissingInput, "a group given no member".into());
         }
         let has = members(lib, &g.ty);
         for (i, (member, from)) in g.members.iter().enumerate() {
             let Some(part) = has.iter().position(|m| m == member) else {
-                refuse(lacks(&g.ty, member, &has));
+                refuse(Why::Unknown, lacks(&g.ty, member, &has));
                 continue;
             };
             if g.members[..i].iter().any(|(m, _)| m == member) {
-                refuse(format!("its member `{member}` is given twice"));
+                refuse(Why::Twice, format!("its member `{member}` is given twice"));
                 continue;
             }
             let takes = port.member(part);
@@ -249,8 +249,8 @@ fn refused(structure: &BuiltStructure, lib: &Library) -> Refused {
                 Err(_) if itself(&from.node) => {
                     groups.insert(g.name.clone());
                 }
-                Err(e) => refuse(format!("its member `{member}`: {e}")),
-                Ok(gives) if gives.ty != takes.ty => refuse(format!(
+                Err(e) => refuse(Why::Unknown, format!("its member `{member}`: {e}")),
+                Ok(gives) if gives.ty != takes.ty => refuse(Why::TypeMismatch, format!(
                     "mismatched types: {from} carries {}, its member `{member}` takes {}",
                     gives.category_name(),
                     takes.category_name()
@@ -264,24 +264,24 @@ fn refused(structure: &BuiltStructure, lib: &Library) -> Refused {
         let at = structure.edge_said(e);
         if structure.group(&e.to.node).is_some() {
             inputs.push(e.to.clone());
-            errors.push(Invalid::new(&at, "a group's members are given where it is stated, not by an edge"));
+            errors.push(Invalid::new(Why::Unknown, &at, "a group's members are given where it is stated, not by an edge"));
         }
         // A member of a group refused is said nothing of.
         let Some(g) = structure.group(&e.from.node).filter(|g| is_whole(&e.from) || !groups.contains(&g.name)) else { continue };
         if !is_whole(&e.from) {
             inputs.push(e.to.clone());
-            errors.push(Invalid::new(&at, no_member(structure, lib, g, &e.from.port)));
+            errors.push(Invalid::new(Why::Unknown, &at, no_member(structure, lib, g, &e.from.port)));
         } else if let Some(c) = structure.nodes.iter().find(|n| n.id == e.to.node).and_then(|n| lib.component(&n.component))
             && !c.inputs.iter().any(|p| crate::lists::enters(p, &e.to.port))
         {
             let names: Vec<&str> = c.inputs.iter().map(|p| p.name).collect();
             inputs.push(e.to.clone());
-            errors.push(Invalid::new(&e.to, format!("no input `{}` (it has: {})", e.to.port, names.join(", "))));
+            errors.push(Invalid::new(Why::Unknown, &e.to, format!("no input `{}` (it has: {})", e.to.port, names.join(", "))));
         }
     }
     for (name, end) in &structure.outputs {
         if let Some(g) = structure.group(&end.node).filter(|g| !is_whole(end) && !groups.contains(&g.name)) {
-            errors.push(Invalid::new(name, no_member(structure, lib, g, &end.port)));
+            errors.push(Invalid::new(Why::Unknown, name, no_member(structure, lib, g, &end.port)));
         }
     }
     Refused { errors, groups, inputs }

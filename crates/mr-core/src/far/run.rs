@@ -9,7 +9,7 @@ use std::{
 };
 
 use crate::{
-    Access, Component, Domain, DynNode, FnDecl, GridSize, InputElement, Invalid, Io, Knob, Library, Need, Port, Read, Shape,
+    Access, Component, Domain, DynNode, FnDecl, GridSize, InputElement, Invalid, Io, Knob, Library, Need, Port, Read, Shape, Why,
     asynchronous::{Gift, HandedClosure, Tap},
     model::{Out, Write},
     of_system::Requests,
@@ -670,7 +670,7 @@ impl Run {
             if let Some(g) = &mut i.grid {
                 g.here = here(g);
                 if g.here.is_none() {
-                    refused.push(Invalid::new(i.port.name, format!(
+                    refused.push(Invalid::new(Why::NotBuilt, i.port.name, format!(
                         "over a late edge it is fitted to a grid of the size stated by {g}, no value carried to \
                          machine `{}`: not built; have its writer state its grid, or make the size on another machine",
                         self.machine
@@ -680,7 +680,7 @@ impl Run {
             let Some(start) = &i.starts_as else { continue };
             i.port.starts_as = ends.iter().find(|(_, ends)| ends.contains(start)).map(|(name, _)| *name);
             if i.port.starts_as.is_none() {
-                refused.push(Invalid::new(i.port.name, format!(
+                refused.push(Invalid::new(Why::NotBuilt, i.port.name, format!(
                     "over a late edge it starts as `{start}`, whose value is not carried to machine `{}` for \
                      it alone: not built; put what makes both on one machine",
                     self.machine
@@ -991,7 +991,7 @@ pub(crate) fn again<'g>(
         let closing = edges.iter().filter(|(k, _, a, b)| a != b && (*a == one || *b == one) && !dropped.contains(k));
         let closing: Vec<_> = closing.filter(|(_, _, a, b)| round.contains(a) && round.contains(b)).collect();
         let (_, e, ..) = closing.iter().find(|(_, _, _, b)| *b == one).expect("a way back");
-        refused.push(Invalid::new(structure.edge_said(e), format!(
+        refused.push(Invalid::new(Why::NotBuilt, structure.edge_said(e), format!(
             "machine `{said}` would have to run twice in one run (what it gives is read elsewhere, and what is \
              made of that goes back to it): not built; mark an edge late or asynchronous"
         )));

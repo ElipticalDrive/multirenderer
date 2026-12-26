@@ -19,7 +19,7 @@
 //! program following, and stays as set over a switch and an observation.
 use mr_core::{
     Access, Builds, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure, Io, Kind, Library,
-    Merge, Options, Out, Parts, Port, Program, Read, Stored, TypePart, Value, Write,
+    Merge, Options, Out, Parts, Port, Program, Read, Stored, TypePart, Value, Write, Why, Invalid,
 };
 use mr_core::structure::{Gate, Node, Output, Structure, Timing};
 use mr_parts::planted;
@@ -35,6 +35,15 @@ fn options() -> Options {
 
 fn compiled(g: &BuiltStructure, lib: &Library) -> Result<Program, String> {
     Program::compile_with(g, lib, options()).map_err(|e| mr_core::compile::said(&e))
+}
+
+fn refused(g: &BuiltStructure, lib: &Library) -> Vec<Invalid> {
+    Program::compile_with(g, lib, options()).err().expect("refused")
+}
+
+/// Whether `e` holds a refusal of kind `why` at `at` naming `named`.
+fn holds(e: &[Invalid], why: Why, at: &str, named: &str) -> bool {
+    e.iter().any(|e| *e == (why, at) && e.reason.contains(named))
 }
 
 // ---- Lighting, with the library.
@@ -183,9 +192,9 @@ fn a_feature_the_structure_does_not_support_is_refused_in_the_set() {
     let lib = mr_parts::library();
     let mut g = spine(1.0, true);
     set_field(&mut g, "view", "switchable.textures", Some(1.0));
-    let e = compiled(&g, &lib).err().expect("refused");
-    assert!(e.contains("`textures` of the switchable set cannot be switched on"), "{e}");
-    assert!(!e.contains("`lighting` of the switchable set"), "{e}");
+    let e = refused(&g, &lib);
+    assert!(holds(&e, Why::Unsupported, "view", "`textures` of the switchable set cannot be switched on"), "{e:?}");
+    assert!(!e.iter().any(|e| e.reason.starts_with("`lighting`")), "{e:?}");
 }
 
 /// A history of the spine's picture begins anew as lighting is switched: the first frame after is
@@ -2417,15 +2426,15 @@ fn what_waits_for_a_producer_goes_on_as_observed_and_narrowed() {
 fn the_set_refuses_what_cannot_be_switched_by_name() {
     let lib = planted_library();
     // Two of the three features' nodes: `glint` is supported by nothing.
-    let e = compiled(&planted_structure(2, &[true, false, false], &["gleam", "glint"]), &lib).err().expect("refused");
-    assert!(e.contains("`glint` of the switchable set cannot be switched on"), "{e}");
-    assert!(!e.contains("`gleam` of the switchable set"), "{e}");
-    let e = compiled(&planted_structure(3, &[true, false, false], &["sparkle"]), &lib).err().expect("refused");
-    assert!(e.contains("knob `switchable.sparkle`: its type `Vec<Sight<0>>` states no feature `sparkle`"), "{e}");
+    let e = refused(&planted_structure(2, &[true, false, false], &["gleam", "glint"]), &lib);
+    assert!(holds(&e, Why::Unsupported, "v", "`glint` of the switchable set cannot be switched on"), "{e:?}");
+    assert!(!e.iter().any(|e| e.reason.starts_with("`gleam`")), "{e:?}");
+    let e = refused(&planted_structure(3, &[true, false, false], &["sparkle"]), &lib);
+    assert!(holds(&e, Why::Unknown, "v", "`switchable.sparkle`"), "{e:?}");
     let mut g = planted_structure(3, &[true, false, false], &[]);
     set_field(&mut g, "v", "switchable.shine", Some(2.0));
-    let e = compiled(&g, &lib).err().expect("refused");
-    assert!(e.contains("knob `switchable.shine` is 1 (switchable) or 0, not 2"), "{e}");
+    let e = refused(&g, &lib);
+    assert!(holds(&e, Why::Value, "v", "`switchable.shine`"), "{e:?}");
     let mut p = compiled(&planted_structure(3, &[true, false, false], &["shine"]), &lib).unwrap();
     let e = p.set_knob("v", "shine", 0.5).expect_err("refused");
     assert!(e.contains("1 (on) or 0, not 0.5"), "{e}");
@@ -3230,7 +3239,7 @@ fn a_node_that_cannot_run_where_it_stands_is_refused_only_with_the_feature_using
     set_field(&mut unlit, "view", "lighting", None);
     assert!(made(&unlit).is_some(), "bounces without lighting");
     set_field(&mut g, "view", "switchable.bounces", Some(1.0));
-    let e = compiled(&g, &lib).err().expect("refused");
-    assert!(e.contains("`bounces` of the switchable set cannot be switched on"), "{e}");
-    named(&e);
+    let e = refused(&g, &lib);
+    assert!(holds(&e, Why::Unfit, "view", "`bounces` of the switchable set cannot be switched on"), "{e:?}");
+    named(&mr_core::compile::said(&e));
 }

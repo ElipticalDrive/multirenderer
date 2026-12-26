@@ -14,7 +14,7 @@ use mr_core::known::{Expect, Frame, Known, by_member, given};
 use mr_core::structure::{Node, Structure};
 use mr_core::{
     Access, BuiltStructure, Component, Domain, DynNode, EdgeOf, Extent, FnDecl, GridSize, InputOf, Io, KnobShape, Knobs, Library, MetaField, NodeType, Out,
-    OutputOf, Port, Program, Read, Write,
+    OutputOf, Port, Program, Read, Write, Why, Invalid,
 };
 use mr_parts::planted::{self, changing};
 use mr_testing::{built, stored_words};
@@ -182,8 +182,8 @@ fn runs(g: &BuiltStructure, runs: usize) -> Vec<Vec<u32>> {
     (0..runs).map(|_| stored_words(&mut p).remove("out").expect("shown")).collect()
 }
 
-fn refusals(g: &BuiltStructure) -> Vec<String> {
-    Program::compile(g, &library()).err().expect("refused").iter().map(ToString::to_string).collect()
+fn refusals(g: &BuiltStructure) -> Vec<Invalid> {
+    Program::compile(g, &library()).err().expect("refused")
 }
 
 /// Members named by any numbers are read in the order of the numbers; `read_each` numbers on
@@ -251,7 +251,7 @@ fn each_member_has_its_own_timing() {
     for got in runs(&apart("merge"), 3) {
         assert!(got.starts_with(&ITEMS) && got.len() <= ITEMS.len() + 1, "{got:?}");
     }
-    assert_eq!(refusals(&apart("merge_some")), ["t.out -> m.in.1: mismatched types: m.in.1 does not take an asynchronous edge"]);
+    assert_eq!(refusals(&apart("merge_some")), [(Why::TypeMismatch, "t.out -> m.in.1")]);
 }
 
 /// A list with no member runs where its component does without it, and is refused as any input
@@ -260,7 +260,7 @@ fn each_member_has_its_own_timing() {
 fn a_list_without_members_is_as_its_need_says() {
     let alone = |component: &str| around(component, |_, _| ());
     assert_eq!(runs(&alone("merge"), 1), [Vec::<u32>::new()]);
-    assert_eq!(refusals(&alone("merge_some")), ["m: needs input `in`, which is not connected"]);
+    assert_eq!(refusals(&alone("merge_some")), [(Why::MissingInput, "m")]);
 }
 
 /// An edge into the list itself, two into one member and an iterated one into a member, which
@@ -268,14 +268,14 @@ fn a_list_without_members_is_as_its_need_says() {
 #[test]
 fn an_edge_enters_a_list_as_one_member() {
     let bare = around("merge", |s, m| _ = m.read("in", named(s, "a", "items").out("out")));
-    let why = "a.out -> m.in: `m.in` is a list input: an edge enters it as one of its members (`in.0`, `in.1`)";
-    assert_eq!(refusals(&bare), [why]);
+    let said = refusals(&bare);
+    assert!(said == [(Why::Unknown, "a.out -> m.in")] && said[0].reason.contains("(`in.0`, `in.1`)"), "{said:?}");
     let twice = around("merge", |s, m| {
         m.read("in.0", named(s, "a", "items").out("out"));
         m.read("in.0", named(s, "t", "ticks").out("out"));
     });
     let said = refusals(&twice);
-    assert!(said.len() == 1 && said[0].starts_with("t.out -> m.in.0: `m.in.0` takes one edge and `a.out -> m.in.0` binds it already"), "{said:?}");
+    assert!(said == [(Why::Twice, "t.out -> m.in.0")] && said[0].reason.contains("`a.out -> m.in.0`"), "{said:?}");
     let fed_back = around("merge", |s, m| {
         let h = named(s, "h", "halves");
         h.read("first", named(s, "a", "items").out("out"));
@@ -283,7 +283,7 @@ fn an_edge_enters_a_list_as_one_member() {
         m.read("in.0", h.out("out")).iterated();
     });
     let said = refusals(&fed_back);
-    assert!(said.iter().any(|w| w.contains("`m.in.0` is fed back by an iterated edge and its type states no input it starts as")), "{said:?}");
+    assert!(said.iter().any(|e| *e == (Why::TypeMismatch, "h.out -> m.in.0")), "{said:?}");
 }
 
 /// A component of the type lacking the list, in the place of one having it: its edges stand
@@ -358,7 +358,9 @@ fn a_list_declared_as_one_value_is_refused() {
         let mut lib = library();
         lib.components_mut().push(("wrong", mr_core::component_maker(move || c.clone())));
         let g = around("wrong", |s, m| _ = m.read("in.0", named(s, "a", "items").out("out")));
-        Program::compile(&g, &lib).err().expect("refused").iter().map(ToString::to_string).collect::<Vec<_>>().join("\n")
+        let e = Program::compile(&g, &lib).err().expect("refused");
+        assert!(e.iter().any(|e| *e == (Why::Part, "m")), "{e:?}");
+        mr_core::compile::said(&e)
     };
     let over = |domain| {
         let mut c = merge();

@@ -316,7 +316,7 @@ fn mismatched(structure: &BuiltStructure, lib: &Library) -> Vec<(End, crate::Inv
     let wrong = |e: &&crate::structure::EdgeSpec| {
         let (from, to) = (port(&e.from, true), port(&e.to, false));
         from.zip(to).filter(|(f, t)| f.ty != t.ty && (f.has_members() || t.has_members()))
-            .map(|(f, t)| (e.to.clone(), crate::Invalid::new(structure.edge_said(e), format!(
+            .map(|(f, t)| (e.to.clone(), crate::Invalid::new(crate::Why::TypeMismatch, structure.edge_said(e), format!(
                 "mismatched types: {} carries {}, {} takes {}", structure.end_said(&e.from), f.category_name(), e.to, t.category_name()
             ))))
     };

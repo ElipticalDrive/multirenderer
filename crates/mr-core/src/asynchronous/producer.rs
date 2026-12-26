@@ -7,7 +7,7 @@ use std::{
 
 use crate::{
     Library, Port,
-    compile::{Checked, EdgeShown, Engine, Failure, Invalid, Mapping, OutputLabel, Program, panic_text},
+    compile::{Checked, EdgeShown, Engine, Failure, Invalid, Mapping, OutputLabel, Program, Why, panic_text},
     gate::Gate,
     structure::{EdgeSpec, End, BuiltStructure, NodeSpec},
     far::Lost,
@@ -15,7 +15,7 @@ use crate::{
     label::{Asking, Labelled},
     scheduler::{Scheduler, Work},
 };
-use super::{open::Gift, parts::{Part, invalid}, queue::{Line, Mark, Reader}, run::{Arrival, ComesFrom, Feed, Given, Gives, PartProgram, Shared, Stopped, drop_contained}};
+use super::{open::Gift, parts::Part, queue::{Line, Mark, Reader}, run::{Arrival, ComesFrom, Feed, Given, Gives, PartProgram, Shared, Stopped, drop_contained}};
 
 /// The producers of a program ([`Program::asked_in_runs`]).
 pub struct AskedInRuns(Vec<Arc<Shared>>);
@@ -512,8 +512,8 @@ impl Producer {
         });
         let made = made.unwrap_or_else(|e| {
             Err(vec![match e {
-                Stopped::Failed(f) => invalid(&f.at, &f.reason),
-                Stopped::Ended => invalid("a producer", "its thread ended"),
+                Stopped::Failed(f) => Invalid::new(Why::Failed, &f.at, &f.reason),
+                Stopped::Ended => Invalid::new(Why::Failed, "a producer", "its thread ended"),
             }])
         })?;
         let mut made = made;
@@ -599,7 +599,7 @@ fn made_of(arrivals: &[Arrival]) -> Vec<(String, ComesFrom)> {
 /// `make`, a crash in it a refusal of the compiler's.
 fn contained_compiler<T>(make: impl FnOnce() -> Result<T, Vec<Invalid>>) -> Result<T, Vec<Invalid>> {
     let made = catch_unwind(AssertUnwindSafe(make));
-    made.unwrap_or_else(|panic| Err(vec![invalid("the compiler", format!("panicked: {}", panic_text(&*panic)))]))
+    made.unwrap_or_else(|panic| Err(vec![Invalid::new(Why::Failed, "the compiler", format!("panicked: {}", panic_text(&*panic)))]))
 }
 
 impl Drop for Producer {
@@ -656,7 +656,7 @@ pub(super) fn start(part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::
     if producer.fed.is_empty() {
         let shared = &producer.shared;
         // The machine giving no thread: a failure of the start, no fault of the structure.
-        shared.scheduler.staffed(&shared.task).map_err(|e| vec![invalid("a producer", e)])?;
+        shared.scheduler.staffed(&shared.task).map_err(|e| vec![Invalid::new(Why::Failed, "a producer", e)])?;
         if on_arrival {
             arrivals.iter().for_each(|a| a.shared.read_by(shared));
         }
@@ -670,7 +670,7 @@ pub(super) fn start(part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::
     let own = inputs.iter().filter(|i| producer.fed.contains_key(&i.node));
     let given: Vec<_> = own.filter_map(|i| Some((&i.node, i.given()?))).collect();
     for (node, words) in given {
-        producer.give(node, words, asking.start(node)).map_err(|e| vec![invalid(node, e)])?;
+        producer.give(node, words, asking.start(node)).map_err(|e| vec![Invalid::new(Why::Failed, node, e)])?;
     }
     Ok(producer)
 }

@@ -17,14 +17,13 @@
 //! the GPU's) and reads it goes on; where making a node anew crashes, in the frame or in any
 //! producer, nothing changes anywhere.
 use mr_testing::{ports::retain_inputs, recorded, sorted_words};
-use mr_core::compile::said;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use mr_core::{
     Access, ApiType, Builds, Component, Domain, DynNode, EdgeHow, Extent, Feature, FnDecl,
     BuiltStructure, InputElement, Io,
-    Library, Options, Out, Parts, Port, Program, Read, Stored, TypePart, Value, Write,
+    Library, Options, Out, Parts, Port, Program, Read, Stored, TypePart, Value, Write, Why, Invalid,
 };
 use mr_parts::planted;
 use mr_parts::planted::within;
@@ -984,9 +983,8 @@ fn compiled(seen: &Arc<Seen>, g: &BuiltStructure) -> Option<(Program, Vec<String
     Some((p, seen.recorded()))
 }
 
-fn refused(seen: &Arc<Seen>, g: &BuiltStructure) -> String {
-    let e = Program::compile_with(g, &library(seen), Options::default()).err().expect("refused");
-    said(&e)
+fn refused(seen: &Arc<Seen>, g: &BuiltStructure) -> Vec<Invalid> {
+    Program::compile_with(g, &library(seen), Options::default()).err().expect("refused")
 }
 
 /// The parts each edge of `p` holds, by the edge as shown (`A.x -> B.y`).
@@ -1303,9 +1301,7 @@ fn open_functions_fixed_to_one_set_are_refused_by_their_providers_name() {
     let seen = Arc::<Seen>::default();
     let options = Options { builds: Builds::Wait, ..Options::default() };
     let e = Program::compile_with(&asked_twice("looks_fixed"), &library(&seen), options).err().expect("refused");
-    let e = said(&e);
-    assert!(e.contains("r.sample_plain_a") && e.contains("the open functions of `l.looks` compiled in"), "{e}");
-    assert!(e.contains("every set of parts asked"), "{e}");
+    assert!(e.iter().any(|e| *e == (Why::Build, "r.sample_plain_a") && e.reason.contains("`l.looks`")), "{e:?}");
 }
 
 /// A function over items held with more parts than it takes (their writer's output shown
@@ -2194,7 +2190,7 @@ fn an_observation_is_refused_where_a_run_under_way_fails() {
 #[test]
 fn an_input_of_another_type_is_refused_for_the_type() {
     let seen = Arc::<Seen>::default();
-    for (ty, why) in [("Vec<u32>", "mismatched types"), ("NoSuchType", "no stored type `NoSuchType`")] {
+    for (ty, why, at) in [("Vec<u32>", Why::TypeMismatch, "i.value -> s.x"), ("NoSuchType", Why::Unknown, "i")] {
         let e = refused(&seen, &built(|s| {
             let i = s.input(ty).named("i");
             let [z, sum] = nodes_of(s, [("z", "size"), ("s", "sum")]);
@@ -2202,7 +2198,7 @@ fn an_input_of_another_type_is_refused_for_the_type() {
             sum.read("x", i);
             shows(s, &[("s", sum)]);
         }));
-        assert!(e.contains(why) && !e.contains("on demand"), "{e}");
+        assert_eq!(e[0], (why, at), "{e:?}");
     }
 }
 
@@ -2249,9 +2245,7 @@ fn a_part_not_given_on_demand_is_refused_as_unfit() {
         shows(s, &[("s", sum)]);
     });
     let e = Program::compile_with(&g, &lib, Options::default()).err().expect("refused");
-    let said = said(&e);
-    assert!(said.contains("does not give on demand"), "{said}");
-    assert!(e.iter().all(|i| i.unfit), "{said}");
+    assert!(!e.is_empty() && e.iter().all(|i| *i == (Why::PartsNotGiven, "s.x") && i.why.unfit()), "{e:?}");
 }
 
 /// A reader of a part bound to a node of no known component: refused for the component, not
@@ -2266,7 +2260,7 @@ fn an_unknown_giver_is_refused_for_itself_not_for_the_part() {
         shows(s, &[("s", sum)]);
     });
     let why = refused(&seen, &unknown);
-    assert!(why.contains("no_such_component") && !why.contains("on demand"), "{why}");
+    assert_eq!(why, [(Why::Unknown, "g")]);
 }
 
 /// The library's first technique with `has`: never a reference, whose copy planted beside it

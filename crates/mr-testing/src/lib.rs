@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 
 use mr_core::compile::{Output, Shared};
 use mr_core::structure::{EdgeSpec, End, GateSpec, GroupSpec, INPUT_PORT, Input, InputSpec, Node, NodeSpec, PLACE, Settings, Structure, Unit};
-use mr_core::{Backend, Buf, Failure, BuiltStructure, InputValue, Invalid, Library, Options, Program, compile::StoredOutput};
+use mr_core::{Backend, Buf, Failure, BuiltStructure, InputValue, Invalid, Library, Options, Program, compile::StoredOutput, Why};
 use mr_parts::{Fed, Feeder, image::Image};
 
 /// The programs the tests state for themselves, beside the shipped ones: [`plain`].
@@ -965,20 +965,20 @@ pub fn twice() -> (Library, &'static str, &'static str) {
     (lib, from, to)
 }
 
-/// Faults, each a structure (of names no other has) with how every refusal of it begins, are
-/// refused alone as they say, and all in one structure as each is alone: none hides another or says
+/// Faults, each a structure (of names no other has) with the kind and the place of every refusal of
+/// it, are refused alone as they say, and all in one structure as each is alone: none hides another or says
 /// more beside it. No code of any is made.
-pub fn refused_beside_each_other(lib: &Library, faults: &[(BuiltStructure, &[&str])]) {
-    let said = |g: &BuiltStructure| -> Vec<String> {
-        let mut said: Vec<String> = Program::refused(g, lib, Options::default()).iter().map(|e| e.to_string()).collect();
-        said.sort();
+pub fn refused_beside_each_other(lib: &Library, faults: &[(BuiltStructure, &[(Why, &str)])]) {
+    let said = |g: &BuiltStructure| -> Vec<Invalid> {
+        let mut said = Program::refused(g, lib, Options::default());
+        said.sort_by_key(ToString::to_string);
         said
     };
     let (mut alone, mut all) = (vec![], BuiltStructure::default());
-    for (g, begins) in faults {
+    for (g, stated) in faults {
         let own = said(g);
-        let as_stated = own.len() == begins.len() && begins.iter().all(|b| own.iter().any(|s| s.starts_with(b)));
-        assert!(as_stated, "{g}{begins:?}: {own:#?}");
+        let as_stated = own.len() == stated.len() && stated.iter().all(|s| own.iter().any(|e| e == s));
+        assert!(as_stated, "{g}{stated:?}: {own:#?}");
         alone.extend(own);
         let BuiltStructure { topology, inputs, nodes, groups, edges, outputs, .. } = g.clone();
         all.topology.units.extend(topology.units);
@@ -988,7 +988,7 @@ pub fn refused_beside_each_other(lib: &Library, faults: &[(BuiltStructure, &[&st
         all.edges.extend(edges);
         all.outputs.extend(outputs);
     }
-    alone.sort();
+    alone.sort_by_key(ToString::to_string);
     assert_eq!(said(&all), alone);
 }
 

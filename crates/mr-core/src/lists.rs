@@ -14,7 +14,7 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use crate::{Component, Invalid, Library, Need, Port, Read, structure::{BuiltStructure, End}};
+use crate::{Component, Invalid, Library, Need, Port, Read, Why, structure::{BuiltStructure, End}};
 
 /// The list and the number `port` names a member of, where it is named as one (`PORT.K`).
 pub fn member(port: &str) -> Option<(&str, usize)> {
@@ -103,7 +103,7 @@ pub(crate) fn listed<'a>(structure: Cow<'a, BuiltStructure>, lib: &'a Library) -
         let whole: Vec<End> = c.inputs.iter().filter(|p| p.list && into.contains(&p.name)).map(|p| End { node: node.id.clone(), port: p.name.into() }).collect();
         for e in structure.edges.iter().filter(|e| whole.contains(&e.to)) {
             let why = format!("`{}` is a list input: an edge enters it as one of its members (`{1}.0`, `{1}.1`)", e.to, e.to.port);
-            refused.push(Invalid::new(structure.edge_said(e), why));
+            refused.push(Invalid::new(Why::Unknown, structure.edge_said(e), why));
         }
         // Of one made for its members already, nothing is made again.
         if c.inputs.len() > declared || reads(&c) != read {

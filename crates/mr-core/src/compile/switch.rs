@@ -43,7 +43,7 @@
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use crate::{Library, structure::BuiltStructure};
-use super::{Invalid, Options, Program, asked::Asked, failure::invalid, program::{Beside, Running}};
+use super::{Invalid, Options, Program, asked::Asked, failure::Why, program::{Beside, Running}};
 
 /// The prefix of a view's knobs stating the switchable set: `switchable.FEATURE`.
 pub const SWITCHABLE: &str = "switchable.";
@@ -160,7 +160,7 @@ pub(crate) fn stated(structure: &BuiltStructure, lib: &Library) -> (Vec<Member>,
             let stated = crate::features::stated_by(lib, &i.ty);
             let Some(feature) = stated.iter().find(|s| **s == name).map(|f| f.to_string()) else {
                 let why = format!("knob `{SWITCHABLE}{name}`: its type `{}` states no feature `{name}`", i.ty);
-                refused.push(invalid(&i.name, why));
+                refused.push(Invalid::new(Why::Unknown, &i.name, why));
                 continue;
             };
             let member = Member { input: i.name.clone(), feature };
@@ -168,7 +168,7 @@ pub(crate) fn stated(structure: &BuiltStructure, lib: &Library) -> (Vec<Member>,
                 0.0 => set.retain(|m| *m != member),
                 1.0 if !set.contains(&member) => set.push(member),
                 1.0 => {}
-                v => refused.push(invalid(&i.name, format!("knob `{SWITCHABLE}{name}` is 1 (switchable) or 0, not {v}"))),
+                v => refused.push(Invalid::new(Why::Value, &i.name, format!("knob `{SWITCHABLE}{name}` is 1 (switchable) or 0, not {v}"))),
             }
         }
     }
@@ -183,14 +183,14 @@ pub(crate) fn unswitchable(structure: &BuiltStructure, lib: &Library, options: O
     for (k, (m, c)) in set.iter().zip(neighbours(&present)).enumerate() {
         let on = c[k];
         for e in Program::refused(&with(structure, set, &c), lib, options) {
-            let why = format!(
+            let reason = format!(
                 "`{}` of the switchable set cannot be switched {}: {}: {}",
                 m.feature,
                 if on { "on" } else { "off" },
                 e.at,
                 e.reason
             );
-            refused.push(invalid(&m.input, why));
+            refused.push(Invalid::new(e.why, &m.input, reason));
         }
     }
     refused

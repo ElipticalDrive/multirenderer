@@ -178,11 +178,11 @@ fn a_pane_without_textures_shows_what_is_behind_it() {
     }
 }
 
-/// Every refusal of `g`, in words, a device that cannot be opened here aside.
-fn refusals(g: &BuiltStructure) -> String {
+/// Every refusal of `g`, a device that cannot be opened here aside.
+fn refusals(g: &BuiltStructure) -> Vec<mr_core::Invalid> {
     let mut why = Program::refused(g, &mr_parts::library(), Options::default());
     why.retain(|e| !mr_testing::unopened(std::slice::from_ref(e)));
-    mr_core::compile::said(&why)
+    why
 }
 
 /// What the views of `g` ask for fed world `world` at its default settings.
@@ -202,10 +202,11 @@ fn what_a_world_uses_is_asked_for_until_the_view_says_no() {
         let uses = w.features(&[]);
         let left = asking(&g, &uses).1;
         let (made, said) = (asked(&g, world), refusals(&asked(&g, world).structure));
-        assert_eq!(said.is_empty(), left.is_empty(), "{world}: {left:?}, {said}");
+        assert_eq!(said.is_empty(), left.is_empty(), "{world}: {left:?}, {said:?}");
         let mut off = g.clone();
         for f in &left {
-            assert!(said.contains(&format!("requests `{f}`")), "{world}: {f}: {said}");
+            let named = |e: &mr_core::Invalid| e.why == mr_core::Why::Unsupported && e.reason.contains(&format!("`{f}`"));
+            assert!(said.iter().any(named), "{world}: {f}: {said:?}");
             set_field(&mut off, &view, f, Some(0.0));
         }
         let requested: Vec<&str> = made.requested.iter().map(|r| r.1).collect();

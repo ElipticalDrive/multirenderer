@@ -7,7 +7,7 @@ use super::{
     Call, Node, NodeState,
     bind::open_function,
     engines::Engine,
-    failure::{Invalid, invalid},
+    failure::{Invalid, Why},
     nodes::{Given, Object, open_functions},
     rounds::Rounds,
 };
@@ -113,7 +113,8 @@ fn unadapted(plan: &Plan, engines: &[Engine], exec: &[Vec<usize>], placed: &Hash
                         true => "its type's empty value, held until a value comes,",
                         false => "its provider",
                     };
-                    refused.push((n, invalid(
+                    refused.push((n, Invalid::new(
+                        Why::TypeMismatch,
                         id,
                         format!(
                             "requires `{name}` of {id}.{}, which {who} does not offer and its type has no adapter for in {}",
@@ -171,7 +172,8 @@ impl Placing<'_> {
         // over its state in a form its component gives: natively, from those words.
         if native && reads_state {
             let api = self.engines[e].api;
-            self.words.push((n, Invalid::unfit(
+            self.words.push((n, Invalid::new(
+                Why::Unfit,
                 plan.name(n, f),
                 format!("invalid in {api}: this node's functions are asked to run here, called natively by the node using them, but they arrive from another program together with the node's state, which its component keeps in a layout only the component knows, and the component has no code to rebuild that state here; so this connection is invalid"),
             )));
@@ -192,12 +194,13 @@ impl Placing<'_> {
         let decl = &node.decl.functions[f];
         let (api, native) = (engine.api, engine.facts.native);
         if !node.decl.runs_in(f, api, native) {
-            self.errors.push((n, Invalid::unfit(plan.name(n, f), format!("runs on `{}` and has no `{api}` code", engine.device))));
+            self.errors.push((n, Invalid::new(Why::Unfit, plan.name(n, f), format!("runs on `{}` and has no `{api}` code", engine.device))));
             return false;
         }
         let lacks: Vec<&str> = node.decl.lacks(api).into_iter().filter(|f| !node.knobs.without.contains(f)).collect();
         if !lacks.is_empty() && self.lacking.insert((n, e)) {
-            self.errors.push((n, Invalid::unfit(
+            self.errors.push((n, Invalid::new(
+                Why::Unfit,
                 plan.name(n, f),
                 format!(
                     "runs on `{}`, and its component's `{api}` code lacks {} that `{}` is made with: it would run as if without it",
@@ -222,7 +225,8 @@ impl Placing<'_> {
                 && owner != e
                 && native
             {
-                self.words.push((n, Invalid::unfit(
+                self.words.push((n, Invalid::new(
+                    Why::Unfit,
                     plan.name(n, f),
                     format!(
                         "invalid in {api}: this node's functions are asked to run in {}, called natively by the node using them, but its state lives in {}, kept in a layout only its component knows, and the component has no code to rebuild that state here; so this connection is invalid",
@@ -234,7 +238,7 @@ impl Placing<'_> {
         } else if !native {
             // Not open, it is asked once something read runs there.
             if let Some(Err(reason)) = engine.opened().map(|b| b.offers(plan, n, f)) {
-                self.errors.push((n, Invalid::unfit(plan.name(n, f), reason)));
+                self.errors.push((n, Invalid::new(Why::Unfit, plan.name(n, f), reason)));
                 return false;
             }
             for w in &decl.writes {
@@ -242,7 +246,8 @@ impl Placing<'_> {
                     let p = &node.decl.outputs[port];
                     // A port of members is given no value (its members are).
                     if !p.has_members() && p.stored.and_then(|s| s.element(api)).is_none() {
-                        self.errors.push((n, Invalid::unfit(
+                        self.errors.push((n, Invalid::new(
+                            Why::Unfit,
                             plan.name(n, f),
                             format!("its output {} has no stored form in `{api}`", p.category_name()),
                         )));
@@ -274,7 +279,8 @@ impl Placing<'_> {
                     stored.and_then(|s| s.element(engine.api)).is_some()
                 };
                 if !ok {
-                    self.errors.push((n, Invalid::unfit(
+                    self.errors.push((n, Invalid::new(
+                        Why::Unfit,
                         format!("{}.{}", node.id, node.decl.inputs[input].name),
                         format!(
                             "{} is written in {}, read in {}, and has no stored form to cross",

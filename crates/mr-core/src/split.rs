@@ -68,7 +68,7 @@ use std::sync::Arc;
 
 use crate::stream;
 use crate::structure::{EdgeSpec, End, BuiltStructure, NodeSpec};
-use crate::{Access, Component, Domain, DynNode, Field, FnDecl, Invalid, Io, Library, Need, Out, Port, Read, Stored, Value, Write};
+use crate::{Access, Component, Domain, DynNode, Field, FnDecl, Invalid, Io, Library, Need, Out, Port, Read, Stored, Value, Why, Write};
 
 /// How far a piece of a value reads into its neighbours.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -619,13 +619,13 @@ pub(crate) fn typed<'g, 'l>(structure: &'g BuiltStructure, lib: &'l Library) -> 
     let (sides, rejoins) = sides(structure, lib);
     let no_split_by = |n: &NodeSpec| {
         let by = n.by.as_ref().filter(|_| sides.get(n.id.as_str()) != Some(&Side::Split))?;
-        Some(Invalid::new(&n.id, format!("is to divide by `{by}`, and it is no `split`: only one divides a value")))
+        Some(Invalid::new(Why::Conflict, &n.id, format!("is to divide by `{by}`, and it is no `split`: only one divides a value")))
     };
     let mut errors: Vec<Invalid> = structure.nodes.iter().filter_map(no_split_by).collect();
     let streams = |n: &NodeSpec| stream::GENERIC.contains(&n.component.as_str()) && untyped(n, lib);
     for n in &structure.nodes {
         if let Some(of) = n.of.as_ref().filter(|_| !(streams(n) && n.component == stream::READ)) {
-            errors.push(Invalid::new(&n.id, format!("is to read `{of}` back, and it is no `read`: only one is told its type")));
+            errors.push(Invalid::new(Why::Conflict, &n.id, format!("is to read `{of}` back, and it is no `read`: only one is told its type")));
         }
     }
     if sides.is_empty() && !structure.nodes.iter().any(streams) && !structure.topology.units.iter().any(|u| u.is_group()) {
@@ -652,7 +652,7 @@ pub(crate) fn typed<'g, 'l>(structure: &'g BuiltStructure, lib: &'l Library) -> 
     };
     let (mut g, mut l) = (structure.clone(), lib.clone());
     let made = |l: &mut Library, n: &mut NodeSpec, of: &Port| -> Result<(), Invalid> {
-        let (name, made) = stream::component(&n.component, of, lib).map_err(|why| Invalid::new(&n.id, why))?;
+        let (name, made) = stream::component(&n.component, of, lib).map_err(|why| Invalid::new(Why::Part, &n.id, why))?;
         if l.listed(name).is_none() {
             l.components_mut().push((name, crate::component_maker(move || made.clone())));
         }
@@ -663,7 +663,7 @@ pub(crate) fn typed<'g, 'l>(structure: &'g BuiltStructure, lib: &'l Library) -> 
     for n in g.nodes.iter_mut().filter(|n| streams(n) && n.component == stream::READ) {
         let of = n.of.as_ref().ok_or_else(|| "names no type to read back (`of`): bytes do not say what they are of".to_string());
         let of = of.and_then(|of| crate::input::stored_type(lib, of));
-        errors.extend(of.map_err(|why| Invalid::new(&n.id, why)).and_then(|of| made(&mut l, n, &of)).err());
+        errors.extend(of.map_err(|why| Invalid::new(Why::Unknown, &n.id, why)).and_then(|of| made(&mut l, n, &of)).err());
     }
     // Per split made, the value it splits and the split it divides by.
     let mut wholes: HashMap<&str, (Port, Option<Splitting>)> = HashMap::new();
@@ -679,7 +679,7 @@ pub(crate) fn typed<'g, 'l>(structure: &'g BuiltStructure, lib: &'l Library) -> 
             let side = sides.get(id.as_str()).copied();
             let takes = side.map_or(stream::VALUE, |s| s.ports()[0]);
             let Some(e) = direct.edges.iter().find(|e| e.to.node == *id && e.to.port == takes) else {
-                errors.push(Invalid::new(id, format!("nothing is bound to its input `{takes}`")));
+                errors.push(Invalid::new(Why::MissingInput, id, format!("nothing is bound to its input `{takes}`")));
                 return false;
             };
             // A join waits for the splits upstream of its bundle.
@@ -699,7 +699,7 @@ pub(crate) fn typed<'g, 'l>(structure: &'g BuiltStructure, lib: &'l Library) -> 
             }
             let port = match crate::groups::output(&g, &l, &e.from) {
                 Err(why) => {
-                    errors.push(Invalid::new(structure.edge_said(e), why));
+                    errors.push(Invalid::new(Why::Unknown, structure.edge_said(e), why));
                     return false;
                 }
                 Ok(port) => port,
@@ -719,7 +719,7 @@ pub(crate) fn typed<'g, 'l>(structure: &'g BuiltStructure, lib: &'l Library) -> 
                     if let Some(name) = named.filter(|_| found.is_none()) {
                         let states: Vec<String> = port.splittings.iter().map(|s| format!("`{}`", s.name)).collect();
                         let why = format!("`{}` states no split named `{name}`: it states {}", port.category_name(), states.join(", "));
-                        errors.push(Invalid::new(id, why));
+                        errors.push(Invalid::new(Why::Unknown, id, why));
                     }
                     (port.clone(), found.or(port.splitting()).cloned())
                 }
@@ -736,15 +736,15 @@ pub(crate) fn typed<'g, 'l>(structure: &'g BuiltStructure, lib: &'l Library) -> 
             };
             // Its type is known all the same, for the checks after this one.
             if by.is_none() {
-                errors.push(Invalid::new(id, no_split(&whole)));
+                errors.push(Invalid::new(Why::TypeMismatch, id, no_split(&whole)));
             }
             let rejoin = rejoins.get(id.as_str()).cloned();
             if let Some(r) = &rejoin {
                 let (bundle, joined) = (port.category_name(), whole.category_name());
                 if r.piece.0 != port.typed() {
-                    errors.push(Invalid::new(id, format!("its join takes pieces of `{}`, and the bundle bound to it is of `{bundle}`", r.piece.1)));
+                    errors.push(Invalid::new(Why::TypeMismatch, id, format!("its join takes pieces of `{}`, and the bundle bound to it is of `{bundle}`", r.piece.1)));
                 } else if r.whole.0 != whole.typed() {
-                    errors.push(Invalid::new(id, format!("its join gives `{}`, and the bundle bound to it joins into `{joined}`", r.whole.1)));
+                    errors.push(Invalid::new(Why::TypeMismatch, id, format!("its join gives `{}`, and the bundle bound to it joins into `{joined}`", r.whole.1)));
                 }
             }
             if side == Side::Split {
@@ -792,6 +792,7 @@ fn circles(structure: &BuiltStructure, stuck: &[&str], waits: &HashMap<&str, (&s
         let (_, edge) = waits[first];
         let parts = circle.iter().map(|p| format!("`{p}`")).collect::<Vec<_>>().join(", ");
         errors.push(Invalid::new(
+            Why::Cycle,
             structure.edge_said(edge),
             format!(
                 "closes a circle of splits and joins ({parts}): what `{first}` is given is made of what it \
@@ -908,17 +909,17 @@ impl<'a> Pieces<'a> {
                 }
                 _ => whole.into(),
             };
-            errors.push(Invalid::new(at, format!("`{}` {why}", e.from)));
+            errors.push(Invalid::new(Why::TypeMismatch, at, format!("`{}` {why}", e.from)));
         }
         for (name, end) in self.structure.outputs.iter().filter(|o| self.read(&o.1) != In::One) {
-            errors.push(Invalid::new(name, format!("`{end}` {whole}")));
+            errors.push(Invalid::new(Why::TypeMismatch, name, format!("`{end}` {whole}")));
         }
         for n in &self.structure.nodes {
             let Some(group) = self.group(&n.id) else { continue };
             if self.sides.contains_key(n.id.as_str()) {
-                errors.push(Invalid::new(&n.id, format!("a `split` or `join` stands before or after a work group, not on one (`{group}`)")));
+                errors.push(Invalid::new(Why::Placement, &n.id, format!("a `split` or `join` stands before or after a work group, not on one (`{group}`)")));
             } else if let Some(decl) = self.lib.component(&n.component) {
-                errors.extend(self.on_group(n, &decl).into_iter().map(|why| Invalid::unfit(&n.id, format!("on work group `{group}`: {why}"))));
+                errors.extend(self.on_group(n, &decl).into_iter().map(|why| Invalid::new(Why::Unfit, &n.id, format!("on work group `{group}`: {why}"))));
             }
         }
         errors

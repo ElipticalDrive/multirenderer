@@ -47,7 +47,7 @@ use std::{
 };
 
 use mr_core::structure::Structure;
-use mr_core::{Category, Component, Domain, DynNode, FnDecl, Io, Isolated as _, Library, Options, Out, Parts, Port, Program, Read, Access, Stored, TypePart, Write};
+use mr_core::{Category, Component, Domain, DynNode, FnDecl, Io, Isolated as _, Library, Options, Out, Parts, Port, Program, Read, Access, Stored, TypePart, Write, Why};
 use mr_core::far::{self, Key};
 use mr_parts::planted::bare;
 
@@ -1376,27 +1376,19 @@ fn a_group_and_a_late_value_starting_as_another_enter_a_far_machine() {
     assert_eq!(given[0][0].1, [1001, 1002, 1007, 1001, 1002, 1007], "it starts as this run's");
 }
 
-/// What `case` is refused for, nothing connected.
-fn refused(case: &str) -> String {
+/// That `case` is refused once, nothing connected: of kind `why` at `at`, naming each of `named`.
+fn assert_refused(case: &str, why: Why, at: &str, named: &[&str]) {
     let a = crossing(case, true);
-    let said: Vec<String> = Program::refused(&a.structure, &a.library, Options::default()).iter().map(|e| e.to_string()).collect();
-    let [said] = &said[..] else { panic!("{case}: one refusal: {said:?}") };
-    said.clone()
+    let e = Program::refused(&a.structure, &a.library, Options::default());
+    assert!(e == [(why, at)] && named.iter().all(|n| e[0].reason.contains(n)), "{case}: {why:?} at {at}, naming {named:?}: {e:?}");
 }
 
 #[test]
 fn what_is_not_built_of_values_entering_a_far_machine_is_refused_by_name() {
-    let said = refused("mixed");
-    assert!(said.contains("a group of values made on machine `far-mixed-a` and of others, read whole there: not built"), "{said}");
-    let said = refused("started_there");
-    assert!(said.starts_with("there.before: over a late edge it starts as `there.now`"), "{said}");
-    assert!(said.contains("machine `far-started_there-a`") && said.contains("not built"), "{said}");
-    let said = refused("grid_in_sized_there");
-    assert!(said.starts_with("there.numbers: over a late edge it is fitted to a grid of the size stated by `there.size`, no value"), "{said}");
-    assert!(said.contains("machine `far-grid_in_sized_there-a`") && said.contains("not built"), "{said}");
-    let said = refused("grid_out_waited_for");
-    assert!(said.starts_with("more.numbers: over a late edge it reads `row.more`, a grid of the size stated by `row.size` on"), "{said}");
-    assert!(said.contains("machine `far-grid_out_waited_for-a`") && said.contains("not built"), "{said}");
+    assert_refused("mixed", Why::NotBuilt, "one.half -> there.duo.a", &["`far-mixed-a`"]);
+    assert_refused("started_there", Why::NotBuilt, "there.before", &["`there.now`", "`far-started_there-a`"]);
+    assert_refused("grid_in_sized_there", Why::NotBuilt, "there.numbers", &["`there.size`", "`far-grid_in_sized_there-a`"]);
+    assert_refused("grid_out_waited_for", Why::NotBuilt, "more.numbers", &["`row.more`", "`row.size`", "`far-grid_out_waited_for-a`"]);
 }
 
 /// Open functions run where their caller runs: the state they are made over crosses, once a run,
@@ -1410,9 +1402,7 @@ fn open_functions_cross_between_machines_as_the_state_they_are_made_over() {
             assert_eq!(given, [("o".to_string(), vec![7 + run])], "{case}");
         }
     }
-    let said = refused("opens_late");
-    assert!(said.starts_with("opens.out -> asks.in: open functions between machines over an edge that is late"), "{said}");
-    assert!(said.contains("not built") && said.contains("to machine `far-opens_late-a`"), "{said}");
+    assert_refused("opens_late", Why::NotBuilt, "opens.out -> asks.in", &["late", "to machine `far-opens_late-a`"]);
 }
 
 /// Open functions enter and leave a far run that is part of a producer, read at its own pace, as
@@ -1571,9 +1561,7 @@ fn an_edge_between_two_nodes_of_a_far_machine_is_observed_as_here() {
         let seen = given.iter().find(|g| g.0 == "seen").expect("the observation");
         assert_eq!(seen.1, [1000 + run, 1000 + 2 * run, 1007]);
     }
-    let said = refused("observed_late");
-    assert!(said.starts_with("mid.more -> there.numbers: observed on machine `far-observed_late-a`, both its ends there, and late"), "{said}");
-    assert!(said.contains("not built"), "{said}");
+    assert_refused("observed_late", Why::NotBuilt, "mid.more -> there.numbers", &["`far-observed_late-a`", "late"]);
 }
 
 /// A node on a far machine starts over there as one here does, the others counting on.
@@ -1650,9 +1638,7 @@ fn a_colour_above_full_white_crosses_to_a_far_machine_and_back_as_written() {
 /// connects; across a run it is none.
 #[test]
 fn a_far_machine_running_twice_in_a_run_is_refused_and_by_a_late_edge_it_runs_once() {
-    let said = refused("again");
-    assert!(said.starts_with("here.more -> back.now: machine `far-again-a` would have to run twice in one run"), "{said}");
-    assert!(said.contains("not built; mark an edge late or asynchronous"), "{said}");
+    assert_refused("again", Why::NotBuilt, "here.more -> back.now", &["`far-again-a`", "mark an edge late or asynchronous"]);
     let given = alike("again_late", &["a"], 3, |_, _| {});
     assert_eq!(given[2][0].1, [3002, 3004, 3007, 2003, 2006, 2007]);
     // Two nodes there that no edge there joins run apart: the one, what is here, then the other.
@@ -1685,15 +1671,12 @@ fn a_wrong_key_is_refused() {
 
 #[test]
 fn a_type_with_no_stored_form_between_machines_is_refused_before_anything_runs() {
-    let said = refused("loose");
-    assert!(said.starts_with("counted.loose -> there.loose") && said.contains("no stored form"), "{said}");
-    assert!(said.contains("from this machine to machine `far-loose-a`"), "{said}");
+    assert_refused("loose", Why::TypeMismatch, "counted.loose -> there.loose", &["from this machine to machine `far-loose-a`"]);
     // No far side is started, nor reached: refused before anything connects.
     let a = program(Some("far-loose"), "loose", "tight");
-    let said: Vec<String> = Program::refused(&a.structure, &a.library, Options::default()).iter().map(|e| e.to_string()).collect();
-    let said = said.join("\n");
-    assert!(said.contains("counted.loose -> more.loose"), "{said}");
-    assert!(said.contains("no stored form") && said.contains("from machine `far-loose` to this machine"), "{said}");
+    let e = Program::refused(&a.structure, &a.library, Options::default());
+    let named = "from machine `far-loose` to this machine";
+    assert!(e.iter().any(|e| *e == (Why::TypeMismatch, "counted.loose -> more.loose") && e.reason.contains(named)), "{e:?}");
 }
 
 #[test]
@@ -1859,7 +1842,7 @@ fn a_listener_that_never_answers_is_lost_after_the_wait_set() {
     let start = std::time::Instant::now();
     let refused = Program::compile_with(&a.structure, &a.library, options).err().expect("it never answers");
     let took = start.elapsed();
-    assert!(refused[0].reason.contains("machine `far-waited` at ") && refused[0].reason.ends_with("did not answer within 1 s"), "{refused:?}");
+    assert!(refused[0].why == Why::Failed && refused[0].reason.contains("machine `far-waited` at ") && refused[0].reason.ends_with("did not answer within 1 s"), "{refused:?}");
     assert!((1..20).contains(&took.as_secs()), "{took:?}");
     // Naming a fallback, what was to run there runs on that.
     let a = falling_back("far-waited", "cpu");
@@ -1907,20 +1890,20 @@ fn falling_back(machine: &str, device: &str) -> mr_core::structure::Assembled {
 fn a_node_with_no_code_for_the_fallback_is_refused_while_the_machine_answers() {
     let side = start("far-codeless", "k");
     let a = falling_back("far-codeless", "gpu");
-    let refused = |a: &mr_core::structure::Assembled| -> Vec<String> {
-        Program::refused(&a.structure, &a.library, Options::default()).iter().map(ToString::to_string).collect()
+    let refused = |a: &mr_core::structure::Assembled| {
+        Program::refused(&a.structure, &a.library, Options::default())
     };
     let unanswered = refused(&a);
-    let [said] = &unanswered[..] else { panic!("one refusal: {unanswered:?}") };
-    assert!(said.starts_with("counted.f: with machine `far-codeless` lost, on its fallback unit `spare`: "), "{said}");
+    assert_eq!(unanswered, [(Why::Unfit, "counted.f")]);
+    assert!(["`far-codeless`", "`spare`"].iter().all(|n| unanswered[0].reason.contains(n)), "{unanswered:?}");
     far::reach("far-codeless", side.1, key("k"));
     assert_eq!(refused(&a), unanswered);
     assert!(compile(&a).err().expect("refused").contains("on its fallback unit `spare`"));
     // What is wrong of the program anyway is said once.
     let mut wrong = falling_back("far-codeless", "cpu");
-    assert_eq!(refused(&wrong), Vec::<String>::new());
+    assert!(refused(&wrong).is_empty(), "{:?}", refused(&wrong));
     wrong.structure.edges.clear();
-    assert_eq!(refused(&wrong), ["more: needs input `numbers`, which is not connected"]);
+    assert_eq!(refused(&wrong), [(Why::MissingInput, "more")]);
     drop(side);
 }
 

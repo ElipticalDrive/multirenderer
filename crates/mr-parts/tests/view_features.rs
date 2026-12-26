@@ -10,12 +10,11 @@
 use mr_core::structure::{Edge, Input, Node, Structure};
 use mr_testing::{built, on_gpu};
 use mr_testing::{recorded, sorted_words};
-use mr_core::compile::said;
 use std::sync::OnceLock;
 
 use mr_core::{
     Access, ApiType, Builds, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure, Io,
-    Kind, Knobs, Library, Options, Out, Port, Program, Read, Stored, Value, Write,
+    Kind, Knobs, Library, Options, Out, Port, Program, Read, Stored, Value, Write, Why, Invalid,
 };
 use mr_parts::planted;
 use mr_parts::planted::sight::Sight;
@@ -246,8 +245,13 @@ fn compiled(g: &BuiltStructure) -> Option<(Program, String)> {
     Some((p, std::mem::take(&mut *sources.lock().unwrap()).join("\n")))
 }
 
-fn refused(g: &BuiltStructure) -> String {
-    said(&Program::compile_with(g, &library(&Default::default()), Options::default()).err().expect("refused"))
+fn refused(g: &BuiltStructure) -> Vec<Invalid> {
+    Program::compile_with(g, &library(&Default::default()), Options::default()).err().expect("refused")
+}
+
+/// Whether `e` holds a refusal of kind `why` at `at`, naming each of `named`.
+fn holds_one(e: &[Invalid], why: Why, at: &str, named: &[&str]) -> bool {
+    e.iter().any(|e| *e == (why, at) && named.iter().all(|n| e.reason.contains(n)))
 }
 
 /// The parts the edge shown `edge` holds.
@@ -401,7 +405,7 @@ fn two_views_give_two_nodes_built_differently() {
 #[test]
 fn a_node_given_two_sets_of_one_type_is_refused() {
     let e = refused(&into_two(("lit", &[("shine", 1)]), ("plain", &[])));
-    assert!(e.contains("t: its inputs of one type hold different sets") && e.contains("`a` holds shine and `b` holds none"), "{e}");
+    assert!(holds_one(&e, Why::Conflict, "t", &["`a`", "shine", "`b`"]), "{e:?}");
 }
 
 /// A view requesting a feature none of its readers reads is refused, with the reason.
@@ -409,15 +413,14 @@ fn a_node_given_two_sets_of_one_type_is_refused() {
 fn a_view_requesting_what_no_reader_supports_is_refused() {
     let body = into_two(("v", &[("gleam", 1)]), ("v", &[("gleam", 1)]));
     let e = refused(&body);
-    assert!(e.contains("v: requests `gleam`, which none of its readers supports"), "{e}");
-    let all = Program::compile_with(&body, &library(&Default::default()), Options::default()).err().expect("refused");
-    assert!(all.iter().all(|i| i.unfit), "the wiring does not fit, not a fault: {e}");
+    assert!(holds_one(&e, Why::Unsupported, "v", &["`gleam`"]), "{e:?}");
+    assert!(e.iter().all(|i| i.why.unfit()), "the wiring does not fit, not a fault: {e:?}");
     let bad = refused(&built(|s| {
         s.node("size").named("z");
         let n = s.node("vglint").named("n");
         n.read("view", sight_input(s, "v", &[("shine", 2)]));
     }));
-    assert!(bad.contains("knob `shine` requests a feature, 1 (requested) or 0, not 2"), "{bad}");
+    assert!(holds_one(&bad, Why::Value, "v", &["`shine`", "2"]), "{bad:?}");
 }
 
 /// Support holds per output: a view requesting a feature that one of its readers supports (`n`)
@@ -428,10 +431,8 @@ fn a_view_requesting_what_no_reader_supports_is_refused() {
 fn a_request_an_inner_edge_cannot_support_is_refused_naming_it() {
     let body = passed("two_views");
     let e = refused(&body);
-    assert!(e.contains("t, v: its view `v` requests `shine`, which this output does not support"), "{e}");
-    assert!(e.contains("lost at `q.view -> t.a`, `q.view -> t.b`") && !e.contains("n: "), "{e}");
-    let all = Program::compile_with(&body, &library(&Default::default()), Options::default()).err().expect("refused");
-    assert!(all.iter().all(|i| i.unfit), "the wiring does not fit, not a fault: {e}");
+    assert!(holds_one(&e, Why::Unsupported, "t, v", &["`shine`", "`q.view -> t.a`", "`q.view -> t.b`"]), "{e:?}");
+    assert!(e.iter().all(|i| i.at != "n" && i.why.unfit()), "the wiring does not fit, not a fault: {e:?}");
 }
 
 /// An output whose type carries no kind of information the feature requested concerns (a

@@ -154,7 +154,7 @@ use std::time::Duration;
 use gpu::{Binding, Geometry, Gpu, Groups, Held, Instances, Pipeline};
 use mr_core::{
     Access, ApiDecl, ApiFacts, Backend, Bind, Buf, Built, Cache, Calls, Combine, Domain, Invalid, Join, Out,
-    Plan, Port, Reach, Read, Tie, Use, Write, chosen,
+    Plan, Port, Reach, Read, Tie, Use, Write, chosen, Why,
 };
 
 /// This API's name, as components name it.
@@ -172,10 +172,6 @@ const PRELUDE: &str = concat!(
     "fn clamped_px(px: vec2<u32>, d: vec2<i32>, screen: vec2<u32>) -> vec2<u32> {\n",
     "    return vec2<u32>(clamp(vec2<i32>(px) + d, vec2<i32>(0), vec2<i32>(screen) - vec2<i32>(1)));\n}\n"
 );
-
-fn invalid(at: impl ToString, reason: impl ToString) -> Invalid {
-    Invalid::new(at, reason)
-}
 
 /// The fields of the parts a port's type declares ([`mr_core::Parts`]): those of its type
 /// holding every part; none for a port absent or of a type declaring none.
@@ -328,7 +324,7 @@ impl Backend for Wgsl {
             .collect();
         // A capability the code declares and this device lacks: not reachable here.
         if !structures.is_empty() && !self.0.ray_query {
-            return Err(Invalid::unreachable(plan.name(n, f), "this device offers no hardware ray queries"));
+            return Err(Invalid::new(Why::Unreachable, plan.name(n, f), "this device offers no hardware ray queries"));
         }
         let pipeline = if raster.is_some() {
             self.0.render_pipeline(&src, &bindings, plan.fold)
@@ -336,7 +332,7 @@ impl Backend for Wgsl {
             self.0.pipeline_folded(&src, &bindings, plan.fold)
         };
         let pipeline = pipeline.map_err(|e| {
-            invalid(plan.name(n, f), format!("its WGSL does not build: {e}\n{src}"))
+            Invalid::new(Why::Build, plan.name(n, f), format!("its WGSL does not build: {e}\n{src}"))
         })?;
         let bytes = src.len() as u64;
         let band = plan.nodes[n].decl.functions[f].band;
@@ -770,14 +766,14 @@ fn stand_ins(plan: &Plan, lacking: &[(usize, usize, &str, bool)]) -> Result<Stri
         let required = lacking.iter().any(|&(q, o, n, r)| (q, o, n) == (p, out, name) && r);
         let (what, given) = if required { ("adapter", f.adapter) } else { ("default", f.default) };
         let text = given.iter().find(|(a, _)| *a == API).map(|(_, t)| *t).ok_or_else(|| {
-            invalid(&plan.nodes[p].id, format!("its output `{}` does not offer `{name}`, and its type has no {what} for it in WGSL", port.name))
+            Invalid::new(Why::TypeMismatch, &plan.nodes[p].id, format!("its output `{}` does not offer `{name}`, and its type has no {what} for it in WGSL", port.name))
         })?;
         let text = text.replace("$self.PORT.", &format!("$self.{}.", port.name));
         let text = gpu::rewrite(&text, &dotted([port]), |head, n, sub| match (head, sub) {
             ("self", Some(sub)) => Ok((format!("n{p}_{}__{sub}", ident(n)), true)),
             _ => Err(format!("`${head}.{n}`: a type's {what} calls only the type's functions (`$self.PORT.NAME`)")),
         })
-        .map_err(|e| invalid(&plan.nodes[p].id, format!("its type's {what} of `{name}`: {e}")))?;
+        .map_err(|e| Invalid::new(Why::Build, &plan.nodes[p].id, format!("its type's {what} of `{name}`: {e}")))?;
         code += &text;
         code.push('\n');
     }
@@ -797,7 +793,7 @@ fn givers(plan: &Plan, followed: &[(usize, usize)]) -> Result<String, Invalid> {
         let bits = node.knobs.given_out(out, port);
         let text = follows.code.iter().find(|(a, _)| *a == API).map(|(_, t)| *t).expect("recorded as stated");
         let given = |_: &str, part: &str| parts.bits([part]) & bits != 0;
-        let text = chosen(text, |_, _| false, |_| true, given, |_| vec![], |_| None).map_err(|e| invalid(&node.id, format!("its type's code giving parts: {e}")))?;
+        let text = chosen(text, |_, _| false, |_| true, given, |_| vec![], |_| None).map_err(|e| Invalid::new(Why::Build, &node.id, format!("its type's code giving parts: {e}")))?;
         let text = text.replace("$self.PORT.", &format!("$self.{}.", port.name)).replace("$type.PORT", &format!("$type.{}", port.name));
         let element = port.stored.or(port.element).and_then(|s| s.element(API)).map(|t| t.name);
         let text = gpu::rewrite(&text, &dotted([port]), |head, n, sub| match (head, sub) {
@@ -805,7 +801,7 @@ fn givers(plan: &Plan, followed: &[(usize, usize)]) -> Result<String, Invalid> {
             ("type", None) => element.map(|t| (t.to_string(), false)).ok_or(format!("`$type.{n}`: no element in WGSL")),
             _ => Err(format!("`${head}.{n}`: a type's code giving parts names only the type's functions and element")),
         })
-        .map_err(|e| invalid(&node.id, format!("its type's code giving parts: {e}")))?;
+        .map_err(|e| Invalid::new(Why::Build, &node.id, format!("its type's code giving parts: {e}")))?;
         code += &text;
         code.push('\n');
     }
@@ -873,9 +869,9 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
             Some(i) => node.knobs.input_holds(i, part),
             None => node.decl.outputs.iter().position(|p| p.name == port).is_some_and(|o| node.knobs.output_holds(o, part)),
         };
-        let src = chosen(src, offered, |f| node.knobs.with(f), holds, |l| mr_core::lists::numbers(&node.decl.inputs, l), |k| node.knobs.recompiled(k)).map_err(|e| invalid(&node.id, format!("its WGSL: {e}")))?;
+        let src = chosen(src, offered, |f| node.knobs.with(f), holds, |l| mr_core::lists::numbers(&node.decl.inputs, l), |k| node.knobs.recompiled(k)).map_err(|e| Invalid::new(Why::Build, &node.id, format!("its WGSL: {e}")))?;
         if let Some(why) = node.knobs.undeclared(&node.decl) {
-            return Err(invalid(&node.id, why));
+            return Err(Invalid::new(Why::Part, &node.id, why));
         }
         // The element of port `name` in WGSL (its stored form's, or that its open functions
         // answer with), and its fields.
@@ -1082,7 +1078,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
                 Ok((format!("sys_pick{slot}_{name}"), false))
             }
         })
-        .map_err(|e| invalid(&node.id, format!("its WGSL: {e}")))?;
+        .map_err(|e| Invalid::new(Why::Build, &node.id, format!("its WGSL: {e}")))?;
         code.push_str(&text);
         code.push('\n');
     }
@@ -1099,7 +1095,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
     // empty value's code gives it, calling that or the writer's as a bound word says.
     for (slot, name, called, empty) in &picks {
         let (params, ret) = signature(&code, empty)
-            .ok_or_else(|| invalid(&nodes[n].id, format!("its WGSL: the empty value's code defines no `{name}`")))?;
+            .ok_or_else(|| Invalid::new(Why::Build, &nodes[n].id, format!("its WGSL: the empty value's code defines no `{name}`")))?;
         let b = match binds.iter().position(|x| *x == Bind::Empty(*slot)) {
             Some(b) => b,
             None => {

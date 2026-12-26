@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use crate::{asynchronous, backend::Plan, structure::{EdgeSpec, BuiltStructure, Timing}, model::{Access, Read}};
-use super::{Program, Source, engines::Engine, failure::{Invalid, invalid}, fuse::Refusals};
+use super::{Program, Source, engines::Engine, failure::{Invalid, Why}, fuse::Refusals};
 
 /// How an edge of the structure came out of compilation.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -179,9 +179,10 @@ pub(super) fn check_marks(edges: &[BoundEdge], shown: &[EdgeShown], fuse: bool) 
     for ((e, _), shown) in edges.iter().zip(shown) {
         match (&shown.how, e.timing.fuse()) {
             (EdgeHow::Stored(reason), Some(true)) if fuse => {
-                errors.push(invalid(&shown.edge, format!("marked `fuse`, and it cannot be: {reason}")))
+                errors.push(Invalid::new(Why::Conflict, &shown.edge, format!("marked `fuse`, and it cannot be: {reason}")))
             }
-            (EdgeHow::CompiledIn | EdgeHow::Called(_), Some(_)) => errors.push(invalid(
+            (EdgeHow::CompiledIn | EdgeHow::Called(_), Some(_)) => errors.push(Invalid::new(
+                Why::Conflict,
                 &shown.edge,
                 "marked `fuse` or `apart`, and it carries an open function, which always runs where its caller runs",
             )),

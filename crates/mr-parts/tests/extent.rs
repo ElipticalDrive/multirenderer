@@ -3,7 +3,7 @@
 //! comparison of two structures, which the world feeds alike (run on every world before, the
 //! others showed nothing more); a view asking it is refused for a structure whose lit output a
 //! reader of lights without it gives, naming the output and the edges.
-use mr_core::{BuiltStructure, Library, Options};
+use mr_core::{BuiltStructure, Library, Options, Why};
 use mr_core::structure::NodeSpec;
 use mr_testing::{edge_mut, end, structure};
 
@@ -119,7 +119,7 @@ fn a_view_asking_the_extent_is_refused_for_a_structure_holding_a_hard_reader() {
         let Err(errors) = made else { panic!("{holding}: a view asking the extent compiled") };
         let refusal = errors
             .iter()
-            .find(|e| e.at == asked && e.reason.contains("`extent`"))
+            .find(|e| **e == (Why::Unsupported, asked) && e.reason.contains("`extent`"))
             .unwrap_or_else(|| panic!("{holding}: no refusal at `{asked}` for the extent: {errors:?}"));
         assert!(refusal.reason.contains(" -> "), "{holding}: no edge named: {}", refusal.reason);
         eprintln!("{holding}: {}", refusal.reason);

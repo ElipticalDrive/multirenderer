@@ -6,7 +6,7 @@ use crate::{Port, asynchronous::Arrival, structure::{EdgeSpec, End, BuiltStructu
 use super::{
     Node,
     arrived::Arriving,
-    failure::{Invalid, invalid},
+    failure::{Invalid, Why},
     late::{LATE, Late, LateOf, carried_late},
     nodes::Making,
     rounds::Iterated,
@@ -58,7 +58,8 @@ pub(super) fn bind_edges(m: &mut Making, structure: &BuiltStructure, arrivals: &
         }
         if !edges.refused.contains(&(n, it.start)) {
             let [fed, start] = [i, it.start].map(|i| format!("`{}.{}`", node.id, node.decl.inputs[i].name));
-            errors.push(invalid(
+            errors.push(Invalid::new(
+                Why::MissingInput,
                 &it.at,
                 format!("{fed} is fed back, and {start}, which it starts as, is not connected: the rounds have nothing to begin with"),
             ));
@@ -87,7 +88,7 @@ fn other_kind(node: &Node, input: usize, open: bool) -> Option<Invalid> {
     let other = |r: &Read| matches!(*r, Read::Input { input: i, how } if i == input && (how == Access::Calls) != open);
     node.decl.functions.iter().any(|f| f.reads.iter().any(other)).then(|| {
         let at = format!("{}.{}", node.id, node.decl.inputs[input].name);
-        invalid(&at, match open {
+        Invalid::new(Why::TypeMismatch, &at, match open {
             true => "is read as stored, and what is bound to it is open: bind it to an output that is a stored value",
             false => "is called, and what is bound to it is stored, not open: bind it to an output that gives open functions",
         })
@@ -106,7 +107,7 @@ fn bind_edge(
     let at = structure.edge_said(edge);
     for (name, _) in edge.timing.knobs() {
         if !edge.timing.declared_knobs().iter().any(|k| k.name == name) {
-            errors.push(invalid(&at, edge.timing.no_knob(name)));
+            errors.push(Invalid::new(Why::Unknown, &at, edge.timing.no_knob(name)));
         }
     }
     let (from, to) = (find(&m.nodes, &edge.from, true), find(&m.nodes, &edge.to, false));
@@ -125,7 +126,7 @@ fn bind_edge(
     let (out, inp) = (&m.nodes[from.0].decl.outputs[from.1], &m.nodes[to.0].decl.inputs[to.1]);
     let slot = m.nodes[from.0].slots[from.1];
     if let Some(output) = inp.kept_as {
-        errors.push(invalid(&at, format!(
+        errors.push(Invalid::new(Why::Twice, &at, format!(
             "`{}` is given back what `{}.{output}` was kept as on disk, by the system alone: leave it unconnected",
             edge.to, edge.to.node
         )));
@@ -135,7 +136,7 @@ fn bind_edge(
     if out.ty != inp.ty {
         let (carries, takes) = (out.category_name(), inp.category_name());
         let why = crate::split::whole_or_piece(out, inp).unwrap_or_default();
-        errors.push(invalid(&at, format!("mismatched types: {} carries {carries}, {} takes {takes}{why}", structure.end_said(&edge.from), edge.to)));
+        errors.push(Invalid::new(Why::TypeMismatch, &at, format!("mismatched types: {} carries {carries}, {} takes {takes}{why}", structure.end_said(&edge.from), edge.to)));
         edges.unsure.insert(to.0);
         return None;
     }
@@ -149,7 +150,7 @@ fn bind_edge(
     }
     if let Some(k) = edges.ends.iter().position(|e| *e == Some(to)) {
         let port = &edge.to.port;
-        errors.push(invalid(&at, format!(
+        errors.push(Invalid::new(Why::Twice, &at, format!(
             "`{}` takes one edge and `{}` binds it already; several edges enter a node only as members of a list input (`{port}.0`, `{port}.1`) where its type declares one",
             edge.to,
             structure.edge_said(&structure.edges[k])
@@ -160,7 +161,7 @@ fn bind_edge(
     if edge.timing == Timing::Iterated {
         let inputs = &m.nodes[to.0].decl.inputs;
         let Some(start) = inp.starts_as.and_then(|s| inputs.iter().position(|p| p.name == s && p.ty == inp.ty)) else {
-            errors.push(invalid(&at, format!("`{}` is fed back by an iterated edge and its type states no input it starts as", edge.to)));
+            errors.push(Invalid::new(Why::TypeMismatch, &at, format!("`{}` is fed back by an iterated edge and its type states no input it starts as", edge.to)));
             edges.refused.insert(to);
             return None;
         };
@@ -171,7 +172,7 @@ fn bind_edge(
         // Bound once every edge is: an open value to the node of the source's state as it ended
         // the run before, a stored one to a slot of its own.
         if let Some(reason) = carried_late(out, open) {
-            errors.push(invalid(&at, format!("mismatched types: {} carries {reason}", structure.end_said(&edge.from))));
+            errors.push(Invalid::new(Why::TypeMismatch, &at, format!("mismatched types: {} carries {reason}", structure.end_said(&edge.from))));
             edges.refused.insert(to);
             return None;
         }
@@ -308,7 +309,7 @@ pub(super) fn outputs(m: &Making, structure: &BuiltStructure, unsure: &mut HashS
         }
         let ty = port.category_name();
         unsure.insert(n);
-        errors.push(invalid(e, format!("mismatched types: output `{name}` carries {ty}, which has no stored form")));
+        errors.push(Invalid::new(Why::TypeMismatch, e, format!("mismatched types: output `{name}` carries {ty}, which has no stored form")));
     }
     outputs
 }
@@ -337,7 +338,7 @@ pub(super) fn observed(
         if structure.outputs.iter().any(|(n, _)| n == name)
             || structure.edges[..k].iter().any(|e| e.observe.as_ref() == Some(name))
         {
-            errors.push(invalid(&at, format!("observed as `{name}`, a name another output has")));
+            errors.push(Invalid::new(Why::Twice, &at, format!("observed as `{name}`, a name another output has")));
             continue;
         }
         let Ok((n, p)) = find(&m.nodes, &edge.from, true) else {
@@ -357,7 +358,7 @@ pub(super) fn observed(
         } else if port.stored.is_none() {
             let ty = port.category_name();
             unsure.insert(n);
-            errors.push(invalid(&at, format!("observed, and it carries {ty}, which has no stored form to hand out")));
+            errors.push(Invalid::new(Why::TypeMismatch, &at, format!("observed, and it carries {ty}, which has no stored form to hand out")));
         } else {
             outputs.push((name.clone(), slot));
         }
@@ -382,7 +383,7 @@ fn find(nodes: &[Node], e: &End, outputs: bool) -> Result<(usize, usize), Invali
     let n = nodes
         .iter()
         .position(|n| n.id == e.node)
-        .ok_or(invalid(e, format!("no node `{}`", e.node)))?;
+        .ok_or(Invalid::new(Why::Unknown, e, format!("no node `{}`", e.node)))?;
     let ports = if outputs {
         &nodes[n].decl.outputs
     } else {
@@ -390,7 +391,8 @@ fn find(nodes: &[Node], e: &End, outputs: bool) -> Result<(usize, usize), Invali
     };
     let p = ports.iter().position(|p| p.name == e.port).ok_or_else(|| {
         let names: Vec<_> = ports.iter().map(|p| p.name).collect();
-        invalid(
+        Invalid::new(
+            Why::Unknown,
             e,
             format!(
                 "no {} `{}` (it has: {})",
@@ -410,7 +412,8 @@ fn missing_inputs(n: &Node, refused: impl Fn(usize) -> bool) -> Vec<Invalid> {
     let mut groups: Vec<&str> = vec![];
     for (i, port) in n.decl.inputs.iter().enumerate() {
         match port.need {
-            Need::Always if n.bound[i].is_none() && !refused(i) => errors.push(invalid(
+            Need::Always if n.bound[i].is_none() && !refused(i) => errors.push(Invalid::new(
+                Why::MissingInput,
                 &n.id,
                 format!("needs input `{}`, which is not connected", port.name),
             )),
@@ -424,7 +427,8 @@ fn missing_inputs(n: &Node, refused: impl Fn(usize) -> bool) -> Vec<Invalid> {
             let names: Vec<_> = group
                 .map(|i| format!("`{}`", n.decl.inputs[i].name))
                 .collect();
-            errors.push(invalid(
+            errors.push(Invalid::new(
+                Why::MissingInput,
                 &n.id,
                 format!(
                     "needs one of its inputs {} connected ({g})",

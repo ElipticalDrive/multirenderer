@@ -339,5 +339,5 @@ fn a_mesh_joined_into_one_of_two_inputs_is_told_of() {
     assert_eq!((t.node.as_str(), t.one.input.as_str(), t.other.input.as_str()), ("disc", "query", "volume"));
     assert_eq!((&t.other.of, &t.parted), (&vec![volume.node.clone()], &vec![volume.node.clone()]), "{t}");
     assert!(t.one.of.len() == 2 && t.one.of.contains(&volume.node), "{t}");
-    assert_eq!(mr_core::Program::refused(&g, &lib, Default::default()), vec![], "told of, not refused");
+    assert!(mr_core::Program::refused(&g, &lib, Default::default()).is_empty(), "told of, not refused");
 }

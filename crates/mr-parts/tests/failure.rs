@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mr_core::structure::Timing;
-use mr_core::{ApiDecl, Backend, Bind, Buf, Builds, Built, Calls, Component, DynNode, MakeComponent, BuiltStructure, Group, InputElement, Invalid, Io, Options, Plan, Program};
+use mr_core::{ApiDecl, Backend, Bind, Buf, Builds, Built, Calls, Component, DynNode, MakeComponent, BuiltStructure, Group, InputElement, Invalid, Io, Options, Plan, Program, Why};
 use mr_testing::built;
 
 const SCREEN: [u32; 2] = [64, 48];
@@ -272,7 +272,7 @@ fn code_that_does_not_build_is_shown_and_the_program_runs_on() {
                 let mut p = match Program::compile(&with, &lib).map(mr_testing::fed) {
                     Err(e) => {
                         println!("{name}, {} {api} code broken: refused: {}", node.id, e[0].at);
-                        assert!(e.iter().all(|e| !e.reason.contains("panicked")), "{e:?}");
+                        assert!(e.iter().all(|e| e.why != Why::Failed), "{e:?}");
                         refused += 1;
                         continue;
                     }
@@ -358,7 +358,7 @@ impl Backend for Injecting {
         let fused = plan.inline.iter().any(|&(m, g, _)| (m, g) == (n, f));
         match self.1.mode() {
             Mode::BuildFails | Mode::FusedBuildFails if fused || self.1.mode() == Mode::BuildFails => {
-                Err(Invalid::new(plan.name(n, f), "injected build failure"))
+                Err(Invalid::new(Why::Build, plan.name(n, f), "injected build failure"))
             }
             Mode::BuildPanics | Mode::FusedBuildPanics if fused || self.1.mode() == Mode::BuildPanics => {
                 panic!("injected crash in a build")
@@ -483,7 +483,7 @@ fn injected_failures_leave_the_program_running() {
             inj.set_mode(Mode::Nothing);
             if let Err(e) = crashed {
                 println!("{name}, {api}: compiler crash: {}", e[0]);
-                assert!(e[0].at == "the compiler" && e[0].reason.contains("injected"), "{e:?}");
+                assert!(e[0] == (Why::Failed, "the compiler") && e[0].reason.contains("injected"), "{e:?}");
                 caught.push(Mode::OffersPanics);
             }
 

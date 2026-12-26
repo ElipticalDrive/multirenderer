@@ -2535,7 +2535,7 @@ fn a_fault_found_one_way_is_not_hidden_by_a_way_not_reachable_here() {
 /// its first input fed besides by two copies of a provider of that type: one running only in an
 /// API whose device cannot be opened ([`mr_testing::unopenable`]), one with code in no API (its
 /// functions list none), left to the compiler refused as a way that does not fit
-/// ([`mr_core::Invalid::unfit`]). Fed only by both, the check is not checked and a recorded key
+/// ([`mr_core::Why::unfit`]). Fed only by both, the check is not checked and a recorded key
 /// of it is not gone; fed only by the one with no code, it fails, saying so; with the library's
 /// providers too, mended it scores, its code broken it fails with the compiler's words.
 #[test]

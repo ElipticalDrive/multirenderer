@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::Call;
-use crate::{Invalid, Library, backend::{ApiFacts, Backend, OpenApi, Plan}, model::{Combine, Domain, Out, Write}};
+use crate::{Invalid, Library, Why, backend::{ApiFacts, Backend, OpenApi, Plan}, model::{Combine, Domain, Out, Write}};
 
 /// A slot of the run's device configuration and the APIs (indices into the library's) that
 /// can run on it.
@@ -120,7 +120,7 @@ pub(super) fn choose(
     decl: &crate::Component,
     unfit: &mut Vec<Invalid>,
 ) -> Result<Vec<(usize, usize)>, Invalid> {
-    let wrong = |e: String| Invalid::new(&spec.id, e);
+    let wrong = |e: String| Invalid::new(Why::Placement, &spec.id, e);
     if unit.is_empty() {
         return Err(wrong("its unit has no device (no API of the library reaches the host)".into()));
     }
@@ -130,10 +130,10 @@ pub(super) fn choose(
     let mut chosen = vec![];
     for d in &spec.on {
         let Some(&i) = unit.iter().find(|&&i| devices.slots[i].name == d) else {
-            return Err(wrong(format!("device `{d}` is not one of its unit's")));
+            return Err(Invalid::new(Why::Unknown, &spec.id, format!("device `{d}` is not one of its unit's")));
         };
         if chosen.iter().any(|&(c, _)| c == i) {
-            return Err(wrong(format!("device `{d}` given twice")));
+            return Err(Invalid::new(Why::Twice, &spec.id, format!("device `{d}` given twice")));
         }
         chosen.push(choose_among(lib, devices, vec![i], spec, decl, unfit)?);
     }
@@ -149,7 +149,7 @@ fn choose_among(
     decl: &crate::Component,
     unfit: &mut Vec<Invalid>,
 ) -> Result<(usize, usize), Invalid> {
-    let wrong = |e: String| Invalid::new(&spec.id, e);
+    let wrong = |e: String| Invalid::new(Why::Placement, &spec.id, e);
     let described = |ds: &[usize]| {
         ds.iter()
             .map(|&d| {
@@ -198,7 +198,7 @@ fn choose_among(
         ([], several) => {
             let why = format!("`{}` has code in none of the APIs of its unit's devices ({})", spec.component, described(&ds));
             let first = several.first().copied();
-            first.inspect(|_| unfit.push(Invalid::unfit(&spec.id, &why))).ok_or_else(|| Invalid::unfit(&spec.id, &why))
+            first.inspect(|_| unfit.push(Invalid::new(Why::Unfit, &spec.id, &why))).ok_or_else(|| Invalid::new(Why::Unfit, &spec.id, &why))
         }
         (many, _) => Err(wrong(format!(
             "several back ends fit; say which with `api` or `on` ({})",

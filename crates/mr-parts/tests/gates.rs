@@ -48,7 +48,7 @@ use mr_core::structure::{Edge, EdgeSpec, End, Gate, GateSpec, NodeSpec, Structur
 use mr_testing::built;
 use mr_core::{
     Access, Builds, Component, Domain, DynNode, EdgeHow, FnDecl, BuiltStructure, Io, Library, MakeComponent, Options, Out, Port, Program, Read,
-    Write,
+    Write, Why,
 };
 
 const SCREEN: [u32; 2] = [80, 50];
@@ -124,7 +124,7 @@ fn shown(e: &mr_core::structure::EdgeSpec) -> String {
 
 /// A refusal of a gate on a type with nothing to send (no stored form, not open).
 fn unsendable(e: &[mr_core::Invalid]) -> bool {
-    e.iter().all(|e| e.reason.starts_with("mismatched types: a gate on an edge carrying"))
+    e.iter().all(|e| e.why == Why::TypeMismatch)
 }
 
 #[test]
@@ -477,21 +477,22 @@ fn gates_are_written_on_edges() {
             && report.contains("through gate latency=0 ms bandwidth=3 MB/s piece=500 bytes loss=0 seed=0 resend=0"),
         "{report}"
     );
-    for (bad, why) in [
-        (&[("speed", 3.0)][..], "a gate has no knob `speed`"),
-        (&[("latency", -1.0)], "`latency` is milliseconds from 0"),
-        (&[("piece", 0.4)], "`piece` is a whole number"),
-        (&[("loss", 2.0)], "`loss` is a share from 0 to 1"),
-        (&[("resend", 0.5)], "`resend` is 0 or 1"),
-        (&[("loss", 1.0), ("resend", 1.0)], "never delivers"),
-        (&[], "a gated edge is never fused"),
+    for (bad, why, named) in [
+        (&[("speed", 3.0)][..], Why::Unknown, "`speed`"),
+        (&[("latency", -1.0)], Why::Value, "`latency`"),
+        (&[("piece", 0.4)], Why::Value, "`piece`"),
+        (&[("loss", 2.0)], Why::Value, "`loss`"),
+        (&[("resend", 0.5)], Why::Value, "`resend`"),
+        (&[("loss", 1.0), ("resend", 1.0)], Why::Value, "`loss=1`"),
+        (&[], Why::Conflict, ""),
     ] {
         let (g, _) = edged(&|e| {
             e.timing = Timing::InRun { fuse: bad.is_empty().then_some(true) };
             e.gates = vec![gate(bad)];
         });
         let e = Program::compile_with(&g, &lib, options()).map(mr_testing::fed).err().unwrap();
-        assert!(e.iter().any(|e| e.reason.contains(why)), "{bad:?}: {e:?}");
+        let at = "world.geometry.value -> store.changes.geometry";
+        assert!(e.iter().any(|e| *e == (why, at) && e.reason.contains(named)), "{bad:?}: {e:?}");
     }
 }
 
@@ -740,10 +741,10 @@ fn every_open_edge_gated_carries_the_state_its_functions_run_over() {
                     (Err(a), Err(b)) => {
                         // Said of the edge and its source, gated or not.
                         let said = |e: &[mr_core::Invalid]| {
-                            e.iter().map(|e| (e.at.clone(), e.reason.replace(" (through gate 1)", ""))).collect::<Vec<_>>()
+                            e.iter().map(|e| (e.why, e.at.clone())).collect::<Vec<_>>()
                         };
                         assert_eq!(said(&a), said(&b), "{name}, {edge} late");
-                        assert!(b[0].reason.contains(&format!("{} (through gate 1) carries", g.edges[k].from)), "{b:?}");
+                        assert!(b[0].why == Why::TypeMismatch && b[0].reason.contains(&format!("{} (through gate 1)", g.edges[k].from)), "{b:?}");
                     }
                     (l, lg) => panic!("{name}, {edge} late: ungated {:?}, gated {:?}", l.err(), lg.err()),
                 }
@@ -827,8 +828,7 @@ fn a_problem_of_a_gated_edge_is_said_of_the_edge_and_quotes_names_as_given() {
     g.edges[k].observe = Some(name.clone());
     g.outputs[0].0 = name.clone();
     let e = compile(&g, &lib).expect("a CPU").err().expect("refused");
-    assert_eq!(e.len(), 1, "{e:?}");
-    assert_eq!((e[0].at.as_str(), e[0].reason.clone()), (edge.as_str(), format!("observed as `{name}`, a name another output has")));
+    assert!(e == [(Why::Twice, edge.as_str())] && e[0].reason.contains(&format!("`{name}`")), "{e:?}");
 }
 
 /// Numbers, one word each.

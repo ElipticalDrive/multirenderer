@@ -7,7 +7,7 @@ use super::{
     Call,
     arrived::{Again, empties_again, remake},
     bind::output_of,
-    failure::{Invalid, invalid},
+    failure::{Invalid, Why},
     late::{LATE, Late, called_inputs},
     nodes::{Given, Making, SystemNode, open_functions},
 };
@@ -116,14 +116,14 @@ pub(super) fn crossed_shadows(
                     }
                 }
                 Err(reason) => {
-                    errors.push(invalid(&walker.m.nodes[g].id, reason));
+                    errors.push(Invalid::new(Why::TypeMismatch, &walker.m.nodes[g].id, reason));
                     walker.lose(k);
                 }
             }
         }
         if walker.pending.len() == before {
             while let Some(&g) = walker.pending.first() {
-                errors.push(invalid(&walker.m.nodes[g].id, "its open functions call themselves across gates"));
+                errors.push(Invalid::new(Why::Cycle, &walker.m.nodes[g].id, "its open functions call themselves across gates"));
                 walker.lose(0);
             }
         }

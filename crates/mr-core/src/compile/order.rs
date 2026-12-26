@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::backend::Plan;
-use super::{Call, failure::{Invalid, invalid}, rounds::Iterated};
+use super::{Call, failure::{Invalid, Why}, rounds::Iterated};
 
 /// A block run in rounds: its body and the iterated edges closing it (indices into the edges
 /// given to `order`).
@@ -115,7 +115,7 @@ pub(super) fn order(
         Ok(out) => out,
         Err(stuck) => {
             let stuck: Vec<String> = stuck.into_iter().map(|i| plan.name(ids[i].0, ids[i].1)).collect();
-            errors.push(invalid(stuck.join(", "), "a cycle with no timing to break it"));
+            errors.push(Invalid::new(Why::Cycle, stuck.join(", "), "a cycle with no timing to break it"));
             return ((vec![], named_blocks), errors);
         }
     };
@@ -204,7 +204,8 @@ fn blocks(
             if up.iter().any(|&u| unsure.contains(&ids[u].0)) {
                 continue;
             }
-            errors.push(invalid(
+            errors.push(Invalid::new(
+                Why::TypeMismatch,
                 &it.at,
                 format!(
                     "mismatched types: an iterated edge closes a cycle of the run, and `{}` reads the input without leading to `{}`, which writes the value",

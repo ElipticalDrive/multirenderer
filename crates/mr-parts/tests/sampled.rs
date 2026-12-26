@@ -46,7 +46,7 @@ use mr_core::sample::{Feeds, NODES, draws, sample, sample_from, sizes};
 use mr_core::structure::{NodeSpec, Structure, written};
 use mr_core::{
     Access, Builds, Component, Domain, DynNode, EdgeHow, EdgeOf, FnDecl, BuiltStructure, InputElement, Io, Library, Meaning, Merge,
-    MetaField, MetaValue, NodeType, Options, Out, Port, Program, Read, Stored, UnitSpec, Write, input,
+    MetaField, MetaValue, NodeType, Options, Out, Port, Program, Read, Stored, UnitSpec, Write, input, Why,
 };
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -390,22 +390,9 @@ const SIZES: usize = 3;
 const MOST: u32 = 32;
 const FRAMES: usize = 2;
 
-/// The reasons the document lists as making a structure invalid, each with the beginnings of the
-/// compiler's texts that state it.
-const LASTING: &[(&str, &[&str])] = &[
-    ("mismatched types", &["mismatched types"]),
-    ("a node missing an input it needs", &["needs input", "needs one of its inputs"]),
-    ("no implementation for a node's unit devices and API", &["runs on", "no implementation in ", "invalid in "]),
-    ("a feature its unit does not offer", &[]),
-    ("a cycle with no timing to break it", &["a cycle with no timing to break it"]),
-    ("a self-reference", &["a self-reference"]),
-];
-
-/// The lasting reason a reason is, if it is one; a refusal beginning "not yet" is none (the
-/// system states no gap any more, so one is a finding).
-fn classify(reason: &str) -> Option<&'static str> {
-    LASTING.iter().find(|(_, starts)| starts.iter().any(|s| reason.starts_with(s))).map(|(r, _)| *r)
-}
+/// The kinds of refusal the document lists as making a structure invalid: any other (a gap of the
+/// system, [`Why::NotBuilt`], among them) is a finding.
+const LASTING: &[Why] = &[Why::TypeMismatch, Why::MissingInput, Why::Unfit, Why::Cycle, Why::SelfReference];
 
 /// One frame's outputs (name, words, stored form), the values arrived on asynchronous edges
 /// and those the frame replaced untaken (named `replaced NODE`).
@@ -511,7 +498,7 @@ struct Tally {
     valid: usize,
     ran: usize,
     refused_in_region: usize,
-    lasting: BTreeMap<&'static str, usize>,
+    lasting: BTreeMap<String, usize>,
     equal: usize,
     total: usize,
     /// Frames not compared because their asynchronous edges had delivered differently.
@@ -649,7 +636,7 @@ fn first_split(g: &BuiltStructure, lib: &Library, seed: u64) -> Option<Result<Pr
         ports.flat_map(|port| outs.iter().map(move |out| (port, *out))).find_map(|(port, out)| {
             match Program::compile_with(&split(g, k, port, out), lib, compared(false)) {
                 Ok(p) => Some(Ok(p)),
-                Err(e) => Some(mr_core::compile::said(&e)).filter(|why| why.contains("panicked: ")).map(Err),
+                Err(e) => e.iter().any(|e| e.why == Why::Failed).then(|| Err(mr_core::compile::said(&e))),
             }
         })
     })
@@ -708,7 +695,7 @@ fn changed(lib: &Library, g: &BuiltStructure, seed: u64, sizes: &[Size], plain: 
     if let Some((at_home, exact)) = home(g, lib) {
         match Program::compile_with(&at_home, lib, options) {
             // A node it reads may have code of a device alone, which nothing on the host calls.
-            Err(e) if e.iter().all(|i| classify(&i.reason).is_some()) => {
+            Err(e) if e.iter().all(|i| LASTING.contains(&i.why)) => {
                 println!("not on the host: {}", mr_core::compile::said(&e));
             }
             p => all.push((Change::Home, run(p.map_err(refused), &|got| beyond(got, plain, exact)))),
@@ -749,7 +736,7 @@ fn asking(g: &BuiltStructure, lib: &Library) -> BuiltStructure {
                     i.fields.push((f.into(), 1.0));
                 }
             }
-            if !mr_core::members::as_compiled(&asked, lib).is_err_and(|e| e.iter().any(|e| e.parts_not_given)) {
+            if !mr_core::members::as_compiled(&asked, lib).is_err_and(|e| e.iter().any(|e| e.why == mr_core::Why::PartsNotGiven)) {
                 made = asked;
             }
         }
@@ -780,9 +767,9 @@ fn one_structure(t: &mut Tally, seed: u64, drawn: BuiltStructure, sizes: Vec<Siz
         Ok(p) => p,
         Err(invalid) => {
             for i in &invalid {
-                match classify(&i.reason) {
-                    Some(r) => *t.lasting.entry(r).or_default() += 1,
-                    None => finding(t, seed, &drawn, &sizes, format!("refused for a reason the document does not list (a gap stated as \"not yet\" is a finding): {i}")),
+                match LASTING.contains(&i.why) {
+                    true => *t.lasting.entry(format!("{:?}", i.why)).or_default() += 1,
+                    false => finding(t, seed, &drawn, &sizes, format!("refused for a reason the document does not list: {i}")),
                 }
             }
             println!("seed {seed}: invalid: {}", invalid.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "));
@@ -1448,7 +1435,7 @@ fn no_shipped_held_or_sampled_structure_has_a_generator_node() {
     assert_eq!(generator_nodes(&planted), [format!("n0 = {}", p.name)]);
     // Compiled, it is refused, the refusal naming the node and saying where it belongs.
     let refused = mr_core::Program::compile(&planted, &lib).err().expect("refused");
-    assert!(refused.iter().any(|e| e.at == "n0" && e.reason.contains("belongs outside the structure, feeding an input")), "{refused:?}");
+    assert!(refused.iter().any(|e| *e == (Why::Generator, "n0")), "{refused:?}");
     // Every structure a check builds is compiled so: a check of every component, a refusal of a
     // generator node in any structure it tried its failure, says none.
     let sampling = mr_core::check::Sampling { seeds: vec![1], frames: 1, ways: 1 };
@@ -1510,7 +1497,7 @@ fn a_seed_left_out_for_a_structure_it_no_longer_draws_is_a_finding() {
 #[test]
 fn a_structure_refused_for_parts_not_given_is_drawn_again() {
     const REFUSED: usize = 4;
-    let refused = |g: &BuiltStructure, lib: &Library| mr_core::members::as_compiled(g, lib).is_err_and(|e| e.iter().any(|e| e.parts_not_given));
+    let refused = |g: &BuiltStructure, lib: &Library| mr_core::members::as_compiled(g, lib).is_err_and(|e| e.iter().any(|e| e.why == mr_core::Why::PartsNotGiven));
     let once = |seed: &u64, lib: &Library| draws(lib, *seed, NODES).next().is_some_and(|g| refused(&g, lib));
     let mut lib = mr_parts::library();
     println!("of the library itself: {} of {SEEDS} seeds", (0..SEEDS).filter(|s| once(s, &lib)).count());

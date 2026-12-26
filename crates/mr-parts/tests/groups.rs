@@ -16,7 +16,7 @@ use mr_core::{
     Access, Category, Component, Domain, DynNode, FnDecl, BuiltStructure, Io, Knobs, Library, Need, Out, Parts, Port, Program, Read, Stored,
     TypePart, Value, Write,
     groups::Join,
-    structure::{Group, Node, Output, Structure, written},
+    structure::{Group, Node, Output, Structure, written}, Why,
 };
 
 struct Nest;
@@ -589,44 +589,44 @@ impl<'s> Given<'s> {
 
 #[test]
 fn what_is_no_group_is_refused() {
-    let refused = |state: fn(&Given), says: &str| {
+    let refused = |state: fn(&Given), why: Why, at: &str, named: &str| {
         let structure = built(|s| {
             let (a, b) = (s.node("give_u").named("a"), s.node("give_v").named("b"));
             let r = s.node("read_inner").named("r");
             state(&Given { s, a, b, r });
             s.output(r.out("out")).named("shown");
         });
-        let e = Program::compile(&structure, &library()).err().expect(says);
-        assert!(e.iter().any(|i| i.to_string().contains(says)), "{says}: {e:?}");
+        let e = Program::compile(&structure, &library()).err().unwrap_or_else(|| panic!("compiled: {why:?} at {at}"));
+        assert!(e.iter().any(|i| *i == (why, at) && i.reason.contains(named)), "{why:?} at {at}: {e:?}");
     };
     refused(|g| {
         let (a, b) = (g.a.out("out"), g.b.out("out"));
         g.r.read("p", g.group("nest inner", &[("u", a.clone()), ("u", a), ("v", b)]));
-    }, "its member `u` is given twice");
+    }, Why::Twice, "g", "`u`");
     refused(|g| {
         let (a, b) = (g.a.out("out"), g.b.out("out"));
         g.r.read("p", g.group("nest inner", &[("u", a), ("v", b.clone()), ("w", b)]));
-    }, "`nest inner` has no member `w` (it has: u, v)");
+    }, Why::Unknown, "g", "`w`");
     refused(|g| {
         let a = g.a.out("out");
         g.r.read("p", g.group("nest inner", &[("u", a.clone()), ("v", a)]));
-    }, "a.out carries nest inner u, its member `v` takes nest inner v");
-    refused(|g| { g.r.read("p", g.group("nest inner", &[("u", g.a.out("out"))])); }, "reads the part(s) v of nest inner, which `g` is not given");
-    refused(|g| { g.r.read("p", g.group("nest inner", &[("u", g.a.out("out")), ("v", g.b.out("other"))])); }, "no output `other` on `b`");
-    refused(|g| { g.r.read("p", g.group("nest inner", &[])); }, "given no member");
-    refused(|g| { g.r.read("p", g.group("nest inner u", &[("u", g.a.out("out"))])); }, "no type of members");
-    refused(|g| { g.r.read("p", g.group("nothing", &[("u", g.a.out("out"))])); }, "no stored type `nothing`");
-    refused(|g| { g.r.read("p", g.good().out("w")); }, "`nest inner` has no member `w`");
-    refused(|g| { g.r.read("q", g.good()); }, "no input `q`");
+    }, Why::TypeMismatch, "g", "`v`");
+    refused(|g| { g.r.read("p", g.group("nest inner", &[("u", g.a.out("out"))])); }, Why::Unfit, "r.p", "v");
+    refused(|g| { g.r.read("p", g.group("nest inner", &[("u", g.a.out("out")), ("v", g.b.out("other"))])); }, Why::Unknown, "g", "`other`");
+    refused(|g| { g.r.read("p", g.group("nest inner", &[])); }, Why::MissingInput, "g", "");
+    refused(|g| { g.r.read("p", g.group("nest inner u", &[("u", g.a.out("out"))])); }, Why::TypeMismatch, "g", "`nest inner u`");
+    refused(|g| { g.r.read("p", g.group("nothing", &[("u", g.a.out("out"))])); }, Why::Unknown, "g", "`nothing`");
+    refused(|g| { g.r.read("p", g.good().out("w")); }, Why::Unknown, "g.w -> r.p", "`w`");
+    refused(|g| { g.r.read("q", g.good()); }, Why::Unknown, "r.q", "`q`");
     refused(|g| {
         let good = g.good();
         g.s.node("read_u").named("s").read("u", good);
         g.r.read("p", good);
-    }, "mismatched types: g.value carries nest inner, s.u takes nest inner u");
+    }, Why::TypeMismatch, "g.value -> s.u", "");
     refused(|g| {
         let own = g.group("nest", &[]);
         g.r.read("p", own.member("inner", own));
-    }, "its member `inner` takes nest inner");
+    }, Why::TypeMismatch, "g", "`inner`");
     // Read as it arrives, one of input nodes alone cannot be known to arrive together.
     let inputs = built(|s| {
         let (x, y) = (s.input("nest inner u").named("x"), s.input("nest inner v").named("y"));
@@ -635,7 +635,7 @@ fn what_is_no_group_is_refused() {
         s.output(r.out("out")).named("shown");
     });
     let e = Program::compile(&inputs, &library()).err().unwrap();
-    assert!(e[0].to_string().contains("one at a time"), "{e:?}");
+    assert_eq!(e, [(Why::NotBuilt, "join of g")]);
     // An input node read whole by no port there is, a group beside it or not, ends in a refusal.
     for grouped in [false, true] {
         let structure = built(|s| {
@@ -664,28 +664,28 @@ fn a_fault_of_a_group_is_refused_beside_every_other() {
             more(g);
         })
     };
-    let faults: [(BuiltStructure, &[&str]); 10] = [
-        (read("t", &[("u", "ta.out"), ("v", "ta.out")], |_| {}), &["t: mismatched types: ta.out carries"]),
+    let faults: [(BuiltStructure, &[(Why, &str)]); 10] = [
+        (read("t", &[("u", "ta.out"), ("v", "ta.out")], |_| {}), &[(Why::TypeMismatch, "t")]),
         // Given a node of no component: refused by the node alone.
-        (read("n", &[("u", "na.out"), ("v", "nn.out")], |g| g.nodes.push(node_of("nn", "nothing"))), &["nn: no component `nothing` in the library"]),
-        (read("i", &[("u", "ia.out"), ("v", "in")], |g| g.inputs.push(input_node("in", "nothing", &[]))), &["i: its member `v`: no stored type `nothing`"]),
-        (read("p", &[("u", "pa.out")], |_| {}), &["pr.p: reads the part(s) v of nest inner, which `p` is not given"]),
+        (read("n", &[("u", "na.out"), ("v", "nn.out")], |g| g.nodes.push(node_of("nn", "nothing"))), &[(Why::Unknown, "nn")]),
+        (read("i", &[("u", "ia.out"), ("v", "in")], |g| g.inputs.push(input_node("in", "nothing", &[]))), &[(Why::Unknown, "i")]),
+        (read("p", &[("u", "pa.out")], |_| {}), &[(Why::Unfit, "pr.p")]),
         (read("m", &[("u", "ma.out"), ("v", "mb.out")], |g| {
             g.nodes.push(node_of("ms", "read_u"));
             g.edges.push(link("m", "ms.u"));
-        }), &["m.value -> ms.u: mismatched types"]),
+        }), &[(Why::TypeMismatch, "m.value -> ms.u")]),
         // A group given a refused one is as refused, and says nothing.
         (read("o", &[("w", "oa.out")], |g| {
             g.groups.push(group_of("oo", "nest", &[("inner", "o")]));
             g.nodes.push(node_of("os", "read_u"));
             g.edges.push(link("oo.inner.u", "os.u"));
-        }), &["o: `nest inner` has no member `w`"]),
+        }), &[(Why::Unknown, "o")]),
         // Given a node that is not there, given a member by an edge, and of a name taken: no
         // program can state these.
-        (read("x", &[("u", "xa.out"), ("v", "gone.out")], |_| {}), &["x: its member `v`: no node `gone`"]),
-        (read("e", &[("u", "ea.out"), ("v", "eb.out")], |g| g.edges.push(link("ea.out", "e.u"))), &["ea.out -> e.u: a group's members are given where it is stated, not by an edge"]),
-        (read("w", &[("u", "wa.out"), ("v", "wb.out")], |g| g.groups.push(group_of("w", "nest inner", &[("u", "wa.out")]))), &["w: a second node, input node or group with this name"]),
-        (wired(&[("z", "read_u")], &[], |_| {}), &["z: needs input `u`, which is not connected"]),
+        (read("x", &[("u", "xa.out"), ("v", "gone.out")], |_| {}), &[(Why::Unknown, "x")]),
+        (read("e", &[("u", "ea.out"), ("v", "eb.out")], |g| g.edges.push(link("ea.out", "e.u"))), &[(Why::Unknown, "ea.out -> e.u")]),
+        (read("w", &[("u", "wa.out"), ("v", "wb.out")], |g| g.groups.push(group_of("w", "nest inner", &[("u", "wa.out")]))), &[(Why::Twice, "w")]),
+        (wired(&[("z", "read_u")], &[], |_| {}), &[(Why::MissingInput, "z")]),
     ];
     mr_testing::refused_beside_each_other(&library(), &faults);
 }

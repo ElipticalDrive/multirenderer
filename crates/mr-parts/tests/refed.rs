@@ -272,7 +272,7 @@ fn a_knob_set_live_shows_as_compiled() {
                     match Program::compile(&g, &lib) {
                         Ok(_) => Some((file.to_string(), g, at)),
                         Err(e) => {
-                            assert!(e.iter().all(|e| e.unfit || e.unreachable), "{file}: {}: {e:?}", q.name);
+                            assert!(e.iter().all(|e| e.why.unfit() || e.why == mr_core::Why::Unreachable), "{file}: {}: {e:?}", q.name);
                             None
                         }
                     }

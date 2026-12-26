@@ -21,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, PoisonError, atomic::{AtomicBool, Ordering::SeqCst}};
 use std::time::Duration;
 
-use crate::{BuiltStructure, Library, compile::Invalid, model::TIME_LIMIT};
+use crate::{BuiltStructure, Library, compile::{Invalid, Why}, model::TIME_LIMIT};
 
 /// A feature of the system itself (see the module's text).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,7 +81,7 @@ impl Requests {
         for (view, fields) in given.chain(structure.stated.iter().map(|(end, fields)| (end.to_string(), fields))) {
             out.views().push((view.clone(), OF_SYSTEM.iter().map(|f| f.default).collect()));
             for (name, value) in fields {
-                refused.extend(out.set(&view, name, *value).and_then(Result::err).map(|e| Invalid::new(&view, e)));
+                refused.extend(out.set(&view, name, *value).and_then(Result::err).map(|e| Invalid::new(Why::Value, &view, e)));
             }
         }
         out.join();
@@ -92,7 +92,7 @@ impl Requests {
             }
             let said = n.knobs.iter().rev().find(|k| k.0 == TIME_LIMIT.name).map_or(TIME_LIMIT.default_value(), |k| k.1);
             let limit = time_limit(&n.id, said).unwrap_or_else(|e| {
-                refused.push(Invalid::new(&n.id, e));
+                refused.push(Invalid::new(Why::Value, &n.id, e));
                 None
             });
             if crate::far::machine_of(structure, &n.id).far().is_none() {

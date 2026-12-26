@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::{DynNode, Group, backend::{Backend, Bind, Built, Plan}, model::{Bound, Domain}};
-use super::{Program, each_once, engines::Engine, failure::{Invalid, invalid, panic_text}, swap_checks::{Checking, Shown}};
+use super::{Program, each_once, engines::Engine, failure::{Invalid, Why, panic_text}, swap_checks::{Checking, Shown}};
 
 /// The programs alive in this process, and the threads building fused forms of programs dropped.
 struct Living {
@@ -287,7 +287,7 @@ impl Program {
                     failed.extend(others);
                     self.counted.build_costs.extend(costs);
                 }
-                Err(panic) => failed.push((None, invalid("the fused build", format!("panicked: {}", panic_text(&*panic))))),
+                Err(panic) => failed.push((None, Invalid::new(Why::Failed, "the fused build", format!("panicked: {}", panic_text(&*panic))))),
             }
             if !changed.is_empty() {
                 let stale = self.holding(&keys, &form.inline, &changed);
@@ -302,7 +302,7 @@ impl Program {
             // A node whose object is not of the type its build takes keeps the dynamic form.
             let made = made.and_then(|made| {
                 let unfit = unfit(&self.engines, &mut self.dynamic, made.iter().map(|(k, b)| (k, b)));
-                let why = |&m: &usize| invalid(&self.plan.nodes[m].id, unfit_why());
+                let why = |&m: &usize| Invalid::new(Why::Part, &self.plan.nodes[m].id, unfit_why());
                 if unfit.is_empty() { Ok(made) } else { Err(unfit.iter().map(why).collect()) }
             });
             match made {

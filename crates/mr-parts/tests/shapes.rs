@@ -38,7 +38,7 @@ use mr_testing::unopened;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use mr_core::{Access, ApiType, Builds, Combine, Component, Domain, DynNode, EdgeHow, Extent, FnDecl, GridSize, BuiltStructure, Io, Options, Out, Port, Program, Read, Stored, Value, Write};
+use mr_core::{Access, ApiType, Builds, Combine, Component, Domain, DynNode, EdgeHow, Extent, FnDecl, GridSize, BuiltStructure, Io, Options, Out, Port, Program, Read, Stored, Value, Write, Why};
 use mr_parts::planted;
 use mr_testing::recorded::{Sources, recording};
 use mr_testing::{built, placed};
@@ -1209,15 +1209,10 @@ fn what_a_drawn_function_cannot_write_is_refused() {
     // A nearest-wins scatter beside other writes in wgsl, which runs such a function several
     // times per call (its stated fact), is a wrong declaration, refused for the node.
     // Each node's first output is read: of a node nothing reads, code it lacks is not asked for.
-    for (component, read, at, says) in [
-        ("drawn_one", "x", "d.draw", "no implementation in wgsl: its code is in the raster form"),
-        ("drawn_two", "x", "d.draw", "no implementation in wgsl: its code is in the raster form"),
-        (
-            "drawn_near_state",
-            "u",
-            "d",
-            "component `drawn_near_state` declares itself wrongly: `draw` scatters into `near` with Nearest in `wgsl`, which runs such a function several times per call, so it writes nothing but scatters; it writes its state too",
-        ),
+    for (component, read, why, at) in [
+        ("drawn_one", "x", Why::Unfit, "d.draw"),
+        ("drawn_two", "x", Why::Unfit, "d.draw"),
+        ("drawn_near_state", "u", Why::Part, "d"),
     ] {
         let g = built(|s| {
             let gpu = s.unit(&["gpu"]);
@@ -1234,7 +1229,7 @@ fn what_a_drawn_function_cannot_write_is_refused() {
             made => made.err().unwrap_or_else(|| panic!("{component} compiled")),
         };
         println!("{component}: {}", e[0]);
-        assert!(e.len() == 1 && e[0].at == at && e[0].reason.starts_with(says), "{component}: {e:?}");
+        assert_eq!(e, [(why, at)], "{component}");
     }
 }
 
@@ -1249,11 +1244,7 @@ fn a_once_function_reading_at_its_own_index_mismatches_its_facts() {
         });
         let e = Program::compile(&g, &lib).err().expect("once_own compiled");
         println!("{}", e[0]);
-        assert_eq!(e[0].at, "d");
-        assert!(
-            e[0].reason.contains("mismatch of facts: `total` runs once a run and has no index, but states it reads input `v` at its own index"),
-            "{e:?}"
-        );
+        assert!(e[0] == (Why::Part, "d") && e[0].reason.contains("`total`") && e[0].reason.contains("`v`"), "{e:?}");
         e[0].reason.clone()
     });
     assert_eq!(refused[0], refused[1], "alike in every API");
@@ -1364,7 +1355,7 @@ fn what_a_band_cannot_be_is_refused_by_name() {
         });
         let e = Program::compile(&g, &lib).err().unwrap_or_else(|| panic!("{component} compiled"));
         println!("{component}: {}", e[0]);
-        assert!(e.iter().any(|e| e.at == "d" && e.reason.contains(says)), "{component}: {e:?}");
+        assert!(e.iter().any(|e| *e == (Why::Part, "d") && e.reason.contains(says)), "{component}: {e:?}");
     }
     let fused = built(|s| {
         let seed = s.node("seed").named("s");
@@ -1378,8 +1369,7 @@ fn what_a_band_cannot_be_is_refused_by_name() {
     });
     let e = Program::compile(&fused, &lib).err().expect("a band fused into its reader");
     println!("fused: {}", e[0]);
-    let why = "the writer `w.sums` runs its calls in bands of 64, which wait for each other";
-    assert!(e.iter().any(|e| e.reason.contains(why)), "{e:?}");
+    assert!(e.iter().any(|e| *e == (Why::Conflict, "w.sums -> d.v") && e.reason.contains("bands of 64")), "{e:?}");
     let grouped = built(|s| {
         let seed = s.node("seed").named("s");
         let group = s.work_group(&[s.unit(&["cpu"]), s.unit(&["cpu"])]);
@@ -1387,9 +1377,8 @@ fn what_a_band_cannot_be_is_refused_by_name() {
         d.read("c", seed.out("c"));
         s.output(d.out("sums")).named("o");
     });
-    let said: Vec<String> = Program::refused(&grouped, &lib, Options::default()).iter().map(|e| e.to_string()).collect();
-    let why = "is put on a work group, and `sums` runs its calls in bands of 64, which share room";
-    assert!(said.iter().any(|r| r.contains(why)), "{said:?}");
+    let e = Program::refused(&grouped, &lib, Options::default());
+    assert!(e.iter().any(|e| *e == (Why::Unfit, "d") && e.reason.contains("`sums`") && e.reason.contains("bands of 64")), "{e:?}");
     let drawn = built(|s| {
         let gpu = s.unit(&["gpu"]);
         let (seed, d) = (s.node("seed").named("s"), s.node("bands_drawn").named("d").within(gpu));
@@ -1405,8 +1394,7 @@ fn what_a_band_cannot_be_is_refused_by_name() {
         made => made.err().expect("a band in the raster form compiled"),
     };
     println!("drawn: {}", e[0]);
-    let why = "no implementation in wgsl: its code is in the raster form, which runs once per pixel an item covers, and it runs its calls in bands";
-    assert!(e.iter().any(|e| e.reason.starts_with(why)), "{e:?}");
+    assert!(e.iter().any(|e| *e == (Why::Unfit, "d.draw")), "{e:?}");
 }
 
 /// `g` giving its output `name` alone.

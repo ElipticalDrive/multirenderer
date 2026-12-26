@@ -203,7 +203,7 @@ const REDRAWS: u64 = 32;
 /// read or carry (the refusal is the rule's own, stated on the ports).
 fn parts_not_given(g: &BuiltStructure, lib: &Library) -> bool {
     let Err(errors) = crate::members::as_compiled(g, lib) else { return false };
-    errors.iter().any(|e| e.parts_not_given)
+    errors.iter().any(|e| e.why == crate::Why::PartsNotGiven)
 }
 
 /// One attempt at the structure of `seed`, grown from the component of index `from` where given.

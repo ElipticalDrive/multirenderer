@@ -25,7 +25,7 @@ use crate::{
 };
 use super::{
     Failure, Program, another,
-    failure::{Invalid, invalid},
+    failure::{Invalid, Why},
     labels::Kept,
     nodes::{Making, Object},
     system::{native_apis, system_component},
@@ -90,7 +90,7 @@ pub(super) fn in_the_callers(callers: &BuiltStructure, lib: &Library, structure:
     let keeps = |n: &crate::structure::NodeSpec| crate::parts::component(lib, structure, n)?.inputs.iter().find_map(|i| i.kept_as);
     let refused = |n: &crate::structure::NodeSpec| {
         let output = keeps(n)?;
-        Some(invalid(&n.id, format!(
+        Some(Invalid::new(Why::Conflict, &n.id, format!(
             "it keeps `{output}` on disk and waits for the disk to be given it back, and the part of the structure its caller asks for waits for nothing: read what `{}` makes over an asynchronous edge",
             n.id
         )))
@@ -112,7 +112,7 @@ pub(super) fn bind(m: &mut Making, errors: &mut Vec<Invalid>) -> Vec<Keeping> {
             let n = &m.nodes[node];
             let (id, port) = (format!("kept {}.{}", n.id, n.decl.outputs[output].name), n.decl.inputs[input].clone());
             if port.held != n.decl.outputs[output].held {
-                errors.push(invalid(&n.id, format!("its input `{}` holds other parts than `{}`, which it is given back: read the same parts of both", port.name, n.decl.outputs[output].name)));
+                errors.push(Invalid::new(Why::Conflict, &n.id, format!("its input `{}` holds other parts than `{}`, which it is given back: read the same parts of both", port.name, n.decl.outputs[output].name)));
                 continue;
             }
             let give = FnDecl {

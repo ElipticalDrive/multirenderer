@@ -75,7 +75,7 @@ fn shares(lib: &mr_core::Library, technique: &str, way: Way, reach: f64, gpu: bo
     let options = Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() };
     let p = match Program::compile_with(&g, lib, options) {
         // A storage read by the CPU alone.
-        Err(e) if unopened(&e) || gpu && e.iter().any(|e| e.reason.contains("has no `wgsl` code")) => return None,
+        Err(e) if unopened(&e) || gpu && e.iter().any(|e| e.why == mr_core::Why::Unfit) => return None,
         p => p.unwrap_or_else(|e| panic!("{technique} by {way:?}, gpu {gpu}: {e:?}")),
     };
     let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();

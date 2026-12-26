@@ -17,7 +17,7 @@ use std::sync::{Arc, OnceLock};
 
 use mr_core::{
     Access, Builds, Component, Domain, DynNode, Extent, FnDecl, FnGiven, Given, BuiltStructure, Io, Library,
-    Options, Out, Port, Read, TypeFn, Write,
+    Options, Out, Port, Read, TypeFn, Write, Why,
 };
 use mr_parts::{image::Image, planted};
 use mr_core::structure::Structure;
@@ -497,7 +497,7 @@ fn a_required_function_without_adapter_is_refused() {
             s.output(x.out("out")).named("top");
         };
         let e = mr_core::Program::compile(&built(text), &lib).err().expect("refused");
-        assert!(e.iter().any(|e| e.reason.contains("requires `top`") && e.reason.contains("no adapter")), "{e:?}");
+        assert!(e.iter().any(|e| e.why == Why::TypeMismatch && e.reason.contains("`top`")), "{e:?}");
     }
 }
 
@@ -528,8 +528,8 @@ fn open_functions_are_given_an_adapter_where_their_caller_runs() {
     for open_there in [true, false] {
         let e = mr_core::Program::compile(&made(open_there, false), &lib).err();
         let e = e.unwrap_or_else(|| panic!("called on the CPU, its node on the GPU: {open_there}: not refused"));
-        let said = format!("requires `rest` of r.of, which its provider does not offer and its type has no adapter for in {}", apis().0);
-        assert_eq!(e.iter().filter(|e| e.reason.contains(&said)).count(), 1, "{e:?}");
+        let named = ["`rest`", "r.of", apis().0];
+        assert_eq!(e.iter().filter(|e| e.why == Why::TypeMismatch && named.iter().all(|n| e.reason.contains(n))).count(), 1, "{e:?}");
         let mut p = mr_core::Program::compile(&made(open_there, true), &lib).unwrap_or_else(|e| panic!("called on the GPU, its node there: {open_there}: {e:?}"));
         assert_eq!(stored_words(&mut p)["out"], want, "called on the GPU, its node there: {open_there}");
     }

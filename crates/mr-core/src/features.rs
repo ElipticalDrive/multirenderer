@@ -65,7 +65,7 @@ mod ungiven;
 
 use ungiven::Ungiven;
 use crate::structure::{EdgeSpec, End, BuiltStructure, InputSpec};
-use crate::{Component, Feature, Invalid, Kind, Library, Need, Port, Read, Write};
+use crate::{Component, Feature, Invalid, Kind, Library, Need, Port, Read, Why, Write};
 
 crate::wire::wired! {
     /// What one output node supports: the features its path gives, those of them the view feeding
@@ -524,6 +524,7 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (Applied, V
                     let only = named(port.only_with.iter().map(|f| f.name));
                     let off = named(port.only_with.iter().map(|f| f.name).filter(|f| !on[m].contains(f)));
                     errors.push(Invalid::new(
+                        Why::Unknown,
                         &e.to,
                         format!("reads `{}`, which exists only with {only}, and `{}` is made without {off}", e.from, e.from.node),
                     ));
@@ -608,7 +609,8 @@ fn lacking(asking: &Asking, lib: &Library) -> Vec<Invalid> {
             said.insert((root, *f));
             // Said where the output is and where each view asks for it, which its knob takes back.
             let at = std::iter::once(name).chain(&views).map(String::as_str).collect::<Vec<_>>().join(", ");
-            errors.push(Invalid::unfit(
+            errors.push(Invalid::new(
+                Why::Unsupported,
                 at,
                 format!(
                     "its {} `{f}`, which this output does not support: support is lost at {edges}, {why} \
@@ -627,7 +629,8 @@ fn lacking(asking: &Asking, lib: &Library) -> Vec<Invalid> {
         let (root, edges, why) = lost(u.writer, f);
         let why = why.map_or(String::new(), |w| format!(", {w}"));
         if said.insert((root, f)) {
-            errors.push(Invalid::unfit(
+            errors.push(Invalid::new(
+                Why::Unsupported,
                 &u.edge.to,
                 format!(
                     "reads `{}`, whose {} `{f}`, which that output does not support: support is lost at {edges}{why} \

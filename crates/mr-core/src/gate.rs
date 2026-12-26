@@ -73,7 +73,7 @@ use std::{
 
 use crate::{
     Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Library, Mode, Port, Read, Spacing, Stored,
-    compile::{EdgeShown, Invalid},
+    compile::{EdgeShown, Invalid, Why},
     far::{Run, StatedBy, There, Written, machine_of},
     structure::{EdgeSpec, End, GateSpec, Kept, BuiltStructure, NodeSpec, Through, Timing},
     model::{Out, Write},
@@ -166,7 +166,7 @@ enum Does {
 }
 
 impl Does {
-    fn of(gate: &GateSpec) -> Result<Does, String> {
+    fn of(gate: &GateSpec) -> Result<Does, (Why, String)> {
         gate.holds.map_or_else(|| Setting::of(gate).map(Does::Send), |h| Ok(Does::Hold(h)))
     }
 }
@@ -193,38 +193,38 @@ struct Setting {
 }
 
 impl Setting {
-    fn of(gate: &GateSpec) -> Result<Setting, String> {
+    fn of(gate: &GateSpec) -> Result<Setting, (Why, String)> {
         for (name, _) in &gate.knobs {
             if !KNOBS.iter().any(|k| k.name == name) {
                 let has: Vec<_> = KNOBS.iter().map(|k| k.name).collect();
-                return Err(format!("a gate has no knob `{name}` (it has {})", has.join(", ")));
+                return Err((Why::Unknown, format!("a gate has no knob `{name}` (it has {})", has.join(", "))));
             }
         }
         let knob = |n| gate.knob(n).expect("declared");
         let (latency, bandwidth, piece) = (knob("latency"), knob("bandwidth"), knob("piece"));
         let (loss, seed, resend) = (knob("loss"), knob("seed"), knob("resend"));
         if !(latency.is_finite() && latency >= 0.0) {
-            return Err(format!("a gate's `latency` is milliseconds from 0, not {latency}"));
+            return Err((Why::Value, format!("a gate's `latency` is milliseconds from 0, not {latency}")));
         }
         if !(bandwidth.is_finite() && bandwidth >= 0.0) {
-            return Err(format!(
+            return Err((Why::Value, format!(
                 "a gate's `bandwidth` is megabytes per second from 0 (0: unlimited), not {bandwidth}"
-            ));
+            )));
         }
         if !(piece >= 1.0 && piece <= u32::MAX as f64) {
-            return Err(format!("a gate's `piece` is a whole number of bytes from 1, not {piece}"));
+            return Err((Why::Value, format!("a gate's `piece` is a whole number of bytes from 1, not {piece}")));
         }
         if !(0.0..=1.0).contains(&loss) {
-            return Err(format!("a gate's `loss` is a share from 0 to 1, not {loss}"));
+            return Err((Why::Value, format!("a gate's `loss` is a share from 0 to 1, not {loss}")));
         }
         if !(seed >= 0.0 && seed <= (1u64 << 53) as f64) {
-            return Err(format!("a gate's `seed` is a whole number from 0, not {seed}"));
+            return Err((Why::Value, format!("a gate's `seed` is a whole number from 0, not {seed}")));
         }
         if resend != 0.0 && resend != 1.0 {
-            return Err(format!("a gate's `resend` is 0 or 1, not {resend}"));
+            return Err((Why::Value, format!("a gate's `resend` is 0 or 1, not {resend}")));
         }
         if resend == 1.0 && loss == 1.0 {
-            return Err("a gate resending with `loss=1` never delivers a value".into());
+            return Err((Why::Value, "a gate resending with `loss=1` never delivers a value".into()));
         }
         Ok(Setting {
             latency: Duration::from_secs_f64(latency / 1e3),
@@ -419,10 +419,6 @@ struct Gated {
     forced: Option<Result<(), String>>,
 }
 
-fn invalid(at: impl ToString, reason: impl ToString) -> Invalid {
-    Invalid::new(at, reason)
-}
-
 /// The run of id `run` among `runs`.
 fn run_of<'r>(runs: &'r mut [Run], run: &str) -> &'r mut Run {
     runs.iter_mut().find(|r| r.node() == run).expect("a run of each section of a far machine")
@@ -499,7 +495,7 @@ pub(crate) fn expand(
     let on = |run: &str| machine_at(there, run);
     let places: Vec<(&str, &str)> = there.iter().map(|t| (t.label(), t.machine())).collect();
     for n in structure.nodes.iter().filter(|n| far(&n.id).is_some() && lib.component(&n.component).is_none()) {
-        errors.push(invalid(&n.id, format!("no component `{}` in the library", n.component)));
+        errors.push(Invalid::new(Why::Unknown, &n.id, format!("no component `{}` in the library", n.component)));
     }
     let component = |end: &End| {
         let spec = structure.nodes.iter().find(|n| n.id == end.node)?;
@@ -557,7 +553,7 @@ pub(crate) fn expand(
         if let Some(m) = from_far.filter(|_| !crossing) {
             if run_of(&mut runs, m).takes(origins[of]) && !mixed.contains(&origins[of]) {
                 mixed.push(origins[of]);
-                errors.push(invalid(&shown, format!(
+                errors.push(Invalid::new(Why::NotBuilt, &shown, format!(
                     "a group of values made on machine `{}` and of others, read whole there: not built; read each of its members",
                     on(m)
                 )));
@@ -573,23 +569,23 @@ pub(crate) fn expand(
                 });
                 let there = format!("observed on machine `{}`, both its ends there", on(m));
                 let refused = match source {
-                    _ if taken => Some(format!("observed as `{name}`, a name another output has")),
-                    _ if matches!(e.timing, Timing::Late | Timing::Iterated) => Some(format!(
+                    _ if taken => Some((Why::Twice, format!("observed as `{name}`, a name another output has"))),
+                    _ if matches!(e.timing, Timing::Late | Timing::Iterated) => Some((Why::NotBuilt, format!(
                         "{there}, and late or iterated: not built; observe an edge with no such mark, or one read on \
                          this machine"
-                    )),
-                    _ if pieces => Some(format!("{there}, and read member by member: not built; observe a member's edge")),
+                    ))),
+                    _ if pieces => Some((Why::NotBuilt, format!("{there}, and read member by member: not built; observe a member's edge"))),
                     Some((port, written)) if port.stored.is_some() && written.how != Some(Out::Callable) => {
                         observed.push((name.clone(), run_of(&mut runs, m).leaves(&e.from, &port, written, None)));
                         None
                     }
-                    Some((port, _)) => Some(format!(
+                    Some((port, _)) => Some((Why::NotBuilt, format!(
                         "{there}, and it carries {}, which has no stored form to hand out: not built",
                         port.category_name()
-                    )),
-                    None => Some(format!("{there}, and its source is a group or not known: not built")),
+                    ))),
+                    None => Some((Why::NotBuilt, format!("{there}, and its source is a group or not known: not built"))),
                 };
-                errors.extend(refused.map(|why| invalid(structure.edge_said(e), why)));
+                errors.extend(refused.map(|(why, reason)| Invalid::new(why, structure.edge_said(e), reason)));
             }
             out.last.push(Err(format!("it is run on machine `{}`, both its ends there", on(m))));
             continue;
@@ -617,12 +613,12 @@ pub(crate) fn expand(
             let Some(c) = c else {
                 // One of an unknown component is said once, where it is made.
                 let none = !structure.nodes.iter().any(|n| n.id == end.node);
-                return Err(none.then(|| invalid(end, format!("no node `{}`", end.node))));
+                return Err(none.then(|| Invalid::new(Why::Unknown, end, format!("no node `{}`", end.node))));
             };
             let (ports, kind) = if outputs { (&c.outputs, "output") } else { (&c.inputs, "input") };
             ports.iter().position(|p| p.name == end.port).ok_or_else(|| {
                 let names: Vec<_> = ports.iter().map(|p| p.name).collect();
-                Some(invalid(end, format!("no {kind} `{}` (it has: {})", end.port, names.join(", "))))
+                Some(Invalid::new(Why::Unknown, end, format!("no {kind} `{}` (it has: {})", end.port, names.join(", "))))
             })
         };
         let at = (known(&ends.0, &e.from, true), known(&ends.1, &e.to, false));
@@ -641,7 +637,7 @@ pub(crate) fn expand(
         let into = tc.inputs.iter().find(|p| p.name == e.to.port);
         let written = Written::of(&fc, o);
         let how = written.how;
-        let settings: Result<Vec<Does>, String> = e.gates.iter().map(Does::of).collect();
+        let settings: Result<Vec<Does>, (Why, String)> = e.gates.iter().map(Does::of).collect();
         // Between two machines, said where it is refused.
         let machine = |m: Option<&str>| m.map_or(crate::Machine::This, |m| crate::Machine::Far(m.into()));
         let between = match crossing {
@@ -653,30 +649,31 @@ pub(crate) fn expand(
         let mut over = None;
         let refused = if let Some(p) = other {
             let why = crate::split::whole_or_piece(&port, p).unwrap_or_default();
-            Some(format!("mismatched types: {} carries {}, {} takes {}{why}", e.from, port.category_name(), e.to, p.category_name()))
+            Some((Why::TypeMismatch, format!("mismatched types: {} carries {}, {} takes {}{why}", e.from, port.category_name(), e.to, p.category_name())))
         } else if to_far.is_some() && e.timing.is_asynchronous() && into.is_some_and(|p| !p.asynchronous) {
-            Some(format!("mismatched types: {} does not take an asynchronous edge", e.to))
+            Some((Why::TypeMismatch, format!("mismatched types: {} does not take an asynchronous edge", e.to)))
         } else if e.timing.fuse() == Some(true) {
-            Some(format!("a gated edge is never fused: its gates stand on it in the compiled program{between}"))
+            Some((Why::Conflict, format!("a gated edge is never fused: its gates stand on it in the compiled program{between}")))
         } else if how != Some(Out::Callable) && port.stored.is_none() {
-            Some(format!(
+            Some((Why::TypeMismatch, format!(
                 "mismatched types: a gate on an edge carrying {}, which has no stored form to send: a gate sends what crosses as bytes, and a value is bytes only in its type's stored form{between}",
                 port.category_name()
-            ))
+            )))
         } else if crossing && how == Some(Out::Callable) {
-            let made = open_refused(e).map_or_else(|| crate::asynchronous::handed(structure, lib, inputs, &e.from), Err);
+            let handed = || crate::asynchronous::handed(structure, lib, inputs, &e.from).map_err(|r| (Why::TypeMismatch, r));
+            let made = open_refused(e).map_or_else(handed, |r| Err((Why::NotBuilt, r)));
             match made {
                 Ok(made) => {
                     over = Some(made);
                     None
                 }
-                Err(why) => Some(format!("{why}{between}")),
+                Err((why, reason)) => Some((why, format!("{reason}{between}"))),
             }
         } else {
             settings.as_ref().err().cloned()
         };
-        if let Some(reason) = refused {
-            errors.push(invalid(&shown, reason));
+        if let Some((why, reason)) = refused {
+            errors.push(Invalid::new(why, &shown, reason));
             out.structure.refused.push(e.to.clone());
             match crossing {
                 true => out.last.push(Err("it is refused".into())),
@@ -783,13 +780,13 @@ pub(crate) fn expand(
             match far(&end.node) {
                 // Of an unknown component, said already.
                 Some(_) if component(end).is_none() => {}
-                Some(_) => errors.push(invalid(end, format!("no output `{}`", end.port))),
+                Some(_) => errors.push(Invalid::new(Why::Unknown, end, format!("no output `{}`", end.port))),
                 None => out.structure.outputs.push((name.clone(), end.clone())),
             }
             continue;
         };
         if port.stored.is_none() || written.how == Some(Out::Callable) {
-            errors.push(invalid(end, format!("mismatched types: output `{name}` carries {}, which has no stored form", port.category_name())));
+            errors.push(Invalid::new(Why::TypeMismatch, end, format!("mismatched types: output `{name}` carries {}, which has no stored form", port.category_name())));
             continue;
         }
         let end = run_of(&mut runs, m).leaves(end, &port, written, None);

@@ -9,7 +9,7 @@ use mr_core::compile::said;
 use mr_core::{
     Builds, Component, DynNode, FnDecl, BuiltStructure, KnobDecl, Knobs,
     Library,
-    Options, Port, Program,
+    Options, Port, Program, Why,
 };
 use mr_parts::planted;
 use mr_testing::{built, placed};
@@ -182,8 +182,8 @@ fn two_values_reaching_one_node_are_refused() {
         t.read("b", b);
         s.output(t.out("out")).named("t");
     });
-    let e = said(&Program::compile_with(&g, &library(&Default::default()), Options::default()).err().expect("refused"));
-    assert!(e.contains("t: two values of the knob `precision` reach it, 8 and 12"), "{e}");
+    let e = Program::compile_with(&g, &library(&Default::default()), Options::default()).err().expect("refused");
+    assert!(e.iter().any(|e| *e == (Why::Conflict, "t") && ["`precision`", "8", "12"].iter().all(|n| e.reason.contains(n))), "{e:?}");
 }
 
 /// A recompiling knob reaching a node with a knob of its own of that name is refused at the
@@ -201,9 +201,9 @@ fn a_recompiling_knob_of_the_name_of_a_nodes_own_knob_is_refused() {
         });
         Program::compile_with(&g, &library(&Default::default()), Options::default())
     };
-    let e = said(&compile("owning_precision").err().expect("refused"));
-    let wanted = "o: the knob `precision` needing recompilation reaches it by its input(s) `view`";
-    assert!(e.contains(wanted) && e.contains("`owning_precision` has a knob `precision` of its own"), "{e}");
+    let e = compile("owning_precision").err().expect("refused");
+    let named = |e: &mr_core::Invalid| ["`precision`", "`view`", "`owning_precision`"].iter().all(|n| e.reason.contains(n));
+    assert!(e.iter().any(|e| *e == (Why::Conflict, "o") && named(e)), "{e:?}");
     if let Err(e) = compile("owning_other") {
         assert!(unopened(&e), "{}", said(&e));
     }

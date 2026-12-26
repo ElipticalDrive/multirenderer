@@ -3,50 +3,107 @@
 use crate::far::Lost;
 use super::{Call, Program};
 
+/// The kinds of refusal, each what a reader would mend differently; stated once, where the refusal
+/// is made. No kind is of one part: what a part itself refuses or states wrongly is
+/// [`Why::Part`], whichever it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Why {
+    /// What is carried is not of the type its reader takes, or not in the form the way it is
+    /// carried or read needs (stored or open, whole or in pieces, an empty value).
+    TypeMismatch,
+    /// An input that needs a value is given none.
+    MissingInput,
+    /// It names what is not there: a node, a port, a component, a type, a knob, a unit, a device.
+    Unknown,
+    /// Given again what stands once: a name, an input's edge, a device.
+    Twice,
+    /// A cycle with nothing to break it.
+    Cycle,
+    /// Late edges whose open functions call each other in a cycle: each call around it asks for a
+    /// value further back, without end.
+    SelfReference,
+    /// A generator stands as a node: it belongs outside the structure, feeding an input node.
+    Generator,
+    /// A knob, a field or a setting is given a value it does not take.
+    Value,
+    /// Two statements that cannot both hold, or a mark or a statement standing where it can do
+    /// nothing.
+    Conflict,
+    /// The units, their machines or where a node is put on them are stated wrongly.
+    Placement,
+    /// A part of the library states itself wrongly or incompletely, whatever reads it.
+    Part,
+    /// A feature is requested where it is not supported.
+    Unsupported,
+    /// The way the structure places or wires a node does not fit what the node's component offers:
+    /// no code for the API it is placed in, a value with no stored form to cross or be written
+    /// there, a state its component has no code to rebuild where it is asked, a split it cannot
+    /// run as.
+    Unfit,
+    /// The part rule: a provider does not give the parts its readers read or carry.
+    PartsNotGiven,
+    /// It only cannot be reached here: the device cannot be opened on this machine, or lacks a
+    /// capability the code declares (such as hardware ray queries).
+    Unreachable,
+    /// The structure is right and the system has not built what it asks for yet.
+    NotBuilt,
+    /// Code does not build.
+    Build,
+    /// Making it ready failed, by no fault of the structure: a crash of the compiler, a machine
+    /// not reached, a running program that cannot be taken over.
+    Failed,
+}
+
+impl Why {
+    /// Every kind, in the order of their declaration.
+    const ALL: [Why; 18] = [
+        Why::TypeMismatch, Why::MissingInput, Why::Unknown, Why::Twice, Why::Cycle, Why::SelfReference,
+        Why::Generator, Why::Value, Why::Conflict, Why::Placement, Why::Part, Why::Unsupported, Why::Unfit,
+        Why::PartsNotGiven, Why::Unreachable, Why::NotBuilt, Why::Build, Why::Failed,
+    ];
+
+    /// Whether it says only that this way of placing or wiring does not fit what a component
+    /// offers: neither a fault of the code nor of this device, and another way may fit.
+    pub fn unfit(self) -> bool {
+        matches!(self, Why::Unfit | Why::PartsNotGiven | Why::Unsupported)
+    }
+}
+
+impl crate::wire::Wire for Why {
+    fn put(&self, m: crate::wire::Out) -> crate::wire::Out {
+        m.u32(*self as u32)
+    }
+
+    fn take(m: &mut crate::wire::In) -> std::io::Result<Why> {
+        let k = m.u32()? as usize;
+        Why::ALL.get(k).copied().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "a refusal's kind"))
+    }
+}
+
 crate::wire::wired! {
     /// Why a structure cannot run, attached to the node or edge at fault.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Invalid {
+        /// Its kind.
+        pub why: Why,
         /// The node, edge, unit or device at fault, as the structure names it.
         pub at: String,
         /// What is wrong there.
         pub reason: String,
-        /// Whether it only cannot be reached here: the device cannot be opened on this machine, or
-        /// lacks a capability the code declares (such as hardware ray queries). Any other refusal
-        /// says the structure or a node's code is wrong.
-        pub unreachable: bool,
-        /// Whether the way the structure places or wires a node does not fit what the node's
-        /// component offers: no code for the API it is placed in, a value with no stored form to
-        /// cross or be written there, a state its component has no code to rebuild where it is
-        /// asked, a split it cannot run as. Neither a fault of the code nor of this device: another
-        /// way may fit.
-        pub unfit: bool,
-        /// Whether it is the part rule refusing a provider that does not give the parts its readers
-        /// read or carry (always also [`Invalid::unfit`]).
-        pub parts_not_given: bool,
     }
 }
 
 impl Invalid {
-    /// A refusal saying the structure or a node's code is wrong.
-    pub fn new(at: impl ToString, reason: impl ToString) -> Invalid {
-        Invalid { at: at.to_string(), reason: reason.to_string(), unreachable: false, unfit: false, parts_not_given: false }
+    /// A refusal of kind `why` of what is at `at`, for `reason`.
+    pub fn new(why: Why, at: impl ToString, reason: impl ToString) -> Invalid {
+        Invalid { why, at: at.to_string(), reason: reason.to_string() }
     }
+}
 
-    /// A refusal saying only that what is at `at` cannot be reached here ([`Invalid::unreachable`]).
-    pub fn unreachable(at: impl ToString, reason: impl ToString) -> Invalid {
-        Invalid { unreachable: true, ..Invalid::new(at, reason) }
-    }
-
-    /// A refusal saying only that the way at `at` does not fit ([`Invalid::unfit`]).
-    pub(crate) fn unfit(at: impl ToString, reason: impl ToString) -> Invalid {
-        Invalid { unfit: true, ..Invalid::new(at, reason) }
-    }
-
-    /// A refusal of the part rule: a provider does not give the parts a reader reads or carries
-    /// ([`Invalid::parts_not_given`]); also unfit.
-    pub(crate) fn parts_not_given(at: impl ToString, reason: impl ToString) -> Invalid {
-        Invalid { parts_not_given: true, ..Invalid::unfit(at, reason) }
+/// A refusal is the one of kind `.0` at `.1`, whatever words it says: how a test asks for one.
+impl PartialEq<(Why, &str)> for Invalid {
+    fn eq(&self, (why, at): &(Why, &str)) -> bool {
+        self.why == *why && self.at == *at
     }
 }
 
@@ -96,15 +153,15 @@ pub fn not_opened(device: &str, api: &str, err: impl std::fmt::Display, nodes: &
     let run = if nodes.len() == 1 { "runs" } else { "run" };
     let why = format!("cannot be opened for `{api}`: {err}; `{}` {run} on it", nodes.join("`, `"));
     match std::env::var(REQUIRE_GPU).is_ok_and(|v| v == "1") {
-        true => Invalid::new(device, format!("{why} ({REQUIRE_GPU}=1: every device is to be opened)")),
-        false => Invalid::unreachable(device, why),
+        true => Invalid::new(Why::Failed, device, format!("{why} ({REQUIRE_GPU}=1: every device is to be opened)")),
+        false => Invalid::new(Why::Unreachable, device, why),
     }
 }
 
 /// Whether a structure refused with `errors` was refused only for what cannot be reached here: at
-/// least one error, and every one [`Invalid::unreachable`].
+/// least one error, and every one [`Why::Unreachable`].
 pub fn unreachable(errors: &[Invalid]) -> bool {
-    !errors.is_empty() && errors.iter().all(|e| e.unreachable)
+    !errors.is_empty() && errors.iter().all(|e| e.why == Why::Unreachable)
 }
 
 /// The reasons `errors` as one text: each as `place: reason`, joined by "; ".
@@ -183,11 +240,6 @@ pub(crate) fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
         .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
         .or_else(|| panic.downcast_ref::<Unfinished>().map(|u| u.0.clone()))
         .unwrap_or_default()
-}
-
-/// An [`Invalid`] of its two texts.
-pub(super) fn invalid(at: impl ToString, reason: impl ToString) -> Invalid {
-    Invalid::new(at, reason)
 }
 
 impl Program {

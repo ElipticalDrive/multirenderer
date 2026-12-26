@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use crate::{Component, Domain, Knobs, asynchronous::{self, Called, Gift, HandedClosure, Tap}, backend::Plan};
 use super::{
     Call,
-    failure::{Invalid, invalid},
+    failure::{Invalid, Why},
     nodes::{Given, Making, Object, default_knobs, open_functions},
     system::{carried_node, empty_for},
 };
@@ -122,7 +122,7 @@ pub(super) fn sized_after(plan: &Plan, given: Given, hands_on: &HashSet<usize>) 
                         continue;
                     }
                     let name = node.decl.inputs[i].name;
-                    let why = invalid(format!("{}.{name}", node.id), format!(
+                    let why = Invalid::new(Why::NotBuilt, format!("{}.{name}", node.id), format!(
                         "over a late edge it reads `{}`, a grid of the size stated by {size} on machine `{}`, which in \
                          the same run waits for what is made of it: not built; make the size on another machine",
                         plan.nodes[n].decl.outputs[port].name,
@@ -220,7 +220,7 @@ fn called_again(m: &Making, called: &[Called], errors: &mut Vec<Invalid>) -> Vec
     let mut again = vec![];
     for c in called {
         let Some(decl) = m.lib.component(&c.component).map(|d| crate::parts::declared(d, &c.held)) else {
-            errors.push(invalid(&c.id, format!("no component `{}` in the library", c.component)));
+            errors.push(Invalid::new(Why::Unknown, &c.id, format!("no component `{}` in the library", c.component)));
             continue;
         };
         let (decl, all, left_out) = crate::features::strip(decl, &c.without);

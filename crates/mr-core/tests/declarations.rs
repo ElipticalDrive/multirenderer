@@ -356,7 +356,7 @@ fn two_shapes_of_one_name_are_refused_naming_both() {
         let g = mr_core::structure::Structure::default();
         g.node("a").named("x");
         g.node("b").named("y");
-        let at = |e: &mr_core::Invalid| e.reason.contains("two shapes").then(|| (e.at.clone(), e.reason.clone()));
+        let at = |e: &mr_core::Invalid| (e.why == mr_core::Why::Part).then(|| (e.at.clone(), e.reason.clone()));
         let compiled = mr_core::Program::refused(&g.built().unwrap(), &lib, Default::default());
         let (listed, compiled) = (shapes(&lib), compiled.iter().filter_map(at).collect::<Vec<_>>());
         if !refused {

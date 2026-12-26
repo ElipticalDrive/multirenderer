@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use mr_core::structure::{Edge, Gate, Structure};
-use mr_core::{Access, BuiltStructure, Component, Departs, Domain, DynNode, Empty, FnDecl, Io, KnobDecl, Library, Loss, Options, Out, Port, Program, Read, Stored, Write};
+use mr_core::{Access, BuiltStructure, Component, Departs, Domain, DynNode, Empty, FnDecl, Io, KnobDecl, Library, Loss, Options, Out, Port, Program, Read, Stored, Write, Why};
 use mr_parts::planted::{BRIGHT, bare};
 
 const SIZE: [u32; 2] = [64, 40];
@@ -158,7 +158,10 @@ fn refused_at(loss: Loss, asked: Option<(u32, u32)>, coarse: f64) -> Option<Stri
         b.read("view", view);
         s.output(b.out("colour")).named("o");
     });
-    Program::compile_with(&g, &lib, Options::default()).err().map(|e| mr_core::compile::said(&e))
+    Program::compile_with(&g, &lib, Options::default()).err().map(|e| {
+        assert!(e.iter().all(|e| *e == (Why::Value, "b")), "{e:?}");
+        mr_core::compile::said(&e)
+    })
 }
 
 /// Just below 2^headroom an f32 holds 24 - headroom bits after the point: a precision of more is
@@ -170,7 +173,7 @@ fn a_precision_the_colour_cannot_hold_is_refused() {
         for loss in [Loss::None, Loss::Design] {
             let said = refused(loss, Some((headroom, most + 1))).expect("held by no f32");
             let asked = [format!("`headroom` {headroom}"), format!("`precision` {}", most + 1)];
-            assert!(said.contains("b: ") && asked.iter().all(|a| said.contains(a)), "{said}");
+            assert!(asked.iter().all(|a| said.contains(a)), "{said}");
         }
     }
 }
@@ -185,7 +188,7 @@ fn a_writer_losing_more_than_the_precision_asked_is_refused() {
         assert_eq!(refused(on_cpu(most), asked), None, "{asked:?}");
         let said = refused(on_cpu(most + 1), asked).unwrap_or_else(|| panic!("{asked:?}: a loss of {} compiled", most + 1));
         let numbers = [format!("{} rounding steps on `cpu`", most + 1), format!("at most {most}")];
-        assert!(said.contains("b: ") && numbers.iter().all(|n| said.contains(n)), "{said}");
+        assert!(numbers.iter().all(|n| said.contains(n)), "{said}");
     }
     let elsewhere = Loss::Rounding(&[("elsewhere", 1025)]);
     assert!(refused(elsewhere, Some((4, 8))).is_some(), "a loss stated for another device alone");

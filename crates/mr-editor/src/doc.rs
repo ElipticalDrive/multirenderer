@@ -121,13 +121,13 @@ fn built(at: &Path, settings: &Settings, build: bool) -> Result<Option<Built>, S
             let worker = mr_parts::host::start_with(&host, &mr_core::Options::default(), settings);
             match worker.structure().wait().map_err(|f| f.to_string()).and_then(|r| r) {
                 Ok(reported) => (source.host, source.reported, source.started) = (Some(host), reported, Some(worker)),
-                Err(why) => source.reasons = vec![mr_core::Invalid::new(file.display().to_string(), &why)],
+                Err(why) => source.reasons = vec![mr_core::Invalid::new(mr_core::Why::Build, file.display().to_string(), &why)],
             }
         }
         Err(diagnostics) => source.reasons = crate::session::diagnosed(&diagnostics),
     }
     if source.host.is_none() && source.reasons.is_empty() {
-        source.reasons = vec![mr_core::Invalid::new(file.display().to_string(), "its build failed")];
+        source.reasons = vec![mr_core::Invalid::new(mr_core::Why::Build, file.display().to_string(), "its build failed")];
     }
     Ok(Some(Built { text, graph: source.reported.structure.clone(), source: Some(source) }))
 }

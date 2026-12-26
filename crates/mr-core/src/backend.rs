@@ -249,7 +249,7 @@ pub trait Backend: Send + Sync {
     }
     /// Whether it runs function `f` of node `n` as placed: a refusal is a feature its unit
     /// does not offer (or not yet), said in the reason; always a way that does not fit
-    /// ([`crate::Invalid::unfit`]), never a fault, since another placement may fit.
+    /// ([`crate::Why::Unfit`]), never a fault, since another placement may fit.
     fn offers(&self, plan: &Plan, n: usize, f: usize) -> Result<(), String> {
         let _ = (plan, n, f);
         Ok(())

@@ -51,7 +51,7 @@ use std::{
 };
 
 use mr_core::of_system::OF_SYSTEM;
-use mr_core::{Failure, BuiltStructure, Invalid, Isolated, Knob, Library, Options, Program, Renderer, Shot, Status, SwapCheck, Worker, compile::{Format, Output, said}, features::Supported, requested::Judgement, worker::Reported, structure::{EdgeSpec, End, InputSpec, NodeSpec, Said as Setting, Settings}};
+use mr_core::{Failure, BuiltStructure, Invalid, Isolated, Knob, Library, Options, Program, Renderer, Shot, Status, SwapCheck, Why, Worker, compile::{Format, Output, said}, features::Supported, requested::Judgement, worker::Reported, structure::{EdgeSpec, End, InputSpec, NodeSpec, Said as Setting, Settings}};
 use mr_parts::{
     chain::{Effect, appended},
     flown::Pose,
@@ -1142,7 +1142,7 @@ impl Drop for Watch {
 /// Each diagnostic of a build as a reason, at its place.
 pub(crate) fn diagnosed(all: &[Diagnostic]) -> Vec<Invalid> {
     let at = |d: &Diagnostic| d.file.as_ref().map_or("cargo".into(), |f| format!("{}:{}:{}", f.display(), d.line, d.column));
-    all.iter().filter(|d| d.error).map(|d| Invalid::new(at(d), &d.message)).collect()
+    all.iter().filter(|d| d.error).map(|d| Invalid::new(Why::Build, at(d), &d.message)).collect()
 }
 
 /// `g` without what is set as it runs: the knobs of its nodes, its input nodes' fields, and which
@@ -1540,7 +1540,7 @@ impl Session {
             Ok((Err(diagnostics), _)) => {
                 self.reasons = diagnosed(&diagnostics);
                 if self.reasons.is_empty() {
-                    self.reasons = vec![Invalid::new(h.file.display().to_string(), "its build failed")];
+                    self.reasons = vec![Invalid::new(Why::Build, h.file.display().to_string(), "its build failed")];
                 }
                 say.extend(self.reasons.iter().map(|r| Said::new(Kind::Reason, r.at.clone(), format!("does not build: {r}"))));
             }
@@ -1553,7 +1553,7 @@ impl Session {
         let reported = match answer {
             Ok(Ok(reported)) => reported,
             Ok(Err(why)) | Err(Failure { reason: why, .. }) => {
-                self.reasons = vec![Invalid::new(host.source.display().to_string(), &why)];
+                self.reasons = vec![Invalid::new(Why::Build, host.source.display().to_string(), &why)];
                 say.push(Said::new(Kind::Reason, "", format!("does not build: {}", self.reasons[0])));
                 self.leaving.leave(worker);
                 return;
@@ -1657,7 +1657,7 @@ impl Session {
             Some(Err(why)) => {
                 let own = |s: &&Setting| s.key.is_none() && !before.0.contains(s);
                 let at: Vec<&str> = self.built.0.iter().filter(|s| own(s)).map(|s| s.name.as_str()).collect();
-                let why = Invalid::new(at.join(", "), why);
+                let why = Invalid::new(Why::Build, at.join(", "), why);
                 say.push(Said::new(Kind::Reason, why.at.clone(), format!("does not build: {why}")));
                 self.reasons.push(why.clone());
                 self.unbuilt = Some(why);
@@ -1929,7 +1929,7 @@ impl Session {
                 // Not compiled (or crashed while compiling): the old program stays.
                 Some(f) if run.unmade() => {
                     let invalid = run.status.as_ref().map_or(vec![], |s| s.invalid.clone());
-                    self.reasons = if invalid.is_empty() { vec![Invalid::new(&f.at, &f.reason)] } else { invalid };
+                    self.reasons = if invalid.is_empty() { vec![Invalid::new(Why::Failed, &f.at, &f.reason)] } else { invalid };
                     say.extend(self.reasons.iter().map(|r| Said::new(Kind::Reason, r.at.clone(), format!("does not compile: {r}"))));
                     self.leaving.leave(run);
                     if let Some(run) = &self.current {
@@ -1990,7 +1990,7 @@ impl Session {
             if again {
                 for (node, why) in &refused {
                     self.reasons.retain(|r| (&r.at, &r.reason) != (node, why));
-                    self.reasons.push(Invalid::new(node.clone(), why));
+                    self.reasons.push(Invalid::new(Why::Value, node.clone(), why));
                 }
             }
             say.extend(refused.into_iter().map(|(node, why)| Said::new(Kind::Refused, node, why)));

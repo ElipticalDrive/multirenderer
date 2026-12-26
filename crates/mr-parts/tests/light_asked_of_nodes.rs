@@ -7,7 +7,7 @@
 //! their own too: a technique for one of the three goes with those standing for the others, unchanged.
 use mr_core::check::{Sampling, TRUTH, check};
 use mr_core::structure::BuiltStructure;
-use mr_core::{Builds, Component, Library, Options};
+use mr_core::{Builds, Component, Library, Options, Why};
 use mr_testing::{built, edge_mut, end, frame_stored, link, on_gpu, unopened};
 
 const SCREEN: [u32; 2] = [64, 40];
@@ -199,8 +199,8 @@ fn a_technique_without_the_colours_is_refused_where_they_are_requested() {
     let [grey, both] = ["grey_rays", "light_rays"].map(|c| said(&asking(c, &[("transparency", 1)]), &lib, true).expect("runs on the CPU"));
     assert_eq!((grey.words, grey.share), (both.words, both.share));
     let e = mr_testing::compile_feeding(&asking("grey_rays", &[COLOURED]), &lib, Options::default()).err().expect("refused");
-    let e: Vec<String> = e.iter().map(ToString::to_string).collect();
-    assert!(e.len() == 1 && e[0].starts_with("read.share: ") && e[0].contains("colour") && e[0].contains("`share` does not give"), "{e:?}");
+    assert_eq!(e, [(Why::PartsNotGiven, "read.share")]);
+    assert!(e[0].reason.contains("colour") && e[0].reason.contains("`share`"), "{e:?}");
 }
 
 /// One technique planted for the shares of lights, for how open the sky is or for the light arriving
@@ -336,12 +336,12 @@ fn a_medium_told_no_shares_is_refused() {
         g.edges.retain(|e| e.to != end(without));
         mr_testing::compile_feeding(&g, &lib, Options { fuse: false, ..Options::default() })
     };
-    let refused = |media, without, why: &str| {
-        let e: Vec<String> = made(media, without).err().expect("refused").iter().map(ToString::to_string).collect();
-        assert!(e.iter().any(|e| e.contains(why)), "{e:?}");
+    let refused = |media, without, why: Why, at: &str, named: &str| {
+        let e = made(media, without).err().expect("refused");
+        assert!(e.iter().any(|e| *e == (why, at) && e.reason.contains(named)), "{e:?}");
     };
-    refused(1, "shafts.share", "share");
-    refused(1, "seen.stretch", "media");
+    refused(1, "shafts.share", Why::MissingInput, "shafts", "`share`");
+    refused(1, "seen.stretch", Why::Unsupported, "image, view", "`media`");
     assert!(made(0, "seen.stretch").is_ok(), "{:?}", made(0, "seen.stretch").err());
 }
 
@@ -415,6 +415,6 @@ fn media_between_surfaces_are_asked_of_the_same_node() {
     let clear = picture(1, 0, techniques);
     assert!(clear != whole && clear != between, "the media show either way");
     assert_eq!(clear, picture(0, 0, techniques), "without media nothing lies between");
-    let e: Vec<String> = made(1, 1, techniques, false).err().expect("refused").iter().map(ToString::to_string).collect();
-    assert!(e.iter().any(|e| e.contains("media_between_surfaces")), "{e:?}");
+    let e = made(1, 1, techniques, false).err().expect("refused");
+    assert!(e.iter().any(|e| e.why == Why::Unsupported && e.reason.contains("`media_between_surfaces`")), "{e:?}");
 }

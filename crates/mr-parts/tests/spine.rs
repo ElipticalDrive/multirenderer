@@ -9,7 +9,7 @@ use mr_testing::drawn::{Rng, seed};
 use mr_testing::{unfed, edge_between, frame, structure, rays, shown, twice, unopened, walk};
 
 use mr_parts::image::Image;
-use mr_core::{Builds, BuiltStructure, Library, MakeComponent, Options, Program, UnitSpec};
+use mr_core::{Builds, BuiltStructure, Library, MakeComponent, Options, Program, UnitSpec, Why, Invalid};
 
 const SCREEN: [u32; 2] = [160, 100];
 
@@ -106,7 +106,7 @@ fn assert_matches(g: &BuiltStructure, what: &str) {
 fn assert_matches_in(lib: &Library, g: &BuiltStructure, what: &str) {
     let mut held = plain(g);
     if let Err(errs) = Program::compile_with(&held, lib, no_fusion()) {
-        assert!(errs.iter().all(|e| lacking(&e.reason)), "{what}, on the host: {errs:?}");
+        assert!(errs.iter().all(lacking), "{what}, on the host: {errs:?}");
         held = g.clone();
     }
     for (v, (view, held)) in views(g).iter().zip(views(&held)).enumerate() {
@@ -208,7 +208,7 @@ fn alternatives_are_of_the_slot_s_subtype() {
 /// to itself ([`assert_matches_in`]), at once on all cores; an invalid one may only be refused for
 /// reasons
 /// `allowed` admits, or for a device not reached here. Whether each was valid.
-fn valid_matching(lib: &Library, tried: &[(String, BuiltStructure)], allowed: fn(&str) -> bool) -> Vec<bool> {
+fn valid_matching(lib: &Library, tried: &[(String, BuiltStructure)], allowed: fn(&Invalid) -> bool) -> Vec<bool> {
     mr_core::check::each_at_once(tried, |(what, g)| match Program::compile(g, lib).map(mr_testing::fed) {
         Ok(_) => {
             assert_matches_in(lib, g, what);
@@ -217,7 +217,7 @@ fn valid_matching(lib: &Library, tried: &[(String, BuiltStructure)], allowed: fn
         Err(errs) => {
             if !unopened(&errs) {
                 for e in errs {
-                    assert!(allowed(&e.reason), "{what}: {e}");
+                    assert!(allowed(&e), "{what}: {e}");
                 }
             }
             false
@@ -226,10 +226,8 @@ fn valid_matching(lib: &Library, tried: &[(String, BuiltStructure)], allowed: fn
 }
 
 /// Refused for want of code for a back end, a stored form to cross, or code to rebuild state.
-fn lacking(reason: &str) -> bool {
-    (reason.contains("and has no `") && reason.ends_with("` code"))
-        || reason.contains("has no stored form to cross")
-        || reason.contains("no code to rebuild that state here")
+fn lacking(e: &Invalid) -> bool {
+    e.why == Why::Unfit
 }
 
 /// Each node of `g`, its component and where it is: unit, devices and API.
@@ -336,7 +334,7 @@ fn nodes_split_across_devices_give_what_the_host_does() {
         let (at, g) = split(&base, &on, &rest);
         tried.push((format!("draw {k} of seed {s}: {at:?}"), g));
     }
-    let valid_each = valid_matching(&lib, &tried, |r| r.starts_with("is split across devices, and") || unstored(r) || lacking(r));
+    let valid_each = valid_matching(&lib, &tried, lacking);
     let valid = valid_each.iter().filter(|v| **v).count();
     eprintln!("{} split placements tried, {valid} valid and matching", tried.len());
     assert!(valid >= 4, "{valid} of {} split placements valid", tried.len());
@@ -376,11 +374,6 @@ fn two_engines() -> Option<(BuiltStructure, Library, &'static str, &'static str)
     Some((spine, lib, from, again))
 }
 
-/// Refused for want of code for a back end or a stored form.
-fn unstored(reason: &str) -> bool {
-    (reason.contains("and has no `") && reason.ends_with("` code")) || reason.contains("has no stored form")
-}
-
 /// [`DRAWN`] placements of the spine over two engines of one device ([`two_engines`]) drawn from
 /// [`seed`]: the storage of its own subtype, each node having code for the API in either engine.
 /// Each valid one gives what it gives on the host; an invalid one may only lack code or a stored
@@ -403,7 +396,7 @@ fn drawn_placements_over_two_engines_give_what_the_host_does() {
         let g = in_engines(&base, &held, |_| if rng.heads() { again } else { from });
         tried.push((format!("draw {k} of seed {s}: {}", placed(&g)), g));
     }
-    let valid_each = valid_matching(&lib, &tried, unstored);
+    let valid_each = valid_matching(&lib, &tried, lacking);
     let valid = valid_each.iter().filter(|v| **v).count();
     eprintln!("{} placements over two engines drawn from seed {s}, {valid} valid and matching", tried.len());
 }
@@ -451,13 +444,8 @@ fn a_node_chooses_its_api_and_is_refused_only_for_want_of_a_device() {
         match Program::compile(&g, &lib).map(mr_testing::fed) {
             Ok(_) => assert_matches(&g, &format!("walk in {api}")),
             Err(e) => {
-                assert_eq!(e.len(), 1, "{e:?}");
-                assert_eq!(e[0].at, walk);
-                assert!(
-                    e[0].reason
-                        .starts_with(&format!("no device of its unit supports API `{api}`")),
-                    "{e:?}"
-                );
+                assert_eq!(e, [(Why::Placement, walk.as_str())]);
+                assert!(e[0].reason.contains(&format!("`{api}`")), "{e:?}");
             }
         }
     }
@@ -708,10 +696,7 @@ fn the_structure_marks_fusion_per_edge() {
     let refused = Program::compile(&marked("plain", &s.camera_in, false), &lib).map(mr_testing::fed)
         .err()
         .unwrap();
-    assert!(
-        refused.iter().any(|e| e.reason.contains("open function")),
-        "{refused:?}"
-    );
+    assert!(refused.iter().any(|e| e.why == Why::Conflict && e.at.ends_with(&format!(" -> {}", s.camera_in))), "{refused:?}");
     // On the CPU an open function is compiled into its caller where the build can hold both;
     // with fusion off it is called through its value.
     let p = Program::compile(&structure("plain"), &lib).map(mr_testing::fed).unwrap();
@@ -763,7 +748,7 @@ fn the_structure_marks_fusion_per_edge() {
     assert!(
         refused
             .iter()
-            .any(|e| e.reason.contains("marked `fuse`") && e.reason.contains("same one back end")),
+            .any(|e| e.why == Why::Conflict && e.at.ends_with(&format!(" -> {}", s.hits_in)) && e.reason.contains("same one back end")),
         "{refused:?}"
     );
 }

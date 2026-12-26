@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use mr_core::structure::Settings;
-use mr_core::{BuiltStructure, Category, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, Library, Mode, Options, Out, Port, Program, Stored, Structure, Way, Write};
+use mr_core::{BuiltStructure, Category, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, Library, Mode, Options, Out, Port, Program, Stored, Structure, Way, Write, Why};
 
 /// Numbers, a type of this test's own: whole ones, its elements.
 type Numbers = Arc<Vec<u32>>;
@@ -201,9 +201,9 @@ fn a_generic_node_writes_and_reads_any_type_by_the_way_its_knob_names() {
 #[test]
 fn a_generic_node_with_no_type_or_way_is_refused_by_name() {
     let lib = library(both);
-    let refused = |s: &Structure, says: &str| {
-        let all: Vec<String> = Program::refused(&s.built().unwrap(), &lib, Options::default()).iter().map(|e| e.to_string()).collect();
-        assert!(all.iter().any(|e| e.contains(says)), "{says}: {all:?}");
+    let refused = |s: &Structure, why: Why, at: &str, named: &str| {
+        let all = Program::refused(&s.built().unwrap(), &lib, Options::default());
+        assert!(all.iter().any(|e| *e == (why, at) && e.reason.contains(named)), "{why:?} at {at}: {all:?}");
     };
     let s = Structure::default();
     let source = s.node("planted_numbers").named("source");
@@ -219,10 +219,10 @@ fn a_generic_node_with_no_type_or_way_is_refused_by_name() {
     let given = s.node("write").named("volume_written");
     given.read("value", s.node("dense_grid").named("grid").out("volume"));
     s.output(written.out("stream"));
-    refused(&s, "nothing is bound to its input `value`");
-    refused(&s, "names no type to read back");
-    refused(&s, "no stored type `no such type`");
-    refused(&s, "is to read `planted numbers` back, and it is no `read`");
-    refused(&s, "`world` states no way into a raw stream and back: its members");
-    refused(&s, "it has no stored form");
+    refused(&s, Why::MissingInput, "unbound", "`value`");
+    refused(&s, Why::Unknown, "untold", "`of`");
+    refused(&s, Why::Unknown, "unknown", "`no such type`");
+    refused(&s, Why::Conflict, "written", "`planted numbers`");
+    refused(&s, Why::Part, "world_written", "`world`");
+    refused(&s, Why::Part, "volume_written", "");
 }

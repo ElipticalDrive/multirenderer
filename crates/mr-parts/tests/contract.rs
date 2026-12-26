@@ -767,7 +767,7 @@ const STRUCTURE: Kind = Kind {
     all: |seen| seen.structures.iter().map(|(n, g)| Thing::new(n, g.clone())).collect(),
     promises: &[
         says("what no structure is is refused, saying why", Program, Test("programs::what_no_structure_is_is_refused")),
-        says("a refusal says by a flag whether it is of what this machine lacks, never by its words", Core, Test("swaps::a_refusal_is_unreachable_or_unfit_by_its_flag_not_its_words")),
+        says("a refusal says by its kind whether it is of what this machine lacks, never by its words", Core, Test("swaps::a_refusal_is_unreachable_or_unfit_by_its_kind_not_its_words")),
         says("each output of it supports what its view asks", Program, Test("features::every_shipped_structure_supports_per_output_what_its_views_request")),
     ],
 };

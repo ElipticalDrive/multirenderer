@@ -451,6 +451,7 @@ pub fn underived(structure: &BuiltStructure, lib: &Library) -> Vec<crate::Invali
         let opened = cuts.iter().flat_map(|cut| &cut.opened);
         for (o, c) in opened.flat_map(|o| o.components.iter().map(move |c| (o, c))).filter(|(_, c)| unknown(c)) {
             refused.push(crate::Invalid::new(
+                crate::Why::Placement,
                 &o.name,
                 format!(
                     "its open functions are made again on machine `{machine}` of `{c}`, whose code the build did not \
@@ -461,6 +462,7 @@ pub fn underived(structure: &BuiltStructure, lib: &Library) -> Vec<crate::Invali
         }
         for n in cuts.iter().flat_map(|cut| &cut.nodes).filter(|n| unknown(&n.component)) {
             refused.push(crate::Invalid::new(
+                crate::Why::Placement,
                 &n.id,
                 format!(
                     "on machine `{machine}` it runs `{}`, whose code the build did not derive (a component made in \

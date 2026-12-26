@@ -25,7 +25,7 @@ use std::sync::{Arc, OnceLock};
 
 use mr_core::{
     Access, ApiType, Builds, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure, InputElement, Io, Kind,
-    Library, Options, Out, Port, Program, Read, Stored, UnitSpec, Value, Write,
+    Library, Options, Out, Port, Program, Read, Stored, UnitSpec, Value, Write, Why, Invalid,
 };
 use mr_parts::planted;
 use mr_core::structure::{Edge, Gate, Input, Node, Structure, Timing};
@@ -575,8 +575,13 @@ fn glimmering(s: &Structure, shine: i32, gleam: i32, gpu: bool) -> Node<'_> {
     e
 }
 
-fn refused(g: &BuiltStructure, lib: &Library) -> String {
-    compiled(g, lib).err().expect("refused")
+fn refused(g: &BuiltStructure, lib: &Library) -> Vec<Invalid> {
+    Program::compile_with(g, lib, Options { builds: Builds::Wait, ..Options::default() }).err().expect("refused")
+}
+
+/// Whether `e` holds a refusal of kind `why` at `at`, naming each of `named`.
+fn holds(e: &[Invalid], why: Why, at: &str, named: &[&str]) -> bool {
+    e.iter().any(|e| *e == (why, at) && named.iter().all(|n| e.reason.contains(n)))
 }
 
 /// Each output's first word, by name.
@@ -633,7 +638,7 @@ fn two_by(shine: i32, blocking: &str) -> BuiltStructure {
 fn two_outputs_of_one_structure_support_different_sets() {
     let lib = planted_library(&Arc::default());
     let e = refused(&two(1), &lib);
-    assert!(e.contains("b, v: its view `v` requests `shine`, which this output does not support: support is lost at `s.out -> b.x`"), "{e}");
+    assert!(holds(&e, Why::Unsupported, "b, v", &["`shine`", "`s.out -> b.x`"]), "{e:?}");
     let mut p = compiled(&two_by(1, "blind"), &lib).unwrap();
     let f = p.features().to_vec();
     assert_eq!((f[0].output.as_str(), f[0].supported.clone(), f[0].left_out.clone()), ("a", vec!["shine"], vec![]));
@@ -754,11 +759,10 @@ fn an_input_asks_its_writer_for_a_feature_its_node_supports_in_another_kind() {
         })
     };
     let options = Options { builds: Builds::Wait, ..Options::default() };
-    for (from, edge) in [("o", "s.share: reads `o.out`"), ("m", "m.second: reads `o.out`")] {
-        let said: Vec<String> = Program::refused(&structure(from, 1), &lib, options).iter().map(|e| e.to_string()).collect();
-        assert_eq!(said.len(), 1, "{from}: {said:?}");
-        assert!(said[0].contains(&format!("{edge}, whose view `v` requests `glint`, which that output does not support")), "{said:?}");
-        assert!(said[0].contains("support is lost at `v.value -> o.view`"), "{said:?}");
+    for (from, at) in [("o", "s.share"), ("m", "m.second")] {
+        let said = Program::refused(&structure(from, 1), &lib, options);
+        assert_eq!(said, [(Why::Unsupported, at)], "{from}");
+        assert!(holds(&said, Why::Unsupported, at, &["`o.out`", "`glint`", "`v.value -> o.view`"]), "{said:?}");
     }
     for (from, glint, supported) in [("c", 1, true), ("c", 0, true), ("o", 0, false), ("m", 0, false)] {
         let mut p = compiled(&structure(from, glint), &lib).unwrap();
@@ -803,8 +807,8 @@ fn a_carried_feature_an_unbound_input_exists_only_with_is_not_supported() {
         let p = compiled(&structure(bound, 0), &lib).unwrap();
         assert_eq!(p.features()[0].supported.contains(&"glint"), bound, "{:?}", p.features()[0]);
         let options = Options { builds: Builds::Wait, ..Options::default() };
-        let said: Vec<String> = Program::refused(&structure(bound, 1), &lib, options).iter().map(|e| e.to_string()).collect();
-        let refused = said.iter().any(|e| e.starts_with("a, v: its view `v` requests `glint`, which this output does not support"));
+        let said = Program::refused(&structure(bound, 1), &lib, options);
+        let refused = holds(&said, Why::Unsupported, "a, v", &["`glint`"]);
         assert_eq!(refused, !bound, "{said:?}");
         assert_eq!(said.is_empty(), bound, "{said:?}");
     }
@@ -898,10 +902,10 @@ fn a_feature_read_through_a_part_nothing_on_the_path_gives_is_not_supported() {
         let p = compiled(&structure(from, finished, 0), &lib).unwrap_or_else(|e| panic!("{from}, finished {finished}: {e}"));
         assert_eq!(p.features()[0].supported.contains(&"shine"), lost.is_none(), "{from}, finished {finished}: {:?}", p.features()[0]);
         let options = Options { builds: Builds::Wait, ..Options::default() };
-        let said: Vec<String> = Program::refused(&structure(from, finished, 1), &lib, options).iter().map(|e| e.to_string()).collect();
+        let said = Program::refused(&structure(from, finished, 1), &lib, options);
         assert_eq!(said.len(), usize::from(lost.is_some()), "{from}, finished {finished}: {said:?}");
         if let Some(lost) = lost {
-            assert!(said[0].starts_with("a, v: its view `v` requests `shine`") && said[0].contains(lost), "{said:?}");
+            assert!(holds(&said, Why::Unsupported, "a, v", &["`shine`", lost]), "{said:?}");
         }
     }
 }
@@ -928,8 +932,8 @@ fn a_mesh_without_its_place_in_the_texture_map_is_refused_textures_on_meshes() {
         };
         compiled(&shipped(1.0), &lib).unwrap_or_else(|e| panic!("{name}: {e}"));
         let e = refused(&bare(1.0), &lib);
-        assert!(e.contains("requests `mesh_textures`") && e.contains("support is lost at `tris.query -> "), "{name}: {e}");
-        assert!(e.contains("`shade` does it by the part `mapped` of its input `hits`: `tris` gives none"), "{name}: {e}");
+        let named = ["`mesh_textures`", "`tris.query -> ", "`shade` does it by the part `mapped` of its input `hits`: `tris` gives none"];
+        assert!(e.iter().any(|e| e.why == Why::Unsupported && named.iter().all(|n| e.reason.contains(n))), "{name}: {e:?}");
         let p = compiled(&bare(0.0), &lib).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert!(p.features()[0].unsupported.contains(&"mesh_textures"), "{name}: {:?}", p.features()[0]);
     }
@@ -959,8 +963,8 @@ fn a_mesh_s_place_in_the_texture_map_is_refused_without_the_triangles() {
         assert!(asking(1.0).edges.iter().all(|e| e.to.to_string() != "mapped.instances"), "{name} places no copies");
         compiled(&asking(1.0), &lib).unwrap_or_else(|e| panic!("{name}: {e}"));
         let e = refused(&unwired(asking(1.0), "mapped.triangles"), &lib);
-        assert!(e.contains("requests `mesh_textures`") && e.contains("support is lost at `mapped.query -> "), "{name}: {e}");
-        assert!(e.contains("`mapped` gives it only by its input `triangles`, which nothing feeds"), "{name}: {e}");
+        let named = ["`mesh_textures`", "`mapped.query -> ", "`mapped` gives it only by its input `triangles`, which nothing feeds"];
+        assert!(e.iter().any(|e| e.why == Why::Unsupported && named.iter().all(|n| e.reason.contains(n))), "{name}: {e:?}");
         let p = compiled(&unwired(asking(0.0), "mapped.triangles"), &lib).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert!(p.features()[0].unsupported.contains(&"mesh_textures"), "{name}: {:?}", p.features()[0]);
     }
@@ -994,8 +998,8 @@ fn the_media_need_the_textures_only_where_these_refine_what_they_see_through() {
         let bare = unwired(asking(of), "seen.pictures");
         if of == [true, true, true, false] {
             let e = refused(&bare, &lib);
-            assert!(e.contains("requests `textures`") && e.contains("support is lost at `seen.pictures`"), "{e}");
-            assert!(e.contains("which `seen` needs where `media`, `transparency` and `textures` are requested together"), "{e}");
+            let named = ["requests `textures`", "support is lost at `seen.pictures`", "which `seen` needs where `media`, `transparency` and `textures` are requested together"];
+            assert!(holds(&e, Why::Unsupported, "image, view", &named), "{e:?}");
             continue;
         }
         let p = compiled(&bare, &lib).unwrap_or_else(|e| panic!("{of:?}: {e}"));
@@ -1026,7 +1030,7 @@ fn openness_and_arriving_light_without_what_lets_light_through_are_refused_trans
         let without = |own, through| unwired(asking(own, through), &format!("{node}.transmission"));
         compiled(&asking(1.0, 1.0), &lib).unwrap_or_else(|e| panic!("{node}: {e}"));
         let e = refused(&without(1.0, 1.0), &lib);
-        assert!(e.contains(&format!("shade.{node}: reads `{node}.{node}`")) && e.contains("requests `transparency`"), "{node}: {e}");
+        assert!(holds(&e, Why::Unsupported, &format!("shade.{node}"), &[&format!("`{node}.{node}`"), "`transparency`"]), "{node}: {e:?}");
         for (own, through) in [(0.0, 1.0), (1.0, 0.0)] {
             compiled(&without(own, through), &lib).unwrap_or_else(|e| panic!("{node}: {e}"));
         }
@@ -1070,9 +1074,8 @@ fn a_chain_of_nodes_each_bringing_its_own_feature_is_valid_in_any_order() {
         let mut p = compiled(&chain(order, "pass"), &lib).unwrap_or_else(|e| panic!("{order:?}: {e}"));
         assert_eq!(p.features()[0].supported, ["gleam", "shine"], "{order:?}");
         assert_eq!(first_words(&mut p), [("a".to_string(), 3)], "{order:?}");
-        let said: Vec<String> = Program::refused(&chain(order, "block"), &lib, options).iter().map(|e| e.to_string()).collect();
-        assert_eq!(said.len(), 2, "{order:?}: {said:?}");
-        assert!(said.iter().all(|e| e.starts_with("a, v: its view `v` requests")), "{order:?}: {said:?}");
+        let said = Program::refused(&chain(order, "block"), &lib, options);
+        assert_eq!(said, [(Why::Unsupported, "a, v"); 2], "{order:?}");
     }
 }
 
@@ -1086,12 +1089,11 @@ fn two_unrelated_faults_are_refused_together() {
         two_in(s, 1, "block").1.knob("zz", 1);
     });
     let options = Options { builds: Builds::Wait, ..Options::default() };
-    let gathered: Vec<String> = Program::refused(&g, &lib, options).iter().map(|e| e.to_string()).collect();
-    let e = gathered.join("; ");
-    assert!(e.contains("support is lost at `s.out -> b.x`"), "{e}");
-    assert!(e.contains("has no knob `zz`"), "{e}");
-    assert_eq!(gathered.len(), 2, "{e}");
-    assert_eq!(refused(&g, &lib), e);
+    let gathered = Program::refused(&g, &lib, options);
+    assert!(holds(&gathered, Why::Unsupported, "b, v", &["`s.out -> b.x`"]), "{gathered:?}");
+    assert!(gathered.iter().any(|e| e.why == Why::Unknown && e.reason.contains("`zz`")), "{gathered:?}");
+    assert_eq!(gathered.len(), 2, "{gathered:?}");
+    assert_eq!(refused(&g, &lib), gathered);
     assert!(Program::refused(&two_by(1, "blind"), &lib, options).is_empty());
 }
 
@@ -1167,21 +1169,21 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
         // A generic part of no type.
         (
             wired(&[("bare", "join"), ("bp", "pass")], &[("bare.whole", "bp.x")], |_| {}),
-            &["bare: nothing is bound to its input `pieces`"],
+            &[(Why::MissingInput, "bare")],
         ),
         // The features: an output made without one.
         (
             wired(&[("fb", "base"), ("fe", "extra"), ("fp", "pass")], &[("fb.out", "fe.x"), ("fv", "fe.view"), ("fe.sparkle", "fp.x")], |g| g.inputs.push(input_node("fv", "Vec<Sight<0>>", &[]))),
-            &["fp.x: reads `fe.sparkle`, which exists only with `shine`"],
+            &[(Why::Unknown, "fp.x")],
         ),
         // Groups, and what an input node states.
         (
             wired(&[("ga", "base"), ("gp", "pass")], &[("g", "gp.x")], |g| g.groups.push(group_of("g", "Words", &[("x", "ga.out")]))),
-            &["g: `Words` is no type of members"],
+            &[(Why::TypeMismatch, "g")],
         ),
         (
             wired(&[("kb", "base"), ("ke", "extra")], &[("kb.out", "ke.x"), ("kv", "ke.view")], |g| g.inputs.push(input_node("kv", "Vec<Sight<0>>", &[("shine", 2.0)]))),
-            &["kv: knob `shine` requests a feature, 1 (requested) or 0, not 2"],
+            &[(Why::Value, "kv")],
         ),
         // Input nodes: of no type, two of a name, of no such field.
         (
@@ -1189,61 +1191,61 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
                 g.inputs.push(input_node("it", "Nothing", &[]));
                 show(g, "io", "it");
             }),
-            &["it: no stored type `Nothing`"],
+            &[(Why::Unknown, "it")],
         ),
         (
             wired(&[("dp", "pass")], &[("dt", "dp.x")], |g| {
                 g.inputs.push(input_node("dt", "Words", &[]));
                 g.inputs.push(input_node("dt", "Words", &[]));
             }),
-            &["dt: a second input node", "dt: a second input node"],
+            &[(Why::Twice, "dt"), (Why::Twice, "dt")],
         ),
         (
             wired(&[("fq", "pass")], &[("ff", "fq.x")], |g| g.inputs.push(input_node("ff", "Words", &[("zz", 1.0)]))),
-            &["ff: `Words` states no fields"],
+            &[(Why::Value, "ff")],
         ),
         // Gates, and the split into programs.
         (
             wired(&[("tb", "base"), ("tp", "pass")], &[("tb.out", "tp.x")], |g| g.edges[0].gates.push(gated(&[("loss", 2.0)]))),
-            &["tb.out -> tp.x: a gate's `loss` is a share from 0 to 1"],
+            &[(Why::Value, "tb.out -> tp.x")],
         ),
         (
             wired(&[("sb", "base"), ("sp", "pass")], &[("sb.out", "sp.x")], |g| g.edges[0].timing = Timing::asynchronous()),
-            &["sb.out -> sp.x: mismatched types: sp.x does not take"],
+            &[(Why::TypeMismatch, "sb.out -> sp.x")],
         ),
         // Nodes: of no component, one declaring itself wrongly, two of a name.
         (
             wired(&[("ub", "nothing"), ("up", "pass")], &[("ub.out", "up.x")], |g| show(g, "uo", "ub.out")),
-            &["ub: no component `nothing` in the library"],
+            &[(Why::Unknown, "ub")],
         ),
         (
             wired(&[("wd", "unwritten"), ("wp", "pass")], &[("wd.out", "wp.x")], |_| {}),
-            &["wd: component `unwritten` declares itself wrongly"],
+            &[(Why::Part, "wd")],
         ),
         (
             wired(&[("nn", "base"), ("nn", "base"), ("np", "pass")], &[("nn.out", "np.x")], |_| {}),
-            &["nn: a second node with this id"],
+            &[(Why::Twice, "nn")],
         ),
         // Binding: unbound, of another type, bound twice, late in a circle.
         (
             wired(&[("mb", "pass")], &[], |_| {}),
-            &["mb: needs input `x`, which is not connected"],
+            &[(Why::MissingInput, "mb")],
         ),
         (
             wired(&[("xb", "base"), ("xm", "blind"), ("xp", "pass")], &[("xb.out", "xm.x"), ("xm.out", "xp.x")], |_| {}),
-            &["xm.out -> xp.x: mismatched types", "xp: needs input `x`"],
+            &[(Why::TypeMismatch, "xm.out -> xp.x"), (Why::MissingInput, "xp")],
         ),
         (
             wired(&[("ya", "base"), ("yp", "pass")], &[("ya.out", "yp.x"), ("ya.out", "yp.x")], |_| {}),
-            &["ya.out -> yp.x: `yp.x` takes one edge and `ya.out -> yp.x` binds it already"],
+            &[(Why::Twice, "ya.out -> yp.x")],
         ),
         (
             wired(&[("lw", "wordless"), ("lr", "relay"), ("lk", "asks")], &[("lw.f", "lr.f"), ("lr.g", "lr.h"), ("lr.g", "lk.f")], |g| g.edges[1].timing = Timing::Late),
-            &["lr.h: a self-reference"],
+            &[(Why::SelfReference, "lr.h")],
         ),
         (
             wired(&[("vw", "wordless"), ("vr", "relay"), ("vk", "asks")], &[("vw.f", "vr.f"), ("vr.g", "vr.h"), ("vr.g", "vk.f")], |g| g.edges[1].gates.push(gated(&[]))),
-            &["gate 1 of vr.g -> vr.h: its open functions call themselves across gates"],
+            &[(Why::Cycle, "gate 1 of vr.g -> vr.h")],
         ),
         // A device not opened, and placement.
         (
@@ -1251,24 +1253,24 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
                 g.edges[2].timing = Timing::InRun { fuse: Some(true) };
                 show(g, "oshown", "op.out");
             }),
-            &["cpu: cannot be opened for `unopenable`: planted: no such device; `ot` runs on it"],
+            &[(Why::Unreachable, "cpu")],
         ),
         (
             wired(&[("pf", "wordless"), ("pb", "base"), ("pt", "tied_stored")], &[("pf.f", "pt.f"), ("pb.out", "pt.x")], |_| {}),
-            &["pt.f: is read as stored, and what is bound to it is open"],
+            &[(Why::TypeMismatch, "pt.f")],
         ),
         // Order, rounds, and the marks of edges.
         (
             wired(&[("ca", "pass"), ("cb", "pass")], &[("ca.out", "cb.x"), ("cb.out", "ca.x")], |_| {}),
-            &["ca.pass, cb.pass: a cycle with no timing to break it"],
+            &[(Why::Cycle, "ca.pass, cb.pass")],
         ),
         (
             wired(&[("rb", "base"), ("rp", "pass")], &[("rb.out", "rp.first"), ("rp.out", "rp.x")], |g| g.edges[1].timing = Timing::Iterated),
-            &["rp.out -> rp.x: mismatched types: an iterated edge carries a set of items"],
+            &[(Why::TypeMismatch, "rp.out -> rp.x")],
         ),
         (
             wired(&[("ma", "base"), ("mp", "pass")], &[("ma.out", "mp.x")], |g| g.edges[0].timing = Timing::InRun { fuse: Some(true) }),
-            &["ma.out -> mp.x: marked `fuse`, and it cannot be"],
+            &[(Why::Conflict, "ma.out -> mp.x")],
         ),
         // What a check follows through an input refused: open functions handed between programs made
         // over one of no component, a cycle closed through an edge refused.
@@ -1278,14 +1280,14 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
                 g.edges[3].timing = Timing::asynchronous();
                 show(g, "eshown", "ek.out");
             }),
-            &["en: no component `nothing` in the library"],
+            &[(Why::Unknown, "en")],
         ),
         (
             wired(&[("ha", "base"), ("hp", "pass"), ("hq", "pass")], &[("ha.out", "hp.first"), ("hp.out", "hq.x"), ("hq.out", "hp.x")], |g| {
                 g.edges[1].gates.push(gated(&[("loss", 2.0)]));
                 g.edges[2].timing = Timing::Iterated;
             }),
-            &["hp.out -> hq.x: a gate's `loss` is a share from 0 to 1"],
+            &[(Why::Value, "hp.out -> hq.x")],
         ),
         // An input fed in rounds that starts as an open function that did not cross a gate.
         (
@@ -1294,7 +1296,7 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
                 g.edges[3].gates.push(gated(&[]));
                 g.edges[4].timing = Timing::Iterated;
             }),
-            &["gate 1 of jr.g -> jr.h: its open functions call themselves", "gate 1 of jr.g -> jo.first: its open functions call themselves"],
+            &[(Why::Cycle, "gate 1 of jr.g -> jr.h"), (Why::Cycle, "gate 1 of jr.g -> jo.first")],
         ),
         // One in a program of its own.
         (
@@ -1304,12 +1306,12 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
                 g.edges[1].timing = Timing::asynchronous();
                 show(g, "shown", "ak.out");
             }),
-            &["av.value -> ao.view: marked `fuse`, and it cannot be"],
+            &[(Why::Conflict, "av.value -> ao.view")],
         ),
         // Units: two of a name.
         (
             wired(&[], &[], |g| g.topology.units = vec![UnitSpec::on("twin", &["cpu"]), UnitSpec::on("twin", &["cpu"])]),
-            &["twin: a second unit with this name"],
+            &[(Why::Twice, "twin")],
         ),
     ]);
 }
@@ -1340,44 +1342,44 @@ fn a_producers_fault_is_refused_beside_another() {
     // the producer's fault (on its node, on the edge into it, in what is planted), what names it
     // and how many refusals there are in all (the lacking support, the fault, what follows it:
     // the input a mismatched edge leaves unbound).
-    let faults: [(Plant, &str, usize); 19] = [
-        (|f| { f.o.knob("zz", 1); }, "o: `opens` has no knob `zz`", 2),
-        (|f| { f.o.read("view", f.v); }, "`o.view` takes one edge and `v.value -> o.view` binds it already", 2),
-        (|f| { f.bound.fuse(); }, "v.value -> o.view: marked `fuse`, and it cannot be: `o` reads it other than at its own index", 2),
+    let faults: [(Plant, Why, &str, usize); 19] = [
+        (|f| { f.o.knob("zz", 1); }, Why::Unknown, "o", 2),
+        (|f| { f.o.read("view", f.v); }, Why::Twice, "v.value -> o.view", 2),
+        (|f| { f.bound.fuse(); }, Why::Conflict, "v.value -> o.view", 2),
         // (Read, as a device nobody reads anything on is not opened: by an output, lacking the
         // support too.)
-        (|f| { f.s.output(based(f, "tied_nowhere").0.out("out")).named("d"); }, "cannot be opened for `unopenable`: planted: no such device; `u` runs on it", 3),
-        (|f| { based(f, "tied_stored"); }, "u.f: is read as stored, and what is bound to it is open", 2),
-        (|f| { let u = reading(f, "u", "tied"); u.read("x", u.out("out")); }, "a cycle with no timing to break it", 2),
-        (|f| { let u = looped(f); u.read("x", u.out("out")).iterated(); }, "an iterated edge carries a set of items, and u.out", 2),
-        (|f| { based(f, "tied_requires"); }, "requires `top` of u.f, which its provider does not offer", 2),
-        (|f| { reading(f, "u", "tied"); }, "u: needs input `x`, which is not connected", 2),
+        (|f| { f.s.output(based(f, "tied_nowhere").0.out("out")).named("d"); }, Why::Unreachable, "cpu", 3),
+        (|f| { based(f, "tied_stored"); }, Why::TypeMismatch, "u.f", 2),
+        (|f| { let u = reading(f, "u", "tied"); u.read("x", u.out("out")); }, Why::Cycle, "u.tie", 2),
+        (|f| { let u = looped(f); u.read("x", u.out("out")).iterated(); }, Why::TypeMismatch, "u.out -> u.x", 2),
+        (|f| { based(f, "tied_requires"); }, Why::TypeMismatch, "u", 2),
+        (|f| { reading(f, "u", "tied"); }, Why::MissingInput, "u", 2),
         (|f| {
             let base = based(f, "tied").1;
             let w = f.s.node("tied").named("w");
             w.read("f", base.out("out"));
             w.read("x", base.out("out"));
-        }, "mismatched types", 3),
+        }, Why::TypeMismatch, "ub.out -> w.f", 3),
         (|f| {
             let u = looped(f);
             u.read("x", u.out("out")).iterated();
             u.read("x", u.out("out")).iterated();
-        }, "`u.x` takes one edge and `u.out -> u.x` binds it already", 2),
-        (|f| { let r = relayed(f, "relay"); r.read("h", r.out("g")).late(); }, "a self-reference", 2),
-        (|f| { let r = relayed(f, "relay"); r.read("h", r.out("g")).gate(Gate::default()); }, "call themselves across gates", 2),
+        }, Why::Twice, "u.out -> u.x", 2),
+        (|f| { let r = relayed(f, "relay"); r.read("h", r.out("g")).late(); }, Why::SelfReference, "r.h", 2),
+        (|f| { let r = relayed(f, "relay"); r.read("h", r.out("g")).gate(Gate::default()); }, Why::Cycle, "gate 1 of r.g -> r.h", 2),
         (|f| {
             let r = relayed(f, "relay_stored");
             r.read("h", f.s.node("formless").named("w").out("h"));
             f.s.node("asks").named("k").read("f", r.out("g")).gate(Gate::default());
-        }, "open functions carried across a gate read", 2),
-        (|f| { let r = relayed(f, "relay_stored"); r.read("h", r.out("g")).gate(Gate::default()); }, "r.h: is read as stored, and what is bound to it is open", 2),
-        (|f| { based(f, "tied"); f.s.unit(&["nowhere"]).named("k"); }, "no device `nowhere` in this run", 2),
-        (|f| { based(f, "tied"); f.s.unit(&["cpu", "cpu"]).named("k"); }, "device `cpu` given twice", 2),
+        }, Why::TypeMismatch, "gate 1 of r.g -> k.f", 2),
+        (|f| { let r = relayed(f, "relay_stored"); r.read("h", r.out("g")).gate(Gate::default()); }, Why::TypeMismatch, "r.h", 2),
+        (|f| { based(f, "tied"); f.s.unit(&["nowhere"]).named("k"); }, Why::Unknown, "k", 2),
+        (|f| { based(f, "tied"); f.s.unit(&["cpu", "cpu"]).named("k"); }, Why::Twice, "k", 2),
         (|f| {
             based(f, "tied");
             let u = reading(f, "u2", "tied");
             u.read("x", u.out("out")).iterated();
-        }, "`u2.x` is fed back, and `u2.first`, which it starts as, is not connected", 2),
+        }, Why::MissingInput, "u2.out -> u2.x", 2),
         // What only a node's object says: whether it takes the words of a state that arrives.
         (|f| {
             let u = f.s.node("asks").named("u");
@@ -1385,16 +1387,15 @@ fn a_producers_fault_is_refused_beside_another() {
             // (`u` makes an output in no group with `c`: a producer of its own).
             u.read("f", f.s.node("wordless").named("w").out("f")).asynchronous().knob("waiting", 2);
             f.s.output(u.out("out")).named("d");
-        }, "no code to rebuild that state here", 2),
+        }, Why::Unfit, "w as it arrived.give", 2),
     ];
-    for (plant, named, refusals) in faults {
+    for (plant, why, at, refusals) in faults {
         let g = produced("block", plant);
-        let gathered: Vec<String> = Program::refused(&g, &lib, options).iter().map(|e| e.to_string()).collect();
-        let e = gathered.join("; ");
-        assert!(e.contains("support is lost at `s.out -> b.x`"), "{e}");
-        assert!(e.contains(named), "{named}: {e}");
-        assert_eq!(gathered.len(), refusals, "{named}: {e}");
-        assert_eq!(refused(&g, &lib), e);
+        let gathered = Program::refused(&g, &lib, options);
+        assert!(gathered.iter().any(|e| e.why == Why::Unsupported && e.reason.contains("`s.out -> b.x`")), "{gathered:?}");
+        assert!(holds(&gathered, why, at, &[]), "{why:?} at {at}: {gathered:?}");
+        assert_eq!(gathered.len(), refusals, "{why:?} at {at}: {gathered:?}");
+        assert_eq!(refused(&g, &lib), gathered);
     }
     let fine = produced("blind", |_| {});
     assert!(Program::refused(&fine, &lib, options).is_empty());
@@ -1465,7 +1466,7 @@ fn a_function_existing_only_with_a_feature_is_called_only_with_it() {
         s.output(p.out("out")).named("o");
     });
     let e = refused(&g, &lib);
-    assert!(e.contains("p.x") && e.contains("reads `e.sparkle`, which exists only with `shine`, and `e` is made without `shine`"), "{e}");
+    assert!(holds(&e, Why::Unknown, "p.x", &["`e.sparkle`", "`shine`"]), "{e:?}");
 }
 
 /// `paint`: its input `x`, plus `glow` made with `shine`, `gleam` made with `gleam`, `glimmer`
@@ -1607,7 +1608,7 @@ fn a_port_existing_with_two_features_is_built_and_bound_only_with_both() {
         s.output(p.out("out")).named("o");
     });
     let e = refused(&passed, &lib);
-    assert!(e.contains("exists only with `shine` and `gleam`, and `e` is made without `gleam`"), "{e}");
+    assert!(holds(&e, Why::Unknown, "p.x", &["`shine` and `gleam`", "without `gleam`"]), "{e:?}");
 }
 
 /// An output no edge reads, not shown and not observed: the function writing only it is neither
@@ -2141,14 +2142,11 @@ fn a_feature_the_code_of_an_api_lacks_is_refused_there() {
         eprintln!("SKIPPED dim on the GPU: {gathered:?}");
         return;
     }
-    let said: Vec<String> = gathered.iter().map(|e| e.to_string()).collect();
-    let lacking = said.iter().find(|e| e.contains("lacks")).unwrap_or_else(|| panic!("{said:?}"));
-    for part in ["e.paint", "`gpu`", &format!("`{api}`"), "the feature `shine`", "`e` is made with"] {
-        assert!(lacking.contains(part), "{part}: {lacking}");
-    }
-    assert!(said.iter().any(|e| e.contains("has no knob `zz`")), "{said:?}");
-    assert_eq!(said.len(), 2, "{said:?}");
-    assert!(refused(&structure(1, true, false), &lib).contains("lacks the feature `shine`"));
+    let named = ["`gpu`", &format!("`{api}`"), "`shine`", "`e`"];
+    assert!(holds(&gathered, Why::Unfit, "e.paint", &named), "{gathered:?}");
+    assert!(gathered.iter().any(|e| e.why == Why::Unknown && e.reason.contains("`zz`")), "{gathered:?}");
+    assert_eq!(gathered.len(), 2, "{gathered:?}");
+    assert!(holds(&refused(&structure(1, true, false), &lib), Why::Unfit, "e.paint", &["`shine`"]));
     for (shine, gpu) in [(0, true), (1, false)] {
         let at = format!("shine {shine}, gpu {gpu}");
         let mut p = match reached(&structure(shine, gpu, false), &lib, &at) {

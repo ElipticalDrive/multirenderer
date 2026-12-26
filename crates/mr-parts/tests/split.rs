@@ -15,7 +15,7 @@
 //! is refused by name, and so is a grid whose extent is read in pieces. An item keeps its index
 //! in the whole set, and the set's count, on whichever member it runs.
 use mr_core::structure::{Node, Structure, Unit};
-use mr_core::{Access, Cells, Combine, Component, Domain, DynNode, FnDecl, BuiltStructure, Io, Library, Options, Out, Program, Read, Write};
+use mr_core::{Access, Cells, Combine, Component, Domain, DynNode, FnDecl, BuiltStructure, Io, Library, Options, Out, Program, Read, Write, Why, Invalid};
 use mr_testing::{built, end, frame_stored, structure, link, node_of};
 
 /// The device slot the system itself runs on.
@@ -201,7 +201,7 @@ fn a_split_reading_its_own_join_is_refused_naming_the_edge_closing_the_circle() 
         s.output(joined.out("whole")).named("o");
     });
     let said = said(&circle, &mr_parts::library());
-    let closes = |s: &String| s.contains("joined.whole -> cut.whole") && s.contains("closes a circle of splits and joins (`cut`, `joined`)");
+    let closes = |e: &Invalid| *e == (Why::Cycle, "joined.whole -> cut.whole") && e.reason.contains("`cut`, `joined`");
     assert!(said.iter().any(closes), "{said:?}");
 }
 
@@ -447,12 +447,12 @@ fn a_member_crashing_fails_the_run_naming_the_node() {
 }
 
 /// Every refusal of `g`, no code of it made.
-fn said(g: &BuiltStructure, lib: &Library) -> Vec<String> {
-    Program::refused(g, lib, Options::default()).iter().map(|e| e.to_string()).collect()
+fn said(g: &BuiltStructure, lib: &Library) -> Vec<Invalid> {
+    Program::refused(g, lib, Options::default())
 }
 
-/// What a program states, and how the refusal of it begins.
-type Case<'a> = (&'a dyn Fn(&Structure), &'a str);
+/// What a program states, the kind and the place of its refusal, and what that names.
+type Case<'a> = (&'a dyn Fn(&Structure), Why, &'a str, &'a str);
 
 #[test]
 fn what_is_not_split_is_refused_saying_why() {
@@ -479,24 +479,24 @@ fn what_is_not_split_is_refused_saying_why() {
         join.read("pieces", node.out(out));
         s.output(join.out("whole")).named("o");
     }
-    assert_eq!(refused(&|s| joined(s, on(s, "fxaa", "colour", given(s).out("colour")), "colour")), Vec::<String>::new());
+    assert!(refused(&|s| joined(s, on(s, "fxaa", "colour", given(s).out("colour")), "colour")).is_empty());
     let whole = |s: &Structure| {
         let node = s.node("fxaa").named("n").within(all(s, 2));
         node.read("colour", given(s).out("colour"));
         node.read("view", s.input("camera data").named("size"));
         joined(s, node, "colour");
     };
-    assert_eq!(refused(&whole), Vec::<String>::new());
+    assert!(refused(&whole).is_empty());
     let cases: [Case; 13] = [
         (
             &|s| joined(s, on(s, "unsplit", "in", s.node("seeds").out("size")), "out"),
-            "cut: `Vec<u32>` states no split: nothing says how a value of it divides into pieces and joins back",
+            Why::TypeMismatch, "cut", "`Vec<u32>`",
         ),
         (
             &|s| joined(s, on(s, "once", "in", given(s).out("colour")), "out"),
-            "n: is put on a work group, and `f` is not a function over a grid or a set writing one value per index or scattering, and no state",
+            Why::Unfit, "n", "`f`",
         ),
-        (&|s| { s.output(on(s, "fxaa", "colour", given(s).out("colour")).out("colour")).named("o"); }, "o: `n.colour` is in pieces, and only"),
+        (&|s| { s.output(on(s, "fxaa", "colour", given(s).out("colour")).out("colour")).named("o"); }, Why::TypeMismatch, "o", "put a `join` between"),
         (
             &|s| {
                 let after = s.node("fxaa").named("after");
@@ -504,7 +504,7 @@ fn what_is_not_split_is_refused_saying_why() {
                 after.read("view", s.input("camera data").named("v"));
                 s.output(after.out("colour")).named("o");
             },
-            "n.colour -> after.colour: `n.colour` is in pieces, and only",
+            Why::TypeMismatch, "n.colour -> after.colour", "put a `join` between",
         ),
         (
             &|s| {
@@ -513,7 +513,7 @@ fn what_is_not_split_is_refused_saying_why() {
                 node.read("view", s.input("camera data").named("size"));
                 joined(s, node, "out");
             },
-            "n: on work group `all`: no input of it is in pieces, and its output `out`: `Vec<u32>` states no split",
+            Why::Unfit, "n", "`Vec<u32>`",
         ),
         (
             &|s| {
@@ -522,9 +522,9 @@ fn what_is_not_split_is_refused_saying_why() {
                 node.read("view", s.input("camera data").named("size"));
                 joined(s, node, "out");
             },
-            "n: on work group `all`: `in` is read at each call's own index, so it is taken in pieces: put a `split` before it",
+            Why::Unfit, "n", "put a `split` before it",
         ),
-        (&|s| joined(s, given(s), "colour"), "blur.colour -> joined.pieces: `blur.colour` is one value, and a `join` takes the pieces of one"),
+        (&|s| joined(s, given(s), "colour"), Why::TypeMismatch, "blur.colour -> joined.pieces", ""),
         (
             &|s| {
                 let node = on(s, "fxaa", "colour", given(s).out("colour"));
@@ -532,39 +532,38 @@ fn what_is_not_split_is_refused_saying_why() {
                 twice.read("whole", node.out("colour"));
                 joined(s, twice, "pieces");
             },
-            "n.colour -> twice.whole: `n.colour` is in pieces already",
+            Why::TypeMismatch, "n.colour -> twice.whole", "",
         ),
-        (&|s| joined(s, s.node("split").named("bare"), "pieces"), "bare: nothing is bound to its input `whole`"),
+        (&|s| joined(s, s.node("split").named("bare"), "pieces"), Why::MissingInput, "bare", "`whole`"),
         (
             &|s| {
                 let (a, b) = (all(s, 2), s.unit(&[HOST]).named("b"));
                 s.work_group(&[a, b]).named("nested");
             },
-            "nested: a work group of `all`, which is one itself",
+            Why::Placement, "nested", "`all`",
         ),
         (
             &|s| {
                 let a = s.unit(&[HOST]).named("a");
                 s.work_group(&[a, a]).named("twice");
             },
-            "twice: unit `a` is given twice",
+            Why::Twice, "twice", "`a`",
         ),
-        (&|s| { all(s, 2).cores(3); }, "all: a work group owns no cores or devices and has no driver: its units do"),
-        (&|s| s.default_unit(all(s, 2)), "all: the default unit, and it is a work group"),
+        (&|s| { all(s, 2).cores(3); }, Why::Placement, "all", ""),
+        (&|s| s.default_unit(all(s, 2)), Why::Placement, "all", ""),
     ];
-    for (state, why) in cases {
+    for (state, why, at, named) in cases {
         let said = refused(state);
-        assert!(said.iter().any(|e| e.starts_with(why)), "{why}: {said:?}");
+        assert!(said.iter().any(|e| *e == (why, at) && e.reason.contains(named)), "{why:?} at {at}, {named}: {said:?}");
         // Beside a node of no type to do with it, wrongly made: each says what it says alone.
         let beside = refused(&|s| {
             state(s);
             s.node("binomial_blur").named("other").knob("zz", 1);
         });
-        let (other, rest): (Vec<_>, Vec<_>) = beside.into_iter().partition(|e| e.starts_with("other: "));
+        let (other, rest): (Vec<_>, Vec<_>) = beside.into_iter().partition(|e| e.at == "other");
         assert_eq!(rest, said);
-        let unbound = |port| format!("other: needs input `{port}`, which is not connected");
-        let knob = "other: `binomial_blur` has no knob `zz`".to_string();
-        assert_eq!(other, [knob, unbound("colour"), unbound("view")], "{why}");
+        assert_eq!(other, [(Why::Unknown, "other"), (Why::MissingInput, "other"), (Why::MissingInput, "other")], "{why:?} at {at}");
+        assert!(["`zz`", "`colour`", "`view`"].iter().zip(&other).all(|(n, e)| e.reason.contains(n)), "{other:?}");
     }
     let empty = Structure::default();
     empty.work_group(&[]);
@@ -577,19 +576,12 @@ fn what_is_not_split_is_refused_saying_why() {
 fn a_member_that_is_not_there_is_refused_beside_another() {
     let lib = library();
     let mut g = split(&structure("spine"), "shade", "hits", "colour", 2);
-    assert_eq!(said(&g, &lib), Vec::<String>::new());
+    assert!(said(&g, &lib).is_empty());
     let group = g.topology.units.iter_mut().find(|u| u.is_group()).expect("a work group");
     group.members = vec!["gone".into()];
-    assert_eq!(said(&g, &lib), ["all: a work group of unit `gone`, which is not there"]);
+    assert_eq!(said(&g, &lib), [(Why::Unknown, "all")]);
     g.nodes.push(node_of("other", "fxaa"));
-    assert_eq!(
-        said(&g, &lib),
-        [
-            "all: a work group of unit `gone`, which is not there",
-            "other: needs input `colour`, which is not connected",
-            "other: needs input `view`, which is not connected",
-        ]
-    );
+    assert_eq!(said(&g, &lib), [(Why::Unknown, "all"), (Why::MissingInput, "other"), (Why::MissingInput, "other")]);
 }
 
 #[test]
@@ -882,10 +874,10 @@ fn a_scatter_on_a_work_group_joins_the_members_grids_by_its_combine() {
     }
     // An ordered combine, and an extent read in pieces, refused by name.
     let ordered = said(&scattering("items_ordered", &["count"], 2, false), &lib);
-    assert!(ordered.iter().any(|r| r.contains("is put on a work group, and `scatter` scatters into `count` by `u32 sum`, which depends on the order values land in")), "{ordered:?}");
+    let named = ["`scatter`", "`count`", "`u32 sum`"];
+    assert!(ordered.iter().any(|e| e.why == Why::Unfit && named.iter().all(|n| e.reason.contains(n))), "{ordered:?}");
     let cut = said(&scattering("items_sum", &["count"], 2, true), &lib);
-    let why = "`size` gives the extent of the grid `count` scatters into, and is in pieces: each member writes the same whole grid";
-    assert!(cut.iter().any(|r| r.contains(why)), "{cut:?}");
+    assert!(cut.iter().any(|e| e.why == Why::Unfit && ["`size`", "`count`"].iter().all(|n| e.reason.contains(n))), "{cut:?}");
 }
 
 /// The items landing on one index at different distances, the nearest in the first share, in the

@@ -12,7 +12,7 @@
 //! programs.rs.) Names no component and no node: they are found by their types and meanings,
 //! but in the test of an edge left out, whose structure is its own.
 use mr_core::check::Place;
-use mr_core::{BuiltStructure, Component, DynNode, Io, Library, Meaning, Options, Program};
+use mr_core::{BuiltStructure, Component, DynNode, Io, Library, Meaning, Options, Program, Why};
 use mr_testing::holders::{Holder, holders, placed, standing, swapped};
 
 const SIZE: [u32; 2] = [64, 40];
@@ -20,54 +20,52 @@ const FRAMES: usize = 2;
 
 /// Where node `node` of `g` ran (`API on DEVICE`, as a score's key shows it), [`FRAMES`] frames of
 /// every output of `g` run, or why it did not compile or run.
-fn runs(g: &BuiltStructure, lib: &Library, node: &str) -> Result<String, Vec<Why>> {
-    let p = Program::compile_with(g, lib, Options { fuse: false, ..Options::default() }).map_err(|e| e.iter().map(|e| Why { unreachable: e.unreachable, unfit: e.unfit, text: e.to_string() }).collect::<Vec<_>>())?;
+fn runs(g: &BuiltStructure, lib: &Library, node: &str) -> Result<String, Vec<Failed>> {
+    let p = Program::compile_with(g, lib, Options { fuse: false, ..Options::default() }).map_err(|e| e.iter().map(|e| Failed { why: Some(e.why), text: e.to_string() }).collect::<Vec<_>>())?;
     let place = p.placement().into_iter().find(|(id, _)| id == node).map_or("nowhere".into(), |(_, on)| on.join(", "));
     let mut p = mr_testing::fed(p);
-    mr_parts::set_size(&mut p, SIZE).map_err(|e| vec![Why::failed(e)])?;
+    mr_parts::set_size(&mut p, SIZE).map_err(|e| vec![Failed::running(e)])?;
     for _ in 0..FRAMES {
-        p.frame_stored().map_err(|f| vec![Why::failed(f.to_string())])?;
+        p.frame_stored().map_err(|f| vec![Failed::running(f.to_string())])?;
     }
     Ok(place)
 }
 
-/// Why a swap did not compile or run: the text, and whether it is only what cannot be reached
-/// here ([`mr_core::Invalid::unreachable`]) or a way that does not fit
-/// ([`mr_core::Invalid::unfit`]).
+/// Why a swap did not compile or run: the text, and the kind of the refusal where it is one.
 #[derive(Debug)]
-struct Why {
-    unreachable: bool,
-    unfit: bool,
+struct Failed {
+    why: Option<Why>,
     text: String,
 }
 
-impl Why {
-    fn failed(text: impl Into<String>) -> Why {
-        Why { unreachable: false, unfit: false, text: text.into() }
+impl Failed {
+    /// A failure of the run, no refusal.
+    fn running(text: impl Into<String>) -> Failed {
+        Failed { why: None, text: text.into() }
     }
 }
 
 /// The texts of `e`, joined.
-fn said(e: &[Why]) -> String {
+fn said(e: &[Failed]) -> String {
     e.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join("; ")
 }
 
 /// Why a swap may not compile in its place: the way does not fit (it lacks code for its back
 /// end, carries a type with no stored form across back ends, a state its component cannot
-/// rebuild there), or what it needs cannot be reached here; by the refusal's flags, not its
+/// rebuild there), or what it needs cannot be reached here; by the refusal's kind, not its
 /// words.
-fn lacking(e: &Why) -> bool {
-    e.unreachable || e.unfit
+fn lacking(e: &Failed) -> bool {
+    e.why.is_some_and(|w| w == Why::Unreachable || w.unfit())
 }
 
-/// A refusal is classed unreachable or unfit by its flags alone: one so flagged in any words is
-/// lacking, one saying "cannot be opened" or "has no `wgsl` code" without a flag is not.
+/// A refusal is classed unreachable or unfit by its kind alone: one of such a kind in any words is
+/// lacking, one saying "cannot be opened" or "has no `wgsl` code" of no such kind is not.
 #[test]
-fn a_refusal_is_unreachable_or_unfit_by_its_flag_not_its_words() {
-    assert!(lacking(&Why { unreachable: true, unfit: false, text: "planted: anything at all".into() }));
-    assert!(lacking(&Why { unreachable: false, unfit: true, text: "planted: anything at all".into() }));
-    assert!(!lacking(&Why::failed("planted: the device cannot be opened")));
-    assert!(!lacking(&Why::failed("n.f: runs on `gpu` and has no `wgsl` code")));
+fn a_refusal_is_unreachable_or_unfit_by_its_kind_not_its_words() {
+    assert!(lacking(&Failed { why: Some(Why::Unreachable), text: "planted: anything at all".into() }));
+    assert!(lacking(&Failed { why: Some(Why::Unfit), text: "planted: anything at all".into() }));
+    assert!(!lacking(&Failed::running("planted: the device cannot be opened")));
+    assert!(!lacking(&Failed::running("n.f: runs on `gpu` and has no `wgsl` code")));
 }
 
 /// What the swaps gave, each at each of its placements.
@@ -241,8 +239,8 @@ fn a_component_without_an_optional_input_stands_there_without_its_edge() {
     runs(&g, &lib, "hits").unwrap_or_else(|e| panic!("{}", said(&e)));
     let mut misspelt = g.clone();
     misspelt.edges[k].to.port = "planted_port".into();
-    let why = said(&runs(&misspelt, &lib, "hits").expect_err("no input of that name"));
-    assert!(why.contains("no input `planted_port`"), "{why}");
+    let e = runs(&misspelt, &lib, "hits").expect_err("no input of that name");
+    assert!(e.iter().any(|e| e.why == Some(Why::Unknown) && e.text.contains("`planted_port`")), "{e:?}");
 }
 
 /// A type whose context structure moved to one where all its swaps lack code, as they do in every
