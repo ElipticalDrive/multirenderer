@@ -38,11 +38,9 @@ impl Devices {
                     }
                 };
                 d.slots[i].apis.push(a);
-                if reach.host && d.host.is_none() {
-                    d.host = Some(i);
-                }
             }
         }
+        d.host = lib.system().and_then(|(_, on)| d.slots.iter().position(|s| s.name == on));
         d
     }
 }
@@ -112,6 +110,8 @@ impl Engine {
 /// states them, each defaulting only where one choice exists; one pair per device it names
 /// (several split it), or one among all of its unit's. Where its component has code in none of
 /// several APIs, the first of them and why it cannot run there, in `unfit`: a refusal if it is used.
+/// Native APIs it has no code of its own for run it alike, as its node's object: where the one the
+/// system runs in is among those of the system's device, that is the one.
 pub(super) fn choose(
     lib: &Library,
     devices: &Devices,
@@ -179,11 +179,20 @@ fn choose_among(
         };
         return Err(wrong(format!("{which} supports API `{api}` ({})", described(&ds))));
     }
-    let fitting: Vec<_> = pairs
+    let mut fitting: Vec<_> = pairs
         .iter()
         .copied()
         .filter(|&(_, a)| lib.has_code(decl, lib.apis()[a].0))
         .collect();
+    if let Some(((system, _), on)) = lib.system() {
+        let there = |d: usize| devices.slots[d].name == on;
+        if fitting.iter().any(|&(d, a)| there(d) && lib.apis()[a].0 == *system) {
+            fitting.retain(|&(d, a)| {
+                let (name, api) = &lib.apis()[a];
+                name == system || !there(d) || !api.facts.native || decl.code(name).is_some()
+            });
+        }
+    }
     match (fitting.as_slice(), pairs.as_slice()) {
         ([one], _) | ([], [one]) => Ok(*one),
         ([], several) => {

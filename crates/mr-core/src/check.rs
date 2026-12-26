@@ -1385,8 +1385,10 @@ pub struct Place {
 /// function does ([`Component::runs_in`], [`Library::open_in`]), on the first device slot that
 /// API reaches: its code is the same on each, so a further slot is nothing more to check. Its
 /// open functions run where their callers do, the check's consumers at the place; where the node
-/// cannot be put whole ([`Library::has_code`]) only they run there.
+/// cannot be put whole ([`Library::has_code`]) only they run there. The API the system runs in
+/// ([`Library::system`]) is the first where it is one.
 pub fn placements(lib: &Library, c: &Component) -> Vec<Place> {
+    let system = lib.system().map(|(a, on)| (a.0, on));
     let mut out = vec![];
     for (name, decl) in lib.apis() {
         let some = (0..c.functions.len()).any(|f| c.runs_in(f, name, decl.facts.native));
@@ -1394,11 +1396,17 @@ pub fn placements(lib: &Library, c: &Component) -> Vec<Place> {
             continue;
         }
         if let Some(reach) = (decl.reaches)().first() {
-            let unit = (!reach.host).then(|| (format!("k_{}", reach.device), reach.device.to_string()));
+            let unit = system.is_none_or(|s| s.1 != reach.device).then(|| (format!("k_{}", reach.device), reach.device.to_string()));
             out.push(Place { unit, api: name, shown: format!("{name} on {}", reach.device) });
         }
     }
+    out.sort_by_key(|p| system.is_none_or(|s| s.0 != p.api));
     out
+}
+
+/// The place of nodes where the system itself runs ([`Library::system`]), in the default unit.
+fn beside_the_system(lib: &Library) -> Option<Place> {
+    lib.system().map(|(a, _)| Place { unit: None, api: a.0, shown: String::new() })
 }
 
 /// Why `c`'s code offers no placement ([`placements`] empty): of each API its functions list,
@@ -1439,8 +1447,7 @@ type Way = (Generated, String, &'static str);
 /// gives is checked over values its stored form makes of drawn words; one of no stored form to
 /// compare by fails, saying so.
 pub fn split_round_trips(lib: &Library) -> Vec<(&'static str, &'static str, Result<usize, String>)> {
-    let Some(&(api, _)) = lib.apis().iter().find(|(_, a)| a.facts.native) else { return vec![] };
-    let place = Place { unit: None, api, shown: String::new() };
+    let Some(place) = beside_the_system(lib) else { return vec![] };
     let mut seen: Vec<(TypeId, crate::split::Identity)> = vec![];
     let mut out = vec![];
     let made = lib.made();
@@ -1508,8 +1515,7 @@ fn values_of(lib: &Library, port: &crate::Port, place: &Place) -> Result<(Vec<Va
 /// the way's knobs. Each value is written at the knobs' defaults, and at each mode of each knob, or
 /// each end of its range, the others at theirs.
 pub fn way_round_trips(lib: &Library) -> Vec<(String, &'static str, Result<usize, String>)> {
-    let Some(&(api, _)) = lib.apis().iter().find(|(_, a)| a.facts.native) else { return vec![] };
-    let place = Place { unit: None, api, shown: String::new() };
+    let Some(place) = beside_the_system(lib) else { return vec![] };
     let mut out = vec![];
     for (ty, port) in crate::input::stored_types(lib).into_iter().filter(|(_, p)| p.stored.is_some()) {
         let values = values_of(lib, &port, &place);

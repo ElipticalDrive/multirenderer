@@ -954,7 +954,7 @@ impl<const BESIDE: bool> DynNode for Marks<BESIDE> {
 
 fn marks<const BESIDE: bool>() -> Component {
     use mr_core::{Domain, FnDecl, Out, Port, Read, Stored, Write};
-    let api = mr_parts::library().apis().iter().find(|(_, a)| !a.facts.native).expect("an API holding words").0;
+    let api = mr_parts::planted::apis(&mr_parts::library()).1;
     static TYPES: std::sync::OnceLock<[mr_core::ApiType; 1]> = std::sync::OnceLock::new();
     let numbers = Port::of::<Vec<u32>>("out").stored(Stored {
         types: TYPES.get_or_init(|| [mr_core::ApiType { api, name: "u32", decls: "" }]),

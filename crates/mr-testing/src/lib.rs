@@ -854,20 +854,48 @@ pub fn unplaceable(lib: &Library, name: &str) -> Library {
     with(lib, name, c)
 }
 
-/// Planted: an API `unopenable` with the facts and device slots of the library's first native
-/// API, whose device cannot be opened (`planted: no such device`): a node running in it alone,
+/// Planted: an API `unopenable` with the facts of the native API the system runs in and on its
+/// device, which cannot be opened (`planted: no such device`): a node running in it alone,
 /// left to the compiler, is refused for what cannot be reached here.
 pub fn unopenable(lib: &Library) -> (&'static str, mr_core::ApiDecl) {
-    let native = &lib.apis().iter().find(|(_, d)| d.facts.native).expect("a native API").1;
+    let (_, native) = lib.system().expect("an API the system runs in").0;
     let decl = mr_core::ApiDecl {
         facts: mr_core::ApiFacts { fuses: false, ..native.facts },
-        reaches: native.reaches,
+        reaches: beside_the_system,
         open: mr_core::opener(|_| Err("planted: no such device".into())),
         cache: mr_core::Cache::None("it opens nothing"),
         forms: native.forms,
         combines: native.combines,
     };
     ("unopenable", decl)
+}
+
+/// Planted: an API `another` as native as the one the system runs in and on the same device, which
+/// no component names.
+pub fn another_native(lib: &Library) -> (&'static str, mr_core::ApiDecl) {
+    struct Calls;
+    impl Backend for Calls {
+        fn call(&self, node: &mut dyn mr_core::DynNode, f: usize, io: &mut mr_core::Io) {
+            node.call(f, io);
+        }
+    }
+    let (_, system) = lib.system().expect("an API the system runs in").0;
+    let decl = mr_core::ApiDecl {
+        facts: mr_core::ApiFacts { fuses: false, ..system.facts },
+        reaches: beside_the_system,
+        open: mr_core::opener(|_| Ok(Box::new(Calls))),
+        cache: mr_core::Cache::None("it builds nothing"),
+        forms: system.forms,
+        combines: system.combines,
+    };
+    ("another", decl)
+}
+
+/// The device the system runs on, reached by an API it does not run in.
+fn beside_the_system() -> Vec<mr_core::Reach> {
+    static ON: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
+    let device = ON.get_or_init(|| mr_parts::library().system().expect("an API the system runs in").1);
+    vec![mr_core::Reach { device, host: false }]
 }
 
 /// Component `make` with the code it has for API `from` as its code for `to` too.
@@ -912,17 +940,13 @@ fn alias_port(p: &mut mr_core::Port, from: &'static str, to: &'static str) {
     }
 }
 
-/// The library with its first API holding words given a second time under another name, every
+/// The library with its API of shader text given a second time under another name, every
 /// part's code for the one being its code for the other: a device it reaches then has two
 /// engines holding words. With the API's own name and that of the copy.
 pub fn twice() -> (Library, &'static str, &'static str) {
     let mut lib = mr_parts::library();
-    let (from, decl) = lib
-        .apis()
-        .iter()
-        .find(|(_, d)| !d.facts.native)
-        .map(|(n, d)| (*n, d.clone()))
-        .expect("an API holding words");
+    let from = mr_parts::planted::apis(&lib).1;
+    let decl = lib.apis().iter().find(|(n, _)| *n == from).expect("listed").1.clone();
     let to: &'static str = Box::leak(format!("{from}-again").into_boxed_str());
     for c in lib.components_mut().iter_mut() {
         c.1 = alias(c.1.clone(), from, to);
@@ -983,7 +1007,7 @@ pub fn formless(lib: &Library) -> (&'static str, &'static str, Library, Library)
     fn stated() -> mr_core::NodeType {
         mr_core::NodeType { form: &[IS], ..ty() }
     }
-    let native = lib.apis().iter().find(|(_, d)| d.facts.native).expect("a native API").0;
+    let native = mr_parts::planted::apis(lib).0;
     let component = |meta: &'static [(&'static str, &'static str)]| {
         let new = mr_core::node_maker(|_| -> Box<dyn mr_core::DynNode> { panic!("planted: never made") });
         let give = mr_core::FnDecl {
@@ -1079,12 +1103,11 @@ pub fn compile_feeding(structure: &BuiltStructure, lib: &Library, options: Optio
     Program::compile_fed(&feeding(lib, structure), lib, options)
 }
 
-/// The back end, opened on the host, of the library's native API that fuses (the one that builds
-/// native code from sources): the first such, or why there is none.
+/// The back end of the API the system runs in, opened where it does, if that builds functions
+/// together (native code from sources); or why there is none.
 pub fn fusing_backend(lib: &mr_core::Library) -> Result<Box<dyn mr_core::Backend>, String> {
-    let (_, decl) = lib.apis().iter().find(|(_, d)| d.facts.native && d.facts.fuses).ok_or("no native API that fuses")?;
-    let reach = (decl.reaches)().into_iter().find(|r| r.host).ok_or("it reaches no host")?;
-    (decl.open)(reach.device)
+    let ((_, decl), on) = lib.system().filter(|(a, _)| a.1.facts.fuses).ok_or("the system runs in no API that fuses")?;
+    (decl.open)(on)
 }
 
 /// `g` with each `(node, knob, value)` set: a knob of the node of that id, else a field of the

@@ -1885,10 +1885,11 @@ impl<F: FnMut(usize) + Send + 'static> DynNode for Through<F> {
     }
 }
 
-/// The first native API of `lib` and its first API of text: the APIs of a planted [`list`].
+/// The APIs a planted part is written for, wherever `lib` lists them: the native one the system
+/// runs in ([`mr_core::Library::system`]) and the one whose text is a shader.
 pub fn apis(lib: &mr_core::Library) -> (&'static str, &'static str) {
-    let api = |native: bool| lib.apis().iter().find(|(_, a)| a.facts.native == native).expect("an API").0;
-    (api(true), api(false))
+    let shader = lib.apis().iter().find(|(_, a)| a.facts.shader).expect("an API of shader text").0;
+    (lib.system().expect("an API the system runs in").0.0, shader)
 }
 
 /// A node writing its words at its output 0 when called: a planted size.

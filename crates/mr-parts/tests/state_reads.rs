@@ -148,7 +148,7 @@ impl DynNode for Elsewhere {
 #[test]
 fn a_function_without_native_code_is_passed_over() {
     let lib = mr_parts::library();
-    let device = lib.apis().iter().find(|(_, a)| !a.facts.native).expect("an API of text").0;
+    let device = mr_parts::planted::apis(&lib).1;
     let mut c = counter(false, false);
     c.outputs.push(Port { name: "asked", ..numbers() });
     c.functions.push(FnDecl {

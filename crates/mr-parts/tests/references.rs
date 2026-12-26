@@ -2259,11 +2259,11 @@ impl DynNode for Source {
     }
 }
 
-/// A source (code in the library's first native API only) of a node type contract `name` checks,
+/// A source (code in the API the system runs in only) of a node type contract `name` checks,
 /// giving the inputs of its case `case`.
 fn breaking(name: &'static str, case: usize) -> Component {
     let lib = mr_parts::library();
-    let native = lib.apis().iter().find(|(_, d)| d.facts.native).expect("a native API").0;
+    let native = mr_parts::planted::apis(&lib).0;
     let contract = lib.component(name).unwrap();
     let made = lib.made();
     let checked = |c: &&Component| c.inputs.is_empty() && mr_core::check::references_of(&lib, c).contains(&name);

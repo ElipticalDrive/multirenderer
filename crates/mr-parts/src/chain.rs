@@ -185,7 +185,7 @@ pub fn names(structure: &BuiltStructure, effects: &[Effect]) -> Vec<String> {
 fn has_code_on(structure: &BuiltStructure, lib: &Library, c: &Component, unit: Option<&str>) -> bool {
     let unit = unit.or(structure.topology.default.as_deref());
     let reached = |on: &dyn Fn(&mr_core::Reach) -> bool| lib.apis().iter().any(|(api, a)| (a.reaches)().iter().any(on) && lib.has_code(c, api));
-    let Some(name) = unit else { return reached(&|r| r.host) };
+    let Some(name) = unit else { return lib.system().is_some_and(|(_, on)| reached(&|r| r.device == on)) };
     match structure.topology.unit(name) {
         Some(u) if u.is_group() => u.members.iter().all(|m| has_code_on(structure, lib, c, Some(m))),
         Some(u) => reached(&|r| u.devices.iter().any(|d| d == r.device)),

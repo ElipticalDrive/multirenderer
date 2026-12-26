@@ -503,9 +503,8 @@ fn a_device_that_cannot_be_opened_is_unchecked_unless_required() {
         return;
     };
     let mut lib = changing::library();
-    let native = |a: &str| lib.apis().iter().any(|(n, d)| *n == a && d.facts.native);
     let (name, mut c) = (KEPT, lib.component(KEPT).unwrap());
-    let (facts, forms, combines) = lib.apis().iter().find(|(n, _)| native(n)).map(|(_, d)| (d.facts, d.forms, d.combines)).expect("a native API");
+    let (facts, forms, combines) = lib.system().map(|((_, d), _)| (d.facts, d.forms, d.combines)).expect("an API the system runs in");
     lib.apis_mut().push((
         "unopenable",
         mr_core::ApiDecl {

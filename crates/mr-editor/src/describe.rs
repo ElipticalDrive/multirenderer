@@ -284,18 +284,15 @@ pub struct Described {
     shown: HashSet<String>,
 }
 
-/// The device slots some API of `lib` reaches here, the default unit's the first that is a host.
+/// The device slots some API of `lib` reaches here, the default unit's the one the system runs on.
 fn devices(lib: &Library) -> Vec<Device> {
+    let system = lib.system().map(|(_, on)| on);
     let mut out: Vec<Device> = vec![];
     for (api, decl) in lib.apis() {
         for reach in (decl.reaches)() {
-            let host = reach.host && !out.iter().any(|d| d.host);
             match out.iter_mut().find(|d| d.name == reach.device) {
-                Some(d) => {
-                    d.apis.push(api);
-                    d.host |= host;
-                }
-                None => out.push(Device { name: reach.device, host, apis: vec![api] }),
+                Some(d) => d.apis.push(api),
+                None => out.push(Device { name: reach.device, host: system == Some(reach.device), apis: vec![api] }),
             }
         }
     }

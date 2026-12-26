@@ -1789,9 +1789,9 @@ impl DynNode for Asks {
     }
 }
 
-/// The first API of the library holding words.
+/// The API holding words the planted are written for.
 fn words_api() -> &'static str {
-    mr_parts::library().apis().iter().find(|(_, a)| !a.facts.native).map(|(n, _)| *n).expect("an API holding words")
+    mr_parts::planted::apis(&mr_parts::library()).1
 }
 
 /// Numbers with a stored form in the API holding words too (one `u32` each).

@@ -144,7 +144,7 @@ fn the_parts_of_its_type() {
 /// The library's API whose text is a shader, by what the API states of itself (this file names
 /// no API).
 fn text_api(lib: &mr_core::Library) -> &'static str {
-    lib.apis().iter().find(|(_, a)| a.facts.shader).expect("an API of shader text").0
+    mr_parts::planted::apis(lib).1
 }
 
 /// A second API of text code, sorted before the rest, does not take the lint's place.

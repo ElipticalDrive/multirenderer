@@ -82,7 +82,7 @@ fn nest(name: &'static str) -> Port {
 
 fn native() -> &'static str {
     static NATIVE: OnceLock<&str> = OnceLock::new();
-    NATIVE.get_or_init(|| mr_parts::library().apis().iter().find(|(_, a)| a.facts.native).expect("a native API").0)
+    NATIVE.get_or_init(|| mr_parts::planted::apis(&mr_parts::library()).0)
 }
 
 fn number(name: &'static str) -> Port {

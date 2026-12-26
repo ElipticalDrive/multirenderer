@@ -429,12 +429,12 @@ fn marks(name: &'static str) -> Port {
 }
 
 fn native(lib: &Library) -> &'static str {
-    lib.apis().iter().find(|(_, a)| a.facts.native).expect("a native API").0
+    planted::apis(lib).0
 }
 
 /// An API holding words (no native one).
 fn holding(lib: &Library) -> &'static str {
-    lib.apis().iter().find(|(_, a)| !a.facts.native).expect("an API holding words").0
+    planted::apis(lib).1
 }
 
 /// The input `view` of a featured part, reading the features `features`.

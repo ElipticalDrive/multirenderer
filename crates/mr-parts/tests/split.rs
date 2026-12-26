@@ -634,11 +634,8 @@ const ITEMS: u32 = 200;
 /// The size of the grid the items scatter into: one row.
 const GRID: [u32; 2] = [256, 1];
 
-/// The library's native API and the API holding words, by their facts.
 fn apis() -> (&'static str, &'static str) {
-    let lib = mr_parts::library();
-    let api = |native: bool| lib.apis().iter().find(|(_, a)| a.facts.native == native).expect("an API").0;
-    (api(true), api(false))
+    mr_parts::planted::apis(&mr_parts::library())
 }
 
 /// A list of words; `items`: one that splits, as its stored form, into runs of items.

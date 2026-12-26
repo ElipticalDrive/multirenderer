@@ -114,9 +114,9 @@ fn an_input_of_each_stored_type_reaches_its_reader_and_holds() {
         assert_eq!(*output(&mut p), empty, "{name}: unset, the empty value");
         let stored = port.stored.unwrap();
         // What a type stating a form gives out: the canonical words put in the form by the
-        // system's own function for it in the native API, the knobs at their values where the
+        // system's own function for it in the API it runs in, the knobs at their values where the
         // view requests none; a type stating none, the canonical words.
-        let native = lib.apis().iter().find(|(_, a)| a.facts.native).expect("a native API").1.forms;
+        let native = lib.system().expect("an API the system runs in").0.1.forms;
         let canonical = |w: &[u32]| {
             let mut v = (stored.download)(w, None, stored.held);
             if let Some(form) = stored.form {

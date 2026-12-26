@@ -205,9 +205,8 @@ impl Topology {
 
     /// The cores its units run on, and which each runs on.
     pub(crate) fn driven(&self, lib: &Library, machine: usize) -> Driven {
-        let hosts: Vec<&str> = lib.apis().iter().flat_map(|(_, a)| (a.reaches)()).filter(|r| r.host).map(|r| r.device).collect();
-        // The device the system runs on: the first an API of the library reaches so.
-        let owns = |u: &UnitSpec| hosts.first().is_some_and(|h| u.devices.iter().any(|d| d == h));
+        let system = lib.system().map(|(_, on)| on);
+        let owns = |u: &UnitSpec| system.is_some_and(|on| u.devices.iter().any(|d| d == on));
         let mut out = Driven { groups: vec![Cores { units: vec![], size: machine }], of: vec![WHOLE; self.units.len()], default: WHOLE, refused: vec![] };
         for (k, u) in self.units.iter().enumerate() {
             let mut refuse = |why: String| out.refused.push(Invalid::new(&u.name, why));

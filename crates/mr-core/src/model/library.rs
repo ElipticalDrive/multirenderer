@@ -147,6 +147,13 @@ impl Library {
         &mut self.components
     }
 
+    /// Where the system itself runs: the native API saying so and its device
+    /// ([`crate::Reach::host`]), which one API of a library states, wherever it is listed.
+    pub fn system(&self) -> Option<(&(&'static str, crate::ApiDecl), &'static str)> {
+        let on = |a: &crate::ApiDecl| (a.reaches)().into_iter().find(|r| r.host).map(|r| r.device);
+        self.apis.iter().filter(|(_, a)| a.facts.native).find_map(|a| Some((a, on(&a.1)?)))
+    }
+
     /// The node types to change in place; the library draws a new identity.
     pub fn types_mut(&mut self) -> &mut Vec<(&'static str, MakeNodeType)> {
         self.identity = new_identity();

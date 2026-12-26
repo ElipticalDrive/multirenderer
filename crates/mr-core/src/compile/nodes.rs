@@ -137,14 +137,9 @@ impl Making<'_> {
         self.nodes.len() - 1
     }
 
-    /// The engine where the system's own nodes run: a native API on the host.
+    /// The engine where the system's own nodes run ([`Library::system`]).
     pub(super) fn host(&mut self) -> Vec<usize> {
-        let devices = Devices::of(self.lib);
-        let native = |d: usize| devices.slots[d].apis.iter().copied().find(|&a| self.lib.apis()[a].1.facts.native);
-        match devices.host.and_then(|d| Some((d, native(d)?))) {
-            Some((device, api)) => vec![self.engine(&devices, device, api)],
-            None => vec![],
-        }
+        self.lib.system().map(|(api, device)| self.engine(device, api)).into_iter().collect()
     }
 
     /// Binds every input bound to slot `from` to `to` instead; returns their nodes, one per
@@ -160,9 +155,8 @@ impl Making<'_> {
         bound
     }
 
-    /// The engine of API `api` on device `device` (indices), opened once something read runs there.
-    fn engine(&mut self, devices: &Devices, device: usize, api: usize) -> usize {
-        let (device, api) = (devices.slots[device].name, &self.lib.apis()[api]);
+    /// The engine of API `api` on device `device`, opened once something read runs there.
+    fn engine(&mut self, device: &'static str, api: &(&'static str, crate::ApiDecl)) -> usize {
         self.engines.iter().position(|e| (e.device, e.api) == (device, api.0)).unwrap_or_else(|| {
             self.engines.push(Engine::new(device, api));
             self.engines.len() - 1
@@ -329,7 +323,7 @@ pub(super) fn make_nodes<'a>(
         m.misfits.extend(unfit.iter().map(|e| (n, e.clone())));
         m.homeless.extend(homeless.then_some(n));
         m.feature_own.extend(own.iter().enumerate().filter(|&(f, &k)| f != k).map(|(f, &k)| ((n, f), k)));
-        let engines = chosen.iter().map(|&(device, api)| m.engine(&devices, device, api)).collect();
+        let engines = chosen.iter().map(|&(device, api)| m.engine(devices.slots[device].name, &lib.apis()[api])).collect();
         add_node(&mut m, given, spec, decl.clone(), knobs.clone(), engines);
     }
     m

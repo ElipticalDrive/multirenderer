@@ -658,6 +658,21 @@ const API: Kind = Kind {
                 (seen, Thing::new(PLANTED, decl))
             },
         }),
+        says("the system runs in one, a native one", Author, Walk {
+            ask: |seen, t| {
+                let says = |d: &ApiDecl| (d.reaches)().iter().any(|r| r.host);
+                let others = seen.library.apis().iter().filter(|(n, d)| *n != t.name && says(d)).count();
+                let decl = t.of::<ApiDecl>();
+                kept(!says(decl) || decl.facts.native && others == 0, "it says that the system runs in it, which another says too or a native one alone may")
+            },
+            planted: || {
+                let mut seen = running(FACTS, |_| {});
+                let reaches = || vec![mr_core::Reach { device: "planted", host: true }];
+                let decl = ApiDecl { reaches, ..seen.library.apis()[0].1.clone() };
+                *seen.library.apis_mut() = vec![(PLANTED, decl.clone()), ("beside", decl.clone())];
+                (seen, Thing::new(PLANTED, decl))
+            },
+        }),
     ],
 };
 

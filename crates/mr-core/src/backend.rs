@@ -85,8 +85,10 @@ pub struct Tie {
 pub struct Reach {
     /// The device slot's name (`cpu`, `gpu`, ...).
     pub device: &'static str,
-    /// The device the system itself runs on: the one the default unit lives on, unless the
-    /// program states another, and the only one with cores a unit owns ([`crate::topology`]).
+    /// The system itself runs here, in this API: one native API of a library says so, of one
+    /// device ([`crate::Library::system`]); another reaching that device does not. The device is
+    /// the one the default unit lives on, unless the program states another, and the only one with
+    /// cores a unit owns ([`crate::topology`]).
     pub host: bool,
 }
 

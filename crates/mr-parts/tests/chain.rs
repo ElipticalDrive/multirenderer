@@ -510,7 +510,7 @@ fn an_effect_is_on_a_unit_it_has_code_for_or_refused_by_name() {
     assert!(refused.contains("`hosted`") && refused.contains(&format!("unit `{gpu}`")), "{refused}");
     let lacking = on(&g, planted::HALVED, Some("nowhere")).unwrap_err();
     assert!(lacking.contains("unit `nowhere`"), "{lacking}");
-    let host = lib.apis().iter().flat_map(|(_, a)| (a.reaches)()).find(|r| r.host).unwrap().device;
+    let host = lib.system().unwrap().1;
     g.topology.units.push(mr_core::UnitSpec::on("cores", &[host]));
     assert_eq!(unit(on(&g, planted::HALVED, Some("cores"))), Some("cores".into()));
     let of = |c: &str| places(&g, &lib, &lib.component(c).unwrap()).into_iter().map(String::from).collect::<Vec<_>>();
