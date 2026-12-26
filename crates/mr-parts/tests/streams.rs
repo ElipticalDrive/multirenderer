@@ -398,6 +398,28 @@ fn a_programs_own_way_that_loses_what_it_says_it_keeps_is_caught_by_its_name() {
     assert!(other.failures.len() == 1 && other.failures[0].contains("`way of_text`"), "{other:?}");
 }
 
+/// A mode's name set on a node whose component is not known, by the program or by a named setting:
+/// the node is refused for that alone, whatever its knob is set to.
+#[test]
+fn a_node_of_no_known_type_set_by_a_modes_name_is_refused_for_the_type_alone() {
+    let lib = library(both);
+    let refused = |settings: &[&str], in_program: bool| {
+        let s = Structure::default();
+        let source = s.node("planted_numbers").named("source");
+        let written = s.node("write").named("written").knob("way", "shifted");
+        written.read("value", source.out("numbers"));
+        let read = s.node("read").named("read").of("no such type");
+        let read = if in_program { read.knob("way", "shifted") } else { read };
+        read.read("stream", written.out("stream"));
+        s.output(read.out("value")).named("o");
+        let mut a = s.assembled(lib.clone()).unwrap_or_else(|e| panic!("{e}"));
+        Settings::parse(settings.iter().copied()).unwrap().apply(&mut a.structure, &a.library, &[]).unwrap_or_else(|e| panic!("{e}"));
+        Program::refused(&a.structure, &a.library, Options::default())
+    };
+    assert_eq!(refused(&[], true), [(Why::Unknown, "read")]);
+    assert_eq!(refused(&["read.way=shifted"], false), [(Why::Unknown, "read")]);
+}
+
 /// [`Turned`] in all it declares, turning the other way.
 struct TurnedBack;
 

@@ -842,8 +842,11 @@ impl Structure {
             let Some(lib) = lib.filter(|_| g.nodes[k].knobs.is_empty()) else { continue };
             let word = n.knobs.iter().any(|(_, v)| matches!(v, Setting::Word(_)));
             let decl = word.then(|| crate::split::component_of(&g, lib, &nodes[k])).flatten();
+            // Of no component known, refused for that when compiled, a word is no value.
+            let unknown = word && decl.is_none();
+            let set: Values = n.knobs.iter().filter(|(_, v)| !unknown || matches!(v, Setting::Number(_))).cloned().collect();
             let decls = decl.map_or(vec![], |c| c.knobs);
-            g.nodes[k].knobs = numbers(&n.knobs, &decls).map_err(|e| format!("node `{}`: {e}", nodes[k]))?;
+            g.nodes[k].knobs = numbers(&set, &decls).map_err(|e| format!("node `{}`: {e}", nodes[k]))?;
         }
         for (o, name) in made.outputs.iter().zip(outputs) {
             for (call, at) in [(Call::Output, o.places.made), (Call::Named, o.places.said(Call::Named, ""))] {

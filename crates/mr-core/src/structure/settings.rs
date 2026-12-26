@@ -245,7 +245,11 @@ fn one(s: &Said, g: &mut BuiltStructure, lib: &Library, others: &[&str]) -> Resu
                 let all = knobs.iter().map(|k| k.name);
                 return Err(format!("`{running}` has no knob `{knob}` (its knobs: {})", listed(all)));
             }
-            let v = knob_value(declared.as_deref().unwrap_or_default(), knob, &s.value)?;
+            // Of no component known, refused for that when compiled, a word is no value.
+            let v = match (&declared, knob_value(declared.as_deref().unwrap_or_default(), knob, &s.value)) {
+                (None, Err(_)) => return Ok(()),
+                (_, v) => v?,
+            };
             let knobs = &mut g.nodes[at].knobs;
             knobs.retain(|(k, _)| k != knob);
             knobs.push((knob.into(), v));
