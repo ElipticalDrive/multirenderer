@@ -40,16 +40,26 @@ What its parts hold: [lights, media, textures](world-parts.md).
   wish goes back along the world edge until something can provide the region, by generating or by
   retrieving it, and the region goes forward into the storage that lacks it. Where nothing can
   provide it, the answer that comes back is that the region failed (owner, 2026-12-26).
+- A wish is any set of cuboid regions and, for each, which pieces of information about it are to be
+  received. Regions whose sides are powers of two are only cheaper: whoever answers may handle them
+  by faster code (owner, 2026-12-26).
+  - **◇** A piece of information is a part the edge's type states, given on demand as any part is
+    ([Edge types](edge-types.md)); detail, where a world offers it, is one of them. A wish naming
+    no part asks for all the edge holds.
+  - **◇** No region is refused, widened or narrowed for its shape. Information the edge does not
+    hold, or the source cannot give there, is marked as a region that failed is.
 
 ### G27 The world edge carries both ways
 
 - Whatever takes a world edge directly as its input, the storages foremost, coordinates through that
   edge. It carries both ways, also where it is serialized: one pipe (owner, 2026-12-26).
-  - **◇** What travels is a state, never a single message: back, the regions wanted, each with its
-    detail and its priority; between the storages, what each of them holds. The newest state counts.
-  - **◇** A region stays while it is wanted; any other may go when space is needed.
+  - **◇** What travels is a state, never a single message: back, the wishes, each region with
+    its priority; forward, what was given and what failed; between the storages, what each of them
+    holds. The newest state counts.
+  - Receivers of one edge each hold the union of what they want (owner, 2026-12-26). **◇** A region
+    stays while one of them wants it; any other may go when space is needed.
   - **◇** Where nobody states a wish, everything is wanted, and this costs nothing.
-  - **◇** A storage may provide a region to another storage on the same edge, only at the detail
+  - **◇** A storage may provide a region to another storage on the same edge, only what was
     asked for. The source and the providers behind it (memory, disk, a generator, a server) are a
     chain, each passing on what it cannot give; they decide only how a region asked for is got.
   - **◇** A region that cannot be given is marked *cannot ever* or *not now*; the second is asked
@@ -78,22 +88,30 @@ What its parts hold: [lights, media, textures](world-parts.md).
 - The storage mechanism decides when to load and what, by its strategy. A user may override that
   strategy with one of their own, and the system must ensure that they can (owner, 2026-12-26).
 - Whatever takes a world edge directly may implement any number of such strategies; which one it
-  uses is a knob of that node (owner, 2026-12-26). **◇** The knob's values are the strategies the
-  node states, with parameters as an edge type's ways have them ([Edge types](edge-types.md),
-  Serialization). Where it takes one of the program's own, that is given there as any choice of a
-  component is, without rewriting the storage; written in the common terms, one strategy serves
-  every storage that takes strategies.
+  uses is a knob of that node (owner, 2026-12-26). **◇** Written in the common terms, one strategy
+  serves every storage that takes strategies.
+- A strategy is part of its storage. The storage offers a place where its behaviour is extended
+  without changing the library: a program's own strategy goes there from the program's Rust (owner,
+  2026-12-26).
+  - **◇** So no node stands beside a storage for its strategy: a program sees, wires and names none.
+  - **◇** The knob's values are the strategies the node states and those the program gave that node,
+    with parameters as an edge type's ways have them. The place is the one a type's ways stand in
+    ([Edge types](edge-types.md), Serialization), so a program gives a generic node a way of its own
+    likewise. What a strategy needs beside the storage's own inputs it states as optional inputs,
+    shown as the node's own as its parameters are.
 
 ### G28 The heuristic from the view
 
 - A heuristic informs the strategy, so that whoever writes one need not find out what matters: from
   the view it can be computed approximately, without rendering, what is visible and what affects the
   image (owner, 2026-12-26).
-  - **◇** The heuristic is given by a replaceable node over the view and the world, or by the
-    program. A storage knows no view: its strategy reads the heuristic and what the other side
-    states, and asks for regions.
-  - **◇** That node counts an absent part as see-through. It takes in what lies towards the lights
-    where shadows are requested, and a radius around what is visible where bounces are.
+- The heuristic is given by a node or by the program. That node is one like any other: it reads
+  anything from its inputs, and requests another optional input where it needs one (owner,
+  2026-12-26).
+  - **◇** A storage knows no view: its strategy reads the heuristic and what the other side states,
+    and asks for regions.
+  - **◇** The node shipped counts an absent part as see-through. It takes in what lies towards the
+    lights where shadows are requested, and a radius around what is visible where bounces are.
 
 ### G23, G29 Nothing waits for a region, and no technique is told
 
