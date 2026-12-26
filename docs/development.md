@@ -74,3 +74,6 @@ cross-checked with clippy; `all` checks both and makes the release build; full l
 `target/logs/`). Among the tests are the
 binding tests: code outside a part's directory never names it, and a copy of the tree with
 only new part directories added builds and lists them.
+
+On Windows, build with `--profile verify` (or `--release`): unoptimised, the parts' library exports
+more than the 65535 names a DLL may, and does not link.

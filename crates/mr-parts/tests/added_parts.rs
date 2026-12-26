@@ -18,10 +18,17 @@ fn adding_parts_touches_only_their_files() {
         .collect::<Vec<_>>();
     assert!(added.iter().any(|p| p.0 == "components") && added.iter().any(|p| p.0 == "nodes") && added.iter().any(|p| p.0 == "edges"));
 
+    // The core optimised: unoptimised, its checks of every part's code took 110 s of CPU (12 s so),
+    // more than building it does. On Windows the profile that links there: a library may export
+    // 65535 names, and unoptimised the parts' exports more.
+    let built = match cfg!(windows) {
+        true => ["--profile", "verify"],
+        false => ["--config", "profile.dev.package.mr-core.opt-level=2"],
+    };
     let out = Command::new(env!("CARGO"))
-        // The core optimised: unoptimised, its checks of every part's code took 110 s of CPU
-        // (12 s so), more than building it does.
-        .args(["run", "-q", "--config", "profile.dev.package.mr-core.opt-level=2", "--", "parts"])
+        .args(["run", "-q"])
+        .args(built)
+        .args(["--", "parts"])
         .current_dir(&tree)
         .env("CARGO_TARGET_DIR", root().join("target/binding/build"))
         .env_remove("RUSTFLAGS")
