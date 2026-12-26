@@ -10,8 +10,8 @@
 use mr_testing::exact::{compare, met};
 use mr_testing::unopened;
 use mr_parts::{Fed, image::Image, reach::Reach};
-use mr_core::{BuiltStructure, Ray};
-use mr_testing::{built, placed};
+use mr_core::{BuiltStructure, Invalid, Program, Ray};
+use mr_testing::{built, fed_by, placed};
 
 const SCREEN: [u32; 2] = [160, 100];
 /// The material of the test's meshes, which the world (materials 1 to 5) never has.
@@ -29,9 +29,14 @@ fn structure(name: &str, gpu: bool) -> BuiltStructure {
     g
 }
 
-/// The program of `g`, or `None` where its devices cannot be opened. Its world input, if any, fed the test world.
+/// The program of `g` ([`opened`]).
 fn program(g: &BuiltStructure) -> Option<Fed> {
-    match mr_testing::compile_feeding(g, &mr_parts::library(), Default::default()).map(mr_testing::fed) {
+    opened(Program::compile(g, &mr_parts::library()))
+}
+
+/// The program `made`, or `None` where its devices cannot be opened. Its world input, if any, fed the test world.
+fn opened(made: Result<Program, Vec<Invalid>>) -> Option<Fed> {
+    match made.map(mr_testing::fed) {
         Ok(p) => Some(p),
         Err(e) if unopened(&e) => {
             eprintln!("SKIPPED: {e:?}");
@@ -262,16 +267,16 @@ fn rays(seed: u32) -> Vec<(Ray, Reach)> {
 fn joined_meshes_differ_between_apis_only_where_their_triangles_are_met_at_one_distance() {
     // Its many programs find the devices open.
     let _keep = mr_core::Keep::new();
+    let lib = mr_parts::library();
     let structure = |gpu: bool, seed: u32| {
-        built(|s| {
+        let g = built(|s| {
             let gpu = gpu.then(|| s.unit(&["gpu"]));
             let view = s.input("camera data").named("view").field("w", 64).field("h", 64);
             let q = [0, 1].map(|k| {
-                let m = s.node("random_triangles").named(&format!("m{k}"));
-                m.knob("count", 24).knob("touch", 1).knob("range", 2).knob("seed", f64::from(seed + 100 * k));
+                let m = s.input("triangles").named(&format!("m{k}"));
                 let q = s.node("triangle_query").named(&format!("q{k}"));
-                q.read("triangles", m.out("triangles"));
-                s.output(m.out("triangles")).named(&format!("m{k}"));
+                q.read("triangles", m);
+                s.output(m).named(&format!("m{k}"));
                 q
             });
             let j = placed(s.node("query_join").named("j"), gpu);
@@ -283,7 +288,9 @@ fn joined_meshes_differ_between_apis_only_where_their_triangles_are_met_at_one_d
                 p.read("view", view);
                 s.output(p.out("hits")).named(&format!("h{n}"));
             }
-        })
+        });
+        let knobs = |seed: u32| [("count", 24.0), ("touch", 1.0), ("range", 2.0), ("seed", f64::from(seed))];
+        fed_by(&lib, &g, &[("m0", "random_triangles", &knobs(seed)), ("m1", "random_triangles", &knobs(seed + 100))])
     };
     let t_of = |h: &[u32; 8]| f32::from_bits(h[0]);
     // A hit's cell and material, as the measure of hits compares.
@@ -292,7 +299,7 @@ fn joined_meshes_differ_between_apis_only_where_their_triangles_are_met_at_one_d
     for seed in 1..=40 {
         // Per API the meshes and the hits of the two and of their join.
         let run = |gpu| {
-            let out = program(&structure(gpu, seed))?.frame().unwrap_or_else(|e| panic!("{e:?}"));
+            let out = opened(Program::compile_fed(&structure(gpu, seed), &lib, Default::default()))?.frame().unwrap_or_else(|e| panic!("{e:?}"));
             let words = |n: &str| out.iter().find(|o| o.name == n).unwrap().words.clone();
             // An output holds every part its producer gives: the corners and material lead each
             // of its 24 triangles.

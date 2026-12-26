@@ -3,10 +3,10 @@
 //! camera, a move of it and edits of the world, on the CPU and on the GPU, the picture following
 //! each change and settling after it; and the pole its corner rays miss where the tiles' grid
 //! stands still, found where it moves (what no corner ray met is lossy by design).
-use mr_testing::{Framed, structure, knobbed, outputs_at, unopened};
+use mr_testing::{Framed, end, fed_by, input_node, structure, knobbed, outputs_at, unopened};
 
 use mr_parts::{Fed, image::Image};
-use mr_core::BuiltStructure;
+use mr_core::{BuiltStructure, Invalid, Program};
 
 const SCREEN: [u32; 2] = [160, 100];
 
@@ -18,8 +18,10 @@ struct Frame {
     faces: usize,
 }
 
-fn program(g: &BuiltStructure) -> Option<Fed> {
-    match mr_testing::compile_feeding(g, &mr_parts::library(), Default::default()).map(mr_testing::fed) {
+/// The program `made`, its world input, if any, fed the test world; `None` where its devices cannot
+/// be opened.
+fn opened(made: Result<Program, Vec<Invalid>>) -> Option<Fed> {
+    match made.map(mr_testing::fed) {
         Ok(p) => Some(p),
         Err(e) if unopened(&e) => {
             eprintln!("SKIPPED: {e:?}");
@@ -59,7 +61,7 @@ fn observed(mut g: BuiltStructure) -> BuiltStructure {
 /// is given again as changes), the edits stopped at frame 22 (a restart again) and still to frame
 /// 29. Empty where its device cannot be opened.
 fn phases(name: &str) -> Vec<Frame> {
-    let Some(mut p) = program(&observed(structure(name))) else { return vec![] };
+    let Some(mut p) = opened(Program::compile(&observed(structure(name)), &mr_parts::library())) else { return vec![] };
     println!("{name}:");
     (0..30)
         .map(|k| {
@@ -107,32 +109,27 @@ fn rays_fall_to_a_small_share_and_the_picture_follows() {
     }
 }
 
-/// Structure `name` with its world input replaced by a planted one: a pole one cell thick (x 0..1,
-/// y 0..12, z 0..1) and a strip far below it (x -40..41, y -20, z 0) widening the volume's bounds
-/// around the pole, seen from 60 cells away (eye x 2: the unshifted grid's corners pass beside
-/// the pole), `knobs` set.
-fn planted(name: &str, knobs: &[(&str, &str, f64)]) -> BuiltStructure {
-    let mut g = mr_testing::structure(name);
-    g.nodes.insert(0, mr_testing::node_of("cells", "stated_cells"));
+/// Structure `name`, its cells those of an input `cells` fed a planted world: a pole one cell thick
+/// (x 0..1, y 0..`height`, z 0..1) and a strip far below it (x -40..41, y -20, z 0) widening the
+/// volume's bounds around the pole, seen from 60 cells away (eye x 2: the unshifted grid's corners
+/// pass beside the pole), `knobs` set.
+fn planted(name: &str, height: f64, knobs: &[(&str, &str, f64)]) -> Fed {
+    let (lib, mut g) = (mr_parts::library(), structure(name));
+    g.inputs.push(input_node("cells", "world changes", &[]));
     for e in g.edges.iter_mut().filter(|e| e.from.node == "world" && e.to.port == "changes") {
-        e.from = mr_testing::end("cells.changes");
+        e.from = end("cells");
     }
-    let pole = [("a_x0", 0.0), ("a_y0", 0.0), ("a_z0", 0.0), ("a_x1", 1.0), ("a_y1", 12.0), ("a_z1", 1.0), ("a_material", 3.0)];
+    let pole = [("a_x0", 0.0), ("a_y0", 0.0), ("a_z0", 0.0), ("a_x1", 1.0), ("a_y1", height), ("a_z1", 1.0), ("a_material", 3.0)];
     let strip = [("b_x0", -40.0), ("b_y0", -20.0), ("b_z0", 0.0), ("b_x1", 41.0), ("b_y1", -19.0), ("b_z1", 1.0), ("b_material", 5.0)];
-    let view = [("x", 2.0), ("y", 5.0), ("z", -60.0), ("tx", 2.0), ("ty", 5.0), ("tz", 0.0)];
-    let mut all: Vec<(&str, &str, f64)> = pole.iter().chain(&strip).map(|&(k, v)| ("cells", k, v)).collect();
-    all.extend(view.iter().map(|&(k, v)| ("view", k, v)));
-    all.extend_from_slice(knobs);
-    g = knobbed(&g, &all);
-    g
+    let view = [("x", 2.0), ("y", 5.0), ("z", -60.0), ("tx", 2.0), ("ty", 5.0), ("tz", 0.0)].map(|(k, v)| ("view", k, v));
+    let g = fed_by(&lib, &knobbed(&g, &[&view, knobs].concat()), &[("cells", "stated_cells", &[pole, strip].concat())]);
+    opened(Program::compile_fed(&g, &lib, Default::default())).unwrap()
 }
 
 /// Of each of `count` frames of `name` (planted, `knobs`), the pixels showing something other than
 /// the sky's rows: those differing from the same frame of the world without the pole.
 fn pole_pixels(name: &str, knobs: &[(&str, &str, f64)], count: usize) -> Vec<usize> {
-    let none = [&[("cells", "a_y1", 0.0)], knobs].concat();
-    let mut with = program(&planted(name, knobs)).unwrap();
-    let mut without = program(&planted(name, &none)).unwrap();
+    let [mut with, mut without] = [12.0, 0.0].map(|height| planted(name, height, knobs));
     (0..count)
         .map(|_| {
             let (a, b) = (run(&mut with), run(&mut without));

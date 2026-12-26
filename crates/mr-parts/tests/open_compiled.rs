@@ -10,15 +10,16 @@ use mr_testing::shipped_and;
 use mr_core::{Access, Builds, Component, Domain, Feature, FnDecl, BuiltStructure, Options, Out, Port, Program, Read, Write};
 use mr_parts::image::Image;
 use mr_parts::planted::{self, once};
-use mr_testing::{built, edge_mut, end, link};
+use mr_core::feed::Generated;
+use mr_testing::{built, edge_mut, end, fed_by, link};
 
 const SCREEN: [u32; 2] = [64, 40];
 
 /// The images of the third frame of `g` (the world arrives on the first; the third runs after
 /// any frame that checks a build), and the calls made through dynamic forms in it; `None` where
 /// its devices cannot be opened here.
-fn counted(g: &BuiltStructure, options: Options) -> Option<(Vec<(String, Image)>, u64)> {
-    let mut p = match mr_testing::compile_feeding(g, &mr_parts::library(), options) {
+fn counted(g: &Generated, options: Options) -> Option<(Vec<(String, Image)>, u64)> {
+    let mut p = match Program::compile_fed(g, &mr_parts::library(), options) {
         Err(e) if mr_testing::unopened(&e) => return None,
         made => made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}")),
     };
@@ -39,6 +40,7 @@ fn native_callers_make_no_indirect_call_of_open_functions_compiled_in() {
     let mut seen = 0;
     // Beside the shipped programs, the native callers of open functions a setting chooses.
     for (name, g) in shipped_and(&["spine walk=brute_walk", "spine view.extent=1"]) {
+        let g = Generated::new(g);
         let Some((dynamic, through)) = counted(&g, Options { fuse: false, ..Options::default() }) else {
             eprintln!("SKIPPED: {name}: its devices cannot be opened here");
             continue;
@@ -99,7 +101,8 @@ fn every_native_component_with_open_functions_states_its_element_functions() {
 }
 
 /// The spine shaded by shadow maps cast through its query `query` (`walk` the primary rays' own, its hits
-/// holding the orientation the maps read; `plain` another, holding no part).
+/// holding the orientation the maps read; `plain` another, holding no part), by the lights of its
+/// input `light` ([`lit`]).
 fn shadowed(query: &str) -> BuiltStructure {
     built(|s| {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200).field("lighting", 1);
@@ -111,7 +114,7 @@ fn shadowed(query: &str) -> BuiltStructure {
         let plain = s.node("brute_walk").named("plain");
         let prim = s.node("primary").named("prim");
         let shade = s.node("lit_shade").named("shade");
-        let light = s.node("random_direction_light").named("light");
+        let light = s.input("light list").named("light");
         store.read("changes", world);
         walk.read("volume", store.out("volume"));
         plain.read("volume", store.out("volume"));
@@ -120,17 +123,20 @@ fn shadowed(query: &str) -> BuiltStructure {
         shade.read("hits", prim.out("hits"));
         shade.read("materials", world);
         shade.read("sky", world);
-        shade.read("lights", light.out("lights"));
+        shade.read("lights", light);
         shade.read("camera", cam.out("camera"));
         let caster = if query == "walk" { walk } else { plain };
-        mr_testing::shared(s, "shadow_map", None, view, light.out("lights"), [cam, caster, prim, shade]);
+        mr_testing::shared(s, "shadow_map", None, view, light, [cam, caster, prim, shade]);
         prim.read("view", view);
         shade.read("view", view);
         s.output(shade.out("colour")).named("image");
     })
 }
 
-
+/// `g`, of [`shadowed`], its light a direction light.
+fn lit(g: &BuiltStructure) -> Generated {
+    fed_by(&mr_parts::library(), g, &[("light", "random_direction_light", &[])])
+}
 
 /// A caller reading hits apart from the query it calls is built for each holding of both: its
 /// hits holding a part its query's do not (`widened`), and both holding it (`held`).
@@ -138,7 +144,7 @@ fn shadowed(query: &str) -> BuiltStructure {
 fn a_caller_of_a_query_holding_fewer_parts_than_its_hits_is_built() {
     let _keep = mr_core::Keep::new();
     for query in ["plain", "walk"] {
-        let g = shadowed(query);
+        let g = lit(&shadowed(query));
         let (dynamic, through) = counted(&g, Options { fuse: false, ..Options::default() }).expect("on the CPU");
         assert!(through > 0, "{query}: the maps call their query through its dynamic form");
         let built = Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() };
@@ -160,7 +166,7 @@ fn an_open_read_called_at_run_time_by_a_fusing_caller_says_why() {
     let at = g.edges.iter().position(|e| e.from == end("join.query")).unwrap();
     let joined = [link("walk.query", "join.first"), link("plain.query", "join.second")];
     g.edges.splice(at..at, joined);
-    let p = mr_testing::compile_feeding(&g, &mr_parts::library(), Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
+    let p = Program::compile_fed(&lit(&g), &mr_parts::library(), Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let called: Vec<_> = p.edges().iter().filter(|e| matches!(e.how, mr_core::EdgeHow::Called(_))).collect();
     let joined = called.iter().find(|e| e.edge == "walk.query -> join.first").expect("the join's call of the walk at run time");
     assert!(joined.to_string().contains("made at run time"), "{joined}");

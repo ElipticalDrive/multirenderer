@@ -4,7 +4,8 @@
 //! generator at its input's knobs of the same names.
 use mr_parts::image::Image;
 use mr_core::structure::Structure;
-use mr_testing::built;
+use mr_core::Program;
+use mr_testing::{built, fed_by};
 
 const SCREEN: [u32; 2] = [64, 40];
 
@@ -19,24 +20,24 @@ fn at(hour: f64) -> Image {
         let walk = s.node("dda").named("walk");
         let prim = s.node("primary").named("prim");
         let shade = s.node("lit_shade").named("shade");
-        let sun = s.node("day_light").named("sun").knob("hour", hour).knob("latitude", 45);
-        let sky = s.node("day_lights").named("sky").knob("hour", hour).knob("latitude", 45);
+        let (sun, sky) = (s.input("light list").named("sun"), s.input("lights").named("sky"));
         store.read("changes", world);
         walk.read("volume", store.out("volume"));
         prim.read("camera", cam.out("camera"));
         prim.read("query", walk.out("query"));
         shade.read("hits", prim.out("hits"));
         shade.read("materials", world);
-        shade.read("sky", sky.out("sky"));
-        shade.read("lights", sun.out("lights"));
+        shade.read("sky", sky);
+        shade.read("lights", sun);
         shade.read("camera", cam.out("camera"));
-        mr_testing::shared(s, "light_rays", None, view, sun.out("lights"), [cam, walk, prim, shade]);
+        mr_testing::shared(s, "light_rays", None, view, sun, [cam, walk, prim, shade]);
         prim.read("view", view);
         shade.read("view", view);
         s.output(shade.out("colour")).named("image");
     };
-    let g = built(text);
-    let mut p = mr_testing::compile_feeding(&g, &mr_parts::library(), Default::default()).map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}"));
+    let (lib, day) = (mr_parts::library(), [("hour", hour), ("latitude", 45.0)]);
+    let g = fed_by(&lib, &built(text), &[("sun", "day_light", &day), ("sky", "day_lights", &day)]);
+    let mut p = Program::compile_fed(&g, &lib, Default::default()).map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}"));
     mr_parts::set_size(&mut p, SCREEN).unwrap();
     p.frame().unwrap();
     p.frame().unwrap();
@@ -57,12 +58,10 @@ fn two_hours_of_a_day_give_two_images() {
 
 /// The stored light the generator gives at `hour`, `latitude`, `day`.
 fn generated(hour: f64, latitude: f64, day: f64) -> Vec<u32> {
-    let g = mr_testing::built(|s| {
-        let sun = s.node("day_light").named("sun");
-        sun.knob("hour", hour).knob("latitude", latitude).knob("day", day);
-        s.output(sun.out("lights")).named("sun");
-    });
-    let p = mr_testing::compile_feeding(&g, &mr_parts::library(), Default::default()).unwrap_or_else(|e| panic!("{e:?}"));
+    let lib = mr_parts::library();
+    let g = built(|s| _ = s.output(s.input("light list").named("sun")).named("sun"));
+    let g = fed_by(&lib, &g, &[("sun", "day_light", &[("hour", hour), ("latitude", latitude), ("day", day)])]);
+    let p = Program::compile_fed(&g, &lib, Default::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let out = mr_testing::frame_stored(&mut mr_testing::fed(p), [8, 8]).unwrap();
     out[0].1.to_vec()
 }

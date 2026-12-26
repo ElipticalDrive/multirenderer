@@ -3,8 +3,7 @@
 //! comparison of two structures, which the world feeds alike (run on every world before, the
 //! others showed nothing more); a view asking it is refused for a structure whose lit output a
 //! reader of lights without it gives, naming the output and the edges.
-use mr_core::{BuiltStructure, Library, Options, Why};
-use mr_core::structure::NodeSpec;
+use mr_core::{BuiltStructure, Library, Options, Program, Why};
 use mr_testing::{edge_mut, end, structure};
 
 const SCREEN: [u32; 2] = [64, 40];
@@ -32,14 +31,12 @@ fn asking(g: &BuiltStructure, extent: bool) -> BuiltStructure {
     g
 }
 
-/// `g` with its lights those of a sun 0.3 radians across.
-fn sized_sun(g: &BuiltStructure) -> BuiltStructure {
+/// `g` with its lights those of an input node `sun`.
+fn sunlit(g: &BuiltStructure) -> BuiltStructure {
     let mut g = g.clone();
-    let knobs = vec![("hour".into(), 10.0), ("latitude".into(), 45.0), ("sun_size".into(), 0.3)];
-    let (component, id) = ("day_light".into(), "sun".into());
-    g.nodes.push(NodeSpec { id, component, knobs, unit: None, api: None, on: vec![], by: None, of: None, places: Default::default() });
+    g.inputs.push(mr_testing::input_node("sun", "light list", &[]));
     for reader in ["share", "shade"] {
-        edge_mut(&mut g, "world", &format!("{reader}.lights")).from = end("sun.lights");
+        edge_mut(&mut g, "world", &format!("{reader}.lights")).from = end("sun");
     }
     g
 }
@@ -66,9 +63,11 @@ fn third(g: &BuiltStructure, world: &str) -> Option<Vec<u32>> {
     Some(mr_testing::frame_stored(&mut fed, SCREEN).unwrap().remove(0).1.to_vec())
 }
 
-/// The words of the third frame of `g`, its generators fed from outside (as the bench does).
+/// The words of the third frame of `g`, its input `sun` fed a sun 0.3 radians across.
 fn third_fed(g: &BuiltStructure) -> Vec<u32> {
-    let p = mr_testing::compile_feeding(g, &with_one_ray(), Default::default()).unwrap_or_else(|e| panic!("{e:?}"));
+    let lib = with_one_ray();
+    let g = mr_testing::fed_by(&lib, g, &[("sun", "day_light", &[("hour", 10.0), ("latitude", 45.0), ("sun_size", 0.3)])]);
+    let p = Program::compile_fed(&g, &lib, Default::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let mut fed = mr_testing::fed(p);
     mr_parts::set_size(&mut fed, SCREEN).unwrap();
     fed.frame().unwrap();
@@ -91,7 +90,7 @@ fn rays_across_lights_made_without_the_extent_shade_as_one_ray_each_bit_for_bit(
         assert_eq!(Some(a), third(&h, world), "{world}: rays across lights without the extent");
     }
     // Asked, the extent shows: a sun 0.3 radians across shades otherwise than its centre.
-    let (asked, centre) = (third_fed(&sized_sun(&soft)), third_fed(&sized_sun(&hard)));
+    let (asked, centre) = (third_fed(&sunlit(&soft)), third_fed(&sunlit(&hard)));
     let differs = asked.iter().zip(&centre).filter(|(a, b)| a != b).count();
     eprintln!("{differs} words of the extent asked differ from shadow rays");
     assert!(differs > 0, "the extent asked changes nothing under a sun 0.3 radians across");

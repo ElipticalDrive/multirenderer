@@ -1265,7 +1265,7 @@ fn a_structure_drawn_asks_for_the_light_and_the_media_it_holds() {
         g
     };
     let (lit, media) = (("lighting".to_string(), 1.0), ("media".to_string(), 1.0));
-    let calls = |g: &BuiltStructure| mr_testing::compile_feeding(g, &lib, compared(false)).unwrap_or_else(|e| panic!("{e:?}")).calls();
+    let calls = |g: &BuiltStructure| Program::compile_with(g, &lib, compared(false)).unwrap_or_else(|e| panic!("{e:?}")).calls();
     let finds = |g: &BuiltStructure, node: &str| calls(g).iter().any(|c| c.split('.').next() == Some(node));
     let drawn = bare("spine-lit-medium");
     let (made, fields) = of(&drawn);

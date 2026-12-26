@@ -1054,32 +1054,24 @@ pub fn worlds_chosen(g: &BuiltStructure) -> Vec<(String, String)> {
     g.inputs.iter().filter(|i| fed.feeds(&i.name)).map(|i| (i.name.clone(), tests_world().to_string())).collect()
 }
 
-/// `structure`, written with the generators feeding it among its nodes, as the structure and the
-/// generators feeding its input nodes from outside: each node of a generator
-/// ([`mr_core::Meaning::Generator`]) goes into the feed, an edge from one to the structure comes in
-/// by an input node. Compiled by [`Program::compile_fed`] it runs as written.
-pub fn feeding(lib: &Library, structure: &BuiltStructure) -> mr_core::feed::Generated {
-    let made = lib.made();
-    let generator = |n: &mr_core::structure::NodeSpec| made.part(&n.component).is_some_and(|p| p.meaning == Some(mr_core::Meaning::Generator));
-    let mut fed = mr_core::feed::Generated::new(BuiltStructure { nodes: vec![], groups: vec![], edges: vec![], outputs: vec![], ..structure.clone() });
-    for n in &structure.nodes {
-        fed.node(n.clone(), generator(n));
-    }
-    for g in &structure.groups {
-        fed.group(lib, g.clone());
-    }
-    for e in &structure.edges {
-        fed.edge(lib, e.clone());
-    }
-    for (name, end) in &structure.outputs {
-        fed.output(lib, name.clone(), end.clone());
+/// What feeds an input node of a structure: the input node, the generator, its knobs (the others at
+/// their defaults).
+pub type FedBy<'a> = (&'a str, &'a str, &'a [(&'a str, f64)]);
+
+/// `structure` with the input nodes `by` names fed from outside, each by the output of its type of a
+/// generator of `lib`. Compiled by [`Program::compile_fed`].
+pub fn fed_by(lib: &Library, structure: &BuiltStructure, by: &[FedBy]) -> mr_core::feed::Generated {
+    let mut fed = mr_core::feed::Generated::new(structure.clone());
+    for &(input, generator, knobs) in by {
+        let node = fed.structure.inputs.iter().find(|i| i.name == input).unwrap_or_else(|| panic!("no input node `{input}`"));
+        let ty = mr_core::input::stored_type(lib, &node.ty).unwrap_or_else(|e| panic!("{e}")).ty;
+        let made = lib.component(generator).unwrap_or_else(|| panic!("no component `{generator}`"));
+        let out = made.outputs.iter().find(|o| o.typed() == ty).unwrap_or_else(|| panic!("`{generator}` gives no `{}`", node.ty));
+        // Joined, the generator stands in the input node's place, so under its name.
+        fed.feeds.push((input.into(), end(&format!("{input}.{}", out.name))));
+        fed.node(NodeSpec { knobs: values(knobs), ..node_of(input, generator) }, true);
     }
     fed
-}
-
-/// [`feeding`] compiled with `options`.
-pub fn compile_feeding(structure: &BuiltStructure, lib: &Library, options: Options) -> Result<Program, Vec<Invalid>> {
-    Program::compile_fed(&feeding(lib, structure), lib, options)
 }
 
 /// The back end of the API the system runs in, opened where it does, if that builds functions

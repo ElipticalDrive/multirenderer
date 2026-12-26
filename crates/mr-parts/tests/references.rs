@@ -15,6 +15,7 @@ use mr_core::check::{Sampling, Score, check, has_reference, policies, policy};
 use mr_core::known::{Known, trust};
 use mr_core::known::Expect;
 use mr_core::backend::{Backend, Bind, Buf, Built, Calls, Plan};
+use mr_core::feed::Generated;
 use mr_core::{
     Access, Cases, Component, Domain, DynNode, FnDecl, BuiltStructure, Io, Keeps, Library, Mode, Need, Out, Port, Read, Region, Takes,
     Write,
@@ -22,7 +23,7 @@ use mr_core::{
 use mr_core::{Meaning, MakeComponent, Topology, UnitSpec};
 use mr_core::meta::meaning;
 use mr_core::structure::NodeSpec;
-use mr_testing::{link, node_of, show};
+use mr_testing::{end, link, node_of};
 
 /// The library's references (sources' contracts among them), found by their meaning.
 fn references(lib: &Library) -> Vec<&'static str> {
@@ -669,19 +670,19 @@ fn feedings(lib: &Library, c: &Component) -> usize {
 /// Feeds each input of node `into` of `g` (component `c`) but `but` from the generator of number
 /// `nth` of those its type lists ([`listed_at`]), node `INTO_i{K}` for input K, and so on, each
 /// input of a generator (a ray query reads a volume) fed alike.
-fn fed(g: &mut BuiltStructure, lib: &Library, into: &str, c: &Component, but: Option<usize>, nth: usize) {
+fn fed(g: &mut Generated, lib: &Library, into: &str, c: &Component, but: Option<usize>, nth: usize) {
     for (i, input) in c.inputs.iter().enumerate().filter(|&(i, _)| Some(i) != but) {
         let (from, made, port) = listed_at(lib, input, nth).unwrap_or_else(|| panic!("no generator gives input `{}` of `{into}`", input.name));
         let id = format!("{into}_i{i}");
-        g.nodes.push(node_of(&id, from));
-        g.edges.push(link(&format!("{id}.{port}"), &format!("{into}.{}", input.name)));
+        g.node(node_of(&id, from), true);
+        g.edge(lib, link(&format!("{id}.{port}"), &format!("{into}.{}", input.name)));
         fed(g, lib, &id, &made, None, nth);
     }
 }
 
 /// A structure of the one unit `k`, on the device `device`.
-fn on_device(device: &str) -> BuiltStructure {
-    BuiltStructure { topology: Topology { units: vec![UnitSpec::on("k", &[device])], ..Topology::default() }, ..BuiltStructure::default() }
+fn on_device(device: &str) -> Generated {
+    Generated::new(BuiltStructure { topology: Topology { units: vec![UnitSpec::on("k", &[device])], ..Topology::default() }, ..BuiltStructure::default() })
 }
 
 /// The node `id` of `component`, in the unit `k`.
@@ -690,18 +691,18 @@ fn in_k(id: &str, component: &str) -> NodeSpec {
 }
 
 /// Three frames of the first output of `g`; `None` where the device does not open.
-fn three_frames(lib: &Library, g: &BuiltStructure) -> Option<Vec<Shown>> {
+fn three_frames(lib: &Library, g: &Generated) -> Option<Vec<Shown>> {
     frames(lib, g, 3)
 }
 
 /// The first `n` frames of the first output of `g`; `None` where the device does not open.
-fn frames(lib: &Library, g: &BuiltStructure, n: usize) -> Option<Vec<Shown>> {
-    let mut p = match mr_testing::compile_feeding(g, lib, Default::default()) {
+fn frames(lib: &Library, g: &Generated, n: usize) -> Option<Vec<Shown>> {
+    let mut p = match mr_core::Program::compile_fed(g, lib, Default::default()) {
         Ok(p) => p,
         Err(e) if unopened(&e) => return None,
-        Err(e) => panic!("{g}{e:?}"),
+        Err(e) => panic!("{}{e:?}", g.joined()),
     };
-    let mut frame = || p.next_stored().unwrap_or_else(|f| panic!("{g}{f}")).remove(0);
+    let mut frame = || p.next_stored().unwrap_or_else(|f| panic!("{}{f}", g.joined())).remove(0);
     Some((0..n).map(|_| frame()).map(|(_, words, stored)| (words.to_vec(), stored)).collect())
 }
 
@@ -713,12 +714,13 @@ fn probed(
     (unit, nth): (&str, usize),
 ) -> Option<Vec<Shown>> {
     let mut g = on_device(unit);
-    g.nodes.extend([node_of("g", generator), in_k("p", name)]);
-    g.edges.push(link(&format!("g.{port}"), &format!("p.{}", probe.inputs[at].name)));
+    g.node(node_of("g", generator), true);
+    g.node(in_k("p", name), false);
+    g.edge(lib, link(&format!("g.{port}"), &format!("p.{}", probe.inputs[at].name)));
     // A generator made from other types' values (a ray query of a volume) is fed by theirs.
     fed(&mut g, lib, "g", made, None, nth);
     fed(&mut g, lib, "p", probe, Some(at), 0);
-    show(&mut g, "out", &format!("p.{}", probe.outputs[0].name));
+    g.output(lib, "out".into(), end(&format!("p.{}", probe.outputs[0].name)));
     three_frames(lib, &g)
 }
 
@@ -786,21 +788,22 @@ fn elements(lib: &Library, (name, c, port): (&str, &Component, &Port), seeds: im
     let made = lib.made();
     let mut all = BTreeSet::new();
     for seed in seeds {
-        let mut g = BuiltStructure::default();
-        g.nodes.push(node_of("g", name));
+        let mut g = Generated::new(BuiltStructure::default());
+        let mut generator = node_of("g", name);
         if c.knobs.iter().any(|k| k.name == "seed") {
-            g.nodes[0].knobs.push(("seed".into(), seed.into()));
+            generator.knobs.push(("seed".into(), seed.into()));
         }
+        g.node(generator, true);
         fed(&mut g, lib, "g", c, None, 0);
         if port.stored_form().is_some() {
-            show(&mut g, "out", &format!("g.{}", port.name));
+            g.output(lib, "out".into(), end(&format!("g.{}", port.name)));
         } else {
             let (probe, at) = mr_core::check::probe_of(&made, port.typed()).expect("a probe of an open type");
-            g.nodes.push(node_of("p", probe.name));
-            g.edges.push(link(&format!("g.{}", port.name), &format!("p.{}", probe.component.inputs[at].name)));
+            g.node(node_of("p", probe.name), false);
+            g.edge(lib, link(&format!("g.{}", port.name), &format!("p.{}", probe.component.inputs[at].name)));
             // What asks it is the same at every seed, but for the frame's number.
             fed(&mut g, lib, "p", &probe.component, Some(at), 0);
-            show(&mut g, "out", &format!("p.{}", probe.component.outputs[0].name));
+            g.output(lib, "out".into(), end(&format!("p.{}", probe.component.outputs[0].name)));
         }
         for (words, stored) in frames(lib, &g, Sampling::FRAMES).expect("the CPU") {
             all.extend(words.chunks(stored.words.max(1)).map(<[u32]>::to_vec));
@@ -925,17 +928,15 @@ fn stored_frames(lib: &Library, generator: &str, port: &str, api: Option<&str>) 
 
 /// The structure showing `generator`'s stored output `port`, natively or, where one is given, in the
 /// GPU API `api`, what it reads made by the generators listed first.
-fn stored_made(lib: &Library, generator: &str, port: &str, api: Option<&str>) -> BuiltStructure {
-    let mut g = match api {
-        None => BuiltStructure { nodes: vec![node_of("g", generator)], ..BuiltStructure::default() },
-        Some(api) => {
-            let node = NodeSpec { api: Some(api.into()), ..in_k("g", generator) };
-            BuiltStructure { nodes: vec![node], ..on_device("gpu") }
-        }
+fn stored_made(lib: &Library, generator: &str, port: &str, api: Option<&str>) -> Generated {
+    let (mut g, node) = match api {
+        None => (Generated::new(BuiltStructure::default()), node_of("g", generator)),
+        Some(api) => (on_device("gpu"), NodeSpec { api: Some(api.into()), ..in_k("g", generator) }),
     };
+    g.node(node, true);
     let c = lib.component(generator).expect("a component");
     fed(&mut g, lib, "g", &c, None, 0);
-    show(&mut g, "out", &format!("g.{port}"));
+    g.output(lib, "out".into(), end(&format!("g.{port}")));
     g
 }
 
@@ -949,7 +950,7 @@ fn every_generator_builds_where_it_is_checked_alone() {
     for p in made.parts.iter().filter(|p| p.meaning == Some(Meaning::Generator)) {
         for port in p.component.outputs.iter().filter(|o| o.stored_form().is_some()) {
             built += 1;
-            if let Err(e) = mr_testing::compile_feeding(&stored_made(&lib, p.name, port.name, None), &lib, Default::default()) {
+            if let Err(e) = mr_core::Program::compile_fed(&stored_made(&lib, p.name, port.name, None), &lib, Default::default()) {
                 refused.push(format!("{}.{}: {e:?}", p.name, port.name));
             }
         }
@@ -1031,16 +1032,16 @@ fn a_generator_giving_otherwise_on_the_gpu_is_found() {
 }
 
 fn probed_inside(probe: (&str, &Component), feeds: &[Feed], unit: &str) -> Option<Vec<Shown>> {
-    let (name, c) = probe;
+    let ((name, c), lib) = (probe, mr_parts::library());
     let mut g = on_device(unit);
-    g.nodes.push(in_k("p", name));
+    g.node(in_k("p", name), false);
     for (i, (generator, port, knobs)) in feeds.iter().enumerate() {
         let knobs = knobs.iter().map(|&(k, v)| (k.to_string(), v)).collect();
-        g.nodes.push(NodeSpec { knobs, ..node_of(&format!("g{i}"), generator) });
-        g.edges.push(link(&format!("g{i}.{port}"), &format!("p.{}", c.inputs[i].name)));
+        g.node(NodeSpec { knobs, ..node_of(&format!("g{i}"), generator) }, true);
+        g.edge(&lib, link(&format!("g{i}.{port}"), &format!("p.{}", c.inputs[i].name)));
     }
-    show(&mut g, "out", &format!("p.{}", c.outputs[0].name));
-    three_frames(&mr_parts::library(), &g)
+    g.output(&lib, "out".into(), end(&format!("p.{}", c.outputs[0].name)));
+    three_frames(&lib, &g)
 }
 
 /// A generator, its output port, the knobs under which it states a region, and the region.
@@ -1441,7 +1442,8 @@ struct Wiring<'a> {
     /// Whether a value is read by every input it can be bound to (else each has a node of its
     /// own): reads can be fused only of writers over the same grid, stated by the same value.
     sharing: bool,
-    structure: BuiltStructure,
+    /// The structure and the generators feeding it.
+    fed: Generated,
     nodes: usize,
     /// When sharing: the outputs there are.
     made: Vec<Made>,
@@ -1461,14 +1463,14 @@ impl<'a> Wiring<'a> {
         let unit = |(i, p): (usize, &Place)| UnitSpec::on(&format!("k{i}"), &[p.device]);
         let units = places.iter().enumerate().map(unit).collect();
         let structure = BuiltStructure { topology: Topology { units, ..Topology::default() }, ..BuiltStructure::default() };
-        Wiring { lib, parts, places, sharing, structure, nodes: 0, made: vec![] }
+        Wiring { lib, parts, places, sharing, fed: Generated::new(structure), nodes: 0, made: vec![] }
     }
     /// What is kept to undo the nodes made since.
-    fn mark(&self) -> (BuiltStructure, usize, usize) {
-        (self.structure.clone(), self.nodes, self.made.len())
+    fn mark(&self) -> (Generated, usize, usize) {
+        (self.fed.clone(), self.nodes, self.made.len())
     }
-    fn undo(&mut self, (structure, nodes, made): (BuiltStructure, usize, usize)) {
-        (self.structure, self.nodes) = (structure, nodes);
+    fn undo(&mut self, (fed, nodes, made): (Generated, usize, usize)) {
+        (self.fed, self.nodes) = (fed, nodes);
         self.made.truncate(made);
     }
     /// A node of `c`, named `name`, `knobs` set (others at their defaults), on the first place
@@ -1488,12 +1490,13 @@ impl<'a> Wiring<'a> {
         let k = self.places.iter().position(|p| *p == place).expect("one of the places");
         let id = format!("n{}", self.nodes);
         self.nodes += 1;
-        self.structure.nodes.push(NodeSpec {
+        let node = NodeSpec {
             unit: Some(format!("k{k}")),
             api: Some(place.api.into()),
             knobs: knobs.iter().map(|&(k, v)| (k.to_string(), v)).collect(),
             ..node_of(&id, name)
-        });
+        };
+        self.fed.node(node, meaning(self.lib, c) == Some(Meaning::Generator));
         let path = [path, &[name]].concat();
         let default = |k: &str| c.knobs.iter().find(|d| d.name == k).map_or(f64::NAN, |d| d.default_value());
         for (i, input) in c.inputs.iter().enumerate() {
@@ -1514,7 +1517,7 @@ impl<'a> Wiring<'a> {
                 }
             };
             match from {
-                Some(from) => self.structure.edges.push(link(&from, &format!("{id}.{}", input.name))),
+                Some(from) => self.fed.edge(self.lib, link(&from, &format!("{id}.{}", input.name))),
                 None if input.need == Need::Always => return None,
                 None => {}
             }
@@ -1590,7 +1593,7 @@ fn shown(
     knobs: &[(&str, f64)],
     places: &[Place],
     sharing: bool,
-) -> Option<BuiltStructure> {
+) -> Option<Generated> {
     let mut w = Wiring::new(lib, parts, places, sharing);
     let read_at = |p: usize| places.iter().copied().find(|x| c.outputs[p].stored_form().is_none() && opens(c, p, x.api));
     let read_at: Vec<Option<Place>> = (0..c.outputs.len()).map(read_at).collect();
@@ -1632,9 +1635,9 @@ fn shown(
         }
     }
     for (i, from) in shown.iter().enumerate() {
-        show(&mut w.structure, &format!("out{i}"), from);
+        w.fed.output(lib, format!("out{i}"), end(from));
     }
-    (!shown.is_empty()).then_some(w.structure)
+    (!shown.is_empty()).then_some(w.fed)
 }
 
 /// The structures a component is run in at `places`, each with what is set in it: its knobs at
@@ -1647,7 +1650,7 @@ fn settings(
     part: (&'static str, &Component),
     places: &[Place],
     sharing: bool,
-) -> (Vec<(String, BuiltStructure)>, Vec<String>) {
+) -> (Vec<(String, Generated)>, Vec<String>) {
     let mut sets: Vec<Vec<(&str, f64)>> = vec![vec![]];
     sets.extend(part.1.knobs.iter().flat_map(|k| k.modes.iter().map(|m| vec![(k.name, m.value)])));
     let (mut structures, mut not) = (vec![], vec![]);
@@ -1658,11 +1661,11 @@ fn settings(
             continue;
         };
         if knobs.is_empty() {
-            let (_, supported) = mr_core::features::apply(&structure, lib).unwrap_or_else(|e| panic!("{said}:\n{structure}{e:?}"));
+            let (_, supported) = mr_core::features::apply(&structure.joined(), lib).unwrap_or_else(|e| panic!("{said}:\n{}{e:?}", structure.joined()));
             for feature in supported.iter().flat_map(|s| &s.supported).collect::<BTreeSet<_>>() {
                 // Not requested by the input nodes whose type states it.
                 let mut off = structure.clone();
-                for i in &mut off.inputs {
+                for i in &mut off.structure.inputs {
                     let port = mr_core::input::stored_type(lib, &i.ty).ok();
                     if port.and_then(|p| p.parts).is_some_and(|p| p.stated.contains(feature)) {
                         i.fields.retain(|f| f.0 != **feature);
@@ -1680,11 +1683,12 @@ fn settings(
 /// The words of every output of each frame.
 type Frames = Vec<Vec<Vec<u32>>>;
 
-/// The program of `structure` and its frames, each on other made values; `None` (said) where a device cannot be opened or lacks
+/// The program of `fed` and its frames, each on other made values; `None` (said) where a device cannot be opened or lacks
 /// what the code needs.
-fn run(said: &str, structure: &BuiltStructure, lib: &Library, options: mr_core::Options, last: &Last) -> Option<(mr_core::Program, Frames)> {
+fn run(said: &str, fed: &Generated, lib: &Library, options: mr_core::Options, last: &Last) -> Option<(mr_core::Program, Frames)> {
     last.store(false, Ordering::SeqCst);
-    let mut p = match mr_testing::compile_feeding(structure, lib, options) {
+    let structure = fed.joined();
+    let mut p = match mr_core::Program::compile_fed(fed, lib, options) {
         Ok(p) => p,
         Err(e) if mr_core::compile::unreachable(&e) => {
             eprintln!("SKIPPED: {said}: {e:?}");
@@ -1748,7 +1752,7 @@ fn a_function_changes_no_state_it_does_not_declare() {
                 continue;
             };
             structures += 1;
-            assert!(once.iter().flatten().any(|words| !words.is_empty()), "{said}: nothing shown\n{structure}");
+            assert!(once.iter().flatten().any(|words| !words.is_empty()), "{said}: nothing shown\n{}", structure.joined());
             let how = [
                 (Watch::Twice, "calling its functions that declare no write of state twice"),
                 (Watch::Apart, "calling its functions that declare no write of state on nodes of their own"),
@@ -1789,9 +1793,10 @@ fn built_code_changes_no_state_its_functions_do_not_declare() {
     for (name, c, _) in &parts {
         let (made, not) = settings(&lib, &parts, (name, c), &at, true);
         not.iter().for_each(|n| println!("{n} (natively)"));
-        for (said, structure) in made {
+        for (said, fed) in made {
+            let structure = fed.joined();
             let options = |swap_checks| mr_core::Options { fuse: true, swap_checks, ..unfused() };
-            let (p, again) = run(&said, &structure, &lib, options(FRAMES as u32), &Last::default()).expect("native");
+            let (p, again) = run(&said, &fed, &lib, options(FRAMES as u32), &Last::default()).expect("native");
             if p.swap_checks().is_empty() {
                 continue;
             }
@@ -1814,7 +1819,7 @@ fn built_code_changes_no_state_its_functions_do_not_declare() {
                     Err(why) => _ = beside.insert(format!("{function}: {why}")),
                 }
             }
-            let (_, once) = run(&said, &structure, &lib, options(0), &Last::default()).expect("native");
+            let (_, once) = run(&said, &fed, &lib, options(0), &Last::default()).expect("native");
             if once != again {
                 failed.push(format!("{said}: running its built functions again changed later frames\n{structure}"));
             }
@@ -2024,10 +2029,11 @@ fn a_planted_region_is_respected() {
         let own = |w: &&mr_core::Within| w.when.iter().any(|&(k, v)| default(k) != v);
         let first = |p: &mr_core::Port| {
             let stored = p.stored_form()?;
-            let mut g = BuiltStructure { nodes: vec![node_of("g", n)], ..BuiltStructure::default() };
-            show(&mut g, "out", &format!("g.{}", p.name));
-            let mut program = mr_testing::compile_feeding(&g, &lib, Default::default()).ok()?;
-            Some((stored.download)(&program.next_values().unwrap_or_else(|f| panic!("{g}{f}")).remove(0).words, None, stored.held))
+            let mut g = Generated::new(BuiltStructure::default());
+            g.node(node_of("g", n), true);
+            g.output(&lib, "out".into(), end(&format!("g.{}", p.name)));
+            let mut program = mr_core::Program::compile_fed(&g, &lib, Default::default()).ok()?;
+            Some((stored.download)(&program.next_values().unwrap_or_else(|f| panic!("{}{f}", g.joined())).remove(0).words, None, stored.held))
         };
         c.outputs.iter().flat_map(|p| {
             let value = first(p);

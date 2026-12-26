@@ -7,14 +7,15 @@
 //! their own too: a technique for one of the three goes with those standing for the others, unchanged.
 use mr_core::check::{Sampling, TRUTH, check};
 use mr_core::structure::BuiltStructure;
-use mr_core::{Builds, Component, Library, Options, Why};
-use mr_testing::{built, edge_mut, end, frame_stored, link, on_gpu, unopened};
+use mr_core::{Builds, Component, Invalid, Library, Options, Program, Why};
+use mr_testing::{built, edge_mut, end, fed_by, frame_stored, link, on_gpu, unopened};
 
 const SCREEN: [u32; 2] = [64, 40];
 const COLOURED: (&str, i32) = ("coloured_shadows", 1);
 
-/// The reader `read` asking `component` for the shares of lights among the test world's cells and
-/// materials letting light through, the view requesting `features`.
+/// The reader `read` asking `component` for the shares of the input `lights` among the test world's
+/// cells and materials letting light through as the input `through` says, the view requesting
+/// `features`.
 fn asking(component: &str, features: &[(&'static str, i32)]) -> BuiltStructure {
     built(|s| {
         let view = features.iter().fold(s.input("camera data").named("view").field("w", 64).field("h", 40), |v, &(f, on)| v.field(f, on));
@@ -29,20 +30,26 @@ fn asking(component: &str, features: &[(&'static str, i32)]) -> BuiltStructure {
         prim.read("camera", cam.out("camera"));
         prim.read("query", walk.out("query"));
         prim.read("view", view);
-        let lights = s.node("light_mix").named("lights");
-        let through = s.node("random_transmission").named("through");
+        let lights = s.input("light list").named("lights");
+        let through = s.input("transmission list").named("through");
         let share = s.node(component).named("share");
         share.read("hits", prim.out("hits"));
         share.read("view", view);
         share.read("camera", cam.out("camera"));
-        share.read("lights", lights.out("lights"));
+        share.read("lights", lights);
         share.read("query", walk.out("query"));
-        share.read("transmission", through.out("transmission"));
+        share.read("transmission", through);
         let read = s.node("share_probe").named("read");
         read.read("share", share.out("share"));
         read.read("view", view);
         s.output(read.out("samples")).named("samples");
     })
+}
+
+/// `g`, of [`asking`], compiled, its lights and transmission fed by generators.
+fn compiled(g: &BuiltStructure, lib: &Library, options: Options) -> Result<Program, Vec<Invalid>> {
+    let g = fed_by(lib, g, &[("lights", "light_mix", &[]), ("through", "random_transmission", &[])]);
+    Program::compile_fed(&g, lib, options)
 }
 
 /// What a structure gives and how it came to: the samples of its second frame, the functions run for
@@ -56,12 +63,12 @@ struct Said {
     source: String,
 }
 
-/// `g` compiled and run; none where a device it asks for cannot be opened here.
+/// `g` [`compiled`] and run; none where a device it asks for cannot be opened here.
 fn said(g: &BuiltStructure, lib: &Library, fuse: bool) -> Option<Said> {
     let options = Options { fuse, builds: Builds::Wait, swap_checks: 0, ..Options::default() };
     // Every function in every frame: nothing changes before the second.
     let g = &mr_testing::without(g, lib, mr_core::compile::SKIP_UNCHANGED.name);
-    let p = match mr_testing::compile_feeding(g, lib, options) {
+    let p = match compiled(g, lib, options) {
         Err(e) if unopened(&e) => return None,
         p => p.unwrap_or_else(|e| panic!("{e:?}")),
     };
@@ -174,7 +181,7 @@ fn what_feeds_a_shading_s_feature_is_not_made_without_it() {
     };
     for (on, fuse) in [(0, false), (0, true), (1, false), (1, true)] {
         let options = Options { fuse, builds: Builds::Wait, swap_checks: 0, ..Options::default() };
-        let made = mr_testing::compile_feeding(&shading(on), &lib, options);
+        let made = Program::compile_with(&shading(on), &lib, options);
         let mut p = made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}"));
         frame_stored(&mut p, SCREEN).unwrap();
         let ran = p.program.ran();
@@ -198,7 +205,7 @@ fn a_technique_without_the_colours_is_refused_where_they_are_requested() {
     lib.components_mut().push(("grey_rays", mr_core::component_maker(grey)));
     let [grey, both] = ["grey_rays", "light_rays"].map(|c| said(&asking(c, &[("transparency", 1)]), &lib, true).expect("runs on the CPU"));
     assert_eq!((grey.words, grey.share), (both.words, both.share));
-    let e = mr_testing::compile_feeding(&asking("grey_rays", &[COLOURED]), &lib, Options::default()).err().expect("refused");
+    let e = compiled(&asking("grey_rays", &[COLOURED]), &lib, Options::default()).err().expect("refused");
     assert_eq!(e, [(Why::PartsNotGiven, "read.share")]);
     assert!(e[0].reason.contains("colour") && e[0].reason.contains("`share`"), "{e:?}");
 }
@@ -220,7 +227,7 @@ fn a_technique_goes_with_what_stands_for_the_rest_of_the_light() {
         let picture = |feature: &str| {
             let mut g = mr_testing::structure(&format!("spine {feature}"));
             mr_testing::node_mut(&mut g, id).component = name.into();
-            let made = mr_testing::compile_feeding(&g, &lib, Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() });
+            let made = Program::compile_with(&g, &lib, Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() });
             let mut p = made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{name} {feature}: {e:?}"));
             let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
             let ran = p.program.ran();
@@ -269,7 +276,7 @@ fn a_changed_reach_changes_a_technique_and_its_reference_alike() {
             read.read("view", view);
             s.output(read.out("samples")).named("samples");
         });
-        let made = mr_testing::compile_feeding(&g, &lib, Options { builds: Builds::Wait, ..Options::default() });
+        let made = Program::compile_with(&g, &lib, Options { builds: Builds::Wait, ..Options::default() });
         let mut p = made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{component}: {e:?}"));
         mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1
     };
@@ -315,7 +322,7 @@ fn a_shadow_technique_reaches_the_points_of_a_medium() {
             edge_mut(&mut g, "walk.query", "beams.query").from = end("past.query");
         }
         let options = Options { fuse: false, swap_checks: 0, ..Options::default() };
-        let mut p = mr_testing::compile_feeding(&g, &lib, options).map(mr_testing::fed).unwrap_or_else(|e| panic!("{technique}: {e:?}"));
+        let mut p = Program::compile_with(&g, &lib, options).map(mr_testing::fed).unwrap_or_else(|e| panic!("{technique}: {e:?}"));
         frame_stored(&mut p, SCREEN).unwrap();
         let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
         words.into_iter().map(|w| f64::from(f32::from_bits(w))).collect::<Vec<_>>()
@@ -334,7 +341,7 @@ fn a_medium_told_no_shares_is_refused() {
     let made = |media: i32, without: &str| {
         let mut g = mr_testing::structure(&format!("spine-lit-medium view.media={media}"));
         g.edges.retain(|e| e.to != end(without));
-        mr_testing::compile_feeding(&g, &lib, Options { fuse: false, ..Options::default() })
+        Program::compile_with(&g, &lib, Options { fuse: false, ..Options::default() })
     };
     let refused = |media, without, why: Why, at: &str, named: &str| {
         let e = made(media, without).err().expect("refused");
@@ -371,7 +378,7 @@ fn a_technique_for_shares_is_scored_against_the_share_itself() {
 #[test]
 fn a_truth_of_shares_nothing_reads_is_not_worked_out() {
     let lib = mr_parts::library();
-    let calls = |g: &BuiltStructure| mr_testing::compile_feeding(g, &lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}")).calls();
+    let calls = |g: &BuiltStructure| compiled(g, &lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}")).calls();
     let mut g = asking("share_reference", &[]);
     let contract = calls(&g);
     assert!(contract.contains(&"share.share".into()) && !contract.contains(&"share.truth".into()), "{contract:?}");
@@ -396,7 +403,7 @@ fn media_between_surfaces_are_asked_of_the_same_node() {
         g.edges.extend(told.then(|| link("shafts.stretch", "shade.stretch")));
         mr_testing::node_mut(&mut g, "shade").component = shade.into();
         mr_testing::node_mut(&mut g, "seen").component = seen.into();
-        mr_testing::compile_feeding(&g, &lib, Options { fuse: false, swap_checks: 0, ..Options::default() })
+        Program::compile_with(&g, &lib, Options { fuse: false, swap_checks: 0, ..Options::default() })
     };
     let picture = |between, media, parts| {
         let p = made(between, media, parts, true).unwrap_or_else(|e| panic!("{parts:?}: {e:?}"));
