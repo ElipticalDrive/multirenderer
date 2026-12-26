@@ -4,6 +4,7 @@
 //! a field by name: a type's form says what each value means.
 use std::any::TypeId;
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::{Among, ApiDecl, CheckedBy, Component, EdgeOf, BuiltStructure, Library, Meaning, MetaField, Need, NodeType, Port, Takes, compile::check_declaration, model::{KnobDecl, declared_twice, named_twice, unstated}};
@@ -522,8 +523,9 @@ fn undecided(lib: &Library, made: &Made, name: &str, c: &Component) -> Option<St
 
 /// What of `lib` no check could feed, or would be fed otherwise than its type says, each in
 /// plain words: an input of a type listing no generator giving it
-/// ([`Port::generators`](field@crate::Port::generators)), and a name listed that is no
-/// generator of the library. Asked of a whole library (one made for a test may
+/// ([`Port::generators`](field@crate::Port::generators)), a name listed that is no
+/// generator of the library, and a generator in no type's list that states not why
+/// ([`Component::unlisted`]), or one stating so though it is in one. Asked of a whole library (one made for a test may
 /// hold types nothing is checked with).
 pub fn unfed(lib: &Library) -> Vec<String> {
     let made = lib.made();
@@ -545,6 +547,16 @@ pub fn unfed(lib: &Library) -> Vec<String> {
             if !listed(i).iter().any(|q| q.component.outputs.iter().any(|o| o.typed() == i.typed())) {
                 say(format!("component `{}`: its input `{}` is of edge type `{}`, which lists no generator giving it: no check can feed it", p.name, i.name, i.category_name()));
             }
+        }
+    }
+    let ports = made.edges.iter().chain(made.parts.iter().flat_map(|p| p.component.inputs.iter().chain(&p.component.outputs)));
+    let named: BTreeSet<&str> = ports.flat_map(|p| p.generators).copied().collect();
+    for p in &made.parts {
+        let forgotten = p.meaning == Some(Meaning::Generator) && !named.contains(p.name);
+        match p.component.unlisted {
+            None if forgotten => say(format!("generator `{}` is in no edge type's list, so no check is fed by it, and it states not why (`Component::unlisted`)", p.name)),
+            Some(_) if !forgotten => say(format!("component `{}` states why no edge type lists it, but it is no generator or one lists it", p.name)),
+            _ => {}
         }
     }
     out

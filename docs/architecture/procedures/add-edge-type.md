@@ -14,7 +14,8 @@ declared in a few lines through `crate::list` or `grid_of`.
    type's readers. Then one that reads it, alike.
 3. A generator, `edges/NAME/generators/GENERATOR/mod.rs`, of the node type that gives it, stating
    `("is", "generator")`; list it in the element's `GENERATORS` (or `Port::generators`). The first
-   listed gives picked cases, ties and ends among them; random ones come after. The module
+   listed gives picked cases, ties and ends among them; random ones come after. One in no list is
+   refused by name, unless it states why none lists it (`unlisted`). The module
    `generators` at the end of `mod.rs` includes what the build found.
 4. State what else the type offers where a use asks for it: a measure of difference, an observer, a
    split, a stream, optional functions.

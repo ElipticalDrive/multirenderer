@@ -48,6 +48,10 @@ pub struct Component {
     /// is then also measured over that many frames of inputs standing still from the second
     /// ([`crate::check::settling`]); none: it is not.
     pub settles: Option<u32>,
+    /// Of a generator that no edge type lists ([`crate::Port::generators`](field@crate::Port::generators)),
+    /// so that no check is fed by it: why. One in no list that states none is refused
+    /// ([`crate::meta::unfed`]), as forgotten.
+    pub unlisted: Option<&'static str>,
     /// Of a component a program defines, what tells it in another run of the program; set by
     /// [`crate::Structure::assembled`].
     pub defined: Option<crate::structure::Defined>,
@@ -353,6 +357,7 @@ impl Component {
             cases: Cases::default(),
             loss: Loss::None,
             settles: None,
+            unlisted: None,
             defined: None,
         }
     }

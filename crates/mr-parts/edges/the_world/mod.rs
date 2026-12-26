@@ -52,8 +52,7 @@ pub fn port(name: &'static str) -> Port {
 /// world held in part, its parts arriving and leaving), the colours, the pictures, the light let
 /// through, the sky (picked, random, a day's), the lights (a day's sun with a direction and a
 /// point light, before the sun alone and a random direction light) and the media (of every
-/// shape, before one filling all of space). `stated_cells` is for tests planting a world by its
-/// knobs, no check's input.
+/// shape, before one filling all of space).
 const GENERATORS: &[&str] = &[
     "picked_changes",
     "random_changes",

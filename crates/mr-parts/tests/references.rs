@@ -447,9 +447,10 @@ fn a_technique_no_reference_covers_is_found_unless_stated_unchecked() {
     assert!(!mr_core::check::unchecked(&lib).contains(&"stated_unchecked"));
 }
 
-/// Every input of the library is of a type listing a generator giving it, and every name listed
-/// is a generator of the library; a type listing none, and a name that is none, are refused by
-/// name.
+/// Every input of the library is of a type listing a generator giving it, every name listed
+/// is a generator of the library, and every generator is in a list or states why it is in none; a
+/// type listing none, a name that is none, and a generator no longer stating why or stating it though
+/// it is listed, are refused by name.
 #[test]
 fn every_type_read_lists_what_feeds_it() {
     let mut lib = mr_parts::library();
@@ -463,6 +464,17 @@ fn every_type_read_lists_what_feeds_it() {
         assert_eq!(refused.len(), n, "{refused:?}");
         assert!(refused[n - 1].contains(&format!("`{name}`")) && refused[n - 1].contains("lists no generator giving it"), "{refused:?}");
         assert!(n == 1 || refused[0].contains("lists `nowhere`, which is no generator"), "{refused:?}");
+    }
+    let lib = mr_parts::library();
+    let made = lib.made();
+    let mut generators = made.parts.iter().filter(|p| p.meaning == Some(Meaning::Generator));
+    let told = generators.clone().find(|p| p.component.unlisted.is_some()).expect("one for tests alone");
+    let listed = generators.find(|p| p.component.unlisted.is_none()).expect("one a type lists");
+    for (p, unlisted, why) in [(told, None, "is in no edge type's list"), (listed, Some("planted"), "states why no edge type lists it")] {
+        let (mut lib, c) = (lib.clone(), Component { unlisted, ..p.component.clone() });
+        lib.components_mut().iter_mut().find(|(n, _)| *n == p.name).unwrap().1 = mr_core::component_maker(move || c.clone());
+        let refused = mr_core::meta::unfed(&lib);
+        assert!(matches!(&refused[..], [r] if r.contains(&format!("`{}` {why}", p.name))), "{refused:?}");
     }
 }
 
@@ -2299,6 +2311,7 @@ fn breaking(name: &'static str, case: usize) -> Component {
         cases: Default::default(),
         loss: Default::default(),
         settles: None,
+        unlisted: None,
         defined: None,
     };
     planted.meta = compared(&lib, &planted);

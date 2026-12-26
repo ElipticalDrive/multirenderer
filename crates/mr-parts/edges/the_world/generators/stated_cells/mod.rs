@@ -62,8 +62,9 @@ pub fn component() -> Component {
             ..FnDecl::new("changes", Domain::Once)
         }],
         meta: &[("is", "generator")],
+        unlisted: Some("for tests that plant a world, which state what they want in it"),
         ..Component::new(
-            "Two boxes of cells stated by its knobs, given once: for tests that plant a world, which state what they want in it; no edge type lists it, so no check is fed by it.",
+            "Two boxes of cells stated by its knobs, given once.",
             mr_core::node_maker(|k: &Knobs| {
                 let boxed = |b: usize| {
                     let v = |i: usize| k.get(NAMES[b][i]) as i32;

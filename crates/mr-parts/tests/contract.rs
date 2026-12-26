@@ -475,18 +475,13 @@ const GENERATOR: Kind = Kind {
     made_of: &[],
     all: |seen| meaning(seen, Meaning::Generator),
     promises: &[
-        rule("T11", Author, Walk {
-            ask: |seen, g| {
-                let made = seen.library.made();
-                let ports = made.parts.iter().flat_map(|p| p.component.inputs.iter().chain(&p.component.outputs));
-                let listed = ports.flat_map(|p| p.generators).any(|n| *n == g.name);
-                let said = g.of::<Component>().doc.contains("for tests that");
-                kept(listed != said, if listed { "a type lists it, and it says it is for tests alone" } else { "no type lists it, so no check is fed by it, and it does not say it is for tests alone" })
-            },
-            planted: || {
-                let unlisted = Component { meta: &[("is", "generator")], ..passer() };
-                (library(vec![unlisted.clone()], passes, vec![]), Thing::new("one", unlisted))
-            },
+        rule("T11", Author, Refusal {
+            when: Listed, by: "mr_core::meta::unfed", ask: unfed, said: "`one` is in no edge type's list, so no check is fed by it, and it states not why",
+            planted: || library(vec![Component { meta: &[("is", "generator")], ..passer() }], passes, vec![]),
+        }),
+        says("it states why no type lists it only where none does", Author, Refusal {
+            when: Listed, by: "mr_core::meta::unfed", ask: unfed, said: "`one` states why no edge type lists it, but",
+            planted: || passing(|c| c.unlisted = Some("planted")),
         }),
         rule("Q11", Author, Test("references::the_first_generator_of_each_type_gives_picked_cases_alone")),
         rule("L4", Program, Refusal {
