@@ -578,6 +578,14 @@ fn a_tiles_picture_is_made_on_the_windows_device() {
             h.frame(vec![]);
         }
     };
+    // Until a frame begun after the tile was drawn as it is now to be shown: one frame of the window
+    // draws it so, the next tells the session what that asks for and takes what was given till
+    // then; the frame under way there may have been begun before, the one after it was not.
+    let as_drawn = |h: &mut common::Hand, what: &str| {
+        (0..2).for_each(|_| h.frame(vec![]));
+        let n = open(&h.app.editor).session.counts().1;
+        until(h, what, &|h| open(&h.app.editor).session.counts().1 >= n + 2);
+    };
     // The one picture drawn, if it is of the window's device.
     let there = |h: &common::Hand| h.pictures.iter().find(|p| matches!(p.0, egui::TextureId::User(_))).map(|p| p.1);
     until(&mut h, "a frame", &|h| !given(h).is_empty());
@@ -615,17 +623,33 @@ fn a_tiles_picture_is_made_on_the_windows_device() {
     assert_eq!(mr_parts::sink::words_of(&fs::read(&file).unwrap()), expected);
     assert!(given(&h)[0].words.is_empty());
     assert_eq!(open(&h.app.editor).session.counts(), frames, "no frame was asked for");
+    // A frame made while it is pointed at has words; those made once it is not, until the window
+    // has drawn it by a field, have none: whichever the driver was at, they were asked for before.
+    let given_anew = |h: &mut common::Hand| {
+        let n = open(&h.app.editor).session.counts().1;
+        make(&mut h.app.editor, &["place 4 0 2 0.3 0"]);
+        while open(&h.app.editor).session.counts().1 == n {
+            assert!(h.start.elapsed() < Duration::from_secs(200), "a frame though paused: {}", open(&h.app.editor).session.state());
+            h.app.editor.frame();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    given_anew(&mut h);
+    assert!(given(&h)[0].shared.is_none() && !given(&h)[0].words.is_empty());
     h.at(egui::pos2(0.0, 0.0));
+    make(&mut h.app.editor, &[&format!("show-as {name} by x")]);
+    (0..3).for_each(|_| given_anew(&mut h));
+    assert!(given(&h)[0].shared.is_some() && given(&h)[0].words.is_empty());
 
     // By a field of it: words, and of the picture none again.
-    make(&mut h.app.editor, &["run", &format!("show-as {name} by x")]);
-    until(&mut h, "words", &|h| !given(h)[0].words.is_empty());
-    until(&mut h, "the field", &|h| there(h).is_none() && !h.pictures.is_empty());
-    let n = open(&h.app.editor).session.counts().1;
-    until(&mut h, "frames after", &|h| open(&h.app.editor).session.counts().1 >= n + 3);
+    make(&mut h.app.editor, &["run"]);
+    as_drawn(&mut h, "frames by the field");
     assert!(given(&h)[0].shared.is_none() && !given(&h)[0].words.is_empty());
+    until(&mut h, "the field", &|h| there(h).is_none() && h.seen("max: 99th percentile").is_some());
     make(&mut h.app.editor, &[&format!("show-as {name} image")]);
-    until(&mut h, "no words", &|h| given(h)[0].words.is_empty() && there(h).is_some());
+    as_drawn(&mut h, "frames of the picture");
+    assert!(given(&h)[0].shared.is_some() && given(&h)[0].words.is_empty());
+    until(&mut h, "its picture again", &|h| there(h).is_some());
     let log = &h.app.editor.log;
     assert!(log.iter().all(|l| !l.text.contains("comes as words")), "{:?}", log.iter().map(|l| &l.text).collect::<Vec<_>>());
 }
@@ -1185,9 +1209,11 @@ fn a_switch_that_waited_for_its_compile_is_given_the_world_again() {
         make(&mut e, &[&format!("knob prim seed {seed}")]);
         make(&mut e, &["goes image view"]);
         until(&mut e, SIZE, "switched on", |e| switched(e, "lighting") == Some(true));
+        // The value kept from before is shown until the first of the switched program, which may
+        // be without the world; the second frame after it was asked for with the world given.
+        until(&mut e, SIZE, "its image given", Editor::compiled);
         let n = open(&e).session.counts().1;
-        // The value kept from before is shown until the first of the switched program.
-        until(&mut e, SIZE, "frames after it", |e| words(e, "image") == lit || open(e).session.counts().1 >= n + 100);
+        until(&mut e, SIZE, "two more frames", |e| open(e).session.counts().1 >= n + 2);
         assert!(words(&e, "image") == lit, "the shadows are the world's");
     }
     assert_eq!(open(&e).session.counts().0, started, "one program throughout");
