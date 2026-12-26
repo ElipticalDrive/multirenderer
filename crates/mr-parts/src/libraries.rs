@@ -55,6 +55,12 @@ pub fn running(name: &str) -> Result<Running, String> {
     }
 }
 
+/// The files the shared library at `path` is made of, that itself first: what is linked against it
+/// needs them all beside each other.
+pub fn made_of(path: &Path) -> Vec<PathBuf> {
+    std::iter::once(path.to_path_buf()).chain(system::import(path).filter(|p| p.is_file())).collect()
+}
+
 /// The libraries are the files mapped into the process (`/proc/self/maps`; a system without it
 /// tells none), a file its inode.
 #[cfg(not(windows))]
@@ -75,6 +81,11 @@ mod system {
             }
         }
         Ok(out)
+    }
+
+    /// A library is linked against as it is.
+    pub fn import(_: &Path) -> Option<PathBuf> {
+        None
     }
 
     /// The file at `path` now.
@@ -140,6 +151,13 @@ mod system {
             0 => Err(Error::last_os_error()),
             n => Ok(OsString::from_wide(&to[..n])),
         }
+    }
+
+    /// The import library of the one at `path`, which the linker reads in its place: named by it, as
+    /// the toolchain's linker names it.
+    pub fn import(path: &Path) -> Option<PathBuf> {
+        let name = path.file_name()?.to_str()?;
+        Some(path.with_file_name(if cfg!(target_env = "msvc") { format!("{name}.lib") } else { format!("lib{name}.a") }))
     }
 
     /// The file at `path` now.

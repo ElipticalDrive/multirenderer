@@ -16,7 +16,7 @@
 //! where no other process changes a library or a build. Names no component and no API of the parts.
 use mr_testing::{built, frame, placed, structure};
 use mr_parts::{Fed, planted};
-use mr_parts::libraries::{Running, running};
+use mr_parts::libraries::{Running, made_of, running};
 use std::env::consts::{DLL_EXTENSION, DLL_SUFFIX};
 use std::fs;
 use std::io::ErrorKind;
@@ -304,7 +304,9 @@ impl Place {
         fs::create_dir_all(&crates).unwrap();
         fs::hard_link(std::env::current_exe().unwrap(), place.program()).unwrap();
         for library in &libraries {
-            fs::hard_link(&library.path, place.0.join(library.path.file_name().unwrap())).unwrap();
+            for file in made_of(&library.path) {
+                fs::hard_link(&file, place.0.join(file.file_name().unwrap())).unwrap();
+            }
             library.unchanged().expect("another build put its library in the place of this test's as it began");
         }
         let within = |d: &Path| fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
@@ -312,15 +314,16 @@ impl Place {
         let profile = beside.ancestors().find(|d| d.join("build").is_dir()).unwrap_or(beside);
         let units = within(&profile.join("build")).iter().flat_map(|c| within(c)).map(|unit| unit.join("out")).collect::<Vec<_>>();
         for file in [profile.to_path_buf(), profile.join("deps")].iter().chain(&units).flat_map(|d| within(d)) {
-            let name = file.file_name().unwrap();
-            let of_a_crate = file.extension().is_some_and(|x| x == "rlib" || x == "rmeta" || x == DLL_EXTENSION);
-            if !of_a_crate || libraries.iter().any(|l| l.path.file_name() == Some(name)) {
+            let is = |x: &str| file.extension().is_some_and(|e| e == x);
+            if !(is("rlib") || is("rmeta") || is(DLL_EXTENSION)) || libraries.iter().any(|l| l.path.file_name() == file.file_name()) {
                 continue;
             }
-            match fs::hard_link(&file, crates.join(name)) {
-                // Linked from another directory, or removed by a build since it was listed.
-                Err(e) if matches!(e.kind(), ErrorKind::AlreadyExists | ErrorKind::NotFound) => {}
-                linked => linked.unwrap(),
+            for file in if is(DLL_EXTENSION) { made_of(&file) } else { vec![file] } {
+                match fs::hard_link(&file, crates.join(file.file_name().unwrap())) {
+                    // Linked from another directory, or removed by a build since it was listed.
+                    Err(e) if matches!(e.kind(), ErrorKind::AlreadyExists | ErrorKind::NotFound) => {}
+                    linked => linked.unwrap(),
+                }
             }
         }
         place
