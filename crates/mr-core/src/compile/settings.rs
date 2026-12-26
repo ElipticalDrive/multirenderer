@@ -15,6 +15,19 @@ use super::{
 /// Nodes and the values of their knobs.
 type KnobsOf = Vec<(usize, Vec<f64>)>;
 
+/// A value set at an input node, as it is given and kept ([`Program::set_input`]).
+struct Setting {
+    name: String,
+    element: InputElement,
+    words: Arc<[u32]>,
+    /// Its port, where changes set there before wait for a run to take them.
+    waits: Option<crate::Port>,
+    /// Only another combination of the switchable set has the input node.
+    away: bool,
+    entered: Option<crate::label::Entered>,
+    label: Labelled,
+}
+
 impl Program {
     /// The value `word` gives knob `knob` of node `node`: a number, or the name of one of the
     /// modes the knob declares.
@@ -169,6 +182,9 @@ impl Program {
     /// only another combination of the switchable set has keeps the value for when a switch
     /// brings it ([`super::switch`]).
     ///
+    /// What is said of a value of an input node by whatever gives it ([`crate::back::told`]) is set
+    /// before that value, and given with it: every part reading both takes them in one run.
+    ///
     /// The first value set for a run is set at the program that is to run it: one waiting to take
     /// over does so before, or after that run ([`Program::restarted`]).
     pub fn set_input(&mut self, name: &str, element: &InputElement, words: Vec<u32>) -> Result<(), String> {
@@ -178,28 +194,44 @@ impl Program {
 
     /// [`Program::set_input`] at this program, whatever waits.
     fn keep_input(&mut self, name: &str, element: &InputElement, words: Vec<u32>) -> Result<(), String> {
+        if let Some(of) = crate::back::of_told(name) {
+            self.caller.telling.insert(of.into(), (element.clone(), words));
+            return Ok(());
+        }
+        // Said of this value alone, it is held by the parts that hear it, and by nobody else.
+        let told = crate::back::told(name);
+        let said = self.caller.telling.remove(name);
+        let heard = self.input_element(&told).cloned();
+        let hears = heard.is_ok() || self.switched_away(&told);
+        let said = said.or_else(|| Some((heard.ok()?, vec![]))).filter(|_| hears);
+        let mut sets: Vec<Setting> = said.into_iter().map(|(element, words)| self.setting(&told, element, words)).collect();
+        sets.push(self.setting(name, element.clone(), words));
+        self.give_inputs(sets.iter().filter(|s| !s.away).map(|s| (&*s.name, &s.element, s.words.clone(), s.label.clone())).collect())?;
+        for Setting { name, element, words, waits, away, entered, .. } in sets {
+            if away {
+                self.caller.whole.remove(&name);
+            }
+            if entered.is_some() || !words.is_empty() {
+                self.entered(&name, entered);
+            }
+            crate::input::set_whole(&mut self.caller.inputs, &name, &element, words, waits.as_ref());
+        }
+        Ok(())
+    }
+
+    /// What setting input node `name` to `words`, of `element`, comes to, nothing set yet.
+    fn setting(&mut self, name: &str, element: InputElement, words: Vec<u32>) -> Setting {
         let words: Arc<[u32]> = words.into();
         let whole = self.caller.whole.contains(name);
         let away = self.switched_away(name);
-        if !away && crate::back::is_told(name) && self.input_element(name).is_err() {
-            return Ok(());
-        }
         let waits = match away {
             _ if whole => None,
             true => self.switch.as_ref().and_then(|s| s.port_of(&element.ty)),
             false => self.waiting(name),
         };
         // The one place values enter, before any joins another.
-        let (entered, label) = self.entering(name, element, &words);
-        match away {
-            true => _ = self.caller.whole.remove(name),
-            false => self.give_input(name, element, words.clone(), label)?,
-        }
-        if entered.is_some() || !words.is_empty() {
-            self.entered(name, entered);
-        }
-        crate::input::set_whole(&mut self.caller.inputs, name, element, words, waits.as_ref());
-        Ok(())
+        let (entered, label) = self.entering(name, &element, &words);
+        Setting { name: name.into(), element, words, waits, away, entered, label }
     }
 
     /// The port of input node `name`, of a type of changes, where changes set at it wait for a
@@ -212,29 +244,44 @@ impl Program {
 
     /// [`Program::set_input`], without keeping what was set; `label`: that of what entered so far.
     pub(crate) fn give_input(&mut self, name: &str, element: &InputElement, words: Arc<[u32]>, label: Labelled) -> Result<(), String> {
+        self.give_inputs(vec![(name, element, words, label)])
+    }
+
+    /// [`Program::give_input`] of several, taken together by whatever part holds more of them than
+    /// one; where one is refused, none is given.
+    fn give_inputs(&mut self, sets: Vec<(&str, &InputElement, Arc<[u32]>, Labelled)>) -> Result<(), String> {
         if let Some(f) = &self.failed {
             return Err(f.to_string());
         }
         // An input node read by several parts is in each: every one is given the value; one it
         // is no value for, none is.
-        let held: Vec<usize> = (0..self.producers.len()).filter(|&p| self.producers[p].has(name)).collect();
-        let theirs = held.iter().map(|&p| self.producers[p].takes(name, element, &words)).collect::<Result<Vec<_>, _>>()?;
-        let mine = match (self.giver(name), held.is_empty()) {
-            (Ok(g), _) => Some(crate::input::taken(&g.port, &g.element, name, element, &words)?),
-            (Err(none), true) => return Err(none),
-            (Err(_), false) => None,
-        };
-        let whole = self.caller.whole.remove(name);
-        if whole {
-            // It replaces what the input still held, and is a change for whatever began before.
-            let nodes = &self.plan.nodes;
-            self.arrived_but.retain(|(n, _)| nodes[*n].id != name);
-            self.gives.iter().for_each(|g| g.0.given_whole(name));
+        let mut theirs: Vec<Vec<crate::asynchronous::Sets>> = self.producers.iter().map(|_| vec![]).collect();
+        let mut mine = vec![];
+        for (name, element, words, label) in &sets {
+            let mut held = false;
+            let whole = self.caller.whole.contains(*name);
+            for (p, sets) in self.producers.iter().zip(&mut theirs).filter(|(p, _)| p.has(name)) {
+                held = true;
+                sets.push(crate::asynchronous::Sets { node: name.to_string(), words: p.takes(name, element, words)?, whole, label: label.clone() });
+            }
+            match self.giver(name) {
+                Ok(g) => mine.push((*name, crate::input::taken(&g.port, &g.element, name, element, words)?, whole, label.clone())),
+                Err(none) if !held => return Err(none),
+                Err(_) => {}
+            }
         }
-        for (p, words) in held.into_iter().zip(theirs) {
-            self.producers[p].set_input(name, words, whole, label.clone())?;
+        for (name, ..) in &sets {
+            if self.caller.whole.remove(*name) {
+                // It replaces what the input still held, and is a change for whatever began before.
+                let nodes = &self.plan.nodes;
+                self.arrived_but.retain(|(n, _)| nodes[*n].id != *name);
+                self.gives.iter().for_each(|g| g.0.given_whole(name));
+            }
         }
-        if let Some(words) = mine {
+        for (p, sets) in self.producers.iter_mut().zip(theirs).filter(|(_, sets)| !sets.is_empty()) {
+            p.set_inputs(sets)?;
+        }
+        for (name, words, whole, label) in mine {
             let compared = self.unchanged.counts();
             let changed = self.giver(name)?.set(words, compared, whole)?;
             self.input_changed(name, changed);

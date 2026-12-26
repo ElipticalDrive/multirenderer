@@ -416,7 +416,7 @@ fn made_of(
             )));
         }
     }
-    let unit = if system.is_some() { Some(&units.host) } else { units.by_name.get(&spec.unit.as_deref()) };
+    let unit = if system.is_some() || crate::back::is_joining(id) { Some(&units.host) } else { units.by_name.get(&spec.unit.as_deref()) };
     if unit.is_none() {
         errors.push(wrong(Why::Unknown, format!("no unit `{}`", spec.unit.as_deref().unwrap_or_default())));
     }

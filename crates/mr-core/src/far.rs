@@ -11,9 +11,9 @@
 //! one into it, of any timing, the gates it states standing on it; between two far machines, one
 //! from the one's run to the other's, so neither needs to know where the other is. An output of
 //! the program may show a value made there. What crosses does so in its type's stored form, in
-//! [`wire`](crate::wire) messages, as every gate's and every worker's does; what enters is sent
-//! only where it is another than the one before. An edge whose type has no stored form is refused
-//! before anything runs, naming the edge and both machines, by the rule of gates.
+//! [`wire`](crate::wire) messages, as every gate's and every worker's does; what enters, and what
+//! leaves, is sent only where it is another than the one before. An edge whose type has no stored
+//! form is refused before anything runs, naming the edge and both machines, by the rule of gates.
 //!
 //! The far side is the same program's worker process started there ([`serve`]), holding the same
 //! library: it listens (on 127.0.0.1 unless the person starting it gives another address), and
@@ -598,6 +598,18 @@ fn failed(e: &io::Error) -> String {
     format!("the connection failed ({e}): the far side ended or is cut off")
 }
 
+/// How a value given a far side's input node is news to it.
+#[derive(Clone, Copy)]
+pub(crate) enum Given {
+    /// It holds the last one: another than that.
+    Whole,
+    /// Changes, held for one run: any, as the same change given again is another; none is none.
+    Changes,
+    /// What is said of an edge's values ([`crate::back`]), of a type of changes: another than the
+    /// last said; nothing said leaves that as it is.
+    News,
+}
+
 struct State {
     /// The connection; why there is none, once it failed.
     stream: Result<TcpStream, Lost>,
@@ -610,6 +622,8 @@ struct State {
     restarted: Vec<String>,
     /// The words last given to each input node there.
     given: HashMap<String, Vec<u32>>,
+    /// The outputs it gave last: one it gives again crosses no more.
+    got: worker::Crossed,
     /// What it was told the views request of the system.
     told: Vec<Knob>,
 }
@@ -725,7 +739,7 @@ impl Session {
             return Err(Fault::Refused(format!("{at}: {}", differs(machine, &runs, identity))));
         }
         let holds = told.clone();
-        let state = State { stream: Ok(stream), failed: false, holds, restarted: vec![], given: HashMap::new(), told: vec![] };
+        let state = State { stream: Ok(stream), failed: false, holds, restarted: vec![], given: HashMap::new(), got: Default::default(), told: vec![] };
         Ok(Session { at, identity: identity.into(), state: Mutex::new(state) })
     }
 
@@ -766,20 +780,26 @@ impl Session {
         std::mem::take(&mut self.state().restarted)
     }
 
-    /// One shot asked of the far side, running as `told`: given of `values` those whose words are
-    /// others than it holds (of changes, marked so, every one: the same change given again is
-    /// another), told what of `knobs` it was not told before. Its outputs.
-    fn run(&self, told: &Told, values: Vec<(InputValue, bool)>, knobs: Vec<Knob>) -> Result<Vec<crate::compile::Output>, Fault> {
+    /// One shot asked of the far side, running as `told`: given of `values` those that are news to
+    /// it ([`Given`]), told what of `knobs` it was not told before. Its outputs.
+    fn run(&self, told: &Told, values: Vec<(InputValue, Given)>, knobs: Vec<Knob>) -> Result<Vec<crate::compile::Output>, Fault> {
         let at = &self.at;
         let mut state = self.state();
         state.tell(at, told, &[])?;
         let news: Vec<Knob> = knobs.iter().filter(|k| !state.told.contains(k)).cloned().collect();
-        let other = |((name, _, words), changes): &(InputValue, bool)| {
-            let last = state.given.get(name);
-            last != Some(words) || (*changes && !words.is_empty())
+        let other = |((name, _, words), given): &(InputValue, Given)| {
+            let other = state.given.get(name) != Some(words);
+            match given {
+                Given::Whole => other,
+                Given::Changes => other || !words.is_empty(),
+                Given::News => other && !words.is_empty(),
+            }
         };
         let values: Vec<InputValue> = values.into_iter().filter(other).map(|v| v.0).collect();
-        let shot = state.asking(at, |stream| shoot(stream, &news, &values))?;
+        let mut got = std::mem::take(&mut state.got);
+        let shot = state.asking(at, |stream| shoot(stream, &news, &values, &mut got));
+        state.got = got;
+        let shot = shot?;
         let failed = |f: Failure| Fault::Refused(format!("{at}: {}: {}", f.at, f.reason));
         let shot = shot.and_then(|shot| {
             let refused = (!shot.refused.is_empty()).then(|| Failure::new("what it is given", shot.refused.join("; ")));
@@ -791,6 +811,9 @@ impl Session {
         refused.map_or(Ok(()), |f| Err(failed(f)))?;
         state.told = knobs;
         state.given.extend(values.into_iter().map(|(name, _, words)| (name, words)));
+        if !restarted.is_empty() {
+            state.says_again();
+        }
         state.restart(restarted);
         Ok(outputs)
     }
@@ -838,7 +861,14 @@ impl State {
         })?;
         self.failed |= failed;
         self.restart(answer.map_err(|e| Fault::Refused(format!("{at}: {e}")))?);
+        self.says_again();
         Ok(())
+    }
+
+    /// A node there may have started over: what was said to it is said to the new one too, though
+    /// it stands still.
+    fn says_again(&mut self) {
+        self.given.retain(|name, _| !run::is_heard(name));
     }
 
     fn restart(&mut self, inputs: Vec<String>) {
@@ -883,8 +913,8 @@ fn changed(renderer: &Renderer, change: impl FnOnce(&mut Program) -> Result<(), 
 }
 
 /// One shot asked of a far side, `knobs` and `values` set first: its shot, saying those it
-/// refuses, or its failure.
-fn shoot(stream: &mut TcpStream, knobs: &[Knob], values: &[InputValue]) -> io::Result<Result<Shot, Failure>> {
+/// refuses, or its failure; the outputs it gave last are `got`, those it gives now from then on.
+fn shoot(stream: &mut TcpStream, knobs: &[Knob], values: &[InputValue], got: &mut worker::Crossed) -> io::Result<Result<Shot, Failure>> {
     worker::asking(knobs, values, true, &[]).send(stream)?;
     // What it set first, then the shot.
     let mut set = In::receive(stream)?;
@@ -893,7 +923,7 @@ fn shoot(stream: &mut TcpStream, knobs: &[Knob], values: &[InputValue]) -> io::R
         worker::list(&mut set, In::u32)?;
     }
     let mut m = In::receive(stream)?;
-    worker::answered(&mut m)
+    worker::answered(&mut m, Some(got))
 }
 
 /// Serves as far machine for callers of the same program: listens on `address` (127.0.0.1 and a

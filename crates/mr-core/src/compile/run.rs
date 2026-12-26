@@ -316,18 +316,33 @@ impl Program {
     }
 
     /// After a run: what its receivers said back to input nodes in it stands in place of what they
-    /// said before ([`Program::back`]).
+    /// said before ([`Program::back`]). One saying nothing new (it is of a part of its own, and
+    /// nothing arrived) goes on wanting what it said; where none says anything new, nothing is.
     fn say_back(&mut self) {
-        for (input, slots) in std::mem::take(&mut self.back) {
-            let words: Vec<Arc<[u32]>> = slots.iter().map(|&s| self.output_words(s)).collect();
-            let join = self.plan.ports[slots[0]].together;
-            let one = crate::back::one(join, &words.iter().map(|w| &w[..]).collect::<Vec<_>>());
-            if !one.is_empty() {
+        for (input, says) in std::mem::take(&mut self.back) {
+            let mut said = false;
+            for (end, slot) in &says {
+                let words = self.output_words(*slot);
+                if !words.is_empty() {
+                    said = true;
+                    self.caller.said.insert(end.clone(), words);
+                }
+            }
+            let words: Vec<&[u32]> = says.iter().map(|(end, _)| self.caller.said.get(end).map_or(&[][..], |w| w)).collect();
+            let one = crate::back::one(self.plan.ports[says[0].1].together, &words);
+            if said && !one.is_empty() {
                 self.caller.back.retain(|b| b.0 != input);
                 self.caller.back.push((input.clone(), one));
             }
-            self.back.push((input, slots));
+            self.back.push((input, says));
         }
+    }
+
+    /// What it goes by of what its receivers said is of those it has, and none of any of the nodes
+    /// `made`, begun anew: what the one before said is no more.
+    pub(crate) fn forget_said(&mut self, made: &HashSet<String>) {
+        let says: HashSet<&String> = self.back.iter().flat_map(|b| &b.1).map(|s| &s.0).collect();
+        self.caller.said.retain(|end, _| says.contains(end) && end.rsplit_once('.').is_none_or(|(node, _)| !made.contains(node)));
     }
 
     /// What the receivers of input nodes said back over their edges since this was last asked

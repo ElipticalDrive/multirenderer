@@ -234,13 +234,17 @@ impl Program {
     /// After every section took over at `switch`, `made` the nodes whose values it made otherwise,
     /// by id: where some of what started over here with it is made of an arriving node's values,
     /// themselves still to come made otherwise, those made before are not taken; and what is made
-    /// of them is made since the switch only once they came.
+    /// of them is made since the switch only once they came, but where they come back from here.
     pub(crate) fn awaits(&mut self, made: &HashSet<String>, switch: u64) {
         let started: HashSet<usize> = (0..self.plan.nodes.len()).filter(|&n| self.known.made.get(&self.plan.nodes[n].id).is_some_and(|s| s.contains(&switch))).collect();
         let mut later = HashSet::new();
         for (&n, _) in self.known.behind.iter().filter(|(_, behind)| behind.iter().any(|id| made.contains(id))) {
             let id = &self.plan.nodes[n].id;
-            // Come back from here, it is awaited already.
+            // Come back from here, it is awaited so: were what is made of it here made since the
+            // switch only once it came, each side of the cycle would wait for the other.
+            if self.known.back.iter().any(|(from, to)| *to == n && started.contains(from)) {
+                self.known.awaited.entry(id.clone()).or_default().insert(switch);
+            }
             if self.known.awaited.get(id).is_some_and(|a| a.contains(&switch)) {
                 continue;
             }

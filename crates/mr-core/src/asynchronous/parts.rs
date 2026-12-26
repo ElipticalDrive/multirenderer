@@ -123,6 +123,7 @@ impl TakenOver {
     /// that is still to come made otherwise is awaited ([`Program::awaits`]), and the producers run on.
     pub(crate) fn end(mut self, callers: &mut Program, switch: u64) {
         self.made.extend(callers.known().made_by(switch).cloned());
+        callers.forget_said(&self.made);
         if self.made.is_empty() {
             return;
         }
@@ -175,7 +176,8 @@ pub(crate) fn split(
     let Some(halved) = halved(structure, lib, gates, inputs) else {
         return split_whole(structure, lib, gates, inputs, lines, together, merge);
     };
-    let (mut split, mut refused) = split_whole(&halved.structure, lib, gates, inputs, lines, together, merge);
+    let together = [together, &halved.together].concat();
+    let (mut split, mut refused) = split_whole(&halved.structure, lib, gates, inputs, lines, &together, merge);
     split.rejoin(&halved);
     // What is refused is said of the structure's own nodes.
     for (id, half) in halved.structure.halves.iter().filter(|(id, half)| *id != half.of) {
@@ -203,6 +205,9 @@ struct Halved {
     /// Per edge after those, the edge it is another reader's copy of: an input read by functions
     /// that are not all one of these nodes.
     copies: Vec<usize>,
+    /// The nodes writing a value and what is said of it ([`crate::Port::says`]), read by an edge:
+    /// one part's, so that the two cross together.
+    together: Vec<Together>,
 }
 
 /// `structure` with the functions that run apart standing as nodes of their own ([`Halved`]);
@@ -259,9 +264,20 @@ fn halved(structure: &BuiltStructure, lib: &Library, gates: &[Gate], inputs: &[c
     for (_, end) in &mut one.outputs {
         end.node = writer(end);
     }
+    let mut together: Vec<Together> = vec![];
+    for (id, c, _) in &apart {
+        let of = |port: &str| End { node: (*id).clone(), port: port.to_string() };
+        for said in c.outputs.iter().filter(|p| structure.edges.iter().any(|e| e.from == of(p.name))) {
+            let Some(over) = said.says.filter(|over| c.outputs.iter().any(|p| p.name == *over)) else { continue };
+            let set = [writer(&of(said.name)), writer(&of(over))];
+            if set[0] != set[1] {
+                together.push((None, set.into()));
+            }
+        }
+    }
     let refused = structure.refused.iter().flat_map(|e| readers(e).into_iter().map(|node| End { node, port: e.port.clone() }));
     one.refused.extend(refused.collect::<Vec<_>>());
-    Some(Halved { structure: one, edges: structure.edges.len(), copies })
+    Some(Halved { structure: one, edges: structure.edges.len(), copies, together })
 }
 
 /// The name under which what node `from` gives arrives in the part `to` reading it
@@ -363,14 +379,6 @@ fn split_whole(
     let mut edges = asynchronous_edges(&whole, &mut refused_inputs, &mut errors);
     let producers = producers(&whole, &roots, apart, &edges);
     let part_of: Vec<PartId> = roots.iter().map(|root| producers.iter().position(|p| p == root)).collect();
-    // What is said back to an input node is said to the caller, by its own part.
-    let mut back = structure.back.clone();
-    back.retain(|(input, name)| {
-        let end = structure.outputs.iter().find(|o| o.0 == *name).map(|o| &o.1);
-        let by = end.filter(|end| whole.at(end).is_some_and(|n| part_of[n].is_some()));
-        errors.extend(by.map(|by| crate::back::elsewhere(input, &by.node)));
-        by.is_none()
-    });
     // The caller sets one input node at a time, so values it alone makes cannot be one group's.
     for (join, set) in together.iter().filter_map(|(j, set)| Some((j.as_ref()?, set))) {
         let Some(first) = set.first().and_then(|n| whole.node(n)) else { continue };
@@ -462,7 +470,7 @@ fn split_whole(
         checked: None,
     });
     let mut split = Split {
-        callers: BuiltStructure { outputs: structure.outputs.clone(), back, ..empty() },
+        callers: BuiltStructure { outputs: structure.outputs.clone(), back: structure.back.clone(), ..empty() },
         edges: vec![],
         arrivals: vec![],
         gives: None,

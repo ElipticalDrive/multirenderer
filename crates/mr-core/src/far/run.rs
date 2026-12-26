@@ -19,12 +19,13 @@ use crate::{
 };
 use super::{Fault, Lost, Session, identity};
 
-/// The machine of node `node` of `structure` (an input node's or a group's is this one).
+/// The machine of node `node` of `structure` (an input node's, a group's or one's the compiler puts
+/// there is this one).
 pub(crate) fn machine_of<'g>(structure: &'g BuiltStructure, node: &str) -> &'g crate::Machine {
     static THIS: crate::Machine = crate::Machine::This;
     match structure.nodes.iter().find(|n| n.id == node) {
-        Some(n) => structure.topology.machine_of(n),
-        None => &THIS,
+        Some(n) if !crate::back::is_joining(node) => structure.topology.machine_of(n),
+        _ => &THIS,
     }
 }
 
@@ -165,12 +166,46 @@ fn entering(structure: &BuiltStructure, nodes: &[String]) -> Vec<Enters> {
     out
 }
 
+/// An input of a far machine's node hearing what is said over an edge ([`crate::back`]), and the
+/// input node its value is there where that crosses.
+#[derive(Clone)]
+struct Heard {
+    end: End,
+    /// The input node's name: no name of a structure's, which are words.
+    name: String,
+    ty: String,
+}
+
+/// What [`Heard::name`] begins with.
+const HEARD: &str = "heard by ";
+
+/// Whether input node `name` of a far machine's part holds what one of its nodes hears.
+pub(super) fn is_heard(name: &str) -> bool {
+    name.starts_with(HEARD)
+}
+
+/// What the `nodes`, a section's, of `structure` may hear and say over their edges
+/// ([`crate::back`]): whether they do follows from the whole program, which only the caller
+/// compiles, so both ends name them all, and the caller tells which cross ([`Told`]).
+fn heard_and_said(structure: &BuiltStructure, lib: &Library, nodes: &[String]) -> (Vec<Heard>, Vec<End>) {
+    let (mut hears, mut says) = (vec![], vec![]);
+    for n in structure.nodes.iter().filter(|n| on(nodes, &n.id)) {
+        let Some(c) = lib.component(&n.component) else { continue };
+        let end = |p: &Port| End { node: n.id.clone(), port: p.name.into() };
+        // One the program itself says something to hears nothing else.
+        let hearing = c.inputs.iter().filter(|p| p.hears.is_some() && !structure.edges.iter().any(|e| e.to == end(p)));
+        hears.extend(hearing.map(|p| Heard { end: end(p), name: format!("{HEARD}{}", end(p)), ty: p.category_name() }));
+        says.extend(c.outputs.iter().filter(|p| p.says.is_some()).map(end));
+    }
+    (hears, says)
+}
+
 /// The outputs of `nodes`, a section's, something else of `structure`
 /// ([`crate::groups::direct`]) reads, each once: another node, an output, or whoever observes
-/// an edge between two of them.
-fn leaving(structure: &BuiltStructure, nodes: &[String]) -> Vec<End> {
+/// an edge between two of them; and those among `says`, what they say over their edges.
+fn leaving(structure: &BuiltStructure, nodes: &[String], says: Vec<End>) -> Vec<End> {
     let read = structure.edges.iter().filter(|e| !on(nodes, &e.to.node) || e.observe.is_some()).map(|e| &e.from);
-    let mut out: Vec<End> = vec![];
+    let mut out: Vec<End> = says;
     for end in read.chain(structure.outputs.iter().map(|o| &o.1)).flat_map(|e| structure.sources(e)) {
         if on(nodes, &end.node) && !out.contains(&end) {
             out.push(end);
@@ -237,6 +272,16 @@ fn cut_of(structure: &BuiltStructure, lib: &Library, machine: &str, nodes: &[Str
         let ty = port.map_or(String::new(), |p| p.category_name());
         inputs.push(InputSpec { name: x.name.clone(), ty, fields: vec![], knobs: vec![], places: e.places.clone() });
     }
+    let (heard, says) = heard_and_said(structure, lib, nodes);
+    inputs.extend(heard.iter().map(|h| InputSpec { name: h.name.clone(), ty: h.ty.clone(), fields: vec![], knobs: vec![], places: Default::default() }));
+    let hearing = heard.into_iter().map(|h| EdgeSpec {
+        from: End { node: h.name, port: INPUT_PORT.into() },
+        to: h.end,
+        timing: Timing::default(),
+        gates: vec![],
+        observe: None,
+        places: Default::default(),
+    });
     let enters = |k: usize| entering.iter().find(|x| x.edge == k);
     let edges = structure.edges.iter().enumerate().filter(|(_, e)| on(nodes, &e.to.node));
     let edges = edges.map(|(k, e)| match enters(k) {
@@ -257,8 +302,8 @@ fn cut_of(structure: &BuiltStructure, lib: &Library, machine: &str, nodes: &[Str
         inputs,
         nodes: structure.nodes.iter().filter(|n| on(nodes, &n.id)).cloned().collect(),
         groups: structure.groups.iter().filter(whole).cloned().collect(),
-        edges: edges.collect(),
-        outputs: leaving(structure, nodes).into_iter().map(|end| (end.to_string(), end)).collect(),
+        edges: edges.chain(hearing).collect(),
+        outputs: leaving(structure, nodes, says).into_iter().map(|end| (end.to_string(), end)).collect(),
         places: structure.places.clone(),
         opened,
         ..BuiltStructure::default()
@@ -286,6 +331,17 @@ pub(crate) struct Told {
     /// Per input node and per output of open functions, by name, what they are made over where
     /// they are made, as this program has those nodes compiled: the other side makes them again.
     opened: Vec<(String, HandedClosure)>,
+    /// What is said over the edges between two nodes of the cut ([`crate::back`]): from which
+    /// output, into which input, and when it arrives.
+    said: Vec<(End, End, Arrives)>,
+}
+
+/// When what is said within a far machine's section arrives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Arrives {
+    InRun = 0,
+    Late = 1,
+    Asynchronously = 2,
 }
 
 /// `parts` held by the member `path` (itself where empty) of `whole` join `list`.
@@ -310,9 +366,9 @@ impl Told {
     /// Whether a far side running as told `other` runs as told this: a knob set is set there as it
     /// is, so none is told anew for it.
     pub(super) fn alike(&self, other: &Told) -> bool {
-        let Told { left_out, knobs: _, asked, given, stated, opened } = self;
-        (left_out, asked, given, stated, opened)
-            == (&other.left_out, &other.asked, &other.given, &other.stated, &other.opened)
+        let Told { left_out, knobs: _, asked, given, stated, opened, said } = self;
+        (left_out, asked, given, stated, opened, said)
+            == (&other.left_out, &other.asked, &other.given, &other.stated, &other.opened, &other.said)
     }
 
     pub(super) fn put(&self, m: wire::Out) -> wire::Out {
@@ -326,7 +382,10 @@ impl Told {
         let m = self.stated.iter().fold(m.u64(self.stated.len() as u64), |m, (name, fields)| {
             fields.iter().fold(m.str(name).u64(fields.len() as u64), |m, (f, v)| m.str(f).f64(*v))
         });
-        self.opened.iter().fold(m.u64(self.opened.len() as u64), |m, (name, over)| over.put(m.str(name)))
+        let m = self.opened.iter().fold(m.u64(self.opened.len() as u64), |m, (name, over)| over.put(m.str(name)));
+        self.said.iter().fold(m.u64(self.said.len() as u64), |m, (from, to, arrives)| {
+            [from, to].into_iter().fold(m, |m, end| m.str(&end.node).str(&end.port)).u32(*arrives as u32)
+        })
     }
 
     pub(super) fn take(m: &mut wire::In) -> std::io::Result<Told> {
@@ -340,7 +399,15 @@ impl Told {
         let (asked, given) = (list(m)?, list(m)?);
         let stated = (0..m.u64()?).map(|_| Ok((m.str()?, fields(m)?))).collect::<std::io::Result<_>>()?;
         let opened = (0..m.u64()?).map(|_| Ok((m.str()?, HandedClosure::take(m)?))).collect::<std::io::Result<_>>()?;
-        Ok(Told { left_out, knobs, asked, given, stated, opened })
+        let end = |m: &mut wire::In| Ok::<_, std::io::Error>(End { node: m.str()?, port: m.str()? });
+        let arrives = |m: &mut wire::In| match m.u32()? {
+            0 => Ok(Arrives::InRun),
+            1 => Ok(Arrives::Late),
+            2 => Ok(Arrives::Asynchronously),
+            n => Err(std::io::Error::other(format!("no way to arrive is numbered {n}"))),
+        };
+        let said = (0..m.u64()?).map(|_| Ok((end(m)?, end(m)?, arrives(m)?))).collect::<std::io::Result<_>>()?;
+        Ok(Told { left_out, knobs, asked, given, stated, opened, said })
     }
 
     /// `cut` as its caller has it run: giving the outputs it reads, each holding what it holds
@@ -383,6 +450,14 @@ impl Told {
                 None => cut.opened.push(Opened { name, components: vec![], over: Some(over) }),
             }
         }
+        cut.edges.extend(self.said.into_iter().map(|(from, to, arrives)| {
+            let timing = match arrives {
+                Arrives::InRun => Timing::default(),
+                Arrives::Late => Timing::Late,
+                Arrives::Asynchronously => Timing::asynchronous(),
+            };
+            EdgeSpec { from, to, timing, gates: vec![], observe: None, places: Default::default() }
+        }));
         cut.asked = self.asked;
         cut.given = Some(self.given);
     }
@@ -407,6 +482,7 @@ pub(crate) struct There {
     /// Its input nodes having knobs of the system ([`crate::of_system`]).
     views: Vec<String>,
     entering: Vec<Enters>,
+    heard: Vec<Heard>,
     leaving: Vec<End>,
 }
 
@@ -441,13 +517,15 @@ pub(crate) fn there(structure: &BuiltStructure, lib: &Library, knobs: &[Knob]) -
         let Ok(cuts) = cut(structure, lib, m) else { continue };
         for (section, (cut, nodes)) in cuts.into_iter().zip(sections(&direct, m)).enumerate() {
             let views = cut.inputs.iter().filter(|i| !crate::features::stated_by(lib, &i.ty).is_empty());
+            let (heard, says) = heard_and_said(&direct, lib, &nodes);
             all.push(There {
                 machine: m.into(),
                 section,
                 identity: identity(&cut, lib).into(),
                 views: views.map(|i| i.name.clone()).collect(),
                 entering: entering(&direct, &nodes),
-                leaving: leaving(&direct, &nodes),
+                heard,
+                leaving: leaving(&direct, &nodes, says),
                 knobs: knobs.iter().filter(|k| on(&nodes, &k.0)).cloned().collect(),
                 nodes,
             });
@@ -551,6 +629,7 @@ pub(crate) struct Run {
     identity: Arc<str>,
     views: Vec<String>,
     entering: Vec<Enters>,
+    heard: Vec<Heard>,
     leaving: Vec<End>,
     /// Its nodes, and the features each is made without.
     nodes: Vec<(String, Vec<&'static str>)>,
@@ -610,7 +689,7 @@ impl Run {
     /// What `there` is of `structure` as made for the features requested, no value crossing yet:
     /// the nodes that one leaves out ([`crate::features`]) stand there no more.
     pub(crate) fn of(there: &There, structure: &BuiltStructure) -> Run {
-        let There { machine, section, nodes, knobs, identity, views, entering, leaving } = there;
+        let There { machine, section, nodes, knobs, identity, views, entering, heard, leaving } = there;
         let left_out = nodes.iter().filter(|id| !structure.nodes.iter().any(|n| n.id == **id)).cloned().collect();
         let nodes = structure.nodes.iter().filter(|n| on(nodes, &n.id));
         Run {
@@ -620,6 +699,7 @@ impl Run {
             identity: identity.clone(),
             views: views.clone(),
             entering: entering.clone(),
+            heard: heard.clone(),
             leaving: leaving.clone(),
             inputs: vec![],
             outputs: vec![],
@@ -703,20 +783,25 @@ impl Run {
         knobs: &[(&'static str, f64)],
         over: Option<HandedClosure>,
     ) -> End {
-        let x = self.entering.iter().find(|x| x.edge == given).expect("an edge entering it");
-        let path = member(&to.port, &x.port).unwrap_or_default();
-        let name = if path.is_empty() { x.name.clone() } else { format!("{}.{path}", x.name) };
+        let (whole, path) = match self.heard.iter().find(|h| h.end == *to) {
+            Some(h) => (h.name.clone(), ""),
+            None => {
+                let x = self.entering.iter().find(|x| x.edge == given).expect("an edge entering it");
+                (x.name.clone(), member(&to.port, &x.port).unwrap_or_default())
+            }
+        };
+        let name = if path.is_empty() { whole.clone() } else { format!("{whole}.{path}") };
         let k = self.inputs.iter().position(|i| i.name == name).unwrap_or_else(|| {
-            hold(&mut self.told.given, &x.name, path, crate::parts::given(port));
+            hold(&mut self.told.given, &whole, path, crate::parts::given(port));
             let requests = crate::parts::names(port, port.held & !crate::parts::given_bits(port));
             let own = |k: &str| port.stored.is_some_and(|s| s.input_knobs.iter().any(|d| d.recompiles && d.knob.name == k));
             let stated = requests.into_iter().map(|f| (f, 1.0)).chain(knobs.iter().copied().filter(|k| own(k.0)));
             let within = |f: &str| if path.is_empty() { f.to_string() } else { format!("{path}.{f}") };
             let stated: Vec<(String, f64)> = stated.map(|(f, v)| (within(f), v)).collect();
-            match self.told.stated.iter_mut().find(|(n, _)| *n == x.name) {
+            match self.told.stated.iter_mut().find(|(n, _)| *n == whole) {
                 Some((_, all)) => all.extend(stated),
                 None if stated.is_empty() => {}
-                None => self.told.stated.push((x.name.clone(), stated)),
+                None => self.told.stated.push((whole.clone(), stated)),
             }
             let starts_as = reader.starts_as.filter(|_| late).map(|s| End { node: to.node.clone(), port: s.into() });
             let element = InputElement::given(&port.holding(0).category_name(), port, port.held);
@@ -728,6 +813,21 @@ impl Run {
         });
         self.inputs[k].ends.push(to.clone());
         End { node: self.node(), port: self.inputs[k].port.name.into() }
+    }
+
+    /// Whether edge `e`, between two of its nodes, carries what is said over another
+    /// ([`crate::back`]): then it is made there, as this side tells it.
+    pub(crate) fn says_within(&mut self, e: &EdgeSpec) -> bool {
+        let said = self.heard.iter().any(|h| h.end == e.to);
+        if said {
+            let arrives = match e.timing {
+                Timing::Late => Arrives::Late,
+                Timing::Asynchronous { .. } => Arrives::Asynchronously,
+                Timing::InRun { .. } | Timing::Iterated => Arrives::InRun,
+            };
+            self.told.said.push((e.from.clone(), e.to.clone(), arrives));
+        }
+        said
     }
 
     /// Its output for output `from` of one of its nodes, whose port is `port`, written as
@@ -988,7 +1088,13 @@ impl DynNode for Running {
                 Some(_) => entering.next().cloned().unwrap_or_default(),
                 None => io.value(k).map(i.port.stored.expect("checked: stored").upload).unwrap_or_default(),
             };
-            ((i.name.clone(), i.element.clone(), words), i.port.changes.is_some())
+            // What is said is a state: the same said again says nothing new.
+            let given = match i.port.changes {
+                Some(_) if is_heard(&i.name) => super::Given::News,
+                Some(_) => super::Given::Changes,
+                None => super::Given::Whole,
+            };
+            ((i.name.clone(), i.element.clone(), words), given)
         });
         let given = given.collect();
         // What this program requests of the system, any view of it, each view there requests.

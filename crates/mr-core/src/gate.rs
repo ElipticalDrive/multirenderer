@@ -508,7 +508,16 @@ pub(crate) fn expand(
     let plain = |e: &EdgeSpec| e.timing.in_run();
     // Whether it becomes an asynchronous edge, where asked of it.
     let takes = |e: &EdgeSpec| component(&e.to).and_then(|c| c.inputs.iter().find(|p| p.name == e.to.port).map(|p| p.asynchronous));
-    let forced = |e: &EdgeSpec| force && plain(e) && (crosses(e) || !e.gates.is_empty()) && takes(e) == Some(true);
+    let becomes = |e: &EdgeSpec| plain(e) && (crosses(e) || !e.gates.is_empty()) && takes(e) == Some(true);
+    // What is said over an edge ([`crate::back`]) goes as that does: the edges at the port of node
+    // `end` it is said over.
+    let said_over = |end: &End| component(end).and_then(|c| crate::back::said_over(&c, &end.port));
+    let goes_as = |end: &End, port: &str| structure.edges.iter().any(|d| [&d.from, &d.to].into_iter().any(|x| x.node == end.node && crate::model::is_at(port, &x.port)) && becomes(d));
+    let forced = |e: &EdgeSpec| force && match said_over(&e.to).map(|port| (&e.to, port)).or_else(|| Some((&e.from, said_over(&e.from)?))) {
+        Some(_) if crate::back::is_joining(&e.from.node) => false,
+        Some((end, port)) => (plain(e) || e.timing == Timing::Late) && goes_as(end, port) && takes(e) == Some(true),
+        None => becomes(e),
+    };
     let (twice, wrong) = crate::far::again(structure, &places, far, |e| {
         !structure.refused.contains(&e.to) && e.timing != Timing::Late && !e.timing.is_asynchronous() && !forced(e)
     });
@@ -552,6 +561,10 @@ pub(crate) fn expand(
         let crossing = crosses(e);
         let shown = format!("{} -> {}", e.from, e.to);
         if let Some(m) = from_far.filter(|_| !crossing) {
+            if run_of(&mut runs, m).says_within(e) {
+                out.last.push(Err(format!("it is said on machine `{}`, both its ends there", on(m))));
+                continue;
+            }
             if run_of(&mut runs, m).takes(origins[of]) && !mixed.contains(&origins[of]) {
                 mixed.push(origins[of]);
                 errors.push(Invalid::new(Why::NotBuilt, &shown, format!(

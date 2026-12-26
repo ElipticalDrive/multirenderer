@@ -422,7 +422,8 @@ impl Program {
         refused.add(wrong);
         let (expanded, inputs) = &refused.of(crate::input::expand(&featured, lib));
         let mut gated = refused.of(gate::expand(expanded, lib, options.gates_async, inputs, (&there, &origins)));
-        let together = gated.together(&joined);
+        let mut together = gated.together(&joined);
+        together.extend(crate::back::with_told(&gated.structure));
         gated.sharing(&traffic, &requests);
         let mut split = refused.of(asynchronous::split(&gated.structure, lib, &gated.gates, inputs, &lines, &together, options.merge));
         // Every producer's part and the caller's checked, no code made: what makes each,
@@ -471,7 +472,7 @@ impl Program {
         }
         let given = (&split.arrivals[..], &gated.gates[..], &inputs[..]);
         let mut program = (make_callers.make)(&split.callers, lib, given)?;
-        program.hold_back(&split.callers);
+        program.hold_back(&featured);
         program.labels.begin(&split.asking);
         program.counted.traffic = traffic;
         program.edge_of = origins;
@@ -617,15 +618,16 @@ impl Program {
         self.gives = Some((gives, given));
     }
 
-    /// Holds what receivers in the caller's part, `structure`, say back to its input nodes: the
-    /// outputs they say it by are no outputs of the structure.
+    /// Holds what the receivers of its input nodes, in whatever part of `structure`, say back to
+    /// them: the outputs they say it by are no outputs of the structure.
     fn hold_back(&mut self, structure: &BuiltStructure) {
         for (input, name) in &structure.back {
             let Some(at) = self.outputs.iter().position(|o| o.0 == *name) else { continue };
             let (_, slot) = self.outputs.remove(at);
+            let (_, says) = structure.outputs.iter().find(|o| o.0 == *name).expect("an output of the structure");
             match self.back.iter_mut().find(|b| b.0 == *input) {
-                Some((_, slots)) => slots.push(slot),
-                None => self.back.push((input.clone(), vec![slot])),
+                Some((_, all)) => all.push((says.to_string(), slot)),
+                None => self.back.push((input.clone(), vec![(says.to_string(), slot)])),
             }
         }
     }

@@ -37,6 +37,9 @@
 //! run needs or what is read at its own pace: its nodes start fresh here, everything else goes on, the
 //! caller sees no failure, and the machine is tried again by a restart alone. A node there with no
 //! code for the fallback is refused though the machine answers.
+//! What the receivers of an edge say back to its source, and it forward, crosses as the edge's own
+//! values do, either way and between two nodes there, and only where another than before; a machine
+//! lost, one back again and a node there starting over leave nothing said before in force.
 use std::{
     env,
     io::{BufRead, BufReader},
@@ -1326,6 +1329,9 @@ fn child() {
     let key = Key::from_env(KEY).unwrap();
     let built = env::var(BUILT).unwrap_or_else(|_| "counter plus".into());
     let older = env::var(OLDER).ok();
+    // Held run by run to a program all here: what the far side itself runs apart (functions of one
+    // node) keeps the same schedule.
+    let compile = if built.starts_with("crossing ") { waited } else { compile };
     let build = move || {
         let known = |way, code| given_a_way(Some(&machine), way, Some(code));
         let mut built = match built.split_once(' ').filter(|_| !built.starts_with("rays")) {
@@ -2880,5 +2886,293 @@ fn a_far_side_given_other_settings_is_refused_naming_the_node_and_both_values() 
                 assert!(refused.len() < 400, "{machine}: {} characters: {refused}", refused.len());
             }
         }
+    }
+}
+
+// ---- What is said over an edge, across a far crossing.
+
+/// What a far side started by the tests of what is said serves: the machine its program names.
+const SAYS_CHILD: &str = "MR_FAR_SAYS_CHILD";
+
+/// How many numbers a state standing still is of: more than all else that crosses for a shot.
+const STILL: usize = 1000;
+
+/// The values of a planted edge, and what is said over it: a state, of changes made one after
+/// another the newest, of several receivers all.
+struct Sayable(Vec<u32>);
+struct Saying(Vec<u32>);
+
+fn sayable(name: &'static str) -> Port {
+    let up = |v: &mr_core::Value| v.downcast_ref::<Sayable>().expect("numbers").0.clone();
+    Port::of::<Sayable>(name).stored(Stored::new(1, up, |w, _, _| Box::new(Sayable(w.to_vec())))).back(saying)
+}
+
+fn saying(name: &'static str) -> Port {
+    let up = |v: &mr_core::Value| v.downcast_ref::<Saying>().expect("something said").0.clone();
+    let newest = |all: &[&[u32]], into: &mut Vec<u32>| into.extend(all.iter().rfind(|w| !w.is_empty()).copied().unwrap_or_default());
+    let stored = Stored::new(1, up, |w, _, _| Box::new(Saying(w.to_vec())));
+    Port::of::<Saying>(name).stored(stored).changes(newest).together(mr_core::end_to_end)
+}
+
+/// Either end of the edge: its runs so far, what it heard last, and its knob `says`.
+struct Speaks {
+    source: bool,
+    runs: u32,
+    heard: Vec<u32>,
+    says: u32,
+}
+
+impl DynNode for Speaks {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        self.runs += 1;
+        let heard = io.value(usize::from(!self.source)).map(|v| v.downcast_ref::<Saying>().expect("something said").0.clone());
+        if let Some(heard) = heard.filter(|h| !h.is_empty()) {
+            self.heard = heard;
+        }
+        let took = if self.source { vec![self.runs] } else { io.input::<Sayable>(0).0.clone() };
+        // How much it heard, and the first and last of it.
+        let of = |w: Option<&u32>| w.copied().unwrap_or(0);
+        let heard = [self.heard.len() as u32, of(self.heard.first()), of(self.heard.last())];
+        io.put(0, Sayable([took, heard.to_vec()].concat()));
+        // A state of its runs where the knob is below ten; of ten and above, one standing still.
+        let says = if self.says < 10 { vec![self.runs * 10 + self.says] } else { vec![self.says; STILL] };
+        io.put(1, Saying(says));
+    }
+}
+
+/// The library with the planted `speaks` and `answers`, the source and the receiver of the edge.
+fn says_library() -> Library {
+    let speaks = |source: bool| {
+        let (mut inputs, mut reads) = (vec![saying("heard").hears("out")], vec![Read::Input { input: 0, how: Access::AtAny }]);
+        if !source {
+            inputs = vec![sayable("in").asynchronous().strategies(&["some"]), saying("told").hears("in")];
+            reads.push(Read::Input { input: 1, how: Access::AtAny });
+        }
+        let outputs = vec![sayable("out"), if source { saying("tells").says("out") } else { saying("wish").says("in") }];
+        let writes = (0..2).map(|port| Write::Output { port, how: Out::One }).collect();
+        let functions = vec![FnDecl { reads, writes, pure: false, apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) }];
+        let knobs = vec![mr_core::KnobDecl { name: "says", ..mr_core::KnobDecl::NONE }];
+        let new = mr_core::node_maker(move |k| Box::new(Speaks { source, runs: 0, heard: vec![], says: k.get("says") as u32 }));
+        Component { inputs, outputs, functions, knobs, ..Component::new("One end of an edge said over.", new) }
+    };
+    let mut lib = mr_parts::library();
+    lib.components_mut().extend([("speaks", true), ("answers", false)].map(|(n, source)| {
+        let c = speaks(source);
+        (n, mr_core::component_maker(move || c.clone()))
+    }));
+    derived(lib, &["speaks", "answers"])
+}
+
+/// The source `source` read by `one` and, where `case` has the word `two`, by a second receiver
+/// here. Those of the first two it names are on machine `machine` (`None`: this one), with a unit
+/// here in its place. `apart`: each edge asynchronous. `still`: what each says stands still.
+fn says_program(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
+    let has = |word: &str| case.split(' ').any(|w| w == word);
+    let s = Structure::default();
+    let mut there = s.unit(&["cpu"]).named("there");
+    if let Some(m) = machine {
+        there = there.on_machine(m);
+        s.fallback(m, s.unit(&["cpu"]).named("spare"));
+    }
+    let says = |of: f64| if has("still") { 10.0 * of } else { of };
+    let mut source = s.node("speaks").named("source").knob("says", says(7.0));
+    if has("source") {
+        source = source.within(there);
+    }
+    for (name, of) in [("one", 3.0), ("two", 5.0)].into_iter().filter(|(n, _)| *n == "one" || has(n)) {
+        let mut reader = s.node("answers").named(name).knob("says", says(of));
+        if name == "one" && has("one") {
+            reader = reader.within(there);
+        }
+        let edge = reader.read("in", source.out("out"));
+        if has("apart") {
+            edge.asynchronous();
+        }
+        s.output(reader.out("out")).named(name);
+    }
+    s.assembled(says_library()).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Serves as the far machine named by [`SAYS_CHILD`], when this test binary is run again as one.
+#[test]
+fn says_child() {
+    let Ok(machine) = env::var(SAYS_CHILD) else { return };
+    let key = Key::from_env(KEY).unwrap();
+    far::serve(None, key, move || Ok(says_program(&env::var(BUILT).unwrap(), Some(&machine))), waited).unwrap();
+}
+
+/// A far side serving [`says_program`] `case` as machine `machine`, not yet reached.
+fn says_served(case: &str, machine: &str) -> FarSide {
+    let mut command = Command::new(env::current_exe().unwrap());
+    command.args(["--exact", mr_testing::test_name(module_path!(), "says_child").as_str(), "--nocapture", "--test-threads=1"]);
+    listening(command.env(SAYS_CHILD, machine).env(KEY, "k").env(BUILT, case).stdout(Stdio::piped()).spawn().unwrap())
+}
+
+/// The outputs of a run, in the order of the program's.
+fn says_given(p: &mut Program) -> Vec<Vec<u32>> {
+    p.next_stored().unwrap_or_else(|f| panic!("{f}")).into_iter().map(|(_, words, _)| words.to_vec()).collect()
+}
+
+/// What each end of an edge says reaches the other as in the program all here, run by run,
+/// whichever of them is on the far machine, over an edge of a run and over an asynchronous one.
+#[test]
+fn a_wish_crosses_an_asynchronous_edge_and_a_far_machine() {
+    let places = ["source", "one", "source one", "source two", "one two", "source one two"];
+    let cases = places.iter().flat_map(|c| [c.to_string(), format!("{c} apart")]);
+    std::thread::scope(|scope| {
+        for (k, case) in cases.enumerate() {
+            scope.spawn(move || {
+                let machine = format!("far-says-{k}");
+                let side = says_served(&case, &machine);
+                far::reach(&machine, side.1, key("k"));
+                let mut here = waited(&says_program(&case, None)).unwrap();
+                let mut far = waited(&says_program(&case, Some(&machine))).unwrap_or_else(|e| panic!("{case}: {e}"));
+                let mut given = vec![];
+                for run in 1..=10 {
+                    let (a, b) = (says_given(&mut here), says_given(&mut far));
+                    assert_eq!(a, b, "{case}, run {run}");
+                    given.push(a);
+                }
+                // What the source took of each, and what each was told: the number of a run.
+                let last = given.iter().rev().find(|g| g[0].len() == 7).unwrap_or_else(|| panic!("{case}: {given:?}"));
+                let receivers = if case.contains("two") { 2 } else { 1 };
+                let [run, heard, first, end, told, number, _] = last[0][..] else { panic!("{case}: {last:?}") };
+                assert_eq!((heard, first % 10, end % 10), (receivers, 3, if receivers == 2 { 5 } else { 3 }), "{case}: {given:?}");
+                assert!(first > 20 && told == 1 && number == run * 10 + 7, "{case}: told with its value: {given:?}");
+            });
+        }
+    });
+}
+
+/// Where a far side is reached by way of this: what passes, counted before it goes on.
+struct Counted(SocketAddr, Arc<std::sync::atomic::AtomicUsize>);
+
+impl Counted {
+    fn to(side: SocketAddr) -> Counted {
+        use std::io::{Read as _, Write as _};
+        use std::net::{TcpListener, TcpStream};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let (address, bytes) = (listener.local_addr().unwrap(), Arc::<std::sync::atomic::AtomicUsize>::default());
+        let count = bytes.clone();
+        std::thread::spawn(move || {
+            while let Ok((near, _)) = listener.accept() {
+                let Ok(far) = TcpStream::connect(side) else { return };
+                let ways = [(near.try_clone().unwrap(), far.try_clone().unwrap()), (far, near)];
+                for (mut from, mut to) in ways {
+                    let count = count.clone();
+                    std::thread::spawn(move || {
+                        let mut buffer = [0; 4096];
+                        while let Ok(n @ 1..) = from.read(&mut buffer) {
+                            count.fetch_add(n, std::sync::atomic::Ordering::SeqCst);
+                            if to.write_all(&buffer[..n]).is_err() {
+                                break;
+                            }
+                        }
+                        let _ = to.shutdown(std::net::Shutdown::Both);
+                    });
+                }
+            }
+        });
+        Counted(address, bytes)
+    }
+
+    /// The bytes that passed since this was last asked.
+    fn since(&self) -> usize {
+        self.1.swap(0, std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// A state said again as it was crosses no more, into the far machine or out of it, though the
+/// edge's own values do each run; another crosses once.
+#[test]
+fn a_state_standing_still_sends_nothing() {
+    for (k, place) in ["source", "one"].into_iter().enumerate() {
+        let (case, machine) = (format!("{place} still"), format!("far-still-{k}"));
+        let side = says_served(&case, &machine);
+        let counted = Counted::to(side.1);
+        far::reach(&machine, counted.0, key("k"));
+        let mut p = waited(&says_program(&case, Some(&machine))).unwrap();
+        counted.since();
+        let runs = |p: &mut Program| -> Vec<usize> {
+            let crossed = |_| {
+                says_given(p);
+                counted.since() / (4 * STILL)
+            };
+            (0..5).map(crossed).collect()
+        };
+        // What the source tells crosses in the first run; what the receiver wants, in it or the
+        // next.
+        let first = runs(&mut p);
+        assert_eq!((first.iter().sum::<usize>(), &first[2..]), (2, &[0, 0, 0][..]), "{case}: {first:?}");
+        p.set_knob("one", "says", 40.0).unwrap();
+        let then = runs(&mut p);
+        assert!(then.iter().sum::<usize>() >= 1 && then[2..] == [0, 0, 0], "{case}: another state: {then:?}");
+        let given = says_given(&mut p);
+        assert_eq!(given[0][1..], [STILL as u32, 40, 40, STILL as u32, 70, 70], "{case}: in force on both sides");
+    }
+}
+
+/// A far machine lost, one back again, and a node there that starts over leave nothing said before
+/// in force: what the new one says stands though it counts from less, and what stands still is said
+/// to the new one again.
+#[test]
+fn a_far_machine_lost_back_or_started_over_leaves_no_stale_state() {
+    // What the source heard, and what the receiver was told, in each of `n` runs.
+    let runs = |p: &mut Program, n: u32| -> Vec<(u32, u32)> {
+        let given = (0..n).map(|_| says_given(p).remove(0));
+        given.filter(|g| g.len() == 7).map(|g| (g[2], g[5])).collect()
+    };
+    // `case` on a machine of its own: begun, `there` started over, lost, and back again; each time
+    // what `n` runs give.
+    let through = |case: &str, there: &str, n: u32| -> [Vec<(u32, u32)>; 4] {
+        let machine = format!("far-stale-{}", case.replace(' ', "-"));
+        let g = says_program(case, Some(&machine));
+        let served = || {
+            let side = says_served(case, &machine);
+            far::reach(&machine, side.1, key("k"));
+            (waited(&g).unwrap_or_else(|e| panic!("{case}: {e}")), side)
+        };
+        let (mut p, side) = served();
+        let begun = runs(&mut p, n);
+        p.start_over(there).unwrap();
+        let over = runs(&mut p, n);
+        assert_eq!(p.diverted(), Vec::<String>::new());
+        drop(side);
+        let lost = runs(&mut p, n);
+        assert_eq!(p.diverted().len(), 1, "{case}");
+        let (mut p, _side) = served();
+        let back = runs(&mut p, n);
+        assert_eq!(p.diverted(), Vec::<String>::new());
+        [begun, over, lost, back]
+    };
+    // Over edges of a run: what was said in the run before is heard in one run more, then the new.
+    let counting = [(0, 17), (13, 27), (23, 37)];
+    let still = [(0, 70), (30, 70), (30, 70)];
+    for (case, there, over, lost, begun) in [
+        ("one", "one", [(33, 47), (13, 57), (23, 67)], [(23, 77), (13, 87), (23, 97)], counting),
+        ("source", "source", [(33, 17), (43, 27), (53, 37)], [(0, 17), (73, 27), (83, 37)], counting),
+        ("one still", "one", [(30, 70); 3], [(30, 70); 3], still),
+        ("source still", "source", [(30, 70); 3], still, still),
+    ] {
+        let given = through(case, there, 3);
+        // Found lost in a run, not between two, the run is made again: the source here, which ran
+        // before the machine was asked, has run once more.
+        let in_a_run = case == "one" && given[2] == [(33, 87), (13, 97), (23, 107)];
+        let lost = if in_a_run { given[2].clone() } else { lost.into() };
+        assert_eq!(given, [begun.into(), over.into(), lost, begun.into()], "{case}");
+    }
+    // At their own pace: what is in force in the end is of the new one.
+    for (case, there) in [("one apart", "one"), ("source apart", "source"), ("one still apart", "one"), ("source still apart", "source")] {
+        let given = through(case, there, 12);
+        let last = given.each_ref().map(|g| *g.last().unwrap_or_else(|| panic!("{case}: {given:?}")));
+        if case.contains("still") {
+            assert_eq!(last, [(30, 70); 4], "{case}: {given:?}");
+            continue;
+        }
+        // The end begun again counts from less each time, the other goes on.
+        let of = |(heard, told): (u32, u32)| if there == "one" { (heard, told) } else { (told, heard) };
+        let [begun, over, lost, back] = last.map(of);
+        assert!([begun, over, lost, back].iter().all(|l| (50..130).contains(&l.0)), "{case}: {given:?}");
+        assert!(begun.1 < over.1 && over.1 < lost.1 && back.1 < over.1, "{case}: {given:?}");
     }
 }

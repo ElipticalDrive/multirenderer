@@ -31,6 +31,7 @@ pub use report::{Declared, DeclaredPort};
 
 use std::{
     any::Any,
+    collections::HashMap,
     io,
     net::{Ipv4Addr, TcpListener, TcpStream},
     process::{Child, Command, ExitStatus},
@@ -234,7 +235,7 @@ fn ask(
         keep_inputs(&mut from.inputs, &set);
     }
     let mut m = exchange(link, process, In::receive)?;
-    let shot = answered(&mut m).map_err(|e| failure(format!("answered wrongly: {e}")))??;
+    let shot = answered(&mut m, None).map_err(|e| failure(format!("answered wrongly: {e}")))??;
     if let Some(took) = &shot.took {
         let handed = from.handed.take();
         if took.is_ok() {
@@ -599,7 +600,24 @@ fn asked(m: &mut In) -> io::Result<ShotAsked> {
     Ok((knobs, inputs, m.u32()? != 0, list(m, In::u64)?))
 }
 
-fn answering(shot: &Result<Shot, Failure>) -> Out {
+/// The outputs a shot gave last, by name, as each end of a connection keeps them: one given again
+/// as it was is said to be so, and does not cross again. Where neither keeps them
+/// ([`Asker::keeps`]), everything crosses.
+pub(crate) type Crossed = HashMap<String, Output>;
+
+/// `outputs`, as [`Crossed`] keeps them.
+fn by_name(outputs: &[Output]) -> Crossed {
+    outputs.iter().map(|o| (o.name.clone(), o.clone())).collect()
+}
+
+/// Whether `a` holds what `b` does.
+fn same(a: &Output, b: &Output) -> bool {
+    let beside = |o: &Output| (o.ty.clone(), o.parts.clone(), o.extent, o.instead.clone());
+    beside(a) == beside(b) && (Arc::ptr_eq(&a.words, &b.words) || a.words == b.words)
+}
+
+/// `crossed`: those that crossed last, from now on these, where they are kept.
+fn answering(shot: &Result<Shot, Failure>, crossed: Option<&mut Crossed>) -> Out {
     let shot = match shot {
         Err(f) => return f.put(Out::new().u32(0)),
         Ok(shot) => shot,
@@ -619,19 +637,28 @@ fn answering(shot: &Result<Shot, Failure>) -> Out {
         Ok(outputs) => {
             m = m.u32(1).u64(outputs.len() as u64);
             for o in outputs {
-                m = strings_out(m.str(&o.name).str(&o.ty), &o.parts).words(&o.words);
+                let as_it_was = crossed.as_ref().is_some_and(|c| c.get(&o.name).is_some_and(|last| same(last, o)));
+                m = m.str(&o.name).u32(u32::from(as_it_was));
+                if as_it_was {
+                    continue;
+                }
+                m = strings_out(m.str(&o.ty), &o.parts).words(&o.words);
                 m = match o.extent {
                     Some([w, h]) => m.u32(1).u32(w).u32(h),
                     None => m.u32(0),
                 };
                 m = o.instead.put(o.shared.put(m));
             }
+            if let Some(crossed) = crossed {
+                *crossed = by_name(outputs);
+            }
             m
         }
     }
 }
 
-pub(crate) fn answered(m: &mut In) -> io::Result<Result<Shot, Failure>> {
+/// The shot [`answering`] puts; `crossed` as there.
+pub(crate) fn answered(m: &mut In, crossed: Option<&mut Crossed>) -> io::Result<Result<Shot, Failure>> {
     if m.u32()? == 0 {
         return Ok(Err(Failure::take(m)?));
     }
@@ -645,15 +672,23 @@ pub(crate) fn answered(m: &mut In) -> io::Result<Result<Shot, Failure>> {
         0 => Err(Failure::take(m)?),
         _ => Ok((0..m.u64()?)
             .map(|_| {
-                let (name, ty, parts, words) = (m.str()?, m.str()?, list(m, In::str)?, m.words()?);
+                let name = m.str()?;
+                if m.u32()? != 0 {
+                    let last = crossed.as_ref().and_then(|c| c.get(&name));
+                    return last.cloned().ok_or_else(|| io::Error::other(format!("`{name}` said to be as before, and none was")));
+                }
+                let (ty, parts, words) = (m.str()?, list(m, In::str)?, m.words()?);
                 let extent = match m.u32()? {
                     0 => None,
                     _ => Some([m.u32()?, m.u32()?]),
                 };
                 Ok(Output { name, ty, parts, words: words.into(), extent, lives: None, shared: Wire::take(m)?, instead: Wire::take(m)? })
             })
-            .collect::<io::Result<_>>()?),
+            .collect::<io::Result<Vec<Output>>>()?),
     };
+    if let (Some(crossed), Ok(outputs)) = (crossed, &outputs) {
+        *crossed = by_name(outputs);
+    }
     Ok(Ok(Shot {
         outputs,
         refused,
@@ -862,6 +897,12 @@ pub(crate) enum Asker {
 }
 
 impl Asker {
+    /// Whether what crossed to it last is kept, so that it crosses once: the way to another process
+    /// of this machine is short, and its outputs may be in memory both share.
+    fn keeps(self) -> bool {
+        matches!(self, Asker::OtherMachine)
+    }
+
     /// Why no output reaches it as `format`, where none does.
     fn refused(self, format: Format) -> Option<&'static str> {
         match (self, format) {
@@ -893,6 +934,7 @@ pub(crate) fn answer(
     // memory given, held until the asker says it holds it no more.
     let mut refused: Vec<(String, &str)> = vec![];
     let mut shared: Vec<Shared> = vec![];
+    let mut crossed = asker.keeps().then(Crossed::default);
     // A message that is not understood ends it: the caller is not what it expects.
     while let Ok(mut m) = In::receive(&mut stream) {
         match m.u32() {
@@ -990,7 +1032,7 @@ pub(crate) fn answer(
             }
             Ok(shot)
         });
-        if answering(&shot).send(&mut stream).is_err() {
+        if answering(&shot, crossed.as_mut()).send(&mut stream).is_err() {
             break;
         }
     }

@@ -12,7 +12,7 @@
 //! functions, an input value) is carried across a change of size. A cycle is invalid unless a timing breaks it: the iterated edge of a structure replaced by a plain edge is
 //! refused, by a late one runs. Structures are configured only by knobs on node ids; no component
 //! is named. In a shipped program, whose receivers want all of the world, nothing is there for what
-//! receivers may say back over late edges of the system's own.
+//! receivers may say back over edges of the system's own.
 use mr_testing::{compiled, frame, frame_stored, structure, unopened};
 
 use mr_parts::{Fed, image::Image};

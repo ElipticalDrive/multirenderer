@@ -2,8 +2,11 @@
 //! A head says which value of the edge it was made from, and hints of what its maker takes
 //! cheapest; then come entries, each a box of cells with what is so of it (it is wanted, held,
 //! given, cannot be given). A state is whole, so a newer one of its maker stands in place of all its
-//! older ones, and which it is says its serial. A maker is what writes an edge: where the states of
-//! several are made one, whoever makes it is its maker.
+//! older ones. Which is the newer says the order they are made in, which whatever carries them
+//! keeps: no number a maker counts can, as it begins again where the maker does (a node switched
+//! off and on, a machine started anew), and an old state would stand in place of all its new ones.
+//! A maker is what writes an edge: where the states of several are made one, whoever makes it is
+//! its maker.
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -20,8 +23,9 @@ pub struct Value(Arc<[u32]>);
 /// A state, as its maker says it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct State {
-    /// Which of its maker's values it is, counted by the maker: a later one has a greater number,
-    /// also where the maker's own state began again in between.
+    /// Which of its maker's values it is, counted by the maker: by it the other side says which one
+    /// it had taken in ([`State::as_of`]). It begins again with the maker, so it says of no two
+    /// states which is the newer: the one that comes later is.
     pub serial: u32,
     /// The serial of the edge's value its maker had taken in when it made this one; 0: none.
     pub as_of: u32,
@@ -281,18 +285,18 @@ impl Element for Sample {
     });
 }
 
-/// States of one maker as one: the one of the greatest serial, of equal ones the last. A value
-/// stating nothing stands in place of none.
+/// States of one maker as one, in the order it made them: the last. A value stating nothing stands
+/// in place of none.
 fn newest(values: &[&[u32]], into: &mut Vec<u32>) {
-    let stated = values.iter().filter(|v| !v.is_empty());
-    into.extend(stated.max_by_key(|v| v[0]).copied().unwrap_or_default());
+    into.extend(values.iter().rfind(|v| !v.is_empty()).copied().unwrap_or_default());
 }
 
 /// The newest states of several makers, one each, as the state of one: what any of them wants is
 /// wanted. Of entries of one box and mark the highest priority stands, and all the information any
 /// of them names. A box is held, or let go, only where every maker says so of it. It was made from
-/// the oldest value any of them had; its serial is the sum of theirs, greater whenever one of them is
-/// newer; a hint is kept where all state the same. Nothing while one of them states nothing.
+/// the oldest value any of them had; its serial is the sum of theirs, another whenever one of them
+/// says another while they are the same makers; a hint is kept where all state the same. Nothing
+/// while one of them states nothing.
 fn together(values: &[&[u32]], into: &mut Vec<u32>) {
     let states: Option<Vec<State>> = values.iter().map(|v| Value((*v).into()).state()).collect();
     let Some(states) = states.filter(|s| !s.is_empty()) else { return };
@@ -345,17 +349,18 @@ mod tests {
         Value(into.into())
     }
 
-    /// Of any number of one maker's states waiting, in whatever order and however grouped, the
-    /// newest is left whole and nothing of an older one; a value stating nothing takes the place
-    /// of none.
+    /// Of any number of one maker's states waiting, however grouped, the last made is left whole
+    /// and nothing of an older one, also where the maker began again in between and counts from
+    /// less; a value stating nothing takes the place of none.
     #[test]
     fn the_newest_state_of_a_maker_replaces_its_older_ones() {
         let (first, second, none) = (wanting(8, 1).value(), wanting(9, -40).value(), Value::default());
         let third = State { entries: vec![], ..wanting(10, 0) }.value();
         assert_eq!(joined(&[&first, &second]), second);
-        assert_eq!(joined(&[&second, &first]), second);
+        assert_eq!(joined(&[&second, &first]), first, "begun again, it counts from less");
         assert_eq!(joined(&[&first, &second, &third]), third);
-        assert_eq!(joined(&[&joined(&[&first, &third]), &second]), third);
+        assert_eq!(joined(&[&joined(&[&first, &second]), &third]), third);
+        assert_eq!(joined(&[&first, &joined(&[&second, &third])]), third);
         assert_eq!(joined(&[&none, &first, &none]), first);
         assert_eq!(joined(&[&none, &none]), none);
     }

@@ -225,9 +225,10 @@ impl Fed1 {
         Fed1 { input, element, port, supplier, world, given: 0, newest: vec![], anew: false, gone: false }
     }
 
-    /// `value` as its input's, and beside it what its supplier says with it, if anything.
+    /// `value` as its input's, and before it what its supplier says with it, if anything: the
+    /// program gives both at once ([`Program::set_input`]).
     fn telling(&mut self, value: Vec<u32>) -> Vec<InputValue> {
-        let mut all = vec![(self.input.clone(), self.element.clone(), value)];
+        let mut all = vec![];
         if let Some(back) = self.port.back {
             let told = self.supplier.told();
             if !told.is_empty() {
@@ -235,6 +236,7 @@ impl Fed1 {
                 all.push((mr_core::back::told(&self.input), element, told));
             }
         }
+        all.push((self.input.clone(), self.element.clone(), value));
         all
     }
 
@@ -508,7 +510,7 @@ impl Feeder {
     /// elsewhere; that of one the program holds no more is made and given to nobody. `restarted`:
     /// the inputs whose readers' state started over, as the shot before named them
     /// ([`mr_core::renderer::Shot::restarted`]), each given what is held now. What a supplier says
-    /// with its value goes beside it ([`mr_core::back::told`]).
+    /// with its value goes before it ([`mr_core::back::told`]).
     pub fn values(&mut self, restarted: &[String]) -> Vec<InputValue> {
         self.restart_inputs(restarted);
         let next = |f: &mut Fed1| {

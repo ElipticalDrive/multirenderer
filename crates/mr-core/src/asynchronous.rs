@@ -59,7 +59,8 @@
 //! program owns every producer, and dropping it stops them all. An input node in a producer's part
 //! is set by the caller as in its own part, in every part holding it; the value reaches each one's
 //! next run, the last where several were set since a run began, the caller never waiting for a run
-//! under way.
+//! under way. What is said of its values ([`crate::back`]) is set with them, so that no run takes
+//! the one without the other.
 //!
 //! A part made only of input nodes runs nothing: the caller is its producer, each value it sets
 //! joining the values waiting for each part reading it in the same way. A part made only of gates
@@ -132,6 +133,6 @@ pub(crate) use parts::{AsyncEdge, Split, Together, split};
 pub use producer::AskedInRuns;
 #[cfg(test)]
 pub(crate) use producer::Paused;
-pub(crate) use producer::{Lines, Instead, Producer, asked_in_runs, mark_read, round, settled, stand_in, standing};
+pub(crate) use producer::{Lines, Instead, Producer, Sets, asked_in_runs, mark_read, round, settled, stand_in, standing};
 pub(crate) use queue::{Begun, KNOBS, Mark, Nodes, OfPorts, PartId, Words, waiting};
 pub(crate) use run::{Arrival, ComesFrom, Feed, Gives, Taken, Tap, arrive_as, feeds};

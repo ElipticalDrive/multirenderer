@@ -45,10 +45,12 @@ impl Port {
     /// An input given what the other side of the edge at its node's port `port` says
     /// ([`Port::says`]); left unconnected, as wherever nothing is said, the node does without it.
     /// At an input `port` it is of the run of the value beside it; at an output, of the run before,
-    /// what several receivers say made one ([`Port::together`]).
+    /// what several receivers say made one ([`Port::together`]). It crosses as the edge's values
+    /// do, so it takes an asynchronous edge too: in a run in which nothing new was said it may hold
+    /// the empty value of its type, and what was said last goes on being so.
     pub fn hears(mut self, port: &'static str) -> Port {
         self.hears = Some(port);
-        self.optional()
+        self.optional().asynchronous()
     }
     /// A port of a type whose values several makers say at once (for the edge type's constructor):
     /// `join` makes one of each maker's newest, in their stored form.

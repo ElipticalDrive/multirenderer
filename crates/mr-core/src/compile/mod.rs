@@ -258,6 +258,12 @@ struct CallerSet {
     /// What was said back to its input nodes, the newest of each, not yet asked
     /// ([`Program::back`]).
     back: Vec<(String, Arc<[u32]>)>,
+    /// What each receiver of an input node said last, by the output it says it by
+    /// (`Program::say_back`).
+    said: HashMap<String, Arc<[u32]>>,
+    /// What is said with the next value of an input node, by that node: given with it
+    /// ([`Program::set_input`]).
+    telling: HashMap<String, (crate::InputElement, Vec<u32>)>,
     /// The input nodes said to have been given no size, each with what was said
     /// ([`Program::sizeless`]).
     sizeless: Vec<(String, String)>,
@@ -495,9 +501,9 @@ pub struct Program {
     /// What the caller's part gives the producers reading it, and the slots of the outputs it
     /// gives.
     gives: Option<(asynchronous::Gives, Vec<(String, usize)>)>,
-    /// What receivers say back to its input nodes ([`crate::back`]): per input node, the slots of
-    /// what each says.
-    back: Vec<(String, Vec<usize>)>,
+    /// What receivers say back to its input nodes ([`crate::back`]): per input node, the output
+    /// each says it by and its slot.
+    back: Vec<(String, Vec<(String, usize)>)>,
     /// The switches its values, and those it reads, were made since ([`since`]).
     known: Known,
     /// The labels of its values, where any are asked for ([`labels`]).

@@ -10,8 +10,22 @@
 //!   has nobody in the structure to hear it: the program around is given it after the run
 //!   ([`crate::Program::back`]).
 //! - *Forward.* What the source says reaches each receiver hearing it with the value it is said of,
-//!   in the same run. An input node's is an input node of its own beside it ([`told`]), set for the
-//!   same run by whatever gives that one its values.
+//!   in the same run. An input node's is an input node of its own beside it ([`told`]), given with
+//!   the next value set there ([`crate::Program::set_input`]).
+//!
+//! Over an asynchronous edge both cross as any value does ([`crate::asynchronous`]), nobody waiting
+//! for the other: back over an asynchronous edge the other way, forward in the queue of the value
+//! it is said of, the two taken together. In a run in which nothing arrived nothing new is said:
+//! the input hearing it holds the empty value, and whoever hears keeps what it goes by. So what
+//! several say is made one of the newest of each ([`Joining`]), whichever arrived first, on the
+//! source's side of the crossing, also where one alone says something: the source's part holds the
+//! same nodes whoever listens to it. Which of one maker's states is the newest is said by the order
+//! they arrive in, which every carrier keeps, never by a number its maker counts: that begins again
+//! with it.
+//!
+//! To and from a far machine both are values entering and leaving its run ([`crate::far`]), in the
+//! messages the edge's own values cross in, and only where another than before; between two nodes
+//! there that run as one, the edges are made there, as this side tells it.
 //!
 //! A receiver with strategies that says nothing wants all, and so all is wanted of its edge,
 //! whatever the others want: nothing is said over it, and the source gives all. A passive reader
@@ -20,17 +34,17 @@
 //!
 //! What is a state and what is wanted are the type's own: nothing here knows either.
 //!
-//! Not yet: receivers and source in different parts of a structure (over an asynchronous edge, a
-//! gate, a far machine), refused by name.
+//! Not yet: over a gated edge, or an iterated one: refused by name.
 use std::borrow::Cow;
 
 use crate::model::is_at;
 use crate::structure::{BuiltStructure, EdgeSpec, End, INPUT_PORT, InputSpec, NodeSpec, Timing};
-use crate::topology::Machine;
 use crate::{Access, ChangesJoin, Component, Domain, DynNode, FnDecl, Invalid, Io, Library, Out, Port, Read, Receiver, Stored, Value, Why, Write};
 
-/// What [`told`] begins with: no beginning of a name of a structure's, which are words.
+/// What [`told`] begins with, and the id of a node making one of what several say ([`joining`]): no
+/// beginnings of a name of a structure's, which are words.
 const TOLD: &str = "told of ";
+const BACK: &str = "back to ";
 
 /// The input node given what the source of input node `input` says with its values: there only
 /// where a receiver hears it. Set where nobody does ([`crate::Program::set_input`]), it is heard by
@@ -39,9 +53,30 @@ pub fn told(input: &str) -> String {
     format!("{TOLD}{input}")
 }
 
-/// Whether `input` is the name [`told`] gives of some input node.
-pub(crate) fn is_told(input: &str) -> bool {
-    input.starts_with(TOLD)
+/// The input node whose values input node `input` says something of ([`told`]), if it does.
+pub(crate) fn of_told(input: &str) -> Option<&str> {
+    input.strip_prefix(TOLD)
+}
+
+/// Whether node `node` is the system's own, making one of what several say: it stands on this
+/// machine's host, whatever unit nodes placed nowhere are of.
+pub(crate) fn is_joining(node: &str) -> bool {
+    node.starts_with(BACK)
+}
+
+/// The port of a node of `c` over whose edge what is said by its output, or heard by its input,
+/// `port` is said, if any.
+pub(crate) fn said_over(c: &Component, port: &str) -> Option<&'static str> {
+    let output = c.outputs.iter().find(|p| p.name == port).and_then(|p| p.says);
+    output.or_else(|| c.inputs.iter().find(|p| p.name == port)?.hears)
+}
+
+/// Per input node of `structure` read asynchronously with what is said of its values, the two: of
+/// one part, so that whoever reads both takes them together.
+pub(crate) fn with_told(structure: &BuiltStructure) -> Vec<crate::asynchronous::Together> {
+    let apart = |i: &&InputSpec| structure.edges.iter().any(|e| e.from.node == i.name && e.timing.is_asynchronous());
+    let told = structure.inputs.iter().filter(apart).filter_map(|i| Some((i, of_told(&i.name)?)));
+    told.map(|(i, of)| (None, vec![of.to_string(), i.name.clone()])).collect()
 }
 
 /// The output of `c`, of the type of `of`, said over its port `port`.
@@ -66,8 +101,8 @@ struct Asker {
 /// Carries, in `structure` (its members traced), what the receivers of its edges say back to their
 /// writers, and what those say forward (see the module's documentation), the parts made for it put
 /// in `lib`; per edge added, `of` is given the edge it is said over, as that is of. What is
-/// refused: what is said between parts. Nothing is changed where nobody says anything back, nor in
-/// a far machine's part of a program.
+/// refused: what is said over an edge gated or iterated. Nothing is changed where nobody says
+/// anything back, nor in a far machine's part of a program.
 pub(crate) fn carried(structure: &mut BuiltStructure, of: &mut Vec<usize>, lib: &mut Cow<Library>) -> Vec<Invalid> {
     let mut refused = vec![];
     let speaks = |n: &NodeSpec| lib.component(&n.component).is_some_and(|c| c.outputs.iter().any(|p| p.says.is_some()));
@@ -104,18 +139,22 @@ pub(crate) fn carried(structure: &mut BuiltStructure, of: &mut Vec<usize>, lib: 
     sources.retain(|s| !whole.contains(&s.0));
     let mut made = vec![];
     for (from, back, askers) in sources {
-        let apart: Vec<Invalid> = askers.iter().filter_map(|a| in_parts(structure, &structure.edges[a.edge], &back)).collect();
-        if !apart.is_empty() {
-            refused.extend(apart);
+        let unbuilt: Vec<Invalid> = askers.iter().filter_map(|a| not_built(structure, &structure.edges[a.edge], &back)).collect();
+        if !unbuilt.is_empty() {
+            refused.extend(unbuilt);
             continue;
         }
-        let late = |edge: usize| structure.edges[edge].timing == Timing::Late;
-        let hearing: Vec<(usize, bool, End)> = askers.iter().filter_map(|a| Some((a.edge, late(a.edge), a.hears.clone()?))).collect();
+        // Over an asynchronous edge, with as many waiting as of the values it is said of.
+        let timing = |edge: usize| match &structure.edges[edge].timing {
+            Timing::InRun { .. } => Timing::default(),
+            marked => marked.clone(),
+        };
+        let hearing: Vec<(usize, Timing, End)> = askers.iter().filter_map(|a| Some((a.edge, timing(a.edge), a.hears.clone()?))).collect();
         let hearing: Vec<_> = hearing.into_iter().filter(|h| !bound(structure, &h.2)).collect();
         let mut tells = None;
         if structure.inputs.iter().any(|i| i.name == from.node) {
             for a in &askers {
-                let name = format!("back to {} by {}", from.node, a.says);
+                let name = format!("{BACK}{} by {}", from.node, a.says);
                 if structure.back.iter().any(|b| b.1 == name) {
                     continue;
                 }
@@ -133,36 +172,40 @@ pub(crate) fn carried(structure: &mut BuiltStructure, of: &mut Vec<usize>, lib: 
             let hears = heard(&c, &from.port, &back).map(at).filter(|h| !bound(structure, h));
             if let Some(hears) = hears {
                 let edge = askers[0].edge;
-                let mut says: Vec<End> = vec![];
-                for a in askers {
-                    if !says.contains(&a.says) {
-                        says.push(a.says);
+                let apart = |a: &Asker| structure.edges[a.edge].timing.is_asynchronous();
+                // The run after, but where everything said arrives when it does.
+                let (some, all) = (askers.iter().any(apart), askers.iter().all(apart));
+                let mut says: Vec<(End, Timing)> = vec![];
+                for a in &askers {
+                    if !says.iter().any(|s| s.0 == a.says) {
+                        says.push((a.says.clone(), if apart(a) { Timing::asynchronous() } else { Timing::default() }));
                     }
                 }
-                let one = match (&says[..], back.together, back.stored) {
-                    ([one], ..) => one.clone(),
+                match (&says[..], back.together, back.stored) {
+                    ([_], None, _) | ([_], _, None) => add(structure, of, edge, says.remove(0).0, hears, if some { Timing::asynchronous() } else { Timing::Late }),
+                    ([_], ..) if !some => add(structure, of, edge, says.remove(0).0, hears, Timing::Late),
                     (_, Some(join), Some(stored)) => {
-                        let id = format!("back to {from}");
+                        let id = format!("{BACK}{from}");
                         let name = crate::wire::kept(&format!("{} of {} as one", back.category_name(), says.len()));
                         made.push((name, joining(&back, says.len(), join, stored, lib.native_apis())));
                         structure.nodes.push(NodeSpec { component: name.into(), ..NodeSpec::system(id.clone(), Default::default()) });
-                        for (i, from) in says.iter().enumerate() {
-                            add(structure, of, edge, from.clone(), End { node: id.clone(), port: member(i).into() }, false);
+                        for (i, (from, timing)) in says.into_iter().enumerate() {
+                            add(structure, of, edge, from, End { node: id.clone(), port: member(i).into() }, timing);
                         }
-                        End { node: id, port: INPUT_PORT.into() }
+                        let one = End { node: id, port: INPUT_PORT.into() };
+                        add(structure, of, edge, one, hears, if all { Timing::default() } else { Timing::Late });
                     }
                     _ => {
                         let why = format!("{} receivers of it say {} back, whose type does not state how those of several are one (`Port::together`)", says.len(), back.category_name());
                         refused.push(Invalid::new(Why::Part, &from, why));
                         continue;
                     }
-                };
-                add(structure, of, edge, one, hears, true);
+                }
             }
         }
         if let Some(tells) = tells {
-            for (edge, late, to) in hearing {
-                add(structure, of, edge, tells.clone(), to, late);
+            for (edge, timing, to) in hearing {
+                add(structure, of, edge, tells.clone(), to, timing);
             }
         }
     }
@@ -179,38 +222,22 @@ fn bound(structure: &BuiltStructure, end: &End) -> bool {
     structure.edges.iter().any(|e| e.to == *end)
 }
 
-/// The edge `from` to `to` joins those of `structure`, `late` or in the run, said over edge `over`,
-/// of which it is in `of`.
-fn add(structure: &mut BuiltStructure, of: &mut Vec<usize>, over: usize, from: End, to: End, late: bool) {
-    let timing = if late { Timing::Late } else { Timing::default() };
+/// The edge `from` to `to`, arriving as `timing` says, joins those of `structure`, said over edge
+/// `over`, of which it is in `of`.
+fn add(structure: &mut BuiltStructure, of: &mut Vec<usize>, over: usize, from: End, to: End, timing: Timing) {
     structure.edges.push(EdgeSpec { from, to, timing, gates: vec![], observe: None, places: Default::default() });
     of.push(of[over]);
 }
 
-/// Why nothing is said back over `e`, `back` being what would be, if its ends are not of one part.
-fn in_parts(structure: &BuiltStructure, e: &EdgeSpec, back: &Port) -> Option<Invalid> {
-    let far = |end: &End| {
-        let node = structure.nodes.iter().find(|n| n.id == end.node)?;
-        match structure.topology.machine_of(node) {
-            Machine::Far(name) => Some(format!("`{}` standing on the far machine {name}", end.node)),
-            Machine::This => None,
-        }
-    };
+/// Why nothing is said back over `e`, `back` being what would be, if it is so marked.
+fn not_built(structure: &BuiltStructure, e: &EdgeSpec, back: &Port) -> Option<Invalid> {
     let how = match &e.timing {
-        Timing::Asynchronous { .. } => Some("an asynchronous edge".into()),
-        Timing::Iterated => Some("an iterated edge".into()),
-        _ if !e.gates.is_empty() => Some("a gated edge".into()),
-        _ => far(&e.to).or_else(|| far(&e.from)),
-    }?;
-    let why = format!("{} is said back by `{}` over {how}: not built; it is said within one part of a structure", back.category_name(), e.to.node);
+        Timing::Iterated => "an iterated edge",
+        _ if !e.gates.is_empty() => "a gated edge",
+        _ => return None,
+    };
+    let why = format!("{} is said back by `{}` over {how}: not built; mark it neither", back.category_name(), e.to.node);
     Some(Invalid::new(Why::NotBuilt, structure.edge_said(e), why))
-}
-
-/// The refusal of what node `by`, of a part running at a pace of its own, says back to input node
-/// `input`.
-pub(crate) fn elsewhere(input: &str, by: &str) -> Invalid {
-    let why = format!("something is said back to it by `{by}`, which runs in a part of its own: not built; it is said within the part whose outputs are asked for");
-    Invalid::new(Why::NotBuilt, input, why)
 }
 
 /// What the makers of `values`, one each, say together, joined by `join`; one alone as it is.
@@ -228,25 +255,49 @@ fn member(i: usize) -> &'static str {
     crate::wire::kept(&format!("by{i}"))
 }
 
-/// Makes one value of those of several makers.
-struct Joining(usize, ChangesJoin, Stored);
+/// Makes one value of those of several makers, the newest each said: one saying nothing new this
+/// run goes on wanting what it said. That is its state, so it starts over as a maker does, holding
+/// nothing of the one before.
+struct Joining {
+    newest: Vec<Vec<u32>>,
+    join: ChangesJoin,
+    stored: Stored,
+    version: u64,
+}
 
 impl DynNode for Joining {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let words: Vec<Vec<u32>> = (0..self.0).map(|i| (self.2.upload)(io.value(i).expect("bound"))).collect();
-        let words = one(Some(self.1), &words.iter().map(Vec::as_slice).collect::<Vec<_>>());
-        io.put_value(0, (self.2.download)(&words, None, self.2.held) as Value);
+        for (i, newest) in self.newest.iter_mut().enumerate() {
+            let said = (self.stored.upload)(io.value(i).expect("bound"));
+            if !said.is_empty() && said != *newest {
+                (*newest, self.version) = (said, self.version + 1);
+            }
+        }
+        let words = one(Some(self.join), &self.newest.iter().map(Vec::as_slice).collect::<Vec<_>>());
+        io.put_value(0, (self.stored.download)(&words, None, self.stored.held) as Value);
+    }
+    fn words(&self) -> Vec<Vec<u32>> {
+        self.newest.clone()
+    }
+    fn words_version(&self) -> u64 {
+        self.version
+    }
+    fn takes_words(&self) -> bool {
+        true
+    }
+    fn take_words(&mut self, words: Vec<Vec<u32>>) {
+        (self.newest, self.version) = (words, self.version + 1);
     }
 }
 
 /// The part making one value of `back`'s type of those of `makers`.
 fn joining(back: &Port, makers: usize, join: ChangesJoin, stored: Stored, apis: Vec<&'static str>) -> Component {
-    let reads = (0..makers).map(|input| Read::Input { input, how: Access::AtAny }).collect();
-    let writes = vec![Write::Output { port: 0, how: Out::One }];
+    let reads = (0..makers).map(|input| Read::Input { input, how: Access::AtAny }).chain([Read::State]).collect();
+    let writes = vec![Write::State, Write::Output { port: 0, how: Out::One }];
     Component {
-        inputs: (0..makers).map(|i| Port { name: member(i), ..back.clone() }).collect(),
+        inputs: (0..makers).map(|i| Port { name: member(i), ..back.clone() }.asynchronous()).collect(),
         outputs: vec![back.clone()],
-        functions: vec![FnDecl { reads, writes, apis, ..FnDecl::new("join", Domain::Once) }],
-        ..Component::new("What several receivers say back over one edge, made one.", crate::node_maker(move |_| Box::new(Joining(makers, join, stored))))
+        functions: vec![FnDecl { reads, writes, apis, pure: false, ..FnDecl::new("join", Domain::Once) }],
+        ..Component::new("What several receivers say back over one edge, made one.", crate::node_maker(move |_| Box::new(Joining { newest: vec![vec![]; makers], join, stored, version: 0 })))
     }
 }
