@@ -44,7 +44,7 @@ tests included; a lint elsewhere is said, not failed); (a) its own unit tests
 (`components::NAME::` of the library's tests); (b) the binding
 and metadata rules asked of its directory alone (tests/component.rs: the naming rule, the
 library's refusals, undeclared state reads) and the library's knobs' defaults and ranges; (c) its WGSL linted (directive lines, builtin
-names at module scope, WGSL's grammar); (d) `one NAME`; (f) it stands in the place of its
+names at module scope, WGSL's grammar); (d) `one NAME`; (e) its `linked.rs`, where it has one; (f) it stands in the place of its
 type's context in the shipped structures or, where that cannot show it, of the smallest other that
 can, at every placement its code offers (swaps.rs for the one name); (g) sampled structures grown
 from it (sampled.rs for the one name, a few). The scores (d) made are its record, written by (d)
@@ -1026,6 +1026,12 @@ def component(name, record, gate=False):
     if record:
         after = recorded(path)
         print(f"(d) {name}: {len(after.keys() - before.keys())} keys recorded anew, {len(after)} in {path.relative_to(ROOT)}")
+    # (e) What it says of itself linked as another crate links the library (its `linked.rs`), where it has any.
+    if (ROOT / own / "linked.rs").is_file():
+        begin("(e) linked tests")
+        s, t = cargo(["test", "-q", *flags, "--test", "parts_tests", "--", f"linked::components::{name}::"],
+                     logs / "test-component-linked.log")
+        stage(tests(f"(e) {name}: its linked tests", s, t))
     begin("(f) shipped structures")
     s, t = cargo(["test", "-q", *flags, *exact("swaps", "one_component_stands_in_its_place"), "--ignored",
                   "--nocapture"], logs / "test-component-swaps.log", env)
