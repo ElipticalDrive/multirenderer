@@ -20,18 +20,20 @@ nothing of is asked for where the world chosen uses it: that is its row's defaul
 cannot give is refused at that row, where setting it to 0 goes without it, which the view then
 says (`without transparency, which glass_shell uses`). A value the program
 refuses is said as a refused knob is. At a first open, viewpoint fields are flown and size fields follow the view.
-An input that a world feeds shows `world: NAME` (the one world; choosing on it opens the 🌍 picker), the
-world's settings as rows and `paused` (P in the View holds every world's values); one world
-feeds every input of the types it offers, and the others say `fed by the same world`. An input
+An input that a world can feed shows `world: NAME ⏷` (`world: none chosen ⏷`) in its row beside its
+line, and with its fields; a click opens the picker of its worlds. Under it stand the
+world's settings as rows and `paused` (P in the View holds every world's values); one world feeds every input of the types it offers, and the others say `fed by the same world`. An input
 nothing feeds, with no fields, says `empty value`; one the program does not read says `not read:
 dropped when compiled` and is dim.
-The toolbar's 🌍 button names the world chosen and opens the worlds' picker (so does Ctrl+E):
-each world that feeds an input of the shown program, ✔ beside the one chosen, with its description and, at its right, a picture of it where a type it
+Ctrl+E opens the same picker for the program whose tile has the keyboard (which is then the one
+shown), else for the program shown. It lists each world that can feed the input, ✔ beside the
+one chosen, with its description and, at its right, a picture of it where a type it
 feeds is one an edge type shows (its first value at its settings' defaults, made at the first
 asking and kept; no type a world feeds is shown yet, so no world has one). Chips of the inputs each feeds, typing, the arrows and Enter as in the
 Open picker; hovering a world shows its card: its description, the inputs it feeds, each setting
 with its default and what it is, its picture larger. Picking one makes it feed every input it
-can: one world for the whole program.
+can: one world for the whole program, and for that program alone: of several running, each has its
+own.
 
 **An output node** shows its name, its type, where it goes (`to view`, `to file PATH`, `to
 nowhere`, or several, `to view and file PATH`: a picker marking each place it goes to, a pick

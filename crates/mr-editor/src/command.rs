@@ -402,7 +402,7 @@ pub const ASKS: &[(&str, &str, &str)] = &[
     ("file", "", "a program to open"),
     ("file-beside", "", "a program to open beside the shown one"),
     ("copy", "", "a program to copy into the shown one"),
-    ("worlds", "", "a world to see"),
+    ("feeds", "INPUT", "what feeds an input node"),
     ("goes", "OUTPUT", "where an output goes"),
 ];
 
@@ -442,7 +442,7 @@ fn ask(words: &[&str]) -> Result<Ask, String> {
         ["file"] => Choice::File { beside: false },
         ["file-beside"] => Choice::File { beside: true },
         ["copy"] => Choice::Copy,
-        ["worlds"] => Choice::Worlds,
+        ["feeds", n] => Choice::Feeds { input: s(n) },
         ["goes", n] => Choice::Goes { output: named(n) },
         w => return Err(format!("nothing to choose: `{}` (one of {} with its arguments)", w.join(" "), firsts(ASKS))),
     };

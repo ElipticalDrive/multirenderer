@@ -22,7 +22,7 @@ use mr_editor::{
     command::{Asked, Command, Which},
     describe::{self, Described},
     gesture::{self, Loose},
-    doc::{Content, Document, EdgeId, Edit, Item, Timing, apply},
+    doc::{Content, Document, EdgeId, Edit, Item, Made, Timing, apply},
     docks::{Docks, Group, Place, Side},
     editor::{Asking, Running},
     prefs::{self, Kept, Scales, Was},
@@ -2710,9 +2710,10 @@ fn the_open_pickers_card_follows_the_keys_once_they_move_else_the_pointer() {
 fn the_world_picker_lists_each_world_with_its_doc_and_card_and_picking_one_feeds_its_inputs() {
     let mut app = App::new(&["spine".to_string()], None, Launch::TestThread);
     app.editor.frame();
-    step(&mut app, "ask worlds");
-    assert!(matches!(&app.editor.asked, Some((_, Ask { asked: Asked::Pick(Choice::Worlds), .. }))));
-    let groups = choose::groups(&app.editor.offer(""), &Choice::Worlds);
+    step(&mut app, "ask feeds world");
+    let feeds = Choice::Feeds { input: "world".into() };
+    assert!(matches!(&app.editor.asked, Some((_, Ask { asked: Asked::Pick(c), .. })) if *c == feeds));
+    let groups = choose::groups(&app.editor.offer(""), &feeds);
     let graph = app.editor.shown().unwrap().doc.graph().clone();
     let feeders = mr_editor::boundary::feeders(&graph, &app.editor.library);
     let entries: Vec<&choose::Entry> = groups.iter().flat_map(|g| &g.entries).collect();
@@ -2744,6 +2745,68 @@ fn the_world_picker_lists_each_world_with_its_doc_and_card_and_picking_one_feeds
         let spec = open.doc.graph().inputs.iter().find(|s| s.name == *i).unwrap();
         assert_eq!(open.doc.around().world(&app.editor.library, spec).map(|f| f.name), Some(w), "{i}");
     }
+}
+
+/// Of two renderers running, each has the world chosen at its own input: picked beside the line of
+/// one, by the pointer, or by the key at the tile that has the keyboard, the other keeps its own
+/// and gives the frame it gave. The toolbar names no world.
+#[test]
+fn a_world_is_chosen_at_the_input_of_one_renderer_and_the_other_keeps_its_own() {
+    let mut h = Hand::new("plain", "");
+    h.run(&format!("open-beside {}", source("plain")));
+    h.settle();
+    let ids: Vec<u64> = h.app.editor.graphs.iter().map(|o| o.id).collect();
+    assert_eq!(ids.len(), 2);
+    let worlds = |h: &Hand| h.app.editor.graphs.iter().map(|o| o.doc.around().world.clone()).collect::<Vec<_>>();
+    // Its frame of its tile's size, which follows the tile a moment after it was resized.
+    let image = |h: &mut Hand, k: usize| loop {
+        let session = &h.app.editor.graphs[k].session;
+        let pixels = session.size().map_or(0, |[x, y]| (x * y) as usize);
+        match session.outputs().first().filter(|o| pixels > 0 && o.words.len() == 3 * pixels) {
+            Some(o) => break o.words.clone(),
+            None => h.frames(1),
+        }
+    };
+    let feeds = Asked::Pick(Choice::Feeds { input: "world".into() });
+    let forest = Some("forest".to_string());
+    assert_eq!(worlds(&h), [forest.clone(), None]);
+    assert!(!h.texts.iter().any(|t| t.0.contains('🌍')), "{:?}", h.texts);
+    let first = image(&mut h, 0);
+    // The second, shown: its input's row says that none is chosen, and a click lists them.
+    let line = h.app.editor.shown().unwrap().doc.line_of(&Made::Item(Item::Input("world".into()))).unwrap();
+    let at = h.beside(line, "world: none chosen ⏷").center();
+    h.click(at);
+    assert_eq!(h.asked(), Some(&feeds));
+    h.write("spheres");
+    h.frames(2);
+    h.click(h.top("spheres"));
+    h.settle();
+    assert_eq!(worlds(&h), [forest.clone(), Some("spheres".into())]);
+    h.beside(line, "world: spheres ⏷");
+    assert_eq!(image(&mut h, 0), first);
+    let second = image(&mut h, 1);
+    assert_ne!(second, first);
+    // The first's tile has the keyboard, the second is shown: the key asks of the first.
+    let name = h.app.editor.graphs[0].name(&h.app.editor.graphs);
+    let tile = h.texts.iter().find(|t| t.0.starts_with(&format!("{name} · "))).expect("its tile").1;
+    h.click(tile.center() + egui::vec2(0.0, 60.0));
+    assert_eq!(h.app.editor.shown().unwrap().id, ids[1]);
+    h.ctrl(egui::Key::E);
+    h.frames(2);
+    assert_eq!((h.app.editor.shown().unwrap().id, h.asked()), (ids[0], Some(&feeds)));
+    h.write("canyons");
+    h.frames(2);
+    h.click(h.top("canyons"));
+    h.settle();
+    assert_eq!(worlds(&h), [Some("canyons".into()), Some("spheres".into())]);
+    assert_eq!(image(&mut h, 1), second);
+    assert_ne!(image(&mut h, 0), first);
+    // No tile has it: the key asks of the program shown.
+    h.run(&format!("select {}", h.app.editor.graphs[1].name(&h.app.editor.graphs)));
+    h.frames(2);
+    h.ctrl(egui::Key::E);
+    h.frames(2);
+    assert_eq!((h.app.editor.shown().unwrap().id, h.asked()), (ids[1], Some(&feeds)));
 }
 
 #[test]

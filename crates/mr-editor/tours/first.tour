@@ -70,8 +70,8 @@ say And the view input to the shading's port "view".
 do connect data shade.view
 done edge camera data face_shade.view
 
-say Choose the world that feeds the input: click the world input's name beside its line, then
-say "world: none chosen" under it, and pick spheres. {world spheres}
+say Choose the world that feeds the input: click "world: none chosen" in the world input's row
+say beside its line, and pick spheres. {world spheres}
 do world spheres
 done world world
 

@@ -44,8 +44,8 @@ pub enum Choice {
     File { beside: bool },
     /// A program to open as a copy (no file of its own).
     Copy,
-    /// A world feeding every input of the shown program it can.
-    Worlds,
+    /// What feeds an input node of the shown program: it feeds every other it can too.
+    Feeds { input: String },
     /// Where an output goes.
     Goes { output: String },
     /// The palette: a command of the script's table, `line` its words chosen so far, `args` the
@@ -734,10 +734,12 @@ pub fn groups(o: &Offer, choice: &Choice) -> Vec<Group> {
             out
         }
         Choice::Copy => files(o, false),
-        Choice::Worlds => {
-            let chosen = |w: &str| o.around.world.as_deref() == Some(w);
-            let entry = |(w, inputs): &(&crate::describe::WorldAbout, Vec<String>)| world(w, inputs, chosen(w.name));
-            one("worlds", "each feeds every input of the program it can", boundary::feeders(o.graph, o.library).iter().map(entry).collect())
+        Choice::Feeds { input } => {
+            let now = o.graph.inputs.iter().find(|i| i.name == *input).and_then(|i| o.around.world(o.library, i));
+            let entry = |(w, inputs): &(&crate::describe::WorldAbout, Vec<String>)| world(w, inputs, now.is_some_and(|n| n.name == w.name));
+            let feeders = boundary::feeders(o.graph, o.library);
+            let these = feeders.iter().filter(|(_, inputs)| inputs.contains(input));
+            one("worlds", "each feeds every input of the program it can", these.map(entry).collect())
         }
         Choice::Goes { output } => {
             let Some((_, end)) = o.graph.outputs.iter().find(|p| p.0 == *output) else { return vec![] };
@@ -939,7 +941,7 @@ pub fn pick(o: &Offer, choice: &Choice, key: &str) -> Result<Picked, String> {
         Choice::File { .. } if key.starts_with(COPY) => vec![Command::OpenCopy(key[COPY.len()..].into())],
         Choice::File { beside } => vec![Command::Open { path: key.into(), beside: *beside }],
         Choice::Copy => vec![Command::OpenCopy(key.into())],
-        Choice::Worlds => vec![around(Change::World(key.into()))],
+        Choice::Feeds { .. } => vec![around(Change::World(key.into()))],
         // Put in beside where it goes, or taken out.
         Choice::Goes { output } => {
             let to = boundary::parse_sink(key)?;

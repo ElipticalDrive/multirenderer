@@ -6,7 +6,6 @@ use egui::{RichText, TextEdit};
 
 use super::{RED, dot, keys};
 use crate::{
-    boundary,
     choose::Choice,
     command::{Ask, Command, Which},
     editor::Editor,
@@ -62,20 +61,6 @@ impl Rate {
 }
 
 /// A button of two arrows, one each way (the fonts have no such sign).
-/// The worlds that feed an input of the shown program, the button naming those chosen: it opens
-/// their picker, where picking one makes it feed every input it can.
-fn worlds(editor: &mut Editor, ui: &mut egui::Ui) {
-    let Some(open) = editor.shown() else { return };
-    let all = boundary::feeders(open.doc.graph(), &editor.library);
-    let chosen = |w: &str| open.doc.around().world.as_deref() == Some(w);
-    let names: Vec<_> = all.iter().filter(|(w, _)| chosen(w.name)).map(|(w, _)| w.name).collect();
-    let title = if names.is_empty() { "none chosen".into() } else { names.join(", ") };
-    let tip = format!("the world: pick one to feed every input of the shown program it can ({})", keyed("world"));
-    if ui.add_enabled(!all.is_empty(), egui::Button::new(format!("🌍 {title}"))).tip(tip).clicked() {
-        editor.push(Command::Ask(Ask::pick(Choice::Worlds)));
-    }
-}
-
 fn swap(ui: &mut egui::Ui) -> egui::Response {
     let high = ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y;
     let r = ui.add(egui::Button::new("").min_size([1.4 * high, high].into()));
@@ -124,7 +109,6 @@ impl Toolbar {
             ui.separator();
             self.tabs(editor, ui);
             ui.separator();
-            worlds(editor, ui);
             if ui.button("⌨ commands").tip(format!("the palette: every command, found by words typed ({})", keyed("palette"))).clicked() {
                 editor.push(crate::palette::open());
             }

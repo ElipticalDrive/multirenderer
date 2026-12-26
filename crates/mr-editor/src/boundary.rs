@@ -612,14 +612,28 @@ pub(crate) fn is_read(graph: &BuiltStructure, name: &str) -> bool {
     ends.flat_map(|e| graph.sources(e)).any(|e| e.node == name)
 }
 
+/// What feeds input node `i`, in words, and the choice of it; none where nothing can.
+pub fn fed(library: &Described, around: &Around, i: &InputSpec) -> Option<(String, Choice)> {
+    let now = around.world(library, i).map(|w| w.name);
+    let any = now.is_some() || !library.feeding(&i.ty).is_empty();
+    any.then(|| (format!("world: {}", now.unwrap_or("none chosen")), Choice::Feeds { input: i.name.clone() }))
+}
+
+/// The choice of what feeds `graph`: that of its first input node something can feed, one it
+/// reads before one it does not.
+pub fn feeds(graph: &BuiltStructure, library: &Described) -> Option<Choice> {
+    let can = || graph.inputs.iter().filter(|i| !library.feeding(&i.ty).is_empty());
+    can().find(|i| is_read(graph, &i.name)).or(can().next()).map(|i| Choice::Feeds { input: i.name.clone() })
+}
+
 /// The lines of input node `i`.
 pub fn input(graph: &BuiltStructure, library: &Described, o: &Outside, i: &InputSpec) -> Vec<Line> {
     let mut out = vec![];
     if !is_read(graph, &i.name) {
         out.push(Line::Said("not read: dropped when compiled".into()));
     }
+    out.extend(fed(library, o.around, i).map(|(text, choice)| Line::Pick { text, choice }));
     if let Some(world) = o.around.world(library, i) {
-        out.push(Line::Pick { text: format!("world: {}", world.name), choice: Choice::Worlds });
         let same: Vec<_> = graph.inputs.iter().filter(|j| o.around.world(library, j).is_some_and(|w| w.name == world.name)).collect();
         let first = same.iter().find(|j| is_read(graph, &j.name)).or(same.first());
         if first.is_some_and(|f| f.name != i.name) {
@@ -636,7 +650,6 @@ pub fn input(graph: &BuiltStructure, library: &Described, o: &Outside, i: &Input
     }
     if !library.feeding(&i.ty).is_empty() {
         // Several worlds could feed it and none is chosen: there is no default world.
-        out.push(Line::Pick { text: "world: none chosen".into(), choice: Choice::Worlds });
         out.push(Line::Said("several worlds could feed it: choose one".into()));
         return out;
     }
@@ -739,7 +752,7 @@ pub fn summary(lines: &[Line]) -> String {
             Line::Said(_) if world => {}
             Line::Said(t) if !matches!(t.split_once(": "), Some((_, "not supported here" | "does not apply here"))) => out.push(t.clone()),
             Line::Pick { text, choice } => {
-                world |= matches!(choice, Choice::Worlds);
+                world |= matches!(choice, Choice::Feeds { .. });
                 out.push(text.clone());
             }
             _ => {}

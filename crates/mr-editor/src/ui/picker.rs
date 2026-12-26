@@ -99,7 +99,7 @@ fn title(choice: &Choice) -> String {
         Choice::Devices { id } => format!("the devices of {id}"),
         Choice::UnitDevices { name } => format!("the devices of unit {name}"),
         Choice::NewUnit { name } => format!("the device of the new unit {name}"),
-        Choice::Worlds => "the world feeding every input it can".into(),
+        Choice::Feeds { input } => format!("what feeds {input}"),
         Choice::Goes { output } => format!("{output} goes to"),
         Choice::File { beside: false } => "open".into(),
         Choice::File { beside: true } => "open beside".into(),

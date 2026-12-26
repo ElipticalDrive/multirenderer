@@ -74,7 +74,7 @@
 //! ask file filter some
 //! ask file-beside
 //! ask copy
-//! ask worlds
+//! ask feeds i
 //! ask goes o
 //! choose some_component
 //! menu add
@@ -200,7 +200,7 @@
 //! node, bound from an output or into an input; of another component of a
 //! node; of a new input node's type or one's there; of what a new output node or one there
 //! shows; of a node's unit, API or devices; of a unit's devices, or the first of a new unit; of a
-//! program; of the one world; of where an output goes. `choose` picks one of its entries by its
+//! program; of what feeds an input node; of where an output goes. `choose` picks one of its entries by its
 //! key (its name; `-`: none stated; `New`: an empty graph), `menu` opens a menu, `dismiss` closes
 //! either. `connect` binds an output to an input, what is bound there giving way;
 //! `rewire` takes an edge to other ends likewise.

@@ -101,7 +101,7 @@ gestures! {
     UNDO: Window [By::Key(COMMAND, Key::Z)] "undo" => "undo";
     REDO: Window [By::Key(COMMAND.plus(SHIFT), Key::Z), By::Key(COMMAND, Key::Y)] "redo" => "redo";
     RESTART: Window [By::Key(NONE, Key::F5)] "restart the shown program's renderer" => "restart";
-    WORLDS: Window [By::Key(COMMAND, Key::E)] "pick the world feeding the shown program's inputs" => "world";
+    FEEDS: Window [By::Key(COMMAND, Key::E)] "pick the world feeding the program whose tile has the keyboard, else the shown one" => "world";
     PAUSE: Window [By::Key(COMMAND, Key::P)] "pause every renderer (no frames, edits wait), or run it again" => "pause", "run";
     FULLSCREEN: Window [By::Key(NONE, Key::F11)] "the active pane (pressed in last) fullscreen, or not" => "fullscreen";
     LARGER: Window [By::Key(COMMAND, Key::Plus), By::Key(COMMAND, Key::Equals)] "a larger interface" => "scale";
@@ -334,6 +334,18 @@ pub fn pane(ui: &mut egui::Ui) {
     });
 }
 
+/// The key asking what feeds program `id`: at its input node, the program shown.
+fn feeds(editor: &mut Editor, ctx: &Context, id: u64) {
+    if !FEEDS.taken(ctx) {
+        return;
+    }
+    let open = editor.graphs.iter().find(|o| o.id == id);
+    if let Some(choice) = open.and_then(|o| crate::boundary::feeds(o.doc.graph(), &editor.library)) {
+        editor.push(Command::Select(Which::Id(id)));
+        editor.push(Command::Ask(crate::command::Ask::pick(choice)));
+    }
+}
+
 /// The window's shortcuts; `flying`: a tile has the keyboard (its keys are its own).
 pub(crate) fn shortcuts(editor: &mut Editor, ctx: &Context, flying: bool) {
     let typing = ctx.egui_wants_keyboard_input();
@@ -349,8 +361,8 @@ pub(crate) fn shortcuts(editor: &mut Editor, ctx: &Context, flying: bool) {
     if RESTART.taken(ctx) {
         editor.push(Command::Restart(Which::Shown));
     }
-    if !flying && WORLDS.taken(ctx) && editor.shown().is_some() {
-        editor.push(Command::Ask(crate::command::Ask::pick(crate::choose::Choice::Worlds)));
+    if !flying && let Some(id) = editor.shown().map(|o| o.id) {
+        feeds(editor, ctx, id);
     }
     if !flying && PALETTE.taken(ctx) { editor.push(crate::palette::open()); }
     if PAUSE.taken(ctx) {
@@ -397,6 +409,7 @@ pub(crate) fn shortcuts(editor: &mut Editor, ctx: &Context, flying: bool) {
 /// (0: it is in a pane of its own, none of them).
 /// Whether it keeps the keyboard.
 pub fn tile(editor: &mut Editor, ui: &egui::Ui, id: u64, tiles: usize) -> bool {
+    feeds(editor, ui.ctx(), id);
     ui.input(|i| {
         let axis = |a: Gesture, b: Gesture| a.held(i) - b.held(i);
         let go = [axis(AHEAD, BACK), axis(TO_RIGHT, TO_LEFT), axis(UP, DOWN)];

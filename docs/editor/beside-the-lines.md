@@ -4,7 +4,8 @@ Right of the code, scrolling with it, stands what each line makes, by the
 place the structure recorded (which moves with the text as it is typed): a node, input, output or
 unit in a row at its line, those of several calls in one line under each other, each led to from
 its line; what one call makes several times (a loop) side by side.
-The row has its name, its component `⏷` (an input its type, an output what it shows, a unit its
+The row has its name, its component `⏷` (an input its type and [the world feeding
+it](the-boundary.md), an output what it shows, a unit its
 devices), `⚠` with the reason where one names it, its time (`🔥 cost` above measures it), whether
 it is being built and how often the last frame ran it, `⬅` what it reads and `➡` who reads it, the
 unit, API and devices it states, and its knobs, bright where not at their default. A row longer

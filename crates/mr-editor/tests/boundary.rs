@@ -260,11 +260,11 @@ fn each_inputs_world_line_picks_the_one_world_for_every_input() {
     for i in ["world", "sky"] {
         assert!(says(&lines(&e, i), "world: none chosen"), "{i}: {:?}", lines(&e, i));
         let picks: Vec<_> = lines(&e, i).into_iter().filter_map(|l| if let Line::Pick { choice, .. } = l { Some(choice) } else { None }).collect();
-        assert_eq!(picks, [Choice::Worlds], "{i}");
+        assert_eq!(picks, [Choice::Feeds { input: i.into() }], "{i}");
     }
     let these = |w: [&str; 2]| ["sky", "world"].into_iter().zip(w).map(|(i, w)| (i.to_string(), w.to_string())).collect::<Vec<_>>();
     // Picked on `sky`'s line: both take it (its settings held on the first, `world`).
-    e.push(Command::Ask(Ask::pick(Choice::Worlds)));
+    e.push(Command::Ask(Ask::pick(Choice::Feeds { input: "sky".into() })));
     e.push(Command::Choose(other.into()));
     assert!(e.frame().is_empty() && e.asked.is_none());
     assert_eq!(open(&e).doc.around().world.as_deref(), Some(other));
@@ -276,7 +276,7 @@ fn each_inputs_world_line_picks_the_one_world_for_every_input() {
     settled(&mut e, SIZE);
 }
 
-/// The toolbar's world menu: it lists every world feeding an input of the structure with the inputs
+/// The worlds feeding a program: their list has every world feeding an input of the structure with the inputs
 /// it feeds; one picked feeds every input it can, replacing the one chosen before; a world that
 /// feeds none is refused, naming those that do; the structure runs.
 #[test]
