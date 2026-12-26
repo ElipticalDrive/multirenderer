@@ -51,7 +51,7 @@ pub(super) struct Part {
 /// An asynchronous edge not refused.
 pub(crate) struct AsyncEdge {
     /// Its index in the structure.
-    edge: usize,
+    pub(crate) edge: usize,
     /// Its source node, by index.
     pub(crate) from: usize,
     /// The node reading it, by index.
@@ -175,8 +175,14 @@ pub(crate) fn split(
     let Some(halved) = halved(structure, lib, gates, inputs) else {
         return split_whole(structure, lib, gates, inputs, lines, together, merge);
     };
-    let (mut split, refused) = split_whole(&halved.structure, lib, gates, inputs, lines, together, merge);
+    let (mut split, mut refused) = split_whole(&halved.structure, lib, gates, inputs, lines, together, merge);
     split.rejoin(&halved);
+    // What is refused is said of the structure's own nodes.
+    for (id, half) in halved.structure.halves.iter().filter(|(id, half)| *id != half.of) {
+        for r in &mut refused {
+            (r.at, r.reason) = (r.at.replace(id.as_str(), &half.of), r.reason.replace(id.as_str(), &half.of));
+        }
+    }
     (split, refused)
 }
 
@@ -261,7 +267,8 @@ fn halved(structure: &BuiltStructure, lib: &Library, gates: &[Gate], inputs: &[c
 /// The name under which what node `from` gives arrives in the part `to` reading it
 /// asynchronously: its id; but, of a node the part itself holds functions of
 /// ([`BuiltStructure::halves`](field@BuiltStructure::halves)), a name of the system's own, the id
-/// being the node's there.
+/// being the node's there. What a function apart gives arrives everywhere under the id it has
+/// while the structure is split ([`half_id`]), no node's.
 fn arrives_as(structure: &BuiltStructure, part_of: &[PartId], from: usize, to: PartId) -> String {
     let id = &structure.nodes[from].id;
     let Some(half) = structure.half(id) else { return id.clone() };
@@ -272,10 +279,12 @@ fn arrives_as(structure: &BuiltStructure, part_of: &[PartId], from: usize, to: P
 /// `structure`, a part's of a structure halved (`one`), with each node it holds functions of
 /// standing as that node again, once, stating the functions held where they are not all its
 /// node's; `edges` its edges' indices, each made that of the edge it is a copy of (`original`),
-/// a copy beside what it copies left out.
+/// a copy beside what it copies left out. What arrives from another part is the system's node
+/// there, under the name it arrives by, and stays so: the part holds none of its functions.
 fn rejoined(structure: &mut BuiltStructure, edges: &mut Vec<usize>, one: &BuiltStructure, original: &dyn Fn(usize) -> usize) {
     structure.halves.clear();
-    let held: Vec<(String, &Half)> = structure.nodes.iter().filter_map(|n| Some((n.id.clone(), one.half(&n.id)?))).collect();
+    let own = structure.nodes.iter().filter(|n| !n.component.is_empty());
+    let held: Vec<(String, &Half)> = own.filter_map(|n| Some((n.id.clone(), one.half(&n.id)?))).collect();
     let here = |id: &str| held.iter().find(|(h, _)| h == id).map(|(_, half)| half.of.clone());
     let mut nodes: Vec<NodeSpec> = vec![];
     for mut node in std::mem::take(&mut structure.nodes) {
@@ -390,12 +399,14 @@ fn split_whole(
         is_input: &|n| whole.is_input(n),
         home: &home,
         joined: &|node| together.iter().find_map(|(j, set)| j.clone().filter(|_| set.iter().any(|n| n == node))),
+        held_on: &|n| crate::compile::held_runs_on(structure, lib, &structure.nodes[n]),
         merge,
     };
     let mut lockstep = vec![None; structure.edges.len()];
     for e in &edges {
         lockstep[e.edge] = Some(lockstep::apart(&judged, e).map_or(Ok(()), Err));
     }
+    lockstep::on_one_engine(&judged, &mut lockstep);
     // Whether parts are in lockstep needs every asynchronous edge known: with one refused, the
     // parts are checked apart. Any other refusal is found again in the structure collapsed.
     let known = !structure.edges.iter().any(|e| e.timing.is_asynchronous() && refused_inputs.contains(&e.to));

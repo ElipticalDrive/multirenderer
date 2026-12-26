@@ -413,7 +413,10 @@ impl Program {
         for n in featured.nodes.iter_mut().filter(|n| asked_at.contains(&n.id)) {
             n.knobs.retain(|(k, _)| crate::model::NODE_KNOBS.iter().all(|d| d.name != k));
         }
-        featured.edges.extend(read_of_own(&featured, lib));
+        let (own, wired, wrong) = read_of_own(&featured, lib);
+        featured.edges.extend(own);
+        featured.refused.extend(wired);
+        refused.add(wrong);
         let origins: Vec<usize> = split_of.iter().map(|&k| origins[k]).collect();
         let (expanded, inputs) = &refused.of(crate::input::expand(&featured, lib));
         let mut gated = refused.of(gate::expand(expanded, lib, options.gates_async, inputs, (&there, &origins)));
@@ -1149,22 +1152,35 @@ fn made_of_the_join(plan: &Plan, (slot, e, a): (usize, usize, usize), before: &i
 
 /// The edges by which the nodes of `structure` read their own outputs
 /// ([`crate::Port::reads_own`](fn@crate::Port::reads_own)): asynchronous ones, from the output to the
-/// input stating it, of each such input the node has as it is made.
-fn read_of_own(structure: &BuiltStructure, lib: &Library) -> Vec<crate::structure::EdgeSpec> {
-    let mut edges = vec![];
+/// input stating it, of each such input the node has as it is made. Such an input is bound by
+/// the system alone: one an edge of the structure enters is given none, and is refused (the
+/// input, and why). Judged here, of the structure as its program states it: the edge made is
+/// like any other from then on, an ordinary one where its two parts run as one
+/// ([`crate::lockstep`]).
+fn read_of_own(structure: &BuiltStructure, lib: &Library) -> (Vec<crate::structure::EdgeSpec>, Vec<crate::structure::End>, Vec<Invalid>) {
+    let (mut edges, mut wired, mut refused) = (vec![], vec![], vec![]);
     for node in &structure.nodes {
         let Some(decl) = crate::parts::component(lib, structure, node) else { continue };
         let (decl, ..) = crate::features::strip(decl, &structure.without(&node.id));
         let end = |port: &str| crate::structure::End { node: node.id.clone(), port: port.into() };
         let own = decl.inputs.iter().filter_map(|i| Some((i, i.reads_own?))).filter(|(_, o)| decl.outputs.iter().any(|p| p.name == *o));
-        edges.extend(own.map(|(input, output)| crate::structure::EdgeSpec {
-            from: end(output),
-            to: end(input.name),
-            timing: crate::structure::Timing::asynchronous(),
-            gates: vec![],
-            observe: None,
-            places: node.places.clone(),
-        }));
+        for (input, output) in own {
+            let to = end(input.name);
+            if let Some(e) = structure.edges.iter().find(|e| e.to == to) {
+                let why = format!("`{to}` reads `{}.{output}`, its own node's, by the system alone: leave it unconnected", node.id);
+                refused.push(Invalid::new(Why::Twice, structure.edge_said(e), why));
+                wired.push(to);
+                continue;
+            }
+            edges.push(crate::structure::EdgeSpec {
+                from: end(output),
+                to,
+                timing: crate::structure::Timing::asynchronous(),
+                gates: vec![],
+                observe: None,
+                places: node.places.clone(),
+            });
+        }
     }
-    edges
+    (edges, wired, refused)
 }

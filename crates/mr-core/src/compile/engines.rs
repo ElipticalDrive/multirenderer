@@ -140,6 +140,14 @@ pub(super) fn choose(
     Ok(chosen)
 }
 
+/// Whether a device among `ds` has code for `decl` where node `spec` states its place: one of
+/// the devices it names (any where it names none), in the API it names (any likewise).
+pub(super) fn has_place(lib: &Library, devices: &Devices, ds: &[usize], spec: &crate::structure::NodeSpec, decl: &crate::Component) -> bool {
+    let named = |d: &&usize| spec.on.is_empty() || spec.on.iter().any(|n| n == devices.slots[**d].name);
+    let fits = |a: &usize| spec.api.as_deref().is_none_or(|x| x == lib.apis()[*a].0) && lib.has_code(decl, lib.apis()[*a].0);
+    ds.iter().filter(named).any(|&d| devices.slots[d].apis.iter().any(fits))
+}
+
 /// The device and API (indices) among devices `ds` for node `spec` ([`choose`]).
 fn choose_among(
     lib: &Library,

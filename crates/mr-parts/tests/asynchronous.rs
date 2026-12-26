@@ -3173,3 +3173,173 @@ fn values_of_changes_piling_up_for_a_stalled_reader_stay_within_twice_their_join
     assert!(KEY_JOIN_MOST.load(Ordering::SeqCst) <= 2 * floor + 2);
     assert_eq!(p.arrived().iter().map(|a| a.1).max(), Some(u64::from(n)), "every value counted as taken");
 }
+
+/// What the planted functions showing levels saw, a call each: who, the first level's bits, and
+/// whether the object called had taken no reading.
+type Showed = Arc<Mutex<Vec<(&'static str, u32, bool)>>>;
+
+/// `show`: gives as `shown` the levels it reads as `seen`, logging the call as `who`'s on the
+/// object `inner`.
+fn show(who: &'static str, inner: &dyn DynNode, io: &mut Io, (seen, shown): (usize, usize), log: &Showed) {
+    use mr_parts::planted::changing::Level;
+    let levels = io.input::<Vec<Level>>(seen).clone();
+    let untouched = inner.words().iter().flatten().all(|w| *w == 0);
+    log.lock().unwrap().push((who, levels.first().map_or(0, |l| l.0.to_bits()), untouched));
+    io.put(shown, levels);
+}
+
+/// The library of the planted levels with two components more. `kept_shows`: the levels kept
+/// ([`mr_parts::planted::changing::KEPT`], state in the device's code) with a function `show`
+/// of native code alone, reading the node's own levels ([`Port::reads_own`]) and no state.
+/// `shows`: that function as a node of its own, reading whatever it is given as `seen`; what it
+/// is given `beside` it leaves alone.
+fn showing(log: &Showed) -> Library {
+    use mr_parts::planted::changing::{self, KEPT};
+    let mut lib = changing::library();
+    let native = mr_parts::planted::apis(&lib).0;
+    let kept = lib.component(KEPT).unwrap();
+    let level = kept.outputs[0].clone();
+    let levels = move |name| Port { name, ..level.clone() };
+    let levels_too = levels.clone();
+    let shows = |seen: usize, shown: usize| FnDecl {
+        reads: vec![Read::Input { input: seen, how: Access::AtAny }],
+        writes: vec![Write::Output { port: shown, how: Out::One }],
+        apis: vec![native],
+        pure: true,
+        ..FnDecl::new("show", Domain::Once)
+    };
+    let (own, new, logs) = (kept.clone(), kept.new.clone(), log.clone());
+    let kept_shows = mr_core::component_maker(move || {
+        let (new, logs) = (new.clone(), logs.clone());
+        let mut c = own.clone();
+        c.inputs.push(levels("seen").reads_own("levels"));
+        c.outputs.push(levels("shown"));
+        c.functions.push(shows(1, 1));
+        c.new = mr_core::node_maker(move |k| {
+            let logs = logs.clone();
+            around(new(k), move |inner, f, io| match f {
+                2 => show("its own", inner, io, (1, 1), &logs),
+                _ => inner.call(f, io),
+            })
+        });
+        c
+    });
+    struct Shows(&'static str, Showed);
+    impl DynNode for Shows {
+        fn call(&mut self, _: usize, io: &mut Io) {
+            show(self.0, &*self, io, (0, 0), &self.1);
+        }
+    }
+    let logs = log.clone();
+    let alone = mr_core::component_maker(move || {
+        let logs = logs.clone();
+        Component {
+            inputs: vec![Port { asynchronous: true, ..levels_too("seen") }, Port { need: mr_core::Need::Optional, ..levels_too("beside") }],
+            outputs: vec![levels_too("shown")],
+            functions: vec![FnDecl { reads: vec![Read::Input { input: 0, how: Access::AtAny }, Read::Input { input: 1, how: Access::AtAny }], ..shows(0, 0) }],
+            knobs: vec![KnobDecl { name: "last", default: Some(0.0), doc: "whether it is the last to show them", ..Default::default() }],
+            ..Component::new(
+                "Planted: the levels it is given.",
+                mr_core::node_maker(move |k| Box::new(Shows(if k.get("last") > 0.0 { "last" } else { "another's" }, logs.clone()))),
+            )
+        }
+    });
+    // The planted readings made within the structure: no generator feeding an input node.
+    let readings = mr_core::component_maker(|| Component { meta: &[], ..changing::source() });
+    lib.components_mut().extend([("kept_shows", kept_shows), ("shows", alone), ("readings", readings)]);
+    lib
+}
+
+/// The planted readings kept as levels by node `n` on the GPU, shown by a function of native
+/// code, and what it shows shown again by `last`, in the caller's part, every edge to a `show`
+/// asynchronous. `own`: the function is `n`'s own, reading the node's own levels; else a node
+/// `r` of its own, reading them by an asynchronous edge the structure states. `beside`: the
+/// last is given the node's levels too, by an ordinary edge, so the node's part is the caller's.
+/// `gpu`: `n` is there.
+fn kept_shown(own: bool, beside: bool, gpu: bool) -> BuiltStructure {
+    let mut g = built(|s| {
+        let n = s.node(if own { "kept_shows" } else { mr_parts::planted::changing::KEPT }).named("n");
+        n.read("readings", s.node("readings").named("source").out("readings"));
+        let last = s.node("shows").named("last").knob("last", 1.0);
+        if own {
+            last.read("seen", n.out("shown"));
+        } else {
+            let r = s.node("shows").named("r");
+            r.read("seen", n.out("levels"));
+            last.read("seen", r.out("shown"));
+        }
+        if beside {
+            last.read("beside", n.out("levels"));
+        }
+        s.output(last.out("shown")).named("shown");
+    });
+    for e in g.edges.iter_mut().filter(|e| e.to.port == "seen") {
+        e.timing = Timing::asynchronous();
+    }
+    if gpu {
+        on_gpu(&mut g, |n| n.id == "n");
+    }
+    g
+}
+
+/// A function of a node runs natively beside the node's state on a GPU, and no state is read
+/// back for it: the planted levels kept in the device's code, with a function of native code
+/// alone reading the node's own levels and no state. The node's part runs its other functions
+/// on the GPU; the function is a part of its own on the host, called on an object that took no
+/// reading, given the levels as any other part's node is. Counted against the same structure
+/// with that function a node of its own, which holds no state to read: each run of the node's
+/// part waits for the device as often and reads as many bytes back, and nothing crosses a
+/// gate. Under the deterministic schedule.
+#[test]
+fn such_a_function_runs_natively_beside_state_on_a_gpu_and_no_state_is_read_back() {
+    let options = Options { deterministic: true, ..options() };
+    let ran = |own: bool| {
+        let log = Showed::default();
+        let lib = showing(&log);
+        let mut p = match compiled(&kept_shown(own, true, true), &lib, options)? {
+            Ok(p) => p,
+            Err(e) => panic!("{e:?}"),
+        };
+        let device = mr_parts::planted::apis(&lib).1;
+        let placed = p.placement();
+        let on = placed.iter().find(|(node, _)| node == "n").unwrap_or_else(|| panic!("{placed:?}"));
+        assert!(on.1.iter().all(|e| e.contains(device)), "the node's state is on the device: {placed:?}");
+        let said: Vec<_> = p.edges().iter().filter_map(|e| e.lockstep_said()).collect();
+        let mut counted = vec![];
+        let mut given = vec![];
+        for _ in 0..6 {
+            let out = p.next_values().unwrap_or_else(|f| panic!("{f}"));
+            given.push(out[0].words.first().copied().unwrap_or(0));
+            counted.push((p.waits(), p.downloaded()));
+        }
+        let traffic = p.traffic();
+        Some((counted, given, log.lock().unwrap().clone(), (traffic.taken(), traffic.relayed()), said))
+    };
+    let (Some(own), Some(other)) = (ran(true), ran(false)) else {
+        eprintln!("SKIPPED: no device");
+        return;
+    };
+    println!("its own: {own:?}\nanother's: {other:?}");
+    let (counted, given, log, traffic, said) = own;
+    let its_own: Vec<_> = log.iter().filter(|l| l.0 == "its own").collect();
+    assert!(its_own.len() >= 4, "the function ran, natively: {log:?}");
+    assert!(its_own.iter().all(|l| l.2), "on an object that took no reading: {log:?}");
+    // What it made of the levels it saw reached the caller's part.
+    assert!(its_own.iter().any(|l| l.1 != 0), "{log:?}");
+    assert!(given.iter().any(|g| *g != 0) && given.iter().all(|g| *g == 0 || its_own.iter().any(|l| l.1 == *g)), "{given:?} of {log:?}");
+    assert_eq!(counted, other.0, "waits and bytes read back, a run each, as with no function of the node's apart");
+    assert!(counted.iter().all(|c| c.0 > 0 && c.1 > 0), "the node's part waits for its levels alone: {counted:?}");
+    assert_eq!((traffic, other.3), ((0, 0), (0, 0)), "nothing crosses a gate");
+    assert!(said.iter().any(|s| s.contains("not one part")), "the node's own edge says why its parts are two: {said:?}");
+    // Where the two parts are in lockstep (the last reads only what the function makes), they are
+    // one where the node is on the host, and stay two, the reason told, where it is on the GPU.
+    let said = |gpu: bool| {
+        let lib = showing(&Showed::default());
+        let p = compiled(&kept_shown(true, false, gpu), &lib, options).expect("opened above").unwrap_or_else(|e| panic!("{e:?}"));
+        let own = p.edges().iter().find(|e| e.edge.contains("n.levels") && e.edge.contains("n.seen")).map(|e| e.lockstep_said());
+        own.flatten().unwrap_or_else(|| panic!("{:?}", p.edges().iter().map(|e| &e.edge).collect::<Vec<_>>()))
+    };
+    let (host, device) = (said(false), said(true));
+    assert!(host.starts_with("in lockstep"), "{host}");
+    assert!(device.starts_with("not one part") && device.contains("different engines"), "{device}");
+}

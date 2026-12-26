@@ -41,6 +41,9 @@ pub(crate) struct Parts<'a> {
     pub(crate) home: &'a dyn Fn(usize) -> usize,
     /// The joining part joining what a node (by id) makes, if one does.
     pub(crate) joined: &'a dyn Fn(&str) -> Option<String>,
+    /// Where the functions a node's part holds of it run, the node's others in another part
+    /// ([`crate::structure::Half`]); none of any other node.
+    pub(crate) held_on: &'a dyn Fn(usize) -> Option<String>,
     /// Which parts in lockstep are merged.
     pub(crate) merge: Merge,
 }
@@ -142,4 +145,44 @@ fn unmerged(parts: &Parts, e: &AsyncEdge) -> Option<String> {
         let f = declared.functions.iter().find(|f| !f.pure || f.writes_state())?;
         Some(format!("`{}.{}` states no purity: it may keep something from run to run", id(n), f.name))
     })
+}
+
+/// Parts that would hold functions of one node on different engines are not merged, in lockstep
+/// or not: a node is on one engine in a program, and a function of it is on another processor
+/// than its others only as another part. `said` is what [`apart`] says of each edge of the
+/// structure; the edges of every set of parts that would run as one and hold such functions are
+/// said to stay apart, with that reason. Decided over the whole set, not edge by edge: two parts
+/// holding such functions may be joined through a third.
+pub(crate) fn on_one_engine(parts: &Parts, said: &mut [Option<Result<(), String>>]) {
+    let merged = |said: &[Option<Result<(), String>>], e: &AsyncEdge| said[e.edge] == Some(Ok(()));
+    let structure = parts.structure;
+    // Per node holding such functions: the node they are of, and where they run.
+    let held: Vec<(usize, &str, String)> = (0..structure.nodes.len())
+        .filter_map(|n| Some((n, structure.half(&structure.nodes[n].id)?.of.as_str(), (parts.held_on)(n)?)))
+        .collect();
+    if held.is_empty() {
+        return;
+    }
+    // Per part, the first of those it runs as one with.
+    let ends = |e: &AsyncEdge| Some((parts.of[e.from]?, parts.of[e.to]?));
+    let count = parts.of.iter().flatten().max().map_or(0, |k| k + 1);
+    let mut one: Vec<usize> = (0..count).collect();
+    for _ in 0..count {
+        for (a, b) in parts.edges.iter().filter(|e| merged(said, e)).filter_map(ends) {
+            let least = one[a].min(one[b]);
+            (one[a], one[b]) = (least, least);
+        }
+    }
+    let set = |n: usize| parts.of[n].map(|k| one[k]);
+    for (k, (a, of, on)) in held.iter().enumerate() {
+        let Some((_, _, other)) = held[..k].iter().find(|(b, node, other)| node == of && other != on && set(*b) == set(*a) && set(*a).is_some()) else { continue };
+        let why = format!(
+            "they would hold functions of `{of}` that run on different engines ({other}; {on}), and a node is on one engine in a program"
+        );
+        for e in parts.edges.iter().filter(|e| ends(e).is_some_and(|(x, _)| Some(one[x]) == set(*a))) {
+            if merged(said, e) {
+                said[e.edge] = Some(Err(why.clone()));
+            }
+        }
+    }
 }

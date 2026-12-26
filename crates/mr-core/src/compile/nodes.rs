@@ -12,7 +12,7 @@ use crate::{
 };
 use super::{
     Call, Node,
-    engines::{Devices, Engine, choose, splits},
+    engines::{Devices, Engine, choose, has_place, splits},
     failure::{Invalid, Why, panic_text},
 };
 
@@ -333,6 +333,51 @@ pub(super) fn make_nodes<'a>(
 /// ([`Knobs::left_out`]).
 type MadeOf = (Planned, Vec<(&'static str, usize)>);
 
+/// Where functions of node `spec` that a part of a structure holds, the node's others in another
+/// part ([`crate::structure::Half`]), are placed, `decl` the node restricted to them and `unit`
+/// the devices of its unit: by the code they have. As the node states its place where that has
+/// code for them; else on any device of its unit that has, whatever API or device the node
+/// names; else, where the host has, there, as what the system itself places (the last: whether
+/// that is so). With code nowhere, as the node states it, which is refused as any node's is. So
+/// a function of a node may run on another processor than the node's others, as another part.
+fn held_apart<'u>(
+    lib: &Library,
+    devices: &Devices,
+    units: &'u Units,
+    unit: &'u Vec<Vec<usize>>,
+    spec: &NodeSpec,
+    decl: &Component,
+) -> (&'u Vec<Vec<usize>>, NodeSpec, bool) {
+    let fits = |members: &[Vec<usize>], spec: &NodeSpec| !members.is_empty() && members.iter().all(|m| has_place(lib, devices, m, spec, decl));
+    let free = NodeSpec { api: None, on: vec![], ..spec.clone() };
+    match (fits(unit, spec), fits(unit, &free), fits(&units.host, &free)) {
+        (true, ..) | (_, false, false) => (unit, spec.clone(), false),
+        (_, true, _) => (unit, free, false),
+        _ => (&units.host, free, true),
+    }
+}
+
+/// Where the functions the part holding node `spec` of `structure` holds of it run, the node's
+/// others in another part ([`crate::structure::Half`]; `spec` under whatever id, the node's being
+/// `of`): `the API on the device` of each device, as that part's program will choose them
+/// ([`made_of`]). None where the node states no such functions or its place is refused.
+pub(crate) fn held_runs_on(structure: &BuiltStructure, lib: &Library, spec: &NodeSpec) -> Option<String> {
+    let half = structure.half(&spec.id)?;
+    let decl = crate::parts::component(lib, structure, spec)?;
+    let (decl, ..) = crate::features::strip(decl, &structure.without(&half.of));
+    let (decl, _) = decl.holding(&half.functions);
+    let devices = Devices::of(lib);
+    let (units, _) = units(structure, &devices);
+    let (unit, spec, _) = held_apart(lib, &devices, &units, units.by_name.get(&spec.unit.as_deref())?, spec, &decl);
+    let mut on = vec![];
+    for member in unit {
+        for (d, a) in choose(lib, &devices, member, &spec, &decl, &mut vec![]).ok()? {
+            on.push(format!("`{}` on `{}`", lib.apis()[a].0, devices.slots[d].name));
+        }
+    }
+    Some(on.join(", "))
+}
+
 /// What node `spec` is made of, or why that is not known; what else is refused of it, used or not, in
 /// `errors`.
 fn made_of(
@@ -368,7 +413,10 @@ fn made_of(
     if unit.is_none() {
         errors.push(wrong(Why::Unknown, format!("no unit `{}`", spec.unit.as_deref().unwrap_or_default())));
     }
-    let group = system.is_none() && spec.unit.as_deref().and_then(|u| structure.topology.unit(u)).is_some_and(UnitSpec::is_group);
+    let apart = if structure.half(id).is_some() { unit.map(|unit| held_apart(lib, devices, units, unit, spec, &decl)) } else { None };
+    let (unit, spec) = apart.as_ref().map_or((unit, spec), |(unit, spec, _)| (Some(*unit), spec));
+    let on_host = apart.as_ref().is_some_and(|a| a.2);
+    let group = system.is_none() && !on_host && spec.unit.as_deref().and_then(|u| structure.topology.unit(u)).is_some_and(UnitSpec::is_group);
     let (mut chosen, mut unfit) = (vec![], vec![]);
     for member in unit.into_iter().flatten() {
         let on = match choose(lib, devices, member, spec, &decl, &mut unfit) {

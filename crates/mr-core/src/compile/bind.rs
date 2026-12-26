@@ -133,16 +133,6 @@ fn bind_edge(
         edges.refused.insert(to);
         return None;
     }
-    if let Some(output) = inp.reads_own
-        && !(edge.timing.is_asynchronous() && edge.from.port == output && (edge.from.node == edge.to.node || arrivals.iter().any(|a| a.node == edge.from.node)))
-    {
-        errors.push(Invalid::new(Why::Twice, &at, format!(
-            "`{}` reads `{}.{output}`, its own node's, by the system alone: leave it unconnected",
-            edge.to, edge.to.node
-        )));
-        edges.refused.insert(to);
-        return None;
-    }
     if out.ty != inp.ty {
         let (carries, takes) = (out.category_name(), inp.category_name());
         let why = crate::split::whole_or_piece(out, inp).unwrap_or_default();
