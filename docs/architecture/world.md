@@ -93,12 +93,32 @@ What its parts hold: [lights, media, textures](world-parts.md).
 - A strategy is part of its storage. The storage offers a place where its behaviour is extended
   without changing the library: a program's own strategy goes there from the program's Rust (owner,
   2026-12-26).
-  - **◇** So no node stands beside a storage for its strategy: a program sees, wires and names none.
+  - **◇** A strategy is a further function of its storage whose body is supplied. No node stands for
+    it: none a program sees, wires or names, and none the system places.
   - **◇** The knob's values are the strategies the node states and those the program gave that node,
     with parameters as an edge type's ways have them. The place is the one a type's ways stand in
     ([Edge types](edge-types.md), Serialization), so a program gives a generic node a way of its own
     likewise. What a strategy needs beside the storage's own inputs it states as optional inputs,
     shown as the node's own as its parameters are.
+
+### G35 Strategy and loading beside the renderer
+
+- The strategy and the loading are asynchronous wherever they can be. Where a storage and its
+  strategy or the loading stand on different processors, a storage on the GPU and a strategy on the
+  CPU say, careful code makes the crossing work well and allows no arbitrary exceptions. It is a
+  hard problem (owner, 2026-12-26).
+  - **◇** The picture waits for neither. A strategy reads none of its storage's state, so it runs at
+    a pace of its own, as a function of any node may that reads none
+    ([Timing](timing.md), everything asynchronous).
+  - **◇** One rule holds for every storage, strategy and device. Only values cross, each saying
+    which value of the edge it was made from. What one side reads of another is older than what is
+    so, and is a request, never a fact about now. A storage's state changes only by its own update,
+    from the edge's changes in their order.
+  - **◇** So a region goes between two runs of its storage, never under a dispatch reading it, and
+    every answer is the source's, at most an older one.
+  - **◇** No order of arrival is a failure. A wish overtaken by a newer one of its maker counts for
+    nothing; what it already brought is more than wanted. Cells of an answer that a newer change
+    overtook are left out.
 
 ### G28 The heuristic from the view
 

@@ -43,6 +43,9 @@ iterated, late or asynchronous.
   by the rules of fusion, so asynchrony in the description costs nothing where it is not used (◇,
   agreed by the owner 2026-12-21). Sections may be merged wherever one compiled output can hold them
   and stays correct; a merge that can lose something is a compile-time option (owner, 2026-12-23).
+- **◇** A function of a node that neither reads nor writes the node's state may run in another
+  section, and on another processor, than the functions that hold the state. What it reads of them
+  it reads as a value they give, by an edge's rules; the node stays one node.
 - **◇** A deterministic schedule is a run option: the same inputs give the same order, for tests and
   for finding faults. Checks compare values matched by what they were made from; that they hold may
   be shown empirically (owner, 2026-12-21).
