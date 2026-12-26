@@ -49,6 +49,15 @@
 //! otherwise starts over, across the machines too, and the input nodes filling such state are
 //! named here ([`Program::restarted`]). Where it cannot, the taking over is refused, in its words.
 //!
+//! What a feature turned off leaves unread is left out of the program there as of the one here
+//! ([`crate::features`]): the caller, tracing what is read once for the whole program, names those
+//! nodes, and nothing crosses for them. A switch that brings them back has them begin as compiled,
+//! with the knobs set on them meanwhile. A section none of whose nodes stands is no node here, asked
+//! nothing, and its connection is given up. A program compiled anew goes on with the connection of
+//! the running one only where the part of it that asks is the same: the main one, or a producer of
+//! the same nodes, those on far machines among them. Any other's far side begins afresh as it does,
+//! over a connection of its own.
+//!
 //! Open functions cross between machines, either way and from one far machine to another: they
 //! run where their caller runs, so no call crosses. What crosses, once a run, is the state they
 //! run over: the state words of their node and of every node they call, then the stored words of
@@ -110,7 +119,7 @@
 mod run;
 
 pub use run::cut;
-pub(crate) use run::{Run, Running, StatedBy, There, Written, again, diverted, machine_of, made_over, run_with, there};
+pub(crate) use run::{Asked, Asker, Run, Running, StatedBy, There, Written, again, diverted, machine_of, made_over, run_with, there};
 
 use run::Told;
 use std::{
@@ -539,6 +548,8 @@ fn differs(machine: &str, there: &str, here: &str) -> String {
 /// program holding it: one shot of the far side per run of the program running.
 pub(crate) struct Session {
     at: At,
+    /// What the far side runs over it ([`identity`]).
+    identity: String,
     state: Mutex<State>,
 }
 
@@ -632,6 +643,16 @@ impl Session {
         Ok(made)
     }
 
+    /// A program runs over it from now on: it is the one [`Session::of`] finds.
+    pub(crate) fn runs(self: &Arc<Session>) {
+        let key = (self.at.machine.clone(), self.identity.clone());
+        let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
+        if !open.iter().any(|(_, s)| std::ptr::eq(s.as_ptr(), &**self)) {
+            open.retain(|(k, _)| *k != key);
+            open.push((key, Arc::downgrade(self)));
+        }
+    }
+
     /// The one of `key` in `open`, where a program holds it and it goes on. Those that do not are
     /// taken out, each said with its machine.
     fn held(open: &mut Open, key: &(String, String)) -> Option<Arc<Session>> {
@@ -701,7 +722,7 @@ impl Session {
         }
         let holds = told.clone();
         let state = State { stream: Ok(stream), failed: false, holds, restarted: vec![], given: HashMap::new(), told: vec![] };
-        Ok(Session { at, state: Mutex::new(state) })
+        Ok(Session { at, identity: identity.into(), state: Mutex::new(state) })
     }
 
     /// The machine and its address, as messages say them.
@@ -827,7 +848,7 @@ impl State {
     /// [`Session::tell`]. An input node there may hold no value of the parts it now holds, so
     /// each is given its value again.
     fn tell(&mut self, at: &At, told: &Told, otherwise: &[String]) -> Result<(), Fault> {
-        if self.holds == *told && otherwise.is_empty() {
+        if self.holds.alike(told) && otherwise.is_empty() {
             return Ok(());
         }
         let message = told.put(Out::new().u32(worker::TOLD)).u64(otherwise.len() as u64);

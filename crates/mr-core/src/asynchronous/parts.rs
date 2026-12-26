@@ -37,7 +37,8 @@ pub(super) struct Part {
     pub(super) inside: Vec<String>,
     pub(super) shared: Arc<Shared>,
     /// Its nodes, its input nodes too, those other parts hold as well among them; not the
-    /// arriving ones standing for the producers it reads. What it is known by, in this program
+    /// arriving ones standing for the producers it reads; and the nodes its runs of far machines
+    /// have there. What it is known by, in this program
     /// and those compiled anew: its line is of them, the queues it reads are kept under them
     /// ([`Reader`]).
     pub(super) nodes: Arc<BTreeSet<String>>,
@@ -263,7 +264,9 @@ pub(crate) fn split(
     let held: Vec<Arc<BTreeSet<String>>> = (0..producers.len())
         .map(|k| {
             let held = (0..structure.nodes.len()).filter(|&n| held_by[n].contains(&Some(k)));
-            Arc::new(held.map(|n| structure.nodes[n].id.clone()).collect())
+            let here: BTreeSet<&String> = held.map(|n| &structure.nodes[n].id).collect();
+            let far = gates.iter().filter(|g| here.contains(&g.node)).filter_map(Gate::far).flat_map(|run| run.nodes());
+            Arc::new(here.iter().copied().chain(far).cloned().collect())
         })
         .collect();
     let parts = (0..producers.len()).map(|k| Part {
@@ -971,6 +974,11 @@ impl Split {
             }
         }
         (refused, callers)
+    }
+
+    /// The part node `node` is of, asking a far machine: a producer's, or the caller's.
+    pub(crate) fn asker(&self, node: &str) -> crate::far::Asker {
+        self.parts.iter().find(|p| p.nodes.contains(node)).map(|p| p.nodes.clone())
     }
 
     /// Compiles every producer's program and hands it to the scheduler; every problem any of

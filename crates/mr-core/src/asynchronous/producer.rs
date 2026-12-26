@@ -495,6 +495,11 @@ impl Producer {
         self.shared.change(|r| change(&mut r.program)).unwrap_or_else(|e| Err(e.said(node)))
     }
 
+    /// The far machines' runs its program holds.
+    pub(crate) fn far_runs(&self) -> impl Iterator<Item = &crate::far::Run> {
+        self.compiled.far.iter()
+    }
+
     /// Its nodes and the engines its program runs on.
     pub(crate) fn runs_on(&self) -> (Arc<BTreeSet<String>>, Vec<Engine>) {
         (self.nodes.clone(), self.engines.clone())

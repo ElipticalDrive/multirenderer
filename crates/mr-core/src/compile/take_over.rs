@@ -433,6 +433,9 @@ impl Program {
         // What fills the state starting over, or of a node `old` had not, is given again.
         let begins = |&n: &usize| map.fresh.contains(&n) || map.nodes[n].is_none() && self.made_again_for(n).is_none();
         self.filled_again(&(0..map.nodes.len()).filter(begins).collect::<Vec<_>>());
+        // So is what fills the state of a far machine's run `old` had not, begun there with it.
+        let begun = (0..map.nodes.len()).filter(|&n| map.nodes[n].is_none());
+        self.filling_there(begun).into_iter().for_each(|i| self.restart(i));
         let known = |n: &String| self.outputs.iter().any(|o| o.0 == *n);
         self.caller.wanted.iter_mut().for_each(|w| w.retain(known));
         self.caller.formats.retain(|n, _| known(n));

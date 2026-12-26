@@ -83,8 +83,13 @@ impl Program {
     fn left_out_node(&self, node: &str) -> Option<crate::Component> {
         let Source::BuiltStructure(s) = &self.source else { return None };
         let there = self.plan.nodes.iter().any(|n| n.id == node) || self.producers.iter().any(|p| p.has(node));
-        let spec = s.nodes.iter().find(|n| n.id == node).filter(|_| !there && crate::far::run_with(s, node).is_none())?;
+        let spec = s.nodes.iter().find(|n| n.id == node).filter(|_| !there && !self.runs_far(node))?;
         self.lib.component(&spec.component)
+    }
+
+    /// Whether node `node` runs on a far machine for this program or one of its producers.
+    pub(super) fn runs_far(&self, node: &str) -> bool {
+        self.far_runs().any(|r| r.has(node)) || self.producers.iter().flat_map(|p| p.far_runs()).any(|r| r.has(node))
     }
 
     /// Knob `knob` of `node` joins those set ([`Program::knobs_set`]) at `value`.
@@ -366,12 +371,17 @@ impl Program {
         }
         self.settable(node)?;
         if let Some(c) = self.left_out_node(node) {
+            // The system's own of one on a far machine: held where the node runs.
+            let systems = |name: &str| crate::model::NODE_KNOBS.iter().any(|k| k.name == name);
+            if systems(knob) && self.lib.node_knobs(&c).iter().any(|k| k.name == knob) {
+                return crate::of_system::time_limit(node, value).map(|_| ());
+            }
             let has = c.knobs.iter().any(|k| k.name == knob);
             return if has { Ok(()) } else { Err(format!("`{node}` has no knob `{knob}`")) };
         }
         // The programs calling open functions over the node as they arrive are told first
         // whether their code builds with the value: they take it with the state made with it.
-        for p in self.producers.iter().filter(|p| !p.has(node)) {
+        for p in self.producers.iter().filter(|p| !p.has(node) || p.far_runs().any(|r| r.has(node))) {
             p.try_knob(node, knob, value)?;
         }
         // The part running a far machine's node is the one its run is of.
@@ -769,15 +779,20 @@ impl Program {
     /// [`Program::restarted`] names when every node is remade.
     pub(crate) fn state_inputs(&self) -> Vec<String> {
         let mut all = self.inputs_read(&(0..self.plan.nodes.len()).collect::<Vec<_>>());
-        // A far machine's nodes may hold state filled by whatever enters it.
-        let far = (0..self.plan.nodes.len()).filter(|&n| self.far_run(n).is_some());
-        let far = self.inputs_behind(far.flat_map(|n| self.plan.nodes[n].bound.iter().copied().flatten()).collect());
+        let far = self.filling_there(0..self.plan.nodes.len());
         for i in far.iter().chain(self.producers.iter().flat_map(|p| &p.state_inputs)) {
             if !all.contains(i) {
                 all.push(i.clone());
             }
         }
         all
+    }
+
+    /// The input nodes that may fill state of the far machines' runs among `nodes`: those of
+    /// whatever enters them.
+    pub(super) fn filling_there(&self, nodes: impl Iterator<Item = usize>) -> Vec<String> {
+        let far = nodes.filter(|&n| self.far_run(n).is_some());
+        self.inputs_behind(far.flat_map(|n| self.plan.nodes[n].bound.iter().copied().flatten()).collect())
     }
 
     /// The input nodes filling the state of those of `nodes` that hold state, as at the first

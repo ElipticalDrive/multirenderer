@@ -189,6 +189,8 @@ pub(super) struct Running {
     pub(super) requests: Arc<Requests>,
     /// The far machines lost that it runs without: the new program too ([`super::diverted`]).
     pub(super) diverted: Vec<Lost>,
+    /// The connections its parts ask far machines over; none where no program runs yet.
+    pub(super) asks: Option<crate::far::Asked>,
 }
 
 /// What gathering a structure's refusals came to, where it has none ([`Program::gathered_on`]).
@@ -221,8 +223,13 @@ struct Unstarted {
 impl Beside {
     /// Whether it can take over from the program `now` runs in: compiled beside it, or beside one
     /// whose producers' lines are the same ones, on its engines (and any more), and without every
-    /// machine that one runs without.
+    /// machine that one runs without, its nodes on far machines going on with what runs there
+    /// ([`crate::far::Run::goes_on`]).
     pub(super) fn goes_on(&self, now: &Running) -> bool {
+        let over = now.asks.as_ref().expect("a running program's");
+        if !self.unstarted.gated.gates.iter().filter_map(gate::Gate::far).all(|run| run.goes_on(over)) {
+            return false;
+        }
         let without = |lost: &Lost| self.program.diverted.iter().any(|l| l.machine == lost.machine);
         self.unstarted.lines.are(&now.lines) && self.program.on_engines(&now.engines) && now.diverted.iter().all(without)
     }
@@ -382,15 +389,15 @@ impl Program {
             let scheduler = Scheduler::new(driven, units, options.deterministic).sharing(machine.group());
             let lines = Lines::of(&[], None, Arc::new(scheduler));
             let (traffic, requests) = (Arc::default(), Arc::new(asked_of_system));
-            Running { engines: vec![], producers: vec![], lines, knobs: vec![], computes: None, traffic, requests, diverted: vec![] }
+            Running { engines: vec![], producers: vec![], lines, knobs: vec![], computes: None, traffic, requests, diverted: vec![], asks: None }
         });
         refused.add(units_refused(structure, lib));
         refused.add(wrong);
-        let Running { engines, producers, lines, knobs, computes, traffic, requests, mut diverted } = running;
+        let Running { engines, producers, lines, knobs, computes, traffic, requests, mut diverted, asks } = running;
         // The generic parts made for the types bound to them; the structure as given is kept.
         let (given_structure, given_lib) = (structure, lib);
         // What it puts on each far machine it names, as that machine is asked.
-        let there = crate::far::there(structure, lib);
+        let there = crate::far::there(structure, lib, &knobs);
         refused.add(crate::far::underived(structure, lib));
         let Staged { lib: made_with, featured, features, origins, traced, split_of, refused: wrong, .. } =
             stages(structure, lib, &knobs);
@@ -431,7 +438,7 @@ impl Program {
         // build, what the machine gives, what the running program can take over.
         let (mut faults, mut lost): (Vec<Invalid>, Vec<Lost>) = (vec![], vec![]);
         for run in gated.gates.iter_mut().filter_map(gate::Gate::far_mut) {
-            match run.connect(options.machine_wait) {
+            match run.connect(options.machine_wait, split.asker(&run.node()), asks.as_ref()) {
                 Ok(()) => {}
                 Err(Fault::Lost(l)) if l.fallback.is_some() => {
                     if !lost.iter().any(|m| m.machine == l.machine) {
@@ -450,7 +457,7 @@ impl Program {
             let on = crate::far::diverted(given_structure, lost.iter().map(|l| l.machine.as_str()));
             requests.hold_too(Requests::of(&on, given_lib).0, &knobs);
             diverted.extend(lost);
-            let without = Running { engines, producers, lines, knobs, computes, traffic, requests, diverted };
+            let without = Running { engines, producers, lines, knobs, computes, traffic, requests, diverted, asks };
             return Ok(Gathered::Without(Box::new(without)));
         }
         let given = (&split.arrivals[..], &gated.gates[..], &inputs[..]);
@@ -527,6 +534,7 @@ impl Program {
                 split.prune();
                 asynchronous::mark_read(&self.feeds, &self.producers, gives.as_ref());
                 taken.end(self, switch);
+                self.asks().iter().for_each(|(_, s)| s.runs());
             }
             None => {
                 self.producers = split.start(lib, &gated.gates, inputs)?;
@@ -562,6 +570,13 @@ impl Program {
         Ok(())
     }
 
+    /// The connections its parts ask far machines over.
+    fn asks(&self) -> crate::far::Asked {
+        let own = self.far_runs().map(|r| (None, r.run()));
+        let producers = self.producers.iter().flat_map(|p| p.far_runs().map(|r| (Some(p.runs_on().0), r)));
+        own.chain(producers).filter_map(|(part, run)| Some((part, run.session()?.clone()))).collect()
+    }
+
     /// What it takes from the producers it reads.
     pub(crate) fn feeds(&self) -> &[Feed] {
         &self.feeds
@@ -578,6 +593,7 @@ impl Program {
             traffic: self.counted.traffic.clone(),
             requests: self.requests.clone(),
             diverted: self.diverted.clone(),
+            asks: Some(self.asks()),
         }
     }
 

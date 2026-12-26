@@ -4,8 +4,8 @@
 //! value entering and an output per value leaving, its one function, once a run, one shot of the
 //! far side. So whatever orders the nodes of a program orders the far machine's among them.
 use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
+    collections::{BTreeSet, HashMap, HashSet},
+    sync::{Arc, atomic::Ordering},
 };
 
 use crate::{
@@ -267,8 +267,14 @@ fn cut_of(structure: &BuiltStructure, lib: &Library, machine: &str, nodes: &[Str
 
 /// What a caller tells a far machine of the values crossing, beside the cut both have: what
 /// follows from the whole program, which only the caller compiles.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Told {
+    /// The nodes of the cut that do not stand there: what features turned off leave unread
+    /// ([`crate::features`]).
+    left_out: Vec<String>,
+    /// The knobs set on nodes of the cut since it was written: those of a node that is there only
+    /// from now on; one that ran there already holds its own ([`Told::alike`]).
+    knobs: Vec<Knob>,
     /// Per output read here, the parts of its type its value holds, by name.
     asked: Vec<(String, Vec<String>)>,
     /// Per input node given a value, the parts of its type that value holds.
@@ -301,7 +307,17 @@ fn hold(list: &mut Vec<(String, Vec<String>)>, whole: &str, path: &str, parts: V
 }
 
 impl Told {
+    /// Whether a far side running as told `other` runs as told this: a knob set is set there as it
+    /// is, so none is told anew for it.
+    pub(super) fn alike(&self, other: &Told) -> bool {
+        let Told { left_out, knobs: _, asked, given, stated, opened } = self;
+        (left_out, asked, given, stated, opened)
+            == (&other.left_out, &other.asked, &other.given, &other.stated, &other.opened)
+    }
+
     pub(super) fn put(&self, m: wire::Out) -> wire::Out {
+        let m = self.left_out.iter().fold(m.u64(self.left_out.len() as u64), |m, node| m.str(node));
+        let m = self.knobs.iter().fold(m.u64(self.knobs.len() as u64), |m, (n, k, v)| m.str(n).str(k).f64(*v));
         let m = [&self.asked, &self.given].into_iter().fold(m, |m, list| {
             list.iter().fold(m.u64(list.len() as u64), |m, (name, parts)| {
                 parts.iter().fold(m.str(name).u64(parts.len() as u64), |m, p| m.str(p))
@@ -319,16 +335,41 @@ impl Told {
             (0..m.u64()?).map(|_| Ok((m.str()?, strings(m)?))).collect::<std::io::Result<Vec<(String, Vec<String>)>>>()
         };
         let fields = |m: &mut wire::In| (0..m.u64()?).map(|_| Ok((m.str()?, m.f64()?))).collect::<std::io::Result<Vec<_>>>();
+        let left_out = strings(m)?;
+        let knobs = (0..m.u64()?).map(|_| Ok((m.str()?, m.str()?, m.f64()?))).collect::<std::io::Result<_>>()?;
         let (asked, given) = (list(m)?, list(m)?);
         let stated = (0..m.u64()?).map(|_| Ok((m.str()?, fields(m)?))).collect::<std::io::Result<_>>()?;
         let opened = (0..m.u64()?).map(|_| Ok((m.str()?, HandedClosure::take(m)?))).collect::<std::io::Result<_>>()?;
-        Ok(Told { asked, given, stated, opened })
+        Ok(Told { left_out, knobs, asked, given, stated, opened })
     }
 
     /// `cut` as its caller has it run: giving the outputs it reads, each holding what it holds
     /// there, and fed what it gives; an edge from an input node it gives no value (its source
-    /// left out there by a feature) is left out here too.
+    /// left out there by a feature) is left out here too, and so are the nodes it leaves out, with
+    /// their edges, and the groups nothing reads without them.
     pub(super) fn tell(self, cut: &mut BuiltStructure) {
+        let left_out = |node: &str| on(&self.left_out, node);
+        if !self.left_out.is_empty() {
+            cut.nodes.retain(|n| !left_out(&n.id));
+            cut.edges.retain(|e| !left_out(&e.to.node) && !left_out(&e.from.node));
+            let read = |g: &str, cut: &BuiltStructure| {
+                let within = cut.groups.iter().flat_map(|g| &g.members).map(|m| &m.1);
+                cut.edges.iter().map(|e| &e.from).chain(within).any(|from| from.node == g)
+            };
+            // One left out may have been all that read another.
+            while let Some(k) = cut.groups.iter().position(|g| {
+                g.members.iter().any(|(_, m)| left_out(&m.node) || !stands(cut, &m.node)) && !read(&g.name, cut)
+            }) {
+                cut.groups.remove(k);
+            }
+            cut.groups.iter_mut().for_each(|g| g.members.retain(|(_, m)| !left_out(&m.node)));
+        }
+        for (node, knob, value) in self.knobs {
+            for n in cut.nodes.iter_mut().filter(|n| n.id == node) {
+                n.knobs.retain(|(k, _)| *k != knob);
+                n.knobs.push((knob.clone(), value));
+            }
+        }
         cut.outputs.retain(|(o, _)| self.asked.iter().any(|(n, _)| n == o));
         let fed = |node: &str| self.given.iter().any(|(n, _)| n == node);
         let inputs = &cut.inputs;
@@ -347,12 +388,20 @@ impl Told {
     }
 }
 
+/// Whether `node` is a node, an input node or a group of `cut`.
+fn stands(cut: &BuiltStructure, node: &str) -> bool {
+    let groups = cut.groups.iter().map(|g| &g.name);
+    cut.nodes.iter().map(|n| &n.id).chain(cut.inputs.iter().map(|i| &i.name)).chain(groups).any(|n| n == node)
+}
+
 /// What a program puts on a far machine it names: one section of its nodes there.
 pub(crate) struct There {
     machine: String,
     /// Which of the machine's sections ([`sections`]), and its nodes.
     section: usize,
     nodes: Vec<String>,
+    /// The knobs set on them since the structure was written.
+    knobs: Vec<Knob>,
     /// What it runs, as that machine is asked ([`identity`]).
     identity: Arc<str>,
     /// Its input nodes requesting features of the system ([`crate::of_system`]).
@@ -383,8 +432,9 @@ impl There {
     }
 }
 
-/// What `structure` puts on each far machine it names, section by section.
-pub(crate) fn there(structure: &BuiltStructure, lib: &Library) -> Vec<There> {
+/// What `structure` puts on each far machine it names, section by section, `knobs` set on its
+/// nodes.
+pub(crate) fn there(structure: &BuiltStructure, lib: &Library, knobs: &[Knob]) -> Vec<There> {
     let direct = crate::groups::direct(structure);
     let mut all = vec![];
     for m in structure.topology.far_machines() {
@@ -398,6 +448,7 @@ pub(crate) fn there(structure: &BuiltStructure, lib: &Library) -> Vec<There> {
                 views: views.map(|i| i.name.clone()).collect(),
                 entering: entering(&direct, &nodes),
                 leaving: leaving(&direct, &nodes),
+                knobs: knobs.iter().filter(|k| on(&nodes, &k.0)).cloned().collect(),
                 nodes,
             });
         }
@@ -510,7 +561,17 @@ pub(crate) struct Run {
     fallback: Option<String>,
     /// The connection to its machine, once made ([`Run::connect`]).
     session: Option<Arc<Session>>,
+    /// The part of the program asking it, and the connection the program it was compiled anew from
+    /// ran it over in that part, where it did.
+    part: Asker,
+    ran_over: Option<Arc<Session>>,
 }
+
+/// A part of a program that asks a far machine: a producer, by its nodes, or (none) the main one.
+pub(crate) type Asker = Option<Arc<BTreeSet<String>>>;
+
+/// The connections a running program's parts ask far machines over.
+pub(crate) type Asked = Vec<(Asker, Arc<Session>)>;
 
 /// `port` as a far run's named `name`: its type's own facts, none of what its node states.
 fn port_named(port: &Port, name: &End) -> Port {
@@ -543,9 +604,11 @@ fn made_by_the_system(_: &crate::Knobs) -> Box<dyn DynNode> {
 }
 
 impl Run {
-    /// What `there` is of `structure` as made for the features requested, no value crossing yet.
+    /// What `there` is of `structure` as made for the features requested, no value crossing yet:
+    /// the nodes that one leaves out ([`crate::features`]) stand there no more.
     pub(crate) fn of(there: &There, structure: &BuiltStructure) -> Run {
-        let There { machine, section, nodes, identity, views, entering, leaving } = there;
+        let There { machine, section, nodes, knobs, identity, views, entering, leaving } = there;
+        let left_out = nodes.iter().filter(|id| !structure.nodes.iter().any(|n| n.id == **id)).cloned().collect();
         let nodes = structure.nodes.iter().filter(|n| on(nodes, &n.id));
         Run {
             nodes: nodes.map(|n| (n.id.clone(), structure.without(&n.id))).collect(),
@@ -557,9 +620,11 @@ impl Run {
             leaving: leaving.clone(),
             inputs: vec![],
             outputs: vec![],
-            told: Told::default(),
+            told: Told { left_out, knobs: knobs.clone(), ..Told::default() },
             fallback: structure.topology.fallback(machine).map(|u| u.name.clone()),
             session: None,
+            part: None,
+            ran_over: None,
         }
     }
 
@@ -570,7 +635,39 @@ impl Run {
 
     /// Whether it asks of its machine what `other` does, its nodes there made alike.
     pub(crate) fn asks_alike(&self, other: &Run) -> bool {
-        self.told == other.told && self.nodes == other.nodes
+        self.told.alike(&other.told) && self.nodes == other.nodes
+    }
+
+    /// Whether node `node` stands there.
+    pub(crate) fn has(&self, node: &str) -> bool {
+        self.nodes.iter().any(|n| n.0 == node)
+    }
+
+    /// Whether no node stands there: it is asked nothing.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+
+    /// The ids of the nodes standing there.
+    pub(crate) fn nodes(&self) -> impl Iterator<Item = &String> {
+        self.nodes.iter().map(|n| &n.0)
+    }
+
+    /// The connection it runs over, once made.
+    pub(crate) fn session(&self) -> Option<&Arc<Session>> {
+        self.session.as_ref()
+    }
+
+    /// The one of `running` that `part` asks what this asks over.
+    fn over<'r>(&self, part: &Asker, running: &'r Asked) -> Option<&'r Arc<Session>> {
+        let same = |s: &Session| s.at.machine == self.machine && s.identity == *self.identity;
+        running.iter().find(|(p, s)| p == part && same(s)).map(|(_, s)| s)
+    }
+
+    /// Whether the program now running over `running` asks this over what the one it was compiled
+    /// beside did: else its nodes there would begin otherwise than they are to.
+    pub(crate) fn goes_on(&self, running: &Asked) -> bool {
+        self.over(&self.part, running).map(Arc::as_ptr) == self.ran_over.as_ref().map(Arc::as_ptr)
     }
 
     /// The nodes there making its outputs `ports`, each once, as messages say them.
@@ -750,10 +847,22 @@ impl Run {
     }
 
     /// Connects to its machine, told what the values hold, waiting for each answer as long as
-    /// `wait` says ([`crate::Options::machine_wait`]).
-    pub(crate) fn connect(&mut self, wait: u32) -> Result<(), Fault> {
+    /// `wait` says ([`crate::Options::machine_wait`]), asked by `part`. Of a program compiled anew
+    /// from one running over `running`: over the connection that part ran it over; a part that ran
+    /// it over none has the nodes there begin as it does, over one of its own.
+    pub(crate) fn connect(&mut self, wait: u32, part: Asker, running: Option<&Asked>) -> Result<(), Fault> {
+        self.ran_over = running.and_then(|r| self.over(&part, r)).cloned();
+        self.part = part;
         // One held already is told what these hold as this program takes over, or runs first.
-        let session = Session::of(&self.machine, self.section, &self.identity, &self.told, wait);
+        let of = (&*self.machine, self.section, &*self.identity, &self.told, wait);
+        let session = match (running, &self.ran_over) {
+            (Some(_), None) => Session::open(of.0, of.1, of.2, of.3, of.4).map(Arc::new),
+            (_, Some(s)) if s.ended().is_none() => {
+                s.at.wait.store(wait, Ordering::Relaxed);
+                Ok(s.clone())
+            }
+            _ => Session::of(of.0, of.1, of.2, of.3, of.4),
+        };
         self.session = Some(session.map_err(|f| self.named(f))?);
         Ok(())
     }
@@ -822,9 +931,14 @@ impl Running {
         }
     }
 
+    /// What it runs there.
+    pub(crate) fn run(&self) -> &Run {
+        &self.run
+    }
+
     /// Whether node `node` runs there.
     pub(crate) fn has(&self, node: &str) -> bool {
-        self.run.nodes.iter().any(|n| n.0 == node)
+        self.run.has(node)
     }
 
     /// Sets a knob of a node there ([`Session::set_knob`]).

@@ -142,19 +142,22 @@ impl Program {
     /// Per run of the machines `lost` among its nodes or a producer's, the nodes standing in for it.
     fn instead_of(&self, lost: &[Lost]) -> Instead {
         let Source::BuiltStructure(source) = &self.source else { return Instead::new() };
-        let there = crate::far::there(source, &self.lib).into_iter();
+        let there = crate::far::there(source, &self.lib, &[]).into_iter();
         let there = there.filter(|t| lost.iter().any(|l| l.machine == t.machine()));
-        there.map(|t| (t.label().to_string(), t.nodes().to_vec())).collect()
+        // Those a feature turned off leaves out stand nowhere.
+        let nodes = |t: &crate::far::There| t.nodes().iter().filter(|n| self.runs_far(n)).cloned().collect();
+        there.map(|t| (t.label().to_string(), nodes(&t))).collect()
     }
 
     /// Compiles what runs without the machines `lost` in the background, beside this program.
     fn compile_without(&self, lost: &[Lost]) -> Result<Compiling, String> {
         let Source::BuiltStructure(source) = &self.source else { return Err("a producer's program".into()) };
         let instead = self.instead_of(lost);
-        let Running { mut producers, lines, .. } = self.running();
-        producers.iter_mut().for_each(|p| p.0 = standing(&p.0, &instead));
+        let Running { mut producers, lines, mut asks, .. } = self.running();
+        let asking = asks.iter_mut().flatten().filter_map(|a| a.0.as_mut());
+        producers.iter_mut().map(|p| &mut p.0).chain(asking).for_each(|nodes| *nodes = standing(nodes, &instead));
         let diverted = self.diverted.iter().chain(lost).cloned().collect();
-        let running = Running { producers, lines: lines.standing(&instead), computes: self.asked(), diverted, ..self.running() };
+        let running = Running { producers, lines: lines.standing(&instead), computes: self.asked(), diverted, asks, ..self.running() };
         self.compile_aside(self.as_switched(source), &self.lib, self.compiled_with(), running, false)
     }
 

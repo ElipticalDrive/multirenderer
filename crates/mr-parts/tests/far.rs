@@ -569,6 +569,9 @@ fn library() -> Library {
         new: mr_core::node_maker(|k| Box::new(Summed(k.get("scale") as u32, vec![]))),
         ..plus.clone()
     };
+    // Pure ones: there only where something reads them.
+    let pure = |c: &Component| Component { functions: c.functions.iter().map(|f| FnDecl { pure: true, ..f.clone() }).collect(), ..c.clone() };
+    let (sums, still_a, still_b, unmade) = (pure(&summed), pure(&half_a), pure(&half_b), pure(&failing));
     let dueted = Component {
         outputs: vec![duo("duo").gives("a").gives("b")],
         ..Component::new("A duo, other each run.", mr_core::node_maker(|k| Box::new(Dueted(0, k.member_out(0, "a"), k.member_out(0, "b")))))
@@ -604,6 +607,10 @@ fn library() -> Library {
         ..plus.clone()
     };
     lib.components_mut().extend([
+        ("sums", mr_core::component_maker(move || sums.clone())),
+        ("still_a", mr_core::component_maker(move || still_a.clone())),
+        ("still_b", mr_core::component_maker(move || still_b.clone())),
+        ("unmade", mr_core::component_maker(move || unmade.clone())),
         ("sevens", mr_core::component_maker(move || sevens.clone())),
         ("rowed", mr_core::component_maker(move || rowed.clone())),
         ("spread", mr_core::component_maker(move || spread.clone())),
@@ -639,7 +646,7 @@ fn library() -> Library {
         ("rays_ending", mr_core::component_maker(rays_ending)),
         ("elsewhere", mr_core::component_maker(move || elsewhere.clone())),
     ]);
-    let planted = ["sevens", "rowed", "spread", "cells", "passing", "summed", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "narrow", "wide", "counter", "still", "ending", "failing", "plus", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
+    let planted = ["sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "narrow", "wide", "counter", "still", "ending", "failing", "plus", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
     derived(lib, &planted)
 }
 
@@ -750,7 +757,8 @@ fn program(machine: Option<&str>, source: &str, reader: &str) -> mr_core::struct
 /// (`None`: all of it here); one output. `counter`, `ending` and `elsewhere`: that component there, what it gives
 /// plus 1000, then summed here, then a counter here and the numbers that gave the run before.
 /// `slow`: a counter here, then that there read at its own pace; `both`: that counter there too.
-/// `mixed`: a counter here and one there, joined, read at its own pace. `input`: the words of an
+/// `mixed`: a counter here and one there, joined, read at its own pace; `mixed_led`: the one here
+/// plus 1000, and beside them sums there that only a feature turned off reads. `input`: the words of an
 /// input given there, read at its own pace. `fed`: the numbers of an input summed there. `rays`: a camera's rays made on a device here, passed
 /// on there.
 fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
@@ -796,6 +804,16 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
         "mixed" => {
             let own = s.node("counter").named("own").out("numbers");
             paced(joined("both", own, s.node("counter").named("counted").within(there).out("numbers")))
+        }
+        "mixed_led" => {
+            let counted = s.node("counter").named("counted").within(there).out("numbers");
+            let sums = s.node("sums").named("sums").within(there);
+            sums.read("numbers", counted.clone());
+            let made = s.node("shining").named("made");
+            made.read("numbers", s.node("counter").named("own").out("numbers"));
+            made.read("glow", sums.out("more"));
+            made.read("view", s.input("Vec<Sight<0>>").named("v").field("shine", 0));
+            paced(joined("both", made.out("more"), counted))
         }
         // A counter there summed on another machine, naming the same fallback.
         "two" => {
@@ -1011,6 +1029,50 @@ fn crossing(case: &str, far: bool) -> mr_core::structure::Assembled {
             match case {
                 "summed_here" => _ = s.output(kept.out("more")).named("o"),
                 _ => beside(kept.out("more")),
+            }
+        }
+        // What the feature alone leads to there: sums of an input's words, joined to a counter there
+        // that is read here too (one section), or read at their own pace; or apart, a section of
+        // their own, the machine's only one; or of a group whole there. `never`: none of it written.
+        // `unmade`: a node that cannot be made there.
+        "led" | "led_never" | "led_paced" | "led_paced_never" | "led_apart" | "led_unmade" | "led_grouped" => {
+            let v = s.input("Vec<Sight<0>>").named("v").field("shine", 0);
+            let v = if case.ends_with("never") { v } else { v.field("switchable.shine", 1) };
+            let base = s.node("counter").named("base");
+            let base = if case == "led_apart" { base } else { base.within(a) };
+            let made = s.node("shining").named("made");
+            made.read("numbers", base.out("numbers"));
+            made.read("view", v);
+            if case == "led_unmade" {
+                made.read("glow", s.node("unmade").named("sums").knob("made", 0).within(a).out("numbers"));
+            } else if !case.ends_with("never") {
+                let both = s.node("since").named("both").within(a);
+                let fed = s.node("seen").named("fed");
+                fed.read("camera", s.input("camera data").named("cam").field("x", 2.0));
+                both.read("now", fed.out("more"));
+                match case {
+                    "led_grouped" => {
+                        let half = |k: &str| s.node(k).named(k).within(a).out("half");
+                        let halves = s.group("duo").named("halves").member("a", half("still_a")).member("b", half("still_b"));
+                        let joined = s.node("duet").named("joined").within(a);
+                        joined.read("duo", halves);
+                        let beside = s.node("since").named("beside").within(a);
+                        beside.read("now", base.out("numbers"));
+                        beside.read("before", joined.out("more"));
+                        both.read("before", beside.out("more"))
+                    }
+                    _ => both.read("before", base.out("numbers")),
+                };
+                let sums = s.node("sums").named("sums").within(a);
+                sums.read("numbers", both.out("more"));
+                made.read("glow", sums.out("more"));
+            }
+            if case.starts_with("led_paced") {
+                let more = s.node("passing").named("more");
+                more.read("numbers", made.out("more")).asynchronous();
+                s.output(more.out("more")).named("o");
+            } else {
+                read_here(made.out("more"));
             }
         }
         // Sums there of what the feature changes, made here in a section of its own.
@@ -1600,6 +1662,66 @@ fn a_knob_of_a_far_node_keeps_its_value_across_a_switch() {
     assert!(first(2) % 3 == 0 && first(3) % 3 == 0, "at the scale set, after the switch too: {} {}", first(2), first(3));
 }
 
+/// Held by the tests serving the same machines, one at a time.
+static LED: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// What only an input existing with a feature leads to on a far machine is not there without it:
+/// nothing here is made for it, nothing crosses for it, and the far side makes none of it; a section
+/// of nothing else is asked nothing.
+#[test]
+fn what_a_feature_turned_off_leaves_unread_is_not_on_a_far_machine() {
+    let _alone = LED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let program = |case: &str| {
+        let machine = format!("far-{case}-a");
+        let side = start_built(&machine, "k", &format!("crossing {case}"));
+        far::reach(&machine, side.1, key("k"));
+        let mut p = waited(&crossing(case, true)).unwrap_or_else(|e| panic!("{case}: {e}"));
+        let given: Vec<Vec<u32>> = (0..3).map(|_| values(&mut p).unwrap_or_else(|e| panic!("{case}: {e}"))).collect();
+        let own = |text: &str| text.replace(&machine, "far");
+        let calls: Vec<String> = p.calls().iter().map(|c| own(c)).collect();
+        let edges: Vec<String> = p.edges().iter().map(|e| own(&e.edge)).collect();
+        (given, calls, edges)
+    };
+    for case in ["led", "led_paced"] {
+        assert_eq!(program(case), program(&format!("{case}_never")), "{case}");
+    }
+    assert_eq!(program("led_grouped"), program("led_never"));
+    // The node not made there would fail the far side.
+    assert_eq!(program("led_unmade"), program("led_never"));
+    // Its machine asked nothing, none need be there.
+    let mut p = waited(&crossing("led_apart", true)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(!p.calls().iter().any(|c| c.starts_with("far run") || c.starts_with("fed.")), "{:?}", p.calls());
+    values(&mut p).unwrap();
+}
+
+/// A switch brings such nodes back beginning as compiled, with the knobs set on them meanwhile, and
+/// takes them away again, the nodes beside them going on: as here, in every run.
+#[test]
+fn nodes_of_a_far_machine_switched_away_come_back_as_compiled() {
+    let _alone = LED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    for case in ["led", "led_paced", "led_apart", "led_grouped"] {
+        let given = alike(case, &["a"], 14, |run, p| {
+            p.finish_preparing().unwrap();
+            match run {
+                3 | 9 => p.set_knob("v", "shine", 1.0).unwrap(),
+                6 | 12 => p.set_knob("v", "shine", 0.0).unwrap(),
+                7 => {
+                    assert_eq!(p.knob_value("sums", "scale", "3"), Ok(3.0));
+                    p.set_knob("sums", "scale", 3.0).unwrap();
+                    assert!(p.set_knob("sums", "none", 1.0).unwrap_err().contains("no knob `none`"));
+                    p.set_knob("sums", "time_limit", 9000.0).unwrap();
+                    assert!(p.set_knob("sums", "time_limit", -1.0).unwrap_err().contains("milliseconds"));
+                    p.start_over("sums").unwrap();
+                }
+                _ => {}
+            }
+        });
+        let shown = |run: usize| given[run - 1][0].1.clone();
+        assert_ne!(shown(5), shown(8), "{case}: {given:?}");
+        assert_eq!(shown(11).len(), shown(5).len(), "{case}: {given:?}");
+    }
+}
+
 /// Nodes of a far machine that only asynchronous edges join run apart there too: one read at its
 /// own pace, a second a run, holds up no run of the rest, which reads another node there.
 #[test]
@@ -2047,12 +2169,23 @@ fn both_sections_of_a_lost_machine_are_diverted_together() {
 /// the other starts fresh, and no number of either is seen twice.
 #[test]
 fn a_part_partly_on_a_lost_machine_keeps_what_runs_here() {
-    let side = rested("mixed", "far-mixed");
-    let mut p = waited(&resting("mixed", Some("far-mixed"))).unwrap();
+    partly_lost("mixed", "far-mixed", 1000);
+}
+
+/// So is one with nodes there that a feature turned off leaves out.
+#[test]
+fn a_part_partly_on_a_lost_machine_keeps_what_runs_here_though_a_feature_there_is_off() {
+    partly_lost("mixed_led", "far-mixed_led", 2000);
+}
+
+/// [`resting`] `case`, its machine lost; the numbers of the counter here come with `more` added.
+fn partly_lost(case: &str, machine: &str, more: u32) {
+    let side = rested(case, machine);
+    let mut p = waited(&resting(case, Some(machine))).unwrap();
     // The number of the counter here, and of the one there.
     let mut run = || {
         let given = shown(&mut p);
-        given.first().map(|own| (own - 1000, given[3] - 1000))
+        given.first().map(|own| (own - more, given[3] - 1000))
     };
     let before: Vec<(u32, u32)> = (0..4).filter_map(|_| run()).collect();
     assert!(before.iter().all(|(own, there)| own == there) && before.len() > 1, "{before:?}");

@@ -515,8 +515,9 @@ pub(crate) fn expand(
     errors.extend(wrong);
     let read = read_here(structure, &far);
     // Every section of a machine something here is made of runs: a node there that nothing
-    // reads runs each run, as one here does.
-    let read: HashSet<&str> = places.iter().filter(|p| read.iter().any(|r| on(r) == p.1)).map(|p| p.0).collect();
+    // reads runs each run, as one here does; one whose nodes a feature turned off leaves out runs none.
+    let asked = places.iter().filter(|p| read.iter().any(|r| on(r) == p.1));
+    let read: HashSet<&str> = asked.map(|p| p.0).filter(|id| !run_of(&mut runs, id).is_empty()).collect();
     // Open functions between machines: what crosses is the state of the nodes they are made
     // over, once a run, and the other side makes those nodes again. Why those of `e` do not.
     let marked = |e: &EdgeSpec| !plain(e) || !e.gates.is_empty() || forced(e);

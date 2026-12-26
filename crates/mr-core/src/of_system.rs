@@ -44,7 +44,7 @@ pub fn of_system(name: &str) -> Option<&'static SystemFeature> {
 
 /// How long a call may take by the value `value` of [`TIME_LIMIT`], `None` without end; or why
 /// it is no such value of node `node`.
-fn time_limit(node: &str, value: f64) -> Result<Option<Duration>, String> {
+pub(crate) fn time_limit(node: &str, value: f64) -> Result<Option<Duration>, String> {
     if !(value.is_finite() && value >= 0.0) {
         return Err(format!("knob `{}` of `{node}` is a number of milliseconds, 0 for no limit, not {value}", TIME_LIMIT.name));
     }

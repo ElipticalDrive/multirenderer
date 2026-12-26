@@ -561,12 +561,12 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (Applied, V
     out.refused.extend(refused);
     // What was read before those edges were dropped, and is no more, is not there. What nothing read
     // as the structure was given stands, checked as any; so does a node of no known component, to be
-    // refused, and one on a far machine, whose program there is made of the structure as given.
+    // refused. One on a far machine is left out of the program there too ([`crate::far`]).
     let runs = |n: usize| {
         let Some(c) = &comps[n] else { return true };
         let spec = &structure.nodes[n];
         let made = || strip(c.clone(), &out.without(&spec.id)).0;
-        structure.topology.machine_of(spec).far().is_some() || made().functions.iter().any(FnDecl::runs_unread)
+        made().functions.iter().any(FnDecl::runs_unread)
     };
     let runs: Vec<bool> = (0..comps.len()).map(runs).collect();
     let before = read(structure, |n| runs[n]);
