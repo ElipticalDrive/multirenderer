@@ -129,6 +129,8 @@ mod kept_data_tests;
 #[cfg(test)]
 mod labels_tests;
 #[cfg(test)]
+mod pace_tests;
+#[cfg(test)]
 mod tests;
 
 use std::{collections::{HashMap, HashSet}, sync::Arc};

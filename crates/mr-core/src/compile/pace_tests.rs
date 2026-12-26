@@ -1,0 +1,223 @@
+//! When a section runs and what a slow reader misses: planted sections run in turns on the thread
+//! asking, a reader made slow by pausing it, so what each made, took and missed is exact.
+use std::sync::{Arc, Mutex};
+
+use super::*;
+use crate::{
+    Component, Domain, DynNode, FnDecl, Io, KnobDecl, Merge, Out, Port, Read, Value, Write, asynchronous::Paused,
+    model::Access, structure::Structure,
+};
+
+struct List(Vec<u32>);
+
+/// What each planted node (its knob `log`) made or took, a list a run.
+type Logs = Arc<Mutex<[Vec<Vec<u32>>; 6]>>;
+
+/// The logs: the source's, the fast reader's, the slow one's and that of what reads it back.
+const S: usize = 0;
+const FAST: usize = 1;
+const SLOW: usize = 2;
+const BACK: usize = 3;
+/// Those of what fills the main section where the source or its fast reader is not there.
+const ANOTHER: usize = 4;
+const BESIDE: usize = 5;
+
+fn list(name: &'static str, changes: bool) -> Port {
+    let upload = |v: &Value| v.downcast_ref::<List>().expect("a list").0.clone();
+    let port = Port::of::<List>(name).stored(crate::Stored::new(1, upload, |w, _, _| Box::new(List(w.to_vec()))));
+    if changes { port.changes(crate::end_to_end) } else { port }
+}
+
+/// Logs what it takes and hands it on; taking nothing, makes 1, 2, 3, ... one a run.
+struct Logged(Logs, usize, bool);
+
+impl DynNode for Logged {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        let log = &mut self.0.lock().unwrap()[self.1];
+        let value = if self.2 { io.input::<List>(0).0.clone() } else { vec![log.len() as u32 + 1] };
+        log.push(value.clone());
+        io.put(0, List(value));
+    }
+}
+
+/// Holds its readers in one section.
+struct Joins;
+
+impl DynNode for Joins {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        io.put(0, List(vec![]));
+    }
+}
+
+fn library(logs: &Logs, changes: bool) -> Library {
+    let node = |inputs: Vec<Port>, new| {
+        let reads = (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect();
+        let writes = vec![Write::Output { port: 0, how: Out::One }];
+        Component {
+            inputs,
+            outputs: vec![list("out", changes)],
+            functions: vec![FnDecl { reads, writes, apis: vec!["native"], pure: false, ..FnDecl::new("f", Domain::Once) }],
+            knobs: vec![KnobDecl { name: "log", ..KnobDecl::NONE }],
+            ..Component::new("", new)
+        }
+    };
+    let logged = |takes: bool| {
+        let logs = logs.clone();
+        crate::node_maker(move |k| Box::new(Logged(logs.clone(), k.get("log") as usize, takes)))
+    };
+    let makes = node(vec![], logged(false));
+    let takes = node(vec![list("in", changes).asynchronous()], logged(true));
+    let joins = node(["a", "b", "c"].map(|n| list(n, changes)).to_vec(), crate::node_maker(|_| Box::new(Joins)));
+    let all = [("makes", makes), ("takes", takes), ("joins", joins)];
+    let apis = super::tests::apis().into_iter().filter(|a| a.0 == "native").collect();
+    Library::new(all.into_iter().map(|(n, c)| (n, crate::component_maker(move || c.clone()))).collect(), vec![], apis)
+}
+
+/// The source `s` read by `slow`, a section `waiting` values may wait for, whose values the main
+/// section reads back; and, where `fast`, by the main section too. `s` is a section of its own or,
+/// where `main`, of the main one. The slow reader's edge is `observed` or not.
+fn compiled((main, fast, observed): (bool, bool, bool), waiting: f64, changes: bool) -> (Program, Logs) {
+    let logs = Logs::default();
+    let structure = Structure::default();
+    let node = |component: &str, name: &str, log: usize| structure.node(component).named(name).knob("log", log as f64);
+    let (s, slow, back) = (node("makes", "s", S), node("takes", "slow", SLOW), node("takes", "back", BACK));
+    let edge = slow.read("in", s.out("out")).asynchronous().knob("waiting", waiting);
+    if observed {
+        edge.observe("seen");
+    }
+    back.read("in", slow.out("out")).asynchronous();
+    let all = structure.node("joins").named("all");
+    all.read("a", back.out("out"));
+    if fast {
+        let reader = node("takes", "fast", FAST);
+        reader.read("in", s.out("out")).asynchronous();
+        all.read("b", reader.out("out"));
+    } else {
+        all.read("b", node("makes", "beside", BESIDE).out("out"));
+    }
+    match main {
+        true => all.read("c", s.out("out")),
+        false => all.read("c", node("makes", "another", ANOTHER).out("out")),
+    };
+    structure.output(all.out("out")).named("out");
+    (made(&structure, &logs, changes), logs)
+}
+
+fn made(structure: &Structure, logs: &Logs, changes: bool) -> Program {
+    let options = Options { deterministic: true, merge: Merge::Off, ..Options::default() };
+    let g = structure.built().unwrap_or_else(|e| panic!("{e}"));
+    Program::compile_with(&g, &library(logs, changes), options).unwrap_or_else(|e| panic!("{e:?}"))
+}
+
+/// The section holding `node` starts no run until this is dropped.
+fn paused(p: &Program, node: &str) -> Paused {
+    let at = p.producers.iter().position(|s| s.has(node)).expect("a section of its own");
+    Paused::new(&p.producers[at..=at])
+}
+
+fn ask(p: &mut Program, times: usize) {
+    (0..times).for_each(|_| drop(p.next_values().unwrap_or_else(|f| panic!("{f}"))));
+}
+
+fn runs(logs: &Logs) -> Vec<usize> {
+    logs.lock().unwrap().iter().map(Vec::len).collect()
+}
+
+fn all_of(logs: &Logs, log: usize) -> Vec<u32> {
+    logs.lock().unwrap()[log].concat()
+}
+
+/// A source with a fast reader and a slow one runs for the fast one, which misses nothing. Of
+/// changes the slow one takes every one, in order; of whole states the newest as many as may wait,
+/// the number of the rest counted. Alike whether the source is of the main section or not.
+#[test]
+fn a_slow_reader_holds_nobody_up_and_what_it_misses_is_counted() {
+    for (main, changes, waiting) in [false, true].into_iter().flat_map(|m| [(m, false, 1), (m, false, 3), (m, true, 1), (m, true, 3)]) {
+        let what = format!("main: {main}, changes: {changes}, waiting: {waiting}");
+        let (mut p, logs) = compiled((main, true, false), waiting as f64, changes);
+        let slow = paused(&p, "slow");
+        ask(&mut p, 10);
+        assert_eq!(runs(&logs)[S], 10, "{what}: a run each time it was asked");
+        assert_eq!(all_of(&logs, FAST), (1..=9).collect::<Vec<u32>>(), "{what}: the fast reader");
+        assert_eq!(runs(&logs)[SLOW], 0, "{what}");
+        let missed = |n: u64| if changes { vec![] } else { vec![("s".to_string(), n)] };
+        assert_eq!(p.replaced(), missed(10 - waiting), "{what}");
+        drop(slow);
+        // Nothing more is made: the main section's runs are the caller's asking.
+        let held = (!main).then(|| paused(&p, "s"));
+        crate::asynchronous::round(&p.producers);
+        let first: Vec<u32> = if changes { (1..=10).collect() } else { vec![10 - waiting as u32 + 1] };
+        assert_eq!(all_of(&logs, SLOW), first, "{what}: what the slow one takes first");
+        drop(held);
+        ask(&mut p, 10);
+        let (made, took) = (runs(&logs)[S], all_of(&logs, SLOW));
+        assert_eq!(made, 20, "{what}");
+        assert!(took.windows(2).all(|w| w[0] < w[1]), "{what}: none twice, in order: {took:?}");
+        let missed = p.replaced().iter().map(|r| r.1).sum::<u64>();
+        let waits = made as u64 - missed - took.len() as u64;
+        assert!(waits <= waiting, "{what}: {made} made, {missed} missed, {took:?} taken");
+        if changes {
+            assert_eq!(took, (1..=took.len() as u32).collect::<Vec<_>>(), "{what}: every change");
+            assert_eq!(missed, 0, "{what}");
+        }
+    }
+}
+
+/// A section with one reader makes as many values as may wait for it and no more, however often
+/// the program asks for others: the reader misses none. Observing its edge changes none of it.
+#[test]
+fn a_single_reader_misses_nothing() {
+    let cases = [(false, 1), (false, 3), (true, 1), (true, 3)];
+    for (observed, (changes, waiting)) in [false, true].into_iter().flat_map(|o| cases.map(|c| (o, c))) {
+        let what = format!("observed: {observed}, changes: {changes}, waiting: {waiting}");
+        let (mut p, logs) = compiled((false, false, observed), f64::from(waiting), changes);
+        // Its reader's first run starts it.
+        ask(&mut p, 1);
+        let slow = paused(&p, "slow");
+        ask(&mut p, 10);
+        let took = all_of(&logs, SLOW).len();
+        assert_eq!(runs(&logs)[S], took + waiting as usize, "{what}");
+        drop(slow);
+        ask(&mut p, 10);
+        let took = all_of(&logs, SLOW);
+        assert_eq!(took, (1..=took.len() as u32).collect::<Vec<_>>(), "{what}");
+        assert!(took.len() >= 9, "{what}: {took:?}");
+        assert_eq!(p.replaced(), [], "{what}");
+    }
+}
+
+/// Once each reader has the values it may, no section runs, however often it is given its turn;
+/// a value taken is one more wanted.
+#[test]
+fn a_section_nobody_wants_a_value_of_stands_still() {
+    let (mut p, logs) = compiled((false, true, false), 2.0, false);
+    let turns = |p: &Program| (0..20).for_each(|_| crate::asynchronous::round(&p.producers));
+    ask(&mut p, 1);
+    turns(&p);
+    let stands = runs(&logs);
+    turns(&p);
+    assert_eq!(runs(&logs), stands);
+    ask(&mut p, 1);
+    turns(&p);
+    assert!(runs(&logs)[S] > stands[S] && runs(&logs)[SLOW] == stands[SLOW] + 1, "{stands:?}, then {:?}", runs(&logs));
+}
+
+/// A value of an output replaced before the program took it is counted as one of an edge is, under
+/// the node making it.
+#[test]
+fn an_output_replaced_untaken_is_counted() {
+    let logs = Logs::default();
+    let structure = Structure::default();
+    let s = structure.node("makes").named("s").knob("log", S as f64);
+    let reader = structure.node("takes").named("reader").knob("log", FAST as f64);
+    reader.read("in", s.out("out")).asynchronous();
+    structure.output(s.out("out")).named("s");
+    structure.output(reader.out("out")).named("read");
+    let mut p = made(&structure, &logs, false);
+    ask(&mut p, 1);
+    (0..20).for_each(|_| crate::asynchronous::round(&p.producers));
+    // The reader took the first and wanted another, which took the place of the program's.
+    assert_eq!((runs(&logs)[S], all_of(&logs, FAST)), (2, vec![1]));
+    assert_eq!(p.replaced(), [("s".to_string(), 1)]);
+    assert_eq!(p.next_values().unwrap()[0].words.to_vec(), [2]);
+}

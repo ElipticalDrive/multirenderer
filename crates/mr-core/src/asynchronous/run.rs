@@ -122,6 +122,19 @@ impl Shared {
         .ok()
     }
 
+    /// What a run of the part finished, `finished`, joins what waits for each part reading its
+    /// `sources`, `line` its own: of the caller's part and of a producer alike.
+    fn give(&self, mut line: MutexGuard<Line>, sources: &[Given], finished: &[Finished]) {
+        // The run that finished them: none begins before they are given.
+        let run = line.begun;
+        for s in sources {
+            let value = finished.iter().find(|(n, ..)| *n == s.node).map(|(_, words, mark)| (words, mark));
+            s.join(&mut line, value, run);
+        }
+        drop(line);
+        self.joined();
+    }
+
     /// `reader` is woken when a value joins this line's queues.
     pub(super) fn read_by(&self, reader: &Arc<Shared>) {
         let mut readers = self.readers.lock().unwrap_or_else(|e| e.into_inner());
@@ -145,18 +158,17 @@ impl Shared {
     /// an output of the caller's part, no edge's queue): of the parts something reads, before the
     /// count whether there is none, then of those nobody does.
     pub(super) fn arrived(&self) -> Vec<(String, Taken)> {
-        self.per_node(|q| (!matches!(q.by, ReadBy::Edge { to_gates: true, .. })).then_some((q.unread, q.taken)), Taken::min)
+        self.per_node(|q| matches!(q.by, ReadBy::Edge { to_gates: false }).then_some((q.unread, q.taken)), Taken::min)
     }
 
-    /// Per source node as drawn ([`Queue::shown`]) with any queue of an edge `of` counts, `of`
+    /// Per source node as drawn ([`Queue::shown`]) with any queue `of` counts, `of`
     /// each such queue joined over the parts reading it by `join` (nodes at zero too: the
     /// program joins them over its producers, [`Program::arrived`]). The queue of an observation
-    /// or of an output is left out: it holds an output of the caller's part, which no edge as
-    /// drawn reads.
+    /// is left out: nothing of the structure reads it.
     pub(super) fn per_node<T: Copy>(&self, of: impl Fn(&Queue) -> Option<T>, join: impl Fn(T, T) -> T) -> Vec<(String, T)> {
         let line = self.lock();
         let mut per: HashMap<&str, T> = HashMap::new();
-        for queue in line.queues.values().filter(|q| matches!(q.by, ReadBy::Edge { .. })) {
+        for queue in line.queues.values().filter(|q| !matches!(q.by, ReadBy::Observation)) {
             let Some(n) = of(queue) else { continue };
             let k = per.entry(&queue.shown).or_insert(n);
             *k = join(*k, n);
@@ -194,26 +206,25 @@ pub(super) struct PartProgram {
     pub(super) sources: Vec<Given>,
     /// It is made only of gates: run only on a value arriving.
     pub(super) on_arrival: bool,
-    /// What the last run finished, per source node, until given.
+    /// What a run finished, per source node, not given yet: programs are being compiled anew
+    /// ([`Line::paused`]).
     pub(super) finished: Option<Vec<Finished>>,
     /// The links its gates opened.
     pub(super) links: Arc<crate::gate::Links>,
 }
 
 impl PartProgram {
-    /// One step of the part `shared`: gives what it finished once every part reading it has
-    /// room; with nothing to give, a run, once its readers run, while fewer values than may
-    /// wait do wait for each part reading it that is not on a cycle with it (`on_arrival`: and
-    /// a value waits for it), what it finished given at once where there is room; no run while
-    /// nothing that runs reads any of its queues ([`Queue::unread`]). Its program reads the
-    /// producers it takes values from as the caller's does.
+    /// One step of the part `shared`: a run, where a part reading it wants its next value
+    /// ([`Line::is_wanted`]; `on_arrival`: and a value waits for it), what it finished given at
+    /// once. Its program reads the producers it takes values from as the caller's does.
     fn step(&mut self, shared: &Shared) -> Step {
         let line = shared.lock();
         if line.held() {
             return Step::Waits;
         }
-        if self.finished.is_some() {
-            return if self.give(shared, line) { Step::Gave } else { Step::Waits };
+        if let Some(finished) = self.finished.take() {
+            shared.give(line, &self.sources, &finished);
+            return Step::Gave;
         }
         if line.queues.values().all(|q| q.unread) {
             return Step::Waits;
@@ -223,8 +234,7 @@ impl PartProgram {
         if self.on_arrival && line.started {
             self.program.start_producers();
         }
-        let room = line.queues.values().all(|q| q.in_cycle() || q.takes());
-        if line.failed.is_some() || !line.started || !room || (self.on_arrival && !self.program.value_waits()) {
+        if line.failed.is_some() || !line.is_wanted() || (self.on_arrival && !self.program.value_waits()) {
             return Step::Waits;
         }
         line.in_run = true;
@@ -248,12 +258,8 @@ impl PartProgram {
             line.labels = self.program.labels();
         }
         match out {
-            Ok(finished) => {
-                self.finished = Some(finished);
-                if !line.paused && line.has_program {
-                    self.give(shared, line);
-                }
-            }
+            Ok(finished) if line.paused || !line.has_program => self.finished = Some(finished),
+            Ok(finished) => shared.give(line, &self.sources, &finished),
             Err(f) => {
                 line.failed = Some(f);
                 drop(line);
@@ -303,24 +309,6 @@ impl PartProgram {
         let beside = |s: &Given| Mark { since: self.program.known().since(&s.of), labels: self.program.gift_labels(&s.of, &s.gifts, &[]), but: self.program.none_for(&s.of) };
         let marks: Vec<Mark> = self.sources.iter().filter(|s| s.is_made()).map(beside).collect();
         Ok(all.into_iter().zip(marks).map(|((node, words), mark)| (node, words, mark)).collect())
-    }
-
-    /// Gives what it finished to the parts reading it, `line` the line of `shared`, if each has
-    /// room; whether it did.
-    fn give(&mut self, shared: &Shared, mut line: MutexGuard<Line>) -> bool {
-        if !line.queues.values().all(Queue::takes) {
-            return false;
-        }
-        let values = self.finished.take().expect("finished");
-        // The run that finished them: none begins before they are given.
-        let run = line.begun;
-        for s in &self.sources {
-            let value = values.iter().find(|(n, ..)| *n == s.node).map(|(_, words, mark)| (words, mark));
-            s.join(&mut line, value, run, false);
-        }
-        drop(line);
-        shared.joined();
-        true
     }
 }
 
@@ -377,23 +365,15 @@ impl Gives {
     }
 
     /// After a run: per source made, the words of each output it gives ([`Gift`]) join the values
-    /// waiting for each producer reading it; where as many as may wait are waiting, they
-    /// replace the oldest, counted. The caller never waits. `known`: the switches they were made
-    /// since; `beside`: per source, its labels and the nodes its changes are none for.
+    /// waiting for each producer reading it, as those a producer finished do. `known`: the switches
+    /// they were made since; `beside`: per source, its labels and the nodes its changes are none
+    /// for.
     pub(crate) fn give(&self, known: &Known, beside: Vec<(OfPorts, Nodes)>, mut words: impl FnMut(&Gift) -> Words) {
-        let values: Vec<Vec<Words>> = self
-            .made()
-            .map(|s| s.each_made().map(|g| g.map_or_else(unmade, &mut words)).collect())
-            .collect();
-        let mut line = self.shared.lock();
-        let run = line.begun;
-        for ((s, value), (labels, but)) in self.made().zip(values).zip(beside) {
-            s.join(&mut line, Some((&value, &Mark { since: known.since(&s.of), labels, but })), run, true);
-        }
-        self.sources.iter().filter(|s| !s.is_made()).for_each(|s| s.join(&mut line, None, run, true));
-        self.shared.rouse(&line);
-        drop(line);
-        self.shared.joined();
+        let finished: Vec<Finished> = self.made().zip(beside).map(|(s, (labels, but))| {
+            let value = s.each_made().map(|g| g.map_or_else(unmade, &mut words)).collect();
+            (s.node.clone(), value, Mark { since: known.since(&s.of), labels, but })
+        }).collect();
+        self.shared.give(self.shared.lock(), &self.sources, &finished);
     }
 
     /// Per source node, the values every producer reading it took so far ([`Taken`]).
@@ -431,10 +411,8 @@ impl Feed {
         line.started = true;
         for key in &self.1 {
             let queue = line.queues.get_mut(key).expect("made with the arriving node");
-            let first = !std::mem::replace(&mut queue.started, true);
             let takes = |since: &Since| known.takes(&key.0, since);
             let took = match queue.again.take().filter(|(_, mark)| takes(&mark.since)) {
-                None if first && queue.in_cycle() => None,
                 None => queue.take(takes),
                 again => again,
             };
@@ -723,18 +701,18 @@ impl Given {
     }
 
     /// What run number `run` finished of it, `value` (none: it makes none of it), joins what waits
-    /// on `line` for each part reading it; the oldest it replaces counted where `counted`. For a
+    /// on `line` for each part reading it. For a
     /// part nobody reads, one not made whole is none, and what waits is none any more: read again,
     /// that part starts with a value made from then on, what it makes of them starting over
     /// ([`super::demand`]).
-    fn join(&self, line: &mut Line, value: Option<(&Vec<Words>, &Mark)>, run: u64, counted: bool) {
+    fn join(&self, line: &mut Line, value: Option<(&Vec<Words>, &Mark)>, run: u64) {
         let whole = !self.made.contains(&false);
         for r in &self.readers {
             let queue = line.queues.get_mut(&(self.node.clone(), r.clone())).expect("made with what gives it");
             match value.filter(|_| whole || !queue.unread) {
                 Some((words, mark)) => {
                     let mark = queue.finished(mark.clone(), run);
-                    queue.put(words.clone(), mark, counted);
+                    queue.put(words.clone(), mark);
                 }
                 None => queue.clear(),
             }

@@ -6,9 +6,11 @@
 //! `deterministic` every part runs on the caller's thread and two programs of a structure (two
 //! producers feeding one reader, one of them fed by a third) run their parts in the same order
 //! and give the same values; nothing runs between two asks. Two producers reading each other
-//! asynchronously go on, neither waiting for the other, in both schedules. A producer that
-//! crashes fails the program naming its node, deterministic at the same ask each time. Dropping
-//! a program whose producers never have to wait ends the run under way and starts no other.
+//! asynchronously go on, neither waiting for the other, in both schedules; where each has a value
+//! waiting for the other and for the caller they stand, and go on as the caller asks. A producer
+//! that crashes fails the program naming its node, deterministic at the same ask each time.
+//! Dropping a program whose producers never have to wait ends the run under way and starts no
+//! other.
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -274,14 +276,40 @@ fn a_cycle_of_asynchronous_edges_does_not_wait_on_itself() {
         };
         let mut p = planted(&seen, text, deterministic);
         until(&mut p, "the cycle stopped", || seen.runs_of(0) >= 10 && seen.runs_of(1) >= 10);
-        for id in [0, 1] {
-            // What each took of the other's runs: nothing first, then each once, in order.
-            let took: Vec<u32> = seen.runs().iter().filter(|r| r.0 == id).map(|r| r.1 / 1000).collect();
-            assert_eq!(took[0], 0, "{took:?}");
-            let came: Vec<u32> = took.iter().copied().filter(|&v| v > 0).collect();
-            assert!(came.iter().copied().eq(1..=came.len() as u32) && came.len() >= 5, "{took:?}");
-        }
+        let took = |id: u32| -> Vec<u32> { seen.runs().iter().filter(|r| r.0 == id).map(|r| r.1 / 1000).collect() };
+        assert!(took(0)[0] == 0 || took(1)[0] == 0, "the first to run found a value");
+        let came = [0, 1].map(|id| took(id).into_iter().filter(|&v| v > 0).collect::<Vec<u32>>());
+        assert!(came.iter().all(|c| c.len() >= 5 && c.windows(2).all(|w| w[0] < w[1])), "{came:?}");
+        // `b` runs for `a` alone, which misses none; `a` for the caller too.
+        assert!(came[0].iter().copied().eq(1..=came[0].len() as u32), "{came:?}");
     }
+}
+
+/// Both begun on nothing before either ended, each has a value waiting for the other and one for
+/// the caller: nobody wants more, so both stand. The caller's next asking takes one, and both go
+/// on.
+#[test]
+fn a_cycle_each_of_which_waits_to_be_wanted_goes_on_as_the_caller_asks() {
+    let seen = Seen::new(0);
+    let mut p = planted(&seen, |s: &Structure| {
+        let node = |name: &str, id: i32| s.node("one").named(name).knob("id", id);
+        let (a, b, r) = (node("a", 0).knob("held", 1), node("b", 1).knob("held", 1), node("r", 2));
+        b.read("in", a.out("out")).asynchronous();
+        a.read("in", b.out("out")).asynchronous();
+        r.read("in", a.out("out")).asynchronous();
+        s.output(r.out("out")).named("r");
+    }, false);
+    // One asking starts `a`, and `b` is wanted by it.
+    values(&mut p).unwrap();
+    until(&mut p, "only one of the two began", || seen.under_way.load(Ordering::SeqCst) == 2);
+    seen.let_.store(u64::MAX, Ordering::SeqCst);
+    let start = Instant::now();
+    while !p.settled() {
+        assert!(start.elapsed() < Duration::from_secs(30), "they never stood");
+        std::thread::yield_now();
+    }
+    assert_eq!((seen.runs_of(0), seen.runs_of(1)), (1, 1));
+    until(&mut p, "the cycle stopped", || seen.runs_of(0) >= 10 && seen.runs_of(1) >= 10);
 }
 
 #[test]

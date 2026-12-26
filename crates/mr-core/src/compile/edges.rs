@@ -43,8 +43,9 @@ crate::wire::wired! {
         /// For a gated plain edge when `Options::gates_async` is on: made asynchronous, or
         /// why it could not be.
         pub forced: Option<Result<(), String>>,
-        /// An asynchronous edge from the caller's part into a producer: when `waiting` values wait
-        /// untaken, the newest replaces the oldest, counted ([`Program::replaced`]).
+        /// An asynchronous edge whose source runs for others than its reader too (the caller,
+        /// another part): when `waiting` values wait untaken, the newest replaces the oldest,
+        /// counted ([`Program::replaced`]).
         pub replaces: bool,
         /// For an asynchronous edge between two parts: how it came out within the one part its two
         /// ends are run as, being in lockstep, or why they run apart; none for any other edge.
@@ -130,9 +131,10 @@ impl std::fmt::Display for EdgeShown {
     }
 }
 
-/// What an asynchronous edge from the caller's part into a producer does with values left untaken.
+/// What an asynchronous edge whose source runs for others than its reader does with values left
+/// untaken.
 pub const REPLACES: &str =
-    "from the caller's run: when `waiting` values wait untaken, its newest replaces the oldest, the number replaced counted";
+    "its source runs for others too: when `waiting` values wait untaken, the newest replaces the oldest, the number replaced counted (changes add up, none lost)";
 
 impl EdgeShown {
     /// Whether the two parts an asynchronous edge joins run as one, and how it came out there, or

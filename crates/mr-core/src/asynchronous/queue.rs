@@ -2,7 +2,7 @@
 //! part reading it, and how values join and are taken.
 use std::{
     any::TypeId,
-    collections::{BTreeSet, HashMap, VecDeque},
+    collections::{BTreeSet, HashMap, HashSet, VecDeque},
     sync::Arc,
 };
 
@@ -133,6 +133,28 @@ impl Line {
         (std::mem::take(&mut self.set), std::mem::take(&mut self.entered), std::mem::take(&mut self.whole))
     }
 
+    /// Whether a part reading it wants its next value: one has room for it, whatever waits for the
+    /// others. A part has room while every edge and output it reads here has
+    /// ([`Queue::has_room`]). An observation shows what is made for others: it wants a value
+    /// only where nothing else reads any.
+    pub(super) fn is_wanted(&self) -> bool {
+        let read = || self.queues.iter().filter(|(_, q)| !q.unread);
+        let observed = |q: &Queue| matches!(q.by, ReadBy::Observation);
+        let alone = read().all(|(_, q)| observed(q));
+        let mut has_room: HashMap<&Reader, bool> = HashMap::new();
+        for ((_, reader), queue) in read().filter(|(_, q)| alone || !observed(q)) {
+            *has_room.entry(reader).or_insert(true) &= queue.has_room();
+        }
+        self.started && has_room.values().any(|&has| has)
+    }
+
+    /// How many parts may each have it run, observing it aside: with two, or where the caller asks
+    /// for its values, one may miss some.
+    pub(super) fn readers(&self) -> usize {
+        let of = self.queues.iter().filter(|(_, q)| !matches!(q.by, ReadBy::Observation));
+        of.map(|((_, reader), _)| reader).collect::<HashSet<_>>().len()
+    }
+
     /// Whether the producer is to start nothing now: it stops with its program, a change waits
     /// for it, or programs are being compiled anew.
     pub(super) fn held(&self) -> bool {
@@ -225,12 +247,12 @@ pub(super) struct Queue {
     /// Per output, where its type's values are changes, how they join: where one is, a run of
     /// the reader takes every value waiting ([`Queue::take`]).
     changes: Vec<Option<crate::ChangesJoin>>,
-    /// The producer runs only while fewer values than this wait here.
+    /// The part reading it wants another only while fewer values than this wait here.
     most: Option<u64>,
     /// How many the part took so far.
     pub(super) taken: u64,
-    /// How many were never taken: replaced by a newer value (only where the caller's part gives
-    /// them), or made before what would read them started over ([`Queue::take`]).
+    /// How many were never taken: replaced by a newer value, or made before what would read them
+    /// started over ([`Queue::take`]).
     pub(super) replaced: u64,
     /// The value the part took when its run started, until its arriving node hands it on.
     pub(super) held: Option<Vec<Words>>,
@@ -242,14 +264,12 @@ pub(super) struct Queue {
     /// the number of the run last begun then: what that run and those before it finish later is
     /// none for them either ([`Queue::begin_again`]).
     begun_again: Vec<(u64, Nodes)>,
-    /// The part reading it started a run (on a cycle, its first run reads the empty value).
-    pub(super) started: bool,
     /// Nothing that runs reads what waits here ([`super::producer::mark_read`]): no run of the
-    /// part takes it, and it holds the producer back no further than the queues that are read.
+    /// part takes it, and none is wanted for it.
     pub(super) unread: bool,
     pub(super) by: ReadBy,
     /// The node its values are reported under: the source of the edge as drawn (a gate's
-    /// values: its edge's source, [`BuiltStructure::gated`]).
+    /// values: its edge's source, [`BuiltStructure::gated`]), or the node making the output.
     pub(super) shown: String,
 }
 
@@ -261,13 +281,9 @@ pub(super) enum ReadBy {
         /// A part made only of gates: what that part took has not yet arrived at the edge's
         /// reader, so is reported as no arrival.
         to_gates: bool,
-        /// A producer the producer reaches back through asynchronous edges: the producer starts a
-        /// run whatever waits here, and gives the value it finished once there is room (its
-        /// reader takes one whenever it starts a run, never waiting for it).
-        in_cycle: bool,
     },
-    /// The caller, observing an edge: its values never hold the producer, the newest replacing
-    /// the oldest where as many as may wait are waiting, and none joined: the last value made.
+    /// The caller, observing an edge: no reader of it, so it neither has the producer run nor holds
+    /// it, where something else reads it; and none of its values joined: the last made.
     Observation,
     /// The caller, taking an output a producer makes.
     Output,
@@ -291,16 +307,10 @@ impl Queue {
             kept: None,
             again: None,
             begun_again: vec![],
-            started: false,
             unread: false,
             by,
             shown,
         }
-    }
-
-    /// Whether the part reading it is on a cycle with the producer.
-    pub(super) fn in_cycle(&self) -> bool {
-        matches!(self.by, ReadBy::Edge { in_cycle: true, .. })
     }
 
     /// Whether one more value may wait: unread, the newest alone.
@@ -311,28 +321,22 @@ impl Queue {
         }
     }
 
-    /// Whether the producer may give its next value here: there is room, or the queue never
-    /// holds it.
-    pub(super) fn takes(&self) -> bool {
-        self.unread || matches!(self.by, ReadBy::Observation) || self.has_room()
-    }
-
     /// Whether an output's type states that its values are changes.
     fn of_changes(&self) -> bool {
         self.changes.iter().any(Option::is_some)
     }
 
-    /// `value`, `mark` beside it, joins those waiting. Where as many wait as may
-    /// and its writer is not held back: of changes it joins the newest waiting, taken with it,
-    /// none lost; any other value replaces the oldest, counted where `counted` and the queue is
-    /// read. Changes made since a switch the newest was not never join it, nor those made since a
-    /// state reading them began again: they wait at a place more, one a switch.
+    /// `value`, `mark` beside it, joins those waiting; whoever makes it never waits. Where as many
+    /// wait as may: of changes it joins the newest waiting, taken with it, none lost; any other
+    /// value replaces the oldest, counted where the queue is read. Changes made since a switch the
+    /// newest was not never join it, nor those made since a state reading them began again: they
+    /// wait at a place more, one a switch.
     ///
     /// The values piled on the newest are joined into one once their words reach twice what
     /// they were after the last such joining, and at least twice [`crate::PILE_FLOOR`]: what
     /// waits stays within twice the joined size (a join keeping each cell's last change: the
     /// cells changed), and joining costs a constant times the words that arrived.
-    pub(super) fn put(&mut self, value: Vec<Words>, mark: Mark, counted: bool) {
+    pub(super) fn put(&mut self, value: Vec<Words>, mark: Mark) {
         let alike = self.values.back().is_some_and(|p| p.mark.alike(&mark));
         if !self.has_room() && (alike || !self.of_changes()) {
             if self.of_changes()
@@ -352,7 +356,7 @@ impl Queue {
                 return;
             }
             self.values.pop_front();
-            self.replaced += u64::from(counted && !self.unread);
+            self.replaced += u64::from(!self.unread);
         }
         self.values.push_back(Place { values: vec![value], mark, pile: None, piled: 0 });
     }

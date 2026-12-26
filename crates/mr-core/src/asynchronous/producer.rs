@@ -37,7 +37,7 @@ pub(crate) fn asked_in_runs(producers: &[Producer]) -> AskedInRuns {
 pub(crate) struct Paused(Vec<Arc<Shared>>);
 
 impl Paused {
-    pub(super) fn new(producers: &[Producer]) -> Paused {
+    pub(crate) fn new(producers: &[Producer]) -> Paused {
         let lines: Vec<Arc<Shared>> = producers.iter().map(|p| p.shared.clone()).collect();
         lines.iter().for_each(|s| s.lock().paused = true);
         Paused(lines)
@@ -343,6 +343,17 @@ impl Producer {
         }
     }
 
+    /// Whether `node` is one of its sources other parts read.
+    pub(crate) fn gives(&self, node: &str) -> bool {
+        self.sources.iter().any(|s| s.node == node)
+    }
+
+    /// Whether it may run for another than one of the parts reading it: several do, or the caller
+    /// sets its values.
+    pub(crate) fn outruns_a_reader(&self) -> bool {
+        !self.is_task() || self.shared.lock().readers() > 1
+    }
+
     /// Whether the scheduler runs it: not a part made only of input nodes.
     pub(crate) fn is_task(&self) -> bool {
         self.fed.is_empty()
@@ -442,7 +453,7 @@ impl Producer {
 
     /// A value the caller set at input node `node` of a part made only of input nodes: it joins
     /// the values waiting for each part reading it, the caller never waiting; where as many as
-    /// may wait are waiting, it replaces the oldest, counted (as the caller's part's are).
+    /// may wait are waiting, it replaces the oldest, counted (as any part's are).
     /// `label`: that of what entered so far.
     pub(super) fn give(&mut self, node: &str, words: &[u32], label: Labelled) -> Result<(), String> {
         let (port, now) = self.fed.get_mut(node).expect("an input fed by the caller");
@@ -465,7 +476,7 @@ impl Producer {
         for source in self.sources.iter().filter(|s| s.node == node) {
             for r in &source.readers {
                 let queue = line.queues.get_mut(&(node.to_string(), r.clone())).expect("made with the producer");
-                queue.put(vec![(Arc::from(words), None)], mark.clone(), true);
+                queue.put(vec![(Arc::from(words), None)], mark.clone());
             }
         }
         self.shared.rouse(&line);

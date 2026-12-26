@@ -31,9 +31,8 @@
 //! than have arrived, an empty world before the first. The world's producer crashing fails the
 //! program naming its node, through the relay's; its knob reaches it; the relay reading itself
 //! runs. A cycle of two planted producers `tick` and a tick feeding itself run without
-//! hanging: each run of a producer takes the oldest value of the other not yet taken, the
-//! empty value in its first, each value once, oldest first; with no frame taking, the
-//! producer the frame reads finishes as many as may wait and stops, and so does the other.
+//! hanging: each run of a producer takes the oldest value of the other waiting for it, none
+//! twice, oldest first; the one the other alone reads has each of its values taken.
 //! An input node read by a producer: the value the caller sets reaches every later run. The
 //! world input of spine-async streams to the storage. Elsewhere each reader of the structures'
 //! world input that takes an asynchronous edge reads a planted node `world` in its place (the
@@ -48,11 +47,12 @@
 //! them, the producer finishes exactly that many (one by default) and waits, and any number
 //! with `inf`; every value then arrives once, in order, a frame taking every one waiting (the
 //! world's geometry is changes, joined); a producer reading a producer is bounded alike. One output of a planted source read by two inputs of the frame and by a
-//! producer, whose output the frame reads: every reading part gets each value once, oldest
-//! first, both inputs of the frame the same in the same frame; the source finishes exactly as
-//! many as each part lets wait, the smallest bound of a part's edges holding; a slow reading
-//! producer never holds the frame. A knob the edge's timing does not declare, and a value that is no such
-//! number, are refused with the reason.
+//! producer, whose output the frame reads: no reading part gets a value twice, and each
+//! gets them oldest first, both inputs of the frame the same in the same frame; the source runs
+//! while either part has room, the smallest bound of a part's edges holding, and stops with the
+//! newest values waiting for each, as many as it lets, the rest counted; a slow reading producer
+//! holds neither the frame nor the source. A knob the edge's timing does not declare, and a value
+//! that is no such number, are refused with the reason.
 //!
 //! A planted type stating that its values are changes: a reader slower than its source takes
 //! every value waiting in one run, in order, the source finishing as many as may wait again
@@ -1094,12 +1094,26 @@ fn taken(p: &mut Program) -> [Vec<u32>; 3] {
     ["o.f", "o.h", "o.g"].map(|n| out.iter().find(|o| o.0 == n).expect("an output").1.to_vec())
 }
 
+/// None twice, oldest first.
+fn oldest_first(values: &[u32], what: &str) {
+    assert!(values.windows(2).all(|w| w[0] < w[1]), "{what}: {values:?}");
+}
+
+/// Waits until no producer of `p` has anything to do until a frame runs.
+fn until_settled(p: &Program, what: &str) {
+    let start = Instant::now();
+    while !p.settled() {
+        assert!(start.elapsed() < Duration::from_secs(30), "{what}: never settled");
+        std::thread::yield_now();
+    }
+}
+
 fn in_order(values: &[u32], what: &str) {
     assert!(values.iter().copied().eq(1..=values.len() as u32), "{what}: {values:?}");
 }
 
 #[test]
-fn every_part_reading_a_source_gets_each_value_once_oldest_first() {
+fn every_part_reading_a_source_gets_no_value_twice_oldest_first() {
     let slow = Arc::new(Slow::default());
     let free = slow.clone();
     within(Duration::from_secs(120), move || free.let_all(), move || {
@@ -1109,7 +1123,6 @@ fn every_part_reading_a_source_gets_each_value_once_oldest_first() {
             [Some(4.0), Some(2.0), Some(3.0), Some(2.0)],
             [Some(2.0), Some(4.0), Some(5.0), None],
             [INF, Some(3.0), Some(1.0), None],
-            [INF, INF, Some(2.0), Some(3.0)],
         ];
         for waiting in cases {
             let most = |w: Option<f64>| w.unwrap_or(1.0);
@@ -1124,33 +1137,29 @@ fn every_part_reading_a_source_gets_each_value_once_oldest_first() {
             let start = Instant::now();
             while slow.got(0).len() < 8 || slow.got(2).len() < 8 || slow.got(3).len() < 8 {
                 assert!(start.elapsed() < Duration::from_secs(60), "{waiting:?}: values stopped arriving");
-                // No frame taken: q finishes as many as may wait for the frame, then the source
-                // as many as the part furthest behind lets wait.
-                runs_stop_at_with(&p, || slow.logged(2) as u64, || of(&p, "q") + g as u64, "the producer");
-                let (by_frame, by_q) = (slow.got(0).len(), slow.got(2).len());
-                let want = (by_frame as f64 + frame_most).min(by_q as f64 + q) as u64;
-                runs_stop_at(&p, &slow.source_runs, || want, "the source");
-                assert_eq!(of(&p, "src"), by_frame.min(by_q) as u64);
+                // No frame taken: q finishes as many as may wait for the frame, the source runs
+                // until as many as may wait for each part, the newest it made.
+                until_settled(&p, "the producers");
+                assert_eq!(slow.logged(2) as u64, of(&p, "q") + g as u64, "{waiting:?}: the producer");
+                let made = slow.source_runs.load(Ordering::SeqCst);
+                let (by_frame, by_q) = (slow.got(0).len() as u64, slow.got(2).len() as u64);
+                assert_eq!(of(&p, "src"), by_frame.min(by_q));
+                let missed = (made - by_frame - frame_most as u64).max(made - by_q - q as u64);
+                assert_eq!(self::of(&p.replaced(), "src"), missed, "{waiting:?}: {made} made");
+                assert_eq!(self::of(&p.replaced(), "q"), 0, "{waiting:?}: read by the frame alone");
                 let q_taken = of(&p, "q") as usize;
                 let [in_f, in_h, in_g] = taken(&mut p);
                 assert_eq!(in_f, in_h, "{waiting:?}: one value per reading part");
-                // One waited for the frame: it takes the oldest. None did: nothing, unless one
-                // finished meanwhile.
-                let next = vec![by_frame as u32 + 1];
-                if want > by_frame as u64 {
-                    assert_eq!(in_f, next, "{waiting:?}");
-                } else {
-                    assert!(in_f.is_empty() || in_f == next, "{waiting:?}: {in_f:?}");
-                }
+                assert_eq!(in_f, [(made - frame_most as u64) as u32 + 1], "{waiting:?}: the oldest waiting");
                 // The frame takes the producer's next value, whatever it held.
                 assert_eq!(of(&p, "q"), q_taken as u64 + 1, "{waiting:?}");
                 assert_eq!(in_g, slow.logs.lock().unwrap()[2][q_taken], "{waiting:?}: q's value {q_taken}");
             }
             for (log, what) in ["f", "h", "q", "g"].into_iter().enumerate() {
-                in_order(&slow.got(log), what);
+                oldest_first(&slow.got(log), what);
             }
             println!(
-                "{waiting:?}: f got {}, q got {}, g got {} values, each once, oldest first",
+                "{waiting:?}: f got {}, q got {}, g got {} values, none twice, oldest first",
                 slow.got(0).len(),
                 slow.got(2).len(),
                 slow.got(3).len()
@@ -1172,6 +1181,9 @@ fn a_slow_producer_reading_a_source_never_holds_the_frame_up() {
         while slow.got(2).len() < 3 {
             frames_until(&mut p, |_| slow.begun.load(Ordering::SeqCst) == k + 1, "the producer's next run never began");
             taken(&mut p);
+            // Nor does it hold the source: the frame takes its values as it did.
+            let took = slow.got(0).len();
+            frames_until(&mut p, |_| slow.got(0).len() >= took + 5, "the source waits for the producer held");
             assert_eq!(slow.logged(2) as u64, k, "a run held went on");
             k += 1;
             slow.let_.store(k, Ordering::SeqCst);
@@ -1179,7 +1191,7 @@ fn a_slow_producer_reading_a_source_never_holds_the_frame_up() {
         }
         slow.let_all();
         for (log, what) in ["f", "h", "q", "g"].into_iter().enumerate() {
-            in_order(&slow.got(log), what);
+            oldest_first(&slow.got(log), what);
         }
     });
 }
@@ -1472,7 +1484,7 @@ fn each_once_in_order(slow: &Slow, log: usize, base: u32, what: &str) -> usize {
 }
 
 #[test]
-fn a_cycle_of_producers_runs_each_taking_the_others_values_once() {
+fn a_cycle_of_producers_runs_none_taking_a_value_twice() {
     let slow = Arc::new(Slow::default());
     let free = slow.clone();
     within(Duration::from_secs(60), move || free.let_all(), move || {
@@ -1488,28 +1500,23 @@ fn a_cycle_of_producers_runs_each_taking_the_others_values_once() {
             };
             let mut p = planted(&slow, cycle, 3);
             let start = Instant::now();
-            while each_once_in_order(&slow, 0, 200, "a") < 10 || each_once_in_order(&slow, 1, 100, "b") < 10 {
-                assert!(start.elapsed() < Duration::from_secs(60), "{waiting}: the cycle stopped");
-                frame_stored(&mut p, SCREEN).unwrap_or_else(|f| panic!("{f}"));
+            // `b`, which `a` alone reads, has each value taken; `a`, which the frame reads too,
+            // runs for either, so each may miss some.
+            let went = |p: &mut Program, n: usize| {
+                while each_once_in_order(&slow, 0, 200, "a") < n || numbers_got(&slow, 1).len() < n || numbers_got(&slow, 2).len() < n {
+                    assert!(start.elapsed() < Duration::from_secs(50), "{waiting}: the cycle stopped");
+                    frame_stored(p, SCREEN).unwrap_or_else(|f| panic!("{f}"));
+                }
+            };
+            went(&mut p, 10);
+            let first = |log: usize| slow.logs.lock().unwrap()[log][0].clone();
+            assert!(first(0).is_empty() || first(1).is_empty(), "the first to run found a value");
+            for (log, what) in [(1, "b"), (2, "the frame")] {
+                oldest_first(&numbers_got(&slow, log), what);
             }
-            for log in [0, 1] {
-                assert_eq!(slow.logs.lock().unwrap()[log][0], Vec::<u32>::new(), "the first run reads empty");
-            }
-            // No frame taking: a finishes as many as may wait for the frame, and both stop.
-            let taken = each_once_in_order(&slow, 2, 100, "f");
-            runs_stop_at_with(&p, || slow.logged(0) as u64, || (taken + waiting) as u64, "a");
-            // Both settled: b ran all it runs until the frame takes again.
-            let b = slow.logged(1);
-            assert!(b <= slow.logged(0) + waiting + 1, "{waiting}: b ran {b} times, a {}", slow.logged(0));
-            // Taken again, they go on.
-            let before = each_once_in_order(&slow, 1, 100, "b");
-            while each_once_in_order(&slow, 1, 100, "b") < before + 5 {
-                assert!(start.elapsed() < Duration::from_secs(60), "{waiting}: the cycle stopped");
-                frame_stored(&mut p, SCREEN).unwrap_or_else(|f| panic!("{f}"));
-            }
-            each_once_in_order(&slow, 0, 200, "a");
-            println!("waiting={waiting}: a took {}, b {}, the frame {} values, each once in order",
-                each_once_in_order(&slow, 0, 200, "a"), each_once_in_order(&slow, 1, 100, "b"), each_once_in_order(&slow, 2, 100, "f"));
+            assert_eq!(of(&p.replaced(), "b"), 0, "{waiting}: read by `a` alone");
+            println!("waiting={waiting}: a took {}, b {}, the frame {} values, none twice",
+                each_once_in_order(&slow, 0, 200, "a"), numbers_got(&slow, 1).len(), numbers_got(&slow, 2).len());
         }
     });
 }

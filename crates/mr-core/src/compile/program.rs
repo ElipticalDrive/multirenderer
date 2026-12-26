@@ -551,8 +551,9 @@ impl Program {
         // What this structure's caller's part gives, none of what the old one's did; what waits goes on, on
         // the line both are on.
         if let Some(gives) = gives {
-            self.hold_gives(gives, &gated.structure, &mut shown);
+            self.hold_gives(gives);
         }
+        self.say_what_replaces(&gated.structure, &mut shown);
         // An edge in lockstep is shown as asked, with how it came out within its part.
         for ((e, shown), lockstep) in gated.structure.edges.iter().zip(&mut shown).zip(split_lockstep) {
             let (Some(shown), Some(lockstep)) = (shown, lockstep) else { continue };
@@ -597,19 +598,25 @@ impl Program {
         }
     }
 
-    /// Holds what the caller's part gives its readers, of `structure` (its gates expanded):
-    /// the outputs it gives are no outputs of the structure, and the edges from it (`shown`, per
-    /// edge of `structure`) replace what waits untaken.
-    fn hold_gives(&mut self, gives: asynchronous::Gives, structure: &BuiltStructure, shown: &mut [Option<EdgeShown>]) {
+    /// Holds what the caller's part gives its readers: the outputs it gives are no outputs of the
+    /// structure.
+    fn hold_gives(&mut self, gives: asynchronous::Gives) {
         let names: HashSet<&String> = gives.names().collect();
         let (given, outputs) = self.outputs.drain(..).partition(|(n, _)| names.contains(n));
         self.outputs = outputs;
-        for (e, shown) in structure.edges.iter().zip(shown) {
-            if e.timing.is_asynchronous() && gives.gives(&e.from.node) && self.producers.iter().any(|p| p.has(&e.to.node)) {
-                shown.as_mut().expect("in one part").replaces = true;
+        self.gives = Some((gives, given));
+    }
+
+    /// Says of the edges of `structure` (its gates expanded; `shown`, per edge) whose reader is not
+    /// all their source's part runs for that values left untaken are replaced: the caller asks its
+    /// own part and sets input nodes, and a part several read runs for any of them.
+    fn say_what_replaces(&self, structure: &BuiltStructure, shown: &mut [Option<EdgeShown>]) {
+        for (e, shown) in structure.edges.iter().zip(shown).filter(|(e, _)| e.timing.is_asynchronous()) {
+            let callers = self.gives.as_ref().is_some_and(|(g, _)| g.gives(&e.from.node)) && self.producers.iter().any(|p| p.has(&e.to.node));
+            if let Some(shown) = shown {
+                shown.replaces = callers || self.producers.iter().any(|p| p.gives(&e.from.node) && p.outruns_a_reader());
             }
         }
-        self.gives = Some((gives, given));
     }
 
     /// A part of a structure (the caller's, a producer's), expanded and split, laid out as

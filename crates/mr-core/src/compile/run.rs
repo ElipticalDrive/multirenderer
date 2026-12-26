@@ -332,10 +332,10 @@ impl Program {
         self.gives = Some((gives, given));
     }
 
-    /// Per source node in the run read by a producer, or input node alone on its side of an
-    /// asynchronous edge, the most values a part reading it never took because a newer value
-    /// (the run's, the caller's) replaced them as they waited, or, of any source, because they
-    /// were made before a switch what would read them started over with ([`super::since`]).
+    /// Per source node of an asynchronous edge, or node making an output in a part of its own, the
+    /// most values a part reading it never took because a newer value replaced them as they
+    /// waited (its part ran for another reader or as the caller asked), or because they were
+    /// made before a switch what would read them started over with ([`super::since`]).
     /// Reported by the edge as drawn:
     /// under its source node, whatever gates stand on it.
     pub fn replaced(&self) -> Vec<(String, u64)> {

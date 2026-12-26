@@ -80,8 +80,6 @@ struct SourceReader {
     part: PartId,
     /// How many values may wait for it (`None`: any number).
     most: Option<u64>,
-    /// It is on a cycle with the source's producer.
-    in_cycle: bool,
 }
 
 impl Source {
@@ -500,23 +498,9 @@ struct Sources {
 
 /// The sources of `edges`, `producers` the number of producers.
 fn sources(structure: &BuiltStructure, part_of: &[PartId], producers: usize, edges: Vec<AsyncEdge>) -> Sources {
-    // A producer reaching back to itself through the producers reading it.
-    let reads: Vec<(usize, usize)> = edges.iter().filter_map(|e| Some((part_of[e.from]?, part_of[e.to]?))).collect();
-    let reaches = |from: usize, to: usize| {
-        let (mut seen, mut next) = (HashSet::from([from]), vec![from]);
-        while let Some(k) = next.pop() {
-            for &(a, b) in &reads {
-                if a == k && seen.insert(b) {
-                    next.push(b);
-                }
-            }
-        }
-        seen.contains(&to)
-    };
     let mut all = Sources { producers: (0..producers).map(|_| vec![]).collect(), callers: vec![] };
     for AsyncEdge { edge, from, to, port, how, waiting, closure } in edges {
         let (from, to) = (part_of[from], part_of[to]);
-        let in_cycle = from.zip(to).is_some_and(|(a, b)| reaches(b, a));
         let node = &structure.edges[edge].from.node;
         let of_part = match from {
             Some(k) => &mut all.producers[k],
@@ -540,7 +524,7 @@ fn sources(structure: &BuiltStructure, part_of: &[PartId], producers: usize, edg
         match source.readers.iter_mut().find(|r| r.part == to) {
             // The edges share the values waiting: the smallest bound holds (`None`: none).
             Some(r) => r.most = [r.most, waiting].into_iter().flatten().min(),
-            None => source.readers.push(SourceReader { part: to, most: waiting, in_cycle }),
+            None => source.readers.push(SourceReader { part: to, most: waiting }),
         }
     }
     all
@@ -610,7 +594,7 @@ impl Split {
             let far = whole.gates.iter().find(|g| g.node == node).and_then(|g| g.far());
             let shown = far.map(|run| run.makers(&ports));
             let shown = shown.as_ref().unwrap_or_else(|| gated.map_or(&node, |(_, through)| &through.source.node));
-            for SourceReader { part: reader, most, in_cycle } in readers {
+            for SourceReader { part: reader, most } in readers {
                 let arrival = Arrival {
                     node: node.clone(),
                     ports: ports.clone(),
@@ -622,7 +606,7 @@ impl Split {
                     holds: false,
                     of: ComesFrom::default(),
                 };
-                let by = ReadBy::Edge { to_gates: reader.is_some_and(gates_only), in_cycle };
+                let by = ReadBy::Edge { to_gates: reader.is_some_and(gates_only) };
                 self.arrive(reader, arrival, most, shown.clone(), by);
             }
         }
@@ -718,10 +702,10 @@ impl Split {
     }
 
     /// `gift` of producer `k`, of its output `from`, reaches the caller's part as `arrival`, one
-    /// value waiting at most: the producer runs one value ahead until the caller took it (an observation never holds it).
+    /// value waiting at most, reported under the node making it.
     fn give_caller(&mut self, k: usize, (gift, from): (Gift, &End), arrival: Arrival, by: ReadBy) {
         self.parts[k].sources.push(Given { node: arrival.node.clone(), of: from.node.clone(), gifts: vec![gift], readers: vec![None], made: vec![true] });
-        let shown = arrival.node.clone();
+        let shown = from.node.clone();
         self.arrive(None, arrival, Some(1), shown, by);
     }
 
