@@ -40,6 +40,7 @@ use std::{
     io::{BufReader, Read},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    time::Duration,
 };
 
 use cargo_metadata::{Message, diagnostic::DiagnosticLevel};
@@ -49,7 +50,7 @@ use mr_core::{
     check::{self, Sampling},
     guard,
     known::StateReads,
-    meta,
+    meta, on_disk,
     structure::{self, Assembled, Build, RENDERER, Settings},
     worker::{self, Declared, Reported},
 };
@@ -154,26 +155,26 @@ fn stem(path: &Path) -> String {
     path.file_stem().map_or("renderer".into(), |s| s.to_string_lossy().to_string())
 }
 
-/// The files the dep-info file `path` (`TARGET: FILE FILE ...`, a space in a name escaped)
-/// lists; none where it cannot be read.
+/// The files the dep-info file `path` lists ([`listed`]); none where it cannot be read.
 fn dep_info(path: &Path) -> Vec<PathBuf> {
-    let text = fs::read_to_string(path).unwrap_or_default();
+    listed(&fs::read_to_string(path).unwrap_or_default())
+}
+
+/// The files the first line of the dep-info `text` lists (`TARGET: FILE FILE ...`): a space in a
+/// name has a backslash before it, and any other backslash is the name's own (a path of Windows).
+fn listed(text: &str) -> Vec<PathBuf> {
     let Some((_, files)) = text.lines().next().and_then(|l| l.split_once(": ")) else { return vec![] };
-    let (mut all, mut one, mut escaped) = (vec![], String::new(), false);
-    for c in files.chars().chain([' ']) {
-        match c {
-            '\\' if !escaped => escaped = true,
-            ' ' if !escaped => {
-                if !one.is_empty() {
-                    all.push(PathBuf::from(std::mem::take(&mut one)));
-                }
-            }
-            c => {
-                one.push(c);
-                escaped = false;
+    let (mut all, mut one) = (vec![], String::new());
+    for piece in files.split(' ') {
+        match piece.strip_suffix('\\') {
+            Some(before) => one.push_str(&format!("{before} ")),
+            None => {
+                one.push_str(piece);
+                all.push(PathBuf::from(std::mem::take(&mut one)));
             }
         }
     }
+    all.retain(|f| !f.as_os_str().is_empty());
     all
 }
 
@@ -196,7 +197,12 @@ fn word(text: &str) -> String {
 
 /// A hash of `text` that does not change between builds (FNV-1a).
 pub fn hash(text: &str) -> u64 {
-    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
+    hash_of(text.as_bytes())
+}
+
+/// [`hash`] of `bytes`.
+fn hash_of(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ *b as u64).wrapping_mul(0x100_0000_01b3))
 }
 
 /// The tables of the workspace's manifest `manifest` a host takes (patches and profiles), the
@@ -376,12 +382,13 @@ fn build_of(of: &Path, sources: &[PathBuf]) -> Result<Vec<Host>, Vec<Diagnostic>
     let cargo_said = cargo_said.join().unwrap_or_default();
     match program {
         Some(program) if ended.success() => {
+            let runs = if cfg!(windows) { own_copy(&program).map_err(said)? } else { program.clone() };
             let made = target.join("hosts");
             let mut read = dep_info(&program.with_extension("d"));
             read.retain(|f| !f.starts_with(&made));
             let host = |source: &PathBuf| Host {
                 source: source.clone(),
-                program: program.clone(),
+                program: runs.clone(),
                 warnings: diagnostics.clone(),
                 sources: read.clone(),
             };
@@ -396,6 +403,41 @@ fn build_of(of: &Path, sources: &[PathBuf]) -> Result<Vec<Host>, Vec<Diagnostic>
             Err(said(format!("the build failed ({ended}): {why}")))
         }
     }
+}
+
+/// How long a copy ([`own_copy`]) no build gives any more is left for who may still start it.
+const COPY_KEPT: Duration = Duration::from_secs(24 * 3600);
+
+/// A copy of the program `built` beside it (where its libraries are), named by what it holds, to
+/// be run in its place: Windows lets no program that runs be written, so the next build of an
+/// edited source would fail while the last one's runs. Removes the copies of other builds, those
+/// running apart.
+fn own_copy(built: &Path) -> Result<PathBuf, String> {
+    let at = |e: std::io::Error| format!("{}: {e}", built.display());
+    let held = fs::read(built).map_err(at)?;
+    let ending = built.extension().unwrap_or_default().to_string_lossy();
+    let copy = built.with_file_name(format!("{}.{:016x}.{ending}", stem(built), hash_of(&held)));
+    if !copy.is_file() {
+        let part = on_disk::beside(&copy);
+        fs::write(&part, &held).map_err(at)?;
+        if let Err(why) = on_disk::place(&part, &copy) {
+            let _ = fs::remove_file(&part);
+            // Another process may have put the same there and run it.
+            if !copy.is_file() {
+                return Err(why);
+            }
+        }
+    }
+    let (before, after) = (format!("{}.", stem(built)), format!(".{ending}"));
+    for other in fs::read_dir(built.parent().expect("a file")).map_err(at)?.flatten() {
+        let (path, file) = (other.path(), other.file_name().to_string_lossy().into_owned());
+        let digest = file.strip_prefix(&before).and_then(|f| f.strip_suffix(&after));
+        let old = other.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e > COPY_KEPT));
+        if digest.is_some_and(|d| d.len() == 16) && path != copy && old {
+            let _ = fs::remove_file(path);
+        }
+    }
+    Ok(copy)
 }
 
 /// The target directory, under `<target>/hosts`, of hosts building the library with `features`:
@@ -633,5 +675,41 @@ mod tests {
         let taken = taken_tables(manifest, root);
         let naga = root.join("vendor/naga").display().to_string().replace('\\', r"\\");
         assert_eq!(taken.trim(), format!("[patch.crates-io]\nnaga = {{ path = \"{naga}\", package = \"naga\" }}"));
+    }
+
+    /// A name's spaces are read as its own, and so are the backslashes of a path of Windows.
+    #[test]
+    fn dep_info_lists_paths_with_spaces_and_backslashes() {
+        let named = |t: &str| listed(t).iter().map(|p| p.display().to_string()).collect::<Vec<_>>();
+        assert_eq!(named("/t/host: /a/b.rs /my\\ own/c\\ d.rs\n\n/a/b.rs:\n"), ["/a/b.rs", "/my own/c d.rs"]);
+        assert_eq!(named(r"C:\t\host.exe: C:\mr\build.rs \\?\C:\my\ own\c.rs"), [r"C:\mr\build.rs", r"\\?\C:\my own\c.rs"]);
+        assert!(named("").is_empty() && named("/t/host: ").is_empty());
+    }
+
+    /// A build has a copy of its own to run, one while it is the same; one no build gives any more
+    /// is removed once it is old, no other file with it.
+    #[test]
+    fn each_build_of_a_host_runs_from_a_copy_of_its_own() {
+        let dir = std::env::temp_dir().join(format!("host-copies-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let built = dir.join("host-a.exe");
+        let build = |holds: &str| {
+            fs::write(&built, holds).unwrap();
+            own_copy(&built).unwrap()
+        };
+        let old = |path: &Path| {
+            let then = std::time::SystemTime::now() - 2 * COPY_KEPT;
+            fs::File::options().append(true).open(path).unwrap().set_modified(then).unwrap();
+        };
+        let (first, again, second) = (build("one"), build("one"), build("two"));
+        assert_eq!(first, again);
+        assert!(first != second && first != built);
+        assert_eq!([&first, &second].map(|p| fs::read_to_string(p).unwrap()), ["one", "two"]);
+        let others = ["host-a.pdb", "host-a-b.exe", "host-a-b.0123456789abcdef.exe"].map(|n| dir.join(n));
+        others.iter().for_each(|p| fs::write(p, "").unwrap());
+        others.iter().chain([&first, &second]).for_each(|p| old(p));
+        assert_eq!(build("two"), second);
+        assert!(!first.exists() && second.is_file() && others.iter().all(|p| p.is_file()));
+        fs::remove_dir_all(dir).unwrap();
     }
 }

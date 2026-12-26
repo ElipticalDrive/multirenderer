@@ -713,7 +713,7 @@ fn a_source_opens_as_its_host_reports_it() {
     let g = h.graph();
     let made = g.nodes.iter().find(|n| n.component == "face_raster").and_then(|n| n.places.made);
     let made = made.expect("the source's node, made there");
-    assert!(made.file.ends_with("sources/small.rs") && made.line == line, "{made:?}");
+    assert!(std::path::Path::new(&made.file).ends_with("sources/small.rs") && made.line == line, "{made:?}");
 }
 
 /// The Knobs pane lists every node with its knobs; a value typed there is the same edit as
