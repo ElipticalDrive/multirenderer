@@ -26,10 +26,6 @@ in its `bin` with the shared libraries it runs on (the core, the parts and Rust'
 PATH, with a desktop or Start menu entry. The sources and the toolchain stay installed:
 generated builds are compiled against them.
 
-An install made before 2026-12-08 copied only the program, which no longer runs alone (on
-Windows it exits at once, missing DLLs); its `update` does the same. Run this checkout's
-`install.py update` once.
-
 ## Trying it
 
     cargo build --release

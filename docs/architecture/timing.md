@@ -32,7 +32,8 @@ iterated, late or asynchronous.
     It's a node that just provides a joined output that many read but few actually require the
     joinedness" (owner, 2026-12-23). So an input node joins no sections by being read: every section
     reading it reads the value the caller set; only a reader requiring the alignment (a group, the
-    joined read) is held together with it ([Derived principles](derived-principles.md) 10).
+    joined read) is held together with it (a guarantee is paid for only by who
+    requires it).
 - Readers wait as little as possible: only where a reader actually needs a value it does not have.
   Several sections may share a process, where only one has execution at a time (owner, 2026-12-21).
   **◇** The runtime is the scheduler: a section runs when the inputs it needs are there, on the

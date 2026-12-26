@@ -28,7 +28,6 @@ What it puts down (and removes again):
   Windows: Visual Studio Build Tools with C++ and a Windows SDK; an existing Visual Studio is checked on disk and completed or repaired).
 """
 import argparse
-import hashlib
 import io
 import json
 import os
@@ -64,9 +63,6 @@ else:
     SHORTCUT = env_dir("XDG_DATA_HOME", Path.home() / ".local" / "share") / "applications" / "multirenderer.desktop"
     LINK = Path.home() / ".local" / "bin" / "multirenderer"
 SRC, BIN, MANIFEST = DATA / "src", DATA / "bin", DATA / "install.json"
-# Where the old installer (before the core and the parts became shared libraries) put the
-# shipped plans; uninstall still removes the ones it put down.
-OLD_PLANS = DATA / "plans"
 # A shared library: what the build puts beside the program and what Rust's std is.
 LIB = ("*.dll", "std-*.dll") if WINDOWS else ("lib*.so", "libstd-*.so")
 
@@ -458,10 +454,6 @@ def put_program(env):
     say(f"put {', '.join(f.name for f in files)} into {BIN}")
 
 
-def digest(p):
-    return hashlib.sha256(p.read_bytes()).hexdigest()
-
-
 # --- shortcuts -------------------------------------------------------------------------------
 
 def shortcuts(m):
@@ -603,21 +595,16 @@ def uninstall(args):
             shutil.rmtree(d, ignore_errors=WINDOWS)
             if d.exists():
                 say(f"could not remove {d} entirely (in use?)")
-    shipped = m.get("plans", {})
-    for p in OLD_PLANS.glob("*.toml") if OLD_PLANS.exists() else []:
-        if not keep_user or shipped.get(p.name) == digest(p):
-            p.unlink()
     MANIFEST.unlink()
     if not keep_user:
         for p in DATA.iterdir():
             shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink()
     if not getattr(args, "keep_prerequisites", False):
         remove_prerequisites(m, args.purge)
-    for d in (OLD_PLANS, DATA):
-        try:
-            d.rmdir()
-        except OSError:
-            pass
+    try:
+        DATA.rmdir()
+    except OSError:
+        pass
     if DATA.exists():
         say(f"kept your files in {DATA}")
     say("uninstalled")

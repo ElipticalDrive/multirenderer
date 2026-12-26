@@ -33,4 +33,4 @@ so only where nothing outside the component's own paths was touched.
 a score.
 
 **Cost.** Per added component: `in_per`, `out_per`, `rec_lines_per`, `rec_bytes_per`, `keys_per`,
-`tests_per`; with `--build`, `build_s`, `rss_mb`, `check_s`; with `--workers`, `w_*` and `usd_per`.
+`tests_per`; with `--build`, `build_s`, `rss_mb`, `check_s`.

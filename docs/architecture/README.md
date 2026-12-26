@@ -13,7 +13,7 @@ A statement lives in exactly one of them.
 
 | Layer | Says | Home |
 |---|---|---|
-| Principles | why | [Principles](principles.md); [Derived principles](derived-principles.md), the agent's reading of the owner |
+| Principles | why | [Principles](principles.md) |
 | Rules | what must hold | the numbered sections of the other files |
 | Contract | per kind of thing, who is bound by a section and what holds them to it | the tables `crates/*/tests/contract.rs`, printed by `scripts/contract.py KIND` |
 | Procedures and costs | how a thing is added, changed or removed, the check that ends it, and what it costs | a page each, [Procedures](procedures/README.md) their index; the costs are measured by `scripts/cost.py` |
@@ -43,7 +43,6 @@ holds a section and never states it. A cost that grows is a warning, never an er
 | File | Holds | Sections |
 |---|---|---|
 | [Principles](principles.md) | why: the vision, the values, and the philosophy every design is held against | A1–A16, P1–P9, V1–V13 |
-| [Derived principles](derived-principles.md) | the owner's general way of judging the work, as the agent reads it from the owner's words (a reading; the owner corrects it) | |
 | [Vocabulary](vocabulary.md) | what each term means, and the words retired | O2–O13, O15–O24 |
 | [The program and its structure](program.md) | the Rust program that builds and runs the structure, its host and workers, and how nodes are wired | G1–G5, R1–R12, X2 |
 | [The boundary](boundary.md) | input and output nodes, the view, and the one form colour leaves the renderer in | G6, G9–G10, G19, G34 |

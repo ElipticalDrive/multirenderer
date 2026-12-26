@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What one added part costs, and whether that cost grows with the parts already there.
 
-  scripts/cost.py [BASE [HEAD]] [--workers PREFIX...] [--build] [--no-record]
+  scripts/cost.py [BASE [HEAD]] [--build] [--no-record]
 
 Parts (directories of crates/mr-parts/{components,nodes,edges,apis,worlds} holding mod.rs) added
 from BASE to HEAD (BASE: the commit of the last row of records/cost.tsv, else the last tag, else
@@ -12,8 +12,7 @@ per cost: its total, per added component (a library cost: per part), that value 
 the last earlier row that has it, the factor against each, and GROWS. Also counted: other lines
 added outside the added parts, keys of the added components' records (the distinct first fields;
 they stand for the checked cases), lines changed in records of parts not added (expected 0, the
-files named otherwise), `#[test]` lines added by the diff, and with --workers the rows of
-.agent/sub/ledger.tsv whose name starts with a PREFIX (minutes, tokens, usd).
+files named otherwise) and `#[test]` lines added by the diff.
 --build (minutes; HEAD checked out and the tree clean): generated source (OUT_DIR), rebuild of
 mr_parts after a one-line edit in the newest added component (least of 3, undone after), rustc's
 peak memory, `check.py component NAME` of it in user CPU seconds, and that check's stages. A
@@ -39,19 +38,17 @@ KINDS = ("components", "nodes", "edges", "apis", "worlds")
 STATIC, NOISE = 1.10, 1.30  # a counted cost is said to grow past 10 %, a time or memory past 30 %
 COLUMNS = ("date commit parts added in_per out_per rec_lines_per rec_bytes_per tests_per lib_lines "
            "rec_lines gen_bytes build_s rss_mb check_s other_out_per other_lines_per keys_per "
-           "rec_other tests_added_per w_min_per w_in_per w_cached_per w_out_per usd_per quiet").split()
+           "rec_other tests_added_per quiet").split()
 # (column, what a row's value is divided by, limit) of each cost held against earlier rows.
 COSTS = [("in_per", None, STATIC), ("out_per", None, STATIC), ("other_out_per", None, STATIC),
          ("other_lines_per", None, STATIC), ("keys_per", None, STATIC),
          ("rec_bytes_per", None, STATIC), ("rec_lines_per", None, STATIC), ("rec_other", None, None),
          ("tests_per", None, STATIC), ("tests_added_per", None, STATIC),
-         ("w_min_per", None, NOISE), ("w_in_per", None, STATIC), ("w_cached_per", None, STATIC),
-         ("w_out_per", None, STATIC), ("usd_per", None, STATIC), ("lib_lines", "parts", STATIC),
+         ("lib_lines", "parts", STATIC),
          ("rec_lines", "parts", STATIC), ("gen_bytes", "parts", STATIC), ("build_s", None, NOISE),
          ("build_s", "parts", NOISE), ("rss_mb", None, NOISE), ("rss_mb", "parts", NOISE),
          ("check_s", None, NOISE)]
 TIMED = ("build_s", "rss_mb", "check_s")  # not compared where a row is marked not quiet
-LEDGER = ROOT / ".agent/sub/ledger.tsv"
 TIMES = ROOT / "target/check-times.tsv"
 def git(*a, check=True):
     return subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True, errors="replace", check=check).stdout
@@ -113,20 +110,6 @@ def measure(base, head):
         if pathlib.Path(path).stem not in dirs:
             changed[path] = int(plus) + int(minus)
     return now, added, rows, {"other": other, "tests_added": tests_added, "records": changed}
-
-
-def workers(prefixes):
-    """(rows summed, rows holding no tokens, {column: total}) of the ledger's rows whose name
-    starts with a prefix, or None without prefixes or the file."""
-    if not prefixes or not LEDGER.exists():
-        return None
-    head, *lines = LEDGER.read_text().splitlines()
-    rows = [dict(zip(head.split("\t"), l.split("\t"))) for l in lines]
-    rows = [r for r in rows if r["name"].startswith(tuple(prefixes))]
-    empty = sum(all(int(r[c]) == 0 for c in ("in", "cached", "out")) for r in rows)
-    sums = {f"w_{c}_per" if c != "usd" else "usd_per": sum(float(r[c]) for r in rows)
-            for c in ("min", "in", "cached", "out", "usd")}
-    return len(rows), empty, sums
 
 
 def _grep(rev, pat, path):
@@ -223,19 +206,16 @@ def held(row, earlier):
 
 
 def main(args):
-    build, record, prefixes, revs = False, True, [], []
-    taking = False
+    build, record, revs = False, True, []
     for a in args:
-        if a == "--workers":
-            taking = True
-        elif a == "--build":
-            build, taking = True, False
+        if a == "--build":
+            build = True
         elif a == "--no-record":
-            record, taking = False, False
+            record = False
         elif a.startswith("-"):
             sys.exit(__doc__)
         else:
-            (prefixes if taking else revs).append(a)
+            revs.append(a)
     if len(revs) > 2:
         sys.exit(__doc__)
     head = git("rev-parse", "--short=8", revs[1] if len(revs) > 1 else "HEAD").strip()
@@ -264,9 +244,6 @@ def main(args):
     totals["other_lines_per"] = diff["other"]
     totals["tests_added_per"] = diff["tests_added"]
     totals["rec_other"] = sum(diff["records"].values())
-    ledger = workers(prefixes)
-    if ledger:
-        totals.update(ledger[2])
     lib = lines_in(head, *[f"{PARTS}/{k}" for k in KINDS])
     rec = lines_in(head, "records", ":!records/cost.tsv")
     every = {m for k, m in (added or now) if k == "components"} or {m for k, m in now if k == "components"}
@@ -280,8 +257,7 @@ def main(args):
         if c == "rec_other":
             row[c] = str(t)
         elif n:
-            row[c] = f(t / n, 0 if c in ("rec_bytes_per", "w_in_per", "w_cached_per", "w_out_per") else
-                       2 if c == "usd_per" else 1)
+            row[c] = f(t / n, 0 if c == "rec_bytes_per" else 1)
     if others:
         totals["other_out_per"] = sum(p[2] for p in others)
         row["other_out_per"] = f(totals["other_out_per"] / len(others), 1)
@@ -290,10 +266,6 @@ def main(args):
           + ("" if build else " (no --build: build columns not measured)"))
     for path, lines in diff["records"].items():
         print(f"records of a part not added changed: {path} ({lines} lines)")
-    if ledger:
-        print(f"workers {' '.join(prefixes)}: {ledger[0]} ledger rows summed, {ledger[1]} of them hold 0 tokens")
-    else:
-        print("workers: - (no --workers, or no ledger)")
     recorded = next((i for i, r in enumerate(rows) if r["commit"] == head), len(rows))
     g = lambda v: "-" if v is None else f"{v:.0f}" if abs(v) >= 1000 else f"{v:.4g}"
     print("Record keys (keys_per) stand for the checked cases.")
