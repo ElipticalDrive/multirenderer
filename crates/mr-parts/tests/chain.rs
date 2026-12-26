@@ -1,14 +1,14 @@
 //! The program's chain of post effects. In its divided form ([`mr_testing::divided`]), run after a
 //! structure on its outputs: a tone curve run by
-//! the chain is the curve worked on the host, before and after its knob changes; each post effect
-//! fed by the spine runs by a chain after it, and each so is its reference run so; a type
+//! the chain is the curve worked on the host, before and after its knob changes; a type
 //! nothing given is of is refused by name; a history begins with the frame's own colours, and a
 //! restart drops the one an effect holds; and of
 //! two outputs of one type, each fed by its own view, the chain refines the one it names, given
 //! the view feeding it, and says which it could refine where it names none; and an effect gives
 //! its colours in the form the view feeding the output refined asks, the headroom among it.
 //!
-//! The effects as nodes behind the structure ([`appended`]): each as its divided form; a picture on
+//! The effects as nodes behind the structure ([`appended`]): each the spine feeds as its divided form
+//! (what an effect works out is held to its reference on its own inputs, references.rs); a picture on
 //! the GPU stays there; a part of the view only an effect reads is given; an effect is on a unit it
 //! has code for, or refused by name; the nodes keep their names as others come and go.
 //!
@@ -151,64 +151,18 @@ fn fed_effects(g: &BuiltStructure) -> Vec<(&'static str, Component)> {
         .filter(|(_, c)| refining(c) && fed(c) && !reference(c) && mr_core::check::has_reference(&lib, c)).collect()
 }
 
-/// `effect` at `knobs` run by a chain on `given`, the outputs of `g`, for two frames, with the
+/// `effect` run by a chain on `given`, the outputs of `g`, for two frames, with the
 /// view as the program holds it ([`view`]); and the rounding bound its chain's
 /// components state.
-fn chained(g: &BuiltStructure, given: &[Output], effect: &str, knobs: &[(&str, f64)]) -> Result<(Vec<Vec<u32>>, u64), String> {
+fn chained(g: &BuiltStructure, given: &[Output], effect: &str) -> Result<(Vec<Vec<u32>>, u64), String> {
     let lib = mr_parts::library();
-    let mut chain = Chain::new(mr_parts::library(), vec![Effect::new(effect, knobs)]);
+    let mut chain = Chain::new(mr_parts::library(), vec![Effect::new(effect, &[])]);
     let seen = view(g);
     let mut all: Vec<_> = given.iter().map(|o| (InputElement { ty: o.ty.clone(), parts: o.parts.clone() }, vec![])).collect();
     all.push((seen.1.clone(), vec![]));
     let bound = mr_testing::rounding_bound(&lib, &chain.built(&all, chain.refines(given)?)?);
     let frames = (0..2).map(|_| chain.frame(g, given, std::slice::from_ref(&seen)).map(|o| o.words.to_vec())).collect::<Result<_, _>>()?;
     Ok((frames, bound))
-}
-
-/// Every post effect refining what the spine gives (it giving besides an output of each type
-/// its nodes give, its hits among them) and reading nothing but that and the view runs by a
-/// chain on the spine's outputs, two frames, each as large as what it refines; and gives
-/// what each reference judging it gives run so at its policy's setting (shared knobs at their
-/// defaults on both, as the component checks have them), within the rounding bound its chain
-/// states; one lossy by design ([`mr_core::Loss::Design`]) is held to no bound by its checks,
-/// nor here. The effects differing are named together.
-#[test]
-fn each_post_effect_by_the_chain_is_its_reference() {
-    let lib = mr_parts::library();
-    let g = giving_more(&structure("spine"));
-    let Some(given) = outputs(&g) else { return };
-    let effects = fed_effects(&g);
-    assert!(!effects.is_empty(), "no post effect fed by the spine");
-    let mut ran = std::collections::HashMap::new();
-    for (name, _) in &effects {
-        let (frames, bound) = chained(&g, &given, name, &[]).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert!(frames.iter().all(|f| f.len() == given[0].words.len()), "{name}: not as large as the spine's");
-        ran.insert(*name, (frames, bound));
-    }
-    let bounded: Vec<_> = effects.iter().filter(|(_, c)| !matches!(c.loss, mr_core::Loss::Design)).collect();
-    assert!(!bounded.is_empty(), "no post effect held to a bound");
-    // The spine giving more than its colour, effects reading what besides are compared too.
-    let besides = |c: &Component| c.inputs.iter().filter(|i| i.ty != c.outputs[0].ty && i.category_name() != view(&g).1.ty).count();
-    assert!(bounded.iter().any(|(_, c)| besides(c) > 0), "no effect reading more than its colour and the view");
-    let mut differ = vec![];
-    for (name, c) in bounded {
-        let (mine, bound) = &ran[name];
-        let policies = mr_core::check::policies(&lib, c, None);
-        assert!(!policies.is_empty(), "{name}: no reference judges it");
-        for policy in policies {
-            let r = policy.reference;
-            let (theirs, _) = chained(&g, &given, r, &policy.setting).unwrap_or_else(|e| panic!("{r}: {e}"));
-            let mut compared = mr_core::check::Compared::new(name, &c.outputs[0].stored_form().unwrap());
-            for (a, b) in mine.iter().zip(&theirs) {
-                assert_eq!(a.len(), b.len(), "{name} against {r}");
-                compared.add(a, b);
-            }
-            if compared.beyond(*bound).next().is_some() {
-                differ.push(format!("{name} against {r}: {:?}, bound {bound}", compared.kinds));
-            }
-        }
-    }
-    assert!(differ.is_empty(), "{}", differ.join("\n"));
 }
 
 /// An effect needing a type nothing given is of is refused, naming the type: one reading a type
@@ -431,15 +385,18 @@ fn an_effect_behind_a_picture_on_the_gpu_leaves_it_there() {
 
 /// Every post effect refining what the spine gives, as a node behind it, gives in two frames what
 /// its divided form does, a program of its own run on the spine's outputs, within the rounding
-/// bound its chain states.
+/// bound its chain states; effects reading more than its colour and the view among them.
 #[test]
 fn each_post_effect_appended_is_its_divided_form() {
     let lib = mr_parts::library();
     let g = giving_more(&structure("spine"));
     let Some(given) = outputs(&g) else { return };
+    let (effects, viewed) = (fed_effects(&g), view(&g).1.ty);
+    let besides = |c: &Component| c.inputs.iter().any(|i| i.ty != c.outputs[0].ty && i.category_name() != viewed);
+    assert!(effects.iter().any(|(_, c)| besides(c)), "no effect reading more than its colour and the view");
     let mut differ = vec![];
-    for (name, c) in fed_effects(&g) {
-        let (divided, bound) = chained(&g, &given, name, &[]).unwrap_or_else(|e| panic!("{name}: {e}"));
+    for (name, c) in effects {
+        let (divided, bound) = chained(&g, &given, name).unwrap_or_else(|e| panic!("{name}: {e}"));
         let made = behind(&g, &lib, &[Effect::new(name, &[])]);
         let shown = &g.outputs[0].0;
         assert_eq!(made.outputs.last().unwrap(), &(bare(shown), g.outputs[0].1.clone()));
