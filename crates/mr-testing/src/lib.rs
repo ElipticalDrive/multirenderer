@@ -367,7 +367,7 @@ pub fn frame_stored(p: &mut impl Framed, s: [u32; 2]) -> Result<Vec<StoredOutput
 pub fn sized(g: &BuiltStructure, s: [u32; 2]) -> Vec<InputValue> {
     // An input of a type of members is fed as the members its readers read, as compiled.
     let mut all = mr_parts::sized(g, s).unwrap();
-    all.extend(feeder(&mr_parts::inputs_of(g)).values());
+    all.extend(feeder(&mr_parts::inputs_of(g)).values(&[]));
     all
 }
 

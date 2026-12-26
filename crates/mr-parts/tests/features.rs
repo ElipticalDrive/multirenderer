@@ -382,7 +382,7 @@ fn isolated_renderers_lit_and_unlit_give_what_they_give_here() {
     let given = |g: &BuiltStructure| {
         let inputs: Vec<(String, String)> = mr_parts::inputs_of(g);
         let mut v = mr_parts::sized(g, SIZE).unwrap();
-        v.extend(mr_testing::feeder(&inputs).values());
+        v.extend(mr_testing::feeder(&inputs).values(&[]));
         v
     };
     let replies: Vec<_> = renderers.iter().zip(&structures).map(|(r, g)| mr_core::Isolated::shoot_with(r, vec![], given(g), true)).collect();

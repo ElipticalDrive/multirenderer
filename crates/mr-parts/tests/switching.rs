@@ -18,7 +18,7 @@
 //! the system itself (`mr_core::of_system`) is switched by its knob in no set, every part of the
 //! program following, and stays as set over a switch and an observation.
 use mr_core::{
-    Access, Builds, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure, Io, Kind, Library,
+    Access, Builds, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure, Io, Isolated, Kind, Library,
     Merge, Options, Out, Parts, Port, Program, Read, Stored, TypePart, Value, Write, Why, Invalid,
 };
 use mr_core::structure::{Gate, Node, Output, Structure, Timing};
@@ -185,6 +185,61 @@ fn a_feature_switched_on_before_it_is_compiled_shows_no_frame_without_its_member
         // None of its threads is left to be held with the next one's.
         switched.program.finish_preparing().unwrap();
     }
+}
+
+/// The same of values made for a program held elsewhere, as a window makes them for its renderer:
+/// ready once a frame's values were made, before the renderer has them, the program switched to runs
+/// the frame after, and what that is to be given anew is named by the frame before it. And of a
+/// shot of a program held here, as its reading back is measured.
+#[test]
+fn a_frame_is_run_by_the_program_its_values_were_made_for_whoever_makes_them() {
+    let mut lib = mr_parts::library();
+    let hold = held_back(&mut lib, &mr_testing::node_mut(&mut spine(1.0, false), "shade").component);
+    let (mut lit, mut unlit) = (fed(&spine(1.0, false), &lib), fed(&spine(0.0, false), &lib));
+    let (lit_frames, unlit_frames) = (frames(&mut lit, 6), frames(&mut unlit, 6));
+    // Of frame `k` and those after it: whether it is the lit one, whether the unlit one.
+    let of = |got: &[Vec<u32>], k: usize| -> Vec<(bool, bool)> { got.iter().zip(k..).map(|(g, k)| (*g == lit_frames[k], *g == unlit_frames[k])).collect() };
+    let (shown_lit, shown_unlit) = ((true, false), (false, true));
+    let g = spine(0.0, true);
+
+    hold(true);
+    let (made, with) = (g.clone(), lib.clone());
+    let r = mr_core::Renderer::start("held elsewhere", move || Program::compile_with(&made, &with, options()));
+    let mut feeder = mr_testing::feeder(&mr_parts::inputs_switched(&g));
+    let mut values = |restarted: &[String]| -> Vec<mr_core::InputValue> {
+        mr_parts::sized(&g, SIZE).unwrap().into_iter().chain(feeder.values(restarted)).collect()
+    };
+    let mut restarted = vec![];
+    let mut got = vec![];
+    for k in 0..6 {
+        if k == 2 {
+            let shot = r.shoot(vec![("view".into(), "lighting".into(), 1.0)], false).wait().unwrap();
+            assert_eq!(shot.refused, Vec::<String>::new());
+            restarted.extend(shot.restarted);
+        }
+        let given = values(&restarted);
+        if k == 2 {
+            hold(false);
+        }
+        let shot = r.shoot_with(vec![], given, true).wait().unwrap();
+        assert_eq!((shot.refused, shot.switched), (vec![], k == 3), "frame {k}");
+        restarted = shot.restarted;
+        got.push(shot.outputs.unwrap().remove(0).words.to_vec());
+    }
+    assert_eq!(of(&got, 0), [shown_unlit, shown_unlit, shown_unlit, shown_lit, shown_lit, shown_lit], "elsewhere: (lit, unlit) per frame");
+    r.ask(|p| p.finish_preparing()).wait().unwrap().unwrap();
+
+    hold(true);
+    let mut here = fed(&g, &lib);
+    let shot = |here: &mut mr_parts::feed::Fed| here.shot(vec![]).outputs.unwrap().remove(0).words.to_vec();
+    let mut got = vec![shot(&mut here), shot(&mut here)];
+    here.program.set_knob("view", "lighting", 1.0).unwrap();
+    got.push(shot(&mut here));
+    hold(false);
+    got.extend((3..6).map(|_| shot(&mut here)));
+    // Looked at last as the frame before ended: made after the one under way.
+    assert_eq!(of(&got, 0), [shown_unlit, shown_unlit, shown_unlit, shown_unlit, shown_lit, shown_lit], "a shot: (lit, unlit) per frame");
+    here.program.finish_preparing().unwrap();
 }
 
 #[test]

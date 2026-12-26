@@ -114,6 +114,7 @@ mod run;
 mod settings;
 mod share;
 mod shown;
+mod sizeless;
 mod swap_checks;
 mod switch;
 mod system;
@@ -245,11 +246,14 @@ struct CallerSet {
     restarted: Vec<String>,
     /// Those named so, not given since: what is set there next is all they hold.
     whole: HashSet<String>,
-    /// The next run was fed: nothing takes over before it ([`Program::about_to_be_fed`]).
+    /// The next run is being fed: nothing takes over before it ([`Program::before_fed`]).
     fed: bool,
     /// While it is compiled anew as a far machine: the input nodes given values made otherwise
     /// from then on ([`Program::told_anew`]).
     otherwise: Vec<String>,
+    /// The input nodes said to have been given no size, each with what was said
+    /// ([`Program::sizeless`]).
+    sizeless: Vec<(String, String)>,
     /// A feature was switched, not yet asked ([`Program::switched`]).
     switched: bool,
     /// The outputs a run gives, by name: all when none are named ([`Program::want_outputs`]).

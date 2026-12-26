@@ -76,7 +76,7 @@ fn label(f: &mut Fed) -> Label {
 
 /// The next value of the changes `feeder` gives.
 fn value(feeder: &mut Feeder) -> Vec<u32> {
-    feeder.values().remove(0).2
+    feeder.values(&[]).remove(0).2
 }
 
 #[test]
@@ -100,8 +100,7 @@ fn a_world_joined_after_a_swap_keeps_its_label_where_it_is_its_first_value() {
         (0..2).for_each(|_| _ = value(&mut beside));
         f.program.start_over("folds").unwrap();
         let after = label(&mut f);
-        beside.restart_inputs(&["world".into()]);
-        let same = value(&mut beside) == first;
+        let same = beside.values(&["world".into()]).remove(0).2 == first;
         assert_eq!(after == labels[0], same, "{world}: edited {edited}");
         assert_eq!(same, !edited, "{world}");
         assert!(!edited || !labels.contains(&after) && after != label(&mut again), "{world}: told apart from what came one by one");

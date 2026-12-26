@@ -145,30 +145,39 @@ impl Program {
             // Left, where a machine is lost, by the program holding the run.
             return self.run_as(&mut of);
         }
-        let mut found = None;
-        let fed = std::mem::take(&mut self.caller.fed);
+        self.before_fed();
+        // One it cannot run without: found before the run where it is known, else by it.
+        let mut found = self.far_runs().find_map(crate::far::Running::lost);
         loop {
-            self.follow_lost(found.take(), false);
-            if !fed {
-                self.follow_waiting();
+            if found.is_some() {
+                self.follow_lost(found.take(), false);
             }
             let out = self.run_as(&mut of);
             found = self.leave_lost();
             if found.is_none() {
+                self.caller.fed = false;
+                if out.is_ok() {
+                    self.say_sizeless();
+                }
                 return out;
             }
         }
     }
 
-    /// Values for the next run are about to be set: a program ready to take over from this one (a
-    /// switch waited for it, a structure handed, other outputs asked for) does so now, and none
-    /// does from here to that run, which so runs what was fed: with the input nodes named now
-    /// ([`Program::inputs`]), each holding what it said, the state begun again filled by what
-    /// [`Program::restarted`] names now. Without it, one ready by the run takes over as it begins,
-    /// what only it reads given no value yet.
-    pub fn about_to_be_fed(&mut self) {
+    /// The next run is about to be fed: whatever program waits to take over from this one and is
+    /// ready (without a far machine lost, of a structure handed, of other outputs asked for, of a
+    /// switch) does so now, once a run, and none does from here to that run, which so runs what it
+    /// is fed. The one place this is looked at, passed by whatever a run's inputs pass: what is to
+    /// be given anew is asked ([`Program::restarted`]), a value is set ([`Program::set_input`]), or
+    /// the run begins, fed nothing. A far machine lost that the run itself asks is run without at
+    /// once all the same ([`super::diverted`]), as is what the caller itself changes meanwhile
+    /// (a knob, an edge observed).
+    pub(super) fn before_fed(&mut self) {
+        if matches!(self.source, Source::Part) || std::mem::replace(&mut self.caller.fed, true) {
+            return;
+        }
+        self.follow_lost(None, false);
         self.follow_waiting();
-        self.caller.fed = true;
     }
 
     /// Whatever program is ready to take over from this one does: of the structure handed, then one

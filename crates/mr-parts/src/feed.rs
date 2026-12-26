@@ -12,7 +12,7 @@
 use std::collections::BTreeSet;
 use std::ops::{Deref, DerefMut};
 
-use mr_core::{BuiltStructure, ChangesJoin, Failure, InputElement, InputValue, Library, Program, compile::{Output, StoredOutput}};
+use mr_core::{BuiltStructure, ChangesJoin, Failure, InputElement, InputValue, Library, Program, compile::{Output, StoredOutput}, renderer::{Shot, shoot}};
 
 use crate::World;
 
@@ -478,13 +478,16 @@ impl Feeder {
     /// The readers' state of each fed input of `inputs` started over ([`Program::restarted`]):
     /// where its values are changes, its next value is all that is held then, the first value and
     /// every change since as one. Any other value is whole: its feed goes on.
-    pub fn restart_inputs(&mut self, inputs: &[String]) {
+    fn restart_inputs(&mut self, inputs: &[String]) {
         self.fed.iter_mut().filter(|f| inputs.contains(&f.input)).for_each(|f| f.anew = true);
     }
 
-    /// Each fed input's next value, in its stored form; that of one the program holds no more is
-    /// made and given to nobody.
-    pub fn values(&mut self) -> Vec<InputValue> {
+    /// Each fed input's next value, in its stored form, for the next run of a program held
+    /// elsewhere; that of one the program holds no more is made and given to nobody. `restarted`:
+    /// the inputs whose readers' state started over, as the shot before named them
+    /// ([`mr_core::renderer::Shot::restarted`]), each given what is held now.
+    pub fn values(&mut self, restarted: &[String]) -> Vec<InputValue> {
+        self.restart_inputs(restarted);
         let next = |f: &mut Fed1| {
             let value = f.next();
             (!f.gone).then(|| (f.input.clone(), f.element.clone(), value))
@@ -504,7 +507,7 @@ impl Feeder {
     /// The fed inputs as the program holds them now (`inputs`: name, type): where observing
     /// changed the members an input of a type of members stands as, a member gone is given no
     /// more, its feed going on; back, it is given what is held now, as one whose readers' state
-    /// started over ([`Feeder::restart_inputs`]), never its first value again. One come that was
+    /// started over ([`Feeder::values`]), never its first value again. One come that was
     /// never held is fed by the world chosen for its input as if held from the start: its feed is
     /// brought to where the world's others are, value by value, and what is held then is given.
     /// The others go on.
@@ -537,14 +540,19 @@ impl Feeder {
         }
     }
 
-    /// Sets each fed input of `program` to its next value (from the next frame), those whose
-    /// readers' state started over ([`Program::restarted`]) given what is held now. What waits to
-    /// take over from it does so first, else after that frame ([`Program::about_to_be_fed`]).
-    pub fn feed(&mut self, program: &mut Program) -> Result<(), String> {
-        program.about_to_be_fed();
+    /// [`Feeder::values`] for the next run of `program`: of the inputs it holds, those whose
+    /// readers' state started over given what is held now. What waits to take over from it does so
+    /// first, else after that run ([`Program::restarted`]).
+    fn values_for(&mut self, program: &mut Program) -> Vec<InputValue> {
+        let restarted = program.restarted();
         self.follow(&program.inputs());
-        self.restart_inputs(&program.restarted());
-        for (name, element, words) in self.values() {
+        self.values(&restarted)
+    }
+
+    /// Sets each fed input of `program` to its next value, for the next run
+    /// ([`Feeder::values_for`]).
+    pub fn feed(&mut self, program: &mut Program) -> Result<(), String> {
+        for (name, element, words) in self.values_for(program) {
             program.set_input(&name, &element, words)?;
         }
         Ok(())
@@ -594,6 +602,17 @@ impl Fed {
     pub fn frame_stored(&mut self) -> Result<Vec<StoredOutput>, Failure> {
         self.fed()?;
         self.program.next_stored()
+    }
+
+    /// The next frame as a shot of a renderer takes it, its cost with it
+    /// ([`mr_core::renderer::shoot`]): of `driven` (the frame's number among it, where an input
+    /// holds it) and the worlds.
+    pub fn shot(&mut self, driven: Vec<InputValue>) -> Shot {
+        let mut inputs = driven;
+        inputs.extend(self.feeder.values_for(&mut self.program));
+        let shot = shoot(&mut self.program, vec![], inputs, true);
+        self.feeder.restart_inputs(&shot.restarted);
+        shot
     }
 
     /// The next frame's inputs fed: the worlds, then its number.
@@ -715,13 +734,12 @@ mod tests {
         let (first, moved) = ((SIDE * SIDE * SIDE * 4) as usize, (2 * SIDE * SIDE * 4) as usize);
         for step in 0..3000 {
             if step % 7 == 3 {
-                feeder.restart_inputs(&all());
-                let (now, mut anew) = (feeder.values(), Reader::default());
+                let (now, mut anew) = (feeder.values(&all()), Reader::default());
                 kept.hear(&now);
                 anew.hear(&now);
                 assert_eq!(anew.0, filled(0, step), "made anew at step {step}");
             } else {
-                kept.hear(&feeder.values());
+                kept.hear(&feeder.values(&[]));
             }
             assert_eq!(kept.0, filled(0, step), "kept, step {step}");
             // What differs from the first value: the first box gone and the box now.
@@ -738,16 +756,16 @@ mod tests {
     fn a_member_gone_and_back_is_given_what_is_held_now() {
         let (mut feeder, mut kept) = (feeder(), Reader::default());
         let held = [(all().remove(0), changing().1.category_name())];
-        (0..3).for_each(|_| kept.hear(&feeder.values()));
+        (0..3).for_each(|_| kept.hear(&feeder.values(&[])));
         feeder.follow(&[]);
         assert!(!feeder.feeds("world"));
-        (0..4).for_each(|_| assert!(feeder.values().is_empty(), "gone, it is given nothing"));
+        (0..4).for_each(|_| assert!(feeder.values(&[]).is_empty(), "gone, it is given nothing"));
         feeder.follow(&held);
-        let (now, mut anew) = (feeder.values(), Reader::default());
+        let (now, mut anew) = (feeder.values(&[]), Reader::default());
         anew.hear(&now);
         kept.hear(&now);
         assert_eq!((&anew.0, &kept.0), (&filled(0, 7), &filled(0, 7)));
-        kept.hear(&feeder.values());
+        kept.hear(&feeder.values(&[]));
         assert_eq!(kept.0, filled(0, 8));
     }
 
@@ -766,8 +784,8 @@ mod tests {
             let split = |values: Vec<InputValue>| values.into_iter().partition::<Vec<_>, _>(|v| v.0 == moved.0);
             let run = |always: &mut Feeder, late: &mut Feeder, kept: &mut Reader, n: usize| {
                 (0..n).for_each(|_| {
-                    kept.hear(&split(always.values()).0);
-                    assert_eq!(late.values().len(), 1);
+                    kept.hear(&split(always.values(&[])).0);
+                    assert_eq!(late.values(&[]).len(), 1);
                 });
             };
             if start > 0 {
@@ -776,7 +794,7 @@ mod tests {
             }
             run(&mut always, &mut late, &mut kept, steps);
             late.follow(&both);
-            let ((changes, held), (now, given)) = (split(always.values()), split(late.values()));
+            let ((changes, held), (now, given)) = (split(always.values(&[])), split(late.values(&[])));
             kept.hear(&changes);
             assert_eq!(kept.0, filled(start, steps as i32));
             assert!(given == held, "the count, {} held first, {steps} steps from {start}", first.0);
@@ -785,7 +803,7 @@ mod tests {
                 anew.hear(&now);
                 assert!(anew.0 == kept.0, "the cells, {steps} steps from {start}");
             }
-            let sorted = |f: &mut Feeder| f.values().into_iter().map(|v| (v.0, v.2)).collect::<BTreeMap<_, _>>();
+            let sorted = |f: &mut Feeder| f.values(&[]).into_iter().map(|v| (v.0, v.2)).collect::<BTreeMap<_, _>>();
             assert_eq!(sorted(&mut late), sorted(&mut always), "the feeds go on");
         }
     }
@@ -795,15 +813,15 @@ mod tests {
         // Where the newest value comes as the changes before it are settled, too.
         for steps in 1..40 {
             let (mut feeder, mut kept) = (feeder(), Reader::default());
-            (0..steps).for_each(|_| kept.hear(&feeder.values()));
-            feeder.values();
+            (0..steps).for_each(|_| kept.hear(&feeder.values(&[])));
+            feeder.values(&[]);
             let now = feeder.refed(&all());
             assert!(feeder.refed(&all()) == now, "asked again, no feed goes on");
             let mut anew = Reader::default();
             anew.hear(&now);
             kept.hear(&now);
             assert_eq!((&anew.0, &kept.0), (&filled(0, steps), &filled(0, steps)), "{steps} steps");
-            kept.hear(&feeder.values());
+            kept.hear(&feeder.values(&[]));
             assert_eq!(kept.0, filled(0, steps + 1), "the feed goes on after {steps} steps");
         }
     }
@@ -815,12 +833,12 @@ mod tests {
         for (said, read) in [(49.6, 50), (50.4, 50), (1000.0, 1000)] {
             let (mut feeder, mut kept) = (feeder(), Reader::default());
             feeder.set("world", "start", said).unwrap();
-            kept.hear(&feeder.values());
+            kept.hear(&feeder.values(&[]));
             assert_eq!(kept.0, filled(read, 0), "{said}");
             feeder.set("world", "start", 7.0).unwrap();
-            kept.hear(&feeder.values());
+            kept.hear(&feeder.values(&[]));
             feeder.set("world", "start", said).unwrap();
-            kept.hear(&feeder.values());
+            kept.hear(&feeder.values(&[]));
             assert_eq!(kept.0, filled(read, 0), "{said}, live");
         }
     }
@@ -828,14 +846,14 @@ mod tests {
     #[test]
     fn a_world_set_anew_takes_away_the_one_before() {
         let (mut feeder, mut kept) = (feeder(), Reader::default());
-        (0..5).for_each(|_| kept.hear(&feeder.values()));
+        (0..5).for_each(|_| kept.hear(&feeder.values(&[])));
         // Set twice before a value is given, that value replaced as it is given.
         feeder.set("world", "start", 50.0).unwrap();
         feeder.set("world", "start", 100.0).unwrap();
-        feeder.values();
+        feeder.values(&[]);
         kept.hear(&feeder.refed(&all()));
         assert_eq!(kept.0, filled(100, 0));
-        kept.hear(&feeder.values());
+        kept.hear(&feeder.values(&[]));
         assert_eq!(kept.0, filled(100, 1));
     }
 

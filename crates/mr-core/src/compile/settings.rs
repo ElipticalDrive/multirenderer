@@ -66,7 +66,7 @@ impl Program {
         let switched = match self.switch_knob(node, knob, value) {
             Some(switched) => switched.map(|()| true)?,
             None if self.giver(node).is_ok_and(|g| !crate::input::passed_over(&g.port, knob)) => {
-                self.set_input_field(node, knob, value).map(|()| true)?
+                self.keep_input_field(node, knob, value).map(|()| true)?
             }
             None => self.change_knob(node, knob, value).map(|()| false)?,
         };
@@ -163,7 +163,16 @@ impl Program {
     /// when the words are not whole elements, or when the program has failed. An input node
     /// only another combination of the switchable set has keeps the value for when a switch
     /// brings it ([`super::switch`]).
+    ///
+    /// The first value set for a run is set at the program that is to run it: one waiting to take
+    /// over does so before, or after that run ([`Program::restarted`]).
     pub fn set_input(&mut self, name: &str, element: &InputElement, words: Vec<u32>) -> Result<(), String> {
+        self.before_fed();
+        self.keep_input(name, element, words)
+    }
+
+    /// [`Program::set_input`] at this program, whatever waits.
+    fn keep_input(&mut self, name: &str, element: &InputElement, words: Vec<u32>) -> Result<(), String> {
         let words: Arc<[u32]> = words.into();
         let whole = self.caller.whole.contains(name);
         let away = self.switched_away(name);
@@ -247,6 +256,12 @@ impl Program {
     /// rest as it was ([`crate::Field`]); refused as [`Program::set_input`] is, or when the
     /// type has no such field.
     pub fn set_input_field(&mut self, name: &str, field: &str, value: f64) -> Result<(), String> {
+        self.before_fed();
+        self.keep_input_field(name, field, value)
+    }
+
+    /// [`Program::set_input_field`] at this program, whatever waits.
+    fn keep_input_field(&mut self, name: &str, field: &str, value: f64) -> Result<(), String> {
         let (entered, label) = self.entering_field(name, field, value);
         if !self.switched_away(name) {
             self.give_input_field(name, field, value, label)?;
@@ -259,9 +274,9 @@ impl Program {
     /// Sets an input node as `set` says: its whole value, then its fields, as given before.
     pub(crate) fn set_input_again(&mut self, set: &InputSet) -> Result<(), String> {
         if let Some((element, words)) = &set.words {
-            self.set_input(&set.name, element, words.one().to_vec())?;
+            self.keep_input(&set.name, element, words.one().to_vec())?;
         }
-        set.fields.iter().try_for_each(|(f, v)| self.set_input_field(&set.name, f, *v))
+        set.fields.iter().try_for_each(|(f, v)| self.keep_input_field(&set.name, f, *v))
     }
 
     /// What the caller set at its input nodes since compilation, each once, in the order of
@@ -306,7 +321,14 @@ impl Program {
     /// over, as at the first run, so the program around gives each what is held now: of a world's
     /// changes, the whole world with every change since joined into it, which replaces what waits
     /// there; what waited on the edges from there to that state alone is dropped. Asking takes them.
+    ///
+    /// They are what the next run is to be given anew: a program ready to take over from this one (a
+    /// switch waited for it, a structure handed, other outputs asked for) does so as this is asked,
+    /// or the first value set, and none does from there to that run. So what is made for the
+    /// program as it is then ([`Program::inputs`]) is run by it, wherever it is made and however
+    /// late it comes ([`crate::renderer::Shot::restarted`]).
     pub fn restarted(&mut self) -> Vec<String> {
+        self.before_fed();
         // Those filling state a far machine started over, by the values entering it.
         for n in 0..self.plan.nodes.len() {
             let Some(run) = self.far_run(n) else { continue };

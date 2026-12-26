@@ -73,7 +73,7 @@ pub(crate) fn has(structure: &BuiltStructure, name: &str) -> bool {
 
 impl Program {
     /// Takes `structure` over (module doc): at once where builds are waited for, else before the
-    /// first run after it is compiled, as that is fed ([`Program::about_to_be_fed`]).
+    /// first run fed after it is compiled ([`Program::before_fed`]).
     /// [`Program::took_structure`] tells when it did, or why not.
     pub fn take_structure(&mut self, structure: &BuiltStructure) {
         self.take_structure_in(structure, &self.lib.clone());

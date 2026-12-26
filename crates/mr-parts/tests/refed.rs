@@ -49,11 +49,12 @@ fn a_renderer_started_anew_is_given_the_world_held_now() {
     };
     let mut r = start("restarted");
     let driven = mr_parts::sized(&g, SCREEN).unwrap();
-    let shoot = |r: &Renderer, feeder: &mut mr_parts::Feeder| {
-        let values = driven.iter().cloned().chain(feeder.values()).collect();
+    let given = |r: &Renderer, feeder: &mut mr_parts::Feeder, restarted: &[String]| {
+        let values = driven.iter().cloned().chain(feeder.values(restarted)).collect();
         let shot = r.shoot_with(vec![], values, true).wait().unwrap();
         mr_parts::images(&shot.outputs.unwrap(), Some(SCREEN)).into_iter().find(|(n, _)| n == "image").unwrap().1
     };
+    let shoot = |r: &Renderer, feeder: &mut mr_parts::Feeder| given(r, feeder, &[]);
     let first = shoot(&r, &mut feeder);
     let edited = (0..3).map(|_| shoot(&r, &mut feeder)).last().unwrap();
     assert_ne!(edited.matching(&first), 1.0, "the edits change the image");
@@ -74,8 +75,7 @@ fn a_renderer_started_anew_is_given_the_world_held_now() {
     let by_knob = p.restarted();
     assert!(by_knob.iter().any(|i| mr_parts::feed::is(i, mr_testing::world(&g))), "{by_knob:?}");
     assert!(by_knob.iter().all(|i| named.contains(i)), "{by_knob:?} not all in {named:?}");
-    feeder.restart_inputs(&restarted.restarted);
-    let shown = shoot(&r, &mut feeder);
+    let shown = given(&r, &mut feeder, &restarted.restarted);
     let (kept, mut beside) = (start("kept"), mr_testing::feeder(&inputs));
     beside.set(mr_testing::world(&g), "edits", 20.0).unwrap();
     let now = (0..5).map(|_| shoot(&kept, &mut beside)).last().unwrap();
@@ -207,7 +207,7 @@ fn a_storage_remade_is_given_what_the_programs_own_supplier_holds() {
     let changes = |i: &&(String, String)| mr_core::input::stored_type(&lib, &i.1).unwrap().changes.is_some();
     let inputs = p.inputs();
     let input = inputs.iter().find(changes).expect("the world's changes");
-    let first = feeder.values().into_iter().find(|v| v.0 == input.0).unwrap().2;
+    let first = feeder.values(&[]).into_iter().find(|v| v.0 == input.0).unwrap().2;
     let at = Arc::new(AtomicI32::new(0));
     let window = || Window { whole: first.as_chunks::<4>().0.to_vec(), at: at.clone(), held: BTreeMap::new() };
     let begun = feeder.supplying(input, Box::new(window())).unwrap_err();

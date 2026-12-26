@@ -751,7 +751,7 @@ fn program(machine: Option<&str>, source: &str, reader: &str) -> mr_core::struct
 /// plus 1000, then summed here, then a counter here and the numbers that gave the run before.
 /// `slow`: a counter here, then that there read at its own pace; `both`: that counter there too.
 /// `mixed`: a counter here and one there, joined, read at its own pace. `input`: the words of an
-/// input given there, read at its own pace. `rays`: a camera's rays made on a device here, passed
+/// input given there, read at its own pace. `fed`: the numbers of an input summed there. `rays`: a camera's rays made on a device here, passed
 /// on there.
 fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
     let s = Structure::default();
@@ -815,6 +815,11 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
             let seen = s.node("seen").named("seen").within(there);
             seen.read("camera", s.input("camera data").named("cam").field("x", 2.0));
             paced(seen.out("more"))
+        }
+        "fed" => {
+            let summed = s.node("summed").named("summed").within(there);
+            summed.read("numbers", s.input(&numbers("in").category_name()).named("given"));
+            summed.out("more")
         }
         "rays" => {
             let device = s.unit(&["gpu"]).named("device");
@@ -2116,6 +2121,42 @@ fn an_input_set_before_a_machine_was_lost_is_held_by_what_stands_in() {
     drop(side);
     assert_eq!(settled(&mut two), set);
     assert_eq!(two.diverted().len(), 1);
+}
+
+/// A machine lost once a run was fed, its own nodes on it: that run gives its values, made of what it
+/// was fed, whichever way its feed came, and of nothing given in runs before it; the inputs filling
+/// what began again are named after it, once, for the next run. Lost before a run is fed, they are
+/// named as it is, and the machine is run without from the start of the feed.
+#[test]
+fn a_machine_lost_once_a_run_was_fed_gives_that_run_of_all_it_was_fed() {
+    let element = mr_core::InputElement::of(&numbers("in").category_name(), &[]);
+    for asked in [false, true] {
+        let side = rested("fed", "far-fed");
+        let mut p = waited(&resting("fed", Some("far-fed"))).unwrap();
+        let feed = |p: &mut Program, n: u32| p.set_input("given", &element, vec![n, 2 * n]).unwrap();
+        for (n, sum) in [(1, 1), (2, 3)] {
+            feed(&mut p, n);
+            assert_eq!(shown(&mut p), [sum, 2 * sum]);
+        }
+        if asked {
+            assert_eq!(p.restarted(), Vec::<String>::new());
+        }
+        feed(&mut p, 5);
+        drop(side);
+        assert_eq!((shown(&mut p), p.diverted().len()), (vec![5, 10], 1), "asked {asked}");
+        assert_eq!(p.restarted(), ["given"], "asked {asked}");
+        feed(&mut p, 7);
+        assert_eq!(shown(&mut p), [12, 24], "asked {asked}");
+        assert_eq!(p.restarted(), Vec::<String>::new());
+    }
+    let side = rested("fed", "far-fed");
+    let mut p = waited(&resting("fed", Some("far-fed"))).unwrap();
+    p.set_input("given", &element, vec![1]).unwrap();
+    assert_eq!(shown(&mut p), [1]);
+    drop(side);
+    assert_eq!((p.restarted(), p.diverted().len()), (vec!["given".to_string()], 1));
+    p.set_input("given", &element, vec![4]).unwrap();
+    assert_eq!(shown(&mut p), [4]);
 }
 
 /// Nodes on a device here, run before the machine lost in the same run is asked: the run made

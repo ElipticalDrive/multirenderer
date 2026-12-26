@@ -12,7 +12,7 @@
 //!
 //! Lost while the program runs (found by the run asking it, by a producer's, or before a run by
 //! looking), what runs without it is compiled beside the program and takes over between two runs,
-//! as a structure handed does ([`super::handed`]): waited for where this part itself runs nodes of
+//! before the next is fed, as a structure handed does ([`super::handed`]): waited for where this part itself runs nodes of
 //! the machine, or builds are ([`Options::builds`](super::Options)), else in the background, the
 //! runs going on meanwhile with nothing arriving from what is lost. What it was asked for is given
 //! by a run made after that: the caller sees no failure. All of the machine's nodes go together.
@@ -22,6 +22,13 @@
 //! ([`Program::restarted`]), and what was on its way over an asynchronous edge from it is dropped.
 //! Every other node keeps its object, its state and its values, those in a part with it too: that
 //! part goes on with the nodes standing in ([`crate::asynchronous`]'s `stand_in`).
+//!
+//! A run asking the machine itself cannot wait for the next to be fed: the loss found once the run
+//! was fed, or in it, what runs without the machine takes over there. That run gives its values, made
+//! of all it was fed, none of it lost; of what was given in runs before it, what begins again in it
+//! holds nothing yet. The input nodes are named after it, and with what is held given to the next
+//! run, that is whole again. A machine only a part read at its own pace asks is run without from the
+//! next run fed on.
 //!
 //! A run the loss is found in is left ([`Program::leave_lost`]): what arrived for it is taken again,
 //! and each value it did not get to is what it was before. A node that ran in it already, before it

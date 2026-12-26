@@ -112,6 +112,7 @@ fn an_input_of_each_stored_type_reaches_its_reader_and_holds() {
         assert_eq!(p.outputs(), vec![("o".to_string(), name.clone())], "{name}");
         let empty = input::empty(port);
         assert_eq!(*output(&mut p), empty, "{name}: unset, the empty value");
+        assert_eq!(p.sizeless(), Vec::<String>::new(), "{name}: an empty value that is no grid is an answer");
         let stored = port.stored.unwrap();
         // What a type stating a form gives out: the canonical words put in the form by the
         // system's own function for it in the API it runs in, the knobs at their values where the
@@ -263,14 +264,14 @@ fn an_input_set_in_a_worker_equals_one_set_on_a_thread() {
     // The worlds fed to each, alike.
     let (mut fed_thread, mut fed_process) = (mr_testing::feeder(&inputs), mr_testing::feeder(&inputs));
     let mut size = mr_parts::sized(&g, SCREEN).unwrap();
-    size.extend(fed_thread.values());
+    size.extend(fed_thread.values(&[]));
     let unmoved = thread.shoot_with(vec![], size.clone(), true).wait().unwrap().outputs.unwrap();
-    fed_process.values();
+    fed_process.values(&[]);
     let _ = process.shoot_with(vec![], size, true).wait().unwrap();
     for k in 0..3 {
         let mut inputs = if k == 0 { vec![(name.clone(), element.clone(), words.clone())] } else { vec![] };
-        inputs.extend(fed_thread.values());
-        assert_eq!(inputs.last(), fed_process.values().last());
+        inputs.extend(fed_thread.values(&[]));
+        assert_eq!(inputs.last(), fed_process.values(&[]).last());
         let a = thread.shoot_with(vec![], inputs.clone(), true).wait().unwrap();
         let b = process.shoot_with(vec![], inputs, true).wait().unwrap();
         assert!(a.refused.is_empty() && b.refused.is_empty(), "{:?} {:?}", a.refused, b.refused);
@@ -473,6 +474,51 @@ fn an_output_goes_to_every_sink_named() {
     assert!(!ran.status.success() && said.contains("`image`"), "{said}");
 }
 
+/// An input whose empty value states a grid of nothing, never given a size, gives an empty picture
+/// as before, and that is said once, naming the input and the fields setting the size, whatever
+/// else of it was given; a size given, though of nothing, by the caller or in the structure, says
+/// nothing.
+#[test]
+fn an_output_empty_for_an_input_never_given_a_size_says_so_once() {
+    let lib = mr_parts::library();
+    let mut g = structure("spine");
+    let (name, d) = mr_parts::dimensioned(&mr_parts::inputs_of(&g)).remove(0);
+    let [w, h] = d.fields;
+    let at = g.inputs.iter().position(|i| i.name == name).unwrap();
+    g.inputs[at].fields.retain(|f| !d.fields.contains(&f.0.as_str()));
+    let element = InputElement::of(&g.inputs[at].ty, &[]);
+    let fed = |g: &BuiltStructure| mr_testing::fed(Program::compile(g, &lib).unwrap());
+    let frame = |p: &mut mr_parts::feed::Fed| {
+        let o = p.frame().unwrap().remove(0);
+        (o.extent, o.words.len())
+    };
+    let mut p = fed(&g);
+    p.set_input_field(&name, "x", 1.0).unwrap();
+    assert_eq!(p.sizeless(), Vec::<String>::new(), "before a frame");
+    for _ in 0..3 {
+        assert_eq!(frame(&mut p), (Some([0, 0]), 0));
+        let said = p.sizeless();
+        assert_eq!(said.len(), 1, "{said:?}");
+        for named in [format!("input node `{name}`"), format!("`{w}` and `{h}` of `{name}`")] {
+            assert!(said[0].contains(&named), "{said:?}");
+        }
+    }
+    mr_parts::set_size(&mut p, SCREEN).unwrap();
+    assert_eq!(frame(&mut p).0, Some(SCREEN));
+    // Given a size of nothing: by a field, whole, or in the structure.
+    let mut by_field = fed(&g);
+    by_field.set_input_field(&name, w, 0.0).unwrap();
+    let mut whole = fed(&g);
+    let words = input::empty(&input::stored_type(&lib, &g.inputs[at].ty).unwrap());
+    whole.set_input(&name, &element, words).unwrap();
+    let mut stated = g.clone();
+    stated.inputs[at].fields.push((h.into(), 0.0));
+    for (how, mut p) in [("a field", by_field), ("whole", whole), ("the structure", fed(&stated))] {
+        assert_eq!(frame(&mut p), (Some([0, 0]), 0), "{how}");
+        assert_eq!(p.sizeless(), Vec::<String>::new(), "{how}");
+    }
+}
+
 /// The same renderer, unchanged, run with its output connected to nothing, to a words file,
 /// to an image file and (where a display exists) to a window: by the program here through
 /// `sink`, and by `multirenderer run` with `OUTPUT=SINK` arguments (the renderer in a worker
@@ -524,7 +570,7 @@ fn the_same_structure_runs_headless_to_a_file_and_to_a_window() {
     let source = g.clone();
     let thread = Renderer::start("window", move || Program::compile(&source, &mr_parts::library()).map_err(|e| format!("{e:?}")));
     let mut inputs = mr_parts::sized(&g, size).unwrap();
-    inputs.extend(mr_testing::feeder(&mr_parts::inputs_of(&g)).values());
+    inputs.extend(mr_testing::feeder(&mr_parts::inputs_of(&g)).values(&[]));
     let shot = thread.shoot_with(vec![], inputs, true).wait().unwrap().outputs.unwrap();
     assert_eq!(shot[0].words, headless.words, "the window's renderer");
 

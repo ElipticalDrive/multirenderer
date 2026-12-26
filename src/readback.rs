@@ -7,7 +7,7 @@
 //! ([`Program::downloaded`], [`Program::outputs_read`], [`Program::words_copied`]).
 use std::time::Duration;
 
-use mr_core::{Program, compile::unreachable, renderer::shoot};
+use mr_core::{Program, compile::unreachable};
 use mr_parts::flown::{Given, Pose, steered};
 
 /// The renderers and sizes measured when none are given.
@@ -103,10 +103,7 @@ fn measure(path: &str, size: [u32; 2], frames: usize) -> Result<(), String> {
                     }
                     fields.extend(sizes.iter().map(|(name, d)| (name.clone(), d.set(size))));
                 }
-                let mut inputs = given.words(fields)?;
-                fed.feeder.restart_inputs(&fed.program.restarted());
-                inputs.extend(fed.feeder.values());
-                let shot = shoot(&mut fed.program, vec![], inputs, true);
+                let shot = fed.shot(given.words(fields)?);
                 shot.outputs.map_err(|f| format!("{said}: {f}"))?;
                 if i >= WARM {
                     taken.push(of(&fed.program));

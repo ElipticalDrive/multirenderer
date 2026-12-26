@@ -878,7 +878,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 let mut inputs = sized(p, s);
                 // One that is none: its renderer fails for the same reason.
                 if let Ok(structure) = structure(p) {
-                    inputs.extend(feeder(&mr_parts::inputs_of(&structure))?.values());
+                    inputs.extend(feeder(&mr_parts::inputs_switched(&structure))?.values(&[]));
                 }
                 asked.push(inputs);
             }
@@ -896,7 +896,7 @@ fn run(args: &[String]) -> Result<(), String> {
                         notices(&status.features, &status.apart);
                         if !shown.is_empty() {
                             let structure = structure(path)?;
-                            let fed = feeder(&mr_parts::inputs_of(&structure))?;
+                            let fed = feeder(&mr_parts::inputs_switched(&structure))?;
                             windowed.push(((structure, r, fed), shown));
                         }
                     }
@@ -1014,7 +1014,7 @@ fn run(args: &[String]) -> Result<(), String> {
             let mut flown = vec![];
             for path in paths {
                 let structure = structure(path)?;
-                let fed = feeder(&mr_parts::inputs_of(&structure))?;
+                let fed = feeder(&mr_parts::inputs_switched(&structure))?;
                 flown.push((structure, isolated(path)?, fed));
             }
             eprintln!("{}", window::KEYS);

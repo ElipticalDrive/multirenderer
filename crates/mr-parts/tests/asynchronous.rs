@@ -121,7 +121,7 @@ struct Stream {
 
 impl DynNode for Stream {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let mut values = self.feeder.values();
+        let mut values = self.feeder.values(&[]);
         for (out, input, stored) in &self.held {
             let k = values.iter().position(|v| &v.0 == input).expect("each member fed");
             io.put_value(*out, (stored.download)(&values.remove(k).2, None, stored.held));

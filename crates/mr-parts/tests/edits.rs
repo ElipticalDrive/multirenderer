@@ -86,7 +86,7 @@ fn two_lists_of_edits_set_before_one_run_both_arrive() {
             let mut p = Program::compile_with(g, &mr_parts::library(), options).unwrap_or_else(|e| panic!("{what}: {e:?}"));
             mr_parts::set_size(&mut p, SCREEN).unwrap();
             // The world's materials and lights as fed, its cells those of `lists` alone.
-            let (cells, others): (Vec<_>, Vec<_>) = mr_testing::feeder(&p.inputs()).values().into_iter().partition(|(_, e, _)| e.ty == "world changes");
+            let (cells, others): (Vec<_>, Vec<_>) = mr_testing::feeder(&p.inputs()).values(&[]).into_iter().partition(|(_, e, _)| e.ty == "world changes");
             others.into_iter().for_each(|(name, element, words)| p.set_input(&name, &element, words).unwrap());
             let (name, element, _) = &cells[0];
             for list in lists {

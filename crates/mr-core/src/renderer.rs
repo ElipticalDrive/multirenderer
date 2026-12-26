@@ -52,11 +52,13 @@ pub struct Shot {
     pub refused: Vec<String>,
     /// The times the run waited for a device.
     pub waits: usize,
-    /// The input nodes whose readers a knob set here remade, or whose state a switch made here
-    /// started over ([`Program::restarted`]), as a structure taken over does: the caller gives each
-    /// what is held now.
+    /// The input nodes the next shot gives what is held now of ([`Program::restarted`]): those
+    /// whose readers a knob set here remade, or whose state started over in this shot or by a
+    /// program taking over after it (a switch that waited, a structure handed). None takes over from
+    /// here until the next run is made: values made knowing these are run by the program they are
+    /// made for.
     pub restarted: Vec<String>,
-    /// A feature was switched, by a knob set here or as the run began ([`Program::switched`]):
+    /// A feature was switched, by a knob set here or since the run before ([`Program::switched`]):
     /// what keeps histories of the outputs starts them over with these.
     pub switched: bool,
     /// Whether the structure last handed ([`Isolated::take_structure`]) took over before this
@@ -427,14 +429,11 @@ pub fn shoot(program: &mut Program, knobs: Vec<Knob>, inputs: Vec<InputValue>, a
         program.add_part("set knobs and inputs", set_took);
         program.shot_took(start.elapsed());
     }
-    Shot {
-        outputs,
-        refused,
-        waits: program.waits(),
-        restarted: program.restarted(),
-        switched: program.switched(),
-        took: program.took_structure(),
-    }
+    let waits = program.waits();
+    // What takes over once a run was made is of the next, and told with it; of no run, of this.
+    let asked = (!ask).then(|| program.restarted());
+    let (switched, took) = (program.switched(), program.took_structure());
+    Shot { outputs, refused, waits, restarted: asked.unwrap_or_else(|| program.restarted()), switched, took }
 }
 
 /// Sets `knobs`, then `inputs`: those refused and why, and per input whether it was taken.

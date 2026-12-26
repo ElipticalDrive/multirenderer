@@ -877,8 +877,10 @@ impl Boundary {
     }
 
     /// The values of its next frame: steered by `pose`, of `size`, and the worlds' next values
-    /// (held as they are while `held`, once the first were given).
-    pub fn values(&mut self, pose: Option<&Pose>, size: Option<[u32; 2]>, held: bool) -> Result<Values, String> {
+    /// (held as they are while `held`, once the first were given). `restarted`: the inputs whose
+    /// readers' state started over ([`mr_core::Program::restarted`]), given what is held now where
+    /// their values are changes (the whole world, its edits so far included), even while held.
+    pub fn values(&mut self, pose: Option<&Pose>, size: Option<[u32; 2]>, held: bool, restarted: &[String]) -> Result<Values, String> {
         let mut fields = vec![];
         if let Some((eye, target)) = pose.map(Pose::look) {
             fields.extend(self.steered.iter().map(|(name, v)| (name.clone(), v.set(eye, target))));
@@ -898,19 +900,10 @@ impl Boundary {
         // An input none of whose fields is driven keeps its value in the structure, given all the
         // same: it may have been driven before.
         let driven = self.given.words(fields)?;
-        let mut worlds = vec![];
-        if !held || self.fed == 0 {
-            worlds = self.feeder.values();
-            self.fed += 1;
-        }
+        let goes_on = !held || self.fed == 0;
+        self.fed += u64::from(goes_on);
+        let worlds = if goes_on { self.feeder.values(restarted) } else { self.feeder.refed(restarted) };
         Ok(Values { driven, worlds })
-    }
-
-    /// What is held now of the fed inputs of `inputs` whose values are changes (the whole world,
-    /// its edits so far included), their readers' state having started over
-    /// ([`mr_core::Program::restarted`]); given even while held.
-    pub(crate) fn refed(&mut self, inputs: &[String]) -> Vec<InputValue> {
-        self.feeder.refed(inputs)
     }
 }
 

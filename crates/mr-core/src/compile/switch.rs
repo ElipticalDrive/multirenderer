@@ -17,7 +17,7 @@
 //! while no producer came or went since it was compiled. A switch to one compiled is made at
 //! once, between two runs; to one not compiled yet (several switches at once) the present program
 //! runs on until it is, and [`Program::switching`] says it waits; it is then made as the next run
-//! is fed, or begins where nobody feeds it ([`Program::about_to_be_fed`]).
+//! is fed, or begins where nobody feeds it, never between ([`Program::before_fed`]).
 //!
 //! The program switched to takes over what runs by the rule a program compiled anew has
 //! ([`Program::observe`]): every node both hold keeps its object and its state; a node only the

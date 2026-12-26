@@ -161,10 +161,6 @@ struct Given {
     knobs_refused: Vec<(String, String)>,
     /// What the frame took.
     seconds: f64,
-    /// What setting the knobs took, before the frame.
-    knobs_took: Duration,
-    /// Whether the structure handed last took over, or why not, where that was told.
-    took: Option<Result<(), String>>,
 }
 
 /// What one frame of a driver cost, measured where its program measures its own (the option
@@ -279,7 +275,7 @@ struct Set {
 }
 
 /// Waits for what there is to do; while a structure handed is waited for, frames are made though
-/// paused (a program takes one over as a run begins), the worlds held; `first`: a frame is made at once, as the first is; `told`: when the status
+/// paused (a program takes one over between two runs), the worlds held; `first`: a frame is made at once, as the first is; `told`: when the status
 /// was last asked for.
 fn next(shared: &Shared, first: bool, told: Option<Instant>) -> Next {
     let mut s = shared.lock();
@@ -314,23 +310,29 @@ fn next(shared: &Shared, first: bool, told: Option<Instant>) -> Next {
     }
 }
 
-/// Does as `set` says, then makes a frame of inputs `values`, the inputs whose readers a knob remade
-/// given what is held now of them by `boundary`; what the frame took.
+/// What doing as a frame is told came to, before its values are made.
+struct Done {
+    knobs_refused: Vec<(String, String)>,
+    /// Whether the structure handed last took over, or why not, where that was told.
+    took: Option<Result<(), String>>,
+}
+
+/// Does as `set` says, before the frame's values are made: they are made for what runs then.
 /// `wants`: the outputs asked for from this frame on, where they changed, named once the knobs are
 /// set: what is compiled for them is of the features switched.
 /// `shares`: those of them asked for in shared memory, where these changed, the others as words.
-/// `restarted`: the inputs the frame before left to give so (a switch that waited for its
-/// program is made as a frame begins), and then those this one leaves to the next.
-fn shot(
+/// `taking`: a structure handed before is awaited.
+/// `restarted`: the inputs the frame before left to be given what is held now, joined by those whose
+/// readers' state started over here.
+fn ready(
     renderer: &dyn Isolated,
     set: Set,
-    mut values: Values,
-    boundary: Option<&mut Boundary>,
-    restarted: &mut Vec<String>,
     wants: Option<Option<Vec<String>>>,
     shares: Option<Vec<String>>,
-) -> Result<Given, Failure> {
-    let k = Instant::now();
+    taking: bool,
+    restarted: &mut Vec<String>,
+) -> Result<Done, Failure> {
+    let tells = taking || set.take.is_some() || !set.over.is_empty() || wants.is_some();
     let mut took = None;
     if let Some((structure, _)) = &set.take {
         took = renderer.take_structure(structure).wait()?.err().map(Err);
@@ -354,17 +356,23 @@ fn shot(
     if let Some(names) = shares {
         let _ = renderer.give_as(names.into_iter().map(|n| (n, Format::Shared)).collect());
     }
-    if let Some(b) = boundary.filter(|_| !restarted.is_empty()) {
-        let refed = b.refed(restarted);
-        values.worlds.retain(|w| !refed.iter().any(|r| r.0 == w.0));
-        values.worlds.extend(refed);
+    if tells {
+        // What runs now, and what it is to be given, is the program's to say.
+        let shot = renderer.shoot(vec![], false).wait()?;
+        restarted.extend(shot.restarted);
+        took = took.or(shot.took);
     }
+    Ok(Done { knobs_refused, took })
+}
+
+/// A frame of inputs `values`, `knobs_refused` before it; `restarted`: the inputs it leaves to the
+/// next to be given what is held then (a switch that waited for its program is made after it).
+fn shot(renderer: &dyn Isolated, values: Values, knobs_refused: Vec<(String, String)>, restarted: &mut Vec<String>) -> Result<Given, Failure> {
     let t = Instant::now();
     let inputs = values.driven.into_iter().chain(values.worlds).collect();
     let mut shot = renderer.shoot_with(vec![], inputs, true).wait()?;
     *restarted = std::mem::take(&mut shot.restarted);
-    took = took.or(shot.took.take());
-    Ok(Given { shot, knobs_refused, seconds: t.elapsed().as_secs_f64(), knobs_took: t - k, took })
+    Ok(Given { shot, knobs_refused, seconds: t.elapsed().as_secs_f64() })
 }
 
 impl Shares {
@@ -438,33 +446,18 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: 
                 if let Some(names) = &shares {
                     shared_so.clone_from(names);
                 }
-                let values = match &mut boundary {
-                    Ok(b) => {
-                        b.follow(&around);
-                        b.set(&set.knobs);
-                        b.values(pose.as_ref(), size, held)
-                    }
-                    // Its compilation says why, where it belongs.
-                    Err(_) => Ok(Values::default()),
-                };
-                let values = values.unwrap_or_else(|e| {
-                    shared.lock().got.said.push(e);
-                    Values::default()
-                });
-                parts.push(("inputs: the worlds' and the driven values", fed.elapsed()));
                 let mut s = shared.lock();
                 // Whether an output waited for came is the program's to say, of this frame.
                 asks = first || !set.knobs.is_empty() || s.got.awaited;
                 s.pace.asked();
+                let taking = s.taking.is_some();
                 drop(s);
-                given = Some(shot(renderer, *set, values, boundary.as_mut().ok(), &mut restarted, wants, shares));
-                if let Some(Ok(g)) = &given {
-                    parts.push(("set changed knobs", g.knobs_took));
-                }
+                let knobs = set.knobs.clone();
+                let mut done = ready(renderer, *set, wants, shares, taking, &mut restarted);
+                parts.push(("set changed knobs", fed.elapsed()));
                 let mut s = shared.lock();
-                s.pace.given();
-                if let Some(Ok(g)) = &mut given
-                    && let Some(how) = g.took.take()
+                if let Ok(done) = &mut done
+                    && let Some(how) = done.took.take()
                     && let Some(n) = s.taking.take()
                 {
                     // Other input nodes are fed anew, whole; the same ones go on.
@@ -478,6 +471,23 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: 
                 // The first shown is of what it is handed.
                 withheld = first && s.taking.is_some();
                 drop(s);
+                let made = Instant::now();
+                let values = match &mut boundary {
+                    Ok(b) => {
+                        b.follow(&around);
+                        b.set(&knobs);
+                        b.values(pose.as_ref(), size, held, &restarted)
+                    }
+                    // Its compilation says why, where it belongs.
+                    Err(_) => Ok(Values::default()),
+                };
+                let values = values.unwrap_or_else(|e| {
+                    shared.lock().got.said.push(e);
+                    Values::default()
+                });
+                parts.push(("inputs: the worlds' and the driven values", made.elapsed()));
+                given = Some(done.and_then(|done| shot(renderer, values, done.knobs_refused, &mut restarted)));
+                shared.lock().pace.given();
                 frame = Some((around, size));
             }
         }

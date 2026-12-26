@@ -52,7 +52,7 @@ impl Run {
             Err(e) => panic!("{structure}: {e:?}"),
         };
         let mut element = None;
-        for (name, el, w) in mr_testing::feeder(&p.inputs()).values() {
+        for (name, el, w) in mr_testing::feeder(&p.inputs()).values(&[]) {
             if name == "world.geometry" {
                 element = Some(el);
             } else {
@@ -85,7 +85,7 @@ const SKIP: &str = mr_core::compile::SKIP_UNCHANGED.name;
 fn first_world(structure: &str) -> World {
     let g = mr_testing::structure(structure);
     let inputs = mr_parts::inputs_of(&g);
-    let (_, _, w) = mr_testing::feeder(&inputs).values().into_iter().find(|v| v.0 == "world.geometry").unwrap();
+    let (_, _, w) = mr_testing::feeder(&inputs).values(&[]).into_iter().find(|v| v.0 == "world.geometry").unwrap();
     w.as_chunks::<4>().0.iter().map(|c| ([c[0] as i32, c[1] as i32, c[2] as i32], c[3])).collect()
 }
 
@@ -264,7 +264,7 @@ fn runs_when_the_view_moves(reading: bool) -> usize {
         lib.components_mut().iter_mut().find(|(n, _)| *n == "faces_to_triangles").unwrap().1 = mr_core::component_maker(move || c.clone());
     }
     let mut p = Program::compile_with(&g, &lib, Options { builds: Builds::Wait, ..Options::default() }).unwrap_or_else(|e| panic!("{e:?}"));
-    for (name, el, w) in mr_testing::feeder(&p.inputs()).values() {
+    for (name, el, w) in mr_testing::feeder(&p.inputs()).values(&[]) {
         p.set_input(&name, &el, w).unwrap();
     }
     let runs = |p: &Program| p.ran().iter().filter(|f| f.starts_with("tris.") || f.starts_with("faces.")).count();
@@ -495,7 +495,7 @@ fn changing(lib: &Library, g: &BuiltStructure, skips: bool) -> Option<(Program, 
         mr_core::input::stored_type(lib, ty).unwrap().changes.is_some()
     };
     let mut changing = vec![];
-    for (name, element, words) in mr_testing::feeder(&inputs).values() {
+    for (name, element, words) in mr_testing::feeder(&inputs).values(&[]) {
         match of_changes(&name) {
             true => changing.push((name, element, words)),
             false => p.set_input(&name, &element, words).unwrap(),
