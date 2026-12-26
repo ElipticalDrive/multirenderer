@@ -131,6 +131,10 @@ for i, w in enumerate(what):
     if w not in STEPS and i and (what[i - 1] == "test" or what[i - 1] in files):
         files.append(w)
 what = [w for w in what if w not in files]
+if what[0] not in ("one", "component", "records", "changed", "counts"):
+    # Before anything runs: a word left out (`clippy units` for `clippy test units`) costs no run.
+    if unknown := [w for w in what if w not in STEPS]:
+        sys.exit(f"unknown: {' '.join(unknown)} (test files are named after `test`)")
 files = [os.path.basename(f).removesuffix(".rs") for f in files]
 
 
