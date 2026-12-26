@@ -30,7 +30,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::split::bare;
-use crate::structure::Defined;
+use crate::structure::{BuiltStructure, Defined};
 use crate::wire::kept;
 use crate::{Access, Category, Choice, Component, Domain, DynNode, Field, FnDecl, Io, KnobDecl, Knobs, Library, Number, Out, Port, Read, Stored, Value, Why, Write};
 
@@ -318,6 +318,37 @@ pub fn port(name: &'static str) -> Port {
     let down = |words: &[u32], _: Option<Value>, _: crate::PartBits| Box::new(Stream::of_words(words)) as Value;
     const FIELDS: &[Field] = &[Field { name: "word", word: 0, number: Number::U32 }];
     Port::of::<Stream>(name).category(CATEGORY).stored(Stored { fields: FIELDS, ..Stored::new(1, up, down) })
+}
+
+/// A way with the port of the type whose values it turns, or why it turns none.
+pub(crate) type Turned = Result<(Port, Streaming), String>;
+
+/// The ways the program of `structure` gives nodes of its own ([`way`]), each by its name in `lib`,
+/// once per type whose values it turns, with that type as an input node's port of it; or, by the
+/// node, why it turns none there, as the structure is refused for.
+pub(crate) fn given(structure: &BuiltStructure, lib: &Library) -> Vec<(String, Turned)> {
+    let types = crate::input::stored_types(lib);
+    let mut out: Vec<(String, Turned)> = vec![];
+    for n in structure.nodes.iter().filter(|n| !n.choices.is_empty()) {
+        let generic = GENERIC.contains(&n.component.as_str()) && crate::split::untyped(n, lib);
+        let made = generic.then(|| crate::split::component_of(structure, lib, &n.id)).flatten();
+        let value = made.and_then(|c| c.inputs.into_iter().chain(c.outputs).find(|p| p.name == VALUE));
+        let ty = value.and_then(|v| types.iter().map(|t| &t.1).find(|p| p.typed() == v.typed()));
+        for name in &n.choices {
+            let choice = lib.choices().iter().find(|c| c.0 == name.as_str()).map(|c| &c.1);
+            let turns = |p: &&Port| choice.and_then(|c| c.does::<Turning>()?.of).is_some_and(|of| of.0 == p.ty);
+            match (ty.filter(turns), choice) {
+                (Some(p), Some(c)) => {
+                    let known = |(m, g): &(String, Turned)| m == name && g.as_ref().is_ok_and(|g| g.0.typed() == p.typed());
+                    if !out.iter().any(known) {
+                        out.push((name.clone(), Ok((p.clone(), Streaming(c.clone())))));
+                    }
+                }
+                _ => out.push((name.clone(), Err(format!("the node `{}` it is given has no value it turns", n.id)))),
+            }
+        }
+    }
+    out
 }
 
 /// The generic nodes, by the name a node is given as its component; a library's own component of

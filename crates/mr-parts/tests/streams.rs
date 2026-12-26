@@ -363,6 +363,41 @@ fn a_choice_that_cannot_be_given_is_refused_by_name() {
     assert!(all.iter().any(|e| *e == (Why::Unknown, "written") && e.reason.contains("`way turned`")), "{all:?}");
 }
 
+/// Numbers as their low bytes alone, saying it loses nothing: a program's own way that breaks a value.
+struct Lossy;
+
+impl Way for Lossy {
+    const NAME: &'static str = "lossy";
+    type Value = Numbers;
+    fn write(v: &Numbers, _: &Knobs) -> Vec<u8> {
+        v.iter().map(|n| *n as u8).collect()
+    }
+    fn read(bytes: &[u8], _: &Knobs) -> Result<Numbers, String> {
+        Ok(Arc::new(bytes.iter().map(|b| u32::from(*b)).collect()))
+    }
+}
+
+/// The checks a program's host makes of what it defines hold a way it gives a node to what the way
+/// says of itself, picked by the node or not, and pass one that keeps it.
+#[test]
+fn a_programs_own_way_that_loses_what_it_says_it_keeps_is_caught_by_its_name() {
+    let checked = |choice: mr_core::Choice| {
+        let s = Structure::default();
+        let source = s.node("planted_numbers").named("source");
+        let node = s.node("write").named("node").choice(choice);
+        node.read("value", source.out("numbers"));
+        s.output(node.out("stream")).named("o");
+        mr_parts::host::checks(&s.assembled(library(both)).unwrap(), &mr_core::check::Sampling::default())
+    };
+    let lossy = checked(mr_core::way::<Lossy>());
+    assert!(lossy.failures.len() == 1 && ["`way lossy`", "`planted numbers`", "loses nothing"].iter().all(|w| lossy.failures[0].contains(w)), "{lossy:?}");
+    let kept = checked(mr_core::way::<Turned>());
+    assert!(kept.failures.is_empty() && kept.lines.len() == 1 && kept.lines[0].contains("`way turned`"), "{kept:?}");
+    // One turning values of another type than its node's is held to nothing, and said.
+    let other = checked(mr_core::way::<OfText>());
+    assert!(other.failures.len() == 1 && other.failures[0].contains("`way of_text`"), "{other:?}");
+}
+
 /// [`Turned`] in all it declares, turning the other way.
 struct TurnedBack;
 

@@ -595,11 +595,11 @@ pub fn far_side(host: &Host, options: &Options) -> Command {
     command
 }
 
-/// The argument asking a host's program for the checks of the components its renderer defines
+/// The argument asking a host's program for the checks of what its renderer defines
 /// ([`main`]).
 pub const CHECK: &str = "check";
 
-/// What a check of a program's own components says ([`checks`]).
+/// What a check of what a program defines says ([`checks`]).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Checked {
     /// What each check gave: a score, or a check not made and why.
@@ -611,14 +611,16 @@ pub struct Checked {
 /// The line of a host's program saying a failure ([`main`]).
 const FAILED: &str = "failed: ";
 
-/// The checks of the components `a`'s program defines, each as a component of the library is
+/// The checks of what `a`'s program defines. Its components, each as a component of the library is
 /// checked: the library takes it ([`meta::refusal`]), every feature it declares can be on
 /// ([`check::never_on`]), what is warned of its knobs is said ([`unstated`]), it declares the state it reads
 /// ([`check::state_reads`]), it answers alike given back what it kept on disk ([`check::given_back`]), and, where some reference of its type judges it, its check against
 /// that reference at every placement its code offers ([`check::check`], over `sampling`), each
 /// score judged by the loss the component states alone ([`guard::beyond_loss`]: one not reachable on
-/// this machine is no failure). One no reference judges meets the first four. The library's own
-/// components are not checked again, nor scores held against the records (the library's).
+/// this machine is no failure). One no reference judges meets the first four. Each way it gives a
+/// node of its own is held to what it says it loses, as a type's is ([`check::own_way_round_trips`]).
+/// The library's own components are not checked again, nor scores held against the records (the
+/// library's).
 pub fn checks(a: &Assembled, sampling: &Sampling) -> Checked {
     let (lib, mut out) = (&a.library, Checked::default());
     for name in &a.own {
@@ -651,11 +653,17 @@ pub fn checks(a: &Assembled, sampling: &Sampling) -> Checked {
             }
         }
     }
+    for (name, tried) in check::own_way_round_trips(&a.structure, lib) {
+        match tried {
+            Ok((ty, of)) => out.lines.push(format!("`{name}`: gives back every value of `{ty}` tried, of {of} ways of providing one")),
+            Err(why) => out.failures.push(format!("`{name}`: {why}")),
+        }
+    }
     out
 }
 
 /// What a host's program runs, the components `R` defines running `own` (as its build derived
-/// it): asked [`CHECK`] (its first argument), the checks of the components `R` defines
+/// it): asked [`CHECK`] (its first argument), the checks of what `R` defines
 /// ([`checks`], at the default sampling), each line said on its own (a failure's led by
 /// `failed: `), an error where one fails; asked [`FAR`], it serves `R` as a far machine; else it
 /// serves `R` as a worker ([`serve`]).
@@ -670,7 +678,7 @@ pub fn main<R: Build>(own: Own) -> Result<(), String> {
     checked.failures.iter().for_each(|f| println!("{FAILED}{}", f.replace('\n', " ")));
     match checked.failures.len() {
         0 => Ok(()),
-        n => Err(format!("{n} checks of its own components failed")),
+        n => Err(format!("{n} checks of what it defines failed")),
     }
 }
 
@@ -689,7 +697,7 @@ pub fn main_of(all: &[(&str, Main)]) -> Result<(), String> {
     one.ok_or_else(|| format!("{SERVED} names none of its renderers ({})", names()))?.1()
 }
 
-/// The checks of the components the renderer source `source` defines ([`checks`]), as the
+/// The checks of what the renderer source `source` defines ([`checks`]), as the
 /// program of its host, built ([`build`]), makes them when asked [`CHECK`]; the build's
 /// diagnostics where it fails. A program that ends otherwise than its checks say is a failure.
 pub fn check(source: &Path) -> Result<Checked, Vec<Diagnostic>> {

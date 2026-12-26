@@ -1526,27 +1526,59 @@ pub fn way_round_trips(lib: &Library) -> Vec<(String, &'static str, Result<usize
     for (ty, port) in crate::input::stored_types(lib).into_iter().filter(|(_, p)| p.stored.is_some()) {
         let values = values_of(lib, &port, &place);
         for way in port.ways() {
-            // What the type's own code panics of is a finding.
-            let tried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let (values, of) = values.as_ref().map_err(String::clone)?;
-                values.iter().try_for_each(|(from, form, words)| written_back(&port, way.name(), form, words).map_err(|e| format!("{from}{e}")))?;
-                Ok(*of)
-            }));
-            let tried = tried.unwrap_or_else(|p| Err(format!("its way panicked: {}", crate::compile::panic_text(&*p))));
+            // Of a value holding other parts than the port, that way of the variant holding those.
+            let tried = all_back(&values, |form, words| {
+                let port = port.holding(form.held);
+                let ways = port.ways();
+                let by = ways.iter().find(|w| w.name() == way.name()).ok_or(": the variant of its type holding its parts states no such way")?;
+                written_back(&port, by, form, words)
+            });
             out.push((ty.clone(), way.name(), tried));
         }
     }
     out
 }
 
+/// What [`own_way_round_trips`] says of a way: the type whose values it gives back and how many ways of
+/// providing one were tried, or why it does not.
+pub type OwnWay = Result<(String, usize), String>;
+
+/// [`way_round_trips`] of the ways the program of `structure` gives nodes of its own
+/// ([`crate::way`]), picked by them or not: each by its name in `lib`, which holds them, once per type
+/// whose values it turns; or why it turns none of its node's.
+pub fn own_way_round_trips(structure: &BuiltStructure, lib: &Library) -> Vec<(String, OwnWay)> {
+    let Some(place) = beside_the_system(lib) else { return vec![] };
+    let held = |(port, way): (crate::Port, crate::Streaming)| {
+        let ty = port.category_name();
+        // Of a value holding other parts than the node's, what the node is handed.
+        let tried = all_back(&values_of(lib, &port, &place), |form, words| {
+            let to = port.stored_form().ok_or(": no stored form to compare it by")?;
+            if to.held == form.held {
+                return written_back(&port, &way, form, words);
+            }
+            let words = form.narrowed(&to, words).ok_or(": its type names no fields to hand it on by")?;
+            written_back(&port, &way, &to, &words)
+        });
+        tried.map(|of| (ty.clone(), of)).map_err(|e| format!("of `{ty}`: {e}"))
+    };
+    crate::stream::given(structure, lib).into_iter().map(|(name, given)| (name, given.and_then(held))).collect()
+}
+
+/// How many ways of providing a value gave `values`, each read back as `back` asks; or the first that
+/// is not, or that a way's own code panics of.
+fn all_back(values: &Result<(Vec<Valued>, usize), String>, back: impl Fn(&Stored, &[u32]) -> Result<(), String>) -> Result<usize, String> {
+    let tried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let (values, of) = values.as_ref().map_err(String::clone)?;
+        values.iter().try_for_each(|(from, form, words)| back(form, words).map_err(|e| format!("{from}{e}")))?;
+        Ok(*of)
+    }));
+    tried.unwrap_or_else(|p| Err(format!("its way panicked: {}", crate::compile::panic_text(&*p))))
+}
+
 /// Whether the value of `words` (of form `form`) of the type of `port` is read back from the stream
-/// the way named `way` writes of it, at each setting of the way's knobs [`way_round_trips`] tries;
-/// else why not.
-fn written_back(port: &crate::Port, way: &str, form: &Stored, words: &[u32]) -> Result<(), String> {
-    // Of a value holding other parts than the port, that way of the variant holding those.
-    let port = port.holding(form.held);
-    let ways = port.ways();
-    let by = ways.iter().find(|w| w.name() == way).ok_or(": the variant of its type holding its parts states no such way")?;
+/// the way `by` writes of it, at each setting of the way's knobs [`way_round_trips`] tries; else
+/// why not.
+fn written_back(port: &crate::Port, by: &crate::Streaming, form: &Stored, words: &[u32]) -> Result<(), String> {
     let defaults: Vec<(&'static str, f64)> = by.knobs().iter().map(|k| (k.name, k.default_value())).collect();
     let mut settings = vec![defaults.clone()];
     for (at, k) in by.knobs().iter().enumerate() {
@@ -1560,8 +1592,8 @@ fn written_back(port: &crate::Port, way: &str, form: &Stored, words: &[u32]) -> 
     for values in settings {
         let said: String = values.iter().map(|(n, v)| format!(", {n} {v}")).collect();
         let knobs = crate::Knobs { values, ..crate::Knobs::default() };
-        let stream = by.write(&port, &(form.download)(words, None, form.held), &knobs);
-        let read = by.read(&port, stream.bytes(), &[], &knobs).map_err(|e| format!("{said}: not read back: {e}"))?;
+        let stream = by.write(port, &(form.download)(words, None, form.held), &knobs);
+        let read = by.read(port, stream.bytes(), &[], &knobs).map_err(|e| format!("{said}: not read back: {e}"))?;
         lost(form, words, &(form.upload)(&read), by.loses()).map_err(|e| format!("{said}: {e}"))?;
     }
     Ok(())
