@@ -15,6 +15,9 @@
 //! this one was built with, a target directory per set of them (`target` with none,
 //! `target-A+B` with A and B), as a far machine running it is held to them.
 //!
+//! On Windows, which lets no file in use be written, a host runs from a copy of its program and of
+//! the shared libraries beside it, so a source or the library may be changed and built while it runs.
+//!
 //! What the components a source defines run is derived by its host's build as the library's
 //! build derives it of a renderer of `programs/` ([`Own`]): the source's file is a part
 //! (`source/NAME.rs`), running what it names; so a far machine running a host's program states
@@ -36,6 +39,7 @@
 //! host's program by its argument [`CHECK`] ([`check`]; in this process: [`checks`]); a
 //! program's own component costs its own checks only.
 use std::{
+    env::consts::DLL_EXTENSION,
     fmt, fs,
     io::{BufReader, Read},
     path::{Path, PathBuf},
@@ -54,6 +58,8 @@ use mr_core::{
     structure::{self, Assembled, Build, RENDERER, Settings},
     worker::{self, Reported},
 };
+
+use crate::libraries::made_of;
 
 /// What the components a renderer's source defines run, as its host's build derives it of the
 /// source by the library's rule ([`mr_core::far::Code`]): the source's part (`source/NAME.rs`),
@@ -407,36 +413,79 @@ fn build_of(of: &Path, sources: &[PathBuf]) -> Result<Vec<Host>, Vec<Diagnostic>
 /// How long a copy ([`own_copy`]) no build gives any more is left for who may still start it.
 const COPY_KEPT: Duration = Duration::from_secs(24 * 3600);
 
-/// A copy of the program `built` beside it (where its libraries are), named by what it holds, to
-/// be run in its place: Windows lets no program that runs be written, so the next build of an
-/// edited source would fail while the last one's runs. Removes the copies of other builds, those
-/// running apart.
+/// The directory, in the one programs are built into, of the copies they run from ([`own_copy`]).
+const COPIES: &str = "run";
+
+/// A copy of the program `built`, to be run in its place, with one of the shared libraries beside
+/// it: Windows lets no file a process runs be written, so while a host ran, the next build of its
+/// edited source, or of a library changed, would fail. Copies are named by what they hold, the
+/// libraries' by a directory for all programs built with the same, so that builds made against
+/// those are found again; it lies within the build's own, where the crates they were built with
+/// are found. Removes the copies of other builds once old, those a process runs apart.
 fn own_copy(built: &Path) -> Result<PathBuf, String> {
     let at = |e: std::io::Error| format!("{}: {e}", built.display());
-    let held = fs::read(built).map_err(at)?;
-    let ending = built.extension().unwrap_or_default().to_string_lossy();
-    let copy = built.with_file_name(format!("{}.{:016x}.{ending}", stem(built), hash_of(&held)));
-    if !copy.is_file() {
-        let part = on_disk::beside(&copy);
-        fs::write(&part, &held).map_err(at)?;
-        if let Err(why) = on_disk::place(&part, &copy) {
-            let _ = fs::remove_file(&part);
-            // Another process may have put the same there and run it.
-            if !copy.is_file() {
-                return Err(why);
-            }
+    let beside = built.parent().expect("a file");
+    let mut libraries = vec![];
+    for entry in fs::read_dir(beside).map_err(at)?.flatten() {
+        if entry.path().extension().is_some_and(|x| x == DLL_EXTENSION) {
+            libraries.extend(made_of(&entry.path()));
         }
     }
+    libraries.sort();
+    let mut held = vec![];
+    for file in &libraries {
+        held.push((file.file_name().expect("a file"), fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?));
+    }
+    let named: String = held.iter().map(|(name, bytes)| format!("{name:?} {:016x} ", hash_of(bytes))).collect();
+    let copies = beside.join(COPIES);
+    let dir = copies.join(format!("{:016x}", hash(&named)));
+    fs::create_dir_all(&dir).map_err(at)?;
+    for (name, bytes) in &held {
+        put(bytes, &dir.join(name))?;
+    }
+    let program = fs::read(built).map_err(at)?;
+    let ending = built.extension().unwrap_or_default().to_string_lossy();
+    let copy = dir.join(format!("{}.{:016x}.{ending}", stem(built), hash_of(&program)));
+    put(&program, &copy)?;
+
+    let old = |e: &fs::DirEntry| {
+        e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e > COPY_KEPT))
+    };
     let (before, after) = (format!("{}.", stem(built)), format!(".{ending}"));
-    for other in fs::read_dir(built.parent().expect("a file")).map_err(at)?.flatten() {
-        let (path, file) = (other.path(), other.file_name().to_string_lossy().into_owned());
+    for other in fs::read_dir(&dir).map_err(at)?.flatten() {
+        let file = other.file_name().to_string_lossy().into_owned();
         let digest = file.strip_prefix(&before).and_then(|f| f.strip_suffix(&after));
-        let old = other.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e > COPY_KEPT));
-        if digest.is_some_and(|d| d.len() == 16) && path != copy && old {
-            let _ = fs::remove_file(path);
+        if digest.is_some_and(|d| d.len() == 16) && other.path() != copy && old(&other) {
+            let _ = fs::remove_file(other.path());
+        }
+    }
+    for other in fs::read_dir(&copies).map_err(at)?.flatten() {
+        if other.path() != dir && old(&other) && !in_use(&other.path()) {
+            let _ = fs::remove_dir_all(other.path());
         }
     }
     Ok(copy)
+}
+
+/// Whether a file of the directory `dir` may not be written, as Windows says of one a process runs.
+/// Asked of all before any is removed, so that who runs one keeps the others.
+fn in_use(dir: &Path) -> bool {
+    let free = |f: &Path| f.is_dir() || fs::File::options().write(true).open(f).is_ok();
+    fs::read_dir(dir).map_or(true, |mut all| !all.all(|e| e.is_ok_and(|e| free(&e.path()))))
+}
+
+/// Puts `bytes` at `path`, a file named by what it holds, unless it is there.
+fn put(bytes: &[u8], path: &Path) -> Result<(), String> {
+    if path.is_file() {
+        return Ok(());
+    }
+    let part = on_disk::beside(path);
+    fs::write(&part, bytes).map_err(|e| format!("{}: {e}", part.display()))?;
+    on_disk::place(&part, path).or_else(|why| {
+        let _ = fs::remove_file(&part);
+        // Another process may have put the same there and run it.
+        if path.is_file() { Ok(()) } else { Err(why) }
+    })
 }
 
 /// The target directory, under `<target>/hosts`, of hosts building the library with `features`:
@@ -684,30 +733,64 @@ mod tests {
         assert!(named("").is_empty() && named("/t/host: ").is_empty());
     }
 
-    /// A build has a copy of its own to run, one while it is the same; one no build gives any more
+    /// A build has a copy of its own to run, one while it is the same, beside it copies of the
+    /// libraries it was built with, which stand while others are built; one no build gives any more
     /// is removed once it is old, no other file with it.
     #[test]
     fn each_build_of_a_host_runs_from_a_copy_of_its_own() {
         let dir = std::env::temp_dir().join(format!("host-copies-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let built = dir.join("host-a.exe");
-        let build = |holds: &str| {
+        let (built, library) = (dir.join("host-a.exe"), dir.join(format!("parts.{DLL_EXTENSION}")));
+        let build = |holds: &str, with: &str| {
             fs::write(&built, holds).unwrap();
+            fs::write(&library, with).unwrap();
             own_copy(&built).unwrap()
         };
+        let with = |copy: &Path| copy.with_file_name(library.file_name().unwrap());
+        let runs = |copy: &PathBuf| [copy.clone(), with(copy)].map(|p| fs::read_to_string(p).unwrap());
+        let (first, again, second) = (build("one", "with"), build("one", "with"), build("two", "with"));
+        assert_eq!(first, again);
+        assert!(first != second && first.parent() == second.parent());
+        let changed = build("two", "changed");
+        assert!(changed.parent() != second.parent() && changed.ancestors().any(|d| d == dir));
+        assert_eq!([&first, &second, &changed].map(runs), [["one", "with"], ["two", "with"], ["two", "changed"]]);
+
         let old = |path: &Path| {
             let then = std::time::SystemTime::now() - 2 * COPY_KEPT;
-            fs::File::options().append(true).open(path).unwrap().set_modified(then).unwrap();
+            dated(path).set_modified(then).unwrap();
         };
-        let (first, again, second) = (build("one"), build("one"), build("two"));
-        assert_eq!(first, again);
-        assert!(first != second && first != built);
-        assert_eq!([&first, &second].map(|p| fs::read_to_string(p).unwrap()), ["one", "two"]);
-        let others = ["host-a.pdb", "host-a-b.exe", "host-a-b.0123456789abcdef.exe"].map(|n| dir.join(n));
+        let others = ["host-a.pdb", "host-a-b.exe", "host-a-b.0123456789abcdef.exe"].map(|n| first.with_file_name(n));
         others.iter().for_each(|p| fs::write(p, "").unwrap());
         others.iter().chain([&first, &second]).for_each(|p| old(p));
-        assert_eq!(build("two"), second);
-        assert!(!first.exists() && second.is_file() && others.iter().all(|p| p.is_file()));
+        assert_eq!(build("two", "with"), second);
+        assert!(!first.exists() && second.is_file() && others.iter().all(|p| p.is_file()) && changed.is_file());
+        old(second.parent().unwrap());
+        old(changed.parent().unwrap());
+        #[cfg(windows)]
+        {
+            // Its library held as one a process runs is: none may write or remove it.
+            use std::os::windows::fs::OpenOptionsExt;
+            let held = fs::File::options().read(true).share_mode(1).open(with(&changed)).unwrap();
+            build("two", "with");
+            assert_eq!(runs(&changed), ["two", "changed"]);
+            drop(held);
+        }
+        assert_eq!(build("two", "with"), second);
+        assert_eq!(runs(&second), ["two", "with"]);
+        let left = fs::read_dir(dir.join(COPIES)).unwrap().flatten().map(|e| e.path()).collect::<Vec<_>>();
+        assert_eq!(left, [second.parent().unwrap()]);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The file or directory at `path`, open for its date to be set.
+    fn dated(path: &Path) -> fs::File {
+        let mut options = fs::File::options();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            // The right to write attributes, and the flag a directory is opened with.
+            options.access_mode(0x100).custom_flags(0x0200_0000);
+        }
+        options.read(true).open(path).unwrap()
     }
 }

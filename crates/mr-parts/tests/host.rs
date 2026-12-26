@@ -8,6 +8,7 @@
 //! (`sources/own_sky.rs`) gives in a worker of the program's host what it gives here. The hosts
 //! are built once and
 //! kept (under `target/hosts/`): a run after the first builds nothing.
+use std::env::consts::{DLL_PREFIX, DLL_SUFFIX};
 use std::path::{Path, PathBuf};
 
 use mr_core::{
@@ -59,6 +60,24 @@ fn a_source_run_by_its_host_reports_the_structure_it_builds_here() {
     assert_eq!(there, here);
     assert_eq!(here.len(), reported.inputs.len() + reported.nodes.len() + reported.edges.len() + 1);
     assert!(here.iter().all(|p| p.0), "{here:?}");
+}
+
+/// While a host runs, the libraries the next build writes are free to be written: it holds copies.
+#[test]
+fn a_running_host_holds_no_library_a_build_writes() {
+    if cfg!(not(windows)) {
+        return eprintln!("SKIPPED: a file in use may be replaced here, and a host runs from the files built");
+    }
+    let host = mr_parts::host::build(&source("small.rs")).unwrap_or_else(|d| panic!("{d:?}"));
+    let worker = mr_parts::host::start(&host, &Options::default());
+    worker.structure().wait().unwrap().unwrap();
+    let copies = host.program.parent().unwrap();
+    let built = copies.ancestors().nth(2).unwrap();
+    for name in ["mr_core", "mr_parts"].map(|n| format!("{DLL_PREFIX}{n}{DLL_SUFFIX}")) {
+        let open = |dir: &Path| std::fs::File::options().write(true).open(dir.join(&name));
+        assert!(open(copies).is_err(), "{name} is not run from {}", copies.display());
+        open(built).unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
 }
 
 /// The sources of a directory built in one build: one program, serving for each host its own
@@ -135,7 +154,7 @@ fn a_component_of_the_program_runs_among_the_library_s_here_and_through_its_host
     assert!(host.sources.iter().any(|f| f.ends_with("sources/own.rs")), "{:?}", host.sources);
     // None the build makes itself (what its build script writes beside the program), which a
     // build changes: a watch on them would build again what it just built.
-    let made = host.program.parent().unwrap();
+    let made = host.program.ancestors().find(|d| d.file_name().is_some_and(|n| n == "hosts")).unwrap();
     assert!(!host.sources.iter().any(|f| f.starts_with(made)), "{:?}", host.sources);
     let worker = mr_parts::host::start(&host, &Options::default());
     let reported = worker.structure().wait().unwrap().unwrap();
