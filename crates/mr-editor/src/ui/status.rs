@@ -14,17 +14,25 @@ use crate::{
     session::{SEEN, State},
 };
 
-/// The state and the reasons of program `id`, named `name`.
+/// The state of program `id`, named `name`, in one row whatever it says (whole on hover), so what is
+/// under it stays where it is; and the reasons.
 pub fn state(editor: &mut Editor, id: u64, name: &str, ui: &mut egui::Ui) {
     let Some(open) = editor.graphs.iter().find(|o| o.id == id) else { return };
     let state = open.session.state();
     let mut restart = false;
-    ui.horizontal_wrapped(|ui| {
+    ui.horizontal(|ui| {
         dot(ui, &state);
         ui.strong(name);
-        ui.label(RichText::new(state.to_string()).color(colour(&state)));
         if matches!(state, State::Failed(_)) {
             restart = ui.button("↻ restart").clicked();
+        }
+        let said = state.to_string();
+        let line = cut(ui, &said, colour(&state));
+        let whole = !line.elided;
+        // Its tip is the editor's, not one more of the label's own.
+        let r = ui.add(egui::Label::new(line).show_tooltip_when_elided(false));
+        if !whole {
+            r.tip(said);
         }
     });
     let reasons = open.session.reasons();
@@ -80,7 +88,7 @@ fn plot(ui: &mut egui::Ui, id: u64, times: &[(f64, f64)], want: Option<f64>) {
         });
 }
 
-/// A header's text, cut where there is no more room.
+/// A text in one row, a header's say, cut where there is no more room.
 fn cut(ui: &egui::Ui, text: &str, colour: egui::Color32) -> std::sync::Arc<egui::Galley> {
     let mut job = LayoutJob::simple_singleline(text.into(), egui::TextStyle::Body.resolve(ui.style()), colour);
     job.wrap = TextWrapping::truncate_at_width(ui.available_width() - 2.0 * ui.spacing().indent);

@@ -3174,3 +3174,37 @@ fn a_feature_no_view_requests_is_said_in_the_log() {
     let told = |t: &&str| t.contains("`extent`") && t.contains("`view`");
     assert_eq!(texts.iter().filter(|t| told(t)).count(), 1, "{texts:#?}");
 }
+
+/// The line over a program's text says its state in one row, whatever it is: a list of features
+/// left out longer than its room moves nothing under it when the builds end, and is there whole on
+/// hover.
+#[test]
+fn the_line_over_a_programs_text_is_one_row_whatever_it_says() {
+    let ctx = egui::Context::default();
+    let steps = script::parse(&world_lines("spine-lit-medium")).unwrap();
+    let mut app = App::new(&[source("spine-lit-medium")], Some(Script::new(steps)), Launch::TestThread);
+    let mut frame = frames_of(egui::vec2(900.0, 800.0), &ctx);
+    let began = Instant::now();
+    let mut stood: Vec<(String, f32)> = vec![];
+    let (state, line) = loop {
+        let texts = frame(&mut app, vec![]);
+        assert!(began.elapsed() < Duration::from_secs(300), "{stood:?}");
+        let Some(open) = app.editor.shown() else { continue };
+        let (Some(code), state) = (open.doc.code(), open.session.state().to_string()) else { continue };
+        let Some(top) = texts.iter().find(|t| t.0 == code.text).map(|t| t.1.top()) else { continue };
+        // Not the frame that began before the state changed.
+        let Some(line) = texts.iter().find(|t| t.0 == state).map(|t| t.1) else { continue };
+        if stood.last().is_none_or(|s| s.0 != state) {
+            stood.push((state.clone(), top));
+        }
+        if state.starts_with("runs; left out: ") {
+            break (state, line);
+        }
+    };
+    assert!(stood.len() > 1 && stood.iter().all(|s| s.1 == stood[0].1), "{stood:?}");
+    let said = |texts: &[(String, egui::Rect)]| texts.iter().filter(|t| t.0 == state).count();
+    let texts = frame(&mut app, vec![egui::Event::PointerMoved(line.center())]);
+    let before = said(&texts);
+    let texts = (0..90).map(|_| frame(&mut app, vec![])).last().unwrap();
+    assert_eq!(said(&texts), before + 1, "its tip: {texts:?}");
+}

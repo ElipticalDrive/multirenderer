@@ -121,7 +121,8 @@ before (it stays until the program changes), `leave` closes it. The tour is a fi
   are written at the end.
 
 **A program's state** is the dot on its tab, the line over its text, in the Status
-and in the View's tiles. It is one of:
+and in the View's tiles. The line over its text is one row, whatever it says: what does not fit is
+there on hover, and the text under it does not move. The state is one of:
 
 | State | Colour | Says |
 |---|---|---|
