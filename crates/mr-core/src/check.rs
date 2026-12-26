@@ -36,7 +36,10 @@
 //! there ([`Score::extreme`]), so the records hold how the error depends on the knob.
 //! A component stating that it needs time to settle is also measured over a longer run
 //! ([`settling`]).
+//! A feature the component declares and gives the same without, on every input of the check, is
+//! told ([`shows`]).
 pub mod settling;
+pub mod shows;
 
 use std::any::TypeId;
 use std::collections::{HashMap, HashSet};
@@ -159,6 +162,9 @@ pub struct Score {
     /// score, which is judged against a record at that value alone; and it fails beyond the loss
     /// the component states ([`crate::Loss`], [`crate::guard::beyond_loss`]).
     pub extreme: Option<f64>,
+    /// Of the first of its check's scores leaving out a feature, where its component gave the same
+    /// with it: that it ignores the feature, or that no input showed it ([`shows`]).
+    pub feature: Option<shows::Shows>,
     /// Its ideal-ness, or why none was made there ([`Unscored`]).
     pub outcome: Result<Ideal, Unscored>,
 }
@@ -223,6 +229,9 @@ pub struct Ideal {
     /// same way with every part asked: each such output and part once, with its first element differing.
     /// None is the rule; any is a failure ([`crate::guard::verdict`]).
     pub withheld: Vec<String>,
+    /// Per way counted into it, what the component and its reference gave, as digests: held
+    /// against those of the check leaving out a feature ([`shows`]); of a contract's check none.
+    pub given: Vec<shows::Given>,
 }
 
 impl Ideal {
@@ -261,6 +270,7 @@ impl Ideal {
         }
         self.open_only &= other.open_only;
         self.fed.extend(other.fed);
+        self.given.extend(other.given);
         for d in other.devices {
             if !self.devices.contains(&d) {
                 self.devices.push(d);
@@ -2330,6 +2340,30 @@ impl Candidates {
         at.without.map(|f| self.sets[self.locate(at.k).0].1[f].c)
     }
 
+    /// What feeds each input of the checked node in the structure `at`, in words: the components
+    /// making its value, each with its knobs but the seed, and what it is without (`hides`: the input given no
+    /// optional function).
+    fn fed_by(&self, at: At, hides: Option<&str>) -> Vec<shows::FedBy> {
+        let (s, picks) = self.locate(at.k);
+        let feeds = self.sets[s].1.iter().zip(&picks).enumerate().filter(|(_, (f, _))| !f.lacked);
+        let by = |f: usize, feed: &Feed, w: usize| {
+            let (way, id, _) = &feed.ways[w];
+            let nodes = way.joined().nodes;
+            let of = |n: &NodeSpec| {
+                let knobs: Vec<String> = n.knobs.iter().filter(|(k, _)| k != "seed").map(|(k, v)| format!(" {k}={v}")).collect();
+                n.component.clone() + &n.api.as_ref().map_or(String::new(), |a| format!(" ({a})")) + &knobs.concat()
+            };
+            let giver = nodes.iter().find(|n| n.id == *id).map_or("?", |n| n.component.as_str());
+            let (giver, made) = match (at.without == Some(f), feed.before) {
+                (true, _) => ("nothing", "nothing".to_string()),
+                (_, Some(_)) => ("another input's giver, a run behind", "another's value of the run before".to_string()),
+                _ => (giver, nodes.iter().map(of).collect::<Vec<_>>().join(", ") + if hides == Some(feed.c) { ", offering none" } else { "" }),
+            };
+            shows::FedBy { input: feed.c, giver: giver.to_string(), made }
+        };
+        feeds.map(|(f, (feed, &w))| by(f, feed, w)).collect()
+    }
+
     /// The structures whose inputs of the same data agree ([`Together::agree`]).
     fn agreeing(&self) -> impl Iterator<Item = usize> {
         (0..self.len()).filter(|&k| {
@@ -2524,7 +2558,7 @@ fn check_untallied(lib: &Library, name: &str, sampling: &Sampling) -> Vec<Score>
     let c = lib.component(name).unwrap_or_else(|| panic!("no component `{name}`"));
     // Its many programs find their devices open.
     let _keep = crate::Keep::new();
-    let unscored = |reference: &str, e: String| Score { component: name.into(), reference: reference.into(), placement: "-".into(), modes: vec![], departs: vec![], regions: vec![], made: None, cases: vec![], free: vec![], untested: vec![], unfed: vec![], uncompared: vec![], variant: vec![], end: false, extreme: None, outcome: Err(Unscored::failed(e)) };
+    let unscored = |reference: &str, e: String| Score { component: name.into(), reference: reference.into(), placement: "-".into(), modes: vec![], departs: vec![], regions: vec![], made: None, cases: vec![], free: vec![], untested: vec![], unfed: vec![], uncompared: vec![], variant: vec![], end: false, extreme: None, feature: None, outcome: Err(Unscored::failed(e)) };
     if let Some(why) = crate::meta::refusal(lib, name, &c) {
         return vec![unscored("-", why)];
     }
@@ -2661,6 +2695,7 @@ fn check_untallied(lib: &Library, name: &str, sampling: &Sampling) -> Vec<Score>
                         variant,
                         end: at_end,
                         extreme: at_value(&c, modes).filter(|_| *i >= ended),
+                        feature: None,
                         outcome,
                     });
                 }
@@ -2670,6 +2705,7 @@ fn check_untallied(lib: &Library, name: &str, sampling: &Sampling) -> Vec<Score>
     };
     let work: Vec<_> = work.into_iter().enumerate().collect();
     scores.extend(each_at_once(&work, scored).into_iter().flatten());
+    shows::tell(&mut scores);
     if scores.is_empty() {
         scores.push(unscored("-", format!("component `{name}`: no reference was set to judge it at any of its placements")));
     }
@@ -3342,6 +3378,9 @@ fn run_way(c: &Component, contract: bool, mut way: Run, sampling: &Sampling, set
                 .chain(candidates.left(way.at).map(|i| format!("{i}: not connected")))
                 .collect(),
         ];
+        if ideal.given.is_empty() && !contract {
+            ideal.given.push(shows::Given { fed: candidates.fed_by(way.at, way.hides.map(|(i, _)| i)), outputs: vec![] });
+        }
         ideal.open_only = way.at.k >= whole;
         ideal.devices = p.device_names();
         for frame in 0..sampling.frames {
@@ -3389,6 +3428,10 @@ fn run_way(c: &Component, contract: bool, mut way: Run, sampling: &Sampling, set
                 let c = &mut ideal.outputs[at];
                 let (equal, total) = (c.equal, c.total);
                 let first = c.add_any(words, &all);
+                if let Some(g) = ideal.given.first_mut() {
+                    let (ours, theirs) = (shows::digest(words, stored.held), shows::digest(theirs, stored.held));
+                    g.outputs.push(shows::Pair { output: out.clone(), at: (seed, frame), ours, theirs });
+                }
                 if let Some(i) = first
                     && ideal.first_difference.is_none()
                 {

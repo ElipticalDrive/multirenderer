@@ -1930,6 +1930,92 @@ fn a_technique_is_scored_through_each_features_path() {
     assert!(scores.len() == 1 && why.len() == 1 && why[0].contains(&format!("`{FEATURE}`")) && why[0].contains("never on"), "{why:?}");
 }
 
+/// The most words of an output [`Small`] shows its feature in: the known answers', fewer than any
+/// a generator makes.
+const SMALL: usize = 64;
+
+/// A node made `with` a feature and `without` it, giving what the first does only where its output
+/// is [`SMALL`]: a feature no generated input shows.
+struct Small {
+    with: Box<dyn DynNode>,
+    without: Box<dyn DynNode>,
+    output: Port,
+}
+
+impl DynNode for Small {
+    fn call(&mut self, function: usize, io: &mut Io) {
+        self.with.call(function, io);
+        let v = io.take_output(0).expect("the output written");
+        match (self.output.stored.expect("stored").upload)(&v).len() <= SMALL {
+            true => io.put_value(0, v),
+            false => self.without.call(function, io),
+        }
+    }
+    fn extents(&self) -> Vec<Option<[u32; 2]>> {
+        self.with.extents()
+    }
+}
+
+/// A component declaring a feature and giving the same without it, where its reference does not,
+/// is told by its check: the component, the feature and the inputs, out of the test and failing
+/// nothing. One whose reference gives the same too is told otherwise: its inputs do not show the
+/// feature. One heeding the feature is told nothing of it.
+#[test]
+fn a_feature_declared_and_ignored_is_told_and_one_no_input_shows_apart() {
+    const REFERENCE: &str = "material_shade";
+    const FEATURE: &str = "lighting";
+    let lib = mr_parts::library();
+    let r = lib.component(REFERENCE).unwrap();
+    // `c` as made by `new`, given its own maker, a node made without the feature by the second.
+    type Making = fn(Box<dyn DynNode>, Box<dyn DynNode>, &Component) -> Box<dyn DynNode>;
+    let made = |new: Making, technique: bool| {
+        let r = r.clone();
+        mr_core::component_maker(move || {
+            let of = r.clone();
+            let node = mr_core::node_maker(move |k| {
+                let mut without = k.clone();
+                without.without.push(FEATURE);
+                new((of.new)(k), (of.new)(&without), &of)
+            });
+            match technique {
+                true => Component { meta: &[("is", "technique")], known: mr_core::known_maker(Vec::new), new: node, ..r.clone() },
+                false => Component { new: node, ..r.clone() },
+            }
+        })
+    };
+    let sampling = mr_core::check::Sampling { seeds: vec![1], frames: 2, ways: 4 };
+    let told = |lib: &Library| {
+        let scores = mr_core::check::check(lib, "planted_shade", &sampling);
+        let judged = mr_core::guard::Records::default().judge(lib, &scores);
+        assert!(mr_core::guard::failures(&judged).is_empty(), "{judged:#?}");
+        mr_core::guard::features(&judged).into_iter().filter(|l| l.contains(&format!("`{FEATURE}`"))).collect::<Vec<_>>()
+    };
+    let ignoring: Making = |_, without, _| without;
+    let small: Making = |with, without, of| Box::new(Small { with, without, output: of.outputs[0].clone() });
+    let heeding: Making = |with, _, _| with;
+    let mut planted = lib.clone();
+    planted.components_mut().push(("planted_shade", made(ignoring, true)));
+    let said = told(&planted);
+    println!("{said:#?}");
+    assert_eq!(said.len(), 1, "{said:#?}");
+    let names = [mr_core::guard::IGNORED, "`planted_shade` declares feature `lighting` and ignores it", "hits by ", "`material_shade` does not"];
+    assert!(names.iter().all(|n| said[0].contains(n)), "{said:#?}");
+    let mut planted = lib.clone();
+    planted.components_mut().push(("planted_shade", made(heeding, true)));
+    assert_eq!(told(&planted), Vec::<String>::new());
+    // Shown by no input, whoever is asked.
+    for new in [small, ignoring] {
+        let mut planted = lib.clone();
+        planted.components_mut().iter_mut().find(|(n, _)| *n == REFERENCE).unwrap().1 = made(small, false);
+        planted.components_mut().push(("planted_shade", made(new, true)));
+        let said = told(&planted);
+        println!("{said:#?}");
+        assert_eq!(said.len(), 1, "{said:#?}");
+        let names = [mr_core::guard::NOT_SHOWN, "`planted_shade`'s check do not show feature `lighting`", "hits by "];
+        assert!(names.iter().all(|n| said[0].contains(n)), "{said:#?}");
+    }
+}
+
 /// No component of the library declares a feature it can never be made with
 /// ([`mr_core::check::never_on`]).
 #[test]

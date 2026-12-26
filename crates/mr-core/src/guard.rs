@@ -175,11 +175,24 @@ pub struct Judged {
     /// ([`Score::otherwise`]): said with the verdict and told as a worse score is
     /// ([`tell_worse`]), never failing it.
     pub otherwise: Option<String>,
+    /// That its component ignores a feature it declares, or that the inputs of its check show
+    /// nothing of it ([`Score::feature`](field@Score::feature)): said with the verdict and told as a
+    /// worse score is, never failing it.
+    pub feature: Option<Told>,
     /// What else is said with the verdict, no key of its own: the corner cases left untested
     /// ([`Score::untested`]), the inputs not fed inside a region
     /// at its placement ([`Score::unfed`]), the outputs compared with nothing
     /// ([`Score::uncompared`]).
     pub beside: Vec<String>,
+}
+
+/// What is told of a feature by a score leaving it out ([`crate::check::shows`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Told {
+    /// Whether the component ignores it; else the inputs of the check do not show it.
+    pub ignored: bool,
+    /// The component, the feature and the inputs, in words.
+    pub said: String,
 }
 
 impl std::fmt::Display for Judged {
@@ -201,7 +214,7 @@ impl std::fmt::Display for Judged {
             (None, Some(stated)) => write!(f, "; {stated}")?,
             (None, None) => {}
         }
-        self.otherwise.iter().chain(&self.beside).try_for_each(|what| write!(f, "; {what}"))
+        self.otherwise.iter().chain(self.feature.iter().map(|t| &t.said)).chain(&self.beside).try_for_each(|what| write!(f, "; {what}"))
     }
 }
 
@@ -760,7 +773,8 @@ impl Records {
                     listed("compared with nothing, the reference not giving it", uncompared),
                 ];
                 let beside = beside.into_iter().flatten().chain(settled_otherwise(was.as_ref(), now.as_ref())).collect();
-                Judged { key, now, was, verdict, beyond: beyond(lib, s), stated: stated(lib, s), otherwise: s.otherwise(), beside }
+                let feature = s.feature.as_ref().map(|f| Told { ignored: f.ignored, said: f.said(&s.component, &s.reference) });
+                Judged { key, now, was, verdict, beyond: beyond(lib, s), stated: stated(lib, s), otherwise: s.otherwise(), feature, beside }
             })
             .collect();
         let mut checked = Checked::of(scores).knowing(lib);
@@ -769,7 +783,7 @@ impl Records {
         }
         let given: BTreeSet<String> = judged.iter().map(|j| j.key.clone()).collect();
         for (key, was) in self.scores.iter().filter(|(k, _)| !given.contains(*k) && checked.judges(k)) {
-            judged.push(Judged { key: key.clone(), now: None, was: Some(was.clone()), verdict: Verdict::Gone, beyond: None, stated: None, otherwise: None, beside: vec![] });
+            judged.push(Judged { key: key.clone(), now: None, was: Some(was.clone()), verdict: Verdict::Gone, beyond: None, stated: None, otherwise: None, feature: None, beside: vec![] });
         }
         judged
     }
@@ -904,6 +918,12 @@ pub const WORSE: &str = "worse than recorded: ";
 /// ([`Judged::otherwise`]), gathered alike.
 pub const OTHERWISE: &str = "otherwise than stated: ";
 
+/// What leads its line of each feature a component declares and ignores ([`Judged::feature`]).
+pub const IGNORED: &str = "feature ignored: ";
+
+/// What leads its line of each feature the inputs of a component's check do not show.
+pub const NOT_SHOWN: &str = "feature not shown: ";
+
 /// The worse among scores judged, a line each: the key, what is worse, the score recorded and
 /// the one now. They fail nothing.
 pub fn worse(judged: &[Judged]) -> Vec<String> {
@@ -916,13 +936,19 @@ pub fn otherwise(judged: &[Judged]) -> Vec<String> {
     judged.iter().filter(|j| j.otherwise.is_some()).map(|j| format!("{OTHERWISE}{j}")).collect()
 }
 
-/// Says the worse among scores judged ([`worse`]) and those of a corner case answered otherwise
-/// than stated ([`otherwise`]) out of the test that judged them: written to
+/// The features ignored, then those not shown, among scores judged, a line each. They fail nothing.
+pub fn features(judged: &[Judged]) -> Vec<String> {
+    let of = |ignored: bool, lead: &'static str| judged.iter().filter_map(|j| Some((j.feature.as_ref()?, &j.key))).filter(move |(t, _)| t.ignored == ignored).map(move |(t, key)| format!("{lead}{key}: {}", t.said));
+    of(true, IGNORED).chain(of(false, NOT_SHOWN)).collect()
+}
+
+/// Says the worse among scores judged ([`worse`]), those of a corner case answered otherwise
+/// than stated ([`otherwise`]) and the features ignored or not shown ([`features`]) out of the test that judged them: written to
 /// the standard output itself, which the test harness does not capture as it does what `println!`
 /// says, so it is seen though the test passes.
 pub fn tell_worse(judged: &[Judged]) {
     use std::io::Write;
-    let lines = [worse(judged), otherwise(judged)].concat();
+    let lines = [worse(judged), otherwise(judged), features(judged)].concat();
     if !lines.is_empty() {
         // From a line of its own: the harness may stand within one.
         let _ = std::io::stdout().lock().write_all(format!("\n{}\n", lines.join("\n")).as_bytes());
@@ -1035,7 +1061,7 @@ mod tests {
         assert!(matches!(&none, Verdict::Lost(why) if why.contains("out: no longer compared")), "{none:?}");
         let lower = judge(Some(&out(4, 4)), &out(3, 4));
         assert!(matches!(lower, Verdict::Worse(_)), "{lower:?}");
-        let failing = |verdict| failures(&[Judged { key: "a vs b (x)".into(), now: None, was: None, verdict, beyond: None, stated: None, otherwise: None, beside: vec![] }]).len();
+        let failing = |verdict| failures(&[Judged { key: "a vs b (x)".into(), now: None, was: None, verdict, beyond: None, stated: None, otherwise: None, feature: None, beside: vec![] }]).len();
         assert_eq!([v, both, none, lower].map(failing), [1, 1, 1, 0]);
         assert_eq!(judge(Some(&out(4, 4)), &out(4, 4)), Verdict::Equal);
         assert_eq!(judge(Some(&out(4, 4)), &out(8, 8)), Verdict::Equal);

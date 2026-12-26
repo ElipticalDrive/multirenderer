@@ -736,10 +736,13 @@ def lead(t):
 
 
 # What leads a worse score's line, said by the guard past the test harness's capture (mr-core
-# guard.rs `WORSE`), and that of a corner case answered otherwise than stated (`OTHERWISE`).
+# guard.rs `WORSE`), that of a corner case answered otherwise than stated (`OTHERWISE`), of a feature
+# a component declares and ignores (`IGNORED`), and of one the inputs of its check do not show.
 WORSE = "worse than recorded: "
 OTHERWISE = "otherwise than stated: "
-TOLD = (WORSE, OTHERWISE)
+IGNORED = "feature ignored: "
+NOT_SHOWN = "feature not shown: "
+TOLD = (WORSE, OTHERWISE, IGNORED, NOT_SHOWN)
 
 
 def told_in(t, lead):
@@ -748,8 +751,8 @@ def told_in(t, lead):
 
 
 def say_worse(t):
-    """Prints the worse scores said in `t`, and those of a corner case answered otherwise than
-    stated, each kind under its own heading, if any: they fail nothing."""
+    """Prints the worse scores said in `t`, those of a corner case answered otherwise than
+    stated, and the features ignored or not shown, each kind under its own heading, if any: they fail nothing."""
     for lead in TOLD:
         if found := told_in(t, lead):
             print(f"{lead.removesuffix(': ').upper()}, failing nothing: {len(found)}")

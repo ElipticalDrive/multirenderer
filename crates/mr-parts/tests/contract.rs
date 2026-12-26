@@ -630,6 +630,7 @@ const FEATURE: Kind = Kind {
                 (passing(|c| c.inputs[0].only_with = vec![shine]), Thing::new("shine", shine))
             },
         }),
+        says("a component declaring it and ignoring it is told by its check, and one whose inputs do not show it apart", Core, Test("features::a_feature_declared_and_ignored_is_told_and_one_no_input_shows_apart")),
         // All of them stand in one file of the library's crate, in code the parts share.
         rule("F1", Author, Review),
         rule("F8", Core, Type("mr_core::of_system::OF_SYSTEM")),
