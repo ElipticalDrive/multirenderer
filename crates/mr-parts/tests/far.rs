@@ -86,7 +86,7 @@ mr_core::parts! {
         Speaks = "speaks", AnswersShone = "answers_shone", Answers = "answers",
         AsksBeside = "asks_beside", BothSteps = "both_steps", Halves = "halves",
         MixedSteps = "mixed_steps", PilesBeside = "piles_beside", SummedAll = "summed_all",
-        Tells = "tells",
+        Tells = "tells", OpensOver = "opens_over", AsksTwice = "asks_twice",
     }
 }
 
@@ -585,6 +585,27 @@ impl DynNode for Opens {
     }
 }
 
+/// Open functions adding a number it reads to what those it takes give.
+struct OpensOver;
+
+impl DynNode for OpensOver {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        let (over, more) = (io.read::<Opened>(In::r#in).clone(), io.read::<Numbers>(In::numbers)[0]);
+        io.write::<Opened>(Out::out, Arc::new(move |x: u32| over(x) + more));
+    }
+}
+
+/// Gives what the open functions it takes give for 7; and the same as `shown` by a function that
+/// waits for numbers.
+struct AsksTwice;
+
+impl DynNode for AsksTwice {
+    fn call(&mut self, f: usize, io: &mut Io) {
+        let given = Arc::new(vec![io.read::<Opened>(In::r#in)(7)]) as Numbers;
+        io.write_value(if f == 0 { Out::out } else { Out::shown }, Box::new(given));
+    }
+}
+
 /// No input; output `out` of open functions adding the count of its runs.
 fn opens_node() -> Component {
     Component {
@@ -900,12 +921,34 @@ fn library() -> Library {
         functions: vec![FnDecl { reads: vec![In::r#in.read(Access::Calls), In::numbers.read(Access::AtAny)], ..asks_beside.functions[0].clone() }],
         ..asks_beside
     };
+    let opens_over = Component {
+        inputs: vec![opened("in"), numbers("numbers")],
+        outputs: vec![opened("out")],
+        functions: vec![FnDecl {
+            reads: vec![In::r#in.read(Access::Calls), In::numbers.read(Access::AtAny)],
+            writes: vec![Out::out.write(mr_core::Out::Callable)],
+            apis: vec!["scalar"],
+            ..FnDecl::new("f", Domain::Open)
+        }],
+        ..Component::new("Its open functions add a number to what those it takes give.", mr_core::node_maker(|_| Box::new(OpensOver)))
+    };
+    let asks_twice = Component {
+        outputs: vec![numbers("out"), numbers("shown")],
+        functions: vec![
+            FnDecl { reads: vec![In::r#in.read(Access::Calls)], ..asks_beside.functions[0].clone() },
+            FnDecl { name: "again", writes: vec![Out::shown.write(mr_core::Out::One)], ..asks_beside.functions[0].clone() },
+        ],
+        new: mr_core::node_maker(|_| Box::new(AsksTwice)),
+        ..asks_beside.clone()
+    };
     let piles = Component {
         inputs: vec![steps("steps")],
         new: mr_core::node_maker(|_| Box::new(Piles(0))),
         ..sums.clone()
     };
     lib.components_mut().extend([
+        (Planted::OpensOver.name(), mr_core::component_maker(move || opens_over.clone())),
+        (Planted::AsksTwice.name(), mr_core::component_maker(move || asks_twice.clone())),
         (Planted::Piles.name(), mr_core::component_maker(move || piles.clone())),
         (Planted::PilesBeside.name(), mr_core::component_maker(move || piles_beside.clone())),
         (Planted::Tells.name(), mr_core::component_maker(move || tells.clone())),
@@ -961,7 +1004,7 @@ fn library() -> Library {
         (Planted::RaysEnding.name(), mr_core::component_maker(rays_ending)),
         ("elsewhere", mr_core::component_maker(move || elsewhere.clone())),
     ]);
-    let planted = ["piles_beside", "tells", "both_steps", "mixed_steps", "summed_all", "halves", "asks_beside", "piles", "sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "paired_parting", "stepper", "held", "narrow", "wide", "counter", "counter_shows", "seven_ending", "still", "ending", "failing", "plus", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
+    let planted = ["opens_over", "asks_twice", "piles_beside", "tells", "both_steps", "mixed_steps", "summed_all", "halves", "asks_beside", "piles", "sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "paired_parting", "stepper", "held", "narrow", "wide", "counter", "counter_shows", "seven_ending", "still", "ending", "failing", "plus", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
     derived(lib, &planted)
 }
 
@@ -1098,13 +1141,15 @@ fn program(machine: Option<&str>, source: &str, reader: &str) -> mr_core::struct
 /// summed again on the first, ended as it is to give its third; and how many steps, made there and
 /// entering, a function there that runs apart took; `answering`: the same, the first machine going
 /// on. `turned`: how many steps of the input `k`, those of the run before again beside them, each
-/// of two nodes took, summed there; `rounds`: how many items a cycle run in rounds took, summed
-/// there; `gated`: what open functions over a count give past a gate, summed there, and, once that
-/// is, past others, over a late edge too: that machine ended as it is to give its third sums in
-/// each. `sections`: a counter here and its sums, with `ending` there and open functions past a
-/// gate called after it, and another counter and its sums, one section with `shine`, else two; then
-/// what each of the two gives. `fed`: the numbers of an input summed there. `rays`: a camera's rays
-/// made on a device here, passed on there.
+/// of two nodes took, summed there; `gated_late`: what open functions calling a count's late give
+/// past a gate, called before that machine is asked and, waiting for a second one, after it;
+/// `rounds`: how many items a cycle run in rounds took, summed there; `gated`: what open functions
+/// over a count give past a gate, summed there, and, once that is, past others, over a late edge
+/// too: that machine ended as it is to give its third sums in each. `sections`: a counter here and
+/// its sums, with `ending` there and open functions past a gate called after it, and another
+/// counter and its sums, one section with `shine`, else two; then what each of the two gives.
+/// `fed`: the numbers of an input summed there. `rays`: a camera's rays made on a device here,
+/// passed on there.
 fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
     let s = Structure::default();
     let mut there = s.unit(&["cpu"]).named("there");
@@ -1114,6 +1159,11 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
         there = there.on_machine(m);
         s.fallback(m, spare);
     }
+    // A unit of a second machine, which names no fallback.
+    let beyond = || {
+        let beyond = s.unit(&["cpu"]).named("beyond");
+        machine.map_or(beyond, |m| beyond.on_machine(&format!("{}-b", m.trim_end_matches("-b"))))
+    };
     let paced = |out: mr_core::structure::Output| {
         let lazy = s.add(Planted::Passing).named("lazy");
         lazy.read(In::numbers, out).asynchronous();
@@ -1327,6 +1377,27 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
                 after.out(Out::out)
             };
             let own = joined("own", now.out(Out::out), joined("after", after("later", false), after("before", true)));
+            joined("all", own, asked.out(Out::more))
+        }
+        "gated_late" => {
+            let gate = || mr_core::structure::Gate::default().knob("latency", 1.0);
+            let opens = s.add(Planted::Opens).named("opens");
+            let over = |name: &str, number: mr_core::structure::Output| {
+                let over = s.add(Planted::OpensOver).named(name);
+                over.read(In::r#in, opens.out(Out::out)).late();
+                over.read(In::numbers, number);
+                over.out(Out::out)
+            };
+            let own = s.add(Planted::Counter).named("own").out(Out::numbers);
+            // Called before the machine is asked and, waiting for another, once it is lost.
+            let twice = s.add(Planted::AsksTwice).named("twice");
+            twice.read(In::r#in, over("before", own)).gate(gate());
+            let asked = s.add(Planted::SummedEnding).named("asked").within(there);
+            asked.read(In::numbers, twice.out(Out::out));
+            let other = s.add(Planted::Summed).named("other").within(beyond());
+            other.read(In::numbers, twice.out(Out::out));
+            twice.read(In::numbers, other.out(Out::more));
+            let own = joined("own_two", twice.out(Out::out), twice.out(Out::shown));
             joined("all", own, asked.out(Out::more))
         }
         "sections" => {
@@ -2825,6 +2896,31 @@ fn changes_taken_by_turns_go_on_with_a_run_left() {
         let (one, two) = (given(&mut here), given(&mut far));
         assert_eq!((here.diverted().len(), far.diverted().len()), (0, 1), "begun again at {over}");
         assert_eq!(two, one, "begun again at {over}");
+    }
+}
+
+/// So is it past gates by open functions calling others late that let them through before
+/// the machine was asked, called again once it is lost: the late ones are those of the run before,
+/// and none where their node was started over since.
+#[test]
+fn late_functions_past_gates_go_on_with_a_run_left() {
+    for over in [None, Some(3)] {
+        let machine = format!("far-left-gated-late-{}", over.unwrap_or(0));
+        let _sides = [rested("gated_late", &machine), rested("gated_late", &format!("{machine}-b"))];
+        let given = |machine: Option<&str>| {
+            let mut p = waited(&resting("gated_late", machine)).unwrap();
+            let run = |n: u32| {
+                if over == Some(n) {
+                    p.start_over("opens").unwrap();
+                }
+                shown(&mut p)[..2].to_vec()
+            };
+            let all = (1..=8).map(run).collect::<Vec<_>>();
+            (all, p.diverted().len())
+        };
+        let ((here, _), (far, lost)) = (given(None), given(Some(&machine)));
+        assert_eq!(lost, 1, "begun again at {over:?}");
+        assert_eq!(far, here, "begun again at {over:?}");
     }
 }
 
