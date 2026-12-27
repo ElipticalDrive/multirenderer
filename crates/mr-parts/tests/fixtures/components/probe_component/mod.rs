@@ -1,14 +1,14 @@
-//! A component the binding tests add to a copy of the tree; it uses the probe edge type.
-use crate::edges::probe_edge::{self, ProbeValue};
-use mr_core::{Component, DynNode, FnDecl, Io, OutputRole};
+//! A component the binding tests add to a copy of the tree, as `scripts/new_component.py --type` writes one:
+//! it uses the probe edge type and names its reference by its value.
+use crate::edges::probe_edge;
+use crate::nodes::probe_node::Out;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, OutputRole};
 
-mr_core::roles! { out { value } }
+struct Node;
 
-struct Probe;
-
-impl DynNode for Probe {
+impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.write(Out::value, ProbeValue(7));
+        io.write::<probe_edge::ProbeValue>(Out::value, probe_edge::ProbeValue(7));
     }
 }
 
@@ -20,9 +20,10 @@ pub fn component() -> Component {
         functions: vec![FnDecl {
             writes: vec![Out::value.write(mr_core::Out::One)],
             apis: vec!["scalar"],
-            ..FnDecl::new("produce", mr_core::Domain::Once)
+            ..FnDecl::new("probe_component", Domain::Once)
         }],
-        meta: &[("is", "fixture"), ("made", "constant")],
-        ..Component::new("Produces the probe value.", mr_core::node_maker(|_| Box::new(Probe)))
+        meta: &[("made", "constant")],
+        tested: mr_core::tested_by(crate::parts::ProbeNode::ProbeReference),
+        ..Component::new("Gives the probe value.", mr_core::node_maker(|_| Box::new(Node)))
     }
 }
