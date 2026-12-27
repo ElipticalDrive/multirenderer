@@ -36,6 +36,9 @@ pub struct Port {
     /// The ways its type states of its own for a value to become a raw stream and be read back
     /// ([`crate::Way`]); with the one its stored form gives, [`Port::ways`].
     pub streamings: Vec<crate::Streaming>,
+    /// Why no value of its type is sent, where nothing else it states says how or why
+    /// ([`Port::unsent`]): stated by the edge type ([`Port::never_sent`]).
+    pub never_sent: Option<&'static str>,
     /// For a type of open functions answering with elements of a stored type (a ray query's
     /// hits): the stored form of a container of them, so code names the element as a stored
     /// port's (its declarations are the port's).
@@ -135,9 +138,9 @@ pub struct Port {
     /// join: a part reading it less often than they are made receives every one, in order, none
     /// twice.
     pub changes: Option<ChangesJoin>,
-    /// Where its type is answered back ([`Port::back`](fn@Port::back)): the type of what its
-    /// receivers say, as a port of it of a name.
-    pub back: Option<fn(PortRole) -> Port>,
+    /// What its receivers say back over an edge of its type, as the type states it
+    /// ([`Port::back`](fn@Port::back), [`Port::nothing_back`]).
+    pub back: SaidBack,
     /// Where its type is answered back: by what strategies any receiver of it may ask, and what runs
     /// them ([`Port::asked_by`](fn@Port::asked_by)).
     pub asked_by: Option<fn() -> AskedBy>,
@@ -341,6 +344,7 @@ impl Port {
             stored: None,
             splittings: vec![],
             streamings: vec![],
+            never_sent: None,
             element: None,
             need: Need::Always,
             spare: false,
@@ -370,7 +374,7 @@ impl Port {
             towards: None,
             labelled: false,
             changes: None,
-            back: None,
+            back: SaidBack::Unsaid,
             asked_by: None,
             receiver: None,
             says: None,
@@ -389,7 +393,7 @@ impl Port {
     pub(crate) fn of_its_type(&self, name: &'static str) -> Port {
         // Every field named: one added says here whose it is. First the type's.
         let Port {
-            ty, ty_name, code, own_code, stored, splittings, streamings, element, type_fns, functions, empty, parts, held, category, changes, back, asked_by, together,
+            ty, ty_name, code, own_code, stored, splittings, streamings, never_sent, element, type_fns, functions, empty, parts, held, category, changes, back, asked_by, together,
             numbered, one_input, generators, follows, modes,
             // Its node's.
             name: _, need: _, spare: _, reads_number: _, starts_as: _, kept_as: _, reads_own: _, list: _, ordered: _, within: _, offers: _, uses: _,
@@ -397,7 +401,7 @@ impl Port {
             says: _, hears: _, holds_asked: _, handed_on: _,
         } = self.clone();
         Port {
-            ty, ty_name, code, own_code, stored, splittings, streamings, element, type_fns, functions, empty, parts, held, category, changes, back, asked_by, together,
+            ty, ty_name, code, own_code, stored, splittings, streamings, never_sent, element, type_fns, functions, empty, parts, held, category, changes, back, asked_by, together,
             numbered, one_input, generators, follows, modes,
             ..Port::of::<()>(name)
         }
@@ -463,6 +467,28 @@ impl Port {
         assert!(!self.ways().iter().any(|w| w.name() == W::NAME), "{} states two ways named `{}`", self.category_name(), W::NAME);
         self.streamings.push(crate::Streaming::of::<W>());
         self
+    }
+    /// A port of a type no value of which is sent, as `why` says (for the edge type's constructor): of
+    /// one with neither a stored form, a way into a stream, functions called over it nor members,
+    /// from which that follows ([`Port::unsent`]).
+    pub fn never_sent(mut self, why: &'static str) -> Port {
+        self.never_sent = Some(why);
+        self
+    }
+    /// Why no value of its type is sent as bytes, to another machine, device or into a stream; none:
+    /// one is, by its stored form or a way of its type's own. It follows from what the type
+    /// states: of members, each is sent alone; functions called over an edge run where their caller
+    /// does, and what crosses is the state of their node; else its type says why.
+    pub fn unsent(&self) -> Option<&'static str> {
+        if self.stored.is_some() || !self.streamings.is_empty() {
+            None
+        } else if self.has_members() {
+            Some("its members are values of their own, each written alone")
+        } else if self.called().next().is_some() {
+            Some("it is functions called where their caller runs, and what crosses is the state of their node")
+        } else {
+            Some(self.never_sent.unwrap_or("its type states no way for it"))
+        }
     }
     /// Every way a value of its type becomes a raw stream and is read back: the one its stored form
     /// gives, first, and its own. None: a value of it is not serialized.
@@ -611,6 +637,7 @@ impl Port {
             stored: v.stored.map(|s| Stored { held, ..s }),
             splittings: v.splittings,
             streamings: v.streamings,
+            never_sent: v.never_sent,
             element: v.element,
             type_fns: v.type_fns,
             functions: v.functions,
@@ -644,6 +671,7 @@ impl Port {
             stored: v.stored,
             splittings: v.splittings,
             streamings: v.streamings,
+            never_sent: v.never_sent,
             element: v.element,
             type_fns: v.type_fns,
             functions: v.functions,

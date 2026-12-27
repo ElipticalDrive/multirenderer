@@ -282,7 +282,7 @@ const COMPONENT: Kind = Kind {
         }),
         rule("G30", Author, Refusal {
             when: Listed, by: "mr_core::model::receiver::misfit", ask: refused, said: "states neither that it is a passive reader",
-            planted: || passing(|c| c.inputs[0].back = Some(|role| Port::of::<u32>(mr_core::Role::name(role)))),
+            planted: || passing(|c| c.inputs[0].back = mr_core::SaidBack::By(|role| Port::of::<u32>(mr_core::Role::name(role)))),
         }),
         says("what it says over an edge, or hears there, is said over an edge of its own that is answered back", Author, Refusal {
             when: Listed, by: "mr_core::model::receiver::misheard", ask: refused, said: "is said over `absent`, which it has not",
@@ -461,6 +461,22 @@ const EDGE_TYPE: Kind = Kind {
                 let first = edge_types(&seen).remove(0);
                 (seen, Thing::new("number", first))
             },
+        }),
+        rule("G12", Author, Refusal {
+            when: Listed, by: "mr_core::asking::unstated", ask: refused, said: "states no mode",
+            planted: || stating(Port::of::<u32>("").nothing_back().never_sent("planted"), false),
+        }),
+        says("it says what is said back over its edges, or that nothing is", Author, Refusal {
+            when: Listed, by: "mr_core::asking::unstated", ask: refused, said: "does not say what is said back over its edges",
+            planted: || stating(Port::of::<u32>("").modes(mr_core::asking::Modes::SYNCHRONOUS).never_sent("planted"), false),
+        }),
+        says("it says what may be called over its edges, where a component gives functions of it", Author, Refusal {
+            when: Listed, by: "mr_core::asking::unstated", ask: refused, said: "does not say what may be called over its edges",
+            planted: || stating(Port::of::<u32>("").modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back(), true),
+        }),
+        says("it says how a value of it is sent, or why none is, where that does not follow from the rest", Author, Refusal {
+            when: Listed, by: "mr_core::asking::unstated", ask: refused, said: "does not say how a value of it is sent",
+            planted: || stating(Port::of::<u32>("").modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back(), false),
         }),
         says("it lists a generator giving it", Author, Refusal {
             when: Listed, by: "mr_core::meta::unfed", ask: unfed, said: "which lists no generator giving it",
@@ -1042,6 +1058,18 @@ fn passing(fault: impl FnOnce(&mut Component)) -> Seen {
     let mut c = passer();
     fault(&mut c);
     library(vec![c], passes, vec![])
+}
+
+/// An edge type declared as `port` alone, whose one component gives functions of it (`called`) or a
+/// value.
+fn stating(port: Port, called: bool) -> Seen {
+    let mut seen = passing(|c| {
+        if called {
+            c.functions = vec![FnDecl { writes: vec![Out::out.write(mr_core::Out::Callable)], ..FnDecl::new("give", Domain::Open) }];
+        }
+    });
+    *seen.library.edges_mut() = vec![("one", vec![port])];
+    seen
 }
 
 /// A corner case of the planted.

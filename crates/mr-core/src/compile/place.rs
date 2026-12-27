@@ -283,10 +283,11 @@ impl Placing<'_> {
                         Why::Unfit,
                         format!("{}.{}", node.id, node.decl.inputs[input].name),
                         format!(
-                            "{} is written in {}, read in {}, and has no stored form to cross",
+                            "{} is written in {}, read in {}, and has no stored form to cross: {}",
                             node.decl.inputs[input].category_name(),
                             self.engines[self.exec[p][0]].on(),
-                            engine.on()
+                            engine.on(),
+                            node.decl.inputs[input].unsent().unwrap_or("none in an API here")
                         ),
                     )));
                 }

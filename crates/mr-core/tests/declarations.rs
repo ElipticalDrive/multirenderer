@@ -700,7 +700,7 @@ fn an_edge_type_no_component_carries_is_walked() {
         let knob = |name| mr_core::InputKnob { knob: mr_core::KnobDecl { name, ..mr_core::KnobDecl::NONE }, apply: |_, _, _| {}, member: "", recompiles: false, widens: false };
         let stored = Stored { input_knobs: names.map(knob).to_vec().leak(), ..Stored::new(1, upload, download) };
         let category = mr_core::Category::new("lone numbers", "A number nobody carries.");
-        let port = Port::of::<u32>("").category(category).stored(stored).generators(&["absent"]).modes(mr_core::asking::Modes::SYNCHRONOUS);
+        let port = Port::of::<u32>("").category(category).stored(stored).generators(&["absent"]).modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back();
         Library::new(vec![], vec![], vec![]).with_edges(vec![("lone", vec![port])])
     }
     let sound = lone(["low", "high"]);

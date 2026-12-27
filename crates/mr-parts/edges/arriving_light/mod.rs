@@ -67,7 +67,7 @@ pub fn put<T: Arriving + Send + Sync + 'static>(io: &mut Io, port: impl OutputRo
 /// A port carrying the light arriving from other surfaces. It states no empty value: light nobody
 /// finds is not none, so it is never carried late.
 pub fn port(role: impl Role) -> Port {
-    Port::of::<Value>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS)
+    Port::of::<Value>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back()
         .code("scalar", concat!(module_path!(), "::{open}"))
         .functions(FUNCTIONS)
         .category(Category::new("arriving light", "Asked at a point of a surface, the light arriving there from other surfaces.").carrying(&[LIGHT_ARRIVING]))

@@ -62,7 +62,7 @@ fn list(name: &'static str) -> Port {
 /// A port of a count, an edge type of its own.
 fn count(name: &'static str) -> Port {
     let stored = mr_core::Stored::new(1, |v: &mr_core::Value| vec![*v.downcast_ref::<u32>().expect("a count")], |w: &[u32], _, _| Box::new(w[0]));
-    Port::of::<u32>(name).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).stored(stored).generators(&["counted"])
+    Port::of::<u32>(name).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).nothing_back().stored(stored).generators(&["counted"])
 }
 
 fn native() -> Vec<&'static str> {

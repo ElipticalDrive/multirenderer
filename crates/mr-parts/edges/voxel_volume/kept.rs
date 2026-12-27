@@ -601,7 +601,7 @@ pub fn held_port(changes: &Port) -> Port {
 
 /// The port of a storage, by its role, of what is said back over the edge of its input `changes`.
 fn said_port(changes: &Port, role: impl Role) -> Port {
-    let said = own(changes).back.expect("a storage's changes are answered back");
+    let said = own(changes).back.port().expect("a storage's changes are answered back");
     Port { name: role.name(), ..said(mr_core::PortRole::UNNAMED) }
 }
 

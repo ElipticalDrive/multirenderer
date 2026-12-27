@@ -310,7 +310,7 @@ pub(super) fn outputs(m: &Making, structure: &BuiltStructure, unsure: &mut HashS
         }
         let ty = port.category_name();
         unsure.insert(n);
-        errors.push(Invalid::new(Why::TypeMismatch, e, format!("mismatched types: output `{name}` carries {ty}, which has no stored form")));
+        errors.push(Invalid::new(Why::TypeMismatch, e, format!("mismatched types: output `{name}` carries {ty}, which has no stored form: {}", port.unsent().unwrap_or_default())));
     }
     outputs
 }
@@ -359,7 +359,7 @@ pub(super) fn observed(
         } else if port.stored.is_none() {
             let ty = port.category_name();
             unsure.insert(n);
-            errors.push(Invalid::new(Why::TypeMismatch, &at, format!("observed, and it carries {ty}, which has no stored form to hand out")));
+            errors.push(Invalid::new(Why::TypeMismatch, &at, format!("observed, and it carries {ty}, which has no stored form to hand out: {}", port.unsent().unwrap_or_default())));
         } else {
             outputs.push((name.clone(), slot));
         }

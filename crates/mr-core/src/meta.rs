@@ -374,7 +374,7 @@ pub(crate) fn checks(made: &Made, name: &str, t: &NodeType) -> (Vec<Vec<&'static
 /// ([`crate::model::declared_twice`]), one name for two of what is set at an input node of an edge
 /// type (a part or a feature requested, a knob, a field of its value), a function's facts that no
 /// compile takes, two shapes of one name in two components ([`crate::Shape`]), an edge type
-/// stating no mode ([`crate::asking::unstated`]).
+/// leaving a fact of its edges unsaid ([`crate::asking::unstated`]).
 pub fn refused(lib: &Library) -> Vec<String> {
     let made = lib.made();
     let types = &made.types;

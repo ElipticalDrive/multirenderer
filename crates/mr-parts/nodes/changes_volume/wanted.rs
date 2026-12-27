@@ -235,7 +235,7 @@ impl DynNode for HandsOn {
 
 fn numbers(name: &'static str) -> Port {
     let up = |v: &mr_core::Value| v.downcast_ref::<Vec<u32>>().expect("numbers").clone();
-    Port::of::<Vec<u32>>(name).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).category(Category::new("planted cells", "Which cells are held.")).stored(Stored::new(1, up, |w, _, _| Box::new(w.to_vec())))
+    Port::of::<Vec<u32>>(name).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).nothing_back().category(Category::new("planted cells", "Which cells are held.")).stored(Stored::new(1, up, |w, _, _| Box::new(w.to_vec())))
 }
 
 /// The library, its generators usable in a structure, with a node asking a volume.

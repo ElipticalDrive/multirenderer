@@ -31,7 +31,7 @@ pub use part_set::*;
 pub use cursor::*;
 pub use empty::*;
 pub use region::*;
-pub use receiver::{AskedBy, Receiver};
+pub use receiver::{AskedBy, Receiver, SaidBack};
 pub(crate) use receiver::{is_at, misfit as receiver_misfit};
 pub use role::{InputRole, OutputRole, PortRole, Role};
 pub use stored::*;

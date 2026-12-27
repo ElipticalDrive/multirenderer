@@ -44,7 +44,7 @@ const FIELD: Category = Category::new("field", "One value per cell of a grid, ro
 /// built together reads it with [`at`] and [`len`] and writes it with [`collect`] and
 /// [`scattered`].
 pub fn port<T: Element>(role: impl Role) -> Port {
-    Port::of::<Value<T>>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS).category(FIELD.of(const { &T::CATEGORY })).code("scalar", concat!(module_path!(), "::{at, len, collect, scattered}")).stored(Stored {
+    Port::of::<Value<T>>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back().category(FIELD.of(const { &T::CATEGORY })).code("scalar", concat!(module_path!(), "::{at, len, collect, scattered}")).stored(Stored {
         types: T::TYPES,
         shared: T::SHARED,
         measure: mr_core::measure_of::<T>(),

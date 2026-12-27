@@ -25,7 +25,7 @@ type Materials = Arc<Vec<u32>>;
 fn materials(name: &'static str) -> Port {
     let up = |v: &mr_core::Value| v.downcast_ref::<Materials>().expect("materials").to_vec();
     let down = |w: &[u32], _: Option<mr_core::Value>, _: mr_core::PartBits| Box::new(Arc::new(w.to_vec()) as Materials) as mr_core::Value;
-    Port::of::<Materials>(name).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).category(Category::new("planted materials", "A material a cell asked.")).stored(Stored::new(1, up, down))
+    Port::of::<Materials>(name).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).nothing_back().category(Category::new("planted materials", "A material a cell asked.")).stored(Stored::new(1, up, down))
 }
 
 fn compiled(g: &BuiltStructure, lib: &Library) -> Program {

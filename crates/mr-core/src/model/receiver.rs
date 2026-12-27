@@ -16,6 +16,27 @@ pub enum Receiver {
     Strategies(Vec<Choice>),
 }
 
+/// What is said back over the edges of a type, as the type states it.
+#[derive(Clone, Copy, Debug)]
+pub enum SaidBack {
+    /// It does not say: the library refuses the type ([`crate::asking::unstated`]).
+    Unsaid,
+    /// Nothing ([`Port::nothing_back`]).
+    Nothing,
+    /// Values of this type, as a port of it of a name ([`Port::back`](fn@Port::back)).
+    By(fn(PortRole) -> Port),
+}
+
+impl SaidBack {
+    /// The type of what is said, if anything is.
+    pub fn port(self) -> Option<fn(PortRole) -> Port> {
+        match self {
+            SaidBack::By(port) => Some(port),
+            SaidBack::Unsaid | SaidBack::Nothing => None,
+        }
+    }
+}
+
 /// How any receiver of an edge of a type may ask for what it wants ([`Port::asked_by`]).
 pub struct AskedBy {
     /// The strategies one of them is picked of, at first the first.
@@ -29,7 +50,12 @@ impl Port {
     /// receivers say is of the type of `port`. Each input of the type states how it has its part
     /// in that ([`Port::passive`], [`Port::strategies`]).
     pub fn back(mut self, port: fn(PortRole) -> Port) -> Port {
-        self.back = Some(port);
+        self.back = SaidBack::By(port);
+        self
+    }
+    /// A port of a type over whose edges nothing is said back (for the edge type's constructor).
+    pub fn nothing_back(mut self) -> Port {
+        self.back = SaidBack::Nothing;
         self
     }
     /// A port of a type answered back whose receivers may ask by the strategies `asking` tells (for
@@ -110,7 +136,7 @@ impl Component {
 /// The type taken by input `port` that is answered back: its own or, of a type of members, that of
 /// a member its node reads or one of `outputs` carries, to any depth (`whole`: each member is).
 fn answered(port: &Port, outputs: &[Port], whole: bool) -> Option<Port> {
-    if port.back.is_some() {
+    if port.back.port().is_some() {
         return Some(port.clone());
     }
     let parts = port.parts.as_ref().filter(|p| p.members)?;
@@ -134,7 +160,7 @@ pub(crate) fn is_at(named: &str, port: &str) -> bool {
 fn beside_none(c: &Component, port: &Port, named: &str) -> Option<String> {
     let over = c.inputs.iter().chain(&c.outputs).find(|p| p.name == named);
     let Some(over) = over else { return Some(format!("`{named}`, which it has not")) };
-    let Some(back) = answered(over, &c.outputs, false).or_else(|| answered(over, &[], true)).and_then(|of| of.back) else {
+    let Some(back) = answered(over, &c.outputs, false).or_else(|| answered(over, &[], true)).and_then(|of| of.back.port()) else {
         return Some(format!("`{named}`, over whose edges nothing is said back"));
     };
     let of = back(PortRole::UNNAMED);
@@ -167,7 +193,7 @@ pub(crate) fn misfit(c: &Component) -> Option<String> {
         let said = |why: String| Some(format!("its input `{}` {why}", p.name));
         match (answered(p, &c.outputs, false), &p.receiver) {
             (Some(of), None) => {
-                let back = of.back.map_or(String::new(), |b| b(PortRole::UNNAMED).category_name());
+                let back = of.back.port().map_or(String::new(), |b| b(PortRole::UNNAMED).category_name());
                 said(format!(
                     "takes {}, whose receivers say {back} back, and states neither that it is a passive reader (`Port::passive`) nor its strategies (`Port::strategies`)",
                     of.category_name()

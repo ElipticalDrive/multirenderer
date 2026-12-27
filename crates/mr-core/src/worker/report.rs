@@ -192,7 +192,7 @@ impl Declared {
         let port = |d: &DeclaredPort| {
             let of = port_of(lib, d.name, d.ty);
             let DeclaredPort { need, starts_as, kept_as, reads_own, list, .. } = *d;
-            Port { need, starts_as, kept_as, reads_own, list, carries: d.carries.clone(), gives: d.gives.clone(), back: None, ..of }
+            Port { need, starts_as, kept_as, reads_own, list, carries: d.carries.clone(), gives: d.gives.clone(), back: crate::SaidBack::Nothing, ..of }
         };
         let name = self.name;
         Component {

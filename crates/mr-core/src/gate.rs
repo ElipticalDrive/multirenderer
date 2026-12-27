@@ -650,8 +650,8 @@ pub(crate) fn expand(
             Some((Why::Conflict, format!("a gated edge is never fused: its gates stand on it in the compiled program{between}")))
         } else if how != Some(Out::Callable) && port.stored.is_none() {
             Some((Why::TypeMismatch, format!(
-                "mismatched types: a gate on an edge carrying {}, which has no stored form to send: a gate sends what crosses as bytes, and a value is bytes only in its type's stored form{between}",
-                port.category_name()
+                "mismatched types: a gate on an edge carrying {}, which has no stored form to send: a gate sends what crosses as bytes, and of this {}{between}",
+                port.category_name(), port.unsent().unwrap_or_default()
             )))
         } else if crossing && how == Some(Out::Callable) {
             let handed = || crate::asynchronous::handed(structure, lib, inputs, &e.from).map_err(|r| (Why::TypeMismatch, r));

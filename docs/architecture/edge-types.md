@@ -32,6 +32,18 @@ far.
   **◇** Each API names a node's functions per output, so two of its types may name the same
   function.
 
+- **◇** Its one declaration says all that its edges are, can and cannot do, so nothing of it is found
+  only in the code driving them: its mode ([G12]); what is called over them, each function by its
+  name, arguments, result, and whether it is called one at a time or gives a closure called at will;
+  its stored form and other ways into a stream ([T23]); its splits ([T20]); its generators ([T11]);
+  its parts and its empty value; and what is said back over them ([G36]), or that nothing is. What a
+  node calls or gives over an edge is held to that before any code is made.
+- **◇** What follows from the declaration is never stated a second time. A value with a stored form or
+  a way is sent; one of members is sent member by member; one of functions is not, since they run
+  where their caller does and what crosses is their node's state; of any other the type says why
+  not. The knobs an edge brings the node reading it are those of its type's ways and strategies of
+  asking; any other is the node's own.
+
 ### T8–T10 One meaning, stated for every producer
 
 - **◇** A type has one meaning. If a consumer would have to ask who produced a value, there are two

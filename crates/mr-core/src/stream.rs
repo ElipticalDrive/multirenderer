@@ -317,7 +317,7 @@ pub fn port(name: &'static str) -> Port {
     let up = |v: &Value| v.downcast_ref::<Stream>().expect("a raw stream").words();
     let down = |words: &[u32], _: Option<Value>, _: crate::PartBits| Box::new(Stream::of_words(words)) as Value;
     const FIELDS: &[Field] = &[Field { name: "word", word: 0, number: Number::U32 }];
-    Port::of::<Stream>(name).modes(crate::asking::Modes::SYNCHRONOUS.or_other()).category(CATEGORY).stored(Stored { fields: FIELDS, ..Stored::new(1, up, down) })
+    Port::of::<Stream>(name).modes(crate::asking::Modes::SYNCHRONOUS.or_other()).nothing_back().category(CATEGORY).stored(Stored { fields: FIELDS, ..Stored::new(1, up, down) })
 }
 
 /// A way with the port of the type whose values it turns, or why it turns none.
@@ -392,7 +392,7 @@ fn with_own(of: &Port, own: &[Choice]) -> (Port, Vec<(Why, String)>) {
 
 /// Why a value of the type of `port` is neither written nor read.
 fn no_way(port: &Port) -> String {
-    let why = if port.has_members() { "its members are values of their own, each written alone" } else { "it has no stored form" };
+    let why = port.unsent().unwrap_or("it has no stored form");
     format!("`{}` states no way into a raw stream and back: {why}", port.category_name())
 }
 

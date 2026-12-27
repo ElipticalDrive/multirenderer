@@ -236,7 +236,7 @@ pub fn port(role: impl Role) -> Port {
     const FIELDS: &[Field] = &[Field { name: "word", word: 0, number: Number::U32 }];
     let up = |v: &mr_core::Value| v.downcast_ref::<Value>().expect("a state").0.to_vec();
     let down = |words: &[u32], _: Option<mr_core::Value>, _: PartBits| Box::new(Value(words.into())) as mr_core::Value;
-    Port::of::<Value>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other())
+    Port::of::<Value>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).nothing_back()
         .category(Category::new("world state", "What one side of a world's edge wants, holds or cannot give, box by box."))
         .code("scalar", concat!(module_path!(), "::{collect}"))
         .stored(Stored { fields: FIELDS, shared: Some("u32"), ..Stored::new(1, up, down) })

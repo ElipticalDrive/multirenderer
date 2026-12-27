@@ -122,7 +122,7 @@ pub(crate) fn carried(structure: &mut BuiltStructure, of: &mut Vec<usize>, lib: 
     let mut whole: Vec<End> = vec![];
     for (k, e) in structure.edges.iter().enumerate().filter(|(_, e)| !structure.refused.contains(&e.to)) {
         let Some((c, held)) = node(structure, &e.to) else { continue };
-        let Some(back) = held.inputs.iter().find(|p| p.name == e.to.port).and_then(|p| p.back) else { continue };
+        let Some(back) = held.inputs.iter().find(|p| p.name == e.to.port).and_then(|p| p.back.port()) else { continue };
         let stated = c.inputs.iter().find(|p| is_at(p.name, &e.to.port)).and_then(|p| p.receiver.clone());
         if !matches!(stated, Some(Receiver::Strategies(_))) {
             continue;
@@ -214,7 +214,7 @@ fn telling(structure: &mut BuiltStructure, input: &str, back: &Port) -> End {
 
 /// The members of `port` whose type is answered back, or itself, each with what is said back.
 fn answered(port: &Port) -> Vec<(&'static str, Port)> {
-    if let Some(back) = port.back {
+    if let Some(back) = port.back.port() {
         return vec![(port.name, back(crate::PortRole::of(INPUT_PORT)))];
     }
     let members = port.parts.as_ref().filter(|p| p.members).map_or(0, |p| p.parts.len());

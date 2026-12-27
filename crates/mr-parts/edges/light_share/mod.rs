@@ -177,7 +177,7 @@ fn variant(held: mr_core::PartBits) -> Port {
         0 => Stored { types: ONE, ..Stored::new(1, upload::<1>, download::<1>) },
         _ => Stored { types: EACH, held: 1, ..Stored::new(4, upload::<4>, download::<4>) },
     };
-    Port::of::<Value>("").modes(mr_core::asking::Modes::SYNCHRONOUS)
+    Port::of::<Value>("").modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back()
         .code("scalar", concat!(module_path!(), "::{open, narrow}"))
         .functions(FUNCTIONS)
         .element(answers)

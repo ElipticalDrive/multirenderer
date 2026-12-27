@@ -365,7 +365,7 @@ struct Given {
 
 impl Given {
     fn of(input: &str, ty: &str, port: &mr_core::Port, source: Box<dyn Source>, world: Option<usize>) -> Given {
-        let told = port.back.map(|back| InputElement::of(&back(mr_core::PortRole::UNNAMED).category_name(), &[]));
+        let told = port.back.port().map(|back| InputElement::of(&back(mr_core::PortRole::UNNAMED).category_name(), &[]));
         Given { input: input.into(), element: InputElement::of(ty, &[]), told, world, source: Some(source), sourced: None, gone: false }
     }
 
@@ -1039,7 +1039,7 @@ mod tests {
     #[test]
     fn what_went_in_ticks_nobody_asked_at_stands_in_the_whole_as_taken_away() {
         let feed: Member = |path| (path == changing().0).then_some(thinning as crate::NewFeed);
-        let told = |said: bool| said.then(|| (mr_core::asking::told(&all()[0]), changing().1.back.unwrap()(mr_core::PortRole::UNNAMED).category_name()));
+        let told = |said: bool| said.then(|| (mr_core::asking::told(&all()[0]), changing().1.back.port().unwrap()(mr_core::PortRole::UNNAMED).category_name()));
         let mut wrong = vec![];
         for (parts, heard, unasked, set) in [false, true].into_iter().flat_map(|p| (2..6).flat_map(move |h| (1..12).flat_map(move |u| [false, true].map(|s| (p, h, u, s))))) {
             let (_, one) = crate::worlds().swap_remove(0);

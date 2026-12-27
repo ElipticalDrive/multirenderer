@@ -94,19 +94,53 @@ fn an_edge_marked_as_its_type_does_not_support_is_refused_by_name() {
     }
 }
 
-/// The library refuses an edge type of its own that states no mode, by its name; and one claiming
-/// asynchronous edges that has neither an empty value nor a stored form.
+/// The library refuses an edge type of its own that leaves a fact of its edges unsaid, by its name
+/// and that fact alone: its mode; asynchronous edges claimed with neither an empty value nor a stored
+/// form; what is said back; what is called, where a component gives functions of it; how a value is
+/// sent, or why none is. What follows from the rest is not asked for.
 #[test]
-fn a_type_stating_no_mode_is_refused() {
-    let unstated = |port: Port| {
-        let all = crate::meta::refused(&library(None).with_edges(vec![("numbers", vec![port])]));
+fn a_type_leaving_a_fact_of_its_edges_unsaid_is_refused_naming_it() {
+    let refused = |port: Port, called: bool| {
+        let mut lib = library(None);
+        if called {
+            let gives = FnDecl { writes: vec![Write::Output { port: 0, how: Out::Callable }], apis: vec!["native"], ..FnDecl::new("f", Domain::Open) };
+            let c = Component { outputs: vec![Port { name: "out", ..port.clone() }], functions: vec![gives], ..Component::new("", crate::node_maker(|_| Box::new(Hands(false)))) };
+            lib.components_mut().push(("gives", crate::component_maker(move || c.clone())));
+        }
+        let all = crate::meta::refused(&lib.with_edges(vec![("numbers", vec![port])]));
         all.into_iter().filter(|r| r.contains("edge type `numbers`")).collect::<Vec<_>>()
     };
-    let none = unstated(number("", None));
-    assert!(matches!(&none[..], [one] if one.contains("states no mode")), "{none:?}");
-    assert_eq!(unstated(number("", Some(Modes::SYNCHRONOUS))), Vec::<String>::new());
-    assert_eq!(unstated(number("", Some(Modes::ASYNCHRONOUS))), Vec::<String>::new());
-    let bare = unstated(Port::of::<Number>("").modes(Modes::SYNCHRONOUS.or_other()));
-    assert!(matches!(&bare[..], [one] if one.contains("neither an empty value nor a stored form")), "{bare:?}");
-    assert_eq!(unstated(Port::of::<Number>("").modes(Modes::SYNCHRONOUS)), Vec::<String>::new());
+    const ASKED: &[crate::EdgeFn] = &[crate::EdgeFn::closure("f", &[], crate::Passed::Of("number"))];
+    let bare = || Port::of::<Number>("");
+    let both = Modes::SYNCHRONOUS.or_other();
+    for (port, called, said) in [
+        (number("", None).nothing_back(), false, "states no mode"),
+        (bare().modes(both).nothing_back().functions(ASKED), false, "neither an empty value nor a stored form"),
+        (number("", Some(both)), false, "does not say what is said back over its edges"),
+        (bare().modes(Modes::SYNCHRONOUS).nothing_back(), true, "does not say what may be called over its edges"),
+        (bare().modes(Modes::SYNCHRONOUS).nothing_back(), false, "does not say how a value of it is sent"),
+    ] {
+        let all = refused(port, called);
+        assert!(matches!(&all[..], [one] if one.contains(said)), "{all:?}, not `{said}`");
+    }
+    for (port, called) in [
+        (number("", Some(Modes::ASYNCHRONOUS)).nothing_back(), false),
+        (number("", Some(both)).back(|role| number(crate::Role::name(role), None)), false),
+        (bare().modes(Modes::SYNCHRONOUS).nothing_back().functions(ASKED), true),
+        (bare().modes(Modes::SYNCHRONOUS).nothing_back().never_sent("it stays"), false),
+    ] {
+        assert_eq!(refused(port, called), Vec::<String>::new());
+    }
+}
+
+/// Why no value of a type is sent follows from what the type states, and is said of its own words
+/// where nothing else says it.
+#[test]
+fn why_a_value_is_not_sent_follows_from_its_type() {
+    const ASKED: &[crate::EdgeFn] = &[crate::EdgeFn::closure("f", &[], crate::Passed::Of("number"))];
+    let bare = || Port::of::<Number>("");
+    assert_eq!(number("", None).unsent(), None);
+    assert!(bare().functions(ASKED).unsent().is_some_and(|w| w.contains("where their caller runs")));
+    assert_eq!(bare().never_sent("it stays").unsent(), Some("it stays"));
+    assert!(bare().unsent().is_some());
 }
