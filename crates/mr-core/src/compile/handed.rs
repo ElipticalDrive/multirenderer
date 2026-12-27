@@ -122,8 +122,8 @@ impl Program {
         if let Some(f) = &self.failed {
             return self.caller.took = Some(Err(format!("the program failed: {f}")));
         }
-        let with = self.compiled_with();
         loop {
+            let with = self.compiled_with();
             let compiling = match handed.compiling.take().filter(|c| c.with == with) {
                 Some(c) => c,
                 None => match self.compile_handed(&handed.structure, &handed.lib, with.clone()) {
@@ -150,6 +150,13 @@ impl Program {
                 Ok((made, set)) => self.become_handed(made, set, &compiling.structure),
                 Err(e) => Err(super::said(&e)),
             };
+            // A far machine found lost by being told of it is run without, and it takes over beside that.
+            if took.is_err() && self.finds_lost() {
+                self.follow_lost(None, true);
+                if self.failed.is_none() {
+                    continue;
+                }
+            }
             if took.is_ok() {
                 self.caller.taken = Some(handed.structure);
             }

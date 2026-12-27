@@ -412,6 +412,24 @@ impl DynNode for Parting {
     }
 }
 
+/// [`Pairs`], the far side it ran on ended as it is to be made again: asked for other parts.
+struct PairsParting(Pairs);
+
+impl PairsParting {
+    fn new(twice: bool) -> PairsParting {
+        // Ends the far side where a node of this kind ran.
+        drop(Parting::new(1));
+        PairsParting(Pairs(0, twice))
+    }
+}
+
+impl DynNode for PairsParting {
+    fn call(&mut self, f: usize, io: &mut Io) {
+        RAN.store(true, Ordering::Relaxed);
+        self.0.call(f, io);
+    }
+}
+
 /// Each number plus 1000.
 struct Plus;
 
@@ -611,9 +629,20 @@ fn library() -> Library {
         outputs: vec![pairs("pairs").gives("twice")],
         ..Component::new("Pairs, other each run.", mr_core::node_maker(|k| Box::new(Pairs(0, k.gives(Out::pairs, "twice")))))
     };
+    let paired_parting = Component {
+        functions: counter.functions.clone(),
+        new: mr_core::node_maker(|k| Box::new(PairsParting::new(k.gives(Out::pairs, "twice")))),
+        ..paired.clone()
+    };
     let narrow = Component {
         inputs: vec![pairs("pairs")],
         ..Component::new("The pairs' numbers plus 1000.", mr_core::node_maker(|_| Box::new(PlusPairs(false))))
+    };
+    let held = Component {
+        inputs: vec![pairs("pairs")],
+        outputs: plus.outputs.clone(),
+        functions: plus.functions.clone(),
+        ..Component::new("The pairs' numbers plus 1000, then doubled where held.", mr_core::node_maker(|k| Box::new(PlusPairs(k.holds(In::pairs, "twice")))))
     };
     let wide = Component {
         inputs: vec![pairs("pairs").reads("twice")],
@@ -761,7 +790,9 @@ fn library() -> Library {
         ("piecewise", mr_core::component_maker(move || piecewise.clone())),
         ("shining", mr_core::component_maker(move || shining.clone())),
         ("paired", mr_core::component_maker(move || paired.clone())),
+        ("paired_parting", mr_core::component_maker(move || paired_parting.clone())),
         ("stepper", mr_core::component_maker(move || stepper.clone())),
+        ("held", mr_core::component_maker(move || held.clone())),
         ("narrow", mr_core::component_maker(move || narrow.clone())),
         ("wide", mr_core::component_maker(move || wide.clone())),
         ("counter", mr_core::component_maker(move || counter.clone())),
@@ -781,7 +812,7 @@ fn library() -> Library {
         ("rays_ending", mr_core::component_maker(rays_ending)),
         ("elsewhere", mr_core::component_maker(move || elsewhere.clone())),
     ]);
-    let planted = ["piles", "sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "stepper", "narrow", "wide", "counter", "counter_shows", "seven_ending", "still", "ending", "failing", "plus", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
+    let planted = ["piles", "sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "paired_parting", "stepper", "held", "narrow", "wide", "counter", "counter_shows", "seven_ending", "still", "ending", "failing", "plus", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
     derived(lib, &planted)
 }
 
@@ -898,7 +929,8 @@ fn program(machine: Option<&str>, source: &str, reader: &str) -> mr_core::struct
 /// of an input given there, read at its own pace. `two`: a counter there, summed on a second
 /// machine, plus 1000 here; `two_ending`: that machine ended in the third run asking it;
 /// `two_ended`: ended here in a run it answered. `parting`: a counter here, summed there, the
-/// machine ended as that sum is made again; `parting_paced`: read at its own pace. `beside`: `ending` there, and what
+/// machine ended as that sum is made again; `parting_paced`: read at its own pace; `parting_pairs`:
+/// pairs made there, the machine ended as they are made again. `beside`: `ending` there, and what
 /// only nodes here make, which run before it: a counter's numbers, those of the run before, their
 /// sums, what open functions over a count give, and, after the numbers of the one there, what they
 /// gave the run before; `beside_paced`: read at its own pace. `apart`: a counter here, `ending`
@@ -983,6 +1015,11 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
                 "parting" => summed.out("more"),
                 _ => paced(summed.out("more")),
             }
+        }
+        "parting_pairs" => {
+            let read = s.node("held").named("read");
+            read.read("pairs", s.node("paired_parting").named("made").within(there).out("pairs"));
+            read.out("more")
         }
         "apart" => {
             let own = s.node("counter").named("own").out("numbers");
@@ -2622,6 +2659,32 @@ fn a_machine_found_lost_by_a_change_is_diverted_and_the_change_made() {
             _ => assert!(sums(1000).starts_with(&given[given.len() - 3..]), "{change}: {given:?}, not {:?}", sums(1000)),
         }
     }
+}
+
+/// A machine found lost as it is told of an edge observed, or of a structure handed, is run without
+/// as well: the edge is observed, the structure runs, and the caller sees no failure.
+#[test]
+fn a_machine_found_lost_as_it_is_told_is_diverted_and_the_change_made() {
+    let _pairs = rested("parting_pairs", "far-told-pairs");
+    let g = resting("parting_pairs", Some("far-told-pairs"));
+    let mut p = waited(&g).unwrap();
+    (0..2).for_each(|_| drop(shown(&mut p)));
+    assert_eq!(p.diverted(), Vec::<String>::new());
+    let edge = g.structure.edges.iter().position(|e| e.from.node == "made").expect("the pairs' edge");
+    assert_eq!(p.observe(edge, Some("seen")), Ok(()));
+    assert_eq!(p.diverted().len(), 1);
+    assert_eq!(p.next_values().unwrap()[0].words[..], [1001, 1002, 1007, 2, 4, 14]);
+    let _side = rested("parting", "far-told-handed");
+    let g = resting("parting", Some("far-told-handed"));
+    let mut p = waited(&g).unwrap();
+    (0..2).for_each(|_| drop(shown(&mut p)));
+    assert_eq!(p.diverted(), Vec::<String>::new());
+    let mut other = g.structure.clone();
+    other.nodes.iter_mut().find(|n| n.id == "own").expect("the counter").component = "still".into();
+    p.take_structure(&other);
+    assert_eq!(p.took_structure(), Some(Ok(())));
+    assert_eq!(p.diverted().len(), 1);
+    assert_eq!([shown(&mut p)[0], shown(&mut p)[0]], [1, 2]);
 }
 
 /// Where what is to run without the machine cannot be made after all, the loss is the program's

@@ -673,7 +673,8 @@ impl Program {
     /// switched stay so, a switch waiting for its combination made with it.
     /// Refused, nothing changed, where the structure has no such edge, the observation cannot be
     /// (as in the structure's text), a node to be made anew takes its state from no words, or
-    /// making it anew fails (in the caller's part or in any producer).
+    /// making it anew fails (in the caller's part or in any producer). A far machine naming a fallback
+    /// found lost by it is run without ([`super::diverted`]), and the edge observed.
     pub fn observe(&mut self, edge: usize, name: Option<&str>) -> Result<(), String> {
         let Source::BuiltStructure(structure) = &self.source else {
             return Err("a producer's program is observed through the program holding the run".into());
@@ -681,6 +682,6 @@ impl Program {
         let mut structure = structure.clone();
         let e = structure.edges.get_mut(edge).ok_or_else(|| format!("no edge {edge}"))?;
         e.observe = name.map(str::to_string);
-        self.take_now(&structure)
+        self.with_none_lost(|p| p.take_now(&structure))
     }
 }

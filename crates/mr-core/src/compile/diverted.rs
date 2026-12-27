@@ -35,8 +35,9 @@
 //! every node here goes through it as through any run, and whether a loss is found before a run or in
 //! one makes no difference to what they give.
 //!
-//! A change asked of a node there between two runs (a knob, starting over) may find the loss too: what
-//! runs without the machine takes over at once, and the change is made to the node standing in.
+//! A change made between two runs that asks the machine (a knob of a node there, starting one over, an
+//! edge observed, a structure handed) may find the loss too: what runs without the machine takes over
+//! at once, and the change is made to that.
 //!
 //! Where what is to run without it is refused, the program fails with the loss, as where the machine
 //! names no fallback, and the refusal is said with it.
@@ -132,11 +133,7 @@ impl Program {
             let changed = change(self);
             // A part's is seen to by the program holding it, and a failed one stays so.
             let follows = matches!(self.source, Source::BuiltStructure(_)) && self.failed.is_none();
-            let mut lost = vec![];
-            if changed.is_err() && follows {
-                self.join_lost(&mut lost);
-            }
-            if lost.is_empty() {
+            if changed.is_ok() || !follows || !self.finds_lost() {
                 return changed;
             }
         }
@@ -150,6 +147,13 @@ impl Program {
         self.failed = None;
         self.leave_run();
         Some(lost)
+    }
+
+    /// Whether a machine naming a fallback is found lost that it does not run without yet.
+    pub(super) fn finds_lost(&self) -> bool {
+        let mut lost = vec![];
+        self.join_lost(&mut lost);
+        !lost.is_empty()
     }
 
     /// Joins to `lost` the machines naming a fallback found lost by a run of a producer, or by
