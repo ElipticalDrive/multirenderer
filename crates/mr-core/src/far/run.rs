@@ -1275,6 +1275,8 @@ pub(crate) fn again<'g>(
 mod tests {
     use crate::{Structure, structure::BuiltStructure};
 
+    crate::parts! { Planted { Some = "some" } }
+
     /// A program of two far machines, each naming a fallback here: two nodes on the one (one of
     /// them by the default unit), one on the other, one here; `lost`, on which unit what stood on
     /// that machine is written instead.
@@ -1285,15 +1287,15 @@ mod tests {
         s.default_unit(a);
         s.fallback("one", here);
         s.fallback("other", spare);
-        let stood = |name: &str, on, instead, lost: bool| s.node("some").named(name).within(if lost { instead } else { on });
+        let stood = |name: &str, on, instead, lost: bool| s.add(Planted::Some).named(name).within(if lost { instead } else { on });
         let first = stood("first", a, here, lost[0]);
         // Placed nowhere, so on the default unit.
-        let second = s.node("some").named("second");
+        let second = s.add(Planted::Some).named("second");
         let second = if lost[0] { second.within(here) } else { second };
         second.read("in", first.out("out")).late();
         let third = stood("third", b, spare, lost[1]);
         third.read("in", second.out("out")).asynchronous();
-        let fourth = s.node("some").named("fourth").within(spare);
+        let fourth = s.add(Planted::Some).named("fourth").within(spare);
         fourth.read("in", third.out("out"));
         s.output(fourth.out("out")).named("o");
         s.built().unwrap()

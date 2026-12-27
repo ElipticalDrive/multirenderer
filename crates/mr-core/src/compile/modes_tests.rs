@@ -5,6 +5,8 @@ use crate::{
     structure::Structure,
 };
 
+crate::parts! { Planted { Makes = "makes", Takes = "takes" } }
+
 struct Number(u32);
 
 /// Makes 7; taking a number, hands it on.
@@ -46,7 +48,7 @@ const EDGE: &str = "s.out -> r.in";
 /// How the edge from the source to the reader came out, or the refusal of it.
 fn compiled(modes: Option<Modes>, mark: &str) -> Result<EdgeHow, Vec<Invalid>> {
     let structure = Structure::default();
-    let (s, r) = (structure.node("makes").named("s"), structure.node("takes").named("r"));
+    let (s, r) = (structure.add(Planted::Makes).named("s"), structure.add(Planted::Takes).named("r"));
     let edge = r.read("in", s.out("out"));
     match mark {
         "" => {}

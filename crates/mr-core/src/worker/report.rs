@@ -417,6 +417,8 @@ mod tests {
     use super::*;
     use crate::{NodeType, Structure};
 
+    crate::parts! { Planted { SomeCamera = "some_camera" } }
+
     /// A structure stating units, one of another machine and its fallback, a group of units, the default unit, an input node, a node of
     /// every call, a group, an edge of every mark and gate, and an output comes back equal,
     /// with the place of every call.
@@ -431,7 +433,7 @@ mod tests {
         let all = s.work_group(&[k, both]);
         s.default_unit(k);
         let view = s.input("some category").named("view").field("x", 1);
-        let cam = s.node("some_camera").knob("tilt", 0.5).within(all).api("some_api").on(&["dev"]).by("some way").of("some category");
+        let cam = s.add(Planted::SomeCamera).knob("tilt", 0.5).within(all).api("some_api").on(&["dev"]).by("some way").of("some category");
         let g = s.group("some members").member("a", view);
         cam.read("view", view).asynchronous().knob("latency", 2).observe("seen");
         cam.read("before", view).late();

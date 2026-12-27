@@ -10,6 +10,14 @@ use crate::{
     structure::{BuiltStructure, Structure},
 };
 
+crate::parts! {
+    Kind {
+        Source = "source", Joins = "joins", Asks = "asks", Passive = "passive", Halves = "halves",
+        EndsSource = "ends_source", EndsReceiver = "ends_receiver", Wishes = "wishes",
+        Keeps = "keeps", Other = "other", All = "all",
+    }
+}
+
 /// The numbers of the edge.
 struct List(Vec<u32>);
 /// What is said over it, a state: a number of each who says it, or nothing.
@@ -137,12 +145,12 @@ fn strategy(name: &'static str) -> crate::Choice {
 
 /// The source read by two receivers of the components `kinds`, the first wanting 3 and the second 5,
 /// the first's edge asynchronous or not; what both give joined.
-fn read_by(kinds: [&str; 2], asynchronous: bool) -> BuiltStructure {
+fn read_by(kinds: [Kind; 2], asynchronous: bool) -> BuiltStructure {
     let s = Structure::default();
-    let source = s.node("source").named("s");
-    let all = s.node("joins").named("both");
+    let source = s.add(Kind::Source).named("s");
+    let all = s.add(Kind::Joins).named("both");
     for (kind, name, to, wants) in [(kinds[0], "one", "a", 3.0), (kinds[1], "two", "b", 5.0)] {
-        let reader = s.node(kind).named(name).knob("wants", wants);
+        let reader = s.add(kind).named(name).knob("wants", wants);
         let edge = reader.read("in", source.out("out"));
         if asynchronous && name == "one" {
             edge.asynchronous();
@@ -158,13 +166,13 @@ fn read_by(kinds: [&str; 2], asynchronous: bool) -> BuiltStructure {
 /// nothing, and does not stand in the way of the other.
 #[test]
 fn what_receivers_say_reaches_the_node_writing_their_edge_in_the_run_after() {
-    for (kinds, wants) in [(["asks", "asks"], &[3, 5][..]), (["asks", "passive"], &[3])] {
+    for (kinds, wants) in [([Kind::Asks, Kind::Asks], &[3, 5][..]), ([Kind::Asks, Kind::Passive], &[3])] {
         let heard = Heard::default();
         let mut p = Program::compile(&read_by(kinds, false), &library(&heard)).unwrap_or_else(|e| panic!("{e:?}"));
         for run in 1..=4 {
             let out = p.next_values().unwrap_or_else(|f| panic!("{f}"));
             assert_eq!(out.len(), 1, "what is said is no output: {out:?}");
-            let second = if kinds[1] == "asks" { vec![run, run] } else { vec![run] };
+            let second = if kinds[1] == Kind::Asks { vec![run, run] } else { vec![run] };
             assert_eq!(out[0].words[..], [vec![run, run], second].concat(), "{kinds:?}, run {run}: told with the value it is said of");
         }
         let after = |run: u32| Some(wants.iter().map(|w| run * 10 + w).collect());
@@ -178,20 +186,20 @@ fn what_receivers_say_reaches_the_node_writing_their_edge_in_the_run_after() {
 fn where_one_receiver_wants_all_nothing_is_said_over_its_edge() {
     let lib = library(&Heard::default());
     let made = |kinds, stage| through(&read_by(kinds, false), &lib, stage).unwrap_or_else(|e| panic!("{e:?}")).structure;
-    for kinds in [["asks", "all"], ["all", "all"], ["passive", "all"], ["passive", "passive"]] {
+    for kinds in [[Kind::Asks, Kind::All], [Kind::All, Kind::All], [Kind::Passive, Kind::All], [Kind::Passive, Kind::Passive]] {
         assert_eq!(made(kinds, Through::Back), made(kinds, Through::Members), "{kinds:?}");
     }
-    assert_ne!(made(["asks", "asks"], Through::Back), made(["asks", "asks"], Through::Members));
+    assert_ne!(made([Kind::Asks, Kind::Asks], Through::Back), made([Kind::Asks, Kind::Asks], Through::Members));
 }
 
 /// The source read by the receivers `one` and, where `both`, `two`, over asynchronous edges; each
 /// `apart`, a section of its own, or of the one asked for.
 fn read_apart(both: bool, apart: bool) -> BuiltStructure {
     let s = Structure::default();
-    let source = s.node("source").named("s");
-    let all = s.node("joins").named("both");
+    let source = s.add(Kind::Source).named("s");
+    let all = s.add(Kind::Joins).named("both");
     let read = |name: &str, wants: f64, to: &[&'static str]| {
-        let reader = s.node("asks").named(name).knob("wants", wants);
+        let reader = s.add(Kind::Asks).named(name).knob("wants", wants);
         reader.read("in", source.out("out")).asynchronous();
         for to in to {
             let edge = all.read(*to, reader.out("out"));
@@ -340,7 +348,7 @@ fn what_a_function_apart_says_of_its_node_s_value_crosses_with_it() {
 /// What is said over an iterated or a gated edge is refused, naming the edge and who says it.
 #[test]
 fn what_is_said_over_a_gated_edge_is_refused_by_name() {
-    let mut g = read_by(["asks", "asks"], false);
+    let mut g = read_by([Kind::Asks, Kind::Asks], false);
     let refused = |g: &BuiltStructure| -> Vec<(String, String)> {
         let of_kind = |e: Invalid| (e.why == Why::NotBuilt).then_some((e.at, e.reason));
         Program::refused(g, &library(&Heard::default()), Options::default()).into_iter().filter_map(of_kind).collect()
@@ -359,7 +367,7 @@ fn an_input_read_at_its_own_pace_hears_and_is_heard_with_its_values() {
     for asynchronous in [false, true] {
         let s = Structure::default();
         let input = s.input(&list("").category_name()).named("given");
-        let (one, joins) = (s.node("asks").named("one").knob("wants", 3.0), s.node("joins").named("both"));
+        let (one, joins) = (s.add(Kind::Asks).named("one").knob("wants", 3.0), s.add(Kind::Joins).named("both"));
         let edge = one.read("in", input);
         if asynchronous {
             edge.asynchronous();
@@ -391,8 +399,8 @@ fn what_an_input_s_source_tells_is_wired_as_any_output() {
     for asks in [false, true] {
         let s = Structure::default();
         let input = s.input(&list("").category_name()).named("given");
-        let (reads, other) = (s.node(if asks { "asks" } else { "passive" }).named("reads"), s.node("passive").named("other"));
-        let count = s.node("halves").named("count");
+        let (reads, other) = (s.add(if asks { Kind::Asks } else { Kind::Passive }).named("reads"), s.add(Kind::Passive).named("other"));
+        let count = s.add(Kind::Halves).named("count");
         reads.read("in", input);
         other.read("in", count.out("out"));
         other.read("told", input.told());
@@ -421,7 +429,7 @@ fn what_an_input_s_source_tells_is_wired_as_any_output() {
 fn what_is_told_of_a_type_not_answered_back_is_refused() {
     let s = Structure::default();
     let input = s.input(&wish("").category_name()).named("given");
-    let reads = s.node("passive").named("reads");
+    let reads = s.add(Kind::Passive).named("reads");
     reads.read("in", s.input(&list("").category_name()).named("numbers"));
     reads.read("told", input.told());
     s.output(reads.out("out")).named("out");
@@ -507,7 +515,7 @@ fn ends_joined(is: Is) -> (BuiltStructure, Library, Seen) {
     }
     lib.components_mut().extend(made.map(|(name, c)| (name, crate::component_maker(move || c.clone()))));
     let s = Structure::default();
-    let (source, one, joins) = (s.node("ends_source").named("s"), s.node("ends_receiver"), s.node("joins").named("both"));
+    let (source, one, joins) = (s.add(Kind::EndsSource).named("s"), s.add(Kind::EndsReceiver), s.add(Kind::Joins).named("both"));
     let one = if is == Is::Unread { one.within(s.unit(&["far"]).named("u")) } else { one }.named("one");
     one.read("in", source.out("out")).asynchronous();
     let read = if is == Is::Read { one.out("out") } else { source.out("out") };
@@ -515,7 +523,7 @@ fn ends_joined(is: Is) -> (BuiltStructure, Library, Seen) {
     joins.read("b", read).asynchronous();
     s.output(joins.out("out")).named("out");
     if is == Is::ReadApart {
-        let apart = s.node("joins").named("apart");
+        let apart = s.add(Kind::Joins).named("apart");
         apart.read("a", one.out("out")).asynchronous();
         apart.read("b", one.out("out")).asynchronous();
         s.output(apart.out("out")).named("one");
@@ -686,7 +694,7 @@ fn a_source_begun_in_a_switch_runs_for_what_it_hears() {
     let (structure, lib, ends) = ends_joined(Is::Read);
     ends.0.lock().unwrap().says = 7;
     let s = Structure::default();
-    let (other, joins) = (s.node("source"), s.node("joins").named("both"));
+    let (other, joins) = (s.add(Kind::Source), s.add(Kind::Joins).named("both"));
     joins.read("a", other.out("out")).asynchronous();
     joins.read("b", other.out("out")).asynchronous();
     s.output(joins.out("out")).named("out");
@@ -797,7 +805,7 @@ fn wishing(deterministic: bool) -> (Program, Planting1) {
     let wishes = Component { inputs, outputs, functions, ..Component::new("", crate::node_maker(move |_| Box::new(Wishes(of.clone())))) };
     lib.components_mut().extend([("wishes", crate::component_maker(move || wishes.clone()))]);
     let s = Structure::default();
-    let one = s.node("wishes").named("one");
+    let one = s.add(Kind::Wishes).named("one");
     one.read("in", s.input(&list("").category_name()).named("given"));
     s.output(one.out("out")).named("out");
     let p = Program::compile_with(&s.built().unwrap_or_else(|e| panic!("{e}")), &lib, unmerged(deterministic)).unwrap_or_else(|e| panic!("{e:?}"));
@@ -955,9 +963,9 @@ impl crate::asking::Source for Gives {
 /// output given twice; and the source of the input node, [`Gives`] 5.
 fn given_by_a_source(deterministic: bool, apart: bool) -> (Program, Arc<crate::asking::Sourced>) {
     let s = Structure::default();
-    let one = s.node("passive").named("one");
+    let one = s.add(Kind::Passive).named("one");
     one.read("in", s.input(&list("").category_name()).named("given"));
-    let both = s.node("joins").named("both");
+    let both = s.add(Kind::Joins).named("both");
     for to in ["a", "b"] {
         let edge = both.read(to, one.out("out"));
         if apart {
@@ -1030,19 +1038,19 @@ fn a_program_is_not_settled_while_a_source_is_to_be_told_that_a_section_began_ov
     let other = lib.component("passive").expect("planted");
     let made = [("keeps", keeps), ("other", other)].map(|(n, c)| (n, crate::component_maker(move || c.clone())));
     lib.components_mut().extend(made);
-    let with = |component: &str| {
+    let with = |component: Kind| {
         let s = Structure::default();
-        let of = s.node(component).named("of");
+        let of = s.add(component).named("of");
         of.read("in", s.input(&list("").category_name()).named("beside"));
-        let keeps = s.node("keeps").named("keeps");
+        let keeps = s.add(Kind::Keeps).named("keeps");
         keeps.read("a", s.input(&list("").category_name()).named("given"));
         keeps.read("b", of.out("out")).asynchronous();
-        let shows = s.node("passive").named("shows");
+        let shows = s.add(Kind::Passive).named("shows");
         shows.read("in", keeps.out("out")).asynchronous();
         s.output(shows.out("out")).named("out");
         s.built().unwrap_or_else(|e| panic!("{e}"))
     };
-    let mut p = Program::compile_with(&with("passive"), &lib, unmerged(false)).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = Program::compile_with(&with(Kind::Passive), &lib, unmerged(false)).unwrap_or_else(|e| panic!("{e:?}"));
     let told = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let _source = p.source("given", Box::new(GivesLate(Arc::default(), 0, told.clone()))).unwrap();
     let told = || told.load(std::sync::atomic::Ordering::SeqCst);
@@ -1055,7 +1063,7 @@ fn a_program_is_not_settled_while_a_source_is_to_be_told_that_a_section_began_ov
         ask(&mut p, 1);
         quiet(&p);
     }
-    p.take_structure(&with("other"));
+    p.take_structure(&with(Kind::Other));
     let began = std::time::Instant::now();
     let before = loop {
         let before = told();
@@ -1130,14 +1138,14 @@ fn wanting_through(between: usize, deterministic: bool) -> (Program, Planting1, 
     let wishes = Component { inputs, outputs, functions, ..Component::new("", crate::node_maker(move |_| Box::new(Wishes(of.clone())))) };
     lib.components_mut().extend([("wishes", crate::component_maker(move || wishes.clone()))]);
     let s = Structure::default();
-    let mut last = s.node("wishes").named("one");
+    let mut last = s.add(Kind::Wishes).named("one");
     last.read("in", s.input(&list("").category_name()).named("given"));
     for k in 0..between {
-        let next = s.node("passive").named(&format!("between{k}"));
+        let next = s.add(Kind::Passive).named(&format!("between{k}"));
         next.read("in", last.out("out")).asynchronous();
         last = next;
     }
-    let shows = s.node("passive").named("shows");
+    let shows = s.add(Kind::Passive).named("shows");
     shows.read("in", last.out("out")).asynchronous();
     s.output(shows.out("out")).named("out");
     let mut p = Program::compile_with(&s.built().unwrap_or_else(|e| panic!("{e}")), &lib, unmerged(deterministic)).unwrap_or_else(|e| panic!("{e:?}"));

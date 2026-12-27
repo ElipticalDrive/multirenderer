@@ -8,6 +8,8 @@ use crate::{
     model::Access, structure::Structure,
 };
 
+crate::parts! { Planted { Joins = "joins", Makes = "makes", Takes = "takes", Counts = "counts" } }
+
 struct List(Vec<u32>);
 
 /// What each planted node (its knob `log`) made or took, a list a run.
@@ -93,25 +95,25 @@ fn library(logs: &Logs, changes: bool) -> Library {
 fn compiled((main, fast, observed): (bool, bool, bool), waiting: f64, changes: bool) -> (Program, Logs) {
     let logs = Logs::default();
     let structure = Structure::default();
-    let node = |component: &str, name: &str, log: usize| structure.node(component).named(name).knob("log", log as f64);
-    let (s, slow, back) = (node("makes", "s", S), node("takes", "slow", SLOW), node("takes", "back", BACK));
+    let node = |component: Planted, name: &str, log: usize| structure.add(component).named(name).knob("log", log as f64);
+    let (s, slow, back) = (node(Planted::Makes, "s", S), node(Planted::Takes, "slow", SLOW), node(Planted::Takes, "back", BACK));
     let edge = slow.read("in", s.out("out")).asynchronous().knob("waiting", waiting);
     if observed {
         edge.observe("seen");
     }
     back.read("in", slow.out("out")).asynchronous();
-    let all = structure.node("joins").named("all");
+    let all = structure.add(Planted::Joins).named("all");
     all.read("a", back.out("out"));
     if fast {
-        let reader = node("takes", "fast", FAST);
+        let reader = node(Planted::Takes, "fast", FAST);
         reader.read("in", s.out("out")).asynchronous();
         all.read("b", reader.out("out"));
     } else {
-        all.read("b", node("makes", "beside", BESIDE).out("out"));
+        all.read("b", node(Planted::Makes, "beside", BESIDE).out("out"));
     }
     match main {
         true => all.read("c", s.out("out")),
-        false => all.read("c", node("makes", "another", ANOTHER).out("out")),
+        false => all.read("c", node(Planted::Makes, "another", ANOTHER).out("out")),
     };
     structure.output(all.out("out")).named("out");
     (made(&structure, &logs, changes), logs)
@@ -222,8 +224,8 @@ fn a_section_nobody_wants_a_value_of_stands_still() {
 fn an_output_replaced_untaken_is_counted() {
     let logs = Logs::default();
     let structure = Structure::default();
-    let s = structure.node("makes").named("s").knob("log", S as f64);
-    let reader = structure.node("takes").named("reader").knob("log", FAST as f64);
+    let s = structure.add(Planted::Makes).named("s").knob("log", S as f64);
+    let reader = structure.add(Planted::Takes).named("reader").knob("log", FAST as f64);
     reader.read("in", s.out("out")).asynchronous();
     structure.output(s.out("out")).named("s");
     structure.output(reader.out("out")).named("read");
@@ -259,14 +261,14 @@ fn a_state_is_held_under_one_number_and_changes_are_counted_once() {
         let logs = Logs::default();
         let lib = library(&logs, changes);
         let structure = Structure::default();
-        let node = |component: &str, name: &str, log: usize| structure.node(component).named(name).knob("log", log as f64);
-        let (s, slow, back) = (node("makes", "s", S), node("counts", "slow", SLOW), node("takes", "back", BACK));
+        let node = |component: Planted, name: &str, log: usize| structure.add(component).named(name).knob("log", log as f64);
+        let (s, slow, back) = (node(Planted::Makes, "s", S), node(Planted::Counts, "slow", SLOW), node(Planted::Takes, "back", BACK));
         slow.read("in", s.out("out")).asynchronous().knob("waiting", 3.0);
         back.read("in", slow.out("out")).asynchronous();
-        let all = structure.node("joins").named("all");
+        let all = structure.add(Planted::Joins).named("all");
         all.read("a", back.out("out"));
-        all.read("b", node("makes", "beside", BESIDE).out("out"));
-        all.read("c", node("makes", "another", ANOTHER).out("out"));
+        all.read("b", node(Planted::Makes, "beside", BESIDE).out("out"));
+        all.read("c", node(Planted::Makes, "another", ANOTHER).out("out"));
         structure.output(all.out("out")).named("out");
         let options = Options { deterministic: true, merge: Merge::Off, ..Options::default() };
         let mut p = Program::compile_with(&structure.built().unwrap(), &lib, options).unwrap_or_else(|e| panic!("{e:?}"));

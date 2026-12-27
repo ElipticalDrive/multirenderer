@@ -5,8 +5,16 @@ use std::sync::{Arc, Mutex};
 use super::*;
 use crate::{
     Component, Domain, DynNode, FnDecl, InputElement, Io, KnobDecl, Merge, Out, Port, Read, Value, Write, asynchronous::Paused,
-    model::Access, structure::{Gate, Structure},
+    model::Access, structure::{Gate, Part, Structure},
 };
+
+crate::parts! {
+    Planted {
+        Shows = "shows", Adds = "adds", Counts = "counts", Passes = "passes", Keeps = "keeps",
+        Gives = "gives", ShowsBoth = "shows_both", AddsBoth = "adds_both", Changes = "changes",
+        BothKept = "both_kept",
+    }
+}
 
 struct Numbers(Vec<u32>);
 
@@ -152,8 +160,8 @@ fn built(write: impl Fn(&Structure)) -> BuiltStructure {
 }
 
 /// Node `name`, of number `id`, adding `by`.
-fn node<'s>(s: &'s Structure, component: &str, name: &str, (id, by): (i32, i32)) -> crate::structure::Node<'s> {
-    s.node(component).named(name).knob("id", id).knob("by", by)
+fn node<'s>(s: &'s Structure, component: Planted, name: &str, (id, by): (i32, i32)) -> crate::structure::Node<'s> {
+    s.add(component).named(name).knob("id", id).knob("by", by)
 }
 
 /// What output `name` shows in the last of ten runs, in which whatever can run did.
@@ -190,7 +198,7 @@ const FAILS: u32 = 999;
 
 /// `pure`, of a section of its own, shown as output `out`.
 fn show(s: &Structure, pure: crate::structure::Node) {
-    let shows = node(s, "shows", "shows", (SHOWS as i32, 0));
+    let shows = node(s, Planted::Shows, "shows", (SHOWS as i32, 0));
     shows.read("a", pure.out("out")).asynchronous();
     s.output(shows.out("out")).named("out");
 }
@@ -200,8 +208,8 @@ fn show(s: &Structure, pure: crate::structure::Node) {
 #[test]
 fn a_value_held_is_read_once_and_a_knob_set_makes_one_more() {
     let (mut p, runs) = planted(|s| {
-        let pure = node(s, "adds", "pure", (1, 100));
-        pure.read("a", node(s, "counts", "counts", (0, 0)).out("out")).asynchronous();
+        let pure = node(s, Planted::Adds, "pure", (1, 100));
+        pure.read("a", node(s, Planted::Counts, "counts", (0, 0)).out("out")).asynchronous();
         show(s, pure);
     });
     shown(&mut p, "out");
@@ -223,7 +231,7 @@ fn a_value_held_is_read_once_and_a_knob_set_makes_one_more() {
 #[test]
 fn a_value_set_at_an_input_node_makes_one_more() {
     let (mut p, runs) = planted(|s| {
-        let pure = node(s, "adds", "pure", (1, 100));
+        let pure = node(s, Planted::Adds, "pure", (1, 100));
         pure.read("a", s.input("Numbers").named("x"));
         show(s, pure);
     });
@@ -245,12 +253,12 @@ fn a_value_set_that_is_held_makes_none() {
             move |s: &Structure| {
                 let x = s.input("Numbers").named("x");
                 for (name, id) in [("pure", PURE), ("more", 3)].into_iter().take(readers) {
-                    let pure = node(s, "adds", name, (id as i32, 100));
+                    let pure = node(s, Planted::Adds, name, (id as i32, 100));
                     match apart {
                         true => _ = pure.read("a", x).asynchronous(),
                         false => _ = pure.read("a", x),
                     }
-                    let shows = node(s, "shows", &format!("shows_{name}"), (10 + id as i32, 0));
+                    let shows = node(s, Planted::Shows, &format!("shows_{name}"), (10 + id as i32, 0));
                     shows.read("a", pure.out("out")).asynchronous();
                     s.output(shows.out("out")).named(name);
                 }
@@ -287,7 +295,7 @@ fn a_value_set_that_is_held_makes_none() {
 fn changes_set_that_hold_none_make_none() {
     for apart in [false, true] {
         let (mut p, _) = planted(|s| {
-            let (passes, keeps) = (node(s, "passes", "passes", (0, 0)), node(s, "keeps", "keeps", (0, 0)));
+            let (passes, keeps) = (node(s, Planted::Passes, "passes", (0, 0)), node(s, Planted::Keeps, "keeps", (0, 0)));
             let edge = passes.read("a", s.input("Added").named("x"));
             if apart {
                 edge.asynchronous();
@@ -315,7 +323,7 @@ fn changes_set_that_hold_none_make_none() {
 fn a_value_set_wakes_a_section_that_stands() {
     let runs = Runs::default();
     let chain = built(|s| {
-        let (first, pure) = (node(s, "adds", "first", (3, 10)), node(s, "adds", "pure", (1, 100)));
+        let (first, pure) = (node(s, Planted::Adds, "first", (3, 10)), node(s, Planted::Adds, "pure", (1, 100)));
         first.read("a", s.input("Numbers").named("x"));
         pure.read("a", first.out("out")).asynchronous();
         show(s, pure);
@@ -338,8 +346,8 @@ fn a_value_set_wakes_a_section_that_stands() {
 #[test]
 fn a_section_that_stands_fails_with_what_it_reads() {
     let (mut p, _) = planted(|s| {
-        let pure = node(s, "adds", "pure", (1, 100));
-        pure.read("a", node(s, "gives", "seven", (0, 7)).out("out")).asynchronous();
+        let pure = node(s, Planted::Adds, "pure", (1, 100));
+        pure.read("a", node(s, Planted::Gives, "seven", (0, 7)).out("out")).asynchronous();
         show(s, pure);
     });
     assert_eq!(shown(&mut p, "out"), 107);
@@ -354,11 +362,11 @@ fn a_section_that_stands_fails_with_what_it_reads() {
 fn a_constant_is_given_once_and_again_to_who_is_new_alone() {
     let write = |more: bool| {
         move |s: &Structure| {
-            let pure = node(s, "adds", "pure", (1, 100));
-            pure.read("a", node(s, "gives", "seven", (0, 7)).out("out"));
+            let pure = node(s, Planted::Adds, "pure", (1, 100));
+            pure.read("a", node(s, Planted::Gives, "seven", (0, 7)).out("out"));
             show(s, pure);
             if more {
-                let reads = node(s, "adds", "reads", (3, 1000));
+                let reads = node(s, Planted::Adds, "reads", (3, 1000));
                 reads.read("a", pure.out("out")).asynchronous();
                 s.output(reads.out("out")).named("more");
             }
@@ -390,10 +398,10 @@ fn an_output_asked_for_again_is_given_a_constant_past_a_gate_too() {
     for gated in [false, true] {
         let (mut p, _) = planted(|s| {
             // Read by both, it makes one section of them, the main one.
-            let beside = node(s, "gives", "beside", (0, 1));
+            let beside = node(s, Planted::Gives, "beside", (0, 1));
             for (name, by) in [("one", 10), ("two", 20)] {
-                let shows = node(s, "shows_both", name, (5, 0));
-                let edge = shows.read("a", node(s, "gives", &format!("gives_{name}"), (6, by)).out("out")).asynchronous();
+                let shows = node(s, Planted::ShowsBoth, name, (5, 0));
+                let edge = shows.read("a", node(s, Planted::Gives, &format!("gives_{name}"), (6, by)).out("out")).asynchronous();
                 if gated {
                     edge.gate(Gate::default().knob("latency", 0));
                 }
@@ -421,9 +429,9 @@ fn an_output_asked_for_again_is_given_a_constant_past_a_gate_too() {
 #[test]
 fn a_value_that_never_comes_holds_up_nothing() {
     let (mut p, runs) = planted(|s| {
-        let pure = node(s, "adds_both", "pure", (1, 100));
-        pure.read("a", node(s, "counts", "counts", (0, 0)).out("out")).asynchronous();
-        pure.read("b", node(s, "counts", "never", (4, 0)).out("out")).asynchronous();
+        let pure = node(s, Planted::AddsBoth, "pure", (1, 100));
+        pure.read("a", node(s, Planted::Counts, "counts", (0, 0)).out("out")).asynchronous();
+        pure.read("b", node(s, Planted::Counts, "never", (4, 0)).out("out")).asynchronous();
         show(s, pure);
     });
     let _never = paused(&p, "never");
@@ -438,7 +446,7 @@ fn a_value_that_never_comes_holds_up_nothing() {
 #[test]
 fn a_program_of_constants_settles() {
     let write = |s: &Structure| {
-        let (pure, seven) = (node(s, "adds", "pure", (1, 100)), node(s, "gives", "seven", (0, 7)));
+        let (pure, seven) = (node(s, Planted::Adds, "pure", (1, 100)), node(s, Planted::Gives, "seven", (0, 7)));
         pure.read("a", seven.out("out")).asynchronous();
         show(s, pure);
     };
@@ -472,9 +480,9 @@ fn a_run_settled_shows_the_value_of_its_number_through_every_section() {
     for between in 0..4 {
         for _ in 0..20 {
             let mut p = compiled(&|s| {
-                let mut last = node(s, "counts", "counts", (0, 0));
+                let mut last = node(s, Planted::Counts, "counts", (0, 0));
                 for k in 0..between {
-                    let stands = node(s, "shows", &format!("between{k}"), (10 + k, 0));
+                    let stands = node(s, Planted::Shows, &format!("between{k}"), (10 + k, 0));
                     stands.read("a", last.out("out")).asynchronous();
                     last = stands;
                 }
@@ -485,7 +493,7 @@ fn a_run_settled_shows_the_value_of_its_number_through_every_section() {
         }
     }
     let mut p = compiled(&|s| {
-        let (one, other) = (node(s, "shows", "one", (10, 1)), node(s, "shows", "other", (11, 1)));
+        let (one, other) = (node(s, Planted::Shows, "one", (10, 1)), node(s, Planted::Shows, "other", (11, 1)));
         one.read("a", other.out("out")).asynchronous();
         other.read("a", one.out("out")).asynchronous();
         show(s, one);
@@ -494,10 +502,10 @@ fn a_run_settled_shows_the_value_of_its_number_through_every_section() {
     // What reads one of such a cycle waits for it: `one` gives 1 of nothing first.
     for _ in 0..20 {
         let mut p = compiled(&|s| {
-            let (one, other) = (node(s, "shows", "one", (10, 1)), node(s, "shows", "other", (11, 1)));
+            let (one, other) = (node(s, Planted::Shows, "one", (10, 1)), node(s, Planted::Shows, "other", (11, 1)));
             one.read("a", other.out("out")).asynchronous();
             other.read("a", one.out("out")).asynchronous();
-            let behind = node(s, "shows", "behind", (12, 100));
+            let behind = node(s, Planted::Shows, "behind", (12, 100));
             behind.read("a", one.out("out")).asynchronous();
             show(s, behind);
         });
@@ -510,7 +518,7 @@ fn a_run_settled_shows_the_value_of_its_number_through_every_section() {
 #[test]
 fn a_check_shows_what_it_feeds_in_the_run_taking_it() {
     let mut checked = built(|s| {
-        let counts = node(s, "counts", "counts", (0, 0));
+        let counts = node(s, Planted::Counts, "counts", (0, 0));
         s.output(counts.out("out")).named("fed");
         show(s, counts);
     });
@@ -530,10 +538,10 @@ fn a_check_shows_what_it_feeds_in_the_run_taking_it() {
 fn a_cycle_and_a_section_reading_itself_go_on() {
     for (name, late) in [("a cycle", None), ("itself", Some(false)), ("itself late", Some(true))] {
         let (mut p, runs) = planted(|s| {
-            let pure = node(s, "adds", "pure", (1, 1));
+            let pure = node(s, Planted::Adds, "pure", (1, 1));
             let edge = match late {
                 None => {
-                    let other = node(s, "adds", "other", (3, 1));
+                    let other = node(s, Planted::Adds, "other", (3, 1));
                     other.read("a", pure.out("out")).asynchronous();
                     pure.read("a", other.out("out"))
                 }
@@ -553,13 +561,13 @@ fn a_cycle_and_a_section_reading_itself_go_on() {
 fn a_structure_taken_over_makes_one_more_where_it_makes_it_otherwise() {
     let write = |by: i32, beside: i32, joined: bool| {
         move |s: &Structure| {
-            let pure = node(s, "adds", "pure", (1, by));
-            let edge = pure.read("a", node(s, "gives", "seven", (0, 7)).out("out"));
+            let pure = node(s, Planted::Adds, "pure", (1, by));
+            let edge = pure.read("a", node(s, Planted::Gives, "seven", (0, 7)).out("out"));
             if !joined {
                 edge.asynchronous();
             }
             show(s, pure);
-            s.output(node(s, "gives", "beside", (4, beside)).out("out")).named("beside");
+            s.output(node(s, Planted::Gives, "beside", (4, beside)).out("out")).named("beside");
         }
     };
     let (mut p, runs) = planted(write(100, 1, false));
@@ -581,9 +589,9 @@ fn a_structure_taken_over_makes_one_more_where_it_makes_it_otherwise() {
 fn a_section_joined_otherwise_within_makes_one_more() {
     let write = |of_mid: bool| {
         move |s: &Structure| {
-            let (seven, mid) = (node(s, "gives", "seven", (0, 7)), node(s, "adds", "mid", (3, 1)));
+            let (seven, mid) = (node(s, Planted::Gives, "seven", (0, 7)), node(s, Planted::Adds, "mid", (3, 1)));
             mid.read("a", seven.out("out"));
-            let pure = node(s, "adds_both", "pure", (1, 100));
+            let pure = node(s, Planted::AddsBoth, "pure", (1, 100));
             pure.read("a", if of_mid { mid.out("out") } else { seven.out("out") });
             pure.read("b", mid.out("out"));
             show(s, pure);
@@ -602,13 +610,13 @@ fn a_section_joined_otherwise_within_makes_one_more() {
 fn state_begun_again_alone_is_given_the_changes_of_a_constant_again() {
     for gated in [false, true] {
         let (mut p, _) = planted(|s| {
-            let (passes, both) = (node(s, "passes", "passes", (0, 0)), node(s, "shows_both", "both", (SHOWS as i32, 0)));
-            let edge = passes.read("a", node(s, "changes", "changes", (0, 7)).out("out")).asynchronous();
+            let (passes, both) = (node(s, Planted::Passes, "passes", (0, 0)), node(s, Planted::ShowsBoth, "both", (SHOWS as i32, 0)));
+            let edge = passes.read("a", node(s, Planted::Changes, "changes", (0, 7)).out("out")).asynchronous();
             if gated {
                 edge.gate(Gate::default().knob("latency", 0));
             }
             for (name, input) in [("one", "a"), ("two", "b")] {
-                let keeps = node(s, "keeps", name, (0, 0));
+                let keeps = node(s, Planted::Keeps, name, (0, 0));
                 keeps.read("a", passes.out("out"));
                 both.read(input, keeps.out("out"));
             }
@@ -637,14 +645,14 @@ fn state_begun_again_alone_is_given_the_changes_of_a_constant_again() {
 fn changes_of_a_constant_reach_nobody_twice() {
     let write = |readers: usize, joined: bool| {
         move |s: &Structure| {
-            let changes = node(s, "changes", "changes", (0, 7));
-            let keeps: Vec<_> = ["one", "two"][..readers].iter().map(|name| node(s, "keeps", name, (0, 0))).collect();
+            let changes = node(s, Planted::Changes, "changes", (0, 7));
+            let keeps: Vec<_> = ["one", "two"][..readers].iter().map(|name| node(s, Planted::Keeps, name, (0, 0))).collect();
             for (k, name) in keeps.iter().zip(["out", "more"]) {
                 k.read("a", changes.out("out")).asynchronous();
                 s.output(k.out("out")).named(name);
             }
             if joined {
-                let both = node(s, "shows_both", "both", (SHOWS as i32, 0));
+                let both = node(s, Planted::ShowsBoth, "both", (SHOWS as i32, 0));
                 both.read("a", keeps[0].out("out"));
                 both.read("b", keeps[1].out("out"));
                 s.output(both.out("out")).named("both");
@@ -667,9 +675,9 @@ fn changes_of_a_constant_reach_nobody_twice() {
 fn changes_given_again_go_no_further_than_the_section_that_lacks_them() {
     for gated in [false, true] {
         let (mut p, _) = planted(|s| {
-            let (passes, near, far) = (node(s, "passes", "passes", (0, 0)), node(s, "keeps", "near", (0, 0)), node(s, "keeps", "far", (0, 0)));
+            let (passes, near, far) = (node(s, Planted::Passes, "passes", (0, 0)), node(s, Planted::Keeps, "near", (0, 0)), node(s, Planted::Keeps, "far", (0, 0)));
             near.read("a", passes.out("out"));
-            let given = passes.read("a", node(s, "changes", "changes", (0, 7)).out("out")).asynchronous();
+            let given = passes.read("a", node(s, Planted::Changes, "changes", (0, 7)).out("out")).asynchronous();
             let on = far.read("a", passes.out("out")).asynchronous();
             if gated {
                 given.gate(Gate::default().knob("latency", 0));
@@ -705,9 +713,9 @@ fn changes_given_again_go_no_further_than_the_section_that_lacks_them() {
 #[test]
 fn state_reached_by_two_ways_is_given_the_changes_of_a_constant_again_by_both() {
     let (mut p, _) = planted(|s| {
-        let changes = node(s, "changes", "changes", (0, 7));
-        let (passes, near) = (node(s, "passes", "passes", (0, 0)), node(s, "keeps", "near", (0, 0)));
-        let (one, two) = (node(s, "keeps", "one", (0, 0)), node(s, "both_kept", "two", (0, 0)));
+        let changes = node(s, Planted::Changes, "changes", (0, 7));
+        let (passes, near) = (node(s, Planted::Passes, "passes", (0, 0)), node(s, Planted::Keeps, "near", (0, 0)));
+        let (one, two) = (node(s, Planted::Keeps, "one", (0, 0)), node(s, Planted::BothKept, "two", (0, 0)));
         passes.read("a", changes.out("out")).asynchronous();
         near.read("a", passes.out("out"));
         one.read("a", changes.out("out")).asynchronous();
@@ -733,16 +741,16 @@ fn state_reached_by_two_ways_is_given_the_changes_of_a_constant_again_by_both() 
 fn a_value_the_main_section_kept_is_no_news() {
     let write = |more: bool| {
         move |s: &Structure| {
-            let (gives, counts) = (node(s, "gives", "gives", (0, 5)), node(s, "counts", "counts", (0, 0)));
+            let (gives, counts) = (node(s, Planted::Gives, "gives", (0, 5)), node(s, Planted::Counts, "counts", (0, 0)));
             // Of the main section, both, by the one output: what the others make is shown by it too.
-            let mut last = node(s, "shows_both", "shows", (SHOWS as i32, 0));
+            let mut last = node(s, Planted::ShowsBoth, "shows", (SHOWS as i32, 0));
             last.read("a", gives.out("out"));
             last.read("b", counts.out("out"));
             let others = [(gives, "pure", PURE as i32, 1), (counts, "runs", 3, 0), (gives, "later", 4, 2)];
             for (of, name, id, by) in others.into_iter().take(if more { 3 } else { 2 }) {
-                let reads = node(s, "adds", name, (id, by));
+                let reads = node(s, Planted::Adds, name, (id, by));
                 reads.read("a", of.out("out")).asynchronous();
-                let shows = node(s, "shows_both", &format!("with_{name}"), (SHOWS as i32, 0));
+                let shows = node(s, Planted::ShowsBoth, &format!("with_{name}"), (SHOWS as i32, 0));
                 shows.read("a", last.out("out"));
                 shows.read("b", reads.out("out")).asynchronous();
                 last = shows;
@@ -779,8 +787,8 @@ fn what_waits_between_sections_goes_with_the_program() {
     struct Device;
     impl crate::Backend for Device {}
     let (p, _) = planted(|s| {
-        let adds = node(s, "adds", "adds", (3, 1));
-        adds.read("a", node(s, "gives", "gives", (0, 5)).out("out")).asynchronous();
+        let adds = node(s, Planted::Adds, "adds", (3, 1));
+        adds.read("a", node(s, Planted::Gives, "gives", (0, 5)).out("out")).asynchronous();
         s.output(adds.out("out")).named("out");
     });
     let (backend, buffer): (Arc<dyn crate::Backend>, crate::Buf) = (Arc::new(Device), Arc::new(()));
@@ -809,41 +817,41 @@ fn a_run_tells_whether_it_is_made_of_everything_given() {
         assert!(all[first..].iter().all(|a| *a), "{what}: {all:?}");
         first
     };
-    for kind in ["adds", "shows"] {
+    for kind in [Planted::Adds, Planted::Shows] {
         // Through two sections.
         let (mut p, _) = planted(|s| {
-            let gives = node(s, "gives", "gives", (0, 5));
+            let gives = node(s, Planted::Gives, "gives", (0, 5));
             let one = node(s, kind, "one", (10, 0));
             one.read("a", gives.out("out")).asynchronous();
             let two = node(s, kind, "two", (11, 0));
             two.read("a", one.out("out")).asynchronous();
             show(s, two);
         });
-        comes(&mut p, kind);
+        comes(&mut p, kind.name());
         for (named, by) in [("gives", 6.0), ("two", 1.0), ("shows", 1.0)] {
             p.set_knob(named, "by", by).unwrap();
-            assert!(!p.holds_all(), "{kind}: `{named}` set, and no run made since");
-            let first = comes(&mut p, kind);
-            assert_eq!(first == 0, named == "shows", "{kind}: `{named}` shown after {first} runs more");
+            assert!(!p.holds_all(), "{kind:?}: `{named}` set, and no run made since");
+            let first = comes(&mut p, kind.name());
+            assert_eq!(first == 0, named == "shows", "{kind:?}: `{named}` shown after {first} runs more");
         }
         // What the main section makes, through another section and back into it.
         let (mut p, _) = planted(|s| {
             let here = node(s, kind, "here", (12, 0));
-            here.read("a", node(s, "gives", "gives", (0, 5)).out("out")).asynchronous();
+            here.read("a", node(s, Planted::Gives, "gives", (0, 5)).out("out")).asynchronous();
             let there = node(s, kind, "there", (10, 0));
             there.read("a", here.out("out")).asynchronous();
-            let both = node(s, "shows_both", "both", (11, 0));
+            let both = node(s, Planted::ShowsBoth, "both", (11, 0));
             both.read("a", here.out("out"));
             both.read("b", there.out("out")).asynchronous();
             s.output(both.out("out")).named("out");
         });
-        comes(&mut p, kind);
+        comes(&mut p, kind.name());
         p.set_knob("here", "by", 7.0).unwrap();
-        assert!(comes(&mut p, kind) > 0, "{kind}: what comes back was made before the knob was set");
+        assert!(comes(&mut p, kind.name()) > 0, "{kind:?}: what comes back was made before the knob was set");
     }
     // A ring, the knob set at the section the picture does not read.
     let (mut p, _) = planted(|s| {
-        let (one, other) = (node(s, "shows", "one", (10, 1)), node(s, "shows", "other", (11, 1)));
+        let (one, other) = (node(s, Planted::Shows, "one", (10, 1)), node(s, Planted::Shows, "other", (11, 1)));
         one.read("a", other.out("out")).asynchronous();
         other.read("a", one.out("out")).asynchronous();
         show(s, one);
@@ -863,12 +871,12 @@ fn a_run_tells_whether_it_is_made_of_everything_given() {
 #[test]
 fn changes_given_before_a_run_is_made_of_everything_are_not_lost() {
     let program = || planted(|s| {
-        let passes = node(s, "passes", "passes", (12, 0));
-        passes.read("a", node(s, "changes", "changes", (0, 5)).out("out")).asynchronous();
+        let passes = node(s, Planted::Passes, "passes", (12, 0));
+        passes.read("a", node(s, Planted::Changes, "changes", (0, 5)).out("out")).asynchronous();
         s.output(passes.out("out")).named("added");
-        let mut last = node(s, "gives", "gives", (1, 7));
+        let mut last = node(s, Planted::Gives, "gives", (1, 7));
         for k in 0..3 {
-            let next = node(s, "adds", &format!("adds{k}"), (10 + k, 0));
+            let next = node(s, Planted::Adds, &format!("adds{k}"), (10 + k, 0));
             next.read("a", last.out("out")).asynchronous();
             last = next;
         }

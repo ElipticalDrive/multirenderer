@@ -299,6 +299,8 @@ mod tests {
     use super::*;
     use crate::Structure;
 
+    crate::parts! { Planted { SomeWalk = "some_walk", OtherWalk = "other_walk" } }
+
     /// A node of a component given as a Rust value is placed as one: the inputs its type names
     /// methods, their marks on the value read, its outputs fields; so is a generic node. By name, each
     /// is what the structure names. One given as no value, or an edge or an output its node type
@@ -307,14 +309,14 @@ mod tests {
     fn a_node_is_written_as_the_rust_value_of_its_component() {
         let s = Structure::default();
         let eye = s.input("some category").named("eye");
-        let walk = s.node("some_walk").named("walk").knob("far", 9);
-        let more = s.node("other_walk").named("more");
-        let cut = s.node("split").named("cut").by("some way").of("some category");
+        let walk = s.add(Planted::SomeWalk).named("walk").knob("far", 9);
+        let more = s.add(Planted::OtherWalk).named("more");
+        let cut = s.add(generic::Split).named("cut").by("some way").of("some category");
         walk.read("rays", eye);
         walk.read("in", eye).late();
         more.read("rays", walk.out("hits")).asynchronous().knob("waiting", 2);
-        cut.read("whole", more.out("hits"));
-        s.output(cut.out("pieces")).named("shown");
+        cut.whole(more.out("hits"));
+        s.output(cut.pieces).named("shown");
         let values = [("some_walk", "Walk::Some"), ("other_walk", "OtherWalk")];
         let typed = |component: &str| {
             let (_, value) = values.iter().find(|(n, _)| *n == component)?;

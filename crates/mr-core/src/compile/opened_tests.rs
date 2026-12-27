@@ -4,6 +4,13 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use super::*;
 use crate::structure::Structure;
 
+crate::parts! {
+    Planted {
+        Source = "source", FarSource = "far source", Double = "double", Taking = "taking",
+        FarTaking = "far taking", FarDouble = "far double",
+    }
+}
+
 /// Why the planted device cannot be opened.
 const NO_DEVICE: &str = "planted: no such device";
 
@@ -47,7 +54,7 @@ type Beside = for<'s> fn(&'s Structure) -> crate::structure::Node<'s>;
 /// `here` shown, and the node `beside` gives, shown too where `read`.
 fn beside(beside: Beside, read: bool) -> BuiltStructure {
     built(|s| {
-        s.output(s.node("source").named("here").out("out")).named("here");
+        s.output(s.add(Planted::Source).named("here").out("out")).named("here");
         let node = beside(s);
         if read {
             s.output(node.out("out")).named("there");
@@ -67,25 +74,25 @@ fn refusal(way: Beside, far: &Far) -> String {
 /// The ways `there` stands on the device unread: alone; read by a node nobody reads; so over
 /// asynchronous edges, `there` being a part of its own (its reader beside it, or a part too).
 const WAYS: [Beside; 4] = [
-    |s| s.node("far source").named("there").within(s.unit(&["far"]).named("u")),
+    |s| s.add(Planted::FarSource).named("there").within(s.unit(&["far"]).named("u")),
     |s| {
-        let there = s.node("far source").named("there").within(s.unit(&["far"]).named("u"));
-        let after = s.node("double").named("after");
+        let there = s.add(Planted::FarSource).named("there").within(s.unit(&["far"]).named("u"));
+        let after = s.add(Planted::Double).named("after");
         after.read("in", there.out("out"));
         after
     },
     |s| {
-        let there = s.node("far source").named("there").within(s.unit(&["far"]).named("u"));
-        let after = s.node("taking").named("after");
+        let there = s.add(Planted::FarSource).named("there").within(s.unit(&["far"]).named("u"));
+        let after = s.add(Planted::Taking).named("after");
         after.read("in", there.out("out")).asynchronous();
         after
     },
     |s| {
-        let there = s.node("far taking").named("there").within(s.unit(&["far"]).named("u"));
-        there.read("in", s.node("source").named("first").out("out")).asynchronous();
-        let after = s.node("taking").named("after");
+        let there = s.add(Planted::FarTaking).named("there").within(s.unit(&["far"]).named("u"));
+        there.read("in", s.add(Planted::Source).named("first").out("out")).asynchronous();
+        let after = s.add(Planted::Taking).named("after");
         after.read("in", there.out("out")).asynchronous();
-        let last = s.node("taking").named("last");
+        let last = s.add(Planted::Taking).named("last");
         last.read("in", after.out("out")).asynchronous();
         last
     },
@@ -152,11 +159,11 @@ fn a_part_makes_what_is_read_where_the_rest_cannot_be_made() {
     let g = |read: bool| {
         built(|s| {
             let k = s.unit(&["far"]).named("k");
-            let shared = s.node("source").named("shared");
-            let (near, there) = (s.node("double").named("near"), s.node("far double").named("there").within(k));
+            let shared = s.add(Planted::Source).named("shared");
+            let (near, there) = (s.add(Planted::Double).named("near"), s.add(Planted::FarDouble).named("there").within(k));
             near.read("in", shared.out("out"));
             there.read("in", shared.out("out"));
-            let (a, b) = (s.node("taking").named("a"), s.node("taking").named("b"));
+            let (a, b) = (s.add(Planted::Taking).named("a"), s.add(Planted::Taking).named("b"));
             a.read("in", near.out("out")).asynchronous();
             b.read("in", there.out("out")).asynchronous();
             s.output(a.out("out")).named("a");

@@ -6,6 +6,14 @@ use super::*;
 use crate::structure::Structure;
 use crate::{Category, Parts, TypePart, input::InputElement};
 
+crate::parts! {
+    Planted {
+        ReadA = "read_a", ReadB = "read_b", Give = "give", Told = "told", Still = "still",
+        Pass = "pass", GiveNest = "give_nest", ReadU = "read_u", ReadExtra = "read_extra",
+        ReadPlain = "read_plain", Row = "row", Source = "source", Length = "length",
+    }
+}
+
 /// The whole pair, as a node's code never sees it: its members are what is given.
 struct Pair;
 struct A(u32);
@@ -155,7 +163,7 @@ fn came(p: &mut Program, name: &str) -> u32 {
 fn a_node_reading_one_member_is_given_it_alone_and_a_member_nothing_reads_is_not_fed() {
     let text = |s: &Structure| {
         let p = s.input("pair").named("p");
-        let r = s.node("read_a").named("r");
+        let r = s.add(Planted::ReadA).named("r");
         r.read("p", p);
         s.output(r.out("out")).named("shown");
     };
@@ -165,8 +173,8 @@ fn a_node_reading_one_member_is_given_it_alone_and_a_member_nothing_reads_is_not
     assert_eq!(shown(&mut p, "r"), 107);
     let both = |s: &Structure| {
         let p = s.input("pair").named("p");
-        let r = s.node("read_a").named("r");
-        let s_2 = s.node("read_b").named("s");
+        let r = s.add(Planted::ReadA).named("r");
+        let s_2 = s.add(Planted::ReadB).named("s");
         r.read("p", p);
         s_2.read("p", p);
         s.output(r.out("out")).named("shown");
@@ -183,8 +191,8 @@ fn a_node_reading_one_member_is_given_it_alone_and_a_member_nothing_reads_is_not
 #[test]
 fn a_node_giving_members_makes_only_those_read_and_its_reader_gets_its_own() {
     let text = |s: &Structure| {
-        let g = s.node("give").named("g");
-        let r = s.node("read_b").named("r");
+        let g = s.add(Planted::Give).named("g");
+        let r = s.add(Planted::ReadB).named("r");
         r.read("p", g.out("out"));
         s.output(r.out("out")).named("shown");
     };
@@ -219,8 +227,8 @@ fn a_member_whose_reader_does_not_run_is_kept_nowhere() {
         ..give(&HELD)
     })));
     let structure = built(|s| {
-        let g = s.node("told").named("g");
-        let (r, idle) = (s.node("read_b").named("r"), s.node("read_a").named("idle"));
+        let g = s.add(Planted::Told).named("g");
+        let (r, idle) = (s.add(Planted::ReadB).named("r"), s.add(Planted::ReadA).named("idle"));
         r.read("p", g.out("out"));
         idle.read("p", g.out("out"));
         s.output(r.out("out")).named("shown");
@@ -242,7 +250,7 @@ fn a_node_giving_a_member_is_not_run_again_unchanged() {
     let mut lib = lib();
     lib.components_mut().push(("still", crate::component_maker(|| give(&HELD))));
     let structure = built(|s| {
-        let (g, r) = (s.node("still").named("g"), s.node("read_b").named("r"));
+        let (g, r) = (s.add(Planted::Still).named("g"), s.add(Planted::ReadB).named("r"));
         r.read("p", g.out("out"));
         s.output(r.out("out")).named("shown");
     });
@@ -304,8 +312,8 @@ fn carrying() -> Library {
 fn a_node_carrying_a_type_of_members_hands_on_the_members_its_readers_read_alone() {
     let text = |s: &Structure| {
         let p = s.input("pair").named("p");
-        let c = s.node("pass").named("c");
-        let r = s.node("read_b").named("r");
+        let c = s.add(Planted::Pass).named("c");
+        let r = s.add(Planted::ReadB).named("r");
         c.read("p", p);
         r.read("p", c.out("out"));
         s.output(r.out("out")).named("shown");
@@ -319,8 +327,8 @@ fn a_node_carrying_a_type_of_members_hands_on_the_members_its_readers_read_alone
 #[test]
 fn an_observed_edge_of_a_type_of_members_is_observed_as_each_member_under_its_own_name() {
     let text = |s: &Structure| {
-        let g = s.node("give").named("g");
-        let r = s.node("read_b").named("r");
+        let g = s.add(Planted::Give).named("g");
+        let r = s.add(Planted::ReadB).named("r");
         r.read("p", g.out("out")).observe("seen");
         s.output(r.out("out")).named("shown");
     };
@@ -522,12 +530,12 @@ fn nested() -> Library {
 
 /// A node reading `read` of what `give_nest` gives: what the giver was made to give, what the
 /// reader shows, and the edges of the program (as [`Program::made_from`]).
-fn given_and_shown(read: &str) -> (u32, u32, Vec<String>) {
+fn given_and_shown(read: Planted) -> (u32, u32, Vec<String>) {
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let text = |s: &Structure| {
-        let g = s.node("give_nest").named("g");
-        let r = s.node(read).named("r");
+        let g = s.add(Planted::GiveNest).named("g");
+        let r = s.add(read).named("r");
         r.read("n", g.out("out"));
         s.output(r.out("out")).named("shown");
     };
@@ -540,7 +548,7 @@ fn given_and_shown(read: &str) -> (u32, u32, Vec<String>) {
 fn a_member_that_is_a_type_of_members_stands_as_its_own_members_held_in_turn() {
     let text = |s: &Structure| {
         let n = s.input("nest").named("n");
-        let r = s.node("read_u").named("r");
+        let r = s.add(Planted::ReadU).named("r");
         r.read("n", n);
         s.output(r.out("out")).named("shown");
     };
@@ -553,11 +561,11 @@ fn a_member_that_is_a_type_of_members_stands_as_its_own_members_held_in_turn() {
 #[test]
 fn a_member_with_a_part_on_demand_holds_it_only_where_it_is_read() {
     let edge = || vec!["g.out -> r.n".to_string()];
-    assert_eq!(given_and_shown("read_plain"), (4, 106, edge()), "plain alone, without its extra");
-    assert_eq!(given_and_shown("read_extra"), (4 | 8, 167, edge()), "plain with its extra");
+    assert_eq!(given_and_shown(Planted::ReadPlain), (4, 106, edge()), "plain alone, without its extra");
+    assert_eq!(given_and_shown(Planted::ReadExtra), (4 | 8, 167, edge()), "plain with its extra");
     let text = |s: &Structure| {
         let n = s.input("nest").named("n");
-        let r = s.node("read_extra").named("r");
+        let r = s.add(Planted::ReadExtra).named("r");
         r.read("n", n);
         s.output(r.out("out")).named("shown");
     };
@@ -570,7 +578,7 @@ fn a_member_with_a_part_on_demand_holds_it_only_where_it_is_read() {
 #[test]
 fn a_part_of_a_member_nobody_reads_is_neither_given_nor_fed() {
     let edge = vec!["g.out -> r.n".to_string()];
-    assert_eq!(given_and_shown("read_u"), (1, 103, edge), "u alone, on one edge: neither v nor plain is given");
+    assert_eq!(given_and_shown(Planted::ReadU), (1, 103, edge), "u alone, on one edge: neither v nor plain is given");
 }
 
 #[test]
@@ -582,7 +590,7 @@ fn knobs_a_type_of_members_states_act_on_the_member_they_name_seeing_every_knob_
             for &(name, value) in fields {
                 n = n.field(name, value);
             }
-            let r = s.node("read_u").named("r");
+            let r = s.add(Planted::ReadU).named("r");
             r.read("n", n);
             s.output(r.out("out")).named("shown");
         };
@@ -598,7 +606,7 @@ fn knobs_a_type_of_members_states_act_on_the_member_they_name_seeing_every_knob_
     // A knob reaches no member but the one it names.
     let text = |s: &Structure| {
         let n = s.input("nest").named("n").field("set", 3);
-        let r = s.node("read_plain").named("r");
+        let r = s.add(Planted::ReadPlain).named("r");
         r.read("n", n);
         s.output(r.out("out")).named("shown");
     };
@@ -637,12 +645,12 @@ fn a_grid_written_is_sized_by_the_one_member_read() {
         lib.components_mut().push(("length", crate::component_maker(length)));
         let structure = built(|s| {
             let p = s.input("pair").named("p");
-            let row = s.node("row").named("row");
-            row.read("beside", s.node("source").named("beside").out("out"));
+            let row = s.add(Planted::Row).named("row");
+            row.read("beside", s.add(Planted::Source).named("beside").out("out"));
             row.read("p", p);
-            let now = s.node("length").named("now");
+            let now = s.add(Planted::Length).named("now");
             now.read("in", row.out("out"));
-            let before = s.node("length").named("before");
+            let before = s.add(Planted::Length).named("before");
             before.read("in", row.out("out")).late();
             s.output(now.out("out")).named("now");
             s.output(before.out("out")).named("before");

@@ -8,6 +8,13 @@ use crate::{
     label::Label, model::Access, structure::Structure,
 };
 
+crate::parts! {
+    Planted {
+        Times = "times", Store = "store", Show = "show", Shown = "shown",
+        ShowsItself = "shows_itself", Counts = "counts",
+    }
+}
+
 struct Steps(Vec<u32>);
 
 fn steps(name: &'static str) -> Port {
@@ -123,11 +130,11 @@ fn built(program: impl FnOnce(&Structure)) -> BuiltStructure {
 /// `k` -> `times` -> `store` -> `show`, the last edge asynchronous if so said.
 fn stored(asynchronous: bool, by: i32) -> BuiltStructure {
     built(|s| {
-        let t = s.node("times").named("t").knob("by", by);
+        let t = s.add(Planted::Times).named("t").knob("by", by);
         t.read("in", s.input("Steps").named("k"));
-        let store = s.node("store").named("store");
+        let store = s.add(Planted::Store).named("store");
         store.read("changes", t.out("out"));
-        let show = s.node("show").named("show");
+        let show = s.add(Planted::Show).named("show");
         let read = show.read("in", store.out("out"));
         if asynchronous {
             read.asynchronous();
@@ -217,30 +224,30 @@ fn what_depends_on_history_has_no_label() {
         let mut p = compiled(g, &library(true, "d"));
         label(&mut p).unwrap_err()
     };
-    let read_by = |reader: &'static str, late: bool| built(|s| {
-        let store = s.node("times").named("t");
+    let read_by = |reader: Planted, late: bool| built(|s| {
+        let store = s.add(Planted::Times).named("t");
         store.read("in", s.input("Steps").named("k"));
-        let sum = s.node(reader).named("sum");
+        let sum = s.add(reader).named("sum");
         let e = sum.read("in", s.input("u32").named("n"));
         if late {
             e.late();
         }
         s.output(sum.out("out")).named("out");
     });
-    assert!(why(&read_by("shown", true)).contains("late edge"));
-    assert!(why(&read_by("counts", false)).contains("goes on from its own state"));
-    let mut plain = compiled(&read_by("shown", false), &library(true, "d"));
+    assert!(why(&read_by(Planted::Shown, true)).contains("late edge"));
+    assert!(why(&read_by(Planted::Counts, false)).contains("goes on from its own state"));
+    let mut plain = compiled(&read_by(Planted::Shown, false), &library(true, "d"));
     assert!(label(&mut plain).is_ok());
     // Its own value, read a run late.
     let ring = built(|s| {
-        let sum = s.node("shown").named("sum");
+        let sum = s.add(Planted::Shown).named("sum");
         sum.read("in", sum.out("out")).late();
         s.output(sum.out("out")).named("out");
     });
     assert!(why(&ring).contains("late edge"));
     // The same through another part, no edge of it late.
     let ring = built(|s| {
-        let (sum, back) = (s.node("shown").named("sum"), s.node("show").named("back"));
+        let (sum, back) = (s.add(Planted::Shown).named("sum"), s.add(Planted::Show).named("back"));
         back.read("in", sum.out("out")).asynchronous();
         sum.read("in", back.out("out")).asynchronous();
         s.output(sum.out("out")).named("out");
@@ -298,12 +305,12 @@ fn a_knob_set_behind_a_state_leaves_it_no_label_until_it_starts_over() {
 fn a_label_asked_for_since_is_that_of_a_value_given_before() {
     let shown = |asked: bool| {
         built(|s| {
-            let (first, last) = (s.node("show").named("first"), s.node("show").named("last"));
+            let (first, last) = (s.add(Planted::Show).named("first"), s.add(Planted::Show).named("last"));
             first.read("in", s.input(&num("").category_name()).named("n"));
             last.read("in", first.out("out")).asynchronous();
             s.output(last.out("out")).named("out");
             if asked {
-                let shown = s.node("shown").named("shown");
+                let shown = s.add(Planted::Shown).named("shown");
                 shown.read("in", last.out("out"));
                 s.output(shown.out("out")).named("labelled");
             }
@@ -364,11 +371,11 @@ fn a_program_compiled_anew_goes_on_with_its_labels() {
 #[test]
 fn a_node_two_parts_hold_labels_each_output_once() {
     let g = built(|s| {
-        let t = s.node("times").named("t").knob("by", 2);
+        let t = s.add(Planted::Times).named("t").knob("by", 2);
         t.read("in", s.input("Steps").named("k"));
-        let n = s.node("shows_itself").named("n");
+        let n = s.add(Planted::ShowsItself).named("n");
         n.read("changes", t.out("out"));
-        let show = s.node("show").named("show");
+        let show = s.add(Planted::Show).named("show");
         show.read("in", n.out("shown")).asynchronous();
         s.output(show.out("out")).named("out");
     });

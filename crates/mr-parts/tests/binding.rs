@@ -323,19 +323,23 @@ fn no_number_names_an_input_or_an_output() {
     assert_eq!(lines, ["3", "4", "6", "8"]);
 }
 
-/// The places in the code under `dir`, but in `but`, where a pipeline is said by text the source holds:
-/// a node placed by the literal of its name (`.node("name")`), or one of its inputs read by one
-/// (`.read("port", from)`, `.read_each("port", from)`): file, line.
-fn said_by_text_in(dir: &Path, but: &[&str]) -> Vec<String> {
+/// The places in the code under `dir` where a pipeline is said by text the source holds: a node placed
+/// by the literal of its name (`.node("name")`), or, but in `roles_by_text`, one of its inputs read by
+/// one (`.read("port", from)`, `.read_each("port", from)`): file, line.
+fn said_by_text_in(dir: &Path, roles_by_text: &[&str]) -> Vec<String> {
     let mut all = vec![];
     files(dir, true, &mut all);
-    all.retain(|f| f.extension().is_some_and(|e| e == "rs") && !but.iter().any(|b| f.starts_with(dir.join(b))));
+    all.retain(|f| f.extension().is_some_and(|e| e == "rs"));
     let mut out = vec![];
     for file in &all {
         let code = code_of(&fs::read_to_string(file).unwrap_or_default());
+        let nodes_alone = roles_by_text.iter().any(|b| file.starts_with(dir.join(b)));
         // What follows the literal a call is first given, where it is given one.
         let after = |at: usize| code[at..].trim_start().strip_prefix('(')?.trim_start().strip_prefix('"')?.split_once('"').map(|(_, rest)| rest.trim_start());
         for (call, of_two) in [(".node", false), (".read", true), (".read_each", true)] {
+            if of_two && nodes_alone {
+                continue;
+            }
             let given = code.match_indices(call).filter(|(at, _)| after(at + call.len()).is_some_and(|rest| !of_two || rest.starts_with(',')));
             out.extend(given.map(|(at, _)| format!("{}:{}", said(file.strip_prefix(dir).unwrap()), code[..at].matches('\n').count() + 1)));
         }
@@ -348,7 +352,7 @@ fn said_by_text_in(dir: &Path, but: &[&str]) -> Vec<String> {
 /// tests and the crates' own code: text becomes either where it comes in alone (`structure::resolved`).
 #[test]
 fn no_pipeline_is_said_by_text_in_the_source() {
-    // The core's own tests plant nodes in its source, which still names them.
+    // The core's own tests, in its source, name a role by its text.
     let text = said_by_text_in(&root(), &["crates/mr-core/src"]);
     assert!(text.is_empty(), "a node or a port said by a literal, not by its value or its role:\n{}", text.join("\n"));
     // Caught in each call; not in a comment or a text, a read of one argument, nor where a value says it.
@@ -357,6 +361,7 @@ fn no_pipeline_is_said_by_text_in_the_source() {
                 a.read_each(\"in\", []);\n    let t = \"say s.node(a)\";\n    data.read(\"ab\");\n    s.add(X::A).read(In::r#in, t);\n}\n";
     fs::write(planted.join("planted.rs"), code).unwrap();
     assert_eq!(said_by_text_in(&planted, &[]), ["planted.rs:3", "planted.rs:4", "planted.rs:6"]);
+    assert_eq!(said_by_text_in(&planted, &["planted.rs"]), ["planted.rs:3"], "a role alone may be said by text there");
 }
 
 /// What a part never reaches for: files, the environment, the clock and the network. Camera, time

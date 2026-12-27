@@ -18,6 +18,12 @@ use crate::{
     structure::Structure,
 };
 
+crate::parts! {
+    Planted {
+        Show = "show", Store = "store", ShowsKept = "shows_kept", Square = "square", Tens = "tens",
+    }
+}
+
 struct Steps(Vec<u32>);
 
 fn steps(name: &'static str) -> Port {
@@ -157,14 +163,14 @@ fn of(all: Vec<(&'static str, Component)>) -> Library {
 }
 
 /// `k` -> `keeper`, a `component` -> `show`, over asynchronous edges if so said.
-fn shown(component: &'static str, asynchronous: bool) -> BuiltStructure {
+fn shown(component: Planted, asynchronous: bool) -> BuiltStructure {
     let s = Structure::default();
-    let keeper = s.node(component).named("keeper");
+    let keeper = s.add(component).named("keeper");
     match component {
-        "square" => keeper.read("n", s.input("u32").named("k")),
+        Planted::Square => keeper.read("n", s.input("u32").named("k")),
         _ => keeper.read("changes", s.input("Steps").named("k")),
     };
-    let show = s.node("show").named("show");
+    let show = s.add(Planted::Show).named("show");
     for (to, from) in [("in", "out"), ("built", "built")] {
         let read = show.read(to, keeper.out(from));
         if asynchronous {
@@ -172,7 +178,7 @@ fn shown(component: &'static str, asynchronous: bool) -> BuiltStructure {
         }
         s.output(show.out(if to == "in" { "out" } else { to })).named(from);
     }
-    if component == "shows_kept" {
+    if component == Planted::ShowsKept {
         s.output(keeper.out("shown")).named("shown");
     }
     s.built().unwrap_or_else(|e| panic!("{e}"))
@@ -182,7 +188,7 @@ fn options() -> Options {
     Options { deterministic: true, builds: Builds::Wait, ..Options::default() }
 }
 
-fn compiled(component: &'static str) -> Program {
+fn compiled(component: Planted) -> Program {
     Program::compile_with(&shown(component, true), &library(), options()).unwrap_or_else(|e| panic!("{e:?}"))
 }
 
@@ -204,7 +210,7 @@ fn seen(p: &mut Program) -> [u32; 2] {
 }
 
 /// A program of `component` given `changes` one after another, each seen.
-fn given_each(component: &'static str, changes: &[&[u32]]) -> Vec<[u32; 2]> {
+fn given_each(component: Planted, changes: &[&[u32]]) -> Vec<[u32; 2]> {
     let mut p = compiled(component);
     changes.iter().map(|c| {
         set(&mut p, c);
@@ -266,10 +272,10 @@ fn say(what: impl std::fmt::Debug) {
 #[test]
 fn what_was_kept_is_made_once_over_two_processes_and_no_change_is_lost() {
     match act().as_deref() {
-        Some("each") => return say(given_each("store", &[&[1, 2], &[4]])),
-        Some("other") => return say(given_each("store", &[&[1, 2], &[5]])),
+        Some("each") => return say(given_each(Planted::Store, &[&[1, 2], &[4]])),
+        Some("other") => return say(given_each(Planted::Store, &[&[1, 2], &[5]])),
         Some("at once") => {
-            let mut p = compiled("store");
+            let mut p = compiled(Planted::Store);
             [&[1, 2][..], &[4], &[8]].iter().for_each(|c| set(&mut p, c));
             return say(seen(&mut p));
         }
@@ -290,9 +296,9 @@ fn what_was_kept_is_made_once_over_two_processes_and_no_change_is_lost() {
 #[test]
 fn a_node_two_parts_hold_keeps_and_is_given_back_once() {
     if act().is_some() {
-        let p = compiled("shows_kept");
+        let p = compiled(Planted::ShowsKept);
         assert_eq!(p.producers.len(), 3, "the node's part, its function's, and the one showing");
-        return say(given_each("shows_kept", &[&[1, 2], &[4]]));
+        return say(given_each(Planted::ShowsKept, &[&[1, 2], &[4]]));
     }
     let dir = Dir::new("two-parts");
     let run = || process("a_node_two_parts_hold_keeps_and_is_given_back_once", "each", &dir.0).0;
@@ -308,7 +314,7 @@ fn a_node_two_parts_hold_keeps_and_is_given_back_once() {
 #[test]
 fn a_later_value_takes_the_place_of_the_one_before_it_but_not_of_the_first() {
     if act().is_some() {
-        return say(given_each("store", &[&[1], &[2], &[3], &[4], &[5]]).len());
+        return say(given_each(Planted::Store, &[&[1], &[2], &[3], &[4], &[5]]).len());
     }
     let dir = Dir::new("later");
     process("a_later_value_takes_the_place_of_the_one_before_it_but_not_of_the_first", "", &dir.0);
@@ -318,7 +324,7 @@ fn a_later_value_takes_the_place_of_the_one_before_it_but_not_of_the_first() {
 }
 
 /// The component `to` in the place of the one that runs, given the data again as it asks.
-fn swapped(p: &mut Program, to: &'static str, data: &[u32]) -> [u32; 2] {
+fn swapped(p: &mut Program, to: Planted, data: &[u32]) -> [u32; 2] {
     p.take_structure(&shown(to, true));
     p.next_values().unwrap();
     assert_eq!(p.took_structure(), Some(Ok(())));
@@ -333,18 +339,18 @@ fn swapped(p: &mut Program, to: &'static str, data: &[u32]) -> [u32; 2] {
 fn swapped_away_and_back_a_node_reads_its_file_and_another_component_reads_it_too() {
     match act().as_deref() {
         Some("swap") => {
-            let mut p = compiled("store");
+            let mut p = compiled(Planted::Store);
             set(&mut p, &[6, 7]);
             let first = seen(&mut p);
-            let between = swapped(&mut p, "tens", &[6, 7]);
-            return say([first, between, swapped(&mut p, "store", &[6, 7])]);
+            let between = swapped(&mut p, Planted::Tens, &[6, 7]);
+            return say([first, between, swapped(&mut p, Planted::Store, &[6, 7])]);
         }
         Some("at once") => {
-            let mut p = compiled("store");
+            let mut p = compiled(Planted::Store);
             [&[6, 7][..], &[4]].iter().for_each(|c| set(&mut p, c));
             return say(seen(&mut p));
         }
-        Some(component) => return say(given_each(if component == "tens" { "tens" } else { "store" }, &[&[6, 7], &[4]])),
+        Some(component) => return say(given_each(if component == "tens" { Planted::Tens } else { Planted::Store }, &[&[6, 7], &[4]])),
         None => {}
     }
     let test = "swapped_away_and_back_a_node_reads_its_file_and_another_component_reads_it_too";
@@ -370,7 +376,7 @@ fn swapped_away_and_back_a_node_reads_its_file_and_another_component_reads_it_to
 #[test]
 fn a_node_reads_no_file_of_its_own_at_other_settings() {
     if act().is_some() {
-        let mut p = compiled("store");
+        let mut p = compiled(Planted::Store);
         let mut at = |by: f64| {
             p.set_knob("keeper", "by", by).unwrap();
             p.restarted();
@@ -389,9 +395,9 @@ fn a_node_reads_no_file_of_its_own_at_other_settings() {
 #[test]
 fn a_node_without_state_is_given_back_each_value_it_kept() {
     match act().as_deref() {
-        Some("each") => return say(given_each("square", &[&[3], &[4], &[3], &[4]])),
+        Some("each") => return say(given_each(Planted::Square, &[&[3], &[4], &[3], &[4]])),
         Some(_) => {
-            let mut p = compiled("square");
+            let mut p = compiled(Planted::Square);
             set(&mut p, &[3]);
             let first = seen(&mut p);
             // Read again, these would fail it.
@@ -414,9 +420,9 @@ fn a_node_without_state_is_given_back_each_value_it_kept() {
 #[test]
 fn a_failed_write_is_a_warning_and_a_damaged_file_a_failure() {
     match act().as_deref() {
-        Some("run") => return say(given_each("store", &[&[1, 2]])),
+        Some("run") => return say(given_each(Planted::Store, &[&[1, 2]])),
         Some(_) => {
-            let mut p = compiled("store");
+            let mut p = compiled(Planted::Store);
             set(&mut p, &[1, 2]);
             let failed = (0..4).find_map(|_| p.next_values().err()).expect("a damaged file");
             return say(failed.to_string());
@@ -447,7 +453,7 @@ fn refused(asynchronous: bool, change: impl Fn(&mut Component)) -> Vec<String> {
     let lib = library();
     let others = lib.components().iter().filter(|c| c.0 != "store").map(|(n, make)| (*n, make()));
     let lib = of(others.chain([("store", store)]).collect());
-    let refused = Program::compile_with(&shown("store", asynchronous), &lib, options()).err().unwrap_or_default();
+    let refused = Program::compile_with(&shown(Planted::Store, asynchronous), &lib, options()).err().unwrap_or_default();
     refused.iter().map(|e| format!("{}: {}", e.at, e.reason)).collect()
 }
 
@@ -467,7 +473,7 @@ fn a_node_that_cannot_be_given_back_what_it_kept_is_refused() {
     one(refused(true, unstored), ["no stored form", "state one"]);
     // An edge into it, which is the system's to give.
     let s = Structure::default();
-    let store = s.node("store").named("keeper");
+    let store = s.add(Planted::Store).named("keeper");
     store.read("changes", s.input("Steps").named("k"));
     store.read("kept", s.input("Sum").named("mine"));
     s.output(store.out("out")).named("out");

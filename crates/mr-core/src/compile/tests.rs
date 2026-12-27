@@ -6,6 +6,22 @@ use crate::{Io, Knobs, backend::{ApiFacts, Backend}, structure::{End, BuiltStruc
 use crate::structure::{Gate, Node, Structure};
 use crate::{ApiDecl, Cache, Component, FnDecl, Out, Port, Reach, model::Access};
 
+crate::parts! {
+    Planted {
+        Counts = "counts", A = "a", Taking = "taking", TakingBeside = "taking beside",
+        Source = "source", Sum = "sum", Double = "double", Seeds = "seeds", Halve = "halve",
+        Count = "count", Gives = "gives", Other = "other", Bare = "bare",
+        TextSource = "text_source", Slow = "slow", Grow = "grow", Dial = "dial", Folds = "folds",
+        HandsOn = "hands_on", B = "b", Knobbed = "knobbed", Sevens = "sevens",
+        Measured = "measured", Opens = "opens", Relays = "relays", Asks = "asks", Sets = "sets",
+        OnlyOpen = "only_open", Makes = "makes", Calls = "calls", Takes = "takes", Reads = "reads",
+        Turns = "turns", AsksUndeclared = "asks_undeclared", AsksDeclared = "asks_declared",
+        Beside = "beside", Poked = "poked", Regardless = "regardless", Declares = "declares",
+        Viewed = "viewed", Passes = "passes", ReadsList = "reads_list", KeepsList = "keeps_list",
+        Writes = "writes", Copies = "copies", Length = "length", Grows = "grows",
+    }
+}
+
 struct NativeBackend;
 impl Backend for NativeBackend {
     fn call(&self, node: &mut dyn DynNode, f: usize, io: &mut Io) {
@@ -357,6 +373,13 @@ fn lib() -> Library {
     )
 }
 
+/// A component a library beside [`lib`] lists, which that one has not: `nothing`.
+fn of_another_library() -> crate::structure::Listed {
+    let mut other = lib();
+    other.components_mut().push(("nothing", crate::component_maker(|| component(false, num("out")))));
+    other.listing("nothing").expect("listed there")
+}
+
 /// A list kept from call to call, each call adding to it whether it was held elsewhere.
 type List = std::sync::Arc<Vec<u32>>;
 #[derive(Default)]
@@ -501,7 +524,7 @@ fn asked(p: &mut Program, times: usize) -> Vec<Vec<u32>> {
 #[test]
 fn two_functions_of_a_node_run_apart_each_at_its_own_pace() {
     let structure = built(|s| {
-        let n = s.node("counts").named("n");
+        let n = s.add(Planted::Counts).named("n");
         s.output(n.out("n")).named("n");
         s.output(n.out("out")).named("seen");
         s.output(n.out("again")).named("again");
@@ -526,7 +549,7 @@ fn two_functions_of_a_node_run_apart_each_at_its_own_pace() {
 #[test]
 fn a_function_apart_joined_back_to_its_node_by_an_ordinary_edge_is_its_parts() {
     let structure = built(|s| {
-        let n = s.node("counts").named("n");
+        let n = s.add(Planted::Counts).named("n");
         n.read("back", n.out("out"));
         s.output(n.out("n")).named("n");
     });
@@ -546,7 +569,7 @@ fn a_function_apart_joined_back_to_its_node_by_an_ordinary_edge_is_its_parts() {
 fn an_input_read_by_a_function_apart_and_its_nodes_others_reaches_both() {
     let shaped = Shaped { beside: true, ..Shaped::default() };
     let fed = built(|s| {
-        let n = s.node("counts").named("n");
+        let n = s.add(Planted::Counts).named("n");
         n.read("x", s.input("Steps").named("k"));
         s.output(n.out("n")).named("n");
         s.output(n.out("out")).named("seen");
@@ -562,8 +585,8 @@ fn an_input_read_by_a_function_apart_and_its_nodes_others_reaches_both() {
     let edges: Vec<&String> = p.edges().iter().map(|e| &e.edge).filter(|e| e.contains("n.x")).collect();
     assert_eq!(edges, ["k.value -> n.x"], "one edge of the structure, shown once");
     let made = built(|s| {
-        let n = s.node("counts").named("n");
-        n.read("x", s.node("a").named("a").out("out"));
+        let n = s.add(Planted::Counts).named("n");
+        n.read("x", s.add(Planted::A).named("a").out("out"));
         s.output(n.out("n")).named("n");
         s.output(n.out("out")).named("seen");
     });
@@ -582,8 +605,8 @@ fn an_input_read_by_a_function_apart_and_its_nodes_others_reaches_both() {
 #[test]
 fn a_nodes_own_edge_is_collapsed_where_its_parts_are_in_lockstep() {
     let structure = built(|s| {
-        let n = s.node("counts").named("n");
-        let t = s.node("taking").named("t");
+        let n = s.add(Planted::Counts).named("n");
+        let t = s.add(Planted::Taking).named("t");
         t.read("in", n.out("out")).asynchronous();
         s.output(t.out("out")).named("o");
     });
@@ -614,10 +637,10 @@ fn a_knob_set_at_run_time_reaches_every_part_holding_the_node() {
     // Which part is the caller's: none of the node's, that of its function apart, its own.
     for (outputs, producers) in [(&["n", "out"][..], 2), (&["out"], 1), (&[], 1)] {
         let structure = built(|s| {
-            let n = s.node("counts").named("n");
+            let n = s.add(Planted::Counts).named("n");
             outputs.iter().for_each(|o| _ = s.output(n.out(*o)).named(o));
             if outputs.is_empty() {
-                let t = s.node("taking beside").named("t");
+                let t = s.add(Planted::TakingBeside).named("t");
                 t.read("in", n.out("out")).asynchronous();
                 t.read("with", n.out("n"));
                 s.output(t.out("out")).named("o");
@@ -645,8 +668,8 @@ fn a_knob_set_at_run_time_reaches_every_part_holding_the_node() {
 #[test]
 fn a_program_compiled_anew_takes_over_a_node_two_parts_hold() {
     let structure = built(|s| {
-        let n = s.node("counts").named("n");
-        let t = s.node("taking").named("t");
+        let n = s.add(Planted::Counts).named("n");
+        let t = s.add(Planted::Taking).named("t");
         t.read("in", n.out("n")).asynchronous();
         s.output(t.out("out")).named("o");
         s.output(n.out("out")).named("seen");
@@ -686,7 +709,7 @@ fn run(program: impl FnOnce(&Structure), id: &str) -> u32 {
 
 /// A source `x` feeding the ports `ports` of a sum `s`.
 fn fed_sum<'s>(s: &'s Structure, ports: &[&'static str]) -> (Node<'s>, Node<'s>) {
-    let (x, sum) = (s.node("source").named("x"), s.node("sum").named("s"));
+    let (x, sum) = (s.add(Planted::Source).named("x"), s.add(Planted::Sum).named("s"));
     for port in ports {
         sum.read(*port, x.out("out"));
     }
@@ -699,7 +722,7 @@ fn a_node_needs_only_the_inputs_it_says_it_needs() {
     assert_eq!(run(|s| { fed_sum(s, &["b"]); }, "s"), 1);
     let both = |s: &Structure| {
         let (_, sum) = fed_sum(s, &["a"]);
-        let y = s.node("source").named("y");
+        let y = s.add(Planted::Source).named("y");
         sum.read("b", y.out("out"));
         sum.read("bias", y.out("out"));
     };
@@ -713,8 +736,8 @@ fn a_node_needs_only_the_inputs_it_says_it_needs() {
 #[test]
 fn a_chain_runs_in_dependency_order_whatever_the_file_order() {
     let p = compile(|s: &Structure| {
-        let b = s.node("double").named("b");
-        let a = s.node("source").named("a");
+        let b = s.add(Planted::Double).named("b");
+        let a = s.add(Planted::Source).named("a");
         b.read("in", a.out("out"));
         s.output(b.out("out")).named("o");
     }).unwrap();
@@ -732,7 +755,7 @@ fn begun(s: &Structure) -> (Node<'_>, Node<'_>, Node<'_>) {
 }
 
 fn halved_at<'s>(s: &'s Structure, port: &'static str) -> (Node<'s>, Node<'s>, Node<'s>) {
-    let (seeds, h, c) = (s.node("seeds").named("s"), s.node("halve").named("h"), s.node("count").named("c"));
+    let (seeds, h, c) = (s.add(Planted::Seeds).named("s"), s.add(Planted::Halve).named("h"), s.add(Planted::Count).named("c"));
     h.read(port, seeds.out("out"));
     c.read("in", h.out("done"));
     (seeds, h, c)
@@ -752,13 +775,13 @@ fn an_iterated_edge_runs_its_cycle_in_rounds_until_it_carries_nothing() {
     let fed = |s: &Structure| {
         let (_, h, _) = begun(s);
         h.read("in", h.out("next")).iterated();
-        s.node("count").named("d").read("in", h.out("next"));
+        s.add(Planted::Count).named("d").read("in", h.out("next"));
     };
     assert_eq!(run(fed, "d"), 4 + 6 + 2);
     assert_eq!(
         reasons(|s: &Structure| {
-            let h = s.node("halve").named("h");
-            let c = s.node("count").named("c");
+            let h = s.add(Planted::Halve).named("h");
+            let c = s.add(Planted::Count).named("c");
             c.read("in", h.out("done"));
             h.read("in", h.out("next")).iterated();
         }),
@@ -766,14 +789,14 @@ fn an_iterated_edge_runs_its_cycle_in_rounds_until_it_carries_nothing() {
     );
     let r = reasons(|s| {
         let h = begun(s).1;
-        h.read("in", s.node("seeds").named("t").out("out")).iterated();
+        h.read("in", s.add(Planted::Seeds).named("t").out("out")).iterated();
     });
     assert_eq!(r, [(Why::TypeMismatch, "t.out -> h.in")]);
     // The only way back is a late edge: the iterated edge closes no cycle of the run.
     let late = |s: &Structure| {
-        let s_2 = s.node("seeds").named("s");
-        let t = s.node("halve").named("t");
-        let h = s.node("halve").named("h");
+        let s_2 = s.add(Planted::Seeds).named("s");
+        let t = s.add(Planted::Halve).named("t");
+        let h = s.add(Planted::Halve).named("h");
         t.read("first", s_2.out("out"));
         h.read("in", t.out("next")).late();
         t.read("in", h.out("next")).iterated();
@@ -783,7 +806,7 @@ fn an_iterated_edge_runs_its_cycle_in_rounds_until_it_carries_nothing() {
     // (That an iterated edge carries items is refused of a planted type that states a start:
     // `an_iterated_edge_of_other_than_items_is_a_type_mismatch`.)
     let r = reasons(|s: &Structure| {
-        let b = s.node("double").named("b");
+        let b = s.add(Planted::Double).named("b");
         b.read("in", b.out("out")).iterated();
     });
     assert_eq!(r, [(Why::TypeMismatch, "b.out -> b.in")]);
@@ -878,16 +901,16 @@ fn only_a_once_function_writing_only_state_chooses_among_samplings() {
 /// naming the node and the feature; one whose component declares it is made.
 #[test]
 fn a_feature_no_port_declares_is_refused_by_name() {
-    let with = |component: &'static str| {
+    let with = |component: Planted| {
         compile(|s: &Structure| {
-            let a = s.node("source").named("a");
-            s.node(component).named("b").read("in", a.out("out"));
+            let a = s.add(Planted::Source).named("a");
+            s.add(component).named("b").read("in", a.out("out"));
         })
     };
-    let e = with("asks_undeclared").err().expect("refused");
+    let e = with(Planted::AsksUndeclared).err().expect("refused");
     assert_eq!(e, [(Why::Part, "b")]);
     assert!(e[0].reason.contains("`planted_feature`") && e[0].reason.contains("`only_with`"), "{e:?}");
-    with("asks_declared").unwrap_or_else(|e| panic!("{e:?}"));
+    with(Planted::AsksDeclared).unwrap_or_else(|e| panic!("{e:?}"));
 }
 
 /// The features used by what is shown, by view: one on for a node the value shown is made
@@ -913,17 +936,17 @@ fn the_features_used_are_those_on_for_what_feeds_the_values_shown() {
         built(|s| {
             let v = s.input("Look").named("v").field("lit", lit);
             let w = s.input("Look").named("w").field("lit", 1.0);
-            let on = |component: &str, name: &str, view| {
-                let n = s.node(component).named(name);
+            let on = |component: Planted, name: &str, view| {
+                let n = s.add(component).named(name);
                 n.read("view", view);
                 n
             };
-            let through = s.node("double").named("through");
-            through.read("in", on("declares", "a", v).out("out"));
-            on("viewed", "beside", v);
-            on("declares", "other", w);
-            on("reads", "part", v);
-            on("passes", "passed", v);
+            let through = s.add(Planted::Double).named("through");
+            through.read("in", on(Planted::Declares, "a", v).out("out"));
+            on(Planted::Viewed, "beside", v);
+            on(Planted::Declares, "other", w);
+            on(Planted::Reads, "part", v);
+            on(Planted::Passes, "passed", v);
             more(s);
         })
     };
@@ -955,13 +978,13 @@ fn the_features_used_are_those_on_for_what_feeds_the_values_shown() {
     assert_eq!(used(&off, &[("through", "out"), ("part", "out"), ("passed", "view")]), Some(vec![]), "not requested");
     assert_eq!(used(&g, &[("through", "nothing")]), None);
     let unknown = of(1.0, &|s| {
-        s.node("nothing").named("unknown");
+        s.add(of_another_library()).named("unknown");
     });
     assert_eq!(used(&unknown, &[("unknown", "out")]), None);
     let refused = of(0.0, &|s| {
-        let gives = s.node("gives").named("gives");
+        let gives = s.add(Planted::Gives).named("gives");
         gives.read("view", s.input("Look").named("x"));
-        s.node("double").named("reader").read("in", gives.out("out"));
+        s.add(Planted::Double).named("reader").read("in", gives.out("out"));
     });
     assert_eq!(used(&refused, &[("beside", "out")]), None);
 }
@@ -969,63 +992,63 @@ fn the_features_used_are_those_on_for_what_feeds_the_values_shown() {
 #[test]
 fn invalid_structures_say_why_where() {
     let r = reasons(|s: &Structure| {
-        let a = s.node("other").named("a");
-        let b = s.node("double").named("b");
+        let a = s.add(Planted::Other).named("a");
+        let b = s.add(Planted::Double).named("b");
         b.read("in", a.out("out"));
     });
     assert_eq!(r, [(Why::TypeMismatch, "a.out -> b.in")]);
     let r = reasons(|s: &Structure| {
-        let a = s.node("source").named("a");
-        s.node("double").named("b").read("in", a.out("nothing"));
+        let a = s.add(Planted::Source).named("a");
+        s.add(Planted::Double).named("b").read("in", a.out("nothing"));
     });
     assert_eq!(r, [(Why::Unknown, "a.nothing")]);
     // Into no input, the one it needs is not connected: both are so.
     let r = reasons(|s: &Structure| {
-        let a = s.node("source").named("a");
-        s.node("double").named("b").read("nothing", a.out("out"));
+        let a = s.add(Planted::Source).named("a");
+        s.add(Planted::Double).named("b").read("nothing", a.out("out"));
     });
     assert_eq!(r, [(Why::Unknown, "b.nothing"), (Why::MissingInput, "b")]);
     assert_eq!(
         reasons(|s: &Structure| {
-            s.node("double").named("b");
+            s.add(Planted::Double).named("b");
         }),
         [(Why::MissingInput, "b")]
     );
     assert_eq!(
         reasons(|s: &Structure| {
-            s.node("source").named("a").knob("k", 1);
+            s.add(Planted::Source).named("a").knob("k", 1);
         }),
         [(Why::Unknown, "a")]
     );
     assert_eq!(
         reasons(|s: &Structure| {
-            s.node("nothing").named("a");
+            s.add(of_another_library()).named("a");
         }),
         [(Why::Unknown, "a")]
     );
     let r =
         reasons(|s: &Structure| {
-            let a = s.node("double").named("a");
-            let b = s.node("double").named("b");
+            let a = s.add(Planted::Double).named("a");
+            let b = s.add(Planted::Double).named("b");
             b.read("in", a.out("out"));
             a.read("in", b.out("out"));
         });
     assert_eq!(r, [(Why::Cycle, "a.f, b.f")]);
     let r = reasons(|s: &Structure| {
-        let a = s.node("bare").named("a");
-        let b = s.node("double").named("b");
+        let a = s.add(Planted::Bare).named("a");
+        let b = s.add(Planted::Double).named("b");
         b.read("in", a.out("out")).gate(Gate::default().knob("latency", 0));
     });
     assert_eq!(r, [(Why::TypeMismatch, "a.out -> b.in")]);
     let r = reasons(|s: &Structure| {
-        let a = s.node("bare").named("a");
+        let a = s.add(Planted::Bare).named("a");
         s.output(a.out("out")).named("shown");
     });
     assert_eq!(r, [(Why::TypeMismatch, "a.out")]);
     // So too where the API holds words: one reason for one fault.
     let r = reasons(|s: &Structure| {
         let k = s.unit(&["dev"]).named("k");
-        let a = s.node("text_source").named("a").within(k);
+        let a = s.add(Planted::TextSource).named("a").within(k);
         s.output(a.out("out")).named("shown");
     });
     assert_eq!(r, [(Why::TypeMismatch, "a.out")]);
@@ -1035,12 +1058,12 @@ fn invalid_structures_say_why_where() {
 fn devices_apis_and_units_are_chosen_or_refused_generically() {
     // The default unit lives on the host's device, whose only API is `native`.
     assert_eq!(run(|s: &Structure| {
-        s.node("source").named("a").api("native");
+        s.add(Planted::Source).named("a").api("native");
     }, "a"), 1);
     // An API is refused only for want of a device of the unit supporting it.
     assert_eq!(
         reasons(|s: &Structure| {
-            s.node("source").named("a").api("text");
+            s.add(Planted::Source).named("a").api("text");
         }),
         [(Why::Placement, "a")]
     );
@@ -1048,7 +1071,7 @@ fn devices_apis_and_units_are_chosen_or_refused_generically() {
     assert_eq!(
         reasons(|s: &Structure| {
             let k = s.unit(&["dev"]).named("k");
-            s.output(s.node("source").named("a").within(k).out("out")).named("shown");
+            s.output(s.add(Planted::Source).named("a").within(k).out("out")).named("shown");
         }),
         [(Why::Unfit, "a.f")]
     );
@@ -1056,7 +1079,7 @@ fn devices_apis_and_units_are_chosen_or_refused_generically() {
     let both = |on: &'static [&'static str]| {
         move |s: &Structure| {
             let k = s.unit(&["host", "dev"]).named("k");
-            s.output(s.node("source").named("a").within(k).on(on).out("out")).named("read");
+            s.output(s.add(Planted::Source).named("a").within(k).on(on).out("out")).named("read");
         }
     };
     assert_eq!(run(both(&[]), "a"), 1);
@@ -1099,9 +1122,9 @@ fn what_nothing_reads_is_not_refused_for_where_it_stands() {
         let made = |shown: Option<&str>| {
             let g = built(|s: &Structure| {
                 let k = s.unit(devices).named("k");
-                let here = s.node("source").named("here");
-                let there = s.node("source").named("there").within(k).on(on);
-                let after = s.node("double").named("after");
+                let here = s.add(Planted::Source).named("here");
+                let there = s.add(Planted::Source).named("there").within(k).on(on);
+                let after = s.add(Planted::Double).named("after");
                 after.read("in", there.out("out"));
                 s.output(here.out("out")).named("here");
                 match shown {
@@ -1124,8 +1147,8 @@ fn what_nothing_reads_is_not_refused_for_where_it_stands() {
 #[test]
 fn the_time_of_each_function_is_measured_when_asked_and_only_then() {
     let structure = built(|s| {
-        let x = s.node("source").named("x");
-        let (h, l) = (s.node("slow").named("h"), s.node("double").named("l"));
+        let x = s.add(Planted::Source).named("x");
+        let (h, l) = (s.add(Planted::Slow).named("h"), s.add(Planted::Double).named("l"));
         h.read("in", x.out("out"));
         l.read("in", x.out("out"));
         s.output(h.out("out")).named("h");
@@ -1156,8 +1179,8 @@ fn the_time_of_each_function_is_measured_when_asked_and_only_then() {
 #[test]
 fn the_parts_of_a_shot_are_measured_when_asked_and_only_then() {
     let structure = built(|s| {
-        let x = s.node("source").named("x");
-        let h = s.node("slow").named("h");
+        let x = s.add(Planted::Source).named("x");
+        let h = s.add(Planted::Slow).named("h");
         h.read("in", x.out("out"));
     });
     let mut off = Program::compile(&structure, &lib()).unwrap();
@@ -1181,16 +1204,16 @@ fn the_parts_of_a_shot_are_measured_when_asked_and_only_then() {
 /// keeps it too.
 #[test]
 fn a_value_given_is_let_go_before_its_writer_is_called_again() {
-    for (reader, held) in [("reads_list", 0), ("keeps_list", 3)] {
+    for (reader, held) in [(Planted::ReadsList, 0), (Planted::KeepsList, 3)] {
         let structure = built(|s| {
-            let list = s.node("grow").named("g");
-            let read = s.node(reader).named("r");
+            let list = s.add(Planted::Grow).named("g");
+            let read = s.add(reader).named("r");
             read.read("in", list.out("out"));
             s.output(read.out("out")).named("o");
         });
         let mut p = Program::compile(&running_all(&structure), &lib()).unwrap();
         let last = (0..4).map(|_| p.next_values().unwrap().remove(0).words).last();
-        assert_eq!(last.unwrap()[..], [held], "{reader}");
+        assert_eq!(last.unwrap()[..], [held], "{reader:?}");
     }
 }
 
@@ -1201,7 +1224,7 @@ fn a_value_given_is_let_go_before_its_writer_is_called_again() {
 #[test]
 fn an_output_nothing_wrote_since_it_was_read_is_not_read_again() {
     let structure = built(|s| {
-        let s_2 = s.node("seeds").named("s");
+        let s_2 = s.add(Planted::Seeds).named("s");
         s.output(s_2.out("out")).named("o");
     });
     let mut p = Program::compile(&structure, &lib()).unwrap();
@@ -1234,7 +1257,7 @@ fn an_output_nothing_wrote_since_it_was_read_is_not_read_again() {
 #[test]
 fn what_did_not_change_is_skipped_while_the_knob_is_on_at_a_view() {
     let structure = built(|s| {
-        s.output(s.node("dial").named("a").out("out")).named("o");
+        s.output(s.add(Planted::Dial).named("a").out("out")).named("o");
     });
     let run = |p: &mut Program| (p.next_values().unwrap().remove(0).words[0], p.ran().len(), p.unchanged.counts());
     let mut p = Program::compile(&running_all(&structure), &lib()).unwrap();
@@ -1353,7 +1376,7 @@ fn folding(a: &Told, b: &Told) -> Library {
 #[test]
 fn a_change_set_once_is_received_once() {
     let structure = built(|s| {
-        let folds = s.node("folds").named("folds");
+        let folds = s.add(Planted::Folds).named("folds");
         folds.read("changes", s.input("Steps").named("k"));
         s.output(folds.out("out")).named("sum");
     });
@@ -1375,7 +1398,7 @@ fn a_change_set_once_is_received_once() {
 #[test]
 fn changes_set_before_a_run_are_all_received_by_it() {
     let structure = built(|s| {
-        let folds = s.node("hands_on").named("folds");
+        let folds = s.add(Planted::HandsOn).named("folds");
         folds.read("changes", s.input("Steps").named("k"));
         s.output(folds.out("out")).named("steps");
     });
@@ -1412,19 +1435,19 @@ fn changes_set_before_a_run_are_all_received_by_it() {
 fn an_empty_change_runs_no_function_folding_changes() {
     let (a, b) = (Told::default(), Told::default());
     let structure = built(|s| {
-        let (a, b) = (s.node("a").named("a"), s.node("b").named("b"));
-        let fold = |name: &str, id: &str, from: &Node| {
-            let n = s.node(name).named(id);
+        let (a, b) = (s.add(Planted::A).named("a"), s.add(Planted::B).named("b"));
+        let fold = |component: Planted, id: &str, from: &Node| {
+            let n = s.add(component).named(id);
             n.read("changes", from.out("out"));
             s.output(n.out("out")).named(id);
             n
         };
-        let base = fold("folds", "base", &b);
-        fold("folds", "folds", &a);
-        fold("beside", "beside", &a).read("base", base.out("out"));
-        fold("poked", "poked", &a);
-        fold("regardless", "regardless", &a);
-        fold("folds", "after", &fold("hands_on", "hands_on", &a));
+        let base = fold(Planted::Folds, "base", &b);
+        fold(Planted::Folds, "folds", &a);
+        fold(Planted::Beside, "beside", &a).read("base", base.out("out"));
+        fold(Planted::Poked, "poked", &a);
+        fold(Planted::Regardless, "regardless", &a);
+        fold(Planted::Folds, "after", &fold(Planted::HandsOn, "hands_on", &a));
     });
     let tell = |p: &mut Program, to_a: &[u32], to_b: &[u32]| {
         (*a.lock().unwrap(), *b.lock().unwrap()) = (to_a.to_vec(), to_b.to_vec());
@@ -1463,7 +1486,7 @@ fn an_empty_change_runs_no_function_folding_changes() {
 #[test]
 fn an_unchanged_output_is_handed_out_as_the_same_words() {
     let structure = built(|s| {
-        let a = s.node("dial").named("a");
+        let a = s.add(Planted::Dial).named("a");
         s.output(a.out("out")).named("o");
     });
     let mut p = Program::compile(&structure, &lib()).unwrap();
@@ -1485,7 +1508,7 @@ fn an_unchanged_output_is_handed_out_as_the_same_words() {
 #[test]
 fn a_value_between_steps_reads_as_its_nearest_step() {
     let structure = built(|s| {
-        s.output(s.node("dial").named("a").knob("k", 2.4).out("out")).named("o");
+        s.output(s.add(Planted::Dial).named("a").knob("k", 2.4).out("out")).named("o");
     });
     let mut p = Program::compile(&structure, &lib()).unwrap();
     assert_eq!(&*p.next_values().unwrap().remove(0).words, &[3][..]);
@@ -1505,8 +1528,8 @@ fn a_value_between_steps_reads_as_its_nearest_step() {
 fn an_output_not_asked_for_is_not_read_back() {
     // The two outputs arrive together, one group's: one part, the caller's.
     let text = |s: &Structure| {
-        let a = s.node("dial").named("a");
-        let b = s.node("dial").named("b");
+        let a = s.add(Planted::Dial).named("a");
+        let b = s.add(Planted::Dial).named("b");
         s.output(s.group("two numbers").member("a", a.out("out")).member("b", b.out("out"))).named("o");
     };
     let mut lib = lib();
@@ -1548,8 +1571,8 @@ fn an_output_not_asked_for_is_not_read_back() {
 fn an_output_not_asked_for_is_not_computed() {
     // The two outputs arrive together, one group's: one part, the caller's.
     let structure = built(|s| {
-        let a = s.node("dial").named("a");
-        let b = s.node("dial").named("b");
+        let a = s.add(Planted::Dial).named("a");
+        let b = s.add(Planted::Dial).named("b");
         s.output(s.group("two numbers").member("a", a.out("out")).member("b", b.out("out"))).named("o");
     });
     let mut lib = lib();
@@ -1632,12 +1655,12 @@ fn narrowed_at_once() -> Options {
 #[test]
 fn what_the_callers_part_gives_a_producer_is_computed_whatever_is_asked() {
     let structure = built(|s| {
-        let a = s.node("knobbed").named("a");
-        let plan = s.node("double").named("plan");
+        let a = s.add(Planted::Knobbed).named("a");
+        let plan = s.add(Planted::Double).named("plan");
         plan.read("in", a.out("out"));
-        let load = s.node("taking").named("load");
+        let load = s.add(Planted::Taking).named("load");
         load.read("in", plan.out("out")).asynchronous();
-        let walk = s.node("taking").named("walk");
+        let walk = s.add(Planted::Taking).named("walk");
         walk.read("in", load.out("out")).asynchronous();
         s.output(s.group("two counts").member("a", walk.out("out")).member("b", a.out("out"))).named("o");
     });
@@ -1660,12 +1683,12 @@ fn what_the_callers_part_gives_a_producer_is_computed_whatever_is_asked() {
 #[test]
 fn a_late_edge_asked_for_again_reads_no_value_older_than_the_run_before() {
     let structure = built(|s| {
-        let a = s.node("knobbed").named("a");
-        let d = s.node("double").named("d");
+        let a = s.add(Planted::Knobbed).named("a");
+        let d = s.add(Planted::Double).named("d");
         d.read("in", a.out("out"));
-        let r = s.node("double").named("r");
+        let r = s.add(Planted::Double).named("r");
         r.read("in", d.out("out")).late();
-        let b = s.node("source").named("b");
+        let b = s.add(Planted::Source).named("b");
         s.output(s.group("two counts").member("a", r.out("out")).member("b", b.out("out"))).named("o");
     });
     let mut p = Program::compile_with(&structure, &knobbed(), narrowed_at_once()).unwrap();
@@ -1729,10 +1752,10 @@ fn grids() -> Library {
 fn a_grid_written_whole_by_one_call_is_fitted_where_it_is_read_late() {
     let lib = grids();
     let structure = built(|s| {
-        let size = s.node("knobbed").named("size");
-        let grid = s.node("sevens").named("grid");
+        let size = s.add(Planted::Knobbed).named("size");
+        let grid = s.add(Planted::Sevens).named("grid");
         grid.read("size", size.out("out"));
-        let seen = s.node("measured").named("seen");
+        let seen = s.add(Planted::Measured).named("seen");
         seen.read("size", size.out("out"));
         seen.read("in", grid.out("out")).late();
         s.output(seen.out("out")).named("o");
@@ -1775,17 +1798,17 @@ fn the_order_of_declaration_does_not_decide_what_a_late_grid_is_fitted_to() {
         Component { new: crate::node_maker(|_| Box::new(Grows)), ..length() }
     })));
     // Per structure its nodes, and the edges: from, to, whether late.
-    type Drawn = (&'static [(&'static str, &'static str)], &'static [(&'static str, &'static str, &'static str, bool)]);
+    type Drawn = (&'static [(&'static str, Planted)], &'static [(&'static str, &'static str, &'static str, bool)]);
     let stated: Drawn = (
-        &[("size", "knobbed"), ("grid", "sevens"), ("seen", "length")],
+        &[("size", Planted::Knobbed), ("grid", Planted::Sevens), ("seen", Planted::Length)],
         &[("size", "grid", "size", false), ("grid", "seen", "in", true)],
     );
     let of_reader: Drawn = (
-        &[("grid", "sevens"), ("seen", "grows")],
+        &[("grid", Planted::Sevens), ("seen", Planted::Grows)],
         &[("seen", "grid", "size", false), ("grid", "seen", "in", true)],
     );
     let crossed: Drawn = (
-        &[("a", "sevens"), ("b", "sevens"), ("seen", "grows"), ("other", "grows")],
+        &[("a", Planted::Sevens), ("b", Planted::Sevens), ("seen", Planted::Grows), ("other", Planted::Grows)],
         &[("other", "a", "size", false), ("a", "seen", "in", true), ("seen", "b", "size", false), ("b", "other", "in", true)],
     );
     let given = |(nodes, edges): Drawn, turned: usize, back: bool| -> Vec<u32> {
@@ -1795,7 +1818,7 @@ fn the_order_of_declaration_does_not_decide_what_a_late_grid_is_fitted_to() {
             if back {
                 order.reverse();
             }
-            let made: HashMap<&str, _> = order.into_iter().map(|(id, c)| (id, s.node(c).named(id))).collect();
+            let made: HashMap<&str, _> = order.into_iter().map(|(id, c)| (id, s.add(c).named(id))).collect();
             for (from, to, port, late) in edges {
                 let e = made[to].read(*port, made[from].out("out"));
                 if *late {
@@ -1879,19 +1902,19 @@ fn late_readers(order: &[&str]) -> (Library, BuiltStructure) {
         Component { new: crate::node_maker(|_| Box::new(Asks)), ..c }
     })));
     let structure = built(|s| {
-        let size = s.node("knobbed").named("size");
-        let grid = s.node("sevens").named("grid");
+        let size = s.add(Planted::Knobbed).named("size");
+        let grid = s.add(Planted::Sevens).named("grid");
         grid.read("size", size.out("out"));
         for &id in order {
             let shown = if id == "m" {
-                let m = s.node("measured").named(id);
+                let m = s.add(Planted::Measured).named(id);
                 m.read("size", size.out("out"));
                 m.read("in", grid.out("out")).late();
                 m
             } else {
-                let opens = s.node("opens").named(id);
-                let relays = s.node("relays").named(&format!("relays_{id}"));
-                let asks = s.node("asks").named(&format!("asks_{id}"));
+                let opens = s.add(Planted::Opens).named(id);
+                let relays = s.add(Planted::Relays).named(&format!("relays_{id}"));
+                let asks = s.add(Planted::Asks).named(&format!("asks_{id}"));
                 opens.read("in", grid.out("out")).late();
                 relays.read("in", opens.out("out")).late();
                 asks.read("in", relays.out("out")).gate(Gate::default().knob("latency", 0));
@@ -2010,9 +2033,9 @@ fn a_state_writer_runs_again_once_another_function_wrote_its_state() {
     let mut lib = knobbed();
     lib.components_mut().push(("sets", crate::component_maker(move || sets.clone())));
     let structure = built(|s| {
-        let n = s.node("sets").named("n");
-        n.read("x", s.node("knobbed").named("a").knob("k", 3.0).out("out"));
-        n.read("y", s.node("knobbed").named("b").knob("k", 4.0).out("out"));
+        let n = s.add(Planted::Sets).named("n");
+        n.read("x", s.add(Planted::Knobbed).named("a").knob("k", 3.0).out("out"));
+        n.read("y", s.add(Planted::Knobbed).named("b").knob("k", 4.0).out("out"));
         s.output(n.out("out")).named("o");
     });
     for g in [running_all(&structure), structure] {
@@ -2069,7 +2092,7 @@ type Gave = std::sync::Arc<std::sync::Mutex<[Vec<u32>; 2]>>;
 fn a_function_reading_no_state_is_held_and_its_node_runs_on() {
     let options = Options { deterministic: true, merge: crate::Merge::Off, ..Options::default() };
     let structure = built(|s| {
-        let n = s.node("counts").named("n");
+        let n = s.add(Planted::Counts).named("n");
         s.output(n.out("n")).named("n");
         s.output(n.out("out")).named("seen");
     });
@@ -2111,7 +2134,7 @@ fn an_input_reading_its_own_nodes_output_is_bound_by_the_system() {
     let planted = counts.clone();
     lib.components_mut().push(("counts", crate::component_maker(move || planted.clone())));
     let structure = built(|s| {
-        let n = s.node("counts").named("n");
+        let n = s.add(Planted::Counts).named("n");
         s.output(n.out("n")).named("n");
         s.output(n.out("out")).named("seen");
     });
@@ -2119,8 +2142,8 @@ fn an_input_reading_its_own_nodes_output_is_bound_by_the_system() {
     let given: Vec<[u32; 2]> = (0..3).map(|_| p.next_values().unwrap()).map(|v| [v[0].words[0], v[1].words[0]]).collect();
     assert_eq!(given, [[1, 0], [2, 1], [3, 2]]);
     let wired = built(|s| {
-        let n = s.node("counts").named("n");
-        n.read("seen", s.node("knobbed").named("a").out("out"));
+        let n = s.add(Planted::Counts).named("n");
+        n.read("seen", s.add(Planted::Knobbed).named("a").out("out"));
         s.output(n.out("out")).named("seen");
     });
     let refused = Program::compile(&wired, &lib).err().expect("refused");
@@ -2171,8 +2194,8 @@ fn who_drops_a_program_does_not_wait_for_its_build() {
     lib.components_mut().push(("writes", crate::component_maker(move || writes.clone())));
     lib.components_mut().push(("copies", crate::component_maker(move || copies.clone())));
     let structure = built(|s| {
-        let size = s.node("knobbed").named("size").knob("k", 4.0);
-        let [w, c] = ["writes", "copies"].map(|n| s.node(n).named(n));
+        let size = s.add(Planted::Knobbed).named("size").knob("k", 4.0);
+        let [w, c] = [(Planted::Writes, "writes"), (Planted::Copies, "copies")].map(|(c, n)| s.add(c).named(n));
         w.read("size", size.out("out"));
         c.read("size", size.out("out"));
         c.read("in", w.out("out"));
@@ -2211,7 +2234,7 @@ fn a_keep_holds_what_is_opened_for_whoever_took_it_alone() {
     let (api, to) = (&mut lib.apis_mut()[0].1, open.clone());
     api.reaches = || vec![Reach { device: "kept_alone", host: true }];
     api.open = crate::opener(move |_| Ok(Box::new(Counted(to.clone()))));
-    let structure = built(|s| _ = s.output(s.node("source").out("out")).named("o"));
+    let structure = built(|s| _ = s.output(s.add(Planted::Source).out("out")).named("o"));
     let runs = || {
         let mut p = Program::compile(&structure, &lib).unwrap_or_else(|e| panic!("{e:?}"));
         p.next_values().unwrap_or_else(|e| panic!("{e}"));
@@ -2276,9 +2299,9 @@ fn a_component_declaring_a_knob_of_the_system_s_is_refused() {
 #[test]
 fn an_edge_observed_the_outputs_asked_for_stay_asked_for() {
     let structure = built(|s| {
-        let d = s.node("double").named("d");
-        d.read("in", s.node("knobbed").named("a").out("out"));
-        let b = s.node("knobbed").named("b");
+        let d = s.add(Planted::Double).named("d");
+        d.read("in", s.add(Planted::Knobbed).named("a").out("out"));
+        let b = s.add(Planted::Knobbed).named("b");
         s.output(s.group("two counts").member("a", d.out("out")).member("b", b.out("out"))).named("o");
     });
     let mut p = Program::compile_with(&structure, &knobbed(), narrowed_at_once()).unwrap();
@@ -2369,7 +2392,7 @@ fn a_node_has_code_where_it_runs_its_functions_and_its_open_ones_run_where_calle
     // The compiler refuses the node put there whole by the same decision.
     let text = |s: &Structure| {
         let k = s.unit(&["dev"]).named("k");
-        s.node("only_open").named("a").within(k);
+        s.add(Planted::OnlyOpen).named("a").within(k);
     };
     let r = Program::compile(&built(text), &lib);
     let r = r.err().expect("refused");
@@ -2437,7 +2460,7 @@ fn a_value_of_the_other_kind_is_refused_however_it_is_read() {
         // Called natively, and by code holding words.
         for ((from, read), device) in marks.into_iter().flat_map(|m| [(m, "host"), (m, "dev")]) {
             let called = built(|s| {
-                let (m, c, t) = (s.node("makes").named("m"), s.node("calls").named("c"), s.node("takes").named("t"));
+                let (m, c, t) = (s.add(Planted::Makes).named("m"), s.add(Planted::Calls).named("c"), s.add(Planted::Takes).named("t"));
                 let t = t.within(s.unit(&[device]).named("k"));
                 bind(c.read("in", m.out("out")));
                 read(t.read("in", c.out("out")));
@@ -2449,7 +2472,7 @@ fn a_value_of_the_other_kind_is_refused_however_it_is_read() {
             }
         }
         let stored = built(|s| {
-            let (g, r) = (s.node("gives").named("g"), s.node("reads").named("r"));
+            let (g, r) = (s.add(Planted::Gives).named("g"), s.add(Planted::Reads).named("r"));
             bind(r.read("in", g.out("out")));
             s.output(r.out("out")).named("shown");
         });
@@ -2459,7 +2482,7 @@ fn a_value_of_the_other_kind_is_refused_however_it_is_read() {
         }
     }
     let fed = built(|s| {
-        let (g, t) = (s.node("gives").named("g"), s.node("turns").named("t"));
+        let (g, t) = (s.add(Planted::Gives).named("g"), s.add(Planted::Turns).named("t"));
         t.read("first", g.out("out"));
         t.read("in", t.out("out")).iterated();
         s.output(t.out("out")).named("shown");
