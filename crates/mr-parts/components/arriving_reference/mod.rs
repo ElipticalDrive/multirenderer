@@ -65,7 +65,8 @@ impl<Q: Finds, L: Shares, F: Members> Arriving for Brought<Q, L, F> {
     /// them meets something is asked for pixel (i, 0), not the asker's: a technique drawing places
     /// across a light by the pixel then draws others for each direction, the same for every asker.
     fn arriving(&self, p: [f32; 3], n: [f32; 3], px: [u32; 2]) -> [f32; 3] {
-        let back = |dir, reach, px| back(&self.around, &Ray { origin: p, dir }, reach, self.faintest, px);
+        let back = back(&self.around, self.faintest);
+        let back = |dir, reach, px| back(&Ray { origin: p, dir }, reach, px);
         match self.along {
             Along::Drawn { seed, reach, frame } => {
                 back(arriving_lights::drawn(seed, px, frame, n), reach, px)
@@ -83,29 +84,34 @@ impl<Q: Finds, L: Shares, F: Members> Arriving for Brought<Q, L, F> {
     }
 }
 
-/// The light coming back along `ray`: of what it meets up to `reach`, the shares of the lights
-/// there asked for pixel `px`; the sky where it meets nothing; with transparency through what lets
-/// light through.
-fn back<Q: Finds, L: Shares, F: Members>(a: &Around<Q, L, F>, ray: &Ray, reach: f32, faintest: f32, px: [u32; 2]) -> [f32; 3] {
-    let gives = |met: &Hit<Full>| {
-        if met.material == 0 {
-            return Rgb(a.sky.sky);
+/// The light coming back along a ray up to a reach: of what it meets, the shares of the lights
+/// there asked for the pixel given; the sky where it meets nothing; with transparency through what
+/// lets light through. What is the same for every ray, the features and what a ray goes on through,
+/// is found once, before the first.
+fn back<Q: Finds, L: Shares, F: Members>(a: &Around<Q, L, F>, faintest: f32) -> impl Fn(&Ray, f32, [u32; 2]) -> [f32; 3] {
+    let (coloured, mapped) = (a.features.holds::<Coloured>(), a.features.holds::<MeshTextured>());
+    let (pictures, panes) = (a.pictures.seen(), a.panes());
+    move |ray, reach, px| {
+        let gives = |met: &Hit<Full>| {
+            if met.material == 0 {
+                return Rgb(a.sky.sky);
+            }
+            let q = direct::at(ray, met.t);
+            let m = met.part::<Orientation>();
+            let spot = ray_query::spot_on(met, ray, m);
+            let (c, off) = (pictures.surface(spot, &a.list), direct::point(q, m));
+            let share = |which| light_share::per_colour(&a.share, coloured, off, which, px);
+            direct::lit(c, m, &a.sky, 1.0, a.lights.lit(), off, faintest, |which, _, _| share(which))
+        };
+        let Some(panes) = &panes else {
+            return gives(&a.met(ray, reach).map_or(Hit::MISS, |h| h.to())).0;
+        };
+        let straight = |_: &[_], _: usize, c| c;
+        if mapped {
+            through::<_, Behind, _, _>(&panes.met::<Behind>(ray, Reach::to(reach)), ray, Some(panes), reach, straight, gives).0
+        } else {
+            through::<_, Exiting, _, _>(&panes.met::<Exiting>(ray, Reach::to(reach)), ray, Some(panes), reach, straight, gives).0
         }
-        let q = direct::at(ray, met.t);
-        let m = met.part::<Orientation>();
-        let spot = ray_query::spot_on(met, ray, m);
-        let (c, off) = (a.pictures.seen().surface(spot, &a.list), direct::point(q, m));
-        let share = |which| light_share::per_colour(&a.share, a.features.holds::<Coloured>(), off, which, px);
-        direct::lit(c, m, &a.sky, 1.0, a.lights.lit(), off, faintest, |which, _, _| share(which))
-    };
-    let Some(panes) = a.panes() else {
-        return gives(&a.met(ray, reach).map_or(Hit::MISS, |h| h.to())).0;
-    };
-    let straight = |_: &[_], _: usize, c| c;
-    if a.features.holds::<MeshTextured>() {
-        through::<_, Behind, _, _>(&panes.met::<Behind>(ray, Reach::to(reach)), ray, Some(&panes), reach, straight, gives).0
-    } else {
-        through::<_, Exiting, _, _>(&panes.met::<Exiting>(ray, Reach::to(reach)), ray, Some(&panes), reach, straight, gives).0
     }
 }
 
