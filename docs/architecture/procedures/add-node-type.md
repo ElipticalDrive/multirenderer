@@ -12,6 +12,10 @@ type](add-edge-type.md) too.
    comes from where it has several (`of`), which feature hides which others or knobs (`hides`), its
    corner cases, and the metadata's form: `IS_COMPARED` for a type that is checked, `IS_SOURCE` for
    one that makes what others read.
+   - Its name is one no other code says as a string or before `::`: `binding` refuses each place.
+   - An edge type no input took before lists a generator from now on ([its page](add-edge-type.md)).
+   - An edge type whose values can say one thing in several forms (a state, its boxes cut
+     otherwise) has a probe, a component stating `("is", "probe")` and `probes`, giving what is said.
 2. Its reference, [a component](add-component.md) stating `("is", "reference")`: the plainest code
    that does the job, on the CPU alone, with two known answers at least, worked by hand and
    expecting different outcomes. A known answer states every input of the reference, `None` for one
