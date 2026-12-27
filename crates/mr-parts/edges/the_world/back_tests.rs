@@ -1,5 +1,5 @@
-//! What the receivers of a world's changes say back over its edge, and its supplier forward: planted
-//! receivers wanting one box each, fed by a supplier that keeps what it hears.
+//! What the receivers of a world's changes say back over its edge, and its source forward: planted
+//! receivers wanting one box each, fed by a source that keeps what it hears.
 use std::sync::{Arc, Mutex};
 
 use mr_core::{
@@ -9,7 +9,8 @@ use mr_core::{
 };
 
 use super::{geometry, world_state};
-use crate::{Feeder, Supplier};
+use crate::{Clock, Feeder};
+use mr_core::asking::{Answers, Request, Source};
 
 /// A port of numbers, each a word.
 fn numbers(name: &'static str) -> Port {
@@ -17,33 +18,32 @@ fn numbers(name: &'static str) -> Port {
     Port::of::<Vec<u32>>(name).stored(mr_core::Stored::new(1, up, |w, _, _| Box::new(w.to_vec())))
 }
 
-/// What its supplier hears and gives, in order.
+/// What its source hears and gives, in order.
 #[derive(Clone, Debug, PartialEq)]
 enum Line {
     Heard(Vec<([i32; 3], [i32; 3])>),
     Gave(u32),
 }
 
-/// Gives one cell a value, at the value's number along x, and tells that number; logs that and what
-/// it hears.
-struct Listens(Arc<Mutex<Vec<Line>>>, u32);
+/// Gives one cell a tick of its clock, at the value's number along x, and tells that number; logs
+/// that and each request it hears, by its number once.
+struct Listens(Arc<Mutex<Vec<Line>>>, u32, Clock, Option<u32>);
 
-impl Supplier for Listens {
-    fn next(&mut self) -> Vec<u32> {
-        self.1 += 1;
-        self.0.lock().unwrap().push(Line::Gave(self.1));
-        vec![self.1, 0, 0, 1]
-    }
-    fn held(&mut self) -> Vec<u32> {
-        (1..=self.1).flat_map(|x| [x, 0, 0, 1]).collect()
-    }
-    fn wanted(&mut self, said: &[u32]) {
-        let state = world_state::collect(said.to_vec()).state().expect("a state");
-        assert_eq!(state.as_of, self.1, "made of the value given last");
-        self.0.lock().unwrap().push(Line::Heard(state.entries.iter().map(|e| (e.lo, e.hi)).collect()));
-    }
-    fn told(&mut self) -> Vec<u32> {
-        world_state::State { serial: self.1, ..Default::default() }.words()
+impl Source for Listens {
+    fn asked(&mut self, wanted: &Request, to: &mut Answers) {
+        if self.3 != Some(wanted.number)
+            && let Some(said) = wanted.wants.as_deref().filter(|w| !w.is_empty())
+        {
+            let state = world_state::collect(said.to_vec()).state().expect("a state");
+            assert_eq!(state.as_of, self.1, "made of the value given last");
+            self.0.lock().unwrap().push(Line::Heard(state.entries.iter().map(|e| (e.lo, e.hi)).collect()));
+        }
+        self.3 = Some(wanted.number);
+        while self.1 != self.2.ticks() {
+            self.1 += 1;
+            self.0.lock().unwrap().push(Line::Gave(self.1));
+            to.give(vec![self.1, 0, 0, 1], world_state::State { serial: self.1, ..Default::default() }.words());
+        }
     }
 }
 
@@ -131,10 +131,10 @@ fn asked_by(kinds: [&str; 2]) -> BuiltStructure {
     s.built().unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// What the receivers of a world want in one run its supplier hears before the value of the next,
-/// that of both; what it says with a value reaches both in the run of that value. The program run
-/// here, asked for no output, and run by a renderer, alike; where one receiver wants all, the
-/// supplier hears nothing.
+/// What the receivers of a world want in one run its source hears before the value of the next,
+/// that of both, and after the last run with no run asked; what it says with a value reaches both
+/// in the run of that value. The program run here, asked for no output, and run by a renderer,
+/// alike; where one receiver wants all, the source hears nothing.
 #[test]
 fn a_wish_reaches_the_supplier_in_the_next_run() {
     const RUNS: i32 = 4;
@@ -143,17 +143,18 @@ fn a_wish_reaches_the_supplier_in_the_next_run() {
         let log = Arc::<Mutex<Vec<Line>>>::default();
         let input = (GEOMETRY.to_string(), geometry::port("").category_name());
         let mut feeder = Feeder::among(&[], std::slice::from_ref(&input), &[]).unwrap();
-        feeder.supplying(&input, Box::new(Listens(log.clone(), 0))).unwrap();
+        feeder.supplying(&input, Box::new(Listens(log.clone(), 0, feeder.clock(), None))).unwrap();
         // Each reader's cell and the serial it was told with it.
         let given = |run: u32| if kinds[1] == "picky" { [run; 4] } else { [run, 0, run, 0] };
         if how == "renderer" {
             let r = Renderer::start("asking", move || Program::compile(&g, &asking()));
             for k in 1..=RUNS {
-                let shot = r.shoot_with(vec![], feeder.values(&[]), true).wait().unwrap();
+                feeder.carry(true, |answers| r.carry(answers).wait().ok()).unwrap();
+                let shot = r.shoot_with(vec![], vec![], true).wait().unwrap();
                 assert_eq!(shot.refused, Vec::<String>::new(), "{kinds:?}");
                 assert_eq!(shot.outputs.unwrap()[0].words[..], given(k as u32), "{kinds:?}, run {k}");
-                feeder.hear(&r.carry(vec![]).wait().unwrap());
             }
+            feeder.carry(false, |answers| r.carry(answers).wait().ok()).unwrap();
         } else {
             let options = Options { builds: Builds::Wait, ..Options::default() };
             let mut p = Program::compile_with(&g, &asking(), options).unwrap_or_else(|e| panic!("{e:?}"));
@@ -168,14 +169,13 @@ fn a_wish_reaches_the_supplier_in_the_next_run() {
                     _ => assert_eq!(out.len(), 0),
                 }
             }
+            p.settle();
         }
         std::mem::take(&mut *log.lock().unwrap())
     };
     for how in ["program", "nothing asked for", "renderer"] {
         let mut log = run(["picky", "picky"], how);
-        if how == "renderer" {
-            assert!(matches!(log.pop(), Some(Line::Heard(_))), "heard after the last run");
-        }
+        assert!(matches!(log.pop(), Some(Line::Heard(_))), "{how}: heard after the last run, none asked");
         let boxes = |run: i32| Line::Heard(vec![wanted(0, run), wanted(10, run)]);
         let expected: Vec<Line> = (1..=RUNS).flat_map(|k| (k > 1).then(|| boxes(k - 1)).into_iter().chain([Line::Gave(k as u32)])).collect();
         assert_eq!(log, expected, "{how}");

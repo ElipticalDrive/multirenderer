@@ -15,7 +15,8 @@ use mr_core::{
 
 use crate::edges::the_world::{self, geometry, strategy::{ByPriority, EVERYWHERE, Strategy, strategy, wanted}, world_state::{self, Cuboid, Entry, Mark, State}};
 use crate::edges::voxel_volume;
-use crate::{Feeder, Supplier};
+use crate::{Clock, Feeder};
+use mr_core::asking::{Answers, Request};
 
 /// A planted strategy's calls, by the number its node's knob `log` has: what each was made from.
 static ASKED: Mutex<BTreeMap<u32, Vec<u32>>> = Mutex::new(BTreeMap::new());
@@ -115,30 +116,35 @@ struct Log {
 /// Which cells a planted source gives with value `n`, after what it heard.
 type Cells = fn(n: u32, heard: Option<&State>) -> Vec<[i32; 3]>;
 
-/// A source giving the cells `.1` says, each of material 1, and telling the number of its value.
-struct Planted(Arc<Mutex<Log>>, Cells, Vec<[i32; 3]>);
+/// A source giving the cells `.1` says, each of material 1, a value a tick of its clock, and
+/// telling the number of its value; to readers that hold nothing any more, all it gave.
+struct Planted(Arc<Mutex<Log>>, Cells, Vec<[i32; 3]>, Clock, Option<u32>);
 
-impl Supplier for Planted {
-    fn next(&mut self) -> Vec<u32> {
+impl mr_core::asking::Source for Planted {
+    fn asked(&mut self, wanted: &Request, to: &mut Answers) {
         let mut log = self.0.lock().unwrap();
-        log.given += 1;
-        let cells = (self.1)(log.given, log.heard.last());
-        self.2.extend(&cells);
-        words_of_cells(&cells)
-    }
-    fn held(&mut self) -> Vec<u32> {
-        words_of_cells(&self.2)
-    }
-    fn wanted(&mut self, said: &[u32]) {
-        let mut log = self.0.lock().unwrap();
-        let state = stated(said).expect("a state");
-        if log.heard.last() != Some(&state) {
+        if self.4 != Some(wanted.number)
+            && let Some(state) = wanted.wants.as_deref().filter(|w| !w.is_empty()).map(|said| stated(said).expect("a state"))
+            && log.heard.last() != Some(&state)
+        {
             log.heard.push(state);
         }
-    }
-    fn told(&mut self) -> Vec<u32> {
-        let value: mr_core::Value = Box::new(State { serial: self.0.lock().unwrap().given, ..State::default() }.value());
-        (world_state::port("").stored.expect("a stored form").upload)(&value)
+        self.4 = Some(wanted.number);
+        let told = |given: u32| {
+            let value: mr_core::Value = Box::new(State { serial: given, ..State::default() }.value());
+            (world_state::port("").stored.expect("a stored form").upload)(&value)
+        };
+        while log.given != self.3.ticks() {
+            log.given += 1;
+            let cells = (self.1)(log.given, log.heard.last());
+            self.2.extend(&cells);
+            if !wanted.anew {
+                to.give(words_of_cells(&cells), told(log.given));
+            }
+        }
+        if wanted.anew && log.given > 0 {
+            to.give(words_of_cells(&self.2), told(log.given));
+        }
     }
 }
 
@@ -301,7 +307,7 @@ fn fed(cells: Cells) -> (Feeder, Arc<Mutex<Log>>) {
     let input = (GEOMETRY.to_string(), geometry::port("").category_name());
     let log = Arc::<Mutex<Log>>::default();
     let mut feeder = Feeder::among(&[], std::slice::from_ref(&input), &[]).unwrap();
-    feeder.supplying(&input, Box::new(Planted(log.clone(), cells, vec![]))).unwrap();
+    feeder.supplying(&input, Box::new(Planted(log.clone(), cells, vec![], feeder.clock(), None))).unwrap();
     (feeder, log)
 }
 
@@ -312,10 +318,17 @@ fn run(p: &mut Program, feeder: &mut Feeder) -> Vec<u32> {
     p.next_values().unwrap_or_else(|e| panic!("{e}"))[0].words.to_vec()
 }
 
-/// The next run of `p`, what was said left waiting.
+/// [`run`] of a program whose source is at the far end of a connection, held here: what was said
+/// crosses first, and what the source gives for it.
+fn run_far(p: &mut Program, feeder: &mut Feeder) -> Vec<u32> {
+    feeder.carry(true, |answers| Some(p.carry(answers))).unwrap();
+    p.next_values().unwrap_or_else(|e| panic!("{e}"))[0].words.to_vec()
+}
+
+/// The next run of such a `p`, nothing crossing from it: what was said is left waiting, and the
+/// source gives its next value unasked.
 fn run_unheard(p: &mut Program, feeder: &mut Feeder) -> Vec<u32> {
-    let restarted = p.restarted();
-    for (name, element, words) in feeder.values(&restarted) {
+    for (name, element, words) in feeder.values(&[]) {
         p.set_input(&name, &element, words).unwrap();
     }
     p.next_values().unwrap_or_else(|e| panic!("{e}"))[0].words.to_vec()
@@ -434,13 +447,13 @@ fn a_wish_overtaken_before_it_is_taken_brings_nothing_and_is_counted() {
         let log = 200 + at as u32;
         let Some(mut p) = compiled(&receiving(&lib, name, on, strategy::<Following>(), true, log)) else { continue };
         let (mut feeder, heard) = fed(as_wanted);
-        (0..3).for_each(|_| _ = run(&mut p, &mut feeder));
+        (0..3).for_each(|_| _ = run_far(&mut p, &mut feeder));
         let last = heard.lock().unwrap().heard.last().cloned().expect("heard");
         let said = asked_of(log).len();
         (0..5).for_each(|_| _ = run_unheard(&mut p, &mut feeder));
         let overtaken = asked_of(log).len() - said;
         assert!(overtaken >= 3, "{name} on {on}: asked meanwhile {overtaken} times");
-        let given = run(&mut p, &mut feeder);
+        let given = run_far(&mut p, &mut feeder);
         let newest = heard.lock().unwrap().heard.last().cloned().unwrap();
         assert_eq!(heard.lock().unwrap().heard.iter().filter(|s| s.serial > last.serial).count(), 1, "{name} on {on}: one of them");
         assert_eq!(newest.as_of, asked_of(log)[newest.serial as usize - 1], "{name} on {on}");
@@ -731,12 +744,12 @@ fn a_storage_starting_over_counts_its_states_on() {
         let log = 500 + 10 * at as u32;
         let Some(mut p) = compiled(&receiving(&lib, name, on, strategy::<Following>(), true, log)) else { continue };
         let (mut feeder, heard) = fed(along);
-        (0..4).for_each(|_| _ = run(&mut p, &mut feeder));
+        (0..4).for_each(|_| _ = run_far(&mut p, &mut feeder));
         // Some wait unheard, and the node is made anew: a knob of its strategy's own is one of its.
         (0..2).for_each(|_| _ = run_unheard(&mut p, &mut feeder));
         let said = asked_of(log).len() as u32;
         p.set_knob("receiver", "log", f64::from(log + 1)).unwrap();
-        let given = (0..3).map(|_| run(&mut p, &mut feeder)).last().unwrap();
+        let given = (0..3).map(|_| run_far(&mut p, &mut feeder)).last().unwrap();
         assert_eq!(given, (1..=9).collect::<Vec<_>>(), "{name} on {on}: all it held, given anew");
         assert!(!asked_of(log + 1).is_empty(), "{name} on {on}: made anew");
         let heard = &heard.lock().unwrap().heard;

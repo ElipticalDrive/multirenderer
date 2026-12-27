@@ -173,9 +173,27 @@ struct Window {
     at: Arc<AtomicI32>,
     /// The cells its values so far come to.
     held: BTreeMap<[u32; 3], u32>,
+    /// The clock its values go by, and how many it made.
+    clock: mr_parts::Clock,
+    made: u32,
 }
 
-impl mr_parts::Supplier for Window {
+impl mr_core::asking::Source for Window {
+    /// A value a tick; to readers that hold nothing any more, all that holds now.
+    fn asked(&mut self, wanted: &mr_core::asking::Request, to: &mut mr_core::asking::Answers) {
+        let mut values = vec![];
+        while self.made != self.clock.ticks() {
+            self.made += 1;
+            values.push(self.next());
+        }
+        if wanted.anew && self.made > 0 {
+            values = vec![self.held.iter().flat_map(|(&[x, y, z], &m)| [x, y, z, m]).collect()];
+        }
+        values.into_iter().for_each(|v| to.give(v, vec![]));
+    }
+}
+
+impl Window {
     fn next(&mut self) -> Vec<u32> {
         let at = self.at.load(Ordering::Relaxed);
         let stands = |&[x, y, z, material]: &[u32; 4]| match (at..at + 16).contains(&(x as i32)) {
@@ -188,9 +206,6 @@ impl mr_parts::Supplier for Window {
         let changes = gone.chain(come).flat_map(|([x, y, z], m)| [x, y, z, m]).collect();
         self.held = now;
         changes
-    }
-    fn held(&mut self) -> Vec<u32> {
-        self.held.iter().flat_map(|(&[x, y, z], &m)| [x, y, z, m]).collect()
     }
 }
 
@@ -213,11 +228,11 @@ fn a_storage_remade_is_given_what_the_programs_own_supplier_holds() {
     let input = inputs.iter().find(changes).expect("the world's changes");
     let first = feeder.values(&[]).into_iter().find(|v| v.0 == input.0).unwrap().2;
     let at = Arc::new(AtomicI32::new(0));
-    let window = || Window { whole: first.as_chunks::<4>().0.to_vec(), at: at.clone(), held: BTreeMap::new() };
-    let begun = feeder.supplying(input, Box::new(window())).unwrap_err();
+    let window = |f: &mr_parts::Feeder| Window { whole: first.as_chunks::<4>().0.to_vec(), at: at.clone(), held: BTreeMap::new(), clock: f.clock(), made: 0 };
+    let begun = feeder.supplying(input, Box::new(window(&feeder))).unwrap_err();
     assert!(begun.contains(&input.0), "{begun}");
     let mut feeder = mr_testing::feeder(&inputs);
-    feeder.supplying(input, Box::new(window())).unwrap();
+    feeder.supplying(input, Box::new(window(&feeder))).unwrap();
     let mut p = mr_parts::Fed::of(p, feeder);
     let (name, other) = (knob.name, mr_testing::other_values(knob)[0]);
     let mut shown = |to: i32, set: Option<f64>| {
@@ -257,7 +272,7 @@ fn a_world_set_anew_leaves_none_of_the_one_before() {
 }
 
 /// What a fresh program of `g` whose storages say what they want of the world shows once it is
-/// settled ([`mr_parts::Fed::settled`]): its first frames may hold no world yet. None where all is
+/// settled ([`Program::settled`]): its first frames may hold no world yet. None where all is
 /// wanted: such a one is given the whole world with its first frame.
 fn settled(g: &BuiltStructure) -> Option<Vec<StoredOutput>> {
     let mut p = mr_testing::fed(Program::compile(g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}")));
@@ -275,9 +290,8 @@ fn settled(g: &BuiltStructure) -> Option<Vec<StoredOutput>> {
     };
     until(&mut p, &mut |p| {
         frame_stored(p, SCREEN).unwrap_or_else(|e| panic!("{e}"));
-        p.feeder.settled()
+        p.settled()
     });
-    until(&mut p, &mut |p| p.settled());
     Some(frame_stored(&mut p, SCREEN).unwrap_or_else(|e| panic!("{e}")))
 }
 

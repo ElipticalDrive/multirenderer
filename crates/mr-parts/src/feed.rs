@@ -7,12 +7,17 @@
 //! values are changes ([`mr_core::Port::changes`]): the first value joined with every change since.
 //! So is a member the program held no more for a while (an edge no longer observed) once it holds
 //! it again: its feed went on meanwhile, given to nobody. Whatever gives a member's values is a
-//! [`Supplier`]: a shipped world's feed is one, and a program may write its own
-//! ([`Feeder::supplying`]). Where the readers of a world's changes say what they want of them, a
+//! source outside the structure ([`mr_core::asking::Source`]), asked on a task of the program's
+//! scheduler or, for a program in another process, at this end of the connection
+//! ([`Feeder::carry`]): a shipped world's feed is one, and a program may write its own
+//! ([`Feeder::supplying`]). The program around ticks the one [`Clock`] they share, once a frame
+//! while its worlds go on. Where the readers of a world's changes say what they want of them, a
 //! world gives that alone, part by part ([`Parting`]); where all is wanted, all at once.
 use std::collections::BTreeSet;
 use std::ops::{Deref, DerefMut};
+use std::sync::{Arc, Mutex, MutexGuard};
 
+use mr_core::asking::{Answer, Answers, Request, Source, Sourced, Sources};
 use mr_core::{BuiltStructure, ChangesJoin, Failure, InputElement, InputValue, Library, Program, compile::{Output, StoredOutput}, renderer::{Shot, shoot}};
 
 use crate::World;
@@ -68,79 +73,47 @@ pub fn fed_inputs(inputs: &[(String, String)]) -> Vec<String> {
     }
     fed
 }
-
-/// What gives an input node its values, one a frame. One whose values are changes
-/// ([`mr_core::Port::changes`]) owns what is held: it may hold a world in part, by whatever its
-/// Rust hears of (a pose the program copies from an output, a disk), and what stands in the
-/// place of an absent part is what it says there. Its readers are never told.
-pub trait Supplier: Send {
-    /// Its next value, in its stored form: of changes, those since the value before, of the first
-    /// value since nothing. One going over to another world gives the departures of the one before
-    /// among them.
-    fn next(&mut self) -> Vec<u32>;
-    /// All its values so far come to, as changes from nothing; the values after go on from it. It
-    /// is given to a reader made anew, joined after the newest value: a reader not made anew hears
-    /// it too, and what it took away. Asked only of a supplier of changes.
-    fn held(&mut self) -> Vec<u32>;
-    /// Hears what its readers say back over their edge ([`mr_core::Port::back`]), in the stored form
-    /// of that type, before its next value: the newest of it, said again as it is said again. Never
-    /// called while all is wanted; one that does not listen gives all.
-    fn wanted(&mut self, _said: &[u32]) {}
-    /// Whether from its next value on its readers say what they want (`asked`; what that is comes by
-    /// [`Supplier::wanted`], and until then none of it is known) or want all, as at first. Told
-    /// where it becomes otherwise.
-    fn in_parts(&mut self, _asked: bool) {}
-    /// Whether all its readers want of it was given or cannot ever be: with nothing on its way, and
-    /// its readers having said what they want where they do. One giving all has nothing on its way.
-    fn settled(&self) -> bool {
-        true
-    }
-    /// What it says to its readers with the value it gave last, or gave held, in the stored form of
-    /// the same type: a state, whole each time; empty where it says nothing.
-    fn told(&mut self) -> Vec<u32> {
-        vec![]
-    }
-}
-
-/// One input node fed.
-struct Fed1 {
-    input: String,
-    /// What its values are made of: its type, with no parts.
-    element: InputElement,
-    /// Its port, by which its values are changes or not.
-    port: mr_core::Port,
-    /// What gives its values, and the world in [`Feeder::worlds`] that is of; `None`: the
-    /// program's own.
-    supplier: Box<dyn Supplier>,
+/// The time of a feeder's worlds, and each world's settings: what the sources of their members
+/// share. The program around ticks it once a frame while its worlds go on ([`Feeder::feed`],
+/// [`Feeder::carry`]) and rouses the sources: each gives a value for every tick, and what it is
+/// asked for between two ticks moves no time.
+#[derive(Clone, Default)]
+pub struct Clock {
+    time: Arc<Mutex<Time>>,
+    /// The world of its feeder whose settings it reads; none: a program's own source.
     world: Option<usize>,
-    /// How many values its supplier gave.
-    given: usize,
-    /// How many values its suppliers gave, those before a world's settings changed among them.
-    count: u32,
-    /// Its readers say what they want of it: less than all.
-    in_parts: bool,
-    /// Its newest value, where that is changes and not the first: some reader may not have had it.
-    newest: Vec<u32>,
-    /// Its next value is all that is held then: a reader's state started over.
-    anew: bool,
-    /// The program holds it no more: its feed goes on, given to nobody ([`Feeder::follow`]).
-    gone: bool,
 }
 
-/// The supplier of a world's member: its feed at the world's settings, what is held kept as the
-/// feed's first value, made again where it is asked for, and the changes since.
-struct OfWorld {
-    new: crate::NewFeed,
-    settings: Vec<f64>,
-    /// The feed under way; `None`: its next value is its first.
-    feed: Option<crate::Feed>,
-    /// Of an input whose values are changes, what its readers hold beyond its first value.
-    held: Option<Held>,
-    /// How many values were given, and what says that such a value gives all, while its readers say
-    /// what they want: they have it.
-    count: u32,
-    whole: Option<fn(u32) -> Vec<u32>>,
-    in_parts: bool,
+#[derive(Default)]
+struct Time {
+    ticks: u32,
+    worlds: Vec<Set>,
+}
+
+/// A world's settings as they stand.
+#[derive(Clone, Default)]
+pub(crate) struct Set {
+    pub values: Vec<f64>,
+    /// How often they were set, and at which tick last: the world they make begins after it.
+    pub times: u32,
+    pub since: u32,
+}
+
+impl Clock {
+    fn time(&self) -> MutexGuard<'_, Time> {
+        self.time.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// How often it ticked.
+    pub fn ticks(&self) -> u32 {
+        self.time().ticks
+    }
+
+    /// Its world's settings: a source seeing them set again goes over to the world they make, with
+    /// its next tick.
+    pub(crate) fn settings(&self) -> Set {
+        self.world.map(|w| self.time().worlds[w].clone()).unwrap_or_default()
+    }
 }
 
 /// How a world's values of one type are given in parts, each part when its readers want it; edge
@@ -149,13 +122,13 @@ struct OfWorld {
 #[derive(Clone, Copy)]
 pub struct Parting {
     pub ty: std::any::TypeId,
-    /// The supplier of the parts of a world's feed, made with the settings.
-    pub new: fn(crate::NewFeed, Vec<f64>, After) -> Box<dyn Supplier>,
-    /// What a supplier giving all says with its value of a number: that all of it is given.
+    /// The source of the parts of a world's feed, on the clock of its feeder.
+    pub new: fn(crate::NewFeed, Clock) -> Box<dyn Source>,
+    /// What a source giving all says with its value of a number: that all of it is given.
     pub whole: fn(u32) -> Vec<u32>,
 }
 
-/// What a supplier begins after.
+/// What a world's source begins after, its settings set anew.
 #[derive(Default)]
 pub struct After {
     /// What its readers hold, as changes from nothing: what they are no longer to hold is taken away
@@ -230,51 +203,6 @@ impl Held {
     }
 }
 
-impl Supplier for OfWorld {
-    fn next(&mut self) -> Vec<u32> {
-        self.count = self.count.wrapping_add(1);
-        let Some(feed) = &mut self.feed else {
-            let first = self.feed.insert((self.new)(&self.settings))();
-            return match &mut self.held {
-                Some(held) => held.begin(first),
-                None => first,
-            };
-        };
-        let value = feed();
-        if let Some(held) = &mut self.held {
-            held.take(&value, || (self.new)(&self.settings)());
-        }
-        value
-    }
-
-    fn held(&mut self) -> Vec<u32> {
-        let held = self.held.as_ref().expect("asked of changes only");
-        if self.feed.is_some() { held.now(&(self.new)(&self.settings)()) } else { held.before.clone() }
-    }
-
-    fn in_parts(&mut self, asked: bool) {
-        self.in_parts = asked;
-    }
-
-    fn told(&mut self) -> Vec<u32> {
-        self.whole.filter(|_| self.in_parts).map_or(vec![], |whole| whole(self.count))
-    }
-}
-
-/// The supplier of `world`'s member the input node `name`, held as `port`, is, at the settings
-/// `settings`, begun after `after`: where its readers say what they want (`in_parts`) and the type
-/// states how, one giving it in parts ([`Parting`]), else one giving all. `None` where the world has
-/// no such member.
-fn supplier(world: &World, name: &str, port: &mr_core::Port, settings: &[f64], after: After, in_parts: bool) -> Option<Box<dyn Supplier>> {
-    let new = fed_by(world, name, port.ty)?;
-    let parting = crate::parting().into_iter().find(|p| p.ty == port.ty);
-    if let Some(parting) = parting.filter(|_| in_parts) {
-        return Some((parting.new)(new, settings.to_vec(), after));
-    }
-    let (count, whole, held) = (after.count, parting.map(|p| p.whole), Held::of(port, after.held));
-    Some(Box::new(OfWorld { new, settings: settings.to_vec(), feed: None, held, count, whole, in_parts: false }))
-}
-
 /// Whether the readers of input `input` say what they want of it, by the inputs (name, type) of the
 /// structure as compiled ([`mr_core::asking::told`]).
 fn said_of(input: &str, inputs: &[(String, String)]) -> bool {
@@ -282,79 +210,137 @@ fn said_of(input: &str, inputs: &[(String, String)]) -> bool {
     inputs.iter().any(|(name, _)| *name == told)
 }
 
-impl Fed1 {
-    /// Input `input` of type `ty`, held as `port`, fed by `supplier`, of world `world`; `in_parts`:
-    /// its readers say what they want.
-    fn of(input: &str, ty: &str, port: mr_core::Port, supplier: Box<dyn Supplier>, world: Option<usize>, in_parts: bool) -> Fed1 {
-        let (input, element) = (input.into(), InputElement::of(ty, &[]));
-        let mut fed = Fed1 { input, element, port, supplier, world, given: 0, count: 0, in_parts, newest: vec![], anew: false, gone: false };
-        fed.begins();
-        fed
-    }
+/// The source of a world's member given whole: a value for each tick of its clock, the first all
+/// there is and, of changes, each later one what changed. Its first answer and the one for
+/// readers that hold nothing any more are what holds now: of changes the first value and every
+/// change since as one, however many ticks went by unasked. Where its readers say what they want
+/// it gives all the same, saying so.
+struct Whole {
+    new: crate::NewFeed,
+    clock: Clock,
+    port: mr_core::Port,
+    /// The settings its feed is made at.
+    settings: Set,
+    /// The feed under way; `None`: its next value is its first.
+    feed: Option<crate::Feed>,
+    /// Of changes, what its readers hold beyond its first value.
+    held: Option<Held>,
+    /// The newest value, where that is changes and not the first: a reader may not have had it.
+    newest: Vec<u32>,
+    /// The ticks its values are made up to, how many values that is in all and of its feed as
+    /// set, and whether any was given.
+    at: u32,
+    count: u32,
+    made: u32,
+    answered: bool,
+    /// What says of a value's number that it gives all, where the type says such things.
+    whole: Option<fn(u32) -> Vec<u32>>,
+}
 
-    /// Its supplier, giving all as every one does at first, is told where its readers want less.
-    fn begins(&mut self) {
-        if self.in_parts {
-            self.supplier.in_parts(true);
-        }
-    }
-
-    /// `value` as its input's, and before it what its supplier says with it, if anything: the
-    /// program gives both at once ([`Program::set_input`]).
-    fn telling(&mut self, value: Vec<u32>) -> Vec<InputValue> {
-        let mut all = vec![];
-        if let Some(back) = self.port.back {
-            let told = self.supplier.told();
-            if !told.is_empty() {
-                let element = InputElement::of(&back("").category_name(), &[]);
-                all.push((mr_core::asking::told(&self.input), element, told));
-            }
-        }
-        all.push((self.input.clone(), self.element.clone(), value));
-        all
-    }
-
-    /// Fed anew by `world`, which feeds it, at the settings `settings`: what its readers hold of the
-    /// one before is taken away by the next value.
-    fn renewed(&mut self, world: &World, settings: &[f64]) {
-        let held = if self.port.changes.is_some() { self.supplier.held() } else { vec![] };
-        let after = After { held, count: self.count };
-        self.supplier = supplier(world, &self.input, &self.port, settings, after, self.in_parts).expect("the world feeds the input");
-        (self.given, self.newest) = (0, vec![]);
-        self.begins();
-    }
-
-    /// Its next value; all that is held then, where a reader's state started over.
+impl Whole {
+    /// Its next value: of changes, those since the value before, of the first value since nothing.
+    /// With its settings set since the last, the first of the world they make, which takes away
+    /// what its readers hold of the one before.
     fn next(&mut self) -> Vec<u32> {
-        let value = self.supplier.next();
-        // A first value is all that is held.
-        let first = self.given == 0;
-        self.given += 1;
-        self.count = self.count.wrapping_add(1);
-        let anew = std::mem::take(&mut self.anew);
-        if first || self.port.changes.is_none() {
-            return value;
+        let now = self.clock.settings();
+        if now.times != self.settings.times {
+            let before = if self.held.is_some() { self.now() } else { vec![] };
+            (self.settings, self.feed, self.newest, self.made) = (now, None, vec![], 0);
+            self.held = Held::of(&self.port, before);
         }
-        self.newest = value;
-        if anew { self.held() } else { self.newest.clone() }
+        (self.at, self.count, self.made) = (self.at.wrapping_add(1), self.count.wrapping_add(1), self.made + 1);
+        let Some(feed) = &mut self.feed else {
+            let first = self.feed.insert((self.new)(&self.settings.values))();
+            return match &mut self.held {
+                Some(held) => held.begin(first),
+                None => first,
+            };
+        };
+        let value = feed();
+        if let Some(held) = &mut self.held {
+            held.take(&value, || (self.new)(&self.settings.values)());
+            self.newest.clone_from(&value);
+        }
+        value
     }
 
-    /// All its readers hold now, as one value: its first value where it gave none; `None` of an
-    /// input whose values are no changes (the program holds its value whole).
-    fn now(&mut self) -> Option<Vec<u32>> {
-        if self.given == 0 {
-            return Some(self.next());
-        }
-        self.anew = false;
-        self.port.changes.is_some().then(|| self.held())
-    }
-
-    /// All held, as changes for a reader made anew and for one that heard all but the newest.
-    fn held(&mut self) -> Vec<u32> {
-        let (join, held) = (self.port.changes.expect("asked of changes only"), self.supplier.held());
+    /// All its readers hold now, as changes for a reader made anew and for one that heard all but
+    /// the newest. Asked of changes only.
+    fn now(&self) -> Vec<u32> {
+        let (join, held) = (self.port.changes.expect("asked of changes only"), self.held.as_ref().expect("of changes"));
+        let held = if self.feed.is_some() { held.now(&(self.new)(&self.settings.values)()) } else { held.before.clone() };
         let mut all = vec![];
         join(&[&self.newest, &held], &mut all);
         all
+    }
+}
+
+impl Source for Whole {
+    fn asked(&mut self, wanted: &Request, to: &mut Answers) {
+        let ticks = self.clock.ticks();
+        let mut values = vec![];
+        while self.at != ticks {
+            values.push(self.next());
+        }
+        let says = |s: &Whole| s.whole.filter(|_| wanted.wants.is_some()).map_or(vec![], |whole| whole(s.count));
+        if self.answered && !wanted.anew {
+            values.into_iter().for_each(|v| to.give(v, says(self)));
+            return;
+        }
+        // What holds now, once time began: the one value just made, or all of them as one.
+        let first = values.len() == 1 && self.made == 1;
+        let now = match values.pop() {
+            Some(value) if first || self.held.is_none() => value,
+            _ if self.at == 0 || self.held.is_none() => return,
+            _ => self.now(),
+        };
+        self.answered = true;
+        to.give(now, says(self));
+    }
+}
+
+/// The source of `world`'s member the input node `name`, held as `port`, is, on `clock`: where its
+/// readers say what they want (`in_parts`) and the type states how, one giving it in parts
+/// ([`Parting`]), else one giving all. `None` where the world has no such member.
+fn source(world: &World, name: &str, port: &mr_core::Port, clock: Clock, in_parts: bool) -> Option<Box<dyn Source>> {
+    let new = fed_by(world, name, port.ty)?;
+    let parting = crate::parting().into_iter().find(|p| p.ty == port.ty);
+    if let Some(parting) = parting.filter(|_| in_parts) {
+        return Some((parting.new)(new, clock));
+    }
+    let (settings, held, whole) = (clock.settings(), Held::of(port, vec![]), parting.map(|p| p.whole));
+    // One first held while the others go on gives first what they hold: it began with them.
+    let (port, feed, newest, at) = (port.clone(), None, vec![], settings.since);
+    Some(Box::new(Whole { new, clock, port, settings, feed, held, newest, at, count: 0, made: 0, answered: false, whole }))
+}
+
+/// One input node fed.
+struct Given {
+    input: String,
+    /// What its values are made of, and what is said of them: its types, with no parts.
+    element: InputElement,
+    told: Option<InputElement>,
+    /// The world in [`Feeder::worlds`] feeding it; `None`: the program's own source.
+    world: Option<usize>,
+    /// Its source, until it is where it runs; and there ([`Program::source`], [`Sources`]).
+    source: Option<Box<dyn Source>>,
+    sourced: Option<Arc<Sourced>>,
+    /// The program holds it no more: its source goes on, giving to nobody.
+    gone: bool,
+}
+
+impl Given {
+    fn of(input: &str, ty: &str, port: &mr_core::Port, source: Box<dyn Source>, world: Option<usize>) -> Given {
+        let told = port.back.map(|back| InputElement::of(&back("").category_name(), &[]));
+        Given { input: input.into(), element: InputElement::of(ty, &[]), told, world, source: Some(source), sourced: None, gone: false }
+    }
+
+    /// `answer` as its input's value, and before it what is said of it, if anything: a program
+    /// given both takes them at once ([`Program::set_input`]).
+    fn values(&self, answer: Answer) -> Vec<InputValue> {
+        let told = self.told.clone().filter(|_| !answer.says.is_empty());
+        let told = told.map(|element| (mr_core::asking::told(&self.input), element, answer.says));
+        told.into_iter().chain([(self.input.clone(), self.element.clone(), answer.value)]).collect()
     }
 }
 
@@ -404,13 +390,15 @@ impl Asked {
         (!off.is_empty()).then(|| format!("asked for as the world uses it; to go without: {}", off.join(" ")))
     }
 }
-
-/// What feeds a program's input nodes: worlds, each with its settings, and suppliers of the
-/// program's own.
+/// What feeds a program's input nodes: worlds, each with its settings, and the program's own
+/// sources, all on one clock.
 pub struct Feeder {
-    /// The worlds feeding some input, by name, with their settings' values.
-    worlds: Vec<(&'static str, World, Vec<f64>)>,
-    fed: Vec<Fed1>,
+    /// The worlds feeding some input, by name; their settings' values are the clock's.
+    worlds: Vec<(&'static str, World)>,
+    clock: Clock,
+    fed: Vec<Given>,
+    /// Where its sources run for a program in another process ([`Feeder::carry`]).
+    apart: Sources,
 }
 
 impl Feeder {
@@ -440,6 +428,7 @@ impl Feeder {
         let lib = crate::library();
         // The worlds used, by their place in `all`.
         let (mut used, mut worlds, mut fed) = (vec![], vec![], vec![]);
+        let clock = Clock::default();
         // Each input's member types (an input of a type of members stands as its members):
         // the world is chosen once per input, among the worlds feeding any of its members.
         let ports: Vec<Option<mr_core::Port>> =
@@ -487,30 +476,35 @@ impl Feeder {
                     }
                     used.push(w);
                     let (name, world) = &all[w];
-                    worlds.push((*name, world.clone(), world.defaults()));
+                    worlds.push((*name, world.clone()));
+                    clock.time().worlds.push(Set { values: world.defaults(), ..Set::default() });
                     worlds.len() - 1
                 }
             };
-            let (_, of, settings) = &worlds[world];
-            let in_parts = said_of(name, inputs);
-            let supplier = supplier(of, name, port, settings, After::default(), in_parts).expect("it feeds the input");
-            fed.push(Fed1::of(name, ty, port.clone(), supplier, Some(world), in_parts));
+            let on = Clock { world: Some(world), ..clock.clone() };
+            let source = source(&worlds[world].1, name, port, on, said_of(name, inputs)).expect("it feeds the input");
+            fed.push(Given::of(name, ty, port, source, Some(world)));
         }
-        Ok(Feeder { worlds, fed })
+        Ok(Feeder { worlds, clock, fed, apart: Sources::default() })
+    }
+
+    /// Its clock, for a program's own source that goes on with its worlds ([`Feeder::supplying`]).
+    pub fn clock(&self) -> Clock {
+        self.clock.clone()
     }
 
     /// Feeds input `input` (name, type; of a type of members, one of them, as
-    /// [`Program::inputs`] names it) by `supplier`, the program's own, in place of a world's
+    /// [`Program::inputs`] names it) by `source`, the program's own, in place of a world's
     /// member. Refused, saying why, for a type no input is of, and for one whose changes another
-    /// supplier began: its readers hold them.
-    pub fn supplying(&mut self, input: &(String, String), supplier: Box<dyn Supplier>) -> Result<(), String> {
+    /// source began: its readers hold them.
+    pub fn supplying(&mut self, input: &(String, String), source: Box<dyn Source>) -> Result<(), String> {
         let (name, ty) = input;
         let port = mr_core::input::stored_type(&crate::library(), ty)?;
         let at = self.fed.iter().position(|f| f.input == *name);
-        if at.is_some_and(|k| self.fed[k].given > 0) && port.changes.is_some() {
-            return Err(format!("the changes of input node `{name}` were begun by another supplier"));
+        if at.is_some_and(|k| self.fed[k].sourced.is_some()) && self.clock.ticks() > 0 && port.changes.is_some() {
+            return Err(format!("the changes of input node `{name}` were begun by another source"));
         }
-        let fed = Fed1::of(name, ty, port, supplier, None, at.is_some_and(|k| self.fed[k].in_parts));
+        let fed = Given::of(name, ty, &port, source, None);
         match at {
             Some(k) => self.fed[k] = fed,
             None => self.fed.push(fed),
@@ -529,7 +523,8 @@ impl Feeder {
     /// supports it or not (one that does not is then refused, naming it), else not. The one place
     /// that default is made: whoever chooses the worlds compiles what this gives.
     pub fn asked(&self, structure: &BuiltStructure, lib: &Library) -> Asked {
-        let uses = self.worlds.iter().map(|(name, world, set)| (*name, world.features_at(set))).collect();
+        let set = self.clock.time().worlds.clone();
+        let uses = self.worlds.iter().zip(&set).map(|((name, world), set)| (*name, world.features_at(&set.values))).collect();
         let mut asked = Asked { uses, ..Asked::bare(structure) };
         let mut inputs = std::mem::take(&mut asked.structure.inputs);
         for i in &mut inputs {
@@ -566,97 +561,40 @@ impl Feeder {
 
     /// Sets `setting` of the world feeding input `input` to `value`, on its
     /// steps ([`mr_core::KnobDecl::rounded`]); every input it feeds starts
-    /// anew (the next value of its changes is the whole of the new world, and takes away what
-    /// readers hold of the one before). Refused, saying why, for an input fed by none or a
-    /// setting it has not.
+    /// anew with the clock's next tick (the next value of its changes is the whole of the new
+    /// world, and takes away what readers hold of the one before). Refused, saying why, for an
+    /// input fed by none or a setting it has not.
     pub fn set(&mut self, input: &str, setting: &str, value: f64) -> Result<(), String> {
         let w = self.world_of(input).ok_or(format!("no input node `{input}` fed by a world"))?;
-        let (_, world, values) = &mut self.worlds[w];
+        let world = &self.worlds[w].1;
         let Some(i) = world.settings.iter().position(|s| s.name == setting) else {
             let names: Vec<&str> = world.settings.iter().map(|s| s.name).collect();
             return Err(format!("the world feeding `{input}` has no setting `{setting}` (it has: {})", names.join(", ")));
         };
-        values[i] = world.settings[i].rounded(value);
-        for f in self.fed.iter_mut().filter(|f| f.world == Some(w)) {
-            f.renewed(world, values);
-        }
+        let mut time = self.clock.time();
+        let ticks = time.ticks;
+        let set = &mut time.worlds[w];
+        set.values[i] = world.settings[i].rounded(value);
+        (set.times, set.since) = (set.times + 1, ticks);
         Ok(())
     }
 
-    /// The readers' state of each fed input of `inputs` started over ([`Program::restarted`]):
-    /// where its values are changes, its next value is all that is held then, the first value and
-    /// every change since as one. Any other value is whole: its feed goes on.
-    fn restart_inputs(&mut self, inputs: &[String]) {
-        self.fed.iter_mut().filter(|f| inputs.contains(&f.input)).for_each(|f| f.anew = true);
-    }
-
-    /// Each fed input's next value, in its stored form, for the next run of a program held
-    /// elsewhere; that of one the program holds no more is made and given to nobody. `restarted`:
-    /// the inputs whose readers' state started over, as the shot before named them
-    /// ([`mr_core::renderer::Shot::restarted`]), each given what is held now. What a supplier says
-    /// with its value goes before it ([`mr_core::asking::told`]).
-    pub fn values(&mut self, restarted: &[String]) -> Vec<InputValue> {
-        self.restart_inputs(restarted);
-        let next = |f: &mut Fed1| {
-            let value = f.next();
-            if f.gone { vec![] } else { f.telling(value) }
-        };
-        self.fed.iter_mut().flat_map(next).collect()
-    }
-
-    /// Whether nothing its suppliers were asked for is on its way ([`Supplier::settled`]).
-    pub fn settled(&self) -> bool {
-        self.fed.iter().all(|f| f.gone || f.supplier.settled())
-    }
-
-    /// Hands each supplier the request of its input's readers that crossed from the program
-    /// ([`Program::carry`], [`mr_core::renderer::Isolated::carry`]): one for each input whose
-    /// request became another since the last crossed. To be called before the next values, which
-    /// are given the inputs it names: those whose readers hold nothing any more. A world whose
-    /// readers want less before its first value gives it in parts from the first; one that gave all
-    /// stays given.
-    pub fn hear(&mut self, requests: &[(String, mr_core::asking::Request)]) -> Vec<String> {
-        let mut anew = vec![];
-        for f in self.fed.iter_mut().filter(|f| f.port.back.is_some() && !f.gone) {
-            let Some((_, request)) = requests.iter().find(|r| r.0 == f.input) else { continue };
-            if f.in_parts != request.wants.is_some() {
-                f.in_parts = request.wants.is_some();
-                match f.world {
-                    Some(w) if f.given == 0 => f.renewed(&self.worlds[w].1, &self.worlds[w].2),
-                    _ => f.supplier.in_parts(f.in_parts),
-                }
-            }
-            if let Some(words) = request.wants.as_ref().filter(|w| !w.is_empty()) {
-                f.supplier.wanted(words);
-            }
-            if request.anew {
-                anew.push(f.input.clone());
-            }
-        }
-        anew
-    }
-
-    /// What is held now of each fed input of `inputs`, whose readers' state started over, in its
-    /// stored form, no feed going on: for a frame whose values are made already, in place of
-    /// theirs. An input given nothing yet is given its first value; one whose values are no
-    /// changes is left out, the program holding its value whole.
-    pub fn refed(&mut self, inputs: &[String]) -> Vec<InputValue> {
-        let asked = self.fed.iter_mut().filter(|f| !f.gone && inputs.contains(&f.input));
-        asked.filter_map(|f| f.now().map(|v| f.telling(v))).flatten().collect()
+    /// The clock ticks, and every source is roused: its worlds go on by one value.
+    fn tick(&mut self) {
+        let mut time = self.clock.time();
+        time.ticks = time.ticks.wrapping_add(1);
+        drop(time);
+        self.fed.iter().filter_map(|f| f.sourced.as_ref()).for_each(Sourced::rouse);
     }
 
     /// The fed inputs as the program holds them now (`inputs`: name, type): where observing
-    /// changed the members an input of a type of members stands as, a member gone is given no
-    /// more, its feed going on; back, it is given what is held now, as one whose readers' state
-    /// started over ([`Feeder::values`]), never its first value again. One come that was
-    /// never held is fed by the world chosen for its input as if held from the start: its feed is
-    /// brought to where the world's others are, value by value, and what is held then is given.
-    /// The others go on.
+    /// changed the members an input of a type of members stands as, one come that was never held
+    /// is fed by the world chosen for its input, its source giving first what one held from the
+    /// start holds now. One gone is given nothing, its source going on, and back, what holds now
+    /// ([`Program::source`]).
     fn follow(&mut self, inputs: &[(String, String)]) {
         for f in &mut self.fed {
-            let gone = !inputs.iter().any(|(n, _)| *n == f.input);
-            f.anew |= f.gone && !gone;
-            f.gone = gone;
+            f.gone = !inputs.iter().any(|(n, _)| *n == f.input);
         }
         if inputs.iter().all(|(n, _)| self.fed.iter().any(|f| f.input == *n)) {
             return;
@@ -669,36 +607,101 @@ impl Feeder {
             let input = name.split('.').next().unwrap_or(name);
             let Some(world) = self.world_of(input) else { continue };
             let Ok(port) = mr_core::input::stored_type(&lib, ty) else { continue };
-            let (_, of, settings) = &self.worlds[world];
-            let in_parts = said_of(name, inputs);
-            let Some(supplier) = supplier(of, name, &port, settings, After::default(), in_parts) else { continue };
-            let mut fed = Fed1::of(name, ty, port, supplier, Some(world), in_parts);
-            let others = self.fed.iter().filter(|f| f.world == Some(world));
-            for _ in 0..others.map(|f| f.given).max().unwrap_or(0) {
-                fed.next();
-            }
-            fed.anew = true;
-            self.fed.push(fed);
+            let on = Clock { world: Some(world), ..self.clock.clone() };
+            let Some(source) = source(&self.worlds[world].1, name, &port, on, said_of(name, inputs)) else { continue };
+            self.fed.push(Given::of(name, ty, &port, source, Some(world)));
         }
     }
 
-    /// [`Feeder::values`] for the next run of `program`: of the inputs it holds, those whose
-    /// readers' state started over given what is held now. What waits to take over from it does so
-    /// first, else after that run ([`Program::restarted`]).
-    fn values_for(&mut self, program: &mut Program) -> Vec<InputValue> {
-        let mut restarted = program.restarted();
-        self.follow(&program.inputs());
-        restarted.extend(self.hear(&program.carry(vec![])));
-        self.values(&restarted)
-    }
-
-    /// Sets each fed input of `program` to its next value, for the next run
-    /// ([`Feeder::values_for`]).
+    /// The next run of `program` shows its worlds a tick on: each fed input it holds has its
+    /// source at it ([`Program::source`], which asks it between runs too), the clock ticks, and
+    /// what the sources give for it, and for readers whose state started over, is waited for.
+    /// What waits to take over from the program does so first, else after that run
+    /// ([`Program::restarted`]).
     pub fn feed(&mut self, program: &mut Program) -> Result<(), String> {
-        for (name, element, words) in self.values_for(program) {
-            program.set_input(&name, &element, words)?;
+        // The program that runs next is the one fed: its sources hear whose readers began over.
+        program.restarted();
+        let inputs = program.inputs();
+        self.follow(&inputs);
+        for f in self.fed.iter_mut().filter(|f| !f.gone) {
+            if let Some(source) = f.source.take() {
+                f.sourced = Some(program.source_of(&f.input, f.element.clone(), source)?);
+            }
         }
+        self.tick();
+        self.fed.iter().filter_map(|f| f.sourced.as_ref()).for_each(Sourced::wait);
         Ok(())
+    }
+
+    /// For a program in another process, or held elsewhere: its sources run here, and `cross`
+    /// hands the program what they gave and brings what its readers ask of them
+    /// ([`mr_core::renderer::Isolated::carry`], [`Program::carry`]; `None`: the program failed).
+    /// What is asked crosses first; the clock ticks where the worlds go on (`goes_on`: a request
+    /// alone moves no time); what the sources give for both crosses, and what is asked on that
+    /// (by readers that hold nothing any more) is answered at once. To be called before each
+    /// frame is asked for, and whenever else the program around likes. Whether every source has
+    /// answered what is asked of it as that stands, with nothing more on its way; a source that
+    /// crashed instead, and why.
+    pub fn carry(
+        &mut self,
+        goes_on: bool,
+        mut cross: impl FnMut(Vec<(String, Answer)>) -> Option<Vec<(String, Request)>>,
+    ) -> Result<bool, String> {
+        self.apart();
+        let Some(mut requests) = cross(vec![]) else { return Ok(true) };
+        if goes_on {
+            self.tick();
+        }
+        loop {
+            let answers = self.apart.carry(std::mem::take(&mut requests))?;
+            if answers.is_empty() {
+                break;
+            }
+            match cross(answers) {
+                Some(asked) if !asked.is_empty() => requests = asked,
+                _ => break,
+            }
+        }
+        Ok(self.apart.settled())
+    }
+
+    /// Its sources run here, for a program elsewhere ([`Feeder::carry`]).
+    fn apart(&mut self) {
+        for f in &mut self.fed {
+            if let Some(source) = f.source.take() {
+                f.sourced = Some(self.apart.source(&f.input, source));
+            }
+        }
+    }
+
+    /// The readers of each of `inputs` hold nothing any more, as a program elsewhere named them
+    /// ([`mr_core::renderer::Shot::restarted`]) before anything of them crossed: each fed one's
+    /// source gives next what holds now ([`Feeder::carry`]).
+    pub fn anew(&mut self, inputs: &[String]) {
+        self.apart();
+        inputs.iter().for_each(|input| self.apart.anew(input));
+    }
+
+    /// Its worlds a tick on, as the input values of a program given them with nothing crossing
+    /// (a frame asked for once, a program fed by hand): each fed input's next value, what its
+    /// source says of it before it; of each input of `anew`, whose readers hold nothing any
+    /// more, what holds now.
+    pub fn values(&mut self, anew: &[String]) -> Vec<InputValue> {
+        self.anew(anew);
+        self.given(true, vec![])
+    }
+
+    /// What its sources give, as input values, nothing crossing but what `asked` says is asked of
+    /// them; `goes_on`: a tick on.
+    pub(crate) fn given(&mut self, goes_on: bool, asked: Vec<(String, Request)>) -> Vec<InputValue> {
+        let (mut given, mut asked) = (vec![], Some(asked));
+        let crossed = self.carry(goes_on, |answers| {
+            given.extend(answers);
+            Some(asked.take().unwrap_or_default())
+        });
+        crossed.unwrap_or_else(|crashed| panic!("{crashed}"));
+        let of = |(input, answer): (String, Answer)| self.fed.iter().find(|f| f.input == input).map(|f| f.values(answer));
+        given.into_iter().filter_map(of).flatten().collect()
     }
 }
 
@@ -711,9 +714,9 @@ pub(crate) fn taken(set: Result<(), String>, program: &Program) -> Result<(), Fa
     }
 }
 
-/// A program with the worlds fed to its input nodes: each frame asked of it feeds them first,
-/// and the frame's number where an input holds it ([`crate::frames`]). Otherwise it is the
-/// program.
+/// A program with the worlds fed to its input nodes: each frame asked of it ticks their clock
+/// first ([`Feeder::feed`]), and gives the frame's number where an input holds it
+/// ([`crate::frames`]). Otherwise it is the program.
 pub struct Fed {
     pub program: Program,
     pub feeder: Feeder,
@@ -751,18 +754,12 @@ impl Fed {
     /// ([`mr_core::renderer::shoot`]): of `driven` (the frame's number among it, where an input
     /// holds it) and the worlds.
     pub fn shot(&mut self, driven: Vec<InputValue>) -> Shot {
-        let mut inputs = driven;
-        inputs.extend(self.feeder.values_for(&mut self.program));
-        let shot = shoot(&mut self.program, vec![], inputs, true);
-        self.feeder.restart_inputs(&shot.restarted);
+        let fed = self.feeder.feed(&mut self.program);
+        let mut shot = shoot(&mut self.program, vec![], driven, true);
+        if let Err(reason) = taken(fed, &self.program) {
+            shot.outputs = Err(reason);
+        }
         shot
-    }
-
-    /// Whether, its inputs left as they are, its next frame has nothing new to show: no section has
-    /// anything to make ([`Program::settled`]), and of its worlds nothing wanted is on its way
-    /// ([`Feeder::settled`]). Its first frames may hold no world yet.
-    pub fn settled(&self) -> bool {
-        self.program.settled() && self.feeder.settled()
     }
 
     /// The next frame's inputs fed: the worlds, then its number.
@@ -878,9 +875,12 @@ mod tests {
     #[test]
     fn a_reader_made_anew_ends_as_one_that_was_not_however_long_the_feed() {
         let (mut feeder, mut kept) = (feeder(), Reader::default());
-        // The feeder's supplier of it, seen from inside.
-        let held = Held::of(&changing().1, vec![]);
-        let mut beside = OfWorld { new: moving, settings: vec![0.0], feed: None, held, count: 0, whole: None, in_parts: false };
+        // The feeder's source of it, seen from inside.
+        let (port, held) = (changing().1, Held::of(&changing().1, vec![]));
+        let clock = Clock { world: Some(0), ..Clock::default() };
+        clock.time().worlds.push(Set { values: vec![0.0], ..Set::default() });
+        let settings = clock.settings();
+        let mut beside = Whole { new: moving, clock, port, settings, feed: None, held, newest: vec![], at: 0, count: 0, made: 0, answered: false, whole: None };
         let (first, moved) = ((SIDE * SIDE * SIDE * 4) as usize, (2 * SIDE * SIDE * 4) as usize);
         for step in 0..3000 {
             if step % 7 == 3 {
@@ -899,9 +899,10 @@ mod tests {
         }
     }
 
-    /// A member the program holds no more for some frames, then again (an edge observed no longer,
-    /// then again): it is given what is held now, a reader made with it ending as one that heard
-    /// every value, and its feed goes on from there.
+    /// A member whose source nobody asked for some ticks (the program held it no more: an edge
+    /// observed no longer, then again), its readers holding nothing then: it is given what is held
+    /// now, a reader made with it ending as one that heard every value, and its feed goes on from
+    /// there.
     #[test]
     fn a_member_gone_and_back_is_given_what_is_held_now() {
         let (mut feeder, mut kept) = (feeder(), Reader::default());
@@ -909,9 +910,9 @@ mod tests {
         (0..3).for_each(|_| kept.hear(&feeder.values(&[])));
         feeder.follow(&[]);
         assert!(!feeder.feeds("world"));
-        (0..4).for_each(|_| assert!(feeder.values(&[]).is_empty(), "gone, it is given nothing"));
+        (0..4).for_each(|_| feeder.clock.time().ticks += 1);
         feeder.follow(&held);
-        let (now, mut anew) = (feeder.values(&[]), Reader::default());
+        let (now, mut anew) = (feeder.values(&all()), Reader::default());
         anew.hear(&now);
         kept.hear(&now);
         assert_eq!((&anew.0, &kept.0), (&filled(0, 7), &filled(0, 7)));
@@ -965,8 +966,12 @@ mod tests {
             let (mut feeder, mut kept) = (feeder(), Reader::default());
             (0..steps).for_each(|_| kept.hear(&feeder.values(&[])));
             feeder.values(&[]);
-            let now = feeder.refed(&all());
-            assert!(feeder.refed(&all()) == now, "asked again, no feed goes on");
+            let held = |feeder: &mut Feeder| {
+                feeder.anew(&all());
+                feeder.given(false, vec![])
+            };
+            let now = held(&mut feeder);
+            assert!(held(&mut feeder) == now, "asked again, no feed goes on");
             let mut anew = Reader::default();
             anew.hear(&now);
             kept.hear(&now);
@@ -1001,7 +1006,8 @@ mod tests {
         feeder.set("world", "start", 50.0).unwrap();
         feeder.set("world", "start", 100.0).unwrap();
         feeder.values(&[]);
-        kept.hear(&feeder.refed(&all()));
+        feeder.anew(&all());
+        kept.hear(&feeder.given(false, vec![]));
         assert_eq!(kept.0, filled(100, 0));
         kept.hear(&feeder.values(&[]));
         assert_eq!(kept.0, filled(100, 1));
@@ -1010,14 +1016,21 @@ mod tests {
     #[test]
     fn a_value_that_is_no_change_is_not_given_again() {
         let world = crate::worlds()[0].0;
+        let lib = crate::library();
         let programs = crate::programs().into_iter().map(|p| crate::inputs_of(&p.built().unwrap()));
-        let feeders = programs.map(|inputs| Feeder::of_world(&inputs, world).unwrap());
-        let both = |f: &Feeder| [true, false].iter().all(|&c| f.fed.iter().any(|f| f.port.changes.is_some() == c));
-        let mut feeder = feeders.into_iter().find(both).expect("a program reading changes and more of its world");
+        let feeders = programs.map(|inputs| (Feeder::of_world(&inputs, world).unwrap(), inputs));
+        let changes = |f: &Feeder, inputs: &[(String, String)]| -> Vec<String> {
+            let of = |g: &Given| inputs.iter().find(|i| i.0 == g.input).and_then(|i| mr_core::input::stored_type(&lib, &i.1).ok());
+            f.fed.iter().filter(|g| of(g).is_some_and(|p| p.changes.is_some())).map(|g| g.input.clone()).collect()
+        };
+        let both = |f: &(Feeder, Vec<(String, String)>)| (1..f.0.fed.len()).contains(&changes(&f.0, &f.1).len());
+        let (mut feeder, inputs) = feeders.into_iter().find(both).expect("a program reading changes and more of its world");
         let fed: Vec<String> = feeder.fed.iter().map(|f| f.input.clone()).collect();
-        assert_eq!(feeder.refed(&fed).len(), fed.len(), "each its first value");
-        let changes: Vec<String> = feeder.fed.iter().filter(|f| f.port.changes.is_some()).map(|f| f.input.clone()).collect();
-        let again: Vec<String> = feeder.refed(&fed).into_iter().map(|v| v.0).collect();
-        assert!(again == changes, "{again:?} of {fed:?}");
+        feeder.anew(&fed);
+        assert!(feeder.given(false, vec![]).is_empty(), "before the first tick there is no world");
+        assert_eq!(feeder.values(&fed).len(), fed.len(), "each its first value");
+        feeder.anew(&fed);
+        let again: Vec<String> = feeder.given(false, vec![]).into_iter().map(|v| v.0).collect();
+        assert!(again == changes(&feeder, &inputs), "{again:?} of {fed:?}");
     }
 }

@@ -99,8 +99,8 @@ pub(crate) struct Switches {
     structure: BuiltStructure,
     options: Options,
     lib: Library,
-    /// The input nodes of all its combinations.
-    inputs: Vec<String>,
+    /// The input nodes of all its combinations, and what each holds with every member on.
+    inputs: Vec<(String, crate::input::InputElement)>,
     /// The outputs every program of the set computes: those the running one does.
     outputs: Asked,
     prepared: Vec<Prepared>,
@@ -143,11 +143,11 @@ fn neighbours(c: &[bool]) -> impl Iterator<Item = Combination> + '_ {
 }
 
 /// The input nodes `structure` has as compiled: those of its members among them, those nothing
-/// reads or a feature off leaves out not; no code made.
-fn input_nodes(structure: &BuiltStructure, lib: &Library) -> Vec<String> {
+/// reads or a feature off leaves out not; with each what it holds; no code made.
+fn input_nodes(structure: &BuiltStructure, lib: &Library) -> Vec<(String, crate::input::InputElement)> {
     let made = super::stages(structure, lib, &[]);
     let ((_, inputs), _) = crate::input::expand(&made.traced, &made.lib);
-    inputs.into_iter().map(|i| i.node).collect()
+    inputs.into_iter().map(|i| (i.node.clone(), i.element().clone())).collect()
 }
 
 /// The set `structure` states (module doc), in the order of its input nodes and their knobs; with
@@ -384,8 +384,14 @@ impl Program {
 
     /// Whether input node `name` is one only other combinations of the switchable set have.
     pub(super) fn switched_away(&self, name: &str) -> bool {
-        let Some(s) = &self.switch else { return false };
-        s.inputs.iter().any(|i| i == name) && self.input_element(name).is_err()
+        self.input_element(name).is_err() && self.any_element(name).is_some()
+    }
+
+    /// What input node `name` holds, of whichever combination of the switchable set: where only
+    /// others have it, what it holds with every member on.
+    pub(super) fn any_element(&self, name: &str) -> Option<&crate::input::InputElement> {
+        let others = || self.switch.as_ref()?.inputs.iter().find(|i| i.0 == name).map(|i| &i.1);
+        self.input_element(name).ok().or_else(others)
     }
 
     /// Waits until every combination being compiled for the switchable set is ready (or

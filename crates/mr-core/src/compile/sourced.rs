@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use super::{Failure, Program};
+use crate::InputElement;
 use crate::asking::{Answer, Request, Source, Sourced};
 use crate::scheduler::Work;
 
@@ -14,9 +15,20 @@ impl Program {
     /// at the input node as the next run begins ([`Program::set_input`]), what it says of a value
     /// before it. Refused where the program has no such input node, or no thread could run it.
     pub fn source(&mut self, input: &str, source: Box<dyn Source>) -> Result<Arc<Sourced>, String> {
+        self.sourced_of(input, None, source)
+    }
+
+    /// [`Program::source`], the values `source` gives made of `element`: one the input node does
+    /// not hold fails the run its first value is set in, as a value set so is refused
+    /// ([`Program::set_input`]).
+    pub fn source_of(&mut self, input: &str, element: InputElement, source: Box<dyn Source>) -> Result<Arc<Sourced>, String> {
+        self.sourced_of(input, Some(element), source)
+    }
+
+    fn sourced_of(&mut self, input: &str, element: Option<InputElement>, source: Box<dyn Source>) -> Result<Arc<Sourced>, String> {
         self.input_element(input)?;
         let less = self.less.iter().any(|b| b == input);
-        let sourced = Sourced::new(input, source, less, self.scheduler.clone());
+        let sourced = Sourced::of(input, element, source, less, self.scheduler.clone());
         self.scheduler.staffed(sourced.task())?;
         self.sourced(sourced.clone());
         sourced.rouse();
@@ -41,12 +53,12 @@ impl Program {
     /// ([`Request`]): what its readers want, made one, and whether they hold nothing any more.
     /// The far end of an input node is where it is said to be: every one of which less than all is
     /// wanted and no source here gives the values, and every one an answer names. An answer for an
-    /// input node the program has not is given to nobody.
+    /// input node no combination of the switchable set has is given to nobody.
     pub fn carry(&mut self, answers: Vec<(String, Answer)>) -> Vec<(String, Request)> {
         let named = answers.iter().map(|a| &a.0);
         let far: Vec<String> = self.less.iter().chain(named).filter(|i| !self.caller.sources.iter().any(|s| s.0.input() == **i)).cloned().collect();
         for input in far {
-            if self.input_element(&input).is_ok() && !self.caller.sources.iter().any(|s| s.0.input() == input) {
+            if self.any_element(&input).is_some() && !self.caller.sources.iter().any(|s| s.0.input() == input) {
                 let less = self.less.contains(&input);
                 self.sourced(Sourced::far(&input, less, self.scheduler.clone()));
             }
@@ -64,16 +76,22 @@ impl Program {
         self.caller.sources.iter().filter(|s| s.0.is_far()).filter_map(|s| Some((s.0.input().to_string(), s.0.crosses()?))).collect()
     }
 
-    /// Each source hears how its readers stand now: an input node the program holds no more is
-    /// given nothing, its source going on; held again, its readers hold nothing.
+    /// Each source hears how its readers stand now: an input node no combination of the switchable
+    /// set holds any more is given nothing, its source going on; held again, its readers hold
+    /// nothing. One only another combination has keeps what it is given for when a switch brings
+    /// it ([`Program::set_input`]).
     fn sources_held(&mut self) {
         let mut sources = std::mem::take(&mut self.caller.sources);
         for (source, held) in &mut sources {
-            let now = self.input_element(source.input()).is_ok();
+            let now = self.any_element(source.input()).is_some();
             if now && !std::mem::replace(held, now) {
                 source.anew();
             }
             *held = now;
+            // An end made since (its readers made otherwise) is heard by the source as well.
+            if let Some(wants) = self.scheduler.asked.heard_by(source.input(), crate::asking::Hearer::Source(source.clone())) {
+                source.wants(wants);
+            }
             source.wants_less(self.less.iter().any(|b| b == source.input()));
         }
         self.caller.sources = sources;
@@ -81,8 +99,7 @@ impl Program {
 
     /// A run begins: each source hears how its readers stand now, those not settled are asked
     /// again, and what each gave is set at its input node. Deterministic, they run here first,
-    /// each once at most. An input node the program holds no more is given nothing, its source
-    /// going on; held again, its readers hold nothing.
+    /// each once at most.
     pub(super) fn take_answers(&mut self) {
         if self.caller.sources.is_empty() || self.failed.is_some() {
             return;
@@ -95,7 +112,7 @@ impl Program {
         self.scheduler.round(sources.iter().map(|s| &*s.0 as &dyn Work).collect());
         for (source, held) in &sources {
             let (answers, crashed) = source.take();
-            let taken = answers.into_iter().filter(|_| *held).try_for_each(|a| self.take_answer(source.input(), a));
+            let taken = answers.into_iter().filter(|_| *held).try_for_each(|a| self.take_answer(source, a));
             if let Some(reason) = crashed.or(taken.err()) {
                 self.failed.get_or_insert(Failure::new(format!("the source of input node `{}`", source.input()), reason));
             }
@@ -103,15 +120,19 @@ impl Program {
         self.caller.sources = sources;
     }
 
-    /// Sets `answer` at input node `input`, what it says before it.
-    fn take_answer(&mut self, input: &str, answer: Answer) -> Result<(), String> {
+    /// Sets `answer` of `source` at its input node, what it says before it.
+    fn take_answer(&mut self, source: &Sourced, answer: Answer) -> Result<(), String> {
+        let input = source.input();
         let told = crate::asking::told(input);
         if !answer.says.is_empty()
-            && let Ok(element) = self.input_element(&told).cloned()
+            && let Some(element) = self.any_element(&told).cloned()
         {
             self.set_input(&told, &element, answer.says)?;
         }
-        let element = self.input_element(input)?.clone();
+        let element = match source.element() {
+            Some(element) => element.clone(),
+            None => self.any_element(input).ok_or_else(|| format!("no input node `{input}`"))?.clone(),
+        };
         self.set_input(input, &element, answer.value)
     }
 

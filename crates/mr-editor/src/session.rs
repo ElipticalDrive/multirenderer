@@ -369,8 +369,7 @@ fn ready(
 /// next to be given what is held then (a switch that waited for its program is made after it).
 fn shot(renderer: &dyn Isolated, values: Values, knobs_refused: Vec<(String, String)>, restarted: &mut Vec<String>) -> Result<Given, Failure> {
     let t = Instant::now();
-    let inputs = values.driven.into_iter().chain(values.worlds).collect();
-    let mut shot = renderer.shoot_with(vec![], inputs, true).wait()?;
+    let mut shot = renderer.shoot_with(vec![], values.driven, true).wait()?;
     *restarted = std::mem::take(&mut shot.restarted);
     Ok(Given { shot, knobs_refused, seconds: t.elapsed().as_secs_f64() })
 }
@@ -420,15 +419,17 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: 
     let mut asked_for = None::<Vec<String>>;
     // Those last asked for in shared memory: none, as it starts.
     let mut shared_so = vec![];
-    // The inputs the next frame gives what is held now of: it is made at once.
+    // The inputs the frame before left to be given anew: the next is made at once. So it is while
+    // the worlds, held, have more to show than the last frame did.
     let mut restarted = vec![];
+    let mut loading = false;
     loop {
         let mut given = None;
         let mut frame = None;
         let (mut asks, mut withheld) = (false, false);
         // The driver's turn giving a frame, and each part of it the driver ran itself.
         let (mut turn, mut parts) = (None, vec![]);
-        match next(shared, first || !restarted.is_empty(), told) {
+        match next(shared, first || !restarted.is_empty() || std::mem::take(&mut loading), told) {
             Next::Stop => return,
             Next::Status => {}
             Next::Frame { pose, size, held, around, wanted, shared: shares, mut set } => {
@@ -476,11 +477,10 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: 
                     Ok(b) => {
                         b.follow(&around);
                         b.set(&knobs);
-                        // What its readers ask of the worlds crosses first.
-                        if let Ok(requests) = renderer.carry(vec![]).wait() {
-                            restarted.extend(b.hear(&requests));
-                        }
-                        b.values(pose.as_ref(), size, held, &restarted)
+                        // The worlds, and what its readers ask of them, cross first.
+                        b.anew(&restarted);
+                        let crossed = b.carry(held, |answers| renderer.carry(answers).wait().ok());
+                        crossed.and_then(|_| b.values(pose.as_ref(), size))
                     }
                     // Its compilation says why, where it belongs.
                     Err(_) => Ok(Values::default()),
@@ -491,6 +491,11 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: 
                 });
                 parts.push(("inputs: the worlds' and the driven values", made.elapsed()));
                 given = Some(done.and_then(|done| shot(renderer, values, done.knobs_refused, &mut restarted)));
+                // Held, the worlds still give what that frame's readers ask: shown at once.
+                loading = match &mut boundary {
+                    Ok(b) if held => b.carry(true, |answers| renderer.carry(answers).wait().ok()).unwrap_or(false),
+                    _ => false,
+                };
                 shared.lock().pace.given();
                 frame = Some((around, size));
             }

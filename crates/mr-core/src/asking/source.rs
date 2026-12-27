@@ -104,6 +104,8 @@ impl Source for Far {
 /// A source at its input node, as the scheduler runs it and its maker rouses it.
 pub struct Sourced {
     input: String,
+    /// What its values are made of, where its maker said so; else what its input node holds.
+    element: Option<crate::InputElement>,
     /// Its source is at the far end: no step of it here asks anything.
     far: bool,
     task: Task,
@@ -136,10 +138,15 @@ impl Sourced {
     /// `source` at input node `input`, on `scheduler`; `less`: its readers want less than
     /// everything, and nothing is said yet.
     pub(crate) fn new(input: &str, source: Box<dyn Source>, less: bool, scheduler: Arc<Scheduler>) -> Arc<Sourced> {
+        Sourced::of(input, None, source, less, scheduler)
+    }
+
+    /// [`Sourced::new`], its values made of `element`.
+    pub(crate) fn of(input: &str, element: Option<crate::InputElement>, source: Box<dyn Source>, less: bool, scheduler: Arc<Scheduler>) -> Arc<Sourced> {
         let wanted = Request { wants: less.then(|| Arc::from([])), ..Request::default() };
         let line = Mutex::new(Line { wanted, ..Line::default() });
         let task = Task::on(scheduler.group(None));
-        Arc::new(Sourced { input: input.into(), far: false, task, scheduler, source: Mutex::new(source), line })
+        Arc::new(Sourced { input: input.into(), element, far: false, task, scheduler, source: Mutex::new(source), line })
     }
 
     /// The near end of the line of input node `input` whose source is in another process, on
@@ -172,6 +179,11 @@ impl Sourced {
         lock(&self.line).given.push(answer);
     }
 
+    /// What its values are made of, where its maker said so.
+    pub(crate) fn element(&self) -> Option<&crate::InputElement> {
+        self.element.as_ref()
+    }
+
     /// The input node it gives the values of.
     pub fn input(&self) -> &str {
         &self.input
@@ -191,6 +203,40 @@ impl Sourced {
             drop(line);
             self.scheduler.rouse(self.clone());
         }
+    }
+
+    /// The request standing is `request`, as it crossed from the program's end, its number with
+    /// it: the source is asked.
+    fn hears(self: &Arc<Self>, request: Request) {
+        let mut line = lock(&self.line);
+        let anew = line.wanted.anew || request.anew;
+        (line.wanted, line.roused) = (Request { anew, ..request }, true);
+        drop(line);
+        self.scheduler.rouse(self.clone());
+    }
+
+    /// Waits until it was asked since it was last roused and since its request became another, no
+    /// step of it under way: what it gave for them is there for the program's next run.
+    /// Deterministic, nothing: it is asked as that run begins.
+    pub fn wait(self: &Arc<Self>) {
+        if self.far || self.scheduler.deterministic() {
+            return;
+        }
+        let asked = || {
+            let idle = self.scheduler.settled(std::iter::once(&self.task));
+            let line = lock(&self.line);
+            idle && !line.roused && line.heard == Some(line.wanted.number)
+        };
+        while !asked() {
+            std::thread::yield_now();
+        }
+    }
+
+    /// Whether it was asked as its request stands, since it was last roused, and said it was
+    /// settled.
+    fn answered(&self) -> bool {
+        let line = lock(&self.line);
+        !line.roused && !line.unsettled && line.heard == Some(line.wanted.number)
     }
 
     /// Its readers want `wants`, made one: a request for it stands in place of the one before.
@@ -288,5 +334,69 @@ impl Work for Sourced {
             Err(crash) => (line.unsettled, line.failed) = (false, Some(crate::compile::panic_text(&*crash))),
         }
         Step::Ran
+    }
+}
+
+/// The sources of the input nodes of a program in another process, at their end of the
+/// connection: whoever holds it hands them the requests that crossed
+/// ([`crate::Program::carry`]) and what they give goes back the same way, a run asked for or
+/// not. Each is asked here, on the thread calling, as a source of a program is on a task.
+pub struct Sources {
+    scheduler: Arc<Scheduler>,
+    sources: Vec<Arc<Sourced>>,
+}
+
+impl Default for Sources {
+    fn default() -> Sources {
+        let groups = vec![crate::topology::Cores { units: vec![], size: 1 }];
+        let driven = crate::topology::Driven { groups, of: vec![], default: 0, refused: vec![] };
+        Sources { scheduler: Arc::new(Scheduler::new(driven, std::iter::empty(), true)), sources: vec![] }
+    }
+}
+
+impl Sources {
+    /// `source` gives input node `input` its values from now on, in place of any it had here;
+    /// until a request of it crosses, all is wanted.
+    pub fn source(&mut self, input: &str, source: Box<dyn Source>) -> Arc<Sourced> {
+        let sourced = Sourced::new(input, source, false, self.scheduler.clone());
+        self.sources.retain(|s| s.input() != input);
+        self.sources.push(sourced.clone());
+        sourced.rouse();
+        sourced
+    }
+
+    /// The `requests` that crossed are heard, each by the source of its input node, and every
+    /// source whose request is not answered, that was roused or that said it was not settled is
+    /// asked, once: what they gave, each by its input node, to cross. A source that crashed
+    /// instead, and why.
+    pub fn carry(&mut self, requests: Vec<(String, Request)>) -> Result<Vec<(String, Answer)>, String> {
+        for (input, request) in requests {
+            if let Some(source) = self.sources.iter().find(|s| s.input() == input) {
+                source.hears(request);
+            }
+        }
+        self.sources.iter().for_each(Sourced::poll);
+        self.scheduler.round(self.sources.iter().map(|s| &**s as &dyn Work).collect());
+        let mut all = vec![];
+        for source in &self.sources {
+            let (answers, crashed) = source.take();
+            if let Some(reason) = crashed {
+                return Err(format!("the source of input node `{}`: {reason}", source.input()));
+            }
+            all.extend(answers.into_iter().map(|a| (source.input().to_string(), a)));
+        }
+        Ok(all)
+    }
+
+    /// The readers of input node `input` hold nothing any more, as whoever holds the connection
+    /// knows of a program begun again or naming the input so ([`crate::Program::restarted`]): its
+    /// source gives next what holds now.
+    pub fn anew(&mut self, input: &str) {
+        self.sources.iter().filter(|s| s.input() == input).for_each(Sourced::anew);
+    }
+
+    /// Whether every source was asked as its request stands and said it was settled.
+    pub fn settled(&self) -> bool {
+        self.sources.iter().all(|s| s.answered())
     }
 }

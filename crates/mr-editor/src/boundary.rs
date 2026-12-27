@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 
 use mr_core::of_system::OF_SYSTEM;
+use mr_core::asking::{Answer, Request};
 use mr_core::{BuiltStructure, InputValue, KnobDecl, Library, Options, Status, features::Supported, structure::InputSpec};
 use mr_parts::{
     Asked, Dimensions, Feeder, Viewpoint,
@@ -854,8 +855,6 @@ pub(crate) struct Boundary {
 pub(crate) struct Values {
     /// Those steered and sized, each the whole value.
     pub driven: Vec<InputValue>,
-    /// Those of the worlds (none: as they were).
-    pub worlds: Vec<InputValue>,
 }
 
 impl Boundary {
@@ -891,17 +890,34 @@ impl Boundary {
         knobs.iter().for_each(|(input, field, value)| self.given.set(input, field, *value));
     }
 
-    /// The requests of its input nodes' readers that crossed from the program, heard by what
-    /// feeds them ([`mr_parts::Feeder::hear`]): the inputs whose readers hold nothing any more.
-    pub fn hear(&mut self, requests: &[(String, mr_core::asking::Request)]) -> Vec<String> {
-        self.feeder.hear(requests)
+    /// The readers of each of `inputs` hold nothing any more, as the program named them
+    /// ([`mr_core::Program::restarted`]): what feeds one gives it next what holds now.
+    pub fn anew(&mut self, inputs: &[String]) {
+        self.feeder.anew(inputs);
     }
 
-    /// The values of its next frame: steered by `pose`, of `size`, and the worlds' next values
-    /// (held as they are while `held`, once the first were given). `restarted`: the inputs whose
-    /// readers' state started over ([`mr_core::Program::restarted`]), given what is held now where
-    /// their values are changes (the whole world, its edits so far included), even while held.
-    pub fn values(&mut self, pose: Option<&Pose>, size: Option<[u32; 2]>, held: bool, restarted: &[String]) -> Result<Values, String> {
+    /// What its worlds give and what the program's readers ask of them crosses by `cross`
+    /// ([`mr_parts::Feeder::carry`]), the worlds a tick on first unless `held` (once they began):
+    /// held, they still give what is asked of them as they stand, and readers that hold nothing any
+    /// more what holds now (the whole world, its edits so far included). Whether there is more to
+    /// show for it than the last frame did: something crossed to the program, or is on its way.
+    pub fn carry(
+        &mut self,
+        held: bool,
+        mut cross: impl FnMut(Vec<(String, Answer)>) -> Option<Vec<(String, Request)>>,
+    ) -> Result<bool, String> {
+        let goes_on = !held || self.fed == 0;
+        self.fed += u64::from(goes_on);
+        let mut gave = false;
+        let settled = self.feeder.carry(goes_on, |answers| {
+            gave |= !answers.is_empty();
+            cross(answers)
+        })?;
+        Ok(gave || !settled)
+    }
+
+    /// The values of its next frame: steered by `pose`, of `size`.
+    pub fn values(&mut self, pose: Option<&Pose>, size: Option<[u32; 2]>) -> Result<Values, String> {
         let mut fields = vec![];
         if let Some((eye, target)) = pose.map(Pose::look) {
             fields.extend(self.steered.iter().map(|(name, v)| (name.clone(), v.set(eye, target))));
@@ -920,11 +936,7 @@ impl Boundary {
         }
         // An input none of whose fields is driven keeps its value in the structure, given all the
         // same: it may have been driven before.
-        let driven = self.given.words(fields)?;
-        let goes_on = !held || self.fed == 0;
-        self.fed += u64::from(goes_on);
-        let worlds = if goes_on { self.feeder.values(restarted) } else { self.feeder.refed(restarted) };
-        Ok(Values { driven, worlds })
+        Ok(Values { driven: self.given.words(fields)? })
     }
 }
 

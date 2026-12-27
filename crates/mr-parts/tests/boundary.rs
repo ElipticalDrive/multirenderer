@@ -429,7 +429,8 @@ fn the_look_the_world_feeds_shades_the_frame() {
         let made = mr_testing::compiled(&structure(name), &lib, Options::default())?;
         let mut p = mr_testing::fed(made.unwrap());
         mr_parts::set_size(&mut p, s).unwrap();
-        p.feeder.feed(&mut p.program).unwrap();
+        // What the world gives is set as a run begins: its fields are set over it after that.
+        p.frame().unwrap();
         for (input, field, v) in set {
             p.program.set_input_field(input, field, *v).unwrap();
         }

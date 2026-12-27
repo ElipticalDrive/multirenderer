@@ -14,7 +14,8 @@ use mr_core::{
 use super::geometry::{self, Change};
 use super::parted::{Answer, Parted, Provider};
 use super::world_state::{self, Cuboid, Entry, Mark, State};
-use crate::{Fed, Feeder, Supplier, World};
+use crate::{Clock, Fed, Feeder, World};
+use mr_core::asking::Source;
 
 /// The full cells of a world, or of what a receiver holds.
 type Held = BTreeMap<[i32; 3], u16>;
@@ -224,9 +225,10 @@ fn a_provider_that_never_answers_holds_no_run() {
     let world = cells(|c| (c[0] + c[1] + c[2]) % 3 != 0);
     let store = |ready| Arc::new(Mutex::new(Store { cells: world.clone(), ready, ..Store::default() }));
     let (slow, quick) = (store(false), store(true));
-    let parted = Parted::of(vec![Box::new(Planted(slow.clone(), |e| e.hi[0] <= 0)), Box::new(Planted(quick.clone(), |e| e.hi[0] <= 6))]);
     let input = p.inputs().into_iter().find(|i| i.0 == GEOMETRY).expect("the changes");
     let mut feeder = Feeder::among(&[], &p.inputs(), &[]).unwrap();
+    let providers: Vec<Box<dyn Provider>> = vec![Box::new(Planted(slow.clone(), |e| e.hi[0] <= 0)), Box::new(Planted(quick.clone(), |e| e.hi[0] <= 6))];
+    let parted = Parted::of(providers, feeder.clock());
     feeder.supplying(&input, Box::new(parted)).unwrap();
     let nowhere = ([7, 0, 0], [8, 3, 5]);
     let apart = Entry { info: 2, ..wish(HIGH.0, HIGH.1, 0.0) };
@@ -311,7 +313,7 @@ fn an_answer_overtaken_is_whole_in_the_newest_told() {
         let world = cells(|c| c[1] % 2 == 0);
         let store = Arc::new(Mutex::new(Store { cells: world, ready: true, ..Store::default() }));
         let late = Arc::new(Mutex::new(Store { cells: cells(|_| true), ..Store::default() }));
-        let mut parted = Parted::of(vec![Box::new(Planted(late.clone(), |e| e.lo[0] == 5)), Box::new(Planted(store.clone(), |_| true))]);
+        let mut parted = Parted::of(vec![Box::new(Planted(late.clone(), |e| e.lo[0] == 5)), Box::new(Planted(store.clone(), |_| true))], Clock::default());
         parted.in_parts(true);
         let (mut held, mut waits) = (Held::new(), vec![]);
         for value in 1..=6u32 {
@@ -330,7 +332,7 @@ fn an_answer_overtaken_is_whole_in_the_newest_told() {
                 let changed = s.changed.clone();
                 changed.iter().for_each(|c| _ = s.cells.insert(c.cell, c.material));
             }
-            waits.push((parted.next(), parted.told()));
+            waits.push((parted.next(true), parted.told()));
             if waits.len() < at_once {
                 continue;
             }
@@ -357,7 +359,7 @@ fn an_answer_overtaken_is_whole_in_the_newest_told() {
 #[test]
 fn boxes_are_given_by_priority_each_as_asked() {
     let store = Arc::new(Mutex::new(Store { cells: cells(|_| true), ready: true, ..Store::default() }));
-    let mut parted = Parted::of(vec![Box::new(Planted(store.clone(), |_| true))]).at_once(100);
+    let mut parted = Parted::of(vec![Box::new(Planted(store.clone(), |_| true))], Clock::default()).at_once(100);
     parted.in_parts(true);
     assert!(!parted.settled(), "nobody said yet what is wanted");
     let (tiny, small) = (([5, 5, 5], [6, 6, 6]), ([-6, 3, -6], [-1, 6, -1]));
@@ -365,7 +367,7 @@ fn boxes_are_given_by_priority_each_as_asked() {
     parted.wanted(&wanting(1, &wants));
     assert!(!parted.settled(), "heard, and nothing given");
     let mut told = || {
-        let given = parted.next().len() / Change::WORDS;
+        let given = parted.next(true).len() / Change::WORDS;
         let state = world_state::collect(parted.told()).state().expect("a state");
         let of = |mark| marked(&state, mark).iter().map(|e| (place(e), e.as_of)).collect::<Vec<_>>();
         (given, of(Mark::Given), of(Mark::NotNow), parted.settled())
@@ -376,7 +378,7 @@ fn boxes_are_given_by_priority_each_as_asked() {
     assert_eq!(told().0, 0, "given once");
     parted.wanted(&wanting(2, &[Entry { info: 2, ..wants[0] }]));
     assert!(!parted.settled(), "heard anew");
-    parted.next();
+    parted.next(true);
     assert!(parted.settled(), "what cannot ever be given is not on its way");
     assert_eq!(store.lock().unwrap().asked, [HIGH, small, LOW, tiny]);
 }
@@ -445,8 +447,8 @@ fn a_world_in_parts_is_set_anew_reread_and_wanted_whole() {
     let (mut feeder, mut kept, mut value) = (slabs(true), Hears::default(), 0);
     let wants = back(&[wish([3, -1, -2], [16, 60, 7], 0.0)]);
     let run = |feeder: &mut Feeder, kept: &mut Hears, back: &[(String, Request)], restarted: &[String]| {
-        feeder.hear(back);
-        let values = feeder.values(restarted);
+        feeder.anew(restarted);
+        let values = feeder.given(true, back.to_vec());
         kept.hear(&values);
         values
     };
@@ -470,6 +472,29 @@ fn a_world_in_parts_is_set_anew_reread_and_wanted_whole() {
     assert_eq!(kept.0, slab_at(50, value + 1), "nobody says what they want: all");
 }
 
+/// A world held (its clock not ticking, as where the program around is paused) gives what its
+/// readers come to want all the same, of the world as it stands: asked again and again with no
+/// tick, it gives the part once it is made, no value of time with it, and time goes on from there
+/// with the next tick. Before the first tick there is no world to give of.
+#[test]
+fn a_world_held_gives_what_comes_to_be_wanted_and_moves_no_time() {
+    let (mut feeder, mut kept) = (slabs(true), Hears::default());
+    let less = |wants: Option<Vec<u32>>, number| vec![(GEOMETRY.to_string(), Request { number, wants: wants.map(Into::into), anew: false })];
+    let part = [wish([3, -1, -2], [16, 60, 7], 0.0)];
+    assert_eq!(feeder.given(false, less(Some(wanting(1, &part)), 1)), [], "no tick yet");
+    kept.hear(&feeder.given(true, less(Some(vec![]), 2)));
+    assert!(kept.0.is_empty() && kept.given().is_empty(), "nothing is wanted: {:?}", kept.1);
+    let wants = less(Some(wanting(1, &part)), 3);
+    until("the part given, the world held", || {
+        kept.hear(&feeder.given(false, wants.clone()));
+        !kept.given().is_empty()
+    });
+    assert_eq!((kept.1.serial, &kept.0), (1, &within(&slab_at(0, 1), &kept.given())), "of the first value, however often asked");
+    assert!(!kept.0.is_empty() && feeder.given(false, wants.clone()).is_empty(), "given once");
+    kept.hear(&feeder.given(true, wants));
+    assert_eq!((kept.1.serial, &kept.0), (2, &within(&slab_at(0, 2), &kept.given())), "time goes on with the tick");
+}
+
 /// Of a world all is wanted of, all is given with its first value, and nothing is said with it. Once
 /// its readers say what they want, they are told that they have it all, and it goes on as it did.
 #[test]
@@ -479,8 +504,7 @@ fn a_world_given_whole_stays_so() {
     assert_eq!(first.len(), 1, "nothing is said: {first:?}");
     kept.hear(&first);
     assert_eq!(kept.0, slab_at(0, 1));
-    feeder.hear(&back(&[wish([0; 3], [1; 3], 0.0)]));
-    kept.hear(&feeder.values(&[]));
+    kept.hear(&feeder.given(true, back(&[wish([0; 3], [1; 3], 0.0)])));
     assert_eq!(kept.0, slab_at(0, 2));
     assert!(kept.given()[0].covers(&wish([-900; 3], [900; 3], 0.0)) && kept.1.serial == 2, "{:?}", kept.1);
 }

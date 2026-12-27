@@ -1,11 +1,12 @@
-//! A world's changes given in parts: [`Parted`], one supplier for every world and for a program's
-//! own. Of the boxes its readers want it gives each as asked, the ones that matter most first, and
+//! A world's changes given in parts: [`Parted`], one source for every world and for a program's
+//! own ([`mr_core::asking::Source`]). Of the boxes its readers want it gives each as asked, the ones that matter most first, and
 //! says with every value which it gave and which it cannot ([`world_state`]). What the boxes hold it
 //! has of its providers, a chain in which each hands on what it lacks: the world's feed, or a
 //! program's own (what is in memory, a disk, a generator, a server).
 //!
 //! Nothing waits: a provider gives what it has ready and says *not now* of the rest, which is asked
-//! of it again with every value while it is wanted. A world's own feed, which makes all of its cells
+//! of it again whenever the source is while it is wanted. Time moves with the ticks of the clock
+//! alone ([`crate::Clock`]): what is asked between two is given of the world as it stands. A world's own feed, which makes all of its cells
 //! before the first is had, makes them on a thread of its own ([`OfFeed`]).
 //!
 //! A box given stays given, its later changes given as they are made: what the readers hold is at
@@ -18,7 +19,9 @@ use mr_core::Element;
 
 use super::geometry::{self, Change};
 use super::world_state::{self, Cuboid, Entry, Mark, State};
-use crate::Supplier;
+use mr_core::asking::{Answers, Request, Source};
+
+use crate::Clock;
 use crate::feed::{After, Parting};
 
 /// How many cells one value gives, but for the box that goes past them: a box is given whole.
@@ -66,6 +69,18 @@ pub struct Parted {
     heard: bool,
     /// Its first value was given: before it, what they hold is of what was before.
     begun: bool,
+    /// The clock its values go by, and the ticks they are made up to.
+    clock: Clock,
+    at: u32,
+    /// Of a world: what makes its feed, and how often its settings were set as this one was made.
+    world: Option<(crate::NewFeed, u32)>,
+    /// Its readers say what they want, as it was last asked, and the number of that request.
+    less: bool,
+    request: Option<u32>,
+    /// Its newest value and what it said with the last it gave; whether it gave any.
+    newest: Vec<u32>,
+    said: Vec<u32>,
+    answered: bool,
 }
 
 /// All there is.
@@ -90,9 +105,10 @@ fn is_in(cell: [i32; 3], (lo, hi): Cuboid) -> bool {
 type Before = BTreeMap<[i32; 3], u16>;
 
 impl Parted {
-    /// Of `providers`, each asked for what those before it lack.
-    pub fn of(providers: Vec<Box<dyn Provider>>) -> Parted {
-        Parted::after(providers, After::default())
+    /// Of `providers`, each asked for what those before it lack, its values going by `clock`
+    /// ([`crate::Feeder::clock`]).
+    pub fn of(providers: Vec<Box<dyn Provider>>, clock: Clock) -> Parted {
+        Parted::after(providers, After::default(), clock)
     }
 
     /// It, giving at most `cells` cells a value, but for the box that goes past them.
@@ -100,11 +116,20 @@ impl Parted {
         Parted { at_once: cells.max(1), ..self }
     }
 
-    fn after(providers: Vec<Box<dyn Provider>>, after: After) -> Parted {
+    fn after(providers: Vec<Box<dyn Provider>>, after: After, clock: Clock) -> Parted {
         let mut held = Cubes::default();
         changes(&after.held).for_each(|c| _ = held.set(c));
         let wanted = vec![entry(EVERYWHERE, Mark::Wanted, 0)];
-        Parted { providers, at_once: AT_ONCE, count: after.count, wanted, given: BTreeMap::new(), unmet: vec![], held, heard: true, begun: false }
+        let (given, unmet, newest, said) = (BTreeMap::new(), vec![], vec![], vec![]);
+        let (count, at_once, at, world, request) = (after.count, AT_ONCE, 0, None, None);
+        Parted { providers, at_once, count, wanted, given, unmet, held, heard: true, begun: false, clock, at, world, less: false, request, newest, said, answered: false }
+    }
+
+    /// A world's feed made by `new`, at the settings of `clock`'s world.
+    fn of_world(new: crate::NewFeed, after: After, clock: Clock) -> Parted {
+        let set = clock.settings();
+        let feed = OfFeed { new, settings: set.values, asked: Arc::default(), making: None, made: None };
+        Parted { world: Some((new, set.times)), at: set.since, ..Parted::after(vec![Box::new(feed)], after, clock) }
     }
 
     /// Its readers hold `change` from this value on.
@@ -160,18 +185,29 @@ impl Parted {
     }
 }
 
-impl Supplier for Parted {
-    fn next(&mut self) -> Vec<u32> {
-        self.count = self.count.wrapping_add(1);
+impl Parted {
+    /// Its next value: what its providers changed with the clock's tick (`tick`; without, no time
+    /// moves) in the boxes given, and what is wanted, ready and not given yet. Of a world whose
+    /// settings were set since the last, the first of the world they make, which takes away what
+    /// its readers hold of the one before; what they want stands.
+    pub(super) fn next(&mut self, tick: bool) -> Vec<u32> {
+        if let Some((new, _)) = self.world.filter(|w| tick && w.1 != self.clock.settings().times) {
+            let after = After { held: words(self.held.within(EVERYWHERE)), count: self.count };
+            let (wanted, heard, less, request, at, answered) = (std::mem::take(&mut self.wanted), self.heard, self.less, self.request, self.at, self.answered);
+            *self = Parted { wanted, heard, less, request, at, answered, at_once: self.at_once, ..Parted::of_world(new, after, self.clock.clone()) };
+        }
         let mut before = Before::new();
         if !std::mem::replace(&mut self.begun, true) {
             before = self.held.within(EVERYWHERE).into_iter().map(|c| (c.cell, c.material)).collect();
             self.held = Cubes::default();
         }
-        for by in 0..self.providers.len() {
-            for c in self.providers[by].changed() {
-                if self.given.iter().any(|(&at, g)| g.by == by && is_in(c.cell, at)) {
-                    self.put(c, &mut before);
+        if tick {
+            (self.at, self.count) = (self.at.wrapping_add(1), self.count.wrapping_add(1));
+            for by in 0..self.providers.len() {
+                for c in self.providers[by].changed() {
+                    if self.given.iter().any(|(&at, g)| g.by == by && is_in(c.cell, at)) {
+                        self.put(c, &mut before);
+                    }
                 }
             }
         }
@@ -180,34 +216,82 @@ impl Supplier for Parted {
         words(now.filter(|(had, c)| *had != c.material).map(|(_, c)| c))
     }
 
-    fn held(&mut self) -> Vec<u32> {
-        words(self.held.within(EVERYWHERE))
-    }
-
     /// What is wanted now, in place of all that was before: what was not given yet and is wanted no
     /// more is given no more. The newest heard stands; what several readers want came as one.
-    fn wanted(&mut self, said: &[u32]) {
+    pub(super) fn wanted(&mut self, said: &[u32]) {
         let Some(state) = world_state::collect(said.to_vec()).state() else { return };
         self.heard = true;
         self.wanted = state.entries.into_iter().filter(|e| e.mark == Mark::Wanted).collect();
         self.wanted.sort_by(|a, b| b.priority.total_cmp(&a.priority));
     }
 
-    fn in_parts(&mut self, asked: bool) {
+    /// Whether from its next value on its readers say what they want (`asked`; until they do, none
+    /// of it is known) or want all, as at first.
+    pub(super) fn in_parts(&mut self, asked: bool) {
         self.wanted = if asked { vec![] } else { vec![entry(EVERYWHERE, Mark::Wanted, 0)] };
         self.heard = !asked;
+    }
+
+    /// Every box given, and of each other wanted that it cannot be given, now or ever.
+    pub(super) fn told(&self) -> Vec<u32> {
+        let given = self.given.iter().map(|(&at, g)| entry(at, Mark::Given, g.as_of));
+        let entries = given.chain(self.unmet.iter().copied()).collect();
+        State { serial: self.count, as_of: self.count, entries, ..State::default() }.words()
+    }
+
+    /// Gives `value`, saying what is so of the boxes with it.
+    fn answer(&mut self, value: Vec<u32>, to: &mut Answers) {
+        (self.said, self.answered) = (self.told(), true);
+        to.give(value, self.said.clone());
+    }
+}
+
+impl Source for Parted {
+    /// A value for each tick of the clock since it was last asked; between two, what is wanted,
+    /// ready and not given yet, of the world as it stands, and nothing where that is nothing new.
+    /// Its first answer, and the one for readers that hold nothing any more, is all they are to
+    /// hold now. Before the first tick there is no world to give of.
+    fn asked(&mut self, wanted: &Request, to: &mut Answers) {
+        let less = wanted.wants.is_some();
+        if less != self.less {
+            self.less = less;
+            self.in_parts(less);
+        }
+        if self.request != Some(wanted.number)
+            && let Some(said) = wanted.wants.as_deref().filter(|w| !w.is_empty())
+        {
+            self.wanted(said);
+        }
+        self.request = Some(wanted.number);
+        let ticks = self.clock.ticks();
+        let whole = !self.answered || wanted.anew;
+        let mut values = vec![];
+        while self.at != ticks {
+            values.push(self.next(true));
+            self.newest.clone_from(&values[values.len() - 1]);
+        }
+        if self.at == 0 {
+            return;
+        }
+        if whole {
+            // The one value made is all there is, the first; else all held, the newest before it
+            // for a reader that heard the rest.
+            let first = values.len() == 1 && !self.answered;
+            let now = if first { values.remove(0) } else { [std::mem::take(&mut self.newest), words(self.held.within(EVERYWHERE))].concat() };
+            return self.answer(now, to);
+        }
+        if values.is_empty() {
+            let loaded = self.next(false);
+            if !loaded.is_empty() || self.told() != self.said {
+                self.answer(loaded, to);
+            }
+        }
+        values.into_iter().for_each(|v| self.answer(v, to));
     }
 
     fn settled(&self) -> bool {
         let never = |w: &Entry| self.unmet.iter().any(|u| u.mark == Mark::CannotEver && (u.lo, u.hi, u.info) == (w.lo, w.hi, w.info));
         self.heard && self.wanted.iter().all(|w| never(w) || w.info == 0 && self.has((w.lo, w.hi)))
-    }
-
-    /// Every box given, and of each other wanted that it cannot be given, now or ever.
-    fn told(&mut self) -> Vec<u32> {
-        let given = self.given.iter().map(|(&at, g)| entry(at, Mark::Given, g.as_of));
-        let entries = given.chain(self.unmet.iter().copied()).collect();
-        State { serial: self.count, as_of: self.count, entries, ..State::default() }.words()
     }
 }
 
@@ -323,19 +407,30 @@ impl Provider for OfFeed {
             };
             std::thread::Builder::new().name("a world made".into()).spawn(make).expect("a thread making a world")
         });
-        if making.is_finished() {
+        let _ = making;
+        self.take_made();
+        // Nothing of it was given yet, so none of its changes are missed.
+        vec![]
+    }
+
+    fn give(&mut self, asked: &Entry) -> Answer {
+        // Asked between two values too: the world may be made by now.
+        self.take_made();
+        self.made.as_ref().map_or(Answer::NotNow, |m| Answer::Cells(m.cells.within((asked.lo, asked.hi))))
+    }
+}
+
+impl OfFeed {
+    /// Takes the world from the thread making it, once that is done, as of the value asked for
+    /// last.
+    fn take_made(&mut self) {
+        if self.making.as_ref().is_some_and(JoinHandle::is_finished) {
             // What making it failed by is this one's failure, as where it is made in place.
             let made = self.making.take().expect("just seen").join();
             let mut made = made.unwrap_or_else(|failed| std::panic::resume_unwind(failed));
             made.reach(&self.asked);
             self.made = Some(made);
         }
-        // Nothing of it was given yet, so none of its changes are missed.
-        vec![]
-    }
-
-    fn give(&mut self, asked: &Entry) -> Answer {
-        self.made.as_ref().map_or(Answer::NotNow, |m| Answer::Cells(m.cells.within((asked.lo, asked.hi))))
     }
 }
 
@@ -343,10 +438,7 @@ impl Provider for OfFeed {
 pub(super) fn parting() -> Parting {
     Parting {
         ty: std::any::TypeId::of::<geometry::Value>(),
-        new: |new, settings, after| {
-            let feed = OfFeed { new, settings, asked: Arc::default(), making: None, made: None };
-            Box::new(Parted::after(vec![Box::new(feed)], after))
-        },
+        new: |new, clock| Box::new(Parted::of_world(new, After::default(), clock)),
         whole: |count| {
             let entries = vec![entry(EVERYWHERE, Mark::Given, count)];
             State { serial: count, as_of: count, entries, ..State::default() }.words()

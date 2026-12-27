@@ -516,6 +516,27 @@ fn how(h: &EdgeHow) -> String {
     }
 }
 
+/// The frame `shot` of `renderer`, taken again, no time moving, until it is settled: nothing its
+/// worlds `fed` are asked for is on its way, what they gave was taken, and no section has
+/// anything new to make ([`mr_core::Status::settled`]). A frame that failed is itself.
+fn settled(renderer: &dyn Isolated, mut fed: Option<&mut Feeder>, mut shot: mr_core::renderer::Shot) -> Result<mr_core::renderer::Shot, mr_core::Failure> {
+    while shot.outputs.is_ok() {
+        let given = match &mut fed {
+            Some(fed) => {
+                let crossed = fed.carry(false, |answers| renderer.carry(answers).wait().ok());
+                crossed.map_err(|crashed| mr_core::Failure::new("the program's inputs", crashed))?
+            }
+            None => true,
+        };
+        if given && renderer.status().wait()?.settled {
+            break;
+        }
+        std::thread::yield_now();
+        shot = renderer.shoot_with(vec![], vec![], true).wait()?;
+    }
+    Ok(shot)
+}
+
 /// The inputs of the renderer named `path` given the frame's size `size` (none when `None`): each
 /// of a type an edge type gives as a width and height.
 fn sized(path: &str, size: Option<[u32; 2]>) -> Vec<mr_core::InputValue> {
@@ -883,28 +904,30 @@ fn run(args: &[String]) -> Result<(), String> {
                 .iter()
                 .map(|p| isolated(p))
                 .collect::<Result<Vec<_>, String>>()?;
-            let mut asked = vec![];
-            for p in paths {
-                let mut inputs = sized(p, s);
-                // One that is none: its renderer fails for the same reason.
-                if let Ok(structure) = structure(p) {
-                    inputs.extend(feeder(&mr_parts::inputs_switched(&structure))?.values(&[]));
+            // The worlds of each, a tick on, cross to it (one that is no structure has none: its
+            // renderer fails for the same reason), and every frame is asked for before any is
+            // waited for.
+            let (mut worlds, mut replies) = (vec![], vec![]);
+            for (p, r) in paths.iter().zip(&renderers) {
+                let mut fed = structure(p).ok().map(|g| feeder(&mr_parts::inputs_switched(&g))).transpose()?;
+                if let Some(fed) = &mut fed {
+                    fed.carry(true, |answers| r.carry(answers).wait().ok())?;
                 }
-                asked.push(inputs);
+                worlds.push(fed);
+                replies.push(r.shoot_with(vec![], sized(p, s), true));
             }
-            // Every frame is asked for before any is waited for.
-            let replies: Vec<_> = renderers.iter().zip(asked).map(|(r, inputs)| r.shoot_with(vec![], inputs, true)).collect();
             let mut failed = vec![];
             let mut windowed = vec![];
             let one = paths.len() == 1;
-            for (((r, reply), stem), path) in renderers.into_iter().zip(replies).zip(stems(paths)).zip(paths) {
-                match reply.wait().and_then(|shot| shot.outputs) {
+            for ((((r, reply), stem), path), mut fed) in renderers.into_iter().zip(replies).zip(stems(paths)).zip(paths).zip(worlds) {
+                match reply.wait().and_then(|shot| settled(&*r, fed.as_mut(), shot)).and_then(|shot| shot.outputs) {
                     Ok(outputs) => {
                         let dir = if one { out.to_path_buf() } else { out.join(stem) };
                         let shown = deliver(&dir, &outputs, !one)?;
                         let status = r.status().wait().map_err(|f| f.to_string())?;
                         notices(&status.features, &status.apart);
                         if !shown.is_empty() {
+                            // The window's worlds begin anew, as its first frame is given them.
                             let structure = structure(path)?;
                             let fed = feeder(&mr_parts::inputs_switched(&structure))?;
                             windowed.push(((structure, r, fed), shown));

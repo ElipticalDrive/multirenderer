@@ -71,8 +71,6 @@ struct View {
     given: Given,
     /// The worlds fed to its input nodes, each frame.
     feeder: Feeder,
-    /// The inputs the next frame gives what is held now of, as its renderer named them last.
-    restarted: Vec<String>,
     /// The number of the frame last given inputs (the first 1).
     frames: u32,
     asked: Option<Reply<Shot>>,
@@ -93,8 +91,8 @@ struct View {
 }
 
 impl View {
-    /// The input values of its next frame at the pose `look` and the frame's size `size`, the
-    /// worlds' next values among them.
+    /// The input values of its next frame at the pose `look` and the frame's size `size`; its
+    /// worlds, a tick on, cross to the renderer first, with what its readers ask of them.
     fn inputs(&mut self, (eye, target): ([f64; 3], [f64; 3]), size: Option<[u32; 2]>) -> Result<Vec<InputValue>, String> {
         let mut fields = vec![(self.input.clone(), self.steer.set(eye, target))];
         if let Some(size) = size {
@@ -102,12 +100,10 @@ impl View {
         }
         self.frames = self.frames.wrapping_add(1);
         fields.extend(self.given.numbered(self.frames));
-        let mut inputs = self.given.words(fields)?;
-        // What its readers ask of the worlds crosses first; of a renderer that failed, nothing.
-        if let Ok(requests) = self.renderer.carry(vec![]).wait() {
-            self.restarted.extend(self.feeder.hear(&requests));
-        }
-        inputs.extend(self.feeder.values(&std::mem::take(&mut self.restarted)));
+        let inputs = self.given.words(fields)?;
+        // Of a renderer that failed, nothing crosses.
+        let renderer = &self.renderer;
+        self.feeder.carry(true, |answers| renderer.carry(answers).wait().ok())?;
         Ok(inputs)
     }
 
@@ -203,7 +199,7 @@ impl Viewer {
                 fresh |= v == shown;
                 match answer {
                     Ok(Restarted { refused, restarted }) => {
-                        view.restarted = restarted;
+                        view.feeder.anew(&restarted);
                         eprintln!("{}: restarted", view.renderer.name());
                         for r in &refused {
                             eprintln!("{}: {r}", view.renderer.name());
@@ -219,7 +215,7 @@ impl Viewer {
                 match answer.and_then(|shot| {
                     view.waits = shot.waits;
                     view.error = shot.refused.last().cloned();
-                    view.restarted = shot.restarted;
+                    view.feeder.anew(&shot.restarted);
                     shot.outputs
                 }) {
                     Ok(mut outputs) => {
@@ -454,7 +450,6 @@ pub fn fly(
             sizes,
             given,
             feeder,
-            restarted: vec![],
             frames: 0,
             asked: None,
             restarting: None,

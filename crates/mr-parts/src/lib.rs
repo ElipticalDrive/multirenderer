@@ -521,7 +521,7 @@ pub(crate) mod sides;
 pub mod sink;
 pub mod through;
 
-pub use feed::{Asked, Fed, Feeder, Supplier};
+pub use feed::{Asked, Clock, Fed, Feeder};
 
 /// A way a stored type says which features a value of it uses, given in its stored form (a
 /// list of media holding one: media); edge types offer them ([`EdgeType::uses`]),
