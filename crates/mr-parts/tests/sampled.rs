@@ -1288,7 +1288,10 @@ fn sampled_valid_structures_run_and_fused_is_measured() {
     println!("held to themselves: {:?}, {} outputs behind a rounding and of no measure not judged; asking for {:?}", t.changed, t.unjudged, t.asked);
     assert!(t.findings.is_empty(), "{} findings:\n{}", t.findings.len(), t.findings.join("\n"));
     let mut each = [Change::Plainly, Change::Home, Change::Split].iter();
-    assert!(!full || each.all(|c| t.changed.get(c) >= Some(&FUSING)), "{:?}", t.changed);
+    // [`Change::Home`] takes a node off a device: where structures on one are left out, too few
+    // are left to ask for.
+    let asked = |c: &Change| *c != Change::Home || t.unopened.is_empty();
+    assert!(!full || each.all(|c| !asked(c) || t.changed.get(c) >= Some(&FUSING)), "{:?}", t.changed);
     let fusing = t.fusing;
     assert!(!full || fusing >= FUSING, "{fusing} of {} structures run fused an edge, seeds to {FURTHEST}", t.ran);
 }
