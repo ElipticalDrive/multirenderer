@@ -32,16 +32,16 @@ Click the picture. W A S D, Space and Shift move, dragging looks around, Esc giv
 back. When you stop, the nodes are marked `unchanged`: [nothing runs](features.md) until something
 changes.
 
-## 3. Swap the walk
+## 3. Swap the store
 
-Beside the line of `walk`, click the component's name, `dda`, pick `esvo_walk`, and save with Ctrl+S. One
+Beside the line of `store`, click the component's name, `dense_grid`, pick `brick_map`, and save with Ctrl+S. One
 word of the source changes. The old program runs on until the new one is built, and the picture
 stays the same.
 
-## 4. Swap the tone curve and the shadows
+## 4. Swap the tone curve and the camera
 
-On `tone`, change `tone_curve` to `aces_tone`; on `share`, change `light_rays` to `shadow_map`; then
-save. The colours change, and the shadows are now read from maps. `occlusion` is among the features
+On `tone`, change `tone_curve` to `vignette`; on `cam`, change `pinhole_camera` to
+`orthographic_camera`; then save. The corners darken, and the perspective is gone. `occlusion` is among the features
 `left out`: a node for it is there, `openness`, and nothing asks for it yet.
 
 ## 5. Move nodes to the GPU

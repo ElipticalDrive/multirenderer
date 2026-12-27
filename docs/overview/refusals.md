@@ -37,7 +37,7 @@ failed: spine
 
 ```console
 $ target/release/multirenderer time spine 64x40 5 --world=forest walk=primary
-spine: `walk=primary`: `primary` is of node type `query_hits`, the node of node type `volume_query`: a component of another type is another structure (those of its type: branchless_dda, brute_walk, dda, [...])
+spine: `walk=primary`: `primary` is of node type `query_hits`, the node of node type `volume_query`: a component of another type is another structure (those of its type: brute_walk, dda)
 ```
 
 **A knob that is not there.**
@@ -52,7 +52,7 @@ failed: spine
 
 ```console
 $ target/release/multirenderer run spine image=none
-input node `world` may be fed by several worlds (bars, canyons, caves, [...]) and none is chosen: choose one with --world=NAME
+input node `world` may be fed by several worlds (forest, glass_shell, test_world, textured) and none is chosen: choose one with --world=NAME
 ```
 
 In the editor the reason stands [at the node it concerns](editor-tour.md#7-make-a-mistake), and the

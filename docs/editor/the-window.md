@@ -89,8 +89,7 @@ before (it stays until the program changes), `leave` closes it. The tour is a fi
   typed narrow the list as well. Above the files, `tree | list` (kept with the session): as a
   tree (the default), the files are classed by kinds derived from each program, nothing named by
   hand, rank by rank: how the image comes about (the node type of what feeds the first node
-  every input reaches, from where two inputs meet: `query_hits`, `face_hits`, `height_hits`,
-  `tiled_hits`), what stands between it and the inputs that reach that node only through it
+  every input reaches, from where two inputs meet: `query_hits`, `face_hits`, `tiled_hits`), what stands between it and the inputs that reach that node only through it
   (the components fed by those inputs alone, `dense_grid → dda`), where those run (devices,
   APIs stated) and the variant (a reference among them, `post`: nodes after that first node,
   edges `asynchronous`, `late`, `iterated`, with a gate on an edge (`gated`; the edges' own gates, not a name); else `plain`). Each branch shows its name and how

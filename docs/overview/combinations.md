@@ -16,9 +16,10 @@ target/release/multirenderer run spine --world=forest \
 |---|---|
 | ![The forest with lit and shaded sides](pictures/forest.webp) | ![The forest without perspective, filling the picture](pictures/orthographic-camera.webp) |
 
-Other changes leave no trace in the picture, and that is their point. `walk=esvo_walk` and
-`walk=distance_step` follow the rays by other algorithms and give the same picture, pixel for
-pixel. So does moving the walk and the rays to the GPU, which is a setting as well:
+Other changes leave no trace in the picture, and that is their point. `store=brick_map` keeps the
+world in another structure and `walk=brute_walk` finds what a ray meets by looking at every cell,
+and both give the same picture, pixel for pixel. So does moving the walk and the rays to the GPU,
+which is a setting as well:
 
 ```sh
 target/release/multirenderer run spine --world=forest \
@@ -28,31 +29,29 @@ target/release/multirenderer run spine --world=forest \
 What differs between them is speed, and `time` in place of `run` measures it.
 
 Several places may change at once. This is `toned`, from [writing a renderer](writing-a-renderer.md),
-with another camera, store, walk and tone curve, the last on the GPU:
+with another camera, another store, and outlines in place of the tone curve, drawn on the GPU:
 
 ```sh
 target/release/multirenderer run toned --world=forest \
     view.x=-15 view.y=27 view.z=-15 view.tx=15 view.ty=5 view.tz=15 \
-    cam=orthographic_camera store=octree_dag walk=octree_stack_walk \
-    tone=aces_tone tone.place=gpu 480x300 image=file:changed.ppm
+    cam=orthographic_camera store=brick_map \
+    tone=edge_outline tone.place=gpu 480x300 image=file:changed.ppm
 ```
 
-![The forest without perspective, in strong colours](pictures/four-techniques-changed.webp)
+![The forest without perspective, every edge drawn dark](pictures/three-techniques-changed.webp)
 
 ## Light found in other ways
 
 What `shade` adds up is found by nodes of their own, so each part is exchanged alone. `share` says
-how much of each light a point sees, by rays, or by shadow maps with `share=shadow_map`. Two more
-are asked only when the view requests their [feature](features.md): `openness` says how much of the
+how much of each light a point sees. Two more are asked only when the view requests their [feature](features.md): `openness` says how much of the
 sky the surfaces near a point leave open, and `arriving` what light other surfaces send there.
 
 | `view.occlusion=1` | `view.bounces=1` |
 |---|---|
 | ![The forest with its corners and crevices darkened](pictures/ambient-occlusion.webp) | ![The forest brightened by light bounced between its surfaces](pictures/bounced-light.webp) |
 
-`openness=corner_ao view.occlusion=1` finds the first from the corners of the cells instead. The
-light arriving is itself lit by the shares of `share`, so `share=shadow_map view.bounces=1` bounces
-light under shadow maps, though neither technique was written with the other in mind. With both
+The light arriving is itself lit by the shares of `share`: another technique put there lights the
+bounces too, though neither is written with the other in mind. With both
 features asked, only the bounces are done, as occlusion is an approximation of them. With
 `view.transparency=1` both go on through what lets light through, as the shares do: the bed of a
 lake is open to the sky as far as the water lets its light through.
@@ -60,18 +59,16 @@ lake is open to the sky as far as the water lets its light through.
 ## Counting them
 
 A choice for a node is a component and the device it runs on. In December 2026 the nine nodes of
-`toned` had this many that ran, each tried alone in its place, those finding light and `shade` on
-the CPU only:
+`toned` had this many that ran, each tried alone in its place:
 
 | `cam` | `store` | `walk` | `prim` | `share` | `openness` | `arriving` | `shade` | `tone` | together |
 |---|---|---|---|---|---|---|---|---|---|
-| 9 | 29 | 26 | 7 | 3 | 3 | 2 | 2 | 81 | 162 |
+| 6 | 4 | 3 | 4 | 3 | 3 | 2 | 3 | 9 | 37 |
 
-Their product is about 139 million renderers from one program. Not every one of them is valid: of
-200 drawn at random from the choices of the seven nodes other than `openness` and `arriving`, 189
-passed the compiler's check, and the other 11 were [refused](refusals.md) because a part asked to
-run on the GPU had no code for it. Of the valid ones 20 were run, and all gave a picture. The 162
-are what had to be written; the millions are not work for anyone.
+Their product is 139,968 renderers from one program. Not every one of them is valid: of 200 drawn at
+random from the choices of the seven nodes other than `openness` and `arriving`, 127 ran and gave a
+picture, and the other 73 were [refused](refusals.md) because a part asked to run on the GPU had no
+code for it. The 37 are what had to be written; the product is not work for anyone.
 
 What a new technique costs outside its own directory is counted: over 56 components added in
 December 2026, a component took 145 lines in its own directory and 0.6 outside it, on average

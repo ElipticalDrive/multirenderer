@@ -1,7 +1,8 @@
 # Graphs kept as source
 
-[`graphs/`](../../graphs/) holds renderers of many structures: rays, rasterisers, discovery, meshes,
-heightfields, two worlds, two views, history kept over frames. They are Rust programs like the
+[`graphs/`](../../graphs/) holds renderers of many structures: light followed by chance and gathered
+over frames, one world met by rays and drawn by its faces, textures read at the size they are seen,
+two views, a mesh standing many times. They are Rust programs like the
 [shipped ones](writing-a-renderer.md), to be opened, changed and built upon, but nothing is built of
 them until one is opened, so they may be many.
 
@@ -9,8 +10,8 @@ them until one is opened, so they may be many.
 
 ```sh
 multirenderer graphs list                  # every graph: what it says of itself, and its kind
-multirenderer graphs list raster shadows   # those having every word
-multirenderer edit graphs/raster-lit.rs    # one opened in the editor, as a copy
+multirenderer graphs list raster rays      # those having every word
+multirenderer edit graphs/two-views.rs     # one opened in the editor, as a copy
 ```
 
 The words are looked for in a graph's path, its leading comment, and what it is made of: node types,
