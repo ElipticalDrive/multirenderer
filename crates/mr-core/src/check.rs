@@ -1987,7 +1987,12 @@ impl Together {
 
     /// Whether the ways `picks` (one per feed) of every group agree.
     fn agree(&self, picks: &[usize]) -> bool {
-        self.groups.iter().all(|g| g.iter().any(|&m| g.iter().all(|&f| self.holds(f, picks[f], &self.made[m][picks[m]]))))
+        self.groups.iter().all(|g| self.agrees(g, picks))
+    }
+
+    /// Whether the ways `picks` of the group `g` agree.
+    fn agrees(&self, g: &[usize], picks: &[usize]) -> bool {
+        g.iter().any(|&m| g.iter().all(|&f| self.holds(f, picks[f], &self.made[m][picks[m]])))
     }
 
     /// The picks differing from `picks` in one feed alone, each other way of it once, those
@@ -2540,12 +2545,47 @@ impl Candidates {
         feeds.map(|(f, (feed, &w))| by(f, feed, w)).collect()
     }
 
-    /// The structures whose inputs of the same data agree ([`Together::agree`]).
-    fn agreeing(&self) -> impl Iterator<Item = usize> {
-        (0..self.len()).filter(|&k| {
-            let (s, picks) = self.locate(k);
-            self.sets[s].2.agree(&picks)
-        })
+    /// The first structure from the `from`-th on whose inputs of the same data agree
+    /// ([`Together::agree`]), feeding no case the checked component states of its own and holding no
+    /// ways refused together (`lacks`), found without a look at each one passed over
+    /// ([`first_standing`]).
+    fn next(&self, from: usize, lacks: &Lacks) -> Option<usize> {
+        if from >= self.len() {
+            return None;
+        }
+        let (first, mut picks) = self.locate(from);
+        for (s, (_, feeds, together)) in self.sets.iter().enumerate().skip(first) {
+            if s > first {
+                picks = vec![0; feeds.len()];
+            }
+            // What is refused, each by the last of its feeds: there every way it names is picked.
+            let at = |&(input, way): &(usize, usize)| Some((feeds.iter().position(|f| f.input == input)?, way));
+            let mut sets: Vec<Vec<Vec<(usize, usize)>>> = vec![vec![]; feeds.len()];
+            let mut whole = false;
+            for set in lacks.iter().filter(|(t, _)| *t == s).filter_map(|(_, set)| set.iter().map(at).collect::<Option<Vec<_>>>()) {
+                match set.iter().map(|(f, _)| *f).max() {
+                    Some(last) => sets[last].push(set),
+                    None => whole = true,
+                }
+            }
+            if whole {
+                continue;
+            }
+            let refused = |picks: &[usize]| -> Option<Vec<usize>> {
+                let f = picks.len() - 1;
+                if feeds[f].cases.as_ref().is_some_and(|(w, _)| *w == picks[f]) {
+                    return Some(vec![]);
+                }
+                let set = sets[f].iter().find(|set| set.iter().all(|&(f, w)| picks[f] == w));
+                let apart = || together.groups.iter().find(|g| g.iter().max() == Some(&f) && !together.agrees(g, picks));
+                set.map(|set| set.iter().map(|(f, _)| *f).collect()).or_else(|| apart().cloned())
+            };
+            let ways: Vec<usize> = feeds.iter().map(|f| f.ways.len()).collect();
+            if let Some(found) = first_standing(&ways, &picks, refused) {
+                return Some(self.index(s, &found));
+            }
+        }
+        None
     }
 
     /// The input structure `k` feeds the cases the checked component states of its own for it, if
@@ -3079,39 +3119,83 @@ fn new_answer(answers: &[&[u32]], k: usize, words: usize) -> bool {
 struct Walked<P> {
     first: Option<(usize, P)>,
     built: usize,
-    skipped: usize,
     failure: Option<String>,
 }
 
 /// The ways refused together ([`walk`]), each set with its base.
 type Lacks = Vec<(usize, Vec<(usize, usize)>)>;
 
-/// The first of the candidates `tried` `build` makes (`Err(Some(errors))`: refused for these;
+/// Whether a candidate of base `s` holding the ways `held` holds some refused together (`lacks`).
+fn lacking(lacks: &Lacks, (s, held): &(usize, Vec<(usize, usize)>)) -> bool {
+    lacks.iter().any(|(t, set)| t == s && set.iter().all(|w| held.contains(w)))
+}
+
+/// The first picks from `from` on that stand: a way of each of the places, `ways` saying how
+/// many each has, the last place's changing fastest. `refused` is asked of the ways picked for the
+/// first places what refuses them for the last of these: the places whose ways do, none of
+/// them where that way is refused whatever the others are; it is asked again at each place, so
+/// what refuses ways is said at the last place of those concerned.
+///
+/// Where every way of a place is refused, the next to change is the last of the places that
+/// refuse them: those between change nothing of it. So what is refused by few places costs their
+/// ways, never the product of all.
+fn first_standing(ways: &[usize], from: &[usize], mut refused: impl FnMut(&[usize]) -> Option<Vec<usize>>) -> Option<Vec<usize>> {
+    let mut picks: Vec<usize> = vec![];
+    // Per place, the places before it that refused ways of it.
+    let mut by: Vec<std::collections::BTreeSet<usize>> = vec![Default::default(); ways.len()];
+    let mut way = from.first().copied().unwrap_or(0);
+    while picks.len() < ways.len() {
+        let at = picks.len();
+        picks.push(way);
+        if way < ways[at] {
+            if let Some(places) = refused(&picks) {
+                by[at].extend(places.into_iter().filter(|&p| p < at));
+                picks.pop();
+                way += 1;
+                continue;
+            }
+            way = 0;
+            if at + 1 < ways.len() {
+                by[at + 1].clear();
+                // Those before `from` are left out while every place before holds its way there.
+                if picks[..] == from[..=at] && from[at + 1] > 0 {
+                    way = from[at + 1];
+                    by[at + 1].extend(0..=at);
+                }
+            }
+            continue;
+        }
+        let back = by[at].pop_last()?;
+        let others = std::mem::take(&mut by[at]);
+        by[back].extend(others);
+        way = picks[back] + 1;
+        picks.truncate(back);
+    }
+    Some(picks)
+}
+
+/// The first of the candidates `next` gives, told what was refused so far, that `build` makes (`Err(Some(errors))`: refused for these;
 /// `Err(None)`: a fault, ending the walk), `locate` giving each candidate's base
 /// and the (input, way) pairs it holds. A refusal concerns the ways its errors name
 /// ([`ways_named`]); every later candidate of the same base holding the ways one error names is
-/// refused alike and skipped unbuilt, so the walk costs about the sum of the inputs' ways, not
-/// their product; an error naming none concerns them all, every later one of its base skipped
+/// refused alike and `next` gives none such, so the walk costs about the sum of the inputs' ways, not
+/// their product; an error naming none concerns them all, every later one of its base passed over
 /// (so a device that cannot be opened is tried once per way its refusal names, once per base where
 /// it names none, never once per candidate). What is
 /// refused is kept in `lacks`, for a later walk over the same candidates. Where
 /// nothing was made, every refusal traced, none a fault and none for what cannot be reached here:
 /// the failure, naming what was not given and the ways' inputs ([`without_ways`]).
 fn walk<P>(
-    tried: impl Iterator<Item = usize>, lacks: &mut Lacks, locate: impl Fn(usize) -> (usize, Vec<(usize, usize)>), mut build: impl FnMut(usize) -> Result<P, Option<Vec<crate::Invalid>>>,
+    mut next: impl FnMut(&Lacks) -> Option<usize>, lacks: &mut Lacks, locate: impl Fn(usize) -> (usize, Vec<(usize, usize)>), mut build: impl FnMut(usize) -> Result<P, Option<Vec<crate::Invalid>>>,
 ) -> Walked<P> {
     let (mut traced, mut faulted) = (true, false);
-    let (mut skipped, mut built) = (0usize, 0usize);
+    let mut built = 0usize;
     let mut said: Vec<String> = vec![];
-    for k in tried {
+    while let Some(k) = next(lacks) {
         let (s, held) = locate(k);
-        if lacks.iter().any(|(t, set)| *t == s && set.iter().all(|w| held.contains(w))) {
-            skipped += 1;
-            continue;
-        }
         built += 1;
         let errors = match build(k) {
-            Ok(p) => return Walked { first: Some((k, p)), built, skipped, failure: None },
+            Ok(p) => return Walked { first: Some((k, p)), built, failure: None },
             Err(None) => {
                 faulted = true;
                 break;
@@ -3137,7 +3221,7 @@ fn walk<P>(
     let failure = (traced && !faulted && built > 0).then(|| {
         format!("no way of feeding its inputs meets to give what is read (each refusal of the ways named): {}", said.join("; "))
     });
-    Walked { first: None, built, skipped, failure }
+    Walked { first: None, built, failure }
 }
 
 /// What the ids of the nodes of input `input`'s way `way` begin with, spliced into a structure;
@@ -3288,18 +3372,23 @@ fn ways(lib: &Library, c: &Component, modes: &[(&'static str, Mode)], candidates
     // every candidate meets it, so the search would walk the whole product of the inputs' ways.
     // A refusal concerns the ways of the inputs its errors name (the nodes of a way are named
     // `iINPUTwWAY_...`); every candidate holding the ways one error names is refused alike and
-    // is skipped unbuilt, so the walk costs about the sum of the inputs' ways, not their product.
-    // An error naming no way concerns them all: every later candidate of its base is skipped.
+    // is passed over unbuilt, so the walk costs about the sum of the inputs' ways, not their product.
+    // An error naming no way concerns them all: every later candidate of its base is passed over.
     let mut lacks = vec![];
+    let mut from = 0;
     let walked = walk(
-        candidates.agreeing().filter(|&k| candidates.stated(k).is_none()),
+        |lacks| {
+            let k = candidates.next(from, lacks)?;
+            from = k + 1;
+            Some(k)
+        },
         &mut lacks,
         |k| candidates.held(k),
         |k| compile(At::fed(k), &[]).map_err(|e| (Refused::of(&e) != Refused::Fault).then_some(e)),
     );
-    let (built, skipped) = (walked.built, walked.skipped);
+    let built = walked.built;
     if std::env::var_os("MR_CHECK_WAYS").is_some() && walked.first.is_none() {
-        eprintln!("check ways: built {built}, skipped {skipped}, found false, compiled {}, run 0", compiled.get());
+        eprintln!("check ways: built {built}, found false, compiled {}, run 0", compiled.get());
     }
     if let Some(why) = walked.failure {
         return Err(Unscored::failed(why));
@@ -3332,8 +3421,9 @@ fn ways(lib: &Library, c: &Component, modes: &[(&'static str, Mode)], candidates
         }
     }
     // The inputs of the same data moved together to each other data, once: a case of its own.
-    for tried in candidates.each_move(k0) {
-        let moved = walk(tried, &mut lacks, |k| candidates.held(k), |k| compile(At::fed(k), &[]).map_err(|e| (Refused::of(&e) != Refused::Fault).then_some(e)));
+    for mut tried in candidates.each_move(k0) {
+        let next = |lacks: &Lacks| tried.find(|&k| !lacking(lacks, &candidates.held(k)));
+        let moved = walk(next, &mut lacks, |k| candidates.held(k), |k| compile(At::fed(k), &[]).map_err(|e| (Refused::of(&e) != Refused::Fault).then_some(e)));
         if let Some((k, p)) = moved.first {
             kept.push(Run { at: At::fed(k), choices: p.choices_of("c"), program: Some(p), withheld: vec![], hides: None });
         }
@@ -3408,7 +3498,7 @@ fn ways(lib: &Library, c: &Component, modes: &[(&'static str, Mode)], candidates
     // compiled, and the structures run per seed (each way kept and each with a part withheld).
     if std::env::var_os("MR_CHECK_WAYS").is_some() {
         let runs: usize = kept.iter().map(|w| 1 + w.withheld.len()).sum();
-        eprintln!("check ways: built {built}, skipped {skipped}, found true, compiled {}, run {runs}", compiled.get());
+        eprintln!("check ways: built {built}, found true, compiled {}, run {runs}", compiled.get());
     }
     if refusals.iter().any(|e| Refused::of(e) == Refused::Fault) {
         return Err(refused(&refusals));
@@ -3791,6 +3881,11 @@ mod tests {
     /// tried, naming the part and the inputs.
     #[test]
     fn the_walk_skips_what_was_refused_and_names_what_never_meets() {
+        /// `0..n`, but those holding ways refused.
+        fn each(n: usize, locate: impl Fn(usize) -> (usize, Vec<(usize, usize)>)) -> impl FnMut(&Lacks) -> Option<usize> {
+            let mut all = 0..n;
+            move |lacks| all.find(|&k| !lacking(lacks, &locate(k)))
+        }
         let (ways, inputs) = (40usize, [0usize, 6]);
         let locate = |k: usize| (0, vec![(inputs[0], k / ways), (inputs[1], k % ways)]);
         // Input 0 carries the planted part only on way 31, input 6 gives it only on way 17.
@@ -3806,29 +3901,79 @@ mod tests {
             }
             e
         };
-        let met = walk(0..ways * ways, &mut vec![], locate, |k| match refusal(k, 31, 17) {
+        let met = walk(each(ways * ways, locate), &mut vec![], locate, |k| match refusal(k, 31, 17) {
             e if e.is_empty() => Ok(k),
             e => Err(Some(e)),
         });
         assert_eq!(met.first.map(|(k, _)| k), Some(31 * ways + 17));
         assert!(met.built <= 2 * ways, "built {}", met.built);
-        let never = walk(0..ways * ways, &mut vec![], locate, |k| Err::<usize, _>(Some(refusal(k, ways, ways))));
+        let never = walk(each(ways * ways, locate), &mut vec![], locate, |k| Err::<usize, _>(Some(refusal(k, ways, ways))));
         assert!(never.first.is_none() && never.built <= 2 * ways, "built {}", never.built);
         let why = never.failure.expect("a failure");
         assert!(why.contains("planted_part") && why.contains("`i0w*_p`") && why.contains("`i6w*_p`"), "{why}");
-        let untraced = walk(0..4, &mut vec![], |k| (0, vec![(0, k)]), |_| Err::<usize, _>(Some(vec![Invalid::new(Why::Unfit, "c", "runs nowhere")])));
-        assert!(untraced.failure.is_none() && untraced.built == 1 && untraced.skipped == 3);
+        let one = |k: usize| (0, vec![(0, k)]);
+        let untraced = walk(each(4, one), &mut vec![], one, |_| Err::<usize, _>(Some(vec![Invalid::new(Why::Unfit, "c", "runs nowhere")])));
+        assert!(untraced.failure.is_none() && untraced.built == 1);
         // Of two bases, each refused naming no way: one built of each, the product never walked.
-        let bases = walk(0..ways * ways, &mut vec![], |k| (k / (ways * ways / 2), vec![(0, k / ways), (6, k % ways)]), |_| Err::<usize, _>(Some(vec![Invalid::new(Why::Unreachable, "device", "cannot be opened")])));
+        let halves = |k: usize| (k / (ways * ways / 2), vec![(0, k / ways), (6, k % ways)]);
+        let bases = walk(each(ways * ways, halves), &mut vec![], halves, |_| Err::<usize, _>(Some(vec![Invalid::new(Why::Unreachable, "device", "cannot be opened")])));
         assert!(bases.first.is_none() && bases.built == 2, "built {}", bases.built);
         // One way's device cannot be opened, its refusal naming the way: no verdict on the ways.
-        let unopened = walk(0..4, &mut vec![], |k| (0, vec![(0, k)]), |k| {
+        let unopened = walk(each(4, one), &mut vec![], one, |k| {
             Err::<usize, _>(Some(vec![match k {
                 2 => Invalid::new(Why::Unreachable, "device", "cannot be opened; `i0w2_p` runs on it"),
                 _ => Invalid::new(Why::Unfit, "c", format!("reads what `i0w{k}_p` does not give")),
             }]))
         });
         assert!(unopened.failure.is_none() && unopened.built == 4, "{:?}, built {}", unopened.failure, unopened.built);
+    }
+
+    /// The first picks that stand are those a look at every one in turn finds, from wherever it
+    /// begins, whatever refuses: planted refusals of one, two and three places, by the numbers of
+    /// a simple rule. Where one way of the first place is refused by the last, and where nothing
+    /// stands at all, the product of the places between is never walked.
+    #[test]
+    fn the_first_that_stands_is_found_without_a_look_at_each() {
+        let ways = [3usize, 4, 2, 3, 4];
+        let of = |mut k: usize| -> Vec<usize> {
+            let mut picks = vec![0; ways.len()];
+            for (f, n) in ways.iter().enumerate().rev() {
+                (picks[f], k) = (k % n, k / n);
+            }
+            picks
+        };
+        let all: usize = ways.iter().product();
+        for seed in 0..60usize {
+            // Which sets of places refuse which ways of theirs.
+            let sets: Vec<Vec<(usize, usize)>> = (0..4 + seed % 20)
+                .map(|j| {
+                    let n = seed * 31 + j * 17;
+                    let mut places = vec![n % 5, (n / 5) % 5, (n / 7) % 5];
+                    places.truncate(1 + (seed + j) % 3);
+                    places.sort_unstable();
+                    places.dedup();
+                    places.into_iter().map(|f| (f, (n / 3 + f * j) % ways[f])).collect()
+                })
+                .collect();
+            let refused = |picks: &[usize]| {
+                let last = |set: &&Vec<(usize, usize)>| set.last().is_some_and(|(f, _)| f + 1 == picks.len());
+                sets.iter().filter(last).find(|s| s.iter().all(|&(f, w)| picks[f] == w)).map(|s| s.iter().map(|(f, _)| *f).collect::<Vec<_>>())
+            };
+            let stands = |picks: &Vec<usize>| (1..=ways.len()).all(|n| refused(&picks[..n]).is_none());
+            for from in 0..all {
+                assert_eq!(first_standing(&ways, &of(from), refused), (from..all).map(of).find(stands), "seed {seed}, from {from}");
+            }
+        }
+        let (many, looks) = ([40usize; 4], std::cell::Cell::new(0));
+        let look = |refused: Option<Vec<usize>>| {
+            looks.set(looks.get() + 1);
+            refused
+        };
+        let first = first_standing(&many, &[0; 4], |p| look((p.len() == 4 && p[0] < 30).then(|| vec![0, 3])));
+        assert_eq!(first, Some(vec![30, 0, 0, 0]));
+        let none = first_standing(&many, &[0, 7, 0, 9], |p| look((p.len() == 4).then(|| vec![3])));
+        assert_eq!(none, None);
+        assert!(looks.get() < 40 * 40 * 2, "{} looks", looks.get());
     }
 
     /// A refusal's errors name the ways held they concern by what the names of a way's nodes
