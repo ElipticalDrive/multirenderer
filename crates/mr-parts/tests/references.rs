@@ -2270,6 +2270,7 @@ fn breaking(name: &'static str, case: usize) -> Component {
         unlisted: None,
         defined: None,
         asks: None,
+        beside: None,
     };
     planted.meta = compared(&lib, &planted);
     planted

@@ -414,7 +414,8 @@ fn split_whole(
     let asking = Arc::new(Asking::of(structure, inputs, |n| whole.component(n)));
     let roots = joined_nodes(&whole, together);
     let apart = outputs_apart(&whole, &roots);
-    if !structure.edges.iter().any(|e| e.timing.is_asynchronous()) && apart.is_empty() {
+    let whole_nodes = !(0..roots.len()).any(|n| is_apart(&whole, n));
+    if !structure.edges.iter().any(|e| e.timing.is_asynchronous()) && apart.is_empty() && whole_nodes {
         let unsplit = Split {
             callers: structure.clone(),
             edges: (0..structure.edges.len()).collect(),
@@ -725,8 +726,8 @@ fn asynchronous_edges(whole: &Whole, refused_inputs: &mut Vec<End>, errors: &mut
 
 /// The producer parts (their `roots`): those making outputs `apart`, then in the order first
 /// read each part not joined to the outputs whose asynchronous edges reach another part, then those
-/// where a function running apart from its node's others says something back to an input node. The
-/// rest is the caller's part, the producer of what it finishes.
+/// of functions running apart from their node's others. The rest is the caller's part, the producer
+/// of what it finishes.
 fn producers(whole: &Whole, roots: &[usize], apart: Vec<usize>, edges: &[AsyncEdge]) -> Vec<usize> {
     let stated = whole.structure.outputs.iter().filter(|(name, _)| !says_back(whole, name));
     let asked_for: HashSet<usize> = stated.filter_map(|(_, e)| whole.at(e)).map(|n| roots[n]).collect();
@@ -737,10 +738,11 @@ fn producers(whole: &Whole, roots: &[usize], apart: Vec<usize>, edges: &[AsyncEd
             producers.push(from);
         }
     }
-    // What a function running apart from its node's others says back to an input node is read by no
-    // edge: its part is one all the same, whose pace the caller does not wait for.
-    let said = whole.structure.outputs.iter().filter(|(name, _)| says_back(whole, name)).filter_map(|(_, e)| whole.at(e));
-    for from in said.filter(|&n| is_apart(whole, n)).map(|n| roots[n]) {
+    // A function running apart from its node's others is a part however little it is read: what it
+    // says back to an input node no edge reads, and what it says to a source that hears nothing
+    // nobody does, for which it runs nothing. Among the caller's nodes it would stand where its
+    // node does, which may have no code for it.
+    for from in (0..roots.len()).filter(|&n| is_apart(whole, n)).map(|n| roots[n]) {
         if !asked_for.contains(&from) && !producers.contains(&from) {
             producers.push(from);
         }

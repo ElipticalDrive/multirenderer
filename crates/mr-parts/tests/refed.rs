@@ -13,14 +13,18 @@ use mr_core::{BuiltStructure, Invalid, Program};
 
 const SCREEN: [u32; 2] = [160, 100];
 
-/// The words of every output a fed program of `g` shows at its first two frames, `change` made
-/// between them; where it does not compile, why.
-fn frames(g: &BuiltStructure, change: impl FnOnce(&mut Program)) -> Result<[Vec<StoredOutput>; 2], Vec<Invalid>> {
+/// The words of every output a fed program of `g` shows at its first `N` frames, `change` made
+/// after the first; where it does not compile, why.
+fn frames<const N: usize>(g: &BuiltStructure, change: impl FnOnce(&mut Program)) -> Result<[Vec<StoredOutput>; N], Vec<Invalid>> {
     let mut p = mr_testing::fed(Program::compile(g, &mr_parts::library())?);
     let frame = |p: &mut _| frame_stored(p, SCREEN).unwrap_or_else(|e| panic!("{e}"));
-    let first = frame(&mut p);
-    change(&mut p);
-    Ok([first, frame(&mut p)])
+    let mut change = Some(change);
+    Ok(std::array::from_fn(|k| {
+        if k == 1 {
+            change.take().expect("once")(&mut p);
+        }
+        frame(&mut p)
+    }))
 }
 
 /// A renderer started anew ([`Isolated::restart`]) while its world is fed edits shows the world
@@ -252,8 +256,36 @@ fn a_world_set_anew_leaves_none_of_the_one_before() {
     assert!(image(&mut set) == expected, "cells of the world before are left");
 }
 
+/// What a fresh program of `g` whose storages say what they want of the world shows once it is
+/// settled ([`mr_parts::Fed::settled`]): its first frames may hold no world yet. None where all is
+/// wanted: such a one is given the whole world with its first frame.
+fn settled(g: &BuiltStructure) -> Option<Vec<StoredOutput>> {
+    let mut p = mr_testing::fed(Program::compile(g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}")));
+    // Named before the first run: the input nodes less than all is wanted of.
+    if p.program.back().is_empty() {
+        return None;
+    }
+    // The world is made, and the sections run, on threads of their own.
+    let until = |p: &mut mr_parts::Fed, so: &mut dyn FnMut(&mut mr_parts::Fed) -> bool| {
+        let came = (0..1_000_000).any(|_| {
+            std::thread::yield_now();
+            so(p)
+        });
+        assert!(came, "never settled");
+    };
+    until(&mut p, &mut |p| {
+        frame_stored(p, SCREEN).unwrap_or_else(|e| panic!("{e}"));
+        p.feeder.settled()
+    });
+    until(&mut p, &mut |p| p.settled());
+    Some(frame_stored(&mut p, SCREEN).unwrap_or_else(|e| panic!("{e}")))
+}
+
 /// A knob changed live after the first frame gives what a program compiled with the value gives
-/// at its second, or at its first (a node counting its frames counts anew, the world still): every knob of every component standing in structures, set to each other value
+/// at its second, or at its first (a node counting its frames counts anew, the world still); where
+/// the value has its storage say what it wants of the world, what that program gives once it is
+/// settled, and nothing less: the live one holds the world already, and shows it in every frame
+/// ([`settled`]). Every knob of every component standing in structures, set to each other value
 /// ([`mr_testing::other_values`]), at every placement its code offers, in the smallest shipped
 /// structure holding its type that runs it there ([`mr_testing::holders`]). Once per component,
 /// however many structures hold it. A value a fresh program refuses is skipped, saying so.
@@ -263,7 +295,7 @@ fn a_knob_set_live_shows_as_compiled() {
     let lib = mr_parts::library();
     let made = lib.made();
     let structures = mr_testing::shipped();
-    let (mut knobs, mut differ) = (0, vec![]);
+    let (mut knobs, mut in_parts, mut differ) = (0, 0, vec![]);
     for (ty, held) in holders(&made, &structures) {
         for q in standing(&made, ty).filter(|q| !q.component.knobs.is_empty()) {
             for place in mr_core::check::placements(&lib, &q.component) {
@@ -287,7 +319,7 @@ fn a_knob_set_live_shows_as_compiled() {
                     let n = &mut fresh.nodes[at];
                     n.knobs.retain(|(name, _)| name != k.name);
                     n.knobs.push((k.name.into(), value));
-                    let expected = match frames(&fresh, |_| ()) {
+                    let expected = match frames::<2>(&fresh, |_| ()) {
                         Ok(e) => e,
                         Err(e) => {
                             eprintln!("SKIPPED {what}: a fresh program refuses it: {e:?}");
@@ -295,10 +327,22 @@ fn a_knob_set_live_shows_as_compiled() {
                         }
                     };
                     let set = |p: &mut Program| p.set_knob(&g.nodes[at].id, k.name, value).unwrap_or_else(|e| panic!("{what}: {e}"));
-                    let [_, got] = frames(&g, set).unwrap_or_else(|e| panic!("{what}: {e:?}"));
-                    assert!(!got.is_empty(), "{what}: nothing shown");
-                    let same = |e: &Vec<StoredOutput>| e.iter().map(|o| &o.1).eq(got.iter().map(|o| &o.1));
-                    if !expected.iter().any(same) {
+                    let shows = |got: &[StoredOutput], expected: &[Vec<StoredOutput>]| {
+                        assert!(!got.is_empty(), "{what}: nothing shown");
+                        expected.iter().any(|e| e.iter().map(|o| &o.1).eq(got.iter().map(|o| &o.1)))
+                    };
+                    let same = match settled(&fresh) {
+                        None => {
+                            let [_, got] = frames(&g, set).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                            shows(&got, &expected)
+                        }
+                        Some(settled) => {
+                            in_parts += 1;
+                            let [_, live @ ..] = frames::<6>(&g, set).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                            live.iter().all(|got| shows(got, std::slice::from_ref(&settled)))
+                        }
+                    };
+                    if !same {
                         differ.push(what);
                     }
                     knobs += 1;
@@ -306,7 +350,7 @@ fn a_knob_set_live_shows_as_compiled() {
             }
         }
     }
-    eprintln!("{knobs} knob values");
+    eprintln!("{knobs} knob values, {in_parts} of them having a storage say what it wants");
     assert!(differ.is_empty(), "{} differ:\n{}", differ.len(), differ.join("\n"));
-    assert!(knobs >= 1);
+    assert!(knobs >= 1 && in_parts >= 1);
 }

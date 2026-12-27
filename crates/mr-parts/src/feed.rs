@@ -90,6 +90,11 @@ pub trait Supplier: Send {
     /// [`Supplier::wanted`], and until then none of it is known) or want all, as at first. Told
     /// where it becomes otherwise.
     fn in_parts(&mut self, _asked: bool) {}
+    /// Whether all its readers want of it was given or cannot ever be: with nothing on its way, and
+    /// its readers having said what they want where they do. One giving all has nothing on its way.
+    fn settled(&self) -> bool {
+        true
+    }
     /// What it says to its readers with the value it gave last, or gave held, in the stored form of
     /// the same type: a state, whole each time; empty where it says nothing.
     fn told(&mut self) -> Vec<u32> {
@@ -599,6 +604,11 @@ impl Feeder {
         self.fed.iter_mut().flat_map(next).collect()
     }
 
+    /// Whether nothing its suppliers were asked for is on its way ([`Supplier::settled`]).
+    pub fn settled(&self) -> bool {
+        self.fed.iter().all(|f| f.gone || f.supplier.settled())
+    }
+
     /// Hands each supplier what its input's readers said back, all of it as the program
     /// ([`Program::back`]) or the shot before ([`mr_core::renderer::Shot::back`]) gave it: to be
     /// called before the next values. Of an input not named all is wanted. A world whose readers want
@@ -740,6 +750,13 @@ impl Fed {
         self.feeder.restart_inputs(&shot.restarted);
         self.feeder.hear(&shot.back);
         shot
+    }
+
+    /// Whether, its inputs left as they are, its next frame has nothing new to show: no section has
+    /// anything to make ([`Program::settled`]), and of its worlds nothing wanted is on its way
+    /// ([`Feeder::settled`]). Its first frames may hold no world yet.
+    pub fn settled(&self) -> bool {
+        self.program.settled() && self.feeder.settled()
     }
 
     /// The next frame's inputs fed: the worlds, then its number.

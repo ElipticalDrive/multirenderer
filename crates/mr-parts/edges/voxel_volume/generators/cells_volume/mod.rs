@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::edges::{
-    voxel_volume::{self, VoxelVolume, kept::{self, Asking, Strategic}},
+    voxel_volume::{self, VoxelVolume, kept},
     the_world::{geometry, world_state::{self, Cuboid}},
 };
 use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
@@ -26,13 +26,7 @@ impl VoxelVolume for Cells {
 }
 
 #[derive(Default)]
-pub struct Node(Arc<Cells>, Option<Strategic>);
-
-impl Asking for Node {
-    fn strategic(&mut self) -> &mut Option<Strategic> {
-        &mut self.1
-    }
-}
+pub struct Node(Arc<Cells>);
 
 /// Its volume, for scalar code built together and its node's own `call` alike.
 #[inline]
@@ -42,8 +36,7 @@ pub fn volume(node: &Node) -> Arc<Cells> {
 
 impl DynNode for Node {
     fn call(&mut self, f: usize, io: &mut Io) {
-        if Strategic::called(&mut self.1, f, io) {
-        } else if f == 0 {
+        if f == 0 {
             let changes: &geometry::Value = io.input(0);
             let cells = Arc::make_mut(&mut self.0);
             geometry::Cells::apply(&mut cells.0, changes);
@@ -88,7 +81,7 @@ pub fn reference() -> Component {
         code: vec![("scalar", concat!(module_path!(), "::{volume}"))],
         meta: &[("is", "reference")],
         known: mr_core::known_maker(known::answers),
-        asks: Some(kept::asking::<geometry::Value, Node>()),
+        asks: Some(kept::asking::<geometry::Value>()),
         ..Component::new(
             "Reference storage: an ordered map of the non-empty cells.",
             mr_core::node_maker(|_| Box::<Node>::default()),

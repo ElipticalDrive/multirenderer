@@ -84,6 +84,7 @@ fn a_declaration_of_only_the_required_fields_equals_the_one_written_in_full() {
         unlisted: None,
         defined: None,
         asks: None,
+        beside: None,
     };
     assert!(same(&short, &full));
     let read = Read::Input { input: 0, how: Access::AtOwn };

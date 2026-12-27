@@ -82,6 +82,8 @@ impl Object {
         Ok(match self {
             Object::Component => {
                 let object = (node.decl.new)(&node.knobs);
+                // Made here for the knobs it reads alone: it is made again as it is first called.
+                node.decl.beside.as_ref().inspect(|own| drop(own.1(&node.knobs)));
                 match node.knobs.undeclared(&node.decl) {
                     Some(why) => return Err(Invalid::new(Why::Part, &node.id, why)),
                     None => object,

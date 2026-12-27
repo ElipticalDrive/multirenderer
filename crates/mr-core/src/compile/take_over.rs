@@ -461,6 +461,7 @@ impl Program {
             if !anew {
                 crate::asynchronous::arrive_as(&mut *old.dynamic[m], &*self.dynamic[n]);
                 std::mem::swap(&mut self.dynamic[n], &mut old.dynamic[m]);
+                self.beside.extend(old.beside.remove(&m).map(|own| (n, own)));
             }
             if !map.apart && old.states[m].owner == self.states[n].owner {
                 std::mem::swap(&mut self.states[n], &mut old.states[m]);

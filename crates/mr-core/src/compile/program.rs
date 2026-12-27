@@ -937,6 +937,7 @@ impl Program {
                     places,
                     members,
                     mates: HashMap::new(),
+                    beside: HashMap::new(),
                     pieces: HashMap::new(),
                     scheduler,
                     engines,

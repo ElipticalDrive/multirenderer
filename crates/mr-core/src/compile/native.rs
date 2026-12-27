@@ -100,7 +100,11 @@ impl Program {
         adapted = self.adapted((n, f), &io);
         give_adapted(&mut io, node, &adapted);
         let own = self.own_fn.get(&(n, f)).copied().unwrap_or(f);
-        self.engines[e].backend().call(self.dynamic[n].as_mut(), own, &mut io);
+        let (object, own) = match &node.decl.beside {
+            Some((first, new)) if own >= *first => (self.beside.entry(n).or_insert_with(|| new(&node.knobs)), own - first),
+            _ => (&mut self.dynamic[n], own),
+        };
+        self.engines[e].backend().call(object.as_mut(), own, &mut io);
         // What it wrote on a port of members standing as one member is that member's value.
         for (o, m) in crate::members::standing(&node.knobs.members_out) {
             if io.outputs[m].is_none() {

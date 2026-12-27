@@ -959,6 +959,7 @@ impl Program {
         let p = &self.plan.nodes[m];
         self.dynamic[m] = (p.decl.new)(&p.knobs);
         self.mates.remove(&m);
+        self.beside.remove(&m);
     }
 
     /// Those of [`Program::state_inputs`], each to be given whole next, as those

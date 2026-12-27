@@ -357,19 +357,25 @@ fn boxes_are_given_by_priority_each_as_asked() {
     let store = Arc::new(Mutex::new(Store { cells: cells(|_| true), ready: true, ..Store::default() }));
     let mut parted = Parted::of(vec![Box::new(Planted(store.clone(), |_| true))]).at_once(100);
     parted.in_parts(true);
+    assert!(!parted.settled(), "nobody said yet what is wanted");
     let (tiny, small) = (([5, 5, 5], [6, 6, 6]), ([-6, 3, -6], [-1, 6, -1]));
     let wants = [wish(tiny.0, tiny.1, 0.5), wish(small.0, small.1, 2.0), wish(LOW.0, LOW.1, 1.0), wish(HIGH.0, HIGH.1, 3.0)];
     parted.wanted(&wanting(1, &wants));
+    assert!(!parted.settled(), "heard, and nothing given");
     let mut told = || {
         let given = parted.next().len() / Change::WORDS;
         let state = world_state::collect(parted.told()).state().expect("a state");
         let of = |mark| marked(&state, mark).iter().map(|e| (place(e), e.as_of)).collect::<Vec<_>>();
-        (given, of(Mark::Given), of(Mark::NotNow))
+        (given, of(Mark::Given), of(Mark::NotNow), parted.settled())
     };
-    assert_eq!(told(), (3 * 11 * 11, vec![(HIGH, 1)], vec![(small, 1), (LOW, 1), (tiny, 1)]));
-    assert_eq!(told(), (75 + 5 * 7 * 7, vec![(small, 2), (LOW, 2), (HIGH, 1)], vec![(tiny, 2)]));
-    assert_eq!(told(), (1, vec![(small, 2), (LOW, 2), (HIGH, 1), (tiny, 3)], vec![]));
+    assert_eq!(told(), (3 * 11 * 11, vec![(HIGH, 1)], vec![(small, 1), (LOW, 1), (tiny, 1)], false));
+    assert_eq!(told(), (75 + 5 * 7 * 7, vec![(small, 2), (LOW, 2), (HIGH, 1)], vec![(tiny, 2)], false));
+    assert_eq!(told(), (1, vec![(small, 2), (LOW, 2), (HIGH, 1), (tiny, 3)], vec![], true));
     assert_eq!(told().0, 0, "given once");
+    parted.wanted(&wanting(2, &[Entry { info: 2, ..wants[0] }]));
+    assert!(!parted.settled(), "heard anew");
+    parted.next();
+    assert!(parted.settled(), "what cannot ever be given is not on its way");
     assert_eq!(store.lock().unwrap().asked, [HIGH, small, LOW, tiny]);
 }
 

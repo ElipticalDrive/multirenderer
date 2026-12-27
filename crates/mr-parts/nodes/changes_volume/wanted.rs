@@ -642,6 +642,51 @@ fn a_source_of_its_own_pace_hears_the_newest_wish_and_the_same_once() {
     }
 }
 
+/// Gives one cell a run and hears nothing.
+struct Deaf(i32);
+
+impl DynNode for Deaf {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        self.0 += 1;
+        // The world's geometry, the member written, stands after the output declared.
+        io.put::<geometry::Value>(1, Arc::new(vec![geometry::Change { cell: [self.0, 0, 0], material: 1 }]));
+    }
+}
+
+/// Of a source that hears nothing nobody reads what is wanted: the strategy is never run, and it is
+/// no hindrance where the storage's state is on a device it has no code for; read in the same run,
+/// no edge of the structure asynchronous, the storage is given what it always is.
+#[test]
+fn a_strategy_nobody_hears_is_no_hindrance() {
+    let mut lib = library();
+    let source = Component {
+        outputs: vec![the_world::port("changes").gives("geometry")],
+        functions: vec![FnDecl {
+            reads: vec![Read::State],
+            writes: vec![Write::State, Write::Output { port: 0, how: Out::One }],
+            apis: lib.native_apis(),
+            ..FnDecl::new("give", Domain::Once)
+        }],
+        ..Component::new("A planted source hearing nothing.", mr_core::node_maker(|_| Box::new(Deaf(0))))
+    };
+    lib.components_mut().push(("planted_deaf", mr_core::component_maker(move || source.clone())));
+    for (at, (name, on)) in storages(&lib).into_iter().enumerate() {
+        let (log, (_, _, input)) = (700 + at as u32, receivers(&lib).into_iter().find(|r| r.0 == name).expect("a receiver"));
+        let s = Structure::default();
+        let node = s.node(name).named("receiver").within(s.unit(&[on]).named("there")).choice(strategy::<ThreeBoxes>());
+        node.knob("log", f64::from(log)).knob(STRATEGY, ThreeBoxes::NAME);
+        node.read(input, s.node("planted_deaf").named("source").out("changes"));
+        let counts = s.node("planted_counts").named("counts");
+        counts.read("volume", node.out("volume"));
+        s.output(counts.out("cells")).named("cells");
+        let Some(mut p) = compiled(&s.assembled(lib.clone()).unwrap_or_else(|e| panic!("{name}: {e}"))) else { continue };
+        for n in 1..=4 {
+            assert_eq!(p.next_values().unwrap_or_else(|e| panic!("{e}"))[0].words[..], (1..=n).collect::<Vec<_>>(), "{name} on {on}");
+        }
+        assert_eq!(asked_of(log), Vec::<u32>::new(), "{name} on {on}: asked for nobody");
+    }
+}
+
 /// Source, storage and strategy, each a section running freely, do not drive each other: once what
 /// is wanted was heard and nobody asks for more, all stand.
 #[test]

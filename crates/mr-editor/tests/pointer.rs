@@ -721,6 +721,8 @@ fn a_source_opens_as_its_host_reports_it() {
 #[test]
 fn every_knob_is_in_the_knobs_pane() {
     let mut h = Hand::changed("plain", keyed, "wait compiled\nshow knobs");
+    // High enough for the whole list: what is scrolled out is not painted.
+    h.size = vec2(1200.0, 2400.0);
     h.settle();
     // The texts painted together under the pane's filter: the pane.
     let f = h.find("filter: node, component or knob");

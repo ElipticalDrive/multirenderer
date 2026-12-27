@@ -58,6 +58,10 @@ pub struct Component {
     /// Of one an input of which states strategies ([`Port::strategies`](fn@Port::strategies)): what
     /// it is where the one picked wants something ([`crate::strategy`]).
     pub asks: Option<MakeAsking>,
+    /// Of one some of whose functions, the last, know nothing of its node: the index of the first,
+    /// and what makes the object they are called on, beside the node's, by their index from that
+    /// one. It keeps what it holds as the node's object does, and is made anew with it.
+    pub beside: Option<(usize, MakeNode)>,
 }
 
 /// What a component is with the strategy picked for its input: what is given, with what runs that
@@ -402,6 +406,7 @@ impl Component {
             unlisted: None,
             defined: None,
             asks: None,
+            beside: None,
         }
     }
     /// The code the component gives for API `api`, if any.

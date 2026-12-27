@@ -328,6 +328,9 @@ pub struct Program {
     /// Per node on a work group, an object of it for each member, made when first run: it holds
     /// no state, so its knobs are all they are.
     mates: HashMap<usize, Vec<Box<dyn DynNode>>>,
+    /// Per node some functions of which are called on an object of their own
+    /// ([`Component::beside`](field@crate::Component::beside)), that object, made when first run.
+    beside: HashMap<usize, Box<dyn DynNode>>,
     /// Per slot written in pieces and read by a joining part alone, the pieces, each with the cells
     /// it holds, until it joins them.
     pieces: HashMap<usize, Vec<(crate::Cells, Value)>>,

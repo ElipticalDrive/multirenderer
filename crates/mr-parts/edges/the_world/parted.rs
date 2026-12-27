@@ -62,6 +62,8 @@ pub struct Parted {
     unmet: Vec<Entry>,
     /// What its readers hold.
     held: Cubes,
+    /// What its readers want is known: they said it, or want all.
+    heard: bool,
     /// Its first value was given: before it, what they hold is of what was before.
     begun: bool,
 }
@@ -102,7 +104,7 @@ impl Parted {
         let mut held = Cubes::default();
         changes(&after.held).for_each(|c| _ = held.set(c));
         let wanted = vec![entry(EVERYWHERE, Mark::Wanted, 0)];
-        Parted { providers, at_once: AT_ONCE, count: after.count, wanted, given: BTreeMap::new(), unmet: vec![], held, begun: false }
+        Parted { providers, at_once: AT_ONCE, count: after.count, wanted, given: BTreeMap::new(), unmet: vec![], held, heard: true, begun: false }
     }
 
     /// Its readers hold `change` from this value on.
@@ -186,12 +188,19 @@ impl Supplier for Parted {
     /// more is given no more. The newest heard stands; what several readers want came as one.
     fn wanted(&mut self, said: &[u32]) {
         let Some(state) = world_state::collect(said.to_vec()).state() else { return };
+        self.heard = true;
         self.wanted = state.entries.into_iter().filter(|e| e.mark == Mark::Wanted).collect();
         self.wanted.sort_by(|a, b| b.priority.total_cmp(&a.priority));
     }
 
     fn in_parts(&mut self, asked: bool) {
         self.wanted = if asked { vec![] } else { vec![entry(EVERYWHERE, Mark::Wanted, 0)] };
+        self.heard = !asked;
+    }
+
+    fn settled(&self) -> bool {
+        let never = |w: &Entry| self.unmet.iter().any(|u| u.mark == Mark::CannotEver && (u.lo, u.hi, u.info) == (w.lo, w.hi, w.info));
+        self.heard && self.wanted.iter().all(|w| never(w) || w.info == 0 && self.has((w.lo, w.hi)))
     }
 
     /// Every box given, and of each other wanted that it cannot be given, now or ever.

@@ -9,7 +9,7 @@
 use std::{any::Any, collections::BTreeMap, sync::Arc};
 
 use super::VoxelVolume;
-use mr_core::{Access, Choice, Component, Domain, DynNode, FnDecl, Io, MakeAsking, MakeNode, Out, Port, Read, Write, node_maker};
+use mr_core::{Access, Choice, Component, Domain, DynNode, FnDecl, Io, MakeAsking, MakeNode, Out, Port, Read, Write};
 
 /// A box of cells: its lowest, and the cell past its highest on each axis.
 pub type Cuboid = ([i32; 3], [i32; 3]);
@@ -242,53 +242,25 @@ impl Extent {
 }
 
 /// A storage's node: its layout, shared with the values it gives, and a count of the updates
-/// that changed it; and what runs its strategy, where one picked wants something ([`asking`]).
+/// that changed it.
 #[derive(Default)]
-pub struct Kept<T>(Arc<T>, u64, Option<Strategic>);
+pub struct Kept<T>(Arc<T>, u64);
 
-/// What the functions of a storage that run its strategy are called on, and the index of the first.
-pub struct Strategic(usize, Box<dyn DynNode>);
-
-/// A storage's node, holding what runs its strategy.
-pub trait Asking: DynNode {
-    fn strategic(&mut self) -> &mut Option<Strategic>;
-}
-
-impl<T: Layout> Asking for Kept<T> {
-    fn strategic(&mut self) -> &mut Option<Strategic> {
-        &mut self.2
-    }
-}
-
-impl Strategic {
-    /// Calls function `f` of the node on it, where it is one of its; whether it was.
-    pub fn called(strategic: &mut Option<Strategic>, f: usize, io: &mut Io) -> bool {
-        let Some(Strategic(first, by)) = strategic.as_mut().filter(|s| f >= s.0) else { return false };
-        by.call(f - *first, io);
-        true
-    }
-}
-
-/// What a storage kept by `B`, its node an `N`, is with a strategy picked for it that wants something
-/// ([`Component::asks`](field@Component::asks)): the one place where any storage gets what runs it.
-pub fn asking<B: Changes, N: Asking + 'static>() -> MakeAsking {
+/// What a storage kept by `B` is with a strategy picked for it that wants something
+/// ([`Component::asks`](field@Component::asks)): the one place where any storage gets what runs it,
+/// called on an object beside its node's.
+pub fn asking<B: Changes>() -> MakeAsking {
     Arc::new(|c: Component, chosen: &Choice| {
-        let (first, storage) = (c.functions.len(), c.new.clone());
+        let first = c.functions.len();
         let (c, by) = B::asking(c, chosen);
-        let new = node_maker(move |k| {
-            let mut node = storage(k);
-            let strategic = (*node).as_any_mut().downcast_mut::<N>().expect("the storage's own node").strategic();
-            *strategic = Some(Strategic(first, by(k)));
-            node
-        });
-        Component { new, ..c }
+        Component { beside: Some((first, by)), ..c }
     })
 }
 
 impl<T: Layout> Kept<T> {
     /// The node holding `layout` (one made by its knobs), no update yet.
     pub fn new(layout: T) -> Kept<T> {
-        Kept(Arc::new(layout), 0, None)
+        Kept(Arc::new(layout), 0)
     }
     /// Its volume, for scalar code built together and its node's own `call` alike.
     #[inline]
@@ -326,9 +298,6 @@ impl<T: Layout> Kept<T> {
 
 impl<T: Layout> DynNode for Kept<T> {
     fn call(&mut self, f: usize, io: &mut Io) {
-        if Strategic::called(&mut self.2, f, io) {
-            return;
-        }
         match f {
             0 => self.update(io.input(0)),
             f => T::give(io, f - 1, self.volume()),
@@ -434,7 +403,7 @@ pub fn component<T: Layout>(
     c.functions.extend(giving_held(c.outputs.len(), c.functions[0].apis.clone()));
     c.inputs.push(asked);
     c.outputs.extend([held, state]);
-    Component { asks: Some(asking::<T::By, Kept<T>>()), ..c }
+    Component { asks: Some(asking::<T::By>()), ..c }
 }
 
 /// A storage's component of several outputs, each a view of its layout ([`Layout::give`]):
