@@ -161,6 +161,28 @@ fn every_world_runs_through_the_general_program() {
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
+/// The first picture of a fed program that settled holds its world, its storage a section of its
+/// own: it is the one every later picture shows, the world standing still, and shows more than one
+/// colour.
+#[test]
+fn the_first_settled_picture_of_a_fed_program_holds_its_world() {
+    let options = Options { builds: Builds::Wait, merge: mr_core::Merge::Off, ..Options::default() };
+    let mut g = mr_testing::structure(PROGRAM);
+    g.edges.iter_mut().filter(|e| e.from.node == "store").for_each(|e| e.timing = mr_core::structure::Timing::Asynchronous { knobs: vec![] });
+    let p = Program::compile_with(&g, &mr_parts::library(), options);
+    let mut p = mr_testing::fed(p.unwrap_or_else(|e| panic!("{e:?}")));
+    mr_parts::set_size(&mut p, SIZE).unwrap();
+    let mut picture = || {
+        let all = mr_testing::first_settled(&mut p);
+        all.into_iter().find(|o| o.name == "image").expect("an output image").words.to_vec()
+    };
+    let first = picture();
+    assert!(first.chunks(3).any(|c| c != &first[..3]), "one colour: no world");
+    for later in 2..=FRAMES {
+        assert!(picture() == first, "picture {later} shows what the first did not");
+    }
+}
+
 /// The program showing transparency, which [`PROGRAM`] lacks: shaded front to back through
 /// surfaces letting light through.
 const THROUGH: &str = "spine-transparency";

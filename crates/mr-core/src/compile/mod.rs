@@ -264,6 +264,8 @@ struct CallerSet {
     /// The sources giving input nodes their values ([`Program::source`]), each with whether its
     /// input node was held when a run last began.
     sources: Vec<(Arc<crate::asking::Sourced>, bool)>,
+    /// What a source gave was set at its input node, and no run took it yet.
+    answered: bool,
     /// What is said with the next value of an input node, by that node: given with it
     /// ([`Program::set_input`]).
     telling: HashMap<String, (crate::InputElement, Vec<u32>)>,

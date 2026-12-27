@@ -234,13 +234,17 @@ impl Program {
     ///
     /// The first value set for a run is set at the program that is to run it: one waiting to take
     /// over does so before, or after that run ([`Program::restarted`]).
+    ///
+    /// Values enter in the order they are given in, whoever gives them: what the input node's source
+    /// ([`Program::source`]) gave before is set before this one.
     pub fn set_input(&mut self, name: &str, element: &InputElement, words: Vec<u32>) -> Result<(), String> {
         self.before_fed();
+        self.take_answered(name);
         self.keep_input(name, element, words)
     }
 
     /// [`Program::set_input`] at this program, whatever waits.
-    fn keep_input(&mut self, name: &str, element: &InputElement, words: Vec<u32>) -> Result<(), String> {
+    pub(super) fn keep_input(&mut self, name: &str, element: &InputElement, words: Vec<u32>) -> Result<(), String> {
         if let Some(of) = crate::asking::told_of(name) {
             self.caller.telling.insert(of.into(), (element.clone(), words));
             return Ok(());
@@ -367,6 +371,7 @@ impl Program {
             return self.set_knob(name, field, value);
         }
         self.before_fed();
+        self.take_answered(name);
         self.keep_input_field(name, field, value)
     }
 

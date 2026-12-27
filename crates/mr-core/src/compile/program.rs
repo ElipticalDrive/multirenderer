@@ -402,7 +402,7 @@ impl Program {
             let mut driven = topology.driven(lib, machine.size());
             refused.add(std::mem::take(&mut driven.refused));
             let units = topology.units.iter().map(|u| &u.name);
-            let scheduler = Scheduler::new(driven, units, options.deterministic).sharing(machine.group());
+            let scheduler = Scheduler::new(driven, units, options.deterministic).sharing(&machine.group());
             let lines = Lines::of(&[], None, Arc::new(scheduler));
             let (traffic, requests) = (Arc::default(), Arc::new(asked_of_system));
             Running { engines: vec![], producers: vec![], lines, knobs: vec![], computes: None, traffic, requests, diverted: vec![], asks: None }

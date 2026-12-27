@@ -1,7 +1,7 @@
-//! What a program opens closes with it: once the program and the values it gave are dropped, no
-//! thread of the process runs that did not before it was compiled, a device driver's own threads
-//! among them (one at work when the process runs its exit handlers crashes it). The only test of
-//! its binary: it counts the threads of the process.
+//! What a program opens closes with it: once the program and the values it gave are dropped, the
+//! feeder of its worlds held on, no thread of the process runs that did not before it was
+//! compiled, a device driver's own threads among them (one at work when the process runs its exit
+//! handlers crashes it). The only test of its binary: it counts the threads of the process.
 #![cfg(target_os = "linux")]
 use mr_testing::{structure, unopened};
 use std::{collections::BTreeSet, fs, time::Duration, time::Instant};
@@ -33,7 +33,9 @@ fn no_thread_is_left_once_a_program_is_dropped() {
             Err(e) => panic!("{name}: {e:?}"),
         };
         let given = (0..2).map(|_| p.frame().unwrap()).collect::<Vec<_>>();
-        drop(p);
+        // Its feeder outlives it: a source with no program to give to keeps nothing of it.
+        let mr_parts::Fed { program, feeder, .. } = p;
+        drop(program);
         drop(given);
         // A thread that was joined may still be listed for a moment.
         let until = Instant::now() + Duration::from_secs(5);
@@ -43,5 +45,6 @@ fn no_thread_is_left_once_a_program_is_dropped() {
             left = threads().difference(&before).cloned().collect();
         }
         assert!(left.is_empty(), "{name}: threads left: {left:?}");
+        drop(feeder);
     }
 }

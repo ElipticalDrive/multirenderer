@@ -13,7 +13,7 @@
 //! gives arrives ([`Sourced::arrive`]), both whenever whoever holds the connection carries them
 //! ([`crate::Program::carry`]), a run asked for or not; nothing runs here for it.
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use crate::scheduler::{Scheduler, Step, Task, Work};
 use crate::wire::{In, Out, Wire};
@@ -109,7 +109,8 @@ pub struct Sourced {
     /// Its source is at the far end: no step of it here asks anything.
     far: bool,
     task: Task,
-    scheduler: Arc<Scheduler>,
+    /// Its program's, gone with it: whoever still holds this rouses nothing, and no thread stays.
+    scheduler: Weak<Scheduler>,
     source: Mutex<Box<dyn Source>>,
     line: Mutex<Line>,
 }
@@ -137,21 +138,21 @@ fn lock<T: ?Sized>(of: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Sourced {
     /// `source` at input node `input`, on `scheduler`; `less`: its readers want less than
     /// everything, and nothing is said yet.
-    pub(crate) fn new(input: &str, source: Box<dyn Source>, less: bool, scheduler: Arc<Scheduler>) -> Arc<Sourced> {
+    pub(crate) fn new(input: &str, source: Box<dyn Source>, less: bool, scheduler: &Arc<Scheduler>) -> Arc<Sourced> {
         Sourced::of(input, None, source, less, scheduler)
     }
 
     /// [`Sourced::new`], its values made of `element`.
-    pub(crate) fn of(input: &str, element: Option<crate::InputElement>, source: Box<dyn Source>, less: bool, scheduler: Arc<Scheduler>) -> Arc<Sourced> {
+    pub(crate) fn of(input: &str, element: Option<crate::InputElement>, source: Box<dyn Source>, less: bool, scheduler: &Arc<Scheduler>) -> Arc<Sourced> {
         let wanted = Request { wants: less.then(|| Arc::from([])), ..Request::default() };
         let line = Mutex::new(Line { wanted, ..Line::default() });
         let task = Task::on(scheduler.group(None));
-        Arc::new(Sourced { input: input.into(), element, far: false, task, scheduler, source: Mutex::new(source), line })
+        Arc::new(Sourced { input: input.into(), element, far: false, task, scheduler: Arc::downgrade(scheduler), source: Mutex::new(source), line })
     }
 
     /// The near end of the line of input node `input` whose source is in another process, on
     /// `scheduler`; `less` as of [`Sourced::new`].
-    pub(crate) fn far(input: &str, less: bool, scheduler: Arc<Scheduler>) -> Arc<Sourced> {
+    pub(crate) fn far(input: &str, less: bool, scheduler: &Arc<Scheduler>) -> Arc<Sourced> {
         let near = Sourced::new(input, Box::new(Far), less, scheduler);
         Arc::new(Sourced { far: true, ..Arc::into_inner(near).expect("just made") })
     }
@@ -189,10 +190,17 @@ impl Sourced {
         &self.input
     }
 
+    /// It is ready to be asked; with its program gone, nobody asks.
+    fn ready(self: &Arc<Self>) {
+        if let Some(scheduler) = self.scheduler.upgrade() {
+            scheduler.rouse(self.clone());
+        }
+    }
+
     /// Something changed for the source (what it gives the values of went on): it is asked again.
     pub fn rouse(self: &Arc<Self>) {
         lock(&self.line).roused = true;
-        self.scheduler.rouse(self.clone());
+        self.ready();
     }
 
     /// The request becomes another by `change`, which says whether it did: the source is asked.
@@ -201,7 +209,7 @@ impl Sourced {
         if change(&mut line.wanted) {
             line.wanted.number = line.wanted.number.wrapping_add(1);
             drop(line);
-            self.scheduler.rouse(self.clone());
+            self.ready();
         }
     }
 
@@ -212,18 +220,16 @@ impl Sourced {
         let anew = line.wanted.anew || request.anew;
         (line.wanted, line.roused) = (Request { anew, ..request }, true);
         drop(line);
-        self.scheduler.rouse(self.clone());
+        self.ready();
     }
 
     /// Waits until it was asked since it was last roused and since its request became another, no
     /// step of it under way: what it gave for them is there for the program's next run.
     /// Deterministic, nothing: it is asked as that run begins.
     pub fn wait(self: &Arc<Self>) {
-        if self.far || self.scheduler.deterministic() {
-            return;
-        }
+        let Some(scheduler) = self.scheduler.upgrade().filter(|s| !self.far && !s.deterministic()) else { return };
         let asked = || {
-            let idle = self.scheduler.settled(std::iter::once(&self.task));
+            let idle = scheduler.settled(std::iter::once(&self.task));
             let line = lock(&self.line);
             idle && !line.roused && line.heard == Some(line.wanted.number)
         };
@@ -291,11 +297,9 @@ impl Sourced {
             let line = lock(&self.line);
             return line.heard == Some(line.wanted.number) && !(taken && !line.given.is_empty());
         }
-        if self.scheduler.deterministic() {
-            return true;
-        }
+        let Some(scheduler) = self.scheduler.upgrade().filter(|s| !s.deterministic()) else { return true };
         self.poll();
-        let idle = self.scheduler.settled(std::iter::once(&self.task));
+        let idle = scheduler.settled(std::iter::once(&self.task));
         let line = lock(&self.line);
         idle && !line.roused && !line.unsettled && line.heard == Some(line.wanted.number) && !(taken && !line.given.is_empty())
     }
@@ -358,7 +362,7 @@ impl Sources {
     /// `source` gives input node `input` its values from now on, in place of any it had here;
     /// until a request of it crosses, all is wanted.
     pub fn source(&mut self, input: &str, source: Box<dyn Source>) -> Arc<Sourced> {
-        let sourced = Sourced::new(input, source, false, self.scheduler.clone());
+        let sourced = Sourced::new(input, source, false, &self.scheduler);
         self.sources.retain(|s| s.input() != input);
         self.sources.push(sourced.clone());
         sourced.rouse();

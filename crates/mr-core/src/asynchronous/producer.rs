@@ -724,7 +724,7 @@ impl Producer {
                 r.program.become_anew(program, &map, &brought, switch);
                 // Compiled for something else alone (an edge observed), it makes what it made.
                 r.anew |= other || since(r) != was;
-                r.program.heard_by(crate::asking::Hearer::Section(self.shared.clone()));
+                r.program.heard_by(crate::asking::Hearer::Section(Arc::downgrade(&self.shared) as _));
                 r.program.restarted()
             });
             restarted = named.unwrap_or_default();
@@ -875,7 +875,7 @@ pub(super) fn start(part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::
         if runs != Runs::Always {
             arrivals.iter().for_each(|a| a.shared.read_by(shared));
         }
-        program.heard_by(crate::asking::Hearer::Section(shared.clone()));
+        program.heard_by(crate::asking::Hearer::Section(Arc::downgrade(shared) as _));
         *shared.program() = Some(PartProgram { program, sources, runs, anew: true, finished: None, links });
         let mut line = shared.lock();
         line.has_program = true;

@@ -147,6 +147,7 @@ impl Program {
         }
         self.before_fed();
         self.take_answers();
+        self.caller.answered = false;
         // One it cannot run without: found before the run where it is known, else by it.
         let mut found = self.far_runs().find_map(crate::far::Running::lost);
         loop {
@@ -330,8 +331,8 @@ impl Program {
             if !said.is_empty() {
                 let (join, own) = (self.plan.ports[says[0].1].together, self.hears.contains(&end));
                 match self.scheduler.asked.said(&end, said, join, own) {
-                    Some((wants, Some(crate::asking::Hearer::Source(source)))) => source.wants(wants),
-                    Some((_, Some(crate::asking::Hearer::Section(section)))) => self.scheduler.rouse(section),
+                    Some((wants, Some(crate::asking::Hearer::Source(source)))) => _ = source.upgrade().map(|s| s.wants(wants)),
+                    Some((_, Some(crate::asking::Hearer::Section(section)))) => _ = section.upgrade().map(|s| self.scheduler.rouse(s)),
                     _ => {}
                 }
             }
@@ -523,15 +524,29 @@ impl Program {
     /// nothing one gave waits for a run to take it.
     pub fn settled(&self) -> bool {
         self.producers_turn();
-        asynchronous::settled(&self.producers) && self.sources_settled(true)
+        !self.caller.answered && asynchronous::settled(&self.producers) && self.sources_settled(true)
     }
 
     /// Waits until it is settled ([`Program::settled`]), its producers started where no run did
     /// yet: a run taken then shows all that was given it, the first too, whatever the pace of its
-    /// sections. What takes a picture to compare takes it so.
+    /// sections. What its sources give meanwhile is set at their input nodes as it arrives, for the
+    /// sections as for that run. What takes a picture to compare takes it so.
     pub fn settle(&mut self) {
+        // All the sources give as they are asked now is there before a section first runs: one that
+        // ran on less has no room for a value more until a run takes that one. Deterministic, a
+        // source is asked as a run begins.
+        if !self.options.deterministic {
+            self.take_answers();
+            self.caller.sources.iter().for_each(|s| s.0.wait());
+        }
         self.start_producers();
-        while !(asynchronous::settled(&self.producers) && self.sources_settled(false)) {
+        loop {
+            if !self.options.deterministic {
+                self.take_answers();
+            }
+            if self.failed.is_some() || asynchronous::settled(&self.producers) && self.sources_settled(true) {
+                return;
+            }
             self.producers_turn();
             std::thread::yield_now();
         }

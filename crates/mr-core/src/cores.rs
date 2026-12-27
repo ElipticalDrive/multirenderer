@@ -19,7 +19,7 @@ use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use crate::scheduler::{Group, waiting};
@@ -39,7 +39,7 @@ const SLICE: Duration = Duration::from_millis(25);
 const OTHERS: u32 = 4;
 
 /// A pool of tokens: the files of a directory, one per token; and the group of as many cores
-/// whose threads do the work.
+/// whose threads do the work, there while anything runs on them.
 #[derive(Debug)]
 pub struct Pool {
     dir: Option<PathBuf>,
@@ -51,7 +51,10 @@ pub struct Pool {
     waiters: AtomicUsize,
     /// Whether the thread looking last saw no other process waiting.
     alone: AtomicBool,
-    group: Arc<Group>,
+    /// What the threads of its group are called.
+    name: String,
+    /// The group of its cores, held by those using it.
+    group: Mutex<Weak<Group>>,
 }
 
 /// A token taken from a [`Pool`], given back when dropped.
@@ -99,12 +102,18 @@ impl Pool {
     fn of(dir: Option<PathBuf>, size: usize, name: &str) -> Pool {
         let (next, waiters) = (AtomicUsize::new(0), AtomicUsize::new(0));
         let (queue, alone) = (Mutex::new(()), AtomicBool::new(false));
-        Pool { dir, size, next, queue, waiters, alone, group: Group::new(name, size) }
+        Pool { dir, size, next, queue, waiters, alone, name: name.into(), group: Mutex::default() }
     }
 
-    /// The group of its cores.
-    pub(crate) fn group(&self) -> &Arc<Group> {
-        &self.group
+    /// The group of its cores: the one its other users hold, else a new one. The pool, which may
+    /// be the process's, holds none, so the threads end with their last user.
+    pub(crate) fn group(&self) -> Arc<Group> {
+        let mut group = self.group.lock().unwrap_or_else(|e| e.into_inner());
+        group.upgrade().unwrap_or_else(|| {
+            let new = Group::new(&self.name, self.size);
+            *group = Arc::downgrade(&new);
+            new
+        })
     }
 
     /// The number of tokens.

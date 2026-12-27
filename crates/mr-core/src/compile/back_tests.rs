@@ -895,3 +895,86 @@ fn a_request_crosses_to_a_source_in_another_process_with_no_run_asked() {
     assert_eq!(ask(&mut p, 2), [vec![6, 2], vec![6]], "given once: what is said of it is of that run");
     assert!(p.settled());
 }
+
+/// A source of one value, given whenever it is asked.
+struct Gives(u32);
+
+impl crate::asking::Source for Gives {
+    fn asked(&mut self, _: &crate::asking::Request, to: &mut crate::asking::Answers) {
+        to.give(vec![self.0], vec![]);
+    }
+}
+
+/// A program of one reader of the input node `given`, in a section of its own where `apart`, its
+/// output given twice; and the source of the input node, [`Gives`] 5.
+fn given_by_a_source(deterministic: bool, apart: bool) -> (Program, Arc<crate::asking::Sourced>) {
+    let s = Structure::default();
+    let one = s.node("passive").named("one");
+    one.read("in", s.input(&list("").category_name()).named("given"));
+    let both = s.node("joins").named("both");
+    for to in ["a", "b"] {
+        let edge = both.read(to, one.out("out"));
+        if apart {
+            edge.asynchronous();
+        }
+    }
+    s.output(both.out("out")).named("out");
+    let built = s.built().unwrap_or_else(|e| panic!("{e}"));
+    let mut p = Program::compile_with(&built, &library(&Heard::default()), unmerged(deterministic)).unwrap_or_else(|e| panic!("{e:?}"));
+    let source = p.source("given", Box::new(Gives(5))).unwrap();
+    (p, source)
+}
+
+/// A program that settled shows in its first run what its sources gave, made by a section between:
+/// that run is still to come, so it says it is not settled until then.
+#[test]
+fn the_first_run_of_a_settled_program_holds_what_its_sources_gave() {
+    for apart in [false, true] {
+        let (mut p, _source) = given_by_a_source(false, apart);
+        p.settle();
+        assert!(!p.settled(), "apart {apart}: what was given waits for a run");
+        assert_eq!(ask(&mut p, 1), [[5, 5]], "apart {apart}");
+        p.settle();
+        assert!(p.settled(), "apart {apart}: nothing given since");
+    }
+}
+
+/// Values enter an input node in the order they are given in, whoever gives them: one set by hand
+/// after its source gave one stands, until the source gives the next.
+#[test]
+fn a_value_set_by_hand_stands_after_what_the_source_gave_before() {
+    for deterministic in [false, true] {
+        let (mut p, source) = given_by_a_source(deterministic, false);
+        let element = p.input_element("given").unwrap().clone();
+        source.wait();
+        p.set_input("given", &element, vec![9]).unwrap();
+        assert_eq!(ask(&mut p, 2), [[9, 9], [9, 9]], "deterministic {deterministic}");
+        source.rouse();
+        source.wait();
+        assert_eq!(ask(&mut p, 1), [[5, 5]], "deterministic {deterministic}: the source's next");
+    }
+}
+
+/// A dropped program's scheduler, and with it every thread of it, is gone, whatever hears what is
+/// asked in it: a section, or a source whose maker still holds it and rouses it on.
+#[test]
+fn nothing_that_hears_what_is_asked_keeps_a_dropped_program_s_threads() {
+    let gone = |p: Program, what: &str| {
+        let scheduler = Arc::downgrade(&p.scheduler);
+        drop(p);
+        // A step under way ends first.
+        let began = std::time::Instant::now();
+        while scheduler.upgrade().is_some() {
+            assert!(began.elapsed().as_secs() < 20, "{what} keeps the scheduler");
+            std::thread::yield_now();
+        }
+    };
+    let (mut p, _ends) = both_ways(false, Is::Read);
+    ask(&mut p, 3);
+    gone(p, "a section");
+    let (mut p, _planting, source) = sourced(false);
+    ask(&mut p, 2);
+    gone(p, "a source");
+    source.rouse();
+    source.wait();
+}

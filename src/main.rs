@@ -516,10 +516,12 @@ fn how(h: &EdgeHow) -> String {
     }
 }
 
-/// The frame `shot` of `renderer`, taken again, no time moving, until it is settled: nothing its
-/// worlds `fed` are asked for is on its way, what they gave was taken, and no section has
-/// anything new to make ([`mr_core::Status::settled`]). A frame that failed is itself.
+/// The frame `shot` of `renderer`, taken again, no time moving, until one is taken of a renderer
+/// settled before it and after: nothing its worlds `fed` are asked for is on its way, what they gave
+/// was taken, and no section has anything new to make ([`mr_core::Status::settled`]). Settled only
+/// after it, a section may have made the world just too late for the frame. One that failed is itself.
 fn settled(renderer: &dyn Isolated, mut fed: Option<&mut Feeder>, mut shot: mr_core::renderer::Shot) -> Result<mr_core::renderer::Shot, mr_core::Failure> {
+    let mut before = false;
     while shot.outputs.is_ok() {
         let given = match &mut fed {
             Some(fed) => {
@@ -528,9 +530,11 @@ fn settled(renderer: &dyn Isolated, mut fed: Option<&mut Feeder>, mut shot: mr_c
             }
             None => true,
         };
-        if given && renderer.status().wait()?.settled {
+        let now = given && renderer.status().wait()?.settled;
+        if before && now {
             break;
         }
+        before = now;
         std::thread::yield_now();
         shot = renderer.shoot_with(vec![], vec![], true).wait()?;
     }
@@ -1224,6 +1228,28 @@ mod tests {
         for named in ["information: ", "`disc`", "`query` is of `store`", "`volume` of `other`", "part at `world.geometry`"] {
             assert!(line.contains(named), "{named}: {line}");
         }
+    }
+
+    /// The picture the command `run` keeps holds the world where a section made that too late for
+    /// the frame asked for first, and was done before anybody looked whether all was settled.
+    #[test]
+    fn the_settled_picture_is_one_taken_after_the_world_was_made() {
+        let mut spine = mr_testing::structure("spine");
+        spine.edges.iter_mut().filter(|e| e.from.node == "store").for_each(|e| e.timing = mr_core::structure::Timing::Asynchronous { knobs: vec![] });
+        let mut fed = Feeder::of_world(&mr_parts::inputs_of(&spine), mr_testing::tests_world()).unwrap();
+        let given = mr_parts::sized(&spine, [64, 40]).unwrap();
+        let options = mr_core::Options { merge: mr_core::Merge::Off, builds: mr_core::Builds::Wait, ..Default::default() };
+        let r = mr_core::Renderer::start("spine", move || Program::compile_with(&spine, &mr_parts::library(), options));
+        fed.carry(true, |answers| r.carry(answers).wait().ok()).unwrap();
+        let first = r.shoot_with(vec![], given, true).wait().unwrap();
+        // The section done, its value waits: that is settled, and the frame taken before is old.
+        while !r.status().wait().unwrap().settled {
+            std::thread::yield_now();
+        }
+        let image = |shot: mr_core::renderer::Shot| shot.outputs.unwrap().into_iter().find(|o| o.name == "image").expect("an image").words;
+        let kept = image(settled(&r, Some(&mut fed), first).unwrap());
+        assert!(kept.chunks(3).any(|c| c != &kept[..3]), "one colour: no world");
+        assert!(kept == image(r.shoot_with(vec![], vec![], true).wait().unwrap()), "a later frame shows more");
     }
 
     /// A program making its picture at half the view's size is compiled with the step closing the

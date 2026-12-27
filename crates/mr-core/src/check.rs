@@ -1190,7 +1190,7 @@ pub fn each_at_once_in<T: Sync, R: Send>(
     let at_most = std::env::var("MR_CHECK_AT_ONCE").ok().and_then(|n| n.parse().ok()).filter(|&n: &usize| n > 0).unwrap_or(usize::MAX);
     // The devices stay open from item to item, whichever threads do them.
     let _keep = crate::Keep::new();
-    let share = crate::scheduler::Share::of(pool.group());
+    let share = crate::scheduler::Share::of(&pool.group());
     let work = |item: &T| {
         let _keep = crate::Keep::new();
         pool.run(|| f(item))

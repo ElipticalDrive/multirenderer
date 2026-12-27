@@ -10,21 +10,22 @@
 //! its own it does not, so a section asking itself does not drive itself. An end whose state
 //! started over hears the request standing again.
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use super::Sourced;
 use crate::ChangesJoin;
 use crate::scheduler::Work;
 
-/// What hears the requests of an end.
+/// What hears the requests of an end. It is not held here: a section or a source holds the
+/// scheduler these stand in, and is gone once its program is.
 #[derive(Clone)]
 pub(crate) enum Hearer {
     /// The caller's section: its next run.
     Callers,
     /// Another section, by what runs it.
-    Section(Arc<dyn Work>),
+    Section(Weak<dyn Work>),
     /// A source outside the structure.
-    Source(Arc<Sourced>),
+    Source(Weak<Sourced>),
 }
 
 /// The request standing at one end.
