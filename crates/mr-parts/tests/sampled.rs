@@ -22,9 +22,11 @@
 //! all at once ([`plainly`]: values skipped, words written, rounds joined and code folded, parts
 //! merged), and a node split over a work group of two ([`split`], the first that can be). As
 //! far as its components are exact: the nodes a structure draws on a device brought to the host
-//! ([`home`]), equal where each of them is ([`exact`]), else measured, a difference of a kind
-//! not counted in steps a finding (how roundings add up along a structure no component states). A
-//! fault planted for each change is caught.
+//! ([`home`]), an output equal where no node brought that is not [`exact`] stands before it, else
+//! measured, a difference of a kind not counted in steps a finding (how roundings add up along a
+//! structure no component states). One of a type stating no measure says nothing there of how far it
+//! is off, so that change does not judge it; how many it did not is counted and said. A fault
+//! planted for each change is caught.
 //!
 //! Findings fail the test, each with its structure held as a program (its seed, the sizes it ran at
 //! and the program building it, [`Held`]) to paste into [`REPLAY`] or [`LEFT_OUT`];
@@ -36,6 +38,7 @@
 //! the default set, each with its finding said, and an entry whose seed draws another structure now
 //! is a finding.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use mr_testing::{built, end, link, node_of};
@@ -310,6 +313,66 @@ const REPLAY: &[Held] = &[
             s.output(n1.out("hits")).named("n1_hits");
         },
     },
+    Held {
+        found: "a cube of what is seen at the end of the numbers a cell has overflowed; then the priorities of cubes, of a type stating no measure, taken for a fault where a camera's rounding made them",
+        seed: 201,
+        sizes: "i0 18x6, i1 18x6, i4 20x10; i0 32x12, i1 32x12, i4 32x12; i0 32x7, i1 32x7, i4 32x7",
+        program: |s| {
+            let k_gpu = s.unit(&["gpu"]).named("k_gpu");
+            let i0 = s.input("camera data").named("i0");
+            let i1 = s.input("camera data").named("i1");
+            let i2 = s.input("world").named("i2");
+            let i3 = s.input("world state").named("i3");
+            let i4 = s.input("camera data").named("i4");
+            let n0 = s.node("sight_reference").named("n0");
+            let n1 = s.node("orthographic_camera").named("n1").within(k_gpu).api("wgsl");
+            let n2 = s.node("cell_map").named("n2");
+            let n3 = s.node("sight_reference").named("n3");
+            n0.read("camera", n1.out("camera"));
+            n0.read("view", i0);
+            n0.read("volume", n2.out("volume")).late();
+            n0.read("told", n2.out("state"));
+            n1.read("view", i1);
+            n2.read("changes", i2);
+            n2.read("asked", i3).asynchronous();
+            n3.read("told", n0.out("seen")).asynchronous();
+            n3.read("camera", n1.out("camera")).late();
+            n3.read("view", i4);
+            n3.read("volume", n2.out("volume")).asynchronous();
+            s.output(n3.out("seen")).named("n3_seen");
+            s.output(n2.out("held")).named("n2_held");
+        },
+    },
+    Held {
+        found: "the same as seed 201, the camera read in the same frame",
+        seed: 323,
+        sizes: "i0 13x8, i1 13x8, i3 13x8, i4 13x8; i0 15x15, i1 13x4, i3 13x4, i4 13x4; i0 4x13, i1 27x25, i3 4x13, i4 4x13",
+        program: |s| {
+            let k_gpu = s.unit(&["gpu"]).named("k_gpu");
+            let i0 = s.input("camera data").named("i0");
+            let i1 = s.input("camera data").named("i1");
+            let i2 = s.input("world").named("i2");
+            let i3 = s.input("camera data").named("i3");
+            let i4 = s.input("camera data").named("i4");
+            let n0 = s.node("sight_reference").named("n0");
+            let n1 = s.node("orthographic_camera").named("n1").within(k_gpu).api("wgsl");
+            let n2 = s.node("dense_grid").named("n2");
+            let n3 = s.node("sight_rays").named("n3");
+            let n4 = s.node("orthographic_reference").named("n4");
+            n0.read("camera", n1.out("camera"));
+            n0.read("view", i0);
+            n0.read("volume", n2.out("volume"));
+            n0.read("told", n3.out("seen"));
+            n1.read("view", i1);
+            n2.read("changes", i2);
+            n3.read("camera", n4.out("camera"));
+            n3.read("view", i3);
+            n3.read("volume", n2.out("volume"));
+            n4.read("view", i4);
+            s.output(n0.out("seen")).named("n0_seen");
+            s.output(n2.out("state")).named("n2_state");
+        },
+    },
 ];
 
 /// The seed of the structure [`REPLAY`] holds that runs on the host alone: the planted finding's.
@@ -441,6 +504,8 @@ struct Tally {
     asked: BTreeMap<&'static str, usize>,
     /// Structures held to themselves under each [`Change`].
     changed: BTreeMap<Change, usize>,
+    /// Outputs of a frame that differed under one and were not judged ([`beyond`]).
+    unjudged: usize,
     /// Edges sampled, by timing.
     timings: BTreeMap<&'static str, usize>,
     findings: Vec<String>,
@@ -501,25 +566,35 @@ fn exact(name: &str, c: &Component) -> bool {
 }
 
 /// `g` with each node on a unit of a device beside the host, whose functions `lib` has code of the
-/// host's for, on the default unit (`None`: there is none), and whether every node on such a unit
-/// is [`exact`]: the others run as they did, on equal values then.
-fn home(g: &BuiltStructure, lib: &Library) -> Option<(BuiltStructure, bool)> {
+/// host's for, on the default unit (`None`: there is none), and the outputs of `g` made, by whatever
+/// edges, of what one of those not [`exact`] gives: the others are made of equal values.
+fn home(g: &BuiltStructure, lib: &Library) -> Option<(BuiltStructure, Vec<String>)> {
     const HOST: &str = "cpu";
     let native: Vec<&str> = lib.native_apis();
-    let (mut home, mut moved, mut alike) = (g.clone(), false, true);
+    let (mut home, mut moved, mut rounded) = (g.clone(), false, vec![]);
     for n in &mut home.nodes {
         let Some(unit) = n.unit.as_ref().and_then(|u| g.topology.unit(u)) else { continue };
         if unit.devices.iter().all(|d| d == HOST) {
             continue;
         }
         let c = lib.component(&n.component).expect("listed");
-        alike &= exact(&n.component, &c);
         if native.iter().any(|api| c.functions.iter().all(|f| f.apis.contains(api))) {
             (n.unit, n.api, n.on) = (None, None, vec![]);
             moved = true;
+            if !exact(&n.component, &c) {
+                rounded.push(n.id.clone());
+            }
         }
     }
-    moved.then_some((home, alike))
+    let mut at = 0;
+    while at < rounded.len() {
+        let read = g.edges.iter().filter(|e| e.from.node == rounded[at]).map(|e| e.to.node.clone());
+        let more: Vec<String> = read.filter(|n| !rounded.contains(n)).collect();
+        rounded.extend(more);
+        at += 1;
+    }
+    let behind = g.outputs.iter().filter(|o| rounded.contains(&o.1.node)).map(|o| o.0.clone()).collect();
+    moved.then_some((home, behind))
 }
 
 /// `g` with its node `k` on a work group of two units of the host's: the input `port` it reads
@@ -584,10 +659,11 @@ fn differing(got: &[Frame], want: &[Frame]) -> Option<String> {
     })
 }
 
-/// How an output of the frames `got` differs from `want`, said, where it may not: at all where
-/// `exact`, else by a kind not counted in steps; `None`: none does. One differing as it may is
-/// printed. Frames are passed over as by [`differing`].
-fn beyond(got: &[Frame], want: &[Frame], exact: bool) -> Option<String> {
+/// How an output of the frames `got` differs from `want`, said, where it may not: at all but for
+/// those `behind` a rounding, by a kind not counted in steps for these; `None`: none does. One
+/// differing as it may is printed; one behind a rounding whose type states no measure too, not
+/// judged and counted in `unjudged`. Frames are passed over as by [`differing`].
+fn beyond(got: &[Frame], want: &[Frame], behind: &[String], unjudged: &Cell<usize>) -> Option<String> {
     got.iter().zip(want).enumerate().filter(|(_, (a, b))| a.1 == b.1).find_map(|(f, (got, want))| {
         want.0.iter().find_map(|(name, words, stored)| {
             let mut c = Compared::new(name, stored);
@@ -596,7 +672,13 @@ fn beyond(got: &[Frame], want: &[Frame], exact: bool) -> Option<String> {
                 return None;
             }
             let said = format!("frame {f}: {c}");
-            if exact || c.kinds.iter().any(|k| k.largest.is_none()) {
+            let rounded = behind.contains(name);
+            if rounded && !c.measured() {
+                unjudged.set(unjudged.get() + 1);
+                println!("on the host, not judged, behind a rounding and of no measure: {said}");
+                return None;
+            }
+            if !rounded || c.kinds.iter().any(|k| k.largest.is_none()) {
                 return Some(said);
             }
             println!("on the host, {said}");
@@ -606,8 +688,9 @@ fn beyond(got: &[Frame], want: &[Frame], exact: bool) -> Option<String> {
 }
 
 /// Holds structure `g`, which gives `plain` run with [`compared`] options unfused, to it under each
-/// [`Change`]: those it took, each with how it differs if it does.
-fn changed(lib: &Library, g: &BuiltStructure, seed: u64, sizes: &[Size], plain: &[Frame]) -> Vec<(Change, Option<String>)> {
+/// [`Change`]: those it took, each with how it differs if it does; what none judges is counted in
+/// `unjudged` ([`beyond`]).
+fn changed(lib: &Library, g: &BuiltStructure, seed: u64, sizes: &[Size], plain: &[Frame], unjudged: &Cell<usize>) -> Vec<(Change, Option<String>)> {
     let options = compared(false);
     let refused = |e: Vec<mr_core::Invalid>| format!("refused: {}", mr_core::compile::said(&e));
     let run = |p: Result<Program, String>, differ: &dyn Fn(&[Frame]) -> Option<String>| -> Option<String> {
@@ -622,13 +705,13 @@ fn changed(lib: &Library, g: &BuiltStructure, seed: u64, sizes: &[Size], plain: 
     };
     let alike = |got: &[Frame]| differing(got, plain);
     let mut all = vec![(Change::Plainly, run(Program::compile_with(&mr_testing::without(g, lib, mr_core::compile::SKIP_UNCHANGED.name), lib, plainly(options)).map_err(refused), &alike))];
-    if let Some((at_home, exact)) = home(g, lib) {
+    if let Some((at_home, behind)) = home(g, lib) {
         match Program::compile_with(&at_home, lib, options) {
             // A node it reads may have code of a device alone, which nothing on the host calls.
             Err(e) if e.iter().all(|i| LASTING.contains(&i.why)) => {
                 println!("not on the host: {}", mr_core::compile::said(&e));
             }
-            p => all.push((Change::Home, run(p.map_err(refused), &|got| beyond(got, plain, exact)))),
+            p => all.push((Change::Home, run(p.map_err(refused), &|got| beyond(got, plain, &behind, unjudged)))),
         }
     }
     if let Some(p) = first_split(g, lib, seed) {
@@ -725,7 +808,10 @@ fn one_structure(t: &mut Tally, seed: u64, drawn: BuiltStructure, sizes: Vec<Siz
     for f in ASKED {
         *t.asked.entry(f).or_default() += usize::from(g.inputs.iter().any(|i| i.fields.iter().any(|(name, _)| name == f)));
     }
-    for (change, how) in changed(&lib, &g, seed, &sizes, &plain) {
+    let unjudged = Cell::new(0);
+    let held = changed(&lib, &g, seed, &sizes, &plain, &unjudged);
+    t.unjudged += unjudged.get();
+    for (change, how) in held {
         *t.changed.entry(change).or_default() += 1;
         if let Some(how) = how {
             finding(t, format!("{change:?}: {how}"));
@@ -1059,13 +1145,12 @@ fn marks() -> Component {
 #[test]
 fn a_fault_planted_for_each_change_is_caught() {
     let lib = giving(&[("every", reader::<{ mr_core::PartBits::MAX }>), ("counts", counts), ("skewed", skewed), ("marks", marks)]);
-    let two = |node: &str| built(|s| {
-        let i = s.input(&parted().0).named("i");
-        for (n, c) in [("a", node), ("b", "every")] {
-            let r = s.node(c).named(n);
-            r.read("in", i);
-            s.output(r.out("out")).named(n);
-        }
+    // One output, so made in the frame, which runs every time: a section of its own has no run
+    // while what it reads stands.
+    let one = |node: &str| built(|s| {
+        let r = s.node(node).named("a");
+        r.read("in", s.input(&parted().0).named("i"));
+        s.output(r.out("out")).named("a");
     });
     let after = |component: &str, [takes, gives]: [&str; 2]| {
         let mut g = mr_testing::structure("spine");
@@ -1083,19 +1168,27 @@ fn a_fault_planted_for_each_change_is_caught() {
         let mut p = mr_testing::made(g, &lib, compared(false))?;
         let mut feeds = Feeds::new(&lib, &p, 1).unwrap();
         let plain = run(&mut p, &mut feeds, &sizes).unwrap();
-        let all = changed(&lib, g, 1, &sizes, &plain);
+        let all = changed(&lib, g, 1, &sizes, &plain, &Cell::new(0));
         Some(all.iter().filter_map(|(c, how)| how.as_ref().map(|how| println!("{c:?}: {how}")).map(|()| *c)).collect())
     };
-    assert_eq!(caught(&two("every")), Some(vec![]));
-    assert_eq!(caught(&two("counts")), Some(vec![Change::Plainly]));
+    assert_eq!(caught(&one("every")), Some(vec![]));
+    assert_eq!(caught(&one("counts")), Some(vec![Change::Plainly]));
     assert_eq!(caught(&after("marks", ["in", "out"])), Some(vec![Change::Split]));
     let c = skewed();
     let mut away = after("skewed", [c.inputs[0].name, c.outputs[0].name]);
     mr_testing::node_mut(&mut away, "mark").unit = None;
     mr_testing::on_gpu(&mut away, |n| n.id == "mark");
-    match caught(&away) {
-        Some(found) => assert_eq!(found, [Change::Home]),
-        None => eprintln!("SKIPPED: a device not opened here"),
+    // A rounding behind it, brought to the host with it, excuses nothing of what stands before.
+    let mut rounds = away.clone();
+    rounds.nodes.push(NodeSpec { id: "rounds".into(), component: "edge_outline".into(), ..mr_testing::node_mut(&mut away, "mark").clone() });
+    let view = mr_testing::input_of(&away, "camera data").to_string();
+    rounds.edges.extend([link(&format!("mark.{}", c.outputs[0].name), "rounds.colour"), link(&format!("{view}.value"), "rounds.view")]);
+    rounds.outputs.push(("rounds".into(), end("rounds.colour")));
+    for g in [away, rounds] {
+        match caught(&g) {
+            Some(found) => assert_eq!(found, [Change::Home]),
+            None => eprintln!("SKIPPED: a device not opened here"),
+        }
     }
 }
 
@@ -1170,7 +1263,7 @@ fn sampled_valid_structures_run_and_fused_is_measured() {
         t.fusing,
         t.builds,
     );
-    println!("held to themselves: {:?}; asking for {:?}", t.changed, t.asked);
+    println!("held to themselves: {:?}, {} outputs behind a rounding and of no measure not judged; asking for {:?}", t.changed, t.unjudged, t.asked);
     assert!(t.findings.is_empty(), "{} findings:\n{}", t.findings.len(), t.findings.join("\n"));
     let mut each = [Change::Plainly, Change::Home, Change::Split].iter();
     assert!(!full || each.all(|c| t.changed.get(c) >= Some(&FUSING)), "{:?}", t.changed);
@@ -1302,7 +1395,7 @@ fn every_held_structure_gives_no_finding() {
         println!("held structure of seed {}, found: {}", h.seed, h.found);
         one_structure(&mut t, h.seed, g, sizes);
     }
-    println!("{} held, valid {}, ran {}, refused in a region {}", REPLAY.len(), t.valid, t.ran, t.refused_in_region);
+    println!("{} held, valid {}, ran {}, refused in a region {}, {} outputs not judged", REPLAY.len(), t.valid, t.ran, t.refused_in_region, t.unjudged);
     assert!(t.findings.is_empty(), "{} findings:\n{}", t.findings.len(), t.findings.join("\n"));
 }
 

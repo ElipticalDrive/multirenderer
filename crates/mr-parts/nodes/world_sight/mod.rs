@@ -97,8 +97,9 @@ impl Seen {
         let mut cubes: Vec<_> = self.cubes.into_iter().collect();
         cubes.sort_by(|(a, s), (b, t)| s.total_cmp(t).then_with(|| [a[2], a[1], a[0]].cmp(&[b[2], b[1], b[0]])));
         let entry = |(cube, t): ([i32; 3], f32)| {
-            let lo = cube.map(|c| c * self.side);
-            Entry { lo, hi: lo.map(|c| c + self.side), info: 0, priority: 1.0 / (1.0 + t), mark: Mark::Seen, as_of }
+            // A cube at the end of the numbers a cell has ends there.
+            let lo = cube.map(|c| c.saturating_mul(self.side));
+            Entry { lo, hi: cube.map(|c| c.saturating_add(1).saturating_mul(self.side)), info: 0, priority: 1.0 / (1.0 + t), mark: Mark::Seen, as_of }
         };
         State { serial, as_of, entries: cubes.into_iter().map(entry).collect(), ..State::default() }
     }
