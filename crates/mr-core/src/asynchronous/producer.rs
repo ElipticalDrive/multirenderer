@@ -348,9 +348,11 @@ impl Producer {
         self.shared.arrived().into_iter().chain(inside).collect()
     }
 
-    /// The far machine lost that it failed by, where that names a fallback.
+    /// The far machine lost that it failed by, or that one of its far runs is known to have lost,
+    /// where that names a fallback.
     pub(crate) fn lost(&self) -> Option<Lost> {
-        self.shared.lock().lost().cloned()
+        let failed = self.shared.lock().lost().cloned();
+        failed.or_else(|| self.far_runs().find_map(crate::far::Run::lost))
     }
 
     /// Given what the caller set at one of its input nodes, as a producer begun since: whole, then

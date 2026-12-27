@@ -46,7 +46,7 @@ use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::Arc,
+    sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}},
 };
 
 use mr_core::structure::Structure;
@@ -350,8 +350,63 @@ impl DynNode for Summed {
     }
 }
 
+/// [`Summed`], the far side it runs on ended as it is to give its third sums.
+struct SummedEnding(Summed, u32);
+
+impl DynNode for SummedEnding {
+    fn call(&mut self, f: usize, io: &mut Io) {
+        self.1 += 1;
+        ends_at(self.1);
+        self.0.call(f, io);
+    }
+
+    fn words(&self) -> Vec<Vec<u32>> {
+        self.0.words()
+    }
+}
+
+/// [`Summed`], the far side it ran on ended as it is to be made again: asked for a knob, or to
+/// start over.
+struct Parting(Summed);
+
+/// Whether a [`Parting`] ran in this process.
+static RAN: AtomicBool = AtomicBool::new(false);
+
+impl Parting {
+    fn new(scale: u32) -> Parting {
+        if RAN.load(Ordering::Relaxed) && env::var(CHILD).is_ok() {
+            std::process::exit(1);
+        }
+        Parting(Summed(scale, vec![]))
+    }
+}
+
+impl DynNode for Parting {
+    fn call(&mut self, f: usize, io: &mut Io) {
+        RAN.store(true, Ordering::Relaxed);
+        self.0.call(f, io);
+    }
+
+    fn words(&self) -> Vec<Vec<u32>> {
+        self.0.words()
+    }
+}
+
 /// Each number plus 1000.
 struct Plus;
+
+/// [`Plus`], ending the far side [`TO_END`] holds, if any, in its run.
+struct PlusEnding;
+
+/// The far side [`PlusEnding`] is to end.
+static TO_END: Mutex<Option<FarSide>> = Mutex::new(None);
+
+impl DynNode for PlusEnding {
+    fn call(&mut self, f: usize, io: &mut Io) {
+        drop(TO_END.lock().unwrap().take());
+        Plus.call(f, io);
+    }
+}
 
 impl DynNode for Plus {
     fn call(&mut self, _: usize, io: &mut Io) {
@@ -598,6 +653,9 @@ fn library() -> Library {
         new: mr_core::node_maker(|k| Box::new(Summed(k.get("scale") as u32, vec![]))),
         ..plus.clone()
     };
+    let summed_ending = Component { new: mr_core::node_maker(|k| Box::new(SummedEnding(Summed(k.get("scale") as u32, vec![]), 0))), ..summed.clone() };
+    let parting = Component { new: mr_core::node_maker(|k| Box::new(Parting::new(k.get("scale") as u32))), ..summed.clone() };
+    let plus_ending = Component { new: mr_core::node_maker(|_| Box::new(PlusEnding)), ..plus.clone() };
     // Pure ones: there only where something reads them.
     let pure = |c: &Component| Component { functions: c.functions.iter().map(|f| FnDecl { pure: true, ..f.clone() }).collect(), ..c.clone() };
     let (sums, still_a, still_b, unmade) = (pure(&summed), pure(&half_a), pure(&half_b), pure(&failing));
@@ -647,6 +705,9 @@ fn library() -> Library {
         ("dueted", mr_core::component_maker(move || dueted.clone())),
         ("passing", mr_core::component_maker(move || passing.clone())),
         ("summed", mr_core::component_maker(move || summed.clone())),
+        ("summed_ending", mr_core::component_maker(move || summed_ending.clone())),
+        ("parting", mr_core::component_maker(move || parting.clone())),
+        ("plus_ending", mr_core::component_maker(move || plus_ending.clone())),
         ("duet", mr_core::component_maker(move || duet.clone())),
         ("half_a", mr_core::component_maker(move || half_a.clone())),
         ("half_b", mr_core::component_maker(move || half_b.clone())),
@@ -676,7 +737,7 @@ fn library() -> Library {
         ("rays_ending", mr_core::component_maker(rays_ending)),
         ("elsewhere", mr_core::component_maker(move || elsewhere.clone())),
     ]);
-    let planted = ["sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "narrow", "wide", "counter", "counter_shows", "still", "ending", "failing", "plus", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
+    let planted = ["sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "narrow", "wide", "counter", "counter_shows", "still", "ending", "failing", "plus", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
     derived(lib, &planted)
 }
 
@@ -789,7 +850,10 @@ fn program(machine: Option<&str>, source: &str, reader: &str) -> mr_core::struct
 /// `slow`: a counter here, then that there read at its own pace; `both`: that counter there too.
 /// `mixed`: a counter here and one there, joined, read at its own pace; `mixed_led`: the one here
 /// plus 1000, and beside them sums there that only a feature turned off reads. `input`: the words of an
-/// input given there, read at its own pace. `fed`: the numbers of an input summed there. `rays`: a camera's rays made on a device here, passed
+/// input given there, read at its own pace. `two`: a counter there, summed on a second machine, plus
+/// 1000 here; `two_ending`: that machine ended in the third run asking it; `two_ended`: ended here
+/// in a run it answered. `parting`: a counter here, summed there, the machine ended as that sum is
+/// made again; `parting_paced`: read at its own pace. `fed`: the numbers of an input summed there. `rays`: a camera's rays made on a device here, passed
 /// on there.
 fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
     let s = Structure::default();
@@ -846,18 +910,26 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
             paced(joined("both", made.out("more"), counted))
         }
         // A counter there summed on another machine, naming the same fallback.
-        "two" => {
+        "two" | "two_ending" | "two_ended" => {
             let mut other = s.unit(&["cpu"]).named("other");
             if let Some(m) = machine {
                 let m = format!("{}-b", m.trim_end_matches("-b"));
                 other = other.on_machine(&m);
                 s.fallback(&m, spare);
             }
-            let summed = s.node("summed").named("summed").within(other);
+            let summed = s.node(if case == "two_ending" { "summed_ending" } else { "summed" }).named("summed").within(other);
             summed.read("numbers", s.node("counter").named("counted").within(there).out("numbers"));
-            let more = s.node("plus").named("more");
+            let more = s.node(if case == "two_ended" { "plus_ending" } else { "plus" }).named("more");
             more.read("numbers", summed.out("more"));
             more.out("more")
+        }
+        "parting" | "parting_paced" => {
+            let summed = s.node("parting").named("summed").within(there);
+            summed.read("numbers", s.node("counter").named("own").out("numbers"));
+            match case {
+                "parting" => summed.out("more"),
+                _ => paced(summed.out("more")),
+            }
         }
         "input" => {
             let seen = s.node("seen").named("seen").within(there);
@@ -2260,7 +2332,8 @@ fn a_second_machine_lost_is_diverted_too_and_its_knobs_stay_set() {
     drop(one);
     assert_eq!([run(&mut p), run(&mut p)], [(3, 1), (9, 1)]);
     drop(other);
-    // The counter goes on, summed anew.
+    // Asked between two runs, it is found lost before the next: the counter goes on, summed anew.
+    p.start_over("summed").unwrap();
     assert_eq!([run(&mut p), run(&mut p)], [(9, 2), (21, 2)]);
     let sides = ["far-two", "far-two-b"].map(|m| rested("two", m));
     let mut p = waited(&resting("two", Some("far-two"))).unwrap();
@@ -2268,6 +2341,63 @@ fn a_second_machine_lost_is_diverted_too_and_its_knobs_stay_set() {
     drop(sides);
     p.set_knob("summed", "scale", 2.0).unwrap();
     assert_eq!([run(&mut p), run(&mut p)], [(2, 2), (6, 2)]);
+}
+
+/// What a counter gives as the machine summing it is lost depends on when that is found, and on
+/// nothing else: before a run, the run made is given its next number; in a run, after the counter
+/// ran, that run gives nobody anything, so its caller still wants a value and the counter runs once
+/// more; in a run the machine had answered, that run is whole and the next is as the first case.
+/// No number is ever summed twice, and only the run that gave nothing leaves one out.
+#[test]
+fn when_a_machine_is_found_lost_decides_whether_the_run_is_made_again() {
+    let run = |p: &mut Program| (shown(p)[0] - 1000, p.diverted().len());
+    let begun = |case: &str, machine: &str| {
+        let sides = [machine.to_string(), format!("{machine}-b")].map(|m| rested(case, &m));
+        let mut p = waited(&resting(case, Some(machine))).unwrap();
+        assert_eq!([run(&mut p), run(&mut p)], [(1, 0), (3, 0)]);
+        (p, sides)
+    };
+    // Before the third run: asked something between two runs, the machine is found lost there.
+    let (mut p, [_one, other]) = begun("two", "far-before");
+    drop(other);
+    p.start_over("summed").unwrap();
+    assert_eq!([run(&mut p), run(&mut p)], [(3, 1), (3 + 4, 1)]);
+    // In it: the machine ends as it is asked for its sums.
+    let (mut p, _sides) = begun("two_ending", "far-during");
+    assert_eq!([run(&mut p), run(&mut p)], [(4, 1), (4 + 5, 1)]);
+    // After it answered in it.
+    let (mut p, [_one, other]) = begun("two_ended", "far-after");
+    *TO_END.lock().unwrap() = Some(other);
+    assert_eq!(run(&mut p), (1 + 2 + 3, 0));
+    p.start_over("summed").unwrap();
+    assert_eq!([run(&mut p), run(&mut p)], [(4, 1), (4 + 5, 1)]);
+}
+
+/// A machine found lost by being asked for a knob, or to start a node over, is run without as one
+/// found by a run: what was asked is done by the node standing in, and the caller sees no failure.
+#[test]
+fn a_machine_found_lost_by_a_change_is_diverted_and_the_change_made() {
+    for (case, change) in [("parting", "knob"), ("parting", "over"), ("parting_paced", "knob"), ("parting_paced", "over")] {
+        let machine = format!("far-{case}-{change}");
+        let _side = rested(case, &machine);
+        let mut p = waited(&resting(case, Some(&machine))).unwrap();
+        (0..3).for_each(|_| drop(shown(&mut p)));
+        assert_eq!(p.diverted(), Vec::<String>::new(), "{case}, {change}");
+        let (changed, scale) = match change {
+            "knob" => (p.set_knob("summed", "scale", 2.0), 2),
+            _ => (p.start_over("summed"), 1),
+        };
+        assert_eq!(changed, Ok(()), "{case}, {change}");
+        assert_eq!(p.diverted().len(), 1, "{case}, {change}");
+        // Summed anew by the node here, of the counter's next numbers. Read at its own pace, the
+        // first run after may have nothing of it yet.
+        let given: Vec<u32> = (0..4).filter_map(|_| shown(&mut p).first().copied()).collect();
+        let sums = |more: u32| (4..8).scan(0, move |sum, n| { *sum += scale * n; Some(*sum + more) }).collect::<Vec<u32>>();
+        match case {
+            "parting" => assert_eq!(given, sums(0), "{change}"),
+            _ => assert!(sums(1000).starts_with(&given[given.len() - 3..]), "{change}: {given:?}, not {:?}", sums(1000)),
+        }
+    }
 }
 
 /// Where what is to run without the machine cannot be made after all, the loss is the program's

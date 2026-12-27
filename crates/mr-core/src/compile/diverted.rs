@@ -35,6 +35,9 @@
 //! asked the machine, has run once more than its readers saw: its state cannot be taken back. Most
 //! losses are found before a run, and cost none.
 //!
+//! A change asked of a node there between two runs (a knob, starting over) may find the loss too: what
+//! runs without the machine takes over at once, and the change is made to the node standing in.
+//!
 //! Where what is to run without it is refused, the program fails with the loss, as where the machine
 //! names no fallback, and the refusal is said with it.
 use std::sync::mpsc::TryRecvError;
@@ -116,6 +119,25 @@ impl Program {
                         self.not_diverted(&lost, &why);
                     }
                 }
+            }
+        }
+    }
+
+    /// `change` made between two runs, the far machines lost run without first; and made again where
+    /// it was refused and a machine naming a fallback was found lost meanwhile, by `change` asking it
+    /// (module doc). A change refused has changed nothing it does not change alike again.
+    pub(super) fn with_none_lost(&mut self, change: impl Fn(&mut Program) -> Result<(), String>) -> Result<(), String> {
+        loop {
+            self.follow_lost(None, true);
+            let changed = change(self);
+            // A part's is seen to by the program holding it, and a failed one stays so.
+            let follows = matches!(self.source, Source::BuiltStructure(_)) && self.failed.is_none();
+            let mut lost = vec![];
+            if changed.is_err() && follows {
+                self.join_lost(&mut lost);
+            }
+            if lost.is_empty() {
+                return changed;
             }
         }
     }

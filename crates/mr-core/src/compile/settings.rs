@@ -70,7 +70,11 @@ impl Program {
     /// One of a node on a far machine is set there, by the same rules ([`crate::far`]). One of a node
     /// a feature turned off leaves out ([`crate::features`]) is kept, for a program that has it.
     pub fn set_knob(&mut self, node: &str, knob: &str, value: f64) -> Result<(), String> {
-        self.follow_lost(None, true);
+        self.with_none_lost(|p| p.set_knob_once(node, knob, value))
+    }
+
+    /// [`Program::set_knob`], the far machines known to be lost run without.
+    fn set_knob_once(&mut self, node: &str, knob: &str, value: f64) -> Result<(), String> {
         if let Some(asked) = self.requests.set(node, knob, value) {
             asked?;
             self.keep_knob(node, knob, value);
@@ -574,7 +578,11 @@ impl Program {
     /// no such node, where it is the system's own (an input node, a gate) or made again for
     /// another, and by a failed program.
     pub fn start_over(&mut self, node: &str) -> Result<(), String> {
-        self.follow_lost(None, true);
+        self.with_none_lost(|p| p.start_over_once(node))
+    }
+
+    /// [`Program::start_over`], the far machines known to be lost run without.
+    fn start_over_once(&mut self, node: &str) -> Result<(), String> {
         if let Some(f) = &self.failed {
             return Err(f.to_string());
         }

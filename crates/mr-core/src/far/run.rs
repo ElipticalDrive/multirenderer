@@ -741,6 +741,12 @@ impl Run {
         self.session.as_ref()
     }
 
+    /// Its machine, where that names a fallback and is lost ([`Running::lost`]).
+    pub(crate) fn lost(&self) -> Option<Lost> {
+        let fallback = self.fallback.clone()?;
+        self.session()?.lost().map(|lost| Lost { fallback: Some(fallback), ..lost })
+    }
+
     /// The one of `running` that `part` asks what this asks over.
     fn over<'r>(&self, part: &Asker, running: &'r Asked) -> Option<&'r Arc<Session>> {
         let same = |s: &Session| s.at.machine == self.machine && s.identity == *self.identity;
@@ -1014,8 +1020,7 @@ impl Running {
     /// Its machine, where that names a fallback and is lost as far as this side can tell without
     /// asking it or waiting ([`Session::lost`]).
     pub(crate) fn lost(&self) -> Option<Lost> {
-        let fallback = self.run.fallback.clone()?;
-        self.session.lost().map(|lost| Lost { fallback: Some(fallback), ..lost })
+        self.run.lost()
     }
 
     /// Whether a node there, of those both have, is made without other features than in `other`.
