@@ -580,10 +580,11 @@ fn a_storage_holds_of_a_world_what_its_strategy_wants_and_no_more() {
     }
 }
 
-/// Storage `name` on the device `on`, wanting by priority what the input `matters` names, reading a
+/// Storage `name` on the device `on`, wanting what the strategy `given` says, else by priority what
+/// the input `matters` names, reading a
 /// source of the section `source` alone, logged in `log`; its cells asked for, the storage `apart`:
 /// a section of its own too.
-fn of_a_source(lib: &Library, (name, on): (&str, &str), apart: bool, log: &Arc<Mutex<Log>>) -> Assembled {
+fn of_a_source(lib: &Library, (name, on): (&str, &str), given: Option<Choice>, apart: bool, log: &Arc<Mutex<Log>>) -> Assembled {
     let of = log.clone();
     let source = Component {
         inputs: vec![world_state::port(In::wanted).hears("changes")],
@@ -601,9 +602,14 @@ fn of_a_source(lib: &Library, (name, on): (&str, &str), apart: bool, log: &Arc<M
     lib.components_mut().push(("planted_source", mr_core::component_maker(move || source.clone())));
     let (_, _, input) = receivers(&lib).into_iter().find(|r| r.0 == name).expect("a receiver");
     let s = Structure::default();
-    let node = s.node(name).named("receiver").within(s.unit(&[on]).named("there")).knob(STRATEGY, "by_priority");
+    let node = s.node(name).named("receiver").within(s.unit(&[on]).named("there"));
     node.read(input, s.node("planted_source").named("source").out("changes")).asynchronous();
-    node.read("heuristic", s.input(&world_state::port(mr_core::PortRole::UNNAMED).category_name()).named("matters"));
+    if let Some(given) = given {
+        let named = given.name();
+        node.choice(given).knob(STRATEGY, named);
+    } else {
+        node.knob(STRATEGY, "by_priority").read("heuristic", s.input(&world_state::port(mr_core::PortRole::UNNAMED).category_name()).named("matters"));
+    }
     let counts = s.node("planted_counts").named("counts");
     counts.read("volume", node.out("volume"));
     let seen = s.node("planted_reads").named("seen");
@@ -631,7 +637,7 @@ fn a_source_of_its_own_pace_hears_the_newest_wish_and_the_same_once() {
     let lib = library();
     for (name, on) in storages(&lib) {
         let log = Arc::<Mutex<Log>>::default();
-        let Some(mut p) = compiled(&of_a_source(&lib, (name, on), false, &log)) else { continue };
+        let Some(mut p) = compiled(&of_a_source(&lib, (name, on), None, false, &log)) else { continue };
         let mut serial = 0;
         let mut next = |p: &mut Program, at: Cuboid| {
             serial += 1;
@@ -705,6 +711,32 @@ fn a_strategy_nobody_hears_is_no_hindrance() {
     }
 }
 
+/// Lets the sections of `p`, asked for nothing more, come to rest; refused where they drive each
+/// other: by the calls they make, which end where all they owe is done, however long a device or
+/// a loaded machine takes to do it.
+fn comes_to_rest(p: &Program) -> Result<(), String> {
+    let calls = || p.ran_on().into_iter().flat_map(|r| r.calls).collect::<Vec<_>>();
+    let sum = |c: &[(String, u64)]| c.iter().map(|c| c.1).sum::<u64>();
+    let before = sum(&calls());
+    while !p.settled() {
+        let now = calls();
+        if sum(&now) > before + 10_000 {
+            return Err(format!("never at rest: the sections drive each other: {now:?}"));
+        }
+        std::thread::yield_now();
+    }
+    Ok(())
+}
+
+/// `g` compiled, its sections running freely; none where its device cannot be opened.
+fn running_freely(g: &Assembled) -> Option<Program> {
+    let options = Options { builds: Builds::Wait, merge: mr_core::Merge::Off, ..Options::default() };
+    match Program::compile_with(&g.structure, &g.library, options) {
+        Err(e) if e.iter().any(|e| e.why == mr_core::Why::unopened()) => None,
+        p => Some(p.unwrap_or_else(|e| panic!("{e:?}"))),
+    }
+}
+
 /// Source, storage and strategy, each a section running freely, do not drive each other: once what
 /// is wanted was heard and nobody asks for more, all stand.
 #[test]
@@ -712,29 +744,37 @@ fn a_source_its_storage_and_its_strategy_come_to_rest() {
     let lib = library();
     for (name, on) in storages(&lib) {
         let log = Arc::<Mutex<Log>>::default();
-        let Assembled { structure, library, .. } = of_a_source(&lib, (name, on), true, &log);
-        let options = Options { builds: Builds::Wait, merge: mr_core::Merge::Off, ..Options::default() };
-        let mut p = match Program::compile_with(&structure, &library, options) {
-            Err(e) if e.iter().any(|e| e.why == mr_core::Why::unopened()) => continue,
-            p => p.unwrap_or_else(|e| panic!("{name}: {e:?}")),
-        };
-        for (k, at) in BOXES.into_iter().enumerate() {
-            // Given way in between: how many runs it takes is not known, but that they end is.
-            let until = |what: &str, so: &mut dyn FnMut() -> bool| {
-                let came = (0..10_000_000).any(|_| {
-                    std::thread::yield_now();
-                    so()
-                });
-                assert!(came, "{name} on {on}: never {what}");
-            };
-            let mut serial = 1000 * k as u32;
-            until("heard", &mut || {
-                serial += 1;
-                run_naming(&mut p, at, serial);
+        let Some(mut p) = running_freely(&of_a_source(&lib, (name, on), None, true, &log)) else { continue };
+        let mut serial = 0;
+        for at in BOXES {
+            // Said while the sections run, a few times over, then nothing more; a section waiting
+            // for room goes on only as a run takes its value.
+            let heard = (0..10).any(|_| {
+                for _ in 0..3 {
+                    serial += 1;
+                    run_naming(&mut p, at, serial);
+                }
+                comes_to_rest(&p).unwrap_or_else(|e| panic!("{name} on {on}: {e}"));
                 log.lock().unwrap().heard.last().is_some_and(|s| boxes(s) == [at])
             });
-            until("at rest: the sections drive each other", &mut || p.settled());
+            assert!(heard, "{name} on {on}: at rest, {at:?} not heard");
         }
+    }
+}
+
+/// So they do whose strategy wants another box of every state its storage is in, which what the
+/// source then gives makes another: what is wanted has no source run.
+#[test]
+fn a_strategy_wanting_something_new_of_every_state_drives_nobody() {
+    let lib = library();
+    for (name, on) in storages(&lib) {
+        let log = Arc::<Mutex<Log>>::default();
+        let Some(mut p) = running_freely(&of_a_source(&lib, (name, on), Some(strategy::<Following>()), true, &log)) else { continue };
+        for _ in 0..10 {
+            p.next_values().unwrap_or_else(|e| panic!("{e}"));
+            comes_to_rest(&p).unwrap_or_else(|e| panic!("{name} on {on}: {e}"));
+        }
+        assert!(log.lock().unwrap().heard.windows(2).any(|w| boxes(&w[0]) != boxes(&w[1])), "{name} on {on}: one box after another");
     }
 }
 
