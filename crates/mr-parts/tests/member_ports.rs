@@ -500,6 +500,35 @@ fn an_optional_input_the_reference_lacks_is_fed_to_the_checked_node_alone() {
     }
 }
 
+/// An optional input nothing can feed fails the check, naming the component, the input and why each
+/// generator its type lists does not: none given a value of the type, or none listed at all.
+/// Nothing is scored without it, unsaid.
+#[test]
+fn an_optional_input_no_generator_feeds_fails_the_check() {
+    const OTHER: &[&str] = &["seeded_member", "absent"];
+    for (generators, why) in [
+        (OTHER, "`seeded_member` gives no value of it; `absent` is no generator of the library"),
+        (&[], "its type lists no generator"),
+    ] {
+        let mut lib = hinted_library();
+        let starved = move || {
+            let mut c = hinted(TECHNIQUE, Some(0));
+            c.inputs.iter_mut().filter(|p| p.name == "hint").for_each(|p| p.generators = generators);
+            c
+        };
+        lib.components_mut().extend([
+            ("hinted_reference", mr_core::component_of::<Up>(|| hinted(REFERENCE, None))),
+            ("hinted", mr_core::component_of::<Up>(starved)),
+        ]);
+        let scores = check(&lib, "hinted", &Sampling { seeds: vec![1], frames: 1, ways: Sampling::WAYS });
+        assert!(!scores.is_empty(), "no score");
+        for s in scores {
+            let e = s.outcome.as_ref().expect_err("scored without its hint, unsaid");
+            assert!(!e.unreachable && e.why.contains("`hinted`") && e.why.contains("`hint`") && e.why.contains(why), "{e}");
+        }
+    }
+}
+
 /// An optional input of no feature is fed one way more, not connected, the others fed as ever: a
 /// node wrong only there scores less, whether or not its reference takes that input, and one right
 /// there scores fully.

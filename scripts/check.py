@@ -57,7 +57,7 @@ of a component whose declaration states no loss (`Component::loss`; the test say
 `records`: the scan of the score records against what the checks give now, by the binary built
 with the feature `planted` as the tests build the library, every component checked: each component whose record lacks keys its checks
 give now (`no record yet`), and each failure of the guard (failed, gone, comparing less than
-recorded), per component; it fails on any (record anew: `component NAME`; a gone key or one
+recorded, or on fewer elements than now, so on older inputs), per component; it fails on any (record anew: `component NAME`; a gone key or one
 comparing less: `multirenderer scores record NAME`). Worse scores are said and fail nothing.
 `--self-check`: its reading of the
 binary's lines, on made lines, alone.
@@ -805,13 +805,14 @@ def lead(t):
 
 
 # What leads a worse score's line, said by the guard past the test harness's capture (mr-core
-# guard.rs `WORSE`), that of a corner case answered otherwise than stated (`OTHERWISE`), of a knob
+# guard.rs `WORSE`), that of one whose record is older than its inputs (`OLDER`), that of a corner case answered otherwise than stated (`OTHERWISE`), of a knob
 # no code reads (`UNREAD`), and of a feature or knob a component declares and ignores (`IGNORED`).
 WORSE = "worse than recorded: "
+OLDER = "recorded on other inputs: "
 OTHERWISE = "otherwise than stated: "
 UNREAD = "declared and never read: "
 IGNORED = "declared and ignored: "
-TOLD = (WORSE, OTHERWISE, UNREAD, IGNORED)
+TOLD = (WORSE, OLDER, OTHERWISE, UNREAD, IGNORED)
 
 
 def told_in(t, lead):
@@ -820,8 +821,8 @@ def told_in(t, lead):
 
 
 def say_worse(t):
-    """Prints the worse scores said in `t`, those of a corner case answered otherwise than
-    stated, and the features and knobs unread or ignored, each kind under its own heading,
+    """Prints the worse scores said in `t`, those whose record is older than their inputs, those of
+    a corner case answered otherwise than stated, and the features and knobs unread or ignored, each kind under its own heading,
     if any: they fail nothing."""
     for lead in TOLD:
         if found := told_in(t, lead):
@@ -950,7 +951,8 @@ def planted():
 
 # What the scan of the records counts, by the guard's words for a key (mr-core guard.rs).
 SCANNED = {"no record": ": no record yet; ", "worse": ": worse (", "failed": ": failed: ",
-           "gone": ": gone: ", "comparing less": ": compares less than recorded ("}
+           "gone": ": gone: ", "comparing less": ": compares less than recorded (",
+           "older": ": the record is older than its inputs ("}
 
 
 def scanned(text):
@@ -980,6 +982,7 @@ def scan_self_check():
         "b vs b_ref (scalar): worse (fewer equal); recorded colour 4/4; now colour 3/4",
         "c vs c_ref (scalar): gone: c ran and no longer gives this key: record anew; recorded colour 1/1",
         "e vs e_ref (scalar): compares less than recorded (colour: no longer compared); recorded colour 1/1; now -",
+        "f vs f_ref (scalar): the record is older than its inputs (colour: 8 elements compared, was 4): record anew; recorded colour 4/4; now colour 8/8",
         WORSE + "b vs b_ref (scalar): worse (fewer equal); recorded colour 4/4; now colour 3/4",
         OTHERWISE + "b vs b_ref (scalar): equal to the record; answers case x otherwise than stated (y): colour 1 wrong",
         "d vs d_ref (scalar): equal to the record; not fully tested: case x (it states no answer)",
@@ -988,13 +991,13 @@ def scan_self_check():
     got = {c: dict(w) for c, w in scanned(made).items()}
     want = {"a": {"no record": ["a vs a_ref (scalar)"]},
             "b": {"worse": ["b vs b_ref (scalar)"]}, "c": {"gone": ["c vs c_ref (scalar)"]},
-            "e": {"comparing less": ["e vs e_ref (scalar)"]}}
+            "e": {"comparing less": ["e vs e_ref (scalar)"]}, "f": {"older": ["f vs f_ref (scalar)"]}}
     counted = compared(made)
     worse = told_in(made, WORSE)
-    ok = got == want and counted == 6 and worse == ["b vs b_ref (scalar): worse (fewer equal); recorded colour 4/4; now colour 3/4"]
+    ok = got == want and counted == 7 and worse == ["b vs b_ref (scalar): worse (fewer equal); recorded colour 4/4; now colour 3/4"]
     print(f"records --self-check: {'ok' if ok else 'FAILED'}")
     if not ok:
-        print(f" read {got}, {counted} keys compared, worse {worse}\n wanted {want}, 6, the one of b")
+        print(f" read {got}, {counted} keys compared, worse {worse}\n wanted {want}, 7, the one of b")
     return int(not ok)
 
 

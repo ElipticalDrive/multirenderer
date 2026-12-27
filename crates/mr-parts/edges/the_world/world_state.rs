@@ -217,14 +217,17 @@ pub struct Sample {
     pub priority: f32,
     /// The state's own `as_of`; 0 where nothing is stated.
     pub as_of: u32,
+    /// The state's own `serial`, by which the other side answers it ([`State::as_of`]), so a wrong
+    /// one is answered as another state; 0 where nothing is stated.
+    pub serial: u32,
 }
 
 impl Sample {
     /// What `state` says of each of `cells`: its entries gone over once, a small box asking for its own
     /// cells, another each cell asked, so a state of very many boxes is sampled as fast as it is read.
     pub fn of(state: Option<&State>, cells: &[[i32; 3]]) -> Vec<Sample> {
-        let as_of = state.map_or(0, |s| s.as_of);
-        let mut all: Vec<Sample> = cells.iter().map(|&cell| Sample { cell, as_of, ..Sample::default() }).collect();
+        let (as_of, serial) = state.map_or((0, 0), |s| (s.as_of, s.serial));
+        let mut all: Vec<Sample> = cells.iter().map(|&cell| Sample { cell, as_of, serial, ..Sample::default() }).collect();
         let mut at: HashMap<[i32; 3], Vec<usize>> = HashMap::new();
         cells.iter().enumerate().for_each(|(k, &cell)| at.entry(cell).or_default().push(k));
         for e in state.iter().flat_map(|s| &s.entries) {
@@ -246,11 +249,11 @@ impl Sample {
     }
 }
 
-const SAMPLE_WGSL: &str = "struct StateSample { cx: i32, cy: i32, cz: i32, marks: u32, priority: f32, as_of: u32 }\n";
+const SAMPLE_WGSL: &str = "struct StateSample { cx: i32, cy: i32, cz: i32, marks: u32, priority: f32, as_of: u32, serial: u32 }\n";
 
 impl Element for Sample {
     const CATEGORY: Category = Category::new("state samples", "A cell of a world and what a state says of it.");
-    const WORDS: usize = 6;
+    const WORDS: usize = 7;
     const FIELDS: &'static [Field] = &[
         Field { name: "cx", word: 0, number: Number::I32 },
         Field { name: "cy", word: 1, number: Number::I32 },
@@ -258,22 +261,23 @@ impl Element for Sample {
         Field { name: "marks", word: 3, number: Number::U32 },
         Field { name: "priority", word: 4, number: Number::F32 },
         Field { name: "as_of", word: 5, number: Number::U32 },
+        Field { name: "serial", word: 6, number: Number::U32 },
     ];
     const TYPES: &'static [ApiType] = &[ApiType { api: "wgsl", name: "StateSample", decls: SAMPLE_WGSL }];
     #[inline]
     fn write(&self, out: &mut Vec<u32>) {
         out.extend(self.cell.map(|c| c as u32));
-        out.extend([self.marks, self.priority.to_bits(), self.as_of]);
+        out.extend([self.marks, self.priority.to_bits(), self.as_of, self.serial]);
     }
     #[inline]
     fn read(w: &[u32]) -> Self {
         let cell = [w[0], w[1], w[2]].map(|c| c as i32);
-        Sample { cell, marks: w[3], priority: f32::from_bits(w[4]), as_of: w[5] }
+        Sample { cell, marks: w[3], priority: f32::from_bits(w[4]), as_of: w[5], serial: w[6] }
     }
     /// Another cell asked, other marks (the priorities then say nothing), the priority in rounding
-    /// steps, another value it was made from.
+    /// steps, another value it was made from, another number of its own.
     const MEASURE: Option<fn(&Self, &Self) -> Vec<Difference>> = Some(|a, b| {
-        let kinds = [("wrong place", a.cell != b.cell), ("wrong marks", a.marks != b.marks), ("wrong as_of", a.as_of != b.as_of)];
+        let kinds = [("wrong place", a.cell != b.cell), ("wrong marks", a.marks != b.marks), ("wrong as_of", a.as_of != b.as_of), ("wrong serial", a.serial != b.serial)];
         let mut all: Vec<_> = kinds.into_iter().filter(|k| k.1).map(|(kind, _)| Difference { kind, steps: None }).collect();
         if a.marks == b.marks && a.priority != b.priority {
             all.push(Difference { kind: "priority", steps: Some(math::rounding_steps(a.priority, b.priority)) });
@@ -416,9 +420,9 @@ mod tests {
         for cells in [vec![[5, 1, 0], [8, 1, 0]], (-20..20).map(|x| [x, 1, 0]).chain([[5, 1, 0]]).collect()] {
             let of = |s: &State| Sample::of(Some(s), &cells);
             assert_eq!(of(&whole), of(&cut));
-            let two = Sample { cell: [5, 1, 0], marks: 1 << 3 | 1 << 4, priority: 0.5, as_of: 3 };
+            let two = Sample { cell: [5, 1, 0], marks: 1 << 3 | 1 << 4, priority: 0.5, as_of: 3, serial: 1 };
             assert!(of(&whole).iter().filter(|s| s.cell == two.cell).all(|s| *s == two));
-            assert!(of(&whole).contains(&Sample { cell: [8, 1, 0], as_of: 3, ..Sample::default() }));
+            assert!(of(&whole).contains(&Sample { cell: [8, 1, 0], as_of: 3, serial: 1, ..Sample::default() }));
         }
         assert_eq!(Sample::of(None, &[[0; 3]]), [Sample::default()]);
     }

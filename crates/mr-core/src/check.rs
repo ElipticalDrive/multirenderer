@@ -1707,6 +1707,44 @@ pub(crate) fn covers(out: &crate::Port, input: &crate::Port) -> bool {
     !out.carries.is_empty() || input.reads.iter().all(|(r, _)| stated(r) || given(r) || out.gives.iter().any(|g| r == g || within(r, g) || within(g, r)))
 }
 
+/// A generator providing an input: its part, the output giving the value, and the knobs keeping it
+/// inside the regions asked.
+type Giver<'a> = (&'a crate::meta::Part, usize, Vec<(String, f64)>);
+
+/// Generator `name`, listed by the type of input `port`, as one providing it inside `inside`, one
+/// giving the truth of what it gives too only with `truth`; else why it does not.
+fn giver<'a>(made: &'a crate::meta::Made, name: &str, port: &crate::Port, inside: &[Region], truth: bool) -> Result<Giver<'a>, String> {
+    let Some(p) = made.part(name).filter(|p| p.meaning == Some(Meaning::Generator)) else {
+        return Err("is no generator of the library".into());
+    };
+    let mut given = p.component.outputs.iter().enumerate().filter(|(_, o)| o.typed() == port.typed() && o.truth_of.is_none()).peekable();
+    if given.peek().is_none() {
+        return Err("gives no value of it".into());
+    }
+    let Some((o, out)) = given.find(|(_, o)| covers(o, port)) else {
+        return Err(format!("gives not all it reads ({})", port.reads.iter().map(|(r, _)| *r).collect::<Vec<_>>().join(", ")));
+    };
+    if !truth && truth_given(&p.component, out.name).is_some() {
+        return Err("is there for the truth it gives too, which is not asked for".into());
+    }
+    let stay = staying(out, inside).ok_or_else(|| format!("states no way to stay inside {}", inside.iter().map(|r| r.name).collect::<Vec<_>>().join(", ")))?;
+    Ok((p, o, stay))
+}
+
+/// Why nothing provides input `port` inside `inside` ([`ways_of`] gave no way): of each generator its
+/// type lists, why it does not.
+fn unprovided(lib: &Library, port: &crate::Port, inside: &[Region]) -> String {
+    let made = lib.made();
+    let why = |name: &&str| match giver(&made, name, port, inside, false) {
+        Err(why) => format!("`{name}` {why}"),
+        Ok(_) => format!("`{name}` cannot be fed itself, an input it needs having no value or its inputs none of the same data"),
+    };
+    match port.generators {
+        [] => "its type lists no generator".into(),
+        all => format!("of the generators its type lists {}", all.iter().map(why).collect::<Vec<_>>().join("; ")),
+    }
+}
+
 /// [`providers`], the ways found kept in `known`. The providers are the generators the input's
 /// type lists ([`crate::Port::generators`](field@crate::Port::generators)) giving what it reads
 /// and staying inside `inside`, in its order, and no other part of the library: adding one
@@ -1732,19 +1770,7 @@ fn ways_of(lib: &Library, port: &crate::Port, inside: &[Region], made: &[Region]
     }
     let unit = place.unit.as_ref().map(|(k, _)| k.as_str());
     let lib_made = lib.made();
-    // Each provider: its part, the output giving the value, the knobs keeping it inside.
-    type Giver<'a> = (&'a crate::meta::Part, usize, Vec<(String, f64)>);
-    let mut generators: Vec<Giver> = vec![];
-    for name in port.generators {
-        let Some(p) = lib_made.part(name).filter(|p| p.meaning == Some(Meaning::Generator)) else { continue };
-        let Some(o) = p.component.outputs.iter().position(|o| o.typed() == ty && o.truth_of.is_none() && covers(o, port)) else { continue };
-        if !truth && truth_given(&p.component, p.component.outputs[o].name).is_some() {
-            continue;
-        }
-        if let Some(stay) = staying(&p.component.outputs[o], inside) {
-            generators.push((p, o, stay));
-        }
-    }
+    let generators: Vec<Giver> = port.generators.iter().filter_map(|name| giver(&lib_made, name, port, inside, truth).ok()).collect();
     let mut firsts: Vec<Provided> = vec![];
     let mut rest: Vec<Provided> = vec![];
     for (p, o, stay) in generators {
@@ -2166,10 +2192,7 @@ fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Com
             base.edge(lib, edge((node_id, from), (&id, pc.inputs[probed].name)));
             for (i, input) in pc.inputs.iter().enumerate().filter(|&(i, _)| i != probed) {
                 let Some(((way, at, port), _)) = providers(lib, input, &[], &[], place, seed, cap, false).into_iter().next() else {
-                    if input.need == Need::Always {
-                        return Err(format!("nothing provides {} to the probe {probe}", input.category_name()));
-                    }
-                    continue;
+                    return Err(format!("nothing provides {} to the probe {probe}: {}", input.category_name(), unprovided(lib, input, &[])));
                 };
                 let from = base.splice(lib, &way, &format!("q{o}{who}_{i}_"), &at);
                 base.edge(lib, edge((&from, port), (&id, input.name)));
@@ -2268,12 +2291,14 @@ fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Com
             ways.retain(|(w, _)| makes(lib, w, &deep));
         }
         if ways.is_empty() {
-            if input.need == Need::Always {
-                let names: Vec<&str> = inside.iter().map(|r| r.name).collect();
-                let inside = if names.is_empty() { String::new() } else { format!(" inside {}", names.join(", ")) };
-                return Err(format!("nothing provides {}{inside}: no generator its type lists gives it", input.category_name()));
+            // One a feature left out takes away is not there to be fed; any other is, needed or not:
+            // a score made without it would not say so.
+            if !input.exists(|f| !left_without(c, modes, f)) {
+                continue;
             }
-            continue;
+            let names: Vec<&str> = inside.iter().map(|r| r.name).collect();
+            let at = if names.is_empty() { String::new() } else { format!(" inside {}", names.join(", ")) };
+            return Err(format!("component `{name}`: nothing provides its input `{}` ({}){at}: {}", input.name, input.category_name(), unprovided(lib, &asked, &inside)));
         }
         let (mut ways, mut own): (Vec<Way>, Vec<bool>) = ways.into_iter().unzip();
         // The cases it states of its own after its type's, once: not again inside a corner case's
