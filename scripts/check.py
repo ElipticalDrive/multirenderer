@@ -2,8 +2,8 @@
 """Quiet verification: prints only problems and one-line totals; full logs in target/logs/.
 A test module far over its usual time gets a SLOW line (the history: scripts/checktimes.py).
 A test process using no CPU time for MR_CHECK_HANG s (180) and not waiting for a core token is
-named, its stack shown and stopped (`hang --self-check` plants six); a cargo of a test waiting
-5 minutes for a file lock is said, with who holds it.
+named, its stack shown and stopped (`hang --self-check` plants six, and runs wanting one place of
+the machine); a cargo of a test waiting 5 minutes for a file lock is said, with who holds it.
 A score worse than its record fails nothing: every run judging scores says each, whole, under a
 heading of its own, though the tests passed.
 Before each step (and each stage of `component`) whose usual time passes 30 s, one line says its
@@ -298,30 +298,52 @@ def available_gb():
         return 0.0
 
 
-def builder(args):
-    """Holds one of the machine's three places for an optimised build, among all checkouts, while
-    `args` is one (until the file returned is closed): the first always, the others only with
-    `BESIDE_GB` of memory available, so that the kernel never kills one."""
-    if args[0] != "build" and "--no-run" not in args:
-        return contextlib.nullcontext()
+def place(names, waits_for, at=None, available=available_gb, say=print):
+    """Holds a place among all checkouts of the machine until the file returned is closed: the first
+    of the lock files `names` (each with the GB of memory that must be available to take it) that is
+    free. Who waits 5 s says so once, and for what (`waits_for`)."""
     import fcntl
-    at = pathlib.Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp")
-    began = time.monotonic()
+    at = pathlib.Path(at or os.environ.get("XDG_RUNTIME_DIR") or "/tmp")
+    began, said = time.monotonic(), False
     with queued():
         while True:
-            for name in ("mr-check-build.lock", "mr-check-build-2.lock", "mr-check-build-3.lock"):
-                if name != "mr-check-build.lock" and available_gb() < BESIDE_GB:
+            for name, gb in names:
+                if gb and available() < gb:
                     continue
                 f = open(at / name, "w")
                 try:
                     fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return f
                 except OSError:
                     f.close()
-                    continue
-                if (waited := time.monotonic() - began) >= 5:
-                    print(f"waited {waited:.0f} s for another checkout's build", flush=True)
-                return f
+            if not said and time.monotonic() - began >= 5:
+                said = True
+                say(f"waiting for {waits_for}")
             time.sleep(1)
+
+
+def builder(args):
+    """Holds one of the machine's three places for an optimised build ([`place`]) while `args` is
+    one: the first always, the others only with `BESIDE_GB` of memory available, so that the kernel
+    never kills one."""
+    if args[0] != "build" and "--no-run" not in args:
+        return contextlib.nullcontext()
+    names = [("mr-check-build.lock", 0), ("mr-check-build-2.lock", BESIDE_GB), ("mr-check-build-3.lock", BESIDE_GB)]
+    return place(names, "another checkout's build")
+
+
+# The test modules whose process holds more memory than may be held twice, with the GB that must be
+# available for one to begin: `references` was killed at 41.6 of the machine's 62 (2026-12-27).
+HEAVY = {"references": 44}
+
+
+def heavy(module):
+    """Holds the machine's one place for a module of `HEAVY` ([`place`]) while `module` is one. A run
+    in shards (CI's, alone on its machine) is bounded by them and waits for nothing."""
+    if module not in HEAVY or SHARD > 0:
+        return contextlib.nullcontext()
+    gb = HEAVY[module]
+    return place([("mr-check-memory.lock", gb)], f"{gb} GB of memory for {module}, and no other checkout's run of its size")
 
 
 # A test binary (with its children) using next to no CPU time (under 0.5 s: threads that only
@@ -429,6 +451,37 @@ def hang_watch(pid, limit, stop, log=None, poll=5.0, held=HELD, say=print):
             return "\n".join(out)
 
 
+def place_self_check():
+    """Of two planted runs wanting one place ([`place`]) the second begins only once the first has
+    ended, and one lacking its memory only once that is available; each waiting is marked as
+    queued meanwhile and says so once."""
+    import tempfile
+    at = pathlib.Path(tempfile.mkdtemp())
+    (at / "queued").mkdir()
+    free, said, was = [8.0], [], os.environ.get("MR_QUEUED")
+    os.environ["MR_QUEUED"] = str(at / "queued")
+    take = lambda: place([("planted.lock", 4)], "the planted place", at, lambda: free[0], said.append)
+    ok = True
+    try:
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            first = take()
+            for let_in in (first.close, lambda: free.__setitem__(0, 8.0)):
+                said.clear()
+                run = pool.submit(take)
+                time.sleep(7)
+                ok &= not run.done() and said == ["waiting for the planted place"] and any((at / "queued").iterdir())
+                let_in()
+                run.result(timeout=10).close()
+                ok &= len(said) == 1 and not any((at / "queued").iterdir())
+                free[0] = 2.0
+    finally:
+        os.environ.pop("MR_QUEUED")
+        if was is not None:
+            os.environ["MR_QUEUED"] = was
+    print(f"place --self-check: {'ok' if ok else 'FAILED'}")
+    return int(not ok)
+
+
 def hang_self_check():
     """A planted process blocked on a pipe is stopped, and one blocked on a file lock, and a cargo
     blocked on one held beside it by a process as still; one spinning, one marking that it waits
@@ -474,7 +527,7 @@ def hang_self_check():
 
 
 if sys.argv[1:] == ["hang", "--self-check"]:
-    sys.exit(hang_self_check())
+    sys.exit(hang_self_check() | place_self_check())
 
 
 def cargo(args, log, env=None):
@@ -753,11 +806,12 @@ def run_tests(files):
         name = module + (f"-part{(every + divided).index(job)}" if count[module] > 1 else "")
         opens = logs / f"opens-{name}.txt"
         opens.unlink(missing_ok=True)
-        gpu_room(name)
-        began = time.monotonic()
-        s, t = cargo(["test", "-q", "--no-fail-fast", *flags, *more], logs / f"test-{name}.log",
-                     {"MR_OPENS": str(opens), "MR_CHECK_COUNTS": str(logs),
-                      **({"MR_CORES": "0"} if module in UNQUEUED else {})})
+        with heavy(module):
+            gpu_room(name)
+            began = time.monotonic()
+            s, t = cargo(["test", "-q", "--no-fail-fast", *flags, *more], logs / f"test-{name}.log",
+                         {"MR_OPENS": str(opens), "MR_CHECK_COUNTS": str(logs),
+                          **({"MR_CORES": "0"} if module in UNQUEUED else {})})
         # A module far over its usual time is said (scripts/checktimes.py keeps the history).
         # (A part's time is no module's usual time.)
         took_s = time.monotonic() - began
