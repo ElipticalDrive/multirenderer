@@ -3292,7 +3292,13 @@ type Leave = Vec<(usize, Vec<&'static str>)>;
 type Shown = Vec<(String, Vec<&'static str>)>;
 
 /// The candidates of a check for a seed, set up so, and how many place the node whole.
-type Making<'a> = dyn Fn(u32, &Setup) -> Result<(Candidates, usize), Unscored> + 'a;
+type Making<'a> = dyn Fn(u32, &Setup) -> Made + 'a;
+
+/// Those made, one for all the ways of a check that ask for them.
+type Made = std::sync::Arc<Result<(Candidates, usize), Unscored>>;
+
+/// Those of a check, by the seed and the number of ranks, each made by the first that asks.
+type MadeOnce = std::sync::Mutex<HashMap<(u32, usize), std::sync::Arc<std::sync::OnceLock<Made>>>>;
 
 /// One way of running a check: its structure among the candidates of a seed, every part asked,
 /// and the variant of the checked node's code it makes ([`Program::choices_of`]); for the
@@ -3558,7 +3564,7 @@ fn check_at(lib: &Library, name: &str, c: &Component, reference: &str, r: &Compo
     let options = Options { fuse: false, ..Options::default() };
     let compared = |o: &crate::Port| probes_contract(c, r) || pairing(o, &r.outputs).is_some();
     let open = c.outputs.iter().any(|o| o.stored_form().is_none() && compared(o));
-    let candidates = |seed: u32, setup: &Setup| -> Result<(Candidates, usize), Unscored> {
+    let make = |seed: u32, setup: &Setup| -> Result<(Candidates, usize), Unscored> {
         let mut candidates = structures(lib, name, c, reference, r, place, seed, sampling.ways, true, modes, setup).map_err(Unscored::failed)?;
         let whole = candidates.len();
         if open {
@@ -3566,9 +3572,21 @@ fn check_at(lib: &Library, name: &str, c: &Component, reference: &str, r: &Compo
         }
         Ok((candidates, whole))
     };
+    // Every way run is one of the same candidates: made once per seed and number of ranks, all
+    // else of the setup being the check's own.
+    let made = MadeOnce::default();
+    let candidates = |seed: u32, setup: &Setup| -> Made {
+        let mut made = made.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let one = made.entry((seed, setup.ranks)).or_default().clone();
+        drop(made);
+        one.get_or_init(|| std::sync::Arc::new(make(seed, setup))).clone()
+    };
     let Some(&first_seed) = sampling.seeds.first() else { return vec![] };
     let ranks = setup.rank.map_or(1, |r| (r.most + 1).min(2));
-    let chosen = candidates(first_seed, &Setup { ranks, ..*setup }).and_then(|(cs, _)| ways(lib, c, modes, &cs, options));
+    let chosen = match &*candidates(first_seed, &Setup { ranks, ..*setup }) {
+        Ok((cs, _)) => ways(lib, c, modes, cs, options),
+        Err(e) => Err(e.clone()),
+    };
     match chosen {
         Err(e) => vec![(vec![], Err(e))],
         Ok(ways) => {
@@ -3636,7 +3654,8 @@ fn run_way(c: &Component, contract: bool, mut way: Run, sampling: &Sampling, set
         let setup = &Setup { ranks, ..*setup };
         // Kept once the ranks run were enough for every frame.
         let mut ideal = kept.clone();
-        let (candidates, whole) = candidates(seed, setup)?;
+        let made = candidates(seed, setup);
+        let (candidates, whole) = made.as_ref().as_ref().map_err(Clone::clone)?;
         if way.at.k >= candidates.len() {
             return Err(refused(&[]));
         }
@@ -3680,7 +3699,7 @@ fn run_way(c: &Component, contract: bool, mut way: Run, sampling: &Sampling, set
         if ideal.given.is_empty() && !contract {
             ideal.given.push(shows::Given { fed: candidates.fed_by(way.at, way.hides.map(|(i, _)| i)), outputs: vec![] });
         }
-        ideal.open_only = way.at.k >= whole;
+        ideal.open_only = way.at.k >= *whole;
         ideal.devices = p.device_names();
         for frame in 0..sampling.frames {
             let outputs = p

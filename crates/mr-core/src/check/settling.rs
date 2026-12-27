@@ -183,10 +183,11 @@ impl Settling<'_> {
     pub(super) fn measured(&self, setup: &Setup, candidates: &Making) -> Result<Vec<Settled>, Unscored> {
         // Every answer a case left free allows, at once.
         let ranks = setup.rank.map_or(1, |r| r.most + 1);
-        let (candidates, _) = candidates(self.seed, &Setup { ranks, ..*setup })?;
+        let made = candidates(self.seed, &Setup { ranks, ..*setup });
+        let (candidates, _) = made.as_ref().as_ref().map_err(Clone::clone)?;
         let failed = |what: &str, why: &dyn std::fmt::Display| Unscored::failed(format!("settling over {} frames, {what}: {why}", self.frames));
         let own = own_earlier(&self.lib.made(), self.c).map_err(|why| failed("its inputs", &why))?;
-        let fed = self.standing_still(&candidates, &own, ranks);
+        let fed = self.standing_still(candidates, &own, ranks);
         let mut p = Program::compile_fed(&fed, self.lib, self.options).map_err(|e| refused(&[e]))?;
         let contract = probes_contract(self.c, self.r);
         // Every frame is kept, its words shared: the last says the settled result.
