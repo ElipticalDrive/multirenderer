@@ -1,0 +1,30 @@
+{
+  "does": "Gives the probe value, from one file.",
+  "reference": "references/laid_reference",
+  "procedures": [
+    {
+      "run": "tests/laid_check",
+      "with": {
+        "times": 2
+      }
+    },
+    {
+      "run": "../../procedures/laid_everywhere"
+    }
+  ],
+  "loss": {
+    "why": "A loss of every form, for the build to write.",
+    "rounding": {
+      "cpu": 0
+    },
+    "departs": [
+      {
+        "knob": "by",
+        "at": 2,
+        "rounding": {
+          "cpu": 1
+        }
+      }
+    ]
+  }
+}

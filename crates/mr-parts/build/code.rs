@@ -4,7 +4,8 @@
 //! A part is a directory of a kind of part (`components/NAME`, `edges/NAME`, ...), a component's
 //! directory wherever it lies below one (a directory whose `mod.rs` has `pub fn component()`,
 //! named by its path, as `edges/NAME/generators/GENERATOR`; the component is named by its last
-//! directory), a module of
+//! directory), a node lying in its node type's directory (`nodes/TYPE/NAME`, `nodes/TYPE/PLACE/NAME`:
+//! its JSON and the code beside it, which the type's part is without; it runs its type's), a module of
 //! the crate's own (`src/NAME`: its file and its directory), the crate's root (`src/lib.rs`), a
 //! renderer of `programs/` (`programs/NAME.rs`), the core (`mr-core`, its `src/`), and a renderer
 //! built through a host from a source elsewhere (`source/NAME.rs`: its file and the directory
@@ -70,7 +71,7 @@ pub fn compared(bytes: Vec<u8>) -> Vec<u8> {
 }
 
 /// Whether a file of this name is a test: no part of what runs.
-fn test(name: &str) -> bool {
+pub fn test(name: &str) -> bool {
     name == "linked.rs" || name.ends_with("tests.rs")
 }
 
@@ -155,6 +156,25 @@ pub fn part_named(path: &[String], kinds: &[&str], known: &[String]) -> String {
     led.chain(module).find(|p| known.contains(p)).unwrap_or_else(|| ROOT.into())
 }
 
+/// The JSONs of the part's directory `dir`, each naming what the code beside it is ([`beside`]):
+/// those in it, and in each directory of it that is not one's own.
+pub fn jsons(dir: &Path) -> Vec<PathBuf> {
+    let of = |dir: &Path| names(dir, |p| p.is_file() && p.extension().is_some_and(|x| x == "json")).into_iter().map(|n| dir.join(n)).collect::<Vec<_>>();
+    let mut all = of(dir);
+    for place in names(dir, Path::is_dir) {
+        let json = dir.join(format!("{place}.json"));
+        if !all.contains(&json) {
+            all.extend(of(&dir.join(place)));
+        }
+    }
+    all
+}
+
+/// The code of what `json` names: the `.rs` of its stem beside it, or the `mod.rs` of that directory.
+pub fn beside(json: &Path) -> Option<PathBuf> {
+    [json.with_extension("rs"), json.with_extension("").join("mod.rs")].into_iter().find(|p| p.is_file())
+}
+
 /// Every directory below `dir` whose `mod.rs` states a component ([`Parts::of`]), into `out`.
 fn components(dir: &Path, out: &mut Vec<PathBuf>) {
     for name in names(dir, Path::is_dir) {
@@ -187,13 +207,27 @@ impl Parts {
             made.push((name, all));
         };
         let mut stated = vec![];
+        // Of each part lying in another's directory with a JSON, its path and that one's.
+        let mut laid: Vec<(String, String)> = vec![];
+        let mut owned = BTreeMap::new();
         for kind in kinds {
-            for name in names(&root.join(kind), |p| p.join("mod.rs").is_file()) {
-                one(format!("{kind}/{name}"), &[root.join(kind).join(&name)], &[], root);
+            for name in names(&root.join(kind), |p| p.join("mod.rs").is_file() || p.join("contract.rs").is_file()) {
+                let dir = root.join(kind).join(&name);
+                one(format!("{kind}/{name}"), std::slice::from_ref(&dir), &[], root);
+                for json in jsons(&dir) {
+                    let own = json.with_extension("");
+                    let part = relative(&own, root);
+                    one(part.clone(), std::slice::from_ref(&own), &[json.clone(), own.with_extension("rs")], root);
+                    let text = beside(&json).and_then(|p| fs::read_to_string(p).ok()).unwrap_or_default();
+                    if text.contains("pub fn component()") {
+                        owned.insert(own.file_name().map_or(String::new(), |n| n.to_string_lossy().into()), part.clone());
+                    }
+                    laid.push((part, format!("{kind}/{name}")));
+                }
             }
             components(&root.join(kind), &mut stated);
         }
-        let mut owned = BTreeMap::new();
+        stated.retain(|dir| !laid.iter().any(|(part, _)| *part == relative(dir, root)));
         for dir in stated {
             let part = relative(&dir, root);
             // One of a kind (`KIND/NAME`) is a part already.
@@ -221,6 +255,12 @@ impl Parts {
             let own = source.file_stem().map(|s| beside.join(s)).into_iter().collect::<Vec<_>>();
             one(source_part(source), &own, &[source.into()], beside);
         }
+        for (name, files) in &mut made {
+            let own = laid.iter().filter(|(_, within)| within == name).map(|(part, _)| part);
+            for part in own {
+                files.retain(|(f, _)| f.strip_prefix(part.as_str()).is_none_or(|rest| !(rest.starts_with('/') || rest == ".json" || rest == ".rs")));
+            }
+        }
         let known: Vec<String> = made.iter().map(|(n, _)| n.clone()).collect();
         let mut parts = Parts { components: owned, ..Parts::default() };
         for (name, files) in made {
@@ -228,6 +268,12 @@ impl Parts {
             for (_, bytes) in &files {
                 let Ok(text) = std::str::from_utf8(bytes) else { continue };
                 uses.extend(named(text).iter().map(|path| part_named(path, kinds, &known)));
+            }
+            // What it says of its type by `super` is no path of the crate.
+            uses.extend(laid.iter().filter(|(part, _)| *part == name).map(|(_, within)| within.clone()));
+            for source in sources.iter().filter(|s| source_part(s) == name) {
+                let types = names(&source.with_extension("").join("nodes"), Path::is_dir);
+                uses.extend(types.iter().map(|ty| format!("nodes/{ty}")).filter(|ty| known.contains(ty)));
             }
             if name != CORE {
                 uses.push(CORE.into());
@@ -258,7 +304,7 @@ impl Parts {
 }
 
 /// The names in `dir` whose path `keep` keeps, sorted.
-fn names(dir: &Path, keep: impl Fn(&Path) -> bool) -> Vec<String> {
+pub fn names(dir: &Path, keep: impl Fn(&Path) -> bool) -> Vec<String> {
     let Ok(entries) = fs::read_dir(dir) else { return vec![] };
     let mut names: Vec<String> =
         entries.flatten().filter(|e| keep(&e.path())).map(|e| e.file_name().to_string_lossy().to_string()).collect();

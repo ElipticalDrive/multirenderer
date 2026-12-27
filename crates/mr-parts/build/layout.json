@@ -1,0 +1,83 @@
+{
+  "": "How a node type's directory is laid out and what its nodes' JSON says: read by build/nodes.rs and by scripts/layout.py, so both say one thing in the same words.",
+  "places": {
+    "nodes/T": "a node",
+    "nodes/T/references": "a reference",
+    "nodes/T/generators": "a generator",
+    "nodes/T/probes": "a probe",
+    "nodes/T/tests": "a procedure",
+    "procedures": "a procedure"
+  },
+  "keys": {
+    "a node": [
+      "does: a text",
+      "reference: a path or null",
+      "procedures?: a list of a use",
+      "loss?: a loss",
+      "settles?: a whole number",
+      "unlisted?: a text"
+    ],
+    "a reference": [
+      "does: a text",
+      "job?: texts by name",
+      "procedures?: a list of a use"
+    ],
+    "a generator": [
+      "does: a text",
+      "job?: texts by name",
+      "procedures?: a list of a use",
+      "unlisted?: a text"
+    ],
+    "a probe": [
+      "does: a text",
+      "job?: texts by name",
+      "procedures?: a list of a use"
+    ],
+    "a procedure": [
+      "does: a text",
+      "judges: one of",
+      "gate: one of"
+    ],
+    "a use": [
+      "run: a path",
+      "with?: values by name"
+    ],
+    "a loss": [
+      "why: a text",
+      "design?: true",
+      "rounding?: whole numbers by name",
+      "departs?: a list of a departure"
+    ],
+    "a departure": [
+      "without?: a text",
+      "knob?: a text",
+      "at?: a number",
+      "rounding: whole numbers by name"
+    ]
+  },
+  "one of": {
+    "judges": ["node against reference", "reference alone", "node alone"],
+    "gate": ["step", "landing"]
+  },
+  "either": { "a loss": ["design", "rounding"], "a departure": ["without", "knob"] },
+  "together": { "a loss": [["departs", "rounding"]], "a departure": [["knob", "at"], ["at", "knob"]] },
+  "leads to": { "reference": "reference", "run": "procedure" },
+  "says": {
+    "code": "no {name}.rs and no {name}/mod.rs beside it",
+    "name": "a name is lower snake case (it becomes a module)",
+    "twice": "{other} has its name",
+    "place": "no node lies in {place}/; places: {all}",
+    "undeclared": "no contract.rs says what the node type {type} is",
+    "json": "is no JSON object",
+    "unknown": "unknown key \"{key}\"; {of}'s keys: {all}",
+    "missing": "no key \"{key}\", which {of} states",
+    "unsaid": "no key \"{key}\" (null says: untested)",
+    "kind": "\"{key}\": is not {kind}",
+    "one of": "\"{key}\": is not one of: {all}",
+    "either": "{of} states one of: {all}",
+    "together": "\"{key}\" without \"{other}\"",
+    "nothing": "\"{key}\": \"{path}\" points at nothing; this type's {what}s: {all}",
+    "what": "\"{key}\": \"{path}\" is no {what}; this type's {what}s: {all}",
+    "type": "\"{key}\": \"{path}\" is of the node type {type}"
+  }
+}

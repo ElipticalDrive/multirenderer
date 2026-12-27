@@ -211,6 +211,29 @@ fn a_component_of_the_program_meets_the_library_s_checks_there_and_here() {
     assert!(checked.failures.iter().all(|f| !f.contains("own_curve")), "{checked:?}");
 }
 
+/// Nodes of a program's own laid out beside its source as the library's are, in their node type's
+/// directory with their facts in JSON, are found by its host's build, and one is checked against the
+/// reference its JSON alone names; a JSON naming none is refused by the build, in the same words as
+/// the library's.
+#[test]
+fn a_program_s_nodes_laid_out_in_their_type_s_directory_are_found_by_its_host() {
+    let checked = mr_parts::host::check(&source("laid_out.rs")).unwrap_or_else(|d| panic!("{d:?}"));
+    assert!(checked.failures.is_empty(), "{:?}", checked.failures);
+    assert!(checked.lines.iter().any(|l| l.starts_with("halved vs halved_reference ")), "{:?}", checked.lines);
+    let own = mr_parts::host::derived(&source("laid_out.rs"));
+    assert!(own.runs.iter().any(|r| r == "nodes/tone"), "{own:?}");
+
+    let dir = mr_testing::Scratch::new("laid-out-wrong");
+    let ty = dir.join("laid_out/nodes/tone");
+    std::fs::create_dir_all(&ty).unwrap();
+    std::fs::copy(source("laid_out.rs"), dir.join("laid_out.rs")).unwrap();
+    std::fs::copy(source("laid_out/nodes/tone/halved.rs"), ty.join("halved.rs")).unwrap();
+    std::fs::copy(source("laid_out/nodes/tone/halved.json"), ty.join("halved.json")).unwrap();
+    let said = mr_parts::host::build(&dir.join("laid_out.rs")).expect_err("its reference is not there");
+    let want = "nodes/tone/halved.json: \"reference\": \"references/halved_reference\" points at nothing; this type's references: none";
+    assert!(said.iter().any(|d| d.message.contains(want)), "{said:?}");
+}
+
 /// A component of the program no reference judges (a copy of the library's first such that is no
 /// probe: a second probe of one edge type is refused as that, before its features are asked),
 /// declaring a feature no input of it reads from a type stating it, fails its checks as never

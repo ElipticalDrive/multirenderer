@@ -3,7 +3,8 @@
 //! no other file lists it. A component's `mod.rs` has `pub fn component() -> mr_core::Component`
 //! and the line `pub type Is<'s> = ...::nodes::TYPE::NAME<'s>;` (its node type's placed node), read
 //! here: it is a Rust value in that type's enum (`src/parts.rs`), which is the type it is listed as
-//! of; a node type's `pub fn node_type() -> mr_core::NodeType`; an edge
+//! of; a node type's `pub fn node_type() -> mr_core::NodeType`. A node may lie in its node type's
+//! directory instead, its facts in a JSON beside its code (`build/nodes.rs`); an edge
 //! type's `pub fn edge_type() -> crate::EdgeType`, and its directory may hold `generators/`, every
 //! subdirectory of it with a `mod.rs` a generator
 //! the type supplies (a component making its values, written as any and listed in the library with
@@ -14,20 +15,32 @@
 //! the code written here, so one missing or not `pub` does not build. Beside the parts, every
 //! `programs/<name>.rs` is a renderer written as a Rust program:
 //! a module whose struct `Renderer` builds it (`mr_core::structure::Build`).
+use nodes::camel;
 use std::{collections::BTreeMap, env, fmt::Write as _, fs, path::Path};
 
 // Shared with a host's build script (`src/host.rs`), whose part of it this one does not use.
 #[allow(dead_code)]
 #[path = "build/code.rs"]
 mod code;
+// Shared likewise.
+#[allow(dead_code)]
+#[path = "build/nodes.rs"]
+mod nodes;
 
 fn main() {
     compiler();
     let manifest = env::var("CARGO_MANIFEST_DIR").unwrap();
     let roots = [Path::new(&manifest)];
     let mut code = String::new();
-    let mut list = String::new();
+    // Each part's line, by its kind and name.
+    let mut list: Vec<(usize, String, String)> = vec![];
     let mut components = String::new();
+    let laid = nodes::Read::of(Path::new(&manifest), None);
+    // (One that is not there would have the build run again each time.)
+    for dir in [Path::new(&manifest).join("procedures")].iter().filter(|d| d.is_dir()) {
+        println!("cargo::rerun-if-changed={}", dir.display());
+    }
+    nodes::held(&laid);
     let mut nodes: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut apis = String::new();
     let mut edges = String::new();
@@ -45,7 +58,7 @@ fn main() {
         ("apis", "Api"),
         ("worlds", ""),
     ];
-    for (dir, kind) in kinds {
+    for (at, (dir, kind)) in kinds.into_iter().enumerate() {
         writeln!(code, "pub mod {dir} {{").unwrap();
         writeln!(linked, "mod {dir} {{").unwrap();
         for root in &roots {
@@ -56,7 +69,7 @@ fn main() {
             };
             let mut names: Vec<_> = entries
                 .filter_map(|e| e.ok())
-                .filter(|e| e.path().join("mod.rs").is_file())
+                .filter(|e| e.path().join("mod.rs").is_file() || laid.types.keys().any(|ty| dir == "nodes" && e.file_name() == ty.as_str()))
                 .map(|e| {
                     e.file_name()
                         .into_string()
@@ -81,27 +94,29 @@ fn main() {
                         .unwrap();
                 }
                 println!("cargo::rerun-if-changed={}", base.join(&name).display());
-                writeln!(
-                    code,
-                    "    #[path = {:?}]\n    pub mod {name};",
-                    path.display().to_string()
-                )
-                .unwrap();
+                let within = laid.types.contains_key(&name) && dir == "nodes";
+                match within {
+                    true => code.push_str(&nodes::module(&laid, &name, "crate")),
+                    false => writeln!(code, "    #[path = {:?}]\n    pub mod {name};", path.display().to_string()).unwrap(),
+                }
                 if dir == "worlds" {
                     writeln!(worlds, "    all.push(({name:?}, worlds::{name}::world()));").unwrap();
                     continue;
                 }
-                writeln!(
-                    list,
-                    "    mr_core::Part {{ name: {name:?}, kind: mr_core::PartKind::{kind} }},"
-                )
-                .unwrap();
+                let part = |name: &str, kind: &str| format!("    mr_core::Part {{ name: {name:?}, kind: mr_core::PartKind::{kind} }},\n");
+                list.push((at, name.clone(), part(&name, kind)));
                 if dir == "components" {
                     writeln!(components, "            ({name:?}, mr_core::component_of::<components::{name}::Is<'static>>(components::{name}::component)),").unwrap();
                     nodes.entry(stated(&path)).or_default().push(name);
                 } else if dir == "nodes" {
                     writeln!(types, "            ({name:?}, nodes::{name}::node_type as fn() -> mr_core::NodeType),").unwrap();
-                    nodes.entry(name).or_default();
+                    let all = nodes.entry(name.clone()).or_default();
+                    for f in laid.nodes(Some(&name)).filter(|_| within) {
+                        let of = kinds.iter().position(|k| k.1 == "Component").unwrap();
+                        list.push((of, f.name.clone(), part(&f.name, "Component")));
+                        writeln!(components, "            ({:?}, mr_core::component_maker(nodes::{})),", f.name, nodes::declared(f)).unwrap();
+                        all.push(f.name.clone());
+                    }
                 } else if dir == "apis" {
                     writeln!(apis, "            ({name:?}, apis::{name}::api()),").unwrap();
                     writeln!(paintings, "        ({name:?}, apis::{name}::painting()),").unwrap();
@@ -157,9 +172,12 @@ fn main() {
     writeln!(code, "}}").unwrap();
     writeln!(code, "/// Every renderer written as a Rust program (`programs/`), by name.\npub fn programs() -> Vec<Written> {{\n    vec![\n{programs}    ]\n}}").unwrap();
     let dirs = kinds.map(|k| k.0);
+    list.sort();
+    let list: String = list.into_iter().map(|l| l.2).collect();
     code_of(&manifest, &dirs);
     writeln!(code, "/// The directories whose subdirectories with a `mod.rs` are parts, one per kind of part.\npub const KINDS: &[&str] = &{dirs:?};").unwrap();
     writeln!(code, "/// Every part found, edge types, then components, then node types, then APIs, each kind sorted by name.\npub const PARTS: &[mr_core::Part] = &[\n{list}];").unwrap();
+    writeln!(code, "/// Every procedure a node may name, by its path.\npub const PROCEDURES: &[Procedure] = &[\n{}];", laid.procedures()).unwrap();
     writeln!(
         code,
         "/// The library the system uses: every component (the edge types' generators among them, all by\n/// name), node type, edge type and API.\npub fn library() -> mr_core::Library {{\n    static CODE: std::sync::OnceLock<std::sync::Arc<mr_core::far::Code>> = std::sync::OnceLock::new();\n    let mut components = vec![\n{components}    ];\n    components.extend(generators());\n    components.sort_by_key(|(name, _)| *name);\n    mr_core::Library::new(\n        components,\n        vec![\n{types}        ],\n        vec![\n{apis}        ],\n    )\n    .with_edges(edge_types().iter().map(|(name, t)| (*name, t.ports.clone())).collect())\n    .with_code(CODE.get_or_init(|| std::sync::Arc::new(code())).clone())\n}}"
@@ -187,11 +205,6 @@ fn stated(path: &Path) -> String {
         (Some(ty), Some(module)) if ty == camel(module) => module.into(),
         _ => panic!("{}: a node states its type by a line `pub type Is<'s> = crate::nodes::TYPE::NAME<'s>;`, NAME the module's in camel case", path.display()),
     }
-}
-
-/// The part's name `name` as that of a Rust type or value: `some_part` as `SomePart`.
-fn camel(name: &str) -> String {
-    name.split('_').filter(|w| !w.is_empty()).map(|w| w[..1].to_uppercase() + &w[1..]).collect()
 }
 
 /// Tells the library which compiler it is built with, by its path in its sysroot (`rustc.txt`): what

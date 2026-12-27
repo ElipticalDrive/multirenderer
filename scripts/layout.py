@@ -3,15 +3,24 @@
 
   scripts/layout.py                 check; prints errors, warnings and one line of totals; exit 1
                                     on an error
-  scripts/layout.py --self-check    the check over planted trees
+  scripts/layout.py --self-check    the check over planted trees, and over the nodes laid out wrong
+                                    that the build's own test refuses
 
 Errors: a page of docs/ over WORDS words; a directory of the first two levels without its line
 in the Layout. Warnings: a source file over LINES lines; a directory of more than ENTRIES
 entries whose line does not say it is `flat`. A line is "- `PATH/`: what it holds", with
 `(flat)` before the colon where the directory's entries are found by name through a tool, or
-`(vendored)` where what lies under it is another's: it is held to no size."""
+`(vendored)` where what lies under it is another's: it is held to no size.
+
+Errors too, without building, in the build's words: what is wrong in a node type's directory
+(`nodes/TYPE/`, of the library and of a program's own beside its source) with a node's, a
+reference's or a procedure's JSON, its keys, where it lies and what it points at. The places, the
+keys and the words are `crates/mr-parts/build/layout.json`'s, which `build/nodes.rs` reads too."""
+import json
 import pathlib
+import posixpath
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,6 +29,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PAGE = "docs/development.md"
 WORDS, LINES, ENTRIES = 2500, 2000, 50
 SOURCE = (".rs", ".py", ".wgsl")
+PARTS = "crates/mr-parts"
+LAID = json.loads((ROOT / PARTS / "build/layout.json").read_text())
 LINE = re.compile(r"- `([^`]+)/`(?: \((flat|vendored)\))?: \S")
 
 
@@ -52,6 +63,150 @@ def check(root, files):
             if (n := len((root / f).read_bytes().splitlines())) > LINES:
                 warnings.append(f"{f}: {n} lines, more than {LINES}: divide it by subject")
     return errors, warnings
+
+
+def said(error, /, **names):
+    """The words of the error `error`, each `{NAME}` put in."""
+    words = LAID["says"][error]
+    for name, value in names.items():
+        words = words.replace("{%s}" % name, value)
+    return words
+
+
+def fits(v, kind):
+    """Whether `v` is of the kind `kind`, of those that are no thing with keys of its own."""
+    whole = lambda v: type(v) is int and 0 <= v < 1 << 64
+    by_name = lambda of: isinstance(v, dict) and bool(v) and all(map(of, v.values()))
+    text = lambda v: isinstance(v, str) and bool(v)
+    return {"a text": text, "a path": text, "a path or null": lambda v: v is None or text(v),
+            "a whole number": whole, "a number": lambda v: type(v) in (int, float),
+            "true": lambda v: v is True, "texts by name": lambda _: by_name(text),
+            "whole numbers by name": lambda _: by_name(whole),
+            "values by name": lambda v: isinstance(v, dict)}[kind](v)
+
+
+def keys(says, of):
+    """(what is wrong with the keys of `says`, a thing of the kind `of`; the (key, path) of what in
+    it leads somewhere)."""
+    wrong, led = [], []
+    known = [k.split(": ") for k in LAID["keys"][of]]
+    names = [k.rstrip("?") for k, _ in known]
+    every = ", ".join(names)
+    wrong += [said("unknown", key=k, of=of, all=every) for k in sorted(set(says) - set(names))]
+    for (stated, kind), key in zip(known, names):
+        if key not in says:
+            if not stated.endswith("?"):
+                wrong.append(said("unsaid" if kind.endswith("or null") else "missing", key=key, of=of))
+            continue
+        v, inner = says[key], kind.removeprefix("a list of ")
+        if kind == "one of":
+            if v not in LAID["one of"][key]:
+                wrong.append(said("one of", key=key, all=", ".join(LAID["one of"][key])))
+        elif inner in LAID["keys"]:
+            each = [v] if inner == kind else v
+            if isinstance(each, list) and all(isinstance(o, dict) for o in each):
+                for o in each:
+                    more = keys(o, inner)
+                    wrong += more[0]
+                    led += more[1]
+            else:
+                wrong.append(said("kind", key=key, kind=kind))
+        elif not fits(v, kind):
+            wrong.append(said("kind", key=key, kind=kind))
+        elif key in LAID["leads to"] and v is not None:
+            led.append((key, v))
+    either = LAID["either"].get(of)
+    if either and sum(k in says for k in either) != 1:
+        wrong.append(said("either", of=of, all=", ".join(either)))
+    wrong += [said("together", key=k, other=other) for k, other in LAID["together"].get(of, [])
+              if k in says and other not in says]
+    return wrong, led
+
+
+def laid(root, files, library=None):
+    """(the JSONs found, each a dict; the errors) of the nodes laid out in the directory `root`, whose
+    files are `files`, paths relative to it; `library`: that of the library, (its JSONs, its files),
+    where `root` is a program's."""
+    held, beside = set(files), library or ([], set())
+    found, wrong = [], []
+    by_type = {}
+    for f in files:
+        parts = f.split("/")
+        if parts[0] == "nodes" and len(parts) > 2:
+            by_type.setdefault(parts[1], []).append(f)
+    declares = lambda ty, held: any(f"nodes/{ty}/{f}" in held for f in ("contract.rs", "mod.rs"))
+
+    def add(ty, place, kind, path):
+        at = path.removesuffix(".json")
+        name = posixpath.basename(at)
+        put = lambda error, **names: wrong.append(f"{path}: {said(error, **names)}")
+        if kind is None:
+            places = sorted(p.removeprefix("nodes/T/") for p in LAID["places"] if p.startswith("nodes/T/"))
+            return put("place", place=place, all=", ".join(places))
+        if not re.fullmatch("[a-z][a-z0-9_]*", name):
+            put("name")
+        code = {f"{at}.rs", f"{at}/mod.rs"} & held
+        if not code:
+            put("code", name=name)
+        try:
+            says = json.loads((root / path).read_text())
+        except ValueError:
+            says = None
+        if not isinstance(says, dict):
+            put("json")
+        elif code:
+            found.append(dict(ty=ty, place=place, kind=kind, name=name, at=at, says=says))
+
+    for ty, own in sorted(by_type.items()):
+        here = f"nodes/{ty}/"
+        jsons = [f for f in own if f.endswith(".json") and f.count("/") == 2]
+        dirs = sorted({f.split("/")[2] for f in own if f.count("/") > 2})
+        jsons = sorted(jsons) + [f for d in dirs if f"{here}{d}.json" not in jsons
+                                 for f in sorted(own) if f.endswith(".json") and posixpath.dirname(f) == here + d]
+        if jsons and not declares(ty, held) and not declares(ty, beside[1]):
+            wrong.append(f"nodes/{ty}: {said('undeclared', type=ty)}")
+        for f in jsons:
+            place = "/".join(f.split("/")[2:-1])
+            add(ty, place, LAID["places"].get(f"nodes/T/{place}" if place else "nodes/T"), f)
+    for f in sorted(f for f in files if re.fullmatch(r"procedures/[^/]+\.json", f)):
+        add("", "", LAID["places"]["procedures"], f)
+
+    every = found + beside[0]
+    for k, f in enumerate(found):
+        put = lambda text: wrong.append(f"{f['at']}.json: {text}")
+        same = [o for o in found[:k] if o["name"] == f["name"] and "a procedure" not in (o["kind"], f["kind"])]
+        if same:
+            put(said("twice", other=f"{same[0]['at']}.json"))
+        why, led = keys(f["says"], f["kind"])
+        for w in why:
+            put(w)
+        for key, path in led:
+            what = LAID["leads to"][key]
+            to = posixpath.normpath(posixpath.join(posixpath.dirname(f["at"]), path))
+            up = "../" if f["place"] else ""
+            of = sorted(f"{up}{o['place']}/{o['name']}" for o in every
+                        if f["ty"] and o["ty"] == f["ty"] and o["kind"] == f"a {what}")
+            names = dict(key=key, path=path, what=what, all=", ".join(of) or "none")
+            there = next((o for o in every if o["at"] == to), None)
+            if there is None:
+                put(said("nothing", **names))
+            elif there["ty"] not in ("", f["ty"]):
+                put(said("type", key=key, path=path, type=there["ty"]))
+            elif there["kind"] != f"a {what}":
+                put(said("what", **names))
+    return found, wrong
+
+
+def check_laid(root, files):
+    """The errors of every directory of the tree holding nodes laid out so: the library's (named as
+    the build names them), then a program's or the fixtures', laid over it."""
+    of = lambda d: [f.removeprefix(f"{d}/") for f in files if f.startswith(f"{d}/")]
+    library = of(PARTS)
+    found, errors = laid(root / PARTS, library)
+    others = {m.group(1) for f in files if (m := re.match(r"(.+?)/nodes/[^/]+/(?:[^/]+/)?[^/]+\.json$", f))}
+    for d in sorted(others - {PARTS}):
+        errors += [f"{d}/{e}" for e in laid(root / d, of(d), (found, set(library)))[1]]
+    return errors
 
 
 def tree():
@@ -98,7 +253,25 @@ def self_check():
         for kind, want, said in zip(("errors", "warnings"), (errors, warnings), got):
             if len(want) != len(said) or not all(all(w in s for w in ws) for ws, s in zip(want, said)):
                 bad.append(f"{name}: {kind} {said}, not those of {want}")
-    print(f"layout --self-check: {'ok' if not bad else 'FAILED'} ({len(cases)} cases)")
+    # The nodes laid out in the fixtures, right as they stand and wrong as each case has them.
+    fixtures = ROOT / PARTS / "tests/fixtures"
+    refused = json.loads((fixtures / "refused.json").read_text())
+    for case in [{"case": "the fixtures", "with": {}, "says": []}, *refused]:
+        with tempfile.TemporaryDirectory() as root:
+            root = pathlib.Path(root)
+            for d in ("nodes", "procedures"):
+                shutil.copytree(fixtures / d, root / d)
+            for f, text in case["with"].items():
+                if text is None:
+                    (root / f).unlink()
+                else:
+                    (root / f).parent.mkdir(parents=True, exist_ok=True)
+                    (root / f).write_text(text)
+            files = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+            got = laid(root, files)[1]
+        if got != case["says"]:
+            bad.append(f"{case['case']}: {got}, not {case['says']}")
+    print(f"layout --self-check: {'ok' if not bad else 'FAILED'} ({len(cases) + len(refused) + 1} cases)")
     for b in bad:
         print(f"  {b}")
     return 1 if bad else 0
@@ -112,6 +285,7 @@ def main():
         return 2
     files = tree()
     errors, warnings = check(ROOT, files)
+    errors += check_laid(ROOT, files)
     for p in errors:
         print(p)
     for p in warnings:

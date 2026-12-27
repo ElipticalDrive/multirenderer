@@ -1305,7 +1305,7 @@ def windows_checks():
 beside = {}
 
 
-CHOOSING = [["check.py", "changed", "--self-check"], ["new_component.py", "--self-check"], ["contract.py", "--self-check"]]
+CHOOSING = [["check.py", "changed", "--self-check"], ["new_component.py", "--self-check"], ["contract.py", "--self-check"], ["layout.py", "--self-check"]]
 # What a new node's skeleton is made by: where a change touches one, a skeleton of each node type is built.
 SKELETONS = {"scripts/new_component.py", "scripts/skeleton.py", "crates/mr-core/src/structure/typed.rs", "crates/mr-core/src/model/role.rs"}
 

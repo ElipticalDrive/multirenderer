@@ -1,7 +1,8 @@
 //! Adding a component, or a new edge type with a node type and a component using it, is adding
 //! their directories: a copy of the tree with only those added builds, lists them and refuses
 //! none (the new node type's metadata form, with a field and values no other type has, is
-//! touched by nothing else; the component's value fits it). Kept apart from `binding.rs`, whose
+//! touched by nothing else; the component's value fits it), as are nodes laid out in their node
+//! type's directory, their facts in JSON. Kept apart from `binding.rs`, whose
 //! tests only read files, since this one builds the copy.
 use std::process::Command;
 
@@ -52,6 +53,17 @@ fn adding_parts_touches_only_their_files() {
             listed.lines().any(|l| l == line || l.strip_prefix(&line).is_some_and(|rest| rest.starts_with(' '))),
             "`{line}` not listed:\n{listed}"
         );
+    }
+    // Those laid out in their node type's directory: each JSON but a procedure's names one.
+    let laid = fixtures.join("nodes/probe_laid");
+    let mut nodes = vec![];
+    for dir in ["", "references", "generators"] {
+        let of = std::fs::read_dir(laid.join(dir)).unwrap().flatten().map(|e| e.path());
+        nodes.extend(of.filter(|p| p.extension().is_some_and(|x| x == "json")).map(|p| p.file_stem().unwrap().to_string_lossy().into_owned()));
+    }
+    assert_eq!(nodes.len(), 4, "{nodes:?}");
+    for line in nodes.iter().map(|n| format!("Component {n}")).chain(["NodeType probe_laid".to_string()]) {
+        assert!(listed.lines().any(|l| l == line || l.strip_prefix(&line).is_some_and(|rest| rest.starts_with(' '))), "`{line}` not listed:\n{listed}");
     }
     let v = violations_typed(&tree, None, &types_with(&added));
     assert!(v.is_empty(), "{}", v.join("\n"));

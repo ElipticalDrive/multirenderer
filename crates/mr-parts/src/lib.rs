@@ -14,6 +14,28 @@ include!(concat!(env!("OUT_DIR"), "/code.rs"));
 #[allow(dead_code)]
 #[path = "../build/code.rs"]
 mod build_code;
+// What the build reads of the nodes laid out in their types' directories, tested likewise.
+#[cfg(test)]
+use build_code as code;
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../build/nodes.rs"]
+mod build_nodes;
+
+/// A procedure judging nodes, as its JSON states it (`nodes/TYPE/tests/`, `procedures/`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Procedure {
+    /// Its path in the library, without the extension.
+    pub at: &'static str,
+    /// What it does.
+    pub does: &'static str,
+    /// What it judges: a node against its reference, or either alone.
+    pub judges: &'static str,
+    /// The gate it runs in.
+    pub gate: &'static str,
+    /// The nodes whose JSON names it.
+    pub of: &'static [&'static str],
+}
 
 /// [`FAR`]'s literal, for text assembled at compile time (`concat!`), as the WGSL prelude is.
 #[macro_export]

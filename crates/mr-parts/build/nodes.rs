@@ -1,0 +1,526 @@
+//! The nodes laid out in their node type's directory (`nodes/TYPE/`), as the build finds them and
+//! reads what their JSON says; shared with a host's build script (`src/host.rs`), whose program's
+//! own nodes are laid out so beside its source.
+//!
+//! A JSON names a node, and its code is the `.rs` of the same stem beside it or the directory of
+//! that stem with a `mod.rs`; a `.rs` with no JSON is code the type's nodes share, and
+//! `contract.rs` declares the type. Where a node lies says what it is. The places, the keys, their
+//! kinds and the words of every error are `build/layout.json`'s, which `scripts/layout.py` reads
+//! too, so it refuses the same without building, in the same words.
+//!
+//! The facts are written as Rust ([`module`]): beside a node's module `NAME` a function `NAME`
+//! giving what its code declares with the JSON's facts put in, a reference as the value naming it.
+use std::{
+    collections::BTreeMap,
+    fmt::Write as _,
+    fs,
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
+
+use serde_json::{Map, Value};
+
+use super::code;
+
+/// The layout's one list ([`self`]).
+static LAYOUT: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(include_str!("layout.json")).expect("build/layout.json is JSON"));
+
+/// A JSON found: a node's, or a procedure's.
+#[derive(Debug)]
+pub struct Found {
+    /// Its node type; empty for a procedure every type may name.
+    pub ty: String,
+    /// The directory of the type it lies in (`references`), empty for the type's own.
+    pub place: String,
+    /// What it is, as its place says ("a node", "a reference", ..).
+    pub is: String,
+    pub name: String,
+    pub code: PathBuf,
+    /// Its path below the root, without the extension.
+    pub at: String,
+    pub says: Map<String, Value>,
+}
+
+/// A node type's directory laid out so.
+#[derive(Debug, Default)]
+pub struct Type {
+    /// The file declaring it; none: it is one of the library's, beside whose nodes these are laid.
+    pub contract: Option<PathBuf>,
+    /// The modules its nodes share, by name.
+    pub shared: Vec<(String, PathBuf)>,
+}
+
+/// What lies in a library's or a program's directory: the types by name, what their JSONs name, and
+/// every error, each naming its file.
+#[derive(Debug, Default)]
+pub struct Read {
+    pub types: BTreeMap<String, Type>,
+    pub found: Vec<Found>,
+    pub wrong: Vec<String>,
+}
+
+/// The words of the error `what`, each `{NAME}` of `with` put in.
+fn said(what: &str, with: &[(&str, &str)]) -> String {
+    let words = LAYOUT["says"][what].as_str().unwrap_or_else(|| panic!("build/layout.json says nothing of {what:?}"));
+    with.iter().fold(words.to_string(), |s, (name, value)| s.replace(&format!("{{{name}}}"), value))
+}
+
+/// The texts of the list `v`.
+fn texts(v: &Value) -> Vec<&str> {
+    v.as_array().into_iter().flatten().filter_map(Value::as_str).collect()
+}
+
+/// The names joined for people; "none" where there is none.
+fn joined<S: AsRef<str>>(names: &[S]) -> String {
+    let all: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
+    if all.is_empty() { "none".into() } else { all.join(", ") }
+}
+
+/// What lies at `place` of a node type (its own directory: empty), as the layout says; none: nothing may.
+fn lies(place: &str) -> Option<&'static str> {
+    LAYOUT["places"][if place.is_empty() { "nodes/T".into() } else { format!("nodes/T/{place}") }].as_str()
+}
+
+/// Whether `v` is of the kind `kind`, of those that are no thing with keys of its own.
+fn fits(v: &Value, kind: &str) -> bool {
+    let by_name = |of: fn(&Value) -> bool| v.as_object().is_some_and(|o| !o.is_empty() && o.values().all(of));
+    match kind {
+        "a text" | "a path" => v.as_str().is_some_and(|t| !t.is_empty()),
+        "a path or null" => v.is_null() || fits(v, "a path"),
+        "a whole number" => v.is_u64(),
+        "a number" => v.is_number(),
+        "true" => *v == Value::Bool(true),
+        "texts by name" => by_name(|v| fits(v, "a text")),
+        "whole numbers by name" => by_name(Value::is_u64),
+        "values by name" => v.is_object(),
+        _ => panic!("build/layout.json: no kind {kind:?}"),
+    }
+}
+
+/// What is wrong with the keys of `says`, a thing of the kind `of`, into `wrong`; what leads
+/// somewhere ("leads to"), by its key and path, into `led`.
+fn keys(says: &Map<String, Value>, of: &str, wrong: &mut Vec<String>, led: &mut Vec<(String, String)>) {
+    let stated = texts(&LAYOUT["keys"][of]).into_iter().map(|k| k.split_once(": ").expect("KEY: KIND"));
+    let known: Vec<(&str, bool, &str)> = stated.map(|(k, kind)| (k.trim_end_matches('?'), !k.ends_with('?'), kind)).collect();
+    let mut unknown: Vec<&String> = says.keys().filter(|k| !known.iter().any(|(n, ..)| n == *k)).collect();
+    unknown.sort();
+    let all = joined(&known.iter().map(|k| k.0).collect::<Vec<_>>());
+    wrong.extend(unknown.iter().map(|k| said("unknown", &[("key", k), ("of", of), ("all", &all)])));
+    for &(key, needed, kind) in &known {
+        let Some(v) = says.get(key) else {
+            if needed {
+                let what = if kind.ends_with("or null") { "unsaid" } else { "missing" };
+                wrong.push(said(what, &[("key", key), ("of", of)]));
+            }
+            continue;
+        };
+        let not = said("kind", &[("key", key), ("kind", kind)]);
+        let (each, inner) = match kind.strip_prefix("a list of ") {
+            Some(inner) => (v.as_array().map(|a| a.iter().collect()), inner),
+            None => (Some(vec![v]), kind),
+        };
+        if kind == "one of" {
+            let all = texts(&LAYOUT["one of"][key]);
+            if !v.as_str().is_some_and(|t| all.contains(&t)) {
+                wrong.push(said("one of", &[("key", key), ("all", &joined(&all))]));
+            }
+        } else if LAYOUT["keys"].get(inner).is_some() {
+            match each.and_then(|all: Vec<&Value>| all.into_iter().map(Value::as_object).collect::<Option<Vec<_>>>()) {
+                Some(all) => all.into_iter().for_each(|o| keys(o, inner, wrong, led)),
+                None => wrong.push(not),
+            }
+        } else if !fits(v, kind) {
+            wrong.push(not);
+        } else if let (Some(path), Some(_)) = (v.as_str(), LAYOUT["leads to"].get(key)) {
+            led.push((key.into(), path.into()));
+        }
+    }
+    let either = texts(&LAYOUT["either"][of]);
+    if !either.is_empty() && either.iter().filter(|k| says.contains_key(**k)).count() != 1 {
+        wrong.push(said("either", &[("of", of), ("all", &joined(&either))]));
+    }
+    for pair in LAYOUT["together"][of].as_array().into_iter().flatten() {
+        let [key, other] = texts(pair)[..] else { panic!("build/layout.json: together: pairs") };
+        if says.contains_key(key) && !says.contains_key(other) {
+            wrong.push(said("together", &[("key", key), ("other", other)]));
+        }
+    }
+}
+
+/// The JSONs of the node type's directory `dir`: those in it and in each directory of it that is no
+/// node's own, each with the name of that directory.
+fn jsons(dir: &Path) -> Vec<(String, PathBuf)> {
+    let all = code::jsons(dir);
+    let place = |j: &Path| j.parent().filter(|p| *p != dir).map_or(String::new(), stem);
+    all.into_iter().map(|j| (place(&j), j)).collect()
+}
+
+/// The name of the file `path` without its extension.
+fn stem(path: &Path) -> String {
+    path.file_stem().map_or(String::new(), |s| s.to_string_lossy().into())
+}
+
+/// `path`, said in a JSON lying at `at` (a path below the root, without its extension), from the
+/// root; none: it leaves the root.
+fn from_root(at: &str, path: &str) -> Option<String> {
+    let mut names: Vec<&str> = at.split('/').collect();
+    names.pop();
+    for name in path.split('/') {
+        match name {
+            ".." => drop(names.pop()?),
+            "." | "" => {}
+            name => names.push(name),
+        }
+    }
+    Some(names.join("/"))
+}
+
+/// The JSON named by its path `at` below a root, of all there may be: its type and what it is.
+fn known(at: &str, all: &[&Found]) -> Option<(String, String)> {
+    all.iter().find(|f| f.at == at).map(|f| (f.ty.clone(), f.is.clone()))
+}
+
+impl Read {
+    /// What lies in `root`; beside it, where it is a program's, `library`: the library's own
+    /// directory, whose types and references its nodes may be of and name.
+    pub fn of(root: &Path, library: Option<&Path>) -> Read {
+        let beside = library.map(|l| Read::of(l, None)).unwrap_or_default();
+        let mut read = Read::default();
+        for ty in code::names(&root.join("nodes"), Path::is_dir) {
+            let dir = root.join("nodes").join(&ty);
+            let (contract, all) = (dir.join("contract.rs"), jsons(&dir));
+            if !contract.is_file() && all.is_empty() {
+                continue;
+            }
+            let declares = |of: &Path| {
+                let files = ["contract.rs", "mod.rs"].map(|f| of.join("nodes").join(&ty).join(f));
+                files.into_iter().find(|f| f.is_file())
+            };
+            let mut one = Type { contract: declares(root), shared: vec![] };
+            // A `mod.rs`, as those types have whose nodes lie elsewhere, has its modules itself.
+            if one.contract.as_ref().is_none_or(|c| *c == contract) {
+                let rust = |p: &Path| p.extension().is_some_and(|x| x == "rs") && *p != contract;
+                let files = code::names(&dir, rust).into_iter().filter(|f| !code::test(f));
+                let shared = files.map(|f| dir.join(f)).filter(|f| !f.with_extension("json").is_file());
+                one.shared = shared.map(|f| (stem(&f), f)).collect();
+            }
+            if one.contract.is_none() && library.and_then(declares).is_none() {
+                read.wrong.push(format!("nodes/{ty}: {}", said("undeclared", &[("type", &ty)])));
+            }
+            read.types.insert(ty.clone(), one);
+            for (place, json) in all {
+                read.json(&ty, &place, lies(&place), &json);
+            }
+        }
+        for json in code::jsons(&root.join("procedures")) {
+            read.json("", "", LAYOUT["places"]["procedures"].as_str(), &json);
+        }
+        let every: Vec<&Found> = read.found.iter().chain(&beside.found).collect();
+        let mut wrong = vec![];
+        for f in &read.found {
+            let mut put = |why: String| wrong.push(format!("{}.json: {why}", f.at));
+            let node = |o: &Found| o.is != "a procedure";
+            let before = read.found.iter().take_while(|o| o.at != f.at);
+            if let Some(other) = before.filter(|o| node(o)).find(|o| node(f) && o.name == f.name) {
+                put(said("twice", &[("other", &format!("{}.json", other.at))]));
+            }
+            let (mut why, mut led) = (vec![], vec![]);
+            keys(&f.says, &f.is, &mut why, &mut led);
+            why.into_iter().for_each(&mut put);
+            for (key, path) in &led {
+                let what = LAYOUT["leads to"][key].as_str().unwrap();
+                let up = if f.place.is_empty() { "" } else { "../" };
+                let its = every.iter().filter(|o| o.ty == f.ty && !f.ty.is_empty() && o.is == format!("a {what}"));
+                let mut of: Vec<String> = its.map(|o| format!("{up}{}/{}", o.place, o.name)).collect();
+                of.sort();
+                let of = joined(&of);
+                let with = [("key", key.as_str()), ("path", path), ("what", what), ("all", &of)];
+                match from_root(&f.at, path).and_then(|at| known(&at, &every)) {
+                    None => put(said("nothing", &with)),
+                    Some((ty, _)) if ty != f.ty && !ty.is_empty() => put(said("type", &[("key", key), ("path", path), ("type", &ty)])),
+                    Some((_, is)) if is != format!("a {what}") => put(said("what", &with)),
+                    Some(_) => {}
+                }
+            }
+        }
+        read.wrong.extend(wrong);
+        read
+    }
+
+    /// The JSON `json`, of the type `ty` in its directory `place`, where `is` lies.
+    fn json(&mut self, ty: &str, place: &str, is: Option<&str>, json: &Path) {
+        let name = stem(json);
+        let dir = if ty.is_empty() { "procedures".into() } else { format!("nodes/{ty}") };
+        let at = [dir.as_str(), place, &name].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join("/");
+        let mut wrong = |what: &str, with: &[(&str, &str)]| self.wrong.push(format!("{at}.json: {}", said(what, with)));
+        let Some(is) = is else {
+            let places = LAYOUT["places"].as_object().into_iter().flatten();
+            let all: Vec<&str> = places.filter_map(|(p, _)| p.strip_prefix("nodes/T/")).collect();
+            return wrong("place", &[("place", place), ("all", &joined(&all))]);
+        };
+        let snake = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
+        if !(name.starts_with(|c: char| c.is_ascii_lowercase()) && name.chars().all(snake)) {
+            wrong("name", &[]);
+        }
+        let code = code::beside(json);
+        if code.is_none() {
+            wrong("code", &[("name", &name)]);
+        }
+        match (code, fs::read_to_string(json).ok().and_then(|t| serde_json::from_str(&t).ok())) {
+            (_, None) => wrong("json", &[]),
+            (None, _) => {}
+            (Some(code), Some(says)) => self.found.push(Found { ty: ty.into(), place: place.into(), is: is.into(), name, code, at, says }),
+        }
+    }
+
+    /// The nodes found, those of the type `ty` alone where it is given.
+    pub fn nodes(&self, ty: Option<&str>) -> impl Iterator<Item = &Found> {
+        self.found.iter().filter(move |f| f.is != "a procedure" && ty.is_none_or(|t| t == f.ty))
+    }
+
+    /// The procedures found, as Rust: each its path, what its JSON says and the nodes naming it.
+    pub fn procedures(&self) -> String {
+        let mut all = String::new();
+        for p in self.found.iter().filter(|f| f.is == "a procedure") {
+            let runs = |n: &&Found| {
+                let uses = n.says.get("procedures").and_then(Value::as_array).into_iter().flatten();
+                let mut led = uses.filter_map(|u| from_root(&n.at, u["run"].as_str()?));
+                led.any(|at| at == p.at)
+            };
+            let of: Vec<&str> = self.nodes(None).filter(runs).map(|n| n.name.as_str()).collect();
+            let text = |key: &str| p.says[key].as_str().unwrap_or_default();
+            let [does, judges, gate] = ["does", "judges", "gate"].map(text);
+            writeln!(all, "    Procedure {{ at: {:?}, does: {does:?}, judges: {judges:?}, gate: {gate:?}, of: &{of:?} }},", p.at).unwrap();
+        }
+        all
+    }
+}
+
+/// The part's name `name` as that of a Rust type or value: `some_part` as `SomePart`.
+pub fn camel(name: &str) -> String {
+    name.split('_').filter(|w| !w.is_empty()).map(|w| w[..1].to_uppercase() + &w[1..]).collect()
+}
+
+/// The path of the function giving the declaration of the node `f`, below the module of the types.
+pub fn declared(f: &Found) -> String {
+    [&f.ty, &f.place, &f.name].into_iter().filter(|p| !p.is_empty()).map(String::as_str).collect::<Vec<_>>().join("::")
+}
+
+/// The module of the type `ty` of `read`, as Rust: what declares it, its shared code, and its nodes,
+/// each a module and, of the same name, the function giving its declaration. `library`: the path of
+/// the library's crate in it.
+pub fn module(read: &Read, ty: &str, library: &str) -> String {
+    let one = &read.types[ty];
+    let place = |path: &Path| format!("#[path = {:?}]\n", path.display().to_string());
+    let mut text = format!("pub mod {ty} {{\n");
+    match &one.contract {
+        Some(file) => write!(text, "{}mod contract;\npub use contract::*;\n", place(file)).unwrap(),
+        None => writeln!(text, "pub use {library}::nodes::{ty}::*;").unwrap(),
+    }
+    for (name, file) in &one.shared {
+        writeln!(text, "{}pub mod {name};", place(file)).unwrap();
+    }
+    let mut places: BTreeMap<&str, Vec<&Found>> = BTreeMap::new();
+    read.nodes(Some(ty)).for_each(|f| places.entry(&f.place).or_default().push(f));
+    for (within, nodes) in places {
+        if !within.is_empty() {
+            writeln!(text, "pub mod {within} {{").unwrap();
+        }
+        for f in nodes {
+            let is = format!("{}{}", if within.is_empty() { "" } else { "super::" }, camel(ty));
+            writeln!(text, "{}pub mod {};", place(&f.code), f.name).unwrap();
+            writeln!(text, "/// The declaration of the node `{}`: its code's, with what its JSON says.", f.name).unwrap();
+            let is = format!("is: Some(std::any::TypeId::of::<{is}<'static>>())");
+            let (name, facts) = (&f.name, facts(read, f, library));
+            writeln!(text, "pub fn {name}() -> mr_core::Component {{\n    mr_core::Component {{ {is}, {facts}..{name}::component() }}\n}}").unwrap();
+        }
+        if !within.is_empty() {
+            text.push_str("}\n");
+        }
+    }
+    text + "}\n"
+}
+
+/// What the JSON of the node `f` says, as the fields of its declaration.
+fn facts(read: &Read, f: &Found, library: &str) -> String {
+    let mut all = String::new();
+    let mut put = |field: &str, value: String| write!(all, "{field}: {value}, ").unwrap();
+    if f.is != "a node" {
+        let is = f.is.trim_start_matches("a ");
+        let job = f.says.get("job").and_then(Value::as_object).into_iter().flatten();
+        let meta: Vec<(&str, &str)> = [("is", is)].into_iter().chain(job.map(|(k, v)| (k.as_str(), v.as_str().unwrap()))).collect();
+        put("meta", format!("&{meta:?}"));
+    }
+    for (key, v) in &f.says {
+        match key.as_str() {
+            "does" => put("doc", format!("{:?}", v.as_str().unwrap())),
+            "reference" => put("tested", match v.as_str().and_then(|p| from_root(&f.at, p)) {
+                None => "None".into(),
+                Some(at) => {
+                    let name = at.rsplit('/').next().unwrap();
+                    // A program's own is no value of the library's.
+                    match library == "crate" || !read.found.iter().any(|o| o.at == at) {
+                        true => format!("mr_core::tested_by({library}::parts::{}::{})", camel(&f.ty), camel(name)),
+                        false => format!("Some({name:?})"),
+                    }
+                }
+            }),
+            "loss" => put("loss", loss(v)),
+            "settles" => put("settles", format!("Some({v})")),
+            "unlisted" => put("unlisted", format!("Some({:?})", v.as_str().unwrap())),
+            // What it is ("job") stands above; its procedures are listed apart ([`Read::procedures`]).
+            _ => {}
+        }
+    }
+    all
+}
+
+/// The loss `v` says, as Rust.
+fn loss(v: &Value) -> String {
+    let steps = |v: &Value| {
+        let of = v["rounding"].as_object().into_iter().flatten();
+        format!("&{:?}", of.map(|(device, n)| (device.as_str(), n.as_u64().unwrap())).collect::<Vec<_>>())
+    };
+    let departs = |d: &Value| match d["without"].as_str() {
+        Some(feature) => format!("mr_core::Departs::Without({feature:?})"),
+        None => format!("mr_core::Departs::Knob({:?}, {:?})", d["knob"].as_str().unwrap(), d["at"].as_f64().unwrap()),
+    };
+    match (v.get("rounding"), v["departs"].as_array()) {
+        (None, _) => "mr_core::Loss::Design".into(),
+        (_, None) => format!("mr_core::Loss::Rounding({})", steps(v)),
+        (_, Some(all)) => {
+            let all: Vec<String> = all.iter().map(|d| format!("({}, {})", departs(d), steps(d))).collect();
+            format!("mr_core::Loss::RoundingAt({}, &[{}])", steps(v), all.join(", "))
+        }
+    }
+}
+
+/// Of a host's build: the module of the nodes laid out beside the renderer source `source`, in the
+/// directory of its stem, written into `out` as `STEM.nodes.rs`, where it changes, for the source to
+/// include; nothing where none are. An error ends the build, saying every one.
+pub fn beside(source: &Path, library: &Path, out: &Path) {
+    let root = source.with_extension("");
+    if !root.join("nodes").is_dir() {
+        return;
+    }
+    let read = Read::of(&root, Some(library));
+    held(&read);
+    let text: String = read.types.keys().map(|ty| module(&read, ty, "mr_parts")).collect();
+    let to = out.join(format!("{}.nodes.rs", stem(source)));
+    if fs::read_to_string(&to).ok().as_deref() != Some(text.as_str()) {
+        fs::write(&to, text).unwrap();
+    }
+}
+
+/// Ends the build where `read` found an error, saying every one.
+pub fn held(read: &Read) {
+    if !read.wrong.is_empty() {
+        read.wrong.iter().for_each(|w| eprintln!("error: {w}"));
+        std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixtures() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+    }
+
+    /// The files under `from`, into the same places under `to`.
+    fn copy(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for e in fs::read_dir(from).unwrap().flatten() {
+            let to = to.join(e.file_name());
+            if e.path().is_dir() {
+                copy(&e.path(), &to);
+            } else {
+                fs::copy(e.path(), to).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn a_type_s_nodes_are_found_in_its_directory_with_what_their_json_says() {
+        let read = Read::of(&fixtures(), None);
+        assert!(read.wrong.is_empty(), "{:?}", read.wrong);
+        let found: Vec<(&str, &str)> = read.found.iter().map(|f| (f.at.as_str(), f.is.as_str())).collect();
+        let want = [
+            ("nodes/probe_laid/laid_one", "a node"),
+            ("nodes/probe_laid/laid_two", "a node"),
+            ("nodes/probe_laid/generators/laid_generator", "a generator"),
+            ("nodes/probe_laid/references/laid_reference", "a reference"),
+            ("nodes/probe_laid/tests/laid_check", "a procedure"),
+            ("procedures/laid_everywhere", "a procedure"),
+        ];
+        assert_eq!(found, want);
+        let shared: Vec<&str> = read.types["probe_laid"].shared.iter().map(|s| s.0.as_str()).collect();
+        assert_eq!((read.types.len(), shared), (1, vec!["shared"]));
+        let text = module(&read, "probe_laid", "crate");
+        for says in [
+            "tested: mr_core::tested_by(crate::parts::ProbeLaid::LaidReference)",
+            "tested: None",
+            "doc: \"Gives the probe value, from one file.\"",
+            "loss: mr_core::Loss::RoundingAt(&[(\"cpu\", 0)], &[(mr_core::Departs::Knob(\"by\", 2.0), &[(\"cpu\", 1)])])",
+            "meta: &[(\"is\", \"reference\"), (\"made\", \"constant\")]",
+            "meta: &[(\"is\", \"generator\")]",
+            "pub mod references {",
+        ] {
+            assert!(text.contains(says), "{says}\n{text}");
+        }
+        let procedures = read.procedures();
+        assert!(procedures.contains("judges: \"node against reference\", gate: \"step\", of: &[\"laid_one\", \"laid_reference\"]"), "{procedures}");
+    }
+
+    /// `scripts/layout.py --self-check` holds the same cases, so both refuse in the same words.
+    #[test]
+    fn what_is_laid_out_wrong_is_refused() {
+        let cases: Value = serde_json::from_str(&fs::read_to_string(fixtures().join("refused.json")).unwrap()).unwrap();
+        for case in cases.as_array().unwrap() {
+            let root = mr_seeded::Scratch::new("laid-refused");
+            ["nodes", "procedures"].iter().for_each(|d| copy(&fixtures().join(d), &root.join(d)));
+            for (file, text) in case["with"].as_object().unwrap() {
+                let file = root.join(file);
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                match text.as_str() {
+                    Some(text) => fs::write(file, text).unwrap(),
+                    None => fs::remove_file(file).unwrap(),
+                }
+            }
+            assert_eq!(Read::of(&root, None).wrong, texts(&case["says"]), "{}", case["case"]);
+        }
+    }
+
+    /// A program's node of a type of the library's names a reference of its own or of the library's.
+    #[test]
+    fn a_program_s_nodes_are_laid_over_the_library_s() {
+        let root = mr_seeded::Scratch::new("laid-over");
+        let dir = root.join("nodes/probe_laid");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("own.rs"), "").unwrap();
+        fs::write(dir.join("own.json"), "{\"does\": \"Gives.\", \"reference\": \"references/laid_reference\"}").unwrap();
+        let read = Read::of(&root, Some(&fixtures()));
+        assert!(read.wrong.is_empty(), "{:?}", read.wrong);
+        let text = module(&read, "probe_laid", "mr_parts");
+        assert!(text.contains("tested: mr_core::tested_by(mr_parts::parts::ProbeLaid::LaidReference)"), "{text}");
+        assert!(text.contains("pub use mr_parts::nodes::probe_laid::*;"), "{text}");
+        assert_eq!(Read::of(&root, None).wrong.len(), 2);
+    }
+
+    /// The code of a node laid out so is a part of its own, its type's without it; it runs its type's.
+    #[test]
+    fn a_node_s_code_is_its_own_part() {
+        let root = mr_seeded::Scratch::new("laid-parts");
+        copy(&fixtures().join("nodes"), &root.join("nodes"));
+        let parts = || code::Parts::of(&root, &["nodes"], &root.join("core"), &[]);
+        let (one, ty) = ("nodes/probe_laid/laid_one", "nodes/probe_laid");
+        let before = parts();
+        assert_eq!(before.components["laid_reference"], "nodes/probe_laid/references/laid_reference");
+        assert!(before.components.len() == 4 && before.runs(one).iter().any(|p| p == ty), "{:?}", before.components);
+        fs::write(root.join(one).with_extension("json"), "{}").unwrap();
+        let after = parts();
+        assert_ne!(before.found[one].0, after.found[one].0);
+        assert_eq!(before.found[ty].0, after.found[ty].0);
+    }
+}

@@ -24,6 +24,12 @@
 //! its own components' code as a shipped program's does ([`mr_core::far::identity`]). Asked
 //! [`FAR`], a host's program serves as a far machine ([`main`], [`far_side`]).
 //!
+//! Nodes of a source's own may be laid out as the library's are, in the directory of its stem
+//! (`NAME/nodes/TYPE/`, `build/nodes.rs`), of the library's node types: the host's build finds them
+//! and writes their module, which the source includes
+//! (`mod nodes { include!(concat!(env!("OUT_DIR"), "/NAME.nodes.rs")); }`) and places from
+//! (`s.own_node("NODE", nodes::TYPE::NODE)`).
+//!
 //! A host is built ([`build`]), then started as a worker ([`start`]) compiling with the options
 //! it is handed on its command line, as the workspace's own program takes them
 //! ([`option_args`]). What it was built from, its source and every file cargo says it read, is
@@ -252,7 +258,7 @@ fn said(message: String) -> Vec<Diagnostic> {
 /// where it changes; `of`: what the host is of.
 fn build_script(root: &Path, of: &Path, sources: &[PathBuf]) -> String {
     let (parts, core) = crates();
-    let code = parts.join("build").join("code.rs");
+    let [code, nodes] = ["code.rs", "nodes.rs"].map(|f| parts.join("build").join(f));
     let mut watched: Vec<PathBuf> = crate::KINDS.iter().chain(&["src", "programs"]).map(|k| parts.join(k)).collect();
     watched.push(core.clone());
     watched.extend(sources.iter().flat_map(|s| [s.clone(), s.with_extension("")]));
@@ -260,7 +266,8 @@ fn build_script(root: &Path, of: &Path, sources: &[PathBuf]) -> String {
     format!(
         "//! The build script of the host of {of:?}, made by mr_parts::host: the workspace's,\n\
          //! then what the components each renderer there defines run.\n\
-         #[path = {workspace:?}]\nmod workspace;\n#[allow(dead_code)]\n#[path = {code:?}]\nmod code;\n\n\
+         #[path = {workspace:?}]\nmod workspace;\n#[allow(dead_code)]\n#[path = {code:?}]\nmod code;\n\
+         #[allow(dead_code)]\n#[path = {nodes:?}]\nmod nodes;\n\n\
          use std::path::Path;\n\n\
          fn main() {{\n    workspace::main();\n\
          \x20   let (parts, core) = (Path::new({parts:?}), Path::new({core:?}));\n\
@@ -269,7 +276,9 @@ fn build_script(root: &Path, of: &Path, sources: &[PathBuf]) -> String {
          println!(\"cargo::rerun-if-changed={{watched}}\");\n        }}\n    }}\n\
          \x20   let found = code::Parts::of(parts, &{kinds:?}, core, &sources);\n\
          \x20   let text = code::written_sources(&found, &sources);\n\
-         \x20   let own = Path::new(&std::env::var(\"OUT_DIR\").unwrap()).join(\"own.rs\");\n\
+         \x20   let out = std::env::var(\"OUT_DIR\").unwrap();\n\
+         \x20   sources.iter().for_each(|s| nodes::beside(s, parts, Path::new(&out)));\n\
+         \x20   let own = Path::new(&out).join(\"own.rs\");\n\
          \x20   if std::fs::read_to_string(&own).ok().as_deref() != Some(text.as_str()) {{\n        \
          std::fs::write(&own, text).unwrap();\n    }}\n}}\n",
         workspace = root.join("build.rs"),
@@ -315,6 +324,8 @@ fn build_of(of: &Path, sources: &[PathBuf]) -> Result<Vec<Host>, Vec<Diagnostic>
     let manifest = format!(
         "[package]\nname = {name:?}\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\nbuild = {:?}\n\n\
          [dependencies]\nmr-core = {{ path = {:?} }}\nmr-parts = {{ path = {:?}, features = {features:?} }}\n\n\
+         # Its build script reads the JSON of the nodes laid out beside a source.\n\
+         [build-dependencies]\nserde_json = \"1\"\n\n\
          # Its own workspace, not the one around it.\n[workspace]\n{}",
         dir.join("build.rs").display().to_string(),
         at("crates/mr-core"),

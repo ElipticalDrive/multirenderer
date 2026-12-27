@@ -250,9 +250,13 @@ pub fn violations_typed(root: &Path, only: Option<(&str, &str)>, types: &[(&str,
             // A generator an edge type supplies is a component: it names its ports' edge types.
             let within = file.strip_prefix(root.join(PARTS).join("edges")).unwrap_or(Path::new(""));
             let generator = within.iter().skip_while(|c| *c != "generators").nth(1).and_then(|c| c.to_str());
+            // A node type laid out with its nodes in its directory: what lies there but its contract is theirs.
+            let ty = file.strip_prefix(root.join(PARTS).join("nodes")).ok().and_then(|f| f.iter().next());
+            let contract = ty.map(|ty| root.join(PARTS).join("nodes").join(ty).join("contract.rs"));
+            let laid = contract.is_some_and(|c| c.is_file() && *file != c);
             let user = match *kind {
                 "edges" => under("components") || under("nodes") || under("worlds") || source || generator.is_some(),
-                "apis" => under("components") || under("edges"),
+                "apis" => under("components") || under("edges") || laid,
                 "nodes" => source || types.iter().any(|(c, t)| t == name && (generator == Some(c) || file.starts_with(root.join(PARTS).join("components").join(c)))),
                 _ => false,
             };
