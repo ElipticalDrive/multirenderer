@@ -1,6 +1,9 @@
 //! What the editor's test binaries share: a window's user (`Hand`), who drives the app by a
 //! pointer and keys without a window, and the shapes and texts seen.
 #![allow(dead_code)]
+#[cfg(unix)]
+pub mod pipe;
+
 use std::{fs, path::PathBuf, time::Instant};
 
 use egui::{Color32, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
@@ -377,7 +380,7 @@ pub fn source(name: &str) -> String {
 
 /// A directory of the test's own (by its thread's name) in this process: the same test run beside
 /// it by another process writes over no file saved here before it is built.
-fn own_dir() -> PathBuf {
+pub fn own_dir() -> PathBuf {
     let test: String = std::thread::current().name().unwrap_or("test").chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("own").join(format!("{test}-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
@@ -434,19 +437,6 @@ pub fn made(g: &BuiltStructure) -> mr_editor::doc::Document {
     let mut doc = mr_editor::doc::Document::unbuilt(&file).unwrap();
     doc.edit(&mr_editor::doc::Edit::Insert(Box::new(g.clone()))).unwrap_or_else(|e| panic!("{e}\n{g}"));
     doc
-}
-
-/// Writes `text` to the pipe `path` at every read (a program's file is read again as its host
-/// is built), from a thread of its own: each time a while after the last, its reader having
-/// read it to its end (written again at once, the pipe still open, a reader would read it twice).
-#[cfg(unix)]
-pub fn serve(path: &std::path::Path, text: impl AsRef<[u8]>) {
-    let (path, text) = (path.to_path_buf(), text.as_ref().to_vec());
-    // A reader that leaves before the end fails that write alone.
-    std::thread::spawn(move || loop {
-        let _ = fs::write(&path, &text);
-        std::thread::sleep(std::time::Duration::from_millis(200));
-    });
 }
 
 /// `text` in a file every test shares, named by what it holds (written where it differs).

@@ -38,6 +38,8 @@ use mr_parts::flown::Pose;
 mod about_the_eye;
 use crate::common;
 use common::*;
+#[cfg(unix)]
+use common::pipe::Pipe;
 
 mr_core::roles! { in { size } out { cells } }
 
@@ -2294,18 +2296,6 @@ fn the_window_opens_at_a_share_of_its_screen_unless_a_size_is_kept() {
     assert_eq!(sized(false), vec![]);
 }
 
-/// A named pipe at `path`, in a directory of its own made anew: opening it waits until its
-/// other end is opened, so a file read or written there is held until the test lets it go.
-#[cfg(unix)]
-fn pipe(dir: &str, name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(dir);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(name);
-    assert!(std::process::Command::new("mkfifo").arg(&path).status().unwrap().success());
-    path
-}
-
 /// A program's source that does not build: its head comment read, no host made.
 #[cfg(unix)]
 const HELD: &str = "//! Held.\nnot a program\n";
@@ -2314,29 +2304,79 @@ const HELD: &str = "//! Held.\nnot a program\n";
 #[cfg(unix)]
 const UNREAD: &[u8] = &[0xff, 0xfe, 0xfd];
 
+/// Set where this test binary was started again as another run of the tests.
+#[cfg(unix)]
+const SECOND_RUN: &str = "MR_PIPE_SECOND_RUN";
+
+/// Two runs of one test in one tree have pipes of their own: one begun while the other's reader
+/// stands waiting takes nothing from it, and what is served then reaches that reader.
+#[cfg(unix)]
+#[test]
+fn a_second_run_of_a_test_leaves_the_pipes_of_the_first_alone() {
+    let held = Pipe::new("held.rs");
+    if std::env::var(SECOND_RUN).is_ok() {
+        return;
+    }
+    // Which pipe it is: one made anew at its path is another, made later.
+    let which = || fs::metadata(held.path()).map(|m| { use std::os::unix::fs::MetadataExt; (m.ino(), m.ctime(), m.ctime_nsec()) }).ok();
+    let (path, before) = (held.path().to_path_buf(), which());
+    let reader = std::thread::spawn(move || fs::read_to_string(path));
+    let name = mr_testing::test_name(module_path!(), "a_second_run_of_a_test_leaves_the_pipes_of_the_first_alone");
+    let second = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", &name]).env(SECOND_RUN, "1").output().unwrap();
+    assert!(second.status.success() && String::from_utf8_lossy(&second.stdout).contains("1 passed"), "{second:?}");
+    assert!(before.is_some() && which() == before, "the pipe its reader waits at is gone, or another");
+    held.serve(HELD);
+    assert_eq!(reader.join().unwrap().unwrap(), HELD);
+}
+
+/// An end of a pipe whose other never comes stands no longer than the pipe allows, and the test
+/// is told what it waited for: one who reads what nobody writes, who writes what nobody reads,
+/// and the test that never comes with its own end.
+#[cfg(unix)]
+#[test]
+fn an_end_of_a_pipe_left_alone_fails_its_test_by_what_it_waited_for() {
+    let short = |name: &str| Pipe::watched(Pipe::made(own_dir().join(name)), Duration::from_millis(500));
+    let said = |what: Box<dyn FnOnce() + '_>| *std::panic::catch_unwind(std::panic::AssertUnwindSafe(what)).unwrap_err().downcast::<String>().unwrap();
+    let unwritten = short("unwritten");
+    let why = said(Box::new(|| _ = unwritten.read()));
+    assert!(why.contains("unwritten: waited in vain for a writer"), "{why}");
+    said(Box::new(|| drop(unwritten)));
+    let unread = short("unread");
+    unread.serve(HELD);
+    let why = said(Box::new(|| drop(unread)));
+    assert!(why.contains("unread: waited in vain for a reader"), "{why}");
+    let left = short("left");
+    let path = left.path().to_path_buf();
+    // Read by the code under test, which the test waits for and never serves.
+    let read = std::thread::spawn(move || fs::read(path)).join().unwrap();
+    assert!(read.is_err() || read.is_ok_and(|r| r.is_empty()));
+    let why = said(Box::new(|| drop(left)));
+    assert!(why.contains("left: waited in vain for the test to come with its end"), "{why}");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_program_is_read_off_the_ui_thread_and_what_follows_waits_for_it() {
-    let held = pipe("read-held", "held.rs");
+    let held = Pipe::new("held.rs");
     let mut e = Editor::launched(Launch::TestThread);
-    for line in [format!("open {}", held.display()), "new".into()] {
+    for line in [format!("open {}", held.path().display()), "new".into()] {
         e.push(Command::parse(&line).unwrap());
     }
     // Frames go on while nobody writes the file; the command after the open waits for it.
     let refused: Vec<String> = (0..20).flat_map(|_| e.frame()).collect();
     let (opened, words) = (e.graphs.len(), e.files.words());
-    // Written before any assertion: a test that fails with the read held never ends.
-    serve(&held, HELD);
+    // Written before any assertion: one that fails with the read held ends only as the pipe gives up.
+    held.serve(HELD);
     assert!(refused.is_empty() && opened == 0, "{refused:?}");
     assert_eq!(words, ["reading held.rs"]);
     assert!(e.settle().is_empty());
     assert_eq!(e.graphs.iter().map(|o| o.doc.name()).collect::<Vec<_>>(), ["held", "new"]);
     assert!(e.files.words().is_empty() && e.files.given == 1);
     // A file that does not read is refused once read, as a command is.
-    let bad = pipe("read-bad", "bad.rs");
-    e.push(Command::parse(&format!("open {}", bad.display())).unwrap());
+    let bad = Pipe::new("bad.rs");
+    e.push(Command::parse(&format!("open {}", bad.path().display())).unwrap());
     let first = e.frame();
-    serve(&bad, UNREAD);
+    bad.serve(UNREAD);
     assert!(first.is_empty());
     let refused = e.settle();
     assert!(refused.len() == 1 && refused[0].contains("bad.rs"), "{refused:?}");
@@ -2347,8 +2387,7 @@ fn a_program_is_read_off_the_ui_thread_and_what_follows_waits_for_it() {
 #[cfg(unix)]
 #[test]
 fn a_save_writes_the_program_as_asked_off_the_ui_thread_and_an_edit_meanwhile_stays_unsaved() {
-    let file = pipe("save-held", "saved.rs");
-    fs::remove_file(&file).unwrap();
+    let file = own_dir().join("saved.rs");
     let mut e = Editor::launched(Launch::TestThread);
     e.push(Command::parse(&format!("new {}", file.display())).unwrap());
     assert!(e.settle().is_empty());
@@ -2362,11 +2401,7 @@ fn a_save_writes_the_program_as_asked_off_the_ui_thread_and_an_edit_meanwhile_st
     // The file becomes a pipe: the save is held until the test reads it. The pipe takes the
     // file's time and its place in one step: the program's watch, which goes by the time, would
     // else read the pipe and build from it, taking what the save writes in the test's place.
-    let held = file.with_extension("held");
-    let run = |c: &str, with: &[&PathBuf]| assert!(std::process::Command::new(c).args(with).status().unwrap().success());
-    run("mkfifo", &[&held]);
-    run("touch", &[&PathBuf::from("-r"), &file, &held]);
-    fs::rename(&held, &file).unwrap();
+    let held = Pipe::over(&file);
     for line in ["add-node a some_component", "save"] {
         e.push(Command::parse(line).unwrap());
     }
@@ -2379,10 +2414,10 @@ fn a_save_writes_the_program_as_asked_off_the_ui_thread_and_an_edit_meanwhile_st
     let later: Vec<String> = (0..20).flat_map(|_| e.frame()).collect();
     let (edited, closed, words) = (e.graphs[0].doc.text(), e.asking.is_some() || e.graphs.len() != 1, e.files.words());
     // The text written: the program as it was when the save was made, whole. Read before any
-    // assertion: a test that fails with the save held never ends.
-    let written = fs::read_to_string(&file).unwrap();
+    // assertion: one that fails with the save held ends only as the pipe gives up.
+    let written = String::from_utf8(held.read()).unwrap();
     // The source saved is built: each read of it after is given what was written.
-    serve(&file, &written);
+    held.serve(&written);
     assert!(first.is_empty() && later.is_empty(), "{first:?} {later:?}");
     assert!(edited != saved_at && saved_at != asked && !closed);
     assert_eq!(words, ["writing saved.rs"]);
@@ -2403,24 +2438,24 @@ fn a_save_writes_the_program_as_asked_off_the_ui_thread_and_an_edit_meanwhile_st
 #[cfg(unix)]
 #[test]
 fn the_chooser_lists_its_files_at_once_and_what_each_says_as_it_is_read() {
-    let (held, bad) = (pipe("chooser-held", "held.rs"), pipe("chooser-bad", "bad.rs"));
+    let (held, bad) = (Pipe::new("held.rs"), Pipe::new("bad.rs"));
     let mut e = Editor::launched(Launch::TestThread);
-    e.recent = vec![held.clone(), bad.clone()];
+    e.recent = vec![held.path().into(), bad.path().into()];
     let ask = Ask { asked: Asked::Pick(Choice::File { beside: false }), filter: String::new() };
     e.push(Command::Ask(ask));
-    let entry = |e: &Editor, path: &PathBuf| {
+    let entry = |e: &Editor, pipe: &Pipe| {
         let groups = choose::groups(&e.offer(""), &Choice::File { beside: false });
         // Those that do not fit (that do not read) come last, in a group of their own.
         let mut recent = groups.into_iter().filter(|g| g.name == "recent").flat_map(|g| g.entries);
-        let found = recent.find(|n| n.key == path.to_string_lossy()).unwrap();
+        let found = recent.find(|n| n.key == pipe.path().to_string_lossy()).unwrap();
         (found.doc, found.no)
     };
     // Frames go on while nobody writes the files; they are listed, with nothing read of them.
     let refused: Vec<String> = (0..20).flat_map(|_| e.frame()).collect();
     let (shown, words, given) = ((entry(&e, &held), entry(&e, &bad)), e.files.words(), e.files.given);
-    // Written before any assertion: a test that fails with the reads held never ends.
-    serve(&held, HELD);
-    serve(&bad, UNREAD);
+    // Written before any assertion: one that fails with the reads held ends only as the pipe gives up.
+    held.serve(HELD);
+    bad.serve(UNREAD);
     assert!(refused.is_empty(), "{refused:?}");
     assert_eq!(shown, ((String::new(), None), (String::new(), None)));
     assert!(words.is_empty(), "the chooser's reads are not said: {words:?}");
@@ -2446,16 +2481,15 @@ fn what_is_kept_is_written_off_the_ui_thread_and_whole_before_the_end() {
     fs::create_dir_all(&dir).unwrap();
     // A file is written whole or not at all: beside it first, then put in its place.
     let (beside, scales) = (dir.join("scales.new"), dir.join("scales"));
-    let fifo = |p: &PathBuf| assert!(std::process::Command::new("mkfifo").arg(p).status().unwrap().success());
-    fifo(&beside);
+    let held_open = Pipe::at(beside.clone());
     app.editor.push(Command::parse("scale 1.5").unwrap());
     // Frames go on while nobody reads the file.
     for _ in 0..20 {
         app.logic(&ctx);
     }
     let (held, refused, words) = (beside.exists() && !scales.exists(), app.editor.refused.clone(), app.editor.files.words());
-    // Read before any assertion: a test that fails with the write held never ends.
-    let written = fs::read_to_string(&beside).unwrap();
+    // Read before any assertion: one that fails with the write held ends only as the pipe gives up.
+    let written = String::from_utf8(held_open.read()).unwrap();
     assert!(held && refused.is_none(), "{refused:?}");
     assert!(words.is_empty(), "what is kept is not said: {words:?}");
     assert!(written.contains("1.5"), "{written}");
@@ -2463,16 +2497,14 @@ fn what_is_kept_is_written_off_the_ui_thread_and_whole_before_the_end() {
     assert!(!beside.exists() && scales.exists());
     // Ending, the editor waits until what is kept is written.
     fs::remove_file(&scales).unwrap();
-    fifo(&beside);
-    let reader = std::thread::spawn({
-        let beside = beside.clone();
-        move || fs::read_to_string(&beside).unwrap()
-    });
+    let held_open = Pipe::at(beside.clone());
+    let reader = std::thread::spawn(move || (held_open.read(), held_open));
     app.editor.push(Command::parse("scale 1.25").unwrap());
     app.editor.push(Command::Leave);
     app.logic(&ctx);
     let ended = (!beside.exists(), scales.exists());
-    assert!(reader.join().unwrap().contains("1.25"));
+    let (written, _held_open) = reader.join().unwrap();
+    assert!(String::from_utf8(written).unwrap().contains("1.25"));
     assert_eq!(ended, (true, true), "written and put in its place before the end returned");
     // One that cannot be written is refused once it failed (the pipe put in place is taken
     // out first: the next editor reads what is kept).
@@ -2488,15 +2520,16 @@ fn what_is_kept_is_written_off_the_ui_thread_and_whole_before_the_end() {
 #[cfg(unix)]
 #[test]
 fn a_picture_is_encoded_and_written_off_the_ui_thread() {
-    let file = pipe("picture-held", "shot.png");
+    let held = Pipe::new("shot.png");
+    let file = held.path().to_path_buf();
     let mut e = Editor::launched(Launch::TestThread);
     let image = egui::ColorImage::new([4, 3], vec![egui::Color32::from_rgb(10, 20, 30); 12]);
     mr_editor::save_picture(&mut e, "", file.clone(), image);
     // Frames go on while nobody reads the file.
     let refused: Vec<String> = (0..20).flat_map(|_| e.frame()).collect();
     let words = e.files.words();
-    // Read before any assertion: a test that fails with the write held never ends.
-    let bytes = fs::read(&file).unwrap();
+    // Read before any assertion: one that fails with the write held ends only as the pipe gives up.
+    let bytes = held.read();
     assert!(refused.is_empty(), "{refused:?}");
     assert_eq!(words, ["writing shot.png"]);
     assert_eq!(&bytes[1..4], b"PNG");

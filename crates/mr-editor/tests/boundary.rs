@@ -657,13 +657,10 @@ fn a_tiles_picture_is_made_on_the_windows_device() {
 #[cfg(unix)]
 #[test]
 fn an_output_is_written_once_off_the_ui_thread() {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("write-one-held");
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let held = dir.join("hits");
-    assert!(Process::new("mkfifo").arg(&held).status().unwrap().success());
     let mut e = editor(&with_hits());
     settled(&mut e, SIZE);
+    let pipe = common::pipe::Pipe::new("hits");
+    let held = pipe.path();
     make(&mut e, &[&format!("goes hits file {}", held.display()), "pause"]);
     until(&mut e, SIZE, "idle", |e| !open(e).session.busy());
     let hits = open(&e).session.outputs().iter().find(|o| o.name == "hits").unwrap().words.clone();
@@ -671,8 +668,8 @@ fn an_output_is_written_once_off_the_ui_thread() {
     // Frames go on while nobody reads the file.
     let during: Vec<String> = (0..20).flat_map(|_| e.frame()).collect();
     let words = e.files.words();
-    // Read before any assertion: a test that fails with the write held never ends.
-    let bytes = fs::read(&held).unwrap();
+    // Read before any assertion: one that fails with the write held ends only as the pipe gives up.
+    let bytes = pipe.read();
     assert!(during.is_empty(), "{during:?}");
     assert_eq!(words, ["writing hits"]);
     assert_eq!(mr_parts::sink::words_of(&bytes), *hits);
