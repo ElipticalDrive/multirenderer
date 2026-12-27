@@ -15,7 +15,7 @@ use mr_core::{
 /// How a walk steps: its fields what its knobs say.
 pub trait Stepping: Copy + Send + Sync + 'static {
     /// The optional functions of its volume its code chooses by, in the order of its choices:
-    /// `empty` (skipping what is empty, [`Walk::skips`]), `cursor` (kept from one lookup to the
+    /// `empty` (skipping what is empty), `cursor` (kept from one lookup to the
     /// next by [`Walk::empty`] and [`Walk::material`]).
     const CHOOSES: &'static [&'static str];
     /// The first non-empty cell `ray` steps to within `reach` ([`Finds::find`]).
@@ -53,11 +53,6 @@ impl<V: VoxelVolume, S: Stepping, C: Choices> Walk<V, S, C> {
     #[inline]
     pub fn over(volume: V, steps: S, choices: C) -> Walk<V, S, C> {
         Walk { bounds: volume.bounds(), volume, steps, choices }
-    }
-    /// Whether its code asks the volume's `empty`.
-    #[inline]
-    pub fn skips(&self) -> bool {
-        const { choice::<S>("empty") }.is_some_and(|i| self.choices.on(i))
     }
     /// Whether it keeps a cursor.
     #[inline]

@@ -164,11 +164,6 @@ pub const PIXELS: mr_core::Shape = mr_core::Shape::new("pixels", |words| {
     [v.w, v.h]
 });
 
-/// The grid of one index per column of the output.
-pub const COLUMNS: mr_core::Shape = mr_core::Shape::new("columns", |words| {
-    [View::of(words).w, 1]
-});
-
 /// A port carrying camera data: one element of eleven words (fields `x y z` the eye, `tx ty tz`
 /// the target, `w h` the output's size, `fov` the vertical field of view in degrees, `shift`
 /// the lens shift, `height` the view's height in cells); in WGSL a `View` with those fields.

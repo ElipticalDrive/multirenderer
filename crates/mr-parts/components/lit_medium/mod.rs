@@ -150,7 +150,7 @@ pub fn component() -> Component {
         functions: vec![medium_stretches::function(vec!["scalar", "wgsl"], LIT)],
         code: vec![("wgsl", WGSL), ("scalar", crate::featured::featured_code!("stretch"; [coloured_shadows, light_textures, lighting]))],
         meta: &[("is", "technique"), ("scattering", "seen_through")],
-        // Of the light kept, as fog's: 0 on a GPU for a number below 2^-126, where the steps of f32
+        // Of the light kept: 0 on a GPU for a number below 2^-126, where the steps of f32
         // are 2^-149, so 750552 of them is less than 2^-129. The whole stretch's depth says it, no part of it: the
         // same at every number of parts. The light added is within 117 steps at each. Only a part whose
         // middle lies a rounding step from the reference's across the edge of a shadow could differ

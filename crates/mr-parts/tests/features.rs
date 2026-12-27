@@ -219,7 +219,7 @@ fn an_unlit_medium_takes_light_away_and_adds_none() {
         let hits = mr_testing::hits8(&of("hits"), (SIZE[0] * SIZE[1]) as usize);
         Some((colours, hits, seen.recorded(), fed.program))
     };
-    let techniques = [("fog", true), ("lit_medium", true), ("froxel_medium", false), ("fog_reference", false), ("lit_medium_reference", false)];
+    let techniques = [("lit_medium", true), ("lit_medium_reference", false)];
     for (technique, gpu) in techniques.into_iter().flat_map(|(t, wgsl)| [(t, false), (t, true)].into_iter().filter(move |p| wgsl || !p.1)) {
         let (Some((clear, hits, ..)), Some((got, _, sources, p))) = (picture(technique, 0, gpu), picture(technique, 1, gpu)) else { continue };
         let at = format!("{technique}, gpu {gpu}");
@@ -318,7 +318,6 @@ fn every_shipped_structure_supports_per_output_what_its_views_request() {
         "spine walk=brute_walk",
         "spine view.extent=1",
         "faces raster=hardware_face_raster raster.place=gpu shade.place=gpu",
-        "blocks bvh=hardware_box_query prim.place=gpu shade.place=gpu",
     ];
     let structures = mr_testing::shipped_and(set);
     assert!(!structures.is_empty());
@@ -338,7 +337,7 @@ fn every_shipped_structure_supports_per_output_what_its_views_request() {
 #[test]
 fn a_lit_structure_shows_hits_as_a_second_output() {
     let lib = mr_parts::library();
-    let mut g = mr_testing::structure("blocks.rs");
+    let mut g = mr_testing::structure("plain");
     let hits = mr_core::structure::End { node: "prim".into(), port: "hits".into() };
     g.outputs.push(("hits".into(), hits));
     let (_, supported, _, lacking) = mr_core::features::apply_with_origins(&g, &lib).expect("applied");
@@ -2119,50 +2118,12 @@ fn a_feature_declared_and_ignored_is_told_and_one_no_input_shows_apart() {
 
 /// What the check of component `name`, `frames` frames of one seed, tells of the features and knobs
 /// `of`, failing or not; that it fails for nothing but a feature or knob.
-fn told_of(lib: &Library, name: &str, frames: usize, of: &[&str]) -> Vec<String> {
+pub(crate) fn told_of(lib: &Library, name: &str, frames: usize, of: &[&str]) -> Vec<String> {
     let scores = mr_core::check::check(lib, name, &mr_core::check::Sampling { seeds: vec![1], frames, ways: 4 });
     let judged = mr_core::guard::Records::default().judge(lib, &scores);
     let failed = mr_core::guard::failures(&judged);
     assert!(failed.iter().all(|f| [mr_core::guard::NOT_SHOWN, mr_core::guard::MISSTATED].iter().any(|l| f.starts_with(l))), "{failed:#?}");
     failed.into_iter().chain(mr_core::guard::declared(&judged)).filter(|l| of.iter().any(|f| l.contains(&format!("`{f}`")))).collect()
-}
-
-/// A feature no input can show, since it changes nothing, is stated so by the code of each API:
-/// what it chooses by the feature is empty. With code there instead the check fails, at that API
-/// alone; and so it does where the statement is false.
-#[test]
-fn a_feature_changing_nothing_is_stated_by_the_code_alone() {
-    const EMPTY: &str = "$with extent\n$end\n";
-    let lib = mr_parts::library();
-    let fog = lib.component("fog").unwrap();
-    let planted = |code: Vec<(&'static str, &'static str)>, new: Option<mr_core::MakeNode>| {
-        let c = Component { code, new: new.unwrap_or(fog.new.clone()), known: mr_core::known_maker(Vec::new), ..fog.clone() };
-        let mut lib = lib.clone();
-        lib.components_mut().push(("planted_fog", mr_core::component_maker(move || c.clone())));
-        let said = told_of(&lib, "planted_fog", 2, &["extent"]);
-        println!("{said:#?}");
-        said
-    };
-    assert!(fog.code.iter().all(|(_, text)| text.matches(EMPTY).count() == 1), "{:?}", fog.code);
-    assert_eq!(planted(fog.code.clone(), None), Vec::<String>::new());
-    // The same code whichever way it is chosen, or a line that does nothing: no statement.
-    let chosen = |api: &str, text: &str| match api {
-        "scalar" => format!("$with extent\n{0}\n$else\n{0}\n$end\n", text.replace(EMPTY, "")),
-        _ => text.replace(EMPTY, "$with extent\n    let planted = 0u;\n$end\n"),
-    };
-    let usual = mr_core::check::check(&lib, "fog", &mr_core::check::Sampling { seeds: vec![1], frames: 2, ways: 4 });
-    let reached = |api: &str| usual.iter().any(|s| s.placement.starts_with(&format!("{api} on ")) && s.outcome.is_ok());
-    for (at, (api, _)) in fog.code.iter().enumerate() {
-        let mut code = fog.code.clone();
-        code[at].1 = chosen(api, code[at].1).leak();
-        let said = planted(code, None);
-        assert!(said.len() == usize::from(reached(api)) && said.iter().all(|l| l.starts_with(mr_core::guard::NOT_SHOWN) && l.contains(&format!("({api} on "))), "{said:#?}");
-    }
-    // Made without the feature, natively another component's node.
-    let (own, other) = (fog.new.clone(), lib.component("told_stretch").unwrap().new);
-    let changing = mr_core::node_maker(move |k| if k.with("extent") { own(k) } else { other(k) });
-    let said = planted(fog.code.clone(), Some(changing));
-    assert!(said.len() == 1 && said[0].starts_with(mr_core::guard::MISSTATED) && said[0].contains("(scalar on "), "{said:#?}");
 }
 
 /// A feature or knob a feature hides, as its node type states, is shown by the check leaving that

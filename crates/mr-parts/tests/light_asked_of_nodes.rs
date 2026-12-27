@@ -295,9 +295,8 @@ fn a_changed_reach_changes_a_technique_and_its_reference_alike() {
 }
 
 /// A technique for shadows reaches the points inside a medium too, no medium knowing which: the
-/// shafts by shadow maps, cast for the surfaces the frame shows alone, are near those by a ray
-/// per part, against how far those of lights seen whole (by the same rays among no cells) lie from
-/// them.
+/// shafts by the reference of shadows are near those by a ray per part, against how far those of
+/// lights seen whole (by the same rays among no cells) lie from them.
 #[test]
 fn a_shadow_technique_reaches_the_points_of_a_medium() {
     let mut lib = mr_parts::library();
@@ -327,10 +326,10 @@ fn a_shadow_technique_reaches_the_points_of_a_medium() {
         let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
         words.into_iter().map(|w| f64::from(f32::from_bits(w))).collect::<Vec<_>>()
     };
-    let [rays, maps, whole] = [("light_rays", true), ("shadow_map", true), ("light_rays", false)].map(|(t, cells)| picture(t, cells));
+    let [rays, reference, whole] = [("light_rays", true), ("share_reference", true), ("light_rays", false)].map(|(t, cells)| picture(t, cells));
     let off = |a: &[f64]| a.iter().zip(&rays).map(|(a, b)| (a - b).abs()).sum::<f64>() / rays.len() as f64;
-    println!("off the shafts by rays: by maps {}, lights seen whole {}", off(&maps), off(&whole));
-    assert!(off(&whole) > 0.0 && off(&maps) * 10.0 < off(&whole), "by maps {}, seen whole {}", off(&maps), off(&whole));
+    println!("off the shafts by rays: by the reference {}, lights seen whole {}", off(&reference), off(&whole));
+    assert!(off(&whole) > 0.0 && off(&reference) * 10.0 < off(&whole), "by the reference {}, seen whole {}", off(&reference), off(&whole));
 }
 
 /// A medium told no shares is refused, not lit as if nothing cast a shadow; so is a view asking media
@@ -389,9 +388,9 @@ fn a_truth_of_shares_nothing_reads_is_not_worked_out() {
 
 /// One node saying what the media do over a stretch serves both who asks: with media between
 /// surfaces the shading asks it behind the first surface and the walk before it, without them the
-/// walk alone, and either pair gives what the references of both give, of a world with water
-/// before its ground. A shading not told of the media is refused where they are asked for between
-/// surfaces.
+/// walk alone, and either pair gives what the references of both give, of a world whose
+/// pillars let light through. A shading not told of the media is refused where they are asked for
+/// between surfaces.
 #[test]
 fn media_between_surfaces_are_asked_of_the_same_node() {
     let _keep = mr_core::Keep::new();
@@ -407,7 +406,7 @@ fn media_between_surfaces_are_asked_of_the_same_node() {
     };
     let picture = |between, media, parts| {
         let p = made(between, media, parts, true).unwrap_or_else(|e| panic!("{parts:?}: {e:?}"));
-        let mut p = mr_parts::Fed::with(p, "lakes").unwrap_or_else(|e| panic!("{e}"));
+        let mut p = super::reaches::fed(p, super::reaches::panes);
         let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
         words.into_iter().map(f32::from_bits).collect::<Vec<_>>()
     };

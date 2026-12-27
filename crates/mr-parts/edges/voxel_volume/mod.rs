@@ -6,16 +6,10 @@ use crate::indirect::Indirect;
 
 use mr_core::{ApiType, Category, Cursor, Difference, Element, Field, Number, Port, TypeFn};
 
-pub mod dag;
-pub(crate) mod gapped;
 pub mod kept;
 #[cfg(feature = "planted")]
 pub mod planted;
-pub(crate) mod octants;
-pub(crate) mod pointer_tree;
 pub(crate) mod stepping;
-#[cfg(test)]
-pub(crate) mod agree;
 
 pub trait VoxelVolume {
     /// A box holding every non-empty cell, perhaps larger (a tighter box only saves work):

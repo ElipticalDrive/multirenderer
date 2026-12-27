@@ -742,8 +742,13 @@ fn images(lib: &Library, g: &BuiltStructure, options: Options) -> (mr_core::Prog
 fn the_walk_skips_empty_cubes_only_where_its_storage_offers_it() {
     let _keep = mr_core::Keep::new();
     let seen = Arc::new(Seen::default());
-    let lib = library(&seen);
+    let mut lib = library(&seen);
     let spine = structure("plain");
+    // The spine's storage, saying of no box that it is empty.
+    let mut silent = lib.component(&mr_testing::storage(&spine).component).expect("listed");
+    let volume = silent.outputs.iter_mut().find(|o| o.name == "volume").expect("its volume");
+    volume.offers.retain(|&f| f != "empty" && f != "empty_side");
+    lib.components_mut().push(("silent", mr_core::component_maker(move || silent.clone())));
     let (_, shipped) = images(&lib, &spine, Options { fuse: false, ..Options::default() });
     let storages = mr_testing::storages_with_and_without(&lib, &spine, "empty", &[apis().0, apis().1]);
     let gpu = gpu_opens(&lib);

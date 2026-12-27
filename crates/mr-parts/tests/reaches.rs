@@ -69,18 +69,13 @@ fn shares(lib: &mr_core::Library, technique: &str, way: Way, reach: f64, gpu: bo
     if gpu {
         on_gpu(&mut g, |n| ["walk", "share", "read"].contains(&n.id.as_str()));
     }
-    let mut all = mr_parts::worlds();
-    all.retain(|w| w.0 == mr_testing::tests_world());
-    all[0].1.feed = feed;
     let options = Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() };
     let p = match Program::compile_with(&g, lib, options) {
         // A storage read by the CPU alone.
         Err(e) if unopened(&e) || gpu && e.iter().any(|e| e.why == mr_core::Why::Unfit) => return None,
         p => p.unwrap_or_else(|e| panic!("{technique} by {way:?}, gpu {gpu}: {e:?}")),
     };
-    let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
-    let feeder = mr_parts::Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
-    let mut p = mr_parts::Fed::of(p, feeder);
+    let mut p = fed(p, feed);
     let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
     Some(words.as_chunks::<4>().0.iter().map(|w| f32::from_bits(w[0])).collect())
 }
@@ -106,7 +101,7 @@ fn a_wall_beyond_the_light_s_reach_shadows_nothing() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     let want = hidden(&lib, 2000.0);
-    for (technique, gpu) in [("light_rays", false), ("light_rays", true), ("shadow_map", false)] {
+    for (technique, gpu) in [("light_rays", false), ("light_rays", true)] {
         let of = |reach| shares(&lib, technique, (Some("dense_grid"), "volume", "dda"), reach, gpu);
         let (Some(near), Some(far)) = (of(1000.0), of(2000.0)) else { continue };
         assert!(near.iter().all(|&s| s == 1.0), "{technique}, gpu {gpu}: shadowed from beyond the reach");
@@ -129,9 +124,6 @@ fn the_longest_rays_meet_what_stands_far_and_end() {
     let mut ways: Vec<Way> = vec![];
     ways.extend(alike("dense_grid").into_iter().map(|s| (Some(s), "volume", "dda")));
     ways.extend(alike("dda").into_iter().map(|q| (Some("dense_grid"), "volume", q)));
-    ways.extend(alike("box_list").into_iter().map(|s| (Some(s), "blocks", "box_bvh_query")));
-    ways.extend(alike("box_bvh_query").into_iter().map(|q| (Some("box_list"), "blocks", q)));
-    ways.extend(alike("height_march").into_iter().map(|q| (Some("top_surface"), "heightfield", q)));
     ways.extend(alike("cell_walk").into_iter().map(|q| (None, "changes", q)));
     let want = hidden(&lib, 65536.0);
     let mut wrong = vec![];
@@ -150,9 +142,31 @@ fn the_longest_rays_meet_what_stands_far_and_end() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// `p` fed the tests' world, its parts given by `feed`.
+pub(super) fn fed(p: Program, feed: fn(&str) -> Option<mr_parts::NewFeed>) -> mr_parts::Fed {
+    let mut all = mr_parts::worlds();
+    all.retain(|w| w.0 == mr_testing::tests_world());
+    all[0].1.feed = feed;
+    let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
+    let feeder = mr_parts::Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
+    mr_parts::Fed::of(p, feeder)
+}
+
+/// The feed of the tests' world, in a medium as it states, whose pillars let half the light
+/// through.
+pub(super) fn panes(path: &str) -> Option<mr_parts::NewFeed> {
+    match path {
+        "materials.transmission" => Some(|_| Box::new(|| [0.0, 0.0, 0.5, 0.0, 0.0, 0.0f32].map(f32::to_bits).to_vec())),
+        _ => {
+            let worlds = mr_parts::worlds();
+            (worlds.iter().find(|w| w.0 == mr_testing::tests_world()).expect("the world").1.feed)(path)
+        }
+    }
+}
+
 /// The picture of the renderer of `name` with `fields` of its view set and `parts` in the place of
-/// nodes', of world `world`.
-fn picture(name: &str, fields: &[(&str, f64)], parts: &[(&str, &str)], world: &str, gpu: bool) -> Option<Vec<f32>> {
+/// nodes', of [`panes`].
+fn picture(name: &str, fields: &[(&str, f64)], parts: &[(&str, &str)], gpu: bool) -> Option<Vec<f32>> {
     let mut g = structure(name);
     fields.iter().for_each(|&(f, v)| set_field(&mut g, "view", f, Some(v)));
     if parts.iter().any(|p| p.0 == "shade") {
@@ -164,7 +178,7 @@ fn picture(name: &str, fields: &[(&str, f64)], parts: &[(&str, &str)], world: &s
     }
     let options = Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() };
     let p = compiled(&g, &mr_parts::library(), options)?.unwrap_or_else(|e| panic!("{name} {parts:?}: {e:?}"));
-    let mut p = mr_parts::Fed::with(p, world).unwrap_or_else(|e| panic!("{e}"));
+    let mut p = fed(p, panes);
     let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
     Some(words.into_iter().map(f32::from_bits).collect())
 }
@@ -182,7 +196,7 @@ fn media_beyond_their_reach_are_not_seen() {
     for between in [0.0, 1.0] {
         let at = |reach: f64| {
             let fields = [("media", 1.0), ("transparency", 1.0), ("media_between_surfaces", between), ("media_reach", reach)];
-            let of = |shade, seen| picture("spine-lit-medium", &fields, &[("shade", shade), ("seen", seen)], "lakes", false).expect("the CPU");
+            let of = |shade, seen| picture("spine-lit-medium", &fields, &[("shade", shade), ("seen", seen)], false).expect("the CPU");
             let (technique, reference) = (of("lit_shade", "through_media"), of("lit_reference", "through_media_reference"));
             let off = apart(&technique, &reference);
             assert!(off < 1.0 / 4096.0, "between surfaces {between} at {reach}: {off} off the references");
@@ -192,7 +206,7 @@ fn media_beyond_their_reach_are_not_seen() {
         assert!(apart(&at(8.0), &far) > 1.0 / 64.0, "between surfaces {between}: the reach changes nothing");
         at(65536.0);
     }
-    let of = |reach, gpu| picture("spine-fog", &[("media", 1.0), ("media_reach", reach)], &[], mr_testing::tests_world(), gpu);
+    let of = |reach, gpu| picture("spine-lit-medium", &[("media", 1.0), ("media_reach", reach)], &[], gpu);
     let near = of(8.0, false).expect("the CPU");
     assert!(apart(&near, &of(128.0, false).expect("the CPU")) > 1.0 / 64.0, "the reach changes nothing");
     if let Some(gpu) = of(8.0, true) {
@@ -227,12 +241,7 @@ fn along_x(g: &mr_core::BuiltStructure, reach: f64, feed: fn(&str) -> Option<mr_
     }
     let options = Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() };
     let p = compiled(&g, &mr_parts::library(), options)?.unwrap_or_else(|e| panic!("{e:?}"));
-    let mut all = mr_parts::worlds();
-    all.retain(|w| w.0 == mr_testing::tests_world());
-    all[0].1.feed = feed;
-    let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
-    let feeder = mr_parts::Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
-    let mut p = mr_parts::Fed::of(p, feeder);
+    let mut p = fed(p, feed);
     let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
     Some(words.as_chunks::<3>().0.iter().map(|c| c.map(f32::from_bits)).collect())
 }
@@ -257,73 +266,21 @@ fn a_wall_behind_a_pane_is_seen_as_far_as_the_view_reaches() {
     }
 }
 
-/// A structure whose `hits` meet what `made` makes of the world's cells one after another, each a
-/// component and the port it gives (the port the next reads); on the GPU where `gpu`.
-fn hits_of(made: &[(&str, &'static str)], hits: &str, gpu: bool) -> mr_core::BuiltStructure {
-    let mut g = built(|s| {
-        let view = s.input("camera data").named("view").field("w", 64).field("h", 40);
-        let world = s.input("world").named("world");
-        let [cam, hits, shade] = [("pinhole_camera", "cam"), (hits, "hits"), ("face_shade", "shade")].map(|(c, id)| s.node(c).named(id));
-        cam.read("view", view);
-        let mut last: Option<(mr_core::structure::Node, &'static str)> = None;
-        for &(component, port) in made {
-            let node = s.node(component).named(component);
-            match last {
-                Some((before, given)) => {
-                    node.read(given, before.out(given));
-                    node.read("view", view);
-                }
-                None => _ = node.read("changes", world),
-            }
-            last = Some((node, port));
-        }
-        let (of, port) = last.expect("made of something");
-        hits.read(port, of.out(port));
-        hits.read("camera", cam.out("camera"));
-        hits.read("view", view);
-        shade.read("hits", hits.out("hits"));
-        shade.read("materials", world);
-        shade.read("lights", world);
-        shade.read("sky", world);
-        shade.read("view", view);
-        s.output(shade.out("colour")).named("image");
-    });
-    if gpu {
-        on_gpu(&mut g, |n| n.id == "hits");
-    }
-    g
-}
-
 /// How far the camera's rays go is one knob for every way of finding what a pixel sees: a wall 1200
 /// away is not there at 1000 and fills the picture at 2000.
 #[test]
 fn a_wall_is_seen_as_far_as_the_view_reaches_by_every_way_of_hits() {
     let _keep = mr_core::Keep::new();
-    let mut ways: Vec<String> = ["reference", "faces", "blocks", "heights", "cells-hardware", "columns", "columns-filled-gpu", "discover"].map(String::from).to_vec();
-    ways.extend(["half_rays", "checkerboard_rays", "jittered_rays", "last_distance_rays"].map(|c| format!("spine prim={c}")));
-    ways.extend(["face_rays", "face_bvh", "face_grid", "tile_binned_faces", "hardware_face_raster raster.place=gpu", "face_raster raster.place=gpu"].map(|c| format!("faces raster={c}")));
+    let mut ways: Vec<String> = ["reference", "faces", "cells-hardware", "discover", "discover disc=quarter_rays", "spine prim=jittered_rays"].map(String::from).to_vec();
+    ways.extend(["face_rays", "hardware_face_raster raster.place=gpu", "face_raster raster.place=gpu"].map(|c| format!("faces raster={c}")));
     ways.push("plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu".into());
-    ways.extend(["corner_discover", "quarter_rays"].map(|c| format!("discover disc={c}")));
-    let mut all: Vec<_> = ways.iter().map(|way| (way.clone(), structure(way))).collect();
-    let (points, blocks) = (&[("point_list", "points")][..], &[("box_list", "blocks")][..]);
-    let triangles = &[("exposed_faces", "faces"), ("faces_to_triangles", "triangles")][..];
-    let sets = [
-        (points, &["pixel_points", "point_bvh", "point_splat"][..], &["point_splat"][..]),
-        (blocks, &["box_rays", "box_bvh", "box_raster"], &["box_raster"]),
-        (triangles, &["triangle_rays", "tile_binned_triangles", "triangle_raster"], &["triangle_raster", "hardware_triangle_raster"]),
-    ];
-    for (made, cpu, gpu) in sets {
-        for (hits, on) in cpu.iter().map(|h| (h, false)).chain(gpu.iter().map(|h| (h, true))) {
-            all.push((format!("{hits}, gpu {on}"), hits_of(made, hits, on)));
-        }
-    }
+    let all: Vec<_> = ways.iter().map(|way| (way.clone(), structure(way))).collect();
     let mut wrong = vec![];
     for (way, g) in &all {
         let [Some(near), Some(far)] = [1000.0, 2000.0].map(|reach| along_x(g, reach, wall_behind::<false>)) else { continue };
         let sky = near[0];
-        // One casting half its rays a frame leaves the rest as they were.
         let found = far.iter().filter(|c| **c != sky).count();
-        if near.iter().any(|c| *c != sky) || found * 3 < far.len() {
+        if near.iter().any(|c| *c != sky) || found < far.len() {
             wrong.push(format!("{way}: {} of {} seen at 1000, {found} at 2000", near.iter().filter(|c| **c != sky).count(), far.len()));
         }
     }

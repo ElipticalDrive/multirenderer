@@ -156,25 +156,6 @@ impl Dda {
         self.within(a)
     }
 
-    /// The same step as [`Dda::step`], the axis chosen with no branch: the distances to the
-    /// three faces compared into masks by which the cell and the distance are moved and selected.
-    #[inline]
-    pub(crate) fn step_masked(&mut self) -> bool {
-        let n = self.exits();
-        let first = |x: usize, y: usize| (n[x] < n[y]) | ((n[x] == n[y]) & (self.place(x) < self.place(y)));
-        let x = first(0, 1) & first(0, 2);
-        let y = !x & first(1, 2);
-        let z = !x & !y;
-        let a = y as usize + 2 * z as usize;
-        self.t = n[a];
-        let mask = [x as i32, y as i32, z as i32];
-        for (c, (s, m)) in self.cell.iter_mut().zip(self.step.iter().zip(mask)) {
-            *c += s * m;
-        }
-        self.axis = Some(a);
-        self.within(a)
-    }
-
     /// The jump over the empty box `[clo, chi)` holding the cell to where the stepping would
     /// leave it or the bounds, crossing the same faces; false when it leaves the bounds or
     /// passes `t_out`.

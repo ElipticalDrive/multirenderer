@@ -1,7 +1,6 @@
 //! A renderer built through its host in the tests with a component of its own: the world's
-//! exposed faces met by each pixel's ray through a grid, the nearest wins, shaded, then posterized
-//! by `own_levels`, a component this program defines (the nearest level found among two, as the
-//! library's techniques do not).
+//! exposed faces met by each pixel's ray through a grid, the nearest wins, shaded, then taken
+//! along the tone curve `own_curve`, a component this program defines.
 use std::any::TypeId;
 
 use mr_core::{
@@ -14,60 +13,52 @@ use mr_parts::{
     nodes::tone::Tone,
 };
 
-/// The levels the renderer posterizes to.
-pub const LEVELS: u32 = 4;
+/// The colour the renderer brings to 1.
+pub const WHITE: f64 = 4.0;
 
-/// Channel `c` taken to the nearest of `count` levels k / (count - 1) (each the f32 nearest
-/// that quotient), the upper of two equally near; `count` 256 or more gives it back. Of the
-/// levels below and above c (count - 1) the nearer, measured in f64 (c (count - 1) is exact
-/// there); a NaN channel is outside the accepted inputs.
-pub fn level(c: f32, count: u32) -> f32 {
-    if count >= 256 {
-        return c;
-    }
-    let n = (count - 1) as f64;
-    let at = |k: f64| (k / n) as f32;
-    let k = (c as f64 * n).floor().clamp(0.0, n - 1.0);
-    let (lo, hi) = (at(k), at(k + 1.0));
-    if (c as f64 - lo as f64).abs() < (c as f64 - hi as f64).abs() { lo } else { hi }
+/// Channel `c` along the curve that brings `white` to 1: c (1 + c / white²) / (1 + c), a negative
+/// one taken as 0, in f32, each operation rounded once.
+pub fn curved(c: f32, white: f64) -> f32 {
+    let (c, w) = (c.max(0.0), white as f32);
+    c * (1.0 + c / (w * w)) / (1.0 + c)
 }
 
-/// A node of `own_levels`: the levels its knob gives.
+/// A node of `own_curve`: the colour its knob brings to 1.
 struct Node {
-    count: u32,
+    white: f64,
 }
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        field::map::run(self, io, |node, _, _, c: &Rgb| Rgb(c.map(|c| level(c, node.count))));
+        field::map::run(self, io, |node, _, _, c: &Rgb| Rgb(c.map(|c| curved(c, node.white))));
     }
 }
 
-/// A node of `own_levels` keeping `count` levels.
-pub fn node(count: u32) -> Box<dyn DynNode> {
-    Box::new(Node { count })
+/// A node of `own_curve` bringing `white` to 1.
+pub fn node(white: f64) -> Box<dyn DynNode> {
+    Box::new(Node { white })
 }
 
-/// The component this program defines: posterizing, a technique the library's reference of it
+/// The component this program defines: a tone curve, a technique the library's reference of it
 /// judges.
 pub fn component() -> Component {
-    let levels = KnobDecl {
-        name: "levels",
-        default: Some(5.0),
-        doc: "how many levels each channel keeps, 2 to 256 (its whole part, clamped)",
-        range: Some((2.0, 256.0)),
+    let white = KnobDecl {
+        name: "white",
+        default: Some(2.0),
+        doc: "the colour brought to 1",
+        range: Some((0.5, 16.0)),
         ..KnobDecl::NONE
     };
     Component {
         is: Some(TypeId::of::<Tone>()),
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
-        knobs: vec![levels],
-        functions: vec![FnDecl { apis: vec!["scalar"], ..field::map::function("posterized", &camera_data::PIXELS) }],
-        meta: &[("is", "technique"), ("effect", "posterizing")],
+        knobs: vec![white],
+        functions: vec![FnDecl { apis: vec!["scalar"], ..field::map::function("curved", &camera_data::PIXELS) }],
+        meta: &[("is", "technique"), ("effect", "curve")],
         ..Component::new(
-            "Posterizing, each channel the nearer of the two levels around it.",
-            mr_core::node_maker(|k| node((k.get("levels") as f32).floor().clamp(2.0, 256.0) as u32)),
+            "A tone curve of the program's own: each channel c >= 0 to c (1 + c / white²) / (1 + c).",
+            mr_core::node_maker(|k| node(k.get("white"))),
         )
     }
 }
@@ -88,9 +79,10 @@ impl Build for Renderer {
         let world = s.input("world").named("world");
         let cam = s.node("pinhole_camera").named("cam");
         let exposed = s.node("exposed_faces").named("exposed");
-        let raster = s.node("face_grid").named("raster");
+        let raster = s.node("face_raster").named("raster");
         let shade = s.node("face_shade").named("shade");
-        let levels = s.own_node("own_levels", component).named("levels").knob("levels", LEVELS as f64);
+        let outline = s.node("edge_outline").named("outline");
+        let curve = s.own_node("own_curve", component).named("curve").knob("white", WHITE);
         cam.read("view", view);
         exposed.read("changes", world);
         raster.read("camera", cam.out("camera"));
@@ -101,9 +93,11 @@ impl Build for Renderer {
         shade.read("lights", world);
         raster.read("view", view);
         shade.read("view", view);
-        levels.read("colour", shade.out("colour"));
-        levels.read("view", view);
-        s.output(shade.out("colour")).named("image");
-        s.output(levels.out("colour")).named("posterized");
+        outline.read("colour", shade.out("colour"));
+        outline.read("view", view);
+        curve.read("colour", outline.out("colour"));
+        curve.read("view", view);
+        s.output(outline.out("colour")).named("image");
+        s.output(curve.out("colour")).named("toned");
     }
 }

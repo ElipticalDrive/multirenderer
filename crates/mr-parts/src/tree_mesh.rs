@@ -68,24 +68,6 @@ impl Walk for crate::box_tree::Tree {
     }
 }
 
-impl Walk for crate::kd_tree::Tree {
-    fn walk(&self, o: [f32; 3], d: [f32; 3], reach: Reach, mut visit: impl FnMut(u32, f32) -> f32) {
-        crate::kd_tree::Tree::walk(self, o, d, reach, |i| visit(i, f32::INFINITY));
-    }
-    fn words(&self) -> Vec<Vec<u32>> {
-        vec![self.node_words(), never_empty(&self.order), self.root_words()]
-    }
-}
-
-impl Walk for crate::grid::Grid {
-    fn walk(&self, o: [f32; 3], d: [f32; 3], reach: Reach, visit: impl FnMut(u32, f32) -> f32) {
-        crate::grid::Grid::walk(self, o, d, reach, visit);
-    }
-    fn words(&self) -> Vec<Vec<u32>> {
-        vec![self.shape_words(), self.starts.clone(), never_empty(&self.items)]
-    }
-}
-
 /// A list (the leaves' order, the cells' items) as a binding, which is never empty.
 pub(crate) fn never_empty(list: &[u32]) -> Vec<u32> {
     let mut words = list.to_vec();

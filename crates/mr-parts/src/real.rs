@@ -13,10 +13,6 @@ pub(crate) trait Real: Copy + PartialOrd + Add<Output = Self> + Sub<Output = Sel
     fn f32(self) -> f32;
     /// The larger, as f32::max.
     fn max(self, other: Self) -> Self;
-    /// The smaller, as f32::min.
-    fn min(self, other: Self) -> Self;
-    /// The magnitude.
-    fn abs(self) -> Self;
 }
 
 macro_rules! real {
@@ -30,12 +26,6 @@ macro_rules! real {
             }
             fn max(self, other: Self) -> Self {
                 <$t>::max(self, other)
-            }
-            fn min(self, other: Self) -> Self {
-                <$t>::min(self, other)
-            }
-            fn abs(self) -> Self {
-                <$t>::abs(self)
             }
         }
     };

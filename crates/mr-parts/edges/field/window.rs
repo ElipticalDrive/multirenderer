@@ -1,11 +1,9 @@
-//! The 3x3 window of a pixel over a colour field, written once for the techniques reading it
-//! whole (median, dilation, erosion, the binomial blur) and their references: its function
-//! ([`function`]) and run ([`run`]; both also of any per-pixel technique reading the colours
-//! at any index, the mosaic, the fringes), the whole number a knob asks for ([`whole`]), its
-//! nine values in Rust ([`gather`]) and in WGSL ([`window_wgsl!`]), each a pixel beyond the
-//! frame's edge the edge's own and one past the colours' end black, and, for the references,
-//! its values gathered in another way ([`rows`], of any radius [`square`]) and per channel in
-//! ascending order ([`sorted`]).
+//! The square window of a pixel over a colour field, written once for the techniques reading it
+//! whole and their references: its function ([`function`]) and run ([`run`]; both also of any
+//! per-pixel technique reading the colours at any index), the nine values of the smallest
+//! ([`gather`]) and the mean of any ([`square_mean`], in WGSL [`square_mean_wgsl!`]), each a pixel
+//! beyond the frame's edge the edge's own and one past the colours' end black, and, for the
+//! references, its values gathered in another way ([`square`]).
 use std::sync::Arc;
 
 use super::{Field, Value};
@@ -32,57 +30,11 @@ pub fn run<N>(node: &N, io: &mut Io, f: impl Fn(&N, [u32; 2], [u32; 2], &Value<R
     io.put::<Value<Rgb>>(0, Arc::new(out));
 }
 
-/// The eight directions of a knob in eighth turns, clockwise from the upper left, as the offset
-/// of the pixel ahead: upper left, up, upper right, right, lower right, down, lower left, left.
-/// Spelled once, in `directions!`; the WGSL of a technique takes the table from
-/// `directions!(wgsl)`.
-macro_rules! directions {
-    (rust) => { $crate::edges::field::window::directions!(@list [rust]) };
-    (wgsl) => { $crate::edges::field::window::directions!(@list [wgsl]) };
-    (@list [$mode:ident]) => {
-        $crate::edges::field::window::directions!($mode [-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0])
-    };
-    (rust $([$x:literal, $y:literal]),*) => { [$([$x, $y]),*] };
-    (wgsl $([$x:literal, $y:literal]),*) => {
-        concat!("array<vec2<i32>, 8>(", $("vec2<i32>(", $x, ", ", $y, "), "),*, ")")
-    };
-}
-pub(crate) use directions;
-
-/// See `directions!`.
-pub(crate) const DIRECTIONS: [[i32; 2]; 8] = directions!(rust);
-
 /// The nine values of the window around `px` in a frame `size` large, row by row from the top
 /// left, each by [`super::clamped_at`]. The scalar side of [`window_wgsl!`].
 #[inline]
 pub(crate) fn gather<T: Copy + Default>(values: &[T], px: [u32; 2], size: [u32; 2]) -> [T; 9] {
     std::array::from_fn(|i| super::clamped_at(values, px, [i as i32 % 3 - 1, i as i32 / 3 - 1], size))
-}
-
-/// The WGSL of [`gather`] over a colour field read at any index, its input port named `$port`:
-/// `fn $self.window(px, screen) -> array<vec3<f32>, 9>`, with `$self.at` of
-/// [`super::clamped_wgsl!`].
-macro_rules! window_wgsl {
-    ($port:literal) => {
-        concat!(
-            $crate::edges::field::clamped_wgsl!($port),
-            "fn $self.window(px: vec2<u32>, screen: vec2<u32>) -> array<vec3<f32>, 9> {\n",
-            "    var v: array<vec3<f32>, 9>;\n",
-            "    for (var i = 0; i < 9; i++) {\n",
-            "        v[i] = $self.at(px, i % 3 - 1, i / 3 - 1, screen);\n",
-            "    }\n",
-            "    return v;\n",
-            "}\n"
-        )
-    };
-}
-pub(crate) use window_wgsl;
-
-/// The window around pixel `x`, `y` of `colours` in a frame `w` x `h`, row by row from the top:
-/// the references' side of [`gather`], by indices clamped in i64.
-pub fn rows(colours: &[Rgb], size: [i64; 2], x: i64, y: i64) -> [[Rgb; 3]; 3] {
-    let v = square(colours, size, x, y, 1);
-    [0, 1, 2].map(|j| [0, 1, 2].map(|i| v[j * 3 + i]))
 }
 
 /// The `2r + 1` x `2r + 1` window around pixel `x`, `y` of `colours` in a frame `w` x `h`, row
@@ -98,17 +50,6 @@ pub(crate) fn square<T: Copy + Default>(colours: &[T], [w, h]: [i64; 2], x: i64,
         }
     }
     v
-}
-
-/// Per channel, the nine values of the window around pixel `x`, `y` of `colours` in a frame
-/// `w` x `h`, in ascending order: the reference's side of [`gather`], by [`rows`] and a sort.
-pub fn sorted(colours: &[Rgb], size: [i64; 2], x: i64, y: i64) -> [[f32; 9]; 3] {
-    let near = rows(colours, size, x, y);
-    [0, 1, 2].map(|k| {
-        let mut v: Vec<f32> = near.iter().flatten().map(|c| c[k]).collect();
-        v.sort_by(f32::total_cmp);
-        v.try_into().expect("nine values")
-    })
 }
 
 /// The square window of half side `r` around `px` in a frame `size` large ((2 r + 1)^2 pixels,

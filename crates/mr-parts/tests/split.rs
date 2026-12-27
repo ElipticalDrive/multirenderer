@@ -102,7 +102,7 @@ fn same(name: &str, whole: &BuiltStructure, g: &BuiltStructure, node: &str, n: u
 
 #[test]
 fn a_shipped_program_split_over_a_work_group_gives_its_values() {
-    for name in ["spine", "columns", "spine-mesh", "textured", "spine-async"] {
+    for name in ["spine", "spine-mesh", "textured", "spine-async"] {
         let g = structure(name);
         let shade = mr_testing::shown(&g).id.clone();
         for n in [2, 3] {
@@ -113,12 +113,10 @@ fn a_shipped_program_split_over_a_work_group_gives_its_values() {
 
 #[test]
 fn a_reader_of_its_neighbours_reads_across_the_borders_of_pieces() {
-    for component in ["fxaa", "binomial_blur"] {
-        let g = then(&structure("spine"), component);
-        // As many pieces as rows, nearly: every window crosses borders.
-        for n in [2, 3, 16] {
-            same(component, &g, &split(&g, "after", "colour", gives(component), n), "after", n);
-        }
+    let g = then(&structure("spine"), "edge_outline");
+    // As many pieces as rows, nearly: every window crosses borders.
+    for n in [2, 3, 16] {
+        same("edge_outline", &g, &split(&g, "after", "colour", gives("edge_outline"), n), "after", n);
     }
 }
 
@@ -132,9 +130,9 @@ fn a_grid_node_reading_nothing_in_pieces_stands_on_a_work_group() {
     for n in [2, 3] {
         same("primary", &g, &grouped(&g, &prim, "hits", n), &prim, n);
     }
-    let g = then(&g, "fxaa");
+    let g = then(&g, "edge_outline");
     for n in [2, 3, 16] {
-        same("fxaa", &g, &grouped(&g, "after", gives("fxaa"), n), "after", n);
+        same("edge_outline", &g, &grouped(&g, "after", gives("edge_outline"), n), "after", n);
     }
 }
 
@@ -142,13 +140,13 @@ fn a_grid_node_reading_nothing_in_pieces_stands_on_a_work_group() {
 /// pieces, no join between.
 #[test]
 fn a_node_reads_the_pieces_its_own_work_group_wrote() {
-    let g = then(&structure("spine"), "fxaa");
+    let g = then(&structure("spine"), "edge_outline");
     let shade = mr_testing::feeders(&g, "after").iter().find(|n| !n.component.is_empty()).expect("fed").id.clone();
     let mut both = split(&g, &shade, "hits", "colour", 3);
     mr_testing::node_mut(&mut both, "after").unit = Some("all".into());
     // The join stands after the last.
     both.edges.retain(|e| e.from != end("joined.whole") && e.to != end("joined.pieces"));
-    both.edges.extend([link(&format!("{shade}.colour"), "after.colour"), link(&format!("after.{}", gives("fxaa")), "joined.pieces")]);
+    both.edges.extend([link(&format!("{shade}.colour"), "after.colour"), link(&format!("after.{}", gives("edge_outline")), "joined.pieces")]);
     both.outputs[0].1 = end("joined.whole");
     same("both", &g, &both, "after", 3);
     same("both", &g, &both, &shade, 3);
@@ -177,7 +175,7 @@ fn in_series(g: &BuiltStructure, second: &str) -> BuiltStructure {
 /// those of the program unsplit.
 #[test]
 fn two_stages_split_in_series_over_the_same_units_give_the_values_unsplit() {
-    let g = then(&structure("spine"), "fxaa");
+    let g = then(&structure("spine"), "edge_outline");
     let shade = mr_testing::feeders(&g, "after").iter().find(|n| !n.component.is_empty()).expect("fed").id.clone();
     for second in ["all", "again"] {
         let two = in_series(&g, second);
@@ -192,11 +190,11 @@ fn two_stages_split_in_series_over_the_same_units_give_the_values_unsplit() {
 fn a_split_reading_its_own_join_is_refused_naming_the_edge_closing_the_circle() {
     let circle = built(|s| {
         let cut = s.node("split").named("cut");
-        let smooth = s.node("fxaa").named("smooth").within(all(s, 2));
-        smooth.read("colour", cut.out("pieces"));
-        smooth.read("view", s.input("camera data").named("view"));
+        let lined = s.node("edge_outline").named("lined").within(all(s, 2));
+        lined.read("colour", cut.out("pieces"));
+        lined.read("view", s.input("camera data").named("view"));
         let joined = s.node("join").named("joined");
-        joined.read("pieces", smooth.out(gives("fxaa")));
+        joined.read("pieces", lined.out(gives("edge_outline")));
         cut.read("whole", joined.out("whole"));
         s.output(joined.out("whole")).named("o");
     });
@@ -263,8 +261,8 @@ fn a_type_splits_by_its_stored_form() {
     assert_eq!((form.upload)(&split.join(pieces, Some(last))), words);
 
     let mut lib = mr_parts::library();
-    let g = then(&structure("spine"), "fxaa");
-    for (_, make) in lib.components_mut().iter_mut().filter(|c| c.0 == "fxaa") {
+    let g = then(&structure("spine"), "edge_outline");
+    for (_, make) in lib.components_mut().iter_mut().filter(|c| c.0 == "edge_outline") {
         let mut c = make();
         c.inputs[0] = by_form(&c.inputs[0]);
         c.outputs[0] = by_form(&c.outputs[0]);
@@ -272,7 +270,7 @@ fn a_type_splits_by_its_stored_form() {
     }
     let want = runs(made(&g, &lib, false)).0;
     for deterministic in [false, true] {
-        let cut = self::split(&g, "after", "colour", gives("fxaa"), 3);
+        let cut = self::split(&g, "after", "colour", gives("edge_outline"), 3);
         assert!(runs(made(&cut, &lib, deterministic)).0 == want, "deterministic {deterministic}: other values");
     }
 }
@@ -339,7 +337,7 @@ fn a_node_over_a_list_split_over_a_group_gives_its_values() {
 /// A knob set while the program runs reaches every member.
 #[test]
 fn a_knob_set_reaches_every_member_of_the_group() {
-    let g = then(&structure("spine"), "binomial_blur");
+    let g = then(&structure("spine"), "edge_outline");
     let gave = |g: &BuiltStructure| {
         let mut p = mr_testing::fed(made(g, &mr_parts::library(), false));
         let before = frame_stored(&mut p, SIZE).unwrap()[0].1.to_vec();
@@ -348,7 +346,7 @@ fn a_knob_set_reaches_every_member_of_the_group() {
     };
     let whole = gave(&g);
     assert!(whole.0 != whole.1, "the knob changes nothing");
-    assert!(gave(&split(&g, "after", "colour", gives("binomial_blur"), 3)) == whole);
+    assert!(gave(&split(&g, "after", "colour", gives("edge_outline"), 3)) == whole);
 }
 
 /// The members' runs start no thread of their own: over many runs each unit's one core has one
@@ -356,8 +354,8 @@ fn a_knob_set_reaches_every_member_of_the_group() {
 #[cfg(target_os = "linux")]
 #[test]
 fn the_members_run_on_the_threads_of_their_units() {
-    let g = then(&structure("spine"), "fxaa");
-    let mut cut = split(&g, "after", "colour", gives("fxaa"), 3);
+    let g = then(&structure("spine"), "edge_outline");
+    let mut cut = split(&g, "after", "colour", gives("edge_outline"), 3);
     // Names no other test's units have.
     for u in &mut cut.topology.units {
         u.members.iter_mut().for_each(|m| *m = format!("member-{m}"));
@@ -390,7 +388,7 @@ impl DynNode for Planted {
 fn library() -> Library {
     let mut lib = mr_parts::library();
     let (colour, view) = {
-        let c = lib.component("fxaa").unwrap();
+        let c = lib.component("edge_outline").unwrap();
         (c.inputs[0].clone(), (c.inputs[1].clone(), c.functions[0].domain))
     };
     let unsplit = words("", false);
@@ -460,10 +458,10 @@ fn what_is_not_split_is_refused_saying_why() {
     let refused = |state: &dyn Fn(&Structure)| said(&mr_testing::built_in(&lib, state), &lib);
     // The frame's colours, one for each of its cells.
     fn given(s: &Structure) -> Node<'_> {
-        let blur = s.node("binomial_blur").named("blur");
-        blur.read("colour", s.input("field of colours").named("colour"));
-        blur.read("view", s.input("camera data").named("view"));
-        blur
+        let lined = s.node("edge_outline").named("lined");
+        lined.read("colour", s.input("field of colours").named("colour"));
+        lined.read("view", s.input("camera data").named("view"));
+        lined
     }
     /// A `component` on the group reading `from` by `port`, split before it.
     fn on<'s>(s: &'s Structure, component: &str, port: &str, from: mr_core::structure::Output<'s>) -> Node<'s> {
@@ -479,9 +477,9 @@ fn what_is_not_split_is_refused_saying_why() {
         join.read("pieces", node.out(out));
         s.output(join.out("whole")).named("o");
     }
-    assert!(refused(&|s| joined(s, on(s, "fxaa", "colour", given(s).out("colour")), "colour")).is_empty());
+    assert!(refused(&|s| joined(s, on(s, "edge_outline", "colour", given(s).out("colour")), "colour")).is_empty());
     let whole = |s: &Structure| {
-        let node = s.node("fxaa").named("n").within(all(s, 2));
+        let node = s.node("edge_outline").named("n").within(all(s, 2));
         node.read("colour", given(s).out("colour"));
         node.read("view", s.input("camera data").named("size"));
         joined(s, node, "colour");
@@ -496,11 +494,11 @@ fn what_is_not_split_is_refused_saying_why() {
             &|s| joined(s, on(s, "once", "in", given(s).out("colour")), "out"),
             Why::Unfit, "n", "`f`",
         ),
-        (&|s| { s.output(on(s, "fxaa", "colour", given(s).out("colour")).out("colour")).named("o"); }, Why::TypeMismatch, "o", "put a `join` between"),
+        (&|s| { s.output(on(s, "edge_outline", "colour", given(s).out("colour")).out("colour")).named("o"); }, Why::TypeMismatch, "o", "put a `join` between"),
         (
             &|s| {
-                let after = s.node("fxaa").named("after");
-                after.read("colour", on(s, "fxaa", "colour", given(s).out("colour")).out("colour"));
+                let after = s.node("edge_outline").named("after");
+                after.read("colour", on(s, "edge_outline", "colour", given(s).out("colour")).out("colour"));
                 after.read("view", s.input("camera data").named("v"));
                 s.output(after.out("colour")).named("o");
             },
@@ -524,10 +522,10 @@ fn what_is_not_split_is_refused_saying_why() {
             },
             Why::Unfit, "n", "put a `split` before it",
         ),
-        (&|s| joined(s, given(s), "colour"), Why::TypeMismatch, "blur.colour -> joined.pieces", ""),
+        (&|s| joined(s, given(s), "colour"), Why::TypeMismatch, "lined.colour -> joined.pieces", ""),
         (
             &|s| {
-                let node = on(s, "fxaa", "colour", given(s).out("colour"));
+                let node = on(s, "edge_outline", "colour", given(s).out("colour"));
                 let twice = s.node("split").named("twice");
                 twice.read("whole", node.out("colour"));
                 joined(s, twice, "pieces");
@@ -558,7 +556,7 @@ fn what_is_not_split_is_refused_saying_why() {
         // Beside a node of no type to do with it, wrongly made: each says what it says alone.
         let beside = refused(&|s| {
             state(s);
-            s.node("binomial_blur").named("other").knob("zz", 1);
+            s.node("edge_outline").named("other").knob("zz", 1);
         });
         let (other, rest): (Vec<_>, Vec<_>) = beside.into_iter().partition(|e| e.at == "other");
         assert_eq!(rest, said);
@@ -580,7 +578,7 @@ fn a_member_that_is_not_there_is_refused_beside_another() {
     let group = g.topology.units.iter_mut().find(|u| u.is_group()).expect("a work group");
     group.members = vec!["gone".into()];
     assert_eq!(said(&g, &lib), [(Why::Unknown, "all")]);
-    g.nodes.push(node_of("other", "fxaa"));
+    g.nodes.push(node_of("other", "edge_outline"));
     assert_eq!(said(&g, &lib), [(Why::Unknown, "all"), (Why::MissingInput, "other"), (Why::MissingInput, "other")]);
 }
 
@@ -604,7 +602,7 @@ fn is_the_number(part: &str) -> bool {
 /// frame's number read behind the output among it; before, none.
 #[test]
 fn a_split_structure_as_compiled_holds_its_inputs_as_written() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::numbered::library();
     let reads = |c: &str| lib.listed(c).is_some_and(|(_, make)| make().inputs.iter().any(|p| p.reads.iter().any(|(r, _)| is_the_number(r))));
     let refines = |c: &str| lib.component(c).is_some_and(|c| c.outputs.len() == 1 && !c.outputs[0].carries.is_empty());
     let reader = lib.components().iter().map(|(c, _)| *c).find(|c| reads(c) && refines(c)).expect("a reader of the number");
@@ -911,26 +909,19 @@ fn a_nearest_wins_scatter_on_a_work_group_joins_by_the_keys_its_members_hand() {
     }
 }
 
-/// Triangles drawn on a work group: the hits of one unit, word for word, the weights in the
-/// triangle met and its number among them; neighbours share edges, where both are equally near.
+/// Faces drawn on a work group: the hits of one unit, word for word, of the face met;
+/// neighbours share edges, where both are equally near.
 #[test]
-fn triangles_drawn_on_a_work_group_give_the_hits_of_one_unit() {
+fn faces_drawn_on_a_work_group_give_the_hits_of_one_unit() {
     let lib = mr_parts::library();
-    // Three sheets one behind another, each a row of squares of two triangles, the nearest and
-    // lowest last.
-    let mut mesh = vec![];
-    for (z, material) in [(9.0f32, 1), (8.0, 2), (7.0, 3)] {
-        for x in 0..8 {
-            let at = |dx: i32, y: f32| [(x + dx) as f32 * 0.7 - 2.8 - z * 0.1, y, z];
-            let top = 1.3 * z - 9.7;
-            let (a, b, c, d) = (at(0, -2.0), at(1, -2.0), at(1, top), at(0, top));
-            for corners in [[a, b, c], [a, c, d]] {
-                mesh.extend(corners.as_flattened().iter().map(|x| x.to_bits()));
-                mesh.push(material);
-            }
+    // Three sheets one behind another, the nearest and lowest last.
+    let mut faces = vec![];
+    for (z, top) in [(9i32, 3), (8, 1), (7, -1)] {
+        for (x, y) in (-4..4).flat_map(|x| (-3..top).map(move |y| (x, y))) {
+            faces.push([x, y, z, 0, 0, -1, 10 - z]);
         }
     }
-    let count = mesh.len() as u32 / 10;
+    let count = faces.len();
     let hits = |members: usize, deterministic: bool| {
         let g = built(|s| {
             let view = s.input("camera data").named("view");
@@ -940,33 +931,35 @@ fn triangles_drawn_on_a_work_group_give_the_hits_of_one_unit() {
             for (field, v) in [("x", 0.0), ("y", 0.0), ("z", 0.0), ("tx", 0.0), ("ty", 0.0), ("tz", 1.0)] {
                 view.field(field, v);
             }
-            let given = s.input("triangles").named("mesh");
+            let given = s.input("faces").named("faces");
             let cam = s.node("pinhole_camera").named("cam");
             cam.read("view", view);
-            let mut drawn = s.node("triangle_raster").named("drawn");
+            let mut drawn = s.node("face_raster").named("drawn");
             if members > 0 {
                 drawn = drawn.within(all(s, members));
                 let cut = s.node("split").named("cut");
                 cut.read("whole", given);
-                drawn.read("triangles", cut.out("pieces"));
+                drawn.read("faces", cut.out("pieces"));
             } else {
-                drawn.read("triangles", given);
+                drawn.read("faces", given);
             }
             drawn.read("camera", cam.out("camera"));
             drawn.read("view", view);
             s.output(drawn.out("hits")).named("hits");
         });
         let mut p = made(&g, &lib, deterministic);
-        let element = p.input_element("mesh").unwrap().clone();
-        p.set_input("mesh", &element, mesh.clone()).unwrap();
+        let element = p.input_element("faces").unwrap().clone();
+        p.set_input("faces", &element, faces.as_flattened().iter().map(|&w| w as u32).collect()).unwrap();
         let (_, words, form) = p.next_stored().unwrap_or_else(|f| panic!("{f}")).remove(0);
-        let id = form.fields.iter().find(|f| f.name == "id").expect("the number of the triangle met").word;
-        let ids: std::collections::BTreeSet<u32> = words.chunks(form.words).map(|h| h[id]).filter(|&i| i > 0).collect();
-        (words.to_vec(), ids)
+        let cell = ["cx", "cy", "cz"].map(|c| form.fields.iter().find(|f| f.name == c).expect("the cell met").word);
+        // Of a hit the place of its face in the list; of a miss none.
+        let met = |h: &[u32]| faces.iter().position(|f| f[..3] == cell.map(|w| h[w] as i32));
+        let met: std::collections::BTreeSet<usize> = words.chunks(form.words).filter_map(met).collect();
+        (words.to_vec(), met)
     };
-    let (want, ids) = hits(0, false);
-    // Triangles of the first share seen and of the last.
-    assert!(ids.iter().any(|&i| i <= count / 3) && ids.iter().any(|&i| i > count * 2 / 3), "{ids:?}");
+    let (want, met) = hits(0, false);
+    // Faces of the first share seen and of the last.
+    assert!(met.iter().any(|&i| i < count / 3) && met.iter().any(|&i| i >= count * 2 / 3), "{met:?}");
     for members in [2, 3] {
         for deterministic in [false, true] {
             assert!(hits(members, deterministic).0 == want, "{members} members, deterministic {deterministic}: other hits");
@@ -978,7 +971,7 @@ fn triangles_drawn_on_a_work_group_give_the_hits_of_one_unit() {
 #[test]
 fn a_piece_of_triangles_keeps_the_parts_they_hold() {
     let lib = mr_parts::library();
-    let plain = lib.component("triangle_raster").unwrap().inputs[0].clone();
+    let plain = lib.component("triangle_query").unwrap().inputs[0].clone();
     let port = plain.holding(mr_core::PartBits::MAX);
     let (form, plain) = (port.stored.unwrap(), plain.stored.unwrap());
     assert!(form.words > plain.words);

@@ -6,9 +6,9 @@
 //!
 //! Then the feature `textures` itself, on the world of textured blocks: known texels at
 //! chosen pixels, on CPU, GPU and by the types' references; not requested by the view (or no
-//! pictures fed), nothing holds the place or builds the pictures. Hits made by corner discovery (no ray of its own per
-//! pixel cast) show the same texels. A structure whose hits come from a producer giving no place
-//! asks textures in vain, and every shipped output of hits gives the place.
+//! pictures fed), nothing holds the place or builds the pictures. Hits of the world's faces drawn
+//! (no ray cast into cells) show the same texels. A structure whose hits come from a producer
+//! giving no place asks textures in vain, and every shipped output of hits gives the place.
 use mr_testing::unopened;
 
 use mr_core::{Builds, BuiltStructure, Options, Program, Why};
@@ -224,22 +224,16 @@ fn shaded(scene: Scene<'_>, reference: bool) -> Node<'_> {
     shade
 }
 
-/// Shaded hits of corner discovery over the dda: the tiles of the screen, split where their
-/// corners disagree.
-fn cornered(scene: Scene<'_>) -> Node<'_> {
-    let walk = scene.stage("dda", "walk");
-    let seed = scene.s.node("screen_tiles").named("seed");
-    let prim = scene.stage("corner_discover", "prim");
+/// Shaded hits of the world's faces drawn.
+fn drawn(scene: Scene<'_>) -> Node<'_> {
+    let exposed = scene.s.node("exposed_faces").named("exposed");
+    let raster = scene.stage("face_raster", "raster");
     let shade = scene.stage("face_shade", "shade");
-    walk.read("volume", scene.store.out("volume"));
-    prim.read("volume", scene.store.out("volume"));
-    prim.read("camera", scene.cam.out("camera"));
-    prim.read("query", walk.out("query"));
-    seed.read("view", scene.view);
-    prim.read("first", seed.out("tiles"));
-    prim.read("tiles", prim.out("children")).iterated();
-    prim.read("view", scene.view);
-    shade.read("hits", prim.out("hits"));
+    exposed.read("changes", scene.cells);
+    raster.read("faces", exposed.out("faces"));
+    raster.read("camera", scene.cam.out("camera"));
+    raster.read("view", scene.view);
+    shade.read("hits", raster.out("hits"));
     scene.s.output(shade.out("colour")).named("image");
     shade
 }
@@ -571,12 +565,12 @@ fn without_textures_nothing_holds_the_place_or_reads_pictures() {
     }
 }
 
-/// Through corner discovery, its hits made without a ray of its own cast per pixel: each block's
-/// -z side straight on shows the texel at the place hit.
+/// Through the world's faces drawn, its hits made without a ray cast into cells: each block's -z
+/// side straight on shows the texel at the place hit.
 #[test]
-fn corner_discovery_shows_the_texel_at_the_place_hit() {
+fn faces_drawn_show_the_texel_at_the_place_hit() {
     fn body(scene: Scene<'_>, reference: bool) -> Node<'_> {
-        if reference { shaded(scene, true) } else { cornered(scene) }
+        if reference { shaded(scene, true) } else { drawn(scene) }
     }
     for (x, want) in [(0.25, [0.6, 0.6, 0.6]), (2.25, [0.0, 0.6, 0.0]), (4.25, [0.3 * 0.6, 0.4 * 0.6, 0.75 * 0.6])] {
         for (name, img, edges, _) in &ways_by([x, 0.75, -5.0], [x, 0.75, 0.5], true, true, body) {
@@ -587,11 +581,11 @@ fn corner_discovery_shows_the_texel_at_the_place_hit() {
     }
 }
 
-/// The structure of corner rays rasterised, with pictures fed to its shading, and the library with
+/// The structure of faces drawn, with pictures fed to its shading, and the library with
 /// `planted`: the shipped component making the shaded hits, but its hits giving no place; with
 /// `planted` in its place where `plant`.
 fn planted(plant: bool) -> (BuiltStructure, mr_core::Library) {
-    let mut g = mr_testing::structure("discover-incremental");
+    let mut g = mr_testing::structure("faces");
     let edge = g.edges.iter().find(|e| e.to.node == "shade" && e.to.port == "hits").expect("shaded hits");
     let maker = g.nodes.iter().find(|n| n.id == edge.from.node).expect("its maker").component.clone();
     set_field(&mut g, "view", "textures", Some(1.0));
@@ -613,9 +607,9 @@ fn planted(plant: bool) -> (BuiltStructure, mr_core::Library) {
     (g, lib)
 }
 
-/// A structure whose shaded hits come from corner rays, rasterised by a planted raster giving no
-/// place, with pictures fed: textures are refused, the place being read of hits that do not
-/// give it; not requested, it compiles; with the shipped raster, it compiles.
+/// A structure whose shaded hits come from faces drawn by a planted raster giving no place, with
+/// pictures fed: textures are refused, the place being read of hits that do not give it; not
+/// requested, it compiles; with the shipped raster, it compiles.
 #[test]
 fn textures_asked_of_hits_without_a_place_are_refused() {
     let (g, lib) = planted(true);

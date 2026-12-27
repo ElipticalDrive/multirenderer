@@ -13,16 +13,6 @@ pub const fn place(a: usize, up: bool) -> usize {
 /// A place after every plane's; before every one is 0, no plane's place being less.
 pub const AFTER: usize = 6;
 
-/// The axis across which a ray from `o` along `d` comes into the box from `lo` to `hi`, which it meets
-/// from outside: that of the last of the planes it comes in by. None where it moves along no axis.
-/// The box alone tells it, however it was found.
-#[inline]
-pub fn into(o: [f32; 3], d: [f32; 3], lo: [f32; 3], hi: [f32; 3]) -> Option<usize> {
-    let met = |a: usize| ((if d[a] > 0.0 { lo[a] } else { hi[a] } - o[a]) / d[a], place(a, d[a] > 0.0));
-    let later = |x: &(f32, usize), y: &(f32, usize)| x.0.total_cmp(&y.0).then_with(|| x.1.cmp(&y.1));
-    (0..3).filter(|&a| d[a] != 0.0).max_by(|&x, &y| later(&met(x), &met(y)))
-}
-
 /// The same in WGSL, of the three axes at once: `crossing_places(up)`; `crossing_into(o, d, lo, hi)`,
 /// -1 for none; and what a walk's every step asks, `crossing_first(t, up)`, which of three planes met at the distances `t` is passed first, with
 /// `crossing_passed(t, up)` it draws on. These two say the order by its short form: of two planes

@@ -29,11 +29,10 @@ type Side = [i8; 3];
 /// A plane of the cell grid: its axis and where along it.
 pub(crate) type Plane = (usize, i32);
 
-/// Where a ray comes into a box of cells from outside: the cell it comes into, the normal of the face
-/// of that cell it comes through, and the face's plane.
+/// Where a ray comes into a box of cells from outside: the normal of the face it comes through, of
+/// the cell it comes into, and the face's plane.
 #[derive(Clone, Copy)]
 pub(crate) struct Entry {
-    pub cell: [i32; 3],
     pub normal: [i8; 3],
     pub plane: Plane,
 }
@@ -89,14 +88,13 @@ impl<'a> Turned<'a> {
     /// The same if it comes in across axis `a`.
     pub fn crosses(&self, base: [i32; 3], extent: [u32; 3], a: usize) -> Option<Entry> {
         let held = |b: usize| (base[b], base[b] + extent[b] as i32);
-        let (mut cell, mut normal) = (base, [0; 3]);
+        let mut normal = [0; 3];
         let plane = (a, match self.through.sign(a) {
             0 => return None,
             1 => held(a).0,
             _ => held(a).1,
         });
         normal[a] = -self.through.sign(a);
-        cell[a] = if normal[a] < 0 { plane.1 } else { plane.1 - 1 };
         for b in (0..3).filter(|&b| b != a) {
             let ((lo, hi), near) = (held(b), self.through.about(plane, b).floor());
             // Far beside it: known at once.
@@ -104,12 +102,12 @@ impl<'a> Turned<'a> {
                 return None;
             }
             let near = near as i32;
-            cell[b] = (near - 1..=near + 1).find(|&k| self.place(plane, (b, k)) > 0 && self.place(plane, (b, k + 1)) < 0)?;
-            if !(lo..hi).contains(&cell[b]) {
+            let cell = (near - 1..=near + 1).find(|&k| self.place(plane, (b, k)) > 0 && self.place(plane, (b, k + 1)) < 0)?;
+            if !(lo..hi).contains(&cell) {
                 return None;
             }
         }
-        Some(Entry { cell, normal, plane })
+        Some(Entry { normal, plane })
     }
 
     /// The nearest ahead of the things `met` on it, each by the plane it is met in, within `tmax` along `ray` (itself as cast), each
@@ -226,7 +224,7 @@ mod tests {
         // Two cells touching along the edge, entered on one side each.
         let through = Through::of(&on);
         for t in Turned::each(&through) {
-            let near = t.nearest([[1, 0, 0], [1, 1, 0], [0, 1, 0]].iter().filter_map(|&c| t.enters(c, [1; 3])).map(|e| (e.cell, e.plane)), &on, 9.0);
+            let near = t.nearest([[1, 0, 0], [1, 1, 0], [0, 1, 0]].iter().filter_map(|&c| Some((c, t.enters(c, [1; 3])?.plane))), &on, 9.0);
             assert_eq!(near.len(), 1);
             assert_ne!(near[0].1, [1, 1, 0], "reached behind the one beside it");
         }

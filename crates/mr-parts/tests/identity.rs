@@ -303,18 +303,23 @@ fn every_component_passes_on_or_begins_as_it_declares() {
     assert!(beside.is_empty(), "told of beside what they are made from: {beside:?}");
 }
 
-/// The shipped programs with a node told of, each with those nodes: the one asking exposure of a
-/// storage of its own on the host beside hits of the device's.
+/// No shipped program gives a node two storages of one world where it expects one; a discoverer
+/// given the volume of a second storage beside the walk of the first is told of, by both.
 #[test]
-fn of_the_shipped_programs_one_gives_a_node_two_storages() {
+fn a_node_given_two_storages_is_told_of_and_no_shipped_program_gives_one() {
     let lib = mr_parts::library();
-    let told: Vec<(String, Vec<String>)> = mr_testing::shipped()
-        .into_iter()
-        .map(|(name, g)| (name, apart(&g, &lib).into_iter().map(|a| a.to_string()).collect()))
-        .filter(|(_, a): &(String, Vec<String>)| !a.is_empty())
-        .collect();
-    let line = "node `kept` expects its inputs `hits` and `volume` to be of the same data, and nothing guarantees it: `hits` is of `store`, `volume` of `kept_store`; their lines part at `world.geometry`";
-    assert_eq!(told, [("discover-incremental-gpu".to_string(), vec![line.to_string()])]);
+    let told = |g: &BuiltStructure| apart(g, &lib).into_iter().map(|a| a.to_string()).collect::<Vec<_>>();
+    for (name, g) in mr_testing::shipped() {
+        assert_eq!(told(&g), Vec::<String>::new(), "{name}");
+    }
+    let mut g = structure("discover");
+    let mut other = mr_testing::node_mut(&mut g, "store").clone();
+    other.id = "other".into();
+    g.nodes.push(other);
+    g.edges.push(mr_testing::link("world", "other.changes"));
+    mr_testing::edge_mut(&mut g, "store.volume", "disc.volume").from = mr_testing::end("other.volume");
+    let line = "node `disc` expects its inputs `query` and `volume` to be of the same data, and nothing guarantees it: `query` is of `store`, `volume` of `other`; their lines part at `world.geometry`";
+    assert_eq!(told(&g), [line]);
 }
 
 /// A mesh joined into the query asked beside a volume of the world alone is told of once, by the

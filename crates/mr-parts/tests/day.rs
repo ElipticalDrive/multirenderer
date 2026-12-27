@@ -136,6 +136,28 @@ fn the_world_inputs_hour_moves_its_sun_and_leaves_a_world_without_one() {
     assert_eq!(at_the_day(w, &lights, point.clone(), &[("hour", 9.0)]), point, "a point light moved by the day");
 }
 
+/// The library's world `forest` with a direction light of its own beside the day's, another at each
+/// value fed: the generator's at the hours from 8 on.
+fn with_a_light_of_its_own() -> (&'static str, mr_parts::World) {
+    let mut world = mr_parts::worlds().into_iter().find(|w| w.0 == "forest").expect("listed");
+    world.1.feed = |path| {
+        let plain = mr_parts::worlds().into_iter().find(|w| w.0 == "forest").expect("listed").1.feed;
+        match path {
+            "lighting.lights" => Some(|settings| {
+                let plain = mr_parts::worlds().into_iter().find(|w| w.0 == "forest").expect("listed").1.feed;
+                let mut day = plain("lighting.lights").expect("the day's light")(settings);
+                let mut hour = 7.0;
+                Box::new(move || {
+                    hour += 1.0;
+                    [day(), generated(hour, 45.0, 80.0)].concat()
+                })
+            }),
+            _ => plain(path),
+        }
+    };
+    world
+}
+
 /// The day's knobs move the light the day feeds, the first of a world's list, alone: a world
 /// stating direction lights of its own beside it is fed them unmoved at an hour off the
 /// default, its first light the day's sun at that hour.
@@ -147,7 +169,7 @@ fn the_days_knobs_leave_the_worlds_own_direction_lights_unmoved() {
     let nine = generated(9.0, 45.0, 80.0);
     let direction = |l: &[u32]| l[0] == nine[0];
     let mut stating = 0;
-    for (name, w) in mr_parts::worlds().iter() {
+    for (name, w) in mr_parts::worlds().iter().chain([&with_a_light_of_its_own()]) {
         let values: Vec<f64> = w.defaults();
         let Some(feed) = w.member_of(lights.ty) else { continue };
         let fed = feed(&values)();
@@ -170,7 +192,10 @@ fn a_world_feeding_a_light_that_moves_changes_the_lit_frame() {
     let _keep = mr_core::Keep::new();
     let lights = read_by("spine", "world.lighting.lights");
     let n = lights.stored.expect("stored").words;
-    let moving: Vec<&str> = mr_parts::worlds()
+    let mut all = mr_parts::worlds();
+    all.retain(|w| w.0 != "forest");
+    all.push(with_a_light_of_its_own());
+    let moving: Vec<&str> = all
         .iter()
         .filter_map(|(name, w)| {
             let values: Vec<f64> = w.defaults();
@@ -186,7 +211,10 @@ fn a_world_feeding_a_light_that_moves_changes_the_lit_frame() {
     let options = mr_core::Options { builds: mr_core::Builds::Wait, ..Default::default() };
     for &world in &moving {
         if let Some(program) = mr_testing::compiled(&g, &lib, options) {
-            let mut fed = mr_parts::Fed::with(program.unwrap_or_else(|e| panic!("{e:?}")), world).unwrap();
+            let p = program.unwrap_or_else(|e| panic!("{e:?}"));
+            let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), world.to_string())).collect();
+            let feeder = mr_parts::Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
+            let mut fed = mr_parts::Fed::of(p, feeder);
             mr_parts::set_size(&mut fed, SCREEN).unwrap();
             let mut frame = || mr_parts::images(&fed.frame().unwrap(), Some(SCREEN)).remove(0).1;
             let (_, second, third) = (frame(), frame(), frame());

@@ -91,54 +91,6 @@ const LEFT_OUT: &[Held] = &[];
 /// Structures that once found something: they stay tests.
 const REPLAY: &[Held] = &[
     Held {
-        found: "runs unfused, a fused frame failed: n1.hits failed: panicked: binding 1 is not a alloc::sync::Arc<alloc::vec::Vec<mr_parts::edges::triangles::Triangle>>",
-        seed: 144,
-        sizes: "i0 12x16, i2 12x16; i0 26x6, i2 7x11; i0 5x22, i2 5x22",
-        program: |s| {
-            let i0 = s.input("camera data").named("i0");
-            let i1 = s.input("world").named("i1");
-            let i2 = s.input("camera data").named("i2");
-            let n0 = s.node("lit_shade").named("n0");
-            let n1 = s.node("triangle_rays").named("n1").knob("edge", 0).knob("tie", 1).knob("plane", 0);
-            let n2 = s.node("orthographic_reference").named("n2");
-            let n3 = s.node("height_march").named("n3");
-            let n4 = s.node("faces_to_triangles").named("n4");
-            let n5 = s.node("height_mips").named("n5");
-            let n6 = s.node("met_faces").named("n6");
-            let n7 = s.node("light_rays").named("n7");
-            let n8 = s.node("ambient_occlusion").named("n8");
-            n0.read("hits", n1.out("hits"));
-            n0.read("view", i0);
-            n0.read("materials", i1);
-            n0.read("sky", i1);
-            n0.read("lights", i1);
-            n0.read("camera", n2.out("camera"));
-            n0.read("share", n7.out("share"));
-            n7.read("hits", n1.out("hits"));
-            n7.read("view", i0);
-            n7.read("camera", n2.out("camera"));
-            n7.read("lights", i1);
-            n7.read("query", n3.out("query"));
-            n0.read("openness", n8.out("openness"));
-            n8.read("view", i0);
-            n8.read("query", n3.out("query"));
-            n1.read("triangles", n4.out("triangles"));
-            n1.read("camera", n2.out("camera"));
-            n1.read("view", i0);
-            n2.read("view", i2);
-            n3.read("heightfield", n5.out("heightfield"));
-            n4.read("faces", n6.out("faces"));
-            n4.read("view", i0);
-            n5.read("changes", i1).asynchronous();
-            n6.read("hits", n1.out("hits")).late();
-            n6.read("last", n6.out("faces")).late();
-            n6.read("volume", n5.out("filled"));
-            n6.read("drawn", n1.out("hits")).late();
-            s.output(n0.out("colour")).named("n0_colour");
-            s.output(n4.out("triangles")).named("n4_triangles");
-        },
-    },
-    Held {
         found: "a GPU node bound to an empty state buffer smaller than one element the shader declares",
         seed: 153,
         sizes: "i0 13x25; i0 19x24; i0 25x8",
@@ -180,26 +132,6 @@ const REPLAY: &[Held] = &[
         },
     },
     Held {
-        found: "a march by screen columns panicked at an output of columns without rows",
-        seed: 1161,
-        sizes: "i0 7x0, i1 7x0; i0 9x16, i1 15x15; i0 5x5, i1 5x5",
-        program: |s| {
-            let k_gpu = s.unit(&["gpu"]).named("k_gpu");
-            let i0 = s.input("camera data").named("i0");
-            let i1 = s.input("camera data").named("i1");
-            let i2 = s.input("world").named("i2");
-            let n0 = s.node("column_march").named("n0").knob("tilt", 1);
-            let n1 = s.node("pinhole_camera").named("n1").within(k_gpu).api("wgsl");
-            let n2 = s.node("top_surface").named("n2").knob("update", 0);
-            n0.read("camera", n1.out("camera"));
-            n0.read("heightfield", n2.out("heightfield"));
-            n0.read("view", i0);
-            n1.read("view", i1);
-            n2.read("changes", i2).late();
-            s.output(n0.out("hits")).named("n0_hits");
-        },
-    },
-    Held {
         found: "a late value not fitted to its grid, read by a writer compiled into its reader",
         seed: 3557,
         sizes: "i0 20x24, i1 5x12, i2 9x14; i0 12x5, i1 12x5, i2 14x9; i0 5x12, i1 5x12, i2 6x6",
@@ -226,7 +158,7 @@ const REPLAY: &[Held] = &[
         },
     },
     Held {
-        found: "a walk in WGSL over a late octree, called by rays on the cpu: 431 of 1308 hits differed fused",
+        found: "a walk in WGSL over a late storage, called by rays on the cpu: 431 of 1308 hits differed fused",
         seed: 5,
         sizes: "i0 27x11, i1 27x11, i3 27x11; i0 11x27, i1 11x27, i3 11x27; i0 2x30, i1 2x30, i3 2x30",
         program: |s| {
@@ -237,8 +169,8 @@ const REPLAY: &[Held] = &[
             let i3 = s.input("camera data").named("i3");
             let n0 = s.node("pixel_rays").named("n0").api("scalar");
             let n1 = s.node("pinhole_reference").named("n1");
-            let n2 = s.node("octree_restart_walk").named("n2").within(k_gpu).api("wgsl");
-            let n3 = s.node("sparse_octree").named("n3");
+            let n2 = s.node("dda").named("n2").within(k_gpu).api("wgsl");
+            let n3 = s.node("brick_map").named("n3");
             let n4 = s.node("volume_probe").named("n4").api("scalar").knob("seed", 25377);
             n0.read("camera", n1.out("camera"));
             n0.read("query", n2.out("query"));
@@ -253,7 +185,7 @@ const REPLAY: &[Held] = &[
         },
     },
     Held {
-        found: "runs unfused, a fused frame failed: corner_discover's built code took its query as holding the parts its hits hold, the query holding none (its writer on the GPU, the query called, not compiled in)",
+        found: "runs unfused, a fused frame failed: the discovery's built code took its query as holding the parts its hits hold, the query holding none (its writer on the GPU, the query called, not compiled in)",
         seed: 37,
         sizes: "i0 7x28, i1 7x28, i2 7x28; i0 22x15, i1 19x12, i2 22x15; i0 12x16, i1 12x16, i2 12x16",
         program: |s| {
@@ -263,10 +195,10 @@ const REPLAY: &[Held] = &[
             let i2 = s.input("camera data").named("i2");
             let i3 = s.input("world").named("i3");
             let n0 = s.node("volume_probe").named("n0").knob("seed", 1393);
-            let n1 = s.node("rope_octree").named("n1").api("scalar");
-            let n3 = s.node("corner_discover").named("n3").api("scalar");
-            let n4 = s.node("panoramic_camera").named("n4").within(k_gpu).api("wgsl");
-            let n5 = s.node("octree_restart_walk").named("n5").within(k_gpu).api("wgsl");
+            let n1 = s.node("brick_map").named("n1").api("scalar");
+            let n3 = s.node("quadtree_discover").named("n3").api("scalar");
+            let n4 = s.node("orthographic_camera").named("n4").within(k_gpu).api("wgsl");
+            let n5 = s.node("dda").named("n5").within(k_gpu).api("wgsl");
             n0.read("volume", n1.out("volume"));
             n0.read("view", i0).late();
             n1.read("changes", i3);
@@ -289,11 +221,11 @@ const REPLAY: &[Held] = &[
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("world").named("i1");
             let n0 = s.node("lit_shade").named("n0").api("scalar");
-            let n1 = s.node("corner_discover").named("n1").api("scalar");
+            let n1 = s.node("quadtree_discover").named("n1").api("scalar");
             let n2 = s.node("pinhole_reference").named("n2").api("scalar");
             let n3 = s.node("dda").named("n3").api("scalar");
-            let n4 = s.node("span_columns").named("n4");
-            let n5 = s.node("shadow_map").named("n5").api("scalar");
+            let n4 = s.node("brick_map").named("n4");
+            let n5 = s.node("light_rays").named("n5").api("scalar");
             n0.read("hits", n1.out("hits"));
             n0.read("view", i0);
             n0.read("materials", i1);
@@ -320,7 +252,7 @@ const REPLAY: &[Held] = &[
         },
     },
     Held {
-        found: "split, a late value joined of pieces kept the size it had before its grid changed: Split: frame 3: output n1_embossed differs at word 0 (Some(1065353216), was Some(1056964608))",
+        found: "split, a late value joined of pieces kept the size it had before its grid changed: Split: frame 3: output n1_outlined differs at word 0 (Some(1065353216), was Some(1056964608))",
         seed: 45,
         sizes: "i0 4x1, i1 4x1, i2 4x1; i0 25x23, i1 25x23, i2 8x6; i0 16x14, i1 16x14, i2 16x14",
         program: |s| {
@@ -328,9 +260,9 @@ const REPLAY: &[Held] = &[
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("camera data").named("i1");
             let i2 = s.input("camera data").named("i2");
-            let n0 = s.node("clamped_history").named("n0").within(k_gpu).api("wgsl").knob("space", 1);
-            let n1 = s.node("emboss").named("n1").api("scalar");
-            let n2 = s.node("channel_shift").named("n2").api("scalar");
+            let n0 = s.node("temporal_accumulate").named("n0").within(k_gpu).api("wgsl");
+            let n1 = s.node("edge_outline").named("n1").api("scalar");
+            let n2 = s.node("tone_curve").named("n2").api("scalar");
             n0.read("colour", n0.out("colour")).late();
             n0.read("last", n1.out("colour")).late();
             n0.read("view", i0);
@@ -338,8 +270,8 @@ const REPLAY: &[Held] = &[
             n1.read("view", i1).late();
             n2.read("colour", n0.out("colour"));
             n2.read("view", i2);
-            s.output(n2.out("colour")).named("n2_shifted");
-            s.output(n1.out("colour")).named("n1_embossed");
+            s.output(n2.out("colour")).named("n2_toned");
+            s.output(n1.out("colour")).named("n1_outlined");
         },
     },
     Held {
@@ -352,10 +284,10 @@ const REPLAY: &[Held] = &[
             let n0 = s.node("lit_shade").named("n0").api("scalar");
             let n1 = s.node("query_probe").named("n1").api("scalar").knob("seed", 21860);
             let n2 = s.node("orthographic_reference").named("n2").api("scalar");
-            let n3 = s.node("height_mip_march").named("n3").api("scalar");
-            let n4 = s.node("top_surface").named("n4").api("scalar").knob("update", 1);
+            let n3 = s.node("dda").named("n3").api("scalar");
+            let n4 = s.node("brick_map").named("n4").api("scalar");
             let n5 = s.node("light_rays").named("n5").api("scalar");
-            let n6 = s.node("corner_ao").named("n6").api("scalar");
+            let n6 = s.node("ambient_occlusion").named("n6").api("scalar");
             n0.read("hits", n1.out("hits"));
             n0.read("view", i0);
             n0.read("materials", i1);
@@ -374,39 +306,10 @@ const REPLAY: &[Held] = &[
             n1.read("query", n3.out("query"));
             n1.read("view", i0).late();
             n2.read("view", i0);
-            n3.read("volume", n4.out("filled"));
+            n3.read("volume", n4.out("volume"));
             n4.read("changes", i1).asynchronous();
             s.output(n0.out("colour")).named("n0_colour");
             s.output(n1.out("hits")).named("n1_hits");
-        },
-    },
-    Held {
-        found: "Plainly: frame 4: output n0_piece differs at word 680 (None, was Some(4294967286))",
-        seed: 4,
-        sizes: "i1 4x11; i1 1x1; i1 31x18",
-        program: |s| {
-            let i0 = s.input("world").named("i0");
-            let i1 = s.input("camera data").named("i1");
-            let n0 = s.node("held_walk").named("n0").api("scalar");
-            let n1 = s.node("column_runs").named("n1").api("scalar");
-            let n2 = s.node("hashed_octree").named("n2").api("scalar");
-            let n3 = s.node("triangle_box_changes").named("n3").api("scalar");
-            let n4 = s.node("faces_to_triangles").named("n4").api("scalar");
-            let n5 = s.node("faces_by_eye").named("n5").api("scalar");
-            n0.read("changes", i0).asynchronous();
-            n0.read("held", i0);
-            n0.read("state", n1.out("state"));
-            n1.read("changes", i0);
-            n2.read("asked", n0.out("given"));
-            n2.read("changes", n3.out("changes"));
-            n3.read("triangles", n4.out("triangles"));
-            n4.read("faces", n5.out("faces"));
-            n4.read("pictures", i0);
-            n4.read("view", i1);
-            n5.read("faces", n5.out("faces")).late();
-            n5.read("view", i1);
-            s.output(n0.out("piece")).named("n0_piece");
-            s.output(n2.out("state")).named("n2_state");
         },
     },
 ];
@@ -741,8 +644,9 @@ const ASKED: [&str; 2] = ["lighting", "media"];
 
 /// `g` with the views of each of its nodes asking for lighting where the node reads the world's
 /// lights only with it, and for media where it reads what they do only with them; not where that
-/// would refuse `g`: an output the view feeds lacks it, or a provider does not give the parts read
-/// with it. A shading by the sky's side alone stays as drawn, unlit.
+/// would refuse `g`: an output the view feeds lacks it, a provider does not give the parts read
+/// with it, or a node reads another view beside it that does not ask. A shading by the sky's side
+/// alone stays as drawn, unlit.
 fn asking(g: &BuiltStructure, lib: &Library) -> BuiltStructure {
     let mut made = g.clone();
     let Ok((_, outputs)) = mr_core::features::apply(g, lib) else { return made };
@@ -765,7 +669,8 @@ fn asking(g: &BuiltStructure, lib: &Library) -> BuiltStructure {
                     i.fields.push((f.into(), 1.0));
                 }
             }
-            if !mr_core::members::as_compiled(&asked, lib).is_err_and(|e| e.iter().any(|e| e.why == mr_core::Why::PartsNotGiven)) {
+            let not_given = mr_core::members::as_compiled(&asked, lib).is_err_and(|e| e.iter().any(|e| e.why == mr_core::Why::PartsNotGiven));
+            if !not_given && !Program::refused(&asked, lib, compared(false)).iter().any(|e| e.why == mr_core::Why::Conflict) {
                 made = asked;
             }
         }
@@ -1127,14 +1032,14 @@ impl DynNode for Marks {
 /// An effect of the library stating no rounding, whose code for a device is its own and whose code
 /// for the host is [`Marks`]: what it gives depends on where it runs.
 fn skewed() -> Component {
-    let c = mr_parts::library().component("emboss").unwrap();
+    let c = mr_parts::library().component("tone_curve").unwrap();
     let stored = c.inputs[0].stored.unwrap();
     Component { new: mr_core::node_maker(move |_| Box::new(Marks(stored))), ..c }
 }
 
 /// A picture handed on by [`Marks`]: over pieces it is not what it is over the whole.
 fn marks() -> Component {
-    let c = mr_parts::library().component("fxaa").unwrap();
+    let c = mr_parts::library().component("tone_curve").unwrap();
     let stored = c.inputs[0].stored.unwrap();
     Component {
         inputs: vec![Port { name: "in", ..c.inputs[0].clone() }, c.inputs[1].clone()],
@@ -1313,11 +1218,9 @@ fn a_structure_drawn_asks_for_the_light_and_the_media_it_holds() {
     assert_eq!(of(&dark).1, []);
     // The sky's light read of a giver of cells alone, which gives none on demand.
     let mut unlit = bare("spine");
-    let cells = lib.component("conservative_voxels").expect("a component of the library");
-    unlit.nodes.push(node_of("cells", "conservative_voxels"));
-    unlit.inputs.push(mr_testing::input_node("mesh", &cells.inputs[0].category_name(), &[]));
+    unlit.nodes.push(node_of("cells", "stated_cells"));
     unlit.edges.retain(|e| e.to != end("shade.sky"));
-    unlit.edges.extend([link("mesh", "cells.triangles"), link("cells.changes", "shade.sky")]);
+    unlit.edges.push(link("cells.changes", "shade.sky"));
     assert_eq!(of(&unlit).1, []);
 }
 
@@ -1538,7 +1441,7 @@ fn a_structure_refused_for_parts_not_given_is_drawn_again() {
             c
         });
     }
-    let seeds: Vec<u64> = (0..SEEDS).filter(|s| once(s, &lib)).take(REFUSED).collect();
+    let seeds: Vec<u64> = (0..20 * SEEDS).filter(|s| once(s, &lib)).take(REFUSED).collect();
     println!("planted: seeds {seeds:?} refused at first");
     assert_eq!(seeds.len(), REFUSED);
     for seed in seeds {

@@ -1136,20 +1136,22 @@ fn every_mark_is_painted_as_its_row_says() {
     let unchanged: Holds = |h| ran(h).into_iter().find(|n| n.1 == 0).map(|n| n.0);
     let timed: Holds = |h| h.app.editor.shown().unwrap().session.status().and_then(|s| s.node_times().first().map(|n| n.0.clone()));
     let apart: Holds = |h| h.app.editor.shown().unwrap().session.status().and_then(|s| s.apart.first().map(|a| a.node.clone()));
-    let by_run: &[(Mark, &str, &[&str], Holds)] = &[
-        (Mark::Apart, "discover-incremental-gpu", &[], apart),
-        (Mark::Building, "plain", &["option swap_checks 2"], building),
-        (Mark::Rounds, "discover", &[], rounds),
-        (Mark::Unchanged, "plain", &[], unchanged),
-        (Mark::Cost, "plain", &["option time_functions 1"], timed),
+    type Change = fn(String) -> String;
+    let as_it_is: Change = |text| text;
+    let by_run: &[(Mark, &str, Change, &[&str], Holds)] = &[
+        (Mark::Apart, "discover", crate::common::two_storages, &[], apart),
+        (Mark::Building, "plain", as_it_is, &["option swap_checks 2"], building),
+        (Mark::Rounds, "discover", as_it_is, &[], rounds),
+        (Mark::Unchanged, "plain", as_it_is, &[], unchanged),
+        (Mark::Cost, "plain", as_it_is, &["option time_functions 1"], timed),
     ];
     let mut skipped = vec![];
-    for (mark, graph, lines, holds) in by_run {
+    for (mark, graph, change, lines, holds) in by_run {
         if !crate::common::opens(graph) {
             skipped.push(*mark);
             continue;
         }
-        let mut h = Hand::new(graph, LINES);
+        let mut h = Hand::changed(graph, change, LINES);
         h.run("collapse right off");
         h.settle();
         lines.iter().for_each(|l| h.app.editor.push(Command::parse(l).unwrap()));

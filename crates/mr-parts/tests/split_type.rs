@@ -254,7 +254,7 @@ fn every_type_stating_a_split_gives_its_values_back_word_for_word() {
     let ports = lib.made().edges.clone();
     // The lists are among them.
     let split = |list: &str| ports.iter().any(|p| p.category_name() == list && !p.splittings.is_empty());
-    let unsplit: Vec<_> = ["faces", "points", "quads", "triangles", "tiles", "instances"].into_iter().filter(|list| !split(list)).collect();
+    let unsplit: Vec<_> = ["faces", "triangles", "tiles", "instances"].into_iter().filter(|list| !split(list)).collect();
     assert!(unsplit.is_empty(), "{unsplit:?} state no split");
     let first = ports.iter().find(|p| p.ty_name == all[0].0).expect("the type found");
     FORM.set(first.stored_form().expect("a stored form")).ok();

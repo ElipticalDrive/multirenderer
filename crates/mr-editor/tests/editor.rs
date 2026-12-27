@@ -348,7 +348,7 @@ fn an_output_not_shown_keeps_its_last_value() {
 /// bare output is beside it, as the program gives it.
 #[test]
 fn the_chain_refines_the_shown_output_reading_the_frame_number() {
-    let lib = mr_parts::library();
+    let lib = mr_testing::numbered::library();
     let g = structure("spine");
     let shown = &g.outputs[0].0;
     let ty = mr_editor::chain::offered(&mr_editor::chain::carriers(&lib), &g, &lib).first().unwrap().1.clone();
@@ -369,7 +369,7 @@ fn the_chain_refines_the_shown_output_reading_the_frame_number() {
     }
     let chain = mr_editor::chain::Setting { effects: vec![mr_editor::chain::Effect::new(effect, &[])], ..Default::default() };
     let drive = Drive { chain: &chain, launch: Launch::TestThread, ..Drive::default() };
-    let mut s = Session::start("chained", &g, &chosen(&g), &drive, Leaving::default());
+    let mut s = Session::with_library("chained", &g, lib.clone(), &chosen(&g), &drive, Leaving::default());
     s.shown_at([64, 40]);
     let bare = format!("{shown} bare");
     let value = |s: &Session, name: &str| s.outputs().iter().find(|o| o.name == name).map(|o| o.words.clone());
@@ -631,18 +631,15 @@ fn a_picture_of_another_size_is_shown_at_the_views() {
     assert!(whole(&s), "the step went with the effects refused");
 }
 
-/// The headroom the user sets on the running program is the chain's too: a glow gives colours
-/// above full white from then on.
+/// The headroom the user sets on the running program is the chain's too: a tone curve
+/// bringing a dark colour to white gives colours above full white from then on.
 #[test]
 fn the_headroom_set_live_is_the_chains() {
-    let lib = mr_parts::library();
     let g = structure("spine");
-    let glows = |c: &mr_core::Component| c.meta.contains(&("effect", "glow"));
-    let all = mr_editor::chain::carriers(&lib);
-    let effect = all.iter().find(|(n, _)| !n.ends_with("_reference") && lib.component(n).is_some_and(|c| glows(&c))).expect("a glow").0;
-    let chain = mr_editor::chain::Setting { effects: vec![mr_editor::chain::Effect::new(effect, &[("threshold", 0.0)])], ..Default::default() };
+    let curve = mr_editor::chain::Effect::new("tone_curve", &[("white", 0.1)]);
+    let chain = mr_editor::chain::Setting { effects: vec![curve], ..Default::default() };
     let drive = Drive { chain: &chain, held: true, launch: Launch::TestThread, ..Drive::default() };
-    let mut s = Session::start("glowing", &g, &chosen(&g), &drive, Leaving::default());
+    let mut s = Session::start("brightened", &g, &chosen(&g), &drive, Leaving::default());
     s.shown_at([64, 40]);
     let shown = &g.outputs[0].0;
     let top = |s: &Session| {
@@ -660,31 +657,30 @@ fn the_headroom_set_live_is_the_chains() {
 
 #[test]
 fn a_failure_is_kept_until_restart() {
-    let g = structure("columns");
-    let level = mr_editor::boundary::pose(&g, &mr_parts::library()).unwrap();
-    let level = Pose { pitch: 0.0, ..level };
-    let drive = Drive { pose: Some(&level), launch: Launch::TestThread, ..Drive::default() };
-    let mut s = Session::start("columns", &g, &chosen(&g), &drive, Leaving::default());
+    let g = structure("plain");
+    let near = mr_editor::boundary::pose(&g, &mr_parts::library()).unwrap();
+    let drive = Drive { pose: Some(&near), launch: Launch::TestThread, ..Drive::default() };
+    let mut s = Session::with_library("plain", &g, common::near_only(), &chosen(&g), &drive, Leaving::default());
     s.shown_at([64, 40]);
     until(&mut s, &drive, "a frame", |s| !s.outputs().is_empty());
-    // The march refuses a camera that is not level.
-    let down = Pose { pitch: -0.5, ..level };
-    let tilted = Drive { pose: Some(&down), launch: Launch::TestThread, ..Drive::default() };
-    until(&mut s, &tilted, "the failure", |s| matches!(s.state(), State::Failed(_)));
+    // The camera refuses an eye too far off.
+    let far = common::far_off(near);
+    let away = Drive { pose: Some(&far), launch: Launch::TestThread, ..Drive::default() };
+    until(&mut s, &away, "the failure", |s| matches!(s.state(), State::Failed(_)));
     let State::Failed(why) = s.state() else { unreachable!() };
     assert!(why.reason.starts_with("refused"), "{why}");
-    // Level again, and a knob set: still failed, nothing asked of it.
+    // Near again, and a knob set: still failed, nothing asked of it.
     let t = Instant::now();
     let n = s.counts();
-    s.follow(&edited(&g, "knob march tilt 1"), &drive);
+    s.follow(&edited(&g, "knob cam reach 5000"), &drive);
     while t.elapsed() < Duration::from_millis(200) {
         s.tick(&drive, &mut vec![]);
     }
     assert_eq!((s.state(), s.counts()), (State::Failed(why), n));
-    // Restarted, the knob is in it: it draws the tilted view.
-    s.restart(&tilted);
-    until(&mut s, &tilted, "the restart", |s| matches!(s.state(), State::Runs { .. } | State::Building));
-    another(&mut s, &tilted);
+    // Restarted, the knob is in it: it draws the view from far off.
+    s.restart(&away);
+    until(&mut s, &away, "the restart", |s| matches!(s.state(), State::Runs { .. } | State::Building));
+    another(&mut s, &away);
 }
 
 /// The commands the script's documentation shows.
@@ -846,7 +842,7 @@ fn reasons_land_on_the_nodes_and_edges_at_fault() {
             assert!(here, "{}: {edit:?}: {reasons:?}", path.display());
         }
     }
-    assert!(seen > 100, "{seen}");
+    assert!(seen > 90, "{seen}");
 }
 
 #[test]
@@ -1882,9 +1878,9 @@ fn a_program_of_typed_nodes_edited_builds_what_was_shown() {
     let dir = config("typed");
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("typed.rs");
-    fs::copy(format!("{ROOT}/crates/mr-parts/programs/heights.rs"), &file).unwrap();
+    fs::write(&file, common::program_text("plain")).unwrap();
     let mut doc = Document::open(&file).unwrap();
-    assert_eq!(doc.graph(), &mr_testing::unasked("heights"));
+    assert_eq!(doc.graph(), &mr_testing::unasked("plain"));
     let edge = |from: End, to: End| EdgeId { from, to };
     let world = |port: &str| edge(end("world", mr_core::structure::INPUT_PORT), end("more", port));
     let hits = edge(end("prim", "hits"), end("more", "hits"));
@@ -1963,12 +1959,12 @@ fn a_component_of_another_node_type_leaves_a_source_that_builds() {
     // An output of the same name and another edge type: what reads it as the one it was is taken
     // out of its chain, what takes any stays. An input gone: its statement.
     step(&mut app, "component dim dither");
-    step(&mut app, "component walk height_march");
+    step(&mut app, "component walk cell_walk");
     let now = texts(&app);
     let made = text
         .replacen("s.add(mr_parts::parts::Vignette).named(\"dim\").knob(\"strength\", 0.5)", "s.add(mr_parts::parts::Dither).named(\"dim\")", 1)
         .replacen("\n            .colour(dim.colour)", "", 1)
-        .replacen("s.add(Dda)", "s.add(mr_parts::parts::HeightMarch)", 1)
+        .replacen("s.add(Dda)", "s.add(mr_parts::parts::CellWalk)", 1)
         .replacen("        walk.volume(store.volume);\n", "", 1);
     assert_eq!(now, made);
     for gone in ["`dim.colour -> last.colour`", "`strength=0.5`", "`store.volume -> walk.volume`"] {
@@ -1993,21 +1989,14 @@ fn a_component_of_another_node_type_leaves_a_source_that_builds() {
 fn an_edge_waits_unread_for_a_component_having_its_input() {
     let dir = config("unread");
     fs::create_dir_all(&dir).unwrap();
-    let text = common::program_text("spine");
-    let prim = "        let prim = s.add(Primary).named(\"prim\");\n";
-    assert!(text.contains(prim));
-    let far = [
-        "        let far = s.add(Primary).named(\"far\");",
-        "        far.camera(cam.camera).query(walk.query).view(view);",
-        "        let prim = s.add(mr_parts::parts::LastDistanceRays).named(\"prim\");",
-        "        prim.hint(far.hits);",
-    ];
-    let text = text.replacen(prim, &(far.join("\n") + "\n"), 1);
+    let text = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../graphs/mesh-copies.rs")).unwrap();
+    let text = text.replacen("s.add(TriangleBvh)", "s.add(mr_parts::parts::TriangleBvh)", 1).replacen(", TriangleBvh}", "}", 1);
+    assert!(text.contains("s.add(mr_parts::parts::TriangleBvh)"));
     let file = dir.join("unread.rs");
     fs::write(&file, &text).unwrap();
     let mut app = App::new(&[file.display().to_string()], None, Launch::TestThread);
     app.editor.settle();
-    let edge = EdgeId { from: end("far", "hits"), to: end("prim", "hint") };
+    let edge = EdgeId { from: end("copies", "value"), to: end("tris", "instances") };
     let first = app.editor.shown().unwrap().doc.graph().clone();
     let look = |app: &App| {
         let open = app.editor.shown().unwrap();
@@ -2026,20 +2015,20 @@ fn an_edge_waits_unread_for_a_component_having_its_input() {
     run(&mut app);
     assert_eq!(look(&app), (text.clone(), true, false));
 
-    step(&mut app, "component prim primary");
+    step(&mut app, "component tris triangle_query");
     step(&mut app, "save");
     run(&mut app);
     let (now, read, unread) = look(&app);
-    assert_eq!(now, text.replacen("s.add(mr_parts::parts::LastDistanceRays)", "s.add(mr_parts::parts::Primary)", 1));
+    assert_eq!(now, text.replacen("TriangleBvh", "TriangleQuery", 1));
     assert_eq!((read, unread), (false, true));
     assert!(!app.editor.log.iter().any(|l| l.text.contains("was not kept")));
     let open = app.editor.shown().unwrap();
-    let node = open.doc.graph().nodes.iter().find(|n| n.id == "prim").unwrap();
+    let node = open.doc.graph().nodes.iter().find(|n| n.id == "tris").unwrap();
     let about = app.editor.library.node(open.doc.graph(), node);
-    assert!(about.inputs.iter().any(|p| p.name == "hint" && p.declared), "no fault of the port");
+    assert!(about.inputs.iter().any(|p| p.name == "instances" && p.declared), "no fault of the port");
     assert_eq!(fs::read_to_string(&file).unwrap(), now);
 
-    step(&mut app, "component prim last_distance_rays");
+    step(&mut app, "component tris triangle_bvh");
     step(&mut app, "save");
     run(&mut app);
     assert_eq!(look(&app), (text.clone(), true, false));
@@ -2093,14 +2082,14 @@ fn a_rust_program_opens_as_the_structure_it_builds() {
 fn a_shipped_renderer_opened_is_kept_as_a_copy() {
     let ctx = egui::Context::default();
     let dir = config("shipped-kept");
-    let mut app = App::kept(&["spine".into(), "columns".into()], None, dir.clone(), Launch::TestThread);
+    let mut app = App::kept(&["spine".into(), "faces".into()], None, dir.clone(), Launch::TestThread);
     run(&mut app, &ctx, &["select spine (copy)"]);
     assert_eq!(app.editor.shown().unwrap().doc.graph(), &mr_testing::unasked("spine"));
     killed(app, &dir);
     let mut app = App::kept(&[], None, dir.clone(), Launch::TestThread);
     run(&mut app, &ctx, &[]);
     let found: Vec<_> = app.editor.graphs.iter().map(|o| (o.doc.from.clone(), o.doc.path.clone(), o.doc.graph().clone())).collect();
-    assert_eq!(found, [(Some("spine".into()), None, mr_testing::unasked("spine")), (Some("columns".into()), None, mr_testing::unasked("columns"))]);
+    assert_eq!(found, [(Some("spine".into()), None, mr_testing::unasked("spine")), (Some("faces".into()), None, mr_testing::unasked("faces"))]);
     assert!(app.editor.recent.contains(&PathBuf::from("spine")), "{:?}", app.editor.recent);
     let mine = dir.join("mine.txt");
     run(&mut app, &ctx, &["select spine (copy)", &format!("save-as {}", mine.display())]);
@@ -2757,8 +2746,10 @@ fn the_world_picker_lists_each_world_with_its_doc_and_card_and_picking_one_feeds
 /// and gives the frame it gave. The toolbar names no world.
 #[test]
 fn a_world_is_chosen_at_the_input_of_one_renderer_and_the_other_keeps_its_own() {
-    let mut h = Hand::new("plain", "");
-    h.run(&format!("open-beside {}", source("plain")));
+    // It does without what the worlds chosen have beyond its shading.
+    let without = |text: String| text.replacen(".field(\"h\", 200)", ".field(\"h\", 200).field(\"textures\", 0).field(\"transparency\", 0)", 1);
+    let mut h = Hand::changed("plain", without, "");
+    h.run(&format!("open-beside {}", h.file.display()));
     h.settle();
     let ids: Vec<u64> = h.app.editor.graphs.iter().map(|o| o.id).collect();
     assert_eq!(ids.len(), 2);
@@ -2782,12 +2773,12 @@ fn a_world_is_chosen_at_the_input_of_one_renderer_and_the_other_keeps_its_own() 
     let at = h.beside(line, "world: none chosen ⏷").center();
     h.click(at);
     assert_eq!(h.asked(), Some(&feeds));
-    h.write("spheres");
+    h.write("glass_shell");
     h.frames(2);
-    h.click(h.top("spheres"));
+    h.click(h.top("glass_shell"));
     h.settle();
-    assert_eq!(worlds(&h), [forest.clone(), Some("spheres".into())]);
-    h.beside(line, "world: spheres ⏷");
+    assert_eq!(worlds(&h), [forest.clone(), Some("glass_shell".into())]);
+    h.beside(line, "world: glass_shell ⏷");
     assert_eq!(image(&mut h, 0), first);
     let second = image(&mut h, 1);
     assert_ne!(second, first);
@@ -2799,11 +2790,11 @@ fn a_world_is_chosen_at_the_input_of_one_renderer_and_the_other_keeps_its_own() 
     h.ctrl(egui::Key::E);
     h.frames(2);
     assert_eq!((h.app.editor.shown().unwrap().id, h.asked()), (ids[0], Some(&feeds)));
-    h.write("canyons");
+    h.write("textured");
     h.frames(2);
-    h.click(h.top("canyons"));
+    h.click(h.top("textured"));
     h.settle();
-    assert_eq!(worlds(&h), [Some("canyons".into()), Some("spheres".into())]);
+    assert_eq!(worlds(&h), [Some("textured".into()), Some("glass_shell".into())]);
     assert_eq!(image(&mut h, 1), second);
     assert_ne!(image(&mut h, 0), first);
     // No tile has it: the key asks of the program shown.
@@ -2856,28 +2847,21 @@ fn the_programs_shipped_classify_into_a_tree_of_kinds_no_branch_holding_all_and_
     assert!(some.iter().all(|t| !matches!(t, choose::Twig::Branch { open: false, .. })));
 }
 
-/// The inspector says of a node whether its component is fully tested, naming each corner case of
-/// its type that is not, where it says a node is unchecked; of one that is, nothing.
+/// What the inspector says of a component's correctness names each corner case of its type that it
+/// is not tested at, here of rays not saying what they give there; of one fully tested, nothing.
 #[test]
-fn the_inspector_names_the_corner_cases_a_component_is_not_tested_at() {
-    let lib = mr_parts::library();
-    // The program, and one node of a component not fully tested.
-    let untested = |c: &mr_core::Component, name| !mr_core::check::untested(&lib, name, c).is_empty();
-    let some = lib.made().parts.iter().find(|p| lib.component(p.name).is_some_and(|c| untested(&c, p.name))).expect("one").name;
-    let mut h = Hand::new("spine", &format!("wait compiled\nadd-node marked {some}\nshow inspector"));
-    h.settle();
-    let mut marked = 0;
-    let nodes = h.graph().nodes.clone();
-    for n in &nodes {
-        let c = lib.component(&n.component).expect("listed");
-        let mark = mr_core::check::not_fully_tested(&mr_core::check::untested(&lib, &n.component, &c));
-        h.app.editor.push(Command::Pick { items: vec![Item::Node(n.id.clone())], add: false });
-        h.settle();
-        let said: Vec<&String> = h.texts.iter().map(|t| &t.0).filter(|t| t.starts_with("not fully tested")).collect();
-        assert_eq!(said, mark.iter().collect::<Vec<_>>(), "{}", n.id);
-        marked += said.len();
+fn a_components_correctness_names_the_corner_cases_it_is_not_tested_at() {
+    let mut lib = mr_parts::library();
+    let unsaid = mr_core::Component { cases: Default::default(), ..lib.component("primary").unwrap() };
+    lib.components_mut().push(("unsaid_rays", mr_core::component_maker(move || unsaid.clone())));
+    let known = Described::new(&lib);
+    let said = known.component("unsaid_rays").unwrap().correctness();
+    assert_eq!(said.as_deref(), Some("not fully tested: case edge (it states no answer)"));
+    assert_eq!(known.component("primary").unwrap().correctness(), None);
+    for (name, about) in known.components() {
+        let mark = mr_core::check::not_fully_tested(&mr_core::check::untested(&lib, name, &lib.component(name).unwrap()));
+        assert_eq!(about.correctness(), if about.unchecked { Some("unchecked".into()) } else { mark }, "{name}");
     }
-    assert!(marked > 0 && marked < nodes.len(), "{marked} of {} marked", nodes.len());
 }
 
 #[test]
@@ -2900,7 +2884,7 @@ fn the_inputs_pane_lists_the_inputs_and_sets_a_field_as_the_inspector_does() {
         if app.editor.compiled() && find(&texts, "fov").is_some() {
             break texts;
         }
-        
+
     };
     // A heading per input, in the pane (left of the docks, under its filter).
     let top = find(&texts, "filter: input, type, world or field").unwrap();
@@ -3043,12 +3027,12 @@ fn every_tip_goes_through_one_place() {
 }
 
 /// The view input lists the knobs its type states besides its fields, each its default where
-/// unsaid, with the type's one sentence as its hint (`level` among the knobs of the column
-/// march's view), and the knobs of the system itself; a field that is neither has no hint.
+/// unsaid, with the type's one sentence as its hint (`level` among them), and the knobs of the
+/// system itself; a field that is neither has no hint.
 #[test]
 fn the_view_input_lists_its_knobs_with_their_hints() {
     let library = Described::new(&mr_parts::library());
-    let g = structure("columns");
+    let g = structure("plain");
     let view = g.inputs.iter().find(|i| i.name == "view").unwrap();
     let fields = library.fields(view);
     let level = fields.iter().find(|f| f.name == "level").expect("the knob `level`");
@@ -3218,7 +3202,7 @@ fn a_unit_added_is_written_before_what_uses_it() {
     let dir = config("unit-first");
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("unit.rs");
-    fs::copy(format!("{ROOT}/crates/mr-parts/programs/heights.rs"), &file).unwrap();
+    fs::write(&file, common::program_text("plain")).unwrap();
     let mut doc = Document::open(&file).unwrap();
     for e in [Edit::AddUnit { name: "kk".into(), devices: vec!["gpu".into()] }, Edit::SetUnit { id: "shade".into(), unit: Some("kk".into()) }] {
         doc.edit(&e).unwrap_or_else(|why| panic!("{e:?}: {why}"));

@@ -260,15 +260,6 @@ impl<'a> Shown<'a> {
         if self.fractional { f.between(side, place).map(repeated) } else { f.coordinates(place) }
     }
 
-    /// The coordinates of the corner at `place` (one of [`SQUARE`]) of `side` of `material`, as
-    /// stated (not repeated: they may lie past the picture's edge) or of the picture whole, and its
-    /// texture's number: what a mesh made of blocks holds; `None` where it has no texture.
-    pub(crate) fn corner(&self, material: u16, side: usize, place: [f32; 2]) -> Option<([f32; 2], u32)> {
-        let (f, _) = self.textures.mapped(material, side)?;
-        let k = SQUARE.iter().position(|c| *c == place).expect("a corner of the face");
-        Some((if self.fractional { f.corners[k] } else { f.coordinates(place) }, f.id))
-    }
-
     /// How far the coordinates of `f` go at `place` on `side` across the face and down it (its
     /// picture whole: which of the two goes which way, not towards which end).
     pub(crate) fn steps(&self, f: &Face, side: usize, place: [f32; 2]) -> ([f32; 2], [f32; 2]) {

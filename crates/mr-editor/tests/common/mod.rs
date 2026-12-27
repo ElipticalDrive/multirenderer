@@ -567,3 +567,48 @@ pub fn until_shown(e: &mut mr_editor::editor::Editor, size: [u32; 2], what: &str
         std::thread::sleep(Duration::from_millis(1));
     }
 }
+
+/// The library, its pinhole camera refusing an eye farther along x than its knob `reach` says.
+pub fn near_only() -> mr_core::Library {
+    let mut lib = mr_parts::library();
+    let mut c = lib.component("pinhole_camera").expect("a camera");
+    c.knobs.push(mr_core::KnobDecl { name: "reach", default: Some(1000.0), doc: "planted", ..mr_core::KnobDecl::NONE });
+    c.functions.iter_mut().for_each(|f| f.apis = vec!["scalar"]);
+    c.code = vec![];
+    let (new, view) = (c.new.clone(), c.inputs[0].stored.expect("a view is stored"));
+    let x = view.fields.iter().find(|f| f.name == "x").expect("where the eye is").word;
+    c.new = mr_core::node_maker(move |k| {
+        let reach = k.get("reach");
+        mr_testing::around::around(new(k), move |inner, function, io| {
+            if f64::from(f32::from_bits((view.upload)(io.value(0).expect("a view"))[x])) > reach {
+                mr_core::refuse("an eye too far off");
+            }
+            inner.call(function, io);
+        })
+    });
+    mr_testing::remade(&mut lib, "pinhole_camera", mr_core::component_maker(move || c.clone()));
+    lib
+}
+
+/// The program shown by `e` run of the library [`near_only`].
+pub fn run_near_only(e: &mut mr_editor::editor::Editor) {
+    let (pose, id) = (e.pose, e.shown().expect("a program shown").id);
+    let open = e.graphs.iter_mut().find(|o| o.id == id).expect("it is open");
+    let drive = mr_editor::session::Drive { pose: pose.as_ref(), launch: mr_editor::session::Launch::TestThread, ..Default::default() };
+    open.session = mr_editor::session::Session::with_library("near", open.doc.graph(), near_only(), open.doc.around(), &drive, Default::default());
+}
+
+/// `pose`, its eye farther off than the camera of [`near_only`] takes.
+pub fn far_off(pose: mr_parts::flown::Pose) -> mr_parts::flown::Pose {
+    mr_parts::flown::Pose { eye: [2000.0, pose.eye[1], pose.eye[2]], ..pose }
+}
+
+/// The text of the program `discover`, its discoverer given the volume of a second storage beside
+/// the walk of the first.
+pub fn two_storages(text: String) -> String {
+    let changed = text
+        .replacen("        let walk = ", "        let other = s.add(DenseGrid).named(\"other\");\n        let walk = ", 1)
+        .replacen("        disc.volume(store.volume);\n", "        other.changes(world);\n        disc.volume(other.volume);\n", 1);
+    assert!(changed.contains("other.changes") && changed.contains("let other"), "{text}");
+    changed
+}

@@ -75,14 +75,12 @@ use mr_testing::{built, edge_mut, node_mut, on_gpu, placed};
 const SCREEN: [u32; 2] = [80, 50];
 /// Values of the source each streaming run waits for.
 const VALUES: u64 = 5;
-const NAMES: [&str; 7] = [
+const NAMES: [&str; 5] = [
     "plain",
     "plain walk.place=gpu prim.place=gpu shade.place=gpu",
     "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu",
     "faces.rs",
     "faces raster.place=gpu shade.place=gpu",
-    "heights",
-    "heights walk.place=gpu prim.place=gpu shade.place=gpu",
 ];
 
 /// An asynchronous edge as it comes out unless it says otherwise.
@@ -487,14 +485,14 @@ fn a_producer_crashing_fails_the_program_and_its_knobs_change_on_its_thread() {
         let (mut g, lib) = wrapped_spine(&slow);
         let prim = mr_testing::rays(&g).id.clone();
         // Rays with a knob.
-        mr_testing::node_mut(&mut g, &prim).component = "last_distance_rays".into();
+        mr_testing::node_mut(&mut g, &prim).component = "jittered_rays".into();
         let mut p = compile(&g, &lib).unwrap().unwrap();
         while arrived(&p) < 2 {
             frame(&mut p, SCREEN).unwrap();
         }
         p.set_knob("world", "edits", 3.0).unwrap();
         assert!(p.set_knob("world", "nothing", 1.0).is_err());
-        p.set_knob(&prim, "back", 2.0).unwrap();
+        p.set_knob(&prim, "grid", 2.0).unwrap();
         slow.armed.store(true, Ordering::SeqCst);
         let start = Instant::now();
         let failure = loop {
@@ -510,7 +508,7 @@ fn a_producer_crashing_fails_the_program_and_its_knobs_change_on_its_thread() {
         assert!(failure.at.starts_with("world."), "{failure}");
         assert!(failure.reason.contains("injected crash"), "{failure}");
         assert_eq!(frame(&mut p, SCREEN).unwrap_err(), failure);
-        assert!(p.set_knob(&prim, "back", 3.0).is_err());
+        assert!(p.set_knob(&prim, "grid", 3.0).is_err());
         // Compiled anew, it runs.
         let mut p = compile(&g, &lib).unwrap().unwrap();
         while arrived(&p) < 1 {

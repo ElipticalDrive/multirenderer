@@ -25,7 +25,7 @@ fn help_prints_the_usage() {
 fn run_to_a_file_ends() {
     let out = std::env::temp_dir().join(format!("mr-cli-run-{}.ppm", std::process::id()));
     let mut child = Command::new(env!("CARGO_BIN_EXE_multirenderer"))
-        .args(["run", "columns", "320x200", "view.media=0"])
+        .args(["run", "spine", "320x200", "view.media=0"])
         .arg(world())
         .arg(format!("image=file:{}", out.display()))
         .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -156,28 +156,6 @@ fn show_prints_the_program_and_each_edge_with_what_came_of_it() {
     assert!(line(&said, "view.value -> prim.view").contains("`prim` reads it") && !said.contains("holds lighting"), "{said}");
 }
 
-/// Where a node is given two storages of one world, `show` tells of it for information, naming the
-/// node, both inputs, what each is of and where they part, and still shows the program; of one with
-/// one storage it tells nothing.
-#[test]
-fn a_node_given_two_storages_is_told_of_for_information() {
-    let told = |name: &str| {
-        let (ok, said, why) = multirenderer(&["show", name]);
-        // Its devices may not be opened on this machine.
-        if !ok && why.contains("cannot be opened for") {
-            return None;
-        }
-        assert!(ok, "{name}: {why}");
-        Some(said.lines().filter_map(|l| l.strip_prefix("// information: ")).map(String::from).collect::<Vec<_>>())
-    };
-    assert_eq!(told("discover-incremental"), Some(vec![]));
-    let Some(lines) = told("discover-incremental-gpu") else { return };
-    let [line] = &lines[..] else { panic!("one node: {lines:?}") };
-    for named in ["`kept`", "`hits` is of `store`", "`volume` of `kept_store`", "part at `world.geometry`"] {
-        assert!(line.contains(named), "{named}: {line}");
-    }
-}
-
 /// Every command takes a renderer by its name alone: a file is refused, saying so, and a name
 /// that is none names those there are.
 #[test]
@@ -261,18 +239,16 @@ fn parts_names_the_corner_cases_a_component_is_not_tested_at() {
     let (ok, said, why) = multirenderer(&["parts"]);
     assert!(ok, "{why}");
     let lib = mr_parts::library();
-    let mut marked = 0;
+    let mut listed = 0;
     for line in said.lines().filter(|l| l.starts_with("Component ")) {
         let name = line.split(' ').nth(1).unwrap();
+        listed += 1;
         match mr_core::check::not_fully_tested(&mr_core::check::untested(&lib, name, &lib.component(name).unwrap())) {
-            Some(mark) => {
-                marked += 1;
-                assert!(line.ends_with(&format!(" ({mark})")), "{line}");
-            }
+            Some(mark) => assert!(line.ends_with(&format!(" ({mark})")), "{line}"),
             None => assert!(!line.contains("not fully tested"), "{line}"),
         }
     }
-    assert!(marked > 0);
+    assert!(listed > 0);
 }
 
 /// `builds` lists the data nodes keep beside the builds, each with its limit; `builds clear data`

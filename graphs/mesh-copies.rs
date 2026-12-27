@@ -3,7 +3,7 @@
 //! costs its twelve numbers. The mesh and where its copies stand enter as inputs (here one
 //! triangle, moved once). Nothing is lost but rounding.
 use mr_core::structure::{Build, Structure};
-use mr_parts::parts::{Dda, DenseGrid, FaceShade, PinholeCamera, Primary, QueryJoin, TriangleSahBvh};
+use mr_parts::parts::{Dda, DenseGrid, FaceShade, PinholeCamera, Primary, QueryJoin, TriangleBvh};
 
 /// The renderer.
 #[derive(Default)]
@@ -39,7 +39,7 @@ impl Build for Renderer {
         let cam = s.add(PinholeCamera).named("cam");
         let store = s.add(DenseGrid).named("store");
         let walk = s.add(Dda).named("walk");
-        let tris = s.add(TriangleSahBvh).named("tris");
+        let tris = s.add(TriangleBvh).named("tris");
         let join = s.add(QueryJoin).named("join");
         let prim = s.add(Primary).named("prim");
         let shade = s.add(FaceShade).named("shade");

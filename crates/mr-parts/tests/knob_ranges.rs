@@ -184,17 +184,18 @@ fn no_camera_of_a_view_declares_a_knob() {
 /// the reference alone, is told as ignored; heeded by neither, as shown by no input.
 #[test]
 fn a_knob_no_code_reads_is_told_and_one_of_cost_alone_is_not() {
-    const REFERENCE: &str = "radial_reference";
-    const PLANTED: &str = "planted_blur";
+    const REFERENCE: &str = "sobel_reference";
+    const PLANTED: &str = "planted_outline";
     const PASSES: KnobDecl = KnobDecl { name: "passes", default: Some(1.0), doc: "planted", range: Some((1.0, 3.0)), step: 1.0, ..KnobDecl::NONE };
     let lib = mr_parts::library();
     let r = lib.component(REFERENCE).unwrap();
-    // How the reference's maker is given its knobs: as they are, and with `samples` read but at its default.
+    // How the reference's maker is given its knobs: as they are, and with `strength` read but at
+    // its default.
     type Given = fn(&mr_core::Knobs) -> mr_core::Knobs;
     let heeding: Given = |k| k.clone();
     let ignoring: Given = |k| {
-        k.get("samples");
-        let values = k.values.iter().map(|&(n, v)| (n, if n == "samples" { 8.0 } else { v })).collect();
+        k.get("strength");
+        let values = k.values.iter().map(|&(n, v)| (n, if n == "strength" { 1.0 } else { v })).collect();
         mr_core::Knobs { values, ..k.clone() }
     };
     let made = |given: Given, passes: Option<fn(&mr_core::Knobs) -> usize>, technique: bool| {
@@ -215,7 +216,7 @@ fn a_knob_no_code_reads_is_told_and_one_of_cost_alone_is_not() {
             let mut c = Component { new, ..r.clone() };
             c.knobs.extend(passes.map(|_| PASSES));
             if technique {
-                (c.meta, c.known) = (&[("is", "technique"), ("effect", "zooming")], mr_core::known_maker(Vec::new));
+                (c.meta, c.known) = (&[("is", "technique"), ("effect", "outlining")], mr_core::known_maker(Vec::new));
             }
             c
         })
@@ -236,8 +237,8 @@ fn a_knob_no_code_reads_is_told_and_one_of_cost_alone_is_not() {
     };
     let holds = |said: Vec<String>, names: &[&str]| assert!(said.len() == 1 && names.iter().all(|n| said[0].contains(n)), "{said:#?}");
     assert_eq!(told(heeding, heeding, None), Vec::<String>::new());
-    holds(told(heeding, heeding, Some(|_| 1)), &[mr_core::guard::UNREAD, "`planted_blur` declares knob `passes`", "colour by "]);
+    holds(told(heeding, heeding, Some(|_| 1)), &[mr_core::guard::UNREAD, "`planted_outline` declares knob `passes`", "colour by "]);
     assert_eq!(told(heeding, heeding, Some(|k| k.get("passes") as usize)), Vec::<String>::new());
-    holds(told(heeding, ignoring, None), &[mr_core::guard::IGNORED, "`planted_blur` declares knob `samples` and ignores it", "colour by ", "`radial_reference` does not"]);
-    holds(told(ignoring, ignoring, None), &[mr_core::guard::NOT_SHOWN, "`planted_blur`'s check do not show knob `samples`", "colour by "]);
+    holds(told(heeding, ignoring, None), &[mr_core::guard::IGNORED, "`planted_outline` declares knob `strength` and ignores it", "colour by ", "`sobel_reference` does not"]);
+    holds(told(ignoring, ignoring, None), &[mr_core::guard::NOT_SHOWN, "`planted_outline`'s check do not show knob `strength`", "colour by "]);
 }

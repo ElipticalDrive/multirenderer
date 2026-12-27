@@ -17,9 +17,6 @@
 //! `Option<&T>` per feature passed by reference, in the order listed: `None` where it is off,
 //! where on the argument the scalar convention passes (`&T`, or `Option<&T>` of an optional
 //! input, then stated so) made one.
-// Some macros serve only components without ray queries, of which the library may have none.
-#![allow(unused_macros, unused_imports)]
-
 use mr_core::{Feature, TypePart};
 
 use crate::image::COLOUR;

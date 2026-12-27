@@ -37,13 +37,13 @@ impl VoxelVolume for Lying {
     }
 }
 
-/// The first storage of the library: a compared component with a reference giving only a
-/// volume, all its functions running in scalar code.
+/// The first storage of the library: a compared component with a reference giving a volume first,
+/// all its functions running in scalar code.
 fn storage(lib: &Library) -> &'static str {
     let volume = voxel_volume::port("volume").ty;
     let fits = |c: &Component| {
         let scalar = c.functions.iter().all(|f| f.apis.contains(&"scalar"));
-        c.outputs.len() == 1 && c.outputs[0].ty == volume && scalar && has_reference(lib, c)
+        c.outputs[0].ty == volume && scalar && has_reference(lib, c)
     };
     let found = lib.components().iter().find(|(_, make)| {
         let c = make();

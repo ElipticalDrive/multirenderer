@@ -171,11 +171,7 @@ impl Inspector {
                             None => line(ui, "node type", "none declared"),
                         }
                         c.meta.iter().for_each(|(field, value)| line(ui, field, *value));
-                        if c.unchecked {
-                            line(ui, "correctness", "unchecked");
-                        } else if let Some(mark) = mr_core::check::not_fully_tested(&c.untested) {
-                            line(ui, "correctness", mark);
-                        }
+                        c.correctness().into_iter().for_each(|said| line(ui, "correctness", said));
                     }
                     None => said(ui, &[format!("the library has no component `{}`", n.component)]),
                 }

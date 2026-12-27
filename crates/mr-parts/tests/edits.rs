@@ -1,5 +1,5 @@
 //! Whole structures fed world edits: the world source changes cells every frame after the first,
-//! and each structure that keeps a structure from the changes (a storage, faces, the top surface)
+//! and each structure that keeps a structure from the changes (a storage, faces)
 //! gives each frame the same image wherever its nodes run, and, where a knob builds the structure
 //! afresh every frame, the image it gives patching it. The structures themselves are checked
 //! against their types' references over sampled changes by the component checks
@@ -54,17 +54,6 @@ fn faces_follow_edits_wherever_they_run_and_patched_as_rebuilt() {
     let mut rebuilt = structure("faces.rs");
     node_mut(&mut rebuilt, "exposed").knobs.push(("update".into(), 0.0));
     same(&structure("faces.rs"), &[named(&["faces raster.place=gpu shade.place=gpu"]), vec![("faces, rebuilt", rebuilt)]].concat());
-}
-
-/// The top surface patched, marched by column and by pixel, on the CPU and the GPU; and found
-/// afresh every frame.
-#[test]
-fn top_surface_follows_edits_wherever_it_runs_and_patched_as_rebuilt() {
-    for (name, on_gpu) in [("columns", "columns march.place=gpu shade.place=gpu"), ("heights", "heights walk.place=gpu prim.place=gpu shade.place=gpu")] {
-        let mut rebuilt = structure(name);
-        node_mut(&mut rebuilt, "surface").knobs.push(("update".into(), 0.0));
-        same(&structure(name), &[named(&[on_gpu]), vec![("the surface rebuilt", rebuilt)]].concat());
-    }
 }
 
 /// Two blocks placed by two lists of edits set before one run both stand, the later list deciding

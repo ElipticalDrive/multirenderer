@@ -1,7 +1,7 @@
 //! A renderer built through its host in the tests with a source of its own: the faces of
 //! `own.rs`'s renderer lit by `own_sky`, a source this program defines (a still evening sky,
-//! reading nothing), beside the world's ambient light, not by the world's own sky, and posterized
-//! by a component of its own, `own_levels`.
+//! reading nothing), beside the world's ambient light, not by the world's own sky, and taken
+//! along a curve of its own, `own_curve`.
 use std::any::TypeId;
 
 use mr_core::{
@@ -46,7 +46,7 @@ pub fn sky() -> Component {
     }
 }
 
-/// The renderer: posterized by `own_levels`.
+/// The renderer: its colours taken along `own_curve`.
 #[derive(Default)]
 pub struct Renderer;
 
@@ -60,7 +60,7 @@ impl Build for Renderer {
         let raster = s.node("face_raster").named("raster");
         let shade = s.node("face_shade").named("shade");
         let sky = s.own_node("own_sky", sky).named("sky");
-        let posterize = s.own_node("own_levels", own::component).named("levels").knob("levels", own::LEVELS as f64);
+        let curve = s.own_node("own_curve", own::component).named("curve").knob("white", own::WHITE);
         cam.read("view", view);
         exposed.read("changes", world);
         raster.read("camera", cam.out("camera"));
@@ -71,9 +71,9 @@ impl Build for Renderer {
         shade.read("sky", sky.out("sky"));
         raster.read("view", view);
         shade.read("view", view);
-        posterize.read("colour", shade.out("colour"));
-        posterize.read("view", view);
+        curve.read("colour", shade.out("colour"));
+        curve.read("view", view);
         s.output(shade.out("colour")).named("image");
-        s.output(posterize.out("colour")).named("posterized");
+        s.output(curve.out("colour")).named("toned");
     }
 }

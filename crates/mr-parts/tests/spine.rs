@@ -528,7 +528,13 @@ fn knobs_change_live() {
 fn fusion_off_and_on_agree() {
     // Its many programs find the devices open.
     let _keep = mr_core::Keep::new();
-    let lib = mr_parts::library();
+    // Beside the library's, its rays with a knob, which its code reads nowhere.
+    let mut lib = mr_parts::library();
+    let mut rays = lib.component("primary").unwrap();
+    rays.knobs.push(mr_core::KnobDecl { name: "planted", default: Some(1.0), doc: "planted", ..Default::default() });
+    lib.components_mut().push(("knobbed_rays", mr_core::component_maker(move || rays.clone())));
+    let mut knobbed = structure("plain");
+    mr_testing::node_mut(&mut knobbed, "prim").component = "knobbed_rays".into();
     let s = Spine::of(&structure("plain"));
     let all_gpu = all_on_the_gpu();
     // Per structure: whether prim.hits fuses, and how many functions the fused form does not run
@@ -536,7 +542,7 @@ fn fusion_off_and_on_agree() {
     // rays too).
     let cases = [
         ("plain", structure("plain"), true, 4),
-        ("plain, its rays with a knob", structure("plain prim=last_distance_rays"), true, 4),
+        ("plain, its rays with a knob", knobbed, true, 4),
         ("plain walk.place=gpu prim.place=gpu shade.place=gpu", structure("plain walk.place=gpu prim.place=gpu shade.place=gpu"), true, 1),
         ("all on the GPU", all_gpu, true, 1),
     ];
@@ -573,7 +579,7 @@ fn fusion_off_and_on_agree() {
         // built, compared with it on one frame (shown), and swapped in; a knob changed
         // meanwhile builds it again with the new value. With no check it swaps at once.
         let low = &views(&plain(&g))[1];
-        let low_held = frames_with(low, no_fusion());
+        let low_held = frames_in(&lib, low, no_fusion());
         let knobs = &lib.component(&g.nodes.iter().find(|n| n.id == s.prim).unwrap().component).unwrap().knobs;
         let mut images = vec![];
         for checks in [1, 0] {
@@ -648,7 +654,7 @@ fn fusion_off_and_on_agree() {
             );
         }
         for view in &views(&g) {
-            let (a, b) = (frames(view), frames_with(view, off));
+            let (a, b) = (frames_in(&lib, view, Options::default()), frames_in(&lib, view, off));
             for f in 0..2 {
                 assert_eq!(
                     a[f].matching(&b[f]),

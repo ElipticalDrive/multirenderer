@@ -100,12 +100,12 @@ fn every_native_component_with_open_functions_states_its_element_functions() {
     assert!(lacking.is_empty(), "with open functions, no element function: {lacking:?}");
 }
 
-/// The spine shaded by shadow maps cast through its query `query` (`walk` the primary rays' own, its hits
-/// holding the orientation the maps read; `plain` another, holding no part), by the lights of its
-/// input `light` ([`lit`]).
+/// The spine seeing through what lets light through, its shading asking what lies behind of its
+/// query `query` (`walk` the primary rays' own; `plain` another, holding no part the hits do), its
+/// shadow rays cast through it, by the lights of its input `light` ([`lit`]).
 fn shadowed(query: &str) -> BuiltStructure {
     built(|s| {
-        let view = s.input("camera data").named("view").field("w", 320).field("h", 200).field("lighting", 1);
+        let view = s.input("camera data").named("view").field("w", 320).field("h", 200).field("lighting", 1).field("transparency", 1);
         let cam = s.node("pinhole_camera").named("cam");
         cam.read("view", view);
         let world = s.input("world").named("world");
@@ -126,7 +126,9 @@ fn shadowed(query: &str) -> BuiltStructure {
         shade.read("lights", light);
         shade.read("camera", cam.out("camera"));
         let caster = if query == "walk" { walk } else { plain };
-        mr_testing::shared(s, "shadow_map", None, view, light, [cam, caster, prim, shade]);
+        shade.read("query", caster.out("query"));
+        shade.read("transmission", world);
+        mr_testing::shared(s, "light_rays", None, view, light, [cam, caster, prim, shade]).read("transmission", world);
         prim.read("view", view);
         shade.read("view", view);
         s.output(shade.out("colour")).named("image");
@@ -146,7 +148,7 @@ fn a_caller_of_a_query_holding_fewer_parts_than_its_hits_is_built() {
     for query in ["plain", "walk"] {
         let g = lit(&shadowed(query));
         let (dynamic, through) = counted(&g, Options { fuse: false, ..Options::default() }).expect("on the CPU");
-        assert!(through > 0, "{query}: the maps call their query through its dynamic form");
+        assert!(through > 0, "{query}: the shading calls its query through its dynamic form");
         let built = Options { builds: Builds::Wait, swap_checks: 0, ..Options::default() };
         let (compiled, left) = counted(&g, built).expect("opened above");
         assert_eq!(left, 0, "{query}: calls through dynamic forms in the built form");

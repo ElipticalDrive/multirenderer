@@ -3,7 +3,6 @@
 //! distance, each camera stating its own two numbers. A reader of the footprint takes it from the
 //! hit (the part `footprint` of hits, given by whoever casts the ray), never from the camera data.
 pub mod exact;
-pub mod lent;
 pub mod moving;
 
 use std::sync::Arc;
@@ -191,7 +190,7 @@ pub const IN_PLANE: f32 = 1e-4;
 /// The vertical plane a screen column's rays (top to bottom) are taken to lie in: the ground
 /// direction of its most horizontal ray (unit; `[1, 0]` when every ray is vertical) and the
 /// first ray's origin. `None` for a column of no pixels.
-pub fn column_plane(rays: &[Cast]) -> Option<([f64; 2], Vec3)> {
+fn column_plane(rays: &[Cast]) -> Option<([f64; 2], Vec3)> {
     let flat = |r: &Ray| (r.dir[0] as f64).hypot(r.dir[2] as f64);
     let widest = rays.iter().max_by(|a, b| flat(a).total_cmp(&flat(b)))?;
     let len = flat(widest);
@@ -201,7 +200,7 @@ pub fn column_plane(rays: &[Cast]) -> Option<([f64; 2], Vec3)> {
 
 /// The first ray of a screen column's `rays` not in the column's vertical plane
 /// ([`column_plane`], within `in_plane`), if any.
-pub fn off_plane(rays: &[Cast], in_plane: f32) -> Option<usize> {
+fn off_plane(rays: &[Cast], in_plane: f32) -> Option<usize> {
     let (g, o0) = column_plane(rays)?;
     let n = [-g[1], g[0]];
     let room = (in_plane * (1.0 + o0.iter().map(|v| v.abs()).sum::<f32>())) as f64;
@@ -213,7 +212,7 @@ pub fn off_plane(rays: &[Cast], in_plane: f32) -> Option<usize> {
 }
 
 /// The rays of screen column `c`, top to bottom.
-pub fn column<C: Camera + ?Sized>(cam: &C, c: u32, screen: [u32; 2]) -> Vec<Cast> {
+fn column<C: Camera + ?Sized>(cam: &C, c: u32, screen: [u32; 2]) -> Vec<Cast> {
     (0..screen[1]).map(|y| cam.ray([c, y], screen)).collect()
 }
 

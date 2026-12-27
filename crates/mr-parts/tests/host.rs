@@ -134,21 +134,21 @@ fn words<'a>(outputs: &'a [Output], name: &str) -> &'a [u32] {
     &outputs.iter().find(|o| o.name == name).unwrap_or_else(|| panic!("no output `{name}`")).words
 }
 
-/// `posterized` is `image` posterized by the source's own code, and differs from it.
-fn posterized_by_its_code(outputs: &[Output]) {
-    let (image, posterized) = (words(outputs, "image"), words(outputs, "posterized"));
-    let want: Vec<u32> = image.iter().map(|w| own::level(f32::from_bits(*w), own::LEVELS).to_bits()).collect();
-    assert_eq!(posterized, want);
-    assert_ne!(posterized, image, "nothing posterized");
+/// `toned` is `image` taken along the curve of the source's own code, and differs from it.
+fn toned_by_its_code(outputs: &[Output]) {
+    let (image, toned) = (words(outputs, "image"), words(outputs, "toned"));
+    let want: Vec<u32> = image.iter().map(|w| own::curved(f32::from_bits(*w), own::WHITE).to_bits()).collect();
+    assert_eq!(toned, want);
+    assert_ne!(toned, image, "nothing toned");
 }
 
 #[test]
 fn a_component_of_the_program_runs_among_the_library_s_here_and_through_its_host() {
     let here = mr_parts::assembled(|s| own::Renderer.build(s)).unwrap();
-    assert_eq!(here.own, ["own_levels"]);
+    assert_eq!(here.own, ["own_curve"]);
     let mut program = Program::compile_with(&here.structure, &here.library, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let outputs = outputs_at(&mut program, SIZE).unwrap();
-    posterized_by_its_code(&outputs);
+    toned_by_its_code(&outputs);
 
     let host = mr_parts::host::build(&source("own.rs")).unwrap_or_else(|d| panic!("{d:?}"));
     assert!(host.sources.iter().any(|f| f.ends_with("sources/own.rs")), "{:?}", host.sources);
@@ -159,29 +159,29 @@ fn a_component_of_the_program_runs_among_the_library_s_here_and_through_its_host
     let worker = mr_parts::host::start(&host, &Options::default());
     let reported = worker.structure().wait().unwrap().unwrap();
     let own: Vec<&str> = reported.own.iter().map(|d| d.name).collect();
-    assert_eq!((&reported.structure, own), (&here.structure, vec!["own_levels"]));
+    assert_eq!((&reported.structure, own), (&here.structure, vec!["own_curve"]));
     // Declared as it is here: another process holds its ports, knobs and metadata.
-    let held = mr_parts::host::library(&reported).component("own_levels").unwrap();
+    let held = mr_parts::host::library(&reported).component("own_curve").unwrap();
     let mine = own::component();
     let ports = |c: &Component| c.inputs.iter().chain(&c.outputs).map(|p| (p.name, p.ty)).collect::<Vec<_>>();
     assert_eq!((ports(&held), held.knobs, held.meta), (ports(&mine), mine.knobs, mine.meta));
     let shot = worker.shoot_with(vec![], sized(&here.structure, SIZE), true).wait().unwrap();
     let there = shot.outputs.unwrap();
-    posterized_by_its_code(&there);
-    assert_eq!(words(&there, "posterized"), words(&outputs, "posterized"));
+    toned_by_its_code(&there);
+    assert_eq!(words(&there, "toned"), words(&outputs, "toned"));
 }
 
 /// A host's program given settings builds its structure with them, as a program here does.
 #[test]
 fn settings_given_a_host_s_worker_set_the_structure_it_serves() {
-    let settings = Settings::parse(["shade=sky_shade", "view.w=64"]).unwrap();
+    let settings = Settings::parse(["shade=material_shade", "view.w=64"]).unwrap();
     let mut here = mr_parts::assembled(|s| small::Renderer.build(s)).unwrap();
     mr_parts::set(&mut here, &settings).unwrap();
     let host = mr_parts::host::build(&source("small.rs")).unwrap_or_else(|d| panic!("{d:?}"));
     let worker = mr_parts::host::start_with(&host, &Options::default(), &settings);
     let reported = worker.structure().wait().unwrap().unwrap();
     assert_eq!(reported.structure, here.structure);
-    assert!(reported.structure.nodes.iter().any(|n| n.id == "shade" && n.component == "sky_shade"));
+    assert!(reported.structure.nodes.iter().any(|n| n.id == "shade" && n.component == "material_shade"));
     let shot = worker.shoot_with(vec![], sized(&here.structure, SIZE), true).wait().unwrap();
     assert!(shot.outputs.is_ok(), "{:?}", shot.outputs.err());
 }
@@ -193,21 +193,21 @@ fn a_component_of_the_program_meets_the_library_s_checks_there_and_here() {
     assert!(there.failures.is_empty(), "{:?}", there.failures);
     let here = mr_parts::assembled(|s| own::Renderer.build(s)).unwrap();
     let judges = mr_core::check::references_of(&here.library, &own::component());
-    let compared = |l: &String| judges.iter().any(|r| l.starts_with(&format!("own_levels vs {r} ")));
+    let compared = |l: &String| judges.iter().any(|r| l.starts_with(&format!("own_curve vs {r} ")));
     assert!(!judges.is_empty() && there.lines.iter().any(compared), "{}", lines(&there));
     let checked = mr_parts::host::checks(&here, &Sampling::default());
     assert_eq!(checked, there);
 
-    // A wrong one, its declaration the same, fails its check against the reference: it keeps
-    // a level more than its knob says.
-    let wrong = || Component { new: mr_core::node_maker(|k| own::node(k.get("levels") as u32 + 1)), ..own::component() };
+    // A wrong one, its declaration the same, fails its check against the reference: it brings
+    // a colour brighter by 1 than its knob says to 1.
+    let wrong = || Component { new: mr_core::node_maker(|k| own::node(k.get("white") + 1.0)), ..own::component() };
     let s = Structure::default();
     own::Renderer.build(&s);
     s.own_node("own_wrong", wrong);
     let wrong = s.assembled(mr_parts::library()).unwrap();
     let checked = mr_parts::host::checks(&wrong, &Sampling::default());
     assert!(checked.failures.iter().any(|f| f.contains("own_wrong")), "{checked:?}");
-    assert!(checked.failures.iter().all(|f| !f.contains("own_levels")), "{checked:?}");
+    assert!(checked.failures.iter().all(|f| !f.contains("own_curve")), "{checked:?}");
 }
 
 /// A component of the program no reference judges (a copy of the library's first such that is no
@@ -237,8 +237,8 @@ fn a_component_of_the_program_no_reference_judges_is_held_to_its_features() {
 #[test]
 fn a_component_of_the_program_is_defined_once_under_a_name_the_library_lacks() {
     let s = Structure::default();
-    s.own_node("own_levels", own::component);
-    s.own_node("own_levels", own::component);
+    s.own_node("own_curve", own::component);
+    s.own_node("own_curve", own::component);
     let twice = s.assembled(mr_parts::library()).err().unwrap();
     assert!(twice.contains("defined twice"), "{twice}");
     let s = Structure::default();
@@ -260,10 +260,10 @@ fn a_pipeline_with_a_source_of_the_program_s_own_runs_in_its_host_as_here() {
     let there = shot.outputs.unwrap();
     let mut program = Program::compile_with(&here.structure, &here.library, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let ours = outputs_at(&mut program, SIZE).unwrap();
-    for name in ["image", "posterized"] {
+    for name in ["image", "toned"] {
         assert_eq!(words(&there, name), words(&ours, name), "{name}");
     }
-    posterized_by_its_code(&there);
+    toned_by_its_code(&there);
 }
 
 /// Two values of one conversion the program defines are two components of one node type, each

@@ -701,10 +701,12 @@ fn a_paused_or_failed_run_is_marked_on_its_pictures() {
     use mr_editor::{session::State, ui::mark};
     for place in ["centre", "window"] {
         let ctx = egui::Context::default();
-        let mut app = App::new(&["columns".to_string()], None, Launch::TestThread);
-        for c in shipped_lines("columns").iter().map(String::as_str).chain([format!("dock view {place}").as_str()]) {
+        let mut app = App::new(&["faces".to_string()], None, Launch::TestThread);
+        for c in shipped_lines("faces").iter().map(String::as_str).chain([format!("dock view {place}").as_str()]) {
             app.editor.push(Command::parse(c).unwrap());
         }
+        app.editor.settle();
+        crate::common::run_near_only(&mut app.editor);
         let t = Instant::now();
         let mut time = 0.0;
         let mut frame = |app: &mut App| {
@@ -756,10 +758,10 @@ fn a_paused_or_failed_run_is_marked_on_its_pictures() {
         assert!(!seen(&drawn, &paused), "{place}");
         std::thread::sleep(Duration::from_secs(4));
         frame(&mut app);
-        // Failed (the march refuses a camera that is not level): its first line, paused or not.
+        // Failed (the camera refuses an eye too far off): its first line, paused or not.
         app.editor.push(Command::parse("run").unwrap());
-        let level = app.editor.pose.unwrap();
-        app.editor.pose = Some(mr_parts::flown::Pose { pitch: -0.5, ..level });
+        let near = app.editor.pose.unwrap();
+        app.editor.pose = Some(crate::common::far_off(near));
         while !matches!(state(&app), State::Failed(_)) {
             frame(&mut app);
         }
@@ -769,8 +771,8 @@ fn a_paused_or_failed_run_is_marked_on_its_pictures() {
         assert_eq!(mark(&state(&app), true), Some(failed.clone()));
         frame(&mut app);
         assert!(seen(&frame(&mut app), &failed), "{place}");
-        // Restarted level, it runs as shown and is marked no more.
-        app.editor.pose = Some(level);
+        // Restarted near, it runs as shown and is marked no more.
+        app.editor.pose = Some(near);
         app.editor.push(Command::parse("restart").unwrap());
         while !matches!(state(&app), State::Runs { .. }) {
             frame(&mut app);

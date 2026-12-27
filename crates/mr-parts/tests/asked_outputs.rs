@@ -1,4 +1,4 @@
-//! An output not asked for is not read back from the device: heights on the GPU with its
+//! An output not asked for is not read back from the device: the plain program on the GPU with its
 //! primary hits given as a second output beside the shaded one, both written by the GPU unit.
 //! Two programs run the same frames, one asked for both outputs, one for the shaded one alone
 //! (`Program::want_outputs`): the second reads one value a frame and the bytes of the hits
@@ -6,19 +6,19 @@
 //! bit; asked for the hits again after frames that wrote them, it gives their newest value,
 //! not the one it read before leaving them out; asked for all again (`None`), both.
 //!
-//! An output asked for where it lives is not read back: heights on the GPU with its primary hits
-//! (written by the GPU unit) and its view (an input, on the host) given beside the shaded
-//! output. Two programs run the same frames, one handing every output out as words, one asked
-//! for the shaded output and the view where they live (`Program::give_as`, `Format::Here`):
-//! the second downloads the shaded output's bytes fewer (`Program::downloaded`), names its
-//! buffer instead (`Output::lives`), which holds the words the first got in the same frame
-//! (`Program::read_lives`, after the counts); the view, living on the host, comes as
-//! its words all the same (the view, a structure output, holds the frame's number, so its words change each frame).
-//! The hits left out as well (`Program::want_outputs`), their bytes are not downloaded either.
-//! Asked for in memory shared between processes (`Format::Shared`), the shaded output is not
-//! downloaded either; the memory given, opened as another program opens it, holds its words, and
-//! those of the frame before while that is held. Read back in a frame before and not made again,
-//! it is given in either way all the same.
+//! An output asked for where it lives is not read back: the plain program on the GPU with its
+//! primary hits (written by the GPU unit) and its view (an input, on the host) given beside the
+//! shaded output. Two programs run the same frames, one handing every output out as words, one
+//! asked for the shaded output and the view where they live (`Program::give_as`, `Format::Here`):
+//! the second downloads the shaded output's bytes fewer (`Program::downloaded`), names its buffer
+//! instead (`Output::lives`), which holds the words the first got in the same frame
+//! (`Program::read_lives`, after the counts); the view, living on the host, comes as its words all
+//! the same (the view, a structure output, holds the frame's number, so its words change each
+//! frame). The hits left out as well (`Program::want_outputs`), their bytes are not downloaded
+//! either. Asked for in memory shared between processes (`Format::Shared`), the shaded output is
+//! not downloaded either; the memory given, opened as another program opens it, holds its words,
+//! and those of the frame before while that is held. Read back in a frame before and not made
+//! again, it is given in either way all the same.
 //!
 //! An output not asked for is not computed: asked for the hits alone, the program is compiled
 //! anew without the calls the shaded output alone reads, once, and gives the hits of the program
@@ -48,7 +48,7 @@ const VIEW: &str = "seen";
 /// The shipped structure with `prim.hits` given as a second output, and the view as a third where
 /// `view`.
 fn outputs(view: bool) -> BuiltStructure {
-    let mut g = structure("heights walk.place=gpu prim.place=gpu shade.place=gpu");
+    let mut g = structure("plain walk.place=gpu prim.place=gpu shade.place=gpu");
     show(&mut g, SECOND, "prim.hits");
     if view {
         show(&mut g, VIEW, "view");

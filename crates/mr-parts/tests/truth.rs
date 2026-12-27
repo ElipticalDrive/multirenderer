@@ -232,7 +232,12 @@ fn greyer(c: &[Rgb], _: [u32; 2]) -> Vec<Rgb> {
 /// fed is, of the scenes the library's own generator gives. One not stating so is not measured.
 #[test]
 fn an_effect_is_measured_against_the_truth_of_what_it_is_fed() {
-    let lib = mr_parts::library();
+    // The library's vignette stating that it brings what it is fed nearer the truth.
+    let mut lib = mr_parts::library();
+    let mut stating = lib.component("vignette").unwrap();
+    stating.outputs[0] = stating.outputs[0].clone().towards("colour");
+    mr_testing::remade(&mut lib, "vignette", mr_core::component_maker(move || stating.clone()));
+    let lib = lib;
     let listed = |what: Meaning, has: fn(&Component) -> bool| -> Vec<&'static str> {
         let made = lib.made();
         made.parts.iter().filter(|p| p.meaning == Some(what) && has(&p.component)).map(|p| p.name).collect()

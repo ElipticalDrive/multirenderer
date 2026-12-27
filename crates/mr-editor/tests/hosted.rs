@@ -54,10 +54,10 @@ fn words(s: &Session, name: &str) -> Vec<u32> {
     s.outputs().iter().find(|o| o.name == name).unwrap_or_else(|| panic!("no output `{name}`")).words.to_vec()
 }
 
-/// `posterized` is `image` taken to `levels` levels by the source's own code.
-fn posterized(s: &Session, levels: u32) -> bool {
-    let want: Vec<u32> = words(s, "image").iter().map(|w| own::level(f32::from_bits(*w), levels).to_bits()).collect();
-    words(s, "posterized") == want
+/// `toned` is `image` taken along the curve of the source's own code that brings `white` to 1.
+fn toned(s: &Session, white: f64) -> bool {
+    let want: Vec<u32> = words(s, "image").iter().map(|w| own::curved(f32::from_bits(*w), white).to_bits()).collect();
+    words(s, "toned") == want
 }
 
 /// Writes `file` anew, `from` replaced by `to` in it; its time of change is later than before.
@@ -76,7 +76,7 @@ fn knob(g: &BuiltStructure, node: &str, knob: &str) -> Option<f64> {
 #[test]
 fn the_node_defining_a_component_is_kept_while_another_node_has_it() {
     // By `own_node`, and by `add` of a value of the program's own.
-    let cases = [("kept-own", "own", "posterized", "s.own_node("), ("kept-added", "own_conversion", "bright", "s.add(Brighten { by: 2.0 })")];
+    let cases = [("kept-own", "own", "toned", "s.own_node("), ("kept-added", "own_conversion", "bright", "s.add(Brighten { by: 2.0 })")];
     for (name, source, output, defining) in cases {
         let file = scratch_of(source, name);
         let mut doc = Document::open(&file).unwrap();
@@ -111,7 +111,7 @@ fn the_node_defining_a_component_is_kept_while_another_node_has_it() {
 
 #[test]
 fn a_source_runs_in_its_host_and_is_swapped_anew_when_edited() {
-    let file = scratch("posterized");
+    let file = scratch("toned");
     let mut doc = Document::open(&file).unwrap();
     assert_eq!(doc.hosted(), Some(file.canonicalize().unwrap().as_path()));
     let here = mr_parts::assembled(|s| own::Renderer.build(s)).unwrap();
@@ -121,11 +121,11 @@ fn a_source_runs_in_its_host_and_is_swapped_anew_when_edited() {
     // A structural edit the source cannot take plainly is refused at its line; a knob is taken.
     let text = fs::read_to_string(&file).unwrap();
     let line = text.lines().position(|l| l.contains("s.own_node(")).unwrap() + 1;
-    let refused = doc.edit(&Edit::SetComponent { id: "levels".into(), component: "face_shade".into() }).unwrap_err();
-    assert!(refused.contains(&format!("posterized.rs:{line}:")), "{refused}");
-    let used = text.lines().position(|l| l.contains("s.output(levels")).unwrap() + 1;
-    let refused = doc.edit(&Edit::RemoveNode { id: "levels".into() }).unwrap_err();
-    assert!(refused.contains(&format!("posterized.rs:{used}: `levels` is used there")), "{refused}");
+    let refused = doc.edit(&Edit::SetComponent { id: "curve".into(), component: "face_shade".into() }).unwrap_err();
+    assert!(refused.contains(&format!("toned.rs:{line}:")), "{refused}");
+    let used = text.lines().position(|l| l.contains("s.output(curve")).unwrap() + 1;
+    let refused = doc.edit(&Edit::RemoveNode { id: "curve".into() }).unwrap_err();
+    assert!(refused.contains(&format!("toned.rs:{used}: `curve` is used there")), "{refused}");
     // The description is the source's head comment.
     doc.edit(&Edit::Describe("Another.\n\nAnd more.".into())).unwrap();
     let after: String = text.split_inclusive('\n').skip_while(|l| l.starts_with("//!")).collect();
@@ -140,7 +140,7 @@ fn a_source_runs_in_its_host_and_is_swapped_anew_when_edited() {
     let paused = Drive { paused: true, ..drive };
     let leaving = Leaving::default();
     let source = doc.take_source().expect("run by its host");
-    let mut s = Session::hosted("posterized", source, &around, &paused, leaving.clone());
+    let mut s = Session::hosted("toned", source, &around, &paused, leaving.clone());
     let mut direct = Session::with_library("here", &here.structure, here.library.clone(), &around, &paused, leaving.clone());
     for s in [&mut s, &mut direct] {
         s.shown_at(SIZE);
@@ -149,18 +149,18 @@ fn a_source_runs_in_its_host_and_is_swapped_anew_when_edited() {
         until(s, &paused, "a frame of its size", |s| s.counts().1 == 2);
         assert_eq!(s.outputs()[0].extent, Some(SIZE));
     }
-    assert_eq!((words(&s, "image"), words(&s, "posterized")), (words(&direct, "image"), words(&direct, "posterized")));
-    assert!(posterized(&s, own::LEVELS));
+    assert_eq!((words(&s, "image"), words(&s, "toned")), (words(&direct, "image"), words(&direct, "toned")));
+    assert!(toned(&s, own::WHITE));
     drop(direct);
     // Its own component is known by its declaration.
-    let held = s.library().component("own_levels").expect("declared");
-    assert_eq!(held.knobs[0].name, "levels");
+    let held = s.library().component("own_curve").expect("declared");
+    assert_eq!(held.knobs[0].name, "white");
 
     // A knob set live: the same program.
     let mut set = doc.graph().clone();
-    set.nodes.iter_mut().find(|n| n.id == "levels").unwrap().knobs = vec![("levels".into(), 3.0)];
+    set.nodes.iter_mut().find(|n| n.id == "curve").unwrap().knobs = vec![("white".into(), 3.0)];
     s.follow(&set, &drive);
-    until(&mut s, &drive, "the knob's frame", |s| posterized(s, 3));
+    until(&mut s, &drive, "the knob's frame", |s| toned(s, 3.0));
     assert_eq!(s.counts().0, 1);
 
     // Its source edited: built anew, the old one giving frames meanwhile, then swapped in with
@@ -173,15 +173,15 @@ fn a_source_runs_in_its_host_and_is_swapped_anew_when_edited() {
     until(&mut s, &drive, "the swap", |s| s.counts().0 == 2 && !matches!(s.state(), State::Compiling { .. }));
     let rebuilt = s.rebuilt().expect("its structure, built anew");
     let lighting = rebuilt.graph.inputs.iter().find(|i| i.name == "view").unwrap().fields.iter().find(|f| f.0 == "lighting").unwrap().1;
-    assert_eq!((lighting, knob(&rebuilt.graph, "levels", "levels")), (0.0, Some(3.0)));
-    until(&mut s, &drive, "a frame of the new one", |s| posterized(s, 3));
+    assert_eq!((lighting, knob(&rebuilt.graph, "curve", "white")), (0.0, Some(3.0)));
+    until(&mut s, &drive, "a frame of the new one", |s| toned(s, 3.0));
     doc.rebuilt(rebuilt);
-    assert_eq!(knob(doc.graph(), "levels", "levels"), Some(3.0));
+    assert_eq!(knob(doc.graph(), "curve", "white"), Some(3.0));
 
     // A source that does not build: the program running stays, the diagnostic its reason.
-    edit(&file, "let levels = s.own_node(", "let levels = s.own_node(42, ");
+    edit(&file, "let curve = s.own_node(", "let curve = s.own_node(42, ");
     until(&mut s, &drive, "the diagnostic", |s| !s.reasons().is_empty());
-    assert!(s.reasons().iter().any(|r| r.at.contains("posterized.rs:")), "{:?}", s.reasons());
+    assert!(s.reasons().iter().any(|r| r.at.contains("toned.rs:")), "{:?}", s.reasons());
     assert_eq!(s.state(), State::NotAsShown(s.reasons().len()));
     let frames = s.counts().1;
     until(&mut s, &drive, "frames of the old one", |s| s.counts().1 > frames + 1);
@@ -189,12 +189,12 @@ fn a_source_runs_in_its_host_and_is_swapped_anew_when_edited() {
     // Built again, its node renamed: the knob set live is said not set again.
     // (The program may have been started anew meanwhile: the swap is the next start.)
     let started = s.counts().0;
-    edit(&file, "s.own_node(42, \"own_levels\", component).named(\"levels\")", "s.own_node(\"own_levels\", component).named(\"steps\")");
+    edit(&file, "s.own_node(42, \"own_curve\", component).named(\"curve\")", "s.own_node(\"own_curve\", component).named(\"steps\")");
     let said = until(&mut s, &drive, "the swap", |s| s.counts().0 == started + 1 && !matches!(s.state(), State::Compiling { .. }));
-    assert!(said.iter().any(|l| l.text.contains("knob levels of node levels")), "{said:?}");
+    assert!(said.iter().any(|l| l.text.contains("knob white of node curve")), "{said:?}");
     assert!(s.reasons().is_empty());
     let rebuilt = s.rebuilt().expect("built anew");
-    assert_eq!(knob(&rebuilt.graph, "steps", "levels"), Some(own::LEVELS as f64));
+    assert_eq!(knob(&rebuilt.graph, "steps", "white"), Some(own::WHITE));
     drop(s);
     leaving.wait();
 }
@@ -203,9 +203,9 @@ fn a_source_runs_in_its_host_and_is_swapped_anew_when_edited() {
 fn a_source_opened_with_settings_keeps_them_in_every_worker_started_for_it() {
     // `open PATH SETTING...`: its knob set by the settings, not its own.
     let file = scratch("settled");
-    let (path, settings) = mr_editor::doc::opened(&format!("{} levels.levels=6", file.display())).unwrap();
+    let (path, settings) = mr_editor::doc::opened(&format!("{} curve.white=6", file.display())).unwrap();
     let mut doc = Document::open_with(&path, &settings).unwrap();
-    assert_eq!(knob(doc.graph(), "levels", "levels"), Some(6.0));
+    assert_eq!(knob(doc.graph(), "curve", "white"), Some(6.0));
     let here = mr_parts::assembled(|s| own::Renderer.build(s)).unwrap();
     let around = Around { world: mr_testing::worlds_chosen(&here.structure).first().map(|c| c.1.clone()), ..Around::default() };
     let drive = Drive { launch: Launch::TestThread, held: true, ..Drive::default() };
@@ -213,19 +213,19 @@ fn a_source_opened_with_settings_keeps_them_in_every_worker_started_for_it() {
     let mut s = Session::hosted("settled", doc.take_source().expect("run by its host"), &around, &drive, leaving.clone());
     s.shown_at(SIZE);
     until(&mut s, &drive, "a frame", |s| s.counts().1 > 0);
-    until(&mut s, &drive, "a frame of six levels", |s| posterized(s, 6));
+    until(&mut s, &drive, "a frame of the colour 6", |s| toned(s, 6.0));
 
     // Restarted, its worker is handed the structure shown: the settings stay.
     s.restart(&drive);
     until(&mut s, &drive, "the restart", |s| s.counts().0 == 2 && !matches!(s.state(), State::Compiling { .. }));
-    until(&mut s, &drive, "a frame of the restarted one", |s| posterized(s, 6));
+    until(&mut s, &drive, "a frame of the restarted one", |s| toned(s, 6.0));
 
     // Its source edited: the worker of the host built anew is given them too.
     edit(&file, ".field(\"lighting\", 1)", ".field(\"lighting\", 0)");
     until(&mut s, &drive, "the swap", |s| s.counts().0 == 3 && !matches!(s.state(), State::Compiling { .. }));
     let rebuilt = s.rebuilt().expect("its structure, built anew");
-    assert_eq!(knob(&rebuilt.graph, "levels", "levels"), Some(6.0));
-    until(&mut s, &drive, "a frame of the new one", |s| posterized(s, 6));
+    assert_eq!(knob(&rebuilt.graph, "curve", "white"), Some(6.0));
+    until(&mut s, &drive, "a frame of the new one", |s| toned(s, 6.0));
     drop(s);
     leaving.wait();
 }
@@ -344,12 +344,12 @@ fn a_source_is_the_document_typed_saved_drafted_and_its_lines_are_its_nodes() {
     // A node to the line that made it, and the line to its node; a line of an edge to it.
     let made = line(&first, "s.own_node(");
     let open = of(&app, &file);
-    assert_eq!(open.doc.lines_of(&[Item::Node("levels".into())]), [made]);
-    assert_eq!(open.doc.made_on(made), [Item::Node("levels".into())]);
-    let read = line(&first, "levels.read(\"colour\"");
-    assert!(matches!(&open.doc.made_on(read)[..], [Item::Edge(e)] if e.to.node == "levels"), "{:?}", open.doc.made_on(read));
+    assert_eq!(open.doc.lines_of(&[Item::Node("curve".into())]), [made]);
+    assert_eq!(open.doc.made_on(made), [Item::Node("curve".into())]);
+    let read = line(&first, "curve.read(\"colour\"");
+    assert!(matches!(&open.doc.made_on(read)[..], [Item::Edge(e)] if e.to.node == "curve"), "{:?}", open.doc.made_on(read));
     // Copied, what is selected is the source's lines that made it.
-    app.editor.push(Command::Pick { items: vec![Item::Node("levels".into())], add: false });
+    app.editor.push(Command::Pick { items: vec![Item::Node("curve".into())], add: false });
     app.editor.push(Command::Copy);
     // Made, not yet drawn (drawn, it is the window's).
     app.logic(&ctx);
@@ -377,7 +377,7 @@ fn a_source_is_the_document_typed_saved_drafted_and_its_lines_are_its_nodes() {
     settle(&mut app, &ctx, "as shown", |a| of(a, &file).running() == Some(Running::AsShown));
 
     // A text that does not build, saved: the old program runs, the diagnostic at its line.
-    let broken = lit.replacen("let levels = s.own_node(", "let levels = s.own_node(42, ", 1);
+    let broken = lit.replacen("let curve = s.own_node(", "let curve = s.own_node(42, ", 1);
     app.editor.push(Command::Code(Which::Shown, Typing::Text(broken)));
     app.editor.push(Command::Save);
     settle(&mut app, &ctx, "the diagnostic", |a| matches!(of(a, &file).running(), Some(Running::Broken(_))));
@@ -465,7 +465,7 @@ fn the_first_edit_of_a_shipped_program_makes_the_users_own_copy() {
     assert_eq!((files(), app.editor.shown().unwrap().doc.shipped()), (1, Some("spine")));
 
     let node = app.editor.shown().unwrap().doc.graph().nodes[0].id.clone();
-    for line in ["world canyons", "goes image nowhere"] {
+    for line in ["world forest", "goes image nowhere"] {
         app.editor.push(parse(line));
     }
     let around = {
@@ -513,7 +513,7 @@ fn a_source_that_does_not_build_opens_all_the_same() {
     let file = scratch("broken");
     let good = fs::read_to_string(&file).unwrap();
     let made = line(&good, "s.own_node(");
-    let broken = good.replacen("let levels = s.own_node(", "let levels = s.own_node(42, ", 1);
+    let broken = good.replacen("let curve = s.own_node(", "let curve = s.own_node(42, ", 1);
     fs::write(&file, &broken).unwrap();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("hosted-broken");
     let _ = fs::remove_dir_all(&dir);
@@ -551,7 +551,7 @@ fn a_source_that_does_not_build_opens_all_the_same() {
     app.editor.push(Command::Save);
     settle(&mut app, &ctx, "built", |a| of(a, &file).running() == Some(Running::AsShown));
     let open = of(&app, &file);
-    assert!(open.doc.graph().nodes.iter().any(|n| n.id == "levels"));
+    assert!(open.doc.graph().nodes.iter().any(|n| n.id == "curve"));
     assert!(open.session.reasons().is_empty());
     settle(&mut app, &ctx, "its frames", |a| of(a, &file).session.counts().1 > 0);
 }
@@ -580,37 +580,37 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     let set = |node: &str, knob: &str, value: f64| Edit::SetKnob { id: node.into(), knob: knob.into(), value: Some(value) };
 
     // A knob no call states: set live, and a call added after those naming its node.
-    edit(&mut app, set("raster", "density", 500.0));
-    let raster = "s.node(\"face_grid\").named(\"raster\")";
-    let added = first.replacen(raster, &format!("{raster}.knob(\"density\", 500)"), 1);
-    assert_eq!((text(&app), shown_knob(&app, &file, "raster", "density")), (added, Some(500.0)), "{:?}", app.editor.refused);
+    edit(&mut app, set("outline", "strength", 0.625));
+    let outline = "s.node(\"edge_outline\").named(\"outline\")";
+    let added = first.replacen(outline, &format!("{outline}.knob(\"strength\", 0.625)"), 1);
+    assert_eq!((text(&app), shown_knob(&app, &file, "outline", "strength")), (added, Some(0.625)), "{:?}", app.editor.refused);
     assert_eq!(of(&app, &file).running(), Some(Running::Live));
     assert!(frame(&mut app, &ctx).iter().any(|t| t == "runs as shown, the knobs set live; not saved"));
     // Its literal replaced; a mode by its name.
-    edit(&mut app, set("raster", "density", 250.5));
+    edit(&mut app, set("outline", "strength", 0.375));
     let exposed = "s.node(\"exposed_faces\").named(\"exposed\")";
     edit(&mut app, Edit::SetKnobMode { id: "exposed".into(), knob: "update".into(), mode: "rebuild".into() });
-    let written = first.replacen(raster, &format!("{raster}.knob(\"density\", 250.5)"), 1).replacen(exposed, &format!("{exposed}.knob(\"update\", \"rebuild\")"), 1);
+    let written = first.replacen(outline, &format!("{outline}.knob(\"strength\", 0.375)"), 1).replacen(exposed, &format!("{exposed}.knob(\"update\", \"rebuild\")"), 1);
     assert_eq!(text(&app), written);
     assert_eq!(shown_knob(&app, &file, "exposed", "update"), Some(0.0));
     // Taken back: the text and the value.
     app.editor.push(Command::Undo);
     app.logic(&ctx);
-    assert_eq!(text(&app), first.replacen(raster, &format!("{raster}.knob(\"density\", 250.5)"), 1));
+    assert_eq!(text(&app), first.replacen(outline, &format!("{outline}.knob(\"strength\", 0.375)"), 1));
     assert_eq!(shown_knob(&app, &file, "exposed", "update"), None);
     app.editor.push(Command::Redo);
     app.logic(&ctx);
     assert_eq!(text(&app), written);
 
     // A knob whose value is computed: set live, not written, the line computing it said.
-    edit(&mut app, set("levels", "levels", 3.0));
+    edit(&mut app, set("curve", "white", 3.0));
     let made = line(&first, "s.own_node(");
     let code = of(&app, &file).doc.code().unwrap();
     assert_eq!(code.text, written);
     let said = code.said.clone().expect("said where it is computed");
     assert!(said.contains(&format!("line {made}: ")), "{said}");
     assert!(frame(&mut app, &ctx).contains(&said));
-    assert_eq!(shown_knob(&app, &file, "levels", "levels"), Some(3.0));
+    assert_eq!(shown_knob(&app, &file, "curve", "white"), Some(3.0));
 
     // Saved and built, opened again: the values written.
     app.editor.push(Command::Save);
@@ -620,14 +620,14 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     killed(app, &dir);
     let mut app = App::kept(&[], None, dir.clone(), Launch::TestThread);
     settle(&mut app, &ctx, "opened again", |a| a.editor.graphs.len() == 1);
-    let values = [("raster", "density"), ("exposed", "update"), ("levels", "levels")].map(|(n, k)| shown_knob(&app, &file, n, k));
-    assert_eq!(values, [Some(250.5), Some(0.0), Some(own::LEVELS as f64)]);
+    let values = [("outline", "strength"), ("exposed", "update"), ("curve", "white")].map(|(n, k)| shown_knob(&app, &file, n, k));
+    assert_eq!(values, [Some(0.375), Some(0.0), Some(own::WHITE)]);
 
     // A node added, bound, renamed; an edge rebound, taken out and bound again: each statement
     // added at the end of the function building the structure, as a paste puts it.
-    let posterized = "        s.output(levels.out(\"colour\")).named(\"posterized\");\n";
+    let toned = "        s.output(curve.out(\"colour\")).named(\"toned\");\n";
     let last = |t: &str, line: &str| {
-        let close = t.find(posterized).unwrap() + posterized.len();
+        let close = t.find(toned).unwrap() + toned.len();
         let close = close + t[close..].find("    }\n").unwrap();
         format!("{}        {line}\n{}", &t[..close], &t[close..])
     };
@@ -650,19 +650,19 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     let renamed = bound.replacen(".named(\"cam\")", ".named(\"eye\")", 1);
     assert_eq!(text(&app), renamed);
     // Rebound: taken out where it was, bound at the end; taken back.
-    let view = EdgeId { from: input("view"), to: end("levels", "view") };
-    let colour = EdgeId { from: end("shade", "colour"), to: end("levels", "colour") };
-    edit(&mut app, Edit::Rebind { edge: colour.clone(), to: EdgeId { from: end("raster", "hits"), to: end("levels", "colour") } });
-    let rebound = last(&renamed.replacen("        levels.read(\"colour\", shade.out(\"colour\"));\n", "", 1), "levels.read(\"colour\", raster.out(\"hits\"));");
+    let view = EdgeId { from: input("view"), to: end("curve", "view") };
+    let colour = EdgeId { from: end("outline", "colour"), to: end("curve", "colour") };
+    edit(&mut app, Edit::Rebind { edge: colour.clone(), to: EdgeId { from: end("raster", "hits"), to: end("curve", "colour") } });
+    let rebound = last(&renamed.replacen("        curve.read(\"colour\", outline.out(\"colour\"));\n", "", 1), "curve.read(\"colour\", raster.out(\"hits\"));");
     assert_eq!(text(&app), rebound, "{:?}", app.editor.refused);
     app.editor.push(Command::Undo);
     app.logic(&ctx);
     assert_eq!(text(&app), renamed);
-    let unbound = |t: &str| t.replacen("        levels.read(\"view\", view);\n", "", 1);
+    let unbound = |t: &str| t.replacen("        curve.read(\"view\", view);\n", "", 1);
     edit(&mut app, Edit::Unbind(view.clone()));
     assert_eq!(text(&app), unbound(&renamed));
     edit(&mut app, Edit::Bind(view));
-    assert_eq!(text(&app), last(&unbound(&renamed), "levels.read(\"view\", view);"), "{:?}", app.editor.refused);
+    assert_eq!(text(&app), last(&unbound(&renamed), "curve.read(\"view\", view);"), "{:?}", app.editor.refused);
 
     // Saved and built: the node added is there; removed, its edges with it, the text is as
     // before it was added.
@@ -670,7 +670,7 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     settle(&mut app, &ctx, "built anew", |a| of(a, &file).running() == Some(Running::AsShown) && of(a, &file).doc.graph().nodes.iter().any(|n| n.id == "more"));
     assert!(of(&app, &file).doc.graph().nodes.iter().any(|n| n.id == "eye"));
     edit(&mut app, Edit::RemoveNode { id: "more".into() });
-    let removed = last(&unbound(&written).replacen(".named(\"cam\")", ".named(\"eye\")", 1), "levels.read(\"view\", view);");
+    let removed = last(&unbound(&written).replacen(".named(\"cam\")", ".named(\"eye\")", 1), "curve.read(\"view\", view);");
     assert_eq!(text(&app), removed, "{:?}", app.editor.refused);
 
     // Source lines pasted at the end of the function building the structure, on its
@@ -694,11 +694,11 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
             app.logic(&ctx);
         }
     };
-    edit(&mut app, Edit::DuplicateNode { id: "raster".into(), to: "raster2".into() });
-    let copy = "let raster2 = s.node(\"face_grid\").named(\"raster2\").knob(\"density\", 250.5);";
+    edit(&mut app, Edit::DuplicateNode { id: "outline".into(), to: "outline2".into() });
+    let copy = "let outline2 = s.node(\"edge_outline\").named(\"outline2\").knob(\"strength\", 0.375);";
     assert_eq!(text(&app), last(&removed, copy), "{:?}", app.editor.refused);
     undone(&mut app, &removed);
-    edit(&mut app, Edit::DuplicateNode { id: "levels".into(), to: "levels2".into() });
+    edit(&mut app, Edit::DuplicateNode { id: "curve".into(), to: "curve2".into() });
     let own_at = format!(":{}: ", line(&removed, "s.own_node("));
     assert!(app.editor.refused.as_ref().is_some_and(|r| r.contains(&own_at)), "{:?}", app.editor.refused);
     assert_eq!(text(&app), removed);
@@ -730,7 +730,7 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
 
     // What an output shows: its argument; of a node bound after it, refused at its line.
     edit(&mut app, Edit::SetOutputFrom { name: "image".into(), from: end("raster", "hits") });
-    let shown = removed.replacen("s.output(shade.out(\"colour\")).named(\"image\")", "s.output(raster.out(\"hits\")).named(\"image\")", 1);
+    let shown = removed.replacen("s.output(outline.out(\"colour\")).named(\"image\")", "s.output(raster.out(\"hits\")).named(\"image\")", 1);
     assert_eq!(text(&app), shown, "{:?}", app.editor.refused);
     undone(&mut app, &removed);
     edit(&mut app, Edit::AddNode { id: "late".into(), component: "face_shade".into() });
@@ -744,15 +744,15 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     // Typing and edits by commands on one history, undone and made again in the order made.
     let typed = removed.replacen(".field(\"w\", 320)", ".field(\"w\", 321)", 1);
     app.editor.push(Command::Code(Which::Shown, Typing::Text(typed.clone())));
-    edit(&mut app, set("raster", "density", 9.0));
-    let knobbed = typed.replacen("250.5", "9.0", 1);
+    edit(&mut app, set("outline", "strength", 0.75));
+    let knobbed = typed.replacen("0.375", "0.75", 1);
     assert_eq!(text(&app), knobbed, "{:?}", app.editor.refused);
     for want in [&typed, &removed] {
         app.editor.push(Command::Undo);
         app.logic(&ctx);
         assert_eq!(text(&app), *want);
     }
-    assert_eq!(shown_knob(&app, &file, "raster", "density"), Some(250.5));
+    assert_eq!(shown_knob(&app, &file, "outline", "strength"), Some(0.375));
     for want in [&typed, &knobbed] {
         app.editor.push(Command::Redo);
         app.logic(&ctx);
@@ -780,7 +780,7 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
         hand.hold(egui::Key::Z, 1);
         assert_eq!(text(&hand.app), *want);
     }
-    assert_eq!(shown_knob(&hand.app, &file, "raster", "density"), Some(250.5));
+    assert_eq!(shown_knob(&hand.app, &file, "outline", "strength"), Some(0.375));
     hand.mods = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
     for want in [&knobbed, &lettered] {
         hand.hold(egui::Key::Z, 1);

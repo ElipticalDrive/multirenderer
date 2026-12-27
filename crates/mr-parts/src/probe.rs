@@ -110,25 +110,7 @@ pub fn seen(sides: impl IntoIterator<Item = ([i32; 3], [i8; 3], u16)>) -> Vec<Se
     sides.into_iter().map(held).collect()
 }
 
-/// The sides of the cells of a set of (cell, material) that face no cell of it, each with how
-/// many times the set holds its cell (the material of its first time).
-pub fn seen_cells(cells: impl IntoIterator<Item = ([i32; 3], u16)>) -> Vec<Seen> {
-    const SIDES: [[i8; 3]; 6] =
-        [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
-    let mut held: std::collections::HashMap<[i32; 3], (u16, u32)> = Default::default();
-    for (cell, material) in cells {
-        held.entry(cell).or_insert((material, 0)).1 += 1;
-    }
-    let mut out = vec![];
-    for (&cell, &(material, copies)) in &held {
-        for normal in SIDES {
-            if !held.contains_key(&[0, 1, 2].map(|a| cell[a] + normal[a] as i32)) {
-                out.push(Seen { cell, normal, material, copies });
-            }
-        }
-    }
-    out
-}
+
 
 /// The box of every element, the unit box if there are none.
 fn bounds<E: Meet>(set: &[E]) -> ([f32; 3], [f32; 3]) {

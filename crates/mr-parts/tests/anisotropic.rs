@@ -96,7 +96,7 @@ fn image(g: &BuiltStructure, fuse: bool) -> Option<Vec<f32>> {
 fn a_read_of_more_samples_shows_alike_on_cpu_and_gpu() {
     let _keep = mr_core::Keep::new();
     let differ = |a: &[f32], b: &[f32], by: f32| a.chunks(3).zip(b.chunks(3)).filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| (a - b).abs() > by)).count();
-    let ways = ["material_shade", "face_shade", "sky_shade"].iter().flat_map(|s| [(*s, &[][..]), (*s, &["fractional_coordinates"][..])]);
+    let ways = ["material_shade", "face_shade"].iter().flat_map(|s| [(*s, &[][..]), (*s, &["fractional_coordinates"][..])]);
     for (shader, asked) in ways {
         let cpu = |most, fuse| image(&scene(shader, true, asked, most, false), fuse).expect("the CPU");
         let (one, four) = (cpu(Some(1), true), cpu(Some(4), true));

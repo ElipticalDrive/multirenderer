@@ -1,6 +1,6 @@
 //! Folding ([`mr_parts::folding`]) leaves every output word as it was: three structures on the GPU
 //! give the same words folded and not, and what folding removed from their shaders is printed.
-//! A post effect at the knob value that makes it give its input (the sharpening's strength 0)
+//! A post effect at the knob value that makes it give its input (the vignette's strength 0)
 //! behind the spine, whose branch on that value folding decides; the spine lit by shadow rays,
 //! every node on the device; the spine with its storage's open function compiled into the
 //! device's caller (fused). The planted forms, each folded or left, are the backend's own test
@@ -32,13 +32,13 @@ fn frame(g: &BuiltStructure, on: bool) -> Option<(Vec<StoredOutput>, Removed)> {
     Some((out, removed))
 }
 
-/// The library's sharpening technique with a knob for its strength, by what it states.
-fn sharpening(lib: &mr_core::Library) -> String {
+/// The library's vignetting technique with a knob for its strength, by what it states.
+fn vignetting(lib: &mr_core::Library) -> String {
     let stated = |c: &mr_core::Component| {
-        c.meta.contains(&("effect", "sharpening")) && c.meta.contains(&("is", "technique")) && c.knobs.iter().any(|k| k.name == "strength")
+        c.meta.contains(&("effect", "vignetting")) && c.meta.contains(&("is", "technique")) && c.knobs.iter().any(|k| k.name == "strength")
     };
     let found = lib.components().iter().map(|(n, _)| *n).find(|n| lib.component(n).is_some_and(|c| stated(&c)));
-    found.expect("a sharpening technique").to_string()
+    found.expect("a vignetting technique").to_string()
 }
 
 /// `g` with every node on the device (a unit `gpu` added).
@@ -50,7 +50,7 @@ fn on_the_device(mut g: BuiltStructure) -> BuiltStructure {
 #[test]
 fn three_structures_give_the_same_words_folded_and_not() {
     let lib = mr_parts::library();
-    let mut off = behind_the_output(&lib, &structure("spine walk.place=gpu prim.place=gpu shade.place=gpu"), &sharpening(&lib));
+    let mut off = behind_the_output(&lib, &structure("spine walk.place=gpu prim.place=gpu shade.place=gpu"), &vignetting(&lib));
     let post = off.nodes.iter_mut().find(|n| n.id == "post").expect("the post effect");
     post.unit = Some("gpu".into());
     post.knobs.push(("strength".into(), 0.0));

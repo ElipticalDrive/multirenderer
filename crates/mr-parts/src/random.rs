@@ -72,25 +72,6 @@ pub(crate) fn eye_and_target(s: u32, distance: f32) -> [[f32; 3]; 2] {
     [direction(r(0), r(1)).map(|c| c * far), [3, 4, 5].map(|i| 8.0 * r(i) - 4.0)]
 }
 
-/// The slot of a table of `room` slots (a power of two) at which to start looking for cell `c`.
-pub(crate) fn first_slot(c: [i32; 3], room: usize) -> usize {
-    let h = (c[0] as u32).wrapping_mul(73856093) ^ (c[1] as u32).wrapping_mul(19349663) ^ (c[2] as u32).wrapping_mul(83492791);
-    h as usize & (room - 1)
-}
-
-/// The WGSL of [`first_slot`]'s word before it is cut to the table: `fn $self.cell_hash(c:
-/// vec3<i32>) -> u32`.
-macro_rules! cell_hash_wgsl {
-    () => {
-        "fn $self.cell_hash(c: vec3<i32>) -> u32 {
-    let u = bitcast<vec3<u32>>(c);
-    return (u.x * 73856093u) ^ (u.y * 19349663u) ^ (u.z * 83492791u);
-}
-"
-    };
-}
-pub(crate) use cell_hash_wgsl;
-
 /// Whether the draw of random word `w` is a special one.
 pub(crate) fn special(w: u32) -> bool {
     w.is_multiple_of(SPECIAL)

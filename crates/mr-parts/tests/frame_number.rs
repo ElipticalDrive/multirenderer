@@ -63,7 +63,7 @@ fn numbered(p: &mut Program, n: u32) -> Vec<Arc<[u32]>> {
 #[test]
 fn a_reader_of_the_frame_s_number_varies_by_it_and_repeats_with_it() {
     let _keep = mr_core::Keep::new();
-    let lib = mr_parts::library();
+    let lib = mr_testing::numbered::library();
     let spine = structure("spine");
     let readers: Vec<&str> = lib.components().iter().map(|(c, _)| *c).filter(|c| reads_the_number(&lib, c)).collect();
     let mut ran = 0;

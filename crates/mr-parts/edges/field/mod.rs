@@ -5,16 +5,10 @@
 //! of them.
 pub use crate::divide;
 pub mod knobs;
-pub(crate) mod exactly;
 pub mod focus;
 pub(crate) mod history;
 pub mod map;
-pub(crate) mod matrix;
-pub mod occlusion;
-pub(crate) mod radial;
-pub mod exposure;
 pub use crate::mean;
-pub mod space;
 pub mod window;
 
 use std::sync::Arc;
@@ -124,7 +118,7 @@ pub fn clamped_at<T: Copy + Default>(values: &[T], px: [u32; 2], d: [i32; 2], si
 
 /// The index of the pixel [`clamped_at`] reads.
 #[inline]
-pub fn clamped_index(px: [u32; 2], d: [i32; 2], size: [u32; 2]) -> usize {
+fn clamped_index(px: [u32; 2], d: [i32; 2], size: [u32; 2]) -> usize {
     let near = |p: u32, d: i32, n: u32| (p as i32 + d).clamp(0, n as i32 - 1) as u32;
     let (x, y) = (near(px[0], d[0], size[0]), near(px[1], d[1], size[1]));
     (y * size[0] + x) as usize
@@ -146,71 +140,14 @@ macro_rules! clamped_wgsl {
 }
 pub(crate) use clamped_wgsl;
 
-/// Whether the sum of `terms` is at least 0, decided exactly (no rounding can turn it): each
-/// term is added into an expansion of floats by error-free sums (Shewchuk's grow-expansion),
-/// whose largest nonzero part has the sum's sign. Where the terms cancel in real numbers it is
-/// exactly 0, so two sides working in different precisions agree on every tie of their own
-/// values (fxaa and its reference, which compare second differences this way). Overflow aside.
-pub(crate) fn sum_at_least_zero<T, const N: usize>(terms: [T; N]) -> bool
-where
-    T: Copy + Default + PartialOrd + std::ops::Add<Output = T> + std::ops::Sub<Output = T>,
-{
-    let mut parts = [T::default(); N];
-    for (n, t) in terms.into_iter().enumerate() {
-        let mut q = t;
-        for p in &mut parts[..n] {
-            let s = q + *p;
-            let b = s - q;
-            *p = (q - (s - b)) + (*p - b);
-            q = s;
-        }
-        parts[n] = q;
-    }
-    let zero = T::default();
-    parts.iter().rev().find(|p| **p != zero).is_none_or(|p| *p >= zero)
-}
-
-/// The WGSL of [`sum_at_least_zero`] for nine terms: `$self.sum_at_least_zero(terms)`.
-macro_rules! sum_at_least_zero_wgsl {
-    () => {
-        "fn $self.sum_at_least_zero(terms: array<f32, 9>) -> bool {
-    var parts = array<f32, 9>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-    for (var n = 0; n < 9; n++) {
-        var q = terms[n];
-        for (var k = 0; k < n; k++) {
-            let s = q + parts[k];
-            let b = s - q;
-            parts[k] = (q - (s - b)) + (parts[k] - b);
-            q = s;
-        }
-        parts[n] = q;
-    }
-    for (var k = 8; k >= 0; k--) {
-        if parts[k] != 0.0 { return parts[k] > 0.0; }
-    }
-    return true;
-}
-"
-    };
-}
-pub(crate) use sum_at_least_zero_wgsl;
-
 /// The family's luma weights of red, green and blue.
-pub(crate) const LUMA: [f32; 3] = [0.299, 0.587, 0.114];
+const LUMA: [f32; 3] = [0.299, 0.587, 0.114];
 
-/// The luma of colour `c`, 0.299 r + 0.587 g + 0.114 b ([`LUMA`]), added in this order (fxaa,
-/// the edge outline). The scalar side of [`luma_wgsl!`].
+/// The luma of colour `c`, 0.299 r + 0.587 g + 0.114 b ([`LUMA`]), added in this order.
+/// The scalar side of [`luma_wgsl!`].
 #[inline]
 pub(crate) fn luma(c: crate::image::Rgb) -> f32 {
     LUMA[0] * c[0] + LUMA[1] * c[1] + LUMA[2] * c[2]
-}
-
-/// Whether colours `a` and `b` of neighbouring pixels lie across an edge: their lumas
-/// ([`luma`], in f32) differ by more than `threshold` (morphological antialiasing and its
-/// reference: the same f32 values, so they agree on every edge). Symmetric in `a` and `b`.
-#[inline]
-pub fn across(a: crate::image::Rgb, b: crate::image::Rgb, threshold: f32) -> bool {
-    (luma(a) - luma(b)).abs() > threshold
 }
 
 /// The WGSL of [`luma`] at a pixel of a colour field read at any index, its input port named
@@ -229,26 +166,12 @@ macro_rules! luma_wgsl {
 }
 pub(crate) use luma_wgsl;
 
-/// The whole luma level of colour `c`: `floor(255 luma)` held to 0 ..= 255 (Kuwahara's
-/// smoothing, the bilateral filter). The scalar side of [`level_wgsl!`].
+/// The whole luma level of colour `c`: `floor(255 luma)` held to 0 ..= 255. The scalar side of
+/// [`level_wgsl!`].
 #[inline]
 pub fn level(c: crate::image::Rgb) -> i32 {
     (luma(c) * 255.0).floor().clamp(0.0, 255.0) as i32
 }
-
-/// The WGSL of [`level`] at a pixel of a colour field read at any index, its input port named
-/// `$port`: `fn $self.level(px, dx, dy, screen) -> i32`, with [`luma_wgsl!`].
-macro_rules! level_wgsl {
-    ($port:literal) => {
-        concat!(
-            $crate::edges::field::luma_wgsl!($port),
-            "fn $self.level(px: vec2<u32>, dx: i32, dy: i32, screen: vec2<u32>) -> i32 {\n",
-            "    return i32(clamp(floor($self.luma(px, dx, dy, screen) * 255.0), 0.0, 255.0));\n",
-            "}\n"
-        )
-    };
-}
-pub(crate) use level_wgsl;
 
 /// The value at index `i` of a whole grid's field.
 #[inline]

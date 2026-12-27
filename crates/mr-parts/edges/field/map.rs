@@ -7,7 +7,6 @@ use std::any::Any;
 use std::sync::Arc;
 
 use super::{Field, Value};
-use crate::image::Rgb;
 use mr_core::known::{Expect, Frame, Known, given};
 use mr_core::{Access, Domain, Extent, FnDecl, Io, Out, Read, Write};
 
@@ -20,14 +19,6 @@ pub fn function(name: &'static str, shape: &'static mr_core::Shape) -> FnDecl {
         apis: vec!["scalar", "wgsl"],
         ..FnDecl::new(name, Domain::Grid(Extent { input: 1, shape }))
     }
-}
-
-/// `map` (a [`function`]) also reading its node's input `input` whole, at any index (as a value
-/// the map's every pixel reads alike).
-pub(crate) fn also_whole(map: FnDecl, input: usize) -> FnDecl {
-    let mut reads = map.reads;
-    reads.push(Read::Input { input, how: Access::AtAny });
-    FnDecl { reads, ..map }
 }
 
 /// A map's run: output 0 the field of `f`, its element function, of each pixel of the grid and its
@@ -75,18 +66,6 @@ pub fn case<A: Any + Send + Sync, B: Any + Send + Sync, G: Any + Send + Sync>(
     let input: Value<A> = Arc::new(Field { values: input.into_iter().map(Into::into).collect() });
     let want: Value<B> = Arc::new(Field { values: want.into_iter().map(Into::into).collect() });
     Known { name, at: vec![], frames: vec![Frame { inputs: vec![given(input), given(grid)], expect: vec![Some(Expect::stored(want))] }] }
-}
-
-/// The case `name` of a reference of a node type taking a picture to one of its size: a picture
-/// over `grid` of the greys `values`, of whose pixels number `pixel` alone is asked, which is to be
-/// the grey `want`.
-pub(crate) fn greys<G: Any + Send + Sync>(name: &'static str, grid: G, values: &[f32], pixel: usize, want: f32) -> Known {
-    let input: Value<Rgb> = Arc::new(Field { values: values.iter().map(|&v| Rgb([v; 3])).collect() });
-    let asked = move |out: &Value<Rgb>| match out.values.get(pixel) {
-        Some(&c) if c == Rgb([want; 3]) => vec![],
-        got => vec![format!("pixel {pixel} is {got:?}, expected the grey {want}")],
-    };
-    Known { name, at: vec![], frames: vec![Frame { inputs: vec![given(input), given(grid)], expect: vec![Some(Expect::asked(asked))] }] }
 }
 
 /// The WGSL of a colour map channel by channel: `fn $self.NAME(px, screen, c: Rgb) -> Rgb` of

@@ -15,11 +15,6 @@ include!(concat!(env!("OUT_DIR"), "/code.rs"));
 #[path = "../build/code.rs"]
 mod build_code;
 
-/// The far value ("infinity"): farther than any distance a ray reaches and greater than any
-/// value compared with it, yet finite, so arithmetic on it stays defined. Every WGSL shader
-/// holds it as `FAR` (the wgsl API's prelude), made from the same literal ([`far!`]).
-pub(crate) const FAR: f32 = crate::far!();
-
 /// [`FAR`]'s literal, for text assembled at compile time (`concat!`), as the WGSL prelude is.
 #[macro_export]
 macro_rules! far {
@@ -488,7 +483,6 @@ pub fn images(outputs: &[mr_core::compile::Output], extent: Option<[u32; 2]>) ->
 pub(crate) mod bands;
 pub mod box_tree;
 pub(crate) mod called;
-pub mod kd_tree;
 pub mod chain;
 pub mod cone;
 pub(crate) mod crossing;
@@ -503,7 +497,6 @@ pub mod feed;
 pub(crate) mod featured;
 pub mod flown;
 pub mod folding;
-pub mod grid;
 pub mod libraries;
 pub mod list;
 pub mod host;
@@ -526,7 +519,6 @@ mod setting;
 pub mod side;
 pub(crate) mod sides;
 pub mod sink;
-pub(crate) mod sphere;
 pub mod through;
 
 pub use feed::{Asked, Fed, Feeder, Supplier};

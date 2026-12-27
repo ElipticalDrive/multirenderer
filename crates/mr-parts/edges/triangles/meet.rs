@@ -66,7 +66,7 @@ pub(crate) fn meet(tri: &Triangle, o: [f32; 3], d: [f32; 3], reach: Reach) -> Op
 
 /// [`meet`] of the triangle `tri` was prepared from, per ray (WGSL
 /// `triangle_meet_prepared(tri, o, d, tmin, tmax) -> vec2<f32>`).
-pub(crate) fn meet_prepared(tri: &Prepared, o: [f32; 3], d: [f32; 3], reach: Reach) -> Option<(f32, bool)> {
+fn meet_prepared(tri: &Prepared, o: [f32; 3], d: [f32; 3], reach: Reach) -> Option<(f32, bool)> {
     let (e1, e2) = (tri.e1, tri.e2);
     let p = cross(d, e2);
     let det = dot(e1, p);

@@ -551,7 +551,12 @@ fn failures(program: &Program) {
 /// data are not known to be: information, nothing wrong.
 fn notices(features: &[mr_core::features::Supported], apart: &[mr_core::identity::Apart]) {
     features.iter().filter_map(|f| f.notice()).for_each(|n| eprintln!("{n}"));
-    apart.iter().for_each(|a| eprintln!("information: {a}"));
+    information(apart).for_each(|line| eprintln!("{line}"));
+}
+
+/// The lines telling of the nodes whose inputs are not known to be of the same data.
+fn information(apart: &[mr_core::identity::Apart]) -> impl Iterator<Item = String> {
+    apart.iter().map(|a| format!("information: {a}"))
 }
 
 /// Prints every build made for the program and what it cost, each line after `lead`.
@@ -804,20 +809,23 @@ fn fuzz(names: &[String]) -> Result<(), String> {
     }
 }
 
+/// What the line of part `name` ends with where it is a component of `lib`: its metadata as stated
+/// (`is=technique ...`), then the corner cases of its type its checks leave untested.
+fn stated(lib: &mr_core::Library, name: &str) -> String {
+    let Some(c) = lib.component(name) else { return String::new() };
+    let meta: String = c.meta.iter().map(|(k, v)| format!(" {k}={v}")).collect();
+    let mark = mr_core::check::not_fully_tested(&mr_core::check::untested(lib, name, &c));
+    meta + &mark.map_or(String::new(), |m| format!(" ({m})"))
+}
+
 fn run(args: &[String]) -> Result<(), String> {
     match args.first().map(String::as_str) {
         None => mr_editor::run(&[])?,
         Some("edit") => mr_editor::run(&args[1..])?,
         Some("parts") => {
-            // A component's line ends with its metadata as stated (`is=technique ...`), then the
-            // corner cases of its type its checks leave untested.
             let lib = mr_parts::library();
             for p in mr_parts::PARTS {
-                let c = lib.component(p.name);
-                let meta: String = c.iter().flat_map(|c| c.meta).map(|(k, v)| format!(" {k}={v}")).collect();
-                let untested = c.map_or(vec![], |c| mr_core::check::untested(&lib, p.name, &c));
-                let mark = mr_core::check::not_fully_tested(&untested).map_or(String::new(), |m| format!(" ({m})"));
-                println!("{:?} {}{meta}{mark}", p.kind, p.name);
+                println!("{:?} {}{}", p.kind, p.name, stated(&lib, p.name));
             }
             refused()?;
             state_reads()?;
@@ -1004,9 +1012,7 @@ fn run(args: &[String]) -> Result<(), String> {
                     list(&f.unsupported)
                 );
             }
-            for a in program.apart() {
-                println!("// information: {a}");
-            }
+            information(program.apart()).for_each(|line| println!("// {line}"));
             program.finish_builds();
             builds(&program, "// ");
         }
@@ -1159,6 +1165,47 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A component's line names the corner cases it is not tested at, here of one not saying what
+    /// it gives there, behind its metadata; of one fully tested, its metadata alone.
+    #[test]
+    fn a_components_line_names_the_corner_cases_it_is_not_tested_at() {
+        let lib = mr_parts::library();
+        let saying = lib.made().parts.iter().find(|p| !p.component.cases.keeps.is_empty()).expect("one saying").name;
+        let mut unsaid = lib.component(saying).unwrap();
+        unsaid.cases = Default::default();
+        let mut planted = lib.clone();
+        planted.components_mut().push(("unsaid", mr_core::component_maker(move || unsaid.clone())));
+        let (whole, marked) = (stated(&lib, saying), stated(&planted, "unsaid"));
+        assert!(whole.contains(" is=") && !whole.contains('('), "{whole}");
+        let mark = marked.strip_prefix(&whole).unwrap_or_else(|| panic!("{marked}"));
+        assert!(mark.starts_with(" (not fully tested: case ") && mark.ends_with("(it states no answer))"), "{mark}");
+        assert_eq!(stated(&lib, "no such part"), "");
+    }
+
+    /// Where a node is given two storages of one world it is told of for information, naming the
+    /// node, both inputs, what each is of and where they part, and the program compiles; of one
+    /// with one storage nothing is told.
+    #[test]
+    fn a_node_given_two_storages_is_told_of_for_information() {
+        let one = mr_testing::structure("discover");
+        let mut two = one.clone();
+        let mut other = mr_testing::node_mut(&mut two, "store").clone();
+        other.id = "other".into();
+        two.nodes.push(other);
+        two.edges.push(mr_testing::link("world", "other.changes"));
+        mr_testing::edge_mut(&mut two, "store.volume", "disc.volume").from = mr_testing::end("other.volume");
+        let told = |g| {
+            let p = Program::compile(g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}"));
+            information(p.apart()).collect::<Vec<_>>()
+        };
+        assert_eq!(told(&one), Vec::<String>::new());
+        let lines = told(&two);
+        let [line] = &lines[..] else { panic!("one node: {lines:?}") };
+        for named in ["information: ", "`disc`", "`query` is of `store`", "`volume` of `other`", "part at `world.geometry`"] {
+            assert!(line.contains(named), "{named}: {line}");
+        }
+    }
 
     /// A program making its picture at half the view's size is compiled with the step closing the
     /// chain: the file its output is written to is of the view's size, and the picture as made

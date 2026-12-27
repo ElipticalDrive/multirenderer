@@ -23,7 +23,7 @@ use crate::edges::{
 };
 #[cfg(test)]
 use crate::edges::ray_query::{RayQuery, Reach, Set};
-use crate::featured::{COLOURED_SHADOWS, EXTENT, LIGHTING, LIGHT_TEXTURES, TRANSPARENCY};
+use crate::featured::{COLOURED_SHADOWS, LIGHTING};
 use mr_core::{Access, Domain, FnDecl, MetaField, Out, Port, Ray, Read, Write};
 
 /// The subtype: how the light is taken away and scattered in.
@@ -50,9 +50,6 @@ mr_core::node_type! {
 
 /// The inputs of a component of this type: read or called.
 pub(crate) const MEDIA: usize = 0;
-pub(crate) const VIEW: usize = 1;
-pub(crate) const CAMERA: usize = 2;
-pub(crate) const SKY: usize = 3;
 pub(crate) const LIGHTS: usize = 4;
 pub(crate) const CAST: usize = 5;
 pub(crate) const SHARE: usize = 6;
@@ -63,12 +60,6 @@ pub(crate) const SHARE: usize = 6;
 pub(crate) fn ports(sky: Port) -> Vec<Port> {
     let lit = [sky, lights::reading("lights")].map(|port| port.only_with(LIGHTING));
     [media::reading("media"), camera_data::port("view"), camera::port("camera")].into_iter().chain(lit).collect()
-}
-
-/// The sky's light as a medium scattering it alone reads it: the same with lights of a size,
-/// with lights of a texture and with surfaces letting light through, so it supports all three.
-pub(crate) fn unshadowed() -> Port {
-    the_world::port("sky").reads("lighting.sky").reads_with("lighting.sky", EXTENT).reads_with("lighting.sky", LIGHT_TEXTURES).reads_with("lighting.sky", TRANSPARENCY)
 }
 
 /// The inputs of a component scattering the lights' light: [`ports`], the textures the lights shine

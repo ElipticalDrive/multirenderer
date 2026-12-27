@@ -17,8 +17,8 @@ use mr_core::known::Expect;
 use mr_core::backend::{Backend, Bind, Buf, Built, Calls, Plan};
 use mr_core::feed::Generated;
 use mr_core::{
-    Access, Cases, Component, Domain, DynNode, FnDecl, BuiltStructure, Io, Keeps, Library, Mode, Need, Out, Port, Read, Region, Takes,
-    Write,
+    Access, Cases, Component, Domain, DynNode, FnDecl, BuiltStructure, Io, Keeps, KnobDecl, Library, Mode, Need, Out, Port, Read, Region,
+    Takes, Write,
 };
 use mr_core::{Meaning, MakeComponent, Topology, UnitSpec};
 use mr_core::meta::meaning;
@@ -2091,7 +2091,7 @@ type SetAs = Option<(&'static str, Mode, &'static str)>;
 /// at `own` (the knob's default in the library).
 fn numbered((name, input, region, value, stated): Numbered, own: f64, fed: Fed) -> Component {
     let Takes::Knob(knob) = region.takes else { panic!("takes no knob's value") };
-    let mut c = mr_parts::library().component(name).unwrap();
+    let mut c = takes_level_views().component(name).unwrap();
     let (new, within) = (c.new.clone(), c.inputs[input].within.clone());
     c.knobs.iter_mut().find(|k| k.name == knob).expect("declared").default = Some(value);
     if let Some(n) = stated {
@@ -2117,6 +2117,39 @@ fn numbered((name, input, region, value, stated): Numbered, own: f64, fed: Fed) 
     c
 }
 
+/// The library with a caster of the camera's rays, planted, that takes level cameras alone, as far
+/// off as its knob `in_plane` says, and refuses any other.
+fn takes_level_views() -> Library {
+    let mut lib = mr_parts::library();
+    let mut c = lib.component("primary").expect("the camera's rays");
+    // The region as the generators of cameras state it, and the knob it takes.
+    let (level, knob) = lib.components().iter().map(|(_, make)| make()).find_map(|g| {
+        let port = g.outputs.iter().find(|p| p.ty == c.inputs[0].ty)?;
+        let (region, knob) = port.within.iter().find_map(|w| match w.region.takes {
+            Takes::Knob(k) => Some((w.region, k)),
+            Takes::Nothing | Takes::Number(_) => None,
+        })?;
+        Some((region, g.knobs.iter().find(|k| k.name == knob)?.default_value()))
+    }).expect("a region of cameras taking a knob's value");
+    c.inputs[0] = c.inputs[0].clone().within(level, &[]);
+    c.knobs.push(KnobDecl { name: "in_plane", default: Some(knob), doc: "planted", ..KnobDecl::NONE });
+    c.functions[0].apis = vec!["scalar"];
+    c.code = vec![];
+    let new = c.new.clone();
+    c.new = mr_core::node_maker(move |k| {
+        let region = level.at(|n| k.get(n));
+        around(new(k), move |inner, function, io| {
+            let camera = io.value(0).expect("a camera");
+            if !region.contains(camera) {
+                mr_core::refuse("a camera that is not level");
+            }
+            inner.call(function, io);
+        })
+    });
+    lib.components_mut().push(("level_rays", mr_core::component_maker(move || c.clone())));
+    lib
+}
+
 /// A region taking a knob's value follows it: of every technique stating one, at the knob's
 /// default every score is the library's own and every value fed lies inside; at a larger value
 /// the values sampled are the wider region's (some outside the default's, all inside the wider)
@@ -2124,7 +2157,7 @@ fn numbered((name, input, region, value, stated): Numbered, own: f64, fed: Fed) 
 /// default the technique refuses them on every API.
 #[test]
 fn a_region_takes_its_number_from_a_knob() {
-    let lib = mr_parts::library();
+    let lib = takes_level_views();
     let found: Vec<Numbered> = lib
         .components()
         .iter()
@@ -2153,7 +2186,7 @@ fn a_region_takes_its_number_from_a_knob() {
         let (name, input, region, default, _) = found[i];
         let inside = |s: &Score| s.regions.iter().any(|(_, r)| *r == region.name);
         let Some((value, stated)) = how else {
-            return (check(&mr_parts::library(), name, &sampling).into_iter().filter(inside).collect::<Vec<_>>(), (0, 0));
+            return (check(&lib, name, &sampling).into_iter().filter(inside).collect::<Vec<_>>(), (0, 0));
         };
         let fed: Fed = Arc::default();
         let mut lib = lib.clone();
@@ -2200,8 +2233,7 @@ fn a_region_takes_its_number_from_a_knob() {
 #[test]
 fn a_region_of_an_undeclared_knob_is_refused() {
     fn undeclared() -> Component {
-        let lib = mr_parts::library();
-        let mut c = lib.components().iter().map(|(_, c)| c()).find(|c| c.inputs.iter().any(|p| p.within.iter().any(|w| matches!(w.region.takes, Takes::Knob(_))))).expect("a region taking a knob's value");
+        let mut c = takes_level_views().component("level_rays").expect("planted");
         for w in c.inputs.iter_mut().flat_map(|p| &mut p.within) {
             w.region.takes = Takes::Knob("undeclared");
         }
@@ -2575,13 +2607,22 @@ fn a_way_that_does_not_fit_is_set_aside_only_beside_one_not_reachable_here() {
     assert!(!mr_core::guard::failures(&mr_core::guard::Records::default().judge(&lib, &scores)).is_empty());
 }
 
+/// The library with a storage more, `dense_grid` offering none of what a storage may.
+fn with_a_storage_offering_nothing() -> Library {
+    let mut lib = mr_parts::library();
+    let mut c = lib.component("dense_grid").expect("listed");
+    c.outputs.iter_mut().for_each(|o| o.offers.clear());
+    lib.components_mut().push(("bare_grid", mr_core::component_maker(move || c.clone())));
+    lib
+}
+
 /// Planted: a technique whose code for an API chooses by `$if INPUT.NAME`, the chosen branch made
 /// not to build, fed by a part offering NAME and one not, in both orders (which way compiles
 /// first, said by what fed it, differs): the check fails with the compiler's words wherever the
 /// API is reached, though a way compiles; mended it scores.
 #[test]
 fn a_fault_in_code_one_provider_chooses_fails_in_either_order() {
-    let lib = mr_parts::library();
+    let lib = with_a_storage_offering_nothing();
     let b = mr_testing::unbuildable_branch(&lib);
     let sampling = Sampling { seeds: vec![1], frames: 1, ways: Sampling::WAYS };
     let there = |s: &&Score| s.placement.starts_with(&format!("{} on ", b.api));

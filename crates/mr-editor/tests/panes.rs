@@ -24,7 +24,6 @@ use mr_editor::{
     session::State,
 };
 use mr_editor::session::Launch;
-use mr_parts::flown::Pose;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 const SIZE: [u32; 2] = [64, 40];
@@ -39,8 +38,13 @@ fn open(e: &Editor) -> &Open {
 }
 
 fn editor(name: &str, more: &[&str]) -> Editor {
+    editor_of(&common::source(name), name, more)
+}
+
+/// [`editor`] of the source `file`, made of the shipped program `name`.
+fn editor_of(file: &str, name: &str, more: &[&str]) -> Editor {
     let mut e = Editor::launched(Launch::TestThread);
-    let path = format!("open {}", common::source(name));
+    let path = format!("open {file}");
     make(&mut e, &["pause", &path]);
     let worlds = common::shipped_lines(name);
     make(&mut e, &worlds.iter().map(String::as_str).collect::<Vec<_>>());
@@ -99,10 +103,8 @@ fn the_status_lists_what_the_program_reports() {
 /// storages; no reason names it, and no other node is told of.
 #[test]
 fn a_node_given_two_storages_is_told_of_and_nothing_is_wrong() {
-    if !crate::common::opens("discover-incremental-gpu") {
-        return;
-    }
-    let mut e = editor("discover-incremental-gpu", &[]);
+    let text = common::two_storages(common::program_text("discover").into());
+    let mut e = editor_of(&common::shared("discover-two-storages-", &text), "discover", &[]);
     until_shown(&mut e, SIZE, "frames", |e| e.compiled() && open(e).session.status().is_some_and(|s| !s.ran.is_empty()));
     let apart = open(&e).session.status().unwrap().apart.clone();
     let [a] = &apart[..] else { panic!("one node: {apart:?}") };
@@ -145,16 +147,17 @@ fn builds_and_swap_checks_appear_as_they_finish() {
 
 #[test]
 fn a_failure_appears_and_clears_on_restart() {
-    let mut e = editor("columns", &[]);
+    let mut e = editor("plain", &[]);
+    common::run_near_only(&mut e);
     until_shown(&mut e, SIZE, "a frame", |e| !open(e).session.outputs().is_empty());
     assert!(group(&e, "reasons").is_none());
-    let level = Pose { pitch: 0.0, ..e.pose.unwrap() };
-    e.pose = Some(Pose { pitch: -0.5, ..level });
+    let near = e.pose.unwrap();
+    e.pose = Some(common::far_off(near));
     until_shown(&mut e, SIZE, "the failure", |e| matches!(open(e).session.state(), State::Failed(_)));
     let why = rows(&e, "reasons");
     assert!(why.len() == 1 && why[0][0].item.is_some() && why[0][1].text.starts_with("refused"), "{why:?}");
     assert_eq!(said(&e, Kind::Failure).len(), 1);
-    e.pose = Some(level);
+    e.pose = Some(near);
     make(&mut e, &["restart"]);
     until_shown(&mut e, SIZE, "the restart", |e| e.compiled() && matches!(open(e).session.state(), State::Runs { .. } | State::Building));
     assert!(group(&e, "reasons").is_none());

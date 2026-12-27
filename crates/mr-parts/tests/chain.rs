@@ -21,6 +21,7 @@ use mr_core::input::InputElement;
 use mr_core::{Component, BuiltStructure, Options};
 use mr_parts::chain::{Effect, appended, bare, closing, names, places};
 use mr_testing::divided::Chain;
+use mr_testing::numbered;
 use mr_testing::scaled::{SCALED, scaled};
 use mr_testing::{compiled, structure, outputs_at};
 
@@ -137,7 +138,7 @@ fn given_type(g: &BuiltStructure) -> String {
 /// of that output's type) and reading nothing but what its outputs give and the view, with a
 /// reference.
 fn fed_effects(g: &BuiltStructure) -> Vec<(&'static str, Component)> {
-    let lib = mr_parts::library();
+    let lib = numbered::library();
     let (shown, viewed) = (given_type(g), view(g).1.ty);
     let types: Vec<String> = (0..g.outputs.len()).map(|k| {
         let e = &g.outputs[k].1;
@@ -155,8 +156,8 @@ fn fed_effects(g: &BuiltStructure) -> Vec<(&'static str, Component)> {
 /// view as the program holds it ([`view`]); and the rounding bound its chain's
 /// components state.
 fn chained(g: &BuiltStructure, given: &[Output], effect: &str) -> Result<(Vec<Vec<u32>>, u64), String> {
-    let lib = mr_parts::library();
-    let mut chain = Chain::new(mr_parts::library(), vec![Effect::new(effect, &[])]);
+    let lib = numbered::library();
+    let mut chain = Chain::new(numbered::library(), vec![Effect::new(effect, &[])]);
     let seen = view(g);
     let mut all: Vec<_> = given.iter().map(|o| (InputElement { ty: o.ty.clone(), parts: o.parts.clone() }, vec![])).collect();
     all.push((seen.1.clone(), vec![]));
@@ -185,8 +186,8 @@ fn a_missing_type_is_refused_by_name() {
 }
 
 /// The view asking headroom 2, a colour of 3 leaves the chain above full white, by a planted
-/// effect halving it and by a glow alike: what is mapped to a display. Asking none, each effect
-/// clips at full white, in the same chain, and again as before once it asks 2 again.
+/// effect halving it and by the tone curve alike: what is mapped to a display. Asking none, each
+/// effect clips at full white, in the same chain, and again as before once it asks 2 again.
 #[test]
 fn an_effect_keeps_the_headroom_the_view_asks() {
     use mr_parts::planted::bare;
@@ -200,8 +201,8 @@ fn an_effect_keeps_the_headroom_the_view_asks() {
         g.inputs.iter_mut().filter(|i| i.name == seen.0).for_each(|i| i.fields.push(("headroom".into(), headroom)));
         g
     };
-    let glow = effect_where(|c| c.meta.contains(&("effect", "glow")));
-    for (effect, least) in [(bare::HALVED, 1.5), (glow.as_str(), 3.0)] {
+    let curved = effect_where(curve);
+    for (effect, least) in [(bare::HALVED, 1.5), (curved.as_str(), 1.3)] {
         let mut chain = Chain::new(bare::library(), vec![Effect::new(effect, &[])]);
         for (headroom, least, most) in [(2.0, least, 4.0), (0.0, 1.0, 1.0), (2.0, least, 4.0)] {
             let made = floats(&chain.frame(&asking(headroom), &given, std::slice::from_ref(&seen)).unwrap());
@@ -282,7 +283,7 @@ fn twice(g: &BuiltStructure) -> BuiltStructure {
 
 /// Of two outputs of one type, each fed by its own view, the chain refines the one it names,
 /// given the view feeding it alone: an effect refining the spine's colours and reading the
-/// view's frame number (and nothing else but its history), run on [`twice`] the spine, the
+/// view's frame number, run on [`twice`] the spine, the
 /// second copy's colours halved and its view at another frame, gives on each output named what
 /// the chain gives on that output and its view alone, and the two differ. Named none, it says
 /// the outputs it could refine; named one the structure lacks or of another type, it says so.
@@ -290,12 +291,8 @@ fn twice(g: &BuiltStructure) -> BuiltStructure {
 fn of_two_outputs_of_one_type_the_named_one_is_refined_with_its_own_view() {
     let g = structure("spine");
     let Some(given) = outputs(&g) else { return };
-    let viewed = view(&g).1.ty;
-    let numbers = mr_parts::frame_numbers();
-    let numbered = |p: &mr_core::Port| numbers.iter().any(|f| f.ty == p.ty && p.reads.iter().any(|r| r.0 == f.part));
     let refined = given_type(&g);
-    let reads_only_these = |c: &Component| c.inputs.iter().all(|i| [&refined, &viewed].contains(&&i.category_name()) || i.ty == c.outputs[0].ty);
-    let name = effect_where(|c| c.outputs[0].category_name() == refined && c.inputs.iter().any(numbered) && reads_only_these(c));
+    let name = numbered_effect(&g);
     // The second copy's outputs: of the type refined, halved.
     let others: Vec<Output> = given.iter().map(|o| if o.ty == refined { halved(o) } else { o.clone() }).collect();
     let (first_view, other_view) = (view_at(&g, 1), view_at(&g, 3));
@@ -305,18 +302,18 @@ fn of_two_outputs_of_one_type_the_named_one_is_refined_with_its_own_view() {
     let second_view = (second(&other_view.0), other_view.1.clone(), other_view.2.clone());
     let views = [first_view.clone(), second_view];
     let alone = |outputs: &[Output], seen: &(String, InputElement, Vec<u32>)| {
-        Chain::new(mr_parts::library(), vec![Effect::new(&name, &[])]).frame(&g, outputs, std::slice::from_ref(seen)).unwrap().words
+        Chain::new(numbered::library(), vec![Effect::new(name, &[])]).frame(&g, outputs, std::slice::from_ref(seen)).unwrap().words
     };
     let shown = &given.iter().find(|o| o.ty == refined).unwrap().name;
     let mut ran = vec![];
     for (output, want) in [(shown.clone(), alone(&given, &first_view)), (second(shown), alone(&others, &other_view))] {
-        let mut chain = Chain::new(mr_parts::library(), vec![Effect::new(&name, &[])]).refining(Some(output.as_str()));
+        let mut chain = Chain::new(numbered::library(), vec![Effect::new(name, &[])]).refining(Some(output.as_str()));
         let made = chain.frame(&both, &all, &views).unwrap_or_else(|e| panic!("{name} on `{output}`: {e}"));
         assert_eq!(made.words, want, "{name} on `{output}`: not as on it and its view alone");
         ran.push(made.words);
     }
     assert_ne!(ran[0], ran[1], "{name}: the output named changes nothing");
-    let chain = |output: Option<&str>| Chain::new(mr_parts::library(), vec![Effect::new(&name, &[])]).refining(output);
+    let chain = |output: Option<&str>| Chain::new(numbered::library(), vec![Effect::new(name, &[])]).refining(output);
     let several = chain(None).frame(&both, &all, &views).unwrap_err();
     assert!(several.contains("several") && several.contains(&format!("`{shown}`")) && several.contains(&format!("`{}`", second(shown))), "{several}");
     let lacking = chain(Some("no_such_output")).frame(&both, &all, &views).unwrap_err();
@@ -359,7 +356,7 @@ fn run_whole(g: &BuiltStructure, lib: &mr_core::Library, name: &str, frame: u32,
 fn an_effect_behind_a_picture_on_the_gpu_leaves_it_there() {
     use mr_parts::planted::bare as planted;
     let lib = planted::library();
-    let g = structure("heights walk.place=gpu prim.place=gpu shade.place=gpu");
+    let g = structure("plain walk.place=gpu prim.place=gpu shade.place=gpu");
     let shown = g.outputs[0].0.clone();
     let refined = behind(&g, &lib, &[Effect::new(planted::HALVED, &[]), Effect::new(planted::HALVED, &[])]);
     let gpu = g.nodes.iter().find(|n| n.id == g.outputs[0].1.node).unwrap().unit.clone();
@@ -388,7 +385,7 @@ fn an_effect_behind_a_picture_on_the_gpu_leaves_it_there() {
 /// bound its chain states; effects reading more than its colour and the view among them.
 #[test]
 fn each_post_effect_appended_is_its_divided_form() {
-    let lib = mr_parts::library();
+    let lib = numbered::library();
     let g = giving_more(&structure("spine"));
     let Some(given) = outputs(&g) else { return };
     let (effects, viewed) = (fed_effects(&g), view(&g).1.ty);
@@ -414,7 +411,7 @@ fn each_post_effect_appended_is_its_divided_form() {
 }
 
 /// The first effect refining the spine's picture that reads the frame's number, which no node of
-/// the spine reads.
+/// the spine reads, of the library with a planted one.
 fn numbered_effect(g: &BuiltStructure) -> &'static str {
     let numbers = mr_parts::frame_numbers();
     let numbered = |p: &mr_core::Port| numbers.iter().any(|f| f.ty == p.ty && p.reads.iter().any(|r| r.0 == f.part));
@@ -426,7 +423,7 @@ fn numbered_effect(g: &BuiltStructure) -> &'static str {
 /// number is another picture.
 #[test]
 fn an_effect_reads_a_part_of_the_view_no_node_reads() {
-    let lib = mr_parts::library();
+    let lib = numbered::library();
     let g = structure("spine");
     let effect = numbered_effect(&g);
     let made = behind(&g, &lib, &[Effect::new(effect, &[])]);
@@ -455,7 +452,7 @@ fn an_effect_is_on_a_unit_it_has_code_for_or_refused_by_name() {
         c.functions.iter_mut().for_each(|f| f.apis.retain(|api| *api == native));
         c
     })));
-    let mut g = structure("heights shade.place=gpu");
+    let mut g = structure("plain shade.place=gpu");
     let gpu = g.topology.units[0].name.clone();
     let on = |g: &BuiltStructure, effect: &str, place: Option<&str>| {
         appended(g, &lib, &[Effect { place: place.map(Into::into), ..Effect::new(effect, &[]) }], None, None)
@@ -483,7 +480,7 @@ fn an_effect_is_on_a_unit_it_has_code_for_or_refused_by_name() {
 #[test]
 fn the_nodes_of_a_chain_keep_their_names() {
     use mr_parts::planted::bare as planted;
-    let lib = planted::library();
+    let lib = numbered::numbered_in(planted::library());
     let mut g = structure("spine");
     let half = || Effect::new(planted::HALVED, &[]);
     let other = || Effect::new(numbered_effect(&structure("spine")), &[]);
@@ -508,7 +505,7 @@ fn the_nodes_of_a_chain_keep_their_names() {
 /// not the structure's own.
 #[test]
 fn a_view_given_whole_stays_given_as_an_effect_reads_more_of_it() {
-    let lib = mr_parts::library();
+    let lib = numbered::library();
     let g = structure("plain");
     let made = behind(&g, &lib, &[Effect::new(numbered_effect(&g), &[])]);
     let shown = &g.outputs[0].0;

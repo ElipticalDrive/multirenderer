@@ -2725,10 +2725,8 @@ fn the_build_derives_what_each_component_of_the_library_runs() {
         assert!(runs.iter().all(|p| code.digest(p).is_some()), "{name}: {runs:?}");
     }
     // A technique whose component is a generator's technique runs the generator's own code.
-    for (technique, generator) in [("dda", "dda_query"), ("top_surface", "top_heights")] {
-        let own = &code.runs(generator).unwrap()[0];
-        assert!(code.runs(technique).unwrap().contains(own), "{technique}: {:?}", code.runs(technique));
-    }
+    let own = &code.runs("dda_query").unwrap()[0];
+    assert!(code.runs("dda").unwrap().contains(own), "{:?}", code.runs("dda"));
 }
 
 #[test]
@@ -3189,7 +3187,7 @@ fn storage_program(machine: Option<&str>) -> mr_core::structure::Assembled {
         there = there.on_machine(m);
         s.fallback(m, s.unit(&["cpu"]).named("spare"));
     }
-    let storage = s.node("bitmask_bricks").named("storage").within(there).knob("strategy", "by_priority");
+    let storage = s.node("brick_map").named("storage").within(there).knob("strategy", "by_priority");
     storage.read("changes", s.input("world").named("world"));
     storage.read("heuristic", s.input("world state").named("matters"));
     s.output(storage.out("held")).named("held");

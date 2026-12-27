@@ -1,8 +1,0 @@
-# A node that failed: its march refuses a camera that is not level.
-open columns
-wait compiled
-wait 1 s
-fly 0 0 0 0 -0.3
-wait 2 s
-shot target/editor/g-failed.png
-quit

@@ -384,7 +384,7 @@ fn nodes_run_on_several_gpus() {
 /// Shipped structures with nodes on two GPUs give what they give on one: values crossing there and
 /// back, and state one GPU owns, its nodes' functions writing it there, called on the other.
 fn shipped_over_two_gpus() {
-    for (whole, moved) in [("spine walk.place=gpu prim.place=gpu shade.place=gpu", "prim"), ("discover-incremental-gpu", "disc")] {
+    for (whole, moved) in [("spine walk.place=gpu prim.place=gpu shade.place=gpu", "prim"), ("spine store.place=gpu walk.place=gpu prim.place=gpu", "store")] {
         let (one, two) = (structure(whole), structure(&format!("{whole} {moved}.place=gpu2")));
         let runs = |g| shown(g).expect("the parent opened it").0;
         assert!(runs(&one) == runs(&two), "{whole}: other values with `{moved}` on a second GPU");

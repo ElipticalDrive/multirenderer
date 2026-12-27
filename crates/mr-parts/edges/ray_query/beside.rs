@@ -55,7 +55,7 @@ impl<Q: Finds + ?Sized> Finds for Beside<'_, Q> {
                 near = Some((*h, e));
             }
         }
-        let Some((h, Entry { normal, plane, .. })) = near else {
+        let Some((h, Entry { normal, plane })) = near else {
             // Beside it nothing is met, or nothing that holds.
             self.lost.set(self.lost.get() || found.iter().all(Option::is_some));
             return None;

@@ -5,7 +5,7 @@
 use super::Triangle;
 use crate::through::Through;
 use crate::reach::Reach;
-use mr_core::{Case, Keeps, Mode, Ray};
+use mr_core::{Case, Mode, Ray};
 
 /// A point on an edge or corner of a triangle: a corner case of the node types meeting triangles.
 /// Left free of who casts a view's rays, who rounds them, a ray that without rounding meets an edge
@@ -17,10 +17,6 @@ pub const EDGE: Case = Case {
     any: Some(Mode { value: 2.0, name: "any" }),
     made: &[],
 };
-
-/// The answers to [`EDGE`] of a raster of closed triangles: on a GPU, which rounds the camera's
-/// ray otherwise, one through an edge may pass beside the triangle.
-pub(crate) const CLOSED: [Keeps; 2] = [Keeps { case: "edge", mode: "closed", apis: &["scalar"] }, Keeps { case: "edge", mode: "any", apis: &["wgsl"] }];
 
 /// Which of equally near triangles is hit: a corner case of the same types.
 pub const OVERLAP: Case = Case {
@@ -73,14 +69,6 @@ pub fn rectangle(cell: [i32; 3], normal: [i8; 3], extent: [u32; 2], material: u1
         }
         Triangle { corners, material, parts: super::none() }
     })
-}
-
-/// Where the ray meets `tri` within `reach`, and whether from the side its normal points to:
-/// its plane met there ([`plane`]), the point inside.
-#[cfg(test)]
-pub(crate) fn meet(tri: &Triangle, ray: &Ray, reach: Reach, closed: bool) -> Option<(f64, V, bool)> {
-    let (t, n) = plane(tri, ray, reach)?;
-    Some((t, n, inside(tri, ray, closed)?))
 }
 
 /// Whether the ray passes inside `tri`, decided exactly ([`super::sides`]): if so, whether from
@@ -273,7 +261,7 @@ pub fn nearest<H: Copy>(
 /// triangle's area. At a corner its own coordinate; on an edge the two ends' alone. A triangle
 /// of no area (normal 0) has no coordinate inside it: its first corner's is given.
 #[cfg(test)]
-pub(crate) fn interpolated(corners: [V; 3], at: [[f64; 2]; 3], p: V) -> [f64; 2] {
+fn interpolated(corners: [V; 3], at: [[f64; 2]; 3], p: V) -> [f64; 2] {
     let w = weights(corners, p);
     [0, 1].map(|i| w[0] * at[0][i] + w[1] * at[1][i] + w[2] * at[2][i])
 }

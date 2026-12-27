@@ -344,7 +344,7 @@ fn storages(lib: &Library) -> Vec<(&'static str, &'static str)> {
 fn any_receivers_strategy_is_replaced_by_a_programs_own() {
     let lib = library();
     let all = receivers(&lib);
-    assert!(all.len() > 20, "the storages: {all:?}");
+    assert!(all.len() > 3, "the storages: {all:?}");
     let mut there = 0;
     for (name, ..) in &all {
         let listed = lib.component(name).unwrap();

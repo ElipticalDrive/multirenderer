@@ -100,7 +100,7 @@ fn a_ray_seen_through_a_pane_passes_the_block_past_the_edge() {
     let ty = made.type_name(made.part("dda").expect("listed")).expect("typed");
     let walks = made.of_type(ty).filter(|p| p.meaning == Some(mr_core::Meaning::Compared) && p.component.loss != mr_core::Loss::Design);
     let mut ways: Vec<_> = walks.flat_map(|p| [false, true].map(|gpu| ([p.name, "lit_shade", "through_media"], gpu))).collect();
-    assert!(ways.len() > 6, "{ways:?}");
+    assert!(!ways.is_empty(), "no walk listed");
     ways.push((["dda", "lit_reference", "through_media_reference"], false));
     let kept = (-OUTSIDE / 8.0).exp() as f32;
     let mut wrong = vec![];

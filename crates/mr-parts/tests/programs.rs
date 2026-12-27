@@ -334,9 +334,9 @@ fn the_spine_placed_on_the_gpu_by_settings_is_the_spine_with_those_nodes_in_a_gp
 
 #[test]
 fn a_setting_chooses_a_component_of_the_node_s_type_a_knob_and_a_field() {
-    let g = given("plain", &["shade=sky_shade", "walk=brute_walk", "view.w=64", "view.w=32"]).unwrap();
+    let g = given("plain", &["shade=material_shade", "walk=brute_walk", "view.w=64", "view.w=32"]).unwrap();
     let node = |id: &str| g.nodes.iter().find(|n| n.id == id).unwrap().component.clone();
-    assert_eq!((node("shade"), node("walk")), ("sky_shade".to_string(), "brute_walk".to_string()));
+    assert_eq!((node("shade"), node("walk")), ("material_shade".to_string(), "brute_walk".to_string()));
     assert!(g.inputs[0].fields.contains(&("w".to_string(), 32.0)), "{:?}", g.inputs[0].fields);
     // The structure is the same: what each node runs is all that changed.
     let spine = mr_testing::unasked("plain");
@@ -380,14 +380,20 @@ fn a_knob_named_place_cannot_be_set_by_name() {
 /// stays as the component and the place change, and a component with none has it refused.
 #[test]
 fn a_time_limit_is_the_node_s_whatever_it_runs_and_wherever() {
-    let node = |words: &[&str], id: &str| given("plain", words).unwrap().nodes.into_iter().find(|n| n.id == id).unwrap();
+    // The plain program with an effect behind its picture.
+    let limits = |words: &[&str]| {
+        let lib = mr_parts::library();
+        let mut g = mr_testing::behind_the_output(&lib, &mr_testing::unasked("plain"), "vignette");
+        Settings::parse(words.iter().copied()).unwrap().apply(&mut g, &lib, &[]).unwrap();
+        mr_testing::node_mut(&mut g, "post").knobs.clone()
+    };
     let said = ("time_limit".to_string(), 50.0);
     for words in [
-        &["shade.time_limit=50"][..],
-        &["shade.time_limit=50", "shade=sky_shade", "shade.place=gpu"],
-        &["shade.place=cpu", "shade=sky_shade", "shade.time_limit=50"],
+        &["post.time_limit=50"][..],
+        &["post.time_limit=50", "post=tone_curve", "post.place=gpu"],
+        &["post.place=cpu", "post=tone_curve", "post.time_limit=50"],
     ] {
-        assert!(node(words, "shade").knobs.contains(&said), "{words:?}");
+        assert!(limits(words).contains(&said), "{words:?}");
     }
     fn native() -> Component {
         Component::new("Gives nothing.", mr_core::node_maker(|_| unimplemented!()))
@@ -411,17 +417,22 @@ fn a_time_limit_is_the_node_s_whatever_it_runs_and_wherever() {
 /// that the chosen component lacks is refused by name.
 #[test]
 fn a_component_chosen_by_a_setting_drops_the_program_s_knobs_it_lacks() {
-    let disc = |g: &BuiltStructure| g.nodes.iter().find(|n| n.id == "disc").unwrap().clone();
-    let first = given("discover-incremental", &["disc=quadtree_discover", "raster=face_grid", "raster.density=4"]).unwrap();
-    let later = given("discover-incremental", &["raster.density=4", "raster=face_grid", "disc=quadtree_discover"]).unwrap();
-    assert_eq!(first, later);
-    let d = disc(&first);
-    assert_eq!((d.component.as_str(), &d.knobs[..]), ("quadtree_discover", &[][..]));
-    assert_eq!(first.nodes.iter().find(|n| n.id == "raster").unwrap().knobs, [("density".to_string(), 4.0)]);
-    assert!(disc(&given("discover-incremental", &[]).unwrap()).knobs.iter().any(|(k, _)| k == "sky"));
-    for words in [["disc=quadtree_discover", "disc.sky=2"], ["disc.sky=2", "disc=quadtree_discover"]] {
-        let e = given("discover-incremental", &words).unwrap_err();
-        assert!(e.contains("`disc.sky=2`: `quadtree_discover` has no knob `sky`"), "{words:?}: {e}");
+    // The plain program, its rays jittered as its text would state it.
+    let given = |words: &[&str]| {
+        let mut g = mr_testing::unasked("plain");
+        let rays = mr_testing::node_mut(&mut g, "prim");
+        (rays.component, rays.knobs) = ("jittered_rays".into(), vec![("grid".into(), 2.0), ("seed".into(), 3.0)]);
+        Settings::parse(words.iter().copied())?.apply(&mut g, &mr_parts::library(), &[]).map(|_| g)
+    };
+    let knobs = |g: &BuiltStructure| g.nodes.iter().find(|n| n.id == "prim").unwrap().knobs.clone();
+    let first = given(&["prim=primary", "walk=brute_walk"]).unwrap();
+    assert_eq!(knobs(&first), []);
+    assert_eq!(first, given(&["walk=brute_walk", "prim=primary"]).unwrap());
+    assert_eq!(knobs(&given(&["prim=jittered_rays", "prim.grid=4"]).unwrap()), knobs(&given(&["prim.grid=4", "prim=jittered_rays"]).unwrap()));
+    assert!(knobs(&given(&["prim.grid=4"]).unwrap()).contains(&("grid".to_string(), 4.0)));
+    for words in [["prim=primary", "prim.grid=2"], ["prim.grid=2", "prim=primary"]] {
+        let e = given(&words).unwrap_err();
+        assert!(e.contains("`prim.grid=2`: `primary` has no knob `grid`"), "{words:?}: {e}");
     }
     if let Some(p) = mr_testing::compiled(&first, &mr_parts::library(), Options::default()) {
         p.unwrap_or_else(|e| panic!("{e:?}"));

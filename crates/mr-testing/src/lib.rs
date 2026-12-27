@@ -8,6 +8,7 @@ pub mod divided;
 pub mod drawn;
 pub mod exact;
 pub mod holders;
+pub mod numbered;
 pub mod plain;
 pub mod ports;
 pub mod recorded;
@@ -781,15 +782,16 @@ pub fn stale_branch(lib: &Library) -> Branch {
         .expect("a technique placed natively whose input is given by providers offering a function and not")
 }
 
-/// Planted: the library's first technique (compared with a reference, with inputs) placed in a
-/// native API with an output whose type states parts: its node stale ([`stale_where`]) only where the
-/// value on that output does not hold the type's first part, the choice made as a native node
-/// makes it ([`mr_core::Knobs::output_holds`]).
+/// Planted: the library's first technique (compared with a reference, with inputs, giving values
+/// and no function its readers call) placed in a native API with an output whose type states parts:
+/// its node stale ([`stale_where`]) only where the value on that output does not hold the type's
+/// first part, the choice made as a native node makes it ([`mr_core::Knobs::output_holds`]).
 pub fn stale_unheld(lib: &Library) -> Unheld {
     let made = lib.made();
     made.parts
         .iter()
         .filter(|p| p.meaning == Some(mr_core::Meaning::Compared) && !p.component.inputs.is_empty())
+        .filter(|p| p.component.functions.iter().all(|f| f.domain != mr_core::Domain::Open))
         .find_map(|p| {
             let c = &p.component;
             let api = *native_places(lib, c).first()?;

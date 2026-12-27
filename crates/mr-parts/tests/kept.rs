@@ -233,41 +233,38 @@ fn the_knob_switched_while_running_changes_no_frame() {
 }
 
 /// A node reading its view for the features it requests alone is made with them and not run
-/// again when the view changes: of faces given made into triangles with textures requested, once
-/// nothing runs again, a frame whose view moved (the faces and the world unchanged) runs nothing
-/// of the triangles, and its triangles are the frame's before.
+/// again when the view changes: of the world's faces, their node given the view, once nothing runs
+/// again, a frame whose view moved (the world unchanged) runs nothing of the faces, and they are
+/// the frame's before.
 #[test]
 fn a_view_read_for_its_features_alone_runs_nothing_again_when_it_moves() {
     assert_eq!(runs_when_the_view_moves(false), 0, "read for its features alone");
     assert_eq!(runs_when_the_view_moves(true), 2, "a planted copy whose function reads the view runs at each move");
 }
 
-/// The runs of the triangles' function over two frames moving the view, once nothing ran again
-/// (`reading`: a copy of `faces_to_triangles` whose function reads the view, planted in its
-/// place); the triangles of each such frame are the frame's before where none ran.
+/// The runs of the faces' function over two frames moving the view, once nothing ran again, of
+/// `exposed_faces` planted with an input of the view (`reading`: its function reads it); the faces
+/// of each such frame are the frame's before where none ran.
 fn runs_when_the_view_moves(reading: bool) -> usize {
     let g = mr_testing::built(|s| {
-        let view = s.input("camera data").named("view").field("w", 16).field("h", 16).field("textures", 1);
-        let world = s.input("world").named("world");
-        let faces = s.input("faces").named("faces");
-        let tris = s.node("faces_to_triangles").named("tris");
-        tris.read("faces", faces);
-        tris.read("pictures", world);
-        tris.read("view", view);
-        s.output(tris.out("triangles")).named("triangles");
+        let view = s.input("camera data").named("view").field("w", 16).field("h", 16);
+        let faces = s.node("exposed_faces").named("faces");
+        faces.read("changes", s.input("world").named("world"));
+        faces.read("view", view);
+        s.output(faces.out("faces")).named("faces");
     });
     let mut lib = mr_parts::library();
+    let mut c = lib.component("exposed_faces").unwrap();
+    c.inputs.extend(lib.component("pinhole_camera").unwrap().inputs.into_iter().filter(|p| p.name == "view"));
     if reading {
-        let mut c = lib.component("faces_to_triangles").unwrap();
-        let view = c.inputs.iter().position(|p| p.name == "view").unwrap();
-        c.functions[0].reads.push(mr_core::Read::Input { input: view, how: mr_core::Access::AtAny });
-        mr_testing::remade(&mut lib, "faces_to_triangles", mr_core::component_maker(move || c.clone()));
+        c.functions[0].reads.push(mr_core::Read::Input { input: c.inputs.len() - 1, how: mr_core::Access::AtAny });
     }
+    mr_testing::remade(&mut lib, "exposed_faces", mr_core::component_maker(move || Component { is: None, ..c.clone() }));
     let mut p = Program::compile_with(&g, &lib, Options { builds: Builds::Wait, ..Options::default() }).unwrap_or_else(|e| panic!("{e:?}"));
     for (name, el, w) in mr_testing::feeder(&p.inputs()).values(&[]) {
         p.set_input(&name, &el, w).unwrap();
     }
-    let runs = |p: &Program| p.ran().iter().filter(|f| f.starts_with("tris.") || f.starts_with("faces.")).count();
+    let runs = |p: &Program| p.ran().iter().filter(|f| f.starts_with("faces.")).count();
     // The frames until nothing runs again (a frame of the inputs as given).
     let mut first = p.next_values().unwrap();
     let made = runs(&p);
@@ -279,14 +276,14 @@ fn runs_when_the_view_moves(reading: bool) -> usize {
             break;
         }
     }
-    assert!(made > 0 && steady, "the triangles made, then nothing run again (reading: {reading})");
+    assert!(made > 0 && steady, "the faces made, then nothing run again (reading: {reading})");
     let mut ran = 0;
     for x in [3.0, -7.5] {
         p.set_input_field("view", "x", x).unwrap();
         let moved = p.next_values().unwrap();
         let now = runs(&p);
         if now == 0 {
-            assert_eq!(format!("{moved:?}"), format!("{first:?}"), "the triangles as before");
+            assert_eq!(format!("{moved:?}"), format!("{first:?}"), "the faces as before");
         }
         ran += now;
     }
@@ -609,20 +606,35 @@ fn a_function_folding_changes_gives_the_same_not_run_over_an_empty_one() {
     assert!(alone > 0 && shown > alone, "no function folds changes alone, or none beside another writing the state");
 }
 
-/// A technique asking its blocks in turn, by a count of its runs, planted as pure: it stands
-/// still over empty changes, and its structure gives other blocks than running it does.
+/// Gives one element of the stored form held, its first number how often it ran.
+struct Counting(u32, mr_core::Stored);
+
+impl DynNode for Counting {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        self.0 += 1;
+        let mut words = vec![0; self.1.words];
+        words[0] = self.0;
+        io.put_value(0, (self.1.download)(&words, None, self.1.held));
+    }
+}
+
+/// A technique giving a face told by a count of its runs, planted as pure: it stands still over
+/// empty changes, and its structure gives other faces than running it does.
 #[test]
 fn a_function_counting_its_runs_planted_as_pure_is_found() {
     let _keep = mr_core::Keep::new();
     let mut lib = mr_parts::library();
-    let mut c = lib.component("hole_tiles").unwrap();
+    let mut c = lib.component("exposed_faces").unwrap();
+    let faces = c.outputs[0].stored.unwrap();
+    c.new = mr_core::node_maker(move |_| Box::new(Counting(0, faces)));
+    c.functions[0].pure = false;
     assert!(folds(&c).is_empty(), "it states that it runs regardless");
     c.functions[0].pure = true;
     assert_eq!(folds(&c), [0]);
-    mr_testing::remade(&mut lib, "hole_tiles", mr_core::component_maker(move || c.clone()));
-    let g = still_structure(&lib, "hole_tiles", true).unwrap();
+    mr_testing::remade(&mut lib, "exposed_faces", mr_core::component_maker(move || c.clone()));
+    let g = still_structure(&lib, "exposed_faces", true).unwrap();
     let [skipping, all] = [true, false].map(|skip| over_changes(&lib, &g, skip).expect("on the host"));
-    assert!(differs(&skipping, &all).is_some(), "the same blocks, not run: {:?}", skipping[2].1);
+    assert!(differs(&skipping, &all).is_some(), "the same faces, not run: {:?}", skipping[2].1);
 }
 
 /// The bytes this process's threads freed, each its own. What a node holds is what dropping it
@@ -815,7 +827,9 @@ fn a_storage_lets_go_of_the_cells_that_left() {
     // The components side by side: each is weighed on the thread its programs run on.
     const THREADS: usize = 8;
     let _keep = mr_core::Keep::new();
-    let lib = mr_parts::library();
+    // What feeds a node may be a generator, which stands in a structure as a technique.
+    let shipped = mr_parts::library();
+    let lib = shipped.components().iter().fold(shipped.clone(), |lib, (name, make)| with(&lib, name, make()));
     let judged = |(name, make): &(&'static str, mr_core::MakeComponent)| {
         let c = make();
         if !keeps_changes(&lib, name, &c) {
@@ -849,18 +863,19 @@ fn a_storage_lets_go_of_the_cells_that_left() {
 fn a_node_holding_more_with_every_change_is_found() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
-    let c = lib.component("box_list").unwrap();
-    assert!(keeps_changes(&lib, "box_list", &c));
+    let c = lib.component("exposed_faces").unwrap();
+    assert!(keeps_changes(&lib, "exposed_faces", &c));
     let of = c.new.clone();
     let new = mr_core::node_maker(move |k| {
-        // Letting go of nothing: each call it holds the room of one window's cells more.
+        // Letting go of nothing: each call it holds eight times the room of one window's cells
+        // more.
         let mut ever: Vec<Vec<[u32; 4]>> = vec![];
         mr_testing::around::around(of(k), move |inner, function, io| {
-            ever.push(vec![[0; 4]; 512]);
+            ever.push(vec![[0; 4]; 8 * 512]);
             inner.call(function, io);
         })
     });
-    let (wrong, [words, bytes]) = departed_held(&lib, "box_list", &Component { new, ..c }).expect("on the host");
+    let (wrong, [words, bytes]) = departed_held(&lib, "exposed_faces", &Component { new, ..c }).expect("on the host");
     assert_eq!(words, 0.0, "it gives no words");
     assert_eq!(wrong.len(), 2, "after the walk and after the jump, {bytes} times the bytes: {wrong:#?}");
 }

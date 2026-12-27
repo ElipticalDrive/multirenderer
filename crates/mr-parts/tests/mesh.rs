@@ -198,7 +198,7 @@ fn moving_the_mesh_through_its_input_moves_it_in_the_image() {
 
 /// A box one cell thick at x = 20000, where `f32` places are 1/512 apart, seen from either side
 /// (its face at 20000 from below, the one at 20001 from above): every pixel names the cell of the
-/// box behind the face it sees, through a query and drawn into the screen. CPU and GPU.
+/// box behind the face it sees. CPU and GPU.
 #[test]
 fn a_mesh_far_from_the_origin_is_hit_in_the_cell_behind_its_face() {
     // Its many programs find the devices open.
@@ -217,14 +217,9 @@ fn a_mesh_far_from_the_origin_is_hit_in_the_cell_behind_its_face() {
             q.read("triangles", mesh);
             let asked = placed(s.node("primary").named("asked"), gpu);
             asked.read("query", q.out("query"));
-            let drawn = placed(s.node("triangle_raster").named("drawn"), gpu);
-            drawn.read("triangles", mesh);
-            for n in [asked, drawn] {
-                n.read("camera", cam.out("camera"));
-                n.read("view", view);
-            }
+            asked.read("camera", cam.out("camera"));
+            asked.read("view", view);
             s.output(asked.out("hits")).named("asked");
-            s.output(drawn.out("hits")).named("drawn");
         });
         let Some(mut p) = program(&g) else { continue };
         let element = p.input_element("mesh").unwrap().clone();
@@ -234,13 +229,10 @@ fn a_mesh_far_from_the_origin_is_hit_in_the_cell_behind_its_face() {
                 p.set_input_field("view", field, v).unwrap();
             }
             let out = mr_testing::outputs_at(&mut p, SCREEN).unwrap_or_else(|e| panic!("{e}"));
-            for name in ["asked", "drawn"] {
-                let words = &out.iter().find(|o| o.name == name).unwrap().words;
-                let hits = mr_testing::hits8(words, (SCREEN[0] * SCREEN[1]) as usize);
-                let off = hits.iter().filter(|h| h[7] != MESH || h[1] != 20000).count();
-                if off > 0 {
-                    wrong.push(format!("{name}, gpu {on_gpu}, from x = {eye}: {off} of {} pixels", hits.len()));
-                }
+            let hits = mr_testing::hits8(&out[0].words, (SCREEN[0] * SCREEN[1]) as usize);
+            let off = hits.iter().filter(|h| h[7] != MESH || h[1] != 20000).count();
+            if off > 0 {
+                wrong.push(format!("gpu {on_gpu}, from x = {eye}: {off} of {} pixels", hits.len()));
             }
         }
     }

@@ -71,8 +71,8 @@ do connect data shade.view
 done edge camera data face_shade.view
 
 say Choose the world that feeds the input: click "world: none chosen" in the world input's row
-say beside its line, and pick spheres. {world spheres}
-do world spheres
+say beside its line, and pick forest. {world forest}
+do world forest
 done world world
 
 say "{menu add}", then "{menu output}", and pick what it shows: the shading's port "colour".
@@ -88,7 +88,7 @@ done runs
 done picture
 
 say Turn a knob and watch the picture: click the view input's name beside its line, set view_reach
-say ({knob camera data.view_reach}) to 20 and press Enter. The program follows.
-do input-field data view_reach 20
+say ({knob camera data.view_reach}) to 40 and press Enter. The program follows.
+do input-field data view_reach 40
 done knob camera data.view_reach
 done runs

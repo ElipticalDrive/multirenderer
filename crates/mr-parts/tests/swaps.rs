@@ -391,14 +391,19 @@ impl DynNode for Failing {
 fn a_technique_that_fails_is_found_at_a_placement_its_structure_does_not_give() {
     let lib = mr_parts::library();
     let made = lib.made();
-    // A technique with code for the host and for a device: its structure, node, and that placement.
+    // A technique with code for the host and for a device, its functions run where its node is and
+    // not in its readers, in a structure all of whose nodes run on the host: that, its node, and
+    // that placement.
+    let hosted = |n: &mr_core::structure::NodeSpec| made.part(&n.component).is_some_and(|p| mr_core::check::placements(&lib, &p.component).iter().any(|p| p.unit.is_none()));
+    let called = |c: &Component| c.functions.iter().all(|f| f.domain != mr_core::Domain::Open);
     let on_both = |g: &BuiltStructure, at: usize| {
-        let p = made.part(&g.nodes[at].component).filter(|p| p.meaning == Some(Meaning::Compared) && !p.component.inputs.is_empty())?;
+        let p = made.part(&g.nodes[at].component).filter(|p| p.meaning == Some(Meaning::Compared) && !p.component.inputs.is_empty() && called(&p.component))?;
         let (device, host): (Vec<Place>, Vec<Place>) = mr_core::check::placements(&lib, &p.component).into_iter().partition(|p| p.unit.is_some());
         device.into_iter().next().filter(|_| !host.is_empty())
     };
     let (file, g, at) = mr_testing::shipped()
         .into_iter()
+        .filter(|(_, g)| g.nodes.iter().all(hosted))
         .find_map(|(f, g)| (0..g.nodes.len()).find_map(|at| Some((f.clone(), placed(&g, at, &on_both(&g, at)?), at))))
         .expect("a technique with code for both");
     let name = g.nodes[at].component.clone();

@@ -435,8 +435,8 @@ fn frames(r: &dyn Isolated) -> Frames {
 
 #[test]
 fn a_restarted_worker_starts_over_with_its_knobs() {
-    // The spine shaded through a medium: shadow maps and shafts, two nodes with knobs.
-    let name = "spine-lit-medium share=shadow_map";
+    // The spine shaded through a medium: shadow rays and shafts, two nodes with knobs.
+    let name = "spine-lit-medium view.extent=1";
     if compiled(&structure(name), &mr_parts::library(), Options::default()).is_none() {
         return;
     }
@@ -457,7 +457,7 @@ fn a_restarted_worker_starts_over_with_its_knobs() {
         }
         (0..FRAMES).map(|_| outputs_at(&mut p, SCREEN).unwrap()).collect()
     };
-    let first: Knob = ("share".into(), "size".into(), 64.0);
+    let first: Knob = ("share".into(), "rays".into(), 2.0);
     let second: Knob = ("shafts".to_string(), "steps".into(), 2.0);
     let one = fresh(std::slice::from_ref(&first));
     let both = fresh(&[first.clone(), second.clone()]);

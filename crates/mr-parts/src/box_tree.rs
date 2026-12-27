@@ -3,15 +3,11 @@
 //! centres spread most over, down to leaves of at most [`LEAF`] items. The boxes are widened by
 //! a margin far above their rounding (2^-18 of their size, and 2^-18), so a ray meeting an item
 //! is found to enter every box holding it. Shared by the techniques over items of any kind
-//! (blocks, faces, points, triangles): a leaf holds the items' indices. The node layout, the
-//! margin, the walk and the flattening are shared too by the trees built by other rules ([`sah`],
-//! and the techniques' own: Morton codes, clustering, spatial splits), each keeping only its rule.
+//! (triangles, the copies of a mesh): a leaf holds the items' indices.
 use crate::reach::Reach;
 
-pub(crate) mod sah;
-
 /// The most items a leaf holds.
-pub(crate) const LEAF: usize = 4;
+const LEAF: usize = 4;
 /// A node's `count` where it is an inner node.
 pub(crate) const INNER: u32 = u32::MAX;
 
@@ -41,14 +37,8 @@ pub(crate) fn margin(x: f32) -> f32 {
 }
 
 /// The box `lo` .. `hi` widened by the [`margin`].
-pub(crate) fn widen(lo: [f32; 3], hi: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+fn widen(lo: [f32; 3], hi: [f32; 3]) -> ([f32; 3], [f32; 3]) {
     (lo.map(|x| x - margin(x)), hi.map(|x| x + margin(x)))
-}
-
-/// The surface area of the box `lo` .. `hi` (an empty extent counts 0).
-pub(crate) fn area(lo: [f32; 3], hi: [f32; 3]) -> f32 {
-    let e = [0, 1, 2].map(|a| (hi[a] - lo[a]).max(0.0));
-    2.0 * (e[0] * e[1] + e[1] * e[2] + e[2] * e[0])
 }
 
 /// The box `b` grown by one more, `x` (an empty one is `lo > hi`, as [`EMPTY`]).
@@ -57,25 +47,6 @@ pub fn grow(b: &mut [[f32; 3]; 2], x: &[[f32; 3]; 2]) {
         b[0][a] = b[0][a].min(x[0][a]);
         b[1][a] = b[1][a].max(x[1][a]);
     }
-}
-
-/// The box holding nothing.
-pub(crate) const EMPTY: [[f32; 3]; 2] = [[f32::INFINITY; 3], [f32::NEG_INFINITY; 3]];
-
-/// The 30-bit Morton code of a centroid: 10 bits per axis of its place in the centroids' bounds
-/// (size 0: 0), interleaved with x lowest of each triple.
-pub(crate) fn morton(c: [f32; 3], lo: [f32; 3], hi: [f32; 3]) -> u32 {
-    let spread = |mut v: u32| {
-        v = (v | (v << 16)) & 0x0300_00FF;
-        v = (v | (v << 8)) & 0x0300_F00F;
-        v = (v | (v << 4)) & 0x030C_30C3;
-        (v | (v << 2)) & 0x0924_9249
-    };
-    let q = |a: usize| {
-        let size = hi[a] - lo[a];
-        if size > 0.0 { ((1023.99 * (c[a] - lo[a]) / size) as u32).min(1023) } else { 0 }
-    };
-    spread(q(0)) | spread(q(1)) << 1 | spread(q(2)) << 2
 }
 
 /// The tree over `boxes` (each `[lo, hi]`).
@@ -136,46 +107,6 @@ pub(crate) fn slab(lo: [f32; 3], hi: [f32; 3], o: [f32; 3], d: [f32; 3], reach: 
         t1 = t1.min(ta.max(tb));
     }
     (t0 <= t1).then_some((t0, axis))
-}
-
-/// Where the ray from `o` along `d` meets the block of least cell `base` and `extent` cells
-/// within `reach`: the cell of it the ray meets and
-/// t and the axis entered across (none: it starts inside) as that cell is met on its own. The
-/// cell is found near the point where the ray meets the block: of the block's cells within one
-/// of it along each axis the ray moves on but the one entered across, each met on its own
-/// ([`slab`]), the nearest, of equally near ones the least by (z, y, x), as the walk references
-/// choose among cells.
-pub(crate) fn meet(base: [i32; 3], extent: [u32; 3], o: [f32; 3], d: [f32; 3], reach: Reach) -> Option<(f32, Option<usize>, [i32; 3])> {
-    let lo = base.map(|c| c as f32);
-    let hi: [f32; 3] = [0, 1, 2].map(|a| lo[a] + extent[a] as f32);
-    let (t0, axis) = slab(lo, hi, o, d, reach)?;
-    let last = |a: usize| base[a] + extent[a] as i32 - 1;
-    let near = [0, 1, 2].map(|a| {
-        if Some(a) == axis {
-            return if d[a] < 0.0 { last(a) } else { base[a] };
-        }
-        let v = if d[a] == 0.0 { o[a] } else { o[a] + t0 * d[a] };
-        (v.floor() as i32).clamp(base[a], last(a))
-    });
-    let mut best: Option<(f32, Option<usize>, [i32; 3])> = None;
-    for k in 0..27 {
-        let step = [k % 3, k / 3 % 3, k / 9].map(|s| s - 1);
-        let fixed = |a: usize| Some(a) == axis || d[a] == 0.0;
-        if (0..3).any(|a| step[a] != 0 && fixed(a)) {
-            continue;
-        }
-        let cell: [i32; 3] = [0, 1, 2].map(|a| near[a] + step[a]);
-        if (0..3).any(|a| cell[a] < base[a] || cell[a] > last(a)) {
-            continue;
-        }
-        let c = cell.map(|v| v as f32);
-        let Some((t, entered)) = slab(c, c.map(|v| v + 1.0), o, d, reach) else { continue };
-        let key = |c: [i32; 3]| [c[2], c[1], c[0]];
-        if best.is_none_or(|(bt, _, bc)| t < bt || (t == bt && key(cell) < key(bc))) {
-            best = Some((t, entered, cell));
-        }
-    }
-    best.or(Some((t0, axis, near)))
 }
 
 /// The WGSL reading the box `lo`, `hi` of node `n` of the nodes a component keeps in its storage
@@ -289,7 +220,7 @@ impl Tree {
 
 /// In the tree `build` makes, every item is in exactly one leaf, inside its box; the depth stays below the stack.
 #[cfg(test)]
-pub(crate) fn leaves_hold_each_item_once_within_their_boxes(build: impl Fn(&[[[f32; 3]; 2]]) -> Tree) {
+fn leaves_hold_each_item_once_within_their_boxes(build: impl Fn(&[[[f32; 3]; 2]]) -> Tree) {
     let mut s = 3u64;
     for n in [0usize, 1, 4, 5, 17, 300, 1000] {
         let boxes: Vec<[[f32; 3]; 2]> = (0..n)

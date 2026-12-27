@@ -332,19 +332,15 @@ pub fn of_copies() -> Vec<Known> {
 mod tests {
     use super::*;
 
-    /// Given copies it answers every ray as over the triangles the reference listing them gives (the
-    /// one taking instances and a mesh and giving triangles), its hits' ids theirs, over the meshes
-    /// and lists the types' own generators make, each of the one's with each of the other's.
+    /// Given copies it answers every ray as over the triangles of a mesh listing them copy by copy,
+    /// its hits' ids theirs, over the meshes and lists the types' own generators make, each of the
+    /// one's with each of the other's.
     #[test]
     fn over_copies_placed_it_answers_as_over_the_copies_listed() {
         use crate::edges::ray_query::RayQuery;
-        use mr_core::{Meaning, Port, known::call};
+        use mr_core::known::call;
         let lib = crate::library();
         let made = lib.made();
-        let of = |ports: &[Port]| ports.iter().map(Port::typed).collect::<Vec<_>>();
-        let (taken, given) = (of(&[instances::port(""), triangles::port("")]), of(&[triangles::port("")]));
-        let lists = |c: &mr_core::Component| of(&c.inputs) == taken && of(&c.outputs) == given;
-        let copies = made.parts.iter().find(|p| p.meaning == Some(Meaning::Reference) && lists(&p.component)).expect("one lists copies");
         let one = |mut out: Vec<Option<mr_core::Value>>| out.remove(0).expect("given");
         let from = |generator: &str, seed: u32| {
             let mut c = made.part(generator).expect("listed").component.clone();
@@ -361,7 +357,9 @@ mod tests {
         for (meshes, lists) in pairs {
             for seed in 0..12 {
                 let (mesh, list) = (from(meshes, seed), from(lists, seed));
-                let listed = one(call(&copies.component, &[Some(&list), Some(&mesh)]).unwrap());
+                let (m, l) = (mesh.downcast_ref::<triangles::Value>().expect("a mesh"), list.downcast_ref::<instances::Value>().expect("copies"));
+                let copies = instances::each(m, Some(l), |i, t| t.moved(|p| instances::placed(i, p)));
+                let listed: mr_core::Value = Box::new(m.remade(copies.collect()));
                 let (a, b) = (query(&mesh, Some(&list)), query(&listed, None));
                 for _ in 0..1000 {
                     let mut point = |by: f32| [0; 3].map(|_| (mr_seeded::unit(&mut s) - 0.5) * by);

@@ -118,6 +118,14 @@ pub struct About {
     pub refused: Option<String>,
 }
 
+impl About {
+    /// What is said of its correctness: that it is unchecked, or each corner case of its type it is
+    /// not tested at; of one fully tested, nothing.
+    pub fn correctness(&self) -> Option<String> {
+        if self.unchecked { Some("unchecked".into()) } else { check::not_fully_tested(&self.untested) }
+    }
+}
+
 /// A node type, as its part declares it.
 #[derive(Clone)]
 pub struct NodeTypeAbout {

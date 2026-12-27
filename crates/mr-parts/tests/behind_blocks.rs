@@ -102,7 +102,6 @@ fn what_touches_a_block_is_lit_through_it_as_if_it_were_not_there() {
     let techniques = ["light_rays", "lit_shade"];
     let mut ways = vec![(Some("dense_grid"), "volume", "brute_walk", ["share_reference", "lit_reference"])];
     ways.extend(alike("dda").into_iter().map(|q| (Some("dense_grid"), "volume", q, techniques)));
-    ways.extend(alike("box_bvh_query").into_iter().map(|q| (Some("box_list"), "blocks", q, techniques)));
     ways.extend(alike("cell_walk").into_iter().map(|q| (None, "changes", q, techniques)));
     let mut wrong = vec![];
     let mut seen = 0;
@@ -207,7 +206,7 @@ fn off(got: &[f32], want: impl Iterator<Item = f32>) -> usize {
 fn the_sky_is_open_through_water() {
     let _keep = mr_core::Keep::new();
     let at = ["openness_probe", "openness"];
-    for (technique, gpus) in [("openness_reference", &[false][..]), ("ambient_occlusion", &[false, true]), ("corner_ao", &[false, true])] {
+    for (technique, gpus) in [("openness_reference", &[false][..]), ("ambient_occlusion", &[false, true])] {
         for &gpu in gpus {
             let Some((bare, _)) = asked(technique, at, bed::<0>, true, gpu) else { continue };
             let nowhere = asked(technique, at, bed::<1>, true, gpu).expect("opened").0;

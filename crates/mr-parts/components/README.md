@@ -19,8 +19,8 @@ once a frame none; ARGS one per input it reads, in input order: `&E` for a read 
 index (a field port read so gives its element), the carried value `&V` otherwise, `Option` of
 either where the input need not be connected; its first write of one value at its own index is
 returned, WRITES one `&mut Vec<..>` per other write, in write order.
-E.g. `aces_tone`: `toned(_: &Node, px, extent, c: &Rgb) -> Rgb` (a field read at its own
-index); `bloom`: `bloomed(node, px, size, colours: &field::Value<Rgb>)` (read at any index).
+E.g. `vignette`: `vignetted(node, px, size, c: &Rgb) -> Rgb` (a field read at its own index);
+`edge_outline`: `outlined(node, px, size, colours: &field::Value<Rgb>)` (read at any index).
 
 WGSL (`apis/wgsl/mod.rs`): over a grid `fn $self.NAME(px: vec2<u32>, extent: vec2<u32>, ...)`,
 over items `fn $self.NAME(i: u32, count: u32, area: vec2<u32>, ...)`, then one argument per
@@ -28,4 +28,4 @@ input read at its own index, in the order of its reads (its zero value when not 
 once a frame `fn $self.NAME()`. An input read at any index is not an argument:
 `$any.PORT(k)` is its element at index `k` (the zero value past the end or when not
 connected), `$count.PORT` the number of its elements (0 when not connected).
-E.g. `bloom`: `if i < $count.colour { c = $any.colour(i); }`.
+E.g. in `edge_outline`: `if i < $count.colour { c = $any.colour(i); }`.

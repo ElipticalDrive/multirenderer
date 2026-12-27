@@ -68,13 +68,6 @@ macro_rules! cells {
 }
 cells!(HashMap BTreeMap);
 
-/// Changes of material 1 at `cells` as a value of the port, for tests of regions.
-#[cfg(test)]
-pub(crate) fn of_cells(cells: &[[i32; 3]]) -> mr_core::Value {
-    let changes: Vec<_> = cells.iter().map(|&cell| Change { cell, material: 1 }).collect();
-    Box::new(list::collect(changes))
-}
-
 #[cfg(test)]
 pub(crate) mod shared_tests;
 

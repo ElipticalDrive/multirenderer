@@ -23,13 +23,11 @@
 #[path = "categories.rs"] mod categories;
 #[path = "chain.rs"] mod chain;
 #[path = "closes.rs"] mod closes;
-#[path = "columns.rs"] mod columns;
 #[path = "component.rs"] mod component;
 #[path = "contract.rs"] mod contract;
 #[path = "cursors.rs"] mod cursors;
 #[path = "day.rs"] mod day;
 #[path = "discover.rs"] mod discover;
-#[path = "discover_incremental.rs"] mod discover_incremental;
 #[path = "display.rs"] mod display;
 #[path = "edits.rs"] mod edits;
 #[path = "elements_once.rs"] mod elements_once;
@@ -41,7 +39,6 @@
 #[path = "features.rs"] mod features;
 #[path = "first_frame_rounds.rs"] mod first_frame_rounds;
 #[path = "flown.rs"] mod flown;
-#[path = "filled.rs"] mod filled;
 #[path = "folding.rs"] mod folding;
 #[path = "footprint.rs"] mod footprint;
 #[path = "form.rs"] mod form;

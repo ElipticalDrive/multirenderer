@@ -1,5 +1,5 @@
 //! The correctly rounded weighted mean of f32 values, written once for the techniques whose
-//! output is a mean (Kuwahara's smoothing, the binomial blur), and their correctly rounded sum
+//! output is a mean, and their correctly rounded sum
 //! for those whose output is a sum (the lit shaders): the exact sum `Σ w x` of the
 //! values `x` times whole weights `w`, then one quotient by `Σ w` (by 1 for the sum) rounded to
 //! the nearest f32, ties to even ([`Exact`] in Rust, [`exact_wgsl!`] in WGSL, the same words;
@@ -84,12 +84,6 @@ impl Exact {
     /// past the largest f32 infinite.
     pub fn sum(&self) -> f32 {
         self.quotient(1)
-    }
-
-    /// The sum over `d` (1 or more), rounded to the nearest f32, ties to even: a sum of values
-    /// of whole weights taken as a share of `d` (the weights' own sum not counted).
-    pub fn over(&self, d: u32) -> f32 {
-        self.quotient(d)
     }
 
     fn quotient(&self, d: u32) -> f32 {

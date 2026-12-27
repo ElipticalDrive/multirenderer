@@ -309,7 +309,7 @@ pub fn weights(corners: [[f32; 3]; 3], o: [f32; 3], d: [f32; 3]) -> [f32; 2] {
 }
 
 /// The loss of a triangle query meeting triangles in `f32` against the references' `f64`
-/// (`triangle_walk`, `triangle_rays`): the distance divided out in `f32` ([`meet::meet`] or
+/// (`triangle_walk`): the distance divided out in `f32` ([`meet::meet`] or
 /// another order of `f32` operations) and the orientation from the corners subtracted, crossed and normalised in `f32`
 /// ([`orientation32`]), each against one rounding of the `f64` answer. Which triangle is met
 /// is decided exactly ([`sides`]), so every difference is of rounding, but which of triangles in one
@@ -691,7 +691,8 @@ impl Value {
     }
     /// The mesh of `triangles`, made of this one's in order, any number of times over: each holds
     /// the parts of the one it was made of.
-    pub fn remade(&self, triangles: Vec<Triangle>) -> Value {
+    #[cfg(test)]
+    pub(crate) fn remade(&self, triangles: Vec<Triangle>) -> Value {
         let parts = self.parts.iter().copied().cycle().take(triangles.len()).collect();
         Value { triangles: Arc::new(triangles), held: self.held, parts: Arc::new(parts) }
     }
