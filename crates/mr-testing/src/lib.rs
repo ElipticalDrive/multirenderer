@@ -775,7 +775,7 @@ impl Branch {
         let ty = self.ty;
         l.components_mut().retain(|(n, m)| *n == self.offering || *n == self.plain || *n == self.name || !m().outputs.iter().any(|o| o.ty == ty));
         for (_, m) in l.components_mut().iter_mut().filter(|(n, _)| order.contains(n)) {
-            let made = mr_core::Component { meta: &[("is", "generator")], ..m() };
+            let made = mr_core::Component { meta: &[("is", "generator")], tested: None, ..m() };
             *m = mr_core::component_maker(move || made.clone());
         }
         l
