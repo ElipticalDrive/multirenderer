@@ -24,7 +24,7 @@ use crate::edges::{
 };
 use crate::featured::{FRACTIONAL_COORDINATES, MEDIA, MEDIA_BETWEEN_SURFACES, TEXTURES, TRANSPARENCY};
 use crate::image::Rgb;
-use mr_core::{Access, Domain, ElementPart, Extent, FnDecl, Io, Members, MetaField, Out, Port, Ray, Read, Said, TypePart, Write};
+use mr_core::{Access, Domain, ElementPart, Extent, FnDecl, Io, Members, MetaField, Port, Ray, Read, Said, TypePart, Write};
 
 mr_core::node_type! {
     Medium: "Sees a view's shaded colours through the world's media: the colour changed along the camera's ray up to what the query meets, by what another node says a medium does over each stretch of it.";
@@ -91,7 +91,7 @@ pub(crate) fn function(apis: Vec<&'static str>) -> FnDecl {
     let reads = [(0, Access::AtOwn)].into_iter().chain(called).chain([PICTURES, TRANSMISSION].map(|input| (input, Access::AtAny)));
     FnDecl {
         reads: reads.map(|(input, how)| Read::Input { input, how }).collect(),
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        writes: vec![Write::Output { port: 0, how: mr_core::Out::One }],
         apis,
         ..FnDecl::new("through", Domain::Grid(Extent { input: 1, shape: &camera_data::PIXELS }))
     }

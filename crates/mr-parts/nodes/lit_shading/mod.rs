@@ -38,7 +38,7 @@ use crate::edges::{
 };
 use crate::featured::{BOUNCES, COLOURED_SHADOWS, LIGHTING, MEDIA, MEDIA_BETWEEN_SURFACES, MESH_TEXTURES, OCCLUSION, TRANSPARENCY};
 use crate::image::Rgb;
-use mr_core::{Access, Domain, Extent, FnDecl, Io, Members, MetaField, Out, Port, Ray, Read, Write};
+use mr_core::{Access, Domain, FnDecl, InputRole, Io, Members, MetaField, OutputRole, Port, Ray};
 
 mr_core::node_type! {
     LitShading: "Shades a view's hits with materials, the sky's light and the world's lights, the share of each light seen from a point taken from another node: ambient (the material times the side's light) plus, per light, direct (the material times its strength times max(0, n . toward) times its share), and where asked for the ambient dimmed by how open the sky is there and the light arriving from other surfaces, and through surfaces the media between them, each taken from another node; the sky on a miss; without lighting the material's colour as it is, black on a miss.";
@@ -69,7 +69,7 @@ mr_core::node_type! {
     form: &[MetaField::IS_COMPARED],
 }
 
-/// The inputs of a component of this type, in this order: the hits (their orientation where lit,
+/// The inputs of a component of this type: the hits (their orientation where lit,
 /// textured or let through, what the read of pictures takes, `ray_query::seeing`, and with
 /// transparency where the ray leaves what it hit), the view, the materials' colours, and only with
 /// lighting the sky's light, the lights and the textures they shine through (with light textures
@@ -81,54 +81,43 @@ mr_core::node_type! {
 /// (`materials::seen_ports`) and the light let through.
 pub(crate) fn ports() -> Vec<Port> {
     let hits = [LIGHTING, pictures::TEXTURES, TRANSPARENCY].into_iter()
-        .fold(field::parted::<ray_query::Hits>("hits"), |hits, with| hits.reads_with(ray_query::ORIENTATION, with))
+        .fold(field::parted::<ray_query::Hits>(In::hits), |hits, with| hits.reads_with(ray_query::ORIENTATION, with))
         .reads_with(ray_query::EXIT, TRANSPARENCY);
-    let query = ray_query::port("query").reads_with(ray_query::ORIENTATION, TRANSPARENCY).reads_with(ray_query::EXIT, TRANSPARENCY)
+    let query = ray_query::port(In::query).reads_with(ray_query::ORIENTATION, TRANSPARENCY).reads_with(ray_query::EXIT, TRANSPARENCY)
         .reads_with(ray_query::MAPPED, MESH_TEXTURES);
     let mine = [
         ray_query::seeing(hits),
-        camera_data::port("view").reads(MEDIA.name),
-        the_world::port("materials").reads("materials.colours"),
-        sky::lit::port("sky").only_with(LIGHTING),
-        lights::reading("lights").only_with(LIGHTING),
+        camera_data::port(In::view).reads(MEDIA.name),
+        the_world::port(In::materials).reads("materials.colours"),
+        sky::lit::port(In::sky).only_with(LIGHTING),
+        lights::reading(In::lights).only_with(LIGHTING),
         lights::textures_port().only_with(LIGHTING),
-        camera::port("camera"),
-        light_share::port("share").reads_with(COLOUR, COLOURED_SHADOWS).only_with(LIGHTING),
-        sky_openness::port("openness").only_with(LIGHTING).only_with(OCCLUSION).optional(),
-        arriving_light::port("arriving").only_with(LIGHTING).only_with(BOUNCES).optional(),
-        medium_stretch::port("stretch").only_with(MEDIA_BETWEEN_SURFACES).optional(),
+        camera::port(In::camera),
+        light_share::port(In::share).reads_with(COLOUR, COLOURED_SHADOWS).only_with(LIGHTING),
+        sky_openness::port(In::openness).only_with(LIGHTING).only_with(OCCLUSION).optional(),
+        arriving_light::port(In::arriving).only_with(LIGHTING).only_with(BOUNCES).optional(),
+        medium_stretch::port(In::stretch).only_with(MEDIA_BETWEEN_SURFACES).optional(),
         query.only_with(TRANSPARENCY).optional(),
     ];
-    mine.into_iter().chain(materials::seen_ports()).chain([transmission::reading("transmission")]).collect()
+    mine.into_iter().chain(materials::seen_ports()).chain([transmission::reading(In::transmission)]).collect()
 }
 
 /// The output of a component of this type: what its shares support (a light's extent, say), its
 /// colour does too.
 pub(crate) fn colour() -> Port {
-    field::port::<Rgb>("colour").carries("share")
+    field::port::<Rgb>(Out::colour).carries(In::share)
 }
-
-/// The inputs of [`ports`]: the lights' textures, those called, and the first of the pictures'.
-const CAST: usize = 5;
-const CAMERA: usize = 6;
-const SHARE: usize = 7;
-const OPENNESS: usize = 8;
-const ARRIVING: usize = 9;
-const STRETCH: usize = 10;
-const QUERY: usize = 11;
-const PICTURES: usize = 12;
-const TRANSMISSION: usize = PICTURES + 2;
 
 /// The function `colour` over the view's pixels, reading [`ports`], in `apis`.
 pub(crate) fn function(apis: Vec<&'static str>) -> FnDecl {
-    let at_any = [2, 3, 4, CAST].map(|input| (input, Access::AtAny));
-    let called = [CAMERA, SHARE, OPENNESS, ARRIVING, STRETCH, QUERY].map(|input| (input, Access::Calls));
-    let own = [(0, Access::AtOwn)].into_iter().chain(at_any).chain(called).map(|(input, how)| Read::Input { input, how });
+    let at_any = [In::materials, In::sky, In::lights, In::light_textures].map(|role| role.read(Access::AtAny));
+    let called = [In::camera, In::share, In::openness, In::arriving, In::stretch, In::query].map(|role| role.read(Access::Calls));
+    let own = [In::hits.read(Access::AtOwn)].into_iter().chain(at_any).chain(called);
     FnDecl {
-        reads: own.chain(materials::seen_reads(PICTURES)).chain([Read::Input { input: TRANSMISSION, how: Access::AtAny }]).collect(),
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        reads: own.chain(materials::seen_reads()).chain([In::transmission.read(Access::AtAny)]).collect(),
+        writes: vec![Out::colour.write(mr_core::Out::One)],
         apis,
-        ..FnDecl::new("colour", Domain::Grid(Extent { input: 1, shape: &camera_data::PIXELS }))
+        ..FnDecl::new("colour", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
     }
 }
 
@@ -152,7 +141,7 @@ pub fn far(k: &mr_core::Knobs, f: impl Members) -> f32 {
 /// How far the media between surfaces are gathered by a node of this type made with `k` and the
 /// features `f` (`bodies::far`): only where they hold them and its view asks for media.
 pub fn media(k: &mr_core::Knobs, f: impl Members) -> Option<f32> {
-    (f.holds::<Between>() && k.input_holds(1, MEDIA.name)).then(|| bodies::far(k))
+    (f.holds::<Between>() && k.holds(In::view, MEDIA.name)).then(|| bodies::far(k))
 }
 
 /// The media behind the first surface a pixel's ray meets, for a shading going on through surfaces:
@@ -253,25 +242,25 @@ impl<'a> Inputs<'a> {
 /// what its field holds, the ray the camera's for the pixel), read from [`ports`], written to the
 /// output `colour`.
 pub fn run(io: &mut Io, f: impl Members, shade: impl Fn([u32; 2], &Hit<Held>, &Ray, &Inputs) -> Rgb) {
-    let hits: laid::Value = io.input::<laid::Value>(0).clone();
-    let (list, cam): (&materials::Value, &camera::Value) = (io.input(2), io.input(CAMERA));
-    let query = f.holds::<Transparent>().then(|| ray_query::input(io, QUERY));
-    let behind = query.as_ref().map(|q| (q, io.input::<transmission::Value>(TRANSMISSION)));
+    let hits: laid::Value = io.read::<laid::Value>(In::hits).clone();
+    let (list, cam): (&materials::Value, &camera::Value) = (io.read(In::materials), io.read(In::camera));
+    let query = f.holds::<Transparent>().then(|| ray_query::asked(io.read(In::query)));
+    let behind = query.as_ref().map(|q| (q, io.read::<transmission::Value>(In::transmission)));
     let asks = f.holds::<Lighted>().then(|| Asks {
-        sky: io.input(3),
-        lights: lights::Lit::of(io.input::<lights::Value>(4), io.input_if(CAST)),
-        share: light_share::open(io.input(SHARE)),
+        sky: io.read(In::sky),
+        lights: lights::Lit::of(io.read::<lights::Value>(In::lights), io.read_if(In::light_textures)),
+        share: light_share::open(io.read(In::share)),
         coloured: f.holds::<Coloured>(),
-        openness: io.input_if::<sky_openness::Value>(OPENNESS).map(sky_openness::open),
-        arriving: io.input_if::<arriving_light::Value>(ARRIVING).map(arriving_light::open),
+        openness: io.read_if::<sky_openness::Value>(In::openness).map(sky_openness::open),
+        arriving: io.read_if::<arriving_light::Value>(In::arriving).map(arriving_light::open),
     });
-    let stretch = io.input_if::<medium_stretch::Value>(STRETCH).filter(|_| f.holds::<Between>()).map(medium_stretch::open);
+    let stretch = io.read_if::<medium_stretch::Value>(In::stretch).filter(|_| f.holds::<Between>()).map(medium_stretch::open);
     let extent = io.extent;
-    let inputs = Inputs { list, asks, seen: Seen::read(io, &f, PICTURES), camera: cam, extent, behind, stretch };
+    let inputs = Inputs { list, asks, seen: Seen::read(io, &f), camera: cam, extent, behind, stretch };
     let w = extent[0] as usize;
     let at = |px: [u32; 2]| hits.get(px[1] as usize * w + px[0] as usize);
     let out = Field::from_fn(io, |px| shade(px, &at(px), &cam.ray(px, extent), &inputs));
-    io.put::<field::Value<Rgb>>(0, Arc::new(out));
+    io.write::<field::Value<Rgb>>(Out::colour, Arc::new(out));
 }
 
 /// Front to back along the camera's ray: the colour `shade(hit)` gives each surface met

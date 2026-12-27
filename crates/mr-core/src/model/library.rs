@@ -5,9 +5,9 @@ use super::*;
 pub type MakeComponent = std::sync::Arc<dyn Fn() -> Component + Send + Sync>;
 
 /// `f` held as a [`MakeComponent`], the knobs of its strategies the component's
-/// ([`crate::strategy`]).
+/// ([`crate::strategy`]), what its functions state by a role naming the port of it.
 pub fn component_maker(f: impl Fn() -> Component + Send + Sync + 'static) -> MakeComponent {
-    std::sync::Arc::new(move || crate::strategy::with_knobs(f()))
+    std::sync::Arc::new(move || crate::strategy::with_knobs(f()).placed())
 }
 
 /// `f` held as a [`MakeComponent`], its component of the node type whose placed node is `T`

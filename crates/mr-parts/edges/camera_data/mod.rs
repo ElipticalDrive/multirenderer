@@ -18,7 +18,7 @@
 //! ([`crate::featured::by_view`]) is made with those its view holds.
 pub(crate) mod poses;
 
-use mr_core::{ApiType, Category, Field, InputKnob, KnobDecl, Mode, Number, Parts, Port, Region, Stored, Takes, TypePart, Value};
+use mr_core::{ApiType, Category, Field, InputKnob, KnobDecl, Mode, Number, Parts, Port, Region, Role, Stored, Takes, TypePart, Value};
 
 use crate::featured::{VIEWED, part};
 
@@ -170,8 +170,8 @@ pub const PIXELS: mr_core::Shape = mr_core::Shape::new("pixels", |words| {
 /// Where it holds the frame's number ([`FRAME`], asked by `.reads(FRAME)` on a reader's input),
 /// twelve words, the number last
 /// (field `frame`), in WGSL a `ViewNumbered`.
-pub fn port(name: &'static str) -> Port {
-    Port { name, ..variant(0) }.generators(&["picked_pose", "random_pose"])
+pub fn port(role: impl Role) -> Port {
+    Port { name: role.name(), ..variant(0) }.generators(&["picked_pose", "random_pose"])
 }
 
 /// The port of the type holding the parts `held` names (bit 0: [`FRAME`]; the features, bits 1

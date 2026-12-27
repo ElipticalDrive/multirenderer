@@ -62,6 +62,10 @@ pub struct Component {
     /// and what makes the object they are called on, beside the node's, by their index from that
     /// one. It keeps what it holds as the node's object does, and is made anew with it.
     pub beside: Option<(usize, MakeNode)>,
+    /// Of one a function of which names a role ([`Role`]) it gave no port: which and what, for the
+    /// refusal of it ([`crate::meta::refused`]). Set where it is made ([`component_maker`]), the fact
+    /// taken out.
+    pub misnamed: Option<String>,
 }
 
 /// What a component is with the strategy picked for its input: what is given, with what runs that
@@ -407,6 +411,7 @@ impl Component {
             defined: None,
             asks: None,
             beside: None,
+            misnamed: None,
         }
     }
     /// The code the component gives for API `api`, if any.

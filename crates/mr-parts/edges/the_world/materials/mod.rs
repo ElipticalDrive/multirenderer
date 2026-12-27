@@ -13,7 +13,7 @@ pub(crate) use seen::{
 pub(crate) mod sheet;
 pub mod transmission;
 
-use mr_core::{ApiType, Category, Difference, Element, Field, Number, Parts, Port, TypePart, Vec3};
+use mr_core::{ApiType, Category, Difference, Element, Field, Number, Parts, Port, Role, TypePart, Vec3};
 
 use crate::list;
 
@@ -109,8 +109,8 @@ pub fn colour(list: &[Material], material: u16) -> Vec3 {
 }
 
 /// A port carrying materials; stored, one `Material` per item.
-pub fn port(name: &'static str) -> Port {
-    list::port::<Material>(name).category(Category::new(
+pub fn port(role: impl Role) -> Port {
+    list::port::<Material>(role).category(Category::new(
         "materials",
         "The colour of each of a world's materials.",
     ))

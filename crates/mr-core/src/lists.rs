@@ -121,7 +121,8 @@ pub(crate) fn listed<'a>(structure: Cow<'a, BuiltStructure>, lib: &'a Library) -
     (structure, made_with, refused)
 }
 
-/// Why component `c` declares a list wrongly, if so: a function runs over one value, so none
+/// Why the functions of component `c` name an input wrongly, if so: by a role it gave no port
+/// ([`crate::Role`]), or a list where one value is meant: a function runs over one value, so none
 /// runs over a list or over a grid it states, nor writes one it states the size of; and a list has
 /// no one value to start as another's, nor to be started as.
 pub(crate) fn misfit(c: &Component) -> Option<String> {
@@ -136,7 +137,7 @@ pub(crate) fn misfit(c: &Component) -> Option<String> {
         let of = f.extents().find_map(|size| list(size.input()?))?;
         Some(format!("`{}` states the size of a grid from its input `{of}`, a list, which has several values and no one size", f.name))
     });
-    runs.or_else(sized).or_else(|| {
+    c.misnamed.clone().or(runs).or_else(sized).or_else(|| {
         let named = |p: &Port| p.starts_as.and_then(|s| list(c.inputs.iter().position(|q| q.name == s)?));
         c.inputs.iter().find_map(|p| match (p.list && p.starts_as.is_some(), named(p)) {
             (true, _) => Some(format!("its input `{}` is a list and states what it starts as: a member is empty where no value came before", p.name)),

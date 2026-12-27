@@ -1,7 +1,7 @@
 //! A set of faces: unit squares on the cell grid, each one side of a cell, facing out of it,
 //! with that cell's material. A producer gives at least every face through which the solid
 //! world can be seen (faces hidden behind others may be included); a face appears at most once.
-use mr_core::{ApiType, Category, Difference, Element, Field, Number, Port, math::rounding_steps};
+use mr_core::{ApiType, Category, Difference, Element, Field, Number, Port, Role, math::rounding_steps};
 
 use crate::list;
 
@@ -74,8 +74,8 @@ impl Element for Face {
 }
 
 /// A port carrying faces: a [`list`] of them.
-pub fn port(name: &'static str) -> Port {
-    list::port::<Face>(name).code("scalar", list::CODE)
+pub fn port(role: impl Role) -> Port {
+    list::port::<Face>(role).code("scalar", list::CODE)
 }
 
 /// What a probe of faces finds along one ray: the nearest face turned towards it (t as bits,

@@ -10,6 +10,7 @@ use crate::edges::{
     field,
 };
 use crate::image::Rgb;
+use crate::nodes::tone::{In, Out};
 use mr_core::Component;
 
 /// One channel through the curve whose white is `w2` squared.
@@ -45,16 +46,16 @@ impl Node {
     }
 }
 
-crate::called::called!(Node, field::map::run, Node::toned);
+crate::called::called!(Node, field::map::run, (In::colour, Out::colour), Node::toned);
 
 pub type Is<'s> = crate::nodes::tone::Tone<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
-        outputs: vec![field::port::<Rgb>("colour").carries("colour")],
+        inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
         knobs: vec![white::white(2.0)],
-        functions: vec![field::map::function("toned", &camera_data::PIXELS)],
+        functions: vec![field::map::function("toned", In::colour, In::view, Out::colour, &camera_data::PIXELS)],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{Node::toned}"))],
         meta: &[("is", "technique"), ("effect", "curve")],
         ..Component::new(

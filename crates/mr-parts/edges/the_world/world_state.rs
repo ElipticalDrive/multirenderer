@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use mr_core::{ApiType, Category, Difference, Element, Field, Number, PartBits, Port, Stored, math};
+use mr_core::{ApiType, Category, Difference, Element, Field, Number, PartBits, Port, Role, Stored, math};
 
 /// What an edge carrying a state holds: its words, the head's and then each entry's; none where
 /// nothing is stated.
@@ -193,11 +193,11 @@ pub fn collect(words: Vec<u32>) -> Value {
 
 /// A port carrying the states of one maker: of those made since a reader's last run it takes the
 /// newest alone.
-pub fn port(name: &'static str) -> Port {
+pub fn port(role: impl Role) -> Port {
     const FIELDS: &[Field] = &[Field { name: "word", word: 0, number: Number::U32 }];
     let up = |v: &mr_core::Value| v.downcast_ref::<Value>().expect("a state").0.to_vec();
     let down = |words: &[u32], _: Option<mr_core::Value>, _: PartBits| Box::new(Value(words.into())) as mr_core::Value;
-    Port::of::<Value>(name).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other())
+    Port::of::<Value>(role).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other())
         .category(Category::new("world state", "What one side of a world's edge wants, holds or cannot give, box by box."))
         .code("scalar", concat!(module_path!(), "::{collect}"))
         .stored(Stored { fields: FIELDS, shared: Some("u32"), ..Stored::new(1, up, down) })

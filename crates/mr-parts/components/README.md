@@ -15,8 +15,8 @@ How one is added: [Adding a component](../../../docs/architecture/procedures/add
 Scalar (`apis/scalar/mod.rs`): `fn NAME(node, INDEX, ARGS, WRITES) -> E`: its choices first
 where its code chooses by what its inputs offer; `&Node` (`&mut` if it writes state); INDEX
 over a grid `px: [u32; 2], extent: [u32; 2]`, over items `i: u32, count: u32, area: [u32; 2]`,
-once a frame none; ARGS one per input it reads, in input order: `&E` for a read at its own
-index (a field port read so gives its element), the carried value `&V` otherwise, `Option` of
+once a frame none; ARGS one per input it reads, in the order of its reads: `&E` for a read at its
+own index (a field port read so gives its element), the carried value `&V` otherwise, `Option` of
 either where the input need not be connected; its first write of one value at its own index is
 returned, WRITES one `&mut Vec<..>` per other write, in write order.
 E.g. `vignette`: `vignetted(node, px, size, c: &Rgb) -> Rgb` (a field read at its own index);

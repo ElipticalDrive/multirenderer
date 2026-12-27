@@ -204,7 +204,7 @@ const COMPONENT: Kind = Kind {
         says("its WGSL passes the lint", Author, Test("component::every_components_wgsl_passes_the_lint")),
         says("every top-level name of its WGSL is its own", Author, Test("component::every_top_level_name_of_a_components_wgsl_is_its_own")),
         says("a line of its code that chooses names what it declares", Author, Test("component::every_directive_of_a_components_code_names_what_it_declares")),
-        says("its element function for the CPU takes its arguments in the order of its inputs", Author, Test("scalar_calls::every_scalar_function_takes_its_arguments_in_input_order")),
+        says("its element function for the CPU takes its arguments in the order of its reads", Author, Test("scalar_calls::every_scalar_function_takes_its_arguments_in_the_order_of_its_reads")),
         rule("C13", Author, Test("scalar_calls::a_dynamic_form_calls_the_element_functions_its_component_names")),
         says("it reaches for no file, environment, clock, network or device", Author, Test("binding::no_part_reaches_for_files_the_environment_the_clock_or_the_network")),
         rule("O1", Author, Review),
@@ -534,7 +534,7 @@ const NODE_TYPE: Kind = Kind {
     name: "node type",
     ty: "mr_core::NodeType",
     dir: "nodes",
-    made_of: &["MetaValue", "MetaField", "EdgeOf", "InputOf", "OutputOf", "CheckedBy", "Case"],
+    made_of: &["MetaValue", "MetaField", "EdgeOf", "InputOf", "OutputOf", "Role", "InputRole", "OutputRole", "CheckedBy", "Case"],
     all: |seen| seen.library.made().types.iter().map(|(n, t)| Thing::new(n, t.clone())).collect(),
     promises: &[
         says("it has an identity its components state it by", Author, Refusal {

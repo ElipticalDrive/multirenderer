@@ -13,7 +13,7 @@ pub(crate) use crate::edges::ray_query::generators::mesh_query::mapped::{Mesh, a
 
 use crate::edges::{camera_data, instances, ray_query, triangles};
 use crate::featured::MESH_TEXTURES;
-use mr_core::{Access, Domain, FnDecl, Io, Knobs, MetaField, Out, Port, Read, Write};
+use mr_core::{Access, Domain, FnDecl, Io, Knobs, MetaField, Port, Read, Write};
 
 mr_core::node_type! {
     MappedQuery: "A mesh's ray query whose hits hold their place in the texture map: of a hit on triangle (id - 1) mod n of the mesh of n, the texture its corners name and their coordinates weighted by the hit's weights; any other hit as it is.";
@@ -48,7 +48,7 @@ pub(crate) fn query() -> Port {
 pub(crate) fn function(apis: Vec<&'static str>) -> FnDecl {
     FnDecl {
         reads: [Access::Calls, Access::AtAny, Access::AtAny].into_iter().enumerate().map(|(input, how)| Read::Input { input, how }).collect(),
-        writes: vec![Write::Output { port: 0, how: Out::Callable }],
+        writes: vec![Write::Output { port: 0, how: mr_core::Out::Callable }],
         apis,
         ..FnDecl::new("cast", Domain::Open)
     }

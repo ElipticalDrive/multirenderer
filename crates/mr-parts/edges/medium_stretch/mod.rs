@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use crate::featured::{LIGHT_SCATTERED, LIGHT_SEEN, MEDIA_BETWEEN_SURFACES};
 use crate::indirect::Indirect;
-use mr_core::{ApiType, Category, Difference, Element, ElementPart, Field, Io, Number, Port, Ray, TypePart, Vec3, math::rounding_steps};
+use mr_core::{ApiType, Category, Difference, Element, ElementPart, Field, Io, Number, Port, Ray, Role, TypePart, Vec3, math::rounding_steps};
 
 /// [`MEDIA_BETWEEN_SURFACES`] as a member of the set of features a node is made with
 /// (`crate::featured`).
@@ -92,8 +92,8 @@ const WGSL: &str = "struct MediumSeen { kept: vec3<f32>, added: vec3<f32> }
 /// A port carrying what a world's media do over a stretch. It states no empty value: what nobody
 /// finds is not nothing, so it is never carried late. How much of the lights a medium sees and
 /// the light it scatters are in it, so what concerns those is asked of its provider.
-pub fn port(name: &'static str) -> Port {
-    Port::of::<Value>(name).modes(mr_core::asking::Modes::SYNCHRONOUS)
+pub fn port(role: impl Role) -> Port {
+    Port::of::<Value>(role).modes(mr_core::asking::Modes::SYNCHRONOUS)
         .code("scalar", concat!(module_path!(), "::{open}"))
         .code("wgsl", WGSL)
         .category(Category::new("medium stretches", "Asked for a stretch of a ray, what a medium of the world keeps of the light and adds to it there.").carrying(&[LIGHT_SEEN, LIGHT_SCATTERED]))

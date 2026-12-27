@@ -19,7 +19,7 @@ use crate::edges::{
     the_world::world_state::{self, Entry, Mark, State},
     voxel_volume::{self, VoxelVolume},
 };
-use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, MetaField, Out, Read, Spacing, Write};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, MetaField, Read, Spacing, Write};
 
 pub mod known;
 
@@ -170,7 +170,7 @@ pub fn component<L: Looks>(
         knobs: std::iter::once(SIDE).chain(knobs).collect(),
         functions: vec![FnDecl {
             reads: reads.map(|(input, how)| Read::Input { input, how }).chain([Read::State]).collect(),
-            writes: vec![Write::State, Write::Output { port: 0, how: Out::Emit }],
+            writes: vec![Write::State, Write::Output { port: 0, how: mr_core::Out::Emit }],
             apis: code.iter().map(|(api, _)| *api).collect(),
             ..FnDecl::new("look", Domain::Once)
         }],

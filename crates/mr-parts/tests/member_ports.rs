@@ -953,18 +953,6 @@ fn known_answers_give_two_members_in_different_members_by_their_names() {
     assert_eq!(why, "input `t` holds no member `x.b`");
 }
 
-/// Which ports have a place, and what is read there: a member of a port that stands as no one
-/// member has its own, whatever is beside it.
-#[test]
-fn a_member_has_a_place_where_no_port_above_it_stands_for_it() {
-    use mr_core::members::places;
-    let (x, y) = ((0, "x", 1), (0, "y", 2));
-    assert_eq!(places(5, &[x, y, (1, "a", 3), (2, "b", 4)]), [(0, 0), (1, 3), (2, 4)], "x.a and y.b");
-    assert_eq!(places(4, &[x, y, (1, "a", 3)]), [(0, 0), (1, 3), (2, 2)], "x.a and y");
-    assert_eq!(places(4, &[x, (1, "a", 2), (1, "b", 3)]), [(0, 1), (2, 2), (3, 3)], "x.a and x.b");
-    assert_eq!(places(3, &[x, (1, "a", 2)]), [(0, 2)], "x.a");
-}
-
 /// A value of a type of three parts, of one Rust type whatever it holds: per element a word and
 /// one for each part held.
 #[derive(Clone)]

@@ -24,7 +24,7 @@ use crate::edges::{
 #[cfg(test)]
 use crate::edges::ray_query::{RayQuery, Reach, Set};
 use crate::featured::{COLOURED_SHADOWS, LIGHTING};
-use mr_core::{Access, Domain, FnDecl, MetaField, Out, Port, Ray, Read, Write};
+use mr_core::{Access, Domain, FnDecl, MetaField, Port, Ray, Read, Write};
 
 /// The subtype: how the light is taken away and scattered in.
 const SCATTERING: MetaField = MetaField {
@@ -83,7 +83,7 @@ pub(crate) fn function(apis: Vec<&'static str>, reads: &[(usize, Access)]) -> Fn
     let reads = [(MEDIA, Access::AtAny)].iter().chain(reads);
     FnDecl {
         reads: reads.map(|&(input, how)| Read::Input { input, how }).collect(),
-        writes: vec![Write::Output { port: 0, how: Out::Callable }],
+        writes: vec![Write::Output { port: 0, how: mr_core::Out::Callable }],
         apis,
         ..FnDecl::new("stretch", Domain::Open)
     }

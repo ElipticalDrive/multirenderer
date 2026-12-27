@@ -25,7 +25,7 @@ use crate::edges::{
     },
 };
 use crate::featured::{COLOURED_SHADOWS, TRANSPARENCY};
-use mr_core::{Access, Domain, FnDecl, Io, Members, MetaField, Out, Port, Read, Write};
+use mr_core::{Access, Domain, FnDecl, Io, Members, MetaField, Port, Read, Write};
 
 mr_core::node_type! {
     LightShares: "The share of each of the world's lights seen from any point: of the rays from it towards the light, across its extent, what nothing in between stops.";
@@ -74,7 +74,7 @@ const TRANSMISSION: usize = 6;
 pub(crate) fn function(apis: Vec<&'static str>) -> FnDecl {
     FnDecl {
         reads: vec![Read::Input { input: LIGHTS, how: Access::AtAny }, Read::Input { input: QUERY, how: Access::Calls }],
-        writes: vec![Write::Output { port: 0, how: Out::Callable }],
+        writes: vec![Write::Output { port: 0, how: mr_core::Out::Callable }],
         apis,
         ..FnDecl::new("share", Domain::Open)
     }

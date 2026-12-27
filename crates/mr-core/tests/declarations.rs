@@ -67,6 +67,7 @@ fn a_declaration_of_only_the_required_fields_equals_the_one_written_in_full() {
             name: "give",
             domain: Domain::Once,
             reads: vec![],
+            stated: None,
             writes: vec![Write::Output { port: 0, how: Out::One }],
             pure: false,
             apis: vec![],
@@ -85,11 +86,12 @@ fn a_declaration_of_only_the_required_fields_equals_the_one_written_in_full() {
         defined: None,
         asks: None,
         beside: None,
+        misnamed: None,
     };
     assert!(same(&short, &full));
     let read = Read::Input { input: 0, how: Access::AtOwn };
     let f = FnDecl { reads: vec![read], ..FnDecl::new("f", Domain::Once) };
-    let g = FnDecl { name: "f", domain: Domain::Once, reads: vec![read], writes: vec![], pure: true, apis: vec![], chooses: None, band: 1 };
+    let g = FnDecl { name: "f", domain: Domain::Once, reads: vec![read], stated: None, writes: vec![], pure: true, apis: vec![], chooses: None, band: 1 };
     assert_eq!(format!("{f:?}"), format!("{g:?}"));
     let t = NodeType { doc: "A type.", form: &[MetaField::IS_COMPARED], ..Default::default() };
     let u = NodeType { doc: "A type.", is: None, inputs: vec![], same: vec![], of: vec![], before: vec![], hides: vec![], outputs: vec![], checked_by: vec![], cases: vec![], form: &[MetaField::IS_COMPARED] };

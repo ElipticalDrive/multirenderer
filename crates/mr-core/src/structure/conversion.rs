@@ -102,7 +102,7 @@ fn component<C: Conversion>(c: &C, lib: &Library) -> Component {
     let output = |o: &crate::OutputOf| {
         let (p, part) = port(o.name, o.edge);
         let p = part.into_iter().fold(p, Port::gives);
-        carried.iter().filter(|c| c.0 == o.name).flat_map(|c| &c.1).fold(p, |p, input| p.carries(input))
+        carried.iter().filter(|c| c.0 == o.name).flat_map(|c| &c.1).fold(p, |p, input| p.carries(*input))
     };
     let inputs: Vec<Port> = ty.inputs.iter().map(input).collect();
     let how = |p: &Port| if p.stored_form().is_some() { Access::AtAny } else { Access::Calls };

@@ -8,53 +8,50 @@ use std::sync::Arc;
 
 use super::{Field, Value};
 use mr_core::known::{Expect, Frame, Known, given};
-use mr_core::{Access, Domain, Extent, FnDecl, Io, Out, Read, Write};
+use mr_core::{Access, Domain, FnDecl, InputRole, Io, Out, OutputRole};
 
-/// The function `name` of a map: its field at input 0, per index of the grid input 1 states by
-/// `shape`, its own value in, one value out; pure, in scalar code and WGSL.
-pub fn function(name: &'static str, shape: &'static mr_core::Shape) -> FnDecl {
+/// The function `name` of a map: per index of the grid the input `over` states by `shape`, the value
+/// there of its field, the input `from`, in, one value out, to the output `to`; pure, in scalar code
+/// and WGSL.
+pub fn function(name: &'static str, from: impl InputRole, over: impl InputRole, to: impl OutputRole, shape: &'static mr_core::Shape) -> FnDecl {
     FnDecl {
-        reads: vec![Read::Input { input: 0, how: Access::AtOwn }],
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        reads: vec![from.read(Access::AtOwn)],
+        writes: vec![to.write(Out::One)],
         apis: vec!["scalar", "wgsl"],
-        ..FnDecl::new(name, Domain::Grid(Extent { input: 1, shape }))
+        ..FnDecl::new(name, Domain::Grid(over.extent(shape)))
     }
 }
 
-/// A map's run: output 0 the field of `f`, its element function, of each pixel of the grid and its
-/// value of the field at input 0, over the cells the node is given.
+/// A map's run: the output `to` the field of `f`, its element function, of each pixel of the grid and
+/// its value of the field `from`, over the cells the node is given.
 pub fn run<N, A: Any, B: Any + Send + Sync>(
-    node: &N, io: &mut Io, f: impl Fn(&N, [u32; 2], [u32; 2], &A) -> B,
+    node: &N, io: &mut Io, (from, to): (impl InputRole, impl OutputRole), f: impl Fn(&N, [u32; 2], [u32; 2], &A) -> B,
 ) {
-    run_into(node, io, 0, f);
-}
-
-/// [`run`], its field given at output `output`.
-fn run_into<N, A: Any, B: Any + Send + Sync>(
-    node: &N, io: &mut Io, output: usize, f: impl Fn(&N, [u32; 2], [u32; 2], &A) -> B,
-) {
-    let (size, input): (_, &Value<A>) = (io.extent, io.input(0));
+    let (size, input): (_, &Value<A>) = (io.extent, io.read(from));
     let out = Field::from_fn(io, |px| f(node, px, size, &input.values[(px[1] * size[0] + px[0]) as usize]));
-    io.put::<Value<B>>(output, Arc::new(out));
+    io.write::<Value<B>>(to, Arc::new(out));
 }
 
-/// The functions of a reference giving a truth: `contract`, writing its node's output 0, and
-/// one alike writing output 1, the truth of output 0 ([`mr_core::Port::truth_of`]). They share
+/// The output a node of two maps gives its truth on, beside its type's own.
+const TRUTH: &str = "truth";
+
+/// The functions of a reference giving a truth: `contract`, writing its node's output, and one
+/// alike writing the output `truth`, the truth of that ([`mr_core::Port::truth_of`]). They share
 /// no work, so each is a function of its own: the truth is worked out only where it is read.
 pub(crate) fn with_truth(contract: FnDecl) -> Vec<FnDecl> {
-    let truth = FnDecl { name: "truth", writes: vec![Write::Output { port: 1, how: Out::One }], ..contract.clone() };
+    let truth = FnDecl { name: "truth", writes: vec![TRUTH.write(Out::One)], ..contract.clone() };
     vec![contract, truth]
 }
 
 /// The run of function `function` of two maps [`with_truth`] made: the field of `contract` or
 /// that of `truth`, each an element function as [`run`] takes it.
 pub(crate) fn run_with_truth<N, A: Any, B: Any + Send + Sync>(
-    node: &N, function: usize, io: &mut Io, contract: impl Fn(&N, [u32; 2], [u32; 2], &A) -> B,
+    node: &N, function: usize, io: &mut Io, (from, to): (impl InputRole, impl OutputRole), contract: impl Fn(&N, [u32; 2], [u32; 2], &A) -> B,
     truth: impl Fn(&N, [u32; 2], [u32; 2], &A) -> B,
 ) {
     match function {
-        0 => run_into(node, io, 0, contract),
-        _ => run_into(node, io, 1, truth),
+        0 => run(node, io, (from, to), contract),
+        _ => run(node, io, (from, TRUTH), truth),
     }
 }
 
@@ -133,7 +130,7 @@ mod tests {
         Rgb([w as f32, h as f32, (y * w + x) as f32 - c[0]])
     }
 
-    crate::called::called!(Node, run, sized);
+    crate::called::called!(Node, run, ("colour", "colour"), sized);
 
     /// The grid the first element of the input states, in its first two numbers.
     const STATED: Shape = Shape::new("stated", |words| [f32::from_bits(words[0]) as u32, f32::from_bits(words[1]) as u32]);
@@ -145,7 +142,7 @@ mod tests {
         let c = Component {
             inputs: vec![port::<Rgb>("colour"), port::<Rgb>("size")],
             outputs: vec![port::<Rgb>("colour")],
-            functions: vec![function("sized", &STATED)],
+            functions: vec![function("sized", "colour", "size", "colour", &STATED)],
             ..Component::new("Gives the size of its grid.", mr_core::node_maker(|_| Box::new(Node)))
         };
         let field = |values| Box::new(Arc::new(Field { values }) as Value<Rgb>) as mr_core::Value;

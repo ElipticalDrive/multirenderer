@@ -1,5 +1,5 @@
 //! Every scalar function of every component of the library takes its arguments in the order of
-//! its inputs, as the scalar API passes them (the order stands only in the Rust text of the
+//! its reads, as the scalar API passes them (the order stands only in the Rust text of the
 //! function, so no declaration says it): each component's node `c` of the structure its check makes
 //! (`mr_core::check::check_program`, unfused) has the source of its scalar functions' builds
 //! written by the scalar API itself (`Backend::sources_of`, the code a fused build is made from), and
@@ -24,7 +24,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 
 #[test]
-fn every_scalar_function_takes_its_arguments_in_input_order() {
+fn every_scalar_function_takes_its_arguments_in_the_order_of_its_reads() {
     let lib = mr_parts::library();
     let backend = mr_testing::fusing_backend(&lib).expect("a native API that fuses");
     let (mut units, mut listed, mut failed) = (vec![], vec![], vec![]);

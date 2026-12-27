@@ -14,7 +14,7 @@
 //! written here once for every reader ([`Medium::depth`], in WGSL [`depth_wgsl!`], in f64
 //! [`Medium::depth_exact`]), so a new shape is one more field and one more factor here, never a
 //! component of its own.
-use mr_core::{ApiType, Category, Difference, Element, Field, Number, Port, Vec3};
+use mr_core::{ApiType, Category, Difference, Element, Field, Number, Port, Role, Vec3};
 
 use crate::double::{self, Double};
 use crate::list;
@@ -259,8 +259,8 @@ pub type Value = list::Value<Medium>;
 pub const CATEGORY: Category = Category::new("media list", "A world's media by where they lie, the first around the cells, medium m inside those of material m: matter taking light away, scattering it and giving its own.");
 
 /// A port carrying media; stored, one `Medium` per item.
-pub fn port(name: &'static str) -> Port {
-    list::port::<Medium>(name).category(CATEGORY)
+pub fn port(role: impl Role) -> Port {
+    list::port::<Medium>(role).category(CATEGORY)
 }
 
 /// A list of media holding one uses media.
@@ -269,8 +269,8 @@ pub(crate) fn uses() -> crate::Uses {
 }
 
 /// A port reading the world's media (`lighting.media`), declaring the WGSL [`depth_wgsl!`] reads.
-pub fn reading(name: &'static str) -> Port {
-    crate::edges::the_world::port(name).reads("lighting.media").code("wgsl", super::sky::seen_through::WGSL)
+pub fn reading(role: impl Role) -> Port {
+    crate::edges::the_world::port(role).reads("lighting.media").code("wgsl", super::sky::seen_through::WGSL)
 }
 
 /// The media a world stating `W` of its own describes ([`crate::edges::the_world::Own::MEDIA`]),

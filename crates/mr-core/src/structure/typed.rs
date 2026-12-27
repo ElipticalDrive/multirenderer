@@ -206,6 +206,42 @@ impl<'s> Node<'s> {
 /// `checked_by` the node types checking a source's
 /// contract ([`CheckedBy`](crate::CheckedBy)), each as `(what it takes) -> (what it gives)`,
 /// `cases` its corner cases ([`Case`](crate::Case)).
+///
+/// The names are the type's roles ([`Role`](crate::Role)), each a value of the enum `In`, of inputs, or
+/// `Out`, of outputs, made beside `node_type()`: a component names its ports by them, in what it
+/// declares and in its nodes' code. So a node type is declared one to a module, and one misspelled
+/// does not compile:
+///
+/// ```
+/// mod walk {
+///     mr_core::node_type! {
+///         Walk: "Walks.";
+///         takes { rays: u32 }
+///         may_take { eye: u32 }
+///         gives { hits: u64 }
+///         form: &[mr_core::MetaField::IS_COMPARED],
+///     }
+/// }
+/// # fn main() {
+/// use mr_core::{Port, Role};
+/// assert_eq!([Port::of::<u32>(walk::In::eye).name, walk::Out::hits.name()], ["eye", "hits"]);
+/// # }
+/// ```
+///
+/// ```compile_fail,E0599
+/// mod walk {
+///     mr_core::node_type! {
+///         Walk: "Walks.";
+///         takes { rays: u32 }
+///         may_take { eye: u32 }
+///         gives { hits: u64 }
+///         form: &[mr_core::MetaField::IS_COMPARED],
+///     }
+/// }
+/// # fn main() {
+/// mr_core::Port::of::<u32>(walk::In::eyes);
+/// # }
+/// ```
 #[macro_export]
 macro_rules! node_type {
     (
@@ -252,6 +288,9 @@ macro_rules! node_type {
                 form: $form,
             }
         }
+
+        $crate::node_type!(@roles In InputRole "an input" $($input)* $($($spared)*)? $($($asked)*)? $($($more)*)?);
+        $crate::node_type!(@roles Out OutputRole "an output" $($output)* $($($extra)*)?);
 
         #[doc = concat!("A placed node: ", $doc)]
         #[derive(Clone, Copy)]
@@ -333,6 +372,27 @@ macro_rules! node_type {
                 self
             }
         }
+    };
+    (@roles $of:ident $side:ident $what:literal $($role:ident)*) => {
+        #[doc = concat!("What a component of the type names ", $what, " by.")]
+        #[allow(non_camel_case_types, dead_code)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum $of {
+            $(
+                #[doc = concat!("The role `", stringify!($role), "`.")]
+                $role,
+            )*
+        }
+
+        impl $crate::Role for $of {
+            fn name(self) -> &'static str {
+                match self {
+                    $($of::$role => stringify!($role),)*
+                }
+            }
+        }
+
+        impl $crate::$side for $of {}
     };
     (@inputs $($input:ident: $takes:ty,)*) => {
         $(

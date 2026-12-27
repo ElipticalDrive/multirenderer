@@ -8,6 +8,7 @@ mod known;
 use crate::edges::field::knobs::corners;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
+use crate::nodes::tone::{In, Out};
 use crate::real::Real;
 use mr_core::{Component, FnDecl};
 
@@ -28,7 +29,7 @@ impl Node {
 }
 
 crate::called::called!(
-    Node, field::map::run_with_truth,
+    Node, field::map::run_with_truth, (In::colour, Out::colour),
     |node, [x, y], [w, h], c: &Rgb| node.pixel::<f32>(*c, [x, y, w, h]),
     |node, [x, y], [w, h], c: &Rgb| node.pixel::<f64>(*c, [x, y, w, h])
 );
@@ -40,7 +41,7 @@ pub fn component() -> Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour"), field::port::<Rgb>("truth").carries("colour").truth_of("colour")],
         knobs: vec![corners::strength(0.5)],
-        functions: field::map::with_truth(FnDecl { apis: vec!["scalar"], ..field::map::function("vignetted", &camera_data::PIXELS) }),
+        functions: field::map::with_truth(FnDecl { apis: vec!["scalar"], ..field::map::function("vignetted", In::colour, In::view, Out::colour, &camera_data::PIXELS) }),
         meta: &[("is", "reference"), ("effect", "vignetting")],
         known: mr_core::known_maker(known::answers),
         ..Component::new(

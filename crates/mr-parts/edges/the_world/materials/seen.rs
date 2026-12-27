@@ -22,27 +22,31 @@
 use super::{levels::{self, Levels, Mipped}, pictures::{self, Fractional, Shown, Textured}};
 use crate::cone::Cone;
 use crate::spot::Spot;
-use mr_core::{Access, Has, Io, Members, Port, Read, Vec3};
+use mr_core::{Access, Has, InputRole, Io, Members, Port, Read, Vec3};
 
-/// The ports a shader reading pictures takes after its own, in this order: `pictures` (only
-/// with textures), `levels` (only with mip levels).
+/// What every shader names the pictures it reads, and their levels.
+const PICTURES: &str = "pictures";
+const LEVELS: &str = "levels";
+
+/// The ports a shader reading pictures takes beside its own: `pictures` (only with textures),
+/// `levels` (only with mip levels).
 pub(crate) fn seen_ports() -> Vec<Port> {
-    vec![pictures_port(), levels::port("levels")]
+    vec![pictures_port(), levels::port(LEVELS)]
 }
 
 /// The port of the pictures alone (only with textures), of a reader taking no levels; with the
 /// feature `fractional_coordinates` they are read at the coordinates stated.
 pub(crate) fn pictures_port() -> Port {
-    super::super::port("pictures")
+    super::super::port(PICTURES)
         .reads("materials.pictures")
         .reads_with("materials.pictures", pictures::FRACTIONAL_COORDINATES)
         .only_with(crate::featured::TEXTURES)
         .optional()
 }
 
-/// The reads of [`seen_ports`] for a function, the first at input `first`.
-pub(crate) fn seen_reads(first: usize) -> Vec<Read> {
-    (first..first + seen_ports().len()).map(|input| Read::Input { input, how: Access::AtAny }).collect()
+/// The reads of [`seen_ports`] for a function, in that order.
+pub(crate) fn seen_reads() -> Vec<Read> {
+    [PICTURES, LEVELS].map(|role| role.read(Access::AtAny)).to_vec()
 }
 
 /// The features of the read of pictures, every one held, before those of `R`: for a node stating its
@@ -65,11 +69,11 @@ impl<'a> Seen<'a> {
         Seen { pictures: pictures.map(|p| Shown::of(p, fractional)), levels: levels.map(|(l, most)| (&**l, most)) }
     }
 
-    /// Of the inputs of [`seen_ports`] of `io`, the first at `first`, each read where the node is
-    /// made with its feature (`f`).
-    pub fn read(io: &'a Io, f: &impl Members, first: usize) -> Seen<'a> {
-        let pictures = f.holds::<Textured>().then(|| io.input::<pictures::Value>(first));
-        let levels = f.get::<Mipped>().and_then(|most| Some((io.input_if::<levels::Value>(first + 1)?, most)));
+    /// Of the inputs of [`seen_ports`] of `io`, each read where the node is made with its feature
+    /// (`f`).
+    pub fn read(io: &'a Io, f: &impl Members) -> Seen<'a> {
+        let pictures = f.holds::<Textured>().then(|| io.read::<pictures::Value>(PICTURES));
+        let levels = f.get::<Mipped>().and_then(|most| Some((io.read_if::<levels::Value>(LEVELS)?, most)));
         Seen::of(pictures, f.holds::<Fractional>(), levels)
     }
 

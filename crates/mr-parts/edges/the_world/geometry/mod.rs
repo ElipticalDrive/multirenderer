@@ -6,7 +6,7 @@
 //! run join into one, each cell's last change kept, so a cell appears at most once in the joined
 //! set too.
 use mr_core::{
-    Access, ApiType, Category, Domain, Element, Field, FnDecl, Number, Out, Port, Read, Region, Takes,
+    Access, ApiType, Category, Domain, Element, Field, FnDecl, Number, Out, Port, Read, Region, Role, Takes,
     Write,
 };
 
@@ -179,8 +179,8 @@ impl Element for Change {
 
 /// A port carrying world changes; stored, one `Change` per item, and written as runs of cells too
 /// (`runs`). What its receivers say back is a [`world_state`].
-pub fn port(name: &'static str) -> Port {
-    list::port::<Change>(name).changes(joined).streams::<runs::Runs>().back(world_state::port).modes(crate::edges::the_world::MODES)
+pub fn port(role: impl Role) -> Port {
+    list::port::<Change>(role).changes(joined).streams::<runs::Runs>().back(world_state::port).modes(crate::edges::the_world::MODES)
 }
 
 /// Changes made one after another as one: each cell's last change, where the cell first

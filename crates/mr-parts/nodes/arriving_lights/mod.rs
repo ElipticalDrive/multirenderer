@@ -23,7 +23,7 @@ use crate::directions;
 use crate::featured::{COLOURED_SHADOWS, MESH_TEXTURES, TRANSPARENCY};
 use crate::image::Rgb;
 use crate::random::hash;
-use mr_core::{Access, Domain, FnDecl, Io, Members, MetaField, Out, Port, Ray, Read, Write};
+use mr_core::{Access, Domain, FnDecl, Io, Members, MetaField, Port, Ray, Read, Write};
 
 /// The direction off a surface oriented `n` drawn for pixel `px` in frame `frame` by `seed`, one
 /// long: as dense as the cosine of its angle to n, so that the mean of the light along many is the
@@ -98,7 +98,7 @@ pub(crate) fn functions(apis: Vec<&'static str>) -> Vec<FnDecl> {
     let own = [(1, Access::AtAny), (2, Access::AtAny), (3, Access::AtAny), (CAST, Access::AtAny), (QUERY, Access::Calls), (SHARE, Access::Calls), (PICTURES, Access::AtAny), (TRANSMISSION, Access::AtAny)];
     let arriving = FnDecl {
         reads: [Read::State].into_iter().chain(own.map(|(input, how)| Read::Input { input, how })).collect(),
-        writes: vec![Write::Output { port: 0, how: Out::Callable }],
+        writes: vec![Write::Output { port: 0, how: mr_core::Out::Callable }],
         apis: apis.clone(),
         ..FnDecl::new("arriving", Domain::Open)
     };

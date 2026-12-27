@@ -317,12 +317,12 @@ pub(crate) fn joined(join: ChangesJoin, values: &[&[u32]]) -> std::sync::Arc<[u3
 }
 
 impl Port {
-    /// A port named `name` carrying values of type `T`: no code, no stored form, needed always,
+    /// A port of the role `role`, named as it is, carrying values of type `T`: no code, no stored form, needed always,
     /// not asynchronous, with no regions, optional functions or parts. The edge types' constructors
     /// build on it.
-    pub fn of<T: Any + Send + Sync>(name: &'static str) -> Port {
+    pub fn of<T: Any + Send + Sync>(role: impl Role) -> Port {
         Port {
-            name,
+            name: role.name(),
             ty: TypeId::of::<T>(),
             ty_name: std::any::type_name::<T>(),
             code: vec![],
@@ -491,14 +491,14 @@ impl Port {
     }
     /// An output of a reference, or of a generator, giving the truth of its output `output`
     /// ([`Port::truth_of`](field@Port::truth_of)).
-    pub fn truth_of(mut self, output: &'static str) -> Port {
-        self.truth_of = Some(output);
+    pub fn truth_of(mut self, output: impl OutputRole) -> Port {
+        self.truth_of = Some(output.name());
         self
     }
     /// An output made to come nearer to the truth of input `input` than that is
     /// ([`Port::towards`](field@Port::towards)).
-    pub fn towards(mut self, input: &'static str) -> Port {
-        self.towards = Some(input);
+    pub fn towards(mut self, input: impl InputRole) -> Port {
+        self.towards = Some(input.name());
         self
     }
     /// An output whose node gives the part `part` of its type on demand.
@@ -706,8 +706,8 @@ impl Port {
     /// An output carrying the features of the input named `input`, and the demand for the parts
     /// of its own type that input states by name ([`crate::parts`])
     /// ([`Port::carries`](field@Port::carries)).
-    pub fn carries(mut self, input: &'static str) -> Port {
-        self.carries.push(input);
+    pub fn carries(mut self, input: impl InputRole) -> Port {
+        self.carries.push(input.name());
         self
     }
     /// States the parts of the port's type that follow from what every value holds, given by
@@ -773,8 +773,8 @@ impl Port {
     /// iterated edge in the first round (refused where that one is not connected). A function
     /// reading such an input reads the value it starts as, and need not say so. What such an input
     /// may name is checked ([`crate::meta::refused`]).
-    pub fn starts_as(mut self, input: &'static str) -> Port {
-        self.starts_as = Some(input);
+    pub fn starts_as(mut self, input: impl InputRole) -> Port {
+        self.starts_as = Some(input.name());
         self
     }
     /// An input given back what its node's output `output`, of the same type, was kept as on disk
@@ -788,8 +788,8 @@ impl Port {
     /// stands. The part of the structure the node is in waits for the disk, so the caller's part,
     /// which waits for nothing, refuses such a node. The input is optional, and its type has a
     /// stored form.
-    pub fn kept_as(mut self, output: &'static str) -> Port {
-        self.kept_as = Some(output);
+    pub fn kept_as(mut self, output: impl OutputRole) -> Port {
+        self.kept_as = Some(output.name());
         self
     }
     /// Its type's edges have `modes`: their mode where a program says nothing, and whether they
@@ -819,8 +819,8 @@ impl Port {
     /// `output` may be an input of the node instead, of a stored form: then each value is what a run
     /// of the node's other functions took at that input, made on the host whatever they run on; none
     /// arrives where nothing is bound there.
-    pub fn reads_own(mut self, output: &'static str) -> Port {
-        self.reads_own = Some(output);
+    pub fn reads_own(mut self, output: impl Role) -> Port {
+        self.reads_own = Some(output.name());
         self
     }
     /// An input taking several edges, each a member of its own (`PORT.0`, `PORT.1`, ...) with its

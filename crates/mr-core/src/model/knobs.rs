@@ -224,6 +224,8 @@ pub struct Knobs {
     /// name and the input ([`crate::features::strip`]): a back end whose element functions take
     /// every read their code states passes each such input as not given.
     pub left_out: Vec<(&'static str, usize)>,
+    /// The names of its inputs, in order: what a role is found among ([`Knobs::holds`]).
+    pub inputs: Vec<&'static str>,
     /// The parts of their types ([`Parts`]) its inputs' values hold (per input index) and its
     /// outputs' values hold (per output index), as traced from the structure ([`crate::parts`]).
     /// A node object chooses its code by them when it is made, never while running.
@@ -310,7 +312,7 @@ impl Knobs {
                 recompiling.push((k.knob.name, k.checked()));
             }
         }
-        Knobs { values: c.knobs.iter().map(|k| (k.name, k.default_value())).collect(), recompiling, ..Knobs::default() }
+        Knobs { values: c.knobs.iter().map(|k| (k.name, k.default_value())).collect(), recompiling, inputs: c.inputs.iter().map(|p| p.name).collect(), ..Knobs::default() }
     }
     /// The value of the knob needing recompilation `name` reaching the node's inputs
     /// ([`Knobs::recompiling`]); none where none reaches it. A node object chooses its code by
@@ -335,6 +337,11 @@ impl Knobs {
     pub fn input_holds(&self, input: usize, part: &str) -> bool {
         self.tested.add(Test::InputHolds(input, part.into()));
         self.held_in.contains(&(input, part))
+    }
+    /// [`Knobs::input_holds`] of the input of the role `role`, which the node's component has.
+    pub fn holds(&self, role: impl crate::InputRole, part: &str) -> bool {
+        let input = self.inputs.iter().position(|n| *n == role.name());
+        self.input_holds(input.unwrap_or_else(|| panic!("the node has no input of the role `{}`", role.name())), part)
     }
     /// The input that is the member `part` of input `input`, a type of members
     /// ([`crate::Parts::members`]); none where its value does not hold that part.

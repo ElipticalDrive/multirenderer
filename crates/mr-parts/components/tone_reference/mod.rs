@@ -11,6 +11,7 @@ use crate::edges::{
     field,
 };
 use crate::image::Rgb;
+use crate::nodes::tone::{In, Out};
 use crate::real::Real;
 use mr_core::{Component, FnDecl};
 
@@ -28,7 +29,7 @@ impl Node {
 }
 
 crate::called::called!(
-    Node, field::map::run_with_truth,
+    Node, field::map::run_with_truth, (In::colour, Out::colour),
     |node, _, _, c: &Rgb| Rgb(c.map(|c| node.channel::<f32>(c))),
     |node, _, _, c: &Rgb| Rgb(c.map(|c| node.channel::<f64>(c)))
 );
@@ -40,7 +41,7 @@ pub fn component() -> Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour"), field::port::<Rgb>("truth").carries("colour").truth_of("colour")],
         knobs: vec![white::white(2.0)],
-        functions: field::map::with_truth(FnDecl { apis: vec!["scalar"], ..field::map::function("toned", &camera_data::PIXELS) }),
+        functions: field::map::with_truth(FnDecl { apis: vec!["scalar"], ..field::map::function("toned", In::colour, In::view, Out::colour, &camera_data::PIXELS) }),
         meta: &[("is", "reference"), ("effect", "curve")],
         known: mr_core::known_maker(known::answers),
         ..Component::new(

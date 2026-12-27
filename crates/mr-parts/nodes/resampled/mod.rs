@@ -4,7 +4,7 @@
 use crate::edges::{camera_data::{self, View}, field};
 use crate::image::Rgb;
 use mr_core::picked::{OwnCases, give};
-use mr_core::{Access, Domain, Extent, FnDecl, MetaField, Out, Port, Read, Write};
+use mr_core::{Access, Domain, Extent, FnDecl, MetaField, Port, Read, Write};
 
 mr_core::node_type! {
     Resampled: "Brings the colours of one view's pixels to the size of another view.";
@@ -26,7 +26,7 @@ pub fn inputs() -> Vec<Port> {
 pub fn function(name: &'static str, apis: Vec<&'static str>) -> FnDecl {
     FnDecl {
         reads: vec![Read::Input { input: 0, how: Access::AtAny }, Read::Input { input: 1, how: Access::AtAny }],
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        writes: vec![Write::Output { port: 0, how: mr_core::Out::One }],
         apis,
         ..FnDecl::new(name, Domain::Grid(Extent { input: 2, shape: &camera_data::PIXELS }))
     }
@@ -47,5 +47,5 @@ pub fn sizes(api: &'static str) -> OwnCases {
         ("larger along, smaller down", 80, 9),
     ];
     let views = cases.map(|(why, w, h)| (why, View { w, h, ..View::EMPTY }));
-    OwnCases::of("to", camera_data::port("to"), FnDecl { apis: vec![api], ..give(Out::One) }, views.to_vec())
+    OwnCases::of("to", camera_data::port("to"), FnDecl { apis: vec![api], ..give(mr_core::Out::One) }, views.to_vec())
 }

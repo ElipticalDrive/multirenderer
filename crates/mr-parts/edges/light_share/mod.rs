@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use crate::featured::{COLOURED_SHADOWS, LIGHT_SEEN};
 use crate::indirect::Indirect;
-use mr_core::{ApiType, Category, Difference, Element, ElementPart, Field, Io, Number, Parts, Port, Stored, TypePart, math::rounding_steps};
+use mr_core::{ApiType, Category, Difference, Element, ElementPart, Field, Io, Number, Parts, Port, Role, Stored, TypePart, math::rounding_steps};
 
 /// The part of a share holding one number per colour.
 pub const COLOUR: &str = "colour";
@@ -180,8 +180,8 @@ fn variant(held: mr_core::PartBits) -> Port {
 
 /// A port carrying the shares of the world's lights (as declared: one number each). It states no
 /// empty value: a share nobody finds is neither 0 nor 1, so a share is never carried late.
-pub fn port(name: &'static str) -> Port {
-    Port { name, ..variant(0) }.generators(&["sampled_shares", "hard_shares"])
+pub fn port(role: impl Role) -> Port {
+    Port { name: role.name(), ..variant(0) }.generators(&["sampled_shares", "hard_shares"])
 }
 
 /// What a reader was answered at one point, stored (for probes comparing shares): the one number,

@@ -708,6 +708,7 @@ pub fn strip(mut decl: Component, without: &[&'static str]) -> (Component, Vec<u
     for (k, mut f) in functions.into_iter().enumerate() {
         let wrote = f.writes.iter().any(|w| matches!(w, Write::Output { .. }));
         let name = f.name;
+        let stated = f.inputs_read();
         f.reads.retain(|r| match r {
             Read::Input { input, .. } if inputs.contains(input) => {
                 left.push((name, *input));
@@ -715,6 +716,9 @@ pub fn strip(mut decl: Component, without: &[&'static str]) -> (Component, Vec<u
             }
             _ => true,
         });
+        if stated.len() != f.inputs_read().len() {
+            f.stated = f.stated.or(Some(stated));
+        }
         f.writes.retain(|w| !matches!(w, Write::Output { port, .. } if outputs.contains(port)));
         if wrote && f.writes.is_empty() {
             continue;

@@ -9,7 +9,7 @@ pub mod knobs;
 pub mod lit;
 pub mod seen_through;
 
-use mr_core::{ApiType, Category, Difference, ElementPart, Field, Number, Port, Stored, TypePart, Value, Vec3, math::rounding_steps};
+use mr_core::{ApiType, Category, Difference, ElementPart, Field, Number, Port, Role, Stored, TypePart, Value, Vec3, math::rounding_steps};
 
 pub use crate::featured::LIGHTING;
 
@@ -128,8 +128,8 @@ pub(crate) fn uses() -> crate::Uses {
 }
 
 /// A port carrying lights and sky: one element of nine words; in WGSL a `Lights`.
-pub fn port(name: &'static str) -> Port {
-    Port::of::<Lights>(name).modes(crate::edges::the_world::MODES).category(Category::new(
+pub fn port(role: impl Role) -> Port {
+    Port::of::<Lights>(role).modes(crate::edges::the_world::MODES).category(Category::new(
         "lights",
         "A world's sky and the light falling on a face by the direction it faces.",
     )).stored(Stored { types: TYPES, measure: Some(measure), fields: FIELDS, ..Stored::new(9, upload, download) })

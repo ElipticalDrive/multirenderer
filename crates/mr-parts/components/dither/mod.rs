@@ -12,6 +12,7 @@ use crate::edges::{
     field,
 };
 use crate::image::Rgb;
+use crate::nodes::quantised::{In, Out};
 use mr_core::Component;
 
 /// The 4x4 Bayer matrix's entry at pixel `px`, from the bits of x ^ y and y.
@@ -55,7 +56,7 @@ pub fn dithered(_: &Node, px: [u32; 2], _: [u32; 2], c: &Rgb) -> Rgb8 {
     level(px, c)
 }
 
-crate::called::called!(Node, field::map::run, dithered);
+crate::called::called!(Node, field::map::run, (In::colour, Out::colour), dithered);
 
 pub type Is<'s> = crate::nodes::quantised::Quantised<'s>;
 
@@ -63,7 +64,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb8>("colour").carries("colour")],
-        functions: vec![field::map::function("dithered", &camera_data::PIXELS)],
+        functions: vec![field::map::function("dithered", In::colour, In::view, Out::colour, &camera_data::PIXELS)],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{dithered}"))],
         meta: &[("is", "technique")],
         ..Component::new(

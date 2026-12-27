@@ -14,6 +14,7 @@ use crate::edges::{
     field,
 };
 use crate::image::Rgb;
+use crate::nodes::colour_history;
 use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
 
 const WGSL: &str = concat!(
@@ -41,7 +42,7 @@ impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
         let last = field::Value::<Rgb>::clone(io.input(1));
         let of = |[w, _]: [u32; 2], [x, y]: [u32; 2]| &last.values[(y * w + x) as usize];
-        field::map::run(self, io, |node, px, size, c| blended(node, px, size, c, of(size, px)));
+        field::map::run(self, io, (colour_history::In::colour, colour_history::Out::colour), |node, px, size, c| blended(node, px, size, c, of(size, px)));
     }
 }
 
@@ -49,7 +50,7 @@ pub type Is<'s> = crate::nodes::colour_history::ColourHistory<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![field::port::<Rgb>("colour"), crate::nodes::colour_history::last(), camera_data::port("view")],
+        inputs: vec![field::port::<Rgb>("colour"), colour_history::last(), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
         knobs: vec![history::weight(0.25)],
         functions: vec![FnDecl {

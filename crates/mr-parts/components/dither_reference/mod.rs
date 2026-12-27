@@ -9,13 +9,14 @@ use crate::edges::{
     field,
 };
 use crate::image::Rgb;
+use crate::nodes::quantised::{In, Out};
 use mr_core::{Component, FnDecl};
 
 const BAYER: [[u32; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 
 struct Node;
 
-crate::called::called!(Node, field::map::run, |_, [x, y], _, c: &Rgb| {
+crate::called::called!(Node, field::map::run, (In::colour, Out::colour), |_, [x, y], _, c: &Rgb| {
     let m = BAYER[y as usize % 4][x as usize % 4] as f64;
     let level = |c: f32| ((c as f64).clamp(0.0, 1.0) * 255.0 + (m + 0.5) / 16.0).floor().min(255.0) as u8;
     Rgb8::of(c.map(level))
@@ -27,7 +28,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb8>("colour").carries("colour")],
-        functions: vec![FnDecl { apis: vec!["scalar"], ..field::map::function("dithered", &camera_data::PIXELS) }],
+        functions: vec![FnDecl { apis: vec!["scalar"], ..field::map::function("dithered", In::colour, In::view, Out::colour, &camera_data::PIXELS) }],
         meta: &[("is", "reference")],
         known: mr_core::known_maker(known::answers),
         ..Component::new(

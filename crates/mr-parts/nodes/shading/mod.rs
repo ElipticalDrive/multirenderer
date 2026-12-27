@@ -13,7 +13,7 @@ use crate::edges::{
 };
 use crate::image::Rgb;
 use mr_core::{
-    Access, Members, Extent, Domain, FnDecl, Io, MetaField, Out, Port, Read, Write,
+    Access, Members, Extent, Domain, FnDecl, Io, MetaField, Port, Read, Write,
 };
 
 mr_core::node_type! {
@@ -39,9 +39,6 @@ pub(crate) fn ports(sky: Port) -> Vec<Port> {
     mine.into_iter().chain(lit).chain(materials::seen_ports()).collect()
 }
 
-/// The input of the first of the pictures' ports.
-const PICTURES: usize = 5;
-
 /// The function `colour` over the view's pixels, reading [`ports`], in `apis`.
 pub fn function(apis: Vec<&'static str>) -> FnDecl {
     FnDecl {
@@ -52,9 +49,9 @@ pub fn function(apis: Vec<&'static str>) -> FnDecl {
             Read::Input { input: 4, how: Access::AtAny },
         ]
         .into_iter()
-        .chain(materials::seen_reads(PICTURES))
+        .chain(materials::seen_reads())
         .collect(),
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        writes: vec![Write::Output { port: 0, how: mr_core::Out::One }],
         apis,
         ..FnDecl::new("colour", Domain::Grid(Extent { input: 1, shape: &camera_data::PIXELS }))
     }
@@ -70,7 +67,7 @@ pub fn run<F: Members>(
     let list: &materials::Value = io.input(2);
     let f = features.with::<sky::Lit>(|| *io.input::<Lights>(4));
     let lights: &[Light] = io.input_if::<lights::Value>(3).map_or(&[], |l| l);
-    let seen = Seen::read(io, &f, PICTURES);
+    let seen = Seen::read(io, &f);
     let extent = io.extent;
     let w = extent[0] as usize;
     let at = |px: [u32; 2]| hits.get(px[1] as usize * w + px[0] as usize);

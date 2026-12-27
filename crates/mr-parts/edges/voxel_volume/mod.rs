@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::indirect::Indirect;
 
-use mr_core::{ApiType, Category, Cursor, Difference, Element, Field, Number, Port, TypeFn};
+use mr_core::{ApiType, Category, Cursor, Difference, Element, Field, Number, Port, Role, TypeFn};
 
 pub mod kept;
 #[cfg(feature = "planted")]
@@ -271,15 +271,15 @@ pub fn open(v: &Value) -> &(dyn VoxelVolume + Send + Sync) {
 
 /// A port carrying a voxel volume. Its empty value: no cell (empty bounds, material 0
 /// everywhere).
-pub fn port(name: &'static str) -> Port {
+pub fn port(role: impl Role) -> Port {
     // The grid, with code on every device, offering `empty`; and the cells in an ordered map,
     // offering no optional function.
-    declared_port(name).generators(&["dense_volume", "cells_volume"])
+    declared_port(role).generators(&["dense_volume", "cells_volume"])
 }
 
 /// The type's port as declared, but for its generators, which [`port`] adds.
-fn declared_port(name: &'static str) -> Port {
-    let port = Port::of::<Value>(name).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).category(Category::new(
+fn declared_port(role: impl Role) -> Port {
+    let port = Port::of::<Value>(role).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).category(Category::new(
         "voxel volumes",
         "Which material fills any cell of the world, 0 for empty.",
     )).type_fn(EMPTY).type_fn(EMPTY_SIDE).type_fn(CURSOR);

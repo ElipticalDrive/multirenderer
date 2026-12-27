@@ -14,7 +14,7 @@ use crate::edges::{
     the_world::materials::{self, Kept, pictures, transmission::{self, Transparent}},
 };
 use crate::featured::TRANSPARENCY;
-use mr_core::{Access, Domain, FnDecl, Io, Members, MetaField, Out, Port, Read, Write};
+use mr_core::{Access, Domain, FnDecl, Io, Members, MetaField, Port, Read, Write};
 
 mr_core::node_type! {
     SkyOpennesses: "How open the sky is at any point of a surface: of rays leaving it into the side the surface looks to, a short way, the share meeting nothing.";
@@ -52,7 +52,7 @@ pub(crate) fn function(apis: Vec<&'static str>) -> FnDecl {
     let reads = [(QUERY, Access::Calls), (PICTURES, Access::AtAny), (TRANSMISSION, Access::AtAny)];
     FnDecl {
         reads: reads.map(|(input, how)| Read::Input { input, how }).to_vec(),
-        writes: vec![Write::Output { port: 0, how: Out::Callable }],
+        writes: vec![Write::Output { port: 0, how: mr_core::Out::Callable }],
         apis,
         ..FnDecl::new("openness", Domain::Open)
     }

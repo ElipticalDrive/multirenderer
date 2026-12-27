@@ -35,7 +35,7 @@
 //!     (the item's index, the number of items and the width and height of the grid it scatters
 //!     into first, `[0, 0]` when none); once a frame none (one call, at index 0 of a grid one
 //!     wide and high);
-//!   - ARGS one per input it reads, in input order: `&E` (the value at its own index) for a
+//!   - ARGS one per input it reads, in the order of its reads: `&E` (the value at its own index) for a
 //!     read at its own index, the carried value `&V` otherwise; `Option` of either for an
 //!     input that need not be connected or exists only with a feature, `None` where the
 //!     node is made without it (the read its declaration lost, `mr_core::Knobs::left_out`);
@@ -444,7 +444,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
             Ok(Some(format!("a{k}")))
         }
         /// The arguments of function `f` of node `n` after its node and index, one per input
-        /// it reads; a fused read's value made by a statement pushed onto `body` first.
+        /// it reads, in the order of its reads; a fused read's value made by a statement pushed onto `body` first.
         fn args(&mut self, n: usize, f: usize, body: &mut String) -> Result<Vec<String>, String> {
             let plan = self.plan;
             let node = &plan.nodes[n];
@@ -456,7 +456,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                 let port = node.decl.inputs[input].holding(taken(node, input).1);
                 named_fn(&port, "open").map_or("None".to_string(), |open| format!("absent({open})"))
             };
-            for (_, input) in mr_core::members::places(node.decl.inputs.len(), &node.knobs.members_in) {
+            for input in decl.takes() {
                 let port = &node.decl.inputs[input];
                 // A read its features left out: not given.
                 if node.knobs.left_out.contains(&(decl.name, input)) {

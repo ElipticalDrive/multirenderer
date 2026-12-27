@@ -8,24 +8,21 @@ fn left(ports: &[Port], keep: &dyn Fn(&Port) -> bool) -> impl Fn(usize) -> Optio
     move |i| kept.iter().position(|&k| k == i)
 }
 
-/// Takes from `c` the inputs `keep` refuses: its functions' reads of them go, and whatever
-/// names an input left by its index (a read, a domain, a grid's size, the input probed) names it
-/// where it now stands.
-pub fn retain_inputs(c: &mut Component, keep: impl Fn(&Port) -> bool) {
-    let now = left(&c.inputs, &keep);
-    let moved = |i: &mut usize| *i = now(*i).expect("an input a domain, size or probe names stays");
+/// Has `moved` say anew where every input of `c` stands that something names by its index: a read, a
+/// domain, a grid's size, the input probed.
+fn each_input(c: &mut Component, moved: &dyn Fn(&mut usize)) {
     let sized = |e: &mut GridSize| {
         if let GridSize::Extent { input, .. } = e {
             moved(input)
         }
     };
-    c.inputs.retain(|p| keep(p));
     c.probes.iter_mut().for_each(moved);
     for f in &mut c.functions {
-        f.reads.retain_mut(|r| match r {
-            Read::Input { input, .. } => now(*input).map(|i| *input = i).is_some(),
-            Read::State => true,
-        });
+        for r in &mut f.reads {
+            if let Read::Input { input, .. } = r {
+                moved(input)
+            }
+        }
         match &mut f.domain {
             Domain::Items { input } => moved(input),
             Domain::Grid(e) => sized(e),
@@ -37,6 +34,28 @@ pub fn retain_inputs(c: &mut Component, keep: impl Fn(&Port) -> bool) {
             }
         }
     }
+}
+
+/// Takes from `c` the inputs `keep` refuses: its functions' reads of them go, and whatever
+/// names an input left by its index names it where it now stands.
+pub fn retain_inputs(c: &mut Component, keep: impl Fn(&Port) -> bool) {
+    let now = left(&c.inputs, &keep);
+    for f in &mut c.functions {
+        f.reads.retain(|r| match r {
+            Read::Input { input, .. } => now(*input).is_some(),
+            Read::State => true,
+        });
+    }
+    c.inputs.retain(|p| keep(p));
+    each_input(c, &|i| *i = now(*i).expect("an input a domain, size or probe names stays"));
+}
+
+/// Lists the inputs of `c`, made for a library, in reverse: whatever its declaration names by index
+/// names the same input as before, its nodes' own code whatever it finds by itself.
+pub fn reverse_inputs(c: &mut Component) {
+    let last = c.inputs.len().saturating_sub(1);
+    c.inputs.reverse();
+    each_input(c, &|i| *i = last - *i);
 }
 
 /// Takes from `c` the outputs `keep` refuses: its functions' writes of them go, and a write of

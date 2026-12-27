@@ -12,7 +12,7 @@ pub mod trees;
 use std::sync::Arc;
 
 use crate::spot::Strides;
-use mr_core::{Across, ApiType, Category, Chosen, Difference, Element, ElementPart, Field, Has, Io, Members, Nil, Not, Number, Parts, Port, Set, Stored, TypePart, math::rounding_steps};
+use mr_core::{Across, ApiType, Category, Chosen, Difference, Element, ElementPart, Field, Has, Io, Members, Nil, Not, Number, Parts, Port, Role, Set, Stored, TypePart, math::rounding_steps};
 
 /// The WGSL of a triangle list a component keeps in its storage `$self.tris` (ten words each, as
 /// [`Triangle`]'s stored form): `fn $self.corner(k, c) -> vec3<f32>`, triangle `k`'s corner `c`.
@@ -834,8 +834,8 @@ pub(crate) fn held_out(k: &mr_core::Knobs, output: usize) -> mr_core::PartBits {
 }
 
 /// A port carrying triangles (as declared: holding no part); stored, one `Triangle` per item.
-pub fn port(name: &'static str) -> Port {
-    Port { name, ..variant(0) }.generators(&["picked_triangles", "random_triangles"])
+pub fn port(role: impl Role) -> Port {
+    Port { name: role.name(), ..variant(0) }.generators(&["picked_triangles", "random_triangles"])
 }
 
 /// The mesh of `plain` holding the parts set in `held`: with the coordinates, triangle `k`'s from

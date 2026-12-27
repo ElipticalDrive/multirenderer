@@ -12,6 +12,7 @@ use crate::edges::{
     field,
 };
 use crate::image::Rgb;
+use crate::nodes::tone::{In, Out};
 use mr_core::Component;
 
 /// The scale of pixel `px` of a frame `size` large at strength `s`.
@@ -50,7 +51,7 @@ pub fn vignetted(node: &Node, px: [u32; 2], size: [u32; 2], c: &Rgb) -> Rgb {
     Rgb(c.map(|c| c * k))
 }
 
-crate::called::called!(Node, field::map::run, vignetted);
+crate::called::called!(Node, field::map::run, (In::colour, Out::colour), vignetted);
 
 pub type Is<'s> = crate::nodes::tone::Tone<'s>;
 
@@ -59,7 +60,7 @@ pub fn component() -> Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
         knobs: vec![corners::strength(0.5)],
-        functions: vec![field::map::function("vignetted", &camera_data::PIXELS)],
+        functions: vec![field::map::function("vignetted", In::colour, In::view, Out::colour, &camera_data::PIXELS)],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{vignetted}"))],
         meta: &[("is", "technique"), ("effect", "vignetting")],
         ..Component::new(

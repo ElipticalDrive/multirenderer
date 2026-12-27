@@ -16,7 +16,7 @@ mod parted_tests;
 pub mod strategy;
 pub mod world_state;
 
-use mr_core::{Category, Parts, Port, TypePart};
+use mr_core::{Category, Parts, Port, Role, TypePart};
 
 /// The world as a whole; never a value of its own (its members are).
 pub struct World;
@@ -56,8 +56,8 @@ fn variant(held: mr_core::PartBits) -> Port {
 /// A port carrying the world, holding the parts its node reads ([`Port::reads`]) or gives
 /// ([`Port::gives`]); a structure has one input node of it, whose knobs are the day it is shown at
 /// ([`lighting::lights::day::INPUT_KNOBS`]).
-pub fn port(name: &'static str) -> Port {
-    Port { name, ..variant(0) }.parts(Parts { parts: PARTS, variant: mr_core::variant(variant), stated: &[], members: true, input_knobs: lighting::lights::day::INPUT_KNOBS }).one_input().generators(GENERATORS)
+pub fn port(role: impl Role) -> Port {
+    Port { name: role.name(), ..variant(0) }.parts(Parts { parts: PARTS, variant: mr_core::variant(variant), stated: &[], members: true, input_knobs: lighting::lights::day::INPUT_KNOBS }).one_input().generators(GENERATORS)
 }
 
 /// The world's generators ([`generators`]), each giving one member part; per part, its cases

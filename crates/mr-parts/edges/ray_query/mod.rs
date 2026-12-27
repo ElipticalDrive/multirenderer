@@ -26,7 +26,7 @@ use crate::cone::{Cast, Cone};
 use crate::spot::{InPicture, Spot, Strides};
 use crate::indirect::Indirect;
 
-use mr_core::{ApiType, Category, Difference, Element, ElementPart, Family, Field, Io, Knobs, Number, Parts, Port, Ray, Said, Stored, TypePart, math::{self, rounding_steps}};
+use mr_core::{ApiType, Category, Difference, Element, ElementPart, Family, Field, Io, Knobs, Number, Parts, Port, Ray, Role, Said, Stored, TypePart, math::{self, rounding_steps}};
 
 pub use crate::reach::Reach;
 pub use mr_core::{Members, Set};
@@ -1555,10 +1555,10 @@ fn query_variant(held: mr_core::PartBits) -> Port {
 /// A port carrying a ray query (as declared: its hits holding no part). Its empty value: every
 /// ray misses. Its WGSL code: `cast` returns the port's element (`$type.PORT`), the hit holding
 /// what the port holds.
-pub fn port(name: &'static str) -> Port {
+pub fn port(role: impl Role) -> Port {
     // A walk with code on every device; cells, whose hits have an exit; triangles, whose faces
     // lie along no axis and whose hits have weights; and triangles with code on every device.
-    Port { name, ..query_variant(0) }.generators(&["dda_query", "cells_query", "mesh_query", "tried_query"])
+    Port { name: role.name(), ..query_variant(0) }.generators(&["dda_query", "cells_query", "mesh_query", "tried_query"])
 }
 
 /// A query whose hits hold every part (a known answer's own query), asked with any set: each hit
@@ -1582,10 +1582,14 @@ impl Finds for Asked {
     }
 }
 
-/// The query on input `i`, asked with the parts its reader asks but those a caster's hits give
-/// themselves ([`CAST`]).
+/// The query on input `i`, as [`asked`].
 pub fn input(io: &Io, i: usize) -> Asked {
-    let v: &Value = io.input(i);
+    asked(io.input(i))
+}
+
+/// The query `v`, asked with the parts its reader asks but those a caster's hits give themselves
+/// ([`CAST`]).
+pub fn asked(v: &Value) -> Asked {
     let cast = PARTS.iter().enumerate().filter(|(_, p)| CAST.contains(&p.name)).fold(0, |a, (b, _)| a | 1 << b);
     Asked(v.clone(), cast)
 }

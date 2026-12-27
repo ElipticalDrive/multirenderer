@@ -31,7 +31,7 @@
 //! spot light is a point light with a texture dark outside its cone ([`cone`]).
 pub mod day;
 
-use mr_core::{ApiType, Category, Difference, Element, ElementPart, Field, Number, Port, TypePart, Vec3};
+use mr_core::{ApiType, Category, Difference, Element, ElementPart, Field, Number, Port, Role, TypePart, Vec3};
 
 use super::super::materials::pictures::{self, Picture, Textures};
 use crate::list;
@@ -769,22 +769,22 @@ pub(crate) fn uses() -> crate::Uses {
 }
 
 /// A port carrying lights; stored, one `Light` per item, declaring [`WGSL`].
-pub fn port(name: &'static str) -> Port {
-    list::port::<Light>(name)
+pub fn port(role: impl Role) -> Port {
+    list::port::<Light>(role)
         .category(Category::new("light list", "A world's lights: points, directions, areas and ambient light."))
         .code("wgsl", WGSL)
 }
 
 /// A port of a shader reading the world's lights (`lighting.lights`) and drawing on the
 /// functions of a light in WGSL: declaring [`WGSL`].
-pub fn reading(name: &'static str) -> Port {
-    crate::edges::the_world::port(name).reads("lighting.lights").code("wgsl", WGSL)
+pub fn reading(role: impl Role) -> Port {
+    crate::edges::the_world::port(role).reads("lighting.lights").code("wgsl", WGSL)
 }
 
 /// [`reading`], of a shader casting rays across each light's extent only with [`EXTENT`]: the
 /// lights read with it, declaring the feature.
-pub fn across(name: &'static str) -> Port {
-    reading(name).reads_with("lighting.lights", EXTENT)
+pub fn across(role: impl Role) -> Port {
+    reading(role).reads_with("lighting.lights", EXTENT)
 }
 
 /// The port of the world's texture map its lights shine through, of a node taking a light's

@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use crate::indirect::Indirect;
 
-use mr_core::{ApiType, Category, Difference, Element, Field, Keeps, Number, Port, Ray, Region, Takes, Vec3, math};
+use mr_core::{ApiType, Category, Difference, Element, Field, Keeps, Number, Port, Ray, Region, Role, Takes, Vec3, math};
 
 pub use crate::cone::{Cast, Cone};
 pub use crate::sides::EDGE;
@@ -146,8 +146,8 @@ pub fn open(v: &Value) -> &(dyn Camera + Send + Sync) {
 ///
 /// Its empty value sees nothing ([`Nowhere`]): whatever is asked of it, a reader finds what it
 /// finds of a true camera with nothing in view, never a place on the frame.
-pub fn port(name: &'static str) -> Port {
-    Port::of::<Value>(name).modes(mr_core::asking::Modes::SYNCHRONOUS).category(Category::new(
+pub fn port(role: impl Role) -> Port {
+    Port::of::<Value>(role).modes(mr_core::asking::Modes::SYNCHRONOUS).category(Category::new(
         "cameras",
         "Once a frame, the ray through any point of the frame.",
     )).code("scalar", concat!(module_path!(), "::{open}")).code(

@@ -62,8 +62,8 @@ pub use stream::{Stream, Streaming, Way, way};
 pub use structure::{BuiltStructure, Structure};
 pub use math::{Ray, Vec3};
 pub use model::{
-    Access, Among, ApiType, AsAny, Case, Cases, Category, CheckedBy, Combine, Component, Covers, Cursor, CursorValue, Declare, Difference, Domain, DynNode, EdgeOf, Element, Empty, Family, Feature, FnDecl, Func, GridSize, GridSize::Extent, Group, InPort, InputOf, Io, Kind, NodeRef,
-    Field, Follows, Keeps, KnobDecl, Knobs, Library, Loss, Departs, StatedSteps, Steps, MakeComponent, MakeAsking, MakeKnown, MakeNode, MakeNodeType, Meaning, Measure, MetaField, MetaValue, Mode, NodeType, Need, Number, Out, OutPort, OutputOf, in_steps, PartBits, Parts, Port, ChangesJoin, PILE_FLOOR, end_to_end, Rank, Read, Receiver, Region, Said, InputKnob, KnobShape, Samplings, Shape, Spacing, Stored, Takes, Test, Tested, TypeFn, TypePart, Use, Value, Within, Write,
+    Access, Among, ApiType, AsAny, Case, Cases, Category, CheckedBy, Combine, Component, Covers, Cursor, CursorValue, Declare, Difference, Domain, DynNode, EdgeOf, Element, Empty, Family, Feature, FnDecl, Func, GridSize, GridSize::Extent, Group, InPort, InputOf, InputRole, Io, Kind, NodeRef,
+    Field, Follows, Keeps, KnobDecl, Knobs, Library, Loss, Departs, StatedSteps, Steps, MakeComponent, MakeAsking, MakeKnown, MakeNode, MakeNodeType, Meaning, Measure, MetaField, MetaValue, Mode, NodeType, Need, Number, Out, OutPort, OutputOf, OutputRole, in_steps, PartBits, Parts, Port, ChangesJoin, PILE_FLOOR, end_to_end, Rank, Read, Receiver, Region, Role, Said, InputKnob, KnobShape, Samplings, Shape, Spacing, Stored, Takes, Test, Tested, TypeFn, TypePart, Use, Value, Within, Write,
     Variant, chosen, chosen_code, code_item, component_maker, component_of, known_maker, measure_of, Combining, CombineCode, NativeCombine, Form, FormCode, NativeForm, node_maker, variant,
 };
 pub use model::{AtRun, Choices, No, Off, On, offers_chosen};

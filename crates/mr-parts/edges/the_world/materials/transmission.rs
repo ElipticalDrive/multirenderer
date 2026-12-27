@@ -7,7 +7,7 @@
 //!
 //! Read only with the feature [`TRANSPARENCY`], on a port of its own ([`reading`]); it needs no
 //! textures.
-use mr_core::{ApiType, Category, Element, ElementPart, Field, Number, Port, TypePart};
+use mr_core::{ApiType, Category, Element, ElementPart, Field, Number, Port, Role, TypePart};
 
 use super::pictures::{Shown, TRANSMISSION};
 use crate::featured::TRANSPARENCY;
@@ -139,14 +139,14 @@ pub(crate) use let_through_wgsl;
 const _: () = assert!(super::pictures::key(TRANSMISSION) == 0x0792_80e5, "the key named in WGSL");
 
 /// A port carrying the list; stored, one number per material.
-pub fn port(name: &'static str) -> Port {
-    list::port::<Transmission>(name).category(Category::new("transmission list", "The share of light each of a world's materials lets through."))
+pub fn port(role: impl Role) -> Port {
+    list::port::<Transmission>(role).category(Category::new("transmission list", "The share of light each of a world's materials lets through."))
 }
 
 /// A port reading the list (`materials.transmission`), existing only with [`TRANSPARENCY`];
 /// left unconnected, its node does not support the feature.
-pub(crate) fn reading(name: &'static str) -> Port {
-    super::super::port(name).reads("materials.transmission").only_with(TRANSPARENCY).optional()
+pub(crate) fn reading(role: impl Role) -> Port {
+    super::super::port(role).reads("materials.transmission").only_with(TRANSPARENCY).optional()
 }
 
 /// A material letting light through uses transparency.

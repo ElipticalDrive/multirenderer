@@ -2,7 +2,7 @@
 //! probed, in the items' order), for a contract component probing a type that is a set of
 //! items.
 use mr_core::check::Breach;
-use mr_core::{Category, Port};
+use mr_core::{Category, Port, Role};
 
 use crate::list;
 
@@ -10,8 +10,8 @@ use crate::list;
 pub type Value = list::Value<Breach>;
 
 /// A port carrying a list of breaches; stored, one word per item.
-pub fn port(name: &'static str) -> Port {
-    list::port::<Breach>(name).category(Category::new(
+pub fn port(role: impl Role) -> Port {
+    list::port::<Breach>(role).category(Category::new(
         "contract breaches",
         "One code per item probed of the ways it breaks its type's contract.",
     ))

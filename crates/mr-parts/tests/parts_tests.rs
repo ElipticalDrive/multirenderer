@@ -91,6 +91,7 @@
 #[path = "recompiling.rs"] mod recompiling;
 #[path = "refed.rs"] mod refed;
 #[path = "references.rs"] mod references;
+#[path = "roles.rs"] mod roles;
 #[path = "rounds.rs"] mod rounds;
 #[path = "rounds_on_device.rs"] mod rounds_on_device;
 #[path = "sampled.rs"] mod sampled;

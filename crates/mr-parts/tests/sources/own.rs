@@ -10,7 +10,7 @@ use mr_core::{
 use mr_parts::{
     edges::{camera_data, field},
     image::Rgb,
-    nodes::tone::Tone,
+    nodes::tone::{In, Out, Tone},
 };
 
 /// The colour the renderer brings to 1.
@@ -30,7 +30,7 @@ struct Node {
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        field::map::run(self, io, |node, _, _, c: &Rgb| Rgb(c.map(|c| curved(c, node.white))));
+        field::map::run(self, io, (In::colour, Out::colour), |node, _, _, c: &Rgb| Rgb(c.map(|c| curved(c, node.white))));
     }
 }
 
@@ -54,7 +54,7 @@ pub fn component() -> Component {
         inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour").carries("colour")],
         knobs: vec![white],
-        functions: vec![FnDecl { apis: vec!["scalar"], ..field::map::function("curved", &camera_data::PIXELS) }],
+        functions: vec![FnDecl { apis: vec!["scalar"], ..field::map::function("curved", In::colour, In::view, Out::colour, &camera_data::PIXELS) }],
         meta: &[("is", "technique"), ("effect", "curve")],
         ..Component::new(
             "A tone curve of the program's own: each channel c >= 0 to c (1 + c / white²) / (1 + c).",

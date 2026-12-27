@@ -1,7 +1,7 @@
 //! A component's ports and functions declared once, as the named fields of a struct of its
 //! own: [`Declare`] takes each port or function in turn and hands back its handle ([`InPort`],
 //! [`OutPort`], [`Func`]), the field the component's facts ([`Read`], [`Write`], [`Domain`],
-//! [`GridSize`]) and code ([`Io::read`], [`Io::write`], a call's function) name it by. The lists
+//! [`GridSize`]) and code ([`InPort::index`], [`OutPort::index`], a call's function) name it by. The lists
 //! the core reads ([`Component::inputs`], [`Component::outputs`], [`Component::functions`]) are
 //! derived from it, in the order declared, so no position is written by hand: a port named
 //! wrongly is a compile error, and moving one moves every use of it.
@@ -111,17 +111,6 @@ impl Component {
             functions: d.functions,
             ..Component::new(doc, node_maker(move |k| new(k, p)))
         }
-    }
-}
-
-impl Io<'_> {
-    /// The value on input `input`, of the type the input declares.
-    pub fn read<T: Any>(&self, input: InPort) -> &T {
-        self.input(input.0)
-    }
-    /// Stores output `output`.
-    pub fn write<T: Any + Send + Sync>(&mut self, output: OutPort, value: T) {
-        self.put(output.0, value)
     }
 }
 

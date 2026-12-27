@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use crate::bands::{BANDS, Interleaved, bands};
 use crate::image::{Rgb, Rgb8, Seen};
-use mr_core::{Across, Category, Cells, Element, Family, Io, Parts, Port, Split, Stored, split::joined};
+use mr_core::{Across, Category, Cells, Element, Family, Io, Parts, Port, Role, Split, Stored, split::joined};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Field<T> {
@@ -43,8 +43,8 @@ const FIELD: Category = Category::new("field", "One value per cell of a grid, ro
 /// A port carrying fields of `T`; stored, an array of `T`'s element, row by row. Scalar code
 /// built together reads it with [`at`] and [`len`] and writes it with [`collect`] and
 /// [`scattered`].
-pub fn port<T: Element>(name: &'static str) -> Port {
-    Port::of::<Value<T>>(name).modes(mr_core::asking::Modes::SYNCHRONOUS).category(FIELD.of(const { &T::CATEGORY })).code("scalar", concat!(module_path!(), "::{at, len, collect, scattered}")).stored(Stored {
+pub fn port<T: Element>(role: impl Role) -> Port {
+    Port::of::<Value<T>>(role).modes(mr_core::asking::Modes::SYNCHRONOUS).category(FIELD.of(const { &T::CATEGORY })).code("scalar", concat!(module_path!(), "::{at, len, collect, scattered}")).stored(Stored {
         types: T::TYPES,
         shared: T::SHARED,
         measure: mr_core::measure_of::<T>(),
@@ -96,8 +96,8 @@ fn parted_variant<F: Family>(held: mr_core::PartBits) -> Port {
 /// A port carrying fields of the elements of family `F` (as declared: holding no part): each
 /// edge's value holds the parts its readers read ([`mr_core::Parts`]), its elements those of `F`
 /// holding them.
-pub(crate) fn parted<F: Family>(name: &'static str) -> Port {
-    Port { name, ..parted_variant::<F>(0) }
+pub(crate) fn parted<F: Family>(role: impl Role) -> Port {
+    Port { name: role.name(), ..parted_variant::<F>(0) }
 }
 
 /// The value at index `i` of `values`, a field's, at any index: past their end the default, a

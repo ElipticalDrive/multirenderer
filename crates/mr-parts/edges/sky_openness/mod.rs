@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::featured::SKY_SEEN;
 use crate::indirect::Indirect;
-use mr_core::{ApiType, Category, Difference, Element, ElementPart, Field, Io, Number, Port, TypePart, math::rounding_steps};
+use mr_core::{ApiType, Category, Difference, Element, ElementPart, Field, Io, Number, Port, Role, TypePart, math::rounding_steps};
 
 /// [`crate::featured::OCCLUSION`] as a member of the set of features a node is made with.
 pub struct Occluded;
@@ -58,8 +58,8 @@ pub fn put<T: Openness + Send + Sync + 'static>(io: &mut Io, port: usize, v: T) 
 
 /// A port carrying how open the sky is. It states no empty value: an openness nobody finds is
 /// neither 0 nor 1, so it is never carried late.
-pub fn port(name: &'static str) -> Port {
-    Port::of::<Value>(name).modes(mr_core::asking::Modes::SYNCHRONOUS)
+pub fn port(role: impl Role) -> Port {
+    Port::of::<Value>(role).modes(mr_core::asking::Modes::SYNCHRONOUS)
         .code("scalar", concat!(module_path!(), "::{open}"))
         .code("wgsl", "// How open the sky is provides: fn $self.PORT.open(p: vec3<f32>, n: vec3<f32>, px: vec2<u32>) -> f32\n")
         .category(Category::new("sky openness", "Asked at a point of a surface, how much of the sky's light on its side reaches it.").carrying(&[SKY_SEEN]))

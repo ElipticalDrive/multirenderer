@@ -349,6 +349,9 @@ pub struct FnDecl {
     pub domain: Domain,
     /// What it reads.
     pub reads: Vec<Read>,
+    /// Of a function that lost reads to the features its node is made without
+    /// ([`crate::features::strip`]): the inputs it read before, in order ([`FnDecl::takes`]).
+    pub stated: Option<Vec<usize>>,
     /// What it writes.
     pub writes: Vec<Write>,
     /// Whether it has no effect beyond what `writes` declares: its result follows from its
@@ -389,12 +392,30 @@ impl FnDecl {
             name,
             domain,
             reads: vec![],
+            stated: None,
             writes: vec![],
             pure: true,
             apis: vec![],
             chooses: None,
             band: 1,
         }
+    }
+    /// The inputs its code takes, each once, in the order its reads are stated: also those it lost to
+    /// the features its node is made without ([`Knobs::left_out`]), given as none.
+    pub fn takes(&self) -> Vec<usize> {
+        self.stated.clone().unwrap_or_else(|| self.inputs_read())
+    }
+    /// The inputs its reads name, each once, in their order.
+    pub(crate) fn inputs_read(&self) -> Vec<usize> {
+        let mut all = vec![];
+        for r in &self.reads {
+            if let Read::Input { input, .. } = r
+                && !all.contains(input)
+            {
+                all.push(*input);
+            }
+        }
+        all
     }
     /// Whether it runs though nothing reads what it writes: it has an effect of its own, or writes
     /// nothing at all.

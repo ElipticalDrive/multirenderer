@@ -2,7 +2,7 @@
 //! gives.
 use std::sync::Arc;
 
-use mr_core::{Across, Category, Cells, Field, Number, Port, Ray, Split, Stored, split::joined};
+use mr_core::{Across, Category, Cells, Field, Number, Port, Ray, Role, Split, Stored, split::joined};
 
 /// What an edge of rays carries.
 pub type Value = Arc<Vec<Ray>>;
@@ -38,8 +38,8 @@ impl Split for Batch {
 }
 
 /// A port carrying rays; stored, six words a ray.
-pub fn port(name: &'static str) -> Port {
-    Port::of::<Value>(name).modes(mr_core::asking::Modes::SYNCHRONOUS)
+pub fn port(role: impl Role) -> Port {
+    Port::of::<Value>(role).modes(mr_core::asking::Modes::SYNCHRONOUS)
         .category(Category::new("rays", "Rays asked together, each an origin and a direction."))
         .stored(Stored { fields: FIELDS, ..Stored::new(6, upload, download) })
         .splits::<Batch>()

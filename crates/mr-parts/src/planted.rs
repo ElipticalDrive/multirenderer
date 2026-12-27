@@ -337,7 +337,7 @@ pub fn tally(node: &mut Tally, px: [u32; 2], extent: [u32; 2], v: &u32, b: &Vec<
 }
 
 /// [`tally`] with its two inputs' arguments the other way round (`b` before `v`: the scalar
-/// API passes them in input order, so a build of it does not compile).
+/// API passes them in the order of its reads, so a build of it does not compile).
 pub mod swapped {
     pub const TALLY: &str = concat!(module_path!(), "::{tally}");
 
@@ -1473,8 +1473,8 @@ pub mod once {
 }
 
 /// Open functions made from a list and another's open functions (`relay`), and the same with
-/// its two arguments the other way round (`swapped`: the scalar API passes them in input order,
-/// so the build of a caller of it does not compile).
+/// its two arguments the other way round (`swapped`: the scalar API passes them in the order of
+/// its reads, so the build of a caller of it does not compile).
 pub mod relay {
     use mr_core::{DynNode, Io};
 

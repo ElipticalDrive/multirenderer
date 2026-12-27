@@ -1,5 +1,5 @@
 //! A set of screen tiles: rectangles of pixels `[x0, x1) x [y0, y1)`, none empty.
-use mr_core::{ApiType, Category, Element, Field, Number, Port};
+use mr_core::{ApiType, Category, Element, Field, Number, Port, Role};
 
 use crate::list;
 
@@ -60,8 +60,8 @@ impl Element for Tile {
 }
 
 /// A port carrying tiles: a [`list`] of them.
-pub fn port(name: &'static str) -> Port {
-    list::port::<Tile>(name).code("scalar", list::CODE)
+pub fn port(role: impl Role) -> Port {
+    list::port::<Tile>(role).code("scalar", list::CODE)
 }
 
 pub fn edge_type() -> crate::EdgeType {

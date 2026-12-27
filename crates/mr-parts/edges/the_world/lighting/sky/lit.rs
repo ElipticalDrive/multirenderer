@@ -3,7 +3,7 @@
 //! light on a face in WGSL ([`WGSL`], declared by a shader's lights port through [`port`]); the
 //! colour of a hit, a miss's sky or the lit surface each passed on by the shader, in Rust
 //! ([`colour`]) and WGSL ([`colour_wgsl!`]).
-use mr_core::{Port, Vec3};
+use mr_core::{Port, Role, Vec3};
 
 use super::Lights;
 use crate::edges::the_world::lighting::lights::{self, Light};
@@ -97,8 +97,8 @@ pub(crate) use colour_wgsl;
 
 /// A port of a shader reading the world's sky (`lighting.sky`) and drawing on the WGSL light on
 /// a face: declaring [`WGSL`].
-pub fn port(name: &'static str) -> Port {
-    crate::edges::the_world::port(name).reads("lighting.sky").code("wgsl", WGSL)
+pub fn port(role: impl Role) -> Port {
+    crate::edges::the_world::port(role).reads("lighting.sky").code("wgsl", WGSL)
 }
 
 /// The same as [`Lights::side`] in WGSL: `lights_side(l, n)` the light of `l` on the side a

@@ -1,6 +1,6 @@
 //! A list of instances: placements of copies of a mesh, each an affine map of world coordinates
 //! (every number finite). An instance names no mesh: it places the triangles it is paired with.
-use mr_core::{ApiType, Category, Difference, Element, Field, Number, Port, math::rounding_steps};
+use mr_core::{ApiType, Category, Difference, Element, Field, Number, Port, Role, math::rounding_steps};
 
 use crate::{box_tree, double, list};
 
@@ -171,8 +171,8 @@ impl Element for Instance {
 }
 
 /// A port carrying instances: a [`list`] of them.
-pub fn port(name: &'static str) -> Port {
-    list::port::<Instance>(name).code("scalar", list::CODE)
+pub fn port(role: impl Role) -> Port {
+    list::port::<Instance>(role).code("scalar", list::CODE)
 }
 
 pub fn edge_type() -> crate::EdgeType {

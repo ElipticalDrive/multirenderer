@@ -211,6 +211,7 @@ pub(super) fn io_of<'a>(
     let mut io = Io {
         inputs: node.bound.iter().enumerate().map(value).collect(),
         outputs: (0..node.slots.len()).map(|_| None).collect(),
+        ports: [&node.decl.inputs, &node.decl.outputs],
         extent,
         cells: cells.cloned().unwrap_or_else(|| Cells::whole(extent)),
         share: None,

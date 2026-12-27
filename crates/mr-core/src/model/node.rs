@@ -125,6 +125,8 @@ pub trait DynNode: Send + AsAny {
 pub struct Io<'a> {
     pub(crate) inputs: Vec<Option<&'a Value>>,
     pub(crate) outputs: Vec<Option<Value>>,
+    /// Its node's ports, the inputs then the outputs: what a role is found among.
+    pub(crate) ports: [&'a [Port]; 2],
     /// Width and height of the grid the call knows ([`FnDecl::known_extent`]): a function over
     /// a grid its own; any other the grid it scatters into or writes whole first; `[0, 0]`
     /// for none.
@@ -202,6 +204,24 @@ impl Io<'_> {
         let (cells, count) = self.share.clone().unwrap_or_else(|| (crate::Cells::from(0..all), all));
         assert_eq!(cells.len(), given.len(), "a piece holds the items of its share");
         (count, cells.runs().to_vec().into_iter().flatten().zip(given))
+    }
+    /// The value on the input of the role `role`, of the type the input declares.
+    pub fn read<T: Any>(&self, role: impl InputRole) -> &T {
+        self.read_if(role).unwrap_or_else(|| panic!("its input `{}` has no value this run", role.name()))
+    }
+    /// The value on the input of the role `role` if it is connected (an optional or alternative
+    /// input). The node's component has an input of the role, connected or not.
+    pub fn read_if<T: Any>(&self, role: impl InputRole) -> Option<&T> {
+        self.input_if(self.placed(0, "input", role))
+    }
+    /// Stores the output of the role `role`, as [`Io::put`].
+    pub fn write<T: Any + Send + Sync>(&mut self, role: impl OutputRole, value: T) {
+        self.put(self.placed(1, "output", role), value)
+    }
+    /// The place of the port of the role `role` among its node's inputs (`side` 0) or outputs (1).
+    fn placed(&self, side: usize, what: &str, role: impl Role) -> usize {
+        let found = super::role::place(self.ports[side], role.name());
+        found.unwrap_or_else(|| panic!("the node has no {what} of the role `{}`", role.name()))
     }
     /// The value on input `i` as the system holds it, if connected.
     pub fn value(&self, i: usize) -> Option<&Value> {

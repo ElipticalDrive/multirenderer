@@ -3,7 +3,7 @@
 //! walk's volume port through [`port`]): where a ray enters the bounds and the cell it enters,
 //! one step across the nearest face, and a jump over an empty box to where the stepping would
 //! leave it, crossing the same faces at the same distances.
-use mr_core::{Port, Ray};
+use mr_core::{Port, Ray, Role};
 
 use crate::{crossing, reach::Reach};
 
@@ -202,8 +202,8 @@ impl Dda {
 
 /// A volume port of a walk drawing on the WGSL stepping: [`super::port`] declaring [`WGSL`] and
 /// what it draws on.
-pub fn port(name: &'static str) -> Port {
-    super::port(name).code("wgsl", crossing::WGSL).code("wgsl", WGSL)
+pub fn port(role: impl Role) -> Port {
+    super::port(role).code("wgsl", crossing::WGSL).code("wgsl", WGSL)
 }
 
 /// The same stepping in WGSL: `volume_enter(ray, lo, hi, tmin, tmax)` where the ray enters the bounds

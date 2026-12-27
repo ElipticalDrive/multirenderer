@@ -138,13 +138,18 @@ fn whole_made(c: &Component) -> (Component, Knobs) {
 }
 
 /// `c` with the members of its lists that some of `sets`, values of its declared inputs, give by
-/// their numbers ([`by_member`], [`crate::lists::with`]).
-fn listed(c: &Component, sets: &[Vec<Option<&Value>>]) -> Component {
-    crate::lists::with(c, |list| {
+/// their numbers ([`by_member`], [`crate::lists::with`]), as a library makes it: or why its
+/// functions name what it has not.
+fn listed(c: &Component, sets: &[Vec<Option<&Value>>]) -> Result<Component, String> {
+    let c = c.clone().placed();
+    if let Some(why) = c.misnamed {
+        return Err(why);
+    }
+    Ok(crate::lists::with(&c, |list| {
         let i = c.inputs.iter().position(|p| p.name == list);
         let given = sets.iter().filter_map(|s| (*s.get(i?)?)?.downcast_ref::<ByMember>());
         given.flat_map(|m| &m.0).filter_map(|(name, _)| name.split('.').next()?.parse().ok()).collect()
-    })
+    }))
 }
 
 /// The values `given` for the declared inputs of a component, as the inputs of `c` (made by
@@ -214,7 +219,7 @@ fn run_as_set(c: &Component, known: &Known) -> Result<(), String> {
     // its expectations are then of the others, in their order.
     let contract: Vec<usize> = (0..c.outputs.len()).filter(|&p| c.outputs[p].truth_of.is_none()).collect();
     let sets: Vec<Vec<Option<&Value>>> = known.frames.iter().map(|f| f.inputs.iter().map(Option::as_ref).collect()).collect();
-    let (c, knobs) = &whole_made(&listed(c, &sets));
+    let (c, knobs) = &whole_made(&listed(c, &sets)?);
     let mut order: Vec<usize> = (0..c.functions.len()).collect();
     order.sort_by_key(|&f| !c.functions[f].writes_state());
     let mut node = catch_unwind(AssertUnwindSafe(|| (c.new)(knobs))).map_err(|p| format!("{}: making the node panicked: {}", named(known), said(&p)))?;
@@ -259,7 +264,7 @@ fn call_all((c, knobs): (&Component, &Knobs), node: &mut dyn crate::DynNode, ord
         let extent = extent(c, knobs, f, inputs);
         let stored_in = c.inputs.iter().map(|p| p.stored.as_ref()).collect();
         let stored_out = c.outputs.iter().map(|p| p.stored.as_ref()).collect();
-        let mut io = Io { inputs: inputs.to_vec(), outputs: (0..c.outputs.len()).map(|_| None).collect(), extent, cells: crate::Cells::whole(extent), share: None, unread: vec![], keys_wanted: vec![], keys: vec![], open_calls: Default::default(), stored_in, stored_out, newer: &[], numbers: vec![] };
+        let mut io = Io { inputs: inputs.to_vec(), outputs: (0..c.outputs.len()).map(|_| None).collect(), ports: [&c.inputs, &c.outputs], extent, cells: crate::Cells::whole(extent), share: None, unread: vec![], keys_wanted: vec![], keys: vec![], open_calls: Default::default(), stored_in, stored_out, newer: &[], numbers: vec![] };
         catch_unwind(AssertUnwindSafe(|| node.call(f, &mut io))).map_err(|p| format!("`{}` panicked: {}", c.functions[f].name, said(&p)))?;
         for (p, v) in io.outputs.into_iter().enumerate() {
             if let Some(v) = v {
@@ -283,7 +288,7 @@ pub fn call(c: &Component, inputs: &[Option<&Value>]) -> Result<Vec<Option<Value
     if inputs.len() != c.inputs.len() {
         return Err(format!("{} inputs given, the node has {}", inputs.len(), c.inputs.len()));
     }
-    let (c, knobs) = &whole_made(&listed(c, &[inputs.to_vec()]));
+    let (c, knobs) = &whole_made(&listed(c, &[inputs.to_vec()])?);
     let mut order: Vec<usize> = (0..c.functions.len()).collect();
     order.sort_by_key(|&f| !c.functions[f].writes_state());
     let mut node = catch_unwind(AssertUnwindSafe(|| (c.new)(knobs))).map_err(|p| format!("making the node panicked: {}", said(&p)))?;
@@ -347,7 +352,7 @@ pub type Seen<'a> = &'a dyn Fn(&crate::Port, &Value) -> Option<Vec<u32>>;
 /// output seen, its state not words).
 pub fn undeclared_state_reads(lib: &crate::Library, c: &Component, reads: &[Vec<Option<Value>>], seen: Seen) -> Result<StateReads, String> {
     let sets: Vec<Vec<Option<&Value>>> = reads.iter().map(|r| r.iter().map(Option::as_ref).collect()).collect();
-    let (c, knobs) = &whole_made(&listed(c, &sets));
+    let (c, knobs) = &whole_made(&listed(c, &sets)?);
     let silent = silent(c);
     if silent.is_empty() {
         return Ok(StateReads::Declared);
@@ -452,7 +457,7 @@ pub fn undeclared_state_reads(lib: &crate::Library, c: &Component, reads: &[Vec<
 /// many were; an error where they differ, or where nothing could be compared.
 pub fn given_back(lib: &crate::Library, c: &Component, frames: &[Vec<Option<Value>>], seen: Seen) -> Result<usize, String> {
     let sets: Vec<Vec<Option<&Value>>> = frames.iter().map(|r| r.iter().map(Option::as_ref).collect()).collect();
-    let (c, knobs) = &whole_made(&listed(c, &sets));
+    let (c, knobs) = &whole_made(&listed(c, &sets)?);
     let native = |f: &usize| c.functions[*f].apis.iter().any(|a| lib.apis().iter().any(|(n, d)| n == a && d.facts.native));
     let mut order: Vec<usize> = (0..c.functions.len()).filter(native).collect();
     order.sort_by_key(|&f| !c.functions[f].writes_state());

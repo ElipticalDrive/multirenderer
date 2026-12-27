@@ -38,7 +38,7 @@
 //! height; the texels, each three items (the `f32` bits of red, green, blue), rows from the top.
 use std::sync::Arc;
 
-use mr_core::{ApiType, Category, ElementPart, Field, Number, Port, Stored, TypePart, Vec3};
+use mr_core::{ApiType, Category, ElementPart, Field, Number, Port, Role, Stored, TypePart, Vec3};
 
 use super::pictures::{Picture, Rect, Shown, Textures};
 use crate::cone::Cone;
@@ -362,13 +362,13 @@ const FIELDS: &[Field] = &[Field { name: "w", word: 0, number: Number::U32 }];
 
 /// A port carrying levels, existing only with [`MIP_LEVELS`] and optional (left unconnected,
 /// the nearest texel of the texture itself); stored, one word per item.
-pub fn port(name: &'static str) -> Port {
-    output(name).only_with(MIP_LEVELS).optional()
+pub fn port(role: impl Role) -> Port {
+    output(role).only_with(MIP_LEVELS).optional()
 }
 
 /// The port carrying levels whatever the features (a node making them gives them so).
-pub fn output(name: &'static str) -> Port {
-    Port::of::<Value>(name).modes(crate::edges::the_world::MODES).category(Category::new(
+pub fn output(role: impl Role) -> Port {
+    Port::of::<Value>(role).modes(crate::edges::the_world::MODES).category(Category::new(
         "picture levels",
         "Each texture's levels of means, each half the size of the one before, down to one texel.",
     ))
