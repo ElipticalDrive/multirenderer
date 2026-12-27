@@ -3180,30 +3180,46 @@ impl DynNode for Speaks {
 
 /// The library with the planted `speaks` and `answers`, the source and the receiver of the edge.
 fn says_library() -> Library {
-    let speaks = |source: bool| {
+    let speaks = |source: bool, shone: bool| {
         let (mut inputs, mut reads) = (vec![saying("heard").hears("out")], vec![Read::Input { input: 0, how: Access::AtAny }]);
         if !source {
             inputs = vec![sayable("in").strategies([mr_core::Choice::new::<Speaks>(mr_core::strategy::STRATEGY, "some", &[], ())]), saying("told").hears("in")];
             reads.push(Read::Input { input: 1, how: Access::AtAny });
         }
+        // The receiver made otherwise with `shine`; the source's runs its state, which it declares.
+        if shone && !source {
+            inputs.extend([numbers("glow").only_with(SHINE), mr_parts::planted::sight::sight("view", apis().0, apis().1).reads(SHINE.name)]);
+        }
+        if shone && source {
+            reads.push(Read::State);
+        }
         let outputs = vec![sayable("out"), if source { saying("tells").says("out") } else { saying("wish").says("in") }];
-        let writes = (0..2).map(|port| Write::Output { port, how: Out::One }).collect();
+        let mut writes: Vec<Write> = (0..2).map(|port| Write::Output { port, how: Out::One }).collect();
+        writes.extend((shone && source).then_some(Write::State));
         let functions = vec![FnDecl { reads, writes, pure: false, apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) }];
         let knobs = vec![mr_core::KnobDecl { name: "says", ..mr_core::KnobDecl::NONE }];
         let new = mr_core::node_maker(move |k| Box::new(Speaks { source, runs: 0, heard: vec![], says: k.get("says") as u32 }));
         Component { inputs, outputs, functions, knobs, ..Component::new("One end of an edge said over.", new) }
     };
     let mut lib = mr_parts::library();
-    lib.components_mut().extend([("speaks", true), ("answers", false)].map(|(n, source)| {
-        let c = speaks(source);
+    lib.components_mut().extend([("speaks", true, false), ("answers", false, false), ("speaks_kept", true, true), ("answers_shone", false, true)].map(|(n, source, shone)| {
+        let c = speaks(source, shone);
         (n, mr_core::component_maker(move || c.clone()))
     }));
-    derived(lib, &["speaks", "answers"])
+    let glows = Component {
+        outputs: vec![numbers("numbers")],
+        functions: vec![FnDecl { writes: vec![Write::Output { port: 0, how: Out::One }], pure: false, apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) }],
+        ..Component::new("Other numbers each run.", mr_core::node_maker(|_| Box::new(Counter::default())))
+    };
+    lib.components_mut().extend([("glows", mr_core::component_maker(move || glows.clone()))]);
+    derived(lib, &["speaks", "answers", "speaks_kept", "answers_shone", "glows"])
 }
 
 /// The source `source` read by `one` and, where `case` has the word `two`, by a second receiver
 /// here. Those of the first two it names are on machine `machine` (`None`: this one), with a unit
 /// here in its place. `apart`: each edge asynchronous. `still`: what each says stands still.
+/// `shone`: the first receiver is made otherwise where the view `v` requests `shine` (off, and
+/// switchable).
 fn says_program(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
     let has = |word: &str| case.split(' ').any(|w| w == word);
     let s = Structure::default();
@@ -3213,14 +3229,19 @@ fn says_program(case: &str, machine: Option<&str>) -> mr_core::structure::Assemb
         s.fallback(m, s.unit(&["cpu"]).named("spare"));
     }
     let says = |of: f64| if has("still") { 10.0 * of } else { of };
-    let mut source = s.node("speaks").named("source").knob("says", says(7.0));
+    let mut source = s.node(if has("shone") { "speaks_kept" } else { "speaks" }).named("source").knob("says", says(7.0));
     if has("source") {
         source = source.within(there);
     }
     for (name, of) in [("one", 3.0), ("two", 5.0)].into_iter().filter(|(n, _)| *n == "one" || has(n)) {
-        let mut reader = s.node("answers").named(name).knob("says", says(of));
+        let shone = name == "one" && has("shone");
+        let mut reader = s.node(if shone { "answers_shone" } else { "answers" }).named(name).knob("says", says(of));
         if name == "one" && has("one") {
             reader = reader.within(there);
+        }
+        if shone {
+            reader.read("glow", s.node("glows").named("glowing").out("numbers"));
+            reader.read("view", s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1));
         }
         let edge = reader.read("in", source.out("out"));
         if has("apart") {
@@ -3280,6 +3301,45 @@ fn a_wish_crosses_an_asynchronous_edge_and_a_far_machine() {
                 let [run, heard, first, end, told, number, _] = last[0][..] else { panic!("{case}: {last:?}") };
                 assert_eq!((heard, first % 10, end % 10), (receivers, 3, if receivers == 2 { 5 } else { 3 }), "{case}: {given:?}");
                 assert!(first > 20 && told == 1 && number == run * 10 + 7, "{case}: told with its value: {given:?}");
+            });
+        }
+    });
+}
+
+/// A switch making a receiver otherwise, and with it what is asked of its source, leaves the
+/// source as it is, whichever of them is on the far machine, over an edge of a run and over an
+/// asynchronous one: its runs count on, nothing is to be given again, and it hears what is asked now.
+#[test]
+fn a_switch_at_a_receiver_leaves_its_source_as_it_is_across_a_far_machine() {
+    let places = ["source shone", "one shone", "source one shone"];
+    let cases = places.iter().flat_map(|c| [c.to_string(), format!("{c} apart")]);
+    std::thread::scope(|scope| {
+        for (k, case) in cases.enumerate() {
+            scope.spawn(move || {
+                let machine = format!("far-shone-{k}");
+                let side = says_served(&case, &machine);
+                far::reach(&machine, side.1, key("k"));
+                // Here, then there: each judged, so that neither hides the other.
+                let wrong: Vec<String> = [None, Some(machine.as_str())].into_iter().filter_map(|machine| {
+                    let said = format!("{case}, on {machine:?}");
+                    let mut p = waited(&says_program(&case, machine)).unwrap_or_else(|e| panic!("{said}: {e}"));
+                    let mut given = vec![];
+                    for run in 1..=24u32 {
+                        p.finish_preparing().unwrap();
+                        if run % 6 == 0 {
+                            p.set_knob("v", "shine", f64::from(run / 6 % 2)).unwrap();
+                        }
+                        given.extend(says_given(&mut p).swap_remove(0).get(..4).map(<[u32]>::to_vec));
+                        assert_eq!(p.restarted(), Vec::<String>::new(), "{said}, run {run}: {given:?}");
+                    }
+                    // Of the source: its runs, how many it heard, and what, as the receiver took them.
+                    let last = given.last().unwrap_or_else(|| panic!("{said}: nothing taken"));
+                    let counts_on = given.windows(2).all(|w| w[0][0] <= w[1][0]);
+                    let hears = last[0] > 12 && (last[1], last[2] % 10) == (1, 3);
+                    (!counts_on || !hears).then(|| format!("{said}: the source started over, or hears not what is asked now: {given:?}"))
+                }).collect();
+                drop(side);
+                assert_eq!(wrong, Vec::<String>::new());
             });
         }
     });

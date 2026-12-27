@@ -1082,6 +1082,10 @@ impl Split {
         let components: Vec<_> = nodes.iter().map(|n| whole.component(n)).collect();
         for e in &whole.structure.edges {
             let (Some(a), Some(b)) = (whole.at(&e.from), whole.at(&e.to)) else { continue };
+            // What is asked of a node is nothing its values are made of ([`crate::back`]).
+            if components[b].as_ref().is_some_and(|c| crate::back::hears(&e.to, c)) {
+                continue;
+            }
             before[b].push(a);
             let Some(c) = &components[b] else { continue };
             let states = |f: &crate::FnDecl| f.writes.contains(&Write::State) || f.reads.contains(&Read::State);

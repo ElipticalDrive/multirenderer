@@ -264,6 +264,11 @@ impl Program {
         let started: HashSet<usize> = (0..self.plan.nodes.len()).filter(|&n| self.known.made.get(&self.plan.nodes[n].id).is_some_and(|s| s.contains(&switch))).collect();
         let mut later = HashSet::new();
         for (&n, _) in self.known.behind.iter().filter(|(_, behind)| behind.iter().any(|id| made.contains(id))) {
+            let of = self.made_of(&[n]);
+            // Only asked for something by it, nothing here is made of it: it is taken as it comes.
+            if of.is_empty() {
+                continue;
+            }
             let id = &self.plan.nodes[n].id;
             // Come back from here, it is awaited so: were what is made of it here made since the
             // switch only once it came, each side of the cycle would wait for the other.
@@ -273,7 +278,6 @@ impl Program {
             if self.known.awaited.get(id).is_some_and(|a| a.contains(&switch)) {
                 continue;
             }
-            let of = self.made_of(&[n]);
             if !of.is_disjoint(&started) {
                 self.known.coming.insert(id.clone(), switch);
                 later.extend(of);

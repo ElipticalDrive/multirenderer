@@ -6,7 +6,7 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind},
 };
 
-use crate::{Component, DynNode, Port, backend::{Plan, PlanNode}, structure::BuiltStructure, input::InputElement};
+use crate::{Component, DynNode, Port, backend::{Plan, PlanNode}, structure::{BuiltStructure, End}, input::InputElement};
 use super::{Program, Slot, Source, engines::Engine, failure::{Invalid, Why, panic_text}};
 
 /// Per node and per slot of a program compiled anew, the same one of the running program it
@@ -120,10 +120,12 @@ impl Program {
     }
 
     /// The nodes whose value, over the edge a node reads it by (late ones too), node `n` is
-    /// made of.
+    /// made of: none of those only asking it for something ([`crate::back`]).
     fn sources_of(&self, n: usize) -> impl Iterator<Item = usize> + '_ {
-        let bound = self.plan.nodes[n].bound.iter().flatten();
-        bound.filter_map(|&s| Some(self.plan.writer.get(&self.plan.late_source(s))?.0))
+        let node = &self.plan.nodes[n];
+        let asks = |port: &Port| crate::back::hears(&End { node: node.id.clone(), port: port.name.into() }, &node.decl);
+        let bound = node.decl.inputs.iter().zip(&node.bound).filter(move |(port, _)| !asks(port));
+        bound.filter_map(|(_, s)| Some(self.plan.writer.get(&self.plan.late_source((*s)?))?.0))
     }
 
     /// The nodes made of one of `seeds`, directly or through others, over late edges too, past

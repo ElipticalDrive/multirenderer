@@ -2773,6 +2773,102 @@ fn a_section_reached_by_a_switch_goes_on_joined_to_one_not_reached() {
     }
 }
 
+/// A planted value answered back: what a planted storage holds; and what is asked of it, a state.
+struct Loaded(Vec<u32>);
+struct Wished(Vec<u32>);
+
+fn loaded(name: &'static str) -> Port {
+    let up = |v: &Value| v.downcast_ref::<Loaded>().expect("what is held").0.clone();
+    Port::of::<Loaded>(name).stored(Stored::new(1, up, |w, _, _| Box::new(Loaded(w.to_vec())))).back(wished)
+}
+
+fn wished(name: &'static str) -> Port {
+    let up = |v: &Value| v.downcast_ref::<Wished>().expect("a wish").0.clone();
+    let newest = |all: &[&[u32]], into: &mut Vec<u32>| into.extend(all.iter().rfind(|w| !w.is_empty()).copied().unwrap_or_default());
+    Port::of::<Wished>(name).stored(Stored::new(1, up, |w, _, _| Box::new(Wished(w.to_vec())))).changes(newest).together(mr_core::end_to_end)
+}
+
+/// Gives how many steps its input `c` gave so far, its state, and the wish it heard last.
+#[derive(Default)]
+struct Loading(u32, u32);
+impl DynNode for Loading {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        self.0 += io.input::<Steps>(0).0.len() as u32;
+        let heard = io.value(1).and_then(|v| v.downcast_ref::<Wished>().expect("a wish").0.first().copied());
+        self.1 = heard.unwrap_or(self.1);
+        io.put(0, Loaded(vec![self.0, self.1]));
+    }
+    fn words(&self) -> Vec<Vec<u32>> {
+        vec![vec![self.0, self.1]]
+    }
+}
+
+/// Gives what it took and its input `glow` where made with `shine`; wishes for one more than that.
+struct Wishing(bool);
+impl DynNode for Wishing {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        let glow = if self.0 { first(io, 1) } else { 0 };
+        let took = io.input::<Loaded>(0).0.clone();
+        io.put(0, Words([took, vec![glow]].concat()));
+        io.put(1, Wished(vec![glow + 1]));
+    }
+}
+
+/// `lib` with the planted storage `loads` and its receiver `wishes`, which `shine` makes otherwise.
+fn answered_back(mut lib: Library) -> Library {
+    let wishes = || {
+        let f = FEATURES[0];
+        let some = mr_core::Choice::new::<Wishing>(mr_core::strategy::STRATEGY, "some", &[], ());
+        let inputs = vec![
+            loaded("in").strategies([some]), words("glow").only_with(f),
+            planted::sight::sight("view", apis().0, apis().1).reads(f.name),
+        ];
+        let mut run = once("wish", &[0, 1]);
+        run.writes.push(Write::Output { port: 1, how: Out::One });
+        let new = mr_core::node_maker(move |k| Box::new(Wishing(k.with(f.name))));
+        Component { inputs, outputs: vec![words("out"), wished("wish").says("in")], functions: vec![run], ..Component::new("A planted part.", new) }
+    };
+    let loads = || {
+        let mut run = once("load", &[0, 1]);
+        run.reads.push(Read::State);
+        run.writes.push(Write::State);
+        let new = mr_core::node_maker(|_| Box::new(Loading::default()));
+        Component { inputs: vec![steps("c"), wished("wanted").hears("out")], outputs: vec![loaded("out")], functions: vec![run], ..Component::new("A planted part.", new) }
+    };
+    lib.components_mut().extend([("wishes", mr_core::component_maker(wishes)), ("loads", mr_core::component_maker(loads))]);
+    lib
+}
+
+/// A switch making what reads a storage otherwise, and with it what is asked of the storage, leaves
+/// what the storage loaded as it is, nothing to be given again: what is asked goes back and is not
+/// made of the picture. So it is read in its own run or by a section of its own.
+#[test]
+fn a_switch_behind_a_storage_leaves_what_it_loaded() {
+    let lib = answered_back(planted_library());
+    let element = mr_core::InputElement::of("Steps", &[]);
+    for apart in [' ', '~'] {
+        let mut g = behind_shine(&[("loads", "loads"), ("wishes", "wishes")], &[("k", "loads.c", ' '), ("loads.out", "wishes.in", apart), ("ten.out", "wishes.glow", ' '), ("v", "wishes.view", ' ')], "wishes.out");
+        g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+        let mut p = in_turns(&g, &lib);
+        p.set_input("k", &element, vec![1; 5]).unwrap();
+        let run = |p: &mut Program| p.next_values().unwrap()[0].words.clone();
+        (0..8).for_each(|_| _ = run(&mut p));
+        for on in [1.0, 0.0, 1.0] {
+            p.finish_preparing().unwrap();
+            p.set_knob("v", "shine", on).unwrap();
+            assert_eq!(p.switching().unwrap().waiting, None);
+            let glow = 10 * on as u32;
+            let mut given = vec![];
+            for _ in 0..12 {
+                assert_eq!(p.restarted(), Vec::<String>::new(), "{apart:?}, to {on}: {given:?}");
+                given.push(run(&mut p));
+            }
+            assert!(given.iter().all(|g| g.len() < 3 || g[0] == 5), "{apart:?}, to {on}: what was loaded: {given:?}");
+            assert!(given.iter().any(|g| g[..] == [5, glow + 1, glow]), "{apart:?}, to {on}: the storage hears what is asked now: {given:?}");
+        }
+    }
+}
+
 #[test]
 fn the_set_refuses_what_cannot_be_switched_by_name() {
     let lib = planted_library();
