@@ -70,7 +70,8 @@ pub struct Component {
     /// Of one some of whose functions, the last, know nothing of its node: the index of the first,
     /// and what makes the object they are called on, beside the node's, by their index from that
     /// one. It keeps what it holds as the node's object does, and is made anew with it; what is set
-    /// of the node's strategies while it runs it is told ([`DynNode::set_knobs`]).
+    /// of the node's strategies while it runs it is told ([`DynNode::set_knobs`]), and where it was
+    /// not told what its node was given ([`DynNode::goes_on_untold`]).
     pub beside: Option<(usize, MakeNode)>,
     /// Of one a function of which names a role ([`Role`]) it gave no port: which and what, for the
     /// refusal of it ([`crate::meta::refused`]). Set where it is made ([`component_maker`]), the fact

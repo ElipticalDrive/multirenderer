@@ -1,7 +1,7 @@
 //! What a storage wants of a world's edge, decided by its strategy ([`mr_core::strategy`]): one is
 //! written once, for every storage, source and device. It is a function of its storage
 //! ([`Strategy::wants`]) given values alone, each saying what it was made from, and never the
-//! storage's state; so it runs at a pace of its own, on the host wherever that state lives, and what it
+//! storage's state; what it is to know of what it wanted before it keeps itself, beside the storage. So it runs at a pace of its own, on the host wherever that state lives, and what it
 //! decides is a request, made of what was so.
 //!
 //! What runs it is written once too ([`asking`]), one function of every storage, `wish`, whichever
@@ -21,13 +21,14 @@ use std::sync::{
     atomic::{AtomicU32, Ordering},
 };
 
-use super::world_state::{self, Cuboid, Entry, Mark, State, Value};
-use mr_core::{Access, Choice, Component, Domain, DynNode, FnDecl, InputRole, Io, KnobDecl, Knobs, MakeNode, OutputRole, PartBits, Port, PortRole, Receiver, node_maker, strategy::STRATEGY};
+use super::in_pieces::InPieces;
+use super::world_state::{self, Cuboid, Entry, Hints, Mark, State, Value};
+use mr_core::{Access, AskedBy, Choice, Component, Domain, DynNode, FnDecl, InputRole, Io, KnobDecl, Knobs, MakeNode, OutputRole, PartBits, Port, PortRole, Receiver, node_maker, strategy::STRATEGY};
 
 mr_core::roles! { in { told, took, heuristic } out { wish } }
 
 /// A strategy: what a storage wants of its edge.
-pub trait Strategy: 'static {
+pub trait Strategy: Default + Send + 'static {
     /// Its name, one of its own among the strategies of a node: a mode of the knob `strategy`.
     const NAME: &'static str;
     /// Its parameters, knobs of the node.
@@ -41,23 +42,59 @@ pub trait Strategy: 'static {
     /// (`own`: the value of the edge it took in last, and its hints), what the source told with that
     /// value (`told`), what its inputs hold (`inputs`, in the order of [`Strategy::INPUTS`]; none
     /// where nothing is bound), and the node's knobs. Which value a wish was made from is set for it.
-    fn wants(own: &State, told: &State, inputs: &[Option<&State>], knobs: &Knobs) -> Vec<Entry>;
+    /// Asked again of the same it wants the same.
+    fn wants(&mut self, own: &State, told: &State, inputs: &[Option<&State>], knobs: &Knobs) -> Vec<Entry>;
+    /// What the other side is told is taken cheapest, `own` what its storage says.
+    fn hints(&self, own: Hints) -> Hints {
+        own
+    }
 }
 
-/// What a strategy does, as its choice holds it.
-type Wants = fn(&State, &State, &[Option<&State>], &Knobs) -> Vec<Entry>;
+/// A strategy whose type is not known.
+trait Wants: Send {
+    fn wants(&mut self, own: &State, told: &State, inputs: &[Option<&State>], knobs: &Knobs) -> Vec<Entry>;
+    fn hints(&self, own: Hints) -> Hints;
+    /// It as first made.
+    fn anew(&self) -> Box<dyn Wants>;
+}
+
+impl<S: Strategy> Wants for S {
+    fn wants(&mut self, own: &State, told: &State, inputs: &[Option<&State>], knobs: &Knobs) -> Vec<Entry> {
+        Strategy::wants(self, own, told, inputs, knobs)
+    }
+    fn hints(&self, own: Hints) -> Hints {
+        Strategy::hints(self, own)
+    }
+    fn anew(&self) -> Box<dyn Wants> {
+        Box::new(S::default())
+    }
+}
+
+/// What makes a strategy, as its choice holds it: one a node.
+type MakeWants = fn() -> Box<dyn Wants>;
 
 /// The strategy `S` as a choice: stated by a storage, or given one by a program
 /// ([`mr_core::structure::Node::choice`]).
 pub fn strategy<S: Strategy>() -> Choice {
-    let wants: Wants = S::wants;
-    let choice = Choice::new::<S>(STRATEGY, S::NAME, S::KNOBS, wants).reading(S::INPUTS);
+    let make: MakeWants = || Box::new(S::default());
+    let choice = Choice::new::<S>(STRATEGY, S::NAME, S::KNOBS, make).reading(S::INPUTS);
     if S::ASKS { choice } else { choice.idle() }
 }
 
 /// The strategies every storage states: all is wanted, unless another is picked.
-pub fn stated() -> [Choice; 2] {
-    [strategy::<All>(), strategy::<ByPriority>()]
+pub fn stated() -> [Choice; 3] {
+    [strategy::<All>(), strategy::<ByPriority>(), strategy::<InPieces>()]
+}
+
+/// How any receiver of a world's edge may ask: by the strategies [`stated`], run by an object beside
+/// its node's.
+pub fn asked_by() -> AskedBy {
+    let runs = |c: Component| {
+        let first = c.functions.len();
+        let (c, by) = asking(c);
+        Component { beside: Some((first, by)), ..c }
+    };
+    AskedBy { strategies: stated().into(), runs: Arc::new(runs) }
 }
 
 /// Every cell there is.
@@ -69,37 +106,45 @@ pub fn wanted((lo, hi): Cuboid, priority: f32) -> Entry {
 }
 
 /// Wants all the edge holds.
+#[derive(Default)]
 pub struct All;
 
 impl Strategy for All {
     const NAME: &'static str = "all";
     const ASKS: bool = false;
-    fn wants(_: &State, _: &State, _: &[Option<&State>], _: &Knobs) -> Vec<Entry> {
+    fn wants(&mut self, _: &State, _: &State, _: &[Option<&State>], _: &Knobs) -> Vec<Entry> {
         vec![wanted(EVERYWHERE, 0.0)]
     }
 }
 
 /// Wants what the heuristic names, the highest priority first, but what the source cannot ever give;
 /// all, where no heuristic is bound: nothing says then what matters.
+#[derive(Default)]
 pub struct ByPriority;
 
 impl Strategy for ByPriority {
     const NAME: &'static str = "by_priority";
     const INPUTS: &'static [fn() -> Port] = &[|| world_state::port(In::heuristic)];
-    fn wants(_: &State, told: &State, inputs: &[Option<&State>], _: &Knobs) -> Vec<Entry> {
-        let Some(heuristic) = inputs[0] else { return vec![wanted(EVERYWHERE, 0.0)] };
-        let never = |e: &&Entry| told.entries.iter().any(|t| t.mark == Mark::CannotEver && t.covers(e));
-        let of = |e: &Entry| Entry { mark: Mark::Wanted, ..*e };
-        let mut wanted: Vec<Entry> = heuristic.entries.iter().filter(|e| !never(e)).map(of).collect();
-        wanted.sort_by(|a, b| b.priority.total_cmp(&a.priority));
-        wanted
+    fn wants(&mut self, _: &State, told: &State, inputs: &[Option<&State>], _: &Knobs) -> Vec<Entry> {
+        by_what_matters(told, inputs[0])
     }
+}
+
+/// What `heuristic` names, each box to be wanted, the highest priority first, but what the source
+/// cannot ever give, as it `told`; everything without a heuristic.
+pub(super) fn by_what_matters(told: &State, heuristic: Option<&State>) -> Vec<Entry> {
+    let Some(heuristic) = heuristic else { return vec![wanted(EVERYWHERE, 0.0)] };
+    let never = |e: &&Entry| told.entries.iter().any(|t| t.mark == Mark::CannotEver && t.covers(e));
+    let of = |e: &Entry| Entry { mark: Mark::Wanted, ..*e };
+    let mut wanted: Vec<Entry> = heuristic.entries.iter().filter(|e| !never(e)).map(of).collect();
+    wanted.sort_by(|a, b| b.priority.total_cmp(&a.priority));
+    wanted
 }
 
 /// The storage `c`, its first input the edge its strategies are of, with what runs the one picked:
 /// the component, and the maker of what its function `wish` is called on (see the module's
 /// documentation).
-pub fn asking(mut c: Component) -> (Component, MakeNode) {
+fn asking(mut c: Component) -> (Component, MakeNode) {
     let Some(Receiver::Strategies(all)) = c.inputs[0].receiver.clone() else { unreachable!("strategies stated") };
     let strategies: Vec<(Choice, Vec<PortRole>)> = all.iter().map(|s| (s.clone(), s.inputs().map(|p| p.role()).collect())).collect();
     let over = c.inputs[0].name;
@@ -120,12 +165,13 @@ pub fn asking(mut c: Component) -> (Component, MakeNode) {
     let said = Arc::new(AtomicU32::new(0));
     let by = node_maker(move |k| {
         Box::new(Asks {
-            strategies: strategies.clone(),
+            strategies: strategies.iter().map(|(s, heard)| (s.does::<MakeWants>().map(|make| make()), heard.clone())).collect(),
             holds: over.held,
             knobs: k.clone(),
             count: said.clone(),
             own: State::default(),
             source: State::default(),
+            past: 0,
             inputs: HashMap::new(),
             never: 0,
             wish: None,
@@ -135,10 +181,12 @@ pub fn asking(mut c: Component) -> (Component, MakeNode) {
     (c, by)
 }
 
+/// A strategy, none where its code runs elsewhere, and the inputs it reads.
+type Stated = (Option<Box<dyn Wants>>, Vec<PortRole>);
+
 /// What `wish` is called on: what it goes by.
 struct Asks {
-    /// The strategies, each with the inputs it reads.
-    strategies: Vec<(Choice, Vec<PortRole>)>,
+    strategies: Vec<Stated>,
     /// The information the edge holds, as bits of its type's parts.
     holds: PartBits,
     knobs: Knobs,
@@ -147,6 +195,9 @@ struct Asks {
     /// input holds.
     own: State,
     source: State,
+    /// The number of what its storage took last before nothing was told here: it answers what is
+    /// asked no more; 0: none.
+    past: u32,
     inputs: HashMap<PortRole, State>,
     /// The information wanted so far that the edge does not hold.
     never: PartBits,
@@ -158,14 +209,15 @@ struct Asks {
 
 impl DynNode for Asks {
     fn call(&mut self, _: usize, io: &mut Io) {
-        if let Some(took) = io.read_if::<Value>(In::took).and_then(Value::state) {
+        if let Some(took) = io.read_if::<Value>(In::took).and_then(Value::state).filter(|t| t.serial == 0 || t.serial != self.past) {
             let own = State { as_of: took.serial, ..State::default() };
             let source = State { as_of: 0, hints: Default::default(), ..took };
             self.another |= (&self.own, &self.source) != (&own, &source);
             (self.own, self.source) = (own, source);
         }
         let mut known = true;
-        for &role in &self.strategies[self.picked()].1 {
+        let picked = self.picked();
+        for &role in &self.strategies[picked].1 {
             let Some(now) = io.read_if::<Value>(role) else { continue };
             if let Some(now) = now.state().filter(|now| self.inputs.get(&role) != Some(now)) {
                 self.inputs.insert(role, now);
@@ -187,6 +239,12 @@ impl DynNode for Asks {
             (self.knobs, self.another) = (knobs.clone(), true);
         }
     }
+    fn goes_on_untold(&mut self) {
+        self.strategies.iter_mut().for_each(|(s, _)| *s = s.as_ref().map(|s| s.anew()));
+        // Said by a number of its own again, so that it is answered again.
+        self.past = if self.own.as_of == 0 { self.past } else { self.own.as_of };
+        (self.own, self.source, self.wish, self.another) = (State::default(), State::default(), None, true);
+    }
 }
 
 impl Asks {
@@ -198,8 +256,9 @@ impl Asks {
     /// Asks the strategy what it wants now; asked again at once where it wanted information the edge
     /// does not hold, told so.
     fn decide(&mut self) {
-        let (strategy, heard) = &self.strategies[self.picked()];
-        let wants: Wants = *strategy.does().expect("a strategy of a world's edge (`strategy`)");
+        let picked = self.picked();
+        let (strategy, heard) = &mut self.strategies[picked];
+        let strategy = strategy.as_mut().expect("a strategy of a world's edge (`strategy`)");
         let inputs: Vec<Option<&State>> = heard.iter().map(|role| self.inputs.get(role)).collect();
         let mut wanted = loop {
             let mut told = self.source.clone();
@@ -207,7 +266,7 @@ impl Asks {
                 let (lo, hi) = EVERYWHERE;
                 told.entries.push(Entry { lo, hi, info: self.never, priority: 0.0, mark: Mark::CannotEver, as_of: self.own.as_of });
             }
-            let wanted = wants(&self.own, &told, &inputs, &self.knobs);
+            let wanted = strategy.wants(&self.own, &told, &inputs, &self.knobs);
             let never = wanted.iter().fold(self.never, |all, e| all | (e.info & !self.holds));
             if never == self.never {
                 break wanted;
@@ -221,7 +280,7 @@ impl Asks {
             e.as_of = self.own.as_of;
             all || e.info != 0
         });
-        let State { as_of, hints, .. } = self.own;
+        let (as_of, hints) = (self.own.as_of, strategy.hints(self.own.hints));
         // What was wanted already is no other wish for being wanted still.
         let alike = |a: &Entry, b: &Entry| Entry { as_of: b.as_of, ..*a } == *b;
         let same = self.wish.as_ref().is_some_and(|w| w.hints == hints && w.entries.len() == wanted.len() && w.entries.iter().zip(&wanted).all(|(a, b)| alike(a, b)));

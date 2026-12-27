@@ -9,30 +9,88 @@
 use std::{any::Any, collections::BTreeMap, sync::Arc};
 
 use super::VoxelVolume;
-use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, MakeAsking, MakeNode, OutputRole, Port, Read, Role, Write};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, MakeAsking, OutputRole, Port, Read, Role, Write};
 
 mr_core::roles! { in { changes, asked } out { volume, held, state } }
 
 /// A box of cells: its lowest, and the cell past its highest on each axis.
 pub type Cuboid = ([i32; 3], [i32; 3]);
 
+/// What a storage is asked for: it gives the cells of what is wanted and is not held yet, and this
+/// run's changes to all that is wanted or held; so it need know nothing of who asks, nor of what it
+/// gave before.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Asked {
+    pub wanted: Vec<Cuboid>,
+    /// Given before.
+    pub held: Vec<Cuboid>,
+    /// What the asker has no need of.
+    pub let_go: Vec<Cuboid>,
+    /// The side of the aligned cubes the next cells are named by.
+    pub side: i32,
+}
+
+/// Whether `cell` lies in the box `of`.
+fn is_in(cell: [i32; 3], of: &Cuboid) -> bool {
+    (0..3).all(|a| (of.0[a]..of.1[a]).contains(&cell[a]))
+}
+
+impl Asked {
+    /// Every cell there is wanted, none held.
+    pub fn everything() -> Asked {
+        Asked { wanted: vec![([i32::MIN; 3], [i32::MAX; 3])], side: 1, ..Asked::default() }
+    }
+
+    /// What is given for it of a storage telling its cells of a box by `held`, by (z, y, x), after
+    /// taking in `changes`: box by box as wanted, the cells of each in that order, one of several
+    /// boxes with the first; then of the changes, in theirs, those to what is held, and those
+    /// clearing a cell of what is wanted.
+    pub fn given(&self, held: impl Fn(Cuboid) -> Vec<([i32; 3], u16)>, changes: impl Iterator<Item = ([i32; 3], u16)>) -> Vec<([i32; 3], u16)> {
+        let holds = |all: &[Cuboid], cell| all.iter().any(|b| is_in(cell, b));
+        let mut given = vec![];
+        for (k, &b) in self.wanted.iter().enumerate() {
+            let mut cells = held(b);
+            cells.retain(|c| !holds(&self.held, c.0) && !holds(&self.wanted[..k], c.0));
+            cells.sort_unstable_by_key(|&([x, y, z], _)| [z, y, x]);
+            given.extend(cells);
+        }
+        given.extend(changes.filter(|&(cell, material)| holds(&self.held, cell) || material == 0 && holds(&self.wanted, cell)));
+        given
+    }
+
+    /// Whether it says something of every cell of the box `of`, by one entry: none of them is of
+    /// what is left.
+    pub fn names(&self, of: Cuboid) -> bool {
+        let all = [&self.wanted, &self.held, &self.let_go].into_iter().flatten();
+        all.into_iter().any(|b| (0..3).all(|a| b.0[a] <= of.0[a] && of.1[a] <= b.1[a]))
+    }
+
+    /// The aligned cube of `cell` ([`Asked::side`]), z first: they are gone through in this order.
+    pub fn cube(&self, [x, y, z]: [i32; 3]) -> [i32; 3] {
+        [z, y, x].map(|v| v.div_euclid(self.side))
+    }
+
+    /// The cells of the cube `cube`.
+    pub fn cells([z, y, x]: [i32; 3], side: i32) -> Cuboid {
+        let whole = |v: i64| v.clamp(i32::MIN.into(), i32::MAX.into()) as i32;
+        let at = |more: i64| [x, y, z].map(|v| whole((i64::from(v) + more) * i64::from(side)));
+        (at(0), at(1))
+    }
+}
+
 /// A batch of changes as a storage takes it: each cell with its new material (0: cleared). A
 /// frame's changes are a set: no cell twice.
 pub trait Changes: Any + Send + Sync {
-    /// What is said back over their edge ([`Port::back`]), by which a storage is asked for a box of
+    /// What is said back over their edge ([`Port::back`]), by which a storage is asked for boxes of
     /// what it holds and says which it gave.
     type Said: Any + Send + Sync;
-    /// The box asked for by `asked`, the input of that name: everything where nothing is bound
-    /// there; none where it names none.
-    fn asked(asked: Option<&Self::Said>) -> Option<Cuboid>;
-    /// What a storage says of the cells it gives for `asked`.
-    fn answered(asked: Option<&Self::Said>) -> Self::Said;
-    /// The storage `c` with what runs its strategies and says what the one picked wants, its functions
-    /// after those of `c`; and the maker of what those are called on, by their index from 0.
-    fn asking(c: Component) -> (Component, MakeNode);
-    /// Both in WGSL, of the input `asked` and the output `state` of the node whose code it joins:
-    /// `$self.asks()`, whether a box is asked for, `$self.asked_lo()` and `$self.asked_hi()`, its
-    /// lowest cell and the cell past its highest, and the function `state`.
+    /// What is asked for by `asked`, the input of that name: everything where nothing is bound
+    /// there; nothing where it states nothing.
+    fn asked(asked: Option<&Self::Said>) -> Asked;
+    /// What a storage says of the cells it gives for `asked`, `next` the box its next cells lie in.
+    fn answered(asked: Option<&Self::Said>, next: Option<Cuboid>) -> Self::Said;
+    /// Both in WGSL, of the input `asked` and the output `state` of the node whose code it joins: what
+    /// is asked for, entry by entry, and the function `state`, which calls `$self.next()`.
     const SAID_WGSL: &'static str;
     fn each(&self) -> impl Iterator<Item = ([i32; 3], u16)> + '_;
     /// The batch setting `cells`, no cell twice.
@@ -80,17 +138,28 @@ pub trait Layout: VoxelVolume + Clone + Default + Send + Sync + 'static {
     fn held(&self, asked: Cuboid) -> Vec<([i32; 3], u16)> {
         held(self, asked)
     }
+    /// Where its next cells lie: of the aligned cubes `asked` names them by, the first by (z, y, x)
+    /// holding one that `asked` says nothing of; none where there is none, or nothing is wanted. By
+    /// default asked of its volume ([`next`]); a layout stating its own `held` for what its cells lie
+    /// apart states this too.
+    fn next(&self, asked: &Asked) -> Option<Cuboid> {
+        next(self, asked)
+    }
     /// Its value at output `port`, a view of the layout (by default those of [`component`]: the
-    /// volume; what it holds of the box its input `asked` names, as the changes from nothing to it,
-    /// sorted by (z, y, x); and what that is, [`Changes::answered`]).
+    /// volume; what its input `asked` asks for, [`Asked::given`]; and what that is,
+    /// [`Changes::answered`]).
     fn give(io: &mut Io, port: Out, layout: Arc<Self>) {
         match port {
             Out::volume => super::give(io, port, layout),
             Out::held => {
                 let asked = Self::By::asked(io.read_if(In::asked));
-                io.write(port, sorted::<Self::By>(asked.map_or(vec![], |b| layout.held(b))));
+                let given = asked.given(|b| layout.held(b), io.read::<Self::By>(In::changes).each());
+                io.write(port, Self::By::of(given));
             }
-            Out::state => io.write(port, Self::By::answered(io.read_if(In::asked))),
+            Out::state => {
+                let asked = io.read_if(In::asked);
+                io.write(port, Self::By::answered(asked, layout.next(&Self::By::asked(asked))));
+            }
         }
     }
     /// Whether it is made from its code's words ([`Layout::of_words`]).
@@ -100,12 +169,6 @@ pub trait Layout: VoxelVolume + Clone + Default + Send + Sync + 'static {
         let _ = words;
         unreachable!("a layout not made from its words")
     }
-}
-
-/// `cells` as the batch setting them, in the order what a storage holds is given in: by (z, y, x).
-fn sorted<B: Changes>(mut cells: Vec<([i32; 3], u16)>) -> B {
-    cells.sort_unstable_by_key(|&([x, y, z], _)| [z, y, x]);
-    B::of(cells)
 }
 
 /// Every non-empty cell of `volume` in the box `asked` with its material, by what any volume
@@ -154,6 +217,40 @@ pub fn held<V: VoxelVolume + ?Sized>(volume: &V, asked: Cuboid) -> Vec<([i32; 3]
     cells
 }
 
+/// Where the next cells of `volume` lie ([`Layout::next`]), by what any volume answers: the cubes
+/// its bounds meet halved along z, then y, then x, those it says are empty and those `asked` names
+/// passed over whole, so cells lying far apart cost no look at each cube between them.
+pub fn next<V: VoxelVolume + ?Sized>(volume: &V, asked: &Asked) -> Option<Cuboid> {
+    let (min, max) = volume.bounds();
+    if asked.wanted.is_empty() || (0..3).any(|a| max[a] <= min[a]) {
+        return None;
+    }
+    // Ranges of cubes, z first; those last looked at at the end.
+    let (first, last) = (asked.cube(min), asked.cube(max.map(|v| v - 1)));
+    let mut left = vec![[0, 1, 2].map(|a| (first[a], last[a]))];
+    while let Some(at) = left.pop() {
+        let (lo, hi) = (Asked::cells(at.map(|r| r.0), asked.side).0, Asked::cells(at.map(|r| r.1), asked.side).1);
+        let (lo, hi) = ([0, 1, 2].map(|a| lo[a].max(min[a])), [0, 1, 2].map(|a| hi[a].min(max[a])));
+        if asked.names((lo, hi)) || volume.empty(lo, hi) {
+            continue;
+        }
+        if let Some(a) = (0..3).find(|&a| at[a].0 < at[a].1) {
+            let middle = at[a].0 + (at[a].1.abs_diff(at[a].0) / 2) as i32;
+            let (mut before, mut after) = (at, at);
+            (before[a].1, after[a].0) = (middle, middle + 1);
+            left.extend([after, before]);
+        } else if (lo[2]..hi[2]).any(|z| (lo[1]..hi[1]).any(|y| (lo[0]..hi[0]).any(|x| volume.material([x, y, z]) != 0 && !asked.names(one([x, y, z]))))) {
+            return Some(Asked::cells(at.map(|r| r.0), asked.side));
+        }
+    }
+    None
+}
+
+/// The box of `cell` alone.
+pub fn one(cell: [i32; 3]) -> Cuboid {
+    (cell, cell.map(|v| v.saturating_add(1)))
+}
+
 /// The box `asked` within the bounds of `volume`.
 fn within<V: VoxelVolume + ?Sized>(volume: &V, asked: Cuboid) -> Cuboid {
     let (min, max) = volume.bounds();
@@ -171,26 +268,108 @@ pub fn listed<V: VoxelVolume>(volume: &V, asked: Cuboid, count: usize, cells: im
     cells.filter(|(c, _)| (0..3).all(|a| (lo[a]..hi[a]).contains(&c[a]))).collect()
 }
 
-/// [`held`] in WGSL, for a storage whose state lives where its code runs: the cells of the box
-/// within the bounds in order, one after another in the one call the function is. So its time grows
-/// with that box, not with what is held: seconds from 256 cells a side, where a call may meet its
-/// time limit and the run fail, naming it. A large world is asked for in pieces
-/// ([`crate::nodes::held_pieces`]).
+/// [`Asked::given`] and [`next`] in WGSL, for a storage whose state lives where its code runs, the
+/// cells of the boxes wanted one after another in the one call the function is, stretches the volume
+/// says are empty passed over. So its time grows with what is wanted: seconds for a full world of
+/// 256 cells a side, where a call may meet its time limit and the run fail, naming it. A large world
+/// is asked for in pieces ([`crate::edges::the_world::in_pieces`]).
 const HELD_WGSL: &str = "
-fn $self.held() {
-    if (!$self.asks()) { return; }
-    let lo = max($self.asked_lo(), $self.volume.bounds_min());
-    let hi = min($self.asked_hi(), $self.volume.bounds_max());
+fn $self.within(cell: vec3<i32>, i: u32) -> bool {
+    return all($self.asked_lo(i) <= cell) && all(cell < $self.asked_hi(i));
+}
+fn $self.held_of(i: u32) {
+    let lo = max($self.asked_lo(i), $self.volume.bounds_min());
+    let hi = min($self.asked_hi(i), $self.volume.bounds_max());
+    if (any(hi <= lo)) { return; }
     for (var z = lo.z; z < hi.z; z++) {
+        if (z == lo.z || (z & 7) == 0) {
+            let past = min(hi.z, (z | 7) + 1);
+            if ($self.vacant(vec3<i32>(lo.xy, z), vec3<i32>(hi.xy, past))) { z = past - 1; continue; }
+        }
         for (var y = lo.y; y < hi.y; y++) {
+            if (y == lo.y || (y & 7) == 0) {
+                let past = min(hi.y, (y | 7) + 1);
+                if ($self.vacant(vec3<i32>(lo.x, y, z), vec3<i32>(hi.x, past, z + 1))) { y = past - 1; continue; }
+            }
             for (var x = lo.x; x < hi.x; x++) {
-                let material = $self.volume.material(vec3<i32>(x, y, z));
-                if (material != 0u) { $emit.held($type.held(x, y, z, material)); }
+                let cell = vec3<i32>(x, y, z);
+                let material = $self.volume.material(cell);
+                if (material == 0u) { continue; }
+                var given = false;
+                for (var k = 0u; k < $self.entries(); k++) {
+                    let mark = $self.mark(k);
+                    if ((mark == 2u || (mark == 1u && k < i)) && $self.within(cell, k)) { given = true; break; }
+                }
+                if (!given) { $emit.held($type.held(x, y, z, material)); }
             }
         }
     }
 }
+fn $self.held() {
+    for (var i = 0u; i < $self.entries(); i++) {
+        if ($self.mark(i) == 1u) { $self.held_of(i); }
+    }
+    for (var c = 0u; c < $count.changes; c++) {
+        let change = $any.changes(c);
+        for (var k = 0u; k < $self.entries(); k++) {
+            let mark = $self.mark(k);
+            if ((mark == 2u || (mark == 1u && change.material == 0u)) && $self.within(vec3<i32>(change.cx, change.cy, change.cz), k)) {
+                $emit.held(change);
+                break;
+            }
+        }
+    }
+}
+fn $self.names(lo: vec3<i32>, hi: vec3<i32>) -> bool {
+    for (var k = 0u; k < $self.entries(); k++) {
+        let mark = $self.mark(k);
+        if ((mark == 1u || mark == 2u || mark == 7u) && all($self.asked_lo(k) <= lo) && all(hi <= $self.asked_hi(k))) { return true; }
+    }
+    return false;
+}
+fn $self.passed(lo: vec3<i32>, hi: vec3<i32>) -> bool {
+    return $self.names(lo, hi) || $self.vacant(lo, hi);
+}
+fn $self.next() -> vec4<i32> {
+    var wanted = false;
+    for (var k = 0u; k < $self.entries(); k++) { wanted = wanted || $self.mark(k) == 1u; }
+    let least = $self.volume.bounds_min();
+    let past = $self.volume.bounds_max();
+    if (!wanted || any(past <= least)) { return vec4<i32>(0); }
+    let side = $self.asked_side();
+    let first = least - ((least % side) + side) % side;
+    for (var z = first.z; z < past.z; z += side) {
+        let lz = max(z, least.z);
+        let hz = min(z + side, past.z);
+        if ($self.passed(vec3<i32>(least.xy, lz), vec3<i32>(past.xy, hz))) { continue; }
+        for (var y = first.y; y < past.y; y += side) {
+            let ly = max(y, least.y);
+            let hy = min(y + side, past.y);
+            if ($self.passed(vec3<i32>(least.x, ly, lz), vec3<i32>(past.x, hy, hz))) { continue; }
+            for (var x = first.x; x < past.x; x += side) {
+                let lo = vec3<i32>(max(x, least.x), ly, lz);
+                let hi = vec3<i32>(min(x + side, past.x), hy, hz);
+                if ($self.passed(lo, hi)) { continue; }
+                for (var cz = lo.z; cz < hi.z; cz++) {
+                    for (var cy = lo.y; cy < hi.y; cy++) {
+                        for (var cx = lo.x; cx < hi.x; cx++) {
+                            let cell = vec3<i32>(cx, cy, cz);
+                            if ($self.volume.material(cell) != 0u && !$self.names(cell, cell + 1)) { return vec4<i32>(x, y, z, 1); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return vec4<i32>(0);
+}
 ";
+
+/// Whether the volume says a box is empty, in WGSL: where it offers that, and where it does not.
+const VACANT_WGSL: [&str; 2] = [
+    "fn $self.vacant(lo: vec3<i32>, hi: vec3<i32>) -> bool { return $self.volume.empty(lo, hi); }\n",
+    "fn $self.vacant(lo: vec3<i32>, hi: vec3<i32>) -> bool { return false; }\n",
+];
 
 /// The bounds of a set of cells kept by the changes: per axis, the cells at each coordinate.
 #[derive(Clone, Default)]
@@ -248,15 +427,11 @@ impl Extent {
 #[derive(Default)]
 pub struct Kept<T>(Arc<T>, u64);
 
-/// What a storage kept by `B` is with what runs its strategies
-/// ([`Component::asks`](field@Component::asks)): the one place where any storage gets what runs it,
-/// called on an object beside its node's.
-pub fn asking<B: Changes>() -> MakeAsking {
-    Arc::new(|c: Component| {
-        let first = c.functions.len();
-        let (c, by) = B::asking(c);
-        Component { beside: Some((first, by)), ..c }
-    })
+/// What a storage taking its changes at the port `changes` is with what runs its strategies
+/// ([`Component::asks`](field@Component::asks)), as the type of those changes states it for any
+/// receiver ([`Port::asked_by`]).
+pub fn asking(changes: &Port) -> Option<MakeAsking> {
+    own(changes).asked_by.map(|by| by().runs)
 }
 
 impl<T: Layout> Kept<T> {
@@ -356,34 +531,35 @@ fn said_port(changes: &Port, role: impl Role) -> Port {
     Port { name: role.name(), ..said(mr_core::PortRole::UNNAMED) }
 }
 
-/// The input `asked` of a storage kept by what its input `changes` takes: the box `held` is to give
-/// the cells of ([`Changes::asked`]); unbound, everything. The storage keeps nothing of it, so what
-/// is asked for next is the asker's to know.
+/// The input `asked` of a storage kept by what its input `changes` takes: what `held` is to give
+/// ([`Changes::asked`]), as whoever reads that says it; unbound, everything. It holds what is asked
+/// while that stands: the storage keeps nothing of it, so what is asked for next is the asker's to
+/// know.
 pub fn asked_port(changes: &Port) -> Port {
-    said_port(changes, In::asked).optional()
+    said_port(changes, In::asked).hears(Out::held.name()).standing_asked()
 }
 
-/// Its output `state`: which box `held` gives, and as of which value of the edge
-/// ([`Changes::answered`]).
+/// Its output `state`: which boxes `held` gives, as of which value of the edge, and where the next
+/// cells lie ([`Changes::answered`]).
 pub fn state_port(changes: &Port) -> Port {
-    said_port(changes, Out::state)
+    said_port(changes, Out::state).says(Out::held.name())
 }
 
-/// The functions giving a storage's outputs `held` and `state`, from its input
-/// `asked`, in `apis`, where its state is.
+/// The functions giving a storage's outputs `held` and `state`, from its input `asked` and, the
+/// first, this run's changes, in `apis`, where its state is.
 pub fn giving_held(apis: Vec<&'static str>) -> [FnDecl; 2] {
     let asked = In::asked.read(Access::AtAny);
     let gives = |port: Out| vec![port.write(mr_core::Out::Emit)];
     [
-        FnDecl { reads: vec![asked, Read::State], writes: gives(Out::held), apis: apis.clone(), ..FnDecl::new("held", Domain::Once) },
-        FnDecl { reads: vec![asked], writes: gives(Out::state), apis, ..FnDecl::new("state", Domain::Once) },
+        FnDecl { reads: vec![asked, In::changes.read(Access::AtAny), Read::State], writes: gives(Out::held), apis: apis.clone(), ..FnDecl::new("held", Domain::Once) },
+        FnDecl { reads: vec![asked, Read::State], writes: gives(Out::state), apis, ..FnDecl::new("state", Domain::Once) },
     ]
 }
 
 /// A storage's component: inputs `changes` (`changes`, a port of [`Layout::By`]) and `asked`
 /// ([`asked_port`]); outputs `volume` (`volume`, a port of this type with what it offers), `held`,
-/// what it holds of the box asked for as the changes from nothing to it, and `state`, which box
-/// that is and as of which value of the edge; functions `update` (where [`Update`] says), `volume`,
+/// what is asked for of what it holds, and `state`, which boxes those are, as of which value of the
+/// edge, and where its next cells lie; functions `update` (where [`Update`] says), `volume`,
 /// in scalar code ([`Kept::volume`]) and in `wgsl` where it has that, `held`, where the update
 /// runs, and `state`; and what runs its strategies ([`asking`]).
 pub fn component<T: Layout>(
@@ -398,15 +574,16 @@ pub fn component<T: Layout>(
     let scalar = format!("{}::{{Kept::<{layout}>::volume}}", module_path!()).leak();
     let wgsl = wgsl.map(|w| match update {
         Update::Once => w,
-        Update::PerChange => &*[w, T::By::SAID_WGSL, HELD_WGSL].concat().leak(),
+        Update::PerChange => &*[w, VACANT_WGSL[usize::from(!volume.offers.contains(&"empty"))], T::By::SAID_WGSL, HELD_WGSL].concat().leak(),
     });
     let code = wgsl.map(|w| ("wgsl", w)).into_iter().chain([("scalar", &*scalar)]).collect();
+    let asks = asking(&changes);
     let (asked, held, state) = (asked_port(&changes), held_port(&changes), state_port(&changes));
     let mut c = component_of::<T>(doc, changes, vec![volume], update, code);
     c.functions.extend(giving_held(c.functions[0].apis.clone()));
     c.inputs.push(asked);
     c.outputs.extend([held, state]);
-    Component { asks: Some(asking::<T::By>()), ..c }
+    Component { asks, ..c }
 }
 
 /// A storage's component of several outputs, each a view of its layout ([`Layout::give`]):

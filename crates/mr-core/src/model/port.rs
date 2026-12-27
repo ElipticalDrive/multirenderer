@@ -133,6 +133,9 @@ pub struct Port {
     /// Where its type is answered back ([`Port::back`](fn@Port::back)): the type of what its
     /// receivers say, as a port of it of a name.
     pub back: Option<fn(PortRole) -> Port>,
+    /// Where its type is answered back: by what strategies any receiver of it may ask, and what runs
+    /// them ([`Port::asked_by`](fn@Port::asked_by)).
+    pub asked_by: Option<fn() -> AskedBy>,
     /// For an input of a type answered back: how it has its part in that ([`Receiver`]).
     pub receiver: Option<Receiver>,
     /// For an output: the port of its node over whose edge it is said to the other side
@@ -141,6 +144,9 @@ pub struct Port {
     /// For an input: the port of its node over whose edge the other side says it
     /// ([`Port::hears`](fn@Port::hears)).
     pub hears: Option<&'static str>,
+    /// For an input that hears: it holds what is asked in every run while that stands
+    /// ([`Port::standing_asked`]).
+    pub holds_asked: bool,
     /// Where values of its type are said by several makers at once: how those of one moment, one of
     /// each, are one value ([`Port::together`](fn@Port::together)).
     pub together: Option<ChangesJoin>,
@@ -358,9 +364,11 @@ impl Port {
             labelled: false,
             changes: None,
             back: None,
+            asked_by: None,
             receiver: None,
             says: None,
             hears: None,
+            holds_asked: false,
             together: None,
             numbered: None,
             one_input: false,
@@ -374,15 +382,15 @@ impl Port {
     pub(crate) fn of_its_type(&self, name: &'static str) -> Port {
         // Every field named: one added says here whose it is. First the type's.
         let Port {
-            ty, ty_name, code, own_code, stored, splittings, streamings, element, type_fns, empty, parts, held, category, changes, back, together,
+            ty, ty_name, code, own_code, stored, splittings, streamings, element, type_fns, empty, parts, held, category, changes, back, asked_by, together,
             numbered, one_input, generators, follows, modes,
             // Its node's.
             name: _, need: _, spare: _, reads_number: _, starts_as: _, kept_as: _, reads_own: _, list: _, within: _, offers: _, uses: _,
             only_with: _, carries: _, reads: _, only_while: _, needed_while: _, gives: _, truth_of: _, towards: _, labelled: _, receiver: _,
-            says: _, hears: _, handed_on: _,
+            says: _, hears: _, holds_asked: _, handed_on: _,
         } = self.clone();
         Port {
-            ty, ty_name, code, own_code, stored, splittings, streamings, element, type_fns, empty, parts, held, category, changes, back, together,
+            ty, ty_name, code, own_code, stored, splittings, streamings, element, type_fns, empty, parts, held, category, changes, back, asked_by, together,
             numbered, one_input, generators, follows, modes,
             ..Port::of::<()>(name)
         }
@@ -634,6 +642,7 @@ impl Port {
             category: v.category,
             changes: v.changes,
             back: v.back,
+            asked_by: v.asked_by,
             numbered: v.numbered,
             one_input: v.one_input,
             offers: vec![],

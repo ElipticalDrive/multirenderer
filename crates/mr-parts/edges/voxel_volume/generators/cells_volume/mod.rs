@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::edges::{
-    voxel_volume::{self, VoxelVolume, kept},
+    voxel_volume::{self, VoxelVolume, kept::{self, Asked}},
     the_world::{geometry, world_state::{self, Cuboid}},
 };
 use crate::nodes::changes_volume::{In, Out};
@@ -44,14 +44,19 @@ impl DynNode for Node {
         } else if f == 1 {
             voxel_volume::give(io, Out::volume, volume(self));
         } else if f == 3 {
-            io.write(Out::state, world_state::answered(io.read_if(In::asked)));
+            let said = io.read_if::<world_state::Value>(In::asked);
+            let asked = <geometry::Value as kept::Changes>::asked(said);
+            // Of nothing wanted there is no next.
+            let left = self.0.0.keys().filter(|&&c| !asked.wanted.is_empty() && !asked.names(kept::one(c)));
+            let next = left.map(|&c| asked.cube(c)).min().map(|cube| Asked::cells(cube, asked.side));
+            io.write(Out::state, world_state::answered(said, next));
         } else {
+            let asked = <geometry::Value as kept::Changes>::asked(io.read_if(In::asked));
             let inside = |c: &[i32; 3], (lo, hi): Cuboid| (0..3).all(|a| lo[a] <= c[a] && c[a] < hi[a]);
-            let asked = world_state::asked(io.read_if(In::asked));
-            let cells = self.0.0.iter().filter(|(c, _)| asked.is_some_and(|b| inside(c, b)));
-            let mut held: Vec<geometry::Change> = cells.map(|(&c, &m)| (c, m).into()).collect();
-            held.sort_by_key(|c| [c.cell[2], c.cell[1], c.cell[0]]);
-            io.write::<geometry::Value>(Out::held, Arc::new(held));
+            let held = |b| self.0.0.iter().filter(|(c, _)| inside(c, b)).map(|(&c, &m)| (c, m)).collect();
+            let changes = io.read::<geometry::Value>(In::changes);
+            let given = asked.given(held, changes.iter().map(|c| (c.cell, c.material)));
+            io.write::<geometry::Value>(Out::held, Arc::new(given.into_iter().map(geometry::Change::from).collect()));
         }
     }
 }
@@ -82,7 +87,7 @@ pub fn reference() -> Component {
         code: vec![("scalar", concat!(module_path!(), "::{volume}"))],
         meta: &[("is", "reference")],
         known: mr_core::known_maker(known::answers),
-        asks: Some(kept::asking::<geometry::Value>()),
+        asks: kept::asking(&changes),
         ..Component::new(
             "Reference storage: an ordered map of the non-empty cells.",
             mr_core::node_maker(|_| Box::<Node>::default()),

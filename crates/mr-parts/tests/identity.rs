@@ -236,8 +236,8 @@ fn type_of(t: &NodeType, input: &str) -> Option<TypeId> {
 /// it is of, passes identity on and nothing is told; one answering from its state alone, or writing
 /// it as it answers, begins one of its own and the two are told of. What is made from changes, is
 /// none itself and may meet other data of the world must keep them to be whole: a storage, all of
-/// whose outputs of that data always begin one. What only gives changes on is none, its reader
-/// keeping them. Each beside what it is made from is not told of.
+/// whose outputs of that data always begin one. What gives changes on is none in that, its reader
+/// keeping them: a storage too, of what it holds, which it gives with the changes of each run. Each beside what it is made from is not told of.
 #[test]
 fn every_component_passes_on_or_begins_as_it_declares() {
     let lib = mr_parts::library();
@@ -283,7 +283,7 @@ fn every_component_passes_on_or_begins_as_it_declares() {
                 (true, false) => "keeping its own copy",
                 (false, false) => "making its own",
             };
-            if storage && of.iter().any(|&i| changes(&c.inputs[i])) && asked.contains(&o.typed()) {
+            if storage && !changes(o) && of.iter().any(|&i| changes(&c.inputs[i])) && asked.contains(&o.typed()) {
                 storages += 1;
                 assert!(!asks, "{}: a storage of changes answering from them alone", p.name);
             }

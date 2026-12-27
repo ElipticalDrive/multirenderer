@@ -104,27 +104,23 @@ fn giving(lib: &Library, name: &str, port: Port) -> &'static str {
     c.outputs.iter().find(|o| o.typed() == port.typed()).unwrap().name
 }
 
-/// The component giving what a storage holds in pieces, by the edge types of its ports alone: it
-/// takes and gives a world's changes, and says what it asks for and what it gave.
-fn pieces(lib: &Library) -> &'static str {
-    let (world, state) = (geometry::port(mr_core::PortRole::UNNAMED).typed(), world_state::port(mr_core::PortRole::UNNAMED).typed());
-    let of = |ports: &[Port], ty| ports.iter().filter(|p| p.typed() == ty).count();
-    let found = |c: Component| of(&c.inputs, world) == 2 && of(&c.outputs, world) == 1 && of(&c.outputs, state) == 2;
-    lib.components().iter().find(|(_, c)| found(c())).expect("a component giving pieces").0
-}
-
 /// How a storage is asked for what it holds.
 #[derive(Clone, Copy, PartialEq)]
 enum Saved {
     Not,
-    /// All of it, in pieces of so many cells a side, each given as it is (`pieces`) and as a stream.
+    /// All of it, in pieces of so many cells a side, each written as a stream and read back from it
+    /// (`pieces`).
     InPieces(f64),
-    /// The box the input `asked` names.
-    Box,
+    /// So, but only the boxes the input `matters` names.
+    Named(f64),
+    /// What the input `asked` names.
+    Asked,
+    /// All of it, in pieces of so many cells a side, taken by the storage named.
+    Into(f64, &'static str),
 }
 
 /// Storage `name` on the unit of the device `on`, keeping the world `world`: what it holds given as
-/// `saved` says (`held` or `pieces`, and `state` or `given`, what that is), and, where `shown`, its
+/// `saved` says (`held` or `pieces`, and `state`, what it says of that), and, where `shown`, its
 /// volume asked at every cell; or `None` where no such device opens.
 fn keeping(lib: &Library, name: &str, on: &str, shown: bool, saved: Saved) -> Option<Program> {
     let s = Structure::default();
@@ -139,24 +135,30 @@ fn keeping(lib: &Library, name: &str, on: &str, shown: bool, saved: Saved) -> Op
     let (held, state) = (giving(lib, name, geometry::port(mr_core::PortRole::UNNAMED)), giving(lib, name, world_state::port(mr_core::PortRole::UNNAMED)));
     match saved {
         Saved::Not => {}
-        Saved::Box => {
+        Saved::Asked => {
             storage.read("asked", s.input("world state").named("asked"));
             s.output(storage.out(held)).named("held");
             s.output(storage.out(state)).named("state");
         }
-        Saved::InPieces(side) => {
-            let walk = s.node(pieces(lib)).named("walk").knob("piece", side);
-            walk.read("changes", world);
-            let held = s.group(&the_world::port(mr_core::PortRole::UNNAMED).category_name()).named("kept").member("geometry", storage.out(held));
-            walk.read("held", held);
-            // As what it is said of comes.
-            walk.read("state", storage.out(state)).asynchronous();
-            storage.read("asked", walk.out("asks"));
-            let write = s.node("write").named("write").knob("way", "runs");
-            write.read("value", walk.out("piece"));
-            s.output(walk.out("piece")).named("pieces");
-            s.output(walk.out("given")).named("given");
+        Saved::InPieces(side) | Saved::Named(side) => {
+            let write = s.node("write").named("write").knob("way", "runs").knob("strategy", "in_pieces").knob("piece", side);
+            write.read("value", storage.out(held));
+            if let Saved::Named(_) = saved {
+                write.read("heuristic", s.input("world state").named("matters"));
+            }
+            let read = s.node("read").named("read").of("world changes").knob("way", "runs");
+            read.read("stream", write.out("stream"));
+            s.output(read.out("value")).named("pieces");
+            s.output(storage.out(state)).named("state");
             s.output(write.out("stream")).named("saved");
+        }
+        Saved::Into(side, into) => {
+            let filled = s.node(into).named("filled").knob("strategy", "in_pieces").knob("piece", side);
+            filled.read("changes", s.group(&the_world::port(mr_core::PortRole::UNNAMED).category_name()).named("kept").member("geometry", storage.out(held)));
+            let asks = s.node("planted_asks").named("asks_filled");
+            asks.read("volume", filled.out(giving(lib, into, voxel_volume::port(mr_core::PortRole::UNNAMED))));
+            s.output(asks.out("materials")).named("filled");
+            s.output(storage.out(state)).named("state");
         }
     }
     let g = s.built_in(lib).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -185,22 +187,21 @@ fn next(p: &mut Program) -> BTreeMap<String, Vec<u32>> {
     p.next_stored().unwrap_or_else(|e| panic!("{e}")).into_iter().map(|o| (o.0.to_string(), o.1.to_vec())).collect()
 }
 
-/// Runs `p`, given the changes `changes`, until all its storage holds is given as of them, and on
-/// until a run gives no piece, the last one's stream being a run after it, each run's outputs handed
-/// to `each`.
+/// Runs `p`, given the changes `changes`, until its storage is asked for nothing it did not give
+/// before, and on until a run gives no piece, the last one's stream being a run after it, each run's
+/// outputs handed to `each`.
 fn saved(p: &mut Program, changes: Vec<u32>, mut each: impl FnMut(BTreeMap<String, Vec<u32>>)) {
-    let given = next(p);
-    // Before the changes it says all is given too: as of the value before them.
-    let as_of = stated(&given["given"]).as_of + u32::from(!changes.is_empty());
-    each(given);
     set(p, "world.geometry", changes);
-    let mut whole = false;
+    let mut whole = 0;
     for _ in 0..100_000 {
         let given = next(p);
-        let (state, over) = (stated(&given["given"]), whole && given["pieces"].is_empty());
-        whole = state.as_of >= as_of && matches!(&state.entries[..], [Entry { lo: [i32::MIN, ..], .. }]);
+        let state = stated(&given["state"]);
+        let quiet = given.get("pieces").is_none_or(|pieces| pieces.is_empty());
+        // Of nothing asked yet it says no number.
+        whole = if state.serial > 0 && state.entries.is_empty() { whole + 1 } else { 0 };
         each(given);
-        if over {
+        // The changes set, given by the storage, taken: a run each.
+        if whole > 3 && quiet {
             return;
         }
     }
@@ -217,6 +218,29 @@ fn taken_over(p: &mut Program, times: usize) {
         next(p);
     }
     panic!("never taken over");
+}
+
+/// The storage of `p` holds the last of `worlds`, taken in one after another while nobody asked it for
+/// them: now all is asked for that `p` gives.
+fn held_before(p: &mut Program, worlds: &[World]) {
+    p.want_outputs(Some(&["materials"])).unwrap();
+    taken_over(p, 1);
+    for two in worlds.windows(2) {
+        set(p, "world.geometry", between(&two[0], &two[1]));
+        next(p);
+    }
+    p.want_outputs(None).unwrap();
+    taken_over(p, 2);
+}
+
+/// The changes from `before` to `world`, the `k`th; none of the first, which the storage of `p` holds
+/// before anything is asked for ([`held_before`]), so that it is given in pieces.
+fn unheld(p: &mut Program, k: usize, before: &World, world: &World) -> Vec<u32> {
+    if k > 0 {
+        return between(before, world);
+    }
+    held_before(p, &[before.clone(), world.clone()]);
+    vec![]
 }
 
 /// The changes `words` taken into `world`.
@@ -256,7 +280,8 @@ fn lost(lib: &Library, (name, reference): (&'static str, &'static str), next: &'
     let (mut before, mut wrong) = (World::new(), vec![]);
     for (k, world) in worlds().into_iter().enumerate() {
         let (mut kept, mut loaded) = (vec![], BTreeMap::new());
-        saved(&mut p, between(&before, &world), |mut given| {
+        let changes = unheld(&mut p, k, &before, &world);
+        saved(&mut p, changes, |mut given| {
             kept = given.remove("materials").unwrap();
             set(&mut others, "file", given.remove("saved").unwrap());
             loaded = self::next(&mut others);
@@ -283,38 +308,97 @@ fn devices(lib: &Library, name: &str) -> &'static [&'static str] {
     if there { &["cpu", "gpu"] } else { &["cpu"] }
 }
 
-/// Every storage gives of a box asked for just the cells it holds there, whatever the box's sides
-/// and place, after edits too, wherever its state is; and says which box that is, as of the value
-/// of the edge the asker names; asked for none, nothing.
+/// Every storage gives of the boxes asked for just the cells it holds there, whatever a box's sides
+/// and place, one of two boxes once, but none of what is said to be held, of which it gives what
+/// changed, cleared cells too; after edits, wherever its state is; and says which boxes those are, as
+/// of the value of the edge the asker names, and where its next cells lie; asked for none, nothing.
 #[test]
-fn a_box_of_odd_sides_is_given_cell_for_cell() {
+fn boxes_of_odd_sides_are_given_cell_for_cell() {
     let lib = asking();
     let boxes = [([-3, -9, -1], [4, -2, 10]), ([-13, 0, -7], [12, 1, 8]), ([-1, 5, -9], [30, 40, 0]), ([-9; 3], [-9, 5, 5])];
     let mut asked_there = 0;
     for (name, _) in saving(&lib) {
         for on in devices(&lib, name) {
-            let Some(mut p) = keeping(&lib, name, on, false, Saved::Box) else { continue };
+            let Some(mut p) = keeping(&lib, name, on, false, Saved::Asked) else { continue };
             asked_there += usize::from(*on != "cpu");
             let mut before = World::new();
             for (k, world) in worlds().into_iter().enumerate() {
-                let entries = boxes.get(k).map(|&(lo, hi)| Entry { lo, hi, info: 0, priority: 0.0, mark: Mark::Wanted, as_of: 0 });
-                let asked = State { serial: k as u32 + 7, as_of: k as u32 + 1, entries: entries.into_iter().collect(), ..State::default() };
+                // Of each run a box and all after it wanted, those before it held; of the last none.
+                let entry = |&(lo, hi): &([i32; 3], [i32; 3]), mark| Entry { lo, hi, info: 0, priority: 0.0, mark, as_of: 0 };
+                let (held, wanted) = (&boxes[..k.min(4)], &boxes[k.min(4)..]);
+                let away = ([-20, -20, -20], [20, -9, 20]);
+                let entries = wanted.iter().map(|b| entry(b, Mark::Wanted)).chain(held.iter().map(|b| entry(b, Mark::Held)));
+                let entries: Vec<Entry> = entries.chain([entry(&away, Mark::LetGo)]).collect();
+                let hints = world_state::Hints { unit: 4, ..Default::default() };
+                let asked = State { serial: k as u32 + 7, as_of: k as u32 + 1, hints, entries };
                 let up = world_state::port(mr_core::PortRole::UNNAMED).stored.unwrap().upload;
-                set(&mut p, "world.geometry", between(&before, &world));
+                let changes = between(&before, &world);
+                set(&mut p, "world.geometry", changes.clone());
                 set(&mut p, "asked", up(&(Box::new(asked.value()) as mr_core::Value)));
                 let given = next(&mut p);
-                let inside = |c: &[i32; 3]| entries.is_some_and(|e| (0..3).all(|a| (e.lo[a]..e.hi[a]).contains(&c[a])));
-                let expected: World = world.iter().filter(|(c, _)| inside(c)).map(|(c, m)| (*c, *m)).collect();
-                let mut held = World::new();
-                take(&mut held, &given["held"]);
-                assert!(held == expected && given["held"].len() == 4 * held.len(), "{name} on {on}, world {k}");
-                let held = entries.map(|e| Entry { mark: Mark::Held, as_of: asked.as_of, ..e });
-                assert_eq!(stated(&given["state"]), State { entries: held.into_iter().collect(), ..asked }, "{name} on {on}, world {k}");
+                let at = |c: &[i32; 3], all: &[([i32; 3], [i32; 3])]| all.iter().any(|b| (0..3).all(|a| (b.0[a]..b.1[a]).contains(&c[a])));
+                let mut expected: World = world.iter().filter(|(c, _)| at(c, wanted) && !at(c, held)).map(|(c, m)| (*c, *m)).collect();
+                for &[x, y, z, m] in changes.as_chunks::<4>().0 {
+                    let c = [x, y, z].map(|v| v as i32);
+                    if at(&c, held) || m == 0 && at(&c, wanted) {
+                        expected.insert(c, m);
+                    }
+                }
+                let got: World = given["held"].as_chunks::<4>().0.iter().map(|&[x, y, z, m]| ([x, y, z].map(|v| v as i32), m)).collect();
+                assert!(got == expected && given["held"].len() == 4 * got.len(), "{name} on {on}, world {k}: {} of {}", got.len(), expected.len());
+                let left = world.keys().filter(|c| !wanted.is_empty() && !at(c, &boxes) && !at(c, &[away]));
+                let next = left.map(|c| [c[2], c[1], c[0]].map(|v| v.div_euclid(4))).min().map(|[z, y, x]| [x, y, z].map(|v| 4 * v));
+                let next = next.map(|lo| entry(&(lo, lo.map(|v| v + 4)), Mark::Held));
+                let said = wanted.iter().map(|b| entry(b, Mark::Given)).chain(next).map(|e| Entry { as_of: asked.as_of, ..e });
+                assert_eq!(stated(&given["state"]), State { entries: said.collect(), hints: Default::default(), ..asked }, "{name} on {on}, world {k}");
                 before = world;
             }
         }
     }
     eprintln!("{asked_there} storages asked on a GPU");
+}
+
+/// What a storage is asked for stands until something else is: in runs in which nothing is asked
+/// anew it goes on giving what is wanted, and what changed of that and of what is held.
+#[test]
+fn what_is_asked_stands_while_nothing_else_is() {
+    let lib = asking();
+    for (name, _) in saving(&lib) {
+        for on in devices(&lib, name) {
+            let Some(mut p) = keeping(&lib, name, on, false, Saved::Asked) else { continue };
+            let entry = |lo, hi, mark| Entry { lo, hi, info: 0, priority: 0.0, mark, as_of: 0 };
+            let asked = State { serial: 1, entries: vec![entry([0; 3], [2; 3], Mark::Held), entry([4; 3], [6; 3], Mark::Wanted)], ..State::default() };
+            set(&mut p, "asked", asked.words());
+            let given: Vec<Vec<u32>> = [vec![0, 0, 0, 1, 4, 4, 4, 2, 9, 9, 9, 3], vec![1, 1, 1, 5], vec![0, 0, 0, 0, 4, 4, 4, 0], vec![8, 8, 8, 1]].into_iter().map(|changes| {
+                set(&mut p, "world.geometry", changes);
+                next(&mut p).remove("held").unwrap()
+            }).collect();
+            assert_eq!(given, [vec![4, 4, 4, 2, 0, 0, 0, 1], vec![4, 4, 4, 2, 1, 1, 1, 5], vec![0, 0, 0, 0, 4, 4, 4, 0], vec![]], "{name} on {on}");
+        }
+    }
+}
+
+/// A storage taking in pieces what another holds, whichever of the library it is and wherever that
+/// one's state is, comes to hold the same, at every cell, after edits too.
+#[test]
+fn a_storage_is_filled_from_any_other_in_pieces() {
+    let lib = asking();
+    let all = saving(&lib);
+    let nexts = all.iter().map(|a| a.0).cycle().skip(1);
+    for ((name, _), into) in all.iter().zip(nexts) {
+        for on in devices(&lib, name) {
+            let Some(mut p) = keeping(&lib, name, on, true, Saved::Into(8.0, into)) else { continue };
+            let mut before = World::new();
+            for (k, world) in worlds().into_iter().enumerate() {
+                let mut last = BTreeMap::new();
+                let changes = unheld(&mut p, k, &before, &world);
+                saved(&mut p, changes, |given| last = given);
+                assert_eq!(last["materials"].iter().filter(|m| **m != 0).count(), world.len(), "{name} on {on}, world {k}");
+                assert!(last["filled"] == last["materials"], "{name} on {on} into {into}, world {k}");
+                before = world;
+            }
+        }
+    }
 }
 
 /// A world of `side` cells a side: a hill's surface, one cell thick, and a post at each corner.
@@ -325,17 +409,17 @@ fn wide(side: i32) -> World {
     hill.chain(posts.into_iter().flat_map(|[x, z]| (0..side).map(move |y| ([x, y, z], 9)))).collect()
 }
 
-/// A world of 256 cells a side is saved, piece by piece, from every storage whose state is on a GPU,
-/// no call over the limit it has: the pieces joined are the world, one edited while they are given,
-/// in pieces given and to come.
+/// A world of 256 cells a side held by every storage whose state is on a GPU is saved from then on,
+/// piece by piece, no call over the limit it has: each piece is asked for by itself, and joined they
+/// are the world, one edited while they are given, in pieces given and to come.
 #[test]
 fn a_world_256_a_side_is_saved_from_a_gpu_within_the_limit() {
     let lib = asking();
     let world = wide(256);
     for (name, _) in saving(&lib).into_iter().filter(|s| devices(&lib, s.0).len() > 1) {
-        let Some(mut p) = keeping(&lib, name, "gpu", false, Saved::InPieces(32.0)) else { return };
-        let (mut kept, mut runs) = (World::new(), 0);
-        set(&mut p, "world.geometry", between(&World::new(), &world));
+        let Some(mut p) = keeping(&lib, name, "gpu", true, Saved::InPieces(32.0)) else { return };
+        let (mut kept, mut asked) = (World::new(), 0);
+        held_before(&mut p, &[World::new(), world.clone()]);
         for _ in 0..3 {
             take(&mut kept, &next(&mut p)["pieces"]);
         }
@@ -348,10 +432,12 @@ fn a_world_256_a_side_is_saved_from_a_gpu_within_the_limit() {
         }
         saved(&mut p, between(&world, &edited), |given| {
             take(&mut kept, &given["pieces"]);
-            runs += 1;
+            asked = stated(&given["state"]).serial;
         });
+        let pieces: std::collections::BTreeSet<_> = edited.keys().map(|c| c.map(|v| v.div_euclid(32))).collect();
+        assert!(asked as usize > pieces.len(), "{name}: asked {asked} times for {} pieces", pieces.len());
         assert!(kept == edited, "{name}: {} cells saved of {}", kept.len(), edited.len());
-        eprintln!("{name}: {runs} runs");
+        eprintln!("{name}: asked {asked} times");
     }
 }
 
@@ -433,8 +519,8 @@ fn a_storage_dropping_a_cell_when_saving_is_caught_by_its_name() {
         (lost(lib, storage, storage.1), inexact)
     };
     let (lost, inexact) = judged(&planting::<true>());
-    // Every world but the one of no cell.
-    assert!(lost.len() == 2 * (worlds().len() - 1) && lost.iter().all(|l| l.starts_with("a_planted_storage, ")), "{lost:#?}");
+    // The world given in pieces and its edits, until none of its cells is left.
+    assert!(lost.len() == 2 * 3 && lost.iter().all(|l| l.starts_with("a_planted_storage, ")), "{lost:#?}");
     assert_eq!(inexact, ["held"]);
     assert_eq!(judged(&planting::<false>()), (vec![], vec![]));
 }
@@ -449,7 +535,7 @@ fn calls(p: &Program) -> BTreeMap<String, u64> {
 }
 
 /// What a storage holds, asked for by nothing, is not made: neither the storage's part of it nor
-/// that of the node holding the place runs, so nothing more is sent to a device.
+/// the node writing it runs, so nothing more is sent to a device.
 #[test]
 fn a_world_no_one_saves_costs_nothing() {
     let lib = asking();
@@ -490,29 +576,30 @@ fn a_world_no_one_saves_costs_nothing() {
             let unread = ran(Saved::InPieces(8.0), Some(&["materials"])).unwrap();
             assert_eq!(unread, without, "{name} on {on}");
             let read = ran(Saved::InPieces(8.0), None).unwrap();
-            assert!(read[0]["storage"] > without[0]["storage"] && read[0].contains_key("walk"), "{name}: {read:?}");
+            assert!(read[0]["storage"] > without[0]["storage"] && read[0].contains_key("write"), "{name}: {read:?}");
         }
     }
 }
 
-/// A world saved only once it is asked for, after edits, is all of the world then kept: the node
-/// holding the place, made of nothing before, is given the world whole as any state that starts over.
+/// A world saved only once it is asked for, after edits, is all of the world then kept, its
+/// storage begun over by nothing: what asks for it needs no more of the world than the storage holds.
 #[test]
 fn a_world_asked_for_later_is_saved_whole() {
     let lib = asking();
     let storage = saving(&lib)[0].0;
     let mut p = keeping(&lib, storage, "cpu", true, Saved::InPieces(8.0)).expect("the CPU opens");
-    p.want_outputs(Some(&["materials"])).unwrap();
-    taken_over(&mut p, 1);
     let [first, edited, ..] = &worlds()[..] else { unreachable!() };
-    for (from, to) in [(&World::new(), first), (first, edited)] {
-        set(&mut p, "world.geometry", between(from, to));
-        next(&mut p);
-    }
-    p.want_outputs(None).unwrap();
-    taken_over(&mut p, 2);
-    assert_eq!(p.restarted(), ["world.geometry"]);
+    held_before(&mut p, &[World::new(), first.clone(), edited.clone()]);
+    assert_eq!(p.restarted(), Vec::<String>::new());
     let mut kept = World::new();
-    saved(&mut p, between(&World::new(), edited), |given| take(&mut kept, &given["pieces"]));
+    saved(&mut p, vec![], |given| take(&mut kept, &given["pieces"]));
     assert!(kept == *edited, "{} cells saved of {}", kept.len(), edited.len());
+    // What matters was said before nobody asked: it is heard again.
+    let mut p = keeping(&lib, storage, "cpu", true, Saved::Named(8.0)).expect("the CPU opens");
+    let at = Entry { lo: [-5, -20, -3], hi: [9, 20, 4], info: 0, priority: 1.0, mark: Mark::Seen, as_of: 0 };
+    set(&mut p, "matters", State { serial: 1, entries: vec![at], ..State::default() }.words());
+    held_before(&mut p, &[World::new(), first.clone(), edited.clone()]);
+    let mut kept = World::new();
+    saved(&mut p, vec![], |given| take(&mut kept, &given["pieces"]));
+    assert_eq!(kept, edited.iter().filter(|c| at.holds(*c.0)).map(|(c, m)| (*c, *m)).collect());
 }

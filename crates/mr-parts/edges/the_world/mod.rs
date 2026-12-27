@@ -8,6 +8,7 @@
 #[cfg(test)]
 mod back_tests;
 pub mod geometry;
+pub mod in_pieces;
 pub mod lighting;
 pub mod materials;
 pub mod parted;

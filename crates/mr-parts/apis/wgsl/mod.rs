@@ -82,7 +82,7 @@
 //! - `$any.PORT(k)`: the element at index `k` of what is bound to input `PORT` (read at any
 //!   index), its zero value past the end or when the input is not connected; `$count.PORT`:
 //!   the number of its elements (0 when not connected). In a shader of another function, one that
-//!   only functions called once a run read is as if not connected.
+//!   only functions called once a run read at an index not their call's is as if not connected.
 //! - lines `$if PORT.NAME`, `$else`, `$end`: code with and without the optional function
 //!   `NAME` of input `PORT`'s type, the one kept chosen by whether the node bound there offers
 //!   it ([`mr_core::chosen_code`]); the other is left out of the shader. Alike, a line `$with
@@ -1131,8 +1131,9 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
         let element = element(&nodes[m].decl.inputs[i]);
         // A node's code comes whole. What only its functions called once a run read, which run
         // nowhere but in a shader of their own, is not bound in another's, where it may not be
-        // made yet: as if not connected.
-        let mut readers = nodes[m].decl.functions.iter().enumerate().filter(|(_, d)| d.reads_input(i)).peekable();
+        // made yet: as if not connected. One taking the element of its own call reads none so.
+        let at_any = |d: &mr_core::FnDecl| d.reads.iter().any(|r| matches!(r, mr_core::Read::Input { input, how } if *input == i && *how != mr_core::Access::AtOwn));
+        let mut readers = nodes[m].decl.functions.iter().enumerate().filter(|(_, d)| at_any(d)).peekable();
         let elsewhere = readers.peek().is_some() && readers.all(|(k, d)| d.domain == Domain::Once && (m, k) != (n, f));
         let Some(slot) = nodes[m].bound[i].filter(|_| !elsewhere) else {
             entry += &format!(

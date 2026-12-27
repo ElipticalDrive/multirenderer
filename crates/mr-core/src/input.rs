@@ -470,6 +470,15 @@ pub(crate) fn is_read(structure: &BuiltStructure, name: &str) -> bool {
     structure.edges.iter().any(|e| e.from.node == name) || structure.outputs.iter().any(|(_, e)| e.node == name)
 }
 
+/// Whether an input reading input node `name` holds what is asked while it stands
+/// ([`crate::Port::standing_asked`]).
+fn holds_asked(structure: &BuiltStructure, lib: &Library, name: &str) -> bool {
+    structure.edges.iter().filter(|e| e.from.node == name).any(|e| {
+        let to = structure.nodes.iter().find(|n| n.id == e.to.node).and_then(|n| lib.component(&n.component));
+        to.is_some_and(|c| c.inputs.iter().any(|p| p.name == e.to.port && p.holds_asked))
+    })
+}
+
 /// `structure` (after [`crate::parts::apply`]) with each input node someone reads standing as a
 /// node (first), and those nodes;
 /// an input node nothing reads is dropped. And what is refused, the checks after it going on: an
@@ -516,7 +525,11 @@ pub(crate) fn expand(structure: &BuiltStructure, lib: &Library) -> ((BuiltStruct
         }
         let held = structure.held(&spec.name).output(INPUT_PORT);
         let element = InputElement::given(&spec.ty, &port, held);
-        let port = port.holding(held);
+        let mut port = port.holding(held);
+        // What is asked stands until another is: no change, which one run receives.
+        if holds_asked(structure, lib, &spec.name) {
+            port.changes = None;
+        }
         let knobs: Vec<_> = spec.knobs.iter().copied().chain(knobs(&port, &spec.fields)).collect();
         let given = match with_fields(&port, None, &spec.fields) {
             Ok(given) if knobs.iter().all(|(k, v)| *v == k.knob.default_value()) => given,

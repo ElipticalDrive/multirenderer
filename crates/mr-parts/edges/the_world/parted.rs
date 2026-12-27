@@ -37,6 +37,12 @@ pub trait Provider: Send {
     /// The cells of the box `asked`, of whatever sides, as they are after the changes it gave last.
     /// It answers at once: what takes long it does elsewhere, saying [`Answer::NotNow`] meanwhile.
     fn give(&mut self, asked: &Entry) -> Answer;
+    /// Where cells it holds lie: of the aligned cubes of `side` cells a side the first by (z, y, x)
+    /// with one of which `known` does not say that it is known; none where there is none, or it cannot
+    /// tell: whoever asks then wants the rest whole.
+    fn next(&mut self, _side: i32, _known: &dyn Fn(Cuboid) -> bool) -> Option<Cuboid> {
+        None
+    }
 }
 
 /// What a provider answers of a box.
@@ -59,6 +65,10 @@ pub struct Parted {
     count: u32,
     /// The boxes wanted, those that matter most first.
     wanted: Vec<Entry>,
+    /// All its readers said with that, and what they take cheapest.
+    asked: State,
+    /// The box the next cells lie in, where its readers go through it in pieces.
+    ahead: Option<Cuboid>,
     /// The boxes given, none within another.
     given: BTreeMap<Cuboid, Given>,
     /// What of the wanted is not given, and why.
@@ -122,7 +132,7 @@ impl Parted {
         let wanted = vec![entry(EVERYWHERE, Mark::Wanted, 0)];
         let (given, unmet, newest, said) = (BTreeMap::new(), vec![], vec![], vec![]);
         let (count, at_once, at, world, request) = (after.count, AT_ONCE, 0, None, None);
-        Parted { providers, at_once, count, wanted, given, unmet, held, heard: true, begun: false, clock, at, world, less: false, request, newest, said, answered: false }
+        Parted { providers, at_once, count, wanted, asked: State::default(), ahead: None, given, unmet, held, heard: true, begun: false, clock, at, world, less: false, request, newest, said, answered: false }
     }
 
     /// A world's feed made by `new`, at the settings of `clock`'s world.
@@ -193,8 +203,8 @@ impl Parted {
     pub(super) fn next(&mut self, tick: bool) -> Vec<u32> {
         if let Some((new, _)) = self.world.filter(|w| tick && w.1 != self.clock.settings().times) {
             let after = After { held: words(self.held.within(EVERYWHERE)), count: self.count };
-            let (wanted, heard, less, request, at, answered) = (std::mem::take(&mut self.wanted), self.heard, self.less, self.request, self.at, self.answered);
-            *self = Parted { wanted, heard, less, request, at, answered, at_once: self.at_once, ..Parted::of_world(new, after, self.clock.clone()) };
+            let (wanted, asked, heard, less, request, at, answered) = (std::mem::take(&mut self.wanted), std::mem::take(&mut self.asked), self.heard, self.less, self.request, self.at, self.answered);
+            *self = Parted { wanted, asked, heard, less, request, at, answered, at_once: self.at_once, ..Parted::of_world(new, after, self.clock.clone()) };
         }
         let mut before = Before::new();
         if !std::mem::replace(&mut self.begun, true) {
@@ -212,8 +222,23 @@ impl Parted {
             }
         }
         self.give(&mut before);
+        self.ahead = self.look_ahead();
         let now = before.into_iter().map(|(cell, had)| (had, Change { cell, material: self.held.at(cell) }));
         words(now.filter(|(had, c)| *had != c.material).map(|(_, c)| c))
+    }
+
+    /// The first box by (z, y, x) of the unit its readers state with cells they said nothing of.
+    fn look_ahead(&mut self) -> Option<Cuboid> {
+        if self.asked.hints.unit == 0 || self.wanted.is_empty() {
+            return None;
+        }
+        let (side, entries) = (self.asked.hints.side(), &self.asked.entries);
+        let known = |(lo, hi): Cuboid| {
+            let of = Entry { lo, hi, ..entry(EVERYWHERE, Mark::Wanted, 0) };
+            entries.iter().any(|e| matches!(e.mark, Mark::Wanted | Mark::Held | Mark::LetGo) && e.covers(&of))
+        };
+        let all = self.providers.iter_mut().filter_map(|p| p.next(side, &known));
+        all.min_by_key(|&([x, y, z], _)| [z, y, x])
     }
 
     /// What is wanted now, in place of all that was before: what was not given yet and is wanted no
@@ -221,7 +246,8 @@ impl Parted {
     pub(super) fn wanted(&mut self, said: &[u32]) {
         let Some(state) = world_state::collect(said.to_vec()).state() else { return };
         self.heard = true;
-        self.wanted = state.entries.into_iter().filter(|e| e.mark == Mark::Wanted).collect();
+        self.wanted = state.entries.iter().filter(|e| e.mark == Mark::Wanted).copied().collect();
+        self.asked = state;
         self.wanted.sort_by(|a, b| b.priority.total_cmp(&a.priority));
     }
 
@@ -229,13 +255,15 @@ impl Parted {
     /// of it is known) or want all, as at first.
     pub(super) fn in_parts(&mut self, asked: bool) {
         self.wanted = if asked { vec![] } else { vec![entry(EVERYWHERE, Mark::Wanted, 0)] };
-        self.heard = !asked;
+        (self.heard, self.asked) = (!asked, State::default());
     }
 
-    /// Every box given, and of each other wanted that it cannot be given, now or ever.
+    /// Every box given, of each other wanted that it cannot be given, now or ever, and where the next
+    /// cells lie.
     pub(super) fn told(&self) -> Vec<u32> {
         let given = self.given.iter().map(|(&at, g)| entry(at, Mark::Given, g.as_of));
-        let entries = given.chain(self.unmet.iter().copied()).collect();
+        let ahead = self.ahead.map(|at| entry(at, Mark::Held, self.count));
+        let entries = given.chain(self.unmet.iter().copied()).chain(ahead).collect();
         State { serial: self.count, as_of: self.count, entries, ..State::default() }.words()
     }
 
@@ -257,10 +285,14 @@ impl Source for Parted {
             self.less = less;
             self.in_parts(less);
         }
-        if self.request != Some(wanted.number)
-            && let Some(said) = wanted.wants.as_deref().filter(|w| !w.is_empty())
-        {
-            self.wanted(said);
+        // A newer request stands in the place of the older, one in which nothing is said yet too: what
+        // was wanted before is no more.
+        if self.request != Some(wanted.number) {
+            match wanted.wants.as_deref() {
+                Some([]) => self.in_parts(true),
+                Some(said) => self.wanted(said),
+                None => {}
+            }
         }
         self.request = Some(wanted.number);
         let ticks = self.clock.ticks();
@@ -333,6 +365,23 @@ impl Cubes {
             self.0.remove(&at);
         }
         had.unwrap_or(0)
+    }
+
+    /// The aligned cube of `side` cells a side, the first by (z, y, x), with a full cell that is not
+    /// `known`.
+    fn first(&self, side: i32, known: &dyn Fn(Cuboid) -> bool) -> Option<Cuboid> {
+        let of = |[x, y, z]: [i32; 3]| [z, y, x].map(|c| c.div_euclid(side));
+        let one = |c: [i32; 3], side: i32| (c, c.map(|v| v.saturating_add(side)));
+        let mut first: Option<[i32; 3]> = None;
+        for (at, cells) in &self.0 {
+            let lo = at.map(|c| c * SIDE);
+            // No cell of a cube is of one before that of its lowest.
+            if first.is_none_or(|f| of(lo) < f) && !known(one(lo, SIDE)) {
+                let left = cells.keys().map(|&c| (of(c), c)).filter(|(at, c)| first.is_none_or(|f| *at < f) && !known(one(*c, 1)));
+                first = left.map(|c| c.0).min().or(first);
+            }
+        }
+        first.map(|[z, y, x]| one([x, y, z].map(|c| c.saturating_mul(side)), side))
     }
 
     /// The full cells of the box `at`.
@@ -417,6 +466,10 @@ impl Provider for OfFeed {
         // Asked between two values too: the world may be made by now.
         self.take_made();
         self.made.as_ref().map_or(Answer::NotNow, |m| Answer::Cells(m.cells.within((asked.lo, asked.hi))))
+    }
+
+    fn next(&mut self, side: i32, known: &dyn Fn(Cuboid) -> bool) -> Option<Cuboid> {
+        self.made.as_ref()?.cells.first(side, known)
     }
 }
 

@@ -61,6 +61,10 @@ pub trait DynNode: Send + AsAny {
     /// knobs as they are from now on, another strategy picked or one's parameter set while it runs.
     /// It goes on with what it holds.
     fn set_knobs(&mut self, _knobs: &Knobs) {}
+    /// Of that object: nobody read its node for some runs, in which it ran nothing and the node may
+    /// have been given nothing of what changed. What it knows of what the node was given is no more;
+    /// what else it read stands.
+    fn goes_on_untold(&mut self) {}
     /// For the node's code in an API holding words: a number that changes whenever
     /// [`DynNode::words`] would.
     fn words_version(&self) -> u64 {

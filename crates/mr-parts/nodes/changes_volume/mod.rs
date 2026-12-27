@@ -1,18 +1,20 @@
 //! A volume kept up to date by its changes, which gives out what it holds where that is asked:
 //! saving a world is an operation of its storage.
 use crate::edges::{
-    voxel_volume,
-    the_world::{geometry, strategy, world_state::{self, Cuboid}},
+    voxel_volume::{self, kept::Asked},
+    the_world::{geometry, world_state::{self, Cuboid, Mark, State}},
 };
-use mr_core::{Component, MakeNode, MetaField};
+use mr_core::MetaField;
 
+#[cfg(test)]
+mod pieces;
 #[cfg(test)]
 mod saved;
 #[cfg(test)]
 mod wanted;
 
 mr_core::node_type! {
-    ChangesVolume: "A volume kept up to date by its changes; asked for `held`, it gives in every run what it holds then of the box `asked` names, or of everything, as the changes from nothing to it: each non-empty cell once with its material, sorted by (z, y, x); `state` says which box that is and as of which value of the edge; `heuristic` says which boxes matter, for a strategy that goes by it.";
+    ChangesVolume: "A volume kept up to date by its changes; asked for `held`, it gives in every run, of what `asked` names, the cells of every box wanted and not held yet, each non-empty one once with its material, box by box, each sorted by (z, y, x), and after them this run's changes to what is held and those clearing a cell of what is wanted; with nothing bound there everything is wanted; `state` says which boxes were given, as of which value of the edge, and the box its next cells lie in, the first by (z, y, x) of the aligned cubes of the asker's unit holding a cell `asked` says nothing of; `heuristic` says which boxes matter, for a strategy that goes by it.";
     takes { changes: geometry::Value }
     roles { asked, heuristic }
     gives { volume: voxel_volume::Value }
@@ -27,14 +29,14 @@ impl voxel_volume::kept::Changes for geometry::Value {
         self.iter().map(|c| (c.cell, c.material))
     }
     type Said = world_state::Value;
-    fn asked(asked: Option<&world_state::Value>) -> Option<Cuboid> {
-        world_state::asked(asked)
+    fn asked(asked: Option<&world_state::Value>) -> Asked {
+        let Some(asked) = asked else { return Asked::everything() };
+        let Some(State { hints, entries, .. }) = asked.state() else { return Asked { side: 1, ..Asked::default() } };
+        let of = |mark| entries.iter().filter(|e| e.mark == mark).map(|e| (e.lo, e.hi)).collect();
+        Asked { wanted: of(Mark::Wanted), held: of(Mark::Held), let_go: of(Mark::LetGo), side: hints.side() }
     }
-    fn answered(asked: Option<&world_state::Value>) -> world_state::Value {
-        world_state::answered(asked)
-    }
-    fn asking(c: Component) -> (Component, MakeNode) {
-        strategy::asking(c)
+    fn answered(asked: Option<&world_state::Value>, next: Option<Cuboid>) -> world_state::Value {
+        world_state::answered(asked, next)
     }
     const SAID_WGSL: &'static str = world_state::ASKED_WGSL;
     fn of(cells: Vec<([i32; 3], u16)>) -> Self {

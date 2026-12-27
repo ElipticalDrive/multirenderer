@@ -163,7 +163,8 @@ type MadeOver = (Vec<String>, Vec<(String, usize)>);
 /// there is another), its nodes as stated (their knobs as set), per input node the values of
 /// its knobs, what its far runs ask of their machines, and what the open functions it hands on are
 /// made over (nodes, and the values they read), whose state it keeps up, and what it gives that it
-/// does not make ([`super::demand`]), by its source and which of what that hands on.
+/// does not make ([`super::demand`]), by its source and which of what that hands on, and whether it
+/// runs nothing: read again, what it kept starts over.
 struct Compiled {
     edges: Vec<EdgeSpec>,
     outputs: Vec<(String, End)>,
@@ -175,6 +176,7 @@ struct Compiled {
     far: Vec<crate::far::Run>,
     handed: BTreeSet<MadeOver>,
     unmade: BTreeSet<(String, usize)>,
+    idle: bool,
 }
 
 impl Compiled {
@@ -183,7 +185,7 @@ impl Compiled {
         self.halves.iter().find(|h| h.0 == node).is_none_or(|h| h.1.functions.contains(&function))
     }
 
-    fn of(structure: &BuiltStructure, arrivals: &[Arrival], gates: &[Gate], inputs: &[crate::input::Input], sources: &[Given]) -> Compiled {
+    fn of(structure: &BuiltStructure, arrivals: &[Arrival], gates: &[Gate], inputs: &[crate::input::Input], (sources, idle): (&[Given], bool)) -> Compiled {
         let has = |node: &str| structure.nodes.iter().any(|n| n.id == node);
         Compiled {
             edges: structure.edges.clone(),
@@ -202,6 +204,7 @@ impl Compiled {
                 let unmade = s.made.iter().enumerate().filter(|(_, made)| !**made);
                 unmade.map(|(k, _)| (s.node.clone(), k))
             }).collect(),
+            idle,
         }
     }
 }
@@ -215,6 +218,7 @@ impl PartialEq for Compiled {
             && self.knobs == other.knobs
             && self.handed == other.handed
             && self.unmade == other.unmade
+            && self.idle == other.idle
             && self.arriving.len() == other.arriving.len()
             && self.arriving.iter().zip(&other.arriving).all(|((a, s), (b, t))| a == b && Arc::ptr_eq(s, t))
             && self.far.len() == other.far.len()
@@ -686,9 +690,9 @@ impl Producer {
     /// ([`Producer::take_over`]). `changed`: the sources whose values hold other parts than before.
     pub(super) fn remake(&self, part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::input::Input], changed: HashSet<String>) -> Result<Remade, Vec<Invalid>> {
         let runs = part.runs(lib, gates, inputs);
-        let Part { structure, edges, arrivals, sources, checked, asking, nodes, inside, .. } = part;
+        let Part { structure, edges, arrivals, sources, checked, idle, asking, nodes, inside, .. } = part;
         let called = called(&arrivals);
-        let seen = Compiled::of(&structure, &arrivals, gates, inputs, &sources);
+        let seen = Compiled::of(&structure, &arrivals, gates, inputs, (&sources, idle));
         let made_of = made_of(&arrivals);
         // A part made only of input nodes runs nothing.
         if seen == self.compiled || !self.fed.is_empty() {
@@ -721,7 +725,7 @@ impl Producer {
             self.last.clear();
             self.state_inputs = program.state_inputs();
             let map = map.expect("made ready");
-            let other = seen.nodes != self.compiled.nodes || seen.knobs != self.compiled.knobs;
+            let other = seen.nodes != self.compiled.nodes || seen.knobs != self.compiled.knobs || self.compiled.idle && !seen.idle;
             let since = |r: &PartProgram| sources.iter().map(|s| r.program.known().since(&s.of)).collect::<Vec<_>>();
             let named = self.shared.change(|r| {
                 let was = since(r);
@@ -853,7 +857,7 @@ pub(super) fn only_inputs(structure: &BuiltStructure, inputs: &[crate::input::In
 /// part reading it runs.
 pub(super) fn start(part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::input::Input]) -> Result<Producer, Vec<Invalid>> {
     let runs = part.runs(lib, gates, inputs);
-    let Part { structure, edges, arrivals, sources, inside, shared, nodes, checked, asking, .. } = part;
+    let Part { structure, edges, arrivals, sources, inside, shared, nodes, checked, idle, asking, .. } = part;
     let Checked { engines, make } = checked.expect("checked in the gathering");
     let called = called(&arrivals);
     let arriving: HashSet<String> = arrivals.iter().map(|a| a.node.clone()).collect();
@@ -890,7 +894,7 @@ pub(super) fn start(part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::
         sources: sources.clone(),
         feeds: program.feeds().to_vec(),
         inside,
-        compiled: Compiled::of(&structure, &arrivals, gates, inputs, &sources),
+        compiled: Compiled::of(&structure, &arrivals, gates, inputs, (&sources, idle)),
         made_of: made_of(&arrivals),
         engines,
         shared,

@@ -498,6 +498,68 @@ fn a_world_held_gives_what_comes_to_be_wanted_and_moves_no_time() {
     assert_eq!((kept.1.serial, &kept.0), (2, &within(&slab_at(0, 2), &kept.given())), "time goes on with the tick");
 }
 
+/// What was asked for before the first tick is given no more once a newer request stands in which
+/// nothing is said, though its provider has it ready by that tick; asked for again, it is.
+#[test]
+fn a_request_saying_nothing_takes_the_place_of_the_one_before() {
+    let store = Arc::new(Mutex::new(Store { cells: cells(|_| true), ready: true, ..Store::default() }));
+    let inputs = [
+        (GEOMETRY.to_string(), geometry::port(mr_core::PortRole::UNNAMED).category_name()),
+        (mr_core::asking::told(GEOMETRY), world_state::port(mr_core::PortRole::UNNAMED).category_name()),
+    ];
+    let mut feeder = Feeder::among(&[], &inputs, &[]).unwrap();
+    let parted = Parted::of(vec![Box::new(Planted(store.clone(), |_| true))], feeder.clock());
+    feeder.supplying(&inputs[0], Box::new(parted)).unwrap();
+    let request = |wants: &[u32], number| vec![(GEOMETRY.to_string(), Request { number, wants: Some(wants.into()), anew: false })];
+    let part = wanting(1, &[wish(LOW.0, LOW.1, 0.0)]);
+    let mut kept = Hears::default();
+    assert_eq!(feeder.given(false, request(&part, 1)), [], "no tick yet");
+    kept.hear(&feeder.given(true, request(&[], 2)));
+    assert!(kept.0.is_empty() && kept.given().is_empty(), "nothing is wanted: {:?}", kept.1);
+    kept.hear(&feeder.given(false, request(&part, 3)));
+    assert_eq!(kept.given().iter().map(place).collect::<Vec<_>>(), [LOW]);
+}
+
+/// A world gone through in pieces says where the next cells lie, by the unit asked for, of what
+/// nothing was said of; nothing where nothing is left, no unit is stated or nothing is wanted.
+#[test]
+fn a_world_says_where_its_next_cells_lie() {
+    let (mut feeder, mut kept) = (slabs(true), Hears::default());
+    let whole = slab_at(0, 1);
+    let entry = |mark, (lo, hi): Cuboid| Entry { mark, ..wish(lo, hi, 0.0) };
+    let asked = |number, unit, entries: Vec<Entry>| {
+        let hints = world_state::Hints { unit, ..world_state::Hints::default() };
+        let said = State { serial: number, hints, entries, ..State::default() }.words();
+        vec![(GEOMETRY.to_string(), Request { number, wants: Some(said.into()), anew: false })]
+    };
+    let corner = ([-900; 3], [-899; 3]);
+    let all = |to: i32| ([-900; 3], [900, 900, to]);
+    let first = asked(1, 4, vec![entry(Mark::Wanted, corner)]);
+    kept.hear(&feeder.given(true, first.clone()));
+    until("the world made", || {
+        kept.hear(&feeder.given(false, first.clone()));
+        !kept.given().is_empty()
+    });
+    // By hand, of the cells themselves: the least cube holding one not named.
+    let next = |named: &[Cuboid]| {
+        let left = whole.keys().filter(|c| !named.iter().any(|b| entry(Mark::Held, *b).holds(**c)));
+        left.map(|c| [c[2], c[1], c[0]].map(|v| v.div_euclid(4) * 4)).min().map(|[z, y, x]| ([x, y, z], [x + 4, y + 4, z + 4]))
+    };
+    let said = |kept: &Hears| marked(&kept.1, Mark::Held).iter().map(place).next();
+    assert_eq!(said(&kept), next(&[corner]));
+    let middle = next(&[corner]).expect("cells").1[2];
+    let steps = [
+        (4, vec![entry(Mark::Wanted, corner), entry(Mark::Held, all(middle))], next(&[all(middle)])),
+        (4, vec![entry(Mark::Wanted, corner), entry(Mark::LetGo, all(900))], None),
+        (0, vec![entry(Mark::Wanted, corner)], None),
+        (4, vec![entry(Mark::Held, corner)], None),
+    ];
+    for (k, (unit, entries, then)) in steps.into_iter().enumerate() {
+        kept.hear(&feeder.given(false, asked(k as u32 + 2, unit, entries)));
+        assert_eq!(said(&kept), then, "step {k}");
+    }
+}
+
 /// Of a world all is wanted of, all is given with its first value, and nothing is said with it. Once
 /// its readers say what they want, they are told that they have it all, and it goes on as it did.
 #[test]

@@ -191,6 +191,8 @@ fn heard_and_said(structure: &BuiltStructure, lib: &Library, nodes: &[String]) -
     // By the nodes as made with their strategies: that side makes them alike, whichever is picked.
     let with = crate::strategy::with_strategies(structure, lib, &[]).0;
     let (structure, lib) = with.as_ref().map_or((structure, lib), |(s, l)| (s, l));
+    // And those made for the types bound to them.
+    let ((structure, lib), _) = crate::split::typed(structure, lib);
     let (mut hears, mut says) = (vec![], vec![]);
     for n in structure.nodes.iter().filter(|n| on(nodes, &n.id)) {
         let Some(c) = lib.component(&n.component) else { continue };

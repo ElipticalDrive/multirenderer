@@ -83,6 +83,10 @@ What its parts hold: [lights, media, textures](world-parts.md).
     cheapest, the room left, what a region costs to give, take or drop; never which component it is.
     So nothing is written per pair, and a strategy using the hints does better. A side stating none
     loses nothing but speed.
+  - **◇** What is too much for one answer a side may ask for piece by piece: it names the regions it
+    wants next and those it was given already. The answer brings what the first hold and every change
+    to either, and says where the next cells lie or that none are left. The other side keeps nothing
+    of who asks: the place reached is the asker's own.
 
 ### G32, G33 Who decides what is loaded
 

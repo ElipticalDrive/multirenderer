@@ -402,12 +402,13 @@ type Made = (&'static str, Component);
 /// The component of the generic node `word` for values of the type of `of`, run by any native API
 /// of `lib`, its node given the choices `own`, each by its name in the library; or none, and what
 /// is refused. What it takes and gives states the ways of the type alone: its own are no other's.
-pub(crate) fn component(word: &str, of: &Port, own: &[(&str, Choice)], lib: &Library) -> (Option<Made>, Vec<(Why, String)>) {
+pub(crate) fn component(word: &str, of: &Port, own: &[(&'static str, Choice)], lib: &Library) -> (Option<Made>, Vec<(Why, String)>) {
     if of.ways().is_empty() {
         return (None, vec![(Why::Part, no_way(of))]);
     }
-    let given: Vec<Choice> = own.iter().map(|c| c.1.clone()).collect();
-    let (held, wrong) = with_own(of, &given);
+    let (strategies, ways): (Vec<_>, Vec<_>) = own.iter().partition(|c| c.1.knob() == crate::strategy::STRATEGY);
+    let given: Vec<Choice> = ways.iter().map(|c| c.1.clone()).collect();
+    let (held, mut wrong) = with_own(of, &given);
     let (value, stream) = (bare(of, VALUE), port(STREAM));
     let writes = word == WRITE;
     let (doc, input, output, function) = match writes {
@@ -418,7 +419,6 @@ pub(crate) fn component(word: &str, of: &Port, own: &[(&str, Choice)], lib: &Lib
         inputs: vec![input],
         outputs: vec![output],
         knobs: knobs(&held),
-        defined: (!given.is_empty()).then(|| Defined::by(given)),
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }],
             writes: vec![Write::Output { port: 0, how: Out::One }],
@@ -427,7 +427,15 @@ pub(crate) fn component(word: &str, of: &Port, own: &[(&str, Choice)], lib: &Lib
         }],
         ..Component::new(doc, crate::node_maker(move |k| Box::new(Generic { port: held.clone(), knobs: k.clone(), writes })))
     }
-    .passive();
+    .asking();
+    let strategies: Vec<(&'static str, Choice)> = strategies.into_iter().cloned().collect();
+    let c = match crate::strategy::given(&c, &strategies) {
+        Ok(c) => Component { defined: (!own.is_empty()).then(|| Defined::by(own.iter().map(|c| c.1.clone()).collect::<Vec<_>>())), ..c },
+        Err(why) => {
+            wrong.push(why);
+            c
+        }
+    };
     let with: String = own.iter().map(|(name, _)| format!(", {name}")).collect();
     (Some((kept(&format!("{word} of {}{with}", of.ty_name)), c)), wrong)
 }

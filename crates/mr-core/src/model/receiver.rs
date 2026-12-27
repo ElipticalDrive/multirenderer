@@ -16,12 +16,27 @@ pub enum Receiver {
     Strategies(Vec<Choice>),
 }
 
+/// How any receiver of an edge of a type may ask for what it wants ([`Port::asked_by`]).
+pub struct AskedBy {
+    /// The strategies one of them is picked of, at first the first.
+    pub strategies: Vec<Choice>,
+    /// What runs the one picked ([`Component::asks`](field@Component::asks)).
+    pub runs: MakeAsking,
+}
+
 impl Port {
     /// A port of a type that is answered back (for the edge type's constructor): what its
     /// receivers say is of the type of `port`. Each input of the type states how it has its part
     /// in that ([`Port::passive`], [`Port::strategies`]).
     pub fn back(mut self, port: fn(PortRole) -> Port) -> Port {
         self.back = Some(port);
+        self
+    }
+    /// A port of a type answered back whose receivers may ask by the strategies `asking` tells (for
+    /// the edge type's constructor): so a component made for whatever type it is handed has them too
+    /// ([`Component::asking`]).
+    pub fn asked_by(mut self, asking: fn() -> AskedBy) -> Port {
+        self.asked_by = Some(asking);
         self
     }
     /// An input that says nothing back over its edge ([`Receiver::Passive`]).
@@ -53,6 +68,12 @@ impl Port {
         self.hears = Some(port);
         self.optional()
     }
+    /// An input that hears, holding what is asked in every run while it stands, not alone in the run
+    /// that first hears it: for a source that keeps nothing of who asks.
+    pub fn standing_asked(mut self) -> Port {
+        self.holds_asked = true;
+        self
+    }
     /// A port of a type whose values several makers say at once (for the edge type's constructor):
     /// `join` makes one of each maker's newest, in their stored form.
     pub fn together(mut self, join: ChangesJoin) -> Port {
@@ -71,6 +92,18 @@ impl Component {
             }
         }
         self
+    }
+
+    /// This component, each input of it that is answered back asking by the strategies its type
+    /// states for any receiver ([`Port::asked_by`]), or a passive reader where it states none.
+    pub fn asking(self) -> Component {
+        let of = (0..self.inputs.len()).find_map(|i| Some((i, answered(&self.inputs[i], &self.outputs, false)?.asked_by?())));
+        let mut c = self.passive();
+        if let Some((i, AskedBy { strategies, runs })) = of {
+            c.inputs[i] = c.inputs[i].clone().strategies(strategies);
+            c.asks = Some(runs);
+        }
+        c
     }
 }
 

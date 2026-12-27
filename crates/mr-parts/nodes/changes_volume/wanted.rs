@@ -14,7 +14,7 @@ use mr_core::{
     Structure, Write,
 };
 
-use crate::edges::the_world::{self, geometry, strategy::{ByPriority, EVERYWHERE, Strategy, strategy, wanted}, world_state::{self, Cuboid, Entry, Mark, State}};
+use crate::edges::the_world::{self, geometry, in_pieces::InPieces, strategy::{ByPriority, EVERYWHERE, Strategy, strategy, wanted}, world_state::{self, Cuboid, Entry, Hints, Mark, State}};
 use crate::edges::voxel_volume;
 use crate::{Clock, Feeder};
 use mr_core::asking::{Answers, Request};
@@ -39,18 +39,20 @@ fn asked_of(log: u32) -> Vec<u32> {
 const BOXES: [Cuboid; 3] = [([-3, -9, -1], [4, -2, 10]), ([5, 0, -7], [6, 13, 8]), ([-1, 5, -9], [30, 40, 0])];
 
 /// Wants [`BOXES`], whatever it is told.
+#[derive(Default)]
 struct ThreeBoxes;
 
 impl Strategy for ThreeBoxes {
     const NAME: &'static str = "three_boxes";
     const KNOBS: &'static [KnobDecl] = LOG;
-    fn wants(own: &State, _: &State, _: &[Option<&State>], knobs: &Knobs) -> Vec<Entry> {
+    fn wants(&mut self, own: &State, _: &State, _: &[Option<&State>], knobs: &Knobs) -> Vec<Entry> {
         asked(own, knobs);
         BOXES.map(|b| wanted(b, 0.5)).to_vec()
     }
 }
 
 /// Wants one box, another for each value its storage took in.
+#[derive(Default)]
 struct Following;
 
 /// The box wanted once the value `as_of` is taken in.
@@ -62,7 +64,7 @@ fn following(as_of: u32) -> Cuboid {
 impl Strategy for Following {
     const NAME: &'static str = "following";
     const KNOBS: &'static [KnobDecl] = LOG;
-    fn wants(own: &State, _: &State, _: &[Option<&State>], knobs: &Knobs) -> Vec<Entry> {
+    fn wants(&mut self, own: &State, _: &State, _: &[Option<&State>], knobs: &Knobs) -> Vec<Entry> {
         asked(own, knobs);
         vec![wanted(following(own.as_of), 1.0)]
     }
@@ -72,12 +74,13 @@ impl Strategy for Following {
 const OF_ROW: [Cuboid; 2] = [([3, -1, 0], [10, 1, 3]), ([20, -5, -2], [31, 2, 1])];
 
 /// Wants [`OF_ROW`], and keeps how many boxes it is told were given.
+#[derive(Default)]
 struct OfRow;
 
 impl Strategy for OfRow {
     const NAME: &'static str = "of_row";
     const KNOBS: &'static [KnobDecl] = LOG;
-    fn wants(_: &State, told: &State, _: &[Option<&State>], knobs: &Knobs) -> Vec<Entry> {
+    fn wants(&mut self, _: &State, told: &State, _: &[Option<&State>], knobs: &Knobs) -> Vec<Entry> {
         let given = told.entries.iter().filter(|e| e.mark == Mark::Given).count() as u32;
         ASKED.lock().unwrap().entry(knobs.get("log") as u32).or_default().push(given);
         OF_ROW.map(|b| wanted(b, 0.5)).to_vec()
@@ -95,12 +98,13 @@ const UNHELD: u32 = 1 << 5;
 
 /// Wants information the edge does not hold, until it is told it cannot ever have it: then all of
 /// another box.
+#[derive(Default)]
 struct Beyond;
 
 impl Strategy for Beyond {
     const NAME: &'static str = "beyond";
     const KNOBS: &'static [KnobDecl] = LOG;
-    fn wants(own: &State, told: &State, _: &[Option<&State>], knobs: &Knobs) -> Vec<Entry> {
+    fn wants(&mut self, own: &State, told: &State, _: &[Option<&State>], knobs: &Knobs) -> Vec<Entry> {
         asked(own, knobs);
         let beyond = Entry { info: UNHELD, ..wanted(BOXES[0], 1.0) };
         let never = told.entries.iter().any(|e| e.mark == Mark::CannotEver && e.covers(&beyond));
@@ -592,7 +596,7 @@ fn by_priority_a_storage_wants_what_the_heuristic_names() {
         assert_eq!((&with.0, with.1.len(), with.2), (&without.0, without.1.len(), without.2), "{name} on {on}");
     }
     let told = State { entries: vec![Entry { mark: Mark::CannotEver, ..wanted(BOXES[1], 0.0) }], ..State::default() };
-    let wants = ByPriority::wants(&State::default(), &told, &[Some(&named)], &Knobs::default());
+    let wants = ByPriority.wants(&State::default(), &told, &[Some(&named)], &Knobs::default());
     assert_eq!(wants.iter().map(|e| e.lo).collect::<Vec<_>>(), [BOXES[2].0, BOXES[0].0], "but what the source can never give");
 }
 
@@ -619,6 +623,45 @@ fn a_storage_holds_of_a_world_what_its_strategy_wants_and_no_more() {
         assert!(given, "{name} on {on}: never given");
         (0..3).for_each(|_| assert_eq!(run(&mut p, &mut feeder), both, "{name} on {on}"));
         assert_eq!(asked_of(log).last(), Some(&2), "{name} on {on}: told of both");
+    }
+}
+
+/// A storage asking for a world in pieces is given all of it, one piece after another, by the
+/// world's own source, which says where its next cells lie; the end of it brings no more.
+#[test]
+fn a_storage_takes_a_world_in_pieces() {
+    /// It with the log every strategy planted here has.
+    #[derive(Default)]
+    struct Pieces(InPieces);
+    impl Strategy for Pieces {
+        const NAME: &'static str = "own_pieces";
+        const KNOBS: &'static [KnobDecl] = LOG;
+        fn wants(&mut self, own: &State, told: &State, _: &[Option<&State>], _: &Knobs) -> Vec<Entry> {
+            self.0.wants(own, told, &[None], &Knobs { values: vec![("piece", 16.0)], ..Knobs::default() })
+        }
+        fn hints(&self, own: Hints) -> Hints {
+            self.0.hints(own)
+        }
+    }
+    let lib = library();
+    let feed: crate::feed::Member = |path| (path == "geometry").then_some(row as crate::NewFeed);
+    let world = ("row", crate::World { feed, settings: &[], small: &[], ..crate::worlds().swap_remove(0).1 });
+    for (name, on) in storages(&lib) {
+        let Some(mut p) = compiled(&receiving(&lib, name, on, strategy::<Pieces>(), true, 650)) else { continue };
+        let mut feeder = Feeder::among(std::slice::from_ref(&world), &p.inputs(), &[]).unwrap();
+        let mut counts = vec![];
+        // The world is made on a thread of its own, however long that takes.
+        let given = (0..1_000_000).any(|_| {
+            std::thread::yield_now();
+            let held = run(&mut p, &mut feeder);
+            assert!(held.iter().copied().eq(0..held.len() as u32), "{name} on {on}: {held:?}");
+            counts.push(held.len());
+            held.len() == ROW as usize
+        });
+        counts.dedup();
+        assert!(given, "{name} on {on}: never given");
+        assert_eq!(counts, (0..=ROW as usize / 16).map(|k| 16 * k).collect::<Vec<_>>(), "{name} on {on}");
+        (0..3).for_each(|_| assert_eq!(run(&mut p, &mut feeder).len(), ROW as usize, "{name} on {on}"));
     }
 }
 

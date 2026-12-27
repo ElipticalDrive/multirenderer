@@ -51,6 +51,8 @@ pub(super) struct Part {
     pub(super) asking: Arc<Asking>,
     /// It checked in the gathering of the structure's refusals ([`Split::checked`]).
     pub(super) checked: Option<Checked>,
+    /// Nobody reads what it gives or says, so it runs nothing ([`Demand::idle`]).
+    pub(super) idle: bool,
 }
 
 impl Part {
@@ -553,6 +555,7 @@ fn split_whole(
         of: goes_on[k].map(|i| lines.parts[i].0.clone()),
         asking: asking.clone(),
         checked: None,
+        idle: false,
     });
     let mut split = Split {
         callers: BuiltStructure { outputs: structure.outputs.clone(), back: structure.back.clone(), opened: structure.opened.clone(), ..empty() },
@@ -1377,6 +1380,7 @@ impl Split {
         self.gives.iter_mut().for_each(|g| makes(&mut g.sources, demands.last().expect("the caller's")));
         for ((part, checked), demand) in self.parts.iter_mut().zip(checked).zip(&demands) {
             makes(&mut part.sources, demand);
+            part.idle = demand.idle;
             match checked {
                 Ok(checked) => part.checked = Some(checked),
                 Err(e) => refused.extend(e),

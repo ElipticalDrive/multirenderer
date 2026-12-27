@@ -482,6 +482,23 @@ fn folds(c: &Component) -> Vec<usize> {
     (0..c.functions.len()).filter(|&f| fits(&c.functions[f])).collect()
 }
 
+/// `c`, its state kept on the host, with a function more that writes its state in every run, as it was.
+fn written_every_run(c: &Component) -> Component {
+    let (mut c, last) = (c.clone(), c.functions.len());
+    c.functions.push(FnDecl {
+        reads: vec![Read::State],
+        writes: vec![Write::State],
+        apis: c.functions[0].apis.clone(),
+        pure: false,
+        ..FnDecl::new("rewrite", Domain::Once)
+    });
+    let new = c.new.clone();
+    c.new = mr_core::node_maker(move |k| {
+        mr_parts::planted::around(new(k), move |inner, f, io| if f != last { inner.call(f, io) })
+    });
+    c
+}
+
 /// Per frame, every output's name and words, and the functions run.
 type Given = Vec<(Vec<(String, Vec<u32>)>, Vec<String>)>;
 
@@ -575,18 +592,18 @@ fn differs(skipping: &Given, all: &Given) -> Option<usize> {
 /// gives what it gives with every function run in every frame. It runs in exactly the frames in
 /// which a change came or something else it reads moved: here its node's state, where another
 /// function wrote it since its last run ([`to_run`]). One whose node has no other function writing
-/// the state runs in the frames of a change alone.
+/// the state runs in the frames of a change alone; beside one that writes it in every run, planted, in
+/// every frame.
 #[test]
 fn a_function_folding_changes_gives_the_same_not_run_over_an_empty_one() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     let (mut shown, mut alone, mut wrong) = (0, 0, vec![]);
-    for (name, make) in lib.components() {
-        let c = make();
-        let found = folds(&c);
-        if found.is_empty() {
-            continue;
-        }
+    let folding: Vec<(&str, Component)> = lib.components().iter().map(|(name, make)| (*name, make())).filter(|c| !folds(&c.1).is_empty()).collect();
+    let on_host = folding.iter().find(|(_, c)| c.functions.iter().all(|f| f.apis == ["scalar"])).expect("one whose state is on the host");
+    let beside = (on_host.0, written_every_run(&on_host.1));
+    for (name, c) in folding.iter().chain([&beside]) {
+        let found = folds(c);
         let lib = with(&lib, name, c.clone());
         let g = still_structure(&lib, name, true).unwrap_or_else(|why| panic!("{name}: {why}"));
         let (Some(skipping), Some(all)) = (over_changes(&lib, &g, true), over_changes(&lib, &g, false)) else {
@@ -599,7 +616,7 @@ fn a_function_folding_changes_gives_the_same_not_run_over_an_empty_one() {
         for f in found {
             let function = format!("c.{}", c.functions[f].name);
             let ran: Vec<bool> = skipping.iter().map(|(_, ran)| ran.contains(&function)).collect();
-            let expected = to_run(&c, f, &skipping.iter().map(|(_, ran)| &ran[..]).collect::<Vec<_>>());
+            let expected = to_run(c, f, &skipping.iter().map(|(_, ran)| &ran[..]).collect::<Vec<_>>());
             if c.functions.iter().filter(|d| d.writes_state()).count() == 1 {
                 assert_eq!(expected, [true, false, false, false, true, false], "{name}: `{function}` alone writes the state");
                 alone += 1;

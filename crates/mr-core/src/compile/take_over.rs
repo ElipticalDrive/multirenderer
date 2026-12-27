@@ -466,7 +466,13 @@ impl Program {
             if !anew {
                 crate::asynchronous::arrive_as(&mut *old.dynamic[m], &*self.dynamic[n]);
                 std::mem::swap(&mut self.dynamic[n], &mut old.dynamic[m]);
-                self.beside.extend(old.beside.remove(&m).map(|own| (n, own)));
+                if let Some(mut own) = old.beside.remove(&m) {
+                    // Its section ran nothing, nobody reading its node, and does again.
+                    if old.schedule.is_empty() && !self.schedule.is_empty() {
+                        own.goes_on_untold();
+                    }
+                    self.beside.insert(n, own);
+                }
                 self.tell_strategy(n);
             }
             if !map.apart && old.states[m].owner == self.states[n].owner {

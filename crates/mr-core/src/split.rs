@@ -774,6 +774,10 @@ pub(crate) fn typed<'g, 'l>(structure: &'g BuiltStructure, lib: &'l Library) -> 
             break;
         }
     }
+    for n in (0..structure.nodes.len()).filter(|&n| streams(&structure.nodes[n])) {
+        let made = l.component(&g.nodes[n].component);
+        errors.extend(made.and_then(|c| crate::strategy::at_their_pace(&mut g, n, &c)));
+    }
     errors.extend(Pieces { structure: &g, lib: &l, sides: &sides }.refused());
     ((Cow::Owned(g), Cow::Owned(l)), errors)
 }

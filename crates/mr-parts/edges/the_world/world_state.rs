@@ -106,45 +106,72 @@ impl Mark {
 /// A box of cells: its lowest, and the cell past its highest on each axis.
 pub type Cuboid = ([i32; 3], [i32; 3]);
 
-/// The box a node giving the cells of one is asked for by `asked`, its input: that of the first
-/// entry; everything where nothing is bound there; none where no box is named.
-pub fn asked(asked: Option<&Value>) -> Option<Cuboid> {
-    let Some(asked) = asked else { return Some(([i32::MIN; 3], [i32::MAX; 3])) };
-    asked.state()?.entries.first().map(|e| (e.lo, e.hi))
-}
-
-/// [`asked`] in WGSL, of the input `asked` of the node whose code it joins: whether a box is asked
-/// for, its lowest cell and the cell past its highest; and [`answered`], as the node's function
-/// `state`, written to its output of that name.
+/// What a storage is asked for by `asked`, in WGSL, of the input `asked` of the node whose code it
+/// joins: its entries, each by its number a mark, its lowest cell and the cell past its highest
+/// (unbound, one: everything is wanted), and the side of the cubes its next cells are named by; and
+/// what it says of the cells it gives ([`answered`]), written to its output `state`.
 pub(crate) const ASKED_WGSL: &str = "
-fn $self.asks() -> bool { return !$bound.asked || $count.asked >= 17u; }
+fn $self.entries() -> u32 {
+    if (!$bound.asked) { return 1u; }
+    if ($count.asked < 7u) { return 0u; }
+    return ($count.asked - 7u) / 10u;
+}
+fn $self.mark(i: u32) -> u32 {
+    if (!$bound.asked) { return 1u; }
+    return $any.asked(15u + 10u * i);
+}
 fn $self.asked_cell(k: u32, open: i32) -> vec3<i32> {
     if (!$bound.asked) { return vec3<i32>(open); }
     return bitcast<vec3<i32>>(vec3<u32>($any.asked(k), $any.asked(k + 1u), $any.asked(k + 2u)));
 }
-fn $self.asked_lo() -> vec3<i32> { return $self.asked_cell(7u, -2147483647 - 1); }
-fn $self.asked_hi() -> vec3<i32> { return $self.asked_cell(10u, 2147483647); }
+fn $self.asked_lo(i: u32) -> vec3<i32> { return $self.asked_cell(7u + 10u * i, -2147483647 - 1); }
+fn $self.asked_hi(i: u32) -> vec3<i32> { return $self.asked_cell(10u + 10u * i, 2147483647); }
+fn $self.asked_side() -> i32 {
+    if (!$bound.asked || $count.asked < 7u) { return 1; }
+    return i32(clamp($any.asked(2u), 1u, 65536u));
+}
 fn $self.state() {
-    let named = $bound.asked && $count.asked >= 17u;
     for (var k = 0u; k < 7u; k++) {
         if (k < 2u) { $emit.state($any.asked(k)); } else { $emit.state(0u); }
     }
-    if (!named) { return; }
-    for (var k = 7u; k < 15u; k++) { $emit.state($any.asked(k)); }
+    if (!$bound.asked) { return; }
+    for (var i = 0u; i < $self.entries(); i++) {
+        if ($self.mark(i) != 1u) { continue; }
+        for (var k = 0u; k < 8u; k++) { $emit.state($any.asked(7u + 10u * i + k)); }
+        $emit.state(4u);
+        $emit.state($any.asked(1u));
+    }
+    let next = $self.next();
+    if (next.w == 0) { return; }
+    for (var a = 0; a < 3; a++) { $emit.state(bitcast<u32>(next[a])); }
+    for (var a = 0; a < 3; a++) { $emit.state(bitcast<u32>(next[a] + $self.asked_side())); }
+    $emit.state(0u);
+    $emit.state(0u);
     $emit.state(2u);
     $emit.state($any.asked(1u));
 }
 ";
-const _: () = assert!(HEAD == 7 && ENTRY == 10 && Mark::Held as u32 == 2, "as the WGSL has them");
+const _: () = assert!(HEAD == 7 && ENTRY == 10 && Mark::Held as u32 == 2 && Mark::Given as u32 == 4 && MOST_SIDE == 65536, "as the WGSL has them");
 
-/// What a node says of the cells it gives for `asked`: that it holds the box asked for, as of the
-/// value of the edge the asker had taken in. The two are of one run, so of one value of the edge
-/// ([`Port::asynchronous`] is not stated of such an input); over a late edge the asker's is an
-/// older one, whose changes are in what is given too. Nothing asked: a state of no box.
-pub fn answered(asking: Option<&Value>) -> Value {
-    let state = asking.and_then(Value::state).unwrap_or_default();
-    let held = state.entries.first().map(|e| Entry { mark: Mark::Held, as_of: state.as_of, ..*e });
-    State { hints: Hints::default(), entries: held.into_iter().collect(), ..state }.value()
+/// The largest side of the cubes a storage names its next cells by.
+const MOST_SIDE: u32 = 1 << 16;
+
+impl Hints {
+    /// The side of the aligned cubes its maker takes in cheapest, as the other side names where
+    /// cells lie: 1 where it states none.
+    pub fn side(&self) -> i32 {
+        self.unit.clamp(1, MOST_SIDE) as i32
+    }
+}
+
+/// What a storage says of the cells it gives for `asked`: every box wanted is given, as of the value
+/// of the edge the asker had taken in, and it holds more in the box `next`, the first of what is left
+/// ([`Hints::side`]). Nothing asked: a state of no box.
+pub fn answered(asked: Option<&Value>, next: Option<Cuboid>) -> Value {
+    let Some(state) = asked.and_then(Value::state) else { return State::default().value() };
+    let given = state.entries.iter().filter(|e| e.mark == Mark::Wanted).map(|e| Entry { mark: Mark::Given, as_of: state.as_of, ..*e });
+    let next = next.map(|(lo, hi)| Entry { lo, hi, info: 0, priority: 0.0, mark: Mark::Held, as_of: state.as_of });
+    State { hints: Hints::default(), entries: given.chain(next).collect(), ..state }.value()
 }
 
 /// The words of the head, and of an entry.
@@ -294,7 +321,8 @@ fn newest(values: &[&[u32]], into: &mut Vec<u32>) {
 
 /// The newest states of several makers, one each, as the state of one: what any of them wants is
 /// wanted. Of entries of one box and mark the highest priority stands, and all the information any
-/// of them names. A box is held, or let go, only where every maker says so of it. It was made from
+/// of them names. A box is held, or let go, only where every maker says so of it; one some hold is
+/// wanted, so those lacking it are given it and those holding it go on having its changes. It was made from
 /// the oldest value any of them had; its serial is the sum of theirs, another whenever one of them
 /// says another while they are the same makers; a hint is kept where all state the same. Nothing
 /// while one of them states nothing.
@@ -303,9 +331,13 @@ fn together(values: &[&[u32]], into: &mut Vec<u32>) {
     let Some(states) = states.filter(|s| !s.is_empty()) else { return };
     let mut entries: Vec<Entry> = vec![];
     for e in states.iter().flat_map(|s| &s.entries) {
+        let mut e = *e;
         let of_all = matches!(e.mark, Mark::Held | Mark::LetGo);
-        if of_all && !states.iter().all(|s| s.entries.iter().any(|o| o.mark == e.mark && o.covers(e))) {
-            continue;
+        if of_all && !states.iter().all(|s| s.entries.iter().any(|o| o.mark == e.mark && o.covers(&e))) {
+            if e.mark == Mark::LetGo {
+                continue;
+            }
+            e.mark = Mark::Wanted;
         }
         match entries.iter_mut().find(|o| (o.lo, o.hi, o.mark) == (e.lo, e.hi, e.mark)) {
             Some(o) => {
@@ -313,7 +345,7 @@ fn together(values: &[&[u32]], into: &mut Vec<u32>) {
                 o.info = if o.info == 0 || e.info == 0 { 0 } else { o.info | e.info };
                 (o.priority, o.as_of) = (o.priority.max(e.priority), o.as_of.min(e.as_of));
             }
-            None => entries.push(*e),
+            None => entries.push(e),
         }
     }
     let words = |of: fn(&Hints) -> u32| alike(states.iter().map(|s| of(&s.hints)));
@@ -392,20 +424,28 @@ mod tests {
         assert_eq!(into, Vec::<u32>::new());
     }
 
-    /// A node is asked for the box of the first entry, for everything where nothing is bound and
-    /// for none by a state naming none; what it answers names that box alone, held as of what the
-    /// asker had taken in.
+    /// What a storage answers names each box wanted as given, as of what the asker had taken in, and
+    /// where its next cells lie; nothing asked, nothing.
     #[test]
-    fn the_first_box_is_the_one_asked_for() {
+    fn what_is_wanted_is_answered_as_given() {
         let state = wanting(9, 4);
-        assert_eq!(asked(Some(&state.value())), Some(([4, -7, 0], [7, 4, 1])));
-        assert_eq!(asked(None), Some(([i32::MIN; 3], [i32::MAX; 3])));
-        let none = State { entries: vec![], ..state.clone() }.value();
-        assert_eq!((asked(Some(&none)), asked(Some(&Value::default()))), (None, None));
-        let held = Entry { mark: Mark::Held, as_of: 4, ..state.entries[0] };
-        let said = State { serial: 9, as_of: 4, hints: Hints::default(), entries: vec![held] };
-        assert_eq!(answered(Some(&state.value())).state(), Some(said));
-        assert_eq!(answered(None).state(), Some(State::default()));
+        let next = ([8, 0, -8], [16, 8, 0]);
+        let given = Entry { mark: Mark::Given, as_of: 4, ..state.entries[0] };
+        let held = Entry { lo: next.0, hi: next.1, info: 0, priority: 0.0, mark: Mark::Held, as_of: 4 };
+        let said = State { serial: 9, as_of: 4, hints: Hints::default(), entries: vec![given, held] };
+        assert_eq!(answered(Some(&state.value()), Some(next)).state(), Some(said));
+        assert_eq!(answered(None, None).state(), Some(State::default()));
+    }
+
+    /// Of a box one maker holds and another does not, the one lacking it is given it and the one
+    /// holding it goes on having its changes: it is wanted. One both hold stays held.
+    #[test]
+    fn a_box_held_by_some_is_wanted() {
+        let entry = |x: i32, mark| Entry { lo: [x, 0, 0], hi: [x + 3, 5, 7], info: 0, priority: 0.0, mark, as_of: 2 };
+        let state = |entries: &[Entry]| State { serial: 1, as_of: 2, entries: entries.to_vec(), ..State::default() }.words();
+        let mut into = vec![];
+        together(&[&state(&[entry(0, Mark::Held), entry(9, Mark::Held)]), &state(&[entry(0, Mark::Held)])], &mut into);
+        assert_eq!(collect(into).state().expect("a state").entries, [entry(0, Mark::Held), entry(9, Mark::Wanted)]);
     }
 
     /// Boxes cut otherwise, listed in another order, say the same of every cell; a cell of two boxes has

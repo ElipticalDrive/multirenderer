@@ -3431,6 +3431,9 @@ fn says_child() {
     if env::var(BUILT).unwrap() == STORAGE {
         return far::serve(None, key, move || Ok(storage_program(Some(&machine))), waited).unwrap();
     }
+    if let Some(there) = env::var(BUILT).unwrap().strip_prefix(SAVED).map(str::to_string) {
+        return far::serve(None, key, move || Ok(saved_program(&there, Some(&machine))), waited).unwrap();
+    }
     far::serve(None, key, move || Ok(says_program(&env::var(BUILT).unwrap(), Some(&machine))), waited).unwrap();
 }
 
@@ -3567,6 +3570,65 @@ fn a_storage_on_a_far_machine_wants_by_its_strategy() {
             assert!(said[1] <= run && (named == 1 || said[1] > of), "{machine:?}: of a value given since {of}: {said:?}");
             of = said[1];
         }
+    }
+}
+
+/// What a far side serves as [`saved_program`], before the nodes there.
+const SAVED: &str = "saved ";
+
+/// What a storage of the library holds saved in pieces of 8 cells a side, as what was written is
+/// read back; the nodes `there` names on machine `machine` (`None`: all here).
+fn saved_program(there: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
+    let s = Structure::default();
+    let mut unit = s.unit(&["cpu"]).named("there");
+    if let Some(m) = machine {
+        unit = unit.on_machine(m);
+        s.fallback(m, s.unit(&["cpu"]).named("spare"));
+    }
+    let node = |component, name: &str| {
+        let node = s.node(component).named(name);
+        if there.contains(name) { node.within(unit) } else { node }
+    };
+    let storage = node("brick_map", "storage");
+    storage.read("changes", s.input("world").named("world"));
+    let write = node("write", "write").knob("way", "runs").knob("strategy", "in_pieces").knob("piece", 8.0);
+    write.read("value", storage.out("held"));
+    let read = s.node("read").named("read").of("world changes").knob("way", "runs");
+    read.read("stream", write.out("stream"));
+    s.output(read.out("value")).named("pieces");
+    s.assembled(mr_parts::library()).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// A storage is saved in pieces across machines as here, whichever of it and what writes it is on
+/// the far one: its cells, far apart, each come once, and then every change alone, a cell cleared too.
+#[test]
+fn a_storage_is_saved_in_pieces_across_a_far_machine() {
+    for (k, there) in ["storage", "write"].into_iter().enumerate() {
+        let name = format!("far-saved-{k}");
+        let side = says_served(&format!("{SAVED}{there}"), &name);
+        far::reach(&name, side.1, key("k"));
+        let mut p = waited(&saved_program(there, Some(&name))).unwrap_or_else(|e| panic!("{there}: {e}"));
+        let element = p.input_element("world.geometry").unwrap().clone();
+        let cells = |of: std::ops::Range<u32>| of.map(|x| [40 * x, x % 7, 500 * (x % 3), 1 + x]).collect::<Vec<_>>();
+        let mut world: std::collections::BTreeMap<[u32; 3], u32> = Default::default();
+        let mut saved = world.clone();
+        let edit = [vec![[0, 0, 0, 0], [40, 1, 500, 9]], cells(20..23)].concat();
+        for changes in [cells(0..20), edit, vec![[80, 2, 1000, 0]]] {
+            world.extend(changes.iter().map(|&[x, y, z, m]| ([x, y, z], m)));
+            world.retain(|_, m| *m != 0);
+            p.set_input("world.geometry", &element, changes.concat()).unwrap();
+            let mut runs = 0;
+            while saved != world {
+                runs += 1;
+                assert!(runs < 3000, "{there} there: {} cells of {}", saved.len(), world.len());
+                for &[x, y, z, m] in says_given(&mut p).remove(0).as_chunks::<4>().0 {
+                    saved.insert([x, y, z], m);
+                }
+                saved.retain(|_, m| *m != 0);
+            }
+        }
+        let quiet = (0..8).map(|_| says_given(&mut p).remove(0)).collect::<Vec<_>>();
+        assert!(quiet.iter().all(Vec::is_empty), "{there} there: {quiet:?}");
     }
 }
 

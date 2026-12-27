@@ -49,6 +49,9 @@ impl<F: FnMut(&mut dyn DynNode, usize, &mut Io) + Send + 'static> DynNode for Ar
     fn set_knobs(&mut self, knobs: &Knobs) {
         self.inner.set_knobs(knobs);
     }
+    fn goes_on_untold(&mut self) {
+        self.inner.goes_on_untold();
+    }
     fn words_version(&self) -> u64 {
         self.inner.words_version()
     }
