@@ -494,7 +494,8 @@ impl Feed {
         line.fails().cloned()
     }
 
-    /// Whether its reader reads what its own node made or is told here ([`super::queue::Reads::Own`]).
+    /// Whether its reader reads what its own node made, took or is told here
+    /// ([`super::queue::Reads::Own`]).
     pub(super) fn is_own(&self) -> bool {
         self.any(|q| q.reads() == Reads::Own)
     }

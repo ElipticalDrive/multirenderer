@@ -363,10 +363,9 @@ impl Default for Keeps {
 
 impl Component {
     /// Its functions that run apart from its nodes' others, by index: each that reads an input
-    /// reading the node's own output ([`Port::reads_own`](fn@Port::reads_own)), or says alone what
-    /// the node wants, hearing what its source tells ([`Port::hears`](fn@Port::hears)), neither
-    /// reads nor writes the node's state and is run by the system (an open function runs where it
-    /// is called).
+    /// reading what the node made or its runs took ([`Port::reads_own`](fn@Port::reads_own)), or
+    /// says alone what the node wants, neither reads nor writes the node's state and is run by the
+    /// system (an open function runs where it is called).
     pub(crate) fn apart(&self) -> Vec<usize> {
         let own = |f: &FnDecl| (0..self.inputs.len()).any(|i| self.inputs[i].reads_own.is_some() && f.reads_input(i));
         let apart = |f: &FnDecl| f.domain != Domain::Open && !f.reads_state() && !f.writes_state() && (own(f) || self.says_alone(f));

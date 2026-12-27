@@ -165,8 +165,8 @@ impl Line {
     /// Whether a part reading it wants its next value: one has room for it, whatever waits for the
     /// others. A part has room while every edge and output it reads here has
     /// ([`Queue::has_room`]). An observation shows what is made for others: it wants a value
-    /// only where nothing else reads any. A part taking only what its own node made or is told wants none
-    /// ([`Queue::runs_nobody`]).
+    /// only where nothing else reads any. A part taking only what its own node made,
+    /// took or is told wants none ([`Queue::runs_nobody`]).
     pub(super) fn is_wanted(&self) -> bool {
         let read = || self.queues.iter().filter(|(_, q)| !q.unread && !q.runs_nobody());
         let observed = |q: &Queue| matches!(q.by, ReadBy::Observation);
@@ -332,10 +332,10 @@ pub(crate) enum Reads {
     Not,
     /// As a value: it wants the next one once it took the last.
     Values,
-    /// As what a node made ([`Port::reads_own`](fn@Port::reads_own)) or its source told it
-    /// ([`Port::hears`](fn@Port::hears)), read by a function of that node running apart from its
-    /// others that only says what the node wants: it wants none, and runs once for what waits, whether what it said last is heard or not, so
-    /// what the node wants now takes the place of that.
+    /// As what a node made or its runs took ([`Port::reads_own`](fn@Port::reads_own)), or its source
+    /// told it ([`Port::hears`](fn@Port::hears)), read by a function of that node running apart from
+    /// its others that only says what the node wants: it wants none, and runs once for what waits,
+    /// whether what it said last is heard or not, so what the node wants now takes the place of that.
     Own,
 }
 
@@ -405,7 +405,7 @@ impl Queue {
         self.reads() != Reads::Values
     }
 
-    /// Whether what its own node made or is told waits here for the part, which is to run for it.
+    /// Whether what its own node made, took or is told waits here for the part, which is to run for it.
     pub(super) fn own_waits(&self) -> bool {
         self.reads() == Reads::Own && (self.again.is_some() || !self.values.is_empty())
     }

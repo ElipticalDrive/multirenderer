@@ -309,7 +309,21 @@ fn cut_of(structure: &BuiltStructure, lib: &Library, machine: &str, nodes: &[Str
         outputs: leaving(structure, nodes, says).into_iter().map(|end| (end.to_string(), end)).collect(),
         places: structure.places.clone(),
         opened,
-        ..BuiltStructure::default()
+        // The program's own knobs are its caller's to set.
+        knobs: Default::default(),
+        // Traced on that machine, of this part, by its own compiler.
+        without: vec![],
+        halves: vec![],
+        held: vec![],
+        asked: vec![],
+        given: None,
+        stated: vec![],
+        back: vec![],
+        gated: vec![],
+        refused: vec![],
+        // Of a check, which puts nothing on another machine.
+        checked: false,
+        unoffered: vec![],
     })
 }
 

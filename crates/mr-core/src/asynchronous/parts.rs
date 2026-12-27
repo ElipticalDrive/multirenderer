@@ -511,14 +511,32 @@ fn split_whole(
         true
     });
     let sources = sources(structure, &part_of, producers.len(), edges);
-    // A part's structure before anything is in it.
+    // A part's structure before anything is in it. Every field named: one added is either carried
+    // here or said to be none's.
     let empty = || BuiltStructure {
         topology: structure.topology.clone(),
         without: structure.without.clone(),
         held: structure.held.clone(),
         gated: structure.gated.clone(),
         refused: refused_inputs.clone(),
-        ..BuiltStructure::default()
+        unoffered: structure.unoffered.clone(),
+        // Each part's own, put in it below, or by [`Split::rejoin`].
+        nodes: vec![],
+        edges: vec![],
+        outputs: vec![],
+        back: vec![],
+        halves: vec![],
+        // The caller's part's: it alone hands them on.
+        opened: vec![],
+        // Read of the whole structure, before it is divided.
+        inputs: vec![],
+        groups: vec![],
+        asked: vec![],
+        given: None,
+        stated: vec![],
+        checked: false,
+        knobs: Default::default(),
+        places: Default::default(),
     };
     let held: Vec<Arc<BTreeSet<String>>> = (0..producers.len())
         .map(|k| {
@@ -543,7 +561,7 @@ fn split_whole(
         checked: None,
     });
     let mut split = Split {
-        callers: BuiltStructure { outputs: structure.outputs.clone(), back: structure.back.clone(), ..empty() },
+        callers: BuiltStructure { outputs: structure.outputs.clone(), back: structure.back.clone(), opened: structure.opened.clone(), ..empty() },
         edges: vec![],
         arrivals: vec![],
         gives: None,
