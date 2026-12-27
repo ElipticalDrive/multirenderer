@@ -94,18 +94,19 @@ impl Program {
     /// that value as the run before ended; and each shadow its
     /// original's state as it stands now, at the run's start, on every engine code calling it
     /// runs on: those words themselves, or a copy where they are written in place before a
-    /// caller runs ([`Program::shadow_copy`]).
+    /// caller runs ([`Program::shadow_copy`]). One given it in a run left, which its original may
+    /// have gone on from since, holds it ([`super::gone_on`]).
     pub(super) fn carry_open(&mut self) {
         let first = self.counted.runs_begun == 0;
         self.counted.runs_begun += 1;
         let held_empty = std::mem::take(&mut self.empty_now);
         // Latest made first, as below: each takes its original's knobs and words with its state.
-        let mut late: Vec<(usize, usize)> = self.plan.shadow.iter().map(|(&s, &o)| (s, o)).filter(|(s, o)| s != o).collect();
+        let mut late: Vec<(usize, usize)> = self.plan.shadow.iter().map(|(&s, &o)| (s, o)).filter(|(s, o)| s != o && !self.stands.holds_before(*s)).collect();
         late.sort_by(|a, b| b.cmp(a));
         for (s, o) in late {
             self.give_knobs(s, self.words_knobs(o));
         }
-        let mut kept: Vec<usize> = self.kept_nodes.iter().copied().collect();
+        let mut kept: Vec<usize> = self.kept_nodes.iter().copied().filter(|&s| !self.stands.holds_before(s)).collect();
         kept.sort_by(|a, b| b.cmp(a));
         for s in kept {
             let words = self.words_now(self.plan.shadow[&s]);
@@ -134,7 +135,7 @@ impl Program {
         // Latest made first: a shadow of a shadow (made after it) takes that one's words as
         // they stood the run before, before that one is given this run's.
         given.sort_by(|a, b| b.cmp(a));
-        given.retain(|&(s, _)| self.plan.shadow[&s] != s);
+        given.retain(|&(s, _)| self.plan.shadow[&s] != s && !self.stands.holds_before(s));
         for (s, e) in given {
             let o = self.plan.shadow[&s];
             self.state_on(e, o);
@@ -189,7 +190,7 @@ impl Program {
     /// of the nodes the open functions entering it are made over, as they stand now; as it ends,
     /// the nodes made again for those leaving it take the words it was given.
     pub(super) fn cross_far(&mut self, k: usize, f: usize, e: usize) {
-        let FarOpen { node, gifts, arriving } = self.far_open[k].clone();
+        let FarOpen { node, gifts, .. } = self.far_open[k].clone();
         let words = gifts.iter().map(|(_, gift)| match gift {
             Gift::Open(ids, values, empties) => self.closure_state(ids, values, empties),
             Gift::Stored(_) => unreachable!("open functions entering"),
@@ -201,7 +202,14 @@ impl Program {
         run(self, node).give_open(words);
         self.run_on(node, f, e, None);
         let left = run(self, node).left_open().to_vec();
-        for (words, k) in left.iter().zip(arriving) {
+        self.left_there(node, &left);
+    }
+
+    /// The nodes made again for the open functions leaving far run `node` take `left`, the state
+    /// words each is made over there.
+    pub(super) fn left_there(&mut self, node: usize, left: &[Vec<u32>]) {
+        let of = self.far_open.iter().find(|o| o.node == node).map_or(vec![], |o| o.arriving.clone());
+        for (words, k) in left.iter().zip(of) {
             self.give_arrived(k, Some(words));
         }
     }
@@ -262,11 +270,18 @@ impl Program {
     /// open functions it carries are made over, as they stand now, cross it, and the nodes made
     /// again past it take what arrived.
     pub(super) fn cross_closure(&mut self, k: usize, f: usize, e: usize) {
-        let OverGate { gate, closure, shadows, values, carried, empties, .. } = self.over_gates[k].clone();
-        let (near, far): (Vec<usize>, Vec<usize>) = empties.into_iter().unzip();
+        let OverGate { gate, closure, values, empties, .. } = self.over_gates[k].clone();
+        let near: Vec<usize> = empties.into_iter().map(|e| e.0).collect();
         let (layout, words) = laid_out(&self.closure_of(&closure, &values, &near));
         self.with_node(gate, |d| d.take_words(vec![layout, words]));
         self.run_on(gate, f, e, None);
+        self.crossed(k);
+    }
+
+    /// The nodes made again past gate `over_gates[k]` take what arrived there in this run.
+    pub(super) fn crossed(&mut self, k: usize) {
+        let OverGate { gate, closure, shadows, carried, empties, .. } = self.over_gates[k].clone();
+        let far: Vec<usize> = empties.into_iter().map(|e| e.1).collect();
         let states = self.with_node(gate, |d| {
             let [layout, words] = &d.words()[..] else { unreachable!("a gate of open functions") };
             taken_apart(layout, words)

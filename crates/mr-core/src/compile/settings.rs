@@ -9,6 +9,7 @@ use super::{
     builds::{BuildWhen, Made, build_timed},
     engines::Engine,
     failure::{Failure, Invalid, panic_text},
+    gone_on::Began,
     swap_checks::{Checking, Shown},
 };
 
@@ -328,6 +329,9 @@ impl Program {
             p.set_inputs(sets)?;
         }
         for (name, words, whole, label) in mine {
+            if !whole {
+                self.set_after_what_stands(name, &words);
+            }
             let compared = self.unchanged.counts();
             let changed = self.giver(name)?.set(words, compared, whole)?;
             self.input_changed(name, changed);
@@ -716,6 +720,7 @@ impl Program {
     /// named, and what late edges carry of their outputs empty.
     pub(super) fn begin_again(&mut self, nodes: &[usize]) {
         nodes.iter().for_each(|&m| self.state_from_object(m));
+        self.stand_no_more(nodes);
         self.empty_values(nodes);
         self.filled_again(nodes);
         self.unchanged.run_anew();
@@ -819,9 +824,13 @@ impl Program {
     /// nodes ([`Program::filled_again`]) follows from those of the run before and from what arrived,
     /// through late edges and nodes holding no state. A slot nothing else reads holds none at all.
     pub(super) fn follow_left_out(&mut self) {
-        self.turns.begin();
+        if self.may_be_left() {
+            let (left_out, arrived_but) = (self.left_out.clone(), self.arrived_but.clone());
+            self.began = Some(Began { left_out, arrived_but, waits: self.turns.waits_now() });
+        }
+        self.turns.begin(self.stands.taking());
         let (was, arrived) = (std::mem::take(&mut self.left_out), std::mem::take(&mut self.arrived_but));
-        if was.is_empty() && arrived.is_empty() && self.turns.none() {
+        if was.is_empty() && arrived.is_empty() && self.turns.none() && !self.stands.leaves_out() {
             return;
         }
         let at = |p: &Program, ids: &[&String]| -> Vec<usize> { (0..p.plan.nodes.len()).filter(|&n| ids.contains(&&p.plan.nodes[n].id)).collect() };
@@ -868,17 +877,20 @@ impl Program {
                 }
                 let but = |s: usize| now.iter().filter(|(_, none)| none.contains(&s)).map(|(id, _)| id.clone()).collect::<BTreeSet<_>>();
                 let reads: Vec<(usize, BTreeSet<String>)> = read.into_iter().map(|s| (s, but(s))).collect();
-                let none = match self.may_take_turns(m) {
+                // What stands took what it did: what it gave is none for whom it was then too.
+                let stands = self.stands.has(m);
+                let mut none = match self.may_take_turns(m) && !stands {
                     true => self.turns.reads((m, &self.plan.nodes[m].id), reads),
                     false => reads.iter().skip(1).fold(reads[0].1.clone(), |all, r| &all & &r.1),
                 };
                 let slots: Vec<usize> = self.plan.nodes[m].slots.iter().copied().filter(|&s| changes(self, s)).collect();
+                none.extend(self.stands.none_for(&slots).cloned());
                 none.into_iter().for_each(|id| now.entry(id).or_default().extend(slots.iter().copied()));
             }
             todo = later;
         }
         // A node holding state takes by turns only what waited for it in another section.
-        for m in (0..self.plan.nodes.len()).filter(|&m| self.holds_state(m)).collect::<Vec<_>>() {
+        for m in (0..self.plan.nodes.len()).filter(|&m| self.holds_state(m) && !self.stands.has(m)).collect::<Vec<_>>() {
             let id = &self.plan.nodes[m].id;
             if self.turns.waits(id) && !self.plan.shadow.contains_key(&m) {
                 let read: BTreeSet<usize> = self.slots_read(m).into_iter().filter(|&s| changes(self, s)).collect();

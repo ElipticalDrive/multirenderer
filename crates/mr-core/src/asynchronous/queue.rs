@@ -302,6 +302,8 @@ pub(super) struct Queue {
     /// taken again by the next one after a run left.
     pub(super) kept: Option<(Vec<Words>, Mark)>,
     pub(super) again: Option<(Vec<Words>, Mark)>,
+    /// The next run of the reader goes on with one left: it takes `again` alone.
+    pub(super) left: bool,
     /// The nodes whose state began again while a run of the producer may have been under way, with
     /// the number of the run last begun then: what that run and those before it finish later is
     /// none for them either ([`Queue::begin_again`]).
@@ -374,6 +376,7 @@ impl Queue {
             lost: false,
             kept: None,
             again: None,
+            left: false,
             begun_again: vec![],
             unread: false,
             owed: Some(Nodes::default()),
@@ -504,10 +507,16 @@ impl Queue {
         for (q, none) in before {
             if self.of_changes() {
                 self.begun_again.extend(q.begun_again);
-            } else if !self.values.is_empty() || Some(q.values.len() + usize::from(q.again.is_some())) != most {
+            } else if !self.values.is_empty() || self.left || Some(q.values.len() + usize::from(q.again.is_some())) != most {
                 continue;
             }
-            let again = q.again.map(|(words, mark)| Place { values: vec![words], mark, pile: None, piled: 0 });
+            let mut again = q.again;
+            if q.left && !self.left {
+                self.left = true;
+                again.iter_mut().for_each(|a| a.1.leaves_out(&none));
+                self.again = again.take();
+            }
+            let again = again.map(|(words, mark)| Place { values: vec![words], mark, pile: None, piled: 0 });
             for mut place in again.into_iter().chain(q.values) {
                 place.mark.leaves_out(&none);
                 self.values.push_back(place);
@@ -592,7 +601,7 @@ impl Queue {
     pub(super) fn clear(&mut self) {
         self.owe(&Nodes::default());
         self.values.clear();
-        (self.kept, self.again) = (None, None);
+        (self.kept, self.again, self.left) = (None, None, false);
     }
 }
 

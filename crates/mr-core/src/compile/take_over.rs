@@ -12,8 +12,8 @@ use super::{Program, Slot, Source, engines::Engine, failure::{Invalid, Why, pani
 /// Per node and per slot of a program compiled anew, the same one of the running program it
 /// takes over from ([`Program::mapping`]).
 pub(crate) struct Mapping {
-    nodes: Vec<Option<usize>>,
-    slots: Vec<Option<usize>>,
+    pub(super) nodes: Vec<Option<usize>>,
+    pub(super) slots: Vec<Option<usize>>,
     /// The nodes of both whose ports carry other types or hold other parts than before
     /// ([`crate::parts`]), or whose code chooses otherwise (by a feature, say): their objects are
     /// made anew, given their state.
@@ -21,7 +21,7 @@ pub(crate) struct Mapping {
     /// The nodes starting over, made of something now made otherwise ([`Program::otherwise`]):
     /// their values and declared state start as compiled; other objects are kept, but of a node
     /// that is of another component now.
-    fresh: Vec<usize>,
+    pub(super) fresh: Vec<usize>,
     /// The nodes made otherwise, and all made of them, gates and arriving nodes too.
     pub(super) otherwise: Vec<usize>,
     /// The nodes the running program had, by id, whatever became of them.
@@ -498,6 +498,7 @@ impl Program {
             self.last[s] = std::mem::take(&mut old.last[o]);
             self.scratch[s] = std::mem::take(&mut old.scratch[o]);
         }
+        self.stands_as(old, map);
         // Of nodes' outputs alone, each taken over by one slot.
         let slot = |o: &usize| slot_back.get(o).copied();
         self.emit_room.extend(old.emit_room.iter().filter(|_| !map.apart).filter_map(|((o, k), &r)| Some(((slot(o)?, *k), r))));

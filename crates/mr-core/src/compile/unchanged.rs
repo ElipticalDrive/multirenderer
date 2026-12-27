@@ -62,6 +62,8 @@ pub(super) struct Unchanged {
     pub(super) all: bool,
     /// The functions this run called, in order.
     pub(super) ran: Vec<(usize, usize)>,
+    /// Those it needed not to, which gave what they had given.
+    pub(super) kept_runs: Vec<(usize, usize)>,
 }
 
 /// The counts and marks of [`Program`]'s functions, kept across runs.
@@ -109,6 +111,7 @@ impl Program {
     /// Does, from the run beginning now on, as the views request of the system.
     pub(super) fn follow_requests(&mut self) {
         self.unchanged.ran.clear();
+        self.unchanged.kept_runs.clear();
         match (self.requests.ask(&SKIP_UNCHANGED), &mut self.unchanged.kept) {
             (true, Some(counts)) => counts.kept_slots.clear(),
             (true, none) => {
@@ -145,6 +148,7 @@ impl Program {
             && decl.writes == [Write::State]
             && self.plan.nodes[n].bound[input].is_some_and(|s| self.holds_none(s))
         {
+            self.unchanged.kept_runs.push((n, f));
             return false;
         }
         let mark = self.mark(n, f, 0, true);
@@ -164,6 +168,7 @@ impl Program {
                 self.slots[s] = std::mem::take(&mut self.last[s]);
                 self.counts().kept_slots.push(s);
             }
+            self.unchanged.kept_runs.push((n, f));
             return false;
         }
         self.counts().marks.insert((n, f), mark);

@@ -237,8 +237,8 @@ impl PartProgram {
     /// One step of the part `shared`: a run, where it has a next value ([`Runs`]) and a part
     /// reading it wants that ([`Line::is_wanted`]) or another part asks it for something it has not
     /// heard yet ([`crate::asking`]), or what it says goes by a value of its own node that waits
-    /// ([`Queue::own_waits`]), what it finished given at once. Its program reads the producers it
-    /// takes values from as the caller's does.
+    /// ([`Queue::own_waits`]), or it goes on with a run left, wanted as that was; what it finished given
+    /// at once. Its program reads the producers it takes values from as the caller's does.
     ///
     /// With no next value to make, or none wanted, it runs for a part it owes one ([`Line::owes`]),
     /// on what it holds and taking nothing: that part alone is given what it gave last, under the
@@ -266,7 +266,7 @@ impl PartProgram {
         }
         let mut line = line;
         let otherwise = self.runs == Runs::OnNews && (self.anew || asked_anew || !line.set.is_empty());
-        let next = asked || (news || otherwise) && line.is_wanted();
+        let next = self.program.goes_on_with_a_run() || asked || (news || otherwise) && line.is_wanted();
         let again = !next && !otherwise && self.runs != Runs::Always && line.owes();
         if line.failed.is_some() || !(next || again) {
             return Step::Waits;
@@ -472,9 +472,10 @@ impl Feed {
                 queue.lost = true;
                 anew.push(key.0.clone());
             }
-            let took = match queue.again.take().filter(|(_, mark)| takes(&mark.since)) {
-                None => queue.take(takes),
-                again => again,
+            // Going on with a run left, it takes what that took, and nothing where that took none.
+            let took = match std::mem::take(&mut queue.left) {
+                true => queue.again.take().filter(|(_, mark)| takes(&mark.since)),
+                false => queue.take(takes),
             };
             queue.kept = took.clone().filter(|_| kept);
             queue.held = took.map(|(words, mark)| {
@@ -536,12 +537,12 @@ impl Feed {
         }
     }
 
-    /// The run of its reader is left: the next takes what it took.
+    /// The run of its reader is left: the next takes what it took, and nothing that came since.
     pub(crate) fn left(&self) {
         let mut line = self.0.lock();
         for key in &self.1 {
             let queue = line.queues.get_mut(key).expect("made with the arriving node");
-            queue.again = queue.kept.take();
+            (queue.again, queue.left) = (queue.kept.take(), true);
         }
     }
 

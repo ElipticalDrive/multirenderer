@@ -97,6 +97,7 @@ mod engines;
 mod extents;
 mod failure;
 mod fuse;
+mod gone_on;
 mod handed;
 mod keep;
 mod kept_data;
@@ -368,8 +369,14 @@ pub struct Program {
     arrived_but: Vec<(usize, crate::asynchronous::Nodes)>,
     /// The next run takes nothing that arrived ([`Program::takes_nothing_next`]).
     takes_nothing: bool,
+    /// The run under way, or else the last, takes nothing that arrived.
+    held_only: bool,
     /// What nodes reading changes that are none for some of those beside others are still to take.
     turns: turns::Turns,
+    /// What the run under way began with, where it may be left ([`gone_on`]).
+    began: Option<gone_on::Began>,
+    /// What stands of a run left.
+    stands: gone_on::Stands,
     /// Open functions arriving from another program: where their words arrive, the slot they
     /// are read from and the nodes made again for them (`arrived_shadows`).
     arriving: Vec<Arriving>,

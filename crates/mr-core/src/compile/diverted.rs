@@ -30,20 +30,20 @@
 //! run, that is whole again. A machine only a part read at its own pace asks is run without from the
 //! next run fed on.
 //!
-//! A run the loss is found in is left ([`Program::leave_lost`]): what arrived for it is taken again,
-//! and each value it did not get to is what it was before. A node that ran in it already, before it
-//! asked the machine, has run once more than its readers saw: its state cannot be taken back. Most
-//! losses are found before a run, and cost none.
+//! A run the loss is found in is left ([`Program::leave_lost`]) and gone on with: what arrived for it
+//! is taken again, and what ran in it already stands and is not run again ([`super::gone_on`]). So
+//! every node here goes through it as through any run, and whether a loss is found before a run or in
+//! one makes no difference to what they give.
 //!
 //! A change asked of a node there between two runs (a knob, starting over) may find the loss too: what
 //! runs without the machine takes over at once, and the change is made to the node standing in.
 //!
 //! Where what is to run without it is refused, the program fails with the loss, as where the machine
 //! names no fallback, and the refusal is said with it.
-use std::sync::mpsc::TryRecvError;
+use std::{collections::HashSet, sync::mpsc::TryRecvError};
 
 use crate::{asynchronous::{Instead, stand_in, standing}, far::Lost};
-use super::{Builds, Failure, Program, Source, handed::Compiling, program::Running};
+use super::{gone_on::holds, Builds, Failure, Program, Source, handed::Compiling, program::Running};
 
 /// What is compiled to run without far machines lost.
 pub(super) struct Diverting {
@@ -192,41 +192,47 @@ impl Program {
         self.failed = Some(Failure { lost: Some(Box::new(Lost { fallback: None, ..l.clone() })), ..Failure::new("the program", reason) });
     }
 
-    /// The run under way is left where it stands: what arrived for it is taken again by the next, a
-    /// value it did not write is the one before, a late one carried back to what it is of.
+    /// The run under way is left where it is: what arrived for it is taken again by the next, what ran
+    /// in it stands there ([`super::gone_on`]), any other value is the one before, a late one carried
+    /// back to what it is of.
     fn leave_run(&mut self) {
-        self.feeds.iter().for_each(|f| f.left());
+        if !self.held_only {
+            self.feeds.iter().for_each(|f| f.left());
+        }
         for f in self.rounds.iter().flat_map(|r| &r.fed) {
             self.plan.nodes[f.input.0].bound[f.input.1] = Some(f.first);
         }
         self.round = 0;
         self.unchanged.all = false;
-        let holds = |s: &super::Slot| s.native.is_some() || !s.held.is_empty();
+        // Left before it ran anything, it holds what the run before gave.
+        let Some(began) = self.began.take() else { return };
+        self.stand(began);
         // From what is no late value on, so that each takes the value carried from it.
         let mut late: Vec<(usize, usize, usize)> = self.plan.late.iter().map(|(&l, &of)| {
             (std::iter::successors(Some(of), |s| self.plan.late.get(s).copied()).count(), l, of)
         }).collect();
         late.sort_unstable();
+        // Also where this run gave another since, which it gives again: what stands is put aside.
+        let mut back = HashSet::new();
         for (_, l, of) in late {
-            if self.starting.contains(&l) {
-                self.slots[l] = super::Slot::default();
-            } else if !holds(&self.slots[of]) {
-                self.slots[of] = std::mem::take(&mut self.slots[l]);
+            let before = std::mem::take(&mut self.slots[l]);
+            if back.insert(of) {
+                self.slots[of] = if self.starting.contains(&l) { super::Slot::default() } else { before };
             }
         }
-        // Late open functions: the slot standing for them, of a node made again.
-        let open: Vec<usize> = self.plan.empty.keys().copied().collect();
-        for slot in open {
-            let (s, _) = self.plan.writer[&slot];
+        // Late open functions: the slot standing for them, of a node made again. One made again for one
+        // made again comes after that.
+        let mut open: Vec<(usize, usize)> = self.plan.empty.keys().map(|&slot| (self.plan.writer[&slot].0, slot)).collect();
+        open.sort_unstable();
+        for (s, slot) in open {
             let of = self.plan.shadow[&s];
             let Some(port) = self.plan.nodes[s].slots.iter().position(|&x| x == slot).filter(|_| of != s) else { continue };
             let source = self.plan.nodes[of].slots[port];
-            if !holds(&self.slots[source]) {
-                self.slots[source] = std::mem::take(&mut self.slots[slot]);
-                if self.empty_now.contains(&slot) {
-                    self.empty_now.insert(source);
-                }
-            }
+            self.slots[source] = std::mem::take(&mut self.slots[slot]);
+            match self.empty_now.contains(&slot) {
+                true => self.empty_now.insert(source),
+                false => self.empty_now.remove(&source),
+            };
         }
         for (s, last) in self.slots.iter_mut().zip(&mut self.last) {
             if !holds(s) {

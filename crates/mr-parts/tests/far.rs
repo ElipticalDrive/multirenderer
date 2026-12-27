@@ -724,6 +724,11 @@ fn library() -> Library {
         new: mr_core::node_maker(|_| Box::new(Cells)),
         ..plus.clone()
     };
+    let stepper = Component {
+        outputs: vec![steps("steps")],
+        ..Component::new("One step a run.", mr_core::node_maker(|_| Box::new(Stepper(0))))
+    };
+    let stepper = Component { functions: counter.functions.clone(), ..stepper };
     let piles = Component {
         inputs: vec![steps("steps")],
         new: mr_core::node_maker(|_| Box::new(Piles(0))),
@@ -756,6 +761,7 @@ fn library() -> Library {
         ("piecewise", mr_core::component_maker(move || piecewise.clone())),
         ("shining", mr_core::component_maker(move || shining.clone())),
         ("paired", mr_core::component_maker(move || paired.clone())),
+        ("stepper", mr_core::component_maker(move || stepper.clone())),
         ("narrow", mr_core::component_maker(move || narrow.clone())),
         ("wide", mr_core::component_maker(move || wide.clone())),
         ("counter", mr_core::component_maker(move || counter.clone())),
@@ -775,7 +781,7 @@ fn library() -> Library {
         ("rays_ending", mr_core::component_maker(rays_ending)),
         ("elsewhere", mr_core::component_maker(move || elsewhere.clone())),
     ]);
-    let planted = ["piles", "sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "narrow", "wide", "counter", "counter_shows", "seven_ending", "still", "ending", "failing", "plus", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
+    let planted = ["piles", "sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "stepper", "narrow", "wide", "counter", "counter_shows", "seven_ending", "still", "ending", "failing", "plus", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
     derived(lib, &planted)
 }
 
@@ -883,17 +889,24 @@ fn program(machine: Option<&str>, source: &str, reader: &str) -> mr_core::struct
 }
 
 /// A program by name with a node on machine `machine`, which names a unit here its fallback
-/// (`None`: all of it here); one output. `counter`, `ending` and `elsewhere`: that component there, what it gives
-/// plus 1000, then summed here, then a counter here and the numbers that gave the run before.
-/// `slow`: a counter here, then that there read at its own pace; `both`: that counter there too.
-/// `still`, `seven_ending`: that component there, always the same, read at its own pace.
+/// (`None`: all of it here); one output. `counter`, `ending` and `elsewhere`: that component there,
+/// what it gives plus 1000, then summed here, then a counter here and the numbers that gave the run
+/// before. `slow`: a counter here, then that there read at its own pace; `both`: that counter there
+/// too. `still`, `seven_ending`: that component there, always the same, read at its own pace.
 /// `mixed`: a counter here and one there, joined, read at its own pace; `mixed_led`: the one here
-/// plus 1000, and beside them sums there that only a feature turned off reads. `input`: the words of an
-/// input given there, read at its own pace. `two`: a counter there, summed on a second machine, plus
-/// 1000 here; `two_ending`: that machine ended in the third run asking it; `two_ended`: ended here
-/// in a run it answered. `parting`: a counter here, summed there, the machine ended as that sum is
-/// made again; `parting_paced`: read at its own pace. `fed`: the numbers of an input summed there. `rays`: a camera's rays made on a device here, passed
-/// on there.
+/// plus 1000, and beside them sums there that only a feature turned off reads. `input`: the words
+/// of an input given there, read at its own pace. `two`: a counter there, summed on a second
+/// machine, plus 1000 here; `two_ending`: that machine ended in the third run asking it;
+/// `two_ended`: ended here in a run it answered. `parting`: a counter here, summed there, the
+/// machine ended as that sum is made again; `parting_paced`: read at its own pace. `beside`: `ending` there, and what
+/// only nodes here make, which run before it: a counter's numbers, those of the run before, their
+/// sums, what open functions over a count give, and, after the numbers of the one there, what they
+/// gave the run before; `beside_paced`: read at its own pace. `apart`: a counter here, `ending`
+/// there, and the sums of that counter's numbers, which another section takes. `steps`: how many
+/// steps were taken over an asynchronous edge, summed there, the machine ended as it is to give its
+/// third sums, and the sums of a counter's numbers, made before it is asked, beside those of
+/// numbers taken over an asynchronous edge after it. `fed`: the numbers of an input summed there.
+/// `rays`: a camera's rays made on a device here, passed on there.
 fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
     let s = Structure::default();
     let mut there = s.unit(&["cpu"]).named("there");
@@ -970,6 +983,44 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
                 "parting" => summed.out("more"),
                 _ => paced(summed.out("more")),
             }
+        }
+        "apart" => {
+            let own = s.node("counter").named("own").out("numbers");
+            let summed = s.node("summed").named("summed");
+            summed.read("numbers", own.clone()).asynchronous();
+            let all = s.node("since").named("all");
+            all.read("now", joined("made", own, s.node("ending").named("counted").within(there).out("numbers")));
+            all.read("before", summed.out("more")).asynchronous();
+            all.out("more")
+        }
+        "beside" | "beside_paced" => {
+            let own = s.node("counter").named("own").out("numbers");
+            let summed = s.node("summed").named("summed");
+            summed.read("numbers", own.clone());
+            let opens = s.node("opens").named("opens").out("out");
+            let asked = |name: &str| s.node("asks").named(name);
+            let (now, before, held) = (asked("now"), asked("before"), s.node("since").named("held"));
+            now.read("in", opens.clone());
+            let counted = s.node("ending").named("counted").within(there).out("numbers");
+            before.read("in", opens).late();
+            held.read("now", own.clone());
+            held.read("before", own.clone()).late();
+            let first = joined("first", joined("here", held.out("more"), summed.out("more")), now.out("out"));
+            let all = joined("all", joined("made", first, counted), before.out("out"));
+            if case == "beside" { all } else { paced(all) }
+        }
+        "steps" => {
+            let taken = s.node("piles").named("taken");
+            taken.read("steps", s.node("stepper").named("stepper").out("steps")).asynchronous();
+            let taken = taken.out("more");
+            let asked = s.node("summed_ending").named("asked").within(there);
+            asked.read("numbers", taken.clone());
+            let with = s.node("since").named("with");
+            with.read("now", s.node("counter").named("own").out("numbers"));
+            with.read("before", s.node("counter").named("other").out("numbers")).asynchronous();
+            let later = s.node("summed").named("later");
+            later.read("numbers", with.out("more"));
+            joined("all", joined("made", taken, asked.out("more")), later.out("more"))
         }
         "input" => {
             let seen = s.node("seen").named("seen").within(there);
@@ -2321,8 +2372,8 @@ fn a_machine_lost_between_runs_is_diverted_and_only_its_sections_start_fresh() {
 }
 
 /// The same, the machine lost while a run asks it: the run is made again, and its caller sees no
-/// failure. A counter here that ran before the machine was asked has run once more, and what it gave
-/// last is what is held of it.
+/// failure. A counter here that ran before the machine was asked is not run again: each run has its
+/// next number, and holds that of the run before.
 #[test]
 fn a_machine_lost_in_a_run_is_diverted_and_only_its_sections_start_fresh() {
     let _side = rested("ending", "far-ending");
@@ -2331,16 +2382,42 @@ fn a_machine_lost_in_a_run_is_diverted_and_only_its_sections_start_fresh() {
         assert_eq!(shown(&mut p)[..3], [1000 + run, 1000 + 2 * run, 1007]);
     }
     assert_eq!(p.diverted(), Vec::<String>::new());
-    let mut own = 0;
     for (n, sum) in [(1, 1), (2, 3), (3, 6), (4, 10)] {
-        let given = shown(&mut p);
-        assert_eq!(given[..6], [1000 + n, 1000 + 2 * n, 1007, sum, 2 * sum, 7 * n]);
-        let now = given[6];
-        assert!(if n == 1 { (3..=4).contains(&now) } else { now == own + 1 }, "{now} after {own}");
-        assert_eq!(given[9], now - 1);
-        own = now;
+        let own = n + 2;
+        assert_eq!(shown(&mut p), [1000 + n, 1000 + 2 * n, 1007, sum, 2 * sum, 7 * n, own, 2 * own, 7, own - 1, 2 * (own - 1), 7]);
     }
     assert_eq!(p.diverted().len(), 1);
+}
+
+/// What stands here goes through a run in which its machine is lost as through any other, what ran
+/// before the machine was asked, what was to run after it, what took a change that arrived, and what
+/// sums in another section what it is given: with a loss in the third run each gives, run by run,
+/// what it gives with all of it here. Nothing is counted or summed twice, and nothing is missing.
+#[test]
+fn a_run_left_as_its_machine_is_lost_leaves_nothing_twice_and_nothing_out() {
+    let mut wrong = vec![];
+    // Each with where what is made there stands, which starts afresh.
+    for (case, there) in [("beside", 10..13), ("beside_paced", 10..13), ("apart", 3..6), ("steps", 1..2)] {
+        let machine = format!("far-left-{case}");
+        let _side = rested(case, &machine);
+        let mut here = waited(&resting(case, None)).unwrap();
+        let mut far = waited(&resting(case, Some(&machine))).unwrap();
+        // Each once: read at its own pace, a value may be held for a run.
+        let given = |p: &mut Program| {
+            let mut all: Vec<Vec<u32>> = (0..8).map(|_| shown(p)).filter(|v| v.len() > 3).collect();
+            all.iter_mut().for_each(|v| _ = v.drain(there.clone()));
+            all.dedup();
+            all
+        };
+        let (one, two) = (given(&mut here), given(&mut far));
+        let both = one.len().min(two.len());
+        assert!(both > 4, "{case}: {one:?}, {two:?}");
+        assert_eq!((here.diverted().len(), far.diverted().len()), (0, 1), "{case}");
+        if two[..both] != one[..both] {
+            wrong.push(format!("{case}: {two:?}, and all of it here {one:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// A program running without its machine stays so, through an edge observed and a structure handed,
@@ -2440,9 +2517,8 @@ fn partly_lost(case: &str, machine: &str, more: u32) {
     after.dedup();
     let fresh = after.iter().position(|&(_, there)| there == 1).unwrap_or_else(|| panic!("it never started fresh: {after:?}"));
     let (arriving, after) = after.split_at(fresh);
-    // One run may have been left by the loss, its number of the counter here seen by none.
     let last = arriving.last().or(before.last()).unwrap().0;
-    assert!((last + 1..=last + 2).contains(&after[0].0), "{before:?}, {arriving:?}, then {after:?}");
+    assert_eq!(after[0].0, last + 1, "{before:?}, {arriving:?}, then {after:?}");
     assert!(after.windows(2).all(|w| w[1] == (w[0].0 + 1, w[0].1 + 1)) && after.len() > 2, "{after:?}");
     assert_eq!(p.diverted().len(), 1);
 }
@@ -2472,13 +2548,12 @@ fn a_second_machine_lost_is_diverted_too_and_its_knobs_stay_set() {
     assert_eq!([run(&mut p), run(&mut p)], [(2, 2), (6, 2)]);
 }
 
-/// What a counter gives as the machine summing it is lost depends on when that is found, and on
-/// nothing else: before a run, the run made is given its next number; in a run, after the counter
-/// ran, that run gives nobody anything, so its caller still wants a value and the counter runs once
-/// more; in a run the machine had answered, that run is whole and the next is as the first case.
-/// No number is ever summed twice, and only the run that gave nothing leaves one out.
+/// A counter gives as the machine summing it is lost what it gives in any run, whenever that is
+/// found: before a run, or in it, after the counter ran, the run is given its next number; in a run
+/// the machine had answered, that run is whole and the next is as the first case. No number is ever
+/// summed twice, and none left out.
 #[test]
-fn when_a_machine_is_found_lost_decides_whether_the_run_is_made_again() {
+fn whenever_a_machine_is_found_lost_each_run_has_the_next_number() {
     let run = |p: &mut Program| (shown(p)[0] - 1000, p.diverted().len());
     let begun = |case: &str, machine: &str| {
         let sides = [machine.to_string(), format!("{machine}-b")].map(|m| rested(case, &m));
@@ -2493,7 +2568,7 @@ fn when_a_machine_is_found_lost_decides_whether_the_run_is_made_again() {
     assert_eq!([run(&mut p), run(&mut p)], [(3, 1), (3 + 4, 1)]);
     // In it: the machine ends as it is asked for its sums.
     let (mut p, _sides) = begun("two_ending", "far-during");
-    assert_eq!([run(&mut p), run(&mut p)], [(4, 1), (4 + 5, 1)]);
+    assert_eq!([run(&mut p), run(&mut p)], [(3, 1), (3 + 4, 1)]);
     // After it answered in it.
     let (mut p, [_one, other]) = begun("two_ended", "far-after");
     *TO_END.lock().unwrap() = Some(other);
@@ -3553,11 +3628,7 @@ fn a_far_machine_lost_back_or_started_over_leaves_no_stale_state() {
         ("source still", "source", [(30, 70); 3], [(30, 70); 3], still),
     ] {
         let given = through(case, there, 3);
-        // Found lost in a run, not between two, the run is made again: the source here, which ran
-        // before the machine was asked, has run once more.
-        let in_a_run = case == "one" && given[2] == [(33, 87), (13, 97), (23, 107)];
-        let lost = if in_a_run { given[2].clone() } else { lost.into() };
-        assert_eq!(given, [begun.into(), over.into(), lost, begun.into()], "{case}");
+        assert_eq!(given, [begun, over, lost, begun].map(Vec::from), "{case}");
     }
     // At their own pace: what is in force in the end is of the new one.
     for (case, there) in [("one apart", "one"), ("source apart", "source"), ("one still apart", "one"), ("source still apart", "source")] {

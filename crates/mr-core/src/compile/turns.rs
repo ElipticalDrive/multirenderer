@@ -9,6 +9,7 @@
 //! edge and to another part. Whatever else reads those inputs takes them as they come.
 use std::{
     collections::{BTreeSet, HashMap, VecDeque},
+    panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
     sync::Arc,
 };
 
@@ -16,7 +17,10 @@ use crate::model::{Domain, Read};
 use super::{Program, Slot};
 
 /// A slot of changes and the words a node takes of it.
-type Taken = (usize, Arc<[u32]>);
+pub(super) type Taken = (usize, Arc<[u32]>);
+
+/// Per node, by id, what it is still to take, the next run's first.
+pub(super) type Waits = HashMap<String, VecDeque<Turn>>;
 
 /// What a node takes of the changes it reads in one run to come.
 #[derive(Clone, Default)]
@@ -30,8 +34,7 @@ pub(super) struct Turn {
 /// Of the nodes that take changes in runs of their own.
 #[derive(Default)]
 pub(super) struct Turns {
-    /// Per such node, by id, what it is still to take, the next run's first.
-    waiting: HashMap<String, VecDeque<Turn>>,
+    waiting: Waits,
     /// Per such node of the run under way, the slots it was to read, each with its turn among those
     /// waiting.
     entering: HashMap<usize, Vec<(usize, usize)>>,
@@ -80,10 +83,29 @@ impl Turns {
         }
     }
 
-    /// A run begins: no node was called in it yet.
-    pub(super) fn begin(&mut self) {
+    /// A run begins: no node was called in it yet, but those `taking` what they took in the run left
+    /// that it goes on with.
+    pub(super) fn begin(&mut self, taking: &HashMap<usize, Vec<Taken>>) {
+        self.entering = taking.keys().map(|&n| (n, vec![])).collect();
+        self.taking = taking.clone();
+    }
+
+    /// What nodes are still to take, as a run begins.
+    pub(super) fn waits_now(&self) -> Waits {
+        self.waiting.clone()
+    }
+
+    /// The run under way is left, which began with `waits`: who was not called in it is still to take
+    /// what it was. What each node called takes in it, `id` giving a node's name.
+    pub(super) fn left<'a>(&mut self, mut waits: Waits, id: impl Fn(usize) -> &'a String) -> HashMap<usize, Vec<Taken>> {
         self.entering.clear();
-        self.taking.clear();
+        let taking = std::mem::take(&mut self.taking);
+        for id in taking.keys().map(|&n| id(n)) {
+            waits.remove(id);
+            waits.extend(self.waiting.remove_entry(id));
+        }
+        self.waiting = waits;
+        taking
     }
 
     /// Node `n`, by name `id`, is to read `slots`, each none for the nodes beside it: whom what it
@@ -176,10 +198,12 @@ impl Program {
         Slot { native: Some((stored.download)(words, None, stored.held)), ..Slot::default() }
     }
 
-    /// `run`, the slots of `held` holding what stands beside each meanwhile.
+    /// `run`, the slots of `held` holding what stands beside each meanwhile, also where it crashes: a
+    /// run left goes on with what they hold.
     pub(super) fn with_slots(&mut self, held: Vec<(usize, Slot)>, run: impl FnOnce(&mut Program)) {
         let kept: Vec<(usize, Slot)> = held.into_iter().map(|(s, slot)| (s, std::mem::replace(&mut self.slots[s], slot))).collect();
-        run(self);
+        let ran = catch_unwind(AssertUnwindSafe(|| run(self)));
         kept.into_iter().for_each(|(s, slot)| self.slots[s] = slot);
+        ran.unwrap_or_else(|crash| resume_unwind(crash));
     }
 }

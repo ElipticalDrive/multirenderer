@@ -139,7 +139,7 @@ impl Program {
     /// (its name and slot). Where the schedule is deterministic, its producers run after it.
     ///
     /// A far machine naming a fallback lost before it or in it is run without from then on
-    /// ([`super::diverted`]), and the run made again.
+    /// ([`super::diverted`]), and the run gone on with ([`super::gone_on`]).
     fn next_as<T>(&mut self, mut of: impl FnMut(&mut Program, String, usize) -> T) -> Result<Vec<T>, Failure> {
         if matches!(self.source, Source::Part) {
             // Left, where a machine is lost, by the program holding the run.
@@ -198,6 +198,7 @@ impl Program {
         self.producers_turn();
         crate::tally::time("run", None, || {
             self.parts.clear();
+            self.began = None;
             let holds = self.takes_nothing;
             self.part("feed the producers", Program::feed_producers);
             self.part("read what is kept on disk", Program::read_kept);
@@ -212,6 +213,7 @@ impl Program {
                 p.changes_received();
                 p.label_outputs();
                 p.part("keep on disk", Program::keep);
+                p.stands = super::gone_on::Stands::default();
                 out
             })?;
             if self.options.deterministic && !self.producers.is_empty() {
@@ -341,6 +343,9 @@ impl Program {
     /// where it has not yet. A run made of what it holds is none for a request become another.
     fn hear(&mut self, holds: bool) {
         for k in 0..self.hears.len() {
+            if self.stands_on(&self.hears[k]) {
+                continue;
+            }
             let Some(wants) = self.scheduler.asked.hear(&self.hears[k], holds) else { continue };
             let end = self.hears[k].clone();
             let given = self.own_input(&end).cloned().ok_or_else(|| format!("no input node `{end}`"));
@@ -400,7 +405,8 @@ impl Program {
         if self.failed.is_some() {
             return;
         }
-        if std::mem::take(&mut self.takes_nothing) {
+        self.held_only = std::mem::take(&mut self.takes_nothing);
+        if self.held_only {
             self.labels.next(vec![]);
             return;
         }
@@ -411,7 +417,7 @@ impl Program {
         begun_again.iter().for_each(|b| self.leave_out_before(b));
         let mut taken: Vec<(String, asynchronous::Mark)> = vec![];
         // One with no far machine to do without is made to its end, or fails.
-        let kept = !self.feeds.is_empty() && self.far_runs().any(crate::far::Running::falls_back);
+        let kept = !self.feeds.is_empty() && self.may_be_left();
         let mut anew = vec![];
         self.failed = self.feeds.iter().find_map(|f| f.next(&self.known, &mut taken, &mut anew, kept));
         self.arrived_anew(&anew);
@@ -561,6 +567,7 @@ impl Program {
             p.follow_left_out();
             p.carry_open();
             p.carry_arrived();
+            p.give_what_stands();
         });
         let len = self.schedule.len();
         let in_rounds = |p: &Program, i: usize| p.rounds.iter().position(|r| r.body.contains(&p.schedule[i]));
@@ -571,6 +578,10 @@ impl Program {
                 Some(k) => {
                     while i < len && in_rounds(self, i) == Some(k) {
                         i += 1;
+                    }
+                    // All of it does, or nothing.
+                    if (start..i).any(|i| self.stands_now(self.schedule[i])) {
+                        continue;
                     }
                     self.unchanged.all = true;
                     self.run_rounds(k, start..i);
@@ -615,6 +626,9 @@ impl Program {
         while i < span.end {
             let (n, f) = self.schedule[i];
             i += 1;
+            if self.stands_now((n, f)) {
+                continue;
+            }
             if let Some(e) = self.batch_engine(n, f) {
                 // An open function no native caller reads does nothing here (it is compiled
                 // into its callers), so it does not end the batch.
@@ -628,7 +642,7 @@ impl Program {
                     }
                     i += 1;
                 }
-                calls.retain(|&(m, g)| self.runs_now(m, g));
+                calls.retain(|&(m, g)| !self.stands_now((m, g)) && self.runs_now(m, g));
                 if calls.is_empty() {
                     continue;
                 }
