@@ -524,7 +524,7 @@ impl Program {
     /// nothing one gave waits for a run to take it.
     pub fn settled(&self) -> bool {
         self.producers_turn();
-        !self.caller.answered && asynchronous::settled(&self.producers) && self.sources_settled(true)
+        !self.caller.answered && self.rests()
     }
 
     /// Waits until it is settled ([`Program::settled`]), its producers started where no run did
@@ -536,20 +536,26 @@ impl Program {
         // ran on less has no room for a value more until a run takes that one. Deterministic, a
         // source is asked as a run begins.
         if !self.options.deterministic {
-            self.take_answers();
-            self.caller.sources.iter().for_each(|s| s.0.wait());
+            self.take_waited();
         }
         self.start_producers();
         loop {
             if !self.options.deterministic {
                 self.take_answers();
             }
-            if self.failed.is_some() || asynchronous::settled(&self.producers) && self.sources_settled(true) {
+            if self.failed.is_some() || self.rests() {
                 return;
             }
             self.producers_turn();
             std::thread::yield_now();
         }
+    }
+
+    /// Whether no producer has anything to run, and then no source anything to answer: neither one
+    /// it has not given, nor one not taken, nor that the readers of its input node began over in a
+    /// run, which it is not told yet.
+    fn rests(&self) -> bool {
+        asynchronous::settled(&self.producers) && !self.sources_to_tell() && self.sources_settled(true)
     }
 
     /// Asked from work holding a core (a check), its producers may need that core: they have a

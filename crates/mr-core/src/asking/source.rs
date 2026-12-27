@@ -27,7 +27,8 @@ pub struct Request {
     /// none where they want everything. Empty: less than everything, and what is not said yet.
     pub wants: Option<Arc<[u32]>>,
     /// The readers hold nothing any more (their state started over): the next answer is what
-    /// holds now, whole. Said once.
+    /// holds now, whole; of changes, what one took away standing in it as taken away, since readers
+    /// that did not start over take it too. Said once.
     pub anew: bool,
 }
 
@@ -287,6 +288,12 @@ impl Sourced {
     pub(crate) fn take(&self) -> (Vec<Answer>, Option<String>) {
         let mut line = lock(&self.line);
         (std::mem::take(&mut line.given), line.failed.take())
+    }
+
+    /// Whether something it gave waits to be taken.
+    #[cfg(test)]
+    pub(crate) fn untaken(&self) -> bool {
+        !lock(&self.line).given.is_empty()
     }
 
     /// Whether it does nothing until something changes for it: its request is answered, it is

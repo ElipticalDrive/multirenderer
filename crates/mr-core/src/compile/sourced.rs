@@ -117,6 +117,14 @@ impl Program {
         self.caller.sources = sources;
     }
 
+    /// All the sources give as they are asked now is waited for and set at their input nodes: what
+    /// comes during the wait too. Not deterministic, where they are asked as a run begins.
+    pub(super) fn take_waited(&mut self) {
+        self.take_answers();
+        self.caller.sources.iter().for_each(|s| s.0.wait());
+        self.take_answers();
+    }
+
     /// What the source of input node `input`, if it has one, gave so far is set there: a value to
     /// be set there by hand comes after it. Deterministic, it is asked first, where its request is
     /// not answered.
@@ -173,6 +181,14 @@ impl Program {
                 None => self.caller.restarted.push(input),
             }
         }
+    }
+
+    /// Whether a section began over what a source fills, in a run of its own, and the source is not
+    /// told yet ([`Program::sources_anew`]). Deterministic, it is as the next run begins.
+    pub(super) fn sources_to_tell(&self) -> bool {
+        let sources = &self.caller.sources;
+        let sourced = |input: &str| sources.iter().any(|s| s.0.input() == crate::asking::told_of(input).unwrap_or(input));
+        !self.options.deterministic && !sources.is_empty() && self.producers.iter().any(|p| p.has_restarted(sourced))
     }
 
     /// Whether every source does nothing until something changes for it ([`Sourced::settled`]).

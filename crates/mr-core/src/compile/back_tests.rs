@@ -939,6 +939,92 @@ fn the_first_run_of_a_settled_program_holds_what_its_sources_gave() {
     }
 }
 
+/// A source giving 4, and as it is asked again 5, once the 4 was taken; how often it was told that
+/// its readers begin over.
+struct GivesLate(Arc<std::sync::OnceLock<Arc<crate::asking::Sourced>>>, u32, Arc<std::sync::atomic::AtomicUsize>);
+
+impl crate::asking::Source for GivesLate {
+    fn asked(&mut self, wanted: &crate::asking::Request, to: &mut crate::asking::Answers) {
+        self.2.fetch_add(usize::from(wanted.anew), std::sync::atomic::Ordering::SeqCst);
+        while self.1 == 1 && self.0.get().is_some_and(|s| s.untaken()) {
+            std::thread::yield_now();
+        }
+        self.1 += 1;
+        to.give(vec![3 + self.1.min(2)], vec![]);
+    }
+}
+
+/// What a source gives while it is waited for, after what it gave before was taken, is taken before
+/// anything goes on.
+#[test]
+fn what_a_source_gives_while_it_is_waited_for_is_taken_with_the_rest() {
+    for apart in [false, true] {
+        let (mut p, _) = given_by_a_source(false, apart);
+        let own = Arc::new(std::sync::OnceLock::new());
+        let source = p.source("given", Box::new(GivesLate(own.clone(), 0, Arc::default()))).unwrap();
+        source.wait();
+        assert!(own.set(source.clone()).is_ok() && source.untaken());
+        source.rouse();
+        p.take_waited();
+        assert!(!source.untaken(), "apart {apart}: given in the wait and left");
+        p.settle();
+        assert_eq!(ask(&mut p, 1), [[5, 5]], "apart {apart}");
+    }
+}
+
+/// A program whose section started over what a source fills, as a value made otherwise arrived
+/// there, is not settled until the source was told and gave again: also where every section is
+/// done by then.
+#[test]
+fn a_program_is_not_settled_while_a_source_is_to_be_told_that_a_section_began_over() {
+    let mut lib = library(&Heard::default());
+    let mut keeps = lib.component("joins").expect("planted");
+    keeps.functions[0].reads.push(Read::State);
+    keeps.functions[0].writes.push(Write::State);
+    let other = lib.component("passive").expect("planted");
+    let made = [("keeps", keeps), ("other", other)].map(|(n, c)| (n, crate::component_maker(move || c.clone())));
+    lib.components_mut().extend(made);
+    let with = |component: &str| {
+        let s = Structure::default();
+        let of = s.node(component).named("of");
+        of.read("in", s.input(&list("").category_name()).named("beside"));
+        let keeps = s.node("keeps").named("keeps");
+        keeps.read("a", s.input(&list("").category_name()).named("given"));
+        keeps.read("b", of.out("out")).asynchronous();
+        let shows = s.node("passive").named("shows");
+        shows.read("in", keeps.out("out")).asynchronous();
+        s.output(shows.out("out")).named("out");
+        s.built().unwrap_or_else(|e| panic!("{e}"))
+    };
+    let mut p = Program::compile_with(&with("passive"), &lib, unmerged(false)).unwrap_or_else(|e| panic!("{e:?}"));
+    let told = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let _source = p.source("given", Box::new(GivesLate(Arc::default(), 0, told.clone()))).unwrap();
+    let told = || told.load(std::sync::atomic::Ordering::SeqCst);
+    let quiet = |p: &Program| {
+        while !crate::asynchronous::settled(&p.producers) {
+            std::thread::yield_now();
+        }
+    };
+    for _ in 0..4 {
+        ask(&mut p, 1);
+        quiet(&p);
+    }
+    p.take_structure(&with("other"));
+    let began = std::time::Instant::now();
+    let before = loop {
+        let before = told();
+        ask(&mut p, 1);
+        quiet(&p);
+        if p.producers.iter().any(|p| p.has_restarted(|input| input == "given")) {
+            break before;
+        }
+        assert!(began.elapsed().as_secs() < 20, "nothing began over");
+    };
+    assert!(!p.settled(), "its source is told nothing yet");
+    p.settle();
+    assert!(told() > before, "told");
+}
+
 /// Values enter an input node in the order they are given in, whoever gives them: one set by hand
 /// after its source gave one stands, until the source gives the next.
 #[test]

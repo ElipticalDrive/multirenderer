@@ -495,6 +495,11 @@ impl Producer {
         std::mem::take(&mut self.shared.lock().restarted)
     }
 
+    /// Whether it names one that is any of `of` ([`Producer::take_restarted`]).
+    pub(crate) fn has_restarted(&self, of: impl Fn(&str) -> bool) -> bool {
+        self.shared.lock().restarted.iter().any(|input| of(input))
+    }
+
     /// Refuses a knob of another program's node with a value its code calling open functions
     /// over that node as they arrived does not build with ([`Program::try_knob`]), between two
     /// of its runs.
