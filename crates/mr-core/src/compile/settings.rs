@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::{asynchronous::{Begun, Feed, Mark, Nodes, Words}, input::{InputElement, InputSet}, label::Labelled, renderer::Knob};
+use crate::{asynchronous::{Begun, Feed, Crossing, Mark, Nodes, Words}, input::{InputElement, InputSet}, label::Labelled, renderer::Knob};
 use super::{
     Program, Slot, Source, each_once,
     builds::{BuildWhen, Made, build_timed},
@@ -196,12 +196,26 @@ impl Program {
     }
 
     /// Sets the slots a batch writing one does not read back at its end: those of outputs not
-    /// given as words, unless an output given as words has the same slot.
+    /// given as words, and of what other sections read where it lives ([`Program::hands_there`]), unless
+    /// an output given as words has the same slot.
     pub(super) fn not_read(&mut self) {
-        let words = |name: &str| self.wants(name) && self.computes(name) && self.format(name) == super::Format::Words;
-        let kept: HashSet<usize> =
-            self.outputs.iter().filter(|o| words(&o.0)).map(|o| o.1).collect();
-        self.unwanted = self.outputs.iter().map(|o| o.1).filter(|s| !kept.contains(s)).collect();
+        let there = |name: &str| self.there.contains_key(name);
+        let caller = self.gives.is_some();
+        let words = |name: &str| self.wants(name) && self.computes(name) && self.format(name) == super::Format::Words && (caller || !there(name));
+        let given = || self.gives.iter().flat_map(|g| &g.1);
+        let kept = self.outputs.iter().filter(|o| words(&o.0)).chain(given().filter(|g| !there(&g.0)));
+        let kept: HashSet<usize> = kept.map(|o| o.1).collect();
+        self.unwanted = self.outputs.iter().chain(given()).map(|o| o.1).filter(|s| !kept.contains(s)).collect();
+    }
+
+    /// What it gives other sections by the names in `there` they all read on that back end alone: made on
+    /// it, it is handed on where it lives, read back by nobody.
+    pub(crate) fn hands_there(&mut self, there: HashMap<String, Arc<dyn crate::Backend>>) {
+        let same = there.len() == self.there.len() && there.iter().all(|(n, b)| self.there.get(n).is_some_and(|a| Arc::ptr_eq(a, b)));
+        if !same {
+            self.there = there;
+            self.not_read();
+        }
     }
 
     /// Whether the runs give output `name` ([`Program::want_outputs`]).
@@ -946,7 +960,7 @@ impl Program {
                     self.left_out.entry(id.clone()).or_default().insert(source);
                 }
                 for (words, mark) in places.iter().filter(|(_, mark)| !mark.but.contains(&id)) {
-                    self.turns.waits_too(&id, slot, words[at].0.clone(), (*mark.but).clone());
+                    self.turns.waits_too(&id, slot, words[at].0.words().clone(), (*mark.but).clone());
                 }
             }
         }
@@ -969,7 +983,7 @@ impl Program {
             return None;
         }
         let mark = Mark { since: self.known.since(node), but: self.none_for(node), ..Mark::default() };
-        Some((slots.into_iter().map(|s| (self.output_words(s), self.slots[s].extent)).collect(), mark))
+        Some((slots.into_iter().map(|s| (Crossing::Words(self.output_words(s)), self.slots[s].extent)).collect(), mark))
     }
 
     /// Per input node of changes, what no run took of it yet.

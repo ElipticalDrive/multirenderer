@@ -123,6 +123,7 @@ impl Program {
                 self.slots[self.plan.nodes[n].slots[p]] = Slot { native: Some(v), ..Slot::default() };
             }
         }
+        self.hold_arrived(n);
     }
 
     /// The values given function `f` of node `n` in `io` for the inputs it calls requiring optional

@@ -105,6 +105,7 @@ impl Program {
         self.next_as(|p, name, slot| {
             let (mut lives, mut shared, mut instead) = (None, None, None);
             match p.format(&name) {
+                Format::Words if p.gives.is_none() => lives = p.taken_there(&name, slot),
                 Format::Words => {}
                 Format::Here => match p.where_it_lives(slot) {
                     Some(l) => lives = Some(l),
@@ -197,6 +198,10 @@ impl Program {
     /// [`Program::next_as`], once.
     fn run_as<T>(&mut self, of: &mut impl FnMut(&mut Program, String, usize) -> T) -> Result<Vec<T>, Failure> {
         self.producers_turn();
+        if let Some((gives, _)) = &self.gives {
+            let there = gives.taken_there();
+            self.hands_there(there);
+        }
         crate::tally::time("run", None, || {
             self.parts.clear();
             self.began = None;
@@ -236,6 +241,23 @@ impl Program {
         let (engine, buffer, count) = s.held.first().cloned().expect("a value was not produced");
         let device = self.engines[engine].backend().device_name();
         Some(Lives { device, buffer, words: count * stored.words, stored, engine })
+    }
+
+    /// Where slot `slot` lives, given other sections as `name`, if that is where they all read it
+    /// ([`Program::hands_there`]): whole there, and none of their changes, which are joined as words.
+    fn taken_there(&mut self, name: &str, slot: usize) -> Option<Lives> {
+        let on = self.there.get(name)?;
+        let whole = self.plan.writer.get(&slot).is_some_and(|w| self.exec[w.0].len() == 1);
+        let lives = self.where_it_lives(slot).filter(|l| whole && Arc::ptr_eq(on, self.engines[l.engine].backend()))?;
+        // From now on its buffers come back only once their readers let them go.
+        self.lent.entry(slot).or_default();
+        Some(lives)
+    }
+
+    /// `lives`, an output of its own, as it is handed another section.
+    pub(crate) fn there(&self, lives: &Lives) -> asynchronous::Crossing {
+        let (backend, buffer) = (self.engines[lives.engine].backend().clone(), lives.buffer.clone());
+        asynchronous::Crossing::There(asynchronous::There { backend, buffer, count: lives.words / lives.stored.words.max(1) })
     }
 
     /// The words `lives` holds, an output of this program handed out where it lives: read back
@@ -390,9 +412,13 @@ impl Program {
         gives.give(&known, beside, |g| match g {
             asynchronous::Gift::Stored(n) => {
                 let slot = given.iter().find(|g| g.0 == *n).expect("every output made is kept").1;
-                (self.output_words(slot), self.slots[slot].extent)
+                let handed = match self.taken_there(n, slot) {
+                    Some(lives) => self.there(&lives),
+                    None => asynchronous::Crossing::Words(self.output_words(slot)),
+                };
+                (handed, self.slots[slot].extent)
             }
-            asynchronous::Gift::Open(ids, values, empties) => (self.closure_state(ids, values, empties).into(), None),
+            asynchronous::Gift::Open(ids, values, empties) => (asynchronous::Crossing::Words(self.closure_state(ids, values, empties).into()), None),
         });
         self.known = known;
         self.gives = Some((gives, given));

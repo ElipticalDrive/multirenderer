@@ -15,7 +15,7 @@ use crate::{
     label::{Asking, Labelled},
     scheduler::{Scheduler, Work},
 };
-use super::{open::Gift, parts::Part, queue::{Line, Mark, Reader}, run::{Arrival, ComesFrom, Feed, Given, Gives, PartProgram, Runs, Shared, Stopped, Taken, drop_contained}};
+use super::{open::Gift, parts::Part, queue::{Crossing, Line, Mark, Reader}, run::{Arrival, ComesFrom, Feed, Given, Gives, PartProgram, Runs, Shared, Stopped, Taken, drop_contained}};
 
 /// The producers of a program ([`Program::asked_in_runs`]).
 pub struct AskedInRuns(Vec<Arc<Shared>>);
@@ -628,7 +628,7 @@ impl Producer {
                 if news == News::Nothing && !queue.is_owed() {
                     continue;
                 }
-                queue.put(vec![(words.clone(), None)], mark.clone());
+                queue.put(vec![(Crossing::Words(words.clone()), None)], mark.clone());
             }
         }
         self.shared.rouse(&line);

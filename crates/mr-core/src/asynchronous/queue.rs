@@ -6,7 +6,7 @@ use std::{
     sync::Arc,
 };
 
-use crate::{Port, compile::{Failure, OutputLabel, Since}, far::Lost, label::Labelled, structure::EdgeSpec, input::InputSet, model::{KnobDecl, Spacing}};
+use crate::{Backend, Buf, Port, compile::{Failure, OutputLabel, Since}, far::Lost, label::Labelled, structure::EdgeSpec, input::InputSet, model::{KnobDecl, Spacing}};
 use super::open::HandedClosure;
 
 /// The knobs an asynchronous edge has.
@@ -212,7 +212,50 @@ fn carries(ports: &[Port], closures: &[Option<HandedClosure>]) -> Carries {
 
 /// One output of a source handed on: its stored form and, when its writer wrote it over a
 /// grid, that grid's width and height.
-pub(crate) type Words = (Arc<[u32]>, Option<[u32; 2]>);
+pub(crate) type Words = (Crossing, Option<[u32; 2]>);
+
+/// A value handed on, in its stored form.
+#[derive(Clone)]
+pub(crate) enum Crossing {
+    /// Its words, on the host.
+    Words(Arc<[u32]>),
+    /// The buffer of a device holding it, for readers sharing that device.
+    There(There),
+}
+
+/// A value where it lives: whoever holds the buffer may read it, and its maker writes it again only
+/// once nobody does ([`crate::Program`]'s spare buffers).
+#[derive(Clone)]
+pub(crate) struct There {
+    pub(crate) backend: Arc<dyn Backend>,
+    pub(crate) buffer: Buf,
+    /// How many elements it holds.
+    pub(crate) count: usize,
+}
+
+impl Crossing {
+    /// Its words: of changes and of open functions, which are handed on so alone.
+    pub(crate) fn words(&self) -> &Arc<[u32]> {
+        match self {
+            Crossing::Words(words) => words,
+            Crossing::There(_) => unreachable!("only a whole state is handed on where it lives"),
+        }
+    }
+
+    /// About how much it is.
+    fn len(&self) -> usize {
+        match self {
+            Crossing::Words(words) => words.len(),
+            Crossing::There(there) => there.count,
+        }
+    }
+}
+
+impl Default for Crossing {
+    fn default() -> Crossing {
+        Crossing::Words(Arc::from([]))
+    }
+}
 
 /// What goes beside a value given another part.
 #[derive(Clone, Debug, Default)]
@@ -321,6 +364,9 @@ pub(super) struct Queue {
     pub(super) by: ReadBy,
     /// Per output, how the part reads it.
     asks: Vec<Reads>,
+    /// Per output, the back end that alone reads it in the part, as of the part's last run taking a
+    /// value here; none where the host does too, or several do, or it is not known yet.
+    pub(super) there: Vec<Option<Arc<dyn Backend>>>,
     /// The node its values are reported under: the source of the edge as drawn (a gate's
     /// values: its edge's source, [`BuiltStructure::gated`]), or the node making the output.
     pub(super) shown: String,
@@ -395,6 +441,7 @@ impl Queue {
             owed: Some(Owed::default()),
             by,
             asks,
+            there: vec![None; ports.len()],
             shown,
             of,
         }
@@ -635,7 +682,7 @@ impl Queue {
 
 /// Each output of `value` of a type of changes (`changes`) changes nothing.
 fn no_change(changes: &[Option<crate::ChangesJoin>], value: &mut [Words]) {
-    value.iter_mut().zip(changes).filter(|(_, c)| c.is_some()).for_each(|(w, _)| *w = (Arc::from([]), None));
+    value.iter_mut().zip(changes).filter(|(_, c)| c.is_some()).for_each(|(w, _)| *w = Words::default());
 }
 
 /// The words of a value: its outputs' together.
@@ -650,8 +697,8 @@ fn join_all(changes: &[Option<crate::ChangesJoin>], all: Vec<Vec<Words>>) -> Opt
     if all.len() > 1 {
         for (i, words) in newest.iter_mut().enumerate() {
             let Some(join) = changes[i] else { continue };
-            let values: Vec<&[u32]> = all.iter().map(|v| &v[i].0[..]).collect();
-            *words = (crate::model::joined(join, &values), None);
+            let values: Vec<&[u32]> = all.iter().map(|v| &v[i].0.words()[..]).collect();
+            *words = (Crossing::Words(crate::model::joined(join, &values)), None);
         }
     }
     Some(newest)

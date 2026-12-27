@@ -1,6 +1,6 @@
 //! Compiling: a structure and its library made into a program, step by step.
 
-use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, HashMap, HashSet}, panic::{AssertUnwindSafe, catch_unwind}, sync::Arc};
+use std::{borrow::Cow, cell::RefCell, collections::{BTreeMap, BTreeSet, HashMap, HashSet}, panic::{AssertUnwindSafe, catch_unwind}, sync::Arc};
 
 use crate::{
     Library,
@@ -724,8 +724,8 @@ impl Program {
     /// [`Program::compile_with`] compiles it, its arrivals, gates and input nodes given, its nodes
     /// `planned` ([`plan_nodes`]), run by `scheduler`, handing `gifts` on to other parts, a list per
     /// thing given (the caller's part: said so by the outputs it computes, all where it names none), what
-    /// the views request of the system in `requests`, on the engines `reuse` where it runs on them,
-    /// none opened: what it needs of devices and of other parts, by which what is read is known, and
+    /// the views request of the system in `requests`, on the engines `reuse` where it runs on them, else
+    /// on those of the other sections (the second), none opened: what it needs of devices and of other parts, by which what is read is known, and
     /// what checks it then ([`Laid`]): the engines asked for opened, no code made (the node objects
     /// asked whether they take words made: [`words_refused`]), every refusal
     /// of it but those of `planned` and those marked in `structure` (none where nothing else is),
@@ -737,7 +737,7 @@ impl Program {
         lib: &'a Library,
         options: Options,
         (arrivals, gates, inputs): Around<'a>,
-        reuse: &[Engine],
+        reuse: (&[Engine], &'a RefCell<Vec<Engine>>),
         planned: &[Option<Planned>],
         (scheduler, requests, gifts, asked): Among<'a>,
     ) -> Laid<'a> {
@@ -1038,6 +1038,8 @@ impl Program {
                     built,
                     states,
                     emit_room: HashMap::new(),
+                    there: HashMap::new(),
+                    lent: HashMap::new(),
                     round: 0,
                     waits: 0,
                     uploaded: 0,

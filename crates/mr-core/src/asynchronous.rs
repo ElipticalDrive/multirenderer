@@ -119,6 +119,14 @@
 //! their maker gives again, however many edges back, none for whatever did not begin again. While it works a part may ask whether a newer value waits for it
 //! ([`crate::Io::newer_waits`]); one that never asks pays nothing.
 //!
+//! A value made on a device crosses as the buffer it is in where every section reading it reads it on
+//! that back end alone ([`queue::Crossing`]): nobody waits for it to be read back, and nobody writes
+//! it there again. The reader says so as it runs, per output, and the maker goes by that from its
+//! next run on; else, and for changes and what the host reads, its words cross. Whoever holds the
+//! buffer keeps it as it is: its maker writes it again only once the last reader let it go
+//! ([`Program`]'s spare buffers), and the device runs what it was given in order, so never under
+//! work reading it. All sections of a structure so share one back end per device and API.
+//!
 //! A type with neither an empty value nor a stored form, or open functions whose type states
 //! no empty value, is a type mismatch on an asynchronous edge, as on a late one.
 //!
@@ -153,5 +161,5 @@ pub(crate) use parts::{AsyncEdge, Split, Together, split};
 pub use producer::AskedInRuns;
 pub use producer::Paused;
 pub(crate) use producer::{Lines, Instead, Producer, Sets, asked_in_runs, mark_read, round, settled, stand_in, standing};
-pub(crate) use queue::{Begun, KNOBS, Mark, Nodes, OfPorts, PartId, Words, waiting};
-pub(crate) use run::{Arrival, ComesFrom, Feed, Gives, Taken, Tap, arrive_as, feeds};
+pub(crate) use queue::{Begun, Crossing, KNOBS, Mark, Nodes, OfPorts, PartId, There, Words, waiting};
+pub(crate) use run::{Arrival, ComesFrom, Feed, Gives, Taken, Tap, arrive_as, arrived_there, feeds, takes_there};

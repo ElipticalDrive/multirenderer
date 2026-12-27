@@ -1,6 +1,7 @@
 //! A structure split into its parts at its asynchronous edges, and the parts of one started, or
 //! taken over from a running program's.
 use std::{
+    cell::RefCell,
     collections::{BTreeSet, HashMap, HashSet},
     sync::Arc,
 };
@@ -1334,7 +1335,7 @@ impl Split {
     /// kept in it; with every refusal of theirs, and of the caller's nodes, what makes the caller's
     /// part or its refusals. A part a running producer of `producers` runs is checked on its engines,
     /// which its program compiled anew runs on; the caller's on `engines`, run by `scheduler`,
-    /// computing `asked`.
+    /// computing `asked`. An API on a device is one engine for them all.
     pub(crate) fn checked(
         &mut self,
         lib: &Library,
@@ -1345,19 +1346,21 @@ impl Split {
         (scheduler, engines, asked): (&Arc<Scheduler>, &[Engine], Option<&[String]>),
     ) -> (Vec<Invalid>, Result<Checked, Vec<Invalid>>) {
         let mut refused = vec![];
+        // Those that run first: what is new here shares them.
+        let all = RefCell::new(engines.iter().chain(producers.iter().flat_map(|p| &p.1)).cloned().collect::<Vec<_>>());
         let mut laid = vec![];
         for part in &self.parts {
             let reuse = producers.iter().find(|p| Some(&p.0) == part.of.as_ref()).map_or(&[][..], |p| &p.1[..]);
             let given = (&part.arrivals[..], gates, inputs);
             let (planned, wrong) = plan_nodes(&part.structure, lib, given);
             let gifts = each_gift(&part.sources);
-            laid.push((Program::laid(&part.structure, lib, options, given, reuse, &planned, (&part.shared.scheduler, requests, gifts, None)), wrong));
+            laid.push((Program::laid(&part.structure, lib, options, given, (reuse, &all), &planned, (&part.shared.scheduler, requests, gifts, None)), wrong));
         }
         let given = (&self.arrivals[..], gates, inputs);
         let (planned, wrong) = plan_nodes(&self.callers, lib, given);
         let sources = self.gives.as_ref().map_or(&[][..], |g| &g.sources[..]);
         let gifts = each_gift(sources);
-        laid.push((Program::laid(&self.callers, lib, options, given, engines, &planned, (scheduler, requests, gifts, Some(asked))), wrong));
+        laid.push((Program::laid(&self.callers, lib, options, given, (engines, &all), &planned, (scheduler, requests, gifts, Some(asked))), wrong));
         let parts = self.parts.iter().map(|p| (&p.arrivals[..], Some(&p.shared), &p.sources[..], only_inputs(&p.structure, inputs)));
         let parts = parts.chain([(&self.arrivals[..], self.gives.as_ref().map(|g| &g.shared), sources, false)]);
         let demands = demanded(&parts.zip(&laid).map(|(p, l)| (p, &l.0)).collect::<Vec<_>>());

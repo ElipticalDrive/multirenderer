@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::{DynNode, Value, backend::Buf, scheduler::waiting};
+use crate::{DynNode, Value, asynchronous, backend::Buf, scheduler::waiting};
 use super::{HostWords, Program, Slot, StateCopy};
 
 impl Program {
@@ -175,13 +175,62 @@ impl Program {
     }
 
     /// The last run's buffer of `slot` on engine `e` if it held `count` elements and nothing else
-    /// holds it.
+    /// holds it; of a slot other sections read where it lives, one of a run before that all of them let
+    /// go. What they were given to run on it was given its device before what writes it now.
     pub(super) fn spare(&mut self, slot: usize, e: usize, count: usize) -> Option<Buf> {
+        let fits = |h: &super::Held| h.0 == e && h.2 == count;
+        let free = |h: &super::Held| {
+            let free = fits(h) && Arc::strong_count(&h.1) == 1;
+            // Whoever held it last, on whatever thread, was done with it.
+            std::sync::atomic::fence(std::sync::atomic::Ordering::Acquire);
+            free
+        };
         let held = &mut self.last[slot].held;
-        let k = held
-            .iter()
-            .position(|h| h.0 == e && h.2 == count && Arc::strong_count(&h.1) == 1)?;
-        Some(held.swap_remove(k).1)
+        if let Some(k) = held.iter().position(free) {
+            return Some(held.swap_remove(k).1);
+        }
+        let lent = self.lent.get_mut(&slot)?;
+        lent.extend(held.iter().position(fits).map(|k| held.swap_remove(k)));
+        lent.retain(fits);
+        let k = lent.iter().position(free)?;
+        Some(lent.swap_remove(k).1)
+    }
+
+    /// What node `n`, just called, handed on where it lives is in its slots: there, on the engine of
+    /// that back end, else read back from it. Whoever gives it is told which back end alone reads
+    /// each here, so that it knows how to give the next.
+    pub(super) fn hold_arrived(&mut self, n: usize) {
+        let Some(there) = asynchronous::arrived_there(self.dynamic[n].as_mut()) else { return };
+        let slots = self.plan.nodes[n].slots.clone();
+        for (p, t) in there {
+            let on = self.engines.iter().position(|e| e.opened().is_some_and(|b| Arc::ptr_eq(b, &t.backend)));
+            self.slots[slots[p]] = match on {
+                Some(e) => Slot { held: vec![(e, t.buffer, t.count)], ..Slot::default() },
+                None => {
+                    let stored = self.plan.ports[slots[p]].stored.expect("checked: stored");
+                    let words = waiting(|| t.backend.download(&t.buffer, t.count * stored.words));
+                    self.waits += 1;
+                    self.downloaded += 4 * words.len();
+                    Slot { native: Some((stored.download)(&words, None, stored.held)), ..Slot::default() }
+                }
+            };
+        }
+        let reads = slots.iter().map(|&s| self.read_there(s)).collect();
+        asynchronous::takes_there(self.dynamic[n].as_ref(), reads);
+    }
+
+    /// The back end whose code alone reads whole state `slot`, in the form it is stored in.
+    fn read_there(&self, slot: usize) -> Option<Arc<dyn crate::Backend>> {
+        let port = &self.plan.ports[slot];
+        if self.host_reads.contains(&slot) || port.changes.is_some() || port.stored.is_none() || port.form_asked().is_some() {
+            return None;
+        }
+        let readers = (0..self.plan.nodes.len()).filter(|&n| self.plan.nodes[n].bound.contains(&Some(slot)));
+        let mut on: Vec<usize> = readers.flat_map(|n| self.exec[n].iter().copied()).collect();
+        on.sort_unstable();
+        on.dedup();
+        let &[e] = &on[..] else { return None };
+        self.engines[e].opened().filter(|_| !self.engines[e].facts.native).cloned()
     }
 
     /// Puts the value in `slot` on engine `e` if it is not there; returns its number of

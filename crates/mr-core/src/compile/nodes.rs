@@ -1,6 +1,6 @@
 //! The nodes of a program being compiled: made from the structure's, and added by the system.
 
-use std::collections::{HashMap, HashSet};
+use std::{cell::RefCell, collections::{HashMap, HashSet}};
 
 use crate::{
     Component, DynNode, GridSize, Knobs, Library, UnitSpec,
@@ -113,6 +113,9 @@ pub(super) struct Making<'a> {
     /// Per node, the engines it runs on.
     pub(super) exec: Vec<Vec<usize>>,
     pub(super) engines: Vec<Engine>,
+    /// Those of every section of the structure so far: an API on a device is one engine, opened once,
+    /// for all of them, so what one makes there another reads there.
+    all: &'a RefCell<Vec<Engine>>,
     pub(super) slot_count: usize,
     /// Per slot that may hold its type's empty value, the node of that value.
     pub(super) empty: HashMap<usize, usize>,
@@ -160,7 +163,12 @@ impl Making<'_> {
     /// The engine of API `api` on device `device`, opened once something read runs there.
     fn engine(&mut self, device: &'static str, api: &(&'static str, crate::ApiDecl)) -> usize {
         self.engines.iter().position(|e| (e.device, e.api) == (device, api.0)).unwrap_or_else(|| {
-            self.engines.push(Engine::new(device, api));
+            let mut all = self.all.borrow_mut();
+            let same = all.iter().find(|e| (e.device, e.api) == (device, api.0)).cloned();
+            self.engines.push(same.unwrap_or_else(|| {
+                all.push(Engine::new(device, api));
+                all.last().expect("just made").clone()
+            }));
             self.engines.len() - 1
         })
     }
@@ -297,12 +305,12 @@ pub(crate) fn plan_nodes(
 }
 
 /// The nodes of `structure` as `planned` ([`plan_nodes`] of it), with the engines they run on
-/// beside those of `reuse`; no object made ([`Object`]) and no engine opened.
+/// beside those of `reuse`; no object made ([`Object`]) and no engine opened. `all`: [`Making::all`].
 pub(super) fn make_nodes<'a>(
     structure: &BuiltStructure,
     lib: &'a Library,
     given: Given,
-    reuse: &[Engine],
+    (reuse, all): (&[Engine], &'a RefCell<Vec<Engine>>),
     planned: &[Option<Planned>],
 ) -> Making<'a> {
     let devices = Devices::of(lib);
@@ -312,6 +320,7 @@ pub(super) fn make_nodes<'a>(
         objects: vec![],
         exec: vec![],
         engines: reuse.to_vec(),
+        all,
         slot_count: 0,
         empty: HashMap::new(),
         feature_own: vec![],

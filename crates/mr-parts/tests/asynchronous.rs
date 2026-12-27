@@ -60,6 +60,10 @@
 //! the empty value in a run in which none arrived (any other: the last again); long work asking
 //! whether a newer value waits stops once one does, work not asking finishes. Structures are
 //! configured only by node ids; no component is named.
+//!
+//! What one section makes on a device and another reads there crosses as the buffer it is in: read
+//! back by nobody, and written again only once the last reader let it go. A unit run again because
+//! something in it outgrew its room calls late open functions over the state its run began with.
 use mr_testing::{around::around, compiled, frame, frame_stored};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -2671,6 +2675,172 @@ fn a_unit_run_again_calls_late_open_functions_over_the_state_it_began_with() {
             })
             .collect();
         assert_eq!(shown, (0..12).map(|k| (k, k)).collect::<Vec<_>>(), "{how}");
+    }
+}
+
+/// What a device was asked through [`Watching`]: per function run its name, the buffers bound as its
+/// inputs and as its outputs, and the buffers read back. A buffer seen is known from one made later,
+/// and held by nobody for having been seen.
+#[derive(Default)]
+struct Watched {
+    built: Vec<(usize, String, Vec<mr_core::Bind>)>,
+    runs: Vec<(String, Vec<SeenBuf>, Vec<SeenBuf>)>,
+    read: Vec<SeenBuf>,
+}
+
+type SeenBuf = std::sync::Weak<dyn std::any::Any + Send + Sync>;
+
+impl Watched {
+    /// The buffers `of` picks of the runs of node `node`, in order.
+    fn of(&self, node: &str, of: impl Fn(&(String, Vec<SeenBuf>, Vec<SeenBuf>)) -> &Vec<SeenBuf>) -> Vec<SeenBuf> {
+        self.runs.iter().filter(|r| r.0.starts_with(node)).flat_map(|r| of(r).clone()).collect()
+    }
+}
+
+/// Whether `buf` is one of `among`.
+fn is_among(buf: &SeenBuf, among: &[SeenBuf]) -> bool {
+    among.iter().any(|b| b.ptr_eq(buf))
+}
+
+/// A back end passing everything on, watched.
+struct Watching(Box<dyn mr_core::Backend>, Arc<Mutex<Watched>>);
+
+impl mr_core::Backend for Watching {
+    fn device_name(&self) -> String {
+        self.0.device_name()
+    }
+    fn offers(&self, plan: &mr_core::Plan, n: usize, f: usize) -> Result<(), String> {
+        self.0.offers(plan, n, f)
+    }
+    fn build(&self, plan: &mr_core::Plan, n: usize, f: usize) -> Result<(mr_core::Built, Vec<mr_core::Bind>), mr_core::Invalid> {
+        let (built, binds) = self.0.build(plan, n, f)?;
+        self.1.lock().unwrap().built.push((std::ptr::from_ref(&*built).addr(), plan.name(n, f), binds.clone()));
+        Ok((built, binds))
+    }
+    fn run(&self, built: &mr_core::Built, binds: &[Option<&mr_core::Buf>], calls: mr_core::Calls<'_>, extent: [u32; 2], limit: Option<Duration>) {
+        let mut seen = self.1.lock().unwrap();
+        let at = std::ptr::from_ref(&**built).addr();
+        let (_, name, stated) = seen.built.iter().rfind(|b| b.0 == at).expect("built here").clone();
+        let of = |is: fn(&mr_core::Bind) -> bool| stated.iter().zip(binds).filter(|(b, _)| is(b)).filter_map(|(_, b)| Some(Arc::downgrade((*b)?))).collect();
+        let (inputs, outputs) = (of(|b| matches!(b, mr_core::Bind::Input(_))), of(|b| matches!(b, mr_core::Bind::Output(_))));
+        seen.runs.push((name, inputs, outputs));
+        drop(seen);
+        self.0.run(built, binds, calls, extent, limit)
+    }
+    fn upload(&self, words: &[u32]) -> mr_core::Buf {
+        self.0.upload(words)
+    }
+    fn write(&self, buf: &mr_core::Buf, at: usize, words: &[u32]) -> bool {
+        self.0.write(buf, at, words)
+    }
+    fn alloc(&self, words: usize) -> mr_core::Buf {
+        self.0.alloc(words)
+    }
+    fn copy(&self, buf: &mr_core::Buf, words: usize, into: Option<mr_core::Buf>) -> mr_core::Buf {
+        self.0.copy(buf, words, into)
+    }
+    fn read(&self, bufs: &[(&mr_core::Buf, usize)], into: &mut [Vec<u32>]) {
+        self.1.lock().unwrap().read.extend(bufs.iter().map(|b| Arc::downgrade(b.0)));
+        self.0.read(bufs, into)
+    }
+}
+
+/// The library with its API holding words watched, and in it, on the device: `tell`, counting its
+/// runs; `hear`, what it reads; `mix`, 1000 times that and what is beside it.
+fn watched() -> (Library, Arc<Mutex<Watched>>) {
+    let (mut lib, seen) = (mr_parts::library(), Arc::new(Mutex::new(Watched::default())));
+    let (_, api) = lib.apis_mut().iter_mut().find(|(n, _)| *n == words_api()).expect("listed");
+    let (inner, to) = (api.open.clone(), seen.clone());
+    api.open = mr_core::opener(move |device| Ok(Box::new(Watching(inner(device)?, to.clone()))));
+    let on_device = |inputs: fn() -> Vec<Port>, state: bool, code: &'static str| {
+        mr_core::component_maker(move || {
+            let ports = inputs();
+            let mut run = FnDecl {
+                reads: (0..ports.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect(),
+                writes: vec![Out::out.write(mr_core::Out::One)],
+                apis: vec![words_api()],
+                pure: !state,
+                ..FnDecl::new("run", Domain::Once)
+            };
+            if state {
+                run.reads.push(Read::State);
+                run.writes.push(Write::State);
+            }
+            Component {
+                inputs: ports,
+                outputs: vec![words_numbers("out")],
+                functions: vec![run],
+                code: vec![(words_api(), code)],
+                ..Component::new("A planted node.", mr_core::node_maker(|_| Box::new(Patched { words: vec![0; 2], version: 0, grows: false })))
+            }
+        })
+    };
+    lib.components_mut().extend([
+        ("tell", on_device(Vec::new, true, "@group(0) @binding($bind.0) var<storage, read_write> $self.count: array<u32>;\n\
+            fn $self.run() -> u32 { $self.count[0] += 1u; return $self.count[0]; }\n")),
+        ("hear", on_device(|| vec![words_numbers("in")], false, "fn $self.run() -> u32 { return $any.in(0u); }\n")),
+        ("mix", on_device(|| vec![words_numbers("in"), words_numbers("beside")], false, "fn $self.run() -> u32 { return 1000u * $any.in(0u) + $any.beside(0u); }\n")),
+    ]);
+    (lib, seen)
+}
+
+/// What a section makes on a device and gives one reading it there is given as the buffer it is in,
+/// by whichever section, the caller's too: the buffer the reader binds is the one the maker wrote,
+/// and nobody reads it back. As many values may wait as the edge lets, each unchanged in its buffer
+/// until its reader took it and went on to the next; then the maker writes it again, so there are no
+/// more of them than can be held at once.
+#[test]
+fn a_buffer_is_given_back_after_the_last_reader_and_never_under_a_dispatch() {
+    const FRAMES: u32 = 30;
+    /// Until the maker knows where its value is read.
+    const FIRST: usize = 8;
+    let waiting = 4;
+    let to_caller = built(|s| {
+        let hear = s.node("hear");
+        hear.read("in", s.node("tell").out("out")).asynchronous().knob("waiting", waiting);
+        s.output(hear.out("out")).named("shown");
+    });
+    let from_caller = built(|s| {
+        let (tell, hear, mix) = (s.node("tell"), s.node("hear"), s.node("mix"));
+        hear.read("in", tell.out("out")).asynchronous();
+        mix.read("in", hear.out("out")).asynchronous();
+        mix.read("beside", tell.out("out"));
+        s.output(mix.out("out")).named("shown");
+    });
+    /// What a frame of a number shows.
+    type Shows = fn(u32) -> u32;
+    let shows: [(&str, BuiltStructure, Shows, usize); 2] = [
+        ("to the caller's section", to_caller, |n| n, 6),
+        ("from the caller's section", from_caller, |n| 1000 * (n - 1) + n, 4),
+    ];
+    for (which, mut g, want, held) in shows {
+        on_gpu(&mut g, |_| true);
+        let (lib, seen) = watched();
+        let Some(p) = compile(&g, &lib) else {
+            eprintln!("SKIPPED: on the GPU");
+            return;
+        };
+        let mut p = p.unwrap_or_else(|e| panic!("{which}: {e:?}"));
+        let shown: Vec<u32> = (0..FRAMES)
+            .map(|_| {
+                p.settle();
+                frame_stored(&mut p, SCREEN).unwrap_or_else(|f| panic!("{which}: {f}"))[0].1[0]
+            })
+            .collect();
+        assert_eq!(shown, (1..=FRAMES).map(want).collect::<Vec<_>>(), "{which}");
+        let seen = seen.lock().unwrap();
+        let (made, heard) = (seen.of("tell", |r| &r.2), seen.of("hear", |r| &r.1));
+        assert!(heard.len() >= FRAMES as usize - 1, "{which}: heard {} times", heard.len());
+        assert!(heard[FIRST..].iter().all(|b| is_among(b, &made)), "{which}: what is read is not the buffer it was made in");
+        let mut each: Vec<SeenBuf> = vec![];
+        for b in &made[FIRST..] {
+            if !is_among(b, &each) {
+                each.push(b.clone());
+            }
+        }
+        assert!(each.len() <= held, "{which}: {} buffers for {} values", each.len(), made.len());
+        let back = seen.read.iter().filter(|b| is_among(b, &each)).count();
+        assert!(back <= FIRST, "{which}: read back {back} times");
     }
 }
 

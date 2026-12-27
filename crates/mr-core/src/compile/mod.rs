@@ -457,6 +457,11 @@ pub struct Program {
     /// its block (0 outside rounds), the room its buffer is given (in items): what the last
     /// call in that round emitted, grown by readback when a call emits more.
     emit_room: HashMap<(usize, usize), usize>,
+    /// By name, what other sections all read on that back end alone ([`Program::hands_there`]).
+    there: HashMap<String, Arc<dyn crate::Backend>>,
+    /// Per slot handed other sections where it lives, the buffers of runs before they may still read
+    /// ([`Program::spare`]).
+    lent: HashMap<usize, Vec<Held>>,
     /// The round of the block running in rounds now (from 0; 0 outside rounds).
     round: usize,
     /// How many times this run waited for a device.

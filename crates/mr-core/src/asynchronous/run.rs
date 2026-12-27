@@ -7,13 +7,13 @@ use std::{
 };
 
 use crate::{
-    Component, Domain, DynNode, FnDecl, Io, Library, Port, Stored,
+    Backend, Component, Domain, DynNode, FnDecl, Io, Library, Port, Stored,
     compile::{Failure, Known, Program, Since, panic_text},
     label::Labelled,
     model::{Out, Write},
     scheduler::{Scheduler, Step, Task, Work, waiting as waiting_for},
 };
-use super::{open::{Gift, HandedClosure}, queue::{Begun, Line, Mark, Nodes, OfPorts, Owed, Queue, ReadBy, Reader, Reads, Set, Words, changes}};
+use super::{open::{Gift, HandedClosure}, queue::{Begun, Line, Mark, Nodes, Crossing, OfPorts, Owed, Queue, ReadBy, Reader, Reads, Set, There, Words, changes}};
 
 /// A part as the scheduler and the parts reading it see it: its line and what runs it.
 pub(super) struct Shared {
@@ -287,6 +287,7 @@ impl PartProgram {
         line.in_run = true;
         line.begun += 1;
         let set = line.taken();
+        self.program.hands_there(taken_there(&self.sources, &line));
         let begun_again = std::mem::take(&mut line.begun_again);
         drop(line);
         self.take(set);
@@ -357,9 +358,10 @@ impl PartProgram {
         let mut words = |gift: &Gift| match gift {
             Gift::Stored(name) => {
                 let of = values.iter().find(|o| o.name == *name).expect("every asynchronous output is stored");
-                Ok((of.words.clone(), of.extent))
+                let handed = of.lives.as_ref().map_or_else(|| Crossing::Words(of.words.clone()), |l| program.there(l));
+                Ok((handed, of.extent))
             }
-            Gift::Open(ids, values, empties) => program.closure_words(ids, values, empties).map(|w| (w.into(), None)),
+            Gift::Open(ids, values, empties) => program.closure_words(ids, values, empties).map(|w| (Crossing::Words(w.into()), None)),
         };
         let mut all = vec![];
         for s in self.sources.iter().filter(|s| s.is_made()) {
@@ -396,6 +398,11 @@ impl Gives {
         line.begun += 1;
         let of = |node: &String| self.sources.iter().find(|s| s.node == *node).map(|s| s.of.clone());
         std::mem::take(&mut line.begun_again).into_iter().filter_map(|b| Some(Begun { node: of(&b.node)?, ..b })).collect()
+    }
+
+    /// What its readers take where it lives ([`taken_there`]).
+    pub(crate) fn taken_there(&self) -> HashMap<String, Arc<dyn Backend>> {
+        taken_there(&self.sources, &self.shared.lock())
     }
 
     /// Input node `input` of the caller's part is given whole.
@@ -739,6 +746,7 @@ impl Arrival {
             extents: vec![],
             last: self.holds.then_some(None),
             number: (0, 0),
+            there: vec![],
             changes: changes(&self.ports, &self.opened).iter().map(Option::is_some).collect(),
         })
     }
@@ -758,6 +766,43 @@ struct Receiver {
     changes: Vec<bool>,
     /// The number of the value that arrived last: a value held keeps it.
     number: (u64, u64),
+    /// Per output its last call was given where it lives, that ([`arrived_there`]).
+    there: Vec<(usize, There)>,
+}
+
+/// What the last call of `node`, where it hands on what arrives, was given where it lives, by output:
+/// its program holds it there. None: it is no such node.
+pub(crate) fn arrived_there(node: &mut dyn DynNode) -> Option<Vec<(usize, There)>> {
+    Some(std::mem::take(&mut node.as_any_mut().downcast_mut::<Receiver>()?.there))
+}
+
+/// Per output of `node`, which hands on what arrives, the back end that alone reads it here, `reads`:
+/// whoever gives it goes by that from its next run on ([`taken_there`]).
+pub(crate) fn takes_there(node: &dyn DynNode, reads: Vec<Option<Arc<dyn Backend>>>) {
+    let Some(r) = node.as_any().downcast_ref::<Receiver>() else { return };
+    if let Some(queue) = r.shared.lock().queues.get_mut(&(r.node.clone(), r.reader.clone())) {
+        queue.there = reads;
+    }
+}
+
+/// The outputs, by name, that `sources` give over `line` to parts all reading them on one back end
+/// alone, with that: made on it too, they are handed on where they live.
+fn taken_there(sources: &[Given], line: &Line) -> HashMap<String, Arc<dyn Backend>> {
+    let mut all: HashMap<String, Option<Arc<dyn Backend>>> = HashMap::new();
+    for s in sources {
+        let queues = || s.readers.iter().filter_map(|r| line.queues.get(&(s.node.clone(), r.clone()))).filter(|q| !q.unread);
+        for (i, gift) in s.gifts.iter().enumerate() {
+            let Some(name) = gift.stored() else { continue };
+            for q in queues() {
+                let here = &q.there[i];
+                let on = all.entry(name.clone()).or_insert_with(|| here.clone());
+                if !on.as_ref().zip(here.as_ref()).is_some_and(|(a, b)| Arc::ptr_eq(a, b)) {
+                    *on = None;
+                }
+            }
+        }
+    }
+    all.into_iter().filter_map(|(name, on)| Some((name, on?))).collect()
 }
 
 /// `old`, a node object a program takes over, hands on what arrives where `new`, the one made for
@@ -792,10 +837,11 @@ impl DynNode for Receiver {
             None => arrived,
         };
         self.extents.clear();
+        self.there.clear();
         for (i, stored) in self.stored.iter().enumerate() {
             let (words, extent) = match &arrived {
-                Some(a) if fresh || !self.changes[i] => (&a[i].0[..], a[i].1),
-                _ => (&[][..], None),
+                Some(a) if fresh || !self.changes[i] => (Some(&a[i].0), a[i].1),
+                _ => (None, None),
             };
             let Some(stored) = stored else {
                 self.extents.push(None);
@@ -805,7 +851,11 @@ impl DynNode for Receiver {
                 self.extents.push(None);
                 continue;
             }
-            io.outputs[i] = Some((stored.download)(words, None, stored.held));
+            match words {
+                Some(Crossing::There(there)) => self.there.push((i, there.clone())),
+                Some(Crossing::Words(words)) => io.outputs[i] = Some((stored.download)(words, None, stored.held)),
+                None => io.outputs[i] = Some((stored.download)(&[], None, stored.held)),
+            }
             self.extents.push(extent);
         }
     }
@@ -883,7 +933,7 @@ impl Given {
 
 /// The words of what is not made, of a value something of which is: none, as where nothing arrived.
 fn unmade() -> Words {
-    (Arc::from([]), None)
+    Words::default()
 }
 
 /// Where a reading program takes the state words of open functions that arrived.
@@ -922,7 +972,7 @@ impl Tap {
         let Tap::Queue(Waiting { shared, key, at }) = self else { return None };
         let mut line = shared.lock();
         let queue = line.queues.get_mut(key).expect("made with the arriving node");
-        let fresh = queue.held.as_mut().map(|held| std::mem::take(&mut held[*at].0)).filter(|words| !words.is_empty());
+        let fresh = queue.held.as_mut().map(|held| std::mem::take(&mut held[*at].0).words().clone()).filter(|words| !words.is_empty());
         if !matches!(queue.by, ReadBy::Edge { to_gates: false }) || queue.reads() != Reads::Values {
             return fresh;
         }
