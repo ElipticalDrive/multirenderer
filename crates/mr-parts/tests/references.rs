@@ -615,11 +615,18 @@ fn a_tolerance_of_another_value_scores_otherwise() {
         check(&lib, "set_otherwise", &sampling)
     })
     .into_iter();
+    // Scores judged, and those of ways whose devices cannot be opened here.
+    let (mut judged, mut left) = (0, 0);
     for (name, _) in found {
         let (same, other) = (checked.next().unwrap(), checked.next().unwrap());
         assert!(!same.is_empty() && same.len() == other.len(), "{name}");
         for (same, other) in same.iter().zip(&other) {
             println!("{same}\n  {KNOB} 0.5: {other}");
+            if [same, other].iter().all(|s| s.outcome.as_ref().is_err_and(|e| e.unreachable)) {
+                left += 1;
+                continue;
+            }
+            judged += 1;
             let [a, c] = [same, other].map(|s| s.outcome.as_ref().unwrap_or_else(|e| panic!("{s}: {e}")));
             assert!(c.total == a.total && c.equal < a.equal, "{other} against {same}");
         }
@@ -630,6 +637,8 @@ fn a_tolerance_of_another_value_scores_otherwise() {
             assert!(apis.contains(&api), "{name}: not scored on {api}");
         }
     }
+    println!("SKIPPED: {left} scores not reachable here; {judged} judged");
+    assert!(judged > 0, "nothing judged");
 }
 
 /// The comparer itself: each reference against itself is 100 % wherever it runs.
@@ -1065,7 +1074,8 @@ type Feed<'a> = (&'a str, &'a str, &'static [(&'static str, f64)]);
 fn cameras_made_inside_a_region_give_the_same_rays_on_the_gpu() {
     let lib = mr_parts::library();
     let parts = mr_core::meta::meanings(&lib);
-    let mut compared = 0;
+    // Frames compared, and pairs of cameras whose GPU cannot be opened here.
+    let (mut compared, mut left) = (0, 0);
     for (name, probe, _) in parts.iter().filter(|(_, p, m)| *m == Some(Meaning::Probe) && p.inputs.len() == 2) {
         // Per input: the generators of its type stating a region of it, with the knobs it holds.
         let stating = |ty: std::any::TypeId| -> Vec<Stating> {
@@ -1086,21 +1096,28 @@ fn cameras_made_inside_a_region_give_the_same_rays_on_the_gpu() {
             let size = |k| second.2.iter().find(|(n, _)| *n == k).map(|(_, v)| *v as usize);
             let (Some(w), Some(h)) = (size("w"), size("h")) else { continue };
             let native = probed_inside((name, probe), &feeds, "cpu").expect("the CPU");
-            let Some(gpu) = probed_inside((name, probe), &feeds, "gpu") else {
+            let gpu = probed_inside((name, probe), &feeds, "gpu");
+            if gpu.is_none() {
                 eprintln!("SKIPPED: {name} on the GPU");
-                continue;
-            };
-            for (f, (n, g)) in native.iter().zip(&gpu).enumerate() {
-                assert!(n.0.len() == w * h * n.1.words && g.0.len() == n.0.len(), "frame {f}: {} words", g.0.len());
-                let mut c = mr_core::check::Compared::new("out", &n.1);
-                c.add(&g.0, &n.0);
-                let other: Vec<_> = c.kinds.iter().filter(|k| k.largest.is_none()).collect();
-                assert!(other.is_empty(), "frame {f}: rays differ otherwise than in steps: {other:?}");
-                println!("frame {f}: {} of {} rays differ, in steps {:?}", c.total - c.equal, c.total, c.kinds);
+                left += 1;
+            }
+            for (f, n) in native.iter().enumerate() {
+                assert!(n.0.len() == w * h * n.1.words, "frame {f}: {} words", n.0.len());
+                let g = gpu.as_ref().map(|gpu| &gpu[f]);
+                if let Some(g) = g {
+                    assert!(g.0.len() == n.0.len(), "frame {f}: {} words", g.0.len());
+                    let mut c = mr_core::check::Compared::new("out", &n.1);
+                    c.add(&g.0, &n.0);
+                    let other: Vec<_> = c.kinds.iter().filter(|k| k.largest.is_none()).collect();
+                    assert!(other.is_empty(), "frame {f}: rays differ otherwise than in steps: {other:?}");
+                    println!("frame {f}: {} of {} rays differ, in steps {:?}", c.total - c.equal, c.total, c.kinds);
+                    compared += 1;
+                }
                 if choice.3 == "between" {
                     let word = |field: &str| n.1.fields.iter().find(|f| f.name == field).expect("a field").word;
                     let (ox, dx) = (word("ox"), word("dx"));
-                    for (what, words) in [("native", &n.0), ("GPU", &g.0)] {
+                    for (what, words) in [("native", Some(&n.0)), ("GPU", g.map(|g| &g.0))] {
+                        let Some(words) = words else { continue };
                         for y in 0..h {
                             let at = (y * w + w / 2) * n.1.words;
                             let (o, d) = (f32::from_bits(words[at + ox]), f32::from_bits(words[at + dx]));
@@ -1108,11 +1125,11 @@ fn cameras_made_inside_a_region_give_the_same_rays_on_the_gpu() {
                         }
                     }
                 }
-                compared += 1;
             }
         }
     }
-    assert!(compared > 0, "no probe of cameras inside regions run on the GPU");
+    println!("SKIPPED: the GPU side of {left} pairs of cameras; {compared} frames compared");
+    assert!(compared + left > 0, "no probe of cameras inside regions run on the GPU");
 }
 
 /// Technique `make` with a bug planted: the original but for its nodes, which drop one update

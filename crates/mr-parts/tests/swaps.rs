@@ -324,8 +324,10 @@ fn a_component_its_types_context_cannot_show_is_shown_in_another_structure() {
     // A technique of a shipped structure reading a part of an input only with a feature, so running
     // without it, and the node giving it: (structure, reader, its input, the part, giver, its
     // output).
+    // The first that opens here: what is shown needs no device.
     let (g, at, input, part, from, output) = mr_testing::shipped()
         .into_iter()
+        .filter(|(_, g)| mr_testing::compiled(g, &lib, Options::default()).is_some())
         .find_map(|(_, g)| {
             let found = g.edges.iter().find_map(|e| {
                 let node = |id: &str| g.nodes.iter().position(|n| n.id == id);

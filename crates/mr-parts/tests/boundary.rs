@@ -610,7 +610,12 @@ fn the_same_structure_runs_headless_to_a_file_and_to_a_window() {
     let headless_default = out("--option=fuse=off", false);
     assert!(headless_default.status.success(), "{}", String::from_utf8_lossy(&headless_default.stderr));
     assert!(std::fs::read(dir.join("bin/image.ppm")).unwrap() == ppm, "the binary's default image file");
-    if sink::display() {
+    // A window is drawn on an adapter: told by a structure whose nodes run on one.
+    let gpu = mr_testing::structure("plain walk.place=gpu prim.place=gpu shade.place=gpu");
+    let adapter = mr_testing::compiled(&gpu, &lib, Default::default()).is_some();
+    if !adapter {
+        eprintln!("SKIPPED: no GPU adapter draws a window: the window connection left out, 1 of the sinks");
+    } else if sink::display() {
         let window = out("image=window", true);
         let said = String::from_utf8_lossy(&window.stderr);
         assert!(window.status.success(), "{said}");

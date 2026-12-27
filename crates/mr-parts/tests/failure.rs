@@ -475,13 +475,19 @@ fn with_api_wrapped(a: usize, inject: &Arc<Inject>) -> mr_core::Library {
 fn injected_failures_leave_the_program_running() {
     let inj = Arc::<Inject>::default();
     let mut caught: Vec<Mode> = vec![];
+    // Structures with one API wrapped, and those of them whose devices cannot be opened here.
+    let (mut cases, mut left) = (0, 0);
     for name in GRAPH_NAMES {
         let g = structure(name);
         for a in 0..mr_parts::library().apis().len() {
             let lib = with_api_wrapped(a, &inj);
             let api = lib.apis()[a].0;
             inj.set_mode(Mode::Nothing);
-            let Some(mut clean) = compile(&g, &lib) else { continue };
+            cases += 1;
+            let Some(mut clean) = compile(&g, &lib) else {
+                left += 1;
+                continue;
+            };
             let expected: Vec<_> = (0..2).map(|_| frame(&mut clean, SCREEN).unwrap()).collect();
 
             // A crash in the compiler: compilation refused, naming it.
@@ -563,12 +569,14 @@ fn injected_failures_leave_the_program_running() {
         }
     }
     println!("caught: {caught:?}");
-    for m in [Mode::OffersPanics, Mode::FusedBuildFails, Mode::FusedBuildPanics] {
+    println!("SKIPPED: {left} of {cases} cases (a structure with one API wrapped)");
+    for m in [Mode::FusedBuildFails, Mode::FusedBuildPanics] {
         assert!(caught.contains(&m), "{m:?} never injected");
     }
-    // Where a device holding words was opened (`compile` skips without one).
-    if caught.contains(&Mode::BeyondSize) {
-        for m in [Mode::BeyondDispatch, Mode::BuildFails, Mode::BuildPanics] {
+    // What only a device holding words shows: its API alone is asked what it offers, and its
+    // limits alone are exceeded.
+    if left == 0 {
+        for m in [Mode::OffersPanics, Mode::BeyondSize, Mode::BeyondDispatch, Mode::BuildFails, Mode::BuildPanics] {
             assert!(caught.contains(&m), "{m:?} never injected");
         }
     }
