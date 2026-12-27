@@ -8,9 +8,10 @@
 //! file's changes on disk under the text typed held apart; a source that does not build opens
 //! all the same, nothing running until it builds; the first edit of a shipped program is made in
 //! the user's own copy of it.
+use mr_testing::Scratch;
 use std::{
     fs,
-    path::{Path, PathBuf},
+    path::Path,
     time::{Duration, Instant},
 };
 
@@ -34,16 +35,14 @@ const SIZE: [u32; 2] = [48, 30];
 
 /// A copy of the test source with a component of its own, named `name`, in a directory of its
 /// own.
-fn scratch(name: &str) -> PathBuf {
+fn scratch(name: &str) -> Scratch {
     scratch_of("own", name)
 }
 
 /// [`scratch`], of the test source `source`.
-fn scratch_of(source: &str, name: &str) -> PathBuf {
-    // One place for every run, so its host is the one built before.
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("hosted");
-    fs::create_dir_all(&dir).unwrap();
-    let file = dir.join(format!("{name}.rs"));
+fn scratch_of(source: &str, name: &str) -> Scratch {
+    // A numbering per name: the path, and so the host built of it, is the run before's.
+    let file = Scratch::new(&format!("hosted-{name}")).file(&format!("{name}.rs"));
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../mr-parts/tests/sources/{source}.rs"));
     fs::copy(source, &file).unwrap();
     file
@@ -237,9 +236,8 @@ fn a_source_opened_with_settings_keeps_them_in_every_worker_started_for_it() {
 fn a_source_is_asked_for_what_its_world_uses() {
     let ctx = egui::Context::default();
     let file = scratch("asked");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("hosted-asked");
-    let _ = fs::remove_dir_all(&dir);
-    let mut app = App::kept(&[file.display().to_string()], None, dir, Launch::TestThread);
+    let dir = Scratch::new("hosted-asked").file("config");
+    let mut app = App::kept(&[file.display().to_string()], None, dir.to_path_buf(), Launch::TestThread);
     settle(&mut app, &ctx, "opened", |a| a.editor.graphs.len() == 1);
     let say = |app: &mut App, line: &str| app.editor.push(Command::parse(line).unwrap());
     let refused = |a: &App, feature: &str| {
@@ -260,9 +258,8 @@ fn a_source_is_asked_for_what_its_world_uses() {
 #[test]
 fn what_is_kept_of_a_program_holds_its_settings() {
     let ctx = egui::Context::default();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("hosted-kept");
-    let _ = fs::remove_dir_all(&dir);
-    let start = || App::kept(&[], None, dir.clone(), Launch::TestThread);
+    let dir = Scratch::new("hosted-kept").file("config");
+    let start = || App::kept(&[], None, dir.to_path_buf(), Launch::TestThread);
     let mut app = start();
     common::make(&mut app.editor, &["open spine walk=brute_walk"]);
     let was = app.editor.shown().unwrap().doc.graph().clone();
@@ -332,9 +329,8 @@ fn a_source_is_the_document_typed_saved_drafted_and_its_lines_are_its_nodes() {
     let ctx = egui::Context::default();
     let file = scratch("typed");
     let first = fs::read_to_string(&file).unwrap();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("hosted-config");
-    let _ = fs::remove_dir_all(&dir);
-    let mut app = App::kept(&[file.display().to_string()], None, dir.clone(), Launch::TestThread);
+    let dir = Scratch::new("hosted-config").file("config");
+    let mut app = App::kept(&[file.display().to_string()], None, dir.to_path_buf(), Launch::TestThread);
     settle(&mut app, &ctx, "opened", |a| a.editor.graphs.len() == 1);
     let open = of(&app, &file);
     let code = open.doc.code().expect("a program's source");
@@ -364,7 +360,7 @@ fn a_source_is_the_document_typed_saved_drafted_and_its_lines_are_its_nodes() {
     assert_eq!(of(&app, &file).running(), Some(Running::Unsaved));
     app.logic(&ctx);
     killed(app, &dir);
-    let mut app = App::kept(&[], None, dir.clone(), Launch::TestThread);
+    let mut app = App::kept(&[], None, dir.to_path_buf(), Launch::TestThread);
     settle(&mut app, &ctx, "opened again", |a| a.editor.graphs.len() == 1);
     let open = of(&app, &file);
     assert_eq!((open.doc.code().unwrap().text.as_str(), open.doc.dirty()), (lit.as_str(), true));
@@ -447,9 +443,8 @@ fn a_source_is_the_document_typed_saved_drafted_and_its_lines_are_its_nodes() {
 #[test]
 fn the_first_edit_of_a_shipped_program_makes_the_users_own_copy() {
     let ctx = egui::Context::default();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("hosted-first-edit");
-    let _ = fs::remove_dir_all(&dir);
-    let mut app = App::kept(&["spine".into()], None, dir.clone(), Launch::TestThread);
+    let dir = Scratch::new("hosted-first-edit").file("config");
+    let mut app = App::kept(&["spine".into()], None, dir.to_path_buf(), Launch::TestThread);
     let programs = app.editor.programs.clone();
     settle(&mut app, &ctx, "opened", |a| a.editor.graphs.len() == 1);
     // A file of the user's of that name, which stays theirs.
@@ -515,9 +510,8 @@ fn a_source_that_does_not_build_opens_all_the_same() {
     let made = line(&good, "s.own_node(");
     let broken = good.replacen("let curve = s.own_node(", "let curve = s.own_node(42, ", 1);
     fs::write(&file, &broken).unwrap();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("hosted-broken");
-    let _ = fs::remove_dir_all(&dir);
-    let mut app = App::kept(&[file.display().to_string()], None, dir.clone(), Launch::TestThread);
+    let dir = Scratch::new("hosted-broken").file("config");
+    let mut app = App::kept(&[file.display().to_string()], None, dir.to_path_buf(), Launch::TestThread);
     settle(&mut app, &ctx, "opened", |a| a.editor.graphs.len() == 1);
 
     // Its text, its reasons at their lines and in the log; no node, nothing runs.
@@ -541,7 +535,7 @@ fn a_source_that_does_not_build_opens_all_the_same() {
     assert_eq!(of(&app, &file).running(), Some(Running::Unsaved));
     app.logic(&ctx);
     killed(app, &dir);
-    let mut app = App::kept(&[], None, dir.clone(), Launch::TestThread);
+    let mut app = App::kept(&[], None, dir.to_path_buf(), Launch::TestThread);
     settle(&mut app, &ctx, "opened again", |a| a.editor.graphs.len() == 1);
     let open = of(&app, &file);
     assert_eq!((open.doc.code().unwrap().text.as_str(), open.doc.dirty()), (good.as_str(), true));
@@ -566,9 +560,8 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     let ctx = egui::Context::default();
     let file = scratch("edited");
     let first = fs::read_to_string(&file).unwrap();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("hosted-edits");
-    let _ = fs::remove_dir_all(&dir);
-    let mut app = App::kept(&[file.display().to_string()], None, dir.clone(), Launch::TestThread);
+    let dir = Scratch::new("hosted-edits").file("config");
+    let mut app = App::kept(&[file.display().to_string()], None, dir.to_path_buf(), Launch::TestThread);
     settle(&mut app, &ctx, "opened", |a| a.editor.graphs.len() == 1);
     settle(&mut app, &ctx, "running", |a| of(a, &file).running() == Some(Running::AsShown));
     let text = |app: &App| of(app, &file).doc.code().unwrap().text.clone();
@@ -618,7 +611,7 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     assert_eq!(fs::read_to_string(&file).unwrap(), written);
     app.logic(&ctx);
     killed(app, &dir);
-    let mut app = App::kept(&[], None, dir.clone(), Launch::TestThread);
+    let mut app = App::kept(&[], None, dir.to_path_buf(), Launch::TestThread);
     settle(&mut app, &ctx, "opened again", |a| a.editor.graphs.len() == 1);
     let values = [("outline", "strength"), ("exposed", "update"), ("curve", "white")].map(|(n, k)| shown_knob(&app, &file, n, k));
     assert_eq!(values, [Some(0.375), Some(0.0), Some(own::WHITE)]);
@@ -767,7 +760,7 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     let mods = egui::Modifiers::NONE;
     let size = egui::vec2(1200.0, 800.0);
     // Its directory is removed with it: this test's own, never the sources' (every test's).
-    let mut hand = common::Hand { app, ctx, time, start: Instant::now(), mods, texts, clipped, shapes, pictures: vec![], size, cursor: egui::CursorIcon::Default, file: dir.join("hand") };
+    let mut hand = common::Hand { app, ctx, time, start: Instant::now(), mods, texts, clipped, shapes, pictures: vec![], size, cursor: egui::CursorIcon::Default, file: dir.join("hand"), own: None };
     hand.frames(2);
     let field = hand.find(&knobbed);
     hand.click(field.min + egui::vec2(30.0, 6.0));
@@ -794,9 +787,8 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
 fn a_conversion_of_the_program_is_shown_unchecked() {
     let ctx = egui::Context::default();
     let file = scratch_of("own_conversion", "converted");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("hosted-converted");
-    let _ = fs::remove_dir_all(&dir);
-    let mut app = App::kept(&[file.display().to_string()], None, dir, Launch::TestThread);
+    let dir = Scratch::new("hosted-converted").file("config");
+    let mut app = App::kept(&[file.display().to_string()], None, dir.to_path_buf(), Launch::TestThread);
     settle(&mut app, &ctx, "running", |a| a.editor.shown().is_some_and(|o| o.running() == Some(Running::AsShown)));
     let mut shown = |node: &str| {
         app.editor.push(Command::Pick { items: vec![Item::Node(node.into())], add: false });
@@ -1276,9 +1268,8 @@ fn a_definition_is_the_programs_that_states_it_whatever_others_are_open() {
     let files = ["own-way-one", "own-way-two"].map(|name| scratch_of("own_way", name));
     edit(&files[1], "\"way_turns\"", "\"way_shift\"");
     edit(&files[1], "\"own_turns\"", "\"own_shift\"");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("hosted-own-way");
-    let _ = fs::remove_dir_all(&dir);
-    let mut app = App::kept(&files.each_ref().map(|f| f.display().to_string()), None, dir, Launch::TestThread);
+    let dir = Scratch::new("hosted-own-way").file("config");
+    let mut app = App::kept(&files.each_ref().map(|f| f.display().to_string()), None, dir.to_path_buf(), Launch::TestThread);
     for f in &files {
         settle(&mut app, &ctx, "running", |a| a.editor.graphs.len() == 2 && of(a, f).running() == Some(Running::AsShown));
     }

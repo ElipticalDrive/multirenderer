@@ -378,7 +378,8 @@ fn inputs_nothing_feeds_or_reads_say_so() {
 fn features_are_rows_of_outputs() {
     // Its own source: an output is added and saved into it.
     let g = structure("plain");
-    let mut e = unchosen_at(&common::own_source_of(&g), Launch::TestThread);
+    let file = common::own_source_of(&g);
+    let mut e = unchosen_at(file.to_str().unwrap(), Launch::TestThread);
     make(&mut e, &world_lines(&g).iter().map(String::as_str).collect::<Vec<_>>());
     let lit = settled(&mut e, SIZE);
     until(&mut e, SIZE, "the status", |e| open(e).session.status().is_some_and(|s| !s.features.is_empty()));
@@ -567,7 +568,7 @@ fn a_tiles_picture_is_made_on_the_windows_device() {
         Err(e) => return eprintln!("SKIPPED: {e}"),
     };
     let app = App::new(&[ON_GPU.to_string()], None, IN_PROCESS);
-    let mut h = common::Hand { app, ctx: egui::Context::default(), time: 0.0, start: Instant::now(), mods: egui::Modifiers::NONE, texts: vec![], clipped: vec![], shapes: vec![], pictures: vec![], size: egui::vec2(1200.0, 800.0), cursor: egui::CursorIcon::Default, file: PathBuf::new() };
+    let mut h = common::Hand { app, ctx: egui::Context::default(), time: 0.0, start: Instant::now(), mods: egui::Modifiers::NONE, texts: vec![], clipped: vec![], shapes: vec![], pictures: vec![], size: egui::vec2(1200.0, 800.0), cursor: egui::CursorIcon::Default, file: PathBuf::new(), own: None };
     h.app.editor.window = Some(window.clone());
     make(&mut h.app.editor, &common::shipped_lines(ON_GPU).iter().map(String::as_str).collect::<Vec<_>>());
     let given = |h: &common::Hand| open(&h.app.editor).session.given();
@@ -617,8 +618,7 @@ fn a_tiles_picture_is_made_on_the_windows_device() {
     assert!(x < w && y < height);
     let first = f32::from_bits(expected[3 * (y * w + x) as usize]);
     assert!(h.texts.iter().any(|t| t.0 == format!("{first}") || t.0 == format!("{first:e}")), "{first} at {x}, {y}: {:?}", h.texts);
-    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("shared-once");
-    let _ = fs::remove_file(&file);
+    let file = mr_testing::Scratch::new("written-once").file("words");
     make(&mut h.app.editor, &[&format!("goes-also {name} file {}", file.display()), &format!("write-one {name}")]);
     assert_eq!(mr_parts::sink::words_of(&fs::read(&file).unwrap()), expected);
     assert!(given(&h)[0].words.is_empty());
@@ -683,10 +683,8 @@ fn an_output_is_written_once_off_the_ui_thread() {
 
 #[test]
 fn outputs_go_where_they_are_told() {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("outputs");
-    let _ = fs::remove_dir_all(&dir);
+    let dir = mr_testing::Scratch::new("outputs");
     let (ppm, words) = (dir.join("image.ppm"), dir.join("hits"));
-    fs::create_dir_all(&dir).unwrap();
     let mut e = editor(&with_hits());
     settled(&mut e, SIZE);
     assert!(says(&lines(&e, "image"), "to view") && says(&lines(&e, "hits"), "to view"));
@@ -747,9 +745,7 @@ fn outputs_go_where_they_are_told() {
 /// its file stays. The last taken out, it goes nowhere.
 #[test]
 fn an_output_goes_to_several_places() {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("several-places");
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = mr_testing::Scratch::new("several-places");
     let (ppm, words) = (dir.join("image.ppm"), dir.join("image words"));
     let mut e = editor(&structure("spine"));
     settled(&mut e, SIZE);
@@ -1114,9 +1110,8 @@ fn what_stands_around_a_program_is_undone_among_the_edits_of_its_source() {
     let (prim, _, hits, _) = spine_ids();
     let to = structure("plain").edges.iter().find(|x| x.from.to_string() == hits).unwrap().to.to_string();
     let mut e = shipped_by("spine", IN_PROCESS);
-    e.programs = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("undone-around");
-    let _ = fs::remove_dir_all(&e.programs);
-    fs::create_dir_all(&e.programs).unwrap();
+    let programs = mr_testing::Scratch::new("undone-around");
+    e.programs = programs.to_path_buf();
     let first = settled(&mut e, SIZE);
     let state = |e: &Editor| (open(e).doc.text(), open(e).doc.around().clone(), open(e).doc.graph().clone());
     let mut states = vec![state(&e)];

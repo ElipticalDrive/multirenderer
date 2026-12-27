@@ -7,6 +7,7 @@
 //! a run started again continues. Records, findings and distributions here are made in the test's
 //! own directory, never the repository's. The technique is a planted one
 //! ([`mr_parts::planted::changing`]): no part of the library changes what is fuzzed here, or its cost.
+use mr_testing::Scratch;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -28,11 +29,8 @@ fn wrong() -> u32 {
 }
 
 /// A fresh directory of the test's own.
-fn dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("mr-fuzz-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
-    d
+fn dir(name: &str) -> Scratch {
+    Scratch::new(&format!("fuzz-{name}"))
 }
 
 /// The record of `name`'s scores at the fixed seeds, through its text form.
@@ -292,8 +290,7 @@ fn the_record_round_trips_and_counts_a_seed_once() {
     assert!(fed.text().contains("\nc vs r (x; case k m (left free), h)\n\tout\tequal\t4\n"), "{}", fed.text());
     assert_eq!(Distributions::parse(&fed.text()).unwrap(), fed);
     // A file per component; written only for the components asked.
-    let dir = std::env::temp_dir().join(format!("mr-fuzz-scores-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = Scratch::new("fuzz-scores").file("scores");
     let mut both = record.clone();
     both.keys.extend(fed.keys.clone());
     both.save(&dir, None).unwrap();

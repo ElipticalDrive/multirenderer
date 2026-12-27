@@ -2,7 +2,8 @@
 //! rule (its picture is given no score), stands for a structure of its own, and is in the index
 //! as it stands; a set is listed from its index and its sources alone, nothing built, one the
 //! index is not of said so; and a graph opened is a copy, its file never written.
-use std::{fs, path::{Path, PathBuf}, sync::OnceLock};
+use mr_testing::Scratch;
+use std::{fs, path::Path, sync::OnceLock};
 
 use mr_core::{BuiltStructure, structure::NodeSpec};
 use mr_editor::{
@@ -57,18 +58,17 @@ fn no_two_graphs_nor_a_shipped_program_stand_for_one_structure() {
 }
 
 /// A directory of graphs of the test's own, empty.
-fn made(name: &str) -> Set {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("graphs-{name}"));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    Set { dir }
+fn made(name: &str) -> (Scratch, Set) {
+    let dir = Scratch::new(&format!("graphs-{name}"));
+    let set = Set { dir: dir.to_path_buf() };
+    (dir, set)
 }
 
 /// What the index says is what it was made from, read back, though the source could not be built;
 /// a source changed since, or not in the index, says so.
 #[test]
 fn a_graph_is_read_from_its_index_and_leading_comment_nothing_built() {
-    let set = made("read");
+    let (_dir, set) = made("read");
     let library = Described::new(&mr_parts::library());
     let shipped = mr_testing::shipped();
     let (_, graph) = shipped.iter().max_by_key(|(_, g)| g.nodes.len()).unwrap();
@@ -89,7 +89,7 @@ fn a_graph_is_read_from_its_index_and_leading_comment_nothing_built() {
 /// A graph that does not build is named by its file and line, beside one that does.
 #[test]
 fn a_graph_that_does_not_build_is_named_by_its_file() {
-    let set = made("broken");
+    let (_dir, set) = made("broken");
     fs::write(set.dir.join("good.rs"), mr_parts::programs()[0].text).unwrap();
     assert_eq!(set.structures().unwrap()[0].1, mr_parts::programs()[0].built().unwrap());
     fs::write(set.dir.join("bad.rs"), "pub struct Renderer;\nfn wrong() -> u32 { \"text\" }\n").unwrap();
@@ -145,9 +145,8 @@ fn a_graph_named_at_the_start_is_a_copy_and_no_save_writes_a_graph() {
     let (name, (id, knob, value)) = built().iter().find_map(of).expect("a graph with a knob");
     let path = Path::new("../../graphs").join(format!("{name}.rs"));
     let before = fs::read(&path).unwrap();
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("graphs-kept");
-    let _ = fs::remove_dir_all(&dir);
-    let mut app = App::kept(&[path.display().to_string()], None, dir, Launch::TestThread);
+    let dir = Scratch::new("graphs-kept").file("config");
+    let mut app = App::kept(&[path.display().to_string()], None, dir.to_path_buf(), Launch::TestThread);
     let e = &mut app.editor;
     assert!(e.settle().is_empty());
     assert_eq!(e.shown().unwrap().doc.path, None);
@@ -163,7 +162,7 @@ fn a_graph_named_at_the_start_is_a_copy_and_no_save_writes_a_graph() {
     assert!(e.settle().iter().any(|r| r.contains("a copy never writes it")));
     assert_eq!((fs::read(&path).unwrap(), fs::read(&another).unwrap()), (before.clone(), kept));
 
-    let set = made("elsewhere");
+    let (_dir, set) = made("elsewhere");
     let other = set.dir.join("one.rs");
     fs::write(&other, &before).unwrap();
     assert_eq!(Document::unbuilt(&other).unwrap().path, Some(other.clone()));

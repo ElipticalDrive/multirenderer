@@ -1626,10 +1626,7 @@ fn listening(mut child: Child) -> FarSide {
 }
 
 fn key(text: &str) -> Key {
-    // A file of its own per call: tests running at once each write, read and remove theirs.
-    static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let path = env::temp_dir().join(format!("mr-far-key-{}-{call}-{text}", std::process::id()));
+    let path = mr_testing::Scratch::new("far-key").file(text);
     std::fs::write(&path, format!("{text}\n")).unwrap();
     let key = Key::from_file(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
@@ -3110,12 +3107,9 @@ fn a_far_side_built_from_source_states_its_own_component_s_code_and_its_features
         assert!(refused.contains(&format!("machine `{machine}`")) && refused.contains(said), "{refused}");
     }
     // There, a changed copy of the source: its own component runs other code.
-    let changed = Path::new(env!("CARGO_TARGET_TMPDIR")).join("far-hosted").join("far_own.rs");
-    std::fs::create_dir_all(changed.parent().unwrap()).unwrap();
+    let changed = mr_testing::Scratch::new("far-hosted").file("far_own.rs");
     let text = std::fs::read_to_string(far_source()).unwrap().replace("eye: [1.0, 2.0, 3.0]", "eye: [1.0, 2.0, 3.5]");
-    if std::fs::read_to_string(&changed).ok().as_deref() != Some(text.as_str()) {
-        std::fs::write(&changed, &text).unwrap();
-    }
+    std::fs::write(&changed, &text).unwrap();
     let side = start_hosted(&changed, "k");
     far::reach(machine, side.1, key("k"));
     let refused = compile(&hosted_here()).err().expect("a far side of a changed source is refused");

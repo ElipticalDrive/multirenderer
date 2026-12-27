@@ -68,7 +68,7 @@ fn the_counts_of_eight_shares_are_summed_by_check_py() {
     let (a, b) = ("values_made: technique stating a case scored on made values", "values_made: case met by values sampled as usual");
     // Two more counts check.py has no list of, reported by every share as one.
     let rest = "every_technique: knob modes tried\t1\na_planted_bug: techniques checked with a bug planted\t1\n";
-    let dir = std::env::temp_dir().join(format!("shares-counts-{}", std::process::id()));
+    let dir = mr_seeded::Scratch::new("shares-counts");
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/check.py");
     let run = |dir: &std::path::Path| {
         let o = std::process::Command::new("python3").args([script, "counts"]).arg(dir).output().unwrap();
@@ -123,5 +123,4 @@ fn the_counts_of_eight_shares_are_summed_by_check_py() {
     assert!(!ok && out.contains(&format!("share 2/8: reported no count '{b}'")), "{out}");
     let (ok, out) = run(&dir.join("nothing"));
     assert!(!ok && out.contains("no counts"), "{out}");
-    std::fs::remove_dir_all(&dir).unwrap();
 }

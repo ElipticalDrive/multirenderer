@@ -604,10 +604,9 @@ fn a_value_is_taken_out_of_the_view_into_a_pane_of_its_own() {
 /// there, the other panes as they were.
 #[test]
 fn a_value_taken_out_is_where_it_was_after_a_restart() {
-    let dir = std::env::temp_dir().join(format!("mr-editor-taken-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    let dir = mr_testing::Scratch::new("editor-taken").file("config");
     let ctx = egui::Context::default();
-    let mut app = App::kept(&[common::source("plain")], None, dir.clone(), Launch::TestThread);
+    let mut app = App::kept(&[common::source("plain")], None, dir.to_path_buf(), Launch::TestThread);
     for l in ["pause", &observing(), "view-pane hits left", "tab keys left 0", "collapse left on", "view-pane image window"] {
         app.editor.push(Command::parse(l).unwrap());
     }
@@ -621,7 +620,7 @@ fn a_value_taken_out_is_where_it_was_after_a_restart() {
     app.logic(&ctx);
     assert!(app.editor.leave);
     drop(app);
-    let mut app = App::kept(&[], None, dir.clone(), Launch::TestThread);
+    let mut app = App::kept(&[], None, dir.to_path_buf(), Launch::TestThread);
     app.logic(&ctx);
     assert_eq!((places(&app), app.editor.docks.text()), (was, text));
     assert!(app.editor.docks.visible(Pane::TEXT));

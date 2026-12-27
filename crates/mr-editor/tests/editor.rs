@@ -4,6 +4,7 @@
 //! reasons land, knobs typed beside a node's line; programs built from nothing by the menus'
 //! commands, pickers, components changed, copying;
 //! panes moved, by commands and by the pointer; what is kept, drafts, the table of keys.
+use mr_testing::Scratch;
 use mr_testing::{unfed, edge_between, structure, rays, shown};
 use std::{
     collections::BTreeMap,
@@ -1455,10 +1456,8 @@ fn every_pane_goes_everywhere_and_is_in_one_place() {
 }
 
 /// A configuration directory of a test's own.
-fn config(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("mr-editor-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    dir
+fn config(name: &str) -> Scratch {
+    Scratch::new(&format!("editor-{name}")).file("config")
 }
 
 /// `app` killed: never told to leave. Its drafts' lock is free once the descriptor is closed,
@@ -1489,7 +1488,7 @@ fn what_is_kept_survives_and_what_does_not_read_is_ignored() {
     let ctx = egui::Context::default();
     let dir = config("kept");
     let spine = "spine".to_string();
-    let mut app = App::kept(std::slice::from_ref(&spine), None, dir.clone(), Launch::TestThread);
+    let mut app = App::kept(std::slice::from_ref(&spine), None, dir.to_path_buf(), Launch::TestThread);
     run(&mut app, &ctx, &["scale 1.5", "text-scale 1.2", "dock view centre", "dock keys window", "dock-size left 0.4", "collapse left on"]);
     run(&mut app, &ctx, &["cap 60", "want 30", "speed 7", "fly 1 2 3 0.5 0.1"]);
     app.editor.push(Command::Open { path: "reference".to_string(), beside: false });
@@ -1499,7 +1498,7 @@ fn what_is_kept_survives_and_what_does_not_read_is_ignored() {
     app.logic(&ctx);
     assert!(app.editor.leave);
     drop(app);
-    let back = |paths: &[String]| App::kept(paths, None, dir.clone(), Launch::TestThread);
+    let back = |paths: &[String]| App::kept(paths, None, dir.to_path_buf(), Launch::TestThread);
     let mut app = back(&[]);
     app.logic(&ctx);
     let e = &app.editor;
@@ -1562,7 +1561,7 @@ fn what_is_kept_survives_and_what_does_not_read_is_ignored() {
 fn leaving_waits_for_nothing_only_read() {
     let ctx = egui::Context::default();
     let dir = config("leaving");
-    let mut app = App::kept(&[], None, dir.clone(), Launch::TestThread);
+    let mut app = App::kept(&[], None, dir.to_path_buf(), Launch::TestThread);
     app.logic(&ctx);
     let (end, ends) = std::sync::mpsc::channel::<()>();
     let ended = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -1609,7 +1608,7 @@ fn drafts_are_offered_after_an_improper_end_alone() {
     fs::write(&file, common::keyed(common::program_text("plain").into())).unwrap();
     let was = fs::read_to_string(&file).unwrap();
     let start = |paths: &[String]| {
-        let mut app = App::kept(paths, None, dir.clone(), Launch::TestThread);
+        let mut app = App::kept(paths, None, dir.to_path_buf(), Launch::TestThread);
         app.logic(&ctx);
         app
     };
@@ -2124,11 +2123,11 @@ fn a_rust_program_opens_as_the_structure_it_builds() {
 fn a_shipped_renderer_opened_is_kept_as_a_copy() {
     let ctx = egui::Context::default();
     let dir = config("shipped-kept");
-    let mut app = App::kept(&["spine".into(), "faces".into()], None, dir.clone(), Launch::TestThread);
+    let mut app = App::kept(&["spine".into(), "faces".into()], None, dir.to_path_buf(), Launch::TestThread);
     run(&mut app, &ctx, &["select spine (copy)"]);
     assert_eq!(app.editor.shown().unwrap().doc.graph(), &mr_testing::unasked("spine"));
     killed(app, &dir);
-    let mut app = App::kept(&[], None, dir.clone(), Launch::TestThread);
+    let mut app = App::kept(&[], None, dir.to_path_buf(), Launch::TestThread);
     run(&mut app, &ctx, &[]);
     let found: Vec<_> = app.editor.graphs.iter().map(|o| (o.doc.from.clone(), o.doc.path.clone(), o.doc.graph().clone())).collect();
     assert_eq!(found, [(Some("spine".into()), None, mr_testing::unasked("spine")), (Some("faces".into()), None, mr_testing::unasked("faces"))]);
@@ -2322,13 +2321,28 @@ fn a_second_run_of_a_test_leaves_the_pipes_of_the_first_alone() {
     assert_eq!(reader.join().unwrap().unwrap(), HELD);
 }
 
+/// A reader is given the text once, however long it takes to come to the end: here longer than
+/// any pause the pipe's writer could make.
+#[cfg(unix)]
+#[test]
+fn a_slow_reader_of_a_served_pipe_reads_the_text_once() {
+    let held = Pipe::new("slow");
+    held.serve(HELD);
+    let mut reader = fs::File::open(held.path()).unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    let mut read = String::new();
+    std::io::Read::read_to_string(&mut reader, &mut read).unwrap();
+    assert_eq!(read, HELD);
+}
+
 /// An end of a pipe whose other never comes stands no longer than the pipe allows, and the test
 /// is told what it waited for: one who reads what nobody writes, who writes what nobody reads,
 /// and the test that never comes with its own end.
 #[cfg(unix)]
 #[test]
 fn an_end_of_a_pipe_left_alone_fails_its_test_by_what_it_waited_for() {
-    let short = |name: &str| Pipe::watched(Pipe::made(own_dir().join(name)), Duration::from_millis(500));
+    let dir = own_dir();
+    let short = |name: &str| Pipe::watched(Pipe::made(dir.join(name)), Duration::from_millis(500));
     let said = |what: Box<dyn FnOnce() + '_>| *std::panic::catch_unwind(std::panic::AssertUnwindSafe(what)).unwrap_err().downcast::<String>().unwrap();
     let unwritten = short("unwritten");
     let why = said(Box::new(|| _ = unwritten.read()));
@@ -2380,7 +2394,7 @@ fn a_program_is_read_off_the_ui_thread_and_what_follows_waits_for_it() {
 #[cfg(unix)]
 #[test]
 fn a_save_writes_the_program_as_asked_off_the_ui_thread_and_an_edit_meanwhile_stays_unsaved() {
-    let file = own_dir().join("saved.rs");
+    let file = own_dir().file("saved.rs");
     let mut e = Editor::launched(Launch::TestThread);
     e.push(Command::parse(&format!("new {}", file.display())).unwrap());
     assert!(e.settle().is_empty());
@@ -2470,7 +2484,7 @@ fn the_chooser_lists_its_files_at_once_and_what_each_says_as_it_is_read() {
 fn what_is_kept_is_written_off_the_ui_thread_and_whole_before_the_end() {
     let ctx = egui::Context::default();
     let dir = config("kept-held");
-    let mut app = App::kept(&[], None, dir.clone(), Launch::TestThread);
+    let mut app = App::kept(&[], None, dir.to_path_buf(), Launch::TestThread);
     fs::create_dir_all(&dir).unwrap();
     // A file is written whole or not at all: beside it first, then put in its place.
     let (beside, scales) = (dir.join("scales.new"), dir.join("scales"));
@@ -2502,7 +2516,7 @@ fn what_is_kept_is_written_off_the_ui_thread_and_whole_before_the_end() {
     // One that cannot be written is refused once it failed (the pipe put in place is taken
     // out first: the next editor reads what is kept).
     fs::remove_file(&scales).unwrap();
-    let mut app = App::kept(&[], None, dir.clone(), Launch::TestThread);
+    let mut app = App::kept(&[], None, dir.to_path_buf(), Launch::TestThread);
     fs::create_dir_all(dir.join("docks.new")).unwrap();
     app.editor.push(Command::parse("dock keys window").unwrap());
     app.logic(&ctx);
@@ -2667,9 +2681,7 @@ fn hovering_a_program_shows_a_card_of_its_description_and_facts() {
 
 #[test]
 fn the_open_picker_keeps_what_it_read_and_reads_again_only_a_changed_file() {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("picker-kept");
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new("picker-kept");
     let spine = mr_editor::doc::NEW;
     let (kept, changed) = (dir.join("kept.rs"), dir.join("changed.rs"));
     fs::write(&kept, spine).unwrap();
@@ -3006,9 +3018,7 @@ fn the_inputs_pane_lists_the_inputs_and_sets_a_field_as_the_inspector_does() {
 /// script says it; what is not read goes last either way (an entry of no fact).
 #[test]
 fn the_open_pickers_list_is_ordered_by_name_change_or_nodes_up_or_down() {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("picker-sorted");
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new("picker-sorted");
     // Three files of different sizes, named against their order of change and of size.
     let mut by_nodes: Vec<(usize, String)> = shipped().iter().filter_map(|p| Some((Document::open(p).ok()?.graph().nodes.len(), common::program_text(p.to_str()?).to_string()))).collect();
     by_nodes.sort();

@@ -20,6 +20,7 @@ use std::{
 };
 
 use crate::naming;
+use mr_testing::Scratch;
 use naming::{PARTS, SKIP, code_of, files, parts, root, said, types, violations, violations_typed};
 
 /// Files of a copy by their path, each with the file it copies.
@@ -62,8 +63,9 @@ fn unwanted(dir: &Path, files: &Files, dirs: &BTreeSet<PathBuf>) {
 /// its last run and nothing else (copied anew, every crate of the workspace and the vendored
 /// crate it patches were built again on each run, 60 s of CPU); a file in neither is
 /// removed.
-pub(crate) fn tree_copy(what: &str) -> PathBuf {
-    let dir = root().join("target/binding").join(what);
+pub(crate) fn tree_copy(what: &str) -> Scratch {
+    let held = Scratch::kept(&format!("tree-{what}"));
+    let dir = held.to_path_buf();
     let (mut files, mut dirs) = (BTreeMap::new(), BTreeSet::new());
     wanted(&root(), &dir, true, &mut files, &mut dirs);
     let fixtures = root().join(PARTS).join("tests/fixtures");
@@ -80,7 +82,7 @@ pub(crate) fn tree_copy(what: &str) -> PathBuf {
             fs::copy(from, to).unwrap();
         }
     }
-    dir
+    held
 }
 
 #[test]
@@ -108,9 +110,7 @@ fn marked_in(dir: &Path) -> Vec<String> {
 fn no_copied_part_is_left_to_be_rewritten() {
     let left = marked_in(&root());
     assert!(left.is_empty(), "{}", left.join("\n"));
-    let planted = root().join("target/binding/marked");
-    let _ = fs::remove_dir_all(&planted);
-    fs::create_dir_all(&planted).unwrap();
+    let planted = Scratch::new("binding-marked");
     fs::write(planted.join("planted.rs"), format!("{TO_REWRITE}x) code: rewrite\nfn x() {{}}\n")).unwrap();
     assert_eq!(marked_in(&planted).len(), 1);
 }
@@ -163,8 +163,7 @@ fn naming_a_part_outside_it_is_caught() {
 /// a tree of one node type and two components naming it, one of its type, one not.
 #[test]
 fn a_node_type_is_named_by_its_components_alone() {
-    let tree = root().join("target/binding/types");
-    let _ = fs::remove_dir_all(&tree);
+    let tree = Scratch::new("binding-types");
     for (dir, text) in [
         ("nodes/kind_a", "pub fn shared() {}\n"),
         ("nodes/kind_b", "pub fn shared() {}\n"),
@@ -183,8 +182,7 @@ fn a_node_type_is_named_by_its_components_alone() {
 /// and reaches into none by path, as test code does; the same words elsewhere are a violation.
 #[test]
 fn a_program_names_components_only_as_a_structure_file_does() {
-    let tree = root().join("target/binding/programs");
-    let _ = fs::remove_dir_all(&tree);
+    let tree = Scratch::new("binding-programs");
     for (file, text) in [
         ("components/some_part/mod.rs", "pub fn shared() {}\n"),
         ("programs/says.rs", "fn program(s: &Structure) { s.node(\"some_part\"); }\n"),
@@ -234,9 +232,7 @@ fn the_core_names_no_image_colour_screen_or_pixel() {
     let said = said_in(&core);
     assert!(said.is_empty(), "the core says:\n{}", said.join("\n"));
     // Caught when said.
-    let planted = root().join("target/binding/core");
-    let _ = fs::remove_dir_all(&planted);
-    fs::create_dir_all(&planted).unwrap();
+    let planted = Scratch::new("binding-core");
     fs::write(planted.join("planted.rs"), "// the Screen of a frame\n").unwrap();
     assert_eq!(said_in(&planted).len(), 1);
 }
@@ -274,9 +270,7 @@ fn the_core_names_no_device() {
     let named = devices_named_in(&root().join("crates/mr-core/src"));
     assert!(named.is_empty(), "the core names a device:\n{}", named.join("\n"));
     // Caught when named, with a number too; not in a comment, a sentence or a test.
-    let planted = root().join("target/binding/core-device");
-    let _ = fs::remove_dir_all(&planted);
-    fs::create_dir_all(&planted).unwrap();
+    let planted = Scratch::new("binding-core-device");
     let code = "fn f(d: &str) -> bool { d == \"gpu\" || d == \"cpu1\" } // \"gpu\"\n\
                 const S: &str = \"on the gpu\";\n#[cfg(test)]\nmod t { const D: &str = \"gpu\"; }\n";
     fs::write(planted.join("planted.rs"), code).unwrap();
@@ -321,9 +315,7 @@ fn no_number_names_an_input_or_an_output() {
     let numbered = ["components", "nodes", "edges", "worlds", "src"].map(of).concat();
     assert!(numbered.is_empty(), "an input or an output named by a number, not by its role:\n{}", numbered.join("\n"));
     // Caught when named so, in each fact and each call; not in a comment, nor where a role names it.
-    let planted = root().join("target/binding/numbered");
-    let _ = fs::remove_dir_all(&planted);
-    fs::create_dir_all(&planted).unwrap();
+    let planted = Scratch::new("binding-numbered");
     let code = "// io.read(0), input: 0\nfn f(io: &mut Io) {\n    let r = Read::Input { input: 1, how };\n    let w = Write::Output { port:\n 0, how };\n    \
                 io.write::<Vec<u32>>(0, vec![]);\n    io.read(In::x);\n    let (input, port) = (io.read(2), In::x.read(how));\n}\n";
     fs::write(planted.join("planted.rs"), code).unwrap();
@@ -462,8 +454,7 @@ fn no_part_reaches_for_files_the_environment_the_clock_or_the_network() {
         assert!(said.is_empty(), "{kind} reach past the boundary:\n{}", said.join("\n"));
     }
     // Caught when reached: a component reading the clock.
-    let planted = root().join("target/binding/clock");
-    let _ = fs::remove_dir_all(&planted);
+    let planted = Scratch::new("binding-clock");
     fs::create_dir_all(planted.join("grain")).unwrap();
     fs::write(
         planted.join("grain/mod.rs"),
@@ -477,8 +468,7 @@ fn no_part_reaches_for_files_the_environment_the_clock_or_the_network() {
     assert!(named.iter().any(|m| m.contains("std::time")) && named.iter().any(|m| m.contains("Instant")));
     // Caught when imported in a group, nested or over lines; an item under cfg(test) is skipped
     // and the code after it is not; the graphics API is not a part's either.
-    let planted = root().join("target/binding/grouped");
-    let _ = fs::remove_dir_all(&planted);
+    let planted = Scratch::new("binding-grouped");
     fs::create_dir_all(planted.join("grain")).unwrap();
     fs::write(
         planted.join("grain/mod.rs"),
@@ -509,4 +499,53 @@ fn the_new_part_script_knows_every_kind_of_part() {
     said.sort();
     kinds.sort();
     assert_eq!(said, kinds, "scripts/new_component.py: {line}");
+}
+
+/// What a test names a scratch file's place by past [`mr_testing::Scratch`]: a directory every
+/// run of a tree, or of the machine, shares. Split, so this file does not say them.
+const SHARED_PLACES: &[&str] = &[concat!("CARGO_TARGET_", "TMPDIR"), concat!("temp_", "dir"), concat!("\"target", "/"), concat!("/target", "/"), concat!("\"target", "\")")];
+
+/// The lines of the source files under `dir` naming one of [`SHARED_PLACES`] or the directory
+/// every run shares ([`mr_testing::shared_dir`]), file and line, the exempt left out: what
+/// is shared on purpose and a build's cache, each by its file and what its line says.
+fn shared_places_in(dir: &Path) -> Vec<String> {
+    let exempt: [(&str, &str); 4] = [
+        // Files named by what they hold, written beside and moved into place.
+        ("crates/mr-editor/tests/common/mod.rs", concat!("shared_", "dir(\"sources\")")),
+        // The cache of the builds of the tree's copies.
+        ("crates/mr-parts/tests/added_parts.rs", concat!("\"target", "/binding/build\"")),
+        // No test: the check of a build, in a directory of its process and call.
+        ("crates/mr-parts/apis/scalar/mod.rs", concat!("temp_", "dir")),
+        // No test: where the machine's processes share their tokens, on purpose.
+        ("crates/mr-core/src/cores.rs", concat!("temp_", "dir")),
+    ];
+    let shared = concat!("shared_", "dir(");
+    let mut all = vec![];
+    files(dir, false, &mut all);
+    let mut out = vec![];
+    for file in all.iter().filter(|f| f.extension().is_some_and(|e| e == "rs")) {
+        let name = file.strip_prefix(root()).unwrap_or(file).display().to_string();
+        // The helper itself, and where it is handed on.
+        if name.starts_with("crates/mr-seeded/") {
+            continue;
+        }
+        for (n, line) in fs::read_to_string(file).unwrap_or_default().lines().enumerate() {
+            let names = SHARED_PLACES.iter().any(|p| line.contains(p)) || line.contains(shared);
+            if names && !exempt.iter().any(|(f, what)| name == *f && line.contains(what)) {
+                out.push(format!("{name}:{}", n + 1));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn no_test_writes_its_scratch_files_where_another_run_does() {
+    let named: Vec<String> = ["crates", "src", "tests"].iter().flat_map(|d| shared_places_in(&root().join(d))).collect();
+    assert!(named.is_empty(), "a scratch file's place is `mr_testing::Scratch`:\n{}", named.join("\n"));
+    // Caught when named.
+    let planted = Scratch::new("binding-shared-places");
+    let code: String = SHARED_PLACES.iter().map(|p| format!("let dir = {p}x;\n")).collect();
+    fs::write(planted.join("planted.rs"), code + "let dir = Scratch::new(\"own\");\n").unwrap();
+    assert_eq!(shared_places_in(&planted).len(), SHARED_PLACES.len());
 }

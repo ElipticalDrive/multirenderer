@@ -12,6 +12,8 @@ workspace = true
 [dependencies]
 mr-core.workspace = true
 mr-parts.workspace = true
+# The programs directory of a test's editors.
+mr-seeded.workspace = true
 eframe.workspace = true
 egui.workspace = true
 egui_plot.workspace = true

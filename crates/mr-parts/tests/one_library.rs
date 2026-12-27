@@ -44,9 +44,7 @@ fn no_unit_test_reaches_mr_testing() {
     let said = found.join("\n");
     assert!(found.is_empty(), "the library's code names {TESTING} (move the test to the part's linked.rs):\n{said}");
     // Caught when named.
-    let planted = root().join("target/one_library");
-    let _ = fs::remove_dir_all(&planted);
-    fs::create_dir_all(&planted).unwrap();
+    let planted = mr_testing::Scratch::new("one-library");
     fs::write(planted.join("planted.rs"), format!("use {TESTING}::structure;\n")).unwrap();
     fs::write(planted.join("linked.rs"), format!("use {TESTING}::structure;\n")).unwrap();
     assert_eq!(naming_testing(&planted).len(), 1);

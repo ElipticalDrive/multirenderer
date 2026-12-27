@@ -1,6 +1,11 @@
-//! The seeded sequence the tests of every crate draw their made inputs from: one linear
-//! congruential step, the same numbers per seed on every machine. A crate of its own depending on
-//! nothing, so the unit tests of the library take it without linking a second copy of the library.
+//! What the tests of every crate share that takes nothing else: the seeded sequence they draw
+//! their made inputs from (one linear congruential step, the same numbers per seed on every
+//! machine) and where they write their scratch files ([`Scratch`]). A crate of its own depending
+//! on nothing, so the unit tests of the library take it without linking a second copy of the
+//! library.
+
+mod scratch;
+pub use scratch::{Scratch, shared_dir};
 
 /// The next number of the sequence `s` holds (its high bits), `s` stepped on.
 pub fn next(s: &mut u64) -> u32 {

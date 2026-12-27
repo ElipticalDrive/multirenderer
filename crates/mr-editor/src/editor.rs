@@ -321,21 +321,17 @@ pub struct Editor {
     outlived: bool,
 }
 
-/// Where a test harness's own programs are written: a directory of the test's own (named by its
-/// thread) beside the test binary, as checkouts test at once, emptied the first time this process
-/// uses it, never in the crate.
+/// The programs directory of a test's editors (`Launch::TestThread`): the test's own, by its
+/// thread's name, in this process, the same for every editor the thread makes, as a restarted
+/// editor's is, and taken away as the thread ends.
 fn test_programs() -> PathBuf {
-    static USED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(vec![]);
-    let name: String = std::thread::current().name().unwrap_or("test").chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
-    let beside = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.to_path_buf()));
-    let dir = beside.unwrap_or_else(std::env::temp_dir).join("mr-editor-programs").join(name);
-    let mut used = USED.lock().unwrap_or_else(|e| e.into_inner());
-    if !used.contains(&dir) {
-        let _ = std::fs::remove_dir_all(&dir);
-        used.push(dir.clone());
+    thread_local! {
+        static OWN: mr_seeded::Scratch = {
+            let name = std::thread::current().name().unwrap_or("test").chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect::<String>();
+            mr_seeded::Scratch::new(&format!("programs-{name}"))
+        };
     }
-    let _ = std::fs::create_dir_all(&dir);
-    dir
+    OWN.with(|dir| dir.to_path_buf())
 }
 
 impl Default for Editor {

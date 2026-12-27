@@ -316,8 +316,7 @@ fn a_record_is_a_file_per_component() {
     assert!(unsaid.is_empty(), "{}", unsaid.join("\n"));
     let text = "a vs b (x)\thits\t3/4\na vs c (x)\thits\t4/4\nb vs c (y)\thits\t1/4\n";
     let r = Records::parse(text).unwrap();
-    let out = std::env::temp_dir().join(format!("mr-records-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&out);
+    let out = mr_testing::Scratch::new("records").file("records");
     r.write(&out, None).unwrap();
     let names = |d: &std::path::Path| {
         let mut n: Vec<String> = std::fs::read_dir(d).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
@@ -408,7 +407,7 @@ fn nothing_is_recorded_while_a_score_failed() {
     assert!(refused.len() == 1 && refused[0].starts_with(&key(&failed[0])) && refused[0].contains("planted: a refusal"), "{refused:?}");
     // Asked to record it, the one way there is writes nothing and keeps the record; the good
     // scores it writes.
-    let dir = std::env::temp_dir().join(format!("mr-guard-refused-{}", std::process::id()));
+    let dir = mr_testing::Scratch::new("guard-refused").file("records");
     let kept = records.scores.clone();
     let said = records.record(&records.judge(&lib, &failed), &dir, Some(&[name])).expect_err("a failed score recorded");
     assert!(said.contains(&refused[0]) && records.scores == kept && !dir.exists(), "{said}");

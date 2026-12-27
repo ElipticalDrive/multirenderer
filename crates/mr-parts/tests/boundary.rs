@@ -467,8 +467,7 @@ fn a_structure_without_the_look_cannot_shade() {
 /// and an image file. Nowhere beside another sink is refused, naming the output.
 #[test]
 fn an_output_goes_to_every_sink_named() {
-    let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/boundary-several"));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = mr_testing::Scratch::new("boundary-several");
     let bin = mr_testing::binary().expect("the binary multirenderer beside the test");
     let run = |to: &[String]| {
         let mut c = Command::new(&bin);
@@ -548,8 +547,7 @@ fn the_same_structure_runs_headless_to_a_file_and_to_a_window() {
         p.frame().unwrap()
     };
     let headless = run().remove(0);
-    let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/boundary-sinks"));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = mr_testing::Scratch::new("boundary-sinks");
     let named = [(headless.name.clone(), headless.ty.clone())];
     let words_file = dir.join("image.words");
     let image_file = dir.join("image.ppm");

@@ -1264,7 +1264,7 @@ mod tests {
         let size = [64, 40];
         let mut program = mr_testing::made(&asked.structure, &library, Options::default()).expect("the CPU alone");
         let outputs = mr_testing::outputs_at(&mut program, size).unwrap();
-        let dir = std::env::temp_dir().join(format!("mr-half-{}", std::process::id()));
+        let dir = mr_testing::Scratch::new("half").file("out");
         let named: Vec<(String, String)> = outputs.iter().map(|o| (o.name.clone(), o.ty.clone())).collect();
         let written = |given: &[(String, Sink)]| -> Vec<Vec<u8>> {
             let to = sink::connect(&named, given, false, &dir, false).unwrap();

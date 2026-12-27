@@ -215,14 +215,11 @@ fn given_each(component: &'static str, changes: &[&[u32]]) -> Vec<[u32; 2]> {
 const CHILD: &str = "MR_KEPT_CHILD";
 
 /// A directory of the scene's own, removed as it ends.
-struct Dir(PathBuf);
+struct Dir(mr_seeded::Scratch);
 
 impl Dir {
     fn new(name: &str) -> Dir {
-        let dir = std::env::temp_dir().join(format!("mr-kept-test-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        Dir(dir)
+        Dir(mr_seeded::Scratch::new(&format!("kept-{name}")))
     }
     fn files(&self) -> Vec<PathBuf> {
         files(&self.0)

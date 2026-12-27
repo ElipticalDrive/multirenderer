@@ -23,7 +23,7 @@ fn help_prints_the_usage() {
 /// unconnected with a display, an image goes to a window that stays until closed.)
 #[test]
 fn run_to_a_file_ends() {
-    let out = std::env::temp_dir().join(format!("mr-cli-run-{}.ppm", std::process::id()));
+    let out = mr_testing::Scratch::new("cli-run").file("out.ppm");
     let mut child = Command::new(env!("CARGO_BIN_EXE_multirenderer"))
         .args(["run", "spine", "320x200", "view.media=0"])
         .arg(world())
@@ -195,7 +195,7 @@ fn an_unknown_component_is_named() {
 /// A run of a structure having a feature its view does not request says so.
 #[test]
 fn a_feature_no_view_requests_is_said() {
-    let out = std::env::temp_dir().join(format!("mr-cli-left-{}.ppm", std::process::id()));
+    let out = mr_testing::Scratch::new("cli-left").file("out.ppm");
     let image = format!("image=file:{}", out.display());
     let (ok, _, why) = multirenderer(&["run", "spine", "32x20", &image]);
     let _ = std::fs::remove_file(&out);
@@ -257,8 +257,7 @@ fn parts_names_the_corner_cases_a_component_is_not_tested_at() {
 /// removes the data and no build, `builds clear data/LABEL` one node's alone.
 #[test]
 fn the_data_kept_is_listed_beside_the_builds_and_cleared_alone() {
-    let dir = std::env::temp_dir().join(format!("mr-cli-data-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = mr_testing::Scratch::new("cli-data").file("data");
     let data = mr_core::on_disk::Data::at(&dir, 1 << 20);
     for label in ["a1", "a2", "a3"] {
         data.write(label, "planted_maker", &[1], &[1, 2, 3]).unwrap();

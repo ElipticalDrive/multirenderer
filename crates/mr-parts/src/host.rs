@@ -754,8 +754,7 @@ mod tests {
     /// is removed once it is old, no other file with it.
     #[test]
     fn each_build_of_a_host_runs_from_a_copy_of_its_own() {
-        let dir = std::env::temp_dir().join(format!("host-copies-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = mr_seeded::Scratch::new("host-copies");
         let (built, library) = (dir.join("host-a.exe"), dir.join(format!("parts.{DLL_EXTENSION}")));
         let build = |holds: &str, with: &str| {
             fs::write(&built, holds).unwrap();
@@ -768,7 +767,7 @@ mod tests {
         assert_eq!(first, again);
         assert!(first != second && first.parent() == second.parent());
         let changed = build("two", "changed");
-        assert!(changed.parent() != second.parent() && changed.ancestors().any(|d| d == dir));
+        assert!(changed.parent() != second.parent() && changed.ancestors().any(|d| d == &*dir));
         assert_eq!([&first, &second, &changed].map(runs), [["one", "with"], ["two", "with"], ["two", "changed"]]);
 
         let old = |path: &Path| {

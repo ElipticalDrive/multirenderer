@@ -292,14 +292,12 @@ fn a_knob_changed_before_the_fused_form_runs_builds_again_only_the_code_holding_
 /// another. Cargo's own is every build's in this tree: one beside this test puts other libraries
 /// there, against which nothing built before is found or fits, and every program running from it
 /// adds to its cache of builds and removes from it. Removed with all it holds when dropped.
-struct Place(PathBuf);
+struct Place(mr_testing::Scratch);
 
 impl Place {
     /// The place of this process's test, given the libraries it runs.
     fn new(libraries: [Running; 2]) -> Self {
-        let place = Place(Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("builds-{}", std::process::id())));
-        // One left by a process of this number that was killed.
-        let _ = fs::remove_dir_all(&place.0);
+        let place = Place(mr_testing::Scratch::new("builds"));
         // Laid out as cargo's, which is how a build finds the crates.
         let crates = place.0.join("build").join("all").join("linked").join("out");
         fs::create_dir_all(&crates).unwrap();
@@ -341,7 +339,7 @@ impl Place {
         let mut command = Command::new(self.program());
         if cfg!(not(windows)) {
             let set = std::env::var_os(SEARCHED).unwrap_or_default();
-            let all = std::iter::once(self.0.clone()).chain(std::env::split_paths(&set));
+            let all = std::iter::once(self.0.to_path_buf()).chain(std::env::split_paths(&set));
             command.env(SEARCHED, std::env::join_paths(all).unwrap());
         }
         command

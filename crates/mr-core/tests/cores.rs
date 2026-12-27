@@ -7,15 +7,26 @@
 //! takes its tokens from a directory of its own, so other processes do not disturb it.
 use mr_core::check::each_at_once_in;
 use mr_core::cores::Pool;
+use mr_seeded::Scratch;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 /// A pool of `size` tokens in a new directory of this test's own.
-fn own_pool(name: &str, size: usize) -> Arc<Pool> {
-    let dir = std::env::temp_dir().join(format!("mr-cores-test-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    Arc::new(Pool::at(&dir, size))
+fn own_pool(name: &str, size: usize) -> OwnPool {
+    let dir = Scratch::new(&format!("cores-{name}")).file("pool");
+    OwnPool(Arc::new(Pool::at(&dir, size)), dir)
+}
+
+/// A pool and the directory it lies in, taken away after it.
+struct OwnPool(Arc<Pool>, #[allow(dead_code)] Scratch);
+
+impl std::ops::Deref for OwnPool {
+    type Target = Arc<Pool>;
+
+    fn deref(&self) -> &Arc<Pool> {
+        &self.0
+    }
 }
 
 #[test]
@@ -168,8 +179,7 @@ fn a_chain_of_pieces_waits_a_few_turns_however_many_threads_of_another_pool_wait
     const CROWD: usize = 160;
     const CHAIN: usize = 50;
     const MOST: usize = CROWD / 2 * CHAIN;
-    let dir = std::env::temp_dir().join(format!("mr-cores-test-turns-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = Scratch::new("cores-turns").file("pool");
     let (crowd, chain) = (Arc::new(Pool::at(&dir, TOKENS)), Arc::new(Pool::at(&dir, TOKENS)));
     let piece = || std::thread::sleep(Duration::from_millis(3));
     let ended = AtomicUsize::new(0);

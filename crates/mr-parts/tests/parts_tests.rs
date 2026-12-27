@@ -165,12 +165,9 @@ fn every_test_file_is_a_module() {
         let missing = unlisted(dir, root);
         assert!(missing.is_empty(), "files of {} not listed in {root} as `#[path = \"NAME.rs\"] mod NAME;`: {missing:?}", dir.display());
     }
-    let planted = std::env::temp_dir().join(format!("unlisted-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&planted);
-    fs::create_dir_all(&planted).unwrap();
+    let planted = mr_testing::Scratch::new("unlisted");
     fs::copy(roots[0].0.join(&roots[0].1), planted.join(&roots[0].1)).unwrap();
     fs::write(planted.join("planted_file.rs"), "").unwrap();
     let named = unlisted(&planted, &roots[0].1);
-    fs::remove_dir_all(&planted).unwrap();
     assert_eq!(named, ["planted_file"], "a planted file left unlisted is named");
 }

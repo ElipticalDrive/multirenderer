@@ -1,6 +1,7 @@
 //! Looking inside, without a window: every type and value of the shipped programs shown some way;
 //! a field's colours, legend and categories; the element at a pixel; edges observed by the
 //! view's commands, a tile each, the frames unchanged; looks, maxima and a tile's menu.
+use mr_testing::Scratch;
 use crate::common;
 
 use common::{shipped_lines, until_shown};
@@ -223,16 +224,6 @@ fn make(e: &mut Editor, line: &str) -> Vec<String> {
     e.settle()
 }
 
-/// A directory of this process's own under the tests' scratch directory: test runs side by side
-/// (two `check.py` in one tree) share `CARGO_TARGET_TMPDIR`, and a file of a fixed name there
-/// is removed or written over by the other run between a save and its reading.
-fn scratch() -> std::path::PathBuf {
-    let tmp = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    let dir = tmp.join(format!("inside-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
 fn named<'a>(e: &'a Editor, name: &str) -> Option<&'a Output> {
     e.shown().unwrap().session.outputs().iter().find(|o| o.name == name)
 }
@@ -445,7 +436,7 @@ fn a_tile_is_shown_as_its_menu_says() {
     let texts = at(&mut app, egui::pos2(5.0, 790.0));
     assert!(texts.iter().any(|x| x.0.contains(" elements, ")) && texts.iter().any(|x| x.0 == "1,0"), "{texts:?}");
     // Saved: its words at once, as a words file has them (a window's picture never comes here).
-    let file = scratch().join("tile.png");
+    let file = Scratch::new("tile").file("tile.png");
     let words = file.with_extension("words");
     let _ = fs::remove_file(&words);
     app.editor.push(Command::parse(&format!("save-picture prim_hits_shade {}", file.display())).unwrap());
@@ -466,7 +457,8 @@ fn the_file_picker_is_as_wide_as_its_paths_and_cuts_their_beginnings() {
     let ctx = egui::Context::default();
     let mut app = App::new(&[], None, Launch::TestThread);
     // One path wider than the least width, one wider than the window, both programs.
-    let tmp = scratch().display().to_string();
+    let scratch = Scratch::new("wide-paths");
+    let tmp = scratch.display().to_string();
     let wide = format!("{tmp}/{}useful-end.rs", "a-start/".repeat(3));
     let wider = format!("{tmp}/{}far-end.rs", "a-very-long-common-start/".repeat(40));
     for p in [&wide, &wider] {
@@ -731,7 +723,7 @@ fn a_paused_or_failed_run_is_marked_on_its_pictures() {
         let paused = mark(&state(&app), true).unwrap();
         assert!(!seen(&drawn, &paused), "{place}");
         let output = app.editor.shown().unwrap().session.outputs()[0].name.clone();
-        let file = scratch().join(format!("marked-{place}.png"));
+        let file = Scratch::new("marked").file(&format!("marked-{place}.png"));
         let words = file.with_extension("words");
         let saved = |app: &mut App, frame: &mut dyn FnMut(&mut App) -> Vec<egui::Shape>| {
             let _ = fs::remove_file(&words);

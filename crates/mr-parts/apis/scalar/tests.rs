@@ -82,8 +82,7 @@ fn stand_in(script: &std::path::Path, text: &str) -> &'static std::path::Path {
 #[test]
 fn a_library_replaced_while_the_compiler_runs_is_told() {
     use super::{Running, Toolchain, compile};
-    let dir = std::env::temp_dir().join(format!("mr_replaced_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = mr_seeded::Scratch::new("replaced");
     let [core, parts, script, lib] = ["core", "parts", "compiler", "lib.built"].map(|n| dir.join(n));
     for (replaced, fails) in [(None, false), (Some(&core), false), (Some(&parts), false), (Some(&core), true)] {
         std::fs::write(&core, b"core").unwrap();
@@ -114,8 +113,7 @@ fn a_library_replaced_while_the_compiler_runs_is_told() {
 #[test]
 fn a_failed_build_says_what_the_compiler_and_the_linker_said() {
     use super::{Running, SAID, Toolchain, compile};
-    let dir = std::env::temp_dir().join(format!("mr_said_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = mr_seeded::Scratch::new("said");
     let [core, script, words, lib] = ["core", "compiler", "words", "lib.built"].map(|n| dir.join(n));
     std::fs::write(&core, b"core").unwrap();
     let text = format!("#!/bin/sh\ncat '{}' >&2\nexit 1\n", words.display());

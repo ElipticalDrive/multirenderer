@@ -187,8 +187,7 @@ mod tests {
     /// A file renamed away and another put in its place is another file, though of the same bytes.
     #[test]
     fn a_file_put_in_anothers_place_is_told() {
-        let dir = std::env::temp_dir().join(format!("mr_libraries_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = mr_seeded::Scratch::new("libraries");
         let (path, aside) = (dir.join("one"), dir.join("aside"));
         std::fs::write(&path, b"same").unwrap();
         let of = Running::of(&path);

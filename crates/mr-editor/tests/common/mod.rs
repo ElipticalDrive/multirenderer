@@ -4,6 +4,7 @@
 #[cfg(unix)]
 pub mod pipe;
 
+use mr_testing::Scratch;
 use std::{fs, path::PathBuf, time::Instant};
 
 use egui::{Color32, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
@@ -102,6 +103,9 @@ pub struct Hand {
     pub cursor: egui::CursorIcon,
     /// The program's file (shared, or the test's own: written anew at its start).
     pub file: PathBuf,
+    /// The directory of a file of the test's own, held as long as the program: the last field, so
+    /// dropped after it.
+    pub own: Option<Scratch>,
 }
 
 impl Hand {
@@ -119,9 +123,11 @@ impl Hand {
 
     /// [`Hand::changed`], in a file of the test's own ([`own_dir`]).
     pub fn own_changed(graph: &str, change: impl Fn(String) -> String, script: &str) -> Hand {
-        let file = own_dir().join(format!("{graph}.rs"));
+        let file = own_dir().file(&format!("{graph}.rs"));
         fs::write(&file, change(program_text(graph).into())).unwrap();
-        Hand::of(file, graph, script)
+        let mut h = Hand::of(file.to_path_buf(), graph, script);
+        h.own = Some(file);
+        h
     }
 
     fn of(file: PathBuf, graph: &str, script: &str) -> Hand {
@@ -130,7 +136,7 @@ impl Hand {
         let worlds = if fed { "world forest\n" } else { "" };
         let steps = script::parse(&format!("{worlds}{script}")).unwrap();
         let app = App::new(&[file.to_string_lossy().into_owned()], Some(Script::new(steps)), Launch::TestThread);
-        let mut h = Hand { app, ctx: egui::Context::default(), time: 0.0, start: Instant::now(), mods: Modifiers::NONE, texts: vec![], clipped: vec![], shapes: vec![], pictures: vec![], size: vec2(1200.0, 800.0), cursor: egui::CursorIcon::Default, file };
+        let mut h = Hand { app, ctx: egui::Context::default(), time: 0.0, start: Instant::now(), mods: Modifiers::NONE, texts: vec![], clipped: vec![], shapes: vec![], pictures: vec![], size: vec2(1200.0, 800.0), cursor: egui::CursorIcon::Default, file, own: None };
         h.frames(4);
         h
     }
@@ -378,13 +384,11 @@ pub fn source(name: &str) -> String {
     shared(&format!("{name}-"), program_text(name))
 }
 
-/// A directory of the test's own (by its thread's name) in this process: the same test run beside
-/// it by another process writes over no file saved here before it is built.
-pub fn own_dir() -> PathBuf {
+/// A directory of the test's own (numbered by its thread's name, the test's): the same test run
+/// beside it by another process writes over no file saved here before it is built.
+pub fn own_dir() -> Scratch {
     let test: String = std::thread::current().name().unwrap_or("test").chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("own").join(format!("{test}-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
-    dir
+    Scratch::new(&test)
 }
 
 /// The source `text` with its rays cast by `jittered_rays` instead: rays with knobs to set, among them
@@ -408,10 +412,10 @@ pub fn program_text(name: &str) -> &'static str {
 }
 
 /// [`source_of`], in a file of the test's own ([`own_dir`]): one it may save into.
-pub fn own_source_of(g: &BuiltStructure) -> String {
-    let file = own_dir().join("made.rs");
+pub fn own_source_of(g: &BuiltStructure) -> Scratch {
+    let file = own_dir().file("made.rs");
     fs::write(&file, made_text(g)).unwrap();
-    file.to_string_lossy().into_owned()
+    file
 }
 
 /// A program's source building `g`, written by the editor's own edits into a new program's
@@ -428,11 +432,8 @@ pub fn made_text(g: &BuiltStructure) -> String {
 /// A new program's source (no host built for it) into which the editor's own edits put `g`, in
 /// a file of its own.
 pub fn made(g: &BuiltStructure) -> mr_editor::doc::Document {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static N: AtomicUsize = AtomicUsize::new(0);
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("making");
-    fs::create_dir_all(&dir).unwrap();
-    let file = dir.join(format!("{}-{}.rs", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    // Read whole as it is opened; the edits after are made in memory.
+    let file = Scratch::new("making").file("made.rs");
     fs::write(&file, mr_editor::doc::NEW).unwrap();
     let mut doc = mr_editor::doc::Document::unbuilt(&file).unwrap();
     doc.edit(&mr_editor::doc::Edit::Insert(Box::new(g.clone()))).unwrap_or_else(|e| panic!("{e}\n{g}"));
@@ -444,8 +445,7 @@ pub fn shared(stem: &str, text: &str) -> String {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut h);
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("sources");
-    fs::create_dir_all(&dir).unwrap();
+    let dir = mr_testing::shared_dir("sources");
     let file = dir.join(format!("{stem}{:016x}.rs", h.finish()));
     if fs::read_to_string(&file).ok().as_deref() != Some(text) {
         // Written beside, then moved: a reader never sees half of it; the name is this call's own,

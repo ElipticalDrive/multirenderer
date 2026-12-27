@@ -86,8 +86,7 @@ fn a_running_host_holds_no_library_a_build_writes() {
 /// renderer, what that defines of its own with it and nothing of the others.
 #[test]
 fn the_sources_of_a_directory_share_one_program_each_served_as_alone() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("sources-together");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = mr_testing::Scratch::new("sources-together");
     for name in ["own.rs", "small.rs"] {
         std::fs::copy(source(name), dir.join(name)).unwrap();
     }
@@ -308,7 +307,7 @@ fn a_conversion_s_ports_swapped_do_not_compile() {
     let text = std::fs::read_to_string(source("own_conversion.rs")).unwrap();
     let (right, swapped) = ("dim = s.add(Brighten { by: 0.5 }).colour(shade.colour).view(view)", "dim = s.add(Brighten { by: 0.5 }).colour(view).view(shade.colour)");
     assert!(text.contains(right));
-    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("swapped_conversion.rs");
+    let file = mr_testing::Scratch::new("swapped-conversion").file("swapped_conversion.rs");
     std::fs::write(&file, text.replace(right, swapped)).unwrap();
     let said = mr_parts::host::build(&file).unwrap_err();
     let line = text.lines().position(|l| l.contains(right)).unwrap() + 1;

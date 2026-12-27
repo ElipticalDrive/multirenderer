@@ -440,8 +440,7 @@ fn a_restarted_worker_starts_over_with_its_knobs() {
     if compiled(&structure(name), &mr_parts::library(), Options::default()).is_none() {
         return;
     }
-    let dir = env::temp_dir().join(format!("mr-restart-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
+    let dir = mr_testing::Scratch::new("restart");
     let set = |file: &str, on: bool| {
         if on {
             fs::write(dir.join(file), "").unwrap();
@@ -526,15 +525,14 @@ fn a_hanging_worker_is_restarted_and_dropped() {
     if compiled(&structure(name), &mr_parts::library(), Options::default()).is_none() {
         return;
     }
-    let dir = env::temp_dir().join(format!("mr-hanging-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
+    let dir = mr_testing::Scratch::new("hanging");
     let mut command = Command::new(env::current_exe().unwrap());
     command
         .args(["--exact", mr_testing::test_name(module_path!(), "child").as_str(), "--nocapture", "--test-threads=1"])
         .env(CHILD, format!("{name} triggered"))
         .env(TRIGGERS, &dir)
         .stdout(Stdio::null());
-    let at = dir.clone();
+    let at = dir.to_path_buf();
     let test = move || {
         let shot = |w: &Worker| w.shoot_with(vec![], sized(&structure(name), SCREEN), true);
         let hang = |w: &Worker| {

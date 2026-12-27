@@ -3,6 +3,7 @@
 // Not by its file's name, which is an edge type's too: a path through it would read as naming that.
 #[path = "contract.rs"]
 pub mod kinds;
+pub use mr_seeded::{Scratch, shared_dir};
 pub mod around;
 pub mod divided;
 pub mod drawn;

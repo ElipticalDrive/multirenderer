@@ -12,13 +12,11 @@ use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
 
 use mr_core::on_disk::{Data, Files, Value, beside, data_dir};
+use mr_seeded::Scratch;
 
 /// A new directory of this test's own.
-fn own_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("mr-on-disk-test-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
+fn own_dir(name: &str) -> Scratch {
+    Scratch::new(&format!("on-disk-{name}"))
 }
 
 const LABEL: &str = "0123456789abcdef";
