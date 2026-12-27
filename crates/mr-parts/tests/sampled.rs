@@ -46,7 +46,7 @@ use mr_core::check::Compared;
 use mr_core::feed::Generated;
 use mr_core::guard::Records;
 use mr_core::sample::{Feeds, NODES, draws, sample, sample_from, sizes};
-use mr_core::structure::{NodeSpec, Structure, by_name};
+use mr_core::structure::{NodeSpec, Structure, by_name, written};
 use mr_core::{
     Access, Builds, Component, Domain, DynNode, EdgeHow, EdgeOf, FnDecl, BuiltStructure,
     InputElement, InputRole, Io, Library, Meaning, Merge, MetaField, MetaValue, NodeType, Options,
@@ -54,10 +54,8 @@ use mr_core::{
 };
 use std::sync::OnceLock;
 use std::time::Duration;
-use mr_parts::parts::{
-    ChangesQuery, ChangesVolume, ColourHistory, LightShares, LitShading, QueryHits, QuerySamples,
-    Shading, SkyOpennesses, TiledHits, Tone, ViewCamera, VolumeQuery, VolumeSamples, WorldSight,
-};
+// Every node there is: an entry pasted ([`held`]) may place any.
+use mr_parts::parts::*;
 
 mr_core::roles! { in { r#in } out { out } }
 
@@ -448,11 +446,22 @@ fn shown(sizes: &[Size]) -> String {
     sizes.iter().map(step).collect::<Vec<_>>().join("; ")
 }
 
+/// The program building `g`, each node placed by its value; or why none does.
+fn program(g: &BuiltStructure) -> Result<String, String> {
+    let lib = mr_parts::library();
+    written(g, "", |component| mr_parts::typed(&lib, component))
+}
+
 /// Structure `g` of seed `seed` run over `sizes`, which found `what` (its first line), as an entry
-/// of [`REPLAY`] or [`LEFT_OUT`] is written; or why no program builds it.
+/// of [`REPLAY`] or [`LEFT_OUT`] is written; or why no program builds it. One that reads or shows a
+/// port its node's type does not name (a component's own, as `truth`) has no form by value: it is
+/// said by name, to be read and not pasted, the reason over it.
 fn held(what: &str, seed: u64, g: &BuiltStructure, sizes: &[Size]) -> Result<String, String> {
     let (found, sizes) = (what.lines().next().unwrap_or(""), shown(sizes));
-    let program = by_name(g)?;
+    let (program, unsaid) = match program(g) {
+        Ok(program) => (program, String::new()),
+        Err(why) => (by_name(g)?, format!("    // By name, no program: {why}.\n")),
+    };
     let (_, body) = program.split_once("s: &Structure) {\n").expect("a function");
     // The body of `fn build` inside `impl Build`: its closing braces dropped, a chain of calls
     // the written form wraps joined into its statement's line, its lines one level less deep,
@@ -469,7 +478,7 @@ fn held(what: &str, seed: u64, g: &BuiltStructure, sizes: &[Size]) -> Result<Str
     }
     let body: String = lines.iter().map(|l| format!("        {}\n", l.strip_prefix("    ").unwrap_or(l))).collect();
     Ok(format!(
-        "    Held {{\n        found: {found:?},\n        seed: {seed},\n        sizes: {sizes:?},\n        program: |s| {{\n{body}        }},\n    }},\n"
+        "{unsaid}    Held {{\n        found: {found:?},\n        seed: {seed},\n        sizes: {sizes:?},\n        program: |s| {{\n{body}        }},\n    }},\n"
     ))
 }
 
@@ -1433,7 +1442,9 @@ fn every_held_structure_gives_no_finding() {
 }
 
 /// A finding says its structure as the entry to paste: every entry held is, word for word, what a
-/// finding of its structure prints, and the one of [`LATE_TONE`] runs.
+/// finding of its structure prints, and the one of [`LATE_TONE`] runs. So has every structure of the
+/// seeds sampled by default such an entry, of names this file has, but those using a port their
+/// node's type does not name, said to be by name.
 #[test]
 fn a_finding_pasted_holds_its_structure_and_runs() {
     let _keep = mr_core::Keep::new();
@@ -1443,6 +1454,26 @@ fn a_finding_pasted_holds_its_structure_and_runs() {
         let entry = held(h.found, h.seed, &g, &sizes).unwrap();
         assert!(this.contains(&entry), "seed {}: not held as a finding prints it:\n{entry}", h.seed);
     }
+    let lib = mr_parts::library();
+    let mut by_value = 0;
+    for seed in 0..SEEDS {
+        let g = sample(&lib, seed);
+        match program(&g) {
+            Ok(text) => {
+                by_value += 1;
+                for used in text.lines().filter(|l| l.starts_with("use ")) {
+                    assert!(used == "use mr_core::structure::{Build, Structure};" || used.starts_with("use mr_parts::parts::"), "seed {seed}: {used}");
+                }
+            }
+            Err(why) => {
+                println!("seed {seed}: by name: {why}");
+                assert!(why.starts_with("the node type of "), "seed {seed}: {why}");
+                assert!(held("planted", seed, &g, &[]).unwrap().starts_with("    // By name, no program: "), "seed {seed}");
+            }
+        }
+    }
+    println!("{by_value} of {SEEDS} seeds by value");
+    assert!(by_value > 0);
     let h = REPLAY.iter().find(|h| h.seed == LATE_TONE).expect("its structure");
     let (g, sizes) = h.read();
     let mut t = Tally::default();
