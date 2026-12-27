@@ -347,30 +347,6 @@ fn a_run_started_again_continues() {
     assert!(fuzz::run(&fuzz_of(&lib, &records, name, &d), Limit::default(), &mut say).is_err());
 }
 
-/// A component is tried only at what it declares: where its functions' APIs differ (the state
-/// update on one API, the open function on another), no round is not checked for lacking code
-/// at a placement the open function has none for.
-#[test]
-fn a_component_is_tried_only_where_its_open_functions_have_code() {
-    let lib = changing::library();
-    let mixed: Vec<&'static str> = fuzz::checked(&lib)
-        .into_iter()
-        .filter(|n| {
-            let c = lib.component(n).unwrap();
-            c.functions.iter().any(|f| c.functions.iter().any(|g| f.apis.iter().any(|a| !g.apis.contains(a))))
-        })
-        .collect();
-    assert!(!mixed.is_empty());
-    for name in mixed {
-        let sampling = Sampling { seeds: vec![first_seed()], ..Sampling::default() };
-        for s in check(&lib, name, &sampling) {
-            if let Err(e) = &s.outcome {
-                assert!(!e.why.contains("has no `"), "{name}: {e}");
-            }
-        }
-    }
-}
-
 /// Planted: a technique whose code for an API not native does not build
 /// ([`mr_testing::unbuildable`]): a fuzz run of one round has a finding of each of its keys there,
 /// failed with the compiler's words at its seed, never a score not checked; mended, none.

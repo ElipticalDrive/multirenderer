@@ -197,7 +197,18 @@ fn every_technique_scores_against_its_reference() {
     // Across the library: a share's slice may hold no knob with modes, so the whole run asserts
     // this at once and CI's shares report it for `scripts/check.py counts` to sum.
     mr_core::check::whole_count("every_technique: knob modes tried", modes);
+    let mixed = ran.iter().filter(|n| mixed(&lib.component(n).unwrap())).count();
+    mr_core::check::whole_count("every_technique: component whose functions differ in APIs", mixed);
     mr_core::check::whole_count("every_technique: technique stating a case scored on made values", stated);
+}
+
+/// What the compiler says of a structure no check may make: a node placed where one of its functions
+/// (an open one that runs where its callers do, say) has no code, and a generator within it.
+const MADE_WRONG: [&str; 2] = ["has no `", "belongs outside the structure"];
+
+/// Whether functions of `c` differ in the APIs they have code for: tried only where each has some.
+fn mixed(c: &Component) -> bool {
+    c.functions.iter().any(|f| c.functions.iter().any(|g| f.apis.iter().any(|a| !g.apis.contains(a))))
 }
 
 /// The rules the scores of the whole run (`scores`) are held to for one component `name`, from
@@ -209,7 +220,8 @@ fn every_technique_scores_against_its_reference() {
 /// reference is scored (what it answers there otherwise than it states is measured and said,
 /// [`Score::otherwise`], and breaks no rule). (That the
 /// values made meet the case: values_made_for_a_case_meet_it.) The modes tried and the scores on
-/// made values of a case stated, or what broke a rule.
+/// made values of a case stated, or what broke a rule. No structure the check made is one no check
+/// may make ([`MADE_WRONG`]), though its refusal count as not checked.
 fn its_rules(lib: &Library, checked: &[&str], name: &str, scores: &[Score]) -> Result<(usize, usize), Vec<String>> {
     let c = lib.component(name).unwrap();
     let of: Vec<&Score> = scores.iter().filter(|s| s.component == name).collect();
@@ -218,6 +230,8 @@ fn its_rules(lib: &Library, checked: &[&str], name: &str, scores: &[Score]) -> R
     if checked.contains(&name) && !of.iter().any(|s| s.outcome.is_ok()) {
         broken.push(format!("{name} was not scored anywhere: {:?}", said()));
     }
+    let wrong = |s: &&&Score| s.outcome.as_ref().is_err_and(|e| MADE_WRONG.iter().any(|w| e.why.contains(w)));
+    broken.extend(of.iter().filter(wrong).map(|s| format!("{name}: its check made a structure none may: {s}")));
     let mut modes = 0;
     // Nor is one of its strategies': it changes what is said back over an edge, which none compares.
     let decided = |knob: &str| c.cases.covers.iter().any(|d| d.knob == knob) || mr_core::strategy::is_of(&c, knob);
@@ -249,6 +263,24 @@ fn its_rules(lib: &Library, checked: &[&str], name: &str, scores: &[Score]) -> R
         }
     }
     if broken.is_empty() { Ok((modes, stated)) } else { Err(broken) }
+}
+
+/// A check that made a structure none may ([`MADE_WRONG`]) breaks the rules, though the refusal
+/// says it was not checked: planted in the scores of a technique, which break none as they are.
+#[test]
+fn a_structure_no_check_may_make_breaks_the_rules() {
+    let lib = mr_parts::planted::changing::library();
+    let name = mr_parts::planted::changing::KEPT;
+    let mut scores = check(&lib, name, &Sampling { seeds: vec![1], frames: 1, ways: 1 });
+    assert_eq!(its_rules(&lib, &[name], name, &scores).err(), None);
+    for said in MADE_WRONG {
+        let mut planted = scores[0].clone();
+        planted.outcome = Err(mr_core::check::Unscored { why: format!("runs on `cpu` and {said}"), unreachable: true });
+        scores.push(planted);
+        let broken = its_rules(&lib, &[name], name, &scores).unwrap_err();
+        assert!(broken.len() == 1 && broken[0].contains(said), "{broken:?}");
+        scores.pop();
+    }
 }
 
 /// A technique giving another answer to a corner case than the one it states, on values made for

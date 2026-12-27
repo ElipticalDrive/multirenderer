@@ -1339,9 +1339,9 @@ fn generator_nodes(g: &BuiltStructure) -> Vec<String> {
     g.nodes.iter().filter(|n| generator(&n.component)).map(|n| format!("{} = {}", n.id, n.component)).collect()
 }
 
-/// No shipped structure, no structure held here, no structure of the seeds sampled by default and
-/// no structure a check builds has a generator node; a structure with one is told by
-/// [`generator_nodes`] and refused by the compiler.
+/// No shipped structure, no structure held here and no structure of the seeds sampled by default has
+/// a generator node; a structure with one is told by [`generator_nodes`] and refused by the
+/// compiler (so no check builds one: `references.rs` judges the refusals of every check).
 #[test]
 fn no_shipped_held_or_sampled_structure_has_a_generator_node() {
     let lib = mr_parts::library();
@@ -1368,16 +1368,6 @@ fn no_shipped_held_or_sampled_structure_has_a_generator_node() {
     // Compiled, it is refused, the refusal naming the node and saying where it belongs.
     let refused = mr_core::Program::compile(&planted, &lib).err().expect("refused");
     assert!(refused.iter().any(|e| *e == (Why::Generator, "n0")), "{refused:?}");
-    // Every structure a check builds is compiled so: a check of every component, a refusal of a
-    // generator node in any structure it tried its failure, says none.
-    let sampling = mr_core::check::Sampling { seeds: vec![1], frames: 1, ways: 1 };
-    let (scores, _) = mr_core::check::check_all(&lib, &sampling);
-    assert!(!scores.is_empty());
-    let said: Vec<String> = scores
-        .iter()
-        .filter_map(|s| s.outcome.as_ref().err().filter(|u| u.why.contains("belongs outside the structure")).map(|u| format!("{}: {}", s.component, u.why)))
-        .collect();
-    assert!(said.is_empty(), "checks building a generator node:\n{}", said.join("\n"));
 }
 
 /// A structure a generator feeds holds an input node where the generator was: each generator of the

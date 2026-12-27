@@ -616,6 +616,12 @@ def opened(path, binary):
 ALONE = {"timing": ["--test-threads=1"]}
 
 
+# Modules that take no core tokens (`MR_CORES=0`, mr_core::cores): their tests make many short
+# checks one after the other, seconds of CPU in all, and each would queue anew behind the long
+# pieces of others. `fuzz` stood 1200 s so in a landing under load, for 6 s of its own (2026-12-27).
+UNQUEUED = {"fuzz"}
+
+
 # GPU memory (GB) that must be free for a test process to start: one takes up to 0.7 (2026-12-24),
 # and those just started may not have taken theirs. Three checkouts' tests and four workers' filled
 # 8 GB, and a device that cannot be opened reads as a fault of the code.
@@ -750,7 +756,8 @@ def run_tests(files):
         gpu_room(name)
         began = time.monotonic()
         s, t = cargo(["test", "-q", "--no-fail-fast", *flags, *more], logs / f"test-{name}.log",
-                     {"MR_OPENS": str(opens), "MR_CHECK_COUNTS": str(logs)})
+                     {"MR_OPENS": str(opens), "MR_CHECK_COUNTS": str(logs),
+                      **({"MR_CORES": "0"} if module in UNQUEUED else {})})
         # A module far over its usual time is said (scripts/checktimes.py keeps the history).
         # (A part's time is no module's usual time.)
         took_s = time.monotonic() - began
