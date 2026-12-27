@@ -6,9 +6,11 @@
 //!
 //! What runs it is written once too ([`asking`]), one function of every storage, `wish`, whichever
 //! strategy is picked for it: that is a knob of the object the function is called on, so another
-//! picked goes on with what the last was told. It reads what the source tells the storage with each
-//! value of the edge (`told`), at a pace of its own, and what the strategies read; and says over the
-//! edge what the strategy picked wants. It counts the
+//! picked goes on with what the last was told. It reads what the storage's runs take of what the
+//! source tells with each value of the edge (`took`), made on the host, and what the strategies read;
+//! and says over the edge what the strategy picked wants. So what a wish brings is no reason for
+//! another until the storage took it: a source and a strategy wanting something new of every value
+//! do not drive each other. It counts the
 //! states it says, sets which value of the edge each was made from, and answers itself for
 //! information the edge does not hold: *cannot ever*. Where nothing it reads is another than before
 //! the strategy is not asked; and where it wants the same as before the same state is said again, of
@@ -22,7 +24,7 @@ use std::sync::{
 use super::world_state::{self, Cuboid, Entry, Mark, State, Value};
 use mr_core::{Access, Choice, Component, Domain, DynNode, FnDecl, InputRole, Io, KnobDecl, Knobs, MakeNode, OutputRole, PartBits, Port, PortRole, Receiver, node_maker, strategy::STRATEGY};
 
-mr_core::roles! { in { told, heuristic } out { wish } }
+mr_core::roles! { in { told, took, heuristic } out { wish } }
 
 /// A strategy: what a storage wants of its edge.
 pub trait Strategy: 'static {
@@ -36,7 +38,7 @@ pub trait Strategy: 'static {
     /// Whether it asks for anything: one wanting all, always, has nothing to say, and costs nothing.
     const ASKS: bool = true;
     /// The boxes wanted, each with its priority and what of it, by what its storage says of itself
-    /// (`own`: the value of the edge given it last, and its hints), what the source told with that
+    /// (`own`: the value of the edge it took in last, and its hints), what the source told with that
     /// value (`told`), what its inputs hold (`inputs`, in the order of [`Strategy::INPUTS`]; none
     /// where nothing is bound), and the node's knobs. Which value a wish was made from is set for it.
     fn wants(own: &State, told: &State, inputs: &[Option<&State>], knobs: &Knobs) -> Vec<Entry>;
@@ -101,12 +103,12 @@ pub fn asking(mut c: Component) -> (Component, MakeNode) {
     let Some(Receiver::Strategies(all)) = c.inputs[0].receiver.clone() else { unreachable!("strategies stated") };
     let strategies: Vec<(Choice, Vec<PortRole>)> = all.iter().map(|s| (s.clone(), s.inputs().map(|p| p.role()).collect())).collect();
     let over = c.inputs[0].name;
-    c.inputs.push(world_state::port(In::told).hears(over));
+    c.inputs.extend([world_state::port(In::told).hears(over), world_state::port(In::took).reads_own(In::told).optional()]);
     c.outputs.push(world_state::port(Out::wish).says(over));
     // What two strategies read is read once.
     let heard = |role: &PortRole| strategies.iter().any(|s| s.1.contains(role));
     c.functions.push(FnDecl {
-        reads: c.inputs.iter().map(Port::role).filter(heard).map(|role| role.read(Access::AtAny)).chain([In::told.read(Access::AtAny)]).collect(),
+        reads: c.inputs.iter().map(Port::role).filter(heard).map(|role| role.read(Access::AtAny)).chain([In::took.read(Access::AtAny)]).collect(),
         writes: vec![Out::wish.write(mr_core::Out::Emit)],
         apis: vec!["scalar"],
         // It goes by the newest of what it read, whenever that came.
@@ -156,9 +158,9 @@ struct Asks {
 
 impl DynNode for Asks {
     fn call(&mut self, _: usize, io: &mut Io) {
-        if let Some(told) = io.read_if::<Value>(In::told).and_then(Value::state) {
-            let own = State { as_of: told.serial, ..State::default() };
-            let source = State { as_of: 0, hints: Default::default(), ..told };
+        if let Some(took) = io.read_if::<Value>(In::took).and_then(Value::state) {
+            let own = State { as_of: took.serial, ..State::default() };
+            let source = State { as_of: 0, hints: Default::default(), ..took };
             self.another |= (&self.own, &self.source) != (&own, &source);
             (self.own, self.source) = (own, source);
         }

@@ -431,12 +431,15 @@ impl Program {
         let own_origins = (0..own.edges.len()).map(|k| given_structure.edges.len() + k);
         let origins: Vec<usize> = split_of.iter().map(|&k| origins[k]).chain(own_origins).collect();
         featured.edges.extend(own.edges);
+        featured.nodes.extend(own.nodes);
         featured.refused.extend(own.wired);
         refused.add(own.refused);
+        let lib = own.lib.as_ref().unwrap_or(lib);
         let (expanded, inputs) = &refused.of(crate::input::expand(&featured, lib));
         let mut gated = refused.of(gate::expand(expanded, lib, inputs, (&there, &origins)));
         let mut together = gated.together(&joined);
         together.extend(crate::asking::with_told(&featured));
+        together.extend(own.together);
         gated.sharing(&traffic, &requests);
         let mut split = refused.of(asynchronous::split(&gated.structure, lib, &gated.gates, inputs, &lines, &together, options.merge));
         // Every producer's part and the caller's checked, no code made: what makes each,

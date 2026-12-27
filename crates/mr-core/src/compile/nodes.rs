@@ -422,7 +422,7 @@ fn made_of(
     if unit.is_none() {
         errors.push(wrong(Why::Unknown, format!("no unit `{}`", spec.unit.as_deref().unwrap_or_default())));
     }
-    let apart = if structure.half(id).is_some() { unit.map(|unit| held_apart(lib, devices, units, unit, spec, &decl)) } else { None };
+    let apart = if structure.half(id).is_some() || crate::own::is_taking(id) { unit.map(|unit| held_apart(lib, devices, units, unit, spec, &decl)) } else { None };
     let (unit, spec) = apart.as_ref().map_or((unit, spec), |(unit, spec, _)| (Some(*unit), spec));
     let on_host = apart.as_ref().is_some_and(|a| a.2);
     let group = system.is_none() && !on_host && spec.unit.as_deref().and_then(|u| structure.topology.unit(u)).is_some_and(UnitSpec::is_group);
@@ -597,7 +597,8 @@ pub(crate) fn check_declaration(c: &crate::Component, lib: &Library) -> Result<(
     for input in &c.inputs {
         let Some(own) = input.reads_own else { continue };
         let output = c.outputs.iter().find(|o| o.name == own);
-        let Some(output) = output else {
+        // Or what its runs take at an input, handed on in its stored form.
+        let Some(output) = output.or_else(|| c.inputs.iter().find(|i| i.name == own && i.reads_own.is_none() && i.stored.is_some())) else {
             return Err(format!("input `{}` reads its node's output `{own}`, which does not exist", input.name));
         };
         if output.ty != input.ty {
