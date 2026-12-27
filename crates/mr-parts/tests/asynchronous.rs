@@ -1,8 +1,9 @@
 //! Asynchronous edges (`async`), streaming from a source. Every edge of a structure marked
 //! asynchronous in turn: one into an input that does not declare it takes one is refused as a
-//! mismatch of types, one the system cannot run yet is refused saying so, one whose source is
-//! joined to the structure's outputs gives the frames of the same edge marked late, and the world
-//! source's edge streams: its producer runs beside the caller's part, and each frame shows the
+//! mismatch of types, one the system cannot run yet is refused saying so, one between two nodes
+//! makes its source a section of its own, whose values the frames show in order, none replaced,
+//! and once settled the newest, and the world source's edge streams: its producer runs beside the
+//! caller's part, and each frame shows the
 //! world as the plain structure showed it after as many of the source's values as have arrived
 //! (each value in one frame), an empty world before the first; on the CPU, the GPU and across.
 //! A slow producer never holds the frame up (frames end while its run is held); a change asked
@@ -96,14 +97,16 @@ const NAMES: [&str; 5] = [
 /// An asynchronous edge as it comes out unless it says otherwise.
 const ONE_WAITS: EdgeHow = EdgeHow::Asynchronous { waiting: Some(1) };
 
-/// Whether `node` is joined to the outputs of `g` by edges that are not asynchronous.
+/// Whether `node` is joined to the outputs of `g` by edges that are not asynchronous: an input node
+/// joins nothing by being read, each part reading it holding it.
 fn framed(g: &BuiltStructure, node: &str) -> bool {
     let (mut seen, mut next) = (vec![node.to_string()], vec![node.to_string()]);
     while let Some(n) = next.pop() {
         if g.outputs.iter().any(|(_, e)| e.node == n) {
             return true;
         }
-        for e in g.edges.iter().filter(|e| !e.timing.is_asynchronous()) {
+        let from_input = |e: &mr_core::structure::EdgeSpec| g.inputs.iter().any(|i| i.name == e.from.node);
+        for e in g.edges.iter().filter(|e| !e.timing.is_asynchronous() && !from_input(e)) {
             for (a, b) in [(&e.from.node, &e.to.node), (&e.to.node, &e.from.node)] {
                 if *a == n && !seen.contains(b) {
                     seen.push(b.clone());
@@ -267,10 +270,12 @@ fn fed_image(p: &mut mr_parts::Fed) -> Image {
 }
 
 /// Every edge of the structures, their world an input the program feeds, marked asynchronous in
-/// turn: refused, produced by the frame (as the edge marked late), or streaming. The world's
-/// edge streams with any number waiting: each value the caller set reaches the storage in a
-/// frame of its own, so each frame shows the world as the plain structure did after as many values
-/// as have arrived, an empty world before the first, none replaced.
+/// turn: refused, or streaming. The world's edge streams with any number waiting: each value the
+/// caller set reaches the storage in a frame of its own, so each frame shows the world as the plain
+/// structure did after as many values as have arrived, an empty world before the first, none
+/// replaced. An edge between two nodes makes its source a section of its own, joined to the frame by
+/// no input both read: which of the world's values a frame shows goes by that section's pace, so
+/// what is seen is their order, and the newest of them once the section settled ([`section_streams`]).
 #[test]
 fn an_asynchronous_edge_streams_from_its_producer() {
     // Its many programs find the devices open.
@@ -283,8 +288,8 @@ fn an_asynchronous_edge_streams_from_its_producer() {
             continue;
         };
         let mut plain = plain.unwrap();
-        let plain: Vec<Image> = (0..VALUES).map(|_| fed_image(&mut plain)).collect();
-        let mut streamed = 0;
+        let plain: Vec<Image> = (0..2 * VALUES).map(|_| fed_image(&mut plain)).collect();
+        let (mut streamed, mut sections) = (0, 0);
         for k in 0..g.edges.len() {
             let edge = format!("{} -> {}", g.edges[k].from, g.edges[k].to);
             let mut with = g.clone();
@@ -311,16 +316,13 @@ fn an_asynchronous_edge_streams_from_its_producer() {
                 late.edges[k].timing = Timing::Late;
             }
             let mut late = fed(&late, &lib).unwrap().unwrap();
-            // An input is set by the caller, never produced by the frame, though other readers
-            // read it in the frame (the world's other parts).
-            if !from_input && framed(&with, &with.edges[k].from.node) {
-                for f in 0..VALUES {
-                    assert!(fed_image(&mut p).rgb == fed_image(&mut late).rgb, "{name}, {edge}: frame {f} not the late edge's");
-                }
-                println!("{name}, {edge}: produced by the frame, as the edge marked late");
+            let empty = fed_image(&mut late);
+            if !from_input {
+                assert!(!framed(&with, &with.edges[k].from.node), "{name}, {edge}: its source is joined to the frame");
+                section_streams(&mut p, &with.edges[k].from.node, &empty, &plain, &format!("{name}, {edge}"));
+                sections += 1;
                 continue;
             }
-            let empty = fed_image(&mut late);
             let (mut frames, mut waited) = (0, 0);
             let start = Instant::now();
             while arrived(&p) < VALUES {
@@ -339,7 +341,51 @@ fn an_asynchronous_edge_streams_from_its_producer() {
             streamed += 1;
         }
         assert!(streamed > 0, "{name}: no edge streams");
+        assert!(sections > 0, "{name}: no edge makes its source a section of its own");
     }
+}
+
+/// The frames of `p`, a section of whose own, of node `source`, makes what they show of the world,
+/// show its values in order whatever its pace. Done before the first frame takes what arrived, that
+/// frame shows the first value. Then each shows the world after no fewer values than the last frame
+/// did and no more than were fed, the same picture where nothing arrived. Settled, a frame shows all
+/// that was fed. `empty` is the picture before any value, `plain` those after 1, 2, ... values.
+fn section_streams(p: &mut mr_parts::Fed, source: &str, empty: &Image, plain: &[Image], what: &str) {
+    let of_source = |p: &Program| of(&p.arrived(), source);
+    let settled = |p: &mut Program| {
+        p.settle();
+        let out = p.next_values().unwrap_or_else(|f| panic!("{what}: {f}"));
+        mr_parts::images(&out, Some(SCREEN)).remove(0).1
+    };
+    let _ = mr_parts::set_size(p, SCREEN);
+    let first = p.frame_settled().unwrap_or_else(|f| panic!("{what}: {f}"));
+    let mut last = mr_parts::images(&first, Some(SCREEN)).remove(0).1;
+    assert!(plain[0].rgb != empty.rgb && last.rgb == plain[0].rgb, "{what}: settled, the first frame lacks the first value");
+    assert_eq!(of_source(p), 1, "{what}: the first frame");
+    let (mut shows, mut told) = (1, 0);
+    for fed in 2..=plain.len() {
+        let before = of_source(p);
+        let shown = fed_image(p);
+        let took = of_source(p) - before;
+        assert!(took <= 1, "{what}: frame {fed} took {took} values");
+        assert!(took == 1 || shown.rgb == last.rgb, "{what}: frame {fed} shows another world, and nothing arrived");
+        shows = (shows..=fed)
+            .find(|&n| shown.rgb == plain[n - 1].rgb)
+            .unwrap_or_else(|| panic!("{what}: frame {fed} shows the world after none of {shows}..={fed} values"));
+        last = shown;
+        if fed % 3 == 0 {
+            // A value made before the last was fed may wait, and the section with it: a frame
+            // takes that one, the next what was made of all fed.
+            settled(p);
+            last = settled(p);
+            assert!(last.rgb == plain[fed - 1].rgb, "{what}: settled, not the world after {fed} values");
+            told += usize::from(plain[fed - 1].rgb != plain[fed - 2].rgb);
+            shows = fed;
+        }
+    }
+    assert!(told > 0, "{what}: no value settled for changes the picture");
+    assert_eq!(of(&p.replaced(), source), 0, "{what}: replaced");
+    println!("{what}: {} values fed, {} of the section's arrived", plain.len(), of_source(p));
 }
 
 /// A wait this long is a hang. Not less: how long a value takes depends on the machine's load (a
@@ -737,12 +783,8 @@ fn a_producer_takes_asynchronous_edges_as_the_frame_does() {
                     let e = p.edge_shown(k).unwrap();
                     assert_eq!(e.how, ONE_WAITS, "{name}, {edge}");
                 }
-                if [a, b].iter().any(|&k| framed(&with, &with.edges[k].from.node)) {
-                    // Produced by the frame (late): shown in the test of single edges.
-                    for _ in 0..VALUES {
-                        image(&mut p);
-                    }
-                    continue;
+                for k in [a, b] {
+                    assert!(!framed(&with, &with.edges[k].from.node), "{name}, {}: its source is joined to the frame", shown(k));
                 }
                 // The source's values the frame shows: never fewer than before, never more
                 // than the relay took.
