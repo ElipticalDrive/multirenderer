@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, fmt::Write};
 use super::{RENDERER, generic, named_well};
 use crate::{
     BuiltStructure, UnitSpec,
-    structure::{End, INPUT_PORT},
+    structure::{End, INPUT_PORT, TOLD_PORT},
 };
 
 /// Words no variable is named by, and the structure's own name in the program.
@@ -159,7 +159,8 @@ fn text(structure: &BuiltStructure, description: &str, typed: Option<Values>) ->
     };
     let read = |end: &End| match (is_input(&end.node), end.port == INPUT_PORT) {
         (true, true) => of(&objects, "input node", &end.node),
-        (true, false) => Err(format!("input node `{}` gives `{INPUT_PORT}`, not `{}`", end.node, end.port)),
+        (true, false) if end.port == TOLD_PORT => Ok(format!("{}.told()", of(&objects, "input node", &end.node)?)),
+        (true, false) => Err(format!("input node `{}` gives `{INPUT_PORT}` and `{TOLD_PORT}`, not `{}`", end.node, end.port)),
         (false, true) if is_group(&end.node) => of(&objects, "group", &end.node),
         (false, _) => {
             let node = of(&objects, "node", &end.node)?;

@@ -214,7 +214,7 @@ mod settings;
 mod typed;
 mod written;
 pub use building::Builder;
-pub use built::{BuiltStructure, EdgeSpec, End, GateSpec, GroupSpec, Half, Kept, INPUT_PORT, InputSpec, NodeSpec, Opened, ProgramKnob, ProgramKnobs, Through, Timing};
+pub use built::{BuiltStructure, EdgeSpec, End, GateSpec, GroupSpec, Half, Kept, INPUT_PORT, TOLD_PORT, InputSpec, NodeSpec, Opened, ProgramKnob, ProgramKnobs, Through, Timing};
 pub use conversion::{CONVERSION_FORM, Conversion, Converted, GivesOf, TakesOf};
 pub use settings::{PLACE, Said, Settings};
 pub use typed::{Connects, Given, Holds, Listed, Marked, Part, Placed, Read, Reads, Untyped, resolved};
@@ -265,6 +265,8 @@ fn numbers(set: &Values, decls: &[KnobDecl]) -> Result<Vec<(String, f64)>, Strin
 #[derive(Clone, Debug)]
 enum Source {
     Input(usize),
+    /// What is told of the value of an input node.
+    Told(usize),
     Node(usize, String),
     /// A group: a member of it, or the whole.
     Group(usize, Option<String>),
@@ -464,7 +466,7 @@ pub struct Unit<'s> {
     at: usize,
 }
 
-/// An input node of a [`Structure`]; read as it stands, it is its one output.
+/// An input node of a [`Structure`]; read as it stands, it is its value.
 #[derive(Clone, Copy)]
 pub struct Input<'s> {
     of: &'s Structure,
@@ -799,6 +801,7 @@ impl Structure {
         let groups = nodes.split_off(made.nodes.len());
         let end = |from: &Source| match from {
             Source::Input(at) => End { node: inputs[*at].clone(), port: INPUT_PORT.into() },
+            Source::Told(at) => End { node: inputs[*at].clone(), port: TOLD_PORT.into() },
             Source::Node(at, port) => End { node: nodes[*at].clone(), port: port.clone() },
             Source::Group(at, member) => End { node: groups[*at].clone(), port: member.clone().unwrap_or(INPUT_PORT.into()) },
         };
@@ -986,7 +989,7 @@ impl<'s> Unit<'s> {
     }
 }
 
-impl Input<'_> {
+impl<'s> Input<'s> {
     /// `set` made on it by the method `call`, saying what it names `of`.
     #[track_caller]
     fn with(self, call: Call, of: &str, set: impl FnOnce(&mut MadeInput)) -> Self {
@@ -1006,6 +1009,12 @@ impl Input<'_> {
     #[track_caller]
     pub fn field(self, name: &str, value: impl Into<Setting>) -> Self {
         self.with(Call::Field, name, |i| i.fields.push((name.into(), value.into())))
+    }
+
+    /// What its source tells of its values, where its type is answered back ([`crate::Port::back`]):
+    /// handed to any input of the type that is told in, whether or not anybody asks for less than all.
+    pub fn told(self) -> Output<'s> {
+        Output { of: self.of, from: Source::Told(self.at) }
     }
 }
 

@@ -56,12 +56,12 @@ fn all(lib: &Library) -> Vec<&'static str> {
 }
 
 /// What `component` says is seen in each of three runs, looking along +z from z = -20, the world given
-/// `cells` with the first; its source telling `told` with each, if anything.
+/// `cells` with the first; its source telling `told` with each, if anything, which the program
+/// wires from the world's input node.
 fn seen(lib: &Library, component: &str, cells: &[[i32; 3]], told: Option<&State>) -> Vec<State> {
     let g = mr_testing::built(|s| {
         let view = s.input("camera data").named("view").field("w", 32).field("h", 24).field("view_reach", REACH);
         let world = s.input("world").named("world");
-        let source = told.map(|_| s.input("world state").named("source"));
         let (cam, store) = (s.add(ViewCamera::PinholeReference).named("cam"), s.add(ChangesVolume::DenseGrid).named("store"));
         let look = s.add(lib.listing(component).unwrap()).named("look");
         cam.view(view);
@@ -69,8 +69,8 @@ fn seen(lib: &Library, component: &str, cells: &[[i32; 3]], told: Option<&State>
         look.read(In::camera, cam.camera);
         look.read(In::view, view);
         look.read(In::volume, store.volume).late();
-        if let Some(source) = source {
-            look.read(In::told, source);
+        if told.is_some() {
+            look.read(In::told, world.told());
         }
         s.output(look.knob("side", SIDE).out(Out::seen)).named("seen");
     });
@@ -84,10 +84,10 @@ fn seen(lib: &Library, component: &str, cells: &[[i32; 3]], told: Option<&State>
     };
     let run = |k: usize| {
         let given = if k == 0 { cells } else { &[] };
-        set(&mut p, "world.geometry", given.iter().flat_map(|c| [c[0] as u32, c[1] as u32, c[2] as u32, 1]).collect());
         if let Some(told) = told {
-            set(&mut p, "source", words_of(told));
+            set(&mut p, &mr_core::asking::told("world.geometry"), words_of(told));
         }
+        set(&mut p, "world.geometry", given.iter().flat_map(|c| [c[0] as u32, c[1] as u32, c[2] as u32, 1]).collect());
         stated(&p.next_values().unwrap()[0].words)
     };
     (0..3).map(run).collect()

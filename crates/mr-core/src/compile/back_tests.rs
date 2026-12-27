@@ -383,6 +383,52 @@ fn an_input_read_at_its_own_pace_hears_and_is_heard_with_its_values() {
     }
 }
 
+/// What the source of an input node tells of its values goes wherever the program wires it: to an
+/// input of its type of a node that asks for nothing, reading another value, and to an output node;
+/// whether or not anybody wants less than all. The program written out builds the same.
+#[test]
+fn what_an_input_s_source_tells_is_wired_as_any_output() {
+    for asks in [false, true] {
+        let s = Structure::default();
+        let input = s.input(&list("").category_name()).named("given");
+        let (reads, other) = (s.node(if asks { "asks" } else { "passive" }).named("reads"), s.node("passive").named("other"));
+        let count = s.node("halves").named("count");
+        reads.read("in", input);
+        other.read("in", count.out("out"));
+        other.read("told", input.told());
+        s.output(reads.out("out")).named("took");
+        s.output(other.out("out")).named("heard");
+        s.output(input.told()).named("shown");
+        let g = s.built().unwrap_or_else(|e| panic!("{e}"));
+        assert!(g.to_string().contains(".told()"), "{g}");
+        let mut p = deterministic(&g, &Heard::default());
+        let element = |ty: Port| crate::InputElement::of(&ty.category_name(), &[]);
+        // Each output is a section's of its own: the last run shows what arrived in it.
+        let mut gave: Vec<Vec<u32>> = vec![];
+        for _ in 0..4 {
+            p.set_input(&crate::asking::told("given"), &element(wish("")), vec![70]).unwrap();
+            p.set_input("given", &element(list("")), vec![5]).unwrap();
+            gave = p.next_values().unwrap().into_iter().map(|o| o.words.to_vec()).collect();
+        }
+        assert_eq!(gave[0], if asks { vec![5, 70] } else { vec![5] }, "asks {asks}");
+        assert!(matches!(gave[1][..], [run, 70] if run > 0), "asks {asks}: {:?}", gave[1]);
+        assert_eq!(gave[2], [70], "asks {asks}");
+    }
+}
+
+/// What is told of an input node whose type is not answered back is refused by name, once.
+#[test]
+fn what_is_told_of_a_type_not_answered_back_is_refused() {
+    let s = Structure::default();
+    let input = s.input(&wish("").category_name()).named("given");
+    let reads = s.node("passive").named("reads");
+    reads.read("in", s.input(&list("").category_name()).named("numbers"));
+    reads.read("told", input.told());
+    s.output(reads.out("out")).named("out");
+    let refused = Program::compile(&s.built().unwrap(), &library(&Heard::default())).err().expect("refused");
+    assert!(matches!(&refused[..], [one] if one.why == Why::Unknown && one.at == "given.told" && one.reason.contains("not answered back")), "{refused:?}");
+}
+
 /// The two ends of an edge joined asynchronously both ways, as a test sees and holds them.
 #[derive(Default)]
 struct Ends {

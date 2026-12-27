@@ -2,7 +2,7 @@
 //! ([`Port::back`]): its receivers what they want, its source what it gives.
 //!
 //! Each side says it by an output of its own node ([`Port::says`]) and hears the other's by an
-//! optional input ([`Port::hears`]); no program wires them, and no edge of the structure carries
+//! optional input ([`Port::hears`]); no program needs to wire them, and no edge of the structure carries
 //! what is asked. Over every edge whose receivers all say something ([`carried`]):
 //!
 //! - *Back.* What a receiver says is a request standing at the source's end
@@ -15,7 +15,8 @@
 //! - *Forward.* What the source says reaches each receiver hearing it with the value it is said of,
 //!   in the same run and, over an asynchronous edge, in the same place of the queue. An input
 //!   node's is an input node of its own beside it ([`told`]), given with the next value set there
-//!   ([`crate::Program::set_input`]).
+//!   ([`crate::Program::set_input`]). A program may hand it to any other input of its type too, as
+//!   it does what a node says: by the output [`TOLD_PORT`] of the input node ([`wired`]).
 //!
 //! A receiver with strategies that says nothing wants all, and so all is wanted of its edge,
 //! whatever the others want: nothing is said over it, and the source gives all. A passive reader
@@ -26,7 +27,7 @@
 //!
 //! Not yet: over a gated edge, or an iterated one: refused by name.
 use crate::model::is_at;
-use crate::structure::{BuiltStructure, EdgeSpec, End, INPUT_PORT, InputSpec, NodeSpec, Timing};
+use crate::structure::{BuiltStructure, EdgeSpec, End, INPUT_PORT, InputSpec, NodeSpec, TOLD_PORT, Timing};
 use crate::{Component, Invalid, Library, Port, Receiver, Why};
 
 /// What [`told`], [`asked_of`] and the name of an output a request is said by begin with: no
@@ -162,9 +163,7 @@ pub(crate) fn carried(structure: &mut BuiltStructure, of: &mut Vec<usize>, lib: 
         let (mut tells, mut end) = (None, None);
         if structure.inputs.iter().any(|i| i.name == from.node) {
             end = Some(from.node.clone());
-            let input = InputSpec { name: told(&from.node), ty: back.category_name(), fields: vec![], knobs: vec![], places: Default::default() };
-            tells = Some(End { node: input.name.clone(), port: INPUT_PORT.into() });
-            structure.inputs.push(input);
+            tells = Some(telling(structure, &from.node, &back));
         } else if let Some((c, _)) = node(structure, &from) {
             let at = |p: &Port| End { node: from.node.clone(), port: p.name.into() };
             tells = said(&c, &from.port, &back).map(at);
@@ -201,6 +200,56 @@ pub(crate) fn carried(structure: &mut BuiltStructure, of: &mut Vec<usize>, lib: 
         }
     }
     refused
+}
+
+/// The end giving what is told of the value of input node `input`, `back` being its type: of the
+/// input node [`told`] of `structure`, added where it is not there yet.
+fn telling(structure: &mut BuiltStructure, input: &str, back: &Port) -> End {
+    let name = told(input);
+    if !structure.inputs.iter().any(|i| i.name == name) {
+        structure.inputs.push(InputSpec { name: name.clone(), ty: back.category_name(), fields: vec![], knobs: vec![], places: Default::default() });
+    }
+    End { node: name, port: INPUT_PORT.into() }
+}
+
+/// The members of `port` whose type is answered back, or itself, each with what is said back.
+fn answered(port: &Port) -> Vec<(&'static str, Port)> {
+    if let Some(back) = port.back {
+        return vec![(port.name, back(crate::PortRole::of(INPUT_PORT)))];
+    }
+    let members = port.parts.as_ref().filter(|p| p.members).map_or(0, |p| p.parts.len());
+    (0..members).flat_map(|k| answered(&port.member(k))).collect()
+}
+
+/// `structure` with each end naming what an input node's source tells ([`TOLD_PORT`]) that of the
+/// input node given it ([`told`]), which every stage after this takes as any input node; none where
+/// no end names it. Refused: of an input node whose type is not answered back, or has several
+/// members that are.
+pub(crate) fn wired(structure: &BuiltStructure, lib: &Library) -> (Option<BuiltStructure>, Vec<Invalid>) {
+    let ends = structure.edges.iter().map(|e| &e.from).chain(structure.outputs.iter().map(|o| &o.1));
+    let ends: Vec<&End> = ends.chain(structure.groups.iter().flat_map(|g| &g.members).map(|m| &m.1)).filter(|e| e.port == TOLD_PORT).collect();
+    let (mut out, mut refused) = (None, vec![]);
+    for i in structure.inputs.iter().filter(|i| ends.iter().any(|e| e.node == i.name)) {
+        let named = End { node: i.name.clone(), port: TOLD_PORT.into() };
+        // A type the library has not is refused where the input nodes are made.
+        let Ok(port) = crate::input::stored_type(lib, &i.ty) else { continue };
+        let out = out.get_or_insert_with(|| structure.clone());
+        let from = match &answered(&port)[..] {
+            [(member, back)] => telling(out, &member.replacen(INPUT_PORT, &i.name, 1), back),
+            all => {
+                let (why, said) = match all {
+                    [] => (Why::Unknown, format!("`{}` is not answered back: nothing is told of its values", i.ty)),
+                    _ => (Why::NotBuilt, format!("several members of `{}` are answered back, and to say which is not built", i.ty)),
+                };
+                refused.push(Invalid::new(why, &named, said));
+                out.refused.extend(out.edges.iter().filter(|e| e.from == named).map(|e| e.to.clone()));
+                continue;
+            }
+        };
+        let ends = out.edges.iter_mut().map(|e| &mut e.from).chain(out.outputs.iter_mut().map(|o| &mut o.1));
+        ends.chain(out.groups.iter_mut().flat_map(|g| &mut g.members).map(|m| &mut m.1)).filter(|e| **e == named).for_each(|e| *e = from.clone());
+    }
+    (out, refused)
 }
 
 /// Whether an edge of `structure` enters input `end`: the program's own says what it hears.

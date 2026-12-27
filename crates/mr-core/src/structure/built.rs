@@ -7,7 +7,8 @@
 //! An input node ([`InputSpec`]) is the caller's way of talking to the renderer: a value of a
 //! stored type, named by its category ([`crate::Port::category_name`], one or more words), set by
 //! whoever runs the program ([`crate::Program::set_input`]) and holding from the next run
-//! until set again. Its one output, [`INPUT_PORT`], is bound by ordinary edges.
+//! until set again. Its output [`INPUT_PORT`] is bound by ordinary edges, and so is [`TOLD_PORT`],
+//! what whoever sets it tells of its values, where its type is answered back ([`crate::asking`]).
 //! Before it is set its value is what the structure gives: the type's empty value (its stored form
 //! read from no words), each field given set in its first
 //! element ([`crate::Field`]). An input node nothing reads is dropped. An output node
@@ -313,8 +314,12 @@ pub struct GroupSpec {
     pub places: Places,
 }
 
-/// The name of an input node's one output, and of a whole group.
+/// The name of an input node's output giving its value, and of a whole group.
 pub const INPUT_PORT: &str = "value";
+
+/// The name of the output of an input node giving what its source tells of its values, where the
+/// input's type is answered back ([`crate::Port::back`]).
+pub const TOLD_PORT: &str = "told";
 
 /// A knob the program states of its own ([`crate::Structure::knob`]) and the value the structure was
 /// built with.

@@ -125,7 +125,7 @@ pub(crate) fn fed(c: &Component) -> Cow<'_, Component> {
 /// `structure` with each node with a list made of the component with its members ([`with`]), in
 /// the library returned under a name of its own; and what is refused: an edge into a list naming
 /// no member of it.
-pub(crate) fn listed<'a>(structure: Cow<'a, BuiltStructure>, lib: &'a Library) -> (Cow<'a, BuiltStructure>, Cow<'a, Library>, Vec<Invalid>) {
+pub(crate) fn listed<'g, 'l>(structure: Cow<'g, BuiltStructure>, lib: &'l Library) -> (Cow<'g, BuiltStructure>, Cow<'l, Library>, Vec<Invalid>) {
     let (mut structure, mut made_with, mut refused) = (structure, Cow::Borrowed(lib), vec![]);
     for n in 0..structure.nodes.len() {
         let node = &structure.nodes[n];

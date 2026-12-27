@@ -719,7 +719,9 @@ impl Described {
                 _ => Some(g.ty.clone()),
             };
         }
-        graph.inputs.iter().find(|i| output && i.name == end.node).map(|i| i.ty.clone())
+        // What is told of its value has the type of whatever reads it.
+        let value = output && end.port == mr_core::structure::INPUT_PORT;
+        graph.inputs.iter().find(|i| value && i.name == end.node).map(|i| i.ty.clone())
     }
 
     /// The type an edge is of: its source's, else its target's.

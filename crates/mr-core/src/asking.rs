@@ -13,7 +13,7 @@ mod carried;
 mod source;
 mod standing;
 
-pub(crate) use carried::{carried, hears, is_asked, said_by, with_told};
+pub(crate) use carried::{carried, hears, is_asked, said_by, wired, with_told};
 pub use carried::{told, told_of};
 pub use source::{Answer, Answers, Request, Source, Sourced, Sources};
 pub(crate) use standing::{Hearer, Standing};

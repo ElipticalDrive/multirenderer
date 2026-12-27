@@ -110,9 +110,12 @@ pub(crate) struct Featured<'a> {
     unsupported: Vec<Invalid>,
 }
 
-/// The first of [`stages`] of `structure`, each node of it made with its strategies
+/// The first of [`stages`] of `structure`, what its input nodes' sources tell wired
+/// ([`crate::asking::wired`]) and each node of it made with its strategies
 /// ([`crate::strategy::with_strategies`]), picked by the knobs `knobs` set since it was stated.
-pub(crate) fn featured<'a>(structure: &'a BuiltStructure, lib: &'a Library, knobs: &[Knob]) -> Featured<'a> {
+pub(crate) fn featured<'a>(structure: &BuiltStructure, lib: &'a Library, knobs: &[Knob]) -> Featured<'a> {
+    let (told, mut refused) = crate::asking::wired(structure, lib);
+    let structure = told.as_ref().unwrap_or(structure);
     let (with, wrong) = crate::strategy::with_strategies(structure, lib, knobs);
     let made = match &with {
         None => featured_with(structure, lib),
@@ -121,14 +124,16 @@ pub(crate) fn featured<'a>(structure: &'a BuiltStructure, lib: &'a Library, knob
             Featured { lib: Cow::Owned(lib.into_owned()), featured, features, origins, refused, lacking, unsupported }
         }
     };
-    Featured { refused: wrong.into_iter().chain(made.refused).collect(), ..made }
+    refused.extend(wrong);
+    refused.extend(made.refused);
+    Featured { refused, ..made }
 }
 
 /// [`featured`], its nodes made with their strategies: the edges into optional inputs its components
 /// do without left out ([`crate::meta::taken`]; one observed refused), its nodes given the members
 /// of their lists ([`crate::lists::listed`]), its generic parts made for the types bound to them
 /// ([`crate::split::typed`]), its features traced; what each refuses gathered.
-fn featured_with<'a>(structure: &'a BuiltStructure, lib: &'a Library) -> Featured<'a> {
+fn featured_with<'a>(structure: &BuiltStructure, lib: &'a Library) -> Featured<'a> {
     let given = structure;
     let (structure, kept) = crate::meta::taken(given, lib);
     // An edge observed is read or refused: one left out has no input whose value to hand out.
