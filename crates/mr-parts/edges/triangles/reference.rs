@@ -7,7 +7,8 @@ use crate::through::Through;
 use crate::reach::Reach;
 use mr_core::{Case, Mode, Ray};
 
-/// A point on an edge or corner of a triangle: a corner case of the node types meeting triangles.
+/// A point on an edge or corner of a triangle: a corner case of the node types meeting triangles,
+/// left free of each triangle by itself.
 /// Left free of who casts a view's rays, who rounds them, a ray that without rounding meets an edge
 /// exactly may fall on any side of it ([`nearest`]).
 pub const EDGE: Case = Case {
@@ -69,12 +70,6 @@ pub fn rectangle(cell: [i32; 3], normal: [i8; 3], extent: [u32; 2], material: u1
         }
         Triangle { corners, material, parts: super::none() }
     })
-}
-
-/// Whether the ray passes inside `tri`, decided exactly ([`super::sides`]): if so, whether from
-/// the side its normal points to.
-fn inside(tri: &Triangle, ray: &Ray, closed: bool) -> Option<bool> {
-    super::within(super::sides(ray.origin, ray.dir, tri.corners), closed).map(|sign| sign > 0)
 }
 
 /// Where the ray meets the plane of `tri` within `reach`, and the triangle's normal: the
@@ -206,12 +201,13 @@ fn on_each_side(set: impl Iterator<Item = Triangle>, through: &Through, ray: &Ra
 }
 
 /// The answer of rank `rules.rank` (the last where there are fewer) of the distinct answers the
-/// `rules` allow along `ray` within `reach` over the triangles `set` lists: per rule of the start
-/// and of the edges, the equally nearest triangles, each made a hit by `hit` (t, the normal,
-/// whether met from the side it points to, its index in `set`, the triangle), those the rule of
-/// overlaps keeps added to the answers by `allow` (none: a miss). Where the edges are left free and
-/// `through` is `ray` before whoever cast it rounded it, what is met on each side of the edges it
-/// meets exactly is allowed too.
+/// `rules` allow along `ray` within `reach` over the triangles `set` lists: the equally nearest
+/// triangles, each made a hit by `hit` (t, the normal, whether met from the side it points to, its
+/// index in `set`, the triangle), those the rule of overlaps keeps added to the answers by `allow`
+/// (none: a miss). Where the start or the edges are left free they are so of each triangle by
+/// itself: one met on its edge may be left out and one behind it met on its own. Where the edges are
+/// and `through` is `ray` before whoever cast it rounded it, what is met on each side of the edges
+/// it meets exactly is allowed too.
 pub fn nearest<H: Copy>(
     set: impl Iterator<Item = Triangle> + Clone,
     ray: &Ray,
@@ -230,23 +226,42 @@ pub fn nearest<H: Copy>(
             Overlap::Any => allow(&mut answers, &hits),
         }
     };
-    let ways = rules.starts.iter().flat_map(|&start| rules.closed.iter().map(move |&closed| (start, closed)));
-    for (start, closed) in ways {
-        // The nearest, in the order listed.
-        let mut near: Vec<Met> = vec![];
-        for (i, tri) in (0u32..).zip(set.clone()) {
-            // Whether it is inside is asked last, of those no farther than the nearest so far: by
-            // far the dearest of what must hold.
-            if let Some((t, n)) = plane(&tri, ray, reach)
-                && (start || t as f32 != reach.from)
-                && near.first().is_none_or(|&(b, ..)| t <= b)
-                && let Some(facing) = inside(&tri, ray, closed)
-            {
-                near.retain(|&(b, ..)| t == b);
-                near.push((t, n, facing, i, tri));
+    // Those met by some way of the rules, no farther than the nearest met by every way, `end`; with
+    // each whether every way meets it.
+    let (mut near, mut end): (Vec<(Met, bool)>, f64) = (vec![], f64::INFINITY);
+    for (i, tri) in (0u32..).zip(set.clone()) {
+        // Whether it is inside is asked last, of those no farther than that: by far the dearest of
+        // what must hold.
+        if let Some((t, n)) = plane(&tri, ray, reach)
+            && t <= end
+            && let started = t as f32 == reach.from
+            && rules.starts.iter().any(|&met| met || !started)
+        {
+            let sides = super::sides(ray.origin, ray.dir, tri.corners);
+            let mut ways = rules.closed.iter().map(|&closed| super::within(sides, closed));
+            let Some(sign) = ways.clone().flatten().next() else { continue };
+            let sure = ways.all(|way| way.is_some()) && rules.starts.iter().all(|&met| met || !started);
+            if sure {
+                end = t;
+                near.retain(|((b, ..), _)| *b <= t);
             }
+            near.push(((t, n, sign > 0, i, tri), sure));
         }
-        allowing(&near);
+    }
+    // Each is the answer where those before it are left out: the nearer, and of equally near ones
+    // those the rule of overlaps prefers. None is where all are.
+    if matches!(rules.overlap, Overlap::Last) {
+        near.reverse();
+    }
+    near.sort_by(|((a, ..), _), ((b, ..), _)| a.total_cmp(b));
+    let last = match rules.overlap {
+        Overlap::Any => None,
+        Overlap::First | Overlap::Last => near.iter().position(|(_, sure)| *sure),
+    };
+    near.truncate(last.map_or(near.len(), |k| k + 1));
+    near.iter().for_each(|(met, _)| allowing(std::slice::from_ref(met)));
+    if end == f64::INFINITY {
+        allowing(&[]);
     }
     if let Some(through) = through.filter(|_| rules.any_side()) {
         on_each_side(set, through, ray, reach).iter().for_each(|near| allowing(near));

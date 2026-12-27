@@ -257,6 +257,25 @@ fn free() -> Vec<Known> {
             });
         }
     }
+    // Two triangles met on an edge each, one behind the other: a ray in the plane x = 2, where both
+    // have their edge from b to c and end. From (2, 0, 3) along (0, 1, -1) it is at (2, 1, 2) at
+    // t = 1, the middle of the first's (material 5, in the plane z = 2, met from above), and at
+    // (2, 2, 1) at t = 2, the middle of the second's (3, in y = 2). Whether an edge is the triangle's
+    // is free of each of them: the first, the second with the first left out, a miss with both.
+    let ends = [tri([0.0, 0.0, 2.0], [2.0, 0.0, 2.0], [2.0, 2.0, 2.0], 5), tri([0.0, 2.0, 0.0], [2.0, 2.0, 2.0], [2.0, 2.0, 0.0], 3)];
+    let (first, second) = (hit(1.0, [2, 1, 1], UP, 5, [0.5, 0.5], 1), hit(2.0, [2, 2, 0], [0.0, -1.0, 0.0], 3, [0.5, 0.5], 2));
+    // A third behind them (4, in the plane z = 0, met at t = 3 at (2, 3, 0)) that the ray passes
+    // inside of is met by every rule: it stands in the miss's place.
+    let behind = tri([0.0, 0.0, 0.0], [8.0, 0.0, 0.0], [0.0, 8.0, 0.0], 4);
+    let third = hit(3.0, [2, 3, -1], UP, 4, [0.25, 0.375], 3);
+    for (rank, (alone, before)) in RANKS.into_iter().zip([(first, first), (second, second), (None, third), (None, third)]) {
+        let asked = |want| vec![(ray([2.0, 0.0, 3.0], [0.0, 1.0, -1.0]), 100.0, want)];
+        all.push(Known {
+            name: "an edge before an edge, each its triangle's or not",
+            at: vec![("edge", "any"), ("rank", rank)],
+            frames: vec![frame(ends.to_vec(), asked(alone)), frame([&ends[..], &[behind]].concat(), asked(before))],
+        });
+    }
     // From a point of two triangles in one place (materials 2 and 3), a third (4) at t = 2 behind
     // them: where the start is free and the overlap too, each of the two is an answer, then the
     // third.
