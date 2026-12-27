@@ -529,6 +529,60 @@ fn an_optional_input_no_generator_feeds_fails_the_check() {
     }
 }
 
+/// So does one of a generator the component is fed by, however far back: it is named, with the input
+/// and why nothing gives it. A generator lacking a value it needs is none of those feeding it, whatever
+/// else it lacks.
+#[test]
+fn an_optional_input_of_a_generator_nothing_feeds_fails_the_check() {
+    const NONE: &[&str] = &[];
+    const ITSELF: &[&str] = &["starved"];
+    // What feeds the component, the generators of the starved one's hint, whether it needs another
+    // input too that nothing feeds, and why the check fails, if it does.
+    for (feeding, hints, needed, why) in [
+        (&["starved"][..], NONE, false, Some("its type lists no generator")),
+        (&["starved"], ITSELF, false, Some("`starved` gives no value of it")),
+        (&["over_starved"], NONE, false, Some("its type lists no generator")),
+        (&["seeded_member", "starved"], NONE, false, Some("its type lists no generator")),
+        (&["seeded_member", "starved"], NONE, true, None),
+    ] {
+        let mut lib = hinted_library();
+        mr_testing::retyped(&mut lib, "planted_duo", || {
+            let some = |name, e| InputOf::new(name, e).had_by_some().needed_by_some();
+            let mut ty = planted_type::<Duo>(vec![], vec![("out", EdgeOf::of::<Listed>())], &[MetaField::IS_SOURCE]);
+            ty.inputs = vec![some("over", EdgeOf::of::<Listed>()), some("hint", EdgeOf::of::<Vec<u32>>()), some("more", EdgeOf::of::<Vec<u32>>())];
+            ty
+        });
+        let reading = |inputs: Vec<Port>| {
+            let mut c = seeded::<true>();
+            c.functions[0].reads = (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect();
+            Component { inputs, ..c }
+        };
+        let fed = move |is, hint| {
+            let mut c = hinted(is, hint);
+            c.inputs[0].generators = feeding;
+            c
+        };
+        lib.components_mut().extend([
+            ("starved", mr_core::component_of::<Duo>(move || {
+                let more = needed.then(|| list("more").generators(NONE));
+                reading([list("hint").generators(hints).optional()].into_iter().chain(more).collect())
+            })),
+            ("over_starved", mr_core::component_of::<Duo>(move || reading(vec![listed("over").generators(ITSELF)]))),
+            ("hinted_reference", mr_core::component_of::<Up>(move || fed(REFERENCE, None))),
+            ("hinted", mr_core::component_of::<Up>(move || fed(TECHNIQUE, None))),
+        ]);
+        let scores = check(&lib, "hinted", &Sampling { seeds: vec![1], frames: 1, ways: Sampling::WAYS });
+        assert!(!scores.is_empty(), "no score");
+        for s in scores {
+            match (why, &s.outcome) {
+                (None, Ok(ideal)) => assert!(ideal.total > 0 && ideal.equal == ideal.total, "{s}"),
+                (Some(why), Err(e)) => assert!(!e.unreachable && e.why.contains("generator `starved`") && e.why.contains("`hint`") && e.why.contains(why), "{e}"),
+                (_, outcome) => panic!("{feeding:?}, {hints:?}: {outcome:?}"),
+            }
+        }
+    }
+}
+
 /// An optional input of no feature is fed one way more, not connected, the others fed as ever: a
 /// node wrong only there scores less, whether or not its reference takes that input, and one right
 /// there scores fully.

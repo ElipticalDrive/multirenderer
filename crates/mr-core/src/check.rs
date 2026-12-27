@@ -1493,7 +1493,7 @@ type Valued = (String, Stored, Vec<u32>);
 /// a type nothing gives, those its stored form makes of drawn words, as those values hold them.
 fn values_of(lib: &Library, port: &crate::Port, place: &Place) -> Result<(Vec<Valued>, usize), String> {
     let stored = port.stored_form().ok_or("no stored form to compare its values by")?;
-    let ways = providers(lib, port, &[], &[], place, 0, 4, false);
+    let ways = providers(lib, port, &[], &[], place, 0, 4, false)?;
     let mut out = vec![];
     if ways.is_empty() {
         let drawn = |len: usize| -> Vec<u32> { (0..len * stored.words).map(|i| (i as u32).wrapping_mul(2_654_435_761) % 1000).collect() };
@@ -1678,9 +1678,10 @@ const DEPTH: usize = 5;
 
 /// Every way of providing a value to input `port` inside each of `inside` to a node at `place`,
 /// what its generators are fed inside the regions of their types among `made`, in the order to
-/// try ([`ways_of`]); with `truth`, by those giving the truth of what they give too.
+/// try ([`ways_of`]); with `truth`, by those giving the truth of what they give too. Refused where a
+/// generator among them has an input nothing feeds ([`unfed`]).
 #[allow(clippy::too_many_arguments)]
-fn providers(lib: &Library, port: &crate::Port, inside: &[Region], made: &[Region], place: &Place, seed: u32, cap: usize, truth: bool) -> Vec<Provided> {
+fn providers(lib: &Library, port: &crate::Port, inside: &[Region], made: &[Region], place: &Place, seed: u32, cap: usize, truth: bool) -> Result<Vec<Provided>, String> {
     ways_of(lib, port, inside, made, place, DEPTH, seed, cap, truth, &mut HashMap::new())
 }
 
@@ -1738,12 +1739,25 @@ fn unprovided(lib: &Library, port: &crate::Port, inside: &[Region]) -> String {
     let made = lib.made();
     let why = |name: &&str| match giver(&made, name, port, inside, false) {
         Err(why) => format!("`{name}` {why}"),
-        Ok(_) => format!("`{name}` cannot be fed itself, an input it needs having no value or its inputs none of the same data"),
+        Ok(_) => format!("`{name}` cannot be fed itself, an input it needs having no value, its inputs none of the same data or {DEPTH} generators standing before it"),
     };
     match port.generators {
         [] => "its type lists no generator".into(),
         all => format!("of the generators its type lists {}", all.iter().map(why).collect::<Vec<_>>().join("; ")),
     }
+}
+
+/// Refuses that nothing provides input `port` of `who` (`c`, at `modes`) inside `inside`, naming both
+/// and why each generator its type lists does not ([`unprovided`]): one rule for the component
+/// checked, the probes of what it gives and the generators it is fed by. One a feature left out takes
+/// away is not there to be fed; any other is, needed or not: a score made without it would not say so.
+fn unfed(lib: &Library, who: &str, c: &Component, modes: &[(&'static str, Mode)], port: &crate::Port, inside: &[Region]) -> Result<(), String> {
+    if !port.exists(|f| !left_without(c, modes, f)) {
+        return Ok(());
+    }
+    let names: Vec<&str> = inside.iter().map(|r| r.name).collect();
+    let at = if names.is_empty() { String::new() } else { format!(" inside {}", names.join(", ")) };
+    Err(format!("{who}: nothing provides its input `{}` ({}){at}: {}", port.name, port.category_name(), unprovided(lib, port, inside)))
 }
 
 /// [`providers`], the ways found kept in `known`. The providers are the generators the input's
@@ -1755,19 +1769,20 @@ fn unprovided(lib: &Library, port: &crate::Port, inside: &[Region]) -> String {
 /// ways), left to the compiler, then at `place` where it has code there; then the first
 /// generator's inputs' other ways, one input at a time, the others at their first, those of the
 /// same data together ([`Together`]). A generator whose first ways of such inputs have no source
-/// in common gives none. The first
+/// in common gives none, as one whose needed input has no way; one that can be fed but for an input
+/// it can do without is refused ([`unfed`]). The first
 /// way is the reference generator's; a generator's own inputs are made the same way, inside the
 /// regions of their type among `made`, else anywhere.
 #[allow(clippy::too_many_arguments)]
-fn ways_of(lib: &Library, port: &crate::Port, inside: &[Region], made: &[Region], place: &Place, depth: usize, seed: u32, cap: usize, truth: bool, known: &mut Found) -> Vec<Provided> {
+fn ways_of(lib: &Library, port: &crate::Port, inside: &[Region], made: &[Region], place: &Place, depth: usize, seed: u32, cap: usize, truth: bool, known: &mut Found) -> Result<Vec<Provided>, String> {
     if depth == 0 {
-        return vec![];
+        return Ok(vec![]);
     }
     let ty = port.typed();
     let number = |r: &Region| if let Takes::Number(n) = r.takes { Some(n.to_bits()) } else { None };
     let key: Asked = (ty, port.reads.iter().map(|(r, _)| *r).collect(), inside.iter().map(|r| (r.name, number(r))).collect(), depth);
     if let Some(ways) = known.get(&key) {
-        return ways.clone();
+        return Ok(ways.clone());
     }
     let unit = place.unit.as_ref().map(|(k, _)| k.as_str());
     let lib_made = lib.made();
@@ -1777,17 +1792,20 @@ fn ways_of(lib: &Library, port: &crate::Port, inside: &[Region], made: &[Region]
     for (p, o, stay) in generators {
         let c = &*crate::lists::fed(&p.component);
         let lead = firsts.is_empty();
-        // Its inputs, each with its ways; none where one it always needs has none.
+        // Its inputs, each with its ways; none where one it always needs has none, whatever is
+        // refused of the others.
         let mut inputs: Vec<(usize, Vec<Provided>)> = vec![];
-        let mut fed = true;
+        let (mut fed, mut refused) = (true, Ok(()));
         for (i, input) in c.inputs.iter().enumerate().filter(|(_, p)| !p.list) {
             let within: Vec<Region> = made.iter().filter(|m| (m.ty)() == input.typed()).copied().collect();
-            let ways = ways_of(lib, input, &within, made, place, depth - 1, seed, cap, false, known);
-            if !ways.is_empty() {
-                inputs.push((i, ways));
-            } else if input.need == Need::Always {
-                fed = false;
-                break;
+            match ways_of(lib, input, &within, made, place, depth - 1, seed, cap, false, known) {
+                Ok(ways) if !ways.is_empty() => inputs.push((i, ways)),
+                Ok(_) if input.need == Need::Always => {
+                    fed = false;
+                    break;
+                }
+                Ok(_) => refused = refused.and_then(|()| unfed(lib, &format!("generator `{}`", p.name), c, &[], input, &within)),
+                Err(why) => refused = refused.and(Err(why)),
             }
         }
         let together = Together::of(lib, &same_data(lib, c), &inputs.iter().map(|(i, ways)| (*i, ways.iter().map(|(w, _)| w).collect())).collect::<Vec<_>>());
@@ -1795,6 +1813,7 @@ fn ways_of(lib: &Library, port: &crate::Port, inside: &[Region], made: &[Region]
         if !fed || !together.agree(&at_first) {
             continue;
         }
+        refused?;
         // At `place` only where it has code there: else no way, refused whatever the device.
         let at_place = lib.has_code(c, place.api).then_some((unit, Some(place.api)));
         for (j, (k, api)) in [(None, None)].into_iter().chain(at_place).enumerate() {
@@ -1828,7 +1847,7 @@ fn ways_of(lib: &Library, port: &crate::Port, inside: &[Region], made: &[Region]
     firsts.extend(rest);
     firsts.truncate(cap);
     known.insert(key, firsts.clone());
-    firsts
+    Ok(firsts)
 }
 
 /// The groups of inputs of `c` its node type states to be of the same data
@@ -2192,8 +2211,9 @@ fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Com
             base.node(n, generator(lib, probe));
             base.edge(lib, edge((node_id, from), (&id, pc.inputs[probed].name)));
             for (i, input) in pc.inputs.iter().enumerate().filter(|&(i, _)| i != probed) {
-                let Some(((way, at, port), _)) = providers(lib, input, &[], &[], place, seed, cap, false).into_iter().next() else {
-                    return Err(format!("nothing provides {} to the probe {probe}: {}", input.category_name(), unprovided(lib, input, &[])));
+                let Some(((way, at, port), _)) = providers(lib, input, &[], &[], place, seed, cap, false)?.into_iter().next() else {
+                    unfed(lib, &format!("probe `{probe}`"), &pc, &[], input, &[])?;
+                    continue;
                 };
                 let from = base.splice(lib, &way, &format!("q{o}{who}_{i}_"), &at);
                 base.edge(lib, edge((&from, port), (&id, input.name)));
@@ -2286,20 +2306,14 @@ fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Com
                 asked.reads.push(read);
             }
         }
-        let mut ways = providers(lib, &asked, &inside, &deep, place, seed.wrapping_add(like.wrapping_mul(0x1_0001)), cap, i < own_inputs && c.outputs.iter().any(|o| o.towards == Some(input.name)));
+        let mut ways = providers(lib, &asked, &inside, &deep, place, seed.wrapping_add(like.wrapping_mul(0x1_0001)), cap, i < own_inputs && c.outputs.iter().any(|o| o.towards == Some(input.name)))?;
         // An input made from none of it is sampled as usual.
         if ways.iter().any(|(w, _)| makes(lib, w, &deep)) {
             ways.retain(|(w, _)| makes(lib, w, &deep));
         }
         if ways.is_empty() {
-            // One a feature left out takes away is not there to be fed; any other is, needed or not:
-            // a score made without it would not say so.
-            if !input.exists(|f| !left_without(c, modes, f)) {
-                continue;
-            }
-            let names: Vec<&str> = inside.iter().map(|r| r.name).collect();
-            let at = if names.is_empty() { String::new() } else { format!(" inside {}", names.join(", ")) };
-            return Err(format!("component `{name}`: nothing provides its input `{}` ({}){at}: {}", input.name, input.category_name(), unprovided(lib, &asked, &inside)));
+            unfed(lib, &format!("component `{name}`"), c, modes, &asked, &inside)?;
+            continue;
         }
         let (mut ways, mut own): (Vec<Way>, Vec<bool>) = ways.into_iter().unzip();
         // The cases it states of its own after its type's, once: not again inside a corner case's
@@ -2786,7 +2800,8 @@ fn check_untallied(lib: &Library, name: &str, sampling: &Sampling) -> Vec<Score>
                 let deep = deep(&c, &made);
                 let mut unfed = vec![];
                 for p in c.inputs.iter().filter(|_| !deep.is_empty()) {
-                    let ways = providers(lib, p, &[], &deep, place, 0, sampling.ways, false);
+                    // One refused fails the check below, saying why.
+                    let ways = providers(lib, p, &[], &deep, place, 0, sampling.ways, false).unwrap_or_default();
                     let making: Vec<&Way> = ways.iter().map(|(w, _)| w).filter(|w| makes(lib, w, &deep)).collect();
                     if making.iter().any(|w| runs_at(lib, w, place)) {
                         regions.extend(deep.iter().map(|m| (p.name, m.name)));
