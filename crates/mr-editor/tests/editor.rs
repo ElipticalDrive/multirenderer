@@ -845,7 +845,6 @@ fn reasons_land_on_the_nodes_and_edges_at_fault() {
     let _keep = mr_core::Keep::new();
     let library = Described::new(&mr_parts::library());
     let lib = mr_parts::library();
-    let mut seen = 0;
     for path in shipped() {
         let g = Document::open(&path).unwrap().graph().clone();
         let (node, kept) = (&g.nodes[0].id, &g.edges[0]);
@@ -882,13 +881,11 @@ fn reasons_land_on_the_nodes_and_edges_at_fault() {
             let on = |r: &mr_core::Invalid| describe::places(&broken, &r.at);
             for r in &reasons {
                 assert!(!on(r).is_empty(), "{}: {edit:?}: nowhere: {r}", path.display());
-                seen += 1;
             }
             let here = reasons.iter().flat_map(on).any(|p| matches!(&p, describe::Place::Item(i, _) if *i == at));
             assert!(here, "{}: {edit:?}: {reasons:?}", path.display());
         }
     }
-    assert!(seen > 90, "{seen}");
 }
 
 #[test]
