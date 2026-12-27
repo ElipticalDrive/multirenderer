@@ -319,6 +319,43 @@ pub(crate) fn settled(producers: &[Producer]) -> bool {
     producers.first().is_none_or(|p| p.shared.scheduler.settled(producers.iter().map(|p| &p.shared.task)))
 }
 
+/// A program about to settle: each of `producers` that never ran and reads another that never did
+/// starts no run until that one gave ([`release_first`]). It would run on nothing at once, and with
+/// what it made so waiting for its reader make no other: every value its reader takes would be of
+/// the values before.
+pub(crate) fn hold_first(producers: &[Producer]) {
+    let new: Vec<&Producer> = producers.iter().filter(|p| p.is_task() && p.shared.lock().begun == 0).collect();
+    for p in &new {
+        let reads = |f: &&Feed| !f.runs_nobody() && !Arc::ptr_eq(&f.0, &p.shared) && new.iter().any(|q| Arc::ptr_eq(&q.shared, &f.0));
+        if p.feeds.iter().any(|f| reads(&f)) {
+            p.shared.lock().waits_first = true;
+        }
+    }
+}
+
+/// `producers` running nothing until something changes, those held ([`hold_first`]) go on that wait
+/// for no other held, but on a ring for each other: what reads those waits still, for what they
+/// give. Whether any was held.
+pub(crate) fn release_first(producers: &[Producer]) -> bool {
+    let held: Vec<&Producer> = producers.iter().filter(|p| p.shared.lock().waits_first).collect();
+    let at = |f: &Feed| held.iter().position(|p| Arc::ptr_eq(&p.shared, &f.0));
+    // Those held it waits for, at any depth.
+    let awaited = |k: usize| {
+        let (mut all, mut todo) = (BTreeSet::new(), vec![k]);
+        while let Some(i) = todo.pop() {
+            todo.extend(held[i].feeds.iter().filter(|f| !f.runs_nobody()).filter_map(at).filter(|&j| all.insert(j)));
+        }
+        all
+    };
+    let awaited: Vec<BTreeSet<usize>> = (0..held.len()).map(awaited).collect();
+    for k in (0..held.len()).filter(|k| awaited[*k].iter().all(|j| awaited[*j].contains(k))) {
+        let mut line = held[k].shared.lock();
+        line.waits_first = false;
+        held[k].shared.rouse(&line);
+    }
+    !held.is_empty()
+}
+
 /// Deterministic, runs each of `producers` once at most ([`Scheduler::round`]).
 pub(crate) fn round(producers: &[Producer]) {
     if let Some(p) = producers.first() {

@@ -251,7 +251,11 @@ impl PartProgram {
         let asked = self.program.is_asked() || self.program.feeds().iter().any(|f| f.any(Queue::own_waits));
         let asked_anew = self.program.is_asked_anew();
         // The producers it reads start once it is started, no value of theirs waited for by a run.
-        if self.runs != Runs::Always && shared.lock().started {
+        let start = {
+            let line = shared.lock();
+            line.started && (self.runs != Runs::Always || line.waits_first)
+        };
+        if start {
             self.program.start_producers();
         }
         let heard = self.program.has_news();

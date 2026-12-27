@@ -74,8 +74,9 @@
 //! feed producers to any depth, in chains, trees and cycles. No part needs a value for its first
 //! run, so on a cycle none waits for another's: each runs as the next wants what it makes, and
 //! where each has a value waiting for the next, all stand until a reader outside the cycle wants
-//! one. The caller's program owns every producer, and dropping it stops them all. An input node in
-//! a producer's part is set by the caller as in its own part, in every part holding it; the value
+//! one. As a program settles ([`Program::settle`]) a part's first run does wait for the first of
+//! what it reads, but on a cycle. The caller's program owns every producer, and dropping it stops
+//! them all. An input node in a producer's part is set by the caller as in its own part, in every part holding it; the value
 //! reaches each one's next run, the last where several were set since a run began, the caller never
 //! waiting for a run under way. What is said of its values ([`crate::asking`]) is set with them, so
 //! that no run takes the one without the other.
@@ -160,6 +161,6 @@ pub(crate) use open::{Called, Gift, HandedClosure, empties, handed, stored_besid
 pub(crate) use parts::{AsyncEdge, Split, Together, split};
 pub use producer::AskedInRuns;
 pub use producer::Paused;
-pub(crate) use producer::{Lines, Instead, Producer, Sets, asked_in_runs, mark_read, round, settled, stand_in, standing};
+pub(crate) use producer::{Lines, Instead, Producer, Sets, asked_in_runs, hold_first, mark_read, release_first, round, settled, stand_in, standing};
 pub(crate) use queue::{Begun, Crossing, KNOBS, Mark, Nodes, OfPorts, PartId, There, Words, waiting};
 pub(crate) use run::{Arrival, ComesFrom, Feed, Gives, Taken, Tap, arrive_as, arrived_there, feeds, takes_there};

@@ -59,6 +59,8 @@ pub(super) struct Line {
     pub(super) asked: usize,
     /// Programs are being compiled anew: the producer runs nothing and gives nothing.
     pub(super) paused: bool,
+    /// Its first run waits for what it reads to be given a first time ([`super::producer::hold_first`]).
+    pub(super) waits_first: bool,
     /// A run of the producer is under way.
     pub(super) in_run: bool,
     /// How many runs of the producer began.
@@ -189,9 +191,9 @@ impl Line {
     }
 
     /// Whether the producer is to start nothing now: it stops with its program, a change waits
-    /// for it, or programs are being compiled anew.
+    /// for it, programs are being compiled anew, or its first run waits.
     pub(super) fn held(&self) -> bool {
-        !self.has_program || self.asked > 0 || self.paused
+        !self.has_program || self.asked > 0 || self.paused || self.waits_first
     }
 }
 

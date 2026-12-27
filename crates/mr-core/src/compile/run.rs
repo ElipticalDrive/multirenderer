@@ -570,17 +570,29 @@ impl Program {
     pub fn settle(&mut self) {
         // All the sources give as they are asked now is there before a section first runs: one that
         // ran on less has no room for a value more until a run takes that one. Deterministic, a
-        // source is asked as a run begins.
+        // source is asked as a run begins. So of a section reading another: it first runs once
+        // that one gave.
         if !self.options.deterministic {
             self.take_waited();
+            asynchronous::hold_first(&self.producers);
         }
         self.start_producers();
         loop {
             if !self.options.deterministic {
                 self.take_answers();
             }
-            if self.failed.is_some() || self.rests() {
+            if self.failed.is_some() {
+                while asynchronous::release_first(&self.producers) {}
                 return;
+            }
+            // Asked once a turn: ending between two askings, they would rest with one still held.
+            if asynchronous::settled(&self.producers) {
+                if asynchronous::release_first(&self.producers) {
+                    continue;
+                }
+                if self.rests() {
+                    return;
+                }
             }
             self.producers_turn();
             std::thread::yield_now();

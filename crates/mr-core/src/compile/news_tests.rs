@@ -456,6 +456,55 @@ fn a_program_of_constants_settles() {
     }
 }
 
+/// Run settled, a program shows in run K the value K of what counts, through however many sections
+/// it comes: none runs before the one it reads gave, or run K would show the value before. Sections
+/// on a cycle, each waiting so for the other, settle too.
+#[test]
+fn a_run_settled_shows_the_value_of_its_number_through_every_section() {
+    let compiled = |write: &dyn Fn(&Structure)| {
+        let options = Options { merge: Merge::Off, builds: crate::Builds::Wait, ..Options::default() };
+        Program::compile_with(&built(write), &library(&Runs::default()), options).unwrap_or_else(|e| panic!("{e:?}"))
+    };
+    let next = |p: &mut Program| {
+        p.settle();
+        p.next_values().unwrap()[0].words.first().copied()
+    };
+    for between in 0..4 {
+        for _ in 0..20 {
+            let mut p = compiled(&|s| {
+                let mut last = node(s, "counts", "counts", (0, 0));
+                for k in 0..between {
+                    let stands = node(s, "shows", &format!("between{k}"), (10 + k, 0));
+                    stands.read("a", last.out("out")).asynchronous();
+                    last = stands;
+                }
+                show(s, last);
+            });
+            let shown: Vec<_> = (0..4).map(|_| next(&mut p)).collect();
+            assert_eq!(shown, [1, 2, 3, 4].map(Some), "{between} sections between");
+        }
+    }
+    let mut p = compiled(&|s| {
+        let (one, other) = (node(s, "shows", "one", (10, 1)), node(s, "shows", "other", (11, 1)));
+        one.read("a", other.out("out")).asynchronous();
+        other.read("a", one.out("out")).asynchronous();
+        show(s, one);
+    });
+    assert!((0..4).all(|_| next(&mut p).is_some_and(|v| v > 0)));
+    // What reads one of such a cycle waits for it: `one` gives 1 of nothing first.
+    for _ in 0..20 {
+        let mut p = compiled(&|s| {
+            let (one, other) = (node(s, "shows", "one", (10, 1)), node(s, "shows", "other", (11, 1)));
+            one.read("a", other.out("out")).asynchronous();
+            other.read("a", one.out("out")).asynchronous();
+            let behind = node(s, "shows", "behind", (12, 100));
+            behind.read("a", one.out("out")).asynchronous();
+            show(s, behind);
+        });
+        assert!(next(&mut p).is_some_and(|v| v > 100), "it ran before what it reads gave");
+    }
+}
+
 /// A check shows what feeds what it checks as that took it: run settled, both show in run K the
 /// value K, the one straight and the other over an asynchronous edge.
 #[test]
