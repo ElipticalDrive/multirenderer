@@ -558,6 +558,9 @@ pub(crate) struct Session {
     at: At,
     /// What the far side runs over it ([`identity`]).
     identity: String,
+    /// Held by whoever only looks whether it goes on ([`Session::look`]), before `state`: one
+    /// looking is no shot, and is waited for.
+    looks: Mutex<()>,
     state: Mutex<State>,
 }
 
@@ -690,31 +693,36 @@ impl Session {
         open.iter().find(|(k, _)| k == key).and_then(|(_, s)| s.upgrade())
     }
 
-    /// Its state as it is now, without waiting: none in the middle of a shot.
-    fn state_now(&self) -> Option<std::sync::MutexGuard<'_, State>> {
-        match self.state.try_lock() {
-            Ok(state) => Some(state),
-            Err(TryLockError::Poisoned(e)) => Some(e.into_inner()),
-            Err(TryLockError::WouldBlock) => None,
-        }
+    /// `seen` of its state as it is now, without waiting for the far side: none in the middle of a
+    /// shot. Another looking is waited for: a run that took it for a shot would go on not knowing
+    /// that the connection ended.
+    fn look<T>(&self, seen: impl FnOnce(&mut State) -> T) -> Option<T> {
+        // Let go of after the state.
+        let _alone = self.looks.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = match self.state.try_lock() {
+            Ok(state) => state,
+            Err(TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(TryLockError::WouldBlock) => return None,
+        };
+        Some(seen(&mut state))
     }
 
     /// Why no program compiled from now on is given it, if so, as far as this side can tell
     /// without asking the far one or waiting: one in the middle of a shot is not known to have
     /// ended.
     fn ended(&self) -> Option<&'static str> {
-        let mut state = self.state_now()?;
-        match state.lives(&self.at) {
+        self.look(|state| match state.lives(&self.at) {
             false => Some("the connection is lost"),
             true => state.failed.then_some("the program there failed"),
-        }
+        })?
     }
 
     /// Why the connection is lost, where it is as far as [`Session::ended`] can tell.
     fn lost(&self) -> Option<Lost> {
-        let mut state = self.state_now()?;
-        state.lives(&self.at);
-        state.stream.as_ref().err().cloned()
+        self.look(|state| {
+            state.lives(&self.at);
+            state.stream.as_ref().err().cloned()
+        })?
     }
 
     /// Connects to far machine `machine`, as the run says where it is, shows it the key, names
@@ -746,7 +754,7 @@ impl Session {
         }
         let holds = told.clone();
         let state = State { stream: Ok(stream), failed: false, holds, restarted: vec![], given: HashMap::new(), left: false, got: Default::default(), told: vec![] };
-        Ok(Session { at, identity: identity.into(), state: Mutex::new(state) })
+        Ok(Session { at, identity: identity.into(), looks: Mutex::new(()), state: Mutex::new(state) })
     }
 
     /// The machine and its address, as messages say them.
@@ -1064,4 +1072,39 @@ fn shown_key(stream: &mut TcpStream) -> Option<Vec<u8>> {
     let mut message = len.to_vec();
     stream.take(n).read_to_end(&mut message).ok()?;
     In::receive(&mut &message[..]).ok()?.bytes().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A connection that ended is found lost by one looking while another looks at it: a look is no
+    /// shot, which alone is not waited for.
+    #[test]
+    fn one_looking_hides_no_loss_from_another() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let stream = TcpStream::connect(address).unwrap();
+        drop(listener.accept().unwrap());
+        // Its end is there: read, not taken.
+        assert_eq!(stream.peek(&mut [0]).unwrap(), 0);
+        let at = At { machine: "looked".into(), address, wait: AtomicU32::new(0) };
+        let state = State { stream: Ok(stream), failed: false, holds: Told::default(), restarted: vec![], given: HashMap::new(), left: false, got: Default::default(), told: vec![] };
+        let session = Session { at, identity: String::new(), looks: Mutex::new(()), state: Mutex::new(state) };
+        std::thread::scope(|threads| {
+            let (session, (say, said)) = (&session, std::sync::mpsc::channel());
+            let early = session.look(|_| {
+                threads.spawn(move || say.send(session.lost().is_some()));
+                // Answered while this one still looks, it could not have known.
+                said.recv_timeout(Duration::from_millis(200))
+            });
+            let found = early.expect("no shot is under way").or_else(|_| said.recv());
+            assert!(found.unwrap(), "the loss was hidden by one looking");
+        });
+        // In the middle of a shot it is not waited for, and not known.
+        let shot = session.state();
+        assert!(session.lost().is_none());
+        drop(shot);
+        assert!(session.lost().is_some());
+    }
 }
