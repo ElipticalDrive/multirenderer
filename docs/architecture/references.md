@@ -9,26 +9,30 @@
 ### Q8 What a node type is
 
 - A node type is a job and its contract: what all its components have in common. The contract holds
-  the job in words, the inputs every component requires and the outputs every component gives, each
-  with its edge type, the corner cases ([Q15]), the roles its components' inputs and outputs may
-  have, and a reference covering it ([Q9]). A component says what makes it unique and holds the
+  the job in words, the roles its components' inputs and outputs may have, each with its edge type,
+  which of them every component requires or gives, the corner cases ([Q15]), and a reference
+  covering it ([Q9]). A component says what makes it unique and holds the
   implementation (owner, 2026-12-27). Its functions' facts are no part of the contract: they say how
   and not what (owner, 2026-11-30).
 - A role is one specific use of what comes in or goes out, as fine as background against foreground:
-  the edge type says what the data is, the role how it is used. The contract gives each role a name
-  and a unique value, and fixes the edge type of those every component requires or gives, and of no
-  other. A component describes each of its inputs and outputs by a role, never by a name or a number
-  of its own; a role that does not exist does not compile. Its inputs are a set keyed by role, not a
-  list: an edge is connected by the role, and a node's code reads by it. A component may have any
-  number of inputs of one role, which says only that it does not matter which of them is which
-  (owner, 2026-12-27). **◇** They are then of one edge type and are read in the order the structure
-  gives them.
-- An input the contract does not require is its component's own: the component gives it a role and
-  an edge type and may declare it optional, meaning that unconnected is no fault; it may as well
-  require it. An output not every component gives is its component's own in the same way (owner,
-  2026-12-27). **◇** Where the reference judging the component has none of that role and edge type,
-  the component is fed the input alone, or its output is compared with nothing, and it is marked as
-  not fully tested there ([Q15]). **◇** A component that does not fit the contract is refused by the
+  the edge type says what the data is, the role how it is used. The contract gives each role a name,
+  a unique value and one edge type, the same in every component; data of another type reaches it
+  through an adapter. A component describes each of its inputs and outputs by a role, never by a
+  name or a number of its own; a role that does not exist does not compile. Its inputs are a set
+  keyed by role, not a list: an edge is connected by the role, and a node's code reads by it
+  (architect, 2026-12-27).
+- A component may have any number of inputs of one role. They are a set with no order: which of them
+  is which makes no difference, and a component reading fewer of them than are connected may read
+  any. Where an order decides something, a tie say, a component may go by the order the structure
+  gives them if it states that it does; otherwise any of the tied is right ([Q15]) (architect,
+  2026-12-27). **◇** The check feeds a component not stating it the same set in another order than
+  its reference.
+- An input the contract does not require is its component's own: the component takes the role and
+  may declare the input optional, meaning that unconnected is no fault; it may as well require it.
+  An output not every component gives is its component's own in the same way (owner, 2026-12-27).
+  **◇** Where the reference judging the component has none of that role, the component is fed the
+  input alone, or its output is compared with nothing, and it is marked as not fully tested there
+  ([Q15]). **◇** A component that does not fit the contract is refused by the
   role's name, and so is a structure leaving an input unconnected that its component needs.
 - **◇** A role is added to a contract with the first component that uses it, in the type's one
   declaration, by one line; a role no component uses is refused.
@@ -54,11 +58,11 @@
 - A node type defines a set of metadata present in every node of that type, describing what each one
   is; whether a node is a reference lives there. The node type describes the form of that metadata,
   and each node has its own value of it (owner, 2026-12-01).
-- A node type is declared as a library part, in one place: its roles, the edge types of those
-  every component requires or gives, and the form of its nodes' metadata (the fields, each with its
+- A node type is declared as a library part, in one place: its roles, the edge type of each,
+  which of them every component requires or gives, and the form of its nodes' metadata (the fields, each with its
   allowed values). The declaration ensures the correctness of what it declares: **◇** a component
   states its type and names its inputs and outputs by the type's roles; one lacking a required
-  input, or giving it another edge type, or whose metadata does not fit its type's form, is refused
+  input, or giving a role another edge type, or whose metadata does not fit its type's form, is refused
   with a plain message (owner, 2026-12-01).
 - What job of its type a node does (an effect, a projection) is what its reference says: the type's
   declaration names the field and lists no values, so a new job arrives with its reference and
