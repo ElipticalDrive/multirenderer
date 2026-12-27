@@ -332,9 +332,10 @@ def builder(args):
     return place(names, "another checkout's build")
 
 
-# The test modules whose process holds more memory than may be held twice, with the GB that must be
-# available for one to begin: `references` was killed at 41.6 of the machine's 62 (2026-12-27).
-HEAVY = {"references": 44}
+# The test modules holding the most memory, run one at a time on the machine, with the GB that must be
+# available for one to begin, twice its peak: `references` holds 3.7 (2026-12-27; 41.6 and killed
+# while two generators' ranges ended at a billion cells).
+HEAVY = {"references": 8}
 
 
 def heavy(module):
