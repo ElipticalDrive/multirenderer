@@ -38,24 +38,13 @@ impl Supplier for Listens {
         (1..=self.1).flat_map(|x| [x, 0, 0, 1]).collect()
     }
     fn wanted(&mut self, said: &[u32]) {
-        let state = stated(said).expect("a state");
+        let state = world_state::collect(said.to_vec()).state().expect("a state");
         assert_eq!(state.as_of, self.1, "made of the value given last");
         self.0.lock().unwrap().push(Line::Heard(state.entries.iter().map(|e| (e.lo, e.hi)).collect()));
     }
     fn told(&mut self) -> Vec<u32> {
-        words_of(&world_state::State { serial: self.1, ..Default::default() })
+        world_state::State { serial: self.1, ..Default::default() }.words()
     }
-}
-
-/// The stored form of `state`, and the state of a stored form.
-fn words_of(state: &world_state::State) -> Vec<u32> {
-    let value: mr_core::Value = Box::new(state.value());
-    (world_state::port("").stored.expect("a stored form").upload)(&value)
-}
-
-fn stated(words: &[u32]) -> Option<world_state::State> {
-    let value = (world_state::port("").stored.expect("a stored form").download)(words, None, 0);
-    value.downcast_ref::<world_state::Value>().expect("a state").state()
 }
 
 /// Wants one box, its knob `at` saying which, longer by its run; gives the cells it took along x and

@@ -46,15 +46,16 @@ use crate::{Access, ChangesJoin, Component, Domain, DynNode, FnDecl, Invalid, Io
 const TOLD: &str = "told of ";
 const BACK: &str = "back to ";
 
-/// The input node given what the source of input node `input` says with its values: there only
-/// where a receiver hears it. Set where nobody does ([`crate::Program::set_input`]), it is heard by
-/// nobody, and refused no more than a word nobody listens to.
+/// The input node given what the source of input node `input` says with its values: a structure as
+/// compiled ([`crate::members::as_compiled`]) has it where less than all is wanted of `input`, so
+/// it tells whatever feeds that so before the first value. Set where nobody hears it
+/// ([`crate::Program::set_input`]), it is refused no more than a word nobody listens to.
 pub fn told(input: &str) -> String {
     format!("{TOLD}{input}")
 }
 
 /// The input node whose values input node `input` says something of ([`told`]), if it does.
-pub(crate) fn of_told(input: &str) -> Option<&str> {
+pub fn told_of(input: &str) -> Option<&str> {
     input.strip_prefix(TOLD)
 }
 
@@ -75,7 +76,7 @@ pub(crate) fn said_over(c: &Component, port: &str) -> Option<&'static str> {
 /// one part, so that whoever reads both takes them together.
 pub(crate) fn with_told(structure: &BuiltStructure) -> Vec<crate::asynchronous::Together> {
     let apart = |i: &&InputSpec| structure.edges.iter().any(|e| e.from.node == i.name && e.timing.is_asynchronous());
-    let told = structure.inputs.iter().filter(apart).filter_map(|i| Some((i, of_told(&i.name)?)));
+    let told = structure.inputs.iter().filter(apart).filter_map(|i| Some((i, told_of(&i.name)?)));
     told.map(|(i, of)| (None, vec![of.to_string(), i.name.clone()])).collect()
 }
 
@@ -161,11 +162,9 @@ pub(crate) fn carried(structure: &mut BuiltStructure, of: &mut Vec<usize>, lib: 
                 structure.outputs.push((name.clone(), a.says.clone()));
                 structure.back.push((from.node.clone(), name));
             }
-            if !hearing.is_empty() {
-                let input = InputSpec { name: told(&from.node), ty: back.category_name(), fields: vec![], knobs: vec![], places: Default::default() };
-                tells = Some(End { node: input.name.clone(), port: INPUT_PORT.into() });
-                structure.inputs.push(input);
-            }
+            let input = InputSpec { name: told(&from.node), ty: back.category_name(), fields: vec![], knobs: vec![], places: Default::default() };
+            tells = Some(End { node: input.name.clone(), port: INPUT_PORT.into() });
+            structure.inputs.push(input);
         } else if let Some((c, _)) = node(structure, &from) {
             let at = |p: &Port| End { node: from.node.clone(), port: p.name.into() };
             tells = said(&c, &from.port, &back).map(at);

@@ -8,7 +8,8 @@
 //! So is a member the program held no more for a while (an edge no longer observed) once it holds
 //! it again: its feed went on meanwhile, given to nobody. Whatever gives a member's values is a
 //! [`Supplier`]: a shipped world's feed is one, and a program may write its own
-//! ([`Feeder::supplying`]).
+//! ([`Feeder::supplying`]). Where the readers of a world's changes say what they want of them, a
+//! world gives that alone, part by part ([`Parting`]); where all is wanted, all at once.
 use std::collections::BTreeSet;
 use std::ops::{Deref, DerefMut};
 
@@ -85,6 +86,10 @@ pub trait Supplier: Send {
     /// of that type, before its next value: the newest of it, said again as it is said again. Never
     /// called while all is wanted; one that does not listen gives all.
     fn wanted(&mut self, _said: &[u32]) {}
+    /// Whether from its next value on its readers say what they want (`asked`; what that is comes by
+    /// [`Supplier::wanted`], and until then none of it is known) or want all, as at first. Told
+    /// where it becomes otherwise.
+    fn in_parts(&mut self, _asked: bool) {}
     /// What it says to its readers with the value it gave last, or gave held, in the stored form of
     /// the same type: a state, whole each time; empty where it says nothing.
     fn told(&mut self) -> Vec<u32> {
@@ -105,6 +110,10 @@ struct Fed1 {
     world: Option<usize>,
     /// How many values its supplier gave.
     given: usize,
+    /// How many values its suppliers gave, those before a world's settings changed among them.
+    count: u32,
+    /// Its readers say what they want of it: less than all.
+    in_parts: bool,
     /// Its newest value, where that is changes and not the first: some reader may not have had it.
     newest: Vec<u32>,
     /// Its next value is all that is held then: a reader's state started over.
@@ -122,6 +131,33 @@ struct OfWorld {
     feed: Option<crate::Feed>,
     /// Of an input whose values are changes, what its readers hold beyond its first value.
     held: Option<Held>,
+    /// How many values were given, and what says that such a value gives all, while its readers say
+    /// what they want: they have it.
+    count: u32,
+    whole: Option<fn(u32) -> Vec<u32>>,
+    in_parts: bool,
+}
+
+/// How a world's values of one type are given in parts, each part when its readers want it; edge
+/// types whose receivers say what they want ([`mr_core::Port::back`]) offer it
+/// ([`EdgeType::parting`](crate::EdgeType)), found by type. A type offering none is given whole.
+#[derive(Clone, Copy)]
+pub struct Parting {
+    pub ty: std::any::TypeId,
+    /// The supplier of the parts of a world's feed, made with the settings.
+    pub new: fn(crate::NewFeed, Vec<f64>, After) -> Box<dyn Supplier>,
+    /// What a supplier giving all says with its value of a number: that all of it is given.
+    pub whole: fn(u32) -> Vec<u32>,
+}
+
+/// What a supplier begins after.
+#[derive(Default)]
+pub struct After {
+    /// What its readers hold, as changes from nothing: what they are no longer to hold is taken away
+    /// by its first value.
+    pub held: Vec<u32>,
+    /// How many values its readers were given: its own are numbered on from there.
+    pub count: u32,
 }
 
 /// What the readers of an input whose values are changes hold beyond its first value: the
@@ -191,6 +227,7 @@ impl Held {
 
 impl Supplier for OfWorld {
     fn next(&mut self) -> Vec<u32> {
+        self.count = self.count.wrapping_add(1);
         let Some(feed) = &mut self.feed else {
             let first = self.feed.insert((self.new)(&self.settings))();
             return match &mut self.held {
@@ -209,20 +246,52 @@ impl Supplier for OfWorld {
         let held = self.held.as_ref().expect("asked of changes only");
         if self.feed.is_some() { held.now(&(self.new)(&self.settings)()) } else { held.before.clone() }
     }
+
+    fn in_parts(&mut self, asked: bool) {
+        self.in_parts = asked;
+    }
+
+    fn told(&mut self) -> Vec<u32> {
+        self.whole.filter(|_| self.in_parts).map_or(vec![], |whole| whole(self.count))
+    }
 }
 
 /// The supplier of `world`'s member the input node `name`, held as `port`, is, at the settings
-/// `settings`, its readers holding `before` of another; `None` where the world has no such member.
-fn supplier(world: &World, name: &str, port: &mr_core::Port, settings: &[f64], before: Vec<u32>) -> Option<Box<dyn Supplier>> {
+/// `settings`, begun after `after`: where its readers say what they want (`in_parts`) and the type
+/// states how, one giving it in parts ([`Parting`]), else one giving all. `None` where the world has
+/// no such member.
+fn supplier(world: &World, name: &str, port: &mr_core::Port, settings: &[f64], after: After, in_parts: bool) -> Option<Box<dyn Supplier>> {
     let new = fed_by(world, name, port.ty)?;
-    Some(Box::new(OfWorld { new, settings: settings.to_vec(), feed: None, held: Held::of(port, before) }))
+    let parting = crate::parting().into_iter().find(|p| p.ty == port.ty);
+    if let Some(parting) = parting.filter(|_| in_parts) {
+        return Some((parting.new)(new, settings.to_vec(), after));
+    }
+    let (count, whole, held) = (after.count, parting.map(|p| p.whole), Held::of(port, after.held));
+    Some(Box::new(OfWorld { new, settings: settings.to_vec(), feed: None, held, count, whole, in_parts: false }))
+}
+
+/// Whether the readers of input `input` say what they want of it, by the inputs (name, type) of the
+/// structure as compiled ([`mr_core::back::told`]).
+fn said_of(input: &str, inputs: &[(String, String)]) -> bool {
+    let told = mr_core::back::told(input);
+    inputs.iter().any(|(name, _)| *name == told)
 }
 
 impl Fed1 {
-    /// Input `input` of type `ty`, held as `port`, fed by `supplier`, of world `world`.
-    fn of(input: &str, ty: &str, port: mr_core::Port, supplier: Box<dyn Supplier>, world: Option<usize>) -> Fed1 {
+    /// Input `input` of type `ty`, held as `port`, fed by `supplier`, of world `world`; `in_parts`:
+    /// its readers say what they want.
+    fn of(input: &str, ty: &str, port: mr_core::Port, supplier: Box<dyn Supplier>, world: Option<usize>, in_parts: bool) -> Fed1 {
         let (input, element) = (input.into(), InputElement::of(ty, &[]));
-        Fed1 { input, element, port, supplier, world, given: 0, newest: vec![], anew: false, gone: false }
+        let mut fed = Fed1 { input, element, port, supplier, world, given: 0, count: 0, in_parts, newest: vec![], anew: false, gone: false };
+        fed.begins();
+        fed
+    }
+
+    /// Its supplier, giving all as every one does at first, is told where its readers want less.
+    fn begins(&mut self) {
+        if self.in_parts {
+            self.supplier.in_parts(true);
+        }
     }
 
     /// `value` as its input's, and before it what its supplier says with it, if anything: the
@@ -240,12 +309,23 @@ impl Fed1 {
         all
     }
 
+    /// Fed anew by `world`, which feeds it, at the settings `settings`: what its readers hold of the
+    /// one before is taken away by the next value.
+    fn renewed(&mut self, world: &World, settings: &[f64]) {
+        let held = if self.port.changes.is_some() { self.supplier.held() } else { vec![] };
+        let after = After { held, count: self.count };
+        self.supplier = supplier(world, &self.input, &self.port, settings, after, self.in_parts).expect("the world feeds the input");
+        (self.given, self.newest) = (0, vec![]);
+        self.begins();
+    }
+
     /// Its next value; all that is held then, where a reader's state started over.
     fn next(&mut self) -> Vec<u32> {
         let value = self.supplier.next();
         // A first value is all that is held.
         let first = self.given == 0;
         self.given += 1;
+        self.count = self.count.wrapping_add(1);
         let anew = std::mem::take(&mut self.anew);
         if first || self.port.changes.is_none() {
             return value;
@@ -407,8 +487,9 @@ impl Feeder {
                 }
             };
             let (_, of, settings) = &worlds[world];
-            let supplier = supplier(of, name, port, settings, vec![]).expect("it feeds the input");
-            fed.push(Fed1::of(name, ty, port.clone(), supplier, Some(world)));
+            let in_parts = said_of(name, inputs);
+            let supplier = supplier(of, name, port, settings, After::default(), in_parts).expect("it feeds the input");
+            fed.push(Fed1::of(name, ty, port.clone(), supplier, Some(world), in_parts));
         }
         Ok(Feeder { worlds, fed })
     }
@@ -424,7 +505,7 @@ impl Feeder {
         if at.is_some_and(|k| self.fed[k].given > 0) && port.changes.is_some() {
             return Err(format!("the changes of input node `{name}` were begun by another supplier"));
         }
-        let fed = Fed1::of(name, ty, port, supplier, None);
+        let fed = Fed1::of(name, ty, port, supplier, None, at.is_some_and(|k| self.fed[k].in_parts));
         match at {
             Some(k) => self.fed[k] = fed,
             None => self.fed.push(fed),
@@ -492,9 +573,7 @@ impl Feeder {
         };
         values[i] = world.settings[i].rounded(value);
         for f in self.fed.iter_mut().filter(|f| f.world == Some(w)) {
-            let before = if f.port.changes.is_some() { f.supplier.held() } else { vec![] };
-            f.supplier = supplier(world, &f.input, &f.port, values, before).expect("the world feeds the input");
-            (f.given, f.newest) = (0, vec![]);
+            f.renewed(world, values);
         }
         Ok(())
     }
@@ -520,12 +599,23 @@ impl Feeder {
         self.fed.iter_mut().flat_map(next).collect()
     }
 
-    /// Hands each supplier what its input's readers said back, as the program ([`Program::back`])
-    /// or the shot before ([`mr_core::renderer::Shot::back`]) gave it: to be called before the next
-    /// values.
+    /// Hands each supplier what its input's readers said back, all of it as the program
+    /// ([`Program::back`]) or the shot before ([`mr_core::renderer::Shot::back`]) gave it: to be
+    /// called before the next values. Of an input not named all is wanted. A world whose readers want
+    /// less before its first value gives it in parts from the first; one that gave all stays given.
     pub fn hear(&mut self, back: &[(String, std::sync::Arc<[u32]>)]) {
-        for (input, said) in back {
-            self.fed.iter_mut().filter(|f| f.input == *input).for_each(|f| f.supplier.wanted(said));
+        for f in self.fed.iter_mut().filter(|f| f.port.back.is_some() && !f.gone) {
+            let said = back.iter().find(|b| b.0 == f.input);
+            if f.in_parts != said.is_some() {
+                f.in_parts = said.is_some();
+                match f.world {
+                    Some(w) if f.given == 0 => f.renewed(&self.worlds[w].1, &self.worlds[w].2),
+                    _ => f.supplier.in_parts(f.in_parts),
+                }
+            }
+            if let Some((_, words)) = said.filter(|b| !b.1.is_empty()) {
+                f.supplier.wanted(words);
+            }
         }
     }
 
@@ -563,8 +653,9 @@ impl Feeder {
             let Some(world) = self.world_of(input) else { continue };
             let Ok(port) = mr_core::input::stored_type(&lib, ty) else { continue };
             let (_, of, settings) = &self.worlds[world];
-            let Some(supplier) = supplier(of, name, &port, settings, vec![]) else { continue };
-            let mut fed = Fed1::of(name, ty, port, supplier, Some(world));
+            let in_parts = said_of(name, inputs);
+            let Some(supplier) = supplier(of, name, &port, settings, After::default(), in_parts) else { continue };
+            let mut fed = Fed1::of(name, ty, port, supplier, Some(world), in_parts);
             let others = self.fed.iter().filter(|f| f.world == Some(world));
             for _ in 0..others.map(|f| f.given).max().unwrap_or(0) {
                 fed.next();
@@ -579,8 +670,8 @@ impl Feeder {
     /// first, else after that run ([`Program::restarted`]).
     fn values_for(&mut self, program: &mut Program) -> Vec<InputValue> {
         let restarted = program.restarted();
-        self.hear(&program.back());
         self.follow(&program.inputs());
+        self.hear(&program.back());
         self.values(&restarted)
     }
 
@@ -766,7 +857,7 @@ mod tests {
         let (mut feeder, mut kept) = (feeder(), Reader::default());
         // The feeder's supplier of it, seen from inside.
         let held = Held::of(&changing().1, vec![]);
-        let mut beside = OfWorld { new: moving, settings: vec![0.0], feed: None, held };
+        let mut beside = OfWorld { new: moving, settings: vec![0.0], feed: None, held, count: 0, whole: None, in_parts: false };
         let (first, moved) = ((SIDE * SIDE * SIDE * 4) as usize, (2 * SIDE * SIDE * 4) as usize);
         for step in 0..3000 {
             if step % 7 == 3 {

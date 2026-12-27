@@ -367,7 +367,7 @@ fn an_input_read_at_its_own_pace_hears_and_is_heard_with_its_values() {
             p.set_input(&crate::back::told("given"), &element(wish("")), vec![run]).unwrap();
             p.set_input("given", &element(list("")), vec![run]).unwrap();
             given.extend(ask(&mut p, 1).concat());
-            said.extend(p.back());
+            said.extend(p.back().into_iter().filter(|b| !b.1.is_empty()));
         }
         assert!(given.len() >= 20 && given.chunks(2).all(|v| v[0] == v[1] || v[0] == 0), "asynchronous {asynchronous}: {given:?}");
         let said: Vec<u32> = said.iter().map(|(input, w)| (input == "given").then_some(w[0]).expect("said to it")).collect();

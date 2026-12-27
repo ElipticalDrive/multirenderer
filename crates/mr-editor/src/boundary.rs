@@ -810,7 +810,9 @@ pub fn feeders<'a>(graph: &BuiltStructure, library: &'a Described) -> Vec<(&'a W
 
 /// The feeder of the worlds `around` says for those of `inputs` (name, type) `graph` reads.
 fn feeder(graph: &BuiltStructure, inputs: Vec<(String, String)>, around: &Around) -> Result<Feeder, String> {
-    let inputs: Vec<_> = inputs.into_iter().filter(|i| graph.inputs.iter().any(|g| mr_parts::feed::is(&i.0, &g.name) && is_read(graph, &g.name))).collect();
+    // What is told with an input's values goes with that input.
+    let of = |i: &'_ (String, String)| mr_core::back::told_of(&i.0).unwrap_or(&i.0).to_string();
+    let inputs: Vec<_> = inputs.into_iter().filter(|i| graph.inputs.iter().any(|g| mr_parts::feed::is(&of(i), &g.name) && is_read(graph, &g.name))).collect();
     // The world chosen is named for every input: where it feeds none, the input's own is taken.
     let chosen: Vec<_> = around.world.iter().flat_map(|w| graph.inputs.iter().map(|i| (i.name.clone(), w.clone()))).collect();
     let mut feeder = Feeder::choosing(&inputs, &chosen)?;

@@ -10,6 +10,9 @@ mod back_tests;
 pub mod geometry;
 pub mod lighting;
 pub mod materials;
+pub mod parted;
+#[cfg(test)]
+mod parted_tests;
 pub mod world_state;
 
 use mr_core::{Category, Parts, Port, TypePart};
@@ -128,12 +131,13 @@ pub fn world<W: Own>(doc: &'static str, settings: &'static [mr_core::KnobDecl]) 
 /// texture light textures, pictures textures (fractional coordinates where a face's corners do not
 /// cover its picture once, and transparency where one refines the light let through), a material
 /// letting light through transparency, media media. What lies between two values is said of its
-/// changes to the cells. Textures are shown as a sheet of the materials' faces
+/// changes to the cells, and how they are given in parts ([`parted`]). Textures are shown as a sheet of the materials' faces
 /// ([`materials::sheet`]).
 pub fn edge_type() -> crate::EdgeType {
     crate::EdgeType {
         uses: vec![lighting::sky::uses(), lighting::lights::uses(), materials::pictures::uses(), materials::transmission::uses(), lighting::media::uses()],
         between: vec![geometry::between()],
+        parting: vec![parted::parting()],
         observers: vec![materials::observer()],
         ..crate::EdgeType::of(port).and(materials::levels::output("")).and(world_state::port("")).grid_of::<world_state::Sample>()
     }

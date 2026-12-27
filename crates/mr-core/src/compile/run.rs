@@ -346,12 +346,15 @@ impl Program {
     }
 
     /// What the receivers of input nodes said back over their edges since this was last asked
-    /// ([`crate::back`]): per input node, the newest of it, in the stored form of its type, what
-    /// several said made one. The program around hands it to whatever gives that input node its
+    /// ([`crate::back`]): per input node of which less than all is wanted, the newest of it, in the
+    /// stored form of its type, what several said made one; no words where nothing was said since,
+    /// as before the first run. The program around hands it to whatever gives that input node its
     /// values, before the next; what that says with one is set at the input node
-    /// [`crate::back::told`] names. None where all is wanted. Asking takes it.
+    /// [`crate::back::told`] names. Of an input node not named all is wanted. Asking takes it.
     pub fn back(&mut self) -> Vec<(String, Arc<[u32]>)> {
-        std::mem::take(&mut self.caller.back)
+        let mut said = std::mem::take(&mut self.caller.back);
+        let of = |input: &String| said.iter_mut().find(|b| b.0 == *input).map(|b| std::mem::take(&mut b.1)).unwrap_or_default();
+        self.back.iter().map(|b| &b.0).map(of).zip(&self.back).map(|(words, b)| (b.0.clone(), words)).collect()
     }
 
     /// After a run: what it gives the producers reading it joins what waits for them.

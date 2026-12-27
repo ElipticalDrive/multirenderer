@@ -177,6 +177,8 @@ pub struct EdgeType {
     pub uses: Vec<Uses>,
     /// What lies between two of its values.
     pub between: Vec<Between>,
+    /// How a world's values of it are given in parts.
+    pub parting: Vec<feed::Parting>,
 }
 
 impl EdgeType {
@@ -226,6 +228,11 @@ pub fn uses() -> Vec<Uses> {
 /// Every way an edge type offers to say what lies between two of its values.
 pub fn between() -> Vec<Between> {
     offered(|t| &t.between)
+}
+
+/// Every way an edge type offers to give a world's values in parts.
+pub fn parting() -> Vec<feed::Parting> {
+    offered(|t| &t.parting)
 }
 
 /// A way to steer values of one stored type as a viewpoint (an eye and a point looked at), as

@@ -198,7 +198,7 @@ impl Program {
 
     /// [`Program::set_input`] at this program, whatever waits.
     fn keep_input(&mut self, name: &str, element: &InputElement, words: Vec<u32>) -> Result<(), String> {
-        if let Some(of) = crate::back::of_told(name) {
+        if let Some(of) = crate::back::told_of(name) {
             self.caller.telling.insert(of.into(), (element.clone(), words));
             return Ok(());
         }

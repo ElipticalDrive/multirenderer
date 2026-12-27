@@ -95,7 +95,7 @@ impl Entry {
         (0..3).all(|a| self.lo[a] <= cell[a] && cell[a] < self.hi[a])
     }
     /// Whether what it says is said of all `other` is of: its whole box, all its information.
-    fn covers(&self, other: &Entry) -> bool {
+    pub fn covers(&self, other: &Entry) -> bool {
         let within = (0..3).all(|a| self.lo[a] <= other.lo[a] && other.hi[a] <= self.hi[a]);
         within && (self.info == 0 || (other.info != 0 && other.info & !self.info == 0))
     }

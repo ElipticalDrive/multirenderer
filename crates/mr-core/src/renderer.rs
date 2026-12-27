@@ -59,7 +59,7 @@ pub struct Shot {
     /// made for.
     pub restarted: Vec<String>,
     /// What was said back to input nodes since the shot before ([`Program::back`]): whatever gives
-    /// those their values hears it before the next.
+    /// those their values hears it before the next, and of one not named that all is wanted.
     pub back: Vec<(String, std::sync::Arc<[u32]>)>,
     /// A feature was switched, by a knob set here or since the run before ([`Program::switched`]):
     /// what keeps histories of the outputs starts them over with these.

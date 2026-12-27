@@ -49,6 +49,10 @@ same two, naming its output. No program wires them: the compiler does, only wher
 with strategies says something (`mr_core::back`). A program's supplier hears it by
 `Supplier::wanted` and says its side by `Supplier::told`.
 
+A type of changes whose receivers say what they want offers how a world's values of it are given in
+parts (`EdgeType::parting`): the feeder takes that supplier where less than all is wanted, and gives
+a world whole where the type offers none. The world's is `the_world/parted.rs`.
+
 A type whose values can be written as a raw stream and read back states how: each way a
 `mr_core::Way` (a name, `write`, `read`, its knobs, what it loses, what it makes of missing
 pieces) and one more `Port::streams` in the type's directory, nothing elsewhere. A type with a
