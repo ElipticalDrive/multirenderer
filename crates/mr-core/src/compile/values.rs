@@ -202,6 +202,9 @@ impl Program {
     pub(super) fn hold_arrived(&mut self, n: usize) {
         let Some(there) = asynchronous::arrived_there(self.dynamic[n].as_mut()) else { return };
         let slots = self.plan.nodes[n].slots.clone();
+        // What arrived before is read by nothing any more, a late edge having it already: its maker
+        // may write it again from now on, not only once the next run is under way here.
+        slots.iter().for_each(|&s| self.last[s].held.clear());
         for (p, t) in there {
             let on = self.engines.iter().position(|e| e.opened().is_some_and(|b| Arc::ptr_eq(b, &t.backend)));
             self.slots[slots[p]] = match on {

@@ -2702,6 +2702,17 @@ fn is_among(buf: &SeenBuf, among: &[SeenBuf]) -> bool {
     among.iter().any(|b| b.ptr_eq(buf))
 }
 
+/// Each buffer among `all` once.
+fn each_once(all: &[SeenBuf]) -> Vec<SeenBuf> {
+    let mut each: Vec<SeenBuf> = vec![];
+    for b in all {
+        if !is_among(b, &each) {
+            each.push(b.clone());
+        }
+    }
+    each
+}
+
 /// A back end passing everything on, watched.
 struct Watching(Box<dyn mr_core::Backend>, Arc<Mutex<Watched>>);
 
@@ -2787,8 +2798,9 @@ fn watched() -> (Library, Arc<Mutex<Watched>>) {
 /// What a section makes on a device and gives one reading it there is given as the buffer it is in,
 /// by whichever section, the caller's too: the buffer the reader binds is the one the maker wrote,
 /// and nobody reads it back. As many values may wait as the edge lets, each unchanged in its buffer
-/// until its reader took it and went on to the next; then the maker writes it again, so there are no
-/// more of them than can be held at once.
+/// until its reader took the next; then the maker writes it again, so there are no more of them than
+/// can be held at once: those waiting, the one read, the one taken in its place and the one written.
+/// At rest nobody but the maker holds any but those waiting and the one read last.
 #[test]
 fn a_buffer_is_given_back_after_the_last_reader_and_never_under_a_dispatch() {
     const FRAMES: u32 = 30;
@@ -2809,11 +2821,12 @@ fn a_buffer_is_given_back_after_the_last_reader_and_never_under_a_dispatch() {
     });
     /// What a frame of a number shows.
     type Shows = fn(u32) -> u32;
-    let shows: [(&str, BuiltStructure, Shows, usize); 2] = [
-        ("to the caller's section", to_caller, |n| n, 6),
-        ("from the caller's section", from_caller, |n| 1000 * (n - 1) + n, 4),
+    // How many buffers there are at most, and how many wait at rest.
+    let shows: [(&str, BuiltStructure, Shows, usize, usize); 2] = [
+        ("to the caller's section", to_caller, |n| n, 6, 4),
+        ("from the caller's section", from_caller, |n| 1000 * (n - 1) + n, 4, 0),
     ];
-    for (which, mut g, want, held) in shows {
+    for (which, mut g, want, held, waits) in shows {
         on_gpu(&mut g, |_| true);
         let (lib, seen) = watched();
         let Some(p) = compile(&g, &lib) else {
@@ -2822,8 +2835,14 @@ fn a_buffer_is_given_back_after_the_last_reader_and_never_under_a_dispatch() {
         };
         let mut p = p.unwrap_or_else(|e| panic!("{which}: {e:?}"));
         let shown: Vec<u32> = (0..FRAMES)
-            .map(|_| {
+            .map(|frame| {
                 p.settle();
+                if frame as usize >= FIRST {
+                    let made = each_once(&seen.lock().unwrap().of("tell", |r| &r.2));
+                    // Its maker keeps each once.
+                    let held = made.iter().filter(|b| b.strong_count() > 1).count();
+                    assert_eq!(held, waits + 1, "{which}, frame {frame}: buffers held beside the maker's hold");
+                }
                 frame_stored(&mut p, SCREEN).unwrap_or_else(|f| panic!("{which}: {f}"))[0].1[0]
             })
             .collect();
@@ -2832,12 +2851,7 @@ fn a_buffer_is_given_back_after_the_last_reader_and_never_under_a_dispatch() {
         let (made, heard) = (seen.of("tell", |r| &r.2), seen.of("hear", |r| &r.1));
         assert!(heard.len() >= FRAMES as usize - 1, "{which}: heard {} times", heard.len());
         assert!(heard[FIRST..].iter().all(|b| is_among(b, &made)), "{which}: what is read is not the buffer it was made in");
-        let mut each: Vec<SeenBuf> = vec![];
-        for b in &made[FIRST..] {
-            if !is_among(b, &each) {
-                each.push(b.clone());
-            }
-        }
+        let each = each_once(&made[FIRST..]);
         assert!(each.len() <= held, "{which}: {} buffers for {} values", each.len(), made.len());
         let back = seen.read.iter().filter(|b| is_among(b, &each)).count();
         assert!(back <= FIRST, "{which}: read back {back} times");
