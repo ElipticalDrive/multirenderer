@@ -122,11 +122,16 @@ fn open(e: &Editor) -> &Open {
 
 const SIZE: [u32; 2] = [64, 40];
 
-/// Until the newest program gave a frame, and another asked for after now.
+/// Until the newest program gave a frame asked for after now and, by what it told of one since
+/// ([`Status::settled`]), has nothing more to show: a world may come in pieces, each asked for by the
+/// frame that took the one before, so how many frames that is the world and the storage say.
 fn settled(e: &mut Editor, size: [u32; 2]) -> std::sync::Arc<[u32]> {
     until(e, size, "compiled", |e| e.compiled() && !open(e).session.outputs().is_empty());
     let n = open(e).session.counts().1;
     until(e, size, "two more frames", |e| open(e).session.counts().1 >= n + 2);
+    let told = |e: &Editor| open(e).session.status().map(std::ptr::from_ref);
+    let before = told(e);
+    until(e, size, "all shown", |e| told(e) != before && open(e).session.status().is_some_and(|s| s.settled));
     open(e).session.outputs()[0].words.clone()
 }
 
