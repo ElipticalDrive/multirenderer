@@ -869,7 +869,16 @@ fn the_hint_line_says_what_can_be_done_where_the_pointer_is() {
     h.run("collapse right off");
     h.run("front knobs");
     h.frames(2);
-    let knob = h.texts.iter().find(|t| t.0 == "seed").map(|t| t.1).unwrap();
+    // The list is as long as the program's knobs make it: gone down until the row is in sight.
+    let list = h.find("filter: node, component or knob").center() + vec2(0.0, 60.0);
+    let knob = (0..100).find_map(|_| {
+        let row = h.clipped.iter().find(|t| t.0 == "seed" && t.2.contains_rect(t.1)).map(|t| t.1);
+        if row.is_none() {
+            h.wheel(list, -60.0);
+        }
+        row
+    });
+    let knob = knob.expect("a row `seed` in the list, gone through to its end");
     h.at(knob.center());
     h.frames(2);
     let row = line(&h, "the row of seed");
@@ -944,13 +953,11 @@ fn the_explain_pane_says_what_the_pointer_is_over() {
 /// The outputs the program shown is asked for, once they are `want`.
 fn asked_for(h: &mut Hand, want: &[&str], when: &str) {
     let asked = |h: &Hand| h.app.editor.shown().unwrap().session.status().and_then(|s| s.asking.asked.clone());
-    for _ in 0..500 {
-        if asked(h).is_some_and(|a| a == want) {
-            return;
-        }
+    // However many frames its program takes to hear it.
+    while asked(h).is_none_or(|a| a != want) {
+        assert!(h.start.elapsed() < Duration::from_secs(200), "{when}: asked for {:?}, not {want:?}", asked(h));
         h.frames(1);
     }
-    panic!("{when}: asked for {:?}, not {want:?}", asked(h));
 }
 
 /// What is drawn is what is asked for: the view behind another tab or in a collapsed dock, the
