@@ -50,6 +50,9 @@ pub struct Port {
     /// For an input: whether it takes an asynchronous edge (a value arriving at a time not
     /// known in advance; see [`crate::Program`]). An input that does not declare it refuses one.
     pub asynchronous: bool,
+    /// For an input: whether its node reads the number beside its value
+    /// ([`Port::reads_number`](fn@Port::reads_number)).
+    pub reads_number: bool,
     /// For an input: the input (by name) whose value of the same run it holds where no value came
     /// before, over a late edge or an iterated one ([`Port::starts_as`](fn@Port::starts_as));
     /// none: over a late edge the empty value of its type, and no iterated edge feeds it.
@@ -329,6 +332,7 @@ impl Port {
             need: Need::Always,
             spare: false,
             asynchronous: false,
+            reads_number: false,
             starts_as: None,
             kept_as: None,
             reads_own: None,
@@ -754,7 +758,8 @@ impl Port {
         self
     }
     /// An input that takes an asynchronous edge as well as an edge in the run: each run it
-    /// holds the next value its producer finished, or the empty value of its type.
+    /// holds the next value its producer finished; with none, the last of a whole state and the
+    /// empty value of a type of changes.
     pub fn asynchronous(mut self) -> Port {
         self.asynchronous = true;
         self
@@ -790,6 +795,14 @@ impl Port {
         self.kept_as = Some(output);
         self
     }
+    /// An input whose node reads, beside its value, which of its source's values that is
+    /// ([`crate::Io::number`]): the number an asynchronous edge gives each. One not stating it
+    /// pays nothing.
+    pub fn reads_number(mut self) -> Port {
+        self.reads_number = true;
+        self
+    }
+
     /// An input reading its own node's output `output`, of the same type, as a value that node
     /// gives: by an asynchronous edge from that output, which the system makes and no program
     /// states. So it holds each value the functions writing that output finished, in one run, the

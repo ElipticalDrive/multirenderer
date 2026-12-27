@@ -31,6 +31,12 @@ pub trait DynNode: Send + AsAny {
     fn extents(&self) -> Vec<Option<[u32; 2]>> {
         vec![]
     }
+    /// The number of the value it hands on, where it hands on what arrived over an asynchronous
+    /// edge (the system's own): which of its source's values, the first and last of changes made
+    /// one; none before the first arrived.
+    fn number(&self) -> Option<(u64, u64)> {
+        None
+    }
     /// The grid the value of input `input` is read over, where a node standing for others (the
     /// system's own) knows it of the one reading it: what a late value is fitted to, as to the
     /// grid of a function reading it at its own index.
@@ -146,12 +152,23 @@ pub struct Io<'a> {
     pub(crate) stored_out: Vec<Option<&'a Stored>>,
     /// The producers whose values the program running the call reads ([`Io::newer_waits`]).
     pub(crate) newer: &'a [crate::asynchronous::Feed],
+    /// Per input stating that it reads it ([`crate::Port::reads_number`]), the number of its value.
+    pub(crate) numbers: Vec<Option<(u64, u64)>>,
 }
 
 impl Io<'_> {
     /// Where the values this call makes count their calls through dynamic forms.
     pub fn open_calls(&self) -> &std::sync::Arc<crate::OpenCalls> {
         &self.open_calls
+    }
+    /// Which of its source's values input `input` holds, where it states that it reads that
+    /// ([`crate::Port::reads_number`]) and the value arrived over an asynchronous edge: the number the
+    /// edge gave it, rising by one with each value its source makes, whoever reads them; of
+    /// changes made one, the first and the last, else twice the same. A value held from a run
+    /// before has the number it had, so one adding values up counts none twice. None before the
+    /// first arrived, and over any other edge.
+    pub fn number(&self, input: usize) -> Option<(u64, u64)> {
+        self.numbers.get(input).copied().flatten()
     }
     /// Whether a newer value waits for the part running this call than those its run took: one
     /// of an asynchronous edge it reads arrived since the run began (or the producer of one

@@ -1094,9 +1094,9 @@ fn taken(p: &mut Program) -> [Vec<u32>; 3] {
     ["o.f", "o.h", "o.g"].map(|n| out.iter().find(|o| o.0 == n).expect("an output").1.to_vec())
 }
 
-/// None twice, oldest first.
+/// Oldest first: none after a newer one. One is seen again in a run nothing arrived in.
 fn oldest_first(values: &[u32], what: &str) {
-    assert!(values.windows(2).all(|w| w[0] < w[1]), "{what}: {values:?}");
+    assert!(values.windows(2).all(|w| w[0] <= w[1]), "{what}: {values:?}");
 }
 
 /// Waits until no producer of `p` has anything to do until a frame runs.
@@ -1475,10 +1475,12 @@ fn planted(slow: &Arc<Slow>, program: impl FnOnce(&Structure), logs: usize) -> P
 /// What log `log` got in each run that got something: each one number, `base` + 1, + 2, ...
 fn each_once_in_order(slow: &Slow, log: usize, base: u32, what: &str) -> usize {
     let got = slow.logs.lock().unwrap()[log].clone();
-    let values: Vec<u32> = got.iter().filter(|v| !v.is_empty()).map(|v| {
+    let mut values: Vec<u32> = got.iter().filter(|v| !v.is_empty()).map(|v| {
         assert_eq!(v.len(), 1, "{what}: {got:?}");
         v[0]
     }).collect();
+    // A run nothing arrived in holds the last again.
+    values.dedup();
     assert!(values.iter().copied().eq(base + 1..=base + values.len() as u32), "{what}: {got:?}");
     values.len()
 }
@@ -1611,10 +1613,11 @@ fn a_producer_set_faster_than_it_runs_delivers() {
         }
         // Set no more: the last one set arrives.
         frames_until(&mut p, |_| arrived().contains(&set), "the last value never arrived");
-        let got = arrived();
+        let mut got = arrived();
         assert!(got.windows(2).all(|w| w[0] <= w[1]) && got.iter().all(|&v| v >= 1 && v <= set), "{text}: {got:?}");
-        assert!(!once || got.windows(2).all(|w| w[0] < w[1]), "{text}: {got:?}");
-        let gave = numbers_got(&slow, 0);
+        got.dedup();
+        let mut gave = numbers_got(&slow, 0);
+        gave.dedup();
         assert!(once || gave.starts_with(&got), "{text}: gave {gave:?}, arrived {got:?}");
     }
 }

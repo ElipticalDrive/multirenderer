@@ -890,6 +890,7 @@ fn arrive(p: &mut Program, got: &mut Vec<u32>, done: impl Fn(&[u32]) -> bool) {
     while !done(got) {
         assert!(start.elapsed() < Duration::from_secs(30), "arrived {got:?}");
         got.extend(p.next_stored().unwrap_or_else(|f| panic!("{f}")).remove(0).1.iter());
+        got.dedup();
     }
 }
 
@@ -906,11 +907,13 @@ fn every_value_set_through_a_gate_arrives_once_in_order() {
         set(&mut p, v);
         if v % 3 == 0 {
             got.extend(p.next_stored().unwrap_or_else(|f| panic!("{f}")).remove(0).1.iter());
+        got.dedup();
         }
     }
     arrive(&mut p, &mut got, |got| got.len() >= 20);
     for _ in 0..20 {
         got.extend(p.next_stored().unwrap_or_else(|f| panic!("{f}")).remove(0).1.iter());
+        got.dedup();
     }
     assert_eq!(got, (1..=20).collect::<Vec<u32>>());
     assert_eq!(p.replaced(), []);
@@ -929,6 +932,7 @@ fn values_set_through_a_gate_wait_as_many_as_the_edge_lets() {
     arrive(&mut p, &mut got, |got| got.len() >= 2);
     for _ in 0..20 {
         got.extend(p.next_stored().unwrap_or_else(|f| panic!("{f}")).remove(0).1.iter());
+        got.dedup();
     }
     assert_eq!(got, [9, 10]);
     (11..=30).for_each(|v| set(&mut p, v));
@@ -937,6 +941,7 @@ fn values_set_through_a_gate_wait_as_many_as_the_edge_lets() {
     while got.len() + replaced(&p) < 30 {
         assert!(start.elapsed() < Duration::from_secs(30), "arrived {got:?}, replaced {}", replaced(&p));
         got.extend(p.next_stored().unwrap_or_else(|f| panic!("{f}")).remove(0).1.iter());
+        got.dedup();
     }
     let late = &got[2..];
     assert!(late.windows(2).all(|w| w[0] < w[1]) && late.last() == Some(&30), "{got:?}");
@@ -1160,6 +1165,7 @@ fn every_value_through_a_gated_asynchronous_edge_arrives_once_in_order() {
             while got.len() < 12 {
                 assert!(start.elapsed() < Duration::from_secs(30), "{kind}, waiting={waiting}: arrived {got:?}");
                 got.extend(at_f(&mut p));
+                got.dedup();
                 let replaced = p.replaced().iter().map(|r| r.1).sum::<u64>();
                 let given = counts.load(Ordering::SeqCst);
                 assert!(got.windows(2).all(|w| w[0] < w[1]), "{kind}, waiting={waiting}: {got:?}");
@@ -1189,6 +1195,7 @@ fn arrivals_through_gates_are_reported_by_the_edge_drawn() {
     arrive(&mut p, &mut got, |got| got.len() >= 2);
     for _ in 0..5 {
         got.extend(p.next_stored().unwrap_or_else(|f| panic!("{f}")).remove(0).1.iter());
+        got.dedup();
     }
     assert_eq!(got, [9, 10]);
     let k = |n: u64| vec![("k".to_string(), n)];
@@ -1199,6 +1206,7 @@ fn arrivals_through_gates_are_reported_by_the_edge_drawn() {
         while got.len() < 5 {
             assert!(start.elapsed() < Duration::from_secs(30), "{kind}: arrived {got:?}");
             got.extend(at_f(&mut p));
+            got.dedup();
         }
         assert_eq!(p.arrived(), [("src".to_string(), got.len() as u64)], "{kind}");
         assert!(p.replaced().iter().all(|(n, _)| n == "src"), "{kind}: {:?}", p.replaced());

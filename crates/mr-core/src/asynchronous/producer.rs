@@ -565,7 +565,8 @@ impl Producer {
             return Err(f.to_string());
         }
         for (node, words, label) in sets {
-            let mark = Mark { labels: label.is_asked().then(|| Arc::from([label])), ..Mark::default() };
+            let number = line.number(&node);
+            let mark = Mark { labels: label.is_asked().then(|| Arc::from([label])), number: (number, number), ..Mark::default() };
             for r in self.sources.iter().filter(|s| s.node == node).flat_map(|s| &s.readers) {
                 let queue = line.queues.get_mut(&(node.clone(), r.clone())).expect("made with the producer");
                 queue.put(vec![(words.clone(), None)], mark.clone());

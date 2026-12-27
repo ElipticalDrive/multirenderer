@@ -78,6 +78,8 @@ pub(super) struct Line {
     pub(super) begun_again: Vec<Begun>,
     /// Its input nodes among `set` given whole: that replaces what its program still holds of them.
     whole: BTreeSet<String>,
+    /// Per source node, how many values of it were given: the number of the last ([`Mark::number`]).
+    given: HashMap<String, u64>,
 }
 
 /// State made of what a node of a part gives, begun again in another part since that one's last run
@@ -126,6 +128,14 @@ impl Line {
     /// ([`Line::lost`]), of which they see no more than that nothing arrives.
     pub(super) fn fails(&self) -> Option<&Failure> {
         self.failed.as_ref().filter(|_| self.lost().is_none())
+    }
+
+    /// The number of the next value of source node `node`: one more than that of the one before,
+    /// whoever reads it and whatever became of that.
+    pub(super) fn number(&mut self, node: &str) -> u64 {
+        let given = self.given.entry(node.into()).or_default();
+        *given += 1;
+        *given
     }
 
     /// What the caller set since the last run began, taken.
@@ -192,6 +202,10 @@ pub(crate) struct Mark {
     /// The nodes whose state began again since it was made: its changes are given them again whole,
     /// so they take none of them from it ([`Queue::begin_again`]).
     pub(crate) but: Nodes,
+    /// Which of its source's values it is, counted by the line from one, never by a clock: the
+    /// first and the last of them where several values of changes are one, else twice the same.
+    /// 0: none given yet.
+    pub(crate) number: (u64, u64),
 }
 
 /// Nodes of a structure, by id, in whatever part.
@@ -259,6 +273,12 @@ pub(super) struct Queue {
     pub(super) replaced: u64,
     /// The value the part took when its run started, until its arriving node hands it on.
     pub(super) held: Option<Vec<Words>>,
+    /// The number of the value the part took last ([`Mark::number`]): what it holds since.
+    pub(super) number: (u64, u64),
+    /// The switches that value was made since, while the part may hold it.
+    pub(super) took: Option<Since>,
+    /// What the part holds was made before what it now awaits: it holds it no more.
+    pub(super) lost: bool,
     /// Where the reader's run may be left ([`super::Feed::next`]): what it took as its run started,
     /// taken again by the next one after a run left.
     pub(super) kept: Option<(Vec<Words>, Mark)>,
@@ -334,6 +354,9 @@ impl Queue {
             taken: 0,
             replaced: 0,
             held: None,
+            number: (0, 0),
+            took: None,
+            lost: false,
             kept: None,
             again: None,
             begun_again: vec![],
@@ -449,7 +472,9 @@ impl Queue {
                 let (words, joined) = pile.get_or_insert_with(|| (newest.iter().map(|v| words_of(v)).sum(), 0));
                 *words += words_of(&value);
                 newest.push(value);
+                let first = beside.number.0;
                 *beside = mark;
+                beside.number.0 = first;
                 if *words >= 2 * (*joined).max(crate::PILE_FLOOR) {
                     let all = std::mem::take(newest);
                     *piled += all.len() as u64 - 1;
@@ -471,6 +496,7 @@ impl Queue {
     /// are the other's too, but for what it took already, and the most that waited are.
     pub(super) fn after(mut self, before: Vec<(Queue, Nodes)>) -> Queue {
         self.taken = before.iter().map(|(q, _)| q.taken).min().unwrap_or(0);
+        self.number = before.iter().map(|(q, _)| q.number).max().unwrap_or((0, 0));
         self.replaced = before.iter().map(|(q, _)| q.replaced).max().unwrap_or(0);
         let most = before.iter().map(|(q, _)| q.values.len() + usize::from(q.again.is_some())).max();
         for (q, none) in before {
@@ -527,7 +553,9 @@ impl Queue {
             self.taken += next.count();
             self.hears(&next);
             all.extend(next.values);
+            let first = mark.number.0;
             mark = next.mark;
+            mark.number.0 = first;
         }
         Some((join_all(&self.changes, all)?, mark))
     }

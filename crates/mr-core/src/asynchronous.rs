@@ -12,8 +12,12 @@
 //! or a producer alike, holds where the source node was a node of the system's own with the same id
 //! and outputs ([`Arrival`]), whose one function hands on, once a run of that part's program, the
 //! value it took when the run started: the oldest the producer finished and the part had not taken,
-//! in its stored form, so each value in exactly one run of each reading part, oldest first; the
-//! empty value of its type in a run in which none had arrived. An edge whose source the reading
+//! in its stored form, oldest first. Every value has a number beside it, the line's count of its
+//! source's values ([`queue::Mark`]), which an input may read ([`crate::Io::number`]). In a run in
+//! which none had arrived a whole state is the last that did, under the number it had (the empty
+//! value of its type before the first), and of a type of changes the empty value: no change
+//! twice. What is held was made before a switch the part now awaits is held no more. Gates, being
+//! their edge, hand each value on once. An edge whose source the reading
 //! program runs itself (the caller's part feeding itself, a producer feeding itself) is a late edge
 //! of that program: each value its source finishes reaches the input in the program's next run, the
 //! empty value in its first.

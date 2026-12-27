@@ -131,13 +131,16 @@ fn compiled(structure: &BuiltStructure, options: Options) -> (Program, Runs) {
     (p, runs)
 }
 
-/// The values of output `name` that came, asking until there are `n` (60 s bound a hang).
+/// The values of output `name` that came, each once, asking until there are `n` (60 s bound a
+/// hang).
 fn came(p: &mut Program, name: &str, n: usize) -> Vec<Vec<u32>> {
     let (mut got, start) = (vec![], Instant::now());
     while got.len() < n {
         assert!(start.elapsed() < Duration::from_secs(60), "values stopped coming: {got:?}");
         let out = p.next_stored().unwrap_or_else(|f| panic!("{f}"));
         got.extend(out.into_iter().filter(|o| o.0 == name && !o.1.is_empty()).map(|o| o.1.to_vec()));
+        // A run nothing arrived in holds the last again.
+        got.dedup();
     }
     got
 }

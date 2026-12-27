@@ -59,6 +59,7 @@ impl Program {
         let s = &self.slots[from];
         let native = s.native.as_ref().map(|v| (stored.download)(&(stored.upload)(v), None, stored.held));
         self.slots[to] = Slot { native, held: s.held.clone(), extent: s.extent };
+        self.numbers[to] = self.numbers[from];
     }
 
     /// The first `words` words of `buf` on engine `e` (a wait for its device).

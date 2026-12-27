@@ -950,7 +950,7 @@ impl Program {
         for k in 0..members.len() {
             let given = if own.is_empty() { &fitted } else { &cut[k] };
             let cells = matches!(decl.domain, Domain::Grid(_)).then(|| &shares[k]);
-            let mut io = io_of(&self.plan, &self.slots, (n, f), (extent, cells), given, (&self.counted.open_calls, &self.feeds));
+            let mut io = io_of(&self.plan, &self.slots, (n, f), (extent, cells), given, (&self.counted.open_calls, &self.feeds, &self.numbers));
             io.share = matches!(decl.domain, Domain::Items { .. }).then(|| (shares[k].clone(), items));
             io.keys_wanted = wanted.clone();
             for (i, slot) in node.bound.iter().enumerate() {

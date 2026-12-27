@@ -921,8 +921,12 @@ impl Split {
     /// `arrival` made in the part `to` reading it: its node, and its queue, where `most` values may
     /// wait, reported under `shown`.
     fn arrive(&mut self, to: PartId, mut arrival: Arrival, most: Option<u64>, (shown, of): (String, String), by: (ReadBy, Vec<Reads>)) {
+        // Gates are their edge, no reader of it: they hand each value on once.
+        let drawn = matches!(by.0, ReadBy::Edge { to_gates: false });
         let queue = Queue::new(&arrival.ports, &arrival.opened, most, (shown, of), by);
         arrival.reads = queue.reads();
+        // A whole state read as a value is held between arrivals; what is only heard is not.
+        arrival.holds |= drawn && arrival.reads == Reads::Values;
         self.queues.push((arrival.shared.clone(), (arrival.node.clone(), arrival.reader.clone()), queue));
         let (structure, arrivals) = self.part(to);
         structure.nodes.push(NodeSpec::system(arrival.node.clone(), Places::default()));

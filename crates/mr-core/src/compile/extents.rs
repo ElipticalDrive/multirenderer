@@ -233,6 +233,11 @@ impl Program {
             let slot = self.plan.nodes[n].slots[port];
             self.slots[slot].extent = extent;
         }
+        if let Some(number) = self.dynamic[n].number() {
+            for &slot in &self.plan.nodes[n].slots {
+                self.numbers[slot] = Some(number);
+            }
+        }
         for port in 0..self.plan.nodes[n].slots.len() {
             if let Some(e) = self.plan.nodes[n].decl.functions[f].grid_written(port) {
                 let extent = self.extent_now(n, e);

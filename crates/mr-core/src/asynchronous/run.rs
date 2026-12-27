@@ -321,7 +321,7 @@ impl PartProgram {
         for s in self.sources.iter().filter(|s| s.is_made()) {
             all.push((s.node.clone(), s.each_made().map(|g| g.map_or_else(|| Ok(unmade()), &mut words)).collect::<Result<_, _>>()?));
         }
-        let beside = |s: &Given| Mark { since: self.program.known().since(&s.of), labels: self.program.gift_labels(&s.of, &s.gifts, &[]), but: self.program.none_for(&s.of) };
+        let beside = |s: &Given| Mark { since: self.program.known().since(&s.of), labels: self.program.gift_labels(&s.of, &s.gifts, &[]), but: self.program.none_for(&s.of), number: (0, 0) };
         let marks: Vec<Mark> = self.sources.iter().filter(|s| s.is_made()).map(beside).collect();
         Ok(all.into_iter().zip(marks).map(|((node, words), mark)| (node, words, mark)).collect())
     }
@@ -386,7 +386,7 @@ impl Gives {
     pub(crate) fn give(&self, known: &Known, beside: Vec<(OfPorts, Nodes)>, mut words: impl FnMut(&Gift) -> Words) {
         let finished: Vec<Finished> = self.made().zip(beside).map(|(s, (labels, but))| {
             let value = s.each_made().map(|g| g.map_or_else(unmade, &mut words)).collect();
-            (s.node.clone(), value, Mark { since: known.since(&s.of), labels, but })
+            (s.node.clone(), value, Mark { since: known.since(&s.of), labels, but, number: (0, 0) })
         }).collect();
         self.shared.give(self.shared.lock(), &self.sources, &finished);
     }
@@ -427,12 +427,18 @@ impl Feed {
         for key in &self.1 {
             let queue = line.queues.get_mut(key).expect("made with the arriving node");
             let takes = |since: &Since| known.takes(&key.0, since);
+            // What it holds, were it waiting now, would not be taken: it is held no more.
+            if queue.took.take_if(|since| !takes(since)).is_some() {
+                queue.lost = true;
+            }
             let took = match queue.again.take().filter(|(_, mark)| takes(&mark.since)) {
                 None => queue.take(takes),
                 again => again,
             };
             queue.kept = took.clone().filter(|_| kept);
             queue.held = took.map(|(words, mark)| {
+                queue.number = mark.number;
+                queue.took = Some(mark.since.clone());
                 taken.push((key.0.clone(), mark));
                 words
             });
@@ -571,9 +577,9 @@ pub(crate) struct Arrival {
     pub(super) reader: Reader,
     /// For an observed edge a producer reads: the observation's name.
     pub(crate) observed: Option<String>,
-    /// An output another part makes: in a run in which nothing arrived it holds the last value
-    /// that did (the empty value before the first), not the empty value; of a type whose
-    /// values are changes, the empty value (no change twice).
+    /// Read as a value, or an output another part makes: in a run in which nothing arrived it
+    /// holds the last value that did (the empty value before the first), under the number that
+    /// one had; of a type whose values are changes, the empty value (no change twice).
     pub(crate) holds: bool,
     /// How the part reads it.
     pub(crate) reads: Reads,
@@ -665,6 +671,7 @@ impl Arrival {
             shared: self.shared.clone(),
             extents: vec![],
             last: self.holds.then_some(None),
+            number: (0, 0),
             changes: changes(&self.ports, &self.opened).iter().map(Option::is_some).collect(),
         })
     }
@@ -682,6 +689,8 @@ struct Receiver {
     last: Option<Option<Vec<Words>>>,
     /// Per output, whether its type's values are changes: one held is not handed on again.
     changes: Vec<bool>,
+    /// The number of the value that arrived last: a value held keeps it.
+    number: (u64, u64),
 }
 
 /// `old`, a node object a program takes over, hands on what arrives where `new`, the one made for
@@ -700,6 +709,10 @@ impl DynNode for Receiver {
                 .queues
                 .get_mut(&(self.node.clone(), self.reader.clone()))
                 .expect("made with the arriving node");
+            self.number = queue.number;
+            if std::mem::take(&mut queue.lost) && let Some(last) = &mut self.last {
+                *last = None;
+            }
             queue.held.take()
         };
         let fresh = arrived.is_some();
@@ -732,6 +745,10 @@ impl DynNode for Receiver {
 
     fn extents(&self) -> Vec<Option<[u32; 2]>> {
         self.extents.clone()
+    }
+
+    fn number(&self) -> Option<(u64, u64)> {
+        (self.number.1 != 0).then_some(self.number)
     }
 }
 
@@ -767,11 +784,13 @@ impl Given {
     /// ([`super::demand`]).
     fn join(&self, line: &mut Line, value: Option<(&Vec<Words>, &Mark)>, run: u64) {
         let whole = !self.made.contains(&false);
+        let number = value.map(|_| line.number(&self.node));
         for r in &self.readers {
             let queue = line.queues.get_mut(&(self.node.clone(), r.clone())).expect("made with what gives it");
             match value.filter(|_| whole || !queue.unread) {
                 Some((words, mark)) => {
-                    let mark = queue.finished(mark.clone(), run);
+                    let mut mark = queue.finished(mark.clone(), run);
+                    mark.number = number.map_or((0, 0), |n| (n, n));
                     queue.put(words.clone(), mark);
                 }
                 None => queue.clear(),

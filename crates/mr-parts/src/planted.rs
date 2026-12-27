@@ -27,6 +27,9 @@ impl<F: FnMut(&mut dyn DynNode, usize, &mut Io) + Send + 'static> DynNode for Ar
     fn extents(&self) -> Vec<Option<[u32; 2]>> {
         self.inner.extents()
     }
+    fn number(&self) -> Option<(u64, u64)> {
+        self.inner.number()
+    }
     fn read_over(&self, input: usize) -> Option<GridSize> {
         self.inner.read_over(input)
     }

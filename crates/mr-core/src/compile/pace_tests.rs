@@ -68,7 +68,12 @@ fn library(logs: &Logs, changes: bool) -> Library {
     let makes = node(vec![], logged(false));
     let takes = node(vec![list("in", changes).asynchronous()], logged(true));
     let joins = node(["a", "b", "c"].map(|n| list(n, changes)).to_vec(), crate::node_maker(|_| Box::new(Joins)));
-    let all = [("makes", makes), ("takes", takes), ("joins", joins)];
+    let counted = {
+        let logs = logs.clone();
+        crate::node_maker(move |k| Box::new(Counted(logs.clone(), k.get("log") as usize)))
+    };
+    let counts = node(vec![list("in", changes).asynchronous().reads_number()], counted);
+    let all = [("makes", makes), ("takes", takes), ("joins", joins), ("counts", counts)];
     let apis = super::tests::apis().into_iter().filter(|a| a.0 == "native").collect();
     Library::new(all.into_iter().map(|(n, c)| (n, crate::component_maker(move || c.clone()))).collect(), vec![], apis)
 }
@@ -220,4 +225,74 @@ fn an_output_replaced_untaken_is_counted() {
     assert_eq!((runs(&logs)[S], all_of(&logs, FAST)), (2, vec![1]));
     assert_eq!(p.replaced(), [("s".to_string(), 1)]);
     assert_eq!(p.next_values().unwrap()[0].words.to_vec(), [2]);
+}
+
+/// Logs the number of what it takes, first and last, and then the value; hands the value on.
+struct Counted(Logs, usize);
+
+impl DynNode for Counted {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        let value = io.input::<List>(0).0.clone();
+        let (first, last) = io.number(0).unwrap_or((0, 0));
+        self.0.lock().unwrap()[self.1].push([vec![first as u32, last as u32], value.clone()].concat());
+        io.put(0, List(value));
+    }
+}
+
+/// Every value waiting on an edge has a number, the edge's count of its source's values. A whole
+/// state is held between arrivals under the number it came with, so a reader running five times
+/// between two values of a slow writer reads the same value under one number; of changes such a
+/// run holds none, and several taken as one say their first and last. So a reader adding up by
+/// the number counts each value once.
+#[test]
+fn a_state_is_held_under_one_number_and_changes_are_counted_once() {
+    for changes in [false, true] {
+        let logs = Logs::default();
+        let lib = library(&logs, changes);
+        let structure = Structure::default();
+        let node = |component: &str, name: &str, log: usize| structure.node(component).named(name).knob("log", log as f64);
+        let (s, slow, back) = (node("makes", "s", S), node("counts", "slow", SLOW), node("takes", "back", BACK));
+        slow.read("in", s.out("out")).asynchronous().knob("waiting", 3.0);
+        back.read("in", slow.out("out")).asynchronous();
+        let all = structure.node("joins").named("all");
+        all.read("a", back.out("out"));
+        all.read("b", node("makes", "beside", BESIDE).out("out"));
+        all.read("c", node("makes", "another", ANOTHER).out("out"));
+        structure.output(all.out("out")).named("out");
+        let options = Options { deterministic: true, merge: Merge::Off, ..Options::default() };
+        let mut p = Program::compile_with(&structure.built().unwrap(), &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
+        ask(&mut p, 3);
+        let writer = paused(&p, "s");
+        ask(&mut p, 6);
+        let still = logs.lock().unwrap()[SLOW].clone();
+        let held = &still[still.len() - 5..];
+        assert!(held[0][1] > 0, "changes {changes}: a value arrived: {still:?}");
+        assert!(held.iter().all(|run| run[..2] == held[0][..2]), "changes {changes}: one number while nothing arrives: {still:?}");
+        match changes {
+            true => assert!(held.iter().all(|run| run.len() == 2), "no change twice: {still:?}"),
+            false => assert!(held.iter().all(|run| run.len() == 3 && run == &held[0]), "the last state, held: {still:?}"),
+        }
+        drop(writer);
+        let reader = paused(&p, "slow");
+        ask(&mut p, 4);
+        drop(reader);
+        ask(&mut p, 6);
+        let took = logs.lock().unwrap()[SLOW].clone();
+        // Adding up by the number: a run whose last is the one before's brings nothing new.
+        let (mut last, mut sum, mut joined) = (0, Vec::<u32>::new(), false);
+        for run in &took {
+            let (first, newest) = (run[0], run[1]);
+            if newest == last {
+                continue;
+            }
+            assert_eq!(first, last + 1, "changes {changes}: none passed over, none twice: {took:?}");
+            joined |= newest > first;
+            sum.extend(&run[2..]);
+            last = newest;
+        }
+        let made = all_of(&logs, S);
+        assert!(last >= 6, "changes {changes}: {took:?}");
+        assert_eq!(sum, made[..last as usize], "changes {changes}: each value once, in order: {took:?}");
+        assert_eq!(joined, changes, "changes {changes}: several changes taken as one say first and last: {took:?}");
+    }
 }

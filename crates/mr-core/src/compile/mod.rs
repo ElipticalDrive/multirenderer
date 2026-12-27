@@ -398,6 +398,9 @@ pub struct Program {
     /// their original's words at each run's start.
     kept_nodes: HashSet<usize>,
     slots: Vec<Slot>,
+    /// Per slot holding what arrived over an asynchronous edge, which of its source's values that
+    /// is ([`crate::DynNode::number`]).
+    numbers: Vec<Option<(u64, u64)>>,
     /// The late slots no value came for before this run, until given what they start as
     /// ([`Program::fit_late`]).
     starting: HashSet<usize>,
