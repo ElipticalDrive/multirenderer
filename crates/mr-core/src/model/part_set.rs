@@ -326,7 +326,7 @@ impl<X: ElementPart, R: Set> Set for Has<X, R> {
     }
     #[inline]
     fn position<Y: ElementPart>() -> Option<u32> {
-        if same::<X, Y>() { Some(0) } else { R::position::<Y>().map(|b| b + 1) }
+        if const { same::<X, Y>() } { Some(0) } else { R::position::<Y>().map(|b| b + 1) }
     }
     #[inline]
     fn keep_held<T: Members>(&self, bits: PartBits, to: T) -> T {
@@ -421,7 +421,7 @@ impl<X: ElementPart, R: Set> Set for Not<X, R> {
     }
     #[inline]
     fn position<Y: ElementPart>() -> Option<u32> {
-        if same::<X, Y>() { Some(0) } else { R::position::<Y>().map(|b| b + 1) }
+        if const { same::<X, Y>() } { Some(0) } else { R::position::<Y>().map(|b| b + 1) }
     }
     #[inline]
     fn keep_held<T: Members>(&self, bits: PartBits, to: T) -> T {

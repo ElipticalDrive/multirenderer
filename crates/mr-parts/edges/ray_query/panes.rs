@@ -416,13 +416,22 @@ pub fn through<O: Members, J: Set, B: RayQuery<J> + ?Sized, S: Passes>(
 ) -> Rgb {
     let h = h.kept_in(Full::NONE);
     let Some(panes) = panes else { return shade(&h) };
-    let met = met(panes, h, ray, reach);
+    // The first surface alone needs no list.
+    let alone;
+    let behind;
+    let met: &[Met] = if panes.layers <= 1 || h.material == 0 || panes.share(&h) == [0.0; 3] {
+        alone = [Met { crossed: vec![], way: Way::first(h) }];
+        &alone
+    } else {
+        behind = met(panes, h, ray, reach);
+        &behind
+    };
     let mut out = [0.0f64; 3];
     for (i, Met { way, .. }) in met.iter().enumerate().rev() {
         let (c, s) = (shade(&way.h), panes.share(&way.h));
         out = [0, 1, 2].map(|j| c[j] as f64 * (1.0 - s[j] as f64) + out[j] * s[j] as f64);
         if i > 0 {
-            out = arrives(&met, i, out);
+            out = arrives(met, i, out);
         }
     }
     Rgb(out.map(|x| x as f32))
