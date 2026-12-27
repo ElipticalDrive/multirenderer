@@ -182,10 +182,11 @@ impl Hand {
         }
     }
 
-    /// Every program is made and nothing is built.
+    /// Every program is made, nothing is built, and each has its tile's size.
     pub fn at_rest(&self) -> bool {
-        let states = self.app.editor.graphs.iter().map(|o| o.session.state());
-        self.app.editor.compiled() && !states.into_iter().any(|s| matches!(s, State::Building | State::Compiling { .. }))
+        let graphs = &self.app.editor.graphs;
+        let states = graphs.iter().map(|o| o.session.state());
+        self.app.editor.compiled() && !graphs.iter().any(|o| o.session.resizing()) && !states.into_iter().any(|s| matches!(s, State::Building | State::Compiling { .. }))
     }
 
     /// Until every program is made and nothing is built.

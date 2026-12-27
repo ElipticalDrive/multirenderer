@@ -2110,6 +2110,11 @@ impl Session {
         self.size
     }
 
+    /// Whether the tile's size is not applied yet: it is once the tile has rested at it.
+    pub fn resizing(&self) -> bool {
+        self.resting.is_some()
+    }
+
     /// What the program shown last told of itself.
     pub fn status(&self) -> Option<&Status> {
         self.current.as_ref()?.status.as_deref()
