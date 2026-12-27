@@ -340,6 +340,16 @@ impl DynNode for Seen {
     }
 }
 
+/// The sum of the numbers it reads.
+struct SummedAll;
+
+impl DynNode for SummedAll {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        let all = io.read::<Numbers>(In::numbers).iter().sum();
+        io.write_value(Out::more, Box::new(Arc::new(vec![all]) as Numbers));
+    }
+}
+
 /// Per number, the sum of those it read since it started, each times its knob `scale`.
 struct Summed(u32, Vec<u32>);
 
@@ -363,6 +373,55 @@ impl DynNode for Piles {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += io.read::<Steps>(In::steps).0.len() as u32;
         io.write_value(Out::more, Box::new(Arc::new(vec![self.0]) as Numbers));
+    }
+
+    fn words(&self) -> Vec<Vec<u32>> {
+        vec![vec![self.0]]
+    }
+}
+
+/// How many steps it took and was told so far; and, by a function that runs apart from that, the
+/// count of its own it reads.
+struct Tells(u32);
+
+impl DynNode for Tells {
+    fn call(&mut self, f: usize, io: &mut Io) {
+        if f == 1 {
+            let seen = io.read::<Numbers>(In::seen).clone();
+            return io.write_value(Out::shown, Box::new(seen));
+        }
+        self.0 += (io.read::<Steps>(In::steps).0.len() + io.read::<Steps>(In::told).0.len()) as u32;
+        io.write_value(Out::numbers, Box::new(Arc::new(vec![self.0]) as Numbers));
+    }
+
+    fn words(&self) -> Vec<Vec<u32>> {
+        vec![vec![self.0]]
+    }
+}
+
+/// The steps it takes, those of its late input first; and the same as `passed` by a function that
+/// waits for numbers.
+struct BothSteps;
+
+impl DynNode for BothSteps {
+    fn call(&mut self, f: usize, io: &mut Io) {
+        let all = [&io.read::<Steps>(In::before).0[..], &io.read::<Steps>(In::steps).0].concat();
+        if f == 0 { io.write(Out::steps, Steps(all)) } else { io.write(Out::passed, Steps(all)) }
+    }
+}
+
+/// Gives half of each number it takes, but of the last ones none, and how many it took so far.
+struct Halves(u32);
+
+impl DynNode for Halves {
+    fn call(&mut self, f: usize, io: &mut Io) {
+        if f == 1 {
+            return io.write_value(Out::more, Box::new(Arc::new(vec![self.0]) as Numbers));
+        }
+        let given = io.read::<Numbers>(In::before).clone();
+        self.0 += given.len() as u32;
+        let halved = given.iter().map(|n| n / 2).filter(|n| *n > 0).collect::<Vec<_>>();
+        io.write_value(Out::numbers, Box::new(Arc::new(halved) as Numbers));
     }
 
     fn words(&self) -> Vec<Vec<u32>> {
@@ -758,6 +817,59 @@ fn library() -> Library {
         ..Component::new("One step a run.", mr_core::node_maker(|_| Box::new(Stepper(0))))
     };
     let stepper = Component { functions: counter.functions.clone(), ..stepper };
+    let piles_beside = Component {
+        inputs: vec![steps("steps"), numbers("numbers")],
+        functions: vec![FnDecl { reads: vec![In::steps.read(Access::AtAny), In::numbers.read(Access::AtAny), Read::State], ..sums.functions[0].clone() }],
+        new: mr_core::node_maker(|_| Box::new(Piles(0))),
+        ..sums.clone()
+    };
+    let taking = f(vec![In::steps.read(Access::AtAny), In::told.read(Access::AtAny), Read::State], false);
+    let show = FnDecl { name: "show", writes: vec![Out::shown.write(mr_core::Out::One)], ..f(vec![In::seen.read(Access::AtAny)], true) };
+    let tells = Component {
+        inputs: vec![steps("steps"), steps("told"), numbers("seen").reads_own(Out::numbers)],
+        outputs: vec![numbers("numbers"), numbers("shown")],
+        functions: vec![FnDecl { writes: vec![Out::numbers.write(mr_core::Out::One), Write::State], ..taking }, show],
+        ..Component::new("Counts steps, and shows the count.", mr_core::node_maker(|_| Box::new(Tells(0))))
+    };
+    let both_steps = Component {
+        inputs: vec![steps("steps"), steps("before"), numbers("numbers")],
+        outputs: vec![steps("steps"), steps("passed")],
+        functions: vec![
+            f(vec![In::steps.read(Access::AtAny), In::before.read(Access::AtAny)], true),
+            FnDecl {
+                name: "pass",
+                writes: vec![Out::passed.write(mr_core::Out::One)],
+                ..f(vec![In::steps.read(Access::AtAny), In::before.read(Access::AtAny), In::numbers.read(Access::AtAny)], true)
+            },
+        ],
+        new: mr_core::node_maker(|_| Box::new(BothSteps)),
+        ..stepper.clone()
+    };
+    let mixed_steps = Component {
+        inputs: both_steps.inputs[..2].to_vec(),
+        outputs: both_steps.outputs[..1].to_vec(),
+        functions: both_steps.functions[..1].to_vec(),
+        ..both_steps.clone()
+    };
+    let summed_all = Component { new: mr_core::node_maker(|_| Box::new(SummedAll)), ..plus.clone() };
+    let halving = FnDecl {
+        reads: vec![In::before.read(Access::AtOwn), Read::State],
+        writes: vec![Out::numbers.write(mr_core::Out::Work), Write::State],
+        ..FnDecl { domain: Domain::Items { input: 1 }, ..f(vec![], false) }
+    };
+    let total = FnDecl { name: "total", reads: vec![Read::State], writes: vec![Out::more.write(mr_core::Out::One)], ..f(vec![], true) };
+    let halves = Component {
+        inputs: vec![numbers("numbers"), numbers("before").starts_as(In::numbers)],
+        outputs: vec![numbers("numbers"), numbers("more")],
+        functions: vec![halving, total],
+        ..Component::new("Halves numbers until none is left.", mr_core::node_maker(|_| Box::new(Halves(0))))
+    };
+    let asks_beside = asks_node();
+    let asks_beside = Component { inputs: vec![asks_beside.inputs[0].clone(), numbers("numbers")], ..asks_beside };
+    let asks_beside = Component {
+        functions: vec![FnDecl { reads: vec![In::r#in.read(Access::Calls), In::numbers.read(Access::AtAny)], ..asks_beside.functions[0].clone() }],
+        ..asks_beside
+    };
     let piles = Component {
         inputs: vec![steps("steps")],
         new: mr_core::node_maker(|_| Box::new(Piles(0))),
@@ -765,6 +877,13 @@ fn library() -> Library {
     };
     lib.components_mut().extend([
         ("piles", mr_core::component_maker(move || piles.clone())),
+        ("piles_beside", mr_core::component_maker(move || piles_beside.clone())),
+        ("tells", mr_core::component_maker(move || tells.clone())),
+        ("mixed_steps", mr_core::component_maker(move || mixed_steps.clone())),
+        ("both_steps", mr_core::component_maker(move || both_steps.clone())),
+        ("summed_all", mr_core::component_maker(move || summed_all.clone())),
+        ("halves", mr_core::component_maker(move || halves.clone())),
+        ("asks_beside", mr_core::component_maker(move || asks_beside.clone())),
         ("sums", mr_core::component_maker(move || sums.clone())),
         ("still_a", mr_core::component_maker(move || still_a.clone())),
         ("still_b", mr_core::component_maker(move || still_b.clone())),
@@ -812,7 +931,7 @@ fn library() -> Library {
         ("rays_ending", mr_core::component_maker(rays_ending)),
         ("elsewhere", mr_core::component_maker(move || elsewhere.clone())),
     ]);
-    let planted = ["piles", "sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "paired_parting", "stepper", "held", "narrow", "wide", "counter", "counter_shows", "seven_ending", "still", "ending", "failing", "plus", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
+    let planted = ["piles_beside", "tells", "both_steps", "mixed_steps", "summed_all", "halves", "asks_beside", "piles", "sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "paired_parting", "stepper", "held", "narrow", "wide", "counter", "counter_shows", "seven_ending", "still", "ending", "failing", "plus", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
     derived(lib, &planted)
 }
 
@@ -937,8 +1056,20 @@ fn program(machine: Option<&str>, source: &str, reader: &str) -> mr_core::struct
 /// there, and the sums of that counter's numbers, which another section takes. `steps`: how many
 /// steps were taken over an asynchronous edge, summed there, the machine ended as it is to give its
 /// third sums, and the sums of a counter's numbers, made before it is asked, beside those of
-/// numbers taken over an asynchronous edge after it. `fed`: the numbers of an input summed there.
-/// `rays`: a camera's rays made on a device here, passed on there.
+/// numbers taken over an asynchronous edge after it. `answered`: on a second machine, which names
+/// no fallback, the sums of a counter there, how many steps entering it, and how many made there, a
+/// node took; how many of those entering one took that reads late what the first machine gives, and
+/// how many of the first's, late, alone and brought together here with those entering; those sums
+/// summed again on the first, ended as it is to give its third; and how many steps, made there and
+/// entering, a function there that runs apart took; `answering`: the same, the first machine going
+/// on. `turned`: how many steps of the input `k`, those of the run before again beside them, each
+/// of two nodes took, summed there; `rounds`: how many items a cycle run in rounds took, summed
+/// there; `gated`: what open functions over a count give past a gate, summed there, and, once that
+/// is, past others, over a late edge too: that machine ended as it is to give its third sums in
+/// each. `sections`: a counter here and its sums, with `ending` there and open functions past a
+/// gate called after it, and another counter and its sums, one section with `shine`, else two; then
+/// what each of the two gives. `fed`: the numbers of an input summed there. `rays`: a camera's rays
+/// made on a device here, passed on there.
 fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
     let s = Structure::default();
     let mut there = s.unit(&["cpu"]).named("there");
@@ -1058,6 +1189,138 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
             let later = s.node("summed").named("later");
             later.read("numbers", with.out("more"));
             joined("all", joined("made", taken, asked.out("more")), later.out("more"))
+        }
+        "answered" | "answering" => {
+            let mut other = s.unit(&["cpu"]).named("other");
+            if let Some(m) = machine {
+                other = other.on_machine(&format!("{}-b", m.trim_end_matches("-b")));
+            }
+            let on_other = |component: &str, name: &str| s.node(component).named(name).within(other);
+            let kept = on_other("summed", "kept");
+            kept.read("numbers", on_other("counter", "counted").out("numbers"));
+            let entering = s.node("stepper").named("stepper").out("steps");
+            let piled = on_other("piles", "piled");
+            piled.read("steps", entering.clone());
+            let sums = if case == "answered" { "summed_ending" } else { "summed" };
+            let asked = s.node(sums).named("asked").within(there);
+            asked.read("numbers", kept.out("more"));
+            // Made of the machine lost: as numbers, beside the steps entering; and as steps.
+            let beside = on_other("piles_beside", "beside");
+            beside.read("steps", entering.clone());
+            beside.read("numbers", asked.out("more")).late();
+            let lost = on_other("piles", "lost");
+            let steps_there = s.node("stepper").named("steps_there").within(there).out("steps");
+            lost.read("steps", steps_there.clone()).late();
+            // The steps entering beside those of the machine lost, brought together here.
+            let mixed = s.node("mixed_steps").named("mixed");
+            mixed.read("steps", entering.clone());
+            mixed.read("before", steps_there).late();
+            let mixes = on_other("piles", "mixes");
+            mixes.read("steps", mixed.out("steps"));
+            // Taken by a function of a node there that runs apart from the rest: steps made there,
+            // at its own pace, and those entering.
+            let made = on_other("stepper", "made").out("steps");
+            let taken = on_other("piles", "taken");
+            taken.read("steps", made.clone());
+            let tells = on_other("tells", "tells");
+            tells.read("steps", made).asynchronous();
+            tells.read("told", entering.clone());
+            let one = |name: &str, a: mr_core::structure::Output, b: mr_core::structure::Output| {
+                let both = on_other("since", name);
+                both.read("now", a);
+                both.read("before", b);
+                both.out("more")
+            };
+            let entered = one("first", kept.out("more"), piled.out("more"));
+            let stands = one("stands", entered, one("own", taken.out("more"), tells.out("shown")));
+            let begins = one("begins", one("lost_too", beside.out("more"), lost.out("more")), mixes.out("more"));
+            joined("all", one("both", stands, begins), asked.out("more"))
+        }
+        "turned" => {
+            let given = s.input("Steps").named("k");
+            let both = s.node("both_steps").named("both");
+            both.read("steps", given);
+            both.read("before", given).late();
+            let piled = |name: &str| {
+                let piled = s.node("piles").named(name);
+                piled.read("steps", both.out("steps"));
+                piled.out("more")
+            };
+            let own = joined("own", piled("one"), piled("two"));
+            let asked = s.node("summed_ending").named("asked").within(there);
+            asked.read("numbers", own.clone());
+            // Run once the machine is asked: a function of the node that waits for the last of a
+            // chain longer than what leads there.
+            let first = s.node("counter").named("later").out("numbers");
+            let last = (0..6).fold(first, |before, k| {
+                let next = s.node("plus").named(&format!("next_{k}"));
+                next.read("numbers", before);
+                next.out("more")
+            });
+            both.read("numbers", last);
+            let passed = s.node("piles").named("three");
+            passed.read("steps", both.out("passed"));
+            joined("all", joined("mine", own, passed.out("more")), asked.out("more"))
+        }
+        "rounds" => {
+            let halves = s.node("halves").named("halves");
+            halves.read("numbers", s.node("counter").named("own").out("numbers"));
+            halves.read("before", halves.out("numbers")).iterated();
+            let asked = s.node("summed_ending").named("asked").within(there);
+            // Every round's items, read after them.
+            let items = s.node("summed_all").named("items");
+            items.read("numbers", halves.out("numbers"));
+            let own = joined("both", halves.out("more"), items.out("more"));
+            asked.read("numbers", own.clone());
+            joined("all", own, asked.out("more"))
+        }
+        "gated" => {
+            let opens = s.node("opens").named("opens");
+            let gate = || mr_core::structure::Gate::default().knob("latency", 1.0);
+            let now = s.node("asks").named("now");
+            now.read("in", opens.out("out")).gate(gate());
+            let asked = s.node("summed_ending").named("asked").within(there);
+            asked.read("numbers", now.out("out"));
+            // Run after the machine is asked, reading what it gives.
+            let after = |name: &str, late: bool| {
+                let after = s.node("asks_beside").named(name);
+                let edge = after.read("in", opens.out("out")).gate(gate());
+                if late {
+                    edge.late();
+                }
+                after.read("numbers", asked.out("more"));
+                after.out("out")
+            };
+            let own = joined("own", now.out("out"), joined("after", after("later", false), after("before", true)));
+            joined("all", own, asked.out("more"))
+        }
+        "sections" => {
+            let section = |name: &str, more: Option<mr_core::structure::Output>| {
+                let own = s.node("counter").named(&format!("own_{name}")).out("numbers");
+                let kept = s.node("summed").named(&format!("kept_{name}"));
+                kept.read("numbers", own.clone());
+                let all = joined(&format!("all_{name}"), own, kept.out("more"));
+                more.into_iter().fold(all, |all, more| joined(&format!("more_{name}"), all, more))
+            };
+            let opens = s.node("opens").named("opens");
+            let counted = s.node("ending").named("counted").within(there).out("numbers");
+            // Called once the machine is asked.
+            let asks = s.node("asks_beside").named("asks");
+            asks.read("in", opens.out("out")).gate(mr_core::structure::Gate::default().knob("latency", 1.0));
+            asks.read("numbers", counted);
+            let one = section("one", Some(asks.out("out")));
+            let two = section("two", None);
+            let joins = s.node("shining").named("joins");
+            joins.read("numbers", one.clone());
+            joins.read("glow", two.clone());
+            joins.read("view", s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1));
+            let beside = |name: &str, out: mr_core::structure::Output| {
+                let beside = s.node("passing").named(name);
+                beside.read("numbers", out).asynchronous();
+                beside.out("more")
+            };
+            let apart = joined("apart", beside("beside_one", one), beside("beside_two", two));
+            joined("both", paced(joins.out("more")), apart)
         }
         "input" => {
             let seen = s.node("seen").named("seen").within(there);
@@ -1561,7 +1824,7 @@ fn child() {
     let older = env::var(OLDER).ok();
     // Held run by run to a program all here: what the far side itself runs apart (functions of one
     // node) keeps the same schedule.
-    let compile = if built.starts_with("crossing ") { waited } else { compile };
+    let compile = if built.starts_with("crossing ") || built.starts_with("resting answer") { waited } else { compile };
     let build = move || {
         let known = |way, code| given_a_way(Some(&machine), way, Some(code));
         let mut built = match built.split_once(' ').filter(|_| !built.starts_with("rays")) {
@@ -2452,6 +2715,141 @@ fn a_run_left_as_its_machine_is_lost_leaves_nothing_twice_and_nothing_out() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A machine that answered in the run another is lost in, and reads what that one made the run
+/// before, is asked again in that run and goes on with it as this side does: what it makes of
+/// nothing lost gives, run by run, what it gives with all of it here; what is made of the machine
+/// lost begins again in that run, with the changes of that run.
+#[test]
+fn a_machine_that_answered_in_a_run_left_counts_nothing_twice() {
+    let given = |case: &str, machine: Option<&str>| {
+        let _sides = machine.map(|m| [rested(case, m), rested(case, &format!("{m}-b"))]);
+        let mut p = waited(&resting(case, machine)).unwrap();
+        let all = (0..8).map(|_| shown(&mut p)).collect::<Vec<_>>();
+        (all, p.diverted().len())
+    };
+    let of = |all: &[Vec<u32>], at: std::ops::Range<usize>| all.iter().map(|v| v[at.clone()].to_vec()).collect::<Vec<_>>();
+    let ((here, _), (far, lost)) = (given("answered", None), given("answered", Some("far-answered")));
+    assert_eq!(lost, 1);
+    assert_eq!(of(&far, 0..5), of(&here, 0..5));
+    // What a function there took that runs apart, as with neither machine lost: here it is of the
+    // section that gives it the steps entering.
+    let (alive, lost) = given("answering", Some("far-answering"));
+    assert_eq!(lost, 0);
+    assert_eq!(of(&far, 0..6), of(&alive, 0..6));
+    // The steps entering, and those of the machine lost, taken the run after they were made; read
+    // from the end, as the function apart gives no number before it ran.
+    let begins = |all: &[Vec<u32>]| all.iter().map(|v| v[v.len() - 6..v.len() - 3].to_vec()).collect::<Vec<_>>();
+    assert_eq!(begins(&here), (1..=8).map(|n| vec![n, n - 1, 2 * n - 1]).collect::<Vec<_>>());
+    let again = (1..=2).chain(1..=6).map(|n| vec![n, n - 1, 2 * n - 1]).collect::<Vec<_>>();
+    assert_eq!(begins(&far), again);
+}
+
+/// A run left as its machine is lost is gone on with by what runs in rounds before the machine is
+/// asked, and by open functions past gates, called before it and after it, over a late edge too.
+#[test]
+fn rounds_and_open_functions_past_gates_go_on_with_a_run_left() {
+    for (case, own) in [("gated", 3), ("rounds", 2)] {
+        let machine = format!("far-left-{case}");
+        let _side = rested(case, &machine);
+        let mut here = waited(&resting(case, None)).unwrap();
+        let mut far = waited(&resting(case, Some(&machine))).unwrap();
+        let given = |p: &mut Program| (0..8).map(|_| shown(p)[..own].to_vec()).collect::<Vec<_>>();
+        let (one, two) = (given(&mut here), given(&mut far));
+        assert_eq!((here.diverted().len(), far.diverted().len()), (0, 1), "{case}");
+        assert!(one.windows(2).all(|w| w[0] != w[1]), "{case}: {one:?}");
+        assert_eq!(two, one, "{case}");
+    }
+}
+
+/// So is it by changes a node takes by turns, as some are none for a state begun again and the rest
+/// are not: begun again before the run the machine is lost in, in it, or after it, each of the two
+/// states made of them takes what it takes with all of it here.
+#[test]
+fn changes_taken_by_turns_go_on_with_a_run_left() {
+    let element = mr_core::InputElement::of("Steps", &[]);
+    for over in 2..=4 {
+        let machine = format!("far-left-turned-{over}");
+        let _side = rested("turned", &machine);
+        let mut here = waited(&resting("turned", None)).unwrap();
+        let mut far = waited(&resting("turned", Some(&machine))).unwrap();
+        let given = |p: &mut Program| {
+            let run = |n: u32| {
+                if n == over {
+                    p.start_over("one").unwrap();
+                }
+                // Whole where it is asked for so, else the change of the run.
+                let whole = p.restarted().contains(&"k".to_string());
+                let steps = if whole { (1..=n).sum() } else { n };
+                p.set_input("k", &element, vec![1; steps as usize]).unwrap();
+                shown(p)[..3].to_vec()
+            };
+            (1..=8).map(run).collect::<Vec<_>>()
+        };
+        let (one, two) = (given(&mut here), given(&mut far));
+        assert_eq!((here.diverted().len(), far.diverted().len()), (0, 1), "begun again at {over}");
+        assert_eq!(two, one, "begun again at {over}");
+    }
+}
+
+/// So is it by a section joined to another, or parted from one, while its run left waits to go on,
+/// at once with what runs without the machine or after it: the numbers of both counters, each with
+/// the sum of those so far, are what they are with all of it here.
+#[test]
+fn sections_joined_or_parted_go_on_with_a_run_left() {
+    // Per section, each once: the number of its counter and the sum of those so far; and of `one`
+    // how many runs open functions past a gate, called once the machine is asked, count.
+    let given = |machine: Option<&str>, (joined, at, prepared): (bool, u32, bool)| {
+        let mut p = waited(&resting("sections", machine)).unwrap();
+        p.set_knob("v", "shine", f64::from(u8::from(!joined))).unwrap();
+        p.finish_preparing().unwrap();
+        let (mut all, mut on, mut found) = ([vec![], vec![]], vec![], false);
+        for run in 1..=14 {
+            if run == at {
+                if prepared {
+                    p.finish_preparing().unwrap();
+                }
+                let before = p.diverted().len();
+                p.set_knob("v", "shine", f64::from(u8::from(joined))).unwrap();
+                found = p.diverted().len() > before;
+                p.finish_preparing().unwrap();
+            }
+            let v = shown(&mut p);
+            // Last what each section gives, read by nodes the switch leaves as they are; before
+            // that what it makes otherwise, where that is there, the feature adding one number to
+            // each.
+            let of = |k: usize| [v[k + 1] - v[k], v[k + 4] - v[k + 3]];
+            if v.len() >= 13 {
+                all[0].push([&of(v.len() - 13)[..], &[v[v.len() - 7] - 1007]].concat());
+                all[1].push(of(v.len() - 6).to_vec());
+            }
+            if v.len() == 20 {
+                on.push(v[0] - 2000 > of(0)[0]);
+            }
+        }
+        assert_eq!(p.diverted().len(), usize::from(machine.is_some()));
+        assert_eq!((on.first(), on.last()), (Some(&!joined), Some(&joined)), "never switched");
+        all.iter_mut().for_each(Vec::dedup);
+        (all, found)
+    };
+    let cases = [true, false].into_iter().flat_map(|joined| (3..=5).map(move |at| (joined, at)));
+    let mut waited = [0, 0];
+    for (joined, at) in cases {
+        let (here, _) = given(None, (joined, at, true));
+        for prepared in [false, true] {
+            let machine = format!("far-left-sections-{joined}-{at}-{prepared}");
+            let _side = rested("sections", &machine);
+            let (far, found) = given(Some(&machine), (joined, at, prepared));
+            waited[usize::from(joined)] += usize::from(found);
+            for (one, two) in here.iter().zip(&far) {
+                let both = one.len().min(two.len());
+                assert!(both > 9, "joined {joined}, at {at}: {one:?}, {two:?}");
+                assert_eq!(two[..both], one[..both], "joined {joined}, at {at}, prepared {prepared}");
+            }
+        }
+    }
+    assert!(waited.iter().all(|n| *n > 0), "no run left waited as it was switched: {waited:?}");
 }
 
 /// A program running without its machine stays so, through an edge observed and a structure handed,

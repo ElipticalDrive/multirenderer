@@ -9,6 +9,11 @@
 //! before, the same changes none for the same nodes. So all of it together is one run, in which
 //! every node here ran once.
 //!
+//! So does every node on a far machine that is not lost. Asked in the run left, it made a run of
+//! its own to the end; it is told that this one is left too ([`crate::far`]) and asked again, and
+//! goes on with it there by the same rule: what is made of the machine lost starts over and runs,
+//! the rest stands ([`Program::leave_given`]).
+//!
 //! By function: of a node some of whose functions ran, the others are what is left to run. A node
 //! starting over keeps nothing of the run left either ([`Program::takes`]). What was set at an input
 //! node meanwhile is for the run after, to whatever took of it in the run left.
@@ -17,8 +22,8 @@ use std::{
     sync::Arc,
 };
 
-use crate::{asynchronous::Nodes, model::Domain};
-use super::{Call, Program, Slot, bind::written, take_over::Mapping, turns::{Taken, Waits}};
+use crate::{asynchronous::{Gift, Nodes}, model::Domain};
+use super::{Call, Program, Slot, Source, bind::written, take_over::Mapping, turns::{Taken, Waits}};
 
 /// What ran to its end in a run left, standing in the one that goes on.
 #[derive(Default)]
@@ -28,12 +33,12 @@ pub(super) struct Stands {
     slots: HashMap<usize, Slot>,
     /// The nodes made as their originals ended the run before, which hold that already.
     before: HashSet<usize>,
-    /// Per far run among them, the state words the open functions leaving it are made over.
-    open: HashMap<usize, Vec<Vec<u32>>>,
     /// Per node whose state began again, by id, the slots they gave whose changes are none for it.
     none: HashMap<String, HashSet<usize>>,
     /// Per node taking changes by turns, what it takes of each slot in this run.
     taking: HashMap<usize, Vec<Taken>>,
+    /// The run left had been made to its end: the sections reading it were given what they gave.
+    given: bool,
 }
 
 impl Stands {
@@ -71,6 +76,9 @@ pub(super) struct Began {
     pub(super) arrived_but: Vec<(usize, Nodes)>,
     /// What nodes were still to take by turns.
     pub(super) waits: Waits,
+    /// Once it was made to its end: what stood in it, and the changes its input nodes held.
+    pub(super) stood: Stands,
+    pub(super) entered: Vec<(String, Arc<[u32]>)>,
 }
 
 /// Whether `slot` holds a value.
@@ -79,9 +87,55 @@ pub(super) fn holds(slot: &Slot) -> bool {
 }
 
 impl Program {
-    /// Whether a run of it may be left: it asks a far machine that names a fallback.
+    /// Whether a run of it may be left: it asks a far machine that names a fallback, or runs on one
+    /// for a caller that may leave its own.
     pub(super) fn may_be_left(&self) -> bool {
-        self.far_runs().any(crate::far::Running::falls_back)
+        self.runs_for_a_caller() || self.far_runs().any(crate::far::Running::falls_back)
+    }
+
+    /// Whether it is a far machine's program ([`crate::far`]).
+    pub(super) fn runs_for_a_caller(&self) -> bool {
+        matches!(&self.source, Source::BuiltStructure(s) if s.given.is_some())
+    }
+
+    /// As a far machine's program: the caller's run that its last one was made for is left, and so
+    /// is that one, though made to its end. The next goes on with it, given again only what is
+    /// another than in it: the changes its input nodes took in it they hold again. `once`: the
+    /// input nodes whose changes nothing gives again.
+    pub(crate) fn leave_given(&mut self, once: Vec<String>) {
+        let entered = self.began.as_mut().map_or(vec![], |b| std::mem::take(&mut b.entered));
+        self.leave_run();
+        self.stands.given = true;
+        self.caller.once = once;
+        for (name, words) in entered {
+            if let Ok(giver) = self.giver(&name) {
+                giver.set(words, true, true).expect("it held them");
+            }
+        }
+    }
+
+    /// Whether the run under way goes on with one that gave the other sections `gifts`, given of
+    /// one node (`given`: the slots of those stored), what made them standing.
+    pub(super) fn gave_already(&self, gifts: &[Gift], given: &[(String, usize)]) -> bool {
+        self.stands.given && gifts.iter().all(|gift| match gift {
+            Gift::Stored(name) => {
+                let writer = given.iter().find(|g| g.0 == *name).and_then(|g| self.plan.writer.get(&g.1));
+                writer.is_some_and(|c| self.stands.calls.contains(c))
+            }
+            Gift::Open(ids, ..) => ids.iter().all(|id| {
+                self.plan.nodes.iter().position(|n| n.id == *id).is_some_and(|n| self.stands.has(n))
+            }),
+        })
+    }
+
+    /// The run under way was made to its end: nothing stands from here on, but where that run may
+    /// be left yet ([`Program::leave_given`]).
+    pub(super) fn made_to_its_end(&mut self) {
+        let stood = std::mem::take(&mut self.stands);
+        self.caller.once.clear();
+        if self.runs_for_a_caller() && let Some(began) = &mut self.began {
+            began.stood = stood;
+        }
     }
 
     /// Whether its next run goes on with one left, some of which stands.
@@ -90,8 +144,17 @@ impl Program {
     }
 
     /// The run under way, which `began` so, is left: what ran to its end in it stands from now on,
-    /// beside what stood in it already, and what it began with is as it was.
+    /// beside what stood in it already, and what it began with is as it was. A far machine's run
+    /// that gave its values in it is asked again, and goes on there with the one it made.
     pub(super) fn stand(&mut self, began: Began) {
+        for (n, _) in self.unchanged.ran.iter().filter(|c| !self.running.contains(c)) {
+            let Some(run) = self.far_run(*n) else { continue };
+            let changes = |k: usize| self.plan.nodes[*n].bound[k].filter(|&s| self.plan.ports[s].changes.is_some());
+            run.leave(|k| changes(k).is_some_and(|s| !self.given_again(s)));
+        }
+        if !self.goes_on_with_a_run() {
+            self.stands = began.stood;
+        }
         let ended = self.ended();
         self.stands.calls.extend(ended);
         let gave: Vec<usize> = self.stands.calls.iter().flat_map(|&(n, f)| written(&self.plan.nodes[n], f)).collect();
@@ -106,11 +169,6 @@ impl Program {
                 self.stands.none.entry(id.clone()).or_default().extend(of);
             }
         }
-        let runs: Vec<usize> = self.far_open.iter().map(|o| o.node).filter(|&n| self.stands.has(n)).collect();
-        for n in runs {
-            let left = self.far_run(n).expect("a far run").left_open().to_vec();
-            self.stands.open.entry(n).or_insert(left);
-        }
         self.stands.before.extend(self.plan.shadow.iter().filter(|(s, of)| s != of).map(|(&s, _)| s));
         let taking = self.turns.left(began.waits, |n| &self.plan.nodes[n].id);
         self.stands.taking.extend(taking);
@@ -120,13 +178,14 @@ impl Program {
     /// The functions that ran to their end in the run under way, or needed not to. None where it ran
     /// on what it held: all of those are pure, and the next run may be made of something new. Not
     /// what the system makes anew each run (what arrives, an input node's value, a node made again
-    /// for another's state), nor pieces no part has joined, whose nodes hold no state.
+    /// for another's state), nor a far machine's run, whose nodes stand there, nor pieces no part
+    /// has joined, whose nodes hold no state.
     fn ended(&self) -> Vec<Call> {
         if self.held_only {
             return vec![];
         }
         let unfinished = |c: &Call| self.running.contains(c) || self.rounds.iter().any(|r| r.body.contains(c) && self.running.iter().any(|x| r.body.contains(x)));
-        let system = |n: usize| self.known.arrives(n) || self.plan.shadow.contains_key(&n) || self.own_input(&self.plan.nodes[n].id).is_some();
+        let system = |n: usize| self.known.arrives(n) || self.plan.shadow.contains_key(&n) || self.far_run(n).is_some() || self.own_input(&self.plan.nodes[n].id).is_some();
         let ran = self.unchanged.ran.iter().chain(&self.unchanged.kept_runs).copied();
         ran.filter(|c| !unfinished(c) && !system(c.0)).filter(|&(n, f)| {
             let node = &self.plan.nodes[n];
@@ -157,9 +216,6 @@ impl Program {
         }
         if let Some(k) = self.over_gates.iter().position(|c| c.gate == n) {
             self.crossed(k);
-        }
-        if let Some(words) = self.stands.open.get(&n).cloned() {
-            self.left_there(n, &words);
         }
         true
     }
@@ -200,27 +256,29 @@ impl Program {
     }
 
     /// What stands of `old`, whose nodes it takes over by `map`, stands here, but of a node starting
-    /// over and of one it has not.
+    /// over and of one it has not. What stands there of others stays there: sections parted each
+    /// take their own.
     pub(super) fn stands_as(&mut self, old: &mut Program, map: &Mapping) {
+        self.stands.given |= old.stands.given;
         if !old.goes_on_with_a_run() {
             return;
         }
-        let Stands { calls, mut slots, before, open, none, taking } = std::mem::take(&mut old.stands);
         let nodes = map.nodes.iter().enumerate().filter(|(n, _)| !map.fresh.contains(n));
         let nodes: HashMap<usize, usize> = nodes.filter_map(|(n, m)| Some(((*m)?, n))).collect();
         let mut to: HashMap<usize, usize> = HashMap::new();
         map.slots.iter().enumerate().for_each(|(s, o)| _ = o.map(|o| *to.entry(o).or_insert(s)));
-        for (m, f) in calls {
+        for (m, f) in old.stands.calls.clone() {
             let was = &old.plan.nodes[m];
             let Some(&n) = nodes.get(&m) else { continue };
             let Some(g) = self.plan.nodes[n].decl.functions.iter().position(|g| g.name == was.decl.functions[f].name) else { continue };
-            let gave: Vec<usize> = written(was, f).into_iter().filter(|o| slots.contains_key(o)).collect();
+            let gave: Vec<usize> = written(was, f).into_iter().filter(|o| old.stands.slots.contains_key(o)).collect();
             if !gave.iter().all(|o| to.contains_key(o)) {
                 continue;
             }
+            old.stands.calls.remove(&(m, f));
             self.stands.calls.insert((n, g));
             for o in gave {
-                let (s, slot) = (to[&o], slots.remove(&o).expect("it gave it"));
+                let (s, slot) = (to[&o], old.stands.slots.remove(&o).expect("it gave it"));
                 // Another section's engines are its own: what they hold crosses as words.
                 let slot = match (map.apart, slot.native.is_some()) {
                     (false, _) => slot,
@@ -236,13 +294,12 @@ impl Program {
                 self.stands.slots.insert(s, slot);
             }
         }
-        self.stands.before.extend(before.iter().filter_map(|m| nodes.get(m)));
-        self.stands.open.extend(open.into_iter().filter_map(|(m, words)| Some((*nodes.get(&m)?, words))));
-        for (id, none) in none {
-            self.stands.none.entry(id).or_default().extend(none.iter().filter_map(|o| to.get(o)));
+        self.stands.before.extend(old.stands.before.iter().filter_map(|m| nodes.get(m)));
+        for (id, none) in &old.stands.none {
+            self.stands.none.entry(id.clone()).or_default().extend(none.iter().filter_map(|o| to.get(o)));
         }
-        for (m, taken) in taking {
-            let Some(&n) = nodes.get(&m) else { continue };
+        for (m, taken) in old.stands.taking.extract_if(|m, _| nodes.contains_key(m)) {
+            let n = nodes[&m];
             self.stands.taking.insert(n, taken.into_iter().filter_map(|(o, words)| Some((*to.get(&o)?, words))).collect());
         }
     }

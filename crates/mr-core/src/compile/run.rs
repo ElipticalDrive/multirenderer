@@ -219,7 +219,7 @@ impl Program {
                 p.changes_received();
                 p.label_outputs();
                 p.part("keep on disk", Program::keep);
-                p.stands = super::gone_on::Stands::default();
+                p.made_to_its_end();
                 out
             })?;
             if self.options.deterministic && !self.producers.is_empty() {
@@ -401,7 +401,7 @@ impl Program {
         for (of, gifts) in gives.sources() {
             let (labels, but) = (self.gift_labels(of, gifts, &given), self.none_for(of));
             let now = self.made_by_counts(gifts, &given).map(|counts| (counts, self.known.since(of), labels.clone()));
-            let kept = now.is_some() && self.gave.get(of) == now.as_ref();
+            let kept = now.is_some() && self.gave.get(of) == now.as_ref() || self.gave_already(gifts, &given);
             match now {
                 Some(now) => _ = self.gave.insert(of.clone(), now),
                 None => _ = self.gave.remove(of),

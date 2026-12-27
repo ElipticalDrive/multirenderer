@@ -100,6 +100,10 @@
 //! The connection is not encrypted: what crosses can be read on the way, the key included.
 //! Hiding it is a tunnel's work.
 //!
+//! A run here left as another machine is lost in it ([`Program::diverted`]) is gone on with, and so
+//! is the shot a machine that goes on gave for it: told so, it runs again only what is made of the
+//! one lost, and gives the rest as it did.
+//!
 //! A program naming no far machine pays nothing for this: no node is added, nothing is
 //! connected, no code made differs.
 //!
@@ -620,8 +624,10 @@ struct State {
     /// The input nodes there filling state that started over, not yet asked
     /// ([`Session::restarted`]).
     restarted: Vec<String>,
-    /// The words last given to each input node there.
-    given: HashMap<String, Vec<u32>>,
+    /// The words last given to each input node there, and how a value given it is news.
+    given: HashMap<String, (Vec<u32>, Given)>,
+    /// The run it gave last is left: the next goes on with it ([`Session::left`]).
+    left: bool,
     /// The outputs it gave last: one it gives again crosses no more.
     got: worker::Crossed,
     /// What it was told the views request of the system.
@@ -739,7 +745,7 @@ impl Session {
             return Err(Fault::Refused(format!("{at}: {}", differs(machine, &runs, identity))));
         }
         let holds = told.clone();
-        let state = State { stream: Ok(stream), failed: false, holds, restarted: vec![], given: HashMap::new(), got: Default::default(), told: vec![] };
+        let state = State { stream: Ok(stream), failed: false, holds, restarted: vec![], given: HashMap::new(), left: false, got: Default::default(), told: vec![] };
         Ok(Session { at, identity: identity.into(), state: Mutex::new(state) })
     }
 
@@ -764,14 +770,25 @@ impl Session {
     /// Refused in the far side's words.
     fn set_knob(&self, node: &str, knob: &str, value: f64) -> Result<(), String> {
         let change = Out::new().u32(worker::KNOB).str(node).str(knob).f64(value);
-        self.state().change(&self.at, change).map_err(|f| f.to_string())
+        self.state().begin(&self.at, change).map_err(|f| f.to_string())
     }
 
     /// Has node `node` there start over ([`Program::start_over`]), answered at once: no run is
     /// made for it. Refused in the far side's words.
     fn start_over(&self, node: &str) -> Result<(), String> {
         let change = Out::new().u32(worker::OVER).str(node);
-        self.state().change(&self.at, change).map_err(|f| f.to_string())
+        self.state().begin(&self.at, change).map_err(|f| f.to_string())
+    }
+
+    /// The run here that its last shot was for is left: the far side leaves the one it made for it,
+    /// and the next shot goes on with that ([`Program::leave_given`]). Of the values given it
+    /// since, one it was given in that run is no news, changes neither; `once` names the input
+    /// nodes there whose changes nothing here gives again, so that what begins again there takes
+    /// them too. A connection lost by it is found so by whatever asks next.
+    fn left(&self, once: &[&str]) {
+        let mut state = self.state();
+        let message = once.iter().fold(Out::new().u32(worker::LEFT).u64(once.len() as u64), |m, name| m.str(name));
+        state.left = state.change(&self.at, message).is_ok();
     }
 
     /// The input nodes there filling state that started over since this was last asked
@@ -787,15 +804,16 @@ impl Session {
         let mut state = self.state();
         state.tell(at, told, &[])?;
         let news: Vec<Knob> = knobs.iter().filter(|k| !state.told.contains(k)).cloned().collect();
+        let left = std::mem::take(&mut state.left);
         let other = |((name, _, words), given): &(InputValue, Given)| {
-            let other = state.given.get(name) != Some(words);
+            let other = state.given.get(name).is_none_or(|g| g.0 != *words);
             match given {
                 Given::Whole => other,
-                Given::Changes => other || !words.is_empty(),
+                Given::Changes => other || !left && !words.is_empty(),
                 Given::News => other && !words.is_empty(),
             }
         };
-        let values: Vec<InputValue> = values.into_iter().filter(other).map(|v| v.0).collect();
+        let (values, how): (Vec<InputValue>, Vec<Given>) = values.into_iter().filter(other).unzip();
         let mut got = std::mem::take(&mut state.got);
         let shot = state.asking(at, |stream| shoot(stream, &news, &values, &mut got));
         state.got = got;
@@ -810,7 +828,7 @@ impl Session {
         let (outputs, restarted, refused) = shot.map_err(failed)?;
         refused.map_or(Ok(()), |f| Err(failed(f)))?;
         state.told = knobs;
-        state.given.extend(values.into_iter().map(|(name, _, words)| (name, words)));
+        state.given.extend(values.into_iter().zip(how).map(|((name, _, words), how)| (name, (words, how))));
         if !restarted.is_empty() {
             state.says_again();
         }
@@ -861,6 +879,12 @@ impl State {
         })?;
         self.failed |= failed;
         self.restart(answer.map_err(|e| Fault::Refused(format!("{at}: {e}")))?);
+        Ok(())
+    }
+
+    /// [`State::change`] by which a node there may begin again.
+    fn begin(&mut self, at: &At, change: Out) -> Result<(), Fault> {
+        self.change(at, change)?;
         self.says_again();
         Ok(())
     }
@@ -880,15 +904,17 @@ impl State {
     }
 
     /// [`Session::tell`]. An input node there may hold no value of the parts it now holds, so
-    /// each is given its value again.
+    /// each is given its value again; not changes, which it holds for one run, made and held as
+    /// they were.
     fn tell(&mut self, at: &At, told: &Told, otherwise: &[String]) -> Result<(), Fault> {
         if self.holds.alike(told) && otherwise.is_empty() {
             return Ok(());
         }
         let message = told.put(Out::new().u32(worker::TOLD)).u64(otherwise.len() as u64);
-        self.change(at, otherwise.iter().fold(message, |m, name| m.str(name)))?;
-        self.holds = told.clone();
-        self.given.clear();
+        self.begin(at, otherwise.iter().fold(message, |m, name| m.str(name)))?;
+        let was = std::mem::replace(&mut self.holds, told.clone());
+        let as_it_was = |name: &String| !otherwise.contains(name) && was.holds_alike(told, name);
+        self.given.retain(|name, (_, how)| matches!(how, Given::Changes) && as_it_was(name));
         Ok(())
     }
 }
@@ -1013,6 +1039,13 @@ fn caller(
         worker::OVER => {
             let node = m.str().ok()?;
             Some(changed(renderer, move |p| p.start_over(&node)))
+        }
+        worker::LEFT => {
+            let once = worker::list(m, In::str).ok()?;
+            Some(changed(renderer, move |p| {
+                p.leave_given(once);
+                Ok(())
+            }))
         }
         _ => None,
     };

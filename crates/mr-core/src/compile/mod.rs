@@ -262,6 +262,9 @@ struct CallerSet {
     /// While it is compiled anew as a far machine: the input nodes given values made otherwise
     /// from then on ([`Program::told_anew`]).
     otherwise: Vec<String>,
+    /// As a far machine, while its next run goes on with one left: the input nodes whose changes
+    /// nothing gives again ([`Program::leave_given`]).
+    once: Vec<String>,
     /// The sources giving input nodes their values ([`Program::source`]), each with whether its
     /// input node was held when a run last began.
     sources: Vec<(Arc<crate::asking::Sourced>, bool)>,

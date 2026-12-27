@@ -390,6 +390,12 @@ impl Told {
             == (&other.left_out, &other.asked, &other.given, &other.stated, &other.opened, &other.said)
     }
 
+    /// Whether input node `name` is given a value of the same parts as told `other`.
+    pub(super) fn holds_alike(&self, other: &Told, name: &str) -> bool {
+        let of = |t: &Told| t.given.iter().find(|g| g.0 == name).map(|g| g.1.clone());
+        of(self) == of(other)
+    }
+
     pub(super) fn put(&self, m: wire::Out) -> wire::Out {
         let m = self.left_out.iter().fold(m.u64(self.left_out.len() as u64), |m, node| m.str(node));
         let m = self.knobs.iter().fold(m.u64(self.knobs.len() as u64), |m, (n, k, v)| m.str(n).str(k).f64(*v));
@@ -1101,6 +1107,14 @@ impl Running {
     /// ([`Run::opened`]).
     pub(crate) fn left_open(&self) -> &[Vec<u32>] {
         &self.left
+    }
+
+    /// The run here it was asked in is left: asked again, it goes on with that one
+    /// ([`Session::left`]). `once`: whether nothing gives the changes entering at an input (by
+    /// index) again.
+    pub(crate) fn leave(&self, once: impl Fn(usize) -> bool) {
+        let inputs = self.run.inputs.iter().enumerate().filter(|(k, i)| !is_heard(&i.name) && once(*k));
+        self.session.left(&inputs.map(|(_, i)| i.name.as_str()).collect::<Vec<_>>());
     }
 
     /// Has a node there start over ([`Session::start_over`]).

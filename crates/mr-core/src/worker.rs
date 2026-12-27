@@ -62,10 +62,11 @@ const STRUCTURE: u32 = 3;
 const TAKE: u32 = 4;
 const START_OVER: u32 = 5;
 /// What a far machine alone is asked besides ([`crate::far`]): to run as told anew, to set a knob,
-/// and to start one node over.
+/// to start one node over, and to go on with the run it gave last, which its caller left.
 pub(crate) const TOLD: u32 = 6;
 pub(crate) const KNOB: u32 = 7;
 pub(crate) const OVER: u32 = 9;
+pub(crate) const LEFT: u32 = 12;
 
 /// Its program run again, given other settings.
 const BUILD: u32 = 10;

@@ -368,16 +368,21 @@ impl Program {
     /// The run just made received the changes set at its input nodes: each of a type of changes
     /// ([`crate::Port::changes`]) holds the empty change from now on, until set again, so that
     /// one left standing is taken in by no second run. A state it filled that starts over later
-    /// is given what is held then by the program around ([`Program::restarted`]).
+    /// is given what is held then by the program around ([`Program::restarted`]). A far machine's
+    /// program keeps them until its next, as this one may be left yet ([`Program::leave_given`]).
     pub(super) fn changes_received(&mut self) {
-        let compared = self.unchanged.counts();
+        let (compared, left) = (self.unchanged.counts(), self.runs_for_a_caller());
         for n in 0..self.plan.nodes.len() {
             let Some(giver) = self.dynamic[n].as_any_mut().downcast_mut::<crate::input::Giver>() else { continue };
             if giver.port.changes.is_none() || giver.value.as_ref().is_none_or(crate::input::SetWords::is_empty) {
                 continue;
             }
+            let took = giver.value.as_ref().filter(|_| left).map(crate::input::SetWords::one);
             let changed = giver.set(Arc::from([]), compared, true).expect("no words are whole elements");
             let name = self.plan.nodes[n].id.clone();
+            if let (Some(began), Some(words)) = (&mut self.began, took) {
+                began.entered.push((name.clone(), words));
+            }
             self.input_changed(&name, changed);
         }
     }
@@ -865,7 +870,7 @@ impl Program {
     pub(super) fn follow_left_out(&mut self) {
         if self.may_be_left() {
             let (left_out, arrived_but) = (self.left_out.clone(), self.arrived_but.clone());
-            self.began = Some(Began { left_out, arrived_but, waits: self.turns.waits_now() });
+            self.began = Some(Began { left_out, arrived_but, waits: self.turns.waits_now(), stood: Default::default(), entered: vec![] });
         }
         self.turns.begin(self.stands.taking());
         let (was, arrived) = (std::mem::take(&mut self.left_out), std::mem::take(&mut self.arrived_but));
@@ -1022,11 +1027,14 @@ impl Program {
     /// Whether the value of `slot` is made of input nodes alone, through nodes holding no state,
     /// and of what is always the same ([`crate::Component::always_the_same`]): given again, they
     /// make all of it again.
-    fn given_again(&self, slot: usize) -> bool {
+    pub(super) fn given_again(&self, slot: usize) -> bool {
         let (mut slots, mut i) = (vec![slot], 0);
         while i < slots.len() {
             let Some(&(w, _)) = self.plan.writer.get(&slots[i]) else { return false };
             i += 1;
+            if self.caller.once.contains(&self.plan.nodes[w].id) {
+                return false;
+            }
             if self.own_input(&self.plan.nodes[w].id).is_some() || self.known.given_again(w) || self.plan.nodes[w].decl.always_the_same() {
                 continue;
             }

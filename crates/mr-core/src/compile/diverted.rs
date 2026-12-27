@@ -199,7 +199,7 @@ impl Program {
     /// The run under way is left where it is: what arrived for it is taken again by the next, what ran
     /// in it stands there ([`super::gone_on`]), any other value is the one before, a late one carried
     /// back to what it is of.
-    fn leave_run(&mut self) {
+    pub(super) fn leave_run(&mut self) {
         if !self.held_only {
             self.feeds.iter().for_each(|f| f.left());
         }
