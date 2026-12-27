@@ -218,8 +218,9 @@ impl Program {
     /// next run on, until set again; one of a type of changes for the next run alone, which
     /// receives it ([`Program::changes_received`]), joined with those set before it since the
     /// last run, oldest first ([`crate::Port::changes`]), but the first after the input was
-    /// named as one to give whole ([`Program::restarted`]), which replaces them. Unlike a knob it remakes no node and builds
-    /// nothing. A value holding parts besides those its readers read is taken without them
+    /// named as one to give whole ([`Program::restarted`]), which replaces them. A value the input
+    /// holds already, or changes holding none, is nothing new to who reads it, over whatever edge,
+    /// but to a reader owed it. Unlike a knob it remakes no node and builds nothing. A value holding parts besides those its readers read is taken without them
     /// ([`crate::input::narrowed`]). Refused, with nothing changed, when there is no such input
     /// (one nothing reads is dropped), when it holds another element than `element` (but for
     /// such parts besides, [`Program::input_element`]),

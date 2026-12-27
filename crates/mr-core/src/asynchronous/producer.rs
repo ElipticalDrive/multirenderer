@@ -135,6 +135,9 @@ pub(crate) struct Producer {
     /// A part made only of input nodes runs nothing: the caller's values are its values. Per
     /// such input node, its type's port and its value now.
     pub(super) fed: HashMap<String, (Port, Vec<u32>)>,
+    /// Per input node, the value the caller gave it last and its label: the same again is nothing
+    /// new ([`Producer::news`]). None: not known, whatever is given is new.
+    last: HashMap<String, (Arc<[u32]>, Labelled)>,
     pub(super) sources: Vec<Given>,
     /// What its program takes from other parts ([`Program::feeds`]).
     feeds: Vec<Feed>,
@@ -374,6 +377,15 @@ pub(crate) struct Sets {
     pub(crate) label: Labelled,
 }
 
+/// What a value given an input node is to the part holding it ([`Producer::news`]).
+#[derive(Clone, Copy, PartialEq)]
+enum News {
+    Value,
+    /// The value it was given last, labelled otherwise.
+    Label,
+    Nothing,
+}
+
 /// Why the next run of the part of `line` takes nothing set at its input node `node`, if so.
 fn settable(line: &Line, node: &str) -> Result<(), String> {
     match &line.failed {
@@ -503,18 +515,38 @@ impl Producer {
         self.ports.get(node).zip(held).ok_or(format!("no input node `{node}`"))
     }
 
+    /// What `words` given its input node `node` are to it, `label` their label, from then on what
+    /// it was given last: a value equal to that, or changes holding none, is nothing new, whoever
+    /// gives it. `whole`: it replaces what its readers held, so it is new whatever it is.
+    fn news(&mut self, node: &str, words: &Arc<[u32]>, whole: bool, label: &Labelled) -> News {
+        let changes = self.ports.get(node).is_some_and(|p| p.changes.is_some());
+        let last = self.last.insert(node.into(), (words.clone(), label.clone()));
+        let same = !whole && if changes { words.is_empty() } else { last.as_ref().is_some_and(|l| l.0 == *words) };
+        match last {
+            _ if !same => News::Value,
+            Some((_, was)) if was == *label => News::Nothing,
+            None if !label.is_asked() => News::Nothing,
+            _ => News::Label,
+        }
+    }
+
     /// Sets input nodes of its as `sets` say from its next run on, never waiting for a run under
-    /// way: one run takes them all, and so does a part reading them asynchronously.
+    /// way: one run takes them all, and so does a part reading them asynchronously. What is
+    /// nothing new makes no run.
     pub(crate) fn set_inputs(&mut self, sets: Vec<Sets>) -> Result<(), String> {
         let Some(first) = sets.first() else { return Ok(()) };
         if !self.is_task() {
-            return self.give(sets.into_iter().map(|s| (s.node, s.words, s.label)).collect());
+            return self.give(sets);
         }
         for s in &sets {
             self.input(&s.node)?;
         }
+        settable(&self.shared.lock(), &first.node)?;
+        let sets: Vec<Sets> = sets.into_iter().filter(|s| self.news(&s.node, &s.words, s.whole, &s.label) != News::Nothing).collect();
+        if sets.is_empty() {
+            return Ok(());
+        }
         let mut line = self.shared.lock();
-        settable(&line, &first.node)?;
         for Sets { node, words, whole, label } in sets {
             let (port, element) = self.input(&node).expect("looked up before");
             crate::input::set_whole(&mut line.set, &node, element, words, (!whole).then_some(port));
@@ -556,31 +588,39 @@ impl Producer {
     }
 
     /// Values the caller set at input nodes of a part made only of input nodes, each with the label
-    /// of what entered so far: each joins the values waiting for each part reading it, the caller
+    /// of what entered so far: each that is new ([`Producer::news`]) joins the values waiting for each part reading it, the caller
     /// never waiting; where as many as may wait are waiting, it replaces the oldest, counted (as
-    /// any part's are). A part reading several takes them together.
-    pub(super) fn give(&mut self, sets: Vec<(String, Arc<[u32]>, Labelled)>) -> Result<(), String> {
-        for (node, words, _) in &sets {
+    /// any part's are). A part reading several takes them together. One that is not joins those
+    /// waiting for a part owed it alone ([`Queue::owe`]), under the number it had.
+    pub(super) fn give(&mut self, sets: Vec<Sets>) -> Result<(), String> {
+        for Sets { node, words, .. } in &sets {
             let stored = self.fed[node].0.stored.expect("an input's type is stored");
             if !words.len().is_multiple_of(stored.words) {
                 return Err(format!("{} words are not whole elements of {} words", words.len(), stored.words));
             }
         }
-        for (node, words, _) in &sets {
-            self.fed.get_mut(node).expect("an input fed by the caller").1 = words.to_vec();
+        let mut given = vec![];
+        for Sets { node, words, whole, label } in sets {
+            self.fed.get_mut(&node).expect("an input fed by the caller").1 = words.to_vec();
+            given.push((self.news(&node, &words, whole, &label), node, words, label));
         }
         let mut line = self.shared.lock();
         if let Some(f) = &line.failed {
             return Err(f.to_string());
         }
-        for (node, words, label) in sets {
+        for (news, node, words, label) in given {
+            line.again = news != News::Value;
             let number = line.number(&node);
             let mark = Mark { labels: label.is_asked().then(|| Arc::from([label])), number: (number, number), ..Mark::default() };
             for r in self.sources.iter().filter(|s| s.node == node).flat_map(|s| &s.readers) {
                 let queue = line.queues.get_mut(&(node.clone(), r.clone())).expect("made with the producer");
+                if news == News::Nothing && !queue.is_owed() {
+                    continue;
+                }
                 queue.put(vec![(words.clone(), None)], mark.clone());
             }
         }
+        line.again = false;
         self.shared.rouse(&line);
         drop(line);
         self.shared.joined();
@@ -597,10 +637,17 @@ impl Producer {
     pub(crate) fn set_input_field(&mut self, node: &str, field: &str, value: f64, label: Labelled) -> Result<(), String> {
         if let Some((port, now)) = self.fed.get(node) {
             let words = crate::input::with_fields(port, Some(now.clone()), &[(field.to_string(), value)])?.expect("fields given");
-            return self.give(vec![(node.into(), words.into(), label)]);
+            return self.give(vec![Sets { node: node.into(), words: words.into(), whole: false, label }]);
         }
         // Refused here, so that its run takes it.
-        crate::input::with_fields(self.input(node)?.0, None, &[(field.to_string(), value)])?;
+        let port = self.input(node)?.0;
+        let last = self.last.get(node).filter(|_| port.changes.is_none()).map(|l| l.0.to_vec());
+        let known = last.is_some();
+        let words = crate::input::with_fields(port, last, &[(field.to_string(), value)])?.expect("fields given");
+        settable(&self.shared.lock(), node)?;
+        if known && self.news(node, &words.into(), false, &label) == News::Nothing {
+            return Ok(());
+        }
         self.set(node, label, |line| crate::input::set_field(&mut line.set, node, field, value))
     }
 
@@ -661,6 +708,7 @@ impl Producer {
         if let Some(Anew { program, map, brought, seen, changed }) = anew {
             self.feeds = program.feeds().to_vec();
             self.hears = program.hears_any();
+            self.last.clear();
             self.state_inputs = program.state_inputs();
             let map = map.expect("made ready");
             let other = seen.nodes != self.compiled.nodes || seen.knobs != self.compiled.knobs;
@@ -702,6 +750,7 @@ impl Producer {
         let mut given = vec![];
         for i in own() {
             if let Some((port, now)) = self.fed.get_mut(&i.node).filter(|f| f.0.ty != i.port().ty) {
+                self.last.remove(&i.node);
                 *port = i.port().clone();
                 *now = i.given().cloned().unwrap_or_else(|| crate::input::empty(i.port()));
                 given.extend(i.given().map(|w| (i.node.clone(), w.clone())));
@@ -709,7 +758,7 @@ impl Producer {
         }
         if !given.is_empty() {
             // One that failed says so to whoever reads it.
-            let _ = self.give(given.into_iter().map(|(node, words)| (node.clone(), words.into(), asking.start(&node))).collect());
+            let _ = self.give(given.into_iter().map(|(node, words)| Sets { label: asking.start(&node), node, words: words.into(), whole: false }).collect());
         }
     }
 
@@ -801,11 +850,16 @@ pub(super) fn start(part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::
         inputs: program.input_elements().into_iter().filter(|(n, _)| !arriving.contains(n)).collect(),
         ports: inputs.iter().filter(|i| nodes.contains(&i.node)).map(|i| (i.node.clone(), i.port().clone())).collect(),
         state_inputs: program.state_inputs(),
-        nodes,
+        nodes: nodes.clone(),
         called,
         links: links.clone(),
         edges: edges.into_iter().zip(program.edges().to_vec()).collect(),
         fed,
+        last: inputs
+            .iter()
+            .filter(|i| nodes.contains(&i.node))
+            .map(|i| (i.node.clone(), (i.given().cloned().unwrap_or_else(|| crate::input::empty(i.port())).into(), asking.start(&i.node))))
+            .collect(),
         sources: sources.clone(),
         feeds: program.feeds().to_vec(),
         inside,
@@ -830,8 +884,8 @@ pub(super) fn start(part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::
     // A value the text gives is the first: whole elements, as made of its fields; refused only
     // where the producer failed already, at run time.
     let own = inputs.iter().filter(|i| producer.fed.contains_key(&i.node));
-    let given: Vec<_> = own.filter_map(|i| Some((i.node.clone(), i.given()?.clone().into(), asking.start(&i.node)))).collect();
-    if let Some(node) = given.first().map(|g| g.0.clone()) {
+    let given: Vec<_> = own.filter_map(|i| Some(Sets { node: i.node.clone(), words: i.given()?.clone().into(), whole: false, label: asking.start(&i.node) })).collect();
+    if let Some(node) = given.first().map(|g| g.node.clone()) {
         producer.give(given).map_err(|e| vec![Invalid::new(Why::Failed, node, e)])?;
     }
     Ok(producer)

@@ -130,7 +130,7 @@ pub(crate) fn digested() -> usize {
 }
 
 /// What is known of a value's label.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) enum Labelled {
     /// No node asks for it.
     #[default]
@@ -141,7 +141,7 @@ pub(crate) enum Labelled {
 }
 
 /// A label, and what tells whether a state folded from such values still is what it says.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Made {
     pub(crate) label: Label,
     /// The digest of what makes it alone, whatever changes entered: a state goes on only from

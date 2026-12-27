@@ -126,11 +126,19 @@ fn a_structure_reading_no_number_holds_none_and_stays_still_as_it_advances() {
     // The fused form taking over between two frames makes the outputs anew: its builds are
     // finished before the first frame, which checks it, so it runs from the second.
     p.program().finish_builds();
-    // The fed program numbers its frames 1, 2, 3, ...: from the second on nothing changes.
+    // What is made of the world comes over asynchronous edges: all of it is there before the frames
+    // compared. The fed program numbers them 1, 2, 3, ...: from the second on nothing changes.
+    mr_testing::first_settled(&mut p);
+    let arrived = p.arrived();
     let frames: Frames = (0..4).map(|_| outputs_at(&mut p, SCREEN).unwrap().into_iter().map(|o| o.words).collect()).collect();
     for (k, pair) in frames.windows(2).enumerate().skip(1) {
         for (a, b) in pair[0].iter().zip(&pair[1]) {
             assert!(Arc::ptr_eq(a, b), "frame {}: an output handed out anew", k + 2);
         }
     }
+    // The same world given again is nothing new: nothing arrives, so no section ran for it, and the
+    // frame runs only what hands on that no change arrived.
+    assert_eq!(p.arrived(), arrived);
+    let (ran, arriving) = (p.ran(), arrived.iter().map(|(n, _)| format!("{n}.arrive")).collect::<Vec<_>>());
+    assert!(ran.iter().all(|f| arriving.contains(f)), "{ran:?}");
 }

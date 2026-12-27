@@ -217,6 +217,81 @@ fn a_value_set_at_an_input_node_makes_one_more() {
     }
 }
 
+/// A value set again that the input node holds is nothing new, whether it is of a section or by
+/// itself: no section runs for it and it takes no number. One set since that differs is. A reader begun
+/// since is given what is held, set once more.
+#[test]
+fn a_value_set_that_is_held_makes_none() {
+    for apart in [false, true] {
+        let write = |readers: usize| {
+            move |s: &Structure| {
+                let x = s.input("Numbers").named("x");
+                for (name, id) in [("pure", PURE), ("more", 3)].into_iter().take(readers) {
+                    let pure = node(s, "adds", name, (id as i32, 100));
+                    match apart {
+                        true => _ = pure.read("a", x).asynchronous(),
+                        false => _ = pure.read("a", x),
+                    }
+                    let shows = node(s, "shows", &format!("shows_{name}"), (10 + id as i32, 0));
+                    shows.read("a", pure.out("out")).asynchronous();
+                    s.output(shows.out("out")).named(name);
+                }
+            }
+        };
+        let (mut p, runs) = planted(write(1));
+        let set = |p: &mut Program, k: u32| p.set_input("x", &InputElement::of("Numbers", &[]), vec![k]).unwrap();
+        // The first arrives, whatever it is.
+        set(&mut p, 0);
+        assert_eq!(shown(&mut p, "pure"), 100, "apart {apart}");
+        let mut before = 0;
+        for k in [0, 5, 5, 5, 6, 6, 5] {
+            set(&mut p, k);
+            let made = (gave(&runs, PURE).len(), number(&runs, 10 + PURE));
+            assert_eq!(shown(&mut p, "pure"), 100 + k, "apart {apart}");
+            let now = (gave(&runs, PURE).len(), number(&runs, 10 + PURE));
+            assert_eq!(now == made, k == before, "apart {apart}: {k} set after {before}: {made:?}, then {now:?}");
+            before = k;
+        }
+        let made = gave(&runs, PURE).len();
+        p.take_structure(&built(write(2)));
+        assert_eq!(p.took_structure(), Some(Ok(())));
+        for _ in 0..3 {
+            set(&mut p, 5);
+            assert_eq!((shown(&mut p, "pure"), shown(&mut p, "more")), (105, 105), "apart {apart}");
+        }
+        assert!(gave(&runs, PURE).len() <= made + 1, "apart {apart}: the one that held it: {:?}", gave(&runs, PURE));
+        assert!(gave(&runs, 3).len() <= 2, "apart {apart}: the one begun since: {:?}", gave(&runs, 3));
+    }
+}
+
+/// Changes that hold none are nothing new; changes alike to those before are, and none is lost.
+#[test]
+fn changes_set_that_hold_none_make_none() {
+    for apart in [false, true] {
+        let (mut p, _) = planted(|s| {
+            let (passes, keeps) = (node(s, "passes", "passes", (0, 0)), node(s, "keeps", "keeps", (0, 0)));
+            let edge = passes.read("a", s.input("Added").named("x"));
+            if apart {
+                edge.asynchronous();
+            }
+            keeps.read("a", passes.out("out")).asynchronous();
+            s.output(keeps.out("out")).named("out");
+        });
+        let arrived = |p: &Program| p.arrived().iter().find(|(n, _)| n == "passes").expect("it arrives").1;
+        // The first arrive, whatever they are.
+        p.set_input("x", &InputElement::of("Added", &[]), vec![]).unwrap();
+        let mut sum = 0;
+        assert_eq!(shown(&mut p, "out"), sum);
+        for change in [None, Some(7), None, None, Some(7), Some(7), None] {
+            let before = arrived(&p);
+            p.set_input("x", &InputElement::of("Added", &[]), Vec::from_iter(change)).unwrap();
+            sum += change.unwrap_or(0);
+            assert_eq!(shown(&mut p, "out"), sum, "apart {apart}");
+            assert_eq!(arrived(&p) - before, u64::from(change.is_some()), "apart {apart}: {change:?}");
+        }
+    }
+}
+
 /// It is so from when it is set: the section runs on it though nobody asks for a run.
 #[test]
 fn a_value_set_wakes_a_section_that_stands() {
