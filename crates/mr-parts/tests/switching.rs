@@ -253,12 +253,8 @@ fn a_feature_the_structure_does_not_support_is_refused_in_the_set() {
     assert!(!e.iter().any(|e| e.reason.starts_with("`lighting`")), "{e:?}");
 }
 
-/// A history of the spine's picture begins anew as lighting is switched: the first frame after is
-/// the picture as it is now, nothing of the lit one left in it; the world it is made of stays.
-#[test]
-fn a_history_shows_nothing_of_the_lighting_switched_off() {
-    let lib = mr_parts::library();
-    let mut g = spine(1.0, true);
+/// `g` with a history of its picture, shown before the picture itself.
+fn with_history(mut g: BuiltStructure) -> BuiltStructure {
     let (name, from) = g.outputs[0].clone();
     let mut history = mr_testing::node_of("history", "temporal_accumulate");
     history.knobs.push(("weight".into(), 0.25));
@@ -267,6 +263,15 @@ fn a_history_shows_nothing_of_the_lighting_switched_off() {
     last.timing = Timing::Late;
     g.edges.extend([mr_testing::link(&from.to_string(), "history.colour"), mr_testing::link("view", "history.view"), last]);
     g.outputs = vec![(name, mr_testing::end("history.colour")), ("bare".into(), from)];
+    g
+}
+
+/// A history of the spine's picture begins anew as lighting is switched: the first frame after is
+/// the picture as it is now, nothing of the lit one left in it; the world it is made of stays.
+#[test]
+fn a_history_shows_nothing_of_the_lighting_switched_off() {
+    let lib = mr_parts::library();
+    let g = with_history(spine(1.0, true));
     let mut p = fed(&g, &lib);
     p.program.finish_preparing().unwrap();
     let mut before = None;
@@ -3473,4 +3478,115 @@ fn a_node_that_cannot_run_where_it_stands_is_refused_only_with_the_feature_using
     let e = refused(&g, &lib);
     assert!(holds(&e, Why::Unfit, "view", "`bounces` of the switchable set cannot be switched on"), "{e:?}");
     named(&mr_core::compile::said(&e));
+}
+
+/// The shipped programs, and two of them with what features no shipped program uses are read
+/// through: the pictures' smaller copies, and the media where the shading asks for them.
+fn programs() -> Vec<(String, BuiltStructure)> {
+    let (mut levels, mut between) = (mr_testing::unasked("textured view.footprint=1"), mr_testing::unasked("spine-lit-medium"));
+    levels.nodes.push(mr_testing::node_of("levels", "picture_levels"));
+    levels.edges.extend([mr_testing::link("world", "levels.pictures"), mr_testing::link("levels.levels", "shade.levels")]);
+    let asked = [("walk.query", "shade.query"), ("world", "shade.transmission"), ("world", "share.transmission"), ("shafts.stretch", "shade.stretch")];
+    between.edges.extend(asked.map(|(from, to)| mr_testing::link(from, to)));
+    let shipped = mr_parts::programs().into_iter().map(|p| (p.name.to_string(), mr_testing::unasked(p.name)));
+    shipped.chain([("textured with levels".into(), levels), ("spine-lit-medium between".into(), between)]).collect()
+}
+
+/// The features a view can request, as its type declares them.
+fn requestable(lib: &Library) -> &'static [&'static str] {
+    mr_core::input::stored_type(lib, "camera data").unwrap().parts.expect("parts").stated
+}
+
+/// Every feature a view can request, set as a field of the view while its program runs, is switched
+/// as its knob switches it: the frames after are those of the structure compiled for the request, and
+/// a history of the picture begins with them, holding nothing of the picture before. Each in the
+/// smallest program ([`programs`]) whose picture uses it and that can be switched (one holding a state no
+/// other program can take over refuses it by name): a few compilations per feature.
+#[test]
+fn every_feature_a_view_requests_is_switched_by_its_field_as_compiled() {
+    let _keep = mr_core::Keep::new();
+    let lib = mr_parts::library();
+    let all = requestable(&lib).iter().copied().collect();
+    let mut programs = programs();
+    programs.sort_by_key(|(_, g)| g.nodes.len());
+    // As the tests' world asks, then with all a program supports.
+    let made = [mr_testing::world_uses(), all].into_iter().flat_map(|uses| {
+        programs.iter().map(|(n, g)| (n.clone(), with_history(mr_testing::asking(g, &uses).0))).collect::<Vec<_>>()
+    });
+    let made: Vec<(String, BuiltStructure)> = made.collect();
+    let (mut seen, mut without) = (vec![], vec![]);
+    for &feature in requestable(&lib) {
+        let asked = |g: &BuiltStructure, on: f64| {
+            let mut g = g.clone();
+            set_field(&mut g, "view", feature, Some(on));
+            g
+        };
+        let used = |g: &BuiltStructure| mr_core::features::used(g, &lib, &g.outputs.iter().map(|o| o.1.clone()).collect::<Vec<_>>());
+        let fits = |g: &BuiltStructure| {
+            g.inputs.iter().any(|i| i.name == "view")
+                && used(&asked(g, 1.0)).is_some_and(|u| u.contains(&("view".into(), feature)))
+                && used(&asked(g, 0.0)).is_some()
+                && [0.0, 1.0].iter().all(|&on| compiled(&asked(g, on), &lib).is_ok())
+        };
+        let switching = made.iter().filter(|(_, g)| fits(g)).find_map(|(name, g)| {
+            let mut set = asked(g, 1.0);
+            set_field(&mut set, "view", &format!("switchable.{feature}"), Some(1.0));
+            let mut tried = fed(&set, &lib);
+            tried.frame().unwrap();
+            tried.program.finish_preparing().unwrap();
+            match tried.program.set_input_field("view", feature, 0.0) {
+                Ok(()) => Some((name, g, fed(&set, &lib))),
+                Err(e) => {
+                    assert!(e.contains("takes no words"), "{feature} in {name}: {e}");
+                    println!("{feature} in {name}: {e}");
+                    None
+                }
+            }
+        });
+        let Some((name, g, mut p)) = switching else {
+            without.push(feature);
+            continue;
+        };
+        let [off, on] = [0.0, 1.0].map(|on| {
+            let mut p = fed(&asked(g, on), &lib);
+            (0..6).map(|_| p.frame().unwrap()[1].words.clone()).collect::<Vec<_>>()
+        });
+        for (k, (value, right)) in [(1.0, &on), (0.0, &off), (1.0, &on)].into_iter().enumerate() {
+            if k > 0 {
+                p.program.finish_preparing().unwrap();
+                p.program.set_input_field("view", feature, value).unwrap();
+                let s = p.program.switching().unwrap();
+                assert_eq!((s.present, s.waiting), (vec![value == 1.0], None), "{feature} in {name}");
+            }
+            for n in [2 * k, 2 * k + 1] {
+                let out = p.frame().unwrap();
+                // A node the switch brings begins with its first run, one going on with the next.
+                assert!([n, n % 2].iter().any(|&n| out[1].words == right[n]), "{feature} at {value} in {name}, frame {n}: not as compiled");
+                assert!(n % 2 == 1 || out[0].words == out[1].words, "{feature} at {value} in {name}: a history holds what was before");
+            }
+        }
+        seen.push((feature, name.as_str(), on != off));
+    }
+    println!("{seen:?}");
+    assert!(without.is_empty(), "no program uses {without:?}");
+    assert!(seen.iter().any(|s| s.0 == "textures" && s.2), "textures change nothing: {seen:?}");
+}
+
+/// A feature its view does not state as switchable is refused, named, whether set as the view's
+/// knob or as its field, and the program runs on as before: nothing set is passed over in silence.
+#[test]
+fn a_feature_outside_the_set_is_refused_as_a_field_too() {
+    let lib = mr_parts::library();
+    let mut p = fed(&spine(1.0, false), &lib);
+    let before = frames(&mut p, 1);
+    for &feature in requestable(&lib) {
+        for value in [0.0, 1.0] {
+            let said = [p.program.set_input_field("view", feature, value), p.program.set_knob("view", feature, value)];
+            for e in said.map(Result::unwrap_err) {
+                assert!(e.contains(&format!("`{feature}`")) && e.contains(&format!("switchable.{feature}")), "{e}");
+            }
+        }
+    }
+    assert!(p.program.set_input_field("view", "switchable.lighting", 1.0).is_err(), "the set is stated, not set");
+    assert!(frames(&mut p, 1) == before, "a refusal changed the picture");
 }

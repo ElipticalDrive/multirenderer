@@ -94,7 +94,10 @@ impl Program {
             None if self.giver(node).is_ok_and(|g| !crate::input::passed_over(&g.port, knob)) => {
                 self.keep_input_field(node, knob, value).map(|()| true)?
             }
-            None => self.change_knob(node, knob, value).map(|()| false)?,
+            None => match self.unswitched(node, knob) {
+                Some(why) => return Err(why),
+                None => self.change_knob(node, knob, value).map(|()| false)?,
+            },
         };
         self.unchanged.run_anew();
         self.keep_knob(node, knob, value);
@@ -346,10 +349,33 @@ impl Program {
 
     /// Sets field `field` of input node `name`'s value (in its first element) to `value`, the
     /// rest as it was ([`crate::Field`]); refused as [`Program::set_input`] is, or when the
-    /// type has no such field.
+    /// type has no such field. What is a knob of the input node and no field of its value (a feature
+    /// it requests, a view's knob of the system) is set as one, or refused as one
+    /// ([`Program::set_knob`]).
     pub fn set_input_field(&mut self, name: &str, field: &str, value: f64) -> Result<(), String> {
+        if self.knob_of_input(name, field) {
+            return self.set_knob(name, field, value);
+        }
         self.before_fed();
         self.keep_input_field(name, field, value)
+    }
+
+    /// Whether `name` is a knob of input node `input`, no field of its value
+    /// ([`crate::input::passed_over`]), whichever part reads it.
+    fn knob_of_input(&mut self, input: &str, name: &str) -> bool {
+        let member = self.switch.as_ref().is_some_and(|s| s.member(input, name).is_some());
+        let over = |p: &crate::Port| crate::input::passed_over(p, name);
+        member || self.giver(input).is_ok_and(|g| over(&g.port)) || self.producers.iter().any(|p| p.port_of_input(input).is_some_and(over))
+    }
+
+    /// Why knob `knob` of input node `input` is not set while the program runs, where it requests a
+    /// feature outside the switchable set.
+    fn unswitched(&self, input: &str, knob: &str) -> Option<String> {
+        let ty = &self.input_element(input).ok()?.ty;
+        crate::features::stated_by(&self.lib, ty).contains(&knob).then(|| {
+            let set = super::SWITCHABLE;
+            format!("`{knob}` of `{input}` requests a feature the program is compiled for: only one stated switchable (`{set}{knob}=1`) is switched while it runs")
+        })
     }
 
     /// [`Program::set_input_field`] at this program, whatever waits.

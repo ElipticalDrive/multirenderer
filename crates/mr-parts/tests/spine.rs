@@ -594,7 +594,10 @@ fn fusion_off_and_on_agree() {
                 "{what}"
             );
             for f in 0..2 {
-                for (k, v) in &low.inputs.iter().find(|i| i.name == "view").unwrap().fields {
+                // The fields of its value: the features it requests are those `g` is compiled for.
+                let asked = mr_core::input::stored_type(&lib, "camera data").unwrap().parts.expect("parts").stated;
+                let view = low.inputs.iter().find(|i| i.name == "view").unwrap();
+                for (k, v) in view.fields.iter().filter(|f| !asked.contains(&f.0.as_str())) {
                     p.set_input_field("view", k, *v).unwrap();
                 }
                 // A knob changed meanwhile, and back: built again with the value it ends at.

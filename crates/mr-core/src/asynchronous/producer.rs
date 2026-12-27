@@ -485,6 +485,11 @@ impl Producer {
         crate::input::taken(port, held, node, element, words)
     }
 
+    /// The port of its input node `node`, if it has one.
+    pub(crate) fn port_of_input(&self, node: &str) -> Option<&Port> {
+        self.input(node).ok().map(|i| i.0)
+    }
+
     /// The port of its input node `node` and what it holds.
     fn input(&self, node: &str) -> Result<(&Port, &InputElement), String> {
         let held = self.inputs.iter().find(|(n, _)| n == node).map(|(_, e)| e);
