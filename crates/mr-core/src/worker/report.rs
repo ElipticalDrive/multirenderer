@@ -187,8 +187,7 @@ impl Declared {
     pub fn component(&self, lib: &Library) -> Component {
         let made = lib.made();
         let port = |d: &DeclaredPort| {
-            let of = made.edges.iter().find(|p| p.ty_name == d.ty).map(|p| p.of_its_type(d.name));
-            let of = of.unwrap_or_else(|| Port { ty_name: d.ty, ..Port::of::<Unknown>(d.name) });
+            let of = port_of(lib, d.name, d.ty);
             let DeclaredPort { need, starts_as, kept_as, reads_own, list, .. } = *d;
             Port { need, starts_as, kept_as, reads_own, list, carries: d.carries.clone(), gives: d.gives.clone(), back: None, ..of }
         };
@@ -209,6 +208,44 @@ impl Declared {
         let makers = made.into_iter().map(|(n, c)| (n, crate::component_maker(move || c.clone())));
         lib.components_mut().extend(makers);
         lib
+    }
+}
+
+/// The port `name` of the Rust type named `ty`, as `lib` has that type.
+fn port_of(lib: &Library, name: &'static str, ty: &'static str) -> Port {
+    let of = lib.made().edges.iter().find(|p| p.ty_name == ty).map(|p| p.of_its_type(name));
+    of.unwrap_or_else(|| Port { ty_name: ty, ..Port::of::<Unknown>(name) })
+}
+
+/// What a choice a program gives nodes of its own ([`crate::choice`]) declares of itself, enough for
+/// another process to show and set it; its code runs in the program's worker only.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeclaredChoice {
+    /// The name the structure has for it.
+    pub name: &'static str,
+    /// The knob it is a mode of.
+    pub knob: &'static str,
+    /// Its name as that mode.
+    pub mode: &'static str,
+    /// Its parameters.
+    pub knobs: &'static [KnobDecl],
+    /// The inputs it reads ([`Choice::reading`]), each its name and that of the Rust type it carries.
+    pub inputs: Vec<(&'static str, &'static str)>,
+    /// Whether it is what the node does by itself ([`Choice::idle`]).
+    pub idle: bool,
+}
+
+impl DeclaredChoice {
+    /// The declaration of the choice `c` named `name`.
+    pub fn of(name: &'static str, c: &Choice) -> DeclaredChoice {
+        let inputs = c.inputs().map(|p| (p.name, p.ty_name)).collect();
+        DeclaredChoice { name, knob: c.knob(), mode: c.name(), knobs: c.knobs(), inputs, idle: c.is_idle() }
+    }
+
+    /// The choice as `lib` can hold it, its inputs of `lib`'s types.
+    pub fn choice(&self, lib: &Library) -> Choice {
+        let inputs = self.inputs.iter().map(|(name, ty)| port_of(lib, name, ty)).collect();
+        Choice::declared(self.knob, self.mode, self.knobs, inputs, self.idle)
     }
 }
 
@@ -315,15 +352,16 @@ pub(super) fn declared_in(m: &mut In) -> io::Result<Declared> {
     Ok(Declared { name, doc, node_type, inputs, outputs, knobs, meta })
 }
 
-/// The choice `c` a program gives nodes of its own, by its name, reported as its declaration.
-pub(super) fn choice_out(m: Out, (name, c): &(&'static str, Choice)) -> Out {
-    count(m.str(name).str(c.knob()).str(c.name()), c.knobs(), knob_out)
+/// The declaration `c` of a choice reported.
+pub(super) fn choice_out(m: Out, c: &DeclaredChoice) -> Out {
+    let m = count(m.str(c.name).str(c.knob).str(c.mode), c.knobs, knob_out);
+    count(m, &c.inputs, |m, (name, ty)| m.str(name).str(ty)).u32(u32::from(c.idle))
 }
 
 /// A choice reported ([`choice_out`]).
-pub(super) fn choice_in(m: &mut In) -> io::Result<(&'static str, Choice)> {
-    let (name, knob, mode) = (m.name()?, m.name()?, m.name()?);
-    Ok((name, Choice::declared(knob, mode, kept_slice(list(m, knob_in)?))))
+pub(super) fn choice_in(m: &mut In) -> io::Result<DeclaredChoice> {
+    let (name, knob, mode, knobs) = (m.name()?, m.name()?, m.name()?, kept_slice(list(m, knob_in)?));
+    Ok(DeclaredChoice { name, knob, mode, knobs, inputs: list(m, |m| Ok((m.name()?, m.name()?)))?, idle: m.u32()? != 0 })
 }
 
 fn numbers_out(m: Out, v: &[(String, f64)]) -> Out {
@@ -455,5 +493,26 @@ mod tests {
         assert_eq!(ports(&held), ports(&c));
         assert_eq!((declared.node_type, held.is), (Some("numbers"), Some(TypeId::of::<f32>())));
         assert_eq!((held.doc, held.knobs, held.meta), (c.doc, c.knobs, c.meta));
+    }
+
+    /// A choice's declaration comes back equal, and as a choice of another library it reads the
+    /// inputs it did, each optional, and is idle where it was.
+    #[test]
+    fn a_choice_comes_back_with_what_it_reads_and_idle_where_it_was() {
+        const KNOBS: &[KnobDecl] = &[KnobDecl { name: "k", doc: "a knob", ..KnobDecl::NONE }];
+        let reading = Choice::new::<u32>("way", "reads", KNOBS, ()).reading(&[|| Port::of::<u32>("a"), || Port::of::<f32>("b")]);
+        for c in [reading, Choice::new::<f32>("way", "rests", &[], ()).idle()] {
+            let declared = DeclaredChoice::of("mine", &c);
+            let mut bytes = vec![];
+            choice_out(Out::new(), &declared).send(&mut bytes).unwrap();
+            let back = choice_in(&mut In::receive(&mut bytes.as_slice()).unwrap()).unwrap();
+            assert_eq!(back, declared);
+            let held = back.choice(&Library::new(vec![], vec![], vec![]));
+            let said = |c: &Choice| {
+                let inputs = c.inputs().map(|p| (p.name, p.ty_name, p.need)).collect::<Vec<_>>();
+                (c.knob(), c.name(), c.knobs(), inputs, c.is_idle())
+            };
+            assert_eq!(said(&held), said(&c));
+        }
     }
 }

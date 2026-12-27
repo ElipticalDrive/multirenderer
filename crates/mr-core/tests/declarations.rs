@@ -242,7 +242,7 @@ fn a_receiver_stating_neither_is_refused_by_name() {
         assert_eq!(compiled, listed.iter().map(|why| ("x".to_string(), why.clone())).collect::<Vec<_>>());
         listed
     };
-    let refused = |fault: Stating| refused_asking(fault, Some(Arc::new(|c, _| c)));
+    let refused = |fault: Stating| refused_asking(fault, Some(Arc::new(|c| c)));
     let neither = "component `user`: its input `a` takes numbers, whose receivers say wishes back, and states neither \
                    that it is a passive reader (`Port::passive`) nor its strategies (`Port::strategies`)";
     assert_eq!(refused(|p| p.back(asked)), [neither]);

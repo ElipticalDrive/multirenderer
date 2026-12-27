@@ -57,6 +57,10 @@ pub trait DynNode: Send + AsAny {
     fn splits(&self) -> Option<&crate::Splitting> {
         None
     }
+    /// Of the object beside a node's that runs its strategies ([`Component::beside`]): the node's
+    /// knobs as they are from now on, another strategy picked or one's parameter set while it runs.
+    /// It goes on with what it holds.
+    fn set_knobs(&mut self, _knobs: &Knobs) {}
     /// For the node's code in an API holding words: a number that changes whenever
     /// [`DynNode::words`] would.
     fn words_version(&self) -> u64 {

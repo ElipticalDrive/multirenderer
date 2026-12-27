@@ -76,8 +76,8 @@ impl Program {
     /// One of a node on a far machine is set there, by the same rules ([`crate::far`]). One of a node
     /// a feature turned off leaves out ([`crate::features`]) is kept, for a program that has it.
     ///
-    /// A node's knob picking its strategy ([`crate::strategy`]) changes what the node is made of: the
-    /// structure compiled with it takes over, as one handed does.
+    /// A node's strategy picked, or a parameter of one set ([`crate::strategy`]), starts nothing over:
+    /// what the node wants from now on is said, the node going on as it is.
     pub fn set_knob(&mut self, node: &str, knob: &str, value: f64) -> Result<(), String> {
         self.with_none_lost(|p| p.set_knob_once(node, knob, value))
     }
@@ -90,10 +90,11 @@ impl Program {
             return Ok(());
         }
         if let Source::BuiltStructure(s) = &self.source
-            && crate::strategy::picks(s, &self.lib, node, knob)
+            && knob == crate::strategy::STRATEGY
+            && let Some(c) = crate::split::component_of(s, &self.lib, node).filter(|c| crate::strategy::is_of(c, knob))
         {
             let structure = s.clone();
-            return self.pick_strategy(&structure, node, value);
+            return self.pick_strategy(&structure, &c, node, value);
         }
         let switched = match self.switch_knob(node, knob, value) {
             Some(switched) => switched.map(|()| true)?,
@@ -113,26 +114,32 @@ impl Program {
         Ok(())
     }
 
-    /// Node `node` of `structure`, this program's, goes on with the strategy `value` picks
-    /// ([`crate::strategy`]): the structure compiled with it takes over ([`Program::take_structure`]).
-    fn pick_strategy(&mut self, structure: &crate::BuiltStructure, node: &str, value: f64) -> Result<(), String> {
+    /// Node `node` of `structure`, this program's, of `c`, goes on with the strategy `value` picks
+    /// ([`crate::strategy`]), wherever it runs. Where that says or reads other edges than the one
+    /// before (one that asks, in the place of an idle one), the structure wired so takes over
+    /// ([`Program::take_structure`]), the node in it the same.
+    fn pick_strategy(&mut self, structure: &crate::BuiltStructure, c: &crate::Component, node: &str, value: f64) -> Result<(), String> {
         let knob = crate::strategy::STRATEGY;
-        let declared = crate::split::component_of(structure, &self.lib, node).and_then(|c| c.knobs.into_iter().find(|k| k.name == knob));
-        let declared = declared.ok_or_else(|| format!("`{node}` has no knob `{knob}`"))?;
-        if !declared.modes.iter().any(|m| m.value == value) {
-            return Err(format!("knob `{knob}` of `{node}` refused: none of its {} strategies is numbered {value}", declared.modes.len()));
+        let modes = c.knobs.iter().find(|k| k.name == knob).map_or(&[][..], |k| k.modes);
+        if !modes.iter().any(|m| m.value == value) {
+            return Err(format!("knob `{knob}` of `{node}` refused: none of its {} strategies is numbered {value}", modes.len()));
         }
-        // What is said to and from a far machine's run is as its program states it, on both sides.
-        if let Some(machine) = crate::far::machine_of(structure, node).far() {
-            return Err(format!("knob `{knob}` of `{node}`, on machine `{machine}`, set while running: not built; state it in the program"));
-        }
+        let of = |all: &[(String, f64)]| all.iter().rev().find(|k| k.0 == knob).map(|k| k.1);
+        let set = self.caller.knobs.iter().find(|(n, k, _)| n == node && k == knob).map(|k| k.2);
+        let was = set.or_else(|| of(&structure.nodes.iter().find(|n| n.id == node)?.knobs)).unwrap_or(0.0);
+        self.change_knob(node, knob, value)?;
         let before = self.caller.knobs.clone();
         self.keep_knob(node, knob, value);
+        // A far machine's part of a program is wired by both ends, whichever is picked.
+        if structure.given.is_some() || crate::strategy::wired_alike(c, was, value) {
+            return Ok(());
+        }
         self.take_structure(structure);
         // Where builds are waited for it took over, or did not.
         let took = self.caller.took.take().unwrap_or(Ok(()));
         if took.is_err() {
             self.caller.knobs = before;
+            self.change_knob(node, knob, was)?;
         }
         took
     }
@@ -631,6 +638,11 @@ impl Program {
         if self.plan.nodes[n].knobs.values[k].1 == value {
             return Ok(());
         }
+        if crate::strategy::is_of(&self.plan.nodes[n].decl, knob) {
+            self.plan.nodes[n].knobs.values[k].1 = value;
+            self.tell_strategy(n);
+            return Ok(());
+        }
         let refused = |e| format!("knob `{knob}` of `{node}` refused: {e}");
         // The nodes made again for it given its state, made with the value, before anything
         // calls them take the value now; the others, once they are given state made with it.
@@ -1035,6 +1047,14 @@ impl Program {
             self.slots[s] = Slot::default();
         }
         self.empty_now.extend(outputs.into_iter().filter(|&s| self.plan.ports[s].stored.is_none()));
+    }
+
+    /// Tells what runs the strategies of node `n`, if it was called yet, the node's knobs as they
+    /// are.
+    pub(super) fn tell_strategy(&mut self, n: usize) {
+        if let Some(beside) = self.beside.get_mut(&n) {
+            beside.set_knobs(&self.plan.nodes[n].knobs);
+        }
     }
 
     /// Makes the object of node `m` anew from its knobs, its state as at the first run.

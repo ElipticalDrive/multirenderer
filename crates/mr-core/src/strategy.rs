@@ -5,19 +5,24 @@
 //! ([`crate::structure::Node::choice`]). The knob, and the knobs of every strategy, are the node's own
 //! ([`with_knobs`]). What a strategy is given and gives is the type's to say: nothing here knows it.
 //!
-//! A strategy that is idle ([`Choice::idle`]) wants all the edge holds: its node is the component as
-//! it is listed, and nothing says so. For any other the compiler makes the node of a component of its
-//! own before all else ([`picked`]): the listed one with what runs the strategy and says what it wants
-//! ([`Component::asks`](field@Component::asks)), and with the optional inputs the strategies read. So a
-//! structure whose receivers all want everything is compiled as if there were no strategies.
+//! Before all else the compiler makes every such node of the component listed with what runs its
+//! strategies and says what the one picked wants ([`Component::asks`](field@Component::asks)), and
+//! with the optional inputs they read ([`with_strategies`]): one component whichever is picked. So
+//! another picked while the program runs is a knob of an object beside the node's
+//! ([`Component::beside`](field@Component::beside), [`crate::DynNode::set_knobs`]), here and on a far
+//! machine, and the node goes on with its state.
+//!
+//! A strategy that is idle ([`Choice::idle`]) wants all the edge holds: nothing says so, and nothing
+//! runs for it ([`asks`]); an edge into an input the one picked does not read is not read
+//! ([`leaves_unread`]). So a structure whose receivers all want everything is wired as if there were
+//! no strategies, and is wired anew where one that asks takes the place of an idle one
+//! ([`wired_alike`]).
 //!
 //! What a strategy reads reaches it at its own pace: an edge of the program into an input of one that
 //! is marked with no timing is an asynchronous one, so what makes it and the strategy are not one
 //! section, and nobody waits for either.
-use std::collections::BTreeSet;
-
-use crate::structure::{BuiltStructure, Defined, Timing};
-use crate::{Choice, Component, Invalid, Knob, Knobs, Library, Receiver, Why};
+use crate::structure::{BuiltStructure, Defined, NodeSpec, Timing};
+use crate::{Choice, Component, Invalid, Knob, Library, Receiver, Why};
 
 /// The knob of a node saying which of its strategies.
 pub const STRATEGY: &str = "strategy";
@@ -50,58 +55,91 @@ pub(crate) fn with_knobs(mut c: Component) -> Component {
     c
 }
 
-/// Whether knob `knob` of node `node` of `structure` picks its strategy: what the node is made of
-/// follows it, so the structure is compiled anew for another value.
-pub(crate) fn picks(structure: &BuiltStructure, lib: &Library, node: &str, knob: &str) -> bool {
-    let spec = structure.nodes.iter().find(|n| n.id == node && knob == STRATEGY);
-    spec.and_then(|n| lib.component(&n.component)).is_some_and(|c| stated(&c).is_some())
+/// The strategy of `c` numbered `value`.
+fn numbered(c: &Component, value: f64) -> Option<&Choice> {
+    stated(c)?.1.iter().enumerate().find(|(k, _)| *k as f64 == value).map(|s| s.1)
 }
 
-/// `structure` and `lib` with a component of its own for each node whose strategy picked asks for
-/// something, or that is given one by its program, the knobs `knobs` set since it was stated; none
-/// where no node has such. And what is refused. Every edge stands at its index.
-pub(crate) fn picked(structure: &BuiltStructure, lib: &Library, knobs: &[Knob]) -> (Option<(BuiltStructure, Library)>, Vec<Invalid>) {
+/// The number of the strategy picked for `n` as it is stated.
+fn picked(n: &NodeSpec) -> f64 {
+    n.knobs.iter().rev().find(|(k, _)| k == STRATEGY).map_or(0.0, |k| k.1)
+}
+
+/// Whether node `n`, of `c`, says what it wants: the strategy picked for it, if it has any, is not
+/// idle.
+pub(crate) fn asks(n: &NodeSpec, c: &Component) -> bool {
+    numbered(c, picked(n)).is_none_or(|s| !s.is_idle())
+}
+
+/// The inputs the strategy `s` reads as it is picked: none of an idle one.
+fn read_by(s: Option<&Choice>) -> Vec<&'static str> {
+    s.filter(|s| !s.is_idle()).map_or(vec![], |s| s.inputs().map(|p| p.name).collect())
+}
+
+/// Whether `port` of node `n`, of `c`, is read by a strategy of it, and not by the one picked.
+pub(crate) fn leaves_unread(n: &NodeSpec, c: &Component, port: &str) -> bool {
+    let of_one = stated(c).is_some_and(|(_, all)| all.iter().any(|s| s.inputs().any(|p| p.name == port)));
+    of_one && !read_by(numbered(c, picked(n))).contains(&port)
+}
+
+/// Whether a node of `c` says and reads the same edges by its strategies numbered `a` and `b`: a
+/// running program goes from one to the other by the knob alone.
+pub(crate) fn wired_alike(c: &Component, a: f64, b: f64) -> bool {
+    let wired = |v: f64| numbered(c, v).map(|s| (s.is_idle(), read_by(Some(s))));
+    wired(a) == wired(b)
+}
+
+/// `structure` and `lib` with a component of its own for each node that has strategies, those its
+/// program gives it among them, picked as the knobs `knobs` set since it was stated say; none where
+/// no node has any. And what is refused. Every edge stands at its index.
+pub(crate) fn with_strategies(structure: &BuiltStructure, lib: &Library, knobs: &[Knob]) -> (Option<(BuiltStructure, Library)>, Vec<Invalid>) {
     let (mut out, mut refused) = (None, vec![]);
     for (at, n) in structure.nodes.iter().enumerate() {
         let Some(c) = lib.component(&n.component) else { continue };
-        let Some((_, all)) = stated(&c) else { continue };
+        // Refused itself where it is compiled: nothing is made of it.
+        if stated(&c).is_none() || crate::model::receiver_misfit(&c).is_some() {
+            continue;
+        }
         let named = |name: &String| lib.choices().iter().find(|c| c.0 == name.as_str()).filter(|c| c.1.knob() == STRATEGY).cloned();
         let given: Vec<(&'static str, Choice)> = n.choices.iter().filter_map(named).collect();
         let set = knobs.iter().rev().find(|(id, k, _)| *id == n.id && k == STRATEGY).map(|k| k.2);
-        let set = set.or_else(|| n.knobs.iter().rev().find(|(k, _)| k == STRATEGY).map(|k| k.1)).unwrap_or(0.0);
-        // Refused itself where it is compiled: nothing is made of it.
-        if crate::model::receiver_misfit(&c).is_some() || (given.is_empty() && all.get(set as usize).is_some_and(Choice::is_idle)) {
-            continue;
-        }
-        let mut wrong = |why: Why, said: String| refused.push(Invalid::new(why, &n.id, said));
-        let made = match made(&c, &given, set) {
+        let set = set.unwrap_or_else(|| picked(n));
+        let made = with_given(&c, &given).and_then(|made| {
+            let count = stated(&made).map_or(0, |s| s.1.len());
+            let value = crate::Knobs { values: vec![(STRATEGY, set)], ..crate::Knobs::default() };
+            crate::choice::chosen(STRATEGY, count, &value).map(|_| made).map_err(|why| (Why::Value, why))
+        });
+        let made = match made {
             Ok(made) => made,
             Err((why, said)) => {
-                wrong(why, said);
+                refused.push(Invalid::new(why, &n.id, said));
                 continue;
             }
         };
         let (s, l) = out.get_or_insert_with(|| (structure.clone(), lib.clone()));
+        let reads: Vec<&str> = stated(&made).map_or(vec![], |(_, all)| all.iter().flat_map(|s| s.inputs().map(|p| p.name)).collect());
+        for e in s.edges.iter_mut().filter(|e| e.to.node == n.id && reads.contains(&e.to.port.as_str()) && e.timing == Timing::default()) {
+            e.timing = Timing::asynchronous();
+        }
         let own: String = given.iter().map(|(name, _)| format!(", given the {name}")).collect();
-        let name = crate::wire::kept(&format!("{}{own}, by {STRATEGY} {}", n.component, made.1));
-        let reads: BTreeSet<&str> = made.2.iter().copied().collect();
+        let name = crate::wire::kept(&format!("{}{own}, with its strategies", n.component));
         if l.listed(name).is_none() {
-            let made = made.0;
             l.components_mut().push((name, crate::component_maker(move || made.clone())));
         }
-        s.nodes[at].component = name.into();
-        s.nodes[at].choices.retain(|c| !given.iter().any(|(name, _)| name == c));
-        for e in s.edges.iter_mut().filter(|e| e.to.node == n.id && reads.contains(e.to.port.as_str()) && e.timing == Timing::default()) {
-            e.timing = Timing::asynchronous();
+        let spec = &mut s.nodes[at];
+        spec.component = name.into();
+        spec.choices.retain(|c| !given.iter().any(|(name, _)| name == c));
+        if set != picked(spec) {
+            spec.knobs.retain(|(k, _)| k != STRATEGY);
+            spec.knobs.push((STRATEGY.into(), set));
         }
     }
     (out, refused)
 }
 
-/// What a node of `c` given the strategies `given` is made of with the one picked by the knob's value
-/// `set`, that one's name, and the inputs strategies read; or why it is refused.
-fn made(c: &Component, given: &[(&'static str, Choice)], set: f64) -> Result<(Component, &'static str, Vec<&'static str>), (Why, String)> {
-    let (input, stated) = stated(c).expect("strategies stated");
+/// What a node of `listed` given the strategies `given` is made of; or why it is refused.
+fn with_given(listed: &Component, given: &[(&'static str, Choice)]) -> Result<Component, (Why, String)> {
+    let (input, stated) = stated(listed).expect("strategies stated");
     let mut all = stated.to_vec();
     for (_, s) in given {
         if all.iter().any(|t| t.name() == s.name()) {
@@ -109,7 +147,6 @@ fn made(c: &Component, given: &[(&'static str, Choice)], set: f64) -> Result<(Co
         }
         all.push(s.clone());
     }
-    let listed = c;
     let mut c = listed.clone();
     c.knobs.retain(|k| !is_of(listed, k.name));
     c.knobs.extend(knobs(&all));
@@ -125,17 +162,12 @@ fn made(c: &Component, given: &[(&'static str, Choice)], set: f64) -> Result<(Co
             Some(_) => return Err((Why::Twice, format!("has an input `{}`, and {s} reads another of that name", port.name))),
         }
     }
-    let reads = c.inputs[own..].iter().map(|p| p.name).collect();
-    c.inputs[input] = c.inputs[input].clone().strategies(all.clone());
-    let value = Knobs { values: vec![(STRATEGY, set)], ..Knobs::default() };
-    let chosen = crate::choice::chosen(STRATEGY, all.len(), &value).map_err(|why| (Why::Value, why))?;
-    let chosen = &all[chosen];
+    c.inputs[input] = c.inputs[input].clone().strategies(all);
     if !given.is_empty() {
-        c.defined = Some(Defined::by((chosen.name(), given.iter().map(|g| g.1.clone()).collect::<Vec<_>>())));
+        c.defined = Some(Defined::by(given.iter().map(|g| g.1.clone()).collect::<Vec<_>>()));
     }
-    let c = match c.asks.clone().filter(|_| !chosen.is_idle()) {
-        Some(asks) => asks(c, chosen),
+    Ok(match c.asks.clone() {
+        Some(asks) => asks(c),
         None => c,
-    };
-    Ok((c, chosen.name(), reads))
+    })
 }

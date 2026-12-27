@@ -4,7 +4,7 @@ use crate::edges::{
     voxel_volume,
     the_world::{geometry, strategy, world_state::{self, Cuboid}},
 };
-use mr_core::{Choice, Component, MakeNode, MetaField};
+use mr_core::{Component, MakeNode, MetaField};
 
 #[cfg(test)]
 mod saved;
@@ -33,8 +33,8 @@ impl voxel_volume::kept::Changes for geometry::Value {
     fn answered(asked: Option<&world_state::Value>) -> world_state::Value {
         world_state::answered(asked)
     }
-    fn asking(c: Component, chosen: &Choice) -> (Component, MakeNode) {
-        strategy::asking(c, chosen)
+    fn asking(c: Component) -> (Component, MakeNode) {
+        strategy::asking(c)
     }
     const SAID_WGSL: &'static str = world_state::ASKED_WGSL;
     fn of(cells: Vec<([i32; 3], u16)>) -> Self {

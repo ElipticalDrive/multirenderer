@@ -27,7 +27,7 @@
 //! ([`Isolated::take_structure`]).
 mod report;
 
-pub use report::{Declared, DeclaredPort};
+pub use report::{Declared, DeclaredChoice, DeclaredPort};
 
 use std::{
     any::Any,
@@ -44,7 +44,7 @@ use std::{
 };
 
 use crate::{
-    Choice, Library,
+    Library,
     asking::{Answer, Request},
     compile::{BuildWhen, EdgeHow, Failure, Format, Given, Output, Program, Shared},
     input::{InputElement, InputSet, SetWords},
@@ -470,16 +470,15 @@ pub struct Reported {
     /// library it was compiled with, as their declarations ([`Declared::added`] adds them to
     /// another library).
     pub own: Vec<Declared>,
-    /// The choices it gives nodes ([`crate::structure::Node::choice`]), as their declarations, by the
-    /// names the structure has for them.
-    pub choices: Vec<(&'static str, Choice)>,
+    /// The choices it gives nodes ([`crate::structure::Node::choice`]), as their declarations.
+    pub choices: Vec<DeclaredChoice>,
 }
 
 impl Reported {
     /// What was built, `a`, to be reported.
     pub fn of(a: &Assembled) -> Reported {
         let own = a.own.iter().filter_map(|n| Some(Declared::of(n, &a.library.component(n)?, &a.library))).collect();
-        let choices = a.library.choices().iter().map(|(n, c)| (*n, Choice::declared(c.knob(), c.name(), c.knobs()))).collect();
+        let choices = a.library.choices().iter().map(|(n, c)| DeclaredChoice::of(n, c)).collect();
         Reported { structure: a.structure.clone(), own, choices }
     }
 
@@ -488,7 +487,8 @@ impl Reported {
     pub fn added(&self, lib: Library) -> Library {
         let mut lib = Declared::added(lib, &self.own);
         if !self.choices.is_empty() {
-            lib.choices_mut().extend(self.choices.iter().cloned());
+            let held: Vec<_> = self.choices.iter().map(|c| (c.name, c.choice(&lib))).collect();
+            lib.choices_mut().extend(held);
         }
         lib
     }

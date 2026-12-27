@@ -128,7 +128,8 @@ pub(crate) fn carried(structure: &mut BuiltStructure, of: &mut Vec<usize>, lib: 
         }
         let back = back(crate::PortRole::of(INPUT_PORT));
         let at = |p: &Port| End { node: e.to.node.clone(), port: p.name.into() };
-        let Some(says) = said(&c, &e.to.port, &back).map(at) else {
+        let asks = structure.nodes.iter().any(|n| n.id == e.to.node && crate::strategy::asks(n, &c));
+        let Some(says) = said(&c, &e.to.port, &back).map(at).filter(|_| asks) else {
             whole.push(e.from.clone());
             continue;
         };

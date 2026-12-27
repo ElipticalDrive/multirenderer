@@ -4,23 +4,25 @@
 //! storage's state; so it runs at a pace of its own, on the host wherever that state lives, and what it
 //! decides is a request, made of what was so.
 //!
-//! What runs it is written once too ([`asking`]), added to a storage where the strategy picked for it
-//! wants something: its function `wish`. It reads what the storage's runs take of what the source
-//! tells (`took`, at the storage's own pace, made on the host), so which value of the edge the storage
-//! took in, and what the strategy reads; and says over the edge what the strategy wants. It counts the
+//! What runs it is written once too ([`asking`]), one function of every storage, `wish`, whichever
+//! strategy is picked for it: that is a knob of the object the function is called on, so another
+//! picked goes on with what the last was told. It reads what the source tells the storage with each
+//! value of the edge (`told`), at a pace of its own, and what the strategies read; and says over the
+//! edge what the strategy picked wants. It counts the
 //! states it says, sets which value of the edge each was made from, and answers itself for
 //! information the edge does not hold: *cannot ever*. Where nothing it reads is another than before
 //! the strategy is not asked; and where it wants the same as before the same state is said again, of
 //! the value it was first made from: the source runs no more for it.
+use std::collections::HashMap;
 use std::sync::{
     Arc,
     atomic::{AtomicU32, Ordering},
 };
 
 use super::world_state::{self, Cuboid, Entry, Mark, State, Value};
-use mr_core::{Access, Choice, Component, Domain, DynNode, FnDecl, InputRole, Io, KnobDecl, Knobs, MakeNode, OutputRole, PartBits, Port, PortRole, node_maker, strategy::STRATEGY};
+use mr_core::{Access, Choice, Component, Domain, DynNode, FnDecl, InputRole, Io, KnobDecl, Knobs, MakeNode, OutputRole, PartBits, Port, PortRole, Receiver, node_maker, strategy::STRATEGY};
 
-mr_core::roles! { in { told, took, heuristic } out { wish } }
+mr_core::roles! { in { told, heuristic } out { wish } }
 
 /// A strategy: what a storage wants of its edge.
 pub trait Strategy: 'static {
@@ -34,7 +36,7 @@ pub trait Strategy: 'static {
     /// Whether it asks for anything: one wanting all, always, has nothing to say, and costs nothing.
     const ASKS: bool = true;
     /// The boxes wanted, each with its priority and what of it, by what its storage says of itself
-    /// (`own`: the value of the edge it took in last, and its hints), what the source told with that
+    /// (`own`: the value of the edge given it last, and its hints), what the source told with that
     /// value (`told`), what its inputs hold (`inputs`, in the order of [`Strategy::INPUTS`]; none
     /// where nothing is bound), and the node's knobs. Which value a wish was made from is set for it.
     fn wants(own: &State, told: &State, inputs: &[Option<&State>], knobs: &Knobs) -> Vec<Entry>;
@@ -92,38 +94,49 @@ impl Strategy for ByPriority {
     }
 }
 
-/// The storage `c`, its first input the edge its strategy is of, with what runs the strategy `chosen`:
+/// The storage `c`, its first input the edge its strategies are of, with what runs the one picked:
 /// the component, and the maker of what its function `wish` is called on (see the module's
 /// documentation).
-pub fn asking(mut c: Component, chosen: &Choice) -> (Component, MakeNode) {
-    let heard: Vec<PortRole> = chosen.inputs().map(|p| p.role()).collect();
+pub fn asking(mut c: Component) -> (Component, MakeNode) {
+    let Some(Receiver::Strategies(all)) = c.inputs[0].receiver.clone() else { unreachable!("strategies stated") };
+    let strategies: Vec<(Choice, Vec<PortRole>)> = all.iter().map(|s| (s.clone(), s.inputs().map(|p| p.role()).collect())).collect();
     let over = c.inputs[0].name;
-    c.inputs.extend([world_state::port(In::told).hears(over), world_state::port(In::took).reads_own(In::told).optional()]);
+    c.inputs.push(world_state::port(In::told).hears(over));
     c.outputs.push(world_state::port(Out::wish).says(over));
+    // What two strategies read is read once.
+    let heard = |role: &PortRole| strategies.iter().any(|s| s.1.contains(role));
     c.functions.push(FnDecl {
-        reads: std::iter::once(In::took.read(Access::AtAny)).chain(heard.iter().map(|role| role.read(Access::AtAny))).collect(),
+        reads: c.inputs.iter().map(Port::role).filter(heard).map(|role| role.read(Access::AtAny)).chain([In::told.read(Access::AtAny)]).collect(),
         writes: vec![Out::wish.write(mr_core::Out::Emit)],
         apis: vec!["scalar"],
         // It goes by the newest of what it read, whenever that came.
         pure: false,
         ..FnDecl::new("wish", Domain::Once)
     });
-    let wants: Wants = *chosen.does().expect("a strategy of a world's edge (`strategy`)");
     let over = c.inputs[0].standing().unwrap_or_else(|| c.inputs[0].clone());
     // The states its nodes said, counted here and not in one of them: it goes on where one starts over.
     let said = Arc::new(AtomicU32::new(0));
     let by = node_maker(move |k| {
-        let holds = over.held;
-        Box::new(Asks { heard: heard.clone(), wants, holds, knobs: k.clone(), count: said.clone(), own: State::default(), source: State::default(), inputs: vec![None; heard.len()], never: 0, wish: None })
+        Box::new(Asks {
+            strategies: strategies.clone(),
+            holds: over.held,
+            knobs: k.clone(),
+            count: said.clone(),
+            own: State::default(),
+            source: State::default(),
+            inputs: HashMap::new(),
+            never: 0,
+            wish: None,
+            another: true,
+        })
     });
     (c, by)
 }
 
 /// What `wish` is called on: what it goes by.
 struct Asks {
-    /// The inputs its strategy reads.
-    heard: Vec<PortRole>,
-    wants: Wants,
+    /// The strategies, each with the inputs it reads.
+    strategies: Vec<(Choice, Vec<PortRole>)>,
     /// The information the edge holds, as bits of its type's parts.
     holds: PartBits,
     knobs: Knobs,
@@ -132,52 +145,67 @@ struct Asks {
     /// input holds.
     own: State,
     source: State,
-    inputs: Vec<Option<State>>,
+    inputs: HashMap<PortRole, State>,
     /// The information wanted so far that the edge does not hold.
     never: PartBits,
     /// What it said last.
     wish: Option<State>,
+    /// The strategy is to be asked: something it goes by is another than when it was last.
+    another: bool,
 }
 
 impl DynNode for Asks {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let mut another = self.wish.is_none();
-        if let Some(took) = io.read_if::<Value>(In::took).and_then(Value::state) {
-            self.own = State { as_of: took.serial, ..State::default() };
-            self.source = State { as_of: 0, hints: Default::default(), ..took };
-            another = true;
+        if let Some(told) = io.read_if::<Value>(In::told).and_then(Value::state) {
+            let own = State { as_of: told.serial, ..State::default() };
+            let source = State { as_of: 0, hints: Default::default(), ..told };
+            self.another |= (&self.own, &self.source) != (&own, &source);
+            (self.own, self.source) = (own, source);
         }
         let mut known = true;
-        for (&role, newest) in self.heard.iter().zip(&mut self.inputs) {
+        for &role in &self.strategies[self.picked()].1 {
             let Some(now) = io.read_if::<Value>(role) else { continue };
-            if let Some(now) = now.state().filter(|now| newest.as_ref() != Some(now)) {
-                (*newest, another) = (Some(now), true);
+            if let Some(now) = now.state().filter(|now| self.inputs.get(&role) != Some(now)) {
+                self.inputs.insert(role, now);
+                self.another = true;
             }
-            known &= newest.is_some();
+            known &= self.inputs.contains_key(&role);
         }
         // What an input bound says is not known yet, so what is wanted is not.
         if !known {
             return io.write(Out::wish, Value::default());
         }
-        if another {
+        if std::mem::take(&mut self.another) {
             self.decide();
         }
         io.write(Out::wish, self.wish.as_ref().map_or_else(Value::default, State::value));
     }
+    fn set_knobs(&mut self, knobs: &Knobs) {
+        if self.knobs.values != knobs.values {
+            (self.knobs, self.another) = (knobs.clone(), true);
+        }
+    }
 }
 
 impl Asks {
+    /// The strategy picked, by its number.
+    fn picked(&self) -> usize {
+        self.knobs.get(STRATEGY) as usize
+    }
+
     /// Asks the strategy what it wants now; asked again at once where it wanted information the edge
     /// does not hold, told so.
     fn decide(&mut self) {
-        let inputs: Vec<Option<&State>> = self.inputs.iter().map(Option::as_ref).collect();
+        let (strategy, heard) = &self.strategies[self.picked()];
+        let wants: Wants = *strategy.does().expect("a strategy of a world's edge (`strategy`)");
+        let inputs: Vec<Option<&State>> = heard.iter().map(|role| self.inputs.get(role)).collect();
         let mut wanted = loop {
             let mut told = self.source.clone();
             if self.never != 0 {
                 let (lo, hi) = EVERYWHERE;
                 told.entries.push(Entry { lo, hi, info: self.never, priority: 0.0, mark: Mark::CannotEver, as_of: self.own.as_of });
             }
-            let wanted = (self.wants)(&self.own, &told, &inputs, &self.knobs);
+            let wanted = wants(&self.own, &told, &inputs, &self.knobs);
             let never = wanted.iter().fold(self.never, |all, e| all | (e.info & !self.holds));
             if never == self.never {
                 break wanted;

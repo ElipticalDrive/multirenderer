@@ -236,9 +236,10 @@ pub(super) struct PartProgram {
 impl PartProgram {
     /// One step of the part `shared`: a run, where it has a next value ([`Runs`]) and a part
     /// reading it wants that ([`Line::is_wanted`]) or another part asks it for something it has not
-    /// heard yet ([`crate::asking`]), or what it says goes by a value of its own node that waits
-    /// ([`Queue::own_waits`]), or it goes on with a run left, wanted as that was; what it finished given
-    /// at once. Its program reads the producers it takes values from as the caller's does.
+    /// heard yet ([`crate::asking`]), or it only says what a node wants ([`Line::says`]) and
+    /// something it says that by is new, or it goes on with a run left, wanted as that was; what it
+    /// finished given at once. Its program reads the producers it takes values from as the caller's
+    /// does.
     ///
     /// With no next value to make, or none wanted, it runs for a part it owes one ([`Line::owes`]),
     /// on what it holds and taking nothing: that part alone is given what it gave last, under the
@@ -251,7 +252,8 @@ impl PartProgram {
         if self.runs != Runs::Always && shared.lock().started {
             self.program.start_producers();
         }
-        let news = self.runs == Runs::Always || self.program.has_news();
+        let heard = self.program.has_news();
+        let news = self.runs == Runs::Always || heard;
         let line = shared.lock();
         if line.held() {
             return Step::Waits;
@@ -266,6 +268,8 @@ impl PartProgram {
         }
         let mut line = line;
         let otherwise = self.runs == Runs::OnNews && (self.anew || asked_anew || !line.set.is_empty());
+        // What a node wants goes by all the part reads, whichever pace that comes at.
+        let asked = asked || line.says && (heard || self.anew);
         let next = self.program.goes_on_with_a_run() || asked || (news || otherwise) && line.is_wanted();
         let again = !next && !otherwise && self.runs != Runs::Always && line.owes();
         if line.failed.is_some() || !(next || again) {
@@ -490,7 +494,7 @@ impl Feed {
         line.fails().cloned()
     }
 
-    /// Whether its reader reads what its own node took here ([`super::queue::Reads::Own`]).
+    /// Whether its reader reads what its own node made or is told here ([`super::queue::Reads::Own`]).
     pub(super) fn is_own(&self) -> bool {
         self.any(|q| q.reads() == Reads::Own)
     }
@@ -527,13 +531,6 @@ impl Feed {
         }
         if line.owes() {
             self.0.rouse(&line);
-        }
-    }
-
-    /// `reader`, which it feeds, is woken by what its own node took.
-    pub(super) fn wakes(&self, reader: &Arc<Shared>) {
-        if self.is_own() {
-            self.0.read_by(reader);
         }
     }
 

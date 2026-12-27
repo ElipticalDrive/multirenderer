@@ -10,7 +10,7 @@ use std::sync::{OnceLock, mpsc};
 use std::time::Duration;
 
 use mr_core::{
-    ApiType, DynNode, GridSize, InputRole, Io, OutputRole, Port, Splitting, Stored, Value,
+    ApiType, DynNode, GridSize, InputRole, Io, Knobs, OutputRole, Port, Splitting, Stored, Value,
 };
 
 mr_core::roles! { in { v, b, m, colour, size } out { v, lo, hi, big, total, out, odd, u1, u2, near, colour, size, count, tint, pair, weight } }
@@ -45,6 +45,9 @@ impl<F: FnMut(&mut dyn DynNode, usize, &mut Io) + Send + 'static> DynNode for Ar
     }
     fn splits(&self) -> Option<&Splitting> {
         self.inner.splits()
+    }
+    fn set_knobs(&mut self, knobs: &Knobs) {
+        self.inner.set_knobs(knobs);
     }
     fn words_version(&self) -> u64 {
         self.inner.words_version()

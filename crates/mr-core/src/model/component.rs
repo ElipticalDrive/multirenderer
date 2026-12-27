@@ -57,11 +57,12 @@ pub struct Component {
     /// [`crate::Structure::assembled`].
     pub defined: Option<crate::structure::Defined>,
     /// Of one an input of which states strategies ([`Port::strategies`](fn@Port::strategies)): what
-    /// it is where the one picked wants something ([`crate::strategy`]).
+    /// a node of it is made of, whichever is picked ([`crate::strategy`]).
     pub asks: Option<MakeAsking>,
     /// Of one some of whose functions, the last, know nothing of its node: the index of the first,
     /// and what makes the object they are called on, beside the node's, by their index from that
-    /// one. It keeps what it holds as the node's object does, and is made anew with it.
+    /// one. It keeps what it holds as the node's object does, and is made anew with it; what is set
+    /// of the node's strategies while it runs it is told ([`DynNode::set_knobs`]).
     pub beside: Option<(usize, MakeNode)>,
     /// Of one a function of which names a role ([`Role`]) it gave no port: which and what, for the
     /// refusal of it ([`crate::meta::refused`]). Set where it is made ([`component_maker`]), the fact
@@ -69,9 +70,9 @@ pub struct Component {
     pub misnamed: Option<String>,
 }
 
-/// What a component is with the strategy picked for its input: what is given, with what runs that
-/// strategy and says what it wants ([`Port::says`](fn@Port::says)).
-pub type MakeAsking = std::sync::Arc<dyn Fn(Component, &crate::Choice) -> Component + Send + Sync>;
+/// A component whose input states strategies with what runs them and says what the one its node's
+/// knob picks wants ([`Port::says`](fn@Port::says)).
+pub type MakeAsking = std::sync::Arc<dyn Fn(Component) -> Component + Send + Sync>;
 
 /// What a component states of its scores against its type's reference: a score below 100 % of
 /// a component stating [`Loss::None`] is shown loudly when first recorded
@@ -348,12 +349,28 @@ impl Default for Keeps {
 
 impl Component {
     /// Its functions that run apart from its nodes' others, by index: each that reads an input
-    /// reading the node's own output ([`Port::reads_own`](fn@Port::reads_own)), neither reads nor
-    /// writes the node's state and is run by the system (an open function runs where it is called).
+    /// reading the node's own output ([`Port::reads_own`](fn@Port::reads_own)), or says alone what
+    /// the node wants, hearing what its source tells ([`Port::hears`](fn@Port::hears)), neither
+    /// reads nor writes the node's state and is run by the system (an open function runs where it
+    /// is called).
     pub(crate) fn apart(&self) -> Vec<usize> {
         let own = |f: &FnDecl| (0..self.inputs.len()).any(|i| self.inputs[i].reads_own.is_some() && f.reads_input(i));
-        let apart = |f: &FnDecl| f.domain != Domain::Open && !f.reads_state() && !f.writes_state() && own(f);
+        let apart = |f: &FnDecl| f.domain != Domain::Open && !f.reads_state() && !f.writes_state() && (own(f) || self.says_alone(f));
         (0..self.functions.len()).filter(|&f| apart(&self.functions[f])).collect()
+    }
+
+    /// Whether function `f` says what the node wants of edges into it ([`Component::asks`](field@Component::asks)),
+    /// and gives nothing else.
+    fn says_alone(&self, f: &FnDecl) -> bool {
+        let of_input = |p: &Port| p.says.is_some_and(|over| self.inputs.iter().any(|i| i.name == over));
+        let mut written = (0..self.outputs.len()).filter(|&p| f.writes_output(p)).peekable();
+        self.asks.is_some() && !f.writes_state() && written.peek().is_some() && written.all(|p| of_input(&self.outputs[p]))
+    }
+
+    /// Whether at most what the node wants goes by its input `input`, whichever of its functions it
+    /// is held with ([`Component::holding`]): nothing it keeps or gives is made of that.
+    pub(crate) fn only_wishes_by(&self, input: usize) -> bool {
+        self.asks.is_some() && self.functions.iter().filter(|f| f.reads_input(input)).all(|f| self.says_alone(f))
     }
 
     /// It as a part of a structure holding only the functions named `functions` of its node has

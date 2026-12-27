@@ -114,6 +114,8 @@ struct Log {
     /// The states heard, each once: said again, a state is the same.
     heard: Vec<State>,
     given: u32,
+    /// How often it was asked to give all of it again.
+    anew: u32,
 }
 
 /// Which cells a planted source gives with value `n`, after what it heard.
@@ -146,6 +148,7 @@ impl mr_core::asking::Source for Planted {
             }
         }
         if wanted.anew && log.given > 0 {
+            log.anew += 1;
             to.give(words_of_cells(&self.2), told(log.given));
         }
     }
@@ -396,6 +399,45 @@ fn any_receivers_strategy_is_replaced_by_a_programs_own() {
         }
     }
     eprintln!("{} receivers, {there} of them on a GPU", all.len());
+}
+
+/// A strategy switched while its storage runs, from one wanting everything to one that asks, to
+/// another and back, is another wish and no other storage: the node starts nothing over, its world
+/// goes on in every run, its source is asked for none of it again, and the state on its device is
+/// the one it had. What is wanted next is the strategy's picked last.
+#[test]
+fn a_strategy_switched_while_running_keeps_its_storage_and_its_world() {
+    let lib = library();
+    for (at, (name, on)) in storages(&lib).into_iter().enumerate() {
+        let log = 700 + at as u32;
+        let Some(mut p) = compiled(&receiving(&lib, name, on, strategy::<ThreeBoxes>(), false, log)) else { continue };
+        let (mut feeder, heard) = fed(along);
+        let mine = lib_modes(&lib.component(name).unwrap()) as f64;
+        let mut n = 0;
+        let mut goes_on = |p: &mut Program, picked: &str| {
+            for _ in 0..4 {
+                n += 1;
+                assert_eq!(run(p, &mut feeder), (1..=n).collect::<Vec<_>>(), "{name} on {on}, {picked}, run {n}: its world");
+                assert_eq!(p.restarted(), Vec::<String>::new(), "{name} on {on}, {picked}, run {n}");
+            }
+            std::mem::take(&mut heard.lock().unwrap().heard)
+        };
+        assert_eq!(goes_on(&mut p, "all"), [], "{name} on {on}: everything is wanted by saying nothing");
+        let anew = heard.lock().unwrap().anew;
+        for (strategy, picked, wants) in [
+            (mine, "three_boxes", Some(&BOXES[..])),
+            (1.0, "by_priority", Some(&[EVERYWHERE][..])),
+            (mine, "three_boxes", Some(&BOXES[..])),
+            (0.0, "all", None),
+            (1.0, "by_priority", Some(&[EVERYWHERE][..])),
+        ] {
+            p.set_knob("receiver", STRATEGY, strategy).unwrap_or_else(|e| panic!("{name} on {on}, {picked}: {e}"));
+            let said = goes_on(&mut p, picked);
+            let last = said.last().map(boxes);
+            assert!(wants.is_none_or(|w| last.as_deref() == Some(w)), "{name} on {on}, {picked}: {said:?}");
+        }
+        assert_eq!(heard.lock().unwrap().anew, anew, "{name} on {on}: the world asked for again");
+    }
 }
 
 /// How many strategies `c` states: the number of the first one given it.

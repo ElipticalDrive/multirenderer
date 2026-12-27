@@ -173,12 +173,16 @@ pub fn does_without(lib: &Library, c: &Component, port: &str) -> bool {
 }
 
 /// `structure` without the edges into inputs its nodes' components do without ([`does_without`]),
-/// and per edge of it the edge of `structure` it is.
+/// or the strategies picked for them leave unread ([`crate::strategy`]; of a node on a far machine
+/// none: both ends hold the same), and per edge of it the edge of `structure` it is.
 pub fn taken<'g>(structure: &'g BuiltStructure, lib: &Library) -> (Cow<'g, BuiltStructure>, Vec<usize>) {
-    let component = |id: &str| structure.nodes.iter().find(|n| n.id == id).and_then(|n| lib.component(&n.component));
-    let kept: Vec<usize> = (0..structure.edges.len())
-        .filter(|&k| !component(&structure.edges[k].to.node).is_some_and(|c| does_without(lib, &c, &structure.edges[k].to.port)))
-        .collect();
+    let apart = |id: &str| structure.given.is_some() || crate::far::machine_of(structure, id).far().is_some();
+    let unread = |to: &crate::structure::End| {
+        let n = structure.nodes.iter().find(|n| n.id == to.node)?;
+        let c = lib.component(&n.component)?;
+        Some(does_without(lib, &c, &to.port) || crate::strategy::leaves_unread(n, &c, &to.port) && !apart(&n.id))
+    };
+    let kept: Vec<usize> = (0..structure.edges.len()).filter(|&k| unread(&structure.edges[k].to) != Some(true)).collect();
     if kept.len() == structure.edges.len() {
         return (Cow::Borrowed(structure), kept);
     }

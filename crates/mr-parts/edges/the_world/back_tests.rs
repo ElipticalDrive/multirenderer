@@ -95,7 +95,7 @@ fn asking() -> Library {
     let wish = world_state::port(Out::wish).says("changes");
     let all = [
         ("picky", part(inputs(strategy("some")), vec![numbers("out"), wish], |k| Box::new(Picky(k.get("at") as i32, 0, true)))),
-        ("greedy", Component { asks: Some(Arc::new(|c, _| c)), ..part(inputs(strategy("all").idle()), vec![numbers("out")], |k| Box::new(Picky(k.get("at") as i32, 0, false))) }),
+        ("greedy", Component { asks: Some(Arc::new(|c| c)), ..part(inputs(strategy("all").idle()), vec![numbers("out")], |k| Box::new(Picky(k.get("at") as i32, 0, false))) }),
         ("both", part(vec![numbers("a"), numbers("b")], vec![numbers("out")], |_| Box::new(Both))),
     ];
     let mut lib = crate::library();

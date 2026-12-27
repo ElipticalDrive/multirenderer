@@ -3573,9 +3573,43 @@ fn a_storage_on_a_far_machine_wants_by_its_strategy() {
             assert!(said[1] <= run && (named == 1 || said[1] > of), "{machine:?}: of a value given since {of}: {said:?}");
             of = said[1];
         }
-        let live = p.set_knob("storage", "strategy", 0.0);
-        assert!(machine.is_none() == live.is_ok(), "{machine:?}: {live:?}");
-        assert!(live.is_ok() || live.is_err_and(|e| e.contains("on machine `far-storage`") && e.contains("not built")));
+    }
+}
+
+/// A strategy switched while its storage runs on a far machine is another wish, as here: the storage
+/// there starts nothing over, holds the world of each run, and says what the strategy picked wants.
+#[test]
+fn a_strategy_switched_while_running_keeps_its_storage_and_its_world() {
+    let side = says_served(STORAGE, "far-switched");
+    far::reach("far-switched", side.1, key("k"));
+    let state = |serial: u32, more: &[u32]| [&[serial, 0, 0, 0, 0, 0, 0][..], more].concat();
+    let entry = [1, 2, 3, 4, 7, 12, 0, 1.0f32.to_bits(), 3, 0];
+    for machine in [None, Some("far-switched")] {
+        let mut p = waited(&storage_program(machine)).unwrap_or_else(|e| panic!("{machine:?}: {e}"));
+        let (changes, matters) = (p.input_element("world.geometry").unwrap().clone(), p.input_element("matters").unwrap().clone());
+        p.set_input("matters", &matters, state(1, &entry)).unwrap();
+        let mut run = 0;
+        // By priority as it is stated, everything, and by priority again.
+        for (strategy, wanted) in [(None, Some(&entry[..6])), (Some(0.0), None), (Some(1.0), Some(&entry[..6]))] {
+            if let Some(strategy) = strategy {
+                p.set_knob("storage", "strategy", strategy).unwrap_or_else(|e| panic!("{machine:?}: {e}"));
+            }
+            let (mut said, last) = (None, run + 3000);
+            // Its wish comes at a pace of its own; what is not wanted by name is wanted whole.
+            while said != Some(wanted) {
+                run += 1;
+                assert!(run < last, "{machine:?}, {strategy:?}: it says {said:?}");
+                p.set_input(&mr_core::asking::told("world.geometry"), &matters, state(run, &[])).unwrap();
+                p.set_input("world.geometry", &changes, vec![run, 0, 0, 1]).unwrap();
+                let held = says_given(&mut p).remove(0);
+                assert_eq!(p.restarted(), Vec::<String>::new(), "{machine:?}, {strategy:?}, run {run}");
+                assert_eq!(held.len(), 4 * run as usize, "{machine:?}, {strategy:?}: the world of each run");
+                let wants = p.carry(vec![]).into_iter().find(|r| r.0 == "world.geometry").and_then(|r| r.1.wants).map(|w| w.to_vec());
+                let boxed = |w: &Vec<u32>| w.get(7..13).map(<[u32]>::to_vec);
+                let named = wants.as_ref().and_then(boxed).filter(|b| b[..] == entry[..6]);
+                said = Some(named.map(|_| &entry[..6]));
+            }
+        }
     }
 }
 

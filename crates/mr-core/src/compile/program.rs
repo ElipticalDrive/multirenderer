@@ -110,25 +110,25 @@ pub(crate) struct Featured<'a> {
     unsupported: Vec<Invalid>,
 }
 
-/// The first of [`stages`] of `structure`, each node of it made for the strategy picked for it
-/// ([`crate::strategy::picked`]), by the knobs `knobs` set since it was stated.
+/// The first of [`stages`] of `structure`, each node of it made with its strategies
+/// ([`crate::strategy::with_strategies`]), picked by the knobs `knobs` set since it was stated.
 pub(crate) fn featured<'a>(structure: &'a BuiltStructure, lib: &'a Library, knobs: &[Knob]) -> Featured<'a> {
-    let (picked, wrong) = crate::strategy::picked(structure, lib, knobs);
-    let made = match &picked {
-        None => featured_as_picked(structure, lib),
+    let (with, wrong) = crate::strategy::with_strategies(structure, lib, knobs);
+    let made = match &with {
+        None => featured_with(structure, lib),
         Some((structure, lib)) => {
-            let Featured { lib, featured, features, origins, refused, lacking, unsupported } = featured_as_picked(structure, lib);
+            let Featured { lib, featured, features, origins, refused, lacking, unsupported } = featured_with(structure, lib);
             Featured { lib: Cow::Owned(lib.into_owned()), featured, features, origins, refused, lacking, unsupported }
         }
     };
     Featured { refused: wrong.into_iter().chain(made.refused).collect(), ..made }
 }
 
-/// [`featured`], its nodes made for their strategies: the edges into optional inputs its components
+/// [`featured`], its nodes made with their strategies: the edges into optional inputs its components
 /// do without left out ([`crate::meta::taken`]; one observed refused), its nodes given the members
 /// of their lists ([`crate::lists::listed`]), its generic parts made for the types bound to them
 /// ([`crate::split::typed`]), its features traced; what each refuses gathered.
-fn featured_as_picked<'a>(structure: &'a BuiltStructure, lib: &'a Library) -> Featured<'a> {
+fn featured_with<'a>(structure: &'a BuiltStructure, lib: &'a Library) -> Featured<'a> {
     let given = structure;
     let (structure, kept) = crate::meta::taken(given, lib);
     // An edge observed is read or refused: one left out has no input whose value to hand out.
@@ -431,15 +431,12 @@ impl Program {
         let own_origins = (0..own.edges.len()).map(|k| given_structure.edges.len() + k);
         let origins: Vec<usize> = split_of.iter().map(|&k| origins[k]).chain(own_origins).collect();
         featured.edges.extend(own.edges);
-        featured.nodes.extend(own.nodes);
         featured.refused.extend(own.wired);
         refused.add(own.refused);
-        let lib = own.lib.as_ref().unwrap_or(lib);
         let (expanded, inputs) = &refused.of(crate::input::expand(&featured, lib));
         let mut gated = refused.of(gate::expand(expanded, lib, inputs, (&there, &origins)));
         let mut together = gated.together(&joined);
-        together.extend(crate::asking::with_told(&gated.structure));
-        together.extend(own.together);
+        together.extend(crate::asking::with_told(&featured));
         gated.sharing(&traffic, &requests);
         let mut split = refused.of(asynchronous::split(&gated.structure, lib, &gated.gates, inputs, &lines, &together, options.merge));
         // Every producer's part and the caller's checked, no code made: what makes each,

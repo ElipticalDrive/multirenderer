@@ -44,7 +44,7 @@ pub(super) fn demanded(parts: &[Part]) -> Vec<Demand> {
     let caller = parts.len() - 1;
     let mut read = HashSet::new();
     let mut todo = vec![(caller, None)];
-    // What is asked of a part makes nobody run, nor what its own node took: read of a part read for
+    // What is asked of a part makes nobody run, nor what its own node made or is told: read of a part read for
     // something else, or saying what a node of such a part wants.
     let mut asking: Vec<(usize, usize)> = vec![];
     // The producers whose own needs are followed too: what such a part says back over its edges

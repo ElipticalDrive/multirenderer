@@ -9,7 +9,7 @@
 use std::{any::Any, collections::BTreeMap, sync::Arc};
 
 use super::VoxelVolume;
-use mr_core::{Access, Choice, Component, Domain, DynNode, FnDecl, InputRole, Io, MakeAsking, MakeNode, OutputRole, Port, Read, Role, Write};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, MakeAsking, MakeNode, OutputRole, Port, Read, Role, Write};
 
 mr_core::roles! { in { changes, asked } out { volume, held, state } }
 
@@ -27,9 +27,9 @@ pub trait Changes: Any + Send + Sync {
     fn asked(asked: Option<&Self::Said>) -> Option<Cuboid>;
     /// What a storage says of the cells it gives for `asked`.
     fn answered(asked: Option<&Self::Said>) -> Self::Said;
-    /// The storage `c` with what runs its strategy `chosen` and says what that wants, its functions
+    /// The storage `c` with what runs its strategies and says what the one picked wants, its functions
     /// after those of `c`; and the maker of what those are called on, by their index from 0.
-    fn asking(c: Component, chosen: &Choice) -> (Component, MakeNode);
+    fn asking(c: Component) -> (Component, MakeNode);
     /// Both in WGSL, of the input `asked` and the output `state` of the node whose code it joins:
     /// `$self.asks()`, whether a box is asked for, `$self.asked_lo()` and `$self.asked_hi()`, its
     /// lowest cell and the cell past its highest, and the function `state`.
@@ -248,13 +248,13 @@ impl Extent {
 #[derive(Default)]
 pub struct Kept<T>(Arc<T>, u64);
 
-/// What a storage kept by `B` is with a strategy picked for it that wants something
+/// What a storage kept by `B` is with what runs its strategies
 /// ([`Component::asks`](field@Component::asks)): the one place where any storage gets what runs it,
 /// called on an object beside its node's.
 pub fn asking<B: Changes>() -> MakeAsking {
-    Arc::new(|c: Component, chosen: &Choice| {
+    Arc::new(|c: Component| {
         let first = c.functions.len();
-        let (c, by) = B::asking(c, chosen);
+        let (c, by) = B::asking(c);
         Component { beside: Some((first, by)), ..c }
     })
 }
@@ -385,7 +385,7 @@ pub fn giving_held(apis: Vec<&'static str>) -> [FnDecl; 2] {
 /// what it holds of the box asked for as the changes from nothing to it, and `state`, which box
 /// that is and as of which value of the edge; functions `update` (where [`Update`] says), `volume`,
 /// in scalar code ([`Kept::volume`]) and in `wgsl` where it has that, `held`, where the update
-/// runs, and `state`; with a strategy that wants something, what runs it ([`asking`]).
+/// runs, and `state`; and what runs its strategies ([`asking`]).
 pub fn component<T: Layout>(
     doc: &'static str,
     changes: Port,

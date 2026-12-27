@@ -61,9 +61,10 @@
 //! no reader: it wants a value only of a part nothing else reads. What a part's readers ask of
 //! it is no value it reads ([`crate::asking`]): hearing it wants no next one of theirs, so two parts
 //! joined both ways do not drive each other; it runs itself, whatever its readers have room for,
-//! once another part asks for something else than stood. A function running apart from its node's others that only says what
-//! the node wants of such a one makes nobody run either by what it reads of its node: it runs once
-//! for what the node's runs took ([`queue::Reads::Own`]), and where they run.
+//! once another part asks for something else than stood. A function running apart from its node's
+//! others that only says what the node wants of such a one makes nobody run either by what it reads
+//! of its node or is told by its source ([`queue::Reads::Own`]): it runs where the node's others
+//! are read, once at first and then whenever something it reads is new.
 //!
 //! So a part nothing that runs reads (only an output not asked for does, [`crate::compile`],
 //! itself or through other producers) starts no run ([`producer::mark_read`]). Of what a part

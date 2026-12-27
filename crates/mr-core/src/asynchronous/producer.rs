@@ -331,7 +331,10 @@ pub(crate) fn round(producers: &[Producer]) {
 ///
 /// Every queue is made by now: each producer is woken from now on by what is asked of it.
 pub(crate) fn mark_read(callers: &[Feed], producers: &[Producer], gives: Option<&Gives>) {
-    producers.iter().for_each(|p| p.feeds.iter().for_each(|f| f.wakes(&p.shared)));
+    // One saying what a node wants is woken by all it reads.
+    for p in producers.iter().filter(|p| p.feeds.iter().any(Feed::is_own)) {
+        p.feeds.iter().for_each(|f| f.0.read_by(&p.shared));
+    }
     let mut read: Vec<&Feed> = vec![];
     // A part saying what a node of another part wants runs for that one's runs: read where it is.
     let (mut asking, mut todo): (Vec<&Feed>, Vec<&Feed>) = callers.iter().partition(|f| f.runs_nobody());
@@ -357,7 +360,11 @@ pub(crate) fn mark_read(callers: &[Feed], producers: &[Producer], gives: Option<
     let is_read = |f: &Feed| read.iter().any(|r| Arc::ptr_eq(&r.0, &f.0)) || gives.is_some_and(|g| Arc::ptr_eq(&g.shared, &f.0));
     for p in producers {
         let says = p.feeds.iter().any(|o| o.is_own() && is_read(o));
-        p.shared.lock().says = says;
+        let mut line = p.shared.lock();
+        line.says = says;
+        if says {
+            p.shared.rouse(&line);
+        }
     }
     for shared in producers.iter().map(|p| &p.shared).chain(gives.map(|g| &g.shared)) {
         for (key, queue) in &mut shared.lock().queues {

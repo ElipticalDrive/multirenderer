@@ -104,8 +104,9 @@ impl Program {
     }
 
     /// The inputs (by index) node `n` reads something else on than node `m` of `old`, the same
-    /// one, does on its input of that name. An asynchronous edge is the same one whether its ends
-    /// are of one section or of two.
+    /// one, does on its input of that name; none of those only its wishes go by
+    /// ([`crate::Component::only_wishes_by`]). An asynchronous edge is the same one whether its ends are
+    /// of one section or of two.
     fn rewired(&self, n: usize, old: &Program, m: usize) -> Vec<usize> {
         let (new, was) = (&self.plan.nodes[n], &old.plan.nodes[m]);
         let other = |&k: &usize| {
@@ -116,16 +117,18 @@ impl Program {
                 (now, before) => now != before,
             }
         };
-        (0..new.bound.len()).filter(other).collect()
+        (0..new.bound.len()).filter(|&k| !new.decl.only_wishes_by(k)).filter(other).collect()
     }
 
     /// The nodes whose value, over the edge a node reads it by (late ones too), node `n` is
-    /// made of: none of those only asking it for something ([`crate::asking`]).
+    /// made of: none of those only asking it for something ([`crate::asking`]), or only its wishes
+    /// go by.
     fn sources_of(&self, n: usize) -> impl Iterator<Item = usize> + '_ {
         let node = &self.plan.nodes[n];
         let asks = |port: &Port| crate::asking::hears(&End { node: node.id.clone(), port: port.name.into() }, &node.decl);
-        let bound = node.decl.inputs.iter().zip(&node.bound).filter(move |(port, _)| !asks(port));
-        bound.filter_map(|(_, s)| Some(self.plan.writer.get(&self.plan.late_source((*s)?))?.0))
+        let bound = node.decl.inputs.iter().zip(&node.bound).enumerate();
+        let bound = bound.filter(move |(k, (port, _))| !asks(port) && !node.decl.only_wishes_by(*k));
+        bound.filter_map(|(_, (_, s))| Some(self.plan.writer.get(&self.plan.late_source((*s)?))?.0))
     }
 
     /// The nodes made of one of `seeds`, directly or through others, over late edges too, past
@@ -199,7 +202,7 @@ impl Program {
         let both = || nodes.iter().enumerate().filter_map(|(n, m)| Some((n, (*m)?)));
         let (new, was) = (&self.plan.nodes, &old.plan.nodes);
         let [others, changed] = self.changed(old, nodes);
-        let bound = |node: &PlanNode| -> Vec<bool> { node.bound.iter().map(Option::is_some).collect() };
+        let bound = |node: &PlanNode| -> Vec<bool> { (0..node.bound.len()).filter(|&k| !node.decl.only_wishes_by(k)).map(|k| node.bound[k].is_some()).collect() };
         let rebound = |n: usize, m: usize| changed.contains(&(n, m)) && bound(&new[n]) != bound(&was[m]);
         // With the input nodes a caller on another machine says are.
         let given = |nodes: &[PlanNode]| -> Vec<usize> {
@@ -464,6 +467,7 @@ impl Program {
                 crate::asynchronous::arrive_as(&mut *old.dynamic[m], &*self.dynamic[n]);
                 std::mem::swap(&mut self.dynamic[n], &mut old.dynamic[m]);
                 self.beside.extend(old.beside.remove(&m).map(|own| (n, own)));
+                self.tell_strategy(n);
             }
             if !map.apart && old.states[m].owner == self.states[n].owner {
                 std::mem::swap(&mut self.states[n], &mut old.states[m]);

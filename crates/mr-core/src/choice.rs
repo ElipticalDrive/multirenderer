@@ -24,7 +24,7 @@ pub struct Choice {
     name: &'static str,
     knobs: &'static [KnobDecl],
     /// What it reads beside what the node does by itself.
-    inputs: &'static [fn() -> Port],
+    inputs: Arc<[Port]>,
     /// Whether picking it adds nothing to the node: it is what the node does by itself.
     idle: bool,
     /// The type stating it: which choice it is, in this process.
@@ -39,21 +39,20 @@ impl Choice {
     /// The mode `name` of the knob `knob`, stated by the type `T`, with the knobs `knobs`; `does`:
     /// what the code reading the knob calls.
     pub fn new<T: 'static>(knob: &'static str, name: &'static str, knobs: &'static [KnobDecl], does: impl Any + Send + Sync) -> Choice {
-        Choice { knob, name, knobs, inputs: &[], idle: false, of: TypeId::of::<T>(), does: Arc::new(does) }
+        Choice { knob, name, knobs, inputs: Arc::new([]), idle: false, of: TypeId::of::<T>(), does: Arc::new(does) }
     }
     /// It, reading `inputs`, each an optional input of the node by its name; nothing is bound to one
     /// but what the program binds.
     pub fn reading(self, inputs: &'static [fn() -> Port]) -> Choice {
-        Choice { inputs, ..self }
+        Choice { inputs: inputs.iter().map(|p| p().optional()).collect(), ..self }
     }
-    /// It, being what the node does by itself: a node it is picked for is made as if there were no
-    /// choice.
+    /// It, being what the node does by itself: a node it is picked for runs nothing for it.
     pub fn idle(self) -> Choice {
         Choice { idle: true, ..self }
     }
-    /// One as its declaration says it, its code running in another process only.
-    pub(crate) fn declared(knob: &'static str, name: &'static str, knobs: &'static [KnobDecl]) -> Choice {
-        Choice::new::<Elsewhere>(knob, name, knobs, ())
+    /// One as its declaration says it, reading `inputs`, its code running in another process only.
+    pub(crate) fn declared(knob: &'static str, name: &'static str, knobs: &'static [KnobDecl], inputs: Vec<Port>, idle: bool) -> Choice {
+        Choice { inputs: inputs.into_iter().map(Port::optional).collect(), idle, ..Choice::new::<Elsewhere>(knob, name, knobs, ()) }
     }
     /// The knob it is a mode of.
     pub fn knob(&self) -> &'static str {
@@ -69,7 +68,7 @@ impl Choice {
     }
     /// The inputs it adds to the node, each optional ([`Choice::reading`]).
     pub fn inputs(&self) -> impl Iterator<Item = Port> + '_ {
-        self.inputs.iter().map(|p| p().optional())
+        self.inputs.iter().cloned()
     }
     /// Whether picking it adds nothing to the node ([`Choice::idle`]).
     pub fn is_idle(&self) -> bool {

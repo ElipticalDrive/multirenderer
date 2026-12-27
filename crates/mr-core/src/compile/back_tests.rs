@@ -119,7 +119,7 @@ fn library(heard: &Heard) -> Library {
         ("source", node(vec![wish("wanted").hears("out")], vec![list("out"), wish("told").says("out")], source)),
         ("asks", node(vec![takes("in").strategies([strategy("some")]), wish("told").hears("in")], vec![list("out"), wish("wish").says("in")], receives(true))),
         ("all", Component {
-            asks: Some(Arc::new(|c, _| c)),
+            asks: Some(Arc::new(|c| c)),
             ..node(vec![takes("in").strategies([strategy("all").idle()]), wish("told").hears("in")], vec![list("out")], receives(false))
         }),
         ("passive", node(vec![takes("in").passive(), wish("told").hears("in")], vec![list("out")], receives(false))),

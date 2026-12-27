@@ -720,7 +720,7 @@ fn asynchronous_edges(whole: &Whole, refused_inputs: &mut Vec<End>, errors: &mut
                 refused_inputs.push(e.to.clone());
             }
             (None, Ok(waiting)) => {
-                let reads = if inp.reads_own.is_some() && only_says_back(whole, to) { Reads::Own } else { Reads::Values };
+                let reads = if (inp.reads_own.is_some() || inp.hears.is_some()) && only_says_back(whole, to) { Reads::Own } else { Reads::Values };
                 edges.push(AsyncEdge { edge: i, from, to, port: out.clone(), how, reads, waiting, closure: None });
             }
         }
