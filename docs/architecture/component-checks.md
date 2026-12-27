@@ -117,8 +117,9 @@
   techniques accept (a field at an integer multiple n of the view in each axis, n up to a bound it
   states); the check feeds each multiple by providers sized from one shared view, and the score
   names the multiple (owner, 2026-12-10).
-- **◇** A knob may declare its meaningful range, the lowest and highest value worth setting; it is
-  not a clamp: a value outside it is still accepted and nothing is clamped.
+- **◇** A knob of numbers of a technique or a reference declares its modes or its meaningful range,
+  the lowest and highest value worth setting, a seed too: a knob without them would be tried at its
+  default alone. It is not a clamp: a value outside it is still accepted and nothing is clamped.
 - Every setting of a technique is compared with its reference at the same setting, within a bounded
   test time (owner, 2026-12-10). **◇** The settings checked are those the knob's own declaration
   gives: each of its modes, and for a knob of numbers, each end of its declared range that is not
