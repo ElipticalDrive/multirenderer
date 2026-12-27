@@ -618,7 +618,8 @@ pub(crate) fn expand(
         };
         let at = (known(&ends.0, &e.from, true), known(&ends.1, &e.to, false));
         if crossing && (at.0.is_err() || at.1.is_err()) {
-            errors.extend([at.0.err(), at.1.err()].into_iter().flatten().flatten());
+            let from = at.0.err().flatten().map(|why| why.read_by(format!("`{}`", structure.end_said(&e.to))));
+            errors.extend([from, at.1.err().flatten()].into_iter().flatten());
             out.structure.refused.push(e.to.clone());
             out.last.push(Err("it is refused".into()));
             continue;
@@ -763,7 +764,7 @@ pub(crate) fn expand(
             match far(&end.node) {
                 // Of an unknown component, said already.
                 Some(_) if component(end).is_none() => {}
-                Some(_) => errors.push(Invalid::new(Why::Unknown, end, format!("no output `{}`", end.port))),
+                Some(_) => errors.push(Invalid::new(Why::Unknown, end, format!("no output `{}`", end.port)).read_by(format!("the output `{name}`"))),
                 None => out.structure.outputs.push((name.clone(), end.clone())),
             }
             continue;

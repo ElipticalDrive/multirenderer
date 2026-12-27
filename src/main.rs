@@ -571,19 +571,21 @@ fn failures(program: &Program) {
     for f in program.build_failures() {
         eprintln!("fused build failed, running unfused: {f}");
     }
-    notices(program.features(), program.apart());
+    notices(program.features(), program.apart(), program.unread());
 }
 
-/// Tells what a program is made without, and which of its nodes' inputs expected to be of the same
-/// data are not known to be: information, nothing wrong.
-fn notices(features: &[mr_core::features::Supported], apart: &[mr_core::identity::Apart]) {
+/// Tells what a program is made without, which of its nodes' inputs expected to be of the same
+/// data are not known to be, and which edges stand unread: information, nothing wrong.
+fn notices(features: &[mr_core::features::Supported], apart: &[mr_core::identity::Apart], unread: &[String]) {
     features.iter().filter_map(|f| f.notice()).for_each(|n| eprintln!("{n}"));
-    information(apart).for_each(|line| eprintln!("{line}"));
+    information(apart, unread).for_each(|line| eprintln!("{line}"));
 }
 
-/// The lines telling of the nodes whose inputs are not known to be of the same data.
-fn information(apart: &[mr_core::identity::Apart]) -> impl Iterator<Item = String> {
-    apart.iter().map(|a| format!("information: {a}"))
+/// The lines telling of the nodes whose inputs are not known to be of the same data, and of the
+/// edges standing unread.
+fn information(apart: &[mr_core::identity::Apart], unread: &[String]) -> impl Iterator<Item = String> {
+    let unread = unread.iter().map(|e| format!("information: `{e}` stands unread: the component there has no input for it"));
+    apart.iter().map(|a| format!("information: {a}")).chain(unread)
 }
 
 /// Prints every build made for the program and what it cost, each line after `lead`.
@@ -935,7 +937,7 @@ fn run(args: &[String]) -> Result<(), String> {
                         let dir = if one { out.to_path_buf() } else { out.join(stem) };
                         let shown = deliver(&dir, &outputs, !one)?;
                         let status = r.status().wait().map_err(|f| f.to_string())?;
-                        notices(&status.features, &status.apart);
+                        notices(&status.features, &status.apart, &status.unread);
                         if !shown.is_empty() {
                             // The window's worlds begin anew, as its first frame is given them.
                             let structure = structure(path)?;
@@ -1041,7 +1043,7 @@ fn run(args: &[String]) -> Result<(), String> {
                     list(&f.unsupported)
                 );
             }
-            information(program.apart()).for_each(|line| println!("// {line}"));
+            information(program.apart(), program.unread()).for_each(|line| println!("// {line}"));
             program.finish_builds();
             builds(&program, "// ");
         }
@@ -1226,7 +1228,7 @@ mod tests {
         mr_testing::edge_mut(&mut two, "store.volume", "disc.volume").from = mr_testing::end("other.volume");
         let told = |g| {
             let p = Program::compile(g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}"));
-            information(p.apart()).collect::<Vec<_>>()
+            information(p.apart(), p.unread()).collect::<Vec<_>>()
         };
         assert_eq!(told(&one), Vec::<String>::new());
         let lines = told(&two);

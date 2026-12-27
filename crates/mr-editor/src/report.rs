@@ -192,6 +192,8 @@ fn told(status: &Status, graph: &BuiltStructure, library: &Described, out: &mut 
         cores_over,
         diverted,
         apart,
+        // Said at each edge itself (`describe::UNREAD`).
+        unread: _,
         // Said in the log as it is found: a size given later ends it.
         sizeless: _,
     } = status;

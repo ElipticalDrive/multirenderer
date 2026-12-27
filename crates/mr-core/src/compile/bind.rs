@@ -110,7 +110,8 @@ fn bind_edge(
             errors.push(Invalid::new(Why::Unknown, &at, edge.timing.no_knob(name)));
         }
     }
-    let (from, to) = (find(&m.nodes, &edge.from, true), find(&m.nodes, &edge.to, false));
+    let from = find(&m.nodes, &edge.from, true).map_err(|why| why.read_by(format!("`{}`", structure.end_said(&edge.to))));
+    let (from, to) = (from, find(&m.nodes, &edge.to, false));
     if structure.refused.contains(&edge.to) || [&edge.from, &edge.to].iter().any(|e| m.unmade.contains(&e.node)) {
         edges.refused.extend(to);
         return None;
@@ -298,7 +299,7 @@ pub(super) fn outputs(m: &Making, structure: &BuiltStructure, unsure: &mut HashS
         let (n, p) = match find(&m.nodes, e, true) {
             Ok(at) => at,
             Err(err) => {
-                errors.push(err);
+                errors.push(err.read_by(format!("the output `{name}`")));
                 continue;
             }
         };

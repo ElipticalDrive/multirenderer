@@ -128,10 +128,11 @@ pub fn handed_out(library: &Described, graph: &BuiltStructure, from: &End) -> Re
 }
 
 /// Node `id` of another component, and what it does not keep: the knobs the new one does not
-/// declare, the edges at ports it has not by that name and edge type, but those into an optional
-/// input of its node type it does without, which stand unread. They go first, so that a
-/// source takes the component with nothing left that it lacks. An output node at such a port
-/// stays, and says so.
+/// declare, and of a component of another node type the edges at ports it has not by that name and
+/// edge type. They go first, so that a source takes the component with nothing left that it lacks.
+/// Of the same type every edge stays: one into an input it does without stands unread, one from an
+/// output it lacks is refused as the program is compiled, naming the output and what reads it, until a
+/// component giving it is there again. An output node at such a port stays, and says so.
 pub fn change_component(library: &Described, graph: &BuiltStructure, id: &str, component: &str) -> (Edit, Vec<String>) {
     let mut edits = vec![];
     let mut said = vec![];
@@ -149,7 +150,8 @@ pub fn change_component(library: &Described, graph: &BuiltStructure, id: &str, c
         // Of another type a component does without nothing of what the one there takes.
         let of_type = was.as_ref().is_some_and(|w| w.node_type.is_some() && w.node_type.map(|t| t.0) == about.node_type.map(|t| t.0));
         let unread = |e: &End| of_type && e.node == id && library.unread(component, &e.port).is_some();
-        for e in graph.edges.iter().filter(|e| !(same(|a| &a.inputs, &e.to) || unread(&e.to)) || !same(|a| &a.outputs, &e.from)) {
+        let lacked = |e: &End| of_type && e.node == id && !about.outputs.iter().any(|p| p.takes(&e.port));
+        for e in graph.edges.iter().filter(|e| !(same(|a| &a.inputs, &e.to) || unread(&e.to)) || !(same(|a| &a.outputs, &e.from) || lacked(&e.from))) {
             edits.push(Edit::Unbind(EdgeId::of(e)));
             said.push(format!("{id}: the edge `{}` was not kept: `{component}` has no port of that name and edge type", EdgeId::of(e)));
         }

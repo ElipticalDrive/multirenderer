@@ -1282,7 +1282,9 @@ fn a_component_changed_keeps_what_both_have() {
                 };
                 // Into an optional input of its type the new one does without, it stands unread.
                 let unread = |e: &End| e.node == n.id && ty(to) == ty(&about) && library.unread(other, &e.port).is_some();
-                let edges: Vec<_> = g.edges.iter().filter(|e| (has(&about.inputs, &to.inputs, &e.to) || waited(&e.to) || unread(&e.to)) && has(&about.outputs, &to.outputs, &e.from)).cloned().collect();
+                // From an output one of its type lacks it stays, for the program to be refused by.
+                let lacked = |e: &End| e.node == n.id && ty(to) == ty(&about) && !to.outputs.iter().any(|p| p.name == e.port);
+                let edges: Vec<_> = g.edges.iter().filter(|e| (has(&about.inputs, &to.inputs, &e.to) || waited(&e.to) || unread(&e.to)) && (has(&about.outputs, &to.outputs, &e.from) || lacked(&e.from))).cloned().collect();
                 assert_eq!((&now.edges, &now.outputs, &now.inputs), (&edges, &g.outputs, &g.inputs));
                 // Each thing not kept is said, and nothing else.
                 assert_eq!(said.len(), n.knobs.len() - kept.len() + g.edges.len() - edges.len());
@@ -3396,6 +3398,29 @@ fn an_input_never_given_a_size_is_warned_of_in_the_log_once() {
     said.extend(until(&mut s, &drive, "a frame of another", |s| s.counts().0 > first && matches!(s.state(), State::Runs { .. })));
     let warned: Vec<_> = said.iter().filter(|w| w.text.starts_with("warning: ")).collect();
     assert!(warned.len() == 1 && warned[0].at == "many" && warned[0].text.contains("never given a size"), "{said:#?}");
+}
+
+/// A component put where another of its type gave an output it lacks keeps the edge from it, so the
+/// program is refused by the output and its reader, and the one put back is read again.
+#[test]
+fn an_edge_from_an_output_a_component_lacks_stays() {
+    let mut lib = mr_parts::library();
+    let giver = lib.components().iter().map(|c| c.1()).find(|c| c.inputs.is_empty() && c.outputs.len() == 1).expect("a source of one output");
+    let kept = giver.outputs[0].name;
+    for (name, more) in [("planted", true), ("planted_one", false)] {
+        let made = giver.clone();
+        lib.components_mut().push((name, mr_core::component_maker(move || {
+            let mut c = made.clone();
+            c.outputs.extend(more.then(|| mr_core::Port { name: "more", ..made.outputs[0].clone() }));
+            c
+        })));
+    }
+    let library = Described::new(&lib);
+    let mut g = mr_testing::built(|s| _ = s.add(Planted::Planted).named("n"));
+    g.edges.extend([kept, "more"].map(|port| mr_testing::link(&format!("n.{port}"), &format!("reader.{port}"))));
+    let (edit, said) = gesture::change_component(&library, &g, "n", "planted_one");
+    assert!(said.is_empty(), "{said:?}");
+    assert_eq!(edit, Edit::Several(vec![Edit::SetComponent { id: "n".into(), component: "planted_one".into() }]));
 }
 
 /// A node taking one value of a role, put where a list of it stood: of the members bound one is read and

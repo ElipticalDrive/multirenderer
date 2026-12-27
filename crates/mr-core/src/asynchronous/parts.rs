@@ -724,11 +724,8 @@ fn asynchronous_edges(whole: &Whole, refused_inputs: &mut Vec<End>, errors: &mut
             ] {
                 if !ports.iter().any(|p| p.name == end.port) {
                     let names: Vec<_> = ports.iter().map(|p| p.name).collect();
-                    errors.push(Invalid::new(
-                        Why::Unknown,
-                        end,
-                        format!("no {kind} `{}` (it has: {})", end.port, names.join(", ")),
-                    ));
+                    let why = Invalid::new(Why::Unknown, end, format!("no {kind} `{}` (it has: {})", end.port, names.join(", ")));
+                    errors.push(if kind == "output" { why.read_by(format!("`{}`", structure.end_said(&e.to))) } else { why });
                 }
             }
             refused_inputs.push(e.to.clone());

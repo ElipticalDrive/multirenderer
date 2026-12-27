@@ -400,6 +400,8 @@ pub struct Program {
     /// The inputs expected to be of the same data that nothing guarantees to be
     /// ([`crate::identity`]).
     apart: Vec<crate::identity::Apart>,
+    /// The edges of its structure standing unread, as [`Program::unread`] gives them.
+    unread: Vec<String>,
     /// Open functions carried across gates (`crossed_shadows`).
     over_gates: Vec<OverGate>,
     /// Open functions entering and leaving the far runs among its nodes ([`crate::far`]).

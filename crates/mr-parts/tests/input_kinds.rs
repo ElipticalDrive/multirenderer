@@ -345,6 +345,9 @@ fn an_edge_waits_for_a_component_having_an_input_of_its_role() {
         assert_eq!(stored_words(&mut p)["sum"], [sum], "{component}");
         let read: Vec<bool> = ["n.third", "n.fourth"].iter().map(|to| p.edges().iter().any(|e| e.edge.contains(to))).collect();
         assert_eq!(read, [component == "whole"; 2], "{component}");
+        // The program says which stand unread, by both their ends.
+        let unread: Vec<String> = first.edges.iter().filter(|e| ["third", "fourth"].contains(&&*e.to.port)).map(|e| format!("{} -> {}", e.from, e.to)).collect();
+        assert_eq!(p.unread(), if component == "bare" { &unread[..] } else { &[] }, "{component}");
     }
     assert_eq!(g, first);
     g.edges[3].to.port = "fifth".into();
@@ -396,6 +399,46 @@ fn a_technique_hands_its_results_on_to_itself() {
     };
     let said = refusals(&read(Planted::Bare), &lib);
     assert!(said.iter().any(|e| e.contains("no output `next`")), "{said:?}");
+}
+
+/// A component put in another's place gives every output that is read there, else it is refused, the
+/// output and each of its readers named: a node, an output node, an edge late. The edges stay as they
+/// were, and the component put back is read again. Where nobody reads what it lacks, it stands there.
+#[test]
+fn a_component_lacking_an_output_that_is_read_is_refused_by_it_and_its_readers() {
+    let lib = library(vec![("bare", of_type(bare)), ("reusing", of_type(|| reusing(Arc::default())))]);
+    let of = |read: bool| {
+        built(|s| {
+            let from = s.add(Planted::Words).named("from");
+            let n = s.add(Planted::Reusing).named("n");
+            n.read(In::first, from.out(Out::words));
+            n.read(In::last, from.out(Out::words));
+            let (after, later) = (s.add(Planted::Bare).named("after"), s.add(Planted::Bare).named("later"));
+            let given = || n.out(if read { Out::next } else { Out::sum });
+            after.read(In::first, given());
+            later.read(In::first, given()).late();
+            s.output(after.out(Out::sum)).named("sum");
+            s.output(later.out(Out::sum)).named("past");
+            s.output(given()).named("shown");
+        })
+    };
+    let put = |g: &mut BuiltStructure, component: &str| Settings::parse([format!("n={component}").as_str()]).unwrap().apply(g, &lib, &[]).unwrap();
+    let first = of(true);
+    let mut g = first.clone();
+    Program::compile(&g, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    put(&mut g, "bare");
+    assert_eq!(g.edges, first.edges);
+    let said = refusals(&g, &lib);
+    for reader in ["`after.first`", "`later.first`", "the output `shown`"] {
+        assert!(said.iter().any(|e| e.contains("n.next") && e.contains("no output `next`") && e.contains(&format!("read by {reader}"))), "{reader}: {said:?}");
+    }
+    assert_eq!(said.len(), 3, "{said:?}");
+    put(&mut g, "reusing");
+    assert_eq!(g, first);
+    Program::compile(&g, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut unread = of(false);
+    put(&mut unread, "bare");
+    Program::compile(&unread, &lib).unwrap_or_else(|e| panic!("{e:?}"));
 }
 
 fn checked(reference: fn() -> Component, technique: mr_core::MakeComponent) -> Score {

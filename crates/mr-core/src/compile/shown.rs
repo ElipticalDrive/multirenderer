@@ -134,6 +134,13 @@ impl Program {
         &self.apart
     }
 
+    /// The edges of its structure standing unread, each `A.x -> B.y`: the component there has no input
+    /// of that role, or reads another edge of it ([`crate::meta::taken`]). Information, no fault: a
+    /// component having the input reads it again.
+    pub fn unread(&self) -> &[String] {
+        &self.unread
+    }
+
     /// The output nodes: name and type ([`crate::Port::category_name`]).
     pub fn outputs(&self) -> Vec<(String, String)> {
         self.outputs.iter().map(|(name, slot)| (name.clone(), self.plan.ports[*slot].category_name())).collect()

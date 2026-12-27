@@ -214,6 +214,8 @@ crate::wire::wired! {
         /// The inputs expected to be of the same data that nothing guarantees to be
         /// ([`Program::apart`]).
         pub apart: Vec<crate::identity::Apart>,
+        /// The edges standing unread ([`Program::unread`]).
+        pub unread: Vec<String>,
         /// Per input node never given a size an output was empty for, its name and the warning
         /// ([`Program::sizeless`]).
         pub sizeless: Vec<(String, String)>,
@@ -259,6 +261,7 @@ impl Status {
             cores_over: program.cores_over(),
             diverted: program.diverted(),
             apart: program.apart().to_vec(),
+            unread: program.unread().to_vec(),
             sizeless: program.sizeless().to_vec(),
             ..Status::unmade(None, vec![])
         }
@@ -331,6 +334,7 @@ impl Status {
             cores_over: None,
             diverted: vec![],
             apart: vec![],
+            unread: vec![],
             sizeless: vec![],
         }
     }

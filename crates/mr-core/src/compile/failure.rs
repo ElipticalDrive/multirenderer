@@ -105,6 +105,12 @@ impl Invalid {
     pub fn new(why: Why, at: impl ToString, reason: impl ToString) -> Invalid {
         Invalid { why, at: at.to_string(), reason: reason.to_string() }
     }
+
+    /// It, of an end that `reader` reads: named, since what reads it is what is left without.
+    pub(crate) fn read_by(mut self, reader: impl std::fmt::Display) -> Invalid {
+        self.reason = format!("{}, read by {reader}", self.reason);
+        self
+    }
 }
 
 /// A refusal is the one of kind `.0` at `.1`, whatever words it says: how a test asks for one.

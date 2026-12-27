@@ -94,6 +94,7 @@ pub(crate) struct Staged<'a> {
     pub(crate) split_of: Vec<usize>,
     pub(crate) refused: Vec<Invalid>,
     pub(crate) lacking: usize,
+    pub(crate) unread: Vec<String>,
 }
 
 /// What the first of [`stages`] make, the prefix ending with features traced
@@ -105,6 +106,8 @@ pub(crate) struct Featured<'a> {
     pub(crate) origins: Vec<usize>,
     pub(crate) refused: Vec<Invalid>,
     pub(crate) lacking: usize,
+    /// The edges standing unread ([`Program::unread`]).
+    pub(crate) unread: Vec<String>,
     /// The refusals of what its views request that no reader supports, given by [`stages`]: judged
     /// here, where the readers a feature turned off leaves out still stand.
     unsupported: Vec<Invalid>,
@@ -120,8 +123,8 @@ pub(crate) fn featured<'a>(structure: &BuiltStructure, lib: &'a Library, knobs: 
     let made = match &with {
         None => featured_with(structure, lib),
         Some((structure, lib)) => {
-            let Featured { lib, featured, features, origins, refused, lacking, unsupported } = featured_with(structure, lib);
-            Featured { lib: Cow::Owned(lib.into_owned()), featured, features, origins, refused, lacking, unsupported }
+            let Featured { lib, featured, features, origins, refused, lacking, unread, unsupported } = featured_with(structure, lib);
+            Featured { lib: Cow::Owned(lib.into_owned()), featured, features, origins, refused, lacking, unread, unsupported }
         }
     };
     refused.extend(wrong);
@@ -137,8 +140,9 @@ fn featured_with<'a>(structure: &BuiltStructure, lib: &'a Library) -> Featured<'
     let given = structure;
     let (structure, kept) = crate::meta::taken(given, lib);
     // An edge observed is read or refused: one left out has no input whose value to hand out.
-    let left = given.edges.iter().enumerate().filter(|(k, _)| !kept.contains(k)).map(|(_, e)| e);
-    let unseen = left.filter_map(|e| {
+    let left: Vec<_> = given.edges.iter().enumerate().filter(|(k, _)| !kept.contains(k)).map(|(_, e)| e).collect();
+    let unread = left.iter().map(|e| given.edge_said(e)).collect();
+    let unseen = left.iter().filter_map(|e| {
         let why = format!("observed as `{}`, and the component of `{}` does without the input `{}`", e.observe.as_ref()?, e.to.node, e.to.port);
         Some(Invalid::new(Why::Unknown, given.edge_said(e), why))
     });
@@ -158,7 +162,7 @@ fn featured_with<'a>(structure: &BuiltStructure, lib: &'a Library) -> Featured<'
     // of its program has.
     let known = typed.given.is_none() && featured.refused.is_empty();
     let unsupported = if known { crate::parts::unsupported(&typed, &made_with) } else { vec![] };
-    Featured { lib: made_with, featured, features, origins, refused, lacking: count, unsupported }
+    Featured { lib: made_with, featured, features, origins, refused, lacking: count, unread, unsupported }
 }
 
 /// The stages a structure goes through before its inputs are expanded, in their order: the first
@@ -168,7 +172,7 @@ fn featured_with<'a>(structure: &BuiltStructure, lib: &'a Library) -> Featured<'
 /// [`crate::input::second`]), and what the two sides of its edges say to each other given its
 /// ends ([`crate::asking::carried`]); what each refuses gathered, those after it going on.
 pub(crate) fn stages<'a>(structure: &'a BuiltStructure, lib: &'a Library, knobs: &[Knob]) -> Staged<'a> {
-    let Featured { lib, mut featured, features, origins, mut refused, lacking: count, unsupported } = featured(structure, lib, knobs);
+    let Featured { lib, mut featured, features, origins, mut refused, lacking: count, unread, unsupported } = featured(structure, lib, knobs);
     refused.extend(unsupported);
     refused.extend(crate::input::second(structure, &lib));
     for (node, knob, value) in knobs {
@@ -181,7 +185,7 @@ pub(crate) fn stages<'a>(structure: &'a BuiltStructure, lib: &'a Library, knobs:
     let ((mut traced, mut split_of), wrong) = crate::members::gathered(&featured, &lib);
     refused.extend(wrong);
     refused.extend(crate::asking::carried(&mut traced, &mut split_of, &lib));
-    Staged { lib, featured, features, origins, traced, split_of, refused, lacking: count }
+    Staged { lib, featured, features, origins, traced, split_of, refused, lacking: count, unread }
 }
 
 /// What the refusals of a structure are gathered for ([`Program::gathered`]).
@@ -420,7 +424,7 @@ impl Program {
         // What it puts on each far machine it names, as that machine is asked.
         let there = crate::far::there(structure, lib, &knobs);
         refused.add(crate::far::underived(structure, lib));
-        let Staged { lib: made_with, featured, features, origins, traced, split_of, refused: wrong, .. } =
+        let Staged { lib: made_with, featured, features, origins, traced, split_of, refused: wrong, unread, .. } =
             stages(structure, lib, &knobs);
         refused.add(wrong);
         let lib = &*made_with;
@@ -502,6 +506,7 @@ impl Program {
         program.source = Source::BuiltStructure(Box::new(given_structure.clone()));
         program.features = features;
         program.apart = apart;
+        program.unread = unread;
         program.diverted = diverted;
         let unstarted = Unstarted { split, gated, inputs: inputs.clone(), lib: lib.clone(), joined, lines };
         Ok(Gathered::Made(Box::new(Beside { program, unstarted })))
@@ -1039,6 +1044,7 @@ impl Program {
                     source: Source::Part,
                     features: vec![],
                     apart: vec![],
+                    unread: vec![],
                     edge_of: vec![],
                     joins: vec![],
                     built,
