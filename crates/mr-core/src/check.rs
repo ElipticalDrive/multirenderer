@@ -691,9 +691,30 @@ fn probes_contract(c: &Component, r: &Component) -> bool {
 }
 
 /// The port of `to` that pairs with port `p` of a component of the same node type: the one of its
-/// name and edge type, if `to` has it.
+/// role and edge type, a list with a list, if `to` has it.
 fn pairing(p: &crate::Port, to: &[crate::Port]) -> Option<usize> {
-    to.iter().position(|q| q.name == p.name && q.typed() == p.typed() && q.truth_of.is_none())
+    to.iter().position(|q| q.name == p.name && q.typed() == p.typed() && q.list == p.list && q.truth_of.is_none())
+}
+
+/// The edge type of `p`, in words.
+fn carried(p: &crate::Port) -> String {
+    format!("{}{}", if p.list { "a list of " } else { "" }, p.category_name())
+}
+
+/// Why `c` cannot be compared with `r`, a reference of its node type, by the inputs `r` requires, in
+/// words following the name of `r`: the first of them (of a group of alternatives, all) that `c`
+/// lacks, having none of the role or one of another edge type. Fed to `r` alone, it would be judged by other work.
+pub(crate) fn lacked(c: &Component, r: &Component) -> Option<String> {
+    let has = |p: &crate::Port| pairing(p, &c.inputs).is_some();
+    let lacks = |p: &&crate::Port| match p.need {
+        Need::Always => !has(p),
+        Need::Optional => false,
+        Need::OneOf(_) => !r.inputs.iter().any(|q| q.need == p.need && has(q)),
+    };
+    let p = r.inputs.iter().find(lacks)?;
+    let own = c.inputs.iter().find(|q| q.name == p.name);
+    let own = own.map_or("has none of that role".into(), |q| format!("has one of `{}` there", carried(q)));
+    Some(format!("which requires the input `{}` (`{}`), where the component {own}", p.name, carried(p)))
 }
 
 /// The input of a contract's reference, among `to`, that takes output `i` of the source `c`, one
@@ -720,7 +741,8 @@ fn uncompared(lib: &Library, c: &Component, r: &Component) -> Vec<&'static str> 
 /// comparison would ask it of neither ([`unasked`]) while the readers of `c` are given another;
 /// so too where `c` leaves it to an input it carries and `r`, carrying one as well, does not.
 /// A port one of the two lacks is one its type says only some have ([`crate::meta::refused`]): an
-/// input is fed to the one having it alone, an output compared with nothing ([`uncompared`]).
+/// input of `c` is fed to it alone, one of `r` is left unconnected ([`lacked`]), an output
+/// compared with nothing ([`uncompared`]).
 fn unpaired(lib: &Library, name: &str, c: &Component, reference: &str, r: &Component) -> Result<(), String> {
     let mut said = vec![];
     if probes_contract(c, r) {
@@ -2232,13 +2254,8 @@ fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Com
         shown.push((o, names));
     }
     // Inputs: each fed once, read by both; every way of feeding them tried.
-    // Those the reference needs and the checked node lacks after its own, fed to the reference
-    // alone.
     let mut feeds = vec![];
     let deep = deep(c, setup.made);
-    let own_inputs = c.inputs.len();
-    let lacked = r.inputs.iter().filter(|p| p.need != Need::Optional && pairing(p, &c.inputs).is_none());
-    let c = &Component { inputs: c.inputs.iter().chain(lacked).cloned().collect(), ..c.clone() };
     let same = same_data(lib, c);
     let mut before = before(lib, c);
     let group = |i: usize| same.iter().position(|g| g.contains(&i));
@@ -2266,7 +2283,6 @@ fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Com
             own,
             cases: None,
             spare: input.need == Need::Optional && input.exists_with().is_empty() && !needed && !begins && !listed,
-            lacked: i >= own_inputs,
             before,
         }
     };
@@ -2303,7 +2319,7 @@ fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Com
                 asked.reads.push(read);
             }
         }
-        let mut ways = providers(lib, &asked, &inside, &deep, place, seed.wrapping_add(like.wrapping_mul(0x1_0001)), cap, i < own_inputs && c.outputs.iter().any(|o| o.towards == Some(input.name)))?;
+        let mut ways = providers(lib, &asked, &inside, &deep, place, seed.wrapping_add(like.wrapping_mul(0x1_0001)), cap, c.outputs.iter().any(|o| o.towards == Some(input.name)))?;
         // An input made from none of it is sampled as usual.
         if ways.iter().any(|(w, _)| makes(lib, w, &deep)) {
             ways.retain(|(w, _)| makes(lib, w, &deep));
@@ -2316,7 +2332,7 @@ fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Com
         // The cases it states of its own after its type's, once: not again inside a corner case's
         // regions. Its generators are listed in its own check alone ([`crate::picked::with_own`]).
         let mut cases = None;
-        let stated = c.cases.own.iter().filter(|o| i < own_inputs && o.input == input.name && setup.made.is_empty());
+        let stated = c.cases.own.iter().filter(|o| o.input == input.name && setup.made.is_empty());
         for o in stated.filter(|o| generator(lib, o.name(name))) {
             let giver = lib.component(o.name(name)).expect("listed");
             let Some(stay) = staying(&giver.outputs[0], &inside) else { continue };
@@ -2353,15 +2369,12 @@ fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Com
 /// A node's iterated edges, as [`iterations`] gives them.
 type Pairs = Vec<(usize, usize)>;
 
-/// One input's ways of being fed: input `input` of `c` (port `c`), past `c`'s own one its
-/// reference alone has (`lacked`).
+/// One input's ways of being fed: input `input` of `c` (port `c`).
 struct Feed {
     input: usize,
     /// The member the input stands as ([`crate::Port::standing`]), by its path.
     member: Option<String>,
     c: &'static str,
-    /// Whether the checked node lacks it: the reference's nodes alone read it.
-    lacked: bool,
     /// The reference's nodes reading it, each with its port; none where the reference lacks it.
     refs: Vec<(String, &'static str)>,
     /// Of one that is another's value of before, one that stands for whichever that other is fed by.
@@ -2480,7 +2493,7 @@ impl Candidates {
     /// optional function).
     fn fed_by(&self, at: At, hides: Option<&str>) -> Vec<shows::FedBy> {
         let (s, picks) = self.locate(at.k);
-        let feeds = self.sets[s].1.iter().zip(&picks).enumerate().filter(|(_, (f, _))| !f.lacked);
+        let feeds = self.sets[s].1.iter().zip(&picks).enumerate();
         let by = |f: usize, feed: &Feed, w: usize| {
             let (way, id, _) = &feed.ways[w];
             let nodes = way.joined().nodes;
@@ -2600,17 +2613,14 @@ impl Candidates {
             let (way, id, port) = &feed.ways[w];
             let from = g.splice(lib, way, &way_prefix(feed.input, w), id);
             for t in then {
-                let own = (!t.lacked).then_some(("c", t.c));
-                for to in own.into_iter().chain(t.refs.iter().map(|(id, r)| (id.as_str(), *r))) {
+                for to in std::iter::once(("c", t.c)).chain(t.refs.iter().map(|(id, r)| (id.as_str(), *r))) {
                     g.edge(lib, EdgeSpec { gates: vec![GateSpec::holding(Kept::Behind)], ..edge((&from, port), to) });
                 }
             }
             if left(f) {
                 continue;
             }
-            if !feed.lacked {
-                g.edge(lib, edge((&from, port), ("c", feed.c)));
-            }
+            g.edge(lib, edge((&from, port), ("c", feed.c)));
             if self.alike.iter().any(|&(_, i)| i == feed.c) {
                 // Asking no part of its own: the feed holds what the nodes read, as without it
                 // (of a feed standing as one member, that member).

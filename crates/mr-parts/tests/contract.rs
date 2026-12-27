@@ -126,6 +126,18 @@ const COMPONENT: Kind = Kind {
             when: Listed, by: "mr_core::meta::reference_misfit", ask: refused, said: "names as its reference `two`, which is no reference",
             planted: || library(vec![Component { tested: Some("two"), ..passer() }, passer()], passes, vec![]),
         }),
+        rule("Q9", Author, Refusal {
+            when: Listed, by: "mr_core::meta::reference_misfit", ask: refused, said: "which requires the input `more` (",
+            planted: || {
+                let more = || {
+                    let mut c = reference();
+                    c.inputs.push(Port { need: Need::Always, name: "more", ..c.inputs[0].clone() });
+                    c
+                };
+                let ty = || NodeType { input_roles: vec!["more"], ..passes() };
+                library(vec![Component { tested: Some("two"), ..passer() }, more()], ty, vec![])
+            },
+        }),
         rule("Q8", Author, Refusal {
             when: Listed, by: "mr_core::meta::port_misfit", ask: refused, said: "is none its type names",
             planted: || passing(|c| c.inputs[0].name = "other"),

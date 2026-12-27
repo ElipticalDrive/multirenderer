@@ -343,7 +343,7 @@ pub(crate) fn checks(made: &Made, name: &str, t: &NodeType) -> (Vec<Vec<&'static
 /// or says every component gives there and of its edge type, [`NodeType`]), one whose metadata does
 /// not fit its type's form, one of a type whose form offers no value carrying a meaning ([`offers_meaning`]), one
 /// reading a part only with a feature that is none of its own, one naming as its reference what is
-/// none of its type (`reference_misfit`), a node type without an identity, one stating wrongly
+/// none of its type or requires an input it lacks (`reference_misfit`), a node type without an identity, one stating wrongly
 /// which of its inputs are of the same data or another's value of before (`same_misfit`, `before_misfit`),
 /// one stating wrongly which inputs an output's data comes from or not at all where that is asked (`of_misfit`, `of_unstated`), one listed twice, a
 /// declared check of a source's type that is none ([`checks`]), an input starting as none that can
@@ -629,7 +629,7 @@ pub fn unfed(lib: &Library) -> Vec<String> {
 /// ports are not its type's, its metadata does not fit its type's form, its type's form offers no
 /// value carrying a meaning ([`offers_meaning`]), it reads a part only with a feature none of its
 /// ports declares ([`Port::features`](crate::Port::features)), what it names as its reference is none
-/// of its type (`reference_misfit`), it names an API wrongly ([`api_misfit`]), its type declares a check that
+/// of its type or requires an input it lacks (`reference_misfit`), it names an API wrongly ([`api_misfit`]), its type declares a check that
 /// is none, or nothing says which part checks it ([`undecided`]).
 pub fn refusal(lib: &Library, name: &str, c: &Component) -> Option<String> {
     let made = lib.made();
@@ -997,14 +997,15 @@ fn misfit_in_type(made: &Made, name: &str, c: &Component) -> Option<String> {
 }
 
 /// Why what component `name` (`c`), of node type `t`, names as its reference
-/// ([`Component::tested`]) is none it could be compared with, if so.
+/// ([`Component::tested`]) is none it could be compared with, if so: none of its type, no
+/// reference, or one requiring an input it lacks ([`crate::check::lacked`]).
 fn reference_misfit(made: &Made, t: &str, name: &str, c: &Component) -> Option<String> {
     let named = c.tested?;
     let why = match made.part(named) {
         None => "which the library has not".to_string(),
         Some(p) if !same_type(&p.component, c) => format!("which is of node type `{}`", made.type_name(p).unwrap_or("none")),
         Some(p) if p.meaning != Some(Meaning::Reference) => "which is no reference".into(),
-        Some(_) => return None,
+        Some(p) => crate::check::lacked(c, &p.component)?,
     };
     Some(format!("component `{name}` of node type `{t}` names as its reference `{named}`, {why}"))
 }

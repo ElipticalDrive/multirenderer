@@ -364,10 +364,12 @@ fn fraction(s: &Score) -> f64 {
     i.fraction()
 }
 
-/// An input that is its component's own is fed to the one having it, be it the technique or its
-/// reference alone: each is right whatever it reads there, and wrong where it adds it.
+/// An input that is its component's own is fed to it though its reference lacks it: it is right
+/// whatever it reads there, and wrong where it adds it. One the reference requires and the component
+/// lacks, or has of another edge type, is refused, naming both, and nothing is scored; one the
+/// reference does without is left unconnected there.
 #[test]
-fn an_input_one_of_the_two_lacks_is_fed_to_the_other_alone() {
+fn an_input_its_reference_lacks_is_fed_and_one_its_reference_requires_is_had() {
     fn plain() -> Component {
         Component { meta: REFERENCE, ..adding(REFERENCE, vec![(list("first"), Adds), (list("second"), Adds)]) }
     }
@@ -377,8 +379,15 @@ fn an_input_one_of_the_two_lacks_is_fed_to_the_other_alone() {
     let plainly = || of_type(|| Component { known: mr_core::known_maker(mr_core::known::none), meta: NONE, ..plain() });
     assert_eq!(fraction(&checked(plain, of_type(|| more(NONE, Reads)))), 1.0);
     assert_eq!(fraction(&checked(plain, of_type(|| more(NONE, Adds)))), 0.0);
-    assert_eq!(fraction(&checked(|| more(REFERENCE, Reads), plainly())), 1.0);
-    assert_eq!(fraction(&checked(|| more(REFERENCE, Adds), plainly())), 0.0);
+    let (words, count) = (list("third").category_name(), Port::of::<u32>("third").category_name());
+    let other = || adding(NONE, vec![(list("first"), Adds), (list("second"), Adds), (Port::of::<u32>("third"), Reads)]);
+    for (technique, has) in [(plainly(), "none of that role".to_string()), (of_type(other), format!("one of `{count}` there"))] {
+        let s = checked(|| more(REFERENCE, Reads), technique);
+        let why = &s.outcome.as_ref().expect_err("refused").why;
+        assert_eq!(why, &format!("component `technique` of node type `planted_adds` names as its reference `adds_reference`, which requires the input `third` (`{words}`), where the component has {has}"));
+    }
+    let spared = || adding(REFERENCE, vec![(list("first"), Adds), (list("second"), Adds), (list("third").optional(), Adds)]);
+    assert_eq!(fraction(&checked(spared, plainly())), 1.0);
 }
 
 /// An output only some components give is compared with nothing where the reference does not

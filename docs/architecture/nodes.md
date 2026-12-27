@@ -40,7 +40,8 @@
 ### N5 A component declares itself
 
 - **◇** A component declares itself entirely in data and its own code: adding one that uses existing
-  types touches no other file. No other part of the program names a component.
+  types touches no other file. No other part of the program names a component, but a component its
+  reference ([Q9]).
 
 ### N6 What a function states
 
