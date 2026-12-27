@@ -138,7 +138,8 @@ fn an_untrusted_reference_scores_nothing() {
 /// test ([`mr_core::guard::tell_worse`]), and fails nothing; one comparing less fails, and a
 /// component recorded that gives no score at all fails; keys without a record are listed.
 /// Every component [`mr_core::check::checked`] lists is scored somewhere. A technique no reference covers fails; what states itself
-/// unchecked is listed.
+/// unchecked is listed. Where no GPU adapter is found, a component none of whose scores can be
+/// reached here is left out of its rules, counted and named ([`rules_of_all`]).
 #[test]
 fn every_technique_scores_against_its_reference() {
     let lib = mr_parts::library();
@@ -173,13 +174,14 @@ fn every_technique_scores_against_its_reference() {
     let mut names: Vec<&str> = scores.iter().map(|s| s.component.as_str()).chain(checked.iter().copied().filter(|n| ran.contains(n))).collect();
     names.sort_unstable();
     names.dedup();
-    let (mut modes, mut stated, mut broken) = (0, 0, vec![]);
-    for name in names {
-        match its_rules(&lib, &checked, name, &scores) {
-            Ok((m, s)) => (modes, stated) = (modes + m, stated + s),
-            Err(e) => broken.extend(e),
-        }
-    }
+    // Told by a structure whose nodes run on one.
+    let gpu = mr_testing::structure("plain walk.place=gpu prim.place=gpu shade.place=gpu");
+    let adapter = mr_testing::compiled(&gpu, &lib, Default::default()).is_some();
+    let judged = names.len();
+    let Rules { modes, stated, broken, left } = rules_of_all(&lib, &checked, names, &scores, adapter);
+    let judged = judged - left.len();
+    println!("SKIPPED: {} components not reachable here {left:?}; {judged} judged", left.len());
+    assert!(judged > 0 || ran.is_empty(), "nothing judged");
     assert!(broken.is_empty(), "{}", broken.join("\n"));
     // Across the library: a share's slice may hold no knob with modes, so the whole run asserts
     // this at once and CI's shares report it for `scripts/check.py counts` to sum.
@@ -196,6 +198,56 @@ const MADE_WRONG: [&str; 2] = ["has no `", "belongs outside the structure"];
 /// Whether functions of `c` differ in the APIs they have code for: tried only where each has some.
 fn mixed(c: &Component) -> bool {
     c.functions.iter().any(|f| c.functions.iter().any(|g| f.apis.iter().any(|a| !g.apis.contains(a))))
+}
+
+/// What [`its_rules`] says of many components together: the modes tried, the scores on made values
+/// of a case stated, what broke a rule, and the components left out.
+struct Rules<'a> {
+    modes: usize,
+    stated: usize,
+    broken: Vec<String>,
+    left: Vec<&'a str>,
+}
+
+/// [`its_rules`] for each of `names`. Where no GPU `adapter` is found, one that has scores, every
+/// one of them unreachable, is left out; with one found, none is.
+fn rules_of_all<'a>(lib: &Library, checked: &[&str], names: Vec<&'a str>, scores: &[Score], adapter: bool) -> Rules<'a> {
+    let mut all = Rules { modes: 0, stated: 0, broken: vec![], left: vec![] };
+    for name in names {
+        let mut of = scores.iter().filter(|s| s.component == name).peekable();
+        let unreachable = |s: &Score| s.outcome.as_ref().is_err_and(|e| e.unreachable);
+        if !adapter && of.peek().is_some() && of.all(unreachable) {
+            all.left.push(name);
+            continue;
+        }
+        match its_rules(lib, checked, name, scores) {
+            Ok((modes, stated)) => (all.modes, all.stated) = (all.modes + modes, all.stated + stated),
+            Err(e) => all.broken.extend(e),
+        }
+    }
+    all
+}
+
+/// A component none of whose scores can be reached is left out only where no GPU adapter is found:
+/// with one it breaks the rules as not scored, and without one so does a component with a score
+/// refused otherwise. Planted in the scores of a technique.
+#[test]
+fn a_component_not_scored_is_left_out_only_without_an_adapter() {
+    let lib = mr_parts::planted::changing::library();
+    let name = mr_parts::planted::changing::KEPT;
+    let mut scores = check(&lib, name, &Sampling { seeds: vec![1], frames: 1, ways: 1 });
+    for s in &mut scores {
+        s.outcome = Err(mr_core::check::Unscored { why: "no device".into(), unreachable: true });
+    }
+    let not_scored = format!("{name} was not scored anywhere");
+    let said = |scores: &[Score], adapter| rules_of_all(&lib, &[name], vec![name], scores, adapter);
+    let with = said(&scores, true);
+    assert!(with.left.is_empty() && with.broken.iter().any(|b| b.starts_with(&not_scored)), "{:?}", with.broken);
+    let without = said(&scores, false);
+    assert!(without.left == [name] && without.broken.is_empty(), "{:?}", without.broken);
+    scores[0].outcome = Err(mr_core::check::Unscored { why: "refused".into(), unreachable: false });
+    let refused = said(&scores, false);
+    assert!(refused.left.is_empty() && refused.broken.iter().any(|b| b.starts_with(&not_scored)), "{:?}", refused.broken);
 }
 
 /// The rules the scores of the whole run (`scores`) are held to for one component `name`, from
