@@ -4,23 +4,24 @@ world or a program.
 
   scripts/new_component.py NAME --like PATTERN [--dry-run]       a component
   scripts/new_component.py NAME --like KIND/PATTERN [--dry-run]  KIND: nodes, worlds or programs
+  scripts/new_component.py --self-check                          each component gives code to rewrite, or is refused
 
 Copies `crates/mr-parts/components/PATTERN/` to `crates/mr-parts/components/NAME/`, renames
 PATTERN's name in it (the word `PATTERN` and its CamelCase form, as the binding rule reads
 names), and marks with a comment every place holding PATTERN's own algorithm or statement,
 left in place so the copy builds and passes PATTERN's checks until rewritten, each mark saying
-its kind: `// NEW(NAME) code:` a code place (every function body, text code `const ...: &str`),
+its kind (a component that is but a call of a declaration in an edge type's directory, whose generator
+shares it, is copied from there, where its code is; where that cannot be taken apart from its generator, the script
+refuses and names the components of the node type that can be copied): `// NEW(NAME) code:` a code place (every function body, text code `const ...: &str`),
 `// NEW(NAME) doc:` a statement in words (the module doc, the component's doc), `// NEW(NAME)
 fact:` a fact of the component (`component()`, cases, regions), `// NEW(NAME) test:` a unit
 test. Of a reference, what makes it one stays behind: its known answers and the fact `reference`
-(the copy is a technique). Then prints what must be written; the parts each port of the node type gives or reads in
+(the copy is a technique). Then prints the steps that follow, read from the procedure's own page
+(docs/architecture/procedures/), and of a component the parts each port of the node type gives or reads in
 the type's other techniques (a technique giving fewer than the others cannot stand in their
 place in a structure whose readers read them), by the test `the_parts_of_its_type` of
-tests/component.rs (a build of that test where it is not built yet); how the unit test's helper
-is imported; and the checks it will meet (`scripts/check.py component NAME`). Nothing outside
-the new directory is written; records are made by the check (stage d). Of the other kinds the copy
-is renamed and marked alike, and the page of docs/architecture/procedures/ to follow is said; an
-edge type or an API is written by hand, as its page says. A mark left standing fails `binding` and
+tests/component.rs (a build of that test where it is not built yet). Nothing outside the new directory is
+written. Of the other kinds the copy is renamed and marked alike; an edge type or an API is written by hand, as its page says. A mark left standing fails `binding` and
 `check.py changed`. `--dry-run`: prints the plan, writes nothing."""
 import os
 import pathlib
@@ -31,8 +32,61 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PARTS = ROOT / "crates/mr-parts"
 KINDS = ("components", "nodes", "edges", "apis", "worlds")
-PAGES = {"nodes": "add-node-type", "worlds": "add-world", "programs": "add-program"}  # copied beside components
+PAGES = {"components": "add-component", "nodes": "add-node-type", "worlds": "add-world", "programs": "add-program"}  # what is copied, by its procedure
 
+# What the generator of an edge type shares with a component: the component is a call of it, and the
+# generator, below it, it again stated a generator.
+CALL = re.compile(r"pub fn component\(\) -> (?:mr_core::)?Component \{\n    crate::([\w:]+)::(\w+)\(\)\n\}\n")
+DOC = r"(?:///.*\n)*"
+GENERATOR = re.compile(DOC + r'pub fn component\(\) -> Component \{\n    Component \{ meta: &\[\("is", "generator"\)\], \.\.(\w+)\(\) \}\n\}\n')
+
+
+def declared(component):
+    """Where the code of `component` is: (its directory, the function there declaring it: None where it
+    is the component's own `component()`); None where it is a call of what cannot be copied as it is."""
+    own = PARTS / "components" / component
+    call = CALL.search((own / "mod.rs").read_text())
+    if not call:
+        return own, None
+    there = PARTS / call[1].replace("::", "/")
+    text = (there / "mod.rs").read_text() if (there / "mod.rs").is_file() else ""
+    made = GENERATOR.search(text)
+    return (there, call[2]) if made and made[1] == call[2] and f"\npub fn {call[2]}() -> Component {{\n" in text else None
+
+
+def type_of(component):
+    """The node type `component` states."""
+    m = re.search(r"pub type Is<'\w+> = (?:crate::nodes::)?(\w+)::", (PARTS / "components" / component / "mod.rs").read_text())
+    return m and m[1]
+
+
+def alone(text, function):
+    """The `text` of a declaration by `function` shared with a generator, as a component's own: the
+    generator away, what declares it named as a component's is."""
+    text = GENERATOR.sub("", text)
+    return re.sub(rf"^{DOC}pub fn {function}\(\) -> Component", "pub fn component() -> Component", text, flags=re.M).rstrip("\n") + "\n"
+
+
+def self_check():
+    """Each component gives a copy its own code: no call of a declaration elsewhere, one declaration, no
+    generator's; or is refused. 0 when all do."""
+    bad, refused = [], []
+    names = [c.parent.name for c in sorted((PARTS / "components").glob("*/mod.rs"))]
+    for n in names:
+        if (found := declared(n)) is None:
+            refused.append(n)
+            continue
+        text = (found[0] / "mod.rs").read_text()
+        text = alone(text, found[1]) if found[1] else text
+        if CALL.search(text) or text.count("pub fn component()") != 1 or '("is", "generator")' in text:
+            bad.append(n)
+    print(f"new_component --self-check: {'ok' if not bad else 'FAILED: ' + ', '.join(bad)} "
+          f"({len(names)} components, refused: {', '.join(refused) or 'none'})")
+    return 1 if bad or len(refused) == len(names) else 0
+
+
+if sys.argv[1:] == ["--self-check"]:
+    sys.exit(self_check())
 args = sys.argv[1:]
 if {"-h", "--help"} & set(args) or len(args) not in (3, 4) or args[1] != "--like" or args[3:] not in ([], ["--dry-run"]):
     sys.exit(__doc__)
@@ -41,8 +95,8 @@ if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
     sys.exit(f"`{name}`: a name is lower snake case (it becomes a module)")
 kind, _, pattern = pattern.rpartition("/")
 kind = kind or "components"
-if kind not in ("components", *PAGES):
-    sys.exit(f"`{kind}`: copied are components, {', '.join(PAGES)}; the others: docs/architecture/procedures/README.md")
+if kind not in PAGES:
+    sys.exit(f"`{kind}`: copied are {', '.join(PAGES)}; the others: docs/architecture/procedures/README.md")
 one_file = kind == "programs"
 src = PARTS / kind / (f"{pattern}.rs" if one_file else pattern)
 if not (src if one_file else src / "mod.rs").is_file():
@@ -53,17 +107,33 @@ if taken := [k for k in KINDS if (PARTS / k / name).exists()] + ["programs"] * (
 dst = PARTS / kind / (f"{name}.rs" if one_file else name)
 
 
+function = None
+if kind == "components":
+    if (found := declared(pattern)) is None:
+        others = [c.parent.name for c in sorted((PARTS / "components").glob("*/mod.rs")) if c.parent.name != pattern]
+        alike = [c for c in others if type_of(c) == type_of(pattern) and declared(c)]
+        sys.exit(f"`{pattern}`: its code lies in an edge type's directory, one with its generator's, so there is nothing "
+                 f"to copy and rewrite; of its node type `{type_of(pattern)}` can be copied: {', '.join(alike) or 'none'}")
+    src, function = found
+
+
 def camel(n):
     return "".join(w.capitalize() for w in n.split("_"))
 
 
 def technique(text):
     """A reference's `text` as a technique's: without its known answers."""
+    if m := re.search(r"known_maker\((\w+)\),\n", text):
+        # Answers of the file's own.
+        text = re.sub(rf"^{DOC}fn {m[1]}\(\).*?^\}}\n\n|^use mr_core::known::.*?;\n", "", text, flags=re.M | re.S)
     text = re.sub(r"^mod known;\n+|^ *known: mr_core::known_maker\(.*\),\n", "", text, flags=re.M)
     return text.replace('("is", "reference")', '("is", "technique")')
 
 
 def renamed(text):
+    if function:
+        # Its type names are the edge type's to say, not the component's.
+        return re.sub(rf"\b({re.escape(pattern)}|{re.escape(src.name)})\b", name, text)
     text = re.sub(rf"(?<![\w]){re.escape(pattern)}(?![\w])", name, text)
     return re.sub(rf"(?<![\w]){re.escape(camel(pattern))}(?=[A-Z_]|\b)", camel(name), text)
 
@@ -95,7 +165,7 @@ def marked(text):
         elif t.startswith("cases:") or t.startswith("regions:"):
             what = "fact", "a fact of the pattern: true of this technique?"
         elif re.match(r"\.\.(Component::new|filler|voxeliser)\(", t) and i + 1 < len(lines):
-            what = "doc", "the component's doc (next line): say what it does (lossy by design or rounding otherwise than its reference: `loss`)"
+            what = "doc", "the component's doc (next line): say what it does (lossy by design or rounding otherwise than its reference: the fact `loss`)"
         elif t.startswith("fn it_") or (in_test and re.match(r"fn \w+\(\)", t)):
             what = "test", "a unit test of the pattern: keep its form, compare with the reference (crate::same_bits)"
         if what:
@@ -127,6 +197,7 @@ plan = []
 for f in files:
     rel = f.relative_to(src)
     text = f.read_text()
+    text = alone(text, function) if function and rel == pathlib.Path("mod.rs") else text
     new = renamed(technique(text) if reference else text)
     if f.suffix == ".rs":
         new, marks = marked(new)
@@ -136,37 +207,28 @@ for f in files:
         to.parent.mkdir(parents=True, exist_ok=True)
         to.write_text(new)
 
-print(f"{'would make' if dry else 'made'} {dst.relative_to(ROOT)} from {pattern} ({len(files)} files)")
+print(f"{'would make' if dry else 'made'} {dst.relative_to(ROOT)} from {src.relative_to(ROOT)} ({len(files)} files)")
 KINDS_OF_MARK = ("code", "doc", "fact", "test")
 for rel, marks, n in plan:
     counted = ", ".join(f"{marks.count(k)} {k}" for k in KINDS_OF_MARK if k in marks)
     print(f" {src.name if one_file else rel}: {n} lines, {len(marks)} places marked `{MARK} KIND:` ({counted or 'none'})")
 
 
-if kind != "components":
-    sys.exit(print(f"rewrite each marked place and drop its mark, then go on as docs/architecture/procedures/{PAGES[kind]}.md says"))
-print(f"""
+def steps(page):
+    """The steps of the procedure `page` after the first, which this script is, and what ends it."""
+    text = (ROOT / f"docs/architecture/procedures/{page}.md").read_text()
+    said = text[text.index("\n2. ") + 1:text.index("**Never.**")].rstrip()
+    said = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", said)
+    return said.replace("NAME", name) if kind == "components" else said
+
+
+if parts:
+    print(f"""
 The parts of its node type's ports, per technique of the type (`gives`, `carries` an input's
 parts; `reads` on inputs): a technique giving fewer parts than the others cannot stand in
 their place where a reader reads them (a hit without orientation where shading reads it):
-{parts}
+{parts}""")
+print(f"""
+The steps that follow (docs/architecture/procedures/{PAGES[kind]}.md; the marks: grep -rn 'NEW({name})' {dst.relative_to(ROOT)}):
 
-The unit test's helper: `use crate::same_bits::{{Made, same_bits}};` (in the test module).
-
-To write, then drop each mark; the code places by
-   grep -n 'NEW({name}) code' {dst.relative_to(ROOT)}/
- (the statements in words, facts and unit tests by `doc`, `fact`, `test` for `code`):
- 1. the module doc and the component's doc (say `lossy` in it if it is so by design: the check
-    then does not call a score below 100 % a finding);
- 2. the facts: cases (stepping, contact, crossing: Rules), regions, knobs, apis it has code for;
- 3. its scalar code, and its WGSL where {pattern} has WGSL;
- 4. its unit test first: its scalar function against its type's reference, bit for bit, over
-    a few thousand made inputs with ties (`crate::same_bits`), in seconds.
-Checks it will meet, cheapest first, each said with its seconds:
-   scripts/check.py component {name}
- (0) clippy, failing on a lint in its directory; (a) its unit tests; (b) the naming rule for its directory, the library's refusals, its state
- reads; (c) its WGSL: directive lines, builtin names at module scope, the grammar; (d) `one`:
- known answers, its check against the reference, the guard, its records written, a new key
- below 100 % said loudly unless its doc says `lossy`; (f) it in the place of a node of its
- type in a shipped structure, at every placement; (g) a few sampled structures grown from it. Then commit; the batch's gate is the
- whole `scripts/check.py clippy test`.""")
+{steps(PAGES[kind])}""")

@@ -9,10 +9,12 @@ copied from a reference.
 
 1. `scripts/new_component.py NAME --like PATTERN` copies PATTERN's directory to `NAME/`, renames it
    and marks each place that holds PATTERN's own algorithm or statement (`// NEW(NAME) code:`,
-   `doc:`, `fact:`, `test:`). It prints the parts that each port of the node type gives or reads in
-   the type's other techniques. The copy builds and passes PATTERN's checks until it is rewritten;
-   of a reference it makes a technique, so a new reference states `("is", "reference")` and known
-   answers itself.
+   `doc:`, `fact:`, `test:`). Where PATTERN only calls a declaration its edge type's generator
+   shares, the code is copied from there, or PATTERN is refused and those that can be copied are
+   named. It prints the parts that each port of the node type gives or reads in
+   the type's other techniques, and the steps below. The copy builds and passes PATTERN's checks
+   until it is rewritten; of a reference it makes a technique, so a new reference states
+   `("is", "reference")` and known answers itself.
 2. Its unit test first: its scalar function against its type's reference, bit for bit, over a few
    thousand made inputs with ties (`use crate::same_bits::{Made, same_bits};`).
 3. Rewrite each marked place and drop its mark: the docs; the facts (cases, regions, knobs, APIs;
