@@ -35,6 +35,19 @@ pub fn volume(node: &Node) -> Arc<Cells> {
     node.0.clone()
 }
 
+fn inside(c: &[i32; 3], (lo, hi): Cuboid) -> bool {
+    (0..3).all(|a| lo[a] <= c[a] && c[a] < hi[a])
+}
+
+impl Node {
+    /// The first cube, of those `asked` is by, of its cells in the box `within` that lie in no box
+    /// `passed` tells of.
+    fn first(&self, asked: &Asked, within: Cuboid, passed: &dyn Fn(Cuboid) -> bool) -> Option<Cuboid> {
+        let cells = self.0.0.keys().filter(|&c| inside(c, within) && !passed(kept::one(*c)));
+        cells.map(|&c| asked.cube(c)).min().map(|cube| Asked::cells(cube, asked.side()))
+    }
+}
+
 impl DynNode for Node {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
@@ -46,16 +59,14 @@ impl DynNode for Node {
         } else if f == 3 {
             let said = io.read_if::<world_state::Value>(In::asked);
             let asked = <geometry::Value as kept::Changes>::asked(said);
-            // Of nothing wanted there is no next.
-            let left = self.0.0.keys().filter(|&&c| !asked.wanted.is_empty() && !asked.names(kept::one(c)));
-            let next = left.map(|&c| asked.cube(c)).min().map(|cube| Asked::cells(cube, asked.side));
-            io.write(Out::state, world_state::answered(said, next));
+            let first = |b, passed: &dyn Fn(Cuboid) -> bool| self.first(&asked, b, passed);
+            io.write(Out::state, world_state::answered(said, &asked.left(first), asked.next(first)));
         } else {
             let asked = <geometry::Value as kept::Changes>::asked(io.read_if(In::asked));
-            let inside = |c: &[i32; 3], (lo, hi): Cuboid| (0..3).all(|a| lo[a] <= c[a] && c[a] < hi[a]);
+            let left = asked.left(|b, passed| self.first(&asked, b, passed));
             let held = |b| self.0.0.iter().filter(|(c, _)| inside(c, b)).map(|(&c, &m)| (c, m)).collect();
             let changes = io.read::<geometry::Value>(In::changes);
-            let given = asked.given(held, changes.iter().map(|c| (c.cell, c.material)));
+            let given = asked.given(&left, held, changes.iter().map(|c| (c.cell, c.material)));
             io.write::<geometry::Value>(Out::held, Arc::new(given.into_iter().map(geometry::Change::from).collect()));
         }
     }

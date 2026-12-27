@@ -2,7 +2,8 @@
 //! it); a cell never changed is empty; the bounds hold every non-empty cell; what it holds is each
 //! non-empty cell once, by z, then y, then x, then what changed that its reader may hold otherwise.
 //! Asked for in pieces, it gives those cells of what is wanted that are not held, every change to
-//! what is held, and where its next cells lie.
+//! what is held, and where its next cells lie; of a box whose cells lie in two cubes of the asker's, no
+//! more than where the first do.
 use std::sync::Arc;
 
 use crate::edges::{
@@ -18,14 +19,21 @@ fn frame(changes: Vec<([i32; 3], u16)>, asked: Vec<([i32; 3], u16)>, held: Vec<(
     Frame { inputs: vec![given(value(changes)), None], expect }
 }
 
+fn entry((lo, hi): Cuboid, mark: Mark, as_of: u32) -> Entry {
+    Entry { lo, hi, info: 0, priority: 0.0, mark, as_of }
+}
+
 /// The changes `changes` while `asked` is asked for, boxes and what is said of them, by cubes of 4;
 /// then what is `held` of it, and the box the next cells lie in.
 fn piece(changes: Vec<([i32; 3], u16)>, asked: &[(Cuboid, Mark)], held: Vec<([i32; 3], u16)>, next: Option<Cuboid>) -> Frame {
-    let entry = |(lo, hi): Cuboid, mark, as_of| Entry { lo, hi, info: 0, priority: 0.0, mark, as_of };
+    pieces(changes, asked, held, &|b| entry(b, Mark::Given, 2), next)
+}
+
+/// [`piece`], of each box wanted said what `said` says.
+fn pieces(changes: Vec<([i32; 3], u16)>, asked: &[(Cuboid, Mark)], held: Vec<([i32; 3], u16)>, said: &dyn Fn(Cuboid) -> Entry, next: Option<Cuboid>) -> Frame {
     let of = |hints, entries| State { serial: 3, as_of: 2, hints, entries }.value();
     let hints = world_state::Hints { unit: 4, ..world_state::Hints::default() };
-    let given_boxes = asked.iter().filter(|a| a.1 == Mark::Wanted).map(|a| entry(a.0, Mark::Given, 2));
-    let state = given_boxes.chain(next.map(|b| entry(b, Mark::Held, 2))).collect();
+    let state = asked.iter().filter(|a| a.1 == Mark::Wanted).map(|a| said(a.0)).chain(next.map(|b| entry(b, Mark::Held, 2))).collect();
     let mut frame = frame(changes, vec![], held);
     frame.inputs[1] = given(of(hints, asked.iter().map(|a| entry(a.0, a.1, 0)).collect()));
     frame.expect[2] = Some(Expect::stored(of(world_state::Hints::default(), state)));
@@ -63,6 +71,29 @@ pub fn answers() -> Vec<Known> {
                 // Nothing changed: the same again, all of it.
                 frame(vec![], vec![], vec![([9, 9, -1], 4), ([1, 0, 0], 3), ([3, 0, 0], 1), ([0, 2, 0], 2)]),
             ],
+        },
+        Known {
+            name: "a box of cells in two cubes",
+            at: vec![],
+            frames: {
+                let (first, both, far) = (([0; 3], [4; 3]), ([0; 3], [8, 4, 4]), ([-4, 8, 4], [0, 12, 8]));
+                let lies = |b| if b == both { entry(first, Mark::Held, 2) } else { entry(b, Mark::Given, 2) };
+                vec![
+                    // Of both cubes nothing but this run's changes, a cell wanted twice once; of the
+                    // far one, wanted too, the cell.
+                    pieces(vec![([5, 0, 0], 2), ([1, 1, 1], 1), ([-1, 9, 5], 3)], &[(both, Mark::Wanted), (far, Mark::Wanted)], vec![([-1, 9, 5], 3), ([5, 0, 0], 2), ([1, 1, 1], 1)], &lies, None),
+                    // Nothing changed: the far one's cell alone.
+                    pieces(vec![], &[(both, Mark::Wanted), (far, Mark::Wanted)], vec![([-1, 9, 5], 3)], &lies, None),
+                    // The first held, the cells of both not held lie in one: they are given. What is
+                    // cleared elsewhere comes where it may be held, what is set there does not.
+                    piece(
+                        vec![([-1, 9, 5], 0), ([-1, 9, 6], 7)],
+                        &[(first, Mark::Held), (both, Mark::Wanted), (far, Mark::MayHold)],
+                        vec![([5, 0, 0], 2), ([-1, 9, 5], 0)],
+                        Some(far),
+                    ),
+                ]
+            },
         },
         Known {
             name: "asked for in pieces",

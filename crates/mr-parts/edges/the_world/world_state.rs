@@ -83,6 +83,9 @@ pub enum Mark {
     CannotEver = 6,
     /// Its maker does not need it any more.
     LetGo = 7,
+    /// Its maker may hold cells of it from before it wanted what it wants now: it is to be told of
+    /// those cleared.
+    MayHold = 8,
 }
 
 impl Entry {
@@ -100,7 +103,7 @@ impl Entry {
 
 impl Mark {
     /// Every mark.
-    pub const ALL: [Mark; 7] = [Mark::Wanted, Mark::Held, Mark::Seen, Mark::Given, Mark::NotNow, Mark::CannotEver, Mark::LetGo];
+    pub const ALL: [Mark; 8] = [Mark::Wanted, Mark::Held, Mark::Seen, Mark::Given, Mark::NotNow, Mark::CannotEver, Mark::LetGo, Mark::MayHold];
 }
 
 /// A box of cells: its lowest, and the cell past its highest on each axis.
@@ -108,7 +111,8 @@ pub type Cuboid = ([i32; 3], [i32; 3]);
 
 /// What a storage is asked for by `asked`, in WGSL, of the input `asked` of the node whose code it
 /// joins: its entries, each by its number a mark, its lowest cell and the cell past its highest
-/// (unbound, one: everything is wanted), and the side of the cubes its next cells are named by; and
+/// (unbound, one: everything is wanted), the side of the cubes its next cells are named by, and
+/// whether a box is given only where its cells lie in one of these; and
 /// what it says of the cells it gives ([`answered`]), written to its output `state`.
 pub(crate) const ASKED_WGSL: &str = "
 fn $self.entries() -> u32 {
@@ -130,6 +134,16 @@ fn $self.asked_side() -> i32 {
     if (!$bound.asked || $count.asked < 7u) { return 1; }
     return i32(clamp($any.asked(2u), 1u, 65536u));
 }
+fn $self.in_pieces() -> bool { return $bound.asked && $count.asked >= 7u && $any.asked(2u) != 0u; }
+fn $self.lies_in(cube: vec4<i32>) {
+    if (cube.w == 0) { return; }
+    for (var a = 0; a < 3; a++) { $emit.state(bitcast<u32>(cube[a])); }
+    for (var a = 0; a < 3; a++) { $emit.state(bitcast<u32>(cube[a] + $self.asked_side())); }
+    $emit.state(0u);
+    $emit.state(0u);
+    $emit.state(2u);
+    $emit.state($any.asked(1u));
+}
 fn $self.state() {
     for (var k = 0u; k < 7u; k++) {
         if (k < 2u) { $emit.state($any.asked(k)); } else { $emit.state(0u); }
@@ -137,21 +151,16 @@ fn $self.state() {
     if (!$bound.asked) { return; }
     for (var i = 0u; i < $self.entries(); i++) {
         if ($self.mark(i) != 1u) { continue; }
+        let left = $self.left(i);
+        if (left.w != 0) { $self.lies_in(left); continue; }
         for (var k = 0u; k < 8u; k++) { $emit.state($any.asked(7u + 10u * i + k)); }
         $emit.state(4u);
         $emit.state($any.asked(1u));
     }
-    let next = $self.next();
-    if (next.w == 0) { return; }
-    for (var a = 0; a < 3; a++) { $emit.state(bitcast<u32>(next[a])); }
-    for (var a = 0; a < 3; a++) { $emit.state(bitcast<u32>(next[a] + $self.asked_side())); }
-    $emit.state(0u);
-    $emit.state(0u);
-    $emit.state(2u);
-    $emit.state($any.asked(1u));
+    $self.lies_in($self.next());
 }
 ";
-const _: () = assert!(HEAD == 7 && ENTRY == 10 && Mark::Held as u32 == 2 && Mark::Given as u32 == 4 && MOST_SIDE == 65536, "as the WGSL has them");
+const _: () = assert!(HEAD == 7 && ENTRY == 10 && Mark::Held as u32 == 2 && Mark::Given as u32 == 4 && Mark::MayHold as u32 == 8 && MOST_SIDE == 65536, "as the WGSL has them");
 
 /// The largest side of the cubes a storage names its next cells by.
 const MOST_SIDE: u32 = 1 << 16;
@@ -164,13 +173,16 @@ impl Hints {
     }
 }
 
-/// What a storage says of the cells it gives for `asked`: every box wanted is given, as of the value
-/// of the edge the asker had taken in, and it holds more in the box `next`, the first of what is left
-/// ([`Hints::side`]). Nothing asked: a state of no box.
-pub fn answered(asked: Option<&Value>, next: Option<Cuboid>) -> Value {
+/// What a storage says of the cells it gives for `asked`: of every box wanted that it is given, as of
+/// the value of the edge the asker had taken in, or, where `left` has one for it, the first cube of
+/// its cells ([`Hints::side`]), which then were not given; and that it holds more in the box `next`,
+/// the first of what nothing was said of. Nothing asked: a state of no box.
+pub fn answered(asked: Option<&Value>, left: &[Option<Cuboid>], next: Option<Cuboid>) -> Value {
     let Some(state) = asked.and_then(Value::state) else { return State::default().value() };
-    let given = state.entries.iter().filter(|e| e.mark == Mark::Wanted).map(|e| Entry { mark: Mark::Given, as_of: state.as_of, ..*e });
-    let next = next.map(|(lo, hi)| Entry { lo, hi, info: 0, priority: 0.0, mark: Mark::Held, as_of: state.as_of });
+    let lies = |(lo, hi)| Entry { lo, hi, info: 0, priority: 0.0, mark: Mark::Held, as_of: state.as_of };
+    let wanted = state.entries.iter().filter(|e| e.mark == Mark::Wanted);
+    let given = wanted.zip(left).map(|(e, left)| left.map_or(Entry { mark: Mark::Given, as_of: state.as_of, ..*e }, lies));
+    let next = next.map(lies);
     State { hints: Hints::default(), entries: given.chain(next).collect(), ..state }.value()
 }
 
@@ -359,6 +371,15 @@ fn together(values: &[&[u32]], into: &mut Vec<u32>) {
     into.extend_from_slice(&one.value().0);
 }
 
+/// The states of several makers as an edge joins them.
+#[cfg(test)]
+pub(crate) fn as_one(states: &[State]) -> Value {
+    let words: Vec<Vec<u32>> = states.iter().map(State::words).collect();
+    let mut into = vec![];
+    together(&words.iter().map(|w| &w[..]).collect::<Vec<_>>(), &mut into);
+    collect(into)
+}
+
 /// The one value all of `values` are, or none stated (0).
 fn alike<T: Copy + PartialEq + Default>(mut values: impl Iterator<Item = T>) -> T {
     let first = values.next().unwrap_or_default();
@@ -425,7 +446,7 @@ mod tests {
     }
 
     /// What a storage answers names each box wanted as given, as of what the asker had taken in, and
-    /// where its next cells lie; nothing asked, nothing.
+    /// where its next cells lie; of a box not given, where its first do; nothing asked, nothing.
     #[test]
     fn what_is_wanted_is_answered_as_given() {
         let state = wanting(9, 4);
@@ -433,8 +454,10 @@ mod tests {
         let given = Entry { mark: Mark::Given, as_of: 4, ..state.entries[0] };
         let held = Entry { lo: next.0, hi: next.1, info: 0, priority: 0.0, mark: Mark::Held, as_of: 4 };
         let said = State { serial: 9, as_of: 4, hints: Hints::default(), entries: vec![given, held] };
-        assert_eq!(answered(Some(&state.value()), Some(next)).state(), Some(said));
-        assert_eq!(answered(None, None).state(), Some(State::default()));
+        assert_eq!(answered(Some(&state.value()), &[None], Some(next)).state(), Some(said.clone()));
+        let left = State { entries: vec![held], ..said };
+        assert_eq!(answered(Some(&state.value()), &[Some(next)], None).state(), Some(left), "not given");
+        assert_eq!(answered(None, &[], None).state(), Some(State::default()));
     }
 
     /// Of a box one maker holds and another does not, the one lacking it is given it and the one

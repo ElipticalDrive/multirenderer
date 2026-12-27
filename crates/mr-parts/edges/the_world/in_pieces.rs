@@ -7,7 +7,13 @@
 //! says it holds, so every change to that goes on coming, one made while a piece is on its way too;
 //! of a box gone through in this order that is at most three boxes, however many pieces it was.
 //! Where the source says nothing of next cells, all that is left is asked for at once: there is
-//! nothing more, or a source that cannot tell gives the rest whole.
+//! nothing more, or a source that cannot tell gives the rest whole. Of a box whose cells lie in more
+//! than one cube, since more came meanwhile, a storage says where the first lie in place of giving
+//! it: then no more is asked for than up to there.
+//!
+//! Who asks may hold cells from before, wanted by another strategy or passed over as less was asked
+//! for: these are not held in this sense until they were given, and until then each that is cleared
+//! is asked to be told, wherever it lies; the piece says of all others what they are.
 use super::strategy::{EVERYWHERE, In, Strategy, by_what_matters};
 use super::world_state::{self, Cuboid, Entry, Hints, Mark, State};
 use mr_core::{KnobDecl, Knobs, Port, Spacing};
@@ -27,6 +33,9 @@ pub struct InPieces {
     /// The boxes gone through, or as far as they were, none within another.
     done: Vec<Cuboid>,
     now: Option<Going>,
+    /// The side of the pieces last asked for, stated on when all is given: another asker of the same
+    /// source is given pieces only where all state one unit.
+    side: Option<u32>,
 }
 
 /// An aligned cube by its place in cubes, z first: the order they are asked for in.
@@ -36,6 +45,8 @@ type Cube = [i64; 3];
 struct Going {
     of: Entry,
     side: i64,
+    /// The last cube given, or passed over as holding no cell; none yet.
+    past: Option<Cube>,
     /// The last cube asked for.
     at: Cube,
     /// What is asked for and not given yet, and what of the box was given before.
@@ -55,7 +66,7 @@ const LAST: i64 = i64::MAX;
 impl Going {
     fn new(of: Entry, side: i64) -> Going {
         let at = cube(of.lo, side);
-        let mut going = Going { of, side, at, wanted: vec![], held: vec![] };
+        let mut going = Going { of, side, past: None, at, wanted: vec![], held: vec![] };
         going.wanted = going.up_to(at);
         going
     }
@@ -76,10 +87,11 @@ impl Going {
         parts.into_iter().filter_map(|p| self.part(p)).collect()
     }
 
-    /// What of its box lies past the last cube asked for, up to the cube `to`, that among it; to its
-    /// end without one.
-    fn past(&self, to: Option<Cube>) -> Vec<Cuboid> {
-        let ([z, y, x], all) = (self.at, (FIRST, LAST));
+    /// What of its box lies past the last cube given, up to the cube `to`, that among it; to its end
+    /// without one.
+    fn left(&self, to: Option<Cube>) -> Vec<Cuboid> {
+        let Some([z, y, x]) = self.past else { return self.up_to(to.unwrap_or(self.at)) };
+        let all = (FIRST, LAST);
         let row = |end| [(z, z + 1), (y, y + 1), (x + 1, end)];
         let rows = |end| [(z, z + 1), (y + 1, end), all];
         let parts = match to {
@@ -97,12 +109,27 @@ impl Going {
         self.wanted.iter().all(|&(lo, hi)| told.entries.iter().any(|t| matches!(t.mark, Mark::Given | Mark::CannotEver) && t.covers(&of(lo, hi))))
     }
 
+    /// The first cube past the last given in which `told` says cells of its box lie.
+    fn next(&self, told: &State) -> Option<Cube> {
+        let cubes = told.entries.iter().filter(|e| e.mark == Mark::Held).map(|e| cube(e.lo, self.side));
+        let of_it = |&[z, y, x]: &Cube| self.part([(z, z + 1), (y, y + 1), (x, x + 1)]).is_some();
+        cubes.filter(|c| self.past.is_none_or(|p| *c > p)).filter(of_it).min()
+    }
+
     /// Goes on past what was given, to where `told` says the next cells lie.
     fn on(&mut self, told: &State) {
-        let next = told.entries.iter().find(|e| e.mark == Mark::Held).map(|e| cube(e.lo, self.side)).filter(|c| *c > self.at);
         self.held = self.up_to(self.at);
-        self.wanted = self.past(next);
+        self.past = Some(self.at);
+        let next = self.next(told);
+        self.wanted = self.left(next);
         self.at = next.unwrap_or([LAST / 2 / self.side; 3]);
+    }
+
+    /// Wants no more than up to where `told` says the first cells lie, of what was too much to give.
+    fn narrow(&mut self, told: &State) {
+        if let Some(first) = self.next(told).filter(|c| *c < self.at) {
+            (self.at, self.wanted) = (first, self.left(Some(first)));
+        }
     }
 
     /// The space about its box: at most six boxes.
@@ -146,7 +173,9 @@ impl Strategy for InPieces {
         let boxes = by_what_matters(told, inputs[0]);
         // What was asked for is waited for, whatever matters since: what of it came is held, or a
         // cell of it cleared later would stay.
-        if let Some(going) = self.now.as_mut().filter(|g| g.is_given(told)) {
+        if let Some(going) = self.now.as_mut().filter(|g| !g.is_given(told)) {
+            going.narrow(told);
+        } else if let Some(going) = self.now.as_mut() {
             going.on(told);
             let wanted = boxes.iter().any(|b| (b.lo, b.hi) == (going.of.lo, going.of.hi));
             let (of, held) = ((going.of.lo, going.of.hi), going.held.clone());
@@ -161,6 +190,7 @@ impl Strategy for InPieces {
             let side = (knobs.get(SIDE) as i64).max(1);
             self.now = boxes.into_iter().find(|b| !held(b) && (0..3).all(|a| b.lo[a] < b.hi[a])).map(|of| Going::new(of, side));
         }
+        self.side = self.now.as_ref().map(|g| g.side as u32).or(self.side);
         let marked = |mark| move |(lo, hi): Cuboid| Entry { lo, hi, info: 0, priority: 0.0, mark, as_of: 0 };
         let mut said: Vec<Entry> = vec![];
         if let Some(going) = &self.now {
@@ -169,10 +199,13 @@ impl Strategy for InPieces {
             said.extend(going.about().into_iter().map(marked(Mark::LetGo)));
         }
         said.extend(self.done.iter().copied().map(marked(Mark::Held)));
+        if !self.done.contains(&EVERYWHERE) {
+            said.push(marked(Mark::MayHold)(EVERYWHERE));
+        }
         said
     }
 
     fn hints(&self, own: Hints) -> Hints {
-        Hints { unit: self.now.as_ref().map_or(own.unit, |g| g.side as u32), ..own }
+        Hints { unit: self.side.unwrap_or(own.unit), ..own }
     }
 }

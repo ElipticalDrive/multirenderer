@@ -115,8 +115,8 @@ enum Saved {
     Named(f64),
     /// What the input `asked` names.
     Asked,
-    /// All of it, in pieces of so many cells a side, taken by the storage named.
-    Into(f64, &'static str),
+    /// All of it, in pieces of so many cells a side, taken by the storage named by the strategy named.
+    Into(f64, &'static str, &'static str),
 }
 
 /// Storage `name` on the unit of the device `on`, keeping the world `world`: what it holds given as
@@ -152,8 +152,8 @@ fn keeping(lib: &Library, name: &str, on: &str, shown: bool, saved: Saved) -> Op
             s.output(storage.out(state)).named("state");
             s.output(write.out("stream")).named("saved");
         }
-        Saved::Into(side, into) => {
-            let filled = s.node(into).named("filled").knob("strategy", "in_pieces").knob("piece", side);
+        Saved::Into(side, into, by) => {
+            let filled = s.node(into).named("filled").knob("strategy", by).knob("piece", side);
             filled.read("changes", s.group(&the_world::port(mr_core::PortRole::UNNAMED).category_name()).named("kept").member("geometry", storage.out(held)));
             let asks = s.node("planted_asks").named("asks_filled");
             asks.read("volume", filled.out(giving(lib, into, voxel_volume::port(mr_core::PortRole::UNNAMED))));
@@ -312,6 +312,9 @@ fn devices(lib: &Library, name: &str) -> &'static [&'static str] {
 /// and place, one of two boxes once, but none of what is said to be held, of which it gives what
 /// changed, cleared cells too; after edits, wherever its state is; and says which boxes those are, as
 /// of the value of the edge the asker names, and where its next cells lie; asked for none, nothing.
+/// By an asker stating a unit a box whose cells lie in more than one of its cubes is given nothing of
+/// but what changed, and it is said where the first lie. Where cells may be held from before, those
+/// cleared are given.
 #[test]
 fn boxes_of_odd_sides_are_given_cell_for_cell() {
     let lib = asking();
@@ -322,35 +325,49 @@ fn boxes_of_odd_sides_are_given_cell_for_cell() {
             let Some(mut p) = keeping(&lib, name, on, false, Saved::Asked) else { continue };
             asked_there += usize::from(*on != "cpu");
             let mut before = World::new();
-            for (k, world) in worlds().into_iter().enumerate() {
+            // Stating none, one by which most boxes are too much, and one of which all are parts.
+            for (unit, (k, world)) in [0, 4, 64].into_iter().flat_map(|unit| worlds().into_iter().enumerate().map(move |w| (unit, w))) {
                 // Of each run a box and all after it wanted, those before it held; of the last none.
                 let entry = |&(lo, hi): &([i32; 3], [i32; 3]), mark| Entry { lo, hi, info: 0, priority: 0.0, mark, as_of: 0 };
                 let (held, wanted) = (&boxes[..k.min(4)], &boxes[k.min(4)..]);
                 let away = ([-20, -20, -20], [20, -9, 20]);
                 let entries = wanted.iter().map(|b| entry(b, Mark::Wanted)).chain(held.iter().map(|b| entry(b, Mark::Held)));
-                let entries: Vec<Entry> = entries.chain([entry(&away, Mark::LetGo)]).collect();
-                let hints = world_state::Hints { unit: 4, ..Default::default() };
-                let asked = State { serial: k as u32 + 7, as_of: k as u32 + 1, hints, entries };
+                let old = ([5, -13, -13], [13, 13, 2]);
+                let entries: Vec<Entry> = entries.chain([entry(&away, Mark::LetGo), entry(&old, Mark::MayHold)]).collect();
+                let hints = world_state::Hints { unit, ..Default::default() };
+                let asked = State { serial: k as u32 + 7 + unit, as_of: k as u32 + 1, hints, entries };
                 let up = world_state::port(mr_core::PortRole::UNNAMED).stored.unwrap().upload;
                 let changes = between(&before, &world);
                 set(&mut p, "world.geometry", changes.clone());
                 set(&mut p, "asked", up(&(Box::new(asked.value()) as mr_core::Value)));
                 let given = next(&mut p);
                 let at = |c: &[i32; 3], all: &[([i32; 3], [i32; 3])]| all.iter().any(|b| (0..3).all(|a| (b.0[a]..b.1[a]).contains(&c[a])));
-                let mut expected: World = world.iter().filter(|(c, _)| at(c, wanted) && !at(c, held)).map(|(c, m)| (*c, *m)).collect();
+                let side = unit.max(1) as i32;
+                // The first cube of the cells `left`, z first in its order.
+                let cubes = |left: &dyn Fn(&[i32; 3]) -> bool| -> std::collections::BTreeSet<[i32; 3]> {
+                    world.keys().filter(|c| left(c)).map(|c| [c[2], c[1], c[0]].map(|v| v.div_euclid(side))).collect()
+                };
+                let first = |cubes: std::collections::BTreeSet<[i32; 3]>| {
+                    let lo = cubes.first().map(|&[z, y, x]| [x, y, z].map(|v| side * v));
+                    lo.map(|lo| entry(&(lo, lo.map(|v| v + side)), Mark::Held))
+                };
+                let too_much = |b: &([i32; 3], [i32; 3])| {
+                    let cubes = cubes(&|c| at(c, &[*b]) && !at(c, held));
+                    (unit > 0 && cubes.len() > 1).then(|| first(cubes)).flatten()
+                };
+                let (not, whole): (Vec<_>, Vec<_>) = wanted.iter().copied().partition(|b| too_much(b).is_some());
+                let mut expected: World = world.iter().filter(|(c, _)| at(c, &whole) && !at(c, held)).map(|(c, m)| (*c, *m)).collect();
                 for &[x, y, z, m] in changes.as_chunks::<4>().0 {
                     let c = [x, y, z].map(|v| v as i32);
-                    if at(&c, held) || m == 0 && at(&c, wanted) {
+                    if at(&c, held) || at(&c, &not) || m == 0 && (at(&c, wanted) || at(&c, &[old])) {
                         expected.insert(c, m);
                     }
                 }
                 let got: World = given["held"].as_chunks::<4>().0.iter().map(|&[x, y, z, m]| ([x, y, z].map(|v| v as i32), m)).collect();
-                assert!(got == expected && given["held"].len() == 4 * got.len(), "{name} on {on}, world {k}: {} of {}", got.len(), expected.len());
-                let left = world.keys().filter(|c| !wanted.is_empty() && !at(c, &boxes) && !at(c, &[away]));
-                let next = left.map(|c| [c[2], c[1], c[0]].map(|v| v.div_euclid(4))).min().map(|[z, y, x]| [x, y, z].map(|v| 4 * v));
-                let next = next.map(|lo| entry(&(lo, lo.map(|v| v + 4)), Mark::Held));
-                let said = wanted.iter().map(|b| entry(b, Mark::Given)).chain(next).map(|e| Entry { as_of: asked.as_of, ..e });
-                assert_eq!(stated(&given["state"]), State { entries: said.collect(), hints: Default::default(), ..asked }, "{name} on {on}, world {k}");
+                assert!(got == expected && given["held"].len() == 4 * got.len(), "{name} on {on}, by {unit}, world {k}: {} of {}", got.len(), expected.len());
+                let next = first(cubes(&|c| !wanted.is_empty() && !at(c, &boxes) && !at(c, &[away])));
+                let said = wanted.iter().map(|b| too_much(b).unwrap_or_else(|| entry(b, Mark::Given))).chain(next).map(|e| Entry { as_of: asked.as_of, ..e });
+                assert_eq!(stated(&given["state"]), State { entries: said.collect(), hints: Default::default(), ..asked }, "{name} on {on}, by {unit}, world {k}");
                 before = world;
             }
         }
@@ -387,7 +404,7 @@ fn a_storage_is_filled_from_any_other_in_pieces() {
     let nexts = all.iter().map(|a| a.0).cycle().skip(1);
     for ((name, _), into) in all.iter().zip(nexts) {
         for on in devices(&lib, name) {
-            let Some(mut p) = keeping(&lib, name, on, true, Saved::Into(8.0, into)) else { continue };
+            let Some(mut p) = keeping(&lib, name, on, true, Saved::Into(8.0, into, "in_pieces")) else { continue };
             let mut before = World::new();
             for (k, world) in worlds().into_iter().enumerate() {
                 let mut last = BTreeMap::new();
@@ -397,6 +414,57 @@ fn a_storage_is_filled_from_any_other_in_pieces() {
                 assert!(last["filled"] == last["materials"], "{name} on {on} into {into}, world {k}");
                 before = world;
             }
+        }
+    }
+}
+
+/// A storage holding all another holds, by any strategy that asks for it whole, and from then on
+/// asking for it in pieces, comes to hold the same though cells are cleared in every run meanwhile,
+/// of the last pieces first: none it was given before stays.
+#[test]
+fn a_storage_taken_over_in_pieces_keeps_no_cell_cleared_meanwhile() {
+    let lib = asking();
+    let all = saving(&lib);
+    let (into, in_pieces) = (all[0].0, the_world::strategy::stated().iter().position(|s| s.name() == "in_pieces").unwrap());
+    for (name, _) in &all {
+        for (on, whole) in devices(&lib, name).iter().flat_map(|on| [(on, "all"), (on, "by_priority")]) {
+            let Some(mut p) = keeping(&lib, name, on, true, Saved::Into(4.0, into, whole)) else { continue };
+            let mut world = worlds().swap_remove(0);
+            set(&mut p, "world.geometry", between(&World::new(), &world));
+            let whole_by = (0..1000).any(|_| {
+                let given = next(&mut p);
+                given["filled"] == given["materials"] && given["filled"].iter().any(|m| *m != 0)
+            });
+            assert!(whole_by, "{name} on {on}: never whole by {whole}");
+            p.restarted();
+            p.set_knob("filled", "strategy", in_pieces as f64).unwrap();
+            // What asks where nothing did is another program: as it takes over it is given the world.
+            let given_anew = |p: &mut Program, world: &World| {
+                if !p.restarted().is_empty() {
+                    assert_eq!(whole, "all", "{name} on {on}: what each holds stands");
+                    set(p, "world.geometry", between(&World::new(), world));
+                }
+            };
+            for _ in 0..40 {
+                let last = world.keys().copied().max_by_key(|&[x, y, z]| [z, y, x]).unwrap();
+                let less: World = world.iter().filter(|(c, _)| **c != last).map(|(c, m)| (*c, *m)).collect();
+                given_anew(&mut p, &world);
+                next(&mut p);
+                given_anew(&mut p, &less);
+                set(&mut p, "world.geometry", between(&world, &less));
+                let there = (0..100).any(|_| {
+                    let given = next(&mut p);
+                    given_anew(&mut p, &less);
+                    given["materials"].iter().filter(|m| **m != 0).count() == less.len()
+                });
+                assert!(there, "{name} on {on}, by {whole}: cleared in the storage asked, {} left", less.len());
+                world = less;
+            }
+            let mut end = BTreeMap::new();
+            saved(&mut p, vec![], |given| end = given);
+            assert_eq!(end["materials"].iter().filter(|m| **m != 0).count(), world.len(), "{name} on {on}");
+            let kept = end["filled"].iter().zip(&end["materials"]).filter(|(a, b)| a != b).count();
+            assert_eq!(kept, 0, "{name} on {on}, taken over from {whole}: cells another than there");
         }
     }
 }
@@ -438,6 +506,32 @@ fn a_world_256_a_side_is_saved_from_a_gpu_within_the_limit() {
         assert!(asked as usize > pieces.len(), "{name}: asked {asked} times for {} pieces", pieces.len());
         assert!(kept == edited, "{name}: {} cells saved of {}", kept.len(), edited.len());
         eprintln!("{name}: asked {asked} times");
+    }
+}
+
+/// A world of 256 cells a side come into a storage whose state is on a GPU while all is asked for at
+/// once, by pieces: none of it is given but as the change it came as, and it is said where its first
+/// cells lie.
+#[test]
+fn a_world_256_a_side_come_while_all_is_asked_for_is_not_given_at_once() {
+    let lib = asking();
+    let world = wide(256);
+    for (name, _) in saving(&lib).into_iter().filter(|s| devices(&lib, s.0).len() > 1) {
+        let Some(mut p) = keeping(&lib, name, "gpu", false, Saved::Asked) else { return };
+        let entry = |lo, hi, mark, as_of| Entry { lo, hi, info: 0, priority: 0.0, mark, as_of };
+        let hints = world_state::Hints { unit: 32, ..Default::default() };
+        let asked = State { serial: 1, as_of: 5, hints, entries: vec![entry([i32::MIN; 3], [i32::MAX; 3], Mark::Wanted, 0)] };
+        set(&mut p, "asked", asked.words());
+        let said = |given: &BTreeMap<String, Vec<u32>>| stated(&given["state"]).entries;
+        assert_eq!(said(&next(&mut p)), [entry([i32::MIN; 3], [i32::MAX; 3], Mark::Given, 5)], "{name}: of no cell all is given");
+        set(&mut p, "world.geometry", between(&World::new(), &world));
+        let came = next(&mut p);
+        assert_eq!(came["held"].len(), 4 * world.len(), "{name}: what came");
+        let after = next(&mut p);
+        for given in [&came, &after] {
+            assert_eq!(said(given), [entry([0; 3], [32; 3], Mark::Held, 5)], "{name}");
+        }
+        assert_eq!(after["held"].len(), 0, "{name}");
     }
 }
 

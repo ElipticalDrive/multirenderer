@@ -2,11 +2,12 @@
 //! them on its way as long as a test says: by hand, and with changes drawn at random overtaking the
 //! pieces and what is asked.
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crate::edges::the_world::{
     geometry,
     in_pieces::InPieces,
-    strategy::{EVERYWHERE, Strategy},
+    strategy::{self, EVERYWHERE, Strategy},
     world_state::{self, Cuboid, Entry, Hints, Mark, State},
 };
 use crate::edges::voxel_volume::{VoxelVolume, kept::{self, Asked, Changes}};
@@ -73,6 +74,39 @@ fn it_asks_up_to_where_the_next_cells_lie() {
     then(None, vec![], vec![EVERYWHERE]);
 }
 
+/// All that is left asked for at once, of which more came than is given at once: no more is wanted
+/// than up to where its first cells are said to lie, once however often that is said, and then on to
+/// the next; what is wanted no more is not held.
+#[test]
+fn it_wants_no_more_than_up_to_what_is_too_much_to_give() {
+    let mut by = InPieces::default();
+    let entry = |(lo, hi), mark| Entry { lo, hi, info: 0, priority: 0.0, mark, as_of: 1 };
+    let told = |given: &[Cuboid], lie: &[Cuboid]| {
+        let entries = given.iter().map(|&b| entry(b, Mark::Given)).chain(lie.iter().map(|&b| entry(b, Mark::Held)));
+        State { entries: entries.collect(), ..State::default() }
+    };
+    let corner = ([LO; 3], [LO + 4; 3]);
+    says(&mut by, &State::default(), None, 4);
+    let rest = [([LO + 4, LO, LO], [HI, LO + 4, LO + 4]), ([LO, LO + 4, LO], [HI, HI, LO + 4]), ([LO, LO, LO + 4], [HI; 3])];
+    let all = says(&mut by, &told(&[corner], &[]), None, 4);
+    assert_eq!((marked(&all, Mark::Wanted), marked(&all, Mark::MayHold)), (rest.to_vec(), vec![EVERYWHERE]));
+    // Of the last of the three it is too much.
+    let first = ([4, 0, 0], [8, 4, 4]);
+    let up_to = vec![rest[0], rest[1], ([LO, LO, LO + 4], [HI, HI, 0]), ([LO, LO, 0], [HI, 0, 4]), ([LO, 0, 0], [8, 4, 4])];
+    for _ in 0..2 {
+        let less = says(&mut by, &told(&rest[..2], &[first]), None, 4);
+        assert_eq!((marked(&less, Mark::Wanted), marked(&less, Mark::Held)), (up_to.clone(), vec![corner]));
+    }
+    // More came before it meanwhile.
+    let before = ([0, 0, -8], [4, 4, -4]);
+    let less = says(&mut by, &told(&[], &[before, first]), None, 4);
+    let wanted = marked(&less, Mark::Wanted);
+    assert_eq!((wanted.len(), wanted.last()), (5, Some(&([LO, 0, -8], [4, 4, -4]))));
+    let on = says(&mut by, &told(&wanted, &[first]), None, 4);
+    assert_eq!(marked(&on, Mark::Wanted).last(), up_to.last());
+    assert!(!marked(&on, Mark::Held).contains(&EVERYWHERE));
+}
+
 /// Of boxes that matter the first is gone through first, nothing about it asked for or named; one
 /// gone through is held, one that matters no more is held as far as it was given, once what is on its
 /// way is, and one mattering again is gone through again, what is held of it not given twice.
@@ -114,20 +148,26 @@ fn the_boxes_that_matter_are_gone_through_one_by_one() {
     assert_eq!(of(&done), (vec![], vec![far, row]));
 }
 
-/// A storage's side alone: its cells, answering by the rule every storage does.
-#[derive(Default)]
-struct Holds(Cells);
+/// A storage's side alone: its cells and the box about them, answering by the rule every storage does.
+struct Holds(Cells, Cuboid);
+
+impl Holds {
+    fn of(cells: Cells) -> Holds {
+        let of = |a: usize| cells.keys().map(move |c| c[a]);
+        let about = ([0, 1, 2].map(|a| of(a).min().unwrap_or(0)), [0, 1, 2].map(|a| of(a).max().map_or(0, |v| v + 1)));
+        Holds(cells, about)
+    }
+}
 
 impl VoxelVolume for Holds {
     fn bounds(&self) -> ([i32; 3], [i32; 3]) {
-        let of = |a: usize| self.0.keys().map(move |c| c[a]);
-        ([0, 1, 2].map(|a| of(a).min().unwrap_or(0)), [0, 1, 2].map(|a| of(a).max().map_or(0, |v| v + 1)))
+        self.1
     }
     fn material(&self, cell: [i32; 3]) -> u16 {
         self.0.get(&cell).copied().unwrap_or(0)
     }
     fn empty(&self, lo: [i32; 3], hi: [i32; 3]) -> bool {
-        !self.0.keys().any(|c| (0..3).all(|a| (lo[a]..hi[a]).contains(&c[a])))
+        lo[0] >= hi[0] || !self.0.range([lo[0], LO, LO]..[hi[0], LO, LO]).any(|(c, _)| (1..3).all(|a| (lo[a]..hi[a]).contains(&c[a])))
     }
 }
 
@@ -146,59 +186,110 @@ fn drawn(seed: &mut u64, held: &Cells, reach: i32) -> Cells {
     changes
 }
 
-/// With cells set, changed and cleared in every run, in pieces given, on their way and to come,
-/// what is asked and what is given each on its way for any number of runs, several values taken as
-/// one: at every value taken what the reader holds is what the storage held then, in all it says it
-/// holds; no value has a cell twice; and once all is held and nothing changes, the two are the same.
+/// Who asks for what a storage holds: its strategy, what it says, what it holds, and the run it began
+/// in.
+struct Asker {
+    by: InPieces,
+    says: State,
+    holds: Cells,
+    since: u32,
+}
+
+/// With cells set, changed and cleared in every run, in pieces given, on their way and to come, now
+/// and then a world of many pieces at once, what is asked and what is given each on its way for any
+/// number of runs, several values taken as one: at every value taken what each reader holds is what
+/// the storage held then, in all it says it holds; no value has a cell twice; of no box wanted is more
+/// given than the cells of one cube, beside the run's changes; and once all is held and nothing
+/// changes, the two are the same. So it is too where the reader held the world before it asked in
+/// pieces, and where another begins while the first is under way, or done.
 #[test]
 fn no_change_overtaking_a_piece_is_lost() {
+    let mut came = 0;
     for round in 0..300u64 {
         let mut seed = 7 + round;
         let (piece, reach) = ([1, 3, 4, 8][round as usize % 4], [6, 20][round as usize % 2]);
-        let (mut by, mut storage, mut reader) = (InPieces::default(), Holds::default(), Cells::new());
+        let (held_before, another) = (round / 8 % 2 == 1, round / 16 % 2 == 1);
+        let mut cells = Cells::new();
         for _ in 0..30 {
-            let more = drawn(&mut seed, &storage.0, reach);
-            storage.0.extend(more.into_iter().filter(|c| c.1 != 0));
+            let more = drawn(&mut seed, &cells, reach);
+            cells.extend(more.into_iter().filter(|c| c.1 != 0));
         }
-        let mut asked = says(&mut by, &State::default(), None, piece);
-        let (mut standing, mut on_its_way) = (world_state::Value::default(), vec![]);
+        let mut storage = Arc::new(Holds::of(cells));
+        let asker = |holds: Cells, since: u32| {
+            let mut by = InPieces::default();
+            Asker { says: says(&mut by, &State::default(), None, piece), by, holds, since }
+        };
+        let mut askers = vec![asker(if held_before { storage.0.clone() } else { Cells::new() }, 0)];
+        // What stands was asked in the run beside it; what is on its way of which that is. A reader
+        // holding the world had asked for it whole, as two boxes.
+        let halves = [([LO; 3], [0, HI, HI]), ([0, LO, LO], [HI; 3])].map(|b| strategy::wanted(b, 0.0)).to_vec();
+        let before = if held_before { State { entries: halves, ..State::default() }.value() } else { world_state::Value::default() };
+        let (mut standing, mut asked_in, mut on_its_way) = (before, 0, vec![]);
+        let begins = 1 + mr_seeded::below(&mut seed, 90);
         let mut runs = 0;
         loop {
             runs += 1;
-            assert!(runs < 5_000, "round {round}: it comes to no end");
-            let changes = if runs < 60 { drawn(&mut seed, &storage.0, reach) } else { Cells::new() };
-            for (&cell, &material) in &changes {
-                if material == 0 { storage.0.remove(&cell) } else { storage.0.insert(cell, material) };
+            assert!(runs < 20_000, "round {round}: it comes to no end");
+            if another && runs == begins {
+                askers.push(asker(Cells::new(), runs));
             }
-            if mr_seeded::below(&mut seed, 3) == 0 {
-                standing = asked.value();
+            let mut changes = if runs < 60 { drawn(&mut seed, &storage.0, reach) } else { Cells::new() };
+            if runs < 60 && mr_seeded::below(&mut seed, 20) == 0 {
+                came += 1;
+                changes.extend((0..40).map(|_| ([0; 3].map(|_| mr_seeded::below(&mut seed, 2 * reach as u32) as i32 - reach), 5)));
+            }
+            if !changes.is_empty() {
+                let mut cells = storage.0.clone();
+                for (&cell, &material) in &changes {
+                    if material == 0 { cells.remove(&cell) } else { cells.insert(cell, material) };
+                }
+                storage = Arc::new(Holds::of(cells));
+            }
+            // Once nothing changes no more is on its way than a run takes, or the end takes long.
+            let still = runs > 100;
+            if still || mr_seeded::below(&mut seed, 3) == 0 {
+                let all: Vec<State> = askers.iter().map(|a| a.says.clone()).collect();
+                (standing, asked_in) = (world_state::as_one(&all), runs);
             }
             let wants = <geometry::Value as Changes>::asked(Some(&standing));
-            let given = wants.given(|b| kept::held(&storage, b), changes.iter().map(|(&c, &m)| (c, m)));
+            let first = |b, passed: &dyn Fn(Cuboid) -> bool| kept::first(&*storage, b, wants.side(), passed);
+            let left = wants.left(first);
+            let given = wants.given(&left, |b| kept::held(&*storage, b), changes.iter().map(|(&c, &m)| (c, m)));
             let cells: Cells = given.iter().copied().collect();
             assert_eq!(cells.len(), given.len(), "round {round}, run {runs}: a cell twice");
-            on_its_way.push((cells, world_state::answered(Some(&standing), kept::next(&storage, &wants)), storage.0.clone()));
-            if mr_seeded::below(&mut seed, 3) != 0 {
+            let cubes: std::collections::BTreeSet<_> = cells.keys().filter(|c| !changes.contains_key(*c)).map(|&c| wants.cube(c)).collect();
+            assert!(wants.unit.is_none() || cubes.len() <= wants.wanted.len(), "round {round}, run {runs}: cells of {} cubes for {} boxes", cubes.len(), wants.wanted.len());
+            on_its_way.push((cells, world_state::answered(Some(&standing), &left, wants.next(first)), storage.clone(), asked_in));
+            if !still && mr_seeded::below(&mut seed, 3) != 0 {
                 continue;
             }
-            let (_, told, then) = on_its_way.last().cloned().expect("one just given");
-            for (cell, material) in on_its_way.drain(..).flat_map(|v| v.0) {
-                if material == 0 { reader.remove(&cell) } else { reader.insert(cell, material) };
+            let values = std::mem::take(&mut on_its_way);
+            let (_, told, then, of) = values.last().expect("one just given");
+            let told = told.state().expect("a state");
+            for a in &mut askers {
+                for (&cell, &material) in values.iter().filter(|v| v.3 >= a.since).flat_map(|v| &v.0) {
+                    if material == 0 { a.holds.remove(&cell) } else { a.holds.insert(cell, material) };
+                }
+                // Nothing is told to one that began since.
+                if *of < a.since {
+                    continue;
+                }
+                a.says = says(&mut a.by, &told, None, piece);
+                let held = marked(&a.says, Mark::Held);
+                assert!(held.len() <= 3, "round {round}, run {runs}: {held:?}");
+                let within = |all: &Cells| -> Cells {
+                    let is_held = |c: &[i32; 3]| held.iter().any(|b| (0..3).all(|a| (b.0[a]..b.1[a]).contains(&c[a])));
+                    all.iter().filter(|c| is_held(c.0)).map(|(c, m)| (*c, *m)).collect()
+                };
+                assert_eq!(within(&a.holds), within(&then.0), "round {round}, run {runs}");
             }
-            asked = says(&mut by, &told.state().expect("a state"), None, piece);
-            let held = marked(&asked, Mark::Held);
-            assert!(held.len() <= 3, "round {round}, run {runs}: {held:?}");
-            let within = |all: &Cells| -> Cells {
-                let is_held = |c: &[i32; 3]| held.iter().any(|b| (0..3).all(|a| (b.0[a]..b.1[a]).contains(&c[a])));
-                all.iter().filter(|c| is_held(c.0)).map(|(c, m)| (*c, *m)).collect()
-            };
-            assert_eq!(within(&reader), within(&then), "round {round}, run {runs}");
-            if runs > 60 && held == [EVERYWHERE] {
-                assert_eq!(reader, storage.0, "round {round}");
+            if runs > 100 && askers.iter().all(|a| marked(&a.says, Mark::Held) == [EVERYWHERE]) {
+                askers.iter().for_each(|a| assert_eq!(a.holds, storage.0, "round {round}"));
                 break;
             }
         }
     }
+    assert!(came > 300, "{came} worlds of many pieces came");
 }
 
 /// However far apart its cells lie, and where there is none, what a storage holds is given in as many
@@ -206,7 +297,7 @@ fn no_change_overtaking_a_piece_is_lost() {
 #[test]
 fn empty_space_costs_no_run() {
     for cells in [vec![], vec![[0; 3]], vec![[-1_000_000, 3, 9], [2, 900_000, 9], [2, 900_001, 9], [500_000, -7, 1 << 29]]] {
-        let storage = Holds(cells.iter().map(|&c| (c, 1)).collect());
+        let storage = Holds::of(cells.iter().map(|&c| (c, 1)).collect());
         let (mut by, mut told, mut answers) = (InPieces::default(), State::default(), 0);
         let mut reader = vec![];
         loop {
@@ -215,11 +306,13 @@ fn empty_space_costs_no_run() {
             if wants.wanted.is_empty() {
                 break;
             }
-            reader.extend(wants.given(|b| kept::listed(&storage, b, storage.0.len(), storage.0.iter().map(|(c, m)| (*c, *m))), std::iter::empty()));
-            told = world_state::answered(Some(&asked), kept::next(&storage, &wants)).state().expect("a state");
+            let first = |b, passed: &dyn Fn(Cuboid) -> bool| kept::first(&storage, b, wants.side(), passed);
+            let left = wants.left(first);
+            reader.extend(wants.given(&left, |b| kept::listed(&storage, b, storage.0.len(), storage.0.iter().map(|(c, m)| (*c, *m))), std::iter::empty()));
+            told = world_state::answered(Some(&asked), &left, wants.next(first)).state().expect("a state");
             answers += 1;
         }
-        let pieces: std::collections::BTreeSet<_> = cells.iter().map(|&c| Asked { side: 16, ..Asked::default() }.cube(c)).collect();
+        let pieces: std::collections::BTreeSet<_> = cells.iter().map(|&c| Asked { unit: Some(16), ..Asked::default() }.cube(c)).collect();
         assert_eq!((reader.len(), answers), (cells.len(), pieces.len() + 2), "{cells:?}");
     }
 }

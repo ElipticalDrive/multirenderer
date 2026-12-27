@@ -26,8 +26,11 @@ pub struct Asked {
     pub held: Vec<Cuboid>,
     /// What the asker has no need of.
     pub let_go: Vec<Cuboid>,
-    /// The side of the aligned cubes the next cells are named by.
-    pub side: i32,
+    /// Where the asker may hold cells from before: those cleared there are given.
+    pub may_hold: Vec<Cuboid>,
+    /// The side of the aligned cubes it is asked for by: a box wanted is given only where its cells
+    /// lie in one of them. None: every box is given whole.
+    pub unit: Option<i32>,
 }
 
 /// Whether `cell` lies in the box `of`.
@@ -35,39 +38,75 @@ fn is_in(cell: [i32; 3], of: &Cuboid) -> bool {
     (0..3).all(|a| (of.0[a]..of.1[a]).contains(&cell[a]))
 }
 
+/// All there is.
+const ALL: Cuboid = ([i32::MIN; 3], [i32::MAX; 3]);
+
+/// The aligned cube of `side` cells a side `cell` lies in, z first.
+fn cube([x, y, z]: [i32; 3], side: i32) -> [i32; 3] {
+    [z, y, x].map(|v| v.div_euclid(side))
+}
+
+/// Whether the box `of` lies in one of `all`.
+fn covered<'a>(of: Cuboid, all: impl IntoIterator<Item = &'a Cuboid>) -> bool {
+    all.into_iter().any(|b| (0..3).all(|a| b.0[a] <= of.0[a] && of.1[a] <= b.1[a]))
+}
+
 impl Asked {
     /// Every cell there is wanted, none held.
     pub fn everything() -> Asked {
-        Asked { wanted: vec![([i32::MIN; 3], [i32::MAX; 3])], side: 1, ..Asked::default() }
+        Asked { wanted: vec![ALL], ..Asked::default() }
     }
 
-    /// What is given for it of a storage telling its cells of a box by `held`, by (z, y, x), after
-    /// taking in `changes`: box by box as wanted, the cells of each in that order, one of several
-    /// boxes with the first; then of the changes, in theirs, those to what is held, and those
-    /// clearing a cell of what is wanted.
-    pub fn given(&self, held: impl Fn(Cuboid) -> Vec<([i32; 3], u16)>, changes: impl Iterator<Item = ([i32; 3], u16)>) -> Vec<([i32; 3], u16)> {
+    /// The value of `held` in a run taking in `changes`, `held` giving the cells of a box and `left`
+    /// what is not given ([`Asked::left`]): box by box as wanted, the cells of each by (z, y, x), one
+    /// of several boxes with the first; then of the changes, in their order, those to what is held or
+    /// wanted, but what the cells given say already, and those clearing a cell that may be held.
+    pub fn given(&self, left: &[Option<Cuboid>], held: impl Fn(Cuboid) -> Vec<([i32; 3], u16)>, changes: impl Iterator<Item = ([i32; 3], u16)>) -> Vec<([i32; 3], u16)> {
         let holds = |all: &[Cuboid], cell| all.iter().any(|b| is_in(cell, b));
+        let of = |is_left: bool| self.wanted.iter().zip(left).filter(move |w| w.1.is_some() == is_left).map(|w| *w.0).collect::<Vec<_>>();
+        let (whole, not) = (of(false), of(true));
         let mut given = vec![];
-        for (k, &b) in self.wanted.iter().enumerate() {
+        for (k, &b) in whole.iter().enumerate() {
             let mut cells = held(b);
-            cells.retain(|c| !holds(&self.held, c.0) && !holds(&self.wanted[..k], c.0));
+            cells.retain(|c| !holds(&self.held, c.0) && !holds(&whole[..k], c.0));
             cells.sort_unstable_by_key(|&([x, y, z], _)| [z, y, x]);
             given.extend(cells);
         }
-        given.extend(changes.filter(|&(cell, material)| holds(&self.held, cell) || material == 0 && holds(&self.wanted, cell)));
+        given.extend(changes.filter(|&(cell, material)| match holds(&whole, cell) {
+            _ if holds(&self.held, cell) => true,
+            true => material == 0,
+            false => holds(&not, cell) || material == 0 && holds(&self.may_hold, cell),
+        }));
         given
     }
 
-    /// Whether it says something of every cell of the box `of`, by one entry: none of them is of
-    /// what is left.
-    pub fn names(&self, of: Cuboid) -> bool {
-        let all = [&self.wanted, &self.held, &self.let_go].into_iter().flatten();
-        all.into_iter().any(|b| (0..3).all(|a| b.0[a] <= of.0[a] && of.1[a] <= b.1[a]))
+    /// Of each box wanted, where its cells lie in more than one cube of the unit, the first of these:
+    /// such a box is not given. `first` finds the first cube of a box with a cell no passed box holds
+    /// ([`Layout::first`]).
+    pub fn left(&self, first: impl Fn(Cuboid, &dyn Fn(Cuboid) -> bool) -> Option<Cuboid>) -> Vec<Option<Cuboid>> {
+        let cube = |&b: &Cuboid| {
+            self.unit?;
+            let one = first(b, &|of| covered(of, &self.held))?;
+            first(b, &|of| covered(of, self.held.iter().chain([&one]))).map(|_| one)
+        };
+        self.wanted.iter().map(cube).collect()
+    }
+
+    /// Where the first cells lie that nothing is said of, `first` as [`Asked::left`] takes it; none
+    /// where nothing is wanted.
+    pub fn next(&self, first: impl Fn(Cuboid, &dyn Fn(Cuboid) -> bool) -> Option<Cuboid>) -> Option<Cuboid> {
+        let named = |of| covered(of, self.wanted.iter().chain(&self.held).chain(&self.let_go));
+        (!self.wanted.is_empty()).then(|| first(ALL, &named)).flatten()
+    }
+
+    /// The side of the cubes cells are named by: the unit, one cell where none is stated.
+    pub fn side(&self) -> i32 {
+        self.unit.unwrap_or(1)
     }
 
     /// The aligned cube of `cell` ([`Asked::side`]), z first: they are gone through in this order.
     pub fn cube(&self, [x, y, z]: [i32; 3]) -> [i32; 3] {
-        [z, y, x].map(|v| v.div_euclid(self.side))
+        cube([x, y, z], self.side())
     }
 
     /// The cells of the cube `cube`.
@@ -87,10 +126,11 @@ pub trait Changes: Any + Send + Sync {
     /// What is asked for by `asked`, the input of that name: everything where nothing is bound
     /// there; nothing where it states nothing.
     fn asked(asked: Option<&Self::Said>) -> Asked;
-    /// What a storage says of the cells it gives for `asked`, `next` the box its next cells lie in.
-    fn answered(asked: Option<&Self::Said>, next: Option<Cuboid>) -> Self::Said;
+    /// What a storage says of the cells it gives for `asked`: `left` of the boxes wanted
+    /// ([`Asked::left`]), `next` the box its next cells lie in ([`Asked::next`]).
+    fn answered(asked: Option<&Self::Said>, left: &[Option<Cuboid>], next: Option<Cuboid>) -> Self::Said;
     /// Both in WGSL, of the input `asked` and the output `state` of the node whose code it joins: what
-    /// is asked for, entry by entry, and the function `state`, which calls `$self.next()`.
+    /// is asked for, entry by entry, and the function `state`, which calls `$self.left` and `$self.next`.
     const SAID_WGSL: &'static str;
     fn each(&self) -> impl Iterator<Item = ([i32; 3], u16)> + '_;
     /// The batch setting `cells`, no cell twice.
@@ -138,12 +178,11 @@ pub trait Layout: VoxelVolume + Clone + Default + Send + Sync + 'static {
     fn held(&self, asked: Cuboid) -> Vec<([i32; 3], u16)> {
         held(self, asked)
     }
-    /// Where its next cells lie: of the aligned cubes `asked` names them by, the first by (z, y, x)
-    /// holding one that `asked` says nothing of; none where there is none, or nothing is wanted. By
-    /// default asked of its volume ([`next`]); a layout stating its own `held` for what its cells lie
-    /// apart states this too.
-    fn next(&self, asked: &Asked) -> Option<Cuboid> {
-        next(self, asked)
+    /// Of the aligned cubes of `side` cells a side the first by (z, y, x) holding a cell of the box
+    /// `within` that lies in no box `passed` tells of. By default asked of its volume ([`first`]); a
+    /// layout stating its own `held` for what its cells lie apart states this too.
+    fn first(&self, within: Cuboid, side: i32, passed: &dyn Fn(Cuboid) -> bool) -> Option<Cuboid> {
+        first(self, within, side, passed)
     }
     /// Its value at output `port`, a view of the layout (by default those of [`component`]: the
     /// volume; what its input `asked` asks for, [`Asked::given`]; and what that is,
@@ -153,12 +192,15 @@ pub trait Layout: VoxelVolume + Clone + Default + Send + Sync + 'static {
             Out::volume => super::give(io, port, layout),
             Out::held => {
                 let asked = Self::By::asked(io.read_if(In::asked));
-                let given = asked.given(|b| layout.held(b), io.read::<Self::By>(In::changes).each());
+                let left = asked.left(|b, passed| layout.first(b, asked.side(), passed));
+                let given = asked.given(&left, |b| layout.held(b), io.read::<Self::By>(In::changes).each());
                 io.write(port, Self::By::of(given));
             }
             Out::state => {
-                let asked = io.read_if(In::asked);
-                io.write(port, Self::By::answered(asked, layout.next(&Self::By::asked(asked))));
+                let said = io.read_if(In::asked);
+                let asked = Self::By::asked(said);
+                let first = |b, passed: &dyn Fn(Cuboid) -> bool| layout.first(b, asked.side(), passed);
+                io.write(port, Self::By::answered(said, &asked.left(first), asked.next(first)));
             }
         }
     }
@@ -217,21 +259,21 @@ pub fn held<V: VoxelVolume + ?Sized>(volume: &V, asked: Cuboid) -> Vec<([i32; 3]
     cells
 }
 
-/// Where the next cells of `volume` lie ([`Layout::next`]), by what any volume answers: the cubes
-/// its bounds meet halved along z, then y, then x, those it says are empty and those `asked` names
-/// passed over whole, so cells lying far apart cost no look at each cube between them.
-pub fn next<V: VoxelVolume + ?Sized>(volume: &V, asked: &Asked) -> Option<Cuboid> {
-    let (min, max) = volume.bounds();
-    if asked.wanted.is_empty() || (0..3).any(|a| max[a] <= min[a]) {
+/// [`Layout::first`] by what any volume answers: the cubes its bounds and the box meet halved along
+/// z, then y, then x, those it says are empty and those passed over left out whole, so cells lying
+/// far apart cost no look at each cube between them.
+pub fn first<V: VoxelVolume + ?Sized>(volume: &V, asked: Cuboid, side: i32, passed: &dyn Fn(Cuboid) -> bool) -> Option<Cuboid> {
+    let (min, max) = within(volume, asked);
+    if (0..3).any(|a| max[a] <= min[a]) {
         return None;
     }
     // Ranges of cubes, z first; those last looked at at the end.
-    let (first, last) = (asked.cube(min), asked.cube(max.map(|v| v - 1)));
-    let mut left = vec![[0, 1, 2].map(|a| (first[a], last[a]))];
+    let (from, to) = (cube(min, side), cube(max.map(|v| v - 1), side));
+    let mut left = vec![[0, 1, 2].map(|a| (from[a], to[a]))];
     while let Some(at) = left.pop() {
-        let (lo, hi) = (Asked::cells(at.map(|r| r.0), asked.side).0, Asked::cells(at.map(|r| r.1), asked.side).1);
+        let (lo, hi) = (Asked::cells(at.map(|r| r.0), side).0, Asked::cells(at.map(|r| r.1), side).1);
         let (lo, hi) = ([0, 1, 2].map(|a| lo[a].max(min[a])), [0, 1, 2].map(|a| hi[a].min(max[a])));
-        if asked.names((lo, hi)) || volume.empty(lo, hi) {
+        if passed((lo, hi)) || volume.empty(lo, hi) {
             continue;
         }
         if let Some(a) = (0..3).find(|&a| at[a].0 < at[a].1) {
@@ -239,8 +281,8 @@ pub fn next<V: VoxelVolume + ?Sized>(volume: &V, asked: &Asked) -> Option<Cuboid
             let (mut before, mut after) = (at, at);
             (before[a].1, after[a].0) = (middle, middle + 1);
             left.extend([after, before]);
-        } else if (lo[2]..hi[2]).any(|z| (lo[1]..hi[1]).any(|y| (lo[0]..hi[0]).any(|x| volume.material([x, y, z]) != 0 && !asked.names(one([x, y, z]))))) {
-            return Some(Asked::cells(at.map(|r| r.0), asked.side));
+        } else if (lo[2]..hi[2]).any(|z| (lo[1]..hi[1]).any(|y| (lo[0]..hi[0]).any(|x| volume.material([x, y, z]) != 0 && !passed(one([x, y, z]))))) {
+            return Some(Asked::cells(at.map(|r| r.0), side));
         }
     }
     None
@@ -268,16 +310,80 @@ pub fn listed<V: VoxelVolume>(volume: &V, asked: Cuboid, count: usize, cells: im
     cells.filter(|(c, _)| (0..3).all(|a| (lo[a]..hi[a]).contains(&c[a]))).collect()
 }
 
-/// [`Asked::given`] and [`next`] in WGSL, for a storage whose state lives where its code runs, the
-/// cells of the boxes wanted one after another in the one call the function is, stretches the volume
-/// says are empty passed over. So its time grows with what is wanted: seconds for a full world of
-/// 256 cells a side, where a call may meet its time limit and the run fail, naming it. A large world
-/// is asked for in pieces ([`crate::edges::the_world::in_pieces`]).
+/// [`Asked::given`], [`Asked::left`] and [`Asked::next`] in WGSL, for a storage whose state lives
+/// where its code runs, the cells of the boxes given one after another in the one call the function
+/// is, stretches the volume says are empty passed over. So its time grows with what is given: seconds
+/// for a full world of 256 cells a side asked for whole, where a call may meet its time limit and the
+/// run fail, naming it. A large world is asked for in pieces
+/// ([`crate::edges::the_world::in_pieces`]): then a box is given only where its cells lie in one cube.
 const HELD_WGSL: &str = "
 fn $self.within(cell: vec3<i32>, i: u32) -> bool {
     return all($self.asked_lo(i) <= cell) && all(cell < $self.asked_hi(i));
 }
-fn $self.held_of(i: u32) {
+fn $self.told(lo: vec3<i32>, hi: vec3<i32>, i: u32) -> bool {
+    let all_of_it = i == $self.entries();
+    for (var k = 0u; k < $self.entries(); k++) {
+        let mark = $self.mark(k);
+        if ((mark == 2u || (all_of_it && (mark == 1u || mark == 7u))) && all($self.asked_lo(k) <= lo) && all(hi <= $self.asked_hi(k))) { return true; }
+    }
+    return false;
+}
+fn $self.passed(lo: vec3<i32>, hi: vec3<i32>, i: u32, but: vec4<i32>) -> bool {
+    if (but.w != 0 && all(but.xyz <= lo) && all(hi - but.xyz <= vec3<i32>($self.asked_side()))) { return true; }
+    return $self.told(lo, hi, i) || $self.vacant(lo, hi);
+}
+fn $self.first(i: u32, but: vec4<i32>) -> vec4<i32> {
+    var least = $self.volume.bounds_min();
+    var past = $self.volume.bounds_max();
+    if (i < $self.entries()) {
+        least = max(least, $self.asked_lo(i));
+        past = min(past, $self.asked_hi(i));
+    }
+    if (any(past <= least)) { return vec4<i32>(0); }
+    let side = $self.asked_side();
+    let start = least - ((least % side) + side) % side;
+    for (var z = start.z; z < past.z; z += side) {
+        let lz = max(z, least.z);
+        let hz = min(z + side, past.z);
+        if ($self.passed(vec3<i32>(least.xy, lz), vec3<i32>(past.xy, hz), i, but)) { continue; }
+        for (var y = start.y; y < past.y; y += side) {
+            let ly = max(y, least.y);
+            let hy = min(y + side, past.y);
+            if ($self.passed(vec3<i32>(least.x, ly, lz), vec3<i32>(past.x, hy, hz), i, but)) { continue; }
+            for (var x = start.x; x < past.x; x += side) {
+                let lo = vec3<i32>(max(x, least.x), ly, lz);
+                let hi = vec3<i32>(min(x + side, past.x), hy, hz);
+                if ($self.passed(lo, hi, i, but)) { continue; }
+                for (var cz = lo.z; cz < hi.z; cz++) {
+                    for (var cy = lo.y; cy < hi.y; cy++) {
+                        for (var cx = lo.x; cx < hi.x; cx++) {
+                            let cell = vec3<i32>(cx, cy, cz);
+                            if ($self.volume.material(cell) != 0u && !$self.told(cell, cell + 1, i)) { return vec4<i32>(x, y, z, 1); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return vec4<i32>(0);
+}
+fn $self.left(i: u32) -> vec4<i32> {
+    if (!$self.in_pieces()) { return vec4<i32>(0); }
+    let one = $self.first(i, vec4<i32>(0));
+    if (one.w == 0 || $self.first(i, one).w == 0) { return vec4<i32>(0); }
+    return one;
+}
+fn $self.next() -> vec4<i32> {
+    for (var k = 0u; k < $self.entries(); k++) {
+        if ($self.mark(k) == 1u) { return $self.first($self.entries(), vec4<i32>(0)); }
+    }
+    return vec4<i32>(0);
+}
+fn $self.is_given(i: u32, given: ptr<function, array<u32, 8>>) -> bool {
+    if (i < 256u) { return ((*given)[i / 32u] >> (i % 32u) & 1u) != 0u; }
+    return $self.left(i).w == 0;
+}
+fn $self.held_of(i: u32, given: ptr<function, array<u32, 8>>) {
     let lo = max($self.asked_lo(i), $self.volume.bounds_min());
     let hi = min($self.asked_hi(i), $self.volume.bounds_max());
     if (any(hi <= lo)) { return; }
@@ -295,73 +401,41 @@ fn $self.held_of(i: u32) {
                 let cell = vec3<i32>(x, y, z);
                 let material = $self.volume.material(cell);
                 if (material == 0u) { continue; }
-                var given = false;
+                var before = false;
                 for (var k = 0u; k < $self.entries(); k++) {
                     let mark = $self.mark(k);
-                    if ((mark == 2u || (mark == 1u && k < i)) && $self.within(cell, k)) { given = true; break; }
+                    if ((mark == 2u || (mark == 1u && k < i)) && $self.within(cell, k) && (mark == 2u || $self.is_given(k, given))) { before = true; break; }
                 }
-                if (!given) { $emit.held($type.held(x, y, z, material)); }
+                if (!before) { $emit.held($type.held(x, y, z, material)); }
             }
         }
     }
 }
 fn $self.held() {
+    var given: array<u32, 8>;
+    for (var i = 0u; i < min($self.entries(), 256u); i++) {
+        if ($self.mark(i) == 1u && $self.left(i).w == 0) { given[i / 32u] |= 1u << (i % 32u); }
+    }
     for (var i = 0u; i < $self.entries(); i++) {
-        if ($self.mark(i) == 1u) { $self.held_of(i); }
+        if ($self.mark(i) == 1u && $self.is_given(i, &given)) { $self.held_of(i, &given); }
     }
     for (var c = 0u; c < $count.changes; c++) {
         let change = $any.changes(c);
+        var held = false;
+        var whole = false;
+        var not_whole = false;
+        var cleared = false;
         for (var k = 0u; k < $self.entries(); k++) {
             let mark = $self.mark(k);
-            if ((mark == 2u || (mark == 1u && change.material == 0u)) && $self.within(vec3<i32>(change.cx, change.cy, change.cz), k)) {
-                $emit.held(change);
-                break;
+            if (mark == 7u || !$self.within(vec3<i32>(change.cx, change.cy, change.cz), k)) { continue; }
+            if (mark == 2u) { held = true; break; }
+            if (mark == 8u) { cleared = change.material == 0u; }
+            if (mark == 1u) {
+                if ($self.is_given(k, &given)) { whole = true; } else { not_whole = true; }
             }
         }
+        if (held || (whole && change.material == 0u) || (!whole && (not_whole || cleared))) { $emit.held(change); }
     }
-}
-fn $self.names(lo: vec3<i32>, hi: vec3<i32>) -> bool {
-    for (var k = 0u; k < $self.entries(); k++) {
-        let mark = $self.mark(k);
-        if ((mark == 1u || mark == 2u || mark == 7u) && all($self.asked_lo(k) <= lo) && all(hi <= $self.asked_hi(k))) { return true; }
-    }
-    return false;
-}
-fn $self.passed(lo: vec3<i32>, hi: vec3<i32>) -> bool {
-    return $self.names(lo, hi) || $self.vacant(lo, hi);
-}
-fn $self.next() -> vec4<i32> {
-    var wanted = false;
-    for (var k = 0u; k < $self.entries(); k++) { wanted = wanted || $self.mark(k) == 1u; }
-    let least = $self.volume.bounds_min();
-    let past = $self.volume.bounds_max();
-    if (!wanted || any(past <= least)) { return vec4<i32>(0); }
-    let side = $self.asked_side();
-    let first = least - ((least % side) + side) % side;
-    for (var z = first.z; z < past.z; z += side) {
-        let lz = max(z, least.z);
-        let hz = min(z + side, past.z);
-        if ($self.passed(vec3<i32>(least.xy, lz), vec3<i32>(past.xy, hz))) { continue; }
-        for (var y = first.y; y < past.y; y += side) {
-            let ly = max(y, least.y);
-            let hy = min(y + side, past.y);
-            if ($self.passed(vec3<i32>(least.x, ly, lz), vec3<i32>(past.x, hy, hz))) { continue; }
-            for (var x = first.x; x < past.x; x += side) {
-                let lo = vec3<i32>(max(x, least.x), ly, lz);
-                let hi = vec3<i32>(min(x + side, past.x), hy, hz);
-                if ($self.passed(lo, hi)) { continue; }
-                for (var cz = lo.z; cz < hi.z; cz++) {
-                    for (var cy = lo.y; cy < hi.y; cy++) {
-                        for (var cx = lo.x; cx < hi.x; cx++) {
-                            let cell = vec3<i32>(cx, cy, cz);
-                            if ($self.volume.material(cell) != 0u && !$self.names(cell, cell + 1)) { return vec4<i32>(x, y, z, 1); }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    return vec4<i32>(0);
 }
 ";
 

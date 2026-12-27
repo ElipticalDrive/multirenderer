@@ -11,7 +11,7 @@ type Stated = (&'static str, u32, Vec<(Mark, Cuboid)>);
 
 /// The states, each with why it is there.
 fn states() -> picked::Cases<world_state::Value> {
-    use Mark::{Held, LetGo, Wanted};
+    use Mark::{Held, LetGo, MayHold, Wanted};
     // What lies below the origin along z, and above it.
     let (low, high) = (([-70, -65, -90], [71, 64, -2]), ([-70, -65, 3], [71, 64, 33]));
     let boxes: Vec<Stated> = vec![
@@ -20,7 +20,7 @@ fn states() -> picked::Cases<world_state::Value> {
         ("a box aligned to parts of 4 and 8 cells, all else left", 16, vec![(Wanted, ([-8, -8, -8], [0, 8, 8]))]),
         ("one cell", 3, vec![(Wanted, ([0; 3], [1; 3]))]),
         ("no box: nothing is asked for", 0, vec![]),
-        ("a plate one cell thick, ending within the world, what is below held", 8, vec![(Wanted, ([-10, -4, -9], [7, -3, 3])), (Held, low)]),
+        ("a plate one cell thick, ending within the world, what is below held, what is above maybe", 8, vec![(Wanted, ([-10, -4, -9], [7, -3, 3])), (Held, low), (MayHold, high)]),
         ("a box where no cell is, all below of no need", 4, vec![(Wanted, ([40, 41, 42], [47, 44, 43])), (LetGo, low)]),
         ("all numbers a cell has", 16, vec![(Wanted, ([i32::MIN; 3], [i32::MAX; 3]))]),
         ("a box of no extent on one axis, and one turned about, its end before its beginning", 5, vec![(Wanted, ([-4, 1, -4], [4, 1, 4])), (Wanted, ([5; 3], [-5; 3]))]),
