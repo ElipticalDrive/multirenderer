@@ -139,15 +139,13 @@ def contracts():
     for s in sources():
         if s.file.parent.parent != PARTS / "nodes" or s.file.name != "mod.rs" or "mr_core::node_type! " not in s.text:
             continue
-        found = {"takes": {}, "gives": {}, "roles takes": [], "roles gives": [], "cases": []}
+        found = {"takes": {}, "gives": {}, "roles takes": {}, "roles gives": {}, "cases": []}
         side = None
         for name, a, b in sections(s.text):
             inside = split(s.text[a:b])
             side = name if name in ("takes", "gives") else side
-            if name in ("takes", "gives"):
-                found[name] = {r.strip(): s.whole(t.strip()) for r, t in (i.split(":", 1) for i in inside)}
-            elif name == "roles":
-                found[f"roles {side}"] = inside
+            if name in ("takes", "gives", "roles"):
+                found[f"roles {side}" if name == "roles" else name] = {r.strip(): s.whole(t.strip()) for r, t in (i.split(":", 1) for i in inside)}
             elif name == "cases":
                 found["cases"] = [s.whole(i) for i in inside]
         name = s.file.parent.name
@@ -157,8 +155,8 @@ def contracts():
 
 
 def declaring(text, side, roles):
-    """The `text` of a node type's file with `roles` beside those its nodes' own inputs (`side` In) or
-    outputs (Out) may have, and the line of it saying so."""
+    """The `text` of a node type's file with `roles` (each `ROLE: TYPE`) beside those its nodes' own inputs
+    (`side` In) or outputs (Out) may have, and the line of it saying so."""
     found = sections(text)
     k = next(k for k, s in enumerate(found) if s[0] == SIDES[side][0])
     if k + 1 < len(found) and found[k + 1][0] == "roles":
@@ -175,7 +173,7 @@ def declaring(text, side, roles):
 @functools.cache
 def edges():
     """The Rust type each edge type carries, by the edge type's name."""
-    types = {t for c in contracts().values() for t in (*c.takes.values(), *c.gives.values())}
+    types = {t for c in contracts().values() for of in (c.takes, c.in_roles, c.gives, c.out_roles) for t in of.values()}
     types |= {f"{s.module}::Value" for s in sources() if "port" in MAKER.findall(s.text) and "pub type Value = " in s.text}
 
     def forms(t):
@@ -239,7 +237,7 @@ def stated():
             said = (home + s.whole(m[3] or ""), tuple(calls))
             by_role[of[2], m[4], m[5]][said] += 1
             contract = contracts()[of[2]]
-            if carried := (contract.takes if m[4] == "In" else contract.gives).get(m[5]):
+            if carried := ({**contract.takes, **contract.in_roles} if m[4] == "In" else {**contract.gives, **contract.out_roles}).get(m[5]):
                 by_edge[carried, m[4]][said[0], tuple(c for c in calls if not c[1])] += 1
     return by_role, by_edge
 
@@ -294,26 +292,31 @@ def nodes_of(kind):
 
 
 def asked_ports(given, side, contract, new):
-    """The node's own ports asked for, `ROLE:EDGE` each: ([(role, carried type, optional)], the roles new to the type)."""
+    """The node's own ports asked for, `ROLE` each, whose edge type its node type states, or `ROLE:EDGE` of a new
+    role: ([(role, carried type, optional)], the roles new to the type, each `ROLE: TYPE`)."""
     takes, what = SIDES[side]
-    common, own = ((contract.takes, contract.in_roles) if side == "In" else (contract.gives, contract.out_roles)) if contract else ({}, [])
+    common, own = ((contract.takes, contract.in_roles) if side == "In" else (contract.gives, contract.out_roles)) if contract else ({}, {})
     out, more = [], []
     for g in given:
-        m = re.fullmatch(r"([a-z][a-z0-9_]*):([^?]+)(\??)", g)
+        m = re.fullmatch(r"([a-z][a-z0-9_]*)(?::([^?]+))?(\??)", g)
         if not m or (m[3] and side == "Out"):
-            raise Refused(f"`{g}`: an {what} is `ROLE:EDGE`" + (", `?` after it where the node does without" if side == "In" else ""))
-        role, carried = m[1], edge(m[2])
+            raise Refused(f"`{g}`: an {what} is `ROLE`, or `ROLE:EDGE` where the role is new" + (", `?` after it where the node does without" if side == "In" else ""))
+        role, carried = m[1], edge(m[2]) if m[2] else own.get(m[1])
         if role in common:
             raise Refused(f"`{role}`: every node of `{contract.name}` {takes} it, and the skeleton has it from the type: leave it out")
         if role in [r for r, _, _ in out]:
             raise Refused(f"`{role}`: said twice")
+        if role in own and carried != own[role]:
+            raise Refused(f"`{role}`: of `{own[role]}` in every node of `{contract.name}`, not `{m[2]}`: leave the edge type out")
         if contract and role not in own:
             if not new:
-                line = declaring(contract.text, side, [role])[1]
+                line = declaring(contract.text, side, [f"{role}: {carried or 'TYPE'}"])[1]
                 known = f"the nearest is `{nearest(role, [*own, *common])}`" if own or common else "it has none"
                 raise Refused(f"`{role}`: no {what}'s role of `{contract.name}`; {known}. Where it is a new one: `--new`, "
                               f"and after `{takes}` of {contract.file.relative_to(ROOT)} the line `{line}`")
-            more.append(role)
+            more.append(f"{role}: {carried}")
+        if not carried:
+            raise Refused(f"`{role}`: a new role says its edge type: `{role}:EDGE`")
         out.append((role, carried, bool(m[3])))
     return out, more
 
@@ -424,7 +427,7 @@ def made(name, kind, takes=(), gives=(), reference=None, untested=False, languag
         declared = f"mr_core::node_type! {{\n    {camel(kind)}: \"TODO.\";\n    takes {{"
         fixed = [f"\n        {r}: {t}," for r, t, o in inputs if not o]
         declared += "".join(fixed) + ("\n    }\n" if fixed else "}\n")
-        if loose := [r for r, _, o in inputs if o]:
+        if loose := [f"{r}: {t}" for r, t, o in inputs if o]:
             declared += f"    roles {{ {', '.join(loose)} }}\n"
         declared += "    gives {" + "".join(f"\n        {r}: {t}," for r, t, _ in outputs) + "\n    }\n    cases {}\n    form: &[MetaField::IS_COMPARED],\n}\n"
         declared, uses = shortened(declared)
@@ -439,13 +442,16 @@ def refusals():
     """What is asked for wrongly is refused, saying what is there: the problems found."""
     kind = next(k for k, c in contracts().items() if c.in_roles and nodes_of(k)[1])
     contract, reference = contracts()[kind], nodes_of(kind)[1][0]
-    role, a_type = contract.in_roles[0], min(edges())
+    role, a_type = next(iter(contract.in_roles)), min(edges())
+    other = next(e for e, t in edges().items() if t != contract.in_roles[role])
     api = min(apis())
     ok = dict(name="skeleton", kind=kind, reference=reference)
     cases = [
         ("a type misspelled", {**ok, "kind": f"{kind}x"}, f"nearest is `{kind}`"),
         ("a role misspelled", {**ok, "takes": [f"{role}x:{a_type}"]}, f"nearest is `{role}`"),
-        ("the line a role lacks", {**ok, "takes": [f"{role}x:{a_type}"]}, f"roles {{ {', '.join([*contract.in_roles, f'{role}x'])} }}"),
+        ("the line a role lacks", {**ok, "takes": [f"{role}x:{a_type}"]}, f"{role}x: {edges()[a_type]} }}"),
+        ("a role of another edge type", {**ok, "takes": [f"{role}:{other}"]}, "leave the edge type out"),
+        ("a new role of no edge type", {**ok, "takes": [f"{role}x"], "new": True}, f"`{role}x:EDGE`"),
         ("an edge type misspelled", {**ok, "takes": [f"{role}:{a_type}x"]}, f"nearest is `{a_type}`"),
         ("a reference misspelled", {**ok, "reference": f"{reference}x"}, f"nearest is `{reference}`"),
         ("no word on its reference", {**ok, "reference": None}, reference),

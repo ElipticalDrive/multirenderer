@@ -8,8 +8,8 @@ copied from a reference.
 **Steps.**
 
 1. `scripts/new_component.py NAME --type TYPE --reference NODE` writes its skeleton from what the type
-   declares; its own inputs and outputs by `--takes ROLE:EDGE` (`?` after one it does without) and
-   `--gives ROLE:EDGE`, its languages by `--apis`; `--help` says the rest. One that is kin to another
+   declares; its own inputs and outputs by `--takes ROLE` (`?` after one it does without) and
+   `--gives ROLE` (`ROLE:EDGE` where the role is new to the type), its languages by `--apis`; `--help` says the rest. One that is kin to another
    is copied from it instead, `--like PATTERN`: that copy builds and passes PATTERN's checks until it
    is rewritten, and of a reference it is a technique naming it (`tested`), so a new reference states
    `("is", "reference")` and known answers itself. Either way each place to write is marked

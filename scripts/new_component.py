@@ -2,7 +2,7 @@
 """A new part to be written in place: a node's skeleton from its type, roles and edge types, or a copy of
 an existing part (a component, a node type, a world or a program) to rewrite.
 
-  scripts/new_component.py NAME --type TYPE [--takes ROLE:EDGE[?] ..] [--gives ROLE:EDGE ..]
+  scripts/new_component.py NAME --type TYPE [--takes ROLE[:EDGE][?] ..] [--gives ROLE[:EDGE] ..]
                            [--reference NODE | --untested] [--apis scalar,wgsl] [--new] [--dry-run]
   scripts/new_component.py NAME --like PATTERN [--dry-run]       a component
   scripts/new_component.py NAME --like KIND/PATTERN [--dry-run]  KIND: nodes, worlds or programs
@@ -10,12 +10,13 @@ an existing part (a component, a node type, a world or a program) to rewrite.
 
 `--type` (scripts/skeleton.py) writes a node of TYPE: what its contract says every node takes and gives,
 read from its `node_type!`, and the node's own inputs and outputs by `--takes` and `--gives`, `?` after an
-input it does without (quote these: `'colour:field<Rgb>'`); its function with a parameter per input, a
+input it does without; a role's edge type is the type's to say, `:EDGE` that of a role new to it
+(quote these: `'colour:field<Rgb>'`); its function with a parameter per input, a
 place for its code in each API of `--apis` whose code is text, and one for its answer to each corner case.
 `--reference`: the reference it is compared with, one of the type's; `--untested`: none. A type, role, edge
 type, reference or API that is not there is refused, naming the nearest that is. `--new`: a role the type
 lacks is meant, the line its declaration then needs being printed; or TYPE is, whose declaration is written
-too, from the same inputs (an input with `?` a role only) and outputs, NAME being its reference with two
+too, from the same inputs (one with `?` no node is required to have) and outputs, NAME being its reference with two
 known answers to fill in. The marks are those of a copy, below, and the steps that follow are printed alike.
 
 `--self-check`: each component gives a copy code to rewrite or is refused, what is asked for wrongly of
