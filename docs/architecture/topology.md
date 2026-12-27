@@ -82,10 +82,9 @@ Not decided.
   and not others.
 - **◇** An API is a part of the library, like a component or an edge type: it states its facts
   (whether values are its own language's values or words in the device's buffers; whether its code
-  can allocate while it runs; whether its code can be compiled together), the device slots it
-  reaches on the host, and how to open a back end on one. The core names no API and no device;
-  adding an API touches only its own files. Value types of the core itself are declared by every API
-  that needs them.
+  can be compiled together), the device slots it reaches on the host, and how to open a back end on
+  one. The core names no API and no device; adding an API touches only its own files. Value types of
+  the core itself are declared by every API that needs them.
 - Some APIs share resources across APIs (CUDA with Vulkan, for example), so nodes of different APIs
   in one unit can share data.
 
