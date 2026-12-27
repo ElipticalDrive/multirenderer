@@ -2194,6 +2194,72 @@ fn who_drops_a_program_does_not_wait_for_its_build() {
     assert_eq!(observed, Ok(Ok(())), "it waited for the build");
 }
 
+/// A program's back end goes with it whoever holds a keep beside it: one another thread took holds
+/// only what is opened for that thread. That is what it opens itself and what the threads doing work
+/// of its do, a piece of it or all they were started for; what they open goes with the keep.
+#[test]
+fn a_keep_holds_what_is_opened_for_whoever_took_it_alone() {
+    struct Counted(#[allow(dead_code)] Arc<()>);
+    impl Backend for Counted {
+        fn call(&self, node: &mut dyn DynNode, f: usize, io: &mut Io) {
+            node.call(f, io);
+        }
+    }
+    // Per back end alive one hold on `open`; on a device of its own, which no other test opens.
+    let open = Arc::new(());
+    let mut lib = lib();
+    let (api, to) = (&mut lib.apis_mut()[0].1, open.clone());
+    api.reaches = || vec![Reach { device: "kept_alone", host: true }];
+    api.open = crate::opener(move |_| Ok(Box::new(Counted(to.clone()))));
+    let structure = built(|s| _ = s.output(s.node("source").out("out")).named("o"));
+    let runs = || {
+        let mut p = Program::compile(&structure, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+        p.next_values().unwrap_or_else(|e| panic!("{e}"));
+    };
+    // Beside the opener's own hold and the one here.
+    let kept = || Arc::strong_count(&open) - 2;
+    let (taken, let_go) = (std::sync::Barrier::new(2), std::sync::Barrier::new(2));
+    let beside = std::thread::scope(|s| {
+        s.spawn(|| {
+            let _keep = crate::Keep::new();
+            taken.wait();
+            let_go.wait();
+        });
+        taken.wait();
+        runs();
+        let beside = kept();
+        let_go.wait();
+        beside
+    });
+    assert_eq!(beside, 0, "held by a keep another thread took");
+    let keep = crate::Keep::new();
+    runs();
+    assert_eq!(kept(), 1, "opened by who took it");
+    drop(keep);
+    assert_eq!(kept(), 0, "gone with it");
+    // Each piece waits for the other to begin: two threads do them, one of them not this one.
+    let share = crate::scheduler::Share::of(&crate::scheduler::Group::new("kept", 2));
+    let (both, keep) = (std::sync::Barrier::new(2), crate::Keep::new());
+    let here = std::thread::current().id();
+    let pieces = crate::scheduler::at_once(vec![(share.clone(), 0), (share, 1)], 2, |_| {
+        both.wait();
+        let elsewhere = std::thread::current().id() != here;
+        if elsewhere {
+            runs();
+        }
+        elsewhere
+    });
+    assert!(pieces.contains(&true), "a piece on another thread");
+    assert_eq!(kept(), 1, "opened by a piece of its work");
+    drop(keep);
+    assert_eq!(kept(), 0, "gone with it");
+    let keep = crate::Keep::new();
+    std::thread::scope(|s| s.spawn(Keeps::following(runs)).join().unwrap());
+    assert_eq!(kept(), 1, "opened by a thread doing its work");
+    drop(keep);
+    assert_eq!(kept(), 0, "gone with it");
+}
+
 /// A knob the system itself gives a node is no component's to declare: its value would never
 /// reach the component's code.
 #[test]

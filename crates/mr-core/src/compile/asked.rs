@@ -213,11 +213,11 @@ impl Program {
         let send = self.asking.send.clone();
         self.asking.preparing.push((asked.clone(), generation));
         let thread = std::thread::Builder::new().name("outputs asked for compiled".into());
-        let spawned = thread.spawn(move || {
+        let spawned = thread.spawn(super::Keeps::following(move || {
             let begun = Instant::now();
             let made = Program::compiled_beside(&structure, &lib, options, running, Some(&structure));
             let _ = send.send((asked, generation, begun.elapsed(), made));
-        });
+        }));
         if let Err(e) = spawned {
             let asked = self.asking.preparing.pop().expect("pushed").0;
             self.asking.refused.push((asked, format!("no thread to compile it on: {e}")));

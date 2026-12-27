@@ -27,7 +27,7 @@ use std::{
 use crate::{
     asking::{Answer, Request},
     compile::{
-        BuildCost, EdgeShown, Failure, Format, Invalid, Output, Program, SwapCheck, panic_text,
+        BuildCost, EdgeShown, Failure, Format, Invalid, Keeps, Output, Program, SwapCheck, panic_text,
     },
     features::Supported,
     input::{InputElement, InputSet},
@@ -578,7 +578,7 @@ impl Renderer {
         let (make, reasons) = (self.make.clone(), self.reasons.clone());
         self.thread = std::thread::Builder::new()
             .name(self.name.clone())
-            .spawn(move || {
+            .spawn(Keeps::following(move || {
                 let mut program = match restart {
                     None => made(&make, &reasons),
                     Some(restart) => {
@@ -590,7 +590,7 @@ impl Renderer {
                 for job in inbox {
                     job(&mut program);
                 }
-            })
+            }))
             .ok();
         self.jobs = self.thread.is_some().then_some(jobs);
     }

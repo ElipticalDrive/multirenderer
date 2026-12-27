@@ -1220,9 +1220,9 @@ fn give_back_freed() {
 
 /// `f` of each of `items`, in their order, computed at once on the cores of the machine
 /// ([`crate::cores::Pool::machine`]), those a program's default unit runs on, by their threads and
-/// the one calling: each takes the next item not yet taken, so a slow one holds up no other, and
-/// holds a [`crate::Keep`] while it works. What is shown is what one thread doing them one
-/// after the other would show, sooner. Each item is worked on holding a token of the pool, so all
+/// the one calling: each takes the next item not yet taken, so a slow one holds up no other. One
+/// [`crate::Keep`] holds the devices all of them open. What is shown is what one thread doing
+/// them one after the other would show, sooner. Each item is worked on holding a token of the pool, so all
 /// the calls of every process of the user do no more at once than the machine has cores;
 /// [`each_at_once_in`] takes them from another pool. A panic of `f` is raised again here.
 pub fn each_at_once<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
@@ -1243,10 +1243,7 @@ pub fn each_at_once_in<T: Sync, R: Send>(
     // The devices stay open from item to item, whichever threads do them.
     let _keep = crate::Keep::new();
     let share = crate::scheduler::Share::of(&pool.group());
-    let work = |item: &T| {
-        let _keep = crate::Keep::new();
-        pool.run(|| f(item))
-    };
+    let work = |item: &T| pool.run(|| f(item));
     crate::scheduler::at_once(items.iter().map(|i| (share.clone(), i)).collect(), at_most, work)
 }
 

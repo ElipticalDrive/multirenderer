@@ -199,9 +199,9 @@ impl Program {
         let (send, arrive) = channel();
         let given = structure.clone();
         let thread = std::thread::Builder::new().name("a structure handed compiled".into());
-        let spawned = thread.spawn(move || {
+        let spawned = thread.spawn(super::Keeps::following(move || {
             let _ = send.send(beside(&given, &lib, options, running, own.then_some(&given)));
-        });
+        }));
         spawned.map_err(|e| format!("no thread to compile it on: {e}"))?;
         Ok(Compiling { with, structure, arrive })
     }

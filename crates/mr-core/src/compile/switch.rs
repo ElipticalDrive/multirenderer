@@ -252,10 +252,10 @@ impl Switches {
         let running = Running { computes: self.outputs.clone(), ..program.running() };
         let send = self.send.clone();
         self.preparing.push((c.clone(), generation));
-        let spawned = std::thread::Builder::new().name("a switch prepared".into()).spawn(move || {
+        let spawned = std::thread::Builder::new().name("a switch prepared".into()).spawn(super::Keeps::following(move || {
             let made = Program::compiled_beside(&structure, &lib, options, running, Some(&structure));
             let _ = send.send((c, generation, made));
-        });
+        }));
         if let Err(e) = spawned {
             let c = self.preparing.pop().expect("pushed").0;
             self.refused.push((c, format!("no thread to compile it on: {e}")));

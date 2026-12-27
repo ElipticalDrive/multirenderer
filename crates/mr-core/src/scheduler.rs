@@ -46,7 +46,7 @@ use std::{
     sync::{Arc, Condvar, Mutex, MutexGuard, atomic::{AtomicU64, AtomicUsize, Ordering}},
 };
 
-use crate::{cores::Pool, topology::{Driven, RanOn, WHOLE}};
+use crate::{compile::Keeps, cores::Pool, topology::{Driven, RanOn, WHOLE}};
 
 /// What a step of a task did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -378,7 +378,7 @@ pub(crate) fn at_once<T: Send, R: Send>(items: Vec<(Arc<Share>, T)>, most: usize
     // SAFETY: only the lifetime changes, which a pointer does not hold anyone to (see `Call`).
     let one = unsafe { std::mem::transmute::<*const (dyn Fn(usize) + Sync), *const (dyn Fn(usize) + Sync + 'static)>(one) };
     let left = Mutex::new(lane_of.len());
-    let call = Arc::new(Call { lanes, run: one, asker: asker(), left, ended: Condvar::new() });
+    let call = Arc::new(Call { lanes, run: one, asker: asker(), keeps: Keeps::here(), left, ended: Condvar::new() });
     // The thread asking does one of the first lane's; every other may have a thread.
     let mut more = most.max(1) - 1;
     for (k, lane) in call.lanes.iter().enumerate().filter(|(_, l)| !l.share.deterministic) {
@@ -430,6 +430,8 @@ struct Call {
     run: *const (dyn Fn(usize) + Sync),
     /// Whose work it is.
     asker: Arc<str>,
+    /// Those holding what the asker opens, and so what an item does.
+    keeps: Keeps,
     /// How many items have not ended.
     left: Mutex<usize>,
     ended: Condvar,
@@ -448,7 +450,7 @@ impl Call {
         let before = ASKER.replace(Some(self.asker.clone()));
         // SAFETY: an item was left to begin, and `at_once` neither returns nor unwinds before
         // every item has begun and ended: what `run` points at is there.
-        unsafe { (*self.run)(k) };
+        self.keeps.clone().during(|| unsafe { (*self.run)(k) });
         ASKER.set(before);
         let mut left = locked(&self.left);
         *left -= 1;

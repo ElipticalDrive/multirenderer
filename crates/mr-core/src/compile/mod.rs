@@ -165,6 +165,7 @@ pub use builds::{BuildCost, BuildWhen};
 pub use edges::{EdgeHow, EdgeShown, FnGiven, Given, REPLACES};
 pub use failure::{Failure, Invalid, REQUIRE_GPU, Why, not_opened, refuse, said, unfinished, unreachable};
 pub use keep::Keep;
+pub(crate) use keep::Keeps;
 pub use options::{Builds, Merge, OptionDecl, Options};
 pub use run::{Lives, Output, StoredOutput};
 pub use share::{Format, Shared};
