@@ -2,12 +2,14 @@
 """The contract of a kind of thing, printed: what one must keep, and what holds it to that.
 
   scripts/contract.py              the kinds, each with the type declaring one and its promises counted
-  scripts/contract.py KIND...      each printed: what its type declares, then every promise (the
-                                   section of the constitution it cites, by number and title, as
-                                   `spec.py N` prints it whole, or its own words), who keeps it
-                                   and what holds it
+  scripts/contract.py KIND...      each printed: what its type declares, then every promise: each
+                                   section of the constitution cited, once, by number and title,
+                                   with what it states (the first sentence of each of its points;
+                                   `spec.py N` prints it whole), or the promise's own words; under
+                                   it, for each promise, who keeps it and what holds it
   scripts/contract.py --unheld     the promises nothing holds, then the constitution's sections
                                    no promise cites
+  scripts/contract.py --self-check every section cited is printed with what it states, once
 
 Read as text from the tables (`crates/*/tests/contract.rs`), whose tests hold that they are true
 (`check.py test contract`). It states nothing itself."""
@@ -77,6 +79,54 @@ def holding(where, new=False):
     return found
 
 
+def stated(text):
+    """What the section `text` states: the first sentence of each of its points (of a row of the
+    vocabulary, its meaning), without the marks of who decided it and when."""
+    if text.startswith("|"):
+        points = [text.rstrip("| ").split(" | ", 2)[-1]]
+    else:
+        # A point: a paragraph, or an item of a list at its top (what is indented belongs to it).
+        points = re.split(r"\n(?=- )|\n\n(?=\S)", text.split("\n", 1)[-1].strip())
+    out = []
+    for point in points:
+        whole = re.sub(r"\s+", " ", point.removeprefix("- ")).replace("**◇** ", "")
+        whole = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", re.sub(r" \((?:[^()]*\b)?owner,[^()]*\)|^\((?:owner|derived),[^()]*\) ", "", whole))
+        out.append(re.split(r"(?<=[.:])\s(?=[A-Z*`\"-])", whole, maxsplit=1)[0])
+    return [p for p in out if p]
+
+
+def printed(promises, text, sections):
+    """The lines of `promises`, those citing one section together under its title (`text`) and what
+    it states (`sections`), where the first of them stands."""
+    out, done = [], set()
+    for rule, says, by, _, how in promises:
+        if rule in done:
+            continue
+        done |= {rule} - {""}
+        alike = [p for p in promises if p[0] == rule] if rule else [(rule, says, by, _, how)]
+        out.append(f"* {text.get(rule, rule) if rule else says}")
+        out += [f"    {s}" for s in (stated(sections[rule][2]) if rule in sections else [])]
+        out += [f"    - kept by {KEEPS[p[2]]}; held by {p[4]}" for p in alike]
+    return out
+
+
+def self_check():
+    """Every section a kind cites is printed once, with what it states, and every promise under
+    one; 0 when so."""
+    text, sections, bad, cited = rules(), spec.by_number(), [], 0
+    for name, _, promises in kinds():
+        lines = printed(promises, text, sections)
+        for rule in {p[0] for p in promises} - {""}:
+            cited += 1
+            at = [i for i, l in enumerate(lines) if l == f"* {text.get(rule, rule)}"]
+            if len(at) != 1 or not re.match(r"    [^- ].{9}", lines[at[0] + 1]):
+                bad.append(f"{name}: {rule} printed {len(at)} times, or without what it states")
+        if sum(l.startswith("    - kept by ") for l in lines) != len(promises):
+            bad.append(f"{name}: not every promise is printed")
+    print(f"contract --self-check: {'ok' if not bad else 'FAILED'} ({cited} citations)", *bad, sep="\n  " if bad else "")
+    return 1 if bad else 0
+
+
 def rules():
     """The constitution's sections: number -> its number, title and file."""
     return {n: f"[{n}] {title} ({file})" for n, (file, title, _) in spec.by_number().items()}
@@ -123,6 +173,8 @@ def first(text):
 
 def main():
     args, all_kinds, text = sys.argv[1:], kinds(), rules()
+    if args == ["--self-check"]:
+        return self_check()
     if args == ["--unheld"]:
         cited = set()
         for name, _, promises in all_kinds:
@@ -148,9 +200,7 @@ def main():
         name, ty, promises = found[0]
         print(f"# {name}\n")
         print("\n".join(declared(ty)) + "\n")
-        for rule, says, by, _, how in promises:
-            print(f"* {text.get(rule, rule) if rule else says}\n    kept by {KEEPS[by]}; held by {how}")
-        print()
+        print("\n".join(printed(promises, text, spec.by_number())) + "\n")
     return 0
 
 

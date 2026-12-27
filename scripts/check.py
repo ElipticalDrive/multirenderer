@@ -1136,7 +1136,7 @@ def windows_checks():
 beside = {}
 
 
-CHOOSING = [["check.py", "changed", "--self-check"], ["new_component.py", "--self-check"]]
+CHOOSING = [["check.py", "changed", "--self-check"], ["new_component.py", "--self-check"], ["contract.py", "--self-check"]]
 
 
 def step(w):
