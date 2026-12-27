@@ -68,7 +68,7 @@ use std::sync::Arc;
 
 use crate::stream;
 use crate::structure::{EdgeSpec, End, BuiltStructure, NodeSpec};
-use crate::{Access, Component, Domain, DynNode, Field, FnDecl, Invalid, Io, Library, Need, Out, Port, Read, Stored, Value, Why, Write};
+use crate::{Access, Component, Domain, DynNode, Field, FnDecl, Invalid, Io, Library, Out, Port, Read, Stored, Value, Why, Write};
 
 /// How far a piece of a value reads into its neighbours.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -541,29 +541,9 @@ impl Side {
     }
 }
 
-/// A port named `name` of the type of `of`, without what `of` states of its own node.
+/// A port named `name` of the type of `of`, as a generic node has it: taking an asynchronous edge.
 pub(crate) fn bare(of: &Port, name: &'static str) -> Port {
-    Port {
-        name,
-        need: Need::Always,
-        asynchronous: true,
-        within: vec![],
-        offers: vec![],
-        uses: vec![],
-        only_with: vec![],
-        carries: vec![],
-        reads: vec![],
-        gives: vec![],
-        truth_of: None,
-        towards: None,
-        labelled: false,
-        kept_as: None,
-        reads_own: None,
-        receiver: None,
-        says: None,
-        hears: None,
-        ..of.clone()
-    }
+    of.of_its_type(name).asynchronous()
 }
 
 /// A name for the generic part `word` of the type of `of` by the split `by`: one per type and

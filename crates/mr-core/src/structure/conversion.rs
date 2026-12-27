@@ -8,8 +8,9 @@ use crate::{Access, Component, Domain, DynNode, FnDecl, Io, Library, MetaField, 
 
 /// A conversion a program defines: a struct whose fields are its settings, placed by
 /// [`Structure::add`](super::Structure::add), each value placed a component of its own. Its code
-/// runs once a run, in the native APIs of the library it is compiled with. An output of the type
-/// of an input carries that input's features ([`Port::carries`](field@Port::carries)).
+/// runs once a run, in the native APIs of the library it is compiled with. Its ports state what their
+/// types do; an output supports the features of the inputs its type states it carries, and no other
+/// ([`conversion!`](crate::conversion)).
 pub trait Conversion: Clone + Send + Sync + 'static {
     /// Its component's name (a number follows it for each value placed after the first).
     const NAME: &'static str;
@@ -43,6 +44,8 @@ pub trait Converted<'s>: Placed<'s> {
     type Gives;
     /// The type's declaration.
     fn declared() -> NodeType;
+    /// Per output, by name, the inputs it carries ([`Port::carries`](field@Port::carries)), as stated.
+    fn carried() -> Vec<(&'static str, Vec<&'static str>)>;
     /// What a call takes.
     fn taken<'a>(io: &'a Io) -> Self::Takes<'a>;
     /// Stores what a call gives.
@@ -84,20 +87,24 @@ impl<C: Conversion> Part for C {
 fn component<C: Conversion>(c: &C, lib: &Library) -> Component {
     let ty = <C::Is<'static> as Converted>::declared();
     let made = lib.made();
-    let ports = |given: bool| made.parts.iter().flat_map(move |p| if given { &p.component.outputs } else { &p.component.inputs });
-    // Taken or given as the library's components take or give a value of the type, else as the
-    // type is declared; one the library has not is a plain value of the process.
-    let port = |name: &'static str, e: crate::EdgeOf, given: bool| {
-        let like = ports(given).chain(ports(!given)).chain(&made.edges).find(|p| p.typed() == e.ty && p.truth_of.is_none());
-        let plain = || Port { ty: e.ty, ty_name: e.ty_name, ..Port::of::<()>(name) };
-        like.map_or_else(plain, |p| of_its_type(p, name))
+    // As the type is declared, a member of a whole within the whole, as every component takes and
+    // gives it; one the library has not is a plain value of the process.
+    let port = |name: &'static str, e: crate::EdgeOf| {
+        let member = made.edges.iter().find_map(|p| Some((p.of_its_type(name), Some(p.member_of(e.ty)?))));
+        let whole = || made.edges.iter().find(|p| p.ty == e.ty).map(|p| (p.of_its_type(name), None));
+        member.or_else(whole).unwrap_or_else(|| (Port { ty: e.ty, ty_name: e.ty_name, ..Port::of::<()>(name) }, None))
     };
-    let inputs: Vec<Port> = ty.inputs.iter().map(|i| port(i.name, i.edge, false)).collect();
-    // A value given of a type taken is that one changed: it carries its features.
+    let input = |i: &crate::InputOf| match port(i.name, i.edge) {
+        (p, Some(part)) => p.reads(part),
+        (p, None) => p,
+    };
+    let carried = <C::Is<'static> as Converted>::carried();
     let output = |o: &crate::OutputOf| {
-        let carries = ty.inputs.iter().filter(|i| i.edge.ty == o.edge.ty).map(|i| i.name).collect();
-        Port { carries, ..port(o.name, o.edge, true) }
+        let (p, part) = port(o.name, o.edge);
+        let p = part.into_iter().fold(p, Port::gives);
+        carried.iter().filter(|c| c.0 == o.name).flat_map(|c| &c.1).fold(p, |p, input| p.carries(input))
     };
+    let inputs: Vec<Port> = ty.inputs.iter().map(input).collect();
     let how = |p: &Port| if p.stored_form().is_some() { Access::AtAny } else { Access::Calls };
     let function = FnDecl {
         reads: inputs.iter().enumerate().map(|(input, p)| Read::Input { input, how: how(p) }).collect(),
@@ -118,32 +125,12 @@ fn component<C: Conversion>(c: &C, lib: &Library) -> Component {
     .passive()
 }
 
-/// A port named `name` of the type of `like`, without what `like` states of its own component:
-/// of the parts it reads or gives, only the member it stands as ([`Port::standing`]).
-fn of_its_type(like: &Port, name: &'static str) -> Port {
-    let (reads, gives) = if like.standing().is_some() { (like.reads.clone(), like.gives.clone()) } else { Default::default() };
-    Port {
-        name,
-        reads,
-        gives,
-        need: crate::Need::Always,
-        asynchronous: false,
-        within: vec![],
-        offers: vec![],
-        uses: vec![],
-        only_with: vec![],
-        carries: vec![],
-        receiver: None,
-        says: None,
-        hears: None,
-        ..like.clone()
-    }
-}
-
 /// Declares the node type of a program's own conversions ([`Conversion`]), as
 /// [`node_type!`](crate::node_type) declares a library's, and what a run of one takes and gives:
 /// `Takes`, a reference per input, and `Gives`, a value per output, by their names; `of` states
-/// what each output's data comes from, as there. One to a module.
+/// what each output's data comes from, as there. `carries` states, as `output: [inputs]`, that an
+/// output is those inputs changed and supports the features they do; one stating nothing supports
+/// none, and is refused, by the edge into its node, where it is asked one. One to a module.
 #[macro_export]
 macro_rules! conversion {
     (
@@ -151,6 +138,7 @@ macro_rules! conversion {
         takes { $($input:ident: $takes:ty),+ $(,)? }
         gives { $($output:ident: $gives:ty),+ $(,)? }
         $(of { $($of:tt)* })?
+        $(carries { $($made:ident: [$($source:ident),* $(,)?]),+ $(,)? })?
     ) => {
         $crate::node_type! {
             $name: $doc;
@@ -182,6 +170,11 @@ macro_rules! conversion {
             type Gives = Gives;
             fn declared() -> $crate::NodeType {
                 node_type()
+            }
+            fn carried() -> Vec<(&'static str, Vec<&'static str>)> {
+                // Each a port of its: another name does not compile.
+                let _ = |_takes: Takes, _gives: Gives| { $($(let _ = (&_gives.$made, $(&_takes.$source),*);)+)? };
+                vec![$($((stringify!($made), vec![$(stringify!($source)),*])),+)?]
             }
             fn taken<'a>(io: &'a $crate::Io) -> Takes<'a> {
                 let mut inputs = 0..;

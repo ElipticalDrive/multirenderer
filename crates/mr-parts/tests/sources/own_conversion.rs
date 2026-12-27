@@ -14,6 +14,7 @@ mr_core::conversion! {
     Brightened: "Brightens a view's colours.";
     takes { colour: Value<Rgb>, view: View }
     gives { colour: Value<Rgb> }
+    carries { colour: [colour] }
 }
 
 /// Brightens by a factor, the more the higher in the view: by none at its lowest row.

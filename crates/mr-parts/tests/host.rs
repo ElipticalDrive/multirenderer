@@ -28,6 +28,8 @@ mod own_sky;
 mod own_conversion;
 #[path = "sources/own_painting.rs"]
 mod own_painting;
+#[path = "sources/own_taking.rs"]
+mod own_taking;
 
 use own_sky::own;
 
@@ -326,4 +328,18 @@ fn a_conversion_stands_between_the_library_s_components() {
     assert!(words(&outputs, "painted").iter().all(|w| *w == 0.5f32.to_bits()));
     assert_eq!(words(&outputs, "shown").len(), words(&outputs, "painted").len());
     assert_ne!(words(&outputs, "shown"), words(&outputs, "painted"));
+}
+
+/// A port of a program's own conversion states what its type does and nothing a component of the
+/// library states of its own: it starts as no input the conversion has not, asks for no feature, and
+/// a member of a whole is taken and given within the whole, as the library's components do.
+#[test]
+fn a_conversion_s_ports_state_their_types_alone() {
+    let a = mr_parts::assembled(|s| own_taking::Renderer.build(s)).unwrap();
+    assert_eq!(mr_core::meta::refused(&a.library), Vec::<String>::new());
+    let c = a.library.component("take").unwrap();
+    let asked: Vec<_> = c.inputs.iter().filter(|p| p.spare || !p.features().is_empty()).map(|p| p.name).collect();
+    assert_eq!(asked, Vec::<&str>::new());
+    let mut program = Program::compile_with(&a.structure, &a.library, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(words(&outputs_at(&mut program, SIZE).unwrap(), "faces").is_empty());
 }

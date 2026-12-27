@@ -189,12 +189,11 @@ impl Declared {
     /// reads of a type's parts and says back over its edges its own process has held it to.
     pub fn component(&self, lib: &Library) -> Component {
         let made = lib.made();
-        let ports: Vec<&Port> = made.ports().chain(&made.edges).collect();
         let port = |d: &DeclaredPort| {
-            let like = ports.iter().find(|p| p.ty_name == d.ty).map(|p| (*p).clone());
-            let like = like.unwrap_or_else(|| Port { ty_name: d.ty, ..Port::of::<Unknown>(d.name) });
-            let (need, asynchronous) = (d.need, d.asynchronous);
-            Port { name: d.name, need, asynchronous, starts_as: d.starts_as, kept_as: d.kept_as, reads_own: d.reads_own, list: d.list, carries: d.carries.clone(), gives: d.gives.clone(), within: vec![], only_with: vec![], reads: vec![], back: None, receiver: None, says: None, hears: None, ..like }
+            let of = made.edges.iter().find(|p| p.ty_name == d.ty).map(|p| p.of_its_type(d.name));
+            let of = of.unwrap_or_else(|| Port { ty_name: d.ty, ..Port::of::<Unknown>(d.name) });
+            let DeclaredPort { need, asynchronous, starts_as, kept_as, reads_own, list, .. } = *d;
+            Port { need, asynchronous, starts_as, kept_as, reads_own, list, carries: d.carries.clone(), gives: d.gives.clone(), back: None, ..of }
         };
         let name = self.name;
         Component {

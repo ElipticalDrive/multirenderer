@@ -362,6 +362,33 @@ impl Port {
             handed_on: false,
         }
     }
+    /// A port named `name` of its type, holding the parts it holds, stating what the type states and
+    /// nothing this one states of its node: the one place telling the two apart.
+    pub(crate) fn of_its_type(&self, name: &'static str) -> Port {
+        // Every field named: one added says here whose it is. First the type's.
+        let Port {
+            ty, ty_name, code, own_code, stored, splittings, streamings, element, type_fns, empty, parts, held, category, changes, back, together,
+            numbered, generators, follows,
+            // Its node's.
+            name: _, need: _, spare: _, asynchronous: _, starts_as: _, kept_as: _, reads_own: _, list: _, within: _, offers: _, uses: _,
+            only_with: _, carries: _, reads: _, only_while: _, needed_while: _, gives: _, truth_of: _, towards: _, labelled: _, receiver: _,
+            says: _, hears: _, handed_on: _,
+        } = self.clone();
+        Port {
+            ty, ty_name, code, own_code, stored, splittings, streamings, element, type_fns, empty, parts, held, category, changes, back, together,
+            numbered, generators, follows,
+            ..Port::of::<()>(name)
+        }
+    }
+    /// The member of its type, to any depth, that is of Rust type `ty`, as a port reads or gives it
+    /// (`PART`, `PART.SUB`), if one is.
+    pub(crate) fn member_of(&self, ty: TypeId) -> Option<&'static str> {
+        let parts = self.parts.as_ref().filter(|p| p.members)?;
+        parts.parts.iter().enumerate().find_map(|(k, part)| {
+            let m = self.member(k);
+            if m.ty == ty { Some(part.name) } else { m.member_of(ty).map(|sub| crate::members::name(part.name, sub)) }
+        })
+    }
     /// The name the user sees for its type: its category's whole name ([`Category::named`]); a
     /// type declaring none (only tests' own types) by its Rust type's name, paths cut.
     pub fn category_name(&self) -> String {

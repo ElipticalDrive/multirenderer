@@ -628,6 +628,88 @@ fn two_outputs_of_one_structure_support_different_sets() {
     assert_eq!(first_words(&mut p), [("a".to_string(), 11), ("b".to_string(), 11)]);
 }
 
+/// Conversions a program defines, each taking values of a type features concern.
+mod own {
+    use mr_core::structure::Conversion;
+
+    use super::Words;
+
+    /// Gives another thing than the words it takes.
+    pub mod counted {
+        use super::*;
+
+        mr_core::conversion! {
+            Counted: "Counts words.";
+            takes { x: Words }
+            gives { out: Words }
+        }
+
+        #[derive(Clone)]
+        pub struct Count;
+
+        impl Conversion for Count {
+            const NAME: &'static str = "count";
+            const DOC: &'static str = "How many words it takes.";
+            type Is<'s> = Counted<'s>;
+            fn run(&mut self, takes: Takes) -> Gives {
+                Gives { out: Words(vec![takes.x.0.len() as u32]) }
+            }
+        }
+    }
+
+    /// Gives the words it takes, changed.
+    pub mod doubled {
+        use super::*;
+
+        mr_core::conversion! {
+            Doubled: "Doubles words.";
+            takes { x: Words }
+            gives { out: Words }
+            carries { out: [x] }
+        }
+
+        #[derive(Clone)]
+        pub struct Double;
+
+        impl Conversion for Double {
+            const NAME: &'static str = "double";
+            const DOC: &'static str = "Each word twice as large.";
+            type Is<'s> = Doubled<'s>;
+            fn run(&mut self, takes: Takes) -> Gives {
+                Gives { out: Words(takes.x.0.iter().map(|w| 2 * w).collect()) }
+            }
+        }
+    }
+}
+
+/// An output of a program's own conversion supports no feature by silence, though it is of the
+/// type of an input: asked one, it is refused, naming the edge where support is lost. One stating
+/// that it carries the input supports what that does.
+#[test]
+fn a_conversion_supports_no_feature_by_silence() {
+    let shown = |place: &dyn for<'s> Fn(&'s Structure, Node<'s>)| {
+        let s = Structure::default();
+        let (v, glow, base, shiny) = (requesting(&s, &[("shine", 1)]), s.input("Words").named("g"), s.node("base").named("base"), s.node("shiny").named("s"));
+        shiny.read("view", v);
+        shiny.read("x", base.out("out"));
+        shiny.read("glow", glow);
+        place(&s, shiny);
+        s.assembled(planted_library(&Arc::default())).unwrap()
+    };
+    let silent = shown(&|s, shiny| {
+        s.output(s.add(own::counted::Count).x(shiny.out("out")).out).named("a");
+    });
+    let e = refused(&silent.structure, &silent.library);
+    assert!(holds(&e, Why::Unsupported, "a, v", &["`shine`", "`s.out -> count.x`"]), "{e:?}");
+    let stated = shown(&|s, shiny| {
+        s.output(s.add(own::doubled::Double).x(shiny.out("out")).out).named("a");
+    });
+    let mut p = compiled(&stated.structure, &stated.library).unwrap();
+    assert_eq!(p.features()[0].supported, ["shine"]);
+    p.set_input("g", &InputElement::of("Words", &[]), vec![10]).unwrap();
+    assert_eq!(first_words(&mut p), [("a".to_string(), 22)]);
+}
+
 /// A planted kind of information apart from [`LOOK`], carried by [`Share`], and a planted feature
 /// concerning both.
 const PASSING: Kind = Kind { name: "passing", doc: "planted" };

@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use crate::{
-    Component, Domain, DynNode, FnDecl, Io, Library, Need, Out, Port, Read, Write,
+    Component, Domain, DynNode, FnDecl, Io, Library, Out, Port, Read, Write,
     compile::{Invalid, Why},
     structure::{BuiltStructure, INPUT_PORT, NodeSpec},
 };
@@ -56,25 +56,7 @@ pub(crate) fn input_port(made: &crate::meta::Made, p: &Port) -> Port {
     // A type exists only with the features every port of it does: one port's own are no type's.
     let mut only_with = p.only_with.clone();
     only_with.retain(|f| made.ports().filter(|q| q.ty == p.ty).all(|q| q.only_with.contains(f)));
-    // The type's own facts and the features it exists only with: what one port of it
-    // states of its node (its regions, functions, parts read, given or carried) is no
-    // input's.
-    Port {
-        name: INPUT_PORT,
-        need: Need::Always,
-        asynchronous: false,
-        within: vec![],
-        offers: vec![],
-        uses: vec![],
-        only_with,
-        carries: vec![],
-        reads: vec![],
-        gives: vec![],
-        receiver: None,
-        says: None,
-        hears: None,
-        ..p.clone()
-    }
+    Port { only_with, ..p.of_its_type(INPUT_PORT) }
 }
 
 /// [`stored_types`] of the declarations `made`.
@@ -432,25 +414,7 @@ fn opened_port(structure: &BuiltStructure, lib: &Library, name: &str) -> Result<
         c.inputs.into_iter().find(|p| p.name == e.to.port)
     });
     let p = reader.ok_or("open functions enter by it, and no input of a known component reads them")?;
-    Ok(Port {
-        name: INPUT_PORT,
-        need: Need::Always,
-        asynchronous: false,
-        starts_as: None,
-        kept_as: None,
-        reads_own: None,
-        within: vec![],
-        offers: vec![],
-        uses: vec![],
-        only_with: vec![],
-        carries: vec![],
-        reads: vec![],
-        gives: vec![],
-        receiver: None,
-        says: None,
-        hears: None,
-        ..p
-    })
+    Ok(p.of_its_type(INPUT_PORT))
 }
 
 impl Input {
