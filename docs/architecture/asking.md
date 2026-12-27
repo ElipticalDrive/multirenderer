@@ -28,10 +28,13 @@ How what an asynchronous edge carries is asked for and handed over. When a secti
 - There are two kinds of request. An *update* gets one answer. A *subscription* gets one at every
   change, or, by a knob of the receiver, changes batched, which costs less to send and arrives later
   (owner, 2026-12-26). **◇** Its first answer is what holds now, so nothing falls between asking
-  and subscribing; it stands until its maker replaces or ends it.
+  and subscribing; it stands until its maker replaces or ends it. An update is the same, ended by
+  its answer. So one request of each maker stands on an edge at most: a newer one replaces it,
+  answered or not, and what the older already brought is more than wanted ([G35]).
 - The edge provides the means of transfer and no strategy: the sender has its own for sending, the
   receiver its own for requesting (owner, 2026-12-26).
-- **◇** A reader that says nothing of what it wants subscribes to everything the edge carries, each
-  next value as it has room for it ([G18]).
+- **◇** A reader that says nothing of what it wants subscribes to each next value as it has room
+  for it ([G18]). What is wanted of an edge is what its readers ask for together, and everything
+  where none of them asks ([G27]); a passive reader ([G30]) takes what that brings.
 - Data transferred synchronously is simpler and is routed more directly (owner, 2026-12-26):
   **◇** a ray's steps through a volume are reads in place, no requests.
