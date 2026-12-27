@@ -237,7 +237,7 @@ impl Hand {
     /// The name of `item` (a node, an input, an output) beside the line that makes it.
     pub fn named(&self, item: &Item) -> Rect {
         let (Item::Node(name) | Item::Input(name) | Item::Output(name)) = item else { panic!("{item:?} has no name") };
-        let line = self.app.editor.shown().unwrap().doc.line_of(&Made::Item(item.clone())).unwrap_or_else(|| panic!("no line makes {item:?}"));
+        let line = self.app.editor.shown().unwrap().doc.line_of(&Made::Item(item.clone())).unwrap_or_else(|| panic!("no line makes {item:?}; said: {:?}", self.app.editor.log.iter().map(|l| &l.text).collect::<Vec<_>>()));
         let from = self.band(line).min;
         // The row's first words, or after a mark: left of any other row's readers of that name.
         let there = self.clipped.iter().filter(|t| t.0 == *name && t.2.contains(t.1.left_center()) && t.1.center().y > from);
@@ -394,7 +394,22 @@ pub fn own_dir() -> Scratch {
 /// The source `text` with its rays cast by `jittered_rays` instead: rays with knobs to set, among them
 /// `seed`, 1 by default, of no range.
 pub fn keyed(text: String) -> String {
+    assert!(text.contains("Primary"), "no `Primary` in:\n{text}");
     text.replace("Primary", "JitteredRays")
+}
+
+/// A source with a part of it changed.
+pub trait Replaced {
+    /// It with the first `from` in it replaced by `to`; a test whose `from` is nowhere in it fails.
+    fn replaced(&self, from: &str, to: &str) -> String;
+}
+
+impl Replaced for str {
+    #[track_caller]
+    fn replaced(&self, from: &str, to: &str) -> String {
+        assert!(self.contains(from), "no `{from}` to replace in:\n{self}");
+        self.replacen(from, to, 1)
+    }
 }
 
 /// Whether the devices the shipped program `name` asks for open here; said where they do not.
@@ -596,9 +611,7 @@ pub fn far_off(pose: mr_parts::flown::Pose) -> mr_parts::flown::Pose {
 /// The text of the program `discover`, its discoverer given the volume of a second storage beside
 /// the walk of the first.
 pub fn two_storages(text: String) -> String {
-    let changed = text
-        .replacen("        let walk = ", "        let other = s.add(ChangesVolume::DenseGrid).named(\"other\");\n        let walk = ", 1)
-        .replacen("        disc.volume(store.volume);\n", "        other.changes(world);\n        disc.volume(other.volume);\n", 1);
-    assert!(changed.contains("other.changes") && changed.contains("let other"), "{text}");
-    changed
+    text
+        .replaced("        let walk = ", "        let other = s.add(ChangesVolume::DenseGrid).named(\"other\");\n        let walk = ")
+        .replaced("        disc.volume(store.volume);\n", "        other.changes(world);\n        disc.volume(other.volume);\n")
 }

@@ -1093,8 +1093,8 @@ fn every_mark_is_painted_as_its_row_says() {
     // No edit makes an edge of ports there are not: such a one is written by hand.
     let faulty = |text: String| {
         let edge = "        prim.node().read(In::nothing, cam.node().out(Out::nowhere));\n        s.output(";
-        let text = text.replacen("        s.output(", edge, 1);
-        keyed(text.replacen("/// The renderer.", "mr_core::roles! { in { nothing } out { nowhere } }\n\n/// The renderer.", 1))
+        let text = text.replaced("        s.output(", edge);
+        keyed(text.replaced("/// The renderer.", "mr_core::roles! { in { nothing } out { nowhere } }\n\n/// The renderer."))
     };
     for (keys, lines, of, on) in by_script {
         // What is wrong is said by the build of the source saved, in a file of the test's own.
@@ -1115,15 +1115,15 @@ fn every_mark_is_painted_as_its_row_says() {
     }
     // A node of a name the library has not, as a program may place.
     let made_up = |text: String| {
-        let text = text.replacen("        s.output(", "        s.add(MadeUp::Extra).named(\"extra\");\n        s.output(", 1);
-        text.replacen("/// The renderer.", "mr_core::parts! { MadeUp {  } }\n\n/// The renderer.", 1)
+        let text = text.replaced("        s.output(", "        s.add(MadeUp::Extra).named(\"extra\");\n        s.output(");
+        text.replaced("/// The renderer.", "mr_core::parts! { MadeUp { Extra = \"some_component\" } }\n\n/// The renderer.")
     };
     let mut h = Hand::changed("plain", made_up, LINES);
     h.settle();
     check(&h, "a component there is not", &[Mark::Unknown], row(&h, "extra"));
     // What a loop makes is changed by hand.
     let twice = "        for name in [\"one\", \"two\"] {\n            s.add(ViewCamera::PinholeCamera).named(name).view(view);\n        }\n";
-    let mut h = Hand::changed("plain", |text| text.replacen("        s.output(", &format!("{twice}        s.output("), 1), LINES);
+    let mut h = Hand::changed("plain", |text| text.replaced("        s.output(", &format!("{twice}        s.output(")), LINES);
     h.settle();
     // Said once over both: the rows from their count down to the first of them.
     let over = h.row_box(&node("one"));

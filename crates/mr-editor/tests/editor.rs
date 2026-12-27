@@ -940,7 +940,7 @@ fn a_knob_typed_beside_its_line_is_set_live_and_a_refused_one_shown() {
     // One whose picture shows it: how far the rays into the open go, asked for.
     let node = "openness";
     let steps = script::parse(&format!("{}front status\npick node {node}\nwait compiled", world_lines("spine"))).unwrap();
-    let text = common::program_text("spine").replacen(".field(\"h\", 200)", ".field(\"h\", 200).field(\"occlusion\", 1)", 1);
+    let text = common::program_text("spine").replaced(".field(\"h\", 200)", ".field(\"h\", 200).field(\"occlusion\", 1)");
     let mut app = App::new(&[common::shared("spine-occluded-", &text)], Some(Script::new(steps)), Launch::TestThread);
     let t = Instant::now();
     let mut frame = frames(&ctx);
@@ -1864,8 +1864,8 @@ fn a_node_placed_as_a_rust_value_is_edited_as_one() {
         Source::read(&text).unwrap();
         text
     };
-    let last = |line: &str| TYPED.replacen("    }\n}\n", &format!("        {line}\n    }}\n}}\n"), 1);
-    let change = |a: &str, b: &str| TYPED.replacen(a, b, 1);
+    let last = |line: &str| TYPED.replaced("    }\n}\n", &format!("        {line}\n    }}\n}}\n"));
+    let change = |a: &str, b: &str| TYPED.replaced(a, b);
     let [view, cam, prim, shade] = ["input(", "own_node(", "add(QueryHits::Primary", "add(Shading::FaceShade"].map(|n| at(TYPED, n, 0));
     let [hits, camera, query] = ["hits(prim", "camera(", "query("].map(|n| at(TYPED, n, 0));
     // Added as a value; where its component is none, refused.
@@ -1900,7 +1900,7 @@ fn a_node_placed_as_a_rust_value_is_edited_as_one() {
     let few = |rest: &str| format!("fn f(s: &Structure) {{\n    let view = s.input(\"sight\");\n    let a = s.add(QueryHits::Primary).view(view);\n    {rest}\n}}\n");
     let to = |text: &str| Source::read(text).unwrap().argument(at(text, "add(", 0), "face_shade");
     let plain = few("a.knob(\"some_knob\", 5);");
-    assert_eq!(made(&plain, to(&plain).unwrap()).0, plain.replacen("add(QueryHits::Primary)", "add(mr_parts::parts::Shading::FaceShade)", 1));
+    assert_eq!(made(&plain, to(&plain).unwrap()).0, plain.replaced("add(QueryHits::Primary)", "add(mr_parts::parts::Shading::FaceShade)"));
     for handed in ["other(a);", "let b = a;", "a.view(view)", "let b = a.view(view);"] {
         assert_eq!(to(&few(handed)).unwrap_err().0, 4, "{handed}");
     }
@@ -1911,7 +1911,7 @@ fn a_node_placed_as_a_rust_value_is_edited_as_one() {
     // Removed with its edges: its own statement, the statement of its reads, the call reading it.
     let own = at(TYPED, "view(view);", 0);
     let gone = change("        let prim = s.add(QueryHits::Primary).named(\"prim\").view(view);\n", "");
-    let gone = gone.replacen("\n            .hits(prim.hits.late())", "", 1).replacen("        prim.camera(cam.out(Out::lens)).query(cam.out(Out::walk));\n", "", 1);
+    let gone = gone.replaced("\n            .hits(prim.hits.late())", "").replaced("        prim.camera(cam.out(Out::lens)).query(cam.out(Out::walk));\n", "");
     assert_eq!(after(s.remove(prim, &[own, hits, camera, query])), gone);
 }
 
@@ -1983,7 +1983,7 @@ fn a_component_of_another_node_type_leaves_a_source_that_builds() {
         "        s.output(prim.hits).named(\"hits\");",
     ];
     assert!(text.contains(image) && text.contains("s.add(VolumeQuery::Dda)"));
-    let text = text.replacen(image, &(more.join("\n") + "\n"), 1);
+    let text = text.replaced(image, &(more.join("\n") + "\n"));
     let file = dir.join("other.rs");
     fs::write(&file, &text).unwrap();
     let mut app = App::new(&[file.display().to_string()], None, Launch::TestThread);
@@ -2006,10 +2006,10 @@ fn a_component_of_another_node_type_leaves_a_source_that_builds() {
     step(&mut app, "component walk cell_walk");
     let now = texts(&app);
     let made = text
-        .replacen("s.add(mr_parts::parts::Tone::Vignette).named(\"dim\").knob(\"strength\", 0.5)", "s.add(mr_parts::parts::Quantised::Dither).named(\"dim\")", 1)
-        .replacen("\n            .colour(dim.colour)", "", 1)
-        .replacen("s.add(VolumeQuery::Dda)", "s.add(mr_parts::parts::ChangesQuery::CellWalk)", 1)
-        .replacen("        walk.volume(store.volume);\n", "", 1);
+        .replaced("s.add(mr_parts::parts::Tone::Vignette).named(\"dim\").knob(\"strength\", 0.5)", "s.add(mr_parts::parts::Quantised::Dither).named(\"dim\")")
+        .replaced("\n            .colour(dim.colour)", "")
+        .replaced("s.add(VolumeQuery::Dda)", "s.add(mr_parts::parts::ChangesQuery::CellWalk)")
+        .replaced("        walk.volume(store.volume);\n", "");
     assert_eq!(now, made);
     for gone in ["`dim.colour -> last.colour`", "`strength=0.5`", "`store.volume -> walk.volume`"] {
         assert!(app.editor.log.iter().any(|l| l.text.contains(gone) && l.text.contains("was not kept")), "{gone}");
@@ -2034,7 +2034,7 @@ fn an_edge_waits_unread_for_a_component_having_its_input() {
     let dir = config("unread");
     fs::create_dir_all(&dir).unwrap();
     let text = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../graphs/mesh-copies.rs")).unwrap();
-    let text = text.replacen("s.add(TrianglesQuery::TriangleBvh)", "s.add(mr_parts::parts::TrianglesQuery::TriangleBvh)", 1).replacen("TrianglesQuery, ", "", 1);
+    let text = text.replaced("s.add(TrianglesQuery::TriangleBvh)", "s.add(mr_parts::parts::TrianglesQuery::TriangleBvh)").replaced("TrianglesQuery, ", "");
     assert!(text.contains("s.add(mr_parts::parts::TrianglesQuery::TriangleBvh)"));
     let file = dir.join("unread.rs");
     fs::write(&file, &text).unwrap();
@@ -2063,7 +2063,7 @@ fn an_edge_waits_unread_for_a_component_having_its_input() {
     step(&mut app, "save");
     run(&mut app);
     let (now, read, unread) = look(&app);
-    assert_eq!(now, text.replacen("TriangleBvh", "TriangleQuery", 1));
+    assert_eq!(now, text.replaced("TriangleBvh", "TriangleQuery"));
     assert_eq!((read, unread), (false, true));
     assert!(!app.editor.log.iter().any(|l| l.text.contains("was not kept")));
     let open = app.editor.shown().unwrap();
@@ -2837,7 +2837,7 @@ fn the_world_picker_lists_each_world_with_its_doc_and_card_and_picking_one_feeds
 #[test]
 fn a_world_is_chosen_at_the_input_of_one_renderer_and_the_other_keeps_its_own() {
     // It does without what the worlds chosen have beyond its shading.
-    let without = |text: String| text.replacen(".field(\"h\", 200)", ".field(\"h\", 200).field(\"textures\", 0).field(\"transparency\", 0)", 1);
+    let without = |text: String| text.replaced(".field(\"h\", 200)", ".field(\"h\", 200).field(\"textures\", 0).field(\"transparency\", 0)");
     let mut h = Hand::changed("plain", without, "");
     h.run(&format!("open-beside {}", h.file.display()));
     h.settle();
@@ -3265,8 +3265,7 @@ fn a_group_stands_in_the_structure_and_the_report() {
                  let b = s.input(\"world lighting\").named(\"b\");\n\
                  let g = s.group(\"world\").named(\"g\").member(\"materials\", a).member(\"lighting\", b);\n\
                  s.output(g).named(\"whole\");\n";
-    let text = mr_editor::doc::NEW.replace("Structure) {\n", &format!("Structure) {{\n{build}"));
-    assert_ne!(text, mr_editor::doc::NEW);
+    let text = mr_editor::doc::NEW.replaced("Structure) {\n", &format!("Structure) {{\n{build}"));
     let file = common::shared("group-", &text);
     let mut app = App::new(&[file], None, Launch::TestThread);
     let start = Instant::now();

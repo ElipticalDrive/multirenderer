@@ -29,7 +29,7 @@ use mr_editor::{
 #[path = "../../mr-parts/tests/sources/own.rs"]
 mod own;
 use crate::common;
-use common::{Hand, until};
+use common::{Hand, Replaced, until};
 
 const SIZE: [u32; 2] = [48, 30];
 
@@ -62,9 +62,8 @@ fn toned(s: &Session, white: f64) -> bool {
 /// Writes `file` anew, `from` replaced by `to` in it; its time of change is later than before.
 fn edit(file: &Path, from: &str, to: &str) {
     let text = fs::read_to_string(file).unwrap();
-    assert!(text.contains(from), "{from}");
     std::thread::sleep(Duration::from_millis(20));
-    fs::write(file, text.replacen(from, to, 1)).unwrap();
+    fs::write(file, text.replaced(from, to)).unwrap();
 }
 
 /// The node knob `knob` of node `node` of `g`.
@@ -354,7 +353,7 @@ fn a_source_is_the_document_typed_saved_drafted_and_its_lines_are_its_nodes() {
     // Typed, not saved: a draft, what runs is the file's; the editor killed, it is there again.
     // Shown as its text: the pane says what runs.
     assert!(frame(&mut app, &ctx).iter().any(|t| t == "runs as shown"));
-    let lit = first.replacen(".field(\"lighting\", 1)", ".field(\"lighting\", 0)", 1);
+    let lit = first.replaced(".field(\"lighting\", 1)", ".field(\"lighting\", 0)");
     app.editor.push(Command::Code(Which::Shown, Typing::Text(lit.clone())));
     settle(&mut app, &ctx, "typed", |a| of(a, &file).doc.dirty());
     assert_eq!(of(&app, &file).running(), Some(Running::Unsaved));
@@ -373,7 +372,7 @@ fn a_source_is_the_document_typed_saved_drafted_and_its_lines_are_its_nodes() {
     settle(&mut app, &ctx, "as shown", |a| of(a, &file).running() == Some(Running::AsShown));
 
     // A text that does not build, saved: the old program runs, the diagnostic at its line.
-    let broken = lit.replacen("let curve = s.own_node(", "let curve = s.own_node(42, ", 1);
+    let broken = lit.replaced("let curve = s.own_node(", "let curve = s.own_node(42, ");
     app.editor.push(Command::Code(Which::Shown, Typing::Text(broken)));
     app.editor.push(Command::Save);
     settle(&mut app, &ctx, "the diagnostic", |a| matches!(of(a, &file).running(), Some(Running::Broken(_))));
@@ -388,11 +387,11 @@ fn a_source_is_the_document_typed_saved_drafted_and_its_lines_are_its_nodes() {
 
     // Its file changed on disk under unsaved text: said, neither side lost, saving refused until
     // the user chose; the file's taken, or the text typed kept and saved over it.
-    let mine = lit.replacen(".field(\"w\", 320)", ".field(\"w\", 321)", 1);
+    let mine = lit.replaced(".field(\"w\", 320)", ".field(\"w\", 321)");
     app.editor.push(Command::Code(Which::Shown, Typing::Text(mine.clone())));
     settle(&mut app, &ctx, "typed", |a| of(a, &file).doc.code().unwrap().text == mine);
     std::thread::sleep(Duration::from_millis(20));
-    let theirs = lit.replacen(".field(\"w\", 320)", ".field(\"w\", 322)", 1);
+    let theirs = lit.replaced(".field(\"w\", 320)", ".field(\"w\", 322)");
     fs::write(&file, &theirs).unwrap();
     settle(&mut app, &ctx, "the change seen", |a| of(a, &file).doc.code().unwrap().changed.is_some());
     let code = of(&app, &file).doc.code().unwrap();
@@ -508,7 +507,7 @@ fn a_source_that_does_not_build_opens_all_the_same() {
     let file = scratch("broken");
     let good = fs::read_to_string(&file).unwrap();
     let made = line(&good, "s.own_node(");
-    let broken = good.replacen("let curve = s.own_node(", "let curve = s.own_node(42, ", 1);
+    let broken = good.replaced("let curve = s.own_node(", "let curve = s.own_node(42, ");
     fs::write(&file, &broken).unwrap();
     let dir = Scratch::new("hosted-broken").file("config");
     let mut app = App::kept(&[file.display().to_string()], None, dir.to_path_buf(), Launch::TestThread);
@@ -575,7 +574,7 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     // A knob no call states: set live, and a call added after those naming its node.
     edit(&mut app, set("outline", "strength", 0.625));
     let outline = "s.add(parts::Tone::EdgeOutline).named(\"outline\")";
-    let added = first.replacen(outline, &format!("{outline}.knob(\"strength\", 0.625)"), 1);
+    let added = first.replaced(outline, &format!("{outline}.knob(\"strength\", 0.625)"));
     assert_eq!((text(&app), shown_knob(&app, &file, "outline", "strength")), (added, Some(0.625)), "{:?}", app.editor.refused);
     assert_eq!(of(&app, &file).running(), Some(Running::Live));
     assert!(frame(&mut app, &ctx).iter().any(|t| t == "runs as shown, the knobs set live; not saved"));
@@ -583,13 +582,13 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     edit(&mut app, set("outline", "strength", 0.375));
     let exposed = "s.add(ChangesFaces::ExposedFaces).named(\"exposed\")";
     edit(&mut app, Edit::SetKnobMode { id: "exposed".into(), knob: "update".into(), mode: "rebuild".into() });
-    let written = first.replacen(outline, &format!("{outline}.knob(\"strength\", 0.375)"), 1).replacen(exposed, &format!("{exposed}.knob(\"update\", \"rebuild\")"), 1);
+    let written = first.replaced(outline, &format!("{outline}.knob(\"strength\", 0.375)")).replaced(exposed, &format!("{exposed}.knob(\"update\", \"rebuild\")"));
     assert_eq!(text(&app), written);
     assert_eq!(shown_knob(&app, &file, "exposed", "update"), Some(0.0));
     // Taken back: the text and the value.
     app.editor.push(Command::Undo);
     app.logic(&ctx);
-    assert_eq!(text(&app), first.replacen(outline, &format!("{outline}.knob(\"strength\", 0.375)"), 1));
+    assert_eq!(text(&app), first.replaced(outline, &format!("{outline}.knob(\"strength\", 0.375)")));
     assert_eq!(shown_knob(&app, &file, "exposed", "update"), None);
     app.editor.push(Command::Redo);
     app.logic(&ctx);
@@ -640,18 +639,18 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     let bound = reads.iter().fold(added.clone(), |t, r| last(&t, r));
     assert_eq!(text(&app), bound, "{:?}", app.editor.refused);
     edit(&mut app, Edit::RenameNode { id: "cam".into(), to: "eye".into() });
-    let renamed = bound.replacen(".named(\"cam\")", ".named(\"eye\")", 1);
+    let renamed = bound.replaced(".named(\"cam\")", ".named(\"eye\")");
     assert_eq!(text(&app), renamed);
     // Rebound: taken out where it was, bound at the end; taken back.
     let view = EdgeId { from: input("view"), to: end("curve", "view") };
     let colour = EdgeId { from: end("outline", "colour"), to: end("curve", "colour") };
     edit(&mut app, Edit::Rebind { edge: colour.clone(), to: EdgeId { from: end("raster", "hits"), to: end("curve", "colour") } });
-    let rebound = last(&renamed.replacen("        curve.read(In::colour, outline.colour);\n", "", 1), "curve.read(In::colour, raster.hits);");
+    let rebound = last(&renamed.replaced("        curve.read(In::colour, outline.colour);\n", ""), "curve.read(In::colour, raster.hits);");
     assert_eq!(text(&app), rebound, "{:?}", app.editor.refused);
     app.editor.push(Command::Undo);
     app.logic(&ctx);
     assert_eq!(text(&app), renamed);
-    let unbound = |t: &str| t.replacen("        curve.read(In::view, view);\n", "", 1);
+    let unbound = |t: &str| t.replaced("        curve.read(In::view, view);\n", "");
     edit(&mut app, Edit::Unbind(view.clone()));
     assert_eq!(text(&app), unbound(&renamed));
     edit(&mut app, Edit::Bind(view));
@@ -663,7 +662,7 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     settle(&mut app, &ctx, "built anew", |a| of(a, &file).running() == Some(Running::AsShown) && of(a, &file).doc.graph().nodes.iter().any(|n| n.id == "more"));
     assert!(of(&app, &file).doc.graph().nodes.iter().any(|n| n.id == "eye"));
     edit(&mut app, Edit::RemoveNode { id: "more".into() });
-    let removed = last(&unbound(&written).replacen(".named(\"cam\")", ".named(\"eye\")", 1), "curve.read(In::view, view);");
+    let removed = last(&unbound(&written).replaced(".named(\"cam\")", ".named(\"eye\")"), "curve.read(In::view, view);");
     assert_eq!(text(&app), removed, "{:?}", app.editor.refused);
 
     // Source lines pasted at the end of the function building the structure, on its
@@ -702,7 +701,7 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     edit(&mut app, Edit::SetUnit { id: "raster".into(), unit: Some("gpu".into()) });
     let put_on = text(&app);
     edit(&mut app, Edit::RenameUnit { name: "gpu".into(), to: "card".into() });
-    let renamed_unit = put_on.replacen(".named(\"gpu\")", ".named(\"card\")", 1);
+    let renamed_unit = put_on.replaced(".named(\"gpu\")", ".named(\"card\")");
     assert_eq!(text(&app), renamed_unit, "{:?}", app.editor.refused);
     edit(&mut app, Edit::RemoveUnit { name: "card".into() });
     let used_at = format!(":{}: `gpu` is used there", line(&renamed_unit, ".within(gpu)"));
@@ -723,7 +722,7 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
 
     // What an output shows: its argument; of a node bound after it, refused at its line.
     edit(&mut app, Edit::SetOutputFrom { name: "image".into(), from: end("raster", "hits") });
-    let shown = removed.replacen("s.output(outline.colour).named(\"image\")", "s.output(raster.hits).named(\"image\")", 1);
+    let shown = removed.replaced("s.output(outline.colour).named(\"image\")", "s.output(raster.hits).named(\"image\")");
     assert_eq!(text(&app), shown, "{:?}", app.editor.refused);
     undone(&mut app, &removed);
     edit(&mut app, Edit::AddNode { id: "late".into(), component: "face_shade".into() });
@@ -735,10 +734,10 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     undone(&mut app, &removed);
 
     // Typing and edits by commands on one history, undone and made again in the order made.
-    let typed = removed.replacen(".field(\"w\", 320)", ".field(\"w\", 321)", 1);
+    let typed = removed.replaced(".field(\"w\", 320)", ".field(\"w\", 321)");
     app.editor.push(Command::Code(Which::Shown, Typing::Text(typed.clone())));
     edit(&mut app, set("outline", "strength", 0.75));
-    let knobbed = typed.replacen("0.375", "0.75", 1);
+    let knobbed = typed.replaced("0.375", "0.75");
     assert_eq!(text(&app), knobbed, "{:?}", app.editor.refused);
     for want in [&typed, &removed] {
         app.editor.push(Command::Undo);
@@ -837,9 +836,9 @@ fn a_sources_program_shows_the_chain_or_says_it_does_not() {
 fn beside_each_line_stands_what_it_makes() {
     let extra = common::shared("extra-", "use mr_core::structure::{Input, Structure};\nuse mr_parts::parts::ViewCamera;\n\n/// Another camera.\npub fn extra(s: &Structure, view: Input) {\n    s.add(ViewCamera::PinholeCamera).named(\"far\").view(view);\n}\n");
     let change = |text: String| {
-        let text = text.replacen("/// The renderer.", &format!("#[path = {extra:?}]\nmod extra;\n\n/// The renderer."), 1);
+        let text = text.replaced("/// The renderer.", &format!("#[path = {extra:?}]\nmod extra;\n\n/// The renderer."));
         let more = "        for name in [\"one\", \"two\"] {\n            s.add(ViewCamera::PinholeCamera).named(name).view(view);\n        }\n        extra::extra(s, view);\n";
-        common::keyed(text.replacen("        s.output(", &format!("{more}        s.output("), 1))
+        common::keyed(text.replaced("        s.output(", &format!("{more}        s.output(")))
     };
     let mut h = Hand::changed("plain", change, "collapse left on\ncollapse right on\ncollapse bottom on");
     h.size = egui::vec2(2000.0, 900.0);
@@ -944,7 +943,7 @@ fn beside_each_line_stands_what_it_makes() {
 /// the node, marked beside it, and goes with the line as text is typed over it.
 #[test]
 fn a_fault_stands_at_the_line_of_what_it_names() {
-    let mut h = Hand::changed("spine", |text| text.replacen("        store.changes(world);\n", "", 1), "collapse left on");
+    let mut h = Hand::changed("spine", |text| text.replaced("        store.changes(world);\n", ""), "collapse left on");
     h.settle();
     let open = h.app.editor.shown().unwrap();
     let store = Made::Item(Item::Node("store".into()));
@@ -968,8 +967,8 @@ fn a_fault_stands_at_the_line_of_what_it_names() {
 fn darkened(count: usize, more: &str) -> impl Fn(String) -> String {
     let looped = format!("        let mut last = shade.colour;\n        for k in 0..{count} {{\n            let dark = s.add(Tone::Vignette).named(&format!(\"dark_{{k}}\"));\n            dark.colour(last);\n            {more}\n            last = dark.colour;\n        }}\n");
     move |text| {
-        let text = text.replacen("ViewCamera", "Tone, ViewCamera", 1);
-        text.replacen("        s.output(shade.colour)", &format!("{looped}        s.output(last)"), 1)
+        let text = text.replaced("ViewCamera", "Tone, ViewCamera");
+        text.replaced("        s.output(shade.colour)", &format!("{looped}        s.output(last)"))
     }
 }
 
@@ -1062,7 +1061,7 @@ fn many_made_by_one_line_are_a_group_opened_by_a_click() {
     h.click(h.beside(made, "dark_1").center());
     strengthen(&mut h, made, "0.25");
     let text = h.app.editor.shown().unwrap().doc.text();
-    h.app.editor.push(Command::Code(Which::Shown, Typing::Text(text.replacen("0..3", "0..50", 1))));
+    h.app.editor.push(Command::Code(Which::Shown, Typing::Text(text.replaced("0..3", "0..50"))));
     h.app.editor.push(Command::Save);
     while h.graph().nodes.len() < 50 {
         h.frame(vec![]);
@@ -1159,7 +1158,7 @@ fn cells(h: &Hand) -> Vec<String> {
 fn a_count_that_is_a_knob_of_the_program_is_set_at_its_group() {
     let knob = "mr_core::KnobDecl { name: \"layers\", default: Some(3.0), doc: \"how many\", range: Some((1.0, 8.0)), step: 1.0, ..mr_core::KnobDecl::NONE }";
     let change = darkened(3, "dark.view(view);");
-    let mut h = Hand::own_changed("plain", |text| change(text).replace("        for k in 0..3 {", &format!("        let layers = {knob};\n        for k in s.times(layers) {{")), "collapse left on\ncollapse right on\ncollapse bottom on");
+    let mut h = Hand::own_changed("plain", |text| change(text).replaced("        for k in 0..3 {", &format!("        let layers = {knob};\n        for k in s.times(layers) {{")), "collapse left on\ncollapse right on\ncollapse bottom on");
     h.size = egui::vec2(2000.0, 900.0);
     h.settle();
     let text = h.app.editor.shown().unwrap().doc.text();
@@ -1237,7 +1236,7 @@ fn a_fault_of_one_of_many_is_shown_on_their_group() {
 #[test]
 fn a_generic_nodes_way_and_its_knobs_are_listed_and_written_into_the_source() {
     let write = "        let edits = s.input(\"world changes\").named(\"edits\");\n        s.add(mr_core::structure::generic::Write).named(\"written\").value(edits);\n";
-    let changed = move |text: String| text.replacen("        s.output(shade.colour)", &format!("{write}        s.output(shade.colour)"), 1);
+    let changed = move |text: String| text.replaced("        s.output(shade.colour)", &format!("{write}        s.output(shade.colour)"));
     let mut h = Hand::own_changed("spine", changed, "collapse left on\ncollapse bottom on\npick node written");
     h.size = egui::vec2(2000.0, 900.0);
     h.settle();

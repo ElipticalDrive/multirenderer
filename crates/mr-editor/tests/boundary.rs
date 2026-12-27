@@ -2,7 +2,7 @@
 //! go and their features, options, the worker process and the check, all by the commands of a script.
 use crate::common;
 
-use common::{make, source_of, until_shown as until, world_lines};
+use common::{Replaced, make, source_of, until_shown as until, world_lines};
 use mr_testing::{unfed, edge_between, structure, rays, shown};
 use mr_testing::{built, show};
 use std::{
@@ -1123,7 +1123,7 @@ fn what_stands_around_a_program_is_undone_among_the_edits_of_its_source() {
     let first = settled(&mut e, SIZE);
     let state = |e: &Editor| (open(e).doc.text(), open(e).doc.around().clone(), open(e).doc.graph().clone());
     let mut states = vec![state(&e)];
-    let renamed = hits.replacen(&prim, "rays", 1);
+    let renamed = hits.replaced(&prim, "rays");
     for line in ["input-field view fov 30", &format!("observe {hits} {to} hits"), &format!("rename-node {prim} rays"), "input-field view fov 40", "rename-output image picture", &format!("observe {renamed} {to} seen")] {
         make(&mut e, &[line]);
         assert_ne!(state(&e), states[states.len() - 1], "{line}");
@@ -1143,7 +1143,7 @@ fn what_stands_around_a_program_is_undone_among_the_edits_of_its_source() {
     until_seen(&mut e, "the field and the edge", true, |w| w != &first[..]);
     let near = settled(&mut e, SIZE);
     // (It states the lighting its world asks for: the edge is all its own structure lacks.)
-    let saved = open(&e).doc.text().replacen(".field(\"h\", 200)", ".field(\"h\", 200).field(\"lighting\", 1)", 1);
+    let saved = open(&e).doc.text().replaced(".field(\"h\", 200)", ".field(\"h\", 200).field(\"lighting\", 1)");
     assert_ne!(saved, open(&e).doc.text());
     e.push(Command::Code(Which::Shown, Typing::Text(saved.clone())));
     let started = open(&e).session.counts().0;
