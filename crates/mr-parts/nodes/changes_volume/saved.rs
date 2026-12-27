@@ -148,12 +148,12 @@ fn keeping(lib: &Library, name: &str, on: &str, shown: bool, saved: Saved) -> Op
             let walk = s.node(pieces(lib)).named("walk").knob("piece", side);
             walk.read("changes", world);
             let held = s.group(&the_world::port(mr_core::PortRole::UNNAMED).category_name()).named("kept").member("geometry", storage.out(held));
-            // Read with the storage's state of the same run.
-            walk.read("held", held).synchronous();
-            walk.read("state", storage.out(state));
+            walk.read("held", held);
+            // As what it is said of comes.
+            walk.read("state", storage.out(state)).asynchronous();
             storage.read("asked", walk.out("asks"));
             let write = s.node("write").named("write").knob("way", "runs");
-            write.read("value", walk.out("piece")).synchronous();
+            write.read("value", walk.out("piece"));
             s.output(walk.out("piece")).named("pieces");
             s.output(walk.out("given")).named("given");
             s.output(write.out("stream")).named("saved");
@@ -185,15 +185,22 @@ fn next(p: &mut Program) -> BTreeMap<String, Vec<u32>> {
     p.next_stored().unwrap_or_else(|e| panic!("{e}")).into_iter().map(|o| (o.0.to_string(), o.1.to_vec())).collect()
 }
 
-/// Runs `p`, given the changes `changes`, until all its storage holds is given, each run's outputs
-/// handed to `each`.
+/// Runs `p`, given the changes `changes`, until all its storage holds is given as of them, and on
+/// until a run gives no piece, the last one's stream being a run after it, each run's outputs handed
+/// to `each`.
 fn saved(p: &mut Program, changes: Vec<u32>, mut each: impl FnMut(BTreeMap<String, Vec<u32>>)) {
+    let given = next(p);
+    // Before the changes it says all is given too: as of the value before them.
+    let as_of = stated(&given["given"]).as_of + u32::from(!changes.is_empty());
+    each(given);
     set(p, "world.geometry", changes);
+    let mut whole = false;
     for _ in 0..100_000 {
         let given = next(p);
-        let entries = stated(&given["given"]).entries;
+        let (state, over) = (stated(&given["given"]), whole && given["pieces"].is_empty());
+        whole = state.as_of >= as_of && matches!(&state.entries[..], [Entry { lo: [i32::MIN, ..], .. }]);
         each(given);
-        if matches!(&entries[..], [Entry { lo: [i32::MIN, ..], .. }]) {
+        if over {
             return;
         }
     }
@@ -232,8 +239,7 @@ fn loading(lib: &Library, storages: &[&'static str]) -> Program {
     let world = s.group(&the_world::port(mr_core::PortRole::UNNAMED).category_name()).named("loaded").member("geometry", read.out("value"));
     for (k, name) in storages.iter().enumerate() {
         let (storage, asks) = (s.node(name).named(&format!("storage{k}")), s.node("planted_asks").named(&format!("asks{k}")));
-        // Each stream is loaded in the run that reads it.
-        storage.read("changes", world).synchronous();
+        storage.read("changes", world);
         asks.read("volume", storage.out(giving(lib, name, voxel_volume::port(mr_core::PortRole::UNNAMED))));
         s.output(asks.out("materials")).named(&format!("materials{k}"));
     }
@@ -255,6 +261,8 @@ fn lost(lib: &Library, (name, reference): (&'static str, &'static str), next: &'
             set(&mut others, "file", given.remove("saved").unwrap());
             loaded = self::next(&mut others);
         });
+        // What the last run read comes to the storages in the run after it.
+        loaded.extend(self::next(&mut others));
         assert_eq!(kept.iter().filter(|m| **m != 0).count(), world.len(), "{name}: the box asked holds the world");
         for (into, words) in into.iter().zip(loaded.values()) {
             let cells = words.iter().zip(&kept).filter(|(a, b)| a != b).count();
@@ -430,13 +438,24 @@ fn a_storage_dropping_a_cell_when_saving_is_caught_by_its_name() {
     assert_eq!(judged(&planting::<false>()), (vec![], vec![]));
 }
 
+/// The calls made so far of each node of `p` on the cores of its sections.
+fn calls(p: &Program) -> BTreeMap<String, u64> {
+    let mut calls = BTreeMap::new();
+    for (node, k) in p.ran_on().into_iter().flat_map(|on| on.calls) {
+        *calls.entry(node).or_default() += k;
+    }
+    calls
+}
+
 /// What a storage holds, asked for by nothing, is not made: neither the storage's part of it nor
-/// that of the node holding the place runs, and nothing more is sent to a device.
+/// that of the node holding the place runs, so nothing more is sent to a device.
 #[test]
 fn a_world_no_one_saves_costs_nothing() {
     let lib = asking();
     for (name, _) in saving(&lib) {
+        let called = |f: &str| !lib.component(name).unwrap().functions.iter().any(|d| d.domain == Domain::Open && f == format!("storage.{}", d.name));
         for on in devices(&lib, name) {
+            // Per world after the first, the calls made of each node, whichever section it is of.
             let ran = |saved: Saved, outputs: Option<&[&str]>| {
                 let mut p = keeping(&lib, name, on, true, saved)?;
                 if outputs.is_some() {
@@ -447,20 +466,30 @@ fn a_world_no_one_saves_costs_nothing() {
                 p.finish_builds();
                 let (mut before, mut ran) = (World::new(), vec![]);
                 for world in worlds() {
+                    let so_far = calls(&p);
                     set(&mut p, "world.geometry", between(&before, &world));
-                    next(&mut p);
-                    ran.push((p.ran(), p.uploaded()));
+                    // A section whose value waits for the caller goes on once that took it.
+                    let by_caller: Vec<String> = (0..2).flat_map(|_| (next(&mut p), p.ran()).1).collect();
+                    p.settle();
+                    let mut made = calls(&p);
+                    made.iter_mut().for_each(|(node, k)| *k -= so_far.get(node).unwrap_or(&0));
+                    for f in by_caller.iter().filter(|f| called(f) && !f.ends_with(".arrive")) {
+                        *made.entry(f.split('.').next().unwrap().into()).or_default() += 1;
+                    }
+                    made.retain(|_, k| *k > 0);
+                    ran.push(made);
                     before = world;
                 }
-                // The first run sends a device what the storage starts with, if none did before.
+                // The first run makes what the storage starts with, if none did before.
                 ran.remove(0);
                 Some(ran)
             };
             let Some(without) = ran(Saved::Not, None) else { continue };
+            assert!(without[0].contains_key("storage"), "{name} on {on}: {without:?}");
             let unread = ran(Saved::InPieces(8.0), Some(&["materials"])).unwrap();
             assert_eq!(unread, without, "{name} on {on}");
             let read = ran(Saved::InPieces(8.0), None).unwrap();
-            assert!(["storage.held", "storage.state", "walk.ask"].iter().all(|f| read[0].0.iter().any(|r| r == f)), "{name}: {read:?}");
+            assert!(read[0]["storage"] > without[0]["storage"] && read[0].contains_key("walk"), "{name}: {read:?}");
         }
     }
 }

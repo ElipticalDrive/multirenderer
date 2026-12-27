@@ -40,9 +40,9 @@ fn compile(g: &BuiltStructure, fuse: bool, edits: f64) -> Option<Result<Fed, Vec
     compiled(g, &mr_parts::library(), options).map(|made| made.map(mr_testing::fed).map(edited))
 }
 
+/// The next frame of `p`, settled.
 fn frame(p: &mut Fed) -> Vec<Output> {
-    let _ = mr_parts::set_size(p, SIZE);
-    p.frame().unwrap_or_else(|f| panic!("{f}"))
+    mr_testing::settled_at(p, SIZE).unwrap_or_else(|f| panic!("{f}"))
 }
 
 /// A frame of `p` whose world inputs hold what the frame before fed: a producer runs on the same
@@ -141,7 +141,6 @@ fn observed_with_every_timing() {
         let edits = 24.0;
         let g = structure("plain");
         let lib = mr_parts::library();
-        let world = mr_testing::world(&g).to_string();
         let (mut late, mut late_open, mut gated) = (0, 0, 0);
         for k in 0..g.edges.len() {
             let edge = shown(&g.edges[k]);
@@ -149,6 +148,7 @@ fn observed_with_every_timing() {
             let mut obs = g.clone();
             obs.edges[k].timing = Timing::Late;
             obs.edges[k].observe = Some(SEEN.into());
+            let only = mr_testing::only_asynchronous(&lib, &g, k);
             if open(&lib, &g, &g.edges[k].from) {
                 // Open functions: a handle, the source's functions over its state as the frame
                 // before ended (the empty value in the first frame), or refused as a mismatch
@@ -159,6 +159,7 @@ fn observed_with_every_timing() {
                 continue;
             }
             match compile(&obs, true, edits).unwrap() {
+                Err(_) if only => {}
                 Err(e) => panic!("{edge} late: {e:?}"),
                 Ok(mut p) => {
                     let want = as_output(&g, &g.edges[k].from, FRAMES, edits);
@@ -169,12 +170,9 @@ fn observed_with_every_timing() {
                     late += 1;
                 }
             }
-            // Gated: the value after the gate, in its frame (the world's edge said synchronous: a
-            // program saying nothing has it asynchronous, its gate a section of its own).
+            // Gated: the value after the gate, in its frame; the world's, whose gate is a section of
+            // its own running from the first frame on, in the frame it comes in.
             let mut obs = g.clone();
-            if g.edges[k].from.node == world {
-                obs.edges[k].timing = Timing::InRun { fuse: None, said: true };
-            }
             obs.edges[k].gates = vec![GateSpec { knobs: vec![("latency".into(), 0.0)], ..Default::default() }];
             obs.edges[k].observe = Some(SEEN.into());
             match compile(&obs, true, edits).unwrap() {
@@ -184,9 +182,12 @@ fn observed_with_every_timing() {
                     assert!(report.observed.as_deref().is_some_and(|o| held(o, SEEN)), "{report}");
                     assert_eq!(report.gates.len(), 1);
                     let want = as_output(&g, &g.edges[k].from, FRAMES, edits);
-                    let got = run(&mut p, FRAMES);
-                    for i in 0..FRAMES {
-                        assert_eq!(named(&got[i], SEEN), named(&want[i], SEEN), "{edge} gated, frame {i}");
+                    for (i, want) in want.iter().enumerate() {
+                        let mut got = frame(&mut p);
+                        while only && named(&got, SEEN).is_some_and(|seen| seen.words.is_empty()) {
+                            got = frame_on(&mut p);
+                        }
+                        assert_eq!(named(&got, SEEN), named(want, SEEN), "{edge} gated, frame {i}");
                     }
                     gated += 1;
                 }

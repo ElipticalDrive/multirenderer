@@ -32,6 +32,7 @@
 
 use std::any::TypeId;
 
+use crate::asking::Modes;
 use crate::{
     Access, Component, Domain, Failure, InputElement, InputValue, Library, Meaning, Mode, Need, Out, Program, Read, UnitSpec, Write,
     check::{Place, components, edge, node, placements, regions, staying},
@@ -141,16 +142,21 @@ fn reaches(g: &BuiltStructure, from: &str, to: &str, take: impl Fn(&EdgeSpec) ->
     false
 }
 
-/// An edge from input node `input` to `port` of `node`: sometimes asynchronous where it takes
-/// that, else late once in `late`.
-fn from_input(rng: &mut Rng, input: &str, node: &str, port: &str, takes_async: bool, late: usize) -> EdgeSpec {
-    let mut e = edge((input, INPUT_PORT), (node, port));
-    if takes_async && rng.one_in(3) {
-        e.timing = Timing::asynchronous();
-    } else if rng.one_in(late) {
-        e.timing = Timing::Late;
+/// An edge from input node `input` to `port` of `node`: timed as `modes` lets it ([`timed`]).
+fn from_input(rng: &mut Rng, input: &str, node: &str, port: &str, modes: Modes, late: usize) -> EdgeSpec {
+    EdgeSpec { timing: timed(rng, modes, late), ..edge((input, INPUT_PORT), (node, port)) }
+}
+
+/// The timing of an edge of a type of the modes `modes`: sometimes asynchronous where it takes
+/// that, else late once in `late` where it takes that.
+fn timed(rng: &mut Rng, modes: Modes, late: usize) -> Timing {
+    if modes.takes(true) && rng.one_in(3) {
+        Timing::asynchronous()
+    } else if rng.one_in(late) && modes.takes(false) {
+        Timing::Late
+    } else {
+        Timing::default()
     }
-    e
 }
 
 /// Whether a value of `port`'s type is carried into a program by an input node: one of a stored
@@ -298,9 +304,9 @@ fn draw(lib: &Library, seed: u64, nodes: usize, attempt: u64, from: Option<usize
     for _ in 0..4 * nodes {
         while !pending.is_empty() {
             let (k, i, given) = pending.remove(0);
-            let (ty, takes_async) = {
+            let (ty, modes) = {
                 let input = &parts[made[k].part].1.inputs[i];
-                (input.ty, input.modes.is_some_and(|m| m.takes(true)))
+                (input.ty, input.modes.unwrap_or(Modes::SYNCHRONOUS))
             };
             let existing: Vec<(usize, usize)> = made
                 .iter()
@@ -324,7 +330,7 @@ fn draw(lib: &Library, seed: u64, nodes: usize, attempt: u64, from: Option<usize
                 && let Some(n) = input_types.iter().position(|t| *t == ty)
                 && (parts[made[k].part].1.inputs[i].one_input || joined && inside.is_empty() && !rng.one_in(8))
             {
-                g.edges.push(from_input(&mut rng, &g.inputs[n].name, &format!("n{k}"), parts[made[k].part].1.inputs[i].name, takes_async, late));
+                g.edges.push(from_input(&mut rng, &g.inputs[n].name, &format!("n{k}"), parts[made[k].part].1.inputs[i].name, modes, late));
                 continue;
             }
             let from = if let Some(from) = given {
@@ -338,7 +344,7 @@ fn draw(lib: &Library, seed: u64, nodes: usize, attempt: u64, from: Option<usize
                     let name = format!("i{}", g.inputs.len());
                     g.inputs.push(InputSpec { name: name.clone(), ty: out.category_name(), fields: vec![], knobs: vec![], places: Default::default() });
                     input_types.push(ty);
-                    g.edges.push(from_input(&mut rng, &name, &format!("n{k}"), parts[made[k].part].1.inputs[i].name, takes_async, late));
+                    g.edges.push(from_input(&mut rng, &name, &format!("n{k}"), parts[made[k].part].1.inputs[i].name, modes, late));
                     continue;
                 };
                 let c = &parts[part].1;
@@ -358,14 +364,12 @@ fn draw(lib: &Library, seed: u64, nodes: usize, attempt: u64, from: Option<usize
             let (src, dst) = (format!("n{}", from.0), format!("n{k}"));
             let mut e = edge((&src, parts[made[from.0].part].1.outputs[from.1].name), (&dst, parts[made[k].part].1.inputs[i].name));
             if leads(&g, &dst, &src) {
-                // A cycle: mostly broken by a late edge.
+                // A cycle: mostly broken by a late edge, or one of a type that is asynchronous only.
                 if !rng.one_in(8) {
-                    e.timing = Timing::Late;
+                    e.timing = if modes.takes(false) { Timing::Late } else { Timing::asynchronous() };
                 }
-            } else if takes_async && rng.one_in(3) {
-                e.timing = Timing::asynchronous();
-            } else if rng.one_in(late) {
-                e.timing = Timing::Late;
+            } else {
+                e.timing = timed(&mut rng, modes, late);
             }
             g.edges.push(e);
         }

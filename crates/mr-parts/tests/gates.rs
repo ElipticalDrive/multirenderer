@@ -88,8 +88,27 @@ fn shot(p: &mut Fed) -> Vec<Image> {
         .collect()
 }
 
+/// [`shot`], settled.
+fn settled(p: &mut Fed) -> Vec<Image> {
+    let frame = mr_testing::settled_frame(p, SCREEN).unwrap_or_else(|f| panic!("{f}"));
+    frame.into_iter().map(|(_, i)| i).collect()
+}
+
 fn frames(p: &mut Fed) -> Vec<Vec<Image>> {
-    (0..FRAMES).map(|_| shot(p)).collect()
+    (0..FRAMES).map(|_| settled(p)).collect()
+}
+
+/// Whether `p`, one of whose edges holds its values back by a gate, which runs from the first frame
+/// on, comes to show each of the frames `want` before the value of the next is set.
+fn comes_to(p: &mut Fed, want: &[Vec<Image>]) -> bool {
+    want.iter().all(|want| {
+        let (start, mut shown) = (Instant::now(), settled(p));
+        while !same(std::slice::from_ref(&shown), std::slice::from_ref(want)) && start.elapsed() < Duration::from_secs(20) {
+            let next = p.program.next_values().unwrap_or_else(|f| panic!("{f}"));
+            shown = mr_parts::images(&next, Some(SCREEN)).into_iter().map(|(_, i)| i).collect();
+        }
+        same(&[shown], std::slice::from_ref(want))
+    })
 }
 
 fn same(a: &[Vec<Image>], b: &[Vec<Image>]) -> bool {
@@ -135,10 +154,7 @@ fn every_edge_gated_without_latency_gives_the_plain_frames() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     for name in ["plain", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", "faces.rs"] {
-        let mut g = structure(name);
-        // In its frame: the world's edges said synchronous (one asynchronous gated: the test of it).
-        let world = mr_testing::world(&g).to_string();
-        g.edges.iter_mut().filter(|e| e.from.node == world).for_each(|e| e.timing = Timing::InRun { fuse: None, said: true });
+        let g = structure(name);
         let Some(plain) = compile(&g, &lib) else {
             eprintln!("SKIPPED: {name}");
             continue;
@@ -158,7 +174,13 @@ fn every_edge_gated_without_latency_gives_the_plain_frames() {
             let report = p.edge_shown(k).unwrap().clone();
             assert_eq!(report.gates.len(), 1, "{name}, {edge}: {report}");
             assert!(report.to_string().contains("through gate"), "{report}");
-            assert!(same(&frames(&mut p), &want), "{name}, {edge} gated: frames differ");
+            let only = mr_testing::only_asynchronous(&lib, &g, k);
+            let shows = if only { comes_to(&mut p, &want) } else { same(&frames(&mut p), &want) };
+            assert!(shows, "{name}, {edge} gated: frames differ");
+            if only {
+                crossed += 1;
+                continue;
+            }
             // From the previous frame, through the gate: the late structure's frames.
             let mut late = g.clone();
             late.edges[k].timing = Timing::Late;
@@ -268,13 +290,9 @@ fn a_gated_asynchronous_edge_never_holds_the_frame() {
     let lib = mr_parts::library();
     let (g, k) = streamed();
     let edge = shown(&g.edges[k]);
-    let mut sync = g.clone();
-    sync.edges[k].timing = Timing::default();
-    let mut plain = compile(&sync, &lib).unwrap().unwrap();
-    let plain: Vec<Vec<Image>> = (0..VALUES).map(|_| shot(&mut plain)).collect();
-    let mut late = sync.clone();
-    late.edges[k].timing = Timing::Late;
-    let empty = shot(&mut compile(&late, &lib).unwrap().unwrap());
+    let mut plain = compile(&g, &lib).unwrap().unwrap();
+    let plain: Vec<Vec<Image>> = (0..VALUES).map(|_| settled(&mut plain)).collect();
+    let empty = settled(&mut compile(&mr_testing::before_its_world(&g, &g.edges[k].from.node), &lib).unwrap().unwrap());
     let latency = 150.0;
     let start = Instant::now();
     let mut p = compile(&gated(&g, k, vec![gate(&[("latency", latency)])]), &lib)
@@ -442,16 +460,19 @@ fn gates_are_written_on_edges() {
         (&[("loss", 2.0)], Why::Value, "`loss`"),
         (&[("resend", 0.5)], Why::Value, "`resend`"),
         (&[("loss", 1.0), ("resend", 1.0)], Why::Value, "`loss=1`"),
-        (&[], Why::Conflict, ""),
     ] {
-        let (g, _) = edged(&|e| {
-            e.timing = Timing::InRun { fuse: bad.is_empty().then_some(true), said: false };
-            e.gates = vec![gate(bad)];
-        });
+        let (g, _) = edged(&|e| e.gates = vec![gate(bad)]);
         let e = Program::compile_with(&g, &lib, options()).map(mr_testing::fed).err().unwrap();
         let at = "world.geometry.value -> store.changes.geometry";
         assert!(e.iter().any(|e| *e == (why, at) && e.reason.contains(named)), "{bad:?}: {e:?}");
     }
+    // On an edge of the frame marked `fuse`: the gate stands between what would be one function.
+    let (mut g, _) = streamed();
+    let k = g.edges.iter().position(|e| matches!(e.timing, Timing::InRun { .. })).expect("an edge of the frame");
+    g.edges[k].timing = Timing::InRun { fuse: Some(true), said: false };
+    g.edges[k].gates = vec![gate(&[])];
+    let e = Program::refused(&g, &lib, options());
+    assert!(e.iter().any(|e| *e == (Why::Conflict, shown(&g.edges[k]).as_str())), "{e:?}");
 }
 
 /// A planted node reading its input whole and writing it again through the stored form of the

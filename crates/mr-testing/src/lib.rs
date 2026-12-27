@@ -17,7 +17,7 @@ pub mod scaled;
 use std::collections::BTreeSet;
 
 use mr_core::compile::{Output, Shared};
-use mr_core::structure::{EdgeSpec, End, GateSpec, GroupSpec, INPUT_PORT, Input, InputSpec, Node, NodeSpec, PLACE, Settings, Structure, Unit};
+use mr_core::structure::{EdgeSpec, End, GateSpec, GroupSpec, INPUT_PORT, Input, InputSpec, Node, NodeSpec, PLACE, Settings, Structure, Timing, Unit};
 use mr_core::{
     Backend, Buf, Failure, BuiltStructure, InputValue, Invalid, Library, Options, OutputRole,
     Program, compile::StoredOutput, Why,
@@ -320,10 +320,33 @@ pub fn fed(program: Program) -> Fed {
 /// ([`Program::settle`]): what a node makes of a world comes over an asynchronous edge, so a frame
 /// not waiting for it may show the world without it.
 pub fn first_settled(p: &mut Fed) -> Vec<Output> {
-    p.feeder.feed(&mut p.program).unwrap_or_else(|e| panic!("{e}"));
-    mr_parts::frames::number(&mut p.program, 1).unwrap_or_else(|e| panic!("{e}"));
-    p.program.settle();
-    p.program.next_values().unwrap_or_else(|e| panic!("{e}"))
+    p.settled().unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Whether edge `k` of `g` carries what may cross asynchronously alone, as a world does: marked
+/// late or synchronous it is refused, which is asserted here.
+pub fn only_asynchronous(lib: &Library, g: &BuiltStructure, k: usize) -> bool {
+    let to = &g.edges[k].to;
+    let port = g.nodes.iter().find(|n| n.id == to.node).and_then(|n| lib.component(&n.component));
+    let port = port.and_then(|c| c.inputs.into_iter().find(|p| p.name == to.port));
+    let only = port.and_then(|p| p.modes).is_some_and(|m| !m.takes(false));
+    for (timing, mark) in [(Timing::Late, "late"), (Timing::InRun { fuse: None, said: true }, "synchronous")].into_iter().filter(|_| only) {
+        let mut marked = g.clone();
+        marked.edges[k].timing = timing;
+        let edge = format!("{} -> {}", g.edges[k].from, to);
+        let refused = Program::refused(&marked, lib, Options::default());
+        assert!(refused.iter().any(|e| e.why == Why::TypeMismatch && e.reason.contains(mark)), "{edge} marked {mark}: {refused:?}");
+    }
+    only
+}
+
+/// `g` showing, in its first frame, its world before any value of it: what the readers of the
+/// changes `world` gives make of them is read late.
+pub fn before_its_world(g: &BuiltStructure, world: &str) -> BuiltStructure {
+    let mut late = g.clone();
+    let takes = |node: &str| g.edges.iter().any(|e| e.from.node == world && e.to.node == node && e.to.port.starts_with("changes"));
+    late.edges.iter_mut().filter(|e| takes(&e.from.node)).for_each(|e| e.timing = Timing::Late);
+    late
 }
 
 /// A program whose frames feed the worlds of its input nodes first: a [`Fed`] by its feeder,
@@ -334,6 +357,10 @@ pub trait Framed {
     fn program(&mut self) -> &mut Program;
     /// One frame, the worlds fed first.
     fn outputs(&mut self) -> Result<Vec<Output>, Failure>;
+    /// One frame, the worlds fed first and gone through the program's sections
+    /// ([`Program::settle`]): what the structure shows of the values fed so far, whatever the pace
+    /// of its sections.
+    fn settled(&mut self) -> Result<Vec<Output>, Failure>;
     /// One frame's words of every output, the worlds fed first.
     fn stored(&mut self) -> Result<Vec<StoredOutput>, Failure>;
 }
@@ -344,6 +371,9 @@ impl Framed for Fed {
     }
     fn outputs(&mut self) -> Result<Vec<Output>, Failure> {
         self.frame()
+    }
+    fn settled(&mut self) -> Result<Vec<Output>, Failure> {
+        self.frame_settled()
     }
     fn stored(&mut self) -> Result<Vec<StoredOutput>, Failure> {
         self.frame_stored()
@@ -356,6 +386,11 @@ impl Framed for Program {
     }
     fn outputs(&mut self) -> Result<Vec<Output>, Failure> {
         let _ = feeder(&self.inputs()).feed(self);
+        self.next_values()
+    }
+    fn settled(&mut self) -> Result<Vec<Output>, Failure> {
+        let _ = feeder(&self.inputs()).feed(self);
+        self.settle();
         self.next_values()
     }
     fn stored(&mut self) -> Result<Vec<StoredOutput>, Failure> {
@@ -375,6 +410,17 @@ pub fn outputs_at(p: &mut impl Framed, s: [u32; 2]) -> Result<Vec<Output>, Failu
 /// shows, as images.
 pub fn frame(p: &mut impl Framed, s: [u32; 2]) -> Result<Vec<(String, Image)>, Failure> {
     outputs_at(p, s).map(|o| mr_parts::images(&o, Some(s)))
+}
+
+/// [`outputs_at`], settled ([`Framed::settled`]).
+pub fn settled_at(p: &mut impl Framed, s: [u32; 2]) -> Result<Vec<Output>, Failure> {
+    let _ = mr_parts::set_size(p.program(), s);
+    p.settled()
+}
+
+/// [`frame`], settled ([`Framed::settled`]).
+pub fn settled_frame(p: &mut impl Framed, s: [u32; 2]) -> Result<Vec<(String, Image)>, Failure> {
+    settled_at(p, s).map(|o| mr_parts::images(&o, Some(s)))
 }
 
 /// One frame of `p` at the frame size `s` (its size inputs set first): every output's words.

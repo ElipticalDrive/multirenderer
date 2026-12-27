@@ -232,6 +232,11 @@ fn image(p: &mut Program) -> Image {
         .1
 }
 
+/// [`image`], settled: the next value of every source of a section of its own arrived.
+fn settled(p: &mut Program) -> Image {
+    mr_testing::settled_frame(p, SCREEN).unwrap_or_else(|f| panic!("{f}")).remove(0).1
+}
+
 /// The values of node `world` that have arrived.
 fn arrived(p: &Program) -> u64 {
     p.arrived()
@@ -295,9 +300,12 @@ fn an_asynchronous_edge_streams_from_its_producer() {
             };
             let shown = p.edge_shown(k).unwrap();
             assert_eq!(shown.how, if from_input { EdgeHow::Asynchronous { waiting: None } } else { ONE_WAITS }, "{name}, {edge}");
-            // The world before any value: the same edge from the previous frame, in its first.
-            let mut late = g.clone();
-            late.edges[k].timing = Timing::Late;
+            // The world before any value, or the same edge from the previous frame.
+            let mut late = mr_testing::before_its_world(&g, mr_testing::world(&g));
+            if !mr_testing::only_asynchronous(&lib, &g, k) {
+                late = g.clone();
+                late.edges[k].timing = Timing::Late;
+            }
             let mut late = fed(&late, &lib).unwrap().unwrap();
             // An input is set by the caller, never produced by the frame, though other readers
             // read it in the frame (the world's other parts).
@@ -522,21 +530,17 @@ fn a_producer_crashing_fails_the_program_and_its_knobs_change_on_its_thread() {
 #[test]
 fn a_source_joined_to_the_outputs_is_produced_by_the_frame() {
     let slow = Arc::new(Slow::default());
-    // The world, shown too, and read asynchronously: the frames of the edge marked late.
+    // The world, shown too, and read asynchronously: each value a frame after the one it is made in.
     // The image and the world arrive together: one part, the frame.
     let mut g = structure("plain");
     let k = g.edges.iter().position(|e| e.from.node == "world").unwrap();
     g.outputs.push(("world".into(), g.edges[k].from.clone()));
-    let (mut with, mut late) = (g.clone(), g);
-    with.edges[k].timing = Timing::asynchronous();
-    late.edges[k].timing = Timing::Late;
-    let (mut lib, mut late_lib) = (library(), library());
-    mr_testing::together(&mut with, &mut lib);
-    mr_testing::together(&mut late, &mut late_lib);
-    let mut p = compile(&with, &lib).unwrap().unwrap_or_else(|e| panic!("{e:?}"));
-    let mut late = compile(&late, &late_lib).unwrap().unwrap();
-    for f in 0..VALUES {
-        assert!(image(&mut p).rgb == image(&mut late).rgb, "frame {f}");
+    let mut lib = library();
+    mr_testing::together(&mut g, &mut lib);
+    let mut p = compile(&g, &lib).unwrap().unwrap_or_else(|e| panic!("{e:?}"));
+    let (empty, plain) = plain_frames(VALUES as usize);
+    for (f, want) in std::iter::once(&empty).chain(&plain).enumerate() {
+        assert!(image(&mut p).rgb == want.rgb, "frame {f}");
     }
     // A planted source: each frame's input is the value of the frame before, kept across a
     // change of the frame's size, as over the late edge.
@@ -695,21 +699,16 @@ fn a_producer_takes_asynchronous_edges_as_the_frame_does() {
     for name in NAMES {
         let g = structure(name);
         let mut lib = library();
-        // The world's edge said synchronous: each value in the frame that made it.
-        let mut said = g.clone();
-        said.edges.iter_mut().filter(|e| e.from.node == "world").for_each(|e| e.timing = Timing::InRun { fuse: None, said: true });
-        let Some(plain) = compile(&said, &lib) else {
+        let Some(plain) = compile(&g, &lib) else {
             eprintln!("SKIPPED: {name}");
             continue;
         };
         let mut plain = plain.unwrap();
         // Values shown by the same image (edits out of sight) leave which ones arrived open: as
         // many as may have arrived are kept.
-        let plain: Vec<Image> = (0..2 * VALUES).map(|_| image(&mut plain)).collect();
-        let (r, world, _) = relayed(&g, &mut lib, &slow);
-        let mut late = g.clone();
-        late.edges[world].timing = Timing::Late;
-        let empty = image(&mut compile(&late, &lib).unwrap().unwrap());
+        let plain: Vec<Image> = (0..2 * VALUES).map(|_| settled(&mut plain)).collect();
+        let (r, ..) = relayed(&g, &mut lib, &slow);
+        let empty = settled(&mut compile(&mr_testing::before_its_world(&g, "world"), &lib).unwrap().unwrap());
         let mut streamed = 0;
         for a in 0..r.edges.len() {
             for b in a + 1..r.edges.len() {
@@ -860,14 +859,40 @@ fn runs_stop_at_with(p: &Program, runs: impl Fn() -> u64, want: impl Fn() -> u64
 fn plain_frames(n: usize) -> (Image, Vec<Image>) {
     let lib = library();
     let g = structure("plain");
-    let mut late = g.clone();
-    let world = late.edges.iter().position(|e| e.from.node == "world").unwrap();
-    late.edges[world].timing = Timing::Late;
-    let empty = image(&mut compile(&late, &lib).unwrap().unwrap());
-    // The world's edge said synchronous: each value in the frame that made it.
-    late.edges[world].timing = Timing::InRun { fuse: None, said: true };
-    let mut plain = compile(&late, &lib).unwrap().unwrap();
-    (empty, (0..n).map(|_| image(&mut plain)).collect())
+    let empty = settled(&mut compile(&mr_testing::before_its_world(&g, "world"), &lib).unwrap().unwrap());
+    let mut plain = compile(&g, &lib).unwrap().unwrap();
+    (empty, (0..n).map(|_| settled(&mut plain)).collect())
+}
+
+/// A world comes to its storage over an asynchronous edge alone: a picture taken at once shows it
+/// whole or not yet, never a part of it, and one settled is that of the references of the types of
+/// its nodes.
+#[test]
+fn the_first_picture_may_hold_no_world_and_the_settled_one_equals_the_reference() {
+    // Its world made by a section of its own, once: nothing changes after.
+    let (lib, mut g) = (library(), structure("plain"));
+    g.nodes.iter_mut().find(|n| n.id == "world").unwrap().knobs = vec![("edits".into(), 0.0)];
+    let mut by_references = g.clone();
+    for node in &mut by_references.nodes {
+        let is = lib.component(&node.component).unwrap();
+        if let Some(reference) = mr_core::check::references_of(&lib, &is).first() {
+            (node.component, node.knobs) = (reference.to_string(), Default::default());
+        }
+    }
+    let exchanged = g.nodes.iter().zip(&by_references.nodes).filter(|(a, b)| a.component != b.component).count();
+    assert!(exchanged > 0, "every node of it is a reference");
+    let want = settled(&mut compile(&by_references, &lib).unwrap().unwrap());
+    let before = mr_testing::before_its_world(&g, "world");
+    let empty = settled(&mut compile(&before, &lib).unwrap().unwrap());
+    assert!(want != empty, "the world does not show");
+    for _ in 0..16 {
+        let mut p = compile(&g, &lib).unwrap().unwrap();
+        let first = image(&mut p);
+        assert!(first == empty || first == want, "the first picture shows a part of the world");
+        assert!(settled(&mut p) == want, "the settled picture is not the references'");
+        // Settled before any picture, the first shows it.
+        assert!(settled(&mut compile(&g, &lib).unwrap().unwrap()) == want, "a first picture settled lacks the world");
+    }
 }
 
 #[test]

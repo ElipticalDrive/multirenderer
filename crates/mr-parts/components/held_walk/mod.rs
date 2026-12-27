@@ -2,13 +2,17 @@
 //! everything), those of the highest priority first, each cut along aligned cubes of `piece` cells a
 //! side. A cube of no cell is passed over, so cells lying far apart cost no run between them.
 //!
-//! It holds the place, and the storage nothing of it. It takes in the same changes as the storage,
-//! in the same run: of those, each to a cell of a piece already given is given again, cleared cells
-//! too; one elsewhere is in the piece to come. It keeps a bit a cell of the cubes holding one, and
-//! lets go of a cube whose last cell leaves: one coming there later is a piece again.
+//! It holds the place, and the storage nothing of it. What it asks for comes in a later run, told
+//! by the number of the asking the storage says it answers; the next box is asked for then. It takes
+//! in the same changes as the storage: of those, each to a cell of a piece already given is given
+//! again, cleared cells too; one to a cell of the piece on its way is given with that, over what the
+//! storage gave of it; one elsewhere is in a piece to come. So whichever of the two takes a change
+//! first, what is given comes to be what the storage holds. It keeps a bit a cell of the cubes
+//! holding one, and lets go of a cube whose last cell leaves: one coming there later is a piece
+//! again.
 mod known;
 
-use std::collections::{BTreeMap, BTreeSet, HashSet, btree_map::Entry as Place};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry as Place};
 use std::sync::Arc;
 
 use crate::edges::the_world::{
@@ -73,11 +77,11 @@ struct Node {
     set: BTreeMap<Cube, Set>,
     /// The boxes asked for, those to be given first before the others.
     boxes: Vec<Asked>,
-    /// The piece of this run.
-    now: Option<Entry>,
-    /// The changes taken in to cells given before, those of this run until it goes on.
+    /// The piece asked for and not come yet: its cube, and the number it is asked under.
+    now: Option<(Cube, Entry, u32)>,
+    /// The changes taken in to cells given or on their way, not given again yet.
     came: Vec<Change>,
-    /// The changes of this run to cells given before it.
+    /// The changes given again in this run.
     again: Vec<Change>,
 }
 
@@ -145,10 +149,15 @@ impl Node {
         }
     }
 
-    /// Takes in what is asked for and goes on to the next piece, in a run bringing no change too.
-    fn next(&mut self, asked: Option<&world_state::Value>) {
+    /// Takes in what is asked for and, where the piece asked for came (`state`: which asking the
+    /// storage answered last), goes on to the next, in a run bringing no change too.
+    fn next(&mut self, state: &world_state::Value, asked: Option<&world_state::Value>) {
         self.runs = self.runs.wrapping_add(1);
-        self.again = std::mem::take(&mut self.came);
+        self.now = self.now.filter(|now| state.state().is_none_or(|s| s.serial != now.2));
+        // What changed of the piece on its way is given over it, not before it.
+        let on_its_way = self.now.map(|now| now.0);
+        let came = std::mem::take(&mut self.came);
+        (self.came, self.again) = came.into_iter().partition(|c| Some(self.cube(c.cell).0) == on_its_way);
         match asked {
             None if self.boxes.is_empty() => self.ask(vec![everything()]),
             None => {}
@@ -159,12 +168,14 @@ impl Node {
                 }
             }
         }
-        self.now = self.boxes.iter_mut().find_map(|b| {
-            let cube = b.rest.pop_first()?;
-            b.given.insert(cube);
-            let (lo, hi) = within(&b.of, cube, self.side).expect("kept where they meet");
-            Some(Entry { lo, hi, ..b.of })
-        });
+        if self.now.is_none() {
+            self.now = self.boxes.iter_mut().find_map(|b| {
+                let cube = b.rest.pop_first()?;
+                b.given.insert(cube);
+                let (lo, hi) = within(&b.of, cube, self.side).expect("kept where they meet");
+                Some((cube, Entry { lo, hi, ..b.of }, self.runs))
+            });
+        }
     }
 
     /// The boxes `wanted` are those asked for from now on, each once; one asked for before keeps
@@ -187,28 +198,31 @@ impl Node {
 
     /// What it asks the storage for in this run.
     fn asks(&self) -> world_state::Value {
-        State { serial: self.runs, as_of: self.values, hints: Hints::default(), entries: self.now.into_iter().collect() }.value()
+        let serial = self.now.map_or(self.runs, |now| now.2);
+        State { serial, as_of: self.values, hints: Hints::default(), entries: self.now.into_iter().map(|now| now.1).collect() }.value()
     }
 
-    /// This run's piece, of the cells `held` of the box asked for, and the changes to those given
-    /// before it: a cell of both as the storage holds it.
+    /// The cells `held` the storage gave, and the changes to those given: a cell of both as the
+    /// newest of those left it (a cell twice in a frame's changes is no set).
     fn piece(&self, held: &geometry::Value) -> geometry::Value {
         if self.again.is_empty() {
             return held.clone();
         }
-        let cells: HashSet<[i32; 3]> = held.iter().map(|c| c.cell).collect();
-        let again = self.again.iter().filter(|c| !cells.contains(&c.cell));
-        Arc::new(held.iter().chain(again).copied().collect())
+        let again: BTreeMap<[i32; 3], Change> = self.again.iter().map(|c| (c.cell, *c)).collect();
+        let held = held.iter().filter(|c| !again.contains_key(&c.cell));
+        Arc::new(held.chain(again.values()).copied().collect())
     }
 
-    /// What is given so far, all as of the value of the edge the storage says (`state`): of a box
-    /// all of which is, the box; of another, those of its pieces that hold a cell yet.
-    fn given(&self, state: &world_state::Value) -> world_state::Value {
-        let as_of = state.state().map_or(0, |s| s.as_of);
+    /// What is given so far, all as of the value of the edge taken in last: of a box all of which
+    /// is, the box; of another, those of its pieces that hold a cell yet.
+    fn given(&self) -> world_state::Value {
+        let as_of = self.values;
+        let on_its_way = self.now.map(|now| now.0);
         let entries = self.boxes.iter().flat_map(|b| {
             let given = move |(lo, hi)| Entry { lo, hi, mark: Mark::Given, as_of, ..b.of };
-            let whole = b.rest.is_empty().then(|| given((b.of.lo, b.of.hi)));
-            let pieces = b.given.iter().filter(|_| !b.rest.is_empty());
+            let all = b.rest.is_empty() && !on_its_way.is_some_and(|c| b.given.contains(&c));
+            let whole = all.then(|| given((b.of.lo, b.of.hi)));
+            let pieces = b.given.iter().filter(move |&&c| !all && Some(c) != on_its_way);
             whole.into_iter().chain(pieces.filter_map(move |&c| within(&b.of, c, self.side)).map(given))
         });
         State { serial: self.runs, as_of, hints: Hints::default(), entries: entries.collect() }.value()
@@ -220,11 +234,11 @@ impl DynNode for Node {
         match f {
             0 => self.take(io.read::<geometry::Value>(In::changes)),
             1 => {
-                self.next(io.read_if(In::asked));
+                self.next(io.read(In::state), io.read_if(In::asked));
                 io.write(Out::asks, self.asks());
             }
             2 => io.write(Out::piece, self.piece(io.read(In::held))),
-            _ => io.write(Out::given, self.given(io.read(In::state))),
+            _ => io.write(Out::given, self.given()),
         }
     }
 }
@@ -234,7 +248,7 @@ pub type Is<'s> = crate::nodes::held_pieces::HeldPieces<'s>;
 pub fn component() -> Component {
     let reads = |role: In| role.read(Access::AtAny);
     let gives = |role: Out| role.write(mr_core::Out::Emit);
-    let of_state = |name, from, to| FnDecl { reads: vec![reads(from), Read::State], writes: vec![gives(to)], apis: vec!["scalar"], ..FnDecl::new(name, Domain::Once) };
+    let of_state = |name, inputs: &[In], to| FnDecl { reads: inputs.iter().map(|&i| reads(i)).chain([Read::State]).collect(), writes: vec![gives(to)], apis: vec!["scalar"], ..FnDecl::new(name, Domain::Once) };
     let changes = the_world::port(In::changes).reads("geometry").passive();
     Component {
         outputs: vec![world_state::port(Out::asks), Port { name: Out::piece.name(), ..held_port(&changes) }, world_state::port(Out::given)],
@@ -257,9 +271,9 @@ pub fn component() -> Component {
             // Apart from `ask`, which reads what each run of it moves and so runs in every one: a
             // function reading changes need not run where none come.
             FnDecl { reads: vec![reads(In::changes), Read::State], writes: vec![Write::State], apis: vec!["scalar"], ..FnDecl::new("take", Domain::Once) },
-            FnDecl { reads: vec![reads(In::asked), Read::State], writes: vec![Write::State, gives(Out::asks)], apis: vec!["scalar"], ..FnDecl::new("ask", Domain::Once) },
-            of_state("piece", In::held, Out::piece),
-            of_state("given", In::state, Out::given),
+            FnDecl { reads: vec![reads(In::state), reads(In::asked), Read::State], writes: vec![Write::State, gives(Out::asks)], apis: vec!["scalar"], ..FnDecl::new("ask", Domain::Once) },
+            of_state("piece", &[In::held], Out::piece),
+            of_state("given", &[], Out::given),
         ],
         meta: &[("is", "reference")],
         known: mr_core::known_maker(known::answers),

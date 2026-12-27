@@ -13,7 +13,7 @@
 //! refused, by a late one runs. Structures are configured only by knobs on node ids; no component
 //! is named. In a shipped program, whose receivers want all of the world, nothing is there for what
 //! receivers may say back over edges of the system's own.
-use mr_testing::{compiled, frame, frame_stored, structure, unopened};
+use mr_testing::{compiled, frame_stored, structure, unopened};
 
 use mr_parts::{Fed, image::Image};
 use mr_core::structure::Timing;
@@ -57,7 +57,7 @@ fn compile_of(lib: &mr_core::Library, g: &BuiltStructure, fuse: bool) -> Option<
 }
 
 fn frames(p: &mut Fed, screen: [u32; 2], n: usize) -> Vec<Image> {
-    (0..n).map(|_| frame(p, screen).unwrap().remove(0).1).collect()
+    (0..n).map(|_| mr_testing::settled_frame(p, screen).unwrap().remove(0).1).collect()
 }
 
 /// The name a late edge is observed by.
@@ -69,7 +69,7 @@ type Grid = (String, Vec<u32>, [u32; 2]);
 /// One frame of `p` at `screen`: the image, and the late edge observed where it holds a grid
 /// (each member, of a type of members).
 fn framed(p: &mut Fed, screen: [u32; 2]) -> (Image, Vec<Grid>) {
-    let all = mr_testing::outputs_at(p, screen).unwrap();
+    let all = mr_testing::settled_at(p, screen).unwrap();
     let ours = |n: &str| n == SEEN || n.starts_with(&format!("{SEEN}."));
     let grids = all.iter().filter(|o| ours(&o.name)).filter_map(|o| Some((o.name.clone(), o.words.to_vec(), o.extent?))).collect();
     let shown: Vec<_> = all.into_iter().filter(|o| !ours(&o.name)).collect();
@@ -119,11 +119,7 @@ fn a_late_edge_carries_the_previous_frame() {
     // Per (structure family, edge, fuse), the frames of its first structure: the others equal them.
     let mut families: std::collections::HashMap<(String, String, bool), Vec<Image>> = Default::default();
     for name in NAMES {
-        let mut g = structure(name);
-        // The world's edges said synchronous, so that the edge marked late alone is late. Left
-        // asynchronous beside a late one, they are a section's that reads itself: a run late too.
-        let world = mr_testing::world(&g).to_string();
-        g.edges.iter_mut().filter(|e| e.from.node == world).for_each(|e| e.timing = Timing::InRun { fuse: None, said: true });
+        let g = structure(name);
         let family = name.trim_end_matches(".rs").split('-').next().unwrap().to_string();
         for fuse in [true, false] {
             let Some(plain) = compile(&g, fuse) else {
@@ -137,7 +133,7 @@ fn a_late_edge_carries_the_previous_frame() {
                 .collect();
             let plain = frames(&mut plain, SCREEN, FRAMES);
             let (mut carried, mut opened, mut grids) = (0, 0, 0);
-            for k in 0..g.edges.len() {
+            for k in (0..g.edges.len()).filter(|&k| !mr_testing::only_asynchronous(&mr_parts::library(), &g, k)) {
                 let mut late = g.clone();
                 late.edges[k].timing = Timing::Late;
                 late.edges[k].observe = Some(SEEN.into());
@@ -218,7 +214,7 @@ fn late_edges_from_one_output_each_carry_its_value() {
         sources.dedup();
         for from in sources {
             let all: Vec<usize> = (0..g.edges.len()).filter(|&k| g.edges[k].from.to_string() == from).collect();
-            if all.len() < 2 {
+            if all.len() < 2 || mr_testing::only_asynchronous(&mr_parts::library(), &g, all[0]) {
                 continue;
             }
             let e = &g.edges[all[0]];

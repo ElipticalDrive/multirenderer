@@ -4,7 +4,7 @@
 //! only generators: what is shown and counted is the structure; what is compiled and run is the two
 //! joined ([`Generated::joined`]), so a generator may run where the structure does, on any device.
 
-use crate::structure::{EdgeSpec, End, BuiltStructure, GroupSpec, INPUT_PORT, InputSpec, NodeSpec, Timing};
+use crate::structure::{EdgeSpec, End, BuiltStructure, GroupSpec, INPUT_PORT, InputSpec, NodeSpec};
 use crate::Library;
 
 /// A structure and the generators feeding its input nodes.
@@ -137,14 +137,6 @@ impl Generated {
         }
         for (i, e) in &self.between {
             g.edges.insert(*i, e.clone());
-        }
-        // What a generator gives is read in the run that made it, whatever its type's default: a
-        // check holds each run against the values of that run. Said where the type supports it.
-        let fed: Vec<String> = g.groups.iter().filter(|g| g.members.iter().any(|m| self.is_generator(&m.1.node))).map(|g| g.name.clone()).collect();
-        for e in g.edges.iter_mut().filter(|e| self.is_generator(&e.from.node) || fed.contains(&e.from.node)) {
-            if e.timing == Timing::default() {
-                e.timing = Timing::InRun { fuse: None, said: true };
-            }
         }
         g
     }

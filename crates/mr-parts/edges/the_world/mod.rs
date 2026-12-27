@@ -35,11 +35,8 @@ const PARTS: &[TypePart] = &[
     TypePart { name: "lighting", doc: "the sky and its light, and the lights", needs: &[] },
 ];
 
-/// The modes of a world's types: asynchronous where a program says nothing. A world is
-/// asynchronous only; the synchronous mode stands beside it for as long as a node reads what a
-/// storage holds together with that storage's state of the same run (`held_walk`), and goes with
-/// that node.
-pub const MODES: mr_core::asking::Modes = mr_core::asking::Modes::ASYNCHRONOUS.or_other();
+/// The modes of a world's types: asynchronous, and nothing else.
+pub const MODES: mr_core::asking::Modes = mr_core::asking::Modes::ASYNCHRONOUS;
 
 fn variant(held: mr_core::PartBits) -> Port {
     match held {
