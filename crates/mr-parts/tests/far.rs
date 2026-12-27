@@ -1141,15 +1141,16 @@ fn program(machine: Option<&str>, source: &str, reader: &str) -> mr_core::struct
 /// summed again on the first, ended as it is to give its third; and how many steps, made there and
 /// entering, a function there that runs apart took; `answering`: the same, the first machine going
 /// on. `turned`: how many steps of the input `k`, those of the run before again beside them, each
-/// of two nodes took, summed there; `gated_late`: what open functions calling a count's late give
-/// past a gate, called before that machine is asked and, waiting for a second one, after it, and
-/// past a gate that waits for the second; `rounds`: how many items a cycle run in rounds took,
-/// summed there; `gated`: what open functions over a count give past a gate, summed there, and,
-/// once that is, past others, over a late edge too: that machine ended as it is to give its third
-/// sums in each. `sections`: a counter here and its sums, with `ending` there and open functions
-/// past a gate called after it, and another counter and its sums, one section with `shine`, else
-/// two; then what each of the two gives. `fed`: the numbers of an input summed there. `rays`: a
-/// camera's rays made on a device here, passed on there.
+/// of two nodes took, summed there, and how many a function of their source passes on that waits
+/// for a second machine; `gated_late`: what open functions calling a count's late give past a gate,
+/// called before that machine is asked and, waiting for a second one, after it, and past a gate
+/// that waits for the second; `rounds`: how many items a cycle run in rounds took, summed there;
+/// `gated`: what open functions over a count give past a gate, summed there, and, once that is,
+/// past others, over a late edge too: that machine ended as it is to give its third sums in each.
+/// `sections`: a counter here and its sums, with `ending` there and open functions past a gate
+/// called after it, and another counter and its sums, one section with `shine`, else two; then what
+/// each of the two gives. `fed`: the numbers of an input summed there. `rays`: a camera's rays made
+/// on a device here, passed on there.
 fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
     let s = Structure::default();
     let mut there = s.unit(&["cpu"]).named("there");
@@ -1334,15 +1335,10 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
             let own = joined("own", piled("one"), piled("two"));
             let asked = s.add(Planted::SummedEnding).named("asked").within(there);
             asked.read(In::numbers, own.clone());
-            // Run once the machine is asked: a function of the node that waits for the last of a
-            // chain longer than what leads there.
-            let first = s.add(Planted::Counter).named("later").out(Out::numbers);
-            let last = (0..6).fold(first, |before, k| {
-                let next = s.add(Planted::Plus).named(&format!("next_{k}"));
-                next.read(In::numbers, before);
-                next.out(Out::more)
-            });
-            both.read(In::numbers, last);
+            // Run once the machine is lost: a function of the node that waits for another, asked after.
+            let other = s.add(Planted::Summed).named("other").within(beyond());
+            other.read(In::numbers, own.clone());
+            both.read(In::numbers, other.out(Out::more));
             let passed = s.add(Planted::Piles).named("three");
             passed.read(In::steps, both.out(Out::passed));
             joined("all", joined("mine", own, passed.out(Out::more)), asked.out(Out::more))
@@ -2884,7 +2880,7 @@ fn changes_taken_by_turns_go_on_with_a_run_left() {
     let element = mr_core::InputElement::of("Steps", &[]);
     for over in 2..=4 {
         let machine = format!("far-left-turned-{over}");
-        let _side = rested("turned", &machine);
+        let _sides = [rested("turned", &machine), rested("turned", &format!("{machine}-b"))];
         let mut here = waited(&resting("turned", None)).unwrap();
         let mut far = waited(&resting("turned", Some(&machine))).unwrap();
         let given = |p: &mut Program| {
