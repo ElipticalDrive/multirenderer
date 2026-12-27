@@ -14,7 +14,7 @@ compared with the last. In December 2026 they were, among others:
 
 | Technique | Reference | On | Equal answers |
 |---|---|---|---|
-| `dda` | `brute_walk` | CPU | 36,828 of 36,828 |
+| `dda` | `brute_walk` | CPU | 49,104 of 49,104 |
 | `edge_outline` | `sobel_reference` | CPU | 58,664 of 61,380 |
 | `jittered_rays` | `pixel_rays` | CPU | 72,094 of 122,760 |
 
