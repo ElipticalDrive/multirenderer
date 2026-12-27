@@ -22,7 +22,7 @@ fn states() -> picked::Cases<world_state::Value> {
         ("no box: nothing is asked for", 0, vec![]),
         ("a plate one cell thick, ending within the world, what is below held, what is above maybe", 8, vec![(Wanted, ([-10, -4, -9], [7, -3, 3])), (Held, low), (MayHold, high)]),
         ("a box where no cell is, all below of no need", 4, vec![(Wanted, ([40, 41, 42], [47, 44, 43])), (LetGo, low)]),
-        ("all numbers a cell has", 16, vec![(Wanted, ([i32::MIN; 3], [i32::MAX; 3]))]),
+        ("all numbers a cell has, no unit stated", 0, vec![(Wanted, ([i32::MIN; 3], [i32::MAX; 3]))]),
         ("a box of no extent on one axis, and one turned about, its end before its beginning", 5, vec![(Wanted, ([-4, 1, -4], [4, 1, 4])), (Wanted, ([5; 3], [-5; 3]))]),
         ("two boxes that meet, a cell of both given once, but what is held of them", 5, vec![(Wanted, ([-1, -2, -7], [8, 9, 2])), (Wanted, ([-9; 3], [9; 3])), (Held, low), (LetGo, high)]),
         ("boxes held, none wanted: what changes there alone", 16, vec![(Held, low), (Held, high)]),
