@@ -230,8 +230,8 @@ fn values() -> Component {
     );
     c.is = is::<Values>();
     c.knobs = vec![
-        KnobDecl { name: "seed", default: Some(1.0), doc: "which values", ..Default::default() },
-        KnobDecl { name: "ties", doc: "1: a value twice, the largest three times", ..Default::default() },
+        KnobDecl { name: "seed", default: Some(1.0), doc: "which values", range: Some((0.0, 255.0)), ..Default::default() },
+        KnobDecl { name: "ties", doc: "1: a value twice, the largest three times", range: Some((0.0, 1.0)), ..Default::default() },
     ];
     c
 }
@@ -1166,7 +1166,7 @@ fn a_source_is_checked_by_what_its_type_declares() {
         let c = values();
         let spare = once("spare", 0, vec![ONE]);
         let own = FnDecl { writes: vec![Write::Output { port: 1, how: Out::One }], ..c.functions[0].clone() };
-        Component { meta: TECHNIQUE, outputs: vec![list("spare"), c.outputs[0].clone()], functions: vec![spare, own], new: mr_core::node_maker(|k| Box::new(Spare(Values { at: 1, seed: k.get("seed") as u32, ties: false, frame: 0 }))), ..c }
+        Component { meta: TECHNIQUE, outputs: vec![list("spare"), c.outputs[0].clone()], functions: vec![spare, own], new: mr_core::node_maker(|k| Box::new(Spare(Values { at: 1, seed: k.get("seed") as u32, ties: k.get("ties") == 1.0, frame: 0 }))), ..c }
     }));
     assert_eq!(judged(&lib), without.iter().map(|(f, _)| (*f, vec!["spare"])).collect::<Vec<_>>());
     // None declared: no reference of its type, as any other part.
@@ -1542,7 +1542,7 @@ fn telling<const K: u8, const TOO: bool>() -> Component {
     let new = mr_core::node_maker(move |k| Box::new(Telling { seed: if matches!(K, 0 | 3 | 4) { k.get("seed") as u32 } else { 0 }, frame: 0, make }));
     let mut c = Component { inputs, outputs: vec![told::<K>("told")], functions: vec![once("tell", reads, vec![ONE])], meta: GENERATOR, is: is::<Tells<K>>(), ..Component::new("Planted generator of told lists.", new) };
     if matches!(K, 0 | 3 | 4) {
-        c.knobs = vec![KnobDecl { name: "seed", default: Some(1.0), doc: "which values", ..Default::default() }];
+        c.knobs = vec![KnobDecl { name: "seed", default: Some(1.0), doc: "which values", range: Some((0.0, 255.0)), ..Default::default() }];
     }
     c
 }

@@ -2127,7 +2127,8 @@ fn numbered((name, input, region, value, stated): Numbered, own: f64, fed: Fed) 
     let Takes::Knob(knob) = region.takes else { panic!("takes no knob's value") };
     let mut c = takes_level_views().component(name).unwrap();
     let (new, within) = (c.new.clone(), c.inputs[input].within.clone());
-    c.knobs.iter_mut().find(|k| k.name == knob).expect("declared").default = Some(value);
+    let k = c.knobs.iter_mut().find(|k| k.name == knob).expect("declared");
+    (k.default, k.range) = (Some(value), Some((value, value)));
     if let Some(n) = stated {
         for w in c.inputs[input].within.iter_mut().filter(|w| w.region == region) {
             w.region.takes = Takes::Number(n);
@@ -2760,6 +2761,7 @@ fn set(name: &'static str, case: &'static str, mode: Mode, stated: &'static str)
         if k.name == case {
             k.default = Some(mode.value);
         }
+        k.range = k.default.map(|n| (n, n));
     }
     c
 }
