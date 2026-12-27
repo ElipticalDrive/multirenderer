@@ -7,14 +7,13 @@ copied from a reference.
 
 **Steps.**
 
-1. `scripts/new_component.py NAME --like PATTERN` copies PATTERN's directory to `NAME/`, renames it
-   and marks each place that holds PATTERN's own algorithm or statement (`// NEW(NAME) code:`,
-   `doc:`, `fact:`, `test:`). Where PATTERN only calls a declaration its edge type's generator
-   shares, the code is copied from there, or PATTERN is refused and those that can be copied are
-   named. It prints the parts that each port of the node type gives or reads in
-   the type's other techniques, and the steps below. The copy builds and passes PATTERN's checks
-   until it is rewritten; of a reference it makes a technique naming it (`tested`), so a new
-   reference states `("is", "reference")` and known answers itself.
+1. `scripts/new_component.py NAME --type TYPE --reference NODE` writes its skeleton from what the type
+   declares; its own inputs and outputs by `--takes ROLE:EDGE` (`?` after one it does without) and
+   `--gives ROLE:EDGE`, its languages by `--apis`; `--help` says the rest. One that is kin to another
+   is copied from it instead, `--like PATTERN`: that copy builds and passes PATTERN's checks until it
+   is rewritten, and of a reference it is a technique naming it (`tested`), so a new reference states
+   `("is", "reference")` and known answers itself. Either way each place to write is marked
+   (`// NEW(NAME) code:`, `doc:`, `fact:`, `test:`), and a mark left standing fails `binding`.
 2. Its unit test first: its scalar function against the reference it names, bit for bit, over a few
    thousand made inputs with ties (`use crate::same_bits::{Made, same_bits};`).
 3. Rewrite each marked place and drop its mark: the docs; the facts (cases, regions, knobs, APIs;

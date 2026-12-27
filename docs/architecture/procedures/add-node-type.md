@@ -6,10 +6,11 @@ type](add-edge-type.md) too.
 
 **Steps.**
 
-1. `scripts/new_component.py NAME --like nodes/PATTERN` copies a node type's directory, renamed and
-   marked. Of `mr_core::node_type!`, state the inputs every component requires (`takes`) and the
-   outputs every one gives (`gives`), each with its edge type, after either the roles only some
-   components have (`roles`), by name alone: a component states the edge type of its own. State
+1. `scripts/new_component.py NAME --type TYPE --new --takes ROLE:EDGE.. --gives ROLE:EDGE..` writes
+   the type's declaration and NAME, its reference, with two known answers to fill in, each place
+   marked; an input with `?` is one only some components have. (`NAME --like nodes/PATTERN` copies a
+   type's directory instead.) Of `mr_core::node_type!`, state beside the inputs every component
+   requires (`takes`), the outputs every one gives (`gives`) and the roles of the others (`roles`):
    which inputs an output's data comes from where it has several (`of`), which feature hides which
    others or knobs (`hides`), its corner cases, and the metadata's form: `IS_COMPARED` for a type
    that is checked, `IS_SOURCE` for one that makes what others read.

@@ -23,7 +23,8 @@ exists yet.
 
 Default: spec layout build clippy test. `layout`: the lint of where everything lies
 (`scripts/layout.py`). `spec`: the lint of the constitution, docs/architecture/
-(`scripts/spec.py`), and of the scripts beside it over made cases (`--self-check`). `build`: the workspace and its tests in the `verify` profile
+(`scripts/spec.py`), and of the scripts beside it over made cases (`--self-check`), the skeletons of
+`scripts/new_component.py` built too where the change touches what makes them (`SKELETONS`). `build`: the workspace and its tests in the `verify` profile
 (optimised, debug assertions and overflow checks on), warnings count as failures. `clippy`:
 clippy over the workspace, then over the program alone, without the parts planted for tests, every
 warning a failure. Clippy brings the cross-check of one Windows
@@ -1296,6 +1297,18 @@ beside = {}
 
 
 CHOOSING = [["check.py", "changed", "--self-check"], ["new_component.py", "--self-check"], ["contract.py", "--self-check"]]
+# What a new node's skeleton is made by: where a change touches one, a skeleton of each node type is built.
+SKELETONS = {"scripts/new_component.py", "scripts/skeleton.py", "crates/mr-core/src/structure/typed.rs", "crates/mr-core/src/model/role.rs"}
+
+
+def skeletons_touched():
+    """Whether what changed since the merge base with origin/main touches [`SKELETONS`]; so too where that
+    cannot be told (a checkout without it)."""
+    import changed
+    try:
+        return bool(SKELETONS & set(changed.paths(ROOT, None)))
+    except subprocess.CalledProcessError:
+        return True
 
 
 def step(w):
@@ -1305,7 +1318,8 @@ def step(w):
         beside["windows"] = concurrent.futures.ThreadPoolExecutor(1).submit(windows_checks)
     if w in ("spec", "layout"):
         # With the constitution's lint, the scripts that say what a change must meet, over made cases.
-        for call in [[f"{w}.py"], *(CHOOSING if w == "spec" else [])]:
+        built = [["new_component.py", "--self-check", "build"]] if w == "spec" and skeletons_touched() else []
+        for call in [[f"{w}.py"], *(CHOOSING if w == "spec" else []), *built]:
             rc |= subprocess.run([sys.executable, str(ROOT / "scripts" / call[0]), *call[1:]], cwd=ROOT).returncode != 0
     elif w == "build":
         s, t = cargo(["build", "--workspace", "--all-targets", "--profile", "verify", "--message-format=short"], logs / "build-verify.log")

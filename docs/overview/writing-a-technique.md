@@ -109,13 +109,14 @@ What the values are, a field of colours or a view, is declared the same way, a d
 ## Beginning one
 
 ```sh
-python3 scripts/new_component.py my_outline --like edge_outline
+python3 scripts/new_component.py my_outline --type tone --reference sobel_reference
 python3 scripts/check.py component my_outline
 ```
 
-The first copies a component that is like the new one and marks every place to rewrite. The second
-runs every check the new one must meet, the cheapest first. A renderer may also define a component
-in its own source, as [this one](../../crates/mr-parts/tests/sources/own.rs) does.
+The first writes the new component's skeleton from what its node type declares and marks every place
+to fill in (`--like edge_outline` copies a component that is like it instead). The second runs every
+check the new one must meet, the cheapest first. A renderer may also define a component in its own
+source, as [this one](../../crates/mr-parts/tests/sources/own.rs) does.
 
 The steps are in [Adding a component](../architecture/procedures/add-component.md), how its functions
 take their arguments in the [components' README](../../crates/mr-parts/components/README.md), the rules

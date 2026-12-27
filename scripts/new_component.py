@@ -1,12 +1,28 @@
 #!/usr/bin/env python3
-"""A new part made from an existing one, to be rewritten in place: a component, or a node type, a
-world or a program.
+"""A new part to be written in place: a node's skeleton from its type, roles and edge types, or a copy of
+an existing part (a component, a node type, a world or a program) to rewrite.
 
+  scripts/new_component.py NAME --type TYPE [--takes ROLE:EDGE[?] ..] [--gives ROLE:EDGE ..]
+                           [--reference NODE | --untested] [--apis scalar,wgsl] [--new] [--dry-run]
   scripts/new_component.py NAME --like PATTERN [--dry-run]       a component
   scripts/new_component.py NAME --like KIND/PATTERN [--dry-run]  KIND: nodes, worlds or programs
-  scripts/new_component.py --self-check                          each component gives code to rewrite, or is refused
+  scripts/new_component.py --self-check [build]                  see below
 
-Copies `crates/mr-parts/components/PATTERN/` to `crates/mr-parts/components/NAME/`, renames
+`--type` (scripts/skeleton.py) writes a node of TYPE: what its contract says every node takes and gives,
+read from its `node_type!`, and the node's own inputs and outputs by `--takes` and `--gives`, `?` after an
+input it does without (quote these: `'colour:field<Rgb>'`); its function with a parameter per input, a
+place for its code in each API of `--apis` whose code is text, and one for its answer to each corner case.
+`--reference`: the reference it is compared with, one of the type's; `--untested`: none. A type, role, edge
+type, reference or API that is not there is refused, naming the nearest that is. `--new`: a role the type
+lacks is meant, the line its declaration then needs being printed; or TYPE is, whose declaration is written
+too, from the same inputs (an input with `?` a role only) and outputs, NAME being its reference with two
+known answers to fill in. The marks are those of a copy, below, and the steps that follow are printed alike.
+
+`--self-check`: each component gives a copy code to rewrite or is refused, what is asked for wrongly of
+`--type` is refused, and a skeleton of each node type, and of a type there is not, is marked. `build`: these
+skeletons compile, all in one build of a copy of the library under target/skeletons.
+
+`--like` copies `crates/mr-parts/components/PATTERN/` to `crates/mr-parts/components/NAME/`, renames
 PATTERN's name in it (the word `PATTERN` and its CamelCase form, as the binding rule reads
 names), and marks with a comment every place holding PATTERN's own algorithm or statement,
 left in place so the copy builds and passes PATTERN's checks until rewritten, each mark saying
@@ -23,11 +39,14 @@ place in a structure whose readers read them), by the test `the_parts_of_its_typ
 tests/component.rs (a build of that test where it is not built yet). Nothing outside the new directory is
 written. Of the other kinds the copy is renamed and marked alike; an edge type or an API is written by hand, as its page says. A mark left standing fails `binding` and
 `check.py changed`. `--dry-run`: prints the plan, writes nothing."""
+import argparse
 import os
 import pathlib
 import re
 import subprocess
 import sys
+
+import skeleton
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PARTS = ROOT / "crates/mr-parts"
@@ -120,14 +139,109 @@ def self_check():
     return 1 if bad or len(refused) == len(names) else 0
 
 
+def steps(page, named):
+    """The steps of the procedure `page` after the first, which this script is, NAME being `named`."""
+    text = (ROOT / f"docs/architecture/procedures/{page}.md").read_text()
+    said = text[text.index("\n2. ") + 1:text.index("**Never.**")].rstrip()
+    said = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", said)
+    return said.replace("NAME", named) if named else said
+
+
+def follow(page, name, where, named):
+    print(f"""
+The steps that follow (docs/architecture/procedures/{page}.md; the marks: grep -rn 'NEW({name})' {where}):
+
+{steps(page, named)}""")
+
+
+def ports(pattern):
+    """The parts each port of the node type of the component `pattern` gives or reads in the type's techniques, as
+    tests/component.rs `the_parts_of_its_type` prints them; or why not."""
+    env = {**os.environ, "MR_CHECK_COMPONENT": pattern}
+    r = subprocess.run(["cargo", "test", "-q", "--workspace", "--profile", "verify", "--test", "parts_tests", "--",
+                        "--ignored", "--exact", "--nocapture", "component::the_parts_of_its_type"],
+                       cwd=ROOT, env=env, capture_output=True, text=True)
+    lines = [l for l in r.stdout.splitlines() if l.startswith("parts: ")]
+    if r.returncode != 0 or not lines:
+        return f"(not found: `cargo test --test parts_tests component::the_parts_of_its_type` failed; {(r.stdout + r.stderr)[-300:]})"
+    return "\n".join(" " + l.removeprefix("parts: ") for l in lines)
+
+
+def tell_parts(parts):
+    print(f"""
+The parts of its node type's ports, per technique of the type (`gives`, `carries` an input's
+parts; `reads` on inputs): a technique giving fewer parts than the others cannot stand in
+their place where a reader reads them (a hit without orientation where shading reads it):
+{parts}""")
+
+
+def free(name):
+    """Refuses a `name` that is none, or that another part has: code elsewhere says it as a name, which breaks
+    the binding rule."""
+    if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+        sys.exit(f"`{name}`: a name is lower snake case (it becomes a module)")
+    if taken := [k for k in KINDS if (PARTS / k / name).exists()] + ["programs"] * (PARTS / "programs" / f"{name}.rs").exists():
+        sys.exit(f"`{name}`: already a part ({', '.join(taken)})")
+
+
+def from_type(a):
+    """The skeleton `--type` asks for, written, and what follows told."""
+    there = a.type in skeleton.contracts()
+    if not there and a.new:
+        free(a.type)
+        if a.type == a.name:
+            sys.exit(f"`{a.name}`: a node type and a node of it have a name each")
+    try:
+        files, declare = skeleton.made(a.name, a.type, a.takes, a.gives, a.reference, a.untested, a.apis, a.new)
+    except skeleton.Refused as r:
+        sys.exit(str(r))
+    # Of the library as it is, before the skeleton is in it.
+    parts = ports(a.reference) if a.reference and not a.dry_run else ""
+    for path, text in files.items():
+        if not a.dry_run:
+            skeleton.written(PARTS / path, text.encode())
+        print(f"{'would make' if a.dry_run else 'made'} {(PARTS / path).relative_to(ROOT)}: {text.count(f'// NEW({a.name}) ')} places marked `// NEW({a.name}) KIND:`")
+    text = {}
+    for file, side, roles in declare:
+        text[file], line = skeleton.declaring(text.get(file, file.read_text()), side, roles)
+        print(f"to write in {file.relative_to(ROOT)}, after `{skeleton.SIDES[side][0]}` (in place of the `roles` there, if any): `{line}`")
+    if parts:
+        tell_parts(parts)
+    where = " ".join(sorted({str((PARTS / p).parent.relative_to(ROOT)) for p in files}))
+    follow("add-component" if there else "add-node-type", a.name, where, a.name if there else None)
+
+
 if sys.argv[1:] == ["--self-check"]:
-    sys.exit(self_check())
-args = sys.argv[1:]
-if {"-h", "--help"} & set(args) or len(args) not in (3, 4) or args[1] != "--like" or args[3:] not in ([], ["--dry-run"]):
+    bad = skeleton.self_check()
+    print(f"new_component --type --self-check: {'ok' if not bad else 'FAILED: ' + '; '.join(bad)} ({len(skeleton.contracts())} node types)")
+    sys.exit(self_check() or bool(bad))
+if sys.argv[1:] == ["--self-check", "build"]:
+    bad = skeleton.build()
+    print("new_component --self-check build: " + ("ok" if not bad else "FAILED:\n" + "\n".join(bad[:20])))
+    sys.exit(bool(bad))
+asked = argparse.ArgumentParser(add_help=False)
+asked.add_argument("name")
+way = asked.add_mutually_exclusive_group(required=True)
+way.add_argument("--like")
+way.add_argument("--type")
+asked.add_argument("--takes", nargs="+", default=[])
+asked.add_argument("--gives", nargs="+", default=[])
+compared = asked.add_mutually_exclusive_group()
+compared.add_argument("--reference")
+compared.add_argument("--untested", action="store_true")
+asked.add_argument("--apis", type=lambda said: said.split(","))
+asked.add_argument("--new", action="store_true")
+asked.add_argument("--dry-run", action="store_true")
+if {"-h", "--help"} & set(sys.argv[1:]) or not sys.argv[1:]:
     sys.exit(__doc__)
-name, pattern, dry = args[0], args[2], "--dry-run" in args
-if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
-    sys.exit(f"`{name}`: a name is lower snake case (it becomes a module)")
+asked.usage = "scripts/new_component.py NAME --type TYPE .. | NAME --like PATTERN (--help: all of it)"
+args = asked.parse_args()
+name, pattern, dry = args.name, args.like, args.dry_run
+free(name)
+if args.type:
+    sys.exit(from_type(args))
+if args.takes or args.gives or args.reference or args.untested or args.new or args.apis:
+    sys.exit("`--like` copies what PATTERN states: `--takes`, `--gives`, `--reference`, `--untested`, `--apis` and `--new` go with `--type`")
 kind, _, pattern = pattern.rpartition("/")
 kind = kind or "components"
 if kind not in PAGES:
@@ -136,9 +250,6 @@ one_file = kind == "programs"
 src = PARTS / kind / (f"{pattern}.rs" if one_file else pattern)
 if not (src if one_file else src / "mod.rs").is_file():
     sys.exit(f"`{pattern}`: no {src.relative_to(ROOT)}")
-# A name another part has, or a word code elsewhere says as a name, breaks the binding rule.
-if taken := [k for k in KINDS if (PARTS / k / name).exists()] + ["programs"] * (PARTS / "programs" / f"{name}.rs").exists():
-    sys.exit(f"`{name}`: already a part ({', '.join(taken)})")
 dst = PARTS / kind / (f"{name}.rs" if one_file else name)
 
 
@@ -205,21 +316,7 @@ def marked(text):
 
 
 
-def ports():
-    """The parts each port of PATTERN's node type gives or reads in the type's techniques, as
-    tests/component.rs `the_parts_of_its_type` prints them; or why not."""
-    env = {**os.environ, "MR_CHECK_COMPONENT": pattern}
-    r = subprocess.run(["cargo", "test", "-q", "--workspace", "--profile", "verify", "--test", "parts_tests", "--",
-                        "--ignored", "--exact", "--nocapture", "component::the_parts_of_its_type"],
-                       cwd=ROOT, env=env, capture_output=True, text=True)
-    lines = [l for l in r.stdout.splitlines() if l.startswith("parts: ")]
-    if r.returncode != 0 or not lines:
-        return f"(not found: `cargo test --test parts_tests component::the_parts_of_its_type` failed; {(r.stdout + r.stderr)[-300:]})"
-    return "\n".join(" " + l.removeprefix("parts: ") for l in lines)
-
-
-
-parts = ports() if kind == "components" else ""
+parts = ports(pattern) if kind == "components" else ""
 reference = kind == "components" and '("is", "reference")' in (src / "mod.rs").read_text()
 files = [src] if one_file else sorted(p for p in src.rglob("*") if p.is_file() and not (reference and p.name == "known.rs"))
 plan = []
@@ -242,22 +339,6 @@ for rel, marks, n in plan:
     counted = ", ".join(f"{marks.count(k)} {k}" for k in KINDS_OF_MARK if k in marks)
     print(f" {src.name if one_file else rel}: {n} lines, {len(marks)} places marked `{MARK} KIND:` ({counted or 'none'})")
 
-
-def steps(page):
-    """The steps of the procedure `page` after the first, which this script is, and what ends it."""
-    text = (ROOT / f"docs/architecture/procedures/{page}.md").read_text()
-    said = text[text.index("\n2. ") + 1:text.index("**Never.**")].rstrip()
-    said = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", said)
-    return said.replace("NAME", name) if kind == "components" else said
-
-
 if parts:
-    print(f"""
-The parts of its node type's ports, per technique of the type (`gives`, `carries` an input's
-parts; `reads` on inputs): a technique giving fewer parts than the others cannot stand in
-their place where a reader reads them (a hit without orientation where shading reads it):
-{parts}""")
-print(f"""
-The steps that follow (docs/architecture/procedures/{PAGES[kind]}.md; the marks: grep -rn 'NEW({name})' {dst.relative_to(ROOT)}):
-
-{steps(PAGES[kind])}""")
+    tell_parts(parts)
+follow(PAGES[kind], name, dst.relative_to(ROOT), name if kind == "components" else None)
