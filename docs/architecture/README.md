@@ -50,6 +50,8 @@ holds a section and never states it. A cost that grows is a warning, never an er
 | [The world](world.md) | the world as one edge, and how its regions are loaded while the renderer runs | G8, G22–G23, G25–G33, G35 |
 | [What the world holds](world-parts.md) | the world's lights, what a point sees of them, its media and its textures | F9, G20–G21, G24 |
 | [Timing](timing.md) | when an edge's value arrives: sections, groups, late and asynchronous edges | G11–G18 |
+| [Asking and answering](asking.md) | how what an asynchronous edge carries is asked for and handed over | G36 |
+| [Keeping state](keeping-state.md) | what a section keeps when the structure changes, and what outlives it on disk | G37 |
 | [Edge types](edge-types.md) | data types on edges: what crosses, parts, identity, splitting, serialization | T1–T16, T20–T23 |
 | [Nodes](nodes.md) | what a node, a knob and a function state; scatters; work that creates work | N1–N12, O1 |
 | [Topology, devices and APIs](topology.md) | machines, units, devices and APIs | D1–D15, D20–D24, X3 |

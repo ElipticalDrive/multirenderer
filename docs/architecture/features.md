@@ -47,7 +47,7 @@
   combination of the set: the present one and those a single switch away, never every combination.
   **◇** A switch chooses between compiled paths, so no hot path carries a flag for it (see
   [Speed](compilation.md)): the program compiled for the combination switched to takes over what
-  runs (what becomes of a section's state: [Timing](timing.md)). A switchable feature may be built
+  runs (what becomes of a section's state: [G37]). A switchable feature may be built
   in as long as it costs nothing while the program runs; a reasonable growth of the build is not
   counted as a cost (owner, 2026-12-23).
 - A renderer supports as many features as fit within a reasonable size, not every feature there is.

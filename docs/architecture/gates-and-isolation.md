@@ -31,8 +31,8 @@
 ### I4 A gate keeps its edge's timing
 
 - A gate keeps its edge's timing: a synchronous edge waits for what crosses, so the gate's latency
-  is added to its section's run; an asynchronous edge does not wait (owner, 2026-11-30). A gated
-  edge is asynchronous wherever any edge is ([G12]), with no option of its own.
+  is added to its section's run; an asynchronous edge does not wait (owner, 2026-11-30). **◇** Its
+  mode is its type's or the program's to say ([G12]), with no option of the gate's own.
 - A gate's waits cannot be known in advance, so a gate needs an asynchronous input itself: a gate
   and the node it gives values to are together simply an asynchronous node with an asynchronous
   input (owner, 2026-12-02). So values a caller sets on an input led through a gate to an
