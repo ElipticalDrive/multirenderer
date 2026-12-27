@@ -749,6 +749,31 @@ fn a_source_of_its_own_pace_hears_the_newest_wish_and_the_same_once() {
     }
 }
 
+/// What says which boxes matter begins again and counts from less: what it says since stands, for
+/// the strategy reading it in every run and for one held while states from before and since wait for
+/// it together, and the source hears what is wanted by it.
+#[test]
+fn what_a_maker_begun_again_says_stands_though_it_counts_from_less() {
+    let lib = library();
+    for (name, on) in storages(&lib) {
+        let log = Arc::<Mutex<Log>>::default();
+        let Some(mut p) = compiled(&of_a_source(&lib, (name, on), None, false, &log)) else { continue };
+        let heard = || log.lock().unwrap().heard.last().map(boxes);
+        (6..10).for_each(|serial| run_naming(&mut p, BOXES[0], serial));
+        assert_eq!(heard(), Some(vec![BOXES[0]]), "{name} on {on}: before");
+        (1..5).for_each(|serial| run_naming(&mut p, BOXES[1], serial));
+        assert_eq!(heard(), Some(vec![BOXES[1]]), "{name} on {on}: begun again");
+        let hold = p.pause("receiver", "wish").expect("a section of its own");
+        run_naming(&mut p, BOXES[0], 5);
+        run_naming(&mut p, BOXES[2], 1);
+        assert_eq!(heard(), Some(vec![BOXES[1]]), "{name} on {on}: held");
+        drop(hold);
+        // Nothing is said again: what waited is all there is.
+        (0..4).for_each(|_| _ = p.next_values().unwrap_or_else(|e| panic!("{e}")));
+        assert_eq!(heard(), Some(vec![BOXES[2]]), "{name} on {on}: begun again while held");
+    }
+}
+
 /// Gives one cell a run and hears nothing.
 struct Deaf(i32);
 

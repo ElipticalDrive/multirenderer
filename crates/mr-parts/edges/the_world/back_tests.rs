@@ -12,7 +12,7 @@ use super::{geometry, world_state};
 use crate::{Clock, Feeder};
 use mr_core::asking::{Answers, Request, Source};
 
-mr_core::roles! { in { changes, told, a, b } out { out, wish } }
+mr_core::roles! { in { changes, told, asked, a, b } out { out, wish, given, said } }
 
 /// A port of numbers, each a word.
 fn numbers(name: &'static str) -> Port {
@@ -184,6 +184,67 @@ fn a_wish_reaches_the_supplier_in_the_next_run() {
         let log = run(["picky", "greedy"], how);
         assert_eq!(log, (1..=RUNS as u32).map(Line::Gave).collect::<Vec<_>>(), "{how}: all is wanted");
     }
+}
+
+/// Gives one cell a run and tells the run's number; keeps the states it hears.
+struct Hears(Arc<Mutex<Vec<world_state::State>>>, u32);
+
+impl DynNode for Hears {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        self.1 += 1;
+        if let Some(state) = io.read_value(In::asked).and_then(|v| v.downcast_ref::<world_state::Value>().expect("a state").state()) {
+            self.0.lock().unwrap().push(state);
+        }
+        io.write(Out::said, world_state::State { serial: self.1, ..Default::default() }.value());
+        // The world's geometry, the member written, stands for its port.
+        io.write::<geometry::Value>(Out::given, Arc::new(vec![geometry::Change { cell: [self.1 as i32, 0, 0], material: 1 }]));
+    }
+}
+
+/// A receiver begun again counts its states from less: of what it said before and since while its
+/// source was held, the source hears the last it said and nothing from before.
+#[test]
+fn a_receiver_begun_again_is_heard_though_it_counts_from_less() {
+    let log = Arc::<Mutex<Vec<world_state::State>>>::default();
+    let of = log.clone();
+    let source = Component {
+        inputs: vec![world_state::port(In::asked).hears("given")],
+        outputs: vec![super::port(Out::given).gives("geometry"), world_state::port(Out::said).says("given")],
+        functions: vec![FnDecl {
+            reads: vec![In::asked.read(Access::AtAny)],
+            writes: [Out::given, Out::said].map(|role| role.write(mr_core::Out::One)).to_vec(),
+            apis: crate::library().native_apis(),
+            pure: false,
+            ..FnDecl::new("give", Domain::Once)
+        }],
+        ..Component::new("A planted source.", mr_core::node_maker(move |_| Box::new(Hears(of.clone(), 0))))
+    };
+    let mut lib = asking();
+    lib.components_mut().push(("hears", mr_core::component_maker(move || source.clone())));
+    let s = Structure::default();
+    let reader = s.node("picky").named("one");
+    reader.read("changes", s.node("hears").named("source").out("given")).asynchronous();
+    s.output(reader.out("out")).named("out");
+    let g = s.assembled(lib).unwrap_or_else(|e| panic!("{e}"));
+    let options = Options { builds: Builds::Wait, deterministic: true, ..Options::default() };
+    let mut p = Program::compile_with(&g.structure, &g.library, options).unwrap_or_else(|e| panic!("{e:?}"));
+    let run = |p: &mut Program, times: usize| (0..times).for_each(|_| _ = p.next_values().unwrap_or_else(|e| panic!("{e}")));
+    // Which box each state heard wants, and its number.
+    let heard = || log.lock().unwrap().iter().map(|s| (s.entries[0].lo[0], s.serial)).collect::<Vec<_>>();
+    run(&mut p, 6);
+    let before = heard();
+    assert!(before.last().is_some_and(|h| h.0 == 0 && h.1 > 2), "{before:?}");
+    let hold = p.pause("source", "give").expect("a section of its own");
+    run(&mut p, 1);
+    p.set_knob("one", "at", 10.0).unwrap();
+    run(&mut p, 2);
+    assert_eq!(heard(), before, "held");
+    drop(hold);
+    run(&mut p, 1);
+    p.settle();
+    let since = heard()[before.len()..].to_vec();
+    assert!(since.first().is_some_and(|h| h.1 < before.last().unwrap().1), "from less: {since:?} after {before:?}");
+    assert!(since.iter().all(|h| h.0 == 10), "none from before: {since:?}");
 }
 
 /// Of receivers wanting less than all, their structure is compiled with what carries it: the input
