@@ -91,8 +91,8 @@ fn asking() -> Library {
         knobs: vec![KnobDecl { name: "at", ..KnobDecl::NONE }],
         ..Component::new("A planted node.", mr_core::node_maker(new))
     };
-    let inputs = |strategy: Choice| vec![super::port("changes").reads("geometry").strategies([strategy]), world_state::port("told").hears("changes")];
-    let wish = world_state::port("wish").says("changes");
+    let inputs = |strategy: Choice| vec![super::port(In::changes).reads("geometry").strategies([strategy]), world_state::port(In::told).hears("changes")];
+    let wish = world_state::port(Out::wish).says("changes");
     let all = [
         ("picky", part(inputs(strategy("some")), vec![numbers("out"), wish], |k| Box::new(Picky(k.get("at") as i32, 0, true)))),
         ("greedy", Component { asks: Some(Arc::new(|c, _| c)), ..part(inputs(strategy("all").idle()), vec![numbers("out")], |k| Box::new(Picky(k.get("at") as i32, 0, false))) }),
@@ -122,7 +122,7 @@ const GEOMETRY: &str = "world.geometry";
 /// Two receivers of the components `kinds` reading the changes of one input node of the world.
 fn asked_by(kinds: [&str; 2]) -> BuiltStructure {
     let s = Structure::default();
-    let world = s.input(&super::port("").category_name()).named("world");
+    let world = s.input(&super::port(mr_core::PortRole::UNNAMED).category_name()).named("world");
     let both = s.node("both").named("both");
     for (k, (kind, to)) in kinds.into_iter().zip(["a", "b"]).enumerate() {
         let reader = s.node(kind).named(["one", "two"][k]).knob("at", 10.0 * k as f64);
@@ -143,7 +143,7 @@ fn a_wish_reaches_the_supplier_in_the_next_run() {
     let run = |kinds: [&str; 2], how: &str| -> Vec<Line> {
         let g = asked_by(kinds);
         let log = Arc::<Mutex<Vec<Line>>>::default();
-        let input = (GEOMETRY.to_string(), geometry::port("").category_name());
+        let input = (GEOMETRY.to_string(), geometry::port(mr_core::PortRole::UNNAMED).category_name());
         let mut feeder = Feeder::among(&[], std::slice::from_ref(&input), &[]).unwrap();
         feeder.supplying(&input, Box::new(Listens(log.clone(), 0, feeder.clock(), None))).unwrap();
         // Each reader's cell and the serial it was told with it.

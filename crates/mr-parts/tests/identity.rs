@@ -19,7 +19,7 @@ impl DynNode for Never {
 
 /// A component of the type `T`, taking and giving numbers by those names, with these functions.
 fn planted<T: 'static>(inputs: &[&'static str], outputs: &[&'static str], functions: Vec<FnDecl>) -> Component {
-    let ports = |names: &[&'static str]| names.iter().map(|n| Port::of::<u32>(*n).category(NUMBER)).collect();
+    let ports = |names: &[&'static str]| names.iter().map(|n| Port::of::<u32>(n).category(NUMBER)).collect();
     let is = Some(TypeId::of::<T>());
     Component { is, inputs: ports(inputs), outputs: ports(outputs), functions, ..Component::new("Planted.", node_maker(|_| Box::new(Never))) }
 }

@@ -1028,7 +1028,7 @@ fn a_value_holding_two_of_three_parts_comes_back_from_its_split() {
             .gives("y")
     };
     let f = || FnDecl { writes: vec![Write::Output { port: 0, how: mr_core::Out::One }], apis: vec![apis().0], ..FnDecl::new("threes", Domain::Once) };
-    let held = |k: &mr_core::Knobs| THREE.iter().enumerate().filter(|(_, p)| k.output_holds(0, p.name)).fold(0, |m, (b, _)| m | 1 << b);
+    let held = |k: &mr_core::Knobs| THREE.iter().enumerate().filter(|(_, p)| k.gives(Out::out, p.name)).fold(0, |m, (b, _)| m | 1 << b);
     let mut lib = mr_parts::library();
     lib.types_mut().push(("planted_three", || planted_type::<Three>(vec![], vec![("out", EdgeOf::of::<Three>())], &[MetaField::IS_SOURCE])));
     lib.components_mut().push((

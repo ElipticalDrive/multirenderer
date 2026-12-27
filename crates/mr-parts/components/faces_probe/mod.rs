@@ -12,13 +12,14 @@ use crate::edges::{
     field::{self, Field},
 };
 use crate::probe;
+use crate::nodes::faces_samples::{In, Out};
 use mr_core::Component;
 
 pub type Is<'s> = crate::nodes::faces_samples::FacesSamples<'s>;
 
 pub fn component() -> Component {
-    let samples = field::port::<Sample>("samples");
-    let ports = [faces::port("faces"), camera_data::port("view"), samples];
+    let samples = field::port::<Sample>(Out::samples);
+    let ports = [faces::port(In::faces), camera_data::port(In::view), samples];
     probe::component(
         "Samples a face set by rays from outside it: the nearest face each meets, and its copies.",
         ports,

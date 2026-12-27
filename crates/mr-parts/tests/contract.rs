@@ -105,7 +105,7 @@ const COMPONENT: Kind = Kind {
     dir: "components",
     made_of: &[
         "FnDecl", "Shape", "KnobShape", "Samplings", "StatedSteps", "DynNode", "AsAny", "Io", "NodeRef", "Group",
-        "Declare", "InPort", "OutPort", "Func", "Choices", "AtRun", "No", "On", "Off",
+        "Choices", "AtRun", "No", "On", "Off",
     ],
     all: components,
     promises: &[
@@ -240,7 +240,7 @@ const COMPONENT: Kind = Kind {
         }),
         rule("G30", Author, Refusal {
             when: Listed, by: "mr_core::model::receiver::misfit", ask: refused, said: "states neither that it is a passive reader",
-            planted: || passing(|c| c.inputs[0].back = Some(Port::of::<u32>)),
+            planted: || passing(|c| c.inputs[0].back = Some(|role| Port::of::<u32>(mr_core::Role::name(role)))),
         }),
         says("what it says over an edge, or hears there, is said over an edge of its own that is answered back", Author, Refusal {
             when: Listed, by: "mr_core::model::receiver::misheard", ask: refused, said: "is said over `absent`, which it has not",
@@ -946,8 +946,8 @@ fn passer() -> Component {
     let give = FnDecl { reads, writes: vec![Out::out.write(mr_core::Out::One)], ..FnDecl::new("give", Domain::Once) };
     Component {
         is: passes().is,
-        inputs: vec![Port::of::<u32>(In::a).stored(stored)],
-        outputs: vec![Port::of::<u32>(Out::out).stored(stored)],
+        inputs: vec![Port::of::<u32>("a").stored(stored)],
+        outputs: vec![Port::of::<u32>("out").stored(stored)],
         functions: vec![give],
         meta: &[("is", "technique")],
         ..Component::new("Passes a number.", node_maker(|_| Box::new(Gives)))

@@ -43,7 +43,7 @@ pub const MODES: mr_core::asking::Modes = mr_core::asking::Modes::ASYNCHRONOUS.o
 
 fn variant(held: mr_core::PartBits) -> Port {
     match held {
-        1 => geometry::port(""),
+        1 => geometry::port(mr_core::PortRole::UNNAMED),
         2 => materials::members(),
         4 => lighting::members(),
         _ => Port::of::<World>("").modes(MODES).category(Category::new(
@@ -146,7 +146,7 @@ pub fn edge_type() -> crate::EdgeType {
         between: vec![geometry::between()],
         parting: vec![parted::parting()],
         observers: vec![materials::observer()],
-        ..crate::EdgeType::of(port).and(materials::levels::output("")).and(world_state::port("")).grid_of::<world_state::Sample>()
+        ..crate::EdgeType::of(port).and(materials::levels::output(mr_core::PortRole::UNNAMED)).and(world_state::port(mr_core::PortRole::UNNAMED)).grid_of::<world_state::Sample>()
     }
 }
 

@@ -13,7 +13,7 @@ use mr_core::{
 use crate::edges::the_world::{self, geometry, world_state::{self, Entry, Mark, State}};
 use crate::edges::voxel_volume::{self, VoxelVolume, kept};
 
-mr_core::roles! { in { volume } out { materials } }
+mr_core::roles! { in { volume, changes } out { materials } }
 
 /// Materials, one a cell asked: a type of this test's own.
 type Materials = Arc<Vec<u32>>;
@@ -88,8 +88,8 @@ fn between(from: &World, to: &World) -> Vec<u32> {
 /// The components keeping a volume by a world's changes that give out what they hold, by the edge
 /// types of their ports alone, each with the reference of its type.
 fn saving(lib: &Library) -> Vec<(&'static str, &'static str)> {
-    let volume = voxel_volume::port("").typed();
-    let world = geometry::port("").typed();
+    let volume = voxel_volume::port(mr_core::PortRole::UNNAMED).typed();
+    let world = geometry::port(mr_core::PortRole::UNNAMED).typed();
     let gives = |c: &Component, ty| c.outputs.iter().any(|o| o.typed() == ty);
     let outside = Some(mr_core::Meaning::Generator);
     let all = mr_core::meta::meanings(lib).into_iter().filter(|m| m.2 != outside).map(|(name, c, _)| (name, c));
@@ -107,7 +107,7 @@ fn giving(lib: &Library, name: &str, port: Port) -> &'static str {
 /// The component giving what a storage holds in pieces, by the edge types of its ports alone: it
 /// takes and gives a world's changes, and says what it asks for and what it gave.
 fn pieces(lib: &Library) -> &'static str {
-    let (world, state) = (geometry::port("").typed(), world_state::port("").typed());
+    let (world, state) = (geometry::port(mr_core::PortRole::UNNAMED).typed(), world_state::port(mr_core::PortRole::UNNAMED).typed());
     let of = |ports: &[Port], ty| ports.iter().filter(|p| p.typed() == ty).count();
     let found = |c: Component| of(&c.inputs, world) == 2 && of(&c.outputs, world) == 1 && of(&c.outputs, state) == 2;
     lib.components().iter().find(|(_, c)| found(c())).expect("a component giving pieces").0
@@ -133,10 +133,10 @@ fn keeping(lib: &Library, name: &str, on: &str, shown: bool, saved: Saved) -> Op
     storage.read("changes", world);
     if shown {
         let asks = s.node("planted_asks").named("asks");
-        asks.read("volume", storage.out(giving(lib, name, voxel_volume::port(""))));
+        asks.read("volume", storage.out(giving(lib, name, voxel_volume::port(mr_core::PortRole::UNNAMED))));
         s.output(asks.out("materials")).named("materials");
     }
-    let (held, state) = (giving(lib, name, geometry::port("")), giving(lib, name, world_state::port("")));
+    let (held, state) = (giving(lib, name, geometry::port(mr_core::PortRole::UNNAMED)), giving(lib, name, world_state::port(mr_core::PortRole::UNNAMED)));
     match saved {
         Saved::Not => {}
         Saved::Box => {
@@ -147,7 +147,7 @@ fn keeping(lib: &Library, name: &str, on: &str, shown: bool, saved: Saved) -> Op
         Saved::InPieces(side) => {
             let walk = s.node(pieces(lib)).named("walk").knob("piece", side);
             walk.read("changes", world);
-            let held = s.group(&the_world::port("").category_name()).named("kept").member("geometry", storage.out(held));
+            let held = s.group(&the_world::port(mr_core::PortRole::UNNAMED).category_name()).named("kept").member("geometry", storage.out(held));
             // Read with the storage's state of the same run.
             walk.read("held", held).synchronous();
             walk.read("state", storage.out(state));
@@ -168,7 +168,7 @@ fn keeping(lib: &Library, name: &str, on: &str, shown: bool, saved: Saved) -> Op
 
 /// `words` as a state.
 fn stated(words: &[u32]) -> State {
-    let down = world_state::port("").stored.unwrap().download;
+    let down = world_state::port(mr_core::PortRole::UNNAMED).stored.unwrap().download;
     down(words, None, 0).downcast_ref::<world_state::Value>().unwrap().state().expect("a state")
 }
 
@@ -229,12 +229,12 @@ fn loading(lib: &Library, storages: &[&'static str]) -> Program {
     let s = Structure::default();
     let read = s.node("read").named("read").of("world changes").knob("way", "runs");
     read.read("stream", s.input("raw stream").named("file"));
-    let world = s.group(&the_world::port("").category_name()).named("loaded").member("geometry", read.out("value"));
+    let world = s.group(&the_world::port(mr_core::PortRole::UNNAMED).category_name()).named("loaded").member("geometry", read.out("value"));
     for (k, name) in storages.iter().enumerate() {
         let (storage, asks) = (s.node(name).named(&format!("storage{k}")), s.node("planted_asks").named(&format!("asks{k}")));
         // Each stream is loaded in the run that reads it.
         storage.read("changes", world).synchronous();
-        asks.read("volume", storage.out(giving(lib, name, voxel_volume::port(""))));
+        asks.read("volume", storage.out(giving(lib, name, voxel_volume::port(mr_core::PortRole::UNNAMED))));
         s.output(asks.out("materials")).named(&format!("materials{k}"));
     }
     compiled(&s.built_in(lib).unwrap(), lib)
@@ -291,7 +291,7 @@ fn a_box_of_odd_sides_is_given_cell_for_cell() {
             for (k, world) in worlds().into_iter().enumerate() {
                 let entries = boxes.get(k).map(|&(lo, hi)| Entry { lo, hi, info: 0, priority: 0.0, mark: Mark::Wanted, as_of: 0 });
                 let asked = State { serial: k as u32 + 7, as_of: k as u32 + 1, entries: entries.into_iter().collect(), ..State::default() };
-                let up = world_state::port("").stored.unwrap().upload;
+                let up = world_state::port(mr_core::PortRole::UNNAMED).stored.unwrap().upload;
                 set(&mut p, "world.geometry", between(&before, &world));
                 set(&mut p, "asked", up(&(Box::new(asked.value()) as mr_core::Value)));
                 let given = next(&mut p);
@@ -400,8 +400,8 @@ fn planting<const DROPS: bool>() -> Library {
     let mut lib = asking();
     let is = lib.component(saving(&lib)[0].0).unwrap().is;
     let planted = move || {
-        let changes = the_world::port("changes").reads("geometry").strategies(the_world::strategy::stated());
-        let c = kept::component::<Planted<DROPS>>("A planted storage.", changes, voxel_volume::port("volume"), kept::Update::Once, None);
+        let changes = the_world::port(In::changes).reads("geometry").strategies(the_world::strategy::stated());
+        let c = kept::component::<Planted<DROPS>>("A planted storage.", changes, voxel_volume::port(In::volume), kept::Update::Once, None);
         Component { is, code: vec![], ..c }
     };
     lib.components_mut().push(("a_planted_storage", mr_core::component_maker(planted)));

@@ -32,7 +32,7 @@ use mr_parts::planted;
 use mr_core::structure::{Edge, Gate, Input, Node, Structure, Timing};
 use mr_testing::{built, placed, set_field};
 
-mr_core::roles! { in { glow, x, first, share, glimmer, gleam, y, f, h } out { out, sparkle, f, g, colour } }
+mr_core::roles! { in { glow, x, first, share, second, glimmer, gleam, y, f, h } out { out, sparkle, f, g, colour } }
 
 const SIZE: [u32; 2] = [64, 40];
 
@@ -778,7 +778,7 @@ fn an_input_asks_its_writer_for_a_feature_its_node_supports_in_another_kind() {
         planted(inputs, vec![out], vec![once("give", reads, &[0])], |_| Box::new(Shares))
     };
     let joined = || {
-        let out = share("out").carries("first").carries("second");
+        let out = share("out").carries(In::first).carries(In::second);
         planted(vec![share("first"), share("second")], vec![out], vec![once("join", &[0, 1], &[0])], |_| Box::new(First))
     };
     let shades = || {

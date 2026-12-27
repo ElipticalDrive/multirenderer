@@ -96,7 +96,7 @@ fn receiving() -> (Program, Arc<Mutex<Seen>>) {
     let mut lib = crate::library();
     lib.components_mut().push(("keeps", mr_core::component_maker(move || keeps.clone())));
     let s = Structure::default();
-    let world = s.input(&super::port("").category_name()).named("world");
+    let world = s.input(&super::port(mr_core::PortRole::UNNAMED).category_name()).named("world");
     let node = s.node("keeps").named("keeps");
     node.read("changes", world);
     s.output(node.out("runs")).named("runs");
@@ -344,8 +344,8 @@ fn an_answer_overtaken_is_whole_in_the_newest_told() {
                 port.changes.expect("changes")(&words, &mut one);
                 one
             };
-            taken(&mut held, &as_one(geometry::port(""), waits.iter().map(|w| &w.0[..]).collect()));
-            let told = as_one(world_state::port(""), waits.iter().map(|w| &w.1[..]).collect());
+            taken(&mut held, &as_one(geometry::port(mr_core::PortRole::UNNAMED), waits.iter().map(|w| &w.0[..]).collect()));
+            let told = as_one(world_state::port(mr_core::PortRole::UNNAMED), waits.iter().map(|w| &w.1[..]).collect());
             let told = world_state::collect(told).state().expect("a state");
             waits.clear();
             let given: Vec<_> = marked(&told, Mark::Given).iter().map(place).collect();
@@ -430,9 +430,9 @@ fn slabs(in_parts: bool) -> Feeder {
     const START: &[mr_core::KnobDecl] = &[crate::setting::count("start", 0.0, (0.0, 100.0), "where")];
     let feed: crate::feed::Member = |path| (path == "geometry").then_some(slab as crate::NewFeed);
     let (_, one) = crate::worlds().swap_remove(0);
-    let mut inputs = vec![(GEOMETRY.to_string(), geometry::port("").category_name())];
+    let mut inputs = vec![(GEOMETRY.to_string(), geometry::port(mr_core::PortRole::UNNAMED).category_name())];
     if in_parts {
-        inputs.push((mr_core::asking::told(GEOMETRY), world_state::port("").category_name()));
+        inputs.push((mr_core::asking::told(GEOMETRY), world_state::port(mr_core::PortRole::UNNAMED).category_name()));
     }
     Feeder::among(&[("slab", World { feed, settings: START, small: &[], ..one })], &inputs, &[]).unwrap()
 }

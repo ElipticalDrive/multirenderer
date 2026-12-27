@@ -140,7 +140,7 @@ pub struct Io<'a> {
     /// For a function over items given a member's piece of a set: which of the set's items those
     /// are, and how many the set has ([`Io::items`]).
     pub(crate) share: Option<(crate::Cells, u32)>,
-    /// Per output, whether nothing reads what the call writes there ([`Io::wants`]).
+    /// Per output, whether nothing reads what the call writes there ([`Io::wanted`]).
     pub(crate) unread: Vec<bool>,
     /// Per output, whether the system asks for its nearest-wins scatter's keys.
     pub(crate) keys_wanted: Vec<bool>,
@@ -162,15 +162,6 @@ impl Io<'_> {
     /// Where the values this call makes count their calls through dynamic forms.
     pub fn open_calls(&self) -> &std::sync::Arc<crate::OpenCalls> {
         &self.open_calls
-    }
-    /// Which of its source's values input `input` holds, where it states that it reads that
-    /// ([`crate::Port::reads_number`]) and the value arrived over an asynchronous edge: the number the
-    /// edge gave it, rising by one with each value its source makes, whoever reads them; of
-    /// changes made one, the first and the last, else twice the same. A value held from a run
-    /// before has the number it had, so one adding values up counts none twice. None before the
-    /// first arrived, and over any other edge.
-    pub fn number(&self, input: usize) -> Option<(u64, u64)> {
-        self.numbers.get(input).copied().flatten()
     }
     /// Whether a newer value waits for the part running this call than those its run took: one
     /// of an asynchronous edge it reads arrived since the run began (or the producer of one
@@ -214,13 +205,24 @@ impl Io<'_> {
     pub fn read_if<T: Any>(&self, role: impl InputRole) -> Option<&T> {
         self.input_if(self.placed(0, "input", role))
     }
-    /// Stores the output of the role `role`, as [`Io::put`].
-    pub fn write<T: Any + Send + Sync>(&mut self, role: impl OutputRole, value: T) {
-        self.put(self.placed(1, "output", role), value)
-    }
     /// The value on the input of the role `role` as the system holds it, if connected.
     pub fn read_value(&self, role: impl InputRole) -> Option<&Value> {
         self.value(self.placed(0, "input", role))
+    }
+    /// Which of its source's values the input of the role `role` holds, where it states that it reads
+    /// that ([`crate::Port::reads_number`]) and the value arrived over an asynchronous edge: the
+    /// number the edge gave it, rising by one with each value its source makes, whoever reads them;
+    /// of changes made one, the first and the last, else twice the same. A value held from a run
+    /// before has the number it had, so one adding values up counts none twice. None before the
+    /// first arrived, and over any other edge.
+    pub fn read_number(&self, role: impl InputRole) -> Option<(u64, u64)> {
+        self.number(self.placed(0, "input", role))
+    }
+    /// Stores the output of the role `role`. The program lets go of a value before it calls its
+    /// writer again: a node that keeps what it gave in an [`std::sync::Arc`] patches it in place
+    /// ([`std::sync::Arc::make_mut`]), copied only while a reader holds it.
+    pub fn write<T: Any + Send + Sync>(&mut self, role: impl OutputRole, value: T) {
+        self.put(self.placed(1, "output", role), value)
     }
     /// Stores the output of the role `role` from a value as the system holds it (of the output's
     /// carried type).
@@ -229,83 +231,70 @@ impl Io<'_> {
     }
     /// The value the output of the role `role` holds so far in this call, if one was stored.
     pub fn written(&self, role: impl OutputRole) -> Option<&Value> {
-        self.output(self.placed(1, "output", role))
+        self.outputs[self.placed(1, "output", role)].as_ref()
     }
     /// [`Io::written`], taken out (none left stored).
     pub fn take_written(&mut self, role: impl OutputRole) -> Option<Value> {
-        self.take_output(self.placed(1, "output", role))
+        let at = self.placed(1, "output", role);
+        self.outputs[at].take()
     }
-    /// Whether anything reads what the call writes to the output of the role `role`, as [`Io::wants`].
+    /// Whether anything reads what the call writes to the output of the role `role` (a port of
+    /// members: to one of its members). One nothing reads may be left out, with the work it alone
+    /// needs: a value put there is thrown away. The answer stands for the whole call, so it is asked
+    /// once, before any loop.
     pub fn wanted(&self, role: impl OutputRole) -> bool {
         self.wants(self.placed(1, "output", role))
     }
-    /// Whether the system asks for the keys of the output of the role `role`, as [`Io::wants_keys`].
+    /// Whether the system asks for the keys of the output of the role `role`, a nearest-wins
+    /// scatter: then the call must hand them ([`Io::write_keys`]), or it fails.
     pub fn keys_asked(&self, role: impl OutputRole) -> bool {
-        self.wants_keys(self.placed(1, "output", role))
+        self.keys_wanted.get(self.placed(1, "output", role)).copied().unwrap_or(false)
     }
-    /// Hands the keys of the output of the role `role`, as [`Io::put_keys`].
+    /// Hands the distance that won at each index of the grid of the output of the role `role` (`None`
+    /// where nothing landed; indices past the end none), when [`Io::keys_asked`].
     pub fn write_keys(&mut self, role: impl OutputRole, nearest: &[Option<f32>]) {
-        self.put_keys(self.placed(1, "output", role), nearest)
-    }
-    /// Which of its source's values the input of the role `role` holds, as [`Io::number`].
-    pub fn read_number(&self, role: impl InputRole) -> Option<(u64, u64)> {
-        self.number(self.placed(0, "input", role))
+        let at = self.placed(1, "output", role);
+        self.keys[at] = Some(keys_of(nearest));
     }
     /// The place of the port of the role `role` among its node's inputs (`side` 0) or outputs (1).
     fn placed(&self, side: usize, what: &str, role: impl Role) -> usize {
         let found = super::role::place(self.ports[side], role.name());
         found.unwrap_or_else(|| panic!("the node has no {what} of the role `{}`", role.name()))
     }
+}
+
+/// By place: for the system's own nodes, made with the places of the ports they stand between.
+impl Io<'_> {
     /// The value on input `i` as the system holds it, if connected.
-    pub fn value(&self, i: usize) -> Option<&Value> {
+    pub(crate) fn value(&self, i: usize) -> Option<&Value> {
         self.inputs[i]
     }
     /// The value on input `i`, of the type the input declares.
-    pub fn input<T: Any>(&self, i: usize) -> &T {
-        self.input_if::<T>(i)
-            .unwrap_or_else(|| panic!("input {i} has no value this run"))
+    pub(crate) fn input<T: Any>(&self, i: usize) -> &T {
+        self.input_if::<T>(i).unwrap_or_else(|| panic!("input {i} has no value this run"))
     }
-    /// The value on input `i` if it is connected (an optional or alternative input).
-    pub fn input_if<T: Any>(&self, i: usize) -> Option<&T> {
+    /// The value on input `i` if it is connected.
+    pub(crate) fn input_if<T: Any>(&self, i: usize) -> Option<&T> {
         self.inputs[i].map(|v| {
             v.downcast_ref()
                 .unwrap_or_else(|| panic!("input {i} is not a {}", std::any::type_name::<T>()))
         })
     }
-    /// Stores output `i`. The program lets go of a value before it calls its writer again: a
-    /// node that keeps what it gave in an [`std::sync::Arc`] patches it in place
-    /// ([`std::sync::Arc::make_mut`]), copied only while a reader holds it.
-    pub fn put<T: Any + Send + Sync>(&mut self, i: usize, value: T) {
+    /// [`Io::read_number`], of input `i`.
+    pub(crate) fn number(&self, i: usize) -> Option<(u64, u64)> {
+        self.numbers.get(i).copied().flatten()
+    }
+    /// Stores output `i`.
+    pub(crate) fn put<T: Any + Send + Sync>(&mut self, i: usize, value: T) {
         self.outputs[i] = Some(Box::new(value));
     }
-    /// The value output `i` holds so far in this call, if one was stored.
-    pub fn output(&self, i: usize) -> Option<&Value> {
-        self.outputs[i].as_ref()
-    }
-    /// The value output `i` holds so far in this call, taken out (none left stored).
-    pub fn take_output(&mut self, i: usize) -> Option<Value> {
-        self.outputs[i].take()
-    }
-    /// Stores output `i` from a value as the system holds it (of the output's carried type).
-    pub fn put_value(&mut self, i: usize, value: Value) {
+    /// Stores output `i` from a value as the system holds it.
+    pub(crate) fn put_value(&mut self, i: usize, value: Value) {
         self.outputs[i] = Some(value);
     }
-    /// Whether anything reads what the call writes to output `i` (a port of members: to one of
-    /// its members). One nothing reads may be left out, with the work it alone needs: a value put
-    /// there is thrown away. The answer stands for the whole call, so it is asked once, before
-    /// any loop.
-    pub fn wants(&self, i: usize) -> bool {
+    /// [`Io::wanted`], of output `i`.
+    pub(crate) fn wants(&self, i: usize) -> bool {
         !self.unread.get(i).copied().unwrap_or(false)
-    }
-    /// Whether the system asks for the keys of output `i`, a nearest-wins scatter: then the
-    /// call must hand them ([`Io::put_keys`]), or it fails.
-    pub fn wants_keys(&self, i: usize) -> bool {
-        self.keys_wanted.get(i).copied().unwrap_or(false)
-    }
-    /// Hands the distance that won at each index of output `i`'s grid (`None` where nothing
-    /// landed; indices past the end none), when [`Io::wants_keys`].
-    pub fn put_keys(&mut self, i: usize, nearest: &[Option<f32>]) {
-        self.keys[i] = Some(keys_of(nearest));
     }
 }
 
@@ -419,7 +408,7 @@ impl<'a> Group<'a> {
     pub fn wants_keys(&self, k: usize) -> bool {
         matches!(self.binds[k], Bound::Keys(true, _))
     }
-    /// Hands the keys bound at `k`, as [`Io::put_keys`].
+    /// Hands the keys bound at `k`, as [`Io::write_keys`].
     pub fn put_keys(&mut self, k: usize, nearest: &[Option<f32>]) {
         match &mut self.binds[k] {
             Bound::Keys(_, v) => *v = Some(keys_of(nearest)),

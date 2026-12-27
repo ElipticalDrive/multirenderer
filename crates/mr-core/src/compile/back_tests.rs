@@ -24,7 +24,7 @@ fn wish(name: &'static str) -> Port {
 
 fn list(name: &'static str) -> Port {
     let upload = |v: &Value| v.downcast_ref::<List>().expect("a list").0.clone();
-    Port::of::<List>(name).stored(crate::Stored::new(1, upload, |w, _, _| Box::new(List(w.to_vec())))).back(wish)
+    Port::of::<List>(name).stored(crate::Stored::new(1, upload, |w, _, _| Box::new(List(w.to_vec())))).back(|role| wish(crate::Role::name(role)))
 }
 
 /// What the source heard, a value a run.
@@ -80,7 +80,7 @@ fn halves() -> Component {
     let f = |reads, writes, name| FnDecl { reads, writes, apis: vec!["native"], pure: false, ..FnDecl::new(name, Domain::Once) };
     let put = |port| Write::Output { port, how: Out::One };
     Component {
-        inputs: vec![wish("wanted").hears("out"), list("seen").passive().reads_own("out")],
+        inputs: vec![wish("wanted").hears("out"), list("seen").passive().reads_own(crate::PortRole::of("out"))],
         outputs: vec![list("out"), wish("told").says("out")],
         functions: vec![
             f(vec![Read::Input { input: 0, how: Access::AtAny }, Read::State], vec![put(0), Write::State], "count"),

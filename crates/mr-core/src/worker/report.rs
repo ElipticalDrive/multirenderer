@@ -436,7 +436,7 @@ mod tests {
             is: Some(TypeId::of::<u32>()),
             inputs: vec![
                 Port { need: Need::OneOf("either"), starts_as: Some("c"), kept_as: Some("b"), ..Port::of::<u32>("a") },
-                Port::of::<f32>("d").reads_own("b"),
+                Port::of::<f32>("d").reads_own(crate::PortRole::of("b")),
             ],
             outputs: vec![Port { carries: vec!["a"], ..Port::of::<f32>("b") }],
             // One stating no default is told from one stating 0.

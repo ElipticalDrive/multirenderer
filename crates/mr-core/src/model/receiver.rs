@@ -20,7 +20,7 @@ impl Port {
     /// A port of a type that is answered back (for the edge type's constructor): what its
     /// receivers say is of the type of `port`. Each input of the type states how it has its part
     /// in that ([`Port::passive`], [`Port::strategies`]).
-    pub fn back(mut self, port: fn(&'static str) -> Port) -> Port {
+    pub fn back(mut self, port: fn(PortRole) -> Port) -> Port {
         self.back = Some(port);
         self
     }
@@ -104,7 +104,7 @@ fn beside_none(c: &Component, port: &Port, named: &str) -> Option<String> {
     let Some(back) = answered(over, &c.outputs, false).or_else(|| answered(over, &[], true)).and_then(|of| of.back) else {
         return Some(format!("`{named}`, over whose edges nothing is said back"));
     };
-    let of = back("");
+    let of = back(PortRole::UNNAMED);
     (of.ty != port.ty).then(|| format!("`{named}`, over whose edges {} is said, and it is of {}", of.category_name(), port.category_name()))
 }
 
@@ -134,7 +134,7 @@ pub(crate) fn misfit(c: &Component) -> Option<String> {
         let said = |why: String| Some(format!("its input `{}` {why}", p.name));
         match (answered(p, &c.outputs, false), &p.receiver) {
             (Some(of), None) => {
-                let back = of.back.map_or(String::new(), |b| b("").category_name());
+                let back = of.back.map_or(String::new(), |b| b(PortRole::UNNAMED).category_name());
                 said(format!(
                     "takes {}, whose receivers say {back} back, and states neither that it is a passive reader (`Port::passive`) nor its strategies (`Port::strategies`)",
                     of.category_name()

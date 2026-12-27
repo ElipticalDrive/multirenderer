@@ -295,10 +295,10 @@ fn an_adapter_is_compiled_into_the_code_of_its_reader() {
     let ramp = move || part(vec![list("size")], list("v"), over("ramp", Out::v, vec![]), |_| Box::new(shapes::Ramp), Some(shapes::RAMP));
     let both = || vec![In::v.read(Access::AtOwn), In::volume.read(Access::Calls)];
     let boxes = move || {
-        let inputs = vec![list("size"), list("v"), port("volume").requires("empty")];
+        let inputs = vec![list("size"), list("v"), port(In::volume).requires("empty")];
         part(inputs, list("out"), over("boxes", Out::out, both()), |_| Box::new(planted::Boxes), Some(planted::BOXES))
     };
-    let every = move || part(vec![list("size"), list("v"), port("volume")], list("out"), over("every", Out::out, both()), |_| Box::new(EveryCell), None);
+    let every = move || part(vec![list("size"), list("v"), port(In::volume)], list("out"), over("every", Out::out, both()), |_| Box::new(EveryCell), None);
     // The storage with no code to build: called at run time.
     let called = || Component { code: vec![], ..cells_volume::reference() };
     lib.components_mut().extend([

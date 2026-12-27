@@ -71,7 +71,7 @@ fn generated(hour: f64, latitude: f64, day: f64) -> Vec<u32> {
 /// hands its member `lighting.lights`, acting as that member's input node prepares them.
 fn at_the_day(w: &mr_parts::World, lights: &mr_core::Port, words: Vec<u32>, said: &[(&str, f64)]) -> Vec<u32> {
     let said: Vec<(String, f64)> = said.iter().map(|&(k, v)| (k.to_string(), v)).collect();
-    let knobs = mr_core::input::knobs(&(w.port)("world"), &said);
+    let knobs = mr_core::input::knobs(&mr_core::Port { name: "world", ..(w.port)(mr_core::PortRole::UNNAMED) }, &said);
     mr_core::input::prepared(lights, &mr_core::input::of_member(&knobs, "lighting.lights"), words)
 }
 

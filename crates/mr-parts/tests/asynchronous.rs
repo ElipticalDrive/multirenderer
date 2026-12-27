@@ -76,7 +76,7 @@ use mr_core::{
 use mr_core::structure::{Edge, Gate, Node, Structure};
 use mr_testing::{built, edge_mut, node_mut, on_gpu, placed};
 
-mr_core::roles! { in { r#in, b, f, n, seen, beside } out { out, f, g, shown } }
+mr_core::roles! { in { r#in, b, f, n, seen, levels, beside } out { out, f, g, shown } }
 
 const SCREEN: [u32; 2] = [80, 50];
 /// Values of the source each streaming run waits for.
@@ -3178,7 +3178,7 @@ fn values_of_changes_piling_up_for_a_stalled_reader_stay_within_twice_their_join
     lib.components_mut().extend([(
         "pass",
         mr_core::component_maker(move || {
-            once(vec![keyed(In::r#in)], numbers("out"), vec![], |_| {
+            once(vec![keyed("in")], numbers("out"), vec![], |_| {
                 struct Pass;
                 impl DynNode for Pass {
                     fn call(&mut self, _: usize, io: &mut Io) {
@@ -3255,7 +3255,7 @@ fn showing(log: &Showed) -> Library {
     let kept_shows = mr_core::component_maker(move || {
         let (new, logs) = (new.clone(), logs.clone());
         let mut c = own.clone();
-        c.inputs.push(levels("seen").reads_own("levels"));
+        c.inputs.push(levels("seen").reads_own(In::levels));
         c.outputs.push(levels("shown"));
         c.functions.push(shows());
         c.new = mr_core::node_maker(move |k| {

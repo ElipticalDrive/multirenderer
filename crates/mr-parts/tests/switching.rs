@@ -746,7 +746,7 @@ fn adding(beside: bool) -> Component {
     run.reads.push(Read::State);
     run.writes.push(Write::State);
     let (inputs, output) = match beside {
-        true => (vec![steps("c"), words("x")], words("out").carries("x")),
+        true => (vec![steps("c"), words("x")], words("out").carries(In::x)),
         false => (vec![steps("c")], count("out")),
     };
     Component { inputs, outputs: vec![output], functions: vec![run], ..Component::new("A planted part.", mr_core::node_maker(move |_| Box::new(Adding { sum: 0, beside }))) }
@@ -2782,7 +2782,7 @@ struct Wished(Vec<u32>);
 
 fn loaded(name: &'static str) -> Port {
     let up = |v: &Value| v.downcast_ref::<Loaded>().expect("what is held").0.clone();
-    Port::of::<Loaded>(name).stored(Stored::new(1, up, |w, _, _| Box::new(Loaded(w.to_vec())))).back(wished)
+    Port::of::<Loaded>(name).stored(Stored::new(1, up, |w, _, _| Box::new(Loaded(w.to_vec())))).back(|role| wished(mr_core::Role::name(role)))
 }
 
 fn wished(name: &'static str) -> Port {

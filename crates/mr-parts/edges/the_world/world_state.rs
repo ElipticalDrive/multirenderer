@@ -197,7 +197,7 @@ pub fn port(role: impl Role) -> Port {
     const FIELDS: &[Field] = &[Field { name: "word", word: 0, number: Number::U32 }];
     let up = |v: &mr_core::Value| v.downcast_ref::<Value>().expect("a state").0.to_vec();
     let down = |words: &[u32], _: Option<mr_core::Value>, _: PartBits| Box::new(Value(words.into())) as mr_core::Value;
-    Port::of::<Value>(role).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other())
+    Port::of::<Value>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other())
         .category(Category::new("world state", "What one side of a world's edge wants, holds or cannot give, box by box."))
         .code("scalar", concat!(module_path!(), "::{collect}"))
         .stored(Stored { fields: FIELDS, shared: Some("u32"), ..Stored::new(1, up, down) })
@@ -346,7 +346,7 @@ mod tests {
     fn joined(values: &[&Value]) -> Value {
         let words: Vec<&[u32]> = values.iter().map(|v| &*v.0).collect();
         let mut into = vec![];
-        port("").changes.expect("a type of changes")(&words, &mut into);
+        port(mr_core::PortRole::UNNAMED).changes.expect("a type of changes")(&words, &mut into);
         Value(into.into())
     }
 
@@ -377,7 +377,7 @@ mod tests {
         let one = |states: &[&State]| {
             let words: Vec<Value> = states.iter().map(|s| s.value()).collect();
             let mut into = vec![];
-            port("").together.expect("stated")(&words.iter().map(|v| &v.0[..]).collect::<Vec<_>>(), &mut into);
+            port(mr_core::PortRole::UNNAMED).together.expect("stated")(&words.iter().map(|v| &v.0[..]).collect::<Vec<_>>(), &mut into);
             Value(into.into()).state()
         };
         let (wanted, gone) = (Mark::Wanted, Mark::LetGo);
@@ -432,7 +432,7 @@ mod tests {
     #[test]
     fn a_state_crosses_whole() {
         let state = wanting(3, -5);
-        let stored = port("").stored.unwrap();
+        let stored = port(mr_core::PortRole::UNNAMED).stored.unwrap();
         let words = (stored.upload)(&(Box::new(state.value()) as mr_core::Value));
         assert_eq!(words.len(), HEAD + ENTRY * state.entries.len());
         let back = |words: &[u32]| (stored.download)(words, None, 0).downcast_ref::<Value>().unwrap().state();

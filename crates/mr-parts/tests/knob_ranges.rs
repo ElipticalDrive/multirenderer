@@ -128,7 +128,7 @@ fn two_knobs_of_one_name_in_one_declaration_are_refused() {
         assert!(said.contains(&twice), "{said:#?}");
     }
     let said = refused(&|c| {
-        let mut world = (mr_parts::worlds()[0].1.port)("world");
+        let mut world = mr_core::Port { name: "world", ..(mr_parts::worlds()[0].1.port)(mr_core::PortRole::UNNAMED) };
         world.parts = world.parts.map(|p| Parts { input_knobs: &[K, K], ..p });
         c.inputs.push(world);
     });

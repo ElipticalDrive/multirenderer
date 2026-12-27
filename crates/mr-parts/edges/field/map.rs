@@ -121,6 +121,8 @@ mod tests {
     use mr_core::{Component, Shape};
     use std::sync::Arc;
 
+    mr_core::roles! { in { colour, size } out { colour } }
+
     struct Node;
 
     /// The grid's width and height, and its own index as one number.
@@ -128,7 +130,7 @@ mod tests {
         Rgb([w as f32, h as f32, (y * w + x) as f32 - c[0]])
     }
 
-    crate::called::called!(Node, run, ("colour", "colour"), sized);
+    crate::called::called!(Node, run, (In::colour, Out::colour), sized);
 
     /// The grid the first element of the input states, in its first two numbers.
     const STATED: Shape = Shape::new("stated", |words| [f32::from_bits(words[0]) as u32, f32::from_bits(words[1]) as u32]);
@@ -138,9 +140,9 @@ mod tests {
     #[test]
     fn the_element_function_is_given_the_grid() {
         let c = Component {
-            inputs: vec![port::<Rgb>("colour"), port::<Rgb>("size")],
-            outputs: vec![port::<Rgb>("colour")],
-            functions: vec![function("sized", "colour", "size", "colour", &STATED)],
+            inputs: vec![port::<Rgb>(In::colour), port::<Rgb>(In::size)],
+            outputs: vec![port::<Rgb>(Out::colour)],
+            functions: vec![function("sized", In::colour, In::size, Out::colour, &STATED)],
             ..Component::new("Gives the size of its grid.", mr_core::node_maker(|_| Box::new(Node)))
         };
         let field = |values| Box::new(Arc::new(Field { values }) as Value<Rgb>) as mr_core::Value;

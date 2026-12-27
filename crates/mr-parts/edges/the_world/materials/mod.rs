@@ -28,9 +28,9 @@ const PARTS: &[TypePart] = &[
 
 fn variant(held: mr_core::PartBits) -> Port {
     match held {
-        1 => port(""),
-        2 => pictures::port(""),
-        4 => transmission::port(""),
+        1 => port(mr_core::PortRole::UNNAMED),
+        2 => pictures::port(mr_core::PortRole::UNNAMED),
+        4 => transmission::port(mr_core::PortRole::UNNAMED),
         _ => Port::of::<Materials>("").modes(crate::edges::the_world::MODES).category(Category::new("world materials", "The materials' colours, their pictures and the light they let through.")),
     }
 }

@@ -44,7 +44,7 @@ fn planted(t: &'static str, r: &'static str, copy: &'static str) -> (Library, Ar
             let c = original();
             let out = c.outputs[0].clone();
             let stored = out.stored.unwrap();
-            let truth = mr_core::Port { name: "truth", ..out.clone() }.truth_of(out.name);
+            let truth = mr_core::Port { name: "truth", ..out.clone() }.truth_of(out.role());
             let functions = c.functions.iter().cloned().map(|mut f| {
                 f.writes.push(Out::truth.write(mr_core::Out::One));
                 f
@@ -240,7 +240,7 @@ fn an_effect_is_measured_against_the_truth_of_what_it_is_fed() {
     // The library's vignette stating that it brings what it is fed nearer the truth.
     let mut lib = mr_parts::library();
     let mut stating = lib.component("vignette").unwrap();
-    stating.outputs[0] = stating.outputs[0].clone().towards("colour");
+    stating.outputs[0] = stating.outputs[0].clone().towards(In::colour);
     mr_testing::remade(&mut lib, "vignette", mr_core::component_maker(move || stating.clone()));
     let lib = lib;
     let listed = |what: Meaning, has: fn(&Component) -> bool| -> Vec<&'static str> {

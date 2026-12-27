@@ -38,7 +38,7 @@ pub fn scaled(structure: &BuiltStructure, by: f64) -> (Library, BuiltStructure) 
         let made = port.clone();
         Component {
             inputs: vec![port.clone()],
-            outputs: vec![port.clone().carries("view")],
+            outputs: vec![port.clone().carries(In::view)],
             knobs: vec![KnobDecl { name: "by", default: Some(1.0), doc: "planted", ..KnobDecl::NONE }],
             functions: vec![FnDecl {
                 reads: vec![In::view.read(mr_core::Access::AtAny)],

@@ -765,7 +765,7 @@ pub(crate) fn uses() -> crate::Uses {
         let textured = all.iter().any(|l| l.texture != 0);
         sized.then_some(EXTENT.name).into_iter().chain(textured.then_some(LIGHT_TEXTURES.name)).collect()
     };
-    crate::Uses { ty: port("").ty, features }
+    crate::Uses { ty: port(mr_core::PortRole::UNNAMED).ty, features }
 }
 
 /// A port carrying lights; stored, one `Light` per item, declaring [`WGSL`].
@@ -789,8 +789,8 @@ pub fn across(role: impl Role) -> Port {
 
 /// The port of the world's texture map its lights shine through, of a node taking a light's
 /// strength ([`Lit::of`]): only with [`LIGHT_TEXTURES`].
-pub(crate) fn textures_port() -> Port {
-    crate::edges::the_world::port("light_textures").reads("materials.pictures").only_with(LIGHT_TEXTURES).optional()
+pub(crate) fn textures_port(role: impl Role) -> Port {
+    crate::edges::the_world::port(role).reads("materials.pictures").only_with(LIGHT_TEXTURES).optional()
 }
 
 #[cfg(test)]

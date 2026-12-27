@@ -132,7 +132,7 @@ pub struct Port {
     pub changes: Option<ChangesJoin>,
     /// Where its type is answered back ([`Port::back`](fn@Port::back)): the type of what its
     /// receivers say, as a port of it of a name.
-    pub back: Option<fn(&'static str) -> Port>,
+    pub back: Option<fn(PortRole) -> Port>,
     /// For an input of a type answered back: how it has its part in that ([`Receiver`]).
     pub receiver: Option<Receiver>,
     /// For an output: the port of its node over whose edge it is said to the other side
@@ -317,12 +317,12 @@ pub(crate) fn joined(join: ChangesJoin, values: &[&[u32]]) -> std::sync::Arc<[u3
 }
 
 impl Port {
-    /// A port of the role `role`, named as it is, carrying values of type `T`: no code, no stored form, needed always,
-    /// not asynchronous, with no regions, optional functions or parts. The edge types' constructors
-    /// build on it.
-    pub fn of<T: Any + Send + Sync>(role: impl Role) -> Port {
+    /// A port named `name` (that of its role, [`Role::name`]), carrying values of type `T`: no code, no
+    /// stored form, needed always, not asynchronous, with no regions, optional functions or parts. The
+    /// edge types' constructors build on it.
+    pub fn of<T: Any + Send + Sync>(name: &'static str) -> Port {
         Port {
-            name: role.name(),
+            name,
             ty: TypeId::of::<T>(),
             ty_name: std::any::type_name::<T>(),
             code: vec![],
@@ -800,7 +800,7 @@ impl Port {
     }
 
     /// An input whose node reads, beside its value, which of its source's values that is
-    /// ([`crate::Io::number`]): the number an asynchronous edge gives each. One not stating it
+    /// ([`crate::Io::read_number`]): the number an asynchronous edge gives each. One not stating it
     /// pays nothing.
     pub fn reads_number(mut self) -> Port {
         self.reads_number = true;

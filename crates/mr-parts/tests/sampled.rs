@@ -1129,7 +1129,7 @@ fn skewed() -> Component {
 fn marks() -> Component {
     let c = mr_parts::library().component("tone_curve").unwrap();
     let stored = c.inputs[0].stored.unwrap();
-    let (from, to) = (Port { name: "in", ..c.inputs[0].clone() }, Port { name: "out", ..c.inputs[0].clone() }.carries("in"));
+    let (from, to) = (Port { name: "in", ..c.inputs[0].clone() }, Port { name: "out", ..c.inputs[0].clone() }.carries(In::r#in));
     let ports = [from.role(), to.role()];
     Component {
         inputs: vec![from, c.inputs[1].clone()],

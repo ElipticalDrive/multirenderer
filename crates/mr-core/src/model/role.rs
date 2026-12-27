@@ -7,7 +7,7 @@
 //! The core knows an input by its place among those of its component. A fact stated by a role holds
 //! the role where that place is to stand until the component is made
 //! ([`component_maker`](crate::component_maker)), which knows its ports; one of a role it gave no port
-//! is refused, naming both ([`Component::misnamed`]).
+//! is refused where the component's declaration is checked, naming both ([`Component::misnamed`]).
 //!
 //! A part of no node type (a generator, a node of a program's own) states its roles itself ([`roles!`](crate::roles)).
 //! Code going over the ports of any component, whatever its type, names one by the port ([`Port::role`]).
@@ -45,11 +45,14 @@ pub trait OutputRole: Role {
 }
 
 /// The role of a port met as a value: what code going over the ports of any component names one by
-/// ([`Port::role`]), and what a node keeps of the members it was made with ([`Knobs::member_in`]).
+/// ([`Port::role`]), and what a node keeps of the members it was made with ([`Knobs::member_read`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PortRole(&'static str);
 
 impl PortRole {
+    /// Of a port that stands for its type alone, of no component's: it has no name.
+    pub const UNNAMED: PortRole = PortRole("");
+
     /// The role of the port named `name`.
     pub(crate) fn of(name: &'static str) -> PortRole {
         PortRole(name)
@@ -115,17 +118,6 @@ macro_rules! roles {
         impl $crate::$side for $of {}
     };
 }
-
-/// A name is a role: that of a port no node type names, as of code several types share.
-impl Role for &'static str {
-    fn name(self) -> &'static str {
-        self
-    }
-}
-
-impl InputRole for &'static str {}
-
-impl OutputRole for &'static str {}
 
 /// Set in what stands for a place while it holds a role: no component has so many ports.
 const HOLDS_ROLE: usize = 1 << (usize::BITS - 1);
@@ -230,7 +222,7 @@ mod tests {
 
     fn of(inputs: Vec<Port>, reads: Vec<Read>, write: Write) -> Component {
         let functions = vec![FnDecl { reads, writes: vec![write], ..FnDecl::new("subtract", Domain::Once) }];
-        Component { inputs, outputs: vec![Port::of::<u32>(Out::left)], functions, ..Component::new("", node_maker(|_| Box::new(Less))) }
+        Component { inputs, outputs: vec![Port::of::<u32>(Out::left.name())], functions, ..Component::new("", node_maker(|_| Box::new(Less))) }
     }
 
     fn whole() -> Write {
@@ -238,7 +230,7 @@ mod tests {
     }
 
     fn numbers() -> Vec<Port> {
-        vec![Port::of::<u32>(In::from), Port::of::<u32>(In::less).optional()]
+        vec![Port::of::<u32>(In::from.name()), Port::of::<u32>(In::less.name()).optional()]
     }
 
     fn reads() -> Vec<Read> {
@@ -266,7 +258,7 @@ mod tests {
     #[test]
     fn a_domain_and_a_grid_are_found_by_role() {
         const ROW: Shape = Shape::new("row", |w| [w.len() as u32, 1]);
-        let inputs = || vec![Port::of::<u32>(In::from), Port::of::<Vec<u32>>(In::size)];
+        let inputs = || vec![Port::of::<u32>(In::from.name()), Port::of::<Vec<u32>>(In::size.name())];
         let size = GridSize::Extent { input: 1, shape: &ROW };
         let mut c = of(inputs(), vec![], Out::left.write(crate::Out::Scatter(Combine::Unique, In::size.extent(&ROW))));
         c.functions[0].domain = In::size.items();
@@ -281,7 +273,7 @@ mod tests {
     /// role's, where the library lists it and where it is run alone; so is a node's own read of one.
     #[test]
     fn a_role_without_a_port_is_refused_by_name() {
-        let missing = of(vec![Port::of::<u32>(In::from)], reads(), whole());
+        let missing = of(vec![Port::of::<u32>(In::from.name())], reads(), whole());
         let unwritten = of(numbers(), reads(), Out::rest.write(crate::Out::One));
         for (c, says) in [(missing, "`subtract` names its input by the role `less`"), (unwritten, "`subtract` names its output by the role `rest`")] {
             let values: Vec<Value> = c.inputs.iter().map(|_| Box::new(1u32) as Value).collect();
@@ -292,7 +284,7 @@ mod tests {
             let refused = crate::meta::refused(&lib);
             assert!(refused.iter().any(|r| r.contains("`subtracts`") && r.contains(says)), "{refused:?}");
         }
-        let unstated = of(vec![Port::of::<u32>(In::from)], vec![In::from.read(Access::AtAny)], whole());
+        let unstated = of(vec![Port::of::<u32>(In::from.name())], vec![In::from.read(Access::AtAny)], whole());
         let one: Value = Box::new(1u32);
         let read = call(&unstated, &[Some(&one)]).expect_err("the node reads a role it has no input of");
         assert!(read.contains("no input of the role `less`"), "{read}");

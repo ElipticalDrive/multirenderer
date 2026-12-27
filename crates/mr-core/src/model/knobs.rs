@@ -245,14 +245,14 @@ pub struct Knobs {
     /// As [`Knobs::members_in`], per output.
     pub members_out: Vec<(usize, &'static str, usize)>,
     /// Per list input with members ([`crate::Port::list`](fn@crate::Port::list)), its index and
-    /// the indices of the inputs that are its members ([`Knobs::list_in`]).
+    /// the indices of the inputs that are its members ([`Knobs::members_read`]).
     pub lists: Vec<(usize, std::ops::Range<usize>)>,
     /// The knobs needing recompilation ([`crate::InputKnob::recompiles`]) whose values reach
     /// its inputs, each name once with its value, as traced from the input nodes
     /// ([`crate::parts::Held::knobs`]).
     pub recompiling: Vec<(&'static str, f64)>,
-    /// What its code asked of it by [`Knobs::offered`], [`Knobs::recompiled`], [`Knobs::input_holds`] and
-    /// [`Knobs::output_holds`] (shared by its clones): the choices its code makes, each a
+    /// What its code asked of it by [`Knobs::offers`], [`Knobs::recompiled`], [`Knobs::holds`] and
+    /// [`Knobs::gives`] (shared by its clones): the choices its code makes, each a
     /// variant a check compares ([`Knobs::choices`]).
     pub tested: Tested,
 }
@@ -334,26 +334,32 @@ impl Knobs {
         let asked = |n: &str| list.iter().any(|c| matches!(c, Test::Recompiled(m) if m == n));
         self.recompiling.iter().copied().filter(|(n, _)| asked(n)).collect()
     }
-    /// Whether its code asked whether the value on input `input` holds the part `part`
-    /// ([`Knobs::input_holds`]): code not asking takes the value as holding no such part.
-    pub fn asked_input(&self, input: usize, part: &str) -> bool {
+    /// Whether its code asked whether the value on the input of the role `role` holds the part
+    /// `part` ([`Knobs::holds`]): code not asking takes the value as holding no such part.
+    pub fn asked(&self, role: impl crate::InputRole, part: &str) -> bool {
+        let input = self.input(role);
         let list = self.tested.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         list.iter().any(|c| matches!(c, Test::InputHolds(i, p) if *i == input && p == part))
     }
-    /// Whether the value on input `input` holds the part `part` of its type.
-    pub fn input_holds(&self, input: usize, part: &str) -> bool {
+    /// [`Knobs::holds`], of input `input`.
+    fn input_holds(&self, input: usize, part: &str) -> bool {
         self.tested.add(Test::InputHolds(input, part.into()));
         self.held_in.contains(&(input, part))
     }
-    /// [`Knobs::input_holds`] of the input of the role `role`, which the node's component has.
+    /// Whether the value on the input of the role `role`, which the node's component has, holds the
+    /// part `part` of its type.
     pub fn holds(&self, role: impl crate::InputRole, part: &str) -> bool {
         self.input_holds(self.input(role), part)
     }
-    /// [`Knobs::output_holds`] of the output of the role `role`, which the node's component has.
+    /// Whether the value written on the output of the role `role`, which the node's component has,
+    /// holds the part `part` of its type.
     pub fn gives(&self, role: impl crate::OutputRole, part: &str) -> bool {
         self.output_holds(self.output(role), part)
     }
-    /// [`Knobs::offered`] of the input of the role `role`, which the node's component has.
+    /// Whether the node bound to the input of the role `role`, which the node's component has, offers
+    /// the optional function `name` and the input uses it (chooses or requires it, [`crate::Use`]): a
+    /// node object chooses its code by it when it is made, never while running; a function it does not
+    /// use is never offered.
     pub fn offers(&self, role: impl crate::InputRole, name: &str) -> bool {
         self.offered(self.input(role), name)
     }
@@ -383,27 +389,28 @@ impl Knobs {
     }
     /// The input that is the member `part` of input `input`, a type of members
     /// ([`crate::Parts::members`]); none where its value does not hold that part.
-    pub fn member_in(&self, input: usize, part: &str) -> Option<usize> {
+    pub(crate) fn member_in(&self, input: usize, part: &str) -> Option<usize> {
         self.input_holds(input, part).then(|| self.members_in.iter().find(|m| m.0 == input && m.1 == part).map(|m| m.2))?
     }
     /// The inputs that are the members of the list input `input`
     /// ([`crate::Port::list`](fn@crate::Port::list)), in the order of their numbers; empty where it
     /// has none.
-    pub fn list_in(&self, input: usize) -> std::ops::Range<usize> {
+    pub(crate) fn list_in(&self, input: usize) -> std::ops::Range<usize> {
         self.lists.iter().find(|l| l.0 == input).map_or(0..0, |l| l.1.clone())
     }
     /// The output that is the member `part` of output `output` (as [`Knobs::member_in`]).
-    pub fn member_out(&self, output: usize, part: &str) -> Option<usize> {
+    pub(crate) fn member_out(&self, output: usize, part: &str) -> Option<usize> {
         self.output_holds(output, part).then(|| self.members_out.iter().find(|m| m.0 == output && m.1 == part).map(|m| m.2))?
     }
-    /// Whether the value written on output `output` holds the part `part` of its type.
-    pub fn output_holds(&self, output: usize, part: &str) -> bool {
+    /// [`Knobs::gives`], of output `output`.
+    pub(crate) fn output_holds(&self, output: usize, part: &str) -> bool {
         self.tested.add(Test::OutputHolds(output, part.into()));
         self.held_out.contains(&(output, part))
     }
-    /// The bits of the parts the value on output `output` (its port `port`) holds that its
-    /// type gives itself ([`crate::Port::given_bits`]): its code asks nothing for them.
-    pub fn given_out(&self, output: usize, port: &crate::Port) -> crate::PartBits {
+    /// The bits of the parts the value on its output `port` holds that its type gives itself
+    /// ([`crate::Port::given_bits`]): its code asks nothing for them.
+    pub fn given_out(&self, port: &crate::Port) -> crate::PartBits {
+        let output = self.output(port.role());
         let held = self.held_out.iter().filter(|h| h.0 == output).map(|h| h.1);
         port.parts.as_ref().map_or(0, |parts| port.given_bits(parts.bits(held)))
     }
@@ -412,10 +419,8 @@ impl Knobs {
         self.tested.add(Test::With(feature.into()));
         !self.without.contains(&feature)
     }
-    /// Whether the node bound to input `input` offers the optional function `name` and the
-    /// input uses it (chooses or requires it, [`crate::Use`]): a node object chooses its code by
-    /// it when it is made, never while running; a function it does not use is never offered.
-    pub fn offered(&self, input: usize, name: &str) -> bool {
+    /// [`Knobs::offers`], of input `input`.
+    fn offered(&self, input: usize, name: &str) -> bool {
         self.tested.add(Test::Offered(input, name.into()));
         self.offered.iter().any(|&(i, n)| i == input && n == name)
     }

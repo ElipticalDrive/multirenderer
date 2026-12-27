@@ -122,16 +122,16 @@ fn library() -> Library {
         ..Component::new("The numbers to COUNT.", mr_core::node_maker(|_| Box::new(Counted)))
     };
     let placed = Component {
-        inputs: vec![Port::of::<Run>(In::run)],
-        outputs: vec![Port::of::<Run>(Out::placed)],
+        inputs: vec![Port::of::<Run>("run")],
+        outputs: vec![Port::of::<Run>("placed")],
         functions: vec![f(In::run.items(), vec![In::run.read(Access::AtOwn)])],
         ..Component::new("A run placed by where it starts.", mr_core::node_maker(|_| Box::new(Placed)))
     };
     let summed = Component { inputs: vec![numbers("numbers")], ..counted.clone() };
     let reads = vec![Read::Input { input: 0, how: Access::AtOwn }, In::whole.read(Access::AtAny)];
     let beside = Component {
-        inputs: vec![Port::of::<Run>(In::run), numbers("whole")],
-        outputs: vec![Port::of::<Run>(Out::beside)],
+        inputs: vec![Port::of::<Run>("run"), numbers("whole")],
+        outputs: vec![Port::of::<Run>("beside")],
         functions: vec![f(In::run.items(), reads)],
         ..Component::new("A run beside the whole.", mr_core::node_maker(|_| Box::new(Beside)))
     };

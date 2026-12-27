@@ -135,7 +135,7 @@ impl mr_core::asking::Source for Planted {
         self.4 = Some(wanted.number);
         let told = |given: u32| {
             let value: mr_core::Value = Box::new(State { serial: given, ..State::default() }.value());
-            (world_state::port("").stored.expect("a stored form").upload)(&value)
+            (world_state::port(mr_core::PortRole::UNNAMED).stored.expect("a stored form").upload)(&value)
         };
         while log.given != self.3.ticks() {
             log.given += 1;
@@ -156,7 +156,7 @@ fn words_of_cells(cells: &[[i32; 3]]) -> Vec<u32> {
 }
 
 fn stated(words: &[u32]) -> Option<State> {
-    let value = (world_state::port("").stored.expect("a stored form").download)(words, None, 0);
+    let value = (world_state::port(mr_core::PortRole::UNNAMED).stored.expect("a stored form").download)(words, None, 0);
     value.downcast_ref::<world_state::Value>().expect("a state").state()
 }
 
@@ -277,7 +277,7 @@ fn devices(lib: &Library, name: &str) -> &'static [&'static str] {
 fn receiving(lib: &Library, name: &str, on: &str, given: Choice, picked: bool, log: u32) -> Assembled {
     let (_, _, input) = receivers(lib).into_iter().find(|r| r.0 == name).expect("a receiver");
     let c = lib.component(name).unwrap();
-    let volume = c.outputs.iter().find(|o| o.typed() == voxel_volume::port("").typed());
+    let volume = c.outputs.iter().find(|o| o.typed() == voxel_volume::port(mr_core::PortRole::UNNAMED).typed());
     let volume = volume.unwrap_or_else(|| panic!("`{name}` gives no volume: teach this test what it gives")).name;
     let s = Structure::default();
     let strategy = given.name();
@@ -285,7 +285,7 @@ fn receiving(lib: &Library, name: &str, on: &str, given: Choice, picked: bool, l
     if picked {
         node.knob(STRATEGY, strategy);
     }
-    node.read(input, s.input(&the_world::port("").category_name()).named("world"));
+    node.read(input, s.input(&the_world::port(mr_core::PortRole::UNNAMED).category_name()).named("world"));
     let counts = s.node("planted_counts").named("counts");
     counts.read("volume", node.out(volume));
     s.output(counts.out("cells")).named("cells");
@@ -307,7 +307,7 @@ const GEOMETRY: &str = "world.geometry";
 
 /// What feeds a program its world from a planted source giving `cells`, and that source's log.
 fn fed(cells: Cells) -> (Feeder, Arc<Mutex<Log>>) {
-    let input = (GEOMETRY.to_string(), geometry::port("").category_name());
+    let input = (GEOMETRY.to_string(), geometry::port(mr_core::PortRole::UNNAMED).category_name());
     let log = Arc::<Mutex<Log>>::default();
     let mut feeder = Feeder::among(&[], std::slice::from_ref(&input), &[]).unwrap();
     feeder.supplying(&input, Box::new(Planted(log.clone(), cells, vec![], feeder.clock(), None))).unwrap();
@@ -515,9 +515,9 @@ fn by_priority_a_storage_wants_what_the_heuristic_names() {
         let (_, _, input) = receivers(&lib).into_iter().find(|r| r.0 == name).expect("a receiver");
         let s = Structure::default();
         let node = s.node(name).named("receiver").within(s.unit(&[on]).named("there")).knob(STRATEGY, picked);
-        node.read(input, s.input(&the_world::port("").category_name()).named("world"));
+        node.read(input, s.input(&the_world::port(mr_core::PortRole::UNNAMED).category_name()).named("world"));
         if heuristic {
-            node.read("heuristic", s.input(&world_state::port("").category_name()).named("matters"));
+            node.read("heuristic", s.input(&world_state::port(mr_core::PortRole::UNNAMED).category_name()).named("matters"));
         }
         let counts = s.node("planted_counts").named("counts");
         counts.read("volume", node.out("volume"));
@@ -533,7 +533,7 @@ fn by_priority_a_storage_wants_what_the_heuristic_names() {
         assert_eq!(log.lock().unwrap().heard, [], "{name} on {on}: the heuristic said nothing yet");
         let element = p.input_element("matters").unwrap().clone();
         let value: mr_core::Value = Box::new(named.value());
-        p.set_input("matters", &element, (world_state::port("").stored.unwrap().upload)(&value)).unwrap();
+        p.set_input("matters", &element, (world_state::port(mr_core::PortRole::UNNAMED).stored.unwrap().upload)(&value)).unwrap();
         (0..3).for_each(|_| _ = run(&mut p, &mut feeder));
         let heard = log.lock().unwrap().heard.last().cloned().unwrap_or_else(|| panic!("{name} on {on}: nothing heard"));
         assert_eq!(boxes(&heard), [BOXES[1], BOXES[2], BOXES[0]], "{name} on {on}");
@@ -603,7 +603,7 @@ fn of_a_source(lib: &Library, (name, on): (&str, &str), apart: bool, log: &Arc<M
     let s = Structure::default();
     let node = s.node(name).named("receiver").within(s.unit(&[on]).named("there")).knob(STRATEGY, "by_priority");
     node.read(input, s.node("planted_source").named("source").out("changes")).asynchronous();
-    node.read("heuristic", s.input(&world_state::port("").category_name()).named("matters"));
+    node.read("heuristic", s.input(&world_state::port(mr_core::PortRole::UNNAMED).category_name()).named("matters"));
     let counts = s.node("planted_counts").named("counts");
     counts.read("volume", node.out("volume"));
     let seen = s.node("planted_reads").named("seen");

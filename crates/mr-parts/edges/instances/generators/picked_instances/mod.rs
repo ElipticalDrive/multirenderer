@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use crate::edges::instances::{self, Instance};
 use crate::picked;
-use mr_core::{Component, FnDecl, KnobDecl, Knobs, Out};
+use crate::nodes::instances_source::Out;
+use mr_core::{Component, FnDecl, KnobDecl, Knobs};
 
 /// The lists, each with why it is there.
 fn lists() -> picked::Cases<instances::Value> {
@@ -38,8 +39,8 @@ pub type Is<'s> = crate::nodes::instances_source::InstancesSource<'s>;
 pub fn component() -> Component {
     picked::component(
         "Placements of copies of a mesh picked by hand, a list a frame.",
-        instances::port("instances").within(instances::WHOLE, &[("whole", 1.0)]),
-        FnDecl { apis: vec!["scalar"], ..picked::give(Out::Emit) },
+        instances::port(Out::instances).within(instances::WHOLE, &[("whole", 1.0)]),
+        FnDecl { apis: vec!["scalar"], ..picked::give(mr_core::Out::Emit) },
         1.0,
         vec![KnobDecl { name: "whole", default: Some(0.0), doc: "1: those alone whose copies each place cells on cells", step: 1.0, ..Default::default() }],
         kept,

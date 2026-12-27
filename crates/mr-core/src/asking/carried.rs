@@ -126,7 +126,7 @@ pub(crate) fn carried(structure: &mut BuiltStructure, of: &mut Vec<usize>, lib: 
         if !matches!(stated, Some(Receiver::Strategies(_))) {
             continue;
         }
-        let back = back(INPUT_PORT);
+        let back = back(crate::PortRole::of(INPUT_PORT));
         let at = |p: &Port| End { node: e.to.node.clone(), port: p.name.into() };
         let Some(says) = said(&c, &e.to.port, &back).map(at) else {
             whole.push(e.from.clone());

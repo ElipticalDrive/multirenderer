@@ -172,8 +172,8 @@ impl Program {
             (form.apply)(&mut v, &form.values(&node.knobs), code);
         }
         // The parts its type gives itself there, given ([`crate::Follows`]).
-        match (out.follows, node.knobs.given_out(p, out)) {
-            (Some(follows), bits) if bits != 0 => (follows.native)(&v, bits),
+        match out.follows.map(|f| (f, node.knobs.given_out(out))) {
+            Some((follows, bits)) if bits != 0 => (follows.native)(&v, bits),
             _ => v,
         }
     }

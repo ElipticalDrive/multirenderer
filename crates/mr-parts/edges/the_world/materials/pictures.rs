@@ -765,14 +765,14 @@ pub(crate) fn uses() -> crate::Uses {
         let fractional = faces.any(|f| !f.is_whole()).then_some(FRACTIONAL_COORDINATES.name);
         pictured.into_iter().chain(fractional).chain(through.then_some(crate::featured::TRANSPARENCY.name)).collect()
     };
-    crate::Uses { ty: port("").ty, features }
+    crate::Uses { ty: port(mr_core::PortRole::UNNAMED).ty, features }
 }
 
 /// A port carrying a world's textures, whatever the features (a reader taking them only with
 /// [`TEXTURES`] states so on its own port, optional: left unconnected, the structure does not use
 /// textures); stored, one word per item; its WGSL readers given `ray_query_side`.
 pub fn port(role: impl Role) -> Port {
-    Port::of::<Value>(role).modes(crate::edges::the_world::MODES).category(Category::new(
+    Port::of::<Value>(role.name()).modes(crate::edges::the_world::MODES).category(Category::new(
         "pictures",
         "The world's one texture map, each texture's rectangle in it and, per block type and face, a texture's number and the coordinates of the face's corners in it.",
     ))

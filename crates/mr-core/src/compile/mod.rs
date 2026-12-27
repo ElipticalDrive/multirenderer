@@ -24,7 +24,7 @@
 //! function) of which no function that runs reads one, and none is an output, observed or fed
 //! back by rounds, is neither built nor run, in every form and on every back end. Of a function
 //! that runs, an output nothing reads is written nowhere ([`Write::Unread`]): built code binds,
-//! gathers and joins nothing for it, and a node's own code is told ([`crate::Io::wants`]).
+//! gathers and joins nothing for it, and a node's own code is told ([`crate::Io::wanted`]).
 //!
 //! Fusion (on unless [`Options::fuse`] is off; every valid structure runs either way): a function
 //! over a grid reading an input at its own index computes it in place, calling the writer

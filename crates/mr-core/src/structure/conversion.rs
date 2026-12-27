@@ -4,7 +4,7 @@
 use std::{any::Any, sync::Arc};
 
 use super::{Defined, Definition, Part, Placed};
-use crate::{Access, Component, Domain, DynNode, FnDecl, Io, Library, MetaField, MetaValue, NodeType, Out, Port, Read, Write};
+use crate::{Access, Component, Domain, DynNode, FnDecl, Io, Library, MetaField, MetaValue, InputRole, NodeType, Out, OutputRole, Port, PortRole};
 
 /// A conversion a program defines: a struct whose fields are its settings, placed by
 /// [`Structure::add`](super::Structure::add), each value placed a component of its own. Its code
@@ -102,13 +102,14 @@ fn component<C: Conversion>(c: &C, lib: &Library) -> Component {
     let output = |o: &crate::OutputOf| {
         let (p, part) = port(o.name, o.edge);
         let p = part.into_iter().fold(p, Port::gives);
-        carried.iter().filter(|c| c.0 == o.name).flat_map(|c| &c.1).fold(p, |p, input| p.carries(*input))
+        carried.iter().filter(|c| c.0 == o.name).flat_map(|c| &c.1).fold(p, |p, input| p.carries(PortRole::of(input)))
     };
     let inputs: Vec<Port> = ty.inputs.iter().map(input).collect();
+    let outputs: Vec<Port> = ty.outputs.iter().map(output).collect();
     let how = |p: &Port| if p.stored_form().is_some() { Access::AtAny } else { Access::Calls };
     let function = FnDecl {
-        reads: inputs.iter().enumerate().map(|(input, p)| Read::Input { input, how: how(p) }).collect(),
-        writes: (0..ty.outputs.len()).map(|port| Write::Output { port, how: Out::One }).collect(),
+        reads: inputs.iter().map(|p| p.role().read(how(p))).collect(),
+        writes: outputs.iter().map(|p| p.role().write(Out::One)).collect(),
         // Its code may keep state it does not declare.
         pure: false,
         apis: lib.native_apis(),
@@ -117,12 +118,13 @@ fn component<C: Conversion>(c: &C, lib: &Library) -> Component {
     let c = c.clone();
     Component {
         is: ty.is,
-        outputs: ty.outputs.iter().map(output).collect(),
         inputs,
+        outputs,
         functions: vec![function],
         ..Component::new(C::DOC, crate::node_maker(move |_| Box::new(Running(c.clone()))))
     }
     .passive()
+    .placed()
 }
 
 /// Declares the node type of a program's own conversions ([`Conversion`]), as
@@ -177,12 +179,10 @@ macro_rules! conversion {
                 vec![$($((stringify!($made), vec![$(stringify!($source)),*])),+)?]
             }
             fn taken<'a>(io: &'a $crate::Io) -> Takes<'a> {
-                let mut inputs = 0..;
-                Takes { $($input: io.input::<$takes>(inputs.next().unwrap()),)+ }
+                Takes { $($input: io.read::<$takes>(In::$input),)+ }
             }
             fn give(gives: Gives, io: &mut $crate::Io) {
-                let mut outputs = 0..;
-                $(io.put(outputs.next().unwrap(), gives.$output);)+
+                $(io.write(Out::$output, gives.$output);)+
             }
         }
     };

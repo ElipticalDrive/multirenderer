@@ -58,7 +58,7 @@ use mr_core::{
 use mr_core::far::{self, Key};
 use mr_parts::planted::bare;
 
-mr_core::roles! { in { seen, pairs, glow, numbers, glints, lit, now, before, camera, steps, r#in, size, loose, duo, rays, heard, told } out { numbers, shown, pairs, more, lit, half, out, loose, duo, rays, steps, passed, view, tells, wish } }
+mr_core::roles! { in { seen, pairs, glow, numbers, glints, lit, now, before, camera, steps, r#in, size, duo, rays, heard, told } out { numbers, shown, pairs, more, lit, half, out, duo, rays, steps, passed, view, tells, wish } }
 
 #[path = "sources/far_own.rs"]
 mod far_own;
@@ -421,7 +421,7 @@ struct SevenEnding;
 impl DynNode for SevenEnding {
     fn call(&mut self, _: usize, io: &mut Io) {
         ends_at(3);
-        io.put_value(0, Box::new(Arc::new(vec![7u32]) as Numbers));
+        io.write_value(Out::numbers, Box::new(Arc::new(vec![7u32]) as Numbers));
     }
 }
 
@@ -603,8 +603,8 @@ fn library() -> Library {
     let seven_ending = Component { functions: vec![f(vec![], true)], new: mr_core::node_maker(|_| Box::new(SevenEnding)), ..counter.clone() };
     let elsewhere = Component { new: mr_core::node_maker(|_| Box::new(elsewhere())), ..counter.clone() };
     // A type with no stored form.
-    let loose = Component { outputs: vec![Port::of::<Vec<f32>>(Out::loose)], ..counter.clone() };
-    let tight = Component { inputs: vec![Port::of::<Vec<f32>>(In::loose)], ..plus.clone() };
+    let loose = Component { outputs: vec![Port::of::<Vec<f32>>("loose")], ..counter.clone() };
+    let tight = Component { inputs: vec![Port::of::<Vec<f32>>("loose")], ..plus.clone() };
     // The counter said pure: skipped where what did not change is.
     let still = Component { functions: vec![f(vec![], true)], ..counter.clone() };
     let paired = Component {
@@ -3181,7 +3181,7 @@ struct Saying(Vec<u32>);
 
 fn sayable(name: &'static str) -> Port {
     let up = |v: &mr_core::Value| v.downcast_ref::<Sayable>().expect("numbers").0.clone();
-    Port::of::<Sayable>(name).stored(Stored::new(1, up, |w, _, _| Box::new(Sayable(w.to_vec())))).back(saying)
+    Port::of::<Sayable>(name).stored(Stored::new(1, up, |w, _, _| Box::new(Sayable(w.to_vec())))).back(|role| saying(mr_core::Role::name(role)))
 }
 
 fn saying(name: &'static str) -> Port {

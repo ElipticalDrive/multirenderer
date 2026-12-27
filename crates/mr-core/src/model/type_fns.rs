@@ -46,7 +46,7 @@ impl Default for TypeFn {
 pub enum Use {
     /// It has code with the function and code without; the one built is chosen at compile
     /// time from whether the input offers it (text code: lines `$if INPUT.NAME`, `$else`,
-    /// `$end`, see [`chosen_code`]; a native node object: [`Knobs::offered`]).
+    /// `$end`, see [`chosen_code`]; a native node object: [`Knobs::offers`]).
     Chooses,
     /// It needs the function: the provider's own where offered, else the type's adapter
     /// ([`TypeFn::adapter`]), chosen at compile time.
@@ -90,7 +90,7 @@ pub fn chosen_code(src: &str, offered: impl Fn(&str, &str) -> bool) -> Result<St
 /// [`chosen_code`], a line `$with FEATURE` choosing by `with(FEATURE)`: whether the node is
 /// made with it ([`Knobs::with`]); a line `$holds PORT.PART` by `holds(PORT, PART)`: whether
 /// the value on its input or output `PORT` holds the part `PART` of its type
-/// ([`Knobs::input_holds`], [`Knobs::output_holds`]). A line `$each LIST` repeats the lines up to
+/// ([`Knobs::holds`], [`Knobs::gives`]). A line `$each LIST` repeats the lines up to
 /// its `$end` once per member of the list input `LIST` ([`crate::Port::list`](fn@crate::Port::list)),
 /// in the order of the numbers `each(LIST)` gives, `#` in them being the member's number: `LIST.#`
 /// is the member's port. Choices nest in it by what its member is; it stands in no other, and

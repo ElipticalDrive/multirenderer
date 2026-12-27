@@ -152,7 +152,7 @@ pub(crate) fn reading(role: impl Role) -> Port {
 /// A material letting light through uses transparency.
 pub(crate) fn uses() -> crate::Uses {
     let features = |words: &[u32]| words.iter().any(|&w| f32::from_bits(w) > 0.0).then_some(TRANSPARENCY.name).into_iter().collect();
-    crate::Uses { ty: port("").ty, features }
+    crate::Uses { ty: port(mr_core::PortRole::UNNAMED).ty, features }
 }
 
 /// The numbers a world stating `W` of its own gives ([`super::super::Own::TRANSMISSION`]), each

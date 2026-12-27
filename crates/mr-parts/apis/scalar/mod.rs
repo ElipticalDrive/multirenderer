@@ -113,13 +113,12 @@ use mr_core::code_item as item;
 fn element(plan: &Plan, n: usize, f: usize) -> Result<String, String> {
     let node = &plan.nodes[n];
     let name = node.decl.functions[f].name;
-    let holds = |port: &str, part: &str| match node.decl.inputs.iter().position(|p| p.name == port) {
-        Some(i) => node.knobs.input_holds(i, part),
-        None => node.decl.outputs.iter().position(|p| p.name == port).is_some_and(|o| node.knobs.output_holds(o, part)),
+    let holds = |port: &str, part: &str| match node.decl.inputs.iter().find(|p| p.name == port) {
+        Some(p) => node.knobs.holds(p.role(), part),
+        None => node.decl.outputs.iter().find(|p| p.name == port).is_some_and(|p| node.knobs.gives(p.role(), part)),
     };
     let offered = |input: &str, name: &str| {
-        let i = node.decl.inputs.iter().position(|p| p.name == input);
-        i.is_some_and(|i| node.knobs.offered(i, name))
+        node.decl.inputs.iter().find(|p| p.name == input).is_some_and(|p| node.knobs.offers(p.role(), name))
     };
     let chosen = |c| mr_core::chosen(c, offered, |x| node.knobs.with(x), holds, |l| mr_core::lists::numbers(&node.decl.inputs, l), |k| node.knobs.recompiled(k));
     let code = node.decl.code("scalar").map(chosen).transpose()?;
@@ -174,7 +173,7 @@ fn given(plan: &Plan, n: usize, f: usize) -> Result<Option<(String, mr_core::Par
     }) else {
         return Ok(None);
     };
-    match node.knobs.given_out(port, &node.decl.outputs[port]) {
+    match node.knobs.given_out(&node.decl.outputs[port]) {
         0 => Ok(None),
         bits => Ok(Some((port_fn(plan, node.slots[port], "given")?, bits))),
     }
@@ -187,7 +186,7 @@ fn open(plan: &Plan, slot: usize) -> bool {
 }
 
 /// The bits of the parts input `input` of `node` holds, and of those its code takes: those it
-/// asked for ([`mr_core::Knobs::asked_input`]) and those stated (features, on for it where
+/// asked for ([`mr_core::Knobs::asked`]) and those stated (features, on for it where
 /// held: [`mr_core::Parts::stated`]), all where it carries the value on. Code not
 /// asking takes the value as holding no part (an observed edge or another reader asks for more
 /// than the node reads), as its node's own code narrows it.
@@ -196,7 +195,7 @@ fn taken(node: &mr_core::PlanNode, input: usize) -> (mr_core::PartBits, mr_core:
     let Some(parts) = &port.parts else { return (0, 0) };
     let carried = node.decl.outputs.iter().any(|o| o.carries.contains(&port.name));
     let held: Vec<&str> = node.knobs.held_in.iter().filter(|&&(i, _)| i == input).map(|&(_, p)| p).collect();
-    let taken = held.iter().copied().filter(|p| carried || node.knobs.asked_input(input, p));
+    let taken = held.iter().copied().filter(|p| carried || node.knobs.asked(port.role(), p));
     let held = parts.bits(held.iter().copied());
     (held, parts.bits(taken) | held & parts.stated_bits())
 }

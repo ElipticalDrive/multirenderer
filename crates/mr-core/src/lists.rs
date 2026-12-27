@@ -9,7 +9,7 @@
 //! reading the list reading its members instead, none where there is none. So everything after
 //! ([`listed`] is one of the compiler's first stages) knows inputs alone, whatever their number.
 //! The port itself stays, unconnected and unread: without a member its need, as declared, decides
-//! whether the node can be. A node's code finds the members by [`crate::Knobs::list_in`], code in
+//! whether the node can be. A node's code finds the members by [`crate::Knobs::members_read`], code in
 //! text by a block repeated per member ([`crate::chosen`]).
 use std::borrow::Cow;
 use std::ops::Range;
@@ -121,10 +121,9 @@ pub(crate) fn listed<'a>(structure: Cow<'a, BuiltStructure>, lib: &'a Library) -
     (structure, made_with, refused)
 }
 
-/// Why the functions of component `c` name an input wrongly, if so: by a role it gave no port
-/// ([`crate::Role`]), or a list where one value is meant: a function runs over one value, so none
-/// runs over a list or over a grid it states, nor writes one it states the size of; and a list has
-/// no one value to start as another's, nor to be started as.
+/// Why the functions of component `c` name a list where one value is meant, if so: a function runs
+/// over one value, so none runs over a list or over a grid it states, nor writes one it states the
+/// size of; and a list has no one value to start as another's, nor to be started as.
 pub(crate) fn misfit(c: &Component) -> Option<String> {
     let list = |i: usize| c.inputs.get(i).filter(|p| p.list).map(|p| p.name);
     let over = |f: &crate::FnDecl| match f.domain {
@@ -137,7 +136,7 @@ pub(crate) fn misfit(c: &Component) -> Option<String> {
         let of = f.extents().find_map(|size| list(size.input()?))?;
         Some(format!("`{}` states the size of a grid from its input `{of}`, a list, which has several values and no one size", f.name))
     });
-    c.misnamed.clone().or(runs).or_else(sized).or_else(|| {
+    runs.or_else(sized).or_else(|| {
         let named = |p: &Port| p.starts_as.and_then(|s| list(c.inputs.iter().position(|q| q.name == s)?));
         c.inputs.iter().find_map(|p| match (p.list && p.starts_as.is_some(), named(p)) {
             (true, _) => Some(format!("its input `{}` is a list and states what it starts as: a member is empty where no value came before", p.name)),

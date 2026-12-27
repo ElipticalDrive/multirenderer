@@ -404,7 +404,7 @@ fn a_list_declared_as_one_value_is_refused() {
         assert!(why.contains("`give` states the size of a grid from its input `in`, a list, which has several values and no one size"), "{how:?}: {why}");
     }
     let mut c = merge();
-    c.inputs.push(words("more").starts_as("in").optional());
+    c.inputs.push(words("more").starts_as(In::r#in).optional());
     let why = said(c);
     assert!(why.contains("its input `more` starts as `in`, a list"), "{why}");
     // One whose type says otherwise of it.

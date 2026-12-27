@@ -3,14 +3,17 @@
 use std::collections::BTreeSet;
 
 use mr_core::{
-    Access, Choice, Component, Domain, DynNode, FnDecl, Io, Library, Out, Port, Read, Stored, Write,
-    structure::Structure,
+    Access, Choice, Component, Domain, DynNode, FnDecl, InputRole, Io, Library, OutputRole, Port,
+    PortRole, Stored, structure::Structure,
 };
 use mr_parts::edges::{camera_data::{self, View}, the_world::{self, geometry, world_state}};
 
+mr_core::roles! { in { changes, told, view } out { seen, wish } }
+
 /// Gives the eye's place along x and how many cells it holds there.
-#[derive(Default)]
 struct AboutTheEye {
+    /// The world's geometry, the member of its input `changes` it reads.
+    geometry: PortRole,
     held: BTreeSet<[i32; 3]>,
     runs: u32,
 }
@@ -23,18 +26,17 @@ fn about(x: i32) -> ([i32; 3], [i32; 3]) {
 impl DynNode for AboutTheEye {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.runs += 1;
-        let x = io.input::<View>(2).eye[0].round() as i32;
-        // The world's geometry, the member read, stands after the inputs declared.
-        for c in io.input::<geometry::Value>(3).iter() {
+        let x = io.read::<View>(In::view).eye[0].round() as i32;
+        for c in io.read::<geometry::Value>(self.geometry).iter() {
             if c.material == 0 { self.held.remove(&c.cell) } else { self.held.insert(c.cell) };
         }
-        let told = io.value(1).and_then(|v| v.downcast_ref::<world_state::Value>().expect("a state").state());
+        let told = io.read_value(In::told).and_then(|v| v.downcast_ref::<world_state::Value>().expect("a state").state());
         let (lo, hi) = about(x);
         let there = self.held.iter().filter(|c| (lo[0]..hi[0]).contains(&c[0])).count();
-        io.put(0, vec![x as u32, there as u32]);
+        io.write(Out::seen, vec![x as u32, there as u32]);
         let wanted = world_state::Entry { lo, hi, info: 0, priority: 0.0, mark: world_state::Mark::Wanted, as_of: 0 };
         let as_of = told.map_or(0, |t| t.serial);
-        io.put(1, world_state::State { serial: self.runs, as_of, entries: vec![wanted], ..Default::default() }.value());
+        io.write(Out::wish, world_state::State { serial: self.runs, as_of, entries: vec![wanted], ..Default::default() }.value());
     }
 }
 
@@ -45,18 +47,21 @@ pub fn library() -> Library {
     let some = [Choice::new::<AboutTheEye>(mr_core::strategy::STRATEGY, "some", &[], ())];
     let looks = Component {
         inputs: vec![
-            the_world::port("changes").reads("geometry").strategies(some),
-            world_state::port("told").hears("changes"),
-            camera_data::port("view"),
+            the_world::port(In::changes).reads("geometry").strategies(some),
+            world_state::port(In::told).hears("changes"),
+            camera_data::port(In::view),
         ],
-        outputs: vec![Port::of::<Vec<u32>>("seen").stored(numbers), world_state::port("wish").says("changes")],
+        outputs: vec![Port::of::<Vec<u32>>("seen").stored(numbers), world_state::port(Out::wish).says("changes")],
         functions: vec![FnDecl {
-            reads: (0..3).map(|input| Read::Input { input, how: Access::AtAny }).collect(),
-            writes: (0..2).map(|port| Write::Output { port, how: Out::One }).collect(),
+            reads: [In::changes, In::told, In::view].map(|i| i.read(Access::AtAny)).to_vec(),
+            writes: [Out::seen, Out::wish].map(|o| o.write(mr_core::Out::One)).to_vec(),
             apis: lib.native_apis(),
             ..FnDecl::new("f", Domain::Once)
         }],
-        ..Component::new("A receiver of the cells about the eye.", mr_core::node_maker(|_| Box::new(AboutTheEye::default())))
+        ..Component::new("A receiver of the cells about the eye.", mr_core::node_maker(|k| {
+            let geometry = k.member_read(In::changes, "geometry").expect("the member it reads");
+            Box::new(AboutTheEye { geometry, held: BTreeSet::new(), runs: 0 })
+        }))
     };
     lib.components_mut().push(("looks", mr_core::component_maker(move || looks.clone())));
     lib
@@ -65,7 +70,7 @@ pub fn library() -> Library {
 /// The renderer: `seen`, what its receiver gives.
 pub fn build(s: &Structure) {
     let looks = s.node("looks").named("looks");
-    looks.read("changes", s.input(&the_world::port("").category_name()).named("world"));
-    looks.read("view", s.input(&camera_data::port("").category_name()).named("view"));
+    looks.read("changes", s.input(&the_world::port(PortRole::UNNAMED).category_name()).named("world"));
+    looks.read("view", s.input(&camera_data::port(PortRole::UNNAMED).category_name()).named("view"));
     s.output(looks.out("seen")).named("seen");
 }

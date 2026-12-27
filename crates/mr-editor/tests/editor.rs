@@ -3121,7 +3121,7 @@ fn the_world_input_lists_the_day_as_its_knobs_with_their_hints() {
     let g = structure("spine-lit-medium");
     let world = g.inputs.iter().find(|i| i.ty == "world").unwrap();
     let fields = library.fields(world);
-    let port = (mr_parts::worlds()[0].1.port)("world");
+    let port = mr_core::Port { name: "world", ..(mr_parts::worlds()[0].1.port)(mr_core::PortRole::UNNAMED) };
     let declared: Vec<_> = mr_core::input::declared(&port).collect();
     assert_eq!(declared.iter().map(|k| k.knob.name).collect::<Vec<_>>(), ["hour", "latitude", "day"]);
     for k in declared.iter().map(|k| k.knob) {

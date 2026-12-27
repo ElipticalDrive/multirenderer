@@ -3,8 +3,11 @@
 use mr_core::{Access, Builds, Component, InputRole, Options, Program, Why, component_maker};
 use mr_testing::{link, node_of, ports::reverse_inputs, remade, show, structure};
 
-/// The components whose code names every input by its role.
-const BY_ROLE: [&str; 3] = ["lit_shade", "lit_reference", "tone_curve"];
+mr_core::roles! { in { absent } }
+
+/// The components whose inputs are listed in reverse: a technique, its reference, and what takes
+/// their picture.
+const REVERSED: [&str; 3] = ["lit_shade", "lit_reference", "tone_curve"];
 
 /// The words of a small picture of surfaces letting light through, shaded by `shading` and taken along
 /// a curve, its builds made as `builds` says, the inputs of `reversed` listed in reverse.
@@ -36,11 +39,11 @@ fn picture(shading: &str, builds: Builds, reversed: &[&'static str]) -> Vec<u32>
 #[test]
 fn the_order_inputs_are_listed_in_says_nothing() {
     let _keep = mr_core::Keep::new();
-    for shading in &BY_ROLE[..2] {
+    for shading in &REVERSED[..2] {
         for builds in [Builds::Background, Builds::Wait] {
             let as_listed = picture(shading, builds, &[]);
             assert!(as_listed.iter().any(|&w| w != as_listed[0]), "{shading}, {builds:?}: the picture shows something");
-            assert!(picture(shading, builds, &BY_ROLE) == as_listed, "{shading}, {builds:?}: another picture, the inputs reversed");
+            assert!(picture(shading, builds, &REVERSED) == as_listed, "{shading}, {builds:?}: another picture, the inputs reversed");
         }
     }
 }
@@ -53,7 +56,7 @@ fn a_program_with_a_role_without_an_input_is_refused_by_name() {
     let c = lib.component("tone_curve").expect("listed");
     remade(&mut lib, "tone_curve", component_maker(move || {
         let mut c: Component = c.clone();
-        c.functions[0].reads.push("absent".read(Access::AtAny));
+        c.functions[0].reads.push(In::absent.read(Access::AtAny));
         c
     }));
     let mut g = structure("spine");

@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use crate::edges::the_world::materials::pictures::{self, Data, Face, Picture, Rect, SQUARE, TRANSMISSION, Textures};
 use crate::picked;
-use mr_core::{Component, FnDecl, Out};
+use crate::nodes::pictures_source::Out;
+use mr_core::{Component, FnDecl};
 
 /// A picture of `size` whose texels all differ, from 0 to 1.
 fn distinct(size: [u32; 2]) -> Picture {
@@ -60,8 +61,8 @@ pub type Is<'s> = crate::nodes::pictures_source::PicturesSource<'s>;
 pub fn component() -> Component {
     picked::component(
         "Textures of the materials' faces picked by hand, a world's a frame.",
-        crate::edges::the_world::port("pictures").gives("materials.pictures"),
-        FnDecl { apis: vec!["scalar"], ..picked::give(Out::Emit) },
+        crate::edges::the_world::port(Out::pictures).gives("materials.pictures"),
+        FnDecl { apis: vec!["scalar"], ..picked::give(mr_core::Out::Emit) },
         1.0,
         vec![],
         |_| textures(),

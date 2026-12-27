@@ -67,13 +67,14 @@ impl<C: Choices> Choices for Off<C> {
 
 /// The choices of a node's code by what its inputs offer: per input in order, per optional
 /// function it chooses by ([`Use::Chooses`]) in the order its port states them, whether the
-/// node bound to it offers it ([`Knobs::offered`]). The order of a component's [`Choices`].
+/// node bound to it offers it ([`Knobs::offers`]). The order of a component's [`Choices`].
 pub fn offers_chosen(inputs: &[Port], knobs: &Knobs) -> Vec<bool> {
-    let chooses = |(i, p): (usize, &Port)| {
+    let chooses = |p: &Port| {
+        let role = p.role();
         let names = p.uses.iter().filter(|(_, u)| *u == Use::Chooses);
-        names.map(move |&(name, _)| knobs.offered(i, name)).collect::<Vec<_>>()
+        names.map(move |&(name, _)| knobs.offers(role, name)).collect::<Vec<_>>()
     };
-    inputs.iter().enumerate().flat_map(chooses).collect()
+    inputs.iter().flat_map(chooses).collect()
 }
 
 #[cfg(test)]

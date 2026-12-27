@@ -45,8 +45,8 @@ struct Inject {
     differing: AtomicUsize,
     /// How many times [`Another`] was put.
     misput: AtomicUsize,
-    /// How [`Misputting`] puts its value of another type: 0 not, 1 by `Io::put`, 2 by
-    /// `Io::put_value`.
+    /// How [`Misputting`] puts its value of another type: 0 not, 1 by `Io::write`, 2 by
+    /// `Io::write_value`.
     misputting: AtomicU8,
     /// The function each build of the wrapped API is of, by the build's address.
     built: Mutex<HashMap<usize, String>>,

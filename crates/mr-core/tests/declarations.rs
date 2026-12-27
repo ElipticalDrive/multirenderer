@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use mr_core::{
     Access, Cases, Component, Domain, DynNode, EdgeOf, FnDecl, InputOf, InputRole, KnobDecl,
-    Library, Loss, Meaning, MetaField, MetaValue, NodeType, OutputOf, OutputRole, Port, Read,
-    Stored, Value, Write, known, known_maker, meta, node_maker,
+    Library, Loss, Meaning, MetaField, MetaValue, NodeType, OutputOf, OutputRole, Port, PortRole,
+    Read, Role, Stored, Value, Write, known, known_maker, meta, node_maker,
 };
 use mr_core::structure::Structure;
 
@@ -50,7 +50,7 @@ fn same(a: &Component, b: &Component) -> bool {
 fn a_declaration_of_only_the_required_fields_equals_the_one_written_in_full() {
     let new = maker();
     let short = Component {
-        outputs: vec![Port::of::<u32>(Out::out)],
+        outputs: vec![Port::of::<u32>(Out::out.name())],
         knobs: vec![KnobDecl { name: "k", default: Some(1.0), ..Default::default() }],
         functions: vec![FnDecl {
             writes: vec![Out::out.write(mr_core::Out::One)],
@@ -64,7 +64,7 @@ fn a_declaration_of_only_the_required_fields_equals_the_one_written_in_full() {
         doc: "Gives a number.",
         is: None,
         inputs: vec![],
-        outputs: vec![Port::of::<u32>(Out::out)],
+        outputs: vec![Port::of::<u32>(Out::out.name())],
         knobs: vec![KnobDecl { name: "k", default: Some(1.0), doc: "", ..KnobDecl::NONE }],
         functions: vec![FnDecl {
             name: "give",
@@ -124,7 +124,7 @@ fn typed() -> NodeType {
 
 fn stating(meta: &'static [(&'static str, &'static str)]) -> Component {
     let give = FnDecl { writes: vec![Out::out.write(mr_core::Out::One)], ..FnDecl::new("give", Domain::Once) };
-    Component { is: number(), outputs: vec![Port::of::<u32>(Out::out)], functions: vec![give], meta, ..Component::new("Gives a number.", maker()) }
+    Component { is: number(), outputs: vec![Port::of::<u32>(Out::out.name())], functions: vec![give], meta, ..Component::new("Gives a number.", maker()) }
 }
 
 #[test]
@@ -220,8 +220,8 @@ fn a_wrong_function_fact_is_refused_when_the_part_is_listed() {
 /// runs.
 #[test]
 fn a_receiver_stating_neither_is_refused_by_name() {
-    fn asked(name: &'static str) -> Port {
-        Port::of::<f32>(name).category(mr_core::Category::new("wishes", "What is wanted."))
+    fn asked(role: PortRole) -> Port {
+        Port::of::<f32>(role.name()).category(mr_core::Category::new("wishes", "What is wanted."))
     }
     fn strategy(name: &'static str) -> mr_core::Choice {
         mr_core::Choice::new::<()>(mr_core::strategy::STRATEGY, name, &[], ())
@@ -408,8 +408,8 @@ fn user(domain: Domain, how: mr_core::Out, code: &'static str, port: &'static st
     };
     Component {
         is: number(),
-        inputs: vec![Port::of::<u32>(In::a).code("host", port).stored(Stored::new(1, upload, download))],
-        outputs: vec![Port::of::<u32>(Out::out).code("host", port)],
+        inputs: vec![Port::of::<u32>(In::a.name()).code("host", port).stored(Stored::new(1, upload, download))],
+        outputs: vec![Port::of::<u32>(Out::out.name()).code("host", port)],
         functions: vec![f],
         code: vec![("host", code)],
         meta: &[("is", "technique")],

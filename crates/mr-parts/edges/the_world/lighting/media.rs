@@ -265,7 +265,7 @@ pub fn port(role: impl Role) -> Port {
 
 /// A list of media holding one uses media.
 pub(crate) fn uses() -> crate::Uses {
-    crate::Uses { ty: port("").ty, features: |words| (!words.is_empty()).then_some(MEDIA.name).into_iter().collect() }
+    crate::Uses { ty: port(mr_core::PortRole::UNNAMED).ty, features: |words| (!words.is_empty()).then_some(MEDIA.name).into_iter().collect() }
 }
 
 /// A port reading the world's media (`lighting.media`), declaring the WGSL [`depth_wgsl!`] reads.

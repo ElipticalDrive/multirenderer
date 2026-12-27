@@ -12,6 +12,7 @@ use crate::edges::{
     ray_query::{self, Hit, Orientation},
 };
 use crate::nodes::shading::Out;
+use crate::nodes::shading::In;
 use mr_core::{Members, Component, DynNode, Io};
 use crate::image::Rgb;
 use crate::nodes::shading;
@@ -62,7 +63,7 @@ pub type Is<'s> = crate::nodes::shading::Shading<'s>;
 
 pub fn component() -> Component {
     crate::featured::by_view(Component {
-        inputs: shading::ports(sky::lit::port("sky")),
+        inputs: shading::ports(sky::lit::port(In::sky)),
         outputs: vec![field::port::<Rgb>(Out::colour)],
         functions: vec![shading::function(vec!["scalar", "wgsl"])],
         code: vec![

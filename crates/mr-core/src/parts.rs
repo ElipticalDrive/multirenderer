@@ -25,7 +25,7 @@
 //! ([`Port::holding`]): its Rust type, stored form and declarations per API, so everything
 //! that follows (fusion, splits, crossings, gates, the built code) sees the element the edge
 //! holds. A node object chooses its code by what its ports hold when it is made
-//! ([`crate::Knobs::input_holds`], [`crate::Knobs::output_holds`]); text code by lines `$holds
+//! ([`crate::Knobs::holds`], [`crate::Knobs::gives`]); text code by lines `$holds
 //! PORT.PART` ([`crate::chosen`]). No node is made twice for a part.
 //!
 //! A type may also state parts its input nodes request by their knobs

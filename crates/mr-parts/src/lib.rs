@@ -179,8 +179,8 @@ pub struct EdgeType {
 impl EdgeType {
     /// The edge type of the values `port` carries, offering nothing: what it offers is stated
     /// over it (`EdgeType { observers, ..EdgeType::of(port) }`).
-    pub fn of(port: fn(&'static str) -> mr_core::Port) -> EdgeType {
-        EdgeType::default().and(port(""))
+    pub fn of(port: fn(mr_core::PortRole) -> mr_core::Port) -> EdgeType {
+        EdgeType::default().and(port(mr_core::PortRole::UNNAMED))
     }
 
     /// It, stating also the values `port` carries.
@@ -277,7 +277,7 @@ pub struct World {
     /// Its settings, declared as any knob is.
     pub settings: &'static [mr_core::KnobDecl],
     /// The type its value is of: its members' names and types, to any depth.
-    pub port: fn(&'static str) -> mr_core::Port,
+    pub port: fn(mr_core::PortRole) -> mr_core::Port,
     /// Its value as its members' values: the feed of the member at path `PART.PART` (as
     /// [`mr_core::members`] names a member of a member), `None` where it holds none.
     pub feed: feed::Member,
@@ -297,7 +297,7 @@ impl World {
 
     /// The members of its value it feeds, to any depth: path, the member's port, its feed.
     pub fn members(&self) -> Vec<(String, mr_core::Port, NewFeed)> {
-        let (mut out, mut todo) = (vec![], vec![(String::new(), (self.port)(""))]);
+        let (mut out, mut todo) = (vec![], vec![(String::new(), (self.port)(mr_core::PortRole::UNNAMED))]);
         while let Some((path, port)) = todo.pop() {
             match port.parts.as_ref().filter(|p| p.members).map(|p| p.parts) {
                 Some(parts) => {

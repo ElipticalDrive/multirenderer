@@ -7,7 +7,7 @@ use mr_core::{MetaField, Port};
 /// The input `last` of every component of the type: where no frame came before, this frame's own
 /// colours, so a history begins with the picture as it is.
 pub fn last() -> Port {
-    field::port::<Rgb>("last").starts_as("colour")
+    field::port::<Rgb>(In::last).starts_as(In::colour)
 }
 
 /// What is done to the last frame's colour before the blend: references and techniques are

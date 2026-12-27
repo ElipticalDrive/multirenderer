@@ -167,10 +167,24 @@ fn called(text: &str) -> HashSet<&str> {
     }).collect()
 }
 
+/// `text` without the roles it names (`Out::hits`): each is a port's, whatever function is called alike.
+fn less_roles(text: &str) -> String {
+    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '#';
+    let mut parts = text.split("::");
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let role = ["In", "Out"].iter().any(|r| out.strip_suffix(r).is_some_and(|b| !b.ends_with(word)));
+        out += "::";
+        out += if role { part.trim_start_matches(word) } else { part };
+    }
+    out
+}
+
 /// Of the element functions `elements` of a component whose code is `code`, those its dynamic form
 /// (`forms`, [`dynamic_forms`]) does not call: neither at once nor through other functions of the
 /// file, nor does it and the element function go to one function of the file working it out.
 fn uncalled<'a>(elements: &'a [String], forms: &str, code: &str) -> Vec<&'a str> {
+    let (forms, code) = (&less_roles(forms), &less_roles(code));
     let functions = functions(code);
     // A form stated by `called!` is given its element function, not calling it.
     let given = forms.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|_| forms.contains("called!("));
@@ -186,7 +200,7 @@ fn uncalled<'a>(elements: &'a [String], forms: &str, code: &str) -> Vec<&'a str>
 
 /// Planted: a form calling its element function, through another function of the file or not; one
 /// going where the element function goes; and one stating again what it works out, which is told,
-/// though a value of it bears the function's name.
+/// though a value of it and the role it is written to bear the function's name.
 #[test]
 fn a_dynamic_form_stating_its_element_function_again_is_told() {
     let element = "pub fn hits(x: u32) -> u32 {\n    one(x) + 1\n}\n\nfn one(x: u32) -> u32 {\n    x\n}\n";
@@ -195,11 +209,11 @@ fn a_dynamic_form_stating_its_element_function_again_is_told() {
         uncalled(&["hits".to_string()], &forms, &format!("{element}{forms}{more}")).len()
     };
     let run = |does: &str| format!("impl Node {{\n    fn run(&self, io: &mut Io) {{\n        {does}\n    }}\n}}\n");
-    assert_eq!(told("io.put(0, hits(2));", ""), 0);
-    assert_eq!(told("self.run(io)", &run("io.put(0, hits(2));")), 0);
-    assert_eq!(told("io.put(0, one(2) + 1);", ""), 0);
-    assert_eq!(told("let hits = 2 + 1; io.put(0, hits);", ""), 1);
-    assert_eq!(told("self.run(io)", &run("io.put(0, 2 + 1);")), 1);
+    assert_eq!(told("io.write(Out::hits, hits(2));", ""), 0);
+    assert_eq!(told("self.run(io)", &run("io.write(Out::hits, hits(2));")), 0);
+    assert_eq!(told("io.write(Out::hits, one(2) + 1);", ""), 0);
+    assert_eq!(told("let hits = 2 + 1; io.write(Out::hits, hits);", ""), 1);
+    assert_eq!(told("self.run(io)", &run("io.write(Out::hits, 2 + 1);")), 1);
 }
 
 #[test]

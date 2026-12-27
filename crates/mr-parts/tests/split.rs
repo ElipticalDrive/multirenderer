@@ -400,7 +400,7 @@ fn library() -> Library {
     let port = |p: &mr_core::Port, name| mr_core::Port { name, ..p.clone() };
     let planted = |of: &mr_core::Port, how: Access, domain: Domain| {
         let inputs = vec![port(of, "in"), view.0.clone()];
-        let outputs = vec![port(of, "out").carries("in")];
+        let outputs = vec![port(of, "out").carries(In::r#in)];
         let declared = Component {
             inputs,
             outputs,

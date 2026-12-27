@@ -583,6 +583,10 @@ pub(crate) fn check_declaration(c: &crate::Component, lib: &Library) -> Result<(
     if let Some(k) = c.knobs.iter().find(|k| crate::model::NODE_KNOBS.iter().any(|d| d.name == k.name)) {
         return Err(format!("it declares a knob `{}`, which the system itself gives a node", k.name));
     }
+    // A function names a port by a role the component gave none ([`crate::Role`]).
+    if let Some(why) = &c.misnamed {
+        return Err(why.clone());
+    }
     if let Some(why) = crate::lists::misfit(c).or_else(|| super::kept_data::misfit(c)) {
         return Err(why);
     }

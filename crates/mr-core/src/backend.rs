@@ -174,7 +174,7 @@ pub enum Bind {
 }
 
 /// The key of a nearest-wins scatter's distance (at least 0): larger is nearer, never 0, so
-/// keys compare as the distances do, reversed ([`Bind::Keys`], [`crate::Io::put_keys`]).
+/// keys compare as the distances do, reversed ([`Bind::Keys`], [`crate::Io::write_keys`]).
 pub fn nearest_key(distance: f32) -> u32 {
     u32::MAX - distance.max(0.0).to_bits()
 }

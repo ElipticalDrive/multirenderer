@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use crate::edges::the_world::geometry::{self, Change};
 use crate::picked;
-use mr_core::{Component, FnDecl, Out};
+use crate::nodes::changes_source::Out;
+use mr_core::{Component, FnDecl};
 
 /// A box of cells: its lower corner, its upper corner (not included), and what its cells are
 /// set to.
@@ -104,8 +105,8 @@ pub type Is<'s> = crate::nodes::changes_source::ChangesSource<'s>;
 pub fn component() -> Component {
     picked::component(
         "Worlds and edits picked by hand, a frame of a script after another.",
-        crate::edges::the_world::port("changes").gives("geometry").within(geometry::NEAR_2_20, &[]).within(geometry::NEAR_2_29, &[]),
-        FnDecl { apis: vec!["scalar"], ..picked::give(Out::Emit) },
+        crate::edges::the_world::port(Out::changes).gives("geometry").within(geometry::NEAR_2_20, &[]).within(geometry::NEAR_2_29, &[]),
+        FnDecl { apis: vec!["scalar"], ..picked::give(mr_core::Out::Emit) },
         1.0,
         vec![],
         |_| changes(),

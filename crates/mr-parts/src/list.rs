@@ -13,7 +13,7 @@ pub type Value<T> = Arc<Vec<T>>;
 /// whole elements by its stored form; a piece reads any distance into its neighbours. A type whose
 /// lists native code built together reads or writes adds [`CODE`] under that API.
 pub fn port<T: Element>(role: impl Role) -> Port {
-    Port::of::<Value<T>>(role).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other())
+    Port::of::<Value<T>>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other())
         .category(T::CATEGORY)
         .stored(stored::<T>())
         .splits_as_stored(Across::Anywhere)

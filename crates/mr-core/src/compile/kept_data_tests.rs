@@ -106,7 +106,7 @@ fn component(inputs: Vec<Port>, outputs: Vec<Port>, state: bool, new: impl Fn(&c
 
 fn keeps(whole: u32, beside: bool) -> Component {
     let new = move |k: &crate::Knobs| Box::new(Store { sum: 0, built: 0, whole, by: k.get("by") as u32, beside }) as Box<dyn DynNode>;
-    let kept = sum("kept").optional().kept_as("out");
+    let kept = sum("kept").optional().kept_as(crate::PortRole::of("out"));
     Component { knobs: vec![BY], ..component(vec![steps("changes"), kept], vec![sum("out"), num("built")], true, new) }
 }
 
@@ -129,7 +129,7 @@ impl DynNode for ShowsKept {
 /// runs apart from the one that keeps. `kept`: it reads what was kept too.
 fn shows_kept(kept: bool) -> Component {
     let mut c = keeps(1, false);
-    c.inputs.push(num("seen").reads_own("built"));
+    c.inputs.push(num("seen").reads_own(crate::PortRole::of("built")));
     c.outputs.push(num("shown"));
     let reads = std::iter::once(read(2)).chain(kept.then(|| read(1))).collect();
     c.functions.push(FnDecl { reads, writes: vec![Write::Output { port: 2, how: Out::One }], apis: vec!["native"], ..FnDecl::new("show", Domain::Once) });
@@ -139,7 +139,7 @@ fn shows_kept(kept: bool) -> Component {
 }
 
 fn library() -> Library {
-    let square = component(vec![num("n"), sum("kept").optional().kept_as("out")], vec![sum("out"), num("built")], false, |_| Box::new(Square));
+    let square = component(vec![num("n"), sum("kept").optional().kept_as(crate::PortRole::of("out"))], vec![sum("out"), num("built")], false, |_| Box::new(Square));
     let shown = component(vec![sum("in"), num("built")], vec![sum("out"), num("built")], false, |_| Box::new(Show));
     of(vec![("store", keeps(1, false)), ("tens", keeps(10, false)), ("square", square), ("show", shown), ("shows_kept", shows_kept(false))])
 }
@@ -462,11 +462,11 @@ fn a_node_that_cannot_be_given_back_what_it_kept_is_refused() {
     };
     assert_eq!(refused(true, |_| ()), Vec::<String>::new());
     one(refused(false, |_| ()), ["waits for the disk", "over an asynchronous edge"]);
-    one(refused(true, |c| c.inputs[1] = num("kept").optional().kept_as("out")), ["another type", "declare it of the output's"]);
-    one(refused(true, |c| c.inputs[1] = sum("kept").optional().kept_as("none")), ["no output of it", "name the output"]);
-    one(refused(true, |c| c.inputs[1] = sum("kept").kept_as("out")), ["is empty where nothing was", "declare it optional"]);
+    one(refused(true, |c| c.inputs[1] = num("kept").optional().kept_as(crate::PortRole::of("out"))), ["another type", "declare it of the output's"]);
+    one(refused(true, |c| c.inputs[1] = sum("kept").optional().kept_as(crate::PortRole::of("none"))), ["no output of it", "name the output"]);
+    one(refused(true, |c| c.inputs[1] = sum("kept").kept_as(crate::PortRole::of("out"))), ["is empty where nothing was", "declare it optional"]);
     let bare = |name| Port::of::<Sum>(name);
-    let unstored = |c: &mut Component| (c.inputs[1], c.outputs[0]) = (bare("kept").optional().kept_as("out"), bare("out"));
+    let unstored = |c: &mut Component| (c.inputs[1], c.outputs[0]) = (bare("kept").optional().kept_as(crate::PortRole::of("out")), bare("out"));
     one(refused(true, unstored), ["no stored form", "state one"]);
     // An edge into it, which is the system's to give.
     let s = Structure::default();

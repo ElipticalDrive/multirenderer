@@ -353,7 +353,7 @@ mod tests {
             v.downcast_ref::<ray_query::Value>().expect("a query").clone()
         };
         let (mut met, mut s) = (0, 5u64);
-        let pairs = triangles::port("").generators.iter().flat_map(|m| instances::port("").generators.iter().map(move |l| (*m, *l)));
+        let pairs = triangles::port(mr_core::PortRole::UNNAMED).generators.iter().flat_map(|m| instances::port(mr_core::PortRole::UNNAMED).generators.iter().map(move |l| (*m, *l)));
         for (meshes, lists) in pairs {
             for seed in 0..12 {
                 let (mesh, list) = (from(meshes, seed), from(lists, seed));

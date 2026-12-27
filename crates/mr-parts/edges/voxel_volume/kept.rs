@@ -352,7 +352,8 @@ pub fn held_port(changes: &Port) -> Port {
 
 /// The port of a storage, by its role, of what is said back over the edge of its input `changes`.
 fn said_port(changes: &Port, role: impl Role) -> Port {
-    own(changes).back.expect("a storage's changes are answered back")(role.name())
+    let said = own(changes).back.expect("a storage's changes are answered back");
+    Port { name: role.name(), ..said(mr_core::PortRole::UNNAMED) }
 }
 
 /// The input `asked` of a storage kept by what its input `changes` takes: the box `held` is to give
@@ -494,7 +495,7 @@ mod tests {
             }
             let unbound = vec![None; others.len()];
             let input = input.standing().unwrap_or_else(|| input.clone());
-            let Some(volume) = c.outputs.iter().position(|o| o.typed() == voxel_volume::port("volume").typed()) else { continue };
+            let Some(volume) = c.outputs.iter().position(|o| o.typed() == voxel_volume::port(mr_core::PortRole::UNNAMED).typed()) else { continue };
             let (Some(stored), true) = (input.stored, input.changes.is_some()) else { continue };
             let (node, make) = (Arc::new(Mutex::new(None)), c.new.clone());
             let new = mr_core::node_maker(move |knobs| {

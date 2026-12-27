@@ -232,7 +232,7 @@ pub(super) fn edge_report(
                 ))
             };
             let port = &plan.nodes[n].decl.inputs[input];
-            let offered = |name| plan.nodes[n].knobs.offered(input, name);
+            let offered = |name| plan.nodes[n].knobs.offers(port.role(), name);
             let functions = port
                 .uses
                 .iter()

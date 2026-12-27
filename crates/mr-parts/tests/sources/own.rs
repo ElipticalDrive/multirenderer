@@ -51,8 +51,8 @@ pub fn component() -> Component {
     };
     Component {
         is: Some(TypeId::of::<Tone>()),
-        inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
-        outputs: vec![field::port::<Rgb>("colour").carries("colour")],
+        inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
         knobs: vec![white],
         functions: vec![FnDecl { apis: vec!["scalar"], ..field::map::function("curved", In::colour, In::view, Out::colour, &camera_data::PIXELS) }],
         meta: &[("is", "technique"), ("effect", "curve")],

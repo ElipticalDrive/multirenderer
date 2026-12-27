@@ -3,7 +3,8 @@
 //! geometry's generators make. `seed` chooses where among them it starts.
 use crate::edges::the_world::world_state::{self, Cuboid, Entry, Mark, State};
 use crate::picked;
-use mr_core::{Component, FnDecl, Out};
+use crate::nodes::state_source::Out;
+use mr_core::{Component, FnDecl};
 
 /// The states, each with why it is there.
 fn states() -> picked::Cases<world_state::Value> {
@@ -31,8 +32,8 @@ pub type Is<'s> = crate::nodes::state_source::StateSource<'s>;
 pub fn component() -> Component {
     picked::component(
         "What is asked of a world's edge picked by hand, a state a frame.",
-        world_state::port("state"),
-        FnDecl { apis: vec!["scalar"], ..picked::give(Out::Emit) },
+        world_state::port(Out::state),
+        FnDecl { apis: vec!["scalar"], ..picked::give(mr_core::Out::Emit) },
         1.0,
         vec![],
         |_| states(),

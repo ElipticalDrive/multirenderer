@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use crate::edges::the_world::materials::transmission::{self, Transmission};
 use crate::picked;
-use mr_core::{Component, FnDecl, Out};
+use crate::nodes::transmission_source::Out;
+use mr_core::{Component, FnDecl};
 
 /// The lists, each with why it is there. Every share lies from 0 to 1.
 fn lists() -> picked::Cases<transmission::Value> {
@@ -26,8 +27,8 @@ pub type Is<'s> = crate::nodes::transmission_source::TransmissionSource<'s>;
 pub fn component() -> Component {
     picked::component(
         "Shares of light the materials let through picked by hand, a list a frame.",
-        crate::edges::the_world::port("transmission").gives("materials.transmission"),
-        FnDecl { apis: vec!["scalar"], ..picked::give(Out::Emit) },
+        crate::edges::the_world::port(Out::transmission).gives("materials.transmission"),
+        FnDecl { apis: vec!["scalar"], ..picked::give(mr_core::Out::Emit) },
         1.0,
         vec![],
         |_| lists(),

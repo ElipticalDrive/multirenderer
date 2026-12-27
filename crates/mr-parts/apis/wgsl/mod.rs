@@ -790,7 +790,7 @@ fn givers(plan: &Plan, followed: &[(usize, usize)]) -> Result<String, Invalid> {
         let node = &plan.nodes[p];
         let port = &node.decl.outputs[out];
         let (Some(follows), Some(parts)) = (port.follows, &port.parts) else { continue };
-        let bits = node.knobs.given_out(out, port);
+        let bits = node.knobs.given_out(port);
         let text = follows.code.iter().find(|(a, _)| *a == API).map(|(_, t)| *t).expect("recorded as stated");
         let given = |_: &str, part: &str| parts.bits([part]) & bits != 0;
         let text = chosen(text, |_, _| false, |_| true, given, |_| vec![], |_| None).map_err(|e| Invalid::new(Why::Build, &node.id, format!("its type's code giving parts: {e}")))?;
@@ -863,11 +863,11 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
         }
         let src = node.decl.code(API).expect("placement checked");
         let offered = |port: &str, name: &str| {
-            node.decl.inputs.iter().position(|p| p.name == port).is_some_and(|i| node.knobs.offered(i, name))
+            node.decl.inputs.iter().find(|p| p.name == port).is_some_and(|p| node.knobs.offers(p.role(), name))
         };
-        let holds = |port: &str, part: &str| match node.decl.inputs.iter().position(|p| p.name == port) {
-            Some(i) => node.knobs.input_holds(i, part),
-            None => node.decl.outputs.iter().position(|p| p.name == port).is_some_and(|o| node.knobs.output_holds(o, part)),
+        let holds = |port: &str, part: &str| match node.decl.inputs.iter().find(|p| p.name == port) {
+            Some(p) => node.knobs.holds(p.role(), part),
+            None => node.decl.outputs.iter().find(|p| p.name == port).is_some_and(|p| node.knobs.gives(p.role(), part)),
         };
         let src = chosen(src, offered, |f| node.knobs.with(f), holds, |l| mr_core::lists::numbers(&node.decl.inputs, l), |k| node.knobs.recompiled(k)).map_err(|e| Invalid::new(Why::Build, &node.id, format!("its WGSL: {e}")))?;
         if let Some(why) = node.knobs.undeclared(&node.decl) {
@@ -1057,7 +1057,7 @@ fn shader(plan: &Plan, n: usize, f: usize) -> Result<Assembled, Invalid> {
                 lacks(p, out);
                 // Where its type gives parts of it itself, its type's code around it is called.
                 let around = given.follows.is_some_and(|f| f.code.iter().any(|(a, t)| *a == API && t.contains(&format!("fn $self.PORT.given_{name}("))));
-                let called = match around && nodes[p].knobs.given_out(out, given) != 0 {
+                let called = match around && nodes[p].knobs.given_out(given) != 0 {
                     true => {
                         if !followed.iter().any(|x| x.0 == p && x.1 == out) {
                             followed.push((p, out));

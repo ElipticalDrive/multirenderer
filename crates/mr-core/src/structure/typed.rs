@@ -224,7 +224,7 @@ impl<'s> Node<'s> {
 /// }
 /// # fn main() {
 /// use mr_core::{Port, Role};
-/// assert_eq!([Port::of::<u32>(walk::In::eye).name, walk::Out::hits.name()], ["eye", "hits"]);
+/// assert_eq!([Port::of::<u32>(walk::In::eye.name()).name, walk::Out::hits.name()], ["eye", "hits"]);
 /// # }
 /// ```
 ///

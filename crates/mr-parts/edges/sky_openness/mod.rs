@@ -62,7 +62,7 @@ pub fn put<T: Openness + Send + Sync + 'static>(io: &mut Io, port: impl OutputRo
 /// A port carrying how open the sky is. It states no empty value: an openness nobody finds is
 /// neither 0 nor 1, so it is never carried late.
 pub fn port(role: impl Role) -> Port {
-    Port::of::<Value>(role).modes(mr_core::asking::Modes::SYNCHRONOUS)
+    Port::of::<Value>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS)
         .code("scalar", concat!(module_path!(), "::{open}"))
         .code("wgsl", "// How open the sky is provides: fn $self.PORT.open(p: vec3<f32>, n: vec3<f32>, px: vec2<u32>) -> f32\n")
         .category(Category::new("sky openness", "Asked at a point of a surface, how much of the sky's light on its side reaches it.").carrying(&[SKY_SEEN]))

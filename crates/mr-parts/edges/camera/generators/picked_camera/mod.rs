@@ -6,6 +6,7 @@
 use crate::edges::camera::{self, Pinhole, moving};
 use crate::edges::camera_data::{View, poses};
 use crate::picked::{self, which};
+use crate::nodes::camera_source::Out;
 use mr_core::{Component, KnobDecl, Knobs, Mode, Region};
 
 fn pinhole(v: &View) -> Pinhole {
@@ -36,7 +37,7 @@ pub fn component() -> Component {
     let either = |name, doc, modes| KnobDecl { name, default: Some(0.0), doc, modes, ..Default::default() };
     moving::component(
         "Pinhole cameras of poses and lenses picked by hand, one a frame.",
-        camera::port("camera").within(camera::level("in_plane"), &[("level", 1.0)]).within(camera::BETWEEN, &[("between", 1.0)]),
+        camera::port(Out::camera).within(camera::level("in_plane"), &[("level", 1.0)]).within(camera::BETWEEN, &[("between", 1.0)]),
         vec![
             picked::seed(1.0),
             either("level", "1: level cameras only", &[Mode { value: 0.0, name: "any" }, Mode { value: 1.0, name: "level" }]),

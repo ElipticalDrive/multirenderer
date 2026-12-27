@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use crate::edges::the_world::materials::{self, Material};
 use crate::picked;
-use mr_core::{Component, FnDecl, Out};
+use crate::nodes::materials_source::Out;
+use mr_core::{Component, FnDecl};
 
 /// The lists, each with why it is there. Every component lies from 0 to 1.
 fn lists() -> picked::Cases<materials::Value> {
@@ -26,8 +27,8 @@ pub type Is<'s> = crate::nodes::materials_source::MaterialsSource<'s>;
 pub fn component() -> Component {
     picked::component(
         "Material colours picked by hand, a list a frame.",
-        crate::edges::the_world::port("materials").gives("materials.colours"),
-        FnDecl { apis: vec!["scalar"], ..picked::give(Out::Emit) },
+        crate::edges::the_world::port(Out::materials).gives("materials.colours"),
+        FnDecl { apis: vec!["scalar"], ..picked::give(mr_core::Out::Emit) },
         1.0,
         vec![],
         |_| lists(),

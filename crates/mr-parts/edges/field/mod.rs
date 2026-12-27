@@ -44,7 +44,7 @@ const FIELD: Category = Category::new("field", "One value per cell of a grid, ro
 /// built together reads it with [`at`] and [`len`] and writes it with [`collect`] and
 /// [`scattered`].
 pub fn port<T: Element>(role: impl Role) -> Port {
-    Port::of::<Value<T>>(role).modes(mr_core::asking::Modes::SYNCHRONOUS).category(FIELD.of(const { &T::CATEGORY })).code("scalar", concat!(module_path!(), "::{at, len, collect, scattered}")).stored(Stored {
+    Port::of::<Value<T>>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS).category(FIELD.of(const { &T::CATEGORY })).code("scalar", concat!(module_path!(), "::{at, len, collect, scattered}")).stored(Stored {
         types: T::TYPES,
         shared: T::SHARED,
         measure: mr_core::measure_of::<T>(),
@@ -273,12 +273,12 @@ pub fn edge_type() -> crate::EdgeType {
 impl crate::EdgeType {
     /// It, stating also grids of `T`, an element of its own.
     pub(crate) fn grid_of<T: Element>(self) -> crate::EdgeType {
-        self.and(port::<T>(""))
+        self.and(port::<T>(mr_core::PortRole::UNNAMED))
     }
 
     /// It, stating also grids of the elements of `F`, a family of its own.
     pub(crate) fn grid_of_family<F: Family>(self) -> crate::EdgeType {
-        self.and(parted::<F>(""))
+        self.and(parted::<F>(mr_core::PortRole::UNNAMED))
     }
 }
 

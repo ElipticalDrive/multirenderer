@@ -91,7 +91,7 @@ pub(crate) fn ports() -> Vec<Port> {
         the_world::port(In::materials).reads("materials.colours"),
         sky::lit::port(In::sky).only_with(LIGHTING),
         lights::reading(In::lights).only_with(LIGHTING),
-        lights::textures_port().only_with(LIGHTING),
+        lights::textures_port(In::light_textures).only_with(LIGHTING),
         camera::port(In::camera),
         light_share::port(In::share).reads_with(COLOUR, COLOURED_SHADOWS).only_with(LIGHTING),
         sky_openness::port(In::openness).only_with(LIGHTING).only_with(OCCLUSION).optional(),

@@ -331,7 +331,7 @@ struct Given {
 
 impl Given {
     fn of(input: &str, ty: &str, port: &mr_core::Port, source: Box<dyn Source>, world: Option<usize>) -> Given {
-        let told = port.back.map(|back| InputElement::of(&back("").category_name(), &[]));
+        let told = port.back.map(|back| InputElement::of(&back(mr_core::PortRole::UNNAMED).category_name(), &[]));
         Given { input: input.into(), element: InputElement::of(ty, &[]), told, world, source: Some(source), sourced: None, gone: false }
     }
 

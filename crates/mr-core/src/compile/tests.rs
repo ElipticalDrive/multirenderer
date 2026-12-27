@@ -201,7 +201,7 @@ impl DynNode for Halve {
 
 fn halve() -> Component {
     Component {
-        inputs: vec![set_port("in").starts_as("first"), set_port("first").optional()],
+        inputs: vec![set_port("in").starts_as(crate::PortRole::of("first")), set_port("first").optional()],
         outputs: vec![set_port("next"), set_port("done")],
         functions: vec![FnDecl {
             reads: vec![Read::Input {
@@ -437,11 +437,11 @@ fn counts_apart(shaped: Shaped, log: &Called) -> Component {
         }
     }
     let log = log.clone();
-    let mut inputs = vec![num("seen").reads_own("n")];
+    let mut inputs = vec![num("seen").reads_own(crate::PortRole::of("n"))];
     let mut reads: [(Vec<usize>, Vec<usize>); 3] = [(vec![], vec![]), (vec![0], vec![]), (vec![], vec![])];
     if shaped.too {
         reads[2].0.push(inputs.len());
-        inputs.push(num("seen too").reads_own("n"));
+        inputs.push(num("seen too").reads_own(crate::PortRole::of("n")));
     }
     if shaped.back {
         reads[0].0.push(inputs.len());
@@ -902,7 +902,7 @@ fn the_features_used_are_those_on_for_what_feeds_the_values_shown() {
     let mut lib = lib();
     let declares = || Component { inputs: vec![look(), Port::of::<u32>("extra").optional().only_with(LIT)], ..component(true, num("out")) };
     let reads = || Component { inputs: vec![look().reads("lit")], ..component(true, num("out")) };
-    let passes = || component(true, look().carries("view"));
+    let passes = || component(true, look().carries(crate::PortRole::of("view")));
     let passes = move || Component { inputs: vec![look()], ..passes() };
     let gives = || Component { inputs: vec![look()], ..component(true, num("out").only_with(LIT)) };
     lib.components_mut().push(("declares", crate::component_maker(declares)));
@@ -2046,7 +2046,7 @@ fn counts_and_reads_itself(with_state: bool, log: &Gave) -> Component {
     let out = |port| Write::Output { port, how: Out::One };
     let seen = Read::Input { input: 0, how: Access::AtAny };
     Component {
-        inputs: vec![num("seen").reads_own("n")],
+        inputs: vec![num("seen").reads_own(crate::PortRole::of("n"))],
         outputs: vec![num("n"), num("out")],
         functions: vec![
             of("count", vec![Read::State], vec![Write::State, out(0)]),
@@ -2336,7 +2336,7 @@ fn opened_or_stored() -> Library {
         ..component(false, num("out"))
     };
     let turns = move || Component {
-        inputs: vec![port("in").starts_as("first"), port("first")],
+        inputs: vec![port("in").starts_as(crate::PortRole::of("first")), port("first")],
         ..part(Some(Access::AtAny), Out::Work)
     };
     let mut lib = lib();

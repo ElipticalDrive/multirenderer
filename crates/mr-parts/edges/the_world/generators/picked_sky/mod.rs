@@ -2,7 +2,8 @@
 //! hand below. `seed` chooses where among them it starts.
 use crate::edges::the_world::lighting::sky::Lights;
 use crate::picked;
-use mr_core::{Component, FnDecl, Out};
+use crate::nodes::lights_source::Out;
+use mr_core::{Component, FnDecl};
 
 /// The lights, each with why it is there. Every number lies from 0 to 1.
 fn lights() -> picked::Cases<Lights> {
@@ -22,8 +23,8 @@ pub type Is<'s> = crate::nodes::lights_source::LightsSource<'s>;
 pub fn component() -> Component {
     picked::component(
         "Lights and sky picked by hand, one a frame.",
-        crate::edges::the_world::port("sky").gives("lighting.sky"),
-        FnDecl { apis: vec!["scalar"], ..picked::give(Out::One) },
+        crate::edges::the_world::port(Out::sky).gives("lighting.sky"),
+        FnDecl { apis: vec!["scalar"], ..picked::give(mr_core::Out::One) },
         1.0,
         vec![],
         |_| lights(),

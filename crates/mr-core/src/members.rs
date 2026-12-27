@@ -13,7 +13,7 @@
 //! per member held (`NAME.PART`, of the member's type, given the fields `PART.FIELD` as `FIELD`
 //! and the plain fields its type has). So a node reading a part is given only
 //! that member, and a member no node reads is neither fed, stored nor bound. A node's code
-//! finds its members by [`crate::Knobs::member_in`] and [`crate::Knobs::member_out`].
+//! finds its members by [`crate::Knobs::member_read`] and [`crate::Knobs::member_written`].
 use std::collections::HashSet;
 
 use crate::structure::{End, BuiltStructure, INPUT_PORT, InputSpec};

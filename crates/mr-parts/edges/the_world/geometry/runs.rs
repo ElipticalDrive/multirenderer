@@ -85,7 +85,7 @@ mod tests {
     fn a_slab_is_written_as_few_runs_and_read_back_from_an_input() {
         let cells = (0..4).flat_map(|x| (0..100).map(move |z| Change { cell: [x, -3, z], material: 1 + x as u16 }));
         let value: mr_core::Value = Box::new(crate::list::collect(cells.collect()));
-        let port = super::super::port("value");
+        let port = super::super::port(mr_core::PortRole::UNNAMED);
         let ways = port.ways();
         let written = |way: &str, axis: f64| {
             let knobs = Knobs { values: vec![(AXIS.name, axis)], ..Knobs::default() };

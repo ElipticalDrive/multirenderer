@@ -99,7 +99,7 @@ fn library(labelled: bool, digest: &str) -> Library {
     // `store`, with a function showing what it reads of the node's own output, touching no
     // state: it runs apart from the node's other.
     let mut shows_itself = store.clone();
-    shows_itself.inputs.push(num("seen").reads_own("out"));
+    shows_itself.inputs.push(num("seen").reads_own(crate::PortRole::of("out")));
     shows_itself.outputs.push(out(num("shown")));
     let show = FnDecl { reads: vec![read(1)], writes: vec![Write::Output { port: 1, how: Out::One }], pure: true, apis: vec!["native"], ..FnDecl::new("show", Domain::Once) };
     shows_itself.functions.push(show);

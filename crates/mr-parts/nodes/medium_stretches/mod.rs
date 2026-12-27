@@ -60,7 +60,7 @@ pub(crate) fn ports(sky: Port) -> Vec<Port> {
 /// shares per colour with coloured shadows.
 pub(crate) fn ports_lit() -> Vec<Port> {
     let mut inputs = ports(the_world::port(In::sky).reads("lighting.sky"));
-    inputs.push(lights::textures_port().only_with(LIGHTING));
+    inputs.push(lights::textures_port(In::light_textures).only_with(LIGHTING));
     inputs.push(light_share::port(In::share).reads_with(COLOUR, COLOURED_SHADOWS).only_with(LIGHTING));
     inputs
 }

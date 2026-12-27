@@ -124,12 +124,12 @@ fn measure(a: &[u32], b: &[u32], _: mr_core::PartBits) -> Vec<Difference> {
 
 /// A sky uses lighting: its light on faces, and itself where a ray meets nothing.
 pub(crate) fn uses() -> crate::Uses {
-    crate::Uses { ty: port("").ty, features: |_| vec![LIGHTING.name] }
+    crate::Uses { ty: port(mr_core::PortRole::UNNAMED).ty, features: |_| vec![LIGHTING.name] }
 }
 
 /// A port carrying lights and sky: one element of nine words; in WGSL a `Lights`.
 pub fn port(role: impl Role) -> Port {
-    Port::of::<Lights>(role).modes(crate::edges::the_world::MODES).category(Category::new(
+    Port::of::<Lights>(role.name()).modes(crate::edges::the_world::MODES).category(Category::new(
         "lights",
         "A world's sky and the light falling on a face by the direction it faces.",
     )).stored(Stored { types: TYPES, measure: Some(measure), fields: FIELDS, ..Stored::new(9, upload, download) })

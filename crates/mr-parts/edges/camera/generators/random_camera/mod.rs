@@ -8,6 +8,7 @@
 use crate::edges::camera::{self, Pinhole, moving};
 use crate::random::{self, hash};
 use crate::setting;
+use crate::nodes::camera_source::Out;
 use mr_core::{Component, KnobDecl, Mode};
 
 struct Drawn {
@@ -51,7 +52,7 @@ pub type Is<'s> = crate::nodes::camera_source::CameraSource<'s>;
 pub fn component() -> Component {
     moving::component(
         "Random pinhole cameras around the origin, a new one each frame.",
-        camera::port("camera").within(camera::level("in_plane"), &[("level", 1.0)]).within(camera::BETWEEN, &[("between", 1.0)]),
+        camera::port(Out::camera).within(camera::level("in_plane"), &[("level", 1.0)]).within(camera::BETWEEN, &[("between", 1.0)]),
         vec![setting::seed(1.0, "which cameras"), setting::share("distance", 30.0, (1.0, 1024.0), "eyes within this many cells of the origin"),
             KnobDecl { name: "level", default: Some(0.0), doc: "1: level cameras only (target at the eye's height)", modes: &[Mode { value: 0.0, name: "any" }, Mode { value: 1.0, name: "level" }], ..Default::default() },
             setting::share("in_plane", camera::IN_PLANE as f64, (0.0, 1.0), "with level 1: how far a ray may stray from the vertical plane of its screen column (camera::level); what it has beyond its default is tilt"),

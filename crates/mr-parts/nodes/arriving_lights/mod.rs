@@ -72,7 +72,7 @@ pub(crate) fn ports() -> Vec<Port> {
         the_world::port(In::materials).reads("materials.colours"),
         sky::lit::port(In::sky),
         lights::reading(In::lights),
-        lights::textures_port(),
+        lights::textures_port(In::light_textures),
         ray_query::port(In::query).reads(ray_query::ORIENTATION).reads_with(ray_query::MAPPED, MESH_TEXTURES).reads_with(ray_query::EXIT, TRANSPARENCY),
         light_share::port(In::share).reads_with(COLOUR, COLOURED_SHADOWS),
         materials::pictures_port(),

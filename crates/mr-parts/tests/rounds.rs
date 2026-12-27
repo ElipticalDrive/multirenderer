@@ -40,7 +40,7 @@ use mr_parts::planted;
 use mr_core::structure::{Gate, Node, Structure};
 use mr_testing::built;
 
-mr_core::roles! { in { r#in, more, first, f } out { out, root, size, more, total, next, seen, mark, last, near, a, b, count } }
+mr_core::roles! { in { r#in, first, more, more_first, f } out { out, root, size, more, total, next, seen, mark, last, near, a, b, count } }
 
 /// The grid `tree` scatters into: one row of `N`.
 const N: u32 = 64;
@@ -57,7 +57,7 @@ fn list(name: &'static str) -> Port {
 }
 
 /// A list the rounds feed, which starts as the input `start`.
-fn fed(name: &'static str, start: &'static str) -> Port {
+fn fed(name: &'static str, start: impl InputRole) -> Port {
     list(name).starts_as(start)
 }
 
@@ -182,7 +182,7 @@ fn tree_decls(nearest: bool) -> (Vec<Port>, Vec<FnDecl>) {
 
 fn tree() -> Component {
     let (outputs, functions) = tree_decls(false);
-    component(vec![fed("in", "first"), list("size"), list("first").optional()], outputs, functions, |_| Box::new(Tree { calls: 0, nearest: false }), TREE)
+    component(vec![fed("in", In::first), list("size"), list("first").optional()], outputs, functions, |_| Box::new(Tree { calls: 0, nearest: false }), TREE)
 }
 
 /// `tree` with a nearest-wins scatter `near` (v at v % 8, distance v), on the CPU only.
@@ -191,7 +191,7 @@ fn tree_near() -> Component {
     for f in &mut functions {
         f.apis = vec![apis().0];
     }
-    component(vec![fed("in", "first"), list("size"), list("first").optional()], outputs, functions, |_| Box::new(Tree { calls: 0, nearest: true }), "")
+    component(vec![fed("in", In::first), list("size"), list("first").optional()], outputs, functions, |_| Box::new(Tree { calls: 0, nearest: true }), "")
 }
 
 /// Items over `in`, `more` (optional) read at any index (its count m): `a` v / 2 for v >= 2,
@@ -244,7 +244,7 @@ fn stepping(items: In) -> FnDecl {
 
 fn step() -> Component {
     component(
-        vec![fed("in", "first"), fed("more", "more_first").optional(), list("first").optional(), list("more_first").optional()],
+        vec![fed("in", In::first), fed("more", In::more_first).optional(), list("first").optional(), list("more_first").optional()],
         vec![list("a"), list("b"), list("seen"), list("last")],
         vec![stepping(In::r#in)],
         |_| Box::new(Step(In::r#in)),
@@ -492,7 +492,7 @@ fn tally() -> Component {
     for f in [&mut grow, &mut total, &mut count] {
         f.apis = vec![apis().0];
     }
-    component(vec![fed("in", "first"), list("first").optional()], vec![list("next"), list("total"), Port::of::<Counted>(Out::count)], vec![grow, total, count], |_| Box::new(Tally(0)), "")
+    component(vec![fed("in", In::first), list("first").optional()], vec![list("next"), list("total"), Port::of::<Counted>("count")], vec![grow, total, count], |_| Box::new(Tally(0)), "")
 }
 
 /// Hands on what the open functions it takes give for 0.
@@ -508,7 +508,7 @@ impl DynNode for Ask {
 fn ask() -> Component {
     let mut f = decl("ask", Domain::Once, vec![at(0, Access::Calls)], vec![out(0, mr_core::Out::One)]);
     f.apis = vec![apis().0];
-    component(vec![Port::of::<Counted>(In::f)], vec![list("out")], vec![f], |_| Box::new(Ask), "")
+    component(vec![Port::of::<Counted>("f")], vec![list("out")], vec![f], |_| Box::new(Ask), "")
 }
 
 fn library() -> mr_core::Library {

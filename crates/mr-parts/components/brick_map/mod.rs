@@ -11,6 +11,7 @@ use crate::edges::{
     },
     the_world::geometry,
 };
+use crate::nodes::changes_volume::{In, Out};
 use mr_core::{Component, Cursor, CursorValue};
 
 #[derive(Clone, Default)]
@@ -271,8 +272,8 @@ pub type Is<'s> = crate::nodes::changes_volume::ChangesVolume<'s>;
 pub fn component() -> Component {
     kept::component::<Bricks>(
         "Two levels: a top grid of 4x4x4 bricks, each empty or one of a pool; lookups resume from a cursor.",
-        crate::edges::the_world::port("changes").reads("geometry").strategies(crate::edges::the_world::strategy::stated()),
-        voxel_volume::port("volume").offers("empty").offers("cursor"),
+        crate::edges::the_world::port(In::changes).reads("geometry").strategies(crate::edges::the_world::strategy::stated()),
+        voxel_volume::port(Out::volume).offers("empty").offers("cursor"),
         Update::Once,
         Some(WGSL),
     )
