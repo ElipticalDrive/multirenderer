@@ -97,11 +97,12 @@ mr_core::node_type! {
 ```
 
 These are what every technique of the type needs and gives. An input or output only some of them
-have is named there too, by its role alone, in `roles { ... }` after `takes` or after `gives`; what
-type of value it carries, and whether the technique can do without it, the technique says itself. So
-another technique can take its place, and what it lacks waits unread. An input may also take several
-values (`Port::list`): each is a member of its own, and the technique's code goes over the members,
-however many there are.
+have is named there too, with its edge type, in `roles { NAME: TYPE }` after `takes` or after
+`gives`: a role has one edge type, whichever technique has it. Which of these roles a technique takes,
+whether it can do without one and whether it takes it as a list, it says itself. So another technique
+can take its place, and what it lacks waits unread. An input may also take several values
+(`Port::list`): each is a member of its own, and the technique's code goes over the members, however
+many there are.
 
 What the values are, a field of colours or a view, is declared the same way, a directory for each in
 [`edges/`](../../crates/mr-parts/edges/README.md).
