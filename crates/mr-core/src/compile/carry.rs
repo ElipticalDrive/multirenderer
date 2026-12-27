@@ -90,8 +90,9 @@ impl Program {
 
     /// Gives each slot a late edge carrying open functions binds (`Plan::empty`) the value its
     /// source gave at the end of the run before (natively: that value, which holds the state
-    /// it was made over), its type's empty value in the first run or where its source held
-    /// that value as the run before ended; and each shadow its
+    /// it was made over), its type's empty value in the first run, where its source held
+    /// that value as the run before ended, or where what it held then is nowhere
+    /// ([`Program::begins_late`]); and each shadow its
     /// original's state as it stands now, at the run's start, on every engine code calling it
     /// runs on: those words themselves, or a copy where they are written in place before a
     /// caller runs ([`Program::shadow_copy`]). One given it in a run left, which its original may
@@ -122,11 +123,12 @@ impl Program {
             let port = self.plan.nodes[s].slots.iter().position(|&x| x == slot).expect("its writer's slot");
             let source = self.plan.nodes[self.plan.shadow[&s]].slots[port];
             let before = std::mem::take(&mut self.last[source]).native;
+            let nothing = first || self.begins_late(s);
             let native = match before {
-                Some(v) if !first => v,
+                Some(v) if !nothing => v,
                 _ => self.empty_value(z),
             };
-            if first || held_empty.contains(&source) {
+            if nothing || held_empty.contains(&source) {
                 self.empty_now.insert(slot);
             }
             self.slots[slot] = Slot { native: Some(native), ..Slot::default() };

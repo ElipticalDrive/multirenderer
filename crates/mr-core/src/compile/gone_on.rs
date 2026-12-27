@@ -17,12 +17,18 @@
 //! By function: of a node some of whose functions ran, the others are what is left to run. A node
 //! starting over keeps nothing of the run left either ([`Program::takes`]). What was set at an input
 //! node meanwhile is for the run after, to whatever took of it in the run left.
+//!
+//! One thing of the run before is nowhere: a state written in place, once its node ran in the run
+//! left. A late edge of open functions made over it that was there then holds it as it was
+//! ([`Stands::holds_before`]); one that comes in with the run going on, by a switch or a structure
+//! taking over in between, holds nothing yet, wherever its callers run
+//! ([`Program::begins_late`]).
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
 
-use crate::{asynchronous::{Gift, Nodes}, model::Domain};
+use crate::{asynchronous::{Gift, Nodes}, model::{Access, Domain, Read}};
 use super::{Call, Program, Slot, Source, bind::written, take_over::Mapping, turns::{Taken, Waits}};
 
 /// What ran to its end in a run left, standing in the one that goes on.
@@ -31,7 +37,8 @@ pub(super) struct Stands {
     calls: HashSet<Call>,
     /// What they gave, by slot, until the run that goes on holds it.
     slots: HashMap<usize, Slot>,
-    /// The nodes made as their originals ended the run before, which hold that already.
+    /// The nodes made again, given their words in the run left: one made as its original ended the
+    /// run before holds that already.
     before: HashSet<usize>,
     /// Per node whose state began again, by id, the slots they gave whose changes are none for it.
     none: HashMap<String, HashSet<usize>>,
@@ -50,6 +57,18 @@ impl Stands {
     /// Whether node `n`, made as its original ended the run before, holds that already.
     pub(super) fn holds_before(&self, n: usize) -> bool {
         self.before.contains(&n)
+    }
+
+    /// Whether node `o`, of program `p`, no longer holds what it held as the run before ended: a
+    /// function of it standing wrote its state, or, made again itself, it was given other words.
+    fn went_on(&self, p: &Program, o: usize) -> bool {
+        match p.plan.shadow.get(&o) {
+            None => self.calls.iter().any(|&(n, f)| n == o && p.plan.nodes[n].decl.functions[f].writes_state()),
+            Some(_) => match p.over_gates.iter().find(|c| c.shadows.contains(&o)) {
+                Some(c) => self.has(c.gate),
+                None => self.before.contains(&o),
+            },
+        }
     }
 
     /// Whether some of what they gave is none for some node.
@@ -169,7 +188,7 @@ impl Program {
                 self.stands.none.entry(id.clone()).or_default().extend(of);
             }
         }
-        self.stands.before.extend(self.plan.shadow.iter().filter(|(s, of)| s != of).map(|(&s, _)| s));
+        self.stands.before.extend(self.plan.shadow.keys());
         let taking = self.turns.left(began.waits, |n| &self.plan.nodes[n].id);
         self.stands.taking.extend(taking);
         (self.left_out, self.arrived_but) = (began.left_out, began.arrived_but);
@@ -218,6 +237,32 @@ impl Program {
             self.crossed(k);
         }
         true
+    }
+
+    /// Whether the open functions of node `s`, made again as its original ended the run before, are
+    /// of a late edge that comes in with the run going on, and of a state that went on in the one
+    /// left: what it was as the run before ended is nowhere, and the edge holds nothing yet.
+    pub(super) fn begins_late(&self, s: usize) -> bool {
+        let (mut nodes, mut i) = (vec![s], 0);
+        while let Some(&n) = nodes.get(i) {
+            i += 1;
+            let of = self.plan.shadow.get(&n).filter(|&&o| o != n && !self.stands.before.contains(&n));
+            if of.is_some_and(|&o| self.stands.went_on(self, o)) {
+                return true;
+            }
+            let node = &self.plan.nodes[n];
+            let called = node.decl.functions.iter().flat_map(|f| &f.reads).filter_map(|r| match *r {
+                Read::Input { input, how: Access::Calls } => node.bound[input],
+                _ => None,
+            });
+            let called = called.filter_map(|s| Some(self.plan.writer.get(&s)?.0)).collect::<Vec<_>>();
+            for m in called {
+                if !nodes.contains(&m) {
+                    nodes.push(m);
+                }
+            }
+        }
+        false
     }
 
     /// Whether something that stands read input node `name`: it is given nothing else to hear before

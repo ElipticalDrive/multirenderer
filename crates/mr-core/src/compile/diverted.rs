@@ -238,8 +238,9 @@ impl Program {
                 false => self.empty_now.remove(&source),
             };
         }
-        for (s, last) in self.slots.iter_mut().zip(&mut self.last) {
-            if !holds(s) {
+        // Open functions are made anew each run and never stand: what this run made of them goes.
+        for ((s, last), port) in self.slots.iter_mut().zip(&mut self.last).zip(&self.plan.ports) {
+            if !holds(s) || port.stored.is_none() && holds(last) {
                 *s = std::mem::take(last);
             }
         }
