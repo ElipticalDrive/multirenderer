@@ -117,8 +117,9 @@ far.
     named members has none, its members have, and a member may hold members itself.
   - Two walks over one storage give the same data. Two storages of one world are two copies of it:
     nothing guarantees them the same.
-  - **◇** Which inputs the data of an output comes from is stated once per node type, never by a
-    component; an output of a type with one input needs no statement.
+  - **◇** Which inputs the data of an output comes from is stated once: by the node type where every
+    component has the output and those inputs, else by the component ([Q8]); an output of a type with
+    one input needs no statement.
   - **◇** An output passes identity on where a function writing it reads one of the inputs its data
     is of and does not itself write state; else its node begins a new one, the same for all its
     outputs that do. So a walk keeping a table and still asking its storage passes identity on, and

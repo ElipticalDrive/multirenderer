@@ -19,7 +19,7 @@ mr_core::node_type! {
     roles { asked: world_state::Value, heuristic: world_state::Value }
     gives { volume: voxel_volume::Value }
     roles { held: geometry::Value, state: world_state::Value }
-    of { volume: [changes], held: [changes] }
+    of { volume: [changes] }
     form: &[MetaField::IS_COMPARED],
 }
 

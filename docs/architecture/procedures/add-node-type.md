@@ -11,8 +11,9 @@ type](add-edge-type.md) too.
    marked; an input with `?` is one only some components have. (`NAME --like nodes/PATTERN` copies
    a type's directory instead.) Of `mr_core::node_type!`, state beside the inputs every component
    requires (`takes`), the outputs every one gives (`gives`) and the roles of the others (`roles`),
-   each with its edge type: which inputs an output's data comes from where it has several (`of`),
-   which feature hides which others or knobs (`hides`), its corner cases, and the metadata's form:
+   each with its edge type: which inputs an output's data comes from where it has several (`of`) and
+   which inputs are of the same data (`same`), of what every component has; its corner cases, and the
+   metadata's form:
    `IS_COMPARED` for a type that is checked, `IS_SOURCE` for one that makes what others read.
    - Its name is one no other code says as a string or before `::`: `binding` refuses each place.
    - An edge type no input took before lists a generator from now on ([its page](add-edge-type.md)).

@@ -98,6 +98,7 @@ pub fn component() -> Component {
     crate::featured::by_view(Component {
         inputs: medium::ports(),
         outputs: vec![medium::colour()],
+        own: medium::own(),
         knobs: vec![medium::cells_knob(64.0), EDGE.knob(0.0), ray_query::rank_knob(0.0)],
         functions: vec![medium::function(vec!["scalar"])],
         code: vec![("scalar", crate::featured::featured_code!("through"; [media]))],

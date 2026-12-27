@@ -196,7 +196,9 @@ pub struct NodeType {
     pub input_roles: Vec<InputOf>,
     /// Groups of inputs, by name, expected to be of the same data (hits, and the query they were
     /// asked of): a check feeds the inputs of a group from one source ([`crate::check`]). An
-    /// input stands in one group at most; one a component lacks is none of its own.
+    /// input stands in one group at most. This, [`NodeType::of`](field@NodeType::of) and
+    /// [`NodeType::before`](field@NodeType::before) are stated of inputs every component requires and
+    /// outputs every one gives; what is so of another a component states ([`crate::OwnFacts`]).
     pub same: Vec<Vec<&'static str>>,
     /// Per output, by name, the inputs its data comes from, by theirs (of hits, the query they were
     /// asked of, not the camera): what its identity is followed back through
@@ -204,13 +206,8 @@ pub struct NodeType {
     pub of: Vec<(&'static str, Vec<&'static str>)>,
     /// Inputs that are the value another input had in the run before, by name, each with that
     /// other one's (the hits of the frame before, of the hits): a check feeds the first what the
-    /// second was fed the run before ([`crate::check`]). One a component has without the other is
-    /// fed as any input.
+    /// second was fed the run before ([`crate::check`]).
     pub before: Vec<(&'static str, &'static str)>,
-    /// Features that hide others or knobs, by name, each with those that show nothing in what a
-    /// component gives while it is requested too (occlusion, which bounces stand for): a check
-    /// shows one of them with those hiding it left out ([`crate::check::mode_sets`]).
-    pub hides: Vec<(&'static str, Vec<&'static str>)>,
     /// The outputs every component of it gives.
     pub outputs: Vec<OutputOf>,
     /// The roles its components' other outputs may have, as [`NodeType::input_roles`]. One is compared with nothing where the reference judging a

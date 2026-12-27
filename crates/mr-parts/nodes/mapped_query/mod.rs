@@ -13,16 +13,21 @@ pub(crate) use crate::edges::ray_query::generators::mesh_query::mapped::{Mesh, a
 
 use crate::edges::{camera_data, instances, ray_query, triangles};
 use crate::featured::MESH_TEXTURES;
-use mr_core::{Access, Domain, FnDecl, InputRole, Io, Knobs, MetaField, OutputRole, Port};
+use mr_core::{Access, Domain, FnDecl, InputRole, Io, Knobs, MetaField, OutputRole, OwnFacts, Port};
 
 mr_core::node_type! {
     MappedQuery: "A mesh's ray query whose hits hold their place in the texture map: of a hit on triangle (id - 1) mod n of the mesh of n, the texture its corners name and their coordinates weighted by the hit's weights; any other hit as it is.";
     takes { inner: ray_query::Value, view: camera_data::View }
     roles { triangles: triangles::Value, instances: instances::Value }
-    same { [inner, triangles] }
     gives { query: ray_query::Value }
     of { query: [inner] }
     form: &[MetaField::IS_COMPARED],
+}
+
+/// What a component of this type states of the roles not every one has: the triangles are those the
+/// query is over.
+pub(crate) fn own() -> OwnFacts {
+    OwnFacts::default().same([In::inner, In::triangles])
 }
 
 /// The inputs of a component of this type, in this order: the query, the triangles it is over

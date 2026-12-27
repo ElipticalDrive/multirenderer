@@ -25,8 +25,8 @@ use crate::edges::{
 use crate::featured::{FRACTIONAL_COORDINATES, MEDIA, MEDIA_BETWEEN_SURFACES, TEXTURES, TRANSPARENCY};
 use crate::image::Rgb;
 use mr_core::{
-    Access, Domain, ElementPart, FnDecl, InputRole, Io, Members, MetaField, OutputRole, Port, Ray,
-    Said, TypePart,
+    Access, Domain, ElementPart, FnDecl, InputRole, Io, Members, MetaField, OutputRole, OwnFacts, Port,
+    Ray, Said, TypePart,
 };
 
 mr_core::node_type! {
@@ -44,9 +44,14 @@ mr_core::node_type! {
     }
     gives { colour: field::Value<Rgb> }
     of { colour: [view] }
-    hides { MEDIA_BETWEEN_SURFACES: [TRANSPARENCY, TEXTURES, FRACTIONAL_COORDINATES, CELLS] }
     cases { camera::EDGE }
     form: &[MetaField::IS_COMPARED],
+}
+
+/// What a component of this type states of the features not every one has: with media between
+/// surfaces it sees none behind the first, so nothing shows of what lets light through.
+pub(crate) fn own() -> OwnFacts {
+    OwnFacts::default().hides(MEDIA_BETWEEN_SURFACES.name, [TRANSPARENCY.name, TEXTURES.name, FRACTIONAL_COORDINATES.name, CELLS.name])
 }
 
 /// The inputs of a component of this type: the shaded colours, the view, the camera,

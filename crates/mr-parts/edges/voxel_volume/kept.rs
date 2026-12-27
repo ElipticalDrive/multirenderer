@@ -657,7 +657,12 @@ pub fn component<T: Layout>(
     c.functions.extend(giving_held(c.functions[0].apis.clone()));
     c.inputs.push(asked);
     c.outputs.extend([held, state]);
-    Component { asks, ..c }
+    Component { asks, own: own_facts(), ..c }
+}
+
+/// What a storage giving `held` states of it: it is of the changes, as its volume is.
+pub(crate) fn own_facts() -> mr_core::OwnFacts {
+    mr_core::OwnFacts::default().of(Out::held, [In::changes])
 }
 
 /// A storage's component of several outputs, each a view of its layout ([`Layout::give`]):

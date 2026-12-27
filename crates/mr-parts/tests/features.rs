@@ -2233,31 +2233,24 @@ pub(crate) fn told_of(lib: &Library, name: &str, frames: usize, of: &[&str]) -> 
     failed.into_iter().chain(mr_core::guard::declared(&judged)).filter(|l| of.iter().any(|f| l.contains(&format!("`{f}`")))).collect()
 }
 
-/// A feature or knob a feature hides, as its node type states, is shown by the check leaving that
-/// one out: with the statement taken from the type, no input shows it. Its sets of modes are as
+/// A feature or knob a feature hides, as the component states, is shown by the check leaving that
+/// one out: with the statement taken from the component, no input shows it. Its sets of modes are as
 /// many either way.
 #[test]
 fn a_feature_another_hides_is_shown_with_that_one_left_out() {
     let lib = mr_parts::library();
-    let mut unsaid = lib.clone();
     let c = lib.component("through_media").unwrap();
-    let at = lib.types().iter().position(|(_, t)| t().is == c.is).expect("its node type");
-    let stated = lib.types()[at].1;
-    assert!(!stated().hides.is_empty());
-    unsaid.types_mut()[at].1 = || {
-        let lib = mr_parts::library();
-        let is = lib.component("through_media").unwrap().is;
-        let stated = lib.types().iter().map(|(_, t)| t()).find(|t| t.is == is).unwrap();
-        mr_core::NodeType { hides: vec![], ..stated }
-    };
+    assert!(!c.own.hides.is_empty());
+    let silent = Component { own: mr_core::OwnFacts { hides: vec![], ..c.own.clone() }, ..c.clone() };
+    let mut unsaid = lib.clone();
+    mr_testing::remade(&mut unsaid, "through_media", { let c = silent.clone(); mr_core::component_maker(move || c.clone()) });
     let told = |lib: &Library| told_of(lib, "through_media", 4, &["transparency", "cells"]);
     assert_eq!(told(&lib), Vec::<String>::new());
     let said = told(&unsaid);
     println!("{said:#?}");
     assert!(said.iter().all(|l| l.starts_with(mr_core::guard::NOT_SHOWN)), "{said:#?}");
     assert!(["`transparency`", "`cells`"].iter().all(|n| said.iter().any(|l| l.contains(n))), "{said:#?}");
-    let sets = |lib: &Library| mr_core::check::mode_sets(lib, &c).len();
-    assert_eq!(sets(&lib), sets(&unsaid));
+    assert_eq!(mr_core::check::mode_sets(&c).len(), mr_core::check::mode_sets(&silent).len());
 }
 
 /// No component of the library declares a feature it can never be made with

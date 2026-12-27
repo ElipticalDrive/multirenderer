@@ -78,6 +78,7 @@ pub fn reference() -> Component {
     Component {
         outputs: vec![voxel_volume::port(Out::volume), voxel_volume::kept::held_port(&changes), voxel_volume::kept::state_port(&changes)],
         inputs: vec![changes.clone(), voxel_volume::kept::asked_port(&changes)],
+        own: kept::own_facts(),
         functions: [
             FnDecl {
                 reads: vec![In::changes.read(Access::AtAny), Read::State],

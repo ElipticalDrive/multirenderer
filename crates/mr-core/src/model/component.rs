@@ -18,6 +18,9 @@ pub struct Component {
     /// Its outputs, in order: those its node type says every component gives
     /// ([`NodeType::outputs`]) and its own, each of a role of the type ([`NodeType::output_roles`]).
     pub outputs: Vec<Port>,
+    /// What it states of the data of its inputs and outputs, where one of them is of a role not
+    /// every component of its type has ([`OwnFacts`]).
+    pub own: OwnFacts,
     /// Its knobs, in order.
     pub knobs: Vec<KnobDecl>,
     /// Its functions, in order (a function is named by its index here).
@@ -77,6 +80,59 @@ pub struct Component {
     /// refusal of it ([`crate::meta::refused`]). Set where it is made ([`component_maker`]), the fact
     /// taken out.
     pub misnamed: Option<String>,
+}
+
+/// What a component states of its inputs and outputs that its node type cannot, one of them being
+/// of a role not every component of the type has; what is so of those every component has, the type
+/// states ([`NodeType::same`](field@NodeType::same), [`NodeType::of`](field@NodeType::of),
+/// [`NodeType::before`](field@NodeType::before)). Each statement is made by the type's roles:
+///
+/// ```
+/// mr_core::roles! { in { hits, query, volume } out { met } }
+/// # fn main() {
+/// let own = mr_core::OwnFacts::default().same([In::hits, In::query]).of(Out::met, [In::volume]);
+/// assert_eq!((own.same, own.of), (vec![vec!["hits", "query"]], vec![("met", vec!["volume"])]));
+/// # }
+/// ```
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OwnFacts {
+    /// Groups of inputs expected to be of the same data, as [`NodeType::same`](field@NodeType::same).
+    pub same: Vec<Vec<&'static str>>,
+    /// Per output, the inputs its data comes from, as [`NodeType::of`](field@NodeType::of).
+    pub of: Vec<(&'static str, Vec<&'static str>)>,
+    /// Inputs that are the value another had in the run before, each with that other, as
+    /// [`NodeType::before`](field@NodeType::before).
+    pub before: Vec<(&'static str, &'static str)>,
+    /// Features that hide others or knobs, by name, each with those that show nothing in what the
+    /// component gives while it is requested too (occlusion, which bounces stand for): a check
+    /// shows one of them with those hiding it left out ([`crate::check::mode_sets`]).
+    pub hides: Vec<(&'static str, Vec<&'static str>)>,
+}
+
+impl OwnFacts {
+    /// These, and that its inputs `inputs` are expected to be of the same data.
+    pub fn same<const N: usize>(mut self, inputs: [impl InputRole; N]) -> OwnFacts {
+        self.same.push(inputs.map(Role::name).to_vec());
+        self
+    }
+
+    /// These, and that the data of its output `output` comes from its inputs `inputs`.
+    pub fn of<const N: usize>(mut self, output: impl OutputRole, inputs: [impl InputRole; N]) -> OwnFacts {
+        self.of.push((output.name(), inputs.map(Role::name).to_vec()));
+        self
+    }
+
+    /// These, and that its input `then` is the value its input `now` had in the run before.
+    pub fn before(mut self, then: impl InputRole, now: impl InputRole) -> OwnFacts {
+        self.before.push((then.name(), now.name()));
+        self
+    }
+
+    /// These, and that its feature `over` hides its features and knobs `under`, by name.
+    pub fn hides<const N: usize>(mut self, over: &'static str, under: [&'static str; N]) -> OwnFacts {
+        self.hides.push((over, under.to_vec()));
+        self
+    }
 }
 
 /// The reference `reference`, a value of the enum of a component's own node type, as the component
@@ -435,6 +491,7 @@ impl Component {
             is: None,
             inputs: vec![],
             outputs: vec![],
+            own: OwnFacts::default(),
             knobs: vec![],
             functions: vec![],
             new,
@@ -454,6 +511,25 @@ impl Component {
             misnamed: None,
         }
     }
+    /// The groups of its inputs expected to be of the same data: those its node type `ty` states,
+    /// then its own.
+    pub fn same<'a>(&'a self, ty: &'a NodeType) -> impl Iterator<Item = &'a [&'static str]> {
+        ty.same.iter().chain(&self.own.same).map(Vec::as_slice)
+    }
+
+    /// Its inputs that are another's value of the run before, each with that other: those its node
+    /// type `ty` states, then its own.
+    pub fn before<'a>(&'a self, ty: &'a NodeType) -> impl Iterator<Item = (&'static str, &'static str)> + 'a {
+        ty.before.iter().chain(&self.own.before).copied()
+    }
+
+    /// The inputs the data of its output `output` comes from, as it states it itself, or else its
+    /// node type `ty` does ([`NodeType::data_of`]).
+    pub fn data_of(&self, ty: &NodeType, output: &str) -> Option<Vec<&'static str>> {
+        let own = self.own.of.iter().find(|(o, _)| *o == output).map(|(_, inputs)| inputs.clone());
+        own.or_else(|| ty.data_of(output))
+    }
+
     /// The code the component gives for API `api`, if any.
     pub fn code(&self, api: &str) -> Option<&'static str> {
         self.code.iter().find(|(a, _)| *a == api).map(|(_, c)| *c)

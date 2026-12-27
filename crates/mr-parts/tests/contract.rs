@@ -10,14 +10,14 @@ use mr_core::{
     Access, ApiDecl, ApiFacts, Case, CheckedBy, Combine, Component, Covers, Departs, Domain,
     DynNode, EdgeOf, Feature, FnDecl, InputOf, InputRole, Io, Keeps, KnobDecl, Library, Loss,
     MakeNodeType, Meaning, MetaField, MetaValue, Mode, Need, NodeType, Options, OutputOf,
-    OutputRole, Parts, Port, Program, Rank, Read, Region, Shape, Stored, Takes, TypePart, Value,
+    OutputRole, OwnFacts, Parts, Port, Program, Rank, Read, Region, Shape, Stored, Takes, TypePart, Value,
     Write, component_maker, guard, known_maker, meta, node_maker, variant,
 };
 use mr_parts::World;
 use mr_testing::{gated, wired};
 use mr_testing::kinds::{By::*, Held::*, Kind, Seen, Thing, When::*, astray, blind, broken, homeless, rule, says};
 
-mr_core::roles! { in { a } out { out } }
+mr_core::roles! { in { a, b } out { out } }
 
 /// The table: every kind of the library, its worlds and its programs.
 const KINDS: &[Kind] = &[
@@ -104,7 +104,7 @@ const COMPONENT: Kind = Kind {
     ty: "mr_core::Component",
     dir: "components",
     made_of: &[
-        "FnDecl", "Shape", "KnobShape", "Samplings", "StatedSteps", "DynNode", "AsAny", "Io", "NodeRef", "Group",
+        "FnDecl", "Shape", "KnobShape", "Samplings", "StatedSteps", "OwnFacts", "DynNode", "AsAny", "Io", "NodeRef", "Group",
         "Choices", "AtRun", "No", "On", "Off",
     ],
     all: components,
@@ -238,6 +238,18 @@ const COMPONENT: Kind = Kind {
         says("a line of its code that chooses names what it declares", Author, Test("component::every_directive_of_a_components_code_names_what_it_declares")),
         says("its element function for the CPU takes its arguments in the order of its reads", Author, Test("scalar_calls::every_scalar_function_takes_its_arguments_in_the_order_of_its_reads")),
         rule("C13", Author, Test("scalar_calls::a_dynamic_form_calls_the_element_functions_its_component_names")),
+        says("what it states of the data of its inputs and outputs is of one not every component of its type has", Author, Refusal {
+            when: Listed, by: "mr_core::meta::same_misfit", ask: refused, said: "the type states that",
+            planted: || {
+                const TWO: fn() -> Vec<InputOf> = || ["a", "b"].map(|i| InputOf::new(i, EdgeOf::of::<u32>())).to_vec();
+                let stating = || {
+                    let c = passer();
+                    let again = Port { name: "b", ..c.inputs[0].clone() };
+                    Component { own: OwnFacts::default().same([In::a, In::b]), inputs: vec![c.inputs[0].clone(), again], ..c }
+                };
+                library(vec![stating()], || NodeType { inputs: TWO(), of: vec![("out", vec!["a"])], ..passes() }, vec![])
+            },
+        }),
         says("it reaches for no file, environment, clock, network or device", Author, Test("binding::no_part_reaches_for_files_the_environment_the_clock_or_the_network")),
         rule("O1", Author, Review),
         rule("A4", Author, Review),

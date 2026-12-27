@@ -35,7 +35,7 @@ use mr_core::picked::{OwnCases, give};
 use mr_core::{
     Access, ApiType, Case, Combine, Component, Covers, Domain, DynNode, FnDecl, InputRole, Io,
     Keeps, KnobDecl, Mode, OutputRole, Port, Rank, Read, Region, Stored, Value, Write, CheckedBy,
-    EdgeOf, InputOf, Meaning, MetaField, MetaValue, NodeType, OutputOf,
+    EdgeOf, InputOf, Meaning, MetaField, MetaValue, NodeType, OutputOf, OwnFacts,
 };
 
 mr_core::roles! { in { v, of, next, twice, more } out { sum, values, at, near, out, spare, breaches, told, met } }
@@ -1549,10 +1549,10 @@ fn telling<const K: u8, const TOO: bool>() -> Component {
 }
 
 /// A node reading `next` (each value of a told list and 1), `twice` (twice each) and `more` (a
-/// told list), giving the sum of each value, as `value` finds it, and `more`'s.
-fn meeting(value: fn(next: u32, twice: u32) -> u32, meta: &'static [(&'static str, &'static str)]) -> Component {
+/// told list), giving the sum of each value and `more`'s, as `sum` finds it.
+fn meeting(sum: fn(next: u32, twice: u32, more: u32) -> u32, meta: &'static [(&'static str, &'static str)]) -> Component {
     let inputs = vec![told::<1>("next"), told::<2>("twice"), told::<0>("more")];
-    let new = mr_core::node_maker(move |_| Box::new(Meeting(value)));
+    let new = mr_core::node_maker(move |_| Box::new(Meeting(sum)));
     let tested = (meta != REFERENCE).then_some("meets_ref");
     let mut c = Component { tested, inputs, outputs: vec![total_port("met")], functions: vec![once("meet", 3, vec![ONE])], meta, is: is::<Meets>(), ..Component::new("Planted: told lists met.", new) };
     c.known = mr_core::known_maker(|| {
@@ -1564,12 +1564,12 @@ fn meeting(value: fn(next: u32, twice: u32) -> u32, meta: &'static [(&'static st
     c
 }
 
-struct Meeting(fn(u32, u32) -> u32);
+struct Meeting(fn(u32, u32, u32) -> u32);
 
 impl DynNode for Meeting {
     fn call(&mut self, _: usize, io: &mut Io) {
         let (next, twice, more): (&Told<1>, &Told<2>, &Told<0>) = (io.read(In::next), io.read(In::twice), io.read(In::more));
-        let met = next.0.iter().zip(&twice.0).zip(&more.0).map(|((n, t), m)| (self.0)(*n, *t) + m).collect();
+        let met = next.0.iter().zip(&twice.0).zip(&more.0).map(|((n, t), m)| (self.0)(*n, *t, *m)).collect();
         io.write(Out::met, Total(met));
     }
 }
@@ -1599,9 +1599,9 @@ fn told_library<const SAME: u8>() -> mr_core::Library {
         ("told_next", mr_core::component_maker(telling::<1, false>)),
         ("told_next_too", mr_core::component_maker(telling::<1, true>)),
         ("told_twice", mr_core::component_maker(telling::<2, false>)),
-        ("meets_ref", mr_core::component_maker(|| meeting(|next, _| next - 1, REFERENCE))),
-        ("meets_right", mr_core::component_maker(|| meeting(|_, twice| twice / 2, NONE))),
-        ("meets_low", mr_core::component_maker(|| meeting(|_, twice| (twice / 2).min(500), NONE))),
+        ("meets_ref", mr_core::component_maker(|| meeting(|next, _, more| next - 1 + more, REFERENCE))),
+        ("meets_right", mr_core::component_maker(|| meeting(|_, twice, more| twice / 2 + more, NONE))),
+        ("meets_low", mr_core::component_maker(|| meeting(|_, twice, more| (twice / 2).min(500) + more, NONE))),
     ]);
     lib
 }
@@ -1625,6 +1625,33 @@ fn inputs_of_the_same_data_are_fed_from_one_source() {
     assert_eq!(of(&lib, "meets_low"), (0.75, 4), "wrong where both are of the other source alone");
     let (apart, _) = of(&told_library::<0>(), "meets_right");
     assert!(apart < 1.0, "stated of nothing, the two are of two sources in some run");
+}
+
+/// Which of the inputs not every component has are of the same data each component states: of two of
+/// one type, each right only where the inputs it says so of agree, each is fed its own way and
+/// exact; stating what the other does, each scores lower.
+#[test]
+fn two_components_of_one_type_are_each_fed_as_it_states_itself() {
+    fn meets() -> NodeType {
+        let role = |name, edge| InputOf::new(name, edge);
+        let input_roles = vec![role("twice", EdgeOf::of::<Told<2>>()), role("more", EdgeOf::of::<Told<0>>())];
+        NodeType { input_roles, ..planted_type::<Meets>(&[("next", EdgeOf::of::<Told<1>>())], &[("met", EdgeOf::of::<Total>())]) }
+    }
+    let next = || OwnFacts::default().same([In::next, In::twice]);
+    let more = || OwnFacts::default().same([In::twice, In::more]);
+    let scored = |of_next: OwnFacts, of_more: OwnFacts| {
+        let mut lib = told_library::<0>();
+        lib.types_mut().iter_mut().filter(|(n, _)| *n == "planted_meets").for_each(|t| t.1 = meets);
+        lib.components_mut().extend([
+            ("reads_twice_for_next", mr_core::component_maker(move || Component { own: of_next.clone(), ..meeting(|_, twice, more| twice / 2 + more, NONE) })),
+            ("reads_twice_for_more", mr_core::component_maker(move || Component { own: of_more.clone(), ..meeting(|next, twice, _| next - 1 + twice / 2, NONE) })),
+        ]);
+        assert_eq!(mr_core::meta::refused(&lib), Vec::<String>::new());
+        ["reads_twice_for_next", "reads_twice_for_more"].map(|name| scores(&lib, name)[0].outcome.as_ref().unwrap_or_else(|e| panic!("{name}: {e}")).fraction())
+    };
+    assert_eq!(scored(next(), more()), [1.0, 1.0]);
+    let other = scored(more(), next());
+    assert!(other.iter().all(|f| *f < 1.0), "{other:?}");
 }
 
 /// What gives an input is of the data its type states, whatever else feeds it: two inputs of the

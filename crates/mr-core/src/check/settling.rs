@@ -135,7 +135,7 @@ impl std::fmt::Display for Settled {
 /// The inputs of `c`, which settles, that are its own output of the frame before, each with that
 /// output, by index. Which they are its ports say: an input stating what it holds where no frame
 /// came before ([`crate::Port::starts_as`](field@crate::Port::starts_as)) is of a frame before,
-/// and unless its node type states it to be another input's ([`crate::NodeType::before`]) or it is
+/// and unless it is stated to be another input's ([`Component::before`](fn@Component::before)) or it is
 /// fed from round to round ([`iterations`]), of a component that builds up its result it is that
 /// result: its one output of the input's type. An error where that is not one.
 fn own_earlier(made: &crate::meta::Made, c: &Component) -> Result<Vec<(usize, usize)>, String> {

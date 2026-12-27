@@ -44,6 +44,7 @@ pub fn component() -> Component {
     crate::featured::by_view(Component {
         inputs: mapped_query::ports(),
         outputs: vec![mapped_query::query()],
+        own: mapped_query::own(),
         functions: vec![mapped_query::function(vec!["scalar"])],
         code: vec![("scalar", crate::featured::featured_code!("cast"; [mesh_textures]))],
         meta: &[("is", "reference")],

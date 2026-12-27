@@ -181,6 +181,7 @@ pub fn component() -> Component {
     crate::featured::by_view(Component {
         inputs: mapped_query::ports(),
         outputs: vec![mapped_query::query()],
+        own: mapped_query::own(),
         functions: vec![mapped_query::function(vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", crate::featured::featured_code!("cast"; [mesh_textures]))],
         tested: mr_core::tested_by(crate::parts::MappedQuery::MappedReference),

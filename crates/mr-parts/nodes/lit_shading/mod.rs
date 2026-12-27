@@ -38,7 +38,7 @@ use crate::edges::{
 };
 use crate::featured::{BOUNCES, COLOURED_SHADOWS, LIGHTING, MEDIA, MEDIA_BETWEEN_SURFACES, MESH_TEXTURES, OCCLUSION, TRANSPARENCY};
 use crate::image::Rgb;
-use mr_core::{Access, Domain, FnDecl, InputRole, Io, Members, MetaField, OutputRole, Port, Ray};
+use mr_core::{Access, Domain, FnDecl, InputRole, Io, Members, MetaField, OutputRole, OwnFacts, Port, Ray};
 
 mr_core::node_type! {
     LitShading: "Shades a view's hits with materials, the sky's light and the world's lights, the share of each light seen from a point taken from another node: ambient (the material times the side's light) plus, per light, direct (the material times its strength times max(0, n . toward) times its share), and where asked for the ambient dimmed by how open the sky is there and the light arriving from other surfaces, and through surfaces the media between them, each taken from another node; the sky on a miss; without lighting the material's colour as it is, black on a miss.";
@@ -61,12 +61,16 @@ mr_core::node_type! {
         levels: materials::levels::Value,
         transmission: transmission::Value,
     }
-    same { [hits, query] }
     gives { colour: field::Value<Rgb> }
     of { colour: [view] }
-    hides { BOUNCES: [OCCLUSION] }
     cases { camera::EDGE }
     form: &[MetaField::IS_COMPARED],
+}
+
+/// What a component of this type states of the roles not every one has: the query asked again is of
+/// the data the hits are of, and with bounces nothing shows of occlusion.
+pub(crate) fn own() -> OwnFacts {
+    OwnFacts::default().same([In::hits, In::query]).hides(BOUNCES.name, [OCCLUSION.name])
 }
 
 /// The inputs of a component of this type: the hits (their orientation where lit,

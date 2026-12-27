@@ -117,7 +117,7 @@ pub(crate) fn apart_in(given: (&BuiltStructure, &Library), traced: &BuiltStructu
     let mut out = vec![];
     for n in &traced.nodes {
         let Some((at, ty)) = nodes.get(n.id.as_str()).and_then(|at| Some((at, at.ty?))) else { continue };
-        for group in &ty.same {
+        for group in at.component.same(ty) {
             let given: Vec<_> = group.iter().map(|i| (*i, lines.of_inputs(at, &[i]))).filter(|g| !g.1.is_empty()).collect();
             for (k, (a, of_a)) in given.iter().enumerate() {
                 for (b, of_b) in &given[k + 1..] {
@@ -259,7 +259,7 @@ impl At<'_> {
     /// has several ([`NodeType::data_of`]): what it gives is its own.
     fn data_of(&self, output: &str) -> Option<Vec<&'static str>> {
         match (self.ty, &self.component.inputs[..]) {
-            (Some(t), _) => t.data_of(output),
+            (Some(t), _) => self.component.data_of(t, output),
             // Of no type (a part of the system's, a split or a join), it is of the one it takes.
             (None, [one]) => Some(vec![one.name]),
             (None, _) => None,

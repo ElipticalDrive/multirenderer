@@ -64,7 +64,7 @@ struct Closes {
 }
 
 /// What `c` declares as a component closing a chain: its output carrying an input is over a grid
-/// one of its inputs states, and its node type states the value carried to be of the same data as
+/// one of its inputs states, and it or its node type states the value carried to be of the same data as
 /// another input of that input's type, not as that one. `None`: it closes none.
 fn closes(lib: &Library, c: &Component) -> Option<Closes> {
     let out = carried(c)?;
@@ -72,7 +72,7 @@ fn closes(lib: &Library, c: &Component) -> Option<Closes> {
     let port = c.outputs.iter().position(|o| o.name == out.name)?;
     let to = &c.inputs[c.functions.iter().find_map(|f| f.grid_written(port))?.input()?];
     let (_, ty) = mr_core::meta::type_of(lib, c)?;
-    let same = ty.same.iter().find(|g| g.contains(&refined.name) && !g.contains(&to.name))?;
+    let same = c.same(&ty).find(|g| g.contains(&refined.name) && !g.contains(&to.name))?;
     let viewed = c.inputs.iter().any(|i| i.name != refined.name && i.typed() == to.typed() && same.contains(&i.name));
     viewed.then(|| Closes { refines: refined.category_name(), view: to.category_name(), to: to.name })
 }

@@ -362,7 +362,7 @@ pub(crate) fn checks(made: &Made, name: &str, t: &NodeType) -> (Vec<Vec<&'static
 /// or says every component gives there and of its edge type, [`NodeType`]), one whose metadata does
 /// not fit its type's form, one of a type whose form offers no value carrying a meaning ([`offers_meaning`]), one
 /// reading a part only with a feature that is none of its own, one naming as its reference what is
-/// none of its type or requires an input it lacks (`reference_misfit`), a node type without an identity, one stating wrongly
+/// none of its type or requires an input it lacks (`reference_misfit`), a node type without an identity, one, or a component of its own roles, stating wrongly
 /// which of its inputs are of the same data or another's value of before (`same_misfit`, `before_misfit`),
 /// one stating wrongly which inputs an output's data comes from or not at all where that is asked (`of_misfit`, `of_unstated`), one listed twice, a
 /// declared check of a source's type that is none ([`checks`]), an input starting as none that can
@@ -389,9 +389,9 @@ pub fn refused(lib: &Library) -> Vec<String> {
     }
     out.extend(crate::asking::unstated(lib));
     out.extend(types.iter().flat_map(|(n, t)| checks(&made, n, t).1));
-    out.extend(types.iter().flat_map(|(n, t)| same_misfit(&made, n, t)));
-    out.extend(types.iter().flat_map(|(n, t)| before_misfit(&made, n, t)));
-    out.extend(types.iter().flat_map(|(n, t)| of_misfit(n, t)));
+    out.extend(types.iter().flat_map(|(n, t)| Stating { made: &made, name: n, ty: t, component: None }.misfits()));
+    let of_own = |p: &Part| Some(Stating { made: &made, name: p.name, ty: &types[p.ty?].1, component: Some(&p.component) }.misfits());
+    out.extend(made.parts.iter().filter_map(of_own).flatten());
     out.extend(of_unstated(&made));
     out.extend(made.parts.iter().filter_map(|p| misfit(&made, lib, p.name, &p.component).or_else(|| undecided(lib, &made, p.name, &p.component))));
     let sizes = |p: &Part| p.component.functions.iter().flat_map(crate::FnDecl::extents).map(|e| (format!("component `{}`", p.name), e)).collect::<Vec<_>>();
@@ -463,22 +463,83 @@ pub(crate) fn with_members(port: &Port, types: &mut Vec<Port>) {
     }
 }
 
-/// What is wrong with the groups of inputs node type `t` (named `name`) states to be of the same
-/// data ([`NodeType::same`]): a name that is no input of it or a list, an input named twice, a
-/// group of fewer than two.
-fn same_misfit(made: &Made, name: &str, t: &NodeType) -> Vec<String> {
+/// Who states which inputs and outputs are of what data: a node type, of those every component of it
+/// has, or a component, where one of them is of a role not every component has
+/// ([`crate::OwnFacts`]).
+struct Stating<'a> {
+    made: &'a Made,
+    name: &'a str,
+    ty: &'a NodeType,
+    /// None: the type itself.
+    component: Option<&'a Component>,
+}
+
+impl Stating<'_> {
+    /// It, in words.
+    fn who(&self) -> String {
+        format!("{} `{}`", if self.component.is_some() { "component" } else { "node type" }, self.name)
+    }
+
+    /// Why it cannot speak of its input `role`, if so.
+    fn no_input(&self, role: &str) -> Option<String> {
+        let (all, own) = (&self.ty.inputs, &self.ty.input_roles);
+        self.no_port("input", role, self.component.map(|c| &c.inputs), all.iter().any(|i| i.name == role), own.iter().any(|i| i.name == role))
+    }
+
+    /// Why it cannot speak of its output `role`, if so.
+    fn no_output(&self, role: &str) -> Option<String> {
+        let (all, own) = (&self.ty.outputs, &self.ty.output_roles);
+        self.no_port("output", role, self.component.map(|c| &c.outputs), all.iter().any(|o| o.name == role), own.iter().any(|o| o.name == role))
+    }
+
+    fn no_port(&self, what: &str, role: &str, ports: Option<&Vec<Port>>, of_all: bool, of_some: bool) -> Option<String> {
+        match ports {
+            Some(ports) => (!ports.iter().any(|p| p.name == role)).then(|| format!(", but it has no {what} `{role}`")),
+            None if of_all => None,
+            None if of_some => Some(format!(", but not every component has the {what} `{role}`: each having it states that itself")),
+            None => Some(format!(", but it has no {what} `{role}`")),
+        }
+    }
+
+    /// Why it is not its to state, if so: a component's statement all of whose inputs, and output,
+    /// every component of the type has.
+    fn of_the_type(&self, inputs: &[&str], output: Option<&str>) -> Option<&'static str> {
+        let required = inputs.iter().all(|i| self.ty.inputs.iter().any(|r| r.name == *i)) && output.is_none_or(|o| self.ty.outputs.iter().any(|r| r.name == o));
+        (self.component.is_some() && required).then_some(", all of which every component of its type has: the type states that")
+    }
+
+    /// Whether its input `role` is a list.
+    fn is_list(&self, role: &str) -> bool {
+        match self.component {
+            Some(c) => c.inputs.iter().any(|p| p.name == role && p.list),
+            None => self.made.inputs_of(self.name, role).any(|p| p.list),
+        }
+    }
+
+    /// What is wrong with what it states: [`same_misfit`], [`before_misfit`], [`of_misfit`].
+    fn misfits(&self) -> Vec<String> {
+        [same_misfit(self), before_misfit(self), of_misfit(self)].concat()
+    }
+}
+
+/// What is wrong with the groups of inputs `by` states to be of the same data
+/// ([`NodeType::same`]): a name that is no input of it or a list, an input named twice (by its type
+/// too), a group of fewer than two, one that is its type's to state.
+fn same_misfit(by: &Stating) -> Vec<String> {
     let mut wrong = vec![];
-    let mut named: Vec<&str> = vec![];
-    for g in &t.same {
-        let said = format!("node type `{name}` states its inputs {} to be of the same data", g.iter().map(|i| format!("`{i}`")).collect::<Vec<_>>().join(", "));
+    let (mut named, stated): (Vec<&str>, _) = match by.component {
+        Some(c) => (by.ty.same.iter().flatten().copied().collect(), &c.own.same),
+        None => (vec![], &by.ty.same),
+    };
+    for g in stated {
+        let said = format!("{} states its inputs {} to be of the same data", by.who(), g.iter().map(|i| format!("`{i}`")).collect::<Vec<_>>().join(", "));
         if g.len() < 2 {
             wrong.push(format!("{said}: that takes two inputs at least"));
         }
+        wrong.extend(by.of_the_type(g, None).map(|why| format!("{said}{why}")));
         for i in g {
-            if !t.input_names().contains(i) {
-                wrong.push(format!("{said}, but it has no input `{i}`"));
-            }
-            if made.inputs_of(name, i).any(|p| p.list) {
+            wrong.extend(by.no_input(i).map(|why| format!("{said}{why}")));
+            if by.is_list(i) {
                 wrong.push(format!("{said}, but `{i}` is a list, whose members are values apart"));
             }
             if named.contains(i) {
@@ -490,54 +551,57 @@ fn same_misfit(made: &Made, name: &str, t: &NodeType) -> Vec<String> {
     wrong
 }
 
-/// What is wrong with the inputs node type `t` (named `name`) states to be another's value of the
+/// What is wrong with the inputs `by` states to be another's value of the
 /// run before ([`NodeType::before`]): a name that is no input of it, the other of another edge
 /// type, either a list, itself, or one that is a value of before too (nothing feeds that one to be held), an
-/// input stated twice, one also stated to be of the same data as others (it is of the other's).
-fn before_misfit(made: &Made, name: &str, t: &NodeType) -> Vec<String> {
+/// input stated twice, one also stated to be of the same data as others (it is of the other's), one
+/// that is its type's to state.
+fn before_misfit(by: &Stating) -> Vec<String> {
     let mut wrong = vec![];
-    for (k, (then, now)) in t.before.iter().enumerate() {
-        let said = format!("node type `{name}` states its input `{then}` to be the value of `{now}` of the run before");
-        for i in [then, now].into_iter().filter(|i| !t.input_names().contains(i)) {
-            wrong.push(format!("{said}, but it has no input `{i}`"));
+    let (of_type, own) = (&by.ty.before[..], by.component.map_or(&[][..], |c| &c.own.before));
+    let all: Vec<(&str, &str)> = of_type.iter().chain(own).copied().collect();
+    let same = by.ty.same.iter().chain(by.component.iter().flat_map(|c| &c.own.same)).flatten();
+    for (k, &(then, now)) in all.iter().enumerate().skip(if by.component.is_some() { of_type.len() } else { 0 }) {
+        let said = format!("{} states its input `{then}` to be the value of `{now}` of the run before", by.who());
+        wrong.extend([then, now].iter().filter_map(|i| by.no_input(i)).map(|why| format!("{said}{why}")));
+        wrong.extend(by.of_the_type(&[then, now], None).map(|why| format!("{said}{why}")));
+        if let Some((a, b)) = by.ty.input_edge(then).zip(by.ty.input_edge(now)).filter(|(a, b)| a.ty != b.ty) {
+            wrong.push(format!("{said}, but they are of edge types {} and {}", by.made.edge_named(&a), by.made.edge_named(&b)));
         }
-        if let Some((a, b)) = t.input_edge(then).zip(t.input_edge(now)).filter(|(a, b)| a.ty != b.ty) {
-            wrong.push(format!("{said}, but they are of edge types {} and {}", made.edge_named(&a), made.edge_named(&b)));
-        }
-        for i in [then, now].into_iter().filter(|i| made.inputs_of(name, i).any(|p| p.list)) {
+        for i in [then, now].into_iter().filter(|i| by.is_list(i)) {
             wrong.push(format!("{said}, but `{i}` is a list, whose members have no values of before one by one"));
         }
         if then == now {
             wrong.push(format!("{said}: that is itself"));
-        } else if t.before.iter().any(|(i, _)| i == now) {
+        } else if all.iter().any(|(i, _)| *i == now) {
             wrong.push(format!("{said}, but `{now}` is a value of the run before itself"));
         }
-        if t.before[..k].iter().any(|(i, _)| i == then) {
+        if all[..k].iter().any(|(i, _)| *i == then) {
             wrong.push(format!("{said}, but states what `{then}` is twice"));
         }
-        if t.same.iter().flatten().any(|i| i == then) {
+        if same.clone().any(|i| *i == then) {
             wrong.push(format!("{said}, and to be of the same data as others: it is of the data `{now}` is"));
         }
     }
     wrong
 }
 
-/// What is wrong with what node type `t` (named `name`) states its outputs' data to come from
-/// ([`NodeType::of`](field@NodeType::of)): an output or an input it has not, either named twice.
-fn of_misfit(name: &str, t: &NodeType) -> Vec<String> {
+/// What is wrong with what `by` states its outputs' data to come from
+/// ([`NodeType::of`](field@NodeType::of)): an output or an input it has not, either named twice (the
+/// output by its type too), one that is its type's to state.
+fn of_misfit(by: &Stating) -> Vec<String> {
     let mut wrong = vec![];
-    for (k, (output, inputs)) in t.of.iter().enumerate() {
-        let said = format!("node type `{name}` states what the data of its output `{output}` comes from");
-        if !t.output_names().contains(output) {
-            wrong.push(format!("{said}, but it has no output `{output}`"));
-        }
-        if t.of[..k].iter().any(|(o, _)| o == output) {
+    let (of_type, own) = (&by.ty.of[..], by.component.map_or(&[][..], |c| &c.own.of));
+    let all: Vec<&(&str, Vec<&str>)> = of_type.iter().chain(own).collect();
+    for (k, (output, inputs)) in all.iter().enumerate().skip(if by.component.is_some() { of_type.len() } else { 0 }) {
+        let said = format!("{} states what the data of its output `{output}` comes from", by.who());
+        wrong.extend(by.no_output(output).map(|why| format!("{said}{why}")));
+        wrong.extend(by.of_the_type(inputs, Some(output)).map(|why| format!("{said}, and of inputs{why}")));
+        if all[..k].iter().any(|(o, _)| o == output) {
             wrong.push(format!("{said} twice"));
         }
         for (j, i) in inputs.iter().enumerate() {
-            if !t.input_names().contains(i) {
-                wrong.push(format!("{said}, but it has no input `{i}`"));
-            }
+            wrong.extend(by.no_input(i).map(|why| format!("{said}{why}")));
             if inputs[..j].contains(i) {
                 wrong.push(format!("{said}, but names `{i}` twice"));
             }
@@ -546,25 +610,40 @@ fn of_misfit(name: &str, t: &NodeType) -> Vec<String> {
     wrong
 }
 
-/// The outputs of the node types of `made` whose data may enter a group of inputs expected to be of
-/// the same ([`NodeType::same`]), at once or through other types' outputs, of a type with several inputs that
-/// states not which of them it comes from ([`NodeType::data_of`]).
+/// The outputs of the node types of `made`, and of their components, whose data may enter a group of
+/// inputs expected to be of the same ([`NodeType::same`]), at once or through others' outputs, of
+/// one with several inputs of which neither the type nor the component states which it comes from
+/// ([`Component::data_of`]).
 fn of_unstated(made: &Made) -> Vec<String> {
-    let types = &made.types;
-    // Of an input or an output the type fixes no edge type of, those its components give it.
     let input = |t: &NodeType, n: &str| t.input_edge(n).map(|e| e.ty);
+    let components = |ty: usize| made.parts.iter().filter(move |p| p.ty == Some(ty));
     // The edge types asked: those of the groups, then those what gives them is made from.
-    let mut asked: Vec<TypeId> = types.iter().flat_map(|(_, t)| t.same.iter().flatten().filter_map(move |i| input(t, i))).collect();
+    let mut asked: Vec<TypeId> = vec![];
+    for (k, (_, t)) in made.types.iter().enumerate() {
+        let groups = t.same.iter().chain(components(k).flat_map(|p| &p.component.own.same));
+        asked.extend(groups.flatten().filter_map(|i| input(t, i)));
+    }
     let (mut wrong, mut k) = (vec![], 0);
     while let Some(&ty) = asked.get(k) {
         if !asked[..k].contains(&ty) {
-            for (name, t) in types {
+            for (at, (name, t)) in made.types.iter().enumerate() {
                 for o in t.all_outputs().filter(|o| o.edge.ty == ty).map(|o| o.name) {
-                    match t.data_of(o) {
-                        Some(of) => asked.extend(of.iter().filter_map(|i| input(t, i))),
-                        None => wrong.push(format!(
-                            "node type `{name}` has several inputs and states not which of them the data of its output `{o}` comes from, which inputs expected to be of the same data ask"
-                        )),
+                    let giving: Vec<&Part> = components(at).filter(|p| p.component.outputs.iter().any(|q| q.name == o)).collect();
+                    let of: Vec<_> = giving.iter().map(|p| (p.name, p.component.data_of(t, o))).collect();
+                    let stated = [t.data_of(o)].into_iter().chain(of.iter().map(|(_, of)| of.clone())).flatten().flatten();
+                    asked.extend(stated.filter_map(|i| input(t, i)));
+                    let mut unsaid = |who: String| {
+                        wrong.push(format!(
+                            "{who} has several inputs and states not which of them the data of its output `{o}` comes from, which inputs expected to be of the same data ask"
+                        ));
+                    };
+                    let of_all = t.outputs.iter().any(|r| r.name == o);
+                    if of_all && of.iter().all(|(_, of)| of.is_none()) {
+                        if t.data_of(o).is_none() {
+                            unsaid(format!("node type `{name}`"));
+                        }
+                    } else {
+                        of.iter().filter(|(_, of)| of.is_none()).for_each(|(c, _)| unsaid(format!("component `{c}`")));
                     }
                 }
             }

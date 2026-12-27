@@ -32,7 +32,9 @@
   An output not every component gives is its component's own in the same way (owner, 2026-12-27).
   **◇** Where the reference judging the component has none of that role, the component is fed the
   input alone, or its output is compared with nothing, and it is marked as not fully tested there
-  ([Q15]). **◇** A component that does not fit the contract is refused by the
+  ([Q15]). **◇** What is so of inputs and outputs every component has (which are of the same data,
+  what an output's data comes from) the contract says, once; where one of them is a component's own,
+  the component says it. **◇** A component that does not fit the contract is refused by the
   role's name, and so is a structure leaving an input unconnected that its component needs.
 - **◇** A role is added to a contract with the first component that uses it, in the type's one
   declaration, by one line; a role no component uses is refused.

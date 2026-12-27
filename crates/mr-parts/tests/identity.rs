@@ -228,7 +228,7 @@ fn lines_are_followed_without_listing_their_ways() {
 }
 
 fn type_of(t: &NodeType, input: &str) -> Option<TypeId> {
-    t.inputs.iter().find(|i| i.name == input).map(|i| i.edge.ty)
+    t.input_edge(input).map(|e| e.ty)
 }
 
 /// Of every component of the library, two nodes made from one value and given to one node, by what
@@ -244,18 +244,20 @@ fn every_component_passes_on_or_begins_as_it_declares() {
     let made = lib.made();
     let (mut nodes, mut edges) = (vec!["given source".to_string()], vec![]);
     let (mut expected, mut storages) = (vec![], 0);
+    let components = || made.parts.iter().filter_map(|p| Some((&p.component, &made.types[p.ty?].1)));
     // The edge types a group of inputs of the same data asks, at once or through what makes them.
-    let mut asked: Vec<TypeId> = made.types.iter().flat_map(|(_, t)| t.same.iter().flatten().filter_map(|n| type_of(t, n))).collect();
+    let mut asked: Vec<TypeId> = components().flat_map(|(c, t)| c.same(t).flatten().filter_map(|n| type_of(t, n)).collect::<Vec<_>>()).collect();
     let mut at = 0;
     while at < asked.len() {
-        let of = made.types.iter().flat_map(|(_, t)| t.outputs.iter().filter(|o| o.edge.ty == asked[at]).flat_map(|o| t.data_of(o.name).unwrap().into_iter().filter_map(|n| type_of(t, n))));
+        let given = |c: &Component| c.outputs.iter().filter(|o| o.truth_of.is_none() && o.typed() == asked[at]).map(|o| o.name).collect::<Vec<_>>();
+        let of = components().flat_map(|(c, t)| given(c).into_iter().flat_map(|o| c.data_of(t, o).unwrap()).filter_map(|n| type_of(t, n)).collect::<Vec<_>>());
         let new: Vec<TypeId> = of.filter(|ty| !asked.contains(ty)).collect();
         asked.extend(new);
         at += 1;
     }
     for (p, t) in made.parts.iter().filter_map(|p| Some((p, &made.types[p.ty?].1))) {
         let c = &p.component;
-        let inputs_of = |o: &Port| -> Vec<usize> { t.data_of(o.name).into_iter().flatten().filter_map(|n| c.inputs.iter().position(|i| i.name == n)).collect() };
+        let inputs_of = |o: &Port| -> Vec<usize> { c.data_of(t, o.name).into_iter().flatten().filter_map(|n| c.inputs.iter().position(|i| i.name == n)).collect() };
         let changes = |p: &Port| p.standing().as_ref().unwrap_or(p).changes.is_some();
         let storage = c.outputs.iter().any(|o| !changes(o) && asked.contains(&o.typed()) && inputs_of(o).iter().any(|&i| changes(&c.inputs[i])));
         for (k, o) in c.outputs.iter().enumerate().filter(|(_, o)| o.truth_of.is_none() && o.only_with.is_empty()) {

@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use mr_core::{
     Access, Cases, Component, Domain, DynNode, EdgeOf, FnDecl, InputOf, InputRole, KnobDecl,
-    Library, Loss, Meaning, MetaField, MetaValue, NodeType, OutputOf, OutputRole, Port, PortRole,
-    Read, Role, Stored, Value, Write, known, known_maker, meta, node_maker,
+    Library, Loss, Meaning, MetaField, MetaValue, NodeType, OutputOf, OutputRole, OwnFacts, Port,
+    PortRole, Read, Role, Stored, Value, Write, known, known_maker, meta, node_maker,
 };
 use mr_core::structure::Structure;
 
@@ -94,6 +94,7 @@ fn a_declaration_of_only_the_required_fields_equals_the_one_written_in_full() {
         asks: None,
         beside: None,
         misnamed: None,
+        own: OwnFacts { same: vec![], of: vec![], before: vec![], hides: vec![] },
     };
     assert!(same(&short, &full));
     let read = Read::Input { input: 0, how: Access::AtOwn };
@@ -101,7 +102,7 @@ fn a_declaration_of_only_the_required_fields_equals_the_one_written_in_full() {
     let g = FnDecl { name: "f", domain: Domain::Once, reads: vec![read], stated: None, writes: vec![], pure: true, apis: vec![], chooses: None, band: 1 };
     assert_eq!(format!("{f:?}"), format!("{g:?}"));
     let t = NodeType { doc: "A type.", form: &[MetaField::IS_COMPARED], ..Default::default() };
-    let u = NodeType { doc: "A type.", is: None, inputs: vec![], input_roles: vec![], same: vec![], of: vec![], before: vec![], hides: vec![], outputs: vec![], output_roles: vec![], checked_by: vec![], cases: vec![], form: &[MetaField::IS_COMPARED] };
+    let u = NodeType { doc: "A type.", is: None, inputs: vec![], input_roles: vec![], same: vec![], of: vec![], before: vec![], outputs: vec![], output_roles: vec![], checked_by: vec![], cases: vec![], form: &[MetaField::IS_COMPARED] };
     assert_eq!(format!("{t:?}"), format!("{u:?}"));
     let s = Stored { fields: &[], ..Stored::new(2, upload, download) };
     let full = Stored { words: 2, types: &[], shared: None, upload, download, held: 0, measure: None, fields: &[], input_knobs: &[], form: None, combine: None };
@@ -558,7 +559,7 @@ fn inputs_of_the_same_data_are_two_or_more_the_type_has() {
         *SAME.lock().unwrap() = same;
         fn taking() -> NodeType {
             let same = SAME.lock().unwrap().iter().map(|g| g.to_vec()).collect();
-            NodeType { inputs: vec![InputOf::new("a", EdgeOf::of::<u32>())], input_roles: vec![InputOf::new("b", EdgeOf::of::<u32>())], same, of: vec![("out", vec!["a"])], ..typed() }
+            NodeType { inputs: ["a", "b"].map(|n| InputOf::new(n, EdgeOf::of::<u32>())).to_vec(), input_roles: vec![InputOf::new("d", EdgeOf::of::<u32>())], same, of: vec![("out", vec!["a"])], ..typed() }
         }
         meta::refused(&Library::new(vec![], vec![("number", taking)], vec![]))
     }
@@ -566,6 +567,7 @@ fn inputs_of_the_same_data_are_two_or_more_the_type_has() {
     assert_eq!(refused(&[&["a", "b"]]), Vec::<String>::new());
     assert_eq!(refused(&[&["a"]]), said("`a`", ": that takes two inputs at least"));
     assert_eq!(refused(&[&["a", "c"]]), said("`a`, `c`", ", but it has no input `c`"));
+    assert_eq!(refused(&[&["a", "d"]]), said("`a`, `d`", ", but not every component has the input `d`: each having it states that itself"));
     assert_eq!(refused(&[&["a", "a"]]), said("`a`, `a`", ", but names `a` twice: an input stands in one group, once"));
 }
 
@@ -619,18 +621,18 @@ fn a_value_of_the_run_before_is_of_another_input_of_its_type() {
         fn taking() -> NodeType {
             let words = |name| InputOf::new(name, EdgeOf::of::<u32>());
             NodeType {
-                inputs: vec![words("a"), words("b"), words("c"), words("d"), InputOf::new("x", EdgeOf::of::<f32>())],
-                input_roles: vec![words("l"), InputOf::new("y", EdgeOf::of::<f32>())],
+                inputs: vec![words("a"), words("b"), words("c"), words("d"), words("l"), InputOf::new("x", EdgeOf::of::<f32>())],
+                input_roles: vec![words("y")],
                 same: vec![vec!["a", "d"]],
                 of: vec![("out", vec!["a"])],
                 before: BEFORE.lock().unwrap().to_vec(),
                 ..typed()
             }
         }
-        // Whose own input `l` is a list, and `y` of an edge type of its own.
+        // Whose input `l` is a list, and `y` its own.
         let own = || {
             let words = ["a", "b", "c", "d"].map(Port::of::<u32>);
-            let own = [Port::of::<f32>("x"), Port::of::<u32>("l").list().optional(), Port::of::<f32>("y").optional()];
+            let own = [Port::of::<f32>("x"), Port::of::<u32>("l").list(), Port::of::<u32>("y").optional()];
             Component { inputs: words.into_iter().chain(own).collect(), ..stating(&[]) }
         };
         meta::refused(&Library::new(vec![("number", mr_core::component_maker(own))], vec![("number", taking)], vec![]))
@@ -640,12 +642,52 @@ fn a_value_of_the_run_before_is_of_another_input_of_its_type() {
     assert_eq!(refused(&[("b", "e")]), [said("b", "e", ", but it has no input `e`")]);
     assert_eq!(refused(&[("e", "a")]), [said("e", "a", ", but it has no input `e`")]);
     assert_eq!(refused(&[("x", "a")]), [said("x", "a", ", but they are of edge types f32 and u32")]);
-    assert_eq!(refused(&[("y", "a")]), [said("y", "a", ", but they are of edge types f32 and u32")]);
+    assert_eq!(refused(&[("y", "a")]), [said("y", "a", ", but not every component has the input `y`: each having it states that itself")]);
     assert_eq!(refused(&[("l", "a")]), [said("l", "a", ", but `l` is a list, whose members have no values of before one by one")]);
     assert_eq!(refused(&[("b", "b")]), [said("b", "b", ": that is itself")]);
     assert_eq!(refused(&[("b", "a"), ("c", "b")]), [said("c", "b", ", but `b` is a value of the run before itself")]);
     assert_eq!(refused(&[("b", "a"), ("b", "c")]), [said("b", "c", ", but states what `b` is twice")]);
     assert_eq!(refused(&[("d", "b")]), [said("d", "b", ", and to be of the same data as others: it is of the data `b` is")]);
+}
+
+/// A component states these of its inputs and outputs where one of them is of a role not every
+/// component of its type has, each once with what the type states: one it has not, one the type states
+/// too, and what is of required ones alone, the type's to state, are refused, naming the component.
+#[test]
+fn a_component_states_what_is_so_of_its_own_roles() {
+    mr_core::roles! { in { a, b, c, d, own, absent } out { out, more } }
+    fn number_of() -> NodeType {
+        let role = |n| InputOf::new(n, EdgeOf::of::<u32>());
+        NodeType {
+            inputs: ["a", "b", "c", "d"].map(role).to_vec(),
+            input_roles: ["own", "absent"].map(role).to_vec(),
+            output_roles: vec![OutputOf::new("more", EdgeOf::of::<u32>())],
+            same: vec![vec!["a", "b"]],
+            of: vec![("out", vec!["a"])],
+            ..typed()
+        }
+    }
+    let refused = |own: OwnFacts| {
+        let made = move || {
+            let mut c = Component { own: own.clone(), ..stating(&[]) };
+            c.inputs = ["a", "b", "c", "d"].map(Port::of::<u32>).into_iter().chain([Port::of::<u32>("own").optional()]).collect();
+            c.outputs.push(Port::of::<u32>("more"));
+            c.functions[0].writes.push(Out::more.write(mr_core::Out::One));
+            c
+        };
+        meta::refused(&Library::new(vec![("one", mr_core::component_maker(made))], vec![("number", number_of)], vec![]))
+    };
+    let more = || OwnFacts::default().of(Out::more, [In::own]);
+    let same = |why: &str| vec![format!("component `one` states its inputs {why}")];
+    assert_eq!(refused(more().same([In::c, In::own])), Vec::<String>::new());
+    assert_eq!(refused(more().before(In::own, In::a)), Vec::<String>::new());
+    assert_eq!(refused(more().same([In::c, In::absent])), same("`c`, `absent` to be of the same data, but it has no input `absent`"));
+    assert_eq!(refused(more().same([In::a, In::own])), same("`a`, `own` to be of the same data, but names `a` twice: an input stands in one group, once"));
+    assert_eq!(refused(more().same([In::c, In::d])), same("`c`, `d` to be of the same data, all of which every component of its type has: the type states that"));
+    let of = |output: &str, why: &str| format!("component `one` states what the data of its output `{output}` comes from{why}");
+    assert_eq!(refused(more().of(Out::out, [In::own])), [of("out", " twice")]);
+    let unsaid = "component `one` has several inputs and states not which of them the data of its output `more` comes from, which inputs expected to be of the same data ask";
+    assert_eq!(refused(OwnFacts::default()), [unsaid]);
 }
 
 /// An edge type is of the library by its declaration: one no component carries is among the

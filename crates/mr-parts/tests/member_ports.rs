@@ -1149,12 +1149,13 @@ fn since<const OPEN: bool>(is: &'static [(&'static str, &'static str)], spared: 
         meta: is,
         tested: is.is_empty().then_some("since_reference"),
         known: mr_core::known_maker(if is == REFERENCE { known } else { mr_core::known::none }),
+        own: if spared { mr_core::OwnFacts::default().before(In::before, In::now) } else { mr_core::OwnFacts::default() },
         ..component(vec![port("now"), port("before")], vec![listed("out")], f, move |_| Box::new(Since::<OPEN>(gives.0, gives.1)), "")
     }
 }
 
 /// The library with the reference [`Since`] and the technique `since` giving as `gives` says, its
-/// type stating `before` to be the value of `now` of the run before.
+/// type, or if `spared` each of them, stating `before` to be the value of `now` of the run before.
 fn since_library<const OPEN: bool>(spared: bool, gives: (Option<u32>, Option<u32>)) -> Library {
     fn edge<const OPEN: bool>() -> EdgeOf {
         if OPEN { EdgeOf::of::<A>() } else { EdgeOf::of::<Vec<u32>>() }
@@ -1165,7 +1166,8 @@ fn since_library<const OPEN: bool>(spared: bool, gives: (Option<u32>, Option<u32
             true => ty.input_roles = ["now", "before"].map(|n| InputOf::new(n, edge::<OPEN>())).to_vec(),
             false => ty.inputs = ["now", "before"].map(|n| InputOf::new(n, edge::<OPEN>())).to_vec(),
         }
-        ty.before = vec![("before", "now")];
+        // Of inputs not every component has, each component states it.
+        ty.before = if SPARED { vec![] } else { vec![("before", "now")] };
         ty
     }
     let mut lib = mr_parts::library();
