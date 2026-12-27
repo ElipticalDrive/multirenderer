@@ -2296,6 +2296,9 @@ fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Com
         let input = &c.inputs[i];
         let paired = pairing(input, &r.inputs).map(|k| &r.inputs[k]);
         let needed = paired.is_some_and(|p| p.need != Need::Optional);
+        // The members of a list are a set, unless its node states that it goes by their order: they
+        // reach the reference in another.
+        let theirs = paired.map(|p| if input.ordered { p.name } else { crate::lists::mirrored(&r.inputs, p.name) });
         // What an input fed from round to round starts as is needed with it.
         let begins = ci.iter().any(|p| c.inputs[p.1].starts_as == Some(input.name));
         // A list is left unconnected whole: by its first member.
@@ -2304,7 +2307,7 @@ fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Com
             input: i,
             member: input.standing().map(|_| input.reads[0].0.to_string()),
             c: input.name,
-            refs: paired.map_or(vec![], |p| refs.iter().map(|id| (id.clone(), p.name)).collect()),
+            refs: theirs.map_or(vec![], |p| refs.iter().map(|id| (id.clone(), p)).collect()),
             ways,
             own,
             cases: None,

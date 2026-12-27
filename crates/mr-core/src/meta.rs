@@ -4,7 +4,7 @@
 //! a field by name: a type's form says what each value means.
 use std::any::TypeId;
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use crate::{ApiDecl, CheckedBy, Component, EdgeOf, BuiltStructure, Library, Meaning, MetaField, Need, NodeType, Port, Takes, compile::check_declaration, model::{KnobDecl, declared_twice, named_twice, unstated}};
@@ -174,7 +174,8 @@ pub fn does_without(lib: &Library, c: &Component, port: &str) -> bool {
 
 /// `structure` without the edges into inputs its nodes' components do without ([`does_without`]),
 /// or the strategies picked for them leave unread ([`crate::strategy`]; of a node on a far machine
-/// none: both ends hold the same), and per edge of it the edge of `structure` it is.
+/// none: both ends hold the same), each edge of a role entering the input the component there has of it
+/// ([`crate::lists::entered`]), and per edge of it the edge of `structure` it is.
 pub fn taken<'g>(structure: &'g BuiltStructure, lib: &Library) -> (Cow<'g, BuiltStructure>, Vec<usize>) {
     let apart = |id: &str| structure.given.is_some() || crate::far::machine_of(structure, id).far().is_some();
     let unread = |to: &crate::structure::End| {
@@ -182,11 +183,29 @@ pub fn taken<'g>(structure: &'g BuiltStructure, lib: &Library) -> (Cow<'g, Built
         let c = lib.component(&n.component)?;
         Some(does_without(lib, &c, &to.port) || crate::strategy::leaves_unread(n, &c, &to.port) && !apart(&n.id))
     };
-    let kept: Vec<usize> = (0..structure.edges.len()).filter(|&k| unread(&structure.edges[k].to) != Some(true)).collect();
-    if kept.len() == structure.edges.len() {
+    // Those entering another input than they name, or none.
+    let mut others: HashMap<usize, Option<String>> = HashMap::new();
+    for n in &structure.nodes {
+        let into: Vec<usize> = (0..structure.edges.len()).filter(|&k| structure.edges[k].to.node == n.id).collect();
+        let Some(c) = lib.component(&n.component).filter(|_| !into.is_empty()) else { continue };
+        let inputs: Vec<(&str, bool)> = c.inputs.iter().map(|p| (p.name, p.list)).collect();
+        let named: Vec<&str> = into.iter().map(|&k| structure.edges[k].to.port.as_str()).collect();
+        let entered = crate::lists::entered(&inputs, &named);
+        others.extend(into.iter().zip(&named).zip(entered).filter(|((_, n), e)| e.as_deref() != Some(**n)).map(|((&k, _), e)| (k, e)));
+    }
+    let left = |k: &usize| others.get(k) == Some(&None) || unread(&structure.edges[*k].to) == Some(true);
+    let kept: Vec<usize> = (0..structure.edges.len()).filter(|k| !left(k)).collect();
+    if kept.len() == structure.edges.len() && others.is_empty() {
         return (Cow::Borrowed(structure), kept);
     }
-    let edges = kept.iter().map(|&k| structure.edges[k].clone()).collect();
+    let entering = |&k: &usize| {
+        let mut e = structure.edges[k].clone();
+        if let Some(Some(port)) = others.get(&k) {
+            e.to.port = port.as_str().into();
+        }
+        e
+    };
+    let edges = kept.iter().map(entering).collect();
     (Cow::Owned(BuiltStructure { edges, ..structure.clone() }), kept)
 }
 

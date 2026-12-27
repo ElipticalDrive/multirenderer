@@ -2,7 +2,12 @@
 //! member of the list: an input of its own named `PORT.K` (K = 0, 1, ...), taking one edge with
 //! its own timing. The structure names the member an edge enters (`node.read(In::x.member(0), a)`, or
 //! [`crate::structure::Node::read_each`], which numbers them); the numbers need not follow one
-//! another, and members stand in the order of their numbers.
+//! another. The members are a set, handed to the node's code by their numbers' order, which means
+//! something only to a node stating that it goes by it ([`Port::ordered_list`]).
+//!
+//! Where components take different numbers of inputs of one role, a structure stands as it is as one
+//! takes the other's place ([`entered`]): one taking a single value reads any member connected, the
+//! others unread, and the one edge into such an input is the member of a list put there.
 //!
 //! A node with a list is of a component made for its members ([`with`]): its component with
 //! one port per member after those declared, each as the list's port states, and each function
@@ -27,6 +32,35 @@ pub fn member(port: &str) -> Option<(&str, usize)> {
 /// of it, a list.
 pub fn enters(port: &Port, end: &str) -> bool {
     port.name == end || port.list && member(end).is_some_and(|(list, _)| list == port.name)
+}
+
+/// Per edge into one node, by the ports `into` they name, the input it enters of a component having
+/// `inputs` (each its name and whether it is a list); none: it stands unread, another of its role
+/// being read, any of them, the inputs of a role being a set. One naming no input stays as named.
+pub fn entered<'a>(inputs: &[(&str, bool)], into: &[&'a str]) -> Vec<Option<String>> {
+    let listed = |role: &str| inputs.iter().find(|i| i.0 == role).map(|i| i.1);
+    let of = |role: &str| into.iter().filter_map(|p| member(p)).filter(|m| m.0 == role).map(|m| m.1).collect::<Vec<_>>();
+    let whole = |role: &str| into.iter().filter(|p| **p == role).count();
+    let mut read: Vec<&'a str> = vec![];
+    let enters = |&end: &&'a str| match (listed(end), member(end)) {
+        (Some(true), _) if whole(end) == 1 => Some(format!("{end}.{}", of(end).iter().max().map_or(0, |k| k + 1))),
+        (None, Some((role, _))) if listed(role) == Some(false) => {
+            let free = whole(role) == 0 && !read.contains(&role);
+            read.push(role);
+            free.then(|| role.to_string())
+        }
+        _ => Some(end.to_string()),
+    };
+    into.iter().map(enters).collect()
+}
+
+/// The name of the member standing as far from the end of its list, among `inputs`, as the one named
+/// `name` from its beginning; `name` where that is no member of one.
+pub(crate) fn mirrored(inputs: &[Port], name: &'static str) -> &'static str {
+    let Some((list, k)) = member(name) else { return name };
+    let numbers = numbers(inputs, list);
+    let at = numbers.iter().position(|n| *n == k);
+    at.map_or(name, |at| crate::members::name(list, &numbers[numbers.len() - 1 - at].to_string()))
 }
 
 /// The inputs among `inputs` that are members of the list `list`, as [`with`] put them.

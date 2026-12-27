@@ -154,6 +154,8 @@ const COMPONENT: Kind = Kind {
         rule("Q8", Author, Type("mr_core::Role")),
         rule("Q8", Core, Test("input_kinds::a_role_has_the_edge_type_its_type_gives_it")),
         rule("Q8", Core, Test("input_kinds::an_edge_waits_for_a_component_having_an_input_of_its_role")),
+        rule("Q8", Core, Test("lists::a_component_taking_fewer_of_a_role_reads_any_of_them")),
+        rule("Q8", Author, Test("lists::members_are_a_set_but_to_a_node_stating_their_order")),
         rule("Q8", Core, Test("input_kinds::an_input_its_reference_lacks_is_fed_and_one_its_reference_requires_is_had")),
         rule("Q8", Core, Test("input_kinds::an_output_no_reference_gives_is_compared_with_nothing_and_said")),
         rule("N1", Author, Type("mr_core::DynNode")),

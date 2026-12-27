@@ -78,10 +78,10 @@ pub struct PortAbout {
 }
 
 impl PortAbout {
-    /// Whether an edge into the port named `end` enters it: it is that one, or a member of it,
-    /// a list.
+    /// Whether the port named `end` is of its role: it, or a member of a list of it, whichever of the two
+    /// its component takes ([`mr_core::lists::entered`]).
     pub fn takes(&self, end: &str) -> bool {
-        self.name == end || self.list && mr_core::lists::member(end).is_some_and(|m| m.0 == self.name)
+        self.name == end || mr_core::lists::member(end).is_some_and(|m| m.0 == self.name)
     }
 
     /// The port an edge more into it at node `id` of `graph` enters: it, or of a list the member
@@ -335,7 +335,7 @@ fn devices(lib: &Library) -> Vec<Device> {
 }
 
 /// What is said of an input an edge stands unread at.
-pub const UNREAD: &str = "an input the component there does without: the edge stands unread, and a component having the input reads it";
+pub const UNREAD: &str = "an input the component there does without, or whose role it reads from another edge: the edge stands unread, and a component having the input reads it";
 
 /// A port of a component; `name`: its type's.
 fn port(p: &Port, name: String) -> PortAbout {
@@ -358,7 +358,8 @@ fn port(p: &Port, name: String) -> PortAbout {
         notes.push(format!("reads its own node's `{output}` as an async edge the system makes: no edge enters it"));
     }
     if p.list {
-        notes.push(format!("a list: each edge enters a member of its own (`{0}.0`, `{0}.1`)", p.name));
+        let order = if p.ordered { ", in whose order its node goes" } else { "" };
+        notes.push(format!("a list: each edge enters a member of its own (`{0}.0`, `{0}.1`){order}", p.name));
     }
     if !p.only_with.is_empty() {
         notes.push(format!("exists only with {}", mr_core::features::named(p.only_with.iter().map(|f| f.name))));
@@ -689,9 +690,19 @@ impl Described {
         of_type.flat_map(|o| &o.inputs).find(|p| p.takes(port))
     }
 
-    /// Whether the edge `e` stands unread: into an input the component there does without.
+    /// Whether the edge `e` stands unread: into an input the component there does without, or of a role
+    /// it reads from another edge ([`mr_core::lists::entered`]).
     pub fn stands_unread(&self, graph: &BuiltStructure, e: &EdgeSpec) -> bool {
-        graph.nodes.iter().find(|n| n.id == e.to.node).is_some_and(|n| self.unread(&n.component, &e.to.port).is_some())
+        let Some(n) = graph.nodes.iter().find(|n| n.id == e.to.node) else { return false };
+        let of_another = || {
+            let c = self.component(&n.component)?;
+            let inputs: Vec<(&str, bool)> = c.inputs.iter().map(|p| (p.name.as_str(), p.list)).collect();
+            let edges: Vec<&EdgeSpec> = graph.edges.iter().filter(|e| e.to.node == n.id).collect();
+            let into: Vec<&str> = edges.iter().map(|e| e.to.port.as_str()).collect();
+            let at = edges.iter().position(|o| o.from == e.from && o.to == e.to)?;
+            Some(mr_core::lists::entered(&inputs, &into)[at].is_none())
+        };
+        self.unread(&n.component, &e.to.port).is_some() || of_another() == Some(true)
     }
 
     /// The type an edge's end carries, as its node or input node declares it.
@@ -717,20 +728,27 @@ impl Described {
     }
 
     /// What there is to say of `node`, its ports as `graph` has them: a list stands as its members
-    /// bound, in the order of their numbers, and the one an edge more enters.
+    /// bound, in the order of their numbers, and the one an edge more enters; an input taking one value as
+    /// itself and the members of its role bound for another component, of which it reads one.
     pub fn node(&self, graph: &BuiltStructure, node: &NodeSpec) -> NodeAbout {
         let component = self.of_node(graph, node).map(Cow::into_owned);
         let (declared, mut outputs) = component.as_ref().map_or((vec![], vec![]), |c| (c.inputs.clone(), c.outputs.clone()));
         let mut inputs = vec![];
         for p in declared {
-            if !p.list {
-                inputs.push(p);
-                continue;
-            }
             let of = |e: &&EdgeSpec| e.to.node == node.id && e.to.port != p.name && p.takes(&e.to.port);
             let mut names: Vec<String> = graph.edges.iter().filter(of).map(|e| e.to.port.clone()).collect();
             names.sort_by_key(|n| mr_core::lists::member(n).map(|m| m.1));
             names.dedup();
+            if !p.list {
+                let need = if names.is_empty() { p.need } else { Need::Optional };
+                inputs.push(PortAbout { need, ..p.clone() });
+                let left = |name: &str| graph.edges.iter().any(|e| e.to.node == node.id && e.to.port == *name && self.stands_unread(graph, e));
+                inputs.extend(names.into_iter().map(|name| {
+                    let notes = if left(&name) { vec![UNREAD.into()] } else { vec![] };
+                    PortAbout { name, need, notes, ..p.clone() }
+                }));
+                continue;
+            }
             // With a member the list is connected: one more is as may be.
             let need = if names.is_empty() { p.need } else { Need::Optional };
             names.push(p.entered(graph, &node.id));

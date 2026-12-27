@@ -3398,3 +3398,33 @@ fn an_input_never_given_a_size_is_warned_of_in_the_log_once() {
     let warned: Vec<_> = said.iter().filter(|w| w.text.starts_with("warning: ")).collect();
     assert!(warned.len() == 1 && warned[0].at == "many" && warned[0].text.contains("never given a size"), "{said:#?}");
 }
+
+/// A node taking one value of a role, put where a list of it stood: of the members bound one is read and
+/// the others stand unread, each said so, and the change of component keeps every edge.
+#[test]
+fn members_stay_bound_at_a_node_taking_one_value() {
+    let mut lib = mr_parts::library();
+    let reader = lib.components().iter().map(|c| c.1()).find(|c| c.inputs.len() == 1 && !c.inputs[0].has_members()).expect("a node reading one value");
+    let role = reader.inputs[0].name;
+    for (name, list) in [("planted", true), ("planted_one", false)] {
+        let made = reader.clone();
+        lib.components_mut().push((name, mr_core::component_maker(move || {
+            let mut c = made.clone();
+            if list {
+                c.inputs[0] = c.inputs[0].clone().list();
+            }
+            c
+        })));
+    }
+    let library = Described::new(&lib);
+    let mut g = mr_testing::built(|s| _ = s.add(Planted::Planted).named("n"));
+    g.edges.extend([0, 2].map(|k| mr_testing::link(&format!("{}.out", ["a", "b", "c"][k]), &format!("n.{role}.{k}"))));
+    assert_eq!(g.edges.iter().filter(|e| library.stands_unread(&g, e)).count(), 0);
+    let (_, said) = gesture::change_component(&library, &g, "n", "planted_one");
+    assert!(said.is_empty(), "{said:?}");
+    g.nodes[0].component = "planted_one".into();
+    assert_eq!(g.edges.iter().filter(|e| library.stands_unread(&g, e)).count(), 1);
+    let about = library.node(&g, &g.nodes[0]).inputs;
+    assert!(about.len() == 3 && about.iter().all(|p| p.declared && p.need == Need::Optional), "{:?}", about.iter().map(|p| (&p.name, p.need)).collect::<Vec<_>>());
+    assert_eq!(about.iter().filter(|p| p.notes == [mr_editor::describe::UNREAD]).count(), 1);
+}
