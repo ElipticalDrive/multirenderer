@@ -1,6 +1,6 @@
 # Scores recorded by the guard: KEY, OUTPUT, EQUAL/TOTAL, KIND=COUNT[ largest STEPS by N0,N1,...]..., tab-separated.
 # Written only when asked (`multirenderer scores record`); a later score of a key is judged against it.
 mapped_by_weights vs mapped_reference (scalar on cpu)	query.hits	57625/61380	mapped=2364 largest 3 by 0,1819,545	steps=867 largest 14 by 0,332,478,45,12	stretch=2845 largest 10 by 0,2452,343,47,3
-mapped_by_weights vs mapped_reference (scalar on cpu; mesh_textures without; triangles holds no coordinates)	query.hits	122760/122760
+mapped_by_weights vs mapped_reference (scalar on cpu; mesh_textures without; triangles holds no coordinates)	query.hits	135036/135036
 mapped_by_weights vs mapped_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	query.hits	36175/36828	weights=564 largest 20 by 0,327,189,39,6,3	mapped=294 largest 9 by 0,84,135,69,6	stretch=325 largest 3 by 0,163,162	steps=333 largest 18 by 0,34,224,69,5,1	exit=240 largest 8 by 0,174,57,6,3	t=240 largest 8 by 0,174,57,6,3	orientation=387 largest 2 by 0,354,33
-mapped_by_weights vs mapped_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; mesh_textures without; triangles holds no coordinates)	query.hits	79892/85932	t=5920 largest 8 by 0,5892,25,2,1	weights=188 largest 20 by 0,109,63,13,2,1	exit=80 largest 8 by 0,58,19,2,1	orientation=129 largest 2 by 0,118,11
+mapped_by_weights vs mapped_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; mesh_textures without; triangles holds no coordinates)	query.hits	91427/98208	t=6661 largest 8 by 0,6633,25,2,1	weights=188 largest 20 by 0,109,63,13,2,1	exit=80 largest 8 by 0,58,19,2,1	orientation=129 largest 2 by 0,118,11
