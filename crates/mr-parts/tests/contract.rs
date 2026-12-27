@@ -92,6 +92,7 @@ const LIBRARY: Kind = Kind {
             planted: || (passing(|c| c.knobs = vec![KnobDecl { name: "size", ..KnobDecl::NONE }]), Thing::new("planted", ())),
         }),
         rule("T4", Core, Test("binding::no_part_named_outside_itself")),
+        rule("D1", Core, Test("binding::the_core_names_no_device")),
     ],
 };
 
@@ -646,6 +647,7 @@ const FEATURE: Kind = Kind {
         says("a component declaring it and ignoring it is told by its check, and one whose inputs do not show it apart", Core, Test("features::a_feature_declared_and_ignored_is_told_and_one_no_input_shows_apart")),
         // All of them stand in one file of the library's crate, in code the parts share.
         rule("F1", Author, Review),
+        rule("F6", Author, Test("categories::every_feature_is_asked_at_some_edge")),
         rule("F8", Core, Type("mr_core::of_system::OF_SYSTEM")),
     ],
 };
@@ -791,8 +793,8 @@ const EDGE: Kind = Kind {
     made_of: &[],
     all: |seen| seen.structures.iter().flat_map(|(n, g)| g.edges.iter().map(move |e| Thing::new(format!("{n}: {:?}", e.to), e.clone()))).collect(),
     promises: &[
-        // Three flags, of which the first set counts.
-        says("it is of one timing", Program, Nothing),
+        says("it is of one timing", Program, Type("mr_core::structure::Timing")),
+        says("an edge marked with two timings is refused", Program, Test("programs::what_no_structure_is_is_refused")),
     ],
 };
 

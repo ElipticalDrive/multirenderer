@@ -23,7 +23,8 @@
 - **◇** A structure is invalid by what its nodes, edges and units declare and by nothing else:
   mismatched types (`TypeMismatch`), a needed input missing (`MissingInput`), no implementation for a
   node's devices and API (`Unfit`), a cycle with no timing to break it (`Cycle`), a statement of a
-  function that its place in the structure cannot keep ([Nodes](nodes.md)). Each refusal names the
+  function that its place in the structure cannot keep ([Nodes](nodes.md)); the core states every
+  kind in one place (`Why`). Each refusal names the
   place and the reason. A component cannot refuse a named partner, a pairing, a position or a count.
 - A structure naming a generator as one of its nodes is invalid, by the generator's meaning alone
   (`Generator`): the refusal names the node and says it belongs outside the structure, feeding an

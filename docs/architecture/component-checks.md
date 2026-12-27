@@ -7,8 +7,8 @@
   any structure: it feeds an input node from outside, reading only other generators' values, though
   it may be compiled and run together with the structure it feeds, on any device (owner, 2026-12-08
   and 2026-12-09). The outputs are compared: stored values element by element, open functions by
-  calling both with generated arguments. A component that is lossy by design (a top surface filling
-  overhangs, a coarser level of detail) scores lower against its type's reference instead of failing
+  calling both with generated arguments. A component that is lossy by design (a coarser
+  level of detail) scores lower against its type's reference instead of failing
   someone else's.
 - Generators are the edge type's own ([Edge types](edge-types.md)). One of them is its simple
   reference generator, which feeds a set of test cases picked by hand to try the various behaviours,

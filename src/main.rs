@@ -117,7 +117,8 @@ const USAGE: &str = "usage (RENDERER: a shipped renderer's name, as spine; edit 
                                                (records/fuzz-scores/): an exact key below
                                                100 % at any seed, or a set worse by the rank test
                                                (Mann-Whitney), is a finding, said and appended to
-                                               records/fuzz-findings/ (one per key), and fails;
+                                               records/fuzz-findings/ (one per key): found, the
+                                               search ends non-zero, failing nothing;
                                                every other set is counted into the distribution,
                                                each seed once; a set better by the same test
                                                replaces the recorded scores of its output, said. P: the chance of a false finding in

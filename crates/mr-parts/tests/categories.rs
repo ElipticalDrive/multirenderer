@@ -4,7 +4,7 @@
 //! the library's ports.
 use std::any::TypeId;
 
-use mr_core::{Library, Port};
+use mr_core::{Feature, Kind, Library, Port};
 
 /// Every port the library states, each with who states it: its edge types, carried or not, and its
 /// components.
@@ -123,4 +123,32 @@ fn every_field_of_colours_is_seen() {
     }
     assert!(unseen.is_empty(), "{}", unseen.join("\n"));
     assert!(fields > 0, "no field of colours in the library");
+}
+
+/// A kind of information no type of the library carries.
+const UNHEARD: Kind = Kind { name: "planted", doc: "carried by no type" };
+
+/// Nothing is supported by silence: every feature a port of the library declares concerns a kind
+/// of information that the type of some port carries. One concerning none, or only kinds no type
+/// carries, would be asked at no edge, and no structure refused for lacking it.
+#[test]
+fn every_feature_is_asked_at_some_edge() {
+    let ports = ports(&mr_parts::library());
+    let asked = |f: &Feature| {
+        let carried = |k: &Kind| ports.iter().filter_map(|(_, p)| p.category).any(|c| c.carries(k));
+        f.concerns.iter().any(carried)
+    };
+    let mut features: Vec<Feature> = vec![];
+    for f in ports.iter().flat_map(|(_, p)| p.features()) {
+        if !features.contains(&f) {
+            features.push(f);
+        }
+    }
+    let silent: Vec<&str> = features.iter().filter(|f| !asked(f)).map(|f| f.name).collect();
+    assert!(silent.is_empty(), "asked at no edge: {}", silent.join(", "));
+    assert!(features.len() > 5, "{} features", features.len());
+    // Caught: one concerning nothing, and one concerning what no type carries.
+    for concerns in [&[][..], &[UNHEARD][..]] {
+        assert!(!asked(&Feature { name: "planted", doc: "", concerns }));
+    }
 }

@@ -138,15 +138,15 @@ far.
 
 ### T16 A first taxonomy
 
-**◇ A first taxonomy,** incomplete by nature and not yet checked against today's techniques:
+**◇ A first taxonomy,** incomplete by nature:
 
 | Family | Types | What defines the family |
 |---|---|---|
-| Sources | camera, the world and its changes, chunk supply, instance buffer | Enters the system from outside |
-| Volumes | voxel volume, heightfield | Answers questions about space |
-| Primitive sets | quads, boxes, points, triangles | Things to enumerate, then draw or trace |
+| Sources | camera, the world and its changes, instance buffer | Enters the system from outside |
+| Volumes | voxel volume | Answers questions about space |
+| Primitive sets | faces, triangles | Things to enumerate, then draw or trace |
 | Queries | ray query | Asked along a ray, answers with a hit |
-| Screen fields | ray start, depth, hit, mask, tile set, colour | Values laid over the screen |
+| Screen fields | hit, tile set, colour | Values laid over the screen |
 
 ## Splitting and serialization
 
@@ -175,9 +175,8 @@ far.
   one join per combine, through the stored form, whatever the grids come from; of a nearest-wins
   scatter by the keys each hands, of equally near values the earlier grid's. A grid whose extent is
   read in pieces is refused by name (each member must size the same grid).
-- **◇** Splitting and joining are generic parts over any type that states its split; the automatic
-  split of work that depends on its own index alone (a node split across devices, [D13]) stays as a
-  compile option.
+- **◇** Splitting and joining are generic parts over any type that states its split; a node is
+  split across devices ([D13]) where its program says so ([D24]).
 - Open: which split a node over a grid with no input in pieces takes where its output's type states
   several.
 

@@ -11,9 +11,7 @@
   (the contract tables, other sections, comments), each read against the new words; then its holder,
   what makes a breach show, or `Nothing` said in the table where nothing holds it yet.
 - **◇** A statement the agent adds or changes carries the mark ◇ until the owner has said it.
-- **◇** `scripts/check.py spec` holds the form: a number heads one section, every number cited
-  anywhere in the tree exists, every file is in the index with its numbers, and no retired word
-  stands.
+- **◇** `scripts/check.py spec` holds the form, as the [index](README.md) says.
 
 ### K2, K3 Differences and open questions
 
@@ -26,7 +24,7 @@
 - **◇** Binding tests, run with every change:
   - adding a component of existing types touches only its own files;
   - adding a new type of node or edge touches only it and the components using it;
-  - the build fails if code outside a component names it; a component names, besides its own files,
+  - a test fails where code outside a component names it; a component names, besides its own files,
     the module of each of its ports' edge types and that of its node type, for code several
     components of that type share (owner, 2026-12-08);
   - with fusion off, sampled valid structures run, and their fused outputs' ideal-ness is measured.

@@ -98,8 +98,7 @@ applied to the finished colour, so any shading goes with them.
 its way to the eye; one that fits only by a special case stays of the type it is of. **◇** The world
 describes more than its techniques render: a technique reads only the fields it uses, and a
 reference of a technique (or of the medium type) meeting a medium whose field it does not render,
-away from its value meaning nothing, refuses that world rather than ignore it. Today the emission,
-the anisotropy and the index of refraction are described by the world and rendered by no technique.
+away from its value meaning nothing, refuses that world rather than ignore it.
 
 **◇** A medium's shapes compose within its one description, the same for every world: its extinction
 stated at the height `base`, halving over `halving` of height going up (going down where negative;

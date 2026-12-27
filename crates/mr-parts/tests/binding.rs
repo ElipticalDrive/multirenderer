@@ -239,6 +239,48 @@ fn the_core_names_no_image_colour_screen_or_pixel() {
     assert_eq!(said_in(&planted).len(), 1);
 }
 
+/// The device slots the APIs reach, without their numbers: what the core never says as a string.
+/// Devices are generic, and every rule of the core is stated over devices and APIs, never for one.
+const NO_DEVICE_IN_CORE: &[&str] = &["cpu", "gpu"];
+
+/// The places in the non-test code under `dir` naming a device slot ([`NO_DEVICE_IN_CORE`], with
+/// its number or without) as a string of its own: file, line, slot.
+fn devices_named_in(dir: &Path) -> Vec<String> {
+    let mut out = vec![];
+    let mut all = vec![];
+    files(dir, false, &mut all);
+    for file in all.iter().filter(|f| f.extension().is_some_and(|e| e == "rs")) {
+        let tests = |c: std::path::Component| c.as_os_str() == "tests" || c.as_os_str() == "tests.rs";
+        if file.components().any(tests) {
+            continue;
+        }
+        let code = without_test_items(&code_of(&fs::read_to_string(file).unwrap_or_default()));
+        for (n, line) in code.lines().enumerate() {
+            for literal in line.split('"').skip(1).step_by(2) {
+                let slot = literal.trim_end_matches(|c: char| c.is_ascii_digit());
+                if NO_DEVICE_IN_CORE.contains(&slot) {
+                    out.push(format!("{}:{}: {literal}", said(file), n + 1));
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn the_core_names_no_device() {
+    let named = devices_named_in(&root().join("crates/mr-core/src"));
+    assert!(named.is_empty(), "the core names a device:\n{}", named.join("\n"));
+    // Caught when named, with a number too; not in a comment, a sentence or a test.
+    let planted = root().join("target/binding/core-device");
+    let _ = fs::remove_dir_all(&planted);
+    fs::create_dir_all(&planted).unwrap();
+    let code = "fn f(d: &str) -> bool { d == \"gpu\" || d == \"cpu1\" } // \"gpu\"\n\
+                const S: &str = \"on the gpu\";\n#[cfg(test)]\nmod t { const D: &str = \"gpu\"; }\n";
+    fs::write(planted.join("planted.rs"), code).unwrap();
+    assert_eq!(devices_named_in(&planted).len(), 2);
+}
+
 /// What a part never reaches for: files, the environment, the clock and the network. Camera, time
 /// and the world enter through the boundary, and nothing reaches a node by another route; what a
 /// part wants of the world it says over the world's edge.
