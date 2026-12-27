@@ -74,8 +74,9 @@ fn receiving() -> (Program, Arc<Mutex<Seen>>) {
     let seen = Arc::<Mutex<Seen>>::default();
     let of = seen.clone();
     let runs = Port::of::<Vec<u32>>("runs").stored(mr_core::Stored::new(1, |v| v.downcast_ref::<Vec<u32>>().expect("runs").clone(), |w, _, _| Box::new(w.to_vec())));
+    let some = [mr_core::Choice::new::<Keeps>(mr_core::strategy::STRATEGY, "some", &[], ())];
     let keeps = Component {
-        inputs: vec![super::port("changes").reads("geometry").strategies(&["some"]), world_state::port("told").hears("changes")],
+        inputs: vec![super::port("changes").reads("geometry").strategies(some), world_state::port("told").hears("changes")],
         outputs: vec![runs, world_state::port("wish").says("changes")],
         functions: vec![FnDecl {
             reads: (0..2).map(|input| Read::Input { input, how: Access::AtAny }).collect(),

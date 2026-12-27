@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::edges::{
-    voxel_volume::{self, VoxelVolume},
+    voxel_volume::{self, VoxelVolume, kept::{self, Asking, Strategic}},
     the_world::{geometry, world_state::{self, Cuboid}},
 };
 use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
@@ -25,7 +25,14 @@ impl VoxelVolume for Cells {
     }
 }
 
-pub struct Node(Arc<Cells>);
+#[derive(Default)]
+pub struct Node(Arc<Cells>, Option<Strategic>);
+
+impl Asking for Node {
+    fn strategic(&mut self) -> &mut Option<Strategic> {
+        &mut self.1
+    }
+}
 
 /// Its volume, for scalar code built together and its node's own `call` alike.
 #[inline]
@@ -35,7 +42,8 @@ pub fn volume(node: &Node) -> Arc<Cells> {
 
 impl DynNode for Node {
     fn call(&mut self, f: usize, io: &mut Io) {
-        if f == 0 {
+        if Strategic::called(&mut self.1, f, io) {
+        } else if f == 0 {
             let changes: &geometry::Value = io.input(0);
             let cells = Arc::make_mut(&mut self.0);
             geometry::Cells::apply(&mut cells.0, changes);
@@ -56,7 +64,7 @@ impl DynNode for Node {
 
 /// The reference, as the component of its node type declares it.
 pub fn reference() -> Component {
-    let changes = crate::edges::the_world::port("changes").reads("geometry").strategies(&[crate::edges::the_world::world_state::ALL]).asynchronous();
+    let changes = crate::edges::the_world::port("changes").reads("geometry").strategies(crate::edges::the_world::strategy::stated()).asynchronous();
     Component {
         outputs: vec![voxel_volume::port("volume"), voxel_volume::kept::held_port(&changes), voxel_volume::kept::state_port(&changes)],
         inputs: vec![changes.clone(), voxel_volume::kept::asked_port(&changes)],
@@ -80,9 +88,10 @@ pub fn reference() -> Component {
         code: vec![("scalar", concat!(module_path!(), "::{volume}"))],
         meta: &[("is", "reference")],
         known: mr_core::known_maker(known::answers),
+        asks: Some(kept::asking::<geometry::Value, Node>()),
         ..Component::new(
             "Reference storage: an ordered map of the non-empty cells.",
-            mr_core::node_maker(|_| Box::new(Node(Arc::default()))),
+            mr_core::node_maker(|_| Box::<Node>::default()),
         )
     }
 }

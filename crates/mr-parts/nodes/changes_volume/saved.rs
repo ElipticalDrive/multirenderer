@@ -390,7 +390,7 @@ fn planting<const DROPS: bool>() -> Library {
     let mut lib = asking();
     let is = lib.component(saving(&lib)[0].0).unwrap().is;
     let planted = move || {
-        let changes = the_world::port("changes").reads("geometry").strategies(&[world_state::ALL]).asynchronous();
+        let changes = the_world::port("changes").reads("geometry").strategies(the_world::strategy::stated()).asynchronous();
         let c = kept::component::<Planted<DROPS>>("A planted storage.", changes, voxel_volume::port("volume"), kept::Update::Once, None);
         Component { is, code: vec![], ..c }
     };

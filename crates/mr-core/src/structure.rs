@@ -805,8 +805,9 @@ impl Structure {
         for (n, name) in made.nodes.iter().zip(&nodes) {
             let own = lib.and_then(|l| Some((made.own.iter().find(|(c, _)| *c == n.component)?.1.make)(l)));
             let decl = own.or_else(|| lib.and_then(|l| l.component(&n.component)));
-            // A generic node's knobs are of the type bound to it: known once the edges are.
-            let later = decl.is_none() && lib.is_some();
+            // A generic node's knobs are of the type bound to it, known once the edges are; those of
+            // one given choices are theirs too.
+            let later = lib.is_some() && (decl.is_none() || !n.choices.is_empty());
             let decls = decl.map_or(vec![], |c| c.knobs);
             g.nodes.push(NodeSpec {
                 id: name.clone(),

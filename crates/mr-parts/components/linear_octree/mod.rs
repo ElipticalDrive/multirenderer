@@ -255,7 +255,7 @@ pub fn component() -> Component {
     // It accepts only worlds inside the cube it holds.
     kept::component::<Octree>(
         "A linear octree: leaves of one material sorted by Morton code with their level, found by bisection.",
-        crate::edges::the_world::port("changes").reads("geometry").strategies(&[crate::edges::the_world::world_state::ALL]).asynchronous().within(geometry::NEAR_2_20, &[]),
+        crate::edges::the_world::port("changes").reads("geometry").strategies(crate::edges::the_world::strategy::stated()).asynchronous().within(geometry::NEAR_2_20, &[]),
         voxel_volume::port("volume").offers("empty"),
         Update::Once,
         Some(WGSL),

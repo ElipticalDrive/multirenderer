@@ -239,7 +239,7 @@ fn draw(lib: &Library, seed: u64, nodes: usize, attempt: u64, from: Option<usize
         let (name, c) = &parts[part];
         let k = made.len();
         let id = format!("n{k}");
-        let modes: Vec<(&'static str, Mode)> = c.knobs.iter().filter_map(|d| rng.pick(d.modes).map(|m| (d.name, *m))).collect();
+        let modes: Vec<(&'static str, Mode)> = c.knobs.iter().filter(|d| !crate::strategy::is_of(c, d.name)).filter_map(|d| rng.pick(d.modes).map(|m| (d.name, *m))).collect();
         let places = placements(lib, c);
         let at = rng.below(places.len() + 1).checked_sub(1).map(|i| &places[i]);
         let same = |p: &&Place, like: &(Option<String>, &'static str)| (p.unit.as_ref().map(|(k, _)| k), p.api) == (like.0.as_ref(), like.1);

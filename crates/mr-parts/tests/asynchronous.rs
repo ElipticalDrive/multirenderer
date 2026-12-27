@@ -605,6 +605,8 @@ fn relay((input, output, how, apis): RelayPorts, slow: Arc<Slow>) -> Component {
     for (path, _) in leaves.iter().filter(|l| !l.0.is_empty()) {
         output = output.gives(String::leak(path.clone()));
     }
+    // It wants nothing of its own, whatever its reader does.
+    let input = Port { receiver: input.receiver.as_ref().map(|_| mr_core::Receiver::Passive), ..input };
     Component {
         inputs: vec![input],
         outputs: vec![output],

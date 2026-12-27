@@ -616,6 +616,21 @@ fn says_back(whole: &Whole, name: &str) -> bool {
     whole.structure.back.iter().any(|(_, back)| back == name)
 }
 
+/// Whether node `n` is functions of a node running apart from its others.
+fn is_apart(whole: &Whole, n: usize) -> bool {
+    let id = &whole.structure.nodes[n].id;
+    whole.structure.half(id).is_some_and(|h| h.of != *id)
+}
+
+/// Whether node `n` is functions of a node running apart from its others that write nothing but
+/// what the node wants of its sources.
+fn only_says_back(whole: &Whole, n: usize) -> bool {
+    let structure = whole.structure;
+    let hears = |e: &End| whole.at(e).and_then(|to| whole.component(&structure.nodes[to])).is_some_and(|c| crate::back::hears(e, &c));
+    let mut read = structure.edges.iter().filter(|e| whole.at(&e.from) == Some(n));
+    is_apart(whole, n) && read.all(|e| hears(&e.to)) && structure.outputs.iter().filter(|(_, e)| whole.at(e) == Some(n)).all(|(name, _)| says_back(whole, name))
+}
+
 /// The edges observed by a name another output has, each refused. Observations are outputs of the
 /// caller's part, whatever part reads their edges: one name each. One refused here is made by no
 /// part, which would say so again.
@@ -696,7 +711,11 @@ fn asynchronous_edges(whole: &Whole, refused_inputs: &mut Vec<End>, errors: &mut
                 refused_inputs.push(e.to.clone());
             }
             (None, Ok(waiting)) => {
-                let reads = if crate::back::hears(&e.to, &tc) { Reads::Asked } else { Reads::Values };
+                let reads = match () {
+                    _ if crate::back::hears(&e.to, &tc) => Reads::Asked,
+                    _ if inp.reads_own.is_some() && only_says_back(whole, to) => Reads::Own,
+                    _ => Reads::Values,
+                };
                 edges.push(AsyncEdge { edge: i, from, to, port: out.clone(), how, reads, waiting, closure: None });
             }
         }
@@ -705,7 +724,8 @@ fn asynchronous_edges(whole: &Whole, refused_inputs: &mut Vec<End>, errors: &mut
 }
 
 /// The producer parts (their `roots`): those making outputs `apart`, then in the order first
-/// read each part not joined to the outputs whose asynchronous edges reach another part. The
+/// read each part not joined to the outputs whose asynchronous edges reach another part, then those
+/// where a function running apart from its node's others says something back to an input node. The
 /// rest is the caller's part, the producer of what it finishes.
 fn producers(whole: &Whole, roots: &[usize], apart: Vec<usize>, edges: &[AsyncEdge]) -> Vec<usize> {
     let stated = whole.structure.outputs.iter().filter(|(name, _)| !says_back(whole, name));
@@ -714,6 +734,14 @@ fn producers(whole: &Whole, roots: &[usize], apart: Vec<usize>, edges: &[AsyncEd
     for e in edges {
         let from = roots[e.from];
         if from != roots[e.to] && !asked_for.contains(&from) && !producers.contains(&from) {
+            producers.push(from);
+        }
+    }
+    // What a function running apart from its node's others says back to an input node is read by no
+    // edge: its part is one all the same, whose pace the caller does not wait for.
+    let said = whole.structure.outputs.iter().filter(|(name, _)| says_back(whole, name)).filter_map(|(_, e)| whole.at(e));
+    for from in said.filter(|&n| is_apart(whole, n)).map(|n| roots[n]) {
+        if !asked_for.contains(&from) && !producers.contains(&from) {
             producers.push(from);
         }
     }
@@ -892,7 +920,7 @@ impl Split {
     /// wait, reported under `shown`.
     fn arrive(&mut self, to: PartId, mut arrival: Arrival, most: Option<u64>, (shown, of): (String, String), by: (ReadBy, Vec<Reads>)) {
         let queue = Queue::new(&arrival.ports, &arrival.opened, most, (shown, of), by);
-        arrival.only_asked = queue.only_asked();
+        arrival.reads = queue.reads();
         self.queues.push((arrival.shared.clone(), (arrival.node.clone(), arrival.reader.clone()), queue));
         let (structure, arrivals) = self.part(to);
         structure.nodes.push(NodeSpec::system(arrival.node.clone(), Places::default()));
@@ -919,7 +947,7 @@ impl Split {
             let shown = shown.as_ref().unwrap_or_else(|| gated.map_or(&of, |(_, through)| &through.source.node));
             for SourceReader { part: reader, most, reads } in readers {
                 // Read by any edge as a value, it is.
-                let how = |p: &Port| [Reads::Values, Reads::Asked].into_iter().find(|&how| reads.contains(&(p.name, how))).unwrap_or(Reads::Not);
+                let how = |p: &Port| [Reads::Values, Reads::Asked, Reads::Own].into_iter().find(|&how| reads.contains(&(p.name, how))).unwrap_or(Reads::Not);
                 let reads = ports.iter().map(how).collect();
                 let arrival = Arrival {
                     node: node.clone(),
@@ -930,7 +958,7 @@ impl Split {
                     reader: reader.map(|k| self.parts[k].nodes.clone()),
                     observed: None,
                     holds: false,
-                    only_asked: false,
+                    reads: Reads::Values,
                     of: ComesFrom::default(),
                 };
                 let by = ReadBy::Edge { to_gates: reader.is_some_and(gates_only) };
@@ -998,7 +1026,7 @@ impl Split {
             reader: None,
             observed: Some(name.into()),
             holds: false,
-            only_asked: false,
+            reads: Reads::Values,
             of: ComesFrom::default(),
         }, (ReadBy::Observation, Reads::Values));
         Ok(())
@@ -1030,7 +1058,7 @@ impl Split {
                 reader: None,
                 observed: None,
                 holds: true,
-                only_asked: false,
+                reads: Reads::Values,
                 of: ComesFrom::default(),
             }, (ReadBy::Output, reads));
         }

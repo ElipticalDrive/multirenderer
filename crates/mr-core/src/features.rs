@@ -375,7 +375,7 @@ fn asks(i: &InputSpec, feature: &str) -> bool {
 /// uses it too. `None` where that cannot be told: the structure is refused as far as its features
 /// are traced, or `shown` names what is not in it.
 pub fn used(structure: &BuiltStructure, lib: &Library, shown: &[End]) -> Option<Vec<(String, &'static str)>> {
-    let made = crate::compile::featured(structure, lib);
+    let made = crate::compile::featured(structure, lib, &[]);
     if !made.refused.is_empty() {
         return None;
     }

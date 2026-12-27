@@ -42,7 +42,7 @@ none is not split.
 
 A type whose receivers say something back over its edges names the type of that (`Port::back`).
 Each component taking it then states on that input how it has its part in it: `.passive()`, or
-`.strategies(&[..])` with the names of its strategies; one stating neither is refused by name.
+`.strategies([..])` with its strategies, each a `Choice`; one stating neither is refused by name.
 What a component says over such an edge is an output of that type (`Port::says`, naming its port
 there), and what the other side says an optional input (`Port::hears`); a source says and hears by the
 same two, naming its output. No program wires them: the compiler does, only where every receiver

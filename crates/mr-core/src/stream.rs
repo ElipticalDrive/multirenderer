@@ -336,6 +336,9 @@ pub(crate) fn given(structure: &BuiltStructure, lib: &Library) -> Vec<(String, T
         let ty = value.and_then(|v| types.iter().map(|t| &t.1).find(|p| p.typed() == v.typed()));
         for name in &n.choices {
             let choice = lib.choices().iter().find(|c| c.0 == name.as_str()).map(|c| &c.1);
+            if choice.is_some_and(|c| c.knob() != WAY) {
+                continue;
+            }
             let turns = |p: &&Port| choice.and_then(|c| c.does::<Turning>()?.of).is_some_and(|of| of.0 == p.ty);
             match (ty.filter(turns), choice) {
                 (Some(p), Some(c)) => {

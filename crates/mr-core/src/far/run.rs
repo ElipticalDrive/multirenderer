@@ -188,6 +188,9 @@ pub(super) fn is_heard(name: &str) -> bool {
 /// ([`crate::back`]): whether they do follows from the whole program, which only the caller
 /// compiles, so both ends name them all, and the caller tells which cross ([`Told`]).
 fn heard_and_said(structure: &BuiltStructure, lib: &Library, nodes: &[String]) -> (Vec<Heard>, Vec<End>) {
+    // By the nodes as made for the strategies the structure states: that side makes them alike.
+    let picked = crate::strategy::picked(structure, lib, &[]).0;
+    let (structure, lib) = picked.as_ref().map_or((structure, lib), |(s, l)| (s, l));
     let (mut hears, mut says) = (vec![], vec![]);
     for n in structure.nodes.iter().filter(|n| on(nodes, &n.id)) {
         let Some(c) = lib.component(&n.component) else { continue };

@@ -391,11 +391,11 @@ pub enum Through {
 pub fn through(structure: &BuiltStructure, lib: &Library, stage: Through) -> Result<AsCompiled, Vec<crate::Invalid>> {
     let (structure, lib, refused, lacking) = match stage {
         Through::Features => {
-            let f = crate::compile::featured(structure, lib);
+            let f = crate::compile::featured(structure, lib, &[]);
             (f.featured, f.lib, f.refused, f.lacking)
         }
         Through::Members => {
-            let mut f = crate::compile::featured(structure, lib);
+            let mut f = crate::compile::featured(structure, lib, &[]);
             let ((traced, _), wrong) = gathered(&f.featured, &f.lib);
             f.refused.extend(wrong);
             (traced, f.lib, f.refused, f.lacking)

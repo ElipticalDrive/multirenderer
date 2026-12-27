@@ -184,7 +184,7 @@ fn unread(scores: &[Score], c: &Component) -> Vec<Shows> {
     for f in all.iter().flat_map(|i| &i.given).flat_map(|g| &g.fed) {
         read_from(&mut inputs, f.input, &f.giver);
     }
-    let unread = c.knobs.iter().filter(|k| !all.iter().any(|i| i.read.contains(&k.name)));
+    let unread = c.knobs.iter().filter(|k| !crate::strategy::is_of(c, k.name) && !all.iter().any(|i| i.read.contains(&k.name)));
     unread.map(|k| Shows { name: k.name, knob: true, shown: Shown::Unread, inputs: inputs.clone() }).collect()
 }
 

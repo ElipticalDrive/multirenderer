@@ -144,7 +144,7 @@ pub fn component() -> Component {
     // It accepts only worlds spanning less than it holds.
     kept::component::<Cells>(
         "The non-empty cells sorted by Morton code, found by bisection.",
-        crate::edges::the_world::port("changes").reads("geometry").strategies(&[crate::edges::the_world::world_state::ALL]).asynchronous().within(geometry::NEAR_2_20, &[]),
+        crate::edges::the_world::port("changes").reads("geometry").strategies(crate::edges::the_world::strategy::stated()).asynchronous().within(geometry::NEAR_2_20, &[]),
         voxel_volume::port("volume"),
         Update::Once,
         Some(WGSL),

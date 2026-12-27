@@ -503,7 +503,7 @@ pub type Is<'s> = crate::nodes::changes_volume::ChangesVolume<'s>;
 pub fn component() -> Component {
     kept::component::<Vdb>(
         "A hashed root over inner nodes of 32^3 and 16^3 and leaves of 8^3, with occupancy masks.",
-        crate::edges::the_world::port("changes").reads("geometry").strategies(&[crate::edges::the_world::world_state::ALL]).asynchronous(),
+        crate::edges::the_world::port("changes").reads("geometry").strategies(crate::edges::the_world::strategy::stated()).asynchronous(),
         voxel_volume::port("volume").offers("empty"),
         Update::Once,
         Some(WGSL),

@@ -219,7 +219,8 @@ fn its_rules(lib: &Library, checked: &[&str], name: &str, scores: &[Score]) -> R
         broken.push(format!("{name} was not scored anywhere: {:?}", said()));
     }
     let mut modes = 0;
-    let decided = |knob: &str| c.cases.covers.iter().any(|d| d.knob == knob);
+    // Nor is one of its strategies': it changes what is said back over an edge, which none compares.
+    let decided = |knob: &str| c.cases.covers.iter().any(|d| d.knob == knob) || mr_core::strategy::is_of(&c, knob);
     for k in c.knobs.iter().filter(|k| !decided(k.name)) {
         for m in k.modes {
             modes += 1;
@@ -2268,6 +2269,7 @@ fn breaking(name: &'static str, case: usize) -> Component {
         settles: None,
         unlisted: None,
         defined: None,
+        asks: None,
     };
     planted.meta = compared(&lib, &planted);
     planted

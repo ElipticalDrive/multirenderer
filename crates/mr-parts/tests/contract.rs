@@ -553,7 +553,15 @@ const NODE_TYPE: Kind = Kind {
             ask: |seen, t| {
                 let (all, ty) = (of_type(seen, t), t.of::<NodeType>());
                 let had = |name: &str, side: fn(&Component) -> &Vec<Port>| all.iter().any(|c| side(c).iter().any(|p| p.name == name));
-                let inputs = ty.inputs.iter().map(|i| i.name).filter(|n| !had(n, |c| &c.inputs));
+                // One a strategy of a component reads is the component's where that is picked.
+                let of_strategy = |name: &str| {
+                    let mut stated = all.iter().flat_map(|c| &c.inputs).filter_map(|p| match &p.receiver {
+                        Some(mr_core::Receiver::Strategies(all)) => Some(all),
+                        _ => None,
+                    });
+                    stated.any(|all| all.iter().any(|s| s.inputs().any(|p| p.name == name)))
+                };
+                let inputs = ty.inputs.iter().map(|i| i.name).filter(|n| !had(n, |c| &c.inputs) && !of_strategy(n));
                 let lacking: Vec<&str> = inputs.chain(ty.outputs.iter().map(|o| o.name).filter(|n| !had(n, |c| &c.outputs))).collect();
                 kept(lacking.is_empty(), format!("no component of it has {lacking:?}"))
             },

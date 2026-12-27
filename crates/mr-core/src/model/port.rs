@@ -771,6 +771,10 @@ impl Port {
     /// late edge ([`crate::asynchronous`]). A function reading such an input that neither reads
     /// nor writes its node's state runs apart from the node's other functions: what joins it to
     /// anything is the edges of the ports it reads and writes, as they join nodes.
+    ///
+    /// `output` may be an input of the node instead, of a stored form: then each value is what a run
+    /// of the node's other functions took at that input, made on the host whatever they run on; none
+    /// arrives where nothing is bound there.
     pub fn reads_own(mut self, output: &'static str) -> Port {
         self.reads_own = Some(output);
         self.asynchronous = true;

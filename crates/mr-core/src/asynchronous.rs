@@ -52,7 +52,9 @@
 //! of another but what that asks of it ([`crate::back`], [`queue::Reads::Asked`]): it wants no next
 //! one, so two parts joined both ways do not drive each other; it runs itself, whatever its readers
 //! have room for, once what waits asks for something else than it heard last
-//! ([`queue::Queue::asks_anew`]).
+//! ([`queue::Queue::asks_anew`]). A function running apart from its node's others that only says what
+//! the node wants of such a one makes nobody run either by what it reads of its node: it runs once
+//! for what the node's runs took ([`queue::Reads::Own`]), and where they run.
 //!
 //! So a part nothing that runs reads (only an output not asked for does, [`crate::compile`],
 //! itself or through other producers) starts no run ([`producer::mark_read`]). Of what a part
@@ -135,8 +137,7 @@ mod whole;
 pub(crate) use open::{Called, Gift, HandedClosure, empties, handed, stored_beside, values};
 pub(crate) use parts::{AsyncEdge, Split, Together, split};
 pub use producer::AskedInRuns;
-#[cfg(test)]
-pub(crate) use producer::Paused;
+pub use producer::Paused;
 pub(crate) use producer::{Lines, Instead, Producer, Sets, asked_in_runs, mark_read, round, settled, stand_in, standing};
 pub(crate) use queue::{Begun, KNOBS, Mark, Nodes, OfPorts, PartId, Words, waiting};
 pub(crate) use run::{Arrival, ComesFrom, Feed, Gives, Taken, Tap, arrive_as, feeds};

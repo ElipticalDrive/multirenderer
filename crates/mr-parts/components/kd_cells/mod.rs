@@ -314,7 +314,7 @@ pub fn component() -> Component {
         "A k-d tree over the non-empty cells, split at the median of the longest axis, leaves \
          of at most 8 made with room for as many again; kept by the changes, made afresh when a \
          leaf is full.",
-        crate::edges::the_world::port("changes").reads("geometry").strategies(&[crate::edges::the_world::world_state::ALL]).asynchronous(),
+        crate::edges::the_world::port("changes").reads("geometry").strategies(crate::edges::the_world::strategy::stated()).asynchronous(),
         voxel_volume::port("volume").offers("empty"),
         Update::Once,
         Some(WGSL),

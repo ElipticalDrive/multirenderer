@@ -69,6 +69,9 @@ impl Program {
     ///
     /// One of a node on a far machine is set there, by the same rules ([`crate::far`]). One of a node
     /// a feature turned off leaves out ([`crate::features`]) is kept, for a program that has it.
+    ///
+    /// A node's knob picking its strategy ([`crate::strategy`]) changes what the node is made of: the
+    /// structure compiled with it takes over, as one handed does.
     pub fn set_knob(&mut self, node: &str, knob: &str, value: f64) -> Result<(), String> {
         self.with_none_lost(|p| p.set_knob_once(node, knob, value))
     }
@@ -79,6 +82,12 @@ impl Program {
             asked?;
             self.keep_knob(node, knob, value);
             return Ok(());
+        }
+        if let Source::BuiltStructure(s) = &self.source
+            && crate::strategy::picks(s, &self.lib, node, knob)
+        {
+            let structure = s.clone();
+            return self.pick_strategy(&structure, node, value);
         }
         let switched = match self.switch_knob(node, knob, value) {
             Some(switched) => switched.map(|()| true)?,
@@ -93,6 +102,30 @@ impl Program {
             self.knobs_changed();
         }
         Ok(())
+    }
+
+    /// Node `node` of `structure`, this program's, goes on with the strategy `value` picks
+    /// ([`crate::strategy`]): the structure compiled with it takes over ([`Program::take_structure`]).
+    fn pick_strategy(&mut self, structure: &crate::BuiltStructure, node: &str, value: f64) -> Result<(), String> {
+        let knob = crate::strategy::STRATEGY;
+        let declared = crate::split::component_of(structure, &self.lib, node).and_then(|c| c.knobs.into_iter().find(|k| k.name == knob));
+        let declared = declared.ok_or_else(|| format!("`{node}` has no knob `{knob}`"))?;
+        if !declared.modes.iter().any(|m| m.value == value) {
+            return Err(format!("knob `{knob}` of `{node}` refused: none of its {} strategies is numbered {value}", declared.modes.len()));
+        }
+        // What is said to and from a far machine's run is as its program states it, on both sides.
+        if let Some(machine) = crate::far::machine_of(structure, node).far() {
+            return Err(format!("knob `{knob}` of `{node}`, on machine `{machine}`, set while running: not built; state it in the program"));
+        }
+        let before = self.caller.knobs.clone();
+        self.keep_knob(node, knob, value);
+        self.take_structure(structure);
+        // Where builds are waited for it took over, or did not.
+        let took = self.caller.took.take().unwrap_or(Ok(()));
+        if took.is_err() {
+            self.caller.knobs = before;
+        }
+        took
     }
 
     /// The declaration of node `node` of the structure where a feature turned off leaves it out of

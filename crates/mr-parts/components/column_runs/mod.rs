@@ -195,7 +195,7 @@ pub type Is<'s> = crate::nodes::changes_volume::ChangesVolume<'s>;
 pub fn component() -> Component {
     kept::component::<Runs>(
         "Per column, sorted runs of equal cells, found by bisection.",
-        crate::edges::the_world::port("changes").reads("geometry").strategies(&[crate::edges::the_world::world_state::ALL]).asynchronous(),
+        crate::edges::the_world::port("changes").reads("geometry").strategies(crate::edges::the_world::strategy::stated()).asynchronous(),
         voxel_volume::port("volume"),
         Update::Once,
         Some(WGSL),

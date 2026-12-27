@@ -83,6 +83,7 @@ fn a_declaration_of_only_the_required_fields_equals_the_one_written_in_full() {
         settles: None,
         unlisted: None,
         defined: None,
+        asks: None,
     };
     assert!(same(&short, &full));
     let read = Read::Input { input: 0, how: Access::AtOwn };
@@ -208,16 +209,21 @@ fn a_wrong_function_fact_is_refused_when_the_part_is_listed() {
 /// An input of a type that is answered back states how it has its part in that: one stating
 /// neither is refused by its component and its name where the component is listed, and, with its
 /// kind, where it is a program's own, before anything is compiled; as is one of no such type
-/// stating something, one of no strategy and one of a strategy twice.
+/// stating something, one of no strategy, one of a strategy twice and one of strategies nothing
+/// runs.
 #[test]
 fn a_receiver_stating_neither_is_refused_by_name() {
     fn asked(name: &'static str) -> Port {
         Port::of::<f32>(name).category(mr_core::Category::new("wishes", "What is wanted."))
     }
+    fn strategy(name: &'static str) -> mr_core::Choice {
+        mr_core::Choice::new::<()>(mr_core::strategy::STRATEGY, name, &[], ())
+    }
     type Stating = fn(Port) -> Port;
-    let refused = |fault: Stating| {
+    let refused_asking = |fault: Stating, asks: Option<mr_core::MakeAsking>| {
         let mut c = user(Domain::Once, Out::One, "m::{f}", "t::{at, collect}");
         c.functions[0].reads = vec![Read::Input { input: 0, how: Access::AtAny }];
+        c.asks = asks;
         c.inputs[0] = fault(c.inputs[0].clone().category(mr_core::Category::new("numbers", "A number.")));
         let lib = Library::new(vec![("user", mr_core::component_maker(move || c.clone()))], vec![("passing", passing)], fusing());
         let g = Structure::default();
@@ -229,21 +235,24 @@ fn a_receiver_stating_neither_is_refused_by_name() {
         assert_eq!(compiled, listed.iter().map(|why| ("x".to_string(), why.clone())).collect::<Vec<_>>());
         listed
     };
+    let refused = |fault: Stating| refused_asking(fault, Some(Arc::new(|c, _| c)));
     let neither = "component `user`: its input `a` takes numbers, whose receivers say wishes back, and states neither \
                    that it is a passive reader (`Port::passive`) nor its strategies (`Port::strategies`)";
     assert_eq!(refused(|p| p.back(asked)), [neither]);
-    let right: [Stating; 3] = [|p| p, |p| p.back(asked).passive(), |p| p.back(asked).strategies(&["all", "near"])];
+    let right: [Stating; 3] = [|p| p, |p| p.back(asked).passive(), |p| p.back(asked).strategies(["all", "near"].map(strategy))];
     for stated in right {
         assert_eq!(refused(stated), Vec::<String>::new());
     }
     let wrong: [(Stating, &str); 3] = [
         (|p| p.passive(), "states how it answers back, and nothing is said back over an edge of numbers as it reads it"),
-        (|p| p.back(asked).strategies(&[]), "states that it has strategies, and none of them"),
-        (|p| p.back(asked).strategies(&["all", "all"]), "states the strategy `all` twice"),
+        (|p| p.back(asked).strategies([]), "states that it has strategies, and none of them"),
+        (|p| p.back(asked).strategies(["all", "all"].map(strategy)), "states the strategy `all` twice"),
     ];
     for (fault, why) in wrong {
         assert_eq!(refused(fault), [format!("component `user`: its input `a` {why}")]);
     }
+    let unrun = refused_asking(|p| p.back(asked).strategies([strategy("all")]), None);
+    assert_eq!(unrun, ["component `user`: its input `a` states strategies, and nothing of its component runs the one picked (`Component::asks`)"]);
     // What it hears is said over an edge of its own that is answered back, in that type.
     let hearing: [(Stating, &str); 3] = [
         (|p| Port { hears: Some("b"), ..p }, "`b`, which it has not"),

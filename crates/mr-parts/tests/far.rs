@@ -3075,7 +3075,7 @@ fn says_library() -> Library {
     let speaks = |source: bool| {
         let (mut inputs, mut reads) = (vec![saying("heard").hears("out")], vec![Read::Input { input: 0, how: Access::AtAny }]);
         if !source {
-            inputs = vec![sayable("in").asynchronous().strategies(&["some"]), saying("told").hears("in")];
+            inputs = vec![sayable("in").asynchronous().strategies([mr_core::Choice::new::<Speaks>(mr_core::strategy::STRATEGY, "some", &[], ())]), saying("told").hears("in")];
             reads.push(Read::Input { input: 1, how: Access::AtAny });
         }
         let outputs = vec![sayable("out"), if source { saying("tells").says("out") } else { saying("wish").says("in") }];
@@ -3128,6 +3128,9 @@ fn says_program(case: &str, machine: Option<&str>) -> mr_core::structure::Assemb
 fn says_child() {
     let Ok(machine) = env::var(SAYS_CHILD) else { return };
     let key = Key::from_env(KEY).unwrap();
+    if env::var(BUILT).unwrap() == STORAGE {
+        return far::serve(None, key, move || Ok(storage_program(Some(&machine))), waited).unwrap();
+    }
     far::serve(None, key, move || Ok(says_program(&env::var(BUILT).unwrap(), Some(&machine))), waited).unwrap();
 }
 
@@ -3172,6 +3175,62 @@ fn a_wish_crosses_an_asynchronous_edge_and_a_far_machine() {
             });
         }
     });
+}
+
+/// What a far side serves as [`storage_program`].
+const STORAGE: &str = "storage";
+
+/// A storage of the library on machine `machine` (`None`: here), wanting by priority what an input
+/// here names, and giving all it holds.
+fn storage_program(machine: Option<&str>) -> mr_core::structure::Assembled {
+    let s = Structure::default();
+    let mut there = s.unit(&["cpu"]).named("there");
+    if let Some(m) = machine {
+        there = there.on_machine(m);
+        s.fallback(m, s.unit(&["cpu"]).named("spare"));
+    }
+    let storage = s.node("bitmask_bricks").named("storage").within(there).knob("strategy", "by_priority");
+    storage.read("changes", s.input("world").named("world"));
+    storage.read("heuristic", s.input("world state").named("matters"));
+    s.output(storage.out("held")).named("held");
+    s.assembled(mr_parts::library()).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// A storage on a far machine wants by its strategy as one here does: what the heuristic set here
+/// names is heard here; and what it names next, of a value the storage took in there since.
+#[test]
+fn a_storage_on_a_far_machine_wants_by_its_strategy() {
+    let side = says_served(STORAGE, "far-storage");
+    far::reach("far-storage", side.1, key("k"));
+    // A state's words: a head of seven, of a serial and none taken in, and an entry of ten.
+    let state = |serial: u32, more: &[u32]| [&[serial, 0, 0, 0, 0, 0, 0][..], more].concat();
+    let entries = [[1, 2, 3, 4, 7, 12, 0, 1.0f32.to_bits(), 3, 0], [2, 9, 3, 7, 10, 8, 0, 2.0f32.to_bits(), 3, 0]];
+    for machine in [None, Some("far-storage")] {
+        let mut p = waited(&storage_program(machine)).unwrap_or_else(|e| panic!("{machine:?}: {e}"));
+        let (changes, matters) = (p.input_element("world.geometry").unwrap().clone(), p.input_element("matters").unwrap().clone());
+        let (mut run, mut of) = (0, 0);
+        for (named, entry) in (1..).zip(&entries) {
+            p.set_input("matters", &matters, state(named, entry)).unwrap();
+            let mut said = vec![];
+            // Its wish comes at a pace of its own.
+            while said.get(7..15) != Some(&entry[..8]) {
+                run += 1;
+                assert!(run < 3000, "{machine:?}: nothing heard of it: {said:?}");
+                p.set_input(&mr_core::back::told("world.geometry"), &matters, state(run, &[])).unwrap();
+                p.set_input("world.geometry", &changes, vec![run, 0, 0, 1]).unwrap();
+                let held = says_given(&mut p).remove(0);
+                assert_eq!(held.len(), 4 * run as usize, "{machine:?}: the world of each run");
+                said = p.back().into_iter().find(|b| b.0 == "world.geometry").map_or(said, |b| b.1.to_vec());
+            }
+            assert_eq!(said.len(), 17, "{machine:?}: {said:?}");
+            // The first may be made before the storage took any.
+            assert!(said[1] <= run && (named == 1 || said[1] > of), "{machine:?}: of a value given since {of}: {said:?}");
+            of = said[1];
+        }
+        let live = p.set_knob("storage", "strategy", 0.0);
+        assert!(machine.is_none() == live.is_ok(), "{machine:?}: {live:?}");
+        assert!(live.is_ok() || live.is_err_and(|e| e.contains("on machine `far-storage`") && e.contains("not built")));
+    }
 }
 
 /// Where a far side is reached by way of this: what passes, counted before it goes on.

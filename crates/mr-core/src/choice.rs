@@ -1,8 +1,9 @@
 //! A choice: one of the ways something is done, picked by the mode of a knob, with knobs of its own.
 //!
 //! Who states one is a type, for every node calling it (its ways into a raw stream, [`crate::Way`]),
-//! or a program, for one node of its own ([`crate::structure::Node::choice`]). A node's choices of one
-//! knob are the type's, then those given it: the knob's modes in that order, the knobs of every one
+//! a component, for an input of its own (its strategies, [`crate::strategy`]), or a program, for one
+//! node of its own ([`crate::structure::Node::choice`]). A node's choices of one knob are those stated,
+//! then those given it: the knob's modes in that order, the knobs of every one
 //! the node's own, those of a choice not picked doing nothing. So a program's own is picked, set and
 //! read back as a stated one is, and no code tells the two apart.
 //!
@@ -14,7 +15,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::wire::kept;
-use crate::{KnobDecl, Knobs, Mode};
+use crate::{KnobDecl, Knobs, Mode, Port};
 
 /// One of the values of a knob whose modes are ways of doing something: see the module.
 #[derive(Clone)]
@@ -22,6 +23,10 @@ pub struct Choice {
     knob: &'static str,
     name: &'static str,
     knobs: &'static [KnobDecl],
+    /// What it reads beside what the node does by itself.
+    inputs: &'static [fn() -> Port],
+    /// Whether picking it adds nothing to the node: it is what the node does by itself.
+    idle: bool,
     /// The type stating it: which choice it is, in this process.
     of: TypeId,
     does: Arc<dyn Any + Send + Sync>,
@@ -33,8 +38,18 @@ struct Elsewhere;
 impl Choice {
     /// The mode `name` of the knob `knob`, stated by the type `T`, with the knobs `knobs`; `does`:
     /// what the code reading the knob calls.
-    pub(crate) fn new<T: 'static>(knob: &'static str, name: &'static str, knobs: &'static [KnobDecl], does: impl Any + Send + Sync) -> Choice {
-        Choice { knob, name, knobs, of: TypeId::of::<T>(), does: Arc::new(does) }
+    pub fn new<T: 'static>(knob: &'static str, name: &'static str, knobs: &'static [KnobDecl], does: impl Any + Send + Sync) -> Choice {
+        Choice { knob, name, knobs, inputs: &[], idle: false, of: TypeId::of::<T>(), does: Arc::new(does) }
+    }
+    /// It, reading `inputs`, each an optional input of the node by its name; nothing is bound to one
+    /// but what the program binds.
+    pub fn reading(self, inputs: &'static [fn() -> Port]) -> Choice {
+        Choice { inputs, ..self }
+    }
+    /// It, being what the node does by itself: a node it is picked for is made as if there were no
+    /// choice.
+    pub fn idle(self) -> Choice {
+        Choice { idle: true, ..self }
     }
     /// One as its declaration says it, its code running in another process only.
     pub(crate) fn declared(knob: &'static str, name: &'static str, knobs: &'static [KnobDecl]) -> Choice {
@@ -52,8 +67,16 @@ impl Choice {
     pub fn knobs(&self) -> &'static [KnobDecl] {
         self.knobs
     }
+    /// The inputs it adds to the node, each optional ([`Choice::reading`]).
+    pub fn inputs(&self) -> impl Iterator<Item = Port> + '_ {
+        self.inputs.iter().map(|p| p().optional())
+    }
+    /// Whether picking it adds nothing to the node ([`Choice::idle`]).
+    pub fn is_idle(&self) -> bool {
+        self.idle
+    }
     /// What it does, a `D`; none where it is of another knob or its code runs in another process.
-    pub(crate) fn does<D: Any>(&self) -> Option<&D> {
+    pub fn does<D: Any>(&self) -> Option<&D> {
         self.does.downcast_ref()
     }
 }

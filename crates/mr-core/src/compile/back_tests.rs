@@ -117,14 +117,22 @@ fn library(heard: &Heard) -> Library {
     let takes = |name| list(name).asynchronous();
     let all = [
         ("source", node(vec![wish("wanted").hears("out")], vec![list("out"), wish("told").says("out")], source)),
-        ("asks", node(vec![takes("in").strategies(&["some"]), wish("told").hears("in")], vec![list("out"), wish("wish").says("in")], receives(true))),
-        ("all", node(vec![takes("in").strategies(&["all"]), wish("told").hears("in")], vec![list("out")], receives(false))),
+        ("asks", node(vec![takes("in").strategies([strategy("some")]), wish("told").hears("in")], vec![list("out"), wish("wish").says("in")], receives(true))),
+        ("all", Component {
+            asks: Some(Arc::new(|c, _| c)),
+            ..node(vec![takes("in").strategies([strategy("all").idle()]), wish("told").hears("in")], vec![list("out")], receives(false))
+        }),
         ("passive", node(vec![takes("in").passive(), wish("told").hears("in")], vec![list("out")], receives(false))),
         ("halves", halves()),
         ("joins", node(vec![list("a").passive().asynchronous(), list("b").passive().asynchronous()], vec![list("out")], crate::node_maker(|_| Box::new(Joins)))),
     ];
     let apis = super::tests::apis().into_iter().filter(|a| a.0 == "native").collect();
     Library::new(all.into_iter().map(|(n, c)| (n, crate::component_maker(move || c.clone()))).collect(), vec![], apis)
+}
+
+/// A strategy of the name, which its node's own function is.
+fn strategy(name: &'static str) -> crate::Choice {
+    crate::Choice::new::<Receives>(crate::strategy::STRATEGY, name, &[], ())
 }
 
 /// The source read by two receivers of the components `kinds`, the first wanting 3 and the second 5,

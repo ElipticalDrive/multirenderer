@@ -110,11 +110,25 @@ pub(crate) struct Featured<'a> {
     unsupported: Vec<Invalid>,
 }
 
-/// The first of [`stages`]: the edges into optional inputs its components do without left out
-/// ([`crate::meta::taken`]; one observed refused), its nodes given the members of their lists
-/// ([`crate::lists::listed`]), its generic parts made for the types bound to them
+/// The first of [`stages`] of `structure`, each node of it made for the strategy picked for it
+/// ([`crate::strategy::picked`]), by the knobs `knobs` set since it was stated.
+pub(crate) fn featured<'a>(structure: &'a BuiltStructure, lib: &'a Library, knobs: &[Knob]) -> Featured<'a> {
+    let (picked, wrong) = crate::strategy::picked(structure, lib, knobs);
+    let made = match &picked {
+        None => featured_as_picked(structure, lib),
+        Some((structure, lib)) => {
+            let Featured { lib, featured, features, origins, refused, lacking, unsupported } = featured_as_picked(structure, lib);
+            Featured { lib: Cow::Owned(lib.into_owned()), featured, features, origins, refused, lacking, unsupported }
+        }
+    };
+    Featured { refused: wrong.into_iter().chain(made.refused).collect(), ..made }
+}
+
+/// [`featured`], its nodes made for their strategies: the edges into optional inputs its components
+/// do without left out ([`crate::meta::taken`]; one observed refused), its nodes given the members
+/// of their lists ([`crate::lists::listed`]), its generic parts made for the types bound to them
 /// ([`crate::split::typed`]), its features traced; what each refuses gathered.
-pub(crate) fn featured<'a>(structure: &'a BuiltStructure, lib: &'a Library) -> Featured<'a> {
+fn featured_as_picked<'a>(structure: &'a BuiltStructure, lib: &'a Library) -> Featured<'a> {
     let given = structure;
     let (structure, kept) = crate::meta::taken(given, lib);
     // An edge observed is read or refused: one left out has no input whose value to hand out.
@@ -147,7 +161,7 @@ pub(crate) fn featured<'a>(structure: &'a BuiltStructure, lib: &'a Library) -> F
 /// ([`crate::members`]), and what the receivers of its edges say back carried to their writers
 /// ([`crate::back::carried`]); what each refuses gathered, those after it going on.
 pub(crate) fn stages<'a>(structure: &'a BuiltStructure, lib: &'a Library, knobs: &[Knob]) -> Staged<'a> {
-    let Featured { lib, mut featured, features, origins, mut refused, lacking: count, unsupported } = featured(structure, lib);
+    let Featured { lib, mut featured, features, origins, mut refused, lacking: count, unsupported } = featured(structure, lib, knobs);
     refused.extend(unsupported);
     for (node, knob, value) in knobs {
         if let Some(n) = featured.nodes.iter_mut().find(|n| n.id == *node) {
@@ -409,17 +423,20 @@ impl Program {
         for n in featured.nodes.iter_mut().filter(|n| asked_at.contains(&n.id)) {
             n.knobs.retain(|(k, _)| crate::model::NODE_KNOBS.iter().all(|d| d.name != k));
         }
-        let (own, wired, wrong) = read_of_own(&featured, lib);
+        let own = crate::own::read(&featured, lib);
         // Made of no edge of the structure as given, each is its own origin, past those.
-        let own_origins = (0..own.len()).map(|k| given_structure.edges.len() + k);
+        let own_origins = (0..own.edges.len()).map(|k| given_structure.edges.len() + k);
         let origins: Vec<usize> = split_of.iter().map(|&k| origins[k]).chain(own_origins).collect();
-        featured.edges.extend(own);
-        featured.refused.extend(wired);
-        refused.add(wrong);
+        featured.edges.extend(own.edges);
+        featured.nodes.extend(own.nodes);
+        featured.refused.extend(own.wired);
+        refused.add(own.refused);
+        let lib = own.lib.as_ref().unwrap_or(lib);
         let (expanded, inputs) = &refused.of(crate::input::expand(&featured, lib));
         let mut gated = refused.of(gate::expand(expanded, lib, options.gates_async, inputs, (&there, &origins)));
         let mut together = gated.together(&joined);
         together.extend(crate::back::with_told(&gated.structure));
+        together.extend(own.together);
         gated.sharing(&traffic, &requests);
         let mut split = refused.of(asynchronous::split(&gated.structure, lib, &gated.gates, inputs, &lines, &together, options.merge));
         // Every producer's part and the caller's checked, no code made: what makes each,
@@ -1163,39 +1180,4 @@ fn made_of_the_join(plan: &Plan, (slot, e, a): (usize, usize, usize), before: &i
              comes of them"
         ),
     )
-}
-
-/// The edges by which the nodes of `structure` read their own outputs
-/// ([`crate::Port::reads_own`](fn@crate::Port::reads_own)): asynchronous ones, from the output to the
-/// input stating it, of each such input the node has as it is made. Such an input is bound by
-/// the system alone: one an edge of the structure enters is given none, and is refused (the
-/// input, and why). Judged here, of the structure as its program states it: the edge made is
-/// like any other from then on, an ordinary one where its two parts run as one
-/// ([`crate::lockstep`]).
-fn read_of_own(structure: &BuiltStructure, lib: &Library) -> (Vec<crate::structure::EdgeSpec>, Vec<crate::structure::End>, Vec<Invalid>) {
-    let (mut edges, mut wired, mut refused) = (vec![], vec![], vec![]);
-    for node in &structure.nodes {
-        let Some(decl) = crate::parts::component(lib, structure, node) else { continue };
-        let (decl, ..) = crate::features::strip(decl, &structure.without(&node.id));
-        let end = |port: &str| crate::structure::End { node: node.id.clone(), port: port.into() };
-        let own = decl.inputs.iter().filter_map(|i| Some((i, i.reads_own?))).filter(|(_, o)| decl.outputs.iter().any(|p| p.name == *o));
-        for (input, output) in own {
-            let to = end(input.name);
-            if let Some(e) = structure.edges.iter().find(|e| e.to == to) {
-                let why = format!("`{to}` reads `{}.{output}`, its own node's, by the system alone: leave it unconnected", node.id);
-                refused.push(Invalid::new(Why::Twice, structure.edge_said(e), why));
-                wired.push(to);
-                continue;
-            }
-            edges.push(crate::structure::EdgeSpec {
-                from: end(output),
-                to,
-                timing: crate::structure::Timing::asynchronous(),
-                gates: vec![],
-                observe: None,
-                places: node.places.clone(),
-            });
-        }
-    }
-    (edges, wired, refused)
 }

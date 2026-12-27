@@ -585,8 +585,11 @@ pub(crate) fn untyped(n: &NodeSpec, lib: &Library) -> bool {
 }
 
 /// The component node `node` of `structure` is an instance of: `lib`'s, or for a generic node the
-/// one made for the type bound to it ([`typed`]), where that is known.
+/// one made for the type bound to it ([`typed`]), where that is known; for one whose strategy asks
+/// for something, or is one given it, the one made for that ([`crate::strategy`]).
 pub fn component_of(structure: &BuiltStructure, lib: &Library, node: &str) -> Option<Component> {
+    let picked = crate::strategy::picked(structure, lib, &[]).0;
+    let (structure, lib) = picked.as_ref().map_or((structure, lib), |(s, l)| (s, l));
     let spec = structure.nodes.iter().find(|n| n.id == node)?;
     if !untyped(spec, lib) {
         return lib.component(&spec.component);

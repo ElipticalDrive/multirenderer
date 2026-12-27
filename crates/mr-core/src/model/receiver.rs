@@ -5,14 +5,15 @@
 //! ([`Port::hears`]), whichever side it is; the system carries the one to the other
 //! ([`crate::back`]).
 use super::*;
+use crate::Choice;
 
 /// How an input has its part in what is said back over an edge of its type ([`Port::back`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Receiver {
     /// It says nothing back and provides nothing: it takes what arrives.
     Passive,
-    /// It says what it wants, by one of these strategies, each known by its name.
-    Strategies(&'static [&'static str]),
+    /// It says what it wants, by one of these strategies ([`crate::strategy`]).
+    Strategies(Vec<Choice>),
 }
 
 impl Port {
@@ -28,10 +29,10 @@ impl Port {
         self.receiver = Some(Receiver::Passive);
         self
     }
-    /// An input that says back what it wants by one of the strategies `names`
-    /// ([`Receiver::Strategies`]).
-    pub fn strategies(mut self, names: &'static [&'static str]) -> Port {
-        self.receiver = Some(Receiver::Strategies(names));
+    /// An input that says back what it wants by one of the strategies `all`, at first
+    /// the first of them ([`Receiver::Strategies`]).
+    pub fn strategies(mut self, all: impl IntoIterator<Item = Choice>) -> Port {
+        self.receiver = Some(Receiver::Strategies(all.into_iter().collect()));
         self
     }
     /// An output said to the other side of the edge at its node's port `port`, of a type answered
@@ -131,7 +132,7 @@ fn misheard(c: &Component) -> Option<String> {
 pub(crate) fn misfit(c: &Component) -> Option<String> {
     let stated = c.inputs.iter().find_map(|p| {
         let said = |why: String| Some(format!("its input `{}` {why}", p.name));
-        match (answered(p, &c.outputs, false), p.receiver) {
+        match (answered(p, &c.outputs, false), &p.receiver) {
             (Some(of), None) => {
                 let back = of.back.map_or(String::new(), |b| b("").category_name());
                 said(format!(
@@ -140,11 +141,19 @@ pub(crate) fn misfit(c: &Component) -> Option<String> {
                 ))
             }
             (None, Some(_)) => said(format!("states how it answers back, and nothing is said back over an edge of {} as it reads it", p.category_name())),
-            (Some(_), Some(Receiver::Strategies(names))) => match names.iter().enumerate().find(|(k, n)| names[..*k].contains(n)) {
-                Some((_, twice)) => said(format!("states the strategy `{twice}` twice")),
-                None if names.is_empty() => said("states that it has strategies, and none of them".into()),
-                None => None,
-            },
+            (Some(_), Some(Receiver::Strategies(all))) => {
+                let runs = || c.asks.is_some() || c.outputs.iter().any(|o| o.says == Some(p.name));
+                match all.iter().enumerate().find(|(k, s)| all[..*k].iter().any(|t| t.name() == s.name())) {
+                    Some((_, twice)) => said(format!("states the strategy `{}` twice", twice.name())),
+                    None if all.is_empty() => said("states that it has strategies, and none of them".into()),
+                    None if all.iter().any(|s| s.knob() != crate::strategy::STRATEGY) => said("states as a strategy a choice of something else".into()),
+                    None if !runs() => said("states strategies, and nothing of its component runs the one picked (`Component::asks`)".into()),
+                    None if c.inputs.iter().any(|q| q.name != p.name && matches!(q.receiver, Some(Receiver::Strategies(_)))) => {
+                        said("states strategies, and so does another input of it: one knob picks one".into())
+                    }
+                    None => None,
+                }
+            }
             _ => None,
         }
     });

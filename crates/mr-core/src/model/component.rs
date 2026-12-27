@@ -55,7 +55,14 @@ pub struct Component {
     /// Of a component a program defines, what tells it in another run of the program; set by
     /// [`crate::Structure::assembled`].
     pub defined: Option<crate::structure::Defined>,
+    /// Of one an input of which states strategies ([`Port::strategies`](fn@Port::strategies)): what
+    /// it is where the one picked wants something ([`crate::strategy`]).
+    pub asks: Option<MakeAsking>,
 }
+
+/// What a component is with the strategy picked for its input: what is given, with what runs that
+/// strategy and says what it wants ([`Port::says`](fn@Port::says)).
+pub type MakeAsking = std::sync::Arc<dyn Fn(Component, &crate::Choice) -> Component + Send + Sync>;
 
 /// What a component states of its scores against its type's reference: a score below 100 % of
 /// a component stating [`Loss::None`] is shown loudly when first recorded
@@ -394,6 +401,7 @@ impl Component {
             settles: None,
             unlisted: None,
             defined: None,
+            asks: None,
         }
     }
     /// The code the component gives for API `api`, if any.

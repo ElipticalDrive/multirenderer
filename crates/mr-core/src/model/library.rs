@@ -4,9 +4,10 @@ use super::*;
 /// Gives a component's declaration.
 pub type MakeComponent = std::sync::Arc<dyn Fn() -> Component + Send + Sync>;
 
-/// `f` held as a [`MakeComponent`].
+/// `f` held as a [`MakeComponent`], the knobs of its strategies the component's
+/// ([`crate::strategy`]).
 pub fn component_maker(f: impl Fn() -> Component + Send + Sync + 'static) -> MakeComponent {
-    std::sync::Arc::new(f)
+    std::sync::Arc::new(move || crate::strategy::with_knobs(f()))
 }
 
 /// `f` held as a [`MakeComponent`], its component of the node type whose placed node is `T`

@@ -136,10 +136,10 @@ impl Line {
     /// Whether a part reading it wants its next value: one has room for it, whatever waits for the
     /// others. A part has room while every edge and output it reads here has
     /// ([`Queue::has_room`]). An observation shows what is made for others: it wants a value
-    /// only where nothing else reads any. A part only hearing what is asked of it wants none
-    /// ([`Queue::only_asked`]).
+    /// only where nothing else reads any. A part only hearing what is asked of it, or what its own
+    /// node took, wants none ([`Queue::runs_nobody`]).
     pub(super) fn is_wanted(&self) -> bool {
-        let read = || self.queues.iter().filter(|(_, q)| !q.unread && !q.only_asked());
+        let read = || self.queues.iter().filter(|(_, q)| !q.unread && !q.runs_nobody());
         let observed = |q: &Queue| matches!(q.by, ReadBy::Observation);
         let alone = read().all(|(_, q)| observed(q));
         let mut has_room: HashMap<&Reader, bool> = HashMap::new();
@@ -152,7 +152,7 @@ impl Line {
     /// How many parts may each have it run, observing it aside: with two, or where the caller asks
     /// for its values, one may miss some.
     pub(super) fn readers(&self) -> usize {
-        let of = self.queues.iter().filter(|(_, q)| !matches!(q.by, ReadBy::Observation) && !q.only_asked());
+        let of = self.queues.iter().filter(|(_, q)| !matches!(q.by, ReadBy::Observation) && !q.runs_nobody());
         of.map(|((_, reader), _)| reader).collect::<HashSet<_>>().len()
     }
 
@@ -285,7 +285,7 @@ pub(super) struct Queue {
 
 /// How a part reads an output of a node of another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Reads {
+pub(crate) enum Reads {
     /// Not at all: another part does, or nobody.
     Not,
     /// As a value: it wants the next one once it took the last.
@@ -293,6 +293,11 @@ pub(super) enum Reads {
     /// As what is asked of it over an edge of its own, the other way ([`crate::back`]): it wants
     /// none, and runs for each that asks for something else than the one before.
     Asked,
+    /// As what a node's runs took or made, read by a function of that node running apart from its
+    /// others that only says what the node wants ([`Port::reads_own`](fn@Port::reads_own)): it
+    /// wants none, and runs once for what waits, whether what it said last is heard or not, so
+    /// what the node wants now takes the place of that.
+    Own,
 }
 
 /// What reads the values of a queue.
@@ -349,9 +354,24 @@ impl Queue {
         }
     }
 
-    /// Whether the part takes nothing here but what is asked of it: it makes nobody run.
-    pub(super) fn only_asked(&self) -> bool {
+    /// Whether the part takes nothing here but what is asked of it: each is whole.
+    fn only_asked(&self) -> bool {
         only_asked(&self.asks)
+    }
+
+    /// How the part reads what it takes here: as values, where it reads any so.
+    pub(super) fn reads(&self) -> Reads {
+        [Reads::Values, Reads::Asked, Reads::Own].into_iter().find(|how| self.asks.contains(how)).unwrap_or(Reads::Values)
+    }
+
+    /// Whether what the part takes here makes nobody run.
+    pub(super) fn runs_nobody(&self) -> bool {
+        self.reads() != Reads::Values
+    }
+
+    /// Whether what its own node took waits here for the part, which is to run for it.
+    pub(super) fn own_waits(&self) -> bool {
+        self.reads() == Reads::Own && (self.again.is_some() || !self.values.is_empty())
     }
 
     /// Whether anything is asked of the part here.

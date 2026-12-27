@@ -13,6 +13,7 @@ pub mod materials;
 pub mod parted;
 #[cfg(test)]
 mod parted_tests;
+pub mod strategy;
 pub mod world_state;
 
 use mr_core::{Category, Parts, Port, TypePart};

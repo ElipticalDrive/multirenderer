@@ -257,7 +257,7 @@ pub type Is<'s> = crate::nodes::changes_volume::ChangesVolume<'s>;
 pub fn component() -> Component {
     kept::component::<Cells>(
         "The non-empty cells in two cuckoo hash tables: a lookup reads at most two slots.",
-        crate::edges::the_world::port("changes").reads("geometry").strategies(&[crate::edges::the_world::world_state::ALL]).asynchronous(),
+        crate::edges::the_world::port("changes").reads("geometry").strategies(crate::edges::the_world::strategy::stated()).asynchronous(),
         voxel_volume::port("volume"),
         Update::Once,
         Some(WGSL),

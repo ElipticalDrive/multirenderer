@@ -2902,11 +2902,13 @@ fn lacking_left_out(c: &Component, modes: &[(&'static str, Mode)], api: &str) ->
 }
 
 /// Each knob of `c` declaring modes but a corner case's (set as a technique keeps it, not
-/// swept) at the mode of its default value, else its first, in their declared order.
+/// swept) and its strategies' ([`crate::strategy`]: they change what is said back over an edge, and
+/// nobody hears it in a check) at the mode of its default value, else its first, in their
+/// declared order.
 fn defaults(c: &Component) -> Vec<(&'static str, Mode)> {
     let case = |k: &crate::KnobDecl| c.cases.covers.iter().any(|d| d.knob == k.name);
     let at = |k: &crate::KnobDecl| *k.modes.iter().find(|m| m.value == k.default_value()).unwrap_or(&k.modes[0]);
-    c.knobs.iter().filter(|k| !k.modes.is_empty() && !case(k)).map(|k| (k.name, at(k))).collect()
+    c.knobs.iter().filter(|k| !k.modes.is_empty() && !case(k) && !crate::strategy::is_of(c, k.name)).map(|k| (k.name, at(k))).collect()
 }
 
 /// Whether a score of `c` at `modes` is judged as one at a knob's end (`end`: it is one): so is
@@ -2954,7 +2956,7 @@ fn at_value(c: &Component, modes: &[(&'static str, Mode)]) -> Option<f64> {
 fn ends(lib: &Library, c: &Component, r: &Component) -> Vec<Vec<(&'static str, Mode)>> {
     let case = |k: &crate::KnobDecl| c.cases.covers.iter().any(|d| d.knob == k.name);
     let base = defaults(c);
-    let numbers = |k: &&crate::KnobDecl| k.modes.is_empty() && !case(k) && !r.knobs.iter().any(|d| d.name == k.name && !d.modes.is_empty());
+    let numbers = |k: &&crate::KnobDecl| k.modes.is_empty() && !case(k) && !crate::strategy::is_of(c, k.name) && !r.knobs.iter().any(|d| d.name == k.name && !d.modes.is_empty());
     let mut sets = vec![];
     for k in c.knobs.iter().filter(numbers) {
         let Some((lo, hi)) = k.range else { continue };

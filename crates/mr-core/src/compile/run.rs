@@ -345,6 +345,13 @@ impl Program {
         self.caller.said.retain(|end, _| says.contains(end) && end.rsplit_once('.').is_none_or(|(node, _)| !made.contains(node)));
     }
 
+    /// The section running function `function` of node `node` starts no run until what this gives
+    /// is dropped; none where that is of the section the caller asks, or of no node.
+    pub fn pause(&self, node: &str, function: &str) -> Option<crate::Paused> {
+        let at = self.producers.iter().find(|p| p.runs(node, function))?;
+        Some(crate::Paused::new(std::slice::from_ref(at)))
+    }
+
     /// What the receivers of input nodes said back over their edges since this was last asked
     /// ([`crate::back`]): per input node of which less than all is wanted, the newest of it, in the
     /// stored form of its type, what several said made one; no words where nothing was said since,

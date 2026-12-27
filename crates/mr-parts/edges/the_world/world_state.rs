@@ -12,9 +12,6 @@ use std::sync::Arc;
 
 use mr_core::{ApiType, Category, Difference, Element, Field, Number, PartBits, Port, Stored, math};
 
-/// The strategy wanting all the edge holds: there is nothing to ask for, so nothing is said back.
-pub const ALL: &str = "all";
-
 /// What an edge carrying a state holds: its words, the head's and then each entry's; none where
 /// nothing is stated.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

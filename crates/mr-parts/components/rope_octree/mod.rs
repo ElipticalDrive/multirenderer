@@ -335,7 +335,7 @@ pub fn component() -> Component {
     // It accepts only worlds spanning less than it holds.
     kept::component::<Octree>(
         "A pointer octree with ropes (neighbour links of its leaves); lookups resume from the last leaf.",
-        crate::edges::the_world::port("changes").reads("geometry").strategies(&[crate::edges::the_world::world_state::ALL]).asynchronous().within(geometry::NEAR_2_29, &[]),
+        crate::edges::the_world::port("changes").reads("geometry").strategies(crate::edges::the_world::strategy::stated()).asynchronous().within(geometry::NEAR_2_29, &[]),
         voxel_volume::port("volume").offers("empty").offers("cursor"),
         Update::Once,
         Some(WGSL),

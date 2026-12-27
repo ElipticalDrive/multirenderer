@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use mr_core::{
-    Access, Builds, BuiltStructure, Component, Domain, DynNode, FnDecl, Io, Isolated, KnobDecl, Knobs, Library, Options, Out, Port, Program, Read, Renderer,
+    Access, Builds, BuiltStructure, Choice, Component, Domain, DynNode, FnDecl, Io, Isolated, KnobDecl, Knobs, Library, Options, Out, Port, Program, Read, Renderer,
     Structure, Write,
     members::{Through, through},
 };
@@ -89,16 +89,20 @@ fn asking() -> Library {
         knobs: vec![KnobDecl { name: "at", ..KnobDecl::NONE }],
         ..Component::new("A planted node.", mr_core::node_maker(new))
     };
-    let inputs = |names| vec![super::port("changes").reads("geometry").strategies(names), world_state::port("told").hears("changes")];
+    let inputs = |strategy: Choice| vec![super::port("changes").reads("geometry").strategies([strategy]), world_state::port("told").hears("changes")];
     let wish = world_state::port("wish").says("changes");
     let all = [
-        ("picky", part(inputs(&["some"]), vec![numbers("out"), wish], |k| Box::new(Picky(k.get("at") as i32, 0, true)))),
-        ("greedy", part(inputs(&["all"]), vec![numbers("out")], |k| Box::new(Picky(k.get("at") as i32, 0, false)))),
+        ("picky", part(inputs(strategy("some")), vec![numbers("out"), wish], |k| Box::new(Picky(k.get("at") as i32, 0, true)))),
+        ("greedy", Component { asks: Some(Arc::new(|c, _| c)), ..part(inputs(strategy("all").idle()), vec![numbers("out")], |k| Box::new(Picky(k.get("at") as i32, 0, false))) }),
         ("both", part(vec![numbers("a"), numbers("b")], vec![numbers("out")], |_| Box::new(Both))),
     ];
     let mut lib = crate::library();
     lib.components_mut().extend(all.map(|(n, c)| (n, mr_core::component_maker(move || c.clone()))));
     lib
+}
+
+fn strategy(name: &'static str) -> Choice {
+    Choice::new::<Picky>(mr_core::strategy::STRATEGY, name, &[], ())
 }
 
 struct Both;

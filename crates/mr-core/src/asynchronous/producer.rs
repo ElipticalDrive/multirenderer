@@ -33,8 +33,9 @@ pub(crate) fn asked_in_runs(producers: &[Producer]) -> AskedInRuns {
     AskedInRuns(producers.iter().map(|p| p.shared.clone()).collect())
 }
 
-/// The producers of a running program made to wait ([`Line::paused`]) until dropped.
-pub(crate) struct Paused(Vec<Arc<Shared>>);
+/// Sections of a running program made to wait, starting no run, until dropped
+/// ([`Program::pause`]).
+pub struct Paused(Vec<Arc<Shared>>);
 
 impl Paused {
     pub(crate) fn new(producers: &[Producer]) -> Paused {
@@ -164,6 +165,7 @@ struct Compiled {
     held: Vec<(String, crate::parts::Held)>,
     arriving: Vec<(String, Arc<Shared>)>,
     nodes: Vec<NodeSpec>,
+    halves: Vec<(String, crate::structure::Half)>,
     knobs: Vec<Vec<f64>>,
     far: Vec<crate::far::Run>,
     handed: BTreeSet<MadeOver>,
@@ -171,6 +173,11 @@ struct Compiled {
 }
 
 impl Compiled {
+    /// Whether it holds function `function` of node `node`, one of its own.
+    fn runs(&self, node: &str, function: &str) -> bool {
+        self.halves.iter().find(|h| h.0 == node).is_none_or(|h| h.1.functions.contains(&function))
+    }
+
     fn of(structure: &BuiltStructure, arrivals: &[Arrival], gates: &[Gate], inputs: &[crate::input::Input], sources: &[Given]) -> Compiled {
         let has = |node: &str| structure.nodes.iter().any(|n| n.id == node);
         Compiled {
@@ -179,6 +186,7 @@ impl Compiled {
             held: structure.held.clone(),
             arriving: arrivals.iter().map(|a| (a.node.clone(), a.shared.clone())).collect(),
             nodes: structure.nodes.clone(),
+            halves: structure.halves.clone(),
             knobs: inputs.iter().filter(|i| has(&i.node)).map(|i| i.knob_values()).collect(),
             far: gates.iter().filter(|g| has(&g.node)).filter_map(Gate::far).cloned().collect(),
             handed: sources.iter().flat_map(|s| &s.gifts).filter_map(|g| match g {
@@ -320,20 +328,27 @@ pub(crate) fn round(producers: &[Producer]) {
 pub(crate) fn mark_read(callers: &[Feed], producers: &[Producer], gives: Option<&Gives>) {
     producers.iter().for_each(|p| p.feeds.iter().for_each(|f| f.wakes(&p.shared)));
     let mut read: Vec<&Feed> = vec![];
-    // A part another only hears runs for its other readers alone: read where they are.
-    let (mut asking, mut todo): (Vec<&Feed>, Vec<&Feed>) = callers.iter().partition(|f| f.only_asks());
-    while let Some(feed) = todo.pop() {
+    // A part another only hears runs for its other readers alone: read where they are; or, saying
+    // what a node of another part wants, for that one's runs: read where it is.
+    let (mut asking, mut todo): (Vec<&Feed>, Vec<&Feed>) = callers.iter().partition(|f| f.runs_nobody());
+    loop {
+        let Some(feed) = todo.pop() else {
+            let is_read = |f: &Feed| read.iter().any(|r| Arc::ptr_eq(&r.0, &f.0)) || gives.is_some_and(|g| Arc::ptr_eq(&g.shared, &f.0));
+            let of = |f: &Feed| producers.iter().filter(|p| Arc::ptr_eq(&p.shared, &f.0)).flat_map(|p| &p.feeds).any(|o| o.is_own() && is_read(o));
+            (todo, asking) = std::mem::take(&mut asking).into_iter().partition(|f| is_read(f) || of(f));
+            if todo.is_empty() {
+                break;
+            }
+            continue;
+        };
         if !read.iter().any(|r| Arc::ptr_eq(&r.0, &feed.0)) {
             let feeds = producers.iter().filter(|p| Arc::ptr_eq(&p.shared, &feed.0)).flat_map(|p| &p.feeds);
-            let (asks, wants): (Vec<&Feed>, Vec<&Feed>) = feeds.partition(|f| f.only_asks());
+            let (asks, wants): (Vec<&Feed>, Vec<&Feed>) = feeds.partition(|f| f.runs_nobody());
             asking.extend(asks);
             todo.extend(wants);
         }
         read.push(feed);
     }
-    let runs = |f: &&Feed| read.iter().any(|r| Arc::ptr_eq(&r.0, &f.0)) || gives.is_some_and(|g| Arc::ptr_eq(&g.shared, &f.0));
-    let heard: Vec<&Feed> = asking.into_iter().filter(runs).collect();
-    read.extend(heard);
     for shared in producers.iter().map(|p| &p.shared).chain(gives.map(|g| &g.shared)) {
         for (key, queue) in &mut shared.lock().queues {
             queue.unread = !read.iter().any(|f| Arc::ptr_eq(&f.0, shared) && f.1.contains(key));
@@ -365,6 +380,11 @@ impl Producer {
     /// Whether `node` is one of its nodes or input nodes.
     pub(crate) fn has(&self, node: &str) -> bool {
         self.nodes.contains(node) || self.inputs.iter().any(|(n, _)| n == node)
+    }
+
+    /// Whether it runs function `function` of node `node`.
+    pub(crate) fn runs(&self, node: &str, function: &str) -> bool {
+        self.compiled.nodes.iter().any(|n| n.id == node && !n.component.is_empty()) && self.compiled.runs(node, function)
     }
 
     /// Whether it holds functions of node `node` and is not the part the node is of
@@ -415,10 +435,10 @@ impl Producer {
     }
 
     /// Whether it may run for another than one of the parts reading it: several do, one asks it for
-    /// something ([`super::queue::Queue::asks_anew`]), or the caller
-    /// sets its values.
+    /// something ([`super::queue::Queue::asks_anew`]), it says what a node of another wants
+    /// ([`super::queue::Queue::own_waits`]), or the caller sets its values.
     pub(crate) fn outruns_a_reader(&self) -> bool {
-        !self.is_task() || self.shared.lock().readers() > 1 || self.feeds.iter().any(Feed::asks)
+        !self.is_task() || self.shared.lock().readers() > 1 || self.feeds.iter().any(|f| f.asks() || f.is_own())
     }
 
     /// Whether the scheduler runs it: not a part made only of input nodes.

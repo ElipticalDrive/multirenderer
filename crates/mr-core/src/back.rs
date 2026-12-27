@@ -18,7 +18,8 @@
 //! it is said of, the two taken together. What is wanted is wanted from the moment the source hears
 //! it: the source's section runs for it, whatever its readers have room for, what it gives waiting
 //! for them by the rule of its kind. Hearing makes nobody run: the receiver's section runs for its
-//! own readers alone, so the two do not drive each other. The same said again makes the source run
+//! own readers alone, so the two do not drive each other; a function of its that says this apart from
+//! its others runs once after each of their runs, whether what it said last is heard or not. The same said again makes the source run
 //! no more, and a newer one takes the place of one not heard yet. In a run in which nothing arrived
 //! nothing new is said: the input hearing it holds the empty value, and whoever hears keeps what it goes by. So what
 //! several say is made one of the newest of each ([`Joining`]), whichever arrived first, on the
@@ -132,7 +133,7 @@ pub(crate) fn carried(structure: &mut BuiltStructure, of: &mut Vec<usize>, lib: 
     for (k, e) in structure.edges.iter().enumerate().filter(|(_, e)| !structure.refused.contains(&e.to)) {
         let Some((c, held)) = node(structure, &e.to) else { continue };
         let Some(back) = held.inputs.iter().find(|p| p.name == e.to.port).and_then(|p| p.back) else { continue };
-        let stated = c.inputs.iter().find(|p| is_at(p.name, &e.to.port)).and_then(|p| p.receiver);
+        let stated = c.inputs.iter().find(|p| is_at(p.name, &e.to.port)).and_then(|p| p.receiver.clone());
         if !matches!(stated, Some(Receiver::Strategies(_))) {
             continue;
         }

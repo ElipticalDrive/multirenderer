@@ -13,7 +13,7 @@ use crate::{
     model::{Out, Write},
     scheduler::{Scheduler, Step, Task, Work, waiting as waiting_for},
 };
-use super::{open::{Gift, HandedClosure}, queue::{Begun, Line, Mark, Nodes, OfPorts, Queue, ReadBy, Reader, Set, Words, changes}};
+use super::{open::{Gift, HandedClosure}, queue::{Begun, Line, Mark, Nodes, OfPorts, Queue, ReadBy, Reader, Reads, Set, Words, changes}};
 
 /// A part as the scheduler and the parts reading it see it: its line and what runs it.
 pub(super) struct Shared {
@@ -218,12 +218,13 @@ pub(super) struct PartProgram {
 impl PartProgram {
     /// One step of the part `shared`: a run, where a part reading it wants its next value
     /// ([`Line::is_wanted`]; `on_arrival`: and a value waits for it) or one asks it for something it
-    /// has not heard yet ([`Queue::asks_anew`]), what it finished given at once. Its program reads
+    /// has not heard yet ([`Queue::asks_anew`]), or what it says goes by a value of its own node that
+    /// waits ([`Queue::own_waits`]), what it finished given at once. Its program reads
     /// the producers it takes values from as the caller's does.
     fn step(&mut self, shared: &Shared) -> Step {
         // Seen with its own line free: who asks may be asked by it too, and look at that line. What
         // is asked after this wakes it again.
-        let asked = self.program.feeds().iter().any(Feed::asks_anew);
+        let asked = self.program.feeds().iter().any(|f| f.asks_anew() || f.any(Queue::own_waits));
         let line = shared.lock();
         if line.held() {
             return Step::Waits;
@@ -450,9 +451,14 @@ impl Feed {
         self.any(Queue::asks)
     }
 
-    /// Whether its reader takes nothing of it but what is asked of it ([`Queue::only_asked`]).
-    pub(super) fn only_asks(&self) -> bool {
-        !self.any(|q| !q.only_asked())
+    /// Whether its reader reads what its own node took here ([`super::queue::Reads::Own`]).
+    pub(super) fn is_own(&self) -> bool {
+        self.any(|q| q.reads() == Reads::Own)
+    }
+
+    /// Whether nothing its reader takes of it makes it run ([`Queue::runs_nobody`]).
+    pub(super) fn runs_nobody(&self) -> bool {
+        !self.any(|q| !q.runs_nobody())
     }
 
     /// Whether `is` holds of any of its reader's queues. A part begun in a switch has none yet, and
@@ -470,9 +476,9 @@ impl Feed {
         }
     }
 
-    /// `reader`, which it feeds, is woken by what is asked of it here.
+    /// `reader`, which it feeds, is woken by what is asked of it here, and by what its own node took.
     pub(super) fn wakes(&self, reader: &Arc<Shared>) {
-        if self.asks() {
+        if self.asks() || self.is_own() {
             self.0.read_by(reader);
         }
     }
@@ -569,8 +575,8 @@ pub(crate) struct Arrival {
     /// that did (the empty value before the first), not the empty value; of a type whose
     /// values are changes, the empty value (no change twice).
     pub(crate) holds: bool,
-    /// The part takes nothing of it but what is asked of it ([`super::queue::Reads::Asked`]).
-    pub(crate) only_asked: bool,
+    /// How the part reads it.
+    pub(crate) reads: Reads,
     /// What its values are made of through the whole structure.
     pub(crate) of: ComesFrom,
 }

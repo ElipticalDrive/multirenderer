@@ -13,7 +13,7 @@
 use std::{collections::HashSet, sync::Arc};
 
 use crate::compile::{Demand, Laid, Needs};
-use super::run::{Arrival, Given, Shared};
+use super::{queue::Reads, run::{Arrival, Given, Shared}};
 
 /// A part, as what it reads and gives is followed through it: what arrives there, its line (none:
 /// it gives nothing), what it gives and whether it is made only of input nodes; laid out.
@@ -31,11 +31,11 @@ pub(super) fn demanded(parts: &[Part]) -> Vec<Demand> {
         Some((q, first..first + sources[at].gifts.len()))
     };
     // What part `p` hears where it needs `needs`: the parts making it, which of what each gives, and
-    // whether it is nothing but what is asked of `p`.
+    // whether it makes them run.
     let makers = |p: usize, needs: &Needs| -> Vec<(usize, usize, bool)> {
         let heard = |a: &Arrival| {
             let (q, all) = given(a)?;
-            Some(all.enumerate().filter(|(port, _)| needs.heard.contains(&(a.node.clone(), *port))).map(|(_, s)| (q, s, a.only_asked)).collect::<Vec<_>>())
+            Some(all.enumerate().filter(|(port, _)| needs.heard.contains(&(a.node.clone(), *port))).map(|(_, s)| (q, s, a.reads == Reads::Values)).collect::<Vec<_>>())
         };
         parts[p].0.0.iter().filter_map(heard).flatten().collect()
     };
@@ -44,7 +44,8 @@ pub(super) fn demanded(parts: &[Part]) -> Vec<Demand> {
     let caller = parts.len() - 1;
     let mut read = HashSet::new();
     let mut todo = vec![(caller, None)];
-    // What is asked of a part makes nobody run: read of a part read for something else.
+    // What is asked of a part makes nobody run, nor what its own node took: read of a part read for
+    // something else, or saying what a node of such a part wants.
     let mut asking: Vec<(usize, usize)> = vec![];
     while let Some((p, gives)) = todo.pop() {
         let laid = parts[p].1;
@@ -52,9 +53,11 @@ pub(super) fn demanded(parts: &[Part]) -> Vec<Demand> {
         for (&e, nodes) in &needs.engines {
             demands[p].open.entry(e).or_default().extend(nodes);
         }
-        let (asks, wants): (Vec<_>, Vec<_>) = makers(p, needs).into_iter().partition(|m| m.2);
+        let (wants, asks): (Vec<_>, Vec<_>) = makers(p, needs).into_iter().partition(|m| m.2);
         asking.extend(asks.into_iter().map(|(q, s, _)| (q, s)));
-        let runs = |read: &HashSet<(usize, usize)>, q| q == caller || read.iter().any(|r| r.0 == q);
+        let is_read = |read: &HashSet<(usize, usize)>, q| q == caller || read.iter().any(|r| r.0 == q);
+        let owns = |q: usize| parts[q].0.0.iter().filter(|a| a.reads == Reads::Own).filter_map(given);
+        let runs = |read: &HashSet<(usize, usize)>, q| is_read(read, q) || owns(q).any(|(of, _)| is_read(read, of));
         let wants: Vec<(usize, usize)> = wants.into_iter().map(|(q, s, _)| (q, s)).filter(|m| read.insert(*m)).collect();
         let (heard, others) = asking.into_iter().partition(|a| runs(&read, a.0));
         asking = others;
