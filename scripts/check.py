@@ -2,8 +2,9 @@
 """Quiet verification: prints only problems and one-line totals; full logs in target/logs/.
 A test module far over its usual time gets a SLOW line (the history: scripts/checktimes.py).
 A test process using no CPU time for MR_CHECK_HANG s (180) and not waiting for a core token is
-named, its stack shown and stopped (`hang --self-check` plants six, and runs wanting one place of
-the machine); a cargo of a test waiting 5 minutes for a file lock is said, with who holds it.
+named, its stack shown and stopped; so is one running far beyond its module's usual time, whatever
+CPU it uses (`checktimes.most`; `hang --self-check` plants both, and runs wanting one place of the
+machine); a cargo of a test waiting 5 minutes for a file lock is said, with who holds it.
 A score worse than its record fails nothing: every run judging scores says each, whole, under a
 heading of its own, though the tests passed.
 Before each step (and each stage of `component`) whose usual time passes 30 s, one line says its
@@ -367,6 +368,8 @@ def says_much(names, gb):
 # is hung: its running tests named,
 # its threads' stacks shown as far as our own crates, and it is stopped (cargo counts it failed).
 # 180 s: a test using the GPU waits seconds on it, and its driver threads spin meanwhile.
+# One whose threads poll more than that is seen by its time alone: hung too is what has run, those
+# waits not counted, for longer than `checktimes.most` gives its module.
 HANG = float(os.environ.get("MR_CHECK_HANG", "180"))
 # A cargo of a test waiting this long (s) for such a lock is said once, with who holds it.
 HELD = 300
@@ -402,9 +405,10 @@ def who(k):
         return f"process {k}"
 
 
-def hang_watch(pid, limit, stop, log=None, poll=5.0, held=HELD, say=print):
+def hang_watch(pid, limit, stop, log=None, poll=5.0, held=HELD, say=print, most=checktimes.UNKNOWN):
     """Watches the processes below `pid` until `stop` is set; returns the report if it ended a
-    hang (the processes killed), else None. A cargo of theirs waiting `held` s for a lock is
+    hang (the processes killed), else None: no CPU time used for `limit` s, or `most` s run, the
+    waits for others (a core token, a lock held elsewhere) in neither. A cargo of theirs waiting `held` s for a lock is
     said by `say`, with who holds it."""
     def below():
         kids = collections.defaultdict(list)
@@ -434,6 +438,7 @@ def hang_watch(pid, limit, stop, log=None, poll=5.0, held=HELD, say=print):
             return None
     ticks = os.sysconf("SC_CLK_TCK") / 2
     last, since = None, time.monotonic()
+    ran, seen = 0.0, since  # The seconds run, no wait among them, up to when it was last looked at.
     waits = {}  # Each waiting cargo: the holder, since when, whether said.
     while not stop.wait(poll):
         ps = below()
@@ -445,13 +450,18 @@ def hang_watch(pid, limit, stop, log=None, poll=5.0, held=HELD, say=print):
                 w[2] = True
                 say(f"{log.name if log else pid}: a cargo has waited {held:.0f} s for a lock held by {who(w[0])}")
         # One held among these processes themselves is no wait for others: its holder is as still.
+        waiting = any(locked(k) for k in cpu) or any(h not in cpu for h in holders.values())
+        now = time.monotonic()
+        ran, seen = ran + (0 if waiting else now - seen), now
         if (last is None or cpu.keys() != last.keys() or sum(cpu.values()) - sum(last.values()) > ticks
-                or any(locked(k) for k in cpu) or any(h not in cpu for h in holders.values())):
-            last, since = cpu, time.monotonic()
-        elif ps and time.monotonic() - since >= limit:
+                or waiting):
+            last, since = cpu, now
+        why = (f"no CPU time used for {limit:.0f} s" if now - since >= limit else
+               f"still running after {ran:.0f} s, far beyond its usual time," if ran >= most else None)
+        if ps and why:
             text = log.read_text(errors="replace") if log else ""
             names = re.findall(r"test (\S+) has been running for over", text)
-            out = [f"HANG: no CPU time used for {limit:.0f} s and no wait for a core token or cargo's lock; "
+            out = [f"HANG: {why} and no wait for a core token or cargo's lock; "
                    f"tests still running: {', '.join(names) or 'unknown (none over 60 s said)'}"]
             for k, _ in ps:
                 r = (subprocess.run(["eu-stack", "-p", str(k)], capture_output=True, text=True)
@@ -499,7 +509,9 @@ def place_self_check():
 
 def hang_self_check():
     """A planted process blocked on a pipe is stopped, and one blocked on a file lock, and a cargo
-    blocked on one held beside it by a process as still; one spinning, one marking that it waits
+    blocked on one held beside it by a process as still, and one that uses CPU time all along but
+    runs beyond the most it may, its test named; one spinning within it, one that spins and marks
+    all along that it waits for a core token, one marking that it waits
     for a core token, a cargo blocked on a lock held elsewhere are not: of that one alone is said
     who holds the lock."""
     import fcntl
@@ -508,6 +520,8 @@ def hang_self_check():
     here.mkdir()
     code = {"pipe": "import os; os.read(os.pipe()[0], 1)",
             "spin": "while True: pass",
+            "far": "while True: pass",
+            "queued": f"f = open({str(here / 'waiting')!r}, 'w')\nwhile True: pass",
             "token": f"import time; f = open({str(here / 'waiting')!r}, 'w'); time.sleep(60)"}
     held = open(here / "lock", "w")
     fcntl.flock(held, fcntl.LOCK_EX)
@@ -516,6 +530,9 @@ def hang_self_check():
     beside = f"import fcntl, os; f = open({str(here / 'beside')!r}, 'w'); fcntl.flock(f, fcntl.LOCK_EX); "
     code["beside"] = (beside + f"os.fork() or (f.close(), os.execv({str(here / 'cargo')!r}, ['cargo', '-c', "
                       f"{beside!r}])); os.read(os.pipe()[0], 1)")
+    log = here / "test-planted.log"
+    log.write_text("test planted::polls has been running for over 60 seconds\n")
+    most = {"far": 2, "queued": 2}
     got, said = {}, {}
     def plant(k, c):
         program = here / "cargo" if k == "cargo" else sys.executable
@@ -524,19 +541,22 @@ def hang_self_check():
         stop = threading.Event()
         t = threading.Timer(4, stop.set)
         t.start()
-        got[k] = hang_watch(p.pid, 2, stop, poll=0.5, held=1, say=said.setdefault(k, []).append)
+        got[k] = hang_watch(p.pid, 2, stop, log if k in most else None, poll=0.5, held=1,
+                            say=said.setdefault(k, []).append, most=most.get(k, checktimes.UNKNOWN))
         t.cancel()
         with contextlib.suppress(OSError):
             os.killpg(p.pid, 9)
         p.wait()
-    with concurrent.futures.ThreadPoolExecutor() as pool:
+    with concurrent.futures.ThreadPoolExecutor(len(code)) as pool:
         list(pool.map(lambda case: plant(*case), code.items()))
     ok = got["pipe"] is not None and got["spin"] is None and got["token"] is None
     ok = ok and got["lock"] is not None and got["cargo"] is None and got["beside"] is not None
+    ok = ok and "still running after" in (got["far"] or "") and "planted::polls" in got["far"] and got["queued"] is None
     ok = ok and len(said["cargo"]) == 1 and f"process {os.getpid()} " in said["cargo"][0] and not said["spin"]
     print(f"hang --self-check: {'ok' if ok else 'FAILED'}")
     if got["pipe"]:
         print(got["pipe"])
+    print(got["far"] or "one using CPU time all along was let run on")
     print("\n".join(said["cargo"]))
     return int(not ok)
 
@@ -545,16 +565,17 @@ if sys.argv[1:] == ["hang", "--self-check"]:
     sys.exit(hang_self_check() | place_self_check())
 
 
-def cargo(args, log, env=None):
+def cargo(args, log, env=None, most=checktimes.UNKNOWN):
+    """Runs cargo; its tests are stopped as hung after `most` s ([`hang_watch`])."""
     with builder(args):
-        return cargo_now(args, log, env)
+        return cargo_now(args, log, env, most)
 
 
 # The most memory (GB) one process of each cargo run held, by its log's name.
 PEAKS = {}
 
 
-def cargo_now(args, log, env):
+def cargo_now(args, log, env, most):
     SHADERS.mkdir(parents=True, exist_ok=True)
     cache = {"__GL_SHADER_DISK_CACHE_PATH": str(SHADERS),
              "__GL_SHADER_DISK_CACHE_SIZE": str(4 << 30),
@@ -574,7 +595,7 @@ def cargo_now(args, log, env):
         watch = args[0] == "test" and "--no-run" not in args
         hung = []
         if watch:
-            t = threading.Thread(target=lambda: hung.append(hang_watch(p.pid, HANG, stop, log)))
+            t = threading.Thread(target=lambda: hung.append(hang_watch(p.pid, HANG, stop, log, most=most)))
             t.start()
         _, w, use = os.wait4(p.pid, 0)
         stop.set()
@@ -831,7 +852,7 @@ def run_tests(files):
             began = time.monotonic()
             s, t = cargo(["test", "-q", "--no-fail-fast", *flags, *more], logs / f"test-{name}.log",
                          {"MR_OPENS": str(opens), "MR_CHECK_COUNTS": str(logs),
-                          **({"MR_CORES": "0"} if module in UNQUEUED else {})})
+                          **({"MR_CORES": "0"} if module in UNQUEUED else {})}, checktimes.most(past.get(module, [])))
         # A module far over its usual time is said (scripts/checktimes.py keeps the history).
         # (A part's time is no module's usual time.)
         took_s = time.monotonic() - began

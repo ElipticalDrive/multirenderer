@@ -13,7 +13,7 @@ wait, `ahead` (prints what `expected` says) and `behind` (notes the run). Alone:
 
 The history is `target/check-times.tsv` (this machine's; a line per binary per run: time, name,
 seconds, status, the tests libtest reported as running for over 60 seconds). No history (a
-fresh tree, CI) leaves the absolute bounds alone.
+fresh tree, CI) leaves the absolute bounds alone: LONG to be said, UNKNOWN to be stopped.
 """
 import pathlib
 import re
@@ -33,6 +33,13 @@ USUAL = 5
 LONG = 600
 # A wait whose usual time passes THRESHOLD seconds is said before it, with that time.
 THRESHOLD = 30
+# A module still running after FAR times its usual time is taken for hung and stopped by `check.py`,
+# but never before FLOOR seconds, wide enough for a module of seconds on a loaded machine.
+# One with no passing run has no usual time: it is stopped after UNKNOWN seconds, more than the
+# longest module took on the slowest machine (CI's, 75 minutes).
+FAR = 10
+FLOOR = 1800
+UNKNOWN = 7200
 
 
 def over_a_minute(text):
@@ -56,6 +63,12 @@ def usual(history):
     """The median seconds of a binary's last passing runs, or None without any."""
     ok = [s for _, s, status, _ in history if status == "ok"][-USUAL:]
     return statistics.median(ok) if ok else None
+
+
+def most(history):
+    """The seconds a module of that history may run before it is taken for hung."""
+    u = usual(history)
+    return UNKNOWN if u is None else max(FLOOR, FAR * u)
 
 
 def note(name, seconds, ok, text, path=None):
@@ -124,6 +137,10 @@ def self_test():
     bad = [(h, want, got) for h, want in cases if (got := expected("w", h)) != want]
     for h, want, got in bad:
         print(f"FAILED: {[x[1] for x in h]}: wanted {want!r}, got {got!r}")
+    for h, want in [([], UNKNOWN), ([run(9, "failed")], UNKNOWN), ([run(9)], FLOOR), ([run(400)], FAR * 400)]:
+        if most(h) != want:
+            bad.append(h)
+            print(f"FAILED: {[x[1] for x in h]}: may run {most(h)} s, wanted {want}")
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         path = pathlib.Path(d) / "times.tsv"
@@ -135,7 +152,7 @@ def self_test():
         if said != want:
             bad.append(said)
             print(f"FAILED: ahead and behind said {said}, wanted {want}")
-    print(f"checktimes --self-test: {'ok' if not bad else 'FAILED'} ({len(cases) + 1} cases)")
+    print(f"checktimes --self-test: {'ok' if not bad else 'FAILED'} ({len(cases) + 5} cases)")
     return int(bool(bad))
 
 
