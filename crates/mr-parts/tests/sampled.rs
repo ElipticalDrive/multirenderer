@@ -41,7 +41,7 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-use mr_testing::{built, end, link, node_of};
+use mr_testing::{built, end, link, node_of, unopened};
 use mr_core::check::Compared;
 use mr_core::feed::Generated;
 use mr_core::guard::Records;
@@ -494,6 +494,8 @@ struct Tally {
     valid: usize,
     ran: usize,
     refused_in_region: usize,
+    /// The seeds of the structures left out, what they ask not to be opened here.
+    unopened: Vec<u64>,
     lasting: BTreeMap<String, usize>,
     equal: usize,
     total: usize,
@@ -512,6 +514,13 @@ struct Tally {
     /// Edges sampled, by timing.
     timings: BTreeMap<&'static str, usize>,
     findings: Vec<String>,
+}
+
+/// Says which seeds' structures `t` left out as not to be opened here, if any.
+fn said_left_out(t: &Tally) {
+    if !t.unopened.is_empty() {
+        println!("{} left out, cannot be opened here: seeds {:?}", t.unopened.len(), t.unopened);
+    }
 }
 
 /// A finding `what` of structure `g` of seed `seed` run over `sizes`: said with the entry
@@ -783,8 +792,14 @@ fn one_structure(t: &mut Tally, seed: u64, drawn: BuiltStructure, sizes: Vec<Siz
     };
     let mut p = match Program::compile_with(&g, &lib, compared(false)) {
         Ok(p) => p,
+        // What this machine cannot open is no finding, and nothing of the structure is judged.
+        Err(invalid) if unopened(&invalid) => {
+            t.unopened.push(seed);
+            println!("seed {seed}: left out, cannot be opened here: {}", mr_core::compile::said(&invalid));
+            return;
+        }
         Err(invalid) => {
-            for i in &invalid {
+            for i in invalid.iter().filter(|i| !unopened(std::slice::from_ref(*i))) {
                 match LASTING.contains(&i.why) {
                     true => *t.lasting.entry(format!("{:?}", i.why)).or_default() += 1,
                     false => finding(t, seed, &drawn, &sizes, format!("refused for a reason the document does not list: {i}")),
@@ -1269,6 +1284,7 @@ fn sampled_valid_structures_run_and_fused_is_measured() {
         t.fusing,
         t.builds,
     );
+    said_left_out(&t);
     println!("held to themselves: {:?}, {} outputs behind a rounding and of no measure not judged; asking for {:?}", t.changed, t.unjudged, t.asked);
     assert!(t.findings.is_empty(), "{} findings:\n{}", t.findings.len(), t.findings.join("\n"));
     let mut each = [Change::Plainly, Change::Home, Change::Split].iter();
@@ -1359,7 +1375,8 @@ fn sampled_structures_drawing_one_component() {
         t.ran,
         t.findings.len()
     );
-    assert!(t.valid > 0, "{name}: no valid structure of {} grown from it by {SEEDS} seeds: it ran in no sampled structure", seeds.len());
+    said_left_out(&t);
+    assert!(t.valid > 0 || !t.unopened.is_empty(), "{name}: no valid structure of {} grown from it by {SEEDS} seeds: it ran in no sampled structure", seeds.len());
     assert!(t.findings.is_empty(), "{name}: {} findings:\n{}", t.findings.len(), t.findings.join("\n"));
 }
 
@@ -1402,6 +1419,7 @@ fn every_held_structure_gives_no_finding() {
         one_structure(&mut t, h.seed, g, sizes);
     }
     println!("{} held, valid {}, ran {}, refused in a region {}, {} outputs not judged", REPLAY.len(), t.valid, t.ran, t.refused_in_region, t.unjudged);
+    said_left_out(&t);
     assert!(t.findings.is_empty(), "{} findings:\n{}", t.findings.len(), t.findings.join("\n"));
 }
 
