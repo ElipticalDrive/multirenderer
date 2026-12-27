@@ -1064,3 +1064,92 @@ fn nothing_that_hears_what_is_asked_keeps_a_dropped_program_s_threads() {
     source.rouse();
     source.wait();
 }
+
+/// Gives a hundred and what is wanted, whenever that is another: a hundred while nothing is.
+struct GivesWanted;
+
+impl crate::asking::Source for GivesWanted {
+    fn asked(&mut self, wanted: &crate::asking::Request, to: &mut crate::asking::Answers) {
+        to.give(vec![100 + wanted.wants.as_deref().and_then(|w| w.first()).copied().unwrap_or(0)], vec![]);
+    }
+}
+
+/// A program of a section saying it wants 7 of a source, [`GivesWanted`], and `between` more, each
+/// reading the one before over an asynchronous edge, the last read by the picture.
+fn wanting_through(between: usize, deterministic: bool) -> (Program, Planting1, Arc<crate::asking::Sourced>) {
+    let planting = Arc::new(Mutex::new(Planting { says: 7, ..Planting::default() }));
+    let mut lib = library(&Heard::default());
+    let Component { inputs, outputs, functions, .. } = lib.component("asks").expect("planted");
+    let of = planting.clone();
+    let wishes = Component { inputs, outputs, functions, ..Component::new("", crate::node_maker(move |_| Box::new(Wishes(of.clone())))) };
+    lib.components_mut().extend([("wishes", crate::component_maker(move || wishes.clone()))]);
+    let s = Structure::default();
+    let mut last = s.node("wishes").named("one");
+    last.read("in", s.input(&list("").category_name()).named("given"));
+    for k in 0..between {
+        let next = s.node("passive").named(&format!("between{k}"));
+        next.read("in", last.out("out")).asynchronous();
+        last = next;
+    }
+    let shows = s.node("passive").named("shows");
+    shows.read("in", last.out("out")).asynchronous();
+    s.output(shows.out("out")).named("out");
+    let mut p = Program::compile_with(&s.built().unwrap_or_else(|e| panic!("{e}")), &lib, unmerged(deterministic)).unwrap_or_else(|e| panic!("{e:?}"));
+    let source = p.source("given", Box::new(GivesWanted)).unwrap();
+    (p, planting, source)
+}
+
+/// Of a chain of sections the first of which says what it wants, what that made before it was
+/// answered waits in the queues, and each run moves it on by one: runs settled before and after
+/// give nothing, then what was given while nothing was wanted. The program says of each that it is
+/// not made of everything given, of the first made of the answer that it is, and of every one
+/// after, though each section always makes a next value.
+#[test]
+fn a_run_is_made_of_everything_given_once_the_answer_went_through_every_section() {
+    for between in 0..4 {
+        let (mut p, _, _source) = wanting_through(between, true);
+        let mut runs = vec![];
+        for _ in 0..between + 6 {
+            let before = p.settled();
+            let shown = ask(&mut p, 1).remove(0);
+            runs.push((before && p.settled(), shown, p.holds_all()));
+        }
+        let first = between + 2;
+        assert!(runs[..first].iter().all(|(settled, shown, all)| *settled && *shown != [107] && !all), "{between} between: {runs:?}");
+        assert!(runs[first..].iter().all(|(_, shown, all)| *shown == [107] && *all), "{between} between: {runs:?}");
+    }
+}
+
+/// So at the sections' own pace: the first run of a settled program shows what was made before the
+/// answer, and what asks for one made of everything given has the answer.
+#[test]
+fn a_picture_to_be_trusted_is_made_of_the_answer_to_what_was_wanted() {
+    for between in 0..4 {
+        let (mut p, _, _source) = wanting_through(between, false);
+        p.settle();
+        assert_eq!(ask(&mut p, 1), [[100]], "{between} between");
+        p.settle();
+        assert!(!p.holds_all(), "{between} between: made before the answer");
+        let (mut p, planting, _source) = wanting_through(between, false);
+        assert_eq!(p.settled_values().unwrap()[0].words[..], [107], "{between} between");
+        planting.lock().unwrap().says = 8;
+        ask(&mut p, between + 2);
+        assert_eq!(p.settled_values().unwrap()[0].words[..], [108], "{between} between: another wish");
+    }
+}
+
+/// A program each run of which wants something else is never made of everything given: whoever
+/// waits is told so, in the time it gave.
+#[test]
+fn a_program_that_never_comes_to_rest_is_not_passed_for_settled() {
+    for deterministic in [true, false] {
+        let (mut p, planting, _source) = wanting_through(1, deterministic);
+        let run = |p: &mut Program| {
+            planting.lock().unwrap().says += 1;
+            p.next_values()
+        };
+        let failed = p.settled_as(std::time::Duration::from_millis(50), run, |o| (&o.name, &mut o.words)).expect_err("something else is wanted in every run");
+        assert!(failed.reason.contains("no run was made of everything given"), "{failed}");
+        assert!(p.settled_values().unwrap()[0].words[..] == [100 + planting.lock().unwrap().says], "once it wants the same");
+    }
+}

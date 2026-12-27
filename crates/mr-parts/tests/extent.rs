@@ -63,8 +63,7 @@ fn third(g: &BuiltStructure, world: &str) -> Option<Vec<u32>> {
     mr_parts::set_size(&mut fed, SCREEN).unwrap();
     fed.frame_settled().unwrap();
     fed.frame_settled().unwrap();
-    fed.program.settle();
-    Some(mr_testing::frame_stored(&mut fed, SCREEN).unwrap().remove(0).1.to_vec())
+    Some(fed.frame_settled().unwrap().remove(0).words.to_vec())
 }
 
 /// The words of the third frame of `g`, each taken settled, its input `sun` fed a sun 0.3 radians
@@ -77,8 +76,7 @@ fn third_fed(g: &BuiltStructure) -> Vec<u32> {
     mr_parts::set_size(&mut fed, SCREEN).unwrap();
     fed.frame_settled().unwrap();
     fed.frame_settled().unwrap();
-    fed.program.settle();
-    mr_testing::frame_stored(&mut fed, SCREEN).unwrap().remove(0).1.to_vec()
+    fed.frame_settled().unwrap().remove(0).words.to_vec()
 }
 
 #[test]

@@ -13,7 +13,7 @@ use crate::{
     model::{Out, Write},
     scheduler::{Scheduler, Step, Task, Work, waiting as waiting_for},
 };
-use super::{open::{Gift, HandedClosure}, queue::{Begun, Line, Mark, Nodes, Crossing, OfPorts, Owed, Queue, ReadBy, Reader, Reads, Set, There, Words, changes}};
+use super::{open::{Gift, HandedClosure}, queue::{Begun, Line, Mark, News, Nodes, brings, Crossing, OfPorts, Owed, Queue, ReadBy, Reader, Reads, Set, There, Words, changes}};
 
 /// A part as the scheduler and the parts reading it see it: its line and what runs it.
 pub(super) struct Shared {
@@ -128,14 +128,16 @@ impl Shared {
 
     /// What a run of the part finished, `finished`, joins what waits for each part reading its
     /// `sources`, `line` its own: of the caller's part and of a producer alike. Of the source nodes
-    /// `kept` it is what they gave before ([`Gives::give`]).
-    fn give(&self, mut line: MutexGuard<Line>, sources: &[Given], finished: &[Finished], kept: &[String]) {
+    /// `kept` it is what they gave before ([`Gives::give`]); of those `new` it is the first made of
+    /// news ([`Given::renewed`]).
+    fn give(&self, mut line: MutexGuard<Line>, sources: &[Given], finished: &[Finished], (kept, new): (&[String], &[(String, u32)])) {
         // The run that finished them: none begins before they are given.
         let run = line.begun;
         for s in sources {
             let value = finished.iter().find(|(n, ..)| *n == s.node).map(|(_, words, mark)| (words, mark));
             let again = line.again || kept.contains(&s.node);
-            s.join(&mut line, value, run, again);
+            let new = new.iter().find(|n| n.0 == s.node).map(|n| n.1);
+            s.join(&mut line, value, run, (again, new));
         }
         drop(line);
         self.joined();
@@ -231,6 +233,8 @@ pub(super) struct PartProgram {
     /// What a run finished, per source node, not given yet: programs are being compiled anew
     /// ([`Line::paused`]).
     pub(super) finished: Option<Vec<Finished>>,
+    /// Of what it finishes next, the first made of news ([`Given::renewed`]).
+    pub(super) new: Vec<(String, u32)>,
     /// The links its gates opened.
     pub(super) links: Arc<crate::gate::Links>,
 }
@@ -295,7 +299,7 @@ impl PartProgram {
         let begun_again = std::mem::take(&mut line.begun_again);
         drop(line);
         self.take(set);
-        self.anew = false;
+        let given = std::mem::take(&mut self.anew) || asked_anew;
         if again {
             self.program.takes_nothing_next();
         }
@@ -307,6 +311,9 @@ impl PartProgram {
         }
         let out = self.run();
         let restarted = self.program.restarted();
+        let mut news = self.program.take_news();
+        news.given |= given;
+        self.new = renewed(&self.sources, &news);
         let mut line = shared.lock();
         line.in_run = false;
         line.restarted.extend(restarted);
@@ -315,7 +322,7 @@ impl PartProgram {
         }
         match out {
             Ok(finished) if line.paused || !line.has_program => self.finished = Some(finished),
-            Ok(finished) => shared.give(line, &self.sources, &finished, &[]),
+            Ok(finished) => shared.give(line, &self.sources, &finished, (&[], &std::mem::take(&mut self.new))),
             Err(f) => {
                 line.failed = Some(f);
                 drop(line);
@@ -329,7 +336,7 @@ impl PartProgram {
     /// What it finished and has not given yet joins what waits on `shared`, its line.
     pub(super) fn give_finished(&mut self, shared: &Shared) {
         if let Some(finished) = self.finished.take() {
-            shared.give(shared.lock(), &self.sources, &finished, &[]);
+            shared.give(shared.lock(), &self.sources, &finished, (&[], &std::mem::take(&mut self.new)));
         }
     }
 
@@ -433,8 +440,9 @@ impl Gives {
     /// waiting for each producer reading it, as those a producer finished do. `known`: the switches
     /// they were made since; `beside`: per source, its labels, the nodes its changes are none for, and
     /// whether it is what the run before gave, kept: that is new to nobody, so a producer owed it is
-    /// given it, it alone ([`Queue::owe`]), and where none is, its words are not made.
-    pub(crate) fn give(&self, known: &Known, beside: Vec<(OfPorts, Nodes, bool)>, mut words: impl FnMut(&Gift) -> Words) {
+    /// given it, it alone ([`Queue::owe`]), and where none is, its words are not made. `news`: what
+    /// was new in the run; a value kept is made of none.
+    pub(crate) fn give(&self, (known, news): (&Known, &News), beside: Vec<(OfPorts, Nodes, bool)>, mut words: impl FnMut(&Gift) -> Words) {
         let mut kept = vec![];
         let finished: Vec<Finished> = self.made().zip(beside).filter_map(|(s, (labels, but, again))| {
             if again {
@@ -446,7 +454,7 @@ impl Gives {
             let value = s.each_made().map(|g| g.map_or_else(unmade, &mut words)).collect();
             Some((s.node.clone(), value, Mark { since: known.since(&s.of), labels, but, number: (0, 0) }))
         }).collect();
-        self.shared.give(self.shared.lock(), &self.sources, &finished, &kept);
+        self.shared.give(self.shared.lock(), &self.sources, &finished, (&kept, &renewed(&self.sources, news)));
     }
 
     /// Per source node, the values every producer reading it took so far ([`Taken`]).
@@ -480,9 +488,10 @@ impl Feed {
     /// value was taken for, what goes beside it, in `taken`; the producer's failure, if
     /// it failed. `kept`: the run may be left, what it took to be taken again ([`Feed::left`]).
     /// `anew`: the arriving nodes that hand on another value than in the run before, one that
-    /// arrived or none where what they held is held no more.
-    pub(crate) fn next(&self, known: &Known, taken: &mut Vec<(String, Mark)>, anew: &mut Vec<String>, kept: bool) -> Option<Failure> {
-        let mut line = self.0.lock();
+    /// arrived or none where what they held is held no more; `news`: those of them made of news.
+    pub(crate) fn next(&self, known: &Known, taken: &mut Vec<(String, Mark)>, (anew, news): (&mut Vec<String>, &mut News), kept: bool) -> Option<Failure> {
+        let mut locked = self.0.lock();
+        let line = &mut *locked;
         line.started = true;
         for key in &self.1 {
             let queue = line.queues.get_mut(key).expect("made with the arriving node");
@@ -499,6 +508,8 @@ impl Feed {
             };
             queue.kept = took.clone().filter(|_| kept);
             queue.held = took.map(|(words, mark)| {
+                let brought = brings(line.first.get(&key.0), queue.number.1, mark.number.1);
+                news.arrived.extend(brought.map(|on| (key.0.clone(), on)));
                 queue.number = mark.number;
                 queue.took = Some(mark.since.clone());
                 anew.push(key.0.clone());
@@ -506,8 +517,8 @@ impl Feed {
                 words
             });
         }
-        self.0.rouse(&line);
-        line.fails().cloned()
+        self.0.rouse(&locked);
+        locked.fails().cloned()
     }
 
     /// Whether its reader reads what its own node made, took or is told here
@@ -523,9 +534,21 @@ impl Feed {
 
     /// Whether `is` holds of any of its reader's queues. A part begun in a switch has none yet, and
     /// is asked for nothing until they are made ([`super::parts::Split::remake`]).
-    fn any(&self, is: impl Fn(&Queue) -> bool) -> bool {
+    pub(super) fn any(&self, is: impl Fn(&Queue) -> bool) -> bool {
         let line = self.0.lock();
         self.1.iter().any(|key| line.queues.get(key).is_some_and(&is))
+    }
+
+    /// Whether what its reader took last is of the newest its producer made ([`Line::newest`]), and
+    /// where it is, whether the producer gave all of it at all. What nothing reads, and what makes
+    /// nobody run, is not asked.
+    pub(super) fn holds_newest(&self) -> Option<bool> {
+        let line = self.0.lock();
+        let read = self.1.iter().filter_map(|key| Some((&key.0, line.queues.get(key).filter(|q| !q.unread && !q.runs_nobody())?)));
+        read.map(|(node, q)| match line.newest(node) {
+            Some(first) => (q.number.1 >= first).then_some(true),
+            None => Some(false),
+        }).try_fold(true, |all, one| Some(all && one?))
     }
 
     /// `owed` is owed its reader ([`Queue::owe`]), the producer woken where it has it to give.
@@ -885,9 +908,33 @@ pub(super) struct Given {
     pub(super) readers: Vec<Reader>,
     /// Per one of them, whether its program makes it ([`super::demand`]).
     pub(super) made: Vec<bool>,
+    /// The arriving nodes of its part its values are made of, each with whether what arrives there
+    /// is made of its values too ([`super::parts::Split`] says them).
+    pub(super) made_of: Vec<(String, bool)>,
+    /// How many other nodes give sections values made of its own that its own are made of.
+    pub(super) round: u32,
+}
+
+/// Of `sources`, those whose values are made of what is new in a run, `news` ([`Given::renewed`]).
+fn renewed(sources: &[Given], news: &News) -> Vec<(String, u32)> {
+    match news.given || !news.arrived.is_empty() {
+        true => sources.iter().filter_map(|s| Some((s.node.clone(), s.renewed(news)?))).collect(),
+        false => vec![],
+    }
 }
 
 impl Given {
+    /// Where its values are made of what is new in a run, `news`, through how many sections more
+    /// that goes on of those its values come back to. A value made of the ones before it is never
+    /// the last: news goes once through every section on such a ring, and no further.
+    fn renewed(&self, news: &News) -> Option<u32> {
+        let through = |(node, on): &(String, u32)| match self.made_of.iter().find(|m| m.0 == *node)?.1 {
+            true => on.checked_sub(1),
+            false => Some(self.round),
+        };
+        news.given.then_some(self.round).max(news.arrived.iter().filter_map(through).max())
+    }
+
     /// Whether its program makes any of it.
     pub(super) fn is_made(&self) -> bool {
         self.made.contains(&true)
@@ -908,10 +955,14 @@ impl Given {
     /// on `line` for each part reading it. For a
     /// part nobody reads, one not made whole is none, and what waits is none any more: read again,
     /// that part starts with a value made from then on, what it makes of them starting over
-    /// ([`super::demand`]). Given `again`, it joins what waits for those owed it.
-    fn join(&self, line: &mut Line, value: Option<(&Vec<Words>, &Mark)>, run: u64, again: bool) {
+    /// ([`super::demand`]). Given `again`, it joins what waits for those owed it; else, where `new`,
+    /// it is the first made of news ([`Line::begins`]).
+    fn join(&self, line: &mut Line, value: Option<(&Vec<Words>, &Mark)>, run: u64, (again, new): (bool, Option<u32>)) {
         let whole = !self.made.contains(&false);
         let number = value.map(|_| line.number(&self.node, again));
+        if let (Some(number), Some(on), false) = (number, new, again) {
+            line.begins(&self.node, number, on);
+        }
         for r in &self.readers {
             let queue = line.queues.get_mut(&(self.node.clone(), r.clone())).expect("made with what gives it");
             if again && !queue.is_owed() {

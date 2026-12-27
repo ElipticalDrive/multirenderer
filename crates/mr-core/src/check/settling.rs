@@ -195,8 +195,7 @@ impl Settling<'_> {
             if frame == 2 {
                 self.next_seeds(&fed, &mut p).map_err(|why| failed("the values of frame 2", &why))?;
             }
-            p.settle();
-            let outputs = p.next_stored().map_err(|why| failed(&format!("frame {frame}"), &why))?;
+            let outputs = p.settled_stored().map_err(|why| failed(&format!("frame {frame}"), &why))?;
             run.push(candidates.as_asked(outputs));
         }
         let words = |frame: usize, name: &str| run[frame].iter().find(|(n, ..)| n == name).map(|(_, w, _)| &w[..]);

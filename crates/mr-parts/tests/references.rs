@@ -698,7 +698,7 @@ fn three_frames(lib: &Library, g: &Generated) -> Option<Vec<Shown>> {
     frames(lib, g, 3)
 }
 
-/// The first `n` frames of the first output of `g`, each taken settled ([`mr_core::Program::settle`]),
+/// The first `n` frames of the first output of `g`, each taken settled ([`mr_core::Program::settled_stored`]),
 /// so that frame K shows the value K of what feeds it; `None` where the device does not open.
 fn frames(lib: &Library, g: &Generated, n: usize) -> Option<Vec<Shown>> {
     let mut p = match mr_core::Program::compile_fed(g, lib, Default::default()) {
@@ -707,8 +707,7 @@ fn frames(lib: &Library, g: &Generated, n: usize) -> Option<Vec<Shown>> {
         Err(e) => panic!("{}{e:?}", g.joined()),
     };
     let mut frame = || {
-        p.settle();
-        p.next_stored().unwrap_or_else(|f| panic!("{}{f}", g.joined())).remove(0)
+        p.settled_stored().unwrap_or_else(|f| panic!("{}{f}", g.joined())).remove(0)
     };
     Some((0..n).map(|_| frame()).map(|(_, words, stored)| (words.to_vec(), stored)).collect())
 }
@@ -1720,8 +1719,7 @@ fn run(said: &str, fed: &Generated, lib: &Library, options: mr_core::Options, la
         for id in reseeded.iter().filter(|_| i > 0) {
             p.set_knob(id, "seed", (i + 1) as f64).unwrap_or_else(|e| panic!("{said}:\n{structure}{e}"));
         }
-        p.settle();
-        let outputs = p.next_stored().unwrap_or_else(|f| panic!("{said}:\n{structure}{f}"));
+        let outputs = p.settled_stored().unwrap_or_else(|f| panic!("{said}:\n{structure}{f}"));
         frames.push(outputs.into_iter().map(|(_, words, _)| words.to_vec()).collect());
     }
     Some((p, frames))

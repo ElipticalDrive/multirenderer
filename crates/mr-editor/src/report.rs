@@ -179,6 +179,7 @@ fn told(status: &Status, graph: &BuiltStructure, library: &Described, out: &mut 
         state_inputs: _,
         // Asked by whoever takes a picture settled, not shown.
         settled: _,
+        holds_all: _,
         // Said by the program (`Program::switching`); not shown yet.
         switching: _,
         asking,

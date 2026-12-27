@@ -212,6 +212,9 @@ impl Program {
                 p.hear(holds);
                 p.run();
                 p.part("give to the producers", Program::give);
+                if !matches!(p.source, Source::Part) {
+                    p.news = Default::default();
+                }
                 p.say_back();
                 let given = |o: &&(String, usize)| p.wants(&o.0) && p.computes(&o.0);
                 let outputs: Vec<_> = p.outputs.iter().filter(given).cloned().collect();
@@ -370,6 +373,7 @@ impl Program {
                 continue;
             }
             let Some(wants) = self.scheduler.asked.hear(&self.hears[k], holds) else { continue };
+            self.news.given = true;
             let end = self.hears[k].clone();
             let given = self.own_input(&end).cloned().ok_or_else(|| format!("no input node `{end}`"));
             let given = given.and_then(|element| self.give_input(&end, &element, wants, crate::label::Labelled::Unasked));
@@ -409,7 +413,8 @@ impl Program {
             beside.push((labels, but, kept));
         }
         let known = std::mem::take(&mut self.known);
-        gives.give(&known, beside, |g| match g {
+        let news = std::mem::take(&mut self.news);
+        gives.give((&known, &news), beside, |g| match g {
             asynchronous::Gift::Stored(n) => {
                 let slot = given.iter().find(|g| g.0 == *n).expect("every output made is kept").1;
                 let handed = match self.taken_there(n, slot) {
@@ -456,7 +461,7 @@ impl Program {
         // One with no far machine to do without is made to its end, or fails.
         let kept = !self.feeds.is_empty() && self.may_be_left();
         let mut anew = vec![];
-        self.failed = self.feeds.iter().find_map(|f| f.next(&self.known, &mut taken, &mut anew, kept));
+        self.failed = self.feeds.iter().find_map(|f| f.next(&self.known, &mut taken, (&mut anew, &mut self.news), kept));
         self.arrived_anew(&anew);
         if self.failed.is_some() || taken.is_empty() {
             self.labels.next(vec![]);
@@ -496,6 +501,11 @@ impl Program {
         if self.failed.is_none() {
             self.failed = self.feeds.iter().find_map(asynchronous::Feed::start);
         }
+    }
+
+    /// What was new in the run just made, taken.
+    pub(crate) fn take_news(&mut self) -> asynchronous::News {
+        std::mem::take(&mut self.news)
     }
 
     /// Whether something new waits for this program in a queue of any producer it reads.
@@ -564,9 +574,10 @@ impl Program {
     }
 
     /// Waits until it is settled ([`Program::settled`]), its producers started where no run did
-    /// yet: a run taken then shows all that was given it, the first too, whatever the pace of its
-    /// sections. What its sources give meanwhile is set at their input nodes as it arrives, for the
-    /// sections as for that run. What takes a picture to compare takes it so.
+    /// yet: a run taken then shows, whatever the pace of its sections, what was given it before they
+    /// first ran. What its sources give meanwhile is set at their input nodes as it arrives, for the
+    /// sections as for that run; what a section made before that waits before what it makes of it,
+    /// so whoever takes one picture to trust asks whether it is made of all ([`Program::settled_as`]).
     pub fn settle(&mut self) {
         // All the sources give as they are asked now is there before a section first runs: one that
         // ran on less has no room for a value more until a run takes that one. Deterministic, a
@@ -598,6 +609,74 @@ impl Program {
             std::thread::yield_now();
         }
     }
+
+    /// Whether the values its last run gave are made of everything given it so far, wherever that
+    /// entered: what its caller set and its sources gave, and what they give for what is wanted of
+    /// them since. Taken settled ([`Program::settle`]) they need not be: what a section made before
+    /// a source answered it waits before what it makes of the answer, and each run moves one value
+    /// on. Told by the numbers of the values taken ([`crate::asynchronous`]), so also of a section
+    /// that always makes a next value, of which something ever waits; no before a section is done.
+    ///
+    /// What a late edge carries is the value of the run before, as the structure says, and is not
+    /// asked for its own.
+    pub fn holds_all(&self) -> bool {
+        self.producers_turn();
+        let told = |input: &String| self.caller.sources.iter().any(|s| s.0.input() == crate::asking::told_of(input).unwrap_or(input));
+        let taken = !self.news.given && !self.caller.answered && self.caller.handed.is_none() && !self.is_asked_anew();
+        taken
+            && asynchronous::settled(&self.producers)
+            && self.caller.sources.iter().all(|s| s.0.took_all())
+            && !self.caller.restarted.iter().any(told)
+            && !self.producers.iter().any(|p| p.has_restarted(|input| told(&input.to_string())))
+            && asynchronous::hold_all(&self.feeds, &self.producers)
+            && self.switching().is_none_or(|s| s.waiting.is_none())
+    }
+
+    /// Runs settled ([`Program::settle`]), `run` each, until what one gave is made of everything given
+    /// so far ([`Program::holds_all`]): that. What makes one picture to be trusted makes it so. An
+    /// output of a type of changes ([`crate::Port::changes`]) holds those of every run it took,
+    /// joined, none lost; `words`: the name and the words of what a run gives. A program whose
+    /// every picture asks its sources for something else never comes to that, nor does one whose
+    /// source goes on giving: after `most` it fails, and says so.
+    pub fn settled_as<T>(&mut self, most: std::time::Duration, mut run: impl FnMut(&mut Program) -> Result<Vec<T>, Failure>, words: fn(&mut T) -> (&str, &mut Arc<[u32]>)) -> Result<Vec<T>, Failure> {
+        let began = std::time::Instant::now();
+        let mut before: HashMap<String, Vec<Arc<[u32]>>> = HashMap::new();
+        loop {
+            self.settle();
+            let mut out = run(self)?;
+            // Its sections done with what the run left them: until then none can say.
+            self.settle();
+            let all = self.holds_all();
+            if !all && began.elapsed() > most {
+                let why = format!("in {} s no run was made of everything given: what is given or asked for goes on changing", most.as_secs_f32());
+                return Err(Failure::new("the program", why));
+            }
+            for (name, words) in out.iter_mut().map(words) {
+                let Some(join) = self.outputs.iter().find(|o| o.0 == name).and_then(|o| self.plan.ports[o.1].changes) else { continue };
+                let given = before.entry(name.into()).or_default();
+                given.push(words.clone());
+                if all && given.len() > 1 {
+                    *words = crate::model::joined(join, &given.iter().map(|w| &w[..]).collect::<Vec<_>>());
+                }
+            }
+            if all {
+                return Ok(out);
+            }
+        }
+    }
+
+    /// [`Program::next_values`] settled so ([`Program::settled_as`]), within [`Program::MOST`].
+    pub fn settled_values(&mut self) -> Result<Vec<Output>, Failure> {
+        self.settled_as(Program::MOST, Program::next_values, |o| (&o.name, &mut o.words))
+    }
+
+    /// [`Program::next_stored`] settled so, within [`Program::MOST`].
+    pub fn settled_stored(&mut self) -> Result<Vec<StoredOutput>, Failure> {
+        self.settled_as(Program::MOST, Program::next_stored, |o| (&o.0, &mut o.1))
+    }
+
+    /// How long whoever has no reason for another time waits for a picture made of everything given.
+    pub const MOST: std::time::Duration = std::time::Duration::from_secs(60);
 
     /// Whether no producer has anything to run, and then no source anything to answer: neither one
     /// it has not given, nor one not taken, nor that the readers of its input node began over in a

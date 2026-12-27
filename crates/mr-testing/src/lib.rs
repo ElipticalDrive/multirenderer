@@ -328,8 +328,8 @@ pub fn fed(program: Program) -> Fed {
     Fed::with(program, tests_world()).unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// The first frame of `p`, taken once what it is fed went through its sections
-/// ([`Program::settle`]): what a node makes of a world comes over an asynchronous edge, so a frame
+/// The first frame of `p` made of everything it is fed
+/// ([`Program::settled_values`]): what a node makes of a world comes over an asynchronous edge, so a frame
 /// not waiting for it may show the world without it.
 pub fn first_settled(p: &mut Fed) -> Vec<Output> {
     p.settled().unwrap_or_else(|e| panic!("{e}"))
@@ -370,7 +370,7 @@ pub trait Framed {
     /// One frame, the worlds fed first.
     fn outputs(&mut self) -> Result<Vec<Output>, Failure>;
     /// One frame, the worlds fed first and gone through the program's sections
-    /// ([`Program::settle`]): what the structure shows of the values fed so far, whatever the pace
+    /// ([`Program::settled_values`]): what the structure shows of the values fed so far, whatever the pace
     /// of its sections.
     fn settled(&mut self) -> Result<Vec<Output>, Failure>;
     /// One frame's words of every output, the worlds fed first.
@@ -402,8 +402,7 @@ impl Framed for Program {
     }
     fn settled(&mut self) -> Result<Vec<Output>, Failure> {
         let _ = feeder(&self.inputs()).feed(self);
-        self.settle();
-        self.next_values()
+        self.settled_values()
     }
     fn stored(&mut self) -> Result<Vec<StoredOutput>, Failure> {
         let _ = feeder(&self.inputs()).feed(self);

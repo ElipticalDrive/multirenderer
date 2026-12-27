@@ -796,3 +796,93 @@ fn what_waits_between_sections_goes_with_the_program() {
     assert_eq!((gone.0.strong_count(), gone.1.strong_count()), (0, 0), "the device and its buffer, held after the program");
     drop((threads, paused));
 }
+
+/// A run is made of everything given once a value set, or a knob, went through every section on
+/// the way: also where the main section gives another what it makes and reads what comes of that,
+/// and on a ring of sections, whose every value is made of the ones before; and no more is asked
+/// though each section always makes a next value.
+#[test]
+fn a_run_tells_whether_it_is_made_of_everything_given() {
+    let comes = |p: &mut Program, what: &str| {
+        let all: Vec<bool> = (0..12).map(|_| p.next_values().map(|_| p.holds_all()).unwrap_or_else(|f| panic!("{f}"))).collect();
+        let first = all.iter().position(|a| *a).unwrap_or_else(|| panic!("{what}: never: {all:?}"));
+        assert!(all[first..].iter().all(|a| *a), "{what}: {all:?}");
+        first
+    };
+    for kind in ["adds", "shows"] {
+        // Through two sections.
+        let (mut p, _) = planted(|s| {
+            let gives = node(s, "gives", "gives", (0, 5));
+            let one = node(s, kind, "one", (10, 0));
+            one.read("a", gives.out("out")).asynchronous();
+            let two = node(s, kind, "two", (11, 0));
+            two.read("a", one.out("out")).asynchronous();
+            show(s, two);
+        });
+        comes(&mut p, kind);
+        for (named, by) in [("gives", 6.0), ("two", 1.0), ("shows", 1.0)] {
+            p.set_knob(named, "by", by).unwrap();
+            assert!(!p.holds_all(), "{kind}: `{named}` set, and no run made since");
+            let first = comes(&mut p, kind);
+            assert_eq!(first == 0, named == "shows", "{kind}: `{named}` shown after {first} runs more");
+        }
+        // What the main section makes, through another section and back into it.
+        let (mut p, _) = planted(|s| {
+            let here = node(s, kind, "here", (12, 0));
+            here.read("a", node(s, "gives", "gives", (0, 5)).out("out")).asynchronous();
+            let there = node(s, kind, "there", (10, 0));
+            there.read("a", here.out("out")).asynchronous();
+            let both = node(s, "shows_both", "both", (11, 0));
+            both.read("a", here.out("out"));
+            both.read("b", there.out("out")).asynchronous();
+            s.output(both.out("out")).named("out");
+        });
+        comes(&mut p, kind);
+        p.set_knob("here", "by", 7.0).unwrap();
+        assert!(comes(&mut p, kind) > 0, "{kind}: what comes back was made before the knob was set");
+    }
+    // A ring, the knob set at the section the picture does not read.
+    let (mut p, _) = planted(|s| {
+        let (one, other) = (node(s, "shows", "one", (10, 1)), node(s, "shows", "other", (11, 1)));
+        one.read("a", other.out("out")).asynchronous();
+        other.read("a", one.out("out")).asynchronous();
+        show(s, one);
+    });
+    comes(&mut p, "a ring");
+    p.set_knob("other", "by", 1000.0).unwrap();
+    let mut last = shown_once(&mut p);
+    assert!(!p.holds_all() && last < 1000, "{last}: made before the knob was set");
+    while !p.holds_all() {
+        last = shown_once(&mut p);
+    }
+    assert!(last >= 1000, "{last}: said to be made of everything, and made before the knob was set");
+}
+
+/// Of the runs made until one is made of everything given, the changes of each are in what is given
+/// then: they came in an earlier one, and are none in the last.
+#[test]
+fn changes_given_before_a_run_is_made_of_everything_are_not_lost() {
+    let program = || planted(|s| {
+        let passes = node(s, "passes", "passes", (12, 0));
+        passes.read("a", node(s, "changes", "changes", (0, 5)).out("out")).asynchronous();
+        s.output(passes.out("out")).named("added");
+        let mut last = node(s, "gives", "gives", (1, 7));
+        for k in 0..3 {
+            let next = node(s, "adds", &format!("adds{k}"), (10 + k, 0));
+            next.read("a", last.out("out")).asynchronous();
+            last = next;
+        }
+        show(s, last);
+    }).0;
+    let words = |all: Vec<super::Output>, name: &str| all.into_iter().find(|o| o.name == name).expect("an output").words.to_vec();
+    let mut p = program();
+    let each: Vec<Vec<u32>> = (0..8).map(|_| words(p.next_values().unwrap(), "added")).collect();
+    assert!(each.concat() == [5] && each.last().unwrap().is_empty(), "given in one run: {each:?}");
+    let all = program().settled_values().unwrap();
+    assert_eq!((words(all.clone(), "added"), words(all, "out")), (vec![5], vec![7]));
+}
+
+/// What output `out` shows in one run.
+fn shown_once(p: &mut Program) -> u32 {
+    p.next_values().unwrap_or_else(|f| panic!("{f}"))[0].words[0]
+}

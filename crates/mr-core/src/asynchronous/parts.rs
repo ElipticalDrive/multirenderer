@@ -119,6 +119,8 @@ impl Source {
             of: self.of.clone(),
             gifts: gifts(&self.ports, &self.closures, |port| output_name(part, &self.node, port)),
             readers: self.readers.iter().map(|r| r.part.map(|k| held[k].clone())).collect(),
+            made_of: vec![],
+            round: 0,
         }
     }
 }
@@ -1126,13 +1128,13 @@ impl Split {
     /// `gift` of producer `k`, of its output `from`, reaches the caller's part as `arrival`, one
     /// value waiting at most, reported under the node making it.
     fn give_caller(&mut self, k: usize, (gift, from): (Gift, &End), arrival: Arrival, (by, reads): (ReadBy, Reads)) {
-        self.parts[k].sources.push(Given { node: arrival.node.clone(), of: from.node.clone(), gifts: vec![gift], readers: vec![None], made: vec![true] });
+        self.parts[k].sources.push(Given { node: arrival.node.clone(), of: from.node.clone(), gifts: vec![gift], readers: vec![None], made: vec![true], made_of: vec![], round: 0 });
         let shown = from.node.clone();
         self.arrive(None, arrival, Some(1), (shown.clone(), shown), (by, vec![reads]));
     }
 
     /// Says of everything arriving what it is made of through the whole structure
-    /// ([`ComesFrom`]).
+    /// ([`ComesFrom`]), and of every source which of what arrives in its part.
     fn follow(&mut self, whole: &Whole, lib: &Library, inputs: &[crate::input::Input]) {
         let nodes = &whole.structure.nodes;
         // Per node, those it reads; and those its functions read where it holds no state.
@@ -1218,6 +1220,24 @@ impl Split {
                 }
                 let fills = handed_by.into_iter().filter(|&m| whole.is_input(m)).map(|m| nodes[m].id.clone()).collect();
                 a.of = ComesFrom { back, behind: all, fills, again, way, constants };
+            }
+        }
+        // Per node giving a section something, what it is made of.
+        let sources = self.parts.iter().flat_map(|p| &p.sources).chain(self.gives.iter().flat_map(|g| &g.sources));
+        let made_of: HashMap<usize, Vec<usize>> = sources.filter_map(|s| whole.node(&s.of)).map(|n| (n, behind(n, &before))).collect();
+        let callers = (&self.callers.nodes, &self.arrivals, self.gives.iter_mut().flat_map(|g| &mut g.sources).collect::<Vec<_>>());
+        let parts = self.parts.iter_mut().map(|p| (&p.structure.nodes, &p.arrivals, p.sources.iter_mut().collect::<Vec<_>>()));
+        for (held, arrivals, sources) in parts.chain([callers]) {
+            let here = |m: usize| held.iter().any(|h| h.id == nodes[m].id) && !arrivals.iter().any(|a| a.node == nodes[m].id);
+            // Followed no further than what arrives in the part.
+            let within: Vec<Vec<usize>> = (0..nodes.len()).map(|m| if here(m) { before[m].clone() } else { vec![] }).collect();
+            for s in sources {
+                let Some(n) = whole.node(&s.of) else { continue };
+                let read: HashSet<usize> = before[n].iter().flat_map(|&m| behind(m, &within)).collect();
+                let comes_back = |m: usize| made_of.get(&m).is_some_and(|of| of.contains(&n));
+                let arriving = arrivals.iter().filter_map(|a| Some((a, node_of(&a.node)?))).filter(|(_, m)| read.contains(m));
+                s.made_of = arriving.map(|(a, m)| (a.node.clone(), comes_back(m))).collect();
+                s.round = made_of[&n].iter().filter(|&&m| m != n && comes_back(m)).count() as u32;
             }
         }
     }

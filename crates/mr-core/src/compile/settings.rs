@@ -107,6 +107,7 @@ impl Program {
             },
         };
         self.unchanged.run_anew();
+        self.news.given = true;
         self.keep_knob(node, knob, value);
         if !switched {
             self.knobs_changed();
@@ -359,6 +360,7 @@ impl Program {
             }
             let compared = self.unchanged.counts();
             let changed = self.giver(name)?.set(words, compared, whole)?;
+            self.news.given |= changed || !compared;
             self.input_changed(name, changed);
             self.labels.enter([(name.to_string(), label)]);
         }
@@ -463,6 +465,7 @@ impl Program {
         let giver = self.giver(name)?;
         let words = crate::input::with_fields(&giver.port, giver.value.as_ref().map(|v| v.one().to_vec()), &[(field.to_string(), value)])?;
         let changed = giver.set(words.expect("fields given").into(), compared, true)?;
+        self.news.given |= changed || !compared;
         self.input_changed(name, changed);
         self.labels.enter([(name.to_string(), label)]);
         Ok(())
@@ -705,6 +708,7 @@ impl Program {
         if self.left_out_node(node).is_some() {
             return Ok(());
         }
+        self.news.given = true;
         // The part running a far machine's node is the one its run is of.
         let run = match &self.source {
             Source::BuiltStructure(s) => crate::far::run_with(s, node),

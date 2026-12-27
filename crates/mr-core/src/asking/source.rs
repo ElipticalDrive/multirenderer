@@ -296,6 +296,13 @@ impl Sourced {
         !lock(&self.line).given.is_empty()
     }
 
+    /// Whether all it has to give for what is wanted of it was given and taken, whether it is asked
+    /// at its own pace or as a run begins.
+    pub(crate) fn took_all(&self) -> bool {
+        let line = lock(&self.line);
+        line.given.is_empty() && !line.roused && !line.unsettled && line.heard == Some(line.wanted.number)
+    }
+
     /// Whether it does nothing until something changes for it: its request is answered, it is
     /// settled and no step of it is under way; `taken`: and nothing it gave waits to be taken. A
     /// source not settled is asked again. Deterministic, it runs with the program's next run only.

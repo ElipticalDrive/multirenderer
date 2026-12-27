@@ -15,7 +15,7 @@ use crate::{
     label::{Asking, Labelled},
     scheduler::{Scheduler, Work},
 };
-use super::{open::Gift, parts::Part, queue::{Crossing, Line, Mark, Reader}, run::{Arrival, ComesFrom, Feed, Given, Gives, PartProgram, Runs, Shared, Stopped, Taken, drop_contained}};
+use super::{open::Gift, parts::Part, queue::{Crossing, Line, Mark, Queue, Reader}, run::{Arrival, ComesFrom, Feed, Given, Gives, PartProgram, Runs, Shared, Stopped, Taken, drop_contained}};
 
 /// The producers of a program ([`Program::asked_in_runs`]).
 pub struct AskedInRuns(Vec<Arc<Shared>>);
@@ -317,6 +317,34 @@ impl Lines {
 /// (for room, a value, a reader's run, a failure taken), seen at one moment.
 pub(crate) fn settled(producers: &[Producer]) -> bool {
     producers.first().is_none_or(|p| p.shared.scheduler.settled(producers.iter().map(|p| &p.shared.task)))
+}
+
+/// Whether what a program took last of `feeds`, some of `producers` making it, is made of everything
+/// given them so far, none of them running: each value it holds is no older than the first its
+/// maker made of the news it took last ([`Line::newest`]), that maker has taken all it was given,
+/// and so of whatever the maker holds. So too of what is said back for a node: who says it holds
+/// what it is said by.
+pub(crate) fn hold_all(feeds: &[Feed], producers: &[Producer]) -> bool {
+    let of = |f: &Feed| producers.iter().find(|p| Arc::ptr_eq(&p.shared, &f.0));
+    let says = |p: &&Producer| p.shared.lock().says;
+    if feeds.iter().chain(producers.iter().filter(says).flat_map(|p| &p.feeds)).any(|f| f.any(Queue::own_waits)) {
+        return false;
+    }
+    let mut todo: Vec<&Feed> = feeds.iter().chain(producers.iter().filter(says).flat_map(|p| &p.feeds)).collect();
+    let mut seen: Vec<&Arc<Shared>> = vec![];
+    if producers.iter().filter(says).any(|p| !p.took_all()) {
+        return false;
+    }
+    while let Some(f) = todo.pop() {
+        let Some(gave) = f.holds_newest() else { return false };
+        let Some(p) = of(f).filter(|p| p.is_task() && !seen.iter().any(|s| Arc::ptr_eq(s, &f.0))) else { continue };
+        seen.push(&f.0);
+        if !p.took_all() || !gave && !p.stands_on_arrival() {
+            return false;
+        }
+        todo.extend(&p.feeds);
+    }
+    true
 }
 
 /// A program about to settle: each of `producers` that never ran and reads another that never did
@@ -663,6 +691,9 @@ impl Producer {
         }
         for (news, node, words, label) in given {
             let number = line.number(&node, news != News::Value);
+            if news == News::Value {
+                line.begins(&node, number, 0);
+            }
             let mark = Mark { labels: label.is_asked().then(|| Arc::from([label])), number: (number, number), ..Mark::default() };
             for r in self.sources.iter().filter(|s| s.node == node).flat_map(|s| &s.readers) {
                 let queue = line.queues.get_mut(&(node.clone(), r.clone())).expect("made with the producer");
@@ -716,6 +747,19 @@ impl Producer {
         self.compiled.far.iter()
     }
 
+    /// Whether a run of it took all it was given: values set, knobs, what is asked of it.
+    fn took_all(&self) -> bool {
+        let took = self.shared.program().as_ref().is_none_or(|r| {
+            r.finished.is_none() && !(r.anew && r.runs != Runs::OnArrival) && !r.program.is_asked_anew()
+        });
+        took && self.shared.lock().set.is_empty()
+    }
+
+    /// Whether it gives nothing until something arrives: having given nothing, it was given nothing.
+    fn stands_on_arrival(&self) -> bool {
+        self.shared.program().as_ref().is_none_or(|r| r.runs == Runs::OnArrival)
+    }
+
     /// Its nodes and the engines its program runs on.
     pub(crate) fn runs_on(&self) -> (Arc<BTreeSet<String>>, Vec<Engine>) {
         (self.nodes.clone(), self.engines.clone())
@@ -755,7 +799,7 @@ impl Producer {
     pub(super) fn take_over(&mut self, remade: Remade, switch: u64) -> Vec<String> {
         let mut restarted = vec![];
         let Remade { edges, sources, made_of, nodes, called, inside, runs, anew } = remade;
-        let read = |sources: &[Given]| sources.iter().map(|s| (s.node.clone(), s.readers.clone())).collect::<Vec<_>>();
+        let read = |sources: &[Given]| sources.iter().map(|s| (s.node.clone(), s.readers.clone(), s.made_of.clone(), s.round)).collect::<Vec<_>>();
         if let Some(Anew { program, map, brought, seen, changed }) = anew {
             self.feeds = program.feeds().to_vec();
             self.hears = program.hears_any();
@@ -944,7 +988,7 @@ pub(super) fn start(part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::
             arrivals.iter().for_each(|a| a.shared.read_by(shared));
         }
         program.heard_by(crate::asking::Hearer::Section(Arc::downgrade(shared) as _));
-        *shared.program() = Some(PartProgram { program, sources, runs, anew: true, finished: None, links });
+        *shared.program() = Some(PartProgram { program, sources, runs, anew: true, finished: None, new: vec![], links });
         let mut line = shared.lock();
         line.has_program = true;
         shared.rouse(&line);

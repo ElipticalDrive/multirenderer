@@ -744,12 +744,10 @@ impl Fed {
         self.program.next_values()
     }
 
-    /// [`Fed::frame`], taken once what was fed went through the program's sections
-    /// ([`Program::settle`]).
+    /// [`Fed::frame`], made of everything fed so far ([`Program::settled_values`]).
     pub fn frame_settled(&mut self) -> Result<Vec<Output>, Failure> {
         self.fed()?;
-        self.program.settle();
-        self.program.next_values()
+        self.program.settled_values()
     }
 
     /// [`Program::next_stored`], the worlds and the frame's number fed first.

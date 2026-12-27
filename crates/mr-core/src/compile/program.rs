@@ -1001,6 +1001,7 @@ impl Program {
                     empty_now: HashSet::new(),
                     left_out: HashMap::new(),
                     arrived_but: vec![],
+                    news: crate::asynchronous::News { given: true, arrived: vec![] },
                     takes_nothing: false,
                     held_only: false,
                     turns: super::turns::Turns::default(),

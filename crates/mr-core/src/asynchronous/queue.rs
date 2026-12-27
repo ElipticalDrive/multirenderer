@@ -85,9 +85,31 @@ pub(super) struct Line {
     whole: BTreeSet<String>,
     /// Per source node, how many values of it were given: the number of the last ([`Mark::number`]).
     given: HashMap<String, u64>,
+    /// Per source node, the number of the first value of it made since what the part takes, or was
+    /// given, last became another ([`News`]): those from it on are made of all of that, those before
+    /// it are not. Beside it how many sections more the news goes on through that its values come
+    /// back to; what goes on through more stands before.
+    pub(super) first: HashMap<String, Vec<(u64, u32)>>,
     /// It gives nothing and only says what a node of a part that is read wants
     /// ([`super::producer::mark_read`]): it runs for whatever it reads.
     pub(super) says: bool,
+}
+
+/// What is new in a run of a part: what its values are made of is another than in the run before.
+/// A value made again of the same is none, so a section always making a next one says nothing new.
+#[derive(Default)]
+pub(crate) struct News {
+    /// Something was given the part itself: a value set, a knob, a structure, a wish it heard.
+    pub(crate) given: bool,
+    /// The arriving nodes that took the first value made of news, each with how many sections more
+    /// that goes on through ([`Line::first`]).
+    pub(crate) arrived: Vec<(String, u32)>,
+}
+
+/// The most sections more, of those `first` says, news goes on through that value `now` brings to
+/// who took value `was` before; none where it brings none.
+pub(super) fn brings(first: Option<&Vec<(u64, u32)>>, was: u64, now: u64) -> Option<u32> {
+    first?.iter().filter(|f| was < f.0 && f.0 <= now).map(|f| f.1).max()
 }
 
 /// State made of what a node of a part gives, begun again in another part since that one's last run
@@ -146,6 +168,20 @@ impl Line {
             *given += 1;
         }
         *given
+    }
+
+    /// Value `number` of source node `node` is the first made of news, which goes on through `on`
+    /// sections more of those its values come back to.
+    pub(super) fn begins(&mut self, node: &str, number: u64, on: u32) {
+        let first = self.first.entry(node.into()).or_default();
+        first.retain(|f| f.1 > on);
+        first.push((number, on));
+    }
+
+    /// The first value of source node `node` made of all its part took and was given so far; none
+    /// where it gave none.
+    pub(super) fn newest(&self, node: &str) -> Option<u64> {
+        self.first.get(node)?.last().map(|f| f.0)
     }
 
     /// Whether a part reading it is owed what was given ([`Queue::owe`]).

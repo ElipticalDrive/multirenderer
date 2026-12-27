@@ -373,6 +373,9 @@ pub struct Program {
     /// state began again since they were made: an arriving node, or an input node holding changes
     /// set before.
     arrived_but: Vec<(usize, crate::asynchronous::Nodes)>,
+    /// What is new since its last run began, or in the one under way: what it was given, and what
+    /// arrived.
+    news: asynchronous::News,
     /// The next run takes nothing that arrived ([`Program::takes_nothing_next`]).
     takes_nothing: bool,
     /// The run under way, or else the last, takes nothing that arrived.

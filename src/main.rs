@@ -516,12 +516,12 @@ fn how(h: &EdgeHow) -> String {
     }
 }
 
-/// The frame `shot` of `renderer`, taken again, no time moving, until one is taken of a renderer
-/// settled before it and after: nothing its worlds `fed` are asked for is on its way, what they gave
-/// was taken, and no section has anything new to make ([`mr_core::Status::settled`]). Settled only
-/// after it, a section may have made the world just too late for the frame. One that failed is itself.
-fn settled(renderer: &dyn Isolated, mut fed: Option<&mut Feeder>, mut shot: mr_core::renderer::Shot) -> Result<mr_core::renderer::Shot, mr_core::Failure> {
-    let mut before = false;
+/// The frame `shot` of `renderer`, taken again, no time moving, until one is made of everything its
+/// worlds `fed` give for what it asks of them ([`mr_core::Status::holds_all`]). One that failed is
+/// itself. A program whose every frame asks for something else, or whose worlds go on giving, never
+/// comes to that: after `most` the last frame is kept and said to be none.
+fn settled(renderer: &dyn Isolated, mut fed: Option<&mut Feeder>, mut shot: mr_core::renderer::Shot, most: std::time::Duration) -> Result<(mr_core::renderer::Shot, bool), mr_core::Failure> {
+    let began = std::time::Instant::now();
     while shot.outputs.is_ok() {
         let given = match &mut fed {
             Some(fed) => {
@@ -530,15 +530,16 @@ fn settled(renderer: &dyn Isolated, mut fed: Option<&mut Feeder>, mut shot: mr_c
             }
             None => true,
         };
-        let now = given && renderer.status().wait()?.settled;
-        if before && now {
+        if given && renderer.status().wait()?.holds_all {
             break;
         }
-        before = now;
+        if began.elapsed() > most {
+            return Ok((shot, false));
+        }
         std::thread::yield_now();
         shot = renderer.shoot_with(vec![], vec![], true).wait()?;
     }
-    Ok(shot)
+    Ok((shot, true))
 }
 
 /// The inputs of the renderer named `path` given the frame's size `size` (none when `None`): each
@@ -924,7 +925,12 @@ fn run(args: &[String]) -> Result<(), String> {
             let mut windowed = vec![];
             let one = paths.len() == 1;
             for ((((r, reply), stem), path), mut fed) in renderers.into_iter().zip(replies).zip(stems(paths)).zip(paths).zip(worlds) {
-                match reply.wait().and_then(|shot| settled(&*r, fed.as_mut(), shot)).and_then(|shot| shot.outputs) {
+                let kept = reply.wait().and_then(|shot| settled(&*r, fed.as_mut(), shot, Program::MOST));
+                if let Ok((_, false)) = kept {
+                    let waited = Program::MOST.as_secs();
+                    eprintln!("{}: not settled: in {waited} s no frame was made of everything its worlds gave, which goes on changing; the last is kept", r.name());
+                }
+                match kept.and_then(|(shot, _)| shot.outputs) {
                     Ok(outputs) => {
                         let dir = if one { out.to_path_buf() } else { out.join(stem) };
                         let shown = deliver(&dir, &outputs, !one)?;
@@ -1247,7 +1253,9 @@ mod tests {
             std::thread::yield_now();
         }
         let image = |shot: mr_core::renderer::Shot| shot.outputs.unwrap().into_iter().find(|o| o.name == "image").expect("an image").words;
-        let kept = image(settled(&r, Some(&mut fed), first).unwrap());
+        let (kept, all) = settled(&r, Some(&mut fed), first, Program::MOST).unwrap();
+        assert!(all, "made of everything given");
+        let kept = image(kept);
         assert!(kept.chunks(3).any(|c| c != &kept[..3]), "one colour: no world");
         assert!(kept == image(r.shoot_with(vec![], vec![], true).wait().unwrap()), "a later frame shows more");
     }

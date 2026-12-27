@@ -162,9 +162,11 @@ crate::wire::wired! {
         pub replaced: Vec<(String, u64)>,
         /// Per source node of an asynchronous edge, how many values have arrived.
         pub arrived: Vec<(String, u64)>,
-        /// Whether, its inputs left as they are, its next frame has nothing new to show
-        /// ([`Program::settled`]).
+        /// Whether, its inputs left as they are, no section has anything to run and no source
+        /// anything to answer ([`Program::settled`]).
         pub settled: bool,
+        /// Whether its last frame was made of everything given it so far ([`Program::holds_all`]).
+        pub holds_all: bool,
         /// The input nodes filling its nodes' state ([`Program::state_inputs`]).
         pub state_inputs: Vec<String>,
         /// The switchable set and what is compiled for it ([`Program::switching`]).
@@ -236,6 +238,7 @@ impl Status {
             replaced: program.replaced(),
             arrived: program.arrived(),
             settled: program.settled(),
+            holds_all: program.holds_all(),
             state_inputs: program.state_inputs(),
             switching: program.switching(),
             asking: program.asking(),
@@ -307,6 +310,7 @@ impl Status {
             replaced: vec![],
             arrived: vec![],
             settled: true,
+            holds_all: true,
             state_inputs: vec![],
             switching: None,
             asking: Default::default(),
