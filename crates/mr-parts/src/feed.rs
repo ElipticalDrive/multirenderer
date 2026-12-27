@@ -144,7 +144,7 @@ pub struct After {
 struct Held {
     join: ChangesJoin,
     between: fn(from: &[u32], to: &[u32]) -> Vec<u32>,
-    /// The changes given, oldest first, none empty: all but the newest settled now and then
+    /// The changes given, oldest first, none empty: those before the newest settled now and then
     /// into what differs from the first value ([`Held::take`]).
     later: Vec<Vec<u32>>,
     /// The words of the first value, and those the changes had when last settled.
@@ -186,8 +186,9 @@ impl Held {
     /// Takes in the change `value`, just given. Once the changes before it hold more words than
     /// the first value and twice what they had when last settled, they become what differs from
     /// the first value (`first` makes it): what is held stays within that, however many were
-    /// given, and settling costs about as much as the changes did. The newest stands whole, as
-    /// readers may not have had it: it may take away what the first value never held.
+    /// given, and settling costs about as much as the changes did. What one settled took away that
+    /// the first value never held is not in it: what readers may have missed stands apart
+    /// ([`Whole::unheard`]).
     fn take(&mut self, value: &[u32], first: impl FnOnce() -> Vec<u32>) {
         if value.is_empty() {
             return;
@@ -210,6 +211,22 @@ fn said_of(input: &str, inputs: &[(String, String)]) -> bool {
     inputs.iter().any(|(name, _)| *name == told)
 }
 
+/// Changes made one after another, oldest first: joined into one whenever they came to twice what
+/// they were when last joined, so that many cost about as much as they hold words.
+#[derive(Default)]
+struct Unheard {
+    values: Vec<Vec<u32>>,
+    joined: usize,
+}
+
+impl Unheard {
+    fn as_one(&self, join: ChangesJoin) -> Vec<u32> {
+        let mut one = vec![];
+        join(&self.values.iter().map(Vec::as_slice).collect::<Vec<_>>(), &mut one);
+        one
+    }
+}
+
 /// The source of a world's member given whole: a value for each tick of its clock, the first all
 /// there is and, of changes, each later one what changed. Its first answer and the one for
 /// readers that hold nothing any more are what holds now: of changes the first value and every
@@ -225,8 +242,10 @@ struct Whole {
     feed: Option<crate::Feed>,
     /// Of changes, what its readers hold beyond its first value.
     held: Option<Held>,
-    /// The newest value, where that is changes and not the first: a reader may not have had it.
-    newest: Vec<u32>,
+    /// Of changes: what its readers may not have had of those after the first value, which is what
+    /// was made since it was last asked for the values one by one, and of a world set anew among
+    /// them what that takes away.
+    unheard: Unheard,
     /// The ticks its values are made up to, how many values that is in all and of its feed as
     /// set, and whether any was given.
     at: u32,
@@ -245,32 +264,43 @@ impl Whole {
         let now = self.clock.settings();
         if now.times != self.settings.times {
             let before = if self.held.is_some() { self.now() } else { vec![] };
-            (self.settings, self.feed, self.newest, self.made) = (now, None, vec![], 0);
+            (self.settings, self.feed, self.made) = (now, None, 0);
             self.held = Held::of(&self.port, before);
         }
         (self.at, self.count, self.made) = (self.at.wrapping_add(1), self.count.wrapping_add(1), self.made + 1);
         let Some(feed) = &mut self.feed else {
             let first = self.feed.insert((self.new)(&self.settings.values))();
-            return match &mut self.held {
-                Some(held) => held.begin(first),
-                None => first,
-            };
+            let Some(held) = &mut self.held else { return first };
+            let value = held.begin(first);
+            let gone = held.later.clone();
+            gone.into_iter().for_each(|v| self.missed(v));
+            return value;
         };
         let value = feed();
         if let Some(held) = &mut self.held {
             held.take(&value, || (self.new)(&self.settings.values)());
-            self.newest.clone_from(&value);
+            self.missed(value.clone());
         }
         value
     }
 
+    /// Its readers may not have had the changes `value`, made after those they may not have had.
+    fn missed(&mut self, value: Vec<u32>) {
+        let join = self.port.changes.expect("asked of changes only");
+        self.unheard.values.push(value);
+        if self.unheard.values.iter().map(Vec::len).sum::<usize>() > 2 * self.unheard.joined {
+            let one = self.unheard.as_one(join);
+            self.unheard = Unheard { joined: one.len(), values: vec![one] };
+        }
+    }
+
     /// All its readers hold now, as changes for a reader made anew and for one that heard all but
-    /// the newest. Asked of changes only.
+    /// what is unheard. Asked of changes only.
     fn now(&self) -> Vec<u32> {
         let (join, held) = (self.port.changes.expect("asked of changes only"), self.held.as_ref().expect("of changes"));
         let held = if self.feed.is_some() { held.now(&(self.new)(&self.settings.values)()) } else { held.before.clone() };
         let mut all = vec![];
-        join(&[&self.newest, &held], &mut all);
+        join(&[&self.unheard.as_one(join), &held], &mut all);
         all
     }
 }
@@ -279,6 +309,10 @@ impl Source for Whole {
     fn asked(&mut self, wanted: &Request, to: &mut Answers) {
         let ticks = self.clock.ticks();
         let mut values = vec![];
+        // Asked for the next values, the readers took those before.
+        if self.at != ticks && !wanted.anew {
+            self.unheard = Unheard::default();
+        }
         while self.at != ticks {
             values.push(self.next());
         }
@@ -310,8 +344,8 @@ fn source(world: &World, name: &str, port: &mr_core::Port, clock: Clock, in_part
     }
     let (settings, held, whole) = (clock.settings(), Held::of(port, vec![]), parting.map(|p| p.whole));
     // One first held while the others go on gives first what they hold: it began with them.
-    let (port, feed, newest, at) = (port.clone(), None, vec![], settings.since);
-    Some(Box::new(Whole { new, clock, port, settings, feed, held, newest, at, count: 0, made: 0, answered: false, whole }))
+    let (port, feed, unheard, at) = (port.clone(), None, Unheard::default(), settings.since);
+    Some(Box::new(Whole { new, clock, port, settings, feed, held, unheard, at, count: 0, made: 0, answered: false, whole }))
 }
 
 /// One input node fed.
@@ -886,7 +920,7 @@ mod tests {
         let clock = Clock { world: Some(0), ..Clock::default() };
         clock.time().worlds.push(Set { values: vec![0.0], ..Set::default() });
         let settings = clock.settings();
-        let mut beside = Whole { new: moving, clock, port, settings, feed: None, held, newest: vec![], at: 0, count: 0, made: 0, answered: false, whole: None };
+        let mut beside = Whole { new: moving, clock, port, settings, feed: None, held, unheard: Unheard::default(), at: 0, count: 0, made: 0, answered: false, whole: None };
         let (first, moved) = ((SIDE * SIDE * SIDE * 4) as usize, (2 * SIDE * SIDE * 4) as usize);
         for step in 0..3000 {
             if step % 7 == 3 {
@@ -985,6 +1019,55 @@ mod tests {
             kept.hear(&feeder.values(&[]));
             assert_eq!(kept.0, filled(0, steps + 1), "the feed goes on after {steps} steps");
         }
+    }
+
+    /// Sixteen cells at the start, more with each value, and from the third on each takes one of the
+    /// second's away, which the first never held.
+    fn thinning(_: &[f64]) -> crate::Feed {
+        let mut k = 0;
+        Box::new(move || {
+            k += 1;
+            let row = |n: u32| (0..n).flat_map(move |x| [x, k, 0, 1]);
+            row(16).chain((3..19).contains(&k).then(|| [k - 3, 2, 0, 0]).into_iter().flatten()).collect()
+        })
+    }
+
+    /// Of a world whose clock went on some ticks nobody asked at, each taking something away, all that
+    /// went stands in the whole given then as taken away: a reader that heard the values before
+    /// ends as one made anew, the changes settled meanwhile or not, the world set anew among the
+    /// ticks or not, given all of it or in parts.
+    #[test]
+    fn what_went_in_ticks_nobody_asked_at_stands_in_the_whole_as_taken_away() {
+        let feed: Member = |path| (path == changing().0).then_some(thinning as crate::NewFeed);
+        let told = |said: bool| said.then(|| (mr_core::asking::told(&all()[0]), changing().1.back.unwrap()(mr_core::PortRole::UNNAMED).category_name()));
+        let mut wrong = vec![];
+        for (parts, heard, unasked, set) in [false, true].into_iter().flat_map(|p| (2..6).flat_map(move |h| (1..12).flat_map(move |u| [false, true].map(|s| (p, h, u, s))))) {
+            let (_, one) = crate::worlds().swap_remove(0);
+            let world = World { settings: START, feed, small: &[], ..one };
+            let inputs: Vec<_> = [(all().remove(0), changing().1.category_name())].into_iter().chain(told(parts)).collect();
+            let (mut feeder, mut kept) = (Feeder::among(&[("thinning", world)], &inputs, &[]).unwrap(), Reader::default());
+            let cells = |v: Vec<InputValue>| v.into_iter().filter(|v| v.0 == all()[0]).collect::<Vec<_>>();
+            // In parts it is made beside: until it is there, nobody holds anything.
+            let mut ticks = 0;
+            while ticks < heard || kept.0.is_empty() {
+                kept.hear(&cells(feeder.values(&[])));
+                ticks += 1;
+                std::thread::yield_now();
+            }
+            for tick in 0..unasked {
+                feeder.tick();
+                if set && tick == unasked / 2 {
+                    feeder.set("world", "start", 1.0).unwrap();
+                }
+            }
+            let (now, mut anew) = (cells(feeder.values(&all())), Reader::default());
+            anew.hear(&now);
+            kept.hear(&now);
+            if kept.0 != anew.0 {
+                wrong.push(format!("in parts {parts}, {heard} heard, {unasked} not asked at, set anew {set}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{} cases: {wrong:#?}", wrong.len());
     }
 
     /// A setting between its steps is read at the nearest, set before the first value or while

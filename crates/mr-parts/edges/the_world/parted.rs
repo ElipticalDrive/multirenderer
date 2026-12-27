@@ -11,7 +11,7 @@
 //!
 //! A box given stays given, its later changes given as they are made: what the readers hold is at
 //! every value what the providers have, in the boxes told as given and nowhere else.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, atomic::{AtomicU32, Ordering::Relaxed}};
 use std::thread::JoinHandle;
 
@@ -87,8 +87,10 @@ pub struct Parted {
     /// Its readers say what they want, as it was last asked, and the number of that request.
     less: bool,
     request: Option<u32>,
-    /// Its newest value and what it said with the last it gave; whether it gave any.
-    newest: Vec<u32>,
+    /// The cells its values emptied since it was last asked for those one by one: its readers may not
+    /// have had that.
+    gone: BTreeSet<[i32; 3]>,
+    /// What it said with the last value it gave; whether it gave any.
     said: Vec<u32>,
     answered: bool,
 }
@@ -130,9 +132,9 @@ impl Parted {
         let mut held = Cubes::default();
         changes(&after.held).for_each(|c| _ = held.set(c));
         let wanted = vec![entry(EVERYWHERE, Mark::Wanted, 0)];
-        let (given, unmet, newest, said) = (BTreeMap::new(), vec![], vec![], vec![]);
+        let (given, unmet, gone, said) = (BTreeMap::new(), vec![], BTreeSet::new(), vec![]);
         let (count, at_once, at, world, request) = (after.count, AT_ONCE, 0, None, None);
-        Parted { providers, at_once, count, wanted, asked: State::default(), ahead: None, given, unmet, held, heard: true, begun: false, clock, at, world, less: false, request, newest, said, answered: false }
+        Parted { providers, at_once, count, wanted, asked: State::default(), ahead: None, given, unmet, held, heard: true, begun: false, clock, at, world, less: false, request, gone, said, answered: false }
     }
 
     /// A world's feed made by `new`, at the settings of `clock`'s world.
@@ -203,8 +205,9 @@ impl Parted {
     pub(super) fn next(&mut self, tick: bool) -> Vec<u32> {
         if let Some((new, _)) = self.world.filter(|w| tick && w.1 != self.clock.settings().times) {
             let after = After { held: words(self.held.within(EVERYWHERE)), count: self.count };
-            let (wanted, asked, heard, less, request, at, answered) = (std::mem::take(&mut self.wanted), std::mem::take(&mut self.asked), self.heard, self.less, self.request, self.at, self.answered);
-            *self = Parted { wanted, asked, heard, less, request, at, answered, at_once: self.at_once, ..Parted::of_world(new, after, self.clock.clone()) };
+            let (wanted, asked, gone) = (std::mem::take(&mut self.wanted), std::mem::take(&mut self.asked), std::mem::take(&mut self.gone));
+            let (heard, less, request, at, answered) = (self.heard, self.less, self.request, self.at, self.answered);
+            *self = Parted { wanted, asked, gone, heard, less, request, at, answered, at_once: self.at_once, ..Parted::of_world(new, after, self.clock.clone()) };
         }
         let mut before = Before::new();
         if !std::mem::replace(&mut self.begun, true) {
@@ -224,7 +227,9 @@ impl Parted {
         self.give(&mut before);
         self.ahead = self.look_ahead();
         let now = before.into_iter().map(|(cell, had)| (had, Change { cell, material: self.held.at(cell) }));
-        words(now.filter(|(had, c)| *had != c.material).map(|(_, c)| c))
+        let now: Vec<Change> = now.filter(|(had, c)| *had != c.material).map(|(_, c)| c).collect();
+        self.gone.extend(now.iter().filter(|c| c.material == 0).map(|c| c.cell));
+        words(now)
     }
 
     /// The first box by (z, y, x) of the unit its readers state with cells they said nothing of.
@@ -298,18 +303,24 @@ impl Source for Parted {
         let ticks = self.clock.ticks();
         let whole = !self.answered || wanted.anew;
         let mut values = vec![];
+        // Asked for the next values, its readers took those before.
+        if self.at != ticks && !whole {
+            self.gone.clear();
+        }
         while self.at != ticks {
             values.push(self.next(true));
-            self.newest.clone_from(&values[values.len() - 1]);
         }
         if self.at == 0 {
             return;
         }
         if whole {
-            // The one value made is all there is, the first; else all held, the newest before it
-            // for a reader that heard the rest.
+            // The one value made is all there is, the first; else all held, and before it what went
+            // that a reader who heard the rest may not know of.
             let first = values.len() == 1 && !self.answered;
-            let now = if first { values.remove(0) } else { [std::mem::take(&mut self.newest), words(self.held.within(EVERYWHERE))].concat() };
+            let now = if first { values.remove(0) } else {
+                let gone = self.gone.iter().filter(|&&cell| self.held.at(cell) == 0).map(|&cell| Change { cell, material: 0 });
+                words(gone.chain(self.held.within(EVERYWHERE)))
+            };
             return self.answer(now, to);
         }
         if values.is_empty() {
