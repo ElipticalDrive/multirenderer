@@ -31,7 +31,6 @@ use super::{
     over_gates::{OverGates, crossed_shadows, given_after},
     place::{handles, host_reads, place, words_refused},
     rounds::rounds_of,
-    take_over::Mapping,
 };
 
 /// The nodes made again for what arrives, late or across a gate.
@@ -246,10 +245,7 @@ impl Beside {
     /// The program, taking over what runs in `old` ([`Program::take_over`]); refused where it
     /// cannot be made ready, `old` then unchanged.
     pub(super) fn takes_over(mut self, old: &mut Program) -> Result<Program, Vec<Invalid>> {
-        let refused = |e| vec![Invalid::new(Why::Failed, "the program", e)];
-        let map = self.program.mapping(old).map_err(refused)?;
-        self.program.make_ready(old, &map).map_err(refused)?;
-        self.program.finish(self.unstarted, Some((old, &map)))?;
+        self.program.finish(self.unstarted, Some(old))?;
         Ok(self.program)
     }
 }
@@ -506,42 +502,42 @@ impl Program {
     }
 
     /// Does what `unstarted` says is still to do ([`Unstarted`]): over `over` (the running program
-    /// it takes over from, and how their nodes and slots map), each producer there compiled anew
+    /// it takes over from), each producer there compiled anew
     /// from its part here where that differs, with the queues an observation adds, taking over
     /// what it runs, and the queues no longer needed removed (nothing changed where any part
     /// cannot take over); with none, its producers started. A recompile and a switch both
     /// take over so.
-    fn finish(&mut self, unstarted: Unstarted, over: Option<(&mut Program, &Mapping)>) -> Result<(), Vec<Invalid>> {
+    fn finish(&mut self, unstarted: Unstarted, over: Option<&mut Program>) -> Result<(), Vec<Invalid>> {
         let Unstarted { mut split, gated, inputs, lib, joined, .. } = unstarted;
         let (lib, inputs) = (&lib, &inputs[..]);
         let gives = split.gives.take();
         let split_lockstep = std::mem::take(&mut split.lockstep);
         let in_callers = std::mem::take(&mut split.edges);
         match over {
-            Some((old, map)) => {
-                let ran: Vec<_> = old.producers.iter().map(|p| p.runs_on().0).collect();
+            Some(old) => {
                 let asked = !old.labels.asking.none();
                 let switch = super::another();
+                // Asked before its producers, which hold some, are taken.
+                let was = old.input_elements();
                 let mut producers = std::mem::take(&mut old.producers);
-                let remade = split.remake(&mut producers, lib, &gated.gates, inputs, (&*old, switch));
+                let remade = split.remake(&mut producers, lib, &gated.gates, inputs, (&mut *old, &mut *self, switch));
                 old.producers = producers;
-                let taken = remade?;
-                self.take_over(old, map, switch);
+                let mut taken = remade?;
+                let (map, brought) = taken.callers();
+                self.take_over(old, &map, &brought, &was, switch);
+                taken.settle(self);
                 self.given_as_said(old, inputs);
                 taken.restarted.iter().for_each(|i| self.restart(i.clone()));
-                // A producer begun now holds what the caller set before it was (at an input node
-                // new here or holding other parts, it was given with the rest), and is given what
-                // fills its state.
-                let held = |set: &&InputSet| map.held.iter().any(|(n, e)| *n == set.name && self.input_element(n).ok() == Some(e));
+                // An input node a producer has only now holds what the caller set before (at one
+                // new here or holding other parts, it was given with the rest).
+                let held = |set: &&InputSet| was.iter().any(|(n, e)| *n == set.name && self.input_element(n).ok() == Some(e));
                 let set: Vec<InputSet> = self.caller.inputs.iter().filter(held).cloned().collect();
                 let labels: Vec<_> = set.iter().map(|set| self.entry(&set.name)).collect();
-                for p in self.producers.iter_mut().filter(|p| !ran.contains(&p.runs_on().0)) {
-                    set.iter().zip(&labels).for_each(|(set, label)| p.given_before(set, label));
+                for p in &mut self.producers {
+                    let new = set.iter().zip(&labels).filter(|(set, _)| taken.is_new(p, &set.name)).collect::<Vec<_>>();
+                    new.into_iter().for_each(|(set, label)| p.given_before(set, label));
                 }
-                let begun = self.producers.iter().filter(|p| !ran.contains(&p.runs_on().0));
-                let filling: Vec<String> = begun.flat_map(|p| p.state_inputs.clone()).collect();
-                filling.into_iter().for_each(|i| self.restart(i));
-                self.tell_labels(asked, |p| !ran.contains(&p.runs_on().0));
+                self.tell_labels(asked);
                 split.prune();
                 asynchronous::mark_read(&self.feeds, &self.producers, gives.as_ref());
                 taken.end(self, switch);
@@ -587,6 +583,18 @@ impl Program {
         let own = self.far_runs().map(|r| (None, r.run()));
         let producers = self.producers.iter().flat_map(|p| p.far_runs().map(|r| (Some(p.runs_on().0), r)));
         own.chain(producers).filter_map(|(part, run)| Some((part, run.session()?.clone()))).collect()
+    }
+
+    /// What the caller's part gives the producers reading it, if any does.
+    pub(crate) fn gives(&self) -> Option<&asynchronous::Gives> {
+        self.gives.as_ref().map(|g| &g.0)
+    }
+
+    /// The nodes of the structure this part has, and its runs of far machines, but for the input
+    /// nodes and what arrives.
+    pub(crate) fn own_nodes(&self) -> BTreeSet<String> {
+        let own = |n: &usize| !self.plan.nodes[*n].component.is_empty() || self.far_run(*n).is_some();
+        (0..self.plan.nodes.len()).filter(own).map(|n| self.plan.nodes[n].id.clone()).collect()
     }
 
     /// What it takes from the producers it reads.
@@ -699,6 +707,8 @@ impl Program {
         let mut outputs = outputs(&m, structure, &mut unsure, &mut errors);
         let observed = observed(&m, structure, &edges, &crossed_root, &arriving, &mut outputs, &mut unsure, &mut errors);
         let Edges { mut iterated, ends, .. } = edges;
+        let within = |e: &crate::structure::EdgeSpec| e.timing.is_asynchronous() && !arrivals.iter().any(|a| a.node == e.from.node);
+        let across: HashSet<(usize, usize)> = structure.edges.iter().zip(&ends).filter(|(e, _)| within(e)).filter_map(|(_, end)| *end).collect();
         // An input whose start is left unbound by what is refused starts no rounds.
         iterated.retain(|it| m.nodes[it.input.0].bound[it.input.1].is_some());
         let Making { nodes, mut objects, mut exec, engines, slot_count, empty, feature_own, mut misfits, homeless, .. } = m;
@@ -943,6 +953,7 @@ impl Program {
                     unwanted: HashSet::new(),
                     host_reads: form.host_reads,
                     outputs,
+                    across,
                     hands_on,
                     handles,
                     source: Source::Part,

@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::{asynchronous::{Begun, Nodes}, input::{InputElement, InputSet}, label::Labelled, renderer::Knob};
+use crate::{asynchronous::{Begun, Mark, Nodes, Words}, input::{InputElement, InputSet}, label::Labelled, renderer::Knob};
 use super::{
     Program, Slot, Source, each_once,
     builds::{BuildWhen, Made, build_timed},
@@ -778,7 +778,81 @@ impl Program {
             }
             todo = later;
         }
+        // A node holding state takes by turns only what waited for it in another section.
+        for m in (0..self.plan.nodes.len()).filter(|&m| self.holds_state(m)).collect::<Vec<_>>() {
+            let id = &self.plan.nodes[m].id;
+            if self.turns.waits(id) && !self.plan.shadow.contains_key(&m) {
+                let read: BTreeSet<usize> = self.slots_read(m).into_iter().filter(|&s| changes(self, s)).collect();
+                let but = |s: usize| now.iter().filter(|(_, none)| none.contains(&s)).map(|(id, _)| id.clone()).collect();
+                self.turns.reads((m, id), read.into_iter().map(|s| (s, but(s))).collect());
+            }
+        }
         self.left_out = now;
+    }
+
+    /// What waited over an asynchronous edge from `node` to the nodes `readers` of another section,
+    /// now of this one with it, `places` the values waiting, oldest first, each of the outputs
+    /// `ports`: the edge gives here what the last run made, so of changes those readers take what
+    /// waited in its place. Of a whole state the last is the newest that waited.
+    pub(crate) fn takes_what_waited(&mut self, node: &str, ports: &[&str], readers: &BTreeSet<String>, places: &[(Vec<Words>, Mark)]) {
+        for r in 0..self.plan.nodes.len() {
+            if !readers.contains(&self.plan.nodes[r].id) || self.plan.shadow.contains_key(&r) {
+                continue;
+            }
+            for slot in self.plan.nodes[r].bound.iter().flatten().copied().collect::<BTreeSet<_>>() {
+                let source = self.plan.late_source(slot);
+                let Some(&(w, _)) = self.plan.writer.get(&source).filter(|w| self.plan.nodes[w.0].id == node) else { continue };
+                let Some(port) = self.plan.nodes[w].slots.iter().position(|&s| s == source) else { continue };
+                let name = self.plan.nodes[w].decl.outputs[port].name;
+                let Some(at) = ports.iter().position(|p| *p == name).filter(|_| self.plan.ports[slot].changes.is_some()) else { continue };
+                let id = self.plan.nodes[r].id.clone();
+                if self.plan.late.contains_key(&slot) {
+                    self.left_out.entry(id.clone()).or_default().insert(source);
+                }
+                for (words, mark) in places.iter().filter(|(_, mark)| !mark.but.contains(&id)) {
+                    self.turns.waits_too(&id, slot, words[at].0.clone(), (*mark.but).clone());
+                }
+            }
+        }
+    }
+
+    /// What its last run made of the outputs `ports` of node `node`, which nodes of `readers` were
+    /// to take in the next over an asynchronous edge, these now of another section than it; none
+    /// where no such edge was, or it made none.
+    pub(crate) fn not_taken(&mut self, node: &str, ports: &[&str], readers: &BTreeSet<String>) -> Option<(Vec<Words>, Mark)> {
+        let w = self.plan.nodes.iter().position(|n| n.id == node && !n.component.is_empty())?;
+        let of = &self.plan.nodes[w];
+        let named = |p: &&str| of.decl.outputs.iter().position(|o| o.name == *p).map(|k| of.slots[k]);
+        let slots = ports.iter().map(named).collect::<Option<Vec<usize>>>()?;
+        let read = |&(r, k): &(usize, usize)| {
+            let reader = &self.plan.nodes[r];
+            readers.contains(&reader.id) && reader.bound[k].is_some_and(|s| slots.contains(&self.plan.late_source(s)))
+        };
+        let made = |&s: &usize| self.plan.ports[s].stored.is_some() && (self.slots[s].native.is_some() || !self.slots[s].held.is_empty());
+        if !self.across.iter().any(read) || !slots.iter().all(made) {
+            return None;
+        }
+        let mark = Mark { since: self.known.since(node), but: self.none_for(node), ..Mark::default() };
+        Some((slots.into_iter().map(|s| (self.output_words(s), self.slots[s].extent)).collect(), mark))
+    }
+
+    /// Per input node of changes, what no run took of it yet.
+    pub(crate) fn not_run(&self) -> Vec<(String, Arc<[u32]>)> {
+        let givers = self.plan.nodes.iter().zip(&self.dynamic).filter_map(|(n, d)| Some((&n.id, d.as_any().downcast_ref::<crate::input::Giver>()?)));
+        let of_changes = givers.filter(|(_, g)| g.port.changes.is_some());
+        of_changes.map(|(id, g)| (id.clone(), g.value.as_ref().filter(|v| !v.is_empty()).map_or_else(|| Arc::from([]), |v| v.one()))).collect()
+    }
+
+    /// The state input nodes `inputs` fill in the nodes `nodes` starts over, to be given whole: of
+    /// those inputs, nodes of several sections before had taken in different changes, and here one
+    /// value is for all.
+    pub(crate) fn fill_again(&mut self, nodes: &BTreeSet<String>, inputs: &[String]) {
+        let fills = |&n: &usize| self.holds_state(n) && nodes.contains(&self.plan.nodes[n].id) && self.inputs_read(&[n]).iter().any(|i| inputs.contains(i));
+        let over: Vec<usize> = (0..self.plan.nodes.len()).filter(fills).collect();
+        if !over.is_empty() {
+            over.iter().for_each(|&n| self.object_anew(n));
+            self.begin_again(&over);
+        }
     }
 
     /// `run`, the calls of node `n` alone, the slots whose changes are none for it
@@ -789,9 +863,10 @@ impl Program {
         self.with_slots(none, run);
     }
 
-    /// Whether some slot holds changes that are none for node `n`, whose state began again.
+    /// Whether some slot holds changes that are none for node `n`: its state began again, or it
+    /// took them already in a section it came from.
     pub(super) fn leaves_out(&self, n: usize) -> bool {
-        !self.left_out.is_empty() && self.left_out.contains_key(&self.plan.nodes[n].id) && self.holds_state(n)
+        !self.left_out.is_empty() && self.left_out.contains_key(&self.plan.nodes[n].id)
     }
 
     /// Whether the value of `slot` is made of input nodes alone, through nodes holding no state,

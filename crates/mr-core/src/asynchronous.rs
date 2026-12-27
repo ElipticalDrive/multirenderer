@@ -87,17 +87,16 @@
 //! writer loses none; an output another part makes holds no change twice (in a run in which none
 //! arrived, the empty value); an input node of such a type in a producer's part, set several times
 //! since a run began, takes them all, joined, and the empty value in a run after one in which
-//! nothing was set. That join is the only one. A value waiting stays on its line, as the producer's
-//! state does, across a recompile or a feature switch keeping the producer and the part reading it
-//! ([`Split::install`]): a producer is kept where its part holds the same nodes. One whose nodes
-//! are others then starts fresh: its state, what it finished and what waited for it are gone; the
-//! parts beside it go on with it. The caller's part is kept whatever its nodes. A value carries the
-//! switches it was made since, so what a switch makes otherwise starts over the state made of it in
-//! every part, as it arrives ([`crate::compile::Since`]). State begun again is given the input
-//! filling it whole, so the changes of that input still on their way to it, however many edges
-//! back, carry its node's name ([`queue::Mark`]) and are none for it as they arrive, whatever else
-//! takes them; so do those an input node or a late edge of a part before still holds
-//! ([`queue::Begun`]). While it works a part may ask whether a newer value waits for it
+//! nothing was set. That join is the only one. Across a recompile or a feature switch every
+//! part, the caller's as a producer's, goes on whatever its nodes are then, by one rule
+//! ([`sections`]): state goes with its node and a value waiting with its edge, where a part gains
+//! or loses nodes, two become one or one two; only what is made of what is made otherwise starts
+//! over. A value carries the switches it was made since, so what a switch makes otherwise starts
+//! over the state made of it in every part, as it arrives ([`crate::compile::Since`]). State begun
+//! again is given the input filling it whole, so the changes of that input still on their way to
+//! it, however many edges back, carry its node's name ([`queue::Mark`]) and are none for it as they
+//! arrive, whatever else takes them; so do those an input node or a late edge of a part before
+//! still holds ([`queue::Begun`]). While it works a part may ask whether a newer value waits for it
 //! ([`crate::Io::newer_waits`]); one that never asks pays nothing.
 //!
 //! A type with neither an empty value nor a stored form, or open functions whose type states
@@ -126,6 +125,7 @@ mod parts;
 mod producer;
 mod queue;
 mod run;
+mod sections;
 mod whole;
 
 pub(crate) use open::{Called, Gift, HandedClosure, empties, handed, stored_beside, values};

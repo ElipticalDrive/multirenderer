@@ -11,8 +11,9 @@
 //! state and a value other than 0 or 1 are refused by name; no set prepares nothing. A switch
 //! takes over a running asynchronous producer with its state, as a program compiled anew does,
 //! and the values of a type of changes waiting for the caller's part, switched: every one arrives
-//! after it; a producer whose own nodes the switch changes starts fresh, what waited for it and
-//! what it finished lost, and the parts beside it go on with it; an input node made a section of
+//! after it; so it does with other nodes of its own, one section become two or two one, its nodes
+//! those of the caller's part before or after: state goes with its node, and what waited still
+//! arrives, but for what was made of what the switch changed; an input node made a section of
 //! its own as the program runs gives the value its text states, once; what the
 //! caller counts (a gate's bytes, calls through open values) goes on being counted. A view's
 //! knob of the system itself (`mr_core::of_system`) is switched in no set, every part of the
@@ -1288,8 +1289,8 @@ fn a_history_started_over_takes_nothing_that_waited() {
 
 /// A history whose output is not asked for as the switch is made, its section running nothing then,
 /// starts over all the same once it is asked for again: with the first value made otherwise, what
-/// waited since before going to the history before it (a value an edge), or, where its own section
-/// was switched too, to none. A switch made and unmade meanwhile starts it over, and with none made it goes on.
+/// waited since before going to the history before it (a value an edge). A switch made and unmade
+/// meanwhile starts it over, and with none made it goes on.
 #[test]
 fn a_switch_resets_a_history_not_asked_for_meanwhile() {
     let lib = planted_library();
@@ -1300,7 +1301,7 @@ fn a_switch_resets_a_history_not_asked_for_meanwhile() {
         vec![("again", "shines_later"), ("more", "ten")],
         vec![("shines.out", "again.x", '~'), ("more.out", "again.glow", ' '), ("v", "again.view", ' '), ("again.out", "trails.x", ' ')],
     );
-    for (name, (nodes, edges), waits, lit) in [("one section on", one, 1, 11), ("two sections on", two, 2, 11), ("switched itself", own, 0, 21)] {
+    for (name, (nodes, edges), waits, lit) in [("one section on", one, 1, 11), ("two sections on", two, 2, 11), ("switched itself", own, 1, 21)] {
         let nodes = [nodes, vec![("trails", "trails_later"), ("beside", "hands_later")]].concat();
         let mut g = behind_shine(&nodes, &[&edges[..], &trails[..]].concat(), "trails.out");
         g.outputs.push(("beside".into(), mr_testing::end("beside.out")));
@@ -2122,25 +2123,6 @@ impl Giving {
         }
     }
 
-    /// Runs ahead, then gives no more and runs until as many steps as given from now on arrived
-    /// past the `before` there were.
-    fn arrive_since(&mut self, outputs: &[&str], before: u32) {
-        let from = self.given;
-        self.ahead(outputs);
-        STRIDES.set(0);
-        let (least, start) = (before + self.given - from, Instant::now());
-        loop {
-            let got = self.run(outputs)[0];
-            assert!(got <= self.given, "{got} steps arrived of {}", self.given);
-            if got >= least {
-                break;
-            }
-            assert!(start.elapsed() < Duration::from_secs(20), "{got} steps arrived, not {least}");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        STRIDES.set(1);
-    }
-
     fn switch(&mut self, feature: &str, on: bool) {
         self.p.set_knob("v", feature, f64::from(u8::from(on))).unwrap();
         self.p.finish_preparing().unwrap();
@@ -2331,11 +2313,10 @@ fn a_switch_changes_the_nodes_of_a_producer() {
     }
 }
 
-/// A producer with other nodes of its own after a switch starts fresh, whatever its nodes are
-/// named: the steps waiting for it and those it finished are lost, and exactly those given since
-/// arrive.
+/// What waits for a producer, and what it finished, goes on with other nodes of its own after a
+/// switch, whatever its nodes are named: each step arrives, once.
 #[test]
-fn a_section_with_other_nodes_starts_fresh() {
+fn what_waits_goes_on_where_a_switch_changes_the_nodes_of_a_section() {
     for extra in ["a", "z"] {
         let mut g = Giving::new(&growing(extra));
         for on in [true, false, true] {
@@ -2343,14 +2324,12 @@ fn a_section_with_other_nodes_starts_fresh() {
             let before = g.run(&BOTH)[0];
             assert!(before < g.given, "{extra}: none of the {before} steps waited");
             g.switch("shine", on);
-            g.given = before;
             g.all_arrive(&BOTH, true, None);
         }
     }
 }
 
-/// The parts beside one that starts fresh go on with it: `q`, which it reads, gives it what it
-/// finishes from then on, and `r`, which reads it, takes what it does.
+/// So does what waits before and behind it: at `q`, which it reads, and at `r`, which reads it.
 #[test]
 fn the_parts_beside_a_section_with_other_nodes_go_on_with_it() {
     for extra in ["a", "z"] {
@@ -2359,9 +2338,8 @@ fn the_parts_beside_a_section_with_other_nodes_go_on_with_it() {
         let mut g = Giving::new(&structure);
         for on in [true, false, true] {
             g.ahead(&BOTH);
-            let before = g.run(&BOTH)[0];
             g.switch("shine", on);
-            g.arrive_since(&BOTH, before);
+            g.all_arrive(&BOTH, true, None);
         }
     }
 }
@@ -2396,20 +2374,21 @@ fn the_parts_beside_a_section_narrowed_go_on_with_it() {
         for (asked, outputs) in [(Some(&BOTH[..]), &BOTH[..]), (None, &ALL[..]), (Some(&BOTH[..]), &BOTH[..])] {
             let (switches, start) = (g.p.asking().switches, Instant::now());
             g.p.want_outputs(asked).unwrap();
-            let mut before = g.run(outputs)[0];
+            g.run(outputs);
             while g.p.asking().switches == switches {
                 assert!(start.elapsed() < Duration::from_secs(20), "{extra}: never compiled for {outputs:?}");
                 std::thread::sleep(Duration::from_millis(1));
-                before = g.run(outputs)[0];
+                g.run(outputs);
             }
-            g.arrive_since(outputs, before);
+            g.all_arrive(outputs, true, None);
         }
     }
 }
 
-/// An input node read asynchronously gives a section started fresh what is set from then on.
+/// What was set at an input node read asynchronously and waits for a section arrives, once, where
+/// a switch changes that section's nodes, and so does what is set after it.
 #[test]
-fn an_input_gives_a_section_started_fresh_what_is_set_since() {
+fn what_an_input_gave_a_section_goes_on_where_a_switch_changes_its_nodes() {
     for extra in ["a", "z"] {
         let mut structure = growing(extra);
         structure.inputs.push(mr_testing::input_node("k", "Steps", &[]));
@@ -2424,15 +2403,9 @@ fn an_input_gives_a_section_started_fresh_what_is_set_since() {
                 g.p.next_values().unwrap()[0].words[0]
             }).last().unwrap();
             let before = set(&mut g);
-            assert!(before < expected, "{extra}: none of the {before} steps waited");
             g.switch("shine", on);
-            expected = before;
-            let mut set = |g: &mut Giving| (0..5).for_each(|_| {
-                g.p.set_input("k", &element, vec![1]).unwrap();
-                expected += 1;
-                g.p.next_values().unwrap();
-            });
             set(&mut g);
+            assert!(before < expected, "{extra}: none of the {before} steps waited");
             let (start, mut more) = (Instant::now(), 3);
             while more > 0 {
                 let got = g.p.next_values().unwrap()[0].words[0];
@@ -2509,6 +2482,174 @@ fn what_waits_for_a_producer_goes_on_as_observed_and_narrowed() {
         g.p.want_outputs(asked).unwrap();
         g.all_arrive(outputs, true, Some(0));
         assert_eq!(g.p.asking().switches, switches + 1);
+    }
+}
+
+/// A section beside the caller's, `nodes` and `edges` behind the switch `shine`: its nodes `shown`
+/// each read asynchronously by the caller's part, whose outputs of those names are of one run.
+fn beside_shown(nodes: &[(&str, &str)], edges: &[(&str, &str, char)], shown: &[&str]) -> BuiltStructure {
+    let ids: Vec<String> = shown.iter().flat_map(|s| [format!("{s}_seen"), format!("{s}_all")]).collect();
+    let outs: Vec<[String; 4]> = shown.iter().map(|s| [format!("{s}.out"), format!("{s}_seen.x"), format!("{s}_seen.out"), format!("{s}_all.out")]).collect();
+    let (mut nodes, mut edges) = (nodes.to_vec(), edges.to_vec());
+    let mut before = "one.out";
+    let sums: Vec<[String; 2]> = shown.iter().map(|s| [format!("{s}_all.x"), format!("{s}_all.last")]).collect();
+    for ((id, out), sum) in ids.chunks(2).zip(&outs).zip(&sums) {
+        nodes.extend([(&*id[0], "hands_later"), (&*id[1], "trails")]);
+        edges.extend([(&*out[0], &*out[1], '~'), (&*out[2], &*sum[0], ' '), (before, &*sum[1], ' ')]);
+        before = &out[3];
+    }
+    let mut g = behind_shine(&nodes, &edges, before);
+    g.outputs.extend(shown.iter().map(|s| (s.to_string(), mr_testing::end(&format!("{s}_seen.out")))));
+    g
+}
+
+/// The next run's first words of the outputs `shown`, past the first output; 0 where none came.
+fn run_shown(p: &mut Program) -> Vec<u32> {
+    p.next_values().unwrap().iter().skip(1).map(|o| o.words.first().copied().unwrap_or(0)).collect()
+}
+
+/// Holds that what each run of a section counting its runs gave arrives in the caller's part, each
+/// once and in order, over every switch.
+struct InOrder(Vec<u32>);
+
+impl InOrder {
+    /// `got`, that of one run: the count of each section, 0 where none arrived.
+    fn takes(&mut self, got: &[u32], said: &str) {
+        for (k, (last, &now)) in self.0.iter_mut().zip(got).enumerate() {
+            assert!(now == 0 || now == *last + 1, "{said}: count {k} went on from {last} with {now}");
+            *last = now.max(*last);
+        }
+    }
+}
+
+/// A section beside the caller's keeps its state and what waits, before it and behind it, where a
+/// switch changes its nodes; what was made of what the switch made otherwise starts over, and that
+/// alone.
+#[test]
+fn a_section_beside_keeps_all_but_what_is_made_of_what_a_switch_changes() {
+    let lib = planted_library();
+    // `n` counts the section's runs, `kept` the steps set at `k`; `history` sums what `again` makes
+    // of `n` with `more`, a node of the section with `shine` alone.
+    let g = beside_shown(
+        &[("n", "counting"), ("kept", "adds_by"), ("again", "shines"), ("more", "ten"), ("history", "trails")],
+        &[
+            ("k", "kept.c", '~'), ("n.out", "kept.x", ' '), ("n.out", "again.x", ' '), ("more.out", "again.glow", ' '), ("v", "again.view", ' '),
+            ("again.out", "history.x", ' '), ("history.out", "history.last", '<'),
+        ],
+        &["n", "kept", "history"],
+    );
+    let mut g = g;
+    g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+    let mut p = in_turns(&g, &lib);
+    let element = mr_core::InputElement::of("Steps", &[]);
+    let (mut order, mut set, mut kept, mut sum, mut glow) = (InOrder(vec![0]), 0, 0, 0, 0);
+    for on in [0.0, 1.0, 0.0, 1.0] {
+        let said = format!("switched to {on}");
+        // Set with no run between: it waits for the section as the switch is made.
+        for _ in 0..3 {
+            p.set_input("k", &element, vec![1]).unwrap();
+            set += 1;
+        }
+        p.finish_preparing().unwrap();
+        p.set_knob("v", "shine", on).unwrap();
+        assert_eq!(p.switching().unwrap().waiting, None);
+        assert_eq!(p.restarted(), Vec::<String>::new(), "{said}: state filled by `k` started over");
+        let now = if on == 1.0 { 10 } else { 0 };
+        let mut over = now == glow;
+        for run in 0..8 {
+            let got = run_shown(&mut p);
+            order.takes(&got[..1], &said);
+            let [n, k, history] = got[..] else { panic!("{got:?}") };
+            if n == 0 {
+                continue;
+            }
+            assert!(k >= kept && k <= set, "{said}: {k} steps of {set}, {kept} before");
+            kept = k;
+            if !over && history == n + now {
+                (over, sum) = (true, 0);
+            }
+            sum += n + if over { now } else { glow };
+            assert_eq!(history, sum, "{said}, run {run}: the history at {n}");
+        }
+        assert!(over, "{said}: the history never started over");
+        assert_eq!(kept, set, "{said}: steps lost");
+        glow = now;
+    }
+}
+
+/// A value set at an input node read asynchronously alone is held where a switch has the caller's
+/// part read it at once too.
+#[test]
+fn what_an_input_holds_goes_on_where_a_switch_reads_it_at_once() {
+    let lib = planted_library();
+    let nodes = [("asks", "hands_later"), ("own", "shines")];
+    let mut g = behind_shine(&nodes, &[("k", "asks.x", '~'), ("one.out", "own.x", ' '), ("k", "own.glow", ' '), ("v", "own.view", ' ')], "own.out");
+    g.inputs.push(mr_testing::input_node("k", "Words", &[]));
+    g.outputs.push(("asked".into(), mr_testing::end("asks.out")));
+    let mut p = in_turns(&g, &lib);
+    p.set_input("k", &mr_core::InputElement::of("Words", &[]), vec![5]).unwrap();
+    for _ in 0..2 {
+        assert_eq!(switched_to(&mut p, 0.0).last(), Some(&1));
+        assert_eq!(switched_to(&mut p, 1.0).last(), Some(&6));
+    }
+}
+
+/// A switch joining two sections, or one to the caller's part, and one parting them again: state
+/// goes with its node, what waits on an edge between them, before them or behind them arrives,
+/// each value once, and what is made of what the switch changed starts over alone.
+#[test]
+fn state_and_what_waits_go_with_their_nodes_where_a_switch_joins_sections_or_parts_them() {
+    let lib = planted_library();
+    // `a` and `b` count the runs of a section each. `joins`, of the section of `a`, reads `b` with
+    // `shine` alone. `kept_a` and `kept_b` count the steps set at `k`, `across` those `b`'s section
+    // gives with each run, over an edge between the two.
+    let nodes = [
+        ("a", "counting"), ("b", "counting"), ("joins", "shines"), ("kept_a", "adds_by"), ("kept_b", "adds_by"), ("steps", "striding"), ("with", "adds_beside"),
+        ("across", "adds_by"), ("history", "trails"),
+    ];
+    let edges = [
+        ("a.out", "joins.x", ' '), ("b.out", "joins.glow", ' '), ("v", "joins.view", ' '), ("joins.out", "history.x", ' '), ("history.out", "history.last", '<'),
+        ("k", "kept_a.c", '~'), ("a.out", "kept_a.x", ' '), ("k", "kept_b.c", '~'), ("b.out", "kept_b.x", ' '),
+        ("steps.out", "with.c", ' '), ("b.out", "with.x", ' '), ("steps.out", "across.c", '~'), ("a.out", "across.x", ' '),
+    ];
+    for callers in [false, true] {
+        let mut g = beside_shown(&nodes, &edges, &["a", "b", "kept_a", "kept_b", "with", "across", "history"]);
+        if callers {
+            // `a`'s section is the caller's part.
+            g.edges.iter_mut().filter(|e| e.to.node == "a_seen").for_each(|e| e.timing = Timing::default());
+        }
+        g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+        let mut p = in_turns(&g, &lib);
+        let element = mr_core::InputElement::of("Steps", &[]);
+        let (mut order, mut set, mut last) = (InOrder(vec![0; 2]), 0, vec![0; 7]);
+        for (k, on) in [0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0].into_iter().enumerate() {
+            let said = format!("the caller's {callers}, switch {k} to {on}");
+            for _ in 0..3 {
+                p.set_input("k", &element, vec![1]).unwrap();
+                set += 1;
+            }
+            p.finish_preparing().unwrap();
+            p.set_knob("v", "shine", on).unwrap();
+            assert_eq!(p.switching().unwrap().waiting, None);
+            assert_eq!(p.restarted(), Vec::<String>::new(), "{said}: state filled by `k` started over");
+            let mut over = k == 0;
+            // An odd number of runs one time, an even the other: what waits differs.
+            for run in 0..9 + k % 2 {
+                let got = run_shown(&mut p);
+                // Of one run in one section, a value joined late is held where none came.
+                order.takes(&got.iter().zip(&last).take(2).map(|(&g, &l)| if g == l { 0 } else { g }).collect::<Vec<_>>(), &format!("{said}, run {run}"));
+                for at in 2..6 {
+                    assert!(got[at] == 0 || got[at] >= last[at], "{said}, run {run}: {got:?} after {last:?}");
+                }
+                over |= got[6] != 0 && got[6] < last[6];
+                last = last.iter().zip(&got).enumerate().map(|(at, (&l, &g))| if g == 0 { l } else if at == 6 { g } else { l.max(g) }).collect();
+            }
+            assert!(over, "{said}: the history never started over: {last:?}");
+            assert_eq!(last[2..4], [set, set], "{said}: the steps set, by section");
+            let [with, across] = last[4..6] else { unreachable!() };
+            assert_eq!(with, last[1], "{said}: one step a run of `b`");
+            assert!(across <= with && across + 4 >= with, "{said}: {across} steps crossed of {with}");
+        }
     }
 }
 

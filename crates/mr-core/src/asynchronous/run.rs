@@ -222,8 +222,9 @@ impl PartProgram {
         if line.held() {
             return Step::Waits;
         }
-        if let Some(finished) = self.finished.take() {
-            shared.give(line, &self.sources, &finished);
+        if self.finished.is_some() {
+            drop(line);
+            self.give_finished(shared);
             return Step::Gave;
         }
         if line.queues.values().all(|q| q.unread) {
@@ -268,6 +269,13 @@ impl PartProgram {
             }
         }
         Step::Ran
+    }
+
+    /// What it finished and has not given yet joins what waits on `shared`, its line.
+    pub(super) fn give_finished(&mut self, shared: &Shared) {
+        if let Some(finished) = self.finished.take() {
+            shared.give(shared.lock(), &self.sources, &finished);
+        }
     }
 
     /// Its input nodes take what the caller set at them ([`Line::set`]), each found a value of

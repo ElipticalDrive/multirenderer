@@ -78,10 +78,19 @@ impl Labels {
         self.entered = asking.inputs().map(|i| (i.clone(), asking.start(i))).collect();
     }
 
-    /// Goes on knowing what `old`, whose program its own takes over from, did.
-    pub(super) fn go_on(&mut self, old: Labels) {
-        let Labels { entered, took, fresh, lacks, began, last, kept, writer, .. } = old;
-        *self = Labels { asking: self.asking.clone(), entered, took, fresh, lacks, began, last, kept, writer, ..Labels::default() };
+    /// Goes on knowing what `old`, whose program's nodes its own takes over, did of those `here`.
+    pub(super) fn go_on(&mut self, old: &mut Labels, here: impl Fn(&str) -> bool) {
+        fn of<V: Clone>(all: &HashMap<String, V>, here: impl Fn(&str) -> bool) -> impl Iterator<Item = (String, V)> {
+            all.iter().filter(move |(id, _)| here(id)).map(|(id, v)| (id.clone(), v.clone()))
+        }
+        self.entered.extend(of(&old.entered, &here));
+        self.took.extend(of(&old.took, &here));
+        self.lacks.extend(of(&old.lacks, &here));
+        self.fresh.extend(old.fresh.iter().filter(|id| here(id)).cloned());
+        self.last.extend(old.last.iter().filter(|l| here(&l.0)).cloned());
+        self.began.extend(old.began.extract_if(|id, _| here(id)));
+        self.kept.extend(old.kept.extract_if(|id, _| here(id)));
+        self.writer = old.writer.or(self.writer);
     }
 
     /// Told anew what is labelled, what entered so far, and the inputs its state is still to be
@@ -383,18 +392,15 @@ impl Program {
     }
 
     /// Every part is told what is labelled and what entered so far, once this program took over
-    /// from another; `begun`: whether a producer began with it, its state still to be filled.
-    pub(super) fn tell_labels(&mut self, asked: bool, begun: impl Fn(&crate::asynchronous::Producer) -> bool) {
+    /// from another.
+    pub(super) fn tell_labels(&mut self, asked: bool) {
         if !asked && self.labels.asking.none() {
             return;
         }
         let asking = self.labels.asking.clone();
         let entered: HashMap<String, Labelled> = asking.inputs().map(|i| (i.clone(), self.entry(i))).collect();
         let lacking: Vec<String> = self.caller.whole.iter().chain(&self.caller.restarted).cloned().collect();
-        for p in &self.producers {
-            let own = if begun(p) { &p.state_inputs[..] } else { &[] };
-            p.tell_labels(&asking, &entered, &[&lacking, own].concat());
-        }
+        self.producers.iter().for_each(|p| p.tell_labels(&asking, &entered, &lacking));
         self.labels.told(&asking, &entered, &lacking);
     }
 }

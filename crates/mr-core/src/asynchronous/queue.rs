@@ -40,8 +40,8 @@ pub(crate) type PartId = Option<usize>;
 
 /// A part reading a source, as its queue is kept under: the caller's, or the producer of these
 /// nodes, the same in every program compiled anew that has a producer of just them (its index
-/// there may be another). One of other nodes is another reader: what waited for the one before
-/// is not its.
+/// there may be another). One of other nodes is another reader, whose queue what waited goes to
+/// ([`super::sections`]).
 pub(super) type Reader = Option<Arc<BTreeSet<String>>>;
 
 /// What a producer and the parts reading it share.
@@ -244,6 +244,8 @@ pub(super) struct Queue {
     pub(super) values: VecDeque<Place>,
     /// What they are made of.
     pub(super) carries: Carries,
+    /// The names of its outputs.
+    pub(super) ports: Vec<&'static str>,
     /// Per output, where its type's values are changes, how they join: where one is, a run of
     /// the reader takes every value waiting ([`Queue::take`]).
     changes: Vec<Option<crate::ChangesJoin>>,
@@ -271,6 +273,8 @@ pub(super) struct Queue {
     /// The node its values are reported under: the source of the edge as drawn (a gate's
     /// values: its edge's source, [`BuiltStructure::gated`]), or the node making the output.
     pub(super) shown: String,
+    /// The node making them.
+    pub(super) of: String,
 }
 
 /// What reads the values of a queue.
@@ -292,10 +296,11 @@ pub(super) enum ReadBy {
 impl Queue {
     /// One nothing waits in yet, for the values of `ports` (`closures`: what those of open
     /// functions are made over).
-    pub(super) fn new(ports: &[Port], closures: &[Option<HandedClosure>], most: Option<u64>, shown: String, by: ReadBy) -> Queue {
+    pub(super) fn new(ports: &[Port], closures: &[Option<HandedClosure>], most: Option<u64>, (shown, of): (String, String), by: ReadBy) -> Queue {
         Queue {
             values: VecDeque::new(),
             carries: carries(ports, closures),
+            ports: ports.iter().map(|p| p.name).collect(),
             changes: match by {
                 ReadBy::Observation => vec![None; ports.len()],
                 _ => changes(ports, closures),
@@ -310,6 +315,7 @@ impl Queue {
             unread: false,
             by,
             shown,
+            of,
         }
     }
 
@@ -359,6 +365,47 @@ impl Queue {
             self.replaced += u64::from(!self.unread);
         }
         self.values.push_back(Place { values: vec![value], mark, pile: None, piled: 0 });
+    }
+
+    /// It, just made, going on with what waited `before` for the sections whose nodes the part
+    /// reading it has now, each beside those of that part's nodes the values are none for. Of
+    /// changes all are taken, one section's after the other's; of any other values one section's
+    /// are the other's too, but for what it took already, and the most that waited are.
+    pub(super) fn after(mut self, before: Vec<(Queue, Nodes)>) -> Queue {
+        self.taken = before.iter().map(|(q, _)| q.taken).min().unwrap_or(0);
+        self.replaced = before.iter().map(|(q, _)| q.replaced).max().unwrap_or(0);
+        let most = before.iter().map(|(q, _)| q.values.len() + usize::from(q.again.is_some())).max();
+        for (q, none) in before {
+            if self.of_changes() {
+                self.begun_again.extend(q.begun_again);
+            } else if !self.values.is_empty() || Some(q.values.len() + usize::from(q.again.is_some())) != most {
+                continue;
+            }
+            let again = q.again.map(|(words, mark)| Place { values: vec![words], mark, pile: None, piled: 0 });
+            for mut place in again.into_iter().chain(q.values) {
+                place.mark.leaves_out(&none);
+                self.values.push_back(place);
+            }
+        }
+        self
+    }
+
+    /// It, just made, `value` waiting in it.
+    pub(super) fn holding(mut self, (words, mark): (Vec<Words>, Mark)) -> Queue {
+        self.values.push_back(Place { values: vec![words], mark, pile: None, piled: 0 });
+        self
+    }
+
+    /// It, all given that the runs of its line begun so far finish, on another line from now on.
+    pub(super) fn given(mut self) -> Queue {
+        self.begun_again.clear();
+        self
+    }
+
+    /// The values waiting, oldest first, each with what goes beside it.
+    pub(super) fn waiting(&self) -> Vec<(Vec<Words>, Mark)> {
+        let of = |p: &Place| Some((join_all(&self.changes, p.values.clone())?, p.mark.clone()));
+        self.again.iter().cloned().chain(self.values.iter().filter_map(of)).collect()
     }
 
     /// What a run of the part reading it takes: the oldest value waiting; where an output's

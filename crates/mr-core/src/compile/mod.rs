@@ -176,7 +176,7 @@ pub(crate) use handed::has as handed_has;
 pub use labels::OutputLabel;
 pub(crate) use labels::Labels;
 pub(crate) use since::{Known, Since, another};
-pub(crate) use take_over::Mapping;
+pub(crate) use take_over::{Brought, Mapping};
 
 /// A node as the compiler places it.
 type Node = PlanNode;
@@ -423,6 +423,8 @@ pub struct Program {
     host_reads: HashSet<usize>,
     /// The system's outputs: name and slot.
     outputs: Vec<(String, usize)>,
+    /// The inputs (node, input) read over an asynchronous edge from this part itself.
+    across: HashSet<(usize, usize)>,
     /// The system's nodes handing their one input on as their one output (gates).
     hands_on: HashSet<usize>,
     /// Observed edges carrying open functions: name, and the slot whose callable value is

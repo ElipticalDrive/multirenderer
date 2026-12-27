@@ -103,6 +103,11 @@ impl Known {
         self.fills.contains_key(&n)
     }
 
+    /// The node of another section arriving node `n` stands for; none where `n` is no such node.
+    pub(super) fn stands_for(&self, n: usize) -> Option<&str> {
+        self.behind.get(&n)?.first().map(String::as_str)
+    }
+
     /// The input nodes of other sections filling what is made of arriving node `n`; none where
     /// `n` is no such node.
     pub(super) fn fills(&self, n: usize) -> Option<&[String]> {
@@ -177,27 +182,43 @@ impl Program {
         }
     }
 
-    /// Goes on knowing what `old`, the program it takes over from, did, `otherwise` its nodes
-    /// made otherwise by `switch`, and those `old` had not.
-    pub(super) fn knows_as(&mut self, old: &mut Program, otherwise: &[usize], switch: u64) {
-        let had = std::mem::take(&mut old.known);
-        let arrives = |id: &String| self.known.fills.keys().any(|&n| self.plan.nodes[n].id == *id);
-        self.known.took = had.took.into_iter().filter(|(id, _)| arrives(id)).collect();
-        self.known.coming = had.coming.into_iter().filter(|(id, _)| arrives(id)).collect();
-        self.known.made = had.made;
+    /// Goes on knowing what `old`, whose nodes it takes over by `map` ([`Program::mapping`]), did,
+    /// those made otherwise made so by `switch`. Of an arriving node of several, what each knows.
+    pub(super) fn knows_as(&mut self, old: &Program, map: &super::take_over::Mapping, switch: u64) {
+        let had = &old.known;
+        let ids: HashSet<String> = map.had.iter().map(|&n| self.plan.nodes[n].id.clone()).collect();
+        let arriving: HashSet<String> = self.known.fills.keys().map(|&n| self.plan.nodes[n].id.clone()).collect();
+        for (id, since) in had.took.iter().filter(|(id, _)| arriving.contains(*id)) {
+            // Made before a switch for either, it is for the state made of both.
+            let known = self.known.took.entry(id.clone()).or_insert_with(|| since.clone());
+            if known != since {
+                *known = Arc::new(known.intersection(since).copied().collect());
+            }
+        }
+        for (id, &switch) in had.coming.iter().filter(|(id, _)| arriving.contains(*id)) {
+            let coming = self.known.coming.entry(id.clone()).or_default();
+            *coming = switch.max(*coming);
+        }
+        for (id, since) in had.made.iter().filter(|(id, _)| !map.apart || ids.contains(*id)) {
+            Arc::make_mut(self.known.made.entry(id.clone()).or_default()).extend(since.iter());
+        }
         // Awaited still only where it still comes back.
-        let mut awaited = had.awaited;
-        awaited.retain(|id, switches| {
+        for (id, switches) in &had.awaited {
             let from = self.known.back.iter().filter(|(_, n)| self.plan.nodes[*n].id == *id);
             let given: BTreeSet<u64> = from.flat_map(|(s, _)| self.known.since(&self.plan.nodes[*s].id).iter().copied().collect::<Vec<_>>()).collect();
-            switches.retain(|s| given.contains(s));
-            !switches.is_empty()
-        });
-        self.known.awaited = awaited;
-        let ids: HashSet<&str> = old.plan.nodes.iter().map(|n| n.id.as_str()).collect();
-        let new = (0..self.plan.nodes.len()).filter(|n| !ids.contains(self.plan.nodes[*n].id.as_str()) && !self.known.arrives(*n));
-        let nodes: Vec<usize> = otherwise.iter().copied().chain(new).collect();
-        self.made_since(nodes, &BTreeSet::from([switch]));
+            let still: Vec<u64> = switches.intersection(&given).copied().collect();
+            if !still.is_empty() {
+                self.known.awaited.entry(id.clone()).or_default().extend(still);
+            }
+        }
+        self.made_since(map.otherwise.iter().copied(), &BTreeSet::from([switch]));
+    }
+
+    /// Of its nodes, those `never` in any program it took over from are made since `switch`, but
+    /// for the arriving ones.
+    pub(super) fn knows_new(&mut self, never: &[usize], switch: u64) {
+        let new: Vec<usize> = never.iter().copied().filter(|&n| !self.known.arrives(n)).collect();
+        self.made_since(new, &BTreeSet::from([switch]));
         // A node now made of what arrived before is made since what that was.
         let took: Vec<(usize, Since)> =
             self.known.fills.keys().filter_map(|&n| Some((n, self.known.took.get(&self.plan.nodes[n].id)?.clone()))).collect();
@@ -205,30 +226,6 @@ impl Program {
             let of = self.made_of(&[n]);
             self.made_since(of, &since);
         }
-    }
-
-    /// A section started fresh by `switch`, its nodes others than any section's before: what it
-    /// gives is made since what the same nodes of `old`, programs that ran them, gave was, and
-    /// since `switch` where made otherwise than there.
-    pub(crate) fn stands_for(&mut self, old: &Program) -> Vec<usize> {
-        let mut nodes = vec![None; self.plan.nodes.len()];
-        for (n, node) in self.plan.nodes.iter().enumerate().filter(|(n, _)| !self.known.arrives(*n)) {
-            nodes[n] = old.plan.nodes.iter().position(|m| m.id == node.id).filter(|&m| !old.known.arrives(m));
-        }
-        for n in (0..nodes.len()).filter(|&n| nodes[n].is_some()) {
-            let since = old.known.since(&self.plan.nodes[n].id);
-            if !since.is_empty() {
-                self.made_since([n], &since);
-            }
-        }
-        let [_, changed] = self.changed(old, &nodes);
-        changed.into_iter().map(|c| c.0).collect()
-    }
-
-    /// What is made of `changed` ([`Program::stands_for`]) is made since `switch`.
-    pub(crate) fn stood(&mut self, changed: Vec<usize>, switch: u64) {
-        let of = self.made_of(&changed);
-        self.made_since(of.into_iter().chain(changed), &BTreeSet::from([switch]));
     }
 
     /// After every section took over at `switch`, `made` the nodes whose values it made otherwise,

@@ -122,16 +122,18 @@ or the round before (iterated).
   keeping nothing of its own loses nothing by its writer being slower. Every reader of a value in
   one section reads the same one in a run. A producer that fails fails the program with its
   failure (owner, 2026-11-30).
-- When a switch of a feature (see [Features](features.md)) changes which nodes a section other than
-  the main one holds, it is another section: it starts fresh, and its finished values still waiting
-  to be read are lost (owner, 2026-12-24).
-- The main section, the one the program itself runs, keeps its state when a switch changes its
-  nodes, except state that must be reset because it is related to what the switch changed (owner,
-  2026-12-24). State is reset where anything it was made from, however far back, in its own section
-  or in another it reads (owner, 2026-12-25), late edges included, is now made otherwise (a history
-  of a colour whose lighting was switched off); a loaded world stays. A history that starts over
-  begins with the present colour, so there is neither a ghost of the old picture nor a dip to black
-  (owner, 2026-12-24).
+- Every section, the main one or any other, keeps its state when a switch of a feature (see
+  [Features](features.md)) changes its nodes, except state made from what the switch changed. Its
+  values still waiting to be read are lost only where they were made from what changed (owner,
+  2026-12-26).
+- **◇** State belongs to its node, and a waiting value to the edge it waits on. Where a switch
+  makes two sections of one, one of two, or moves a node into another, the state goes with its
+  node and the value is read over its edge, by the same rule.
+- State is made from something however far back that lies, in its own section or in another it
+  reads (owner, 2026-12-25), late edges included: a history of a colour whose lighting was
+  switched off starts over, a loaded world stays. A history that starts over begins with the
+  present colour, so there is neither a ghost of the old picture nor a dip to black (owner,
+  2026-12-24).
 - When a node is swapped for another component, what it held in memory is dropped with it: its own
   state and what was made from it start over, by the rule above; the loaded world and the state of
   nodes not made from it stay (owner, 2026-12-24).

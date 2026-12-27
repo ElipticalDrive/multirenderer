@@ -45,15 +45,31 @@ impl Turns {
         self.waiting.is_empty()
     }
 
-    /// Those of a program taken over from, `slot` saying which slot here one there is; what a node
-    /// not `here` was to take is gone with it.
-    pub(super) fn go_on(old: Turns, here: impl Fn(&str) -> bool, slot: impl Fn(&usize) -> Option<usize>) -> Turns {
-        let mut waiting = old.waiting;
-        waiting.retain(|id, _| here(id));
-        for t in waiting.values_mut().flatten() {
-            t.words = std::mem::take(&mut t.words).into_iter().filter_map(|(s, w)| Some((slot(&s)?, w))).collect();
+    /// With those of a program whose nodes are taken over, of the nodes `here`, `slot` saying which
+    /// slot here one such a node read there is.
+    pub(super) fn go_on(mut self, old: &mut Turns, here: impl Fn(&str) -> bool, slot: impl Fn(&str, &usize) -> Option<usize>) -> Turns {
+        for (id, mut turns) in old.waiting.extract_if(|id, _| here(id)) {
+            for t in &mut turns {
+                t.words = std::mem::take(&mut t.words).into_iter().filter_map(|(s, w)| Some((slot(&id, &s)?, w))).collect();
+            }
+            self.waiting.insert(id, turns);
         }
-        Turns { waiting, ..Turns::default() }
+        self
+    }
+
+    /// Whether node `id` is still to take any.
+    pub(super) fn waits(&self, id: &str) -> bool {
+        self.waiting.contains_key(id)
+    }
+
+    /// Node `id` takes `words` of `slot`, none for the nodes `but`, after what it is to take
+    /// already and before what comes.
+    pub(super) fn waits_too(&mut self, id: &str, slot: usize, words: Arc<[u32]>, but: BTreeSet<String>) {
+        let turns = self.waiting.entry(id.into()).or_default();
+        if turns.back().is_none_or(|t| t.but != but) {
+            turns.push_back(Turn { but, ..Turn::default() });
+        }
+        turns.back_mut().expect("one at least").words.entry(slot).or_default().push(words);
     }
 
     /// What node `id` is still to take of slots that `filled` says are given again whole is none for
@@ -128,6 +144,10 @@ impl Program {
         let entering = self.turns.entering[&n].clone();
         let id = self.plan.nodes[n].id.clone();
         for &(slot, turn) in &entering {
+            // Changes that are none for the node itself it takes in no run.
+            if self.turns.waiting[&id][turn].but.contains(&id) {
+                continue;
+            }
             let mut words = vec![];
             self.read_words(slot, &mut words);
             if !words.is_empty() {
