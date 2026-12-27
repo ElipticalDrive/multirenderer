@@ -38,7 +38,7 @@ cross-checks for both Windows targets (installed by `rust-toolchain.toml`) when 
 components named alone, side by side, as the whole run checks every component (its known answers, its check against its reference, its scores
 printed and guarded against its record: references.rs `the_components_mr_check_one_names`; a
 probe, having no reference of its type, through the first technique whose output it probes,
-said so).
+said so), and by name where the run held over 4 GB of memory.
 `component NAME`: everything a new component meets, cheapest first, stopping at the first
 failure (the message leads with the component and the stage), the seconds of each stage
 said: (0) clippy over the workspace, failing on a lint in the component's directory (its unit
@@ -346,6 +346,18 @@ def heavy(module):
     return place([("mr-check-memory.lock", gb)], f"{gb} GB of memory for {module}, and no other checkout's run of its size")
 
 
+# Past this (GB) the check of a component alone is said to hold much (`one`).
+MUCH_GB = 4
+
+
+def says_much(names, gb):
+    """That one process checking the components `names` held `gb` GB, by name, where that is much; else ''."""
+    if gb <= MUCH_GB:
+        return ""
+    return (f"HOLDS MUCH, failing nothing: checking {' '.join(names)} took {gb:.0f} GB (usual: under {MUCH_GB}); "
+            "every check of the library runs it beside the others: is an end of a knob's range too far out?")
+
+
 # A test binary (with its children) using next to no CPU time (under 0.5 s: threads that only
 # poll) for HANG seconds, while none of
 # its processes waits for a core token of another checkout (it holds the file `waiting` of the
@@ -454,7 +466,7 @@ def hang_watch(pid, limit, stop, log=None, poll=5.0, held=HELD, say=print):
 def place_self_check():
     """Of two planted runs wanting one place ([`place`]) the second begins only once the first has
     ended, and one lacking its memory only once that is available; each waiting is marked as
-    queued meanwhile and says so once."""
+    queued meanwhile and says so once. A component's check holding much is said by its name."""
     import tempfile
     at = pathlib.Path(tempfile.mkdtemp())
     (at / "queued").mkdir()
@@ -478,6 +490,8 @@ def place_self_check():
         os.environ.pop("MR_QUEUED")
         if was is not None:
             os.environ["MR_QUEUED"] = was
+    much = says_much(["planted"], 2 * MUCH_GB)
+    ok &= " planted " in much and says_much(["planted"], MUCH_GB / 2) == ""
     print(f"place --self-check: {'ok' if ok else 'FAILED'}")
     return int(not ok)
 
@@ -535,6 +549,10 @@ def cargo(args, log, env=None):
         return cargo_now(args, log, env)
 
 
+# The most memory (GB) one process of each cargo run held, by its log's name.
+PEAKS = {}
+
+
 def cargo_now(args, log, env):
     SHADERS.mkdir(parents=True, exist_ok=True)
     cache = {"__GL_SHADER_DISK_CACHE_PATH": str(SHADERS),
@@ -562,12 +580,13 @@ def cargo_now(args, log, env):
         if watch:
             t.join()
         p.returncode = s = os.waitstatus_to_exitcode(w)
+        PEAKS[log.name] = use.ru_maxrss / (1 << 20)
     if hung and hung[0]:
         print(f"{log.name}: {hung[0]}", flush=True)
         with open(log, "a") as f:
             f.write(f"\n{hung[0]}\n")
     progress(f"end {log.name}: status {s}, {time.monotonic() - began:.0f} s, "
-             f"peak {use.ru_maxrss / (1 << 20):.1f} GB")
+             f"peak {PEAKS[log.name]:.1f} GB")
     text = log.read_text(errors="replace")
     if s != 0 and "(signal: 9, SIGKILL" in text:
         print(f"{log.name}: the compiler was killed (SIGKILL), most likely for lack of memory "
@@ -957,6 +976,9 @@ def one(names, alone=True, record=False, judged=False):
         text = "\n".join(shown + [f"({len(lines) - len(shown)} lines at 100 %, equal or new at 100 %: {log})"])
     print(text)
     failed = tests(f"scores of the {len(names)} judged" if judged else f"one {' '.join(names)}", s, t)
+    # Said though it was killed for it.
+    if much := says_much(names, PEAKS[log.name]):
+        print(much)
     # As after a test run: the plain dylib left in `target/verify`.
     if alone:
         cargo(["build", "-q", *PROGRAM, "--profile", "verify"], logs / "test-rebuild.log")
