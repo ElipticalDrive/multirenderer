@@ -505,8 +505,37 @@ fn changing(lib: &Library, g: &BuiltStructure, skips: bool) -> Option<(Program, 
     Some((p, changing))
 }
 
+/// The frames of [`over_changes`]: the whole world, three empty changes, an edit and an empty change.
+const FRAMES: [&str; 6] = ["world", "none", "none", "none", "edit", "none"];
+
+/// The frames of [`FRAMES`] in which function `f` of node `c`, folding changes into its state, is to
+/// run, as `ran` lists what each ran, in order: those a change came in, and those before whose
+/// turn of it another function writing the node's state ran since it last did. The first frame,
+/// which runs all, says the order of the turns.
+fn to_run(c: &Component, f: usize, ran: &[&[String]]) -> Vec<bool> {
+    let name = |k: usize| format!("c.{}", c.functions[k].name);
+    let others: Vec<String> = (0..c.functions.len()).filter(|&k| k != f && c.functions[k].writes_state()).map(name).collect();
+    let turns = ran[0];
+    let late = ran.iter().flat_map(|r| r.iter()).find(|n| others.contains(n) && !turns.contains(n));
+    assert!(late.is_none(), "{late:?} runs, and not in the first frame: its turn is not known");
+    let mut moved = false;
+    let frames = FRAMES.iter().zip(ran).map(|(frame, ran)| {
+        let mut runs = false;
+        for turn in turns {
+            if *turn == name(f) {
+                runs = *frame != "none" || moved;
+                moved &= !runs;
+            } else if others.contains(turn) && ran.contains(turn) {
+                moved = true;
+            }
+        }
+        runs
+    });
+    frames.collect()
+}
+
 /// What `g` gives over the whole world, three empty changes, an edit of a few cells and an empty
-/// change, its other inputs still, skipping what need not run or not. `None` where a device it
+/// change ([`FRAMES`]), its other inputs still, skipping what need not run or not. `None` where a device it
 /// needs cannot be opened.
 fn over_changes(lib: &Library, g: &BuiltStructure, skips: bool) -> Option<Given> {
     let (mut p, changing) = changing(lib, g, skips)?;
@@ -514,7 +543,7 @@ fn over_changes(lib: &Library, g: &BuiltStructure, skips: bool) -> Option<Given>
         let cells = world.as_chunks::<4>().0.iter().map(|c| ([c[0] as i32, c[1] as i32, c[2] as i32], c[3])).collect();
         few(&cells).iter().flat_map(|(c, &m)| [c[0] as u32, c[1] as u32, c[2] as u32, m]).collect()
     };
-    let frames = ["world", "none", "none", "none", "edit", "none"].map(|frame| {
+    let frames = FRAMES.map(|frame| {
         for (name, element, world) in &changing {
             let words = match frame {
                 "world" => world.clone(),
@@ -537,12 +566,15 @@ fn differs(skipping: &Given, all: &Given) -> Option<usize> {
 /// Every pure function of the library folding changes into its state gives over empty changes
 /// what it gave before them, so none that counts its runs or learns from its own last output
 /// states itself pure: skipped in the frames of no change and run in the others, its structure
-/// gives what it gives with every function run in every frame.
+/// gives what it gives with every function run in every frame. It runs in exactly the frames in
+/// which a change came or something else it reads moved: here its node's state, where another
+/// function wrote it since its last run ([`to_run`]). One whose node has no other function writing
+/// the state runs in the frames of a change alone.
 #[test]
 fn a_function_folding_changes_gives_the_same_not_run_over_an_empty_one() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
-    let (mut shown, mut wrong) = (0, vec![]);
+    let (mut shown, mut alone, mut wrong) = (0, 0, vec![]);
     for (name, make) in lib.components() {
         let c = make();
         let found = folds(&c);
@@ -561,15 +593,20 @@ fn a_function_folding_changes_gives_the_same_not_run_over_an_empty_one() {
         for f in found {
             let function = format!("c.{}", c.functions[f].name);
             let ran: Vec<bool> = skipping.iter().map(|(_, ran)| ran.contains(&function)).collect();
-            if ran != [true, false, false, false, true, false] {
-                wrong.push(format!("{name}: `{function}` ran in the frames {ran:?}"));
+            let expected = to_run(&c, f, &skipping.iter().map(|(_, ran)| &ran[..]).collect::<Vec<_>>());
+            if c.functions.iter().filter(|d| d.writes_state()).count() == 1 {
+                assert_eq!(expected, [true, false, false, false, true, false], "{name}: `{function}` alone writes the state");
+                alone += 1;
+            }
+            if ran != expected {
+                wrong.push(format!("{name}: `{function}` ran in the frames {ran:?}, not {expected:?}"));
             }
             shown += 1;
         }
     }
-    eprintln!("{shown} functions folding changes");
+    eprintln!("{shown} functions folding changes, {alone} of them alone writing their node's state");
     assert!(wrong.is_empty(), "{wrong:#?}");
-    assert!(shown > 0, "no function folds changes");
+    assert!(alone > 0 && shown > alone, "no function folds changes alone, or none beside another writing the state");
 }
 
 /// A technique asking its blocks in turn, by a count of its runs, planted as pure: it stands
