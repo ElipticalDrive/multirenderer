@@ -1079,7 +1079,7 @@ fn an_input_starts_as_one_that_can_give_it_its_value() {
     let mut lib = library();
     mr_testing::retyped(&mut lib, "planted_pick", || {
         let mut ty = picks(&[TIE]);
-        ty.input_roles.extend(["hint", "more"]);
+        ty.input_roles.extend(["hint", "more"].map(|n| mr_core::InputOf::new(n, mr_core::EdgeOf::of::<Vec<u32>>())));
         ty
     });
     let refusal = |lib: &mr_core::Library, c: &Component| mr_core::meta::refusal(lib, "odd", c);
@@ -1148,7 +1148,7 @@ fn a_source_is_checked_by_what_its_type_declares() {
     // stands among the others: compared with nothing, and said.
     let some = || {
         let mut ty = values_checked_by::<Vec<u32>, Near>();
-        ty.output_roles.push("spare");
+        ty.output_roles.push(mr_core::OutputOf::new("spare", mr_core::EdgeOf::of::<Vec<u32>>()));
         ty
     };
     let mut lib = with("planted_values", some);
@@ -1167,7 +1167,7 @@ fn a_source_is_checked_by_what_its_type_declares() {
         let own = FnDecl { writes: vec![Write::Output { port: 1, how: mr_core::Out::One }], ..c.functions[0].clone() };
         Component { meta: NONE, outputs: vec![list("spare"), c.outputs[0].clone()], functions: vec![spare, own], new: mr_core::node_maker(|k| Box::new(Spare(Values { seed: k.get("seed") as u32, ties: k.get("ties") == 1.0, frame: 0 }))), ..c }
     }));
-    assert_eq!(judged(&lib), without.iter().map(|(f, _)| (*f, vec![Untested::Output { role: "spare", types: None }])).collect::<Vec<_>>());
+    assert_eq!(judged(&lib), without.iter().map(|(f, _)| (*f, vec![Untested::Output { role: "spare" }])).collect::<Vec<_>>());
     // None declared: no reference of its type, as any other part.
     let lib = with("planted_values", values_type);
     assert_eq!(mr_core::meta::refused(&lib), Vec::<String>::new());

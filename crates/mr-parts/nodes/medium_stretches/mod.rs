@@ -43,7 +43,7 @@ mr_core::node_type! {
         sky: sky::Lights,
         lights: lights::Value,
     }
-    roles { light_textures, share }
+    roles { light_textures: the_world::materials::pictures::Value, share: light_share::Value }
     gives { stretch: medium_stretch::Value }
     form: &[MetaField::IS_COMPARED, SCATTERING],
 }

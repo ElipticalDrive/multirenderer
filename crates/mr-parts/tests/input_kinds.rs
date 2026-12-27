@@ -25,9 +25,9 @@ mod adds {
     mr_core::node_type! {
         Adds: "The sum of the first words given.";
         takes { first: Words }
-        roles { second, third, last, fourth }
+        roles { second: Words, third: Words, last: Words, fourth: Words }
         gives { sum: Words }
-        roles { next }
+        roles { next: Words }
         form: &[mr_core::MetaField::IS_COMPARED],
     }
 }
@@ -233,7 +233,7 @@ fn a_component_states_what_its_type_allows() {
     let needed = |name: &'static str| move |c: &mut Component| c.inputs.iter_mut().filter(|p| p.name == name).for_each(|p| *p = list(p.name));
     let ty = adds::node_type();
     let words = lib.component("listed").unwrap().outputs[0].category_name();
-    let names = format!("`first` ({words}); `second`; `third`; `last`; `fourth`");
+    let names = ["first", "second", "third", "last", "fourth"].map(|r| format!("`{r}` ({words})")).join("; ");
     assert_eq!((ty.inputs.len(), ty.input_names().join(" ").as_str()), (1, "first second third last fourth"));
     let odd = |why: String| Some(format!("component `odd` of node type `planted_adds`: {why}"));
     let lacks = |name: &str| odd(format!("it has the input `{name}` ({words}) of its type 0 times, not once"));
@@ -248,7 +248,7 @@ fn a_component_states_what_its_type_allows() {
     }
     // One the type does not name, though the component can do without it; one given twice.
     assert_eq!(said(bare, &|c| c.inputs.push(list("fifth").optional())), odd(format!("its input `fifth` ({words}) is none its type names: {names}")));
-    assert_eq!(said(whole, &|c| c.inputs.push(list("fourth"))), odd("it has the input `fourth` of its type 2 times, not once".into()));
+    assert_eq!(said(whole, &|c| c.inputs.push(list("fourth"))), odd(format!("it has the input `fourth` ({words}) of its type 2 times, not once")));
     // Outputs: one every component gives, one some give, one the type does not name.
     assert_eq!(said(whole, &|c| retain_outputs(c, |_| false)), odd(format!("it has the output `sum` ({words}) of its type 0 times, not once")));
     let given_too = |c: &mut Component| {
@@ -256,27 +256,37 @@ fn a_component_states_what_its_type_allows() {
         c.functions[0].writes.push(Write::Output { port: 1, how: mr_core::Out::One });
     };
     assert_eq!(said(whole, &given_too), None);
-    let gives = format!("`sum` ({words}); `next`");
+    let gives = format!("`sum` ({words}); `next` ({words})");
     assert_eq!(said(whole, &|c| c.outputs.push(list("more"))), odd(format!("its output `more` ({words}) is none its type names: {gives}")));
 }
 
-/// The type fixes the edge type of what every component requires alone: two components giving one
-/// role that is no such input two edge types are both of the type, and one giving a required
-/// input another edge type is refused, naming it.
+/// The type fixes the edge type of every role, required of every component or not: one giving a role
+/// another is refused, naming both types, at an input as at an output, and at an input only a strategy
+/// reads.
 #[test]
-fn a_role_not_required_has_the_edge_type_its_component_gives_it() {
-    fn counted() -> Component {
-        adding(NONE, vec![(list("first"), Adds), (list("second").optional(), Adds), (count("fourth").optional(), Reads)])
-    }
-    let lib = library(vec![("whole", of_type(whole)), ("counting", of_type(counted))]);
-    assert_eq!(mr_core::meta::refused(&lib), Vec::<String>::new());
-    let of = |name: &str| lib.component(name).unwrap().inputs.iter().find(|p| p.name == "fourth").unwrap().typed();
-    assert_ne!(of("whole"), of("counting"));
-    let mut odd = counted();
-    odd.is = adds::node_type().is;
-    odd.inputs[0] = count("first");
-    let said = mr_core::meta::refusal(&lib, "odd", &odd).expect("refused");
-    assert!(said.contains("its input `first`"), "{said}");
+fn a_role_has_the_edge_type_its_type_gives_it() {
+    let lib = library(vec![("whole", of_type(whole))]);
+    let (words, number) = (list("first").category_name(), count("first").category_name());
+    let said = |change: &dyn Fn(&mut Component)| {
+        let mut odd = mr_core::component_maker(|| reusing(Arc::default()))();
+        odd.is = adds::node_type().is;
+        assert_eq!(mr_core::meta::refusal(&lib, "odd", &odd), None);
+        change(&mut odd);
+        mr_core::meta::refusal(&lib, "odd", &odd)
+    };
+    let fixed = |what: &str| Some(format!("component `odd` of node type `planted_adds`: its {what} is of edge type {number}, which its type fixes as {words}"));
+    assert_eq!(said(&|c| c.inputs[0] = count("first")), fixed("input `first`"));
+    assert_eq!(said(&|c| c.inputs[1] = count("second").optional()), fixed("input `second`"));
+    assert_eq!(said(&|c| c.outputs[1] = count("next")), fixed("output `next`"));
+    let mut lib = mr_parts::library();
+    mr_testing::retyped(&mut lib, "changes_volume", || {
+        let mut ty = mr_parts::library().types().iter().find(|t| t.0 == "changes_volume").expect("listed").1();
+        let read = ty.input_roles.iter_mut().find(|r| r.name == "heuristic").expect("a strategy's");
+        read.edge = mr_core::EdgeOf::of::<Vec<u32>>();
+        ty
+    });
+    let refused = mr_core::meta::refused(&lib);
+    assert!(!refused.is_empty() && refused.iter().all(|r| r.contains("its input `heuristic` is of edge type")), "{refused:?}");
 }
 
 /// The type's inputs, in its order.
@@ -412,10 +422,10 @@ fn marked(s: &Score, by: Option<&str>) {
     }
 }
 
-/// An input that is its component's own is fed to it though its reference lacks it, or has one of
-/// another edge type: it is right whatever it reads there, and wrong where it adds it, and marked as
+/// An input that is its component's own is fed to it though its reference lacks it, or takes one value
+/// where it takes a list: it is right whatever it reads there, and wrong where it adds it, and marked as
 /// not fully tested at that input. One the reference requires and the component
-/// lacks, or has of another edge type, is refused, naming both, and nothing is scored; one the
+/// lacks, or takes as a list, is refused, naming both, and nothing is scored; one the
 /// reference does without is left unconnected there.
 #[test]
 fn an_input_its_reference_lacks_is_fed_and_one_its_reference_requires_is_had() {
@@ -432,8 +442,9 @@ fn an_input_its_reference_lacks_is_fed_and_one_its_reference_requires_is_had() {
         marked(&s, Some("input `third` (its reference has none of that role)"));
     }
     marked(&checked(plain, plainly()), None);
-    let (words, other_type) = (list("third").category_name(), count("third").category_name());
-    let other = || adding(NONE, vec![(list("first"), Adds), (list("second"), Adds), (count("third"), Reads)]);
+    let words = list("third").category_name();
+    let other_type = format!("a list of {words}");
+    let other = || adding(NONE, vec![(list("first"), Adds), (list("second"), Adds), (list("third").list(), Reads)]);
     for (technique, has) in [(plainly(), "none of that role".to_string()), (of_type(other), format!("one of `{other_type}` there"))] {
         let s = checked(|| more(REFERENCE, Reads), technique);
         let why = &s.outcome.as_ref().expect_err("refused").why;
@@ -450,7 +461,7 @@ fn an_input_its_reference_lacks_is_fed_and_one_its_reference_requires_is_had() {
 }
 
 /// An output only some components give is compared with nothing where the reference does not
-/// give it, or gives one of another edge type, right or wrong, and the score and its verdict say so; where the reference gives it,
+/// give it, right or wrong, and the score and its verdict say so; where the reference gives it,
 /// it is compared as any other.
 #[test]
 fn an_output_no_reference_gives_is_compared_with_nothing_and_said() {
@@ -480,28 +491,6 @@ fn an_output_no_reference_gives_is_compared_with_nothing_and_said() {
         });
         c
     }
-    // `next` of another edge type: a count, given by nothing that is asked of it.
-    fn giving_a_count() -> Component {
-        struct Counting;
-        impl DynNode for Counting {
-            fn call(&mut self, _: usize, io: &mut Io) {
-                let of = |input| io.read_if::<Vec<u32>>(input).map_or(0, |v| v[0]);
-                io.write(Out::sum, vec![of(In::first) + of(In::second)]);
-                io.write(Out::next, 2u32);
-            }
-        }
-        let mut c = reference();
-        c.outputs.push(count("next"));
-        c.functions[0].writes.push(Write::Output { port: 1, how: mr_core::Out::One });
-        c.new = mr_core::node_maker(|_| Box::new(Counting));
-        c.known = mr_core::known_maker(|| {
-            let answer = |name, a: u32, b: u32| {
-                Known { name, at: vec![], frames: vec![Frame { inputs: vec![given(vec![a]), given(vec![b])], expect: vec![Some(Expect::stored(vec![a + b])), None] }] }
-            };
-            vec![answer("one and two", 1, 2), answer("five and three", 5, 3)]
-        });
-        c
-    }
     let technique = || of_type(|| reusing(Arc::default()));
     let outputs = |s: &Score| s.outcome.as_ref().unwrap().outputs.iter().map(|o| o.output.clone()).collect::<Vec<_>>();
     let s = checked(reference, technique());
@@ -511,8 +500,4 @@ fn an_output_no_reference_gives_is_compared_with_nothing_and_said() {
     let s = checked(giving, technique());
     assert_eq!(outputs(&s), vec!["sum".to_string(), "next".to_string()], "{s}");
     assert!(fraction(&s) < 1.0 && !s.to_string().contains("compared with nothing"), "the third word differs: {s}");
-    let s = checked(giving_a_count, technique());
-    assert_eq!((fraction(&s), outputs(&s)), (1.0, vec!["sum".to_string()]), "{s}");
-    let (words, other_type) = (list("next").category_name(), count("next").category_name());
-    marked(&s, Some(&format!("{last}, output `next` (compared with nothing: `{words}` here, `{other_type}` in its reference)")));
 }

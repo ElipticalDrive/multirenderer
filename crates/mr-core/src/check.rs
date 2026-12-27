@@ -685,9 +685,9 @@ fn probes_contract(c: &Component, r: &Component) -> bool {
 }
 
 /// The port of `to` that pairs with port `p` of a component of the same node type: the one of its
-/// role and edge type, a list with a list, if `to` has it.
+/// role, a list with a list, if `to` has it.
 fn pairing(p: &crate::Port, to: &[crate::Port]) -> Option<usize> {
-    to.iter().position(|q| q.name == p.name && q.typed() == p.typed() && q.list == p.list && q.truth_of.is_none())
+    to.iter().position(|q| q.name == p.name && q.list == p.list && q.truth_of.is_none())
 }
 
 /// The edge type of `p`, in words.
@@ -697,7 +697,7 @@ fn carried(p: &crate::Port) -> String {
 
 /// Why `c` cannot be compared with `r`, a reference of its node type, by the inputs `r` requires, in
 /// words following the name of `r`: the first of them (of a group of alternatives, all) that `c`
-/// lacks, having none of the role or one of another edge type. Fed to `r` alone, it would be judged by other work.
+/// lacks, having none of the role, or a list where `r` takes one value or the reverse. Fed to `r` alone, it would be judged by other work.
 pub(crate) fn lacked(c: &Component, r: &Component) -> Option<String> {
     let has = |p: &crate::Port| pairing(p, &c.inputs).is_some();
     let lacks = |p: &&crate::Port| match p.need {
@@ -721,8 +721,8 @@ fn contract_pairing(c: &Component, given: &[usize], i: usize, to: &[crate::Port]
     to.iter().enumerate().filter(|(_, p)| p.typed() == ty).nth(k).map(|(j, _)| j)
 }
 
-/// The inputs and outputs of `c` that its check against `r` does not test: those `r` has none of
-/// the same role and edge type for, and of a source whose contract `r` probes, the outputs not every
+/// The inputs and outputs of `c` that its check against `r` does not test: those `r` has none to
+/// pair with ([`pairing`]), and of a source whose contract `r` probes, the outputs not every
 /// component of its type gives. (A list's members stand for it, in `c` as a check feeds it.)
 fn uncovered(lib: &Library, c: &Component, r: &Component) -> Vec<Untested> {
     let alone = |p: &&crate::Port, to: &[crate::Port]| p.truth_of.is_none() && pairing(p, to).is_none();
@@ -732,10 +732,10 @@ fn uncovered(lib: &Library, c: &Component, r: &Component) -> Vec<Untested> {
     if probes_contract(c, r) {
         let given = crate::meta::given_by_all(&lib.made(), c);
         let own = c.outputs.iter().enumerate().filter(|(o, p)| p.truth_of.is_none() && !given.contains(o));
-        return own.map(|(_, p)| Untested::Output { role: p.name, types: None }).collect();
+        return own.map(|(_, p)| Untested::Output { role: p.name }).collect();
     }
     let outputs = c.outputs.iter().filter(|p| alone(p, &r.outputs));
-    inputs.chain(outputs.map(|p| Untested::Output { role: p.name, types: types(p, &r.outputs) })).collect()
+    inputs.chain(outputs.map(|p| Untested::Output { role: p.name })).collect()
 }
 
 /// Why `name` (`c`) cannot be checked against `reference` (`r`), where it cannot: each output of
@@ -902,21 +902,18 @@ pub enum Untested {
         /// Whether the reference covers the case (in another answer than the one stated).
         covered: bool,
     },
-    /// An input the reference has none of the same role and edge type for: the component is fed it
-    /// alone.
+    /// An input the reference has none of the same role for, or one value where the component takes a
+    /// list, or the reverse: the component is fed it alone.
     Input {
         /// Its role, by name.
         role: &'static str,
-        /// The component's edge type and the reference's, in words, where that has one of the role.
+        /// What the component takes and what the reference does, in words, where that has one of the role.
         types: Option<(String, String)>,
     },
-    /// An output the reference gives none of the same role and edge type as: it is compared with
-    /// nothing.
+    /// An output the reference gives none of the same role as: it is compared with nothing.
     Output {
         /// Its role, by name.
         role: &'static str,
-        /// The component's edge type and the reference's, in words, where that gives one of the role.
-        types: Option<(String, String)>,
     },
 }
 
@@ -927,7 +924,7 @@ impl std::fmt::Display for Untested {
             Untested::Case { case, answer: Some(answer), .. } => return write!(f, "case {case} (its reference does not give the answer `{answer}`)"),
             Untested::Case { case, answer: None, .. } => return write!(f, "case {case} (it states no answer)"),
             Untested::Input { role, types } => ("input", role, types),
-            Untested::Output { role, types } => ("output", role, types),
+            Untested::Output { role } => ("output", role, &None),
         };
         write!(f, "{what} `{role}` ({}", if what == "output" { "compared with nothing: " } else { "" })?;
         match types {

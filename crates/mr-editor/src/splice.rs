@@ -188,17 +188,11 @@ fn node_type(component: &str) -> Option<(&'static str, NodeType)> {
     mr_core::meta::type_of(&library, &library.component(component)?)
 }
 
-/// Whether the node type of `component` names `port` among its outputs (`output`), or its inputs,
-/// and the edge type it is then of: the one the type fixes, else the one `component` gives it,
-/// none where it lacks it.
-fn end_of(component: &str, output: bool, port: &str) -> Option<Option<std::any::TypeId>> {
+/// The edge type the node type of `component` gives the role `port` of its outputs (`output`), or its
+/// inputs; none: it names no such role.
+fn end_of(component: &str, output: bool, port: &str) -> Option<std::any::TypeId> {
     let (_, t) = node_type(component)?;
-    let c = mr_parts::library().component(component)?;
-    let (names, fixed, own) = match output {
-        true => (t.output_names(), t.outputs.iter().find(|o| o.name == port).map(|o| o.edge.ty), &c.outputs),
-        false => (t.input_names(), t.inputs.iter().find(|i| i.name == port).map(|i| i.edge.ty), &c.inputs),
-    };
-    names.contains(&port).then(|| fixed.or_else(|| own.iter().find(|p| p.name == port).map(|p| p.typed())))
+    if output { t.output_edge(port) } else { t.input_edge(port) }.map(|e| e.ty)
 }
 
 /// Whether the method `m` of an object made gives it back.
@@ -329,11 +323,8 @@ impl<'t> Source<'t> {
         if was.and_then(node_type).zip(node_type(to)).is_some_and(|(a, b)| a.0 == b.0) {
             return Ok(());
         }
-        // Whether both name it, of one edge type where both have it.
-        let alike = |output: bool, port: &str| match (was.and_then(|c| end_of(c, output, port)), end_of(to, output, port)) {
-            (Some(a), Some(b)) => a.zip(b).is_none_or(|(a, b)| a == b),
-            _ => false,
-        };
+        // Whether both name it, of one edge type.
+        let alike = |output: bool, port: &str| was.and_then(|c| end_of(c, output, port)).is_some_and(|a| end_of(to, output, port) == Some(a));
         let (name, stmt) = self.statement(made)?;
         // The node, by the call placing it and by its name after: each with what is called on it.
         let body = self.bodies.iter().filter(|b| b.contains(&stmt.at.start)).min_by_key(|b| b.len()).cloned().unwrap_or(0..self.text.len());

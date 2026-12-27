@@ -37,7 +37,11 @@ mr_core::node_type! {
         camera: camera::Value,
         query: ray_query::Value,
     }
-    roles { stretch, pictures, transmission }
+    roles {
+        stretch: medium_stretch::Value,
+        pictures: pictures::Value,
+        transmission: transmission::Value,
+    }
     gives { colour: field::Value<Rgb> }
     of { colour: [view] }
     hides { MEDIA_BETWEEN_SURFACES: [TRANSPARENCY, TEXTURES, FRACTIONAL_COORDINATES, CELLS] }

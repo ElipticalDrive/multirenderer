@@ -138,10 +138,7 @@ impl EdgeOf {
     }
 }
 
-/// An input every component of a node type requires, or an output every one gives: its role's name
-/// and its edge type. What else a component takes or gives is its own: it states the edge type and
-/// whether it needs the input ([`crate::Port::need`]), under a role its type names
-/// ([`NodeType::input_roles`], [`NodeType::output_roles`]).
+/// A role of an input of a node type: its name, and its edge type in every component having it.
 #[derive(Clone, Copy, Debug)]
 pub struct InputOf {
     /// Its role's name.
@@ -157,7 +154,7 @@ impl InputOf {
     }
 }
 
-/// An output every component of a node type gives, as [`InputOf`] is of an input.
+/// A role of an output of a node type, as [`InputOf`] is of an input.
 #[derive(Clone, Copy, Debug)]
 pub struct OutputOf {
     /// Its role's name.
@@ -173,9 +170,9 @@ impl OutputOf {
     }
 }
 
-/// A node type, declared once as a part of the library: its contract, the inputs every
-/// component of it requires and the outputs every one gives, in no order, each with its edge type
-/// ([`InputOf`], [`OutputOf`]), the roles a component's other inputs and outputs may have, and the
+/// A node type, declared once as a part of the library: its contract, the roles of the inputs every
+/// component of it requires and of the outputs every one gives, and those a component's other inputs
+/// and outputs may have, in no order, each with its edge type ([`InputOf`], [`OutputOf`]), and the
 /// form of the metadata every node of it states ([`Component::meta`]). A component states which
 /// type it is of ([`Component::is`](field@Component::is)), and names its ports by the type's roles;
 /// one that does not fit is refused by the role's name ([`crate::meta::refused`]). Its
@@ -194,9 +191,9 @@ pub struct NodeType {
     pub is: Option<TypeId>,
     /// The inputs every component of it requires: each has them, and needs them connected.
     pub inputs: Vec<InputOf>,
-    /// The names of the roles its components' other inputs may have, and nothing more of them: an
-    /// input of one is its component's own, which states its edge type and whether it needs it.
-    pub input_roles: Vec<&'static str>,
+    /// The roles its components' other inputs may have: whether a component has an input of one,
+    /// needs it ([`crate::Port::need`]) or takes a list of them is its own to say.
+    pub input_roles: Vec<InputOf>,
     /// Groups of inputs, by name, expected to be of the same data (hits, and the query they were
     /// asked of): a check feeds the inputs of a group from one source ([`crate::check`]). An
     /// input stands in one group at most; one a component lacks is none of its own.
@@ -216,10 +213,9 @@ pub struct NodeType {
     pub hides: Vec<(&'static str, Vec<&'static str>)>,
     /// The outputs every component of it gives.
     pub outputs: Vec<OutputOf>,
-    /// The names of the roles its components' other outputs may have, as
-    /// [`NodeType::input_roles`]. One is compared with nothing where the reference judging a
+    /// The roles its components' other outputs may have, as [`NodeType::input_roles`]. One is compared with nothing where the reference judging a
     /// component does not give it, which its score says ([`crate::check::Untested`]).
-    pub output_roles: Vec<&'static str>,
+    pub output_roles: Vec<OutputOf>,
     /// On a source's type (no inputs): the node types whose references check that its outputs
     /// keep their contract; empty where none does, and on every other type.
     pub checked_by: Vec<CheckedBy>,
@@ -243,12 +239,32 @@ impl NodeType {
 
     /// The names of the roles of its inputs, those of the required ones first.
     pub fn input_names(&self) -> Vec<&'static str> {
-        self.inputs.iter().map(|i| i.name).chain(self.input_roles.iter().copied()).collect()
+        self.all_inputs().map(|i| i.name).collect()
+    }
+
+    /// The roles of its inputs, those of the required ones first.
+    pub fn all_inputs(&self) -> impl Iterator<Item = &InputOf> {
+        self.inputs.iter().chain(&self.input_roles)
+    }
+
+    /// The edge type of its inputs of the role named `role`; none: it has no such role.
+    pub fn input_edge(&self, role: &str) -> Option<EdgeOf> {
+        self.all_inputs().find(|i| i.name == role).map(|i| i.edge)
     }
 
     /// The names of the roles of its outputs, those every component gives first.
     pub fn output_names(&self) -> Vec<&'static str> {
-        self.outputs.iter().map(|o| o.name).chain(self.output_roles.iter().copied()).collect()
+        self.all_outputs().map(|o| o.name).collect()
+    }
+
+    /// The roles of its outputs, those every component gives first.
+    pub fn all_outputs(&self) -> impl Iterator<Item = &OutputOf> {
+        self.outputs.iter().chain(&self.output_roles)
+    }
+
+    /// The edge type of its outputs of the role named `role`, as [`NodeType::input_edge`].
+    pub fn output_edge(&self, role: &str) -> Option<EdgeOf> {
+        self.all_outputs().find(|o| o.name == role).map(|o| o.edge)
     }
 }
 

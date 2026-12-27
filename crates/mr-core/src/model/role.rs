@@ -231,9 +231,9 @@ mod tests {
         crate::node_type! {
             Subtracts: "Takes one number from another.";
             takes { from: u32 }
-            roles { less, size }
+            roles { less: u32, size: Vec<u32> }
             gives { left: u32 }
-            roles { rest }
+            roles { rest: u32 }
             form: &[crate::MetaField::IS_COMPARED],
         }
     }

@@ -168,7 +168,7 @@ pub fn does_without(lib: &Library, c: &Component, port: &str) -> bool {
     let made = lib.made();
     // The role a member of a list is of, where the edge enters one.
     let role = crate::lists::member(port).map_or(port, |m| m.0);
-    let named = |t: usize| made.types[t].1.input_roles.contains(&role);
+    let named = |t: usize| made.types[t].1.input_roles.iter().any(|r| r.name == role);
     !c.inputs.iter().any(|i| i.name == role) && made.type_at(c).is_some_and(named)
 }
 
@@ -324,7 +324,7 @@ pub(crate) fn checks(made: &Made, name: &str, t: &NodeType) -> (Vec<Vec<&'static
     for d in &t.checked_by {
         let said = format!("node type `{name}` declares it is checked by nodes taking {} and giving {}", types(made, &d.inputs), types(made, &d.outputs));
         if !t.input_names().is_empty() {
-            let taken = t.inputs.iter().map(|i| made.edge_named(&i.edge)).chain(t.input_roles.iter().map(|r| format!("`{r}`")));
+            let taken = t.all_inputs().map(|i| made.edge_named(&i.edge));
             wrong.push(format!("{said}, but it takes {}: only a source's type declares that", names(taken)));
         } else if sorted(d.inputs.iter().map(|e| e.ty)) != sorted(given.iter().map(|e| e.ty)) {
             wrong.push(format!("{said}, but its nodes give {}: what checks them takes exactly that", types(made, &given)));
@@ -477,17 +477,13 @@ fn same_misfit(made: &Made, name: &str, t: &NodeType) -> Vec<String> {
 /// input stated twice, one also stated to be of the same data as others (it is of the other's).
 fn before_misfit(made: &Made, name: &str, t: &NodeType) -> Vec<String> {
     let mut wrong = vec![];
-    let fixed = |n: &str| t.inputs.iter().find(|i| i.name == n).map(|i| (i.edge.ty, made.edge_named(&i.edge)));
-    let of = |c: &Component, n: &str| c.inputs.iter().find(|p| p.name == n).map(|p| (p.typed(), p.category_name()));
     for (k, (then, now)) in t.before.iter().enumerate() {
         let said = format!("node type `{name}` states its input `{then}` to be the value of `{now}` of the run before");
         for i in [then, now].into_iter().filter(|i| !t.input_names().contains(i)) {
             wrong.push(format!("{said}, but it has no input `{i}`"));
         }
-        // Where the type fixes not both, in each component having both.
-        let both = std::iter::once(fixed(then).zip(fixed(now))).chain(made.of_type(name).map(|p| of(&p.component, then).zip(of(&p.component, now))));
-        if let Some((a, b)) = both.flatten().find(|(a, b)| a.0 != b.0) {
-            wrong.push(format!("{said}, but they are of edge types `{}` and `{}`", a.1, b.1));
+        if let Some((a, b)) = t.input_edge(then).zip(t.input_edge(now)).filter(|(a, b)| a.ty != b.ty) {
+            wrong.push(format!("{said}, but they are of edge types {} and {}", made.edge_named(&a), made.edge_named(&b)));
         }
         for i in [then, now].into_iter().filter(|i| made.inputs_of(name, i).any(|p| p.list)) {
             wrong.push(format!("{said}, but `{i}` is a list, whose members have no values of before one by one"));
@@ -537,23 +533,16 @@ fn of_misfit(name: &str, t: &NodeType) -> Vec<String> {
 fn of_unstated(made: &Made) -> Vec<String> {
     let types = &made.types;
     // Of an input or an output the type fixes no edge type of, those its components give it.
-    let input = |ty: &str, t: &NodeType, n: &str| -> Vec<TypeId> {
-        let fixed = t.inputs.iter().find(|i| i.name == n).map(|i| i.edge.ty);
-        fixed.map_or_else(|| made.inputs_of(ty, n).map(Port::typed).collect(), |ty| vec![ty])
-    };
-    let gives = |name: &str, t: &NodeType, n: &str, ty: TypeId| {
-        let fixed = t.outputs.iter().find(|o| o.name == n).map(|o| o.edge.ty);
-        fixed.map_or_else(|| made.of_type(name).flat_map(|p| &p.component.outputs).any(|p| p.name == n && p.typed() == ty), |of| of == ty)
-    };
+    let input = |t: &NodeType, n: &str| t.input_edge(n).map(|e| e.ty);
     // The edge types asked: those of the groups, then those what gives them is made from.
-    let mut asked: Vec<TypeId> = types.iter().flat_map(|(n, t)| t.same.iter().flatten().flat_map(move |i| input(n, t, i))).collect();
+    let mut asked: Vec<TypeId> = types.iter().flat_map(|(_, t)| t.same.iter().flatten().filter_map(move |i| input(t, i))).collect();
     let (mut wrong, mut k) = (vec![], 0);
     while let Some(&ty) = asked.get(k) {
         if !asked[..k].contains(&ty) {
             for (name, t) in types {
-                for o in t.output_names().into_iter().filter(|o| gives(name, t, o, ty)) {
+                for o in t.all_outputs().filter(|o| o.edge.ty == ty).map(|o| o.name) {
                     match t.data_of(o) {
-                        Some(of) => asked.extend(of.iter().flat_map(|i| input(name, t, i))),
+                        Some(of) => asked.extend(of.iter().filter_map(|i| input(t, i))),
                         None => wrong.push(format!(
                             "node type `{name}` has several inputs and states not which of them the data of its output `{o}` comes from, which inputs expected to be of the same data ask"
                         )),
@@ -841,28 +830,36 @@ fn conditions(code: &str) -> Vec<String> {
 }
 
 /// Why what component `name` (`c`) states of its ports does not fit the contract of its node type
-/// `t` (`ty`), if so, naming the port: each is of a role the type names, one to a role; it has each
-/// the type fixes, of the edge type fixed; and it needs each input fixed (always, not as one of a
-/// group of alternatives). Everything else of an input or an output is the component's own.
+/// `t` (`ty`), if so, naming the port: each is of a role the type names, one to a role, and of that
+/// role's edge type, those its strategies read too; it has each the type requires; and it needs each
+/// such input (always, not as one of a group of alternatives). Which other roles it takes, whether it
+/// needs them and whether as a list is the component's own.
 fn port_misfit(made: &Made, t: &str, ty: &NodeType, name: &str, c: &Component) -> Option<String> {
-    let side = |what: &str, ports: Vec<&Port>, fixed: Vec<(&str, EdgeOf)>, roles: &[&str]| {
+    let side = |what: &str, ports: Vec<&Port>, required: Vec<&str>, roles: Vec<(&str, EdgeOf)>| {
         let said = |(label, e): &(&str, EdgeOf)| format!("`{label}` ({})", made.edge_named(e));
-        let odd = ports.iter().find_map(|p| match fixed.iter().find(|n| n.0 == p.name) {
+        let odd = ports.iter().find_map(|p| match roles.iter().find(|r| r.0 == p.name) {
             Some((_, e)) if e.ty == p.typed() => None,
             Some((_, e)) => Some(format!("its {what} `{}` is of edge type {}, which its type fixes as {}", p.name, p.category_name(), made.edge_named(e))),
-            None if roles.contains(&p.name) => None,
             None => {
-                let names: Vec<String> = fixed.iter().map(said).chain(roles.iter().map(|r| format!("`{r}`"))).collect();
+                let names: Vec<String> = roles.iter().map(said).collect();
                 Some(format!("its {what} `{}` ({}) is none its type names: {}", p.name, p.category_name(), names.join("; ")))
             }
         });
         let times = |label: &str| ports.iter().filter(|p| p.name == label).count();
-        odd.or_else(|| fixed.iter().find(|n| times(n.0) != 1).map(|n| format!("it has the {what} {} of its type {} times, not once", said(n), times(n.0))))
-            .or_else(|| roles.iter().find(|r| times(r) > 1).map(|r| format!("it has the {what} `{r}` of its type {} times, not once", times(r))))
+        let wrong = |label: &str| if required.contains(&label) { times(label) != 1 } else { times(label) > 1 };
+        odd.or_else(|| roles.iter().find(|r| wrong(r.0)).map(|r| format!("it has the {what} {} of its type {} times, not once", said(r), times(r.0))))
     };
     let given = c.outputs.iter().filter(|p| p.truth_of.is_none()).collect();
-    let why = side("input", c.inputs.iter().collect(), ty.inputs.iter().map(|i| (i.name, i.edge)).collect(), &ty.input_roles)
-        .or_else(|| side("output", given, ty.outputs.iter().map(|o| (o.name, o.edge)).collect(), &ty.output_roles))
+    let inputs = || ty.all_inputs().map(|i| (i.name, i.edge)).collect::<Vec<_>>();
+    // What a strategy reads stands beside the inputs where it is picked: its edge type alone is held.
+    let of_strategies: Vec<Port> = c.inputs.iter().filter_map(|p| match &p.receiver {
+        Some(crate::Receiver::Strategies(all)) => Some(all),
+        _ => None,
+    }).flatten().flat_map(crate::Choice::inputs).collect();
+    let read = of_strategies.iter().find_map(|p| side("input", vec![p], vec![], inputs()));
+    let why = side("input", c.inputs.iter().collect(), ty.inputs.iter().map(|i| i.name).collect(), inputs())
+        .or(read)
+        .or_else(|| side("output", given, ty.outputs.iter().map(|o| o.name).collect(), ty.all_outputs().map(|o| (o.name, o.edge)).collect()))
         .or_else(|| {
             let p = c.inputs.iter().find(|p| p.need != Need::Always && ty.inputs.iter().any(|i| i.name == p.name))?;
             Some(format!("it can do without its input `{}`, which its type requires of every component", p.name))
@@ -874,19 +871,19 @@ fn port_misfit(made: &Made, t: &str, ty: &NodeType, name: &str, c: &Component) -
 /// another's truth ([`Port::truth_of`](field@Port::truth_of)) and those of its own
 /// ([`NodeType::output_roles`]).
 pub(crate) fn given_by_all(made: &Made, c: &Component) -> Vec<usize> {
-    let own = |p: &Port| made.type_at(c).is_some_and(|t| made.types[t].1.output_roles.contains(&p.name));
+    let own = |p: &Port| made.type_at(c).is_some_and(|t| made.types[t].1.output_roles.iter().any(|r| r.name == p.name));
     (0..c.outputs.len()).filter(|&o| c.outputs[o].truth_of.is_none() && !own(&c.outputs[o])).collect()
 }
 
 /// Why an input of component `name` (`c`) of node type `t` cannot start as the input it names
 /// ([`Port::starts_as`](fn@Port::starts_as)), if so: that is no other input of its type starting as
 /// none itself, their type has no stored form, or another component of the type states otherwise of
-/// its input of that role and edge type.
+/// its input of that role.
 fn start_misfit(made: &Made, t: &str, name: &str, c: &Component) -> Option<String> {
     c.inputs.iter().find_map(|p| {
         let said = |why: String| Some(format!("component `{name}` of node type `{t}`: its input `{}` {why}", p.name));
         let of_type = made.parts.iter().filter(|q| same_type(&q.component, c));
-        let other = of_type.flat_map(|q| q.component.inputs.iter().map(move |o| (q.name, o))).find(|(_, o)| o.name == p.name && o.typed() == p.typed() && o.starts_as != p.starts_as);
+        let other = of_type.flat_map(|q| q.component.inputs.iter().map(move |o| (q.name, o))).find(|(_, o)| o.name == p.name && o.starts_as != p.starts_as);
         if let Some((q, o)) = other {
             let as_said = |s: Option<&str>| s.map_or("empty".to_string(), |s| format!("as `{s}`"));
             return said(format!("starts {}, and that of `{q}` starts {}", as_said(p.starts_as), as_said(o.starts_as)));

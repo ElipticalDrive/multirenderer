@@ -19,7 +19,7 @@ use mr_core::{
 mr_core::node_type! {
     Shading: "Shades a view's hits with materials and lights.";
     takes { hits: laid::Value, view: camera_data::View, materials: materials::Value, lights: lights::Value, sky: sky::Lights }
-    roles { pictures, levels }
+    roles { pictures: pictures::Value, levels: materials::levels::Value }
     gives { colour: field::Value<Rgb> }
     of { colour: [view] }
     form: &[MetaField::IS_COMPARED],

@@ -51,7 +51,16 @@ mr_core::node_type! {
         camera: camera::Value,
         share: light_share::Value,
     }
-    roles { light_textures, openness, arriving, stretch, query, pictures, levels, transmission }
+    roles {
+        light_textures: pictures::Value,
+        openness: sky_openness::Value,
+        arriving: arriving_light::Value,
+        stretch: medium_stretch::Value,
+        query: ray_query::Value,
+        pictures: pictures::Value,
+        levels: materials::levels::Value,
+        transmission: transmission::Value,
+    }
     same { [hits, query] }
     gives { colour: field::Value<Rgb> }
     of { colour: [view] }

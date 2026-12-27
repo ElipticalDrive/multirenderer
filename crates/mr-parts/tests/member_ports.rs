@@ -483,7 +483,7 @@ fn hinted_library() -> Library {
     lib.types_mut().push(("planted_words", words));
     mr_testing::retyped(&mut lib, "planted_up", || {
         let mut ty = planted_type::<Up>(vec![("in", EdgeOf::of::<Listed>())], vec![("out", EdgeOf::of::<Listed>())], &[MetaField::IS_COMPARED]);
-        ty.input_roles.push("hint");
+        ty.input_roles.push(InputOf::new("hint", EdgeOf::of::<Vec<u32>>()));
         ty
     });
     lib.components_mut().extend([
@@ -562,7 +562,7 @@ fn an_optional_input_of_a_generator_nothing_feeds_fails_the_check() {
         let mut lib = hinted_library();
         mr_testing::retyped(&mut lib, "planted_duo", || {
             let mut ty = planted_type::<Duo>(vec![], vec![("out", EdgeOf::of::<Listed>())], &[MetaField::IS_SOURCE]);
-            ty.input_roles = vec!["over", "hint", "more"];
+            ty.input_roles = ["over", "hint", "more"].map(|n| InputOf::new(n, EdgeOf::of::<Vec<u32>>())).into();
             ty
         });
         let reading = |inputs: Vec<Port>| {
@@ -1162,7 +1162,7 @@ fn since_library<const OPEN: bool>(spared: bool, gives: (Option<u32>, Option<u32
     fn ty<const OPEN: bool, const SPARED: bool>() -> NodeType {
         let mut ty = planted_type::<Since<OPEN>>(vec![], vec![("out", EdgeOf::of::<Listed>())], &[MetaField::IS_COMPARED]);
         match SPARED {
-            true => ty.input_roles = vec!["now", "before"],
+            true => ty.input_roles = ["now", "before"].map(|n| InputOf::new(n, edge::<OPEN>())).to_vec(),
             false => ty.inputs = ["now", "before"].map(|n| InputOf::new(n, edge::<OPEN>())).to_vec(),
         }
         ty.before = vec![("before", "now")];

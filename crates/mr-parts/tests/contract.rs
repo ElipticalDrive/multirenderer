@@ -134,7 +134,7 @@ const COMPONENT: Kind = Kind {
                     c.inputs.push(Port { need: Need::Always, name: "more", ..c.inputs[0].clone() });
                     c
                 };
-                let ty = || NodeType { input_roles: vec!["more"], ..passes() };
+                let ty = || NodeType { input_roles: vec![InputOf::new("more", EdgeOf::of::<u32>())], ..passes() };
                 library(vec![Component { tested: Some("two"), ..passer() }, more()], ty, vec![])
             },
         }),
@@ -152,7 +152,7 @@ const COMPONENT: Kind = Kind {
             planted: || passing(|c| c.outputs.clear()),
         }),
         rule("Q8", Author, Type("mr_core::Role")),
-        rule("Q8", Core, Test("input_kinds::a_role_not_required_has_the_edge_type_its_component_gives_it")),
+        rule("Q8", Core, Test("input_kinds::a_role_has_the_edge_type_its_type_gives_it")),
         rule("Q8", Core, Test("input_kinds::an_edge_waits_for_a_component_having_an_input_of_its_role")),
         rule("Q8", Core, Test("input_kinds::an_input_its_reference_lacks_is_fed_and_one_its_reference_requires_is_had")),
         rule("Q8", Core, Test("input_kinds::an_output_no_reference_gives_is_compared_with_nothing_and_said")),

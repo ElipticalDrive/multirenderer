@@ -36,7 +36,7 @@ mr_core::node_type! {
         lights: lights::Value,
         query: ray_query::Value,
     }
-    roles { pictures, transmission }
+    roles { pictures: materials::pictures::Value, transmission: transmission::Value }
     same { [hits, query] }
     gives { share: light_share::Value }
     form: &[MetaField::IS_COMPARED],

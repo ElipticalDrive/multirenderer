@@ -16,8 +16,8 @@ pub trait Holds<T> {}
 
 impl<T> Holds<T> for T {}
 
-/// What an input whose edge type is its component's own may be handed: any value, marked or not.
-/// The structure's compiling checks its type.
+/// What an input of a node made for any edge type ([`generic`](super::generic)) may be handed: any
+/// value, marked or not. The structure's compiling checks its type.
 #[diagnostic::on_unimplemented(
     message = "an input is handed `{Self}`, no value of a structure",
     label = "not a value a node gives"
@@ -70,8 +70,8 @@ impl<'s, T> std::convert::From<Given<'s, T>> for Output<'s> {
     }
 }
 
-/// What an output gives whose edge type is its component's own: handed to any input, its type
-/// checked where the structure is compiled.
+/// What an output of a node made for any edge type ([`generic`](super::generic)) gives: handed to any
+/// input, its type checked where the structure is compiled.
 #[derive(Clone, Copy)]
 pub struct Untyped<'s> {
     node: Node<'s>,
@@ -310,7 +310,7 @@ impl<'s> Node<'s> {
         Given { from: From::Node(self, PortRole::of(port.name())), ty: PhantomData }
     }
 
-    /// What its output of the role `port` gives, of whatever type its component says.
+    /// What its output of the role `port` gives, of whatever type the node is made for.
     pub fn gives_untyped(self, port: impl OutputRole) -> Untyped<'s> {
         Untyped { node: self, port: PortRole::of(port.name()) }
     }
@@ -320,11 +320,10 @@ impl<'s> Node<'s> {
 /// placed node of the type, which is the type's identity, with a method per input and a field per
 /// output, by their names, beside a node's own (`named`, `knob`, `choice`, `within`, `api`, `on`, `read`; a
 /// port of such a name is refused by the compiler). `takes` names the inputs every component of the
-/// type requires and `gives` the outputs every one gives, each with its edge type; `roles` after
-/// either names the roles a component's other inputs, or outputs, may have, whose edge type each
-/// component states itself ([`NodeType::input_roles`](field@crate::NodeType::input_roles)): their
-/// methods take any value and their fields are given to any input, the type checked where the
-/// structure is compiled. `same` lists the groups of inputs expected to be of the
+/// type requires and `gives` the outputs every one gives, `roles` after either the roles a component's
+/// other inputs, or outputs, may have ([`NodeType::input_roles`](field@crate::NodeType::input_roles)),
+/// each role with its edge type, the same in every component: a value of another is refused by the
+/// compiler. `same` lists the groups of inputs expected to be of the
 /// same data ([`NodeType::same`](crate::NodeType::same)), `before` each input that is another's
 /// value of the run before, as `input: that other`
 /// ([`NodeType::before`](crate::NodeType::before)), `of` per output the inputs its data comes
@@ -345,7 +344,7 @@ impl<'s> Node<'s> {
 ///     mr_core::node_type! {
 ///         Walk: "Walks.";
 ///         takes { rays: u32 }
-///         roles { eye }
+///         roles { eye: f32 }
 ///         gives { hits: u64 }
 ///         form: &[mr_core::MetaField::IS_COMPARED],
 ///     }
@@ -361,7 +360,7 @@ impl<'s> Node<'s> {
 ///     mr_core::node_type! {
 ///         Walk: "Walks.";
 ///         takes { rays: u32 }
-///         roles { eye }
+///         roles { eye: f32 }
 ///         gives { hits: u64 }
 ///         form: &[mr_core::MetaField::IS_COMPARED],
 ///     }
@@ -370,16 +369,50 @@ impl<'s> Node<'s> {
 /// mr_core::Port::of::<u32>(walk::In::eyes);
 /// # }
 /// ```
+///
+/// Nor does a value handed to a role of another edge type, whether every component has it or not:
+///
+/// ```
+/// mod walk {
+///     mr_core::node_type! {
+///         Walk: "Walks.";
+///         takes { rays: u32 }
+///         roles { eye: f32, last: u64 }
+///         gives { hits: u64 }
+///         form: &[mr_core::MetaField::IS_COMPARED],
+///     }
+/// }
+/// # fn main() {}
+/// fn itself(w: walk::Walk) {
+///     w.last(w.hits.late());
+/// }
+/// ```
+///
+/// ```compile_fail,E0277
+/// mod walk {
+///     mr_core::node_type! {
+///         Walk: "Walks.";
+///         takes { rays: u32 }
+///         roles { eye: f32, last: u64 }
+///         gives { hits: u64 }
+///         form: &[mr_core::MetaField::IS_COMPARED],
+///     }
+/// }
+/// # fn main() {}
+/// fn itself(w: walk::Walk) {
+///     w.eye(w.hits.late());
+/// }
+/// ```
 #[macro_export]
 macro_rules! node_type {
     (
         $name:ident: $doc:literal;
         takes { $($input:ident: $takes:ty),* $(,)? }
-        $(roles { $($own:ident),* $(,)? })?
+        $(roles { $($own:ident: $fits:ty),* $(,)? })?
         $(same { $([$($of:ident),* $(,)?]),* $(,)? })?
         $(before { $($then:ident: $now:ident),* $(,)? })?
         gives { $($output:ident: $gives:ty),* $(,)? }
-        $(roles { $($extra:ident),* $(,)? })?
+        $(roles { $($extra:ident: $more:ty),* $(,)? })?
         $(of { $($made:ident: [$($source:ident),* $(,)?]),* $(,)? })?
         $(hides { $($over:path: [$($under:path),* $(,)?]),* $(,)? })?
         $(checked_by { $(($($checks:ty),*) -> ($($finds:ty),*)),* $(,)? })?
@@ -392,13 +425,13 @@ macro_rules! node_type {
                 doc: $doc,
                 is: Some(std::any::TypeId::of::<$name<'static>>()),
                 inputs: vec![$($crate::InputOf::new(stringify!($input), $crate::EdgeOf::of::<$takes>())),*],
-                input_roles: vec![$($(stringify!($own)),*)?],
+                input_roles: vec![$($($crate::InputOf::new(stringify!($own), $crate::EdgeOf::of::<$fits>())),*)?],
                 same: vec![$($(vec![$(stringify!($of)),*]),*)?],
                 of: vec![$($((stringify!($made), vec![$(stringify!($source)),*])),*)?],
                 before: vec![$($((stringify!($then), stringify!($now))),*)?],
                 hides: vec![$($(($over.name, vec![$($under.name),*])),*)?],
                 outputs: vec![$($crate::OutputOf::new(stringify!($output), $crate::EdgeOf::of::<$gives>())),*],
-                output_roles: vec![$($(stringify!($extra)),*)?],
+                output_roles: vec![$($($crate::OutputOf::new(stringify!($extra), $crate::EdgeOf::of::<$more>())),*)?],
                 checked_by: vec![$($($crate::CheckedBy {
                     inputs: vec![$($crate::EdgeOf::of::<$checks>()),*],
                     outputs: vec![$($crate::EdgeOf::of::<$finds>()),*],
@@ -420,27 +453,23 @@ macro_rules! node_type {
                 pub $output: $crate::structure::Given<'s, $gives>,
             )*
             $($(
-                #[doc = concat!("What its output `", stringify!($extra), "` gives, where its component has it, of the type that says.")]
-                pub $extra: $crate::structure::Untyped<'s>,
+                #[doc = concat!("What its output `", stringify!($extra), "` gives, where its component has it.")]
+                pub $extra: $crate::structure::Given<'s, $more>,
             )*)?
         }
 
         impl<'s> $crate::structure::Placed<'s> for $name<'s> {
             fn over(node: $crate::structure::Node<'s>) -> Self {
-                $name { node, $($output: node.gives(Out::$output),)* $($($extra: node.gives_untyped(Out::$extra),)*)? }
+                $name { node, $($output: node.gives(Out::$output),)* $($($extra: node.gives(Out::$extra),)*)? }
             }
             fn node(self) -> $crate::structure::Node<'s> {
                 self.node
             }
         }
 
-        impl<'s> $name<'s> {
-            /// It as a node of no stated type: its inputs and outputs named by any role, checked
-            /// where the structure is compiled.
-            pub fn node(self) -> $crate::structure::Node<'s> {
-                self.node
-            }
+        $crate::node_type!(@any $name);
 
+        impl<'s> $name<'s> {
             $(
                 #[doc = concat!("Hands its input `", stringify!($input), "` the value `from`.")]
                 #[track_caller]
@@ -453,11 +482,21 @@ macro_rules! node_type {
             $($(
                 #[doc = concat!("Hands its input `", stringify!($own), "`, where its component has it, the value `from`.")]
                 #[track_caller]
-                pub fn $own(self, from: impl $crate::structure::Connects<'s>) -> Self {
+                pub fn $own(self, from: impl $crate::structure::Reads<'s, $fits>) -> Self {
                     self.node.take(In::$own, $crate::structure::Connects::read(from));
                     self
                 }
             )*)?
+        }
+    };
+    // What a placed node of any type has, whatever its roles.
+    (@any $name:ident) => {
+        impl<'s> $name<'s> {
+            /// It as a node of no stated type: its inputs and outputs named by any role, checked
+            /// where the structure is compiled.
+            pub fn node(self) -> $crate::structure::Node<'s> {
+                self.node
+            }
 
             /// Hands its input `port` the value `from`: the edge between them.
             #[track_caller]

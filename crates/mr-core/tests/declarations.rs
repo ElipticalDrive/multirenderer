@@ -558,7 +558,7 @@ fn inputs_of_the_same_data_are_two_or_more_the_type_has() {
         *SAME.lock().unwrap() = same;
         fn taking() -> NodeType {
             let same = SAME.lock().unwrap().iter().map(|g| g.to_vec()).collect();
-            NodeType { inputs: vec![InputOf::new("a", EdgeOf::of::<u32>())], input_roles: vec!["b"], same, of: vec![("out", vec!["a"])], ..typed() }
+            NodeType { inputs: vec![InputOf::new("a", EdgeOf::of::<u32>())], input_roles: vec![InputOf::new("b", EdgeOf::of::<u32>())], same, of: vec![("out", vec!["a"])], ..typed() }
         }
         meta::refused(&Library::new(vec![], vec![("number", taking)], vec![]))
     }
@@ -620,7 +620,7 @@ fn a_value_of_the_run_before_is_of_another_input_of_its_type() {
             let words = |name| InputOf::new(name, EdgeOf::of::<u32>());
             NodeType {
                 inputs: vec![words("a"), words("b"), words("c"), words("d"), InputOf::new("x", EdgeOf::of::<f32>())],
-                input_roles: vec!["l", "y"],
+                input_roles: vec![words("l"), InputOf::new("y", EdgeOf::of::<f32>())],
                 same: vec![vec!["a", "d"]],
                 of: vec![("out", vec!["a"])],
                 before: BEFORE.lock().unwrap().to_vec(),
@@ -639,8 +639,8 @@ fn a_value_of_the_run_before_is_of_another_input_of_its_type() {
     assert_eq!(refused(&[("b", "a"), ("c", "a")]), Vec::<String>::new());
     assert_eq!(refused(&[("b", "e")]), [said("b", "e", ", but it has no input `e`")]);
     assert_eq!(refused(&[("e", "a")]), [said("e", "a", ", but it has no input `e`")]);
-    assert_eq!(refused(&[("x", "a")]), [said("x", "a", ", but they are of edge types `f32` and `u32`")]);
-    assert_eq!(refused(&[("y", "a")]), [said("y", "a", ", but they are of edge types `f32` and `u32`")]);
+    assert_eq!(refused(&[("x", "a")]), [said("x", "a", ", but they are of edge types f32 and u32")]);
+    assert_eq!(refused(&[("y", "a")]), [said("y", "a", ", but they are of edge types f32 and u32")]);
     assert_eq!(refused(&[("l", "a")]), [said("l", "a", ", but `l` is a list, whose members have no values of before one by one")]);
     assert_eq!(refused(&[("b", "b")]), [said("b", "b", ": that is itself")]);
     assert_eq!(refused(&[("b", "a"), ("c", "b")]), [said("c", "b", ", but `b` is a value of the run before itself")]);

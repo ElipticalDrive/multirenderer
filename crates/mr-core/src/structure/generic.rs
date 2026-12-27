@@ -30,17 +30,38 @@ macro_rules! generic {
             }
 
             mod $module {
-                #![allow(dead_code, reason = "no library lists the type: its edge types are what each node is made for")]
-                crate::node_type! {
-                    $value: $doc;
-                    takes {}
-                    roles { $takes }
-                    gives {}
-                    roles { $gives }
-                    form: &[],
+                use crate::structure::{Connects, Node, Placed, Untyped};
+
+                // No node type: its edge type is what each node is made for.
+                crate::roles! { in { $takes } out { $gives } }
+
+                #[doc = concat!("A placed node: ", $doc)]
+                #[derive(Clone, Copy)]
+                pub struct $value<'s> {
+                    node: Node<'s>,
+                    #[doc = concat!("What its output `", stringify!($gives), "` gives, of the type it is made for.")]
+                    pub $gives: Untyped<'s>,
                 }
 
-                impl $value<'_> {
+                impl<'s> Placed<'s> for $value<'s> {
+                    fn over(node: Node<'s>) -> Self {
+                        $value { node, $gives: node.gives_untyped(Out::$gives) }
+                    }
+                    fn node(self) -> Node<'s> {
+                        self.node
+                    }
+                }
+
+                crate::node_type!(@any $value);
+
+                impl<'s> $value<'s> {
+                    #[doc = concat!("Hands its input `", stringify!($takes), "` the value `from`, of any type.")]
+                    #[track_caller]
+                    pub fn $takes(self, from: impl Connects<'s>) -> Self {
+                        self.node.take(In::$takes, from.read());
+                        self
+                    }
+
                     /// Names the way it goes by, among those the type of its value states (else the
                     /// type's first): of a split or a join ([`crate::structure::Node::by`]).
                     #[track_caller]

@@ -92,7 +92,7 @@
 //!     mr_core::node_type! {
 //!         Walk: "Walks.";
 //!         takes { rays: super::Member, eye: u32 }
-//!         roles { more }
+//!         roles { more: u64 }
 //!         gives { hits: u64 }
 //!         form: &[mr_core::MetaField::IS_COMPARED],
 //!     }

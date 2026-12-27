@@ -216,7 +216,7 @@ fn a_component_without_an_optional_input_stands_there_without_its_edge() {
         c
     };
     lib.components_mut().push((Planted::PlantedMore.name(), mr_core::component_maker(more)));
-    mr_testing::retyped(&mut lib, "query_hits", || mr_testing::naming("query_hits", "planted_view"));
+    mr_testing::retyped(&mut lib, "query_hits", || mr_testing::naming("query_hits", "planted_view", "view"));
     let bound = mr_testing::built(|s| {
         let view = s.input("camera data").named("view");
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");

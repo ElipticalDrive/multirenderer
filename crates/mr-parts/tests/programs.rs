@@ -23,9 +23,9 @@ mod made_up {
         mr_core::node_type! {
             SomeCamera: "A camera there is not.";
             takes {}
-            roles { pose }
+            roles { pose: u8 }
             gives {}
-            roles { camera, rays, chunks }
+            roles { camera: u16, rays: u32, chunks: u64 }
             form: &[],
         }
     }
@@ -34,9 +34,9 @@ mod made_up {
         mr_core::node_type! {
             SomeWalk: "A walk there is not.";
             takes {}
-            roles { pose, camera, rays, last, kept, changes, lights, lit, a }
+            roles { pose: u8, camera: u16, rays: u32, last: i64, kept: i64, changes: u64, lights: i8, lit: i16, a: i32 }
             gives {}
-            roles { out, next }
+            roles { out: i32, next: i64 }
             form: &[],
         }
     }

@@ -278,7 +278,7 @@ fn steps() -> NodeType {
     NodeType {
         doc: "Steps items.",
         is: Some(std::any::TypeId::of::<Steps>()),
-        input_roles: vec!["in", "more", "first", "more_first"],
+        input_roles: ["in", "more", "first", "more_first"].map(|name| mr_core::InputOf::new(name, words)).into(),
         outputs: ["a", "b", "seen", "last"].map(|name| OutputOf::new(name, words)).into(),
         form: &[MetaField::IS_COMPARED],
         ..Default::default()

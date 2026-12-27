@@ -148,7 +148,7 @@ fn merged() -> NodeType {
     NodeType {
         doc: "Merges items.",
         is: Some(TypeId::of::<Merged>()),
-        input_roles: vec!["in"],
+        input_roles: vec![mr_core::InputOf::new("in", list)],
         outputs: vec![OutputOf::new("out", list)],
         form: &[MetaField::IS_COMPARED],
         ..Default::default()
@@ -212,18 +212,18 @@ fn a_list_is_read_in_the_order_of_its_members_numbers() {
     assert_eq!(runs(&g, 2), [vec![1, 40, 27, 13, 1, 1], vec![2, 40, 27, 13, 2, 2]]);
 }
 
-/// Declared by `node_type!`, the method of a role whose edge type is its component's own takes any
-/// value, marked as any value read is, and what such an output gives is given to any input; a list's
+/// Declared by `node_type!`, the method of a role not required takes a value of the role's edge type,
+/// marked as any value read is, and what such an output gives is of its role's; a list's
 /// members are named, by whoever builds the structure.
 #[test]
-fn a_roles_method_takes_any_value_and_a_lists_members_are_named() {
+fn a_roles_method_takes_its_edge_type_and_a_lists_members_are_named() {
     mod gathers {
         mr_core::node_type! {
             Gathers: "Gathers items.";
             takes { size: Vec<u32> }
-            roles { items, more }
+            roles { items: Vec<u32>, more: Vec<u32> }
             gives { out: Vec<u32> }
-            roles { rest }
+            roles { rest: Vec<u32> }
             form: &[mr_core::MetaField::IS_COMPARED],
         }
     }
@@ -437,7 +437,7 @@ fn summed_type() -> NodeType {
     NodeType {
         doc: "Sums readings.",
         is: Some(TypeId::of::<Summed>()),
-        input_roles: vec!["in"],
+        input_roles: vec![mr_core::InputOf::new("in", readings)],
         outputs: vec![OutputOf::new("out", readings)],
         form: &[MetaField::IS_COMPARED],
         ..Default::default()

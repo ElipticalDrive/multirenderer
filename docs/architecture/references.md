@@ -58,12 +58,12 @@
 - A node type defines a set of metadata present in every node of that type, describing what each one
   is; whether a node is a reference lives there. The node type describes the form of that metadata,
   and each node has its own value of it (owner, 2026-12-01).
-- A node type is declared as a library part, in one place: its roles, the edge type of each,
-  which of them every component requires or gives, and the form of its nodes' metadata (the fields, each with its
-  allowed values). The declaration ensures the correctness of what it declares: **◇** a component
-  states its type and names its inputs and outputs by the type's roles; one lacking a required
-  input, or giving a role another edge type, or whose metadata does not fit its type's form, is refused
-  with a plain message (owner, 2026-12-01).
+- A node type is declared as a library part, in one place: its roles, the edge type of each, which
+  of them every component requires or gives, and the form of its nodes' metadata (the fields, each
+  with its allowed values). The declaration ensures the correctness of what it declares: **◇** a
+  component states its type and names its inputs and outputs by the type's roles; one lacking a
+  required input, or giving a role another edge type, or whose metadata does not fit its type's
+  form, is refused with a plain message (owner, 2026-12-01).
 - What job of its type a node does (an effect, a projection) is what its reference says: the type's
   declaration names the field and lists no values, so a new job arrives with its reference and
   touches no file of the type (owner, 2026-12-04). **◇** Nodes are searched by their job, never
