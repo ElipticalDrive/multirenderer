@@ -54,7 +54,8 @@
   node type's contract contains a reference covering it, even with no other component. All a
   reference has to do is follow the contract: one made for a component may require an input that is
   not common, and need not behave right with it unconnected (owner, 2026-12-27). A new node type is
-  made only where no existing one covers the job: no two types are redundant (owner, 2026-12-23).
+  made only for a job that is no existing type's own: no two types are redundant (owner,
+  2026-12-23).
 - Each node names its reference of choice in its metadata, or none, which says that it is untested.
   It must follow that reference and may deviate everywhere else. The checks act on that statement
   (owner, 2026-12-27). **◇** The reference is of the node's own type and requires no input the node

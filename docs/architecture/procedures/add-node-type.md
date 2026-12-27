@@ -1,7 +1,7 @@
 # Adding a node type
 
-**When.** A job that no node type covers. A variant of one that exists is a subtype or a policy of
-that type, a field of its metadata. A value no edge type carries needs [the edge
+**When.** A job that is no existing type's own. A variant of one that exists is a subtype or a
+policy of that type, a field of its metadata. A value no edge type carries needs [the edge
 type](add-edge-type.md) too.
 
 **Steps.**
@@ -33,7 +33,7 @@ and `contract`: no input or output unused by every component, no type without a 
 part is scored as long as none there was can reach the type: none names it, and it judges none.
 
 **Never.** The core or an unrelated component changed for it: what the core lacks is added to it in
-general terms, as a change of its own. A second type for a job one already does.
+general terms, as a change of its own. A type for a job that is an existing one's own.
 
 **Cost.** `other_out_per` (lines outside its directory that name it, its own components' among them)
 and `other_lines_per`; its components as [components](add-component.md).
