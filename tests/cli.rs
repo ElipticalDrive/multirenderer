@@ -144,7 +144,9 @@ fn show_prints_the_program_and_each_edge_with_what_came_of_it() {
     let line = |said: &str, edge: &str| said.lines().find(|l| l.starts_with(&format!("// edge {edge}: "))).unwrap_or_else(|| panic!("{edge} in\n{said}")).to_string();
     edges.iter().for_each(|e| { line(&said, &format!("{} -> {}", e.from, e.to)); });
     // Each line its own edge's notes: what it holds of the view's features among them.
-    assert!(line(&said, "world.value -> shade.sky").contains("`shade` reads it"), "{said}");
+    // One over which no timing is marked says the one its type has, and what that comes to.
+    let world = line(&said, "world.value -> shade.sky");
+    assert!(world.contains("asynchronous: each value read in the frame it arrives, waiting=1") && world.contains("none lost"), "{said}");
     let view = line(&said, "view.value -> prim.view");
     assert!(view.contains("`prim` reads it") && view.contains("holds lighting"), "{said}");
     // A feature the view does not request leaves an edge out: the line says so, the others keep
