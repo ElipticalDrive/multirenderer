@@ -271,6 +271,8 @@ pub(crate) struct Scheduler {
     default: usize,
     /// Its tasks run where the caller asks.
     deterministic: bool,
+    /// The requests standing between the sections it runs ([`crate::asking`]).
+    pub(crate) asked: crate::asking::Standing,
 }
 
 /// Where a node's calls run.
@@ -603,7 +605,7 @@ impl Scheduler {
             of.entry(name.clone()).or_insert(group);
         }
         let share = |c: crate::topology::Cores| Share::new(Group::new(&c.units.join(", "), c.size), c.units, deterministic);
-        Scheduler { groups: driven.groups.into_iter().map(share).collect(), of, default: driven.default, deterministic }
+        Scheduler { groups: driven.groups.into_iter().map(share).collect(), of, default: driven.default, deterministic, asked: Default::default() }
     }
 
     /// The same, the whole CPU being `group`, others' too.

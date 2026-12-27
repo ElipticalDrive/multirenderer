@@ -476,6 +476,10 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: 
                     Ok(b) => {
                         b.follow(&around);
                         b.set(&knobs);
+                        // What its readers ask of the worlds crosses first.
+                        if let Ok(requests) = renderer.carry(vec![]).wait() {
+                            restarted.extend(b.hear(&requests));
+                        }
                         b.values(pose.as_ref(), size, held, &restarted)
                     }
                     // Its compilation says why, where it belongs.
@@ -487,9 +491,6 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: 
                 });
                 parts.push(("inputs: the worlds' and the driven values", made.elapsed()));
                 given = Some(done.and_then(|done| shot(renderer, values, done.knobs_refused, &mut restarted)));
-                if let (Ok(b), Some(Ok(given))) = (&mut boundary, &given) {
-                    b.hear(&given.shot.back);
-                }
                 shared.lock().pace.given();
                 frame = Some((around, size));
             }

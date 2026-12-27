@@ -276,9 +276,9 @@ fn supplier(world: &World, name: &str, port: &mr_core::Port, settings: &[f64], a
 }
 
 /// Whether the readers of input `input` say what they want of it, by the inputs (name, type) of the
-/// structure as compiled ([`mr_core::back::told`]).
+/// structure as compiled ([`mr_core::asking::told`]).
 fn said_of(input: &str, inputs: &[(String, String)]) -> bool {
-    let told = mr_core::back::told(input);
+    let told = mr_core::asking::told(input);
     inputs.iter().any(|(name, _)| *name == told)
 }
 
@@ -307,7 +307,7 @@ impl Fed1 {
             let told = self.supplier.told();
             if !told.is_empty() {
                 let element = InputElement::of(&back("").category_name(), &[]);
-                all.push((mr_core::back::told(&self.input), element, told));
+                all.push((mr_core::asking::told(&self.input), element, told));
             }
         }
         all.push((self.input.clone(), self.element.clone(), value));
@@ -594,7 +594,7 @@ impl Feeder {
     /// elsewhere; that of one the program holds no more is made and given to nobody. `restarted`:
     /// the inputs whose readers' state started over, as the shot before named them
     /// ([`mr_core::renderer::Shot::restarted`]), each given what is held now. What a supplier says
-    /// with its value goes before it ([`mr_core::back::told`]).
+    /// with its value goes before it ([`mr_core::asking::told`]).
     pub fn values(&mut self, restarted: &[String]) -> Vec<InputValue> {
         self.restart_inputs(restarted);
         let next = |f: &mut Fed1| {
@@ -609,24 +609,31 @@ impl Feeder {
         self.fed.iter().all(|f| f.gone || f.supplier.settled())
     }
 
-    /// Hands each supplier what its input's readers said back, all of it as the program
-    /// ([`Program::back`]) or the shot before ([`mr_core::renderer::Shot::back`]) gave it: to be
-    /// called before the next values. Of an input not named all is wanted. A world whose readers want
-    /// less before its first value gives it in parts from the first; one that gave all stays given.
-    pub fn hear(&mut self, back: &[(String, std::sync::Arc<[u32]>)]) {
+    /// Hands each supplier the request of its input's readers that crossed from the program
+    /// ([`Program::carry`], [`mr_core::renderer::Isolated::carry`]): one for each input whose
+    /// request became another since the last crossed. To be called before the next values, which
+    /// are given the inputs it names: those whose readers hold nothing any more. A world whose
+    /// readers want less before its first value gives it in parts from the first; one that gave all
+    /// stays given.
+    pub fn hear(&mut self, requests: &[(String, mr_core::asking::Request)]) -> Vec<String> {
+        let mut anew = vec![];
         for f in self.fed.iter_mut().filter(|f| f.port.back.is_some() && !f.gone) {
-            let said = back.iter().find(|b| b.0 == f.input);
-            if f.in_parts != said.is_some() {
-                f.in_parts = said.is_some();
+            let Some((_, request)) = requests.iter().find(|r| r.0 == f.input) else { continue };
+            if f.in_parts != request.wants.is_some() {
+                f.in_parts = request.wants.is_some();
                 match f.world {
                     Some(w) if f.given == 0 => f.renewed(&self.worlds[w].1, &self.worlds[w].2),
                     _ => f.supplier.in_parts(f.in_parts),
                 }
             }
-            if let Some((_, words)) = said.filter(|b| !b.1.is_empty()) {
+            if let Some(words) = request.wants.as_ref().filter(|w| !w.is_empty()) {
                 f.supplier.wanted(words);
             }
+            if request.anew {
+                anew.push(f.input.clone());
+            }
         }
+        anew
     }
 
     /// What is held now of each fed input of `inputs`, whose readers' state started over, in its
@@ -679,9 +686,9 @@ impl Feeder {
     /// readers' state started over given what is held now. What waits to take over from it does so
     /// first, else after that run ([`Program::restarted`]).
     fn values_for(&mut self, program: &mut Program) -> Vec<InputValue> {
-        let restarted = program.restarted();
+        let mut restarted = program.restarted();
         self.follow(&program.inputs());
-        self.hear(&program.back());
+        restarted.extend(self.hear(&program.carry(vec![])));
         self.values(&restarted)
     }
 
@@ -748,7 +755,6 @@ impl Fed {
         inputs.extend(self.feeder.values_for(&mut self.program));
         let shot = shoot(&mut self.program, vec![], inputs, true);
         self.feeder.restart_inputs(&shot.restarted);
-        self.feeder.hear(&shot.back);
         shot
     }
 

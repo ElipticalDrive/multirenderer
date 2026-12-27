@@ -9,9 +9,14 @@
 //! ([`modes`]). A late or an iterated edge is a synchronous one of another run or round. The
 //! library refuses a type stating none, and one claiming asynchronous edges that has neither an
 //! empty value nor a stored form ([`unstated`]): of the edge types it declares.
+mod carried;
 mod source;
+mod standing;
 
+pub(crate) use carried::{carried, hears, is_asked, said_by, with_told};
+pub use carried::{told, told_of};
 pub use source::{Answer, Answers, Request, Source, Sourced};
+pub(crate) use standing::{Hearer, Standing};
 
 use crate::model::is_at;
 use crate::structure::{BuiltStructure, Timing};

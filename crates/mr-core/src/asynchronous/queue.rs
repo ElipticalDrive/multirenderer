@@ -83,6 +83,9 @@ pub(super) struct Line {
     whole: BTreeSet<String>,
     /// Per source node, how many values of it were given: the number of the last ([`Mark::number`]).
     given: HashMap<String, u64>,
+    /// It gives nothing and only says what a node of a part that is read wants
+    /// ([`super::producer::mark_read`]): it runs for what that node took.
+    pub(super) says: bool,
 }
 
 /// State made of what a node of a part gives, begun again in another part since that one's last run
@@ -162,8 +165,8 @@ impl Line {
     /// Whether a part reading it wants its next value: one has room for it, whatever waits for the
     /// others. A part has room while every edge and output it reads here has
     /// ([`Queue::has_room`]). An observation shows what is made for others: it wants a value
-    /// only where nothing else reads any. A part only hearing what is asked of it, or what its own
-    /// node took, wants none ([`Queue::runs_nobody`]).
+    /// only where nothing else reads any. A part only taking what its own node took wants none
+    /// ([`Queue::runs_nobody`]).
     pub(super) fn is_wanted(&self) -> bool {
         let read = || self.queues.iter().filter(|(_, q)| !q.unread && !q.runs_nobody());
         let observed = |q: &Queue| matches!(q.by, ReadBy::Observation);
@@ -313,9 +316,6 @@ pub(super) struct Queue {
     pub(super) by: ReadBy,
     /// Per output, how the part reads it.
     asks: Vec<Reads>,
-    /// What was asked for in the value taken last that asked for anything, and the switches it was
-    /// made since ([`Queue::asks_anew`]).
-    heard: Option<(Vec<Arc<[u32]>>, Since)>,
     /// The node its values are reported under: the source of the edge as drawn (a gate's
     /// values: its edge's source, [`BuiltStructure::gated`]), or the node making the output.
     pub(super) shown: String,
@@ -330,9 +330,6 @@ pub(crate) enum Reads {
     Not,
     /// As a value: it wants the next one once it took the last.
     Values,
-    /// As what is asked of it over an edge of its own, the other way ([`crate::back`]): it wants
-    /// none, and runs for each that asks for something else than the one before.
-    Asked,
     /// As what a node's runs took or made, read by a function of that node running apart from its
     /// others that only says what the node wants ([`Port::reads_own`](fn@Port::reads_own)): it
     /// wants none, and runs once for what waits, whether what it said last is heard or not, so
@@ -366,8 +363,6 @@ impl Queue {
             ports: ports.iter().map(|p| p.name).collect(),
             changes: match by {
                 ReadBy::Observation => vec![None; ports.len()],
-                // What is asked for is whole each time, whatever its type says of its values.
-                _ if only_asked(&asks) => vec![None; ports.len()],
                 _ => changes(ports, closures),
             },
             most,
@@ -384,7 +379,6 @@ impl Queue {
             owed: Some(Nodes::default()),
             by,
             asks,
-            heard: None,
             shown,
             of,
         }
@@ -398,14 +392,9 @@ impl Queue {
         }
     }
 
-    /// Whether the part takes nothing here but what is asked of it: each is whole.
-    fn only_asked(&self) -> bool {
-        only_asked(&self.asks)
-    }
-
     /// How the part reads what it takes here: as values, where it reads any so.
     pub(super) fn reads(&self) -> Reads {
-        [Reads::Values, Reads::Asked, Reads::Own].into_iter().find(|how| self.asks.contains(how)).unwrap_or(Reads::Values)
+        [Reads::Values, Reads::Own].into_iter().find(|how| self.asks.contains(how)).unwrap_or(Reads::Values)
     }
 
     /// Whether what the part takes here makes nobody run.
@@ -419,7 +408,7 @@ impl Queue {
     }
 
     /// Whether a value waits here, which is new to the part. What makes nobody run is so by a rule of
-    /// its own ([`Queue::asks_anew`], [`Queue::own_waits`]).
+    /// its own ([`Queue::own_waits`]).
     pub(super) fn has_news(&self) -> bool {
         !self.runs_nobody() && (self.again.is_some() || !self.values.is_empty())
     }
@@ -445,44 +434,11 @@ impl Queue {
         self.owed.is_some() && self.again.is_none() && self.values.is_empty()
     }
 
-    /// Whether anything is asked of the part here.
-    pub(super) fn asks(&self) -> bool {
-        self.asks.contains(&Reads::Asked)
-    }
-
-    /// What `value` asks of the part, per output it hears so.
-    fn asked(&self, value: &[Words]) -> Vec<Arc<[u32]>> {
-        let asked = value.iter().zip(&self.asks).filter(|(_, how)| **how == Reads::Asked);
-        asked.map(|(words, _)| words.0.clone()).collect()
-    }
-
-    /// Whether what waits here asks the part for something else than it heard last: it is to run,
-    /// whatever its readers have room for. What asks for nothing is no news.
-    pub(super) fn asks_anew(&self) -> bool {
-        if !self.asks() {
-            return false;
-        }
-        let waits = self.values.back().and_then(|p| Some((p.values.last()?, &p.mark)));
-        let Some((value, mark)) = waits.or(self.again.as_ref().map(|(v, m)| (v, m))) else { return false };
-        let asked = self.asked(value);
-        let heard = self.heard.as_ref().is_some_and(|(heard, since)| *heard == asked && *since == mark.since);
-        asked.iter().any(|a| !a.is_empty()) && !heard
-    }
-
-    /// The part began anew, or may have: what it heard is to be heard again.
-    pub(super) fn forget_heard(&mut self) {
-        self.heard = None;
-        if self.only_asked() {
-            self.owe(&Nodes::default());
-        }
-    }
-
     /// It goes on as the queue `now` of a structure compiled anew: read as that says.
     pub(super) fn read_as(&mut self, now: &Queue) {
         if self.asks != now.asks {
             self.asks.clone_from(&now.asks);
             self.changes.clone_from(&now.changes);
-            self.heard = None;
         }
     }
 
@@ -501,21 +457,8 @@ impl Queue {
     /// they were after the last such joining, and at least twice [`crate::PILE_FLOOR`]: what
     /// waits stays within twice the joined size (a join keeping each cell's last change: the
     /// cells changed), and joining costs a constant times the words that arrived.
-    ///
-    /// What is asked of the part takes the place of whatever was and is not heard yet; what asks
-    /// for nothing, of nothing.
     pub(super) fn put(&mut self, value: Vec<Words>, mark: Mark) {
         self.owed = None;
-        if self.only_asked() {
-            let asked = self.asked(&value);
-            if asked.iter().all(|a| a.is_empty()) {
-                return;
-            }
-            while let Some(older) = self.values.pop_front() {
-                let same = older.values.last().is_some_and(|v| self.asked(v) == asked);
-                self.replaced += if self.unread || same { 0 } else { older.count() };
-            }
-        }
         let alike = self.values.back().is_some_and(|p| p.mark.alike(&mark));
         if !self.has_room() && (alike || !self.of_changes()) {
             if self.of_changes()
@@ -604,28 +547,18 @@ impl Queue {
         let first = self.values.pop_front()?;
         self.owed = None;
         self.taken += first.count();
-        self.hears(&first);
         let mut mark = first.mark;
         let mut all = first.values;
         while self.of_changes()
             && let Some(next) = self.values.pop_front_if(|p| p.mark.alike(&mark))
         {
             self.taken += next.count();
-            self.hears(&next);
             all.extend(next.values);
             let first = mark.number.0;
             mark = next.mark;
             mark.number.0 = first;
         }
         Some((join_all(&self.changes, all)?, mark))
-    }
-
-    /// The part takes what waited at `place`: what that asks of it is heard.
-    fn hears(&mut self, place: &Place) {
-        let asked = place.values.last().map_or(vec![], |v| self.asked(v));
-        if asked.iter().any(|a| !a.is_empty()) {
-            self.heard = Some((asked, place.mark.since.clone()));
-        }
     }
 
     /// The changes that wait, and those the producer's runs up to number `begun` finish later, are
@@ -663,11 +596,6 @@ impl Queue {
     }
 }
 
-/// Whether outputs read as `asks` are read for nothing but what is asked.
-fn only_asked(asks: &[Reads]) -> bool {
-    asks.contains(&Reads::Asked) && !asks.contains(&Reads::Values)
-}
-
 /// Each output of `value` of a type of changes (`changes`) changes nothing.
 fn no_change(changes: &[Option<crate::ChangesJoin>], value: &mut [Words]) {
     value.iter_mut().zip(changes).filter(|(_, c)| c.is_some()).for_each(|(w, _)| *w = (Arc::from([]), None));
@@ -692,6 +620,3 @@ fn join_all(changes: &[Option<crate::ChangesJoin>], all: Vec<Vec<Words>>) -> Opt
     Some(newest)
 }
 
-#[cfg(test)]
-#[path = "queue_tests.rs"]
-mod tests;

@@ -160,8 +160,8 @@ fn featured_as_picked<'a>(structure: &'a BuiltStructure, lib: &'a Library) -> Fe
 /// ([`featured`]), the knobs `knobs` set on the nodes as made, the mode of each edge
 /// ([`crate::asking::modes`]), its members traced
 /// ([`crate::members`]; a second input node of a type of which it has one refused before,
-/// [`crate::input::second`]), and what the receivers of its edges say back carried to their writers
-/// ([`crate::back::carried`]); what each refuses gathered, those after it going on.
+/// [`crate::input::second`]), and what the two sides of its edges say to each other given its
+/// ends ([`crate::asking::carried`]); what each refuses gathered, those after it going on.
 pub(crate) fn stages<'a>(structure: &'a BuiltStructure, lib: &'a Library, knobs: &[Knob]) -> Staged<'a> {
     let Featured { lib, mut featured, features, origins, mut refused, lacking: count, unsupported } = featured(structure, lib, knobs);
     refused.extend(unsupported);
@@ -175,8 +175,7 @@ pub(crate) fn stages<'a>(structure: &'a BuiltStructure, lib: &'a Library, knobs:
     refused.extend(crate::asking::modes(&mut featured, &lib));
     let ((mut traced, mut split_of), wrong) = crate::members::gathered(&featured, &lib);
     refused.extend(wrong);
-    let mut lib = lib;
-    refused.extend(crate::back::carried(&mut traced, &mut split_of, &mut lib));
+    refused.extend(crate::asking::carried(&mut traced, &mut split_of, &lib));
     Staged { lib, featured, features, origins, traced, split_of, refused, lacking: count }
 }
 
@@ -439,7 +438,7 @@ impl Program {
         let (expanded, inputs) = &refused.of(crate::input::expand(&featured, lib));
         let mut gated = refused.of(gate::expand(expanded, lib, inputs, (&there, &origins)));
         let mut together = gated.together(&joined);
-        together.extend(crate::back::with_told(&gated.structure));
+        together.extend(crate::asking::with_told(&gated.structure));
         together.extend(own.together);
         gated.sharing(&traffic, &requests);
         let mut split = refused.of(asynchronous::split(&gated.structure, lib, &gated.gates, inputs, &lines, &together, options.merge));
@@ -490,6 +489,8 @@ impl Program {
         let given = (&split.arrivals[..], &gated.gates[..], &inputs[..]);
         let mut program = (make_callers.make)(&split.callers, lib, given)?;
         program.hold_back(&featured);
+        program.hold_said(&split.callers);
+        program.heard_by(crate::asking::Hearer::Callers);
         program.labels.begin(&split.asking);
         program.counted.traffic = traffic;
         program.edge_of = origins;
@@ -647,18 +648,63 @@ impl Program {
         self.gives = Some((gives, given));
     }
 
-    /// Holds what the receivers of its input nodes, in whatever part of `structure`, say back to
-    /// them: the outputs they say it by are no outputs of the structure.
+    /// The ends of the whole `structure` at which requests stand are those of its program from now
+    /// on ([`crate::asking::Standing::ends`]), each with the outputs its readers, in whatever
+    /// part, say what they want by; of its own input nodes among them less than all is wanted.
     fn hold_back(&mut self, structure: &BuiltStructure) {
-        for (input, name) in &structure.back {
-            let Some(at) = self.outputs.iter().position(|o| o.0 == *name) else { continue };
-            let (_, slot) = self.outputs.remove(at);
-            let (_, says) = structure.outputs.iter().find(|o| o.0 == *name).expect("an output of the structure");
-            match self.back.iter_mut().find(|b| b.0 == *input) {
-                Some((_, all)) => all.push((says.to_string(), slot)),
-                None => self.back.push((input.clone(), vec![(says.to_string(), slot)])),
+        let mut ends: Vec<(String, Vec<String>)> = vec![];
+        for (end, name) in &structure.back {
+            match ends.iter_mut().find(|e| e.0 == *end) {
+                Some((_, all)) => all.push(name.clone()),
+                None => ends.push((end.clone(), vec![name.clone()])),
             }
         }
+        self.scheduler.asked.ends(&ends);
+        self.less = ends.into_iter().map(|e| e.0).filter(|end| !crate::asking::is_asked(end)).collect();
+    }
+
+    /// Holds what the nodes of its part `structure` say back over their edges: the outputs they
+    /// say it by are no outputs of the structure; and the ends of it that hear what is asked.
+    pub(crate) fn hold_said(&mut self, structure: &BuiltStructure) {
+        self.back.clear();
+        for (end, name) in &structure.back {
+            let Some(at) = self.outputs.iter().position(|o| o.0 == *name) else { continue };
+            let (_, slot) = self.outputs.remove(at);
+            match self.back.iter_mut().find(|b| b.0 == *end) {
+                Some((_, all)) => all.push((name.clone(), slot)),
+                None => self.back.push((end.clone(), vec![(name.clone(), slot)])),
+            }
+        }
+        let held = structure.inputs.iter().map(|i| &i.name).chain(structure.nodes.iter().map(|n| &n.id));
+        self.hears = held.filter(|i| crate::asking::is_asked(i)).cloned().collect();
+        self.hears.dedup();
+    }
+
+    /// What is asked of its ends is heard by `hearer` from now on.
+    pub(crate) fn heard_by(&self, hearer: crate::asking::Hearer) {
+        self.hears.iter().for_each(|end| _ = self.scheduler.asked.heard_by(end, hearer.clone()));
+    }
+
+    /// Whether a node of it hears what is asked of it.
+    pub(crate) fn hears_any(&self) -> bool {
+        !self.hears.is_empty()
+    }
+
+    /// Whether another part asks it for something it has not heard yet: it is to run for it.
+    pub(crate) fn is_asked(&self) -> bool {
+        self.scheduler.asked.asks(&self.hears)
+    }
+
+    /// Whether another request stands at a node of it than that heard last, whoever made it: what
+    /// is new to it.
+    pub(crate) fn is_asked_anew(&self) -> bool {
+        self.scheduler.asked.is_new(&self.hears)
+    }
+
+    /// It began anew, or may have: what is asked of it is heard again, in its next run, which it is
+    /// to make for that where it `runs` so.
+    pub(crate) fn hear_again(&self, runs: bool) {
+        self.scheduler.asked.again(&self.hears, runs);
     }
 
     /// Says of the edges of `structure` (its gates expanded; `shown`, per edge) whose reader is not
@@ -1015,6 +1061,8 @@ impl Program {
                     feeds: asynchronous::feeds(arrivals, &heard),
                     gives: None,
                     back: vec![],
+                    hears: vec![],
+                    less: vec![],
                     known,
                     labels: super::Labels::default(),
                     keeping,

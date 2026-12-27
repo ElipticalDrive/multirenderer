@@ -260,12 +260,6 @@ struct CallerSet {
     /// While it is compiled anew as a far machine: the input nodes given values made otherwise
     /// from then on ([`Program::told_anew`]).
     otherwise: Vec<String>,
-    /// What was said back to its input nodes, the newest of each, not yet asked
-    /// ([`Program::back`]).
-    back: Vec<(String, Arc<[u32]>)>,
-    /// What each receiver of an input node said last, by the output it says it by
-    /// (`Program::say_back`).
-    said: HashMap<String, Arc<[u32]>>,
     /// The sources giving input nodes their values ([`Program::source`]), each with whether its
     /// input node was held when a run last began.
     sources: Vec<(Arc<crate::asking::Sourced>, bool)>,
@@ -519,9 +513,15 @@ pub struct Program {
     /// What the caller's part gives the producers reading it, and the slots of the outputs it
     /// gives.
     gives: Option<(asynchronous::Gives, Vec<(String, usize)>)>,
-    /// What receivers say back to its input nodes ([`crate::back`]): per input node, the output
-    /// each says it by and its slot.
+    /// What its nodes say back over their edges ([`crate::asking`]): per end hearing it, the
+    /// output each says it by and its slot.
     back: Vec<(String, Vec<(String, usize)>)>,
+    /// Its input nodes by which a node of it hears what is asked of it
+    /// ([`crate::asking::asked_of`]).
+    hears: Vec<String>,
+    /// The input nodes of its structure of which less than all is wanted: something is said back
+    /// to them.
+    less: Vec<String>,
     /// The switches its values, and those it reads, were made since ([`since`]).
     known: Known,
     /// The labels of its values, where any are asked for ([`labels`]).

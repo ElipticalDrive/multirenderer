@@ -3,7 +3,7 @@
 //! is refused by its name and its input's ([`misfit`]). What a side of such an edge says is an
 //! output of its node ([`Port::says`]), and what the other side says an optional input
 //! ([`Port::hears`]), whichever side it is; the system carries the one to the other
-//! ([`crate::back`]).
+//! ([`crate::asking`]).
 use super::*;
 use crate::Choice;
 

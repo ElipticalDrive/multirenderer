@@ -58,11 +58,10 @@
 //! holds nobody. What a reader has not taken waits for it: with as many waiting as may, a value of
 //! changes joins the newest of them, none lost, and any other replaces the oldest, counted
 //! ([`queue::Queue::put`], [`Program::replaced`]); with `waiting=inf` none is. An observation is
-//! no reader: it wants a value only of a part nothing else reads. Nor is a part that takes nothing
-//! of another but what that asks of it ([`crate::back`], [`queue::Reads::Asked`]): it wants no next
-//! one, so two parts joined both ways do not drive each other; it runs itself, whatever its readers
-//! have room for, once what waits asks for something else than it heard last
-//! ([`queue::Queue::asks_anew`]). A function running apart from its node's others that only says what
+//! no reader: it wants a value only of a part nothing else reads. What a part's readers ask of
+//! it is no value it reads ([`crate::asking`]): hearing it wants no next one of theirs, so two parts
+//! joined both ways do not drive each other; it runs itself, whatever its readers have room for,
+//! once another part asks for something else than stood. A function running apart from its node's others that only says what
 //! the node wants of such a one makes nobody run either by what it reads of its node: it runs once
 //! for what the node's runs took ([`queue::Reads::Own`]), and where they run.
 //!
@@ -75,7 +74,7 @@
 //! one. The caller's program owns every producer, and dropping it stops them all. An input node in
 //! a producer's part is set by the caller as in its own part, in every part holding it; the value
 //! reaches each one's next run, the last where several were set since a run began, the caller never
-//! waiting for a run under way. What is said of its values ([`crate::back`]) is set with them, so
+//! waiting for a run under way. What is said of its values ([`crate::asking`]) is set with them, so
 //! that no run takes the one without the other.
 //!
 //! A part made only of input nodes runs nothing: the caller is its producer, each value it sets

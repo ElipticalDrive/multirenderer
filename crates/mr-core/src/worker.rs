@@ -45,6 +45,7 @@ use std::{
 
 use crate::{
     Choice, Library,
+    asking::{Answer, Request},
     compile::{BuildWhen, EdgeHow, Failure, Format, Given, Output, Program, Shared},
     input::{InputElement, InputSet, SetWords},
     structure::{Assembled, Builder, BuiltStructure, Settings},
@@ -71,6 +72,9 @@ const BUILD: u32 = 10;
 /// Its program made anew was set as the one before: the inputs filling its state are given
 /// whole next ([`crate::Program::begun`]).
 const BEGUN: u32 = 8;
+/// What crosses between the program and the sources its caller holds ([`Isolated::carry`]): the
+/// answers given; answered with the requests the caller has not heard.
+const CARRY: u32 = 11;
 
 /// The environment variable telling a worker process where to connect.
 pub(crate) const ADDRESS: &str = "MR_WORKER";
@@ -401,6 +405,21 @@ impl Isolated for Worker {
         Reply { answer }
     }
 
+    fn carry(&self, answers: Vec<(String, Answer)>) -> Reply<Vec<(String, Request)>> {
+        let (tell, answer) = channel();
+        self.hand(Box::new(move |link, _, process| {
+            let asked = count(Out::new().u32(CARRY), &answers, |m, (input, answer)| answer.put(m.str(input)));
+            let carried = exchange(link, process, |stream| {
+                asked.send(stream)?;
+                In::receive(stream)
+            });
+            let requests = |m: &mut In| list(m, |m| Ok((m.str()?, Request::take(m)?)));
+            let carried = carried.and_then(|mut m| results(&mut m, requests, Failure::take).map_err(|e| failure(format!("answered wrongly: {e}")))?);
+            let _ = tell.send(carried);
+        }));
+        Reply { answer }
+    }
+
     /// In a new process, and on a new thread if the one speaking to it died. The process running
     /// is ended at once: it may never answer.
     fn restart(&mut self) -> Reply<Restarted> {
@@ -627,7 +646,6 @@ fn answering(shot: &Result<Shot, Failure>, crossed: Option<&mut Crossed>) -> Out
         m = m.str(r);
     }
     m = count(m.u64(shot.waits as u64), &shot.restarted, |m, r| m.str(r)).u32(u32::from(shot.switched));
-    m = count(m, &shot.back, |m, (input, words)| m.str(input).words(words));
     m = option(m, &shot.took, |m, took| match took {
         Ok(()) => m.u32(1),
         Err(e) => m.u32(0).str(e),
@@ -666,7 +684,6 @@ pub(crate) fn answered(m: &mut In, crossed: Option<&mut Crossed>) -> io::Result<
     let waits = m.u64()? as usize;
     let restarted = list(m, In::str)?;
     let switched = m.u32()? != 0;
-    let back = list(m, |m| Ok((m.str()?, m.words()?.into())))?;
     let took = optional(m, |m| results(m, |_| Ok(()), |m| m.str()))?;
     let outputs = match m.u32()? {
         0 => Err(Failure::take(m)?),
@@ -694,7 +711,6 @@ pub(crate) fn answered(m: &mut In, crossed: Option<&mut Crossed>) -> io::Result<
         refused,
         waits,
         restarted,
-        back,
         switched,
         took,
     }))
@@ -968,6 +984,17 @@ pub(crate) fn answer(
                     renderer.start_over(nodes).wait()
                 };
                 if telling(&done).send(&mut stream).is_err() {
+                    break;
+                }
+                continue;
+            }
+            Ok(CARRY) => {
+                let Ok(answers) = list(&mut m, |m| Ok((m.str()?, Answer::take(m)?))) else { break };
+                let answer = match renderer.carry(answers).wait() {
+                    Ok(requests) => count(Out::new().u32(1), &requests, |m, (input, request)| request.put(m.str(input))),
+                    Err(f) => f.put(Out::new().u32(0)),
+                };
+                if answer.send(&mut stream).is_err() {
                     break;
                 }
                 continue;

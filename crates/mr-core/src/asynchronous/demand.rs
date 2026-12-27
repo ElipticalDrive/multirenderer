@@ -47,6 +47,9 @@ pub(super) fn demanded(parts: &[Part]) -> Vec<Demand> {
     // What is asked of a part makes nobody run, nor what its own node took: read of a part read for
     // something else, or saying what a node of such a part wants.
     let mut asking: Vec<(usize, usize)> = vec![];
+    // The producers whose own needs are followed too: what such a part says back over its edges
+    // ([`crate::asking`]) it says whenever it runs.
+    let mut says: HashSet<usize> = HashSet::new();
     while let Some((p, gives)) = todo.pop() {
         let laid = parts[p].1;
         let needs = gives.map_or(&laid.own, |s: usize| &laid.gives[s]);
@@ -63,6 +66,9 @@ pub(super) fn demanded(parts: &[Part]) -> Vec<Demand> {
         asking = others;
         let heard: Vec<(usize, usize)> = heard;
         todo.extend(wants.into_iter().chain(heard.into_iter().filter(|m| read.insert(*m)).collect::<Vec<_>>()).map(|(q, s)| (q, Some(s))));
+        let saying: Vec<usize> = (0..caller).filter(|q| !says.contains(q) && runs(&read, *q)).collect();
+        says.extend(&saying);
+        todo.extend(saying.into_iter().map(|q| (q, None)));
     }
     let is_open = |p: usize, demand: &Demand, e: &usize| demand.open.contains_key(e) || parts[p].1.open.contains(e);
     for (p, demand) in demands.iter_mut().enumerate() {
@@ -86,7 +92,7 @@ pub(super) fn demanded(parts: &[Part]) -> Vec<Demand> {
         demands[p].made[s] = false;
     }
     for (p, demand) in demands.iter_mut().enumerate() {
-        demand.idle = p != caller && !demand.made.contains(&true);
+        demand.idle = p != caller && !demand.made.contains(&true) && !says.contains(&p);
     }
     demands
 }

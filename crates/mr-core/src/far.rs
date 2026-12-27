@@ -605,7 +605,7 @@ pub(crate) enum Given {
     Whole,
     /// Changes, held for one run: any, as the same change given again is another; none is none.
     Changes,
-    /// What is said of an edge's values ([`crate::back`]), of a type of changes: another than the
+    /// What is said of an edge's values ([`crate::asking`]), of a type of changes: another than the
     /// last said; nothing said leaves that as it is.
     News,
 }

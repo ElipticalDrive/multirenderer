@@ -120,10 +120,10 @@ impl Program {
     }
 
     /// The nodes whose value, over the edge a node reads it by (late ones too), node `n` is
-    /// made of: none of those only asking it for something ([`crate::back`]).
+    /// made of: none of those only asking it for something ([`crate::asking`]).
     fn sources_of(&self, n: usize) -> impl Iterator<Item = usize> + '_ {
         let node = &self.plan.nodes[n];
-        let asks = |port: &Port| crate::back::hears(&End { node: node.id.clone(), port: port.name.into() }, &node.decl);
+        let asks = |port: &Port| crate::asking::hears(&End { node: node.id.clone(), port: port.name.into() }, &node.decl);
         let bound = node.decl.inputs.iter().zip(&node.bound).filter(move |(port, _)| !asks(port));
         bound.filter_map(|(_, s)| Some(self.plan.writer.get(&self.plan.late_source((*s)?))?.0))
     }
@@ -584,6 +584,8 @@ impl Program {
         self.counted.build_costs.extend(own.build_costs);
         self.counted.runs_begun = self.counted.runs_begun.max(own.runs_begun);
         self.caller = std::mem::take(&mut old.caller);
+        // A node of it that hears what is asked of it may be another: it hears what stands.
+        self.hear_again(false);
         let had: HashSet<usize> = map.had.union(&brought.had).copied().collect();
         let fresh: Vec<usize> = map.fresh.iter().chain(&brought.fresh).copied().collect();
         let new: Vec<usize> = (0..map.nodes.len()).filter(|n| map.nodes[*n].is_none() && !brought.nodes.contains(n)).collect();

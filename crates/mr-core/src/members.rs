@@ -371,7 +371,7 @@ pub enum Through {
     /// What each port holds and its members traced.
     Members,
     /// Every stage before its inputs are expanded: what is said back over its edges carried
-    /// ([`crate::back`]).
+    /// ([`crate::asking`]).
     Back,
 }
 

@@ -24,7 +24,7 @@ use super::{Fault, Lost, Session, identity};
 pub(crate) fn machine_of<'g>(structure: &'g BuiltStructure, node: &str) -> &'g crate::Machine {
     static THIS: crate::Machine = crate::Machine::This;
     match structure.nodes.iter().find(|n| n.id == node) {
-        Some(n) if !crate::back::is_joining(node) => structure.topology.machine_of(n),
+        Some(n) => structure.topology.machine_of(n),
         _ => &THIS,
     }
 }
@@ -166,7 +166,7 @@ fn entering(structure: &BuiltStructure, nodes: &[String]) -> Vec<Enters> {
     out
 }
 
-/// An input of a far machine's node hearing what is said over an edge ([`crate::back`]), and the
+/// An input of a far machine's node hearing what is said over an edge ([`crate::asking`]), and the
 /// input node its value is there where that crosses.
 #[derive(Clone)]
 struct Heard {
@@ -185,7 +185,7 @@ pub(super) fn is_heard(name: &str) -> bool {
 }
 
 /// What the `nodes`, a section's, of `structure` may hear and say over their edges
-/// ([`crate::back`]): whether they do follows from the whole program, which only the caller
+/// ([`crate::asking`]): whether they do follows from the whole program, which only the caller
 /// compiles, so both ends name them all, and the caller tells which cross ([`Told`]).
 fn heard_and_said(structure: &BuiltStructure, lib: &Library, nodes: &[String]) -> (Vec<Heard>, Vec<End>) {
     // By the nodes as made for the strategies the structure states: that side makes them alike.
@@ -334,7 +334,7 @@ pub(crate) struct Told {
     /// Per input node and per output of open functions, by name, what they are made over where
     /// they are made, as this program has those nodes compiled: the other side makes them again.
     opened: Vec<(String, HandedClosure)>,
-    /// What is said over the edges between two nodes of the cut ([`crate::back`]): from which
+    /// What is said over the edges between two nodes of the cut ([`crate::asking`]): from which
     /// output, into which input, and when it arrives.
     said: Vec<(End, End, Arrives)>,
 }
@@ -836,7 +836,7 @@ impl Run {
     }
 
     /// Whether edge `e`, between two of its nodes, carries what is said over another
-    /// ([`crate::back`]): then it is made there, as this side tells it.
+    /// ([`crate::asking`]): then it is made there, as this side tells it.
     pub(crate) fn says_within(&mut self, e: &EdgeSpec) -> bool {
         let said = self.heard.iter().any(|h| h.end == e.to);
         if said {

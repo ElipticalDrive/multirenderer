@@ -138,6 +138,8 @@ pub(crate) struct Producer {
     pub(super) sources: Vec<Given>,
     /// What its program takes from other parts ([`Program::feeds`]).
     feeds: Vec<Feed>,
+    /// A node of it hears what is asked of it ([`crate::asking`]).
+    hears: bool,
     /// Its nodes read asynchronously within it, in lockstep.
     pub(super) inside: Vec<String>,
     /// What its program was compiled for.
@@ -328,9 +330,9 @@ pub(crate) fn round(producers: &[Producer]) {
 pub(crate) fn mark_read(callers: &[Feed], producers: &[Producer], gives: Option<&Gives>) {
     producers.iter().for_each(|p| p.feeds.iter().for_each(|f| f.wakes(&p.shared)));
     let mut read: Vec<&Feed> = vec![];
-    // A part another only hears runs for its other readers alone: read where they are; or, saying
-    // what a node of another part wants, for that one's runs: read where it is.
+    // A part saying what a node of another part wants runs for that one's runs: read where it is.
     let (mut asking, mut todo): (Vec<&Feed>, Vec<&Feed>) = callers.iter().partition(|f| f.runs_nobody());
+    asking.extend(producers.iter().flat_map(|p| &p.feeds).filter(|f| f.is_own()));
     loop {
         let Some(feed) = todo.pop() else {
             let is_read = |f: &Feed| read.iter().any(|r| Arc::ptr_eq(&r.0, &f.0)) || gives.is_some_and(|g| Arc::ptr_eq(&g.shared, &f.0));
@@ -348,6 +350,11 @@ pub(crate) fn mark_read(callers: &[Feed], producers: &[Producer], gives: Option<
             todo.extend(wants);
         }
         read.push(feed);
+    }
+    let is_read = |f: &Feed| read.iter().any(|r| Arc::ptr_eq(&r.0, &f.0)) || gives.is_some_and(|g| Arc::ptr_eq(&g.shared, &f.0));
+    for p in producers {
+        let says = p.feeds.iter().any(|o| o.is_own() && is_read(o));
+        p.shared.lock().says = says;
     }
     for shared in producers.iter().map(|p| &p.shared).chain(gives.map(|g| &g.shared)) {
         for (key, queue) in &mut shared.lock().queues {
@@ -434,11 +441,11 @@ impl Producer {
         self.sources.iter().any(|s| s.node == node)
     }
 
-    /// Whether it may run for another than one of the parts reading it: several do, one asks it for
-    /// something ([`super::queue::Queue::asks_anew`]), it says what a node of another wants
+    /// Whether it may run for another than one of the parts reading it: several do, a node of it
+    /// hears what is asked of it ([`crate::asking`]), it says what a node of another wants
     /// ([`super::queue::Queue::own_waits`]), or the caller sets its values.
     pub(crate) fn outruns_a_reader(&self) -> bool {
-        !self.is_task() || self.shared.lock().readers() > 1 || self.feeds.iter().any(|f| f.asks() || f.is_own())
+        !self.is_task() || self.hears || self.shared.lock().readers() > 1 || self.feeds.iter().any(|f| f.is_own())
     }
 
     /// Whether the scheduler runs it: not a part made only of input nodes.
@@ -634,6 +641,7 @@ impl Producer {
         let make = checked.expect("checked in the gathering").make;
         let made = self.shared.change(|_| contained_compiler(|| make(&structure, lib, (&arrivals, gates, inputs))));
         let mut program = made.unwrap_or_else(|e| Err(refused(e)))?;
+        program.hold_said(&structure);
         program.begin_labels(&asking);
         let edges = edges.into_iter().zip(program.edges().to_vec()).collect();
         let anew = Anew { program, map: None, brought: Brought::default(), seen, changed };
@@ -652,6 +660,7 @@ impl Producer {
         let read = |sources: &[Given]| sources.iter().map(|s| (s.node.clone(), s.readers.clone())).collect::<Vec<_>>();
         if let Some(Anew { program, map, brought, seen, changed }) = anew {
             self.feeds = program.feeds().to_vec();
+            self.hears = program.hears_any();
             self.state_inputs = program.state_inputs();
             let map = map.expect("made ready");
             let other = seen.nodes != self.compiled.nodes || seen.knobs != self.compiled.knobs;
@@ -667,6 +676,7 @@ impl Producer {
                 r.program.become_anew(program, &map, &brought, switch);
                 // Compiled for something else alone (an edge observed), it makes what it made.
                 r.anew |= other || since(r) != was;
+                r.program.heard_by(crate::asking::Hearer::Section(self.shared.clone()));
                 r.program.restarted()
             });
             restarted = named.unwrap_or_default();
@@ -784,8 +794,10 @@ pub(super) fn start(part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::
     let mut program = contained_compiler(|| {
         crate::gate::opening_into(&links, || make(&structure, lib, (&arrivals, gates, inputs)))
     })?;
+    program.hold_said(&structure);
     program.begin_labels(&asking);
     let mut producer = Producer {
+        hears: program.hears_any(),
         inputs: program.input_elements().into_iter().filter(|(n, _)| !arriving.contains(n)).collect(),
         ports: inputs.iter().filter(|i| nodes.contains(&i.node)).map(|i| (i.node.clone(), i.port().clone())).collect(),
         state_inputs: program.state_inputs(),
@@ -809,6 +821,7 @@ pub(super) fn start(part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::
         if runs != Runs::Always {
             arrivals.iter().for_each(|a| a.shared.read_by(shared));
         }
+        program.heard_by(crate::asking::Hearer::Section(shared.clone()));
         *shared.program() = Some(PartProgram { program, sources, runs, anew: true, finished: None, links });
         let mut line = shared.lock();
         line.has_program = true;

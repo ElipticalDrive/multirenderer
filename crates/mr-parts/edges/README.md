@@ -46,7 +46,7 @@ Each component taking it then states on that input how it has its part in it: `.
 What a component says over such an edge is an output of that type (`Port::says`, naming its port
 there), and what the other side says an optional input (`Port::hears`); a source says and hears by the
 same two, naming its output. No program wires them: the compiler does, only where every receiver
-with strategies says something (`mr_core::back`). A program's supplier hears it by
+with strategies says something (`mr_core::asking`). A program's supplier hears it by
 `Supplier::wanted` and says its side by `Supplier::told`.
 
 A type of changes whose receivers say what they want offers how a world's values of it are given in

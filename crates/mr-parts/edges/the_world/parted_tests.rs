@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread::ThreadId;
 
+use mr_core::asking::Request;
+
 use mr_core::{
     Access, Component, Domain, DynNode, Element, FnDecl, InputValue, Io, Knobs, Out, Port, Program, Read, Structure, Write,
 };
@@ -425,14 +427,14 @@ fn slabs(in_parts: bool) -> Feeder {
     let (_, one) = crate::worlds().swap_remove(0);
     let mut inputs = vec![(GEOMETRY.to_string(), geometry::port("").category_name())];
     if in_parts {
-        inputs.push((mr_core::back::told(GEOMETRY), world_state::port("").category_name()));
+        inputs.push((mr_core::asking::told(GEOMETRY), world_state::port("").category_name()));
     }
     Feeder::among(&[("slab", World { feed, settings: START, small: &[], ..one })], &inputs, &[]).unwrap()
 }
 
-/// What the receiver wants, as a program tells the feeder.
-fn back(entries: &[Entry]) -> Vec<(String, Arc<[u32]>)> {
-    vec![(GEOMETRY.to_string(), wanting(1, entries).into())]
+/// What the receiver wants, as a program tells the feeder: the request standing.
+fn back(entries: &[Entry]) -> Vec<(String, Request)> {
+    vec![(GEOMETRY.to_string(), Request { number: 1, wants: Some(wanting(1, entries).into()), anew: false })]
 }
 
 /// A world given in parts whose settings change takes the one before away and gives the parts of the
@@ -442,7 +444,7 @@ fn back(entries: &[Entry]) -> Vec<(String, Arc<[u32]>)> {
 fn a_world_in_parts_is_set_anew_reread_and_wanted_whole() {
     let (mut feeder, mut kept, mut value) = (slabs(true), Hears::default(), 0);
     let wants = back(&[wish([3, -1, -2], [16, 60, 7], 0.0)]);
-    let run = |feeder: &mut Feeder, kept: &mut Hears, back: &[(String, Arc<[u32]>)], restarted: &[String]| {
+    let run = |feeder: &mut Feeder, kept: &mut Hears, back: &[(String, Request)], restarted: &[String]| {
         feeder.hear(back);
         let values = feeder.values(restarted);
         kept.hear(&values);
@@ -464,7 +466,7 @@ fn a_world_in_parts_is_set_anew_reread_and_wanted_whole() {
     let part = within(&slab_at(50, value), &kept.given());
     assert!(!part.is_empty() && part.len() < slab_at(50, value).len());
     assert_eq!((&anew.0, &kept.0), (&part, &part));
-    run(&mut feeder, &mut kept, &[], &[]);
+    run(&mut feeder, &mut kept, &[(GEOMETRY.to_string(), Request { number: 2, ..Request::default() })], &[]);
     assert_eq!(kept.0, slab_at(50, value + 1), "nobody says what they want: all");
 }
 
@@ -488,6 +490,7 @@ fn a_world_given_whole_stays_so() {
 #[test]
 fn a_program_tells_before_its_first_run_that_less_than_all_is_wanted() {
     let (mut p, _) = receiving();
-    assert_eq!(p.back(), [(GEOMETRY.to_string(), Arc::from([]))]);
-    assert!(p.inputs().iter().any(|i| i.0 == mr_core::back::told(GEOMETRY)), "{:?}", p.inputs());
+    let wanted = Request { wants: Some(Arc::from([])), ..Default::default() };
+    assert_eq!(p.carry(vec![]), [(GEOMETRY.to_string(), wanted)]);
+    assert!(p.inputs().iter().any(|i| i.0 == mr_core::asking::told(GEOMETRY)), "{:?}", p.inputs());
 }

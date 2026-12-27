@@ -7,10 +7,16 @@
 //!
 //! Deterministic, it runs as every task does: once at most where a run of the program begins,
 //! before the run, so what it gives for a request is in the run after the one that made the request.
+//!
+//! A source in another process stands at the far end of the same line ([`Sourced::far`]): the
+//! request standing crosses to it where it has not heard it ([`Sourced::crosses`]), and what it
+//! gives arrives ([`Sourced::arrive`]), both whenever whoever holds the connection carries them
+//! ([`crate::Program::carry`]), a run asked for or not; nothing runs here for it.
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::scheduler::{Scheduler, Step, Task, Work};
+use crate::wire::{In, Out, Wire};
 
 /// What stands for a source to answer: the one request of its readers together.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -35,6 +41,32 @@ pub struct Answer {
     /// What the source says of the value, in the stored form of what the type says back; empty
     /// where it says nothing.
     pub says: Vec<u32>,
+}
+
+impl Wire for Request {
+    fn put(&self, m: Out) -> Out {
+        let m = m.u32(self.number).u32(u32::from(self.anew));
+        match &self.wants {
+            None => m.u32(0),
+            Some(wants) => m.u32(1).words(wants),
+        }
+    }
+
+    fn take(m: &mut In) -> std::io::Result<Request> {
+        let (number, anew) = (m.u32()?, m.u32()? != 0);
+        let wants = if m.u32()? == 0 { None } else { Some(m.words()?.into()) };
+        Ok(Request { number, wants, anew })
+    }
+}
+
+impl Wire for Answer {
+    fn put(&self, m: Out) -> Out {
+        m.u32(self.of).words(&self.value).words(&self.says)
+    }
+
+    fn take(m: &mut In) -> std::io::Result<Answer> {
+        Ok(Answer { of: m.u32()?, value: m.words()?, says: m.words()? })
+    }
 }
 
 /// Where a source puts its answers while it is asked.
@@ -62,9 +94,18 @@ pub trait Source: Send {
     }
 }
 
+/// The source of a line whose far end is in another process: asked nothing here.
+struct Far;
+
+impl Source for Far {
+    fn asked(&mut self, _: &Request, _: &mut Answers) {}
+}
+
 /// A source at its input node, as the scheduler runs it and its maker rouses it.
 pub struct Sourced {
     input: String,
+    /// Its source is at the far end: no step of it here asks anything.
+    far: bool,
     task: Task,
     scheduler: Arc<Scheduler>,
     source: Mutex<Box<dyn Source>>,
@@ -98,7 +139,37 @@ impl Sourced {
         let wanted = Request { wants: less.then(|| Arc::from([])), ..Request::default() };
         let line = Mutex::new(Line { wanted, ..Line::default() });
         let task = Task::on(scheduler.group(None));
-        Arc::new(Sourced { input: input.into(), task, scheduler, source: Mutex::new(source), line })
+        Arc::new(Sourced { input: input.into(), far: false, task, scheduler, source: Mutex::new(source), line })
+    }
+
+    /// The near end of the line of input node `input` whose source is in another process, on
+    /// `scheduler`; `less` as of [`Sourced::new`].
+    pub(crate) fn far(input: &str, less: bool, scheduler: Arc<Scheduler>) -> Arc<Sourced> {
+        let near = Sourced::new(input, Box::new(Far), less, scheduler);
+        Arc::new(Sourced { far: true, ..Arc::into_inner(near).expect("just made") })
+    }
+
+    /// Whether its source is at the far end of its line.
+    pub(crate) fn is_far(&self) -> bool {
+        self.far
+    }
+
+    /// The request standing crosses to the far end, where that has not heard it yet: as a source
+    /// here is asked, readers that began over said once.
+    pub(crate) fn crosses(&self) -> Option<Request> {
+        let mut line = lock(&self.line);
+        if line.heard == Some(line.wanted.number) && !line.roused {
+            return None;
+        }
+        (line.roused, line.heard) = (false, Some(line.wanted.number));
+        let wanted = line.wanted.clone();
+        line.wanted.anew = false;
+        Some(wanted)
+    }
+
+    /// What the far end gave arrives: it waits for the program's next run.
+    pub(crate) fn arrive(&self, answer: Answer) {
+        lock(&self.line).given.push(answer);
     }
 
     /// The input node it gives the values of.
@@ -170,6 +241,10 @@ impl Sourced {
     /// settled and no step of it is under way; `taken`: and nothing it gave waits to be taken. A
     /// source not settled is asked again. Deterministic, it runs with the program's next run only.
     pub(crate) fn settled(self: &Arc<Self>, taken: bool) -> bool {
+        if self.far {
+            let line = lock(&self.line);
+            return line.heard == Some(line.wanted.number) && !(taken && !line.given.is_empty());
+        }
         if self.scheduler.deterministic() {
             return true;
         }
@@ -186,6 +261,9 @@ impl Work for Sourced {
     }
 
     fn step(&self) -> Step {
+        if self.far {
+            return Step::Waits;
+        }
         let wanted = {
             let mut line = lock(&self.line);
             if line.heard == Some(line.wanted.number) && !line.roused {

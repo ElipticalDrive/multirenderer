@@ -372,10 +372,10 @@ fn an_input_read_at_its_own_pace_hears_and_is_heard_with_its_values() {
         let element = |ty: Port| crate::InputElement::of(&ty.category_name(), &[]);
         let (mut said, mut given) = (vec![], vec![]);
         for run in 1..=10 {
-            p.set_input(&crate::back::told("given"), &element(wish("")), vec![run]).unwrap();
+            p.set_input(&crate::asking::told("given"), &element(wish("")), vec![run]).unwrap();
             p.set_input("given", &element(list("")), vec![run]).unwrap();
             given.extend(ask(&mut p, 1).concat());
-            said.extend(p.back().into_iter().filter(|b| !b.1.is_empty()));
+            said.extend(p.carry(vec![]).into_iter().filter_map(|(input, r)| Some((input, r.wants.filter(|w| !w.is_empty())?))));
         }
         assert!(given.len() >= 20 && given.chunks(2).all(|v| v[0] == v[1] || v[0] == 0), "asynchronous {asynchronous}: {given:?}");
         let said: Vec<u32> = said.iter().map(|(input, w)| (input == "given").then_some(w[0]).expect("said to it")).collect();
@@ -587,22 +587,24 @@ fn a_newer_wish_takes_the_place_of_one_not_served_yet() {
     assert_eq!(since, [&vec![9]]);
 }
 
-/// A source that starts over knows of nothing it heard: what is wanted of it, said again as it was,
-/// is served again.
+/// A source that starts over knows of nothing it heard: it hears the request standing again, and
+/// runs for it once, though nobody says anything new and nobody has room for what it gives.
 #[test]
 fn a_source_starting_over_is_told_again_what_is_wanted() {
-    let (mut p, ends) = both_ways(false, Is::Read);
+    let (mut p, ends) = both_ways(true, Is::Read);
     ends.0.lock().unwrap().says = 7;
-    ask(&mut p, 1);
-    drop(seen(&ends, "the first heard", |e| e.heard.iter().any(|h| *h == [7])));
-    stands(&p);
+    ask(&mut p, 3);
+    let turns = |p: &Program| (0..20).for_each(|_| crate::asynchronous::round(&p.producers));
+    turns(&p);
+    let before = made(&ends).0;
+    assert_eq!(ends.0.lock().unwrap().heard.iter().filter(|h| **h == [7]).count(), 1, "heard once, however often it is said");
     p.start_over("s").unwrap();
-    let (source, _) = said_after_the_source_ran(&mut p, &ends, 7);
-    drop(seen(&ends, "heard again", |e| e.heard.len() == source + 1 && e.heard[source] == [7]));
+    turns(&p);
+    assert_eq!(ends.0.lock().unwrap().heard[before..], [vec![7]], "one run, for the request standing");
 }
 
-/// So by a receiver whose functions are all pure, which stands with nothing new to say: that source
-/// is given again what it said last.
+/// So by a receiver whose functions are all pure, which stands with nothing new to say: what it said
+/// last stands where that source hears it.
 #[test]
 fn a_source_starting_over_is_told_again_by_a_receiver_that_stands() {
     let (structure, mut lib, ends) = ends_joined(Is::Read);
@@ -736,9 +738,9 @@ impl DynNode for Wishes {
     }
 }
 
-/// A program of one receiver of the input node `given`, whose source is [`Latched`]: the two as
-/// the test holds them, and what rouses the source: free, it runs from here on, and gives at once.
-fn sourced(deterministic: bool) -> (Program, Planting1, Arc<crate::asking::Sourced>) {
+/// A program of one receiver of the input node `given`, as the test holds the receiver; free,
+/// what its source is to give is there from the start.
+fn wishing(deterministic: bool) -> (Program, Planting1) {
     let planting = Arc::new(Mutex::new(Planting { says: 7, clock: 1, open: !deterministic, ..Planting::default() }));
     let mut lib = library(&Heard::default());
     let Component { inputs, outputs, mut functions, .. } = lib.component("asks").expect("planted");
@@ -752,7 +754,14 @@ fn sourced(deterministic: bool) -> (Program, Planting1, Arc<crate::asking::Sourc
     let one = s.node("wishes").named("one");
     one.read("in", s.input(&list("").category_name()).named("given"));
     s.output(one.out("out")).named("out");
-    let mut p = Program::compile_with(&s.built().unwrap_or_else(|e| panic!("{e}")), &lib, unmerged(deterministic)).unwrap_or_else(|e| panic!("{e:?}"));
+    let p = Program::compile_with(&s.built().unwrap_or_else(|e| panic!("{e}")), &lib, unmerged(deterministic)).unwrap_or_else(|e| panic!("{e:?}"));
+    (p, planting)
+}
+
+/// [`wishing`], the source of its input node [`Latched`]: the two as the test holds them, and what
+/// rouses the source.
+fn sourced(deterministic: bool) -> (Program, Planting1, Arc<crate::asking::Sourced>) {
+    let (mut p, planting) = wishing(deterministic);
     let source = p.source("given", Box::new(Latched(planting.clone()))).unwrap();
     (p, planting, source)
 }
@@ -862,4 +871,27 @@ fn a_source_is_told_that_its_readers_begin_over() {
     assert_eq!(p.restarted(), Vec::<String>::new());
     let s = planting.lock().unwrap();
     assert_eq!(s.trace[4..], ["4: asked 2 [7] anew", "4: took [1] told [2]"], "{:?}", s.trace);
+}
+
+/// What is asked of an input node whose source is in another process stands at the program and
+/// crosses when whoever holds the connection asks, once per request, no run asked for; what the
+/// source gave arrives the same way and waits for the next run.
+#[test]
+fn a_request_crosses_to_a_source_in_another_process_with_no_run_asked() {
+    use crate::asking::{Answer, Request};
+    let (mut p, planting) = wishing(true);
+    let wants = |number: u32, wants: &[u32]| vec![("given".to_string(), Request { number, wants: Some(wants.into()), anew: false })];
+    assert_eq!(p.carry(vec![]), wants(0, &[]), "less than all, and nothing said yet");
+    assert_eq!(p.carry(vec![]), [], "heard once");
+    assert_eq!(ask(&mut p, 1), [[0u32; 0]], "nothing given yet");
+    assert_eq!(p.carry(vec![]), wants(1, &[7]), "the wish said in the run, no run asked since");
+    planting.lock().unwrap().says = 8;
+    ask(&mut p, 1);
+    let given = |of: u32, value: u32| ("given".to_string(), Answer { of, value: vec![value], says: vec![of] });
+    assert_eq!(p.carry(vec![given(1, 5), ("none".to_string(), Answer::default())]), wants(2, &[8]), "both ways at once");
+    assert!(!p.settled(), "what arrived waits for a run");
+    assert_eq!(ask(&mut p, 1), [[5, 1]]);
+    assert_eq!(p.carry(vec![given(2, 6)]), [], "the same wish again crosses no more");
+    assert_eq!(ask(&mut p, 2), [vec![6, 2], vec![6]], "given once: what is said of it is of that run");
+    assert!(p.settled());
 }

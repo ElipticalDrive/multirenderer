@@ -624,8 +624,8 @@ fn outputs_apart(whole: &Whole, roots: &[usize]) -> Vec<usize> {
     if apart.len() < 2 { vec![] } else { apart }
 }
 
-/// Whether output `name` is what a receiver says back to an input node ([`crate::back`]): it makes
-/// no part one whose outputs are asked for.
+/// Whether output `name` is what a receiver says back over its edge ([`crate::asking`]): it makes
+/// no part one whose outputs are asked for, and is read by the part making it alone.
 fn says_back(whole: &Whole, name: &str) -> bool {
     whole.structure.back.iter().any(|(_, back)| back == name)
 }
@@ -640,7 +640,7 @@ fn is_apart(whole: &Whole, n: usize) -> bool {
 /// what the node wants of its sources.
 fn only_says_back(whole: &Whole, n: usize) -> bool {
     let structure = whole.structure;
-    let hears = |e: &End| whole.at(e).and_then(|to| whole.component(&structure.nodes[to])).is_some_and(|c| crate::back::hears(e, &c));
+    let hears = |e: &End| whole.at(e).and_then(|to| whole.component(&structure.nodes[to])).is_some_and(|c| crate::asking::hears(e, &c));
     let mut read = structure.edges.iter().filter(|e| whole.at(&e.from) == Some(n));
     is_apart(whole, n) && read.all(|e| hears(&e.to)) && structure.outputs.iter().filter(|(_, e)| whole.at(e) == Some(n)).all(|(name, _)| says_back(whole, name))
 }
@@ -720,11 +720,7 @@ fn asynchronous_edges(whole: &Whole, refused_inputs: &mut Vec<End>, errors: &mut
                 refused_inputs.push(e.to.clone());
             }
             (None, Ok(waiting)) => {
-                let reads = match () {
-                    _ if crate::back::hears(&e.to, &tc) => Reads::Asked,
-                    _ if inp.reads_own.is_some() && only_says_back(whole, to) => Reads::Own,
-                    _ => Reads::Values,
-                };
+                let reads = if inp.reads_own.is_some() && only_says_back(whole, to) { Reads::Own } else { Reads::Values };
                 edges.push(AsyncEdge { edge: i, from, to, port: out.clone(), how, reads, waiting, closure: None });
             }
         }
@@ -733,8 +729,9 @@ fn asynchronous_edges(whole: &Whole, refused_inputs: &mut Vec<End>, errors: &mut
 }
 
 /// The producer parts (their `roots`): those making outputs `apart`, then in the order first
-/// read each part not joined to the outputs whose asynchronous edges reach another part, then those
-/// of functions running apart from their node's others. The rest is the caller's part, the producer
+/// read each part not joined to the outputs whose asynchronous edges reach another part, then
+/// each saying what it wants to a node of another part ([`crate::asking`]), as a part giving that
+/// one values would be, then those of functions running apart from their node's others. The rest is the caller's part, the producer
 /// of what it finishes.
 fn producers(whole: &Whole, roots: &[usize], apart: Vec<usize>, edges: &[AsyncEdge]) -> Vec<usize> {
     let stated = whole.structure.outputs.iter().filter(|(name, _)| !says_back(whole, name));
@@ -743,6 +740,14 @@ fn producers(whole: &Whole, roots: &[usize], apart: Vec<usize>, edges: &[AsyncEd
     for e in edges {
         let from = roots[e.from];
         if from != roots[e.to] && !asked_for.contains(&from) && !producers.contains(&from) {
+            producers.push(from);
+        }
+    }
+    let hearing = |end: &String| whole.structure.edges.iter().find(|e| e.from.node == *end).and_then(|e| whole.at(&e.to));
+    for (end, name) in &whole.structure.back {
+        let says = whole.structure.outputs.iter().find(|o| o.0 == *name).and_then(|o| whole.at(&o.1));
+        let (Some(from), Some(to)) = (says.map(|n| roots[n]), hearing(end).map(|n| roots[n])) else { continue };
+        if from != to && !asked_for.contains(&from) && !producers.contains(&from) {
             producers.push(from);
         }
     }
@@ -961,7 +966,7 @@ impl Split {
             let shown = shown.as_ref().unwrap_or_else(|| gated.map_or(&of, |(_, through)| &through.source.node));
             for SourceReader { part: reader, most, reads } in readers {
                 // Read by any edge as a value, it is.
-                let how = |p: &Port| [Reads::Values, Reads::Asked, Reads::Own].into_iter().find(|&how| reads.contains(&(p.name, how))).unwrap_or(Reads::Not);
+                let how = |p: &Port| [Reads::Values, Reads::Own].into_iter().find(|&how| reads.contains(&(p.name, how))).unwrap_or(Reads::Not);
                 let reads = ports.iter().map(how).collect();
                 let arrival = Arrival {
                     node: node.clone(),
@@ -1056,12 +1061,17 @@ impl Split {
                 self.callers.outputs.push((name, end));
                 continue;
             };
-            let made = whole.component(&whole.structure.nodes[n]).and_then(|c| c.outputs.into_iter().find(|p| p.name == end.port));
             self.parts[k].structure.outputs.push((name.clone(), end.clone()));
+            // What is said back stands where it is asked: the part saying it reads it.
+            if says_back(whole, &name) {
+                let said = whole.structure.back.iter().filter(|b| b.1 == name).cloned();
+                self.parts[k].structure.back.extend(said);
+                continue;
+            }
+            let made = whole.component(&whole.structure.nodes[n]).and_then(|c| c.outputs.into_iter().find(|p| p.name == end.port));
             // Refused by the producer's program, which makes it.
             let Some(port) = made.filter(|p| p.stored.is_some()) else { continue };
             let node = format!("output {name}");
-            let reads = if says_back(whole, &name) { Reads::Asked } else { Reads::Values };
             self.callers.outputs.push((name.clone(), End { node: node.clone(), port: port.name.into() }));
             self.give_caller(k, (Gift::Stored(name), &end), Arrival {
                 node,
@@ -1074,8 +1084,10 @@ impl Split {
                 holds: true,
                 reads: Reads::Values,
                 of: ComesFrom::default(),
-            }, (ReadBy::Output, reads));
+            }, (ReadBy::Output, Reads::Values));
         }
+        let made = |name: &String| self.callers.outputs.iter().any(|o| o.0 == *name);
+        self.callers.back.retain(|b| made(&b.1));
     }
 
     /// `gift` of producer `k`, of its output `from`, reaches the caller's part as `arrival`, one
@@ -1095,8 +1107,8 @@ impl Split {
         let components: Vec<_> = nodes.iter().map(|n| whole.component(n)).collect();
         for e in &whole.structure.edges {
             let (Some(a), Some(b)) = (whole.at(&e.from), whole.at(&e.to)) else { continue };
-            // What is asked of a node is nothing its values are made of ([`crate::back`]).
-            if components[b].as_ref().is_some_and(|c| crate::back::hears(&e.to, c)) {
+            // What is asked of a node is nothing its values are made of ([`crate::asking`]).
+            if components[b].as_ref().is_some_and(|c| crate::asking::hears(&e.to, c)) {
                 continue;
             }
             before[b].push(a);

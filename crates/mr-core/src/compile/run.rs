@@ -198,9 +198,11 @@ impl Program {
         self.producers_turn();
         crate::tally::time("run", None, || {
             self.parts.clear();
+            let holds = self.takes_nothing;
             self.part("feed the producers", Program::feed_producers);
             self.part("read what is kept on disk", Program::read_kept);
             let out = self.contained(|p| {
+                p.hear(holds);
                 p.run();
                 p.part("give to the producers", Program::give);
                 p.say_back();
@@ -316,40 +318,43 @@ impl Program {
         self.shot = self.timing().then_some(took);
     }
 
-    /// After a run: what its receivers said back to input nodes in it stands in place of what they
-    /// said before ([`Program::back`]); of an input node with a source, as the request the source
-    /// answers ([`Program::source`]). One saying nothing new (it is of a part of its own, and
-    /// nothing arrived) goes on wanting what it said; where none says anything new, nothing is.
+    /// After a run: what its nodes said back over their edges stands, at the end each is said to,
+    /// in place of what they said before ([`crate::asking::Standing::said`]); where the request
+    /// there becomes another by it, a source outside the structure is asked and another section
+    /// roused. One saying nothing new (nothing arrived for it) goes on wanting what it said.
     fn say_back(&mut self) {
-        for (input, says) in std::mem::take(&mut self.back) {
-            let mut said = false;
-            for (end, slot) in &says {
-                let words = self.output_words(*slot);
-                if !words.is_empty() {
-                    said = true;
-                    self.caller.said.insert(end.clone(), words);
+        for (end, says) in std::mem::take(&mut self.back) {
+            let said: Vec<(String, Arc<[u32]>)> = says.iter().map(|(by, slot)| (by.clone(), self.output_words(*slot))).filter(|s| !s.1.is_empty()).collect();
+            if !said.is_empty() {
+                let (join, own) = (self.plan.ports[says[0].1].together, self.hears.contains(&end));
+                match self.scheduler.asked.said(&end, said, join, own) {
+                    Some((wants, Some(crate::asking::Hearer::Source(source)))) => source.wants(wants),
+                    Some((_, Some(crate::asking::Hearer::Section(section)))) => self.scheduler.rouse(section),
+                    _ => {}
                 }
             }
-            let words: Vec<&[u32]> = says.iter().map(|(end, _)| self.caller.said.get(end).map_or(&[][..], |w| w)).collect();
-            let one = crate::back::one(self.plan.ports[says[0].1].together, &words);
-            if said && !one.is_empty() {
-                match self.caller.sources.iter().find(|s| s.0.input() == input) {
-                    Some((source, _)) => source.wants(one),
-                    None => {
-                        self.caller.back.retain(|b| b.0 != input);
-                        self.caller.back.push((input.clone(), one));
-                    }
-                }
-            }
-            self.back.push((input, says));
+            self.back.push((end, says));
         }
     }
 
-    /// What it goes by of what its receivers said is of those it has, and none of any of the nodes
-    /// `made`, begun anew: what the one before said is no more.
+    /// A run begins: each node of it that hears what is asked of it hears the request standing,
+    /// where it has not yet. A run made of what it holds is none for a request become another.
+    fn hear(&mut self, holds: bool) {
+        for k in 0..self.hears.len() {
+            let Some(wants) = self.scheduler.asked.hear(&self.hears[k], holds) else { continue };
+            let end = self.hears[k].clone();
+            let given = self.own_input(&end).cloned().ok_or_else(|| format!("no input node `{end}`"));
+            let given = given.and_then(|element| self.give_input(&end, &element, wants, crate::label::Labelled::Unasked));
+            if let Err(reason) = given {
+                self.failed.get_or_insert(Failure::new(format!("what is asked at `{end}`"), reason));
+            }
+        }
+    }
+
+    /// What is said by the nodes `made`, begun anew, is in force no more: what the ones before
+    /// said is not theirs.
     pub(crate) fn forget_said(&mut self, made: &HashSet<String>) {
-        let says: HashSet<&String> = self.back.iter().flat_map(|b| &b.1).map(|s| &s.0).collect();
-        self.caller.said.retain(|end, _| says.contains(end) && end.rsplit_once('.').is_none_or(|(node, _)| !made.contains(node)));
+        self.scheduler.asked.forget(made);
     }
 
     /// The section running function `function` of node `node` starts no run until what this gives
@@ -357,20 +362,6 @@ impl Program {
     pub fn pause(&self, node: &str, function: &str) -> Option<crate::Paused> {
         let at = self.producers.iter().find(|p| p.runs(node, function))?;
         Some(crate::Paused::new(std::slice::from_ref(at)))
-    }
-
-    /// What the receivers of input nodes said back over their edges since this was last asked
-    /// ([`crate::back`]): per input node of which less than all is wanted, the newest of it, in the
-    /// stored form of its type, what several said made one; no words where nothing was said since,
-    /// as before the first run. The program around hands it to whatever gives that input node its
-    /// values, before the next; what that says with one is set at the input node
-    /// [`crate::back::told`] names. Of an input node not named all is wanted. Asking takes it. None
-    /// is named that has a source: the source hears it ([`Program::source`]).
-    pub fn back(&mut self) -> Vec<(String, Arc<[u32]>)> {
-        let mut said = std::mem::take(&mut self.caller.back);
-        let mut of = |input: &String| said.iter_mut().find(|b| b.0 == *input).map(|b| std::mem::take(&mut b.1)).unwrap_or_default();
-        let unsourced = self.back.iter().map(|b| &b.0).filter(|input| !self.caller.sources.iter().any(|s| s.0.input() == **input));
-        unsourced.map(|input| (input.clone(), of(input))).collect()
     }
 
     /// After a run: what it gives the producers reading it joins what waits for them.

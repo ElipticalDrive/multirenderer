@@ -262,7 +262,7 @@ fn a_world_set_anew_leaves_none_of_the_one_before() {
 fn settled(g: &BuiltStructure) -> Option<Vec<StoredOutput>> {
     let mut p = mr_testing::fed(Program::compile(g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}")));
     // Named before the first run: the input nodes less than all is wanted of.
-    if p.program.back().is_empty() {
+    if p.program.carry(vec![]).is_empty() {
         return None;
     }
     // The world is made, and the sections run, on threads of their own.

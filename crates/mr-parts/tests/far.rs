@@ -3418,11 +3418,12 @@ fn a_storage_on_a_far_machine_wants_by_its_strategy() {
             while said.get(7..15) != Some(&entry[..8]) {
                 run += 1;
                 assert!(run < 3000, "{machine:?}: nothing heard of it: {said:?}");
-                p.set_input(&mr_core::back::told("world.geometry"), &matters, state(run, &[])).unwrap();
+                p.set_input(&mr_core::asking::told("world.geometry"), &matters, state(run, &[])).unwrap();
                 p.set_input("world.geometry", &changes, vec![run, 0, 0, 1]).unwrap();
                 let held = says_given(&mut p).remove(0);
                 assert_eq!(held.len(), 4 * run as usize, "{machine:?}: the world of each run");
-                said = p.back().into_iter().find(|b| b.0 == "world.geometry").map_or(said, |b| b.1.to_vec());
+                let wanted = p.carry(vec![]).into_iter().find(|r| r.0 == "world.geometry").and_then(|r| r.1.wants);
+                said = wanted.map_or(said, |w| w.to_vec());
             }
             assert_eq!(said.len(), 17, "{machine:?}: {said:?}");
             // The first may be made before the storage took any.
@@ -3536,14 +3537,15 @@ fn a_far_machine_lost_back_or_started_over_leaves_no_stale_state() {
         assert_eq!(p.diverted(), Vec::<String>::new());
         [begun, over, lost, back]
     };
-    // Over edges of a run: what was said in the run before is heard in one run more, then the new.
+    // Over edges of a run: what was said in the run before is heard in the next, then the new.
     let counting = [(0, 17), (13, 27), (23, 37)];
     let still = [(0, 70), (30, 70), (30, 70)];
     for (case, there, over, lost, begun) in [
-        ("one", "one", [(33, 47), (13, 57), (23, 67)], [(23, 77), (13, 87), (23, 97)], counting),
-        ("source", "source", [(33, 17), (43, 27), (53, 37)], [(0, 17), (73, 27), (83, 37)], counting),
+        ("one", "one", [(33, 47), (13, 57), (23, 67)], [(33, 77), (13, 87), (23, 97)], counting),
+        // The request stands here: the source begun on the fallback hears it in its first run.
+        ("source", "source", [(33, 17), (43, 27), (53, 37)], [(63, 17), (73, 27), (83, 37)], counting),
         ("one still", "one", [(30, 70); 3], [(30, 70); 3], still),
-        ("source still", "source", [(30, 70); 3], still, still),
+        ("source still", "source", [(30, 70); 3], [(30, 70); 3], still),
     ] {
         let given = through(case, there, 3);
         // Found lost in a run, not between two, the run is made again: the source here, which ran

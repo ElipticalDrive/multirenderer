@@ -204,7 +204,7 @@ impl Program {
     }
 
     /// What input node `name` holds in this program's own part, if it is there.
-    fn own_input(&self, name: &str) -> Option<&InputElement> {
+    pub(super) fn own_input(&self, name: &str) -> Option<&InputElement> {
         let n = self.plan.nodes.iter().position(|p| p.id == name)?;
         self.dynamic[n].as_any().downcast_ref::<crate::input::Giver>().map(|g| &g.element)
     }
@@ -222,7 +222,7 @@ impl Program {
     /// only another combination of the switchable set has keeps the value for when a switch
     /// brings it ([`super::switch`]).
     ///
-    /// What is said of a value of an input node by whatever gives it ([`crate::back::told`]) is set
+    /// What is said of a value of an input node by whatever gives it ([`crate::asking::told`]) is set
     /// before that value, and given with it: every part reading both takes them in one run.
     ///
     /// The first value set for a run is set at the program that is to run it: one waiting to take
@@ -234,12 +234,12 @@ impl Program {
 
     /// [`Program::set_input`] at this program, whatever waits.
     fn keep_input(&mut self, name: &str, element: &InputElement, words: Vec<u32>) -> Result<(), String> {
-        if let Some(of) = crate::back::told_of(name) {
+        if let Some(of) = crate::asking::told_of(name) {
             self.caller.telling.insert(of.into(), (element.clone(), words));
             return Ok(());
         }
         // Said of this value alone, it is held by the parts that hear it, and by nobody else.
-        let told = crate::back::told(name);
+        let told = crate::asking::told(name);
         let said = self.caller.telling.remove(name);
         let heard = self.input_element(&told).cloned();
         let hears = heard.is_ok() || self.switched_away(&told);
@@ -675,6 +675,7 @@ impl Program {
                 let all = p.given_next(n);
                 all.iter().for_each(|&m| p.object_anew(m));
                 p.begin_again(&all);
+                p.hear_again(false);
             })
             .map_err(|f| f.to_string())
         };
@@ -690,6 +691,7 @@ impl Program {
         }
         // One on a far machine starts over there.
         if let Some(run) = (0..self.plan.nodes.len()).filter_map(|n| self.far_run(n)).find(|r| r.has(node)) {
+            self.hear_again(false);
             return run.start_over(node);
         }
         let n = here.ok_or(format!("no node `{node}`"))?;

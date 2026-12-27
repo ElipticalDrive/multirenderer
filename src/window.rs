@@ -103,6 +103,10 @@ impl View {
         self.frames = self.frames.wrapping_add(1);
         fields.extend(self.given.numbered(self.frames));
         let mut inputs = self.given.words(fields)?;
+        // What its readers ask of the worlds crosses first; of a renderer that failed, nothing.
+        if let Ok(requests) = self.renderer.carry(vec![]).wait() {
+            self.restarted.extend(self.feeder.hear(&requests));
+        }
         inputs.extend(self.feeder.values(&std::mem::take(&mut self.restarted)));
         Ok(inputs)
     }
@@ -216,7 +220,6 @@ impl Viewer {
                     view.waits = shot.waits;
                     view.error = shot.refused.last().cloned();
                     view.restarted = shot.restarted;
-                    view.feeder.hear(&shot.back);
                     shot.outputs
                 }) {
                     Ok(mut outputs) => {

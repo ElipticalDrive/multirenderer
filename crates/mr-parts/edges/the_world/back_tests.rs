@@ -152,7 +152,7 @@ fn a_wish_reaches_the_supplier_in_the_next_run() {
                 let shot = r.shoot_with(vec![], feeder.values(&[]), true).wait().unwrap();
                 assert_eq!(shot.refused, Vec::<String>::new(), "{kinds:?}");
                 assert_eq!(shot.outputs.unwrap()[0].words[..], given(k as u32), "{kinds:?}, run {k}");
-                feeder.hear(&shot.back);
+                feeder.hear(&r.carry(vec![]).wait().unwrap());
             }
         } else {
             let options = Options { builds: Builds::Wait, ..Options::default() };
@@ -191,7 +191,7 @@ fn only_what_is_wanted_less_than_whole_adds_to_a_structure() {
     let adds = |kinds: [&str; 2]| {
         let made = |stage| through(&asked_by(kinds), &asking(), stage).unwrap_or_else(|e| panic!("{e:?}")).structure;
         let after = made(Through::Back);
-        assert_eq!(after == made(Through::Members), !after.inputs.iter().any(|i| i.name == mr_core::back::told(GEOMETRY)), "{kinds:?}");
+        assert_eq!(after == made(Through::Members), !after.inputs.iter().any(|i| i.name == mr_core::asking::told(GEOMETRY)), "{kinds:?}");
         after.inputs.len()
     };
     assert_eq!([["picky", "picky"], ["picky", "greedy"], ["greedy", "greedy"]].map(adds), [2, 1, 1]);

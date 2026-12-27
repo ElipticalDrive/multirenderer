@@ -25,6 +25,7 @@ use std::{
 };
 
 use crate::{
+    asking::{Answer, Request},
     compile::{
         BuildCost, EdgeShown, Failure, Format, Invalid, Output, Program, SwapCheck, panic_text,
     },
@@ -58,9 +59,6 @@ pub struct Shot {
     /// here until the next run is made: values made knowing these are run by the program they are
     /// made for.
     pub restarted: Vec<String>,
-    /// What was said back to input nodes since the shot before ([`Program::back`]): whatever gives
-    /// those their values hears it before the next, and of one not named that all is wanted.
-    pub back: Vec<(String, std::sync::Arc<[u32]>)>,
     /// A feature was switched, by a knob set here or since the run before ([`Program::switched`]):
     /// what keeps histories of the outputs starts them over with these.
     pub switched: bool,
@@ -394,6 +392,12 @@ pub trait Isolated {
     /// refused was, those before it started over. The next shot names the input nodes filling
     /// their state ([`Shot::restarted`]).
     fn start_over(&self, nodes: Vec<String>) -> Reply<Result<(), String>>;
+
+    /// What crosses between its program and the sources of its input nodes held by its caller
+    /// ([`Program::carry`]): the `answers` those gave arrive, and the reply is each request the
+    /// caller's end has not heard yet. After the work handed before it, and asking for no run: a
+    /// renderer shown no frame is asked and answered all the same.
+    fn carry(&self, answers: Vec<(String, Answer)>) -> Reply<Vec<(String, Request)>>;
 }
 
 /// What is asked of a renderer's outputs, kept apart from its program.
@@ -441,7 +445,7 @@ pub fn shoot(program: &mut Program, knobs: Vec<Knob>, inputs: Vec<InputValue>, a
     // What takes over once a run was made is of the next, and told with it; of no run, of this.
     let asked = (!ask).then(|| program.restarted());
     let (switched, took) = (program.switched(), program.took_structure());
-    Shot { outputs, refused, waits, restarted: asked.unwrap_or_else(|| program.restarted()), back: program.back(), switched, took }
+    Shot { outputs, refused, waits, restarted: asked.unwrap_or_else(|| program.restarted()), switched, took }
 }
 
 /// Sets `knobs`, then `inputs`: those refused and why, and per input whether it was taken.
@@ -775,6 +779,10 @@ impl Isolated for Renderer {
 
     fn start_over(&self, nodes: Vec<String>) -> Reply<Result<(), String>> {
         self.ask(move |p| nodes.iter().try_for_each(|n| p.start_over(n)))
+    }
+
+    fn carry(&self, answers: Vec<(String, Answer)>) -> Reply<Vec<(String, Request)>> {
+        self.ask(move |p| p.carry(answers))
     }
 
     /// On the renderer's thread, or on a new one if that died.
