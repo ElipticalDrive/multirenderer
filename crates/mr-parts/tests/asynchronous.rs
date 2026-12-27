@@ -2583,6 +2583,97 @@ fn late_open_functions_call_arrived_ones_as_they_stood_the_frame_before() {
     }
 }
 
+/// A planted storage whose code on the device counts its runs in its state, in place: `$self.count[0]`,
+/// and with room for no more words than runs so far where it `grows`, so that every few runs its unit
+/// runs again.
+struct Patched {
+    words: Vec<u32>,
+    version: u64,
+    grows: bool,
+}
+
+impl DynNode for Patched {
+    fn call(&mut self, _: usize, _: &mut Io) {
+        unreachable!("on the device")
+    }
+    fn words_version(&self) -> u64 {
+        self.version
+    }
+    fn words(&self) -> Vec<Vec<u32>> {
+        vec![self.words.clone()]
+    }
+    fn grow(&mut self, read: &mut dyn FnMut(usize) -> Vec<u32>) -> Option<Vec<Vec<u32>>> {
+        let now = read(0);
+        (self.grows && now.len() < now[0] as usize).then(|| {
+            // As the run left it, but for what that run did, which is done again.
+            self.words = vec![0; 2 * now.len()];
+            (self.words[0], self.version) = (now[0] - 1, self.version + 1);
+            self.words()
+        })
+    }
+    fn grow_reads(&self) -> Vec<usize> {
+        vec![0]
+    }
+}
+
+/// What open functions called through a late edge, or an asynchronous one within the section, are
+/// made over is the state as the run before ended, whatever its node's code does to it in place
+/// after they are called: also where the unit they are called in is run again, their node having
+/// outgrown its room (`grown`) or one beside it (`still`).
+#[test]
+fn a_unit_run_again_calls_late_open_functions_over_the_state_it_began_with() {
+    let mut lib = opened(true);
+    lib.components_mut().push(("patched", mr_core::component_maker(|| {
+        let [base, ..] = opened_parts(true);
+        let mut patch = FnDecl {
+            reads: vec![In::r#in.read(Access::AtAny), In::beside.read(Access::AtAny), Read::State],
+            writes: vec![Write::State],
+            apis: vec![words_api()],
+            ..FnDecl::new("patch", Domain::Once)
+        };
+        patch.pure = false;
+        let mut f = base.functions[1].clone();
+        f.apis = vec![words_api()];
+        Component {
+            inputs: vec![words_numbers("in"), words_numbers("beside")],
+            outputs: base.outputs,
+            functions: vec![patch, f],
+            knobs: vec![KnobDecl { name: "grows", ..Default::default() }],
+            code: vec![(words_api(), "@group(0) @binding($bind.0) var<storage, read_write> $self.count: array<u32>;\n\
+                fn $self.patch() { $self.count[0] += 1u + 0u * ($any.in(0u) + $any.beside(0u)); }\n\
+                fn $self.f.f(x: u32) -> u32 { return x + $self.count[0]; }\n")],
+            ..Component::new("A planted storage.", mr_core::node_maker(|k| Box::new(Patched { words: vec![0; 2], version: 0, grows: k.get("grows") > 0.0 })))
+        }
+    })));
+    for (how, mark) in [("late", LATE), ("asynchronous", ASYNC)] {
+        let mut g = built(|s| {
+            // One section, both storages running after both callers.
+            let [t, u] = ["still", "grown"].map(|name| s.node("take").named(name));
+            for (caller, name, id, grows) in [(t, "still", "a", 0), (u, "grown", "b", 1)] {
+                let n = s.node("patched").named(id).knob("grows", grows);
+                mark(caller.read("f", n.out("f")));
+                n.read("in", t.out("out"));
+                n.read("beside", u.out("out"));
+                s.output(caller.out("out")).named(name);
+            }
+        });
+        on_gpu(&mut g, |_| true);
+        let Some(p) = compile(&g, &lib) else {
+            eprintln!("SKIPPED: on the GPU");
+            return;
+        };
+        let mut p = p.unwrap_or_else(|e| panic!("{how}: {e:?}"));
+        let shown: Vec<(u32, u32)> = (0..12)
+            .map(|_| {
+                let out = frame_stored(&mut p, SCREEN).unwrap_or_else(|f| panic!("{how}: {f}"));
+                let of = |name| out.iter().find(|o| o.0 == name).expect("an output").1[0];
+                (of("still"), of("grown"))
+            })
+            .collect();
+        assert_eq!(shown, (0..12).map(|k| (k, k)).collect::<Vec<_>>(), "{how}");
+    }
+}
+
 /// What `added` counts by: more than the ones of `g` and `h` come to in any run here.
 const STEP: u32 = 100_000;
 

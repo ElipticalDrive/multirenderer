@@ -74,6 +74,7 @@ impl Program {
                 self.slots[*slot] = Slot { native: None, held: held.clone(), extent };
             }
             let start: Vec<Vec<(Buf, usize)>> = writers.iter().map(|&n| self.start_copy(e, n)).collect();
+            let sharing: Vec<Vec<usize>> = writers.iter().map(|&n| self.sharing(e, n)).collect();
             let mut done = Written::default();
             for &(n, f) in calls {
                 self.words_call(n, f, e, cells, &mut done);
@@ -110,7 +111,12 @@ impl Program {
                     self.host_value(slot, words);
                 }
             }
-            for (&n, start) in writers.iter().zip(start) {
+            for ((&n, start), sharing) in writers.iter().zip(start).zip(sharing) {
+                // What calls those runs before `n`'s functions do: they hold what the run began with,
+                // the buffers they shared written in place meanwhile.
+                for s in sharing.into_iter().filter(|_| again) {
+                    self.states[s].copies.get_mut(&e).expect("sharing them").buffers.clone_from(&start);
+                }
                 let copy = self.states[n].copies.get_mut(&e).expect("made current");
                 if !again {
                     copy.spare = start;
@@ -126,6 +132,14 @@ impl Program {
                 return;
             }
         }
+    }
+
+    /// The nodes made again as `n` ended the run before that share the buffers of its state on engine
+    /// `e` ([`Program::carry_open`]).
+    fn sharing(&self, e: usize, n: usize) -> Vec<usize> {
+        let of = |m: usize| self.states[m].copies.get(&e).and_then(|c| c.buffers.first()).map(|b| &b.0);
+        let shares = |s: usize| s != n && of(s).zip(of(n)).is_some_and(|(a, b)| Arc::ptr_eq(a, b));
+        self.plan.shadow.iter().filter(|&(&s, &o)| o == n && shares(s)).map(|(&s, _)| s).collect()
     }
 
     /// The slots `calls` read as they hold a value already and write (a value fed back to the
