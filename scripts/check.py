@@ -958,7 +958,16 @@ def tests(name, s, t):
         print(" DIED", m[1], *([f"({m[2]})"] if m[2] else []))
     if s != 0 and p + f == 0:
         print(t[-3000:])
+    # Last, so that whoever keeps the end of this alone still has every one.
+    if gone := failed_names(t):
+        print(f" {len(gone)} failed: {' '.join(gone)}")
     return s != 0
+
+
+def failed_names(t):
+    """The tests the output `t` of a run lists as failed, each once."""
+    lists = re.findall(r"^failures:\n((?:    \S+\n?)+)", t, re.M)
+    return list(dict.fromkeys(n for l in lists for n in l.split()))
 
 
 def compiled(name, s, t):
