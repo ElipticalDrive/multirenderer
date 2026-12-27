@@ -147,6 +147,8 @@ pub struct Port {
     /// The field of its type's stored form holding which frame a value is of
     /// ([`Port::numbered`](fn@Port::numbered)).
     pub numbered: Option<&'static str>,
+    /// Whether a structure has one input node of its type and no second ([`Port::one_input`](fn@Port::one_input)).
+    pub one_input: bool,
     /// The generators its type supplies, by name (components meaning
     /// [`crate::Meaning::Generator`]), stated by the edge type and nowhere else: all that a
     /// check feeds an input of the type, so a part added to the library feeds nobody until a
@@ -361,6 +363,7 @@ impl Port {
             hears: None,
             together: None,
             numbered: None,
+            one_input: false,
             generators: &[],
             follows: None,
             handed_on: false,
@@ -372,7 +375,7 @@ impl Port {
         // Every field named: one added says here whose it is. First the type's.
         let Port {
             ty, ty_name, code, own_code, stored, splittings, streamings, element, type_fns, empty, parts, held, category, changes, back, together,
-            numbered, generators, follows, modes,
+            numbered, one_input, generators, follows, modes,
             // Its node's.
             name: _, need: _, spare: _, reads_number: _, starts_as: _, kept_as: _, reads_own: _, list: _, within: _, offers: _, uses: _,
             only_with: _, carries: _, reads: _, only_while: _, needed_while: _, gives: _, truth_of: _, towards: _, labelled: _, receiver: _,
@@ -380,7 +383,7 @@ impl Port {
         } = self.clone();
         Port {
             ty, ty_name, code, own_code, stored, splittings, streamings, element, type_fns, empty, parts, held, category, changes, back, together,
-            numbered, generators, follows, modes,
+            numbered, one_input, generators, follows, modes,
             ..Port::of::<()>(name)
         }
     }
@@ -632,6 +635,7 @@ impl Port {
             changes: v.changes,
             back: v.back,
             numbered: v.numbered,
+            one_input: v.one_input,
             offers: vec![],
             uses: vec![],
             only_with: self.only_with.iter().chain(v.only_with.iter().filter(|f| !self.only_with.contains(f))).copied().collect(),
@@ -901,6 +905,12 @@ impl Port {
     /// else of the value stands still ([`crate::structure::Kept::Still`]).
     pub fn numbered(mut self, field: &'static str) -> Port {
         self.numbered = Some(field);
+        self
+    }
+    /// A port of a type of which a structure has one input node (for the edge type's constructor): a
+    /// second is refused naming both, whatever reads it.
+    pub fn one_input(mut self) -> Port {
+        self.one_input = true;
         self
     }
     /// States the stored form of the elements the type's open functions answer with

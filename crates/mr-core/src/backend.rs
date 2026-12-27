@@ -39,15 +39,12 @@ pub struct ApiFacts {
     /// values in the process; open functions are values of trait objects called at run time.
     /// Otherwise its code is text the component gives ([`Component::code`]), values are words
     /// in buffers of the device (through their type's stored form), and open functions are
-    /// compiled into their callers by the back end.
+    /// compiled into their callers by the back end; items its code emits go into room the system
+    /// gives, and a node's state grows by readback ([`DynNode::grow`]).
     pub native: bool,
     /// Its text code is a shader (WGSL), which a test can check for well-formedness without a
     /// device; only an API of text states it.
     pub shader: bool,
-    /// Its code can allocate while it runs (an emitting call writes all it emits; state grows
-    /// itself). Otherwise emitted items go into room the system gives, and a node's state grows
-    /// by readback ([`DynNode::grow`]).
-    pub allocates: bool,
     /// Its code can compute a value a function reads at its own index in place, by calling
     /// the writer's code compiled into the reader, so the value is never stored ([`Plan::inline`]).
     /// A native API that fuses builds each function with fused reads ([`Backend::build`]) and

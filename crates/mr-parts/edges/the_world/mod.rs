@@ -54,10 +54,10 @@ fn variant(held: mr_core::PartBits) -> Port {
 }
 
 /// A port carrying the world, holding the parts its node reads ([`Port::reads`]) or gives
-/// ([`Port::gives`]); its input node's knobs are the day it is shown at
+/// ([`Port::gives`]); a structure has one input node of it, whose knobs are the day it is shown at
 /// ([`lighting::lights::day::INPUT_KNOBS`]).
 pub fn port(name: &'static str) -> Port {
-    Port { name, ..variant(0) }.parts(Parts { parts: PARTS, variant: mr_core::variant(variant), stated: &[], members: true, input_knobs: lighting::lights::day::INPUT_KNOBS }).generators(GENERATORS)
+    Port { name, ..variant(0) }.parts(Parts { parts: PARTS, variant: mr_core::variant(variant), stated: &[], members: true, input_knobs: lighting::lights::day::INPUT_KNOBS }).one_input().generators(GENERATORS)
 }
 
 /// The world's generators ([`generators`]), each giving one member part; per part, its cases

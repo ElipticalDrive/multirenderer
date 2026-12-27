@@ -23,7 +23,6 @@ pub(super) fn apis() -> Vec<(&'static str, ApiDecl)> {
                 facts: ApiFacts {
                     native: true,
                     shader: false,
-                    allocates: true,
                     fuses: false,
                     ties: &[],
                     repeats: &[],
@@ -47,7 +46,6 @@ pub(super) fn apis() -> Vec<(&'static str, ApiDecl)> {
                 facts: ApiFacts {
                     native: false,
                     shader: false,
-                    allocates: false,
                     fuses: true,
                     ties: &[],
                     repeats: &[],

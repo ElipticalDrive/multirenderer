@@ -49,6 +49,31 @@ fn an_input_several_worlds_feed_is_refused_unless_one_is_chosen() {
     assert!(members.iter().all(|m| fed.world(m) == Some("a_planted")), "{members:?}");
 }
 
+/// A structure has one world input: a second is refused naming both, whoever reads it, and no
+/// structure sampled has one. Two views over one world, or two inputs of a type not saying so, are no
+/// such case.
+#[test]
+fn a_second_world_input_is_refused_naming_both() {
+    let second = |ty: &str| {
+        let mut g = mr_testing::structure("plain");
+        let first = mr_testing::input_of(&g, ty).to_string();
+        let more = g.inputs.iter().find(|i| i.name == first).unwrap().clone();
+        g.inputs.push(mr_core::structure::InputSpec { name: "second".into(), ..more });
+        // The last of the first's readers reads the second.
+        g.edges.iter_mut().rfind(|e| e.from.node == first).unwrap().from.node = "second".into();
+        (first, refusals(&g))
+    };
+    let (first, said) = second("world");
+    let [why] = &said[..] else { panic!("{said:?}") };
+    assert!(*why == (mr_core::Why::Twice, "second") && why.reason.contains(&format!("`{first}`")), "{why:?}");
+    let views = second("camera data").1;
+    assert!(views.iter().all(|e| e.why != mr_core::Why::Twice), "{views:?}");
+    let lib = mr_parts::library();
+    let worlds = |g: &BuiltStructure| g.inputs.iter().filter(|i| i.ty == "world").count();
+    let most = (0..400).map(|seed| worlds(&mr_core::sample::sample(&lib, seed))).max();
+    assert_eq!(most, Some(1));
+}
+
 /// A world declaring two settings of one name is refused where it is taken, by that name; beside
 /// the one chosen it is in nobody's way.
 #[test]
@@ -243,20 +268,14 @@ fn pictures_made_of_the_colours_use_no_textures() {
     }
 }
 
-/// A world input read only for what a feature brings is found though no view asks for the feature
-/// yet: it is what says that the view is to ask.
+/// A part of the world read only for what a feature brings is found though no view asks for the
+/// feature yet: it is what says that the view is to ask.
 #[test]
-fn a_world_read_for_a_feature_alone_is_asked() {
-    let mut g = mr_testing::unasked("plain");
+fn a_part_of_the_world_read_for_a_feature_alone_is_asked() {
+    let g = mr_testing::unasked("plain");
     let (view, world) = (mr_testing::input_of(&g, "camera data").to_string(), mr_testing::world(&g).to_string());
-    // The sky's light from a world input of its own.
-    let mut light = g.inputs.iter().find(|i| i.name == world).unwrap().clone();
-    light.name = "light".into();
-    g.inputs.push(light);
-    for e in g.edges.iter_mut().filter(|e| e.from.node == world && e.to.port == "sky") {
-        e.from.node = "light".into();
-    }
-    let read = |inputs: &[(String, String)]| inputs.iter().any(|i| i.0.split('.').next() == Some("light"));
+    let sky = format!("{world}.lighting.sky");
+    let read = |inputs: &[(String, String)]| inputs.iter().any(|i| i.0 == sky);
     assert!(!read(&mr_parts::inputs_of(&g)), "read though its feature is not asked for");
     assert!(read(&mr_parts::inputs_asking(&g)));
     let made = asked(&g, mr_testing::tests_world());

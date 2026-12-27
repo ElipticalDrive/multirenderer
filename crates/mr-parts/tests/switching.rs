@@ -1055,7 +1055,7 @@ fn on_other_devices() -> Library {
         }
     }
     let api = mr_core::ApiDecl {
-        facts: mr_core::ApiFacts { native: true, shader: false, allocates: true, fuses: false, ties: &[], repeats: &[], band: u32::MAX },
+        facts: mr_core::ApiFacts { native: true, shader: false, fuses: false, ties: &[], repeats: &[], band: u32::MAX },
         reaches: || ["first", "second"].map(|device| mr_core::Reach { device, host: false }).into(),
         open: mr_core::opener(|_| Ok(Box::new(Calls))),
         cache: mr_core::Cache::None("a test's"),

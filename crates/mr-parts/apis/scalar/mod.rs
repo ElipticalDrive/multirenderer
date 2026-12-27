@@ -1122,7 +1122,6 @@ pub fn api() -> ApiDecl {
         facts: ApiFacts {
             native: true,
             shader: false,
-            allocates: true,
             // Functions with fused reads are built together (module doc); the rest are called
             // as each node's own Rust object.
             fuses: true,

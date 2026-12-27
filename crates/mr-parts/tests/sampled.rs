@@ -114,8 +114,6 @@ const REPLAY: &[Held] = &[
             let k_gpu = s.unit(&["gpu"]).named("k_gpu");
             let i0 = s.input("world").named("i0");
             let i1 = s.input("camera data").named("i1");
-            let i2 = s.input("world").named("i2");
-            let i3 = s.input("world").named("i3");
             let n0 = s.node("query_probe").named("n0").within(k_gpu).api("wgsl").knob("seed", 61660);
             let n1 = s.node("hardware_cell_query").named("n1").api("scalar");
             let n3 = s.node("material_shade").named("n3").api("scalar");
@@ -124,9 +122,9 @@ const REPLAY: &[Held] = &[
             n0.read("view", i1);
             n3.read("hits", n0.out("hits"));
             n3.read("view", i1);
-            n3.read("materials", i2);
-            n3.read("sky", i3);
-            n3.read("lights", i3);
+            n3.read("materials", i0);
+            n3.read("sky", i0);
+            n3.read("lights", i0);
             s.output(n3.out("colour")).named("n3_colour");
             s.output(n0.out("hits")).named("n0_hits");
         },

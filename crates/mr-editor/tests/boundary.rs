@@ -4,7 +4,7 @@ use crate::common;
 
 use common::{make, source_of, until_shown as until, world_lines};
 use mr_testing::{unfed, edge_between, structure, rays, shown};
-use mr_testing::{built, edge_mut, end, show};
+use mr_testing::{built, show};
 use std::{
     env, fs,
     path::PathBuf,
@@ -213,15 +213,15 @@ fn fields_are_driven_until_typed() {
     }
 }
 
-/// The plain program with its lights from a second world input, `sky`: a structure of two inputs of
-/// type world.
-fn two_worlds() -> BuiltStructure {
+/// The plain program showing beside its picture an input of its own, `sky`, of the type of the world's
+/// sky: a structure of two inputs a world feeds.
+fn world_and_sky() -> BuiltStructure {
     let mut g = structure("plain");
     let at = g.inputs.iter().position(|i| i.name == "world").unwrap();
     let mut sky = g.inputs[at].clone();
-    sky.name = "sky".into();
+    (sky.name, sky.ty) = ("sky".into(), "lights".into());
     g.inputs.insert(at + 1, sky);
-    edge_mut(&mut g, "world", "shade.sky").from = end("sky");
+    show(&mut g, "sky", "sky");
     g
 }
 
@@ -246,7 +246,7 @@ fn fed(e: &Editor) -> Vec<(String, String)> {
 /// another picked after replaces it for all; the structure runs.
 #[test]
 fn each_inputs_world_line_picks_the_one_world_for_every_input() {
-    let mut e = unchosen(&two_worlds());
+    let mut e = unchosen(&world_and_sky());
     let tests = mr_testing::tests_world();
     let graph = open(&e).doc.graph().clone();
     let listed = boundary::feeders(&graph, &e.library);

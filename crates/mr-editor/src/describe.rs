@@ -430,11 +430,10 @@ fn function(f: &TypeFn) -> String {
 
 /// What an API states of itself.
 fn api(name: &'static str, decl: &ApiDecl) -> ApiAbout {
-    let ApiFacts { native, shader, allocates, fuses, ties, repeats, band } = decl.facts;
+    let ApiFacts { native, shader, fuses, ties, repeats, band } = decl.facts;
     let either = |is, yes: &str, no: &str| if is { yes.to_string() } else { no.to_string() };
     let mut facts = vec![
         either(native, "native: runs components' own Rust code on values of the process", "runs code as text, on words in buffers of its device"),
-        either(allocates, "its code allocates while it runs", "its code does not allocate while it runs: items go into room given"),
         either(fuses, "fuses: computes a value read at its own index in place", "does not fuse"),
     ];
     if shader {

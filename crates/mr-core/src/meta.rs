@@ -995,7 +995,7 @@ mod tests {
 
     /// A native API that fuses, `fused`: whose code a component's reading tries.
     fn fused() -> (&'static str, ApiDecl) {
-        let facts = ApiFacts { native: true, shader: false, allocates: true, fuses: true, ties: &[], repeats: &[], band: u32::MAX };
+        let facts = ApiFacts { native: true, shader: false, fuses: true, ties: &[], repeats: &[], band: u32::MAX };
         let open = crate::opener(|_| Err("never opened".into()));
         ("fused", ApiDecl { facts, reaches: Vec::new, open, cache: Cache::None("a test's"), forms: &[], combines: &[] })
     }

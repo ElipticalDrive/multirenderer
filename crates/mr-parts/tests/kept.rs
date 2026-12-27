@@ -336,8 +336,15 @@ fn fed_still(lib: &Library, g: &mut BuiltStructure, id: &str, name: &str, given:
         let from = match given {
             Some((at, from)) if at == i => from.to_string(),
             _ if whole(input) || changing && port.changes.is_some() => {
-                g.inputs.push(mr_testing::input_node(&own, &input.category_name(), &[]));
-                own
+                let ty = input.category_name();
+                // The one there is, of a type of which a structure has one.
+                match g.inputs.iter().find(|i| input.one_input && i.ty == ty) {
+                    Some(there) => there.name.clone(),
+                    None => {
+                        g.inputs.push(mr_testing::input_node(&own, &ty, &[]));
+                        own
+                    }
+                }
             }
             _ => {
                 let gives = |c: &Component| c.outputs.iter().find(|o| o.typed() == port.typed()).map(|o| o.name);

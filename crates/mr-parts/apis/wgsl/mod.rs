@@ -570,7 +570,6 @@ pub fn api() -> ApiDecl {
         facts: ApiFacts {
             native: false,
             shader: true,
-            allocates: false,
             fuses: true,
             // Invocations race for an index: of values at the same distance any may win.
             ties: &[Tie { combine: Combine::Nearest, case: "tie", mode: "any" }],

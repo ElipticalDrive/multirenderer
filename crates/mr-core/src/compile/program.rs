@@ -159,11 +159,13 @@ fn featured_as_picked<'a>(structure: &'a BuiltStructure, lib: &'a Library) -> Fe
 /// The stages a structure goes through before its inputs are expanded, in their order: the first
 /// ([`featured`]), the knobs `knobs` set on the nodes as made, the mode of each edge
 /// ([`crate::asking::modes`]), its members traced
-/// ([`crate::members`]), and what the receivers of its edges say back carried to their writers
+/// ([`crate::members`]; a second input node of a type of which it has one refused before,
+/// [`crate::input::second`]), and what the receivers of its edges say back carried to their writers
 /// ([`crate::back::carried`]); what each refuses gathered, those after it going on.
 pub(crate) fn stages<'a>(structure: &'a BuiltStructure, lib: &'a Library, knobs: &[Knob]) -> Staged<'a> {
     let Featured { lib, mut featured, features, origins, mut refused, lacking: count, unsupported } = featured(structure, lib, knobs);
     refused.extend(unsupported);
+    refused.extend(crate::input::second(structure, &lib));
     for (node, knob, value) in knobs {
         if let Some(n) = featured.nodes.iter_mut().find(|n| n.id == *node) {
             n.knobs.retain(|(k, _)| k != knob);

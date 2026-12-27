@@ -261,9 +261,12 @@ fn second(name: &str) -> String {
 }
 
 /// `g` beside a copy of itself, every name of the copy (nodes, input nodes, groups, outputs)
-/// [`second`]: two outputs of each type, each fed by its own view.
+/// [`second`], but the one world both show: two outputs of each type, each fed by its own view.
 fn twice(g: &BuiltStructure) -> BuiltStructure {
+    let world = mr_testing::world(g);
+    let second = |n: &str| if n == world { n.to_string() } else { second(n) };
     let mut copy = g.clone();
+    copy.inputs.retain(|i| i.name != world);
     copy.nodes.iter_mut().for_each(|n| n.id = second(&n.id));
     copy.inputs.iter_mut().for_each(|i| i.name = second(&i.name));
     copy.groups.iter_mut().for_each(|gr| {

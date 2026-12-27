@@ -665,6 +665,9 @@ fn every_shipped_structure_builds_with_textures() {
     let mut fed = 0;
     for (name, mut g) in mr_testing::shipped() {
         let mut more = vec![];
+        // From its world, or one put there where it has none.
+        let world = g.inputs.iter().find(|i| i.ty == "world").map(|i| i.name.clone());
+        let pictures_of = world.clone().unwrap_or("fed_pictures".into());
         for n in &g.nodes {
             let Some(c) = lib.component(&n.component) else { continue };
             let pictures = c.inputs.iter().find(|p| p.ty == mr_core::input::stored_type(&lib, "pictures").expect("pictures").ty);
@@ -672,14 +675,15 @@ fn every_shipped_structure_builds_with_textures() {
                 // A structure feeding the port itself is built as it stands.
                 let port = format!("{}.{}", n.id, p.name);
                 if !g.edges.iter().any(|e| e.to == mr_testing::end(&port)) {
-                    more.push(link("fed_pictures", &port));
+                    more.push(link(&pictures_of, &port));
                 }
             }
         }
         if !more.is_empty() {
             set_field(&mut g, "view", "textures", Some(1.0));
-            let (name, ty) = ("fed_pictures".into(), "world".into());
-            g.inputs.push(InputSpec { name, ty, fields: vec![], knobs: vec![], places: Default::default() });
+            if world.is_none() {
+                g.inputs.push(InputSpec { name: pictures_of, ty: "world".into(), fields: vec![], knobs: vec![], places: Default::default() });
+            }
             g.edges.extend(more);
         } else if !g.edges.iter().any(|e| e.to.port == "pictures") {
             continue;

@@ -401,7 +401,7 @@ const EDGE_TYPE: Kind = Kind {
                     let splits: Vec<&str> = q.splittings.iter().map(|s| s.name()).collect();
                     let ways: Vec<&str> = q.ways().iter().map(|w| w.name()).collect();
                     let stored = q.stored.as_ref().map(|s| (s.words, s.types));
-                    format!("{:?} {:?} {splits:?} {ways:?} {stored:?}", q.category, q.generators)
+                    format!("{:?} {:?} {splits:?} {ways:?} {stored:?} {}", q.category, q.generators, q.one_input)
                 };
                 let made = seen.library.made();
                 let other = made.parts.iter().find(|c| ports(c).any(|q| q.ty == p.ty && q.held == p.held && said(q) != said(p)));
@@ -713,6 +713,7 @@ const WORLD: Kind = Kind {
         }),
         says("it feeds the same values each time, and something first", Author, Test("worlds::every_world_feeds_the_same_values_twice_and_something_first")),
         says("a program runs in it", Author, Test("worlds::every_world_runs_through_the_general_program")),
+        rule("G8", Core, Test("worlds::a_second_world_input_is_refused_naming_both")),
         rule("G8", Program, Test("worlds::an_input_several_worlds_feed_is_refused_unless_one_is_chosen")),
     ],
 };
@@ -913,7 +914,7 @@ fn untrusted(seen: &Seen) -> Vec<String> {
 
 /// The API the planted name, which only a library of [`running`] has.
 const PLANTED: &str = "planted";
-const FACTS: ApiFacts = ApiFacts { native: true, shader: false, allocates: true, fuses: false, ties: &[], repeats: &[], band: u32::MAX };
+const FACTS: ApiFacts = ApiFacts { native: true, shader: false, fuses: false, ties: &[], repeats: &[], band: u32::MAX };
 
 fn passes() -> NodeType {
     let number = EdgeOf::of::<u32>();

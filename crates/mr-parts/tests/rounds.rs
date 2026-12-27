@@ -1300,29 +1300,6 @@ fn rounds_over_values_with_no_stored_form_are_type_mismatches() {
     assert_eq!(frame(&through("step_bare_seen"))[0].1, frame(&through("step"))[0].1);
 }
 
-/// An API whose values are words runs by rooms and readback whatever its code can do: the
-/// words API stating that its code can allocate gives the same frames (emissions outgrowing
-/// their room, joins after the rounds).
-#[test]
-fn a_words_api_stating_that_it_allocates_runs_by_rooms_all_the_same() {
-    let mut lib = library();
-    let frames = |lib: &mr_core::Library| {
-        mr_testing::made(&structure(&shown_tree("tree"), true), lib, mr_core::Options::default()).map(|mut p| {
-            (0..2).map(|_| p.next_stored().unwrap_or_else(|f| panic!("{f}")).into_iter().map(|(n, w, _)| (n, { let mut w = w.to_vec(); w.sort(); w })).collect::<Vec<_>>()).collect::<Vec<_>>()
-        })
-    };
-    let Some(plain) = frames(&lib) else {
-        eprintln!("no GPU: skipped");
-        return;
-    };
-    for (_, api) in lib.apis_mut() {
-        if !api.facts.native {
-            api.facts.allocates = true;
-        }
-    }
-    assert_eq!(frames(&lib), Some(plain));
-}
-
 #[test]
 fn every_edge_of_the_rounds_structures_observed() {
     // Its many programs find the devices open.

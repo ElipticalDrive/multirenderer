@@ -456,6 +456,15 @@ pub(crate) fn typed(structure: &BuiltStructure, lib: &Library, spec: &crate::str
     structure.opened.iter().any(|o| o.name == spec.name && o.over.is_some()) || stored_type(lib, &spec.ty).is_ok()
 }
 
+/// Each input node of `structure` refused as a second of a type of which a structure has one
+/// ([`Port::one_input`](field@Port::one_input)), read or not, naming the first.
+pub(crate) fn second(structure: &BuiltStructure, lib: &Library) -> Vec<Invalid> {
+    let first = |i: &crate::structure::InputSpec| structure.inputs.iter().find(|j| j.ty == i.ty).expect("itself at least");
+    let one = |ty: &str| stored_type(lib, ty).is_ok_and(|p| p.one_input);
+    let seconds = structure.inputs.iter().filter(|i| first(i).name != i.name && one(&i.ty));
+    seconds.map(|i| Invalid::new(Why::Twice, &i.name, format!("a second input node of `{}` beside `{}`: a structure has one", i.ty, first(i).name))).collect()
+}
+
 /// Whether an edge or an output of `structure` reads input node `name`.
 pub(crate) fn is_read(structure: &BuiltStructure, name: &str) -> bool {
     structure.edges.iter().any(|e| e.from.node == name) || structure.outputs.iter().any(|(_, e)| e.node == name)

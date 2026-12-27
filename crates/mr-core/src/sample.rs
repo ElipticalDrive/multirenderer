@@ -318,12 +318,11 @@ fn draw(lib: &Library, seed: u64, nodes: usize, attempt: u64, from: Option<usize
             let needed = parts[made[k].part].1.inputs[i].need == Need::Always;
             let room = made.len() < size || (needed && existing.is_empty() && made.len() < 2 * size);
             let inside = regions(&parts[made[k].part].1, &made[k].modes, i);
-            // In a joined structure mostly an input node of the type there is already.
+            // In a joined structure mostly an input node of the type there is already; in any, that
+            // of a type of which a structure has one.
             if given.is_none()
-                && joined
-                && inside.is_empty()
                 && let Some(n) = input_types.iter().position(|t| *t == ty)
-                && !rng.one_in(8)
+                && (parts[made[k].part].1.inputs[i].one_input || joined && inside.is_empty() && !rng.one_in(8))
             {
                 g.edges.push(from_input(&mut rng, &g.inputs[n].name, &format!("n{k}"), parts[made[k].part].1.inputs[i].name, takes_async, late));
                 continue;

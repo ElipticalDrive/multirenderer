@@ -15,7 +15,8 @@ pub enum Why {
     MissingInput,
     /// It names what is not there: a node, a port, a component, a type, a knob, a unit, a device.
     Unknown,
-    /// Given again what stands once: a name, an input's edge, a device.
+    /// Given again what stands once: a name, an input's edge, a device, an input node of a type of
+    /// which a structure has one.
     Twice,
     /// A cycle with nothing to break it.
     Cycle,
