@@ -3,7 +3,7 @@
 //! Lossy: a texture seen at a slant is blurred along its long side unless more samples are asked
 //! for.
 use mr_core::structure::{Build, Structure};
-use mr_parts::parts::{Dda, DenseGrid, FaceShade, PictureLevels, PinholeCamera, Primary};
+use mr_parts::parts::{ChangesVolume, PicturesLevels, QueryHits, Shading, ViewCamera, VolumeQuery};
 
 /// The renderer.
 #[derive(Default)]
@@ -21,12 +21,12 @@ impl Build for Renderer {
             .field("mip_levels", 1)
             .field("footprint", 1);
         let world = s.input("world").named("world");
-        let cam = s.add(PinholeCamera).named("cam");
-        let store = s.add(DenseGrid).named("store");
-        let walk = s.add(Dda).named("walk");
-        let prim = s.add(Primary).named("prim");
-        let levels = s.add(PictureLevels).named("levels");
-        let shade = s.add(FaceShade).named("shade");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        let walk = s.add(VolumeQuery::Dda).named("walk");
+        let prim = s.add(QueryHits::Primary).named("prim");
+        let levels = s.add(PicturesLevels::PictureLevels).named("levels");
+        let shade = s.add(Shading::FaceShade).named("shade");
         cam.view(view);
         store.changes(world);
         walk.volume(store.volume);

@@ -2,7 +2,7 @@
 //! the texel at the place hit in place of the flat colour (pictures fed by the world of textured
 //! blocks).
 use mr_core::structure::{Build, Structure};
-use mr_parts::parts::{Dda, DenseGrid, FaceShade, PinholeCamera, Primary};
+use mr_parts::parts::{ChangesVolume, QueryHits, Shading, ViewCamera, VolumeQuery};
 
 /// The renderer.
 #[derive(Default)]
@@ -17,11 +17,11 @@ impl Build for Renderer {
             .field("h", 200)
             .field("textures", 1);
         let world = s.input("world").named("world");
-        let cam = s.add(PinholeCamera).named("cam");
-        let store = s.add(DenseGrid).named("store");
-        let walk = s.add(Dda).named("walk");
-        let prim = s.add(Primary).named("prim");
-        let shade = s.add(FaceShade).named("shade");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        let walk = s.add(VolumeQuery::Dda).named("walk");
+        let prim = s.add(QueryHits::Primary).named("prim");
+        let shade = s.add(Shading::FaceShade).named("shade");
         cam.view(view);
         store.changes(world);
         walk.volume(store.volume);

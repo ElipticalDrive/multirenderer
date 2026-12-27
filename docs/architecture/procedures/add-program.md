@@ -8,7 +8,7 @@ library is for; every other structure is a graph kept as source, in `graphs/`.
 
 1. `scripts/new_component.py NAME --like programs/PATTERN` copies a shipped program, marked.
 2. Its leading comment says what it is and what is lossy in it. Components are named as the values
-   of `mr_parts::parts`, and each input and output has a name.
+   of their node types' enums in `mr_parts::parts`, and each input and output has a name.
 3. Write it as the converter does:
    `cargo run --profile verify -- program NAME crates/mr-parts/programs`.
 4. Look at it: `cargo run --profile verify -- run NAME --world=WORLD image=file:NAME.ppm`.

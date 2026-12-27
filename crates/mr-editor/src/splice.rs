@@ -167,8 +167,8 @@ fn typed_edge(call: &Call) -> bool {
 
 /// The path of `component` as a Rust value, where it is one.
 fn part(component: &str) -> Option<String> {
-    let found = mr_parts::PLACED.iter().find(|(n, _)| *n == component);
-    found.map(|(_, value)| format!("mr_parts::parts::{value}"))
+    let node = component.parse::<mr_parts::parts::Nodes>().ok()?;
+    Some(format!("mr_parts::parts::{}", node.value()))
 }
 
 /// The methods every node has, whatever its type: any other of a node placed as a Rust value is
@@ -276,8 +276,10 @@ impl<'t> Source<'t> {
     /// The component of the library the call at `made` placed as a Rust value, if it did.
     fn placed(&self, made: usize) -> Result<Option<&'static str>, Refused> {
         let value = self.call(made)?.args.first().filter(|_| self.typed_node(made).is_ok_and(|t| t));
-        let value = value.and_then(|a| self.text[a.at.clone()].rsplit("::").next()).map(str::trim);
-        Ok(mr_parts::PLACED.iter().find(|(_, v)| Some(*v) == value).map(|(n, _)| *n))
+        // By its type and its own name: the last two of its path.
+        let value = value.map(|a| self.text[a.at.clone()].rsplitn(3, "::").take(2).map(str::trim).collect::<Vec<_>>());
+        let is = |n: &&mr_parts::parts::Nodes| value.as_ref().is_some_and(|v| n.value().rsplit("::").eq(v.iter().copied()));
+        Ok(mr_parts::parts::Nodes::ALL.iter().find(is).map(|n| n.name()))
     }
 
     /// Whether the node made at `made` was placed as a Rust value whose node type names `port`
@@ -478,7 +480,7 @@ impl<'t> Source<'t> {
         match &call.args[..] {
             [arg] if self.typed_node(made)? && !call.looped => match part(to) {
                 Some(part) => self.fits(made, to).map(|()| vec![Splice { at: arg.at.clone(), with: part }]),
-                None => Err((self.line(made), format!("`{to}` states no node type of its own to be placed as a Rust value: edited in the source"))),
+                None => Err((self.line(made), format!("`{to}` is no node of the library, to be placed as a Rust value: edited in the source"))),
             },
             [arg] if arg.literal == Some(Literal::Str) && !call.looped => Ok(vec![Splice { at: arg.at.clone(), with: format!("{to:?}") }]),
             _ => Err((self.line(made), "stated by no literal of its own there: edited in the source".into())),

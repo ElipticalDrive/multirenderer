@@ -175,10 +175,11 @@ pub trait Placed<'s>: Copy {
     fn over(node: Node<'s>) -> Self;
 }
 
-/// A component as a Rust value: what [`Structure::add`] places.
+/// A component as a Rust value: what [`Structure::add`] places. A library's are the values of one
+/// enum per node type.
 pub trait Part {
     /// Its name in the library.
-    const NAME: &'static str;
+    fn name(&self) -> &'static str;
     /// A node of it: its node type's.
     type Is<'s>: Placed<'s>;
     /// The component this value is, where the program defines it
@@ -196,7 +197,8 @@ impl Structure {
     /// fields. One the program defines is defined by it: each value a component of its own.
     #[track_caller]
     pub fn add<P: Part>(&self, part: P) -> P::Is<'_> {
-        let name = part.defines().map_or(P::NAME, |own| self.define(P::NAME, own));
+        let name = part.name();
+        let name = part.defines().map_or(name, |own| self.define(name, own));
         P::Is::over(self.node(name))
     }
 }

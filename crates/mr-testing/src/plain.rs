@@ -3,7 +3,7 @@
 //! every edge, or edit a structure whose nodes must all be made anew: no ray is cast towards a
 //! light.
 use mr_core::structure::{Build, Structure};
-use mr_parts::parts::{Dda, DenseGrid, FaceShade, PinholeCamera, Primary};
+use mr_parts::parts::{ChangesVolume, QueryHits, Shading, ViewCamera, VolumeQuery};
 
 /// The renderer.
 #[derive(Default)]
@@ -14,11 +14,11 @@ impl Build for Renderer {
     fn build(&self, s: &Structure) {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200);
         let world = s.input("world").named("world");
-        let cam = s.add(PinholeCamera).named("cam");
-        let store = s.add(DenseGrid).named("store");
-        let walk = s.add(Dda).named("walk");
-        let prim = s.add(Primary).named("prim");
-        let shade = s.add(FaceShade).named("shade");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        let walk = s.add(VolumeQuery::Dda).named("walk");
+        let prim = s.add(QueryHits::Primary).named("prim");
+        let shade = s.add(Shading::FaceShade).named("shade");
         cam.view(view);
         store.changes(world);
         walk.volume(store.volume);

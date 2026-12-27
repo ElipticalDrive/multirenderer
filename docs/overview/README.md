@@ -17,7 +17,8 @@ This is a whole one, [`spine`](../../crates/mr-parts/programs/spine.rs):
 //! them go on through surfaces letting light through.
 use mr_core::structure::{Build, Structure};
 use mr_parts::parts::{
-    AmbientOcclusion, BounceRays, Dda, DenseGrid, LightRays, LitShade, PinholeCamera, Primary,
+    ArrivingLights, ChangesVolume, LightShares, LitShading, QueryHits, SkyOpennesses, ViewCamera,
+    VolumeQuery,
 };
 
 /// The renderer.
@@ -29,14 +30,14 @@ impl Build for Renderer {
     fn build(&self, s: &Structure) {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200);
         let world = s.input("world").named("world");
-        let cam = s.add(PinholeCamera).named("cam");
-        let store = s.add(DenseGrid).named("store");
-        let walk = s.add(Dda).named("walk");
-        let prim = s.add(Primary).named("prim");
-        let share = s.add(LightRays).named("share");
-        let openness = s.add(AmbientOcclusion).named("openness");
-        let arriving = s.add(BounceRays).named("arriving");
-        let shade = s.add(LitShade).named("shade");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        let walk = s.add(VolumeQuery::Dda).named("walk");
+        let prim = s.add(QueryHits::Primary).named("prim");
+        let share = s.add(LightShares::LightRays).named("share");
+        let openness = s.add(SkyOpennesses::AmbientOcclusion).named("openness");
+        let arriving = s.add(ArrivingLights::BounceRays).named("arriving");
+        let shade = s.add(LitShading::LitShade).named("shade");
         cam.view(view);
         store.changes(world);
         walk.volume(store.volume);
@@ -82,7 +83,8 @@ into a camera, `store` keeps the world's cells, `walk` follows a ray through the
 ray for each pixel, `share` casts more from what those hit towards the lights, and `shade` colours
 it by the light that gets there. `openness` and `arriving` find light in other ways and
 [run only when asked for](combinations.md#light-found-in-other-ways). Each part is a *node*; the technique
-it is made of is a *component*, a Rust type such as `Dda`, called `dda` outside the program.
+it is made of is a *component*, a value of its type of node such as `VolumeQuery::Dda`, called `dda`
+outside the program.
 
 ![A small forest of cubes on a square of ground, seen from above a corner](pictures/forest.webp)
 

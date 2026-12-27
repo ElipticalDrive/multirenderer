@@ -192,10 +192,10 @@ fn a_program_names_components_only_as_a_structure_file_does() {
         ("src/says.rs", "fn program(s: &Structure) { s.node(\"some_part\"); }\n"),
         ("tests/says.rs", "fn program(s: &Structure) { s.node(\"some_part\"); }\n"),
         ("tests/reaches.rs", "use mr_parts::components::some_part::shared;\n"),
-        ("programs/places.rs", "use mr_parts::parts::{Other, SomePart};\n"),
-        ("src/places.rs", "fn program(s: &Structure) { s.add(mr_parts::parts::SomePart); }\n"),
-        ("src/groups.rs", "use mr_parts::parts::{Other, SomePart};\n"),
-        ("src/others.rs", "use mr_parts::parts::{Other, SomePartOther};\n"),
+        ("programs/places.rs", "use mr_parts::parts::SomeType::{Other, SomePart};\n"),
+        ("src/places.rs", "fn program(s: &Structure) { s.add(mr_parts::parts::SomeType::SomePart); }\n"),
+        ("src/groups.rs", "use mr_parts::parts::SomeType::{Other, SomePart};\n"),
+        ("src/others.rs", "use mr_parts::parts::{SomePart, SomeType::SomePartOther};\n"),
     ] {
         let file = tree.join(PARTS).join(file);
         fs::create_dir_all(file.parent().unwrap()).unwrap();

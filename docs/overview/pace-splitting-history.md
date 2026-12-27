@@ -26,13 +26,13 @@ copy of `spine` one CPU core and the GPU shade the same frame, each its share of
 hits are cut before the shading and the colours joined after it:
 
 ```diff
- let prim = s.add(Primary).named("prim");
--let shade = s.add(LitShade).named("shade");
+ let prim = s.add(QueryHits::Primary).named("prim");
+-let shade = s.add(LitShading::LitShade).named("shade");
 +let core = s.unit(&["cpu"]).cores(1).named("core");
 +let card = s.unit(&["gpu"]).named("card");
 +let both = s.work_group(&[core, card]).named("both");
 +let cut = s.node("split").named("cut");
-+let shade = s.add(LitShade).named("shade").within(both);
++let shade = s.add(LitShading::LitShade).named("shade").within(both);
 +let joined = s.node("join").named("joined");
  cam.view(view);
 @@
@@ -58,10 +58,10 @@ Here the rays go through another point of each pixel in every frame, and `blend`
 with the last mix:
 
 ```diff
- let walk = s.add(Dda).named("walk");
--let prim = s.add(Primary).named("prim");
-+let prim = s.add(JitteredRays).named("prim");
- let shade = s.add(LitShade).named("shade");
+ let walk = s.add(VolumeQuery::Dda).named("walk");
+-let prim = s.add(QueryHits::Primary).named("prim");
++let prim = s.add(QueryHits::JitteredRays).named("prim");
+ let shade = s.add(LitShading::LitShade).named("shade");
 @@
  share.hits(prim.hits);
 -share.camera(cam.camera);
@@ -72,14 +72,14 @@ with the last mix:
 @@
  shade.view(view);
 -s.output(shade.colour).named("image");
-+let blend = s.add(TemporalAccumulate).named("blend");
++let blend = s.add(ColourHistory::TemporalAccumulate).named("blend");
 +blend.colour(shade.colour);
 +blend.last(blend.colour.late());
 +blend.view(view);
 +s.output(blend.colour).named("image");
 ```
 
-`JitteredRays` and `TemporalAccumulate` take the place of `Primary` in the `use` line. `JitteredRays`
+`ColourHistory`, the type of `TemporalAccumulate`, joins the names in the `use` line. `JitteredRays`
 gives the camera its rays belong to, and what asks where a hit is reads that one. Over a few frames
 the steps along the edges smooth out. A piece of the picture, enlarged:
 

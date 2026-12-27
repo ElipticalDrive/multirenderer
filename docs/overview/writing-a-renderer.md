@@ -37,7 +37,7 @@ that counts is walked:
 ```rust
 let layers = KnobDecl { name: "layers", default: Some(3.0), doc: "how many layers", range: Some((1.0, 8.0)), step: 1.0, ..KnobDecl::NONE };
 for k in s.times(layers) {
-    s.add(Vignette).named(&format!("layer_{k}"));
+    s.add(Tone::Vignette).named(&format!("layer_{k}"));
 }
 ```
 
@@ -54,13 +54,13 @@ before it leaves:
 ```diff
  shade.view(view);
 -s.output(shade.colour).named("image");
-+let tone = s.add(ToneCurve).named("tone");
++let tone = s.add(Tone::ToneCurve).named("tone");
 +tone.colour(shade.colour);
 +tone.view(view);
 +s.output(tone.colour).named("image");
 ```
 
-`ToneCurve` joins the names in the `use` line. There is no list to add the file to: the build finds
+`Tone` joins the names in the `use` line. There is no list to add the file to: the build finds
 it, and `toned` can be run like the others.
 
 ```sh
@@ -94,16 +94,16 @@ The program does not choose these; it can ask for them, by a mark on the value r
 
 ## Names or Rust values
 
-`s.add(Primary)` places a component as a Rust value: its inputs are methods and its outputs fields,
-so the Rust compiler finds a wrong name. `s.node("primary")` places the same one by its name as
+`s.add(QueryHits::Primary)` places a component as a Rust value, one of its type of node: its inputs
+are methods and its outputs fields, so the Rust compiler finds a wrong name. `s.node("primary")` places the same one by its name as
 text, which a program may choose while it runs; `.read("camera", ..)` and `.out("hits")` then name
 its ports. This piece of [a test](../../crates/mr-parts/tests/sources/wrong_typed.rs) is wrong in its last three
 lines:
 
 ```rust
 let view = s.input("camera data").holding::<View>();
-let prim = s.add(Primary).view(view);
-let shade = s.add(FaceShade).view(view);
+let prim = s.add(QueryHits::Primary).view(view);
+let shade = s.add(Shading::FaceShade).view(view);
 prim.camra(view);
 shade.sky(view);
 shade.hits(prim.hit);
@@ -111,9 +111,9 @@ shade.hits(prim.hit);
 
 | Written | The Rust compiler says |
 |---|---|
-| `prim.camra(view)` | no method named `camra` found for struct `QueryHits<'s>` in the current scope |
+| `prim.camra(view)` | no method named `camra` found for struct `mr_parts::nodes::query_hits::QueryHits<'s>` in the current scope |
 | `shade.sky(view)` | an input taking `Lights` is given `View` |
-| `shade.hits(prim.hit)` | no field `hit` on type `QueryHits<'_>` |
+| `shade.hits(prim.hit)` | no field `hit` on type `mr_parts::nodes::query_hits::QueryHits<'_>` |
 
 Both ways mix freely. What neither shows Rust, such as an input left unconnected, the library
 [refuses](refusals.md) when it compiles the structure.

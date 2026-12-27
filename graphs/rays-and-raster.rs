@@ -2,7 +2,9 @@
 //! faces, each shaded alike and handed out as a picture of its own, `rays` and `raster`, to be
 //! held against each other. Nothing is lost by either.
 use mr_core::structure::{Build, Structure};
-use mr_parts::parts::{Dda, DenseGrid, ExposedFaces, FaceRaster, FaceShade, PinholeCamera, Primary};
+use mr_parts::parts::{
+    ChangesFaces, ChangesVolume, FaceHits, QueryHits, Shading, ViewCamera, VolumeQuery,
+};
 
 /// The renderer.
 #[derive(Default)]
@@ -13,14 +15,14 @@ impl Build for Renderer {
     fn build(&self, s: &Structure) {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200);
         let world = s.input("world").named("world");
-        let cam = s.add(PinholeCamera).named("cam");
-        let store = s.add(DenseGrid).named("store");
-        let walk = s.add(Dda).named("walk");
-        let prim = s.add(Primary).named("prim");
-        let exposed = s.add(ExposedFaces).named("exposed");
-        let raster = s.add(FaceRaster).named("raster");
-        let cast = s.add(FaceShade).named("cast");
-        let drawn = s.add(FaceShade).named("drawn");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        let walk = s.add(VolumeQuery::Dda).named("walk");
+        let prim = s.add(QueryHits::Primary).named("prim");
+        let exposed = s.add(ChangesFaces::ExposedFaces).named("exposed");
+        let raster = s.add(FaceHits::FaceRaster).named("raster");
+        let cast = s.add(Shading::FaceShade).named("cast");
+        let drawn = s.add(Shading::FaceShade).named("drawn");
         cam.view(view);
         store.changes(world);
         walk.volume(store.volume);

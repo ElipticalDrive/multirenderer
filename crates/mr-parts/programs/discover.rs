@@ -1,7 +1,7 @@
 //! Quadtree discovery: screen tiles split round by round (the discoverer's children come back to
 //! its own tiles, iterated) until single pixels, which ask the walk.
 use mr_core::structure::{Build, Structure};
-use mr_parts::parts::{Dda, DenseGrid, FaceShade, PinholeCamera, QuadtreeDiscover, ScreenTiles};
+use mr_parts::parts::{ChangesVolume, Shading, TiledHits, ViewCamera, ViewTiles, VolumeQuery};
 
 /// The renderer.
 #[derive(Default)]
@@ -12,12 +12,12 @@ impl Build for Renderer {
     fn build(&self, s: &Structure) {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200);
         let world = s.input("world").named("world");
-        let cam = s.add(PinholeCamera).named("cam");
-        let store = s.add(DenseGrid).named("store");
-        let walk = s.add(Dda).named("walk");
-        let seed = s.add(ScreenTiles).named("seed");
-        let disc = s.add(QuadtreeDiscover).named("disc");
-        let shade = s.add(FaceShade).named("shade");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        let walk = s.add(VolumeQuery::Dda).named("walk");
+        let seed = s.add(ViewTiles::ScreenTiles).named("seed");
+        let disc = s.add(TiledHits::QuadtreeDiscover).named("disc");
+        let shade = s.add(Shading::FaceShade).named("shade");
         cam.view(view);
         store.changes(world);
         walk.volume(store.volume);

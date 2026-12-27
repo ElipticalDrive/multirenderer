@@ -597,7 +597,7 @@ pub fn far_off(pose: mr_parts::flown::Pose) -> mr_parts::flown::Pose {
 /// the walk of the first.
 pub fn two_storages(text: String) -> String {
     let changed = text
-        .replacen("        let walk = ", "        let other = s.add(DenseGrid).named(\"other\");\n        let walk = ", 1)
+        .replacen("        let walk = ", "        let other = s.add(ChangesVolume::DenseGrid).named(\"other\");\n        let walk = ", 1)
         .replacen("        disc.volume(store.volume);\n", "        other.changes(world);\n        disc.volume(other.volume);\n", 1);
     assert!(changed.contains("other.changes") && changed.contains("let other"), "{text}");
     changed

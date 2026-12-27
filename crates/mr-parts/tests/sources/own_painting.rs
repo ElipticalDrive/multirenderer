@@ -4,7 +4,7 @@ use mr_core::structure::{Build, Conversion, Structure};
 use mr_parts::{
     edges::{camera_data::View, field::{Value, collect}, the_world::{World, materials}},
     image::Rgb,
-    parts::Vignette,
+    parts::Tone,
 };
 
 mr_core::conversion! {
@@ -38,6 +38,6 @@ impl Build for Renderer {
         let world = s.input("world").named("world").holding::<World>();
         let paint = s.add(Paint).materials(world).view(view);
         s.output(paint.colour).named("painted");
-        s.output(s.add(Vignette).colour(paint.colour).view(view).colour).named("shown");
+        s.output(s.add(Tone::Vignette).colour(paint.colour).view(view).colour).named("shown");
     }
 }

@@ -5,8 +5,8 @@
 //! less a new frame weighs in `kept`, the calmer), and a trail behind what moves.
 use mr_core::structure::{Build, Structure};
 use mr_parts::parts::{
-    AmbientOcclusion, BounceRays, Dda, DenseGrid, JitteredRays, LightRays, LitShade,
-    PinholeCamera, TemporalAccumulate,
+    ArrivingLights, ChangesVolume, ColourHistory, LightShares, LitShading, QueryHits, SkyOpennesses,
+    ViewCamera, VolumeQuery,
 };
 
 /// The renderer.
@@ -24,15 +24,15 @@ impl Build for Renderer {
             .field("bounces", 1)
             .field("occlusion", 1);
         let world = s.input("world").named("world");
-        let cam = s.add(PinholeCamera).named("cam");
-        let store = s.add(DenseGrid).named("store");
-        let walk = s.add(Dda).named("walk");
-        let rays = s.add(JitteredRays).named("rays");
-        let share = s.add(LightRays).named("share");
-        let openness = s.add(AmbientOcclusion).named("openness");
-        let arriving = s.add(BounceRays).named("arriving");
-        let shade = s.add(LitShade).named("shade");
-        let kept = s.add(TemporalAccumulate).named("kept");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        let walk = s.add(VolumeQuery::Dda).named("walk");
+        let rays = s.add(QueryHits::JitteredRays).named("rays");
+        let share = s.add(LightShares::LightRays).named("share");
+        let openness = s.add(SkyOpennesses::AmbientOcclusion).named("openness");
+        let arriving = s.add(ArrivingLights::BounceRays).named("arriving");
+        let shade = s.add(LitShading::LitShade).named("shade");
+        let kept = s.add(ColourHistory::TemporalAccumulate).named("kept");
         cam.view(view);
         store.changes(world);
         walk.volume(store.volume);

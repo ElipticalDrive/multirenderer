@@ -1,7 +1,7 @@
 //! Rasterised faces: the world's exposed faces scattered into the screen, nearest wins, then
 //! shading by face direction.
 use mr_core::structure::{Build, Structure};
-use mr_parts::parts::{ExposedFaces, FaceRaster, FaceShade, PinholeCamera};
+use mr_parts::parts::{ChangesFaces, FaceHits, Shading, ViewCamera};
 
 /// The renderer.
 #[derive(Default)]
@@ -12,10 +12,10 @@ impl Build for Renderer {
     fn build(&self, s: &Structure) {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200);
         let world = s.input("world").named("world");
-        let cam = s.add(PinholeCamera).named("cam");
-        let exposed = s.add(ExposedFaces).named("exposed");
-        let raster = s.add(FaceRaster).named("raster");
-        let shade = s.add(FaceShade).named("shade");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let exposed = s.add(ChangesFaces::ExposedFaces).named("exposed");
+        let raster = s.add(FaceHits::FaceRaster).named("raster");
+        let shade = s.add(Shading::FaceShade).named("shade");
         cam.view(view);
         exposed.changes(world);
         raster.camera(cam.camera);

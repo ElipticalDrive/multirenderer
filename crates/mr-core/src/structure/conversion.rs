@@ -73,8 +73,10 @@ impl<C: Conversion> DynNode for Running<C> {
 }
 
 impl<C: Conversion> Part for C {
-    const NAME: &'static str = C::NAME;
     type Is<'s> = C::Is<'s>;
+    fn name(&self) -> &'static str {
+        C::NAME
+    }
     fn defines(self) -> Option<Definition> {
         let ty = Some((<C::Is<'static> as Converted>::NAME, <C::Is<'static> as Converted>::declared as crate::MakeNodeType));
         let same = |a: &dyn Any, b: &dyn Any| a.downcast_ref::<C>().zip(b.downcast_ref::<C>()).is_some_and(|(a, b)| a.same(b));

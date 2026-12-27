@@ -84,17 +84,24 @@
 //!         form: &[mr_core::MetaField::IS_COMPARED],
 //!     }
 //! }
-//! struct SomeWalk;
-//! impl Part for SomeWalk {
-//!     const NAME: &'static str = "some_walk";
+//! /// The nodes of the type.
+//! enum Walk {
+//!     Some,
+//! }
+//! impl Part for Walk {
 //!     type Is<'s> = walk::Walk<'s>;
+//!     fn name(&self) -> &'static str {
+//!         match self {
+//!             Walk::Some => "some_walk",
+//!         }
+//!     }
 //! }
 //!
 //! # fn main() {
 //! let s = Structure::default();
 //! let whole = s.input("some whole").named("whole").holding::<Whole>();
 //! let eye = s.node("some_eye").named("eye");
-//! let walk = s.add(SomeWalk).named("walk").knob("far", 9).rays(whole).eye(eye.out("eye"));
+//! let walk = s.add(Walk::Some).named("walk").knob("far", 9).rays(whole).eye(eye.out("eye"));
 //! walk.more(walk.hits.late());
 //! s.output(walk.hits);
 //! let g = s.built().unwrap();

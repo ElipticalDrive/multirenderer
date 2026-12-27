@@ -78,8 +78,11 @@ fn list(devices: &[String]) -> String {
 
 /// A component as the Rust value a program places ([`Structure::add`](super::Structure::add)).
 pub struct Typed {
-    /// The value's path, in a module.
-    pub path: String,
+    /// The module its type lies in.
+    pub module: &'static str,
+    /// It in that module, by its type (`TYPE::VALUE`), or by its own name where it is a type's
+    /// only one.
+    pub value: String,
     /// The inputs its node type names: methods of the placed node.
     pub inputs: Vec<&'static str>,
     /// The outputs its node type names: fields of the placed node.
@@ -146,12 +149,12 @@ pub fn written(structure: &BuiltStructure, description: &str, typed: impl Fn(&st
         writeln!(out, "{}", format!("//! {line}").trim_end()).unwrap();
     }
     writeln!(out, "use mr_core::structure::{{Build, {}Structure}};", if gated { "Gate, " } else { "" }).unwrap();
-    let mut values: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for (module, value) in placed.values().filter_map(|t| t.path.rsplit_once("::")) {
-        values.entry(module).or_default().insert(value);
+    let mut types: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for t in placed.values() {
+        types.entry(t.module).or_default().insert(t.value.split("::").next().unwrap_or_default());
     }
-    for (module, values) in values {
-        writeln!(out, "{}", import(module, &values.into_iter().collect::<Vec<_>>())).unwrap();
+    for (module, types) in types {
+        writeln!(out, "{}", import(module, &types.into_iter().collect::<Vec<_>>())).unwrap();
     }
     writeln!(out).unwrap();
     writeln!(out, "/// The renderer.\n#[derive(Default)]\npub struct {RENDERER};\n").unwrap();
@@ -200,7 +203,7 @@ pub fn written(structure: &BuiltStructure, description: &str, typed: impl Fn(&st
         calls.extend(n.of.iter().map(|t| format!(".of({t:?})")));
         calls.extend(n.choices.iter().map(|c| format!(".choice({c:?})")));
         calls.extend(sets(".knob", &n.knobs));
-        let value = placed.get(n.id.as_str()).map(|t| t.path.rsplit("::").next().unwrap_or(&t.path));
+        let value = placed.get(n.id.as_str()).map(|t| &t.value);
         let made = value.map_or_else(|| format!("node({:?})", n.component), |value| format!("add({value})"));
         statement(&mut out, &format!("{variable}s.{made}"), &calls);
     }
@@ -284,17 +287,17 @@ mod tests {
         plain.read("truth", odd.out("truth"));
         cut.read("whole", more.out("hits"));
         s.output(more.out("hits")).named("shown");
-        let values = [("some_walk", "SomeWalk"), ("other_walk", "OtherWalk"), ("odd_walk", "OddWalk")];
+        let values = [("some_walk", "Walk::Some"), ("other_walk", "OtherWalk"), ("odd_walk", "Walk::Odd")];
         let typed = |component: &str| {
             let (_, value) = values.iter().find(|(n, _)| *n == component)?;
-            Some(Typed { path: format!("some_library::parts::{value}"), inputs: vec!["rays"], outputs: vec!["hits"] })
+            Some(Typed { module: "some_library::parts", value: value.to_string(), inputs: vec!["rays"], outputs: vec!["hits"] })
         };
         let program = written(&s.built().unwrap(), "", typed).unwrap();
         let (head, body) = program.split_once("\n\n").unwrap();
-        assert_eq!(head, "use mr_core::structure::{Build, Structure};\nuse some_library::parts::{OtherWalk, SomeWalk};");
+        assert_eq!(head, "use mr_core::structure::{Build, Structure};\nuse some_library::parts::{OtherWalk, Walk};");
         let body: Vec<&str> = body.lines().map(str::trim).skip_while(|l| !l.starts_with("let eye")).skip(1).collect();
         assert_eq!(body, [
-            "let walk = s.add(SomeWalk).named(\"walk\").knob(\"far\", 9);",
+            "let walk = s.add(Walk::Some).named(\"walk\").knob(\"far\", 9);",
             "let more = s.add(OtherWalk).named(\"more\");",
             "let odd = s.node(\"odd_walk\").named(\"odd\");",
             "let plain = s.node(\"plain\").named(\"plain\");",

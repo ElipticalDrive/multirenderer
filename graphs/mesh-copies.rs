@@ -3,7 +3,9 @@
 //! costs its twelve numbers. The mesh and where its copies stand enter as inputs (here one
 //! triangle, moved once). Nothing is lost but rounding.
 use mr_core::structure::{Build, Structure};
-use mr_parts::parts::{Dda, DenseGrid, FaceShade, PinholeCamera, Primary, QueryJoin, TriangleBvh};
+use mr_parts::parts::{
+    ChangesVolume, QueryHits, QueryPair, Shading, TrianglesQuery, ViewCamera, VolumeQuery,
+};
 
 /// The renderer.
 #[derive(Default)]
@@ -36,13 +38,13 @@ impl Build for Renderer {
             .field("m13", 2)
             .field("m23", -3);
         let world = s.input("world").named("world");
-        let cam = s.add(PinholeCamera).named("cam");
-        let store = s.add(DenseGrid).named("store");
-        let walk = s.add(Dda).named("walk");
-        let tris = s.add(TriangleBvh).named("tris");
-        let join = s.add(QueryJoin).named("join");
-        let prim = s.add(Primary).named("prim");
-        let shade = s.add(FaceShade).named("shade");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        let walk = s.add(VolumeQuery::Dda).named("walk");
+        let tris = s.add(TrianglesQuery::TriangleBvh).named("tris");
+        let join = s.add(QueryPair::QueryJoin).named("join");
+        let prim = s.add(QueryHits::Primary).named("prim");
+        let shade = s.add(Shading::FaceShade).named("shade");
         cam.view(view);
         store.changes(world);
         walk.volume(store.volume);

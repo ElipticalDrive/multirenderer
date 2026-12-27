@@ -2,7 +2,7 @@
 //! both asking the one walk through the one store. Two outputs, `image` and `map`, each of its own
 //! view input. Nothing is lost.
 use mr_core::structure::{Build, Structure};
-use mr_parts::parts::{Dda, DenseGrid, FaceShade, OrthographicCamera, PinholeCamera, Primary};
+use mr_parts::parts::{ChangesVolume, QueryHits, Shading, ViewCamera, VolumeQuery};
 
 /// The renderer.
 #[derive(Default)]
@@ -25,14 +25,14 @@ impl Build for Renderer {
             .field("ty", 0)
             .field("tz", 16.01)
             .field("height", 40);
-        let cam = s.add(PinholeCamera).named("cam");
-        let over = s.add(OrthographicCamera).named("over");
-        let store = s.add(DenseGrid).named("store");
-        let walk = s.add(Dda).named("walk");
-        let prim = s.add(Primary).named("prim");
-        let down = s.add(Primary).named("down");
-        let shade = s.add(FaceShade).named("shade");
-        let drawn = s.add(FaceShade).named("drawn");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let over = s.add(ViewCamera::OrthographicCamera).named("over");
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        let walk = s.add(VolumeQuery::Dda).named("walk");
+        let prim = s.add(QueryHits::Primary).named("prim");
+        let down = s.add(QueryHits::Primary).named("down");
+        let shade = s.add(Shading::FaceShade).named("shade");
+        let drawn = s.add(Shading::FaceShade).named("drawn");
         cam.view(view);
         store.changes(world);
         walk.volume(store.volume);

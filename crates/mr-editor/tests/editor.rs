@@ -1296,16 +1296,8 @@ fn a_component_changed_keeps_what_both_have() {
     let id = app.editor.shown().unwrap().doc.graph().nodes[0].clone();
     let of = library.component(&id.component).unwrap().node_type;
     let gone = |app: &App, to: &str| gesture::change_component(&library, app.editor.shown().unwrap().doc.graph(), &id.id, to).1;
-    let value = |n: &str| mr_parts::PLACED.iter().any(|(c, _)| *c == n);
     let others: Vec<&str> = library.components().into_iter().filter(|(_, a)| a.node_type != of).map(|(n, _)| n).collect();
-    // The program places its nodes as Rust values: one that is none is refused, saying so.
-    let none = others.iter().find(|n| !value(n)).unwrap();
-    step(&mut app, &format!("ask component {}", id.id));
-    app.editor.push(Command::Choose(none.to_string()));
-    app.editor.frame();
-    assert!(app.editor.refused.as_ref().is_some_and(|r| r.contains(&format!("`{none}` states no node type of its own"))), "{:?}", app.editor.refused);
-    assert_eq!(app.editor.shown().unwrap().doc.graph().nodes[0].component, id.component);
-    let other = *others.iter().find(|n| value(n) && !gone(&app, n).is_empty()).unwrap();
+    let other = *others.iter().find(|n| !gone(&app, n).is_empty()).unwrap();
     let gone = gone(&app, other);
     step(&mut app, &format!("ask component {}", id.id));
     app.editor.push(Command::Choose(other.into()));
@@ -1855,8 +1847,8 @@ fn a_node_placed_as_a_rust_value_is_edited_as_one() {
     fn build(&self, s: &Structure) {
         let view = s.input("sight").named("view");
         let cam = s.node("eye_maker").named("cam");
-        let prim = s.add(Primary).named("prim").view(view);
-        let shade = s.add(FaceShade).named("shade")
+        let prim = s.add(QueryHits::Primary).named("prim").view(view);
+        let shade = s.add(Shading::FaceShade).named("shade")
             .hits(prim.hits.late())
             .view(view);
         prim.camera(cam.out("lens")).query(cam.out("walk"));
@@ -1872,10 +1864,10 @@ fn a_node_placed_as_a_rust_value_is_edited_as_one() {
     };
     let last = |line: &str| TYPED.replacen("    }\n}\n", &format!("        {line}\n    }}\n}}\n"), 1);
     let change = |a: &str, b: &str| TYPED.replacen(a, b, 1);
-    let [view, cam, prim, shade] = ["input(", "node(", "add(Primary", "add(FaceShade"].map(|n| at(TYPED, n, 0));
+    let [view, cam, prim, shade] = ["input(", "node(", "add(QueryHits::Primary", "add(Shading::FaceShade"].map(|n| at(TYPED, n, 0));
     let [hits, camera, query] = ["hits(prim", "camera(", "query("].map(|n| at(TYPED, n, 0));
     // Added as a value where its component is one, else by name.
-    assert_eq!(after(s.add_node("primary", "more")), last("let more = s.add(mr_parts::parts::Primary).named(\"more\");"));
+    assert_eq!(after(s.add_node("primary", "more")), last("let more = s.add(mr_parts::parts::QueryHits::Primary).named(\"more\");"));
     assert_eq!(after(s.add_node("tint_maker", "more")), last("let more = s.node(\"tint_maker\").named(\"more\");"));
     // Bound: each end as its node was placed.
     assert_eq!(after(s.bind(shade, "materials", view, None)), last("shade.materials(view);"));
@@ -1898,24 +1890,25 @@ fn a_node_placed_as_a_rust_value_is_edited_as_one() {
     let text = made(&text, left.unbind(at(&text, "query(", 0)).unwrap()).0;
     assert_eq!(text, change("        prim.camera(cam.out(\"lens\")).query(cam.out(\"walk\"));\n", ""));
     // Its component changed to another that is a value; to none, refused at its line.
-    assert_eq!(after(s.argument(prim, "pixel_rays")), change("add(Primary)", "add(mr_parts::parts::PixelRays)"));
+    assert_eq!(after(s.argument(prim, "pixel_rays")), change("add(QueryHits::Primary)", "add(mr_parts::parts::QueryHits::PixelRays)"));
     // To one of another node type: refused where it reads or gives what that has not, or is
     // handed on itself; done where all it does the other has too.
     assert_eq!(s.argument(prim, "face_shade").map_err(|r| (r.0, r.1.contains("`hits`"))), Err((7, true)));
     assert_eq!(s.argument(shade, "primary").map_err(|r| (r.0, r.1.contains("`hits`"))), Err((7, true)));
-    let few = |rest: &str| format!("fn f(s: &Structure) {{\n    let view = s.input(\"sight\");\n    let a = s.add(Primary).view(view);\n    {rest}\n}}\n");
+    let few = |rest: &str| format!("fn f(s: &Structure) {{\n    let view = s.input(\"sight\");\n    let a = s.add(QueryHits::Primary).view(view);\n    {rest}\n}}\n");
     let to = |text: &str| Source::read(text).unwrap().argument(at(text, "add(", 0), "face_shade");
     let plain = few("a.knob(\"some_knob\", 5);");
-    assert_eq!(made(&plain, to(&plain).unwrap()).0, plain.replacen("add(Primary)", "add(mr_parts::parts::FaceShade)", 1));
+    assert_eq!(made(&plain, to(&plain).unwrap()).0, plain.replacen("add(QueryHits::Primary)", "add(mr_parts::parts::Shading::FaceShade)", 1));
     for handed in ["other(a);", "let b = a;", "a.view(view)", "let b = a.view(view);"] {
         assert_eq!(to(&few(handed)).unwrap_err().0, 4, "{handed}");
     }
-    assert_eq!(s.argument(prim, "tint_maker").unwrap_err().0, 5);
+    let (line, why) = s.argument(prim, "tint_maker").unwrap_err();
+    assert!(line == 5 && why.contains("`tint_maker` is no node of the library"), "{line}: {why}");
     // A knob on the node, not on what it reads.
     assert_eq!(after(s.set(prim, None, Api::Knob, Some("some_knob"), Some(&Value::Number(5.0)))), change(".view(view);", ".view(view).knob(\"some_knob\", 5);"));
     // Removed with its edges: its own statement, the statement of its reads, the call reading it.
     let own = at(TYPED, "view(view);", 0);
-    let gone = change("        let prim = s.add(Primary).named(\"prim\").view(view);\n", "");
+    let gone = change("        let prim = s.add(QueryHits::Primary).named(\"prim\").view(view);\n", "");
     let gone = gone.replacen("\n            .hits(prim.hits.late())", "", 1).replacen("        prim.camera(cam.out(\"lens\")).query(cam.out(\"walk\"));\n", "", 1);
     assert_eq!(after(s.remove(prim, &[own, hits, camera, query])), gone);
 }
@@ -1949,7 +1942,7 @@ fn a_program_of_typed_nodes_edited_builds_what_was_shown() {
         doc.edit(&e).unwrap_or_else(|why| panic!("{e:?}: {why}"));
     }
     let text = doc.text();
-    for line in ["let more = s.add(mr_parts::parts::FaceShade).named(\"more\");", "more.hits(prim.hits.late());", "shade.hits(prim.hits);", "shade.sky(world);"] {
+    for line in ["let more = s.add(mr_parts::parts::Shading::FaceShade).named(\"more\");", "more.hits(prim.hits.late());", "shade.hits(prim.hits);", "shade.sky(world);"] {
         assert!(text.contains(line), "{line}\n{text}");
     }
     assert!(!text.contains("shade.materials("), "{text}");
@@ -1978,8 +1971,8 @@ fn a_component_of_another_node_type_leaves_a_source_that_builds() {
     let text = common::program_text("spine");
     let image = "        s.output(shade.colour).named(\"image\");\n";
     let more = [
-        "        let dim = s.add(mr_parts::parts::Vignette).named(\"dim\").knob(\"strength\", 0.5);",
-        "        let last = s.add(mr_parts::parts::Vignette).named(\"last\")",
+        "        let dim = s.add(mr_parts::parts::Tone::Vignette).named(\"dim\").knob(\"strength\", 0.5);",
+        "        let last = s.add(mr_parts::parts::Tone::Vignette).named(\"last\")",
         "            .colour(dim.colour)",
         "            .view(view);",
         "        dim.view(view).colour(shade.colour.late());",
@@ -1987,7 +1980,7 @@ fn a_component_of_another_node_type_leaves_a_source_that_builds() {
         "        s.output(last.colour).named(\"last\");",
         "        s.output(prim.hits).named(\"hits\");",
     ];
-    assert!(text.contains(image) && text.contains("s.add(Dda)"));
+    assert!(text.contains(image) && text.contains("s.add(VolumeQuery::Dda)"));
     let text = text.replacen(image, &(more.join("\n") + "\n"), 1);
     let file = dir.join("other.rs");
     fs::write(&file, &text).unwrap();
@@ -2011,9 +2004,9 @@ fn a_component_of_another_node_type_leaves_a_source_that_builds() {
     step(&mut app, "component walk cell_walk");
     let now = texts(&app);
     let made = text
-        .replacen("s.add(mr_parts::parts::Vignette).named(\"dim\").knob(\"strength\", 0.5)", "s.add(mr_parts::parts::Dither).named(\"dim\")", 1)
+        .replacen("s.add(mr_parts::parts::Tone::Vignette).named(\"dim\").knob(\"strength\", 0.5)", "s.add(mr_parts::parts::Quantised::Dither).named(\"dim\")", 1)
         .replacen("\n            .colour(dim.colour)", "", 1)
-        .replacen("s.add(Dda)", "s.add(mr_parts::parts::CellWalk)", 1)
+        .replacen("s.add(VolumeQuery::Dda)", "s.add(mr_parts::parts::ChangesQuery::CellWalk)", 1)
         .replacen("        walk.volume(store.volume);\n", "", 1);
     assert_eq!(now, made);
     for gone in ["`dim.colour -> last.colour`", "`strength=0.5`", "`store.volume -> walk.volume`"] {
@@ -2039,8 +2032,8 @@ fn an_edge_waits_unread_for_a_component_having_its_input() {
     let dir = config("unread");
     fs::create_dir_all(&dir).unwrap();
     let text = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../graphs/mesh-copies.rs")).unwrap();
-    let text = text.replacen("s.add(TriangleBvh)", "s.add(mr_parts::parts::TriangleBvh)", 1).replacen(", TriangleBvh}", "}", 1);
-    assert!(text.contains("s.add(mr_parts::parts::TriangleBvh)"));
+    let text = text.replacen("s.add(TrianglesQuery::TriangleBvh)", "s.add(mr_parts::parts::TrianglesQuery::TriangleBvh)", 1).replacen("TrianglesQuery, ", "", 1);
+    assert!(text.contains("s.add(mr_parts::parts::TrianglesQuery::TriangleBvh)"));
     let file = dir.join("unread.rs");
     fs::write(&file, &text).unwrap();
     let mut app = App::new(&[file.display().to_string()], None, Launch::TestThread);

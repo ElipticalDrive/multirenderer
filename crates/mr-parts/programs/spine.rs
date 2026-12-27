@@ -5,7 +5,8 @@
 //! them go on through surfaces letting light through.
 use mr_core::structure::{Build, Structure};
 use mr_parts::parts::{
-    AmbientOcclusion, BounceRays, Dda, DenseGrid, LightRays, LitShade, PinholeCamera, Primary,
+    ArrivingLights, ChangesVolume, LightShares, LitShading, QueryHits, SkyOpennesses, ViewCamera,
+    VolumeQuery,
 };
 
 /// The renderer.
@@ -17,14 +18,14 @@ impl Build for Renderer {
     fn build(&self, s: &Structure) {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200);
         let world = s.input("world").named("world");
-        let cam = s.add(PinholeCamera).named("cam");
-        let store = s.add(DenseGrid).named("store");
-        let walk = s.add(Dda).named("walk");
-        let prim = s.add(Primary).named("prim");
-        let share = s.add(LightRays).named("share");
-        let openness = s.add(AmbientOcclusion).named("openness");
-        let arriving = s.add(BounceRays).named("arriving");
-        let shade = s.add(LitShade).named("shade");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        let walk = s.add(VolumeQuery::Dda).named("walk");
+        let prim = s.add(QueryHits::Primary).named("prim");
+        let share = s.add(LightShares::LightRays).named("share");
+        let openness = s.add(SkyOpennesses::AmbientOcclusion).named("openness");
+        let arriving = s.add(ArrivingLights::BounceRays).named("arriving");
+        let shade = s.add(LitShading::LitShade).named("shade");
         cam.view(view);
         store.changes(world);
         walk.volume(store.volume);

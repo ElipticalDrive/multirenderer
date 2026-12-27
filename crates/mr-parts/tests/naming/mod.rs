@@ -5,7 +5,7 @@
 //! and edge types, a node type by renderers' sources and by the components of that type,
 //! generators among them, as the library finds their types).
 //! "Names" means, in code (comments and text for people left out, see [`code_of`]): the string
-//! `"name"`, or `name` joined to a path by `::`, or a component's Rust value (`parts::Name`).
+//! `"name"`, or `name` joined to a path by `::`, or a component's Rust value (`Type::Name`).
 // Each test binary including this module uses a part of it.
 #![allow(dead_code)]
 use std::{
@@ -179,10 +179,15 @@ pub fn names(code: &str, name: &str) -> bool {
 }
 
 /// Whether `code` names the component `name` as the Rust value a program places
-/// (`parts::Value`, alone or in a group in braces).
+/// (`Type::Value`, the value alone or in a group in braces), in a file naming the module of these.
 pub fn names_value(code: &str, name: &str) -> bool {
     let value: String = name.split('_').map(|w| w[..1].to_uppercase() + &w[1..]).collect();
-    code.split("parts::").skip(1).any(|after| {
+    let of_type = |before: &str| {
+        let ident = before.rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_').next();
+        ident.is_some_and(|t| t.starts_with(|c: char| c.is_ascii_uppercase()))
+    };
+    code.contains("parts::") && code.match_indices("::").filter(|(i, _)| of_type(&code[..*i])).any(|(i, _)| {
+        let after = &code[i + 2..];
         let named = after.strip_prefix('{').map_or(after, |g| g.split('}').next().unwrap_or(g));
         let mut words = named.split(|c: char| !c.is_ascii_alphanumeric());
         if after.starts_with('{') { words.any(|w| w == value) } else { words.next() == Some(&value) }

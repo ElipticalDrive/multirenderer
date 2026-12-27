@@ -1102,7 +1102,7 @@ fn every_mark_is_painted_as_its_row_says() {
         check(&h, &lines.join("; "), keys, on(&h, of));
     }
     // What a loop makes is changed by hand.
-    let twice = "        for name in [\"one\", \"two\"] {\n            s.add(PinholeCamera).named(name).read(\"view\", view);\n        }\n";
+    let twice = "        for name in [\"one\", \"two\"] {\n            s.add(ViewCamera::PinholeCamera).named(name).read(\"view\", view);\n        }\n";
     let mut h = Hand::changed("plain", |text| text.replacen("        s.output(", &format!("{twice}        s.output("), 1), LINES);
     h.settle();
     // Said once over both: the rows from their count down to the first of them.

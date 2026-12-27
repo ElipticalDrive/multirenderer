@@ -39,7 +39,7 @@ build gives is shown in place of the one shown, whatever that was; where edits c
 and the build gives another, the log says so once. What is added is one call as a program written by hand states it, put where a
 paste puts lines (at the end of the function taking the structure, a name it binds made free
 there): a node (`let name = s.node("component").named("name");`, or
-`s.add(mr_parts::parts::Component)` where the program places nodes as Rust values), an input
+`s.add(mr_parts::parts::NodeType::Component)` where the program places nodes as Rust values), an input
 (`s.input("type").named("name")`), a unit (`s.unit(&["gpu"]).named("name")`), an output
 (`s.output(from.out("port")).named("name");`), an edge (`to.read("port", from.out("port"));`,
 between nodes placed as Rust values `to.port(from.port);`).

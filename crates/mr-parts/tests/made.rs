@@ -82,3 +82,26 @@ fn a_library_of_copies_is_checked_like_the_library() {
     assert!(own.iter().any(|(_, o)| o.is_ok()), "{technique} was scored nowhere");
     assert_eq!(scored(&lib, &format!("{technique}_copy2")), own);
 }
+
+/// Every component of the library is a value of its node type's enum, of the type its declaration
+/// states; the value's text is its name, and resolves back to it. Text naming none is refused with
+/// the nearest name there is.
+#[test]
+fn every_node_is_a_value_of_its_type_s_enum() {
+    use mr_parts::parts::{NodeTypes, Nodes, Tone};
+    let lib = mr_parts::library();
+    let made = lib.made();
+    for p in &made.parts {
+        let value: Nodes = p.name.parse().unwrap();
+        assert_eq!((value.name(), Some(value.of().name())), (p.name, made.type_name(p)));
+        assert_eq!(Nodes::ALL.iter().filter(|n| **n == value).count(), 1, "{}", p.name);
+    }
+    assert_eq!(Nodes::ALL.len(), made.parts.len());
+    let types: Vec<&str> = NodeTypes::ALL.iter().map(|t| t.name()).collect();
+    assert_eq!(types, lib.types().iter().map(|t| t.0).collect::<Vec<_>>());
+    assert!(NodeTypes::ALL.iter().all(|t| t.name().parse() == Ok(*t)));
+    assert_eq!("tone_curve".parse(), Ok(Nodes::Tone(Tone::ToneCurve)));
+    assert_eq!(Nodes::Tone(Tone::ToneCurve).value(), "Tone::ToneCurve");
+    assert_eq!("tone_curv".parse::<Nodes>(), Err("no node is named `tone_curv`; the nearest is `tone_curve`".into()));
+    assert_eq!("tones".parse::<NodeTypes>(), Err("no node type is named `tones`; the nearest is `tone`".into()));
+}

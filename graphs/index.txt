@@ -2,7 +2,7 @@
 # Written by `multirenderer graphs index`, never by hand.
 
 mesh-copies
-  source: 1e6fa6d7498d9721
+  source: 835a2628d05684bb
   nodes: 7
   kinds: query_pair | dense_grid → dda | default unit | post
   node types: changes_volume, query_hits, query_pair, shading, triangles_query, view_camera, volume_query
@@ -10,7 +10,7 @@ mesh-copies
   inputs: camera data, instances, triangles, world
 
 path-traced
-  source: a3aa38731486960a
+  source: 9251d8c2f01040ff
   nodes: 9
   kinds: query_hits | dense_grid → dda | default unit | post, late
   node types: arriving_lights, changes_volume, colour_history, light_shares, lit_shading, query_hits, sky_opennesses, view_camera, volume_query
@@ -18,7 +18,7 @@ path-traced
   inputs: camera data, world
 
 rays-and-raster
-  source: c1870a291f4f55e3
+  source: eee4d60f4d654a81
   nodes: 8
   kinds: query_hits | dense_grid → dda → exposed_faces | default unit | post
   node types: changes_faces, changes_volume, face_hits, query_hits, shading, view_camera, volume_query
@@ -26,7 +26,7 @@ rays-and-raster
   inputs: camera data, world
 
 textures-mipped
-  source: b89be224f56d0c02
+  source: 4d427897b4213643
   nodes: 6
   kinds: query_hits | dense_grid → dda → picture_levels | default unit | reference, post
   node types: changes_volume, pictures_levels, query_hits, shading, view_camera, volume_query
@@ -34,7 +34,7 @@ textures-mipped
   inputs: camera data, world
 
 two-views
-  source: 9078a58939bf2117
+  source: e5243b3441a2ea48
   nodes: 8
   kinds: query_hits | dense_grid → dda + orthographic_camera | default unit | plain
   node types: changes_volume, query_hits, shading, view_camera, volume_query

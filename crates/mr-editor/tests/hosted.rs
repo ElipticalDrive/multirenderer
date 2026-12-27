@@ -843,10 +843,10 @@ fn a_sources_program_shows_the_chain_or_says_it_does_not() {
 /// its place and is not changed there.
 #[test]
 fn beside_each_line_stands_what_it_makes() {
-    let extra = common::shared("extra-", "use mr_core::structure::{Input, Structure};\nuse mr_parts::parts::PinholeCamera;\n\n/// Another camera.\npub fn extra(s: &Structure, view: Input) {\n    s.add(PinholeCamera).named(\"far\").read(\"view\", view);\n}\n");
+    let extra = common::shared("extra-", "use mr_core::structure::{Input, Structure};\nuse mr_parts::parts::ViewCamera;\n\n/// Another camera.\npub fn extra(s: &Structure, view: Input) {\n    s.add(ViewCamera::PinholeCamera).named(\"far\").read(\"view\", view);\n}\n");
     let change = |text: String| {
         let text = text.replacen("/// The renderer.", &format!("#[path = {extra:?}]\nmod extra;\n\n/// The renderer."), 1);
-        let more = "        for name in [\"one\", \"two\"] {\n            s.add(PinholeCamera).named(name).read(\"view\", view);\n        }\n        extra::extra(s, view);\n";
+        let more = "        for name in [\"one\", \"two\"] {\n            s.add(ViewCamera::PinholeCamera).named(name).read(\"view\", view);\n        }\n        extra::extra(s, view);\n";
         common::keyed(text.replacen("        s.output(", &format!("{more}        s.output("), 1))
     };
     let mut h = Hand::changed("plain", change, "collapse left on\ncollapse right on\ncollapse bottom on");
@@ -974,9 +974,9 @@ fn a_fault_stands_at_the_line_of_what_it_names() {
 /// The spine's source, its image darkened by `count` vignettes one after another, each made by the
 /// one call of a loop; `more` said of each in the loop.
 fn darkened(count: usize, more: &str) -> impl Fn(String) -> String {
-    let looped = format!("        let mut last = shade.colour;\n        for k in 0..{count} {{\n            let dark = s.add(Vignette).named(&format!(\"dark_{{k}}\"));\n            dark.colour(last);\n            {more}\n            last = dark.colour;\n        }}\n");
+    let looped = format!("        let mut last = shade.colour;\n        for k in 0..{count} {{\n            let dark = s.add(Tone::Vignette).named(&format!(\"dark_{{k}}\"));\n            dark.colour(last);\n            {more}\n            last = dark.colour;\n        }}\n");
     move |text| {
-        let text = text.replacen("Primary}", "Primary, Vignette}", 1);
+        let text = text.replacen("ViewCamera", "Tone, ViewCamera", 1);
         text.replacen("        s.output(shade.colour)", &format!("{looped}        s.output(last)"), 1)
     }
 }
@@ -987,7 +987,7 @@ fn looped(count: usize, more: &str) -> (Hand, u32) {
     let mut h = Hand::own_changed("plain", darkened(count, more), "collapse left on\ncollapse right on\ncollapse bottom on");
     h.size = egui::vec2(2000.0, 900.0);
     h.settle();
-    let made = line(&h.app.editor.shown().unwrap().doc.text(), "s.add(Vignette)");
+    let made = line(&h.app.editor.shown().unwrap().doc.text(), "s.add(Tone::Vignette)");
     (h, made)
 }
 
@@ -1171,7 +1171,7 @@ fn a_count_that_is_a_knob_of_the_program_is_set_at_its_group() {
     h.size = egui::vec2(2000.0, 900.0);
     h.settle();
     let text = h.app.editor.shown().unwrap().doc.text();
-    let (stated, made) = (line(&text, "s.times(layers)"), line(&text, "s.add(Vignette)"));
+    let (stated, made) = (line(&text, "s.times(layers)"), line(&text, "s.add(Tone::Vignette)"));
     let was = (text, h.app.editor.shown().unwrap().session.counts().0);
     let own = |h: &Hand| h.texts.iter().filter(|t| t.0 == "layers").map(|t| t.1).collect::<Vec<_>>();
     assert_eq!(own(&h).len(), 1);

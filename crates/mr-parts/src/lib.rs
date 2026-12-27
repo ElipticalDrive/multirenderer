@@ -78,13 +78,14 @@ pub fn head_comment(text: &str) -> String {
     lines.map(|l| l.strip_prefix(' ').unwrap_or(l)).collect::<Vec<_>>().join("\n")
 }
 
-/// The component `component` of `library` as the Rust value a program places ([`parts`]), where it
-/// is one.
+/// The component `component` of `library` as the Rust value a program places ([`parts::Nodes`]),
+/// where it is one.
 pub fn typed(library: &mr_core::Library, component: &str) -> Option<mr_core::structure::Typed> {
-    let (_, value) = PLACED.iter().find(|(n, _)| *n == component)?;
+    let node: parts::Nodes = component.parse().ok()?;
     let (_, ty) = mr_core::meta::type_of(library, &library.component(component)?)?;
     Some(mr_core::structure::Typed {
-        path: format!("mr_parts::parts::{value}"),
+        module: "mr_parts::parts",
+        value: node.value(),
         inputs: ty.input_names(),
         outputs: ty.output_names(),
     })
@@ -518,6 +519,7 @@ pub mod paced;
 pub mod paint;
 pub(crate) mod picked;
 pub(crate) mod real;
+pub mod parts;
 pub mod probe;
 pub mod reach;
 pub mod tree_mesh;

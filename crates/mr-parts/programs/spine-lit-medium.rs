@@ -3,7 +3,8 @@
 //! a medium sees is found by one node, by shadow rays through the same walk.
 use mr_core::structure::{Build, Structure};
 use mr_parts::parts::{
-    Dda, DenseGrid, LightRays, LitMedium, LitShade, PinholeCamera, Primary, ThroughMedia,
+    ChangesVolume, LightShares, LitShading, Medium, MediumStretches, QueryHits, ViewCamera,
+    VolumeQuery,
 };
 
 /// The renderer.
@@ -15,14 +16,14 @@ impl Build for Renderer {
     fn build(&self, s: &Structure) {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200);
         let world = s.input("world").named("world");
-        let cam = s.add(PinholeCamera).named("cam");
-        let store = s.add(DenseGrid).named("store");
-        let walk = s.add(Dda).named("walk");
-        let prim = s.add(Primary).named("prim");
-        let share = s.add(LightRays).named("share");
-        let shade = s.add(LitShade).named("shade");
-        let shafts = s.add(LitMedium).named("shafts");
-        let seen = s.add(ThroughMedia).named("seen");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        let walk = s.add(VolumeQuery::Dda).named("walk");
+        let prim = s.add(QueryHits::Primary).named("prim");
+        let share = s.add(LightShares::LightRays).named("share");
+        let shade = s.add(LitShading::LitShade).named("shade");
+        let shafts = s.add(MediumStretches::LitMedium).named("shafts");
+        let seen = s.add(Medium::ThroughMedia).named("seen");
         cam.view(view);
         store.changes(world);
         walk.volume(store.volume);

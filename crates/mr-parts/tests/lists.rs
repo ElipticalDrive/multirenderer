@@ -222,8 +222,10 @@ fn a_roles_method_takes_any_value_and_a_lists_members_are_named() {
     }
     struct Gather;
     impl mr_core::structure::Part for Gather {
-        const NAME: &'static str = "gather";
         type Is<'s> = gathers::Gathers<'s>;
+        fn name(&self) -> &'static str {
+            "gather"
+        }
     }
     let t = gathers::node_type();
     assert_eq!((t.input_names(), t.output_names()), (vec!["size", "items", "more"], vec!["out", "rest"]));

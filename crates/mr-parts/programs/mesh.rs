@@ -2,7 +2,7 @@
 //! node asked by the brute-force triangle query, its hits given their place in the texture map
 //! (where the view asks for textures on meshes), primary rays, shading.
 use mr_core::structure::{Build, Structure};
-use mr_parts::parts::{FaceShade, MappedByWeights, PinholeCamera, Primary, TriangleQuery};
+use mr_parts::parts::{MappedQuery, QueryHits, Shading, TrianglesQuery, ViewCamera};
 
 /// The renderer.
 #[derive(Default)]
@@ -25,11 +25,11 @@ impl Build for Renderer {
             .field("cz", 14)
             .field("material", 6);
         let world = s.input("world").named("world");
-        let cam = s.add(PinholeCamera).named("cam");
-        let tris = s.add(TriangleQuery).named("tris");
-        let mapped = s.add(MappedByWeights).named("mapped");
-        let prim = s.add(Primary).named("prim");
-        let shade = s.add(FaceShade).named("shade");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let tris = s.add(TrianglesQuery::TriangleQuery).named("tris");
+        let mapped = s.add(MappedQuery::MappedByWeights).named("mapped");
+        let prim = s.add(QueryHits::Primary).named("prim");
+        let shade = s.add(Shading::FaceShade).named("shade");
         cam.view(view);
         tris.triangles(mesh);
         mapped.inner(tris.query);

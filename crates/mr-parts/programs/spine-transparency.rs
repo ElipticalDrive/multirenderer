@@ -2,7 +2,7 @@
 //! primary rays, the share of each light by rays through the panes, per colour, and shading front
 //! to back through surfaces letting light through, the walk asked again behind each.
 use mr_core::structure::{Build, Structure};
-use mr_parts::parts::{CellWalk, LightRays, LitShade, PinholeCamera, Primary};
+use mr_parts::parts::{ChangesQuery, LightShares, LitShading, QueryHits, ViewCamera};
 
 /// The renderer.
 #[derive(Default)]
@@ -17,11 +17,11 @@ impl Build for Renderer {
             .field("h", 200)
             .field("coloured_shadows", 1);
         let world = s.input("world").named("world");
-        let cam = s.add(PinholeCamera).named("cam");
-        let cells = s.add(CellWalk).named("cells");
-        let rays = s.add(Primary).named("rays");
-        let share = s.add(LightRays).named("share");
-        let shade = s.add(LitShade).named("shade");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let cells = s.add(ChangesQuery::CellWalk).named("cells");
+        let rays = s.add(QueryHits::Primary).named("rays");
+        let share = s.add(LightShares::LightRays).named("share");
+        let shade = s.add(LitShading::LitShade).named("shade");
         cam.view(view);
         cells.changes(world);
         rays.camera(cam.camera);

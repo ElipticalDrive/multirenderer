@@ -5,7 +5,8 @@
 //! query.
 use mr_core::structure::{Build, Structure};
 use mr_parts::parts::{
-    Dda, DenseGrid, FaceShade, MappedByWeights, PinholeCamera, Primary, QueryJoin, TriangleQuery,
+    ChangesVolume, MappedQuery, QueryHits, QueryPair, Shading, TrianglesQuery, ViewCamera,
+    VolumeQuery,
 };
 
 /// The renderer.
@@ -29,14 +30,14 @@ impl Build for Renderer {
             .field("cz", 14)
             .field("material", 6);
         let world = s.input("world").named("world");
-        let cam = s.add(PinholeCamera).named("cam");
-        let store = s.add(DenseGrid).named("store");
-        let walk = s.add(Dda).named("walk");
-        let tris = s.add(TriangleQuery).named("tris");
-        let mapped = s.add(MappedByWeights).named("mapped");
-        let join = s.add(QueryJoin).named("join");
-        let prim = s.add(Primary).named("prim");
-        let shade = s.add(FaceShade).named("shade");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        let walk = s.add(VolumeQuery::Dda).named("walk");
+        let tris = s.add(TrianglesQuery::TriangleQuery).named("tris");
+        let mapped = s.add(MappedQuery::MappedByWeights).named("mapped");
+        let join = s.add(QueryPair::QueryJoin).named("join");
+        let prim = s.add(QueryHits::Primary).named("prim");
+        let shade = s.add(Shading::FaceShade).named("shade");
         cam.view(view);
         store.changes(world);
         walk.volume(store.volume);

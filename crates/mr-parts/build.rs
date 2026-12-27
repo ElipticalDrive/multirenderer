@@ -1,8 +1,9 @@
 //! Finds the library's parts: every directory under `components/`, `nodes/`, `edges/`, `apis/` and
 //! `worlds/` with a `mod.rs` is one, named by its directory. Adding a part is adding its directory;
 //! no other file lists it. A component's `mod.rs` has `pub fn component() -> mr_core::Component`
-//! and `pub type Is<'s>` (its node type's placed node, which is the type it is listed as of), and
-//! it is a Rust value in `parts`; a node type's `pub fn node_type() -> mr_core::NodeType`; an edge
+//! and the line `pub type Is<'s> = ...::nodes::TYPE::NAME<'s>;` (its node type's placed node), read
+//! here: it is a Rust value in that type's enum (`src/parts.rs`), which is the type it is listed as
+//! of; a node type's `pub fn node_type() -> mr_core::NodeType`; an edge
 //! type's `pub fn edge_type() -> crate::EdgeType`, and its directory may hold `generators/`, every
 //! subdirectory of it with a `mod.rs` a generator
 //! the type supplies (a component making its values, written as any and listed in the library with
@@ -13,7 +14,7 @@
 //! the code written here, so one missing or not `pub` does not build. Beside the parts, every
 //! `programs/<name>.rs` is a renderer written as a Rust program:
 //! a module whose struct `Renderer` builds it (`mr_core::structure::Build`).
-use std::{env, fmt::Write as _, fs, path::Path};
+use std::{collections::BTreeMap, env, fmt::Write as _, fs, path::Path};
 
 // Shared with a host's build script (`src/host.rs`), whose part of it this one does not use.
 #[allow(dead_code)]
@@ -27,7 +28,7 @@ fn main() {
     let mut code = String::new();
     let mut list = String::new();
     let mut components = String::new();
-    let (mut typed, mut placed) = (String::new(), String::new());
+    let mut nodes: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut apis = String::new();
     let mut edges = String::new();
     let mut paintings = String::new();
@@ -97,11 +98,10 @@ fn main() {
                 .unwrap();
                 if dir == "components" {
                     writeln!(components, "            ({name:?}, mr_core::component_of::<components::{name}::Is<'static>>(components::{name}::component)),").unwrap();
-                    let value: String = name.split('_').map(|w| w[..1].to_uppercase() + &w[1..]).collect();
-                    writeln!(typed, "    /// The component `{name}`.\n    #[derive(Clone, Copy, Debug)]\n    pub struct {value};\n    impl mr_core::structure::Part for {value} {{\n        const NAME: &'static str = {name:?};\n        type Is<'s> = crate::components::{name}::Is<'s>;\n    }}").unwrap();
-                    writeln!(placed, "    ({name:?}, {value:?}),").unwrap();
+                    nodes.entry(stated(&path)).or_default().push(name);
                 } else if dir == "nodes" {
                     writeln!(types, "            ({name:?}, nodes::{name}::node_type as fn() -> mr_core::NodeType),").unwrap();
+                    nodes.entry(name).or_default();
                 } else if dir == "apis" {
                     writeln!(apis, "            ({name:?}, apis::{name}::api()),").unwrap();
                     writeln!(paintings, "        ({name:?}, apis::{name}::painting()),").unwrap();
@@ -120,6 +120,7 @@ fn main() {
                         let at = supplied.join(g).join("mod.rs").display().to_string();
                         writeln!(modules, "#[path = {at:?}]\npub mod {g};").unwrap();
                         writeln!(generators, "    all.push(({g:?}, mr_core::component_of::<edges::{name}::generators::{g}::Is<'static>>(edges::{name}::generators::{g}::component)));").unwrap();
+                        nodes.entry(stated(&supplied.join(g).join("mod.rs"))).or_default().push(g.clone());
                     }
                     if !own.is_empty() {
                         println!("cargo::rerun-if-changed={}", supplied.display());
@@ -131,8 +132,14 @@ fn main() {
         writeln!(code, "}}").unwrap();
         writeln!(linked, "}}").unwrap();
     }
-    writeln!(code, "/// The components, each as the Rust value a program places ([`mr_core::Structure::add`]).\npub mod parts {{\n{typed}}}").unwrap();
-    writeln!(code, "/// Every component of [`parts`] with the name of its value there.\npub const PLACED: &[(&str, &str)] = &[\n{placed}];").unwrap();
+    let mut values = String::from("nodes! {\n");
+    for (ty, mut names) in nodes {
+        names.sort();
+        let names: String = names.iter().map(|n| format!(" {n} {}", camel(n))).collect();
+        writeln!(values, "    {ty} {} {{{names} }}", camel(&ty)).unwrap();
+    }
+    values.push_str("}\n");
+    fs::write(Path::new(&out).join("nodes.rs"), values).unwrap();
     let mut programs = String::new();
     let base = Path::new(&manifest).join("programs");
     println!("cargo::rerun-if-changed={}", base.display());
@@ -169,6 +176,22 @@ fn main() {
         code,
     )
     .unwrap();
+}
+
+/// The node type the node declared in the file `path` states, by its module: the line `pub type Is`.
+fn stated(path: &Path) -> String {
+    let text = fs::read_to_string(path).unwrap();
+    let line = text.lines().find_map(|l| l.strip_prefix("pub type Is<'s> = ")?.strip_suffix("<'s>;"));
+    let mut names = line.unwrap_or_default().rsplit("::");
+    match (names.next(), names.next()) {
+        (Some(ty), Some(module)) if ty == camel(module) => module.into(),
+        _ => panic!("{}: a node states its type by a line `pub type Is<'s> = crate::nodes::TYPE::NAME<'s>;`, NAME the module's in camel case", path.display()),
+    }
+}
+
+/// The part's name `name` as that of a Rust type or value: `some_part` as `SomePart`.
+fn camel(name: &str) -> String {
+    name.split('_').filter(|w| !w.is_empty()).map(|w| w[..1].to_uppercase() + &w[1..]).collect()
 }
 
 /// Tells the library which compiler it is built with, by its path in its sysroot (`rustc.txt`): what
