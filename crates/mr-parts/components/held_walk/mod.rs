@@ -70,6 +70,8 @@ struct Node {
     boxes: Vec<Asked>,
     /// The piece of this run.
     now: Option<Entry>,
+    /// The changes taken in to cells given before, those of this run until it goes on.
+    came: Vec<Change>,
     /// The changes of this run to cells given before it.
     again: Vec<Change>,
 }
@@ -108,15 +110,13 @@ impl Node {
         ([z, y, x].map(|v| v.div_euclid(self.side)), (at[0] * side + at[1]) * side + at[2])
     }
 
-    /// Takes in this run's changes and what is asked for, and goes on to the next piece.
-    fn next(&mut self, changes: &[Change], asked: Option<&world_state::Value>) {
-        self.runs = self.runs.wrapping_add(1);
+    /// Takes in this run's changes.
+    fn take(&mut self, changes: &[Change]) {
         self.values = self.values.wrapping_add(u32::from(!changes.is_empty()));
-        let mut again = vec![];
         for &c in changes {
             let (cube, at) = self.cube(c.cell);
             if self.boxes.iter().any(|b| b.given.contains(&cube) && b.holds(c.cell)) {
-                again.push(c);
+                self.came.push(c);
             }
             match (self.set.entry(cube), c.material) {
                 (Place::Vacant(_), 0) => {}
@@ -138,7 +138,12 @@ impl Node {
                 }
             }
         }
-        self.again = again;
+    }
+
+    /// Takes in what is asked for and goes on to the next piece, in a run bringing no change too.
+    fn next(&mut self, asked: Option<&world_state::Value>) {
+        self.runs = self.runs.wrapping_add(1);
+        self.again = std::mem::take(&mut self.came);
         match asked {
             None if self.boxes.is_empty() => self.ask(vec![everything()]),
             None => {}
@@ -208,11 +213,12 @@ impl Node {
 impl DynNode for Node {
     fn call(&mut self, f: usize, io: &mut Io) {
         match f {
-            0 => {
-                self.next(io.input::<geometry::Value>(0), io.input_if(3));
+            0 => self.take(io.input::<geometry::Value>(0)),
+            1 => {
+                self.next(io.input_if(3));
                 io.put(0, self.asks());
             }
-            1 => io.put(1, self.piece(io.input(1))),
+            2 => io.put(1, self.piece(io.input(1))),
             _ => io.put(2, self.given(io.input(2))),
         }
     }
@@ -243,7 +249,10 @@ pub fn component() -> Component {
             ..KnobDecl::NONE
         }],
         functions: vec![
-            FnDecl { reads: vec![reads(0), reads(3), Read::State], writes: vec![Write::State, gives(0)], apis: vec!["scalar"], ..FnDecl::new("ask", Domain::Once) },
+            // Apart from `ask`, which reads what each run of it moves and so runs in every one: a
+            // function reading changes need not run where none come.
+            FnDecl { reads: vec![reads(0), Read::State], writes: vec![Write::State], apis: vec!["scalar"], ..FnDecl::new("take", Domain::Once) },
+            FnDecl { reads: vec![reads(3), Read::State], writes: vec![Write::State, gives(0)], apis: vec!["scalar"], ..FnDecl::new("ask", Domain::Once) },
             of_state("piece", 1, 1),
             of_state("given", 2, 2),
         ],
@@ -253,7 +262,7 @@ pub fn component() -> Component {
             "What a storage holds, a box a run, and every change since to what was given.",
             mr_core::node_maker(|k| {
                 let side = (k.get("piece") as i32).clamp(1, MOST);
-                Box::new(Node { side, runs: 0, values: 0, set: BTreeMap::new(), boxes: vec![], now: None, again: vec![] })
+                Box::new(Node { side, runs: 0, values: 0, set: BTreeMap::new(), boxes: vec![], now: None, came: vec![], again: vec![] })
             }),
         )
     }

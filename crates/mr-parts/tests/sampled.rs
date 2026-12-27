@@ -380,6 +380,35 @@ const REPLAY: &[Held] = &[
             s.output(n1.out("hits")).named("n1_hits");
         },
     },
+    Held {
+        found: "Plainly: frame 4: output n0_piece differs at word 680 (None, was Some(4294967286))",
+        seed: 4,
+        sizes: "i1 4x11; i1 1x1; i1 31x18",
+        program: |s| {
+            let i0 = s.input("world").named("i0");
+            let i1 = s.input("camera data").named("i1");
+            let n0 = s.node("held_walk").named("n0").api("scalar");
+            let n1 = s.node("column_runs").named("n1").api("scalar");
+            let n2 = s.node("hashed_octree").named("n2").api("scalar");
+            let n3 = s.node("triangle_box_changes").named("n3").api("scalar");
+            let n4 = s.node("faces_to_triangles").named("n4").api("scalar");
+            let n5 = s.node("faces_by_eye").named("n5").api("scalar");
+            n0.read("changes", i0).asynchronous();
+            n0.read("held", i0);
+            n0.read("state", n1.out("state"));
+            n1.read("changes", i0);
+            n2.read("asked", n0.out("given"));
+            n2.read("changes", n3.out("changes"));
+            n3.read("triangles", n4.out("triangles"));
+            n4.read("faces", n5.out("faces"));
+            n4.read("pictures", i0);
+            n4.read("view", i1);
+            n5.read("faces", n5.out("faces")).late();
+            n5.read("view", i1);
+            s.output(n0.out("piece")).named("n0_piece");
+            s.output(n2.out("state")).named("n2_state");
+        },
+    },
 ];
 
 /// The seed of the structure [`REPLAY`] holds that runs on the host alone: the planted finding's.

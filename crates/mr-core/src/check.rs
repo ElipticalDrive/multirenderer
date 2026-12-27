@@ -2061,8 +2061,9 @@ fn check_structure() -> BuiltStructure {
 /// The structures comparing `name` (node `c`) with `reference` (nodes `r`, `r1`, ..., one per
 /// rank) at `place` for one seed, in the order to try; outputs named `PORT` and
 /// `PORT~reference` (`PORT~reference~K` for rank `K`). With `whole` the node is placed there;
-/// without, only the probes of its open outputs are (so its open functions run there, compiled
-/// into the probes' code) and the node goes where the compiler puts it.
+/// without, only the probes of its outputs are (so its open functions run there, compiled into the
+/// probes' code) and the node goes where the compiler puts it. A stored output's probe without code
+/// there goes where the compiler puts it too: the value is carried to it.
 #[allow(clippy::too_many_arguments)]
 fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Component, place: &Place, seed: u32, cap: usize, whole: bool, modes: &[(&'static str, Mode)], setup: &Setup) -> Result<Candidates, String> {
     if probes_contract(c, r) {
@@ -2151,7 +2152,9 @@ fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Com
         // Asked of the checked node, of the reference per rank and, where that gives one, of the
         // truth of its contract (no rank).
         let truth = r.outputs.iter().find(|t| t.truth_of == Some(ro)).zip(refs.first());
-        let whos = std::iter::once(("c", port.name, unit, Some(place.api))).chain(refs.iter().map(|id| (id.as_str(), ro, None, None)));
+        let at_place = port.stored_form().is_none() || lib.has_code(&pc, place.api);
+        let (on, by) = if at_place { (unit, Some(place.api)) } else { (None, None) };
+        let whos = std::iter::once(("c", port.name, on, by)).chain(refs.iter().map(|id| (id.as_str(), ro, None, None)));
         let whos = whos.enumerate().map(|(k, w)| (Some(k), w)).chain(truth.map(|(t, id)| (None, (id.as_str(), t.name, None, None))));
         let mut names = vec![];
         for (k, (node_id, from, unit, api)) in whos {
