@@ -100,19 +100,19 @@ pub fn cells(cost: &Cost, graph: &BuiltStructure) -> Vec<Vec<Cell>> {
         .collect()
 }
 
-/// Over how many frames measured each node's times are averaged: a node's time from one
-/// frame to the next jitters by more than the eye can read.
+/// Over how many frames that measured it a node's times are averaged: its time from one frame to
+/// the next jitters by more than the eye can read.
 pub const WINDOW: usize = 8;
 
 /// What a node cost of the frames, averaged ([`Heat::costs`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct NodeCost {
-    /// Its measured functions' wall time, averaged over the frames kept.
+    /// Its measured functions' wall time, averaged over the frames kept of it.
     pub took: Duration,
     /// That time's share of all the nodes' measured time, from 0 to 1.
     pub share: f32,
-    /// How many of its functions ran where they are not measured (on a device) last frame: then
-    /// what it cost is not known, and it is not shown as cheap.
+    /// How many of its functions ran where they are not measured (on a device) in the last frame
+    /// that ran it: then what it cost is not known, and it is not shown as cheap.
     pub unmeasured: usize,
 }
 
@@ -133,44 +133,48 @@ impl NodeCost {
     }
 }
 
-/// The time per node of the last [`WINDOW`] frames measured, fed each status its program tells.
+/// Per node its time in the last [`WINDOW`] frames that measured it, fed each status its program
+/// tells: a frame that ran other nodes takes nothing of it away.
 #[derive(Clone, Debug, Default)]
 pub struct Heat {
     /// The times last fed: a status seen again is not another frame.
     last: Vec<(String, Option<Duration>)>,
-    /// Per frame kept, oldest first, each node's time ([`Status::node_times`]).
-    frames: VecDeque<Vec<(String, NodeTime)>>,
+    /// Per node its times kept ([`Status::node_times`]), oldest first: those of the newest frame in
+    /// its order, then the others.
+    nodes: Vec<(String, VecDeque<NodeTime>)>,
 }
 
 impl Heat {
     /// Keeps the frame `status` says of, if it measured one not kept yet: one that ran nothing
-    /// measured nothing, and those kept stay.
+    /// measured nothing, and those kept stay. A node the program holds no more goes.
     pub fn feed(&mut self, status: &Status) {
-        if !status.times.is_empty() && status.times != self.last {
-            self.last.clone_from(&status.times);
-            self.frames.push_back(status.node_times());
-            if self.frames.len() > WINDOW {
-                self.frames.pop_front();
-            }
+        if status.times.is_empty() || status.times == self.last {
+            return;
         }
+        self.last.clone_from(&status.times);
+        let mut before = std::mem::take(&mut self.nodes);
+        for (id, time) in status.node_times() {
+            let kept = before.iter().position(|n| n.0 == id).map(|at| before.remove(at).1);
+            let mut kept = kept.unwrap_or_default();
+            kept.push_back(time);
+            if kept.len() > WINDOW {
+                kept.pop_front();
+            }
+            self.nodes.push((id, kept));
+        }
+        before.retain(|n| status.placement.iter().any(|p| p.0 == n.0));
+        self.nodes.append(&mut before);
     }
 
-    /// Per node the frames kept have a time of (an input or output too: its functions run as
-    /// well), what it cost, in the order of the newest frame.
+    /// Per node with a time kept (an input or output too: its functions run as well), what it
+    /// cost, in the order of the newest frame.
     pub fn costs(&self) -> Vec<(String, NodeCost)> {
-        let Some(newest) = self.frames.back() else { return vec![] };
-        let mean = |id: &str| {
-            let of: Vec<Duration> = self.frames.iter().filter_map(|f| f.iter().find(|n| n.0 == id)).map(|n| n.1.took).collect();
-            of.iter().sum::<Duration>() / of.len().max(1) as u32
+        let cost = |of: &VecDeque<NodeTime>| NodeCost {
+            took: of.iter().map(|t| t.took).sum::<Duration>() / of.len().max(1) as u32,
+            share: 0.0,
+            unmeasured: of.back().map_or(0, |t| t.unmeasured),
         };
-        let unmeasured = |id: &str| newest.iter().find(|n| n.0 == id).map_or(0, |n| n.1.unmeasured);
-        let mut ids: Vec<&str> = newest.iter().map(|n| n.0.as_str()).collect();
-        for id in self.frames.iter().flatten().map(|n| n.0.as_str()) {
-            if !ids.contains(&id) {
-                ids.push(id);
-            }
-        }
-        let mut costs: Vec<(String, NodeCost)> = ids.iter().map(|id| (id.to_string(), NodeCost { took: mean(id), share: 0.0, unmeasured: unmeasured(id) })).collect();
+        let mut costs: Vec<(String, NodeCost)> = self.nodes.iter().map(|(id, of)| (id.clone(), cost(of))).collect();
         let all: Duration = costs.iter().map(|c| c.1.took).sum();
         for c in &mut costs {
             c.1.share = if all.is_zero() { 0.0 } else { c.1.took.as_secs_f32() / all.as_secs_f32() };

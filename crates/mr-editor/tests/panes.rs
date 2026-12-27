@@ -330,8 +330,9 @@ fn the_lines_are_marked_with_what_the_last_frame_ran() {
 
 /// The times beside the lines from those the run measured: per node (input, output), its
 /// functions' time summed (a node of several functions shows their sum), averaged over the frames
-/// kept (a status seen again is not another frame), its share of all; a node run on a device is
-/// not measured, neither shown as costing nothing nor shared in; a frame that ran nothing changes nothing.
+/// kept of it (a status seen again is not another frame), its share of all; a node run on a device is
+/// not measured, neither shown as costing nothing nor shared in; a frame that ran nothing changes nothing,
+/// one that ran some nodes nothing of the others.
 #[test]
 fn the_heat_map_shows_each_nodes_share_of_the_frames_measured_time() {
     let ms = |m: u64| Some(Duration::from_millis(m));
@@ -367,6 +368,22 @@ fn the_heat_map_shows_each_nodes_share_of_the_frames_measured_time() {
     let kept = heat.costs();
     heat.feed(&mr_core::Status::unmade(None, vec![]));
     assert_eq!(heat.costs(), kept, "a frame that ran nothing measured nothing");
+    // Frames that ran one node alone, as a still scene's are, take no other's time away.
+    let alone = |m: u64, placed: &[&str]| {
+        let mut s = mr_core::Status::unmade(None, vec![]);
+        s.times = vec![("a.f".into(), ms(m))];
+        s.placement = placed.iter().map(|n| (n.to_string(), vec![])).collect();
+        s
+    };
+    (0..2 * cost::WINDOW as u64).for_each(|k| heat.feed(&alone(1 + k % 2, &["h", "l", "d", "m", "a"])));
+    let costs = heat.costs();
+    for (id, was) in &kept {
+        let now = costs.iter().find(|c| c.0 == *id).unwrap_or_else(|| panic!("{id} in {costs:?}")).1;
+        assert_eq!((now.took, now.unmeasured), (was.took, was.unmeasured), "{id}");
+    }
+    // One the program holds no more goes.
+    heat.feed(&alone(3, &["l", "a"]));
+    assert_eq!(heat.costs().iter().map(|c| c.0.as_str()).collect::<Vec<_>>(), ["a", "l"]);
 }
 
 /// The heat map's toggle: off, as by default, the run is not asked to measure and gives no
