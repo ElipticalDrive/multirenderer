@@ -181,7 +181,7 @@ fn variant(held: mr_core::PartBits) -> Port {
         0 => Stored { types: TYPES, fields: FIELDS, input_knobs: KNOBS, ..Stored::new(WORDS, upload, download) },
         _ => Stored { types: NUMBERED_TYPES, fields: NUMBERED_FIELDS, input_knobs: KNOBS, ..Stored::new(WORDS + 1, upload_numbered, download) },
     };
-    Port::of::<View>("view").category(Category::new(
+    Port::of::<View>("view").modes(mr_core::asking::Modes::SYNCHRONOUS).category(Category::new(
         "camera data",
         "Where a viewer stands, the point it looks at, the size of the output and the lens.",
     )).code("scalar", concat!("mr_parts::narrowing::{Unchanged::<", module_path!(), "::View>::narrow, Unchanged::<", module_path!(), "::View>::to}")).stored(stored).numbered(FRAME).parts(Parts { parts: PARTS, variant: mr_core::variant(variant), stated: FEATURES, members: false, input_knobs: &[] })

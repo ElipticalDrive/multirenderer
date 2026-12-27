@@ -482,7 +482,7 @@ fn gates_are_written_on_edges() {
         (&[], Why::Conflict, ""),
     ] {
         let (g, _) = edged(&|e| {
-            e.timing = Timing::InRun { fuse: bad.is_empty().then_some(true) };
+            e.timing = Timing::InRun { fuse: bad.is_empty().then_some(true), said: false };
             e.gates = vec![gate(bad)];
         });
         let e = Program::compile_with(&g, &lib, options()).map(mr_testing::fed).err().unwrap();

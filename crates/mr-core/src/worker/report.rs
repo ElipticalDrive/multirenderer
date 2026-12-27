@@ -222,7 +222,7 @@ fn kept_slice<T>(items: Vec<T>) -> &'static [T] {
 
 fn timing_out(m: Out, t: &Timing) -> Out {
     match t {
-        Timing::InRun { fuse } => option(m.u32(0), fuse, |m, f| m.u32(*f as u32)),
+        Timing::InRun { fuse, said } => option(m.u32(0), fuse, |m, f| m.u32(*f as u32)).u32(*said as u32),
         Timing::Iterated => m.u32(1),
         Timing::Late => m.u32(2),
         Timing::Asynchronous { knobs } => numbers_out(m.u32(3), knobs),
@@ -231,7 +231,7 @@ fn timing_out(m: Out, t: &Timing) -> Out {
 
 fn timing_in(m: &mut In) -> io::Result<Timing> {
     Ok(match m.u32()? {
-        0 => Timing::InRun { fuse: optional(m, |m| m.u32().map(|f| f != 0))? },
+        0 => Timing::InRun { fuse: optional(m, |m| m.u32().map(|f| f != 0))?, said: m.u32()? != 0 },
         1 => Timing::Iterated,
         2 => Timing::Late,
         3 => Timing::Asynchronous { knobs: numbers_in(m)? },

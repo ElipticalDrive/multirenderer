@@ -408,7 +408,9 @@ impl Program {
         let mut taken: Vec<(String, asynchronous::Mark)> = vec![];
         // One with no far machine to do without is made to its end, or fails.
         let kept = !self.feeds.is_empty() && self.far_runs().any(crate::far::Running::falls_back);
-        self.failed = self.feeds.iter().find_map(|f| f.next(&self.known, &mut taken, kept));
+        let mut anew = vec![];
+        self.failed = self.feeds.iter().find_map(|f| f.next(&self.known, &mut taken, &mut anew, kept));
+        self.arrived_anew(&anew);
         if self.failed.is_some() || taken.is_empty() {
             self.labels.next(vec![]);
             return;

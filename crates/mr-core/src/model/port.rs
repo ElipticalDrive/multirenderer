@@ -50,6 +50,9 @@ pub struct Port {
     /// For an input: whether it takes an asynchronous edge (a value arriving at a time not
     /// known in advance; see [`crate::Program`]). An input that does not declare it refuses one.
     pub asynchronous: bool,
+    /// The modes of its type's edges ([`Port::modes`](fn@Port::modes)); none stated: the library
+    /// refuses the type.
+    pub modes: Option<crate::asking::Modes>,
     /// For an input: whether its node reads the number beside its value
     /// ([`Port::reads_number`](fn@Port::reads_number)).
     pub reads_number: bool,
@@ -333,6 +336,7 @@ impl Port {
             spare: false,
             asynchronous: false,
             reads_number: false,
+            modes: None,
             starts_as: None,
             kept_as: None,
             reads_own: None,
@@ -795,6 +799,13 @@ impl Port {
         self.kept_as = Some(output);
         self
     }
+    /// Its type's edges have `modes`: their mode where a program says nothing, and whether they
+    /// support the other ([`crate::asking`]). Said once, by the type's own constructor of ports.
+    pub fn modes(mut self, modes: crate::asking::Modes) -> Port {
+        self.modes = Some(modes);
+        self
+    }
+
     /// An input whose node reads, beside its value, which of its source's values that is
     /// ([`crate::Io::number`]): the number an asynchronous edge gives each. One not stating it
     /// pays nothing.

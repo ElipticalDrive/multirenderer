@@ -170,7 +170,7 @@ fn variant(held: mr_core::PartBits) -> Port {
         0 => Stored { types: ONE, ..Stored::new(1, upload::<1>, download::<1>) },
         _ => Stored { types: EACH, held: 1, ..Stored::new(4, upload::<4>, download::<4>) },
     };
-    Port::of::<Value>("")
+    Port::of::<Value>("").modes(mr_core::asking::Modes::SYNCHRONOUS)
         .code("scalar", concat!(module_path!(), "::{open, narrow}"))
         .code("wgsl", "// A light's share provides: fn $self.PORT.share(p: vec3<f32>, which: u32, px: vec2<u32>) -> $type.PORT\n")
         .element(answers)

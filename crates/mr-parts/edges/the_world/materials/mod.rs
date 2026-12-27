@@ -31,7 +31,7 @@ fn variant(held: mr_core::PartBits) -> Port {
         1 => port(""),
         2 => pictures::port(""),
         4 => transmission::port(""),
-        _ => Port::of::<Materials>("").category(Category::new("world materials", "The materials' colours, their pictures and the light they let through.")),
+        _ => Port::of::<Materials>("").modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).category(Category::new("world materials", "The materials' colours, their pictures and the light they let through.")),
     }
 }
 

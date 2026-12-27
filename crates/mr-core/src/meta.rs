@@ -308,7 +308,8 @@ pub(crate) fn checks(made: &Made, name: &str, t: &NodeType) -> (Vec<Vec<&'static
 /// one declaration, of a component, an edge's timing, a gate or the options
 /// ([`crate::model::declared_twice`]), one name for two of what is set at an input node of an edge
 /// type (a part or a feature requested, a knob, a field of its value), a function's facts that no
-/// compile takes, two shapes of one name in two components ([`crate::Shape`]).
+/// compile takes, two shapes of one name in two components ([`crate::Shape`]), an edge type
+/// stating no mode ([`crate::asking::unstated`]).
 pub fn refused(lib: &Library) -> Vec<String> {
     let made = lib.made();
     let types = &made.types;
@@ -321,6 +322,7 @@ pub fn refused(lib: &Library) -> Vec<String> {
             out.push(format!("node types `{a}` and `{b}` are one type: a node type is declared in one place"));
         }
     }
+    out.extend(crate::asking::unstated(lib));
     out.extend(types.iter().flat_map(|(n, t)| checks(&made, n, t).1));
     out.extend(types.iter().flat_map(|(n, t)| same_misfit(n, t)));
     out.extend(types.iter().flat_map(|(n, t)| before_misfit(n, t)));

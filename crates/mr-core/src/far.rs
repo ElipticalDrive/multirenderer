@@ -422,9 +422,9 @@ fn cut_lines(cut: &BuiltStructure) -> Vec<String> {
     for EdgeSpec { from, to, timing, gates, observe, places: _ } in edges {
         let mut line = format!("edge {from} -> {to}");
         line.push_str(match timing {
-            Timing::InRun { fuse: None } => "",
-            Timing::InRun { fuse: Some(true) } => ", fused",
-            Timing::InRun { fuse: Some(false) } => ", apart",
+            Timing::InRun { fuse: None, .. } => "",
+            Timing::InRun { fuse: Some(true), .. } => ", fused",
+            Timing::InRun { fuse: Some(false), .. } => ", apart",
             Timing::Iterated => ", iterated",
             Timing::Late => ", late",
             Timing::Asynchronous { .. } => ", asynchronous",

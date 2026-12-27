@@ -278,6 +278,17 @@ impl Program {
         }
     }
 
+    /// The arriving nodes `ids` hand on another value than in the run before: they run, whatever
+    /// they are marked with.
+    pub(super) fn arrived_anew(&mut self, ids: &[String]) {
+        if !self.unchanged.counts() {
+            return;
+        }
+        let nodes: Vec<usize> =
+            ids.iter().filter_map(|id| self.plan.nodes.iter().position(|p| p.id == *id)).collect();
+        self.counts().marks.retain(|(n, _), _| !nodes.contains(n));
+    }
+
     /// Whether node `n`'s state changes only by its own functions' runs (not a node made again
     /// with another's state).
     fn made_by_its_own_runs(&self, n: usize) -> bool {

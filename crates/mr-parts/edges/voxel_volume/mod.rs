@@ -279,7 +279,7 @@ pub fn port(name: &'static str) -> Port {
 
 /// The type's port as declared, but for its generators, which [`port`] adds.
 fn declared_port(name: &'static str) -> Port {
-    let port = Port::of::<Value>(name).category(Category::new(
+    let port = Port::of::<Value>(name).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).category(Category::new(
         "voxel volumes",
         "Which material fills any cell of the world, 0 for empty.",
     )).type_fn(EMPTY).type_fn(EMPTY_SIDE).type_fn(CURSOR);

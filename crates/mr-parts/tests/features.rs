@@ -1333,7 +1333,7 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
         // A device not opened, and placement.
         (
             wired(&[("of", "wordless"), ("ob", "base"), ("ot", "tied_nowhere"), ("op", "pass")], &[("of.f", "ot.f"), ("ob.out", "ot.x"), ("ot.out", "op.x")], |g| {
-                g.edges[2].timing = Timing::InRun { fuse: Some(true) };
+                g.edges[2].timing = Timing::InRun { fuse: Some(true), said: false };
                 show(g, "oshown", "op.out");
             }),
             &[(Why::unopened(), "cpu")],
@@ -1352,7 +1352,7 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
             &[(Why::TypeMismatch, "rp.out -> rp.x")],
         ),
         (
-            wired(&[("ma", "base"), ("mp", "pass")], &[("ma.out", "mp.x")], |g| g.edges[0].timing = Timing::InRun { fuse: Some(true) }),
+            wired(&[("ma", "base"), ("mp", "pass")], &[("ma.out", "mp.x")], |g| g.edges[0].timing = Timing::InRun { fuse: Some(true), said: false }),
             &[(Why::Conflict, "ma.out -> mp.x")],
         ),
         // What a check follows through an input refused: open functions handed between programs made
@@ -1385,7 +1385,7 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
         (
             wired(&[("ao", "opens"), ("ak", "asks")], &[("av", "ao.view"), ("ao.f", "ak.f")], |g| {
                 g.inputs.push(input_node("av", "Vec<Sight<0>>", &[]));
-                g.edges[0].timing = Timing::InRun { fuse: Some(true) };
+                g.edges[0].timing = Timing::InRun { fuse: Some(true), said: false };
                 g.edges[1].timing = Timing::asynchronous();
                 show(g, "shown", "ak.out");
             }),

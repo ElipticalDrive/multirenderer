@@ -137,6 +137,9 @@ pub enum Timing {
     InRun {
         /// `Some(true)`: marked `fuse`; `Some(false)`: marked `apart`; `None`: the rules decide.
         fuse: Option<bool>,
+        /// Marked `synchronous`: so said where its type's default is the other mode
+        /// ([`crate::asking`]).
+        said: bool,
     },
     /// Marked `iterated`: in the next round of the run.
     Iterated,
@@ -151,7 +154,7 @@ pub enum Timing {
 
 impl Default for Timing {
     fn default() -> Timing {
-        Timing::InRun { fuse: None }
+        Timing::InRun { fuse: None, said: false }
     }
 }
 
@@ -224,7 +227,7 @@ impl Timing {
     /// Whether its edge is marked `fuse` (`Some(true)`) or `apart`; `None`: neither.
     pub fn fuse(&self) -> Option<bool> {
         match self {
-            Timing::InRun { fuse } => *fuse,
+            Timing::InRun { fuse, .. } => *fuse,
             _ => None,
         }
     }
@@ -240,9 +243,10 @@ impl Timing {
     }
 
     /// The method marking an edge so ([`crate::structure::Edge`]); `None`: an edge with no mark.
-    pub(super) fn mark(&self) -> Option<&'static str> {
+    pub(crate) fn mark(&self) -> Option<&'static str> {
         match self {
-            Timing::InRun { fuse } => fuse.map(|f| if f { "fuse" } else { "apart" }),
+            Timing::InRun { fuse: None, said: true } => Some("synchronous"),
+            Timing::InRun { fuse, .. } => fuse.map(|f| if f { "fuse" } else { "apart" }),
             Timing::Iterated => Some("iterated"),
             Timing::Late => Some("late"),
             Timing::Asynchronous { .. } => Some("asynchronous"),

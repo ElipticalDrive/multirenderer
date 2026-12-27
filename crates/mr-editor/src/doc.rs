@@ -550,7 +550,7 @@ fn make(c: &mut Content, edit: &Edit, lib: &Library) -> Result<(), String> {
         }
         Edit::SetFusion { edge: id, fuse } => {
             match &mut edge(g, id)?.timing {
-                structure::Timing::InRun { fuse: now } => *now = *fuse,
+                structure::Timing::InRun { fuse: now, .. } => *now = *fuse,
                 other if fuse.is_some() => {
                     return Err(format!("the edge is marked `{}`: only an edge in the frame is marked `fuse` or `apart`", other.word()));
                 }

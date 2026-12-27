@@ -421,7 +421,9 @@ impl Feed {
     /// [`Queue::take`]), of those made since what the reader awaits (`known`); per arriving node a
     /// value was taken for, what goes beside it, in `taken`; the producer's failure, if
     /// it failed. `kept`: the run may be left, what it took to be taken again ([`Feed::left`]).
-    pub(crate) fn next(&self, known: &Known, taken: &mut Vec<(String, Mark)>, kept: bool) -> Option<Failure> {
+    /// `anew`: the arriving nodes that hand on another value than in the run before, one that
+    /// arrived or none where what they held is held no more.
+    pub(crate) fn next(&self, known: &Known, taken: &mut Vec<(String, Mark)>, anew: &mut Vec<String>, kept: bool) -> Option<Failure> {
         let mut line = self.0.lock();
         line.started = true;
         for key in &self.1 {
@@ -430,6 +432,7 @@ impl Feed {
             // What it holds, were it waiting now, would not be taken: it is held no more.
             if queue.took.take_if(|since| !takes(since)).is_some() {
                 queue.lost = true;
+                anew.push(key.0.clone());
             }
             let took = match queue.again.take().filter(|(_, mark)| takes(&mark.since)) {
                 None => queue.take(takes),
@@ -439,6 +442,7 @@ impl Feed {
             queue.held = took.map(|(words, mark)| {
                 queue.number = mark.number;
                 queue.took = Some(mark.since.clone());
+                anew.push(key.0.clone());
                 taken.push((key.0.clone(), mark));
                 words
             });
@@ -624,10 +628,14 @@ impl Arrival {
                 .map(|(port, &how)| Write::Output { port, how })
                 .collect()
         };
+        // Holding whole states alone, it gives in a run nothing arrived in what it gave before: it
+        // is not run, and its slots keep what they hold, so a state held costs no copy a run. A
+        // value arriving, or one held no more, has it run ([`Feed::next`]).
+        let states = self.holds && !self.outs.contains(&Out::Callable) && changes(&self.ports, &self.opened).iter().all(Option::is_none);
         let mut functions = vec![FnDecl {
             writes: writes(false),
             apis: apis.clone(),
-            pure: false,
+            pure: states,
             ..FnDecl::new("arrive", Domain::Once)
         }];
         // Open functions arriving are those of the nodes the reading program makes again

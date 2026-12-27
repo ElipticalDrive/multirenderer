@@ -147,7 +147,7 @@ pub fn open(v: &Value) -> &(dyn Camera + Send + Sync) {
 /// Its empty value sees nothing ([`Nowhere`]): whatever is asked of it, a reader finds what it
 /// finds of a true camera with nothing in view, never a place on the frame.
 pub fn port(name: &'static str) -> Port {
-    Port::of::<Value>(name).category(Category::new(
+    Port::of::<Value>(name).modes(mr_core::asking::Modes::SYNCHRONOUS).category(Category::new(
         "cameras",
         "Once a frame, the ray through any point of the frame.",
     )).code("scalar", concat!(module_path!(), "::{open}")).code(

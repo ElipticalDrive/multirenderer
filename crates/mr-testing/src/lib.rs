@@ -996,7 +996,7 @@ pub fn formless(lib: &Library) -> (&'static str, &'static str, Library, Library)
             apis: vec![native],
             ..mr_core::FnDecl::new("give", mr_core::Domain::Once)
         };
-        let outputs = vec![mr_core::Port::of::<Formless>("out")];
+        let outputs = vec![mr_core::Port::of::<Formless>("out").modes(mr_core::asking::Modes::SYNCHRONOUS.or_other())];
         let c = mr_core::Component { outputs, functions: vec![give], meta, ..mr_core::Component::new("planted", new) };
         mr_core::component_of::<Formless>(move || c.clone())
     };
@@ -1141,7 +1141,7 @@ pub fn together(g: &mut BuiltStructure, lib: &mut Library) {
     let ports: Vec<Port> = g.outputs.iter().map(|(_, e)| Port { name: "", ..port(e) }).collect();
     let parts: Vec<TypePart> = g.outputs.iter().map(|(n, _)| TypePart { name: n.clone().leak(), doc: "a member", needs: &[] }).collect();
     let parts: &'static [TypePart] = parts.leak();
-    let bare = || Port::of::<Together>("").category(Category::new(TOGETHER, "values arriving together"));
+    let bare = || Port::of::<Together>("").modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).category(Category::new(TOGETHER, "values arriving together"));
     let variant = move |held: mr_core::PartBits| match held.is_power_of_two() {
         true => ports.get(held.trailing_zeros() as usize).cloned().unwrap_or_else(bare),
         false => bare(),

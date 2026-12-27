@@ -1185,7 +1185,7 @@ impl Family for Hits {
             held,
             ..Stored::new(w.fields.len(), upload_field, download_field)
         };
-        let port = Port::of::<laid::Value>("")
+        let port = Port::of::<laid::Value>("").modes(mr_core::asking::Modes::SYNCHRONOUS)
             .code("scalar", concat!(module_path!(), "::laid::{view, at, len, collect, scattered, narrow, to}"))
             .code("wgsl", CELL_WGSL)
             .stored(stored)
@@ -1536,7 +1536,7 @@ fn misses() -> mr_core::Value {
 fn query_variant(held: mr_core::PartBits) -> Port {
     let w = words(held);
     let hits = Stored { types: w.types, fields: w.fields, measure: Some(measure), held, ..Stored::new(w.fields.len(), upload_field, download_field) };
-    Port::of::<Value>("")
+    Port::of::<Value>("").modes(mr_core::asking::Modes::SYNCHRONOUS)
         .code("scalar", concat!(module_path!(), "::{open, narrow, given}"))
         .code("wgsl", WGSL)
         .code("wgsl", SIDE_WGSL)

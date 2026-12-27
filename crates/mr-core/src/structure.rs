@@ -1149,13 +1149,20 @@ macro_rules! says_how {
         /// Marks it `fuse`: it must be fused.
         #[track_caller]
         pub fn fuse(self) -> $gives {
-            self.said(Call::Fuse, "", |e| e.marks.push(Timing::InRun { fuse: Some(true) }))
+            self.said(Call::Fuse, "", |e| e.marks.push(Timing::InRun { fuse: Some(true), said: false }))
         }
 
         /// Marks it `apart`: it is never fused.
         #[track_caller]
         pub fn apart(self) -> $gives {
-            self.said(Call::Apart, "", |e| e.marks.push(Timing::InRun { fuse: Some(false) }))
+            self.said(Call::Apart, "", |e| e.marks.push(Timing::InRun { fuse: Some(false), said: false }))
+        }
+
+        /// Marks it `synchronous`: read in the run it is made in, where its type's default is the
+        /// other mode and it supports this one ([`crate::asking`]).
+        #[track_caller]
+        pub fn synchronous(self) -> $gives {
+            self.said(Call::Synchronous, "", |e| e.marks.push(Timing::InRun { fuse: None, said: true }))
         }
 
         /// Marks it `iterated`: its value is read in the next round.

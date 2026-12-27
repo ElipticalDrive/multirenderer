@@ -3,6 +3,7 @@
 
 #![warn(missing_docs)]
 
+pub mod asking;
 mod asynchronous;
 pub mod back;
 pub mod backend;

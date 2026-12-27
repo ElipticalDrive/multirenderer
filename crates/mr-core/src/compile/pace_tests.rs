@@ -22,9 +22,18 @@ const BACK: usize = 3;
 const ANOTHER: usize = 4;
 const BESIDE: usize = 5;
 
+// How often a list was made of its stored form, by this thread.
+thread_local! {
+    static MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn list(name: &'static str, changes: bool) -> Port {
     let upload = |v: &Value| v.downcast_ref::<List>().expect("a list").0.clone();
-    let port = Port::of::<List>(name).stored(crate::Stored::new(1, upload, |w, _, _| Box::new(List(w.to_vec()))));
+    let download = |w: &[u32], _: Option<Value>, _: crate::PartBits| -> Value {
+        MADE.set(MADE.get() + 1);
+        Box::new(List(w.to_vec()))
+    };
+    let port = Port::of::<List>(name).stored(crate::Stored::new(1, upload, download));
     if changes { port.changes(crate::end_to_end) } else { port }
 }
 
@@ -243,7 +252,7 @@ impl DynNode for Counted {
 /// state is held between arrivals under the number it came with, so a reader running five times
 /// between two values of a slow writer reads the same value under one number; of changes such a
 /// run holds none, and several taken as one say their first and last. So a reader adding up by
-/// the number counts each value once.
+/// the number counts each value once. And a state held costs no copy a run.
 #[test]
 fn a_state_is_held_under_one_number_and_changes_are_counted_once() {
     for changes in [false, true] {
@@ -263,7 +272,14 @@ fn a_state_is_held_under_one_number_and_changes_are_counted_once() {
         let mut p = Program::compile_with(&structure.built().unwrap(), &lib, options).unwrap_or_else(|e| panic!("{e:?}"));
         ask(&mut p, 3);
         let writer = paused(&p, "s");
-        ask(&mut p, 6);
+        ask(&mut p, 1);
+        let made = MADE.get();
+        ask(&mut p, 5);
+        // A state held is in its slot already: nothing is made of its stored form again, where
+        // changes, of which none are held, are made empty each run. (The slow reader's own value
+        // arrives anew each run, a copy each.)
+        let again = MADE.get() - made;
+        assert_eq!(again, if changes { 10 } else { 5 }, "changes {changes}: copies in five runs");
         let still = logs.lock().unwrap()[SLOW].clone();
         let held = &still[still.len() - 5..];
         assert!(held[0][1] > 0, "changes {changes}: a value arrived: {still:?}");

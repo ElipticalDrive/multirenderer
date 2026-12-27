@@ -815,7 +815,7 @@ fn measure(a: &[u32], b: &[u32], held: mr_core::PartBits) -> Vec<Difference> {
 /// producers give the parts on demand, a value asked for a part of the type holding it.
 fn variant(held: mr_core::PartBits) -> Port {
     let w = words(held);
-    Port::of::<Value>("")
+    Port::of::<Value>("").modes(mr_core::asking::Modes::SYNCHRONOUS.or_other())
         .code("wgsl", WGSL)
         .code("scalar", concat!(module_path!(), "::{narrow, to, at, len}"))
         .stored(Stored { types: w.types, fields: w.fields, measure: Some(measure), held, ..Stored::new(w.fields.len(), upload, download) })

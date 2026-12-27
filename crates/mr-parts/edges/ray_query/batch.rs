@@ -39,7 +39,7 @@ impl Split for Batch {
 
 /// A port carrying rays; stored, six words a ray.
 pub fn port(name: &'static str) -> Port {
-    Port::of::<Value>(name)
+    Port::of::<Value>(name).modes(mr_core::asking::Modes::SYNCHRONOUS)
         .category(Category::new("rays", "Rays asked together, each an origin and a direction."))
         .stored(Stored { fields: FIELDS, ..Stored::new(6, upload, download) })
         .splits::<Batch>()

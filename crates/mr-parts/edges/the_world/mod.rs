@@ -40,7 +40,7 @@ fn variant(held: mr_core::PartBits) -> Port {
         1 => geometry::port(""),
         2 => materials::members(),
         4 => lighting::members(),
-        _ => Port::of::<World>("").category(Category::new(
+        _ => Port::of::<World>("").modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).category(Category::new(
             "world",
             "The world: its geometry, its materials and its lighting, each part given where it is read.",
         )),

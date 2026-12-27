@@ -93,7 +93,7 @@ const WGSL: &str = "struct MediumSeen { kept: vec3<f32>, added: vec3<f32> }
 /// finds is not nothing, so it is never carried late. How much of the lights a medium sees and
 /// the light it scatters are in it, so what concerns those is asked of its provider.
 pub fn port(name: &'static str) -> Port {
-    Port::of::<Value>(name)
+    Port::of::<Value>(name).modes(mr_core::asking::Modes::SYNCHRONOUS)
         .code("scalar", concat!(module_path!(), "::{open}"))
         .code("wgsl", WGSL)
         .category(Category::new("medium stretches", "Asked for a stretch of a ray, what a medium of the world keeps of the light and adds to it there.").carrying(&[LIGHT_SEEN, LIGHT_SCATTERED]))

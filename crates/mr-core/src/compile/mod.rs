@@ -133,6 +133,8 @@ mod labels_tests;
 #[cfg(test)]
 mod pace_tests;
 #[cfg(test)]
+mod modes_tests;
+#[cfg(test)]
 mod tests;
 
 use std::{collections::{HashMap, HashSet}, sync::Arc};

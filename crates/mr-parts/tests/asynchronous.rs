@@ -1660,12 +1660,15 @@ fn of(counts: &[(String, u64)], node: &str) -> u64 {
     counts.iter().find(|(n, _)| n == node).map_or(0, |c| c.1)
 }
 
-/// The numbers a reader got in the runs that got any, each run one number.
+/// The numbers a reader got in the runs that got any, each run one number: one held while
+/// nothing arrives, got again by each such run, once.
 fn numbers_got(slow: &Slow, log: usize) -> Vec<u32> {
-    slow.logs.lock().unwrap()[log].iter().filter(|v| !v.is_empty()).map(|v| {
+    let mut got: Vec<u32> = slow.logs.lock().unwrap()[log].iter().filter(|v| !v.is_empty()).map(|v| {
         assert_eq!(v.len(), 1, "{v:?}");
         v[0]
-    }).collect()
+    }).collect();
+    got.dedup();
+    got
 }
 
 /// The frame's source `src` (1, 2, 3, ... a frame) read by a slow producer `q` (`delay` ms a

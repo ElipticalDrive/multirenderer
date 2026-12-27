@@ -147,7 +147,7 @@ pub fn list(name: &'static str, (native, device): (&'static str, &'static str)) 
     static TYPES: OnceLock<[ApiType; 1]> = OnceLock::new();
     let upload = |v: &Value| v.downcast_ref::<Vec<u32>>().expect("a list").clone();
     let download = |w: &[u32], _: Option<Value>, _: mr_core::PartBits| -> Value { Box::new(w.to_vec()) };
-    Port::of::<Vec<u32>>(name)
+    Port::of::<Vec<u32>>(name).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other())
         .stored(Stored {
             types: TYPES.get_or_init(|| [ApiType { api: device, name: "u32", decls: "" }]),
             ..Stored::new(1, upload, download)
@@ -1668,7 +1668,7 @@ pub mod sight {
     /// The port of `Vec<Sight<B>>`, stored for the API `words`, its `narrow` stated for the
     /// native API `native`.
     pub fn sight_of<const B: u32>(native: &'static str, words: &'static str) -> Port {
-        Port::of::<Vec<Sight<B>>>("")
+        Port::of::<Vec<Sight<B>>>("").modes(mr_core::asking::Modes::SYNCHRONOUS.or_other())
             .code(native, concat!(module_path!(), "::{narrow, to}"))
             .stored(Stored {
                 types: types(words),
@@ -2020,7 +2020,7 @@ pub fn elements<T: mr_core::Element>(name: &'static str, (native, device): (&'st
     fn download<T: mr_core::Element>(w: &[u32], _: Option<Value>, _: mr_core::PartBits) -> Value {
         Box::new(w.chunks(T::WORDS).map(T::read).collect::<Vec<T>>())
     }
-    Port::of::<Vec<T>>(name)
+    Port::of::<Vec<T>>(name).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other())
         .stored(Stored {
             types: types(device, named),
             measure: mr_core::measure_of::<T>(),

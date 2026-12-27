@@ -77,6 +77,8 @@ pub enum Call {
     Late,
     /// [`Edge::asynchronous`].
     Asynchronous,
+    /// [`Edge::synchronous`].
+    Synchronous,
     /// [`Edge::observe`].
     Observe,
     /// [`Edge::gate`].
@@ -93,7 +95,7 @@ pub enum Call {
 
 impl Call {
     /// Every call, each at its number (as a worker reports them).
-    pub(crate) const ALL: [Call; 23] = [
+    pub(crate) const ALL: [Call; 24] = [
         Call::Named,
         Call::Cores,
         Call::DrivenBy,
@@ -111,6 +113,7 @@ impl Call {
         Call::Iterated,
         Call::Late,
         Call::Asynchronous,
+        Call::Synchronous,
         Call::Observe,
         Call::Gate,
         Call::Output,
