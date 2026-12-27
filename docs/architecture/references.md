@@ -36,6 +36,8 @@
   what an output's data comes from) the contract says, once; where one of them is a component's own,
   the component says it. **◇** A component that does not fit the contract is refused by the
   role's name, and so is a structure leaving an input unconnected that its component needs.
+- Node types may overlap: one may be general and contain all of what another does, both existing.
+  Neither is redundant, each being a job of its own (architect, 2026-12-27).
 - **◇** A role is added to a contract with the first component that uses it, in the type's one
   declaration, by one line; a role no component uses is refused.
 - A component can stand in another's place only if its outputs cover the outputs read: a structure
