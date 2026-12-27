@@ -824,6 +824,23 @@ impl Drop for Producer {
         self.links.close();
         let program = self.shared.program().take();
         drop_contained(program);
+        // With what waits, which may hold a device: a thread that has just run the part may let go of
+        // the line last, and none of its is to close a device after the program is gone.
+        let gone: Vec<_> = self.shared.lock().queues.values_mut().map(super::queue::Queue::lets_go).collect();
+        drop(gone);
+    }
+}
+
+#[cfg(test)]
+impl Producer {
+    /// `there` waits for every part reading it; its line, as a thread that has just run it holds it.
+    pub(crate) fn held_by_a_thread(&self, there: &super::There) -> Box<dyn std::any::Any> {
+        for q in self.shared.lock().queues.values_mut() {
+            q.held = Some(vec![(Crossing::There(there.clone()), None)]);
+            q.kept = Some((vec![(Crossing::There(there.clone()), None)], Mark::default()));
+            q.put(vec![(Crossing::There(there.clone()), None)], Mark::default());
+        }
+        Box::new(self.shared.clone())
     }
 }
 

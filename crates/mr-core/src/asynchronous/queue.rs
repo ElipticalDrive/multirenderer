@@ -3,7 +3,7 @@
 use std::{
     any::TypeId,
     collections::{BTreeSet, HashMap, HashSet, VecDeque},
-    sync::Arc,
+    sync::{Arc, Weak},
 };
 
 use crate::{Backend, Buf, Port, compile::{Failure, OutputLabel, Since}, far::Lost, label::Labelled, structure::EdgeSpec, input::InputSet, model::{KnobDecl, Spacing}};
@@ -366,7 +366,8 @@ pub(super) struct Queue {
     asks: Vec<Reads>,
     /// Per output, the back end that alone reads it in the part, as of the part's last run taking a
     /// value here; none where the host does too, or several do, or it is not known yet.
-    pub(super) there: Vec<Option<Arc<dyn Backend>>>,
+    /// Held by its reader's program, not from here.
+    pub(super) there: Vec<Option<Weak<dyn Backend>>>,
     /// The node its values are reported under: the source of the edge as drawn (a gate's
     /// values: its edge's source, [`BuiltStructure::gated`]), or the node making the output.
     pub(super) shown: String,
@@ -670,6 +671,13 @@ impl Queue {
         if let Some(held) = &mut self.held {
             no_change(&self.changes, held);
         }
+    }
+
+    /// Everything given that is here, taken out of it.
+    pub(super) fn lets_go(&mut self) -> Vec<Vec<Words>> {
+        let kept = [self.kept.take(), self.again.take()].into_iter().flatten().map(|k| k.0);
+        let waiting = std::mem::take(&mut self.values).into_iter().flat_map(|p| p.values);
+        self.held.take().into_iter().chain(kept).chain(waiting).collect()
     }
 
     /// No value waits, and none the part took is one any more.

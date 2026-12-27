@@ -781,7 +781,7 @@ pub(crate) fn arrived_there(node: &mut dyn DynNode) -> Option<Vec<(usize, There)
 pub(crate) fn takes_there(node: &dyn DynNode, reads: Vec<Option<Arc<dyn Backend>>>) {
     let Some(r) = node.as_any().downcast_ref::<Receiver>() else { return };
     if let Some(queue) = r.shared.lock().queues.get_mut(&(r.node.clone(), r.reader.clone())) {
-        queue.there = reads;
+        queue.there = reads.iter().map(|b| b.as_ref().map(Arc::downgrade)).collect();
     }
 }
 
@@ -794,7 +794,7 @@ fn taken_there(sources: &[Given], line: &Line) -> HashMap<String, Arc<dyn Backen
         for (i, gift) in s.gifts.iter().enumerate() {
             let Some(name) = gift.stored() else { continue };
             for q in queues() {
-                let here = &q.there[i];
+                let here = q.there[i].as_ref().and_then(Weak::upgrade);
                 let on = all.entry(name.clone()).or_insert_with(|| here.clone());
                 if !on.as_ref().zip(here.as_ref()).is_some_and(|(a, b)| Arc::ptr_eq(a, b)) {
                     *on = None;

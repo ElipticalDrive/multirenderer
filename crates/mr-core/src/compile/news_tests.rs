@@ -702,3 +702,29 @@ fn a_value_the_main_section_kept_is_no_news() {
     assert_eq!(gave_of(&mut p, 4).last(), Some(&10), "begun anew");
     assert!(gave(&runs, 4).len() <= before + 1, "{:?}", gave(&runs, 4));
 }
+
+/// With a program goes all that waited between its sections, a device's buffers and with the last of
+/// them the device: also where a thread that has just run a section lets go of it only later, which
+/// would close the device as the process may be ending.
+#[test]
+fn what_waits_between_sections_goes_with_the_program() {
+    struct Device;
+    impl crate::Backend for Device {}
+    let (p, _) = planted(|s| {
+        let adds = node(s, "adds", "adds", (3, 1));
+        adds.read("a", node(s, "gives", "gives", (0, 5)).out("out")).asynchronous();
+        s.output(adds.out("out")).named("out");
+    });
+    let (backend, buffer): (Arc<dyn crate::Backend>, crate::Buf) = (Arc::new(Device), Arc::new(()));
+    let gone = (Arc::downgrade(&backend), Arc::downgrade(&buffer));
+    let there = asynchronous::There { backend, buffer, count: 1 };
+    // Nothing runs it meanwhile.
+    let paused = Paused::new(&p.producers);
+    let threads: Vec<_> = p.producers.iter().map(|q| q.held_by_a_thread(&there)).collect();
+    assert!(!threads.is_empty(), "a section beside the caller's");
+    drop(there);
+    assert!(gone.0.strong_count() > 0 && gone.1.strong_count() > 0, "waiting there");
+    drop(p);
+    assert_eq!((gone.0.strong_count(), gone.1.strong_count()), (0, 0), "the device and its buffer, held after the program");
+    drop((threads, paused));
+}

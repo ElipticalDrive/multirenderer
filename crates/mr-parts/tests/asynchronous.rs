@@ -2846,6 +2846,9 @@ fn a_buffer_is_given_back_after_the_last_reader_and_never_under_a_dispatch() {
                 frame_stored(&mut p, SCREEN).unwrap_or_else(|f| panic!("{which}: {f}"))[0].1[0]
             })
             .collect();
+        // Whoever ran a section last, the device is closed as the program is gone.
+        drop((p, lib));
+        assert_eq!(Arc::strong_count(&seen), 1, "{which}: the device is held after the program");
         assert_eq!(shown, (1..=FRAMES).map(want).collect::<Vec<_>>(), "{which}");
         let seen = seen.lock().unwrap();
         let (made, heard) = (seen.of("tell", |r| &r.2), seen.of("hear", |r| &r.1));
