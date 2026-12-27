@@ -1,13 +1,13 @@
 # Scores recorded by the guard: KEY, OUTPUT, EQUAL/TOTAL, KIND=COUNT[ largest STEPS by N0,N1,...]..., tab-separated.
 # Written only when asked (`multirenderer scores record`); a later score of a key is judged against it.
 # changed=N/TOTAL of INPUT: of TOTAL values of the output, N differ bit for bit from those of its input INPUT (of the output's type and item count; one field per such input); 0 fails the check.
-span_columns vs cell_map (scalar on cpu)	volume.samples	49104/49104
-span_columns vs cell_map (scalar on cpu)	volume.empty	49104/49104
-span_columns vs cell_map (scalar on cpu)	volume.cursor	49104/49104
-span_columns vs cell_map (scalar on cpu)	held	7836/7836	changed=18245/18270 of changes
-span_columns vs cell_map (scalar on cpu)	state	636/636	changed=108/582 of asked
-span_columns vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	volume.samples	49104/49104
-span_columns vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	volume.empty	49104/49104
-span_columns vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	volume.cursor	49104/49104
-span_columns vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	held	7836/7836	changed=18245/18270 of changes
-span_columns vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	state	636/636	changed=108/582 of asked
+span_columns vs cell_map (scalar on cpu)	volume.samples	61380/61380
+span_columns vs cell_map (scalar on cpu)	volume.empty	61380/61380
+span_columns vs cell_map (scalar on cpu)	volume.cursor	61380/61380
+span_columns vs cell_map (scalar on cpu)	held	7836/7836	changed=19636/19661 of changes
+span_columns vs cell_map (scalar on cpu)	state.samples	61380/61380
+span_columns vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	volume.samples	61380/61380
+span_columns vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	volume.empty	61380/61380
+span_columns vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	volume.cursor	61380/61380
+span_columns vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	held	7836/7836	changed=19636/19661 of changes
+span_columns vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	state.samples	61380/61380
