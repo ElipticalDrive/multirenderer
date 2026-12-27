@@ -4,10 +4,10 @@
 brick_map vs cell_map (scalar on cpu)	volume.samples	61380/61380
 brick_map vs cell_map (scalar on cpu)	volume.empty	61380/61380
 brick_map vs cell_map (scalar on cpu)	volume.cursor	61380/61380
-brick_map vs cell_map (scalar on cpu)	held	7836/7836	changed=19636/19661 of changes
+brick_map vs cell_map (scalar on cpu)	held	9473/9473	changed=17874/19052 of changes
 brick_map vs cell_map (scalar on cpu)	state.samples	61380/61380
 brick_map vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	volume.samples	61380/61380
 brick_map vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	volume.empty	61380/61380
 brick_map vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	volume.cursor	61380/61380
-brick_map vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	held	7836/7836	changed=19636/19661 of changes
+brick_map vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	held	9473/9473	changed=17874/19052 of changes
 brick_map vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	state.samples	61380/61380
