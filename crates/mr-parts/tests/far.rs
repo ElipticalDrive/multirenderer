@@ -9,7 +9,8 @@
 //! Started again, it is connected to anew by what is compiled from then on, and no running program
 //! goes on with it, its state gone. A machine that never answers holds up what names it alone.
 //! A type with parts crosses holding what its readers here read: the far side gives exactly that.
-//! A switch and an edit here leave the far side's nodes running, their state kept; an edit of
+//! A switch and an edit here leave the far side's nodes running, their state kept, also where it
+//! joins sections with nodes there, each holding other values not taken yet; an edit of
 //! what runs there is refused, naming the machine and what differs, compiled anew or handed to
 //! the program running, which runs on. A work group whose units
 //! are on the far machine runs there, its split and join with it. A far side whose components
@@ -347,6 +348,20 @@ impl DynNode for Summed {
 
     fn words(&self) -> Vec<Vec<u32>> {
         vec![self.1.clone()]
+    }
+}
+
+/// How many steps it took since it started.
+struct Piles(u32);
+
+impl DynNode for Piles {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        self.0 += io.input::<Steps>(0).0.len() as u32;
+        io.put_value(0, Box::new(Arc::new(vec![self.0]) as Numbers));
+    }
+
+    fn words(&self) -> Vec<Vec<u32>> {
+        vec![vec![self.0]]
     }
 }
 
@@ -693,7 +708,13 @@ fn library() -> Library {
         new: mr_core::node_maker(|_| Box::new(Cells)),
         ..plus.clone()
     };
+    let piles = Component {
+        inputs: vec![steps("steps").asynchronous()],
+        new: mr_core::node_maker(|_| Box::new(Piles(0))),
+        ..sums.clone()
+    };
     lib.components_mut().extend([
+        ("piles", mr_core::component_maker(move || piles.clone())),
         ("sums", mr_core::component_maker(move || sums.clone())),
         ("still_a", mr_core::component_maker(move || still_a.clone())),
         ("still_b", mr_core::component_maker(move || still_b.clone())),
@@ -737,7 +758,7 @@ fn library() -> Library {
         ("rays_ending", mr_core::component_maker(rays_ending)),
         ("elsewhere", mr_core::component_maker(move || elsewhere.clone())),
     ]);
-    let planted = ["sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "narrow", "wide", "counter", "counter_shows", "still", "ending", "failing", "plus", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
+    let planted = ["piles", "sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "narrow", "wide", "counter", "counter_shows", "still", "ending", "failing", "plus", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
     derived(lib, &planted)
 }
 
@@ -1189,6 +1210,36 @@ fn crossing(case: &str, far: bool) -> mr_core::structure::Assembled {
             let kept = s.node("summed").named("kept").within(a);
             kept.read("numbers", passed.out("more"));
             beside(kept.out("more"));
+        }
+        // Two sections, `a` here and `b` there, or both there, each the sums of what `source` gives,
+        // then how many steps of the input `k` it took; one with `shine`, `joins` reading both.
+        "joined" | "joined_there" => {
+            let v = s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1);
+            let (source, k) = (plus("source"), s.input("Steps").named("k"));
+            source.read("numbers", counted());
+            let sums = |name: &str, there: bool| {
+                let node = |component: &str, what: &str| {
+                    let n = s.node(component).named(&format!("{what}_{name}"));
+                    if there { n.within(a) } else { n }
+                };
+                let (takes, kept, piled, both) = (node("passing", "takes"), node("summed", "kept"), node("piles", "piled"), node("since", "both"));
+                takes.read("numbers", source.out("more")).asynchronous();
+                kept.read("numbers", takes.out("more"));
+                piled.read("steps", k).asynchronous();
+                both.read("now", kept.out("more"));
+                both.read("before", piled.out("more"));
+                let seen = s.node("passing").named(&format!("seen_{name}"));
+                seen.read("numbers", both.out("more")).asynchronous();
+                s.output(seen.out("more")).named(name);
+                both.out("more")
+            };
+            let joins = s.node("shining").named("joins");
+            joins.read("numbers", sums("a", case == "joined_there"));
+            joins.read("glow", sums("b", true));
+            joins.read("view", v);
+            let seen = s.node("passing").named("seen");
+            seen.read("numbers", joins.out("more")).asynchronous();
+            s.output(seen.out("more")).named("o");
         }
         // Sums there of a counter here, read as it is or late.
         "entering" | "entering_late" | "started_over" => {
@@ -1688,6 +1739,65 @@ fn a_switch_starts_over_what_is_made_of_it_across_the_machines() {
     let given = alike("summed_later", &["a"], 4, shone);
     assert_eq!([1, 2, 3].map(|run| given[run][0].1[0]), [2001, 2004, 2004 + 2006]);
     assert_eq!(given[2][0].1[3], 3, "the counter beside it counts on");
+}
+
+/// A switch joining two sections, one of them on a far machine or both, joins them as here: while
+/// they hold other untaken changes of one input each takes each change once, and where what an
+/// earlier change made otherwise had reached one alone, that one's state goes on and the other's
+/// starts over.
+#[test]
+fn a_switch_joins_sections_holding_other_values_across_the_machines() {
+    for case in ["joined", "joined_there"] {
+        let machine = format!("far-{case}-a");
+        let side = start_built(&machine, "k", &format!("crossing {case}"));
+        far::reach(&machine, side.1, key("k"));
+        let s = crossing(case, true);
+        let mut p = waited(&s).unwrap_or_else(|e| panic!("{case}: {e}"));
+        let element = mr_core::InputElement::of("Steps", &[]);
+        let mut given = vec![];
+        for run in 1..=40 {
+            p.finish_preparing().unwrap();
+            match run {
+                8 => {
+                    p.want_outputs(Some(&["a"])).unwrap();
+                    p.set_input("k", &element, vec![1; 2]).unwrap();
+                }
+                // What `source` gives is made otherwise: 1000 more.
+                12 => {
+                    let mut g = s.structure.clone();
+                    g.nodes.push(mr_testing::node_of("more", "plus"));
+                    g.edges.iter_mut().filter(|e| e.to.node == "source").for_each(|e| e.from = mr_testing::end("more.more"));
+                    g.edges.push(mr_testing::link("counted.numbers", "more.numbers"));
+                    p.take_structure(&g);
+                    p.took_structure().expect("builds are waited for").unwrap();
+                }
+                20 => p.set_input("k", &element, vec![1; 3]).unwrap(),
+                21 => {
+                    p.set_knob("v", "shine", 1.0).unwrap();
+                    p.want_outputs(None).unwrap();
+                }
+                32 => p.set_knob("v", "shine", 0.0).unwrap(),
+                _ => {}
+            }
+            let of = p.next_stored().unwrap_or_else(|f| panic!("{case}, run {run}: {f}"));
+            given.push(of.into_iter().map(|(name, words, _)| (name, words.to_vec())).collect::<Vec<_>>());
+            assert_eq!(p.restarted(), Vec::<String>::new(), "{case}, run {run}: the steps started over");
+        }
+        drop(side);
+        // Per run, of each section: the sum of the sevens it took, 1000 for each plus; its steps.
+        let of = |name: &str| -> Vec<[u32; 2]> {
+            let all = given.iter().filter_map(|g| Some(&g.iter().find(|o| o.0 == name)?.1));
+            all.filter(|w| w.len() == 4).map(|w| [w[2] - 1000, w[3] - 1000]).collect()
+        };
+        let (a, b) = (of("a"), of("b"));
+        let begins = |of: &[[u32; 2]]| of.windows(2).filter(|w| w[1][0] < w[0][0]).count();
+        assert_eq!((begins(&a), begins(&b)), (1, 1), "{case}: each starts over once: {a:?}, {b:?}");
+        for of in [&a, &b] {
+            assert!(of.windows(2).all(|w| w[0][1] <= w[1][1]), "{case}: steps lost: {of:?}");
+            let last = of.last().unwrap();
+            assert_eq!((last[0] % 3007, last[1]), (0, 5), "{case}: made since alone, each step once: {of:?}");
+        }
+    }
 }
 
 /// A knob of a node there is set as one of a node here, shown by the next run, the node's state

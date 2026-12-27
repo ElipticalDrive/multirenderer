@@ -13,7 +13,8 @@
 //! and the values of a type of changes waiting for the caller's part, switched: every one arrives
 //! after it; so it does with other nodes of its own, one section become two or two one, its nodes
 //! those of the caller's part before or after: state goes with its node, and what waited still
-//! arrives, but for what was made of what the switch changed; an input node made a section of
+//! arrives, but for what was made of what the switch changed, also where the sections made one hold
+//! other changes of one input, or were not all reached by an earlier switch; an input node made a section of
 //! its own as the program runs gives the value its text states, once; what the
 //! caller counts (a gate's bytes, calls through open values) goes on being counted. A view's
 //! knob of the system itself (`mr_core::of_system`) is switched in no set, every part of the
@@ -1293,9 +1294,10 @@ fn a_history_started_over_takes_nothing_that_waited() {
 }
 
 /// A history whose output is not asked for as the switch is made, its section running nothing then,
-/// starts over all the same once it is asked for again: with the first value made otherwise, what
-/// waited since before going to the history before it (a value an edge). A switch made and unmade
-/// meanwhile starts it over, and with none made it goes on.
+/// starts over all the same once it is asked for again: with the first value made otherwise. Until
+/// that reaches it the old history stands, and goes on with what still waits of before (a value an
+/// edge), all of it dropped then. A switch made and unmade meanwhile starts it over, and with none
+/// made it goes on.
 #[test]
 fn a_switch_resets_a_history_not_asked_for_meanwhile() {
     let lib = planted_library();
@@ -1306,6 +1308,7 @@ fn a_switch_resets_a_history_not_asked_for_meanwhile() {
         vec![("again", "shines_later"), ("more", "ten")],
         vec![("shines.out", "again.x", '~'), ("more.out", "again.glow", ' '), ("v", "again.view", ' '), ("again.out", "trails.x", ' ')],
     );
+    // `waits`: how many values made before may still reach the old history, dropped with it.
     for (name, (nodes, edges), waits, lit) in [("one section on", one, 1, 11), ("two sections on", two, 2, 11), ("switched itself", own, 1, 21)] {
         let nodes = [nodes, vec![("trails", "trails_later"), ("beside", "hands_later")]].concat();
         let mut g = behind_shine(&nodes, &[&edges[..], &trails[..]].concat(), "trails.out");
@@ -2654,6 +2657,124 @@ fn state_and_what_waits_go_with_their_nodes_where_a_switch_joins_sections_or_par
             let [with, across] = last[4..6] else { unreachable!() };
             assert_eq!(with, last[1], "{said}: one step a run of `b`");
             assert!(across <= with && across + 4 >= with, "{said}: {across} steps crossed of {with}");
+        }
+    }
+}
+
+/// A switch joining two sections that hold other untaken changes of one input, the one not asked
+/// for more of them, and one parting them again, at once or once they ran: each state takes each
+/// change once, and none starts over.
+#[test]
+fn sections_holding_other_changes_of_one_input_take_each_once_joined_or_parted() {
+    let lib = planted_library();
+    let nodes = [("a", "counting"), ("b", "counting"), ("joins", "shines"), ("kept_a", "adds_by"), ("kept_b", "adds_by")];
+    let edges = [
+        ("a.out", "joins.x", ' '), ("b.out", "joins.glow", ' '), ("v", "joins.view", ' '),
+        ("k", "kept_a.c", '~'), ("a.out", "kept_a.x", ' '), ("k", "kept_b.c", '~'), ("b.out", "kept_b.x", ' '),
+    ];
+    let mut g = beside_shown(&nodes, &edges, &["kept_a", "kept_b", "joins"]);
+    g.inputs.push(mr_testing::input_node("k", "Steps", &[]));
+    let element = mr_core::InputElement::of("Steps", &[]);
+    for (asked, parted_at_once, runs) in [("kept_a", false, 0), ("kept_b", false, 1), ("kept_a", true, 1), ("kept_b", true, 2)] {
+        let mut p = in_turns(&g, &lib);
+        let (mut set, mut last) = (0, [0; 2]);
+        let mut give = |p: &mut Program, n: u32| {
+            p.set_input("k", &element, vec![1; n as usize]).unwrap();
+            set += n;
+            set
+        };
+        let switch = |p: &mut Program, on: f64| {
+            p.finish_preparing().unwrap();
+            p.set_knob("v", "shine", on).unwrap();
+            assert_eq!(p.switching().unwrap().waiting, None);
+        };
+        run_shown(&mut p);
+        for round in 0..4 {
+            let said = format!("{asked} asked for alone, parted at once {parted_at_once}, {runs} runs, round {round}");
+            // The one asked for takes the first, the other neither.
+            p.want_outputs(Some(&[asked])).unwrap();
+            give(&mut p, 2);
+            (0..6).for_each(|_| _ = p.next_values().unwrap());
+            let all = give(&mut p, 3);
+            (0..runs).for_each(|_| _ = p.next_values().unwrap());
+            switch(&mut p, 1.0);
+            if parted_at_once {
+                switch(&mut p, 0.0);
+            }
+            p.want_outputs(None).unwrap();
+            for run in 0..10 {
+                assert_eq!(p.restarted(), Vec::<String>::new(), "{said}, run {run}: started over");
+                for (last, now) in last.iter_mut().zip(&run_shown(&mut p)) {
+                    assert!(*now == 0 || (*last..=all).contains(now), "{said}, run {run}: {now} after {last} of {all}");
+                    *last = (*last).max(*now);
+                }
+            }
+            assert_eq!(last, [all; 2], "{said}: the steps set, by section");
+            if !parted_at_once {
+                switch(&mut p, 0.0);
+            }
+        }
+    }
+}
+
+/// A switch joining two sections of which one alone was reached by what an earlier change of the
+/// structure made otherwise: the state made since goes on, taking nothing made before, and the
+/// other's starts over, taking all that was made since.
+#[test]
+fn a_section_reached_by_a_switch_goes_on_joined_to_one_not_reached() {
+    let lib = planted_library();
+    // Of a section each: a history of what `source` hands on, and the sum of the steps `relay` does.
+    // `both` joins the two with `shine`.
+    let nodes = [
+        ("source", "hands"), ("strides", "striding"), ("others", "striding"), ("relay", "relays"), ("both", "shines"),
+        ("history_a", "trails_later"), ("history_b", "trails_later"), ("sum_a", "adds_by"), ("sum_b", "adds_by"),
+    ];
+    let edges = [
+        ("one.out", "source.x", ' '), ("strides.out", "relay.x", '~'),
+        ("source.out", "history_a.x", '~'), ("history_a.out", "history_a.last", '<'), ("relay.out", "sum_a.c", '~'), ("history_a.out", "sum_a.x", ' '),
+        ("source.out", "history_b.x", '~'), ("history_b.out", "history_b.last", '<'), ("relay.out", "sum_b.c", '~'), ("history_b.out", "sum_b.x", ' '),
+        ("history_a.out", "both.x", ' '), ("history_b.out", "both.glow", ' '), ("v", "both.view", ' '),
+    ];
+    let g = beside_shown(&nodes, &edges, &["history_a", "sum_a", "history_b", "sum_b", "both"]);
+    let mut otherwise = g.clone();
+    for (to, from) in [("source", "ten"), ("relay", "others")] {
+        otherwise.edges.iter_mut().filter(|e| e.to.node == to).for_each(|e| e.from.node = from.into());
+    }
+    for (reached, ours, others) in [(["history_a", "sum_a"], [0, 1], [2, 3]), (["history_b", "sum_b"], [2, 3], [0, 1])] {
+        for runs in 6..10 {
+            let said = format!("{} reached, {runs} runs", reached[0]);
+            let mut p = in_turns(&g, &lib);
+            let given = |p: &mut Program| -> Vec<u32> {
+                let given = p.next_values().unwrap();
+                let first = |of: &str| given.iter().find(|o| o.name == of).and_then(|o| o.words.first().copied()).unwrap_or(0);
+                ["history_a", "sum_a", "history_b", "sum_b"].map(first).to_vec()
+            };
+            (0..8).for_each(|_| _ = given(&mut p));
+            p.want_outputs(Some(&reached)).unwrap();
+            (0..4).for_each(|_| _ = given(&mut p));
+            hand(&mut p, &otherwise).unwrap();
+            let mut last = [0; 2];
+            for _ in 0..runs {
+                let got = given(&mut p);
+                last = [0, 1].map(|k| if got[ours[k]] == 0 { last[k] } else { got[ours[k]] });
+            }
+            assert!(last[0] >= 20 && last[0] % 10 == 0 && last[1] > 0, "{said}: not reached: {last:?}");
+            p.finish_preparing().unwrap();
+            p.set_knob("v", "shine", 1.0).unwrap();
+            assert_eq!(p.switching().unwrap().waiting, None);
+            p.want_outputs(None).unwrap();
+            let mut seen = vec![];
+            for _ in 0..14 {
+                let got = given(&mut p);
+                seen.push(got.clone());
+                let now = ours.map(|k| got[k]);
+                assert!(now[0] == 0 || now[0] == last[0] || now[0] == last[0] + 10, "{said}: a history made since, after {last:?}: {seen:?}");
+                assert!(now[1] == 0 || now[1] >= last[1], "{said}: a sum made since, after {last:?}: {seen:?}");
+                last = [0, 1].map(|k| last[k].max(now[k]));
+            }
+            let end = seen.last().unwrap();
+            assert!(end[others[0]] >= 40 && end[others[0]] % 10 == 0, "{said}: the other's history: {seen:?}");
+            assert_eq!(end[ours[1]], end[others[1]], "{said}: each step made since, by state: {seen:?}");
         }
     }
 }

@@ -6,9 +6,14 @@ values reach it: [Timing](timing.md).
 ### G37 What a section keeps
 
 - Every section, the main one or any other, keeps its state when a switch of a feature (see
-  [Features](features.md)) changes its nodes, except state made from what the switch changed. Its
-  values still waiting to be read are lost only where they were made from what changed (owner,
-  2026-12-26).
+  [Features](features.md)) changes its nodes, except what lies downstream of what the switch
+  changed. That is dropped whole, state and values still waiting to be read alike, whatever
+  boundary lies between: section, unit or machine (owner, 2026-12-26).
+- A section drops it as the first new value reaches it. Until then the old picture stands, made
+  wholly of old state; an old value still taken by then goes into state that is dropped with it
+  (owner, 2026-12-26).
+- What is asked for over the way back of an edge ([G27]) is not downstream: a switch of the lighting
+  never throws away the loaded world (owner, 2026-12-26).
 - **◇** State belongs to its node, and a waiting value to the edge it waits on. Where a switch
   makes two sections of one, one of two, or moves a node into another, the state goes with its
   node and the value is read over its edge, by the same rule.

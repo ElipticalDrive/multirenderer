@@ -1,4 +1,6 @@
-//! What a switch starts over in the sections reading what it made otherwise, however far on.
+//! What a switch starts over in the sections reading what it made otherwise, however far on: all
+//! that is downstream of it, whatever boundary lies between, in each section as the first new value
+//! reaches it.
 //!
 //! What starts over inside a section is decided as its program takes over ([`super::take_over`]);
 //! what is made otherwise there says so by what it gives: every value crossing an asynchronous
@@ -8,8 +10,9 @@
 //! since that switch too. The input filling that state is asked for whole
 //! ([`Program::restarted`]), and the value that arrived, which may be a part of it or the whole
 //! already, is among what is given then: it is none for that state ([`Program::filled_again`]).
-//! So nothing waits: a value made before still goes to the state made
-//! before, and the state that started over holds none. No section is told of another; one that runs nothing
+//! So nothing waits: until then the old picture stands, made wholly of old state. A value made
+//! before and taken meanwhile goes into that state, which is dropped with it; the state that started
+//! over holds none. No section is told of another; one that runs nothing
 //! as the switch is made, no output it makes asked for, learns it the same way once it is again.
 //!
 //! A section on a cycle with others reads back what it gave. As it starts over, the values
@@ -19,6 +22,10 @@
 //! those made before are dropped ([`Program::awaits`]). The same switch arriving by a second way,
 //! once what it makes otherwise was given on, is said on as a change of its own, for those reading
 //! it to start over again: what they took between held what the second way brought before.
+//!
+//! Sections joined by a switch, one of them reached by an earlier one and another not, are a section
+//! that was reached: nothing made before is taken any more, the state made since goes on, and that
+//! of the other's nodes starts over with the next value ([`Known::behindhand`]).
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     sync::{
@@ -47,6 +54,11 @@ pub(crate) struct Known {
     made: HashMap<String, Since>,
     /// Per arriving node, by id, those the last value it took was made since; none before the first.
     took: HashMap<String, Since>,
+    /// Per arriving node, by id, where a switch joined sections one of which took a value made
+    /// since more than another did: the nodes of each such other, by id, and what its last was made
+    /// since. The section is reached by what those switches made otherwise, so nothing made before
+    /// is taken; the state of these nodes starts over with the next value.
+    behindhand: HashMap<String, Vec<(HashSet<String>, Since)>>,
     /// Per arriving node made of what this section gives, by id, those a value must be made
     /// since to be taken.
     awaited: HashMap<String, BTreeSet<u64>>,
@@ -144,7 +156,8 @@ impl Known {
     /// Whether a value of arriving node `id` made since `since` is taken: none made before what is
     /// made of it started over with a switch, or before what it comes back from did.
     pub(crate) fn takes(&self, id: &str, since: &Since) -> bool {
-        self.awaited.get(id).is_none_or(|a| a.is_subset(since)) && self.coming.get(id).is_none_or(|c| since.last() >= Some(c))
+        let reached = || !self.behindhand.contains_key(id) || since.last() >= self.took.get(id).and_then(|t| t.last());
+        self.awaited.get(id).is_none_or(|a| a.is_subset(since)) && self.coming.get(id).is_none_or(|c| since.last() >= Some(c)) && reached()
     }
 
     /// The nodes, by id, whose values are made otherwise by `switch`.
@@ -183,17 +196,24 @@ impl Program {
     }
 
     /// Goes on knowing what `old`, whose nodes it takes over by `map` ([`Program::mapping`]), did,
-    /// those made otherwise made so by `switch`. Of an arriving node of several, what each knows.
+    /// those made otherwise made so by `switch`. Of an arriving node of several, what any knows, the
+    /// nodes of one that knows less behindhand.
     pub(super) fn knows_as(&mut self, old: &Program, map: &super::take_over::Mapping, switch: u64) {
         let had = &old.known;
         let ids: HashSet<String> = map.had.iter().map(|&n| self.plan.nodes[n].id.clone()).collect();
         let arriving: HashSet<String> = self.known.fills.keys().map(|&n| self.plan.nodes[n].id.clone()).collect();
         for (id, since) in had.took.iter().filter(|(id, _)| arriving.contains(*id)) {
-            // Made before a switch for either, it is for the state made of both.
             let known = self.known.took.entry(id.clone()).or_insert_with(|| since.clone());
             if known != since {
-                *known = Arc::new(known.intersection(since).copied().collect());
+                Arc::make_mut(known).extend(since.iter());
             }
+            // Of each its nodes, till all took over ([`Program::knows_new`]).
+            let (mut up, each) = (ids.clone(), self.known.behindhand.entry(id.clone()).or_default());
+            for (nodes, since) in had.behindhand.get(id).into_iter().flatten() {
+                up.retain(|n| !nodes.contains(n));
+                each.push((nodes & &ids, since.clone()));
+            }
+            each.push((up, since.clone()));
         }
         for (id, &switch) in had.coming.iter().filter(|(id, _)| arriving.contains(*id)) {
             let coming = self.known.coming.entry(id.clone()).or_default();
@@ -219,11 +239,19 @@ impl Program {
     pub(super) fn knows_new(&mut self, never: &[usize], switch: u64) {
         let new: Vec<usize> = never.iter().copied().filter(|&n| !self.known.arrives(n)).collect();
         self.made_since(new, &BTreeSet::from([switch]));
+        let Known { behindhand, took, .. } = &mut self.known;
+        behindhand.retain(|id, each| {
+            each.retain(|(nodes, since)| !nodes.is_empty() && took.get(id) != Some(since));
+            !each.is_empty()
+        });
         // A node now made of what arrived before is made since what that was.
         let took: Vec<(usize, Since)> =
             self.known.fills.keys().filter_map(|&n| Some((n, self.known.took.get(&self.plan.nodes[n].id)?.clone()))).collect();
         for (n, since) in took.into_iter().filter(|(_, since)| !since.is_empty()) {
-            let of = self.made_of(&[n]);
+            let mut of = self.made_of(&[n]);
+            for (nodes, _) in self.known.behindhand.get(&self.plan.nodes[n].id).into_iter().flatten() {
+                of.retain(|&m| !nodes.contains(&self.plan.nodes[m].id));
+            }
             self.made_since(of, &since);
         }
     }
@@ -260,31 +288,38 @@ impl Program {
 
     /// What arrived for the run beginning, `taken`: per arriving node, the switches its value was
     /// made since. State made of one made since a switch the node's value before was not starts
-    /// over; the arriving nodes whose values, taken too, were made before what they come back
-    /// from started over: none any more. Refused where a far machine cannot start over what is
-    /// made of them there.
+    /// over, of a node of several sections before that of those it is news to; the arriving nodes
+    /// whose values, taken too, were made before what they come back from started over: none any
+    /// more. Refused where a far machine cannot start over what is made of them there.
     pub(super) fn arrived_since(&mut self, taken: Vec<(String, Since)>) -> Result<Vec<String>, String> {
         let mut news = vec![];
         for (id, since) in &taken {
             let was = self.known.took.get(id);
-            if was.is_some_and(|w| Arc::ptr_eq(w, since) || w == since) {
+            let behindhand = self.known.behindhand.remove(id).unwrap_or_default();
+            if behindhand.is_empty() && was.is_some_and(|w| Arc::ptr_eq(w, since) || w == since) {
                 continue;
             }
+            let n = self.plan.nodes.iter().position(|n| n.id == *id).expect("an arriving node");
+            news.extend(behindhand.into_iter().map(|(nodes, was)| (n, since.difference(&was).copied().collect(), true, Some(nodes))));
             let was = self.known.took.insert(id.clone(), since.clone());
             let awaited = self.known.awaited.remove(id).unwrap_or_default();
             self.known.coming.remove(id);
             let known = |s: &u64| awaited.contains(s) || was.as_ref().is_some_and(|w| w.contains(s));
             let new: BTreeSet<u64> = since.iter().filter(|s| !known(s)).copied().collect();
             if !new.is_empty() {
-                news.push((self.plan.nodes.iter().position(|n| n.id == *id).expect("an arriving node"), new, was.is_some()));
+                news.push((n, new, was.is_some(), None));
             }
         }
         if news.is_empty() {
             return Ok(vec![]);
         }
-        let mut seeds = vec![];
-        for (n, mut new, before) in news {
-            let of = self.made_of(&[n]);
+        let (mut seeds, mut over) = (vec![], HashSet::new());
+        for (n, mut new, before, nodes) in news {
+            let mut of = self.made_of(&[n]);
+            if let Some(nodes) = nodes {
+                of.retain(|&m| nodes.contains(&self.plan.nodes[m].id));
+                of.extend(self.made_of(&of.iter().copied().collect::<Vec<_>>()));
+            }
             if before {
                 // Said on before, by another way: a change of its own to those told.
                 let told = |&m: &usize| self.known.made.get(&self.plan.nodes[m].id).is_some_and(|s| new.is_subset(s));
@@ -292,22 +327,22 @@ impl Program {
                     new.insert(another());
                 }
                 seeds.push(n);
+                over.extend(&of);
             }
             self.made_since(of, &new);
         }
         if !seeds.is_empty() {
-            self.start_over_of(&seeds)?;
+            self.start_over_of(&seeds, over)?;
         }
         let stale = |(id, _): &(String, Since)| self.known.awaited.contains_key(id);
         Ok(taken.into_iter().filter(stale).map(|(id, _)| id).collect())
     }
 
-    /// Starts over the state made of arriving nodes `seeds`, however far on, as a switch in this
+    /// Starts over the state of the nodes `of`, made of arriving nodes `seeds`, as a switch in this
     /// section does what it makes otherwise.
-    fn start_over_of(&mut self, seeds: &[usize]) -> Result<(), String> {
-        let of = self.made_of(seeds);
+    fn start_over_of(&mut self, seeds: &[usize], of: HashSet<usize>) -> Result<(), String> {
         let mut told = Ok(());
-        for n in 0..self.plan.nodes.len() {
+        for n in (0..self.plan.nodes.len()).filter(|n| of.contains(n)) {
             let Some(run) = self.far_run(n) else { continue };
             let bound = self.plan.nodes[n].bound.iter().enumerate();
             let other = |s: usize| self.plan.writer.get(&self.plan.late_source(s)).is_some_and(|w| of.contains(&w.0) || seeds.contains(&w.0));
