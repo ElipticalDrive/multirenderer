@@ -53,27 +53,31 @@ fn with_one_ray() -> Library {
     lib
 }
 
-/// The words of the third frame of `g` fed `world`; `None` where its device is not here.
+/// The words of the third frame of `g` fed `world`, each taken settled; `None` where its device is
+/// not here.
 fn third(g: &BuiltStructure, world: &str) -> Option<Vec<u32>> {
     let lib = with_one_ray();
     let options = Options { builds: mr_core::Builds::Wait, ..Default::default() };
     let program = mr_testing::compiled(g, &lib, options)?.unwrap_or_else(|e| panic!("{e:?}"));
     let mut fed = mr_parts::Fed::with(program, world).unwrap();
     mr_parts::set_size(&mut fed, SCREEN).unwrap();
-    fed.frame().unwrap();
-    fed.frame().unwrap();
+    fed.frame_settled().unwrap();
+    fed.frame_settled().unwrap();
+    fed.program.settle();
     Some(mr_testing::frame_stored(&mut fed, SCREEN).unwrap().remove(0).1.to_vec())
 }
 
-/// The words of the third frame of `g`, its input `sun` fed a sun 0.3 radians across.
+/// The words of the third frame of `g`, each taken settled, its input `sun` fed a sun 0.3 radians
+/// across.
 fn third_fed(g: &BuiltStructure) -> Vec<u32> {
     let lib = with_one_ray();
     let g = mr_testing::fed_by(&lib, g, &[("sun", "day_light", &[("hour", 10.0), ("latitude", 45.0), ("sun_size", 0.3)])]);
     let p = Program::compile_fed(&g, &lib, Default::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let mut fed = mr_testing::fed(p);
     mr_parts::set_size(&mut fed, SCREEN).unwrap();
-    fed.frame().unwrap();
-    fed.frame().unwrap();
+    fed.frame_settled().unwrap();
+    fed.frame_settled().unwrap();
+    fed.program.settle();
     mr_testing::frame_stored(&mut fed, SCREEN).unwrap().remove(0).1.to_vec()
 }
 

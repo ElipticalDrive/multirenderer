@@ -20,7 +20,7 @@ mr_core::roles! { out { table, out } }
 
 const SCREEN: [u32; 2] = [64, 40];
 
-/// The images of the third frame of `g` (the world arrives on the first; the third runs after
+/// The images of the third frame of `g` (each taken settled, the world in it; the third runs after
 /// any frame that checks a build), and the calls made through dynamic forms in it; `None` where
 /// its devices cannot be opened here.
 fn counted(g: &Generated, options: Options) -> Option<(Vec<(String, Image)>, u64)> {
@@ -29,8 +29,9 @@ fn counted(g: &Generated, options: Options) -> Option<(Vec<(String, Image)>, u64
         made => made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}")),
     };
     mr_parts::set_size(&mut p, SCREEN).unwrap();
-    p.frame().unwrap();
-    p.frame().unwrap();
+    p.frame_settled().unwrap();
+    p.frame_settled().unwrap();
+    p.program.settle();
     let open = p.program.open_calls();
     open.counting(true);
     let out = p.frame().unwrap();

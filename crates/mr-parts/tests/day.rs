@@ -39,9 +39,7 @@ fn at(hour: f64) -> Image {
     let g = fed_by(&lib, &built(text), &[("sun", "day_light", &day), ("sky", "day_lights", &day)]);
     let mut p = Program::compile_fed(&g, &lib, Default::default()).map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}"));
     mr_parts::set_size(&mut p, SCREEN).unwrap();
-    p.frame().unwrap();
-    p.frame().unwrap();
-    let out = p.frame().unwrap();
+    let out = p.frame_settled().unwrap();
     mr_parts::images(&out, Some(SCREEN)).remove(0).1
 }
 
@@ -216,7 +214,7 @@ fn a_world_feeding_a_light_that_moves_changes_the_lit_frame() {
             let feeder = mr_parts::Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
             let mut fed = mr_parts::Fed::of(p, feeder);
             mr_parts::set_size(&mut fed, SCREEN).unwrap();
-            let mut frame = || mr_parts::images(&fed.frame().unwrap(), Some(SCREEN)).remove(0).1;
+            let mut frame = || mr_parts::images(&fed.frame_settled().unwrap(), Some(SCREEN)).remove(0).1;
             let (_, second, third) = (frame(), frame(), frame());
             assert_ne!(second.rgb, third.rgb, "{world}: a light moved, the frame did not");
         }

@@ -8,7 +8,7 @@
 use mr_core::check::{Sampling, TRUTH, check};
 use mr_core::structure::BuiltStructure;
 use mr_core::{Builds, Component, Invalid, Library, Options, Program, Why};
-use mr_testing::{built, edge_mut, end, fed_by, frame_stored, link, on_gpu, unopened};
+use mr_testing::{built, edge_mut, end, fed_by, frame_stored, link, on_gpu, settled_at, unopened};
 
 const SCREEN: [u32; 2] = [64, 40];
 const COLOURED: (&str, i32) = ("coloured_shadows", 1);
@@ -77,7 +77,9 @@ fn said(g: &BuiltStructure, lib: &Library, fuse: bool) -> Option<Said> {
     let provider = p.plan().nodes.iter().find(|n| n.id == "share").expect("the provider");
     let share = provider.decl.outputs[0].element.expect("an element").element("wgsl").expect("in WGSL").name.to_string();
     let mut p = mr_testing::fed(p);
-    frame_stored(&mut p, SCREEN).unwrap();
+    // Settled, so that both frames show the world and the lights.
+    settled_at(&mut p, SCREEN).unwrap();
+    p.program.settle();
     let open = p.program.open_calls();
     open.counting(true);
     let mut out = frame_stored(&mut p, SCREEN).unwrap();
