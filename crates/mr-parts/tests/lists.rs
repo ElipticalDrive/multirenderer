@@ -57,10 +57,10 @@ fn merge() -> Component {
     component(vec![words("in").list().optional()], vec![once(&[0])], |k| Box::new(Merge { members: k.list_in(0), own: vec![] }))
 }
 
-/// [`merge`] needing a member.
+/// [`merge`] needing a member, its items of a type synchronous only.
 fn merge_some() -> Component {
     let c = merge();
-    Component { inputs: vec![words("in").list()], ..c }
+    Component { inputs: vec![words("in").modes(mr_core::asking::Modes::SYNCHRONOUS).list()], ..c }
 }
 
 /// Of the type of [`merge`], with no list: its one item is 7.
@@ -233,7 +233,7 @@ fn a_lists_method_hands_it_a_member_more() {
 }
 
 /// Each member has its own timing: a late one is empty in the first run, then the run before's;
-/// an asynchronous one is taken where the list declares it, and refused where it does not.
+/// an asynchronous one is taken where the list's type supports it, and refused where it does not.
 #[test]
 fn each_member_has_its_own_timing() {
     let late = around("merge", |s, m| {

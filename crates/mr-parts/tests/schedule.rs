@@ -25,6 +25,9 @@ use mr_testing::built;
 struct Seen {
     /// Per run of a planted node, in the order they began: its knob `id`, what it gave.
     runs: Mutex<Vec<(u32, u32)>>,
+    /// Per run of a node of one input that found a value there: its knob `id`, the value's number on
+    /// its edge, the count it holds.
+    read: Mutex<Vec<(u32, u64, u32)>>,
     /// The knob `id` of each and the threads it ran on.
     by: Mutex<HashSet<(u32, ThreadId)>>,
     /// The runs of a node with the knob `held` beyond this many are held until it is raised.
@@ -35,11 +38,21 @@ struct Seen {
 
 impl Seen {
     fn new(let_: u64) -> Arc<Seen> {
-        Arc::new(Seen { runs: Mutex::default(), by: Mutex::default(), let_: AtomicU64::new(let_), under_way: AtomicUsize::new(0) })
+        Arc::new(Seen { runs: Mutex::default(), read: Mutex::default(), by: Mutex::default(), let_: AtomicU64::new(let_), under_way: AtomicUsize::new(0) })
     }
 
     fn runs(&self) -> Vec<(u32, u32)> {
         self.runs.lock().unwrap().clone()
+    }
+
+    /// What arrived at node `id`, in order: the count each value holds. A run none arrived in reads
+    /// the value held, under the number it had. A source's k-th value holds k and is number k:
+    /// one given twice has a number not its own.
+    fn arrived(&self, id: u32) -> Vec<u32> {
+        let mut read: Vec<(u64, u32)> = self.read.lock().unwrap().iter().filter(|r| r.0 == id).map(|r| (r.1, r.2)).collect();
+        assert!(read.iter().all(|&(number, count)| number == u64::from(count)), "number and count: {read:?}");
+        read.dedup_by_key(|r| r.0);
+        read.into_iter().map(|r| r.1).collect()
     }
 
     fn runs_of(&self, id: u32) -> usize {
@@ -72,6 +85,10 @@ impl DynNode for Step {
             assert!(start.elapsed() < Duration::from_secs(30), "nothing let the run go on");
             std::thread::sleep(Duration::from_millis(1));
         }
+        if let (1, Some((first, last))) = (self.inputs, io.number(0)) {
+            assert_eq!(first, last, "a whole value is one");
+            self.seen.read.lock().unwrap().push((self.id, last, io.input::<Vec<u32>>(0).first().map_or(0, |v| v % 1000)));
+        }
         let read = (0..self.inputs).map(|i| io.input::<Vec<u32>>(i).first().copied().unwrap_or(0) % 1000);
         let gives = read.fold(0, |sum, v| sum * 10 + v) * 1000 + self.runs % 1000;
         self.seen.runs.lock().unwrap().push((self.id, gives));
@@ -90,7 +107,7 @@ fn step(seen: &Arc<Seen>, inputs: &'static [&'static str]) -> mr_core::MakeCompo
     mr_core::component_maker(move || {
         let seen = seen.clone();
         Component {
-            inputs: inputs.iter().map(|&n| numbers(n)).collect(),
+            inputs: inputs.iter().map(|&n| numbers(n).reads_number()).collect(),
             outputs: vec![numbers("out")],
             knobs: vec![knob("id"), knob("held"), knob("crash_at")],
             functions: vec![FnDecl {
@@ -216,7 +233,12 @@ fn a_part_runs_only_once_its_inputs_are_there() {
         while got.len() < 5 {
             assert!(start.elapsed() < Duration::from_secs(60), "no value came: {got:?}");
             let before = traffic.taken();
-            got.extend(Some(values(&mut p).unwrap()[0] / 1000).filter(|&v| v > 0));
+            let given = values(&mut p).unwrap()[0] / 1000;
+            got = seen.arrived(1);
+            // A value held stays: what the run gave is the last that arrived.
+            assert_eq!(given, got.last().copied().unwrap_or(0));
+            // Taken from the edge as often as a new one was read.
+            assert_eq!(p.arrived().iter().map(|a| a.1).sum::<u64>(), got.len() as u64, "{got:?}");
             crossed.insert(traffic.taken() - before);
         }
         assert_eq!(got, [1, 2, 3, 4, 5], "each value once, in order");
@@ -278,7 +300,7 @@ fn a_cycle_of_asynchronous_edges_does_not_wait_on_itself() {
         until(&mut p, "the cycle stopped", || seen.runs_of(0) >= 10 && seen.runs_of(1) >= 10);
         let took = |id: u32| -> Vec<u32> { seen.runs().iter().filter(|r| r.0 == id).map(|r| r.1 / 1000).collect() };
         assert!(took(0)[0] == 0 || took(1)[0] == 0, "the first to run found a value");
-        let came = [0, 1].map(|id| took(id).into_iter().filter(|&v| v > 0).collect::<Vec<u32>>());
+        let came = [0, 1].map(|id| seen.arrived(id));
         assert!(came.iter().all(|c| c.len() >= 5 && c.windows(2).all(|w| w[0] < w[1])), "{came:?}");
         // `b` runs for `a` alone, which misses none; `a` for the caller too.
         assert!(came[0].iter().copied().eq(1..=came[0].len() as u32), "{came:?}");

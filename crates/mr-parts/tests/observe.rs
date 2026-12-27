@@ -141,6 +141,7 @@ fn observed_with_every_timing() {
         let edits = 24.0;
         let g = structure("plain");
         let lib = mr_parts::library();
+        let world = mr_testing::world(&g).to_string();
         let (mut late, mut late_open, mut gated) = (0, 0, 0);
         for k in 0..g.edges.len() {
             let edge = shown(&g.edges[k]);
@@ -168,8 +169,12 @@ fn observed_with_every_timing() {
                     late += 1;
                 }
             }
-            // Gated: the value after the gate.
+            // Gated: the value after the gate, in its frame (the world's edge said synchronous: a
+            // program saying nothing has it asynchronous, its gate a section of its own).
             let mut obs = g.clone();
+            if g.edges[k].from.node == world {
+                obs.edges[k].timing = Timing::InRun { fuse: None, said: true };
+            }
             obs.edges[k].gates = vec![GateSpec { knobs: vec![("latency".into(), 0.0)], ..Default::default() }];
             obs.edges[k].observe = Some(SEEN.into());
             match compile(&obs, true, edits).unwrap() {
@@ -193,6 +198,10 @@ fn observed_with_every_timing() {
         let g = structure("plain");
         let mut streamed = 0;
         for k in 0..g.edges.len() {
+            // Open functions hand out a handle, no value to compare with an output's.
+            if open(&lib, &g, &g.edges[k].from) {
+                continue;
+            }
             let edge = shown(&g.edges[k]);
             let mut obs = g.clone();
             obs.edges[k].timing = Timing::asynchronous();
@@ -500,8 +509,9 @@ fn an_edge_a_producer_reads_is_observed() {
             } else {
                 let j = plain.iter().position(|w| named(w, SEEN) == Some(seen)).unwrap_or_else(|| panic!("{at}, frame {frames}: a value the world never gave"));
                 assert!(j >= last, "{at}, frame {frames}: the world's value {j} after {last}");
+                // One seen again is held or read again: no value of its own.
+                arrived += usize::from(j > last);
                 last = j;
-                arrived += 1;
             }
             frames += 1;
             std::thread::sleep(std::time::Duration::from_millis(10));

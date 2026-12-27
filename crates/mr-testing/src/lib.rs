@@ -312,6 +312,16 @@ pub fn fed(program: Program) -> Fed {
     Fed::with(program, tests_world()).unwrap_or_else(|e| panic!("{e}"))
 }
 
+/// The first frame of `p`, taken once what it is fed went through its sections
+/// ([`Program::settle`]): what a node makes of a world comes over an asynchronous edge, so a frame
+/// not waiting for it may show the world without it.
+pub fn first_settled(p: &mut Fed) -> Vec<Output> {
+    p.feeder.feed(&mut p.program).unwrap_or_else(|e| panic!("{e}"));
+    mr_parts::frames::number(&mut p.program, 1).unwrap_or_else(|e| panic!("{e}"));
+    p.program.settle();
+    p.program.next_values().unwrap_or_else(|e| panic!("{e}"))
+}
+
 /// A program whose frames feed the worlds of its input nodes first: a [`Fed`] by its feeder,
 /// a bare [`Program`] by the tests' world at its default settings, a value refused ignored (a failed
 /// program refuses every value; its frame says why).

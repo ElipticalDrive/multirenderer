@@ -288,7 +288,10 @@ fn library() -> Library {
         };
         mr_core::component_maker(move || c.clone())
     };
-    let colour = || Port { name: "in", ..bare::found().colour.clone() };
+    // The library's colours cross no asynchronous edge; read here by a type that lets them, so that
+    // what such an edge does to a colour is seen too.
+    let modes = mr_core::asking::Modes::SYNCHRONOUS.or_other();
+    let colour = || Port { name: "in", ..bare::found().colour.clone() }.modes(modes);
     let once = |read| (read, Out::One, Domain::Once);
     let parts = [
         ("seen", part(colour(), numbers("out"), once(Access::AtAny), || Box::new(WordsOf(stored(), false)))),

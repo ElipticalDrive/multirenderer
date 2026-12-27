@@ -117,7 +117,11 @@ fn a_late_edge_carries_the_previous_frame() {
     // Per (structure family, edge, fuse), the frames of its first structure: the others equal them.
     let mut families: std::collections::HashMap<(String, String, bool), Vec<Image>> = Default::default();
     for name in NAMES {
-        let g = structure(name);
+        let mut g = structure(name);
+        // The world's edges said synchronous, so that the edge marked late alone is late. Left
+        // asynchronous beside a late one, they are a section's that reads itself: a run late too.
+        let world = mr_testing::world(&g).to_string();
+        g.edges.iter_mut().filter(|e| e.from.node == world).for_each(|e| e.timing = Timing::InRun { fuse: None, said: true });
         let family = name.trim_end_matches(".rs").split('-').next().unwrap().to_string();
         for fuse in [true, false] {
             let Some(plain) = compile(&g, fuse) else {

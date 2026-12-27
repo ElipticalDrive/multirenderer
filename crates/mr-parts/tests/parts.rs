@@ -459,10 +459,13 @@ fn counting(c: Counts) -> Component {
 }
 
 /// Node `N`: what it takes, `v` of its first element and its part (0 and none where nothing
-/// arrived), given on; a state (its runs), copied as words.
+/// arrived), given on; a state (its runs and the number of the value taken last), copied
+/// as words.
 struct Relay<const N: u32> {
     seen: Arc<Seen>,
     runs: u32,
+    /// The number of the value taken last (0: none).
+    number: u64,
     takes: bool,
     gives: bool,
 }
@@ -472,19 +475,22 @@ impl<const N: u32> DynNode for Relay<N> {
         self.seen.hold_then_crash(N);
         self.runs += 1;
         let x: Vec<One<Option<u32>>> = elements(io, 0, self.takes);
-        let x = x.into_iter().next().unwrap_or(One { v: 0, twice: self.takes.then_some(0) });
+        // In a run none arrived in, the value held under the number it had: handed on once.
+        let number = io.number(0).map_or(0, |n| n.1);
+        let held = std::mem::replace(&mut self.number, number) == number;
+        let x = x.into_iter().next().filter(|_| !held).unwrap_or(One { v: 0, twice: self.takes.then_some(0) });
         put_elements(io, 0, self.gives, &[x], carried);
     }
     fn words(&self) -> Vec<Vec<u32>> {
         self.seen.crash(N, 1);
-        vec![vec![self.runs]]
+        vec![vec![self.runs, self.number as u32]]
     }
     fn takes_words(&self) -> bool {
         true
     }
     fn take_words(&mut self, words: Vec<Vec<u32>>) {
         self.seen.crash(N, 2);
-        self.runs = words[0][0];
+        (self.runs, self.number) = (words[0][0], u64::from(words[0][1]));
     }
 }
 
@@ -503,9 +509,9 @@ fn relay<const N: u32>(seen: Arc<Seen>) -> Component {
     };
     let new = move |k: &mr_core::Knobs| -> Box<dyn DynNode> {
         seen.crash(N, 3);
-        Box::new(Relay::<N> { seen: seen.clone(), runs: 0, takes: k.input_holds(0, "twice"), gives: k.output_holds(0, "twice") })
+        Box::new(Relay::<N> { seen: seen.clone(), runs: 0, number: 0, takes: k.input_holds(0, "twice"), gives: k.output_holds(0, "twice") })
     };
-    component(vec![one("x")], vec![one("out").carries("x")], f, new, "", "")
+    component(vec![one("x").reads_number()], vec![one("out").carries("x")], f, new, "", "")
 }
 
 /// How often the node `kept` gave its value, and its output with the part or without: kept
@@ -1689,6 +1695,11 @@ fn observe(p: &mut Program, g: &BuiltStructure, from: &str, on: bool) -> Result<
     p.observe(k, on.then_some("seen"))
 }
 
+/// How many values of node `of` the part reading it took so far.
+fn taken(p: &Program, of: &str) -> u64 {
+    p.arrived().iter().find(|a| a.0 == of).map_or(0, |a| a.1)
+}
+
 /// The output `name` of a frame's.
 fn named<'a>(frame: &'a [(String, Vec<u32>)], name: &str) -> &'a Vec<u32> {
     &frame.iter().find(|o| o.0 == name).unwrap_or_else(|| panic!("no output {name}")).1
@@ -1854,10 +1865,12 @@ fn a_producer_s_edge_observed_while_running_holds_all_parts() {
             let start = std::time::Instant::now();
             while !(value && shown) {
                 assert!(start.elapsed().as_secs() < 30, "{at}: never arrived");
+                let before = taken(p, "p");
                 let got = sorted_words(p);
                 let a = named(&got, "a");
                 assert!(*a == expect(|v| v) || a.iter().all(|v| *v == 0), "{at}: {a:?}");
-                value |= *a == expect(|v| v);
+                // One that arrived in this run, not the one held since before.
+                value |= taken(p, "p") > before && *a == expect(|v| v);
                 if seen {
                     let s = named(&got, "seen");
                     assert!(s.is_empty() || *s == wide, "{at}: {s:?}");
@@ -1982,17 +1995,24 @@ fn open_functions_of_a_producer_observed_while_running_hold_all_parts() {
         for inside in [false, true] {
             let text = body(how, inside);
             let Some((mut p, _)) = compiled(&seen, &text) else { continue };
-            let mut last = 0;
+            let (mut last, mut last_seen) = (0, 0);
             let mut arrive = |p: &mut Program, seen: bool, at: &str| {
                 let start = std::time::Instant::now();
                 let (mut came, mut shown) = (0, 0);
                 while came < 3 || (seen && shown < 2) {
                     assert!(start.elapsed().as_secs() < 30, "{at}: {came} came, {shown} shown");
+                    let of = if inside { "r" } else { "k" };
+                    let before = taken(p, of);
                     let got = sorted_words(p);
                     let r = named(&got, "s");
                     let count = r.first().map_or(0, |v| v.saturating_sub(base(0)));
                     if count > 0 {
                         assert_eq!(*r, expect(|v| v + count), "{at}");
+                    }
+                    if taken(p, of) == before {
+                        // The last, held; none before the first since the observation changed.
+                        assert!(count == last || (count == 0 && came == 0), "{at}: {count}, none arrived after {last}");
+                    } else {
                         assert!(count > last, "{at}: {count} after {last}");
                         last = count;
                         came += 1;
@@ -2005,7 +2025,12 @@ fn open_functions_of_a_producer_observed_while_running_hold_all_parts() {
                     let x = look.look(0, SIZE);
                     assert_eq!(x.twice.0, if x.v == 0 { 0 } else { 2 * x.v + 1 }, "{at}");
                     assert!(inside || x.v == if count > 0 { base(0) + count } else { 0 }, "{at}: {x:?} beside {count}");
-                    shown += u32::from(x.v != 0);
+                    if x.v != 0 {
+                        // Each that arrived counts once, however long it is held.
+                        assert!(x.v >= last_seen, "{at}: {} after {last_seen}", x.v);
+                        shown += u32::from(x.v > last_seen);
+                        last_seen = x.v;
+                    }
                 }
             };
             for round in 0..2 {

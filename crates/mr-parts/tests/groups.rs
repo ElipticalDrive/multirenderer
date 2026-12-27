@@ -486,17 +486,20 @@ fn outputs_in_no_group_together_arrive_each_at_its_own_pace() {
     }
 }
 
-/// Frames of `text` until 20 values arrived, each with members of one run (`count_u`'s and
-/// `count_v`'s, one slower than the other) or, where none arrived, both empty.
+/// Frames of `text` until 20 values arrived, in order, each with members of one run (`count_u`'s
+/// and `count_v`'s, one slower than the other): before the first both empty, and where none arrived
+/// both of the last, held.
 fn arrive_together(program: impl FnOnce(&Structure)) {
     let structure = built(program);
     let mut p = compile(&structure);
     assert_eq!(p.joins().len(), 1);
-    let (mut seen, start) = (0, std::time::Instant::now());
+    let (mut seen, mut last, start) = (0, 0, std::time::Instant::now());
     while seen < 20 {
         let w = output(&mut p, "shown");
         assert_eq!(w / 1000, w % 1000, "{structure}");
-        seen += usize::from(w != 0);
+        assert!(w >= last, "{structure}: {w} after {last}");
+        seen += usize::from(w > last);
+        last = w;
         assert!(start.elapsed().as_secs() < 60, "{seen} arrived");
     }
 }

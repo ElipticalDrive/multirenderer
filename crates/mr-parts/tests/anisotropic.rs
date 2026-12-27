@@ -88,7 +88,7 @@ fn image(g: &BuiltStructure, fuse: bool) -> Option<Vec<f32>> {
     let feeder = mr_parts::feed::Feeder::among(&worlds, &p.inputs(), &chosen);
     let mut p = Fed::of(p, feeder.unwrap_or_else(|e| panic!("{e}")));
     mr_parts::set_size(&mut p, [SIDE, SIDE]).unwrap();
-    let f = p.frame().unwrap_or_else(|e| panic!("{e}"));
+    let f = mr_testing::first_settled(&mut p);
     Some(f.into_iter().find(|o| o.name == "image").expect("image").words.iter().map(|w| f32::from_bits(*w)).collect())
 }
 

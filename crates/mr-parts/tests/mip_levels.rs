@@ -61,7 +61,7 @@ fn image_among(g: &BuiltStructure, all: &[(&'static str, mr_parts::World)]) -> O
     let feeder = mr_parts::feed::Feeder::among(all, &p.inputs(), &chosen);
     let mut p = Fed::of(p, feeder.unwrap_or_else(|e| panic!("{e}")));
     mr_parts::set_size(&mut p, [SIDE, SIDE]).unwrap();
-    let f = p.frame().unwrap_or_else(|e| panic!("{e}"));
+    let f = mr_testing::first_settled(&mut p);
     Some(f.into_iter().find(|o| o.name == "image").expect("image").words.to_vec())
 }
 

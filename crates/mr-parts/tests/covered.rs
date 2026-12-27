@@ -7,8 +7,8 @@
 //! A way added to the model does not compile until it is named, nor pass until a part shows it.
 use std::collections::BTreeSet;
 
-use mr_core::structure::{Build, Timing};
-use mr_core::{Access, Combine, Component, Domain, FnDecl, Meaning, Out, Read, Receiver, Write};
+use mr_core::structure::{Build, EdgeSpec, Timing};
+use mr_core::{Access, BuiltStructure, Combine, Component, Domain, FnDecl, Meaning, Out, Read, Receiver, Write};
 
 #[path = "../../../graphs/path-traced.rs"]
 mod path_traced;
@@ -100,9 +100,13 @@ fn ways(c: &Component) -> Vec<&'static str> {
     ways
 }
 
-/// How an edge of `timing` is said.
-fn timed(timing: &Timing) -> &'static str {
-    match timing {
+/// How edge `e` of `g` is timed: one marked nothing as the type its reader states is by default.
+fn timed(g: &BuiltStructure, e: &EdgeSpec) -> &'static str {
+    let reader = g.nodes.iter().find(|n| n.id == e.to.node).and_then(|n| mr_parts::library().component(&n.component));
+    let at = |name: &str| e.to.port.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
+    let modes = reader.and_then(|c| c.inputs.iter().find(|p| at(p.name)).and_then(|p| p.modes));
+    match &e.timing {
+        Timing::InRun { fuse: None, said: false } if modes.is_some_and(|m| m.asynchronous) => "asynchronous",
         Timing::InRun { .. } => "in its run",
         Timing::Iterated => "iterated",
         Timing::Late => "late",
@@ -129,7 +133,7 @@ fn the_library_shows_every_way_a_part_may_be() {
     }
     let programs = mr_parts::programs().into_iter().map(|p| p.built().unwrap());
     let graph = mr_parts::assembled(|s| path_traced::Renderer.build(s)).unwrap().structure;
-    let timings: BTreeSet<_> = programs.chain([graph]).flat_map(|g| g.edges).map(|e| timed(&e.timing)).collect();
+    let timings: BTreeSet<_> = programs.chain([graph]).flat_map(|g| g.edges.iter().map(|e| timed(&g, e)).collect::<Vec<_>>()).collect();
     assert_eq!(timings.len(), 4, "the timings of edges programs have: {timings:?}");
 }
 
