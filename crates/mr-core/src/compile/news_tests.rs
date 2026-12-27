@@ -456,6 +456,25 @@ fn a_program_of_constants_settles() {
     }
 }
 
+/// A check shows what feeds what it checks as that took it: run settled, both show in run K the
+/// value K, the one straight and the other over an asynchronous edge.
+#[test]
+fn a_check_shows_what_it_feeds_in_the_run_taking_it() {
+    let mut checked = built(|s| {
+        let counts = node(s, "counts", "counts", (0, 0));
+        s.output(counts.out("out")).named("fed");
+        show(s, counts);
+    });
+    checked.checked = true;
+    let options = Options { merge: Merge::Off, builds: crate::Builds::Wait, ..Options::default() };
+    let mut p = Program::compile_with(&checked, &library(&Runs::default()), options).unwrap_or_else(|e| panic!("{e:?}"));
+    for k in 1..=4 {
+        p.settle();
+        let shown = p.next_values().unwrap();
+        assert!(shown.len() == 2 && shown.iter().all(|o| o.words[..] == [k]), "run {k}: {shown:?}");
+    }
+}
+
 /// Pure sections on a cycle start it, and it goes on as its reader takes; so does one reading
 /// itself, late or asynchronously: what it gave last is new to it.
 #[test]

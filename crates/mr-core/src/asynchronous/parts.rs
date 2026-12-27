@@ -624,9 +624,10 @@ fn joined_nodes(whole: &Whole, together: &[Together]) -> Vec<usize> {
 /// together are one group's, whose makers are one part. A part made only of input nodes runs
 /// nothing: the caller sets its values. A far machine's part of a program is asked for all it
 /// gives by one run of the rest ([`crate::far`]): its outputs are the caller's part's. So are a
-/// check's, which compares those of one run, whatever its nodes share.
+/// check's, which compares those of one run, whatever its nodes share, but for what feeds them
+/// ([`feeding_apart`]).
 fn outputs_apart(whole: &Whole, roots: &[usize]) -> Vec<usize> {
-    if whole.structure.given.is_some() || whole.structure.checked {
+    if whole.structure.given.is_some() {
         return vec![];
     }
     let runs: HashSet<usize> = (0..roots.len()).filter(|&n| !whole.is_input(n)).map(|n| roots[n]).collect();
@@ -636,7 +637,24 @@ fn outputs_apart(whole: &Whole, roots: &[usize]) -> Vec<usize> {
             apart.push(roots[n]);
         }
     }
+    if whole.structure.checked {
+        return feeding_apart(whole, roots, &apart);
+    }
     if apart.len() < 2 { vec![] } else { apart }
+}
+
+/// Of a check, the parts among those `making` its outputs that feed only others of these, by
+/// asynchronous edges, and take nothing by one: what feeds what is checked, shown beside it. The
+/// caller's part takes what such a one gives and shows it in one run, of the one value; were both
+/// one part, the edge would be a late one and the output of the value after.
+fn feeding_apart(whole: &Whole, roots: &[usize], making: &[usize]) -> Vec<usize> {
+    let ends = |e: &EdgeSpec| Some((roots[whole.at(&e.from)?], roots[whole.at(&e.to)?]));
+    let edges: Vec<(usize, usize)> = whole.structure.edges.iter().filter(|e| e.timing.is_asynchronous()).filter_map(ends).collect();
+    let feeds = |part: usize| {
+        let mut to = edges.iter().filter(|e| e.0 == part).map(|e| e.1).peekable();
+        to.peek().is_some() && to.all(|t| t != part && making.contains(&t))
+    };
+    making.iter().copied().filter(|&part| feeds(part) && edges.iter().all(|e| e.1 != part)).collect()
 }
 
 /// Whether output `name` is what a receiver says back over its edge ([`crate::asking`]): it makes
