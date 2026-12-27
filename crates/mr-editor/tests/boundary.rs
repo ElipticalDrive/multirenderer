@@ -795,11 +795,13 @@ fn an_output_goes_to_several_places() {
 
 /// What a thread and a worker process report alike (what a build or a compile took, and from where, is as it happened;
 /// so is what the last frame ran, of a status told after some frame: the one after a swap runs
-/// everything).
+/// everything; and how many values each source gave, each program going at a pace of its own: which
+/// ones gave is compared).
 fn alike(s: &Status) -> Status {
     let (ran, batches) = (vec![], 0);
     let asking = mr_core::Asking { compiles: vec![], ..s.asking.clone() };
-    Status { asking, builds: vec![], swap_checks: vec![], waits: 0, relayed: 0, dropped: 0, ran, batches, ..s.clone() }
+    let arrived = s.arrived.iter().map(|(source, _)| (source.clone(), 0)).collect();
+    Status { asking, arrived, builds: vec![], swap_checks: vec![], waits: 0, relayed: 0, dropped: 0, ran, batches, ..s.clone() }
 }
 
 /// A storage a knob remakes is filled again from the world through the session, as at the first
