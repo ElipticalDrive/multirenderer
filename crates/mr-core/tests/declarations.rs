@@ -97,7 +97,7 @@ fn a_declaration_of_only_the_required_fields_equals_the_one_written_in_full() {
     let g = FnDecl { name: "f", domain: Domain::Once, reads: vec![read], stated: None, writes: vec![], pure: true, apis: vec![], chooses: None, band: 1 };
     assert_eq!(format!("{f:?}"), format!("{g:?}"));
     let t = NodeType { doc: "A type.", form: &[MetaField::IS_COMPARED], ..Default::default() };
-    let u = NodeType { doc: "A type.", is: None, inputs: vec![], same: vec![], of: vec![], before: vec![], hides: vec![], outputs: vec![], checked_by: vec![], cases: vec![], form: &[MetaField::IS_COMPARED] };
+    let u = NodeType { doc: "A type.", is: None, inputs: vec![], input_roles: vec![], same: vec![], of: vec![], before: vec![], hides: vec![], outputs: vec![], output_roles: vec![], checked_by: vec![], cases: vec![], form: &[MetaField::IS_COMPARED] };
     assert_eq!(format!("{t:?}"), format!("{u:?}"));
     let s = Stored { fields: &[], ..Stored::new(2, upload, download) };
     let full = Stored { words: 2, types: &[], shared: None, upload, download, held: 0, measure: None, fields: &[], input_knobs: &[], form: None, combine: None };
@@ -540,7 +540,7 @@ fn inputs_of_the_same_data_are_two_or_more_the_type_has() {
         *SAME.lock().unwrap() = same;
         fn taking() -> NodeType {
             let same = SAME.lock().unwrap().iter().map(|g| g.to_vec()).collect();
-            NodeType { inputs: vec![InputOf::new("a", EdgeOf::of::<u32>()), InputOf::new("b", EdgeOf::of::<u32>()).had_by_some()], same, of: vec![("out", vec!["a"])], ..typed() }
+            NodeType { inputs: vec![InputOf::new("a", EdgeOf::of::<u32>())], input_roles: vec!["b"], same, of: vec![("out", vec!["a"])], ..typed() }
         }
         meta::refused(&Library::new(vec![], vec![("number", taking)], vec![]))
     }
@@ -601,20 +601,28 @@ fn a_value_of_the_run_before_is_of_another_input_of_its_type() {
         fn taking() -> NodeType {
             let words = |name| InputOf::new(name, EdgeOf::of::<u32>());
             NodeType {
-                inputs: vec![words("a"), words("b"), words("c"), words("d"), InputOf::new("x", EdgeOf::of::<f32>()), words("l").list()],
+                inputs: vec![words("a"), words("b"), words("c"), words("d"), InputOf::new("x", EdgeOf::of::<f32>())],
+                input_roles: vec!["l", "y"],
                 same: vec![vec!["a", "d"]],
                 of: vec![("out", vec!["a"])],
                 before: BEFORE.lock().unwrap().to_vec(),
                 ..typed()
             }
         }
-        meta::refused(&Library::new(vec![], vec![("number", taking)], vec![]))
+        // Whose own input `l` is a list, and `y` of an edge type of its own.
+        let own = || {
+            let words = ["a", "b", "c", "d"].map(Port::of::<u32>);
+            let own = [Port::of::<f32>("x"), Port::of::<u32>("l").list().optional(), Port::of::<f32>("y").optional()];
+            Component { inputs: words.into_iter().chain(own).collect(), ..stating(&[("is", "technique")]) }
+        };
+        meta::refused(&Library::new(vec![("number", mr_core::component_maker(own))], vec![("number", taking)], vec![]))
     }
     let said = |then: &str, now: &str, why: &str| format!("node type `number` states its input `{then}` to be the value of `{now}` of the run before{why}");
     assert_eq!(refused(&[("b", "a"), ("c", "a")]), Vec::<String>::new());
     assert_eq!(refused(&[("b", "e")]), [said("b", "e", ", but it has no input `e`")]);
     assert_eq!(refused(&[("e", "a")]), [said("e", "a", ", but it has no input `e`")]);
     assert_eq!(refused(&[("x", "a")]), [said("x", "a", ", but they are of edge types `f32` and `u32`")]);
+    assert_eq!(refused(&[("y", "a")]), [said("y", "a", ", but they are of edge types `f32` and `u32`")]);
     assert_eq!(refused(&[("l", "a")]), [said("l", "a", ", but `l` is a list, whose members have no values of before one by one")]);
     assert_eq!(refused(&[("b", "b")]), [said("b", "b", ": that is itself")]);
     assert_eq!(refused(&[("b", "a"), ("c", "b")]), [said("c", "b", ", but `b` is a value of the run before itself")]);

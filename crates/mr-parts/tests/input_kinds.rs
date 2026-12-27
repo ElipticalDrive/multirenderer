@@ -1,8 +1,8 @@
-//! A node type's contract: every input any component of it can have, each of one of four kinds
-//! (in every component or in some, needed by all that have it or by some of those), and every
-//! output, given by every component or by some. With one planted type having an input of each
-//! kind and an output some give (what a technique hands on to itself): what a component states
-//! is held to the kind; a structure is held to what the component standing there needs; a
+//! A node type's contract: the inputs every component requires, the outputs every one gives, and
+//! the roles their other inputs and outputs may have. With one planted type having a role of each
+//! sort, one of an output a technique hands on to itself: what a component states is held to the
+//! contract, and what is no part of it is the component's own; a structure is held to what the
+//! component standing there needs; a
 //! component lacking an input stands in its edge's place and back; and the check feeds an input
 //! to the one having it, and compares an output its reference does not give with nothing,
 //! saying so.
@@ -25,11 +25,9 @@ mod adds {
     mr_core::node_type! {
         Adds: "The sum of the first words given.";
         takes { first: Words }
-        takes_if_given { second: Words }
-        may_need { third: Words, last: Words }
-        may_take { fourth: Words }
+        roles { second, third, last, fourth }
         gives { sum: Words }
-        may_give { next: Words }
+        roles { next }
         form: &[mr_core::MetaField::IS_COMPARED],
     }
 }
@@ -125,12 +123,12 @@ fn adding(meta: &'static [(&'static str, &'static str)], inputs: Vec<(Port, Does
     }
 }
 
-/// Having an input of each kind, needing all but the fourth.
+/// Having the required input and three of its own, needing all but the fourth.
 fn whole() -> Component {
     adding(TECHNIQUE, vec![(list("first"), Adds), (list("second"), Adds), (list("third"), Adds), (list("fourth").optional(), Adds)])
 }
 
-/// Having those every component has, needing the first alone.
+/// Having the required input and one of its own, needing the first alone.
 fn bare() -> Component {
     adding(TECHNIQUE, vec![(list("first"), Adds), (list("second").optional(), Adds)])
 }
@@ -180,8 +178,8 @@ fn of_type(make: impl Fn() -> Component + Send + Sync + 'static) -> mr_core::Mak
     component_of::<adds::Adds<'static>>(make)
 }
 
-/// What a component states of each input and output is held to the kind its type names it by, the
-/// port named where it does not fit.
+/// What a component states of each input and output is held to its type's contract, the port named
+/// where it does not fit; what the contract does not require is as the component says.
 #[test]
 fn a_component_states_what_its_type_allows() {
     let lib = library(vec![("whole", of_type(whole)), ("bare", of_type(bare)), ("reusing", of_type(|| reusing(Arc::default())))]);
@@ -198,25 +196,22 @@ fn a_component_states_what_its_type_allows() {
     let needed = |name: &'static str| move |c: &mut Component| c.inputs.iter_mut().filter(|p| p.name == name).for_each(|p| *p = list(p.name));
     let ty = adds::node_type();
     let words = lib.component("listed").unwrap().outputs[0].category_name();
-    let names = ty.inputs.iter().map(|i| format!("`{}` ({words}){}", i.name, i.kind())).collect::<Vec<_>>().join("; ");
+    let names = format!("`first` ({words}); `second`; `third`; `last`; `fourth`");
+    assert_eq!((ty.inputs.len(), ty.input_names().join(" ").as_str()), (1, "first second third last fourth"));
     let odd = |why: String| Some(format!("component `odd` of node type `planted_adds`: {why}"));
     let lacks = |name: &str| odd(format!("it has the input `{name}` ({words}) of its type 0 times, not once"));
-    let needs = |name: &str| odd(format!("it can do without its input `{name}`, which its type says every component having it needs"));
-    // In every component and needed by all.
+    let needs = |name: &str| odd(format!("it can do without its input `{name}`, which its type requires of every component"));
+    // Required of every component.
     assert_eq!(said(whole, &without("first")), lacks("first"));
     assert_eq!(said(whole, &spared("first")), needs("first"));
     assert_eq!(said(whole, &of_group("first")), needs("first"));
-    // In every component and needed by some.
-    assert_eq!(said(whole, &without("second")), lacks("second"));
-    assert_eq!((said(whole, &spared("second")), said(bare, &needed("second"))), (None, None));
-    // In some and needed by all that have it.
-    assert_eq!(said(whole, &without("third")), None);
-    assert_eq!(said(whole, &spared("third")), needs("third"));
-    // In some and needed by some of those.
-    assert_eq!((said(whole, &without("fourth")), said(whole, &needed("fourth"))), (None, None));
+    // Of a role alone: had or not, needed or not.
+    for own in ["second", "third", "fourth"] {
+        assert_eq!([said(whole, &without(own)), said(whole, &spared(own)), said(whole, &needed(own))], [None, None, None], "{own}");
+    }
     // One the type does not name, though the component can do without it; one given twice.
     assert_eq!(said(bare, &|c| c.inputs.push(list("fifth").optional())), odd(format!("its input `fifth` ({words}) is none its type names: {names}")));
-    assert_eq!(said(whole, &|c| c.inputs.push(list("fourth"))), odd(format!("it has the input `fourth` ({words}) of its type 2 times, not once")));
+    assert_eq!(said(whole, &|c| c.inputs.push(list("fourth"))), odd("it has the input `fourth` of its type 2 times, not once".into()));
     // Outputs: one every component gives, one some give, one the type does not name.
     assert_eq!(said(whole, &|c| retain_outputs(c, |_| false)), odd(format!("it has the output `sum` ({words}) of its type 0 times, not once")));
     let given_too = |c: &mut Component| {
@@ -224,8 +219,27 @@ fn a_component_states_what_its_type_allows() {
         c.functions[0].writes.push(Write::Output { port: 1, how: mr_core::Out::One });
     };
     assert_eq!(said(whole, &given_too), None);
-    let gives = format!("`sum` ({words}); `next` ({words}), given by some components");
+    let gives = format!("`sum` ({words}); `next`");
     assert_eq!(said(whole, &|c| c.outputs.push(list("more"))), odd(format!("its output `more` ({words}) is none its type names: {gives}")));
+}
+
+/// The type fixes the edge type of what every component requires alone: two components giving one
+/// role that is no such input two edge types are both of the type, and one giving a required
+/// input another edge type is refused, naming it.
+#[test]
+fn a_role_not_required_has_the_edge_type_its_component_gives_it() {
+    fn counted() -> Component {
+        adding(TECHNIQUE, vec![(list("first"), Adds), (list("second").optional(), Adds), (Port::of::<u32>("fourth").optional(), Reads)])
+    }
+    let lib = library(vec![("whole", of_type(whole)), ("counted", of_type(counted))]);
+    assert_eq!(mr_core::meta::refused(&lib), Vec::<String>::new());
+    let of = |name: &str| lib.component(name).unwrap().inputs.iter().find(|p| p.name == "fourth").unwrap().typed();
+    assert_ne!(of("whole"), of("counted"));
+    let mut odd = counted();
+    odd.is = adds::node_type().is;
+    odd.inputs[0] = Port::of::<u32>("first");
+    let said = mr_core::meta::refusal(&lib, "odd", &odd).expect("refused");
+    assert!(said.contains("its input `first`"), "{said}");
 }
 
 /// `component` as `n`, its input of index `k` in the type's order fed `10^k` where `fed` says.
@@ -246,7 +260,7 @@ fn refusals(g: &BuiltStructure, lib: &Library) -> Vec<String> {
 }
 
 /// A structure leaving unconnected an input the component there needs is refused by the input's
-/// name, whichever kind its type names it by; one it does not need may be left.
+/// name, whether its type requires it or the component alone; one it does not need may be left.
 #[test]
 fn an_input_its_component_needs_is_connected_or_refused_by_name() {
     let lib = library(vec![("whole", of_type(whole)), ("bare", of_type(bare))]);
@@ -267,11 +281,11 @@ fn an_input_its_component_needs_is_connected_or_refused_by_name() {
     }
 }
 
-/// An input of either kind only some components have, connected, waits where a component lacking
+/// An input only some components have, needed by them or not, connected, waits where a component lacking
 /// it is put, one the component before needed too: its edge is held, unread, and read again by
 /// the component put back. One the type does not name is refused.
 #[test]
-fn an_edge_waits_for_a_component_having_its_input_of_either_kind() {
+fn an_edge_waits_for_a_component_having_an_input_of_its_role() {
     let lib = library(vec![("whole", of_type(whole)), ("bare", of_type(bare))]);
     let first = summed("whole", &["first", "second", "third", "fourth"]);
     let mut g = first.clone();
@@ -348,7 +362,7 @@ fn fraction(s: &Score) -> f64 {
     i.fraction()
 }
 
-/// An input needed by all that have it is fed to the one having it, be it the technique or its
+/// An input that is its component's own is fed to the one having it, be it the technique or its
 /// reference alone: each is right whatever it reads there, and wrong where it adds it.
 #[test]
 fn an_input_one_of_the_two_lacks_is_fed_to_the_other_alone() {

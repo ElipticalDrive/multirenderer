@@ -110,13 +110,12 @@ pub fn all_on_gpu(g: &mut BuiltStructure) {
     on_gpu(g, |n| lib.component(&n.component).is_some_and(|c| c.code.iter().any(|(api, _)| !native(api))));
 }
 
-/// The shipped node type `name`, naming an input `more` too, of the edge type of its input `like`,
-/// which some components have and some of those need: what a test's own component of it may have.
-pub fn naming(name: &str, more: &'static str, like: &str) -> mr_core::NodeType {
+/// The shipped node type `name`, naming a role `more` of an input too: what a test's own component
+/// of it may have.
+pub fn naming(name: &str, more: &'static str) -> mr_core::NodeType {
     let lib = mr_parts::library();
     let mut ty = lib.types().iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no node type `{name}`")).1();
-    let like = ty.inputs.iter().find(|i| i.name == like).expect("an input of the type").edge;
-    ty.inputs.push(mr_core::InputOf::new(more, like).had_by_some().needed_by_some());
+    ty.input_roles.push(more);
     ty
 }
 

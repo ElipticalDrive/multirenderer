@@ -11,7 +11,7 @@ use crate::edges::{
     camera_data,
     ray_query::{self, Finds, panes::{Panes, Passes}},
     sky_openness::{self, Openness},
-    the_world::materials::{self, Kept, pictures, transmission::{self, Transparent}},
+    the_world::materials::{self, Kept, transmission::{self, Transparent}},
 };
 use crate::featured::TRANSPARENCY;
 use mr_core::{Access, Domain, FnDecl, InputRole, Io, Members, MetaField, OutputRole, Port};
@@ -22,10 +22,7 @@ mr_core::node_type! {
         view: camera_data::View,
         query: ray_query::Value,
     }
-    may_take {
-        pictures: pictures::Value,
-        transmission: transmission::Value,
-    }
+    roles { pictures, transmission }
     gives { openness: sky_openness::Value }
     form: &[MetaField::IS_COMPARED],
 }

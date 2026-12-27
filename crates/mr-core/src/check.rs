@@ -147,8 +147,8 @@ pub struct Score {
     /// exercised by values made inside it: every way making them has a node without code at its
     /// placement, so no score inside it is made there; said, neither scored nor failed.
     pub unfed: Vec<(&'static str, &'static str)>,
-    /// Its outputs that only some components of its type give ([`crate::OutputOf`]) and this
-    /// reference does not: compared with nothing; said, neither scored nor failed.
+    /// Its outputs that not every component of its type gives ([`crate::NodeType::output_roles`])
+    /// and this reference does not: compared with nothing; said, neither scored nor failed.
     pub uncompared: Vec<&'static str>,
     /// The variant of its code it ran in, in words: of the choices its code tests, what the way
     /// it was fed and read lacks of what its ports' types declare (a function an input's

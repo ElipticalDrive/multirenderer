@@ -13,7 +13,7 @@ use std::any::TypeId;
 use mr_core::known::{Expect, Frame, Known, by_member, given};
 use mr_core::structure::{Node, Structure};
 use mr_core::{
-    Access, BuiltStructure, Component, Domain, DynNode, EdgeOf, FnDecl, GridSize, InputOf,
+    Access, BuiltStructure, Component, Domain, DynNode, EdgeOf, FnDecl, GridSize,
     InputRole, Io, KnobShape, Knobs, Library, MetaField, NodeType, OutputOf, OutputRole, Port,
     PortRole, Program, Read, Write, Why, Invalid,
 };
@@ -141,7 +141,7 @@ fn merged() -> NodeType {
     NodeType {
         doc: "Merges items.",
         is: Some(TypeId::of::<Merged>()),
-        inputs: vec![InputOf::new("in", list).had_by_some().needed_by_some().list()],
+        input_roles: vec!["in"],
         outputs: vec![OutputOf::new("out", list)],
         form: &[MetaField::IS_COMPARED],
         ..Default::default()
@@ -205,17 +205,18 @@ fn a_list_is_read_in_the_order_of_its_members_numbers() {
     assert_eq!(runs(&g, 2), [vec![1, 40, 27, 13, 1, 1], vec![2, 40, 27, 13, 2, 2]]);
 }
 
-/// Declared by `node_type!`, a list's method hands it a member more each time it is called,
-/// marked as any value read is; the type says it is a list.
+/// Declared by `node_type!`, the method of a role whose edge type is its component's own takes any
+/// value, marked as any value read is, and what such an output gives is given to any input; a list's
+/// members are named, by whoever builds the structure.
 #[test]
-fn a_lists_method_hands_it_a_member_more() {
+fn a_roles_method_takes_any_value_and_a_lists_members_are_named() {
     mod gathers {
         mr_core::node_type! {
             Gathers: "Gathers items.";
             takes { size: Vec<u32> }
-            may_take { items: Vec<u32> }
-            lists { items }
+            roles { items, more }
             gives { out: Vec<u32> }
+            roles { rest }
             form: &[mr_core::MetaField::IS_COMPARED],
         }
     }
@@ -224,15 +225,17 @@ fn a_lists_method_hands_it_a_member_more() {
         const NAME: &'static str = "gather";
         type Is<'s> = gathers::Gathers<'s>;
     }
-    let lists = |t: NodeType| t.inputs.into_iter().filter(|i| i.list).map(|i| i.name).collect::<Vec<_>>();
-    assert_eq!(lists(gathers::node_type()), ["items"]);
+    let t = gathers::node_type();
+    assert_eq!((t.input_names(), t.output_names()), (vec!["size", "items", "more"], vec!["out", "rest"]));
     let g = built(|s| {
         let (a, x) = (named(s, "a", "items"), s.add(Gather));
-        x.size(a.out("none")).items(a.out("out")).items(a.out("out").late());
+        x.size(a.out("none")).more(x.rest.late());
+        x.read("items.0", a.out("out"));
+        x.read("items.1", x.out).late();
         s.output(x.out).named("out");
     });
     let into: Vec<(&str, bool)> = g.edges.iter().map(|e| (e.to.port.as_str(), e.timing == mr_core::structure::Timing::Late)).collect();
-    assert_eq!(into, [("size", false), ("items.0", false), ("items.1", true)]);
+    assert_eq!(into, [("size", false), ("more", true), ("items.0", false), ("items.1", true)]);
 }
 
 /// Each member has its own timing: a late one is empty in the first run, then the run before's;
@@ -407,14 +410,14 @@ fn a_list_declared_as_one_value_is_refused() {
     c.inputs.push(words("more").starts_as(In::r#in).optional());
     let why = said(c);
     assert!(why.contains("its input `more` starts as `in`, a list"), "{why}");
-    // One whose type says otherwise of it.
+    // Whether an input is a list is its component's to say: another of the type takes one value.
     let mut lib = library();
     fn plain() -> Component {
         Component { inputs: vec![words("in").optional()], meta: &[("is", "technique")], ..merge() }
     }
     lib.components_mut().push(("plain", mr_core::component_of::<Merged>(plain)));
     let why = mr_core::meta::refused(&lib).join("\n");
-    assert!(why.contains("component `plain` of node type `merged`: its input `in` is no list, which its type says it is"), "{why}");
+    assert!(!why.contains("component `plain`"), "{why}");
 }
 
 /// Marks the node type of `summed`.
@@ -425,7 +428,7 @@ fn summed_type() -> NodeType {
     NodeType {
         doc: "Sums readings.",
         is: Some(TypeId::of::<Summed>()),
-        inputs: vec![InputOf::new("in", readings).needed_by_some().list()],
+        input_roles: vec!["in"],
         outputs: vec![OutputOf::new("out", readings)],
         form: &[MetaField::IS_COMPARED],
         ..Default::default()

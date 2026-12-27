@@ -494,8 +494,9 @@ impl Shared {
             WorldAbout { name, doc: w.doc, settings: w.settings, feeds, types, made, picture: Default::default() }
         };
         let node_type = |(name, t): &(&'static str, NodeType)| {
-            let takes = t.inputs.iter().map(|i| made.edge_named(&i.edge) + i.kind()).collect();
-            let gives = t.outputs.iter().map(|o| made.edge_named(&o.edge) + o.kind()).collect();
+            let own = |r: &&str| format!("`{r}` where a component has it");
+            let takes = t.inputs.iter().map(|i| made.edge_named(&i.edge)).chain(t.input_roles.iter().map(own)).collect();
+            let gives = t.outputs.iter().map(|o| made.edge_named(&o.edge)).chain(t.output_roles.iter().map(own)).collect();
             NodeTypeAbout { name, doc: t.doc, takes, gives, form: t.form }
         };
         let observers = mr_parts::observers();

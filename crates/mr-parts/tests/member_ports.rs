@@ -470,9 +470,8 @@ fn hinted_library() -> Library {
     let words = || planted_type::<Seeded<false>>(vec![], vec![("out", EdgeOf::of::<Vec<u32>>())], &[MetaField::IS_SOURCE]);
     lib.types_mut().push(("planted_words", words));
     mr_testing::retyped(&mut lib, "planted_up", || {
-        let hint = InputOf::new("hint", EdgeOf::of::<Vec<u32>>()).had_by_some().needed_by_some();
         let mut ty = planted_type::<Up>(vec![("in", EdgeOf::of::<Listed>())], vec![("out", EdgeOf::of::<Listed>())], &[MetaField::IS_COMPARED]);
-        ty.inputs.push(hint);
+        ty.input_roles.push("hint");
         ty
     });
     lib.components_mut().extend([
@@ -550,9 +549,8 @@ fn an_optional_input_of_a_generator_nothing_feeds_fails_the_check() {
     ] {
         let mut lib = hinted_library();
         mr_testing::retyped(&mut lib, "planted_duo", || {
-            let some = |name, e| InputOf::new(name, e).had_by_some().needed_by_some();
             let mut ty = planted_type::<Duo>(vec![], vec![("out", EdgeOf::of::<Listed>())], &[MetaField::IS_SOURCE]);
-            ty.inputs = vec![some("over", EdgeOf::of::<Listed>()), some("hint", EdgeOf::of::<Vec<u32>>()), some("more", EdgeOf::of::<Vec<u32>>())];
+            ty.input_roles = vec!["over", "hint", "more"];
             ty
         });
         let reading = |inputs: Vec<Port>| {
@@ -1149,8 +1147,10 @@ fn since_library<const OPEN: bool>(spared: bool, gives: (Option<u32>, Option<u32
     }
     fn ty<const OPEN: bool, const SPARED: bool>() -> NodeType {
         let mut ty = planted_type::<Since<OPEN>>(vec![], vec![("out", EdgeOf::of::<Listed>())], &[MetaField::IS_COMPARED]);
-        let input = |name| InputOf::new(name, edge::<OPEN>());
-        ty.inputs = ["now", "before"].map(|n| if SPARED { input(n).needed_by_some() } else { input(n) }).to_vec();
+        match SPARED {
+            true => ty.input_roles = vec!["now", "before"],
+            false => ty.inputs = ["now", "before"].map(|n| InputOf::new(n, edge::<OPEN>())).to_vec(),
+        }
         ty.before = vec![("before", "now")];
         ty
     }

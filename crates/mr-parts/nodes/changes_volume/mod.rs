@@ -14,9 +14,9 @@ mod wanted;
 mr_core::node_type! {
     ChangesVolume: "A volume kept up to date by its changes; asked for `held`, it gives in every run what it holds then of the box `asked` names, or of everything, as the changes from nothing to it: each non-empty cell once with its material, sorted by (z, y, x); `state` says which box that is and as of which value of the edge; `heuristic` says which boxes matter, for a strategy that goes by it.";
     takes { changes: geometry::Value }
-    may_take { asked: world_state::Value, heuristic: world_state::Value }
+    roles { asked, heuristic }
     gives { volume: voxel_volume::Value }
-    may_give { held: geometry::Value, state: world_state::Value }
+    roles { held, state }
     of { volume: [changes], held: [changes] }
     form: &[MetaField::IS_COMPARED],
 }

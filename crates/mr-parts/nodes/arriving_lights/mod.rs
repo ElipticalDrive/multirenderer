@@ -52,11 +52,7 @@ mr_core::node_type! {
         query: ray_query::Value,
         share: light_share::Value,
     }
-    may_take {
-        light_textures: pictures::Value,
-        pictures: pictures::Value,
-        transmission: transmission::Value,
-    }
+    roles { light_textures, pictures, transmission }
     gives { arriving: arriving_light::Value }
     form: &[MetaField::IS_COMPARED],
 }

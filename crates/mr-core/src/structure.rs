@@ -79,7 +79,7 @@
 //!     mr_core::node_type! {
 //!         Walk: "Walks.";
 //!         takes { rays: super::Member, eye: u32 }
-//!         may_take { more: u64 }
+//!         roles { more }
 //!         gives { hits: u64 }
 //!         form: &[mr_core::MetaField::IS_COMPARED],
 //!     }
@@ -193,7 +193,7 @@ pub use building::Builder;
 pub use built::{BuiltStructure, EdgeSpec, End, GateSpec, GroupSpec, Half, Kept, INPUT_PORT, InputSpec, NodeSpec, Opened, ProgramKnob, ProgramKnobs, Through, Timing};
 pub use conversion::{CONVERSION_FORM, Conversion, Converted, GivesOf, TakesOf};
 pub use settings::{PLACE, Said, Settings};
-pub use typed::{Given, Holds, Marked, Part, Placed, Read, Reads};
+pub use typed::{Connects, Given, Holds, Marked, Part, Placed, Read, Reads, Untyped};
 pub use written::{Typed, written};
 
 /// A value given to a knob or a field: a number, or the name of one of the knob's modes.
@@ -1117,17 +1117,6 @@ impl<'s> Node<'s> {
         let made = self.of.made.borrow();
         let into = made.edges.iter().filter(|e| e.to == self.at).filter_map(|e| crate::lists::member(&e.port));
         format!("{port}.{}", into.filter(|m| m.0 == port).map(|m| m.1 + 1).max().unwrap_or(0))
-    }
-
-    /// Hands its input `port` the value `read`, marked as it says; of one of `lists`, its list
-    /// inputs, a member after those it has.
-    #[doc(hidden)]
-    #[track_caller]
-    pub fn take_among(self, lists: &[&str], port: &str, read: Read<'s>) -> Edge<'s> {
-        match lists.contains(&port) {
-            true => self.take(&self.next_member(port), read),
-            false => self.take(port, read),
-        }
     }
 
     /// Hands its input port `port` the value `read`, marked as it says: the edge between them.

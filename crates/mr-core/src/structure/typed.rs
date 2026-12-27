@@ -16,16 +16,24 @@ pub trait Holds<T> {}
 
 impl<T> Holds<T> for T {}
 
+/// What an input whose edge type is its component's own may be handed: any value, marked or not.
+/// The structure's compiling checks its type.
+#[diagnostic::on_unimplemented(
+    message = "an input is handed `{Self}`, no value of a structure",
+    label = "not a value a node gives"
+)]
+pub trait Connects<'s> {
+    /// It, as an edge records it.
+    fn read(self) -> Read<'s>;
+}
+
 /// What an input taking a `T` may be handed: a value giving one, marked or not. A value of a
 /// node or an input placed by name states no type here: the structure's compiling checks it.
 #[diagnostic::on_unimplemented(
     message = "an input taking `{T}` is handed `{Self}`, no value of a structure",
     label = "not a value a node gives"
 )]
-pub trait Reads<'s, T> {
-    /// It, as an edge records it.
-    fn read(self) -> Read<'s>;
-}
+pub trait Reads<'s, T>: Connects<'s> {}
 
 /// A value handed to an input, and how it is read.
 pub struct Read<'s> {
@@ -59,6 +67,20 @@ impl<'s, T> std::convert::From<Given<'s, T>> for Output<'s> {
             From::Input(input) => input.into(),
             From::Node(node, port) => node.out(port),
         }
+    }
+}
+
+/// What an output gives whose edge type is its component's own: handed to any input, its type
+/// checked where the structure is compiled.
+#[derive(Clone, Copy)]
+pub struct Untyped<'s> {
+    node: Node<'s>,
+    port: &'static str,
+}
+
+impl<'s> std::convert::From<Untyped<'s>> for Output<'s> {
+    fn from(given: Untyped<'s>) -> Output<'s> {
+        given.node.out(given.port)
     }
 }
 
@@ -98,6 +120,10 @@ impl<T> Given<'_, T> {
     marked!();
 }
 
+impl Untyped<'_> {
+    marked!();
+}
+
 impl Output<'_> {
     marked!();
 }
@@ -110,35 +136,38 @@ impl Group<'_> {
     marked!();
 }
 
-impl<'s, T, G: Holds<T>> Reads<'s, T> for Given<'s, G> {
+/// Values handed as they stand, unmarked; [`Reads`] of any `T` where the type is not stated.
+macro_rules! connects {
+    ($($of:ident)*) => {
+        $(
+            impl<'s> Connects<'s> for $of<'s> {
+                fn read(self) -> Read<'s> {
+                    Read { from: self.into(), how: How::default() }
+                }
+            }
+
+            impl<'s, T> Reads<'s, T> for $of<'s> {}
+        )*
+    };
+}
+
+connects!(Untyped Output Input Group);
+
+impl<'s, G> Connects<'s> for Given<'s, G> {
     fn read(self) -> Read<'s> {
         Read { from: self.into(), how: How::default() }
     }
 }
 
-impl<'s, T> Reads<'s, T> for Output<'s> {
-    fn read(self) -> Read<'s> {
-        Read { from: self, how: How::default() }
-    }
-}
+impl<'s, T, G: Holds<T>> Reads<'s, T> for Given<'s, G> {}
 
-impl<'s, T> Reads<'s, T> for Input<'s> {
-    fn read(self) -> Read<'s> {
-        Read { from: self.into(), how: How::default() }
-    }
-}
-
-impl<'s, T> Reads<'s, T> for Group<'s> {
-    fn read(self) -> Read<'s> {
-        Read { from: self.into(), how: How::default() }
-    }
-}
-
-impl<'s, T, V: Reads<'s, T>> Reads<'s, T> for Marked<V> {
+impl<'s, V: Connects<'s>> Connects<'s> for Marked<V> {
     fn read(self) -> Read<'s> {
         Read { how: self.how, ..self.value.read() }
     }
 }
+
+impl<'s, T, V: Reads<'s, T>> Reads<'s, T> for Marked<V> {}
 
 /// A placed node of one node type ([`node_type!`](crate::node_type) makes them).
 pub trait Placed<'s>: Copy {
@@ -185,18 +214,22 @@ impl<'s> Node<'s> {
     pub fn gives<T>(self, port: &'static str) -> Given<'s, T> {
         Given { from: From::Node(self, port), ty: PhantomData }
     }
+
+    /// What its output port `port` gives, of whatever type its component says.
+    pub fn gives_untyped(self, port: &'static str) -> Untyped<'s> {
+        Untyped { node: self, port }
+    }
 }
 
 /// Declares a node type, once: `node_type()` (its [`NodeType`](crate::NodeType)) and a struct, a
 /// placed node of the type, which is the type's identity, with a method per input and a field per
 /// output, by their names, beside a node's own (`named`, `knob`, `choice`, `within`, `api`, `on`, `read`; a
-/// port of such a name is refused by the compiler). It names every input a component of the type can
-/// have, by its kind ([`InputOf`](crate::InputOf)): `takes` those every component has and needs,
-/// `takes_if_given` those every component has and some need, `may_need` those some components have
-/// and all of these need, `may_take` those some components have and some of these need; and every
-/// output, `gives` those every component gives, `may_give` those some give. `lists` names the
-/// inputs that are lists ([`Port::list`](fn@crate::Port::list)): the method of one hands it a
-/// member more each time it is called. `same` lists the groups of inputs expected to be of the
+/// port of such a name is refused by the compiler). `takes` names the inputs every component of the
+/// type requires and `gives` the outputs every one gives, each with its edge type; `roles` after
+/// either names the roles a component's other inputs, or outputs, may have, whose edge type each
+/// component states itself ([`NodeType::input_roles`](field@crate::NodeType::input_roles)): their
+/// methods take any value and their fields are given to any input, the type checked where the
+/// structure is compiled. `same` lists the groups of inputs expected to be of the
 /// same data ([`NodeType::same`](crate::NodeType::same)), `before` each input that is another's
 /// value of the run before, as `input: that other`
 /// ([`NodeType::before`](crate::NodeType::before)), `of` per output the inputs its data comes
@@ -217,7 +250,7 @@ impl<'s> Node<'s> {
 ///     mr_core::node_type! {
 ///         Walk: "Walks.";
 ///         takes { rays: u32 }
-///         may_take { eye: u32 }
+///         roles { eye }
 ///         gives { hits: u64 }
 ///         form: &[mr_core::MetaField::IS_COMPARED],
 ///     }
@@ -233,7 +266,7 @@ impl<'s> Node<'s> {
 ///     mr_core::node_type! {
 ///         Walk: "Walks.";
 ///         takes { rays: u32 }
-///         may_take { eye: u32 }
+///         roles { eye }
 ///         gives { hits: u64 }
 ///         form: &[mr_core::MetaField::IS_COMPARED],
 ///     }
@@ -247,14 +280,11 @@ macro_rules! node_type {
     (
         $name:ident: $doc:literal;
         takes { $($input:ident: $takes:ty),* $(,)? }
-        $(takes_if_given { $($spared:ident: $spares:ty),* $(,)? })?
-        $(may_need { $($asked:ident: $asks:ty),* $(,)? })?
-        $(may_take { $($more:ident: $may:ty),* $(,)? })?
-        $(lists { $($list:ident),* $(,)? })?
+        $(roles { $($own:ident),* $(,)? })?
         $(same { $([$($of:ident),* $(,)?]),* $(,)? })?
         $(before { $($then:ident: $now:ident),* $(,)? })?
         gives { $($output:ident: $gives:ty),* $(,)? }
-        $(may_give { $($extra:ident: $given:ty),* $(,)? })?
+        $(roles { $($extra:ident),* $(,)? })?
         $(of { $($made:ident: [$($source:ident),* $(,)?]),* $(,)? })?
         $(hides { $($over:path: [$($under:path),* $(,)?]),* $(,)? })?
         $(checked_by { $(($($checks:ty),*) -> ($($finds:ty),*)),* $(,)? })?
@@ -266,20 +296,14 @@ macro_rules! node_type {
             $crate::NodeType {
                 doc: $doc,
                 is: Some(std::any::TypeId::of::<$name<'static>>()),
-                inputs: vec![
-                    $($crate::InputOf::new(stringify!($input), $crate::EdgeOf::of::<$takes>()),)*
-                    $($($crate::InputOf::new(stringify!($spared), $crate::EdgeOf::of::<$spares>()).needed_by_some(),)*)?
-                    $($($crate::InputOf::new(stringify!($asked), $crate::EdgeOf::of::<$asks>()).had_by_some(),)*)?
-                    $($($crate::InputOf::new(stringify!($more), $crate::EdgeOf::of::<$may>()).had_by_some().needed_by_some(),)*)?
-                ].into_iter().map(|i: $crate::InputOf| if $name::LISTS.contains(&i.name) { i.list() } else { i }).collect(),
+                inputs: vec![$($crate::InputOf::new(stringify!($input), $crate::EdgeOf::of::<$takes>())),*],
+                input_roles: vec![$($(stringify!($own)),*)?],
                 same: vec![$($(vec![$(stringify!($of)),*]),*)?],
                 of: vec![$($((stringify!($made), vec![$(stringify!($source)),*])),*)?],
                 before: vec![$($((stringify!($then), stringify!($now))),*)?],
                 hides: vec![$($(($over.name, vec![$($under.name),*])),*)?],
-                outputs: vec![
-                    $($crate::OutputOf::new(stringify!($output), $crate::EdgeOf::of::<$gives>()),)*
-                    $($($crate::OutputOf::new(stringify!($extra), $crate::EdgeOf::of::<$given>()).given_by_some(),)*)?
-                ],
+                outputs: vec![$($crate::OutputOf::new(stringify!($output), $crate::EdgeOf::of::<$gives>())),*],
+                output_roles: vec![$($(stringify!($extra)),*)?],
                 checked_by: vec![$($($crate::CheckedBy {
                     inputs: vec![$($crate::EdgeOf::of::<$checks>()),*],
                     outputs: vec![$($crate::EdgeOf::of::<$finds>()),*],
@@ -289,7 +313,7 @@ macro_rules! node_type {
             }
         }
 
-        $crate::roles!(@side In InputRole "an input" $($input)* $($($spared)*)? $($($asked)*)? $($($more)*)?);
+        $crate::roles!(@side In InputRole "an input" $($input)* $($($own)*)?);
         $crate::roles!(@side Out OutputRole "an output" $($output)* $($($extra)*)?);
 
         #[doc = concat!("A placed node: ", $doc)]
@@ -301,22 +325,35 @@ macro_rules! node_type {
                 pub $output: $crate::structure::Given<'s, $gives>,
             )*
             $($(
-                #[doc = concat!("What its output `", stringify!($extra), "` gives, where its component has it.")]
-                pub $extra: $crate::structure::Given<'s, $given>,
+                #[doc = concat!("What its output `", stringify!($extra), "` gives, where its component has it, of the type that says.")]
+                pub $extra: $crate::structure::Untyped<'s>,
             )*)?
         }
 
         impl<'s> $crate::structure::Placed<'s> for $name<'s> {
             fn over(node: $crate::structure::Node<'s>) -> Self {
-                $name { node, $($output: node.gives(stringify!($output)),)* $($($extra: node.gives(stringify!($extra)),)*)? }
+                $name { node, $($output: node.gives(stringify!($output)),)* $($($extra: node.gives_untyped(stringify!($extra)),)*)? }
             }
         }
 
         impl<'s> $name<'s> {
-            /// Its inputs that are lists.
-            const LISTS: &'static [&'static str] = &[$($(stringify!($list)),*)?];
+            $(
+                #[doc = concat!("Hands its input `", stringify!($input), "` the value `from`.")]
+                #[track_caller]
+                pub fn $input(self, from: impl $crate::structure::Reads<'s, $takes>) -> Self {
+                    self.node.take(stringify!($input), from.read());
+                    self
+                }
+            )*
 
-            $crate::node_type!(@inputs $($input: $takes,)* $($($spared: $spares,)*)? $($($asked: $asks,)*)? $($($more: $may,)*)?);
+            $($(
+                #[doc = concat!("Hands its input `", stringify!($own), "`, where its component has it, the value `from`.")]
+                #[track_caller]
+                pub fn $own(self, from: impl $crate::structure::Connects<'s>) -> Self {
+                    self.node.take(stringify!($own), from.read());
+                    self
+                }
+            )*)?
 
             /// Hands its input named `port` the value `from`: the edge between them.
             #[track_caller]
@@ -372,15 +409,5 @@ macro_rules! node_type {
                 self
             }
         }
-    };
-    (@inputs $($input:ident: $takes:ty,)*) => {
-        $(
-            #[doc = concat!("Hands its input `", stringify!($input), "` the value `from`.")]
-            #[track_caller]
-            pub fn $input(self, from: impl $crate::structure::Reads<'s, $takes>) -> Self {
-                self.node.take_among(Self::LISTS, stringify!($input), from.read());
-                self
-            }
-        )*
     };
 }

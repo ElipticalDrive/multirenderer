@@ -21,7 +21,7 @@ use crate::edges::{
     ray_query::{self, Finds, laid, panes::{Panes, Passes}},
     the_world::{
         lighting::lights::{self, Light},
-        materials::{self, Kept, pictures, transmission::{self, Transparent}},
+        materials::{self, Kept, transmission::{self, Transparent}},
     },
 };
 use crate::featured::{COLOURED_SHADOWS, TRANSPARENCY};
@@ -36,10 +36,7 @@ mr_core::node_type! {
         lights: lights::Value,
         query: ray_query::Value,
     }
-    may_take {
-        pictures: pictures::Value,
-        transmission: transmission::Value,
-    }
+    roles { pictures, transmission }
     same { [hits, query] }
     gives { share: light_share::Value }
     form: &[MetaField::IS_COMPARED],

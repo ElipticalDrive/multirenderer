@@ -18,7 +18,7 @@ use mr_core::{Access, Domain, FnDecl, InputRole, Io, Knobs, MetaField, OutputRol
 mr_core::node_type! {
     MappedQuery: "A mesh's ray query whose hits hold their place in the texture map: of a hit on triangle (id - 1) mod n of the mesh of n, the texture its corners name and their coordinates weighted by the hit's weights; any other hit as it is.";
     takes { inner: ray_query::Value, view: camera_data::View }
-    may_take { triangles: triangles::Value, instances: instances::Value }
+    roles { triangles, instances }
     same { [inner, triangles] }
     gives { query: ray_query::Value }
     of { query: [inner] }

@@ -19,7 +19,7 @@ use crate::edges::{
     camera, camera_data,
     light_share::{self, COLOUR},
     medium_stretch::{self, Seen},
-    the_world::{self, lighting::{lights, media::{self, Medium}, sky::{self, direct}}, materials::pictures},
+    the_world::{self, lighting::{lights, media::{self, Medium}, sky::{self, direct}}},
 };
 #[cfg(test)]
 use crate::edges::ray_query::{RayQuery, Reach, Set};
@@ -43,7 +43,7 @@ mr_core::node_type! {
         sky: sky::Lights,
         lights: lights::Value,
     }
-    may_take { light_textures: pictures::Value, share: light_share::Value }
+    roles { light_textures, share }
     gives { stretch: medium_stretch::Value }
     form: &[MetaField::IS_COMPARED, SCATTERING],
 }

@@ -8,7 +8,7 @@ mr_core::node_type! {
     QueryHits: "A ray query seen through a camera: the hit of each sample of a view.";
     takes { camera: camera::Value, query: ray_query::Value, view: camera_data::View }
     gives { hits: ray_query::laid::Value }
-    may_give { camera: camera::Value }
+    roles { camera }
     of { hits: [query] }
     cases { camera::EDGE }
     form: &[MetaField::IS_COMPARED],

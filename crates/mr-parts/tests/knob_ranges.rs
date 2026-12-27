@@ -5,7 +5,7 @@
 //! knob of the same name state the same range, step and spacing (one declaration for both, never
 //! two copies drifting apart); and a knob no code reads is told by its component's check.
 //! A camera of a view states no knob: what it shows is the view's to say.
-use mr_core::{Among, Component, InputKnob, KnobDecl, Meaning, NodeType, Options, Parts, Spacing, Stored, check, meta, model::declared_twice};
+use mr_core::{Component, InputKnob, KnobDecl, Meaning, NodeType, Options, Parts, Spacing, Stored, check, meta, model::declared_twice};
 
 mr_core::roles! { out { colour } }
 
@@ -164,14 +164,14 @@ fn references_state_their_techniques_ranges() {
 
 /// What a view shows is said by the view alone, so that it holds whatever camera reads it: no
 /// component (technique or reference) of a node type whose every component gives a camera declares a
-/// knob. A camera only some components of a type give ([`Among::Some`]) is that of the rays a
+/// knob. A camera only some components of a type give ([`NodeType::output_roles`]) is that of the rays a
 /// technique casts, beside what its type gives: how it casts them is the technique's to say.
 #[test]
 fn no_camera_of_a_view_declares_a_knob() {
     let lib = mr_parts::library();
     let camera = lib.component("pinhole_camera").expect("a camera").outputs[0].ty;
     let given = meta::meanings(&lib).into_iter().filter(|(_, c, m)| {
-        let of_view = |t: &NodeType| t.outputs.iter().any(|o| o.edge.ty == camera && o.given == Among::All);
+        let of_view = |t: &NodeType| t.outputs.iter().any(|o| o.edge.ty == camera);
         matches!(m, Some(Meaning::Compared | Meaning::Reference)) && meta::type_of(&lib, c).is_some_and(|(_, t)| of_view(&t))
     });
     let cameras: Vec<_> = given.map(|(n, c, _)| (n, c.knobs.iter().map(|k| k.name).collect::<Vec<_>>())).collect();

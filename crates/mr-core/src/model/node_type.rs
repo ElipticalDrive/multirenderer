@@ -140,100 +140,47 @@ impl EdgeOf {
     }
 }
 
-/// Of which components a statement of a node type holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Among {
-    /// Of every one.
-    All,
-    /// Of some, whichever state so.
-    Some,
-}
-
-/// An input of a node type: its name, its edge type and which of four kinds it is, by whether
-/// every component of the type has it or some do, and whether all that have it need it or some of
-/// those. What a component states of it is its own port of that name: it has the input where it
-/// has the port, and needs it where the port is needed always ([`crate::Need::Always`]). A
-/// component stating otherwise than the kind allows is refused by the input's name
-/// ([`crate::meta::refused`]).
+/// An input every component of a node type requires, or an output every one gives: its role's name
+/// and its edge type. What else a component takes or gives is its own: it states the edge type and
+/// whether it needs the input ([`crate::Port::need`]), under a role its type names
+/// ([`NodeType::input_roles`], [`NodeType::output_roles`]).
 #[derive(Clone, Copy, Debug)]
 pub struct InputOf {
-    /// Its name.
+    /// Its role's name.
     pub name: &'static str,
     /// Its edge type.
     pub edge: EdgeOf,
-    /// The components that have it.
-    pub had: Among,
-    /// Of those that have it, the ones that need it connected.
-    pub needed: Among,
-    /// Whether it is a list of members of its edge type ([`crate::Port::list`](fn@crate::Port::list)):
-    /// its kind is then of the list as a whole, connected where it has a member.
-    pub list: bool,
 }
 
 impl InputOf {
-    /// An input every component has and needs.
+    /// The input of the role named `name`, of the edge type `edge`.
     pub fn new(name: &'static str, edge: EdgeOf) -> InputOf {
-        InputOf { name, edge, had: Among::All, needed: Among::All, list: false }
-    }
-    /// One only some components have.
-    pub fn had_by_some(self) -> InputOf {
-        InputOf { had: Among::Some, ..self }
-    }
-    /// One only some of the components that have it need.
-    pub fn needed_by_some(self) -> InputOf {
-        InputOf { needed: Among::Some, ..self }
-    }
-    /// One that is a list ([`crate::Port::list`](fn@crate::Port::list)).
-    pub fn list(self) -> InputOf {
-        InputOf { list: true, ..self }
-    }
-    /// Its kind in words, to follow its name; nothing of one every component has and needs.
-    pub fn kind(&self) -> &'static str {
-        match (self.had, self.needed) {
-            (Among::All, Among::All) => "",
-            (Among::All, Among::Some) => ", needed by some components",
-            (Among::Some, Among::All) => ", in some components, needed by those",
-            (Among::Some, Among::Some) => ", in some components, needed by some of those",
-        }
+        InputOf { name, edge }
     }
 }
 
-/// An output of a node type: its name, its edge type and whether every component of the type
-/// gives it or some do. One given by some is compared with nothing where the reference judging a
-/// component does not give it, which its score says ([`crate::check::Score::uncompared`]).
+/// An output every component of a node type gives, as [`InputOf`] is of an input.
 #[derive(Clone, Copy, Debug)]
 pub struct OutputOf {
-    /// Its name.
+    /// Its role's name.
     pub name: &'static str,
     /// Its edge type.
     pub edge: EdgeOf,
-    /// The components that give it.
-    pub given: Among,
 }
 
 impl OutputOf {
-    /// An output every component gives.
+    /// The output of the role named `name`, of the edge type `edge`.
     pub fn new(name: &'static str, edge: EdgeOf) -> OutputOf {
-        OutputOf { name, edge, given: Among::All }
-    }
-    /// One only some components give.
-    pub fn given_by_some(self) -> OutputOf {
-        OutputOf { given: Among::Some, ..self }
-    }
-    /// Its kind in words, to follow its name; nothing of one every component gives.
-    pub fn kind(&self) -> &'static str {
-        match self.given {
-            Among::All => "",
-            Among::Some => ", given by some components",
-        }
+        OutputOf { name, edge }
     }
 }
 
-/// A node type, declared once as a part of the library: its contract, naming every input and
-/// output any component of it can have, in no order, each with its edge type and its kind
-/// ([`InputOf`], [`OutputOf`]), and the form of the metadata every node of it states
-/// ([`Component::meta`]). A component states which type it is of
-/// ([`Component::is`](field@Component::is)), and its ports have the names of the type's. Its
+/// A node type, declared once as a part of the library: its contract, the inputs every
+/// component of it requires and the outputs every one gives, in no order, each with its edge type
+/// ([`InputOf`], [`OutputOf`]), the roles a component's other inputs and outputs may have, and the
+/// form of the metadata every node of it states ([`Component::meta`]). A component states which
+/// type it is of ([`Component::is`](field@Component::is)), and names its ports by the type's roles;
+/// one that does not fit is refused by the role's name ([`crate::meta::refused`]). Its
 /// `Default` states nothing (no edge types, checks or form): a declaration states what differs
 /// (`..Default::default()`), its form always: it offers a value carrying a meaning to the checks
 /// (one of the fields `is`, such as [`MetaField::IS_COMPARED`]), else every component of the
@@ -247,8 +194,11 @@ pub struct NodeType {
     /// [`node_type!`](crate::node_type) declares with it (of one made by hand, any type of its
     /// own). One without is refused ([`crate::meta::refused`]).
     pub is: Option<TypeId>,
-    /// Every input a component of it can have.
+    /// The inputs every component of it requires: each has them, and needs them connected.
     pub inputs: Vec<InputOf>,
+    /// The names of the roles its components' other inputs may have, and nothing more of them: an
+    /// input of one is its component's own, which states its edge type and whether it needs it.
+    pub input_roles: Vec<&'static str>,
     /// Groups of inputs, by name, expected to be of the same data (hits, and the query they were
     /// asked of): a check feeds the inputs of a group from one source ([`crate::check`]). An
     /// input stands in one group at most; one a component lacks is none of its own.
@@ -266,8 +216,12 @@ pub struct NodeType {
     /// component gives while it is requested too (occlusion, which bounces stand for): a check
     /// shows one of them with those hiding it left out ([`crate::check::mode_sets`]).
     pub hides: Vec<(&'static str, Vec<&'static str>)>,
-    /// Every output a component of it can give.
+    /// The outputs every component of it gives.
     pub outputs: Vec<OutputOf>,
+    /// The names of the roles its components' other outputs may have, as
+    /// [`NodeType::input_roles`]. One is compared with nothing where the reference judging a
+    /// component does not give it, which its score says ([`crate::check::Score::uncompared`]).
+    pub output_roles: Vec<&'static str>,
     /// On a source's type (no inputs): the node types whose references check that its outputs
     /// keep their contract; empty where none does, and on every other type.
     pub checked_by: Vec<CheckedBy>,
@@ -286,7 +240,17 @@ impl NodeType {
     /// [`NodeType::same`](field@NodeType::same) ([`crate::meta::refused`]).
     pub fn data_of(&self, output: &str) -> Option<Vec<&'static str>> {
         let stated = self.of.iter().find(|(o, _)| *o == output).map(|(_, inputs)| inputs.clone());
-        stated.or_else(|| (self.inputs.len() < 2).then(|| self.inputs.iter().map(|i| i.name).collect()))
+        stated.or_else(|| Some(self.input_names()).filter(|all| all.len() < 2))
+    }
+
+    /// The names of the roles of its inputs, those of the required ones first.
+    pub fn input_names(&self) -> Vec<&'static str> {
+        self.inputs.iter().map(|i| i.name).chain(self.input_roles.iter().copied()).collect()
+    }
+
+    /// The names of the roles of its outputs, those every component gives first.
+    pub fn output_names(&self) -> Vec<&'static str> {
+        self.outputs.iter().map(|o| o.name).chain(self.output_roles.iter().copied()).collect()
     }
 }
 

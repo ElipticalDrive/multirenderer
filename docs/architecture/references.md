@@ -8,48 +8,56 @@
 
 ### Q8 What a node type is
 
-- A node type is what a node takes and gives, as a function's signature is: its inputs and outputs,
-  each named and of an edge type (owner, 2026-12-24). Its functions' facts are no part of it: they
-  say how and not what (owner, 2026-11-30). **◇** Every component of the type uses the type's names,
-  so any of them stands in another's place with nothing rewired.
-- The type's contract names every input any component of it can have, and says of each which of four
-  kinds it is (owner, 2026-12-25): in every component and needed by all; in every component and
-  needed by some; in some components and needed by all that have it; in some components and needed
-  by some of those. A list input is of one of the four kinds as a whole; it is connected where it
-  has a member. Each component states which of these inputs it has and which of them it needs. **◇**
-  A component whose statement does not fit the type's is refused by the input's name, and so is a
-  structure leaving an input unconnected that its component needs. **◇** An output is named by the
-  type in the same way, as given by every component or by some (what a technique hands on to itself,
-  say). One given by some is compared with nothing unless a reference of the type gives it, and the
-  check says so; a structure reading an output its component lacks is refused by the output's name.
-- An input a component does not need adds something used where it is connected and never makes
-  another node type; it need not belong to a feature. Where a component lacks an optional input the
-  structure connects, the input is not given to it, which is never a refusal, whatever the
-  references of the type take. The structure still holds the edge, and so do its source and what is
-  saved: another component of the type that has the input, put in its place, reads it again with
-  nothing rewired. Meanwhile the edge costs nothing (a node only it reads does not run), and the
-  compiled structure and the editor say that it stands unread, as information and not as a fault
-  (owner, 2026-12-24).
+- A node type is a job and its contract: what all its components have in common. The contract holds
+  the job in words, the inputs every component requires and the outputs every component gives, each
+  with its edge type, the corner cases ([Q15]), the roles its components' inputs and outputs may
+  have, and a reference covering it ([Q9]). A component says what makes it unique and holds the
+  implementation (owner, 2026-12-27). Its functions' facts are no part of the contract: they say how
+  and not what (owner, 2026-11-30).
+- A role is one specific use of what comes in or goes out, as fine as background against foreground:
+  the edge type says what the data is, the role how it is used. The contract gives each role a name
+  and a unique value, and fixes the edge type of those every component requires or gives, and of no
+  other. A component describes each of its inputs and outputs by a role, never by a name or a number
+  of its own; a role that does not exist does not compile. Its inputs are a set keyed by role, not a
+  list: an edge is connected by the role, and a node's code reads by it. A component may have any
+  number of inputs of one role, which says only that it does not matter which of them is which
+  (owner, 2026-12-27). **◇** They are then of one edge type and are read in the order the structure
+  gives them.
+- An input the contract does not require is its component's own: the component gives it a role and
+  an edge type and may declare it optional, meaning that unconnected is no fault; it may as well
+  require it. An output not every component gives is its component's own in the same way (owner,
+  2026-12-27). It is compared with nothing unless the reference judging the component gives it, and
+  the check says so. **◇** A component that does not fit the contract is refused by the role's name,
+  and so is a structure leaving an input unconnected that its component needs.
+- **◇** A role is added to a contract with the first component that uses it, in the type's one
+  declaration, by one line; a role no component uses is refused.
+- A component can stand in another's place only if its outputs cover the outputs read: a structure
+  reading one it lacks is refused by the output's name. Two components using one role match with
+  nothing rewired (owner, 2026-12-27). An edge to a role the new component has no input of stands
+  unread, never a refusal: the structure, its source and what is saved keep the edge, it costs
+  nothing (a node only it reads does not run), and the compiled structure and the editor say that it
+  stands unread, as information and not as a fault (owner, 2026-12-24).
 
 ### Q9 Every node type has a reference
 
-- Every node type gets a reference, trivial ones too: it states the type's contract, symbolically
-  and functionally (owner, 2026-11-30). A component whose type differs from every existing one comes
-  with that type's reference node. A new node type is made only where no existing one covers the
-  job: no two types are redundant (owner, 2026-12-23).
+- Testing uses a set of reference nodes: any number covering the bare contract, any number covering
+  particular components; the aim is that what they cover equals or exceeds what needs testing. A
+  node type's contract contains a reference covering it, even with no other component. All a
+  reference has to do is follow the contract: one made for a component may require an input that is
+  not common, and need not behave right with it unconnected (owner, 2026-12-27). A new node type is
+  made only where no existing one covers the job: no two types are redundant (owner, 2026-12-23).
 - What a component is within its node type (the type's reference, or one compared with it) is a
   value the component itself states. The checks act on that value, never on the component's name
   (owner, 2026-12-01).
 - A node type defines a set of metadata present in every node of that type, describing what each one
   is; whether a node is a reference lives there. The node type describes the form of that metadata,
   and each node has its own value of it (owner, 2026-12-01).
-- A node type may have several references, to accommodate different subtypes and policies (owner,
-  2026-12-01).
-- A node type is declared as a library part, in one place: its named inputs and outputs with their
-  edge types, and the form of its nodes' metadata (the fields, each with its allowed values). The
-  declaration ensures the correctness of what it declares: **◇** a component states its type and
-  takes its ports from it; a component whose code does not fit that type, or whose metadata does not
-  fit its type's form, is refused with a plain message (owner, 2026-12-01).
+- A node type is declared as a library part, in one place: its roles, the edge types of those
+  every component requires or gives, and the form of its nodes' metadata (the fields, each with its
+  allowed values). The declaration ensures the correctness of what it declares: **◇** a component
+  states its type and names its inputs and outputs by the type's roles; one lacking a required
+  input, or giving it another edge type, or whose metadata does not fit its type's form, is refused
+  with a plain message (owner, 2026-12-01).
 - A field that is a subtype lists no values in the type's declaration: its allowed values are those
   the type's references state, so a new value (an effect, a projection) arrives with its reference
   and touches no file of the type (owner, 2026-12-04).

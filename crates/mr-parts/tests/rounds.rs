@@ -33,7 +33,7 @@ use std::collections::HashMap;
 
 use mr_core::{
     Access, Combine, Component, Domain, DynNode, EdgeOf, Extent, FnDecl, GridSize, BuiltStructure,
-    InputOf, InputRole, Io, MetaField, NodeType, Options, OutputOf, Port, Program, Read, Write, Why,
+    InputRole, Io, MetaField, NodeType, Options, OutputOf, Port, Program, Read, Write, Why,
     Invalid,
 };
 use mr_parts::planted;
@@ -258,11 +258,10 @@ struct Steps;
 
 fn steps() -> NodeType {
     let words = EdgeOf::of::<Vec<u32>>();
-    let some = |name| InputOf::new(name, words).had_by_some().needed_by_some();
     NodeType {
         doc: "Steps items.",
         is: Some(std::any::TypeId::of::<Steps>()),
-        inputs: ["in", "more", "first", "more_first"].map(some).into(),
+        input_roles: vec!["in", "more", "first", "more_first"],
         outputs: ["a", "b", "seen", "last"].map(|name| OutputOf::new(name, words)).into(),
         form: &[MetaField::IS_COMPARED],
         ..Default::default()

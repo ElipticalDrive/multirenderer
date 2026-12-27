@@ -34,7 +34,7 @@ use crate::edges::{
     medium_stretch::{self, Between, Gathered, Stretches, exact},
     ray_query::{self, Asked, Full, Held, Hit, RayQuery, Set, laid, bodies::{self, Walk, cells, stretches}, panes::{Met, Panes, Passes, Way}},
     sky_openness::{self, Openness},
-    the_world::{self, lighting::{lights, sky::{self, Lighted, Lights}}, materials::{self, Seen, levels, pictures, transmission::{self, Transparent}}},
+    the_world::{self, lighting::{lights, sky::{self, Lighted, Lights}}, materials::{self, Seen, pictures, transmission::{self, Transparent}}},
 };
 use crate::featured::{BOUNCES, COLOURED_SHADOWS, LIGHTING, MEDIA, MEDIA_BETWEEN_SURFACES, MESH_TEXTURES, OCCLUSION, TRANSPARENCY};
 use crate::image::Rgb;
@@ -51,16 +51,7 @@ mr_core::node_type! {
         camera: camera::Value,
         share: light_share::Value,
     }
-    may_take {
-        light_textures: pictures::Value,
-        openness: sky_openness::Value,
-        arriving: arriving_light::Value,
-        stretch: medium_stretch::Value,
-        query: ray_query::Value,
-        pictures: pictures::Value,
-        levels: levels::Value,
-        transmission: transmission::Value,
-    }
+    roles { light_textures, openness, arriving, stretch, query, pictures, levels, transmission }
     same { [hits, query] }
     gives { colour: field::Value<Rgb> }
     of { colour: [view] }

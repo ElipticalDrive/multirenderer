@@ -11,11 +11,12 @@ pub struct Component {
     /// Its node type, by the type's identity ([`NodeType::is`](field@NodeType::is)): the library's
     /// parts are given it where they are listed ([`component_of`]); none is of no type.
     pub is: Option<TypeId>,
-    /// Its inputs, in order: of those its node type names ([`NodeType::inputs`]), the ones it has,
-    /// each stating whether it needs it ([`Port::need`]).
+    /// Its inputs, in order: those its node type requires ([`NodeType::inputs`]) and its own, each
+    /// of a role of the type ([`NodeType::input_roles`]) and stating whether it needs it
+    /// ([`Port::need`]).
     pub inputs: Vec<Port>,
-    /// Its outputs, in order: of those its node type names ([`NodeType::outputs`]), the ones it
-    /// gives.
+    /// Its outputs, in order: those its node type says every component gives
+    /// ([`NodeType::outputs`]) and its own, each of a role of the type ([`NodeType::output_roles`]).
     pub outputs: Vec<Port>,
     /// Its knobs, in order.
     pub knobs: Vec<KnobDecl>,

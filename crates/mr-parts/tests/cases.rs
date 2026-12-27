@@ -1061,7 +1061,7 @@ fn a_component_has_the_ports_of_the_type_it_states() {
         (|c| c.inputs.push(list("v")), "it has the input `v` (Vec<u32>) of its type 2 times, not once"),
         (|c| c.outputs[0].name = "index", "its output `index` (Vec<u32>) is none its type names: `at` (Vec<u32>)"),
         (|c| c.inputs.push(list("more")), "its input `more` (Vec<u32>) is none its type names: `v` (Vec<u32>)"),
-        (|c| c.inputs.push(near("v").optional()), "its input `v` (Near) is none its type names: `v` (Vec<u32>)"),
+        (|c| c.inputs.push(near("v").optional()), "its input `v` is of edge type Near, which its type fixes as Vec<u32>"),
     ];
     for (change, why) in odd {
         assert_eq!(refusal(change), Some(format!("component `odd` of node type `planted_pick`: {why}")));
@@ -1084,7 +1084,7 @@ fn an_input_starts_as_one_that_can_give_it_its_value() {
     let mut lib = library();
     mr_testing::retyped(&mut lib, "planted_pick", || {
         let mut ty = picks(&[TIE]);
-        ty.inputs.extend(["hint", "more"].map(|name| InputOf::new(name, EdgeOf::of::<Vec<u32>>()).had_by_some().needed_by_some()));
+        ty.input_roles.extend(["hint", "more"]);
         ty
     });
     let refusal = |lib: &mr_core::Library, c: &Component| mr_core::meta::refusal(lib, "odd", c);
@@ -1150,7 +1150,7 @@ fn a_source_is_checked_by_what_its_type_declares() {
     // stands among the others: compared with nothing, and said.
     let some = || {
         let mut ty = values_checked_by::<Vec<u32>, Near>();
-        ty.outputs.push(OutputOf::new("spare", EdgeOf::of::<Vec<u32>>()).given_by_some());
+        ty.output_roles.push("spare");
         ty
     };
     let mut lib = with("planted_values", some);

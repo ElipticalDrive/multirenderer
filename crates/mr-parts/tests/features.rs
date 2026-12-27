@@ -2106,7 +2106,7 @@ fn a_technique_is_scored_through_each_features_path() {
     more.inputs.push(Port { name: "planted_more", ..r.inputs[0].clone() }.only_with(feature).optional());
     let mut planted = lib.clone();
     planted.components_mut().push(("planted_more", mr_core::component_maker(move || Component { meta: &[("is", "technique")], known: mr_core::known_maker(Vec::new), ..more.clone() })));
-    mr_testing::retyped(&mut planted, "shading", || mr_testing::naming("shading", "planted_more", "hits"));
+    mr_testing::retyped(&mut planted, "shading", || mr_testing::naming("shading", "planted_more"));
     let scores = mr_core::check::check(&planted, "planted_more", &sampling);
     for left_out in [true, false] {
         assert!(scores.iter().any(|s| s.modes.contains(&(FEATURE, "without")) == left_out), "{FEATURE} left out {left_out}: no score");

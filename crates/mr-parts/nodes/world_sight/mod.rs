@@ -29,7 +29,7 @@ pub mod known;
 mr_core::node_type! {
     WorldSight: "What of a world is seen from a view: the boxes its rays run through up to what hides the rest, the nearest first.";
     takes { camera: camera::Value, view: View, volume: voxel_volume::Value }
-    may_take { told: world_state::Value }
+    roles { told }
     gives { seen: world_state::Value }
     of { seen: [volume] }
     form: &[MetaField::IS_COMPARED],

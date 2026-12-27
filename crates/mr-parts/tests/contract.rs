@@ -124,10 +124,16 @@ const COMPONENT: Kind = Kind {
         }),
         rule("Q8", Author, Type("mr_core::Port::need")),
         rule("Q8", Author, Refusal {
-            when: Listed, by: "mr_core::meta::port_misfit", ask: refused, said: "which its type says every component having it needs",
+            when: Listed, by: "mr_core::meta::port_misfit", ask: refused, said: "which its type requires of every component",
             planted: || passing(|c| c.inputs[0].need = Need::Optional),
         }),
-        rule("Q8", Core, Test("input_kinds::an_edge_waits_for_a_component_having_its_input_of_either_kind")),
+        rule("Q8", Author, Refusal {
+            when: Listed, by: "mr_core::meta::port_misfit", ask: refused, said: "of its type 0 times, not once",
+            planted: || passing(|c| c.outputs.clear()),
+        }),
+        rule("Q8", Author, Type("mr_core::Role")),
+        rule("Q8", Core, Test("input_kinds::a_role_not_required_has_the_edge_type_its_component_gives_it")),
+        rule("Q8", Core, Test("input_kinds::an_edge_waits_for_a_component_having_an_input_of_its_role")),
         rule("Q8", Core, Test("input_kinds::an_output_no_reference_gives_is_compared_with_nothing_and_said")),
         rule("N1", Author, Type("mr_core::DynNode")),
         rule("N2", Author, Review),
@@ -557,7 +563,7 @@ const NODE_TYPE: Kind = Kind {
             ask: |seen, t| kept(!of_type(seen, t).is_empty(), "no component states it"),
             planted: || (library(vec![], passes, vec![]), Thing::new("passing", passes())),
         }),
-        says("each input and output it names is one some component of it has", Author, Walk {
+        rule("Q8", Author, Walk {
             ask: |seen, t| {
                 let (all, ty) = (of_type(seen, t), t.of::<NodeType>());
                 let had = |name: &str, side: fn(&Component) -> &Vec<Port>| all.iter().any(|c| side(c).iter().any(|p| p.name == name));
@@ -569,8 +575,8 @@ const NODE_TYPE: Kind = Kind {
                     });
                     stated.any(|all| all.iter().any(|s| s.inputs().any(|p| p.name == name)))
                 };
-                let inputs = ty.inputs.iter().map(|i| i.name).filter(|n| !had(n, |c| &c.inputs) && !of_strategy(n));
-                let lacking: Vec<&str> = inputs.chain(ty.outputs.iter().map(|o| o.name).filter(|n| !had(n, |c| &c.outputs))).collect();
+                let inputs = ty.input_names().into_iter().filter(|n| !had(n, |c| &c.inputs) && !of_strategy(n));
+                let lacking: Vec<&str> = inputs.chain(ty.output_names().into_iter().filter(|n| !had(n, |c| &c.outputs))).collect();
                 kept(lacking.is_empty(), format!("no component of it has {lacking:?}"))
             },
             planted: || (passing(|_| {}), Thing::new("passing", NodeType { outputs: vec![OutputOf::new("other", EdgeOf::of::<u32>())], ..passes() })),

@@ -15,6 +15,7 @@ piece, approved as set). A term's number is its section.
 | **Port** |  | A named input or output of a node. |
 | **Edge** | O3 | A binding of one node's output port to another's input port, with a timing. |
 | **Edge type** | O4 | The contract of what an edge carries (see [Edge types](edge-types.md)). |
+| **Role** |  | One specific use of an input or output within a node type; a value of the type's contract (see [References](references.md); owner, 2026-12-27). |
 | **Section** | O24 | A piece of a program's structure that runs at its own pace (see [Timing](timing.md); owner, 2026-12-24). *Part* stays for the pieces of a type. |
 | **Edge mark** |  | A property of one edge: fuse or apart, iterated, late, async. |
 | **Value** |  | One piece of data an edge carries. |

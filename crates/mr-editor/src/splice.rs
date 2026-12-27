@@ -181,6 +181,19 @@ fn node_type(component: &str) -> Option<(&'static str, NodeType)> {
     mr_core::meta::type_of(&library, &library.component(component)?)
 }
 
+/// Whether the node type of `component` names `port` among its outputs (`output`), or its inputs,
+/// and the edge type it is then of: the one the type fixes, else the one `component` gives it,
+/// none where it lacks it.
+fn end_of(component: &str, output: bool, port: &str) -> Option<Option<std::any::TypeId>> {
+    let (_, t) = node_type(component)?;
+    let c = mr_parts::library().component(component)?;
+    let (names, fixed, own) = match output {
+        true => (t.output_names(), t.outputs.iter().find(|o| o.name == port).map(|o| o.edge.ty), &c.outputs),
+        false => (t.input_names(), t.inputs.iter().find(|i| i.name == port).map(|i| i.edge.ty), &c.inputs),
+    };
+    names.contains(&port).then(|| fixed.or_else(|| own.iter().find(|p| p.name == port).map(|p| p.typed())))
+}
+
 /// Whether the method `m` of an object made gives it back.
 fn gives_back(m: &str) -> bool {
     !GIVE_ANOTHER.contains(&m)
@@ -279,16 +292,14 @@ impl<'t> Source<'t> {
     /// it gives an input, or reads an output, that `to`'s node type does not have by that name
     /// and edge type, or hands the node itself on.
     fn fits(&self, made: usize, to: &str) -> Result<(), Refused> {
-        let (was, is) = (self.placed(made)?.and_then(node_type), node_type(to));
-        if was.as_ref().zip(is.as_ref()).is_some_and(|(a, b)| a.0 == b.0) {
+        let was = self.placed(made)?;
+        if was.and_then(node_type).zip(node_type(to)).is_some_and(|(a, b)| a.0 == b.0) {
             return Ok(());
         }
-        let (was, is) = (was.map(|t| t.1).unwrap_or_default(), is.map(|t| t.1).unwrap_or_default());
-        let has = |t: &NodeType, output: bool, port: &str| {
-            match output {
-                true => t.outputs.iter().find(|o| o.name == port).map(|o| o.edge.ty),
-                false => t.inputs.iter().find(|i| i.name == port).map(|i| i.edge.ty),
-            }
+        // Whether both name it, of one edge type where both have it.
+        let alike = |output: bool, port: &str| match (was.and_then(|c| end_of(c, output, port)), end_of(to, output, port)) {
+            (Some(a), Some(b)) => a.zip(b).is_none_or(|(a, b)| a == b),
+            _ => false,
         };
         let (name, stmt) = self.statement(made)?;
         // The node, by the call placing it and by its name after: each with what is called on it.
@@ -297,17 +308,16 @@ impl<'t> Source<'t> {
         for start in std::iter::once(&self.call(made)?.at).chain(named.map(|n| &n.1)) {
             let mut at = start;
             while let Some(c) = self.calls.iter().find(|c| c.receiver == *at && gives_back(&c.method)) {
-                let (input, takes) = (c.method.as_str(), has(&is, false, &c.method));
-                if !OF_ANY_NODE.contains(&input) && (takes.is_none() || takes != has(&was, false, input)) {
+                let input = c.method.as_str();
+                if !OF_ANY_NODE.contains(&input) && !alike(false, input) {
                     return Err((self.line(c.name), format!("its input `{input}` is given there, and `{to}` has none of that name and edge type: edited in the source")));
                 }
                 at = &c.at;
             }
             if let Some((_, output)) = self.fields.iter().find(|f| f.0 == *at) {
-                let gives = has(&is, true, output);
                 // Any output is handed to these, whatever its type.
                 let any = |c: &Call| ["output", "read", "member"].contains(&c.method.as_str()) && c.args.iter().any(|a| a.at.start == at.start);
-                if gives.is_none() || gives != has(&was, true, output) && !self.calls.iter().any(any) {
+                if end_of(to, true, output).is_none() || !alike(true, output) && !self.calls.iter().any(any) {
                     return Err((self.line(at.end), format!("its output `{output}` is read there, and `{to}` gives none of that name and edge type: edited in the source")));
                 }
                 continue;

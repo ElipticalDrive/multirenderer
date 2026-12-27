@@ -96,11 +96,12 @@ mr_core::node_type! {
 }
 ```
 
-An input or output only some techniques of the type have is named there too, as such: `may_take`
-says that a technique may have an input, `may_give` that it may give an output. So another
-technique can take its place, and what it lacks waits unread. `lists` names those of the inputs that
-take several values: each value handed to one is a member of its own, and the technique's code goes
-over the members, however many there are.
+These are what every technique of the type needs and gives. An input or output only some of them
+have is named there too, by its role alone, in `roles { ... }` after `takes` or after `gives`; what
+type of value it carries, and whether the technique can do without it, the technique says itself. So
+another technique can take its place, and what it lacks waits unread. An input may also take several
+values (`Port::list`): each is a member of its own, and the technique's code goes over the members,
+however many there are.
 
 What the values are, a field of colours or a view, is declared the same way, a directory for each in
 [`edges/`](../../crates/mr-parts/edges/README.md).

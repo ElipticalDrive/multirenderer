@@ -8,7 +8,7 @@ use std::sync::Arc;
 use crate::edges::{
     camera_data,
     field::{self, Field},
-    the_world::{self, lighting::{lights::{self, Light}, sky::{self, Lights}}, materials::{self, Seen, levels, pictures}},
+    the_world::{self, lighting::{lights::{self, Light}, sky::{self, Lights}}, materials::{self, Seen, pictures}},
     ray_query::{self, Held, Hit, laid},
 };
 use crate::image::Rgb;
@@ -19,7 +19,7 @@ use mr_core::{
 mr_core::node_type! {
     Shading: "Shades a view's hits with materials and lights.";
     takes { hits: laid::Value, view: camera_data::View, materials: materials::Value, lights: lights::Value, sky: sky::Lights }
-    may_take { pictures: pictures::Value, levels: levels::Value }
+    roles { pictures, levels }
     gives { colour: field::Value<Rgb> }
     of { colour: [view] }
     form: &[MetaField::IS_COMPARED],
