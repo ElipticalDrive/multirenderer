@@ -71,6 +71,20 @@ impl DynNode for Changing {
     }
 }
 
+/// Keeps the sum of the changes it took on both its inputs.
+struct BothKept(u32);
+
+impl DynNode for BothKept {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        self.0 += (0..2).flat_map(|i| io.input::<Added>(i).0.clone()).sum::<u32>();
+        io.put(0, Numbers(vec![self.0]));
+    }
+
+    fn words(&self) -> Vec<Vec<u32>> {
+        vec![vec![self.0]]
+    }
+}
+
 /// Hands changes on as they are.
 struct Passes;
 
@@ -105,7 +119,11 @@ fn library(runs: &Runs) -> Library {
     let mut keeps = node(vec![added("a")], out(), false, crate::node_maker(|_| Box::new(Changing(0, true))));
     keeps.functions[0].reads.push(Read::State);
     keeps.functions[0].writes.push(Write::State);
+    let mut both_kept = node(vec![added("a"), added("b")], out(), false, crate::node_maker(|_| Box::new(BothKept(0))));
+    both_kept.functions[0].reads.push(Read::State);
+    both_kept.functions[0].writes.push(Write::State);
     let all = [
+        ("both_kept", both_kept),
         ("counts", node(vec![], out(), false, sum(0, Some(0)))),
         ("gives", node(vec![], out(), true, sum(0, None))),
         ("adds", node(one(), out(), true, sum(1, None))),
@@ -575,7 +593,8 @@ fn changes_of_a_constant_reach_nobody_twice() {
 }
 
 /// Changes a constant gave, given again to state that began again, reach no state two sections on
-/// that took them, though a node without state beside it hands them on. Past gates too.
+/// that took them, though a node without state beside it hands them on; nor does that state, begun
+/// again itself, lack them. Past gates too.
 #[test]
 fn changes_given_again_go_no_further_than_the_section_that_lacks_them() {
     for gated in [false, true] {
@@ -603,5 +622,83 @@ fn changes_given_again_go_no_further_than_the_section_that_lacks_them() {
         arrives(&mut p, "first");
         p.start_over("near").unwrap();
         arrives(&mut p, "near begun again");
+        p.start_over("far").unwrap();
+        arrives(&mut p, "far begun again");
+        // Both at once, in either order.
+        for both in [["near", "far"], ["far", "near"]] {
+            both.iter().for_each(|n| p.start_over(n).unwrap());
+            arrives(&mut p, "both begun again");
+        }
     }
+}
+
+/// A constant's changes reaching one state by two ways, one of which leaves its section and enters it
+/// again, are given it again by both as it begins again.
+#[test]
+fn state_reached_by_two_ways_is_given_the_changes_of_a_constant_again_by_both() {
+    let (mut p, _) = planted(|s| {
+        let changes = node(s, "changes", "changes", (0, 7));
+        let (passes, near) = (node(s, "passes", "passes", (0, 0)), node(s, "keeps", "near", (0, 0)));
+        let (one, two) = (node(s, "keeps", "one", (0, 0)), node(s, "both_kept", "two", (0, 0)));
+        passes.read("a", changes.out("out")).asynchronous();
+        near.read("a", passes.out("out"));
+        one.read("a", changes.out("out")).asynchronous();
+        two.read("a", changes.out("out")).asynchronous();
+        two.read("b", passes.out("out")).asynchronous();
+        for (n, name) in [(near, "near"), (one, "one"), (two, "two")] {
+            s.output(n.out("out")).named(name);
+        }
+    });
+    let all = |p: &mut Program| ["near", "one", "two"].map(|n| shown(p, n));
+    assert_eq!(all(&mut p), [7, 7, 14]);
+    for over in ["two", "near", "one", "two"] {
+        p.start_over(over).unwrap();
+        assert_eq!(all(&mut p), [7, 7, 14], "{over} begun again");
+    }
+}
+
+/// A value a function of the main section kept, not run again, is no news to who reads it over an
+/// asynchronous edge: a pure reader runs once for it, and once more when it is made otherwise; a
+/// reader begun since, or anew, is given it all the same. What a function that runs makes is news at
+/// every frame.
+#[test]
+fn a_value_the_main_section_kept_is_no_news() {
+    let write = |more: bool| {
+        move |s: &Structure| {
+            let (gives, counts) = (node(s, "gives", "gives", (0, 5)), node(s, "counts", "counts", (0, 0)));
+            // Of the main section, both, by the one output: what the others make is shown by it too.
+            let mut last = node(s, "shows_both", "shows", (SHOWS as i32, 0));
+            last.read("a", gives.out("out"));
+            last.read("b", counts.out("out"));
+            let others = [(gives, "pure", PURE as i32, 1), (counts, "runs", 3, 0), (gives, "later", 4, 2)];
+            for (of, name, id, by) in others.into_iter().take(if more { 3 } else { 2 }) {
+                let reads = node(s, "adds", name, (id, by));
+                reads.read("a", of.out("out")).asynchronous();
+                let shows = node(s, "shows_both", &format!("with_{name}"), (SHOWS as i32, 0));
+                shows.read("a", last.out("out"));
+                shows.read("b", reads.out("out")).asynchronous();
+                last = shows;
+            }
+            s.output(last.out("out")).named("out");
+        }
+    };
+    let (mut p, runs) = planted(write(false));
+    // What node `id` gave in all its runs, ten more frames taken.
+    let gave_of = |p: &mut Program, id: u32| {
+        shown(p, "out");
+        gave(&runs, id)
+    };
+    assert_eq!(gave_of(&mut p, PURE), [6], "once for a value kept");
+    assert!(gave(&runs, 3).len() > 5, "at every frame for one made at every frame: {:?}", gave(&runs, 3));
+    p.set_knob("gives", "by", 8.0).unwrap();
+    assert_eq!(gave_of(&mut p, PURE), [6, 9], "once more for another");
+    assert_eq!(number(&runs, PURE), 2, "the second value given");
+    p.take_structure(&built(write(true)));
+    assert_eq!(p.took_structure(), Some(Ok(())));
+    assert_eq!(gave_of(&mut p, 4).last(), Some(&10), "to a reader begun since");
+    assert_eq!(gave(&runs, PURE).last(), Some(&9));
+    let before = gave(&runs, 4).len();
+    p.start_over("later").unwrap();
+    assert_eq!(gave_of(&mut p, 4).last(), Some(&10), "begun anew");
+    assert!(gave(&runs, 4).len() <= before + 1, "{:?}", gave(&runs, 4));
 }

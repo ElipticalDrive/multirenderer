@@ -42,7 +42,7 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
 };
 
-use crate::model::{Domain, Read, Write};
+use crate::{asynchronous::Gift, model::{Domain, Read, Write}};
 use super::Program;
 use crate::of_system::SystemKnob;
 
@@ -198,6 +198,37 @@ impl Program {
     /// Slot `s`'s writer's runs so far; 0 where they are not counted.
     pub(super) fn writes(&self, s: usize) -> u64 {
         self.unchanged.kept.as_ref().map_or(0, |c| c.of(s))
+    }
+
+    /// What `gifts`, given of one node (`given`: the slots of those stored), are made by, as counts:
+    /// the same at two runs, they are the same value. None where that is not counted, and of
+    /// changes, which are none twice.
+    pub(super) fn made_by_counts(&self, gifts: &[Gift], given: &[(String, usize)]) -> Option<Vec<u64>> {
+        let mut all = vec![self.unchanged.kept.as_ref()?.epoch];
+        let at = |id: &str| self.plan.nodes.iter().position(|n| n.id == id);
+        for gift in gifts {
+            match gift {
+                Gift::Stored(name) => {
+                    let slot = given.iter().find(|g| g.0 == *name)?.1;
+                    if self.of_changes(slot) {
+                        return None;
+                    }
+                    all.push(self.slot_count(slot, 0));
+                }
+                Gift::Open(ids, values, empties) => {
+                    for id in ids {
+                        all.push(self.state_count(at(id)?));
+                    }
+                    for (id, input) in values {
+                        all.push(self.slot_count(self.plan.nodes[at(id)?].bound[*input]?, 0));
+                    }
+                    for (id, output) in empties {
+                        all.push(self.empty_now.contains(&self.plan.nodes[at(id)?].slots[*output]).into());
+                    }
+                }
+            }
+        }
+        Some(all)
     }
 
     /// Whether the values of `slot` are changes.

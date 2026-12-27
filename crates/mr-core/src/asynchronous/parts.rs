@@ -63,14 +63,7 @@ impl Part {
             return Runs::OnArrival;
         }
         let late = |e: &EdgeSpec| e.timing == Timing::Late || e.timing.is_asynchronous() && !arrives(&e.from.node);
-        let pure = |n: usize| {
-            let node = &self.structure.nodes[n];
-            match gates.iter().find(|g| g.node == node.id).and_then(Gate::far) {
-                Some(run) => run.keeps_nothing(),
-                None => whole.component(node).is_some_and(|c| c.keeps_nothing()),
-            }
-        };
-        if !self.structure.edges.iter().any(late) && own().all(pure) { Runs::OnNews } else { Runs::Always }
+        if !self.structure.edges.iter().any(late) && own().all(|n| whole.keeps_nothing(n)) { Runs::OnNews } else { Runs::Always }
     }
 }
 
@@ -588,7 +581,7 @@ fn split_whole(
     }
     split.add_edges(&whole, &part_of, &unobserved, &arrives, &mut errors);
     split.add_outputs(&whole, &part_of);
-    split.follow(&whole);
+    split.follow(&whole, lib, inputs);
     (split, errors)
 }
 
@@ -1118,7 +1111,7 @@ impl Split {
 
     /// Says of everything arriving what it is made of through the whole structure
     /// ([`ComesFrom`]).
-    fn follow(&mut self, whole: &Whole) {
+    fn follow(&mut self, whole: &Whole, lib: &Library, inputs: &[crate::input::Input]) {
         let nodes = &whole.structure.nodes;
         // Per node, those it reads; and those its functions read where it holds no state.
         let (mut before, mut handed) = (vec![vec![]; nodes.len()], vec![vec![]; nodes.len()]);
@@ -1150,6 +1143,24 @@ impl Split {
             }
             seen
         };
+        // The changes made of none, and of no input node, by a node holding no state: a part that stands
+        // gives them again, and what they are made of is not asked. By node, the parts making them.
+        let changing = |m: usize| components[m].as_ref().is_some_and(|c| whole.keeps_nothing(m) && c.outputs.iter().any(|p| p.changes.is_some()));
+        let mut of_changes = vec![false; nodes.len()];
+        for e in &whole.structure.edges {
+            if let (Some(a), Some(b)) = (whole.at(&e.from), whole.at(&e.to)) {
+                of_changes[b] |= components[a].as_ref().is_some_and(|c| c.outputs.iter().any(|p| p.name == e.from.port && p.changes.is_some()));
+            }
+        }
+        let stand: Vec<bool> = self.parts.iter().map(|p| p.runs(lib, whole.gates, inputs) == Runs::OnNews).collect();
+        let constant: Vec<Vec<Arc<Shared>>> = (0..nodes.len()).map(|m| {
+            if whole.is_input(m) || whole.is_on_edge(m) || of_changes[m] || !changing(m) || behind(m, &handed).iter().any(|&b| whole.is_input(b)) {
+                return vec![];
+            }
+            let held = self.parts.iter().zip(&stand).filter(|(p, stands)| **stands && p.nodes.contains(&nodes[m].id));
+            held.map(|(p, _)| p.shared.clone()).collect()
+        }).collect();
+        constant.iter().zip(&mut handed).filter(|(by, _)| !by.is_empty()).for_each(|(_, h)| h.clear());
         // Per queue values wait in, the node they are of, the nodes that node hands on, and those of
         // the part reading it (none: the caller's).
         let named = std::mem::take(&mut self.named);
@@ -1171,15 +1182,20 @@ impl Split {
                 let back = given.iter().filter(|s| all.contains(s)).cloned().collect();
                 let handed_by = behind(n, &handed);
                 let same = |m: usize| components[m].as_ref().is_some_and(crate::Component::always_the_same);
-                let again = handed_by.iter().all(|&m| whole.is_input(m) || !handed[m].is_empty() || same(m));
-                let mut way = vec![];
-                if again {
+                let again = handed_by.iter().all(|&m| whole.is_input(m) || !handed[m].is_empty() || same(m) || !constant[m].is_empty());
+                let (mut way, mut constants) = (vec![], vec![]);
+                {
                     let on_the_way = |reader: &Reader| reader.as_ref().is_none_or(|r| handed_by.iter().any(|&m| r.contains(&nodes[m].id)));
                     let of = waits.iter().filter(|(m, _, reader, _)| if *m == n { *reader == a.reader } else { handed_by.contains(m) && on_the_way(reader) });
-                    way.extend(of.map(|w| w.3.clone()));
+                    for (_, made_of, _, feed) in of {
+                        if made_of.iter().any(|&m| constant[m].iter().any(|by| Arc::ptr_eq(by, &feed.0))) {
+                            constants.push(feed.clone());
+                        }
+                        way.extend(again.then(|| feed.clone()));
+                    }
                 }
                 let fills = handed_by.into_iter().filter(|&m| whole.is_input(m)).map(|m| nodes[m].id.clone()).collect();
-                a.of = ComesFrom { back, behind: all, fills, again, way };
+                a.of = ComesFrom { back, behind: all, fills, again, way, constants };
             }
         }
     }

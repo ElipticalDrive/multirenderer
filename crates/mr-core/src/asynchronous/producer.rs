@@ -621,8 +621,7 @@ impl Producer {
             return Err(f.to_string());
         }
         for (news, node, words, label) in given {
-            line.again = news != News::Value;
-            let number = line.number(&node);
+            let number = line.number(&node, news != News::Value);
             let mark = Mark { labels: label.is_asked().then(|| Arc::from([label])), number: (number, number), ..Mark::default() };
             for r in self.sources.iter().filter(|s| s.node == node).flat_map(|s| &s.readers) {
                 let queue = line.queues.get_mut(&(node.clone(), r.clone())).expect("made with the producer");
@@ -632,7 +631,6 @@ impl Producer {
                 queue.put(vec![(words.clone(), None)], mark.clone());
             }
         }
-        line.again = false;
         self.shared.rouse(&line);
         drop(line);
         self.shared.joined();
@@ -805,7 +803,7 @@ fn called(arrivals: &[Arrival]) -> HashSet<String> {
 
 /// Whether the same input nodes fill what arrives in `a` and `b`, by the same way.
 fn filled_alike(a: &[(String, ComesFrom)], b: &[(String, ComesFrom)]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|((m, a), (n, b))| m == n && a.fills == b.fills && a.again == b.again && a.way == b.way)
+    a.len() == b.len() && a.iter().zip(b).all(|((m, a), (n, b))| m == n && a.fills == b.fills && a.again == b.again && a.way == b.way && a.constants == b.constants)
 }
 
 /// What each of `arrivals` is made of, by its node.

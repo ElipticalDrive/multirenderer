@@ -42,6 +42,16 @@ impl<'a> Whole<'a> {
         self.gates.iter().any(|g| g.node == self.structure.nodes[n].id && g.far().is_none())
     }
 
+    /// Whether what node `n` gives follows from what it reads alone ([`Component::keeps_nothing`]), a
+    /// far machine's run by all it runs there.
+    pub(super) fn keeps_nothing(&self, n: usize) -> bool {
+        let node = &self.structure.nodes[n];
+        match self.gates.iter().find(|g| g.node == node.id).and_then(Gate::far) {
+            Some(run) => run.keeps_nothing(),
+            None => self.component(node).is_some_and(|c| c.keeps_nothing()),
+        }
+    }
+
     /// Whether an ordinary edge from `a` to `b` makes them one part's. An input node joins no
     /// parts by being read: whoever reads it, at whatever time, reads the value the caller set
     /// (the gates of its edge are that edge, so its part).

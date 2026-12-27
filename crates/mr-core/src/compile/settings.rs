@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::{asynchronous::{Begun, Mark, Nodes, Words}, input::{InputElement, InputSet}, label::Labelled, renderer::Knob};
+use crate::{asynchronous::{Begun, Feed, Mark, Nodes, Words}, input::{InputElement, InputSet}, label::Labelled, renderer::Knob};
 use super::{
     Program, Slot, Source, each_once,
     builds::{BuildWhen, Made, build_timed},
@@ -778,6 +778,8 @@ impl Program {
         if nodes.is_empty() {
             return;
         }
+        // The places those of the producers read wait at, and the first of what no input node makes.
+        let (mut way, mut constants): (Vec<Feed>, Vec<Feed>) = (vec![], vec![]);
         let mut i = 0;
         while i < slots.len() {
             let slot = slots[i];
@@ -788,17 +790,14 @@ impl Program {
                 nodes.iter().for_each(|n| _ = self.left_out.entry(n.clone()).or_default().insert(source));
             }
             if self.known.arrives(w) {
+                let more = |all: &mut Vec<Feed>, of: &[Feed]| of.iter().for_each(|f| if !all.contains(f) { all.push(f.clone()) });
                 if none && before.is_none() {
-                    self.known.way(w).iter().for_each(|f| f.begin_again(nodes));
+                    more(&mut way, self.known.way(w));
                     // Taken for the run beginning, it waits there no more.
                     self.arrived_but.push((w, nodes.clone()));
-                } else if self.plan.ports[slot].changes.is_some() && before.is_none() {
-                    // Made of nothing given again: whoever makes it of nothing new gives it again.
-                    // The other states here hold what they took, and those of every other section.
-                    let states = self.states();
-                    let within = states.first().map(|first| format!("{WITHIN}{first}"));
-                    let others = states.difference(nodes).cloned().chain(within).collect::<BTreeSet<_>>().into();
-                    self.feeds.iter().for_each(|f| f.owe_for(&self.plan.nodes[w].id, &others));
+                }
+                if self.plan.ports[slot].changes.is_some() && before.is_none() {
+                    more(&mut constants, self.known.constants(w));
                 }
             } else if self.own_input(&self.plan.nodes[w].id).is_some() {
                 if none && before.is_none_or(|given| !given.contains(&self.plan.nodes[w].id)) {
@@ -813,6 +812,15 @@ impl Program {
                 slots.extend(self.slots_read(w).into_iter().filter(|s| !slots.contains(s)).collect::<Vec<_>>());
             }
         }
+        if way.is_empty() && constants.is_empty() {
+            return;
+        }
+        // Whoever makes changes of nothing new gives them again, however many sections back. The other
+        // states here hold what they took, and those of every other section.
+        let states = self.states();
+        let within = states.first().map(|first| format!("{WITHIN}{first}"));
+        let others = states.difference(nodes).cloned().chain(within).collect::<BTreeSet<_>>().into();
+        Feed::begin_again_along(&way, &constants, nodes, &others);
     }
 
     /// The nodes holding state, by id.

@@ -522,6 +522,9 @@ pub struct Program {
     /// What the caller's part gives the producers reading it, and the slots of the outputs it
     /// gives.
     gives: Option<(asynchronous::Gives, Vec<(String, usize)>)>,
+    /// Per node of it giving them something, what the value given last was made by
+    /// ([`Program::made_by_counts`]), the switches it was made since and its labels.
+    gave: HashMap<String, (Vec<u64>, Since, asynchronous::OfPorts)>,
     /// What its nodes say back over their edges ([`crate::asking`]): per end hearing it, the
     /// output each says it by and its slot.
     back: Vec<(String, Vec<(String, usize)>)>,

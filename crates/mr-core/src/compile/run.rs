@@ -370,18 +370,28 @@ impl Program {
         Some(crate::Paused::new(std::slice::from_ref(at)))
     }
 
-    /// After a run: what it gives the producers reading it joins what waits for them.
+    /// After a run: what it gives the producers reading it joins what waits for them. A value kept,
+    /// the functions making it not run since the last was given ([`super::unchanged`]), is no news to
+    /// them; changes are ever new, as they are to who reads them in the run.
     fn give(&mut self) {
         let Some((gives, given)) = self.gives.take() else { return };
-        let mut words: HashMap<&str, asynchronous::Words> = HashMap::new();
-        let made: HashSet<&String> = gives.names_made().collect();
-        for (name, slot) in given.iter().filter(|g| made.contains(&g.0)) {
-            words.insert(name, (self.output_words(*slot), self.slots[*slot].extent));
+        let mut beside = vec![];
+        for (of, gifts) in gives.sources() {
+            let (labels, but) = (self.gift_labels(of, gifts, &given), self.none_for(of));
+            let now = self.made_by_counts(gifts, &given).map(|counts| (counts, self.known.since(of), labels.clone()));
+            let kept = now.is_some() && self.gave.get(of) == now.as_ref();
+            match now {
+                Some(now) => _ = self.gave.insert(of.clone(), now),
+                None => _ = self.gave.remove(of),
+            }
+            beside.push((labels, but, kept));
         }
-        let beside: Vec<_> = gives.sources().map(|(of, gifts)| (self.gift_labels(of, gifts, &given), self.none_for(of))).collect();
         let known = std::mem::take(&mut self.known);
         gives.give(&known, beside, |g| match g {
-            asynchronous::Gift::Stored(n) => words.remove(n.as_str()).expect("every output made is kept"),
+            asynchronous::Gift::Stored(n) => {
+                let slot = given.iter().find(|g| g.0 == *n).expect("every output made is kept").1;
+                (self.output_words(slot), self.slots[slot].extent)
+            }
             asynchronous::Gift::Open(ids, values, empties) => (self.closure_state(ids, values, empties).into(), None),
         });
         self.known = known;

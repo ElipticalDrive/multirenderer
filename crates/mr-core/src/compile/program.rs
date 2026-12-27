@@ -646,6 +646,7 @@ impl Program {
         let (given, outputs) = self.outputs.drain(..).partition(|(n, _)| names.contains(n));
         self.outputs = outputs;
         self.gives = Some((gives, given));
+        self.gave.clear();
     }
 
     /// The ends of the whole `structure` at which requests stand are those of its program from now
@@ -1063,6 +1064,7 @@ impl Program {
                     producers: vec![],
                     feeds: asynchronous::feeds(arrivals, &heard),
                     gives: None,
+                    gave: HashMap::new(),
                     back: vec![],
                     hears: vec![],
                     less: vec![],

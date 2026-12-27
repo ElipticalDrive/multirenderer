@@ -77,6 +77,9 @@ pub(crate) struct Known {
     again: HashSet<usize>,
     /// Per one of those, where its values wait on the way ([`ComesFrom::way`]).
     way: HashMap<usize, Vec<Feed>>,
+    /// Per arriving node, those of its changes made of nothing given again
+    /// ([`ComesFrom::constants`]).
+    constants: HashMap<usize, Vec<Feed>>,
     /// The arriving nodes holding the last value that arrived ([`Arrival::holds`]).
     holds: HashSet<usize>,
 }
@@ -102,6 +105,7 @@ impl Known {
             self.behind.insert(n, of.behind.clone());
             self.again.extend(of.again.then_some(n));
             self.way.insert(n, of.way.clone());
+            self.constants.insert(n, of.constants.clone());
         }
     }
 
@@ -136,6 +140,12 @@ impl Known {
     /// way from those input nodes, the first places first.
     pub(super) fn way(&self, n: usize) -> &[Feed] {
         self.way.get(&n).map_or(&[], Vec::as_slice)
+    }
+
+    /// The first places on the way of the changes arriving node `n` hands on that are made of nothing
+    /// given again, whose makers give them once more ([`ComesFrom::constants`]).
+    pub(super) fn constants(&self, n: usize) -> &[Feed] {
+        self.constants.get(&n).map_or(&[], Vec::as_slice)
     }
 
     /// Whether arriving node `n` holds the last value that arrived in a run nothing arrives in.

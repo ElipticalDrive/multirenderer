@@ -64,7 +64,9 @@
 //! once another part asks for something else than stood. A function running apart from its node's
 //! others that only says what the node wants of such a one makes nobody run either by what it reads
 //! of its node or is told by its source ([`queue::Reads::Own`]): it runs where the node's others
-//! are read, once at first and then whenever something it reads is new.
+//! are read, once at first and then whenever something it reads is new. The caller's part runs each
+//! time it is asked, so what it gives is new by the same rule and not by its running: a value made
+//! of nothing new it does not give again, unless a reader lacks it.
 //!
 //! So a part nothing that runs reads (only an output not asked for does, [`crate::compile`],
 //! itself or through other producers) starts no run ([`producer::mark_read`]). Of what a part
@@ -113,7 +115,8 @@
 //! again is given the input filling it whole, so the changes of that input still on their way to
 //! it, however many edges back, carry its node's name ([`queue::Mark`]) and are none for it as they
 //! arrive, whatever else takes them; so do those an input node or a late edge of a part before
-//! still holds ([`queue::Begun`]). While it works a part may ask whether a newer value waits for it
+//! still holds ([`queue::Begun`]). Changes made of nothing (a constant's), which no input fills,
+//! their maker gives again, however many edges back, none for whatever did not begin again. While it works a part may ask whether a newer value waits for it
 //! ([`crate::Io::newer_waits`]); one that never asks pays nothing.
 //!
 //! A type with neither an empty value nor a stored form, or open functions whose type states
