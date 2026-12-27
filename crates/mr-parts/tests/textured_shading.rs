@@ -9,6 +9,12 @@
 use mr_core::{BuiltStructure, Program};
 use mr_parts::{Fed, Feeder};
 use mr_testing::{built, placed, recorded, spine};
+use mr_parts::parts::{
+    ArrivingLights, ChangesVolume, LightShares, LitShading, MappedQuery, QueryHits, QueryPair,
+    TrianglesQuery, ViewCamera, VolumeQuery,
+};
+
+mr_core::roles! { in { transmission } out { share } }
 
 const SIDE: u32 = 33;
 const MIDDLE: usize = (SIDE / 2 * SIDE + SIDE / 2) as usize;
@@ -18,11 +24,14 @@ const STRENGTH: f32 = 0.4;
 /// The ambient light's, in each colour.
 const AMBIENT: f32 = 0.4;
 
-/// The ways of showing it: name, walk, rays, shares of the light, shading, whether on the GPU.
-const WAYS: [(&str, [&str; 4], bool); 3] = [
-    ("reference", ["brute_walk", "pixel_rays", "share_reference", "lit_reference"], false),
-    ("cpu", ["dda", "primary", "light_rays", "lit_shade"], false),
-    ("gpu", ["dda", "primary", "light_rays", "lit_shade"], true),
+/// Of a way of showing it: its walk, rays, shares of the light and shading.
+type Parts = (VolumeQuery, QueryHits, LightShares, LitShading);
+
+/// The ways of showing it: name, parts, whether on the GPU.
+const WAYS: [(&str, Parts, bool); 3] = [
+    ("reference", (VolumeQuery::BruteWalk, QueryHits::PixelRays, LightShares::ShareReference, LitShading::LitReference), false),
+    ("cpu", (VolumeQuery::Dda, QueryHits::Primary, LightShares::LightRays, LitShading::LitShade), false),
+    ("gpu", (VolumeQuery::Dda, QueryHits::Primary, LightShares::LightRays, LitShading::LitShade), true),
 ];
 
 /// The feed of the world whose pictures differ by side (blocks at x = 0, 2, 4 of materials 1, 2,
@@ -44,7 +53,7 @@ fn lit(path: &str) -> Option<mr_parts::NewFeed> {
 
 /// The world of [`lit`] seen from `eye` looking at `at` by `parts` (a way's walk, rays,
 /// shares and shading), the view requesting textures where `textures`, pictures fed where `pictures`.
-fn scene(eye: [f32; 3], at: [f32; 3], parts: [&str; 4], gpu: bool, textures: bool, pictures: bool) -> BuiltStructure {
+fn scene(eye: [f32; 3], at: [f32; 3], parts: Parts, gpu: bool, textures: bool, pictures: bool) -> BuiltStructure {
     built(|s| {
         let unit = gpu.then(|| s.unit(&["gpu"]));
         let pose = ["x", "y", "z", "tx", "ty", "tz"].into_iter().zip(eye.into_iter().chain(at).map(f64::from));
@@ -55,14 +64,14 @@ fn scene(eye: [f32; 3], at: [f32; 3], parts: [&str; 4], gpu: bool, textures: boo
             view.field("textures", 1);
         }
         let cells = s.input("world").named("cells");
-        let cam = s.node("pinhole_camera").named("cam");
-        let store = s.node("dense_grid").named("store");
-        let [walk, prim, shade] = [(parts[0], "walk"), (parts[1], "prim"), (parts[3], "shade")].map(|(c, id)| placed(s.node(c).named(id), unit));
-        spine(s, view, cells, [cam, store, walk, prim, shade]);
-        shade.read("camera", cam.out("camera"));
-        mr_testing::shared(s, parts[2], unit, view, cells, [cam, walk, prim, shade]);
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        let (walk, prim, shade) = (placed(s.add(parts.0).named("walk"), unit), placed(s.add(parts.1).named("prim"), unit), placed(s.add(parts.3).named("shade"), unit));
+        spine(s, view, cells, (cam, store, walk, prim, shade));
+        shade.camera(cam.camera);
+        mr_testing::shared(s, parts.2, unit, view, cells, (cam, walk, prim, shade));
         if pictures {
-            shade.read("pictures", cells);
+            shade.pictures(cells);
         }
     })
 }
@@ -127,7 +136,8 @@ fn without_textures_nothing_of_them_is_built() {
 
 /// The query over the mesh, the node giving its hits their place in the texture map, and the mesh's
 /// copies placed or not: of the ways of [`WAYS`], in order.
-const MESHED: [[&str; 2]; 3] = [["triangle_walk", "mapped_reference"], ["triangle_bvh", "mapped_by_weights"], ["triangle_bvh", "mapped_by_weights"]];
+const MESHED: [(TrianglesQuery, MappedQuery); 3] =
+    [(TrianglesQuery::TriangleWalk, MappedQuery::MappedReference), (TrianglesQuery::TriangleBvh, MappedQuery::MappedByWeights), (TrianglesQuery::TriangleBvh, MappedQuery::MappedByWeights)];
 
 /// The feed of [`lit`] with one texture of 2 by 2 texels, red, green, blue and white from its top
 /// left, on every side of material 3; the others show none. Material 1 lets half the light through.
@@ -174,12 +184,12 @@ const LEANT: [([f32; 3], [f32; 2]); 3] =
 
 /// What brings the light arriving from other surfaces in the ways of [`WAYS`] on the CPU, in order.
 /// Light and rays going on behind a surface have no WGSL, so these ways alone show them.
-const BRINGING: [&str; 2] = ["arriving_reference", "bounce_rays"];
+const BRINGING: [ArrivingLights; 2] = [ArrivingLights::ArrivingReference, ArrivingLights::BounceRays];
 
 impl Meshed<'_> {
     /// Built by way `way` of [`WAYS`]: the walk and the mapped mesh's query joined.
     fn scene(&self, way: usize) -> BuiltStructure {
-        let ((_, parts, gpu), [tris, mapped]) = (WAYS[way], MESHED[way]);
+        let ((_, parts, gpu), (tris, mapped)) = (WAYS[way], MESHED[way]);
         built(|s| {
             let unit = gpu.then(|| s.unit(&["gpu"]));
             let pose = ["x", "y", "z", "tx", "ty", "tz"].into_iter().zip(self.eye.into_iter().chain(self.at).map(f64::from));
@@ -190,50 +200,51 @@ impl Meshed<'_> {
                 view.field(self.also, 1);
             }
             let (cells, mesh) = (s.input("world").named("cells"), s.input("triangles").named("mesh"));
-            let cam = s.node("pinhole_camera").named("cam");
-            let store = s.node("dense_grid").named("store");
-            let stage = |c: &str, id: &str| placed(s.node(c).named(id), unit);
-            let (walk, map, join) = (stage(parts[0], "walk"), stage(mapped, "map"), stage("query_join", "join"));
-            let tris = s.node(tris).named("tris");
-            let (prim, shade) = (stage(parts[1], "prim"), stage(parts[3], "shade"));
-            cam.read("view", view);
-            store.read("changes", cells);
-            walk.read("volume", store.out("volume"));
-            tris.read("triangles", mesh);
+            let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+            let store = s.add(ChangesVolume::DenseGrid).named("store");
+            let (walk, map, join) = (placed(s.add(parts.0).named("walk"), unit), placed(s.add(mapped).named("map"), unit), placed(s.add(QueryPair::QueryJoin).named("join"), unit));
+            let tris = s.add(tris).named("tris");
+            let (prim, shade) = (placed(s.add(parts.1).named("prim"), unit), placed(s.add(parts.3).named("shade"), unit));
+            cam.view(view);
+            store.changes(cells);
+            walk.volume(store.volume);
+            tris.triangles(mesh);
             if !self.copies.is_empty() {
-                tris.read("instances", s.input("instances").named("copies"));
+                tris.instances(s.input("instances").named("copies"));
             }
-            map.read("inner", tris.out("query"));
-            map.read("triangles", mesh);
-            map.read("view", view);
-            join.read("first", walk.out("query"));
-            join.read("second", map.out("query"));
-            prim.read("camera", cam.out("camera"));
-            prim.read("query", join.out("query"));
-            prim.read("view", view);
-            shade.read("hits", prim.out("hits"));
-            for port in ["materials", "sky", "lights", "pictures"] {
-                shade.read(port, cells);
-            }
-            shade.read("view", view);
-            shade.read("camera", cam.out("camera"));
-            let share = mr_testing::shared(s, parts[2], unit, view, cells, [cam, join, prim, shade]);
+            map.inner(tris.query);
+            map.triangles(mesh);
+            map.view(view);
+            join.first(walk.query);
+            join.second(map.query);
+            prim.camera(cam.camera);
+            prim.query(join.query);
+            prim.view(view);
+            shade.hits(prim.hits);
+            shade.materials(cells);
+            shade.sky(cells);
+            shade.lights(cells);
+            shade.pictures(cells);
+            shade.view(view);
+            shade.camera(cam.camera);
+            let share = mr_testing::shared(s, parts.2, unit, view, cells, (cam, join, prim, shade));
             if self.also == "transparency" {
-                share.read("transmission", cells);
-                shade.read("transmission", cells);
-                shade.read("query", join.out("query"));
+                share.read(In::transmission, cells);
+                shade.transmission(cells);
+                shade.query(join.query);
             }
             if self.also == "bounces" {
-                let brought = s.node(BRINGING[way]).named("brought");
-                for port in ["materials", "sky", "lights", "pictures"] {
-                    brought.read(port, cells);
-                }
-                brought.read("view", view);
-                brought.read("query", join.out("query"));
-                brought.read("share", share.out("share"));
-                shade.read("arriving", brought.out("arriving"));
+                let brought = s.add(BRINGING[way]).named("brought");
+                brought.materials(cells);
+                brought.sky(cells);
+                brought.lights(cells);
+                brought.pictures(cells);
+                brought.view(view);
+                brought.query(join.query);
+                brought.share(share.out(Out::share));
+                shade.arriving(brought.arriving);
             }
-            s.output(shade.out("colour")).named("image");
+            s.output(shade.colour).named("image");
         })
     }
 
@@ -320,7 +331,7 @@ fn a_copy_drawn_out_to_a_line_goes_nowhere_per_unit() {
     let corners = [0.0, 0.0, -2.0, 4.0, 0.0, -2.0, 4.0, 4.0, -2.0f32].map(f32::to_bits);
     let coordinates = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0f32].map(f32::to_bits);
     let mesh: Vec<u32> = corners.into_iter().chain([7, 1]).chain(coordinates).collect();
-    for (name, gpu) in [("mapped_reference", false), ("mapped_by_weights", false), ("mapped_by_weights", true)] {
+    for (name, gpu) in [(MappedQuery::MappedReference, false), (MappedQuery::MappedByWeights, false), (MappedQuery::MappedByWeights, true)] {
         let g = built(|s| {
             let unit = gpu.then(|| s.unit(&["gpu"]));
             let pose = [("x", 3.0), ("y", 1.0), ("z", -5.0), ("tx", 3.0), ("ty", 1.0), ("tz", 0.5)];
@@ -328,22 +339,22 @@ fn a_copy_drawn_out_to_a_line_goes_nowhere_per_unit() {
             let view = pose.into_iter().fold(view, |v, (name, x)| v.field(name, x));
             view.field("mesh_textures", 1);
             let mesh = s.input("triangles").named("mesh");
-            let cam = s.node("pinhole_camera").named("cam");
-            let tris = s.node("triangle_query").named("tris");
-            let [map, prim] = [(name, "map"), ("primary", "prim")].map(|(c, id)| placed(s.node(c).named(id), unit));
-            cam.read("view", view);
-            tris.read("triangles", mesh);
-            map.read("inner", tris.out("query"));
-            map.read("triangles", mesh);
-            map.read("instances", s.input("instances").named("copies"));
-            map.read("view", view);
-            prim.read("camera", cam.out("camera"));
-            prim.read("query", map.out("query"));
-            prim.read("view", view);
-            s.output(prim.out("hits")).named("hits");
+            let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+            let tris = s.add(TrianglesQuery::TriangleQuery).named("tris");
+            let (map, prim) = (placed(s.add(name).named("map"), unit), placed(s.add(QueryHits::Primary).named("prim"), unit));
+            cam.view(view);
+            tris.triangles(mesh);
+            map.inner(tris.query);
+            map.triangles(mesh);
+            map.instances(s.input("instances").named("copies"));
+            map.view(view);
+            prim.camera(cam.camera);
+            prim.query(map.query);
+            prim.view(view);
+            s.output(prim.hits).named("hits");
         });
         let Some(made) = mr_testing::compiled(&g, &mr_parts::library(), mr_core::Options::default()) else {
-            eprintln!("{name}, gpu {gpu}: no device, skipped");
+            eprintln!("{name:?}, gpu {gpu}: no device, skipped");
             continue;
         };
         let mut p = made.unwrap_or_else(|e| panic!("{}", mr_core::compile::said(&e)));
@@ -356,8 +367,8 @@ fn a_copy_drawn_out_to_a_line_goes_nowhere_per_unit() {
         // The place in the map and how far its coordinates go, at most and by the ray's way, are the
         // last parts stated, the material after them.
         let [picture, _, _, gone @ .., material]: [u32; 10] = *words.last_chunk().unwrap();
-        assert_eq!((picture, material), (2, 7), "{name}, gpu {gpu}: the triangle is met, its picture named");
-        assert_eq!(gone.map(f32::from_bits), [0.0; 6], "{name}, gpu {gpu}");
+        assert_eq!((picture, material), (2, 7), "{name:?}, gpu {gpu}: the triangle is met, its picture named");
+        assert_eq!(gone.map(f32::from_bits), [0.0; 6], "{name:?}, gpu {gpu}");
     }
 }
 

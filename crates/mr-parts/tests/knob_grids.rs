@@ -13,8 +13,17 @@ use mr_core::{
 };
 use mr_parts::planted::{self, laid};
 use mr_testing::{built, placed};
+use mr_core::structure::generic::{Join, Split};
+use mr_core::structure::Part as _;
 
-mr_core::roles! { in { a, last } out { v, a } }
+mr_core::roles! { in { a, last, x } out { v, a, w, u } }
+
+mr_core::parts! {
+    Planted {
+        Whole = "whole", Items = "items", Plain = "plain", Laid = "laid",
+        LaidTurned = "laid_turned", Strewn = "strewn", Astray = "astray", Trail = "trail",
+    }
+}
 
 /// The grid of a node's knobs, and the same turned.
 const GRID: GridSize = GridSize::Knobs(&laid::ACROSS);
@@ -184,14 +193,14 @@ fn astray() -> Component {
 fn library() -> Library {
     let mut lib = mr_parts::library();
     lib.components_mut().extend([
-        ("laid", mr_core::component_maker(|| laid_over(GRID))),
-        ("laid_turned", mr_core::component_maker(|| laid_over(TURNED))),
-        ("strewn", mr_core::component_maker(strewn)),
-        ("whole", mr_core::component_maker(whole)),
-        ("trail", mr_core::component_maker(trail)),
-        ("plain", mr_core::component_maker(plain)),
-        ("items", mr_core::component_maker(items)),
-        ("astray", mr_core::component_maker(astray)),
+        (Planted::Laid.name(), mr_core::component_maker(|| laid_over(GRID))),
+        (Planted::LaidTurned.name(), mr_core::component_maker(|| laid_over(TURNED))),
+        (Planted::Strewn.name(), mr_core::component_maker(strewn)),
+        (Planted::Whole.name(), mr_core::component_maker(whole)),
+        (Planted::Trail.name(), mr_core::component_maker(trail)),
+        (Planted::Plain.name(), mr_core::component_maker(plain)),
+        (Planted::Items.name(), mr_core::component_maker(items)),
+        (Planted::Astray.name(), mr_core::component_maker(astray)),
     ]);
     lib
 }
@@ -203,13 +212,13 @@ const SIZED: [&str; 4] = ["l", "s", "o", "t"];
 fn structure(gpu: bool, fuse: bool) -> BuiltStructure {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
-        let part = |component: &str, name: &str| placed(s.node(component).named(name), gpu);
-        let (l, w, t, o) = (part("laid", "l"), part("strewn", "s"), part("trail", "t"), s.node("whole").named("o"));
-        let edge = l.read("x", l.out("v"));
+        let part = |component: Planted, name: &str| placed(s.add(component).named(name), gpu);
+        let (l, w, t, o) = (part(Planted::Laid, "l"), part(Planted::Strewn, "s"), part(Planted::Trail, "t"), s.add(Planted::Whole).named("o"));
+        let edge = l.read(In::x, l.out(Out::v));
         if fuse { edge.fuse() } else { edge.apart() };
-        w.read("a", s.node("items").named("i").out("a"));
-        t.read("last", t.out("v")).late();
-        for (name, node, port) in [("lw", l, "w"), ("lu", l, "u"), ("s", w, "v"), ("t", t, "v"), ("o", o, "v")] {
+        w.read(In::a, s.add(Planted::Items).named("i").out(Out::a));
+        t.read(In::last, t.out(Out::v)).late();
+        for (name, node, port) in [("lw", l, Out::w), ("lu", l, Out::u), ("s", w, Out::v), ("t", t, Out::v), ("o", o, Out::v)] {
             s.output(node.out(port)).named(name);
         }
     })
@@ -281,16 +290,16 @@ fn grids_of_two_nodes_knobs_or_of_two_shapes_are_not_one_to_fusion() {
         p.edges().iter().find(|e| e.edge == edge).unwrap_or_else(|| panic!("{:?}", p.edges())).to_string()
     };
     let between = built(|s| {
-        let (a, b) = (s.node("plain").named("a"), s.node("laid").named("b"));
-        b.read("x", a.out("v"));
-        s.output(b.out("w")).named("w");
+        let (a, b) = (s.add(Planted::Plain).named("a"), s.add(Planted::Laid).named("b"));
+        b.read(In::x, a.out(Out::v));
+        s.output(b.out(Out::w)).named("w");
     });
     let two = said(&between, "a.v -> b.x");
     assert!(two.contains("the writer `a.lay` is not over the same grid: each node's own knobs size its grid, and two nodes' knobs are apart"), "{two}");
     let turned = built(|s| {
-        let b = s.node("laid_turned").named("b");
-        b.read("x", b.out("v"));
-        s.output(b.out("w")).named("w");
+        let b = s.add(Planted::LaidTurned).named("b");
+        b.read(In::x, b.out(Out::v));
+        s.output(b.out(Out::w)).named("w");
     });
     let shapes = said(&turned, "b.v -> b.x");
     assert!(shapes.ends_with("the writer `b.lay` is not over the same grid)"), "{shapes}");
@@ -301,16 +310,16 @@ fn grids_of_two_nodes_knobs_or_of_two_shapes_are_not_one_to_fusion() {
 #[test]
 fn a_grid_its_knobs_size_divides_over_a_work_group() {
     let divided = built(|s| {
-        let join = s.node("join").named("join");
-        join.read("pieces", s.node("plain").named("n").within(two(s)).out("v"));
-        s.output(join.out("whole")).named("v");
+        let join = s.add(Join).named("join");
+        join.pieces(s.add(Planted::Plain).named("n").within(two(s)).out(Out::v));
+        s.output(join.whole).named("v");
     });
     let joined = built(|s| {
-        let cut = s.node("split").named("cut");
-        cut.read("whole", s.node("items").named("i").out("a"));
-        let n = s.node("strewn").named("n").within(two(s));
-        n.read("a", cut.out("pieces"));
-        s.output(n.out("v")).named("v");
+        let cut = s.add(Split).named("cut");
+        cut.whole(s.add(Planted::Items).named("i").out(Out::a));
+        let n = s.add(Planted::Strewn).named("n").within(two(s));
+        n.read(In::a, cut.pieces);
+        s.output(n.out(Out::v)).named("v");
     });
     let lib = library();
     let values: [fn(u32) -> u32; 2] = [|i| 100 + i, |i| if i < ITEMS { i + 1 } else { 0 }];
@@ -334,7 +343,7 @@ fn two<'s>(s: &'s mr_core::Structure) -> mr_core::structure::Unit<'s> {
 #[test]
 fn a_shape_asking_a_knob_its_node_has_not_is_refused() {
     let g = built(|s| {
-        s.output(s.node("astray").named("a").out("v")).named("v");
+        s.output(s.add(Planted::Astray).named("a").out(Out::v)).named("v");
     });
     let refused = Program::compile(&g, &library()).err().expect("refused");
     assert_eq!(refused, [(Why::Part, "a")]);

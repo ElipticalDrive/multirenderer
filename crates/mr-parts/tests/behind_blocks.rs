@@ -5,6 +5,18 @@
 //! and on the GPU where a technique has code there.
 use mr_core::{Builds, Options, Program};
 use mr_testing::{built, on_gpu, recorded, unopened};
+use mr_parts::parts::{
+    ArrivingLights, ArrivingSamples, ChangesQuery, ChangesVolume, LightShares, LitShading, Nodes,
+    OpennessSamples, QueryHits, SkyOpennesses, ViewCamera, VolumeQuery,
+};
+
+mr_core::roles! {
+    in {
+        camera, changes, hits, lights, materials, pictures, query, share, sky, transmission, view,
+        volume, arriving, openness,
+    }
+    out { camera, colour, hits, query, samples, share, volume, arriving, changes, openness }
+}
 
 const SIDE: u32 = 48;
 
@@ -42,40 +54,39 @@ fn feed<const BLOCKS: bool>(path: &str) -> Option<mr_parts::NewFeed> {
 
 /// The picture by the walk, shares and shading `parts`, the walk reading `port` of `store`'s (none:
 /// the changes as they are).
-fn picture(lib: &mr_core::Library, store: Option<&str>, port: &'static str, parts: [&str; 3], blocks: bool) -> Vec<f32> {
+fn picture(lib: &mr_core::Library, store: Option<Nodes>, (taken, given): (In, Out), parts: [Nodes; 3], blocks: bool) -> Vec<f32> {
     let g = built(|s| {
         let pose = [("x", -4.0), ("y", 4.0), ("z", -3.0), ("tx", 1.25), ("ty", 0.25), ("tz", 0.75)];
         let side = f64::from(SIDE);
         let view = pose.into_iter().fold(s.input("camera data").named("view").field("w", side).field("h", side), |v, (name, x)| v.field(name, x));
         let view = view.field("lighting", 1).field("textures", 1).field("transparency", 1);
         let world = s.input("world").named("world");
-        let ids = [("pinhole_camera", "cam"), (parts[0], "walk"), ("primary", "prim"), (parts[1], "share"), (parts[2], "shade")];
-        let [cam, walk, prim, share, shade] = ids.map(|(c, id)| s.node(c).named(id));
-        cam.read("view", view);
+        let ids = [(Nodes::ViewCamera(ViewCamera::PinholeCamera), "cam"), (parts[0], "walk"), (Nodes::QueryHits(QueryHits::Primary), "prim"), (parts[1], "share"), (parts[2], "shade")];
+        let [cam, walk, prim, share, shade] = ids.map(|(c, id)| s.add(c).named(id));
+        cam.read(In::view, view);
         match store {
             Some(store) => {
-                let store = s.node(store).named("store");
-                store.read("changes", world);
-                walk.read(port, store.out(port));
+                let store = s.add(store).named("store");
+                store.read(In::changes, world);
+                walk.read(taken, store.out(given));
             }
-            None => _ = walk.read(port, world),
+            None => _ = walk.read(taken, world),
         }
         for node in [prim, share, shade] {
-            node.read("camera", cam.out("camera"));
-            node.read("query", walk.out("query"));
-            node.read("view", view);
+            node.read(In::camera, cam.out(Out::camera));
+            node.read(In::query, walk.out(Out::query));
+            node.read(In::view, view);
         }
         for node in [share, shade] {
-            node.read("hits", prim.out("hits"));
-            for of in ["lights", "pictures", "transmission"] {
-                node.read(of, world);
-            }
+            node.read(In::hits, prim.out(Out::hits));
+            node.read(In::lights, world);
+            node.read(In::pictures, world);
+            node.read(In::transmission, world);
         }
-        for of in ["materials", "sky"] {
-            shade.read(of, world);
-        }
-        shade.read("share", share.out("share"));
-        s.output(shade.out("colour")).named("image");
+        shade.read(In::materials, world);
+        shade.read(In::sky, world);
+        shade.read(In::share, share.out(Out::share));
+        s.output(shade.out(Out::colour)).named("image");
     });
     let mut all = mr_parts::worlds();
     all.retain(|w| w.0 == mr_testing::pictured_by_side());
@@ -94,20 +105,20 @@ fn what_touches_a_block_is_lit_through_it_as_if_it_were_not_there() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     let made = lib.made();
-    let alike = |name: &str| {
-        let ty = made.type_name(made.part(name).expect("listed")).expect("typed");
+    let alike = |of: Nodes| {
+        let ty = made.type_name(made.part(of.name()).expect("listed")).expect("typed");
         let all = made.of_type(ty).filter(|p| matches!(p.meaning, Some(mr_core::Meaning::Compared | mr_core::Meaning::Reference)));
-        all.filter(|p| p.component.functions.iter().any(|f| f.domain == mr_core::Domain::Open && f.apis.contains(&"scalar"))).map(|p| p.name).collect::<Vec<_>>()
+        all.filter(|p| p.component.functions.iter().any(|f| f.domain == mr_core::Domain::Open && f.apis.contains(&"scalar"))).map(|p| p.name.parse::<Nodes>().unwrap()).collect::<Vec<_>>()
     };
-    let techniques = ["light_rays", "lit_shade"];
-    let mut ways = vec![(Some("dense_grid"), "volume", "brute_walk", ["share_reference", "lit_reference"])];
-    ways.extend(alike("dda").into_iter().map(|q| (Some("dense_grid"), "volume", q, techniques)));
-    ways.extend(alike("cell_walk").into_iter().map(|q| (None, "changes", q, techniques)));
+    let techniques = [Nodes::LightShares(LightShares::LightRays), Nodes::LitShading(LitShading::LitShade)];
+    let mut ways = vec![(Some(Nodes::ChangesVolume(ChangesVolume::DenseGrid)), (In::volume, Out::volume), Nodes::VolumeQuery(VolumeQuery::BruteWalk), [Nodes::LightShares(LightShares::ShareReference), Nodes::LitShading(LitShading::LitReference)])];
+    ways.extend(alike(Nodes::VolumeQuery(VolumeQuery::Dda)).into_iter().map(|q| (Some(Nodes::ChangesVolume(ChangesVolume::DenseGrid)), (In::volume, Out::volume), q, techniques)));
+    ways.extend(alike(Nodes::ChangesQuery(ChangesQuery::CellWalk)).into_iter().map(|q| (None, (In::changes, Out::changes), q, techniques)));
     let mut wrong = vec![];
     let mut seen = 0;
     for (store, port, query, [share, shade]) in ways {
         // One stepping blindly meets a face where its sample falls, not where the ray crosses it.
-        if made.part(query).expect("listed").component.loss == mr_core::Loss::Design {
+        if made.part(query.name()).expect("listed").component.loss == mr_core::Loss::Design {
             continue;
         }
         seen += 1;
@@ -115,7 +126,7 @@ fn what_touches_a_block_is_lit_through_it_as_if_it_were_not_there() {
         let off = bare.as_chunks::<3>().0.iter().zip(through.as_chunks::<3>().0).filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| (a - b).abs() > 1.0e-3)).count();
         // A few rays graze an edge.
         if off * 200 > (SIDE * SIDE) as usize {
-            wrong.push(format!("{query}: {off} of {} pixels", SIDE * SIDE));
+            wrong.push(format!("{query:?}: {off} of {} pixels", SIDE * SIDE));
         }
     }
     assert!(seen > 3 && wrong.is_empty(), "{seen} seen, {wrong:#?}");
@@ -143,35 +154,35 @@ fn bed<const WATER: u32>(path: &str) -> Option<mr_parts::NewFeed> {
 /// What `technique` answers, asked through `probe` on `port` at points up to 2 each side of the
 /// origin, among the cells `feed` gives, and the source built for it; with transparency where `through`. None
 /// where no device opens.
-fn asked(technique: &str, [probe, port]: [&'static str; 2], feed: fn(&str) -> Option<mr_parts::NewFeed>, through: bool, gpu: bool) -> Option<(Vec<f32>, String)> {
+fn asked(technique: Nodes, (probe, taken, given): (Nodes, In, Out), feed: fn(&str) -> Option<mr_parts::NewFeed>, through: bool, gpu: bool) -> Option<(Vec<f32>, String)> {
     let mut g = built(|s| {
         let view = s.input("camera data").named("view").field("w", 64).field("h", 40).field("transparency", i32::from(through));
         let world = s.input("world").named("world");
-        let ids = [("pinhole_camera", "cam"), ("dense_grid", "store"), ("dda", "walk"), ("primary", "prim"), ("light_rays", "share"), (technique, "found"), (probe, "read")];
-        let [cam, store, walk, prim, share, found, read] = ids.map(|(c, id)| s.node(c).named(id));
-        cam.read("view", view);
-        store.read("changes", world);
-        walk.read("volume", store.out("volume"));
+        let ids = [(Nodes::ViewCamera(ViewCamera::PinholeCamera), "cam"), (Nodes::ChangesVolume(ChangesVolume::DenseGrid), "store"), (Nodes::VolumeQuery(VolumeQuery::Dda), "walk"), (Nodes::QueryHits(QueryHits::Primary), "prim"), (Nodes::LightShares(LightShares::LightRays), "share"), (technique, "found"), (probe, "read")];
+        let [cam, store, walk, prim, share, found, read] = ids.map(|(c, id)| s.add(c).named(id));
+        cam.read(In::view, view);
+        store.read(In::changes, world);
+        walk.read(In::volume, store.out(Out::volume));
         for node in [prim, share] {
-            node.read("camera", cam.out("camera"));
+            node.read(In::camera, cam.out(Out::camera));
         }
         for node in [prim, share, found] {
-            node.read("query", walk.out("query"));
-            node.read("view", view);
+            node.read(In::query, walk.out(Out::query));
+            node.read(In::view, view);
         }
-        share.read("hits", prim.out("hits"));
-        share.read("lights", world);
-        share.read("transmission", world);
-        found.read("transmission", world);
-        if port == "arriving" {
-            for of in ["materials", "sky", "lights"] {
-                found.read(of, world);
-            }
-            found.read("share", share.out("share"));
+        share.read(In::hits, prim.out(Out::hits));
+        share.read(In::lights, world);
+        share.read(In::transmission, world);
+        found.read(In::transmission, world);
+        if given == Out::arriving {
+            found.read(In::materials, world);
+            found.read(In::sky, world);
+            found.read(In::lights, world);
+            found.read(In::share, share.out(Out::share));
         }
-        read.read(port, found.out(port));
-        read.read("view", view);
-        s.output(read.out("samples")).named("samples");
+        read.read(taken, found.out(given));
+        read.read(In::view, view);
+        s.output(read.out(Out::samples)).named("samples");
     });
     mr_testing::node_mut(&mut g, "read").knobs.push(("range".into(), 2.0));
     if gpu {
@@ -184,7 +195,7 @@ fn asked(technique: &str, [probe, port]: [&'static str; 2], feed: fn(&str) -> Op
     let sources = recorded::Sources::default();
     let p = match Program::compile_with(&g, &recorded::library(&sources), options) {
         Err(e) if gpu && unopened(&e) => return None,
-        p => p.unwrap_or_else(|e| panic!("{technique}, gpu {gpu}: {e:?}")),
+        p => p.unwrap_or_else(|e| panic!("{technique:?}, gpu {gpu}: {e:?}")),
     };
     let chosen: Vec<_> = p.inputs().iter().map(|i| (i.0.clone(), all[0].0.to_string())).collect();
     let feeder = mr_parts::Feeder::among(&all, &p.inputs(), &chosen).unwrap_or_else(|e| panic!("{e}"));
@@ -205,21 +216,21 @@ fn off(got: &[f32], want: impl Iterator<Item = f32>) -> usize {
 #[test]
 fn the_sky_is_open_through_water() {
     let _keep = mr_core::Keep::new();
-    let at = ["openness_probe", "openness"];
-    for (technique, gpus) in [("openness_reference", &[false][..]), ("ambient_occlusion", &[false, true])] {
+    let at = (Nodes::OpennessSamples(OpennessSamples::OpennessProbe), In::openness, Out::openness);
+    for (technique, gpus) in [(Nodes::SkyOpennesses(SkyOpennesses::OpennessReference), &[false][..]), (Nodes::SkyOpennesses(SkyOpennesses::AmbientOcclusion), &[false, true])] {
         for &gpu in gpus {
             let Some((bare, _)) = asked(technique, at, bed::<0>, true, gpu) else { continue };
             let nowhere = asked(technique, at, bed::<1>, true, gpu).expect("opened").0;
-            assert!(bare.iter().filter(|&&b| b > 0.0 && b < 1.0).count() > 100, "{technique}, gpu {gpu}: nothing hidden in part");
+            assert!(bare.iter().filter(|&&b| b > 0.0 && b < 1.0).count() > 100, "{technique:?}, gpu {gpu}: nothing hidden in part");
             let [clear, half] = [bed::<4>, bed::<3>].map(|feed| asked(technique, at, feed, true, gpu).expect("opened"));
-            assert_eq!(off(&clear.0, bare.iter().copied()), 0, "{technique}, gpu {gpu}: under clear water");
+            assert_eq!(off(&clear.0, bare.iter().copied()), 0, "{technique:?}, gpu {gpu}: under clear water");
             let want = bare.iter().zip(&nowhere).map(|(b, none)| if *none == 1.0 { 1.0 } else { 0.5 * b });
-            assert_eq!(off(&half.0, want), 0, "{technique}, gpu {gpu}: under water letting half through");
+            assert_eq!(off(&half.0, want), 0, "{technique:?}, gpu {gpu}: under water letting half through");
             let (opaque, source) = asked(technique, at, bed::<3>, false, gpu).expect("opened");
-            assert_eq!(opaque, nowhere, "{technique}, gpu {gpu}: water stopping light");
+            assert_eq!(opaque, nowhere, "{technique:?}, gpu {gpu}: water stopping light");
             let going_on = |s: &str| s.contains("let_through") || s.contains("Has<::mr_parts::") && s.contains("features::transparency");
             let [without, with] = [&source, &half.1].map(|s| going_on(&s.split_whitespace().collect::<String>()));
-            assert!(!without && with, "{technique}, gpu {gpu}: {source}");
+            assert!(!without && with, "{technique:?}, gpu {gpu}: {source}");
         }
     }
 }
@@ -228,11 +239,11 @@ fn the_sky_is_open_through_water() {
 #[test]
 fn light_arrives_through_water() {
     let _keep = mr_core::Keep::new();
-    for technique in ["arriving_reference", "bounce_rays"] {
+    for technique in [Nodes::ArrivingLights(ArrivingLights::ArrivingReference), Nodes::ArrivingLights(ArrivingLights::BounceRays)] {
         let [bare, clear, opaque] =
-            [(bed::<0> as fn(&str) -> _, true), (bed::<4>, true), (bed::<4>, false)].map(|(feed, through)| asked(technique, ["arriving_probe", "arriving"], feed, through, false).expect("the CPU").0);
+            [(bed::<0> as fn(&str) -> _, true), (bed::<4>, true), (bed::<4>, false)].map(|(feed, through)| asked(technique, (Nodes::ArrivingSamples(ArrivingSamples::ArrivingProbe), In::arriving, Out::arriving), feed, through, false).expect("the CPU").0);
         let few = bare.len() / 200;
-        assert!(off(&clear, bare.iter().copied()) <= few, "{technique}: {} of {} off", off(&clear, bare.iter().copied()), bare.len());
-        assert!(off(&opaque, bare.iter().copied()) > bare.len() / 4, "{technique}: the water stops nothing without transparency");
+        assert!(off(&clear, bare.iter().copied()) <= few, "{technique:?}: {} of {} off", off(&clear, bare.iter().copied()), bare.len());
+        assert!(off(&opaque, bare.iter().copied()) > bare.len() / 4, "{technique:?}: the water stops nothing without transparency");
     }
 }

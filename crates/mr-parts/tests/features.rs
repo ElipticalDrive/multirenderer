@@ -29,10 +29,26 @@ use mr_core::{
     UnitSpec, Value, Write, Why, Invalid,
 };
 use mr_parts::planted;
-use mr_core::structure::{Edge, Gate, Input, Node, Structure, Timing};
+use mr_core::structure::{Edge, Gate, Input, Node, Part as _, Structure, Timing};
 use mr_testing::{built, placed, set_field};
 
-mr_core::roles! { in { glow, x, first, share, second, glimmer, gleam, y, f, h } out { out, sparkle, f, g, colour } }
+mr_core::roles! {
+    in { glow, x, first, share, second, glimmer, gleam, y, f, h, view }
+    out { out, sparkle, f, g, colour, h }
+}
+
+mr_core::parts! {
+    Planted {
+        Base = "base", Extra = "extra", Glimmers = "glimmers", Shiny = "shiny", Pass = "pass",
+        Shades = "shades", Dull = "dull", Opaque = "opaque", Clear = "clear", Joined = "joined",
+        Halves = "halves", Hand = "hand", Finisher = "finisher", See = "see", Opens = "opens",
+        Asks = "asks", Tied = "tied", Formless = "formless", Wordless = "wordless",
+        Joins = "joins", Tints = "tints", Dim = "dim", Grained = "grained", Plain = "plain",
+        Shines = "shines", Gleams = "gleams", Block = "block", RelayStored = "relay_stored",
+        Relay = "relay", TiedRequires = "tied_requires", TiedStored = "tied_stored",
+        TiedNowhere = "tied_nowhere", Blind = "blind",
+    }
+}
 
 const SIZE: [u32; 2] = [64, 40];
 
@@ -521,18 +537,18 @@ fn planted_library(seen: &Arc<Seen>) -> Library {
     let mut lib = library(seen);
     let sparks = seen.clone();
     lib.components_mut().extend([
-        ("base", mr_core::component_maker(base)),
-        ("shiny", mr_core::component_maker(shiny)),
-        ("pass", mr_core::component_maker(pass)),
+        (Planted::Base.name(), mr_core::component_maker(base)),
+        (Planted::Shiny.name(), mr_core::component_maker(shiny)),
+        (Planted::Pass.name(), mr_core::component_maker(pass)),
         // Its input of a type synchronous only.
         ("pass_in_run", mr_core::component_maker(|| {
             let mut c = pass();
             c.inputs[0] = c.inputs[0].clone().modes(mr_core::asking::Modes::SYNCHRONOUS);
             c
         })),
-        ("block", mr_core::component_maker(block)),
+        (Planted::Block.name(), mr_core::component_maker(block)),
         ("blind", mr_core::component_maker(blind)),
-        ("extra", mr_core::component_maker(move || extra(sparks.clone()))),
+        (Planted::Extra.name(), mr_core::component_maker(move || extra(sparks.clone()))),
     ]);
     lib
 }
@@ -540,10 +556,10 @@ fn planted_library(seen: &Arc<Seen>) -> Library {
 /// `v` requesting `shine`, and `e`, the node of `extra`, over the node `base`: `e`.
 fn extra_of(s: &Structure, shine: i32) -> Node<'_> {
     let v = requesting(s, &[("shine", shine)]);
-    let base = s.node("base").named("base");
-    let e = s.node("extra").named("e");
-    e.read("x", base.out("out"));
-    e.read("view", v);
+    let base = s.add(Planted::Base).named("base");
+    let e = s.add(Planted::Extra).named("e");
+    e.read(In::x, base.out(Out::out));
+    e.read(In::view, v);
     e
 }
 
@@ -553,13 +569,13 @@ fn glimmering(s: &Structure, shine: i32, gleam: i32, gpu: bool) -> Node<'_> {
     let unit = gpu.then(|| s.unit(&["gpu"]).named("words"));
     let v = requesting(s, &[("shine", shine), ("gleam", gleam)]);
     let [g, h, k] = ["g", "h", "k"].map(|name| s.input("Words").named(name));
-    let base = s.node("base").named("base");
-    let e = placed(s.node("glimmers").named("e"), unit);
-    e.read("view", v);
-    e.read("x", base.out("out"));
-    e.read("glow", g);
-    e.read("gleam", h);
-    e.read("glimmer", k);
+    let base = s.add(Planted::Base).named("base");
+    let e = placed(s.add(Planted::Glimmers).named("e"), unit);
+    e.read(In::view, v);
+    e.read(In::x, base.out(Out::out));
+    e.read(In::glow, g);
+    e.read(In::gleam, h);
+    e.read(In::glimmer, k);
     e
 }
 
@@ -586,32 +602,32 @@ fn requesting<'s>(s: &'s Structure, knobs: &[(&str, i32)]) -> Input<'s> {
 /// The view `v` requesting `shine` as `shine` says; shiny glows from the input `g`; `a` shows it
 /// through a carrying node, `b` through a node of component `blocking`. Returns `v` and the
 /// carrying node before `a`.
-fn two_in<'s>(s: &'s Structure, shine: i32, blocking: &str) -> (Input<'s>, Node<'s>) {
+fn two_in<'s>(s: &'s Structure, shine: i32, blocking: Planted) -> (Input<'s>, Node<'s>) {
     let v = requesting(s, &[("shine", shine)]);
     let glow = s.input("Words").named("g");
-    let base = s.node("base").named("base");
-    let shiny = s.node("shiny").named("s");
-    let p = s.node("pass").named("p");
-    let q = s.node("pass").named("q");
-    let b = s.node(blocking).named("b");
-    shiny.read("view", v);
-    shiny.read("x", base.out("out"));
-    shiny.read("glow", glow);
-    p.read("x", shiny.out("out"));
-    q.read("x", p.out("out"));
-    b.read("x", shiny.out("out"));
-    s.output(q.out("out")).named("a");
-    s.output(b.out("out")).named("b");
+    let base = s.add(Planted::Base).named("base");
+    let shiny = s.add(Planted::Shiny).named("s");
+    let p = s.add(Planted::Pass).named("p");
+    let q = s.add(Planted::Pass).named("q");
+    let b = s.add(blocking).named("b");
+    shiny.read(In::view, v);
+    shiny.read(In::x, base.out(Out::out));
+    shiny.read(In::glow, glow);
+    p.read(In::x, shiny.out(Out::out));
+    q.read(In::x, p.out(Out::out));
+    b.read(In::x, shiny.out(Out::out));
+    s.output(q.out(Out::out)).named("a");
+    s.output(b.out(Out::out)).named("b");
     (v, q)
 }
 
 /// [`two_in`], `b` shown through one that carries nothing.
 fn two(shine: i32) -> BuiltStructure {
-    two_by(shine, "block")
+    two_by(shine, Planted::Block)
 }
 
 /// [`two_in`] alone.
-fn two_by(shine: i32, blocking: &str) -> BuiltStructure {
+fn two_by(shine: i32, blocking: Planted) -> BuiltStructure {
     built(|s| {
         two_in(s, shine, blocking);
     })
@@ -627,7 +643,7 @@ fn two_outputs_of_one_structure_support_different_sets() {
     let lib = planted_library(&Arc::default());
     let e = refused(&two(1), &lib);
     assert!(holds(&e, Why::Unsupported, "b, v", &["`shine`", "`s.out -> b.x`"]), "{e:?}");
-    let mut p = compiled(&two_by(1, "blind"), &lib).unwrap();
+    let mut p = compiled(&two_by(1, Planted::Blind), &lib).unwrap();
     let f = p.features().to_vec();
     assert_eq!((f[0].output.as_str(), f[0].supported.clone(), f[0].left_out.clone()), ("a", vec!["shine"], vec![]));
     assert_eq!((f[1].output.as_str(), f[1].supported.clone()), ("b", vec![]));
@@ -698,20 +714,20 @@ mod own {
 fn a_conversion_supports_no_feature_by_silence() {
     let shown = |place: &dyn for<'s> Fn(&'s Structure, Node<'s>)| {
         let s = Structure::default();
-        let (v, glow, base, shiny) = (requesting(&s, &[("shine", 1)]), s.input("Words").named("g"), s.node("base").named("base"), s.node("shiny").named("s"));
-        shiny.read("view", v);
-        shiny.read("x", base.out("out"));
-        shiny.read("glow", glow);
+        let (v, glow, base, shiny) = (requesting(&s, &[("shine", 1)]), s.input("Words").named("g"), s.add(Planted::Base).named("base"), s.add(Planted::Shiny).named("s"));
+        shiny.read(In::view, v);
+        shiny.read(In::x, base.out(Out::out));
+        shiny.read(In::glow, glow);
         place(&s, shiny);
         s.assembled(planted_library(&Arc::default())).unwrap()
     };
     let silent = shown(&|s, shiny| {
-        s.output(s.add(own::counted::Count).x(shiny.out("out")).out).named("a");
+        s.output(s.add(own::counted::Count).x(shiny.out(Out::out)).out).named("a");
     });
     let e = refused(&silent.structure, &silent.library);
     assert!(holds(&e, Why::Unsupported, "a, v", &["`shine`", "`s.out -> count.x`"]), "{e:?}");
     let stated = shown(&|s, shiny| {
-        s.output(s.add(own::doubled::Double).x(shiny.out("out")).out).named("a");
+        s.output(s.add(own::doubled::Double).x(shiny.out(Out::out)).out).named("a");
     });
     let mut p = compiled(&stated.structure, &stated.library).unwrap();
     assert_eq!(p.features()[0].supported, ["shine"]);
@@ -787,45 +803,45 @@ fn an_input_asks_its_writer_for_a_feature_its_node_supports_in_another_kind() {
     };
     let dull = || planted(vec![view(&[GLINT])], vec![words("out")], vec![once("make", &[], &[0])], |_| Box::new(Base));
     lib.components_mut().extend([
-        ("opaque", mr_core::component_maker(gives(false))),
-        ("clear", mr_core::component_maker(gives(true))),
-        ("joined", mr_core::component_maker(joined)),
-        ("shades", mr_core::component_maker(shades)),
-        ("dull", mr_core::component_maker(dull)),
+        (Planted::Opaque.name(), mr_core::component_maker(gives(false))),
+        (Planted::Clear.name(), mr_core::component_maker(gives(true))),
+        (Planted::Joined.name(), mr_core::component_maker(joined)),
+        (Planted::Shades.name(), mr_core::component_maker(shades)),
+        (Planted::Dull.name(), mr_core::component_maker(dull)),
     ]);
     let structure = |from: &str, glint: i32| {
         built(|s| {
             let v = requesting(s, &[("glint", glint)]);
             let glow = s.input("Words").named("g");
-            let shade = s.node("shades").named("s");
-            let k = s.node("dull").named("k");
-            k.read("view", v);
+            let shade = s.add(Planted::Shades).named("s");
+            let k = s.add(Planted::Dull).named("k");
+            k.read(In::view, v);
             let opaque = || {
-                let o = s.node("opaque").named("o");
-                o.read("view", v);
-                o.out("out")
+                let o = s.add(Planted::Opaque).named("o");
+                o.read(In::view, v);
+                o.out(Out::out)
             };
             let clear = || {
-                let c = s.node("clear").named("c");
-                c.read("view", v);
-                c.read("glow", glow);
-                c.out("out")
+                let c = s.add(Planted::Clear).named("c");
+                c.read(In::view, v);
+                c.read(In::glow, glow);
+                c.out(Out::out)
             };
             let share = match from {
                 "o" => opaque(),
                 "c" => clear(),
                 _ => {
-                    let m = s.node("joined").named("m");
-                    m.read("first", clear());
-                    m.read("second", opaque());
-                    m.out("out")
+                    let m = s.add(Planted::Joined).named("m");
+                    m.read(In::first, clear());
+                    m.read(In::second, opaque());
+                    m.out(Out::out)
                 }
             };
-            shade.read("share", share);
-            shade.read("glow", glow);
-            shade.read("x", k.out("out"));
-            shade.read("view", v);
-            s.output(shade.out("out")).named("a");
+            shade.read(In::share, share);
+            shade.read(In::glow, glow);
+            shade.read(In::x, k.out(Out::out));
+            shade.read(In::view, v);
+            s.output(shade.out(Out::out)).named("a");
         })
     };
     let options = Options { builds: Builds::Wait, ..Options::default() };
@@ -856,21 +872,21 @@ fn a_carried_feature_an_unbound_input_exists_only_with_is_not_supported() {
         let inputs = vec![share("share"), words("glow").only_with(GLINT).optional(), view(&[GLINT])];
         planted(inputs, vec![words("out").carries(In::share)], vec![once("shade", &[0, 1], &[0])], |_| Box::new(Shaded))
     };
-    lib.components_mut().extend([("clear", mr_core::component_maker(clear)), ("halves", mr_core::component_maker(halves))]);
+    lib.components_mut().extend([(Planted::Clear.name(), mr_core::component_maker(clear)), (Planted::Halves.name(), mr_core::component_maker(halves))]);
     let structure = |bound: bool, glint: i32| {
         built(|s| {
             let v = requesting(s, &[("glint", glint)]);
             let glow = s.input("Words").named("g");
-            let c = s.node("clear").named("c");
-            c.read("view", v);
-            c.read("glow", glow);
-            let h = s.node("halves").named("h");
-            h.read("share", c.out("out"));
-            h.read("view", v);
+            let c = s.add(Planted::Clear).named("c");
+            c.read(In::view, v);
+            c.read(In::glow, glow);
+            let h = s.add(Planted::Halves).named("h");
+            h.read(In::share, c.out(Out::out));
+            h.read(In::view, v);
             if bound {
-                h.read("glow", glow);
+                h.read(In::glow, glow);
             }
-            s.output(h.out("out")).named("a");
+            s.output(h.out(Out::out)).named("a");
         })
     };
     for bound in [true, false] {
@@ -941,39 +957,39 @@ fn a_feature_read_through_a_part_nothing_on_the_path_gives_is_not_supported() {
     };
     let see = || planted(vec![layers("x").reads_with("finish", SHINE), view(&[SHINE])], vec![words("out")], vec![once("see", &[0], &[0])], |_| Box::new(Seeing));
     lib.components_mut().extend([
-        ("grained", mr_core::component_maker(grained)),
-        ("plain", mr_core::component_maker(plain)),
-        ("hand", mr_core::component_maker(hand)),
-        ("finisher", mr_core::component_maker(finisher)),
-        ("see", mr_core::component_maker(see)),
+        (Planted::Grained.name(), mr_core::component_maker(grained)),
+        (Planted::Plain.name(), mr_core::component_maker(plain)),
+        (Planted::Hand.name(), mr_core::component_maker(hand)),
+        (Planted::Finisher.name(), mr_core::component_maker(finisher)),
+        (Planted::See.name(), mr_core::component_maker(see)),
     ]);
     // What writes the layers, and whether the finisher follows.
-    let structure = |from: &str, finished: bool, shine: i32| {
+    let structure = |from: Planted, finished: bool, shine: i32| {
         built(|s| {
             let v = requesting(s, &[("shine", shine)]);
-            let from = s.node(from).named("from");
-            let hand = s.node("hand").named("hand");
-            hand.read("x", from.out("out"));
+            let from = s.add(from).named("from");
+            let hand = s.add(Planted::Hand).named("hand");
+            hand.read(In::x, from.out(Out::out));
             let mut last = hand;
             if finished {
-                last = s.node("finisher").named("f");
-                last.read("x", hand.out("out"));
-                last.read("view", v);
+                last = s.add(Planted::Finisher).named("f");
+                last.read(In::x, hand.out(Out::out));
+                last.read(In::view, v);
             }
-            let see = s.node("see").named("see");
-            see.read("x", last.out("out"));
-            see.read("view", v);
-            s.output(see.out("out")).named("a");
+            let see = s.add(Planted::See).named("see");
+            see.read(In::x, last.out(Out::out));
+            see.read(In::view, v);
+            s.output(see.out(Out::out)).named("a");
         })
     };
     let bare = "support is lost at `from.out -> hand.x`, where `see` does it by the part `finish` of its input `x`: \
                 `from` gives none, though it gives `grain`, of which `finisher` placed after it gives it";
-    for (from, finished, lost) in [("grained", false, Some(bare)), ("grained", true, None), ("plain", false, None)] {
-        let p = compiled(&structure(from, finished, 0), &lib).unwrap_or_else(|e| panic!("{from}, finished {finished}: {e}"));
-        assert_eq!(p.features()[0].supported.contains(&"shine"), lost.is_none(), "{from}, finished {finished}: {:?}", p.features()[0]);
+    for (from, finished, lost) in [(Planted::Grained, false, Some(bare)), (Planted::Grained, true, None), (Planted::Plain, false, None)] {
+        let p = compiled(&structure(from, finished, 0), &lib).unwrap_or_else(|e| panic!("{from:?}, finished {finished}: {e}"));
+        assert_eq!(p.features()[0].supported.contains(&"shine"), lost.is_none(), "{from:?}, finished {finished}: {:?}", p.features()[0]);
         let options = Options { builds: Builds::Wait, ..Options::default() };
         let said = Program::refused(&structure(from, finished, 1), &lib, options);
-        assert_eq!(said.len(), usize::from(lost.is_some()), "{from}, finished {finished}: {said:?}");
+        assert_eq!(said.len(), usize::from(lost.is_some()), "{from:?}, finished {finished}: {said:?}");
         if let Some(lost) = lost {
             assert!(holds(&said, Why::Unsupported, "a, v", &["`shine`", lost]), "{said:?}");
         }
@@ -1119,32 +1135,32 @@ fn a_chain_of_nodes_each_bringing_its_own_feature_is_valid_in_any_order() {
         planted(inputs, vec![words("out").carries(In::x)], vec![once("paint", &[0, 1], &[0])], move |k| Box::new(Shiny(k.with(f.name))))
     };
     lib.components_mut().extend([
-        ("shines", mr_core::component_maker(adding(SHINE))),
-        ("gleams", mr_core::component_maker(adding(GLEAM))),
+        (Planted::Shines.name(), mr_core::component_maker(adding(SHINE))),
+        (Planted::Gleams.name(), mr_core::component_maker(adding(GLEAM))),
     ]);
-    let chain = |order: [&str; 2], last: &str| {
+    let chain = |order: [Planted; 2], last: Planted| {
         built(|s| {
             let v = requesting(s, &[("shine", 1), ("gleam", 1)]);
-            let glow = s.node("base").named("glow");
-            let mut x = s.node("base").named("base").out("out");
+            let glow = s.add(Planted::Base).named("glow");
+            let mut x = s.add(Planted::Base).named("base").out(Out::out);
             for component in order {
-                let n = s.node(component).named(component);
-                n.read("x", x);
-                n.read("glow", glow.out("out"));
-                n.read("view", v);
-                x = n.out("out");
+                let n = s.add(component).named(component.name());
+                n.read(In::x, x);
+                n.read(In::glow, glow.out(Out::out));
+                n.read(In::view, v);
+                x = n.out(Out::out);
             }
-            let end = s.node(last).named("end");
-            end.read("x", x);
-            s.output(end.out("out")).named("a");
+            let end = s.add(last).named("end");
+            end.read(In::x, x);
+            s.output(end.out(Out::out)).named("a");
         })
     };
     let options = Options { builds: Builds::Wait, ..Options::default() };
-    for order in [["shines", "gleams"], ["gleams", "shines"]] {
-        let mut p = compiled(&chain(order, "pass"), &lib).unwrap_or_else(|e| panic!("{order:?}: {e}"));
+    for order in [[Planted::Shines, Planted::Gleams], [Planted::Gleams, Planted::Shines]] {
+        let mut p = compiled(&chain(order, Planted::Pass), &lib).unwrap_or_else(|e| panic!("{order:?}: {e}"));
         assert_eq!(p.features()[0].supported, ["gleam", "shine"], "{order:?}");
         assert_eq!(first_words(&mut p), [("a".to_string(), 3)], "{order:?}");
-        let said = Program::refused(&chain(order, "block"), &lib, options);
+        let said = Program::refused(&chain(order, Planted::Block), &lib, options);
         assert_eq!(said, [(Why::Unsupported, "a, v"); 2], "{order:?}");
     }
 }
@@ -1156,7 +1172,7 @@ fn a_chain_of_nodes_each_bringing_its_own_feature_is_valid_in_any_order() {
 fn two_unrelated_faults_are_refused_together() {
     let lib = planted_library(&Arc::default());
     let g = built(|s| {
-        two_in(s, 1, "block").1.knob("zz", 1);
+        two_in(s, 1, Planted::Block).1.knob("zz", 1);
     });
     let options = Options { builds: Builds::Wait, ..Options::default() };
     let gathered = Program::refused(&g, &lib, options);
@@ -1164,7 +1180,7 @@ fn two_unrelated_faults_are_refused_together() {
     assert!(gathered.iter().any(|e| e.why == Why::Unknown && e.reason.contains("`zz`")), "{gathered:?}");
     assert_eq!(gathered.len(), 2, "{gathered:?}");
     assert_eq!(refused(&g, &lib), gathered);
-    assert!(Program::refused(&two_by(1, "blind"), &lib, options).is_empty());
+    assert!(Program::refused(&two_by(1, Planted::Blind), &lib, options).is_empty());
 }
 
 /// The nodes a fault is planted among: the producer `o`, its view `v` and the edge binding it.
@@ -1180,30 +1196,30 @@ struct Faulty<'s> {
 type Plant = for<'s> fn(Faulty<'s>);
 
 /// A node `id` of `component` in the producer, reading `o.f`.
-fn reading<'s>(f: Faulty<'s>, id: &str, component: &str) -> Node<'s> {
-    let u = f.s.node(component).named(id);
-    u.read("f", f.o.out("f"));
+fn reading<'s>(f: Faulty<'s>, id: &str, component: Planted) -> Node<'s> {
+    let u = f.s.add(component).named(id);
+    u.read(In::f, f.o.out(Out::f));
     u
 }
 
 /// [`reading`] as `u`, its `x` from the node `ub` of `base`: both.
-fn based<'s>(f: Faulty<'s>, component: &str) -> (Node<'s>, Node<'s>) {
+fn based<'s>(f: Faulty<'s>, component: Planted) -> (Node<'s>, Node<'s>) {
     let u = reading(f, "u", component);
-    let ub = f.s.node("base").named("ub");
-    u.read("x", ub.out("out"));
+    let ub = f.s.add(Planted::Base).named("ub");
+    u.read(In::x, ub.out(Out::out));
     (u, ub)
 }
 
 /// A node `u` of `tied` reading `o.f`, its `x` starting as what the node `ub` of `base` gives.
 fn looped(f: Faulty<'_>) -> Node<'_> {
-    let u = reading(f, "u", "tied");
-    u.read("first", f.s.node("base").named("ub").out("out"));
+    let u = reading(f, "u", Planted::Tied);
+    u.read(In::first, f.s.add(Planted::Base).named("ub").out(Out::out));
     u
 }
 
 /// [`based`] of `tied` and beside it `r`, a node of `component` reading `o.f`.
-fn relayed<'s>(f: Faulty<'s>, component: &str) -> Node<'s> {
-    based(f, "tied");
+fn relayed<'s>(f: Faulty<'s>, component: Planted) -> Node<'s> {
+    based(f, Planted::Tied);
     reading(f, "r", component)
 }
 
@@ -1215,17 +1231,17 @@ fn faulty_library() -> Library {
     nowhere.facts.native = false;
     lib.apis_mut().push((name, nowhere));
     lib.components_mut().extend([
-        ("opens", mr_core::component_maker(opens)),
-        ("asks", mr_core::component_maker(asks)),
-        ("tied", mr_core::component_maker(|| tied(Access::Calls, false, None))),
+        (Planted::Opens.name(), mr_core::component_maker(opens)),
+        (Planted::Asks.name(), mr_core::component_maker(asks)),
+        (Planted::Tied.name(), mr_core::component_maker(|| tied(Access::Calls, false, None))),
         ("tied_stored", mr_core::component_maker(|| tied(Access::AtAny, false, None))),
         ("tied_requires", mr_core::component_maker(|| tied(Access::Calls, true, None))),
         ("tied_nowhere", mr_core::component_maker(|| tied(Access::Calls, false, Some("unopenable")))),
-        ("wordless", mr_core::component_maker(wordless)),
+        (Planted::Wordless.name(), mr_core::component_maker(wordless)),
         ("relay", mr_core::component_maker(|| relay(Access::Calls))),
         ("relay_stored", mr_core::component_maker(|| relay(Access::AtAny))),
         // One stored value of a type stating no stored form.
-        ("formless", mr_core::component_maker(|| planted(vec![], vec![opened("h")], vec![once("hold", &[], &[0])], |_| Box::new(Opens)))),
+        (Planted::Formless.name(), mr_core::component_maker(|| planted(vec![], vec![opened("h")], vec![once("hold", &[], &[0])], |_| Box::new(Opens)))),
         ("unwritten", mr_core::component_maker(|| planted(vec![], vec![words("out")], vec![], |_| Box::new(Base)))),
     ]);
     lib
@@ -1416,14 +1432,14 @@ fn a_producers_fault_is_refused_beside_another() {
     let lib = faulty_library();
     // `two` and beside it the producer `o`, reading `v`, read asynchronously by `t`, the fault
     // `plant` puts there.
-    let produced = |blocking: &str, plant: Plant| {
+    let produced = |blocking: Planted, plant: Plant| {
         built(|s| {
             let v = two_in(s, 1, blocking).0;
-            let o = s.node("opens").named("o");
-            let t = s.node("asks").named("t");
-            let bound = o.read("view", v);
-            t.read("f", o.out("f")).asynchronous();
-            s.output(t.out("out")).named("c");
+            let o = s.add(Planted::Opens).named("o");
+            let t = s.add(Planted::Asks).named("t");
+            let bound = o.read(In::view, v);
+            t.read(In::f, o.out(Out::f)).asynchronous();
+            s.output(t.out(Out::out)).named("c");
             plant(Faulty { s, v, o, bound });
         })
     };
@@ -1436,60 +1452,60 @@ fn a_producers_fault_is_refused_beside_another() {
     // lacking it and per place at fault).
     let faults: [(Plant, Why, &str, usize); 19] = [
         (|f| { f.o.knob("zz", 1); }, Why::Unknown, "o", 2),
-        (|f| { f.o.read("view", f.v); }, Why::Twice, "v.value -> o.view", 2),
+        (|f| { f.o.read(In::view, f.v); }, Why::Twice, "v.value -> o.view", 2),
         (|f| { f.bound.fuse(); }, Why::Conflict, "v.value -> o.view", 2),
         // (Read, as a device nobody reads anything on is not opened: by an output, lacking the
         // support too.)
-        (|f| { f.s.output(based(f, "tied_nowhere").0.out("out")).named("d"); }, Why::unopened(), "cpu", 3),
-        (|f| { based(f, "tied_stored"); }, Why::TypeMismatch, "u.f", 2),
-        (|f| { let u = reading(f, "u", "tied"); u.read("x", u.out("out")); }, Why::Cycle, "u.tie", 2),
-        (|f| { let u = looped(f); u.read("x", u.out("out")).iterated(); }, Why::TypeMismatch, "u.out -> u.x", 2),
-        (|f| { based(f, "tied_requires"); }, Why::TypeMismatch, "u", 2),
-        (|f| { reading(f, "u", "tied"); }, Why::MissingInput, "u", 2),
+        (|f| { f.s.output(based(f, Planted::TiedNowhere).0.out(Out::out)).named("d"); }, Why::unopened(), "cpu", 3),
+        (|f| { based(f, Planted::TiedStored); }, Why::TypeMismatch, "u.f", 2),
+        (|f| { let u = reading(f, "u", Planted::Tied); u.read(In::x, u.out(Out::out)); }, Why::Cycle, "u.tie", 2),
+        (|f| { let u = looped(f); u.read(In::x, u.out(Out::out)).iterated(); }, Why::TypeMismatch, "u.out -> u.x", 2),
+        (|f| { based(f, Planted::TiedRequires); }, Why::TypeMismatch, "u", 2),
+        (|f| { reading(f, "u", Planted::Tied); }, Why::MissingInput, "u", 2),
         (|f| {
-            let base = based(f, "tied").1;
-            let w = f.s.node("tied").named("w");
-            w.read("f", base.out("out"));
-            w.read("x", base.out("out"));
+            let base = based(f, Planted::Tied).1;
+            let w = f.s.add(Planted::Tied).named("w");
+            w.read(In::f, base.out(Out::out));
+            w.read(In::x, base.out(Out::out));
         }, Why::TypeMismatch, "ub.out -> w.f", 2),
         (|f| {
             let u = looped(f);
-            u.read("x", u.out("out")).iterated();
-            u.read("x", u.out("out")).iterated();
+            u.read(In::x, u.out(Out::out)).iterated();
+            u.read(In::x, u.out(Out::out)).iterated();
         }, Why::Twice, "u.out -> u.x", 2),
-        (|f| { let r = relayed(f, "relay"); r.read("h", r.out("g")).late(); }, Why::SelfReference, "r.h", 2),
-        (|f| { let r = relayed(f, "relay"); r.read("h", r.out("g")).gate(Gate::default()); }, Why::Cycle, "gate 1 of r.g -> r.h", 2),
+        (|f| { let r = relayed(f, Planted::Relay); r.read(In::h, r.out(Out::g)).late(); }, Why::SelfReference, "r.h", 2),
+        (|f| { let r = relayed(f, Planted::Relay); r.read(In::h, r.out(Out::g)).gate(Gate::default()); }, Why::Cycle, "gate 1 of r.g -> r.h", 2),
         (|f| {
-            let r = relayed(f, "relay_stored");
-            r.read("h", f.s.node("formless").named("w").out("h"));
-            f.s.node("asks").named("k").read("f", r.out("g")).gate(Gate::default());
+            let r = relayed(f, Planted::RelayStored);
+            r.read(In::h, f.s.add(Planted::Formless).named("w").out(Out::h));
+            f.s.add(Planted::Asks).named("k").read(In::f, r.out(Out::g)).gate(Gate::default());
         }, Why::TypeMismatch, "gate 1 of r.g -> k.f", 2),
-        (|f| { let r = relayed(f, "relay_stored"); r.read("h", r.out("g")).gate(Gate::default()); }, Why::TypeMismatch, "r.h", 2),
-        (|f| { based(f, "tied"); f.s.unit(&["nowhere"]).named("k"); }, Why::Unknown, "k", 2),
-        (|f| { based(f, "tied"); f.s.unit(&["cpu", "cpu"]).named("k"); }, Why::Twice, "k", 2),
+        (|f| { let r = relayed(f, Planted::RelayStored); r.read(In::h, r.out(Out::g)).gate(Gate::default()); }, Why::TypeMismatch, "r.h", 2),
+        (|f| { based(f, Planted::Tied); f.s.unit(&["nowhere"]).named("k"); }, Why::Unknown, "k", 2),
+        (|f| { based(f, Planted::Tied); f.s.unit(&["cpu", "cpu"]).named("k"); }, Why::Twice, "k", 2),
         (|f| {
-            based(f, "tied");
-            let u = reading(f, "u2", "tied");
-            u.read("x", u.out("out")).iterated();
+            based(f, Planted::Tied);
+            let u = reading(f, "u2", Planted::Tied);
+            u.read(In::x, u.out(Out::out)).iterated();
         }, Why::MissingInput, "u2.out -> u2.x", 2),
         // What only a node's object says: whether it takes the words of a state that arrives.
         (|f| {
-            let u = f.s.node("asks").named("u");
+            let u = f.s.add(Planted::Asks).named("u");
             // Two values let wait: `w` and `u` are no one part in lockstep, so the state arrives
             // (`u` makes an output in no group with `c`: a producer of its own).
-            u.read("f", f.s.node("wordless").named("w").out("f")).asynchronous().knob("waiting", 2);
-            f.s.output(u.out("out")).named("d");
+            u.read(In::f, f.s.add(Planted::Wordless).named("w").out(Out::f)).asynchronous().knob("waiting", 2);
+            f.s.output(u.out(Out::out)).named("d");
         }, Why::Unfit, "w as it arrived.give", 2),
     ];
     for (plant, why, at, refusals) in faults {
-        let g = produced("block", plant);
+        let g = produced(Planted::Block, plant);
         let gathered = Program::refused(&g, &lib, options);
         assert!(gathered.iter().any(|e| e.why == Why::Unsupported && e.reason.contains("`s.out -> b.x`")), "{gathered:?}");
         assert!(holds(&gathered, why, at, &[]), "{why:?} at {at}: {gathered:?}");
         assert_eq!(gathered.len(), refusals, "{why:?} at {at}: {gathered:?}");
         assert_eq!(refused(&g, &lib), gathered);
     }
-    let fine = produced("blind", |_| {});
+    let fine = produced(Planted::Blind, |_| {});
     assert!(Program::refused(&fine, &lib, options).is_empty());
 }
 
@@ -1520,7 +1536,7 @@ fn left_out_its_input_is_not_bound() {
 /// [`two_by`], what shiny glows from made of the input `g` by a node `n`, then by a ring of two over
 /// a late edge, `r` and `t`; beside them `w`, which nothing reads, of the input `u`.
 fn glowing_from_afar(shine: i32) -> BuiltStructure {
-    let mut g = two_by(shine, "blind");
+    let mut g = two_by(shine, Planted::Blind);
     g.inputs.push(mr_testing::input_node("u", "Words", &[]));
     g.nodes.extend(["n", "r", "t", "w"].map(|id| mr_testing::node_of(id, "pass")));
     mr_testing::edge_mut(&mut g, "g", "s.glow").from = mr_testing::end("t.out");
@@ -1569,10 +1585,10 @@ fn an_edge_observed_is_read_though_its_feature_is_off() {
     let sparkling = |shine| {
         let mut g = built(|s| {
             let e = extra_of(s, shine);
-            let j = s.node("shiny").named("j");
-            j.read("x", s.node("base").named("other").out("out"));
-            j.read("glow", e.out("sparkle"));
-            s.output(j.out("out")).named("o");
+            let j = s.add(Planted::Shiny).named("j");
+            j.read(In::x, s.add(Planted::Base).named("other").out(Out::out));
+            j.read(In::glow, e.out(Out::sparkle));
+            s.output(j.out(Out::out)).named("o");
         });
         g.edges.push(mr_testing::link("v", "j.view"));
         mr_testing::edge_mut(&mut g, "e.sparkle", "j.glow").observe = Some("seen".into());
@@ -1594,9 +1610,9 @@ fn a_function_existing_only_with_a_feature_is_called_only_with_it() {
         seen.sparks.store(0, Ordering::Relaxed);
         let g = built(|s| {
             let e = extra_of(s, shine);
-            s.output(e.out("out")).named("o");
+            s.output(e.out(Out::out)).named("o");
             if sparkles {
-                s.output(e.out("sparkle")).named("s");
+                s.output(e.out(Out::sparkle)).named("s");
             }
         });
         let mut p = compiled(&g, &lib).unwrap();
@@ -1619,9 +1635,9 @@ fn a_function_existing_only_with_a_feature_is_called_only_with_it() {
     }
     let g = built(|s| {
         let e = extra_of(s, 0);
-        let p = s.node("pass").named("p");
-        p.read("x", e.out("sparkle"));
-        s.output(p.out("out")).named("o");
+        let p = s.add(Planted::Pass).named("p");
+        p.read(In::x, e.out(Out::sparkle));
+        s.output(p.out(Out::out)).named("o");
     });
     let e = refused(&g, &lib);
     assert!(holds(&e, Why::Unknown, "p.x", &["`e.sparkle`", "`shine`"]), "{e:?}");
@@ -1724,16 +1740,16 @@ fn joins() -> Component {
 fn a_port_existing_with_two_features_is_built_and_bound_only_with_both() {
     let seen = Arc::<Seen>::default();
     let mut lib = planted_library(&seen);
-    lib.components_mut().extend([("glimmers", mr_core::component_maker(glimmers)), ("joins", mr_core::component_maker(joins))]);
+    lib.components_mut().extend([(Planted::Glimmers.name(), mr_core::component_maker(glimmers)), (Planted::Joins.name(), mr_core::component_maker(joins))]);
     for (gpu, device) in [(false, "native"), (true, "gpu")] {
         for (shine, gleam) in [(1, 1), (1, 0), (0, 1), (0, 0)] {
             let at = format!("{device}, shine {shine}, gleam {gleam}");
             let joined = built(|s| {
                 let e = glimmering(s, shine, gleam, gpu);
-                let j = s.node("joins").named("j");
-                j.read("x", e.out("out"));
-                j.read("y", e.out("sparkle"));
-                s.output(j.out("out")).named("o");
+                let j = s.add(Planted::Joins).named("j");
+                j.read(In::x, e.out(Out::out));
+                j.read(In::y, e.out(Out::sparkle));
+                s.output(j.out(Out::out)).named("o");
             });
             let mut p = match reached(&joined, &lib, &at) {
                 Ok(p) => p,
@@ -1761,9 +1777,9 @@ fn a_port_existing_with_two_features_is_built_and_bound_only_with_both() {
     }
     let passed = built(|s| {
         let e = glimmering(s, 1, 0, false);
-        let p = s.node("pass").named("p");
-        p.read("x", e.out("sparkle"));
-        s.output(p.out("out")).named("o");
+        let p = s.add(Planted::Pass).named("p");
+        p.read(In::x, e.out(Out::sparkle));
+        s.output(p.out(Out::out)).named("o");
     });
     let e = refused(&passed, &lib);
     assert!(holds(&e, Why::Unknown, "p.x", &["`shine` and `gleam`", "without `gleam`"]), "{e:?}");
@@ -1775,13 +1791,13 @@ fn a_port_existing_with_two_features_is_built_and_bound_only_with_both() {
 fn a_function_writing_only_an_output_nothing_reads_is_neither_built_nor_called() {
     let seen = Arc::<Seen>::default();
     let mut lib = planted_library(&seen);
-    lib.components_mut().push(("glimmers", mr_core::component_maker(glimmers)));
+    lib.components_mut().push((Planted::Glimmers.name(), mr_core::component_maker(glimmers)));
     for shine in [0, 1] {
         let at = format!("extra, shine {shine}");
         seen.sparks.store(0, Ordering::Relaxed);
         let shown = built(|s| {
             let e = extra_of(s, shine);
-            s.output(e.out("out")).named("o");
+            s.output(e.out(Out::out)).named("o");
         });
         let mut p = compiled(&shown, &lib).unwrap();
         for _ in 0..2 {
@@ -1794,7 +1810,7 @@ fn a_function_writing_only_an_output_nothing_reads_is_neither_built_nor_called()
         let at = format!("glimmers, {device}");
         let shown = built(|s| {
             let e = glimmering(s, 1, 1, gpu);
-            s.output(e.out("out")).named("o");
+            s.output(e.out(Out::out)).named("o");
         });
         let mut p = match reached(&shown, &lib, &at) {
             Ok(p) => p,
@@ -1936,17 +1952,17 @@ fn first_given(p: &mut Program, at: &str) -> u32 {
 fn open_functions_of_a_node_made_without_a_feature_cross_as_themselves() {
     let seen = Arc::<Seen>::default();
     let mut lib = planted_library(&seen);
-    lib.components_mut().extend([("opens", mr_core::component_maker(opens)), ("asks", mr_core::component_maker(asks))]);
+    lib.components_mut().extend([(Planted::Opens.name(), mr_core::component_maker(opens)), (Planted::Asks.name(), mr_core::component_maker(asks))]);
     for shine in [0, 1] {
         for (timing, mark) in TIMINGS {
             let at = format!("shine={shine} {timing}");
             let asked = built(|s| {
                 let v = requesting(s, &[("shine", shine)]);
-                let o = s.node("opens").named("o");
-                let t = s.node("asks").named("t");
-                o.read("view", v);
-                mark(t.read("f", o.out("f")));
-                s.output(t.out("out")).named("out");
+                let o = s.add(Planted::Opens).named("o");
+                let t = s.add(Planted::Asks).named("t");
+                o.read(In::view, v);
+                mark(t.read(In::f, o.out(Out::f)));
+                s.output(t.out(Out::out)).named("out");
             });
             let mut p = compiled(&asked, &lib).unwrap_or_else(|e| panic!("{at}: {e}"));
             assert_eq!(first_given(&mut p, &at), 8, "{at}");
@@ -1986,23 +2002,23 @@ fn a_node_made_again_for_its_open_functions_is_made_with_the_features_it_is_made
     let seen = Arc::<Seen>::default();
     let mut lib = planted_library(&seen);
     lib.components_mut().extend([
-        ("opens", mr_core::component_maker(opens)),
-        ("tints", mr_core::component_maker(tints)),
-        ("asks", mr_core::component_maker(asks)),
+        (Planted::Opens.name(), mr_core::component_maker(opens)),
+        (Planted::Tints.name(), mr_core::component_maker(tints)),
+        (Planted::Asks.name(), mr_core::component_maker(asks)),
     ]);
     for (shine, want) in [(1, 7 + 1 + 100 * 8), (0, 7 + 1)] {
         for (timing, mark) in TIMINGS {
             let at = format!("shine={shine} {timing}");
             let tinted = built(|s| {
                 let v = requesting(s, &[("shine", shine)]);
-                let o = s.node("opens").named("o");
-                let t = s.node("tints").named("t");
-                let a = s.node("asks").named("a");
-                o.read("view", v);
-                t.read("view", v);
-                t.read("glow", o.out("f"));
-                mark(a.read("f", t.out("f")));
-                s.output(a.out("out")).named("out");
+                let o = s.add(Planted::Opens).named("o");
+                let t = s.add(Planted::Tints).named("t");
+                let a = s.add(Planted::Asks).named("a");
+                o.read(In::view, v);
+                t.read(In::view, v);
+                t.read(In::glow, o.out(Out::f));
+                mark(a.read(In::f, t.out(Out::f)));
+                s.output(a.out(Out::out)).named("out");
             });
             let mut p = compiled(&tinted, &lib).unwrap_or_else(|e| panic!("{at}: {e}"));
             assert_eq!(first_given(&mut p, &at), want, "{at}");
@@ -2296,7 +2312,7 @@ fn dim() -> Component {
 #[test]
 fn a_feature_the_code_of_an_api_lacks_is_refused_there() {
     let mut lib = planted_library(&Arc::default());
-    lib.components_mut().push(("dim", mr_core::component_maker(dim)));
+    lib.components_mut().push((Planted::Dim.name(), mr_core::component_maker(dim)));
     let api = holding(&lib);
     assert_eq!(dim().lacks(api), ["shine"]);
     assert!(dim().lacks(native(&lib)).is_empty() && glimmers().lacks(api).is_empty());
@@ -2305,14 +2321,14 @@ fn a_feature_the_code_of_an_api_lacks_is_refused_there() {
             let unit = gpu.then(|| s.unit(&["gpu"]).named("words"));
             let v = requesting(s, &[("shine", shine)]);
             let g = s.input("Words").named("g");
-            let base = s.node("base").named("base");
+            let base = s.add(Planted::Base).named("base");
             // A second fault, refused beside it.
             let base = if fault { base.knob("zz", 1) } else { base };
-            let e = placed(s.node("dim").named("e"), unit);
-            e.read("view", v);
-            e.read("x", base.out("out"));
-            e.read("glow", g);
-            s.output(e.out("out")).named("o");
+            let e = placed(s.add(Planted::Dim).named("e"), unit);
+            e.read(In::view, v);
+            e.read(In::x, base.out(Out::out));
+            e.read(In::glow, g);
+            s.output(e.out(Out::out)).named("o");
         })
     };
     let options = Options { builds: Builds::Wait, ..Options::default() };

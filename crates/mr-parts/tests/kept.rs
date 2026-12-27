@@ -20,8 +20,9 @@ use std::{collections::BTreeMap, hash::{DefaultHasher, Hash, Hasher}, sync::{Arc
 
 use mr_core::{Builds, Component, Domain, DynNode, FnDecl, BuiltStructure, InputElement, Io, Library, Need, Options, Port, Program, Read, Write, check};
 use mr_parts::image::Image;
+use mr_parts::parts::ChangesFaces;
 
-mr_core::roles! { out { faces } }
+mr_core::roles! { in { view } out { faces } }
 
 const SCREEN: [u32; 2] = [160, 100];
 
@@ -250,10 +251,10 @@ fn a_view_read_for_its_features_alone_runs_nothing_again_when_it_moves() {
 fn runs_when_the_view_moves(reading: bool) -> usize {
     let g = mr_testing::built(|s| {
         let view = s.input("camera data").named("view").field("w", 16).field("h", 16);
-        let faces = s.node("exposed_faces").named("faces");
-        faces.read("changes", s.input("world").named("world"));
-        faces.read("view", view);
-        s.output(faces.out("faces")).named("faces");
+        let faces = s.add(ChangesFaces::ExposedFaces).named("faces");
+        faces.changes(s.input("world").named("world"));
+        faces.node().read(In::view, view);
+        s.output(faces.faces).named("faces");
     });
     let mut lib = mr_parts::library();
     let mut c = lib.component("exposed_faces").unwrap();

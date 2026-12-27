@@ -5,8 +5,11 @@
 //! whose code for the part is another (the exit itself is held to answers worked by hand beside
 //! the type); and a program not asking for the part holds no code of it, the one asking holds the type's.
 use mr_core::structure::{Input, Node, Structure};
-use mr_core::{Builds, BuiltStructure, Library, Options, check::Compared, compile::StoredOutput};
+use mr_core::{PortRole, Builds, BuiltStructure, Library, Options, check::Compared, compile::StoredOutput};
 use mr_testing::{built, frame_stored, placed, recorded, rounding_bound};
+use mr_parts::parts::{LightShares, LitShading, QueryHits, ViewCamera};
+
+mr_core::roles! { in { pictures, transmission } out { query } }
 
 /// The program showing transparency, whose walk of cells each walk stands in for.
 const THROUGH: &str = "spine-transparency";
@@ -23,9 +26,9 @@ const FRAMES: usize = 2;
 /// What a walk reads on the input named: the world's changes, or what a store makes of them.
 #[derive(Clone, Copy, Debug)]
 enum Reads {
-    Changes(&'static str),
+    Changes(PortRole),
     /// The store, its input, its output, the walk's input.
-    Made(&'static str, &'static str, &'static str, &'static str),
+    Made(&'static str, PortRole, PortRole, PortRole),
 }
 
 /// The library's walks not giving the exit themselves: every component (no generator) giving a
@@ -44,16 +47,16 @@ fn walks() -> Vec<(&'static str, Reads, mr_core::Component)> {
     // The one input a component needs.
     let needed = |c: &mr_core::Component| {
         let mut needed = c.inputs.iter().filter(|i| i.need == mr_core::Need::Always);
-        needed.next().filter(|_| needed.next().is_none()).map(|i| (i.name, i.ty))
+        needed.next().filter(|_| needed.next().is_none()).map(|i| (i.role(), i.ty))
     };
-    let reads = |(input, ty): (&'static str, std::any::TypeId)| {
+    let reads = |(input, ty): (PortRole, std::any::TypeId)| {
         if ty == changes {
             return Some(Reads::Changes(input));
         }
         all.iter().find_map(|(store, c)| {
             let (from, _) = needed(c).filter(|n| n.1 == changes)?;
             let out = c.outputs.iter().find(|o| o.ty == ty)?;
-            Some(Reads::Made(store, from, out.name, input))
+            Some(Reads::Made(store, from, out.role(), input))
         })
     };
     let gives = |c: &mr_core::Component| c.outputs.iter().any(|o| o.name == "query" && o.ty == query && !o.gives.contains(&"exit") && o.carries.is_empty());
@@ -66,13 +69,18 @@ fn has(c: &mr_core::Component, api: &str) -> bool {
     c.code.iter().any(|(a, _)| *a == api)
 }
 
+/// The library's component named `name`.
+fn listed(name: &str) -> mr_core::structure::Listed {
+    mr_parts::library().listing(name).unwrap_or_else(|e| panic!("{e}"))
+}
+
 /// The walk `walk` (reading as `reads`) fed from `world`, its query on `query`.
 fn walk_of<'s>(s: &'s Structure, walk: &str, reads: Reads, world: Input<'s>) -> Node<'s> {
-    let w = s.node(walk).named("cells");
+    let w = s.add(listed(walk)).named("cells");
     match reads {
         Reads::Changes(input) => w.read(input, world),
         Reads::Made(store, from, out, input) => {
-            let st = s.node(store).named("store");
+            let st = s.add(listed(store)).named("store");
             st.read(from, world);
             w.read(input, st.out(out))
         }
@@ -88,26 +96,27 @@ fn through(walk: &str, reads: Reads, gpu: bool, transparency: bool) -> BuiltStru
         let view = view.field("lighting", 1).field("transparency", if transparency { 1 } else { 0 });
         let world = s.input("world").named("world");
         let unit = gpu.then(|| s.unit(&["gpu"]));
-        let cam = s.node("pinhole_camera").named("cam");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let cells = walk_of(s, walk, reads, world);
-        let rays = placed(s.node("primary").named("rays"), unit);
-        let shade = s.node("lit_shade").named("shade");
-        cam.read("view", view);
-        rays.read("camera", cam.out("camera"));
-        rays.read("query", cells.out("query"));
-        rays.read("view", view);
-        shade.read("hits", rays.out("hits"));
-        for part in ["materials", "sky", "lights", "pictures", "transmission"] {
-            shade.read(part, world);
-        }
-        shade.read("camera", cam.out("camera"));
-        shade.read("query", cells.out("query"));
-        shade.read("view", view);
-        let share = mr_testing::shared(s, "light_rays", None, view, world, [cam, cells, rays, shade]);
-        for part in ["pictures", "transmission"] {
-            share.read(part, world);
-        }
-        s.output(shade.out("colour")).named("image");
+        let rays = placed(s.add(QueryHits::Primary).named("rays"), unit);
+        let shade = s.add(LitShading::LitShade).named("shade");
+        cam.view(view);
+        rays.camera(cam.camera);
+        rays.query(cells.out(Out::query));
+        rays.view(view);
+        shade.hits(rays.hits);
+        shade.materials(world);
+        shade.sky(world);
+        shade.lights(world);
+        shade.pictures(world);
+        shade.transmission(world);
+        shade.camera(cam.camera);
+        shade.query(cells.out(Out::query));
+        shade.view(view);
+        let share = mr_testing::shared(s, LightShares::LightRays, None, view, world, (cam, cells, rays, shade));
+        share.read(In::pictures, world);
+        share.read(In::transmission, world);
+        s.output(shade.colour).named("image");
     })
 }
 

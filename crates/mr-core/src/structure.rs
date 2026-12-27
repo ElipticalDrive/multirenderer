@@ -5,18 +5,22 @@
 //! ```
 //! use mr_core::structure::{Gate, Structure};
 //!
+//! mr_core::parts! { Some { Camera = "some_camera", Walk = "some_walk" } }
+//! mr_core::roles! { in { pose, eye, rays, more } out { eye, rays, more, hits } }
+//! # fn main() {
 //! let s = Structure::default();
 //! let k = s.unit(&["dev", "dev1"]);
 //! let view = s.input("some category").named("view").field("x", 1);
-//! let cam = s.node("some_camera").named("cam").knob("tilt", 0.5);
-//! let walk = s.node("some_walk").within(k).api("some_api").on(&["dev1"]);
-//! cam.read("pose", view);
-//! walk.read("eye", cam.out("eye")).late();
-//! walk.read("rays", cam.out("rays")).asynchronous().knob("waiting", f64::INFINITY);
-//! walk.read("more", cam.out("more")).observe("seen").gate(Gate::default().knob("latency", 20));
-//! s.output(walk.out("hits")).named("shown");
+//! let cam = s.add(Some::Camera).named("cam").knob("tilt", 0.5);
+//! let walk = s.add(Some::Walk).within(k).api("some_api").on(&["dev1"]);
+//! cam.read(In::pose, view);
+//! walk.read(In::eye, cam.out(Out::eye)).late();
+//! walk.read(In::rays, cam.out(Out::rays)).asynchronous().knob("waiting", f64::INFINITY);
+//! walk.read(In::more, cam.out(Out::more)).observe("seen").gate(Gate::default().knob("latency", 20));
+//! s.output(walk.out(Out::hits)).named("shown");
 //! let structure = s.built().unwrap();
 //! assert_eq!(structure.nodes[1].id, "some_walk");
+//! # }
 //! ```
 //!
 //! A group ([`crate::groups`]) is an object containing others: a value of a type of members,
@@ -25,14 +29,18 @@
 //!
 //! ```
 //! # use mr_core::structure::Structure;
+//! # mr_core::parts! { Some { Near = "some_near", Far = "some_far", Reader = "some_reader", Probe = "some_probe" } }
+//! # mr_core::roles! { in { pair, far } out { out } }
+//! # fn main() {
 //! # let s = Structure::default();
-//! let (near, far) = (s.node("some_near"), s.node("some_far"));
+//! let (near, far) = (s.add(Some::Near), s.add(Some::Far));
 //! let both = s.group("some members").named("both");
-//! both.member("near", near.out("out")).member("far", far.out("out"));
-//! s.node("some_reader").read("pair", both);
-//! s.node("some_probe").read("far", both.out("far"));
+//! both.member("near", near.out(Out::out)).member("far", far.out(Out::out));
+//! s.add(Some::Reader).read(In::pair, both);
+//! s.add(Some::Probe).read(In::far, both.out("far"));
 //! let group = &s.built().unwrap().groups[0];
 //! assert_eq!((group.name.as_str(), group.members.len()), ("both", 2));
+//! # }
 //! ```
 //!
 //! An object keeps its place among those of its kind in the order they were created, an edge
@@ -53,18 +61,23 @@
 //! fn mine() -> Component {
 //!     Component::new("Gives nothing.", mr_core::node_maker(|_| unimplemented!()))
 //! }
+//! mr_core::parts! { Some { Reader = "some_reader" } }
+//! mr_core::roles! { in { r#in } out { out } }
+//! # fn main() {
 //! let s = Structure::default();
 //! let n = s.own_node("my_part", mine).knob("k", 1.0);
-//! s.node("some_reader").read("in", n.out("out"));
+//! s.add(Some::Reader).read(In::r#in, n.out(Out::out));
 //! let a = s.assembled(Library::new(vec![], vec![], vec![])).unwrap();
 //! assert_eq!((a.own, a.structure.nodes[0].component.as_str()), (vec!["my_part".to_string()], "my_part"));
 //! assert!(a.library.component("my_part").is_some());
+//! # }
 //! ```
 //!
 //! **Nodes of a node type.** A node placed by its component as a Rust value
 //! ([`Structure::add`]) has its node type's inputs as methods and outputs as fields: a wrong
-//! name, a value of another type or an input it has not is refused by the compiler. The calls
-//! above are what they record, so the two are mixed freely. A node type is declared once
+//! name, a value of another type or an input it has not is refused by the compiler. A node whose
+//! component states no node type's Rust value is placed by a value declared for it
+//! ([`parts!`](crate::parts)), its inputs and outputs named by role, as above. A node type is declared once
 //! ([`node_type!`](crate::node_type)); a mark is put on the value read.
 //!
 //! ```
@@ -98,10 +111,12 @@
 //! }
 //!
 //! # fn main() {
+//! mr_core::parts! { Eyes { Some = "some_eye" } }
+//! mr_core::roles! { out { eye } }
 //! let s = Structure::default();
 //! let whole = s.input("some whole").named("whole").holding::<Whole>();
-//! let eye = s.node("some_eye").named("eye");
-//! let walk = s.add(Walk::Some).named("walk").knob("far", 9).rays(whole).eye(eye.out("eye"));
+//! let eye = s.add(Eyes::Some).named("eye");
+//! let walk = s.add(Walk::Some).named("walk").knob("far", 9).rays(whole).eye(eye.out(Out::eye));
 //! walk.more(walk.hits.late());
 //! s.output(walk.hits);
 //! let g = s.built().unwrap();
@@ -156,10 +171,11 @@
 //! ```
 //! use mr_core::{KnobDecl, structure::{Settings, Structure}};
 //!
+//! mr_core::parts! { Some { Layer = "some_layer" } }
 //! let program = |s: &Structure| {
 //!     let layers = KnobDecl { name: "layers", default: Some(3.0), doc: "how many", range: Some((1.0, 8.0)), step: 1.0, ..KnobDecl::NONE };
 //!     for k in s.times(layers) {
-//!         s.node("some_layer").named(&format!("layer_{k}"));
+//!         s.add(Some::Layer).named(&format!("layer_{k}"));
 //!     }
 //! };
 //! let built = |words: &str| {
@@ -185,7 +201,7 @@
 use std::{any::Any, cell::RefCell, collections::BTreeSet, sync::Arc};
 
 use crate::{
-    Choice, Component, KnobDecl, Library, MakeNodeType, UnitSpec,
+    Choice, Component, InputRole, KnobDecl, Library, MakeNodeType, OutputRole, PortRole, UnitSpec,
     model::knob_value,
     source::{Call, Place, Places},
 };
@@ -193,6 +209,7 @@ use crate::{
 mod building;
 mod built;
 mod conversion;
+pub mod generic;
 mod settings;
 mod typed;
 mod written;
@@ -200,8 +217,8 @@ pub use building::Builder;
 pub use built::{BuiltStructure, EdgeSpec, End, GateSpec, GroupSpec, Half, Kept, INPUT_PORT, InputSpec, NodeSpec, Opened, ProgramKnob, ProgramKnobs, Through, Timing};
 pub use conversion::{CONVERSION_FORM, Conversion, Converted, GivesOf, TakesOf};
 pub use settings::{PLACE, Said, Settings};
-pub use typed::{Connects, Given, Holds, Marked, Part, Placed, Read, Reads, Untyped};
-pub use written::{Typed, written};
+pub use typed::{Connects, Given, Holds, Listed, Marked, Part, Placed, Read, Reads, Untyped, resolved};
+pub use written::{Typed, by_name, word, written};
 
 /// A value given to a knob or a field: a number, or the name of one of the knob's modes.
 #[derive(Clone, Debug, PartialEq)]
@@ -618,9 +635,9 @@ impl Structure {
         Input { of: self, at: all.len() - 1 }
     }
 
-    /// A node: an instance of the component named `component`.
+    /// A node: an instance of the component named `component` ([`Structure::add`] places one by its value).
     #[track_caller]
-    pub fn node(&self, component: &str) -> Node<'_> {
+    pub(crate) fn node(&self, component: &str) -> Node<'_> {
         let made = &mut *self.made.borrow_mut();
         let all = &mut made.nodes;
         made.knobs.iter_mut().filter(|k| k.counts).for_each(|k| k.makes.1.push(all.len()));
@@ -632,7 +649,7 @@ impl Structure {
     /// A node: an instance of a component the program defines, named `name` (no component of
     /// the library it is compiled with has that name), whose declaration `make` gives as a
     /// library component's `component()` does. It is defined once, by the first node of it;
-    /// more nodes of it are placed by its name ([`Structure::node`]).
+    /// more nodes of it are placed by that one ([`Node::another`]).
     #[track_caller]
     pub fn own_node<F: Fn() -> Component + Send + Sync + 'static>(&self, name: &'static str, make: F) -> Node<'_> {
         // One made with values of the program's may be made with others.
@@ -641,7 +658,7 @@ impl Structure {
         {
             let mut made = self.made.borrow_mut();
             if made.own.iter().any(|(n, _)| *n == name) {
-                made.wrong.push(format!("component `{name}`, the program's own, is defined twice: more nodes of it are placed by its name"));
+                made.wrong.push(format!("component `{name}`, the program's own, is defined twice: more nodes of it are placed by the first (`another`)"));
             } else {
                 let made_by = make.clone();
                 made.own.push((name, Definition { make: Box::new(move |_| make()), ty: None, of: Defined { by: made_by, same } }));
@@ -1097,43 +1114,50 @@ impl<'s> Node<'s> {
         self.with(Call::Choice, name, |n| n.choices.push(name.into()))
     }
 
-    /// What its output port `port` gives.
-    pub fn out(self, port: &str) -> Output<'s> {
-        Output { of: self.of, from: Source::Node(self.at, port.into()) }
+    /// Another node of the component it is of, nothing said of it yet.
+    #[track_caller]
+    pub fn another(self) -> Node<'s> {
+        let component = self.of.made.borrow().nodes[self.at].component.clone();
+        self.of.node(&component)
     }
 
-    /// Hands its input port `port` a reference to `from`: the edge between them.
+    /// What its output of the role `port` gives.
+    pub fn out(self, port: impl OutputRole) -> Output<'s> {
+        Output { of: self.of, from: Source::Node(self.at, port.name().into()) }
+    }
+
+    /// Hands its input of the role `port` a reference to `from`: the edge between them.
     #[track_caller]
-    pub fn read(self, port: &str, from: impl Into<Output<'s>>) -> Edge<'s> {
+    pub fn read(self, port: impl InputRole, from: impl Into<Output<'s>>) -> Edge<'s> {
         self.take(port, Read { from: from.into(), how: How::default() })
     }
 
-    /// Hands its list input `port` ([`crate::Port::list`](fn@crate::Port::list)) a reference to each
+    /// Hands its list input of the role `port` ([`crate::Port::list`](fn@crate::Port::list)) a reference to each
     /// of `values`, as members after those it has: the edges, in order.
     #[track_caller]
-    pub fn read_each(self, port: &str, values: impl IntoIterator<Item = impl Into<Output<'s>>>) -> Vec<Edge<'s>> {
+    pub fn read_each(self, port: impl InputRole, values: impl IntoIterator<Item = impl Into<Output<'s>>>) -> Vec<Edge<'s>> {
         let mut made = vec![];
         for from in values {
-            made.push(self.read(&self.next_member(port), from));
+            made.push(self.read(self.next_member(port), from));
         }
         made
     }
 
-    /// The name of the member of its list `port` after the last it is handed.
-    fn next_member(self, port: &str) -> String {
+    /// The member of its list `port` after the last it is handed.
+    fn next_member(self, port: impl InputRole) -> PortRole {
         let made = self.of.made.borrow();
         let into = made.edges.iter().filter(|e| e.to == self.at).filter_map(|e| crate::lists::member(&e.port));
-        format!("{port}.{}", into.filter(|m| m.0 == port).map(|m| m.1 + 1).max().unwrap_or(0))
+        port.member(into.filter(|m| m.0 == port.name()).map(|m| m.1 + 1).max().unwrap_or(0))
     }
 
-    /// Hands its input port `port` the value `read`, marked as it says: the edge between them.
+    /// Hands its input of the role `port` the value `read`, marked as it says: the edge between them.
     #[track_caller]
-    pub fn take(self, port: &str, read: Read<'s>) -> Edge<'s> {
+    pub fn take(self, port: impl InputRole, read: Read<'s>) -> Edge<'s> {
         let Read { from, mut how } = read;
         self.of.own(from.of, "a node reads");
         how.places.made = Some(Place::of_caller());
         let all = &mut self.of.made.borrow_mut().edges;
-        all.push(MadeEdge { from: from.from, to: self.at, port: port.into(), how });
+        all.push(MadeEdge { from: from.from, to: self.at, port: port.name().into(), how });
         Edge { of: self.of, at: all.len() - 1 }
     }
 }

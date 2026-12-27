@@ -4,15 +4,18 @@
 use mr_core::{BuiltStructure, Program};
 use mr_testing::{built, fed, frame_stored, words};
 use std::collections::BTreeMap;
+use mr_parts::parts::{ChangesVolume, LightShares, LitShading, QueryHits, ViewCamera, VolumeQuery};
+
+mr_core::roles! { in { camera, query, view } out { hits, camera } }
 
 const SCREEN: [u32; 2] = [256, 160];
 
 /// The rays through the pixels' centres, and those moved among 4 x 4 places of each pixel: the
 /// node casting them and its knobs.
-const CENTRES: Rays = ("jittered_rays", &[("grid", 1.0)]);
-const MOVED: Rays = ("jittered_rays", &[("grid", 4.0)]);
+const CENTRES: Rays = (QueryHits::JitteredRays, &[("grid", 1.0)]);
+const MOVED: Rays = (QueryHits::JitteredRays, &[("grid", 4.0)]);
 
-type Rays = (&'static str, &'static [(&'static str, f64)]);
+type Rays = (QueryHits, &'static [(&'static str, f64)]);
 
 /// The test world shaded by its hits along `cast`'s rays, their points sought along the rays of
 /// the camera node `points` gives.
@@ -20,30 +23,32 @@ fn lit(cast: Rays, points: &str) -> BuiltStructure {
     built(|s| {
         let view = s.input("camera data").named("view").field("w", 256).field("h", 160).field("lighting", 1);
         let world = s.input("world").named("world");
-        let cam = s.node("pinhole_camera").named("cam");
-        cam.read("view", view);
-        let store = s.node("dense_grid").named("store");
-        store.read("changes", world);
-        let walk = s.node("dda").named("walk");
-        walk.read("volume", store.out("volume"));
-        let rays = cast.1.iter().fold(s.node(cast.0).named("rays"), |n, &(knob, v)| n.knob(knob, v));
-        rays.read("camera", cam.out("camera"));
-        rays.read("query", walk.out("query"));
-        rays.read("view", view);
-        let seen_by = || if points == "rays" { rays.out("camera") } else { cam.out("camera") };
-        let share = s.node("light_rays").named("share");
-        share.read("hits", rays.out("hits"));
-        share.read("view", view);
-        share.read("camera", seen_by());
-        share.read("lights", world);
-        share.read("query", walk.out("query"));
-        let shade = s.node("lit_shade").named("shade");
-        shade.read("hits", rays.out("hits"));
-        shade.read("view", view);
-        for p in ["materials", "sky", "lights"] { shade.read(p, world); }
-        shade.read("camera", seen_by());
-        shade.read("share", share.out("share"));
-        s.output(shade.out("colour")).named("image");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        cam.view(view);
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        store.changes(world);
+        let walk = s.add(VolumeQuery::Dda).named("walk");
+        walk.volume(store.volume);
+        let rays = cast.1.iter().fold(s.add(cast.0).node().named("rays"), |n, &(knob, v)| n.knob(knob, v));
+        rays.read(In::camera, cam.camera);
+        rays.read(In::query, walk.query);
+        rays.read(In::view, view);
+        let seen_by = || if points == "rays" { rays.out(Out::camera) } else { cam.camera.into() };
+        let share = s.add(LightShares::LightRays).named("share");
+        share.hits(rays.out(Out::hits));
+        share.view(view);
+        share.camera(seen_by());
+        share.lights(world);
+        share.query(walk.query);
+        let shade = s.add(LitShading::LitShade).named("shade");
+        shade.hits(rays.out(Out::hits));
+        shade.view(view);
+        shade.materials(world);
+        shade.sky(world);
+        shade.lights(world);
+        shade.camera(seen_by());
+        shade.share(share.share);
+        s.output(shade.colour).named("image");
     })
 }
 

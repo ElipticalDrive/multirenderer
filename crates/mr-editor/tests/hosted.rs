@@ -342,7 +342,7 @@ fn a_source_is_the_document_typed_saved_drafted_and_its_lines_are_its_nodes() {
     let open = of(&app, &file);
     assert_eq!(open.doc.lines_of(&[Item::Node("curve".into())]), [made]);
     assert_eq!(open.doc.made_on(made), [Item::Node("curve".into())]);
-    let read = line(&first, "curve.read(\"colour\"");
+    let read = line(&first, "curve.read(In::colour");
     assert!(matches!(&open.doc.made_on(read)[..], [Item::Edge(e)] if e.to.node == "curve"), "{:?}", open.doc.made_on(read));
     // Copied, what is selected is the source's lines that made it.
     app.editor.push(Command::Pick { items: vec![Item::Node("curve".into())], add: false });
@@ -574,14 +574,14 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
 
     // A knob no call states: set live, and a call added after those naming its node.
     edit(&mut app, set("outline", "strength", 0.625));
-    let outline = "s.node(\"edge_outline\").named(\"outline\")";
+    let outline = "s.add(parts::Tone::EdgeOutline).named(\"outline\")";
     let added = first.replacen(outline, &format!("{outline}.knob(\"strength\", 0.625)"), 1);
     assert_eq!((text(&app), shown_knob(&app, &file, "outline", "strength")), (added, Some(0.625)), "{:?}", app.editor.refused);
     assert_eq!(of(&app, &file).running(), Some(Running::Live));
     assert!(frame(&mut app, &ctx).iter().any(|t| t == "runs as shown, the knobs set live; not saved"));
     // Its literal replaced; a mode by its name.
     edit(&mut app, set("outline", "strength", 0.375));
-    let exposed = "s.node(\"exposed_faces\").named(\"exposed\")";
+    let exposed = "s.add(ChangesFaces::ExposedFaces).named(\"exposed\")";
     edit(&mut app, Edit::SetKnobMode { id: "exposed".into(), knob: "update".into(), mode: "rebuild".into() });
     let written = first.replacen(outline, &format!("{outline}.knob(\"strength\", 0.375)"), 1).replacen(exposed, &format!("{exposed}.knob(\"update\", \"rebuild\")"), 1);
     assert_eq!(text(&app), written);
@@ -618,14 +618,14 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
 
     // A node added, bound, renamed; an edge rebound, taken out and bound again: each statement
     // added at the end of the function building the structure, as a paste puts it.
-    let toned = "        s.output(curve.out(\"colour\")).named(\"toned\");\n";
+    let toned = "        s.output(curve.out(Out::colour)).named(\"toned\");\n";
     let last = |t: &str, line: &str| {
         let close = t.find(toned).unwrap() + toned.len();
         let close = close + t[close..].find("    }\n").unwrap();
         format!("{}        {line}\n{}", &t[..close], &t[close..])
     };
     edit(&mut app, Edit::AddNode { id: "more".into(), component: "face_shade".into() });
-    let more = "let more = s.node(\"face_shade\").named(\"more\");";
+    let more = "let more = s.add(mr_parts::parts::Shading::FaceShade).named(\"more\");";
     let added = last(&written, more);
     assert_eq!(text(&app), added, "{:?}", app.editor.refused);
     assert!(of(&app, &file).doc.graph().nodes.iter().any(|n| n.id == "more"), "shown at once");
@@ -636,7 +636,7 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     for (from, port) in &into {
         edit(&mut app, Edit::Bind(EdgeId { from: from.clone(), to: end("more", port) }));
     }
-    let reads = ["more.read(\"hits\", raster.out(\"hits\"));", "more.read(\"materials\", world);", "more.read(\"lights\", world);", "more.read(\"sky\", world);", "more.read(\"view\", view);"];
+    let reads = ["more.hits(raster.hits);", "more.materials(world);", "more.lights(world);", "more.sky(world);", "more.view(view);"];
     let bound = reads.iter().fold(added.clone(), |t, r| last(&t, r));
     assert_eq!(text(&app), bound, "{:?}", app.editor.refused);
     edit(&mut app, Edit::RenameNode { id: "cam".into(), to: "eye".into() });
@@ -646,16 +646,16 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     let view = EdgeId { from: input("view"), to: end("curve", "view") };
     let colour = EdgeId { from: end("outline", "colour"), to: end("curve", "colour") };
     edit(&mut app, Edit::Rebind { edge: colour.clone(), to: EdgeId { from: end("raster", "hits"), to: end("curve", "colour") } });
-    let rebound = last(&renamed.replacen("        curve.read(\"colour\", outline.out(\"colour\"));\n", "", 1), "curve.read(\"colour\", raster.out(\"hits\"));");
+    let rebound = last(&renamed.replacen("        curve.read(In::colour, outline.colour);\n", "", 1), "curve.read(In::colour, raster.hits);");
     assert_eq!(text(&app), rebound, "{:?}", app.editor.refused);
     app.editor.push(Command::Undo);
     app.logic(&ctx);
     assert_eq!(text(&app), renamed);
-    let unbound = |t: &str| t.replacen("        curve.read(\"view\", view);\n", "", 1);
+    let unbound = |t: &str| t.replacen("        curve.read(In::view, view);\n", "", 1);
     edit(&mut app, Edit::Unbind(view.clone()));
     assert_eq!(text(&app), unbound(&renamed));
     edit(&mut app, Edit::Bind(view));
-    assert_eq!(text(&app), last(&unbound(&renamed), "curve.read(\"view\", view);"), "{:?}", app.editor.refused);
+    assert_eq!(text(&app), last(&unbound(&renamed), "curve.read(In::view, view);"), "{:?}", app.editor.refused);
 
     // Saved and built: the node added is there; removed, its edges with it, the text is as
     // before it was added.
@@ -663,19 +663,19 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
     settle(&mut app, &ctx, "built anew", |a| of(a, &file).running() == Some(Running::AsShown) && of(a, &file).doc.graph().nodes.iter().any(|n| n.id == "more"));
     assert!(of(&app, &file).doc.graph().nodes.iter().any(|n| n.id == "eye"));
     edit(&mut app, Edit::RemoveNode { id: "more".into() });
-    let removed = last(&unbound(&written).replacen(".named(\"cam\")", ".named(\"eye\")", 1), "curve.read(\"view\", view);");
+    let removed = last(&unbound(&written).replacen(".named(\"cam\")", ".named(\"eye\")", 1), "curve.read(In::view, view);");
     assert_eq!(text(&app), removed, "{:?}", app.editor.refused);
 
     // Source lines pasted at the end of the function building the structure, on its
     // structure, a name bound and a name given there already made free; taken back; a line
     // using a name bound nowhere refused at its line.
-    edit(&mut app, Edit::Paste("let cam = t.node(\"pinhole_camera\").named(\"eye\");\ncam.read(\"view\", view);".into()));
-    let put = last(&last(&removed, "let cam2 = s.node(\"pinhole_camera\").named(\"eye2\");"), "cam2.read(\"view\", view);");
+    edit(&mut app, Edit::Paste("let cam = t.add(ViewCamera::PinholeCamera).named(\"eye\");\ncam.view(view);".into()));
+    let put = last(&last(&removed, "let cam2 = s.add(ViewCamera::PinholeCamera).named(\"eye2\");"), "cam2.view(view);");
     assert_eq!(text(&app), put, "{:?}", app.editor.refused);
     app.editor.push(Command::Undo);
     app.logic(&ctx);
     assert_eq!(text(&app), removed);
-    edit(&mut app, Edit::Paste("let more = s.node(\"face_shade\");\nmore.read(\"hits\", nowhere.out(\"hits\"));".into()));
+    edit(&mut app, Edit::Paste("let more = s.add(Shading::FaceShade);\nmore.hits(nowhere.hits);".into()));
     assert!(app.editor.refused.as_ref().is_some_and(|r| r.starts_with("line 2 of what is pasted: `nowhere`")), "{:?}", app.editor.refused);
     assert_eq!(text(&app), removed);
 
@@ -688,7 +688,7 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
         }
     };
     edit(&mut app, Edit::DuplicateNode { id: "outline".into(), to: "outline2".into() });
-    let copy = "let outline2 = s.node(\"edge_outline\").named(\"outline2\").knob(\"strength\", 0.375);";
+    let copy = "let outline2 = s.add(mr_parts::parts::Tone::EdgeOutline).named(\"outline2\").knob(\"strength\", 0.375);";
     assert_eq!(text(&app), last(&removed, copy), "{:?}", app.editor.refused);
     undone(&mut app, &removed);
     edit(&mut app, Edit::DuplicateNode { id: "curve".into(), to: "curve2".into() });
@@ -723,7 +723,7 @@ fn an_edit_of_the_structure_is_an_edit_of_the_source() {
 
     // What an output shows: its argument; of a node bound after it, refused at its line.
     edit(&mut app, Edit::SetOutputFrom { name: "image".into(), from: end("raster", "hits") });
-    let shown = removed.replacen("s.output(outline.out(\"colour\")).named(\"image\")", "s.output(raster.out(\"hits\")).named(\"image\")", 1);
+    let shown = removed.replacen("s.output(outline.colour).named(\"image\")", "s.output(raster.hits).named(\"image\")", 1);
     assert_eq!(text(&app), shown, "{:?}", app.editor.refused);
     undone(&mut app, &removed);
     edit(&mut app, Edit::AddNode { id: "late".into(), component: "face_shade".into() });
@@ -835,10 +835,10 @@ fn a_sources_program_shows_the_chain_or_says_it_does_not() {
 /// its place and is not changed there.
 #[test]
 fn beside_each_line_stands_what_it_makes() {
-    let extra = common::shared("extra-", "use mr_core::structure::{Input, Structure};\nuse mr_parts::parts::ViewCamera;\n\n/// Another camera.\npub fn extra(s: &Structure, view: Input) {\n    s.add(ViewCamera::PinholeCamera).named(\"far\").read(\"view\", view);\n}\n");
+    let extra = common::shared("extra-", "use mr_core::structure::{Input, Structure};\nuse mr_parts::parts::ViewCamera;\n\n/// Another camera.\npub fn extra(s: &Structure, view: Input) {\n    s.add(ViewCamera::PinholeCamera).named(\"far\").view(view);\n}\n");
     let change = |text: String| {
         let text = text.replacen("/// The renderer.", &format!("#[path = {extra:?}]\nmod extra;\n\n/// The renderer."), 1);
-        let more = "        for name in [\"one\", \"two\"] {\n            s.add(ViewCamera::PinholeCamera).named(name).read(\"view\", view);\n        }\n        extra::extra(s, view);\n";
+        let more = "        for name in [\"one\", \"two\"] {\n            s.add(ViewCamera::PinholeCamera).named(name).view(view);\n        }\n        extra::extra(s, view);\n";
         common::keyed(text.replacen("        s.output(", &format!("{more}        s.output("), 1))
     };
     let mut h = Hand::changed("plain", change, "collapse left on\ncollapse right on\ncollapse bottom on");
@@ -1236,7 +1236,7 @@ fn a_fault_of_one_of_many_is_shown_on_their_group() {
 /// other's, and one set there is written into the source.
 #[test]
 fn a_generic_nodes_way_and_its_knobs_are_listed_and_written_into_the_source() {
-    let write = "        let edits = s.input(\"world changes\").named(\"edits\");\n        s.node(\"write\").named(\"written\").read(\"value\", edits);\n";
+    let write = "        let edits = s.input(\"world changes\").named(\"edits\");\n        s.add(mr_core::structure::generic::Write).named(\"written\").value(edits);\n";
     let changed = move |text: String| text.replacen("        s.output(shade.colour)", &format!("{write}        s.output(shade.colour)"), 1);
     let mut h = Hand::own_changed("spine", changed, "collapse left on\ncollapse bottom on\npick node written");
     h.size = egui::vec2(2000.0, 900.0);
@@ -1249,7 +1249,7 @@ fn a_generic_nodes_way_and_its_knobs_are_listed_and_written_into_the_source() {
     h.press("runs");
     h.settle();
     let written = |h: &Hand, call: &str| assert!(source(h).contains(call), "{:?}\n{}", h.app.editor.refused, source(h));
-    written(&h, ".named(\"written\").knob(\"way\", 1)");
+    written(&h, ".value(edits).knob(\"way\", 1)");
     h.press("z");
     h.press("x");
     h.settle();

@@ -19,8 +19,16 @@ use mr_core::{
 };
 use mr_parts::{image::Image, planted};
 use mr_testing::{built, placed};
+use mr_core::structure::Part as _;
 
-mr_core::roles! { in { table } out { size, table, out } }
+mr_core::roles! { in { table, size } out { size, table, out } }
+
+mr_core::parts! {
+    Planted {
+        Size = "size", PlainTable = "plain_table", Seeker = "seeker", LargeTable = "large_table",
+        RestartTable = "restart_table", SmallTable = "small_table", PlainSeeker = "plain_seeker",
+    }
+}
 
 /// The planted table's values, in blocks of four; `get(k)` is 0 past them.
 const DATA: [u32; 16] = [0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 9];
@@ -331,12 +339,12 @@ fn library(seen: &Arc<Seen>) -> Library {
         mr_core::component_maker(move || make(seen.clone()))
     };
     lib.components_mut().extend([
-        ("size", mr_core::component_maker(size)),
+        (Planted::Size.name(), mr_core::component_maker(size)),
         ("plain_table", table(plain_table)),
         ("restart_table", table(restart_table)),
         ("small_table", table(small_table)),
         ("large_table", table(large_table)),
-        ("seeker", mr_core::component_maker(seeker)),
+        (Planted::Seeker.name(), mr_core::component_maker(seeker)),
         ("plain_seeker", mr_core::component_maker(plain_seeker)),
     ]);
     lib
@@ -344,23 +352,23 @@ fn library(seen: &Arc<Seen>) -> Library {
 
 /// Readers `reader` over each provider of `tables` (nodes `tK`, readers `sK`, outputs
 /// `seekK`), the readers and providers in unit `gpu` if `gpu`.
-fn planted_structure(tables: &[&str], reader: &str, gpu: bool) -> BuiltStructure {
+fn planted_structure(tables: &[Planted], reader: Planted, gpu: bool) -> BuiltStructure {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
-        let n = s.node("size").named("n");
+        let n = s.add(Planted::Size).named("n");
         for (k, table) in tables.iter().enumerate() {
-            let t = placed(s.node(table).named(&format!("t{k}")), gpu);
-            let seek = placed(s.node(reader).named(&format!("s{k}")), gpu);
-            seek.read("size", n.out("size"));
-            seek.read("table", t.out("table"));
-            s.output(seek.out("out")).named(&format!("seek{k}"));
+            let t = placed(s.add(*table).named(&format!("t{k}")), gpu);
+            let seek = placed(s.add(reader).named(&format!("s{k}")), gpu);
+            seek.read(In::size, n.out(Out::size));
+            seek.read(In::table, t.out(Out::table));
+            s.output(seek.out(Out::out)).named(&format!("seek{k}"));
         }
     })
 }
 
 /// Whether a GPU opens here.
 fn gpu_opens(lib: &Library) -> bool {
-    match mr_core::Program::compile(&planted_structure(&["plain_table"], "seeker", true), lib) {
+    match mr_core::Program::compile(&planted_structure(&[Planted::PlainTable], Planted::Seeker, true), lib) {
         Ok(_) => true,
         Err(e) => {
             assert!(unopened(&e), "{e:?}");
@@ -395,12 +403,12 @@ fn a_cursor_is_kept_by_the_caller_and_resumes_the_provider_s_lookups() {
         }
         let place = if on_gpu { "gpu" } else { "cpu" };
         let mut descents = HashMap::new();
-        for tables in [&["small_table", "large_table"][..], &["restart_table"], &["plain_table"]] {
+        for tables in [&[Planted::SmallTable, Planted::LargeTable][..], &[Planted::RestartTable], &[Planted::PlainTable]] {
             let what = format!("{tables:?}, {place}");
             seen.recorded();
-            let mut p = mr_core::Program::compile(&planted_structure(tables, "seeker", on_gpu), &lib).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            let mut p = mr_core::Program::compile(&planted_structure(tables, Planted::Seeker, on_gpu), &lib).unwrap_or_else(|e| panic!("{what}: {e:?}"));
             let sources = seen.recorded();
-            let offered = tables[0] != "plain_table";
+            let offered = tables[0] != Planted::PlainTable;
             for k in 0..tables.len() {
                 let how = if offered { Given::Own } else { Given::Without };
                 assert_eq!(given(&p, &format!("t{k}.table -> s{k}.table")), vec![FnGiven { name: "cursor", how }], "{what}");
@@ -416,8 +424,8 @@ fn a_cursor_is_kept_by_the_caller_and_resumes_the_provider_s_lookups() {
             if on_gpu {
                 let cursors: Vec<&str> = sources.iter().flat_map(|s| s.lines()).filter(|l| l.contains("_table__cursor {")).collect();
                 let expect: &[&str] = match tables[0] {
-                    "small_table" => &["{ block: u32 }", "{ block: u32, base: u32, check: vec2<u32> }"],
-                    "restart_table" => &["{ unused: u32 }"],
+                    Planted::SmallTable => &["{ block: u32 }", "{ block: u32, base: u32, check: vec2<u32> }"],
+                    Planted::RestartTable => &["{ unused: u32 }"],
                     _ => &[],
                 };
                 assert_eq!(cursors.len(), expect.len(), "{what}: {cursors:?}");
@@ -434,7 +442,7 @@ fn a_cursor_is_kept_by_the_caller_and_resumes_the_provider_s_lookups() {
             }
         }
         if !on_gpu {
-            let ((small, w2), (restart, w1)) = (descents["small_table"], descents["restart_table"]);
+            let ((small, w2), (restart, w1)) = (descents[&Planted::SmallTable], descents[&Planted::RestartTable]);
             // Two readers there, one here: per reader, fewer descents than lookups.
             assert_eq!(restart, w1, "the restarting provider descends once per lookup");
             assert_eq!(w2, 2 * w1, "{descents:?}");
@@ -453,9 +461,9 @@ fn the_empty_cursor_leaves_the_built_code_as_before() {
         return;
     }
     let mut built = vec![];
-    for reader in ["seeker", "plain_seeker"] {
+    for reader in [Planted::Seeker, Planted::PlainSeeker] {
         seen.recorded();
-        let mut p = mr_core::Program::compile(&planted_structure(&["plain_table"], reader, true), &lib).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut p = mr_core::Program::compile(&planted_structure(&[Planted::PlainTable], reader, true), &lib).unwrap_or_else(|e| panic!("{e:?}"));
         stored_words(&mut p);
         built.push(seen.recorded());
     }

@@ -4,16 +4,30 @@
 //! against the library as other crates link it (`tests/linked.rs`).
 use mr_parts::edges::ray_query::planted::*;
 use mr_parts::Fed;
-use mr_core::structure::{Node, Structure};
+use mr_core::structure::{Node, Part as _, Structure};
 use mr_testing::{built_in, placed};
 use mr_core::{BuiltStructure, Library, Options, Program};
 use std::sync::atomic::Ordering;
+use mr_core::structure::generic::{Join, Split};
+use mr_parts::parts::{
+    ChangesVolume, QueryHits, QueryPair, Shading, TrianglesQuery, ViewCamera, VolumeQuery,
+};
+
+mr_core::roles! { in { hits, marked, query, rays } out { met, query, rays } }
+
+mr_core::parts! {
+    Planted {
+        Plane = "planted_plane", Marks = "planted_marks",
+        Batch = "planted_batch", Cast = "planted_cast",
+        CastAny = "planted_cast_any",
+    }
+}
 
 const SIZE: [u32; 2] = [16, 12];
 
 fn library() -> Library {
     let mut lib = mr_parts::library();
-    lib.components_mut().extend([("planted_plane", mr_core::component_maker(plane)), ("planted_marks", mr_core::component_maker(reader))]);
+    lib.components_mut().extend([(Planted::Plane.name(), mr_core::component_maker(plane)), (Planted::Marks.name(), mr_core::component_maker(reader))]);
     lib
 }
 
@@ -31,23 +45,23 @@ const HOWS: [How; 3] = [How::CpuApart, How::GpuApart, How::GpuFused];
 /// A query's nodes: the last, which gives it.
 type Query = for<'s> fn(&'s Structure) -> Node<'s>;
 
-const PLANE: Query = |s| s.node("planted_plane").named("q");
+const PLANE: Query = |s| s.add(Planted::Plane).named("q");
 const TRIANGLES: Query = |s| {
     let mesh = s.input("triangles").named("mesh");
-    let q = s.node("triangle_query").named("q");
-    q.read("triangles", mesh);
-    q
+    let q = s.add(TrianglesQuery::TriangleQuery).named("q");
+    q.triangles(mesh);
+    q.node()
 };
 /// The plane joined to the triangle query.
 const JOINED: Query = |s| {
     let p = PLANE(s).named("p");
     let mesh = s.input("triangles").named("mesh");
-    let t = s.node("triangle_query").named("t");
-    t.read("triangles", mesh);
-    let q = s.node("query_join").named("q");
-    q.read("first", p.out("query"));
-    q.read("second", t.out("query"));
-    q
+    let t = s.add(TrianglesQuery::TriangleQuery).named("t");
+    t.triangles(mesh);
+    let q = s.add(QueryPair::QueryJoin).named("q");
+    q.first(p.out(Out::query));
+    q.second(t.query);
+    q.node()
 };
 
 /// The query `query` feeding the primary rays, through the reader where `marked`; the shading
@@ -61,30 +75,30 @@ fn structure(query: Query, lit: bool, marked: bool, how: How) -> BuiltStructure 
         if lit {
             view = view.field("lighting", 1);
         }
-        let cam = s.node("pinhole_camera").named("cam");
-        cam.read("view", view);
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        cam.view(view);
         let mut world = s.input("world").named("world");
         for (field, value) in WORLD {
             world = world.field(field, value);
         }
-        let prim = placed(s.node("primary").named("prim"), gpu);
-        prim.read("camera", cam.out("camera"));
-        prim.read("view", view);
-        let shade = placed(s.node("face_shade").named("shade"), gpu);
-        let hits = shade.read("hits", prim.out("hits"));
+        let prim = placed(s.add(QueryHits::Primary).named("prim"), gpu);
+        prim.camera(cam.camera);
+        prim.view(view);
+        let shade = placed(s.add(Shading::FaceShade).named("shade"), gpu);
+        let hits = shade.node().read(In::hits, prim.hits);
         if how == How::GpuFused { hits.fuse() } else { hits.apart() };
-        shade.read("materials", world);
-        shade.read("lights", world);
-        shade.read("sky", world);
-        shade.read("view", view);
+        shade.materials(world);
+        shade.lights(world);
+        shade.sky(world);
+        shade.view(view);
         let mut q = query(s);
         if marked {
-            let read = s.node("planted_marks").named("read");
-            read.read("marked", q.out("query"));
+            let read = s.add(Planted::Marks).named("read");
+            read.read(In::marked, q.out(Out::query));
             q = read;
         }
-        prim.read("query", q.out("query"));
-        s.output(shade.out("colour")).named("image");
+        prim.query(q.out(Out::query));
+        s.output(shade.colour).named("image");
     })
 }
 
@@ -163,35 +177,35 @@ fn a_reader_of_the_mark_bound_to_a_query_not_giving_it_is_refused() {
 
 /// A world stored and walked, and a batch of `count` rays cast into it: by the program's one
 /// thread, or split over a work group of `members` units of one core each.
-fn batch_cast(caster: &str, count: u32, members: usize) -> BuiltStructure {
+fn batch_cast(caster: Planted, count: u32, members: usize) -> BuiltStructure {
     built_in(&batches(), |s| {
-        let store = s.node("dense_grid").named("store");
-        store.read("changes", s.input("world").named("world"));
-        let walk = s.node("dda").named("walk");
-        walk.read("volume", store.out("volume"));
-        let rays = s.node("planted_batch").named("rays").knob("count", count as i32);
-        let cast = s.node(caster).named("cast");
-        cast.read("query", walk.out("query"));
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        store.changes(s.input("world").named("world"));
+        let walk = s.add(VolumeQuery::Dda).named("walk");
+        walk.volume(store.volume);
+        let rays = s.add(Planted::Batch).named("rays").knob("count", count as i32);
+        let cast = s.add(caster).named("cast");
+        cast.read(In::query, walk.query);
         if members == 0 {
-            cast.read("rays", rays.out("rays"));
-            s.output(cast.out("met")).named("met");
+            cast.read(In::rays, rays.out(Out::rays));
+            s.output(cast.out(Out::met)).named("met");
             return;
         }
         let units: Vec<_> = (0..members).map(|k| s.unit(&["cpu"]).cores(1).named(&format!("u{k}"))).collect();
-        let (split, join) = (s.node("split"), s.node("join"));
-        split.read("whole", rays.out("rays"));
-        cast.within(s.work_group(&units).named("all")).read("rays", split.out("pieces"));
-        join.read("pieces", cast.out("met"));
-        s.output(join.out("whole")).named("met");
+        let (split, join) = (s.add(Split), s.add(Join));
+        split.whole(rays.out(Out::rays));
+        cast.within(s.work_group(&units).named("all")).read(In::rays, split.pieces);
+        join.pieces(cast.out(Out::met));
+        s.output(join.whole).named("met");
     })
 }
 
 fn batches() -> Library {
     let mut lib = library();
     lib.components_mut().extend([
-        ("planted_batch", mr_core::component_maker(batch)),
-        ("planted_cast", mr_core::component_maker(|| cast_batch(mr_core::Access::AtOwn))),
-        ("planted_cast_any", mr_core::component_maker(|| cast_batch(mr_core::Access::AtAny))),
+        (Planted::Batch.name(), mr_core::component_maker(batch)),
+        (Planted::Cast.name(), mr_core::component_maker(|| cast_batch(mr_core::Access::AtOwn))),
+        (Planted::CastAny.name(), mr_core::component_maker(|| cast_batch(mr_core::Access::AtAny))),
     ]);
     lib
 }
@@ -202,7 +216,7 @@ fn a_batch_of_rays_split_over_a_work_group_meets_what_it_meets_whole() {
     for count in [0, 1, 2, 1000, 1001] {
         let met = |members: usize, deterministic: bool| {
             let options = Options { deterministic, ..Options::default() };
-            let p = Program::compile_with(&batch_cast("planted_cast", count, members), &batches(), options);
+            let p = Program::compile_with(&batch_cast(Planted::Cast, count, members), &batches(), options);
             let mut p = mr_testing::fed(p.unwrap_or_else(|e| panic!("{e:?}")));
             let met: Vec<Vec<u32>> = (0..3).map(|_| p.frame_stored().unwrap_or_else(|f| panic!("{f}"))[0].1.to_vec()).collect();
             for k in 0..members {
@@ -224,8 +238,8 @@ fn a_batch_of_rays_split_over_a_work_group_meets_what_it_meets_whole() {
 /// A piece of a batch reads nothing of its neighbours: a reader asking for more is refused.
 #[test]
 fn a_reader_of_a_batch_at_any_index_is_refused_in_pieces() {
-    let e = Program::refused(&batch_cast("planted_cast_any", 10, 2), &batches(), Options::default());
+    let e = Program::refused(&batch_cast(Planted::CastAny, 10, 2), &batches(), Options::default());
     let said: Vec<String> = e.iter().map(|e| e.to_string()).collect();
     assert_eq!(said, ["cast: on work group `all`: `rays` is read at any index, and a piece of `rays` reads nothing of its neighbours"]);
-    assert!(Program::refused(&batch_cast("planted_cast_any", 10, 0), &batches(), Options::default()).is_empty(), "whole, it may");
+    assert!(Program::refused(&batch_cast(Planted::CastAny, 10, 0), &batches(), Options::default()).is_empty(), "whole, it may");
 }

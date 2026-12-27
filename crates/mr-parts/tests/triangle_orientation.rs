@@ -9,6 +9,7 @@
 use mr_core::math::rounding_steps;
 use mr_core::{Builds, BuiltStructure, Options};
 use mr_testing::{built, placed};
+use mr_parts::parts::{QueryHits, TrianglesQuery, ViewCamera};
 
 const TRI: [[f32; 3]; 3] = [
     [-2.778_094_3, 6.880_267, -0.090_505_6],
@@ -33,15 +34,15 @@ fn structure(gpu: bool) -> BuiltStructure {
             }
         }
         let mesh = mesh.field("material", 6);
-        let cam = s.node("pinhole_camera").named("cam");
-        cam.read("view", view);
-        let tris = s.node("triangle_query").named("tris");
-        let prim = placed(s.node("primary").named("prim"), gpu);
-        tris.read("triangles", mesh);
-        prim.read("camera", cam.out("camera"));
-        prim.read("query", tris.out("query"));
-        prim.read("view", view);
-        s.output(prim.out("hits")).named("hits");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        cam.view(view);
+        let tris = s.add(TrianglesQuery::TriangleQuery).named("tris");
+        let prim = placed(s.add(QueryHits::Primary).named("prim"), gpu);
+        tris.triangles(mesh);
+        prim.camera(cam.camera);
+        prim.query(tris.query);
+        prim.view(view);
+        s.output(prim.hits).named("hits");
     })
 }
 

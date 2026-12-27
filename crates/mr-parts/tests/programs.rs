@@ -7,13 +7,72 @@
 //! there, picture and structure; what names nothing there is refused by name, with what there is.
 use mr_core::{
     Component, BuiltStructure, KnobDecl, Options, Topology, UnitSpec,
-    structure::{EdgeSpec, Gate, Node, NodeSpec, Settings, Structure, Timing, written},
+    structure::{EdgeSpec, Gate, Node, NodeSpec, Settings, Structure, Timing, by_name, written},
     source::{Call, Place, Places},
 };
 use mr_testing::{end, gated, input_node, link, node_of};
 
 #[path = "programs/every-statement.rs"]
 mod every_statement;
+
+/// Node types there are not, for a program holding every statement.
+mod made_up {
+    use mr_core::structure::{Part, Typed};
+
+    mod eye {
+        mr_core::node_type! {
+            SomeCamera: "A camera there is not.";
+            takes {}
+            roles { pose }
+            gives {}
+            roles { camera, rays, chunks }
+            form: &[],
+        }
+    }
+
+    mod walk {
+        mr_core::node_type! {
+            SomeWalk: "A walk there is not.";
+            takes {}
+            roles { pose, camera, rays, last, kept, changes, lights, lit, a }
+            gives {}
+            roles { out, next }
+            form: &[],
+        }
+    }
+
+    /// The one node of its type.
+    pub struct Camera;
+
+    /// Walks.
+    pub enum Walk {
+        SomeWalk,
+    }
+
+    impl Part for Camera {
+        type Is<'s> = eye::SomeCamera<'s>;
+        fn name(&self) -> &'static str {
+            "some_camera"
+        }
+    }
+
+    impl Part for Walk {
+        type Is<'s> = walk::SomeWalk<'s>;
+        fn name(&self) -> &'static str {
+            "some_walk"
+        }
+    }
+
+    /// The node of that name as the value a program places.
+    pub fn typed(name: &str) -> Option<Typed> {
+        let (value, ty) = match name {
+            "some_camera" => ("Camera", eye::node_type()),
+            "some_walk" => ("Walk::SomeWalk", walk::node_type()),
+            _ => return None,
+        };
+        Some(Typed { module: "super::made_up", value: value.into(), inputs: ty.input_names(), outputs: ty.output_names() })
+    }
+}
 
 /// Every shipped program compiles and runs, the world it is fed changing every frame: no frame
 /// fails and no output is missing. What its picture is worth is nobody's to say here.
@@ -63,8 +122,18 @@ fn no_two_shipped_programs_stand_for_one_structure() {
 #[test]
 fn everything_a_program_states_is_written_again() {
     let p = mr_parts::Written { name: "every-statement", text: include_str!("programs/every-statement.rs"), program: mr_core::structure::build::<every_statement::Renderer> };
-    assert_eq!(p.rewritten().unwrap(), p.text);
+    assert_eq!(written(&p.built().unwrap(), &p.description(), made_up::typed).unwrap(), p.text);
 }
+
+mr_core::parts! {
+    /// Nodes there are not.
+    MadeUp {
+        A = "a", B = "b", Walk = "walk", Store = "store", SomeCamera = "some_camera",
+        SomeWalk = "some_walk", SomePart = "some_part",
+    }
+}
+
+mr_core::roles! { in { eye, hits, r#in, more, pose, rays, view } out { eye, hits, more, near, out, rays } }
 
 fn set(values: &[(&str, f64)]) -> Vec<(String, f64)> {
     values.iter().map(|(n, v)| (n.to_string(), *v)).collect()
@@ -81,13 +150,13 @@ fn the_example_builds_what_it_says() {
     let s = Structure::default();
     let k = s.unit(&["dev", "dev1"]);
     let view = s.input("some category").named("view").field("x", 1);
-    let cam = s.node("some_camera").named("cam").knob("tilt", 0.5);
-    let walk = s.node("some_walk").within(k).api("some_api").on(&["dev1"]);
-    cam.read("pose", view);
-    walk.read("eye", cam.out("eye")).late();
-    walk.read("rays", cam.out("rays")).asynchronous().knob("waiting", f64::INFINITY);
-    walk.read("more", cam.out("more")).observe("seen").gate(Gate::default().knob("latency", 20));
-    s.output(walk.out("hits")).named("shown");
+    let cam = s.add(MadeUp::SomeCamera).named("cam").knob("tilt", 0.5);
+    let walk = s.add(MadeUp::SomeWalk).within(k).api("some_api").on(&["dev1"]);
+    cam.read(In::pose, view);
+    walk.read(In::eye, cam.out(Out::eye)).late();
+    walk.read(In::rays, cam.out(Out::rays)).asynchronous().knob("waiting", f64::INFINITY);
+    walk.read(In::more, cam.out(Out::more)).observe("seen").gate(Gate::default().knob("latency", 20));
+    s.output(walk.out(Out::hits)).named("shown");
     let (unit, api, on) = (Some("dev_dev1".into()), Some("some_api".into()), vec!["dev1".into()]);
     let gates = vec![gated(&[("latency", 20.0)])];
     let want = BuiltStructure {
@@ -116,12 +185,12 @@ fn an_object_given_no_name_is_named_after_what_it_is() {
     let s = Structure::default();
     let k = s.unit(&["dev", "dev1"]);
     let view = s.input("some category");
-    let a = s.node("walk").within(k);
-    let b = s.node("walk");
-    s.node("store").named("walk2");
-    a.read("view", view);
-    b.read("hits", a.out("hits")).observe("hits");
-    s.output(b.out("hits"));
+    let a = s.add(MadeUp::Walk).within(k);
+    let b = s.add(MadeUp::Walk);
+    s.add(MadeUp::Store).named("walk2");
+    a.read(In::view, view);
+    b.read(In::hits, a.out(Out::hits)).observe("hits");
+    s.output(b.out(Out::hits));
     s.output(view);
     let want = BuiltStructure {
         topology: on_both(),
@@ -148,7 +217,7 @@ fn a_knob_takes_the_name_of_a_mode() {
         .find_map(|(name, _)| modes(name))
         .expect("a knob with modes");
     let s = Structure::default();
-    s.node(component).knob(knob, mode.name);
+    s.add(lib.listing(component).unwrap()).knob(knob, mode.name);
     assert_eq!(s.built_in(&lib).unwrap().nodes[0].knobs, [(knob.to_string(), mode.value)]);
     // Without the library a name is no value.
     assert!(s.built().unwrap_err().contains(mode.name));
@@ -162,31 +231,31 @@ fn what_no_structure_is_is_refused() {
         let e = s.built().unwrap_err();
         assert!(e.contains(says), "{e}");
     };
-    refused(&|s| { s.node("a").named("x"); s.input("b").named("x"); }, "more than one input node, node or group named `x`");
+    refused(&|s| { s.add(MadeUp::A).named("x"); s.input("b").named("x"); }, "more than one input node, node or group named `x`");
     refused(&|s| { s.unit(&["a"]).named("x"); s.unit(&["b"]).named("x"); }, "more than one unit named `x`");
     refused(
         &|s| {
-            let n = s.node("a");
-            n.read("in", n.out("out")).observe("x");
-            s.output(n.out("out")).named("x");
+            let n = s.add(MadeUp::A);
+            n.read(In::r#in, n.out(Out::out)).observe("x");
+            s.output(n.out(Out::out)).named("x");
         },
         "more than one output or observed edge named `x`",
     );
-    refused(&|s| { let n = s.node("a"); n.read("in", n.out("out")).late().iterated(); }, "edge a.out -> a.in: marked `late` and `iterated`");
-    refused(&|s| { let n = s.node("a"); n.read("in", n.out("out")).asynchronous().knob("waiting", 2).late(); }, "marked `asynchronous` and `late`");
-    refused(&|s| { let n = s.node("a"); n.read("in", n.out("out")).fuse().late(); }, "marked `fuse` and `late`");
+    refused(&|s| { let n = s.add(MadeUp::A); n.read(In::r#in, n.out(Out::out)).late().iterated(); }, "edge a.out -> a.in: marked `late` and `iterated`");
+    refused(&|s| { let n = s.add(MadeUp::A); n.read(In::r#in, n.out(Out::out)).asynchronous().knob("waiting", 2).late(); }, "marked `asynchronous` and `late`");
+    refused(&|s| { let n = s.add(MadeUp::A); n.read(In::r#in, n.out(Out::out)).fuse().late(); }, "marked `fuse` and `late`");
     for name in ["two words", "a.b", "a=b", ""] {
-        refused(&|s| { s.node("a").named(name); }, &format!("`{name}`: a name is one word without `.` or `=`"));
+        refused(&|s| { s.add(MadeUp::A).named(name); }, &format!("`{name}`: a name is one word without `.` or `=`"));
         refused(&|s| { s.unit(&["a"]).named(name); }, "a name is one word");
-        refused(&|s| { s.output(s.node("a").out("out")).named(name); }, "a name is one word");
-        refused(&|s| { let n = s.node("a"); n.read("in", n.out("out")).observe(name); }, "a name is one word");
+        refused(&|s| { s.output(s.add(MadeUp::A).out(Out::out)).named(name); }, "a name is one word");
+        refused(&|s| { let n = s.add(MadeUp::A); n.read(In::r#in, n.out(Out::out)).observe(name); }, "a name is one word");
     }
-    refused(&|s| { let n = s.node("a"); n.read("in", n.out("out")).gate(Gate::default().knob("latency", "soon")); }, "soon");
+    refused(&|s| { let n = s.add(MadeUp::A); n.read(In::r#in, n.out(Out::out)).gate(Gate::default().knob("latency", "soon")); }, "soon");
     let other = Structure::default();
-    let theirs = other.node("a");
+    let theirs = other.add(MadeUp::A);
     let s = Structure::default();
-    s.output(s.node("a").out("out"));
-    theirs.read("in", s.node("b").out("out"));
+    s.output(s.add(MadeUp::A).out(Out::out));
+    theirs.read(In::r#in, s.add(MadeUp::B).out(Out::out));
     assert!(other.built().unwrap_err().contains("another structure"));
     // A structure no program builds is written as none, and says why where it is said.
     let whole = || BuiltStructure { nodes: vec![node_of("a", "b")], edges: vec![link("a.out", "a.in")], ..BuiltStructure::default() };
@@ -200,11 +269,11 @@ fn what_no_structure_is_is_refused() {
         (|g| g.checked = true, "only the system sets"),
         (|g| g.without.push(("a".into(), vec!["lighting"])), "only the system sets"),
     ];
-    assert!(written(&whole(), "", |_| None).is_ok());
+    assert!(by_name(&whole()).is_ok());
     for (change, says) in changes {
         let mut g = whole();
         change(&mut g);
-        let e = written(&g, "", |_| None).unwrap_err();
+        let e = by_name(&g).unwrap_err();
         assert!(e.contains(says), "{e}");
         assert!(g.to_string().contains(&e), "{g}");
     }
@@ -213,13 +282,13 @@ fn what_no_structure_is_is_refused() {
 /// A function of a program: what it creates has its own line.
 fn made_inside<'s>(s: &'s Structure, line: &mut u32) -> Node<'s> {
     *line = line!() + 1;
-    s.node("some_part")
+    s.add(MadeUp::SomePart)
 }
 
 /// One that passes its caller's line through.
 #[track_caller]
 fn made_for_the_caller(s: &Structure) -> Node<'_> {
-    s.node("some_part")
+    s.add(MadeUp::SomePart)
 }
 
 /// Everything created or changed through the API says the line of the call that did it.
@@ -230,23 +299,23 @@ fn what_a_program_makes_knows_the_line_that_made_it() {
     let s = Structure::default();
     let (k, unit) = (s.unit(&["dev"]), line!());
     let (view, input) = (s.input("some category"), line!());
-    let (cam, node) = (s.node("some_camera").named("cam").knob("tilt", 1), line!());
+    let (cam, node) = (s.add(MadeUp::SomeCamera).named("cam").knob("tilt", 1), line!());
     let (walk, chained) = (
-        s.node("some_walk")
+        s.add(MadeUp::SomeWalk)
             .named("walk")
             .knob("steps", 2),
         line!() - 3,
     );
     let (both, group) = (s.group("some members").named("both"), line!());
-    let (edge, read) = (walk.read("eye", cam.out("eye")), line!());
+    let (edge, read) = (walk.read(In::eye, cam.out(Out::eye)), line!());
     let gated = line!() + 1;
     edge.gate(Gate::default().knob("latency", 20)).observe("seen");
-    cam.read("pose", view);
+    cam.read(In::pose, view);
     cam.knob("tilt", 3); let set = line!();
-    both.member("near", cam.out("near")); let member = line!();
+    both.member("near", cam.out(Out::near)); let member = line!();
     k.cores(2); let cores = line!();
     s.default_unit(k); let default = line!();
-    let shown = s.output(walk.out("hits")); let output = line!();
+    let shown = s.output(walk.out(Out::hits)); let output = line!();
     shown.named("image"); let named = line!();
     let mut inside = 0;
     made_inside(&s, &mut inside).named("inside");
@@ -280,9 +349,9 @@ fn what_a_program_makes_knows_the_line_that_made_it() {
 /// Where a structure was said is no part of what it is; what no program made says so.
 #[test]
 fn structures_equal_but_for_their_places_are_equal() {
-    let one = mr_testing::built(|s| _ = s.node("some_part").knob("k", 1));
+    let one = mr_testing::built(|s| _ = s.add(MadeUp::SomePart).knob("k", 1));
     let other = mr_testing::built(|s| {
-        s.node("some_part").knob("k", 1);
+        s.add(MadeUp::SomePart).knob("k", 1);
     });
     assert_ne!(one.nodes[0].places.made, other.nodes[0].places.made);
     assert_eq!(one, other);

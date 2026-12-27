@@ -32,15 +32,32 @@ use mr_testing::unopened;
 use std::collections::HashMap;
 
 use mr_core::{
-    Access, Combine, Component, Domain, DynNode, EdgeOf, Extent, FnDecl, GridSize, BuiltStructure,
+    Role as _, Access, Combine, Component, Domain, DynNode, EdgeOf, Extent, FnDecl, GridSize, BuiltStructure,
     InputRole, Io, MetaField, NodeType, Options, OutputOf, Port, Program, Read, Write, Why,
     Invalid,
 };
 use mr_parts::planted;
-use mr_core::structure::{Gate, Node, Structure};
+use mr_core::structure::{Gate, Node, Part as _, Structure};
 use mr_testing::built;
 
-mr_core::roles! { in { r#in, first, more, more_first, f } out { out, root, size, more, total, next, seen, mark, last, near, a, b, count } }
+mr_core::roles! {
+    in { r#in, first, more, more_first, f, grid, m, size, v }
+    out {
+        out, root, size, more, total, next, seen, mark, last, near, a, b, count, v, pair, tint,
+        weight,
+    }
+}
+
+mr_core::parts! {
+    Planted {
+        SumFrame = "sum_frame", Seed = "seed", Tree = "tree", Lift = "lift", Spot = "spot",
+        Pass = "pass", Ramp = "ramp", PassCounts = "pass_counts", Square = "square",
+        RampFrame = "ramp_frame", SpotFrame = "spot_frame", Step = "step", Tally = "tally",
+        Ask = "ask", Filter = "filter", StepBareSeen = "step_bare_seen", StepBareA = "step_bare_a",
+        StepOnce = "step_once", Sum = "sum", Lumped = "lumped", Mix = "mix",
+        OrderedSum = "ordered_sum", Stray = "stray", TreeNear = "tree_near",
+    }
+}
 
 /// The grid `tree` scatters into: one row of `N`.
 const N: u32 = 64;
@@ -512,8 +529,8 @@ fn ask() -> Component {
 
 fn library() -> mr_core::Library {
     let mut lib = mr_parts::library();
-    lib.components_mut().extend([("seed", mr_core::component_maker(seed)), ("tree", mr_core::component_maker(tree)), ("tree_near", mr_core::component_maker(tree_near)), ("step", mr_core::component_maker(step)), ("lift", mr_core::component_maker(lift)), ("spot", mr_core::component_maker(spot)), ("pass", mr_core::component_maker(pass)), ("filter", mr_core::component_maker(filter)), ("tally", mr_core::component_maker(tally)), ("ask", mr_core::component_maker(ask)), ("step_bare_a", mr_core::component_maker(step_bare::<0>)), ("step_bare_seen", mr_core::component_maker(step_bare::<2>))]);
-    lib.components_mut().extend([("ramp", mr_core::component_maker(ramp)), ("sum", mr_core::component_maker(sum)), ("stray", mr_core::component_maker(stray)), ("ordered_sum", mr_core::component_maker(ordered_sum)), ("mix", mr_core::component_maker(mix)), ("lumped", mr_core::component_maker(lumped)), ("square", mr_core::component_maker(square)), ("ramp_frame", mr_core::component_maker(|| over_frame(ramp(), 0))), ("sum_frame", mr_core::component_maker(|| over_frame(sum(), 1))), ("spot_frame", mr_core::component_maker(|| over_frame(spot(), 1))), ("pass_counts", mr_core::component_maker(pass_counts))]);
+    lib.components_mut().extend([(Planted::Seed.name(), mr_core::component_maker(seed)), (Planted::Tree.name(), mr_core::component_maker(tree)), ("tree_near", mr_core::component_maker(tree_near)), (Planted::Step.name(), mr_core::component_maker(step)), (Planted::Lift.name(), mr_core::component_maker(lift)), (Planted::Spot.name(), mr_core::component_maker(spot)), (Planted::Pass.name(), mr_core::component_maker(pass)), (Planted::Filter.name(), mr_core::component_maker(filter)), (Planted::Tally.name(), mr_core::component_maker(tally)), (Planted::Ask.name(), mr_core::component_maker(ask)), ("step_bare_a", mr_core::component_maker(step_bare::<0>)), (Planted::StepBareSeen.name(), mr_core::component_maker(step_bare::<2>))]);
+    lib.components_mut().extend([(Planted::Ramp.name(), mr_core::component_maker(ramp)), ("sum", mr_core::component_maker(sum)), ("stray", mr_core::component_maker(stray)), ("ordered_sum", mr_core::component_maker(ordered_sum)), ("mix", mr_core::component_maker(mix)), ("lumped", mr_core::component_maker(lumped)), (Planted::Square.name(), mr_core::component_maker(square)), (Planted::RampFrame.name(), mr_core::component_maker(|| over_frame(ramp(), 0))), (Planted::SumFrame.name(), mr_core::component_maker(|| over_frame(sum(), 1))), (Planted::SpotFrame.name(), mr_core::component_maker(|| over_frame(spot(), 1))), (Planted::PassCounts.name(), mr_core::component_maker(pass_counts))]);
     lib
 }
 
@@ -527,30 +544,30 @@ fn structure(g: &BuiltStructure, gpu: bool) -> BuiltStructure {
 }
 
 /// The node `id` of `component`.
-fn named<'s>(s: &'s Structure, id: &str, component: &str) -> Node<'s> {
-    s.node(component).named(id)
+fn named<'s>(s: &'s Structure, id: &str, component: Planted) -> Node<'s> {
+    s.add(component).named(id)
 }
 
 /// The output `port` of `node` shown under `name`.
-fn shows<'s>(s: &'s Structure, name: &str, node: Node<'s>, port: &str) {
+fn shows<'s>(s: &'s Structure, name: &str, node: Node<'s>, port: Out) {
     s.output(node.out(port)).named(name);
 }
 
 /// The seed `s` and the tree `t` of `component` fed its root and size, its `next` fed back.
-fn seeded_tree<'s>(s: &'s Structure, component: &str) -> (Node<'s>, Node<'s>) {
-    let (seed, t) = (named(s, "s", "seed"), named(s, "t", component));
-    t.read("first", seed.out("root"));
-    t.read("size", seed.out("size"));
-    t.read("in", t.out("next")).iterated();
+fn seeded_tree<'s>(s: &'s Structure, component: Planted) -> (Node<'s>, Node<'s>) {
+    let (seed, t) = (named(s, "s", Planted::Seed), named(s, "t", component));
+    t.read(In::first, seed.out(Out::root));
+    t.read(In::size, seed.out(Out::size));
+    t.read(In::r#in, t.out(Out::next)).iterated();
     (seed, t)
 }
 
 /// [`seeded_tree`], what it gives after the rounds shown.
-fn shown_tree(component: &str) -> BuiltStructure {
+fn shown_tree(component: Planted) -> BuiltStructure {
     built(|s| {
         let (_, t) = seeded_tree(s, component);
-        for port in ["seen", "mark", "last", "total"] {
-            shows(s, port, t, port);
+        for port in [Out::seen, Out::mark, Out::last, Out::total] {
+            shows(s, port.name(), t, port);
         }
     })
 }
@@ -618,7 +635,7 @@ fn each_write_read_after_the_rounds_joins_by_its_combine() {
         items = next;
     }
     assert!(last.len() > 1 && seen.len() > last.len() + 2, "several rounds: {seen:?}");
-    let frames = run(&shown_tree("tree"), 2);
+    let frames = run(&shown_tree(Planted::Tree), 2);
     for (k, got) in frames.iter().enumerate() {
         assert_eq!(got["seen"], sorted(seen.clone()), "emitted items: every round's");
         assert_eq!(got["mark"], mark, "a unique scatter: each index from the round writing it");
@@ -627,14 +644,14 @@ fn each_write_read_after_the_rounds_joins_by_its_combine() {
     }
     // Each read alone, the others joined over no rounds: the same.
     for port in ["seen", "mark", "last", "total"] {
-        let mut one = shown_tree("tree");
+        let mut one = shown_tree(Planted::Tree);
         one.outputs.retain(|o| o.0 == port);
         for (got, all) in run(&one, 2).iter().zip(&frames) {
             assert_eq!((got.len(), &got[port]), (1, &all[port]), "`{port}` alone");
         }
     }
     // A node not handing its nearest-wins scatter's keys when asked fails the frame.
-    let mut near = shown_tree("tree_near");
+    let mut near = shown_tree(Planted::TreeNear);
     mr_testing::show(&mut near, "near", "t.near");
     let mut p = Program::compile(&structure(&near, false), &library()).unwrap_or_else(|e| panic!("{e:?}"));
     let failure = p.next_values().expect_err("failed").to_string();
@@ -645,19 +662,19 @@ fn each_write_read_after_the_rounds_joins_by_its_combine() {
 /// work fed on reads: `spot` lies in the cycle; the edge from the lifted grid fused or apart.
 fn spotted_rounds(fuse: bool) -> BuiltStructure {
     built(|s| {
-        let (seed, t, l) = (named(s, "s", "seed"), named(s, "t", "tree"), named(s, "l", "lift"));
-        let (p, g) = (named(s, "p", "spot"), named(s, "g", "pass"));
-        t.read("first", seed.out("root"));
+        let (seed, t, l) = (named(s, "s", Planted::Seed), named(s, "t", Planted::Tree), named(s, "l", Planted::Lift));
+        let (p, g) = (named(s, "p", Planted::Spot), named(s, "g", Planted::Pass));
+        t.read(In::first, seed.out(Out::root));
         for node in [t, l, p] {
-            node.read("size", seed.out("size"));
+            node.read(In::size, seed.out(Out::size));
         }
-        l.read("m", t.out("mark"));
-        let v = p.read("v", l.out("v"));
+        l.read(In::m, t.out(Out::mark));
+        let v = p.read(In::v, l.out(Out::v));
         if fuse { v.fuse() } else { v.apart() };
-        g.read("in", t.out("next"));
-        g.read("grid", p.out("near"));
-        t.read("in", g.out("out")).iterated();
-        shows(s, "near", p, "near");
+        g.read(In::r#in, t.out(Out::next));
+        g.read(In::grid, p.out(Out::near));
+        t.read(In::r#in, g.out(Out::out)).iterated();
+        shows(s, "near", p, Out::near);
     })
 }
 
@@ -694,45 +711,45 @@ fn a_nearest_wins_scatter_read_after_the_rounds_keeps_the_nearest_over_all_round
 }
 
 /// Each v of a ramp summed by `c` (`sum` or a variant), the edge fused or apart.
-fn ramped(c: &str, fuse: bool) -> BuiltStructure {
+fn ramped(c: Planted, fuse: bool) -> BuiltStructure {
     built(|s| {
-        let (seed, r, p) = (named(s, "s", "seed"), named(s, "r", "ramp"), named(s, "p", c));
-        r.read("size", seed.out("size"));
-        p.read("size", seed.out("size"));
-        let v = p.read("v", r.out("v"));
+        let (seed, r, p) = (named(s, "s", Planted::Seed), named(s, "r", Planted::Ramp), named(s, "p", c));
+        r.read(In::size, seed.out(Out::size));
+        p.read(In::size, seed.out(Out::size));
+        let v = p.read(In::v, r.out(Out::v));
         if fuse { v.fuse() } else { v.apart() };
-        for port in shown(c) {
-            shows(s, port, p, port);
+        for &port in shown(c) {
+            shows(s, port.name(), p, port);
         }
     })
 }
 
 /// The outputs of the summing component `c`.
-fn shown(c: &str) -> &'static [&'static str] {
+fn shown(c: Planted) -> &'static [Out] {
     match c {
-        "mix" | "lumped" => &["count", "tint", "pair"],
-        _ => &["count", "weight"],
+        Planted::Mix | Planted::Lumped => &[Out::count, Out::tint, Out::pair],
+        _ => &[Out::count, Out::weight],
     }
 }
 
 /// Each round's marks of the tree, lifted into a grid, summed in the cycle, which the work fed
 /// on reads; the edge from the lifted grid fused or apart.
-fn summed_rounds(c: &str, fuse: bool) -> BuiltStructure {
+fn summed_rounds(c: Planted, fuse: bool) -> BuiltStructure {
     built(|s| {
-        let (seed, t, l) = (named(s, "s", "seed"), named(s, "t", "tree"), named(s, "l", "lift"));
-        let (p, g) = (named(s, "p", c), named(s, "g", "pass_counts"));
-        t.read("first", seed.out("root"));
+        let (seed, t, l) = (named(s, "s", Planted::Seed), named(s, "t", Planted::Tree), named(s, "l", Planted::Lift));
+        let (p, g) = (named(s, "p", c), named(s, "g", Planted::PassCounts));
+        t.read(In::first, seed.out(Out::root));
         for node in [t, l, p] {
-            node.read("size", seed.out("size"));
+            node.read(In::size, seed.out(Out::size));
         }
-        l.read("m", t.out("mark"));
-        let v = p.read("v", l.out("v"));
+        l.read(In::m, t.out(Out::mark));
+        let v = p.read(In::v, l.out(Out::v));
         if fuse { v.fuse() } else { v.apart() };
-        g.read("in", t.out("next"));
-        g.read("grid", p.out("count"));
-        t.read("in", g.out("out")).iterated();
-        for port in shown(c) {
-            shows(s, port, p, port);
+        g.read(In::r#in, t.out(Out::next));
+        g.read(In::grid, p.out(Out::count));
+        t.read(In::r#in, g.out(Out::out)).iterated();
+        for &port in shown(c) {
+            shows(s, port.name(), p, port);
         }
     })
 }
@@ -774,7 +791,7 @@ fn a_scatter_combined_as_its_type_states_folds_alone_and_over_the_rounds() {
     let wait = Options { builds: mr_core::Builds::Wait, ..Options::default() };
     let lib = library();
     for fuse in [false, true] {
-        for (structure, (expected, _), what) in [(ramped("sum", fuse), &alone, "alone"), (summed_rounds("sum", fuse), &rounds, "after the rounds")] {
+        for (structure, (expected, _), what) in [(ramped(Planted::Sum, fuse), &alone, "alone"), (summed_rounds(Planted::Sum, fuse), &rounds, "after the rounds")] {
             let mut p = Program::compile_with(&structure, &lib, wait).unwrap_or_else(|e| panic!("{e:?}"));
             let fused = p.edges().iter().any(|e| e.edge.contains(".v") && e.how == mr_core::EdgeHow::Fused);
             assert_eq!(fused, fuse, "{what}: {:?}", p.edges());
@@ -784,7 +801,7 @@ fn a_scatter_combined_as_its_type_states_folds_alone_and_over_the_rounds() {
         }
     }
     // A type stating a combine the scalar API's extension lacks is refused, naming both.
-    let refused = Program::compile(&ramped("stray", false), &lib).map(|_| ()).expect_err("refused");
+    let refused = Program::compile(&ramped(Planted::Stray, false), &lib).map(|_| ()).expect_err("refused");
     let stray = planted::elements::<planted::Stray>("count", apis(), "u32").category_name();
     let named = [format!("`{stray}`"), "`nowhere`".into(), format!("API `{}`", apis().0)];
     assert!(refused.iter().any(|e| e.why == Why::Part && named.iter().all(|n| e.reason.contains(n))), "{refused:?}");
@@ -799,7 +816,7 @@ fn a_scatter_combined_as_its_type_states_on_the_device_is_the_cpu_sum_within_its
     let wait = Options { builds: mr_core::Builds::Wait, ..Options::default() };
     let lib = library();
     for fuse in [false, true] {
-        for (structure, (_, n), what) in [(ramped("sum", fuse), sums_by_hand()[0].clone(), "alone"), (summed_rounds("sum", fuse), sums_by_hand()[1].clone(), "after the rounds")] {
+        for (structure, (_, n), what) in [(ramped(Planted::Sum, fuse), sums_by_hand()[0].clone(), "alone"), (summed_rounds(Planted::Sum, fuse), sums_by_hand()[1].clone(), "after the rounds")] {
             let cpu = next_words(&mut Program::compile_with(&structure, &lib, wait).unwrap_or_else(|e| panic!("{e:?}")));
             let mut downloaded = vec![];
             for join_on_device in [true, false] {
@@ -825,7 +842,7 @@ fn a_scatter_combined_as_its_type_states_on_the_device_is_the_cpu_sum_within_its
         }
     }
     // An ordered combine is refused by wgsl, which lands values in any order, by name.
-    let refused = Program::compile(&structure(&ramped("ordered_sum", false), true), &lib).map(|_| ()).expect_err("refused");
+    let refused = Program::compile(&structure(&ramped(Planted::OrderedSum, false), true), &lib).map(|_| ()).expect_err("refused");
     assert!(refused.iter().any(|e| e.why == Why::Unfit && e.reason.contains("`u32 sum` is ordered")), "{refused:?}");
 }
 
@@ -839,7 +856,7 @@ fn elements_of_several_words_summed_on_the_device_are_the_cpu_sum_word_by_word()
     let lib = library();
     for fuse in [false, true] {
         let ns = sums_by_hand().map(|(_, n)| n);
-        for (structure, n, what) in [(ramped("mix", fuse), ns[0], "alone"), (summed_rounds("mix", fuse), ns[1], "after the rounds")] {
+        for (structure, n, what) in [(ramped(Planted::Mix, fuse), ns[0], "alone"), (summed_rounds(Planted::Mix, fuse), ns[1], "after the rounds")] {
             let cpu = next_words(&mut Program::compile_with(&structure, &lib, wait).unwrap_or_else(|e| panic!("{e:?}")));
             assert!(cpu["tint"].iter().filter(|w| **w != 0).count() >= 8 * 3, "{what}: colours landed");
             for join_on_device in [true, false] {
@@ -863,10 +880,10 @@ fn elements_of_several_words_summed_on_the_device_are_the_cpu_sum_word_by_word()
         }
     }
     // A combine of several words not stated word by word is refused by name.
-    let refused = Program::compile(&structure(&ramped("lumped", false), true), &lib).map(|_| ()).expect_err("refused");
+    let refused = Program::compile(&structure(&ramped(Planted::Lumped, false), true), &lib).map(|_| ()).expect_err("refused");
     assert!(refused.iter().any(|e| e.why == Why::Unfit && e.reason.contains("`u32 sum` is not stated word by word")), "{refused:?}");
     // A scatter of one word is the text it was: the word the value's bits, at its index.
-    let p = Program::compile_with(&self::structure(&ramped("sum", false), true), &lib, wait).unwrap_or_else(|e| panic!("{e:?}"));
+    let p = Program::compile_with(&self::structure(&ramped(Planted::Sum, false), true), &lib, wait).unwrap_or_else(|e| panic!("{e:?}"));
     let (_, decl) = lib.apis().iter().find(|(n, _)| *n == apis().1).expect("wgsl");
     let backend = (decl.open)((decl.reaches)()[0].device).unwrap_or_else(|e| panic!("{e}"));
     let node = p.plan().nodes.iter().position(|n| n.id == "p").expect("the sum");
@@ -886,16 +903,16 @@ fn a_scatter_split_across_devices_joins_the_shares_grids_by_its_combine() {
     // split across the CPU and the GPU (each a share of the cells).
     let frame = |split: bool| {
         built(|s| {
-            let (seed, r) = (named(s, "s", "square"), named(s, "r", "ramp_frame"));
-            let mut p = s.node("sum_frame").named("p");
+            let (seed, r) = (named(s, "s", Planted::Square), named(s, "r", Planted::RampFrame));
+            let mut p = s.add(Planted::SumFrame).named("p");
             if split {
                 p = p.within(s.unit(&["cpu", "gpu"]).named("k")).on(&["cpu", "gpu"]);
             }
-            r.read("size", seed.out("size"));
-            p.read("size", seed.out("size"));
-            p.read("v", r.out("v")).apart();
-            shows(s, "count", p, "count");
-            shows(s, "weight", p, "weight");
+            r.read(In::size, seed.out(Out::size));
+            p.read(In::size, seed.out(Out::size));
+            p.read(In::v, r.out(Out::v)).apart();
+            shows(s, "count", p, Out::count);
+            shows(s, "weight", p, Out::weight);
         })
     };
     let one = next_words(&mut Program::compile(&frame(false), &lib).unwrap_or_else(|e| panic!("{e:?}")));
@@ -948,7 +965,7 @@ fn a_node_split_by_cells_far_apart_in_every_round_gives_what_the_loop_does() {
     let mut ran = 0;
     for devices in [["cpu", "cpu"], ["cpu", "gpu"], ["gpu", "gpu"]] {
         // The grid each round's marks are lifted into, a share of it each device's or member's.
-        let mut across = shared_out(&summed_rounds("sum", false), "l", ["t.mark", "l.m"], devices);
+        let mut across = shared_out(&summed_rounds(Planted::Sum, false), "l", ["t.mark", "l.m"], devices);
         if devices[0] == devices[1] {
             mr_testing::edge_mut(&mut across, "l.v", "p.v").from = mr_testing::end("joined.whole");
             across.nodes.push(mr_testing::node_of("joined", "join"));
@@ -970,12 +987,12 @@ fn a_node_split_by_cells_far_apart_in_every_round_gives_what_the_loop_does() {
 fn a_nearest_wins_scatter_written_in_shares_joins_them_and_the_rounds() {
     let lib = library();
     let once = built(|s| {
-        let (seed, r, p) = (named(s, "s", "square"), named(s, "r", "ramp_frame"), named(s, "p", "spot_frame"));
+        let (seed, r, p) = (named(s, "s", Planted::Square), named(s, "r", Planted::RampFrame), named(s, "p", Planted::SpotFrame));
         for node in [r, p] {
-            node.read("size", seed.out("size"));
+            node.read(In::size, seed.out(Out::size));
         }
-        p.read("v", r.out("v")).apart();
-        shows(s, "near", p, "near");
+        p.read(In::v, r.out(Out::v)).apart();
+        shows(s, "near", p, Out::near);
     });
     let one = next_words(&mut Program::compile(&once, &lib).unwrap_or_else(|e| panic!("{e:?}")));
     assert!(one["near"][..8].iter().all(|&v| v > 0), "{one:?}");
@@ -1069,15 +1086,15 @@ fn a_late_start_and_its_iterated_edge_are_each_gated_and_observed() {
     for (gates, gated) in [([None, None], false), ([Some(1), Some(2)], true)] {
         // A gate of `latency` ms on an edge, where one is asked.
         let g = built(|s| {
-            let step = named(s, "s", "step");
-            let late = step.read("first", step.out("a")).late();
-            let iterated = step.read("in", step.out("a")).iterated();
+            let step = named(s, "s", Planted::Step);
+            let late = step.read(In::first, step.out(Out::a)).late();
+            let iterated = step.read(In::r#in, step.out(Out::a)).iterated();
             for (edge, latency) in [late, iterated].into_iter().zip(gates) {
                 if let Some(latency) = latency {
                     edge.gate(Gate::default().knob("latency", latency));
                 }
             }
-            shows(s, "seen", step, "seen");
+            shows(s, "seen", step, Out::seen);
         });
         let text = g.to_string();
         let mut p = Program::compile(&g, &library()).unwrap_or_else(|e| panic!("{text}{e:?}"));
@@ -1105,12 +1122,12 @@ fn a_fed_input_starting_as_what_another_input_reads_takes_its_own() {
     // `in` and `more` both read the seed items; `in` is fed `a` from the second round on,
     // `more` keeps the seed items (m = 3) in every round.
     let structure = built(|s| {
-        let (seed, step) = (named(s, "s0", "seed"), named(s, "s", "step"));
-        step.read("first", seed.out("out"));
-        step.read("more", seed.out("out"));
-        step.read("in", step.out("a")).iterated();
-        shows(s, "seen", step, "seen");
-        shows(s, "last", step, "last");
+        let (seed, step) = (named(s, "s0", Planted::Seed), named(s, "s", Planted::Step));
+        step.read(In::first, seed.out(Out::out));
+        step.read(In::more, seed.out(Out::out));
+        step.read(In::r#in, step.out(Out::a)).iterated();
+        shows(s, "seen", step, Out::seen);
+        shows(s, "last", step, Out::last);
     });
     let (mut items, mut seen, mut last) = (SEEDS.to_vec(), vec![], vec![]);
     let m = SEEDS.len() as u32;
@@ -1138,64 +1155,64 @@ fn a_component_without_the_fed_input_leaves_the_iterated_edge_unread() {
     let mut lib = library();
     lib.types_mut().push(("steps", steps));
     lib.components_mut().retain(|c| c.0 != "step");
-    lib.components_mut().extend([("step", mr_core::component_of::<Steps>(step)), ("step_once", mr_core::component_of::<Steps>(step_once))]);
-    let of = |component: &str| {
+    lib.components_mut().extend([(Planted::Step.name(), mr_core::component_of::<Steps>(step)), ("step_once", mr_core::component_of::<Steps>(step_once))]);
+    let of = |component: Planted| {
         let g = built(|s| {
-            let (seed, x) = (named(s, "s", "seed"), named(s, "x", component));
-            x.read("first", seed.out("out"));
-            x.read("in", x.out("a")).iterated();
-            shows(s, "seen", x, "seen");
+            let (seed, x) = (named(s, "s", Planted::Seed), named(s, "x", component));
+            x.read(In::first, seed.out(Out::out));
+            x.read(In::r#in, x.out(Out::a)).iterated();
+            shows(s, "seen", x, Out::seen);
         });
         let mut p = Program::compile(&g, &lib).unwrap_or_else(|e| panic!("{e:?}"));
         mr_testing::stored_words(&mut p).remove("seen").expect("shown")
     };
     let once: Vec<u32> = SEEDS.map(|v| step_of(v, 0).2).into();
-    assert!(of("step").len() > once.len() && of("step").starts_with(&once), "several rounds");
-    assert_eq!(of("step_once"), once);
+    assert!(of(Planted::Step).len() > once.len() && of(Planted::Step).starts_with(&once), "several rounds");
+    assert_eq!(of(Planted::StepOnce), once);
 }
 
 /// A step `x` closing its function twice: `in` and `more` each iterated from its own output,
 /// `in` starting as a seed's `out`, `more` as the seed's output `more`.
-fn closed_twice<'s>(s: &'s Structure, more: &str) -> Node<'s> {
-    let (seed, x) = (named(s, "s", "seed"), named(s, "x", "step"));
-    x.read("first", seed.out("out"));
-    x.read("more_first", seed.out(more));
-    x.read("in", x.out("a")).iterated();
-    x.read("more", x.out("b")).iterated();
+fn closed_twice<'s>(s: &'s Structure, start: Out) -> Node<'s> {
+    let (seed, x) = (named(s, "s", Planted::Seed), named(s, "x", Planted::Step));
+    x.read(In::first, seed.out(Out::out));
+    x.read(In::more_first, seed.out(start));
+    x.read(In::r#in, x.out(Out::a)).iterated();
+    x.read(In::more, x.out(Out::b)).iterated();
     x
 }
 
 /// q's own cycle inside the cycle through p and q, p fed by a seed: p and q.
 fn nested_cycles(s: &Structure) -> (Node<'_>, Node<'_>) {
-        let (seed, p, q) = (named(s, "s", "seed"), named(s, "p", "step"), named(s, "q", "step"));
-        p.read("first", seed.out("out"));
-        q.read("first", p.out("a"));
-        q.read("in", q.out("a")).iterated();
-        p.read("in", q.out("b")).iterated();
+        let (seed, p, q) = (named(s, "s", Planted::Seed), named(s, "p", Planted::Step), named(s, "q", Planted::Step));
+        p.read(In::first, seed.out(Out::out));
+        q.read(In::first, p.out(Out::a));
+        q.read(In::r#in, q.out(Out::a)).iterated();
+        p.read(In::r#in, q.out(Out::b)).iterated();
     (p, q)
 }
 
 /// p and q close one cycle, q and r another (q in both), p fed by a seed: p, q and r.
 fn overlapping_cycles(s: &Structure) -> (Node<'_>, Node<'_>, Node<'_>) {
-    let (seed, p) = (named(s, "s", "seed"), named(s, "p", "step"));
-    let (q, r) = (named(s, "q", "step"), named(s, "r", "step"));
-    p.read("first", seed.out("out"));
-    q.read("first", p.out("a"));
-    p.read("in", q.out("a")).iterated();
-    r.read("in", q.out("b"));
-    q.read("in", r.out("a")).iterated();
+    let (seed, p) = (named(s, "s", Planted::Seed), named(s, "p", Planted::Step));
+    let (q, r) = (named(s, "q", Planted::Step), named(s, "r", Planted::Step));
+    p.read(In::first, seed.out(Out::out));
+    q.read(In::first, p.out(Out::a));
+    p.read(In::r#in, q.out(Out::a)).iterated();
+    r.read(In::r#in, q.out(Out::b));
+    q.read(In::r#in, r.out(Out::a)).iterated();
     (p, q, r)
 }
 
 #[test]
 fn two_iterated_edges_closing_the_same_function_are_one_block() {
     // `more` starting as the seed's `more`, or as the slot `in` starts as.
-    let fed_both = |more: &str| built(|s| _ = closed_twice(s, more));
+    let fed_both = |start: Out| built(|s| _ = closed_twice(s, start));
     let x = || Hand { input: (From::Seed, Some(From::Node(0, 0))), more: Some((From::Seed, Some(From::Node(0, 1)))) };
-    blocks_as_by_hand(fed_both("more"), &["x"], &[x()]);
+    blocks_as_by_hand(fed_both(Out::more), &["x"], &[x()]);
     // Both inputs starting as one slot (the seed items, as `s.more` gives):
     // each still takes its own edge's value from the second round on.
-    blocks_as_by_hand(fed_both("out"), &["x"], &[x()]);
+    blocks_as_by_hand(fed_both(Out::out), &["x"], &[x()]);
 }
 
 #[test]
@@ -1218,12 +1235,12 @@ fn partly_overlapping_cycles_are_one_block() {
 #[test]
 fn open_functions_read_after_the_rounds_run_over_the_last_rounds_state() {
     let tallied = built(|s| {
-        let (seed, t, a) = (named(s, "s", "seed"), named(s, "t", "tally"), named(s, "a", "ask"));
-        t.read("first", seed.out("root"));
-        t.read("in", t.out("next")).iterated();
-        a.read("f", t.out("count"));
-        shows(s, "total", t, "total");
-        shows(s, "asked", a, "out");
+        let (seed, t, a) = (named(s, "s", Planted::Seed), named(s, "t", Planted::Tally), named(s, "a", Planted::Ask));
+        t.read(In::first, seed.out(Out::root));
+        t.read(In::r#in, t.out(Out::next)).iterated();
+        a.read(In::f, t.out(Out::count));
+        shows(s, "total", t, Out::total);
+        shows(s, "asked", a, Out::out);
     });
     // By hand: the tree's ids from its root, every round's.
     let (mut items, mut calls) = (vec![2u32], 0);
@@ -1243,10 +1260,10 @@ fn open_functions_read_after_the_rounds_run_over_the_last_rounds_state() {
 #[test]
 fn an_iterated_edge_of_other_than_items_is_a_type_mismatch() {
     let structure = built(|s| {
-        let (seed, x) = (named(s, "s", "seed"), named(s, "x", "step"));
-        x.read("first", seed.out("out"));
-        x.read("in", x.out("last")).iterated();
-        shows(s, "seen", x, "seen");
+        let (seed, x) = (named(s, "s", Planted::Seed), named(s, "x", Planted::Step));
+        x.read(In::first, seed.out(Out::out));
+        x.read(In::r#in, x.out(Out::last)).iterated();
+        shows(s, "seen", x, Out::seen);
     });
     let r = Program::compile(&structure, &library()).err().expect("refused");
     assert_eq!(r, [(Why::TypeMismatch, "x.last -> x.in")]);
@@ -1258,13 +1275,13 @@ fn an_iterated_edge_from_items_merely_emitted_is_a_type_mismatch() {
     // itself, it would never carry nothing.
     let filtered = |fed_back: bool| {
         built(|s| {
-            let (seed, x) = (named(s, "s", "seed"), named(s, "x", "filter"));
-            x.read(if fed_back { "first" } else { "in" }, seed.out("out"));
-            x.read("grid", seed.out("size"));
+            let (seed, x) = (named(s, "s", Planted::Seed), named(s, "x", Planted::Filter));
+            x.read(if fed_back { In::first } else { In::r#in }, seed.out(Out::out));
+            x.read(In::grid, seed.out(Out::size));
             if fed_back {
-                x.read("in", x.out("out")).iterated();
+                x.read(In::r#in, x.out(Out::out)).iterated();
             }
-            shows(s, "out", x, "out");
+            shows(s, "out", x, Out::out);
         })
     };
     let r = Program::compile(&filtered(true), &library()).err().expect("refused");
@@ -1280,30 +1297,30 @@ fn rounds_over_values_with_no_stored_form_are_type_mismatches() {
     };
     // The iterated edge's own items.
     // The seed's items through the node `x` of `component`, its `a` fed back, `last` shown.
-    let through = |component: &str| {
+    let through = |component: Planted| {
         built(|s| {
-            let (seed, x) = (named(s, "s", "seed"), named(s, "x", component));
-            x.read("first", seed.out("out"));
-            x.read("in", x.out("a")).iterated();
-            shows(s, "last", x, "last");
+            let (seed, x) = (named(s, "s", Planted::Seed), named(s, "x", component));
+            x.read(In::first, seed.out(Out::out));
+            x.read(In::r#in, x.out(Out::a)).iterated();
+            shows(s, "last", x, Out::last);
         })
     };
-    let r = reasons(&through("step_bare_a"));
+    let r = reasons(&through(Planted::StepBareA));
     assert_eq!(r, [(Why::TypeMismatch, "x.a -> x.in")]);
     // Items emitted in the rounds and read after them, by another node.
     let read_after = built(|s| {
-        let (seed, x, y) = (named(s, "s", "seed"), named(s, "x", "step_bare_seen"), named(s, "y", "pass"));
-        x.read("first", seed.out("out"));
-        x.read("in", x.out("a")).iterated();
-        y.read("in", x.out("seen"));
-        y.read("grid", seed.out("size"));
-        shows(s, "out", y, "out");
+        let (seed, x, y) = (named(s, "s", Planted::Seed), named(s, "x", Planted::StepBareSeen), named(s, "y", Planted::Pass));
+        x.read(In::first, seed.out(Out::out));
+        x.read(In::r#in, x.out(Out::a)).iterated();
+        y.read(In::r#in, x.out(Out::seen));
+        y.read(In::grid, seed.out(Out::size));
+        shows(s, "out", y, Out::out);
     });
     let r = reasons(&read_after);
     assert_eq!(r, [(Why::TypeMismatch, "x.seen")]);
     // Not read after the rounds, the same node runs.
     let frame = |g: &BuiltStructure| Program::compile(g, &library()).unwrap_or_else(|e| panic!("{e:?}")).next_stored().unwrap_or_else(|f| panic!("{f}"));
-    assert_eq!(frame(&through("step_bare_seen"))[0].1, frame(&through("step"))[0].1);
+    assert_eq!(frame(&through(Planted::StepBareSeen))[0].1, frame(&through(Planted::Step))[0].1);
 }
 
 #[test]
@@ -1312,21 +1329,21 @@ fn every_edge_of_the_rounds_structures_observed() {
     let _keep = mr_core::Keep::new();
     let structures = [
         built(|s| {
-            let (_, t) = seeded_tree(s, "tree");
-            shows(s, "seen", t, "seen");
-            shows(s, "mark", t, "mark");
+            let (_, t) = seeded_tree(s, Planted::Tree);
+            shows(s, "seen", t, Out::seen);
+            shows(s, "mark", t, Out::mark);
         }),
         built(|s| {
-            let x = closed_twice(s, "more");
-            shows(s, "xseen", x, "seen");
+            let x = closed_twice(s, Out::more);
+            shows(s, "xseen", x, Out::seen);
         }),
         built(|s| {
             let (_, q) = nested_cycles(s);
-            shows(s, "qseen", q, "seen");
+            shows(s, "qseen", q, Out::seen);
         }),
         built(|s| {
             let (_, _, r) = overlapping_cycles(s);
-            shows(s, "rlast", r, "last");
+            shows(s, "rlast", r, Out::last);
         }),
     ];
     let mut observed = 0;

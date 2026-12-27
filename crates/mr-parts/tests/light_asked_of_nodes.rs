@@ -6,9 +6,22 @@
 //! So of how open the sky is and of the light arriving from other surfaces, asked of nodes of
 //! their own too: a technique for one of the three goes with those standing for the others, unchanged.
 use mr_core::check::{Sampling, TRUTH, check};
-use mr_core::structure::BuiltStructure;
+use mr_core::structure::{BuiltStructure, Part, Placed};
 use mr_core::{Builds, Component, Invalid, Library, Options, Program, Why};
 use mr_testing::{built, edge_mut, end, fed_by, frame_stored, link, on_gpu, settled_at, unopened};
+use mr_parts::parts::{
+    ArrivingLights, ArrivingSamples, ChangesVolume, LightShares, LitShading, Nodes, OpennessSamples,
+    PicturesLevels, QueryHits, ShareSamples, SkyOpennesses, ViewCamera, VolumeQuery,
+};
+
+mr_core::roles! {
+    in {
+        camera, hits, lights, materials, query, share, sky, transmission, view, arriving, openness,
+    }
+    out { samples, share, arriving, openness }
+}
+
+mr_core::parts! { Planted { GreyRays = "grey_rays" } }
 
 const SCREEN: [u32; 2] = [64, 40];
 const COLOURED: (&str, i32) = ("coloured_shadows", 1);
@@ -16,33 +29,33 @@ const COLOURED: (&str, i32) = ("coloured_shadows", 1);
 /// The reader `read` asking `component` for the shares of the input `lights` among the test world's
 /// cells and materials letting light through as the input `through` says, the view requesting
 /// `features`.
-fn asking(component: &str, features: &[(&'static str, i32)]) -> BuiltStructure {
+fn asking(component: impl Part, features: &[(&'static str, i32)]) -> BuiltStructure {
     built(|s| {
         let view = features.iter().fold(s.input("camera data").named("view").field("w", 64).field("h", 40), |v, &(f, on)| v.field(f, on));
         let world = s.input("world").named("world");
-        let cam = s.node("pinhole_camera").named("cam");
-        cam.read("view", view);
-        let store = s.node("dense_grid").named("store");
-        store.read("changes", world);
-        let walk = s.node("dda").named("walk");
-        walk.read("volume", store.out("volume"));
-        let prim = s.node("primary").named("prim");
-        prim.read("camera", cam.out("camera"));
-        prim.read("query", walk.out("query"));
-        prim.read("view", view);
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        cam.view(view);
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        store.changes(world);
+        let walk = s.add(VolumeQuery::Dda).named("walk");
+        walk.volume(store.volume);
+        let prim = s.add(QueryHits::Primary).named("prim");
+        prim.camera(cam.camera);
+        prim.query(walk.query);
+        prim.view(view);
         let lights = s.input("light list").named("lights");
         let through = s.input("transmission list").named("through");
-        let share = s.node(component).named("share");
-        share.read("hits", prim.out("hits"));
-        share.read("view", view);
-        share.read("camera", cam.out("camera"));
-        share.read("lights", lights);
-        share.read("query", walk.out("query"));
-        share.read("transmission", through);
-        let read = s.node("share_probe").named("read");
-        read.read("share", share.out("share"));
-        read.read("view", view);
-        s.output(read.out("samples")).named("samples");
+        let share = s.add(component).node().named("share");
+        share.read(In::hits, prim.hits);
+        share.read(In::view, view);
+        share.read(In::camera, cam.camera);
+        share.read(In::lights, lights);
+        share.read(In::query, walk.query);
+        share.read(In::transmission, through);
+        let read = s.add(ShareSamples::ShareProbe).named("read");
+        read.share(share.out(Out::share));
+        read.view(view);
+        s.output(read.samples).named("samples");
     })
 }
 
@@ -104,7 +117,7 @@ fn a_share_is_compiled_into_its_reader_in_the_form_it_asks() {
     let lib = mr_parts::library();
     for features in [&[][..], &[("extent", 1)], &[("extent", 1), ("transparency", 1)]] {
         let both = [vec![], vec![COLOURED]].map(|more| {
-            let g = asking("light_rays", &[features, &more].concat());
+            let g = asking(LightShares::LightRays, &[features, &more].concat());
             let [dynamic, fused] = [false, true].map(|fuse| said(&g, &lib, fuse).expect("runs on the CPU"));
             assert!(dynamic.calls > 0 && fused.calls == 0, "{features:?} {more:?}: {} and {} calls", dynamic.calls, fused.calls);
             assert_eq!(dynamic.words, fused.words, "{features:?} {more:?}");
@@ -135,7 +148,7 @@ fn a_share_is_compiled_into_a_shader() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     for more in [vec![], vec![COLOURED]] {
-        let mut g = asking("light_rays", &more);
+        let mut g = asking(LightShares::LightRays, &more);
         let cpu = said(&g, &lib, true).expect("runs on the CPU");
         on_gpu(&mut g, |n| ["store", "walk", "share", "read"].contains(&n.id.as_str()));
         let Some(gpu) = said(&g, &lib, true) else { return };
@@ -153,7 +166,7 @@ fn a_share_is_compiled_into_a_shader() {
 fn what_a_provider_does_not_read_is_not_made() {
     let lib = mr_parts::library();
     for fuse in [false, true] {
-        let s = said(&asking("light_rays", &[]), &lib, fuse).expect("runs on the CPU");
+        let s = said(&asking(LightShares::LightRays, &[]), &lib, fuse).expect("runs on the CPU");
         assert!(s.ran.iter().any(|f| f.starts_with("read.")), "{:?}", s.ran);
         assert!(s.ran.iter().all(|f| !f.starts_with("prim.")), "fuse {fuse}: {:?}", s.ran);
     }
@@ -169,16 +182,16 @@ fn what_feeds_a_shading_s_feature_is_not_made_without_it() {
             let view = s.input("camera data").named("view").field("w", 64).field("h", 40).field("textures", 1);
             let view = view.field("lighting", 1).field("mip_levels", on).field("footprint", on);
             let world = s.input("world").named("world");
-            let of = [("pinhole_camera", "cam"), ("dense_grid", "store"), ("dda", "walk"), ("primary", "prim")];
-            let [cam, store, walk, prim] = of.map(|(c, id)| s.node(c).named(id));
-            let shade = s.node("lit_shade").named("shade");
-            mr_testing::spine(s, view, world, [cam, store, walk, prim, shade]);
-            shade.read("camera", cam.out("camera"));
-            shade.read("pictures", world);
-            mr_testing::shared(s, "light_rays", None, view, world, [cam, walk, prim, shade]);
-            let levels = s.node("picture_levels").named("levels");
-            levels.read("pictures", world);
-            shade.read("levels", levels.out("levels"));
+            let (cam, store) = (s.add(ViewCamera::PinholeCamera).named("cam"), s.add(ChangesVolume::DenseGrid).named("store"));
+            let (walk, prim) = (s.add(VolumeQuery::Dda).named("walk"), s.add(QueryHits::Primary).named("prim"));
+            let shade = s.add(LitShading::LitShade).named("shade");
+            mr_testing::spine(s, view, world, (cam, store, walk, prim, shade));
+            shade.camera(cam.camera);
+            shade.pictures(world);
+            mr_testing::shared(s, LightShares::LightRays, None, view, world, (cam, walk, prim, shade));
+            let levels = s.add(PicturesLevels::PictureLevels).named("levels");
+            levels.pictures(world);
+            shade.levels(levels.levels);
         })
     };
     for (on, fuse) in [(0, false), (0, true), (1, false), (1, true)] {
@@ -204,10 +217,10 @@ fn a_technique_without_the_colours_is_refused_where_they_are_requested() {
         c.outputs[0].gives.clear();
         c
     };
-    lib.components_mut().push(("grey_rays", mr_core::component_maker(grey)));
-    let [grey, both] = ["grey_rays", "light_rays"].map(|c| said(&asking(c, &[("transparency", 1)]), &lib, true).expect("runs on the CPU"));
+    lib.components_mut().push((Planted::GreyRays.name(), mr_core::component_maker(grey)));
+    let [grey, both] = [asking(Planted::GreyRays, &[("transparency", 1)]), asking(LightShares::LightRays, &[("transparency", 1)])].map(|g| said(&g, &lib, true).expect("runs on the CPU"));
     assert_eq!((grey.words, grey.share), (both.words, both.share));
-    let e = compiled(&asking("grey_rays", &[COLOURED]), &lib, Options::default()).err().expect("refused");
+    let e = compiled(&asking(Planted::GreyRays, &[COLOURED]), &lib, Options::default()).err().expect("refused");
     assert_eq!(e, [(Why::PartsNotGiven, "read.share")]);
     assert!(e[0].reason.contains("colour") && e[0].reason.contains("`share`"), "{e:?}");
 }
@@ -247,52 +260,53 @@ fn a_technique_goes_with_what_stands_for_the_rest_of_the_light() {
 #[test]
 fn a_changed_reach_changes_a_technique_and_its_reference_alike() {
     let lib = mr_parts::library();
-    let around = |component: &str, probe: &str, port: &'static str, reach: f64| {
+    let around = |component: Nodes, probe: Nodes, (taken, given): (In, Out), reach: f64| {
         let g = built(|s| {
             let view = s.input("camera data").named("view").field("w", 64).field("h", 40);
             let world = s.input("world").named("world");
-            let [cam, store, walk, prim] = [("pinhole_camera", "cam"), ("dense_grid", "store"), ("dda", "walk"), ("primary", "prim")].map(|(c, id)| s.node(c).named(id));
-            cam.read("view", view);
-            store.read("changes", world);
-            walk.read("volume", store.out("volume"));
-            prim.read("camera", cam.out("camera"));
-            prim.read("query", walk.out("query"));
-            prim.read("view", view);
-            let asked = s.node(component).named("asked").knob("reach", reach);
-            asked.read("view", view);
-            asked.read("query", walk.out("query"));
-            if port == "arriving" {
-                for of in ["materials", "sky", "lights"] {
-                    asked.read(of, world);
-                }
-                let share = s.node("light_rays").named("share");
-                share.read("hits", prim.out("hits"));
-                share.read("view", view);
-                share.read("camera", cam.out("camera"));
-                share.read("lights", world);
-                share.read("query", walk.out("query"));
-                asked.read("share", share.out("share"));
+            let (cam, store) = (s.add(ViewCamera::PinholeCamera).named("cam"), s.add(ChangesVolume::DenseGrid).named("store"));
+            let (walk, prim) = (s.add(VolumeQuery::Dda).named("walk"), s.add(QueryHits::Primary).named("prim"));
+            cam.view(view);
+            store.changes(world);
+            walk.volume(store.volume);
+            prim.camera(cam.camera);
+            prim.query(walk.query);
+            prim.view(view);
+            let asked = s.add(component).named("asked").knob("reach", reach);
+            asked.read(In::view, view);
+            asked.read(In::query, walk.query);
+            if given == Out::arriving {
+                asked.read(In::materials, world);
+                asked.read(In::sky, world);
+                asked.read(In::lights, world);
+                let share = s.add(LightShares::LightRays).named("share");
+                share.hits(prim.hits);
+                share.view(view);
+                share.camera(cam.camera);
+                share.lights(world);
+                share.query(walk.query);
+                asked.read(In::share, share.share);
             }
-            let read = s.node(probe).named("read");
-            read.read(port, asked.out(port));
-            read.read("view", view);
-            s.output(read.out("samples")).named("samples");
+            let read = s.add(probe).named("read");
+            read.read(taken, asked.out(given));
+            read.read(In::view, view);
+            s.output(read.out(Out::samples)).named("samples");
         });
         let made = Program::compile_with(&g, &lib, Options { builds: Builds::Wait, ..Options::default() });
-        let mut p = made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{component}: {e:?}"));
+        let mut p = made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{component:?}: {e:?}"));
         mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1
     };
     let types = [
-        (["ambient_occlusion", "openness_reference"], "openness_probe", "openness", 2.0),
-        (["bounce_rays", "arriving_reference"], "arriving_probe", "arriving", 8.0),
+        ([Nodes::SkyOpennesses(SkyOpennesses::AmbientOcclusion), Nodes::SkyOpennesses(SkyOpennesses::OpennessReference)], Nodes::OpennessSamples(OpennessSamples::OpennessProbe), (In::openness, Out::openness), 2.0),
+        ([Nodes::ArrivingLights(ArrivingLights::BounceRays), Nodes::ArrivingLights(ArrivingLights::ArrivingReference)], Nodes::ArrivingSamples(ArrivingSamples::ArrivingProbe), (In::arriving, Out::arriving), 8.0),
     ];
     for (both, probe, port, usual) in types {
         let [near, far] = [usual / 4.0, usual].map(|reach| {
             let [technique, reference] = both.map(|c| around(c, probe, port, reach));
-            assert!(technique == reference, "{port} at {reach}: the technique off its reference");
+            assert!(technique == reference, "{port:?} at {reach}: the technique off its reference");
             technique
         });
-        assert!(near != far, "{port}: the reach changes nothing");
+        assert!(near != far, "{port:?}: the reach changes nothing");
     }
 }
 
@@ -380,7 +394,7 @@ fn a_technique_for_shares_is_scored_against_the_share_itself() {
 fn a_truth_of_shares_nothing_reads_is_not_worked_out() {
     let lib = mr_parts::library();
     let calls = |g: &BuiltStructure| compiled(g, &lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}")).calls();
-    let mut g = asking("share_reference", &[]);
+    let mut g = asking(LightShares::ShareReference, &[]);
     let contract = calls(&g);
     assert!(contract.contains(&"share.share".into()) && !contract.contains(&"share.truth".into()), "{contract:?}");
     edge_mut(&mut g, "share.share", "read.share").from = end("share.truth");

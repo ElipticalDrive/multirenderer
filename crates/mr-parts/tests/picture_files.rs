@@ -9,6 +9,7 @@ use mr_core::BuiltStructure;
 use mr_parts::Fed;
 use mr_testing::recorded;
 use mr_testing::{built, placed, spine};
+use mr_parts::parts::{ChangesVolume, QueryHits, Shading, ViewCamera, VolumeQuery};
 
 /// A file's colour type, bits per sample, palette (RGB triples, empty for none) and rows of
 /// samples, packed as PNG packs them.
@@ -125,16 +126,15 @@ fn scene(eye: [f32; 3], at: [f32; 3], reference: bool, gpu: bool) -> BuiltStruct
         }
         let view = view.field("lighting", 1).field("textures", 1);
         let cells = s.input("world").named("cells");
-        let cam = s.node("pinhole_camera").named("cam");
-        let store = s.node("dense_grid").named("store");
-        let stage = |component: &str, name: &str| placed(s.node(component).named(name), gpu);
-        let [walk, prim, shade] = if reference {
-            [("brute_walk", "walk"), ("pixel_rays", "prim"), ("material_shade", "shade")].map(|(c, n)| s.node(c).named(n))
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        let (walk, prim, shade) = if reference {
+            (s.add(VolumeQuery::BruteWalk).named("walk"), s.add(QueryHits::PixelRays).named("prim"), s.add(Shading::MaterialShade).named("shade"))
         } else {
-            [("dda", "walk"), ("primary", "prim"), ("face_shade", "shade")].map(|(c, n)| stage(c, n))
+            (placed(s.add(VolumeQuery::Dda).named("walk"), gpu), placed(s.add(QueryHits::Primary).named("prim"), gpu), placed(s.add(Shading::FaceShade).named("shade"), gpu))
         };
-        spine(s, view, cells, [cam, store, walk, prim, shade]);
-        shade.read("pictures", cells);
+        spine(s, view, cells, (cam, store, walk, prim, shade));
+        shade.pictures(cells);
     })
 }
 

@@ -30,6 +30,10 @@ pub trait InputRole: Role {
     fn extent(self, shape: &'static Shape) -> GridSize {
         GridSize::Extent { input: unplaced(self.name()), shape }
     }
+    /// The role of the member `k` of the input, a list ([`crate::lists`]).
+    fn member(self, k: usize) -> PortRole {
+        PortRole(crate::members::name(self.name(), &k.to_string()))
+    }
     /// A function's domain over the items of the set the input carries ([`Domain::Items`]).
     fn items(self) -> Domain {
         Domain::Items { input: unplaced(self.name()) }
@@ -66,6 +70,20 @@ impl Role for PortRole {
 }
 
 impl InputRole for PortRole {}
+
+/// The core's own tests name a role by its text.
+#[cfg(test)]
+impl Role for &'static str {
+    fn name(self) -> &'static str {
+        self
+    }
+}
+
+#[cfg(test)]
+impl InputRole for &'static str {}
+
+#[cfg(test)]
+impl OutputRole for &'static str {}
 
 impl OutputRole for PortRole {}
 

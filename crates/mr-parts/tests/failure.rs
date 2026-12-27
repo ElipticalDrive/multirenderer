@@ -16,7 +16,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use mr_core::structure::Timing;
+use mr_core::structure::{Part as _, Timing};
 use mr_core::{
     ApiDecl, Backend, Bind, Buf, Builds, Built, Calls, Component, DynNode, MakeComponent,
     BuiltStructure, Group, InputElement, Invalid, Io, Options, Plan, Program, Why,
@@ -24,6 +24,8 @@ use mr_core::{
 use mr_testing::built;
 
 mr_core::roles! { out { out } }
+
+mr_core::parts! { Planted { Named = "named", Beside = "beside" } }
 
 const SCREEN: [u32; 2] = [64, 48];
 const GRAPH_NAMES: [&str; 2] = ["spine", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"];
@@ -1033,13 +1035,13 @@ fn a_value_of_another_element_than_its_input_holds_is_refused_naming_the_input()
 #[test]
 fn a_refusal_read_beside_the_unit_s_checks_is_a_wait_counted() {
     let mut lib = mr_parts::library();
-    lib.components_mut().extend([("named", mr_core::component_maker(marks::<false>)), ("beside", mr_core::component_maker(marks::<true>))]);
+    lib.components_mut().extend([(Planted::Named.name(), mr_core::component_maker(marks::<false>)), (Planted::Beside.name(), mr_core::component_maker(marks::<true>))]);
     let mut waits = vec![];
-    for node in ["named", "beside"] {
+    for node in [Planted::Named, Planted::Beside] {
         let g = built(|s| {
             let gpu = s.unit(&["gpu"]);
-            let m = s.node(node).named("m").within(gpu);
-            s.output(m.out("out"));
+            let m = s.add(node).named("m").within(gpu);
+            s.output(m.out(Out::out));
         });
         let Some(mut p) = compile(&g, &lib) else { return };
         assert_eq!(frame_stored(&mut p, SCREEN).unwrap()[0].1[..], [5]);

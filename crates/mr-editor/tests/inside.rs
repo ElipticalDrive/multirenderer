@@ -24,6 +24,8 @@ use mr_editor::{
     values::{self, BELOW, Column, Legend, Look, NOT_FINITE, OVER, Shown},
 };
 
+mr_core::parts! { Planted { Planted = "planted" } }
+
 const SIZE: [u32; 2] = [48, 32];
 
 fn stored(words: usize, fields: &'static [Field]) -> Stored {
@@ -90,7 +92,7 @@ fn a_port_of_members_is_described_by_what_stands_there() {
     lib.components_mut().push(("planted", mr_core::component_maker(planted)));
     let library = Described::new(&lib);
     let mut g = BuiltStructure::default();
-    g.nodes.push(mr_testing::built(|s| { s.node("planted").named("n"); }).nodes.remove(0));
+    g.nodes.push(mr_testing::built(|s| { s.add(Planted::Planted).named("n"); }).nodes.remove(0));
     let shown = |port: &str| gesture::handed_out(&library, &g, &End { node: "n".into(), port: port.into() });
     assert_eq!(shown("one"), Ok(()));
     assert!(shown("open").is_err());

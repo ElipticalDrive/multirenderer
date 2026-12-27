@@ -7,8 +7,11 @@ use mr_core::{
     PortRole, Stored, structure::Structure,
 };
 use mr_parts::edges::{camera_data::{self, View}, the_world::{self, geometry, world_state}};
+use mr_core::structure::Part as _;
 
 mr_core::roles! { in { changes, told, view } out { seen, wish } }
+
+mr_core::parts! { Planted { Looks = "looks" } }
 
 /// Gives the eye's place along x and how many cells it holds there.
 struct AboutTheEye {
@@ -63,14 +66,14 @@ pub fn library() -> Library {
             Box::new(AboutTheEye { geometry, held: BTreeSet::new(), runs: 0 })
         }))
     };
-    lib.components_mut().push(("looks", mr_core::component_maker(move || looks.clone())));
+    lib.components_mut().push((Planted::Looks.name(), mr_core::component_maker(move || looks.clone())));
     lib
 }
 
 /// The renderer: `seen`, what its receiver gives.
 pub fn build(s: &Structure) {
-    let looks = s.node("looks").named("looks");
-    looks.read("changes", s.input(&the_world::port(PortRole::UNNAMED).category_name()).named("world"));
-    looks.read("view", s.input(&camera_data::port(PortRole::UNNAMED).category_name()).named("view"));
-    s.output(looks.out("seen")).named("seen");
+    let looks = s.add(Planted::Looks).named("looks");
+    looks.read(In::changes, s.input(&the_world::port(PortRole::UNNAMED).category_name()).named("world"));
+    looks.read(In::view, s.input(&camera_data::port(PortRole::UNNAMED).category_name()).named("view"));
+    s.output(looks.out(Out::seen)).named("seen");
 }

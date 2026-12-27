@@ -7,7 +7,7 @@
 //!
 //! `build.rs` writes the list from the directories of the parts and the type each node states
 //! (`pub type Is`): a node added is a value here with no line of its own.
-use mr_core::structure::Part;
+use mr_core::structure::{Node, Part, resolved};
 
 /// The enums of the node types listed: each type's module and name, and its nodes' names in the
 /// library and as values.
@@ -96,6 +96,14 @@ impl Nodes {
     }
 }
 
+/// A node placed by it is of no stated type: it may be of any.
+impl Part for Nodes {
+    type Is<'s> = Node<'s>;
+    fn name(&self) -> &'static str {
+        Nodes::name(*self)
+    }
+}
+
 impl std::str::FromStr for Nodes {
     type Err = String;
     fn from_str(text: &str) -> Result<Nodes, String> {
@@ -108,27 +116,4 @@ impl std::str::FromStr for NodeTypes {
     fn from_str(text: &str) -> Result<NodeTypes, String> {
         resolved("node type", text, NodeTypes::ALL, |t| t.name())
     }
-}
-
-/// The one of `all`, each a `what`, whose name is `text`; refused where none is, with the nearest.
-fn resolved<T: Copy>(what: &str, text: &str, all: &[T], name: impl Fn(T) -> &'static str) -> Result<T, String> {
-    all.iter().copied().find(|t| name(*t) == text).ok_or_else(|| {
-        let nearest = all.iter().map(|t| name(*t)).min_by_key(|n| apart(text, n));
-        format!("no {what} is named `{text}`{}", nearest.map_or(String::new(), |n| format!("; the nearest is `{n}`")))
-    })
-}
-
-/// How many characters taken out, put in or replaced make `a` into `b`.
-fn apart(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, x) in a.chars().enumerate() {
-        let mut before = std::mem::replace(&mut row[0], i + 1);
-        for (j, y) in b.iter().enumerate() {
-            let replaced = before + usize::from(x != *y);
-            before = row[j + 1];
-            row[j + 1] = replaced.min(before + 1).min(row[j] + 1);
-        }
-    }
-    row[b.len()]
 }

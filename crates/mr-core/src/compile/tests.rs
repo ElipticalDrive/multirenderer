@@ -615,7 +615,7 @@ fn a_knob_set_at_run_time_reaches_every_part_holding_the_node() {
     for (outputs, producers) in [(&["n", "out"][..], 2), (&["out"], 1), (&[], 1)] {
         let structure = built(|s| {
             let n = s.node("counts").named("n");
-            outputs.iter().for_each(|o| _ = s.output(n.out(o)).named(o));
+            outputs.iter().for_each(|o| _ = s.output(n.out(*o)).named(o));
             if outputs.is_empty() {
                 let t = s.node("taking beside").named("t");
                 t.read("in", n.out("out")).asynchronous();
@@ -685,10 +685,10 @@ fn run(program: impl FnOnce(&Structure), id: &str) -> u32 {
 }
 
 /// A source `x` feeding the ports `ports` of a sum `s`.
-fn fed_sum<'s>(s: &'s Structure, ports: &[&str]) -> (Node<'s>, Node<'s>) {
+fn fed_sum<'s>(s: &'s Structure, ports: &[&'static str]) -> (Node<'s>, Node<'s>) {
     let (x, sum) = (s.node("source").named("x"), s.node("sum").named("s"));
     for port in ports {
-        sum.read(port, x.out("out"));
+        sum.read(*port, x.out("out"));
     }
     (x, sum)
 }
@@ -731,7 +731,7 @@ fn begun(s: &Structure) -> (Node<'_>, Node<'_>, Node<'_>) {
     halved_at(s, "first")
 }
 
-fn halved_at<'s>(s: &'s Structure, port: &str) -> (Node<'s>, Node<'s>, Node<'s>) {
+fn halved_at<'s>(s: &'s Structure, port: &'static str) -> (Node<'s>, Node<'s>, Node<'s>) {
     let (seeds, h, c) = (s.node("seeds").named("s"), s.node("halve").named("h"), s.node("count").named("c"));
     h.read(port, seeds.out("out"));
     c.read("in", h.out("done"));
@@ -1797,7 +1797,7 @@ fn the_order_of_declaration_does_not_decide_what_a_late_grid_is_fitted_to() {
             }
             let made: HashMap<&str, _> = order.into_iter().map(|(id, c)| (id, s.node(c).named(id))).collect();
             for (from, to, port, late) in edges {
-                let e = made[to].read(port, made[from].out("out"));
+                let e = made[to].read(*port, made[from].out("out"));
                 if *late {
                     e.late();
                 }

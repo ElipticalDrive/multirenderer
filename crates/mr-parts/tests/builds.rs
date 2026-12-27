@@ -28,6 +28,11 @@ use mr_core::{
     Access, ApiDecl, ApiFacts, BuildWhen, Builds, Cache, BuiltStructure, Component, Domain, DynNode, FnDecl, Io, BUILDS_LIMIT, Kept,
     KeptFile, KnobDecl, Library, Options, Port, Program, InputRole, OutputRole, remove_kept,
 };
+use mr_core::structure::Part as _;
+
+mr_core::roles! { in { size, table, x } out { out, size, table } }
+
+mr_core::parts! { Planted { Size = "size", Asks = "asks", Gives = "gives", Adds = "adds" } }
 
 const SCREEN: [u32; 2] = [64, 48];
 /// The CPU structure whose fused build the cache is tested with, and one on the GPU.
@@ -187,10 +192,10 @@ fn adding() -> Library {
     };
     let mut lib = mr_parts::library();
     lib.components_mut().extend([
-        ("size", mr_core::component_maker(|| planted::size(&SCREEN, apis()))),
-        ("gives", mr_core::component_maker(gives)),
-        ("asks", mr_core::component_maker(asks)),
-        ("adds", mr_core::component_maker(adds)),
+        (Planted::Size.name(), mr_core::component_maker(|| planted::size(&SCREEN, apis()))),
+        (Planted::Gives.name(), mr_core::component_maker(gives)),
+        (Planted::Asks.name(), mr_core::component_maker(asks)),
+        (Planted::Adds.name(), mr_core::component_maker(adds)),
     ]);
     lib
 }
@@ -201,22 +206,22 @@ fn adding() -> Library {
 fn a_knob_builds_only_the_code_holding_it() {
     let g = built(|s| {
         let gpu = Some(s.unit(&["gpu"]));
-        let size = s.node("size").named("size");
-        let on = |component: &str, name: &str| placed(s.node(component).named(name), gpu);
-        let ask = on("asks", "ask");
-        ask.read("size", size.out("size"));
-        ask.read("table", on("gives", "table").out("table"));
+        let size = s.add(Planted::Size).named("size");
+        let on = |component: Planted, name: &str| placed(s.add(component).named(name), gpu);
+        let ask = on(Planted::Asks, "ask");
+        ask.read(In::size, size.out(Out::size));
+        ask.read(In::table, on(Planted::Gives, "table").out(Out::table));
         let sum = |name: &str| {
-            let n = on("adds", name);
-            n.read("size", size.out("size"));
+            let n = on(Planted::Adds, name);
+            n.read(In::size, size.out(Out::size));
             n
         };
         let (first, second, apart) = (sum("first"), sum("second"), sum("apart"));
-        first.read("x", ask.out("out")).apart();
-        second.read("x", first.out("out")).fuse();
-        apart.read("x", ask.out("out")).apart();
-        s.output(second.out("out")).named("fused");
-        s.output(apart.out("out")).named("apart");
+        first.read(In::x, ask.out(Out::out)).apart();
+        second.read(In::x, first.out(Out::out)).fuse();
+        apart.read(In::x, ask.out(Out::out)).apart();
+        s.output(second.out(Out::out)).named("fused");
+        s.output(apart.out(Out::out)).named("apart");
     });
     // No checks, whose dynamic forms are builds of their own.
     let options = Options { swap_checks: 0, ..options(true, Builds::Wait) };
@@ -244,23 +249,23 @@ fn a_knob_builds_only_the_code_holding_it() {
 fn a_knob_changed_before_the_fused_form_runs_builds_again_only_the_code_holding_it() {
     let g = built(|s| {
         let gpu = Some(s.unit(&["gpu"]));
-        let size = s.node("size").named("size");
-        let on = |component: &str, name: &str| placed(s.node(component).named(name), gpu);
-        let ask = on("asks", "ask");
-        ask.read("size", size.out("size"));
-        ask.read("table", on("gives", "table").out("table"));
+        let size = s.add(Planted::Size).named("size");
+        let on = |component: Planted, name: &str| placed(s.add(component).named(name), gpu);
+        let ask = on(Planted::Asks, "ask");
+        ask.read(In::size, size.out(Out::size));
+        ask.read(In::table, on(Planted::Gives, "table").out(Out::table));
         let sum = |name: &str| {
-            let n = on("adds", name);
-            n.read("size", size.out("size"));
+            let n = on(Planted::Adds, name);
+            n.read(In::size, size.out(Out::size));
             n
         };
         let (first, second, third, fourth) = (sum("first"), sum("second"), sum("third"), sum("fourth"));
-        first.read("x", ask.out("out")).apart();
-        second.read("x", first.out("out")).fuse();
-        third.read("x", ask.out("out")).apart();
-        fourth.read("x", third.out("out")).fuse();
-        s.output(second.out("out")).named("one");
-        s.output(fourth.out("out")).named("other");
+        first.read(In::x, ask.out(Out::out)).apart();
+        second.read(In::x, first.out(Out::out)).fuse();
+        third.read(In::x, ask.out(Out::out)).apart();
+        fourth.read(In::x, third.out(Out::out)).fuse();
+        s.output(second.out(Out::out)).named("one");
+        s.output(fourth.out(Out::out)).named("other");
     });
     // Changed while it is built, with no check and with one to come; and while it is checked.
     for (checks, checked) in [(0, false), (1, false), (1, true)] {

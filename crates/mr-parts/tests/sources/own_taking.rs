@@ -2,6 +2,7 @@
 //! their own, and gives a member of a world to one of them.
 use mr_core::structure::{Build, Conversion, Structure};
 use mr_parts::edges::{camera_data::View, instances, the_world::{World, geometry, materials::pictures}, tiles};
+use mr_parts::parts::{ChangesFaces, ViewTiles};
 
 mr_core::conversion! {
     Taking: "Makes a world's changes of several values.";
@@ -33,11 +34,11 @@ impl Build for Renderer {
         let view = s.input("camera data").named("view").holding::<View>();
         let world = s.input("world").named("world").holding::<World>();
         let instances = s.input("instances").named("instances");
-        let tiles = s.node("screen_tiles").named("tiles");
-        tiles.read("view", view);
-        let take = s.add(Take).view(view).tiles(tiles.out("tiles")).pictures(world).instances(instances);
-        let exposed = s.node("exposed_faces").named("exposed");
-        exposed.read("changes", take.changes);
-        s.output(exposed.out("faces")).named("faces");
+        let tiles = s.add(ViewTiles::ScreenTiles).named("tiles");
+        tiles.view(view);
+        let take = s.add(Take).view(view).tiles(tiles.tiles).pictures(world).instances(instances);
+        let exposed = s.add(ChangesFaces::ExposedFaces).named("exposed");
+        exposed.changes(take.changes);
+        s.output(exposed.faces).named("faces");
     }
 }

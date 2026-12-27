@@ -4,7 +4,7 @@
 //! The view crosses as a raw stream, written there and read here by a way of the program's own.
 use mr_core::{
     Access, Component, Domain, DynNode, FnDecl, InputRole, Io, Knobs, OutputRole, Read, Way,
-    structure::{Build, Structure},
+    structure::{Build, Structure, generic},
 };
 use mr_parts::edges::camera_data::{self, View};
 
@@ -85,11 +85,11 @@ impl Build for Renderer {
         let there = s.unit(&["cpu"]).named("there").on_machine(MACHINE);
         let given = s.own_node("far_view", given).named("given").within(there);
         let kept = s.own_node("view_kept", kept).named("kept");
-        let written = s.node("write").named("written").within(there);
-        written.choice(mr_core::way::<Backwards>()).knob("way", "backwards").read("value", given.out("view"));
-        let read = s.node("read").named("read").of("camera data");
-        read.choice(mr_core::way::<Backwards>()).knob("way", "backwards").read("stream", written.out("stream"));
-        kept.read("view", read.out("value"));
-        s.output(kept.out("view")).named("view");
+        let written = s.add(generic::Write).named("written").within(there);
+        written.choice(mr_core::way::<Backwards>()).knob("way", "backwards").value(given.out(Out::view));
+        let read = s.add(generic::Read).named("read").of("camera data");
+        read.choice(mr_core::way::<Backwards>()).knob("way", "backwards").stream(written.stream);
+        kept.read(In::view, read.value);
+        s.output(kept.out(Out::view)).named("view");
     }
 }

@@ -15,10 +15,21 @@ use mr_testing::{built, group_of, input_node, link, node_of, show, wired};
 use mr_core::{
     Access, Category, Component, Domain, DynNode, FnDecl, BuiltStructure, Io, Knobs, Library, Need,
     Parts, Port, PortRole, Program, Read, Stored, TypePart, Value, Write, groups::Join,
-    structure::{Group, Node, Output, Structure, written}, Why,
+    structure::{Group, Node, Output, Structure, by_name}, Why,
 };
 
-mr_core::roles! { in { n, p } out { out, u, v } }
+mr_core::roles! { in { n, p, far, gone, pair, q, u } out { out, u, v, o, other, x } }
+
+mr_core::parts! {
+    Planted {
+        GiveBoth = "give_both", ReadInner = "read_inner", GiveU = "give_u", GiveV = "give_v",
+        ReadU = "read_u", ReadPart = "read_part", GivePlain = "give_plain", ReadNest = "read_nest",
+        CountU = "count_u", HeldV = "held_v", CountV = "count_v", ReadArriving = "read_arriving",
+        ReadNumber = "read_number", SomeNear = "some_near", SomeFar = "some_far",
+        SomeReader = "some_reader", SomeProbe = "some_probe", SomePart = "some_part",
+        Other = "other", N = "n", HeldNumber = "held_number",
+    }
+}
 
 struct Nest;
 struct Inner;
@@ -219,7 +230,7 @@ fn library() -> Library {
 /// statements in `says`).
 fn both(program: fn(&Structure), says: &[&str]) -> BuiltStructure {
     let structure = built(program);
-    let rust = written(&structure, "", |_| None).unwrap();
+    let rust = by_name(&structure).unwrap();
     says.iter().for_each(|w| assert!(rust.contains(w), "{w} in\n{rust}"));
     structure
 }
@@ -244,9 +255,9 @@ fn join(name: &str, ty: &str, members: &[(&str, &str)], readers: &[&str]) -> Joi
 #[test]
 fn a_group_made_by_one_part_has_no_joining_part() {
     let program = |s: &Structure| {
-        let (a, r) = (s.node("give_both").named("a"), s.node("read_inner").named("r"));
-        r.read("p", s.group("nest inner").named("g").member("u", a.out("u")).member("v", a.out("v")));
-        s.output(r.out("out")).named("shown");
+        let (a, r) = (s.add(Planted::GiveBoth).named("a"), s.add(Planted::ReadInner).named("r"));
+        r.read(In::p, s.group("nest inner").named("g").member("u", a.out(Out::u)).member("v", a.out(Out::v)));
+        s.output(r.out(Out::out)).named("shown");
     };
     let mut p = compile(&both(program, &["s.group(\"nest inner\").named(\"g\").member(\"u\", a.out(\"u\"))"]));
     assert_eq!(p.joins(), []);
@@ -258,18 +269,18 @@ fn a_group_made_by_one_part_has_no_joining_part() {
 #[test]
 fn a_group_made_by_two_parts_is_joined_once_and_a_member_read_alone_is_not_the_join() {
     let program = |s: &Structure| {
-        let (a, b) = (s.node("give_u").named("a"), s.node("give_v").named("b"));
-        let (r, q) = (s.node("read_inner").named("r"), s.node("read_inner").named("q"));
-        let (one, part) = (s.node("read_u").named("one"), s.node("read_part").named("part"));
-        let g = s.group("nest inner").named("g").member("u", a.out("out")).member("v", b.out("out"));
-        r.read("p", g).observe("seen");
-        q.read("p", g);
-        one.read("u", g.out("u"));
-        part.read("p", g);
-        s.output(r.out("out")).named("shown");
-        s.output(q.out("out")).named("also");
-        s.output(one.out("out")).named("single");
-        s.output(part.out("out")).named("partial");
+        let (a, b) = (s.add(Planted::GiveU).named("a"), s.add(Planted::GiveV).named("b"));
+        let (r, q) = (s.add(Planted::ReadInner).named("r"), s.add(Planted::ReadInner).named("q"));
+        let (one, part) = (s.add(Planted::ReadU).named("one"), s.add(Planted::ReadPart).named("part"));
+        let g = s.group("nest inner").named("g").member("u", a.out(Out::out)).member("v", b.out(Out::out));
+        r.read(In::p, g).observe("seen");
+        q.read(In::p, g);
+        one.read(In::u, g.out("u"));
+        part.read(In::p, g);
+        s.output(r.out(Out::out)).named("shown");
+        s.output(q.out(Out::out)).named("also");
+        s.output(one.out(Out::out)).named("single");
+        s.output(part.out(Out::out)).named("partial");
         s.output(g.out("v")).named("taken");
     };
     let mut p = compile(&both(program, &["one.read(\"u\", g.out(\"u\"));", "r.read(\"p\", g).observe(\"seen\");"]));
@@ -292,26 +303,26 @@ fn a_group_made_by_two_parts_is_joined_once_and_a_member_read_alone_is_not_the_j
 #[test]
 fn a_group_read_member_by_member_alone_has_no_joining_part_and_a_member_nobody_reads_none_to_give() {
     let p = compile(&built(|s| {
-        let a = s.node("give_u").named("a");
-        let b = s.node("give_v").named("b");
-        let r = s.node("read_u").named("r");
-        let q = s.node("read_part").named("q");
+        let a = s.add(Planted::GiveU).named("a");
+        let b = s.add(Planted::GiveV).named("b");
+        let r = s.add(Planted::ReadU).named("r");
+        let q = s.add(Planted::ReadPart).named("q");
         let g = s.group("nest inner")
             .named("g")
-            .member("u", a.out("out"))
-            .member("v", b.out("out"));
-        r.read("u", g.out("u"));
-        q.read("p", g);
-        s.output(r.out("out")).named("x");
-        s.output(q.out("out")).named("y");
+            .member("u", a.out(Out::out))
+            .member("v", b.out(Out::out));
+        r.read(In::u, g.out("u"));
+        q.read(In::p, g);
+        s.output(r.out(Out::out)).named("x");
+        s.output(q.out(Out::out)).named("y");
     }));
     assert_eq!(p.joins(), []);
     let mut p = compile(&built(|s| {
-        let b = s.node("give_v").named("b");
-        let q = s.node("read_part").named("q");
-        let g = s.group("nest inner").named("g").member("v", b.out("out"));
-        q.read("p", g);
-        s.output(q.out("out")).named("y");
+        let b = s.add(Planted::GiveV).named("b");
+        let q = s.add(Planted::ReadPart).named("q");
+        let g = s.group("nest inner").named("g").member("v", b.out(Out::out));
+        q.read(In::p, g);
+        s.output(q.out(Out::out)).named("y");
     }));
     assert_eq!(output(&mut p, "y"), 5);
 }
@@ -321,17 +332,17 @@ fn a_group_read_member_by_member_alone_has_no_joining_part_and_a_member_nobody_r
 #[test]
 fn a_group_inside_a_group_is_joined_by_its_own_part_and_that_by_the_outer_one() {
     let program = |s: &Structure| {
-        let (a, b, c) = (s.node("give_u").named("a"), s.node("give_v").named("b"), s.node("give_plain").named("c"));
-        let (r, i, deep) = (s.node("read_nest").named("r"), s.node("read_inner").named("i"), s.node("read_u").named("deep"));
+        let (a, b, c) = (s.add(Planted::GiveU).named("a"), s.add(Planted::GiveV).named("b"), s.add(Planted::GivePlain).named("c"));
+        let (r, i, deep) = (s.add(Planted::ReadNest).named("r"), s.add(Planted::ReadInner).named("i"), s.add(Planted::ReadU).named("deep"));
         let outer = s.group("nest").named("outer");
-        let within = s.group("nest inner").named("in").member("u", a.out("out")).member("v", b.out("out"));
-        outer.member("inner", within).member("plain", c.out("out"));
-        r.read("p", outer);
-        i.read("p", outer.out("inner"));
-        deep.read("u", outer.out("inner.u"));
-        s.output(r.out("out")).named("shown");
-        s.output(i.out("out")).named("inside");
-        s.output(deep.out("out")).named("single");
+        let within = s.group("nest inner").named("in").member("u", a.out(Out::out)).member("v", b.out(Out::out));
+        outer.member("inner", within).member("plain", c.out(Out::out));
+        r.read(In::p, outer);
+        i.read(In::p, outer.out("inner"));
+        deep.read(In::u, outer.out("inner.u"));
+        s.output(r.out(Out::out)).named("shown");
+        s.output(i.out(Out::out)).named("inside");
+        s.output(deep.out(Out::out)).named("single");
         s.output(outer).named("all");
     };
     let mut p = compile(&both(program, &["let outer = s.group(\"nest\").named(\"outer\");", "outer.member(\"inner\", in_2).member(\"plain\", c.out(\"out\"));"]));
@@ -345,19 +356,19 @@ fn a_group_inside_a_group_is_joined_by_its_own_part_and_that_by_the_outer_one() 
     }
     // The inner members of one part: only the outer group is joined.
     let one = |s: &Structure| {
-        let a = s.node("give_both").named("a");
-        let c = s.node("give_plain").named("c");
-        let r = s.node("read_nest").named("r");
+        let a = s.add(Planted::GiveBoth).named("a");
+        let c = s.add(Planted::GivePlain).named("c");
+        let r = s.add(Planted::ReadNest).named("r");
         let in_2 = s.group("nest inner")
             .named("in")
-            .member("u", a.out("u"))
-            .member("v", a.out("v"));
+            .member("u", a.out(Out::u))
+            .member("v", a.out(Out::v));
         let outer = s.group("nest")
             .named("outer")
             .member("inner", in_2)
-            .member("plain", c.out("out"));
-        r.read("p", outer);
-        s.output(r.out("out")).named("shown");
+            .member("plain", c.out(Out::out));
+        r.read(In::p, outer);
+        s.output(r.out(Out::out)).named("shown");
     };
     let mut p = compile(&built(one));
     assert_eq!(p.joins(), [join("join of outer", "nest", &[("inner", "in.value"), ("plain", "c.out")], &["r.p"])]);
@@ -368,9 +379,9 @@ fn a_group_inside_a_group_is_joined_by_its_own_part_and_that_by_the_outer_one() 
 fn a_group_of_input_nodes_is_given_by_its_caller_and_joined() {
     let program = |s: &Structure| {
         let (x, y) = (s.input("nest inner u").named("x"), s.input("nest inner v").named("y"));
-        let r = s.node("read_inner").named("r");
-        r.read("p", s.group("nest inner").named("g").member("u", x).member("v", y));
-        s.output(r.out("out")).named("shown");
+        let r = s.add(Planted::ReadInner).named("r");
+        r.read(In::p, s.group("nest inner").named("g").member("u", x).member("v", y));
+        s.output(r.out(Out::out)).named("shown");
     };
     let mut p = compile(&both(program, &[".member(\"u\", x).member(\"v\", y)"]));
     assert_eq!(p.joins(), [join("join of g", "nest inner", &[("u", "x.value"), ("v", "y.value")], &["r.p"])]);
@@ -384,14 +395,14 @@ fn a_group_of_input_nodes_is_given_by_its_caller_and_joined() {
 fn an_input_node_with_members_of_its_own_is_a_groups_member_whole() {
     let text = |s: &Structure| {
         let in_2 = s.input("nest inner").named("in");
-        let c = s.node("give_plain").named("c");
-        let r = s.node("read_nest").named("r");
-        let part = s.node("read_part").named("part");
-        let g = s.group("nest").named("g").member("inner", in_2).member("plain", c.out("out"));
-        part.read("p", in_2);
-        r.read("p", g);
-        s.output(r.out("out")).named("shown");
-        s.output(part.out("out")).named("partial");
+        let c = s.add(Planted::GivePlain).named("c");
+        let r = s.add(Planted::ReadNest).named("r");
+        let part = s.add(Planted::ReadPart).named("part");
+        let g = s.group("nest").named("g").member("inner", in_2).member("plain", c.out(Out::out));
+        part.read(In::p, in_2);
+        r.read(In::p, g);
+        s.output(r.out(Out::out)).named("shown");
+        s.output(part.out(Out::out)).named("partial");
     };
     let mut p = compile(&built(text));
     let mut inputs: Vec<String> = p.inputs().into_iter().map(|i| i.0).collect();
@@ -426,8 +437,8 @@ fn came(p: &mut Program, name: &str) -> u32 {
 fn outputs_in_no_group_together_arrive_each_at_its_own_pace() {
     HELD.store(true, SeqCst);
     let structure = built(|s| {
-        s.output(s.node("count_u").named("a").out("out")).named("u");
-        s.output(s.node("held_v").named("b").out("out")).named("v");
+        s.output(s.add(Planted::CountU).named("a").out(Out::out)).named("u");
+        s.output(s.add(Planted::HeldV).named("b").out(Out::out)).named("v");
     });
     let mut p = compile(&structure);
     assert_eq!(p.tasks(), 2, "a producer per output");
@@ -454,10 +465,10 @@ fn outputs_in_no_group_together_arrive_each_at_its_own_pace() {
     HELD.store(true, SeqCst);
     let mut p = compile(&built(|s| {
         let n = s.input("u32").named("n");
-        for (name, component) in [("u", "read_number"), ("v", "held_number")] {
-            let r = s.node(component).named(&format!("r{name}"));
-            r.read("n", n);
-            s.output(r.out("out")).named(name);
+        for (name, component) in [("u", Planted::ReadNumber), ("v", Planted::HeldNumber)] {
+            let r = s.add(component).named(&format!("r{name}"));
+            r.read(In::n, n);
+            s.output(r.out(Out::out)).named(name);
         }
     }));
     assert_eq!((p.tasks(), p.inputs().len()), (2, 1));
@@ -475,8 +486,8 @@ fn outputs_in_no_group_together_arrive_each_at_its_own_pace() {
     HELD.store(false, SeqCst);
     while next(&mut p).1 != Some(5) {}
     let grouped = built(|s| {
-        let (a, b) = (s.node("count_u").named("a"), s.node("count_v").named("b"));
-        s.output(s.group("nest inner").named("g").member("u", a.out("out")).member("v", b.out("out"))).named("both");
+        let (a, b) = (s.add(Planted::CountU).named("a"), s.add(Planted::CountV).named("b"));
+        s.output(s.group("nest inner").named("g").member("u", a.out(Out::out)).member("v", b.out(Out::out))).named("both");
     });
     let mut p = compile(&grouped);
     assert_eq!(p.tasks(), 0, "one part, the caller's");
@@ -512,17 +523,17 @@ fn a_group_read_asynchronously_arrives_whole() {
     // The edge read asynchronously, more values let wait than one, or a gate on it.
     let read = |waiting: Option<i32>, latency: Option<i32>| {
         move |s: &Structure| {
-            let (a, b) = (s.node("count_u").named("a"), s.node("count_v").named("b"));
-            let r = s.node("read_arriving").named("r");
-            let g = s.group("nest inner").named("g").member("u", a.out("out")).member("v", b.out("out"));
-            let mut edge = r.read("p", g).asynchronous();
+            let (a, b) = (s.add(Planted::CountU).named("a"), s.add(Planted::CountV).named("b"));
+            let r = s.add(Planted::ReadArriving).named("r");
+            let g = s.group("nest inner").named("g").member("u", a.out(Out::out)).member("v", b.out(Out::out));
+            let mut edge = r.read(In::p, g).asynchronous();
             if let Some(waiting) = waiting {
                 edge = edge.knob("waiting", waiting);
             }
             if let Some(latency) = latency {
                 edge.gate(Gate::default().knob("latency", latency));
             }
-            s.output(r.out("out")).named("shown");
+            s.output(r.out(Out::out)).named("shown");
         }
     };
     arrive_together(read(None, None));
@@ -536,17 +547,17 @@ fn a_group_read_asynchronously_arrives_whole() {
 #[test]
 fn a_producer_reading_a_joined_group_is_not_in_lockstep_with_its_makers() {
     let text = |s: &Structure| {
-        let a = s.node("count_u").named("a");
-        let b = s.node("count_v").named("b");
-        let q = s.node("read_arriving").named("q");
-        let r = s.node("read_number").named("r");
+        let a = s.add(Planted::CountU).named("a");
+        let b = s.add(Planted::CountV).named("b");
+        let q = s.add(Planted::ReadArriving).named("q");
+        let r = s.add(Planted::ReadNumber).named("r");
         let g = s.group("nest inner")
             .named("g")
-            .member("u", a.out("out"))
-            .member("v", b.out("out"));
-        q.read("p", g).asynchronous();
-        r.read("n", q.out("out")).asynchronous();
-        s.output(r.out("out")).named("shown");
+            .member("u", a.out(Out::out))
+            .member("v", b.out(Out::out));
+        q.read(In::p, g).asynchronous();
+        r.read(In::n, q.out(Out::out)).asynchronous();
+        s.output(r.out(Out::out)).named("shown");
     };
     let p = compile(&built(text));
     assert_eq!(p.tasks(), 2);
@@ -558,15 +569,15 @@ fn a_producer_reading_a_joined_group_is_not_in_lockstep_with_its_makers() {
 #[test]
 fn a_group_read_late_is_the_value_before() {
     let mut p = compile(&built(|s| {
-        let a = s.node("count_u").named("a");
-        let b = s.node("count_v").named("b");
-        let r = s.node("read_inner").named("r");
+        let a = s.add(Planted::CountU).named("a");
+        let b = s.add(Planted::CountV).named("b");
+        let r = s.add(Planted::ReadInner).named("r");
         let g = s.group("nest inner")
             .named("g")
-            .member("u", a.out("out"))
-            .member("v", b.out("out"));
-        r.read("p", g).late();
-        s.output(r.out("out")).named("shown");
+            .member("u", a.out(Out::out))
+            .member("v", b.out(Out::out));
+        r.read(In::p, g).late();
+        s.output(r.out(Out::out)).named("shown");
     }));
     assert_eq!((0..3).map(|_| output(&mut p, "shown")).collect::<Vec<_>>(), [0, 1001, 2002]);
 }
@@ -587,7 +598,7 @@ impl<'s> Given<'s> {
 
     /// The one that is right.
     fn good(&self) -> Group<'s> {
-        self.group("nest inner", &[("u", self.a.out("out")), ("v", self.b.out("out"))])
+        self.group("nest inner", &[("u", self.a.out(Out::out)), ("v", self.b.out(Out::out))])
     }
 }
 
@@ -595,60 +606,60 @@ impl<'s> Given<'s> {
 fn what_is_no_group_is_refused() {
     let refused = |state: fn(&Given), why: Why, at: &str, named: &str| {
         let structure = built(|s| {
-            let (a, b) = (s.node("give_u").named("a"), s.node("give_v").named("b"));
-            let r = s.node("read_inner").named("r");
+            let (a, b) = (s.add(Planted::GiveU).named("a"), s.add(Planted::GiveV).named("b"));
+            let r = s.add(Planted::ReadInner).named("r");
             state(&Given { s, a, b, r });
-            s.output(r.out("out")).named("shown");
+            s.output(r.out(Out::out)).named("shown");
         });
         let e = Program::compile(&structure, &library()).err().unwrap_or_else(|| panic!("compiled: {why:?} at {at}"));
         assert!(e.iter().any(|i| *i == (why, at) && i.reason.contains(named)), "{why:?} at {at}: {e:?}");
     };
     refused(|g| {
-        let (a, b) = (g.a.out("out"), g.b.out("out"));
-        g.r.read("p", g.group("nest inner", &[("u", a.clone()), ("u", a), ("v", b)]));
+        let (a, b) = (g.a.out(Out::out), g.b.out(Out::out));
+        g.r.read(In::p, g.group("nest inner", &[("u", a.clone()), ("u", a), ("v", b)]));
     }, Why::Twice, "g", "`u`");
     refused(|g| {
-        let (a, b) = (g.a.out("out"), g.b.out("out"));
-        g.r.read("p", g.group("nest inner", &[("u", a), ("v", b.clone()), ("w", b)]));
+        let (a, b) = (g.a.out(Out::out), g.b.out(Out::out));
+        g.r.read(In::p, g.group("nest inner", &[("u", a), ("v", b.clone()), ("w", b)]));
     }, Why::Unknown, "g", "`w`");
     refused(|g| {
-        let a = g.a.out("out");
-        g.r.read("p", g.group("nest inner", &[("u", a.clone()), ("v", a)]));
+        let a = g.a.out(Out::out);
+        g.r.read(In::p, g.group("nest inner", &[("u", a.clone()), ("v", a)]));
     }, Why::TypeMismatch, "g", "`v`");
-    refused(|g| { g.r.read("p", g.group("nest inner", &[("u", g.a.out("out"))])); }, Why::Unfit, "r.p", "v");
-    refused(|g| { g.r.read("p", g.group("nest inner", &[("u", g.a.out("out")), ("v", g.b.out("other"))])); }, Why::Unknown, "g", "`other`");
-    refused(|g| { g.r.read("p", g.group("nest inner", &[])); }, Why::MissingInput, "g", "");
-    refused(|g| { g.r.read("p", g.group("nest inner u", &[("u", g.a.out("out"))])); }, Why::TypeMismatch, "g", "`nest inner u`");
-    refused(|g| { g.r.read("p", g.group("nothing", &[("u", g.a.out("out"))])); }, Why::Unknown, "g", "`nothing`");
-    refused(|g| { g.r.read("p", g.good().out("w")); }, Why::Unknown, "g.w -> r.p", "`w`");
-    refused(|g| { g.r.read("q", g.good()); }, Why::Unknown, "r.q", "`q`");
+    refused(|g| { g.r.read(In::p, g.group("nest inner", &[("u", g.a.out(Out::out))])); }, Why::Unfit, "r.p", "v");
+    refused(|g| { g.r.read(In::p, g.group("nest inner", &[("u", g.a.out(Out::out)), ("v", g.b.out(Out::other))])); }, Why::Unknown, "g", "`other`");
+    refused(|g| { g.r.read(In::p, g.group("nest inner", &[])); }, Why::MissingInput, "g", "");
+    refused(|g| { g.r.read(In::p, g.group("nest inner u", &[("u", g.a.out(Out::out))])); }, Why::TypeMismatch, "g", "`nest inner u`");
+    refused(|g| { g.r.read(In::p, g.group("nothing", &[("u", g.a.out(Out::out))])); }, Why::Unknown, "g", "`nothing`");
+    refused(|g| { g.r.read(In::p, g.good().out("w")); }, Why::Unknown, "g.w -> r.p", "`w`");
+    refused(|g| { g.r.read(In::q, g.good()); }, Why::Unknown, "r.q", "`q`");
     refused(|g| {
         let good = g.good();
-        g.s.node("read_u").named("s").read("u", good);
-        g.r.read("p", good);
+        g.s.add(Planted::ReadU).named("s").read(In::u, good);
+        g.r.read(In::p, good);
     }, Why::TypeMismatch, "g.value -> s.u", "");
     refused(|g| {
         let own = g.group("nest", &[]);
-        g.r.read("p", own.member("inner", own));
+        g.r.read(In::p, own.member("inner", own));
     }, Why::TypeMismatch, "g", "`inner`");
     // Read as it arrives, one of input nodes alone cannot be known to arrive together.
     let inputs = built(|s| {
         let (x, y) = (s.input("nest inner u").named("x"), s.input("nest inner v").named("y"));
-        let r = s.node("read_arriving").named("r");
-        r.read("p", s.group("nest inner").named("g").member("u", x).member("v", y)).asynchronous();
-        s.output(r.out("out")).named("shown");
+        let r = s.add(Planted::ReadArriving).named("r");
+        r.read(In::p, s.group("nest inner").named("g").member("u", x).member("v", y)).asynchronous();
+        s.output(r.out(Out::out)).named("shown");
     });
     let e = Program::compile(&inputs, &library()).err().unwrap();
     assert_eq!(e, [(Why::NotBuilt, "join of g")]);
     // An input node read whole by no port there is, a group beside it or not, ends in a refusal.
     for grouped in [false, true] {
         let structure = built(|s| {
-            let (whole, r) = (s.input("nest inner").named("in"), s.node("read_inner").named("r"));
+            let (whole, r) = (s.input("nest inner").named("in"), s.add(Planted::ReadInner).named("r"));
             if grouped {
                 s.group("nest").named("g").member("inner", whole);
             }
-            r.read("gone", whole);
-            s.output(r.out("out")).named("shown");
+            r.read(In::gone, whole);
+            s.output(r.out(Out::out)).named("shown");
         });
         let e = Program::compile(&structure, &library()).err().unwrap();
         assert!(e.iter().any(|i| i.at.contains("r.gone") || i.at.contains("in.value")), "{e:?}");
@@ -698,11 +709,11 @@ fn a_fault_of_a_group_is_refused_beside_every_other() {
 #[test]
 fn the_example_builds_what_it_says() {
     let s = Structure::default();
-    let (near, far) = (s.node("some_near"), s.node("some_far"));
+    let (near, far) = (s.add(Planted::SomeNear), s.add(Planted::SomeFar));
     let both = s.group("some members").named("both");
-    both.member("near", near.out("out")).member("far", far.out("out"));
-    s.node("some_reader").read("pair", both);
-    s.node("some_probe").read("far", both.out("far"));
+    both.member("near", near.out(Out::out)).member("far", far.out(Out::out));
+    s.add(Planted::SomeReader).read(In::pair, both);
+    s.add(Planted::SomeProbe).read(In::far, both.out("far"));
     let g = s.built().unwrap();
     let member = |name: &str, from: &str| (name.to_string(), mr_testing::end(from));
     assert_eq!((g.groups[0].name.as_str(), g.groups[0].ty.as_str()), ("both", "some members"));
@@ -713,33 +724,33 @@ fn the_example_builds_what_it_says() {
 #[test]
 fn a_group_given_no_name_is_named_after_its_type_and_nothing_shares_its_name() {
     let s = Structure::default();
-    let a = s.node("some_part");
-    let g = s.group("some members").member("x", a.out("x"));
+    let a = s.add(Planted::SomePart);
+    let g = s.group("some members").member("x", a.out(Out::x));
     s.group("some members");
     s.output(g);
     let g = s.built().unwrap();
     assert_eq!(g.groups.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["some_members", "some_members2"]);
     assert_eq!(g.outputs, [("some_members".to_string(), mr_testing::end("some_members"))]);
-    s.node("other").named("x");
+    s.add(Planted::Other).named("x");
     s.group("t").named("x");
     assert!(s.built().unwrap_err().contains("more than one input node, node or group named `x`"));
     let (s, other) = (Structure::default(), Structure::default());
-    s.group("t").member("m", other.node("n").out("o"));
+    s.group("t").member("m", other.add(Planted::N).out(Out::o));
     assert!(s.built().unwrap_err().contains("another structure"));
 }
 
 #[test]
 fn a_status_tells_the_joining_parts() {
     let text = |s: &Structure| {
-        let a = s.node("give_u").named("a");
-        let b = s.node("give_v").named("b");
-        let r = s.node("read_inner").named("r");
+        let a = s.add(Planted::GiveU).named("a");
+        let b = s.add(Planted::GiveV).named("b");
+        let r = s.add(Planted::ReadInner).named("r");
         let g = s.group("nest inner")
             .named("g")
-            .member("u", a.out("out"))
-            .member("v", b.out("out"));
-        r.read("p", g);
-        s.output(r.out("out")).named("shown");
+            .member("u", a.out(Out::out))
+            .member("v", b.out(Out::out));
+        r.read(In::p, g);
+        s.output(r.out(Out::out)).named("shown");
     };
     let p = compile(&built(text));
     let status = mr_core::Status::of(&p);

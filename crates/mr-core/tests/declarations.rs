@@ -12,6 +12,8 @@ use mr_core::{
 };
 use mr_core::structure::Structure;
 
+mr_core::parts! { Planted { Number = "number", User = "user", A = "a", B = "b" } }
+
 mr_core::roles! { in { a } out { out } }
 
 fn maker() -> mr_core::MakeNode {
@@ -202,7 +204,7 @@ fn a_declared_range_reaches_the_library_and_clamps_nothing() {
     assert_eq!(c.knobs.iter().map(|k| k.range).collect::<Vec<_>>(), [Some((1.0, 4.0)), None]);
     for v in ["-3", "0.5", "9", "1000"] {
         let s = Structure::default();
-        s.node("number").named("n").knob("k", v);
+        s.add(Planted::Number).named("n").knob("k", v);
         let g = s.built_in(&lib).unwrap();
         assert_eq!(g.nodes[0].knobs, [("k".to_string(), v.parse().unwrap())]);
     }
@@ -250,7 +252,7 @@ fn a_receiver_stating_neither_is_refused_by_name() {
         c.inputs[0] = fault(c.inputs[0].clone().category(mr_core::Category::new("numbers", "A number.")));
         let lib = Library::new(vec![("user", mr_core::component_maker(move || c.clone()))], vec![("passing", passing)], fusing());
         let g = Structure::default();
-        g.node("user").named("x");
+        g.add(Planted::User).named("x");
         let compiled = mr_core::Program::refused(&g.built().unwrap(), &lib, Default::default());
         let of_kind = |e: &mr_core::Invalid| (e.why == mr_core::Why::Part).then(|| (e.at.clone(), e.reason.clone()));
         let compiled: Vec<_> = compiled.iter().filter_map(of_kind).collect();
@@ -462,8 +464,8 @@ fn two_shapes_of_one_name_are_refused_naming_both() {
     for (shape, refused) in [(&ROW, false), (&COLUMN, false), (&OTHER, true)] {
         let lib = lib(vec![("a", one(&ROW)), ("b", one(shape))]);
         let g = mr_core::structure::Structure::default();
-        g.node("a").named("x");
-        g.node("b").named("y");
+        g.add(Planted::A).named("x");
+        g.add(Planted::B).named("y");
         let at = |e: &mr_core::Invalid| (e.why == mr_core::Why::Part).then(|| (e.at.clone(), e.reason.clone()));
         let compiled = mr_core::Program::refused(&g.built().unwrap(), &lib, Default::default());
         let (listed, compiled) = (shapes(&lib), compiled.iter().filter_map(at).collect::<Vec<_>>());

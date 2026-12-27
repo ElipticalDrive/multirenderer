@@ -11,6 +11,7 @@ use mr_core::BuiltStructure;
 use mr_parts::Fed;
 use mr_testing::recorded;
 use mr_testing::{built, placed};
+use mr_parts::parts::{ChangesVolume, PicturesLevels, QueryHits, Shading, ViewCamera, VolumeQuery};
 
 const SIDE: u32 = 33;
 
@@ -19,7 +20,7 @@ const FOOTPRINT: &str = "footprint";
 
 /// The reference shading with textures through camera `camera`, the view requesting the
 /// features `asked` too (the levels fed with mip levels), the rays cast on the GPU when `gpu`.
-fn scene(camera: &str, asked: &[&str], gpu: bool) -> BuiltStructure {
+fn scene(camera: ViewCamera, asked: &[&str], gpu: bool) -> BuiltStructure {
     built(|s| {
         let unit = gpu.then(|| s.unit(&["gpu"]));
         let view = s.input("camera data").named("view").field("w", f64::from(SIDE)).field("h", f64::from(SIDE));
@@ -27,17 +28,17 @@ fn scene(camera: &str, asked: &[&str], gpu: bool) -> BuiltStructure {
         let view = view.field("tz", 0.5).field("lighting", 1).field("textures", 1);
         let view = asked.iter().fold(view, |v, f| v.field(f, 1));
         let cells = s.input("world").named("cells");
-        let cam = placed(s.node(camera).named("cam"), unit);
-        let store = placed(s.node("dense_grid").named("store"), unit);
-        let walk = placed(s.node("dda").named("walk"), unit);
-        let prim = placed(s.node("primary").named("prim"), unit);
-        let shade = s.node("material_shade").named("shade");
-        mr_testing::spine(s, view, cells, [cam, store, walk, prim, shade]);
-        shade.read("pictures", cells);
+        let cam = placed(s.add(camera).named("cam"), unit);
+        let store = placed(s.add(ChangesVolume::DenseGrid).named("store"), unit);
+        let walk = placed(s.add(VolumeQuery::Dda).named("walk"), unit);
+        let prim = placed(s.add(QueryHits::Primary).named("prim"), unit);
+        let shade = s.add(Shading::MaterialShade).named("shade");
+        mr_testing::spine(s, view, cells, (cam, store, walk, prim, shade));
+        shade.pictures(cells);
         if asked.contains(&"mip_levels") {
-            let lv = s.node("picture_levels").named("lv");
-            lv.read("pictures", cells);
-            shade.read("levels", lv.out("levels"));
+            let lv = s.add(PicturesLevels::PictureLevels).named("lv");
+            lv.pictures(cells);
+            shade.levels(lv.levels);
         }
     })
 }
@@ -63,11 +64,11 @@ fn holding(edges: &[(String, Vec<&'static str>)]) -> Vec<String> {
 fn without_the_feature_nothing_holds_or_names_it_and_a_texture_is_read_at_a_point() {
     let _keep = mr_core::Keep::new();
     for gpu in [false, true] {
-        let Some((plain, ..)) = shown(&scene("pinhole_camera", &[], gpu)) else {
+        let Some((plain, ..)) = shown(&scene(ViewCamera::PinholeCamera, &[], gpu)) else {
             eprintln!("gpu {gpu}: no device, skipped");
             continue;
         };
-        let (pointed, edges, built) = shown(&scene("pinhole_camera", &["mip_levels"], gpu)).expect("opened before");
+        let (pointed, edges, built) = shown(&scene(ViewCamera::PinholeCamera, &["mip_levels"], gpu)).expect("opened before");
         assert!(holding(&edges).is_empty(), "gpu {gpu}: {edges:?}");
         let all = built.join("\n");
         // The camera's code holds its function `cone` (as it holds `bounds`), called by no one.
@@ -82,18 +83,18 @@ fn without_the_feature_nothing_holds_or_names_it_and_a_texture_is_read_at_a_poin
 #[test]
 fn with_it_the_rays_give_it_and_a_far_picture_shows_its_levels() {
     let _keep = mr_core::Keep::new();
-    for camera in ["pinhole_camera", "orthographic_camera"] {
+    for camera in [ViewCamera::PinholeCamera, ViewCamera::OrthographicCamera] {
         let (plain, ..) = shown(&scene(camera, &[], false)).expect("the CPU");
         let (want, edges, _) = shown(&scene(camera, &["mip_levels", "footprint"], false)).expect("the CPU");
-        assert_eq!(holding(&edges), ["prim.hits -> shade.hits"], "{camera}: {edges:?}");
-        assert_ne!(want, plain, "{camera}: the levels change nothing far away");
+        assert_eq!(holding(&edges), ["prim.hits -> shade.hits"], "{camera:?}: {edges:?}");
+        assert_ne!(want, plain, "{camera:?}: the levels change nothing far away");
         let Some((got, edges, built)) = shown(&scene(camera, &["mip_levels", "footprint"], true)) else {
-            eprintln!("{camera}: no device, skipped");
+            eprintln!("{camera:?}: no device, skipped");
             continue;
         };
-        assert_eq!(holding(&edges), ["prim.hits -> shade.hits"], "{camera} gpu: {edges:?}");
-        assert!(built.join("\n").contains(".fw"), "{camera}: no built source gives the footprint");
+        assert_eq!(holding(&edges), ["prim.hits -> shade.hits"], "{camera:?} gpu: {edges:?}");
+        assert!(built.join("\n").contains(".fw"), "{camera:?}: no built source gives the footprint");
         let differ = got.iter().zip(&want).filter(|(a, b)| a != b).count();
-        assert!(differ * 100 <= got.len(), "{camera}: {differ} of {} pixels differ on the GPU", got.len());
+        assert!(differ * 100 <= got.len(), "{camera:?}: {differ} of {} pixels differ on the GPU", got.len());
     }
 }

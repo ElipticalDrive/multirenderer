@@ -162,7 +162,7 @@
 //! option fuse 0
 //! option fuse -
 //! describe The first line.\nThe second.
-//! insert let n = s.node("some_component");\nlet m = s.node("some_component");
+//! insert let n = s.add(Tone::EdgeOutline);\nlet m = s.add(Tone::EdgeOutline);
 //! wait 10
 //! wait compiled
 //! wait 1.5 s

@@ -20,11 +20,22 @@ use mr_core::{
     InputRole, Io, Library, Options, Port, Read, TypeFn, Write, Why,
 };
 use mr_parts::{image::Image, planted};
-use mr_core::structure::Structure;
+use mr_core::structure::{Part as _, Structure};
 use mr_testing::placed;
 use mr_testing::built;
+use mr_core::structure::generic::{Join, Split};
 
-mr_core::roles! { in { table, of, ks } out { table, out, ks } }
+mr_core::roles! { in { table, of, ks, size } out { table, out, ks, size } }
+
+mr_core::parts! {
+    Planted {
+        Size = "size", Seeker = "seeker", Zeros = "zeros", Topper = "topper",
+        PlainTable = "plain_table", Rests = "rests", Reads = "reads", LateRests = "late_rests",
+        Full = "full", LateReads = "late_reads", Indices = "indices", Each = "each",
+        FastTable = "fast_table", LateFast = "late_fast", LateZeros = "late_zeros",
+        ZeroFast = "zero_fast", ZeroZeros = "zero_zeros",
+    }
+}
 
 /// The planted table's values; `get(k)` is 0 past them.
 const DATA: [u32; 16] = [0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 9];
@@ -370,41 +381,41 @@ fn library(seen: &Arc<Seen>) -> Library {
         mr_core::component_maker(move || make(seen.clone()))
     };
     lib.components_mut().extend([
-        ("size", mr_core::component_maker(|| planted::size(&[N, 1], apis()))),
+        (Planted::Size.name(), mr_core::component_maker(|| planted::size(&[N, 1], apis()))),
         ("plain_table", table(plain_table)),
         ("fast_table", table(fast_table)),
-        ("seeker", mr_core::component_maker(seeker)),
-        ("zeros", mr_core::component_maker(zeros)),
-        ("topper", mr_core::component_maker(topper)),
-        ("reads", mr_core::component_maker(reads)),
-        ("rests", mr_core::component_maker(rests)),
+        (Planted::Seeker.name(), mr_core::component_maker(seeker)),
+        (Planted::Zeros.name(), mr_core::component_maker(zeros)),
+        (Planted::Topper.name(), mr_core::component_maker(topper)),
+        (Planted::Reads.name(), mr_core::component_maker(reads)),
+        (Planted::Rests.name(), mr_core::component_maker(rests)),
     ]);
     lib
 }
 
 /// A structure of the planted parts over provider `table`, the readers in unit `gpu` with it if
 /// `gpu`, the reader requiring `zero` among them if `zeros`.
-fn planted_structure(table: &str, gpu: bool, zeros: bool) -> BuiltStructure {
+fn planted_structure(table: Planted, gpu: bool, zeros: bool) -> BuiltStructure {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
-        let n = s.node("size").named("n");
-        let t = placed(s.node(table).named("t"), gpu);
-        let seek = placed(s.node("seeker").named("s"), gpu);
-        let zeros = zeros.then(|| placed(s.node("zeros").named("z"), gpu));
+        let n = s.add(Planted::Size).named("n");
+        let t = placed(s.add(table).named("t"), gpu);
+        let seek = placed(s.add(Planted::Seeker).named("s"), gpu);
+        let zeros = zeros.then(|| placed(s.add(Planted::Zeros).named("z"), gpu));
         for reader in [Some(seek), zeros].into_iter().flatten() {
-            reader.read("size", n.out("size"));
-            reader.read("table", t.out("table"));
+            reader.read(In::size, n.out(Out::size));
+            reader.read(In::table, t.out(Out::table));
         }
-        s.output(seek.out("out")).named("seek");
+        s.output(seek.out(Out::out)).named("seek");
         if let Some(z) = zeros {
-            s.output(z.out("out")).named("zeros");
+            s.output(z.out(Out::out)).named("zeros");
         }
     })
 }
 
 /// Whether a GPU opens here.
 fn gpu_opens(lib: &Library) -> bool {
-    match mr_core::Program::compile(&planted_structure("plain_table", true, true), lib) {
+    match mr_core::Program::compile(&planted_structure(Planted::PlainTable, true, true), lib) {
         Ok(_) => true,
         Err(e) => {
             assert!(unopened(&e), "{e:?}");
@@ -436,8 +447,8 @@ fn the_reader_s_code_follows_what_its_input_offers() {
         if on_gpu && !gpu {
             continue;
         }
-        for (table, fast) in [("plain_table", false), ("fast_table", true)] {
-            let what = format!("{table}, {}", if on_gpu { "gpu" } else { "cpu" });
+        for (table, fast) in [(Planted::PlainTable, false), (Planted::FastTable, true)] {
+            let what = format!("{table:?}, {}", if on_gpu { "gpu" } else { "cpu" });
             seen.recorded();
             let g = planted_structure(table, on_gpu, true);
             let mut p = mr_core::Program::compile(&g, &lib).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -483,14 +494,14 @@ fn the_reader_s_code_follows_what_its_input_offers() {
 fn a_required_function_without_adapter_is_refused() {
     let seen = Arc::new(Seen::default());
     let lib = library(&seen);
-    for table in ["plain_table", "fast_table"] {
+    for table in [Planted::PlainTable, Planted::FastTable] {
         let text = |s: &Structure| {
-            let n = s.node("size").named("n");
-            let t = s.node(table).named("t");
-            let x = s.node("topper").named("x");
-            x.read("size", n.out("size"));
-            x.read("table", t.out("table"));
-            s.output(x.out("out")).named("top");
+            let n = s.add(Planted::Size).named("n");
+            let t = s.add(table).named("t");
+            let x = s.add(Planted::Topper).named("x");
+            x.read(In::size, n.out(Out::size));
+            x.read(In::table, t.out(Out::table));
+            s.output(x.out(Out::out)).named("top");
         };
         let e = mr_core::Program::compile(&built(text), &lib).err().expect("refused");
         assert!(e.iter().any(|e| e.why == Why::TypeMismatch && e.reason.contains("`top`")), "{e:?}");
@@ -510,14 +521,14 @@ fn open_functions_are_given_an_adapter_where_their_caller_runs() {
     let made = |open_there: bool, reader_there: bool| {
         built(|s| {
             let gpu = s.unit(&["gpu"]);
-            let n = s.node("size").named("n");
-            let t = s.node("plain_table").named("t");
-            let r = placed(s.node("rests").named("r"), open_there.then_some(gpu));
-            r.read("of", t.out("table"));
-            let x = placed(s.node("reads").named("x"), reader_there.then_some(gpu));
-            x.read("size", n.out("size"));
-            x.read("table", r.out("table"));
-            s.output(x.out("out")).named("out");
+            let n = s.add(Planted::Size).named("n");
+            let t = s.add(Planted::PlainTable).named("t");
+            let r = placed(s.add(Planted::Rests).named("r"), open_there.then_some(gpu));
+            r.read(In::of, t.out(Out::table));
+            let x = placed(s.add(Planted::Reads).named("x"), reader_there.then_some(gpu));
+            x.read(In::size, n.out(Out::size));
+            x.read(In::table, r.out(Out::table));
+            s.output(x.out(Out::out)).named("out");
         })
     };
     let want: Vec<u32> = (0..N).map(|k| DATA[k as usize + 1..].iter().all(|&v| v == 0) as u32).collect();
@@ -571,27 +582,28 @@ fn an_empty_value_offers_what_its_type_says() {
     let seen = Arc::new(Seen::default());
     let mut lib = library(&seen);
     lib.components_mut().extend([
-        ("late_fast", mr_core::component_maker({ let seen = seen.clone(); move || late::<false>(fast_table(seen.clone())) })),
-        ("late_zeros", mr_core::component_maker(|| late::<false>(zeros()))),
-        ("zero_fast", mr_core::component_maker({ let seen = seen.clone(); move || late::<true>(fast_table(seen.clone())) })),
-        ("zero_zeros", mr_core::component_maker(|| late::<true>(zeros()))),
+        (Planted::LateFast.name(), mr_core::component_maker({ let seen = seen.clone(); move || late::<false>(fast_table(seen.clone())) })),
+        (Planted::LateZeros.name(), mr_core::component_maker(|| late::<false>(zeros()))),
+        (Planted::ZeroFast.name(), mr_core::component_maker({ let seen = seen.clone(); move || late::<true>(fast_table(seen.clone())) })),
+        (Planted::ZeroZeros.name(), mr_core::component_maker(|| late::<true>(zeros()))),
     ]);
     let gpu = gpu_opens(&lib);
     let own: Vec<u32> = (0..N).map(|k| !DATA.iter().enumerate().any(|(j, &v)| v != 0 && (k..k + 4).contains(&(j as u32))) as u32).collect();
-    for (on_gpu, parts, empty) in [(false, "late", 1), (false, "zero", 0), (true, "late", 1), (true, "zero", 0)] {
+    let (late, zero) = ([Planted::LateFast, Planted::LateZeros], [Planted::ZeroFast, Planted::ZeroZeros]);
+    for (on_gpu, parts, empty) in [(false, late, 1), (false, zero, 0), (true, late, 1), (true, zero, 0)] {
         if on_gpu && !gpu {
             continue;
         }
         let text = |s: &Structure| {
             let gpu = on_gpu.then(|| s.unit(&["gpu"]));
-            let n = s.node("size").named("n");
-            let t = placed(s.node(&format!("{parts}_fast")).named("t"), gpu);
-            let z = placed(s.node(&format!("{parts}_zeros")).named("z"), gpu);
-            z.read("size", n.out("size"));
-            z.read("table", t.out("table")).late();
-            s.output(z.out("out")).named("zeros");
+            let n = s.add(Planted::Size).named("n");
+            let t = placed(s.add(parts[0]).named("t"), gpu);
+            let z = placed(s.add(parts[1]).named("z"), gpu);
+            z.read(In::size, n.out(Out::size));
+            z.read(In::table, t.out(Out::table)).late();
+            s.output(z.out(Out::out)).named("zeros");
         };
-        let parts = format!("{parts}, on the GPU: {on_gpu}");
+        let parts = format!("{parts:?}, on the GPU: {on_gpu}");
         let mut p = mr_core::Program::compile(&built(text), &lib).unwrap_or_else(|e| panic!("{parts}: {e:?}"));
         assert_eq!(stored_words(&mut p)["zeros"], vec![empty; N as usize], "{parts}: the first frame, the empty value's");
         assert_eq!(stored_words(&mut p)["zeros"], own, "{parts}: the provider's own of the frame before");
@@ -609,21 +621,21 @@ fn an_empty_value_lacking_what_is_required_is_refused_without_an_adapter() {
         Component { outputs: c.outputs.into_iter().map(|p| p.offers("rest")).collect(), ..c }
     };
     lib.components_mut().extend([
-        ("full", mr_core::component_maker(full)),
-        ("late_rests", mr_core::component_maker(|| late::<false>(rests()))),
-        ("late_reads", mr_core::component_maker(|| late::<false>(reads()))),
+        (Planted::Full.name(), mr_core::component_maker(full)),
+        (Planted::LateRests.name(), mr_core::component_maker(|| late::<false>(rests()))),
+        (Planted::LateReads.name(), mr_core::component_maker(|| late::<false>(reads()))),
     ]);
     for is_late in [false, true] {
         let text = |s: &Structure| {
-            let r = s.node("late_rests").named("r");
-            let edge = r.read("of", s.node("full").named("t").out("table"));
+            let r = s.add(Planted::LateRests).named("r");
+            let edge = r.read(In::of, s.add(Planted::Full).named("t").out(Out::table));
             if is_late {
                 edge.late();
             }
-            let x = s.node("late_reads").named("x");
-            x.read("size", s.node("size").named("n").out("size"));
-            x.read("table", r.out("table"));
-            s.output(x.out("out")).named("out");
+            let x = s.add(Planted::LateReads).named("x");
+            x.read(In::size, s.add(Planted::Size).named("n").out(Out::size));
+            x.read(In::table, r.out(Out::table));
+            s.output(x.out(Out::out)).named("out");
         };
         let said = match mr_core::Program::compile(&built(text), &lib) {
             Ok(_) => String::new(),
@@ -674,20 +686,20 @@ fn the_members_of_a_work_group_are_given_the_adapter() {
         };
         component(vec![split("ks"), table("table").requires("zero")], vec![split("out")], f, |_| Box::new(Each), "")
     };
-    lib.components_mut().extend([("indices", mr_core::component_maker(indices)), ("each", mr_core::component_maker(each))]);
+    lib.components_mut().extend([(Planted::Indices.name(), mr_core::component_maker(indices)), (Planted::Each.name(), mr_core::component_maker(each))]);
     let want: Vec<u32> = (0..N).map(|k| zero_adapted(&Data { fast: false, seen: seen.clone() }, k, k + 4) as u32).collect();
     let g = built(|s| {
-        let ks = s.node("indices").named("ks");
-        ks.read("size", s.node("size").named("n").out("size"));
+        let ks = s.add(Planted::Indices).named("ks");
+        ks.read(In::size, s.add(Planted::Size).named("n").out(Out::size));
         let units = ["a", "b", "c"].map(|u| s.unit(&["cpu"]).cores(1).named(u));
-        let split = s.node("split").named("cut");
-        split.read("whole", ks.out("ks"));
-        let each = s.node("each").named("each").within(s.work_group(&units).named("all"));
-        each.read("ks", split.out("pieces"));
-        each.read("table", s.node("plain_table").named("t").out("table"));
-        let joined = s.node("join").named("joined");
-        joined.read("pieces", each.out("out"));
-        s.output(joined.out("whole")).named("out");
+        let split = s.add(Split).named("cut");
+        split.whole(ks.out(Out::ks));
+        let each = s.add(Planted::Each).named("each").within(s.work_group(&units).named("all"));
+        each.read(In::ks, split.pieces);
+        each.read(In::table, s.add(Planted::PlainTable).named("t").out(Out::table));
+        let joined = s.add(Join).named("joined");
+        joined.pieces(each.out(Out::out));
+        s.output(joined.whole).named("out");
     });
     let mut p = mr_core::Program::compile(&g, &lib).unwrap_or_else(|e| panic!("{e:?}"));
     for frame in 0..2 {

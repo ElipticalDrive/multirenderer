@@ -13,8 +13,15 @@ use std::sync::Arc;
 use mr_core::structure::{Edge, Gate, Structure};
 use mr_core::{Access, BuiltStructure, Component, Departs, Domain, DynNode, Empty, FnDecl, Io, KnobDecl, Library, Loss, Options, Port, Program, Read, Stored, Write, Why};
 use mr_parts::planted::{BRIGHT, bare};
+use mr_core::structure::generic::{Join, Split};
 
-mr_core::roles! { in { r#in } out { out } }
+mr_core::roles! { in { r#in, colour, view } out { out, colour } }
+
+mr_core::parts! {
+    Planted {
+        Bright = "bright", Seen = "seen", Over = "over", Asked = "asked", Half = "half",
+    }
+}
 
 const SIZE: [u32; 2] = [64, 40];
 
@@ -156,9 +163,9 @@ fn refused_at(loss: Loss, asked: Option<(u32, u32)>, coarse: f64) -> Option<Stri
         if let Some((headroom, precision)) = asked {
             view = view.field("headroom", f64::from(headroom)).field("precision", f64::from(precision));
         }
-        let b = s.node(bare::ABOVE).named("b").knob(COARSE.name, coarse);
-        b.read("view", view);
-        s.output(b.out("colour")).named("o");
+        let b = s.add(Planted::Bright).named("b").knob(COARSE.name, coarse);
+        b.read(In::view, view);
+        s.output(b.out(Out::colour)).named("o");
     });
     Program::compile_with(&g, &lib, Options::default()).err().map(|e| {
         assert!(e.iter().all(|e| *e == (Why::Value, "b")), "{e:?}");
@@ -342,20 +349,20 @@ fn a_colour_the_system_hands_on_arrives_as_written() {
     };
     for (name, way) in WAYS {
         let got = arrived(name, |s| {
-            let b = s.node(bare::ABOVE).named("b");
-            b.read("view", s.input(&f.input).named("view").field("w", 8).field("h", 4).field(f.knob, 2));
-            let seen = s.node("seen").named("seen");
-            way(seen.read("in", b.out("colour")));
-            s.output(seen.out("out")).named("o");
+            let b = s.add(Planted::Bright).named("b");
+            b.read(In::view, s.input(&f.input).named("view").field("w", 8).field("h", 4).field(f.knob, 2));
+            let seen = s.add(Planted::Seen).named("seen");
+            way(seen.read(In::r#in, b.out(Out::colour)));
+            s.output(seen.out(Out::out)).named("o");
         });
         hold(name.into(), got, written);
         let got = arrived(name, |s| {
-            let b = s.node(bare::ABOVE).named("b");
-            b.read("view", s.input(&f.input).named("view").field("w", 8).field("h", 4).field(f.knob, 2));
-            let (over, asked) = (s.node("over").named("over"), s.node("asked").named("asked"));
-            over.read("in", b.out("colour"));
-            way(asked.read("in", over.out("out")));
-            s.output(asked.out("out")).named("o");
+            let b = s.add(Planted::Bright).named("b");
+            b.read(In::view, s.input(&f.input).named("view").field("w", 8).field("h", 4).field(f.knob, 2));
+            let (over, asked) = (s.add(Planted::Over).named("over"), s.add(Planted::Asked).named("asked"));
+            over.read(In::r#in, b.out(Out::colour));
+            way(asked.read(In::r#in, over.out(Out::out)));
+            s.output(asked.out(Out::out)).named("o");
         });
         hold(format!("open functions over it across {name}"), got, written);
     }
@@ -364,17 +371,17 @@ fn a_colour_the_system_hands_on_arrives_as_written() {
         let name = if observed { "an observed edge of a producer" } else { "an output of a producer" };
         let got = arrived(name, |s| {
             let view = s.input(&f.input).named("view").field("w", 8).field("h", 4).field(f.knob, 2);
-            let (b, h) = (s.node(bare::ABOVE).named("b"), s.node(bare::HALVED).named("h"));
-            b.read("view", view);
-            h.read("view", view);
-            let within = h.read("colour", b.out("colour"));
+            let (b, h) = (s.add(Planted::Bright).named("b"), s.add(Planted::Half).named("h"));
+            b.read(In::view, view);
+            h.read(In::view, view);
+            let within = h.read(In::colour, b.out(Out::colour));
             match observed {
                 true => _ = within.observe("o"),
-                false => _ = s.output(b.out("colour")).named("o"),
+                false => _ = s.output(b.out(Out::colour)).named("o"),
             }
-            let seen = s.node("seen").named("seen");
-            seen.read("in", h.out("colour")).asynchronous();
-            s.output(seen.out("out")).named("seen");
+            let seen = s.add(Planted::Seen).named("seen");
+            seen.read(In::r#in, h.out(Out::colour)).asynchronous();
+            s.output(seen.out(Out::out)).named("seen");
         });
         hold(name.into(), got, written);
     }
@@ -382,15 +389,15 @@ fn a_colour_the_system_hands_on_arrives_as_written() {
     let got = arrived("a split and a join", |s| {
         let all = s.work_group(&[s.unit(&["cpu"]).cores(1).named("u"), s.unit(&["cpu"]).cores(1).named("v")]).named("all");
         let view = s.input(&f.input).named("view").field("w", 8).field("h", 4).field(f.knob, 2);
-        let (b, h) = (s.node(bare::ABOVE).named("b"), s.node(bare::HALVED).named("h").within(all));
-        let (cut, joined, seen) = (s.node("split").named("cut"), s.node("join").named("joined"), s.node("seen").named("seen"));
-        b.read("view", view);
-        cut.read("whole", b.out("colour"));
-        h.read("view", view);
-        h.read("colour", cut.out("pieces"));
-        joined.read("pieces", h.out("colour"));
-        seen.read("in", joined.out("whole"));
-        s.output(seen.out("out")).named("o");
+        let (b, h) = (s.add(Planted::Bright).named("b"), s.add(Planted::Half).named("h").within(all));
+        let (cut, joined, seen) = (s.add(Split).named("cut"), s.add(Join).named("joined"), s.add(Planted::Seen).named("seen"));
+        b.read(In::view, view);
+        cut.whole(b.out(Out::colour));
+        h.read(In::view, view);
+        h.read(In::colour, cut.pieces);
+        joined.pieces(h.out(Out::colour));
+        seen.read(In::r#in, joined.whole);
+        s.output(seen.out(Out::out)).named("o");
     });
     hold("a split and a join".into(), got, written.map(|c| c * 0.5));
     assert!(wrong.is_empty(), "handed on as another colour:\n{}", wrong.join("\n"));

@@ -14,8 +14,16 @@ use mr_testing::unopened;
 use mr_core::{Builds, BuiltStructure, Options, Program, Why};
 use mr_parts::Fed;
 use mr_testing::recorded;
-use mr_core::structure::{Input, InputSpec, Node, Structure, Unit};
+use mr_core::structure::{Input, InputSpec, Node, Part, Placed, Structure, Unit};
 use mr_testing::{built, link, placed, set_field};
+use mr_parts::parts::{
+    ChangesFaces, ChangesVolume, FaceHits, QueryHits, Shading, ViewCamera, VolumeQuery,
+};
+
+mr_core::roles! {
+    in { camera, faces, hits, lights, materials, pictures, query, sky, view, volume }
+    out { camera, colour, hits, query, volume }
+}
 
 const SIDE: u32 = 33;
 const MIDDLE: u32 = SIDE / 2;
@@ -34,16 +42,16 @@ struct Scene<'s> {
 
 impl<'s> Scene<'s> {
     /// The node `id` of `component`, in the scene's unit.
-    fn stage(self, component: &str, id: &str) -> Node<'s> {
-        placed(self.s.node(component).named(id), self.unit)
+    fn stage(self, component: impl Part, id: &str) -> Node<'s> {
+        placed(self.s.add(component).node().named(id), self.unit)
     }
 
     /// `prim` casting the camera's rays through the walk of the storage, `walk`.
     fn cast(self, walk: Node<'s>, prim: Node<'s>) {
-        walk.read("volume", self.store.out("volume"));
-        prim.read("camera", self.cam.out("camera"));
-        prim.read("query", walk.out("query"));
-        prim.read("view", self.view);
+        walk.read(In::volume, self.store.out(Out::volume));
+        prim.read(In::camera, self.cam.out(Out::camera));
+        prim.read(In::query, walk.out(Out::query));
+        prim.read(In::view, self.view);
     }
 }
 
@@ -60,11 +68,11 @@ fn viewing(s: &Structure, eye: [f32; 3], at: [f32; 3], gpu: bool) -> Scene<'_> {
         .chain([("tx", tx), ("ty", ty), ("tz", tz)])
         .fold(s.input("camera data").named("view"), |view, (name, v)| view.field(name, v));
     let cells = s.input("world").named("cells");
-    let cam = s.node("pinhole_camera").named("cam");
-    let store = s.node("dense_grid").named("store");
-    cam.read("view", view);
-    store.read("changes", cells);
-    Scene { s, view, cells, cam, store, unit }
+    let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+    let store = s.add(ChangesVolume::DenseGrid).named("store");
+    cam.view(view);
+    store.changes(cells);
+    Scene { s, view, cells, cam: cam.node(), store: store.node(), unit }
 }
 
 /// The block at cell (0, 0, 0), the eye looking at the point `at` of a side, its hits the output
@@ -77,12 +85,12 @@ fn block(eye: [f32; 3], at: [f32; 3], reference: bool, gpu: bool) -> BuiltStruct
             scene.cells.field(field, v);
         }
         let (walk, prim) = match reference {
-            true => ("brute_walk", "pixel_rays"),
-            false => ("dda", "primary"),
+            true => (VolumeQuery::BruteWalk, QueryHits::PixelRays),
+            false => (VolumeQuery::Dda, QueryHits::Primary),
         };
         let (walk, prim) = (scene.stage(walk, "walk"), scene.stage(prim, "prim"));
         scene.cast(walk, prim);
-        s.output(prim.out("hits")).named("hits");
+        s.output(prim.out(Out::hits)).named("hits");
     })
 }
 
@@ -198,12 +206,12 @@ fn world_scene(
             scene.view.field("textures", 1);
         }
         let shade = body(scene);
-        shade.read("materials", scene.cells);
-        shade.read("lights", scene.cells);
-        shade.read("sky", scene.cells);
-        shade.read("view", scene.view);
+        shade.read(In::materials, scene.cells);
+        shade.read(In::lights, scene.cells);
+        shade.read(In::sky, scene.cells);
+        shade.read(In::view, scene.view);
         if pictures {
-            shade.read("pictures", scene.cells);
+            shade.read(In::pictures, scene.cells);
         }
     })
 }
@@ -211,30 +219,30 @@ fn world_scene(
 /// Shaded primary rays over the dda, or (`reference`) the reference rays, walk and shading: the
 /// output `image`, and the shading.
 fn shaded(scene: Scene<'_>, reference: bool) -> Node<'_> {
-    let [walk, prim, shade] = match reference {
-        true => ["brute_walk", "pixel_rays", "material_shade"],
-        false => ["dda", "primary", "face_shade"],
+    let (walk, prim, shade) = match reference {
+        true => (VolumeQuery::BruteWalk, QueryHits::PixelRays, Shading::MaterialShade),
+        false => (VolumeQuery::Dda, QueryHits::Primary, Shading::FaceShade),
     };
     let walk = scene.stage(walk, "walk");
     let prim = scene.stage(prim, "prim");
     let shade = scene.stage(shade, "shade");
     scene.cast(walk, prim);
-    shade.read("hits", prim.out("hits"));
-    scene.s.output(shade.out("colour")).named("image");
+    shade.read(In::hits, prim.out(Out::hits));
+    scene.s.output(shade.out(Out::colour)).named("image");
     shade
 }
 
 /// Shaded hits of the world's faces drawn.
 fn drawn(scene: Scene<'_>) -> Node<'_> {
-    let exposed = scene.s.node("exposed_faces").named("exposed");
-    let raster = scene.stage("face_raster", "raster");
-    let shade = scene.stage("face_shade", "shade");
-    exposed.read("changes", scene.cells);
-    raster.read("faces", exposed.out("faces"));
-    raster.read("camera", scene.cam.out("camera"));
-    raster.read("view", scene.view);
-    shade.read("hits", raster.out("hits"));
-    scene.s.output(shade.out("colour")).named("image");
+    let exposed = scene.s.add(ChangesFaces::ExposedFaces).named("exposed");
+    let raster = scene.stage(FaceHits::FaceRaster, "raster");
+    let shade = scene.stage(Shading::FaceShade, "shade");
+    exposed.changes(scene.cells);
+    raster.read(In::faces, exposed.faces);
+    raster.read(In::camera, scene.cam.out(Out::camera));
+    raster.read(In::view, scene.view);
+    shade.read(In::hits, raster.out(Out::hits));
+    scene.s.output(shade.out(Out::colour)).named("image");
     shade
 }
 

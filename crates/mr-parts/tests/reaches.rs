@@ -6,6 +6,12 @@
 //! stale the nodes reading it alone.
 use mr_core::{Builds, Options, Program};
 use mr_testing::{all_on_gpu, built, compiled, frame_stored, link, on_gpu, set_field, structure, unopened};
+use mr_parts::parts::{
+    ChangesQuery, ChangesVolume, LightShares, Nodes, QueryHits, ShareSamples, ViewCamera,
+    VolumeQuery,
+};
+
+mr_core::roles! { in { camera, changes, hits, lights, query, view, volume } out { query, share, changes, volume } }
 
 const SCREEN: [u32; 2] = [64, 40];
 
@@ -33,37 +39,37 @@ fn feed(path: &str) -> Option<mr_parts::NewFeed> {
 }
 
 /// What makes the cells into what a query takes (none: the changes as they are), the port, the query.
-type Way<'a> = (Option<&'a str>, &'static str, &'a str);
+type Way = (Option<Nodes>, (In, Out), Nodes);
 
 /// The share `technique` finds of the light at points up to 12 each side of the origin, its rays
 /// going `way`, the light reaching as far as `reach`; none where no device opens or runs it.
-fn shares(lib: &mr_core::Library, technique: &str, way: Way, reach: f64, gpu: bool) -> Option<Vec<f32>> {
-    let (store, port, query) = way;
+fn shares(lib: &mr_core::Library, technique: Nodes, way: Way, reach: f64, gpu: bool) -> Option<Vec<f32>> {
+    let (store, (taken, given), query) = way;
     let mut g = built(|s| {
         let view = s.input("camera data").named("view").field("w", 64).field("h", 40).field("light_reach", reach);
         let world = s.input("world").named("world");
-        let [cam, walk, prim, share, read] =
-            [("pinhole_camera", "cam"), (query, "walk"), ("primary", "prim"), (technique, "share"), ("share_probe", "read")].map(|(c, id)| s.node(c).named(id));
-        cam.read("view", view);
+        let (cam, walk, prim) = (s.add(ViewCamera::PinholeCamera).named("cam"), s.add(query).named("walk"), s.add(QueryHits::Primary).named("prim"));
+        let (share, read) = (s.add(technique).named("share"), s.add(ShareSamples::ShareProbe).named("read"));
+        cam.view(view);
         match store {
             Some(store) => {
-                let store = s.node(store).named("store");
-                store.read("changes", world);
-                walk.read(port, store.out(port));
+                let store = s.add(store).named("store");
+                store.read(In::changes, world);
+                walk.read(taken, store.out(given));
             }
-            None => _ = walk.read(port, world),
+            None => _ = walk.read(taken, world),
         }
-        prim.read("camera", cam.out("camera"));
-        prim.read("query", walk.out("query"));
-        prim.read("view", view);
-        share.read("hits", prim.out("hits"));
-        share.read("view", view);
-        share.read("camera", cam.out("camera"));
-        share.read("lights", world);
-        share.read("query", walk.out("query"));
-        read.read("share", share.out("share"));
-        read.read("view", view);
-        s.output(read.out("samples")).named("samples");
+        prim.camera(cam.camera);
+        prim.query(walk.out(Out::query));
+        prim.view(view);
+        share.read(In::hits, prim.hits);
+        share.read(In::view, view);
+        share.read(In::camera, cam.camera);
+        share.read(In::lights, world);
+        share.read(In::query, walk.out(Out::query));
+        read.share(share.out(Out::share));
+        read.view(view);
+        s.output(read.samples).named("samples");
     });
     mr_testing::node_mut(&mut g, "read").knobs.push(("lights".into(), 1.0));
     if gpu {
@@ -73,19 +79,21 @@ fn shares(lib: &mr_core::Library, technique: &str, way: Way, reach: f64, gpu: bo
     let p = match Program::compile_with(&g, lib, options) {
         // A storage read by the CPU alone.
         Err(e) if unopened(&e) || gpu && e.iter().any(|e| e.why == mr_core::Why::Unfit) => return None,
-        p => p.unwrap_or_else(|e| panic!("{technique} by {way:?}, gpu {gpu}: {e:?}")),
+        p => p.unwrap_or_else(|e| panic!("{technique:?} by {way:?}, gpu {gpu}: {e:?}")),
     };
     let mut p = fed(p, feed);
     let words = mr_testing::words::<Vec<(String, Vec<u32>)>>(frame_stored(&mut p, SCREEN).unwrap()).swap_remove(0).1;
     Some(words.as_chunks::<4>().0.iter().map(|w| f32::from_bits(w[0])).collect())
 }
 
-const PLAIN: Way = (Some("dense_grid"), "volume", "brute_walk");
+const VOLUME: (In, Out) = (In::volume, Out::volume);
+
+const PLAIN: Way = (Some(Nodes::ChangesVolume(ChangesVolume::DenseGrid)), VOLUME, Nodes::VolumeQuery(VolumeQuery::BruteWalk));
 
 /// The shares behind the wall by the plain search of the cells: of points within 12 each side,
 /// those with y from -8 to 0 and z from -8 to 8 hidden, 2 in 9.
 fn hidden(lib: &mr_core::Library, reach: f64) -> Vec<f32> {
-    let want = shares(lib, "light_rays", PLAIN, reach, false).expect("the CPU");
+    let want = shares(lib, Nodes::LightShares(LightShares::LightRays), PLAIN, reach, false).expect("the CPU");
     let part = want.iter().filter(|&&s| s == 0.0).count() as f64 / want.len() as f64;
     assert!((part - 2.0 / 9.0).abs() < 0.03, "{part} hidden at {reach}");
     want
@@ -101,11 +109,11 @@ fn a_wall_beyond_the_light_s_reach_shadows_nothing() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     let want = hidden(&lib, 2000.0);
-    for (technique, gpu) in [("light_rays", false), ("light_rays", true)] {
-        let of = |reach| shares(&lib, technique, (Some("dense_grid"), "volume", "dda"), reach, gpu);
+    for (technique, gpu) in [(Nodes::LightShares(LightShares::LightRays), false), (Nodes::LightShares(LightShares::LightRays), true)] {
+        let of = |reach| shares(&lib, technique, (Some(Nodes::ChangesVolume(ChangesVolume::DenseGrid)), VOLUME, Nodes::VolumeQuery(VolumeQuery::Dda)), reach, gpu);
         let (Some(near), Some(far)) = (of(1000.0), of(2000.0)) else { continue };
-        assert!(near.iter().all(|&s| s == 1.0), "{technique}, gpu {gpu}: shadowed from beyond the reach");
-        assert!(!off(&far, &want), "{technique}, gpu {gpu}: not shadowed within the reach");
+        assert!(near.iter().all(|&s| s == 1.0), "{technique:?}, gpu {gpu}: shadowed from beyond the reach");
+        assert!(!off(&far, &want), "{technique:?}, gpu {gpu}: not shadowed within the reach");
     }
 }
 
@@ -116,24 +124,24 @@ fn the_longest_rays_meet_what_stands_far_and_end() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     let made = lib.made();
-    let alike = |name: &str| {
-        let ty = made.type_name(made.part(name).expect("listed")).expect("typed");
+    let alike = |of: Nodes| {
+        let ty = made.type_name(made.part(of.name()).expect("listed")).expect("typed");
         let all = made.of_type(ty).filter(|p| matches!(p.meaning, Some(mr_core::Meaning::Compared | mr_core::Meaning::Reference)));
-        all.map(|p| p.name).collect::<Vec<_>>()
+        all.map(|p| p.name.parse::<Nodes>().unwrap()).collect::<Vec<_>>()
     };
     let mut ways: Vec<Way> = vec![];
-    ways.extend(alike("dense_grid").into_iter().map(|s| (Some(s), "volume", "dda")));
-    ways.extend(alike("dda").into_iter().map(|q| (Some("dense_grid"), "volume", q)));
-    ways.extend(alike("cell_walk").into_iter().map(|q| (None, "changes", q)));
+    ways.extend(alike(Nodes::ChangesVolume(ChangesVolume::DenseGrid)).into_iter().map(|s| (Some(s), VOLUME, Nodes::VolumeQuery(VolumeQuery::Dda))));
+    ways.extend(alike(Nodes::VolumeQuery(VolumeQuery::Dda)).into_iter().map(|q| (Some(Nodes::ChangesVolume(ChangesVolume::DenseGrid)), VOLUME, q)));
+    ways.extend(alike(Nodes::ChangesQuery(ChangesQuery::CellWalk)).into_iter().map(|q| (None, (In::changes, Out::changes), q)));
     let want = hidden(&lib, 65536.0);
     let mut wrong = vec![];
     for way in ways {
-        let apis = &made.part(way.2).expect("listed").component.functions;
+        let apis = &made.part(way.2.name()).expect("listed").component.functions;
         for (api, gpu) in [("scalar", false), ("wgsl", true)] {
             if !apis.iter().any(|f| f.domain == mr_core::Domain::Open && f.apis.contains(&api)) {
                 continue;
             }
-            let Some(got) = shares(&lib, "light_rays", way, 65536.0, gpu) else { continue };
+            let Some(got) = shares(&lib, Nodes::LightShares(LightShares::LightRays), way, 65536.0, gpu) else { continue };
             if off(&got, &want) {
                 wrong.push(format!("{way:?} {api}: {} of {} hidden", got.iter().filter(|&&s| s == 0.0).count(), got.len()));
             }

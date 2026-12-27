@@ -7,6 +7,11 @@ use mr_core::{Builds, Component, BuiltStructure, Options, Program, Why};
 use mr_parts::planted;
 use mr_parts::planted::bare::{bright, found, half, library};
 use mr_testing::{built, placed};
+use mr_core::structure::Part as _;
+
+mr_core::roles! { in { colour, view } out { colour } }
+
+mr_core::parts! { Planted { Bright = "bright", Half = "half" } }
 
 /// The structure at `headroom`, its outputs `half` and, if `both`, `bright` (an edge observed is
 /// not fused), its nodes on the GPU if `gpu`.
@@ -15,14 +20,14 @@ fn structure(headroom: u32, both: bool, gpu: bool) -> BuiltStructure {
     built(|s| {
         let unit = gpu.then(|| s.unit(&["gpu"]).named("gpu"));
         let view = s.input(&f.input).named("view").field("w", 8).field("h", 4).field(f.knob, headroom as i32);
-        let b = placed(s.node("bright").named("b"), unit);
-        let h = placed(s.node("half").named("h"), unit);
-        b.read("view", view);
-        h.read("view", view);
-        h.read("colour", b.out("colour"));
-        s.output(h.out("colour")).named("half");
+        let b = placed(s.add(Planted::Bright).named("b"), unit);
+        let h = placed(s.add(Planted::Half).named("h"), unit);
+        b.read(In::view, view);
+        h.read(In::view, view);
+        h.read(In::colour, b.out(Out::colour));
+        s.output(h.out(Out::colour)).named("half");
         if both {
-            s.output(b.out("colour")).named("bright");
+            s.output(b.out(Out::colour)).named("bright");
         }
     })
 }
@@ -126,8 +131,8 @@ fn a_form_an_api_s_extension_lacks_is_refused() {
     };
     lib.components_mut().retain(|(n, _)| !["bright", "half"].contains(n));
     lib.components_mut().extend([
-        ("bright", mr_core::component_maker(planted(bright))),
-        ("half", mr_core::component_maker(planted(half))),
+        (Planted::Bright.name(), mr_core::component_maker(planted(bright))),
+        (Planted::Half.name(), mr_core::component_maker(planted(half))),
     ]);
     let why = refused(&lib);
     for api in [native, text] {

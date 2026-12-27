@@ -5,6 +5,7 @@
 //! level, by the rays a camera gives of them.
 use mr_core::{BuiltStructure, Options, Program};
 use mr_testing::{built, made, placed, stored_words};
+use mr_parts::parts::{CameraSamples, ViewCamera};
 
 /// Pixels across and down.
 const SIDE: u32 = 5;
@@ -18,12 +19,12 @@ fn rays(eye: [f32; 3], target: [f32; 3], gpu: bool) -> BuiltStructure {
         let view = s.input("camera data").named("view");
         let view = view.field("w", f64::from(SIDE)).field("h", f64::from(SIDE));
         let view = pose.fold(view, |view, (name, v)| view.field(name, f64::from(v)));
-        let cam = placed(s.node("orthographic_camera").named("cam"), unit);
-        let probe = placed(s.node("ray_probe").named("probe"), unit);
-        cam.read("view", view);
-        probe.read("camera", cam.out("camera"));
-        probe.read("view", view);
-        s.output(probe.out("rays")).named("rays");
+        let cam = placed(s.add(ViewCamera::OrthographicCamera).named("cam"), unit);
+        let probe = placed(s.add(CameraSamples::RayProbe).named("probe"), unit);
+        cam.view(view);
+        probe.camera(cam.camera);
+        probe.view(view);
+        s.output(probe.rays).named("rays");
     })
 }
 
@@ -74,12 +75,12 @@ fn the_view_inputs_level_knob_hands_on_level_views_of_arbitrary_views() {
             .field("w", 9)
             .field("h", 7)
             .field("level", 1);
-        let cam = s.node("pinhole_camera").named("cam");
-        cam.read("view", view);
-        let probe = s.node("ray_probe").named("probe");
-        probe.read("camera", cam.out("camera"));
-        probe.read("view", view);
-        s.output(probe.out("rays"));
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        cam.view(view);
+        let probe = s.add(CameraSamples::RayProbe).named("probe");
+        probe.camera(cam.camera);
+        probe.view(view);
+        s.output(probe.rays);
         s.output(view).named("given");
     });
     let mut p = Program::compile(&g, &mr_parts::library()).unwrap();

@@ -39,8 +39,16 @@ use std::time::Instant;
 use mr_core::compile::{Format, Output, Shared};
 use mr_core::{Access, Builds, BuiltStructure, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Library, Merge, Options, Port, Program, Read, Stored, Value, Write};
 use mr_testing::{Framed, built, opened, structure, show, unopened};
+use mr_core::structure::Part as _;
 
-mr_core::roles! { in { r#in } out { out, more } }
+mr_core::roles! { in { r#in, with } out { out, more } }
+
+mr_core::parts! {
+    Planted {
+        Step = "step", Gather = "gather", Beside = "beside", Relay = "relay", Total = "total",
+        Relays = "relays",
+    }
+}
 
 /// The structure's shaded output and the two given beside it.
 const SHOWN: &str = "image";
@@ -341,12 +349,12 @@ fn an_output_a_part_of_its_own_makes_costs_nothing_while_not_asked_for() {
     // `both` is read by `a` and `b`, `alone` by `c`: five parts, three making an output.
     let [both, a, b, alone, c] = [0, 1, 2, 3, 4];
     let g = built(|s| {
-        let source = |name, at: usize| s.node("step").named(name).knob("at", at as i32);
+        let source = |name, at: usize| s.add(Planted::Step).named(name).knob("at", at as i32);
         let (shared, own) = (source("both", both), source("alone", alone));
         for (name, at, from) in [("a", a, shared), ("b", b, shared), ("c", c, own)] {
-            let n = s.node("gather").named(name).knob("at", at as i32);
-            n.read("in", from.out("out")).asynchronous();
-            s.output(n.out("out")).named(name);
+            let n = s.add(Planted::Gather).named(name).knob("at", at as i32);
+            n.read(In::r#in, from.out(Out::out)).asynchronous();
+            s.output(n.out(Out::out)).named(name);
         }
     });
     let runs: Runs = Arc::default();
@@ -437,7 +445,7 @@ fn relaying(runs: &Runs) -> Library {
         })));
     }
     let (runs, once) = (runs.clone(), function.clone());
-    lib.components_mut().push(("total", mr_core::component_maker(move || {
+    lib.components_mut().push((Planted::Total.name(), mr_core::component_maker(move || {
         let (runs, mut run) = (runs.clone(), once("run", 1, 0));
         run.reads.push(Read::State);
         run.writes.push(Write::State);
@@ -449,7 +457,7 @@ fn relaying(runs: &Runs) -> Library {
             ..Component::new("A planted node.", mr_core::node_maker(move |k| Box::new(Total(runs.clone(), k.get("at") as usize, vec![]))))
         }
     })));
-    lib.components_mut().push(("beside", mr_core::component_maker(move || Component {
+    lib.components_mut().push((Planted::Beside.name(), mr_core::component_maker(move || Component {
         inputs: vec![taken("in"), steps("with")],
         outputs: vec![taken("out")],
         functions: vec![function("run", 2, 0)],
@@ -463,29 +471,29 @@ fn relaying(runs: &Runs) -> Library {
 /// `b`. What gives them is a producer, or (`callers`) the caller's part, which shows `b` too.
 fn given_twice(one_node: bool, callers: bool) -> BuiltStructure {
     built(|s| {
-        let node = |component: &'static str, name: &'static str, at: usize| s.node(component).named(name).knob("at", at as i32);
-        let made = node("step", "made", 0);
-        let x = node(if one_node { "relays" } else { "relay" }, "x", 1);
-        x.read("in", made.out("out"));
+        let node = |component: Planted, name: &'static str, at: usize| s.add(component).named(name).knob("at", at as i32);
+        let made = node(Planted::Step, "made", 0);
+        let x = node(if one_node { Planted::Relays } else { Planted::Relay }, "x", 1);
+        x.read(In::r#in, made.out(Out::out));
         let second = match one_node {
-            true => x.out("more"),
+            true => x.out(Out::more),
             false => {
-                let y = node("relay", "y", 2);
-                y.read("in", made.out("out"));
-                y.out("out")
+                let y = node(Planted::Relay, "y", 2);
+                y.read(In::r#in, made.out(Out::out));
+                y.out(Out::out)
             }
         };
-        let (a, b) = (node("total", "a", 3), node("total", "b", 4));
-        a.read("in", x.out("out")).asynchronous();
-        b.read("in", second).asynchronous();
+        let (a, b) = (node(Planted::Total, "a", 3), node(Planted::Total, "b", 4));
+        a.read(In::r#in, x.out(Out::out)).asynchronous();
+        b.read(In::r#in, second).asynchronous();
         for (name, total) in [("a", a), ("b", b)] {
             let shown = match callers {
-                false => total.out("out"),
+                false => total.out(Out::out),
                 true => {
-                    let beside = s.node("beside").named(if name == "a" { "beside_a" } else { "beside_b" });
-                    beside.read("in", total.out("out")).asynchronous();
-                    beside.read("with", made.out("out"));
-                    beside.out("out")
+                    let beside = s.add(Planted::Beside).named(if name == "a" { "beside_a" } else { "beside_b" });
+                    beside.read(In::r#in, total.out(Out::out)).asynchronous();
+                    beside.read(In::with, made.out(Out::out));
+                    beside.out(Out::out)
                 }
             };
             s.output(shown).named(name);

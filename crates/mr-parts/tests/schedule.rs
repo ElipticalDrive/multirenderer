@@ -24,7 +24,9 @@ use mr_core::{
 use mr_core::structure::{Gate, Structure};
 use mr_testing::built;
 
-mr_core::roles! { out { out } }
+mr_core::roles! { in { a, b, r#in } out { out } }
+
+mr_core::parts! { Planted { Source = "source", One = "one", Two = "two" } }
 
 /// What the planted nodes of a program did, and what holds them.
 struct Seen {
@@ -160,18 +162,18 @@ fn until(p: &mut Program, what: &str, is: impl Fn() -> bool) {
 fn chains(n: usize, held: bool) -> impl FnOnce(&Structure) {
     move |s: &Structure| {
         for k in 0..n {
-            let part = |component: &str, letter: &str, at: usize| {
-                s.node(component).named(&format!("{letter}{k}")).knob("id", f64::from((4 * k + at) as u32))
+            let part = |component: Planted, letter: &str, at: usize| {
+                s.add(component).named(&format!("{letter}{k}")).knob("id", f64::from((4 * k + at) as u32))
             };
-            let producer = |component: &str, letter: &str, at: usize| {
+            let producer = |component: Planted, letter: &str, at: usize| {
                 part(component, letter, at).knob("held", f64::from(u8::from(held)))
             };
-            let (a, b) = (producer("source", "a", 0), producer("one", "b", 1));
-            let (c, r) = (producer("one", "c", 2), part("one", "r", 3));
-            b.read("in", a.out("out")).asynchronous();
-            c.read("in", b.out("out")).asynchronous();
-            r.read("in", c.out("out")).asynchronous();
-            s.output(r.out("out")).named(&format!("r{k}"));
+            let (a, b) = (producer(Planted::Source, "a", 0), producer(Planted::One, "b", 1));
+            let (c, r) = (producer(Planted::One, "c", 2), part(Planted::One, "r", 3));
+            b.read(In::r#in, a.out(Out::out)).asynchronous();
+            c.read(In::r#in, b.out(Out::out)).asynchronous();
+            r.read(In::r#in, c.out(Out::out)).asynchronous();
+            s.output(r.out(Out::out)).named(&format!("r{k}"));
         }
     }
 }
@@ -219,10 +221,10 @@ fn a_part_runs_only_once_its_inputs_are_there() {
         // The gate is a part of its own, which needs the source's value.
         let seen = Seen::new(if deterministic { u64::MAX } else { 0 });
         let mut p = planted(&seen, |s: &Structure| {
-            let s_2 = s.node("source").named("s").knob("id", 0).knob("held", 1);
-            let r = s.node("one").named("r").knob("id", 1);
-            r.read("in", s_2.out("out")).asynchronous().gate(Gate::default().knob("latency", 0));
-            s.output(r.out("out")).named("r");
+            let s_2 = s.add(Planted::Source).named("s").knob("id", 0).knob("held", 1);
+            let r = s.add(Planted::One).named("r").knob("id", 1);
+            r.read(In::r#in, s_2.out(Out::out)).asynchronous().gate(Gate::default().knob("latency", 0));
+            s.output(r.out(Out::out)).named("r");
         }, deterministic);
         let traffic = p.traffic();
         if !deterministic {
@@ -254,14 +256,14 @@ fn a_part_runs_only_once_its_inputs_are_there() {
 }
 
 fn two_into_one(s: &Structure) {
-    let c = s.node("source").named("c").knob("id", 0);
-    let a = s.node("one").named("a").knob("id", 1);
-    let b = s.node("source").named("b").knob("id", 2);
-    let r = s.node("two").named("r").knob("id", 3);
-    a.read("in", c.out("out")).asynchronous();
-    r.read("a", a.out("out")).asynchronous();
-    r.read("b", b.out("out")).asynchronous().knob("waiting", 2);
-    s.output(r.out("out")).named("r");
+    let c = s.add(Planted::Source).named("c").knob("id", 0);
+    let a = s.add(Planted::One).named("a").knob("id", 1);
+    let b = s.add(Planted::Source).named("b").knob("id", 2);
+    let r = s.add(Planted::Two).named("r").knob("id", 3);
+    a.read(In::r#in, c.out(Out::out)).asynchronous();
+    r.read(In::a, a.out(Out::out)).asynchronous();
+    r.read(In::b, b.out(Out::out)).asynchronous().knob("waiting", 2);
+    s.output(r.out(Out::out)).named("r");
 }
 
 #[test]
@@ -293,13 +295,13 @@ fn a_cycle_of_asynchronous_edges_does_not_wait_on_itself() {
     for deterministic in [false, true] {
         let seen = Seen::new(0);
         let text = |s: &Structure| {
-            let a = s.node("one").named("a").knob("id", 0);
-            let b = s.node("one").named("b").knob("id", 1);
-            let r = s.node("one").named("r").knob("id", 2);
-            b.read("in", a.out("out")).asynchronous();
-            a.read("in", b.out("out")).asynchronous();
-            r.read("in", a.out("out")).asynchronous();
-            s.output(r.out("out")).named("r");
+            let a = s.add(Planted::One).named("a").knob("id", 0);
+            let b = s.add(Planted::One).named("b").knob("id", 1);
+            let r = s.add(Planted::One).named("r").knob("id", 2);
+            b.read(In::r#in, a.out(Out::out)).asynchronous();
+            a.read(In::r#in, b.out(Out::out)).asynchronous();
+            r.read(In::r#in, a.out(Out::out)).asynchronous();
+            s.output(r.out(Out::out)).named("r");
         };
         let mut p = planted(&seen, text, deterministic);
         until(&mut p, "the cycle stopped", || seen.runs_of(0) >= 10 && seen.runs_of(1) >= 10);
@@ -319,12 +321,12 @@ fn a_cycle_of_asynchronous_edges_does_not_wait_on_itself() {
 fn a_cycle_each_of_which_waits_to_be_wanted_goes_on_as_the_caller_asks() {
     let seen = Seen::new(0);
     let mut p = planted(&seen, |s: &Structure| {
-        let node = |name: &str, id: i32| s.node("one").named(name).knob("id", id);
+        let node = |name: &str, id: i32| s.add(Planted::One).named(name).knob("id", id);
         let (a, b, r) = (node("a", 0).knob("held", 1), node("b", 1).knob("held", 1), node("r", 2));
-        b.read("in", a.out("out")).asynchronous();
-        a.read("in", b.out("out")).asynchronous();
-        r.read("in", a.out("out")).asynchronous();
-        s.output(r.out("out")).named("r");
+        b.read(In::r#in, a.out(Out::out)).asynchronous();
+        a.read(In::r#in, b.out(Out::out)).asynchronous();
+        r.read(In::r#in, a.out(Out::out)).asynchronous();
+        s.output(r.out(Out::out)).named("r");
     }, false);
     // One asking starts `a`, and `b` is wanted by it.
     values(&mut p).unwrap();
@@ -342,12 +344,12 @@ fn a_cycle_each_of_which_waits_to_be_wanted_goes_on_as_the_caller_asks() {
 #[test]
 fn a_failing_producer_fails_the_program() {
     let text = |s: &Structure| {
-        let s_2 = s.node("source").named("s").knob("id", 0).knob("crash_at", 3);
-        let b = s.node("one").named("b").knob("id", 1);
-        let r = s.node("one").named("r").knob("id", 2);
-        b.read("in", s_2.out("out")).asynchronous();
-        r.read("in", b.out("out")).asynchronous();
-        s.output(r.out("out")).named("r");
+        let s_2 = s.add(Planted::Source).named("s").knob("id", 0).knob("crash_at", 3);
+        let b = s.add(Planted::One).named("b").knob("id", 1);
+        let r = s.add(Planted::One).named("r").knob("id", 2);
+        b.read(In::r#in, s_2.out(Out::out)).asynchronous();
+        r.read(In::r#in, b.out(Out::out)).asynchronous();
+        s.output(r.out(Out::out)).named("r");
     };
     let fails = |deterministic: bool| {
         let mut p = planted(&Seen::new(0), text, deterministic);
@@ -373,12 +375,12 @@ fn dropping_the_program_stops_every_task() {
     let seen = Seen::new(0);
     // Any number may wait: the producers never have to.
     let text = |s: &Structure| {
-        let a = s.node("source").named("a").knob("id", 0);
-        let b = s.node("one").named("b").knob("id", 1);
-        let r = s.node("one").named("r").knob("id", 2);
-        b.read("in", a.out("out")).asynchronous().knob("waiting", f64::INFINITY);
-        r.read("in", b.out("out")).asynchronous().knob("waiting", f64::INFINITY);
-        s.output(r.out("out")).named("r");
+        let a = s.add(Planted::Source).named("a").knob("id", 0);
+        let b = s.add(Planted::One).named("b").knob("id", 1);
+        let r = s.add(Planted::One).named("r").knob("id", 2);
+        b.read(In::r#in, a.out(Out::out)).asynchronous().knob("waiting", f64::INFINITY);
+        r.read(In::r#in, b.out(Out::out)).asynchronous().knob("waiting", f64::INFINITY);
+        s.output(r.out(Out::out)).named("r");
     };
     let mut p = planted(&seen, text, false);
     values(&mut p).unwrap();

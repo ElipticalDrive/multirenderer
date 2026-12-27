@@ -31,24 +31,24 @@ hits are cut before the shading and the colours joined after it:
 +let core = s.unit(&["cpu"]).cores(1).named("core");
 +let card = s.unit(&["gpu"]).named("card");
 +let both = s.work_group(&[core, card]).named("both");
-+let cut = s.node("split").named("cut");
++let cut = s.add(Split).named("cut");
 +let shade = s.add(LitShading::LitShade).named("shade").within(both);
-+let joined = s.node("join").named("joined");
++let joined = s.add(Join).named("joined");
  cam.view(view);
 @@
  prim.query(walk.query);
 -shade.hits(prim.hits);
-+cut.read("whole", prim.hits);
-+shade.hits(cut.out("pieces"));
++cut.whole(prim.hits);
++shade.hits(cut.pieces);
  shade.materials(world);
 @@
  shade.view(view);
 -s.output(shade.colour).named("image");
-+joined.read("pieces", shade.colour);
-+s.output(joined.out("whole")).named("image");
++joined.pieces(shade.colour);
++s.output(joined.whole).named("image");
 ```
 
-`split` and `join` have no Rust type of their own, so they and their ports are named as text. The
+`Split` and `Join` are nodes of any type of value (`mr_core::structure::generic`). The
 picture is equal to that of `spine` in every pixel.
 
 ## The frame before

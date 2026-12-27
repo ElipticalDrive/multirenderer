@@ -15,8 +15,11 @@ use mr_core::{
     input, worker, Why,
 };
 use mr_testing::built;
+use mr_parts::parts::{ChangesVolume, QueryHits, Shading, ViewCamera, VolumeQuery};
 
 mr_core::roles! { in { r#in } out { out } }
+
+mr_core::parts! { Planted { Pass0 = "pass_0" } }
 
 const SCREEN: [u32; 2] = [4, 3];
 /// What a worker started by this test serves: a structure's text.
@@ -97,9 +100,9 @@ fn passed(ty: &str, k: usize, fields: &[(&str, i32)]) -> BuiltStructure {
         for &(field, v) in fields {
             i = i.field(field, v);
         }
-        let p = s.node(&format!("pass_{k}")).named("p");
-        p.read("in", i);
-        s.output(p.out("out")).named("o");
+        let p = s.add(planted().listing(&format!("pass_{k}")).unwrap_or_else(|e| panic!("{e}"))).named("p");
+        p.read(In::r#in, i);
+        s.output(p.out(Out::out)).named("o");
     })
 }
 
@@ -178,9 +181,9 @@ fn unread_mismatched_and_shown_inputs() {
     let text = built(|s| {
         let i = s.input(a).named("i");
         s.input(b).named("unused");
-        let p = s.node("pass_0").named("p");
-        p.read("in", i);
-        s.output(p.out("out")).named("o");
+        let p = s.add(Planted::Pass0).named("p");
+        p.read(In::r#in, i);
+        s.output(p.out(Out::out)).named("o");
     });
     let mut p = Program::compile(&text, &lib).unwrap();
     assert_eq!(p.inputs().len(), 1);
@@ -302,25 +305,24 @@ fn two_cameras_of_two_sizes_feed_two_outputs() {
         };
         let (big, small) = (view("big", 40, 30), view("small", 16, 8));
         let world = s.input("world").named("world");
-        let store = s.node("dense_grid").named("store");
-        let walk = s.node("dda").named("walk");
-        store.read("changes", world);
-        walk.read("volume", store.out("volume"));
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        let walk = s.add(VolumeQuery::Dda).named("walk");
+        store.changes(world);
+        walk.volume(store.volume);
         for (size, view) in [("big", big), ("small", small)] {
-            let part = |component: &str, name: &str| s.node(component).named(&format!("{name}_{size}"));
-            let cam = part("pinhole_camera", "cam");
-            let prim = part("primary", "prim");
-            let shade = part("face_shade", "shade");
-            cam.read("view", view);
-            prim.read("camera", cam.out("camera"));
-            prim.read("query", walk.out("query"));
-            shade.read("hits", prim.out("hits"));
-            prim.read("view", view);
-            shade.read("view", view);
-            shade.read("materials", world);
-            shade.read("lights", world);
-            shade.read("sky", world);
-            s.output(shade.out("colour")).named(&format!("{size}_image"));
+            let cam = s.add(ViewCamera::PinholeCamera).named(&format!("cam_{size}"));
+            let prim = s.add(QueryHits::Primary).named(&format!("prim_{size}"));
+            let shade = s.add(Shading::FaceShade).named(&format!("shade_{size}"));
+            cam.view(view);
+            prim.camera(cam.camera);
+            prim.query(walk.query);
+            shade.hits(prim.hits);
+            prim.view(view);
+            shade.view(view);
+            shade.materials(world);
+            shade.lights(world);
+            shade.sky(world);
+            s.output(shade.colour).named(&format!("{size}_image"));
         }
     });
     let mut p = mr_testing::fed(Program::compile(&two, &lib).unwrap_or_else(|e| panic!("{e:?}")));

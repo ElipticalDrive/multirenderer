@@ -12,8 +12,16 @@ use mr_core::{
 };
 use mr_parts::planted;
 use mr_testing::{built, placed};
+use mr_core::structure::Part as _;
 
-mr_core::roles! { in { x } out { out } }
+mr_core::roles! { in { x, a, b, size, view } out { out, size } }
+
+mr_core::parts! {
+    Planted {
+        Size = "size", Asker = "asker", PlainView = "plain_view", TwoAsking = "two_asking",
+        OwningPrecision = "owning_precision", OwningOther = "owning_other",
+    }
+}
 
 const SIZE: [u32; 2] = [16, 12];
 
@@ -78,12 +86,12 @@ fn owning(name: &'static str) -> Component {
 fn library(sources: &recorded::Sources) -> Library {
     let mut lib = recorded::recording(mr_parts::library(), sources, |_| true);
     lib.components_mut().extend([
-        ("size", mr_core::component_maker(|| planted::size(&SIZE, apis()))),
-        ("asker", mr_core::component_maker(asker)),
-        ("plain_view", mr_core::component_maker(plain_view)),
-        ("two_asking", mr_core::component_maker(two_views)),
-        ("owning_precision", mr_core::component_maker(|| owning("precision"))),
-        ("owning_other", mr_core::component_maker(|| owning("other"))),
+        (Planted::Size.name(), mr_core::component_maker(|| planted::size(&SIZE, apis()))),
+        (Planted::Asker.name(), mr_core::component_maker(asker)),
+        (Planted::PlainView.name(), mr_core::component_maker(plain_view)),
+        (Planted::TwoAsking.name(), mr_core::component_maker(two_views)),
+        (Planted::OwningPrecision.name(), mr_core::component_maker(|| owning("precision"))),
+        (Planted::OwningOther.name(), mr_core::component_maker(|| owning("other"))),
     ]);
     lib
 }
@@ -100,15 +108,15 @@ fn structure(precision: u32, how: How) -> BuiltStructure {
     built(|s| {
         let gpu = (how == How::Gpu).then(|| s.unit(&["gpu"]));
         let view = s.input("Vec<Sight<0>>").named("view").field("precision", f64::from(precision));
-        let z = s.node("size").named("z");
-        let a = placed(s.node("asker").named("a"), gpu);
-        let p = placed(s.node("plain_view").named("p"), gpu);
-        a.read("size", z.out("size"));
-        p.read("size", z.out("size"));
-        a.read("view", view);
-        p.read("view", view);
-        p.read("x", a.out("out")).fuse();
-        s.output(p.out("out")).named("p");
+        let z = s.add(Planted::Size).named("z");
+        let a = placed(s.add(Planted::Asker).named("a"), gpu);
+        let p = placed(s.add(Planted::PlainView).named("p"), gpu);
+        a.read(In::size, z.out(Out::size));
+        p.read(In::size, z.out(Out::size));
+        a.read(In::view, view);
+        p.read(In::view, view);
+        p.read(In::x, a.out(Out::out)).fuse();
+        s.output(p.out(Out::out)).named("p");
     })
 }
 
@@ -176,11 +184,11 @@ fn two_values_reaching_one_node_are_refused() {
     let g = built(|s| {
         let a = s.input("Vec<Sight<0>>").named("a").field("precision", 8);
         let b = s.input("Vec<Sight<0>>").named("b").field("precision", 12);
-        let (z, t) = (s.node("size").named("z"), s.node("two_asking").named("t"));
-        t.read("size", z.out("size"));
-        t.read("a", a);
-        t.read("b", b);
-        s.output(t.out("out")).named("t");
+        let (z, t) = (s.add(Planted::Size).named("z"), s.add(Planted::TwoAsking).named("t"));
+        t.read(In::size, z.out(Out::size));
+        t.read(In::a, a);
+        t.read(In::b, b);
+        s.output(t.out(Out::out)).named("t");
     });
     let e = Program::compile_with(&g, &library(&Default::default()), Options::default()).err().expect("refused");
     assert!(e.iter().any(|e| *e == (Why::Conflict, "t") && ["`precision`", "8", "12"].iter().all(|n| e.reason.contains(n))), "{e:?}");
@@ -191,20 +199,20 @@ fn two_values_reaching_one_node_are_refused() {
 /// name it compiles.
 #[test]
 fn a_recompiling_knob_of_the_name_of_a_nodes_own_knob_is_refused() {
-    let compile = |component: &str| {
+    let compile = |component: Planted| {
         let g = built(|s| {
             let view = s.input("Vec<Sight<0>>").named("view").field("precision", 8);
-            let (z, o) = (s.node("size").named("z"), s.node(component).named("o"));
-            o.read("size", z.out("size"));
-            o.read("view", view);
-            s.output(o.out("out")).named("o");
+            let (z, o) = (s.add(Planted::Size).named("z"), s.add(component).named("o"));
+            o.read(In::size, z.out(Out::size));
+            o.read(In::view, view);
+            s.output(o.out(Out::out)).named("o");
         });
         Program::compile_with(&g, &library(&Default::default()), Options::default())
     };
-    let e = compile("owning_precision").err().expect("refused");
+    let e = compile(Planted::OwningPrecision).err().expect("refused");
     let named = |e: &mr_core::Invalid| ["`precision`", "`view`", "`owning_precision`"].iter().all(|n| e.reason.contains(n));
     assert!(e.iter().any(|e| *e == (Why::Conflict, "o") && named(e)), "{e:?}");
-    if let Err(e) = compile("owning_other") {
+    if let Err(e) = compile(Planted::OwningOther) {
         assert!(unopened(&e), "{}", said(&e));
     }
 }

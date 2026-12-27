@@ -17,8 +17,11 @@ use super::parted::{Answer, Parted, Provider};
 use super::world_state::{self, Cuboid, Entry, Mark, State};
 use crate::{Clock, Fed, Feeder, World};
 use mr_core::asking::Source;
+use mr_core::structure::Part as _;
 
 mr_core::roles! { in { told, changes } out { runs, wish } }
+
+mr_core::parts! { Planted { Keeps = "keeps" } }
 
 /// The full cells of a world, or of what a receiver holds.
 type Held = BTreeMap<[i32; 3], u16>;
@@ -94,12 +97,12 @@ fn receiving() -> (Program, Arc<Mutex<Seen>>) {
         ..Component::new("A planted receiver.", mr_core::node_maker(move |_: &Knobs| Box::new(Keeps(of.clone()))))
     };
     let mut lib = crate::library();
-    lib.components_mut().push(("keeps", mr_core::component_maker(move || keeps.clone())));
+    lib.components_mut().push((Planted::Keeps.name(), mr_core::component_maker(move || keeps.clone())));
     let s = Structure::default();
     let world = s.input(&super::port(mr_core::PortRole::UNNAMED).category_name()).named("world");
-    let node = s.node("keeps").named("keeps");
-    node.read("changes", world);
-    s.output(node.out("runs")).named("runs");
+    let node = s.add(Planted::Keeps).named("keeps");
+    node.read(In::changes, world);
+    s.output(node.out(Out::runs)).named("runs");
     let g = s.built().unwrap_or_else(|e| panic!("{e}"));
     (Program::compile(&g, &lib).unwrap_or_else(|e| panic!("{e:?}")), seen)
 }
@@ -190,9 +193,9 @@ struct Store {
 }
 
 /// Has the cells of a store, of the boxes `of` tells; where the store is not ready, not yet.
-struct Planted(Arc<Mutex<Store>>, fn(&Entry) -> bool);
+struct Partial(Arc<Mutex<Store>>, fn(&Entry) -> bool);
 
-impl Provider for Planted {
+impl Provider for Partial {
     fn changed(&mut self) -> Vec<Change> {
         std::mem::take(&mut self.0.lock().unwrap().changed)
     }
@@ -230,7 +233,7 @@ fn a_provider_that_never_answers_holds_no_run() {
     let (slow, quick) = (store(false), store(true));
     let input = p.inputs().into_iter().find(|i| i.0 == GEOMETRY).expect("the changes");
     let mut feeder = Feeder::among(&[], &p.inputs(), &[]).unwrap();
-    let providers: Vec<Box<dyn Provider>> = vec![Box::new(Planted(slow.clone(), |e| e.hi[0] <= 0)), Box::new(Planted(quick.clone(), |e| e.hi[0] <= 6))];
+    let providers: Vec<Box<dyn Provider>> = vec![Box::new(Partial(slow.clone(), |e| e.hi[0] <= 0)), Box::new(Partial(quick.clone(), |e| e.hi[0] <= 6))];
     let parted = Parted::of(providers, feeder.clock());
     feeder.supplying(&input, Box::new(parted)).unwrap();
     let nowhere = ([7, 0, 0], [8, 3, 5]);
@@ -316,7 +319,7 @@ fn an_answer_overtaken_is_whole_in_the_newest_told() {
         let world = cells(|c| c[1] % 2 == 0);
         let store = Arc::new(Mutex::new(Store { cells: world, ready: true, ..Store::default() }));
         let late = Arc::new(Mutex::new(Store { cells: cells(|_| true), ..Store::default() }));
-        let mut parted = Parted::of(vec![Box::new(Planted(late.clone(), |e| e.lo[0] == 5)), Box::new(Planted(store.clone(), |_| true))], Clock::default());
+        let mut parted = Parted::of(vec![Box::new(Partial(late.clone(), |e| e.lo[0] == 5)), Box::new(Partial(store.clone(), |_| true))], Clock::default());
         parted.in_parts(true);
         let (mut held, mut waits) = (Held::new(), vec![]);
         for value in 1..=6u32 {
@@ -362,7 +365,7 @@ fn an_answer_overtaken_is_whole_in_the_newest_told() {
 #[test]
 fn boxes_are_given_by_priority_each_as_asked() {
     let store = Arc::new(Mutex::new(Store { cells: cells(|_| true), ready: true, ..Store::default() }));
-    let mut parted = Parted::of(vec![Box::new(Planted(store.clone(), |_| true))], Clock::default()).at_once(100);
+    let mut parted = Parted::of(vec![Box::new(Partial(store.clone(), |_| true))], Clock::default()).at_once(100);
     parted.in_parts(true);
     assert!(!parted.settled(), "nobody said yet what is wanted");
     let (tiny, small) = (([5, 5, 5], [6, 6, 6]), ([-6, 3, -6], [-1, 6, -1]));
@@ -508,7 +511,7 @@ fn a_request_saying_nothing_takes_the_place_of_the_one_before() {
         (mr_core::asking::told(GEOMETRY), world_state::port(mr_core::PortRole::UNNAMED).category_name()),
     ];
     let mut feeder = Feeder::among(&[], &inputs, &[]).unwrap();
-    let parted = Parted::of(vec![Box::new(Planted(store.clone(), |_| true))], feeder.clock());
+    let parted = Parted::of(vec![Box::new(Partial(store.clone(), |_| true))], feeder.clock());
     feeder.supplying(&inputs[0], Box::new(parted)).unwrap();
     let request = |wants: &[u32], number| vec![(GEOMETRY.to_string(), Request { number, wants: Some(wants.into()), anew: false })];
     let part = wanting(1, &[wish(LOW.0, LOW.1, 0.0)]);

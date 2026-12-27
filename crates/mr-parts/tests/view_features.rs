@@ -7,7 +7,7 @@
 //! holds none of its work. A passer carries the set forward; two
 //! views of different sets give two nodes built differently; a node whose inputs of one type
 //! hold different sets is refused, and so is a view requesting what none of its readers reads.
-use mr_core::structure::{Edge, Input, Node, Structure};
+use mr_core::structure::{Edge, Input, Node, Part as _, Structure};
 use mr_testing::{built, on_gpu};
 use mr_testing::{recorded, sorted_words};
 use std::sync::OnceLock;
@@ -20,7 +20,14 @@ use mr_core::{
 use mr_parts::planted;
 use mr_parts::planted::sight::Sight;
 
-mr_core::roles! { in { x, glow, gleam, view } out { v, out, view } }
+mr_core::roles! { in { x, glow, gleam, view, a, b, size } out { v, out, view, size } }
+
+mr_core::parts! {
+    Planted {
+        Size = "size", Ramp = "ramp", Vglint = "vglint", PassSight = "pass_sight",
+        TwoViews = "two_views", Unshining = "unshining",
+    }
+}
 
 const SIZE: [u32; 2] = [16, 12];
 const PIXELS: u32 = SIZE[0] * SIZE[1];
@@ -173,12 +180,12 @@ fn unshining() -> Component {
 fn library(sources: &recorded::Sources) -> Library {
     let mut lib = recorded::recording(mr_parts::library(), sources, |_| true);
     lib.components_mut().extend([
-        ("size", mr_core::component_maker(size)),
-        ("ramp", mr_core::component_maker(ramp)),
-        ("vglint", mr_core::component_maker(vglint)),
-        ("pass_sight", mr_core::component_maker(pass_sight)),
-        ("two_views", mr_core::component_maker(two_views)),
-        ("unshining", mr_core::component_maker(unshining)),
+        (Planted::Size.name(), mr_core::component_maker(size)),
+        (Planted::Ramp.name(), mr_core::component_maker(ramp)),
+        (Planted::Vglint.name(), mr_core::component_maker(vglint)),
+        (Planted::PassSight.name(), mr_core::component_maker(pass_sight)),
+        (Planted::TwoViews.name(), mr_core::component_maker(two_views)),
+        (Planted::Unshining.name(), mr_core::component_maker(unshining)),
     ]);
     lib
 }
@@ -222,16 +229,16 @@ fn sight_input<'s>(s: &'s Structure, name: &str, knobs: &[(&str, i32)]) -> Input
 
 /// `z = size` and `r = ramp`, the frame's words over it.
 fn sized(s: &Structure) -> (Node<'_>, Node<'_>) {
-    let z = s.node("size").named("z");
-    let r = s.node("ramp").named("r");
-    r.read("size", z.out("size"));
+    let z = s.add(Planted::Size).named("z");
+    let r = s.add(Planted::Ramp).named("r");
+    r.read(In::size, z.out(Out::size));
     (z, r)
 }
 
 /// `n` reading `z`'s size and `r`'s words on each of `ports`, those edges given to `mark`.
-fn reads<'s>(n: Node<'s>, z: Node<'s>, r: Node<'s>, ports: &[&str], mark: impl Fn(Edge<'s>)) {
-    n.read("size", z.out("size"));
-    ports.iter().for_each(|port| mark(n.read(port, r.out("v"))));
+fn reads<'s>(n: Node<'s>, z: Node<'s>, r: Node<'s>, ports: &[In], mark: impl Fn(Edge<'s>)) {
+    n.read(In::size, z.out(Out::size));
+    ports.iter().for_each(|port| mark(n.read(*port, r.out(Out::v))));
 }
 
 /// `g` compiled and its sources built; `None` where a device does not open here.
@@ -261,57 +268,57 @@ fn expect(shine: u32, gleam: u32) -> Vec<u32> {
 }
 
 /// The ports of `vglint` that read the frame's words.
-const FED: [&str; 3] = ["x", "glow", "gleam"];
+const FED: [In; 3] = [In::x, In::glow, In::gleam];
 
 /// Two views of different sets, `lit` and `plain`, each read by its own `vglint` over one ramp,
 /// those edges marked as `how` says.
 fn lit_and_plain(how: How) -> BuiltStructure {
     as_how(how, |s| {
         let (z, r) = sized(s);
-        let m = s.node("vglint").named("m");
-        let n = s.node("vglint").named("n");
+        let m = s.add(Planted::Vglint).named("m");
+        let n = s.add(Planted::Vglint).named("n");
         let views = [sight_input(s, "lit", &[("shine", 1)]), sight_input(s, "plain", &[])];
         for (reader, view) in [m, n].into_iter().zip(views) {
-            reads(reader, z, r, &["x", "glow"], |e| marked(e, how));
-            reader.read("view", view);
+            reads(reader, z, r, &[In::x, In::glow], |e| marked(e, how));
+            reader.read(In::view, view);
         }
         for (name, reader) in [("m", m), ("n", n)] {
-            s.output(reader.out("out")).named(name);
+            s.output(reader.out(Out::out)).named(name);
         }
     })
 }
 
 /// A view `v` requesting shine, read by `n = vglint` over a ramp and passed on by `q` to both
 /// inputs of `t`, a node of component `t`.
-fn passed(t: &str) -> BuiltStructure {
+fn passed(t: Planted) -> BuiltStructure {
     built(|s| {
         let (z, r) = sized(s);
-        let n = s.node("vglint").named("n");
-        let q = s.node("pass_sight").named("q");
-        let t = s.node(t).named("t");
+        let n = s.add(Planted::Vglint).named("n");
+        let q = s.add(Planted::PassSight).named("q");
+        let t = s.add(t).named("t");
         let v = sight_input(s, "v", &[("shine", 1)]);
-        reads(n, z, r, &["x", "glow"], |_| {});
-        t.read("size", z.out("size"));
-        n.read("view", v);
-        q.read("view", v);
-        t.read("a", q.out("view"));
-        t.read("b", q.out("view"));
-        s.output(n.out("out")).named("n");
-        s.output(t.out("v")).named("t");
+        reads(n, z, r, &[In::x, In::glow], |_| {});
+        t.read(In::size, z.out(Out::size));
+        n.read(In::view, v);
+        q.read(In::view, v);
+        t.read(In::a, q.out(Out::view));
+        t.read(In::b, q.out(Out::view));
+        s.output(n.out(Out::out)).named("n");
+        s.output(t.out(Out::v)).named("t");
     })
 }
 
 /// `t = two_views`, its two inputs reading the views `a` and `b`.
 fn into_two(a: (&str, &[(&str, i32)]), b: (&str, &[(&str, i32)])) -> BuiltStructure {
     built(|s| {
-        let z = s.node("size").named("z");
-        let t = s.node("two_views").named("t");
+        let z = s.add(Planted::Size).named("z");
+        let t = s.add(Planted::TwoViews).named("t");
         let first = sight_input(s, a.0, a.1);
         let second = if a.0 == b.0 { first } else { sight_input(s, b.0, b.1) };
-        t.read("size", z.out("size"));
-        t.read("a", first);
-        t.read("b", second);
-        s.output(t.out("v")).named("t");
+        t.read(In::size, z.out(Out::size));
+        t.read(In::a, first);
+        t.read(In::b, second);
+        s.output(t.out(Out::v)).named("t");
     })
 }
 
@@ -330,10 +337,10 @@ fn a_view_requests_the_features_its_reader_is_made_with() {
             let viewed = as_how(how, |s| {
                 let (z, r) = sized(s);
                 let view = sight_input(s, "view", &[("shine", shine as i32), ("gleam", gleam as i32)]);
-                let n = s.node("vglint").named("n");
+                let n = s.add(Planted::Vglint).named("n");
                 reads(n, z, r, &FED, |e| marked(e, how));
-                n.read("view", view);
-                s.output(n.out("out")).named("n");
+                n.read(In::view, view);
+                s.output(n.out(Out::out)).named("n");
             });
             let Some((mut b, sources)) = compiled(&viewed) else {
                 eprintln!("{how:?}: no device, skipped");
@@ -372,12 +379,12 @@ fn a_passer_carries_the_features_forward() {
     let body = as_how(How::CpuApart, |s| {
         let (z, r) = sized(s);
         let view = sight_input(s, "view", &[("shine", 1)]);
-        let q = s.node("pass_sight").named("q");
-        let n = s.node("vglint").named("n");
+        let q = s.add(Planted::PassSight).named("q");
+        let n = s.add(Planted::Vglint).named("n");
         reads(n, z, r, &FED, |e| marked(e, How::CpuApart));
-        q.read("view", view);
-        n.read("view", q.out("view"));
-        s.output(n.out("out")).named("n");
+        q.read(In::view, view);
+        n.read(In::view, q.out(Out::view));
+        s.output(n.out(Out::out)).named("n");
     });
     let Some((mut p, _)) = compiled(&body) else { return };
     assert_eq!(holds(&p, "view.value -> q.view"), ["shine"]);
@@ -412,9 +419,9 @@ fn a_view_requesting_what_no_reader_supports_is_refused() {
     assert!(holds_one(&e, Why::Unsupported, "v", &["`gleam`"]), "{e:?}");
     assert!(e.iter().all(|i| i.why.unfit()), "the wiring does not fit, not a fault: {e:?}");
     let bad = refused(&built(|s| {
-        s.node("size").named("z");
-        let n = s.node("vglint").named("n");
-        n.read("view", sight_input(s, "v", &[("shine", 2)]));
+        s.add(Planted::Size).named("z");
+        let n = s.add(Planted::Vglint).named("n");
+        n.read(In::view, sight_input(s, "v", &[("shine", 2)]));
     }));
     assert!(holds_one(&bad, Why::Value, "v", &["`shine`", "2"]), "{bad:?}");
 }
@@ -425,7 +432,7 @@ fn a_view_requesting_what_no_reader_supports_is_refused() {
 /// the view on, so the loss is at `t`), though `n` supports it.
 #[test]
 fn a_request_an_inner_edge_cannot_support_is_refused_naming_it() {
-    let body = passed("two_views");
+    let body = passed(Planted::TwoViews);
     let e = refused(&body);
     assert!(holds_one(&e, Why::Unsupported, "t, v", &["`shine`", "`q.view -> t.a`", "`q.view -> t.b`"]), "{e:?}");
     assert!(e.iter().all(|i| i.at != "n" && i.why.unfit()), "the wiring does not fit, not a fault: {e:?}");
@@ -436,7 +443,7 @@ fn a_request_an_inner_edge_cannot_support_is_refused_naming_it() {
 /// of a type carrying such a kind is refused (above).
 #[test]
 fn an_output_of_a_type_no_feature_concerns_is_asked_nothing() {
-    let made = Program::compile_with(&passed("unshining"), &library(&Default::default()), Options::default());
+    let made = Program::compile_with(&passed(Planted::Unshining), &library(&Default::default()), Options::default());
     assert!(made.is_ok(), "{:?}", made.err());
 }
 
@@ -455,15 +462,15 @@ fn two_equal_extents_are_two_grids_to_fusion() {
             assert_eq!(said(&p, e), format!("{e}: fused"), "{how:?}");
         }
         let sizes = as_how(how, |s| {
-            let z = s.node("size").named("z");
-            let y = s.node("size").named("y");
-            let r = s.node("ramp").named("r");
-            let n = s.node("vglint").named("n");
+            let z = s.add(Planted::Size).named("z");
+            let y = s.add(Planted::Size).named("y");
+            let r = s.add(Planted::Ramp).named("r");
+            let n = s.add(Planted::Vglint).named("n");
             let plain = sight_input(s, "plain", &[]);
-            r.read("size", z.out("size"));
-            reads(n, y, r, &["x", "glow"], |_| {});
-            n.read("view", plain);
-            s.output(n.out("out")).named("n");
+            r.read(In::size, z.out(Out::size));
+            reads(n, y, r, &[In::x, In::glow], |_| {});
+            n.read(In::view, plain);
+            s.output(n.out(Out::out)).named("n");
         });
         let (p, _) = compiled(&sizes).expect("opened once");
         assert!(said(&p, "r.v -> n.x").contains("the writer `r.ramp` is not over the same grid"), "{how:?}: {}", said(&p, "r.v -> n.x"));

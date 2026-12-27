@@ -5,6 +5,7 @@
 //! coordinates put such points outside (before: 7 rays of 12288 on the CPU, 11 on the GPU).
 use mr_testing::exact::{compare, met};
 use mr_testing::{built, fed_by, placed};
+use mr_parts::parts::{QuerySamples, TrianglesQuery};
 
 const SIZE: [u32; 2] = [32, 32];
 
@@ -21,13 +22,13 @@ fn run(gpu: bool) -> Option<Vec<Frame>> {
             let view = s.input("camera data").named("view");
             view.field("w", f64::from(SIZE[0])).field("h", f64::from(SIZE[1]));
             let m = s.input("triangles").named("m");
-            let q = s.node("triangle_query").named("q");
-            q.read("triangles", m);
+            let q = s.add(TrianglesQuery::TriangleQuery).named("q");
+            q.triangles(m);
             s.output(m).named("m");
-            let p = placed(s.node("query_probe").named("p"), gpu).knob("aim", 1).knob("seed", f64::from(seed));
-            p.read("query", q.out("query"));
-            p.read("view", view);
-            s.output(p.out("hits")).named("h");
+            let p = placed(s.add(QuerySamples::QueryProbe).named("p"), gpu).knob("aim", 1).knob("seed", f64::from(seed));
+            p.query(q.query);
+            p.view(view);
+            s.output(p.hits).named("h");
         });
         let lib = mr_parts::library();
         let g = fed_by(&lib, &g, &[("m", "random_triangles", &[("count", 24.0), ("touch", 1.0), ("seed", f64::from(seed))])]);

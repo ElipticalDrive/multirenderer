@@ -14,14 +14,25 @@
 //! nearest by the keys the members hand; so does a shipped raster. An ordered combine there
 //! is refused by name, and so is a grid whose extent is read in pieces. An item keeps its index
 //! in the whole set, and the set's count, on whichever member it runs.
-use mr_core::structure::{Node, Structure, Unit};
+use mr_core::structure::{Node, Part, Placed, Structure, Unit};
 use mr_core::{
-    Access, Cells, Combine, Component, Domain, DynNode, FnDecl, BuiltStructure, InputRole, Io,
+    Role as _, Access, Cells, Combine, Component, Domain, DynNode, FnDecl, BuiltStructure, InputRole, Io,
     Library, Options, OutputRole, Program, Read, Write, Why, Invalid,
 };
 use mr_testing::{built, end, frame_stored, structure, link, node_of};
+use mr_core::structure::generic::{Join, Split};
+use mr_parts::parts::{FaceHits, Tone, ViewCamera, ViewTiles};
 
-mr_core::roles! { in { r#in, size } out { out, size, count, weight, mark } }
+mr_core::roles! { in { r#in, size, view, colour } out { out, size, count, weight, mark, colour, pieces } }
+
+mr_core::parts! {
+    Planted {
+        Moved = "moved", Seeds = "seeds", OverUnsplit = "over_unsplit", Crashing = "crashing",
+        Numbered = "numbered", Unsplit = "unsplit", Once = "once", ItemsOrdered = "items_ordered",
+        ItemsSum = "items_sum", ItemsNearest = "items_nearest", ItemsUnkeyed = "items_unkeyed",
+        ItemsMark = "items_mark",
+    }
+}
 
 /// The device slot the system itself runs on.
 const HOST: &str = "cpu";
@@ -194,14 +205,14 @@ fn two_stages_split_in_series_over_the_same_units_give_the_values_unsplit() {
 #[test]
 fn a_split_reading_its_own_join_is_refused_naming_the_edge_closing_the_circle() {
     let circle = built(|s| {
-        let cut = s.node("split").named("cut");
-        let lined = s.node("edge_outline").named("lined").within(all(s, 2));
-        lined.read("colour", cut.out("pieces"));
-        lined.read("view", s.input("camera data").named("view"));
-        let joined = s.node("join").named("joined");
-        joined.read("pieces", lined.out(gives("edge_outline")));
-        cut.read("whole", joined.out("whole"));
-        s.output(joined.out("whole")).named("o");
+        let cut = s.add(Split).named("cut");
+        let lined = s.add(Tone::EdgeOutline).named("lined").within(all(s, 2));
+        lined.colour(cut.pieces);
+        lined.view(s.input("camera data").named("view"));
+        let joined = s.add(Join).named("joined");
+        joined.pieces(lined.colour);
+        cut.whole(joined.whole);
+        s.output(joined.whole).named("o");
     });
     let said = said(&circle, &mr_parts::library());
     let closes = |e: &Invalid| *e == (Why::Cycle, "joined.whole -> cut.whole") && e.reason.contains("`cut`, `joined`");
@@ -322,13 +333,13 @@ fn a_node_over_a_list_split_over_a_group_gives_its_values() {
         }],
         ..Component::new("Planted.", mr_core::node_maker(move |_| Box::new(Moved(form))))
     };
-    lib.components_mut().push(("moved", mr_core::component_maker(move || moved.clone())));
+    lib.components_mut().push((Planted::Moved.name(), mr_core::component_maker(move || moved.clone())));
     let whole = mr_testing::built_in(&lib, |s| {
-        let from = s.node("screen_tiles").knob("size", 8);
-        from.read("view", s.input("camera data").named("view"));
-        let moved = s.node("moved").named("moved");
-        moved.read("in", from.out("tiles"));
-        s.output(moved.out("out")).named("o");
+        let from = s.add(ViewTiles::ScreenTiles).knob("size", 8);
+        from.view(s.input("camera data").named("view"));
+        let moved = s.add(Planted::Moved).named("moved");
+        moved.read(In::r#in, from.tiles);
+        s.output(moved.out(Out::out)).named("o");
     });
     let want = runs(made(&whole, &lib, false)).0;
     assert!(want.iter().all(|w| w.len() > 4), "one tile: nothing to split");
@@ -380,9 +391,9 @@ fn the_members_run_on_the_threads_of_their_units() {
 }
 
 /// Crashes when called.
-struct Planted;
+struct Faulty;
 
-impl DynNode for Planted {
+impl DynNode for Faulty {
     fn call(&mut self, _: usize, _: &mut Io) {
         panic!("planted crash of a member");
     }
@@ -410,18 +421,18 @@ fn library() -> Library {
                 apis: vec!["scalar"],
                 ..FnDecl::new("f", domain)
             }],
-            ..Component::new("Planted.", mr_core::node_maker(|_| Box::new(Planted)))
+            ..Component::new("Planted.", mr_core::node_maker(|_| Box::new(Faulty)))
         };
         mr_core::component_maker(move || declared.clone())
     };
     let made = [
-        ("seeds", mr_core::component_maker(seeds)),
-        ("items_sum", mr_core::component_maker(items_sum)),
-        ("items_ordered", mr_core::component_maker(items_ordered)),
+        (Planted::Seeds.name(), mr_core::component_maker(seeds)),
+        (Planted::ItemsSum.name(), mr_core::component_maker(items_sum)),
+        (Planted::ItemsOrdered.name(), mr_core::component_maker(items_ordered)),
         ("items_mark", mr_core::component_maker(items_mark)),
-        ("numbered", mr_core::component_maker(numbered)),
-        ("items_nearest", mr_core::component_maker(items_nearest)),
-        ("items_unkeyed", mr_core::component_maker(items_unkeyed)),
+        (Planted::Numbered.name(), mr_core::component_maker(numbered)),
+        (Planted::ItemsNearest.name(), mr_core::component_maker(items_nearest)),
+        (Planted::ItemsUnkeyed.name(), mr_core::component_maker(items_unkeyed)),
         ("crashing", planted(&colour, Access::AtOwn, view.1)),
         ("unsplit", planted(&unsplit, Access::AtOwn, In::r#in.items())),
         ("once", planted(&colour, Access::AtAny, Domain::Once)),
@@ -463,81 +474,81 @@ fn what_is_not_split_is_refused_saying_why() {
     let refused = |state: &dyn Fn(&Structure)| said(&mr_testing::built_in(&lib, state), &lib);
     // The frame's colours, one for each of its cells.
     fn given(s: &Structure) -> Node<'_> {
-        let lined = s.node("edge_outline").named("lined");
-        lined.read("colour", s.input("field of colours").named("colour"));
-        lined.read("view", s.input("camera data").named("view"));
-        lined
+        let lined = s.add(Tone::EdgeOutline).named("lined");
+        lined.colour(s.input("field of colours").named("colour"));
+        lined.view(s.input("camera data").named("view"));
+        lined.node()
     }
     /// A `component` on the group reading `from` by `port`, split before it.
-    fn on<'s>(s: &'s Structure, component: &str, port: &str, from: mr_core::structure::Output<'s>) -> Node<'s> {
-        let node = s.node(component).named("n").within(all(s, 2));
-        let cut = s.node("split").named("cut");
-        cut.read("whole", from);
-        node.read(port, cut.out("pieces"));
-        node.read("view", s.input("camera data").named("size"));
+    fn on<'s>(s: &'s Structure, component: impl Part, port: In, from: mr_core::structure::Output<'s>) -> Node<'s> {
+        let node = s.add(component).node().named("n").within(all(s, 2));
+        let cut = s.add(Split).named("cut");
+        cut.whole(from);
+        node.read(port, cut.pieces);
+        node.read(In::view, s.input("camera data").named("size"));
         node
     }
-    fn joined(s: &Structure, node: Node, out: &str) {
-        let join = s.node("join").named("joined");
-        join.read("pieces", node.out(out));
-        s.output(join.out("whole")).named("o");
+    fn joined(s: &Structure, node: Node, given: Out) {
+        let join = s.add(Join).named("joined");
+        join.pieces(node.out(given));
+        s.output(join.whole).named("o");
     }
-    assert!(refused(&|s| joined(s, on(s, "edge_outline", "colour", given(s).out("colour")), "colour")).is_empty());
+    assert!(refused(&|s| joined(s, on(s, Tone::EdgeOutline, In::colour, given(s).out(Out::colour)), Out::colour)).is_empty());
     let whole = |s: &Structure| {
-        let node = s.node("edge_outline").named("n").within(all(s, 2));
-        node.read("colour", given(s).out("colour"));
-        node.read("view", s.input("camera data").named("size"));
-        joined(s, node, "colour");
+        let node = s.add(Tone::EdgeOutline).named("n").within(all(s, 2));
+        node.colour(given(s).out(Out::colour));
+        node.view(s.input("camera data").named("size"));
+        joined(s, node.node(), Out::colour);
     };
     assert!(refused(&whole).is_empty());
     let cases: [Case; 13] = [
         (
-            &|s| joined(s, on(s, "unsplit", "in", s.node("seeds").out("size")), "out"),
+            &|s| joined(s, on(s, Planted::Unsplit, In::r#in, s.add(Planted::Seeds).out(Out::size)), Out::out),
             Why::TypeMismatch, "cut", "`Vec<u32>`",
         ),
         (
-            &|s| joined(s, on(s, "once", "in", given(s).out("colour")), "out"),
+            &|s| joined(s, on(s, Planted::Once, In::r#in, given(s).out(Out::colour)), Out::out),
             Why::Unfit, "n", "`f`",
         ),
-        (&|s| { s.output(on(s, "edge_outline", "colour", given(s).out("colour")).out("colour")).named("o"); }, Why::TypeMismatch, "o", "put a `join` between"),
+        (&|s| { s.output(on(s, Tone::EdgeOutline, In::colour, given(s).out(Out::colour)).out(Out::colour)).named("o"); }, Why::TypeMismatch, "o", "put a `join` between"),
         (
             &|s| {
-                let after = s.node("edge_outline").named("after");
-                after.read("colour", on(s, "edge_outline", "colour", given(s).out("colour")).out("colour"));
-                after.read("view", s.input("camera data").named("v"));
-                s.output(after.out("colour")).named("o");
+                let after = s.add(Tone::EdgeOutline).named("after");
+                after.colour(on(s, Tone::EdgeOutline, In::colour, given(s).out(Out::colour)).out(Out::colour));
+                after.view(s.input("camera data").named("v"));
+                s.output(after.colour).named("o");
             },
             Why::TypeMismatch, "n.colour -> after.colour", "put a `join` between",
         ),
         (
             &|s| {
-                let node = s.node("over_unsplit").named("n").within(all(s, 2));
-                node.read("in", s.node("seeds").out("size"));
-                node.read("view", s.input("camera data").named("size"));
-                joined(s, node, "out");
+                let node = s.add(Planted::OverUnsplit).named("n").within(all(s, 2));
+                node.read(In::r#in, s.add(Planted::Seeds).out(Out::size));
+                node.read(In::view, s.input("camera data").named("size"));
+                joined(s, node, Out::out);
             },
             Why::Unfit, "n", "`Vec<u32>`",
         ),
         (
             &|s| {
-                let node = s.node("crashing").named("n").within(all(s, 2));
-                node.read("in", given(s).out("colour"));
-                node.read("view", s.input("camera data").named("size"));
-                joined(s, node, "out");
+                let node = s.add(Planted::Crashing).named("n").within(all(s, 2));
+                node.read(In::r#in, given(s).out(Out::colour));
+                node.read(In::view, s.input("camera data").named("size"));
+                joined(s, node, Out::out);
             },
             Why::Unfit, "n", "put a `split` before it",
         ),
-        (&|s| joined(s, given(s), "colour"), Why::TypeMismatch, "lined.colour -> joined.pieces", ""),
+        (&|s| joined(s, given(s), Out::colour), Why::TypeMismatch, "lined.colour -> joined.pieces", ""),
         (
             &|s| {
-                let node = on(s, "edge_outline", "colour", given(s).out("colour"));
-                let twice = s.node("split").named("twice");
-                twice.read("whole", node.out("colour"));
-                joined(s, twice, "pieces");
+                let node = on(s, Tone::EdgeOutline, In::colour, given(s).out(Out::colour));
+                let twice = s.add(Split).named("twice");
+                twice.whole(node.out(Out::colour));
+                joined(s, twice.node(), Out::pieces);
             },
             Why::TypeMismatch, "n.colour -> twice.whole", "",
         ),
-        (&|s| joined(s, s.node("split").named("bare"), "pieces"), Why::MissingInput, "bare", "`whole`"),
+        (&|s| joined(s, s.add(Split).named("bare").node(), Out::pieces), Why::MissingInput, "bare", "`whole`"),
         (
             &|s| {
                 let (a, b) = (all(s, 2), s.unit(&[HOST]).named("b"));
@@ -561,7 +572,7 @@ fn what_is_not_split_is_refused_saying_why() {
         // Beside a node of no type to do with it, wrongly made: each says what it says alone.
         let beside = refused(&|s| {
             state(s);
-            s.node("edge_outline").named("other").knob("zz", 1);
+            s.add(Tone::EdgeOutline).named("other").knob("zz", 1);
         });
         let (other, rest): (Vec<_>, Vec<_>) = beside.into_iter().partition(|e| e.at == "other");
         assert_eq!(rest, said);
@@ -590,7 +601,7 @@ fn a_member_that_is_not_there_is_refused_beside_another() {
 #[test]
 fn a_program_is_written_with_its_work_groups() {
     let g = split(&structure("spine"), "shade", "hits", "colour", 2);
-    let program = mr_core::structure::written(&g, "", |_| None).unwrap();
+    let program = mr_core::structure::by_name(&g).unwrap();
     for statement in ["let all = s.work_group(&[u0, u1]).named(\"all\");", ".within(all)", "s.node(\"split\").named(\"cut\")"] {
         assert!(program.contains(statement), "{statement} in\n{program}");
     }
@@ -693,22 +704,22 @@ fn an_item_keeps_its_index_in_a_share() {
     let second: Vec<u32> = (0..).zip(&first).map(|(i, &v)| numbered_as(v, ITEMS, i)).collect();
     for members in [0, 2, 3] {
         let g = built(|s| {
-            let (seed, a, b) = (s.node("seeds").named("s"), s.node("numbered").named("a"), s.node("numbered").named("b"));
-            let (mut given, mut placed) = (seed.out("out"), [a, b]);
+            let (seed, a, b) = (s.add(Planted::Seeds).named("s"), s.add(Planted::Numbered).named("a"), s.add(Planted::Numbered).named("b"));
+            let (mut given, mut placed) = (seed.out(Out::out), [a, b]);
             if members > 0 {
                 let group = all(s, members);
                 placed = placed.map(|n| n.within(group));
-                let cut = s.node("split").named("cut");
-                cut.read("whole", given);
-                given = cut.out("pieces");
+                let cut = s.add(Split).named("cut");
+                cut.whole(given);
+                given = cut.pieces.into();
             }
             for (node, name) in placed.into_iter().zip(["first", "second"]) {
-                node.read("in", given);
-                given = node.out("out");
+                node.read(In::r#in, given);
+                given = node.out(Out::out);
                 let shown = if members > 0 {
-                    let whole = s.node("join").named(&format!("{name}_whole"));
-                    whole.read("pieces", given.clone());
-                    whole.out("whole")
+                    let whole = s.add(Join).named(&format!("{name}_whole"));
+                    whole.pieces(given.clone());
+                    whole.whole.into()
                 } else {
                     given.clone()
                 };
@@ -831,27 +842,27 @@ fn items_mark() -> Component {
 
 /// The seeds' items scattered by `component`, its outputs `shown`: on one unit (`members` 0)
 /// or on a work group of `members`, the items split going in and the size, where `cut_size`, too.
-fn scattering(component: &str, shown: &[&str], members: usize, cut_size: bool) -> BuiltStructure {
+fn scattering(component: Planted, shown: &[Out], members: usize, cut_size: bool) -> BuiltStructure {
     built(|s| {
-        let seed = s.node("seeds").named("s");
-        let mut p = s.node(component).named("p");
+        let seed = s.add(Planted::Seeds).named("s");
+        let mut p = s.add(component).named("p");
         if members > 0 {
             p = p.within(all(s, members));
-            let cut = s.node("split").named("cut");
-            cut.read("whole", seed.out("out"));
-            p.read("in", cut.out("pieces"));
+            let cut = s.add(Split).named("cut");
+            cut.whole(seed.out(Out::out));
+            p.read(In::r#in, cut.pieces);
         } else {
-            p.read("in", seed.out("out"));
+            p.read(In::r#in, seed.out(Out::out));
         }
         if cut_size {
-            let cut = s.node("split").named("cut_size");
-            cut.read("whole", seed.out("size"));
-            p.read("size", cut.out("pieces"));
+            let cut = s.add(Split).named("cut_size");
+            cut.whole(seed.out(Out::size));
+            p.read(In::size, cut.pieces);
         } else {
-            p.read("size", seed.out("size"));
+            p.read(In::size, seed.out(Out::size));
         }
-        for &out in shown {
-            s.output(p.out(out)).named(out);
+        for &port in shown {
+            s.output(p.out(port)).named(port.name());
         }
     })
 }
@@ -865,21 +876,21 @@ fn a_scatter_on_a_work_group_joins_the_members_grids_by_its_combine() {
         got.sort();
         got
     };
-    for (component, shown) in [("items_sum", &["count", "weight"][..]), ("items_mark", &["mark"][..])] {
+    for (component, shown) in [(Planted::ItemsSum, &[Out::count, Out::weight][..]), (Planted::ItemsMark, &[Out::mark][..])] {
         let one = outputs(&scattering(component, shown, 0, false), false);
-        assert!(one.iter().all(|(_, w)| w.iter().any(|&x| x != w[0])), "{component}: nothing to see");
+        assert!(one.iter().all(|(_, w)| w.iter().any(|&x| x != w[0])), "{component:?}: nothing to see");
         for members in [2, 3] {
             for deterministic in [false, true] {
                 let got = outputs(&scattering(component, shown, members, false), deterministic);
-                assert_eq!(got, one, "{component} on {members} members, deterministic {deterministic}");
+                assert_eq!(got, one, "{component:?} on {members} members, deterministic {deterministic}");
             }
         }
     }
     // An ordered combine, and an extent read in pieces, refused by name.
-    let ordered = said(&scattering("items_ordered", &["count"], 2, false), &lib);
+    let ordered = said(&scattering(Planted::ItemsOrdered, &[Out::count], 2, false), &lib);
     let named = ["`scatter`", "`count`", "`u32 sum`"];
     assert!(ordered.iter().any(|e| e.why == Why::Unfit && named.iter().all(|n| e.reason.contains(n))), "{ordered:?}");
-    let cut = said(&scattering("items_sum", &["count"], 2, true), &lib);
+    let cut = said(&scattering(Planted::ItemsSum, &[Out::count], 2, true), &lib);
     assert!(cut.iter().any(|e| e.why == Why::Unfit && ["`size`", "`count`"].iter().all(|n| e.reason.contains(n))), "{cut:?}");
 }
 
@@ -900,7 +911,7 @@ fn a_nearest_wins_scatter_on_a_work_group_joins_by_the_keys_its_members_hand() {
     assert!(want[..3].iter().all(|&w| w > ITEMS * 2 / 3) && want[3..6].iter().all(|&w| (1..=8).contains(&w)), "{want:?}");
     for members in [0, 2, 3] {
         for deterministic in [false, true] {
-            let mut p = made(&scattering("items_nearest", &["mark"], members, false), &lib, deterministic);
+            let mut p = made(&scattering(Planted::ItemsNearest, &[Out::mark], members, false), &lib, deterministic);
             for _ in 0..2 {
                 let got: std::collections::HashMap<_, _> = mr_testing::stored_words(&mut p);
                 assert_eq!(got["mark"], want, "{members} members, deterministic {deterministic}");
@@ -908,7 +919,7 @@ fn a_nearest_wins_scatter_on_a_work_group_joins_by_the_keys_its_members_hand() {
         }
     }
     for deterministic in [false, true] {
-        let mut p = made(&scattering("items_unkeyed", &["mark"], 2, false), &lib, deterministic);
+        let mut p = made(&scattering(Planted::ItemsUnkeyed, &[Out::mark], 2, false), &lib, deterministic);
         let failure = p.next_values().expect_err("no keys handed").to_string();
         assert!(failure.contains("p did not hand the keys of its nearest-wins scatter `mark`"), "{failure}");
     }
@@ -937,20 +948,20 @@ fn faces_drawn_on_a_work_group_give_the_hits_of_one_unit() {
                 view.field(field, v);
             }
             let given = s.input("faces").named("faces");
-            let cam = s.node("pinhole_camera").named("cam");
-            cam.read("view", view);
-            let mut drawn = s.node("face_raster").named("drawn");
+            let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+            cam.view(view);
+            let mut drawn = s.add(FaceHits::FaceRaster).named("drawn");
             if members > 0 {
                 drawn = drawn.within(all(s, members));
-                let cut = s.node("split").named("cut");
-                cut.read("whole", given);
-                drawn.read("faces", cut.out("pieces"));
+                let cut = s.add(Split).named("cut");
+                cut.whole(given);
+                drawn.faces(cut.pieces);
             } else {
-                drawn.read("faces", given);
+                drawn.faces(given);
             }
-            drawn.read("camera", cam.out("camera"));
-            drawn.read("view", view);
-            s.output(drawn.out("hits")).named("hits");
+            drawn.camera(cam.camera);
+            drawn.view(view);
+            s.output(drawn.hits).named("hits");
         });
         let mut p = made(&g, &lib, deterministic);
         let element = p.input_element("faces").unwrap().clone();

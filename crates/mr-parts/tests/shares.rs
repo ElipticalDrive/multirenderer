@@ -4,15 +4,18 @@
 //! it runs and by the check of every type's split. Of a type stating several algorithms each is
 //! checked, and a node reading a split's pieces is given the cells the one named gives, over a grid
 //! and over items. (In rounds: rounds.rs.)
-use mr_core::structure::Structure;
+use mr_core::structure::{Part as _, Structure};
 use mr_core::{
     Access, Cells, Component, Domain, DynNode, FnDecl, BuiltStructure, InputRole, Io, Library, Port,
     Program, Write,
 };
 use mr_parts::planted::{self, Division, EveryNth, divided};
 use mr_testing::{built, unopened};
+use mr_core::structure::generic::{Join, Split};
 
-mr_core::roles! { in { v, all, size } out { out } }
+mr_core::roles! { in { v, all, size } out { out, size, v } }
+
+mr_core::parts! { Planted { Size = "size", Ramp = "ramp", Placed = "placed", Noting = "noting" } }
 
 /// The grid: no side a multiple of the members tried.
 const SIZE: [u32; 2] = [13, 7];
@@ -67,9 +70,9 @@ fn library<D: Division>() -> Library {
         ..Component::new("Each cell placed.", mr_core::node_maker(|_| Box::new(Placed)))
     };
     lib.components_mut().extend([
-        ("size", mr_core::component_maker(move || planted::size(&SIZE, apis))),
-        ("ramp", mr_core::component_maker(move || ramp.clone())),
-        ("placed", mr_core::component_maker(move || placed.clone())),
+        (Planted::Size.name(), mr_core::component_maker(move || planted::size(&SIZE, apis))),
+        (Planted::Ramp.name(), mr_core::component_maker(move || ramp.clone())),
+        (Planted::Placed.name(), mr_core::component_maker(move || placed.clone())),
     ]);
     lib
 }
@@ -78,25 +81,25 @@ fn library<D: Division>() -> Library {
 /// one unit of them all.
 fn structure(members: &[&str], across: bool) -> BuiltStructure {
     built(|s: &Structure| {
-        let size = s.node("size").named("size");
-        let ramp = s.node("ramp").named("ramp");
-        ramp.read("size", size.out("size"));
-        let mut p = s.node("placed").named("p");
-        p.read("size", size.out("size"));
-        p.read("all", ramp.out("v"));
+        let size = s.add(Planted::Size).named("size");
+        let ramp = s.add(Planted::Ramp).named("ramp");
+        ramp.read(In::size, size.out(Out::size));
+        let mut p = s.add(Planted::Placed).named("p");
+        p.read(In::size, size.out(Out::size));
+        p.read(In::all, ramp.out(Out::v));
         if across {
             p = p.within(s.unit(members).named("both")).on(members);
-            p.read("v", ramp.out("v"));
-            s.output(p.out("out")).named("out");
+            p.read(In::v, ramp.out(Out::v));
+            s.output(p.out(Out::out)).named("out");
             return;
         }
         let units: Vec<_> = members.iter().enumerate().map(|(k, d)| s.unit(&[d]).named(&format!("u{k}"))).collect();
         p = p.within(s.work_group(&units).named("all"));
-        let (cut, joined) = (s.node("split").named("cut"), s.node("join").named("joined"));
-        cut.read("whole", ramp.out("v"));
-        p.read("v", cut.out("pieces"));
-        joined.read("pieces", p.out("out"));
-        s.output(joined.out("whole")).named("out");
+        let (cut, joined) = (s.add(Split).named("cut"), s.add(Join).named("joined"));
+        cut.whole(ramp.out(Out::v));
+        p.read(In::v, cut.pieces);
+        joined.pieces(p.out(Out::out));
+        s.output(joined.whole).named("out");
     })
 }
 
@@ -250,21 +253,21 @@ fn noted(by: Option<&str>, items: bool) -> (Vec<Call>, Vec<u32>) {
         functions: vec![FnDecl { reads, writes, apis: vec![apis.0], ..FnDecl::new("noting", domain) }],
         ..Component::new("Notes what it is given.", mr_core::node_maker(move |_| Box::new(Noting(notes.clone(), items))))
     };
-    lib.components_mut().push(("noting", mr_core::component_maker(move || noting.clone())));
+    lib.components_mut().push((Planted::Noting.name(), mr_core::component_maker(move || noting.clone())));
     let g = mr_testing::built_in(&lib, |s| {
-        let size = s.node("size").named("size");
-        let ramp = s.node("ramp").named("ramp");
-        ramp.read("size", size.out("size"));
-        let cut = s.node("split").named("cut");
+        let size = s.add(Planted::Size).named("size");
+        let ramp = s.add(Planted::Ramp).named("ramp");
+        ramp.read(In::size, size.out(Out::size));
+        let cut = s.add(Split).named("cut");
         by.map(|by| cut.by(by));
-        cut.read("whole", ramp.out("v"));
+        cut.whole(ramp.out(Out::v));
         let units: Vec<_> = (0..3).map(|k| s.unit(&["cpu"]).named(&format!("u{k}"))).collect();
-        let noting = s.node("noting").named("noting").within(s.work_group(&units).named("all"));
-        noting.read("v", cut.out("pieces"));
-        noting.read("size", size.out("size"));
-        let joined = s.node("join").named("joined");
-        joined.read("pieces", noting.out("out"));
-        s.output(joined.out("whole")).named("out");
+        let noting = s.add(Planted::Noting).named("noting").within(s.work_group(&units).named("all"));
+        noting.read(In::v, cut.pieces);
+        noting.read(In::size, size.out(Out::size));
+        let joined = s.add(Join).named("joined");
+        joined.pieces(noting.out(Out::out));
+        s.output(joined.whole).named("out");
     });
     let options = mr_core::Options { deterministic: true, ..Default::default() };
     let mut p = Program::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{e:?}"));

@@ -5,6 +5,7 @@
 use mr_core::{Builds, BuiltStructure, Options, Program};
 use mr_parts::Fed;
 use mr_testing::{built, placed, spine, unopened};
+use mr_parts::parts::{ChangesVolume, PicturesLevels, QueryHits, Shading, ViewCamera, VolumeQuery};
 
 const SIDE: u32 = 33;
 
@@ -42,7 +43,7 @@ fn world() -> mr_parts::World {
 /// `shader` on the world of [`grained`], its blocks' tops seen aslant with mip levels fed where
 /// `levels`, the features `asked` requested too, a read taking at most `most` samples (none: unsaid),
 /// all but the levels on the GPU where `gpu`.
-fn scene(shader: &str, levels: bool, asked: &[&str], most: Option<i32>, gpu: bool) -> BuiltStructure {
+fn scene(shader: Shading, levels: bool, asked: &[&str], most: Option<i32>, gpu: bool) -> BuiltStructure {
     built(|s| {
         let unit = gpu.then(|| s.unit(&["gpu"]));
         let view = s.input("camera data").named("view").field("w", f64::from(SIDE)).field("h", f64::from(SIDE));
@@ -56,17 +57,17 @@ fn scene(shader: &str, levels: bool, asked: &[&str], most: Option<i32>, gpu: boo
             view = view.field("anisotropy", most);
         }
         let cells = s.input("world").named("cells");
-        let cam = placed(s.node("pinhole_camera").named("cam"), unit);
-        let store = placed(s.node("dense_grid").named("store"), unit);
-        let walk = placed(s.node("dda").named("walk"), unit);
-        let prim = placed(s.node("primary").named("prim"), unit);
-        let shade = placed(s.node(shader).named("shade"), unit);
-        spine(s, view, cells, [cam, store, walk, prim, shade]);
-        shade.read("pictures", cells);
+        let cam = placed(s.add(ViewCamera::PinholeCamera).named("cam"), unit);
+        let store = placed(s.add(ChangesVolume::DenseGrid).named("store"), unit);
+        let walk = placed(s.add(VolumeQuery::Dda).named("walk"), unit);
+        let prim = placed(s.add(QueryHits::Primary).named("prim"), unit);
+        let shade = placed(s.add(shader).named("shade"), unit);
+        spine(s, view, cells, (cam, store, walk, prim, shade));
+        shade.pictures(cells);
         if levels {
-            let lv = s.node("picture_levels").named("lv");
-            lv.read("pictures", cells);
-            shade.read("levels", lv.out("levels"));
+            let lv = s.add(PicturesLevels::PictureLevels).named("lv");
+            lv.pictures(cells);
+            shade.levels(lv.levels);
         }
     })
 }
@@ -96,26 +97,26 @@ fn image(g: &BuiltStructure, fuse: bool) -> Option<Vec<f32>> {
 fn a_read_of_more_samples_shows_alike_on_cpu_and_gpu() {
     let _keep = mr_core::Keep::new();
     let differ = |a: &[f32], b: &[f32], by: f32| a.chunks(3).zip(b.chunks(3)).filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| (a - b).abs() > by)).count();
-    let ways = ["material_shade", "face_shade"].iter().flat_map(|s| [(*s, &[][..]), (*s, &["fractional_coordinates"][..])]);
+    let ways = [Shading::MaterialShade, Shading::FaceShade].iter().flat_map(|s| [(*s, &[][..]), (*s, &["fractional_coordinates"][..])]);
     for (shader, asked) in ways {
         let cpu = |most, fuse| image(&scene(shader, true, asked, most, false), fuse).expect("the CPU");
         let (one, four) = (cpu(Some(1), true), cpu(Some(4), true));
-        assert_eq!(one, cpu(None, true), "{shader}: one sample is not the knob unsaid");
-        assert_eq!((&one, &four), (&cpu(Some(1), false), &cpu(Some(4), false)), "{shader}: built together and apart differ");
+        assert_eq!(one, cpu(None, true), "{shader:?}: one sample is not the knob unsaid");
+        assert_eq!((&one, &four), (&cpu(Some(1), false), &cpu(Some(4), false)), "{shader:?}: built together and apart differ");
         let changed = differ(&one, &four, 0.0);
-        println!("{shader} {asked:?}: {changed} of {} pixels other by 4 samples", one.len() / 3);
-        assert!(changed > 50, "{shader}: more samples change nothing aslant");
-        if shader == "material_shade" {
+        println!("{shader:?} {asked:?}: {changed} of {} pixels other by 4 samples", one.len() / 3);
+        assert!(changed > 50, "{shader:?}: more samples change nothing aslant");
+        if shader == Shading::MaterialShade {
             continue; // A reference: on the CPU alone.
         }
         for (most, want) in [(1, &one), (4, &four)] {
             let Some(got) = image(&scene(shader, true, asked, Some(most), true), true) else {
-                eprintln!("{shader}: no device, skipped");
+                eprintln!("{shader:?}: no device, skipped");
                 continue;
             };
             let off = differ(&got, want, 1e-5);
-            println!("{shader} {asked:?}, {most} samples: {off} pixels other on the GPU");
-            assert!(off * 100 <= want.len() / 3, "{shader}, {most} samples: {off} pixels differ on the GPU");
+            println!("{shader:?} {asked:?}, {most} samples: {off} pixels other on the GPU");
+            assert!(off * 100 <= want.len() / 3, "{shader:?}, {most} samples: {off} pixels differ on the GPU");
         }
     }
 }
@@ -123,7 +124,7 @@ fn a_read_of_more_samples_shows_alike_on_cpu_and_gpu() {
 #[test]
 fn a_change_of_the_knob_leaves_stale_the_nodes_reading_levels_alone() {
     for (levels, stale) in [(true, vec!["shade"]), (false, vec![])] {
-        let p = program(&scene("face_shade", levels, &[], None, false), true).expect("the CPU");
+        let p = program(&scene(Shading::FaceShade, levels, &[], None, false), true).expect("the CPU");
         assert_eq!(p.incomplete("anisotropy", 4.0), stale, "levels {levels}");
         assert!(p.incomplete("anisotropy", 1.0).is_empty(), "levels {levels}");
     }

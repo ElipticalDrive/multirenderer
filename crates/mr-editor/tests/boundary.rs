@@ -27,6 +27,9 @@ use mr_editor::{
     window::{self, Window},
 };
 use mr_parts::image::Image;
+use mr_parts::parts::{
+    ChangesVolume, LightShares, LitShading, QueryHits, Shading, ViewCamera, VolumeQuery,
+};
 
 /// The plain program's rays and its edges, found by the structure's shape: the rays' id, the
 /// camera's edge into them (as `unbind` gives it), the rays' hits and the structure's output (the
@@ -489,24 +492,24 @@ fn two_views() -> BuiltStructure {
         let far = s.input("camera data").named("far").field("w", 64).field("h", 40);
         let far = far.field("lighting", 0).field("media", 0);
         let world = s.input("world").named("world");
-        let store = s.node("dense_grid").named("store");
-        let walk = s.node("dda").named("walk");
-        store.read("changes", world);
-        walk.read("volume", store.out("volume"));
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        let walk = s.add(VolumeQuery::Dda).named("walk");
+        store.changes(world);
+        walk.volume(store.volume);
         for (view, mark, output) in [(near, "n", "lit"), (far, "f", "flat")] {
-            let cam = s.node("pinhole_camera").named(&format!("cam_{mark}"));
-            let prim = s.node("primary").named(&format!("prim_{mark}"));
-            let shade = s.node("face_shade").named(&format!("shade_{mark}"));
-            cam.read("view", view);
-            prim.read("camera", cam.out("camera"));
-            prim.read("query", walk.out("query"));
-            prim.read("view", view);
-            shade.read("hits", prim.out("hits"));
-            shade.read("materials", world);
-            shade.read("sky", world);
-            shade.read("lights", world);
-            shade.read("view", view);
-            s.output(shade.out("colour")).named(output);
+            let cam = s.add(ViewCamera::PinholeCamera).named(&format!("cam_{mark}"));
+            let prim = s.add(QueryHits::Primary).named(&format!("prim_{mark}"));
+            let shade = s.add(Shading::FaceShade).named(&format!("shade_{mark}"));
+            cam.view(view);
+            prim.camera(cam.camera);
+            prim.query(walk.query);
+            prim.view(view);
+            shade.hits(prim.hits);
+            shade.materials(world);
+            shade.sky(world);
+            shade.lights(world);
+            shade.view(view);
+            s.output(shade.colour).named(output);
         }
     })
 }
@@ -902,26 +905,26 @@ fn pictured_beside(hits: bool) -> Editor {
         view = view.field("tx", 2).field("ty", 0.5).field("tz", 0.5);
         view = view.field("lighting", 1).field("textures", 1);
         let cells = s.input("world").named("cells");
-        let cam = s.node("pinhole_camera").named("cam");
-        let store = s.node("dense_grid").named("store");
-        let walk = s.node("dda").named("walk");
-        let prim = s.node("primary").named("prim");
-        let shade = s.node("face_shade").named("shade");
-        cam.read("view", view);
-        store.read("changes", cells);
-        walk.read("volume", store.out("volume"));
-        prim.read("camera", cam.out("camera"));
-        prim.read("query", walk.out("query"));
-        prim.read("view", view);
-        shade.read("hits", prim.out("hits"));
-        shade.read("materials", cells);
-        shade.read("sky", cells);
-        shade.read("lights", cells);
-        shade.read("view", view);
-        shade.read("pictures", cells);
-        s.output(shade.out("colour")).named("image");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        let walk = s.add(VolumeQuery::Dda).named("walk");
+        let prim = s.add(QueryHits::Primary).named("prim");
+        let shade = s.add(Shading::FaceShade).named("shade");
+        cam.view(view);
+        store.changes(cells);
+        walk.volume(store.volume);
+        prim.camera(cam.camera);
+        prim.query(walk.query);
+        prim.view(view);
+        shade.hits(prim.hits);
+        shade.materials(cells);
+        shade.sky(cells);
+        shade.lights(cells);
+        shade.view(view);
+        shade.pictures(cells);
+        s.output(shade.colour).named("image");
         if hits {
-            s.output(prim.out("hits")).named("hits");
+            s.output(prim.hits).named("hits");
         }
     });
     let mut e = unchosen(&g);
@@ -1161,36 +1164,34 @@ fn a_switch_that_waited_for_its_compile_is_given_the_world_again() {
     let g = built(|s| {
         let view = s.input("camera data").named("view").field("w", 64).field("h", 40).field("lighting", 1).field("media", 0);
         let world = s.input("world").named("world");
-        let cam = s.node("pinhole_camera").named("cam");
-        cam.read("view", view);
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        cam.view(view);
         let query = |store: &str, walk: &str| {
-            let (store, walk) = (s.node("dense_grid").named(store), s.node("dda").named(walk));
-            store.read("changes", world);
-            walk.read("volume", store.out("volume"));
-            walk.out("query")
+            let (store, walk) = (s.add(ChangesVolume::DenseGrid).named(store), s.add(VolumeQuery::Dda).named(walk));
+            store.changes(world);
+            walk.volume(store.volume);
+            walk.query
         };
         let (seen, lit) = (query("store", "walk"), query("shadowing", "between"));
-        let prim = s.node("jittered_rays").named("prim").knob("grid", 1);
-        prim.read("camera", cam.out("camera"));
-        prim.read("query", seen);
-        prim.read("view", view);
-        let share = s.node("light_rays").named("share");
-        share.read("hits", prim.out("hits"));
-        share.read("camera", cam.out("camera"));
-        share.read("lights", world);
-        share.read("query", lit.clone());
-        share.read("view", view);
-        let shade = s.node("lit_shade").named("shade");
-        shade.read("hits", prim.out("hits"));
-        for port in ["materials", "sky", "lights", "light_textures"] {
-            shade.read(port, world);
-        }
-        shade.read("camera", cam.out("camera"));
-        shade.read("share", share.out("share"));
-        shade.read("query", lit);
-        shade.read("view", view);
-        s.output(shade.out("colour")).named("image");
-        s.output(prim.out("hits")).named("hits");
+        let prim = s.add(QueryHits::JitteredRays).named("prim").knob("grid", 1);
+        prim.camera(cam.camera);
+        prim.query(seen);
+        prim.view(view);
+        let share = s.add(LightShares::LightRays).named("share");
+        share.hits(prim.hits);
+        share.camera(cam.camera);
+        share.lights(world);
+        share.query(lit);
+        share.view(view);
+        let shade = s.add(LitShading::LitShade).named("shade");
+        shade.hits(prim.hits);
+        shade.materials(world).sky(world).lights(world).light_textures(world);
+        shade.camera(cam.camera);
+        shade.share(share.share);
+        shade.query(lit);
+        shade.view(view);
+        s.output(shade.colour).named("image");
+        s.output(prim.hits).named("hits");
     });
     let mut e = editor(&g);
     settled(&mut e, SIZE);

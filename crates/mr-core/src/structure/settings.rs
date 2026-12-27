@@ -30,13 +30,18 @@
 //! ```
 //! use mr_core::structure::{Settings, Structure};
 //!
+//! mr_core::parts! { Some { Camera = "some_camera" } }
+//! mr_core::roles! { in { pose } }
+//!
+//! # fn main() {
 //! let s = Structure::default();
 //! let view = s.input("some category").named("view").field("w", 4);
-//! s.node("some_camera").named("cam").read("pose", view);
+//! s.add(Some::Camera).named("cam").read(In::pose, view);
 //! let mut structure = s.built().unwrap();
 //! let set = Settings::parse(["view.w=8", "--not-a-setting", "320x200"]).unwrap();
 //! set.apply(&mut structure, &mr_core::Library::new(vec![], vec![], vec![]), &[]).unwrap();
 //! assert_eq!(structure.inputs[0].fields, [("w".to_string(), 8.0)]);
+//! # }
 //! ```
 use super::ProgramKnobs;
 use crate::{BuiltStructure, KnobDecl, Library, UnitSpec, model::knob_value};

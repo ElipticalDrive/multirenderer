@@ -11,8 +11,9 @@ use mr_parts::{
     edges::the_world::{self, lighting::sky::Lights},
     nodes::lights_source::LightsSource,
 };
+use mr_parts::parts::{ChangesFaces, FaceHits, Shading, ViewCamera};
 
-mr_core::roles! { out { sky } }
+mr_core::roles! { in { colour, view } out { sky, colour } }
 
 #[allow(dead_code)]
 #[path = "own.rs"]
@@ -55,25 +56,25 @@ impl Build for Renderer {
     fn build(&self, s: &Structure) {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200).field("lighting", 1);
         let world = s.input("world").named("world");
-        let cam = s.node("pinhole_camera").named("cam");
-        let exposed = s.node("exposed_faces").named("exposed");
-        let raster = s.node("face_raster").named("raster");
-        let shade = s.node("face_shade").named("shade");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let exposed = s.add(ChangesFaces::ExposedFaces).named("exposed");
+        let raster = s.add(FaceHits::FaceRaster).named("raster");
+        let shade = s.add(Shading::FaceShade).named("shade");
         let sky = s.own_node("own_sky", sky).named("sky");
         let curve = s.own_node("own_curve", own::component).named("curve").knob("white", own::WHITE);
-        cam.read("view", view);
-        exposed.read("changes", world);
-        raster.read("camera", cam.out("camera"));
-        raster.read("faces", exposed.out("faces"));
-        shade.read("hits", raster.out("hits"));
-        shade.read("materials", world);
-        shade.read("lights", world);
-        shade.read("sky", sky.out("sky"));
-        raster.read("view", view);
-        shade.read("view", view);
-        curve.read("colour", shade.out("colour"));
-        curve.read("view", view);
-        s.output(shade.out("colour")).named("image");
-        s.output(curve.out("colour")).named("toned");
+        cam.view(view);
+        exposed.changes(world);
+        raster.camera(cam.camera);
+        raster.faces(exposed.faces);
+        shade.hits(raster.hits);
+        shade.materials(world);
+        shade.lights(world);
+        shade.sky(sky.out(Out::sky));
+        raster.view(view);
+        shade.view(view);
+        curve.read(In::colour, shade.colour);
+        curve.read(In::view, view);
+        s.output(shade.colour).named("image");
+        s.output(curve.out(Out::colour)).named("toned");
     }
 }

@@ -3,6 +3,7 @@
 //! [`mr_core::KnobDecl::rounded`]).
 use mr_core::{InputElement, Program};
 use mr_testing::{built, unopened};
+use mr_parts::parts::Tone;
 
 /// The library, the vignette's knob `strength` given steps of 1/256.
 fn library() -> mr_core::Library {
@@ -20,13 +21,13 @@ fn darkened(api: &str, native: bool, compiled: f64, live: &[f64]) -> Option<Vec<
     let g = built(|s| {
         let view = s.input("camera data").named("view");
         let colours = s.input("field of colours").named("colours");
-        let mut dark = s.node("vignette").named("dark").api(api).knob("strength", compiled);
+        let mut dark = s.add(Tone::Vignette).named("dark").api(api).knob("strength", compiled);
         if !native {
             dark = dark.within(s.unit(&["gpu"]).named("gpu"));
         }
-        dark.read("colour", colours);
-        dark.read("view", view);
-        s.output(dark.out("colour")).named("o");
+        dark.colour(colours);
+        dark.view(view);
+        s.output(dark.colour).named("o");
     });
     let mut p = match Program::compile(&g, &library()) {
         Ok(p) => p,

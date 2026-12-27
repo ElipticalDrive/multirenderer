@@ -8,6 +8,9 @@ use mr_testing::recorded;
 use mr_core::{BuiltStructure, Program};
 use mr_core::structure::{Input, Unit, Node, Structure};
 use mr_testing::{built, placed};
+use mr_parts::parts::{PicturesLevels, QueryHits, Shading, TrianglesQuery, ViewCamera};
+
+mr_core::roles! { out { camera, colour } }
 
 /// The part's name, as the parts of hits state it.
 const DIRECTION: &str = "direction";
@@ -38,33 +41,33 @@ fn scene(s: &Structure, at: [f32; 3], z: f32, gpu: bool) -> Scene<'_> {
         .chain([("bz", z), ("cx", 0.0), ("cy", 400.0), ("cz", z), ("material", 2.0)])
         .fold(s.input("triangles").named("mesh"), |mesh, (name, v)| mesh.field(name, v));
     let world = s.input("world").named("world");
-    let cam = s.node("pinhole_camera").named("cam");
-    cam.read("view", view);
-    Scene { view, mesh, world, cam, unit }
+    let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+    cam.view(view);
+    Scene { view, mesh, world, cam: cam.node(), unit }
 }
 
 /// The rays and their shading: `prim` and `shade`.
 fn chain<'s>(s: &'s Structure, scene: Scene<'s>) -> (Node<'s>, Node<'s>) {
-    let tris = s.node("triangle_query").named("tris");
-    let prim = placed(s.node("primary").named("prim"), scene.unit);
-    let shade = placed(s.node("face_shade").named("shade"), scene.unit);
-    tris.read("triangles", scene.mesh);
-    prim.read("camera", scene.cam.out("camera"));
-    prim.read("query", tris.out("query"));
-    shade.read("hits", prim.out("hits"));
-    shade.read("materials", scene.world);
-    shade.read("lights", scene.world);
-    shade.read("sky", scene.world);
-    prim.read("view", scene.view);
-    shade.read("view", scene.view);
-    (prim, shade)
+    let tris = s.add(TrianglesQuery::TriangleQuery).named("tris");
+    let prim = placed(s.add(QueryHits::Primary).named("prim"), scene.unit);
+    let shade = placed(s.add(Shading::FaceShade).named("shade"), scene.unit);
+    tris.triangles(scene.mesh);
+    prim.camera(scene.cam.out(Out::camera));
+    prim.query(tris.query);
+    shade.hits(prim.hits);
+    shade.materials(scene.world);
+    shade.lights(scene.world);
+    shade.sky(scene.world);
+    prim.view(scene.view);
+    shade.view(scene.view);
+    (prim.node(), shade.node())
 }
 
 /// The rays' shading the output `image`.
 fn shaded(at: [f32; 3], z: f32, gpu: bool) -> BuiltStructure {
     built(|s| {
         let (_, shade) = chain(s, scene(s, at, z, gpu));
-        s.output(shade.out("colour")).named("image");
+        s.output(shade.out(Out::colour)).named("image");
     })
 }
 
@@ -75,22 +78,23 @@ fn pictured(asked: bool) -> BuiltStructure {
         let scene = scene(s, AT, 10.0, false);
         let view = scene.view.field("textures", 1);
         let view = if asked { view.field("mip_levels", 1) } else { view };
-        let tris = s.node("triangle_query").named("tris");
-        let prim = s.node("primary").named("prim");
-        let levels = s.node("picture_levels").named("levels");
-        let shade = s.node("material_shade").named("shade");
-        tris.read("triangles", scene.mesh);
-        prim.read("camera", scene.cam.out("camera"));
-        prim.read("query", tris.out("query"));
-        prim.read("view", view);
-        levels.read("pictures", scene.world);
-        shade.read("hits", prim.out("hits"));
-        for port in ["materials", "lights", "sky", "pictures"] {
-            shade.read(port, scene.world);
-        }
-        shade.read("levels", levels.out("levels"));
-        shade.read("view", view);
-        s.output(shade.out("colour")).named("image");
+        let tris = s.add(TrianglesQuery::TriangleQuery).named("tris");
+        let prim = s.add(QueryHits::Primary).named("prim");
+        let levels = s.add(PicturesLevels::PictureLevels).named("levels");
+        let shade = s.add(Shading::MaterialShade).named("shade");
+        tris.triangles(scene.mesh);
+        prim.camera(scene.cam.out(Out::camera));
+        prim.query(tris.query);
+        prim.view(view);
+        levels.pictures(scene.world);
+        shade.hits(prim.hits);
+        shade.materials(scene.world);
+        shade.lights(scene.world);
+        shade.sky(scene.world);
+        shade.pictures(scene.world);
+        shade.levels(levels.levels);
+        shade.view(view);
+        s.output(shade.colour).named("image");
     })
 }
 

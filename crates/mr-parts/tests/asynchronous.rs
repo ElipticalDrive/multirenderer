@@ -72,16 +72,26 @@ use std::time::{Duration, Instant};
 
 use mr_parts::image::Image;
 use mr_parts::planted::within;
-use mr_core::structure::{End, NodeSpec, Timing};
+use mr_core::structure::{Edge, End, Gate, Node, NodeSpec, Part as _, Structure, Timing};
 use mr_core::{
-    Access, Builds, Component, Domain, DynNode, EdgeHow, FnDecl, BuiltStructure, InputElement,
+    Role as _, Access, Builds, Component, Domain, DynNode, EdgeHow, FnDecl, BuiltStructure, InputElement,
     InputRole, Io, KnobDecl, Knobs, Library, Options, OutputRole, Port, PortRole, Program, Read,
     Stored, Write, Why,
 };
-use mr_core::structure::{Edge, Gate, Node, Structure};
 use mr_testing::{built, edge_mut, node_mut, on_gpu, placed};
 
-mr_core::roles! { in { r#in, b, f, n, seen, levels, beside } out { out, f, g, shown } }
+mr_core::roles! { in { r#in, b, f, n, seen, levels, beside, readings } out { out, f, g, shown, levels, readings } }
+
+mr_core::parts! {
+    Planted {
+        Number = "number", SomePart = "some_part", Take = "take", Added = "added", Note = "note",
+        Two = "two", Step = "step", Free = "free", Show = "show", Pass = "pass",
+        Readings = "readings", Shows = "shows", Base = "base", Give = "give", Count = "count",
+        Reads = "reads", Tick = "tick", KeptShows = "kept_shows", Kept = "planted_kept",
+        BaseNw = "base_nw", TickingFed = "ticking_fed", TickingNw = "ticking_nw",
+        Ticking = "ticking", Patched = "patched", Tell = "tell", Hear = "hear", Mix = "mix",
+    }
+}
 
 const SCREEN: [u32; 2] = [80, 50];
 /// Values of the source each streaming run waits for.
@@ -596,11 +606,11 @@ fn a_source_joined_to_the_outputs_is_produced_by_the_frame() {
     // change of the frame's size, as over the late edge.
     let sourced = |mark: Mark| {
         built(|s| {
-            let src = s.node("number").named("src");
-            let f = logging(s, "note", "f", 0);
-            s.output(src.out("out")).named("s");
-            s.output(f.out("out")).named("f");
-            mark(f.read("in", src.out("out")));
+            let src = s.add(Planted::Number).named("src");
+            let f = logging(s, Planted::Note, "f", 0);
+            s.output(src.out(Out::out)).named("s");
+            s.output(f.out(Out::out)).named("f");
+            mark(f.read(In::r#in, src.out(Out::out)));
         })
     };
     let other = [40, 30];
@@ -1141,15 +1151,15 @@ fn note(slow: Arc<Slow>) -> Component {
 /// where `held` ([`hold`]).
 fn fanned(slow: &Arc<Slow>, waiting: [Option<f64>; 4], held: bool) -> Program {
     let mut structure = built(|s| {
-        let src = s.node("number").named("src");
-        let (f, h) = (logging(s, "note", "f", 0), logging(s, "note", "h", 1));
-        let q = logging(s, "note", "q", 2).knob("held", i32::from(held));
-        let g = logging(s, "note", "g", 3);
+        let src = s.add(Planted::Number).named("src");
+        let (f, h) = (logging(s, Planted::Note, "f", 0), logging(s, Planted::Note, "h", 1));
+        let q = logging(s, Planted::Note, "q", 2).knob("held", i32::from(held));
+        let g = logging(s, Planted::Note, "g", 3);
         for (name, n) in [("f", f), ("h", h), ("g", g)] {
-            s.output(n.out("out")).named(name);
+            s.output(n.out(Out::out)).named(name);
         }
         for ((from, to), w) in [(src, f), (src, h), (src, q), (q, g)].into_iter().zip(waiting) {
-            let e = to.read("in", from.out("out")).asynchronous();
+            let e = to.read(In::r#in, from.out(Out::out)).asynchronous();
             if let Some(w) = w {
                 e.knob("waiting", w);
             }
@@ -1349,8 +1359,8 @@ fn a_knob_an_edge_does_not_have_is_refused() {
         [(|e| e, "in this frame"), (|e| e.late(), "late"), (|e| e.iterated(), "iterated"), (|e| e.apart(), "in this frame"), (|e| e.fuse(), "in this frame")];
     for (marked, timing) in others {
         let s = mr_core::Structure::default();
-        let (a, b) = (s.node("some_part").named("a"), s.node("some_part").named("b"));
-        marked(b.read("in", a.out("out"))).knob("waiting", 2);
+        let (a, b) = (s.add(Planted::SomePart).named("a"), s.add(Planted::SomePart).named("b"));
+        marked(b.read(In::r#in, a.out(Out::out))).knob("waiting", 2);
         let why = format!("edge a.out -> b.in: the edge has no knob `waiting` (its timing, {timing}, declares none)");
         assert_eq!(s.built().unwrap_err(), why);
     }
@@ -1437,19 +1447,19 @@ fn tick(slow: Arc<Slow>) -> Component {
 }
 
 /// The node `id` of `component` writing into log `log`.
-fn logging<'s>(s: &'s Structure, component: &str, id: &str, log: i32) -> Node<'s> {
-    s.node(component).named(id).knob("log", log)
+fn logging<'s>(s: &'s Structure, component: Planted, id: &str, log: i32) -> Node<'s> {
+    s.add(component).named(id).knob("log", log)
 }
 
 /// The input `k` read by the producer `q` (log 0), whose value `f` (log 1) reads
 /// asynchronously and is shown as `f`: `q`, and the edge from it.
 fn through_q(s: &Structure) -> (Node<'_>, Edge<'_>) {
     let k = s.input("Vec<u32>").named("k");
-    let q = logging(s, "note", "q", 0);
-    let f = logging(s, "note", "f", 1);
-    q.read("in", k);
-    let e = f.read("in", q.out("out")).asynchronous();
-    s.output(f.out("out")).named("f");
+    let q = logging(s, Planted::Note, "q", 0);
+    let f = logging(s, Planted::Note, "f", 1);
+    q.read(In::r#in, k);
+    let e = f.read(In::r#in, q.out(Out::out)).asynchronous();
+    s.output(f.out(Out::out)).named("f");
     (q, e)
 }
 
@@ -1471,19 +1481,19 @@ const ASYNC_GATE_GATE: Mark = |e| GATE_GATE(e.asynchronous());
 /// `wire` gives the edges between them.
 fn wired_as<const N: usize>(
     shown: &str,
-    nodes: [(&str, &str); N],
+    nodes: [(&str, Planted); N],
     wire: impl for<'s> FnOnce(&'s Structure, [Node<'s>; N]),
 ) -> BuiltStructure {
     built(|s| {
-        let made = nodes.map(|(id, component)| s.node(component).named(id));
-        s.output(made[N - 1].out("out")).named(shown);
+        let made = nodes.map(|(id, component)| s.add(component).named(id));
+        s.output(made[N - 1].out(Out::out)).named(shown);
         wire(s, made);
     })
 }
 
 /// As [`wired_as`], the output under the last node's id.
 fn wired<const N: usize>(
-    nodes: [(&str, &str); N],
+    nodes: [(&str, Planted); N],
     wire: impl for<'s> FnOnce(&'s Structure, [Node<'s>; N]),
 ) -> BuiltStructure {
     wired_as(nodes[N - 1].0, nodes, wire)
@@ -1503,25 +1513,25 @@ fn on_both(g: &BuiltStructure) -> [(BuiltStructure, &'static str); 2] {
     [(g.clone(), "natively"), (t_on_gpu(g, true), "on the GPU")]
 }
 
-const GIVEN: [(&str, &str); 3] = [("b", "base"), ("g", "give"), ("t", "take")];
-const TWICE: [(&str, &str); 4] = [("b", "base"), ("g", "give"), ("h", "give"), ("t", "take")];
-const READ: [(&str, &str); 4] = [("b", "base"), ("c", "count"), ("a", "reads"), ("t", "take")];
+const GIVEN: [(&str, Planted); 3] = [("b", Planted::Base), ("g", Planted::Give), ("t", Planted::Take)];
+const TWICE: [(&str, Planted); 4] = [("b", Planted::Base), ("g", Planted::Give), ("h", Planted::Give), ("t", Planted::Take)];
+const READ: [(&str, Planted); 4] = [("b", Planted::Base), ("c", Planted::Count), ("a", Planted::Reads), ("t", Planted::Take)];
 
 /// `b`'s open function given by `g` to `t`: the edge into `g` marked `first`, that into `t`
 /// `second`.
 fn given(first: Mark, second: Mark) -> BuiltStructure {
     wired(GIVEN, |_, [b, g, t]| {
-        first(g.read("b", b.out("f")));
-        second(t.read("f", g.out("f")));
+        first(g.read(In::b, b.out(Out::f)));
+        second(t.read(In::f, g.out(Out::f)));
     })
 }
 
 /// `b`'s open function given by `g` and then `h` to `t`, each edge marked in turn.
 fn given_twice(first: Mark, second: Mark, third: Mark) -> BuiltStructure {
     wired(TWICE, |_, [b, g, h, t]| {
-        first(g.read("b", b.out("f")));
-        second(h.read("b", g.out("f")));
-        third(t.read("f", h.out("f")));
+        first(g.read(In::b, b.out(Out::f)));
+        second(h.read(In::b, g.out(Out::f)));
+        third(t.read(In::f, h.out(Out::f)));
     })
 }
 
@@ -1529,25 +1539,25 @@ fn given_twice(first: Mark, second: Mark, third: Mark) -> BuiltStructure {
 /// marked `count`, that into `t` as `taken` says.
 fn read_by_a(count: Mark, taken: impl for<'s> FnOnce(Edge<'s>) -> Edge<'s>) -> BuiltStructure {
     wired(READ, |_, [b, c, a, t]| {
-        a.read("b", b.out("f"));
-        count(a.read("n", c.out("out")));
-        taken(t.read("f", a.out("f")));
+        a.read(In::b, b.out(Out::f));
+        count(a.read(In::n, c.out(Out::out)));
+        taken(t.read(In::f, a.out(Out::f)));
     })
 }
 
 /// `added`, `b`, read by `t`, whose value is the output `o`, over an edge marked `mark`.
 fn adds(mark: Mark) -> BuiltStructure {
-    wired_as("o", [("b", "added"), ("t", "take")], |_, [b, t]| {
-        mark(t.read("f", b.out("f")));
+    wired_as("o", [("b", Planted::Added), ("t", Planted::Take)], |_, [b, t]| {
+        mark(t.read(In::f, b.out(Out::f)));
     })
 }
 
 /// As [`adds`], with `give`, `g`, between them: the edge into `g` marked `first`, that into
 /// `t` `second`.
 fn adds_over(first: Mark, second: Mark) -> BuiltStructure {
-    wired_as("o", [("b", "added"), ("g", "give"), ("t", "take")], |_, [b, g, t]| {
-        first(g.read("b", b.out("f")));
-        second(t.read("f", g.out("f")));
+    wired_as("o", [("b", Planted::Added), ("g", Planted::Give), ("t", Planted::Take)], |_, [b, g, t]| {
+        first(g.read(In::b, b.out(Out::f)));
+        second(t.read(In::f, g.out(Out::f)));
     })
 }
 
@@ -1578,13 +1588,13 @@ fn a_cycle_of_producers_runs_none_taking_a_value_twice() {
     within(Duration::from_secs(60), move || free.let_all(), move || {
         for waiting in [1, 3] {
             let cycle = |s: &Structure| {
-                let a = logging(s, "tick", "a", 0).knob("base", 100);
-                let b = logging(s, "tick", "b", 1).knob("base", 200);
-                let f = logging(s, "note", "f", 2);
+                let a = logging(s, Planted::Tick, "a", 0).knob("base", 100);
+                let b = logging(s, Planted::Tick, "b", 1).knob("base", 200);
+                let f = logging(s, Planted::Note, "f", 2);
                 for (from, to) in [(a, b), (b, a), (a, f)] {
-                    to.read("in", from.out("out")).asynchronous().knob("waiting", waiting as f64);
+                    to.read(In::r#in, from.out(Out::out)).asynchronous().knob("waiting", waiting as f64);
                 }
-                s.output(f.out("out")).named("f");
+                s.output(f.out(Out::out)).named("f");
             };
             let mut p = planted(&slow, cycle, 3);
             let start = Instant::now();
@@ -1613,11 +1623,11 @@ fn a_cycle_of_producers_runs_none_taking_a_value_twice() {
 fn a_producer_feeding_itself_takes_each_of_its_values_in_its_next_run() {
     let slow = Arc::new(Slow::default());
     let itself = |s: &Structure| {
-        let own = logging(s, "tick", "s", 0).knob("base", 300);
-        let f = logging(s, "note", "f", 1);
-        own.read("in", own.out("out")).asynchronous();
-        f.read("in", own.out("out")).asynchronous();
-        s.output(f.out("out")).named("f");
+        let own = logging(s, Planted::Tick, "s", 0).knob("base", 300);
+        let f = logging(s, Planted::Note, "f", 1);
+        own.read(In::r#in, own.out(Out::out)).asynchronous();
+        f.read(In::r#in, own.out(Out::out)).asynchronous();
+        s.output(f.out(Out::out)).named("f");
     };
     let mut p = planted(&slow, itself, 2);
     let start = Instant::now();
@@ -1680,10 +1690,10 @@ fn a_producer_set_faster_than_it_runs_delivers() {
     };
     let gated: fn(&Structure) = |s| {
         let k = s.input("Vec<u32>").named("k");
-        let f = logging(s, "note", "f", 1);
-        let e = f.read("in", k).asynchronous().knob("waiting", 2);
+        let f = logging(s, Planted::Note, "f", 1);
+        let e = f.read(In::r#in, k).asynchronous().knob("waiting", 2);
         e.gate(Gate::default().knob("latency", 20));
-        s.output(f.out("out")).named("f");
+        s.output(f.out(Out::out)).named("f");
     };
     for (program, once) in [(held, false), (gated, true)] {
         let text = built(program);
@@ -1714,12 +1724,12 @@ fn a_producer_set_faster_than_it_runs_delivers() {
 fn an_edge_within_a_producer_observed_shows_its_runs_in_order() {
     let slow = Arc::new(Slow::default());
     let within_q = |s: &Structure| {
-        let n = s.node("number").named("n");
-        let q = logging(s, "note", "q", 0);
-        let f = logging(s, "note", "f", 1);
-        q.read("in", n.out("out"));
-        f.read("in", q.out("out")).asynchronous();
-        s.output(f.out("out")).named("f");
+        let n = s.add(Planted::Number).named("n");
+        let q = logging(s, Planted::Note, "q", 0);
+        let f = logging(s, Planted::Note, "f", 1);
+        q.read(In::r#in, n.out(Out::out));
+        f.read(In::r#in, q.out(Out::out)).asynchronous();
+        s.output(f.out(Out::out)).named("f");
     };
     let mut p = planted(&slow, within_q, 2);
     let mut last = 0;
@@ -1761,13 +1771,13 @@ fn numbers_got(slow: &Slow, log: usize) -> Vec<u32> {
 /// run) over an edge on which `waiting` may wait; `q`'s value read back by the frame's `g`.
 fn from_the_frame(slow: &Arc<Slow>, waiting: f64, delay: u64) -> Program {
     let read_back = |s: &Structure| {
-        let src = s.node("number").named("src");
-        let q = logging(s, "note", "q", 0).knob("delay", delay as f64);
-        let g = logging(s, "note", "g", 1);
-        q.read("in", src.out("out")).asynchronous().knob("waiting", waiting);
-        g.read("in", q.out("out")).asynchronous().knob("waiting", waiting);
-        s.output(src.out("out")).named("s");
-        s.output(g.out("out")).named("g");
+        let src = s.add(Planted::Number).named("src");
+        let q = logging(s, Planted::Note, "q", 0).knob("delay", delay as f64);
+        let g = logging(s, Planted::Note, "g", 1);
+        q.read(In::r#in, src.out(Out::out)).asynchronous().knob("waiting", waiting);
+        g.read(In::r#in, q.out(Out::out)).asynchronous().knob("waiting", waiting);
+        s.output(src.out(Out::out)).named("s");
+        s.output(g.out(Out::out)).named("g");
     };
     // The frame's source and what it reads back arrive together: one part, the frame.
     let mut lib = library();
@@ -1951,7 +1961,7 @@ fn opened(empty: bool) -> Library {
     } else {
         [|| opened_parts(false)[0].clone(), || opened_parts(false)[1].clone(), || opened_parts(false)[2].clone()]
     };
-    lib.components_mut().extend([("base", mr_core::component_maker(parts[0])), ("give", mr_core::component_maker(parts[1])), ("take", mr_core::component_maker(parts[2]))]);
+    lib.components_mut().extend([(Planted::Base.name(), mr_core::component_maker(parts[0])), (Planted::Give.name(), mr_core::component_maker(parts[1])), (Planted::Take.name(), mr_core::component_maker(parts[2]))]);
     lib
 }
 
@@ -2048,7 +2058,7 @@ const READS_CODE: &str = "fn $self.f.f(x: u32) -> u32 { return x + $any.n(0u) + 
 fn reading() -> Library {
     let mut lib = opened(true);
     let count = || once(vec![], words_numbers("out"), vec![], |_| Box::new(Count(0)));
-    lib.components_mut().push(("count", mr_core::component_maker(count)));
+    lib.components_mut().push((Planted::Count.name(), mr_core::component_maker(count)));
     let reads = || {
         let port = opened_parts(true)[0].outputs[0].clone();
         let both: Vec<&'static str> =
@@ -2066,7 +2076,7 @@ fn reading() -> Library {
             ..Component::new("A planted node.", mr_core::node_maker(|_| Box::new(Reads)))
         }
     };
-    lib.components_mut().push(("reads", mr_core::component_maker(reads)));
+    lib.components_mut().push((Planted::Reads.name(), mr_core::component_maker(reads)));
     // `take`, asking for 7.
     lib.components_mut().push(("take7", mr_core::component_maker(|| Component {
         new: mr_core::node_maker(|_| Box::new(Asks(7))),
@@ -2115,13 +2125,13 @@ fn open_functions_reading_a_stored_value_carry_it_across() {
         arrive_reading(&read_by_a(count, taken), how, 101);
     }
     // Read by two nodes of the closure (crossing once): k + (k + 100 k).
-    let twice = [("b", "base"), ("c", "count"), ("a", "reads"), ("d", "reads"), ("t", "take")];
+    let twice = [("b", Planted::Base), ("c", Planted::Count), ("a", Planted::Reads), ("d", Planted::Reads), ("t", Planted::Take)];
     let two = wired(twice, |_, [b, c, a, d, t]| {
-        a.read("b", b.out("f"));
-        d.read("b", a.out("f"));
-        a.read("n", c.out("out"));
-        d.read("n", c.out("out"));
-        t.read("f", d.out("f")).asynchronous();
+        a.read(In::b, b.out(Out::f));
+        d.read(In::b, a.out(Out::f));
+        a.read(In::n, c.out(Out::out));
+        d.read(In::n, c.out(Out::out));
+        t.read(In::f, d.out(Out::f)).asynchronous();
     });
     arrive_reading(&two, "read twice, ", 102);
     // Through a gate in the reader's own frame (latency 0 and 2 ms): frame k gives k + 100 k.
@@ -2223,11 +2233,11 @@ fn late_open_functions_call_late_ones_as_they_stood_the_frame_before() {
     // `b` raised from what `t` gives, so after every function calling open functions late has
     // run: `b` as the run before ended needs no copy for those calling it in the frame, but for
     // `g` late over it, which takes its words at the next frame's start.
-    let looped = [("b", "ticking_fed"), ("g", "give"), ("t", "take")];
+    let looped = [("b", Planted::TickingFed), ("g", Planted::Give), ("t", Planted::Take)];
     let mut fed = wired(looped, |_, [b, g, t]| {
-        b.read("n", t.out("out"));
-        g.read("b", b.out("f")).late();
-        t.read("f", g.out("f")).late();
+        b.read(In::n, t.out(Out::out));
+        g.read(In::b, b.out(Out::f)).late();
+        t.read(In::f, g.out(Out::f)).late();
     });
     on_gpu(&mut fed, |n| n.id != "g");
     if let Some(p) = compile(&fed, &wordless()) {
@@ -2236,10 +2246,10 @@ fn late_open_functions_call_late_ones_as_they_stood_the_frame_before() {
         assert_eq!(got, vec![0, 1, 102, 203, 304, 405], "b raised last");
     }
     // Late edges calling each other in a cycle would need as many frames as have run.
-    let cycle = wired([("g", "give"), ("h", "give"), ("t", "take")], |_, [g, h, t]| {
-        h.read("b", g.out("f")).late();
-        g.read("b", h.out("f")).late();
-        t.read("f", h.out("f")).late();
+    let cycle = wired([("g", Planted::Give), ("h", Planted::Give), ("t", Planted::Take)], |_, [g, h, t]| {
+        h.read(In::b, g.out(Out::f)).late();
+        g.read(In::b, h.out(Out::f)).late();
+        t.read(In::f, h.out(Out::f)).late();
     });
     let e = compile(&cycle, &opened(true)).unwrap().err().expect("refused");
     assert!(!e.is_empty() && e.iter().all(|e| e.why == Why::SelfReference), "{e:?}");
@@ -2299,21 +2309,21 @@ fn open_functions_called_natively_over_words_need_their_component_to_take_them()
     // An open function runs where its caller runs, over its state in a form its component
     // gives: called natively over words (arrived from another program, or living on the GPU),
     // a component that cannot take its words lacks the implementation that placement needs.
-    let called = |component: &str, mark: Mark| {
-        wired([("b", component), ("t", "take")], |_, [b, t]| {
-            mark(t.read("f", b.out("f")));
+    let called = |component: Planted, mark: Mark| {
+        wired([("b", component), ("t", Planted::Take)], |_, [b, t]| {
+            mark(t.read(In::f, b.out(Out::f)));
         })
     };
-    let arrive = called("base_nw", ASYNC);
+    let arrive = called(Planted::BaseNw, ASYNC);
     let e = compile(&arrive, &wordless()).unwrap().err().expect("refused");
     assert!(e == [(Why::Unfit, "b as it arrived.f")], "{e:?}");
-    arrive_counted(&called("base", ASYNC), "taking its words, ", 100);
-    let ticking = |component: &str| {
+    arrive_counted(&called(Planted::Base, ASYNC), "taking its words, ", 100);
+    let ticking = |component: Planted| {
         let mut g = called(component, PLAIN);
         on_gpu(&mut g, |n| n.id == "b");
         g
     };
-    let Some(p) = compile(&ticking("ticking"), &wordless()) else {
+    let Some(p) = compile(&ticking(Planted::Ticking), &wordless()) else {
         eprintln!("SKIPPED: on the GPU");
         return;
     };
@@ -2321,7 +2331,7 @@ fn open_functions_called_natively_over_words_need_their_component_to_take_them()
     let mut p = p.unwrap_or_else(|e| panic!("{e:?}"));
     let got: Vec<u32> = (0..3).map(|_| frame_stored(&mut p, SCREEN).unwrap().iter().find(|o| o.0 == "t").unwrap().1[0]).collect();
     assert_eq!(got, vec![100, 200, 300]);
-    let e = compile(&ticking("ticking_nw"), &wordless()).unwrap().err().expect("refused");
+    let e = compile(&ticking(Planted::TickingNw), &wordless()).unwrap().err().expect("refused");
     assert!(e.len() == 1 && e[0].why == Why::Unfit && e[0].at.starts_with("b."), "{e:?}");
 }
 
@@ -2330,9 +2340,9 @@ fn open_functions_called_natively_over_words_need_their_component_to_take_them()
 /// in the structure's text and observed while running, the reader going on as it did.
 #[test]
 fn a_handle_over_a_state_whose_component_takes_no_words_says_why() {
-    for (component, takes) in [("base", true), ("base_nw", false)] {
-        let taken = wired([("b", component), ("t", "take")], |_, [b, t]| {
-            t.read("f", b.out("f")).asynchronous();
+    for (component, takes) in [(Planted::Base, true), (Planted::BaseNw, false)] {
+        let taken = wired([("b", component), ("t", Planted::Take)], |_, [b, t]| {
+            t.read(In::f, b.out(Out::f)).asynchronous();
         });
         for written in [true, false] {
             let mut g = t_on_gpu(&taken, true);
@@ -2346,18 +2356,18 @@ fn a_handle_over_a_state_whose_component_takes_no_words_says_why() {
                 p.observe(0, Some("seen")).unwrap_or_else(|e| panic!("{e}"));
             }
             let handles = p.handles();
-            assert!(handles.len() == 1 && handles[0].0 == "seen" && handles[0].1.is_ok() == takes, "{component}: {handles:?}");
+            assert!(handles.len() == 1 && handles[0].0 == "seen" && handles[0].1.is_ok() == takes, "{component:?}: {handles:?}");
             let start = Instant::now();
             let mut came = 0;
             while came < 3 {
-                assert!(start.elapsed() < Duration::from_secs(30), "{component}: {came} came");
+                assert!(start.elapsed() < Duration::from_secs(30), "{component:?}: {came} came");
                 let v = frame_stored(&mut p, SCREEN).unwrap_or_else(|f| panic!("{f}")).iter().find(|o| o.0 == "t").unwrap().1[0];
-                assert!(v.is_multiple_of(100), "{component}: {v}");
+                assert!(v.is_multiple_of(100), "{component:?}: {v}");
                 came += u32::from(v > 0);
                 match p.handle("seen") {
                     Ok(f) if takes => assert_eq!(f.downcast_ref::<Opened>().expect("open functions")(0), v),
                     Err(why) if !takes => assert!(why.contains("`b as it arrived.f`") && why.contains("no code to rebuild its state there"), "{why}"),
-                    other => panic!("{component}: {:?}", other.map(|_| "a value")),
+                    other => panic!("{component:?}: {:?}", other.map(|_| "a value")),
                 }
             }
         }
@@ -2482,7 +2492,7 @@ fn sevens() -> Library {
     }
     let mut lib = mr_parts::library();
     let parts: [fn() -> Component; 3] = [|| part(0), || part(1), || part(2)];
-    lib.components_mut().extend([("base", mr_core::component_maker(parts[0])), ("give", mr_core::component_maker(parts[1])), ("take", mr_core::component_maker(parts[2]))]);
+    lib.components_mut().extend([(Planted::Base.name(), mr_core::component_maker(parts[0])), (Planted::Give.name(), mr_core::component_maker(parts[1])), (Planted::Take.name(), mr_core::component_maker(parts[2]))]);
     lib
 }
 
@@ -2524,14 +2534,14 @@ fn open_functions_crossing_call_late_ones_over_late_ones_as_their_sender_held_th
     // With `beside`, `u` takes `g` through a gate of its own: `b` late crosses there.
     let over = |taken: Mark, beside: bool| {
         wired(TWICE, |s, [b, g, h, t]| {
-            g.read("b", b.out("f")).late();
-            h.read("b", g.out("f")).late();
+            g.read(In::b, b.out(Out::f)).late();
+            h.read(In::b, g.out(Out::f)).late();
             if beside {
-                let u = s.node("take").named("u");
-                s.output(u.out("out")).named("u");
-                u.read("f", g.out("f")).gate(Gate::default());
+                let u = s.add(Planted::Take).named("u");
+                s.output(u.out(Out::out)).named("u");
+                u.read(In::f, g.out(Out::f)).gate(Gate::default());
             }
-            taken(t.read("f", h.out("f")));
+            taken(t.read(In::f, h.out(Out::f)));
         })
     };
     let five = |v: &[u32]| v.len() == 5;
@@ -2614,12 +2624,12 @@ fn late_open_functions_call_arrived_ones_as_they_stood_the_frame_before() {
         };
         let chain = given_twice(ASYNC, LATE, LATE);
         late_open_over_arrived(&chain, gpu, false, two, hundreds, 2).unwrap();
-        let counted = [("b", "base"), ("c", "count"), ("a", "reads"), ("g", "give"), ("t", "take")];
+        let counted = [("b", Planted::Base), ("c", Planted::Count), ("a", Planted::Reads), ("g", Planted::Give), ("t", Planted::Take)];
         let value = wired(counted, |_, [b, c, a, g, t]| {
-            a.read("b", b.out("f"));
-            a.read("n", c.out("out"));
-            g.read("b", a.out("f")).asynchronous();
-            t.read("f", g.out("f")).late();
+            a.read(In::b, b.out(Out::f));
+            a.read(In::n, c.out(Out::out));
+            g.read(In::b, a.out(Out::f)).asynchronous();
+            t.read(In::f, g.out(Out::f)).late();
         });
         late_open_over_arrived(&value, gpu, false, one, |j| 101 * j, 1).unwrap();
         let late = given_twice(LATE, ASYNC, LATE);
@@ -2694,13 +2704,13 @@ fn a_unit_run_again_calls_late_open_functions_over_the_state_it_began_with() {
     for (how, mark) in [("late", LATE), ("asynchronous", ASYNC)] {
         let mut g = built(|s| {
             // One section, both storages running after both callers.
-            let [t, u] = ["still", "grown"].map(|name| s.node("take").named(name));
+            let [t, u] = ["still", "grown"].map(|name| s.add(Planted::Take).named(name));
             for (caller, name, id, grows) in [(t, "still", "a", 0), (u, "grown", "b", 1)] {
-                let n = s.node("patched").named(id).knob("grows", grows);
-                mark(caller.read("f", n.out("f")));
-                n.read("in", t.out("out"));
-                n.read("beside", u.out("out"));
-                s.output(caller.out("out")).named(name);
+                let n = s.add(Planted::Patched).named(id).knob("grows", grows);
+                mark(caller.read(In::f, n.out(Out::f)));
+                n.read(In::r#in, t.out(Out::out));
+                n.read(In::beside, u.out(Out::out));
+                s.output(caller.out(Out::out)).named(name);
             }
         });
         on_gpu(&mut g, |_| true);
@@ -2850,16 +2860,16 @@ fn a_buffer_is_given_back_after_the_last_reader_and_never_under_a_dispatch() {
     const FIRST: usize = 8;
     let waiting = 4;
     let to_caller = built(|s| {
-        let hear = s.node("hear");
-        hear.read("in", s.node("tell").out("out")).asynchronous().knob("waiting", waiting);
-        s.output(hear.out("out")).named("shown");
+        let hear = s.add(Planted::Hear);
+        hear.read(In::r#in, s.add(Planted::Tell).out(Out::out)).asynchronous().knob("waiting", waiting);
+        s.output(hear.out(Out::out)).named("shown");
     });
     let from_caller = built(|s| {
-        let (tell, hear, mix) = (s.node("tell"), s.node("hear"), s.node("mix"));
-        hear.read("in", tell.out("out")).asynchronous();
-        mix.read("in", hear.out("out")).asynchronous();
-        mix.read("beside", tell.out("out"));
-        s.output(mix.out("out")).named("shown");
+        let (tell, hear, mix) = (s.add(Planted::Tell), s.add(Planted::Hear), s.add(Planted::Mix));
+        hear.read(In::r#in, tell.out(Out::out)).asynchronous();
+        mix.read(In::r#in, hear.out(Out::out)).asynchronous();
+        mix.read(In::beside, tell.out(Out::out));
+        s.output(mix.out(Out::out)).named("shown");
     });
     /// What a frame of a number shows.
     type Shows = fn(u32) -> u32;
@@ -2939,7 +2949,7 @@ impl DynNode for Added {
 fn adding(slow: &Arc<Slow>) -> Library {
     let mut lib = opened(true);
     lib.components_mut().push(("note", maker(slow, note)));
-    lib.components_mut().push(("added", mr_core::component_maker(|| Component {
+    lib.components_mut().push((Planted::Added.name(), mr_core::component_maker(|| Component {
         knobs: vec![KnobDecl { name: "add", ..Default::default() }],
         new: mr_core::node_maker(|k| Box::new(Added { counter: Counter { count: 0, step: STEP }, add: k.get("add") as u32 })),
         code: vec![(words_api(), "@group(0) @binding($bind.0) var<storage, read_write> $self.count: array<u32>;\n\
@@ -2960,22 +2970,22 @@ fn a_knob_reaches_the_open_functions_over_its_node_wherever_they_are_made_again(
         let _keep = mr_core::Keep::new();
         const ADD: u32 = 2_000_000_000;
         let waiting: Mark = |e| e.asynchronous().knob("waiting", 3);
-        let chain = [("b", "added"), ("g", "give"), ("h", "give"), ("t", "take")];
+        let chain = [("b", Planted::Added), ("g", Planted::Give), ("h", Planted::Give), ("t", Planted::Take)];
         let chain = wired_as("o", chain, |_, [b, g, h, t]| {
-            g.read("b", b.out("f")).late();
-            h.read("b", g.out("f")).late();
-            t.read("f", h.out("f")).late();
+            g.read(In::b, b.out(Out::f)).late();
+            h.read(In::b, g.out(Out::f)).late();
+            t.read(In::f, h.out(Out::f)).late();
         });
         // `b` read by the frame's `t` and, asynchronously, by `q`, whose value `n` reads.
         let fed = built(|s| {
-            let b = s.node("added").named("b");
-            let (t, q) = (s.node("take").named("t"), s.node("take").named("q"));
-            let n = s.node("note").named("n");
-            s.output(t.out("out")).named("at");
-            s.output(n.out("out")).named("o");
-            t.read("f", b.out("f"));
-            q.read("f", b.out("f")).asynchronous();
-            n.read("in", q.out("out")).asynchronous();
+            let b = s.add(Planted::Added).named("b");
+            let (t, q) = (s.add(Planted::Take).named("t"), s.add(Planted::Take).named("q"));
+            let n = s.add(Planted::Note).named("n");
+            s.output(t.out(Out::out)).named("at");
+            s.output(n.out(Out::out)).named("o");
+            t.read(In::f, b.out(Out::f));
+            q.read(In::f, b.out(Out::f)).asynchronous();
+            n.read(In::r#in, q.out(Out::out)).asynchronous();
         });
         for text in [
             adds(PLAIN),
@@ -3108,17 +3118,17 @@ fn open_functions_arrive_at_the_output_they_left() {
     // Its many programs find the devices open.
     let _keep = mr_core::Keep::new();
     let mut lib = opened(true);
-    lib.components_mut().push(("two", mr_core::component_maker(two)));
+    lib.components_mut().push((Planted::Two.name(), mr_core::component_maker(two)));
     for timing in [ASYNC, ASYNC_GATE, ASYNC_GATE_GATE] {
-        for outputs in [&["g"][..], &["f"], &["g", "f"], &["f", "g"]] {
+        for outputs in [&[Out::g][..], &[Out::f], &[Out::g, Out::f], &[Out::f, Out::g]] {
             for gpu in [false, true] {
                 let text = built(|s| {
                     let at = gpu.then(|| s.unit(&["gpu"]));
-                    let two = s.node("two").named("s");
+                    let two = s.add(Planted::Two).named("s");
                     for &o in outputs {
-                        let t = placed(s.node("take").named(&format!("t{o}")), at);
-                        timing(t.read("f", two.out(o)));
-                        s.output(t.out("out")).named(o);
+                        let t = placed(s.add(Planted::Take).named(&format!("t{}", o.name())), at);
+                        timing(t.read(In::f, two.out(o)));
+                        s.output(t.out(Out::out)).named(o.name());
                     }
                 });
                 let Some(p) = compile(&text, &lib) else {
@@ -3149,15 +3159,15 @@ fn open_functions_arriving_call_the_output_they_called_past_any_gates() {
     // Its many programs find the devices open.
     let _keep = mr_core::Keep::new();
     let mut lib = opened(true);
-    lib.components_mut().push(("two", mr_core::component_maker(two)));
+    lib.components_mut().push((Planted::Two.name(), mr_core::component_maker(two)));
     for gates in [PLAIN, GATE, GATE_GATE] {
-        for (output, want) in [("f", 1), ("g", 2)] {
+        for (output, want) in [(Out::f, 1), (Out::g, 2)] {
             for gpu in [false, true] {
                 // `give` (k-th run) adds k to what it calls gives for 0.
-                let nodes = [("s", "two"), ("x", "give"), ("t", "take")];
+                let nodes = [("s", Planted::Two), ("x", Planted::Give), ("t", Planted::Take)];
                 let through = wired_as("o", nodes, |_, [two, x, t]| {
-                    gates(x.read("b", two.out(output)));
-                    t.read("f", x.out("f")).asynchronous();
+                    gates(x.read(In::b, two.out(output)));
+                    t.read(In::f, x.out(Out::f)).asynchronous();
                 });
                 let text = t_on_gpu(&through, gpu);
                 let Some(p) = compile(&text, &lib) else {
@@ -3326,9 +3336,9 @@ impl DynNode for Show {
 /// `long` and asking where `ask`.
 fn stepped(waiting: f64, long: i32, ask: bool) -> BuiltStructure {
     built(|s| {
-        let t = s.node("take").named("t").knob("long", long).knob("ask", i32::from(ask));
-        t.read("in", s.node("step").named("src").out("out")).asynchronous().knob("waiting", waiting);
-        s.output(t.out("out")).named("out");
+        let t = s.add(Planted::Take).named("t").knob("long", long).knob("ask", i32::from(ask));
+        t.read(In::r#in, s.add(Planted::Step).named("src").out(Out::out)).asynchronous().knob("waiting", waiting);
+        s.output(t.out(Out::out)).named("out");
     })
 }
 
@@ -3368,8 +3378,8 @@ fn an_output_of_changes_another_part_makes_holds_no_change_twice() {
         s.let_.store(1, Ordering::SeqCst);
         // Two parts make the outputs: each a producer.
         let g = built(|b| {
-            b.output(b.node("step").named("a").out("out")).named("a");
-            b.output(b.node("free").named("b").out("out")).named("b");
+            b.output(b.add(Planted::Step).named("a").out(Out::out)).named("a");
+            b.output(b.add(Planted::Free).named("b").out(Out::out)).named("b");
         });
         let mut p = compile(&g, &stepping(&s, changes)).unwrap().unwrap();
         let mut a = || -> Vec<u32> {
@@ -3429,11 +3439,11 @@ fn an_input_node_of_changes_set_several_times_between_a_producers_runs_gives_the
         let s = Stepped::new();
         s.let_.store(1, Ordering::SeqCst);
         let g = built(|b| {
-            let t = b.node("take").named("t").knob("held", 1);
-            t.read("in", b.input("Steps").named("k"));
-            let f = b.node("show").named("f");
-            f.read("in", t.out("out")).asynchronous();
-            b.output(f.out("out")).named("f");
+            let t = b.add(Planted::Take).named("t").knob("held", 1);
+            t.read(In::r#in, b.input("Steps").named("k"));
+            let f = b.add(Planted::Show).named("f");
+            f.read(In::r#in, t.out(Out::out)).asynchronous();
+            b.output(f.out(Out::out)).named("f");
         });
         let mut p = compile(&g, &stepping(&s, changes)).unwrap().unwrap();
         // The producer's second run waits, what was set taken: three set meanwhile.
@@ -3458,11 +3468,11 @@ fn a_value_given_whole_replaces_the_changes_a_producer_has_not_taken() {
     let s = Stepped::new();
     s.let_.store(1, Ordering::SeqCst);
     let g = built(|b| {
-        let t = b.node("take").named("t").knob("held", 1);
-        t.read("in", b.input("Steps").named("k"));
-        let f = b.node("show").named("f");
-        f.read("in", t.out("out")).asynchronous();
-        b.output(f.out("out")).named("f");
+        let t = b.add(Planted::Take).named("t").knob("held", 1);
+        t.read(In::r#in, b.input("Steps").named("k"));
+        let f = b.add(Planted::Show).named("f");
+        f.read(In::r#in, t.out(Out::out)).asynchronous();
+        b.output(f.out(Out::out)).named("f");
     });
     // Its node holding state, which a knob set begins again.
     let mut lib = stepping(&s, true);
@@ -3521,7 +3531,7 @@ fn values_of_changes_piling_up_for_a_stalled_reader_stay_within_twice_their_join
     };
     let mut lib = library();
     lib.components_mut().extend([(
-        "pass",
+        Planted::Pass.name(),
         mr_core::component_maker(move || {
             once(vec![keyed("in")], numbers("out"), vec![], |_| {
                 struct Pass;
@@ -3536,9 +3546,9 @@ fn values_of_changes_piling_up_for_a_stalled_reader_stay_within_twice_their_join
         }),
     )]);
     let g = built(|s| {
-        let r = s.node("pass").named("r");
-        r.read("in", s.input("Keyed").named("k")).asynchronous();
-        s.output(r.out("out")).named("out");
+        let r = s.add(Planted::Pass).named("r");
+        r.read(In::r#in, s.input("Keyed").named("k")).asynchronous();
+        s.output(r.out(Out::out)).named("out");
     });
     let mut p = compile(&g, &lib).unwrap().unwrap();
     // The reader does not run: 20000 values, each one of four keys, pile up behind the one
@@ -3646,20 +3656,20 @@ fn showing(log: &Showed) -> Library {
 /// `gpu`: `n` is there.
 fn kept_shown(own: bool, beside: bool, gpu: bool) -> BuiltStructure {
     let mut g = built(|s| {
-        let n = s.node(if own { "kept_shows" } else { mr_parts::planted::changing::KEPT }).named("n");
-        n.read("readings", s.node("readings").named("source").out("readings"));
-        let last = s.node("shows").named("last").knob("last", 1.0);
+        let n = s.add(if own { Planted::KeptShows } else { Planted::Kept }).named("n");
+        n.read(In::readings, s.add(Planted::Readings).named("source").out(Out::readings));
+        let last = s.add(Planted::Shows).named("last").knob("last", 1.0);
         if own {
-            last.read("seen", n.out("shown"));
+            last.read(In::seen, n.out(Out::shown));
         } else {
-            let r = s.node("shows").named("r");
-            r.read("seen", n.out("levels"));
-            last.read("seen", r.out("shown"));
+            let r = s.add(Planted::Shows).named("r");
+            r.read(In::seen, n.out(Out::levels));
+            last.read(In::seen, r.out(Out::shown));
         }
         if beside {
-            last.read("beside", n.out("levels"));
+            last.read(In::beside, n.out(Out::levels));
         }
-        s.output(last.out("shown")).named("shown");
+        s.output(last.out(Out::shown)).named("shown");
     });
     for e in g.edges.iter_mut().filter(|e| e.to.port == "seen") {
         e.timing = Timing::asynchronous();

@@ -44,7 +44,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mr_parts::{Fed, image::Image};
-use mr_core::structure::{Edge, EdgeSpec, End, Gate, GateSpec, NodeSpec, Structure, Timing};
+use mr_core::structure::{
+    Edge, EdgeSpec, End, Gate, GateSpec, NodeSpec, Part as _, Structure, Timing,
+};
 use mr_testing::built;
 use mr_core::{
     Access, Builds, Component, Domain, DynNode, EdgeHow, FnDecl, BuiltStructure, InputRole, Io,
@@ -52,6 +54,8 @@ use mr_core::{
 };
 
 mr_core::roles! { in { r#in } out { out } }
+
+mr_core::parts! { Planted { Shown = "shown", Count = "count", Opens = "opens", Asks = "asks" } }
 
 const SCREEN: [u32; 2] = [80, 50];
 const FRAMES: usize = 3;
@@ -851,13 +855,13 @@ fn shown_node() -> Component {
 /// through a gate of 5 ms; `f`'s value the output.
 fn set_through_a_gate(waiting: f64) -> Program {
     let mut lib = mr_parts::library();
-    lib.components_mut().push(("shown", mr_core::component_maker(shown_node)));
+    lib.components_mut().push((Planted::Shown.name(), mr_core::component_maker(shown_node)));
     let g = built(|s| {
         let k = s.input("Vec<u32>").named("k");
-        let f = s.node("shown").named("f");
+        let f = s.add(Planted::Shown).named("f");
         let gate = Gate::default().knob("latency", 5);
-        f.read("in", k).asynchronous().knob("waiting", waiting).gate(gate);
-        s.output(f.out("out")).named("f");
+        f.read(In::r#in, k).asynchronous().knob("waiting", waiting).gate(gate);
+        s.output(f.out(Out::out)).named("f");
     });
     Program::compile_with(&g, &lib, options()).unwrap_or_else(|e| panic!("{e:?}"))
 }
@@ -1056,29 +1060,29 @@ fn asks_node() -> Component {
 /// edge `src.out -> f.in`.
 const SOURCES: [(&str, bool, Source); 4] = [
     ("the frame", true, |s| {
-        let (src, f) = (s.node("count").named("src"), s.node("shown").named("f"));
-        let edge = f.read("in", src.out("out"));
-        s.output(src.out("out")).named("src");
-        s.output(f.out("out")).named("f");
+        let (src, f) = (s.add(Planted::Count).named("src"), s.add(Planted::Shown).named("f"));
+        let edge = f.read(In::r#in, src.out(Out::out));
+        s.output(src.out(Out::out)).named("src");
+        s.output(f.out(Out::out)).named("f");
         edge
     }),
     ("a producer", false, |s| {
-        let (src, f) = (s.node("count").named("src"), s.node("shown").named("f"));
-        s.output(f.out("out")).named("f");
-        f.read("in", src.out("out"))
+        let (src, f) = (s.add(Planted::Count).named("src"), s.add(Planted::Shown).named("f"));
+        s.output(f.out(Out::out)).named("f");
+        f.read(In::r#in, src.out(Out::out))
     }),
     ("open functions of the frame", true, |s| {
-        let src = s.node("opens").named("src");
-        let (f, h) = (s.node("asks").named("f"), s.node("asks").named("h"));
-        h.read("in", src.out("out"));
-        s.output(f.out("out")).named("f");
-        s.output(h.out("out")).named("h");
-        f.read("in", src.out("out"))
+        let src = s.add(Planted::Opens).named("src");
+        let (f, h) = (s.add(Planted::Asks).named("f"), s.add(Planted::Asks).named("h"));
+        h.read(In::r#in, src.out(Out::out));
+        s.output(f.out(Out::out)).named("f");
+        s.output(h.out(Out::out)).named("h");
+        f.read(In::r#in, src.out(Out::out))
     }),
     ("open functions of a producer", false, |s| {
-        let (src, f) = (s.node("opens").named("src"), s.node("asks").named("f"));
-        s.output(f.out("out")).named("f");
-        f.read("in", src.out("out"))
+        let (src, f) = (s.add(Planted::Opens).named("src"), s.add(Planted::Asks).named("f"));
+        s.output(f.out(Out::out)).named("f");
+        f.read(In::r#in, src.out(Out::out))
     }),
 ];
 
@@ -1089,10 +1093,10 @@ type Source = for<'s> fn(&'s Structure) -> Edge<'s>;
 fn gated_source(counts: &Counts, source: Source, waiting: f64, latency: u32) -> Program {
     let mut lib = mr_parts::library();
     lib.components_mut().extend([
-        ("shown", mr_core::component_maker(shown_node)),
+        (Planted::Shown.name(), mr_core::component_maker(shown_node)),
         ("count", { let counts = counts.clone(); mr_core::component_maker(move || count_node(counts.clone())) }),
         ("opens", { let counts = counts.clone(); mr_core::component_maker(move || opens_node(counts.clone())) }),
-        ("asks", mr_core::component_maker(asks_node)),
+        (Planted::Asks.name(), mr_core::component_maker(asks_node)),
     ]);
     let mut g = built(|s| {
         let gate = Gate::default().knob("latency", f64::from(latency));
@@ -1204,19 +1208,19 @@ fn arrivals_through_gates_are_reported_by_the_edge_drawn() {
 fn an_observation_in_a_producer_is_no_arrival() {
     let counts = Counts::default();
     let mut lib = mr_parts::library();
-    lib.components_mut().extend([("shown", mr_core::component_maker(shown_node)), ("count", { let counts = counts.clone(); mr_core::component_maker(move || count_node(counts.clone())) })]);
+    lib.components_mut().extend([(Planted::Shown.name(), mr_core::component_maker(shown_node)), ("count", { let counts = counts.clone(); mr_core::component_maker(move || count_node(counts.clone())) })]);
     for (timing, asynchronous, sources) in
         [("", false, ["m"].as_slice()), (" async", true, ["m", "src"].as_slice())]
     {
         let g = built(|s| {
-            let src = s.node("count").named("src");
-            let (m, f) = (s.node("shown").named("m"), s.node("shown").named("f"));
-            let edge = m.read("in", src.out("out")).observe("seen");
+            let src = s.add(Planted::Count).named("src");
+            let (m, f) = (s.add(Planted::Shown).named("m"), s.add(Planted::Shown).named("f"));
+            let edge = m.read(In::r#in, src.out(Out::out)).observe("seen");
             if asynchronous {
                 edge.asynchronous();
             }
-            f.read("in", m.out("out")).asynchronous();
-            s.output(f.out("out")).named("f");
+            f.read(In::r#in, m.out(Out::out)).asynchronous();
+            s.output(f.out(Out::out)).named("f");
         });
         counts.store(0, Ordering::SeqCst);
         let mut p = Program::compile_with(&g, &lib, options()).unwrap_or_else(|e| panic!("{e:?}"));

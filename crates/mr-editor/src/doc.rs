@@ -1456,11 +1456,21 @@ impl Document {
         let mut unwritten = vec![];
         // The content the whole edit leaves.
         let mut after = self.content.clone();
-        let all = flat(&mut after, edit, self.library.lib()).map_err(|(id, why)| {
+        let mut all = flat(&mut after, edit, self.library.lib()).map_err(|(id, why)| {
             let made = self.content.graph.nodes.iter().find(|n| n.id == id).and_then(|n| n.places.made);
             let at = made.and_then(|p| code.here(p, file)).map(|at| format!(":{}", code.text[..at].matches('\n').count() + 1));
             format!("{}{}: {why}", file.display(), at.unwrap_or_default())
         })?;
+        // Of what is removed together the nodes go after the rest, the last made first: a node
+        // may be made of an earlier one (`another`).
+        let removes = |e: &Edit| matches!(e, Edit::RemoveNode { .. } | Edit::RemoveInput { .. } | Edit::RemoveOutput { .. });
+        let made = |id: &String| {
+            let built = self.content.graph.nodes.iter().find(|n| n.id == *id).and_then(|n| code.here(n.places.made?, file));
+            built.or_else(|| code.added.iter().find(|a| a.0 == Made::Item(Item::Node(id.clone()))).map(|a| a.1))
+        };
+        for together in all.chunk_by_mut(|a, b| removes(a) && removes(b)) {
+            together.sort_by_key(|e| if let Edit::RemoveNode { id } = e { (true, std::cmp::Reverse(made(id))) } else { (false, std::cmp::Reverse(None)) });
+        }
         for e in &all {
             let knob = match e {
                 Edit::SetKnob { id, knob, value } => Some((id, knob, value.map(Value::Number))),
@@ -1602,7 +1612,11 @@ impl Document {
         match edit {
             Edit::AddNode { id, component } => {
                 unused(id)?;
-                making(source.add_node(component, id).map_err(at)?, item(Item::Node(id.clone())), &format!(".{}", source.placing(component)))
+                // The call defining it, of a component of the program's own.
+                let made = g.nodes.iter().filter(|n| n.component == *component).filter_map(|n| node(&n.id).ok());
+                let defined = made.into_iter().find(|&m| source.defines(m, component).is_ok_and(|d| d));
+                let call = source.placing(component, defined).map_err(at)?.1;
+                making(source.add_node(component, defined, id).map_err(at)?, item(Item::Node(id.clone())), &format!(".{call}"))
             }
             Edit::AddInput { name: n, ty } => {
                 unused(n)?;
@@ -1910,16 +1924,23 @@ fn stamp(path: &Path) -> Option<SystemTime> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mr_core::{Program, Structure};
+    use mr_core::{Program, Structure, structure::generic::Read};
+
+    mr_core::parts! {
+    /// A node there is not.
+    MadeUp {
+        NoSuchPart = "no_such_part",
+    }
+}
 
     /// A mode's name set on a node of no known type, by its component or by the type a `read` is
     /// told: refused as compiling refuses the node, and nothing is said of the name.
     #[test]
     fn a_mode_set_on_a_node_of_no_known_type_is_refused_for_the_type_alone() {
         let s = Structure::default();
-        s.node("no_such_part").named("strange");
-        let read = s.node("read").named("read").of("no such type");
-        s.output(read.out("value")).named("o");
+        s.add(MadeUp::NoSuchPart).named("strange");
+        let read = s.add(Read).named("read").of("no such type");
+        s.output(read.value).named("o");
         let content = Content { header: String::new(), graph: s.built().unwrap() };
         let refused = Program::refused(&content.graph, &mr_parts::library(), Default::default());
         for (id, knob) in [("strange", "way"), ("read", "way")] {

@@ -12,6 +12,7 @@ use mr_testing::unopened;
 use mr_parts::{Fed, image::Image, reach::Reach};
 use mr_core::{BuiltStructure, Invalid, Program, Ray};
 use mr_testing::{built, fed_by, placed};
+use mr_parts::parts::{QueryHits, QueryPair, QuerySamples, TrianglesQuery, ViewCamera};
 
 const SCREEN: [u32; 2] = [160, 100];
 /// The material of the test's meshes, which the world (materials 1 to 5) never has.
@@ -211,15 +212,15 @@ fn a_mesh_far_from_the_origin_is_hit_in_the_cell_behind_its_face() {
             let view = s.input("camera data").named("view");
             view.field("w", f64::from(SCREEN[0])).field("h", f64::from(SCREEN[1]));
             let mesh = s.input("triangles").named("mesh");
-            let cam = s.node("pinhole_camera").named("cam");
-            cam.read("view", view);
-            let q = s.node("triangle_query").named("q");
-            q.read("triangles", mesh);
-            let asked = placed(s.node("primary").named("asked"), gpu);
-            asked.read("query", q.out("query"));
-            asked.read("camera", cam.out("camera"));
-            asked.read("view", view);
-            s.output(asked.out("hits")).named("asked");
+            let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+            cam.view(view);
+            let q = s.add(TrianglesQuery::TriangleQuery).named("q");
+            q.triangles(mesh);
+            let asked = placed(s.add(QueryHits::Primary).named("asked"), gpu);
+            asked.query(q.query);
+            asked.camera(cam.camera);
+            asked.view(view);
+            s.output(asked.hits).named("asked");
         });
         let Some(mut p) = program(&g) else { continue };
         let element = p.input_element("mesh").unwrap().clone();
@@ -266,19 +267,19 @@ fn joined_meshes_differ_between_apis_only_where_their_triangles_are_met_at_one_d
             let view = s.input("camera data").named("view").field("w", 64).field("h", 64);
             let q = [0, 1].map(|k| {
                 let m = s.input("triangles").named(&format!("m{k}"));
-                let q = s.node("triangle_query").named(&format!("q{k}"));
-                q.read("triangles", m);
+                let q = s.add(TrianglesQuery::TriangleQuery).named(&format!("q{k}"));
+                q.triangles(m);
                 s.output(m).named(&format!("m{k}"));
                 q
             });
-            let j = placed(s.node("query_join").named("j"), gpu);
-            j.read("first", q[0].out("query"));
-            j.read("second", q[1].out("query"));
-            for (n, q) in [q[0], q[1], j].into_iter().enumerate() {
-                let p = placed(s.node("query_probe").named(&format!("p{n}")), gpu).knob("seed", f64::from(seed));
-                p.read("query", q.out("query"));
-                p.read("view", view);
-                s.output(p.out("hits")).named(&format!("h{n}"));
+            let j = placed(s.add(QueryPair::QueryJoin).named("j"), gpu);
+            j.first(q[0].query);
+            j.second(q[1].query);
+            for (n, q) in [q[0].query, q[1].query, j.query].into_iter().enumerate() {
+                let p = placed(s.add(QuerySamples::QueryProbe).named(&format!("p{n}")), gpu).knob("seed", f64::from(seed));
+                p.query(q);
+                p.view(view);
+                s.output(p.hits).named(&format!("h{n}"));
             }
         });
         let knobs = |seed: u32| [("count", 24.0), ("touch", 1.0), ("range", 2.0), ("seed", f64::from(seed))];

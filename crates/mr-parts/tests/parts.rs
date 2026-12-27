@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use mr_core::{
-    Access, ApiType, Builds, Component, Domain, DynNode, EdgeHow, Extent, Feature, FnDecl,
+    Role as _, Access, ApiType, Builds, Component, Domain, DynNode, EdgeHow, Extent, Feature, FnDecl,
     BuiltStructure, InputElement, InputRole, Io, Library, Options, OutputRole, Parts, Port, Program,
     Read, Stored, TypePart, Value, Write, Why, Invalid,
 };
@@ -29,10 +29,25 @@ use mr_parts::planted;
 use mr_parts::planted::within;
 use mr_parts::planted::once;
 use mr_parts::planted::parts::{self as p, Elem, One, Two, W};
-use mr_core::structure::{Edge, Gate, Node, NodeSpec, Structure};
+use mr_core::structure::{Edge, Gate, Node, NodeSpec, Part as _, Structure};
 use mr_testing::{built, node_mut, on_gpu};
 
-mr_core::roles! { in { x, glow, y, r#in, first, p } out { out, look, next, seen, table } }
+mr_core::roles! { in { x, glow, y, r#in, first, p, size, view } out { out, look, next, seen, table, size } }
+
+mr_core::parts! {
+    Planted {
+        Own = "own", Theirs = "theirs", AnyPlain = "any_plain", SamplePlainA = "sample_plain_a",
+        Again = "again", Pass = "pass", Plain = "plain", Size = "size", Counting = "counting",
+        Give = "give", GiveTwo = "give_two", ReadBothA = "read_both_a", Kept = "kept",
+        Relay1 = "relay1", Sum = "sum", Looks = "looks", SampleSum = "sample_sum",
+        SampleSumA = "sample_sum_a", Table = "table", ItemPick = "item_pick",
+        TakeNone = "take_none", ReadA = "read_a", Lit = "lit", Roots = "roots", Halve = "halve",
+        Any = "any", SamplePlain = "sample_plain", GiveAnew = "give_anew", Hand = "hand",
+        Bare = "bare", NoSuchComponent = "no_such_component", Relay2 = "relay2", Stuck = "stuck",
+        LooksFixed = "looks_fixed", LooksBuilt = "looks_built", ItemPlain = "item_plain",
+        ItemSum = "item_sum", BesideA = "beside_a", BesideBoth = "beside_both",
+    }
+}
 
 const SIZE: [u32; 2] = [16, 12];
 const PIXELS: u64 = (SIZE[0] * SIZE[1]) as u64;
@@ -213,11 +228,11 @@ fn a_constant_holds_a_library_s_shape_and_states_the_same_grid() {
     assert_eq!((own.domain, theirs.domain), (Domain::Grid(FRAME), Domain::Grid(FRAME)));
     assert_ne!(own.domain, Domain::Grid(Extent { input: 0, shape: &planted::FLAT }));
     let mut lib = mr_parts::library();
-    lib.components_mut().push(("own", mr_core::component_maker(move || of(own.clone()))));
-    lib.components_mut().push(("theirs", mr_core::component_maker(move || of(theirs.clone()))));
+    lib.components_mut().push((Planted::Own.name(), mr_core::component_maker(move || of(own.clone()))));
+    lib.components_mut().push((Planted::Theirs.name(), mr_core::component_maker(move || of(theirs.clone()))));
     let g = mr_testing::built(|s| {
-        s.node("own").named("a");
-        s.node("theirs").named("b");
+        s.add(Planted::Own).named("a");
+        s.add(Planted::Theirs).named("b");
     });
     let compiled = Program::refused(&g, &lib, Options::default()).into_iter().map(|e| e.to_string());
     let refused: Vec<String> = mr_core::meta::refused(&lib).into_iter().chain(compiled).filter(|e| e.contains("two shapes")).collect();
@@ -888,41 +903,41 @@ fn library(seen: &Arc<Seen>) -> Library {
         mr_core::component_maker(move || make(c.clone()))
     };
     lib.components_mut().extend([
-        ("size", mr_core::component_maker(|| planted::size(&SIZE, apis()))),
+        (Planted::Size.name(), mr_core::component_maker(|| planted::size(&SIZE, apis()))),
         ("give", counting_in(give)),
         ("give_anew", counting_in(give_anew)),
-        ("pass", mr_core::component_maker(pass)),
-        ("plain", mr_core::component_maker(plain)),
-        ("sum", mr_core::component_maker(sum)),
-        ("lit", mr_core::component_maker(lit)),
-        ("any", mr_core::component_maker(any)),
-        ("any_plain", mr_core::component_maker(any_plain)),
+        (Planted::Pass.name(), mr_core::component_maker(pass)),
+        (Planted::Plain.name(), mr_core::component_maker(plain)),
+        (Planted::Sum.name(), mr_core::component_maker(sum)),
+        (Planted::Lit.name(), mr_core::component_maker(lit)),
+        (Planted::Any.name(), mr_core::component_maker(any)),
+        (Planted::AnyPlain.name(), mr_core::component_maker(any_plain)),
         ("kept", counting_in(kept::<true>)),
         ("stuck", counting_in(kept::<false>)),
         ("counting", counting_in(counting)),
-        ("hand", mr_core::component_maker(hand)),
-        ("relay1", mr_core::component_maker(move || relay::<1>(r1.clone()))),
+        (Planted::Hand.name(), mr_core::component_maker(hand)),
+        (Planted::Relay1.name(), mr_core::component_maker(move || relay::<1>(r1.clone()))),
         ("relay2", mr_core::component_maker(move || relay::<2>(r2.clone()))),
         ("give_two", counting_in(give_two)),
-        ("read_a", mr_core::component_maker(read_a)),
-        ("read_both_a", mr_core::component_maker(read_both_a)),
-        ("take_none", mr_core::component_maker(take_none)),
+        (Planted::ReadA.name(), mr_core::component_maker(read_a)),
+        (Planted::ReadBothA.name(), mr_core::component_maker(read_both_a)),
+        (Planted::TakeNone.name(), mr_core::component_maker(take_none)),
         ("beside_a", mr_core::component_maker(beside::<false>)),
         ("beside_both", mr_core::component_maker(beside::<true>)),
         ("looks", counting_in(|c| looks(c, ""))),
         ("looks_built", counting_in(|c| looks(c, p::LOOKS))),
         ("looks_fixed", counting_in(|c| looks(c, p::LOOKS_FIXED))),
-        ("sample_plain", mr_core::component_maker(sample_plain)),
-        ("sample_sum", mr_core::component_maker(sample_sum)),
-        ("sample_plain_a", mr_core::component_maker(sample_plain_a)),
-        ("sample_sum_a", mr_core::component_maker(sample_sum_a)),
+        (Planted::SamplePlain.name(), mr_core::component_maker(sample_plain)),
+        (Planted::SampleSum.name(), mr_core::component_maker(sample_sum)),
+        (Planted::SamplePlainA.name(), mr_core::component_maker(sample_plain_a)),
+        (Planted::SampleSumA.name(), mr_core::component_maker(sample_sum_a)),
         ("roots", counting_in(roots)),
         ("halve", counting_in(halve)),
-        ("again", mr_core::component_maker(again)),
+        (Planted::Again.name(), mr_core::component_maker(again)),
         ("item_plain", mr_core::component_maker(item_plain)),
         ("item_sum", mr_core::component_maker(item_sum)),
-        ("table", mr_core::component_maker(table)),
-        ("item_pick", mr_core::component_maker(item_pick)),
+        (Planted::Table.name(), mr_core::component_maker(table)),
+        (Planted::ItemPick.name(), mr_core::component_maker(item_pick)),
     ]);
     lib
 }
@@ -959,26 +974,26 @@ fn marked(how: How, e: Edge) {
 }
 
 /// A node of each `(id, component)` of `made`.
-fn nodes_of<'s, const N: usize>(s: &'s Structure, made: [(&str, &str); N]) -> [Node<'s>; N] {
-    made.map(|(id, component)| s.node(component).named(id))
+fn nodes_of<'s, const N: usize>(s: &'s Structure, made: [(&str, Planted); N]) -> [Node<'s>; N] {
+    made.map(|(id, component)| s.add(component).named(id))
 }
 
 /// Feeds the size `z` gives to each of `readers`.
 fn sizes<'s>(z: Node<'s>, readers: &[Node<'s>]) {
     for n in readers {
-        n.read("size", z.out("size"));
+        n.read(In::size, z.out(Out::size));
     }
 }
 
 /// `to` reading on its input `x` what `from` gives.
 fn takes<'s>(to: Node<'s>, from: Node<'s>) -> Edge<'s> {
-    to.read("x", from.out("out"))
+    to.read(In::x, from.out(Out::out))
 }
 
 /// The output of each of `shown`, under the name given.
 fn shows<'s>(s: &'s Structure, shown: &[(&str, Node<'s>)]) {
     for &(name, n) in shown {
-        s.output(n.out("out")).named(name);
+        s.output(n.out(Out::out)).named(name);
     }
 }
 
@@ -1006,11 +1021,11 @@ fn holds(p: &Program, edge: &str) -> Vec<&'static str> {
 /// `g` and `h`, of `give_two`, read by `r` of `read_both_a`, `x` from `g` marked as `how` says
 /// and `y` from `h` apart; `r` and `g` shown, and `h` where `both`.
 fn twins(s: &Structure, how: How, both: bool) {
-    let made = [("z", "size"), ("g", "give_two"), ("h", "give_two"), ("r", "read_both_a")];
+    let made = [("z", Planted::Size), ("g", Planted::GiveTwo), ("h", Planted::GiveTwo), ("r", Planted::ReadBothA)];
     let [z, g, h, r] = nodes_of(s, made);
     sizes(z, &[g, h, r]);
     marked(how, takes(r, g));
-    r.read("y", h.out("out")).apart();
+    r.read(In::y, h.out(Out::out)).apart();
     shows(s, &[("r", r), ("g", g)]);
     if both {
         shows(s, &[("h", h)]);
@@ -1021,9 +1036,9 @@ fn twins(s: &Structure, how: How, both: bool) {
 /// `r` asynchronous where `into`.
 fn relayed(last: &str, into: bool) -> BuiltStructure {
     built(|s| {
-        let made = [("k", "kept"), ("a", "relay1"), (last, "relay2"), ("z", "size")];
+        let made = [("k", Planted::Kept), ("a", Planted::Relay1), (last, Planted::Relay2), ("z", Planted::Size)];
         let [k, a, b, z] = nodes_of(s, made);
-        let r = s.node("any_plain").named("r");
+        let r = s.add(Planted::AnyPlain).named("r");
         sizes(z, &[r]);
         takes(a, k).asynchronous();
         takes(b, a).asynchronous();
@@ -1052,7 +1067,7 @@ fn calls_of(p: &Program, node: &str) -> usize {
 
 /// `g` read by `r` and through the passer `q` by `s`, none reading the part.
 fn nobody(s: &Structure, how: How) {
-    let [z, g, r, q, t] = nodes_of(s, [("z", "size"), ("g", "give"), ("r", "plain"), ("q", "pass"), ("s", "plain")]);
+    let [z, g, r, q, t] = nodes_of(s, [("z", Planted::Size), ("g", Planted::Give), ("r", Planted::Plain), ("q", Planted::Pass), ("s", Planted::Plain)]);
     sizes(z, &[g, r, q, t]);
     for (to, from) in [(r, g), (q, g), (t, q)] {
         marked(how, takes(to, from));
@@ -1095,9 +1110,9 @@ fn nobody_reading_the_part_holds_or_computes_none_of_it() {
 
 /// The structure of [`one_reader_reading_it_holds_it_exactly_on_the_edges_leading_there`].
 fn one_reader(s: &Structure, how: How) {
-    let made = [("z", "size"), ("g", "give"), ("p", "pass"), ("s", "sum"), ("r", "plain")];
+    let made = [("z", Planted::Size), ("g", Planted::Give), ("p", Planted::Pass), ("s", Planted::Sum), ("r", Planted::Plain)];
     let [z, g, p, sum, r] = nodes_of(s, made);
-    let made = [("q", "pass"), ("t", "plain"), ("h", "give"), ("k", "pass"), ("u", "plain")];
+    let made = [("q", Planted::Pass), ("t", Planted::Plain), ("h", Planted::Give), ("k", Planted::Pass), ("u", Planted::Plain)];
     let [q, t, h, k, u] = nodes_of(s, made);
     sizes(z, &[g, p, sum, r, q, t, h, k, u]);
     for (to, from) in [(p, g), (sum, p), (r, g), (q, g), (t, q), (k, h), (u, k)] {
@@ -1149,7 +1164,7 @@ fn a_port_read_both_ways_gives_one_value_and_runs_its_provider_once() {
     let seen = Arc::<Seen>::default();
     for how in HOWS {
         let both = as_how(how, |s| {
-            let [z, g, sum, r] = nodes_of(s, [("z", "size"), ("g", "give"), ("s", "sum"), ("r", "plain")]);
+            let [z, g, sum, r] = nodes_of(s, [("z", Planted::Size), ("g", Planted::Give), ("s", Planted::Sum), ("r", Planted::Plain)]);
             sizes(z, &[g, sum, r]);
             marked(how, takes(sum, g));
             marked(how, takes(r, g));
@@ -1223,13 +1238,13 @@ fn an_element_computed_in_place_is_narrowed_in_a_build() {
 fn an_open_value_is_narrowed_before_it_is_called_in_a_build() {
     let seen = Arc::<Seen>::default();
     let g = built(|s| {
-        let made = [("z", "size"), ("l", "looks"), ("s", "sample_sum"), ("g", "give_two")];
+        let made = [("z", Planted::Size), ("l", Planted::Looks), ("s", Planted::SampleSum), ("g", Planted::GiveTwo)];
         let [z, l, sum, g] = nodes_of(s, made);
-        let r = s.node("sample_plain_a").named("r");
+        let r = s.add(Planted::SamplePlainA).named("r");
         sizes(z, &[sum, g, r]);
         takes(sum, l);
         takes(r, l);
-        r.read("y", g.out("out")).fuse();
+        r.read(In::y, g.out(Out::out)).fuse();
         shows(s, &[("s", sum), ("r", r)]);
     });
     let mut frames = vec![];
@@ -1260,14 +1275,14 @@ fn an_open_value_is_narrowed_before_it_is_called_in_a_build() {
 
 /// `looks` (a component) held with its part and called by two readers built for a fused read
 /// each: `s` takes the part, `r` takes none.
-fn asked_twice(looks: &'static str) -> BuiltStructure {
+fn asked_twice(looks: Planted) -> BuiltStructure {
     built(|s| {
-        let made = [("z", "size"), ("l", looks), ("g", "give_two"), ("r", "sample_plain_a"), ("s", "sample_sum_a")];
+        let made = [("z", Planted::Size), ("l", looks), ("g", Planted::GiveTwo), ("r", Planted::SamplePlainA), ("s", Planted::SampleSumA)];
         let [z, l, g, r, sum] = nodes_of(s, made);
         sizes(z, &[g, r, sum]);
         for n in [r, sum] {
             takes(n, l);
-            n.read("y", g.out("out")).fuse();
+            n.read(In::y, g.out(Out::out)).fuse();
         }
         shows(s, &[("r", r), ("s", sum)]);
     })
@@ -1279,7 +1294,7 @@ fn asked_twice(looks: &'static str) -> BuiltStructure {
 #[test]
 fn open_functions_compiled_in_answer_the_set_each_caller_takes() {
     let seen = Arc::<Seen>::default();
-    let g = asked_twice("looks_built");
+    let g = asked_twice(Planted::LooksBuilt);
     for fuse in [false, true] {
         let options = Options { fuse, builds: Builds::Wait, ..Options::default() };
         let mut prog = Program::compile_with(&g, &library(&seen), options).unwrap_or_else(|e| panic!("{e:?}"));
@@ -1305,7 +1320,7 @@ fn open_functions_compiled_in_answer_the_set_each_caller_takes() {
 fn open_functions_fixed_to_one_set_are_refused_by_their_providers_name() {
     let seen = Arc::<Seen>::default();
     let options = Options { builds: Builds::Wait, ..Options::default() };
-    let e = Program::compile_with(&asked_twice("looks_fixed"), &library(&seen), options).err().expect("refused");
+    let e = Program::compile_with(&asked_twice(Planted::LooksFixed), &library(&seen), options).err().expect("refused");
     assert!(e.iter().any(|e| *e == (Why::Build, "r.sample_plain_a") && e.reason.contains("`l.looks`")), "{e:?}");
 }
 
@@ -1316,10 +1331,10 @@ fn open_functions_fixed_to_one_set_are_refused_by_their_providers_name() {
 fn the_items_a_build_runs_over_are_the_narrowed_ones() {
     let seen = Arc::<Seen>::default();
     let g = built(|s| {
-        let [z, g, t, r] = nodes_of(s, [("z", "size"), ("g", "give"), ("t", "table"), ("r", "item_pick")]);
+        let [z, g, t, r] = nodes_of(s, [("z", Planted::Size), ("g", Planted::Give), ("t", Planted::Table), ("r", Planted::ItemPick)]);
         sizes(z, &[g]);
         takes(r, g);
-        r.read("p", t.out("table"));
+        r.read(In::p, t.out(Out::table));
         shows(s, &[("g", g), ("r", r)]);
     });
     let mut frames = vec![];
@@ -1347,33 +1362,33 @@ fn the_items_a_build_runs_over_are_the_narrowed_ones() {
 fn readers_of_one_value_in_a_build_each_have_the_form_they_take() {
     let seen = Arc::<Seen>::default();
     /// A reader, its words by the base word, and what its build holds.
-    type Case = (&'static str, fn(u32) -> u32, &'static [&'static str]);
+    type Case = (Planted, fn(u32) -> u32, &'static [&'static str]);
     let cases: [Case; 2] = [
-        ("beside_a", |v| 5 * v, &["two3::narrow(v, 0)", "two3::narrow(v, 1)", "two0::at(n", "two1::at(n"]),
-        ("beside_both", |v| 6 * v + 100, &["two3::narrow(v, 0)", "two0::at(n", "two3::at(b"]),
+        (Planted::BesideA, |v| 5 * v, &["two3::narrow(v, 0)", "two3::narrow(v, 1)", "two0::at(n", "two1::at(n"]),
+        (Planted::BesideBoth, |v| 6 * v + 100, &["two3::narrow(v, 0)", "two0::at(n", "two3::at(b"]),
     ];
     for (reader, want, wanted) in cases {
         let mut frames = vec![];
         for how in [How::CpuApart, How::CpuFused] {
             let g = as_how(how, |s| {
-                let [z, g, b, r] = nodes_of(s, [("z", "size"), ("g", "give_two"), ("b", "take_none"), ("r", reader)]);
+                let [z, g, b, r] = nodes_of(s, [("z", Planted::Size), ("g", Planted::GiveTwo), ("b", Planted::TakeNone), ("r", reader)]);
                 sizes(z, &[g, b, r]);
                 takes(b, g).apart();
                 marked(how, takes(r, b));
-                r.read("y", g.out("out")).apart();
+                r.read(In::y, g.out(Out::out)).apart();
                 shows(s, &[("g", g), ("r", r)]);
             });
             let Some((mut prog, sources)) = compiled(&seen, &g) else { unreachable!() };
-            assert_eq!(holds(&prog, "g.out -> b.x"), ["a", "b"], "{reader} {how:?}");
+            assert_eq!(holds(&prog, "g.out -> b.x"), ["a", "b"], "{reader:?} {how:?}");
             let f = sorted_words(&mut prog);
-            assert_eq!(named(&f, "r"), &expect(want), "{reader} {how:?}");
+            assert_eq!(named(&f, "r"), &expect(want), "{reader:?} {how:?}");
             frames.push(f);
             if matches!(how, How::CpuFused) {
                 let all = sources.join("\n");
-                assert!(all.contains("take_none(") && wanted.iter().all(|w| all.contains(w)), "{reader}: {all}");
+                assert!(all.contains("take_none(") && wanted.iter().all(|w| all.contains(w)), "{reader:?}: {all}");
             }
         }
-        assert_eq!(frames[0], frames[1], "{reader}: built and unbuilt");
+        assert_eq!(frames[0], frames[1], "{reader:?}: built and unbuilt");
     }
 }
 
@@ -1381,7 +1396,7 @@ fn readers_of_one_value_in_a_build_each_have_the_form_they_take() {
 fn of_two_parts_only_the_one_read_is_computed_and_held() {
     let seen = Arc::<Seen>::default();
     fn body<'s>(s: &'s Structure, how: How) -> Node<'s> {
-        let [z, g, r] = nodes_of(s, [("z", "size"), ("g", "give_two"), ("r", "read_a")]);
+        let [z, g, r] = nodes_of(s, [("z", Planted::Size), ("g", Planted::GiveTwo), ("r", Planted::ReadA)]);
         sizes(z, &[g, r]);
         marked(how, takes(r, g));
         shows(s, &[("r", r)]);
@@ -1430,11 +1445,11 @@ fn a_part_read_only_with_a_feature_is_held_only_with_it_on() {
         for (shine, parts, want) in [(1, vec!["twice"], expect(|v| 3 * v + 1)), (0, vec![], expect(|v| v))] {
             let viewed = as_how(how, |s| {
                 let v = s.input("Vec<Sight<0>>").named("v").field("shine", shine);
-                let [z, g, l] = nodes_of(s, [("z", "size"), ("g", "give"), ("l", "lit")]);
+                let [z, g, l] = nodes_of(s, [("z", Planted::Size), ("g", Planted::Give), ("l", Planted::Lit)]);
                 sizes(z, &[g, l]);
-                l.read("glow", z.out("size"));
+                l.read(In::glow, z.out(Out::size));
                 marked(how, takes(l, g));
-                l.read("view", v);
+                l.read(In::view, v);
                 shows(s, &[("l", l)]);
             });
             let Some((mut prog, sources)) = compiled(&seen, &viewed) else { continue };
@@ -1455,7 +1470,7 @@ fn the_demand_crosses_a_late_edge() {
     let seen = Arc::<Seen>::default();
     for how in [How::CpuApart, How::GpuApart] {
         let late = as_how(how, |s| {
-            let [z, g, sum] = nodes_of(s, [("z", "size"), ("g", "give"), ("s", "sum")]);
+            let [z, g, sum] = nodes_of(s, [("z", Planted::Size), ("g", Planted::Give), ("s", Planted::Sum)]);
             sizes(z, &[g, sum]);
             takes(sum, g).late();
             shows(s, &[("s", sum)]);
@@ -1490,28 +1505,28 @@ fn the_demand_crosses_an_iterated_edge() {
     let cycles = [(false, &["r.out -> t.first", "t.next -> t.in"][..]), (true, &["r.out -> t.first", "t.next -> a.x", "a.out -> t.in"])];
     for (two, edges) in cycles {
         let cycle = if two { "through `a`, " } else { "" };
-        for (port, items) in [("seen", &seen), ("next", &next)] {
+        for (port, items) in [(Out::seen, &seen), (Out::next, &next)] {
             for how in [How::CpuApart, How::GpuApart] {
-                let ran = |readers: &[&str]| {
+                let ran = |readers: &[Planted]| {
                     let body = as_how(how, |s| {
-                        let [r, t] = nodes_of(s, [("r", "roots"), ("t", "halve")]);
+                        let [r, t] = nodes_of(s, [("r", Planted::Roots), ("t", Planted::Halve)]);
                         if two {
-                            let a = s.node("again").named("a");
-                            t.read("first", r.out("out"));
-                            a.read("x", t.out("next"));
-                            t.read("in", a.out("out")).iterated();
+                            let a = s.add(Planted::Again).named("a");
+                            t.read(In::first, r.out(Out::out));
+                            a.read(In::x, t.out(Out::next));
+                            t.read(In::r#in, a.out(Out::out)).iterated();
                         } else {
-                            t.read("first", r.out("out"));
-                            t.read("in", t.out("next")).iterated();
+                            t.read(In::first, r.out(Out::out));
+                            t.read(In::r#in, t.out(Out::next)).iterated();
                         }
                         for &c in readers {
-                            let reader = s.node(c).named(c);
-                            reader.read("x", t.out(port));
-                            shows(s, &[(c, reader)]);
+                            let reader = s.add(c).named(c.name());
+                            reader.read(In::x, t.out(port));
+                            shows(s, &[(c.name(), reader)]);
                         }
                     });
                     let (mut prog, sources) = compiled(&state, &body)?;
-                    let after: Vec<String> = readers.iter().map(|c| format!("t.{port} -> {c}.x")).collect();
+                    let after: Vec<String> = readers.iter().map(|c| format!("t.{} -> {}.x", port.name(), c.name())).collect();
                     for _ in 0..2 {
                         state.counts.twice.store(0, Ordering::Relaxed);
                         for (name, words) in sorted_words(&mut prog) {
@@ -1519,23 +1534,23 @@ fn the_demand_crosses_an_iterated_edge() {
                             assert_eq!(sorted(words), sorted(items.iter().map(of).collect()), "{how:?} {cycle}{name}");
                         }
                     }
-                    let what = format!("{how:?} {readers:?} of {port}, {cycle}{:?}", held(&prog));
+                    let what = format!("{how:?} {readers:?} of {port:?}, {cycle}{:?}", held(&prog));
                     let all: Vec<&str> = edges.iter().copied().chain(after.iter().map(String::as_str)).collect();
                     let held: Vec<bool> = all.iter().map(|e| holds(&prog, e) == ["twice"]).collect();
                     Some((held, state.counts.twice.load(Ordering::Relaxed), sources.join("\n"), what))
                 };
-                let Some((held, computed, all, what)) = ran(&["item_plain"]) else {
+                let Some((held, computed, all, what)) = ran(&[Planted::ItemPlain]) else {
                     eprintln!("{how:?}: no GPU, skipped");
                     continue;
                 };
                 assert!(held.iter().all(|h| !h) && computed == 0, "{what}");
                 assert!(!all.contains("One1") && !all.contains("twice"), "{what}:\n{all}");
-                for readers in [&["item_sum"][..], &["item_sum", "item_plain"]] {
+                for readers in [&[Planted::ItemSum][..], &[Planted::ItemSum, Planted::ItemPlain]] {
                     let (held, computed, all, what) = ran(readers).expect("opened before");
                     // On every edge of the cycle (what the fed input starts as is held
                     // alike) and after it; but the passer narrows `next` again, its readers in
                     // the cycle reading no part.
-                    let narrowed = port == "next" && two;
+                    let narrowed = port == Out::next && two;
                     let want: Vec<bool> = edges.iter().map(|e| !narrowed || *e == "t.next -> a.x").chain(readers.iter().map(|_| true)).collect();
                     assert_eq!(held, want, "{what}");
                     if matches!(how, How::CpuApart) {
@@ -1543,7 +1558,7 @@ fn the_demand_crosses_an_iterated_edge() {
                         assert_eq!(computed as usize, if narrowed { next.len() } else { seen.len() }, "{what}");
                     } else {
                         // `seen`, where nothing reads it, stays narrow.
-                        assert!(all.contains("One1") && all.contains("One0") == (port == "next"), "{what}:\n{all}");
+                        assert!(all.contains("One1") && all.contains("One0") == (port == Out::next), "{what}:\n{all}");
                     }
                 }
             }
@@ -1555,7 +1570,7 @@ fn the_demand_crosses_an_iterated_edge() {
 fn the_demand_crosses_an_asynchronous_edge() {
     let seen = Arc::<Seen>::default();
     let body = built(|s| {
-        let made = [("y", "size"), ("z", "size"), ("g", "give"), ("a", "any")];
+        let made = [("y", Planted::Size), ("z", Planted::Size), ("g", Planted::Give), ("a", Planted::Any)];
         let [y, z, g, a] = nodes_of(s, made);
         sizes(y, &[g]);
         sizes(z, &[a]);
@@ -1574,9 +1589,9 @@ fn the_demand_crosses_an_asynchronous_edge() {
 #[test]
 fn the_demand_crosses_a_gate_which_carries_the_bytes_held() {
     let seen = Arc::<Seen>::default();
-    let bytes = |reader: &str| {
+    let bytes = |reader: Planted| {
         let body = built(|s| {
-            let [z, g, r] = nodes_of(s, [("z", "size"), ("g", "give"), ("r", reader)]);
+            let [z, g, r] = nodes_of(s, [("z", Planted::Size), ("g", Planted::Give), ("r", reader)]);
             sizes(z, &[g, r]);
             takes(r, g).gate(Gate::default().knob("piece", 100_000_000));
             shows(s, &[("r", r)]);
@@ -1590,8 +1605,8 @@ fn the_demand_crosses_a_gate_which_carries_the_bytes_held() {
         }
         (prog.traffic().relayed() - before, shown, out)
     };
-    let (narrow, (none, _), plain) = bytes("plain");
-    let (wide, (parts, text), sum) = bytes("sum");
+    let (narrow, (none, _), plain) = bytes(Planted::Plain);
+    let (wide, (parts, text), sum) = bytes(Planted::Sum);
     assert_eq!((none, parts), (vec![], vec!["twice"]));
     assert!(text.contains("holds twice") && text.contains("through gate"), "{text}");
     assert_eq!((plain[0].1.clone(), sum[0].1.clone()), (expect(|v| v), expect(|v| 3 * v + 1)));
@@ -1604,9 +1619,9 @@ fn open_functions_carry_the_demand_into_their_callers() {
     let want = vec![("n".to_string(), expect(|v| v)), ("r".to_string(), expect(|v| v)), ("s".to_string(), expect(|v| 3 * v + 1))];
     for how in [How::CpuApart, How::GpuApart] {
         let called = as_how(how, |s| {
-            let made = [("z", "size"), ("l", "looks"), ("s", "sample_sum"), ("r", "sample_plain")];
+            let made = [("z", Planted::Size), ("l", Planted::Looks), ("s", Planted::SampleSum), ("r", Planted::SamplePlain)];
             let [z, l, sum, r] = nodes_of(s, made);
-            let [m, n] = nodes_of(s, [("m", "looks"), ("n", "sample_plain")]);
+            let [m, n] = nodes_of(s, [("m", Planted::Looks), ("n", Planted::SamplePlain)]);
             sizes(z, &[sum, r, n]);
             takes(sum, l);
             takes(r, l);
@@ -1639,18 +1654,18 @@ fn an_input_node_gives_the_parts_its_readers_read() {
     let seen = Arc::<Seen>::default();
     // `s`, of component `reader`, reading `i`: through the passer `p` where `passed` (the edge
     // into `s` marked as `how` says), else the edge from `i` marked by `mark`.
-    let body = |how: How, reader: &str, passed: bool, mark: fn(Edge<'_>)| {
+    let body = |how: How, reader: Planted, passed: bool, mark: fn(Edge<'_>)| {
         as_how(how, |s| {
             let i = s.input("Vec<One<()>>").named("i");
-            let [z, sum] = nodes_of(s, [("z", "size"), ("s", reader)]);
+            let [z, sum] = nodes_of(s, [("z", Planted::Size), ("s", reader)]);
             sizes(z, &[sum]);
             if passed {
-                let p = s.node("pass").named("p");
+                let p = s.add(Planted::Pass).named("p");
                 sizes(z, &[p]);
-                p.read("x", i);
+                p.read(In::x, i);
                 marked(how, takes(sum, p));
             } else {
-                mark(sum.read("x", i));
+                mark(sum.read(In::x, i));
             }
             shows(s, &[("s", sum)]);
         })
@@ -1666,17 +1681,17 @@ fn an_input_node_gives_the_parts_its_readers_read() {
             (false, |e| _ = e.late(), 1),
         ];
         for (passed, mark, late) in timings {
-            for (reader, given, want) in [("sum", &wide, &read), ("plain", &narrow, &narrow)] {
+            for (reader, given, want) in [(Planted::Sum, &wide, &read), (Planted::Plain, &narrow, &narrow)] {
                 let body = body(how, reader, passed, mark);
                 let Some((mut prog, _)) = compiled(&seen, &body) else { continue };
-                let element = InputElement::of("Vec<One<()>>", if reader == "sum" { &["twice"] } else { &[] });
+                let element = InputElement::of("Vec<One<()>>", if reader == Planted::Sum { &["twice"] } else { &[] });
                 assert_eq!(prog.input_element("i"), Ok(&element), "{how:?}, {body}");
                 prog.set_input("i", &element, given.clone()).unwrap();
                 for _ in 0..late {
                     sorted_words(&mut prog);
                 }
                 assert_eq!(sorted_words(&mut prog), [("s".into(), want.clone())], "{how:?}, {body}");
-                let held = held(&prog).into_iter().filter(|(e, _)| e.starts_with("i.value") || e.starts_with("p.")).all(|(_, p)| p == if reader == "sum" { vec!["twice"] } else { vec![] });
+                let held = held(&prog).into_iter().filter(|(e, _)| e.starts_with("i.value") || e.starts_with("p.")).all(|(_, p)| p == if reader == Planted::Sum { vec!["twice"] } else { vec![] });
                 assert!(held, "{how:?}, {body}: {:?}", self::held(&prog));
             }
         }
@@ -1685,15 +1700,15 @@ fn an_input_node_gives_the_parts_its_readers_read() {
     // reads it; the empty value holds it too; an asynchronous edge (the
     // caller is the producer) carries the element held.
     let direct = |reader| body(How::CpuApart, reader, false, |_| {});
-    let (mut prog, _) = compiled(&seen, &direct("any")).unwrap();
+    let (mut prog, _) = compiled(&seen, &direct(Planted::Any)).unwrap();
     let (with, without) = (InputElement::of("Vec<One<()>>", &["twice"]), InputElement::of("Vec<One<()>>", &[]));
     assert!(prog.set_input("i", &with, vec![1]).unwrap_err().contains("elements of 2 words"));
     let refused = |p: &mut Program, given: &InputElement| p.set_input("i", given, wide.clone()).unwrap_err();
     assert_eq!(refused(&mut prog, &without), "input node `i` holds `Vec<One<()>>` with twice, given `Vec<One<()>>`");
-    let (mut narrow, _) = compiled(&seen, &direct("plain")).unwrap();
+    let (mut narrow, _) = compiled(&seen, &direct(Planted::Plain)).unwrap();
     // A value with parts besides is dropped by the fields the stored forms name; these name none.
     assert_eq!(refused(&mut narrow, &with), "`Vec<One<()>>` with twice names no fields to take `Vec<One<()>>`'s words by");
-    let produced = body(How::CpuApart, "any", false, |e| _ = e.asynchronous());
+    let produced = body(How::CpuApart, Planted::Any, false, |e| _ = e.asynchronous());
     let (mut prog, _) = compiled(&seen, &produced).unwrap();
     assert_eq!(refused(&mut prog, &without), "input node `i` holds `Vec<One<()>>` with twice, given `Vec<One<()>>`");
     prog.set_input("i", &with, wide.clone()).unwrap();
@@ -1727,9 +1742,9 @@ fn a_generator_s_edge_observed_while_running_holds_all_parts() {
     let seen = Arc::<Seen>::default();
     let body = |how: How, passed: bool| {
         as_how(how, |s| {
-            let [z, g] = nodes_of(s, [("z", "size"), ("g", "give")]);
-            let p = passed.then(|| s.node("pass").named("p"));
-            let r = s.node("plain").named("r");
+            let [z, g] = nodes_of(s, [("z", Planted::Size), ("g", Planted::Give)]);
+            let p = passed.then(|| s.add(Planted::Pass).named("p"));
+            let r = s.add(Planted::Plain).named("r");
             sizes(z, &[g, r]);
             match p {
                 Some(p) => {
@@ -1771,9 +1786,9 @@ fn a_generator_s_edge_observed_while_running_holds_all_parts() {
 #[test]
 fn a_node_made_anew_by_an_observation_keeps_its_state() {
     let seen = Arc::<Seen>::default();
-    let text = |node: &str, late: bool| {
+    let text = |node: Planted, late: bool| {
         built(|s| {
-            let [z, k, r] = nodes_of(s, [("z", "size"), ("k", node), ("r", "any_plain")]);
+            let [z, k, r] = nodes_of(s, [("z", Planted::Size), ("k", node), ("r", Planted::AnyPlain)]);
             sizes(z, &[r]);
             let read = takes(r, k);
             if late {
@@ -1783,7 +1798,7 @@ fn a_node_made_anew_by_an_observation_keeps_its_state() {
         })
     };
     let first = |p: &mut Program| named(&sorted_words(p), "r")[0];
-    let plain = text("kept", false);
+    let plain = text(Planted::Kept, false);
     let (mut p, _) = compiled(&seen, &plain).unwrap();
     assert_eq!([first(&mut p), first(&mut p)], [1, 2]);
     observe(&mut p, &plain, "k.out", true).unwrap();
@@ -1791,12 +1806,12 @@ fn a_node_made_anew_by_an_observation_keeps_its_state() {
     assert_eq!((named(&got, "r")[0], named(&got, "seen")), (3, &vec![3, 7]));
     observe(&mut p, &plain, "k.out", false).unwrap();
     assert_eq!(first(&mut p), 4);
-    let late = text("kept", true);
+    let late = text(Planted::Kept, true);
     let (mut p, _) = compiled(&seen, &late).unwrap();
     assert_eq!([first(&mut p), first(&mut p), first(&mut p)], [0, 1, 2]);
     observe(&mut p, &late, "k.out", true).unwrap();
     assert_eq!([first(&mut p), first(&mut p), first(&mut p)], [0, 4, 5]);
-    let stuck = text("stuck", false);
+    let stuck = text(Planted::Stuck, false);
     let (mut p, _) = compiled(&seen, &stuck).unwrap();
     assert_eq!(first(&mut p), 1);
     let why = observe(&mut p, &stuck, "k.out", true).expect_err("its state was lost");
@@ -1824,9 +1839,9 @@ fn an_input_s_edge_observed_while_running_holds_all_parts() {
         for (mark, set) in marks {
             let text = built(|s| {
                 let i = s.input("Vec<One<()>>").named("i");
-                let [z, sum] = nodes_of(s, [("z", "size"), ("s", "any_plain")]);
+                let [z, sum] = nodes_of(s, [("z", Planted::Size), ("s", Planted::AnyPlain)]);
                 sizes(z, &[sum]);
-                set(sum.read("x", i));
+                set(sum.read(In::x, i));
                 shows(s, &[("s", sum)]);
             });
             let (mut p, _) = compiled(&seen, &text).unwrap();
@@ -1860,9 +1875,9 @@ fn a_producer_s_edge_observed_while_running_holds_all_parts() {
     let seen = Arc::<Seen>::default();
     let wide: Vec<u32> = (0..PIXELS as u32).flat_map(|i| [base(i), 2 * base(i) + 1]).collect();
     let body = built(|s| {
-        let made = [("y", "size"), ("z", "size"), ("g", "give_anew"), ("p", "pass")];
+        let made = [("y", Planted::Size), ("z", Planted::Size), ("g", Planted::GiveAnew), ("p", Planted::Pass)];
         let [y, z, g, p] = nodes_of(s, made);
-        let a = s.node("any_plain").named("a");
+        let a = s.add(Planted::AnyPlain).named("a");
         sizes(y, &[g, p]);
         sizes(z, &[a]);
         takes(p, g);
@@ -1921,10 +1936,10 @@ fn open_functions_observed_while_running_hold_all_parts_over_the_state_they_had(
     let seen = Arc::<Seen>::default();
     let body = |how: How, timing: fn(Edge<'_>)| {
         as_how(how, |s| {
-            let made = [("z", "size"), ("k", "counting"), ("s", "sample_plain")];
+            let made = [("z", Planted::Size), ("k", Planted::Counting), ("s", Planted::SamplePlain)];
             let [z, k, sum] = nodes_of(s, made);
             sizes(z, &[sum]);
-            timing(sum.read("x", k.out("look")));
+            timing(sum.read(In::x, k.out(Out::look)));
             shows(s, &[("s", sum)]);
         })
     };
@@ -1985,17 +2000,17 @@ fn open_functions_of_a_producer_observed_while_running_hold_all_parts() {
     let body = |how: How, inside: bool| {
         let mut g = as_how(how, |s| {
             if inside {
-                let made = [("z", "size"), ("k", "counting"), ("r", "sample_plain"), ("h", "hand")];
+                let made = [("z", Planted::Size), ("k", Planted::Counting), ("r", Planted::SamplePlain), ("h", Planted::Hand)];
                 let [z, k, r, h] = nodes_of(s, made);
                 sizes(z, &[r]);
-                r.read("x", k.out("look"));
+                r.read(In::x, k.out(Out::look));
                 takes(h, r).asynchronous();
-                s.output(h.out("out")).named("s");
+                s.output(h.out(Out::out)).named("s");
             } else {
-                let made = [("y", "size"), ("z", "size"), ("k", "counting"), ("s", "sample_plain")];
+                let made = [("y", Planted::Size), ("z", Planted::Size), ("k", Planted::Counting), ("s", Planted::SamplePlain)];
                 let [_, z, k, sum] = nodes_of(s, made);
                 sizes(z, &[sum]);
-                sum.read("x", k.out("look")).asynchronous();
+                sum.read(In::x, k.out(Out::look)).asynchronous();
                 shows(s, &[("s", sum)]);
             }
         });
@@ -2064,15 +2079,15 @@ fn a_node_whose_state_is_the_gpus_is_made_anew_with_it() {
     for (late, timing) in [(0, ""), (1, "late")] {
         let text = built(|s| {
             let gpu = s.unit(&["gpu"]);
-            let z = s.node("size").named("z");
-            let k = s.node("counting").named("k").within(gpu);
-            let [r, sum] = nodes_of(s, [("r", "any_plain"), ("s", "sample_plain")]);
+            let z = s.add(Planted::Size).named("z");
+            let k = s.add(Planted::Counting).named("k").within(gpu);
+            let [r, sum] = nodes_of(s, [("r", Planted::AnyPlain), ("s", Planted::SamplePlain)]);
             sizes(z, &[r, sum]);
             let read = takes(r, k);
             if late == 1 {
                 read.late();
             }
-            sum.read("x", k.out("look"));
+            sum.read(In::x, k.out(Out::look));
             shows(s, &[("r", r), ("s", sum)]);
         });
         let Some((mut p, _)) = compiled(&seen, &text) else { return eprintln!("SKIPPED: no GPU") };
@@ -2217,9 +2232,9 @@ fn an_input_of_another_type_is_refused_for_the_type() {
     for (ty, why, at) in [("Vec<u32>", Why::TypeMismatch, "i.value -> s.x"), ("NoSuchType", Why::Unknown, "i")] {
         let e = refused(&seen, &built(|s| {
             let i = s.input(ty).named("i");
-            let [z, sum] = nodes_of(s, [("z", "size"), ("s", "sum")]);
+            let [z, sum] = nodes_of(s, [("z", Planted::Size), ("s", Planted::Sum)]);
             sizes(z, &[sum]);
-            sum.read("x", i);
+            sum.read(In::x, i);
             shows(s, &[("s", sum)]);
         }));
         assert_eq!(e, [(why, at)]);
@@ -2229,12 +2244,12 @@ fn an_input_of_another_type_is_refused_for_the_type() {
 #[test]
 fn a_provider_split_over_two_devices_joins_the_element_held() {
     let seen = Arc::<Seen>::default();
-    for reader in ["sum", "plain"] {
+    for reader in [Planted::Sum, Planted::Plain] {
         let body = built(|s| {
             let both = s.unit(&["cpu", "gpu"]).named("both");
-            let z = s.node("size").named("z");
-            let g = s.node("give").named("g").within(both).on(&["cpu", "gpu"]);
-            let sum = s.node(reader).named("s");
+            let z = s.add(Planted::Size).named("z");
+            let g = s.add(Planted::Give).named("g").within(both).on(&["cpu", "gpu"]);
+            let sum = s.add(reader).named("s");
             sizes(z, &[g, sum]);
             takes(sum, g);
             shows(s, &[("s", sum)]);
@@ -2243,10 +2258,10 @@ fn a_provider_split_over_two_devices_joins_the_element_held() {
             eprintln!("no GPU: skipped");
             return;
         };
-        let want = if reader == "sum" { expect(|v| 3 * v + 1) } else { expect(|v| v) };
-        assert_eq!(sorted_words(&mut prog), [("s".into(), want)], "{reader}");
+        let want = if reader == Planted::Sum { expect(|v| 3 * v + 1) } else { expect(|v| v) };
+        assert_eq!(sorted_words(&mut prog), [("s".into(), want)], "{reader:?}");
         let all = sources.join("\n");
-        assert_eq!(all.contains("One1"), reader == "sum", "{reader}:\n{all}");
+        assert_eq!(all.contains("One1"), reader == Planted::Sum, "{reader:?}:\n{all}");
     }
 }
 
@@ -2259,11 +2274,11 @@ fn a_part_not_given_on_demand_is_refused_as_unfit() {
     let mut lib = library(&seen);
     let c = seen.counts.clone();
     lib.components_mut().push((
-        "bare",
+        Planted::Bare.name(),
         mr_core::component_maker(move || Component { outputs: vec![one("out")], ..give(c.clone()) }),
     ));
     let g = built(|s| {
-        let [z, b, sum] = nodes_of(s, [("z", "size"), ("b", "bare"), ("s", "sum")]);
+        let [z, b, sum] = nodes_of(s, [("z", Planted::Size), ("b", Planted::Bare), ("s", Planted::Sum)]);
         sizes(z, &[b, sum]);
         takes(sum, b);
         shows(s, &[("s", sum)]);
@@ -2278,7 +2293,7 @@ fn a_part_not_given_on_demand_is_refused_as_unfit() {
 fn an_unknown_giver_is_refused_for_itself_not_for_the_part() {
     let seen = Arc::<Seen>::default();
     let unknown = built(|s| {
-        let [z, g, sum] = nodes_of(s, [("z", "size"), ("g", "no_such_component"), ("s", "sum")]);
+        let [z, g, sum] = nodes_of(s, [("z", Planted::Size), ("g", Planted::NoSuchComponent), ("s", Planted::Sum)]);
         sizes(z, &[sum]);
         takes(sum, g);
         shows(s, &[("s", sum)]);

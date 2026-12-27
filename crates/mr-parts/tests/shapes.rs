@@ -39,14 +39,37 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use mr_core::{
-    Access, ApiType, Builds, Combine, Component, Domain, DynNode, EdgeHow, Extent, FnDecl, GridSize,
+    Role as _, Access, ApiType, Builds, Combine, Component, Domain, DynNode, EdgeHow, Extent, FnDecl, GridSize,
     BuiltStructure, InputRole, Io, Options, Port, Program, Read, Stored, Value, Write, Why,
 };
 use mr_parts::planted;
 use mr_testing::recorded::{Sources, recording};
 use mr_testing::{built, placed};
+use mr_core::structure::{Part, Placed};
+use mr_core::structure::generic::Join;
 
-mr_core::roles! { in { a, b, v, c } out { a, b, size, c, out, twice, big, u1, u2, near, total, odd, v, u, sums, frame, flat, cheap, dear, nth, runs } }
+mr_core::roles! {
+    in { a, b, v, c, size, table }
+    out {
+        a, b, size, c, out, twice, big, u1, u2, near, total, odd, v, u, sums, frame, flat, cheap,
+        dear, nth, runs, table, x, hi, lo,
+    }
+}
+
+mr_core::parts! {
+    Planted {
+        Seed = "seed", Ramp = "ramp", RampGrid = "ramp_grid", Spread = "spread", Picky = "picky",
+        Hand = "hand", Drawn = "drawn", DrawnNear = "drawn_near", OnceOwn = "once_own",
+        Table = "table", Asker = "asker", Bands = "bands", BandsGrid = "bands_grid",
+        BandsFlat = "bands_flat", BandsDrawn = "bands_drawn", Areas = "areas", Thrifty = "thrifty",
+        TwoWays = "two_ways", BandsNone = "bands_none", BandsOnce = "bands_once",
+        BandsOwn = "bands_own", BandsWide = "bands_wide", Gather = "gather", Scatters = "scatters",
+        Paint = "paint", Tally = "tally", Split = "split", Skewed = "skewed",
+        TallyReset = "tally_reset", SpreadSkewed = "spread_skewed", DrawnOne = "drawn_one",
+        DrawnTwo = "drawn_two", DrawnNearState = "drawn_near_state",
+        TallySwapped = "tally_swapped", Relay = "relay", RelaySwapped = "relay_swapped",
+    }
+}
 
 const SCREEN: [u32; 2] = [16, 12];
 const A: usize = 50;
@@ -846,43 +869,43 @@ fn two_ways() -> Component {
 fn library() -> mr_core::Library {
     let mut lib = mr_parts::library();
     lib.components_mut().extend([
-        ("seed", mr_core::component_maker(seed)),
-        ("gather", mr_core::component_maker(gather)),
-        ("scatters", mr_core::component_maker(scatters)),
-        ("paint", mr_core::component_maker(paint)),
-        ("ramp", mr_core::component_maker(ramp)),
-        ("ramp_grid", mr_core::component_maker(ramp_grid)),
-        ("split", mr_core::component_maker(split)),
-        ("picky", mr_core::component_maker(|| picky(Arc::default()))),
-        ("skewed", mr_core::component_maker(skewed)),
-        ("tally", mr_core::component_maker(tally)),
-        ("tally_reset", mr_core::component_maker(tally_reset)),
-        ("tally_swapped", mr_core::component_maker(tally_swapped)),
-        ("table", mr_core::component_maker(table)),
-        ("relay", mr_core::component_maker(relay)),
-        ("relay_swapped", mr_core::component_maker(relay_swapped)),
-        ("asker", mr_core::component_maker(asker)),
-        ("spread", mr_core::component_maker(spread)),
-        ("spread_skewed", mr_core::component_maker(spread_skewed)),
-        ("hand", mr_core::component_maker(hand)),
-        ("drawn", mr_core::component_maker(drawn)),
-        ("drawn_near", mr_core::component_maker(drawn_near)),
-        ("drawn_near_state", mr_core::component_maker(drawn_near_state)),
-        ("drawn_one", mr_core::component_maker(drawn_one)),
-        ("drawn_two", mr_core::component_maker(drawn_two)),
-        ("once_own", mr_core::component_maker(once_own)),
-        ("bands", mr_core::component_maker(bands)),
-        ("bands_grid", mr_core::component_maker(|| bands_over(frame_of(1)))),
-        ("bands_flat", mr_core::component_maker(|| bands_over(flat_of(1)))),
-        ("bands_none", mr_core::component_maker(bands_none)),
-        ("bands_once", mr_core::component_maker(bands_once)),
-        ("bands_own", mr_core::component_maker(bands_own)),
-        ("bands_wide", mr_core::component_maker(bands_wide)),
-        ("bands_drawn", mr_core::component_maker(bands_drawn)),
-        ("areas", mr_core::component_maker(areas)),
+        (Planted::Seed.name(), mr_core::component_maker(seed)),
+        (Planted::Gather.name(), mr_core::component_maker(gather)),
+        (Planted::Scatters.name(), mr_core::component_maker(scatters)),
+        (Planted::Paint.name(), mr_core::component_maker(paint)),
+        (Planted::Ramp.name(), mr_core::component_maker(ramp)),
+        (Planted::RampGrid.name(), mr_core::component_maker(ramp_grid)),
+        (Planted::Split.name(), mr_core::component_maker(split)),
+        (Planted::Picky.name(), mr_core::component_maker(|| picky(Arc::default()))),
+        (Planted::Skewed.name(), mr_core::component_maker(skewed)),
+        (Planted::Tally.name(), mr_core::component_maker(tally)),
+        (Planted::TallyReset.name(), mr_core::component_maker(tally_reset)),
+        (Planted::TallySwapped.name(), mr_core::component_maker(tally_swapped)),
+        (Planted::Table.name(), mr_core::component_maker(table)),
+        (Planted::Relay.name(), mr_core::component_maker(relay)),
+        (Planted::RelaySwapped.name(), mr_core::component_maker(relay_swapped)),
+        (Planted::Asker.name(), mr_core::component_maker(asker)),
+        (Planted::Spread.name(), mr_core::component_maker(spread)),
+        (Planted::SpreadSkewed.name(), mr_core::component_maker(spread_skewed)),
+        (Planted::Hand.name(), mr_core::component_maker(hand)),
+        (Planted::Drawn.name(), mr_core::component_maker(drawn)),
+        (Planted::DrawnNear.name(), mr_core::component_maker(drawn_near)),
+        (Planted::DrawnNearState.name(), mr_core::component_maker(drawn_near_state)),
+        (Planted::DrawnOne.name(), mr_core::component_maker(drawn_one)),
+        (Planted::DrawnTwo.name(), mr_core::component_maker(drawn_two)),
+        (Planted::OnceOwn.name(), mr_core::component_maker(once_own)),
+        (Planted::Bands.name(), mr_core::component_maker(bands)),
+        (Planted::BandsGrid.name(), mr_core::component_maker(|| bands_over(frame_of(1)))),
+        (Planted::BandsFlat.name(), mr_core::component_maker(|| bands_over(flat_of(1)))),
+        (Planted::BandsNone.name(), mr_core::component_maker(bands_none)),
+        (Planted::BandsOnce.name(), mr_core::component_maker(bands_once)),
+        (Planted::BandsOwn.name(), mr_core::component_maker(bands_own)),
+        (Planted::BandsWide.name(), mr_core::component_maker(bands_wide)),
+        (Planted::BandsDrawn.name(), mr_core::component_maker(bands_drawn)),
+        (Planted::Areas.name(), mr_core::component_maker(areas)),
         ("spread_half", mr_core::component_maker(spread_half)),
-        ("thrifty", mr_core::component_maker(|| thrifty(Arc::default()))),
-        ("two_ways", mr_core::component_maker(two_ways)),
+        (Planted::Thrifty.name(), mr_core::component_maker(|| thrifty(Arc::default()))),
+        (Planted::TwoWays.name(), mr_core::component_maker(two_ways)),
     ]);
     lib
 }
@@ -890,27 +913,27 @@ fn library() -> mr_core::Library {
 fn structure(gpu: bool, gathered: bool) -> BuiltStructure {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
-        let seed = s.node("seed").named("s");
-        let part = |component: &str, name: &str| placed(s.node(component).named(name), gpu);
-        let (g, c, p) = (part("gather", "g"), part("scatters", "c"), part("paint", "p"));
-        g.read("a", seed.out("a"));
-        c.read("b", seed.out("b"));
-        p.read("b", seed.out("b"));
-        c.read("size", seed.out("size"));
-        p.read("size", seed.out("size"));
+        let seed = s.add(Planted::Seed).named("s");
+        let part = |component: Planted, name: &str| placed(s.add(component).named(name), gpu);
+        let (g, c, p) = (part(Planted::Gather, "g"), part(Planted::Scatters, "c"), part(Planted::Paint, "p"));
+        g.read(In::a, seed.out(Out::a));
+        c.read(In::b, seed.out(Out::b));
+        p.read(In::b, seed.out(Out::b));
+        c.read(In::size, seed.out(Out::size));
+        p.read(In::size, seed.out(Out::size));
         if gathered {
-            g.read("b", seed.out("b"));
+            g.read(In::b, seed.out(Out::b));
         }
         for (name, node, port) in [
-            ("out", g, "out"),
-            ("twice", g, "twice"),
-            ("big", g, "big"),
-            ("u1", c, "u1"),
-            ("u2", c, "u2"),
-            ("near", c, "near"),
-            ("painted", p, "out"),
-            ("odd", p, "odd"),
-            ("total", p, "total"),
+            ("out", g, Out::out),
+            ("twice", g, Out::twice),
+            ("big", g, Out::big),
+            ("u1", c, Out::u1),
+            ("u2", c, Out::u2),
+            ("near", c, Out::near),
+            ("painted", p, Out::out),
+            ("odd", p, Out::odd),
+            ("total", p, Out::total),
         ] {
             s.output(node.out(port)).named(name);
         }
@@ -956,29 +979,29 @@ fn every_shape_runs_in_wgsl_as_on_the_cpu() {
 /// The readers fed through pure writers over the same grid, the edges from the writers marked
 /// `fuse`, else `apart`; the frame reader writing several values is `split` (or another of its
 /// shape), the one gathering over the frame `tally`.
-fn fused_structure(fuse: bool, split: &str, tally: &str) -> BuiltStructure {
+fn fused_structure(fuse: bool, split: impl Part, tally: Planted) -> BuiltStructure {
     built(|s| {
-        let (seed, r, rg) = (s.node("seed").named("s"), s.node("ramp").named("r"), s.node("ramp_grid").named("rg"));
-        let (sp, t, d) = (s.node(split).named("sp"), s.node(tally).named("t"), s.node("spread").named("d"));
+        let (seed, r, rg) = (s.add(Planted::Seed).named("s"), s.add(Planted::Ramp).named("r"), s.add(Planted::RampGrid).named("rg"));
+        let (sp, t, d) = (s.add(split).node().named("sp"), s.add(tally).named("t"), s.add(Planted::Spread).named("d"));
         for (writer, reader) in [(r, sp), (r, t), (rg, d)] {
-            let edge = reader.read("v", writer.out("v"));
+            let edge = reader.read(In::v, writer.out(Out::v));
             if fuse { edge.fuse() } else { edge.apart() };
         }
-        t.read("b", seed.out("b"));
-        d.read("b", seed.out("b"));
+        t.read(In::b, seed.out(Out::b));
+        d.read(In::b, seed.out(Out::b));
         for node in [r, rg, sp, t, d] {
-            node.read("size", seed.out("size"));
+            node.read(In::size, seed.out(Out::size));
         }
         for (name, node, port) in [
-            ("lo", sp, "lo"),
-            ("hi", sp, "hi"),
-            ("sbig", sp, "big"),
-            ("tout", t, "out"),
-            ("todd", t, "odd"),
-            ("total", t, "total"),
-            ("u1", d, "u1"),
-            ("u2", d, "u2"),
-            ("near", d, "near"),
+            ("lo", sp, Out::lo),
+            ("hi", sp, Out::hi),
+            ("sbig", sp, Out::big),
+            ("tout", t, Out::out),
+            ("todd", t, Out::odd),
+            ("total", t, Out::total),
+            ("u1", d, Out::u1),
+            ("u2", d, Out::u2),
+            ("near", d, Out::near),
         ] {
             s.output(node.out(port)).named(name);
         }
@@ -987,15 +1010,15 @@ fn fused_structure(fuse: bool, split: &str, tally: &str) -> BuiltStructure {
 
 /// Two frames of `g` fused (built before the first frame) against `g` with every edge apart:
 /// equal, or the first output that differs.
-fn fused_against_apart(lib: &mr_core::Library, split: &str) -> Result<(), String> {
+fn fused_against_apart(lib: &mr_core::Library, split: Planted) -> Result<(), String> {
     let wait = Options { builds: Builds::Wait, ..Options::default() };
-    let mut fused = Program::compile_with(&fused_structure(true, split, "tally"), lib, wait).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut fused = Program::compile_with(&fused_structure(true, split, Planted::Tally), lib, wait).unwrap_or_else(|e| panic!("{e:?}"));
     let marked: Vec<&EdgeHow> = fused.edges().iter().filter(|e| ["r.v", "rg.v"].iter().any(|w| e.edge.starts_with(w))).map(|e| &e.how).collect();
     assert_eq!(marked, [&EdgeHow::Fused; 3], "{:?}", fused.edges());
     let mut built: Vec<&str> = fused.builds().iter().map(|b| b.function.as_str()).collect();
     built.sort();
     assert_eq!(built, ["d.spread", "sp.split", "t.tally"]);
-    let mut apart = Program::compile(&fused_structure(false, split, "tally"), lib).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut apart = Program::compile(&fused_structure(false, split, Planted::Tally), lib).unwrap_or_else(|e| panic!("{e:?}"));
     assert!(apart.builds().is_empty());
     for frame in 0..2 {
         let (f, a) = (outputs(&mut fused), outputs(&mut apart));
@@ -1010,13 +1033,13 @@ fn fused_against_apart(lib: &mr_core::Library, split: &str) -> Result<(), String
 #[test]
 fn every_reader_of_a_fused_writer_builds_as_it_runs_apart() {
     let lib = library();
-    fused_against_apart(&lib, "split").unwrap();
+    fused_against_apart(&lib, Planted::Split).unwrap();
     // A planted mismatch: the element function of `skewed` differs from its node's object.
-    let err = fused_against_apart(&lib, "skewed").expect_err("the mismatch is caught");
+    let err = fused_against_apart(&lib, Planted::Skewed).expect_err("the mismatch is caught");
     assert!(err.contains("`lo`"), "{err}");
     // Built in the background: compared with the dynamic form on one frame, then swapped in.
     let options = Options { swap_checks: 1, ..Options::default() };
-    let mut p = Program::compile_with(&fused_structure(true, "split", "tally"), &lib, options).unwrap();
+    let mut p = Program::compile_with(&fused_structure(true, Planted::Split, Planted::Tally), &lib, options).unwrap();
     outputs(&mut p);
     p.finish_builds();
     assert!(p.build_failures().is_empty(), "{:?}", p.build_failures());
@@ -1030,9 +1053,9 @@ fn every_reader_of_a_fused_writer_builds_as_it_runs_apart() {
     // Built before the first frame: the dynamic form runs beside on the first frame, the
     // state-writing reader among the compared; the planted mismatch shown as different, the
     // program running on.
-    for (split, differs) in [("split", false), ("skewed", true)] {
+    for (split, differs) in [(Planted::Split, false), (Planted::Skewed, true)] {
         let options = Options { builds: Builds::Wait, ..Options::default() };
-        let mut p = Program::compile_with(&fused_structure(true, split, "tally"), &lib, options).unwrap();
+        let mut p = Program::compile_with(&fused_structure(true, split, Planted::Tally), &lib, options).unwrap();
         outputs(&mut p);
         outputs(&mut p);
         let checks: Vec<_> = p.swap_checks().iter().map(|c| (c.function.clone(), c.runs, c.equal.clone())).collect();
@@ -1053,7 +1076,7 @@ fn every_reader_of_a_fused_writer_builds_as_it_runs_apart() {
 #[test]
 fn a_state_two_functions_write_is_not_compared() {
     let options = Options { builds: Builds::Wait, swap_checks: 1, ..Options::default() };
-    let mut p = Program::compile_with(&fused_structure(true, "split", "tally_reset"), &library(), options).unwrap();
+    let mut p = Program::compile_with(&fused_structure(true, Planted::Split, Planted::TallyReset), &library(), options).unwrap();
     outputs(&mut p);
     let checks: Vec<_> = p.swap_checks().iter().map(|c| (c.function.as_str(), c.equal.clone())).collect();
     assert_eq!(checks.len(), 3, "{checks:?}");
@@ -1075,15 +1098,15 @@ fn a_refusal_inside_a_fused_build_fails_the_frame_as_apart() {
     let mut lib = library();
     let counted = calls.clone();
     lib.components_mut().retain(|(n, _)| *n != "picky");
-    lib.components_mut().push(("picky", mr_core::component_maker(move || picky(counted.clone()))));
+    lib.components_mut().push((Planted::Picky.name(), mr_core::component_maker(move || picky(counted.clone()))));
     let structure = |mark: &str| {
         built(|s| {
-            let (seed, r, k) = (s.node("seed").named("s"), s.node("ramp").named("r"), s.node("picky").named("k"));
-            let edge = k.read("v", r.out("v"));
+            let (seed, r, k) = (s.add(Planted::Seed).named("s"), s.add(Planted::Ramp).named("r"), s.add(Planted::Picky).named("k"));
+            let edge = k.read(In::v, r.out(Out::v));
             if mark == "fuse" { edge.fuse() } else { edge.apart() };
-            r.read("size", seed.out("size"));
-            k.read("size", seed.out("size"));
-            s.output(k.out("out")).named("o");
+            r.read(In::size, seed.out(Out::size));
+            k.read(In::size, seed.out(Out::size));
+            s.output(k.out(Out::out)).named("o");
         })
     };
     let mut seen = vec![];
@@ -1107,19 +1130,19 @@ fn a_refusal_inside_a_fused_build_fails_the_frame_as_apart() {
 
 /// The grid reader `spread` (or another of its shape) fed by the pure grid writer, the edge
 /// marked `mark`, both in unit `gpu` if `gpu`.
-fn grid_structure(gpu: bool, mark: &str, spread: &str) -> BuiltStructure {
+fn grid_structure(gpu: bool, mark: &str, spread: Planted) -> BuiltStructure {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
-        let seed = s.node("seed").named("s");
-        let rg = placed(s.node("ramp_grid").named("rg"), gpu);
-        let d = placed(s.node(spread).named("d"), gpu);
-        let edge = d.read("v", rg.out("v"));
+        let seed = s.add(Planted::Seed).named("s");
+        let rg = placed(s.add(Planted::RampGrid).named("rg"), gpu);
+        let d = placed(s.add(spread).named("d"), gpu);
+        let edge = d.read(In::v, rg.out(Out::v));
         if mark == "fuse" { edge.fuse() } else { edge.apart() };
-        d.read("b", seed.out("b"));
-        rg.read("size", seed.out("size"));
-        d.read("size", seed.out("size"));
-        for port in ["u1", "u2", "near"] {
-            s.output(d.out(port)).named(port);
+        d.read(In::b, seed.out(Out::b));
+        rg.read(In::size, seed.out(Out::size));
+        d.read(In::size, seed.out(Out::size));
+        for port in [Out::u1, Out::u2, Out::near] {
+            s.output(d.out(port)).named(port.name());
         }
     })
 }
@@ -1127,22 +1150,22 @@ fn grid_structure(gpu: bool, mark: &str, spread: &str) -> BuiltStructure {
 #[test]
 fn a_grid_reader_of_a_fused_writer_runs_in_wgsl_as_apart_and_on_the_cpu() {
     let lib = library();
-    let cpu = outputs(&mut Program::compile(&grid_structure(false, "apart", "spread"), &lib).unwrap_or_else(|e| panic!("{e:?}")));
-    let gpu = |mark: &str, spread: &str| mr_testing::made(&grid_structure(true, mark, spread), &lib, Options::default());
-    let Some(mut fused) = gpu("fuse", "spread") else {
+    let cpu = outputs(&mut Program::compile(&grid_structure(false, "apart", Planted::Spread), &lib).unwrap_or_else(|e| panic!("{e:?}")));
+    let gpu = |mark: &str, spread: Planted| mr_testing::made(&grid_structure(true, mark, spread), &lib, Options::default());
+    let Some(mut fused) = gpu("fuse", Planted::Spread) else {
         eprintln!("no GPU: skipped");
         return;
     };
     let edge = fused.edges().iter().find(|e| e.edge.starts_with("rg.v")).unwrap();
     assert_eq!(edge.how, EdgeHow::Fused, "{:?}", fused.edges());
-    let mut apart = gpu("apart", "spread").unwrap();
+    let mut apart = gpu("apart", Planted::Spread).unwrap();
     for _ in 0..2 {
         let (f, a) = (outputs(&mut fused), outputs(&mut apart));
         assert_eq!(f, a, "fused against apart");
         assert_eq!(f, cpu, "the GPU against the CPU");
     }
     // A planted mismatch: the skewed wgsl differs from the node's own object.
-    let skewed = outputs(&mut gpu("fuse", "spread_skewed").unwrap());
+    let skewed = outputs(&mut gpu("fuse", Planted::SpreadSkewed).unwrap());
     let differs: Vec<&str> = skewed.iter().zip(&cpu).filter(|(g, c)| g != c).map(|(g, _)| g.0.as_str()).collect();
     assert_eq!(differs, ["u1"]);
 }
@@ -1152,26 +1175,26 @@ fn a_grid_reader_of_a_fused_writer_runs_in_wgsl_as_apart_and_on_the_cpu() {
 fn drawn_structure(gpu: bool, counted: bool) -> BuiltStructure {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
-        let seed = s.node("seed").named("s");
+        let seed = s.add(Planted::Seed).named("s");
         let items = if counted {
-            let h = placed(s.node("hand").named("h"), gpu);
-            h.read("a", seed.out("a"));
-            h.out("v")
+            let h = placed(s.add(Planted::Hand).named("h"), gpu);
+            h.read(In::a, seed.out(Out::a));
+            h.out(Out::v)
         } else {
-            seed.out("a")
+            seed.out(Out::a)
         };
-        let d = placed(s.node("drawn").named("d"), gpu);
-        let n = placed(s.node("drawn_near").named("n"), gpu);
-        d.read("v", items.clone());
-        n.read("v", items);
-        d.read("b", seed.out("b"));
-        d.read("size", seed.out("size"));
-        n.read("size", seed.out("size"));
-        for port in ["u", "odd", "total"] {
-            s.output(d.out(port)).named(port);
+        let d = placed(s.add(Planted::Drawn).named("d"), gpu);
+        let n = placed(s.add(Planted::DrawnNear).named("n"), gpu);
+        d.read(In::v, items.clone());
+        n.read(In::v, items);
+        d.read(In::b, seed.out(Out::b));
+        d.read(In::size, seed.out(Out::size));
+        n.read(In::size, seed.out(Out::size));
+        for port in [Out::u, Out::odd, Out::total] {
+            s.output(d.out(port)).named(port.name());
         }
-        s.output(n.out("u")).named("nu");
-        s.output(n.out("near")).named("near");
+        s.output(n.out(Out::u)).named("nu");
+        s.output(n.out(Out::near)).named("near");
     })
 }
 
@@ -1209,15 +1232,15 @@ fn what_a_drawn_function_cannot_write_is_refused() {
     // times per call (its stated fact), is a wrong declaration, refused for the node.
     // Each node's first output is read: of a node nothing reads, code it lacks is not asked for.
     for (component, read, why, at) in [
-        ("drawn_one", "x", Why::Unfit, "d.draw"),
-        ("drawn_two", "x", Why::Unfit, "d.draw"),
-        ("drawn_near_state", "u", Why::Part, "d"),
+        (Planted::DrawnOne, Out::x, Why::Unfit, "d.draw"),
+        (Planted::DrawnTwo, Out::x, Why::Unfit, "d.draw"),
+        (Planted::DrawnNearState, Out::u, Why::Part, "d"),
     ] {
         let g = built(|s| {
             let gpu = s.unit(&["gpu"]);
-            let (seed, d) = (s.node("seed").named("s"), s.node(component).named("d").within(gpu));
-            d.read("v", seed.out("a"));
-            d.read("size", seed.out("size"));
+            let (seed, d) = (s.add(Planted::Seed).named("s"), s.add(component).named("d").within(gpu));
+            d.read(In::v, seed.out(Out::a));
+            d.read(In::size, seed.out(Out::size));
             s.output(d.out(read)).named("o");
         });
         let e = match Program::compile(&g, &lib) {
@@ -1225,10 +1248,10 @@ fn what_a_drawn_function_cannot_write_is_refused() {
                 eprintln!("no GPU: skipped");
                 return;
             }
-            made => made.err().unwrap_or_else(|| panic!("{component} compiled")),
+            made => made.err().unwrap_or_else(|| panic!("{component:?} compiled")),
         };
-        println!("{component}: {}", e[0]);
-        assert_eq!(e, [(why, at)], "{component}");
+        println!("{component:?}: {}", e[0]);
+        assert_eq!(e, [(why, at)], "{component:?}");
     }
 }
 
@@ -1238,8 +1261,8 @@ fn a_once_function_reading_at_its_own_index_mismatches_its_facts() {
     let refused = [false, true].map(|gpu| {
         let g = built(|s| {
             let gpu = gpu.then(|| s.unit(&["gpu"]));
-            let (seed, d) = (s.node("seed").named("s"), placed(s.node("once_own").named("d"), gpu));
-            d.read("v", seed.out("a"));
+            let (seed, d) = (s.add(Planted::Seed).named("s"), placed(s.add(Planted::OnceOwn).named("d"), gpu));
+            d.read(In::v, seed.out(Out::a));
         });
         let e = Program::compile(&g, &lib).err().expect("once_own compiled");
         println!("{}", e[0]);
@@ -1255,7 +1278,7 @@ fn a_once_function_reading_at_its_own_index_mismatches_its_facts() {
 #[test]
 fn a_scalar_function_with_swapped_arguments_is_named() {
     let lib = library();
-    let structure = fused_structure(false, "split", "tally_swapped");
+    let structure = fused_structure(false, Planted::Split, Planted::TallySwapped);
     let backend = mr_testing::fusing_backend(&lib).expect("a native API that fuses");
     let program = Program::compile(&structure, &lib).unwrap_or_else(|e| panic!("{e:?}"));
     let (mut units, mut left) = (vec![], vec![]);
@@ -1277,14 +1300,14 @@ fn a_scalar_function_with_swapped_arguments_is_named() {
 fn an_open_function_with_swapped_arguments_is_named_inside_its_caller() {
     let lib = library();
     let backend = mr_testing::fusing_backend(&lib).expect("a native API that fuses");
-    let checked = |relay: &str| {
+    let checked = |relay: Planted| {
         let structure = built(|s| {
-            let (seed, t) = (s.node("seed").named("s"), s.node("table").named("t"));
-            let (r, a) = (s.node(relay).named("r"), s.node("asker").named("a"));
-            r.read("b", seed.out("b"));
-            r.read("table", t.out("table"));
-            a.read("table", r.out("out"));
-            s.output(a.out("out")).named("ask");
+            let (seed, t) = (s.add(Planted::Seed).named("s"), s.add(Planted::Table).named("t"));
+            let (r, a) = (s.add(relay).named("r"), s.add(Planted::Asker).named("a"));
+            r.read(In::b, seed.out(Out::b));
+            r.read(In::table, t.out(Out::table));
+            a.read(In::table, r.out(Out::out));
+            s.output(a.out(Out::out)).named("ask");
         });
         let mut program = Program::compile_with(&structure, &lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
         let plan = program.fused_plan();
@@ -1293,21 +1316,21 @@ fn an_open_function_with_swapped_arguments_is_named_inside_its_caller() {
         assert!(units.iter().any(|(n, text)| n == "a.ask" && text.contains("relay(")), "{units:?}");
         backend.type_checked(&units).into_iter().map(|(n, _)| n).collect::<Vec<_>>()
     };
-    assert_eq!(checked("relay"), Vec::<String>::new());
-    assert_eq!(checked("relay_swapped"), ["a.ask"]);
+    assert_eq!(checked(Planted::Relay), Vec::<String>::new());
+    assert_eq!(checked(Planted::RelaySwapped), ["a.ask"]);
 }
 
 /// The bands over items and over the frame, on the CPU or the GPU.
 fn bands_structure(gpu: bool) -> BuiltStructure {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
-        let seed = s.node("seed").named("s");
-        let (i, g) = (placed(s.node("bands").named("i"), gpu), placed(s.node("bands_grid").named("g"), gpu));
-        i.read("c", seed.out("c"));
-        g.read("b", seed.out("b"));
-        g.read("size", seed.out("size"));
-        s.output(i.out("sums")).named("items");
-        s.output(g.out("sums")).named("grid");
+        let seed = s.add(Planted::Seed).named("s");
+        let (i, g) = (placed(s.add(Planted::Bands).named("i"), gpu), placed(s.add(Planted::BandsGrid).named("g"), gpu));
+        i.read(In::c, seed.out(Out::c));
+        g.read(In::b, seed.out(Out::b));
+        g.read(In::size, seed.out(Out::size));
+        s.output(i.out(Out::sums)).named("items");
+        s.output(g.out(Out::sums)).named("grid");
     })
 }
 
@@ -1343,47 +1366,47 @@ fn what_a_band_cannot_be_is_refused_by_name() {
     let wgsl = apis().1;
     let wide = format!("`sums` runs its calls in bands of 512, and API `{wgsl}` runs bands of at most 256");
     for (component, says) in [
-        ("bands_none", "mismatch of facts: `sums` runs its calls in bands of 0 calls"),
-        ("bands_once", "mismatch of facts: `sums` runs its calls in bands of 64, and is over Once"),
-        ("bands_own", "mismatch of facts: `sums` runs its calls in bands of 64 and reads input `c` at its own index"),
-        ("bands_wide", wide.as_str()),
+        (Planted::BandsNone, "mismatch of facts: `sums` runs its calls in bands of 0 calls"),
+        (Planted::BandsOnce, "mismatch of facts: `sums` runs its calls in bands of 64, and is over Once"),
+        (Planted::BandsOwn, "mismatch of facts: `sums` runs its calls in bands of 64 and reads input `c` at its own index"),
+        (Planted::BandsWide, wide.as_str()),
     ] {
         let g = built(|s| {
-            let seed = s.node("seed").named("s");
-            s.node(component).named("d").read("c", seed.out("c"));
+            let seed = s.add(Planted::Seed).named("s");
+            s.add(component).named("d").read(In::c, seed.out(Out::c));
         });
-        let e = Program::compile(&g, &lib).err().unwrap_or_else(|| panic!("{component} compiled"));
-        println!("{component}: {}", e[0]);
-        assert!(e.iter().any(|e| *e == (Why::Part, "d") && e.reason.contains(says)), "{component}: {e:?}");
+        let e = Program::compile(&g, &lib).err().unwrap_or_else(|| panic!("{component:?} compiled"));
+        println!("{component:?}: {}", e[0]);
+        assert!(e.iter().any(|e| *e == (Why::Part, "d") && e.reason.contains(says)), "{component:?}: {e:?}");
     }
     let fused = built(|s| {
-        let seed = s.node("seed").named("s");
-        let (w, d) = (s.node("bands_flat").named("w"), s.node("spread").named("d"));
-        w.read("b", seed.out("b"));
-        w.read("size", seed.out("size"));
-        d.read("v", w.out("sums")).fuse();
-        d.read("b", seed.out("b"));
-        d.read("size", seed.out("size"));
-        s.output(d.out("u1")).named("u1");
+        let seed = s.add(Planted::Seed).named("s");
+        let (w, d) = (s.add(Planted::BandsFlat).named("w"), s.add(Planted::Spread).named("d"));
+        w.read(In::b, seed.out(Out::b));
+        w.read(In::size, seed.out(Out::size));
+        d.read(In::v, w.out(Out::sums)).fuse();
+        d.read(In::b, seed.out(Out::b));
+        d.read(In::size, seed.out(Out::size));
+        s.output(d.out(Out::u1)).named("u1");
     });
     let e = Program::compile(&fused, &lib).err().expect("a band fused into its reader");
     println!("fused: {}", e[0]);
     assert!(e.iter().any(|e| *e == (Why::Conflict, "w.sums -> d.v") && e.reason.contains("bands of 64")), "{e:?}");
     let grouped = built(|s| {
-        let seed = s.node("seed").named("s");
+        let seed = s.add(Planted::Seed).named("s");
         let group = s.work_group(&[s.unit(&["cpu"]), s.unit(&["cpu"])]);
-        let d = s.node("bands").named("d").within(group);
-        d.read("c", seed.out("c"));
-        s.output(d.out("sums")).named("o");
+        let d = s.add(Planted::Bands).named("d").within(group);
+        d.read(In::c, seed.out(Out::c));
+        s.output(d.out(Out::sums)).named("o");
     });
     let e = Program::refused(&grouped, &lib, Options::default());
     assert!(e.iter().any(|e| *e == (Why::Unfit, "d") && e.reason.contains("`sums`") && e.reason.contains("bands of 64")), "{e:?}");
     let drawn = built(|s| {
         let gpu = s.unit(&["gpu"]);
-        let (seed, d) = (s.node("seed").named("s"), s.node("bands_drawn").named("d").within(gpu));
-        d.read("v", seed.out("c"));
-        d.read("size", seed.out("size"));
-        s.output(d.out("u")).named("o");
+        let (seed, d) = (s.add(Planted::Seed).named("s"), s.add(Planted::BandsDrawn).named("d").within(gpu));
+        d.read(In::v, seed.out(Out::c));
+        d.read(In::size, seed.out(Out::size));
+        s.output(d.out(Out::u)).named("o");
     });
     let e = match Program::compile(&drawn, &lib) {
         Err(e) if unopened(&e) => {
@@ -1431,11 +1454,11 @@ fn frames_alone(g: &BuiltStructure, name: &str) -> Result<Alone, Vec<mr_core::In
 fn areas_structure(gpu: bool) -> BuiltStructure {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
-        let (seed, r) = (s.node("seed").named("s"), placed(s.node("areas").named("r"), gpu));
-        r.read("a", seed.out("a"));
-        r.read("size", seed.out("size"));
-        s.output(r.out("frame")).named("frame");
-        s.output(r.out("flat")).named("flat");
+        let (seed, r) = (s.add(Planted::Seed).named("s"), placed(s.add(Planted::Areas).named("r"), gpu));
+        r.read(In::a, seed.out(Out::a));
+        r.read(In::size, seed.out(Out::size));
+        s.output(r.out(Out::frame)).named("frame");
+        s.output(r.out(Out::flat)).named("flat");
     })
 }
 
@@ -1493,11 +1516,11 @@ fn an_output_read_alone_is_what_it_is_beside_the_others_and_the_only_one_bound()
 /// dynamic form run beside it; each scatter over its own grid, the one before it unread.
 #[test]
 fn an_output_read_alone_is_the_only_one_built_code_stores() {
-    let mut apart = Program::compile(&fused_structure(false, "split", "tally"), &library()).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut apart = Program::compile(&fused_structure(false, Planted::Split, Planted::Tally), &library()).unwrap_or_else(|e| panic!("{e:?}"));
     let all = [outputs(&mut apart), outputs(&mut apart)];
-    let mut half = fused_structure(true, "split", "tally");
+    let mut half = fused_structure(true, Planted::Split, Planted::Tally);
     mr_testing::node_mut(&mut half, "d").component = "spread_half".into();
-    let whole = fused_structure(true, "split", "tally");
+    let whole = fused_structure(true, Planted::Split, Planted::Tally);
     let names = all[0].iter().map(|o| (&whole, o.0.as_str()));
     for (g, name) in names.chain([(&half, "u2"), (&half, "near")]) {
         let (lib, sources) = recorded();
@@ -1529,12 +1552,12 @@ fn a_node_told_an_output_is_unread_does_no_work_for_it() {
     let mut lib = library();
     let counted = worked.clone();
     lib.components_mut().retain(|c| c.0 != "thrifty");
-    lib.components_mut().push(("thrifty", mr_core::component_maker(move || thrifty(counted.clone()))));
+    lib.components_mut().push((Planted::Thrifty.name(), mr_core::component_maker(move || thrifty(counted.clone()))));
     let g = built(|s| {
-        let (seed, t) = (s.node("seed").named("s"), s.node("thrifty").named("t"));
-        t.read("size", seed.out("size"));
-        s.output(t.out("cheap")).named("cheap");
-        s.output(t.out("dear")).named("dear");
+        let (seed, t) = (s.add(Planted::Seed).named("s"), s.add(Planted::Thrifty).named("t"));
+        t.read(In::size, seed.out(Out::size));
+        s.output(t.out(Out::cheap)).named("cheap");
+        s.output(t.out(Out::dear)).named("dear");
     });
     let n = (SCREEN[0] * SCREEN[1]) as usize;
     let dear: Vec<u32> = (0..n as u32).map(|i| 7 * i + 1).collect();
@@ -1564,21 +1587,21 @@ fn shares_divide_alike_whichever_output_is_read() {
     let lib = library();
     let made = |units: &[&str], group: bool| {
         built(|s| {
-            let (seed, mut t) = (s.node("seed").named("s"), s.node("two_ways").named("t"));
+            let (seed, mut t) = (s.add(Planted::Seed).named("s"), s.add(Planted::TwoWays).named("t"));
             if group {
                 let members: Vec<_> = units.iter().map(|u| s.unit(&[u]).cores(1)).collect();
                 t = t.within(s.work_group(&members));
             } else if !units.is_empty() {
                 t = t.within(s.unit(units)).on(units);
             }
-            t.read("size", seed.out("size"));
-            for port in ["nth", "runs"] {
+            t.read(In::size, seed.out(Out::size));
+            for port in [Out::nth, Out::runs] {
                 if group {
-                    let join = s.node("join").named(&format!("join_{port}"));
-                    join.read("pieces", t.out(port));
-                    s.output(join.out("whole")).named(port);
+                    let join = s.add(Join).named(&format!("join_{}", port.name()));
+                    join.pieces(t.out(port));
+                    s.output(join.whole).named(port.name());
                 } else {
-                    s.output(t.out(port)).named(port);
+                    s.output(t.out(port)).named(port.name());
                 }
             }
         })

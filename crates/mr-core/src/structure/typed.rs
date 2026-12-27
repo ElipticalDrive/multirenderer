@@ -3,7 +3,7 @@
 use std::marker::PhantomData;
 
 use super::{Definition, Gate, Group, How, Input, Node, Output, Place, Setting, Structure, Timing, says_how};
-use crate::source::Call;
+use crate::{Library, OutputRole, PortRole, source::Call};
 
 /// A type whose value, read as it stands, gives one of type `T`: each type its own, and a type
 /// of members (stated beside it) each member's.
@@ -50,7 +50,7 @@ pub struct Given<'s, T> {
 #[derive(Clone, Copy)]
 enum From<'s> {
     Input(Input<'s>),
-    Node(Node<'s>, &'static str),
+    Node(Node<'s>, PortRole),
 }
 
 impl<T> Clone for Given<'_, T> {
@@ -75,7 +75,7 @@ impl<'s, T> std::convert::From<Given<'s, T>> for Output<'s> {
 #[derive(Clone, Copy)]
 pub struct Untyped<'s> {
     node: Node<'s>,
-    port: &'static str,
+    port: PortRole,
 }
 
 impl<'s> std::convert::From<Untyped<'s>> for Output<'s> {
@@ -173,10 +173,23 @@ impl<'s, T, V: Reads<'s, T>> Reads<'s, T> for Marked<V> {}
 pub trait Placed<'s>: Copy {
     /// The node `node`, of this type.
     fn over(node: Node<'s>) -> Self;
+    /// It as a node of no stated type: its inputs and outputs named by any role, checked where the
+    /// structure is compiled.
+    fn node(self) -> Node<'s>;
+}
+
+/// A node of a component whose node type no Rust value states.
+impl<'s> Placed<'s> for Node<'s> {
+    fn over(node: Node<'s>) -> Self {
+        node
+    }
+    fn node(self) -> Node<'s> {
+        self
+    }
 }
 
 /// A component as a Rust value: what [`Structure::add`] places. A library's are the values of one
-/// enum per node type.
+/// enum per node type; [`parts!`](crate::parts) declares those of components listed elsewhere.
 pub trait Part {
     /// Its name in the library.
     fn name(&self) -> &'static str;
@@ -189,6 +202,86 @@ pub trait Part {
         Self: Sized,
     {
         None
+    }
+}
+
+/// Declares an enum whose values are components of no node type's own enum (planted by a test, say),
+/// each by its name in the library it is compiled with: `NAME { VALUE = "its name", .. }`. A node of
+/// one is a [`Node`], its inputs and outputs named by any role.
+///
+/// ```
+/// mr_core::parts! { Walks { Some = "some_walk", Other = "other_walk" } }
+/// mr_core::roles! { in { rays } out { hits } }
+/// # fn main() {
+/// let s = mr_core::Structure::default();
+/// s.add(Walks::Some).read(In::rays, s.add(Walks::Other).out(Out::hits));
+/// assert_eq!(s.built().unwrap().nodes[1].component, "other_walk");
+/// # }
+/// ```
+#[macro_export]
+macro_rules! parts {
+    ($(#[$about:meta])* $vis:vis $name:ident { $($value:ident = $text:literal),* $(,)? }) => {
+        $(#[$about])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        $vis enum $name {
+            $(
+                #[doc = concat!("The component `", $text, "`.")]
+                $value,
+            )*
+        }
+
+        impl $crate::structure::Part for $name {
+            type Is<'s> = $crate::structure::Node<'s>;
+            fn name(&self) -> &'static str {
+                match *self {
+                    $($name::$value => $text,)*
+                }
+            }
+        }
+    };
+}
+
+/// The one of `all`, each a `what`, whose name is `text`: what text entering from outside a program (a
+/// file, a command) names. Refused where none is, with the nearest.
+pub fn resolved<T: Clone>(what: &str, text: &str, all: &[T], name: impl Fn(&T) -> &'static str) -> Result<T, String> {
+    all.iter().find(|t| name(t) == text).cloned().ok_or_else(|| {
+        let nearest = all.iter().map(&name).min_by_key(|n| apart(text, n));
+        format!("no {what} is named `{text}`{}", nearest.map_or(String::new(), |n| format!("; the nearest is `{n}`")))
+    })
+}
+
+/// How many characters taken out, put in or replaced make `a` into `b`.
+fn apart(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.chars().enumerate() {
+        let mut before = std::mem::replace(&mut row[0], i + 1);
+        for (j, y) in b.iter().enumerate() {
+            let replaced = before + usize::from(x != *y);
+            before = row[j + 1];
+            row[j + 1] = replaced.min(before + 1).min(row[j] + 1);
+        }
+    }
+    row[b.len()]
+}
+
+/// A component of a library as its name listed there tells it ([`Library::listing`]), of whatever node
+/// type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Listed(&'static str);
+
+impl Part for Listed {
+    type Is<'s> = Node<'s>;
+    fn name(&self) -> &'static str {
+        self.0
+    }
+}
+
+impl Library {
+    /// The component named by the text `name`, to be placed ([`Structure::add`]): for a program made of
+    /// what a library lists, or of text given to it. Refused where none is, with the nearest.
+    pub fn listing(&self, name: &str) -> Result<Listed, String> {
+        resolved("component", name, self.components(), |c| c.0).map(|c| Listed(c.0))
     }
 }
 
@@ -212,14 +305,14 @@ impl<'s> Input<'s> {
 }
 
 impl<'s> Node<'s> {
-    /// What its output port `port` gives, a `T` as its node type says.
-    pub fn gives<T>(self, port: &'static str) -> Given<'s, T> {
-        Given { from: From::Node(self, port), ty: PhantomData }
+    /// What its output of the role `port` gives, a `T` as its node type says.
+    pub fn gives<T>(self, port: impl OutputRole) -> Given<'s, T> {
+        Given { from: From::Node(self, PortRole::of(port.name())), ty: PhantomData }
     }
 
-    /// What its output port `port` gives, of whatever type its component says.
-    pub fn gives_untyped(self, port: &'static str) -> Untyped<'s> {
-        Untyped { node: self, port }
+    /// What its output of the role `port` gives, of whatever type its component says.
+    pub fn gives_untyped(self, port: impl OutputRole) -> Untyped<'s> {
+        Untyped { node: self, port: PortRole::of(port.name()) }
     }
 }
 
@@ -334,16 +427,25 @@ macro_rules! node_type {
 
         impl<'s> $crate::structure::Placed<'s> for $name<'s> {
             fn over(node: $crate::structure::Node<'s>) -> Self {
-                $name { node, $($output: node.gives(stringify!($output)),)* $($($extra: node.gives_untyped(stringify!($extra)),)*)? }
+                $name { node, $($output: node.gives(Out::$output),)* $($($extra: node.gives_untyped(Out::$extra),)*)? }
+            }
+            fn node(self) -> $crate::structure::Node<'s> {
+                self.node
             }
         }
 
         impl<'s> $name<'s> {
+            /// It as a node of no stated type: its inputs and outputs named by any role, checked
+            /// where the structure is compiled.
+            pub fn node(self) -> $crate::structure::Node<'s> {
+                self.node
+            }
+
             $(
                 #[doc = concat!("Hands its input `", stringify!($input), "` the value `from`.")]
                 #[track_caller]
                 pub fn $input(self, from: impl $crate::structure::Reads<'s, $takes>) -> Self {
-                    self.node.take(stringify!($input), from.read());
+                    self.node.take(In::$input, $crate::structure::Connects::read(from));
                     self
                 }
             )*
@@ -352,20 +454,20 @@ macro_rules! node_type {
                 #[doc = concat!("Hands its input `", stringify!($own), "`, where its component has it, the value `from`.")]
                 #[track_caller]
                 pub fn $own(self, from: impl $crate::structure::Connects<'s>) -> Self {
-                    self.node.take(stringify!($own), from.read());
+                    self.node.take(In::$own, $crate::structure::Connects::read(from));
                     self
                 }
             )*)?
 
-            /// Hands its input named `port` the value `from`: the edge between them.
+            /// Hands its input `port` the value `from`: the edge between them.
             #[track_caller]
-            pub fn read(self, port: &str, from: impl Into<$crate::structure::Output<'s>>) -> $crate::structure::Edge<'s> {
+            pub fn read(self, port: In, from: impl Into<$crate::structure::Output<'s>>) -> $crate::structure::Edge<'s> {
                 self.node.read(port, from)
             }
 
-            /// What its output named `port` gives.
+            /// What its output `port` gives.
             #[track_caller]
-            pub fn out(self, port: &str) -> $crate::structure::Output<'s> {
+            pub fn out(self, port: Out) -> $crate::structure::Output<'s> {
                 self.node.out(port)
             }
 

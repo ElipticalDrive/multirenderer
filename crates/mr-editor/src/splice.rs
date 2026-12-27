@@ -1,9 +1,9 @@
 //! A program's source edited at the calls its structure recorded: the text read as Rust (`syn`,
 //! its spans by line and column), the call found at its place, and text spliced there, every
 //! other byte kept (formatting and comments). It speaks of [`mr_core::structure::Structure`]'s
-//! calls as the API has them: `node`, `named`, `knob`, `read`, `out`; and of a node placed as a
-//! Rust value (`add`), whose inputs are methods and outputs fields, an edge's marks on the
-//! value read.
+//! calls as the API has them: a node placed as a Rust value (`add`), whose inputs are methods and
+//! outputs fields, an edge's marks on the value read; one of the program's own (`own_node`), of no
+//! node type stated, its inputs and outputs by their roles (`read`, `out`); `named`, `knob`.
 //!
 //! What it cannot write plainly it refuses, at the line in question: a value that is no
 //! literal, a call in a loop or a closure, an object bound to no name of its own, a statement
@@ -14,7 +14,7 @@
 use std::ops::Range;
 
 use proc_macro2::{LineColumn, Span};
-use mr_core::{NodeType, source::Call as Api};
+use mr_core::{NodeType, source::Call as Api, structure::{Typed, generic, word}};
 use syn::{Expr, Lit, Pat, Stmt as SynStmt, UnOp, spanned::Spanned, visit::Visit};
 
 /// Text put in place of a range of a text (bytes), all else kept.
@@ -140,6 +140,8 @@ pub struct Source<'t> {
     names: Vec<(String, Range<usize>)>,
     /// Each field read of a value: the value, and the field's name.
     fields: Vec<(Range<usize>, String)>,
+    /// Each path of more than one word used as an expression, as it stands there.
+    paths: Vec<String>,
     /// The bodies of its functions.
     bodies: Vec<Range<usize>>,
     /// The names of its functions, constants and statics.
@@ -151,10 +153,10 @@ pub struct Source<'t> {
 
 /// The methods of an object made (a node, an input, a unit, a group) that give another: every
 /// other one gives it back.
-const GIVE_ANOTHER: [&str; 2] = ["out", "read"];
+const GIVE_ANOTHER: [&str; 3] = ["out", "read", "another"];
 
 /// The methods of a structure making an object.
-const MAKES: [&str; 8] = ["node", "own_node", "add", "input", "unit", "work_group", "output", "group"];
+const MAKES: [&str; 7] = ["own_node", "add", "input", "unit", "work_group", "output", "group"];
 
 /// The methods saying how an edge is read.
 const SAYS_HOW: [&str; 8] = ["fuse", "apart", "iterated", "late", "asynchronous", "knob", "observe", "gate"];
@@ -165,15 +167,20 @@ fn typed_edge(call: &Call) -> bool {
     call.method != "read" && !MAKES.contains(&call.method.as_str())
 }
 
-/// The path of `component` as a Rust value, where it is one.
-fn part(component: &str) -> Option<String> {
-    let node = component.parse::<mr_parts::parts::Nodes>().ok()?;
-    Some(format!("mr_parts::parts::{}", node.value()))
+/// `component`, of the library or a generic one, as the Rust value a program places.
+fn typed(component: &str) -> Option<Typed> {
+    mr_parts::typed(&mr_parts::library(), component).or_else(|| generic::typed(component))
+}
+
+/// The path of `component` as a Rust value; else why it has none.
+fn part(component: &str) -> Result<String, String> {
+    let of = typed(component).ok_or_else(|| format!("`{component}` is no node of the library, to be placed as a Rust value: edited in the source"))?;
+    Ok(format!("{}::{}", of.module, of.value))
 }
 
 /// The methods every node has, whatever its type: any other of a node placed as a Rust value is
 /// an input of its type.
-const OF_ANY_NODE: [&str; 8] = ["named", "knob", "choice", "within", "api", "on", "read", "out"];
+const OF_ANY_NODE: [&str; 12] = ["named", "knob", "choice", "within", "api", "on", "by", "of", "node", "read", "out", "another"];
 
 /// The node type `component` of the library states, and its name.
 fn node_type(component: &str) -> Option<(&'static str, NodeType)> {
@@ -207,7 +214,7 @@ impl<'t> Source<'t> {
     pub fn read(text: &'t str) -> Result<Source<'t>, String> {
         let file = syn::parse_file(text).map_err(|e| format!("line {}: it does not read as Rust: {e}", e.span().start().line))?;
         let lines = std::iter::once(0).chain(text.match_indices('\n').map(|(i, _)| i + 1)).collect();
-        let mut s = Source { text, lines, calls: vec![], stmts: vec![], names: vec![], fields: vec![], bodies: vec![], items: vec![], structures: vec![] };
+        let mut s = Source { text, lines, calls: vec![], stmts: vec![], names: vec![], fields: vec![], paths: vec![], bodies: vec![], items: vec![], structures: vec![] };
         let mut walk = Walk { s: &mut s, looped: 0 };
         walk.visit_file(&file);
         Ok(s)
@@ -273,20 +280,44 @@ impl<'t> Source<'t> {
         Ok(method == "own_node" || method == "add" && mr_parts::library().component(component).is_none())
     }
 
-    /// The component of the library the call at `made` placed as a Rust value, if it did.
+    /// The component of the library, or the generic one, the call at `made` placed as a Rust value,
+    /// if it did.
     fn placed(&self, made: usize) -> Result<Option<&'static str>, Refused> {
-        let value = self.call(made)?.args.first().filter(|_| self.typed_node(made).is_ok_and(|t| t));
-        // By its type and its own name: the last two of its path.
-        let value = value.map(|a| self.text[a.at.clone()].rsplitn(3, "::").take(2).map(str::trim).collect::<Vec<_>>());
-        let is = |n: &&mr_parts::parts::Nodes| value.as_ref().is_some_and(|v| n.value().rsplit("::").eq(v.iter().copied()));
-        Ok(mr_parts::parts::Nodes::ALL.iter().find(is).map(|n| n.name()))
+        let Some(value) = self.call(made)?.args.first().filter(|_| self.typed_node(made).is_ok_and(|t| t)) else { return Ok(None) };
+        let path: Vec<&str> = self.text[value.at.clone()].rsplit("::").map(str::trim).collect();
+        // As much of its whole path as stands there, by its type and its own name at least.
+        let is = |module: &str, value: &str| {
+            let whole: Vec<&str> = value.rsplit("::").chain(module.rsplit("::")).collect();
+            path.len() >= value.split("::").count() && whole.starts_with(&path)
+        };
+        let library = mr_parts::parts::Nodes::ALL.iter().find(|n| is("mr_parts::parts", &n.value())).map(|n| n.name());
+        let generic = || generic::NAMES.iter().copied().find(|n| generic::typed(n).is_some_and(|t| is(t.module, &t.value)));
+        Ok(library.or_else(generic))
     }
 
-    /// Whether the node made at `made` was placed as a Rust value whose node type names `port`
-    /// among the ports `of` gives: a method of it (an input) or a field (an output).
-    fn names(&self, made: usize, port: &str, of: fn(&mr_core::structure::Typed) -> &[&'static str]) -> Result<bool, Refused> {
-        let typed = self.placed(made)?.and_then(|c| mr_parts::typed(&mr_parts::library(), c));
-        Ok(typed.is_some_and(|t| of(&t).contains(&port)))
+    /// Whether the node made at `made` was placed as a Rust value, whose inputs are then methods and
+    /// whose outputs fields: refused where its node type names no `port` among those `of` gives. One
+    /// of the program's own node type, which only its source says, is taken to name it.
+    fn names(&self, made: usize, port: &str, of: fn(&Typed) -> &[&'static str]) -> Result<bool, Refused> {
+        match self.placed(made)? {
+            Some(component) if !typed(component).is_some_and(|t| of(&t).contains(&port)) => {
+                Err((self.line(made), format!("the node type of `{component}` names no `{port}`: edited in the source")))
+            }
+            _ => self.typed_node(made),
+        }
+    }
+
+    /// The role `port` of the node made at `made`, of no node type stated, as the source names it
+    /// elsewhere: a value of `side` (`In`, `Out`), of a list's member the list's role and its number.
+    fn role(&self, made: usize, side: &str, port: &str) -> Result<String, Refused> {
+        let (role, member) = match port.rsplit_once('.').and_then(|(list, k)| Some((list, k.parse::<usize>().ok()?))) {
+            Some((list, k)) => (list, format!(".member({k})")),
+            None => (port, String::new()),
+        };
+        let ends = [side.to_string(), word(role)];
+        let is = |path: &&String| path.rsplit("::").map(str::trim).take(2).eq(ends.iter().rev().map(String::as_str));
+        let found = self.paths.iter().find(is).map(|path| format!("{path}{member}"));
+        found.ok_or_else(|| (self.line(made), format!("the source names no role `{side}::{}`, by which `{port}` of that node would be said: edited in the source", ends[1])))
     }
 
     /// Refuses, at the line in question, a node placed as a Rust value by the call at `made`
@@ -472,16 +503,15 @@ impl<'t> Source<'t> {
         Ok(vec![Splice { at: call.at.end..call.at.end, with: format!(".named({to:?})") }])
     }
 
-    /// The splice making what the call at `made` states by its one argument, a literal (a node's
-    /// component, an input's type), `to`; of a node placed as a Rust value, the component's,
-    /// refused where the source would not build with it.
+    /// The splice making what the call at `made` states by its one argument `to`: an input's type, a
+    /// literal; a node's component, a Rust value, refused where the source would not build with it.
     pub fn argument(&self, made: usize, to: &str) -> Result<Vec<Splice>, Refused> {
         let call = self.call(made)?;
         match &call.args[..] {
-            [arg] if self.typed_node(made)? && !call.looped => match part(to) {
-                Some(part) => self.fits(made, to).map(|()| vec![Splice { at: arg.at.clone(), with: part }]),
-                None => Err((self.line(made), format!("`{to}` is no node of the library, to be placed as a Rust value: edited in the source"))),
-            },
+            [arg] if self.typed_node(made)? && !call.looped => {
+                let part = part(to).map_err(|why| (self.line(made), why))?;
+                self.fits(made, to).map(|()| vec![Splice { at: arg.at.clone(), with: part }])
+            }
             [arg] if arg.literal == Some(Literal::Str) && !call.looped => Ok(vec![Splice { at: arg.at.clone(), with: format!("{to:?}") }]),
             _ => Err((self.line(made), "stated by no literal of its own there: edited in the source".into())),
         }
@@ -493,16 +523,23 @@ impl<'t> Source<'t> {
         self.paste(line, |_| false).map(|s| vec![s])
     }
 
-    /// The call placing a node of `component`: as a Rust value where the source places nodes so
-    /// and the component is one, else by name.
-    pub fn placing(&self, component: &str) -> String {
-        let part = part(component).filter(|_| self.calls.iter().any(|c| c.method == "add"));
-        part.map_or_else(|| format!("node({component:?})"), |part| format!("add({part})"))
+    /// What places a node of `component`, up to its call, and that call: the structure, given a
+    /// Rust value; of a component the program defines itself, by the call at `defined`, the node
+    /// made there, asked for another. Refused where it is neither.
+    pub fn placing(&self, component: &str, defined: Option<usize>) -> Result<(String, String), Refused> {
+        let Some(made) = defined else {
+            return part(component).map(|part| ("s".into(), format!("add({part})"))).map_err(|why| (1, why));
+        };
+        let (name, _) = self.binding(made)?;
+        let node = if self.typed_node(made)? { format!("{name}.node()") } else { name.to_string() };
+        Ok((node, "another()".into()))
     }
 
-    /// The splices adding a node of `component` named `name`, bound to a name of its own.
-    pub fn add_node(&self, component: &str, name: &str) -> Result<Vec<Splice>, Refused> {
-        self.add(&format!("let {} = s.{}.named({name:?});", ident(name), self.placing(component)))
+    /// The splices adding a node of `component` named `name`, bound to a name of its own;
+    /// `defined` as [`Source::placing`] takes it.
+    pub fn add_node(&self, component: &str, defined: Option<usize>, name: &str) -> Result<Vec<Splice>, Refused> {
+        let (on, call) = self.placing(component, defined)?;
+        self.add(&format!("let {} = {on}.{call}.named({name:?});", ident(name)))
     }
 
     /// The splices adding an input node of the type `ty` named `name`, given `fields`.
@@ -526,7 +563,7 @@ impl<'t> Source<'t> {
 
     /// How the call binding port `port` of the node made at `to` begins, up to the value read.
     pub fn reading(&self, to: usize, port: &str) -> Result<String, Refused> {
-        Ok(if self.names(to, port, |t| &t.inputs)? { format!("{port}(") } else { format!("read({port:?}, ") })
+        Ok(if self.names(to, port, |t| &t.inputs)? { format!("{}(", word(port)) } else { format!("read({}, ", self.role(to, "In", port)?) })
     }
 
     /// The splices binding port `port` of the node made at `to` to what the call at `from`
@@ -541,8 +578,8 @@ impl<'t> Source<'t> {
     fn value(&self, made: usize, out: Option<&str>) -> Result<String, Refused> {
         let (source, _) = self.binding(made)?;
         Ok(match out {
-            Some(out) if self.names(made, out, |t| &t.outputs)? => format!("{source}.{out}"),
-            Some(out) => format!("{source}.out({out:?})"),
+            Some(out) if self.names(made, out, |t| &t.outputs)? => format!("{source}.{}", word(out)),
+            Some(out) => format!("{source}.out({})", self.role(made, "Out", out)?),
             None => source.to_string(),
         })
     }
@@ -791,6 +828,11 @@ fn literal(e: &Expr) -> Option<Literal> {
     }
 }
 
+/// A word of the source as what it names is called (`r#in`: `in`).
+fn plain(word: &syn::Ident) -> String {
+    word.to_string().trim_start_matches("r#").to_string()
+}
+
 /// Gathers a source's calls, statements, names and bodies.
 struct Walk<'a, 't> {
     s: &'a mut Source<'t>,
@@ -873,7 +915,7 @@ impl<'ast> Visit<'ast> for Walk<'_, '_> {
             _ => None,
         };
         let call = Call {
-            method: m.method.to_string(),
+            method: plain(&m.method),
             name: self.s.range(m.method.span()).start,
             at: self.s.range(m.span()),
             receiver: self.s.range(m.receiver.span()),
@@ -888,7 +930,7 @@ impl<'ast> Visit<'ast> for Walk<'_, '_> {
     fn visit_expr_field(&mut self, f: &'ast syn::ExprField) {
         if let syn::Member::Named(name) = &f.member {
             let base = self.s.range(f.base.span());
-            self.s.fields.push((base, name.to_string()));
+            self.s.fields.push((base, plain(name)));
         }
         syn::visit::visit_expr_field(self, f);
     }
@@ -897,8 +939,29 @@ impl<'ast> Visit<'ast> for Walk<'_, '_> {
         if let Some(i) = p.path.get_ident() {
             let at = self.s.range(i.span());
             self.s.names.push((i.to_string(), at));
+        } else {
+            let at = self.s.range(p.span());
+            self.s.paths.push(self.s.text[at].to_string());
         }
         syn::visit::visit_expr_path(self, p);
+    }
+
+    /// The paths among a macro's arguments (`vec![..]`): nothing else of them is read.
+    fn visit_macro(&mut self, m: &'ast syn::Macro) {
+        struct Paths<'a, 't>(&'a mut Source<'t>);
+        impl Visit<'_> for Paths<'_, '_> {
+            fn visit_expr_path(&mut self, p: &syn::ExprPath) {
+                if p.path.get_ident().is_none() {
+                    let at = self.0.range(p.span());
+                    self.0.paths.push(self.0.text[at].to_string());
+                }
+            }
+            fn visit_macro(&mut self, m: &syn::Macro) {
+                let arguments = m.parse_body_with(syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated);
+                arguments.iter().flatten().for_each(|a| self.visit_expr(a));
+            }
+        }
+        Paths(self.s).visit_macro(m);
     }
 
     fn visit_expr_for_loop(&mut self, e: &'ast syn::ExprForLoop) {
@@ -933,19 +996,19 @@ mod tests {
     const PROGRAM: &str = r#"impl Build for Renderer {
     fn build(&self, s: &Structure) {
         let view = s.input("sight").named("view").field("w", 320);
-        let cam = s.node("eye_maker").named("cam"); // the eye
-        let raster = s.node("ray_maker")
+        let cam = s.add(Write).named("cam"); // the eye
+        let raster = s.own_node("ray_maker", rays)
             .named("raster")
             .knob("tmax", 500.0);
-        let levels = s.node("step_maker").knob("levels", LEVELS as f64);
-        let soft = s.node("soft_maker").knob("radius", radius(2));
-        cam.read("view", view);
-        raster.read("lens", cam.out("lens"));
+        let levels = s.add(Read).knob("levels", LEVELS as f64);
+        let soft = s.add(Join).knob("radius", radius(2));
+        cam.value(view);
+        raster.read(In::lens, cam.stream);
         for i in 0..3 {
-            let more = s.node("tint_maker").knob("gain", 1);
-            more.read("view", view);
+            let more = s.add(Split).knob("gain", 1);
+            more.whole(view);
         }
-        s.output(raster.out("hits")).named("hits");
+        s.output(raster.out(Out::hits)).named("hits");
     }
 }
 "#;
@@ -963,16 +1026,16 @@ mod tests {
     fn a_place_is_its_line_and_column() {
         let s = Source::read(PROGRAM).unwrap();
         let line = 4;
-        let column = PROGRAM.lines().nth(3).unwrap().find("node").unwrap() as u32 + 1;
-        assert_eq!(s.offset(line, column), Some(at(PROGRAM, "node(\"eye_maker", 0)));
-        assert_eq!(s.line(at(PROGRAM, "node(\"eye_maker", 0)), 4);
+        let column = PROGRAM.lines().nth(3).unwrap().find("add").unwrap() as u32 + 1;
+        assert_eq!(s.offset(line, column), Some(at(PROGRAM, "add(Write", 0)));
+        assert_eq!(s.line(at(PROGRAM, "add(Write", 0)), 4);
         assert!(Source::read("fn f( {").err().unwrap().starts_with("line 1: "));
     }
 
     #[test]
     fn a_literal_knob_is_replaced_in_place() {
         let s = Source::read(PROGRAM).unwrap();
-        let (made, said) = (at(PROGRAM, "node(\"ray_maker", 0), at(PROGRAM, "knob(\"tmax", 0));
+        let (made, said) = (at(PROGRAM, "own_node(", 0), at(PROGRAM, "knob(\"tmax", 0));
         let text = after(s.set(made, Some(said), Api::Knob, Some("tmax"), Some(&Value::Number(250.0))).unwrap());
         assert_eq!(text, PROGRAM.replacen("500.0", "250.0", 1));
         let text = after(s.set(made, Some(said), Api::Knob, Some("tmax"), Some(&Value::Number(-0.5))).unwrap());
@@ -985,7 +1048,7 @@ mod tests {
     #[test]
     fn a_knob_not_stated_is_added_after_the_calls_on_its_node_the_comment_beside_kept() {
         let s = Source::read(PROGRAM).unwrap();
-        let made = at(PROGRAM, "node(\"eye_maker", 0);
+        let made = at(PROGRAM, "add(Write", 0);
         let text = after(s.set(made, None, Api::Knob, Some("fov"), Some(&Value::Number(70.0))).unwrap());
         assert_eq!(text, PROGRAM.replacen(".named(\"cam\");", ".named(\"cam\").knob(\"fov\", 70);", 1));
         assert!(text.contains("// the eye\n"));
@@ -1003,14 +1066,14 @@ mod tests {
     fn a_knob_computed_or_in_a_loop_is_not_written_its_line_said() {
         let s = Source::read(PROGRAM).unwrap();
         let value = Some(Value::Number(3.0));
-        let (made, said) = (at(PROGRAM, "node(\"step_maker", 0), at(PROGRAM, "knob(\"levels", 0));
+        let (made, said) = (at(PROGRAM, "add(Read", 0), at(PROGRAM, "knob(\"levels", 0));
         let (line, why) = s.set(made, Some(said), Api::Knob, Some("levels"), value.as_ref()).unwrap_err();
         assert_eq!((line, why.contains("computed there")), (8, true), "{why}");
         // By a helper.
-        let (made, said) = (at(PROGRAM, "node(\"soft_maker", 0), at(PROGRAM, "knob(\"radius", 0));
+        let (made, said) = (at(PROGRAM, "add(Join", 0), at(PROGRAM, "knob(\"radius", 0));
         assert_eq!(s.set(made, Some(said), Api::Knob, Some("radius"), value.as_ref()).unwrap_err().0, 9);
         // In a loop, stated or not.
-        let (made, said) = (at(PROGRAM, "node(\"tint_maker", 0), at(PROGRAM, "knob(\"gain", 0));
+        let (made, said) = (at(PROGRAM, "add(Split", 0), at(PROGRAM, "knob(\"gain", 0));
         assert!(s.set(made, Some(said), Api::Knob, Some("gain"), value.as_ref()).unwrap_err().1.contains("loop"));
         assert_eq!(s.set(made, None, Api::Knob, Some("other"), value.as_ref()).unwrap_err().0, 13);
     }
@@ -1018,29 +1081,36 @@ mod tests {
     #[test]
     fn a_node_is_added_renamed_bound_unbound_and_removed() {
         let s = Source::read(PROGRAM).unwrap();
-        let nodes = ["node(\"eye_maker", "node(\"ray_maker", "node(\"step_maker", "node(\"soft_maker"].map(|n| at(PROGRAM, n, 0));
+        let nodes = ["add(Write", "own_node(", "add(Read", "add(Join"].map(|n| at(PROGRAM, n, 0));
         // Each at the end of the function taking the structure, by the rule of a paste.
         let last = |line: &str| PROGRAM.replacen("    }\n}\n", &format!("        {line}\n    }}\n}}\n"), 1);
-        let text = after(s.add_node("tint_maker", "shade").unwrap());
-        assert_eq!(text, last("let shade = s.node(\"tint_maker\").named(\"shade\");"));
+        let text = after(s.add_node("split", None, "shade").unwrap());
+        assert_eq!(text, last("let shade = s.add(mr_core::structure::generic::Split).named(\"shade\");"));
         // A name taken is not taken again.
-        let text = after(s.add_node("tint_maker", "cam").unwrap());
-        assert_eq!(text, last("let cam2 = s.node(\"tint_maker\").named(\"cam\");"));
+        let text = after(s.add_node("split", None, "cam").unwrap());
+        assert_eq!(text, last("let cam2 = s.add(mr_core::structure::generic::Split).named(\"cam\");"));
         let text = after(s.add_input("world", "my world", &[("w".into(), 2.0), ("t".into(), 0.5)]).unwrap());
         assert_eq!(text, last("let my_world = s.input(\"world\").named(\"my world\").field(\"w\", 2).field(\"t\", 0.5);"));
         // A unit before every statement: what is put on it comes after.
         let text = after(s.add_unit(&["gpu".into()], "gpu").unwrap());
         let head = PROGRAM.find("        let view = ").unwrap();
         assert_eq!(text, format!("{}        let gpu = s.unit(&[\"gpu\"]).named(\"gpu\");\n{}", &PROGRAM[..head], &PROGRAM[head..]));
-        let text = after(s.add_output(nodes[0], Some("lens"), "lens").unwrap());
-        assert_eq!(text, last("s.output(cam.out(\"lens\")).named(\"lens\");"));
+        // Of the program's own component: another of the node defining it.
+        let text = after(s.add_node("own", Some(nodes[1]), "second").unwrap());
+        assert_eq!(text, last("let second = raster.another().named(\"second\");"));
+        // Of no node of the library: refused, as no program would build.
+        assert!(s.add_node("no_such_part", None, "shade").unwrap_err().1.contains("`no_such_part` is no node of the library"));
+        let text = after(s.add_output(nodes[0], Some("stream"), "lens").unwrap());
+        assert_eq!(text, last("s.output(cam.stream).named(\"lens\");"));
+        let text = after(s.add_output(nodes[1], Some("hits"), "met").unwrap());
+        assert_eq!(text, last("s.output(raster.out(Out::hits)).named(\"met\");"));
 
         let text = after(s.rename(nodes[0], Some(at(PROGRAM, "named(\"cam", 0)), "eye").unwrap());
         assert_eq!(text, PROGRAM.replacen("named(\"cam\")", "named(\"eye\")", 1));
         // Its call naming it found where none is said.
         assert_eq!(after(s.rename(nodes[0], None, "eye").unwrap()), text);
         let text = after(s.rename(nodes[2], None, "steps").unwrap());
-        assert_eq!(text, PROGRAM.replacen("s.node(\"step_maker\")", "s.node(\"step_maker\").named(\"steps\")", 1));
+        assert_eq!(text, PROGRAM.replacen("s.add(Read)", "s.add(Read).named(\"steps\")", 1));
         // A field and a unit set: replaced where stated, else added; taken out.
         assert_eq!([Api::Within, Api::DrivenBy].map(method), ["within", "driven_by"]);
         let view = at(PROGRAM, "input(", 0);
@@ -1052,45 +1122,51 @@ mod tests {
         assert_eq!(text, PROGRAM.replacen(".named(\"cam\")", ".named(\"cam\").within(view)", 1));
         assert_eq!(after(s.set(view, None, Api::Field, Some("w"), None).unwrap()), PROGRAM.replacen(".field(\"w\", 320)", "", 1));
 
-        let edges = [at(PROGRAM, "read(\"lens", 0)];
-        let text = after(s.bind(nodes[1], "view", view, None).unwrap());
-        assert_eq!(text, last("raster.read(\"view\", view);"));
-        let text = after(s.bind(nodes[2], "colour", nodes[0], Some("lens")).unwrap());
-        assert_eq!(text, last("levels.read(\"colour\", cam.out(\"lens\"));"));
+        let edges = [at(PROGRAM, "read(In::lens", 0)];
+        // Of a node of the program's own by the role its source names, a member of a list by its
+        // number; none there, or none its node type names: refused.
+        let text = after(s.bind(nodes[1], "lens", view, None).unwrap());
+        assert_eq!(text, last("raster.read(In::lens, view);"));
+        let text = after(s.bind(nodes[1], "lens.2", view, None).unwrap());
+        assert_eq!(text, last("raster.read(In::lens.member(2), view);"));
+        assert!(s.bind(nodes[1], "view", view, None).unwrap_err().1.contains("names no role `In::view`"));
+        let text = after(s.bind(nodes[2], "stream", nodes[0], Some("stream")).unwrap());
+        assert_eq!(text, last("levels.stream(cam.stream);"));
+        assert!(s.bind(nodes[2], "colour", nodes[0], Some("stream")).unwrap_err().1.contains("`read` names no `colour`"));
         let text = after(s.unbind(edges[0]).unwrap());
-        assert_eq!(text, PROGRAM.replacen("        raster.read(\"lens\", cam.out(\"lens\"));\n", "", 1));
+        assert_eq!(text, PROGRAM.replacen("        raster.read(In::lens, cam.stream);\n", "", 1));
 
         // Removed with its edges; refused while its name is used elsewhere.
         let (line, why) = s.remove(nodes[1], &edges).unwrap_err();
         assert_eq!(line, 16, "{why}");
-        let cam_edges = [at(PROGRAM, "read(\"view\", view)", 0), edges[0]];
+        let cam_edges = [at(PROGRAM, "value(view)", 0), edges[0]];
         let (line, _) = s.remove(nodes[0], &cam_edges[..1]).unwrap_err();
         assert_eq!(line, 11);
         let text = after(s.remove(nodes[0], &cam_edges).unwrap());
-        let gone = ["        let cam = s.node(\"eye_maker\").named(\"cam\"); // the eye\n", "        cam.read(\"view\", view);\n", "        raster.read(\"lens\", cam.out(\"lens\"));\n"];
+        let gone = ["        let cam = s.add(Write).named(\"cam\"); // the eye\n", "        cam.value(view);\n", "        raster.read(In::lens, cam.stream);\n"];
         assert_eq!(text, gone.iter().fold(PROGRAM.to_string(), |t, g| t.replacen(g, "", 1)));
         // In a loop: refused.
-        assert!(s.remove(at(PROGRAM, "node(\"tint_maker", 0), &[]).unwrap_err().1.contains("loop"));
+        assert!(s.remove(at(PROGRAM, "add(Split", 0), &[]).unwrap_err().1.contains("loop"));
     }
 
     #[test]
     fn a_gate_is_taken_out_what_is_shown_set_and_the_description_replaced() {
-        let program = "//! Old.\n//!  More.\nfn build(s: &Structure) {\n    let a = s.node(\"a\");\n    let b = s.node(\"b\");\n    b.read(\"in\", a.out(\"o\"))\n        .gate(Gate::default().knob(\"k\", 1))\n        .gate(Gate::default());\n    s.output(a.out(\"o\")).named(\"shown\");\n    let c = s.node(\"c\");\n    for _ in 0..2 {\n        s.output(a.out(\"o\")).named(\"looped\");\n    }\n}\n";
+        let program = "//! Old.\n//!  More.\nfn build(s: &Structure) {\n    let a = s.add(Write);\n    let b = s.add(Split);\n    b.read(In::whole, a.out(Out::stream))\n        .gate(Gate::default().knob(\"k\", 1))\n        .gate(Gate::default());\n    s.output(a.stream).named(\"shown\");\n    let c = s.add(Join);\n    for _ in 0..2 {\n        s.output(a.stream).named(\"looped\");\n    }\n}\n";
         let s = Source::read(program).unwrap();
         let after = |splices: Vec<Splice>| made(program, splices).0;
-        let edge = at(program, "read(\"in", 0);
+        let edge = at(program, "read(In::", 0);
         assert_eq!(after(s.remove_gate(edge, 0).unwrap()), program.replacen("\n        .gate(Gate::default().knob(\"k\", 1))", "", 1));
         assert_eq!(after(s.remove_gate(edge, 1).unwrap()), program.replacen("\n        .gate(Gate::default());", ";", 1));
         assert_eq!(s.remove_gate(edge, 2).unwrap_err().0, 6);
 
-        let [b, c] = ["node(\"b", "node(\"c"].map(|n| at(program, n, 0));
+        let [b, c] = ["add(Split", "add(Join"].map(|n| at(program, n, 0));
         let shown = at(program, "output(", 0);
-        let text = after(s.output_from(shown, b, Some("p")).unwrap());
-        assert_eq!(text, program.replacen("s.output(a.out(\"o\"))", "s.output(b.out(\"p\"))", 1));
+        let text = after(s.output_from(shown, b, Some("pieces")).unwrap());
+        assert_eq!(text, program.replacen("s.output(a.stream)", "s.output(b.pieces)", 1));
         // Bound after it, and in a loop: refused at its line.
-        assert_eq!(s.output_from(shown, c, Some("p")).unwrap_err().0, 9);
+        assert_eq!(s.output_from(shown, c, Some("whole")).unwrap_err().0, 9);
         let looped = program.rfind("output(").unwrap();
-        assert_eq!(s.output_from(looped, b, Some("p")).unwrap_err().0, 12);
+        assert_eq!(s.output_from(looped, b, Some("whole")).unwrap_err().0, 12);
 
         let rest = &program[at(program, "fn build", 0)..];
         assert_eq!(after(vec![s.describe("New.\n\nAnd more.\n")]), format!("//! New.\n//!\n//! And more.\n{rest}"));
@@ -1102,19 +1178,19 @@ mod tests {
     #[test]
     fn source_lines_are_pasted_on_the_structure_under_names_of_their_own() {
         let s = Source::read(PROGRAM).unwrap();
-        let lines = "  let cam = st.node(\"eye_maker\").named(\"cam\");\n  let near = st.node(\"ray_maker\").named(\"near\");\n  near.read(\"lens\", cam.out(\"lens\"));\n  near.read(\"view\", view);";
+        let lines = "  let cam = st.add(Write).named(\"cam\");\n  let near = st.own_node(\"ray_maker\", rays).named(\"near\");\n  near.read(In::lens, cam.stream);\n  near.read(In::view, view);";
         let taken = |n: &str| ["cam", "view", "raster"].contains(&n);
         let text = after(vec![s.paste(lines, taken).unwrap()]);
-        let put = "        s.output(raster.out(\"hits\")).named(\"hits\");\n        let cam2 = s.node(\"eye_maker\").named(\"cam2\");\n        let near = s.node(\"ray_maker\").named(\"near\");\n        near.read(\"lens\", cam2.out(\"lens\"));\n        near.read(\"view\", view);\n    }\n}\n";
+        let put = "        s.output(raster.out(Out::hits)).named(\"hits\");\n        let cam2 = s.add(Write).named(\"cam2\");\n        let near = s.own_node(\"ray_maker\", rays).named(\"near\");\n        near.read(In::lens, cam2.stream);\n        near.read(In::view, view);\n    }\n}\n";
         assert!(text.ends_with(put), "{text}");
         Source::read(&text).unwrap();
         // A name neither bound there nor pasted with it; what is no Rust.
-        assert_eq!(s.paste("let a = s.node(\"x\");\na.read(\"in\", elsewhere.out(\"o\"));", taken).unwrap_err().0, 2);
-        assert_eq!(s.paste("let a = s.node(\"x\");\nlet = ;", taken).unwrap_err().0, 2);
+        assert_eq!(s.paste("let a = s.add(Join);\na.pieces(elsewhere.pieces);", taken).unwrap_err().0, 2);
+        assert_eq!(s.paste("let a = s.add(Join);\nlet = ;", taken).unwrap_err().0, 2);
         // Into an empty function.
         let empty = "impl Build for R {\n    fn build(&self, s: &Structure) {\n    }\n}\n";
-        let text = made(empty, vec![Source::read(empty).unwrap().paste("let a = t.node(\"x\");", |_| false).unwrap()]).0;
-        assert_eq!(text, "impl Build for R {\n    fn build(&self, s: &Structure) {\n        let a = s.node(\"x\");\n    }\n}\n");
+        let text = made(empty, vec![Source::read(empty).unwrap().paste("let a = t.add(Join);", |_| false).unwrap()]).0;
+        assert_eq!(text, "impl Build for R {\n    fn build(&self, s: &Structure) {\n        let a = s.add(Join);\n    }\n}\n");
     }
 
     #[test]

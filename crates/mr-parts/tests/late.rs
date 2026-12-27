@@ -16,11 +16,18 @@
 use mr_testing::{compiled, frame_stored, structure, unopened};
 
 use mr_parts::{Fed, image::Image};
-use mr_core::structure::Timing;
+use mr_core::structure::{Part as _, Timing};
 use mr_core::{Builds, EdgeHow, BuiltStructure, InputRole, Options, Program, UnitSpec, Why};
 use mr_testing::built;
 
-mr_core::roles! { in { b, f, x, last, r#in } out { out, v, f } }
+mr_core::roles! { in { b, f, x, last, r#in, size } out { out, v, f, size } }
+
+mr_core::parts! {
+    Planted {
+        Sized = "sized", Ramp = "ramp", Link = "link", Take = "take", Base = "base", Tens = "tens",
+        TensUndeclared = "tens_undeclared",
+    }
+}
 
 const SCREEN: [u32; 2] = [80, 50];
 const FRAMES: usize = 4;
@@ -363,9 +370,9 @@ fn linked() -> mr_core::Library {
     }
     let mut lib = mr_parts::library();
     lib.components_mut().extend([
-        ("link", mr_core::component_maker(|| part(vec![open("b")], vec![open("f")], Domain::Open, Out::Callable, true, |_| Box::new(Link(true))))),
-        ("base", mr_core::component_maker(|| part(vec![], vec![open("f")], Domain::Open, Out::Callable, false, |_| Box::new(Link(false))))),
-        ("take", mr_core::component_maker(|| part(vec![open("f")], vec![numbers("out")], Domain::Once, Out::One, true, |_| Box::new(Ask)))),
+        (Planted::Link.name(), mr_core::component_maker(|| part(vec![open("b")], vec![open("f")], Domain::Open, Out::Callable, true, |_| Box::new(Link(true))))),
+        (Planted::Base.name(), mr_core::component_maker(|| part(vec![], vec![open("f")], Domain::Open, Out::Callable, false, |_| Box::new(Link(false))))),
+        (Planted::Take.name(), mr_core::component_maker(|| part(vec![open("f")], vec![numbers("out")], Domain::Once, Out::One, true, |_| Box::new(Ask)))),
     ]);
     lib
 }
@@ -402,10 +409,10 @@ fn $self.ramp(px: vec2<u32>, extent: vec2<u32>) -> u32 {
         ..planted::size(&[], apis)
     };
     lib.components_mut().extend([
-        ("sized", mr_core::component_maker(sized)),
-        ("ramp", mr_core::component_maker(move || part(&["size"], planted::over_frame("ramp", vec![], Out::v, apis), [planted::RAMP, RAMP], |_| Box::new(planted::Ramp)))),
-        ("tens", mr_core::component_maker(move || tens(Some("x")))),
-        ("tens_undeclared", mr_core::component_maker(move || tens(None))),
+        (Planted::Sized.name(), mr_core::component_maker(sized)),
+        (Planted::Ramp.name(), mr_core::component_maker(move || part(&["size"], planted::over_frame("ramp", vec![], Out::v, apis), [planted::RAMP, RAMP], |_| Box::new(planted::Ramp)))),
+        (Planted::Tens.name(), mr_core::component_maker(move || tens(Some("x")))),
+        (Planted::TensUndeclared.name(), mr_core::component_maker(move || tens(None))),
     ]);
     lib
 }
@@ -418,20 +425,20 @@ fn $self.ramp(px: vec2<u32>, extent: vec2<u32>) -> u32 {
 #[test]
 fn a_late_input_starts_as_the_value_it_states() {
     let lib = starting();
-    for (component, declared) in [("tens", true), ("tens_undeclared", false)] {
+    for (component, declared) in [(Planted::Tens, true), (Planted::TensUndeclared, false)] {
         for (gpu, fuse) in [(false, true), (false, false), (true, true), (true, false)] {
             let g = built(|s| {
                 let unit = gpu.then(|| s.unit(&["gpu"]));
-                let z = s.node("sized").named("z");
-                let x = mr_testing::placed(s.node("ramp").named("x"), unit);
-                let t = mr_testing::placed(s.node(component).named("t"), unit);
-                x.read("size", z.out("size"));
-                t.read("size", z.out("size"));
-                t.read("x", x.out("v"));
-                t.read("last", t.out("v")).late();
-                s.output(t.out("v")).named("t");
+                let z = s.add(Planted::Sized).named("z");
+                let x = mr_testing::placed(s.add(Planted::Ramp).named("x"), unit);
+                let t = mr_testing::placed(s.add(component).named("t"), unit);
+                x.read(In::size, z.out(Out::size));
+                t.read(In::size, z.out(Out::size));
+                t.read(In::x, x.out(Out::v));
+                t.read(In::last, t.out(Out::v)).late();
+                s.output(t.out(Out::v)).named("t");
             });
-            let said = format!("{component}, gpu {gpu}, fuse {fuse}");
+            let said = format!("{component:?}, gpu {gpu}, fuse {fuse}");
             let Some(mut p) = mr_testing::made(&g, &lib, options(fuse)) else {
                 eprintln!("SKIPPED: {said}");
                 continue;
@@ -463,24 +470,24 @@ fn a_late_grid_is_fitted_to_a_size_made_on_a_device_in_the_same_run() {
     for (gpu, back) in [(false, false), (false, true), (true, false), (true, true)] {
         let g = built(|s| {
             let unit = gpu.then(|| s.unit(&["gpu"]));
-            let node = |component: &str, id: &str| mr_testing::placed(s.node(component).named(id), unit);
-            let sized = |id: &str, w: i32, h: i32| s.node("sized").named(id).knob("w", w).knob("h", h);
+            let node = |component: Planted, id: &str| mr_testing::placed(s.add(component).named(id), unit);
+            let sized = |id: &str, w: i32, h: i32| s.add(Planted::Sized).named(id).knob("w", w).knob("h", h);
             let (two, z, none) = (sized("two", 2, 1), sized("z", 4, 4), sized("none", 0, 0));
             let (four, ones) = (sized("four", 2, 2), sized("ones", 1, 1));
             // `size`, two words, is what `z` gives, made where the grid is.
-            let mut made = if back { ["seen", "size"] } else { ["size", "seen"] }.map(|id| node("tens_undeclared", id));
+            let mut made = if back { ["seen", "size"] } else { ["size", "seen"] }.map(|id| node(Planted::TensUndeclared, id));
             if back {
                 made.reverse();
             }
-            let ([size, seen], grid) = (made, node("ramp", "grid"));
-            size.read("size", two.out("size"));
-            size.read("x", z.out("size"));
-            size.read("last", none.out("size"));
-            grid.read("size", size.out("v"));
-            seen.read("size", four.out("size"));
-            seen.read("x", ones.out("size"));
-            seen.read("last", grid.out("v")).late();
-            s.output(seen.out("v")).named("seen");
+            let ([size, seen], grid) = (made, node(Planted::Ramp, "grid"));
+            size.read(In::size, two.out(Out::size));
+            size.read(In::x, z.out(Out::size));
+            size.read(In::last, none.out(Out::size));
+            grid.read(In::size, size.out(Out::v));
+            seen.read(In::size, four.out(Out::size));
+            seen.read(In::x, ones.out(Out::size));
+            seen.read(In::last, grid.out(Out::v)).late();
+            s.output(seen.out(Out::v)).named("seen");
         });
         let said = format!("gpu {gpu}, back {back}");
         let Some(mut p) = mr_testing::made(&g, &lib, options(true)) else {
@@ -518,22 +525,22 @@ fn late_edges_calling_each_other_in_a_cycle_are_a_self_reference() {
         Ok((0..3).map(|_| p.next_stored().unwrap().iter().find(|o| o.0 == "t").unwrap().1[0]).collect())
     };
     let cycle = built(|s| {
-        let (g, h) = (s.node("link").named("g"), s.node("link").named("h"));
-        let t = s.node("take").named("t");
-        s.output(t.out("out")).named("t");
-        h.read("b", g.out("f")).late();
-        g.read("b", h.out("f")).late();
-        t.read("f", h.out("f")).late();
+        let (g, h) = (s.add(Planted::Link).named("g"), s.add(Planted::Link).named("h"));
+        let t = s.add(Planted::Take).named("t");
+        s.output(t.out(Out::out)).named("t");
+        h.read(In::b, g.out(Out::f)).late();
+        g.read(In::b, h.out(Out::f)).late();
+        t.read(In::f, h.out(Out::f)).late();
     });
     let e = run(cycle).expect_err("refused");
     assert!(!e.is_empty() && e.iter().all(|e| e.why == Why::SelfReference), "{e:?}");
     assert!(e.iter().all(|e| e.at.starts_with("g.b") || e.at.starts_with("h.b")), "{e:?}");
     let chain = built(|s| {
-        let (b, h) = (s.node("base").named("b"), s.node("link").named("h"));
-        let t = s.node("take").named("t");
-        s.output(t.out("out")).named("t");
-        h.read("b", b.out("f")).late();
-        t.read("f", h.out("f")).late();
+        let (b, h) = (s.add(Planted::Base).named("b"), s.add(Planted::Link).named("h"));
+        let t = s.add(Planted::Take).named("t");
+        s.output(t.out(Out::out)).named("t");
+        h.read(In::b, b.out(Out::f)).late();
+        t.read(In::f, h.out(Out::f)).late();
     });
     let got = run(chain).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(got.len(), 3, "{got:?}");

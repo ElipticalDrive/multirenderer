@@ -15,6 +15,10 @@ use std::sync::mpsc::channel;
 
 use mr_core::{Component, DynNode, MakeComponent, BuiltStructure, InputElement, Io, Isolated, Knob, Library, Options, Program, Renderer};
 
+mr_core::roles! { out { image } }
+
+mr_core::parts! { Planted { NoSuchComponent = "no_such_component" } }
+
 const SCREEN: [u32; 2] = [64, 48];
 /// The spine shaded through a medium: primary rays (`prim`) and shading, two nodes with knobs.
 const MEDIUM: &str = "spine-lit-medium";
@@ -106,8 +110,8 @@ fn one_failing_leaves_the_others_going_on() {
     // A structure that cannot be compiled, and a crash while making the program.
     let invalid = Renderer::start("invalid", || {
         let g = mr_testing::built(|s| {
-            let a = s.node("no_such_component").named("a");
-            s.output(a.out("image")).named("image");
+            let a = s.add(Planted::NoSuchComponent).named("a");
+            s.output(a.out(Out::image)).named("image");
         });
         compile(&g, &mr_parts::library(), Options::default()).unwrap()
     });

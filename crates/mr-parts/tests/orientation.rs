@@ -11,6 +11,9 @@ use mr_core::{Builds, BuiltStructure, Options, Program};
 use mr_parts::Fed;
 use mr_core::structure::{Edge, Gate, Input, Unit, Node, Structure};
 use mr_testing::{built, placed, show};
+use mr_parts::parts::{QueryHits, Shading, TrianglesQuery, ViewCamera};
+
+mr_core::roles! { in { hits } out { camera, hits } }
 
 const SIZE: [u32; 2] = [16, 12];
 const PIXELS: u64 = (SIZE[0] * SIZE[1]) as u64;
@@ -90,10 +93,10 @@ fn scened(how: How, lit: bool, body: impl for<'s> FnOnce(&'s Structure, Scene<'s
         }
         let mesh = s.input("triangles").named("mesh");
         TRIANGLE.iter().fold(mesh, |mesh, &(field, v)| mesh.field(field, v));
-        let cam = s.node("pinhole_camera").named("cam");
-        cam.read("view", view);
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        cam.view(view);
         let world = s.input("world").named("world");
-        body(s, Scene { view, mesh, world, cam, unit, how });
+        body(s, Scene { view, mesh, world, cam: cam.node(), unit, how });
     })
 }
 
@@ -107,20 +110,20 @@ fn sloped() -> [f32; 3] {
 /// One chain: the triangle query, primary rays, face shading, the hits' edge given to `hits`;
 /// the output `image`. Returns the rays.
 fn chain<'s>(s: &'s Structure, scene: Scene<'s>, hits: impl FnOnce(Edge<'s>)) -> Node<'s> {
-    let tris = s.node("triangle_query").named("tris");
-    let prim = placed(s.node("primary").named("prim"), scene.unit);
-    let shade = placed(s.node("face_shade").named("shade"), scene.unit);
-    tris.read("triangles", scene.mesh);
-    prim.read("camera", scene.cam.out("camera"));
-    prim.read("query", tris.out("query"));
-    hits(shade.read("hits", prim.out("hits")));
-    shade.read("materials", scene.world);
-    shade.read("lights", scene.world);
-    shade.read("sky", scene.world);
-    prim.read("view", scene.view);
-    shade.read("view", scene.view);
-    s.output(shade.out("colour")).named("image");
-    prim
+    let tris = s.add(TrianglesQuery::TriangleQuery).named("tris");
+    let prim = placed(s.add(QueryHits::Primary).named("prim"), scene.unit);
+    let shade = placed(s.add(Shading::FaceShade).named("shade"), scene.unit);
+    tris.triangles(scene.mesh);
+    prim.camera(scene.cam.out(Out::camera));
+    prim.query(tris.query);
+    hits(shade.node().read(In::hits, prim.hits));
+    shade.materials(scene.world);
+    shade.lights(scene.world);
+    shade.sky(scene.world);
+    prim.view(scene.view);
+    shade.view(scene.view);
+    s.output(shade.colour).named("image");
+    prim.node()
 }
 
 /// [`chain`] in the scene, as `how` says; `lit`: the shading's view requesting the feature
@@ -219,32 +222,32 @@ fn lit_it_is_held_and_built_only_where_read() {
 fn branches(how: How) -> BuiltStructure {
     scened(how, true, |s, scene| {
         let plain = view_at(s, "plain");
-        let tris = s.node("triangle_query").named("tris");
-        let prim = placed(s.node("primary").named("prim"), scene.unit);
-        let shade = placed(s.node("face_shade").named("shade"), scene.unit);
-        let lens = s.node("triangle_query").named("lens");
-        let rays = placed(s.node("primary").named("rays"), scene.unit);
-        let flat = placed(s.node("face_shade").named("flat"), scene.unit);
-        tris.read("triangles", scene.mesh);
-        lens.read("triangles", scene.mesh);
-        prim.read("camera", scene.cam.out("camera"));
-        rays.read("camera", scene.cam.out("camera"));
-        prim.read("query", tris.out("query"));
-        rays.read("query", lens.out("query"));
-        scene.mark(shade.read("hits", prim.out("hits")));
-        scene.mark(flat.read("hits", rays.out("hits")));
-        shade.read("materials", scene.world);
-        flat.read("materials", scene.world);
-        for part in ["lights", "sky"] {
-            shade.read(part, scene.world);
-            flat.read(part, scene.world);
+        let tris = s.add(TrianglesQuery::TriangleQuery).named("tris");
+        let prim = placed(s.add(QueryHits::Primary).named("prim"), scene.unit);
+        let shade = placed(s.add(Shading::FaceShade).named("shade"), scene.unit);
+        let lens = s.add(TrianglesQuery::TriangleQuery).named("lens");
+        let rays = placed(s.add(QueryHits::Primary).named("rays"), scene.unit);
+        let flat = placed(s.add(Shading::FaceShade).named("flat"), scene.unit);
+        tris.triangles(scene.mesh);
+        lens.triangles(scene.mesh);
+        prim.camera(scene.cam.out(Out::camera));
+        rays.camera(scene.cam.out(Out::camera));
+        prim.query(tris.query);
+        rays.query(lens.query);
+        scene.mark(shade.node().read(In::hits, prim.hits));
+        scene.mark(flat.node().read(In::hits, rays.hits));
+        shade.materials(scene.world);
+        flat.materials(scene.world);
+        for shade in [shade, flat] {
+            shade.lights(scene.world);
+            shade.sky(scene.world);
         }
-        prim.read("view", scene.view);
-        rays.read("view", plain);
-        shade.read("view", scene.view);
-        flat.read("view", plain);
-        s.output(shade.out("colour")).named("image");
-        s.output(flat.out("colour")).named("flat");
+        prim.view(scene.view);
+        rays.view(plain);
+        shade.view(scene.view);
+        flat.view(plain);
+        s.output(shade.colour).named("image");
+        s.output(flat.colour).named("flat");
     })
 }
 
@@ -292,7 +295,7 @@ fn hits(
 ) -> Option<Vec<Vec<u32>>> {
     let asked = scened(how, false, |s, scene| {
         let prim = body(s, scene);
-        s.output(prim.out("hits")).named("hits");
+        s.output(prim.out(Out::hits)).named("hits");
     });
     let (mut prog, _) = compiled(&asked)?;
     let f = frame(&mut prog);
@@ -313,13 +316,13 @@ fn orientation(h: &[u32]) -> [f32; 3] {
 fn a_sloped_triangle_gives_its_real_orientation_on_every_api() {
     let want = sloped();
     let reference = hits(How::CpuApart, |s, scene| {
-        let tris = s.node("triangle_walk").named("tris");
-        let prim = s.node("pixel_rays").named("prim");
-        tris.read("triangles", scene.mesh);
-        prim.read("camera", scene.cam.out("camera"));
-        prim.read("query", tris.out("query"));
-        prim.read("view", scene.view);
-        prim
+        let tris = s.add(TrianglesQuery::TriangleWalk).named("tris");
+        let prim = s.add(QueryHits::PixelRays).named("prim");
+        tris.triangles(scene.mesh);
+        prim.camera(scene.cam.out(Out::camera));
+        prim.query(tris.query);
+        prim.view(scene.view);
+        prim.node()
     });
     let mut cases: Vec<(String, Vec<Vec<u32>>)> = vec![("reference".into(), reference.unwrap())];
     for how in [How::CpuApart, How::GpuApart] {

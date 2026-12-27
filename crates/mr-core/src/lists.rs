@@ -1,6 +1,6 @@
 //! List inputs ([`Port::list`](fn@Port::list)): an input taking any number of edges, each as a
 //! member of the list: an input of its own named `PORT.K` (K = 0, 1, ...), taking one edge with
-//! its own timing. The structure names the member an edge enters (`node.read("in.0", a)`, or
+//! its own timing. The structure names the member an edge enters (`node.read(In::x.member(0), a)`, or
 //! [`crate::structure::Node::read_each`], which numbers them); the numbers need not follow one
 //! another, and members stand in the order of their numbers.
 //!

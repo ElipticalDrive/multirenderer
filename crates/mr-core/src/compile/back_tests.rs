@@ -190,11 +190,11 @@ fn read_apart(both: bool, apart: bool) -> BuiltStructure {
     let s = Structure::default();
     let source = s.node("source").named("s");
     let all = s.node("joins").named("both");
-    let read = |name: &str, wants: f64, to: &[&str]| {
+    let read = |name: &str, wants: f64, to: &[&'static str]| {
         let reader = s.node("asks").named(name).knob("wants", wants);
         reader.read("in", source.out("out")).asynchronous();
         for to in to {
-            let edge = all.read(to, reader.out("out"));
+            let edge = all.read(*to, reader.out("out"));
             if apart {
                 edge.asynchronous();
             }

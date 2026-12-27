@@ -50,15 +50,45 @@ use std::{
     sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}},
 };
 
-use mr_core::structure::Structure;
+use mr_core::structure::{Part as _, Structure, generic};
 use mr_core::{
     Category, Component, Domain, DynNode, FnDecl, InputRole, Io, Isolated as _, Library, Options,
     OutputRole, Parts, Port, PortRole, Program, Read, Access, Stored, TypePart, Write, Why,
 };
 use mr_core::far::{self, Key};
 use mr_parts::planted::bare;
+use mr_parts::parts::{CameraSamples, ChangesVolume, ViewCamera};
 
-mr_core::roles! { in { seen, pairs, glow, numbers, glints, lit, now, before, camera, steps, r#in, size, duo, rays, heard, told } out { numbers, shown, pairs, more, lit, half, out, duo, rays, steps, passed, view, tells, wish } }
+mr_core::roles! {
+    in {
+        seen, pairs, glow, numbers, glints, lit, now, before, camera, steps, r#in, size, duo, rays,
+        heard, told, colour, loose, view,
+    }
+    out {
+        numbers, shown, pairs, more, lit, half, out, duo, rays, steps, passed, view, tells, wish,
+        colour, loose, held,
+    }
+}
+
+mr_core::parts! {
+    Planted {
+        FarView = "far_view", RaysKept = "rays_kept", Passing = "passing", Since = "since",
+        Counter = "counter", Slow = "slow", Sums = "sums", Shining = "shining",
+        Parting = "parting", Held = "held", PairedParting = "paired_parting", Summed = "summed",
+        Ending = "ending", Opens = "opens", Asks = "asks", Piles = "piles", Stepper = "stepper",
+        SummedEnding = "summed_ending", Seen = "seen", RaysEnding = "rays_ending",
+        Piecewise = "piecewise", Plus = "plus", Wide = "wide", Paired = "paired", Duet = "duet",
+        Dueted = "dueted", HalfA = "half_a", HalfB = "half_b", Tight = "tight", Loose = "loose",
+        Unmade = "unmade", Dull = "dull", Glinting = "glinting", Bright = "bright", Half = "half",
+        CounterShows = "counter_shows", Cells = "cells", Sevens = "sevens", Rowed = "rowed",
+        Framed = "framed", Passed = "passed", Glows = "glows", PlusEnding = "plus_ending",
+        StillA = "still_a", StillB = "still_b", Spread = "spread", SpeaksKept = "speaks_kept",
+        Speaks = "speaks", AnswersShone = "answers_shone", Answers = "answers",
+        AsksBeside = "asks_beside", BothSteps = "both_steps", Halves = "halves",
+        MixedSteps = "mixed_steps", PilesBeside = "piles_beside", SummedAll = "summed_all",
+        Tells = "tells",
+    }
+}
 
 #[path = "sources/far_own.rs"]
 mod far_own;
@@ -876,59 +906,59 @@ fn library() -> Library {
         ..sums.clone()
     };
     lib.components_mut().extend([
-        ("piles", mr_core::component_maker(move || piles.clone())),
-        ("piles_beside", mr_core::component_maker(move || piles_beside.clone())),
-        ("tells", mr_core::component_maker(move || tells.clone())),
-        ("mixed_steps", mr_core::component_maker(move || mixed_steps.clone())),
-        ("both_steps", mr_core::component_maker(move || both_steps.clone())),
-        ("summed_all", mr_core::component_maker(move || summed_all.clone())),
-        ("halves", mr_core::component_maker(move || halves.clone())),
-        ("asks_beside", mr_core::component_maker(move || asks_beside.clone())),
-        ("sums", mr_core::component_maker(move || sums.clone())),
-        ("still_a", mr_core::component_maker(move || still_a.clone())),
-        ("still_b", mr_core::component_maker(move || still_b.clone())),
-        ("unmade", mr_core::component_maker(move || unmade.clone())),
-        ("sevens", mr_core::component_maker(move || sevens.clone())),
-        ("rowed", mr_core::component_maker(move || rowed.clone())),
-        ("spread", mr_core::component_maker(move || spread.clone())),
-        ("cells", mr_core::component_maker(move || cells.clone())),
-        ("dueted", mr_core::component_maker(move || dueted.clone())),
-        ("passing", mr_core::component_maker(move || passing.clone())),
-        ("summed", mr_core::component_maker(move || summed.clone())),
-        ("summed_ending", mr_core::component_maker(move || summed_ending.clone())),
-        ("parting", mr_core::component_maker(move || parting.clone())),
-        ("plus_ending", mr_core::component_maker(move || plus_ending.clone())),
-        ("duet", mr_core::component_maker(move || duet.clone())),
-        ("half_a", mr_core::component_maker(move || half_a.clone())),
-        ("half_b", mr_core::component_maker(move || half_b.clone())),
-        ("since", mr_core::component_maker(move || since.clone())),
-        ("dull", mr_core::component_maker(move || dull.clone())),
-        ("glinting", mr_core::component_maker(move || glinting.clone())),
-        ("seen", mr_core::component_maker(move || seen.clone())),
-        ("framed", mr_core::component_maker(move || framed.clone())),
-        ("piecewise", mr_core::component_maker(move || piecewise.clone())),
-        ("shining", mr_core::component_maker(move || shining.clone())),
-        ("paired", mr_core::component_maker(move || paired.clone())),
-        ("paired_parting", mr_core::component_maker(move || paired_parting.clone())),
-        ("stepper", mr_core::component_maker(move || stepper.clone())),
-        ("held", mr_core::component_maker(move || held.clone())),
+        (Planted::Piles.name(), mr_core::component_maker(move || piles.clone())),
+        (Planted::PilesBeside.name(), mr_core::component_maker(move || piles_beside.clone())),
+        (Planted::Tells.name(), mr_core::component_maker(move || tells.clone())),
+        (Planted::MixedSteps.name(), mr_core::component_maker(move || mixed_steps.clone())),
+        (Planted::BothSteps.name(), mr_core::component_maker(move || both_steps.clone())),
+        (Planted::SummedAll.name(), mr_core::component_maker(move || summed_all.clone())),
+        (Planted::Halves.name(), mr_core::component_maker(move || halves.clone())),
+        (Planted::AsksBeside.name(), mr_core::component_maker(move || asks_beside.clone())),
+        (Planted::Sums.name(), mr_core::component_maker(move || sums.clone())),
+        (Planted::StillA.name(), mr_core::component_maker(move || still_a.clone())),
+        (Planted::StillB.name(), mr_core::component_maker(move || still_b.clone())),
+        (Planted::Unmade.name(), mr_core::component_maker(move || unmade.clone())),
+        (Planted::Sevens.name(), mr_core::component_maker(move || sevens.clone())),
+        (Planted::Rowed.name(), mr_core::component_maker(move || rowed.clone())),
+        (Planted::Spread.name(), mr_core::component_maker(move || spread.clone())),
+        (Planted::Cells.name(), mr_core::component_maker(move || cells.clone())),
+        (Planted::Dueted.name(), mr_core::component_maker(move || dueted.clone())),
+        (Planted::Passing.name(), mr_core::component_maker(move || passing.clone())),
+        (Planted::Summed.name(), mr_core::component_maker(move || summed.clone())),
+        (Planted::SummedEnding.name(), mr_core::component_maker(move || summed_ending.clone())),
+        (Planted::Parting.name(), mr_core::component_maker(move || parting.clone())),
+        (Planted::PlusEnding.name(), mr_core::component_maker(move || plus_ending.clone())),
+        (Planted::Duet.name(), mr_core::component_maker(move || duet.clone())),
+        (Planted::HalfA.name(), mr_core::component_maker(move || half_a.clone())),
+        (Planted::HalfB.name(), mr_core::component_maker(move || half_b.clone())),
+        (Planted::Since.name(), mr_core::component_maker(move || since.clone())),
+        (Planted::Dull.name(), mr_core::component_maker(move || dull.clone())),
+        (Planted::Glinting.name(), mr_core::component_maker(move || glinting.clone())),
+        (Planted::Seen.name(), mr_core::component_maker(move || seen.clone())),
+        (Planted::Framed.name(), mr_core::component_maker(move || framed.clone())),
+        (Planted::Piecewise.name(), mr_core::component_maker(move || piecewise.clone())),
+        (Planted::Shining.name(), mr_core::component_maker(move || shining.clone())),
+        (Planted::Paired.name(), mr_core::component_maker(move || paired.clone())),
+        (Planted::PairedParting.name(), mr_core::component_maker(move || paired_parting.clone())),
+        (Planted::Stepper.name(), mr_core::component_maker(move || stepper.clone())),
+        (Planted::Held.name(), mr_core::component_maker(move || held.clone())),
         ("narrow", mr_core::component_maker(move || narrow.clone())),
-        ("wide", mr_core::component_maker(move || wide.clone())),
-        ("counter", mr_core::component_maker(move || counter.clone())),
-        ("counter_shows", mr_core::component_maker(move || counter_shows.clone())),
+        (Planted::Wide.name(), mr_core::component_maker(move || wide.clone())),
+        (Planted::Counter.name(), mr_core::component_maker(move || counter.clone())),
+        (Planted::CounterShows.name(), mr_core::component_maker(move || counter_shows.clone())),
         ("seven_ending", mr_core::component_maker(move || seven_ending.clone())),
         ("still", mr_core::component_maker(move || still.clone())),
-        ("ending", mr_core::component_maker(move || ending.clone())),
+        (Planted::Ending.name(), mr_core::component_maker(move || ending.clone())),
         ("failing", mr_core::component_maker(move || failing.clone())),
-        ("plus", mr_core::component_maker(move || plus.clone())),
-        ("loose", mr_core::component_maker(move || loose.clone())),
-        ("tight", mr_core::component_maker(move || tight.clone())),
-        ("far_view", mr_core::component_maker(far_view)),
-        ("slow", mr_core::component_maker(move || slow.clone())),
-        ("opens", mr_core::component_maker(opens_node)),
-        ("asks", mr_core::component_maker(asks_node)),
-        ("rays_kept", mr_core::component_maker(rays_kept)),
-        ("rays_ending", mr_core::component_maker(rays_ending)),
+        (Planted::Plus.name(), mr_core::component_maker(move || plus.clone())),
+        (Planted::Loose.name(), mr_core::component_maker(move || loose.clone())),
+        (Planted::Tight.name(), mr_core::component_maker(move || tight.clone())),
+        (Planted::FarView.name(), mr_core::component_maker(far_view)),
+        (Planted::Slow.name(), mr_core::component_maker(move || slow.clone())),
+        (Planted::Opens.name(), mr_core::component_maker(opens_node)),
+        (Planted::Asks.name(), mr_core::component_maker(asks_node)),
+        (Planted::RaysKept.name(), mr_core::component_maker(rays_kept)),
+        (Planted::RaysEnding.name(), mr_core::component_maker(rays_ending)),
         ("elsewhere", mr_core::component_maker(move || elsewhere.clone())),
     ]);
     let planted = ["piles_beside", "tells", "both_steps", "mixed_steps", "summed_all", "halves", "asks_beside", "piles", "sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "paired_parting", "stepper", "held", "narrow", "wide", "counter", "counter_shows", "seven_ending", "still", "ending", "failing", "plus", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
@@ -1000,19 +1030,24 @@ fn rays_program(machine: Option<&str>, settings: &[&str]) -> mr_core::structure:
     if let Some(m) = machine {
         there = there.on_machine(m);
     }
-    let view = s.node("far_view").named("given").within(there);
-    let cam = s.node("pinhole_camera").named("cam").within(there);
-    cam.read("view", view.out("view"));
-    let probe = s.node("ray_probe").named("probe").within(there);
-    probe.read("camera", cam.out("camera"));
-    probe.read("view", view.out("view"));
-    let kept = s.node("rays_kept").named("kept");
-    kept.read("rays", probe.out("rays"));
-    s.output(kept.out("rays")).named("o");
+    let view = s.add(Planted::FarView).named("given").within(there);
+    let cam = s.add(ViewCamera::PinholeCamera).named("cam").within(there);
+    cam.view(view.out(Out::view));
+    let probe = s.add(CameraSamples::RayProbe).named("probe").within(there);
+    probe.camera(cam.camera);
+    probe.view(view.out(Out::view));
+    let kept = s.add(Planted::RaysKept).named("kept");
+    kept.read(In::rays, probe.rays);
+    s.output(kept.out(Out::rays)).named("o");
     let mut a = s.assembled(library()).unwrap_or_else(|e| panic!("{e}"));
     let settings = mr_core::structure::Settings::parse(settings.iter().copied()).unwrap();
     mr_parts::set(&mut a, &settings).unwrap_or_else(|e| panic!("{e}"));
     a
+}
+
+/// The component of [`library`] a case names, which another process is told as text.
+fn listed(name: &str) -> mr_core::structure::Listed {
+    library().listing(name).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// The counter on a unit of machine `machine` (`None`: this one), read by `plus` here, whose
@@ -1023,16 +1058,16 @@ fn program(machine: Option<&str>, source: &str, reader: &str) -> mr_core::struct
     if let Some(m) = machine {
         there = there.on_machine(m);
     }
-    let counted = s.node(source).named("counted").within(there);
-    let port = match source {
-        "loose" => "loose",
-        "paired" => "pairs",
-        "dueted" => "duo",
-        _ => "numbers",
+    let counted = s.add(listed(source)).named("counted").within(there);
+    let (taken, given) = match source {
+        "loose" => (In::loose, Out::loose),
+        "paired" => (In::pairs, Out::pairs),
+        "dueted" => (In::duo, Out::duo),
+        _ => (In::numbers, Out::numbers),
     };
-    let more = s.node(reader).named("more");
-    more.read(port, counted.out(port));
-    s.output(more.out("more")).named("o");
+    let more = s.add(listed(reader)).named("more");
+    more.read(taken, counted.out(given));
+    s.output(more.out(Out::more)).named("o");
     // What a program requests of the system is asked by a view, read by nothing.
     s.input("Vec<Sight<0>>").named("asks");
     s.assembled(library()).unwrap_or_else(|e| panic!("{e}"))
@@ -1080,50 +1115,50 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
         s.fallback(m, spare);
     }
     let paced = |out: mr_core::structure::Output| {
-        let lazy = s.node("passing").named("lazy");
-        lazy.read("numbers", out).asynchronous();
-        lazy.out("more")
+        let lazy = s.add(Planted::Passing).named("lazy");
+        lazy.read(In::numbers, out).asynchronous();
+        lazy.out(Out::more)
     };
     // The numbers of the one, then those of the other.
     let joined = |name: &str, one: mr_core::structure::Output, other: mr_core::structure::Output| {
-        let both = s.node("since").named(name);
-        both.read("now", one);
-        both.read("before", other);
-        both.out("more")
+        let both = s.add(Planted::Since).named(name);
+        both.read(In::now, one);
+        both.read(In::before, other);
+        both.out(Out::more)
     };
     let shown = match case {
         "counter" | "ending" | "elsewhere" => {
-            let counted = s.node(case).named("counted").within(there).out("numbers");
-            let read = |component: &str| {
-                let read = s.node(component).named(component);
-                read.read("numbers", counted.clone());
-                read.out("more")
+            let counted = s.add(listed(case)).named("counted").within(there).out(Out::numbers);
+            let read = |component: Planted| {
+                let read = s.add(component).named(component.name());
+                read.read(In::numbers, counted.clone());
+                read.out(Out::more)
             };
-            let own = s.node("counter").named("own").out("numbers");
-            let held = s.node("since").named("held");
-            held.read("now", own.clone());
-            held.read("before", own).late();
-            joined("all", joined("made", read("plus"), read("summed")), held.out("more"))
+            let own = s.add(Planted::Counter).named("own").out(Out::numbers);
+            let held = s.add(Planted::Since).named("held");
+            held.read(In::now, own.clone());
+            held.read(In::before, own).late();
+            joined("all", joined("made", read(Planted::Plus), read(Planted::Summed)), held.out(Out::more))
         }
         "slow" | "both" => {
-            let own = s.node("counter").named("own");
+            let own = s.add(Planted::Counter).named("own");
             let own = if case == "both" { own.within(there) } else { own };
-            joined("both", own.out("numbers"), paced(s.node("slow").named("slow").within(there).out("numbers")))
+            joined("both", own.out(Out::numbers), paced(s.add(Planted::Slow).named("slow").within(there).out(Out::numbers)))
         }
-        "still" | "seven_ending" => paced(s.node(case).named("counted").within(there).out("numbers")),
+        "still" | "seven_ending" => paced(s.add(listed(case)).named("counted").within(there).out(Out::numbers)),
         "mixed" => {
-            let own = s.node("counter").named("own").out("numbers");
-            paced(joined("both", own, s.node("counter").named("counted").within(there).out("numbers")))
+            let own = s.add(Planted::Counter).named("own").out(Out::numbers);
+            paced(joined("both", own, s.add(Planted::Counter).named("counted").within(there).out(Out::numbers)))
         }
         "mixed_led" => {
-            let counted = s.node("counter").named("counted").within(there).out("numbers");
-            let sums = s.node("sums").named("sums").within(there);
-            sums.read("numbers", counted.clone());
-            let made = s.node("shining").named("made");
-            made.read("numbers", s.node("counter").named("own").out("numbers"));
-            made.read("glow", sums.out("more"));
-            made.read("view", s.input("Vec<Sight<0>>").named("v").field("shine", 0));
-            paced(joined("both", made.out("more"), counted))
+            let counted = s.add(Planted::Counter).named("counted").within(there).out(Out::numbers);
+            let sums = s.add(Planted::Sums).named("sums").within(there);
+            sums.read(In::numbers, counted.clone());
+            let made = s.add(Planted::Shining).named("made");
+            made.read(In::numbers, s.add(Planted::Counter).named("own").out(Out::numbers));
+            made.read(In::glow, sums.out(Out::more));
+            made.read(In::view, s.input("Vec<Sight<0>>").named("v").field("shine", 0));
+            paced(joined("both", made.out(Out::more), counted))
         }
         // A counter there summed on another machine, naming the same fallback.
         "two" | "two_ending" | "two_ended" => {
@@ -1133,218 +1168,218 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
                 other = other.on_machine(&m);
                 s.fallback(&m, spare);
             }
-            let summed = s.node(if case == "two_ending" { "summed_ending" } else { "summed" }).named("summed").within(other);
-            summed.read("numbers", s.node("counter").named("counted").within(there).out("numbers"));
-            let more = s.node(if case == "two_ended" { "plus_ending" } else { "plus" }).named("more");
-            more.read("numbers", summed.out("more"));
-            more.out("more")
+            let summed = s.add(if case == "two_ending" { Planted::SummedEnding } else { Planted::Summed }).named("summed").within(other);
+            summed.read(In::numbers, s.add(Planted::Counter).named("counted").within(there).out(Out::numbers));
+            let more = s.add(if case == "two_ended" { Planted::PlusEnding } else { Planted::Plus }).named("more");
+            more.read(In::numbers, summed.out(Out::more));
+            more.out(Out::more)
         }
         "parting" | "parting_paced" => {
-            let summed = s.node("parting").named("summed").within(there);
-            summed.read("numbers", s.node("counter").named("own").out("numbers"));
+            let summed = s.add(Planted::Parting).named("summed").within(there);
+            summed.read(In::numbers, s.add(Planted::Counter).named("own").out(Out::numbers));
             match case {
-                "parting" => summed.out("more"),
-                _ => paced(summed.out("more")),
+                "parting" => summed.out(Out::more),
+                _ => paced(summed.out(Out::more)),
             }
         }
         "parting_pairs" => {
-            let read = s.node("held").named("read");
-            read.read("pairs", s.node("paired_parting").named("made").within(there).out("pairs"));
-            read.out("more")
+            let read = s.add(Planted::Held).named("read");
+            read.read(In::pairs, s.add(Planted::PairedParting).named("made").within(there).out(Out::pairs));
+            read.out(Out::more)
         }
         "apart" => {
-            let own = s.node("counter").named("own").out("numbers");
-            let summed = s.node("summed").named("summed");
-            summed.read("numbers", own.clone()).asynchronous();
-            let all = s.node("since").named("all");
-            all.read("now", joined("made", own, s.node("ending").named("counted").within(there).out("numbers")));
-            all.read("before", summed.out("more")).asynchronous();
-            all.out("more")
+            let own = s.add(Planted::Counter).named("own").out(Out::numbers);
+            let summed = s.add(Planted::Summed).named("summed");
+            summed.read(In::numbers, own.clone()).asynchronous();
+            let all = s.add(Planted::Since).named("all");
+            all.read(In::now, joined("made", own, s.add(Planted::Ending).named("counted").within(there).out(Out::numbers)));
+            all.read(In::before, summed.out(Out::more)).asynchronous();
+            all.out(Out::more)
         }
         "beside" | "beside_paced" => {
-            let own = s.node("counter").named("own").out("numbers");
-            let summed = s.node("summed").named("summed");
-            summed.read("numbers", own.clone());
-            let opens = s.node("opens").named("opens").out("out");
-            let asked = |name: &str| s.node("asks").named(name);
-            let (now, before, held) = (asked("now"), asked("before"), s.node("since").named("held"));
-            now.read("in", opens.clone());
-            let counted = s.node("ending").named("counted").within(there).out("numbers");
-            before.read("in", opens).late();
-            held.read("now", own.clone());
-            held.read("before", own.clone()).late();
-            let first = joined("first", joined("here", held.out("more"), summed.out("more")), now.out("out"));
-            let all = joined("all", joined("made", first, counted), before.out("out"));
+            let own = s.add(Planted::Counter).named("own").out(Out::numbers);
+            let summed = s.add(Planted::Summed).named("summed");
+            summed.read(In::numbers, own.clone());
+            let opens = s.add(Planted::Opens).named("opens").out(Out::out);
+            let asked = |name: &str| s.add(Planted::Asks).named(name);
+            let (now, before, held) = (asked("now"), asked("before"), s.add(Planted::Since).named("held"));
+            now.read(In::r#in, opens.clone());
+            let counted = s.add(Planted::Ending).named("counted").within(there).out(Out::numbers);
+            before.read(In::r#in, opens).late();
+            held.read(In::now, own.clone());
+            held.read(In::before, own.clone()).late();
+            let first = joined("first", joined("here", held.out(Out::more), summed.out(Out::more)), now.out(Out::out));
+            let all = joined("all", joined("made", first, counted), before.out(Out::out));
             if case == "beside" { all } else { paced(all) }
         }
         "steps" => {
-            let taken = s.node("piles").named("taken");
-            taken.read("steps", s.node("stepper").named("stepper").out("steps")).asynchronous();
-            let taken = taken.out("more");
-            let asked = s.node("summed_ending").named("asked").within(there);
-            asked.read("numbers", taken.clone());
-            let with = s.node("since").named("with");
-            with.read("now", s.node("counter").named("own").out("numbers"));
-            with.read("before", s.node("counter").named("other").out("numbers")).asynchronous();
-            let later = s.node("summed").named("later");
-            later.read("numbers", with.out("more"));
-            joined("all", joined("made", taken, asked.out("more")), later.out("more"))
+            let taken = s.add(Planted::Piles).named("taken");
+            taken.read(In::steps, s.add(Planted::Stepper).named("stepper").out(Out::steps)).asynchronous();
+            let taken = taken.out(Out::more);
+            let asked = s.add(Planted::SummedEnding).named("asked").within(there);
+            asked.read(In::numbers, taken.clone());
+            let with = s.add(Planted::Since).named("with");
+            with.read(In::now, s.add(Planted::Counter).named("own").out(Out::numbers));
+            with.read(In::before, s.add(Planted::Counter).named("other").out(Out::numbers)).asynchronous();
+            let later = s.add(Planted::Summed).named("later");
+            later.read(In::numbers, with.out(Out::more));
+            joined("all", joined("made", taken, asked.out(Out::more)), later.out(Out::more))
         }
         "answered" | "answering" => {
             let mut other = s.unit(&["cpu"]).named("other");
             if let Some(m) = machine {
                 other = other.on_machine(&format!("{}-b", m.trim_end_matches("-b")));
             }
-            let on_other = |component: &str, name: &str| s.node(component).named(name).within(other);
-            let kept = on_other("summed", "kept");
-            kept.read("numbers", on_other("counter", "counted").out("numbers"));
-            let entering = s.node("stepper").named("stepper").out("steps");
-            let piled = on_other("piles", "piled");
-            piled.read("steps", entering.clone());
-            let sums = if case == "answered" { "summed_ending" } else { "summed" };
-            let asked = s.node(sums).named("asked").within(there);
-            asked.read("numbers", kept.out("more"));
+            let on_other = |component: Planted, name: &str| s.add(component).named(name).within(other);
+            let kept = on_other(Planted::Summed, "kept");
+            kept.read(In::numbers, on_other(Planted::Counter, "counted").out(Out::numbers));
+            let entering = s.add(Planted::Stepper).named("stepper").out(Out::steps);
+            let piled = on_other(Planted::Piles, "piled");
+            piled.read(In::steps, entering.clone());
+            let sums = if case == "answered" { Planted::SummedEnding } else { Planted::Summed };
+            let asked = s.add(sums).named("asked").within(there);
+            asked.read(In::numbers, kept.out(Out::more));
             // Made of the machine lost: as numbers, beside the steps entering; and as steps.
-            let beside = on_other("piles_beside", "beside");
-            beside.read("steps", entering.clone());
-            beside.read("numbers", asked.out("more")).late();
-            let lost = on_other("piles", "lost");
-            let steps_there = s.node("stepper").named("steps_there").within(there).out("steps");
-            lost.read("steps", steps_there.clone()).late();
+            let beside = on_other(Planted::PilesBeside, "beside");
+            beside.read(In::steps, entering.clone());
+            beside.read(In::numbers, asked.out(Out::more)).late();
+            let lost = on_other(Planted::Piles, "lost");
+            let steps_there = s.add(Planted::Stepper).named("steps_there").within(there).out(Out::steps);
+            lost.read(In::steps, steps_there.clone()).late();
             // The steps entering beside those of the machine lost, brought together here.
-            let mixed = s.node("mixed_steps").named("mixed");
-            mixed.read("steps", entering.clone());
-            mixed.read("before", steps_there).late();
-            let mixes = on_other("piles", "mixes");
-            mixes.read("steps", mixed.out("steps"));
+            let mixed = s.add(Planted::MixedSteps).named("mixed");
+            mixed.read(In::steps, entering.clone());
+            mixed.read(In::before, steps_there).late();
+            let mixes = on_other(Planted::Piles, "mixes");
+            mixes.read(In::steps, mixed.out(Out::steps));
             // Taken by a function of a node there that runs apart from the rest: steps made there,
             // at its own pace, and those entering.
-            let made = on_other("stepper", "made").out("steps");
-            let taken = on_other("piles", "taken");
-            taken.read("steps", made.clone());
-            let tells = on_other("tells", "tells");
-            tells.read("steps", made).asynchronous();
-            tells.read("told", entering.clone());
+            let made = on_other(Planted::Stepper, "made").out(Out::steps);
+            let taken = on_other(Planted::Piles, "taken");
+            taken.read(In::steps, made.clone());
+            let tells = on_other(Planted::Tells, "tells");
+            tells.read(In::steps, made).asynchronous();
+            tells.read(In::told, entering.clone());
             let one = |name: &str, a: mr_core::structure::Output, b: mr_core::structure::Output| {
-                let both = on_other("since", name);
-                both.read("now", a);
-                both.read("before", b);
-                both.out("more")
+                let both = on_other(Planted::Since, name);
+                both.read(In::now, a);
+                both.read(In::before, b);
+                both.out(Out::more)
             };
-            let entered = one("first", kept.out("more"), piled.out("more"));
-            let stands = one("stands", entered, one("own", taken.out("more"), tells.out("shown")));
-            let begins = one("begins", one("lost_too", beside.out("more"), lost.out("more")), mixes.out("more"));
-            joined("all", one("both", stands, begins), asked.out("more"))
+            let entered = one("first", kept.out(Out::more), piled.out(Out::more));
+            let stands = one("stands", entered, one("own", taken.out(Out::more), tells.out(Out::shown)));
+            let begins = one("begins", one("lost_too", beside.out(Out::more), lost.out(Out::more)), mixes.out(Out::more));
+            joined("all", one("both", stands, begins), asked.out(Out::more))
         }
         "turned" => {
             let given = s.input("Steps").named("k");
-            let both = s.node("both_steps").named("both");
-            both.read("steps", given);
-            both.read("before", given).late();
+            let both = s.add(Planted::BothSteps).named("both");
+            both.read(In::steps, given);
+            both.read(In::before, given).late();
             let piled = |name: &str| {
-                let piled = s.node("piles").named(name);
-                piled.read("steps", both.out("steps"));
-                piled.out("more")
+                let piled = s.add(Planted::Piles).named(name);
+                piled.read(In::steps, both.out(Out::steps));
+                piled.out(Out::more)
             };
             let own = joined("own", piled("one"), piled("two"));
-            let asked = s.node("summed_ending").named("asked").within(there);
-            asked.read("numbers", own.clone());
+            let asked = s.add(Planted::SummedEnding).named("asked").within(there);
+            asked.read(In::numbers, own.clone());
             // Run once the machine is asked: a function of the node that waits for the last of a
             // chain longer than what leads there.
-            let first = s.node("counter").named("later").out("numbers");
+            let first = s.add(Planted::Counter).named("later").out(Out::numbers);
             let last = (0..6).fold(first, |before, k| {
-                let next = s.node("plus").named(&format!("next_{k}"));
-                next.read("numbers", before);
-                next.out("more")
+                let next = s.add(Planted::Plus).named(&format!("next_{k}"));
+                next.read(In::numbers, before);
+                next.out(Out::more)
             });
-            both.read("numbers", last);
-            let passed = s.node("piles").named("three");
-            passed.read("steps", both.out("passed"));
-            joined("all", joined("mine", own, passed.out("more")), asked.out("more"))
+            both.read(In::numbers, last);
+            let passed = s.add(Planted::Piles).named("three");
+            passed.read(In::steps, both.out(Out::passed));
+            joined("all", joined("mine", own, passed.out(Out::more)), asked.out(Out::more))
         }
         "rounds" => {
-            let halves = s.node("halves").named("halves");
-            halves.read("numbers", s.node("counter").named("own").out("numbers"));
-            halves.read("before", halves.out("numbers")).iterated();
-            let asked = s.node("summed_ending").named("asked").within(there);
+            let halves = s.add(Planted::Halves).named("halves");
+            halves.read(In::numbers, s.add(Planted::Counter).named("own").out(Out::numbers));
+            halves.read(In::before, halves.out(Out::numbers)).iterated();
+            let asked = s.add(Planted::SummedEnding).named("asked").within(there);
             // Every round's items, read after them.
-            let items = s.node("summed_all").named("items");
-            items.read("numbers", halves.out("numbers"));
-            let own = joined("both", halves.out("more"), items.out("more"));
-            asked.read("numbers", own.clone());
-            joined("all", own, asked.out("more"))
+            let items = s.add(Planted::SummedAll).named("items");
+            items.read(In::numbers, halves.out(Out::numbers));
+            let own = joined("both", halves.out(Out::more), items.out(Out::more));
+            asked.read(In::numbers, own.clone());
+            joined("all", own, asked.out(Out::more))
         }
         "gated" => {
-            let opens = s.node("opens").named("opens");
+            let opens = s.add(Planted::Opens).named("opens");
             let gate = || mr_core::structure::Gate::default().knob("latency", 1.0);
-            let now = s.node("asks").named("now");
-            now.read("in", opens.out("out")).gate(gate());
-            let asked = s.node("summed_ending").named("asked").within(there);
-            asked.read("numbers", now.out("out"));
+            let now = s.add(Planted::Asks).named("now");
+            now.read(In::r#in, opens.out(Out::out)).gate(gate());
+            let asked = s.add(Planted::SummedEnding).named("asked").within(there);
+            asked.read(In::numbers, now.out(Out::out));
             // Run after the machine is asked, reading what it gives.
             let after = |name: &str, late: bool| {
-                let after = s.node("asks_beside").named(name);
-                let edge = after.read("in", opens.out("out")).gate(gate());
+                let after = s.add(Planted::AsksBeside).named(name);
+                let edge = after.read(In::r#in, opens.out(Out::out)).gate(gate());
                 if late {
                     edge.late();
                 }
-                after.read("numbers", asked.out("more"));
-                after.out("out")
+                after.read(In::numbers, asked.out(Out::more));
+                after.out(Out::out)
             };
-            let own = joined("own", now.out("out"), joined("after", after("later", false), after("before", true)));
-            joined("all", own, asked.out("more"))
+            let own = joined("own", now.out(Out::out), joined("after", after("later", false), after("before", true)));
+            joined("all", own, asked.out(Out::more))
         }
         "sections" => {
             let section = |name: &str, more: Option<mr_core::structure::Output>| {
-                let own = s.node("counter").named(&format!("own_{name}")).out("numbers");
-                let kept = s.node("summed").named(&format!("kept_{name}"));
-                kept.read("numbers", own.clone());
-                let all = joined(&format!("all_{name}"), own, kept.out("more"));
+                let own = s.add(Planted::Counter).named(&format!("own_{name}")).out(Out::numbers);
+                let kept = s.add(Planted::Summed).named(&format!("kept_{name}"));
+                kept.read(In::numbers, own.clone());
+                let all = joined(&format!("all_{name}"), own, kept.out(Out::more));
                 more.into_iter().fold(all, |all, more| joined(&format!("more_{name}"), all, more))
             };
-            let opens = s.node("opens").named("opens");
-            let counted = s.node("ending").named("counted").within(there).out("numbers");
+            let opens = s.add(Planted::Opens).named("opens");
+            let counted = s.add(Planted::Ending).named("counted").within(there).out(Out::numbers);
             // Called once the machine is asked.
-            let asks = s.node("asks_beside").named("asks");
-            asks.read("in", opens.out("out")).gate(mr_core::structure::Gate::default().knob("latency", 1.0));
-            asks.read("numbers", counted);
-            let one = section("one", Some(asks.out("out")));
+            let asks = s.add(Planted::AsksBeside).named("asks");
+            asks.read(In::r#in, opens.out(Out::out)).gate(mr_core::structure::Gate::default().knob("latency", 1.0));
+            asks.read(In::numbers, counted);
+            let one = section("one", Some(asks.out(Out::out)));
             let two = section("two", None);
-            let joins = s.node("shining").named("joins");
-            joins.read("numbers", one.clone());
-            joins.read("glow", two.clone());
-            joins.read("view", s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1));
+            let joins = s.add(Planted::Shining).named("joins");
+            joins.read(In::numbers, one.clone());
+            joins.read(In::glow, two.clone());
+            joins.read(In::view, s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1));
             let beside = |name: &str, out: mr_core::structure::Output| {
-                let beside = s.node("passing").named(name);
-                beside.read("numbers", out).asynchronous();
-                beside.out("more")
+                let beside = s.add(Planted::Passing).named(name);
+                beside.read(In::numbers, out).asynchronous();
+                beside.out(Out::more)
             };
             let apart = joined("apart", beside("beside_one", one), beside("beside_two", two));
-            joined("both", paced(joins.out("more")), apart)
+            joined("both", paced(joins.out(Out::more)), apart)
         }
         "input" => {
-            let seen = s.node("seen").named("seen").within(there);
-            seen.read("camera", s.input("camera data").named("cam").field("x", 2.0));
-            paced(seen.out("more"))
+            let seen = s.add(Planted::Seen).named("seen").within(there);
+            seen.read(In::camera, s.input("camera data").named("cam").field("x", 2.0));
+            paced(seen.out(Out::more))
         }
         "fed" => {
-            let summed = s.node("summed").named("summed").within(there);
-            summed.read("numbers", s.input(&numbers("in").category_name()).named("given"));
-            summed.out("more")
+            let summed = s.add(Planted::Summed).named("summed").within(there);
+            summed.read(In::numbers, s.input(&numbers("in").category_name()).named("given"));
+            summed.out(Out::more)
         }
         "rays" => {
             let device = s.unit(&["gpu"]).named("device");
-            let view = s.node("far_view").named("given");
-            let cam = s.node("pinhole_camera").named("cam").within(device);
-            cam.read("view", view.out("view"));
-            let probe = s.node("ray_probe").named("probe").within(device);
-            probe.read("camera", cam.out("camera"));
-            probe.read("view", view.out("view"));
-            let passed = s.node("rays_ending").named("passed").within(there);
-            passed.read("rays", probe.out("rays"));
-            let kept = s.node("rays_kept").named("kept");
-            kept.read("rays", passed.out("rays"));
-            kept.out("rays")
+            let view = s.add(Planted::FarView).named("given");
+            let cam = s.add(ViewCamera::PinholeCamera).named("cam").within(device);
+            cam.view(view.out(Out::view));
+            let probe = s.add(CameraSamples::RayProbe).named("probe").within(device);
+            probe.camera(cam.camera);
+            probe.view(view.out(Out::view));
+            let passed = s.add(Planted::RaysEnding).named("passed").within(there);
+            passed.read(In::rays, probe.rays);
+            let kept = s.add(Planted::RaysKept).named("kept");
+            kept.read(In::rays, passed.out(Out::rays));
+            kept.out(Out::rays)
         }
         _ => panic!("no program `{case}`"),
     };
@@ -1357,13 +1392,13 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
 fn switched(machine: &str, far: &str) -> mr_core::structure::Assembled {
     let s = Structure::default();
     let there = s.unit(&["cpu"]).named("there").on_machine(machine);
-    let counted = s.node("counter").named(far).within(there);
+    let counted = s.add(Planted::Counter).named(far).within(there);
     let v = s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1);
-    let more = s.node("shining").named("more");
-    more.read("numbers", counted.out("numbers"));
-    more.read("glow", s.node("counter").named("glowing").out("numbers"));
-    more.read("view", v);
-    s.output(more.out("more")).named("o");
+    let more = s.add(Planted::Shining).named("more");
+    more.read(In::numbers, counted.out(Out::numbers));
+    more.read(In::glow, s.add(Planted::Counter).named("glowing").out(Out::numbers));
+    more.read(In::view, v);
+    s.output(more.out(Out::more)).named("o");
     s.assembled(library()).unwrap_or_else(|e| panic!("{e}"))
 }
 
@@ -1377,16 +1412,16 @@ fn grouped(machine: Option<&str>) -> mr_core::structure::Assembled {
     };
     let (there, a, b) = (unit("there"), unit("a").cores(1), unit("b").cores(1));
     let all = s.work_group(&[a, b]).named("all");
-    let counted = s.node("counter").named("counted").within(there);
-    let cut = s.node("split").named("cut").within(there);
-    cut.read("whole", counted.out("numbers"));
-    let pieces = s.node("piecewise").named("pieces").within(all);
-    pieces.read("numbers", cut.out("pieces"));
-    let joined = s.node("join").named("joined").within(there);
-    joined.read("pieces", pieces.out("more"));
-    let more = s.node("plus").named("more");
-    more.read("numbers", joined.out("whole"));
-    s.output(more.out("more")).named("o");
+    let counted = s.add(Planted::Counter).named("counted").within(there);
+    let cut = s.add(generic::Split).named("cut").within(there);
+    cut.whole(counted.out(Out::numbers));
+    let pieces = s.add(Planted::Piecewise).named("pieces").within(all);
+    pieces.read(In::numbers, cut.pieces);
+    let joined = s.add(generic::Join).named("joined").within(there);
+    joined.pieces(pieces.out(Out::more));
+    let more = s.add(Planted::Plus).named("more");
+    more.read(In::numbers, joined.whole);
+    s.output(more.out(Out::more)).named("o");
     s.assembled(library()).unwrap_or_else(|e| panic!("{e}"))
 }
 
@@ -1399,129 +1434,129 @@ fn crossing(case: &str, far: bool) -> mr_core::structure::Assembled {
         if far { u.on_machine(&format!("far-{case}-{name}")) } else { u }
     };
     let a = unit("a");
-    let counted = || s.node("counter").named("counted").out("numbers");
-    let plus = |name: &str| s.node("plus").named(name);
+    let counted = || s.add(Planted::Counter).named("counted").out(Out::numbers);
+    let plus = |name: &str| s.add(Planted::Plus).named(name);
     // What `there` gives, read here, by a node of a name.
     let read_here_as = |name: &str, out: mr_core::structure::Output| {
         let more = plus(name);
-        more.read("numbers", out);
-        s.output(more.out("more")).named("o");
+        more.read(In::numbers, out);
+        s.output(more.out(Out::more)).named("o");
     };
     let read_here = |out: mr_core::structure::Output| read_here_as("more", out);
     // `out`, then the numbers of a counter there.
     let beside = |out: mr_core::structure::Output| {
-        let both = s.node("since").named("both");
-        both.read("now", out);
-        both.read("before", s.node("counter").named("beside").within(a).out("numbers"));
-        s.output(both.out("more")).named("o");
+        let both = s.add(Planted::Since).named("both");
+        both.read(In::now, out);
+        both.read(In::before, s.add(Planted::Counter).named("beside").within(a).out(Out::numbers));
+        s.output(both.out(Out::more)).named("o");
     };
     match case {
         "value" | "late" | "gated" => {
             let there = plus("there").within(a);
-            let edge = there.read("numbers", counted());
+            let edge = there.read(In::numbers, counted());
             match case {
                 "late" => _ = edge.late(),
                 "gated" => _ = edge.gate(mr_core::structure::Gate::default().knob("latency", 1.0)),
                 _ => {}
             }
-            read_here(there.out("more"));
+            read_here(there.out(Out::more));
         }
         // One output read there twice, once late: two values in one run.
         "both" => {
             let counted = counted();
             for (name, late) in [("now", false), ("before", true)] {
                 let there = plus(name).within(a);
-                let edge = there.read("numbers", counted.clone());
+                let edge = there.read(In::numbers, counted.clone());
                 if late {
                     edge.late();
                 }
-                s.output(there.out("more")).named(name);
+                s.output(there.out(Out::more)).named(name);
             }
         }
         "input" => {
-            let there = s.node("seen").named("there").within(a);
-            there.read("camera", s.input("camera data").named("cam").field("x", 2.0));
-            read_here(there.out("more"));
+            let there = s.add(Planted::Seen).named("there").within(a);
+            there.read(In::camera, s.input("camera data").named("cam").field("x", 2.0));
+            read_here(there.out(Out::more));
         }
         "parts" => {
-            let there = s.node("wide").named("there").within(a);
-            there.read("pairs", s.node("paired").named("counted").out("pairs"));
-            read_here(there.out("more"));
+            let there = s.add(Planted::Wide).named("there").within(a);
+            there.read(In::pairs, s.add(Planted::Paired).named("counted").out(Out::pairs));
+            read_here(there.out(Out::more));
         }
         "members" => {
-            let there = s.node("duet").named("there").within(a);
-            there.read("duo", s.node("dueted").named("counted").out("duo"));
-            read_here(there.out("more"));
+            let there = s.add(Planted::Duet).named("there").within(a);
+            there.read(In::duo, s.add(Planted::Dueted).named("counted").out(Out::duo));
+            read_here(there.out(Out::more));
         }
         // A group read whole there: of values made here, or one of them made there too.
         "group" | "mixed" => {
-            let (one, other) = (s.node("half_a").named("one"), s.node("half_b").named("other"));
+            let (one, other) = (s.add(Planted::HalfA).named("one"), s.add(Planted::HalfB).named("other"));
             let one = if case == "mixed" { one.within(a) } else { one };
-            let both = s.group("duo").named("both").member("a", one.out("half")).member("b", other.out("half"));
-            let there = s.node("duet").named("there").within(a);
-            there.read("duo", both);
-            read_here(there.out("more"));
+            let both = s.group("duo").named("both").member("a", one.out(Out::half)).member("b", other.out(Out::half));
+            let there = s.add(Planted::Duet).named("there").within(a);
+            there.read(In::duo, both);
+            read_here(there.out(Out::more));
         }
         // A late value that starts as another input: one entering too, or one made there.
         "started" | "started_there" => {
-            let now = s.node("counter").named("now");
+            let now = s.add(Planted::Counter).named("now");
             let now = if case == "started_there" { now.within(a) } else { now };
-            let there = s.node("since").named("there").within(a);
-            there.read("now", now.out("numbers"));
-            there.read("before", counted()).late();
-            read_here(there.out("more"));
+            let there = s.add(Planted::Since).named("there").within(a);
+            there.read(In::now, now.out(Out::numbers));
+            there.read(In::before, counted()).late();
+            read_here(there.out(Out::more));
         }
         // One machine's value read by two nodes of another, each an output of the program.
         "between" => {
-            let counted = s.node("counter").named("counted").within(a).out("numbers");
+            let counted = s.add(Planted::Counter).named("counted").within(a).out(Out::numbers);
             let b = unit("b");
             for name in ["left", "right"] {
                 let there = plus(name).within(b);
-                there.read("numbers", counted.clone());
-                s.output(there.out("more")).named(name);
+                there.read(In::numbers, counted.clone());
+                s.output(there.out(Out::more)).named(name);
             }
         }
         "output" => {
-            let counted = s.node("counter").named("counted").within(a).out("numbers");
+            let counted = s.add(Planted::Counter).named("counted").within(a).out(Out::numbers);
             s.output(counted.clone()).named("counts");
             read_here(counted);
         }
         "loose" => {
-            let there = s.node("tight").named("there").within(a);
-            there.read("loose", s.node("loose").named("counted").out("loose"));
-            read_here(there.out("more"));
+            let there = s.add(Planted::Tight).named("there").within(a);
+            there.read(In::loose, s.add(Planted::Loose).named("counted").out(Out::loose));
+            read_here(there.out(Out::more));
         }
         // A feature requested here of a node there, off until switched.
         "requested" => {
             let v = s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1);
-            let there = s.node("shining").named("there").within(a);
-            there.read("numbers", counted());
-            there.read("glow", s.node("counter").named("glowing").out("numbers"));
-            there.read("view", v);
-            read_here(there.out("more"));
+            let there = s.add(Planted::Shining).named("there").within(a);
+            there.read(In::numbers, counted());
+            there.read(In::glow, s.add(Planted::Counter).named("glowing").out(Out::numbers));
+            there.read(In::view, v);
+            read_here(there.out(Out::more));
         }
         // The glow made there too, asked of it only while the feature is on.
         "asked" => {
             let v = s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1);
-            let more = s.node("shining").named("more");
-            more.read("numbers", s.node("counter").named("counted").within(a).out("numbers"));
-            more.read("glow", s.node("counter").named("glowing").within(a).out("numbers"));
-            more.read("view", v);
-            s.output(more.out("more")).named("o");
+            let more = s.add(Planted::Shining).named("more");
+            more.read(In::numbers, s.add(Planted::Counter).named("counted").within(a).out(Out::numbers));
+            more.read(In::glow, s.add(Planted::Counter).named("glowing").within(a).out(Out::numbers));
+            more.read(In::view, v);
+            s.output(more.out(Out::more)).named("o");
         }
         // Sums of what the feature changes, of values made here and summed there (beside a
         // counter there), or made there and summed here.
         "summed_there" | "summed_here" | "knob_kept" => {
             let v = s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1);
-            let (made, kept) = (s.node("shining").named("made"), s.node("summed").named("kept"));
+            let (made, kept) = (s.add(Planted::Shining).named("made"), s.add(Planted::Summed).named("kept"));
             let (made, kept) = if case != "summed_here" { (made, kept.within(a)) } else { (made.within(a), kept) };
-            made.read("numbers", counted());
-            made.read("glow", s.node("counter").named("glowing").out("numbers"));
-            made.read("view", v);
-            kept.read("numbers", made.out("more"));
+            made.read(In::numbers, counted());
+            made.read(In::glow, s.add(Planted::Counter).named("glowing").out(Out::numbers));
+            made.read(In::view, v);
+            kept.read(In::numbers, made.out(Out::more));
             match case {
-                "summed_here" => _ = s.output(kept.out("more")).named("o"),
-                _ => beside(kept.out("more")),
+                "summed_here" => _ = s.output(kept.out(Out::more)).named("o"),
+                _ => beside(kept.out(Out::more)),
             }
         }
         // What the feature alone leads to there: sums of an input's words, joined to a counter there
@@ -1531,242 +1566,242 @@ fn crossing(case: &str, far: bool) -> mr_core::structure::Assembled {
         "led" | "led_never" | "led_paced" | "led_paced_never" | "led_apart" | "led_unmade" | "led_grouped" => {
             let v = s.input("Vec<Sight<0>>").named("v").field("shine", 0);
             let v = if case.ends_with("never") { v } else { v.field("switchable.shine", 1) };
-            let base = s.node("counter").named("base");
+            let base = s.add(Planted::Counter).named("base");
             let base = if case == "led_apart" { base } else { base.within(a) };
-            let made = s.node("shining").named("made");
-            made.read("numbers", base.out("numbers"));
-            made.read("view", v);
+            let made = s.add(Planted::Shining).named("made");
+            made.read(In::numbers, base.out(Out::numbers));
+            made.read(In::view, v);
             if case == "led_unmade" {
-                made.read("glow", s.node("unmade").named("sums").knob("made", 0).within(a).out("numbers"));
+                made.read(In::glow, s.add(Planted::Unmade).named("sums").knob("made", 0).within(a).out(Out::numbers));
             } else if !case.ends_with("never") {
-                let both = s.node("since").named("both").within(a);
-                let fed = s.node("seen").named("fed");
-                fed.read("camera", s.input("camera data").named("cam").field("x", 2.0));
-                both.read("now", fed.out("more"));
+                let both = s.add(Planted::Since).named("both").within(a);
+                let fed = s.add(Planted::Seen).named("fed");
+                fed.read(In::camera, s.input("camera data").named("cam").field("x", 2.0));
+                both.read(In::now, fed.out(Out::more));
                 match case {
                     "led_grouped" => {
-                        let half = |k: &str| s.node(k).named(k).within(a).out("half");
-                        let halves = s.group("duo").named("halves").member("a", half("still_a")).member("b", half("still_b"));
-                        let joined = s.node("duet").named("joined").within(a);
-                        joined.read("duo", halves);
-                        let beside = s.node("since").named("beside").within(a);
-                        beside.read("now", base.out("numbers"));
-                        beside.read("before", joined.out("more"));
-                        both.read("before", beside.out("more"))
+                        let half = |k: Planted| s.add(k).named(k.name()).within(a).out(Out::half);
+                        let halves = s.group("duo").named("halves").member("a", half(Planted::StillA)).member("b", half(Planted::StillB));
+                        let joined = s.add(Planted::Duet).named("joined").within(a);
+                        joined.read(In::duo, halves);
+                        let beside = s.add(Planted::Since).named("beside").within(a);
+                        beside.read(In::now, base.out(Out::numbers));
+                        beside.read(In::before, joined.out(Out::more));
+                        both.read(In::before, beside.out(Out::more))
                     }
-                    _ => both.read("before", base.out("numbers")),
+                    _ => both.read(In::before, base.out(Out::numbers)),
                 };
-                let sums = s.node("sums").named("sums").within(a);
-                sums.read("numbers", both.out("more"));
-                made.read("glow", sums.out("more"));
+                let sums = s.add(Planted::Sums).named("sums").within(a);
+                sums.read(In::numbers, both.out(Out::more));
+                made.read(In::glow, sums.out(Out::more));
             }
             if case.starts_with("led_paced") {
-                let more = s.node("passing").named("more");
-                more.read("numbers", made.out("more")).asynchronous();
-                s.output(more.out("more")).named("o");
+                let more = s.add(Planted::Passing).named("more");
+                more.read(In::numbers, made.out(Out::more)).asynchronous();
+                s.output(more.out(Out::more)).named("o");
             } else {
-                read_here(made.out("more"));
+                read_here(made.out(Out::more));
             }
         }
         // Sums there of what the feature changes, made here in a section of its own.
         "summed_later" => {
             let v = s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1);
-            let (made, counted) = (s.node("shining").named("made"), counted());
-            made.read("numbers", counted.clone());
-            made.read("glow", counted);
-            made.read("view", v);
-            let passed = s.node("passing").named("passed");
-            passed.read("numbers", made.out("more")).asynchronous();
-            let kept = s.node("summed").named("kept").within(a);
-            kept.read("numbers", passed.out("more"));
-            beside(kept.out("more"));
+            let (made, counted) = (s.add(Planted::Shining).named("made"), counted());
+            made.read(In::numbers, counted.clone());
+            made.read(In::glow, counted);
+            made.read(In::view, v);
+            let passed = s.add(Planted::Passing).named("passed");
+            passed.read(In::numbers, made.out(Out::more)).asynchronous();
+            let kept = s.add(Planted::Summed).named("kept").within(a);
+            kept.read(In::numbers, passed.out(Out::more));
+            beside(kept.out(Out::more));
         }
         // Two sections, `a` here and `b` there, or both there, each the sums of what `source` gives,
         // then how many steps of the input `k` it took; one with `shine`, `joins` reading both.
         "joined" | "joined_there" => {
             let v = s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1);
             let (source, k) = (plus("source"), s.input("Steps").named("k"));
-            source.read("numbers", counted());
+            source.read(In::numbers, counted());
             let sums = |name: &str, there: bool| {
-                let node = |component: &str, what: &str| {
-                    let n = s.node(component).named(&format!("{what}_{name}"));
+                let node = |component: Planted, what: &str| {
+                    let n = s.add(component).named(&format!("{what}_{name}"));
                     if there { n.within(a) } else { n }
                 };
-                let (takes, kept, piled, both) = (node("passing", "takes"), node("summed", "kept"), node("piles", "piled"), node("since", "both"));
-                takes.read("numbers", source.out("more")).asynchronous();
-                kept.read("numbers", takes.out("more"));
-                piled.read("steps", k).asynchronous();
-                both.read("now", kept.out("more"));
-                both.read("before", piled.out("more"));
-                let seen = s.node("passing").named(&format!("seen_{name}"));
-                seen.read("numbers", both.out("more")).asynchronous();
-                s.output(seen.out("more")).named(name);
-                both.out("more")
+                let (takes, kept, piled, both) = (node(Planted::Passing, "takes"), node(Planted::Summed, "kept"), node(Planted::Piles, "piled"), node(Planted::Since, "both"));
+                takes.read(In::numbers, source.out(Out::more)).asynchronous();
+                kept.read(In::numbers, takes.out(Out::more));
+                piled.read(In::steps, k).asynchronous();
+                both.read(In::now, kept.out(Out::more));
+                both.read(In::before, piled.out(Out::more));
+                let seen = s.add(Planted::Passing).named(&format!("seen_{name}"));
+                seen.read(In::numbers, both.out(Out::more)).asynchronous();
+                s.output(seen.out(Out::more)).named(name);
+                both.out(Out::more)
             };
-            let joins = s.node("shining").named("joins");
-            joins.read("numbers", sums("a", case == "joined_there"));
-            joins.read("glow", sums("b", true));
-            joins.read("view", v);
-            let seen = s.node("passing").named("seen");
-            seen.read("numbers", joins.out("more")).asynchronous();
-            s.output(seen.out("more")).named("o");
+            let joins = s.add(Planted::Shining).named("joins");
+            joins.read(In::numbers, sums("a", case == "joined_there"));
+            joins.read(In::glow, sums("b", true));
+            joins.read(In::view, v);
+            let seen = s.add(Planted::Passing).named("seen");
+            seen.read(In::numbers, joins.out(Out::more)).asynchronous();
+            s.output(seen.out(Out::more)).named("o");
         }
         // Sums there of a counter here, read as it is or late.
         "entering" | "entering_late" | "started_over" => {
-            let kept = s.node("summed").named("kept").within(a);
-            let edge = kept.read("numbers", counted());
+            let kept = s.add(Planted::Summed).named("kept").within(a);
+            let edge = kept.read(In::numbers, counted());
             if case == "entering_late" {
                 edge.late();
             }
-            beside(kept.out("more"));
+            beside(kept.out(Out::more));
         }
         // Sums there of an input's words, through a node there or here.
         "knob" | "knob_through" => {
-            let seen = s.node("seen").named("seen");
+            let seen = s.add(Planted::Seen).named("seen");
             let seen = if case == "knob" { seen.within(a) } else { seen };
-            seen.read("camera", s.input("camera data").named("cam").field("x", 2.0));
-            let kept = s.node("summed").named("kept").within(a);
-            kept.read("numbers", seen.out("more"));
-            beside(kept.out("more"));
+            seen.read(In::camera, s.input("camera data").named("cam").field("x", 2.0));
+            let kept = s.add(Planted::Summed).named("kept").within(a);
+            kept.read(In::numbers, seen.out(Out::more));
+            beside(kept.out(Out::more));
         }
         // What is made there read at its own pace.
         "knob_paced" => {
-            let more = s.node("passing").named("more");
-            let kept = s.node("summed").named("kept").within(a);
-            kept.read("numbers", counted());
-            more.read("numbers", kept.out("more")).asynchronous();
-            s.output(more.out("more")).named("o");
+            let more = s.add(Planted::Passing).named("more");
+            let kept = s.add(Planted::Summed).named("kept").within(a);
+            kept.read(In::numbers, counted());
+            more.read(In::numbers, kept.out(Out::more)).asynchronous();
+            s.output(more.out(Out::more)).named("o");
         }
         // A feature the reader here brings, which the node there, fed by the same view, has not.
         "brought" => {
             let v = s.input("Vec<Sight<0>>").named("v").field("glint", 1).field("precision", 12);
-            let there = s.node("dull").named("there").within(a);
-            there.read("numbers", counted());
-            there.read("view", v);
-            let more = s.node("glinting").named("more");
-            more.read("lit", there.out("lit"));
-            more.read("glints", s.node("counter").named("glints").out("numbers"));
-            more.read("view", v);
-            s.output(more.out("more")).named("o");
+            let there = s.add(Planted::Dull).named("there").within(a);
+            there.read(In::numbers, counted());
+            there.read(In::view, v);
+            let more = s.add(Planted::Glinting).named("more");
+            more.read(In::lit, there.out(Out::lit));
+            more.read(In::glints, s.add(Planted::Counter).named("glints").out(Out::numbers));
+            more.read(In::view, v);
+            s.output(more.out(Out::more)).named("o");
         }
         // A colour far above full white made here, halved there, its view asking headroom 2.
         "bright" => {
             let f = bare::found();
             let view = s.input(&f.input).named("view").field("w", 8).field("h", 4).field(f.knob, 2);
-            let made = s.node(bare::ABOVE).named("made");
-            made.read("view", view);
-            let there = s.node(bare::HALVED).named("there").within(a);
-            there.read("view", view);
-            there.read("colour", made.out("colour"));
-            s.output(there.out("colour")).named("o");
+            let made = s.add(Planted::Bright).named("made");
+            made.read(In::view, view);
+            let there = s.add(Planted::Half).named("there").within(a);
+            there.read(In::view, view);
+            there.read(In::colour, made.out(Out::colour));
+            s.output(there.out(Out::colour)).named("o");
         }
         // Back in the run it was made in.
         // Open functions made here called there, made there called here, made on one far machine
         // called on another; and over a late edge.
         "opens_here" | "opens_there" | "opens_across" | "opens_late" => {
-            let (opens, asks) = (s.node("opens").named("opens"), s.node("asks").named("asks"));
+            let (opens, asks) = (s.add(Planted::Opens).named("opens"), s.add(Planted::Asks).named("asks"));
             let (opens, asks) = match case {
                 "opens_there" => (opens.within(a), asks),
                 "opens_across" => (opens.within(a), asks.within(unit("b"))),
                 _ => (opens, asks.within(a)),
             };
-            let edge = asks.read("in", opens.out("out"));
+            let edge = asks.read(In::r#in, opens.out(Out::out));
             if case == "opens_late" {
                 edge.late();
             }
-            s.output(asks.out("out")).named("o");
+            s.output(asks.out(Out::out)).named("o");
         }
         // Open functions entering or leaving a far run that is part of a producer: what is made
         // of them read at its own pace.
         "opens_here_paced" | "opens_there_paced" => {
-            let (opens, asks) = (s.node("opens").named("opens"), s.node("asks").named("asks"));
+            let (opens, asks) = (s.add(Planted::Opens).named("opens"), s.add(Planted::Asks).named("asks"));
             let (opens, asks) = if case == "opens_here_paced" { (opens, asks.within(a)) } else { (opens.within(a), asks) };
-            asks.read("in", opens.out("out"));
-            let more = s.node("passing").named("more");
-            more.read("numbers", asks.out("out")).asynchronous();
-            s.output(more.out("more")).named("o");
+            asks.read(In::r#in, opens.out(Out::out));
+            let more = s.add(Planted::Passing).named("more");
+            more.read(In::numbers, asks.out(Out::out)).asynchronous();
+            s.output(more.out(Out::more)).named("o");
         }
         // One node there reading another there at its own pace: two sections of one machine.
         // A node there, a function of which runs apart from its other: the numbers it shows of
         // its own, read here.
-        "function_apart" => read_here(s.node("counter_shows").named("counted").within(a).out("shown")),
+        "function_apart" => read_here(s.add(Planted::CounterShows).named("counted").within(a).out(Out::shown)),
         "apart" => {
-            let there = s.node("passing").named("there").within(a);
-            there.read("numbers", s.node("counter").named("counted").within(a).out("numbers")).asynchronous();
-            read_here(there.out("more"));
+            let there = s.add(Planted::Passing).named("there").within(a);
+            there.read(In::numbers, s.add(Planted::Counter).named("counted").within(a).out(Out::numbers)).asynchronous();
+            read_here(there.out(Out::more));
         }
         // A row another width each run, read late there at each place of the grid the same width
         // states: its writer here states no grid, or that one; or read so on another machine
         // than it is made on; or the width made there, the writer stating none.
         "grid_in" | "grid_in_stated" | "grid_between" | "grid_in_sized_there" => {
-            let size = s.node("counter").named("size");
+            let size = s.add(Planted::Counter).named("size");
             let size = if case == "grid_in_sized_there" { size.within(a) } else { size };
-            let row = s.node(if matches!(case, "grid_in" | "grid_in_sized_there") { "spread" } else { "rowed" }).named("row");
+            let row = s.add(if matches!(case, "grid_in" | "grid_in_sized_there") { Planted::Spread } else { Planted::Rowed }).named("row");
             let row = if case == "grid_between" { row.within(unit("b")) } else { row };
-            row.read("size", if case == "grid_in_sized_there" { counted() } else { size.out("numbers") });
-            let there = s.node("cells").named("there").within(a);
-            there.read("size", size.out("numbers"));
-            there.read("numbers", row.out("more")).late();
-            read_here(there.out("more"));
+            row.read(In::size, if case == "grid_in_sized_there" { counted() } else { size.out(Out::numbers) });
+            let there = s.add(Planted::Cells).named("there").within(a);
+            there.read(In::size, size.out(Out::numbers));
+            there.read(In::numbers, row.out(Out::more)).late();
+            read_here(there.out(Out::more));
         }
         // The row made there and read late here, its width made here or there.
         // Or as wide as a knob of its node there says.
         "grid_out_by_knob" => {
             let more = plus("more");
-            more.read("numbers", s.node("sevens").named("row").within(a).out("more")).late();
-            s.output(more.out("more")).named("o");
+            more.read(In::numbers, s.add(Planted::Sevens).named("row").within(a).out(Out::more)).late();
+            s.output(more.out(Out::more)).named("o");
         }
         // Or what is made of it there again.
         "grid_out" | "grid_out_sized_there" | "grid_out_waited_for" => {
-            let size = s.node("counter").named("size");
+            let size = s.add(Planted::Counter).named("size");
             let size = if case == "grid_out" { size } else { size.within(a) };
-            let row = s.node("rowed").named("row").within(a);
-            row.read("size", size.out("numbers"));
+            let row = s.add(Planted::Rowed).named("row").within(a);
+            row.read(In::size, size.out(Out::numbers));
             let more = plus("more");
-            more.read("numbers", row.out("more")).late();
+            more.read(In::numbers, row.out(Out::more)).late();
             if case != "grid_out_waited_for" {
-                s.output(more.out("more")).named("o");
+                s.output(more.out(Out::more)).named("o");
             } else {
-                let back = s.node("since").named("back").within(a);
-                back.read("now", more.out("more"));
-                back.read("before", size.out("numbers"));
-                read_here_as("last", back.out("more"));
+                let back = s.add(Planted::Since).named("back").within(a);
+                back.read(In::now, more.out(Out::more));
+                back.read(In::before, size.out(Out::numbers));
+                read_here_as("last", back.out(Out::more));
             }
         }
         // An edge between two nodes there, observed; and late too.
         "observed" | "observed_late" => {
             let mid = plus("mid").within(a);
-            mid.read("numbers", counted());
+            mid.read(In::numbers, counted());
             let there = plus("there").within(a);
-            let edge = there.read("numbers", mid.out("more")).observe("seen");
+            let edge = there.read(In::numbers, mid.out(Out::more)).observe("seen");
             if case == "observed_late" {
                 edge.late();
             }
-            read_here(there.out("more"));
+            read_here(there.out(Out::more));
         }
         // A quick node there read in every run, beside a slow one there read at its own pace.
         "paced" => {
-            read_here(s.node("counter").named("quick").within(a).out("numbers"));
-            let lazy = s.node("passing").named("lazy");
-            lazy.read("numbers", s.node("slow").named("slow").within(a).out("numbers")).asynchronous();
-            s.output(lazy.out("more")).named("late");
+            read_here(s.add(Planted::Counter).named("quick").within(a).out(Out::numbers));
+            let lazy = s.add(Planted::Passing).named("lazy");
+            lazy.read(In::numbers, s.add(Planted::Slow).named("slow").within(a).out(Out::numbers)).asynchronous();
+            s.output(lazy.out(Out::more)).named("late");
         }
         // What a node there gives, read here, and what is made of it read there again: by a node
         // reading the first one too, so of its section, or by one apart from it.
         "again" | "again_late" | "again_apart" => {
             let there = plus("there").within(a);
-            there.read("numbers", counted());
+            there.read(In::numbers, counted());
             let here = plus("here");
-            here.read("numbers", there.out("more"));
-            let back = if case == "again_apart" { plus("back") } else { s.node("since").named("back") }.within(a);
-            let edge = back.read(if case == "again_apart" { "numbers" } else { "now" }, here.out("more"));
+            here.read(In::numbers, there.out(Out::more));
+            let back = if case == "again_apart" { plus("back") } else { s.add(Planted::Since).named("back") }.within(a);
+            let edge = back.read(if case == "again_apart" { In::numbers } else { In::now }, here.out(Out::more));
             if case == "again_late" {
                 edge.late();
             }
             if case != "again_apart" {
-                back.read("before", there.out("more"));
+                back.read(In::before, there.out(Out::more));
             }
-            read_here(back.out("more"));
+            read_here(back.out(Out::more));
         }
         _ => panic!("no program `{case}`"),
     }
@@ -2424,16 +2459,16 @@ fn a_work_group_on_a_far_machine_runs_there() {
 fn an_input_holds_what_the_compiled_program_holds_beside_a_work_group() {
     let s = Structure::default();
     let all = s.work_group(&[s.unit(&["cpu"]).cores(1).named("a"), s.unit(&["cpu"]).cores(1).named("b")]).named("all");
-    let cut = s.node("split").named("cut");
-    cut.read("whole", s.node("counter").named("counted").out("numbers"));
-    let pieces = s.node("piecewise").named("pieces").within(all);
-    pieces.read("numbers", cut.out("pieces"));
-    let joined = s.node("join").named("joined");
-    joined.read("pieces", pieces.out("more"));
-    let more = s.node("framed").named("more");
-    more.read("numbers", joined.out("whole"));
-    more.read("camera", s.input("camera data").named("cam"));
-    s.output(more.out("more")).named("o");
+    let cut = s.add(generic::Split).named("cut");
+    cut.whole(s.add(Planted::Counter).named("counted").out(Out::numbers));
+    let pieces = s.add(Planted::Piecewise).named("pieces").within(all);
+    pieces.read(In::numbers, cut.pieces);
+    let joined = s.add(generic::Join).named("joined");
+    joined.pieces(pieces.out(Out::more));
+    let more = s.add(Planted::Framed).named("more");
+    more.read(In::numbers, joined.whole);
+    more.read(In::camera, s.input("camera data").named("cam"));
+    s.output(more.out(Out::more)).named("o");
     let a = s.assembled(library()).unwrap_or_else(|e| panic!("{e}"));
     let p = compile(&a).unwrap();
     let held = p.input_element("cam").unwrap();
@@ -3325,8 +3360,8 @@ fn changes_library() -> Library {
         ..Component::new("The steps it takes.", mr_core::node_maker(|_| Box::new(Passed)))
     };
     lib.components_mut().extend([
-        ("stepper", mr_core::component_maker(move || stepper.clone())),
-        ("passed", mr_core::component_maker(move || passed.clone())),
+        (Planted::Stepper.name(), mr_core::component_maker(move || stepper.clone())),
+        (Planted::Passed.name(), mr_core::component_maker(move || passed.clone())),
     ]);
     derived(lib, &["stepper", "passed"])
 }
@@ -3339,13 +3374,13 @@ fn changes_program(machine: Option<&str>, entering: bool) -> mr_core::structure:
     if let Some(m) = machine {
         there = there.on_machine(m);
     }
-    let (mut stepper, mut passed) = (s.node("stepper").named("stepper"), s.node("passed").named("passed"));
+    let (mut stepper, mut passed) = (s.add(Planted::Stepper).named("stepper"), s.add(Planted::Passed).named("passed"));
     match entering {
         true => passed = passed.within(there),
         false => stepper = stepper.within(there),
     }
-    passed.read("steps", stepper.out("steps")).asynchronous().knob("waiting", 4.0);
-    s.output(passed.out("passed")).named("o");
+    passed.read(In::steps, stepper.out(Out::steps)).asynchronous().knob("waiting", 4.0);
+    s.output(passed.out(Out::passed)).named("o");
     s.assembled(changes_library()).unwrap_or_else(|e| panic!("{e}"))
 }
 
@@ -3552,9 +3587,9 @@ fn own_on(machine: &str, n: u32) -> mr_core::structure::Assembled {
         ..Component::new("A number.", mr_core::node_maker(move |_| Box::new(Given(n))))
     };
     let given = s.own_node("my_number", made).named("given").within(there);
-    let more = s.node("plus").named("more");
-    more.read("numbers", given.out("numbers"));
-    s.output(more.out("more")).named("o");
+    let more = s.add(Planted::Plus).named("more");
+    more.read(In::numbers, given.out(Out::numbers));
+    s.output(more.out(Out::more)).named("o");
     s.assembled(library()).unwrap_or_else(|e| panic!("{e}"))
 }
 
@@ -3606,12 +3641,12 @@ fn given_a_way(machine: Option<&str>, there: mr_core::Choice, code: Option<&str>
     let s = Structure::default();
     let unit = s.unit(&["cpu"]).named("there");
     machine.iter().for_each(|m| _ = unit.on_machine(m));
-    let source = s.node("counter").named("source");
-    let written = s.node("write").named("written").within(unit).choice(there).knob("way", "raised");
-    written.read("value", source.out("numbers"));
-    let read = s.node("read").named("read").of(&numbers("value").category_name()).choice(mr_core::way::<Raised>()).knob("way", "raised");
-    read.read("stream", written.out("stream"));
-    s.output(read.out("value")).named("o");
+    let source = s.add(Planted::Counter).named("source");
+    let written = s.add(generic::Write).named("written").within(unit).choice(there).knob("way", "raised");
+    written.value(source.out(Out::numbers));
+    let read = s.add(generic::Read).named("read").of(&numbers("value").category_name()).choice(mr_core::way::<Raised>()).knob("way", "raised");
+    read.stream(written.stream);
+    s.output(read.value).named("o");
     let mut a = s.assembled(library()).unwrap_or_else(|e| panic!("{e}"));
     if let Some(code) = code {
         a.library.code_mut().parts.push(("tests/far.rs ways".into(), code.into()));
@@ -3780,7 +3815,7 @@ fn says_library() -> Library {
         functions: vec![FnDecl { writes: vec![Out::numbers.write(mr_core::Out::One)], pure: false, apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) }],
         ..Component::new("Other numbers each run.", mr_core::node_maker(|_| Box::new(Counter::default())))
     };
-    lib.components_mut().extend([("glows", mr_core::component_maker(move || glows.clone()))]);
+    lib.components_mut().extend([(Planted::Glows.name(), mr_core::component_maker(move || glows.clone()))]);
     derived(lib, &["speaks", "answers", "speaks_kept", "answers_shone", "glows"])
 }
 
@@ -3798,25 +3833,25 @@ fn says_program(case: &str, machine: Option<&str>) -> mr_core::structure::Assemb
         s.fallback(m, s.unit(&["cpu"]).named("spare"));
     }
     let says = |of: f64| if has("still") { 10.0 * of } else { of };
-    let mut source = s.node(if has("shone") { "speaks_kept" } else { "speaks" }).named("source").knob("says", says(7.0));
+    let mut source = s.add(if has("shone") { Planted::SpeaksKept } else { Planted::Speaks }).named("source").knob("says", says(7.0));
     if has("source") {
         source = source.within(there);
     }
     for (name, of) in [("one", 3.0), ("two", 5.0)].into_iter().filter(|(n, _)| *n == "one" || has(n)) {
         let shone = name == "one" && has("shone");
-        let mut reader = s.node(if shone { "answers_shone" } else { "answers" }).named(name).knob("says", says(of));
+        let mut reader = s.add(if shone { Planted::AnswersShone } else { Planted::Answers }).named(name).knob("says", says(of));
         if name == "one" && has("one") {
             reader = reader.within(there);
         }
         if shone {
-            reader.read("glow", s.node("glows").named("glowing").out("numbers"));
-            reader.read("view", s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1));
+            reader.read(In::glow, s.add(Planted::Glows).named("glowing").out(Out::numbers));
+            reader.read(In::view, s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1));
         }
-        let edge = reader.read("in", source.out("out"));
+        let edge = reader.read(In::r#in, source.out(Out::out));
         if has("apart") {
             edge.asynchronous();
         }
-        s.output(reader.out("out")).named(name);
+        s.output(reader.out(Out::out)).named(name);
     }
     s.assembled(says_library()).unwrap_or_else(|e| panic!("{e}"))
 }
@@ -3929,10 +3964,10 @@ fn storage_program(machine: Option<&str>) -> mr_core::structure::Assembled {
         there = there.on_machine(m);
         s.fallback(m, s.unit(&["cpu"]).named("spare"));
     }
-    let storage = s.node("brick_map").named("storage").within(there).knob("strategy", "by_priority");
-    storage.read("changes", s.input("world").named("world"));
-    storage.read("heuristic", s.input("world state").named("matters"));
-    s.output(storage.out("held")).named("held");
+    let storage = s.add(ChangesVolume::BrickMap).named("storage").within(there).knob("strategy", "by_priority");
+    storage.changes(s.input("world").named("world"));
+    storage.heuristic(s.input("world state").named("matters"));
+    s.output(storage.held).named("held");
     s.assembled(mr_parts::library()).unwrap_or_else(|e| panic!("{e}"))
 }
 
@@ -3983,17 +4018,14 @@ fn saved_program(there: &str, machine: Option<&str>) -> mr_core::structure::Asse
         unit = unit.on_machine(m);
         s.fallback(m, s.unit(&["cpu"]).named("spare"));
     }
-    let node = |component, name: &str| {
-        let node = s.node(component).named(name);
-        if there.contains(name) { node.within(unit) } else { node }
-    };
-    let storage = node("brick_map", "storage");
-    storage.read("changes", s.input("world").named("world"));
-    let write = node("write", "write").knob("way", "runs").knob("strategy", "in_pieces").knob("piece", 8.0);
-    write.read("value", storage.out("held"));
-    let read = s.node("read").named("read").of("world changes").knob("way", "runs");
-    read.read("stream", write.out("stream"));
-    s.output(read.out("value")).named("pieces");
+    let on = |name| there.contains(name).then_some(unit);
+    let storage = mr_testing::placed(s.add(ChangesVolume::BrickMap).named("storage"), on("storage"));
+    storage.changes(s.input("world").named("world"));
+    let write = mr_testing::placed(s.add(generic::Write).named("write"), on("write")).knob("way", "runs").knob("strategy", "in_pieces").knob("piece", 8.0);
+    write.value(storage.node().out(Out::held));
+    let read = s.add(generic::Read).named("read").of("world changes").knob("way", "runs");
+    read.stream(write.stream);
+    s.output(read.value).named("pieces");
     s.assembled(mr_parts::library()).unwrap_or_else(|e| panic!("{e}"))
 }
 

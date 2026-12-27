@@ -4,13 +4,17 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use mr_core::structure::Settings;
+use mr_core::structure::{Part as _, Settings};
 use mr_core::{
     BuiltStructure, Category, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, Library,
     Mode, Options, OutputRole, Port, Program, Stored, Structure, Way, Why,
 };
+use mr_core::structure::generic::{Read, Write};
+use mr_parts::parts::ChangesVolume;
 
 mr_core::roles! { out { numbers } }
+
+mr_core::parts! { Planted { PlantedNumbers = "planted_numbers" } }
 
 /// Numbers, a type of this test's own: whole ones, its elements.
 type Numbers = Arc<Vec<u32>>;
@@ -79,7 +83,7 @@ const GIVEN: [u32; 4] = [3, 1, 4_000_000_000, 5];
 /// The library with a source of numbers whose type states the ways `port` does.
 fn library(port: fn(&'static str) -> Port) -> Library {
     let mut lib = mr_parts::library();
-    lib.components_mut().push(("planted_numbers", mr_core::component_maker(move || source(port))));
+    lib.components_mut().push((Planted::PlantedNumbers.name(), mr_core::component_maker(move || source(port))));
     lib
 }
 
@@ -156,12 +160,12 @@ fn a_stream_of_another_header_or_cut_short_is_refused_saying_which() {
 /// Numbers written by `way` and read back by `back`, each a mode of the knob or its number.
 fn through(way: &str, back: &str) -> Structure {
     let s = Structure::default();
-    let source = s.node("planted_numbers").named("source");
-    let written = s.node("write").named("written").knob("way", way);
-    written.read("value", source.out("numbers"));
-    let read = s.node("read").named("read").of("planted numbers").knob("way", back);
-    read.read("stream", written.out("stream"));
-    s.output(read.out("value")).named("o");
+    let source = s.add(Planted::PlantedNumbers).named("source");
+    let written = s.add(Write).named("written").knob("way", way);
+    written.value(source.out(Out::numbers));
+    let read = s.add(Read).named("read").of("planted numbers").knob("way", back);
+    read.stream(written.stream);
+    s.output(read.value).named("o");
     s
 }
 
@@ -216,19 +220,19 @@ fn a_generic_node_with_no_type_or_way_is_refused_by_name() {
         assert!(all.iter().any(|e| *e == (why, at) && e.reason.contains(named)), "{why:?} at {at}: {all:?}");
     };
     let s = Structure::default();
-    let source = s.node("planted_numbers").named("source");
-    s.node("write").named("unbound");
-    let written = s.node("write").named("written").of("planted numbers");
-    written.read("value", source.out("numbers"));
-    let read = s.node("read").named("untold");
-    read.read("stream", written.out("stream"));
-    let other = s.node("read").named("unknown").of("no such type");
-    other.read("stream", written.out("stream"));
-    let world = s.node("write").named("world_written");
-    world.read("value", s.input("world"));
-    let given = s.node("write").named("volume_written");
-    given.read("value", s.node("dense_grid").named("grid").out("volume"));
-    s.output(written.out("stream"));
+    let source = s.add(Planted::PlantedNumbers).named("source");
+    s.add(Write).named("unbound");
+    let written = s.add(Write).named("written").of("planted numbers");
+    written.value(source.out(Out::numbers));
+    let read = s.add(Read).named("untold");
+    read.stream(written.stream);
+    let other = s.add(Read).named("unknown").of("no such type");
+    other.stream(written.stream);
+    let world = s.add(Write).named("world_written");
+    world.value(s.input("world"));
+    let given = s.add(Write).named("volume_written");
+    given.value(s.add(ChangesVolume::DenseGrid).named("grid").volume);
+    s.output(written.stream);
     refused(&s, Why::MissingInput, "unbound", "`value`");
     refused(&s, Why::Unknown, "untold", "`of`");
     refused(&s, Why::Unknown, "unknown", "`no such type`");
@@ -257,16 +261,16 @@ impl Way for Turned {
 /// written once more by a node given none.
 fn turned() -> Structure {
     let s = Structure::default();
-    let source = s.node("planted_numbers").named("source");
-    let written = s.node("write").named("written").choice(mr_core::way::<Turned>());
-    written.read("value", source.out("numbers"));
-    let read = s.node("read").named("read").of("planted numbers").choice(mr_core::way::<Turned>());
-    read.read("stream", written.out("stream"));
-    let again = s.node("write").named("again");
-    again.read("value", read.out("value"));
-    s.output(read.out("value")).named("o");
-    s.output(written.out("stream")).named("bytes");
-    s.output(again.out("stream")).named("more");
+    let source = s.add(Planted::PlantedNumbers).named("source");
+    let written = s.add(Write).named("written").choice(mr_core::way::<Turned>());
+    written.value(source.out(Out::numbers));
+    let read = s.add(Read).named("read").of("planted numbers").choice(mr_core::way::<Turned>());
+    read.stream(written.stream);
+    let again = s.add(Write).named("again");
+    again.value(read.value);
+    s.output(read.value).named("o");
+    s.output(written.stream).named("bytes");
+    s.output(again.stream).named("more");
     s
 }
 
@@ -339,31 +343,33 @@ ways! {
 #[test]
 fn a_choice_that_cannot_be_given_is_refused_by_name() {
     let lib = library(both);
-    let given = |choices: Vec<mr_core::Choice>, component: &str| {
+    let given = |choices: Vec<mr_core::Choice>, numbers: bool| {
         let s = Structure::default();
-        let source = s.node("planted_numbers").named("source");
-        let node = s.node(component).named("node");
-        choices.into_iter().for_each(|c| _ = node.choice(c));
-        if component == "write" {
-            node.read("value", source.out("numbers"));
-            s.output(node.out("stream")).named("o");
+        let source = s.add(Planted::PlantedNumbers).named("source");
+        if numbers {
+            let node = s.add(Planted::PlantedNumbers).named("node");
+            choices.into_iter().for_each(|c| _ = node.choice(c));
+            s.output(node.out(Out::numbers)).named("o");
         } else {
-            s.output(node.out("numbers")).named("o");
+            let node = s.add(Write).named("node");
+            choices.into_iter().for_each(|c| _ = node.choice(c));
+            node.value(source.out(Out::numbers));
+            s.output(node.stream).named("o");
         }
         let a = s.assembled(lib.clone()).unwrap();
         Program::refused(&a.structure, &a.library, Options::default())
     };
     let way = mr_core::way::<Turned>;
-    assert!(given(vec![way()], "write").is_empty());
+    assert!(given(vec![way()], false).is_empty());
     let cases = [
-        (vec![mr_core::way::<ShiftedAgain>()], "write", Why::Twice, "the way `shifted`"),
-        (vec![way(), mr_core::way::<TurnedAgain>()], "write", Why::Twice, "the way `turned`"),
-        (vec![mr_core::way::<SameKnob>()], "write", Why::Twice, "`more`"),
-        (vec![mr_core::way::<OfText>()], "write", Why::TypeMismatch, "`planted numbers`"),
-        (vec![way()], "planted_numbers", Why::Conflict, "the way `turned`"),
+        (vec![mr_core::way::<ShiftedAgain>()], false, Why::Twice, "the way `shifted`"),
+        (vec![way(), mr_core::way::<TurnedAgain>()], false, Why::Twice, "the way `turned`"),
+        (vec![mr_core::way::<SameKnob>()], false, Why::Twice, "`more`"),
+        (vec![mr_core::way::<OfText>()], false, Why::TypeMismatch, "`planted numbers`"),
+        (vec![way()], true, Why::Conflict, "the way `turned`"),
     ];
-    for (choices, component, why, named) in cases {
-        let all = given(choices, component);
+    for (choices, numbers, why, named) in cases {
+        let all = given(choices, numbers);
         assert!(all.len() == 1 && all[0] == (why, "node") && all[0].reason.contains(named), "{why:?}, {named}: {all:?}");
     }
     // Compiled with a library not holding it.
@@ -392,10 +398,10 @@ impl Way for Lossy {
 fn a_programs_own_way_that_loses_what_it_says_it_keeps_is_caught_by_its_name() {
     let checked = |choice: mr_core::Choice| {
         let s = Structure::default();
-        let source = s.node("planted_numbers").named("source");
-        let node = s.node("write").named("node").choice(choice);
-        node.read("value", source.out("numbers"));
-        s.output(node.out("stream")).named("o");
+        let source = s.add(Planted::PlantedNumbers).named("source");
+        let node = s.add(Write).named("node").choice(choice);
+        node.value(source.out(Out::numbers));
+        s.output(node.stream).named("o");
         mr_parts::host::checks(&s.assembled(library(both)).unwrap(), &mr_core::check::Sampling::default())
     };
     let lossy = checked(mr_core::way::<Lossy>());
@@ -414,7 +420,7 @@ fn the_ways_of_an_edge_type_a_programs_own_component_carries_are_held_to_what_th
     let checked = |port: fn(&'static str) -> Port| {
         let s = Structure::default();
         let own = s.own_node("own_numbers", move || source(port)).named("source");
-        s.output(own.out("numbers")).named("o");
+        s.output(own.out(Out::numbers)).named("o");
         let checked = mr_parts::host::checks(&s.assembled(mr_parts::library()).unwrap(), &mr_core::check::Sampling::default());
         let of_the_type = |all: &[String]| all.iter().filter(|l| l.starts_with("`planted numbers`")).cloned().collect::<Vec<_>>();
         (of_the_type(&checked.failures), of_the_type(&checked.lines))
@@ -433,13 +439,13 @@ fn a_node_of_no_known_type_set_by_a_modes_name_is_refused_for_the_type_alone() {
     let lib = library(both);
     let refused = |settings: &[&str], in_program: bool| {
         let s = Structure::default();
-        let source = s.node("planted_numbers").named("source");
-        let written = s.node("write").named("written").knob("way", "shifted");
-        written.read("value", source.out("numbers"));
-        let read = s.node("read").named("read").of("no such type");
+        let source = s.add(Planted::PlantedNumbers).named("source");
+        let written = s.add(Write).named("written").knob("way", "shifted");
+        written.value(source.out(Out::numbers));
+        let read = s.add(Read).named("read").of("no such type");
         let read = if in_program { read.knob("way", "shifted") } else { read };
-        read.read("stream", written.out("stream"));
-        s.output(read.out("value")).named("o");
+        read.stream(written.stream);
+        s.output(read.value).named("o");
         let mut a = s.assembled(lib.clone()).unwrap_or_else(|e| panic!("{e}"));
         Settings::parse(settings.iter().copied()).unwrap().apply(&mut a.structure, &a.library, &[]).unwrap_or_else(|e| panic!("{e}"));
         Program::refused(&a.structure, &a.library, Options::default())
@@ -469,10 +475,10 @@ impl Way for TurnedBack {
 fn a_node_given_another_way_of_the_same_name_is_made_anew() {
     let made = |choice: mr_core::Choice| {
         let s = Structure::default();
-        let source = s.node("planted_numbers").named("source");
-        let node = s.node("write").named("node").choice(choice).knob("way", "turned");
-        node.read("value", source.out("numbers"));
-        s.output(node.out("stream")).named("o");
+        let source = s.add(Planted::PlantedNumbers).named("source");
+        let node = s.add(Write).named("node").choice(choice).knob("way", "turned");
+        node.value(source.out(Out::numbers));
+        s.output(node.stream).named("o");
         s.assembled(library(both)).unwrap()
     };
     let (one, other) = (made(mr_core::way::<Turned>()), made(mr_core::way::<TurnedBack>()));

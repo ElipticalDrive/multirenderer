@@ -15,8 +15,12 @@ use mr_parts::image::Image;
 use mr_parts::planted::{self, once};
 use mr_core::feed::Generated;
 use mr_testing::{built, edge_mut, end, fed_by, link};
+use mr_core::structure::Part as _;
+use mr_parts::parts::{ChangesVolume, LightShares, LitShading, QueryHits, ViewCamera, VolumeQuery};
 
-mr_core::roles! { out { table, out } }
+mr_core::roles! { in { p, q, transmission, view } out { table, out } }
+
+mr_core::parts! { Planted { Table = "table", Maybe = "maybe" } }
 
 const SCREEN: [u32; 2] = [64, 40];
 
@@ -112,32 +116,32 @@ fn every_native_component_with_open_functions_states_its_element_functions() {
 fn shadowed(query: &str) -> BuiltStructure {
     built(|s| {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200).field("lighting", 1).field("transparency", 1);
-        let cam = s.node("pinhole_camera").named("cam");
-        cam.read("view", view);
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        cam.view(view);
         let world = s.input("world").named("world");
-        let store = s.node("dense_grid").named("store");
-        let walk = s.node("dda").named("walk");
-        let plain = s.node("brute_walk").named("plain");
-        let prim = s.node("primary").named("prim");
-        let shade = s.node("lit_shade").named("shade");
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        let walk = s.add(VolumeQuery::Dda).named("walk");
+        let plain = s.add(VolumeQuery::BruteWalk).named("plain");
+        let prim = s.add(QueryHits::Primary).named("prim");
+        let shade = s.add(LitShading::LitShade).named("shade");
         let light = s.input("light list").named("light");
-        store.read("changes", world);
-        walk.read("volume", store.out("volume"));
-        plain.read("volume", store.out("volume"));
-        prim.read("camera", cam.out("camera"));
-        prim.read("query", walk.out("query"));
-        shade.read("hits", prim.out("hits"));
-        shade.read("materials", world);
-        shade.read("sky", world);
-        shade.read("lights", light);
-        shade.read("camera", cam.out("camera"));
+        store.changes(world);
+        walk.volume(store.volume);
+        plain.volume(store.volume);
+        prim.camera(cam.camera);
+        prim.query(walk.query);
+        shade.hits(prim.hits);
+        shade.materials(world);
+        shade.sky(world);
+        shade.lights(light);
+        shade.camera(cam.camera);
         let caster = if query == "walk" { walk } else { plain };
-        shade.read("query", caster.out("query"));
-        shade.read("transmission", world);
-        mr_testing::shared(s, "light_rays", None, view, light, [cam, caster, prim, shade]).read("transmission", world);
-        prim.read("view", view);
-        shade.read("view", view);
-        s.output(shade.out("colour")).named("image");
+        shade.query(caster.query);
+        shade.transmission(world);
+        mr_testing::shared(s, LightShares::LightRays, None, view, light, (cam, caster, prim, shade)).read(In::transmission, world);
+        prim.view(view);
+        shade.view(view);
+        s.output(shade.colour).named("image");
     })
 }
 
@@ -211,18 +215,18 @@ fn a_caller_of_open_functions_that_may_be_missing_is_built_with_and_without_them
         code: vec![(apis.0, once::MAYBE)],
         ..Component::new("A planted part.", mr_core::node_maker(|_| Box::new(once::Maybe)))
     };
-    lib.components_mut().extend([("table", mr_core::component_maker(gives)), ("maybe", mr_core::component_maker(maybe))]);
+    lib.components_mut().extend([(Planted::Table.name(), mr_core::component_maker(gives)), (Planted::Maybe.name(), mr_core::component_maker(maybe))]);
     for (bound, shine, want) in [(true, 1, 38 + 52), (false, 1, 38 + 1), (true, 0, 38 + 1)] {
         let g = built(|s| {
             let view = s.input("Vec<Sight<0>>").named("v").field("shine", shine);
-            let [p, q] = ["p", "q"].map(|n| s.node("table").named(n));
-            let m = s.node("maybe").named("m");
-            m.read("p", p.out("table"));
+            let [p, q] = ["p", "q"].map(|n| s.add(Planted::Table).named(n));
+            let m = s.add(Planted::Maybe).named("m");
+            m.read(In::p, p.out(Out::table));
             if bound {
-                m.read("q", q.out("table"));
+                m.read(In::q, q.out(Out::table));
             }
-            m.read("view", view);
-            s.output(m.out("out")).named("out");
+            m.read(In::view, view);
+            s.output(m.out(Out::out)).named("out");
         });
         for fuse in [false, true] {
             let options = Options { fuse, builds: Builds::Wait, swap_checks: 0, ..Options::default() };

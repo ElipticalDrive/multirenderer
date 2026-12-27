@@ -16,7 +16,7 @@ use std::sync::{
 };
 
 use mr_core::check::{Sampling, Score, check};
-use mr_core::structure::Settings;
+use mr_core::structure::{Part as _, Settings};
 use mr_core::{PortRole, picked};
 use mr_core::known::{self, Expect, Frame, Known, given};
 use mr_core::{
@@ -27,7 +27,16 @@ use mr_core::{
 use mr_parts::planted::{self, nested};
 use mr_testing::{built, placed};
 
-mr_core::roles! { in { t, size, r#in, hint, a, b, now, before, beside } out { out, v } }
+mr_core::roles! { in { t, size, r#in, hint, a, b, now, before, beside, v } out { out, v, size } }
+
+mr_core::parts! {
+    Planted {
+        Size = "size", GiveNest = "give_nest", MemberSource = "member_source",
+        WordsSource = "words_source", TakesHint = "takes_hint", More = "more", Few = "few",
+        Minus = "minus", Ramp = "ramp", Plant = "plant", ReadTree = "read_tree", ReadA = "read_a",
+        ReadU = "read_u",
+    }
+}
 
 const N: u32 = 16;
 
@@ -174,31 +183,31 @@ fn read_u() -> Component {
 fn library() -> Library {
     let mut lib = mr_parts::library();
     lib.components_mut().extend([
-        ("size", mr_core::component_maker(|| planted::size(&[N, 1], apis()))),
-        ("give_nest", mr_core::component_maker(give)),
-        ("read_a", mr_core::component_maker(read_a)),
-        ("read_u", mr_core::component_maker(read_u)),
+        (Planted::Size.name(), mr_core::component_maker(|| planted::size(&[N, 1], apis()))),
+        (Planted::GiveNest.name(), mr_core::component_maker(give)),
+        (Planted::ReadA.name(), mr_core::component_maker(read_a)),
+        (Planted::ReadU.name(), mr_core::component_maker(read_u)),
     ]);
     lib
 }
 
 /// The planted structure, its provider and readers in unit `gpu` if `gpu`; `readers` of them.
-fn structure(gpu: bool, readers: &[&str]) -> BuiltStructure {
+fn structure(gpu: bool, readers: &[Planted]) -> BuiltStructure {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
-        let n = s.node("size").named("n");
-        let t = placed(s.node("give_nest").named("t"), gpu);
+        let n = s.add(Planted::Size).named("n");
+        let t = placed(s.add(Planted::GiveNest).named("t"), gpu);
         for r in readers {
-            let reader = placed(s.node(r).named(r), gpu);
-            reader.read("size", n.out("size"));
-            reader.read("t", t.out("out"));
-            s.output(reader.out("out")).named(r);
+            let reader = placed(s.add(*r).named(r.name()), gpu);
+            reader.read(In::size, n.out(Out::size));
+            reader.read(In::t, t.out(Out::out));
+            s.output(reader.out(Out::out)).named(r.name());
         }
     })
 }
 
 /// A reader by name and the values it reads, before it adds 100.
-type Reads = (&'static str, fn(u32) -> u32);
+type Reads = (Planted, fn(u32) -> u32);
 
 /// A node giving members and nodes reading a member and a member of a member, by the open
 /// functions of each, equal on the CPU and on the GPU; read alone, each member is given alone.
@@ -206,10 +215,10 @@ type Reads = (&'static str, fn(u32) -> u32);
 fn members_and_members_of_members_are_given_and_read_on_the_gpu_by_their_dotted_names() {
     let lib = library();
     let want = |f: fn(u32) -> u32| (0..N).map(|k| f(k) + 100).collect::<Vec<u32>>();
-    let (a, u): (Reads, Reads) = (("read_a", of_a), ("read_u", of_u));
+    let (a, u): (Reads, Reads) = ((Planted::ReadA, of_a), (Planted::ReadU, of_u));
     for on_gpu in [false, true] {
         for readers in [&[a, u][..], &[a], &[u]] {
-            let names: Vec<&str> = readers.iter().map(|r| r.0).collect();
+            let names: Vec<Planted> = readers.iter().map(|r| r.0).collect();
             let what = format!("{names:?} {}", if on_gpu { "on the gpu" } else { "on the cpu" });
             let mut p = match mr_core::Program::compile(&structure(on_gpu, &names), &lib) {
                 Ok(p) => p,
@@ -222,7 +231,7 @@ fn members_and_members_of_members_are_given_and_read_on_the_gpu_by_their_dotted_
             for frame in 0..2 {
                 let out = stored_words(&mut p);
                 for (r, f) in readers {
-                    assert_eq!(out[*r], want(*f), "{what}, frame {frame}");
+                    assert_eq!(out[r.name()], want(*f), "{what}, frame {frame}");
                 }
             }
         }
@@ -628,20 +637,20 @@ fn an_edge_into_an_optional_input_waits_unread_for_a_component_having_it() {
     let mut lib = hinted_library();
     let counted = runs.clone();
     lib.components_mut().extend([
-        ("member_source", mr_core::component_maker(|| Component { meta: &[], ..seeded::<true>() })),
-        ("words_source", mr_core::component_maker(move || {
+        (Planted::MemberSource.name(), mr_core::component_maker(|| Component { meta: &[], ..seeded::<true>() })),
+        (Planted::WordsSource.name(), mr_core::component_maker(move || {
             let runs = counted.clone();
             Component { meta: &[], new: Arc::new(move |_| Box::new(Counted(runs.clone()))), ..seeded::<false>() }
         })),
         ("lacks_hint", mr_core::component_of::<Up>(|| hinted(UNSTATED, None))),
-        ("takes_hint", mr_core::component_of::<Up>(|| hinted(REFERENCE, Some(0)))),
+        (Planted::TakesHint.name(), mr_core::component_of::<Up>(|| hinted(REFERENCE, Some(0)))),
     ]);
     let first = built(|s| {
-        let (member, words) = (s.node("member_source").named("member"), s.node("words_source").named("words"));
-        let up = s.node("takes_hint").named("up");
-        up.read("in", member.out("out"));
-        up.read("hint", words.out("out"));
-        s.output(up.out("out")).named("out");
+        let (member, words) = (s.add(Planted::MemberSource).named("member"), s.add(Planted::WordsSource).named("words"));
+        let up = s.add(Planted::TakesHint).named("up");
+        up.read(In::r#in, member.out(Out::out));
+        up.read(In::hint, words.out(Out::out));
+        s.output(up.out(Out::out)).named("out");
     });
     let mut g = first.clone();
     // One more where the hint is not given, two where it is.
@@ -761,15 +770,15 @@ fn a_node_writes_an_output_standing_as_one_member() {
     let source = |out, off| Component { meta: &[], outputs: vec![out], ..up(&[("is", "generator")], off) };
     let mut lib = duo_library();
     lib.components_mut().extend([
-        ("minus", mr_core::component_maker(|| minus(duo("out").gives("a")))),
-        ("more", mr_core::component_maker(move || source(duo("out").gives("a"), 3))),
-        ("few", mr_core::component_maker(move || source(listed("out"), 0))),
+        (Planted::Minus.name(), mr_core::component_maker(|| minus(duo("out").gives("a")))),
+        (Planted::More.name(), mr_core::component_maker(move || source(duo("out").gives("a"), 3))),
+        (Planted::Few.name(), mr_core::component_maker(move || source(listed("out"), 0))),
     ]);
     let g = built(|s| {
-        let (more, few, minus) = (s.node("more"), s.node("few"), s.node("minus"));
-        minus.read("a", more.out("out"));
-        minus.read("b", few.out("out"));
-        s.output(minus.out("out")).named("shown");
+        let (more, few, minus) = (s.add(Planted::More), s.add(Planted::Few), s.add(Planted::Minus));
+        minus.read(In::a, more.out(Out::out));
+        minus.read(In::b, few.out(Out::out));
+        s.output(minus.out(Out::out)).named("shown");
     });
     let mut p = mr_core::Program::compile(&g, &lib).unwrap_or_else(|e| panic!("{e:?}"));
     for frame in 0..2 {
@@ -911,20 +920,20 @@ fn read_tree() -> Component {
 fn reads_two_nested_members(fuse: bool) {
     let mut lib = mr_parts::library();
     lib.components_mut().extend([
-        ("size", mr_core::component_maker(|| planted::size(&TREE_SIZE, apis()))),
-        ("ramp", mr_core::component_maker(ramp)),
-        ("plant", mr_core::component_maker(plant)),
-        ("read_tree", mr_core::component_maker(read_tree)),
+        (Planted::Size.name(), mr_core::component_maker(|| planted::size(&TREE_SIZE, apis()))),
+        (Planted::Ramp.name(), mr_core::component_maker(ramp)),
+        (Planted::Plant.name(), mr_core::component_maker(plant)),
+        (Planted::ReadTree.name(), mr_core::component_maker(read_tree)),
     ]);
     let g = built(|s| {
-        let (size, ramp, plant) = (s.node("size").named("size"), s.node("ramp"), s.node("plant"));
-        let r = s.node("read_tree").named("r");
-        ramp.read("size", size.out("size"));
-        r.read("size", size.out("size"));
-        let edge = r.read("v", ramp.out("v"));
+        let (size, ramp, plant) = (s.add(Planted::Size).named("size"), s.add(Planted::Ramp), s.add(Planted::Plant));
+        let r = s.add(Planted::ReadTree).named("r");
+        ramp.read(In::size, size.out(Out::size));
+        r.read(In::size, size.out(Out::size));
+        let edge = r.read(In::v, ramp.out(Out::v));
         if fuse { edge.fuse() } else { edge.apart() };
-        r.read("t", plant.out("out"));
-        s.output(r.out("out")).named("shown");
+        r.read(In::t, plant.out(Out::out));
+        s.output(r.out(Out::out)).named("shown");
     });
     let wait = Options { builds: Builds::Wait, ..Options::default() };
     let mut p = mr_core::Program::compile_with(&g, &lib, wait).unwrap_or_else(|e| panic!("{e:?}"));

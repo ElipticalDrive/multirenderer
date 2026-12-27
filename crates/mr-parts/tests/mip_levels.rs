@@ -7,6 +7,12 @@ use mr_core::{Builds, BuiltStructure, Options, Program};
 use mr_parts::Fed;
 use mr_testing::recorded;
 use mr_testing::{built, placed, spine, unopened};
+use mr_parts::parts::{
+    ChangesVolume, LightShares, LitShading, MappedQuery, Nodes, PicturesLevels, QueryHits, Shading,
+    TrianglesQuery, ViewCamera, VolumeQuery,
+};
+
+mr_core::roles! { in { camera, levels, pictures, query } }
 
 const SIDE: u32 = 33;
 
@@ -22,17 +28,17 @@ fn scene(asked: bool, levels: bool) -> BuiltStructure {
             view = view.field("mip_levels", 1).field("footprint", 1);
         }
         let cells = s.input("world").named("cells");
-        let cam = s.node("pinhole_camera").named("cam");
-        let store = s.node("dense_grid").named("store");
-        let walk = s.node("brute_walk").named("walk");
-        let prim = s.node("pixel_rays").named("prim");
-        let shade = s.node("material_shade").named("shade");
-        spine(s, view, cells, [cam, store, walk, prim, shade]);
-        shade.read("pictures", cells);
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        let walk = s.add(VolumeQuery::BruteWalk).named("walk");
+        let prim = s.add(QueryHits::PixelRays).named("prim");
+        let shade = s.add(Shading::MaterialShade).named("shade");
+        spine(s, view, cells, (cam, store, walk, prim, shade));
+        shade.pictures(cells);
         if levels {
-            let lv = s.node("picture_levels").named("lv");
-            lv.read("pictures", cells);
-            shade.read("levels", lv.out("levels"));
+            let lv = s.add(PicturesLevels::PictureLevels).named("lv");
+            lv.pictures(cells);
+            shade.levels(lv.levels);
         }
     })
 }
@@ -80,9 +86,9 @@ fn the_reference_shows_far_textures_by_their_means() {
 /// `shader` (a shader of either type) on the world with pictures per side, seen far away and
 /// aslant, the view requesting mip levels and the footprint when `asked` (the levels fed), the
 /// stages but the levels on the GPU when `gpu`. Its other inputs are wired by their names.
-fn shaded(shader: &str, asked: bool, gpu: bool) -> BuiltStructure {
+fn shaded(shader: Nodes, asked: bool, gpu: bool) -> BuiltStructure {
     let lib = mr_parts::library();
-    let c = lib.component(shader).expect("a shader");
+    let c = lib.component(shader.name()).expect("a shader");
     let ports: Vec<&str> = c.inputs.iter().map(|p| p.name).collect();
     // Lighting requested where it is a feature of the shader (a shader always lit states none).
     let lit = c.inputs.iter().any(|p| p.only_with.iter().any(|f| f.name == "lighting"));
@@ -95,26 +101,26 @@ fn shaded(shader: &str, asked: bool, gpu: bool) -> BuiltStructure {
             view = view.field("mip_levels", 1).field("footprint", 1);
         }
         let cells = s.input("world").named("cells");
-        let cam = placed(s.node("pinhole_camera").named("cam"), unit);
-        let store = placed(s.node("dense_grid").named("store"), unit);
-        let walk = placed(s.node("dda").named("walk"), unit);
-        let prim = placed(s.node("primary").named("prim"), unit);
-        let shade = placed(s.node(shader).named("shade"), unit);
-        spine(s, view, cells, [cam, store, walk, prim, shade]);
-        shade.read("pictures", cells);
+        let cam = placed(s.add(ViewCamera::PinholeCamera).named("cam"), unit);
+        let store = placed(s.add(ChangesVolume::DenseGrid).named("store"), unit);
+        let walk = placed(s.add(VolumeQuery::Dda).named("walk"), unit);
+        let prim = placed(s.add(QueryHits::Primary).named("prim"), unit);
+        let shade = placed(s.add(shader).named("shade"), unit);
+        spine(s, view, cells, (cam, store, walk, prim, shade));
+        shade.read(In::pictures, cells);
         if ports.contains(&"camera") {
-            shade.read("camera", cam.out("camera"));
+            shade.read(In::camera, cam.camera);
         }
         if ports.contains(&"query") {
-            shade.read("query", walk.out("query"));
+            shade.read(In::query, walk.query);
         }
         if ports.contains(&"share") {
-            mr_testing::shared(s, "light_rays", unit, view, cells, [cam, walk, prim, shade]);
+            mr_testing::shared(s, LightShares::LightRays, unit, view, cells, (cam, walk, prim, shade));
         }
         if asked {
-            let lv = s.node("picture_levels").named("lv");
-            lv.read("pictures", cells);
-            shade.read("levels", lv.out("levels"));
+            let lv = s.add(PicturesLevels::PictureLevels).named("lv");
+            lv.pictures(cells);
+            shade.read(In::levels, lv.levels);
         }
     })
 }
@@ -126,13 +132,13 @@ fn shaded(shader: &str, asked: bool, gpu: bool) -> BuiltStructure {
 #[test]
 fn every_shader_shows_far_textures_by_their_levels() {
     let _keep = mr_core::Keep::new();
-    for shader in ["face_shade", "lit_shade"] {
+    for shader in [Nodes::Shading(Shading::FaceShade), Nodes::LitShading(LitShading::LitShade)] {
         for gpu in [false, true] {
             let Some(levels) = image(&shaded(shader, true, gpu)) else {
-                eprintln!("{shader} gpu {gpu}: its devices cannot be opened here, skipped");
+                eprintln!("{shader:?} gpu {gpu}: its devices cannot be opened here, skipped");
                 continue;
             };
-            assert_ne!(Some(levels), image(&shaded(shader, false, gpu)), "{shader}, gpu {gpu}: the levels change nothing far away");
+            assert_ne!(Some(levels), image(&shaded(shader, false, gpu)), "{shader:?}, gpu {gpu}: the levels change nothing far away");
         }
     }
 }
@@ -155,19 +161,19 @@ fn a_picture_shows_where_no_material_has_a_colour() {
     let mut all = mr_parts::worlds();
     all.retain(|w| w.0 == mr_testing::pictured_by_side());
     all[0].1.feed = colourless;
-    for shader in ["face_shade", "lit_shade"] {
+    for shader in [Nodes::Shading(Shading::FaceShade), Nodes::LitShading(LitShading::LitShade)] {
         for gpu in [false, true] {
             let g = shaded(shader, false, gpu);
             let (Some(with), Some(without)) = (image(&g), image_among(&g, &all)) else {
-                eprintln!("{shader} gpu {gpu}: its devices cannot be opened here, skipped");
+                eprintln!("{shader:?} gpu {gpu}: its devices cannot be opened here, skipped");
                 continue;
             };
             let (with, without) = (with.as_chunks::<3>().0, without.as_chunks::<3>().0);
             let changed: Vec<_> = with.iter().zip(without).filter(|(a, b)| a != b).map(|(_, b)| b.map(f32::from_bits)).collect();
-            assert!(changed.iter().all(|c| *c == [0.0; 3]), "{shader}, gpu {gpu}: {changed:?}");
+            assert!(changed.iter().all(|c| *c == [0.0; 3]), "{shader:?}, gpu {gpu}: {changed:?}");
             // The first pixel, a corner's, sees the sky.
             let pictured = with.iter().zip(without).filter(|(a, b)| a == b && **a != with[0] && a.map(f32::from_bits) != [0.0; 3]).count();
-            assert!(pictured > 0, "{shader}, gpu {gpu}: no picture shows, {} pixels turned black", changed.len());
+            assert!(pictured > 0, "{shader:?}, gpu {gpu}: no picture shows, {} pixels turned black", changed.len());
         }
     }
 }
@@ -202,13 +208,13 @@ fn texel(i: u8) -> [f32; 3] {
 /// The -z side of the block of [`sixteen`], or in its place a square of two triangles showing its
 /// picture as it does, `copies` of it where some are given, seen at (4.3, 0.6) from `far` before it
 /// with mip levels: the pixel in the middle. `None` where the device does not open here.
-fn middle(far: f32, mesh: Option<&[f32]>, parts: [&str; 5], gpu: bool) -> Option<[f32; 3]> {
+fn middle(far: f32, mesh: Option<&[f32]>, parts: Parts, gpu: bool) -> Option<[f32; 3]> {
     aslant([far, 0.0], 1, mesh, parts, gpu)
 }
 
 /// The structure [`aslant`] shows, all but the mesh's own query on the GPU where `gpu`.
-fn square([far, lean]: [f32; 2], most: i32, mesh: Option<&[f32]>, parts: [&str; 5], gpu: bool) -> BuiltStructure {
-    let [rays, shader, walk, tris, mapped] = parts;
+fn square([far, lean]: [f32; 2], most: i32, mesh: Option<&[f32]>, parts: Parts, gpu: bool) -> BuiltStructure {
+    let (rays, shader, walk, tris, mapped) = parts;
     built(|s| {
         let unit = gpu.then(|| s.unit(&["gpu"]));
         let view = s.input("camera data").named("view").field("w", f64::from(SIDE)).field("h", f64::from(SIDE));
@@ -216,43 +222,43 @@ fn square([far, lean]: [f32; 2], most: i32, mesh: Option<&[f32]>, parts: [&str; 
         let view = view.field("textures", 1).field("mip_levels", 1).field("footprint", 1).field("lighting", 0).field("anisotropy", most);
         view.field("mesh_textures", i32::from(mesh.is_some()));
         let cells = s.input("world").named("cells");
-        let cam = s.node("pinhole_camera").named("cam");
-        let stage = |c: &str, id: &str| placed(s.node(c).named(id), unit);
-        let (prim, shade, lv) = (stage(rays, "prim"), stage(shader, "shade"), s.node("picture_levels").named("lv"));
-        cam.read("view", view);
-        prim.read("camera", cam.out("camera"));
-        prim.read("view", view);
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let (prim, shade, lv) = (placed(s.add(rays).named("prim"), unit), placed(s.add(shader).named("shade"), unit), s.add(PicturesLevels::PictureLevels).named("lv"));
+        cam.view(view);
+        prim.camera(cam.camera);
+        prim.view(view);
         if let Some(copies) = mesh {
-            let (square, tris, map) = (s.input("triangles").named("mesh"), s.node(tris).named("tris"), stage(mapped, "map"));
-            tris.read("triangles", square);
-            map.read("inner", tris.out("query"));
-            map.read("triangles", square);
-            map.read("view", view);
+            let (square, tris, map) = (s.input("triangles").named("mesh"), s.add(tris).named("tris"), placed(s.add(mapped).named("map"), unit));
+            tris.triangles(square);
+            map.inner(tris.query);
+            map.triangles(square);
+            map.view(view);
             if !copies.is_empty() {
                 let copies = s.input("instances").named("copies");
-                tris.read("instances", copies);
-                map.read("instances", copies);
+                tris.instances(copies);
+                map.instances(copies);
             }
-            prim.read("query", map.out("query"));
+            prim.query(map.query);
         } else {
-            let (store, walk) = (s.node("dense_grid").named("store"), stage(walk, "walk"));
-            store.read("changes", cells);
-            walk.read("volume", store.out("volume"));
-            prim.read("query", walk.out("query"));
+            let (store, walk) = (s.add(ChangesVolume::DenseGrid).named("store"), placed(s.add(walk).named("walk"), unit));
+            store.changes(cells);
+            walk.volume(store.volume);
+            prim.query(walk.query);
         }
-        shade.read("hits", prim.out("hits"));
-        lv.read("pictures", cells);
-        for port in ["materials", "lights", "sky", "pictures"] {
-            shade.read(port, cells);
-        }
-        shade.read("levels", lv.out("levels"));
-        shade.read("view", view);
-        s.output(shade.out("colour")).named("image");
+        shade.hits(prim.hits);
+        lv.pictures(cells);
+        shade.materials(cells);
+        shade.lights(cells);
+        shade.sky(cells);
+        shade.pictures(cells);
+        shade.levels(lv.levels);
+        shade.view(view);
+        s.output(shade.colour).named("image");
     })
 }
 
 /// [`middle`], the eye `lean` to the side for each 1 before it, a read taking at most `most` samples.
-fn aslant(from: [f32; 2], most: i32, mesh: Option<&[f32]>, parts: [&str; 5], gpu: bool) -> Option<[f32; 3]> {
+fn aslant(from: [f32; 2], most: i32, mesh: Option<&[f32]>, parts: Parts, gpu: bool) -> Option<[f32; 3]> {
     let g = square(from, most, mesh, parts, gpu);
     // The side as it is seen from -z: its picture's top left at the block's greatest x and y.
     let corner = |[x, y]: [f32; 2]| ([x, y, 0.0], [5.0 - x, 1.0 - y]);
@@ -287,11 +293,14 @@ fn aslant(from: [f32; 2], most: i32, mesh: Option<&[f32]>, parts: [&str; 5], gpu
     Some(shown.0[(SIDE / 2 * SIDE + SIDE / 2) as usize])
 }
 
+/// The rays, the shading, the walk of cells, the query of triangles and what maps its pictures.
+type Parts = (QueryHits, Shading, VolumeQuery, TrianglesQuery, MappedQuery);
+
 /// The references, the techniques on the CPU and those on the GPU.
-const WAYS: [([&str; 5], bool); 3] = [
-    (["pixel_rays", "material_shade", "brute_walk", "triangle_walk", "mapped_reference"], false),
-    (["primary", "face_shade", "dda", "triangle_bvh", "mapped_by_weights"], false),
-    (["primary", "face_shade", "dda", "triangle_bvh", "mapped_by_weights"], true),
+const WAYS: [(Parts, bool); 3] = [
+    ((QueryHits::PixelRays, Shading::MaterialShade, VolumeQuery::BruteWalk, TrianglesQuery::TriangleWalk, MappedQuery::MappedReference), false),
+    ((QueryHits::Primary, Shading::FaceShade, VolumeQuery::Dda, TrianglesQuery::TriangleBvh, MappedQuery::MappedByWeights), false),
+    ((QueryHits::Primary, Shading::FaceShade, VolumeQuery::Dda, TrianglesQuery::TriangleBvh, MappedQuery::MappedByWeights), true),
 ];
 
 fn alike(a: [f32; 3], b: [f32; 3]) -> bool {
@@ -307,7 +316,7 @@ fn alike(a: [f32; 3], b: [f32; 3]) -> bool {
 fn a_mesh_shows_the_level_of_the_texels_it_holds_per_unit() {
     let _keep = mr_core::Keep::new();
     for (parts, gpu) in WAYS {
-        let name = format!("{} gpu {gpu}", parts[1]);
+        let name = format!("{:?} gpu {gpu}", parts.1);
         let Some(near) = middle(5.0, None, parts, gpu) else {
             eprintln!("{name}: no device, skipped");
             continue;
@@ -347,11 +356,11 @@ fn a_mesh_at_a_grazing_angle_is_read_along_its_footprint_as_a_side_is() {
         for (what, mesh) in [("the block's side", None), ("the triangles", Some(&[][..]))] {
             for (most, want) in [(1, all), (4, row), (16, row)] {
                 let Some(got) = aslant([2.0, 3.75], most, mesh, parts, gpu) else {
-                    eprintln!("{} gpu {gpu}: no device, skipped", parts[1]);
+                    eprintln!("{:?} gpu {gpu}: no device, skipped", parts.1);
                     continue;
                 };
                 if !alike(got, want) {
-                    wrong.push(format!("{} gpu {gpu}, {what} by {most} samples: {got:?}, not {want:?}", parts[1]));
+                    wrong.push(format!("{:?} gpu {gpu}, {what} by {most} samples: {got:?}, not {want:?}", parts.1));
                 }
             }
         }

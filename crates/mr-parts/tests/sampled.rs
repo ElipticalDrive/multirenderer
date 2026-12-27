@@ -46,7 +46,7 @@ use mr_core::check::Compared;
 use mr_core::feed::Generated;
 use mr_core::guard::Records;
 use mr_core::sample::{Feeds, NODES, draws, sample, sample_from, sizes};
-use mr_core::structure::{NodeSpec, Structure, written};
+use mr_core::structure::{NodeSpec, Structure, by_name};
 use mr_core::{
     Access, Builds, Component, Domain, DynNode, EdgeHow, EdgeOf, FnDecl, BuiltStructure,
     InputElement, InputRole, Io, Library, Meaning, Merge, MetaField, MetaValue, NodeType, Options,
@@ -54,8 +54,14 @@ use mr_core::{
 };
 use std::sync::OnceLock;
 use std::time::Duration;
+use mr_parts::parts::{
+    ChangesQuery, ChangesVolume, ColourHistory, LightShares, LitShading, QueryHits, QuerySamples,
+    Shading, SkyOpennesses, TiledHits, Tone, ViewCamera, VolumeQuery, VolumeSamples, WorldSight,
+};
 
 mr_core::roles! { in { r#in } out { out } }
+
+mr_core::parts! { Planted { Every = "every", Slow = "slow", None = "none", Counts = "counts" } }
 
 /// Seeds sampled by default.
 const SEEDS: u64 = 100;
@@ -104,12 +110,12 @@ const REPLAY: &[Held] = &[
             let k_gpu = s.unit(&["gpu"]).named("k_gpu");
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("world").named("i1");
-            let n0 = s.node("query_probe").named("n0").within(k_gpu).api("wgsl").knob("seed", 47341);
-            let n1 = s.node("hardware_cell_query").named("n1").api("scalar");
-            n0.read("query", n1.out("query"));
-            n0.read("view", i0);
-            n1.read("changes", i1).asynchronous();
-            s.output(n0.out("hits")).named("n0_hits");
+            let n0 = s.add(QuerySamples::QueryProbe).named("n0").within(k_gpu).api("wgsl").knob("seed", 47341);
+            let n1 = s.add(ChangesQuery::HardwareCellQuery).named("n1").api("scalar");
+            n0.query(n1.query);
+            n0.view(i0);
+            n1.changes(i1.asynchronous());
+            s.output(n0.hits).named("n0_hits");
         },
     },
     Held {
@@ -120,19 +126,19 @@ const REPLAY: &[Held] = &[
             let k_gpu = s.unit(&["gpu"]).named("k_gpu");
             let i0 = s.input("world").named("i0");
             let i1 = s.input("camera data").named("i1");
-            let n0 = s.node("query_probe").named("n0").within(k_gpu).api("wgsl").knob("seed", 61660);
-            let n1 = s.node("hardware_cell_query").named("n1").api("scalar");
-            let n3 = s.node("material_shade").named("n3").api("scalar");
-            n0.read("query", n1.out("query"));
-            n1.read("changes", i0).asynchronous();
-            n0.read("view", i1);
-            n3.read("hits", n0.out("hits"));
-            n3.read("view", i1);
-            n3.read("materials", i0);
-            n3.read("sky", i0);
-            n3.read("lights", i0);
-            s.output(n3.out("colour")).named("n3_colour");
-            s.output(n0.out("hits")).named("n0_hits");
+            let n0 = s.add(QuerySamples::QueryProbe).named("n0").within(k_gpu).api("wgsl").knob("seed", 61660);
+            let n1 = s.add(ChangesQuery::HardwareCellQuery).named("n1").api("scalar");
+            let n3 = s.add(Shading::MaterialShade).named("n3").api("scalar");
+            n0.query(n1.query);
+            n1.changes(i0.asynchronous());
+            n0.view(i1);
+            n3.hits(n0.hits);
+            n3.view(i1);
+            n3.materials(i0);
+            n3.sky(i0);
+            n3.lights(i0);
+            s.output(n3.colour).named("n3_colour");
+            s.output(n0.hits).named("n0_hits");
         },
     },
     Held {
@@ -143,22 +149,22 @@ const REPLAY: &[Held] = &[
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("camera data").named("i1");
             let i2 = s.input("camera data").named("i2");
-            let n1 = s.node("tone_curve").named("n1").api("scalar");
-            let n2 = s.node("tone_reference").named("n2").api("scalar");
-            let n3 = s.node("tone_reference").named("n3");
-            let n4 = s.node("tone_curve").named("n4").api("scalar");
-            let n5 = s.node("tone_curve").named("n5").api("scalar");
-            n1.read("view", i2);
-            n1.read("colour", n2.out("colour"));
-            n2.read("colour", n3.out("colour"));
-            n2.read("view", i0);
-            n3.read("colour", n4.out("colour"));
-            n3.read("view", i1);
-            n4.read("colour", n5.out("colour"));
-            n4.read("view", i2);
-            n5.read("colour", n4.out("colour")).late();
-            n5.read("view", i2);
-            s.output(n1.out("colour")).named("n1_toned");
+            let n1 = s.add(Tone::ToneCurve).named("n1").api("scalar");
+            let n2 = s.add(Tone::ToneReference).named("n2").api("scalar");
+            let n3 = s.add(Tone::ToneReference).named("n3");
+            let n4 = s.add(Tone::ToneCurve).named("n4").api("scalar");
+            let n5 = s.add(Tone::ToneCurve).named("n5").api("scalar");
+            n1.view(i2);
+            n1.colour(n2.colour);
+            n2.colour(n3.colour);
+            n2.view(i0);
+            n3.colour(n4.colour);
+            n3.view(i1);
+            n4.colour(n5.colour);
+            n4.view(i2);
+            n5.colour(n4.colour.late());
+            n5.view(i2);
+            s.output(n1.colour).named("n1_toned");
         },
     },
     Held {
@@ -171,21 +177,21 @@ const REPLAY: &[Held] = &[
             let i1 = s.input("camera data").named("i1");
             let i2 = s.input("world").named("i2");
             let i3 = s.input("camera data").named("i3");
-            let n0 = s.node("pixel_rays").named("n0").api("scalar");
-            let n1 = s.node("pinhole_reference").named("n1");
-            let n2 = s.node("dda").named("n2").within(k_gpu).api("wgsl");
-            let n3 = s.node("brick_map").named("n3");
-            let n4 = s.node("volume_probe").named("n4").api("scalar").knob("seed", 25377);
-            n0.read("camera", n1.out("camera"));
-            n0.read("query", n2.out("query"));
-            n0.read("view", i0);
-            n1.read("view", i1);
-            n2.read("volume", n3.out("volume")).late();
-            n3.read("changes", i2).late();
-            n4.read("volume", n3.out("volume"));
-            n4.read("view", i3);
-            s.output(n0.out("hits")).named("n0_hits");
-            s.output(n4.out("samples")).named("n4_samples");
+            let n0 = s.add(QueryHits::PixelRays).named("n0").api("scalar");
+            let n1 = s.add(ViewCamera::PinholeReference).named("n1");
+            let n2 = s.add(VolumeQuery::Dda).named("n2").within(k_gpu).api("wgsl");
+            let n3 = s.add(ChangesVolume::BrickMap).named("n3");
+            let n4 = s.add(VolumeSamples::VolumeProbe).named("n4").api("scalar").knob("seed", 25377);
+            n0.camera(n1.camera);
+            n0.query(n2.query);
+            n0.view(i0);
+            n1.view(i1);
+            n2.volume(n3.volume.late());
+            n3.changes(i2.late());
+            n4.volume(n3.volume);
+            n4.view(i3);
+            s.output(n0.hits).named("n0_hits");
+            s.output(n4.samples).named("n4_samples");
         },
     },
     Held {
@@ -198,23 +204,23 @@ const REPLAY: &[Held] = &[
             let i1 = s.input("camera data").named("i1");
             let i2 = s.input("camera data").named("i2");
             let i3 = s.input("world").named("i3");
-            let n0 = s.node("volume_probe").named("n0").knob("seed", 1393);
-            let n1 = s.node("brick_map").named("n1").api("scalar");
-            let n3 = s.node("quadtree_discover").named("n3").api("scalar");
-            let n4 = s.node("orthographic_camera").named("n4").within(k_gpu).api("wgsl");
-            let n5 = s.node("dda").named("n5").within(k_gpu).api("wgsl");
-            n0.read("volume", n1.out("volume"));
-            n0.read("view", i0).late();
-            n1.read("changes", i3);
-            n3.read("volume", n1.out("volume"));
-            n3.read("camera", n4.out("camera"));
-            n3.read("query", n5.out("query"));
-            n3.read("tiles", n3.out("children")).late();
-            n3.read("view", i1);
-            n4.read("view", i2);
-            n5.read("volume", n1.out("volume")).late();
-            s.output(n3.out("hits")).named("n3_hits");
-            s.output(n0.out("cursor")).named("n0_cursor");
+            let n0 = s.add(VolumeSamples::VolumeProbe).named("n0").knob("seed", 1393);
+            let n1 = s.add(ChangesVolume::BrickMap).named("n1").api("scalar");
+            let n3 = s.add(TiledHits::QuadtreeDiscover).named("n3").api("scalar");
+            let n4 = s.add(ViewCamera::OrthographicCamera).named("n4").within(k_gpu).api("wgsl");
+            let n5 = s.add(VolumeQuery::Dda).named("n5").within(k_gpu).api("wgsl");
+            n0.volume(n1.volume);
+            n0.view(i0.late());
+            n1.changes(i3);
+            n3.volume(n1.volume);
+            n3.camera(n4.camera);
+            n3.query(n5.query);
+            n3.tiles(n3.children.late());
+            n3.view(i1);
+            n4.view(i2);
+            n5.volume(n1.volume.late());
+            s.output(n3.hits).named("n3_hits");
+            s.output(n0.cursor).named("n0_cursor");
         },
     },
     Held {
@@ -224,35 +230,35 @@ const REPLAY: &[Held] = &[
         program: |s| {
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("world").named("i1");
-            let n0 = s.node("lit_shade").named("n0").api("scalar");
-            let n1 = s.node("quadtree_discover").named("n1").api("scalar");
-            let n2 = s.node("pinhole_reference").named("n2").api("scalar");
-            let n3 = s.node("dda").named("n3").api("scalar");
-            let n4 = s.node("brick_map").named("n4");
-            let n5 = s.node("light_rays").named("n5").api("scalar");
-            n0.read("hits", n1.out("hits"));
-            n0.read("view", i0);
-            n0.read("materials", i1);
-            n0.read("sky", i1);
-            n0.read("lights", i1);
-            n0.read("camera", n2.out("camera"));
-            n0.read("pictures", i1);
-            n0.read("share", n5.out("share"));
-            n5.read("hits", n1.out("hits"));
-            n5.read("view", i0);
-            n5.read("camera", n2.out("camera"));
-            n5.read("lights", i1);
-            n5.read("query", n3.out("query"));
-            n1.read("camera", n2.out("camera"));
-            n1.read("volume", n4.out("volume"));
-            n1.read("query", n3.out("query"));
-            n1.read("tiles", n1.out("children")).late();
-            n1.read("view", i0);
-            n2.read("view", i0);
-            n3.read("volume", n4.out("volume"));
-            n4.read("changes", i1).asynchronous();
-            s.output(n0.out("colour")).named("n0_colour");
-            s.output(n1.out("hits")).named("n1_hits");
+            let n0 = s.add(LitShading::LitShade).named("n0").api("scalar");
+            let n1 = s.add(TiledHits::QuadtreeDiscover).named("n1").api("scalar");
+            let n2 = s.add(ViewCamera::PinholeReference).named("n2").api("scalar");
+            let n3 = s.add(VolumeQuery::Dda).named("n3").api("scalar");
+            let n4 = s.add(ChangesVolume::BrickMap).named("n4");
+            let n5 = s.add(LightShares::LightRays).named("n5").api("scalar");
+            n0.hits(n1.hits);
+            n0.view(i0);
+            n0.materials(i1);
+            n0.sky(i1);
+            n0.lights(i1);
+            n0.camera(n2.camera);
+            n0.pictures(i1);
+            n0.share(n5.share);
+            n5.hits(n1.hits);
+            n5.view(i0);
+            n5.camera(n2.camera);
+            n5.lights(i1);
+            n5.query(n3.query);
+            n1.camera(n2.camera);
+            n1.volume(n4.volume);
+            n1.query(n3.query);
+            n1.tiles(n1.children.late());
+            n1.view(i0);
+            n2.view(i0);
+            n3.volume(n4.volume);
+            n4.changes(i1.asynchronous());
+            s.output(n0.colour).named("n0_colour");
+            s.output(n1.hits).named("n1_hits");
         },
     },
     Held {
@@ -264,18 +270,18 @@ const REPLAY: &[Held] = &[
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("camera data").named("i1");
             let i2 = s.input("camera data").named("i2");
-            let n0 = s.node("temporal_accumulate").named("n0").within(k_gpu).api("wgsl");
-            let n1 = s.node("edge_outline").named("n1").api("scalar");
-            let n2 = s.node("tone_curve").named("n2").api("scalar");
-            n0.read("colour", n0.out("colour")).late();
-            n0.read("last", n1.out("colour")).late();
-            n0.read("view", i0);
-            n1.read("colour", n1.out("colour")).late();
-            n1.read("view", i1).late();
-            n2.read("colour", n0.out("colour"));
-            n2.read("view", i2);
-            s.output(n2.out("colour")).named("n2_toned");
-            s.output(n1.out("colour")).named("n1_outlined");
+            let n0 = s.add(ColourHistory::TemporalAccumulate).named("n0").within(k_gpu).api("wgsl");
+            let n1 = s.add(Tone::EdgeOutline).named("n1").api("scalar");
+            let n2 = s.add(Tone::ToneCurve).named("n2").api("scalar");
+            n0.colour(n0.colour.late());
+            n0.last(n1.colour.late());
+            n0.view(i0);
+            n1.colour(n1.colour.late());
+            n1.view(i1.late());
+            n2.colour(n0.colour);
+            n2.view(i2);
+            s.output(n2.colour).named("n2_toned");
+            s.output(n1.colour).named("n1_outlined");
         },
     },
     Held {
@@ -285,35 +291,35 @@ const REPLAY: &[Held] = &[
         program: |s| {
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("world").named("i1");
-            let n0 = s.node("lit_shade").named("n0").api("scalar");
-            let n1 = s.node("query_probe").named("n1").api("scalar").knob("seed", 21860);
-            let n2 = s.node("orthographic_reference").named("n2").api("scalar");
-            let n3 = s.node("dda").named("n3").api("scalar");
-            let n4 = s.node("brick_map").named("n4").api("scalar");
-            let n5 = s.node("light_rays").named("n5").api("scalar");
-            let n6 = s.node("ambient_occlusion").named("n6").api("scalar");
-            n0.read("hits", n1.out("hits"));
-            n0.read("view", i0);
-            n0.read("materials", i1);
-            n0.read("sky", i1);
-            n0.read("lights", i1);
-            n0.read("camera", n2.out("camera"));
-            n0.read("share", n5.out("share"));
-            n5.read("hits", n1.out("hits"));
-            n5.read("view", i0);
-            n5.read("camera", n2.out("camera"));
-            n5.read("lights", i1);
-            n5.read("query", n3.out("query"));
-            n0.read("openness", n6.out("openness"));
-            n6.read("view", i0);
-            n6.read("query", n3.out("query"));
-            n1.read("query", n3.out("query"));
-            n1.read("view", i0).late();
-            n2.read("view", i0);
-            n3.read("volume", n4.out("volume"));
-            n4.read("changes", i1).asynchronous();
-            s.output(n0.out("colour")).named("n0_colour");
-            s.output(n1.out("hits")).named("n1_hits");
+            let n0 = s.add(LitShading::LitShade).named("n0").api("scalar");
+            let n1 = s.add(QuerySamples::QueryProbe).named("n1").api("scalar").knob("seed", 21860);
+            let n2 = s.add(ViewCamera::OrthographicReference).named("n2").api("scalar");
+            let n3 = s.add(VolumeQuery::Dda).named("n3").api("scalar");
+            let n4 = s.add(ChangesVolume::BrickMap).named("n4").api("scalar");
+            let n5 = s.add(LightShares::LightRays).named("n5").api("scalar");
+            let n6 = s.add(SkyOpennesses::AmbientOcclusion).named("n6").api("scalar");
+            n0.hits(n1.hits);
+            n0.view(i0);
+            n0.materials(i1);
+            n0.sky(i1);
+            n0.lights(i1);
+            n0.camera(n2.camera);
+            n0.share(n5.share);
+            n5.hits(n1.hits);
+            n5.view(i0);
+            n5.camera(n2.camera);
+            n5.lights(i1);
+            n5.query(n3.query);
+            n0.openness(n6.openness);
+            n6.view(i0);
+            n6.query(n3.query);
+            n1.query(n3.query);
+            n1.view(i0.late());
+            n2.view(i0);
+            n3.volume(n4.volume);
+            n4.changes(i1.asynchronous());
+            s.output(n0.colour).named("n0_colour");
+            s.output(n1.hits).named("n1_hits");
         },
     },
     Held {
@@ -327,23 +333,23 @@ const REPLAY: &[Held] = &[
             let i2 = s.input("world").named("i2");
             let i3 = s.input("world state").named("i3");
             let i4 = s.input("camera data").named("i4");
-            let n0 = s.node("sight_reference").named("n0");
-            let n1 = s.node("orthographic_camera").named("n1").within(k_gpu).api("wgsl");
-            let n2 = s.node("cell_map").named("n2");
-            let n3 = s.node("sight_reference").named("n3");
-            n0.read("camera", n1.out("camera"));
-            n0.read("view", i0);
-            n0.read("volume", n2.out("volume")).late();
-            n0.read("told", n2.out("state"));
-            n1.read("view", i1);
-            n2.read("changes", i2);
-            n2.read("asked", i3).asynchronous();
-            n3.read("told", n0.out("seen")).asynchronous();
-            n3.read("camera", n1.out("camera")).late();
-            n3.read("view", i4);
-            n3.read("volume", n2.out("volume")).asynchronous();
-            s.output(n3.out("seen")).named("n3_seen");
-            s.output(n2.out("held")).named("n2_held");
+            let n0 = s.add(WorldSight::SightReference).named("n0");
+            let n1 = s.add(ViewCamera::OrthographicCamera).named("n1").within(k_gpu).api("wgsl");
+            let n2 = s.add(ChangesVolume::CellMap).named("n2");
+            let n3 = s.add(WorldSight::SightReference).named("n3");
+            n0.camera(n1.camera);
+            n0.view(i0);
+            n0.volume(n2.volume.late());
+            n0.told(n2.state);
+            n1.view(i1);
+            n2.changes(i2);
+            n2.asked(i3.asynchronous());
+            n3.told(n0.seen.asynchronous());
+            n3.camera(n1.camera.late());
+            n3.view(i4);
+            n3.volume(n2.volume.asynchronous());
+            s.output(n3.seen).named("n3_seen");
+            s.output(n2.held).named("n2_held");
         },
     },
     Held {
@@ -357,23 +363,23 @@ const REPLAY: &[Held] = &[
             let i2 = s.input("world").named("i2");
             let i3 = s.input("camera data").named("i3");
             let i4 = s.input("camera data").named("i4");
-            let n0 = s.node("sight_reference").named("n0");
-            let n1 = s.node("orthographic_camera").named("n1").within(k_gpu).api("wgsl");
-            let n2 = s.node("dense_grid").named("n2");
-            let n3 = s.node("sight_rays").named("n3");
-            let n4 = s.node("orthographic_reference").named("n4");
-            n0.read("camera", n1.out("camera"));
-            n0.read("view", i0);
-            n0.read("volume", n2.out("volume"));
-            n0.read("told", n3.out("seen"));
-            n1.read("view", i1);
-            n2.read("changes", i2);
-            n3.read("camera", n4.out("camera"));
-            n3.read("view", i3);
-            n3.read("volume", n2.out("volume"));
-            n4.read("view", i4);
-            s.output(n0.out("seen")).named("n0_seen");
-            s.output(n2.out("state")).named("n2_state");
+            let n0 = s.add(WorldSight::SightReference).named("n0");
+            let n1 = s.add(ViewCamera::OrthographicCamera).named("n1").within(k_gpu).api("wgsl");
+            let n2 = s.add(ChangesVolume::DenseGrid).named("n2");
+            let n3 = s.add(WorldSight::SightRays).named("n3");
+            let n4 = s.add(ViewCamera::OrthographicReference).named("n4");
+            n0.camera(n1.camera);
+            n0.view(i0);
+            n0.volume(n2.volume);
+            n0.told(n3.seen);
+            n1.view(i1);
+            n2.changes(i2);
+            n3.camera(n4.camera);
+            n3.view(i3);
+            n3.volume(n2.volume);
+            n4.view(i4);
+            s.output(n0.seen).named("n0_seen");
+            s.output(n2.state).named("n2_state");
         },
     },
 ];
@@ -446,7 +452,7 @@ fn shown(sizes: &[Size]) -> String {
 /// of [`REPLAY`] or [`LEFT_OUT`] is written; or why no program builds it.
 fn held(what: &str, seed: u64, g: &BuiltStructure, sizes: &[Size]) -> Result<String, String> {
     let (found, sizes) = (what.lines().next().unwrap_or(""), shown(sizes));
-    let program = written(g, "", |_| None)?;
+    let program = by_name(g)?;
     let (_, body) = program.split_once("s: &Structure) {\n").expect("a function");
     // The body of `fn build` inside `impl Build`: its closing braces dropped, a chain of calls
     // the written form wraps joined into its statement's line, its lines one level less deep,
@@ -780,7 +786,7 @@ fn one_structure(t: &mut Tally, seed: u64, drawn: BuiltStructure, sizes: Vec<Siz
     for e in &g.edges {
         *t.timings.entry(e.timing.word()).or_default() += 1;
     }
-    if let Err(why) = written(&g, "", |_| None) {
+    if let Err(why) = by_name(&g) {
         return finding(t, seed, &drawn, &sizes, format!("no program builds it: {why}"));
     }
     let fed = |t: &mut Tally, p: &Program| match Feeds::new(&lib, p, seed) {
@@ -1018,11 +1024,11 @@ fn outputs_made_apart_compare_whatever_their_pace() {
     let lib = giving(&[("every", reader::<{ mr_core::PartBits::MAX }>), ("slow", slow)]);
     let g = built(|s| {
         let i = s.input(&parted().0).named("i");
-        let (r, w) = (s.node("every").named("r"), s.node("slow").named("w"));
-        r.read("in", i);
-        w.read("in", i);
-        s.output(r.out("out")).named("quick");
-        s.output(w.out("out")).named("slow");
+        let (r, w) = (s.add(Planted::Every).named("r"), s.add(Planted::Slow).named("w"));
+        r.read(In::r#in, i);
+        w.read(In::r#in, i);
+        s.output(r.out(Out::out)).named("quick");
+        s.output(w.out(Out::out)).named("slow");
     });
     let frames = |pause: Duration| {
         let mut p = Program::compile_with(&g, &lib, compared(false)).unwrap_or_else(|e| panic!("{e:?}"));
@@ -1050,14 +1056,14 @@ fn an_input_is_fed_exactly_the_parts_it_holds() {
     let all = (1 << parts.parts.len()) - 1;
     let lib = giving(&[("none", reader::<0>), ("every", reader::<ALL>)]);
     for held in [0, all] {
-        let node = if held == 0 { "none" } else { "every" };
+        let node = if held == 0 { Planted::None } else { Planted::Every };
         let g = built(|s| {
             let i = s.input(name).named("i");
-            let r = s.node(node).named("r");
-            r.read("in", i);
-            s.output(r.out("out")).named("o");
+            let r = s.add(node).named("r");
+            r.read(In::r#in, i);
+            s.output(r.out(Out::out)).named("o");
         });
-        let mut p = Program::compile(&g, &lib).unwrap_or_else(|e| panic!("{node}: {e:?}"));
+        let mut p = Program::compile(&g, &lib).unwrap_or_else(|e| panic!("{node:?}: {e:?}"));
         let element = InputElement::of(name, &parts.names(held));
         assert_eq!(p.input_element("i"), Ok(&element));
         let mut feeds = Feeds::new(&lib, &p, 1).unwrap();
@@ -1065,7 +1071,7 @@ fn an_input_is_fed_exactly_the_parts_it_holds() {
         let given = (stored.upload)(&(stored.download)(&words(held), None, stored.held));
         assert_eq!(feeds.values().unwrap(), [("i".to_string(), element, given.clone())]);
         feeds.feed(&mut p).unwrap();
-        assert_eq!(p.next_stored().unwrap()[0].1[..], given[..], "{node}");
+        assert_eq!(p.next_stored().unwrap()[0].1[..], given[..], "{node:?}");
     }
 }
 
@@ -1168,10 +1174,10 @@ fn a_fault_planted_for_each_change_is_caught() {
     let lib = giving(&[("every", reader::<{ mr_core::PartBits::MAX }>), ("counts", counts), ("skewed", skewed), ("marks", marks)]);
     // One output, so made in the frame, which runs every time: a section of its own has no run
     // while what it reads stands.
-    let one = |node: &str| built(|s| {
-        let r = s.node(node).named("a");
-        r.read("in", s.input(&parted().0).named("i"));
-        s.output(r.out("out")).named("a");
+    let one = |node: Planted| built(|s| {
+        let r = s.add(node).named("a");
+        r.read(In::r#in, s.input(&parted().0).named("i"));
+        s.output(r.out(Out::out)).named("a");
     });
     let after = |component: &str, [takes, gives]: [&str; 2]| {
         let mut g = mr_testing::structure("spine");
@@ -1192,8 +1198,8 @@ fn a_fault_planted_for_each_change_is_caught() {
         let all = changed(&lib, g, 1, &sizes, &plain, &Cell::new(0));
         Some(all.iter().filter_map(|(c, how)| how.as_ref().map(|how| println!("{c:?}: {how}")).map(|()| *c)).collect())
     };
-    assert_eq!(caught(&one("every")), Some(vec![]));
-    assert_eq!(caught(&one("counts")), Some(vec![Change::Plainly]));
+    assert_eq!(caught(&one(Planted::Every)), Some(vec![]));
+    assert_eq!(caught(&one(Planted::Counts)), Some(vec![Change::Plainly]));
     assert_eq!(caught(&after("marks", ["in", "out"])), Some(vec![Change::Split]));
     let c = skewed();
     let mut away = after("skewed", [c.inputs[0].name, c.outputs[0].name]);
@@ -1477,9 +1483,9 @@ fn no_shipped_held_or_sampled_structure_has_a_generator_node() {
     // Planted: a structure of a generator of the library is told.
     let made = lib.made();
     let p = made.parts.iter().find(|p| p.meaning == Some(Meaning::Generator)).expect("a generator");
-    let out = p.component.outputs[0].name;
+    let out = p.component.outputs[0].role();
     let planted = built(|s| {
-            let n0 = s.node(p.name).named("n0");
+            let n0 = s.add(lib.listing(p.name).unwrap()).named("n0");
             s.output(n0.out(out)).named("o");
         });
     assert_eq!(generator_nodes(&planted), [format!("n0 = {}", p.name)]);
@@ -1499,9 +1505,9 @@ fn a_fed_structure_holds_input_nodes_where_its_generators_were() {
     let generators: Vec<_> = made.parts.iter().filter(|p| p.meaning == Some(Meaning::Generator)).collect();
     assert!(generators.len() > 1);
     for p in generators {
-        let out = p.component.outputs[0].name;
+        let out = p.component.outputs[0].role();
         let planted = built(|s| {
-            let n0 = s.node(p.name).named("n0");
+            let n0 = s.add(lib.listing(p.name).unwrap()).named("n0");
             s.output(n0.out(out)).named("o");
         });
         let mut fed = Generated::new(BuiltStructure::default());

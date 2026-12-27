@@ -1,6 +1,9 @@
 //! What of a world is seen, said by every component of the type that says it: read from the volume a
 //! storage held the run before and from what the world's source told of what it gave.
 use mr_core::{Builds, Library, Options, Program, input::InputElement};
+use mr_parts::parts::{ChangesVolume, ViewCamera};
+
+mr_core::roles! { in { camera, told, view, volume } out { seen } }
 
 /// The view's reach, and the side of the boxes said.
 const REACH: f64 = 64.0;
@@ -59,16 +62,17 @@ fn seen(lib: &Library, component: &str, cells: &[[i32; 3]], told: Option<&State>
         let view = s.input("camera data").named("view").field("w", 32).field("h", 24).field("view_reach", REACH);
         let world = s.input("world").named("world");
         let source = told.map(|_| s.input("world state").named("source"));
-        let [cam, store, look] = [("pinhole_reference", "cam"), ("dense_grid", "store"), (component, "look")].map(|(c, id)| s.node(c).named(id));
-        cam.read("view", view);
-        store.read("changes", world);
-        look.read("camera", cam.out("camera"));
-        look.read("view", view);
-        look.read("volume", store.out("volume")).late();
+        let (cam, store) = (s.add(ViewCamera::PinholeReference).named("cam"), s.add(ChangesVolume::DenseGrid).named("store"));
+        let look = s.add(lib.listing(component).unwrap()).named("look");
+        cam.view(view);
+        store.changes(world);
+        look.read(In::camera, cam.camera);
+        look.read(In::view, view);
+        look.read(In::volume, store.volume).late();
         if let Some(source) = source {
-            look.read("told", source);
+            look.read(In::told, source);
         }
-        s.output(look.knob("side", SIDE).out("seen")).named("seen");
+        s.output(look.knob("side", SIDE).out(Out::seen)).named("seen");
     });
     let options = Options { builds: Builds::Wait, ..Options::default() };
     let mut p = Program::compile_with(&g, lib, options).unwrap_or_else(|e| panic!("{component}: {e:?}"));

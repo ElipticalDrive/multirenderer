@@ -97,9 +97,9 @@ mod tests {
 
         let lib = crate::library();
         let s = Structure::default();
-        let read = s.node("read").of("world changes").knob("axis", "z").knob("way", "runs");
-        read.read("stream", s.input("raw stream").named("file"));
-        s.output(read.out("value")).named("o");
+        let read = s.add(mr_core::structure::generic::Read).of("world changes").knob("axis", "z").knob("way", "runs");
+        read.stream(s.input("raw stream").named("file"));
+        s.output(read.value).named("o");
         let mut p = Program::compile_with(&s.built_in(&lib).unwrap(), &lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
         let element = p.input_element("file").unwrap().clone();
         p.set_input("file", &element, z.words()).unwrap();

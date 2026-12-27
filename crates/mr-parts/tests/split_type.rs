@@ -7,14 +7,21 @@
 //! word; a split planted wrong is caught.
 use std::sync::Arc;
 
-use mr_core::structure::{Structure, Unit};
+use mr_core::structure::{Part as _, Structure, Unit, generic};
 use mr_core::{
     Access, Across, Cells, Component, Domain, DynNode, FnDecl, BuiltStructure, InputRole, Io, Joins,
     Library, Options, Port, Program, Why, Invalid,
 };
 use mr_core::{Read, Split, Stored, Write, split::joined};
 
-mr_core::roles! { in { run, whole, a, b } out { numbers, placed, beside, sums } }
+mr_core::roles! { in { run, whole, a, b, numbers, pieces } out { numbers, placed, beside, sums, whole } }
+
+mr_core::parts! {
+    Planted {
+        Counted = "counted", Placed = "placed", Summed = "summed", Beside = "beside",
+        Given = "given", Paired = "paired",
+    }
+}
 
 /// The type split: numbers.
 type Numbers = Arc<Vec<u32>>;
@@ -136,10 +143,10 @@ fn library() -> Library {
         ..Component::new("A run beside the whole.", mr_core::node_maker(|_| Box::new(Beside)))
     };
     lib.components_mut().extend([
-        ("counted", mr_core::component_maker(move || counted.clone())),
-        ("placed", mr_core::component_maker(move || placed.clone())),
-        ("summed", mr_core::component_maker(move || summed.clone())),
-        ("beside", mr_core::component_maker(move || beside.clone())),
+        (Planted::Counted.name(), mr_core::component_maker(move || counted.clone())),
+        (Planted::Placed.name(), mr_core::component_maker(move || placed.clone())),
+        (Planted::Summed.name(), mr_core::component_maker(move || summed.clone())),
+        (Planted::Beside.name(), mr_core::component_maker(move || beside.clone())),
     ]);
     lib
 }
@@ -150,20 +157,23 @@ fn all(s: &Structure, n: usize) -> Unit<'_> {
     s.work_group(&units).named("all")
 }
 
-/// The numbers split over `members`, placed by each member, joined by `join` (a component's name,
-/// or the program's own `Joins` named so).
-fn program(members: usize, join: &str, own: Option<fn() -> Component>) -> (BuiltStructure, Library) {
+/// A component of the program's own: its name, and what makes it.
+type Own = (&'static str, fn() -> Component);
+
+/// The numbers split over `members`, placed by each member, joined by the generic join, or by
+/// `own`, the program's own `Joins` named so.
+fn program(members: usize, own: Option<Own>) -> (BuiltStructure, Library) {
     let s = Structure::default();
-    let cut = s.node("split").named("cut");
-    cut.read("whole", s.node("counted").named("source").out("numbers"));
-    let placed = s.node("placed").named("placed").within(all(&s, members));
-    placed.read("run", cut.out("pieces"));
+    let cut = s.add(generic::Split).named("cut");
+    cut.whole(s.add(Planted::Counted).named("source").out(Out::numbers));
+    let placed = s.add(Planted::Placed).named("placed").within(all(&s, members));
+    placed.read(In::run, cut.pieces);
     let joined = match own {
-        Some(make) => s.own_node(Box::leak(join.to_string().into_boxed_str()), make),
-        None => s.node(join),
+        Some((name, make)) => s.own_node(name, make),
+        None => s.add(generic::Join).node(),
     };
-    joined.named("joined").read("pieces", placed.out("placed"));
-    s.output(joined.out("whole")).named("o");
+    joined.named("joined").read(In::pieces, placed.out(Out::placed));
+    s.output(joined.out(Out::whole)).named("o");
     let made = s.assembled(library()).unwrap_or_else(|e| panic!("{e}"));
     (made.structure, made.library)
 }
@@ -192,18 +202,18 @@ fn assert_one(e: &[Invalid], why: Why, at: &str, named: &[&str]) {
 fn each_member_is_given_its_own_piece_and_the_bundle_joins_by_the_split() {
     let numbers: Vec<u32> = (0..COUNT).collect();
     for members in [1, 2, 3, 12] {
-        assert_eq!(run(&program(members, "join", None)), placed(&numbers, members), "{members} members");
+        assert_eq!(run(&program(members, None)), placed(&numbers, members), "{members} members");
     }
 }
 
 #[test]
 fn a_program_joins_by_its_own_join_checked_to_take_the_piece_and_give_the_whole() {
     let numbers: Vec<u32> = (0..COUNT).collect();
-    let reversed = program(3, "reversed", Some(mr_core::joining::<Reversed>));
+    let reversed = program(3, Some(("reversed", mr_core::joining::<Reversed>)));
     let runs = placed(&numbers, 3);
     let want: Vec<u32> = [&runs[6..], &runs[3..6], &runs[..3]].concat();
     assert_eq!(run(&reversed), want);
-    let elsewhere = refused(&program(3, "elsewhere", Some(mr_core::joining::<Elsewhere>)));
+    let elsewhere = refused(&program(3, Some(("elsewhere", mr_core::joining::<Elsewhere>))));
     assert_one(&elsewhere, Why::TypeMismatch, "joined", &["`alloc::vec::Vec<f32>`"]);
 }
 
@@ -211,25 +221,25 @@ fn a_program_joins_by_its_own_join_checked_to_take_the_piece_and_give_the_whole(
 fn a_whole_given_for_a_piece_and_a_piece_for_a_whole_are_refused_by_name() {
     let whole = {
         let s = Structure::default();
-        let placed = s.node("placed").named("placed").within(all(&s, 2));
-        placed.read("run", s.node("counted").named("source").out("numbers"));
-        let joined = s.node("join").named("joined");
-        joined.read("pieces", placed.out("placed"));
-        s.output(joined.out("whole")).named("o");
+        let placed = s.add(Planted::Placed).named("placed").within(all(&s, 2));
+        placed.read(In::run, s.add(Planted::Counted).named("source").out(Out::numbers));
+        let joined = s.add(generic::Join).named("joined");
+        joined.pieces(placed.out(Out::placed));
+        s.output(joined.whole).named("o");
         let lib = library();
         (s.built_in(&lib).unwrap(), lib)
     };
     assert_among(&refused(&whole), Why::TypeMismatch, "source.numbers -> placed.run", &["put a `split` between"]);
     let piece = {
         let s = Structure::default();
-        let cut = s.node("split").named("cut");
-        cut.read("whole", s.node("counted").named("source").out("numbers"));
+        let cut = s.add(generic::Split).named("cut");
+        cut.whole(s.add(Planted::Counted).named("source").out(Out::numbers));
         let group = all(&s, 2);
-        let placed = s.node("placed").named("placed").within(group);
-        placed.read("run", cut.out("pieces"));
-        let summed = s.node("summed").named("summed").within(group);
-        summed.read("numbers", placed.out("placed"));
-        s.output(summed.out("numbers")).named("o");
+        let placed = s.add(Planted::Placed).named("placed").within(group);
+        placed.read(In::run, cut.pieces);
+        let summed = s.add(Planted::Summed).named("summed").within(group);
+        summed.read(In::numbers, placed.out(Out::placed));
+        s.output(summed.out(Out::numbers)).named("o");
         let lib = library();
         (s.built_in(&lib).unwrap(), lib)
     };
@@ -288,15 +298,15 @@ fn twice(members: usize, other: Option<usize>) -> (BuiltStructure, Library) {
     let units: Vec<_> = (0..members.max(other.unwrap_or(0))).map(|k| s.unit(&["cpu"]).cores(1).named(&format!("u{k}"))).collect();
     let first = s.work_group(&units[..members]).named("all");
     let second = other.map_or(first, |m| s.work_group(&units[..m]).named("other"));
-    let cut = s.node("split").named("cut");
-    cut.read("whole", s.node("counted").named("source").out("numbers"));
-    let placed = s.node("placed").named("placed").within(first);
-    placed.read("run", cut.out("pieces"));
-    let again = s.node("placed").named("again").within(second);
-    again.read("run", placed.out("placed"));
-    let joined = s.node("join").named("joined");
-    joined.read("pieces", again.out("placed"));
-    s.output(joined.out("whole")).named("o");
+    let cut = s.add(generic::Split).named("cut");
+    cut.whole(s.add(Planted::Counted).named("source").out(Out::numbers));
+    let placed = s.add(Planted::Placed).named("placed").within(first);
+    placed.read(In::run, cut.pieces);
+    let again = s.add(Planted::Placed).named("again").within(second);
+    again.read(In::run, placed.out(Out::placed));
+    let joined = s.add(generic::Join).named("joined");
+    joined.pieces(again.out(Out::placed));
+    s.output(joined.whole).named("o");
     let lib = library();
     (s.built_in(&lib).unwrap_or_else(|e| panic!("{e}")), lib)
 }
@@ -317,18 +327,18 @@ fn a_member_is_given_the_piece_its_own_member_wrote_of_a_type_stating_no_split()
     // given them all the same, the join taking them after.
     let s = Structure::default();
     let group = all(&s, 3);
-    let cut = s.node("split").named("cut");
-    cut.read("whole", s.node("counted").named("source").out("numbers"));
-    let first = s.node("placed").named("placed").within(group);
-    first.read("run", cut.out("pieces"));
-    let early = s.node("join").named("early");
-    early.read("pieces", first.out("placed"));
-    s.output(early.out("whole")).named("first");
-    let again = s.node("placed").named("again").within(group);
-    again.read("run", first.out("placed"));
-    let joined = s.node("join").named("joined");
-    joined.read("pieces", again.out("placed"));
-    s.output(joined.out("whole")).named("o");
+    let cut = s.add(generic::Split).named("cut");
+    cut.whole(s.add(Planted::Counted).named("source").out(Out::numbers));
+    let first = s.add(Planted::Placed).named("placed").within(group);
+    first.read(In::run, cut.pieces);
+    let early = s.add(generic::Join).named("early");
+    early.pieces(first.out(Out::placed));
+    s.output(early.whole).named("first");
+    let again = s.add(Planted::Placed).named("again").within(group);
+    again.read(In::run, first.out(Out::placed));
+    let joined = s.add(generic::Join).named("joined");
+    joined.pieces(again.out(Out::placed));
+    s.output(joined.whole).named("o");
     let lib = library();
     let g = s.built_in(&lib).unwrap_or_else(|e| panic!("{e}"));
     let mut p = Program::compile_with(&g, &lib, Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
@@ -348,24 +358,24 @@ fn a_member_is_given_the_piece_its_own_member_wrote_of_a_type_stating_no_split()
 fn beside(members: usize, apart: bool) -> (BuiltStructure, Library) {
     let s = Structure::default();
     let group = all(&s, members);
-    let cut = s.node("split").named("cut");
-    cut.read("whole", s.node("counted").named("source").out("numbers"));
-    let first = s.node("placed").named("placed").within(group);
-    first.read("run", cut.out("pieces"));
-    let early = s.node("join").named("early");
-    early.read("pieces", first.out("placed"));
-    let mut pieces = first.out("placed");
+    let cut = s.add(generic::Split).named("cut");
+    cut.whole(s.add(Planted::Counted).named("source").out(Out::numbers));
+    let first = s.add(Planted::Placed).named("placed").within(group);
+    first.read(In::run, cut.pieces);
+    let early = s.add(generic::Join).named("early");
+    early.pieces(first.out(Out::placed));
+    let mut pieces = first.out(Out::placed);
     if apart {
-        let again = s.node("placed").named("again").within(group);
-        again.read("run", first.out("placed"));
-        pieces = again.out("placed");
+        let again = s.add(Planted::Placed).named("again").within(group);
+        again.read(In::run, first.out(Out::placed));
+        pieces = again.out(Out::placed);
     }
-    let next = s.node("beside").named("beside").within(group);
-    next.read("run", pieces);
-    next.read("whole", early.out("whole"));
-    let joined = s.node("join").named("joined");
-    joined.read("pieces", next.out("beside"));
-    s.output(joined.out("whole")).named("o");
+    let next = s.add(Planted::Beside).named("beside").within(group);
+    next.read(In::run, pieces);
+    next.read(In::whole, early.whole);
+    let joined = s.add(generic::Join).named("joined");
+    joined.pieces(next.out(Out::beside));
+    s.output(joined.whole).named("o");
     let lib = library();
     (s.built_in(&lib).unwrap_or_else(|e| panic!("{e}")), lib)
 }
@@ -438,23 +448,23 @@ fn paired(first: Option<&str>, second: Option<&str>, source: Option<&str>) -> (B
     };
     let mut lib = mr_parts::library();
     lib.components_mut().extend([
-        ("given", mr_core::component_maker(move || given.clone())),
-        ("paired", mr_core::component_maker(move || paired.clone())),
+        (Planted::Given.name(), mr_core::component_maker(move || given.clone())),
+        (Planted::Paired.name(), mr_core::component_maker(move || paired.clone())),
     ]);
     let s = Structure::default();
     let by = |node: mr_core::structure::Node<'_>, by: Option<&str>| { by.map(|b| node.by(b)); };
-    let given = s.node("given").named("source");
+    let given = s.add(Planted::Given).named("source");
     by(given, source);
-    let sum = s.node("paired").named("sum").within(all(&s, 2));
-    for (name, port, way) in [("one", "a", first), ("two", "b", second)] {
-        let cut = s.node("split").named(name);
-        by(cut, way);
-        cut.read("whole", given.out("numbers"));
-        sum.read(port, cut.out("pieces"));
+    let sum = s.add(Planted::Paired).named("sum").within(all(&s, 2));
+    for (name, port, way) in [("one", In::a, first), ("two", In::b, second)] {
+        let cut = s.add(generic::Split).named(name);
+        by(cut.node(), way);
+        cut.whole(given.out(Out::numbers));
+        sum.read(port, cut.pieces);
     }
-    let joined = s.node("join").named("joined");
-    joined.read("pieces", sum.out("sums"));
-    s.output(joined.out("whole")).named("o");
+    let joined = s.add(generic::Join).named("joined");
+    joined.pieces(sum.out(Out::sums));
+    s.output(joined.whole).named("o");
     (s.built_in(&lib).unwrap_or_else(|e| panic!("{e}")), lib)
 }
 

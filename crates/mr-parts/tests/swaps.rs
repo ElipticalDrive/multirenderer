@@ -14,6 +14,12 @@
 use mr_core::check::Place;
 use mr_core::{BuiltStructure, Component, DynNode, Io, Library, Meaning, Options, Program, Why};
 use mr_testing::holders::{Holder, holders, placed, standing, swapped};
+use mr_core::structure::Part as _;
+use mr_parts::parts::{ChangesVolume, ViewCamera, VolumeQuery};
+
+mr_core::roles! { in { camera, planted_view, query, view } out { hits } }
+
+mr_core::parts! { Planted { PlantedMore = "planted_more" } }
 
 const SIZE: [u32; 2] = [64, 40];
 const FRAMES: usize = 2;
@@ -209,22 +215,22 @@ fn a_component_without_an_optional_input_stands_there_without_its_edge() {
         c.inputs.push(mr_core::Port { name: "planted_view", ..view }.optional());
         c
     };
-    lib.components_mut().push(("planted_more", mr_core::component_maker(more)));
+    lib.components_mut().push((Planted::PlantedMore.name(), mr_core::component_maker(more)));
     mr_testing::retyped(&mut lib, "query_hits", || mr_testing::naming("query_hits", "planted_view"));
     let bound = mr_testing::built(|s| {
         let view = s.input("camera data").named("view");
-        let cam = s.node("pinhole_camera").named("cam");
-        cam.read("view", view);
-        let store = s.node("dense_grid").named("store");
-        store.read("changes", s.input("world").named("world"));
-        let walk = s.node("dda").named("walk");
-        walk.read("volume", store.out("volume"));
-        let hits = s.node("planted_more").named("hits");
-        hits.read("camera", cam.out("camera"));
-        hits.read("query", walk.out("query"));
-        hits.read("view", view);
-        hits.read("planted_view", view);
-        s.output(hits.out("hits")).named("hits");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        cam.view(view);
+        let store = s.add(ChangesVolume::DenseGrid).named("store");
+        store.changes(s.input("world").named("world"));
+        let walk = s.add(VolumeQuery::Dda).named("walk");
+        walk.volume(store.volume);
+        let hits = s.add(Planted::PlantedMore).named("hits");
+        hits.read(In::camera, cam.camera);
+        hits.read(In::query, walk.query);
+        hits.read(In::view, view);
+        hits.read(In::planted_view, view);
+        s.output(hits.out(Out::hits)).named("hits");
     });
     let k = bound.edges.iter().position(|e| e.to.port == "planted_view").expect("the edge");
     // The component having the input takes the edge.

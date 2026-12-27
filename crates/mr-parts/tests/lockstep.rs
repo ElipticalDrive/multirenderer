@@ -19,10 +19,17 @@ use mr_core::{
     KnobDecl, Library, Options, OutputRole, Port, Program, Read, Stored,
 };
 use mr_parts::planted;
-use mr_core::structure::{Gate, Input, Node, Output, Structure};
+use mr_core::structure::{Gate, Input, Node, Output, Part as _, Structure};
 use mr_testing::built;
 
-mr_core::roles! { in { r#in } out { out, v } }
+mr_core::roles! { in { r#in, size, too, m } out { out, v } }
+
+mr_core::parts! {
+    Planted {
+        Count = "count", Size = "size", Ramp = "ramp", Lift = "lift", Add = "add",
+        AddTwo = "add_two", AddKeeping = "add_keeping",
+    }
+}
 
 /// The knob `id` of each planted node that ran on a value, in the order of the runs.
 type Runs = Arc<Mutex<Vec<u32>>>;
@@ -120,8 +127,8 @@ fn library(runs: &Runs) -> Library {
         ("add", add(&["in"], true)),
         ("add_two", add(&["in", "too"], true)),
         ("add_keeping", add(&["in"], false)),
-        ("ramp", mr_core::component_maker(|| over_grid("ramp_grid", vec![numbers("size")], vec![], planted::RAMP_GRID, || Box::new(planted::RampGrid)))),
-        ("lift", mr_core::component_maker(|| {
+        (Planted::Ramp.name(), mr_core::component_maker(|| over_grid("ramp_grid", vec![numbers("size")], vec![], planted::RAMP_GRID, || Box::new(planted::RampGrid)))),
+        (Planted::Lift.name(), mr_core::component_maker(|| {
             let inputs = vec![numbers("m"), numbers("size")];
             over_grid("lift", inputs, vec![Read::Input { input: 0, how: Access::AtOwn }], planted::LIFT, || Box::new(planted::Lift))
         })),
@@ -151,24 +158,24 @@ fn came(p: &mut Program, name: &str, n: usize) -> Vec<Vec<u32>> {
 }
 
 /// The node `name` of `component`, its knob `id` as given.
-fn part<'s>(s: &'s Structure, name: &str, component: &str, id: i32) -> Node<'s> {
-    s.node(component).named(name).knob("id", id)
+fn part<'s>(s: &'s Structure, name: &str, component: Planted, id: i32) -> Node<'s> {
+    s.add(component).named(name).knob("id", id)
 }
 
 /// A chain of three producers read by the caller's part; `waiting` values let wait on the
 /// edges inside it, where stated.
 fn chain(waiting: Option<i32>) -> BuiltStructure {
     built(|s| {
-        let a = s.node("count").named("a");
-        let (b, c, r) = (part(s, "b", "add", 1), part(s, "c", "add", 2), part(s, "r", "add", 3));
+        let a = s.add(Planted::Count).named("a");
+        let (b, c, r) = (part(s, "b", Planted::Add, 1), part(s, "c", Planted::Add, 2), part(s, "r", Planted::Add, 3));
         for (from, to) in [(a, b), (b, c)] {
-            let edge = to.read("in", from.out("out")).asynchronous();
+            let edge = to.read(In::r#in, from.out(Out::out)).asynchronous();
             if let Some(waiting) = waiting {
                 edge.knob("waiting", waiting);
             }
         }
-        r.read("in", c.out("out")).asynchronous();
-        s.output(r.out("out")).named("r");
+        r.read(In::r#in, c.out(Out::out)).asynchronous();
+        s.output(r.out(Out::out)).named("r");
     })
 }
 
@@ -210,11 +217,11 @@ fn a_chain_in_lockstep_is_fused_by_the_rules_of_fusion() {
     // The edges into `w`: asynchronous or not, and the values they let wait.
     let text = |asynchronous: bool, waiting: Option<i32>| {
         built(|s| {
-            let size = s.node("size").named("s");
-            let (v, w) = (s.node("ramp").named("v"), s.node("lift").named("w"));
-            let r = part(s, "r", "add", 3);
-            v.read("size", size.out("out"));
-            for (port, from) in [("m", v.out("v")), ("size", size.out("out"))] {
+            let size = s.add(Planted::Size).named("s");
+            let (v, w) = (s.add(Planted::Ramp).named("v"), s.add(Planted::Lift).named("w"));
+            let r = part(s, "r", Planted::Add, 3);
+            v.read(In::size, size.out(Out::out));
+            for (port, from) in [(In::m, v.out(Out::v)), (In::size, size.out(Out::out))] {
                 let mut edge = w.read(port, from);
                 if asynchronous {
                     edge = edge.asynchronous();
@@ -223,8 +230,8 @@ fn a_chain_in_lockstep_is_fused_by_the_rules_of_fusion() {
                     edge.knob("waiting", waiting);
                 }
             }
-            r.read("in", w.out("v")).asynchronous();
-            s.output(r.out("out")).named("r");
+            r.read(In::r#in, w.out(Out::v)).asynchronous();
+            s.output(r.out(Out::out)).named("r");
         })
     };
     let want: Vec<Vec<u32>> = (1..=10).map(|n| (0..n).map(|i| (i * 5 + 2) % 53 * 10 + 3).collect()).collect();
@@ -250,85 +257,85 @@ fn parts_not_provably_in_lockstep_stay_apart_saying_why() {
     // What is added to the caller's node `r`.
     type Added = for<'s> fn(&'s Structure, Node<'s>);
     fn a<'s>(s: &'s Structure) -> Node<'s> {
-        s.node("count").named("a")
+        s.add(Planted::Count).named("a")
     }
     fn b<'s>(s: &'s Structure) -> Node<'s> {
-        s.node("add").named("b")
+        s.add(Planted::Add).named("b")
     }
     fn x<'s>(s: &'s Structure) -> Input<'s> {
         s.input("Vec<u32>").named("x")
     }
     // `b` reading `from` as it arrives and read so by `r`.
     fn through<'s>(b: Node<'s>, from: impl Into<Output<'s>>, r: Node<'s>) {
-        b.read("in", from).asynchronous();
-        r.read("in", b.out("out")).asynchronous();
+        b.read(In::r#in, from).asynchronous();
+        r.read(In::r#in, b.out(Out::out)).asynchronous();
     }
     let cases: [(&str, Added, usize, &str, &str); 11] = [
         ("the caller asks", |s, r| {
-            r.read("in", a(s).out("out")).asynchronous();
+            r.read(In::r#in, a(s).out(Out::out)).asynchronous();
         }, 1, "a.out -> r.in", "the caller asks for its part's values at its own pace"),
         ("a gate", |s, r| {
             let (a, b) = (a(s), b(s));
-            b.read("in", a.out("out")).asynchronous().gate(Gate::default().knob("latency", 0));
-            r.read("in", b.out("out")).asynchronous();
+            b.read(In::r#in, a.out(Out::out)).asynchronous().gate(Gate::default().knob("latency", 0));
+            r.read(In::r#in, b.out(Out::out)).asynchronous();
         }, 3, "a.out -> b.in", "it passes a gate"),
         ("the caller sets", |s, r| {
             let x = x(s);
             through(b(s), x, r);
         }, 1, "x.value -> b.in", "the caller sets `x` at its own pace"),
         ("a cycle", |s, r| {
-            let (a, b) = (s.node("add").named("a"), b(s));
-            b.read("in", a.out("out")).asynchronous();
-            a.read("in", b.out("out")).asynchronous();
-            r.read("in", a.out("out")).asynchronous();
+            let (a, b) = (s.add(Planted::Add).named("a"), b(s));
+            b.read(In::r#in, a.out(Out::out)).asynchronous();
+            a.read(In::r#in, b.out(Out::out)).asynchronous();
+            r.read(In::r#in, a.out(Out::out)).asynchronous();
         }, 2, "a.out -> b.in", "on a cycle"),
         ("several may wait", |s, r| {
             let (a, b) = (a(s), b(s));
-            b.read("in", a.out("out")).asynchronous().knob("waiting", 3);
-            r.read("in", b.out("out")).asynchronous();
+            b.read(In::r#in, a.out(Out::out)).asynchronous().knob("waiting", 3);
+            r.read(In::r#in, b.out(Out::out)).asynchronous();
         }, 2, "a.out -> b.in", "3 of the values of `a` may wait"),
         ("any number may wait", |s, r| {
             let (a, b) = (a(s), b(s));
-            b.read("in", a.out("out")).asynchronous().knob("waiting", f64::INFINITY);
-            r.read("in", b.out("out")).asynchronous();
+            b.read(In::r#in, a.out(Out::out)).asynchronous().knob("waiting", f64::INFINITY);
+            r.read(In::r#in, b.out(Out::out)).asynchronous();
         }, 2, "a.out -> b.in", "any number of the values of `a` may wait"),
         ("two writers", |s, r| {
-            let (a, d) = (a(s), s.node("count").named("d"));
-            let b = s.node("add_two").named("b");
-            b.read("in", a.out("out")).asynchronous();
-            b.read("too", d.out("out")).asynchronous();
-            r.read("in", b.out("out")).asynchronous();
+            let (a, d) = (a(s), s.add(Planted::Count).named("d"));
+            let b = s.add(Planted::AddTwo).named("b");
+            b.read(In::r#in, a.out(Out::out)).asynchronous();
+            b.read(In::too, d.out(Out::out)).asynchronous();
+            r.read(In::r#in, b.out(Out::out)).asynchronous();
         }, 3, "a.out -> b.in", "also reads `d`, made at another pace"),
         ("two readers", |s, r| {
-            let (a, b, e) = (a(s), b(s), s.node("add").named("e"));
-            s.output(e.out("out")).named("e");
-            b.read("in", a.out("out")).asynchronous();
-            e.read("in", a.out("out")).asynchronous();
-            r.read("in", b.out("out")).asynchronous();
+            let (a, b, e) = (a(s), b(s), s.add(Planted::Add).named("e"));
+            s.output(e.out(Out::out)).named("e");
+            b.read(In::r#in, a.out(Out::out)).asynchronous();
+            e.read(In::r#in, a.out(Out::out)).asynchronous();
+            r.read(In::r#in, b.out(Out::out)).asynchronous();
         // `e` makes an output in no group with `r`'s: a producer of its own.
         }, 3, "a.out -> b.in", "also read by `e`, at another pace"),
         ("an input of the reader", |s, r| {
-            let (x, a, b) = (x(s), a(s), s.node("add_two").named("b"));
-            b.read("in", a.out("out")).asynchronous();
-            b.read("too", x);
-            r.read("in", b.out("out")).asynchronous();
+            let (x, a, b) = (x(s), a(s), s.add(Planted::AddTwo).named("b"));
+            b.read(In::r#in, a.out(Out::out)).asynchronous();
+            b.read(In::too, x);
+            r.read(In::r#in, b.out(Out::out)).asynchronous();
         }, 2, "a.out -> b.in", "reads `x`, which the caller sets"),
         ("the previous value", |s, r| {
-            let (a, b) = (a(s), s.node("add_two").named("b"));
-            b.read("in", a.out("out")).asynchronous();
-            b.read("too", b.out("out")).late();
-            r.read("in", b.out("out")).asynchronous();
+            let (a, b) = (a(s), s.add(Planted::AddTwo).named("b"));
+            b.read(In::r#in, a.out(Out::out)).asynchronous();
+            b.read(In::too, b.out(Out::out)).late();
+            r.read(In::r#in, b.out(Out::out)).asynchronous();
         }, 2, "a.out -> b.in", "keeps the value of `b` from run to run"),
         ("no purity stated", |s, r| {
-            let (a, b) = (a(s), s.node("add_keeping").named("b"));
-            through(b, a.out("out"), r);
+            let (a, b) = (a(s), s.add(Planted::AddKeeping).named("b"));
+            through(b, a.out(Out::out), r);
         }, 2, "a.out -> b.in", "`b.run` states no purity"),
     ];
     for (what, added, tasks, edge, why) in cases {
         // The caller's node `r`, shown, and what the case adds.
         let structure = built(|s| {
-            let r = part(s, "r", "add", 3);
-            s.output(r.out("out")).named("r");
+            let r = part(s, "r", Planted::Add, 3);
+            s.output(r.out(Out::out)).named("r");
             added(s, r);
         });
         let (mut p, _) = compiled(&structure, Options::default());
@@ -342,9 +349,9 @@ fn parts_not_provably_in_lockstep_stay_apart_saying_why() {
     }
     // The value of the run before is no asynchronous edge: nothing is said of it.
     let structure = built(|s| {
-        let (a, r) = (s.node("count").named("a"), part(s, "r", "add", 3));
-        r.read("in", a.out("out")).late();
-        s.output(r.out("out")).named("r");
+        let (a, r) = (s.add(Planted::Count).named("a"), part(s, "r", Planted::Add, 3));
+        r.read(In::r#in, a.out(Out::out)).late();
+        s.output(r.out(Out::out)).named("r");
     });
     let (p, _) = compiled(&structure, Options::default());
     assert_eq!((report(&p, "a.out -> r.in").lockstep, p.tasks()), (None, 0));

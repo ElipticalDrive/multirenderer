@@ -24,13 +24,29 @@ use mr_core::{
     InputRole, Io, Isolated, Kind, Library, Merge, Options, OutputRole, Parts, Port, Program, Read,
     Stored, TypePart, Value, Write, Why, Invalid,
 };
-use mr_core::structure::{Gate, Node, Output, Structure, Timing};
+use mr_core::structure::{Gate, Node, Output, Part as _, Structure, Timing};
 use mr_parts::planted;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use mr_testing::{built, set_field};
 
-mr_core::roles! { in { glow, x, y, p, z, last, c, of, wanted, r#in } out { out, wish, f } }
+mr_core::roles! { in { glow, x, y, p, z, last, c, of, wanted, r#in, d, size, unread, view } out { out, wish, f, size } }
+
+mr_core::parts! {
+    Planted {
+        Counts = "counts", One = "one", AddsBy = "adds_by", Relays = "relays",
+        CountsStored = "counts_stored", AsksBeside = "asks_beside", Shines = "shines",
+        Stores = "stores", Counting = "counting", AsksLater = "asks_later", Ten = "ten",
+        HandsLater = "hands_later", Size = "size", Bagging = "bagging", Flags = "flags",
+        FiveMore = "five_more", Peeks = "peeks", ShinesLater = "shines_later",
+        StepsLater = "steps_later", Stepping = "stepping", Striding = "striding",
+        Gleams = "gleams", Hundred = "hundred", Sums = "sums", Looks = "looks",
+        RelaysShown = "relays_shown", Passes = "passes", RelaysGlowing = "relays_glowing",
+        Trails = "trails", TalliesLater = "tallies_later", Glints = "glints",
+        Thousand = "thousand", Rings = "rings", RelaysMore = "relays_more", Tallies = "tallies",
+        Adapts = "adapts",
+    }
+}
 
 const SIZE: [u32; 2] = [64, 40];
 
@@ -495,9 +511,9 @@ fn counts() -> Component {
 
 /// `sums` reading as its `z` the word of `from`, as a number.
 fn numbered<'s>(s: &'s Structure, sums: Node<'s>, from: Output<'s>) {
-    let n = s.node("counts");
-    n.read("x", from);
-    sums.read("z", n.out("out"));
+    let n = s.add(Planted::Counts);
+    n.read(In::x, from);
+    sums.read(In::z, n.out(Out::out));
 }
 
 /// The 1s and the 2s that arrived at `p` since the start, its state, then the number `z`; `c`
@@ -887,34 +903,34 @@ fn planted_library() -> Library {
         c
     };
     lib.components_mut().extend([
-        ("size", mr_core::component_maker(|| planted::size(&FRAME, apis()))),
-        ("bagging", mr_core::component_maker(bagging)),
-        ("peeks", mr_core::component_maker(peeking)),
-        ("flags", mr_core::component_maker(flagging)),
-        ("five_more", mr_core::component_maker(five_more)),
-        ("counting", mr_core::component_maker(counting)),
-        ("tallies", mr_core::component_maker(tallying)),
-        ("tallies_later", mr_core::component_maker(tallying)),
-        ("shines_later", mr_core::component_maker(shines_later)),
-        ("stepping", mr_core::component_maker(stepping)),
-        ("steps_later", mr_core::component_maker(steps_later)),
-        ("striding", mr_core::component_maker(striding)),
-        ("relays", mr_core::component_maker(|| relaying(true, false))),
+        (Planted::Size.name(), mr_core::component_maker(|| planted::size(&FRAME, apis()))),
+        (Planted::Bagging.name(), mr_core::component_maker(bagging)),
+        (Planted::Peeks.name(), mr_core::component_maker(peeking)),
+        (Planted::Flags.name(), mr_core::component_maker(flagging)),
+        (Planted::FiveMore.name(), mr_core::component_maker(five_more)),
+        (Planted::Counting.name(), mr_core::component_maker(counting)),
+        (Planted::Tallies.name(), mr_core::component_maker(tallying)),
+        (Planted::TalliesLater.name(), mr_core::component_maker(tallying)),
+        (Planted::ShinesLater.name(), mr_core::component_maker(shines_later)),
+        (Planted::Stepping.name(), mr_core::component_maker(stepping)),
+        (Planted::StepsLater.name(), mr_core::component_maker(steps_later)),
+        (Planted::Striding.name(), mr_core::component_maker(striding)),
+        (Planted::Relays.name(), mr_core::component_maker(|| relaying(true, false))),
         ("relays_on", mr_core::component_maker(|| Component { outputs: vec![steps("out").carries(In::x)], ..relaying(true, false) })),
-        ("relays_more", mr_core::component_maker(|| relaying(true, true))),
-        ("relays_shown", mr_core::component_maker(|| relaying(false, true))),
-        ("sums", mr_core::component_maker(summing)),
+        (Planted::RelaysMore.name(), mr_core::component_maker(|| relaying(true, true))),
+        (Planted::RelaysShown.name(), mr_core::component_maker(|| relaying(false, true))),
+        (Planted::Sums.name(), mr_core::component_maker(summing)),
         ("keeps", mr_core::component_maker(keeping)),
-        ("counts", mr_core::component_maker(counts)),
-        ("passes", mr_core::component_maker(passing)),
+        (Planted::Counts.name(), mr_core::component_maker(counts)),
+        (Planted::Passes.name(), mr_core::component_maker(passing)),
         ("merges", mr_core::component_maker(merging)),
-        ("relays_glowing", mr_core::component_maker(relaying_glowing)),
-        ("looks", mr_core::component_maker(looking)),
+        (Planted::RelaysGlowing.name(), mr_core::component_maker(relaying_glowing)),
+        (Planted::Looks.name(), mr_core::component_maker(looking)),
         ("hands", mr_core::component_maker(|| handing(&["x"], || Box::new(Handing)))),
-        ("trails", mr_core::component_maker(|| handing(&["x", "last"], || Box::new(Trailing)))),
+        (Planted::Trails.name(), mr_core::component_maker(|| handing(&["x", "last"], || Box::new(Trailing)))),
         ("trails_later", mr_core::component_maker(|| handing(&["x", "last"], || Box::new(Trailing)))),
         ("adds_later", mr_core::component_maker(|| adding(true))),
-        ("adds_by", mr_core::component_maker(|| Component {
+        (Planted::AddsBy.name(), mr_core::component_maker(|| Component {
             knobs: vec![mr_core::KnobDecl { name: "by", default: Some(0.0), doc: "read by nothing", ..mr_core::KnobDecl::NONE }],
             ..adding(true)
         })),
@@ -922,20 +938,20 @@ fn planted_library() -> Library {
         ("pairs", mr_core::component_maker(pairing)),
         ("adds", mr_core::component_maker(|| adding(false))),
         ("adds_beside", mr_core::component_maker(|| adding(true))),
-        ("stores", mr_core::component_maker(storing)),
-        ("counts_stored", mr_core::component_maker(counting_stored)),
+        (Planted::Stores.name(), mr_core::component_maker(storing)),
+        (Planted::CountsStored.name(), mr_core::component_maker(counting_stored)),
         ("adapts", mr_core::component_maker(|| adapting(false))),
-        ("rings", mr_core::component_maker(|| adapting(true))),
-        ("asks_beside", mr_core::component_maker(asking)),
-        ("asks_later", mr_core::component_maker(asking)),
-        ("hands_later", mr_core::component_maker(|| Component { inputs: vec![words("x")], ..handing(&["x"], || Box::new(Handing)) })),
-        ("one", mr_core::component_maker(|| constant(1))),
-        ("ten", mr_core::component_maker(|| constant(10))),
-        ("hundred", mr_core::component_maker(|| constant(100))),
-        ("thousand", mr_core::component_maker(|| constant(1000))),
-        ("shines", mr_core::component_maker(|| glowing(FEATURES[0]))),
-        ("gleams", mr_core::component_maker(|| glowing(FEATURES[1]))),
-        ("glints", mr_core::component_maker(|| glowing(FEATURES[2]))),
+        (Planted::Rings.name(), mr_core::component_maker(|| adapting(true))),
+        (Planted::AsksBeside.name(), mr_core::component_maker(asking)),
+        (Planted::AsksLater.name(), mr_core::component_maker(asking)),
+        (Planted::HandsLater.name(), mr_core::component_maker(|| Component { inputs: vec![words("x")], ..handing(&["x"], || Box::new(Handing)) })),
+        (Planted::One.name(), mr_core::component_maker(|| constant(1))),
+        (Planted::Ten.name(), mr_core::component_maker(|| constant(10))),
+        (Planted::Hundred.name(), mr_core::component_maker(|| constant(100))),
+        (Planted::Thousand.name(), mr_core::component_maker(|| constant(1000))),
+        (Planted::Shines.name(), mr_core::component_maker(|| glowing(FEATURES[0]))),
+        (Planted::Gleams.name(), mr_core::component_maker(|| glowing(FEATURES[1]))),
+        (Planted::Glints.name(), mr_core::component_maker(|| glowing(FEATURES[2]))),
     ]);
     lib
 }
@@ -951,14 +967,14 @@ fn planted_structure(features: usize, on: &[bool], set: &[&str]) -> BuiltStructu
         for f in set {
             v = v.field(&format!("switchable.{f}"), 1);
         }
-        let mut x = s.node("one").named("one").out("out");
-        let parts = [("shines", "ten"), ("gleams", "hundred"), ("glints", "thousand")];
+        let mut x = s.add(Planted::One).named("one").out(Out::out);
+        let parts = [(Planted::Shines, Planted::Ten), (Planted::Gleams, Planted::Hundred), (Planted::Glints, Planted::Thousand)];
         for (component, glow) in &parts[..features] {
-            let n = s.node(component).named(component);
-            n.read("x", x);
-            n.read("glow", s.node(glow).named(glow).out("out"));
-            n.read("view", v);
-            x = n.out("out");
+            let n = s.add(*component).named(component.name());
+            n.read(In::x, x);
+            n.read(In::glow, s.add(*glow).named(glow.name()).out(Out::out));
+            n.read(In::view, v);
+            x = n.out(Out::out);
         }
         s.output(x).named("out");
     })
@@ -1461,15 +1477,15 @@ fn state_begun_again_names_the_input_filling_it_over_a_late_edge() {
     let element = mr_core::InputElement::of("Steps", &[]);
     for (through, late) in [(false, true), (true, true), (false, false), (true, false)] {
         let g = built(|s| {
-            let stays = s.node("adds_by").named("stays");
+            let stays = s.add(Planted::AddsBy).named("stays");
             let k = s.input("Steps").named("k");
-            let relays = s.node("relays").named("q");
-            relays.read("x", k);
-            let from = if through { relays.out("out") } else { k.into() };
-            let e = stays.read("c", from);
+            let relays = s.add(Planted::Relays).named("q");
+            relays.read(In::x, k);
+            let from = if through { relays.out(Out::out) } else { k.into() };
+            let e = stays.read(In::c, from);
             _ = if late { e.late() } else { e.gate(Gate::default().knob("latency", 0)) };
-            stays.read("x", s.node("one").named("one").out("out"));
-            s.output(stays.out("out")).named("out");
+            stays.read(In::x, s.add(Planted::One).named("one").out(Out::out));
+            s.output(stays.out(Out::out)).named("out");
         });
         let at = format!("through a node: {through}, late: {late}");
         let mut p = compiled(&g, &lib).unwrap_or_else(|e| panic!("{at}: {e}"));
@@ -1772,39 +1788,39 @@ fn a_state_read_by_a_feature_switched_off_is_not_kept_up_and_returns_as_held_now
 fn a_store_behind_nodes_nobody_reads_is_not_kept_up() {
     let lib = planted_library();
     // `asks` reads the last of the chain with the feature `shine` alone.
-    let structure = |chain: &str, set: &[&str]| {
+    let structure = |chain: &[Planted], set: &[&str]| {
         let mut g = built(|s| {
-            let stores = s.node("counts_stored").named("stores");
-            stores.read("c", s.input("Steps").named("k"));
+            let stores = s.add(Planted::CountsStored).named("stores");
+            stores.read(In::c, s.input("Steps").named("k"));
             let mut last = stores;
-            for (k, component) in chain.split(' ').enumerate() {
-                let n = s.node(component).named(&format!("n{k}"));
-                n.read("of", last.out("out"));
-                if component == "rings" {
-                    n.read("last", n.out("out")).late();
+            for (k, component) in chain.iter().enumerate() {
+                let n = s.add(*component).named(&format!("n{k}"));
+                n.read(In::of, last.out(Out::out));
+                if *component == Planted::Rings {
+                    n.read(In::last, n.out(Out::out)).late();
                 }
                 last = n;
             }
-            let one = s.node("one").named("one").out("out");
-            let mut glow = last.out("out");
-            if !chain.ends_with("rings") {
-                let asks = s.node("asks_beside").named("asks");
-                asks.read("x", one.clone());
-                asks.read("glow", glow);
-                glow = asks.out("out");
+            let one = s.add(Planted::One).named("one").out(Out::out);
+            let mut glow = last.out(Out::out);
+            if !chain.ends_with(&[Planted::Rings]) {
+                let asks = s.add(Planted::AsksBeside).named("asks");
+                asks.read(In::x, one.clone());
+                asks.read(In::glow, glow);
+                glow = asks.out(Out::out);
             }
             let mut v = s.input("Vec<Sight<0>>").named("v").field("shine", 1);
             for f in set {
                 v = v.field(&format!("switchable.{f}"), 1);
             }
-            let shines = s.node("shines").named("shines");
-            shines.read("x", one);
-            shines.read("glow", glow);
-            shines.read("view", v);
-            s.output(shines.out("out")).named("out");
+            let shines = s.add(Planted::Shines).named("shines");
+            shines.read(In::x, one);
+            shines.read(In::glow, glow);
+            shines.read(In::view, v);
+            s.output(shines.out(Out::out)).named("out");
         });
         // Beside it, the same end read by nobody.
-        let end = g.nodes.iter().find(|n| n.id == format!("n{}", chain.split(' ').count() - 1)).unwrap().clone();
+        let end = g.nodes.iter().find(|n| n.id == format!("n{}", chain.len() - 1)).unwrap().clone();
         let more: Vec<_> = g.edges.iter().filter(|e| e.to.node == end.id).cloned().collect();
         g.nodes.push(mr_core::structure::NodeSpec { id: "unread".into(), ..end.clone() });
         for mut e in more {
@@ -1821,24 +1837,24 @@ fn a_store_behind_nodes_nobody_reads_is_not_kept_up() {
         p.set_input("k", &element, vec![1; n]).unwrap();
         value(p)
     };
-    for chain in ["adapts", "adapts adapts", "rings", "adapts rings"] {
+    for chain in [&[Planted::Adapts][..], &[Planted::Adapts, Planted::Adapts], &[Planted::Rings], &[Planted::Adapts, Planted::Rings]] {
         let mut never = compiled(&structure(chain, &[]), &lib).unwrap();
         let whole = [3, 2, 0, 1].map(|n| given(&mut never, n));
-        assert_eq!(whole.map(|w| w - whole[0]), [0, 2, 2, 3], "{chain}");
+        assert_eq!(whole.map(|w| w - whole[0]), [0, 2, 2, 3], "{chain:?}");
         let mut p = compiled(&structure(chain, &["shine"]), &lib).unwrap();
         p.finish_preparing().unwrap();
-        assert_eq!(given(&mut p, 3), whole[0], "{chain}");
+        assert_eq!(given(&mut p, 3), whole[0], "{chain:?}");
         p.set_knob("v", "shine", 0.0).unwrap();
         assert_eq!(p.switching().unwrap().waiting, None);
         let took = STORED.load(Ordering::SeqCst);
-        assert_eq!([given(&mut p, 2), given(&mut p, 0)], [1, 1], "{chain}");
-        assert_eq!(STORED.load(Ordering::SeqCst), took, "{chain}: the store took steps in, nobody reading what is made of it");
+        assert_eq!([given(&mut p, 2), given(&mut p, 0)], [1, 1], "{chain:?}");
+        assert_eq!(STORED.load(Ordering::SeqCst), took, "{chain:?}: the store took steps in, nobody reading what is made of it");
         p.finish_preparing().unwrap();
         p.set_knob("v", "shine", 1.0).unwrap();
         assert_eq!(p.switching().unwrap().waiting, None);
-        assert_eq!(p.restarted(), ["k"], "{chain}");
-        assert_eq!([given(&mut p, 5), given(&mut p, 1)], whole[2..], "{chain}");
-        assert_eq!(STORED.load(Ordering::SeqCst), took + 2, "{chain}");
+        assert_eq!(p.restarted(), ["k"], "{chain:?}");
+        assert_eq!([given(&mut p, 5), given(&mut p, 1)], whole[2..], "{chain:?}");
+        assert_eq!(STORED.load(Ordering::SeqCst), took + 2, "{chain:?}");
     }
 }
 
@@ -1848,24 +1864,24 @@ fn a_store_behind_nodes_nobody_reads_is_not_kept_up() {
 fn stored_for_two(apart: bool) -> BuiltStructure {
     built(|s| {
         let v = s.input("Vec<Sight<0>>").named("v").field("shine", 0);
-        let one = s.node("one").named("one").out("out");
-        let stores = s.node("stores").named("stores");
-        stores.read("x", s.node("counting").named("counting").out("out"));
-        let (beside, there) = (s.node("asks_beside").named("beside"), s.node("asks_later").named("there"));
-        beside.read("x", one.clone());
-        beside.read("glow", stores.out("out"));
-        let shines = s.node("shines").named("shines");
-        shines.read("x", one);
-        shines.read("glow", beside.out("out"));
-        shines.read("view", v);
-        there.read("x", s.node("ten").named("ten").out("out"));
-        there.read("glow", stores.out("out")).asynchronous();
-        s.output(there.out("out")).named("there");
-        let mut shown = shines.out("out");
+        let one = s.add(Planted::One).named("one").out(Out::out);
+        let stores = s.add(Planted::Stores).named("stores");
+        stores.read(In::x, s.add(Planted::Counting).named("counting").out(Out::out));
+        let (beside, there) = (s.add(Planted::AsksBeside).named("beside"), s.add(Planted::AsksLater).named("there"));
+        beside.read(In::x, one.clone());
+        beside.read(In::glow, stores.out(Out::out));
+        let shines = s.add(Planted::Shines).named("shines");
+        shines.read(In::x, one);
+        shines.read(In::glow, beside.out(Out::out));
+        shines.read(In::view, v);
+        there.read(In::x, s.add(Planted::Ten).named("ten").out(Out::out));
+        there.read(In::glow, stores.out(Out::out)).asynchronous();
+        s.output(there.out(Out::out)).named("there");
+        let mut shown = shines.out(Out::out);
         if apart {
-            let later = s.node("hands_later").named("later");
-            later.read("x", shown).asynchronous();
-            shown = later.out("out");
+            let later = s.add(Planted::HandsLater).named("later");
+            later.read(In::x, shown).asynchronous();
+            shown = later.out(Out::out);
         }
         s.output(shown).named("shown");
     })
@@ -1936,17 +1952,17 @@ fn a_feature_bringing_no_input_is_switched() {
             if set {
                 v = v.field("switchable.shine", 1);
             }
-            let size = s.node("size").named("size");
-            let bag = s.node("bagging").named("bag").out("out");
-            let flags = s.node("flags").named("flags");
-            flags.read("size", size.out("size"));
-            flags.read("x", bag);
-            flags.read("view", v);
-            let more = s.node("five_more").named("more");
-            more.read("size", size.out("size"));
-            more.read("unread", size.out("size"));
-            more.read("x", flags.out("out")).fuse();
-            s.output(more.out("out")).named("out");
+            let size = s.add(Planted::Size).named("size");
+            let bag = s.add(Planted::Bagging).named("bag").out(Out::out);
+            let flags = s.add(Planted::Flags).named("flags");
+            flags.read(In::size, size.out(Out::size));
+            flags.read(In::x, bag);
+            flags.read(In::view, v);
+            let more = s.add(Planted::FiveMore).named("more");
+            more.read(In::size, size.out(Out::size));
+            more.read(In::unread, size.out(Out::size));
+            more.read(In::x, flags.out(Out::out)).fuse();
+            s.output(more.out(Out::out)).named("out");
         })
     };
     let made = |g: &BuiltStructure, fuse| Program::compile_with(g, &lib, Options { fuse, ..options() }).unwrap_or_else(|e| panic!("{}", mr_core::compile::said(&e)));
@@ -1974,10 +1990,10 @@ fn a_value_holding_other_parts_is_not_kept_over_a_switch() {
     let lib = planted_library();
     let g = built(|s| {
         let v = s.input("Glance").named("v").field("shine", 0).field("switchable.shine", 1);
-        let n = s.node("peeks").named("peeks");
-        n.read("x", s.node("bagging").named("bag").out("out")).late();
-        n.read("view", v);
-        s.output(n.out("out")).named("out");
+        let n = s.add(Planted::Peeks).named("peeks");
+        n.read(In::x, s.add(Planted::Bagging).named("bag").out(Out::out)).late();
+        n.read(In::view, v);
+        s.output(n.out(Out::out)).named("out");
     });
     let mut p = compiled(&g, &lib).unwrap();
     p.finish_preparing().unwrap();
@@ -1993,11 +2009,11 @@ fn a_switch_takes_over_a_running_producer_with_its_state() {
     let lib = planted_library();
     let g = built(|s| {
         let v = s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1);
-        let n = s.node("shines_later").named("shines");
-        n.read("x", s.node("counting").named("counting").out("out")).asynchronous();
-        n.read("glow", s.node("ten").named("ten").out("out"));
-        n.read("view", v);
-        s.output(n.out("out")).named("out");
+        let n = s.add(Planted::ShinesLater).named("shines");
+        n.read(In::x, s.add(Planted::Counting).named("counting").out(Out::out)).asynchronous();
+        n.read(In::glow, s.add(Planted::Ten).named("ten").out(Out::out));
+        n.read(In::view, v);
+        s.output(n.out(Out::out)).named("out");
     });
     let mut p = compiled(&g, &lib).unwrap();
     p.finish_preparing().unwrap();
@@ -2030,11 +2046,11 @@ fn a_switch_goes_on_counting_where_the_caller_looks() {
     let lib = planted_library();
     let g = built(|s| {
         let v = s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1);
-        let n = s.node("shines").named("shines");
-        n.read("x", s.node("counting").named("counting").out("out"));
-        n.read("glow", s.node("ten").named("ten").out("out")).gate(Gate::default().knob("latency", 0));
-        n.read("view", v);
-        s.output(n.out("out")).named("out");
+        let n = s.add(Planted::Shines).named("shines");
+        n.read(In::x, s.add(Planted::Counting).named("counting").out(Out::out));
+        n.read(In::glow, s.add(Planted::Ten).named("ten").out(Out::out)).gate(Gate::default().knob("latency", 0));
+        n.read(In::view, v);
+        s.output(n.out(Out::out)).named("out");
     });
     let mut p = compiled(&g, &lib).unwrap();
     p.finish_preparing().unwrap();
@@ -2054,11 +2070,11 @@ fn a_switch_keeps_the_changes_waiting_for_the_part_switched() {
     let lib = planted_library();
     let g = built(|s| {
         let v = s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1);
-        let n = s.node("steps_later").named("counts");
-        n.read("x", s.node("stepping").named("stepping").out("out")).asynchronous().knob("waiting", 4.0);
-        n.read("glow", s.node("ten").named("ten").out("out"));
-        n.read("view", v);
-        s.output(n.out("out")).named("out");
+        let n = s.add(Planted::StepsLater).named("counts");
+        n.read(In::x, s.add(Planted::Stepping).named("stepping").out(Out::out)).asynchronous().knob("waiting", 4.0);
+        n.read(In::glow, s.add(Planted::Ten).named("ten").out(Out::out));
+        n.read(In::view, v);
+        s.output(n.out(Out::out)).named("out");
     });
     let mut p = compiled(&g, &lib).unwrap();
     p.finish_preparing().unwrap();
@@ -2138,28 +2154,28 @@ impl Giving {
 
 /// `sums` reading what `relay`, a producer, takes of the steps `c` (with `shine`) and `d` (where
 /// it always reads some) of the caller's part; `shine`, on or not, and `gleam`, off, switchable.
-fn given_steps(relay: &str, on: bool) -> BuiltStructure {
+fn given_steps(relay: Planted, on: bool) -> BuiltStructure {
     built(|s| {
         let v = s.input("Vec<Sight<0>>").named("v").field("shine", i32::from(on)).field("switchable.shine", 1);
         let v = v.field("gleam", 0).field("switchable.gleam", 1);
-        let (c, d) = (s.node("striding").named("c"), s.node("striding").named("d"));
-        let p = s.node(relay).named("p");
-        if relay == "relays_more" {
-            p.read("x", d.out("out")).asynchronous();
+        let (c, d) = (s.add(Planted::Striding).named("c"), s.add(Planted::Striding).named("d"));
+        let p = s.add(relay).named("p");
+        if relay == Planted::RelaysMore {
+            p.read(In::x, d.out(Out::out)).asynchronous();
         }
-        p.read("y", c.out("out")).asynchronous();
-        p.read("view", v);
-        let z = s.node("gleams").named("z");
-        z.read("x", s.node("one").named("one").out("out"));
-        z.read("glow", s.node("hundred").named("hundred").out("out"));
-        z.read("view", v);
-        let sums = s.node("sums").named("sums");
-        sums.read("c", c.out("out"));
-        sums.read("d", d.out("out"));
-        sums.read("p", p.out("out")).asynchronous();
-        numbered(s, sums, z.out("out"));
-        s.output(sums.out("out")).named("out");
-        s.output(d.out("out")).named("steps");
+        p.read(In::y, c.out(Out::out)).asynchronous();
+        p.read(In::view, v);
+        let z = s.add(Planted::Gleams).named("z");
+        z.read(In::x, s.add(Planted::One).named("one").out(Out::out));
+        z.read(In::glow, s.add(Planted::Hundred).named("hundred").out(Out::out));
+        z.read(In::view, v);
+        let sums = s.add(Planted::Sums).named("sums");
+        sums.read(In::c, c.out(Out::out));
+        sums.read(In::d, d.out(Out::out));
+        sums.read(In::p, p.out(Out::out)).asynchronous();
+        numbered(s, sums, z.out(Out::out));
+        s.output(sums.out(Out::out)).named("out");
+        s.output(d.out(Out::out)).named("steps");
     })
 }
 
@@ -2169,7 +2185,7 @@ const BOTH: [&str; 2] = ["out", "steps"];
 /// output; what it gave before goes on, each once.
 #[test]
 fn a_switch_gives_a_producer_more_of_the_callers_part() {
-    let mut g = Giving::new(&given_steps("relays_more", false));
+    let mut g = Giving::new(&given_steps(Planted::RelaysMore, false));
     g.all_arrive(&BOTH, true, None);
     g.ahead(&BOTH);
     g.switch("shine", true);
@@ -2181,7 +2197,7 @@ fn a_switch_gives_a_producer_more_of_the_callers_part() {
 /// What the caller's part gives a producer no longer once switched is asked of it no more.
 #[test]
 fn a_switch_gives_a_producer_less_of_the_callers_part() {
-    let mut g = Giving::new(&given_steps("relays_more", true));
+    let mut g = Giving::new(&given_steps(Planted::RelaysMore, true));
     g.all_arrive(&BOTH, true, Some(0));
     g.ahead(&BOTH);
     g.switch("shine", false);
@@ -2194,22 +2210,22 @@ fn a_switch_gives_a_producer_less_of_the_callers_part() {
 fn a_switch_takes_a_producer_away_before_another() {
     let mut g = Giving::new(&built(|s| {
         let v = s.input("Vec<Sight<0>>").named("v").field("shine", 1).field("switchable.shine", 1);
-        let (c, d) = (s.node("striding").named("c"), s.node("striding").named("d"));
+        let (c, d) = (s.add(Planted::Striding).named("c"), s.add(Planted::Striding).named("d"));
         let relay = |id: &str| {
-            let r = s.node("relays").named(id);
-            r.read("x", d.out("out")).asynchronous();
+            let r = s.add(Planted::Relays).named(id);
+            r.read(In::x, d.out(Out::out)).asynchronous();
             r
         };
-        let looks = s.node("looks").named("looks");
-        looks.read("x", relay("before").out("out")).asynchronous();
-        looks.read("view", v);
-        let sums = s.node("sums").named("sums");
-        sums.read("c", c.out("out"));
-        sums.read("d", d.out("out"));
-        sums.read("p", relay("p").out("out")).asynchronous();
-        numbered(s, sums, looks.out("out"));
-        s.output(sums.out("out")).named("out");
-        s.output(d.out("out")).named("steps");
+        let looks = s.add(Planted::Looks).named("looks");
+        looks.read(In::x, relay("before").out(Out::out)).asynchronous();
+        looks.read(In::view, v);
+        let sums = s.add(Planted::Sums).named("sums");
+        sums.read(In::c, c.out(Out::out));
+        sums.read(In::d, d.out(Out::out));
+        sums.read(In::p, relay("p").out(Out::out)).asynchronous();
+        numbered(s, sums, looks.out(Out::out));
+        s.output(sums.out(Out::out)).named("out");
+        s.output(d.out(Out::out)).named("steps");
     }));
     g.all_arrive(&BOTH, true, None);
     for on in [false, true] {
@@ -2227,24 +2243,24 @@ fn a_switch_changes_what_reads_a_producer() {
     for passes in [false, true] {
         let structure = |on: bool| built(|s| {
             let v = s.input("Vec<Sight<0>>").named("v").field("shine", i32::from(on)).field("switchable.shine", 1);
-            let (c, d) = (s.node("striding").named("c"), s.node("striding").named("d"));
-            let (q, between, looks) = (s.node("relays").named("q"), s.node("relays_shown").named("between"), s.node("looks").named("looks"));
-            between.read("y", q.out("out")).asynchronous();
-            between.read("view", v);
-            looks.read("x", between.out("out")).asynchronous();
-            looks.read("view", v);
-            q.read("x", d.out("out")).asynchronous();
-            let last = if passes { s.node("passes").named("passes") } else { q };
+            let (c, d) = (s.add(Planted::Striding).named("c"), s.add(Planted::Striding).named("d"));
+            let (q, between, looks) = (s.add(Planted::Relays).named("q"), s.add(Planted::RelaysShown).named("between"), s.add(Planted::Looks).named("looks"));
+            between.read(In::y, q.out(Out::out)).asynchronous();
+            between.read(In::view, v);
+            looks.read(In::x, between.out(Out::out)).asynchronous();
+            looks.read(In::view, v);
+            q.read(In::x, d.out(Out::out)).asynchronous();
+            let last = if passes { s.add(Planted::Passes).named("passes") } else { q };
             if passes {
-                last.read("x", q.out("out"));
+                last.read(In::x, q.out(Out::out));
             }
-            let sums = s.node("sums").named("sums");
-            sums.read("c", c.out("out"));
-            sums.read("d", d.out("out"));
-            sums.read("p", last.out("out")).asynchronous();
-            numbered(s, sums, looks.out("out"));
-            s.output(sums.out("out")).named("out");
-            s.output(d.out("out")).named("steps");
+            let sums = s.add(Planted::Sums).named("sums");
+            sums.read(In::c, c.out(Out::out));
+            sums.read(In::d, d.out(Out::out));
+            sums.read(In::p, last.out(Out::out)).asynchronous();
+            numbered(s, sums, looks.out(Out::out));
+            s.output(sums.out(Out::out)).named("out");
+            s.output(d.out(Out::out)).named("steps");
         });
         let said = |g: &Giving| g.p.edges().iter().map(|e| (e.edge.clone(), e.how.clone())).collect::<Vec<_>>();
         let mut g = Giving::new(&structure(false));
@@ -2274,18 +2290,18 @@ fn a_switch_changes_what_reads_a_producer() {
 fn growing(extra: &str) -> BuiltStructure {
     built(|s| {
         let v = s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1);
-        let (c, d) = (s.node("striding").named("c"), s.node("striding").named("d"));
-        let p = s.node("relays_glowing").named("p");
-        p.read("x", d.out("out")).asynchronous();
-        p.read("glow", s.node("ten").named(extra).out("out"));
-        p.read("view", v);
-        let sums = s.node("sums").named("sums");
-        sums.read("c", c.out("out"));
-        sums.read("d", d.out("out"));
-        sums.read("p", p.out("out")).asynchronous();
-        numbered(s, sums, s.node("one").named("one").out("out"));
-        s.output(sums.out("out")).named("out");
-        s.output(d.out("out")).named("steps");
+        let (c, d) = (s.add(Planted::Striding).named("c"), s.add(Planted::Striding).named("d"));
+        let p = s.add(Planted::RelaysGlowing).named("p");
+        p.read(In::x, d.out(Out::out)).asynchronous();
+        p.read(In::glow, s.add(Planted::Ten).named(extra).out(Out::out));
+        p.read(In::view, v);
+        let sums = s.add(Planted::Sums).named("sums");
+        sums.read(In::c, c.out(Out::out));
+        sums.read(In::d, d.out(Out::out));
+        sums.read(In::p, p.out(Out::out)).asynchronous();
+        numbered(s, sums, s.add(Planted::One).named("one").out(Out::out));
+        s.output(sums.out(Out::out)).named("out");
+        s.output(d.out(Out::out)).named("steps");
     })
 }
 
@@ -2356,22 +2372,22 @@ fn the_parts_beside_a_section_narrowed_go_on_with_it() {
     const ALL: [&str; 3] = ["out", "steps", "more"];
     for extra in ["a", "z"] {
         let mut structure = built(|s| {
-            let (c, d) = (s.node("striding").named("c"), s.node("striding").named("d"));
-            let (p, e) = (s.node("relays").named("p"), s.node("passes").named(extra));
-            p.read("x", d.out("out")).asynchronous();
-            e.read("x", p.out("out"));
-            let one = s.node("one").named("one");
+            let (c, d) = (s.add(Planted::Striding).named("c"), s.add(Planted::Striding).named("d"));
+            let (p, e) = (s.add(Planted::Relays).named("p"), s.add(Planted::Passes).named(extra));
+            p.read(In::x, d.out(Out::out)).asynchronous();
+            e.read(In::x, p.out(Out::out));
+            let one = s.add(Planted::One).named("one");
             let sums = |id: &str, from: &mr_core::structure::Node| {
-                let sums = s.node("sums").named(id);
-                sums.read("c", c.out("out"));
-                sums.read("d", d.out("out"));
-                sums.read("p", from.out("out")).asynchronous();
-                numbered(s, sums, one.out("out"));
+                let sums = s.add(Planted::Sums).named(id);
+                sums.read(In::c, c.out(Out::out));
+                sums.read(In::d, d.out(Out::out));
+                sums.read(In::p, from.out(Out::out)).asynchronous();
+                numbered(s, sums, one.out(Out::out));
                 sums
             };
-            s.output(sums("sums", &p).out("out")).named("out");
-            s.output(d.out("out")).named("steps");
-            s.output(sums("more", &e).out("out")).named("more");
+            s.output(sums("sums", &p).out(Out::out)).named("out");
+            s.output(d.out(Out::out)).named("steps");
+            s.output(sums("more", &e).out(Out::out)).named("more");
         });
         chained(&mut structure);
         let mut g = Giving::new(&structure);
@@ -2456,7 +2472,7 @@ fn an_input_made_a_section_as_the_program_runs_gives_its_stated_value_once() {
 /// A program kept from before the caller's part gave anything takes over what it gives by now.
 #[test]
 fn a_switch_back_goes_on_with_what_the_callers_part_gave_since() {
-    let mut g = Giving::new(&given_steps("relays_shown", false));
+    let mut g = Giving::new(&given_steps(Planted::RelaysShown, false));
     g.run(&BOTH);
     g.switch("gleam", true);
     g.run(&BOTH);
@@ -2472,7 +2488,7 @@ fn a_switch_back_goes_on_with_what_the_callers_part_gave_since() {
 /// and as fewer outputs are asked for, then all.
 #[test]
 fn what_waits_for_a_producer_goes_on_as_observed_and_narrowed() {
-    let structure = given_steps("relays_more", true);
+    let structure = given_steps(Planted::RelaysMore, true);
     let edge = structure.edges.iter().position(|e| e.from.node == "one").expect("the edge from `one`");
     let mut g = Giving::new(&structure);
     g.all_arrive(&BOTH, true, Some(0));
@@ -2915,21 +2931,21 @@ const SKIP: &str = mr_core::compile::SKIP_UNCHANGED.name;
 fn tallied(tag: usize) -> BuiltStructure {
     built(|s| {
         s.input("Vec<Sight<0>>").named("v");
-        let tally = |name: &str, k: usize| s.node(name).knob("tag", (tag + k) as f64);
-        let (first, here) = (tally("tallies", 0).named("first"), tally("tallies", 0).named("here"));
-        let (late, there) = (tally("tallies", 0).named("late"), tally("tallies", 1).named("there"));
-        first.read("x", s.node("ten").named("ten").out("out"));
-        here.read("x", first.out("out"));
-        late.read("x", here.out("out")).late();
-        s.output(late.out("out")).named("late");
-        there.read("x", s.node("one").named("one").out("out"));
-        let runs = s.node("trails").named("runs");
-        runs.read("x", there.out("out"));
-        runs.read("last", s.node("counting").named("beside").out("out"));
-        for (name, from) in [("made", runs.out("out")), ("counted", s.node("counting").named("counting").out("out"))] {
-            let n = tally("tallies_later", 2).named(name);
-            n.read("x", from).asynchronous();
-            s.output(n.out("out")).named(&format!("{name}_there"));
+        let tally = |name: Planted, k: usize| s.add(name).knob("tag", (tag + k) as f64);
+        let (first, here) = (tally(Planted::Tallies, 0).named("first"), tally(Planted::Tallies, 0).named("here"));
+        let (late, there) = (tally(Planted::Tallies, 0).named("late"), tally(Planted::Tallies, 1).named("there"));
+        first.read(In::x, s.add(Planted::Ten).named("ten").out(Out::out));
+        here.read(In::x, first.out(Out::out));
+        late.read(In::x, here.out(Out::out)).late();
+        s.output(late.out(Out::out)).named("late");
+        there.read(In::x, s.add(Planted::One).named("one").out(Out::out));
+        let runs = s.add(Planted::Trails).named("runs");
+        runs.read(In::x, there.out(Out::out));
+        runs.read(In::last, s.add(Planted::Counting).named("beside").out(Out::out));
+        for (name, from) in [("made", runs.out(Out::out)), ("counted", s.add(Planted::Counting).named("counting").out(Out::out))] {
+            let n = tally(Planted::TalliesLater, 2).named(name);
+            n.read(In::x, from).asynchronous();
+            s.output(n.out(Out::out)).named(&format!("{name}_there"));
         }
     })
 }
@@ -3431,9 +3447,9 @@ fn a_structure_handed_starts_over_what_it_makes_otherwise() {
 fn a_structure_handed_reaches_a_producers_part() {
     let lib = planted_library();
     let mut g = built(|s| {
-        let n = s.node("tallies_later").named("read").knob("tag", 2);
-        n.read("x", s.node("counting").named("made").out("out")).asynchronous();
-        s.output(n.out("out")).named("out");
+        let n = s.add(Planted::TalliesLater).named("read").knob("tag", 2);
+        n.read(In::x, s.add(Planted::Counting).named("made").out(Out::out)).asynchronous();
+        s.output(n.out(Out::out)).named("out");
     });
     let mut p = compiled(&g, &lib).unwrap();
     let until = |p: &mut Program, name: &str, enough: &dyn Fn(u32) -> bool| {
@@ -3502,7 +3518,7 @@ fn what_is_set_stays_set_over_a_structure_handed() {
 fn what_was_set_at_a_node_gone_is_forgotten() {
     let lib = planted_library();
     let mut g = built(|s| {
-        s.output(s.node("counting").named("one").out("out")).named("out");
+        s.output(s.add(Planted::Counting).named("one").out(Out::out)).named("out");
     });
     let without = g.clone();
     let tagged = |tag: f64| {

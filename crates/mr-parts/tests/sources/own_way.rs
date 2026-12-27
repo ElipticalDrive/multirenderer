@@ -6,6 +6,7 @@ use mr_core::{
     Way, structure::{Build, Structure},
 };
 use mr_parts::edges::camera_data::{self, View};
+use mr_core::structure::generic::{Read, Write};
 
 mr_core::roles! { in { view } out { view } }
 
@@ -61,12 +62,12 @@ impl Build for Renderer {
     /// Builds it in `s`.
     fn build(&self, s: &Structure) {
         let view = s.input("camera data").named("view");
-        let written = s.node("write").named("written").choice(mr_core::way::<Mine>());
-        written.read("value", view);
-        let read = s.node("read").named("read").of("camera data").choice(mr_core::way::<Mine>());
-        read.read("stream", written.out("stream"));
+        let written = s.add(Write).named("written").choice(mr_core::way::<Mine>());
+        written.value(view);
+        let read = s.add(Read).named("read").of("camera data").choice(mr_core::way::<Mine>());
+        read.stream(written.stream);
         let kept = s.own_node("own_turned", component).named("kept");
-        kept.read("view", read.out("value"));
-        s.output(kept.out("view")).named("view");
+        kept.read(In::view, read.value);
+        s.output(kept.out(Out::view)).named("view");
     }
 }

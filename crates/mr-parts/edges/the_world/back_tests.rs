@@ -14,6 +14,8 @@ use mr_core::asking::{Answers, Request, Source};
 
 mr_core::roles! { in { changes, told, asked, a, b } out { out, wish, given, said } }
 
+mr_core::parts! { Planted { Both = "both", Picky = "picky", Greedy = "greedy", Hears = "hears" } }
+
 /// A port of numbers, each a word.
 fn numbers(name: &'static str) -> Port {
     let up = |v: &mr_core::Value| v.downcast_ref::<Vec<u32>>().expect("numbers").clone();
@@ -120,16 +122,16 @@ impl DynNode for Both {
 const GEOMETRY: &str = "world.geometry";
 
 /// Two receivers of the components `kinds` reading the changes of one input node of the world.
-fn asked_by(kinds: [&str; 2]) -> BuiltStructure {
+fn asked_by(kinds: [Planted; 2]) -> BuiltStructure {
     let s = Structure::default();
     let world = s.input(&super::port(mr_core::PortRole::UNNAMED).category_name()).named("world");
-    let both = s.node("both").named("both");
-    for (k, (kind, to)) in kinds.into_iter().zip(["a", "b"]).enumerate() {
-        let reader = s.node(kind).named(["one", "two"][k]).knob("at", 10.0 * k as f64);
-        reader.read("changes", world);
-        both.read(to, reader.out("out"));
+    let both = s.add(Planted::Both).named("both");
+    for (k, (kind, to)) in kinds.into_iter().zip([In::a, In::b]).enumerate() {
+        let reader = s.add(kind).named(["one", "two"][k]).knob("at", 10.0 * k as f64);
+        reader.read(In::changes, world);
+        both.read(to, reader.out(Out::out));
     }
-    s.output(both.out("out")).named("out");
+    s.output(both.out(Out::out)).named("out");
     s.built().unwrap_or_else(|e| panic!("{e}"))
 }
 
@@ -140,14 +142,14 @@ fn asked_by(kinds: [&str; 2]) -> BuiltStructure {
 #[test]
 fn a_wish_reaches_the_supplier_in_the_next_run() {
     const RUNS: i32 = 4;
-    let run = |kinds: [&str; 2], how: &str| -> Vec<Line> {
+    let run = |kinds: [Planted; 2], how: &str| -> Vec<Line> {
         let g = asked_by(kinds);
         let log = Arc::<Mutex<Vec<Line>>>::default();
         let input = (GEOMETRY.to_string(), geometry::port(mr_core::PortRole::UNNAMED).category_name());
         let mut feeder = Feeder::among(&[], std::slice::from_ref(&input), &[]).unwrap();
         feeder.supplying(&input, Box::new(Listens(log.clone(), 0, feeder.clock(), None))).unwrap();
         // Each reader's cell and the serial it was told with it.
-        let given = |run: u32| if kinds[1] == "picky" { [run; 4] } else { [run, 0, run, 0] };
+        let given = |run: u32| if kinds[1] == Planted::Picky { [run; 4] } else { [run, 0, run, 0] };
         if how == "renderer" {
             let r = Renderer::start("asking", move || Program::compile(&g, &asking()));
             for k in 1..=RUNS {
@@ -176,12 +178,12 @@ fn a_wish_reaches_the_supplier_in_the_next_run() {
         std::mem::take(&mut *log.lock().unwrap())
     };
     for how in ["program", "nothing asked for", "renderer"] {
-        let mut log = run(["picky", "picky"], how);
+        let mut log = run([Planted::Picky, Planted::Picky], how);
         assert!(matches!(log.pop(), Some(Line::Heard(_))), "{how}: heard after the last run, none asked");
         let boxes = |run: i32| Line::Heard(vec![wanted(0, run), wanted(10, run)]);
         let expected: Vec<Line> = (1..=RUNS).flat_map(|k| (k > 1).then(|| boxes(k - 1)).into_iter().chain([Line::Gave(k as u32)])).collect();
         assert_eq!(log, expected, "{how}");
-        let log = run(["picky", "greedy"], how);
+        let log = run([Planted::Picky, Planted::Greedy], how);
         assert_eq!(log, (1..=RUNS as u32).map(Line::Gave).collect::<Vec<_>>(), "{how}: all is wanted");
     }
 }
@@ -222,9 +224,9 @@ fn a_receiver_begun_again_is_heard_though_it_counts_from_less() {
     let mut lib = asking();
     lib.components_mut().push(("hears", mr_core::component_maker(move || source.clone())));
     let s = Structure::default();
-    let reader = s.node("picky").named("one");
-    reader.read("changes", s.node("hears").named("source").out("given")).asynchronous();
-    s.output(reader.out("out")).named("out");
+    let reader = s.add(Planted::Picky).named("one");
+    reader.read(In::changes, s.add(Planted::Hears).named("source").out(Out::given)).asynchronous();
+    s.output(reader.out(Out::out)).named("out");
     let g = s.assembled(lib).unwrap_or_else(|e| panic!("{e}"));
     let options = Options { builds: Builds::Wait, deterministic: true, ..Options::default() };
     let mut p = Program::compile_with(&g.structure, &g.library, options).unwrap_or_else(|e| panic!("{e:?}"));
@@ -251,11 +253,11 @@ fn a_receiver_begun_again_is_heard_though_it_counts_from_less() {
 /// node beside theirs. Of any wanting all it is compiled as stated.
 #[test]
 fn only_what_is_wanted_less_than_whole_adds_to_a_structure() {
-    let adds = |kinds: [&str; 2]| {
+    let adds = |kinds: [Planted; 2]| {
         let made = |stage| through(&asked_by(kinds), &asking(), stage).unwrap_or_else(|e| panic!("{e:?}")).structure;
         let after = made(Through::Back);
         assert_eq!(after == made(Through::Members), !after.inputs.iter().any(|i| i.name == mr_core::asking::told(GEOMETRY)), "{kinds:?}");
         after.inputs.len()
     };
-    assert_eq!([["picky", "picky"], ["picky", "greedy"], ["greedy", "greedy"]].map(adds), [2, 1, 1]);
+    assert_eq!([[Planted::Picky, Planted::Picky], [Planted::Picky, Planted::Greedy], [Planted::Greedy, Planted::Greedy]].map(adds), [2, 1, 1]);
 }

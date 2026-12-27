@@ -507,10 +507,11 @@ impl BuiltStructure {
     }
 }
 
-/// The program building it ([`crate::structure::written`]); where none could, why, and its data.
+/// Its statements, each component by name ([`crate::structure::by_name`]); where no program builds
+/// it, why, and its data.
 impl std::fmt::Display for BuiltStructure {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        match crate::structure::written(self, "", |_| None) {
+        match crate::structure::by_name(self) {
             Ok(program) => f.write_str(&program),
             Err(why) => writeln!(f, "// No program builds it: {why}\n{self:?}"),
         }

@@ -7,7 +7,7 @@ use mr_core::structure::{Build, Conversion, Structure};
 use mr_parts::{
     edges::{camera_data::View, field::{Field, Value}, the_world::World},
     image::Rgb,
-    parts::Shading,
+    parts::{ChangesFaces, FaceHits, Shading, ViewCamera},
 };
 
 mr_core::conversion! {
@@ -44,16 +44,16 @@ impl Build for Renderer {
     fn build(&self, s: &Structure) {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200).field("lighting", 1).holding::<View>();
         let world = s.input("world").named("world").holding::<World>();
-        let cam = s.node("pinhole_camera").named("cam");
-        let exposed = s.node("exposed_faces").named("exposed");
-        let raster = s.node("face_raster").named("raster");
-        cam.read("view", view);
-        exposed.read("changes", world);
-        raster.read("camera", cam.out("camera"));
-        raster.read("faces", exposed.out("faces"));
-        raster.read("view", view);
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let exposed = s.add(ChangesFaces::ExposedFaces).named("exposed");
+        let raster = s.add(FaceHits::FaceRaster).named("raster");
+        cam.view(view);
+        exposed.changes(world);
+        raster.camera(cam.camera);
+        raster.faces(exposed.faces);
+        raster.view(view);
         let shade = s.add(Shading::FaceShade).named("shade").view(view).materials(world).lights(world).sky(world);
-        shade.read("hits", raster.out("hits"));
+        shade.hits(raster.hits);
         let dim = s.add(Brighten { by: 0.5 }).colour(shade.colour).view(view);
         let bright = s.add(Brighten { by: 2.0 }).colour(shade.colour).view(view);
         s.output(shade.colour).named("image");

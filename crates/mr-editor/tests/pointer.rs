@@ -704,7 +704,7 @@ fn the_inspector_says_where_a_node_was_made() {
 fn a_source_opens_as_its_host_reports_it() {
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../mr-parts/tests/sources/small.rs");
     let text = std::fs::read_to_string(&source).unwrap();
-    let line = text.lines().position(|l| l.contains("s.node(\"face_raster\")")).unwrap() as u32 + 1;
+    let line = text.lines().position(|l| l.contains("s.add(FaceHits::FaceRaster)")).unwrap() as u32 + 1;
     // The host is built before the harness's clock starts: the editor then finds it cached.
     mr_parts::host::build(&source).unwrap_or_else(|e| panic!("{e:?}"));
     let mut h = Hand::new("spine", "wait compiled\nshow inspector");
@@ -1078,16 +1078,21 @@ fn every_mark_is_painted_as_its_row_says() {
         (&[Mark::Picked], &["pick node prim"], "prim", row),
         (&[Mark::LinePicked], &["pick node prim"], "prim", line),
         (&[Mark::KnobChanged], &["knob prim seed 5"], "prim", row),
-        (&[Mark::Unknown], &["add-node extra some_component"], "extra", row),
         (&[Mark::Observed], &["observe cam.camera prim.camera seen", "pick node prim"], "prim", under),
-        (&[Mark::Typed, Mark::Wrong], &["bind cam.nowhere prim.nothing", "save", "pick node prim"], "prim", under),
-        (&[Mark::Fault], &["bind cam.nowhere prim.nothing", "save"], "prim", row),
-        (&[Mark::LineWrong], &["bind cam.nowhere prim.nothing", "save"], "prim", line),
+        (&[Mark::Typed, Mark::Wrong], &["add-output more cam.camera", "save", "pick node prim"], "prim", under),
+        (&[Mark::Fault], &["add-output more cam.camera", "save"], "prim", row),
+        (&[Mark::LineWrong], &["add-output more cam.camera", "save"], "prim", line),
     ];
+    // No edit makes an edge of ports there are not: such a one is written by hand.
+    let faulty = |text: String| {
+        let edge = "        prim.node().read(In::nothing, cam.node().out(Out::nowhere));\n        s.output(";
+        let text = text.replacen("        s.output(", edge, 1);
+        keyed(text.replacen("/// The renderer.", "mr_core::roles! { in { nothing } out { nowhere } }\n\n/// The renderer.", 1))
+    };
     for (keys, lines, of, on) in by_script {
         // What is wrong is said by the build of the source saved, in a file of the test's own.
         let saved = lines.contains(&"save");
-        let mut h = if saved { Hand::own_changed("plain", keyed, LINES) } else { Hand::changed("plain", keyed, LINES) };
+        let mut h = if saved { Hand::own_changed("plain", faulty, LINES) } else { Hand::changed("plain", keyed, LINES) };
         h.settle();
         lines.iter().for_each(|l| h.run(l));
         h.settle();
@@ -1101,8 +1106,16 @@ fn every_mark_is_painted_as_its_row_says() {
         h.frames(2);
         check(&h, &lines.join("; "), keys, on(&h, of));
     }
+    // A node of a name the library has not, as a program may place.
+    let made_up = |text: String| {
+        let text = text.replacen("        s.output(", "        s.add(MadeUp::Extra).named(\"extra\");\n        s.output(", 1);
+        text.replacen("/// The renderer.", "mr_core::parts! { MadeUp {  } }\n\n/// The renderer.", 1)
+    };
+    let mut h = Hand::changed("plain", made_up, LINES);
+    h.settle();
+    check(&h, "a component there is not", &[Mark::Unknown], row(&h, "extra"));
     // What a loop makes is changed by hand.
-    let twice = "        for name in [\"one\", \"two\"] {\n            s.add(ViewCamera::PinholeCamera).named(name).read(\"view\", view);\n        }\n";
+    let twice = "        for name in [\"one\", \"two\"] {\n            s.add(ViewCamera::PinholeCamera).named(name).view(view);\n        }\n";
     let mut h = Hand::changed("plain", |text| text.replacen("        s.output(", &format!("{twice}        s.output("), 1), LINES);
     h.settle();
     // Said once over both: the rows from their count down to the first of them.

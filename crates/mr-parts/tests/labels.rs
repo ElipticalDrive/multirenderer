@@ -8,8 +8,11 @@ use mr_core::{
     far::Code, label::Label, model::Access,
 };
 use mr_parts::feed::{Fed, Feeder};
+use mr_core::structure::Part as _;
 
-mr_core::roles! { out { out } }
+mr_core::roles! { in { changes } out { out } }
+
+mr_core::parts! { Planted { Folds = "folds" } }
 
 /// Counts the values it folded.
 struct Folds(u32);
@@ -46,16 +49,16 @@ fn library() -> Library {
     }
     .passive();
     let mut lib = mr_parts::library();
-    lib.components_mut().push(("folds", mr_core::component_maker(move || folds.clone())));
+    lib.components_mut().push((Planted::Folds.name(), mr_core::component_maker(move || folds.clone())));
     lib.with_code(Code::of(&[("folds", "d")], &[("folds", &["folds"])], &[], &[]))
 }
 
 /// `folds` fed world `world`.
 fn fed(world: &str) -> Fed {
     let s = mr_core::Structure::default();
-    let folds = s.node("folds").named("folds");
-    folds.read("changes", s.input(&changes().category_name()).named("world"));
-    s.output(folds.out("out")).named("out");
+    let folds = s.add(Planted::Folds).named("folds");
+    folds.read(In::changes, s.input(&changes().category_name()).named("world"));
+    s.output(folds.out(Out::out)).named("out");
     let program = Program::compile(&s.built().unwrap(), &library()).unwrap_or_else(|e| panic!("{e:?}"));
     Fed::with(program, world).unwrap()
 }

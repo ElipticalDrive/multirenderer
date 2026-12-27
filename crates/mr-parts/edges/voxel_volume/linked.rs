@@ -9,7 +9,7 @@ use std::any::TypeId;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use mr_core::structure::{EdgeSpec, End, NodeSpec};
+use mr_core::structure::{EdgeSpec, End, NodeSpec, Part as _};
 use mr_core::{
     Access, Component, Cursor, Domain, DynNode, FnDecl, BuiltStructure, InputRole, Io, Library,
     Options, OutputRole,
@@ -19,7 +19,14 @@ use mr_core::{Port, Program, Stored};
 use mr_parts::edges::voxel_volume::{Value, VoxelVolume, generators::cells_volume, planted, port};
 use mr_parts::planted as shapes;
 
-mr_core::roles! { in { r#in, v, volume, size } out { out, v } }
+mr_core::roles! { in { r#in, v, volume, size, changes } out { out, v, size, volume } }
+
+mr_core::parts! {
+    Planted {
+        Size = "size", Ramp = "ramp", Cells = "cells", CalledCells = "called_cells",
+        Boxes = "boxes", Every = "every",
+    }
+}
 
 /// The camera's grid: one ray per pixel.
 const SCREEN: [u32; 2] = [64, 40];
@@ -302,27 +309,27 @@ fn an_adapter_is_compiled_into_the_code_of_its_reader() {
     // The storage with no code to build: called at run time.
     let called = || Component { code: vec![], ..cells_volume::reference() };
     lib.components_mut().extend([
-        ("size", mr_core::component_maker(move || shapes::size(&BOXES, apis))),
-        ("ramp", mr_core::component_maker(ramp)),
-        ("boxes", mr_core::component_maker(boxes)),
-        ("every", mr_core::component_maker(every)),
-        ("cells", mr_core::component_maker(cells_volume::reference)),
-        ("called_cells", mr_core::component_maker(called)),
+        (Planted::Size.name(), mr_core::component_maker(move || shapes::size(&BOXES, apis))),
+        (Planted::Ramp.name(), mr_core::component_maker(ramp)),
+        (Planted::Boxes.name(), mr_core::component_maker(boxes)),
+        (Planted::Every.name(), mr_core::component_maker(every)),
+        (Planted::Cells.name(), mr_core::component_maker(cells_volume::reference)),
+        (Planted::CalledCells.name(), mr_core::component_maker(called)),
     ]);
-    for (storage, fuse) in [("cells", false), ("cells", true), ("called_cells", true)] {
-        let what = format!("{storage}, fuse {fuse}");
+    for (storage, fuse) in [(Planted::Cells, false), (Planted::Cells, true), (Planted::CalledCells, true)] {
+        let what = format!("{storage:?}, fuse {fuse}");
         let g = mr_testing::built(|s| {
-            let n = s.node("size").named("n");
-            let store = s.node(storage).named("store");
-            store.read("changes", s.input("world").named("world"));
-            let ramp = s.node("ramp").named("ramp");
-            ramp.read("size", n.out("size"));
-            for reader in ["boxes", "every"] {
-                let r = s.node(reader).named(reader);
-                r.read("size", n.out("size"));
-                r.read("v", ramp.out("v"));
-                r.read("volume", store.out("volume"));
-                s.output(r.out("out")).named(reader);
+            let n = s.add(Planted::Size).named("n");
+            let store = s.add(storage).named("store");
+            store.read(In::changes, s.input("world").named("world"));
+            let ramp = s.add(Planted::Ramp).named("ramp");
+            ramp.read(In::size, n.out(Out::size));
+            for reader in [Planted::Boxes, Planted::Every] {
+                let r = s.add(reader).named(reader.name());
+                r.read(In::size, n.out(Out::size));
+                r.read(In::v, ramp.out(Out::v));
+                r.read(In::volume, store.out(Out::volume));
+                s.output(r.out(Out::out)).named(reader.name());
             }
         });
         let options = Options { fuse, builds: mr_core::Builds::Wait, swap_checks: 0, ..Options::default() };
@@ -331,7 +338,7 @@ fn an_adapter_is_compiled_into_the_code_of_its_reader() {
         let how = |edge: &str| shown(edge).how.to_string();
         let given = vec![mr_core::FnGiven { name: "empty", how: mr_core::Given::Adapter }];
         assert_eq!(shown("store.volume -> boxes.volume").functions, given, "{what}");
-        assert_eq!(how("store.volume -> boxes.volume") == "compiled into its caller", fuse && storage == "cells", "{what}: {}", how("store.volume -> boxes.volume"));
+        assert_eq!(how("store.volume -> boxes.volume") == "compiled into its caller", fuse && storage == Planted::Cells, "{what}: {}", how("store.volume -> boxes.volume"));
         assert_eq!(how("ramp.v -> boxes.v") == "fused", fuse, "{what}: {}", how("ramp.v -> boxes.v"));
         let mut p = mr_testing::fed(p);
         let mut told = false;

@@ -21,8 +21,16 @@ use mr_core::{
 };
 use mr_parts::planted::{self, once};
 use mr_testing::{built, placed};
+use mr_core::structure::Part as _;
 
-mr_core::roles! { in { table } out { table, out, ks } }
+mr_core::roles! { in { table, first, ks, second } out { table, out, ks } }
+
+mr_core::parts! {
+    Planted {
+        Table = "table", Asker = "asker", Count = "count", Hoister = "hoister", Relay = "relay",
+        PlainAsker = "plain_asker", Both = "both",
+    }
+}
 
 /// The value computed directly.
 fn direct() -> u32 {
@@ -119,18 +127,18 @@ fn hoister() -> Component {
 
 fn library() -> Library {
     let mut lib = mr_parts::library();
-    lib.components_mut().extend([("table", mr_core::component_maker(table)), ("asker", mr_core::component_maker(asker))]);
-    lib.components_mut().extend([("count", mr_core::component_maker(count)), ("hoister", mr_core::component_maker(hoister))]);
+    lib.components_mut().extend([(Planted::Table.name(), mr_core::component_maker(table)), (Planted::Asker.name(), mr_core::component_maker(asker))]);
+    lib.components_mut().extend([(Planted::Count.name(), mr_core::component_maker(count)), (Planted::Hoister.name(), mr_core::component_maker(hoister))]);
     lib
 }
 
 fn structure(gpu: bool) -> BuiltStructure {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
-        let t = placed(s.node("table").named("t"), gpu);
-        let a = placed(s.node("asker").named("a"), gpu);
-        a.read("table", t.out("table"));
-        s.output(a.out("out")).named("ask");
+        let t = placed(s.add(Planted::Table).named("t"), gpu);
+        let a = placed(s.add(Planted::Asker).named("a"), gpu);
+        a.read(In::table, t.out(Out::table));
+        s.output(a.out(Out::out)).named("ask");
     })
 }
 
@@ -176,12 +184,12 @@ fn a_caller_over_once_calls_its_provider_s_open_functions_whichever_way_it_runs(
 fn hoisted(gpu: bool) -> BuiltStructure {
     built(|s| {
         let gpu = gpu.then(|| s.unit(&["gpu"]));
-        let t = placed(s.node("table").named("t"), gpu);
-        let count = s.node("count").named("s");
-        let h = placed(s.node("hoister").named("h"), gpu);
-        h.read("table", t.out("table"));
-        h.read("ks", count.out("ks"));
-        s.output(h.out("out")).named("each");
+        let t = placed(s.add(Planted::Table).named("t"), gpu);
+        let count = s.add(Planted::Count).named("s");
+        let h = placed(s.add(Planted::Hoister).named("h"), gpu);
+        h.read(In::table, t.out(Out::table));
+        h.read(In::ks, count.out(Out::ks));
+        s.output(h.out(Out::out)).named("each");
     })
 }
 
@@ -225,17 +233,17 @@ fn calls_made_once_a_frame_into_state_are_read_per_item_whichever_way_it_runs() 
 /// value.
 fn relayed(swapped: bool) -> BuiltStructure {
     built(|s| {
-        let t = s.node("table").named("t");
-        let r = s.node("relay").named("r");
-        let a = s.node("plain_asker").named("a");
-        let b = s.node("both").named("b");
-        r.read("table", t.out("table"));
-        a.read("table", r.out("table"));
+        let t = s.add(Planted::Table).named("t");
+        let r = s.add(Planted::Relay).named("r");
+        let a = s.add(Planted::PlainAsker).named("a");
+        let b = s.add(Planted::Both).named("b");
+        r.read(In::table, t.out(Out::table));
+        a.read(In::table, r.out(Out::table));
         let [first, second] = if swapped { [r, t] } else { [t, r] };
-        b.read("first", first.out("table"));
-        b.read("second", second.out("table"));
-        s.output(a.out("out")).named("ask");
-        s.output(b.out("out")).named("both");
+        b.read(In::first, first.out(Out::table));
+        b.read(In::second, second.out(Out::table));
+        s.output(a.out(Out::out)).named("ask");
+        s.output(b.out(Out::out)).named("both");
     })
 }
 
@@ -269,7 +277,7 @@ fn a_build_is_checked_beside_providers_reading_each_other_s_values() {
         c.functions[0].apis = vec![apis().0];
         c
     };
-    lib.components_mut().extend([("relay", mr_core::component_maker(relay)), ("both", mr_core::component_maker(both)), ("plain_asker", mr_core::component_maker(plain_asker))]);
+    lib.components_mut().extend([(Planted::Relay.name(), mr_core::component_maker(relay)), (Planted::Both.name(), mr_core::component_maker(both)), (Planted::PlainAsker.name(), mr_core::component_maker(plain_asker))]);
     let pick = |k| once::Pick::pick(&once::Table, k);
     for (swapped, want) in [(false, pick(5) + 2 * pick(7)), (true, 2 * pick(5) + pick(7))] {
         for builds in [Builds::Wait, Builds::Background] {

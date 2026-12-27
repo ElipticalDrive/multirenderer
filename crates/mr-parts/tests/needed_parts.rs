@@ -8,6 +8,7 @@
 use mr_core::{Builds, BuiltStructure, Options, Program, TypePart};
 use mr_testing::unopened;
 use mr_testing::{built, placed};
+use mr_parts::parts::{QueryHits, TrianglesQuery, ViewCamera};
 
 /// The scene: the eye at the origin looking aslant at one triangle across the plane z = 10, its
 /// primary rays' hits (on the GPU in unit `gpu` where `gpu`) the output `hits`.
@@ -24,15 +25,15 @@ fn scene(gpu: bool) -> BuiltStructure {
             }
         }
         let mesh = mesh.field("material", 2);
-        let cam = s.node("pinhole_camera").named("cam");
-        let tris = s.node("triangle_query").named("tris");
-        let prim = placed(s.node("primary").named("prim"), gpu);
-        cam.read("view", view);
-        tris.read("triangles", mesh);
-        prim.read("camera", cam.out("camera"));
-        prim.read("query", tris.out("query"));
-        prim.read("view", view);
-        s.output(prim.out("hits")).named("hits");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        let tris = s.add(TrianglesQuery::TriangleQuery).named("tris");
+        let prim = placed(s.add(QueryHits::Primary).named("prim"), gpu);
+        cam.view(view);
+        tris.triangles(mesh);
+        prim.camera(cam.camera);
+        prim.query(tris.query);
+        prim.view(view);
+        s.output(prim.hits).named("hits");
     })
 }
 

@@ -112,7 +112,7 @@ impl Chain {
         let mut previous: Option<(structure::Output, String)> = None;
         for (k, effect) in self.effects.iter().enumerate() {
             let c = self.lib.component(&effect.component).ok_or(format!("no component `{}`", effect.component))?;
-            let node = s.node(&effect.component).named(&effect_id(k));
+            let node = s.add(self.lib.listing(&effect.component)?).named(&effect_id(k));
             effect.knobs.iter().for_each(|(n, v)| { node.knob(n, *v); });
             let Some(out) = carried(&c) else {
                 return Err(format!("`{}` gives no one output carrying an input", effect.component));
@@ -138,14 +138,14 @@ impl Chain {
                         None => return Err(format!("`{}` refines a `{ty}`, given no such value", effect.component)),
                     }
                 } else if input.ty == out.ty {
-                    node.read(input.name, node.out(out.name)).late();
+                    node.read(input.role(), node.out(out.role())).late();
                     continue;
                 } else {
                     of_type(&ty)?
                 };
-                node.read(input.name, from);
+                node.read(input.role(), from);
             }
-            previous = Some((node.out(out.name), out.category_name()));
+            previous = Some((node.out(out.role()), out.category_name()));
         }
         let (end, _) = previous.expect("an effect");
         s.output(end).named(OUTPUT);

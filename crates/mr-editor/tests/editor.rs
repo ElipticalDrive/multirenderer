@@ -33,7 +33,7 @@ use mr_editor::{
     session::{Drive, Leaving, Session, State},
     ui::{keys, panes::Pane},
 };
-use mr_parts::flown::Pose;
+use mr_parts::{flown::Pose, parts::{Shading, Tone}};
 
 #[path = "../../mr-parts/tests/sources/about_the_eye.rs"]
 mod about_the_eye;
@@ -42,7 +42,9 @@ use common::*;
 #[cfg(unix)]
 use common::pipe::Pipe;
 
-mr_core::roles! { in { size } out { cells } }
+mr_core::roles! { in { colour, size } out { cells } }
+
+mr_core::parts! { Planted { Planted = "planted", Cells = "cells" } }
 
 
 /// [`mr_editor::doc::apply`], of a program defining nothing of its own.
@@ -68,11 +70,11 @@ fn edits(g: &BuiltStructure) -> Vec<Vec<Edit>> {
     let gate = Edit::AddGate { edge: e.clone() };
     let unit = Edit::AddUnit { name: s("kk"), devices: vec![s("a"), s("b")] };
     vec![
-        vec![Edit::AddNode { id: s("nn"), component: s("some_component") }],
+        vec![Edit::AddNode { id: s("nn"), component: s("tone_curve") }],
         vec![Edit::RemoveNode { id: n.clone() }],
         vec![Edit::RenameNode { id: n.clone(), to: s("nn") }],
         vec![Edit::DuplicateNode { id: n.clone(), to: s("nn") }],
-        vec![Edit::SetComponent { id: n.clone(), component: s("some_component") }],
+        vec![Edit::SetComponent { id: n.clone(), component: s("tone_curve") }],
         vec![Edit::SetUnit { id: n.clone(), unit: Some(s("kk")) }, Edit::SetUnit { id: n.clone(), unit: None }],
         vec![Edit::SetApi { id: n.clone(), api: Some(s("aa")) }, Edit::SetApi { id: n.clone(), api: None }],
         vec![Edit::SetDevices { id: n.clone(), on: vec![s("a"), s("b")] }, Edit::SetDevices { id: n.clone(), on: vec![] }],
@@ -81,9 +83,9 @@ fn edits(g: &BuiltStructure) -> Vec<Vec<Edit>> {
             Edit::SetKnob { id: n.clone(), knob: s("kn"), value: Some(f64::INFINITY) },
             Edit::SetKnob { id: n.clone(), knob: s("kn"), value: None },
         ],
-        vec![Edit::Bind(EdgeId { from: end(&n, "x"), to: end(&n, "y") })],
+        vec![Edit::Bind(EdgeId { from: end(&n, "colour"), to: end(&n, "view") })],
         vec![Edit::Unbind(e.clone())],
-        vec![Edit::Rebind { edge: e.clone(), to: EdgeId { from: end(&n, "x"), to: e.to.clone() } }],
+        vec![Edit::Rebind { edge: e.clone(), to: EdgeId { from: end(&n, "colour"), to: e.to.clone() } }],
         [Timing::Late, Timing::Async, Timing::Iterated, Timing::InFrame]
             .map(|timing| Edit::SetTiming { edge: plain.clone(), timing })
             .to_vec(),
@@ -104,19 +106,19 @@ fn edits(g: &BuiltStructure) -> Vec<Vec<Edit>> {
         vec![Edit::RenameInput { name: i.clone(), to: s("ii") }],
         vec![Edit::SetInputType { name: i.clone(), ty: s("Arc<Vec<Some>>") }],
         vec![Edit::SetField { name: i.clone(), field: s("ff"), value: Some(-2.5) }, Edit::SetField { name: i, field: s("ff"), value: None }],
-        vec![Edit::AddOutput { name: s("oo"), from: end(&n, "x") }],
+        vec![Edit::AddOutput { name: s("oo"), from: end(&n, "colour") }],
         vec![Edit::RenameOutput { name: o.clone(), to: s("oo") }],
         vec![Edit::RemoveOutput { name: o.clone() }],
-        vec![Edit::SetOutputFrom { name: o, from: end(&n, "x") }],
+        vec![Edit::SetOutputFrom { name: o, from: end(&n, "colour") }],
         vec![Edit::Insert(Box::new(mr_testing::built(|s| {
             let kk = s.unit(&["a"]).named("kk");
             let ii = s.input("T").named("ii");
-            let nn = s.node("c").named("nn").within(kk);
-            nn.read("x", ii).late();
-            s.output(nn.out("y")).named("oo");
+            let nn = s.add(Tone::EdgeOutline).named("nn").within(kk);
+            nn.colour(ii.late());
+            s.output(nn.colour).named("oo");
         })))],
         vec![Edit::Describe(s("What it is.\n\nAnd more."))],
-        vec![Edit::Several(vec![Edit::AddNode { id: s("nn"), component: s("c") }, Edit::Bind(EdgeId { from: end("nn", "x"), to: end(&n, "y") })])],
+        vec![Edit::Several(vec![Edit::AddNode { id: s("nn"), component: s("edge_outline") }, Edit::Bind(EdgeId { from: end("nn", "colour"), to: end(&n, "view") })])],
     ]
 }
 
@@ -144,11 +146,11 @@ fn every_edit_is_exact_and_undone() {
     let g = mr_testing::built(|s| {
         let k = s.unit(&["a"]).named("k");
         let i = s.input("T").named("i");
-        let a = s.node("c").named("a").within(k);
-        let b = s.node("c").named("b");
-        a.read("in", i);
-        b.read("in", a.out("out"));
-        s.output(b.out("out")).named("o");
+        let a = s.add(Tone::EdgeOutline).named("a").within(k);
+        let b = s.add(Tone::EdgeOutline).named("b");
+        a.colour(i);
+        b.colour(a.colour);
+        s.output(b.colour).named("o");
     });
     let mut doc = made(&g);
     let start = (doc.text(), doc.content().clone());
@@ -190,9 +192,9 @@ fn every_edit_is_exact_and_undone() {
 #[test]
 fn an_edge_no_longer_asynchronous_says_no_bound() {
     let g = |mark: fn(mr_core::structure::Edge)| mr_testing::built(|s| {
-        let (a, b) = (s.node("c").named("a"), s.node("c").named("b"));
-        mark(b.read("in", a.out("out")));
-        s.output(b.out("out")).named("o");
+        let (a, b) = (s.add(Tone::EdgeOutline).named("a"), s.add(Tone::EdgeOutline).named("b"));
+        mark(b.node().read(In::colour, a.colour));
+        s.output(b.colour).named("o");
     });
     let mut doc = made(&g(|e| _ = e.asynchronous().knob("waiting", 3)));
     let edge = id(&doc.graph().edges[0]);
@@ -209,15 +211,15 @@ fn edits_drop_and_rename_only_what_they_say() {
     let stated = |a: Option<&str>| mr_testing::built(|s| {
         let k = s.unit(&["a"]).named("k");
         let i = s.input("T").named("i");
-        let a = a.map(|name| s.node("c").named(name).within(k).knob("x", 1.0));
-        let b = s.node("c").named("b");
+        let a = a.map(|name| s.add(Tone::EdgeOutline).named(name).within(k).knob("x", 1.0));
+        let b = s.add(Tone::EdgeOutline).named("b");
         if let Some(a) = a {
-            a.read("in", i);
-            b.read("in", a.out("out")).late();
+            a.colour(i);
+            b.colour(a.colour.late());
         }
-        s.output(b.out("out")).named("o");
+        s.output(b.colour).named("o");
         if let Some(a) = a {
-            s.output(a.out("out")).named("p");
+            s.output(a.colour).named("p");
         }
     });
     let content = Content { header: "# A program.\n".into(), graph: stated(Some("a")) };
@@ -226,11 +228,11 @@ fn edits_drop_and_rename_only_what_they_say() {
     assert_eq!(content.description(), "A program.");
     // The output showing it stays, showing nothing.
     let mut without = stated(None);
-    without.outputs.push((s("p"), end("a", "out")));
+    without.outputs.push((s("p"), end("a", "colour")));
     assert_eq!(apply(&content, &Edit::RemoveNode { id: s("a") }).unwrap().graph, without);
     assert_eq!(after(Edit::RenameNode { id: s("a"), to: s("n") }).unwrap(), stated(Some("n")).to_string());
     // Refused: nothing to make it on, a taken name.
-    let edge = EdgeId { from: end("a", "out"), to: end("b", "in") };
+    let edge = EdgeId { from: end("a", "colour"), to: end("b", "colour") };
     for refused in [
         Edit::RemoveNode { id: s("z") },
         Edit::RenameNode { id: s("a"), to: s("b") },
@@ -752,8 +754,8 @@ fn the_script_parses_every_command_it_documents() {
     }
     assert_eq!(script::parse(&lines.join("\n")).unwrap().len(), lines.len());
     assert_eq!(
-        Step::parse(r#"insert let a = s.node("c");\nlet b = s.node("c");"#).unwrap(),
-        Step::Command(Command::Edit(Which::Shown, Edit::Paste("let a = s.node(\"c\");\nlet b = s.node(\"c\");".into())))
+        Step::parse(r#"insert let a = s.add(Tone::EdgeOutline);\nlet b = s.add(Tone::EdgeOutline);"#).unwrap(),
+        Step::Command(Command::Edit(Which::Shown, Edit::Paste("let a = s.add(Tone::EdgeOutline);\nlet b = s.add(Tone::EdgeOutline);".into())))
     );
     for bad in ["nothing", "wait", "wait x", "wait -1 s", "timing a.o b.i soon", "open", "fly 1 2"] {
         assert!(Step::parse(bad).is_err(), "{bad}");
@@ -796,7 +798,7 @@ fn the_ui_draws_and_flies_without_a_window() {
     let ctx = egui::Context::default();
     let spine = source("spine");
     let named = std::path::Path::new(&spine).file_stem().unwrap().to_string_lossy().into_owned();
-    let lines = format!("show text\nwait compiled\nadd-node extra some_component\nwait compiled\nopen reference\nselect {named}");
+    let lines = format!("show text\nwait compiled\nadd-node extra tone_curve\nwait compiled\nopen reference\nselect {named}");
     let mut app = App::new(&[spine], Some(Script::new(script::parse(&lines).unwrap())), Launch::TestThread);
     let t = Instant::now();
     let mut time = 0.0;
@@ -813,8 +815,8 @@ fn the_ui_draws_and_flies_without_a_window() {
         if app.editor.graphs.len() == 2 && app.editor.compiled() && texts.contains("reference (copy) · ") {
             assert!(texts.contains(&format!("{named} · image")), "{texts}");
             let spine = &app.editor.graphs[0].doc;
-            assert!(spine.graph().nodes.iter().any(|n| n.id == "extra" && n.component == "some_component"));
-            assert!(texts.contains("s.node(\"some_component\").named(\"extra\")"), "{texts}");
+            assert!(spine.graph().nodes.iter().any(|n| n.id == "extra" && n.component == "tone_curve"));
+            assert!(texts.contains("s.add(mr_parts::parts::Tone::ToneCurve).named(\"extra\")"), "{texts}");
             break;
         }
     }
@@ -1348,7 +1350,7 @@ fn a_list_stands_as_its_members_and_one_more() {
         mr_core::Component { is: None, ..c }
     })));
     let library = Described::new(&lib);
-    let mut g = mr_testing::built(|s| _ = s.node("planted").named("n"));
+    let mut g = mr_testing::built(|s| _ = s.add(Planted::Planted).named("n"));
     let ports = |g: &BuiltStructure| -> Vec<(String, Need)> { library.node(g, &g.nodes[0]).inputs.into_iter().map(|p| (p.name, p.need)).collect() };
     let member = |k: usize| format!("{list}.{k}");
     assert_eq!(ports(&g), [(member(0), Need::Always)]);
@@ -1616,7 +1618,7 @@ fn drafts_are_offered_after_an_improper_end_alone() {
     let mut app = start(&[file.to_string_lossy().into_owned()]);
     assert_eq!(drafts(), 0);
     let prim = spine_ids().0;
-    run(&mut app, &ctx, &[format!("knob {prim} seed 3").as_str(), "new", "add-node only some_component"]);
+    run(&mut app, &ctx, &[format!("knob {prim} seed 3").as_str(), "new", "add-node only tone_curve"]);
     // A program's source is its text.
     let texts = |app: &App| app.editor.graphs.iter().map(|o| o.doc.code().map_or(o.doc.text(), |c| c.text.clone())).collect::<Vec<_>>();
     let edited = texts(&app);
@@ -1845,12 +1847,13 @@ fn a_node_placed_as_a_rust_value_is_edited_as_one() {
     const TYPED: &str = r#"impl Build for Renderer {
     fn build(&self, s: &Structure) {
         let view = s.input("sight").named("view");
-        let cam = s.node("eye_maker").named("cam");
+        let cam = s.own_node("eye_maker", eye).named("cam");
         let prim = s.add(QueryHits::Primary).named("prim").view(view);
         let shade = s.add(Shading::FaceShade).named("shade")
             .hits(prim.hits.late())
             .view(view);
-        prim.camera(cam.out("lens")).query(cam.out("walk"));
+        prim.camera(cam.out(Out::lens)).query(cam.out(Out::walk));
+        cam.read(In::at, view);
     }
 }
 "#;
@@ -1863,31 +1866,31 @@ fn a_node_placed_as_a_rust_value_is_edited_as_one() {
     };
     let last = |line: &str| TYPED.replacen("    }\n}\n", &format!("        {line}\n    }}\n}}\n"), 1);
     let change = |a: &str, b: &str| TYPED.replacen(a, b, 1);
-    let [view, cam, prim, shade] = ["input(", "node(", "add(QueryHits::Primary", "add(Shading::FaceShade"].map(|n| at(TYPED, n, 0));
+    let [view, cam, prim, shade] = ["input(", "own_node(", "add(QueryHits::Primary", "add(Shading::FaceShade"].map(|n| at(TYPED, n, 0));
     let [hits, camera, query] = ["hits(prim", "camera(", "query("].map(|n| at(TYPED, n, 0));
-    // Added as a value where its component is one, else by name.
-    assert_eq!(after(s.add_node("primary", "more")), last("let more = s.add(mr_parts::parts::QueryHits::Primary).named(\"more\");"));
-    assert_eq!(after(s.add_node("tint_maker", "more")), last("let more = s.node(\"tint_maker\").named(\"more\");"));
+    // Added as a value; where its component is none, refused.
+    assert_eq!(after(s.add_node("primary", None, "more")), last("let more = s.add(mr_parts::parts::QueryHits::Primary).named(\"more\");"));
+    assert!(s.add_node("tint_maker", None, "more").unwrap_err().1.contains("`tint_maker` is no node of the library"));
     // Bound: each end as its node was placed.
     assert_eq!(after(s.bind(shade, "materials", view, None)), last("shade.materials(view);"));
     assert_eq!(after(s.bind(shade, "hits", prim, Some("hits"))), last("shade.hits(prim.hits);"));
-    // An input its type does not name: by its name.
-    assert_eq!(after(s.bind(shade, "own", prim, Some("hits"))), last("shade.read(\"own\", prim.hits);"));
-    assert_eq!(after(s.bind(cam, "in", prim, Some("hits"))), last("cam.read(\"in\", prim.hits);"));
+    // An input its type does not name: refused. One of the program's own node: by its role.
+    assert!(s.bind(shade, "own", prim, Some("hits")).unwrap_err().1.contains("names no `own`"));
+    assert_eq!(after(s.bind(cam, "at", prim, Some("hits"))), last("cam.read(In::at, prim.hits);"));
     assert_eq!(after(s.add_output(prim, Some("hits"), "o")), last("s.output(prim.hits).named(\"o\");"));
     // Marked, on the value read: added, there already, taken out.
-    assert_eq!(after(s.set(query, None, Api::Late, None, Some(&Value::Nothing))), change("out(\"walk\")", "out(\"walk\").late()"));
+    assert_eq!(after(s.set(query, None, Api::Late, None, Some(&Value::Nothing))), change("out(Out::walk)", "out(Out::walk).late()"));
     assert_eq!(s.set(hits, None, Api::Late, None, Some(&Value::Nothing)).unwrap(), vec![]);
     assert_eq!(after(s.set(hits, None, Api::Late, None, None)), change(".late()", ""));
     assert_eq!(after(s.set(hits, None, Api::Observe, None, Some(&Value::Word("o".into())))), change(".late()", ".late().observe(\"o\")"));
     assert_eq!(after(s.add_gate(hits)), change(".late()", ".late().gate(mr_core::structure::Gate::default())"));
     // Unbound: the call alone, or the statement holding nothing else.
     assert_eq!(after(s.unbind(hits)), change("\n            .hits(prim.hits.late())", ""));
-    assert_eq!(after(s.unbind(camera)), change(".camera(cam.out(\"lens\"))", ""));
+    assert_eq!(after(s.unbind(camera)), change(".camera(cam.out(Out::lens))", ""));
     let text = after(s.unbind(camera));
     let left = Source::read(&text).unwrap();
     let text = made(&text, left.unbind(at(&text, "query(", 0)).unwrap()).0;
-    assert_eq!(text, change("        prim.camera(cam.out(\"lens\")).query(cam.out(\"walk\"));\n", ""));
+    assert_eq!(text, change("        prim.camera(cam.out(Out::lens)).query(cam.out(Out::walk));\n", ""));
     // Its component changed to another that is a value; to none, refused at its line.
     assert_eq!(after(s.argument(prim, "pixel_rays")), change("add(QueryHits::Primary)", "add(mr_parts::parts::QueryHits::PixelRays)"));
     // To one of another node type: refused where it reads or gives what that has not, or is
@@ -1908,7 +1911,7 @@ fn a_node_placed_as_a_rust_value_is_edited_as_one() {
     // Removed with its edges: its own statement, the statement of its reads, the call reading it.
     let own = at(TYPED, "view(view);", 0);
     let gone = change("        let prim = s.add(QueryHits::Primary).named(\"prim\").view(view);\n", "");
-    let gone = gone.replacen("\n            .hits(prim.hits.late())", "", 1).replacen("        prim.camera(cam.out(\"lens\")).query(cam.out(\"walk\"));\n", "", 1);
+    let gone = gone.replacen("\n            .hits(prim.hits.late())", "", 1).replacen("        prim.camera(cam.out(Out::lens)).query(cam.out(Out::walk));\n", "", 1);
     assert_eq!(after(s.remove(prim, &[own, hits, camera, query])), gone);
 }
 
@@ -2153,7 +2156,7 @@ fn a_copy_never_writes_the_file_it_was_read_from() {
     let doc = &app.editor.shown().unwrap().doc;
     let name = format!("{} (copy)", file.file_stem().unwrap().to_string_lossy());
     assert_eq!((doc.path.as_ref(), doc.name()), (None, name));
-    run(&mut app, &ctx, &["add-node only some_component"]);
+    run(&mut app, &ctx, &["add-node only tone_curve"]);
     run(&mut app, &ctx, &["save"]);
     assert!(app.editor.refused.is_some());
     run(&mut app, &ctx, &[&format!("save-as {}", file.display())]);
@@ -2233,23 +2236,25 @@ fn the_scores_recorded_are_read_from_another_directory() {
 
 #[test]
 fn a_component_the_library_refuses_says_why_in_the_chooser_and_at_its_node() {
-    // A copy of the spine's walk whose metadata fits no form.
+    // Another component of the node type of the spine's walk, its metadata fitting no form.
     let g = structure("spine");
     let walk = mr_testing::walk(&g).clone();
     let mut lib = mr_parts::library();
-    let make = lib.components().iter().find(|c| c.0 == walk.component).unwrap().1.clone();
-    lib.components_mut().push(("misfit", mr_core::component_maker(move || mr_core::Component { meta: &[("no_such_field", "x")], ..make() })));
-    let why = mr_core::meta::refusal(&lib, "misfit", &lib.component("misfit").unwrap()).unwrap();
+    let of = |c: &str| mr_core::meta::type_of(&lib, &lib.component(c).unwrap()).map(|t| t.0);
+    let at = lib.components().iter().position(|c| c.0 != walk.component && of(c.0).is_some() && of(c.0) == of(&walk.component)).unwrap();
+    let (misfit, make) = lib.components()[at].clone();
+    lib.components_mut()[at].1 = mr_core::component_maker(move || mr_core::Component { meta: &[("no_such_field", "x")], ..make() });
+    let why = mr_core::meta::refusal(&lib, misfit, &lib.component(misfit).unwrap()).unwrap();
     let described = Described::new(&lib);
-    assert_eq!(described.component("misfit").unwrap().refused.as_ref(), Some(&why));
+    assert_eq!(described.component(misfit).unwrap().refused.as_ref(), Some(&why));
     assert_eq!(described.component(&walk.component).unwrap().refused, None);
     let entries: Vec<_> = choose::components(&described, None, &|_| None).into_iter().flat_map(|g| g.entries).collect();
-    assert_eq!(entries.iter().find(|e| e.key == "misfit").unwrap().no.as_ref(), Some(&why));
+    assert_eq!(entries.iter().find(|e| e.key == misfit).unwrap().no.as_ref(), Some(&why));
     assert!(entries.iter().find(|e| e.key == walk.component).unwrap().no.is_none());
     // A node of it: the reason is at the node, and at no other.
     let mut e = Editor::launched(Launch::TestThread);
     e.library = described;
-    common::make(&mut e, &["new", "add-node odd misfit", &format!("add-node plain {}", walk.component)]);
+    common::make(&mut e, &["new", &format!("add-node odd {misfit}"), &format!("add-node plain {}", walk.component)]);
     let at = |id: &str| mr_editor::explain::reasons(&e.library, e.shown().unwrap(), &Item::Node(id.into()));
     assert!(at("odd").contains(&why), "{:?}", at("odd"));
     assert!(!at("plain").contains(&why));
@@ -2409,13 +2414,13 @@ fn a_save_writes_the_program_as_asked_off_the_ui_thread_and_an_edit_meanwhile_st
     // file's time and its place in one step: the program's watch, which goes by the time, would
     // else read the pipe and build from it, taking what the save writes in the test's place.
     let held = Pipe::over(&file);
-    for line in ["add-node a some_component", "save"] {
+    for line in ["add-node a tone_curve", "save"] {
         e.push(Command::parse(line).unwrap());
     }
     let first = e.frame();
     let saved_at = e.graphs[0].doc.text();
     // An edit while it is written is made at once; closing, which asks whether it is saved, waits.
-    for line in ["add-node b some_component", "close"] {
+    for line in ["add-node b tone_curve", "close"] {
         e.push(Command::parse(line).unwrap());
     }
     let later: Vec<String> = (0..20).flat_map(|_| e.frame()).collect();
@@ -3229,11 +3234,11 @@ fn a_group_stands_in_the_structure_and_the_report() {
     let g = mr_testing::built(|s| {
         let a = s.input("world materials").named("a");
         let b = s.input("world lighting").named("b");
-        let r = s.node("face_shade").named("r");
+        let r = s.add(Shading::FaceShade).named("r");
         let g = s.group("world").named("g").member("materials", a).member("lighting", b);
-        r.read("sky", g);
-        r.read("lights", g);
-        r.read("materials", g.out("materials"));
+        r.sky(g);
+        r.lights(g);
+        r.materials(g.out("materials"));
         s.output(g).named("whole");
     });
     let program = |e: Edit| apply(&Content { header: String::new(), graph: g.clone() }, &e).map(|c| c.graph.to_string());
@@ -3379,9 +3384,9 @@ fn an_input_never_given_a_size_is_warned_of_in_the_log_once() {
     };
     lib.components_mut().push(("cells", mr_core::component_maker(move || cells.clone())));
     let g = mr_testing::built(|s: &mr_core::structure::Structure| {
-        let made = s.node("cells").named("made");
-        made.read("size", s.input(&list("size").category_name()).named("many"));
-        s.output(made.out("cells")).named("out");
+        let made = s.add(Planted::Cells).named("made");
+        made.read(In::size, s.input(&list("size").category_name()).named("many"));
+        s.output(made.out(Out::cells)).named("out");
     });
     let drive = Drive { launch: Launch::TestThread, ..Drive::default() };
     let mut s = Session::with_library("sizeless", &g, lib, &Around::default(), &drive, Leaving::default());

@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use mr_core::structure::{Structure, Unit};
+use mr_core::structure::{Part as _, Structure, Unit};
 use mr_core::{
     Access, Component, Domain, DynNode, Extent, FnDecl, BuiltStructure, Io, KnobDecl, Library,
     Merge, Options, OutputRole, Port, Program, RanOn, Read, Stored, Why, Invalid,
@@ -28,7 +28,13 @@ use mr_core::{
 use mr_parts::planted::{self, EveryNth, divided};
 use mr_testing::{built, frame_stored, structure, unopened};
 
-mr_core::roles! { in { r#in } out { out } }
+mr_core::roles! { in { r#in, all, size, v } out { out, size } }
+
+mr_core::parts! {
+    Planted {
+        Size = "size", Ramp = "ramp", Mixed = "mixed", Source = "source", One = "one",
+    }
+}
 
 /// The device slot the system itself runs on.
 const HOST: &str = "cpu";
@@ -135,12 +141,12 @@ fn until(p: &mut Program, is: impl Fn(&Program) -> bool) {
 /// an output in no group, so made apart, by a producer of the default unit.
 fn producers<'s>(s: &'s Structure, unit: Option<Unit<'s>>, letter: &str, at: usize, n: usize) {
     for k in 0..n {
-        let named = |component: &str, name: String| s.node(component).named(&name);
-        let made = named("source", format!("{letter}{k}")).knob("id", (100 * at + k) as i32).knob("unit", at as i32);
+        let named = |component: Planted, name: String| s.add(component).named(&name);
+        let made = named(Planted::Source, format!("{letter}{k}")).knob("id", (100 * at + k) as i32).knob("unit", at as i32);
         let made = if let Some(unit) = unit { made.within(unit) } else { made };
-        let reader = named("one", format!("r{letter}{k}")).knob("id", 1000).knob("unit", 3);
-        reader.read("in", made.out("out")).asynchronous();
-        s.output(reader.out("out")).named(&format!("{letter}{k}"));
+        let reader = named(Planted::One, format!("r{letter}{k}")).knob("id", 1000).knob("unit", 3);
+        reader.read(In::r#in, made.out(Out::out)).asynchronous();
+        s.output(reader.out(Out::out)).named(&format!("{letter}{k}"));
     }
 }
 
@@ -197,17 +203,17 @@ fn each_unit_runs_what_is_placed_on_it_on_its_cores() {
 /// then, read asynchronously, one on `two`, in lockstep with it but for its unit.
 fn across(s: &Structure) {
     let (one, two) = (s.unit(&[HOST]).cores(1).named("one"), s.unit(&[HOST]).cores(1).named("two"));
-    let node = |component: &str, name: &str, id: i32, unit: i32| s.node(component).named(name).knob("id", id).knob("unit", unit);
-    let a = node("source", "a", 0, 0).within(one);
-    let b = node("one", "b", 1, 1).within(two);
-    let c = node("one", "c", 2, 0).within(one);
-    let d = node("one", "d", 3, 1).within(two);
-    let r = node("one", "r", 4, 3);
-    b.read("in", a.out("out"));
-    c.read("in", b.out("out"));
-    d.read("in", c.out("out")).asynchronous();
-    r.read("in", d.out("out")).asynchronous();
-    s.output(r.out("out")).named("r");
+    let node = |component: Planted, name: &str, id: i32, unit: i32| s.add(component).named(name).knob("id", id).knob("unit", unit);
+    let a = node(Planted::Source, "a", 0, 0).within(one);
+    let b = node(Planted::One, "b", 1, 1).within(two);
+    let c = node(Planted::One, "c", 2, 0).within(one);
+    let d = node(Planted::One, "d", 3, 1).within(two);
+    let r = node(Planted::One, "r", 4, 3);
+    b.read(In::r#in, a.out(Out::out));
+    c.read(In::r#in, b.out(Out::out));
+    d.read(In::r#in, c.out(Out::out)).asynchronous();
+    r.read(In::r#in, d.out(Out::out)).asynchronous();
+    s.output(r.out(Out::out)).named("r");
 }
 
 #[test]
@@ -237,15 +243,15 @@ fn a_part_across_units_runs_each_node_on_its_own() {
 /// of the caller's part.
 fn chain_over_two_units(s: &Structure) {
     let (one, two) = (s.unit(&[HOST]).cores(1).named("one"), s.unit(&[HOST]).cores(1).named("two"));
-    let node = |component: &str, name: &str, id: i32, unit: i32| s.node(component).named(name).knob("id", id).knob("unit", unit);
-    let a = node("source", "a", 0, 0).within(one);
-    let b = node("one", "b", 1, 0).within(one);
-    let c = node("one", "c", 2, 1).within(two);
-    let r = node("one", "r", 4, 3);
-    b.read("in", a.out("out")).asynchronous();
-    c.read("in", b.out("out")).asynchronous();
-    r.read("in", c.out("out")).asynchronous();
-    s.output(r.out("out")).named("r");
+    let node = |component: Planted, name: &str, id: i32, unit: i32| s.add(component).named(name).knob("id", id).knob("unit", unit);
+    let a = node(Planted::Source, "a", 0, 0).within(one);
+    let b = node(Planted::One, "b", 1, 0).within(one);
+    let c = node(Planted::One, "c", 2, 1).within(two);
+    let r = node(Planted::One, "r", 4, 3);
+    b.read(In::r#in, a.out(Out::out)).asynchronous();
+    c.read(In::r#in, b.out(Out::out)).asynchronous();
+    r.read(In::r#in, c.out(Out::out)).asynchronous();
+    s.output(r.out(Out::out)).named("r");
 }
 
 #[test]
@@ -439,9 +445,9 @@ fn whole_numbers() -> Library {
         over("mixed", vec![list("v"), list("all")], reads, code)
     };
     lib.components_mut().extend([
-        ("size", mr_core::component_maker(move || planted::size(&FRAME, apis))),
-        ("ramp", mr_core::component_maker(ramp)),
-        ("mixed", mr_core::component_maker(mixed)),
+        (Planted::Size.name(), mr_core::component_maker(move || planted::size(&FRAME, apis))),
+        (Planted::Ramp.name(), mr_core::component_maker(ramp)),
+        (Planted::Mixed.name(), mr_core::component_maker(mixed)),
     ]);
     lib
 }
@@ -452,19 +458,19 @@ fn whole_numbers_over_two_gpus() {
     let g = built(|s| {
         let (first, second) = (s.unit(&["gpu"]).named("first"), s.unit(&["gpu2"]).named("second"));
         let both = s.unit(&["gpu", "gpu2"]).named("both");
-        let size = s.node("size").named("size");
-        let ramp = s.node("ramp").named("ramp").within(first);
-        ramp.read("size", size.out("size"));
-        let there = s.node("mixed").named("there").within(second);
-        let back = s.node("mixed").named("back").within(first);
-        let shared = s.node("mixed").named("shared").within(both).on(&["gpu", "gpu2"]);
+        let size = s.add(Planted::Size).named("size");
+        let ramp = s.add(Planted::Ramp).named("ramp").within(first);
+        ramp.read(In::size, size.out(Out::size));
+        let there = s.add(Planted::Mixed).named("there").within(second);
+        let back = s.add(Planted::Mixed).named("back").within(first);
+        let shared = s.add(Planted::Mixed).named("shared").within(both).on(&["gpu", "gpu2"]);
         for (node, from) in [(&there, &ramp), (&back, &there), (&shared, &back)] {
-            node.read("size", size.out("size"));
-            node.read("v", from.out("out")).apart();
-            node.read("all", from.out("out"));
+            node.read(In::size, size.out(Out::size));
+            node.read(In::v, from.out(Out::out)).apart();
+            node.read(In::all, from.out(Out::out));
         }
-        s.output(back.out("out")).named("back");
-        s.output(shared.out("out")).named("shared");
+        s.output(back.out(Out::out)).named("back");
+        s.output(shared.out(Out::out)).named("shared");
     });
     let mut p = match Program::compile(&g, &whole_numbers()) {
         Err(e) if e.iter().all(|e| e.at == "gpu2" && e.reason.contains("no GPU adapter's name contains")) => {
@@ -490,7 +496,7 @@ fn whole_numbers_over_two_gpus() {
 /// Where the run gives one GPU, a second is refused by name, whatever adapters there are.
 fn a_gpu_not_given_is_refused() {
     let g = built(|s| {
-        s.output(s.node("source").named("a").within(s.unit(&["gpu2"]).named("u")).out("out")).named("a");
+        s.output(s.add(Planted::Source).named("a").within(s.unit(&["gpu2"]).named("u")).out(Out::out)).named("a");
     });
     let said = Program::refused(&g, &library(&Arc::default()), Options::default());
     assert!(said == [(Why::Unknown, "u")] && said[0].reason.contains("`gpu2`") && said[0].reason.contains("cpu, gpu"), "{said:?}");
@@ -504,7 +510,7 @@ fn what_is_no_topology_is_refused_saying_why() {
     let refused = |state: &dyn Fn(&Structure)| -> Vec<Invalid> {
         let g = built(|s| {
             state(s);
-            s.output(s.node("source").named("a").out("out")).named("a");
+            s.output(s.add(Planted::Source).named("a").out(Out::out)).named("a");
         });
         Program::refused(&g, &library(&Arc::default()), Options::default())
     };
@@ -577,7 +583,7 @@ fn what_is_no_topology_is_refused_saying_why() {
         // Beside a node no unit has to do with, bound to nothing: each says what it says alone.
         let mut beside = refused(&|s| {
             state(s);
-            s.node("one").named("other");
+            s.add(Planted::One).named("other");
         });
         assert!(beside.pop().is_some_and(|e| e == (Why::MissingInput, "other")), "{why:?}, {named}");
         assert_eq!(beside, said);
@@ -590,9 +596,9 @@ fn a_program_is_written_with_its_topology() {
         let rest = s.unit(&[HOST]).cores(2).named("rest");
         let far = s.unit(&["far"]).named("far").driven_by(rest);
         s.default_unit(rest);
-        s.output(s.node("source").named("a").within(far).out("out")).named("a");
+        s.output(s.add(Planted::Source).named("a").within(far).out(Out::out)).named("a");
     });
-    let program = mr_core::structure::written(&g, "", |_| None).unwrap();
+    let program = mr_core::structure::by_name(&g).unwrap();
     for statement in [
         "let rest = s.unit(&[\"cpu\"]).named(\"rest\").cores(2);",
         "let far = s.unit(&[\"far\"]).named(\"far\");",
@@ -613,8 +619,8 @@ fn units_owning_more_cores_than_the_machine_has_are_said_so() {
         let g = built(|s| {
             for (k, n) in cores.into_iter().enumerate() {
                 let unit = s.unit(&[HOST]).cores(n).named(&format!("u{k}"));
-                let node = s.node("source").named(&format!("a{k}")).knob("id", k as i32).knob("unit", k as i32).within(unit);
-                s.output(node.out("out")).named(&format!("a{k}"));
+                let node = s.add(Planted::Source).named(&format!("a{k}")).knob("id", k as i32).knob("unit", k as i32).within(unit);
+                s.output(node.out(Out::out)).named(&format!("a{k}"));
             }
         });
         let (p, _) = planted(&g, true);

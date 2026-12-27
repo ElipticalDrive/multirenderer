@@ -13,9 +13,9 @@ use std::sync::{
 
 use mr_core::check::{Sampling, Score, check};
 use mr_core::known::{Expect, Frame, Known, given};
-use mr_core::structure::{Settings, Structure};
+use mr_core::structure::{Part as _, Settings, Structure};
 use mr_core::{
-    Access, BuiltStructure, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Library, MetaField,
+    Role as _, Access, BuiltStructure, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Library, MetaField,
     OutputRole, Port, PortRole, Program, Read, Write, component_of,
 };
 use mr_testing::{built, ports::{retain_inputs, retain_outputs}, stored_words};
@@ -132,7 +132,9 @@ enum Does {
 }
 use Does::{Adds, Reads};
 
-mr_core::roles! { in { first, second, last } out { words, count, sum, next } }
+mr_core::roles! { in { first, second, last, fourth, third } out { words, count, sum, next } }
+
+mr_core::parts! { Planted { Words = "words", Reusing = "reusing", Whole = "whole", Bare = "bare" } }
 
 /// A component stating `meta`, having `inputs`.
 fn adding(meta: &'static [(&'static str, &'static str)], inputs: Vec<(Port, Does)>) -> Component {
@@ -203,7 +205,7 @@ fn library(components: Vec<(&'static str, mr_core::MakeComponent)>) -> Library {
         ("listed", component_of::<words::Listed<'static>>(listed)),
         ("counted", component_of::<counts::Counted<'static>>(counted)),
         // The same as a source a structure may hold, which a generator is not.
-        ("words", component_of::<words::Listed<'static>>(|| Component { meta: NONE, ..listed() })),
+        (Planted::Words.name(), component_of::<words::Listed<'static>>(|| Component { meta: NONE, ..listed() })),
     ]);
     lib.components_mut().extend(components);
     lib
@@ -277,16 +279,19 @@ fn a_role_not_required_has_the_edge_type_its_component_gives_it() {
     assert!(said.contains("its input `first`"), "{said}");
 }
 
+/// The type's inputs, in its order.
+const ALL: [In; 4] = [In::first, In::second, In::third, In::fourth];
+
 /// `component` as `n`, its input of index `k` in the type's order fed `10^k` where `fed` says.
-fn summed(component: &str, fed: &[&str]) -> BuiltStructure {
+fn summed(component: Planted, fed: &[In]) -> BuiltStructure {
     built(|s| {
-        let n = s.node(component).named("n");
-        for (k, input) in ["first", "second", "third", "fourth"].iter().enumerate().filter(|(_, i)| fed.contains(i)) {
-            let from = s.node("words").named(&format!("of_{input}"));
+        let n = s.add(component).named("n");
+        for (k, input) in ALL.iter().enumerate().filter(|(_, i)| fed.contains(i)) {
+            let from = s.add(Planted::Words).named(&format!("of_{}", input.name()));
             from.knob("seed", 10f64.powi(k as i32));
-            n.read(input, from.out("words"));
+            n.read(*input, from.out(Out::words));
         }
-        s.output(n.out("sum")).named("sum");
+        s.output(n.out(Out::sum)).named("sum");
     })
 }
 
@@ -299,19 +304,18 @@ fn refusals(g: &BuiltStructure, lib: &Library) -> Vec<String> {
 #[test]
 fn an_input_its_component_needs_is_connected_or_refused_by_name() {
     let lib = library(vec![("whole", of_type(whole)), ("bare", of_type(bare))]);
-    const ALL: [&str; 4] = ["first", "second", "third", "fourth"];
-    for (component, needs) in [("whole", &ALL[..3]), ("bare", &ALL[..1])] {
+    for (component, needs) in [(Planted::Whole, &ALL[..3]), (Planted::Bare, &ALL[..1])] {
         for (k, left) in ALL.iter().enumerate() {
-            let fed: Vec<&str> = ALL.into_iter().filter(|i| i != left).collect();
+            let fed: Vec<In> = ALL.into_iter().filter(|i| i != left).collect();
             let g = summed(component, &fed);
             if needs.contains(left) {
                 let said = refusals(&g, &lib);
-                assert!(said.len() == 1 && said[0].contains(&format!("needs input `{left}`, which is not connected")), "{component} without {left}: {said:?}");
+                assert!(said.len() == 1 && said[0].contains(&format!("needs input `{}`, which is not connected", left.name())), "{component:?} without {left:?}: {said:?}");
                 continue;
             }
-            let has = if component == "whole" { 1111 } else { 11 };
-            let less = if component == "whole" || k < 2 { 10u32.pow(k as u32) } else { 0 };
-            assert_eq!(stored_words(&mut Program::compile(&g, &lib).unwrap_or_else(|e| panic!("{component} without {left}: {e:?}")))["sum"], [has - less]);
+            let has = if component == Planted::Whole { 1111 } else { 11 };
+            let less = if component == Planted::Whole || k < 2 { 10u32.pow(k as u32) } else { 0 };
+            assert_eq!(stored_words(&mut Program::compile(&g, &lib).unwrap_or_else(|e| panic!("{component:?} without {left:?}: {e:?}")))["sum"], [has - less]);
         }
     }
 }
@@ -322,7 +326,7 @@ fn an_input_its_component_needs_is_connected_or_refused_by_name() {
 #[test]
 fn an_edge_waits_for_a_component_having_an_input_of_its_role() {
     let lib = library(vec![("whole", of_type(whole)), ("bare", of_type(bare))]);
-    let first = summed("whole", &["first", "second", "third", "fourth"]);
+    let first = summed(Planted::Whole, &ALL);
     let mut g = first.clone();
     for (component, sum) in [("whole", 1111), ("bare", 11), ("whole", 1111)] {
         Settings::parse([format!("n={component}").as_str()]).unwrap().apply(&mut g, &lib, &[]).unwrap();
@@ -340,12 +344,12 @@ fn an_edge_waits_for_a_component_having_an_input_of_its_role() {
 
 /// A technique handing its results on to itself.
 fn itself(s: &Structure, moves: f64) {
-    let from = s.node("words").named("from");
+    let from = s.add(Planted::Words).named("from");
     from.knob("seed", 5.0).knob("moves", moves);
-    let n = s.node("reusing").named("n");
-    n.read("first", from.out("words"));
-    n.read("last", n.out("next")).late();
-    s.output(n.out("sum")).named("sum");
+    let n = s.add(Planted::Reusing).named("n");
+    n.read(In::first, from.out(Out::words));
+    n.read(In::last, n.out(Out::next)).late();
+    s.output(n.out(Out::sum)).named("sum");
 }
 
 /// An output only a technique gives, fed late into its own node: it reuses its result of the run
@@ -372,15 +376,15 @@ fn a_technique_hands_its_results_on_to_itself() {
         assert_eq!(run(&swapped), (vec![5; 4], reuses), "{component}");
     }
     assert_eq!(swapped, g);
-    let read = |component: &str| {
+    let read = |component: Planted| {
         built(|s| {
-            let from = s.node("words").named("from");
-            let n = s.node(component).named("n");
-            n.read("first", from.out("words"));
-            s.output(n.out("next")).named("next");
+            let from = s.add(Planted::Words).named("from");
+            let n = s.add(component).named("n");
+            n.read(In::first, from.out(Out::words));
+            s.output(n.out(Out::next)).named("next");
         })
     };
-    let said = refusals(&read("bare"), &lib);
+    let said = refusals(&read(Planted::Bare), &lib);
     assert!(said.iter().any(|e| e.contains("no output `next`")), "{said:?}");
 }
 

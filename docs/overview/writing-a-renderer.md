@@ -92,12 +92,13 @@ prints the program and then, for each value read, how it travels and why. Some o
 The program does not choose these; it can ask for them, by a mark on the value read (`.fuse()`,
 `.apart()`). Marks also say [when a value arrives](pace-splitting-history.md).
 
-## Names or Rust values
+## Nodes are Rust values
 
 `s.add(QueryHits::Primary)` places a component as a Rust value, one of its type of node: its inputs
-are methods and its outputs fields, so the Rust compiler finds a wrong name. `s.node("primary")` places the same one by its name as
-text, which a program may choose while it runs; `.read("camera", ..)` and `.out("hits")` then name
-its ports. This piece of [a test](../../crates/mr-parts/tests/sources/wrong_typed.rs) is wrong in its last three
+are methods and its outputs fields, so the Rust compiler finds a wrong name. A program that
+chooses a node by text while it runs asks for the value of that name, `"primary".parse::<Nodes>()?`
+(an unknown one is refused with the nearest there is), and places it alike; its inputs and outputs
+are then named by their roles, `.read(In::camera, ..)` and `.out(Out::hits)`. This piece of [a test](../../crates/mr-parts/tests/sources/wrong_typed.rs) is wrong in its last three
 lines:
 
 ```rust

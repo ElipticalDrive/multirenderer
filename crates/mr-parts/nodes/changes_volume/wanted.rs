@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use mr_core::members::{Through, through};
 use mr_core::strategy::STRATEGY;
-use mr_core::structure::Assembled;
+use mr_core::structure::{Assembled, Part as _};
 use mr_core::{
     Access, Builds, BuiltStructure, Category, Choice, Component, Domain, DynNode, FnDecl, InputRole,
     Io, KnobDecl, Knobs, Library, Options, OutputRole, Port, Program, Read, Receiver, Stored,
@@ -17,9 +17,16 @@ use mr_core::{
 use crate::edges::the_world::{self, geometry, in_pieces::InPieces, strategy::{ByPriority, EVERYWHERE, Strategy, strategy, wanted}, world_state::{self, Cuboid, Entry, Hints, Mark, State}};
 use crate::edges::voxel_volume;
 use crate::{Clock, Feeder};
-use mr_core::asking::{Answers, Request};
+use mr_core::{PortRole, asking::{Answers, Request}};
 
-mr_core::roles! { in { volume, cells, wanted } out { cells, changes, told } }
+mr_core::roles! { in { volume, cells, wanted, heuristic } out { cells, changes, told, volume } }
+
+mr_core::parts! {
+    Planted {
+        Counts = "planted_counts", Source = "planted_source",
+        Reads = "planted_reads", Deaf = "planted_deaf",
+    }
+}
 
 /// A planted strategy's calls, by the number its node's knob `log` has: what each was made from.
 static ASKED: Mutex<BTreeMap<u32, Vec<u32>>> = Mutex::new(BTreeMap::new());
@@ -127,9 +134,9 @@ type Cells = fn(n: u32, heard: Option<&State>) -> Vec<[i32; 3]>;
 
 /// A source giving the cells `.1` says, each of material 1, a value a tick of its clock, and
 /// telling the number of its value; to readers that hold nothing any more, all it gave.
-struct Planted(Arc<Mutex<Log>>, Cells, Vec<[i32; 3]>, Clock, Option<u32>);
+struct Logged(Arc<Mutex<Log>>, Cells, Vec<[i32; 3]>, Clock, Option<u32>);
 
-impl mr_core::asking::Source for Planted {
+impl mr_core::asking::Source for Logged {
     fn asked(&mut self, wanted: &Request, to: &mut Answers) {
         let mut log = self.0.lock().unwrap();
         if self.4 != Some(wanted.number)
@@ -239,7 +246,7 @@ fn library() -> Library {
         }],
         ..Component::new("Asks a volume at the cells of two rows.", mr_core::node_maker(|_| Box::new(Counts)))
     };
-    lib.components_mut().push(("planted_counts", mr_core::component_maker(move || counts.clone())));
+    lib.components_mut().push((Planted::Counts.name(), mr_core::component_maker(move || counts.clone())));
     let reads = Component {
         inputs: vec![numbers("cells")],
         outputs: vec![numbers("cells")],
@@ -251,7 +258,7 @@ fn library() -> Library {
         }],
         ..Component::new("Hands on the cells it reads.", mr_core::node_maker(|_| Box::new(HandsOn)))
     };
-    lib.components_mut().push(("planted_reads", mr_core::component_maker(move || reads.clone())));
+    lib.components_mut().push((Planted::Reads.name(), mr_core::component_maker(move || reads.clone())));
     for (name, input, _) in receivers(&lib) {
         let c = lib.component(name).unwrap();
         if !c.meta.contains(&("is", "generator")) {
@@ -266,10 +273,10 @@ fn library() -> Library {
 
 /// Every component of `lib` with an input stating strategies, by its name, that input's index and
 /// name.
-fn receivers(lib: &Library) -> Vec<(&'static str, usize, &'static str)> {
+fn receivers(lib: &Library) -> Vec<(&'static str, usize, PortRole)> {
     let stating = |c: &Component| c.inputs.iter().position(|p| matches!(p.receiver, Some(Receiver::Strategies(_))));
     let all = lib.components().iter().map(|(name, make)| (*name, make()));
-    all.filter_map(|(name, c)| stating(&c).map(|i| (name, i, c.inputs[i].name))).collect()
+    all.filter_map(|(name, c)| stating(&c).map(|i| (name, i, c.inputs[i].role()))).collect()
 }
 
 /// The devices component `name` keeps its state on, of the processor and the first GPU.
@@ -285,17 +292,17 @@ fn receiving(lib: &Library, name: &str, on: &str, given: Choice, picked: bool, l
     let (_, _, input) = receivers(lib).into_iter().find(|r| r.0 == name).expect("a receiver");
     let c = lib.component(name).unwrap();
     let volume = c.outputs.iter().find(|o| o.typed() == voxel_volume::port(mr_core::PortRole::UNNAMED).typed());
-    let volume = volume.unwrap_or_else(|| panic!("`{name}` gives no volume: teach this test what it gives")).name;
+    let volume = volume.unwrap_or_else(|| panic!("`{name}` gives no volume: teach this test what it gives")).role();
     let s = Structure::default();
     let strategy = given.name();
-    let node = s.node(name).named("receiver").within(s.unit(&[on]).named("there")).choice(given).knob("log", f64::from(log));
+    let node = s.add(lib.listing(name).unwrap()).named("receiver").within(s.unit(&[on]).named("there")).choice(given).knob("log", f64::from(log));
     if picked {
         node.knob(STRATEGY, strategy);
     }
     node.read(input, s.input(&the_world::port(mr_core::PortRole::UNNAMED).category_name()).named("world"));
-    let counts = s.node("planted_counts").named("counts");
-    counts.read("volume", node.out(volume));
-    s.output(counts.out("cells")).named("cells");
+    let counts = s.add(Planted::Counts).named("counts");
+    counts.read(In::volume, node.out(volume));
+    s.output(counts.out(Out::cells)).named("cells");
     s.assembled(lib.clone()).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
@@ -317,7 +324,7 @@ fn fed(cells: Cells) -> (Feeder, Arc<Mutex<Log>>) {
     let input = (GEOMETRY.to_string(), geometry::port(mr_core::PortRole::UNNAMED).category_name());
     let log = Arc::<Mutex<Log>>::default();
     let mut feeder = Feeder::among(&[], std::slice::from_ref(&input), &[]).unwrap();
-    feeder.supplying(&input, Box::new(Planted(log.clone(), cells, vec![], feeder.clock(), None))).unwrap();
+    feeder.supplying(&input, Box::new(Logged(log.clone(), cells, vec![], feeder.clock(), None))).unwrap();
     (feeder, log)
 }
 
@@ -560,14 +567,14 @@ fn by_priority_a_storage_wants_what_the_heuristic_names() {
     let reading = |name: &str, on: &str, picked: &str, heuristic: bool| {
         let (_, _, input) = receivers(&lib).into_iter().find(|r| r.0 == name).expect("a receiver");
         let s = Structure::default();
-        let node = s.node(name).named("receiver").within(s.unit(&[on]).named("there")).knob(STRATEGY, picked);
+        let node = s.add(lib.listing(name).unwrap()).named("receiver").within(s.unit(&[on]).named("there")).knob(STRATEGY, picked);
         node.read(input, s.input(&the_world::port(mr_core::PortRole::UNNAMED).category_name()).named("world"));
         if heuristic {
-            node.read("heuristic", s.input(&world_state::port(mr_core::PortRole::UNNAMED).category_name()).named("matters"));
+            node.read(In::heuristic, s.input(&world_state::port(mr_core::PortRole::UNNAMED).category_name()).named("matters"));
         }
-        let counts = s.node("planted_counts").named("counts");
-        counts.read("volume", node.out("volume"));
-        s.output(counts.out("cells")).named("cells");
+        let counts = s.add(Planted::Counts).named("counts");
+        counts.read(In::volume, node.out(Out::volume));
+        s.output(counts.out(Out::cells)).named("cells");
         s.assembled(lib.clone()).unwrap_or_else(|e| panic!("{name}: {e}"))
     };
     let seen = |(b, priority): (Cuboid, f32)| Entry { mark: Mark::Seen, ..wanted(b, priority) };
@@ -684,25 +691,25 @@ fn of_a_source(lib: &Library, (name, on): (&str, &str), given: Option<Choice>, a
         ..Component::new("A planted source.", mr_core::node_maker(move |_| Box::new(Source(of.clone()))))
     };
     let mut lib = lib.clone();
-    lib.components_mut().push(("planted_source", mr_core::component_maker(move || source.clone())));
+    lib.components_mut().push((Planted::Source.name(), mr_core::component_maker(move || source.clone())));
     let (_, _, input) = receivers(&lib).into_iter().find(|r| r.0 == name).expect("a receiver");
     let s = Structure::default();
-    let node = s.node(name).named("receiver").within(s.unit(&[on]).named("there"));
-    node.read(input, s.node("planted_source").named("source").out("changes")).asynchronous();
+    let node = s.add(lib.listing(name).unwrap()).named("receiver").within(s.unit(&[on]).named("there"));
+    node.read(input, s.add(Planted::Source).named("source").out(Out::changes)).asynchronous();
     if let Some(given) = given {
         let named = given.name();
         node.choice(given).knob(STRATEGY, named);
     } else {
-        node.knob(STRATEGY, "by_priority").read("heuristic", s.input(&world_state::port(mr_core::PortRole::UNNAMED).category_name()).named("matters"));
+        node.knob(STRATEGY, "by_priority").read(In::heuristic, s.input(&world_state::port(mr_core::PortRole::UNNAMED).category_name()).named("matters"));
     }
-    let counts = s.node("planted_counts").named("counts");
-    counts.read("volume", node.out("volume"));
-    let seen = s.node("planted_reads").named("seen");
-    let edge = seen.read("cells", counts.out("cells"));
+    let counts = s.add(Planted::Counts).named("counts");
+    counts.read(In::volume, node.out(Out::volume));
+    let seen = s.add(Planted::Reads).named("seen");
+    let edge = seen.read(In::cells, counts.out(Out::cells));
     if apart {
         edge.asynchronous();
     }
-    s.output(seen.out("cells")).named("cells");
+    s.output(seen.out(Out::cells)).named("cells");
     s.assembled(lib).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
@@ -801,16 +808,16 @@ fn a_strategy_nobody_hears_is_no_hindrance() {
         }],
         ..Component::new("A planted source hearing nothing.", mr_core::node_maker(|_| Box::new(Deaf(0))))
     };
-    lib.components_mut().push(("planted_deaf", mr_core::component_maker(move || source.clone())));
+    lib.components_mut().push((Planted::Deaf.name(), mr_core::component_maker(move || source.clone())));
     for (at, (name, on)) in storages(&lib).into_iter().enumerate() {
         let (log, (_, _, input)) = (700 + at as u32, receivers(&lib).into_iter().find(|r| r.0 == name).expect("a receiver"));
         let s = Structure::default();
-        let node = s.node(name).named("receiver").within(s.unit(&[on]).named("there")).choice(strategy::<ThreeBoxes>());
+        let node = s.add(lib.listing(name).unwrap()).named("receiver").within(s.unit(&[on]).named("there")).choice(strategy::<ThreeBoxes>());
         node.knob("log", f64::from(log)).knob(STRATEGY, ThreeBoxes::NAME);
-        node.read(input, s.node("planted_deaf").named("source").out("changes"));
-        let counts = s.node("planted_counts").named("counts");
-        counts.read("volume", node.out("volume"));
-        s.output(counts.out("cells")).named("cells");
+        node.read(input, s.add(Planted::Deaf).named("source").out(Out::changes));
+        let counts = s.add(Planted::Counts).named("counts");
+        counts.read(In::volume, node.out(Out::volume));
+        s.output(counts.out(Out::cells)).named("cells");
         let Some(mut p) = compiled(&s.assembled(lib.clone()).unwrap_or_else(|e| panic!("{name}: {e}"))) else { continue };
         for n in 1..=4 {
             p.settle();

@@ -18,14 +18,20 @@ pub mod scaled;
 use std::collections::BTreeSet;
 
 use mr_core::compile::{Output, Shared};
-use mr_core::structure::{EdgeSpec, End, GateSpec, GroupSpec, INPUT_PORT, Input, InputSpec, Node, NodeSpec, PLACE, Settings, Structure, Timing, Unit};
+use mr_core::structure::{
+    EdgeSpec, End, GateSpec, GroupSpec, INPUT_PORT, Input, InputSpec, Node, NodeSpec, PLACE, Part,
+    Placed, Settings, Structure, Timing, Unit,
+};
 use mr_core::{
     Backend, Buf, Failure, BuiltStructure, InputValue, Invalid, Library, Options, OutputRole,
     Program, compile::StoredOutput, Why,
 };
 use mr_parts::{Fed, Feeder, image::Image};
 
-mr_core::roles! { out { out } }
+mr_core::roles! {
+    in { camera, changes, hits, lights, materials, query, share, sky, view, volume }
+    out { out, camera, colour, hits, query, share, volume }
+}
 
 /// The programs the tests state for themselves, beside the shipped ones: [`plain`].
 fn own() -> [mr_parts::Written; 1] {
@@ -88,11 +94,11 @@ pub fn built_in(lib: &Library, program: impl FnOnce(&Structure)) -> BuiltStructu
 }
 
 /// `node` put in `unit`, where there is one.
-pub fn placed<'s>(node: Node<'s>, unit: Option<Unit<'s>>) -> Node<'s> {
-    match unit {
-        Some(k) => node.within(k),
-        None => node,
-    }
+pub fn placed<'s, P: Placed<'s>>(node: P, unit: Option<Unit<'s>>) -> P {
+    P::over(match unit {
+        Some(k) => node.node().within(k),
+        None => node.node(),
+    })
 }
 
 /// Puts the nodes of `g` that `which` picks in a unit `gpu` of the device `gpu`, added to it
@@ -174,35 +180,39 @@ pub fn wired(nodes: &[(&str, &str)], edges: &[(&str, &str)], more: impl FnOnce(&
 
 /// The stages of a spine, wired: `cam` sees from `view`, `store` holds the world `cells`,
 /// `walk` casts `prim`'s rays through it and `shade` colours their hits, shown as `image`.
-pub fn spine<'s>(s: &'s Structure, view: Input<'s>, cells: Input<'s>, stages: [Node<'s>; 5]) {
-    let [cam, store, walk, prim, shade] = stages;
-    cam.read("view", view);
-    store.read("changes", cells);
-    walk.read("volume", store.out("volume"));
-    prim.read("camera", cam.out("camera"));
-    prim.read("query", walk.out("query"));
-    prim.read("view", view);
-    shade.read("hits", prim.out("hits"));
-    shade.read("materials", cells);
-    shade.read("lights", cells);
-    shade.read("sky", cells);
-    shade.read("view", view);
-    s.output(shade.out("colour")).named("image");
+pub fn spine<'s>(
+    s: &'s Structure, view: Input<'s>, cells: Input<'s>,
+    (cam, store, walk, prim, shade): (impl Placed<'s>, impl Placed<'s>, impl Placed<'s>, impl Placed<'s>, impl Placed<'s>),
+) {
+    let (cam, store, walk, prim, shade) = (cam.node(), store.node(), walk.node(), prim.node(), shade.node());
+    cam.read(In::view, view);
+    store.read(In::changes, cells);
+    walk.read(In::volume, store.out(Out::volume));
+    prim.read(In::camera, cam.out(Out::camera));
+    prim.read(In::query, walk.out(Out::query));
+    prim.read(In::view, view);
+    shade.read(In::hits, prim.out(Out::hits));
+    shade.read(In::materials, cells);
+    shade.read(In::lights, cells);
+    shade.read(In::sky, cells);
+    shade.read(In::view, view);
+    s.output(shade.out(Out::colour)).named("image");
 }
 
 /// Hands the shading `shade` the share of each of `lights` seen from a point, as `component` (a
 /// node `share` in `unit`) finds them for the hits of `prim` among what `walk` answers.
 pub fn shared<'s>(
-    s: &'s Structure, component: &str, unit: Option<Unit<'s>>, view: Input<'s>, lights: impl Into<mr_core::structure::Output<'s>>,
-    [cam, walk, prim, shade]: [Node<'s>; 4],
+    s: &'s Structure, component: impl Part, unit: Option<Unit<'s>>, view: Input<'s>, lights: impl Into<mr_core::structure::Output<'s>>,
+    (cam, walk, prim, shade): (impl Placed<'s>, impl Placed<'s>, impl Placed<'s>, impl Placed<'s>),
 ) -> Node<'s> {
-    let share = placed(s.node(component).named("share"), unit);
-    share.read("hits", prim.out("hits"));
-    share.read("view", view);
-    share.read("camera", cam.out("camera"));
-    share.read("lights", lights);
-    share.read("query", walk.out("query"));
-    shade.read("share", share.out("share"));
+    let (cam, walk, prim, shade) = (cam.node(), walk.node(), prim.node(), shade.node());
+    let share = placed(s.add(component).node().named("share"), unit);
+    share.read(In::hits, prim.out(Out::hits));
+    share.read(In::view, view);
+    share.read(In::camera, cam.out(Out::camera));
+    share.read(In::lights, lights);
+    share.read(In::query, walk.out(Out::query));
+    shade.read(In::share, share.out(Out::share));
     share
 }
 

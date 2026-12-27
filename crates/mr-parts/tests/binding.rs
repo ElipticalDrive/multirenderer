@@ -6,8 +6,8 @@
 //! - the core names no image, colour, screen or pixel: no word of its source, comments
 //!   included, says one (a frame's size is a value at an input node; grids are sized by values).
 //!
-//! A renderer written as a Rust program (`programs/`) names components by
-//! strings (`naming::PROGRAMS`), and so does test code, which states structures.
+//! A renderer written as a Rust program (`programs/`) says components by their Rust values, and by
+//! name where text comes in (`naming::PROGRAMS`); so does test code, which states structures.
 //!
 //! "Names" means, in code (comments and text for people left out, `naming::code_of`): the
 //! string `"name"`, or `name` joined to a path by `::`.
@@ -185,10 +185,10 @@ fn a_program_names_components_only_as_a_structure_file_does() {
     let tree = Scratch::new("binding-programs");
     for (file, text) in [
         ("components/some_part/mod.rs", "pub fn shared() {}\n"),
-        ("programs/says.rs", "fn program(s: &Structure) { s.node(\"some_part\"); }\n"),
+        ("programs/says.rs", "fn program(s: &Structure) { s.add(\"some_part\".parse::<Nodes>().unwrap()); }\n"),
         ("programs/reaches.rs", "use mr_parts::components::some_part::shared;\n"),
-        ("src/says.rs", "fn program(s: &Structure) { s.node(\"some_part\"); }\n"),
-        ("tests/says.rs", "fn program(s: &Structure) { s.node(\"some_part\"); }\n"),
+        ("src/says.rs", "fn program(s: &Structure) { s.add(\"some_part\".parse::<Nodes>().unwrap()); }\n"),
+        ("tests/says.rs", "fn program(s: &Structure) { s.add(\"some_part\".parse::<Nodes>().unwrap()); }\n"),
         ("tests/reaches.rs", "use mr_parts::components::some_part::shared;\n"),
         ("programs/places.rs", "use mr_parts::parts::SomeType::{Other, SomePart};\n"),
         ("src/places.rs", "fn program(s: &Structure) { s.add(mr_parts::parts::SomeType::SomePart); }\n"),
@@ -321,6 +321,42 @@ fn no_number_names_an_input_or_an_output() {
     fs::write(planted.join("planted.rs"), code).unwrap();
     let lines: Vec<String> = ports_numbered_in(&planted).iter().map(|p| p.rsplit(':').next().unwrap_or_default().to_string()).collect();
     assert_eq!(lines, ["3", "4", "6", "8"]);
+}
+
+/// The places in the code under `dir`, but in `but`, where a pipeline is said by text the source holds:
+/// a node placed by the literal of its name (`.node("name")`), or one of its inputs read by one
+/// (`.read("port", from)`, `.read_each("port", from)`): file, line.
+fn said_by_text_in(dir: &Path, but: &[&str]) -> Vec<String> {
+    let mut all = vec![];
+    files(dir, true, &mut all);
+    all.retain(|f| f.extension().is_some_and(|e| e == "rs") && !but.iter().any(|b| f.starts_with(dir.join(b))));
+    let mut out = vec![];
+    for file in &all {
+        let code = code_of(&fs::read_to_string(file).unwrap_or_default());
+        // What follows the literal a call is first given, where it is given one.
+        let after = |at: usize| code[at..].trim_start().strip_prefix('(')?.trim_start().strip_prefix('"')?.split_once('"').map(|(_, rest)| rest.trim_start());
+        for (call, of_two) in [(".node", false), (".read", true), (".read_each", true)] {
+            let given = code.match_indices(call).filter(|(at, _)| after(at + call.len()).is_some_and(|rest| !of_two || rest.starts_with(',')));
+            out.extend(given.map(|(at, _)| format!("{}:{}", said(file.strip_prefix(dir).unwrap()), code[..at].matches('\n').count() + 1)));
+        }
+    }
+    out.sort();
+    out
+}
+
+/// A node is placed by its value and its inputs and outputs are named by their roles, in programs,
+/// tests and the crates' own code: text becomes either where it comes in alone (`structure::resolved`).
+#[test]
+fn no_pipeline_is_said_by_text_in_the_source() {
+    // The core's own tests plant nodes in its source, which still names them.
+    let text = said_by_text_in(&root(), &["crates/mr-core/src"]);
+    assert!(text.is_empty(), "a node or a port said by a literal, not by its value or its role:\n{}", text.join("\n"));
+    // Caught in each call; not in a comment or a text, a read of one argument, nor where a value says it.
+    let planted = Scratch::new("binding-text");
+    let code = "// s.node(\"a\")\nfn f(s: &Structure) {\n    let a = s.node(\"a\");\n    a.read(\n        \"in\", a.out(Out::out));\n    \
+                a.read_each(\"in\", []);\n    let t = \"say s.node(a)\";\n    data.read(\"ab\");\n    s.add(X::A).read(In::r#in, t);\n}\n";
+    fs::write(planted.join("planted.rs"), code).unwrap();
+    assert_eq!(said_by_text_in(&planted, &[]), ["planted.rs:3", "planted.rs:4", "planted.rs:6"]);
 }
 
 /// What a part never reaches for: files, the environment, the clock and the network. Camera, time
