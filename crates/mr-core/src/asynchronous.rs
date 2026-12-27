@@ -48,7 +48,11 @@
 //! holds nobody. What a reader has not taken waits for it: with as many waiting as may, a value of
 //! changes joins the newest of them, none lost, and any other replaces the oldest, counted
 //! ([`queue::Queue::put`], [`Program::replaced`]); with `waiting=inf` none is. An observation is
-//! no reader: it wants a value only of a part nothing else reads.
+//! no reader: it wants a value only of a part nothing else reads. Nor is a part that takes nothing
+//! of another but what that asks of it ([`crate::back`], [`queue::Reads::Asked`]): it wants no next
+//! one, so two parts joined both ways do not drive each other; it runs itself, whatever its readers
+//! have room for, once what waits asks for something else than it heard last
+//! ([`queue::Queue::asks_anew`]).
 //!
 //! So a part nothing that runs reads (only an output not asked for does, [`crate::compile`],
 //! itself or through other producers) starts no run ([`producer::mark_read`]). Of what a part

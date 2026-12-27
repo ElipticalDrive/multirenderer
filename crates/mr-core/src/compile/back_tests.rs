@@ -374,3 +374,258 @@ fn an_input_read_at_its_own_pace_hears_and_is_heard_with_its_values() {
         assert!(said.is_sorted() && said.last().is_some_and(|w| *w > 50 && w % 10 == 3), "asynchronous {asynchronous}: {said:?}");
     }
 }
+
+/// The two ends of an edge joined asynchronously both ways, as a test sees and holds them.
+#[derive(Default)]
+struct Ends {
+    /// Per run of the source, what it heard (empty: nothing arrived).
+    heard: Vec<Vec<u32>>,
+    /// Per run of the receiver, what it took.
+    took: Vec<Vec<u32>>,
+    /// What the receiver says from its next run on.
+    says: u32,
+    /// The receiver's runs wait, after they took what arrived and before they say anything.
+    held: bool,
+}
+
+type Seen = Arc<(Mutex<Ends>, std::sync::Condvar)>;
+
+/// Waits until `so` holds of the ends, failing where it never does.
+fn seen<'a>(ends: &'a Seen, what: &str, so: impl Fn(&Ends) -> bool) -> std::sync::MutexGuard<'a, Ends> {
+    let most = std::time::Duration::from_secs(20);
+    let (ends, late) = ends.1.wait_timeout_while(ends.0.lock().unwrap(), most, |e| !so(e)).unwrap();
+    assert!(!late.timed_out(), "never: {what}");
+    ends
+}
+
+/// The source of [`Ends`] (`true`), giving the number of its run, or the receiver.
+struct Planted(Seen, bool);
+
+impl DynNode for Planted {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        let mut ends = self.0.0.lock().unwrap();
+        if self.1 {
+            ends.heard.push(io.value(0).map_or(vec![], |v| v.downcast_ref::<Said>().expect("what is said").0.clone()));
+            io.put(0, List(vec![ends.heard.len() as u32]));
+        } else {
+            ends.took.push(io.input::<List>(0).0.clone());
+            self.0.1.notify_all();
+            drop(ends);
+            ends = seen(&self.0, "the receiver let go", |e| !e.held);
+            io.put(0, List(vec![ends.took.len() as u32]));
+            io.put(1, Said(vec![ends.says]));
+        }
+        drop(ends);
+        self.0.1.notify_all();
+    }
+}
+
+/// Who reads the receiver of [`ends_joined`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Is {
+    /// The output `out`.
+    Read,
+    /// An output of its own, `one`, that may be left; `out` reads the source.
+    ReadApart,
+    /// Nobody, and it stands on a device that cannot be opened; `out` reads the source.
+    Unread,
+}
+
+/// A source and its receiver, a section each, joined asynchronously both ways, read
+/// asynchronously by the section asked for as `is` says.
+fn ends_joined(is: Is) -> (BuiltStructure, Library, Seen) {
+    let ends = Seen::default();
+    let mut lib = library(&Heard::default());
+    let mut made = [("ends_source", "source", true), ("ends_receiver", "asks", false)].map(|(name, like, source)| {
+        let of = ends.clone();
+        let Component { inputs, outputs, functions, .. } = lib.component(like).expect("planted");
+        (name, Component { inputs, outputs, functions, ..Component::new("", crate::node_maker(move |_| Box::new(Planted(of.clone(), source)))) })
+    });
+    // The receiver goes by nothing it is told.
+    made[1].1.inputs.truncate(1);
+    made[1].1.functions[0].reads.truncate(1);
+    if is == Is::Unread {
+        let open = |_: &str| -> Result<Box<dyn crate::Backend>, String> { Err("planted: no such device".into()) };
+        let reaches = || vec![crate::Reach { device: "far", host: false }];
+        let api = crate::ApiDecl { reaches, open: crate::opener(open), ..lib.apis()[0].1.clone() };
+        lib.apis_mut().push(("far api", api));
+        made[1].1.functions[0].apis = vec!["far api"];
+    }
+    lib.components_mut().extend(made.map(|(name, c)| (name, crate::component_maker(move || c.clone()))));
+    let s = Structure::default();
+    let (source, one, joins) = (s.node("ends_source").named("s"), s.node("ends_receiver"), s.node("joins").named("both"));
+    let one = if is == Is::Unread { one.within(s.unit(&["far"]).named("u")) } else { one }.named("one");
+    one.read("in", source.out("out")).asynchronous();
+    let read = if is == Is::Read { one.out("out") } else { source.out("out") };
+    joins.read("a", read.clone()).asynchronous();
+    joins.read("b", read).asynchronous();
+    s.output(joins.out("out")).named("out");
+    if is == Is::ReadApart {
+        let apart = s.node("joins").named("apart");
+        apart.read("a", one.out("out")).asynchronous();
+        apart.read("b", one.out("out")).asynchronous();
+        s.output(apart.out("out")).named("one");
+    }
+    (s.built().unwrap_or_else(|e| panic!("{e}")), lib, ends)
+}
+
+/// Every section by itself, its code built before it runs.
+fn unmerged(deterministic: bool) -> Options {
+    Options { deterministic, narrow_after: 0, merge: crate::Merge::Off, builds: crate::Builds::Wait, ..Options::default() }
+}
+
+/// A program of [`ends_joined`].
+fn both_ways(deterministic: bool, is: Is) -> (Program, Seen) {
+    let (structure, lib, ends) = ends_joined(is);
+    let p = Program::compile_with(&structure, &lib, unmerged(deterministic)).unwrap_or_else(|e| panic!("{e:?}"));
+    (p, ends)
+}
+
+/// How many runs the source and the receiver made.
+fn made(ends: &Seen) -> (usize, usize) {
+    let e = ends.0.lock().unwrap();
+    (e.heard.len(), e.took.len())
+}
+
+/// Waits until no section runs or is about to.
+fn stands(p: &Program) {
+    let began = std::time::Instant::now();
+    while !p.settled() {
+        assert!(began.elapsed().as_secs() < 20, "the sections drive each other");
+        std::thread::yield_now();
+    }
+}
+
+/// A source and a receiver joined both ways do not drive each other: once what is wanted is
+/// answered and nobody asks for more, neither runs, however often it is given its turn.
+#[test]
+fn hearing_what_is_wanted_makes_nobody_say_it_again() {
+    let (mut p, ends) = both_ways(true, Is::Read);
+    ask(&mut p, 3);
+    let turns = || (0..20).for_each(|_| crate::asynchronous::round(&p.producers));
+    turns();
+    let stood = made(&ends);
+    turns();
+    assert_eq!(made(&ends), stood);
+    assert!(ends.0.lock().unwrap().heard.iter().any(|h| !h.is_empty()), "it was heard");
+}
+
+/// The receiver held in a run it took a value in, saying `says` as it goes on, the source having
+/// made the value it may be ahead by meanwhile; how many runs each made by then.
+fn said_after_the_source_ran(p: &mut Program, ends: &Seen, says: u32) -> (usize, usize) {
+    stands(p);
+    let (source, receiver) = made(ends);
+    ends.0.lock().unwrap().held = true;
+    ask(p, 1);
+    drop(seen(ends, "the receiver in its run, the source ahead", |e| e.took.len() == receiver + 1 && e.heard.len() == source + 1));
+    let mut e = ends.0.lock().unwrap();
+    (e.says, e.held) = (says, false);
+    drop(e);
+    ends.1.notify_all();
+    (source + 1, receiver + 1)
+}
+
+/// What is wanted is sent from the moment the source hears it, though nobody wants a value of the
+/// receiver and one of the source's waits there already: the source runs once, what it gives waits
+/// for the receiver, by the rule of its kind, and the receiver runs no more for having said it.
+/// Said again as it was, it makes the source run no more.
+#[test]
+fn what_is_wanted_is_sent_once_from_the_moment_it_is_heard() {
+    let (mut p, ends) = both_ways(false, Is::Read);
+    ends.0.lock().unwrap().says = 7;
+    ask(&mut p, 1);
+    drop(seen(&ends, "the first heard", |e| e.heard.iter().any(|h| *h == [7])));
+    let edge = p.edges().iter().find(|e| e.edge.contains("one")).expect("the edge");
+    assert!(edge.replaces, "said of an edge whose source runs for what it hears: {}", edge.edge);
+    // The first may have been heard before or after the value to be ahead by was made.
+    stands(&p);
+    let replaced = |p: &Program| p.replaced().iter().map(|r| r.1).sum::<u64>();
+    let before = replaced(&p);
+    let (source, receiver) = said_after_the_source_ran(&mut p, &ends, 8);
+    drop(seen(&ends, "the source runs for what it hears", |e| e.heard.last().is_some_and(|h| *h == [8])));
+    stands(&p);
+    assert_eq!(made(&ends), (source + 1, receiver));
+    assert_eq!(replaced(&p), before + 1, "a whole state: the newest stands, the other counted");
+    let (source, receiver) = said_after_the_source_ran(&mut p, &ends, 8);
+    stands(&p);
+    assert_eq!(made(&ends), (source, receiver), "the same again");
+    let e = ends.0.lock().unwrap();
+    assert_eq!(e.took.last(), Some(&vec![source as u32 - 1]), "what waited for the receiver is the newest");
+}
+
+/// Of what is wanted twice before the source could hear it, the newer is served alone.
+#[test]
+fn a_newer_wish_takes_the_place_of_one_not_served_yet() {
+    let (mut p, ends) = both_ways(true, Is::Read);
+    ask(&mut p, 3);
+    let hold = paused(&p, "s");
+    for says in [8, 9] {
+        ends.0.lock().unwrap().says = says;
+        ask(&mut p, 1);
+    }
+    let before = made(&ends).0;
+    drop(hold);
+    (0..20).for_each(|_| crate::asynchronous::round(&p.producers));
+    let e = ends.0.lock().unwrap();
+    let since: Vec<&Vec<u32>> = e.heard[before..].iter().filter(|h| !h.is_empty()).collect();
+    assert_eq!(since, [&vec![9]]);
+}
+
+/// A source that starts over knows of nothing it heard: what is wanted of it, said again as it was,
+/// is served again.
+#[test]
+fn a_source_starting_over_is_told_again_what_is_wanted() {
+    let (mut p, ends) = both_ways(false, Is::Read);
+    ends.0.lock().unwrap().says = 7;
+    ask(&mut p, 1);
+    drop(seen(&ends, "the first heard", |e| e.heard.iter().any(|h| *h == [7])));
+    stands(&p);
+    p.start_over("s").unwrap();
+    let (source, _) = said_after_the_source_ran(&mut p, &ends, 7);
+    drop(seen(&ends, "heard again", |e| e.heard.len() == source + 1 && e.heard[source] == [7]));
+}
+
+/// A source begun while the program runs, a section of its own from then on, is told as one there
+/// from the start: it runs for what it hears.
+#[test]
+fn a_source_begun_in_a_switch_runs_for_what_it_hears() {
+    let (structure, lib, ends) = ends_joined(Is::Read);
+    ends.0.lock().unwrap().says = 7;
+    let s = Structure::default();
+    let (other, joins) = (s.node("source"), s.node("joins").named("both"));
+    joins.read("a", other.out("out")).asynchronous();
+    joins.read("b", other.out("out")).asynchronous();
+    s.output(joins.out("out")).named("out");
+    let before = s.built().unwrap_or_else(|e| panic!("{e}"));
+    let mut p = Program::compile_with(&before, &lib, unmerged(false)).unwrap_or_else(|e| panic!("{e:?}"));
+    ask(&mut p, 2);
+    p.take_structure(&structure);
+    assert_eq!(p.took_structure(), Some(Ok(())));
+    ask(&mut p, 1);
+    drop(seen(&ends, "the first heard", |e| e.heard.iter().any(|h| *h == [7])));
+    let (source, receiver) = said_after_the_source_ran(&mut p, &ends, 8);
+    drop(seen(&ends, "the source runs for what it hears", |e| e.heard.len() == source + 1 && e.heard[source] == [8]));
+    stands(&p);
+    assert_eq!(made(&ends), (source + 1, receiver), "for that alone");
+}
+
+/// A receiver nobody reads runs for nobody, though its source would hear what it wants: its device
+/// is not opened, and what it does not take is not said to be missed. The source runs for its
+/// other reader. So too one read before and left since.
+#[test]
+fn hearing_a_receiver_nobody_reads_does_not_run_it() {
+    for is in [Is::Unread, Is::ReadApart] {
+        let (mut p, ends) = both_ways(true, is);
+        if is == Is::ReadApart {
+            ask(&mut p, 3);
+            assert!(made(&ends).1 > 0, "read, it runs");
+            p.want_outputs(Some(&["out"])).unwrap();
+            ask(&mut p, 1);
+        }
+        let (before, missed) = (made(&ends), p.replaced());
+        ask(&mut p, 5);
+        let after = made(&ends);
+        assert!(after.0 >= before.0 + 4 && after.1 == before.1, "{is:?}: {before:?}, {after:?}");
+        assert_eq!(p.replaced(), missed, "{is:?}");
+    }
+}

@@ -96,7 +96,9 @@ impl Shared {
             // What was set before it, first.
             let set = self.lock().taken();
             r.take(set);
-            change(r)
+            let out = change(r);
+            r.program.feeds().iter().for_each(Feed::forget_heard);
+            out
         });
         let mut line = self.lock();
         line.asked -= 1;
@@ -215,9 +217,13 @@ pub(super) struct PartProgram {
 
 impl PartProgram {
     /// One step of the part `shared`: a run, where a part reading it wants its next value
-    /// ([`Line::is_wanted`]; `on_arrival`: and a value waits for it), what it finished given at
-    /// once. Its program reads the producers it takes values from as the caller's does.
+    /// ([`Line::is_wanted`]; `on_arrival`: and a value waits for it) or one asks it for something it
+    /// has not heard yet ([`Queue::asks_anew`]), what it finished given at once. Its program reads
+    /// the producers it takes values from as the caller's does.
     fn step(&mut self, shared: &Shared) -> Step {
+        // Seen with its own line free: who asks may be asked by it too, and look at that line. What
+        // is asked after this wakes it again.
+        let asked = self.program.feeds().iter().any(Feed::asks_anew);
         let line = shared.lock();
         if line.held() {
             return Step::Waits;
@@ -235,7 +241,7 @@ impl PartProgram {
         if self.on_arrival && line.started {
             self.program.start_producers();
         }
-        if line.failed.is_some() || !line.is_wanted() || (self.on_arrival && !self.program.value_waits()) {
+        if line.failed.is_some() || !(asked || line.is_wanted()) || (self.on_arrival && !self.program.value_waits()) {
             return Step::Waits;
         }
         line.in_run = true;
@@ -434,12 +440,50 @@ impl Feed {
         line.fails().cloned()
     }
 
+    /// Whether its reader is asked for something it has not heard yet ([`Queue::asks_anew`]).
+    pub(crate) fn asks_anew(&self) -> bool {
+        self.any(Queue::asks_anew)
+    }
+
+    /// Whether its reader is asked for anything here, ever.
+    pub(super) fn asks(&self) -> bool {
+        self.any(Queue::asks)
+    }
+
+    /// Whether its reader takes nothing of it but what is asked of it ([`Queue::only_asked`]).
+    pub(super) fn only_asks(&self) -> bool {
+        !self.any(|q| !q.only_asked())
+    }
+
+    /// Whether `is` holds of any of its reader's queues. A part begun in a switch has none yet, and
+    /// is asked for nothing until they are made ([`super::parts::Split::remake`]).
+    fn any(&self, is: impl Fn(&Queue) -> bool) -> bool {
+        let line = self.0.lock();
+        self.1.iter().any(|key| line.queues.get(key).is_some_and(&is))
+    }
+
+    /// Its reader began anew, or may have ([`Queue::forget_heard`]).
+    pub(super) fn forget_heard(&self) {
+        let mut line = self.0.lock();
+        for key in &self.1 {
+            line.queues.get_mut(key).into_iter().for_each(Queue::forget_heard);
+        }
+    }
+
+    /// `reader`, which it feeds, is woken by what is asked of it here.
+    pub(super) fn wakes(&self, reader: &Arc<Shared>) {
+        if self.asks() {
+            self.0.read_by(reader);
+        }
+    }
+
     /// The run of its reader is left: the next takes what it took.
     pub(crate) fn left(&self) {
         let mut line = self.0.lock();
         for key in &self.1 {
             let queue = line.queues.get_mut(key).expect("made with the arriving node");
             queue.again = queue.kept.take();
+            queue.forget_heard();
         }
     }
 
@@ -525,6 +569,8 @@ pub(crate) struct Arrival {
     /// that did (the empty value before the first), not the empty value; of a type whose
     /// values are changes, the empty value (no change twice).
     pub(crate) holds: bool,
+    /// The part takes nothing of it but what is asked of it ([`super::queue::Reads::Asked`]).
+    pub(crate) only_asked: bool,
     /// What its values are made of through the whole structure.
     pub(crate) of: ComesFrom,
 }

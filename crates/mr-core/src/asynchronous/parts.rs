@@ -20,7 +20,7 @@ use super::{
     demand::demanded,
     open::{Gift, HandedClosure, closure_of, gifts},
     producer::{Lines, Paused, Producer, only_inputs, start},
-    queue::{PartId, Queue, ReadBy, Reader, waiting},
+    queue::{PartId, Queue, ReadBy, Reads, Reader, waiting},
     run::{Arrival, ComesFrom, Feed, Given, Gives, Shared},
     sections::{After, Sections},
     whole::Whole,
@@ -72,6 +72,8 @@ pub(crate) struct AsyncEdge {
     /// The output it carries, and how that is written.
     port: Port,
     how: Option<Out>,
+    /// How its reader reads it.
+    reads: Reads,
     /// How many finished values may wait on it (`None`: any number).
     pub(crate) waiting: Option<u64>,
     /// What open functions it carries are made over, once that is known.
@@ -95,6 +97,8 @@ struct SourceReader {
     part: PartId,
     /// How many values may wait for it (`None`: any number).
     most: Option<u64>,
+    /// How it reads those of its outputs it does.
+    reads: Vec<(&'static str, Reads)>,
 }
 
 impl Source {
@@ -691,7 +695,10 @@ fn asynchronous_edges(whole: &Whole, refused_inputs: &mut Vec<End>, errors: &mut
                 errors.push(Invalid::new(why, structure.edge_said(e), reason));
                 refused_inputs.push(e.to.clone());
             }
-            (None, Ok(waiting)) => edges.push(AsyncEdge { edge: i, from, to, port: out.clone(), how, waiting, closure: None }),
+            (None, Ok(waiting)) => {
+                let reads = if crate::back::hears(&e.to, &tc) { Reads::Asked } else { Reads::Values };
+                edges.push(AsyncEdge { edge: i, from, to, port: out.clone(), how, reads, waiting, closure: None });
+            }
         }
     }
     edges
@@ -755,7 +762,8 @@ struct Sources {
 /// The sources of `edges`, `producers` the number of producers.
 fn sources(structure: &BuiltStructure, part_of: &[PartId], producers: usize, edges: Vec<AsyncEdge>) -> Sources {
     let mut all = Sources { producers: (0..producers).map(|_| vec![]).collect(), callers: vec![] };
-    for AsyncEdge { edge, from, to, port, how, waiting, closure } in edges {
+    for AsyncEdge { edge, from, to, port, how, reads, waiting, closure } in edges {
+        let read = (port.name, reads);
         let node = arrives_as(structure, part_of, from, part_of[to]);
         let (from, to) = (part_of[from], part_of[to]);
         let of = &structure.edges[edge].from.node;
@@ -780,8 +788,11 @@ fn sources(structure: &BuiltStructure, part_of: &[PartId], producers: usize, edg
         }
         match source.readers.iter_mut().find(|r| r.part == to) {
             // The edges share the values waiting: the smallest bound holds (`None`: none).
-            Some(r) => r.most = [r.most, waiting].into_iter().flatten().min(),
-            None => source.readers.push(SourceReader { part: to, most: waiting }),
+            Some(r) => {
+                r.most = [r.most, waiting].into_iter().flatten().min();
+                r.reads.push(read);
+            }
+            None => source.readers.push(SourceReader { part: to, most: waiting, reads: vec![read] }),
         }
     }
     all
@@ -879,8 +890,9 @@ impl Split {
 
     /// `arrival` made in the part `to` reading it: its node, and its queue, where `most` values may
     /// wait, reported under `shown`.
-    fn arrive(&mut self, to: PartId, arrival: Arrival, most: Option<u64>, (shown, of): (String, String), by: ReadBy) {
+    fn arrive(&mut self, to: PartId, mut arrival: Arrival, most: Option<u64>, (shown, of): (String, String), by: (ReadBy, Vec<Reads>)) {
         let queue = Queue::new(&arrival.ports, &arrival.opened, most, (shown, of), by);
+        arrival.only_asked = queue.only_asked();
         self.queues.push((arrival.shared.clone(), (arrival.node.clone(), arrival.reader.clone()), queue));
         let (structure, arrivals) = self.part(to);
         structure.nodes.push(NodeSpec::system(arrival.node.clone(), Places::default()));
@@ -905,7 +917,10 @@ impl Split {
             let far = whole.gates.iter().find(|g| g.node == of).and_then(|g| g.far());
             let shown = far.map(|run| run.makers(&ports));
             let shown = shown.as_ref().unwrap_or_else(|| gated.map_or(&of, |(_, through)| &through.source.node));
-            for SourceReader { part: reader, most } in readers {
+            for SourceReader { part: reader, most, reads } in readers {
+                // Read by any edge as a value, it is.
+                let how = |p: &Port| [Reads::Values, Reads::Asked].into_iter().find(|&how| reads.contains(&(p.name, how))).unwrap_or(Reads::Not);
+                let reads = ports.iter().map(how).collect();
                 let arrival = Arrival {
                     node: node.clone(),
                     ports: ports.clone(),
@@ -915,10 +930,11 @@ impl Split {
                     reader: reader.map(|k| self.parts[k].nodes.clone()),
                     observed: None,
                     holds: false,
+                    only_asked: false,
                     of: ComesFrom::default(),
                 };
                 let by = ReadBy::Edge { to_gates: reader.is_some_and(gates_only) };
-                self.arrive(reader, arrival, most, (shown.clone(), of.clone()), by);
+                self.arrive(reader, arrival, most, (shown.clone(), of.clone()), (by, reads));
             }
         }
     }
@@ -982,8 +998,9 @@ impl Split {
             reader: None,
             observed: Some(name.into()),
             holds: false,
+            only_asked: false,
             of: ComesFrom::default(),
-        }, ReadBy::Observation);
+        }, (ReadBy::Observation, Reads::Values));
         Ok(())
     }
 
@@ -1002,6 +1019,7 @@ impl Split {
             // Refused by the producer's program, which makes it.
             let Some(port) = made.filter(|p| p.stored.is_some()) else { continue };
             let node = format!("output {name}");
+            let reads = if says_back(whole, &name) { Reads::Asked } else { Reads::Values };
             self.callers.outputs.push((name.clone(), End { node: node.clone(), port: port.name.into() }));
             self.give_caller(k, (Gift::Stored(name), &end), Arrival {
                 node,
@@ -1012,17 +1030,18 @@ impl Split {
                 reader: None,
                 observed: None,
                 holds: true,
+                only_asked: false,
                 of: ComesFrom::default(),
-            }, ReadBy::Output);
+            }, (ReadBy::Output, reads));
         }
     }
 
     /// `gift` of producer `k`, of its output `from`, reaches the caller's part as `arrival`, one
     /// value waiting at most, reported under the node making it.
-    fn give_caller(&mut self, k: usize, (gift, from): (Gift, &End), arrival: Arrival, by: ReadBy) {
+    fn give_caller(&mut self, k: usize, (gift, from): (Gift, &End), arrival: Arrival, (by, reads): (ReadBy, Reads)) {
         self.parts[k].sources.push(Given { node: arrival.node.clone(), of: from.node.clone(), gifts: vec![gift], readers: vec![None], made: vec![true] });
         let shown = from.node.clone();
-        self.arrive(None, arrival, Some(1), (shown.clone(), shown), by);
+        self.arrive(None, arrival, Some(1), (shown.clone(), shown), (by, vec![reads]));
     }
 
     /// Says of everything arriving what it is made of through the whole structure
@@ -1090,7 +1109,7 @@ impl Split {
     }
 
     /// Makes every queue of the lines not there yet (on a running program's lines, those
-    /// there go on as they are).
+    /// there go on as they are, read as they are here).
     pub(crate) fn install(&self) {
         self.install_on(|_| true);
     }
@@ -1098,7 +1117,7 @@ impl Split {
     /// [`Split::install`] on the lines `of` alone.
     fn install_on(&self, of: impl Fn(&Arc<Shared>) -> bool) {
         for (shared, key, queue) in self.queues.iter().filter(|(shared, ..)| of(shared)) {
-            shared.lock().queues.entry(key.clone()).or_insert_with(|| queue.clone());
+            shared.lock().queues.entry(key.clone()).and_modify(|q| q.read_as(queue)).or_insert_with(|| queue.clone());
         }
     }
 

@@ -136,9 +136,10 @@ impl Line {
     /// Whether a part reading it wants its next value: one has room for it, whatever waits for the
     /// others. A part has room while every edge and output it reads here has
     /// ([`Queue::has_room`]). An observation shows what is made for others: it wants a value
-    /// only where nothing else reads any.
+    /// only where nothing else reads any. A part only hearing what is asked of it wants none
+    /// ([`Queue::only_asked`]).
     pub(super) fn is_wanted(&self) -> bool {
-        let read = || self.queues.iter().filter(|(_, q)| !q.unread);
+        let read = || self.queues.iter().filter(|(_, q)| !q.unread && !q.only_asked());
         let observed = |q: &Queue| matches!(q.by, ReadBy::Observation);
         let alone = read().all(|(_, q)| observed(q));
         let mut has_room: HashMap<&Reader, bool> = HashMap::new();
@@ -151,7 +152,7 @@ impl Line {
     /// How many parts may each have it run, observing it aside: with two, or where the caller asks
     /// for its values, one may miss some.
     pub(super) fn readers(&self) -> usize {
-        let of = self.queues.iter().filter(|(_, q)| !matches!(q.by, ReadBy::Observation));
+        let of = self.queues.iter().filter(|(_, q)| !matches!(q.by, ReadBy::Observation) && !q.only_asked());
         of.map(|((_, reader), _)| reader).collect::<HashSet<_>>().len()
     }
 
@@ -270,11 +271,28 @@ pub(super) struct Queue {
     /// part takes it, and none is wanted for it.
     pub(super) unread: bool,
     pub(super) by: ReadBy,
+    /// Per output, how the part reads it.
+    asks: Vec<Reads>,
+    /// What was asked for in the value taken last that asked for anything, and the switches it was
+    /// made since ([`Queue::asks_anew`]).
+    heard: Option<(Vec<Arc<[u32]>>, Since)>,
     /// The node its values are reported under: the source of the edge as drawn (a gate's
     /// values: its edge's source, [`BuiltStructure::gated`]), or the node making the output.
     pub(super) shown: String,
     /// The node making them.
     pub(super) of: String,
+}
+
+/// How a part reads an output of a node of another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Reads {
+    /// Not at all: another part does, or nobody.
+    Not,
+    /// As a value: it wants the next one once it took the last.
+    Values,
+    /// As what is asked of it over an edge of its own, the other way ([`crate::back`]): it wants
+    /// none, and runs for each that asks for something else than the one before.
+    Asked,
 }
 
 /// What reads the values of a queue.
@@ -296,13 +314,15 @@ pub(super) enum ReadBy {
 impl Queue {
     /// One nothing waits in yet, for the values of `ports` (`closures`: what those of open
     /// functions are made over).
-    pub(super) fn new(ports: &[Port], closures: &[Option<HandedClosure>], most: Option<u64>, (shown, of): (String, String), by: ReadBy) -> Queue {
+    pub(super) fn new(ports: &[Port], closures: &[Option<HandedClosure>], most: Option<u64>, (shown, of): (String, String), (by, asks): (ReadBy, Vec<Reads>)) -> Queue {
         Queue {
             values: VecDeque::new(),
             carries: carries(ports, closures),
             ports: ports.iter().map(|p| p.name).collect(),
             changes: match by {
                 ReadBy::Observation => vec![None; ports.len()],
+                // What is asked for is whole each time, whatever its type says of its values.
+                _ if only_asked(&asks) => vec![None; ports.len()],
                 _ => changes(ports, closures),
             },
             most,
@@ -314,6 +334,8 @@ impl Queue {
             begun_again: vec![],
             unread: false,
             by,
+            asks,
+            heard: None,
             shown,
             of,
         }
@@ -324,6 +346,49 @@ impl Queue {
         match self.unread {
             true => self.values.is_empty(),
             false => self.most.is_none_or(|most| (self.values.len() as u64) < most),
+        }
+    }
+
+    /// Whether the part takes nothing here but what is asked of it: it makes nobody run.
+    pub(super) fn only_asked(&self) -> bool {
+        only_asked(&self.asks)
+    }
+
+    /// Whether anything is asked of the part here.
+    pub(super) fn asks(&self) -> bool {
+        self.asks.contains(&Reads::Asked)
+    }
+
+    /// What `value` asks of the part, per output it hears so.
+    fn asked(&self, value: &[Words]) -> Vec<Arc<[u32]>> {
+        let asked = value.iter().zip(&self.asks).filter(|(_, how)| **how == Reads::Asked);
+        asked.map(|(words, _)| words.0.clone()).collect()
+    }
+
+    /// Whether what waits here asks the part for something else than it heard last: it is to run,
+    /// whatever its readers have room for. What asks for nothing is no news.
+    pub(super) fn asks_anew(&self) -> bool {
+        if !self.asks() {
+            return false;
+        }
+        let waits = self.values.back().and_then(|p| Some((p.values.last()?, &p.mark)));
+        let Some((value, mark)) = waits.or(self.again.as_ref().map(|(v, m)| (v, m))) else { return false };
+        let asked = self.asked(value);
+        let heard = self.heard.as_ref().is_some_and(|(heard, since)| *heard == asked && *since == mark.since);
+        asked.iter().any(|a| !a.is_empty()) && !heard
+    }
+
+    /// The part began anew, or may have: what it heard is to be heard again.
+    pub(super) fn forget_heard(&mut self) {
+        self.heard = None;
+    }
+
+    /// It goes on as the queue `now` of a structure compiled anew: read as that says.
+    pub(super) fn read_as(&mut self, now: &Queue) {
+        if self.asks != now.asks {
+            self.asks.clone_from(&now.asks);
+            self.changes.clone_from(&now.changes);
+            self.heard = None;
         }
     }
 
@@ -342,7 +407,20 @@ impl Queue {
     /// they were after the last such joining, and at least twice [`crate::PILE_FLOOR`]: what
     /// waits stays within twice the joined size (a join keeping each cell's last change: the
     /// cells changed), and joining costs a constant times the words that arrived.
+    ///
+    /// What is asked of the part takes the place of whatever was and is not heard yet; what asks
+    /// for nothing, of nothing.
     pub(super) fn put(&mut self, value: Vec<Words>, mark: Mark) {
+        if self.only_asked() {
+            let asked = self.asked(&value);
+            if asked.iter().all(|a| a.is_empty()) {
+                return;
+            }
+            while let Some(older) = self.values.pop_front() {
+                let same = older.values.last().is_some_and(|v| self.asked(v) == asked);
+                self.replaced += if self.unread || same { 0 } else { older.count() };
+            }
+        }
         let alike = self.values.back().is_some_and(|p| p.mark.alike(&mark));
         if !self.has_room() && (alike || !self.of_changes()) {
             if self.of_changes()
@@ -420,16 +498,26 @@ impl Queue {
         }
         let first = self.values.pop_front()?;
         self.taken += first.count();
+        self.hears(&first);
         let mut mark = first.mark;
         let mut all = first.values;
         while self.of_changes()
             && let Some(next) = self.values.pop_front_if(|p| p.mark.alike(&mark))
         {
             self.taken += next.count();
+            self.hears(&next);
             all.extend(next.values);
             mark = next.mark;
         }
         Some((join_all(&self.changes, all)?, mark))
+    }
+
+    /// The part takes what waited at `place`: what that asks of it is heard.
+    fn hears(&mut self, place: &Place) {
+        let asked = place.values.last().map_or(vec![], |v| self.asked(v));
+        if asked.iter().any(|a| !a.is_empty()) {
+            self.heard = Some((asked, place.mark.since.clone()));
+        }
     }
 
     /// The changes that wait, and those the producer's runs up to number `begun` finish later, are
@@ -466,6 +554,11 @@ impl Queue {
     }
 }
 
+/// Whether outputs read as `asks` are read for nothing but what is asked.
+fn only_asked(asks: &[Reads]) -> bool {
+    asks.contains(&Reads::Asked) && !asks.contains(&Reads::Values)
+}
+
 /// Each output of `value` of a type of changes (`changes`) changes nothing.
 fn no_change(changes: &[Option<crate::ChangesJoin>], value: &mut [Words]) {
     value.iter_mut().zip(changes).filter(|(_, c)| c.is_some()).for_each(|(w, _)| *w = (Arc::from([]), None));
@@ -489,3 +582,7 @@ fn join_all(changes: &[Option<crate::ChangesJoin>], all: Vec<Vec<Words>>) -> Opt
     }
     Some(newest)
 }
+
+#[cfg(test)]
+#[path = "queue_tests.rs"]
+mod tests;

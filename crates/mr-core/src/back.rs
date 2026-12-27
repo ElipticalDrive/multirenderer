@@ -15,8 +15,12 @@
 //!
 //! Over an asynchronous edge both cross as any value does ([`crate::asynchronous`]), nobody waiting
 //! for the other: back over an asynchronous edge the other way, forward in the queue of the value
-//! it is said of, the two taken together. In a run in which nothing arrived nothing new is said:
-//! the input hearing it holds the empty value, and whoever hears keeps what it goes by. So what
+//! it is said of, the two taken together. What is wanted is wanted from the moment the source hears
+//! it: the source's section runs for it, whatever its readers have room for, what it gives waiting
+//! for them by the rule of its kind. Hearing makes nobody run: the receiver's section runs for its
+//! own readers alone, so the two do not drive each other. The same said again makes the source run
+//! no more, and a newer one takes the place of one not heard yet. In a run in which nothing arrived
+//! nothing new is said: the input hearing it holds the empty value, and whoever hears keeps what it goes by. So what
 //! several say is made one of the newest of each ([`Joining`]), whichever arrived first, on the
 //! source's side of the crossing, also where one alone says something: the source's part holds the
 //! same nodes whoever listens to it. Which of one maker's states is the newest is said by the order
@@ -63,6 +67,13 @@ pub fn told_of(input: &str) -> Option<&str> {
 /// machine's host, whatever unit nodes placed nowhere are of.
 pub(crate) fn is_joining(node: &str) -> bool {
     node.starts_with(BACK)
+}
+
+/// Whether an edge into `end`, of a node of `c`, tells the node what is asked of it: what a receiver
+/// says back to its source, whoever wired it.
+pub(crate) fn hears(end: &End, c: &Component) -> bool {
+    let over = || c.inputs.iter().find(|p| p.name == end.port)?.hears;
+    is_joining(&end.node) || over().is_some_and(|named| c.outputs.iter().any(|p| p.name == named))
 }
 
 /// The port of a node of `c` over whose edge what is said by its output, or heard by its input,
@@ -181,9 +192,9 @@ pub(crate) fn carried(structure: &mut BuiltStructure, of: &mut Vec<usize>, lib: 
                     }
                 }
                 match (&says[..], back.together, back.stored) {
-                    ([_], None, _) | ([_], _, None) => add(structure, of, edge, says.remove(0).0, hears, if some { Timing::asynchronous() } else { Timing::Late }),
+                    ([_], _, None) => add(structure, of, edge, says.remove(0).0, hears, if some { Timing::asynchronous() } else { Timing::Late }),
                     ([_], ..) if !some => add(structure, of, edge, says.remove(0).0, hears, Timing::Late),
-                    (_, Some(join), Some(stored)) => {
+                    (_, join, Some(stored)) if join.is_some() || says.len() == 1 => {
                         let id = format!("{BACK}{from}");
                         let name = crate::wire::kept(&format!("{} of {} as one", back.category_name(), says.len()));
                         made.push((name, joining(&back, says.len(), join, stored, lib.native_apis())));
@@ -259,7 +270,8 @@ fn member(i: usize) -> &'static str {
 /// nothing of the one before.
 struct Joining {
     newest: Vec<Vec<u32>>,
-    join: ChangesJoin,
+    /// None where one alone says something.
+    join: Option<ChangesJoin>,
     stored: Stored,
     version: u64,
 }
@@ -272,7 +284,7 @@ impl DynNode for Joining {
                 (*newest, self.version) = (said, self.version + 1);
             }
         }
-        let words = one(Some(self.join), &self.newest.iter().map(Vec::as_slice).collect::<Vec<_>>());
+        let words = one(self.join, &self.newest.iter().map(Vec::as_slice).collect::<Vec<_>>());
         io.put_value(0, (self.stored.download)(&words, None, self.stored.held) as Value);
     }
     fn words(&self) -> Vec<Vec<u32>> {
@@ -290,7 +302,7 @@ impl DynNode for Joining {
 }
 
 /// The part making one value of `back`'s type of those of `makers`.
-fn joining(back: &Port, makers: usize, join: ChangesJoin, stored: Stored, apis: Vec<&'static str>) -> Component {
+fn joining(back: &Port, makers: usize, join: Option<ChangesJoin>, stored: Stored, apis: Vec<&'static str>) -> Component {
     let reads = (0..makers).map(|input| Read::Input { input, how: Access::AtAny }).chain([Read::State]).collect();
     let writes = vec![Write::State, Write::Output { port: 0, how: Out::One }];
     Component {

@@ -315,15 +315,25 @@ pub(crate) fn round(producers: &[Producer]) {
 /// reads take, a ring of them too, is unread, and those parts run nothing. Changes given meanwhile
 /// join what waits, none lost to a part read again; of any other type the newest waits. Of a value
 /// not made whole meanwhile none waits, and the part starts over ([`super::demand`]).
+///
+/// Every queue is made by now: each producer is woken from now on by what is asked of it.
 pub(crate) fn mark_read(callers: &[Feed], producers: &[Producer], gives: Option<&Gives>) {
+    producers.iter().for_each(|p| p.feeds.iter().for_each(|f| f.wakes(&p.shared)));
     let mut read: Vec<&Feed> = vec![];
-    let mut todo: Vec<&Feed> = callers.iter().collect();
+    // A part another only hears runs for its other readers alone: read where they are.
+    let (mut asking, mut todo): (Vec<&Feed>, Vec<&Feed>) = callers.iter().partition(|f| f.only_asks());
     while let Some(feed) = todo.pop() {
         if !read.iter().any(|r| Arc::ptr_eq(&r.0, &feed.0)) {
-            todo.extend(producers.iter().filter(|p| Arc::ptr_eq(&p.shared, &feed.0)).flat_map(|p| &p.feeds));
+            let feeds = producers.iter().filter(|p| Arc::ptr_eq(&p.shared, &feed.0)).flat_map(|p| &p.feeds);
+            let (asks, wants): (Vec<&Feed>, Vec<&Feed>) = feeds.partition(|f| f.only_asks());
+            asking.extend(asks);
+            todo.extend(wants);
         }
         read.push(feed);
     }
+    let runs = |f: &&Feed| read.iter().any(|r| Arc::ptr_eq(&r.0, &f.0)) || gives.is_some_and(|g| Arc::ptr_eq(&g.shared, &f.0));
+    let heard: Vec<&Feed> = asking.into_iter().filter(runs).collect();
+    read.extend(heard);
     for shared in producers.iter().map(|p| &p.shared).chain(gives.map(|g| &g.shared)) {
         for (key, queue) in &mut shared.lock().queues {
             queue.unread = !read.iter().any(|f| Arc::ptr_eq(&f.0, shared) && f.1.contains(key));
@@ -404,10 +414,11 @@ impl Producer {
         self.sources.iter().any(|s| s.node == node)
     }
 
-    /// Whether it may run for another than one of the parts reading it: several do, or the caller
+    /// Whether it may run for another than one of the parts reading it: several do, one asks it for
+    /// something ([`super::queue::Queue::asks_anew`]), or the caller
     /// sets its values.
     pub(crate) fn outruns_a_reader(&self) -> bool {
-        !self.is_task() || self.shared.lock().readers() > 1
+        !self.is_task() || self.shared.lock().readers() > 1 || self.feeds.iter().any(Feed::asks)
     }
 
     /// Whether the scheduler runs it: not a part made only of input nodes.
