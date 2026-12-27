@@ -2,7 +2,8 @@
 """Quiet verification: prints only problems and one-line totals; full logs in target/logs/.
 A test module far over its usual time gets a SLOW line (the history: scripts/checktimes.py).
 A test process using no CPU time for MR_CHECK_HANG s (180) and not waiting for a core token is
-named, its stack shown and stopped (`hang --self-check` plants five).
+named, its stack shown and stopped (`hang --self-check` plants six); a cargo of a test waiting
+5 minutes for a file lock is said, with who holds it.
 A score worse than its record fails nothing: every run judging scores says each, whole, under a
 heading of its own, though the tests passed.
 Before each step (and each stage of `component`) whose usual time passes 30 s, one line says its
@@ -138,7 +139,7 @@ for i, w in enumerate(what):
     if w not in STEPS and i and (what[i - 1] == "test" or what[i - 1] in files):
         files.append(w)
 what = [w for w in what if w not in files]
-if what[0] not in ("one", "component", "records", "changed", "counts"):
+if what[0] not in ("one", "component", "records", "changed", "counts", "hang"):
     # Before anything runs: a word left out (`clippy units` for `clippy test units`) costs no run.
     if unknown := [w for w in what if w not in STEPS]:
         sys.exit(f"unknown: {' '.join(unknown)} (test files are named after `test`)")
@@ -326,16 +327,50 @@ def builder(args):
 # A test binary (with its children) using next to no CPU time (under 0.5 s: threads that only
 # poll) for HANG seconds, while none of
 # its processes waits for a core token of another checkout (it holds the file `waiting` of the
-# core tokens open then) and none is a cargo waiting for another's lock on a target directory
-# (two tests that build hosts, after a change of the library), the waits that may last long, is hung: its running tests named,
+# core tokens open then) and none is a cargo waiting for a lock on a target directory held outside
+# them (two tests that build hosts, after a change of the library), the waits that may last long,
+# is hung: its running tests named,
 # its threads' stacks shown as far as our own crates, and it is stopped (cargo counts it failed).
 # 180 s: a test using the GPU waits seconds on it, and its driver threads spin meanwhile.
 HANG = float(os.environ.get("MR_CHECK_HANG", "180"))
+# A cargo of a test waiting this long (s) for such a lock is said once, with who holds it.
+HELD = 300
 
 
-def hang_watch(pid, limit, stop, log=None, poll=5.0):
+def lock_holder(k):
+    """The process holding the file lock that process `k` is blocked on (0: not listed), or None
+    where it is blocked on none: the kernel lists who waits for a lock behind `->`, under the
+    number of the one holding it."""
+    try:
+        lines = [l.split() for l in open("/proc/locks")]
+    except OSError:
+        return None
+    number = next((l[0] for l in lines if l[1] == "->" and l[5] == str(k)), None)
+    return number and next((int(l[4]) for l in lines if l[0] == number and l[1] != "->"), 0)
+
+
+def who(k):
+    """Process `k` in words: its command, its directory and, where a test started it (a thread
+    named by its test, cut to 15 bytes), that test, by the names its binary was asked to run."""
+    read = lambda p, f: pathlib.Path(f"/proc/{p}/{f}").read_text(errors="replace")
+    try:
+        said = f"process {k} ({' '.join(read(k, 'cmdline').split(chr(0)))[:120]}) in {os.readlink(f'/proc/{k}/cwd')}"
+        stat = read(k, "stat")
+        parent = int(stat[stat.rindex(")") + 2:].split()[1])
+        for t in os.listdir(f"/proc/{parent}/task"):
+            if str(k) in read(parent, f"task/{t}/children").split():
+                name = read(parent, f"task/{t}/comm").strip()
+                asked = [a for a in read(parent, "cmdline").split(chr(0)) if "::" in a and a.startswith(name)]
+                return f"{said}, started by {parent}, {'test ' + ' or '.join(asked) if asked else 'thread ' + name}"
+        return said
+    except (OSError, ValueError):
+        return f"process {k}"
+
+
+def hang_watch(pid, limit, stop, log=None, poll=5.0, held=HELD, say=print):
     """Watches the processes below `pid` until `stop` is set; returns the report if it ended a
-    hang (the processes killed), else None."""
+    hang (the processes killed), else None. A cargo of theirs waiting `held` s for a lock is
+    said by `say`, with who holds it."""
     def below():
         kids = collections.defaultdict(list)
         for d in os.listdir("/proc"):
@@ -357,19 +392,26 @@ def hang_watch(pid, limit, stop, log=None, poll=5.0):
         except OSError:
             return False
     def queued(k):
-        """A cargo blocked on a file lock: the kernel lists who waits for one behind `->`."""
+        """Who holds the file lock a cargo is blocked on, or None."""
         try:
-            return (open(f"/proc/{k}/comm").read().strip() == "cargo"
-                    and any(l.split()[1] == "->" and l.split()[5] == str(k) for l in open("/proc/locks")))
+            return lock_holder(k) if open(f"/proc/{k}/comm").read().strip() == "cargo" else None
         except OSError:
-            return False
+            return None
     ticks = os.sysconf("SC_CLK_TCK") / 2
     last, since = None, time.monotonic()
+    waits = {}  # Each waiting cargo: the holder, since when, whether said.
     while not stop.wait(poll):
         ps = below()
         cpu = dict(ps)
+        holders = {k: h for k in cpu if (h := queued(k)) is not None}
+        waits = {k: waits[k] if k in waits and waits[k][0] == h else [h, time.monotonic(), False] for k, h in holders.items()}
+        for k, w in waits.items():
+            if not w[2] and time.monotonic() - w[1] >= held:
+                w[2] = True
+                say(f"{log.name if log else pid}: a cargo has waited {held:.0f} s for a lock held by {who(w[0])}")
+        # One held among these processes themselves is no wait for others: its holder is as still.
         if (last is None or cpu.keys() != last.keys() or sum(cpu.values()) - sum(last.values()) > ticks
-                or any(locked(k) or queued(k) for k in cpu)):
+                or any(locked(k) for k in cpu) or any(h not in cpu for h in holders.values())):
             last, since = cpu, time.monotonic()
         elif ps and time.monotonic() - since >= limit:
             text = log.read_text(errors="replace") if log else ""
@@ -388,8 +430,10 @@ def hang_watch(pid, limit, stop, log=None, poll=5.0):
 
 
 def hang_self_check():
-    """A planted process blocked on a pipe is stopped, and one blocked on a file lock; one
-    spinning, one marking that it waits for a core token, a cargo blocked on a file lock are not."""
+    """A planted process blocked on a pipe is stopped, and one blocked on a file lock, and a cargo
+    blocked on one held beside it by a process as still; one spinning, one marking that it waits
+    for a core token, a cargo blocked on a lock held elsewhere are not: of that one alone is said
+    who holds the lock."""
     import fcntl
     import tempfile
     here = pathlib.Path(tempfile.mkdtemp()) / "mr-cores"
@@ -401,24 +445,31 @@ def hang_self_check():
     fcntl.flock(held, fcntl.LOCK_EX)
     code["lock"] = code["cargo"] = f"import fcntl; fcntl.flock(open({str(here / 'lock')!r}), fcntl.LOCK_EX)"
     (here / "cargo").symlink_to(sys.executable)  # a process is named by the file it was started from
-    got = {}
-    for k, c in code.items():
+    beside = f"import fcntl, os; f = open({str(here / 'beside')!r}, 'w'); fcntl.flock(f, fcntl.LOCK_EX); "
+    code["beside"] = (beside + f"os.fork() or (f.close(), os.execv({str(here / 'cargo')!r}, ['cargo', '-c', "
+                      f"{beside!r}])); os.read(os.pipe()[0], 1)")
+    got, said = {}, {}
+    def plant(k, c):
         program = here / "cargo" if k == "cargo" else sys.executable
         p = subprocess.Popen(["sh", "-c", f"{program} -c \"$0\"; true", c],
                              start_new_session=True)
         stop = threading.Event()
         t = threading.Timer(4, stop.set)
         t.start()
-        got[k] = hang_watch(p.pid, 2, stop, poll=0.5)
+        got[k] = hang_watch(p.pid, 2, stop, poll=0.5, held=1, say=said.setdefault(k, []).append)
         t.cancel()
         with contextlib.suppress(OSError):
             os.killpg(p.pid, 9)
         p.wait()
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        list(pool.map(lambda case: plant(*case), code.items()))
     ok = got["pipe"] is not None and got["spin"] is None and got["token"] is None
-    ok = ok and got["lock"] is not None and got["cargo"] is None
+    ok = ok and got["lock"] is not None and got["cargo"] is None and got["beside"] is not None
+    ok = ok and len(said["cargo"]) == 1 and f"process {os.getpid()} " in said["cargo"][0] and not said["spin"]
     print(f"hang --self-check: {'ok' if ok else 'FAILED'}")
     if got["pipe"]:
         print(got["pipe"])
+    print("\n".join(said["cargo"]))
     return int(not ok)
 
 
