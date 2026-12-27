@@ -17,13 +17,13 @@ pub fn dropping(inner: Box<dyn DynNode>, mut drop: impl FnMut(usize, &Io) -> boo
 }
 
 /// The planted library ([`changing::library`]), [`KEPT`] missing the frames' readings `drops`
-/// says, given the check's seed (a knob `seed`, which every check sets) and how many calls taking
-/// them came before.
+/// says, given the check's seed (a knob `seed`, which every check sets; its range its default alone, so
+/// that no end of it is a setting of its own) and how many calls taking them came before.
 pub fn losing(drops: fn(u32, usize) -> bool) -> Library {
     let mut lib = changing::library();
     let mut c = lib.component(KEPT).expect("listed");
     if !c.knobs.iter().any(|k| k.name == "seed") {
-        c.knobs.push(mr_core::KnobDecl { name: "seed", default: Some(0.0), doc: "the check's seed", ..Default::default() });
+        c.knobs.push(mr_core::KnobDecl { name: "seed", default: Some(0.0), doc: "the check's seed", range: Some((0.0, 0.0)), ..Default::default() });
     }
     let new = c.new.clone();
     c.new = mr_core::node_maker(move |k| {

@@ -1,3 +1,10 @@
 # Scores recorded by the guard: KEY, OUTPUT, EQUAL/TOTAL, KIND=COUNT[ largest STEPS by N0,N1,...]..., tab-separated.
 # Written only when asked (`multirenderer scores record`); a later score of a key is judged against it.
+# at=VALUE: the score of an end of a knob's range (`KNOB lowest`, `KNOB highest` in its key), the knob at VALUE; one at another VALUE is no record of it.
 random_changes vs changes_contract (scalar on cpu)	breaches	3466/3466
+random_changes vs changes_contract (scalar on cpu; edits highest)	breaches	11808/11808	at=1024
+random_changes vs changes_contract (scalar on cpu; edits lowest)	breaches	3201/3201	at=0
+random_changes vs changes_contract (scalar on cpu; seed highest)	breaches	3498/3498	at=255
+random_changes vs changes_contract (scalar on cpu; seed lowest)	breaches	3582/3582	at=0
+random_changes vs changes_contract (scalar on cpu; size highest)	breaches	196886/196886	at=64
+random_changes vs changes_contract (scalar on cpu; size lowest)	breaches	374/374	at=1

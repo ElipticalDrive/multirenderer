@@ -2166,7 +2166,7 @@ fn takes_level_views() -> Library {
         Some((region, g.knobs.iter().find(|k| k.name == knob)?.default_value()))
     }).expect("a region of cameras taking a knob's value");
     c.inputs[0] = c.inputs[0].clone().within(level, &[]);
-    c.knobs.push(KnobDecl { name: "in_plane", default: Some(knob), doc: "planted", ..KnobDecl::NONE });
+    c.knobs.push(KnobDecl { name: "in_plane", default: Some(knob), doc: "planted", range: Some((knob, knob)), ..KnobDecl::NONE });
     c.functions[0].apis = vec!["scalar"];
     c.code = vec![];
     let new = c.new.clone();
@@ -2872,7 +2872,8 @@ fn on_edges(wrong: Wrong, planted: Arc<Mutex<BTreeSet<Vec<u32>>>>) -> Component 
     let cell = ["cx", "cy", "cz"].map(|n| form.fields.iter().find(|f| f.name == n).expect("a field of the cell").word);
     c.meta = compared(&lib, &c);
     c.cases = Cases { keeps: vec![Keeps { case: "edge", mode: any.name, apis: &[] }], ..Default::default() };
-    c.knobs.iter_mut().for_each(|k| k.modes = &[]);
+    // Numbers without modes, tried at their defaults alone.
+    c.knobs.iter_mut().for_each(|k| (k.modes, k.range) = (&[], Some((k.default_value(), k.default_value()))));
     let (new, hits) = (c.new.clone(), c.outputs[0].clone());
     c.new = mr_core::node_maker(move |k| {
         let held = hits.parts.as_ref().map_or(0, |p| p.bits(k.held_out.iter().filter(|h| h.0 == 0).map(|h| h.1)));

@@ -78,10 +78,12 @@ pub type Is<'s> = crate::nodes::changes_source::ChangesSource<'s>;
 
 /// The knobs' defaults, at which the cells of a check's frames lie near the origin.
 const NEAR: &[(&str, f64)] = &[("size", 8.0), ("step", 3.0), ("far", 100.0)];
+/// The highest value of each stated: of `size` what a check can fill, its cells growing with the cube of it.
+const UP_TO: [f64; 3] = [32.0, 1024.0, 1024.0];
 
 pub fn component() -> Component {
     let docs = ["the cube held, cells a side", "cells it moves on along each axis", "cells it goes away along each axis"];
-    let sizes = NEAR.iter().zip(docs).map(|(&(name, default), doc)| setting::count(name, default, (0.0, 1024.0), doc));
+    let sizes = NEAR.iter().zip(UP_TO).zip(docs).map(|((&(name, default), high), doc)| setting::count(name, default, (0.0, high), doc));
     Component {
         outputs: vec![
             crate::edges::the_world::port("changes").gives("geometry")

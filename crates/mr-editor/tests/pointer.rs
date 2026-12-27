@@ -361,7 +361,7 @@ fn a_value_is_typed_taken_and_put_back() {
     let value = |h: &Hand| {
         // The value left of its name.
         let name = h.under(&prim_id(), "seed");
-        pos2(name.min.x - 40.0, name.center().y)
+        pos2(name.min.x - 100.0, name.center().y)
     };
     let knobs = |h: &Hand| h.graph().nodes.iter().find(|n| n.id == prim_id()).unwrap().knobs.clone();
     let typed = |h: &mut Hand, text: &str| {
@@ -738,7 +738,7 @@ fn every_knob_is_in_the_knobs_pane() {
     }
     let knobs = |h: &Hand| h.graph().nodes.iter().find(|n| n.id == prim_id()).unwrap().knobs.clone();
     let name = pane(&h).into_iter().find(|t| t.0 == "seed").unwrap().1;
-    h.click(pos2(name.min.x - 40.0, name.center().y));
+    h.click(pos2(name.min.x - 100.0, name.center().y));
     h.write("7");
     h.key(Key::Enter);
     assert_eq!(knobs(&h), [("seed".to_string(), 7.0)]);
@@ -1115,7 +1115,7 @@ fn every_mark_is_painted_as_its_row_says() {
     h.settle();
     h.run(&format!("pick node {prim}"));
     let name = h.under(&prim, "seed");
-    h.click(pos2(name.min.x - 40.0, name.center().y));
+    h.click(pos2(name.min.x - 100.0, name.center().y)); // left of the slider over the seed's range
     h.write("nonsense");
     h.key(Key::Enter);
     check(&h, "a value typed that is no number", &[Mark::RowRefused], under(&h, &prim));
@@ -1265,10 +1265,8 @@ fn a_knob_with_a_declared_range_offers_a_slider_over_it() {
     let ranged = |n: &str| lib.component(n).and_then(|c| c.knobs.iter().find(|k| k.range.is_some()).cloned());
     let (component, knob) = lib.components().iter().find_map(|(n, _)| ranged(n).map(|k| (n.to_string(), k))).expect("a knob declaring a range");
     let (low, high) = knob.range.unwrap();
-    let g = h.graph();
-    let prim = g.nodes.iter().find(|n| n.id == prim_id()).unwrap();
-    let knobs = lib.node(&g, prim).component.unwrap().knobs;
-    let bare = knobs.iter().find(|k| k.range.is_none()).expect("a knob declaring no range").name;
+    let unranged = |n: &str| lib.component(n).and_then(|c| c.knobs.iter().find(|k| k.range.is_none() && k.modes.is_empty() && k.only_with.is_none() && k.name != knob.name).map(|k| k.name));
+    let (without, bare) = lib.components().iter().find_map(|(n, _)| unranged(n).map(|k| (n.to_string(), k))).expect("a knob declaring no range");
     // The explaining sentences.
     let said = |decl| {
         let row = mr_editor::ui::knobs::Row { mark: "", marked: "", switch: false, value: knob.default_value(), differ: false, default: Some(knob.default_value()), name: knob.name, doc: knob.doc, modes: knob.modes, decl, refused: &[] };
@@ -1279,20 +1277,21 @@ fn a_knob_with_a_declared_range_offers_a_slider_over_it() {
     let tip = mr_editor::ui::knobs::slider_tip(&knob);
     let tipped = |h: &Hand| h.texts.iter().any(|t| t.0.starts_with("drag over its range"));
     // A row without a range: the value's field and the name, nothing between.
+    h.run(&format!("add-node bare_row {without}"));
+    h.run(&format!("add-node ranged_row {component}"));
     h.settle();
     let f = h.find("filter: node, component or knob");
-    let name = |h: &Hand, text: &str| h.texts.iter().find(|t| t.0 == text && t.1.min.y > f.max.y && t.1.min.x >= f.min.x - 10.0).unwrap().1;
+    h.click(f.center());
+    h.write("_row");
+    h.settle();
+    let name = |h: &Hand, text: &str| h.texts.iter().find(|t| t.0 == text && t.1.min.y > f.max.y && t.1.min.x >= f.min.x - 10.0).unwrap_or_else(|| panic!("no row `{text}` ({without}, {component}): {:?}", h.texts.iter().map(|t| &t.0).collect::<Vec<_>>())).1;
     let at = name(&h, bare);
     h.at(pos2(at.min.x - 20.0, at.center().y));
     h.frames(60);
     assert!(!tipped(&h));
     // A row with one: the slider between them.
-    h.run(&format!("add-node ranged {component}"));
-    h.click(f.center());
-    h.write("ranged");
-    h.settle();
     let at = name(&h, knob.name);
-    let value = |h: &Hand| h.graph().nodes.iter().find(|n| n.id == "ranged").unwrap().knobs.iter().find(|k| k.0 == knob.name).map(|k| k.1);
+    let value = |h: &Hand| h.graph().nodes.iter().find(|n| n.id == "ranged_row").unwrap().knobs.iter().find(|k| k.0 == knob.name).map(|k| k.1);
     let slider = pos2(at.min.x - 30.0, at.center().y);
     h.at(slider);
     h.frames(60);

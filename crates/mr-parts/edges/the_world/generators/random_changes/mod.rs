@@ -85,7 +85,8 @@ pub fn component() -> Component {
         ],
         knobs: vec![
             setting::seed(1.0, "which sample"),
-            setting::size("size", 16.0, (1.0, 1024.0), "the world's box, cells a side, around the origin"),
+            // Up to what a check can fill: its cells grow with the cube of it.
+            setting::size("size", 16.0, (1.0, 64.0), "the world's box, cells a side, around the origin"),
             setting::count("edits", 48.0, (0.0, 1024.0), "changes a frame after the first"),
         ],
         functions: vec![FnDecl {
