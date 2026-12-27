@@ -1142,14 +1142,14 @@ fn program(machine: Option<&str>, source: &str, reader: &str) -> mr_core::struct
 /// entering, a function there that runs apart took; `answering`: the same, the first machine going
 /// on. `turned`: how many steps of the input `k`, those of the run before again beside them, each
 /// of two nodes took, summed there; `gated_late`: what open functions calling a count's late give
-/// past a gate, called before that machine is asked and, waiting for a second one, after it;
-/// `rounds`: how many items a cycle run in rounds took, summed there; `gated`: what open functions
-/// over a count give past a gate, summed there, and, once that is, past others, over a late edge
-/// too: that machine ended as it is to give its third sums in each. `sections`: a counter here and
-/// its sums, with `ending` there and open functions past a gate called after it, and another
-/// counter and its sums, one section with `shine`, else two; then what each of the two gives.
-/// `fed`: the numbers of an input summed there. `rays`: a camera's rays made on a device here,
-/// passed on there.
+/// past a gate, called before that machine is asked and, waiting for a second one, after it, and
+/// past a gate that waits for the second; `rounds`: how many items a cycle run in rounds took,
+/// summed there; `gated`: what open functions over a count give past a gate, summed there, and,
+/// once that is, past others, over a late edge too: that machine ended as it is to give its third
+/// sums in each. `sections`: a counter here and its sums, with `ending` there and open functions
+/// past a gate called after it, and another counter and its sums, one section with `shine`, else
+/// two; then what each of the two gives. `fed`: the numbers of an input summed there. `rays`: a
+/// camera's rays made on a device here, passed on there.
 fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
     let s = Structure::default();
     let mut there = s.unit(&["cpu"]).named("there");
@@ -1397,7 +1397,14 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
             let other = s.add(Planted::Summed).named("other").within(beyond());
             other.read(In::numbers, twice.out(Out::out));
             twice.read(In::numbers, other.out(Out::more));
-            let own = joined("own_two", twice.out(Out::out), twice.out(Out::shown));
+            // A gate that waits for the other machine: a number crosses it that is made once that
+            // gave its own.
+            let number = s.add(Planted::AsksBeside).named("number");
+            number.read(In::r#in, opens.out(Out::out));
+            number.read(In::numbers, other.out(Out::more));
+            let after = s.add(Planted::Asks).named("after");
+            after.read(In::r#in, over("over", number.out(Out::out))).gate(gate());
+            let own = joined("own_two", joined("both", twice.out(Out::out), twice.out(Out::shown)), after.out(Out::out));
             joined("all", own, asked.out(Out::more))
         }
         "sections" => {
@@ -2899,9 +2906,9 @@ fn changes_taken_by_turns_go_on_with_a_run_left() {
     }
 }
 
-/// So is it past gates by open functions calling others late that let them through before
-/// the machine was asked, called again once it is lost: the late ones are those of the run before,
-/// and none where their node was started over since.
+/// So is it past gates by open functions calling others late: past one that let them through before
+/// the machine was asked, called again once it is lost, and past one that had not yet; the late ones
+/// are those of the run before in both, and none where their node was started over since.
 #[test]
 fn late_functions_past_gates_go_on_with_a_run_left() {
     for over in [None, Some(3)] {
@@ -2913,7 +2920,7 @@ fn late_functions_past_gates_go_on_with_a_run_left() {
                 if over == Some(n) {
                     p.start_over("opens").unwrap();
                 }
-                shown(&mut p)[..2].to_vec()
+                shown(&mut p)[..3].to_vec()
             };
             let all = (1..=8).map(run).collect::<Vec<_>>();
             (all, p.diverted().len())
