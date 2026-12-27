@@ -82,7 +82,7 @@ pub fn passes_on(c: &Component, port: usize, of: &[&str]) -> bool {
 }
 
 /// Whether the port named `end` is `input` or a member of it, of a list or of a type of members.
-fn enters(end: &str, input: &str) -> bool {
+pub(crate) fn enters(end: &str, input: &str) -> bool {
     end.strip_prefix(input).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
 }
 

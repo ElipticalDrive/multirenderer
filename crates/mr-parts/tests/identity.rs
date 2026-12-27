@@ -234,9 +234,10 @@ fn type_of(t: &NodeType, input: &str) -> Option<TypeId> {
 /// Of every component of the library, two nodes made from one value and given to one node, by what
 /// the component declares: one keeping no state, or a table beside which its answer still asks what
 /// it is of, passes identity on and nothing is told; one answering from its state alone, or writing
-/// it as it answers, begins one of its own and the two are told of. What is made from changes and
-/// may meet other data of the world must keep them to be whole, so always begins one. Each beside
-/// what it is made from is not told of.
+/// it as it answers, begins one of its own and the two are told of. What is made from changes, is
+/// none itself and may meet other data of the world must keep them to be whole: a storage, all of
+/// whose outputs of that data always begin one. What only gives changes on is none, its reader
+/// keeping them. Each beside what it is made from is not told of.
 #[test]
 fn every_component_passes_on_or_begins_as_it_declares() {
     let lib = mr_parts::library();
@@ -254,8 +255,11 @@ fn every_component_passes_on_or_begins_as_it_declares() {
     }
     for (p, t) in made.parts.iter().filter_map(|p| Some((p, &made.types[p.ty?].1))) {
         let c = &p.component;
+        let inputs_of = |o: &Port| -> Vec<usize> { t.data_of(o.name).into_iter().flatten().filter_map(|n| c.inputs.iter().position(|i| i.name == n)).collect() };
+        let changes = |p: &Port| p.standing().as_ref().unwrap_or(p).changes.is_some();
+        let storage = c.outputs.iter().any(|o| !changes(o) && asked.contains(&o.typed()) && inputs_of(o).iter().any(|&i| changes(&c.inputs[i])));
         for (k, o) in c.outputs.iter().enumerate().filter(|(_, o)| o.truth_of.is_none() && o.only_with.is_empty()) {
-            let of: Vec<usize> = t.data_of(o.name).into_iter().flatten().filter_map(|n| c.inputs.iter().position(|i| i.name == n)).collect();
+            let of = inputs_of(o);
             if of.is_empty() {
                 continue;
             }
@@ -279,8 +283,7 @@ fn every_component_passes_on_or_begins_as_it_declares() {
                 (true, false) => "keeping its own copy",
                 (false, false) => "making its own",
             };
-            let changes = |&i: &usize| c.inputs[i].standing().as_ref().unwrap_or(&c.inputs[i]).changes.is_some();
-            if of.iter().any(changes) && asked.contains(&o.typed()) {
+            if storage && of.iter().any(|&i| changes(&c.inputs[i])) && asked.contains(&o.typed()) {
                 storages += 1;
                 assert!(!asks, "{}: a storage of changes answering from them alone", p.name);
             }

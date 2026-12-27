@@ -1763,7 +1763,7 @@ fn ways_of(lib: &Library, port: &crate::Port, inside: &[Region], made: &[Region]
                 break;
             }
         }
-        let together = Together::of(&same_data(lib, c), &inputs.iter().map(|(i, ways)| (*i, ways.iter().map(|(w, _)| w).collect())).collect::<Vec<_>>());
+        let together = Together::of(lib, &same_data(lib, c), &inputs.iter().map(|(i, ways)| (*i, ways.iter().map(|(w, _)| w).collect())).collect::<Vec<_>>());
         let at_first = vec![0; inputs.len()];
         if !fed || !together.agree(&at_first) {
             continue;
@@ -1829,20 +1829,41 @@ fn before_in(made: &crate::meta::Made, c: &Component) -> Vec<(usize, usize)> {
 /// A node a way's value is made from in the end: its component and its knobs, by name.
 type Source = (String, Vec<(String, u64)>);
 
-/// The sources of `way`: its nodes reading no other.
-fn sources(way: &Way) -> Vec<Source> {
+/// The sources of the data `way` gives: back from its value over the inputs each node's data comes
+/// from, as its type states ([`crate::NodeType::data_of`]; every input where it states none), the
+/// nodes fed at none of them. What a node is asked by, a camera or a box of cells, is none.
+fn sources(lib: &Library, way: &Way) -> Vec<Source> {
     let joined = way.0.joined();
-    let made = joined.nodes.iter().filter(|n| !joined.edges.iter().any(|e| e.to.node == n.id)).map(|n| {
+    let made = lib.made();
+    let into = |id: &str, port: &str| -> Vec<(&str, &str)> {
+        let c = joined.nodes.iter().find(|n| n.id == id).and_then(|n| made.part(&n.component)).map(|p| &p.component);
+        let of = c.and_then(|c| made.types[made.type_at(c)?].1.data_of(port));
+        let comes = |to: &str| of.as_ref().is_none_or(|of| of.iter().any(|i| crate::identity::enters(to, i)));
+        joined.edges.iter().filter(|e| e.to.node == id && comes(&e.to.port)).map(|e| (e.from.node.as_str(), e.from.port.as_str())).collect()
+    };
+    let (mut todo, mut seen, mut ends) = (vec![(way.1.as_str(), way.2)], vec![], vec![]);
+    while let Some(at) = todo.pop() {
+        if seen.contains(&at) {
+            continue;
+        }
+        seen.push(at);
+        let from = into(at.0, at.1);
+        if from.is_empty() {
+            ends.push(at.0);
+        }
+        todo.extend(from);
+    }
+    let found = joined.nodes.iter().filter(|n| ends.contains(&n.id.as_str())).map(|n| {
         let mut knobs: Vec<(String, u64)> = n.knobs.iter().map(|(k, v)| (k.clone(), v.to_bits())).collect();
         knobs.sort();
         (n.component.clone(), knobs)
     });
-    made.collect()
+    found.collect()
 }
 
 /// The feeds of one node and those among them of the same data: the ways of a group agree where
 /// all the sources of one of them ([`sources`]) are sources of every other (a query of a world,
-/// and hits made from that world and a camera). Feeds and their ways by index.
+/// and hits asked of a query of that world). Feeds and their ways by index.
 struct Together {
     groups: Vec<Vec<usize>>,
     /// Per feed, per way, its sources (of a feed in no group: none said), each source by a number.
@@ -1851,7 +1872,7 @@ struct Together {
 
 impl Together {
     /// Of `feeds`, each the input it feeds and its ways, the inputs of each of `same` one group.
-    fn of(same: &[Vec<usize>], feeds: &[(usize, Vec<&Way>)]) -> Together {
+    fn of(lib: &Library, same: &[Vec<usize>], feeds: &[(usize, Vec<&Way>)]) -> Together {
         let at = |input: &usize| feeds.iter().position(|(i, _)| i == input);
         let groups: Vec<Vec<usize>> = same.iter().map(|g| g.iter().filter_map(at).collect::<Vec<_>>()).filter(|g| g.len() > 1).collect();
         let mut known: Vec<Source> = vec![];
@@ -1864,7 +1885,7 @@ impl Together {
         let mut made: Vec<Vec<Vec<usize>>> = vec![];
         for (f, (_, ways)) in feeds.iter().enumerate() {
             let grouped = groups.iter().any(|g| g.contains(&f));
-            made.push(ways.iter().map(|w| if grouped { sources(w).into_iter().map(&mut number).collect() } else { vec![] }).collect());
+            made.push(ways.iter().map(|w| if grouped { sources(lib, w).into_iter().map(&mut number).collect() } else { vec![] }).collect());
         }
         Together { groups, made }
     }
@@ -2045,7 +2066,7 @@ fn check_structure() -> BuiltStructure {
 #[allow(clippy::too_many_arguments)]
 fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Component, place: &Place, seed: u32, cap: usize, whole: bool, modes: &[(&'static str, Mode)], setup: &Setup) -> Result<Candidates, String> {
     if probes_contract(c, r) {
-        let sets = contract_structures(lib, name, c, reference, r, place, seed, whole, modes).into_iter().map(|g| (g, vec![], Together::of(&[], &[]))).collect();
+        let sets = contract_structures(lib, name, c, reference, r, place, seed, whole, modes).into_iter().map(|g| (g, vec![], Together::of(lib, &[], &[]))).collect();
         return Ok(Candidates { sets, shown: vec![], alike: vec![] });
     }
     let unit = place.unit.as_ref().map(|(k, _)| k.as_str());
@@ -2281,7 +2302,7 @@ fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Com
     // One a feature left out takes away is of no data: the others are fed as if it were not there.
     let off = |f: &str| left_without(c, modes, f);
     let there: Vec<Vec<usize>> = same.iter().map(|g| g.iter().copied().filter(|&i| c.inputs[i].exists(|f| !off(f))).collect()).collect();
-    let together = Together::of(&there, &feeds.iter().map(|f| (f.input, f.ways.iter().collect())).collect::<Vec<_>>());
+    let together = Together::of(lib, &there, &feeds.iter().map(|f| (f.input, f.ways.iter().collect())).collect::<Vec<_>>());
     if !together.agree(&vec![0; feeds.len()]) {
         let named: Vec<String> = there.iter().filter(|g| g.len() > 1).map(|g| g.iter().map(|&i| format!("`{}`", c.inputs[i].name)).collect::<Vec<_>>().join(", ")).collect();
         return Err(format!("its node type states its inputs {} to be of the same data, but the first generators of their types make them from no source in common", named.join(" and ")));

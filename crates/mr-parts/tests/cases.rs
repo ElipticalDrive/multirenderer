@@ -1485,7 +1485,8 @@ fn every_decided_case_the_library_states_is_exercised() {
     assert!(tried > 0);
 }
 
-/// Lists of planted edge type `K`: 0, a source's; 1 and 2, each made from one of those.
+/// Lists of planted edge type `K`: 0, a source's; 1 and 2, each made from one of those; 3 and 4, a
+/// source's too, what the makers of 1 and 2 are asked by.
 #[derive(Clone, Debug, PartialEq)]
 struct Told<const K: u8>(Vec<u32>);
 
@@ -1498,7 +1499,7 @@ fn told_download<const K: u8>(w: &[u32], _: Option<Value>, _: mr_core::PartBits)
 }
 
 fn told<const K: u8>(name: &'static str) -> Port {
-    const GENERATORS: [&[&str]; 3] = [&["told_low", "told_high"], &["told_next", "told_next_too"], &["told_twice"]];
+    const GENERATORS: [&[&str]; 5] = [&["told_low", "told_high"], &["told_next", "told_next_too"], &["told_twice"], &["told_by_next"], &["told_by_twice"]];
     Port::of::<Told<K>>(name).stored(Stored::new(1, told_upload::<K>, told_download::<K>)).generators(GENERATORS[K as usize])
 }
 
@@ -1526,7 +1527,7 @@ struct Meets;
 /// A generator of told lists from `inputs`.
 fn telling<const K: u8, const TOO: bool>() -> Component {
     let (inputs, make): (Vec<Port>, fn(u32, &mut Io)) = match K {
-        0 => (vec![], |s, io| io.put(0, Told::<0>((0..TOLD as u32).map(|k| (s + k * 13) % 97 + if TOO { 1000 } else { 1 }).collect()))),
+        0 | 3 | 4 => (vec![], |s, io| io.put(0, Told::<K>((0..TOLD as u32).map(|k| (s + k * 13) % 97 + if TOO { 1000 } else { 1 }).collect()))),
         1 => (vec![told::<0>("of")], |_, io| {
             let v = io.input::<Told<0>>(0).0.iter().map(|x| x + 1).collect();
             io.put(0, Told::<1>(v));
@@ -1538,9 +1539,9 @@ fn telling<const K: u8, const TOO: bool>() -> Component {
     };
     let reads = inputs.len();
     // The same wherever it stands: what it gives is no variant of what reads it.
-    let new = mr_core::node_maker(move |k| Box::new(Telling { seed: if K == 0 { k.get("seed") as u32 } else { 0 }, frame: 0, make }));
+    let new = mr_core::node_maker(move |k| Box::new(Telling { seed: if matches!(K, 0 | 3 | 4) { k.get("seed") as u32 } else { 0 }, frame: 0, make }));
     let mut c = Component { inputs, outputs: vec![told::<K>("told")], functions: vec![once("tell", reads, vec![ONE])], meta: GENERATOR, is: is::<Tells<K>>(), ..Component::new("Planted generator of told lists.", new) };
-    if K == 0 {
+    if matches!(K, 0 | 3 | 4) {
         c.knobs = vec![KnobDecl { name: "seed", default: Some(1.0), doc: "which values", ..Default::default() }];
     }
     c
@@ -1622,6 +1623,46 @@ fn inputs_of_the_same_data_are_fed_from_one_source() {
     assert_eq!(of(&lib, "meets_low"), (0.75, 4), "wrong where both are of the other source alone");
     let (apart, _) = of(&told_library::<0>(), "meets_right");
     assert!(apart < 1.0, "stated of nothing, the two are of two sources in some run");
+}
+
+/// What gives an input is of the data its type states, whatever else feeds it: two inputs of the
+/// same data are fed from one source though what gives each is asked by a source of its own, and in
+/// as many runs.
+#[test]
+fn inputs_of_the_same_data_agree_whatever_their_givers_are_asked_by() {
+    fn asked<const K: u8, const BY: u8, const TOO: bool>() -> Component {
+        let mut c = telling::<K, TOO>();
+        c.inputs.push(told::<BY>("by"));
+        c.functions = vec![once("tell", 2, vec![ONE])];
+        c
+    }
+    fn asks<const K: u8, const BY: u8>() -> NodeType {
+        let inputs = [("of", EdgeOf::of::<Told<0>>()), ("by", EdgeOf::of::<Told<BY>>())];
+        NodeType { of: vec![("told", vec!["of"])], ..planted_type::<Tells<K>>(&inputs, &[("told", EdgeOf::of::<Told<K>>())]) }
+    }
+    fn source<const K: u8>() -> NodeType {
+        planted_type::<Tells<K>>(&[], &[("told", EdgeOf::of::<Told<K>>())])
+    }
+    let mut lib = told_library::<1>();
+    for (name, ty) in lib.types_mut().iter_mut() {
+        match *name {
+            "planted_next" => *ty = asks::<1, 3>,
+            "planted_twice" => *ty = asks::<2, 4>,
+            _ => {}
+        }
+    }
+    lib.types_mut().extend([("planted_by_next", source::<3> as fn() -> NodeType), ("planted_by_twice", source::<4>)]);
+    mr_testing::remade(&mut lib, "told_next", mr_core::component_maker(asked::<1, 3, false>));
+    mr_testing::remade(&mut lib, "told_next_too", mr_core::component_maker(asked::<1, 3, true>));
+    mr_testing::remade(&mut lib, "told_twice", mr_core::component_maker(asked::<2, 4, false>));
+    lib.components_mut().extend([
+        ("told_by_next", mr_core::component_maker(telling::<3, false>)),
+        ("told_by_twice", mr_core::component_maker(telling::<4, false>)),
+    ]);
+    assert_eq!(mr_core::meta::refused(&lib), Vec::<String>::new());
+    let s = scores(&lib, "meets_right");
+    let i = s[0].outcome.as_ref().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((i.fraction(), i.total / (TOLD * SAMPLING.frames * 2)), (1.0, 4));
 }
 
 /// Inputs stated to be of the same data whose types' first generators share no source are no
