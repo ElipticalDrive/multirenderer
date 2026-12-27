@@ -5,7 +5,12 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use mr_core::structure::Settings;
-use mr_core::{BuiltStructure, Category, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, Library, Mode, Options, Out, Port, Program, Stored, Structure, Way, Write, Why};
+use mr_core::{
+    BuiltStructure, Category, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, Library,
+    Mode, Options, OutputRole, Port, Program, Stored, Structure, Way, Why,
+};
+
+mr_core::roles! { out { numbers } }
 
 /// Numbers, a type of this test's own: whole ones, its elements.
 type Numbers = Arc<Vec<u32>>;
@@ -64,7 +69,7 @@ struct Gives(Vec<u32>);
 
 impl DynNode for Gives {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, Arc::new(self.0.clone()) as Numbers);
+        io.write(Out::numbers, Arc::new(self.0.clone()) as Numbers);
     }
 }
 
@@ -82,7 +87,7 @@ fn library(port: fn(&'static str) -> Port) -> Library {
 fn source(port: fn(&'static str) -> Port) -> Component {
     Component {
         outputs: vec![port("numbers")],
-        functions: vec![FnDecl { writes: vec![Write::Output { port: 0, how: Out::One }], apis: vec!["scalar"], ..FnDecl::new("give", Domain::Once) }],
+        functions: vec![FnDecl { writes: vec![Out::numbers.write(mr_core::Out::One)], apis: vec!["scalar"], ..FnDecl::new("give", Domain::Once) }],
         ..Component::new("Gives numbers.", mr_core::node_maker(|_| Box::new(Gives(GIVEN.to_vec()))))
     }
 }

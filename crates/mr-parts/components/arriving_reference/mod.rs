@@ -24,7 +24,8 @@ use crate::edges::{
 use crate::directions;
 use crate::image::Rgb;
 use crate::nodes::arriving_lights::{self, Around};
-use mr_core::{Component, DynNode, FnDecl, Io, Members, Out, Port, Ray, Read, Write};
+use crate::nodes::arriving_lights::Out;
+use mr_core::{Component, DynNode, FnDecl, Io, Members, OutputRole, Port, Ray, Read};
 
 /// The node: its seed, how far its rays go, the most surfaces met along one, the frame's number
 /// (how many frames `advance` began), how strong a light counts (`lights::faintest`) and the
@@ -144,8 +145,8 @@ impl DynNode for Node {
     fn call(&mut self, f: usize, io: &mut Io) {
         match f {
             0 => advance(self),
-            1 => arriving_lights::run(io, 0, self.features, |list, sky, ls, cast, query, share, pics, through| arriving(self, list, sky, ls, cast, query, share, self.features, pics, through)),
-            _ => arriving_lights::run(io, 1, self.features, |list, sky, ls, cast, query, share, pics, through| truth(self, list, sky, ls, cast, query, share, self.features, pics, through)),
+            1 => arriving_lights::run(io, Out::arriving, self.features, |list, sky, ls, cast, query, share, pics, through| arriving(self, list, sky, ls, cast, query, share, self.features, pics, through)),
+            _ => arriving_lights::run(io, crate::truth::Out::truth, self.features, |list, sky, ls, cast, query, share, pics, through| truth(self, list, sky, ls, cast, query, share, self.features, pics, through)),
         }
     }
 }
@@ -157,10 +158,10 @@ pub fn component() -> Component {
     let own = &functions[1];
     // It reads no state: the same whatever the frame.
     let reads = own.reads.iter().filter(|r| !matches!(r, Read::State)).cloned().collect();
-    functions.push(FnDecl { name: "truth", reads, writes: vec![Write::Output { port: 1, how: Out::Callable }], ..own.clone() });
+    functions.push(FnDecl { name: "truth", reads, writes: vec![crate::truth::Out::truth.write(mr_core::Out::Callable)], ..own.clone() });
     crate::featured::by_view(Component {
         inputs: arriving_lights::ports(),
-        outputs: vec![arriving_lights::arriving(), Port { name: "truth", ..arriving_lights::arriving() }.truth_of("arriving")],
+        outputs: vec![arriving_lights::arriving(), Port { name: "truth", ..arriving_lights::arriving() }.truth_of(Out::arriving)],
         knobs: vec![knobs::bounces::seed(1.0), knobs::bounces::reach(8.0), layers_knob(8.0)],
         functions,
         code: vec![("scalar", materials::kept_code!("arriving" and "truth, advance"; []; [coloured_shadows, light_textures, mesh_textures, transparency]))],

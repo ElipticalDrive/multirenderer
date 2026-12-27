@@ -7,9 +7,14 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::reach::Reach;
-use mr_core::{Access, Component, Domain, DynNode, ElementPart, FnDecl, Io, KnobDecl, Number, Out, Ray, Read, TypePart, Write};
+use mr_core::{
+    Access, Component, Domain, DynNode, ElementPart, FnDecl, InputRole, Io, KnobDecl, Number,
+    OutputRole, Ray, TypePart,
+};
 
 use super::{Asked, Finds, Full, Held, Hit, Members, RayQuery, Set};
+
+mr_core::roles! { in { marked, rays, query } out { query, rays, met } }
 
 /// The planted part's name.
 pub const MARK: &str = "mark";
@@ -70,7 +75,7 @@ pub fn cast(_: &PlaneNode) -> Plane {
 
 impl DynNode for PlaneNode {
     fn call(&mut self, _: usize, io: &mut Io) {
-        super::put(io, 0, cast(self));
+        super::put(io, Out::query, cast(self));
     }
 }
 
@@ -95,9 +100,9 @@ $end
 /// The planted query: the plane, giving the orientation and the mark.
 pub fn plane() -> Component {
     Component {
-        outputs: vec![super::port("query").gives(super::ORIENTATION).gives(MARK)],
+        outputs: vec![super::port(Out::query).gives(super::ORIENTATION).gives(MARK)],
         functions: vec![FnDecl {
-            writes: vec![Write::Output { port: 0, how: Out::Callable }],
+            writes: vec![Out::query.write(mr_core::Out::Callable)],
             apis: vec!["scalar", "wgsl"],
             ..FnDecl::new("cast", Domain::Open)
         }],
@@ -123,8 +128,8 @@ struct ReaderNode;
 
 impl DynNode for ReaderNode {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let q = super::input(io, 0);
-        super::put(io, 0, Marked(q));
+        let q = super::input(io, In::marked);
+        super::put(io, Out::query, Marked(q));
     }
 }
 
@@ -141,11 +146,11 @@ fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
 /// (carrying every other part).
 pub fn reader() -> Component {
     Component {
-        inputs: vec![super::port("marked").reads(MARK)],
-        outputs: vec![super::port("query").carries("marked")],
+        inputs: vec![super::port(In::marked).reads(MARK)],
+        outputs: vec![super::port(Out::query).carries(In::marked)],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::Calls }],
-            writes: vec![Write::Output { port: 0, how: Out::Callable }],
+            reads: vec![In::marked.read(Access::Calls)],
+            writes: vec![Out::query.write(mr_core::Out::Callable)],
             apis: vec!["scalar", "wgsl"],
             ..FnDecl::new("cast", Domain::Open)
         }],
@@ -164,17 +169,17 @@ struct BatchNode(u32);
 impl DynNode for BatchNode {
     fn call(&mut self, _: usize, io: &mut Io) {
         let rays = (0..self.0).map(|i| crate::random::ray(i, 7, 24, false).0).collect();
-        io.put::<super::batch::Value>(0, std::sync::Arc::new(rays));
+        io.write::<super::batch::Value>(Out::rays, std::sync::Arc::new(rays));
     }
 }
 
 /// The planted batch of rays.
 pub fn batch() -> Component {
     Component {
-        outputs: vec![super::batch::port("rays")],
+        outputs: vec![super::batch::port(Out::rays)],
         knobs: vec![KnobDecl { name: "count", default: Some(100.0), step: 1.0, ..Default::default() }],
         functions: vec![FnDecl {
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            writes: vec![Out::rays.write(mr_core::Out::One)],
             apis: vec!["scalar"],
             ..FnDecl::new("give", Domain::Once)
         }],
@@ -187,13 +192,13 @@ struct CastNode;
 
 impl DynNode for CastNode {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let query = super::input(io, 1);
+        let query = super::input(io, In::query);
         let met = |r: &Ray| {
             let h: Hit = query.cast(r, Reach::to(1000.0)).unwrap_or(Hit::MISS);
             Ray { origin: [h.t, h.material.into(), r.dir[0]], dir: h.cell.map(|c| c as f32) }
         };
-        let met = io.input::<super::batch::Value>(0).iter().map(met).collect();
-        io.put::<super::batch::Value>(0, std::sync::Arc::new(met));
+        let met = io.read::<super::batch::Value>(In::rays).iter().map(met).collect();
+        io.write::<super::batch::Value>(Out::met, std::sync::Arc::new(met));
     }
 }
 
@@ -201,13 +206,13 @@ impl DynNode for CastNode {
 /// material and the ray's own `dx`, then the cell. `how`: how it says it reads the batch.
 pub fn cast_batch(how: Access) -> Component {
     Component {
-        inputs: vec![super::batch::port("rays"), super::port("query")],
-        outputs: vec![super::batch::port("met")],
+        inputs: vec![super::batch::port(In::rays), super::port(In::query)],
+        outputs: vec![super::batch::port(Out::met)],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how }, Read::Input { input: 1, how: Access::Calls }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::rays.read(how), In::query.read(Access::Calls)],
+            writes: vec![Out::met.write(mr_core::Out::One)],
             apis: vec!["scalar"],
-            ..FnDecl::new("cast", Domain::Items { input: 0 })
+            ..FnDecl::new("cast", In::rays.items())
         }],
         ..Component::new("Planted: what each ray of a batch meets.", mr_core::node_maker(|_| Box::new(CastNode)))
     }

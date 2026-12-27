@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use crate::indirect::Indirect;
 
-use mr_core::{ApiType, Category, Cursor, Difference, Element, Field, Number, Port, Role, TypeFn};
+use mr_core::{
+    ApiType, Category, Cursor, Difference, Element, Field, Number, OutputRole, Port, Role, TypeFn,
+};
 
 pub mod kept;
 #[cfg(feature = "planted")]
@@ -259,8 +261,8 @@ pub(crate) fn enclosing(mut cells: impl Iterator<Item = [i32; 3]>) -> ([i32; 3],
 /// Hands `value`, a provider's own volume (what its element function makes), over on output
 /// `port` as its dynamic form.
 #[inline]
-pub fn give<T: VoxelVolume + Send + Sync + 'static>(io: &mut mr_core::Io, port: usize, value: T) {
-    io.put::<Value>(port, crate::indirect::shared(value, io.open_calls()));
+pub fn give<T: VoxelVolume + Send + Sync + 'static>(io: &mut mr_core::Io, port: impl OutputRole, value: T) {
+    io.write::<Value>(port, crate::indirect::shared(value, io.open_calls()));
 }
 
 /// The volume carried, as its dynamic form (scalar code calling it at run time).

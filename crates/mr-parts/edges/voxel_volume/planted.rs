@@ -4,6 +4,8 @@ use mr_core::{DynNode, Io};
 
 use super::{Value, VoxelVolume};
 
+mr_core::roles! { in { size, v, volume } out { out } }
+
 /// The boxes a side of the region asked about, the first at its least corner.
 pub const SIDE: u32 = 16;
 
@@ -27,8 +29,8 @@ pub fn boxes<V: VoxelVolume + ?Sized>(_: &Boxes, px: [u32; 2], _: [u32; 2], v: &
 
 impl DynNode for Boxes {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let (v, volume): (&Vec<u32>, &Value) = (io.input(1), io.input(2));
+        let (v, volume): (&Vec<u32>, &Value) = (io.read(In::v), io.read(In::volume));
         let out: Vec<u32> = io.places().map(|px| boxes(self, px, io.extent, &v[px[0] as usize], &**volume)).collect();
-        io.put(0, out);
+        io.write(Out::out, out);
     }
 }

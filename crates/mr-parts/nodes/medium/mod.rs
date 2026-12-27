@@ -24,7 +24,10 @@ use crate::edges::{
 };
 use crate::featured::{FRACTIONAL_COORDINATES, MEDIA, MEDIA_BETWEEN_SURFACES, TEXTURES, TRANSPARENCY};
 use crate::image::Rgb;
-use mr_core::{Access, Domain, ElementPart, Extent, FnDecl, Io, Members, MetaField, Port, Ray, Read, Said, TypePart, Write};
+use mr_core::{
+    Access, Domain, ElementPart, FnDecl, InputRole, Io, Members, MetaField, OutputRole, Port, Ray,
+    Said, TypePart,
+};
 
 mr_core::node_type! {
     Medium: "Sees a view's shaded colours through the world's media: the colour changed along the camera's ray up to what the query meets, by what another node says a medium does over each stretch of it.";
@@ -42,15 +45,7 @@ mr_core::node_type! {
     form: &[MetaField::IS_COMPARED],
 }
 
-/// The inputs of [`ports`] called.
-const VIEW: usize = 1;
-const CAMERA: usize = 2;
-const QUERY: usize = 3;
-const STRETCH: usize = 4;
-const PICTURES: usize = 5;
-const TRANSMISSION: usize = 6;
-
-/// The inputs of a component of this type, in this order: the shaded colours, the view, the camera,
+/// The inputs of a component of this type: the shaded colours, the view, the camera,
 /// the query, and what the media do over a stretch, the textures refining the light let through and
 /// the light the materials let through, all read only with the feature `media`: a view asking it is
 /// refused where nobody gives the stretches or the light let through, and where nobody gives the
@@ -60,14 +55,14 @@ const TRANSMISSION: usize = 6;
 /// reads only where a texture may say something there.
 pub(crate) fn ports() -> Vec<Port> {
     vec![
-        field::port::<Rgb>("colour"),
-        camera_data::port("view").reads(TRANSPARENCY.name).reads(MEDIA_BETWEEN_SURFACES.name)
+        field::port::<Rgb>(In::colour),
+        camera_data::port(In::view).reads(TRANSPARENCY.name).reads(MEDIA_BETWEEN_SURFACES.name)
             .reads(TEXTURES.name).reads(FRACTIONAL_COORDINATES.name),
-        camera::port("camera"),
-        ray_query::port("query").reads(ray_query::EXIT).reads_while(ray_query::ORIENTATION, REFINED),
-        medium_stretch::port("stretch").only_with(MEDIA).optional(),
-        the_world::port("pictures").reads("materials.pictures").only_with(MEDIA).needed_while(REFINED),
-        the_world::port("transmission").reads("materials.transmission").only_with(MEDIA).optional(),
+        camera::port(In::camera),
+        ray_query::port(In::query).reads(ray_query::EXIT).reads_while(ray_query::ORIENTATION, REFINED),
+        medium_stretch::port(In::stretch).only_with(MEDIA).optional(),
+        the_world::port(In::pictures).reads("materials.pictures").only_with(MEDIA).needed_while(REFINED),
+        the_world::port(In::transmission).reads("materials.transmission").only_with(MEDIA).optional(),
     ]
 }
 
@@ -82,18 +77,18 @@ const REFINED: &[Said] = &[
 
 /// The output of a component of this type: what the colour given supports, it does too.
 pub(crate) fn colour() -> Port {
-    field::port::<Rgb>("colour").carries("colour")
+    field::port::<Rgb>(Out::colour).carries(In::colour)
 }
 
 /// The element function `through` of a component of this type, per pixel of the view, in `apis`.
 pub(crate) fn function(apis: Vec<&'static str>) -> FnDecl {
-    let called = [CAMERA, QUERY, STRETCH].map(|input| (input, Access::Calls));
-    let reads = [(0, Access::AtOwn)].into_iter().chain(called).chain([PICTURES, TRANSMISSION].map(|input| (input, Access::AtAny)));
+    let called = [In::camera, In::query, In::stretch].map(|role| role.read(Access::Calls));
+    let reads = [In::colour.read(Access::AtOwn)].into_iter().chain(called).chain([In::pictures, In::transmission].map(|role| role.read(Access::AtAny)));
     FnDecl {
-        reads: reads.map(|(input, how)| Read::Input { input, how }).collect(),
-        writes: vec![Write::Output { port: 0, how: mr_core::Out::One }],
+        reads: reads.collect(),
+        writes: vec![Out::colour.write(mr_core::Out::One)],
         apis,
-        ..FnDecl::new("through", Domain::Grid(Extent { input: 1, shape: &camera_data::PIXELS }))
+        ..FnDecl::new("through", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
     }
 }
 
@@ -138,7 +133,7 @@ pub struct Follows {
 impl Follows {
     /// As a node of this type made with `k` does.
     pub fn of(k: &mr_core::Knobs) -> Follows {
-        let asks = |f: mr_core::Feature| k.input_holds(VIEW, f.name);
+        let asks = |f: mr_core::Feature| k.holds(In::view, f.name);
         let on = asks(TRANSPARENCY) && !asks(MEDIA_BETWEEN_SURFACES);
         let textures = asks(TEXTURES).then(|| asks(FRACTIONAL_COORDINATES));
         Follows { cells: (k.get("cells") as u32).max(1), far: bodies::far(k), on, textures }
@@ -182,18 +177,18 @@ pub struct Inputs<'a> {
 /// Runs a node made with the features `f`: per pixel `see(px, colour, ray, inputs)` (the ray the
 /// camera's for the pixel) where the set holds [`Mediated`], else the colour as it is.
 pub fn run(io: &mut Io, f: impl Members, see: impl Fn([u32; 2], Rgb, &Ray, &Inputs) -> Rgb) {
-    let colours: field::Value<Rgb> = io.input::<field::Value<Rgb>>(0).clone();
+    let colours: field::Value<Rgb> = io.read::<field::Value<Rgb>>(In::colour).clone();
     let extent = io.extent;
     let at = |px: [u32; 2]| colours.values[(px[1] * extent[0] + px[0]) as usize];
-    let given = io.input_if::<medium_stretch::Value>(STRETCH).zip(io.input_if::<transmission::Value>(TRANSMISSION));
+    let given = io.read_if::<medium_stretch::Value>(In::stretch).zip(io.read_if::<transmission::Value>(In::transmission));
     let out = match given.filter(|_| f.holds::<Mediated>()) {
         Some((stretch, list)) => {
-            let cam: &camera::Value = io.input(CAMERA);
-            let query = ray_query::input(io, QUERY);
-            let inputs = Inputs { query: &query, stretch: medium_stretch::open(stretch), pictures: io.input_if(PICTURES), list, camera: cam, extent };
+            let cam: &camera::Value = io.read(In::camera);
+            let query = ray_query::input(io, In::query);
+            let inputs = Inputs { query: &query, stretch: medium_stretch::open(stretch), pictures: io.read_if(In::pictures), list, camera: cam, extent };
             Field::from_fn(io, |px| see(px, at(px), &cam.ray(px, extent), &inputs))
         }
         None => Field::from_fn(io, at),
     };
-    io.put::<field::Value<Rgb>>(0, Arc::new(out));
+    io.write::<field::Value<Rgb>>(Out::colour, Arc::new(out));
 }

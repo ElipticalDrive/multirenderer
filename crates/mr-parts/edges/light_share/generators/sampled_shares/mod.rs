@@ -22,7 +22,8 @@ use crate::edges::{
     },
 };
 use crate::nodes::light_shares::{self, Around, exact};
-use mr_core::{Component, DynNode, FnDecl, Io, Members, Out, Write};
+use crate::nodes::light_shares::Out;
+use mr_core::{Component, DynNode, FnDecl, Io, Members, OutputRole};
 
 /// The most rays per point and light.
 const MOST: u32 = 16;
@@ -82,10 +83,10 @@ materials::kept_featured!(share, truth<Q: Finds>(node: &Node, lights: &lights::V
 
 impl DynNode for Node {
     fn call(&mut self, function: usize, io: &mut Io) {
-        light_shares::run_into(io, function, self.features, |ls, q, pics, through| match function {
-            0 => share(self, ls, q, self.features, pics, through),
-            _ => truth(self, ls, q, self.features, pics, through),
-        });
+        match function {
+            0 => light_shares::run_into(io, Out::share, self.features, |ls, q, pics, through| share(self, ls, q, self.features, pics, through)),
+            _ => light_shares::run_into(io, crate::truth::Out::truth, self.features, |ls, q, pics, through| truth(self, ls, q, self.features, pics, through)),
+        }
     }
 }
 
@@ -94,9 +95,9 @@ impl DynNode for Node {
 pub fn reference() -> Component {
     let contract = component();
     let share = contract.functions[0].clone();
-    let truth = FnDecl { name: "truth", writes: vec![Write::Output { port: 1, how: Out::Callable }], ..share.clone() };
+    let truth = FnDecl { name: "truth", writes: vec![crate::truth::Out::truth.write(mr_core::Out::Callable)], ..share.clone() };
     Component {
-        outputs: vec![contract.outputs[0].clone(), light_share::port("truth").gives(light_share::COLOUR).truth_of("share")],
+        outputs: vec![contract.outputs[0].clone(), light_share::port(crate::truth::Out::truth).gives(light_share::COLOUR).truth_of(Out::share)],
         functions: vec![share, truth],
         code: vec![("scalar", materials::kept_code!("share" and "truth"; [extent]; [transparency, coloured_shadows]))],
         meta: &[("is", "reference")],
@@ -111,7 +112,7 @@ pub type Is<'s> = crate::nodes::light_shares::LightShares<'s>;
 pub fn component() -> Component {
     crate::featured::by_view(Component {
         inputs: light_shares::ports_through(),
-        outputs: vec![light_share::port("share").gives(light_share::COLOUR)],
+        outputs: vec![light_share::port(Out::share).gives(light_share::COLOUR)],
         knobs: vec![knobs::soft_shadows::rays(8.0), layers_knob(8.0)],
         functions: vec![light_shares::function_through(vec!["scalar"])],
         code: vec![("scalar", materials::kept_code!("share"; [extent]; [transparency, coloured_shadows]))],

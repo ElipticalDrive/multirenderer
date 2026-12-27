@@ -10,6 +10,7 @@ use crate::edges::{
     faces::{self, Face},
     the_world::geometry::{self, SIDES, beside},
 };
+use crate::nodes::changes_faces::{In, Out};
 use mr_core::{Component, DynNode, Io, KnobDecl, Knobs, Mode};
 
 #[derive(Default)]
@@ -73,7 +74,7 @@ impl Node {
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let changes: &geometry::Value = io.input(0);
+        let changes: &geometry::Value = io.read(In::changes);
         geometry::Cells::apply(&mut self.cells, changes);
         if !changes.is_empty() {
             if self.patch {
@@ -84,7 +85,7 @@ impl DynNode for Node {
                 self.faces = Arc::new(faces.collect());
             }
         }
-        io.put::<faces::Value>(0, self.faces.clone());
+        io.write::<faces::Value>(Out::faces, self.faces.clone());
     }
 }
 
@@ -92,10 +93,10 @@ pub type Is<'s> = crate::nodes::changes_faces::ChangesFaces<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![crate::edges::the_world::port("changes").reads("geometry").passive()],
-        outputs: vec![faces::port("faces")],
+        inputs: vec![crate::edges::the_world::port(In::changes).reads("geometry").passive()],
+        outputs: vec![faces::port(Out::faces)],
         knobs: vec![KnobDecl { name: "update", default: Some(1.0), doc: "1 patches the faces around each change, 0 finds them all afresh", modes: &[Mode { value: 1.0, name: "patch" }, Mode { value: 0.0, name: "rebuild" }], ..KnobDecl::NONE }],
-        functions: vec![geometry::from_changes("faces")],
+        functions: vec![geometry::from_changes("faces", In::changes, Out::faces)],
         meta: &[("is", "technique")],
         ..Component::new(
             "Every side of a solid cell facing an empty one, from the world's changes.",

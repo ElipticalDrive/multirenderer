@@ -8,8 +8,11 @@ use super::{
 use crate::tree_mesh::{Corners, Items, Meets, Mesh, Node, Rule, Walk};
 use crate::reach::Reach;
 use mr_core::{
-    Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Port, Ray, Read, Write,
+    Access, Component, Domain, DynNode, FnDecl, InputRole, Io, KnobDecl, OutputRole, Port, Ray,
+    Read, Write,
 };
+
+mr_core::roles! { out { query } }
 
 impl<I: Items, T: Walk> Finds for Mesh<I, T> {
     fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
@@ -44,9 +47,9 @@ pub fn hit<I: Meets, O: Members>(
 impl<I: Items, T: Walk> DynNode for Node<I, T> {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
-            self.update(&I::input(io, 0));
+            self.update(&I::input(io));
         } else {
-            put(io, 0, self.query());
+            put(io, Out::query, self.query());
         }
     }
     fn words_version(&self) -> u64 {
@@ -77,7 +80,7 @@ pub fn component<I: Items, T: Walk>(
 
 /// The node made with the knobs `k` whose tree over items `I` `build` builds.
 pub fn node<I: Items, T: Walk>(build: fn(&[Corners], &mr_core::Knobs) -> T, k: &mr_core::Knobs) -> Node<I, T> {
-    Node::new(build, k, held_out(k, 0), super::BEHIND)
+    Node::new(build, k, held_out(k, Out::query), super::BEHIND)
 }
 
 /// The component `doc` reading `inputs` when they change and answering from what `make` then
@@ -92,10 +95,10 @@ pub fn declared(
     loss: mr_core::Loss,
     make: impl Fn(&mr_core::Knobs) -> Box<dyn DynNode> + Send + Sync + 'static,
 ) -> Component {
-    let reads = (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect();
+    let reads = inputs.iter().map(|port| port.role().read(Access::AtAny)).collect();
     Component {
         inputs,
-        outputs: vec![port("query").gives(ORIENTATION).gives(WEIGHTS).gives(EXIT)],
+        outputs: vec![port(Out::query).gives(ORIENTATION).gives(WEIGHTS).gives(EXIT)],
         knobs,
         functions: vec![
             FnDecl {
@@ -106,7 +109,7 @@ pub fn declared(
             },
             FnDecl {
                 reads: vec![Read::State],
-                writes: vec![Write::Output { port: 0, how: Out::Callable }],
+                writes: vec![Out::query.write(mr_core::Out::Callable)],
                 apis: vec!["scalar", "wgsl"],
                 ..FnDecl::new("query", Domain::Open)
             },
@@ -148,13 +151,6 @@ pub(crate) fn every_item_tried<I: Meets, O: Members>(
     hit(items, ray, behind, want, none)
 }
 
-/// The knobs of `c` at their defaults.
-#[cfg(test)]
-pub(crate) fn defaults(c: &Component) -> mr_core::Knobs {
-    let values = c.knobs.iter().map(|k| (k.name, k.default_value())).collect();
-    mr_core::Knobs { values, ..Default::default() }
-}
-
 /// A random ray on a coarse grid (through corners and in planes of items on one), one in four
 /// along no more than two axes; none where it would go nowhere.
 #[cfg(test)]
@@ -185,7 +181,7 @@ pub(crate) fn answers_as_every_item_tried<I: Items, T: Walk>(rule: Rule<T>) {
     use mr_seeded::next;
     let build = rule.build;
     let c = component::<I, T>("", Port::of::<I>("items"), ("", ""), rule);
-    let knobs = defaults(&c);
+    let knobs = mr_core::Knobs::checked(&c);
     let mut s = 11u64;
     let mut met = 0;
     for round in 0..400 {

@@ -7,7 +7,8 @@
 use std::collections::HashMap;
 
 use crate::edges::{ray_query, the_world::geometry};
-use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
+use crate::nodes::changes_query::{In, Out};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole, Read, Write};
 
 /// The query in WGSL. Bindings: the boxes (six floats per cell), the cells (x, y, z, material
 /// per box) and the structure over the boxes.
@@ -129,7 +130,7 @@ impl Node {
 impl DynNode for Node {
     fn call(&mut self, f: usize, io: &mut Io) {
         assert_eq!(f, 0, "its query's only API is wgsl");
-        let changes: &geometry::Value = io.input(0);
+        let changes: &geometry::Value = io.read(In::changes);
         for c in changes.iter() {
             self.apply(c.cell, c.material);
         }
@@ -149,18 +150,18 @@ pub type Is<'s> = crate::nodes::changes_query::ChangesQuery<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![crate::edges::the_world::port("changes").reads("geometry").passive()],
-        outputs: vec![ray_query::port("query").gives(ray_query::ORIENTATION)],
+        inputs: vec![crate::edges::the_world::port(In::changes).reads("geometry").passive()],
+        outputs: vec![ray_query::port(Out::query).gives(ray_query::ORIENTATION)],
         functions: vec![
             FnDecl {
-                reads: vec![Read::Input { input: 0, how: Access::AtAny }, Read::State],
+                reads: vec![In::changes.read(Access::AtAny), Read::State],
                 writes: vec![Write::State],
                 apis: vec!["scalar"],
                 ..FnDecl::new("update", Domain::Once)
             },
             FnDecl {
                 reads: vec![Read::State],
-                writes: vec![Write::Output { port: 0, how: Out::Callable }],
+                writes: vec![Out::query.write(mr_core::Out::Callable)],
                 apis: vec!["wgsl"],
                 ..FnDecl::new("query", Domain::Open)
             },

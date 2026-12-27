@@ -17,7 +17,12 @@ use crate::edges::the_world::{
     world_state::{self, Cuboid, Entry, Hints, Mark, State},
 };
 use crate::edges::voxel_volume::kept::held_port;
-use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Port, Read, Spacing, Write};
+use crate::nodes::held_pieces::{In, Out};
+use mr_core::{
+    Role,
+    Access, Component, Domain, DynNode, FnDecl, InputRole, Io, KnobDecl, OutputRole, Port, Read,
+    Spacing, Write,
+};
 
 /// The knob `piece`'s default: the largest power of two at which every storage, wherever its state
 /// is, gave a piece full of cells within a frame of a 60th of a second; at twice it the slowest took
@@ -213,13 +218,13 @@ impl Node {
 impl DynNode for Node {
     fn call(&mut self, f: usize, io: &mut Io) {
         match f {
-            0 => self.take(io.input::<geometry::Value>(0)),
+            0 => self.take(io.read::<geometry::Value>(In::changes)),
             1 => {
-                self.next(io.input_if(3));
-                io.put(0, self.asks());
+                self.next(io.read_if(In::asked));
+                io.write(Out::asks, self.asks());
             }
-            2 => io.put(1, self.piece(io.input(1))),
-            _ => io.put(2, self.given(io.input(2))),
+            2 => io.write(Out::piece, self.piece(io.read(In::held))),
+            _ => io.write(Out::given, self.given(io.read(In::state))),
         }
     }
 }
@@ -227,17 +232,17 @@ impl DynNode for Node {
 pub type Is<'s> = crate::nodes::held_pieces::HeldPieces<'s>;
 
 pub fn component() -> Component {
-    let reads = |input| Read::Input { input, how: Access::AtAny };
-    let gives = |port| Write::Output { port, how: Out::Emit };
-    let of_state = |name, input, port| FnDecl { reads: vec![reads(input), Read::State], writes: vec![gives(port)], apis: vec!["scalar"], ..FnDecl::new(name, Domain::Once) };
-    let changes = the_world::port("changes").reads("geometry").passive();
+    let reads = |role: In| role.read(Access::AtAny);
+    let gives = |role: Out| role.write(mr_core::Out::Emit);
+    let of_state = |name, from, to| FnDecl { reads: vec![reads(from), Read::State], writes: vec![gives(to)], apis: vec!["scalar"], ..FnDecl::new(name, Domain::Once) };
+    let changes = the_world::port(In::changes).reads("geometry").passive();
     Component {
-        outputs: vec![world_state::port("asks"), Port { name: "piece", ..held_port(&changes) }, world_state::port("given")],
+        outputs: vec![world_state::port(Out::asks), Port { name: Out::piece.name(), ..held_port(&changes) }, world_state::port(Out::given)],
         inputs: vec![
             changes.clone(),
-            the_world::port("held").reads("geometry").passive(),
-            world_state::port("state"),
-            world_state::port("asked").optional(),
+            the_world::port(In::held).reads("geometry").passive(),
+            world_state::port(In::state),
+            world_state::port(In::asked).optional(),
         ],
         knobs: vec![KnobDecl {
             name: "piece",
@@ -251,10 +256,10 @@ pub fn component() -> Component {
         functions: vec![
             // Apart from `ask`, which reads what each run of it moves and so runs in every one: a
             // function reading changes need not run where none come.
-            FnDecl { reads: vec![reads(0), Read::State], writes: vec![Write::State], apis: vec!["scalar"], ..FnDecl::new("take", Domain::Once) },
-            FnDecl { reads: vec![reads(3), Read::State], writes: vec![Write::State, gives(0)], apis: vec!["scalar"], ..FnDecl::new("ask", Domain::Once) },
-            of_state("piece", 1, 1),
-            of_state("given", 2, 2),
+            FnDecl { reads: vec![reads(In::changes), Read::State], writes: vec![Write::State], apis: vec!["scalar"], ..FnDecl::new("take", Domain::Once) },
+            FnDecl { reads: vec![reads(In::asked), Read::State], writes: vec![Write::State, gives(Out::asks)], apis: vec!["scalar"], ..FnDecl::new("ask", Domain::Once) },
+            of_state("piece", In::held, Out::piece),
+            of_state("given", In::state, Out::given),
         ],
         meta: &[("is", "reference")],
         known: mr_core::known_maker(known::answers),

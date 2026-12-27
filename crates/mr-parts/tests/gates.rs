@@ -47,9 +47,11 @@ use mr_parts::{Fed, image::Image};
 use mr_core::structure::{Edge, EdgeSpec, End, Gate, GateSpec, NodeSpec, Structure, Timing};
 use mr_testing::built;
 use mr_core::{
-    Access, Builds, Component, Domain, DynNode, EdgeHow, FnDecl, BuiltStructure, Io, Library, MakeComponent, Options, Out, Port, Program, Read,
-    Write, Why,
+    Access, Builds, Component, Domain, DynNode, EdgeHow, FnDecl, BuiltStructure, InputRole, Io,
+    Library, MakeComponent, Options, OutputRole, Port, Program, Read, Write, Why,
 };
+
+mr_core::roles! { in { r#in } out { out } }
 
 const SCREEN: [u32; 2] = [80, 50];
 const FRAMES: usize = 3;
@@ -460,8 +462,8 @@ struct Pass(mr_core::PartBits, Port);
 impl DynNode for Pass {
     fn call(&mut self, _: usize, io: &mut Io) {
         let stored = self.1.holding(self.0).stored.unwrap();
-        let words = (stored.upload)(io.value(0).expect("connected"));
-        io.put_value(0, (stored.download)(&words, None, stored.held));
+        let words = (stored.upload)(io.read_value(In::r#in).expect("connected"));
+        io.write_value(Out::out, (stored.download)(&words, None, stored.held));
     }
 }
 
@@ -470,10 +472,10 @@ fn pass(ty: Port) -> Component {
     let port = |name| Port { name, within: vec![], carries: vec![], gives: vec![], ..ty.clone() };
     Component {
         inputs: vec![port("in")],
-        outputs: vec![port("out").carries("in")],
+        outputs: vec![port("out").carries(In::r#in)],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::AtAny }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::r#in.read(Access::AtAny)],
+            writes: vec![Out::out.write(mr_core::Out::One)],
             apis: mr_parts::library().native_apis(),
             ..FnDecl::new("pass", Domain::Once)
         }],
@@ -481,7 +483,7 @@ fn pass(ty: Port) -> Component {
             "Passes its input on.",
             mr_core::node_maker(move |k| {
                 let parts = ty.parts.as_ref().map_or(&[][..], |p| p.parts);
-                Box::new(Pass((0..parts.len()).filter(|&b| k.output_holds(0, parts[b].name)).fold(0, |m, b| m | 1 << b), ty.clone()))
+                Box::new(Pass((0..parts.len()).filter(|&b| k.gives(Out::out, parts[b].name)).fold(0, |m, b| m | 1 << b), ty.clone()))
             }),
         )
     }
@@ -656,7 +658,7 @@ fn open(lib: &Library, g: &BuiltStructure, e: &End) -> bool {
     let Some(node) = g.nodes.iter().find(|n| n.id == e.node) else { return false };
     let Some(c) = lib.component(&node.component) else { return false };
     let Some(port) = c.outputs.iter().position(|p| p.name == e.port) else { return false };
-    c.functions.iter().any(|f| f.writes.contains(&Write::Output { port, how: Out::Callable }))
+    c.functions.iter().any(|f| f.writes.contains(&Write::Output { port, how: mr_core::Out::Callable }))
 }
 
 #[test]
@@ -803,8 +805,8 @@ struct Shown;
 
 impl DynNode for Shown {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let value = io.input::<Vec<u32>>(0).clone();
-        io.put_value(0, Box::new(value));
+        let value = io.read::<Vec<u32>>(In::r#in).clone();
+        io.write_value(Out::out, Box::new(value));
     }
 }
 
@@ -814,8 +816,8 @@ fn shown_node() -> Component {
         inputs: vec![numbers("in")],
         outputs: vec![numbers("out")],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::AtAny }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::r#in.read(Access::AtAny)],
+            writes: vec![Out::out.write(mr_core::Out::One)],
             apis: mr_parts::library().native_apis(),
             pure: false,
             ..FnDecl::new("run", Domain::Once)
@@ -917,7 +919,7 @@ struct Count(Counts);
 impl DynNode for Count {
     fn call(&mut self, _: usize, io: &mut Io) {
         let n = self.0.fetch_add(1, Ordering::SeqCst) as u32 + 1;
-        io.put_value(0, Box::new(vec![n]));
+        io.write_value(Out::out, Box::new(vec![n]));
     }
 }
 
@@ -930,7 +932,7 @@ fn count_node(counts: Counts) -> Component {
     Component {
         outputs: vec![numbers("out")],
         functions: vec![FnDecl {
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            writes: vec![Out::out.write(mr_core::Out::One)],
             apis: native(),
             pure: false,
             ..FnDecl::new("run", Domain::Once)
@@ -963,7 +965,7 @@ impl DynNode for Opens {
             return;
         }
         let count = self.0;
-        io.put::<Opened>(0, std::sync::Arc::new(move |x: u32| x + count));
+        io.write::<Opened>(Out::out, std::sync::Arc::new(move |x: u32| x + count));
     }
     fn words_version(&self) -> u64 {
         self.0 as u64
@@ -987,7 +989,7 @@ fn opens_node(counts: Counts) -> Component {
             FnDecl { reads: vec![Read::State], writes: vec![Write::State], apis: native(), pure: false, ..FnDecl::new("tick", Domain::Once) },
             FnDecl {
                 reads: vec![Read::State],
-                writes: vec![Write::Output { port: 0, how: Out::Callable }],
+                writes: vec![Out::out.write(mr_core::Out::Callable)],
                 apis: native(),
                 ..FnDecl::new("f", Domain::Open)
             },
@@ -1004,8 +1006,8 @@ struct Asks;
 
 impl DynNode for Asks {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let v = io.input::<Opened>(0)(0);
-        io.put_value(0, Box::new(if v == 0 { vec![] } else { vec![v] }));
+        let v = io.read::<Opened>(In::r#in)(0);
+        io.write_value(Out::out, Box::new(if v == 0 { vec![] } else { vec![v] }));
     }
 }
 
@@ -1015,8 +1017,8 @@ fn asks_node() -> Component {
         inputs: vec![opened("in")],
         outputs: vec![numbers("out")],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::Calls }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::r#in.read(Access::Calls)],
+            writes: vec![Out::out.write(mr_core::Out::One)],
             apis: native(),
             pure: false,
             ..FnDecl::new("run", Domain::Once)

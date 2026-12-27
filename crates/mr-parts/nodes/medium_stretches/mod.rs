@@ -24,7 +24,7 @@ use crate::edges::{
 #[cfg(test)]
 use crate::edges::ray_query::{RayQuery, Reach, Set};
 use crate::featured::{COLOURED_SHADOWS, LIGHTING};
-use mr_core::{Access, Domain, FnDecl, MetaField, Port, Ray, Read, Write};
+use mr_core::{Access, Domain, FnDecl, InputRole, MetaField, OutputRole, Port, Ray, Read};
 
 /// The subtype: how the light is taken away and scattered in.
 const SCATTERING: MetaField = MetaField {
@@ -48,49 +48,43 @@ mr_core::node_type! {
     form: &[MetaField::IS_COMPARED, SCATTERING],
 }
 
-/// The inputs of a component of this type: read or called.
-pub(crate) const MEDIA: usize = 0;
-pub(crate) const LIGHTS: usize = 4;
-pub(crate) const CAST: usize = 5;
-pub(crate) const SHARE: usize = 6;
-
-/// The inputs of a component scattering the light of the sky alone, read by `sky`, in this order:
-/// the media, the view, the camera (for techniques working once a frame on what it sees), the
+/// The inputs of a component scattering the light of the sky alone, read by `sky`: the media, the view, the camera (for techniques working once a frame on what it sees), the
 /// sky's light and the lights, both only with lighting.
 pub(crate) fn ports(sky: Port) -> Vec<Port> {
-    let lit = [sky, lights::reading("lights")].map(|port| port.only_with(LIGHTING));
-    [media::reading("media"), camera_data::port("view"), camera::port("camera")].into_iter().chain(lit).collect()
+    let lit = [sky, lights::reading(In::lights)].map(|port| port.only_with(LIGHTING));
+    [media::reading(In::media), camera_data::port(In::view), camera::port(In::camera)].into_iter().chain(lit).collect()
 }
 
 /// The inputs of a component scattering the lights' light: [`ports`], the textures the lights shine
 /// through (with light textures) and the shares of the lights, both only with lighting too, the
 /// shares per colour with coloured shadows.
 pub(crate) fn ports_lit() -> Vec<Port> {
-    let mut inputs = ports(the_world::port("sky").reads("lighting.sky"));
+    let mut inputs = ports(the_world::port(In::sky).reads("lighting.sky"));
     inputs.push(lights::textures_port().only_with(LIGHTING));
-    inputs.push(light_share::port("share").reads_with(COLOUR, COLOURED_SHADOWS).only_with(LIGHTING));
+    inputs.push(light_share::port(In::share).reads_with(COLOUR, COLOURED_SHADOWS).only_with(LIGHTING));
     inputs
 }
 
 /// The output of a component of this type. One scattering the lights' light carries what its shares
 /// support (`Port::carries`): a light's extent, say, its shafts show too.
 pub(crate) fn stretch() -> Port {
-    medium_stretch::port("stretch")
+    medium_stretch::port(Out::stretch)
 }
 
 /// The open function `stretch` of a component, in `apis`, reading the media and `reads`.
-pub(crate) fn function(apis: Vec<&'static str>, reads: &[(usize, Access)]) -> FnDecl {
-    let reads = [(MEDIA, Access::AtAny)].iter().chain(reads);
+pub(crate) fn function(apis: Vec<&'static str>, reads: impl IntoIterator<Item = Read>) -> FnDecl {
     FnDecl {
-        reads: reads.map(|&(input, how)| Read::Input { input, how }).collect(),
-        writes: vec![Write::Output { port: 0, how: mr_core::Out::Callable }],
+        reads: [In::media.read(Access::AtAny)].into_iter().chain(reads).collect(),
+        writes: vec![Out::stretch.write(mr_core::Out::Callable)],
         apis,
         ..FnDecl::new("stretch", Domain::Open)
     }
 }
 
 /// What the function of a component marching the lights' shafts reads beside the media.
-pub(crate) const LIT: &[(usize, Access)] = &[(LIGHTS, Access::AtAny), (CAST, Access::AtAny), (SHARE, Access::Calls)];
+pub(crate) fn lit() -> [Read; 3] {
+    [In::lights.read(Access::AtAny), In::light_textures.read(Access::AtAny), In::share.read(Access::Calls)]
+}
 
 /// Medium `which` of the world's list `media` where a stretch of `length` holds some of it that
 /// takes light away; none past the list, over no length and where it takes nothing.

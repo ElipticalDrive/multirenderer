@@ -12,7 +12,8 @@ use crate::edges::{
 use crate::featured::COLOURED_SHADOWS;
 use crate::random::{exact, hash};
 use crate::setting;
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
+use crate::nodes::share_samples::{In, Out};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole};
 
 const WGSL: &str = concat!(
     crate::random::hash_wgsl!(),
@@ -58,10 +59,10 @@ impl<const COLOURED: bool> Asks<COLOURED> {
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let (share, extent) = (io.input::<light_share::Value>(0).clone(), io.extent);
+        let (share, extent) = (io.read::<light_share::Value>(In::share).clone(), io.extent);
         let samples = if self.coloured { Asks::<true>::samples } else { Asks::<false>::samples };
         let out = Field::from_fn(io, |px| samples(self, px, extent, &*share));
-        io.put::<field::Value<Sample>>(0, Arc::new(out));
+        io.write::<field::Value<Sample>>(Out::samples, Arc::new(out));
     }
 }
 
@@ -69,18 +70,18 @@ pub type Is<'s> = crate::nodes::share_samples::ShareSamples<'s>;
 
 pub fn component() -> Component {
     crate::featured::by_view(Component {
-        inputs: vec![light_share::port("share").reads_with(COLOUR, COLOURED_SHADOWS), camera_data::port("view")],
-        outputs: vec![field::port::<Sample>("samples")],
+        inputs: vec![light_share::port(In::share).reads_with(COLOUR, COLOURED_SHADOWS), camera_data::port(In::view)],
+        outputs: vec![field::port::<Sample>(Out::samples)],
         knobs: vec![
             setting::seed(1.0, "which points and lights"),
             setting::size("range", 12.0, (1.0, 65536.0), "points are drawn within this many cells of the origin"),
             setting::size("lights", 4.0, (1.0, 64.0), "how many of the world's lights are asked of, from the first"),
         ],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::Calls }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::share.read(Access::Calls)],
+            writes: vec![Out::samples.write(mr_core::Out::One)],
             apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("samples", Domain::Grid(Extent { input: 1, shape: &camera_data::PIXELS }))
+            ..FnDecl::new("samples", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
         }],
         code: vec![
             ("wgsl", WGSL),
@@ -92,7 +93,7 @@ pub fn component() -> Component {
             "Samples the shares of lights: how much of a random one of them each random point sees.",
             mr_core::node_maker(|k| {
                 let number = |name| (k.get(name) as u32).max(1);
-                Box::new(Node { seed: k.get("seed") as u32, range: number("range"), lights: number("lights"), coloured: k.input_holds(0, COLOUR) })
+                Box::new(Node { seed: k.get("seed") as u32, range: number("range"), lights: number("lights"), coloured: k.holds(In::share, COLOUR) })
             }),
         )
     })

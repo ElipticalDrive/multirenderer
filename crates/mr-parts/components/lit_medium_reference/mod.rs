@@ -27,7 +27,7 @@ use crate::edges::{
     the_world::lighting::{lights, media::{self, Medium}, sky::Lighted},
     the_world::materials::pictures,
 };
-use crate::nodes::medium_stretches::{self, CAST, LIGHTS, LIT, MEDIA, SHARE};
+use crate::nodes::medium_stretches::{self, In, Out, lit};
 use mr_core::{Component, DynNode, Io, Members, Ray};
 
 /// The most parts of a stretch.
@@ -110,9 +110,9 @@ crate::featured::featured!(stretch<L: Shares>(node: &Node, media: &media::Value,
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let share = io.input_if::<light_share::Value>(SHARE).cloned();
-        let marched = stretch(self, io.input(MEDIA), io.input_if(LIGHTS), io.input_if(CAST), share, self.features);
-        medium_stretch::put(io, 0, marched);
+        let share = io.read_if::<light_share::Value>(In::share).cloned();
+        let marched = stretch(self, io.read(In::media), io.read_if(In::lights), io.read_if(In::light_textures), share, self.features);
+        medium_stretch::put(io, Out::stretch, marched);
     }
 }
 
@@ -121,9 +121,9 @@ pub type Is<'s> = crate::nodes::medium_stretches::MediumStretches<'s>;
 pub fn component() -> Component {
     crate::featured::by_view(Component {
         inputs: medium_stretches::ports_lit(),
-        outputs: vec![medium_stretches::stretch().carries("share")],
+        outputs: vec![medium_stretches::stretch().carries(In::share)],
         knobs: vec![lit_steps::steps(8.0)],
-        functions: vec![medium_stretches::function(vec!["scalar"], LIT)],
+        functions: vec![medium_stretches::function(vec!["scalar"], lit())],
         code: vec![("scalar", crate::featured::featured_code!("stretch"; [coloured_shadows, light_textures, lighting]))],
         meta: &[("is", "reference"), ("scattering", "seen_through")],
         known: mr_core::known_maker(known::answers),

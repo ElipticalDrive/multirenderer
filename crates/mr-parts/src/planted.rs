@@ -9,7 +9,11 @@
 use std::sync::{OnceLock, mpsc};
 use std::time::Duration;
 
-use mr_core::{ApiType, DynNode, GridSize, Io, Port, Splitting, Stored, Value};
+use mr_core::{
+    ApiType, DynNode, GridSize, InputRole, Io, OutputRole, Port, Splitting, Stored, Value,
+};
+
+mr_core::roles! { in { v, b, m, colour, size } out { v, lo, hi, big, total, out, odd, u1, u2, near, colour, size, count, tint, pair, weight } }
 
 /// [`around`].
 struct Around<F> {
@@ -228,13 +232,15 @@ pub fn ramp(_: &Ramp, px: [u32; 2], extent: [u32; 2]) -> u32 {
 impl DynNode for Ramp {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v: Vec<u32> = io.indices().map(|i| (i * 7 + 3) % 61).collect();
-        io.put(0, v);
+        io.write(Out::v, v);
     }
 }
 
 /// A reader of two members, each in another member of the one value it reads.
 pub mod nested {
-    use mr_core::{DynNode, Io};
+    use mr_core::{DynNode, Io, PortRole};
+
+    mr_core::roles! { in { v } out { out } }
 
     /// The carried value of the one member.
     pub struct A(pub Vec<u32>);
@@ -244,8 +250,8 @@ pub mod nested {
 
     /// The reader's node: which of its inputs is each member.
     pub struct Nested {
-        pub a: usize,
-        pub b: usize,
+        pub a: PortRole,
+        pub b: PortRole,
     }
 
     pub const CODE: &str = concat!(module_path!(), "::{nested}");
@@ -259,10 +265,10 @@ pub mod nested {
 
     impl DynNode for Nested {
         fn call(&mut self, _: usize, io: &mut Io) {
-            let (v, a, b): (&Vec<u32>, _, _) = (io.input(1), io.input(self.a), io.input(self.b));
+            let (v, a, b): (&Vec<u32>, _, _) = (io.read(In::v), io.read(self.a), io.read(self.b));
             let own = |[x, y]: [u32; 2]| &v[(y * io.extent[0] + x) as usize];
             let out: Vec<u32> = io.places().map(|px| nested(self, px, io.extent, own(px), a, b)).collect();
-            io.put(0, out);
+            io.write(Out::out, out);
         }
     }
 }
@@ -280,7 +286,7 @@ pub fn ramp_grid(_: &RampGrid, px: [u32; 2], _: [u32; 2]) -> u32 {
 impl DynNode for RampGrid {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v: Vec<u32> = io.indices().map(|i| (i * 5 + 2) % 53).collect();
-        io.put(0, v);
+        io.write(Out::v, v);
     }
 }
 
@@ -304,14 +310,14 @@ pub fn split(node: &Split, _: [u32; 2], _: [u32; 2], v: &u32, hi: &mut Vec<u32>,
 
 impl DynNode for Split {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let v: &Vec<u32> = io.input(0);
+        let v: &Vec<u32> = io.read(In::v);
         let v: Vec<u32> = io.indices().map(|i| v[i as usize]).collect();
         let lo: Vec<u32> = v.iter().map(|v| v + 1).collect();
         let hi: Vec<u32> = v.iter().map(|v| 3 * v).collect();
         let big: Vec<u32> = v.iter().copied().filter(|v| v.is_multiple_of(3)).collect();
-        io.put(0, lo);
-        io.put(1, hi);
-        io.put(2, big);
+        io.write(Out::lo, lo);
+        io.write(Out::hi, hi);
+        io.write(Out::big, big);
     }
 }
 
@@ -350,15 +356,15 @@ pub mod swapped {
 impl DynNode for Tally {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 1 {
-            io.put(2, vec![self.odd]);
+            io.write(Out::total, vec![self.odd]);
             return;
         }
         if f == 2 {
             self.odd = 0;
             return;
         }
-        let v: &Vec<u32> = io.input(0);
-        let b: &Vec<u32> = io.input(1);
+        let v: &Vec<u32> = io.read(In::v);
+        let b: &Vec<u32> = io.read(In::b);
         let (mut out, mut odd) = (vec![], vec![]);
         for i in io.indices() {
             let o = v[i as usize] + b[i as usize % b.len()] + self.base;
@@ -368,8 +374,8 @@ impl DynNode for Tally {
             }
             out.push(o);
         }
-        io.put(0, out);
-        io.put(1, odd);
+        io.write(Out::out, out);
+        io.write(Out::odd, odd);
     }
     fn takes_words(&self) -> bool {
         true
@@ -408,8 +414,8 @@ pub fn spread(
 
 impl DynNode for Spread {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let v: &Vec<u32> = io.input(0);
-        let b: &Vec<u32> = io.input(1);
+        let v: &Vec<u32> = io.read(In::v);
+        let b: &Vec<u32> = io.read(In::b);
         let count = count(io.extent);
         let (mut u1, mut u2, mut near) = (vec![0; count], vec![0; count], vec![0; count]);
         let mut best = vec![u32::MAX; count];
@@ -421,9 +427,9 @@ impl DynNode for Spread {
                 near[i / 4] = v[i] + 1;
             }
         }
-        io.put(0, u1);
-        io.put(1, u2);
-        io.put(2, near);
+        io.write(Out::u1, u1);
+        io.write(Out::u2, u2);
+        io.write(Out::near, near);
     }
 }
 
@@ -432,6 +438,8 @@ impl DynNode for Spread {
 /// w = 2 v + column, and scatters v into u, `down` wide and `across` high, at (row, column).
 pub mod laid {
     use mr_core::{DynNode, Io, KnobShape, Knobs};
+
+    mr_core::roles! { in { x } out { v, w, u } }
 
     pub const CODE: &str = concat!(module_path!(), "::{lay, tilt}");
 
@@ -464,15 +472,15 @@ pub mod laid {
             let extent = io.extent;
             if f == 0 {
                 let v: Vec<u32> = io.places().map(|px| lay(self, px, extent)).collect();
-                return io.put(0, v);
+                return io.write(Out::v, v);
             }
-            let (v, mut landed): (&Vec<u32>, _) = (io.input(0), vec![]);
+            let (v, mut landed): (&Vec<u32>, _) = (io.read(In::x), vec![]);
             let at = |px: [u32; 2]| &v[(px[1] * extent[0] + px[0]) as usize];
             let w: Vec<u32> = io.places().map(|px| tilt(self, px, extent, at(px), &mut landed)).collect();
             let mut u = vec![0; super::count(extent)];
             landed.into_iter().for_each(|(i, _, v)| u[i as usize] = v);
-            io.put(1, w);
-            io.put(2, u);
+            io.write(Out::w, w);
+            io.write(Out::u, u);
         }
     }
 }
@@ -489,9 +497,9 @@ pub fn lift(_: &Lift, _: [u32; 2], _: [u32; 2], m: &u32) -> u32 {
 
 impl DynNode for Lift {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let m: &Vec<u32> = io.input(0);
+        let m: &Vec<u32> = io.read(In::m);
         let v: Vec<u32> = io.indices().filter_map(|i| m.get(i as usize).copied()).collect();
-        io.put(0, v);
+        io.write(Out::v, v);
     }
 }
 
@@ -521,7 +529,7 @@ pub fn picky(_: &Picky, _: [u32; 2], _: [u32; 2], v: &u32) -> u32 {
 impl DynNode for Picky {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let v: &Vec<u32> = io.input(0);
+        let v: &Vec<u32> = io.read(In::v);
         let mut out = Vec::new();
         for &v in io.indices().filter_map(|i| v.get(i as usize)) {
             if v == PICKY_REFUSES {
@@ -529,7 +537,7 @@ impl DynNode for Picky {
             }
             out.push(v + 1);
         }
-        io.put(0, out);
+        io.write(Out::out, out);
     }
 }
 
@@ -555,7 +563,7 @@ pub fn spot(_: &Spot, _: [u32; 2], _: [u32; 2], v: &u32, near: &mut Vec<(u32, f3
 
 impl DynNode for Spot {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let v: &Vec<u32> = io.input(0);
+        let v: &Vec<u32> = io.read(In::v);
         let count = count(io.extent);
         let (mut near, mut best) = (vec![0; count], vec![None; count]);
         for &v in io.indices().filter_map(|i| v.get(i as usize)).filter(|&&v| v != 0) {
@@ -565,9 +573,9 @@ impl DynNode for Spot {
                 near[i as usize] = v;
             }
         }
-        io.put(0, near);
-        if io.wants_keys(0) {
-            io.put_keys(0, &best);
+        io.write(Out::near, near);
+        if io.keys_asked(Out::near) {
+            io.write_keys(Out::near, &best);
         }
     }
 }
@@ -583,6 +591,8 @@ pub mod parts {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use mr_core::{DynNode, Io, Knobs};
+
+    mr_core::roles! { in { x, y, p } out { out } }
 
     /// Values of part `twice`, `a` and `b` computed so far by the providers made with them.
     #[derive(Debug, Default)]
@@ -824,13 +834,13 @@ pub mod parts {
     fn give_run<T: Opt>(r: &Run, io: &mut Io) {
         let extent = io.extent;
         let v: Vec<One<T>> = io.places().map(|px| give::<T>(r, px, extent)).collect();
-        io.put(0, v);
+        io.write(Out::out, v);
     }
 
-    /// The provider of `One` over the frame, its output 0 holding what its knobs say, counting
+    /// The provider of `One` over the frame, its output `out` holding what its knobs say, counting
     /// in `counts`.
     pub fn new_give(k: &Knobs, counts: &Arc<Counts>) -> Box<dyn DynNode> {
-        Box::new(Run(if k.output_holds(0, "twice") { give_run::<W> } else { give_run::<()> }, counts.clone()))
+        Box::new(Run(if k.gives(Out::out, "twice") { give_run::<W> } else { give_run::<()> }, counts.clone()))
     }
 
     pub const GIVE_TWO: &str = concat!(module_path!(), "::{give_two}");
@@ -855,12 +865,12 @@ pub mod parts {
     fn give_two_run<P: Opt, Q: Opt>(r: &Run, io: &mut Io) {
         let extent = io.extent;
         let v: Vec<Two<P, Q>> = io.places().map(|px| give_two::<P, Q>(r, px, extent)).collect();
-        io.put(0, v);
+        io.write(Out::out, v);
     }
 
     /// The provider of `Two`, counting in `counts`.
     pub fn new_give_two(k: &Knobs, counts: &Arc<Counts>) -> Box<dyn DynNode> {
-        let run = match (k.output_holds(0, "a"), k.output_holds(0, "b")) {
+        let run = match (k.gives(Out::out, "a"), k.gives(Out::out, "b")) {
             (false, false) => give_two_run::<(), ()>,
             (true, false) => give_two_run::<W, ()>,
             (false, true) => give_two_run::<(), W>,
@@ -869,7 +879,7 @@ pub mod parts {
         Box::new(Run(run, counts.clone()))
     }
 
-    // ---- A passer: input 1 (`x`, after `size`) at its own index, as its output holds it.
+    // ---- A passer: `x` at its own index, as its output holds it.
 
     pub const PASS: &str = concat!(module_path!(), "::{pass}");
 
@@ -879,19 +889,19 @@ pub mod parts {
     }
 
     fn pass_run<I: Opt, O: Opt>(_: &Run, io: &mut Io) {
-        let v: Vec<One<O>> = io.input::<Vec<One<I>>>(1).iter().map(|x| One { v: x.v, twice: x.twice.to() }).collect();
-        io.put(0, v);
+        let v: Vec<One<O>> = io.read::<Vec<One<I>>>(In::x).iter().map(|x| One { v: x.v, twice: x.twice.to() }).collect();
+        io.write(Out::out, v);
     }
 
     pub fn new_pass(k: &Knobs) -> Box<dyn DynNode> {
-        uncounted(match (k.input_holds(1, "twice"), k.output_holds(0, "twice")) {
+        uncounted(match (k.holds(In::x, "twice"), k.gives(Out::out, "twice")) {
             (true, true) => pass_run::<W, W>,
             (true, false) => pass_run::<W, ()>,
             _ => pass_run::<(), ()>,
         })
     }
 
-    // ---- Readers of input 1 (`x`) at its own index, writing a word over the frame.
+    // ---- Readers of `x` at its own index, writing a word over the frame.
 
     pub const PLAIN: &str = concat!(module_path!(), "::{plain}");
 
@@ -930,35 +940,35 @@ pub mod parts {
     }
 
     fn read_run<T: Opt>(io: &mut Io, f: fn(&One<T>) -> u32) {
-        let v: Vec<u32> = io.input::<Vec<One<T>>>(1).iter().map(f).collect();
-        io.put(0, v);
+        let v: Vec<u32> = io.read::<Vec<One<T>>>(In::x).iter().map(f).collect();
+        io.write(Out::out, v);
     }
 
     pub fn new_plain(k: &Knobs) -> Box<dyn DynNode> {
-        uncounted(if k.input_holds(1, "twice") { |_, io| read_run::<W>(io, |x| x.v) } else { |_, io| read_run::<()>(io, |x| x.v) })
+        uncounted(if k.holds(In::x, "twice") { |_, io| read_run::<W>(io, |x| x.v) } else { |_, io| read_run::<()>(io, |x| x.v) })
     }
 
     pub fn new_sum(k: &Knobs) -> Box<dyn DynNode> {
-        uncounted(if k.input_holds(1, "twice") {
+        uncounted(if k.holds(In::x, "twice") {
             |_, io| read_run::<W>(io, |x| x.v + x.twice.word())
         } else {
             |_, io| read_run::<()>(io, |x| x.v)
         })
     }
 
-    /// `sum` reading input 1 at any index (its index's element, zero past the end): for an
+    /// `sum` reading `x` at any index (its index's element, zero past the end): for an
     /// asynchronous edge, whose value may be empty.
     fn any_run<T: Opt>(_: &Run, io: &mut Io) {
         let extent = io.extent;
-        let x = io.input::<Vec<One<T>>>(1);
+        let x = io.read::<Vec<One<T>>>(In::x);
         let v: Vec<u32> = io.places()
             .map(|[c, r]| x.get((r * extent[0] + c) as usize).map_or(0, |x| x.v + x.twice.word()))
             .collect();
-        io.put(0, v);
+        io.write(Out::out, v);
     }
 
     pub fn new_any(k: &Knobs) -> Box<dyn DynNode> {
-        uncounted(if k.input_holds(1, "twice") { any_run::<W> } else { any_run::<()> })
+        uncounted(if k.holds(In::x, "twice") { any_run::<W> } else { any_run::<()> })
     }
 
     pub const READ_A: &str = concat!(module_path!(), "::{read_a}");
@@ -970,12 +980,12 @@ pub mod parts {
     }
 
     fn read_two_run<P: Opt, Q: Opt>(_: &Run, io: &mut Io) {
-        let v: Vec<u32> = io.input::<Vec<Two<P, Q>>>(1).iter().map(|x| x.v + x.a.word()).collect();
-        io.put(0, v);
+        let v: Vec<u32> = io.read::<Vec<Two<P, Q>>>(In::x).iter().map(|x| x.v + x.a.word()).collect();
+        io.write(Out::out, v);
     }
 
     pub fn new_read_a(k: &Knobs) -> Box<dyn DynNode> {
-        uncounted(match (k.input_holds(1, "a"), k.input_holds(1, "b")) {
+        uncounted(match (k.holds(In::x, "a"), k.holds(In::x, "b")) {
             (false, false) => read_two_run::<(), ()>,
             (true, false) => read_two_run::<W, ()>,
             (false, true) => read_two_run::<(), W>,
@@ -991,23 +1001,23 @@ pub mod parts {
         x.v + x.a.word() + y.v + y.a.word()
     }
 
-    /// `v` + `a` of each element of input `i`, holding any set.
-    fn words_a(io: &Io, i: usize) -> Vec<u32> {
+    /// `v` + `a` of each element of `input`, holding any set.
+    fn words_a(io: &Io, input: In) -> Vec<u32> {
         fn of<P: Opt, Q: Opt>(v: &mr_core::Value) -> Option<Vec<u32>> {
             Some(v.downcast_ref::<Vec<Two<P, Q>>>()?.iter().map(|x| x.v + x.a.word()).collect())
         }
-        let v = io.value(i).expect("an input bound");
+        let v = io.read_value(input).expect("an input bound");
         of::<(), ()>(v).or_else(|| of::<W, ()>(v)).or_else(|| of::<(), W>(v)).or_else(|| of::<W, W>(v)).expect("elements of Two")
     }
 
     fn read_both_run(_: &Run, io: &mut Io) {
-        let v = words_a(io, 1).iter().zip(words_a(io, 2)).map(|(x, y)| x + y).collect::<Vec<u32>>();
-        io.put(0, v);
+        let v = words_a(io, In::x).iter().zip(words_a(io, In::y)).map(|(x, y)| x + y).collect::<Vec<u32>>();
+        io.write(Out::out, v);
     }
 
     /// Its code asks whether each input holds `a` (so takes it where held), reading it as held.
     pub fn new_read_both_a(k: &Knobs) -> Box<dyn DynNode> {
-        let _ = (k.input_holds(1, "a"), k.input_holds(2, "a"));
+        let _ = (k.holds(In::x, "a"), k.holds(In::y, "a"));
         uncounted(read_both_run)
     }
 
@@ -1022,9 +1032,9 @@ pub mod parts {
     /// [`take_none`]'s node object: it never asks what its input holds.
     pub fn new_take_none(_: &Knobs) -> Box<dyn DynNode> {
         uncounted(|_, io| {
-            let x = two0::narrow(io.value(1).expect("an input bound"), 0);
+            let x = two0::narrow(io.read_value(In::x).expect("an input bound"), 0);
             let x = x.downcast_ref::<Vec<Two<(), ()>>>().expect("narrowed");
-            io.put(0, x.iter().map(|x| x.v).collect::<Vec<u32>>());
+            io.write(Out::out, x.iter().map(|x| x.v).collect::<Vec<u32>>());
         })
     }
 
@@ -1036,18 +1046,18 @@ pub mod parts {
         w + y.v + y.a.word() + y.b.word()
     }
 
-    /// Takes the parts `TAKEN` of input 2: the others count 0.
+    /// Takes the parts `TAKEN` of `y`: the others count 0.
     fn beside_run<const TAKEN: u32>(_: &Run, io: &mut Io) {
-        let y = narrowed::<Twos>(io.value(2).expect("an input bound"), TAKEN);
+        let y = narrowed::<Twos>(io.read_value(In::y).expect("an input bound"), TAKEN);
         let y = narrowed::<Twos>(&y, 3);
         let y = y.downcast_ref::<Vec<Two<W, W>>>().expect("narrowed");
-        let v = io.input::<Vec<u32>>(1).iter().zip(y).map(|(w, y)| w + y.v + y.a.0 + y.b.0).collect::<Vec<u32>>();
-        io.put(0, v);
+        let v = io.read::<Vec<u32>>(In::x).iter().zip(y).map(|(w, y)| w + y.v + y.a.0 + y.b.0).collect::<Vec<u32>>();
+        io.write(Out::out, v);
     }
 
-    /// [`beside`]'s node object, asking for `a` of input 2, and for `b` where `both`.
+    /// [`beside`]'s node object, asking for `a` of `y`, and for `b` where `both`.
     pub fn new_beside(k: &Knobs, both: bool) -> Box<dyn DynNode> {
-        let _ = (k.input_holds(2, "a"), both && k.input_holds(2, "b"));
+        let _ = (k.holds(In::y, "a"), both && k.holds(In::y, "b"));
         uncounted(if both { beside_run::<3> } else { beside_run::<1> })
     }
 
@@ -1063,12 +1073,12 @@ pub mod parts {
     /// [`item_pick`]'s node object: it never asks what its items hold.
     pub fn new_item_pick(_: &Knobs) -> Box<dyn DynNode> {
         uncounted(|r, io| {
-            let x = one0::narrow(io.value(0).expect("an input bound"), 0);
+            let x = one0::narrow(io.read_value(In::x).expect("an input bound"), 0);
             let x = x.downcast_ref::<Vec<One<()>>>().expect("narrowed");
-            let p: &super::once::Value = io.input(1);
+            let p: &super::once::Value = io.read(In::p);
             let count = x.len() as u32;
             let v = (0..).zip(x).map(|(i, x)| item_pick(r, i, count, [0, 0], x, &**p)).collect::<Vec<u32>>();
-            io.put(0, v);
+            io.write(Out::out, v);
         })
     }
 
@@ -1137,7 +1147,7 @@ pub mod parts {
     }
 
     fn looks_run<T: Opt>(r: &Run, io: &mut Io) {
-        io.put(0, Arc::new(looks(r)) as Looks<T>);
+        io.write(Out::out, Arc::new(looks(r)) as Looks<T>);
     }
 
     /// Scalar code of the provider of `Look`.
@@ -1168,9 +1178,9 @@ pub mod parts {
         }
     }
 
-    /// The provider of `Look` (its function 0 writes the open output 0), counting in `counts`.
+    /// The provider of `Look` (its function 0 writes the open `out`), counting in `counts`.
     pub fn new_looks(k: &Knobs, counts: &Arc<Counts>) -> Box<dyn DynNode> {
-        Box::new(Run(if k.output_holds(0, "twice") { looks_run::<W> } else { looks_run::<()> }, counts.clone()))
+        Box::new(Run(if k.gives(Out::out, "twice") { looks_run::<W> } else { looks_run::<()> }, counts.clone()))
     }
 
     /// Scalar code of a reader of `Look` and of `Two`.
@@ -1204,44 +1214,44 @@ pub mod parts {
 
     /// [`sample_sum_a`]'s node object: it asks whether `x` holds `twice` and `y` holds `a`.
     pub fn new_sample_sum_a(k: &Knobs) -> Box<dyn DynNode> {
-        let _ = (k.input_holds(1, "twice"), k.input_holds(2, "a"));
+        let _ = (k.holds(In::x, "twice"), k.holds(In::y, "a"));
         uncounted(|_, io| {
             let extent = io.extent;
-            let (x, y) = (io.input::<Looks<W>>(1).clone(), words_a(io, 2));
+            let (x, y) = (io.read::<Looks<W>>(In::x).clone(), words_a(io, In::y));
             let at = |[c, r]: [u32; 2]| r * extent[0] + c;
             let sum = |e: One<W>| e.v + e.twice.word();
             let v: Vec<u32> = io.places().map(|p| sum(x.look(at(p), extent)) + y[at(p) as usize]).collect();
-            io.put(0, v);
+            io.write(Out::out, v);
         })
     }
 
     /// Takes no part of `x` (its value narrowed as built code narrows it), `a` of `y`.
     fn sample_plain_a_run(_: &Run, io: &mut Io) {
         let extent = io.extent;
-        let x = look::narrow(io.value(1).expect("an input bound"), 0);
+        let x = look::narrow(io.read_value(In::x).expect("an input bound"), 0);
         let x = x.downcast_ref::<Looks<()>>().expect("narrowed");
-        let y = words_a(io, 2);
+        let y = words_a(io, In::y);
         let at = |[c, r]: [u32; 2]| r * extent[0] + c;
         let v: Vec<u32> = io.places().map(|p| x.look(at(p), extent).v + y[at(p) as usize]).collect();
-        io.put(0, v);
+        io.write(Out::out, v);
     }
 
     /// [`sample_plain_a`]'s node object: it asks whether `y` holds `a`, never what `x` holds.
     pub fn new_sample_plain_a(k: &Knobs) -> Box<dyn DynNode> {
-        let _ = k.input_holds(2, "a");
+        let _ = k.holds(In::y, "a");
         uncounted(sample_plain_a_run)
     }
 
     fn sample_run<T: Opt>(io: &mut Io, f: fn(One<T>) -> u32) {
         let extent = io.extent;
-        let x = io.input::<Looks<T>>(1).clone();
+        let x = io.read::<Looks<T>>(In::x).clone();
         let v: Vec<u32> = io.places().map(|[c, r]| f(x.look(r * extent[0] + c, extent))).collect();
-        io.put(0, v);
+        io.write(Out::out, v);
     }
 
     /// A reader of `Look` over the frame, calling `look` at its own index: `v` (`sum`: + `twice`).
     pub fn new_sample(k: &Knobs, sum: bool) -> Box<dyn DynNode> {
-        uncounted(match (k.input_holds(1, "twice"), sum) {
+        uncounted(match (k.holds(In::x, "twice"), sum) {
             (true, false) => |_, io| sample_run::<W>(io, |x| x.v),
             (true, true) => |_, io| sample_run::<W>(io, |x| x.v + x.twice.word()),
             (false, _) => |_, io| sample_run::<()>(io, |x| x.v),
@@ -1258,6 +1268,8 @@ pub mod once {
     use mr_core::{DynNode, Io};
 
     use crate::indirect::{self, Indirect};
+
+    mr_core::roles! { in { table, first, second, p, q, ks } out { table, out, ks } }
 
     /// The open functions of the table type.
     pub trait Pick {
@@ -1319,7 +1331,7 @@ pub mod once {
 
     impl DynNode for Giver {
         fn call(&mut self, _: usize, io: &mut Io) {
-            io.put::<Value>(0, indirect::shared(table(self), io.open_calls()));
+            io.write::<Value>(Out::table, indirect::shared(table(self), io.open_calls()));
         }
     }
 
@@ -1346,8 +1358,8 @@ pub mod once {
 
     impl DynNode for Relay {
         fn call(&mut self, _: usize, io: &mut Io) {
-            let p: Value = io.input::<Value>(0).clone();
-            io.put::<Value>(0, indirect::shared(twice(self, p), io.open_calls()));
+            let p: Value = io.read::<Value>(In::table).clone();
+            io.write::<Value>(Out::table, indirect::shared(twice(self, p), io.open_calls()));
         }
     }
 
@@ -1364,9 +1376,9 @@ pub mod once {
 
     impl DynNode for Both {
         fn call(&mut self, _: usize, io: &mut Io) {
-            let (p, q): (&Value, &Value) = (io.input(0), io.input(1));
+            let (p, q): (&Value, &Value) = (io.read(In::first), io.read(In::second));
             let v = both(self, &**p, &**q);
-            io.put::<Vec<u32>>(0, vec![v]);
+            io.write::<Vec<u32>>(Out::out, vec![v]);
         }
     }
 
@@ -1383,9 +1395,9 @@ pub mod once {
 
     impl DynNode for Asker {
         fn call(&mut self, _: usize, io: &mut Io) {
-            let p: &Value = io.input(0);
+            let p: &Value = io.read(In::table);
             let v = ask(self, &**p);
-            io.put::<Vec<u32>>(0, vec![v]);
+            io.write::<Vec<u32>>(Out::out, vec![v]);
         }
     }
 
@@ -1403,9 +1415,9 @@ pub mod once {
 
     impl DynNode for Maybe {
         fn call(&mut self, _: usize, io: &mut Io) {
-            let (p, q): (&Value, Option<&Value>) = (io.input(0), io.input_if(1));
+            let (p, q): (&Value, Option<&Value>) = (io.read(In::p), io.read_if(In::q));
             let v = maybe(self, &**p, q.map(open));
-            io.put::<Vec<u32>>(0, vec![v]);
+            io.write::<Vec<u32>>(Out::out, vec![v]);
         }
     }
 
@@ -1438,13 +1450,13 @@ pub mod once {
     impl DynNode for Hoister {
         fn call(&mut self, f: usize, io: &mut Io) {
             if f == 0 {
-                let p: Value = io.input::<Value>(0).clone();
+                let p: Value = io.read::<Value>(In::table).clone();
                 prime(self, &*p);
             } else {
-                let ks: &Vec<u32> = io.input(1);
+                let ks: &Vec<u32> = io.read(In::ks);
                 let count = ks.len() as u32;
                 let v = ks.iter().enumerate().map(|(i, k)| each(self, i as u32, count, [count, 1], k)).collect();
-                io.put::<Vec<u32>>(0, v);
+                io.write::<Vec<u32>>(Out::out, v);
             }
         }
         fn words_version(&self) -> u64 {
@@ -1467,7 +1479,7 @@ pub mod once {
 
     impl DynNode for Count {
         fn call(&mut self, _: usize, io: &mut Io) {
-            io.put::<Vec<u32>>(0, (0..self.0).collect());
+            io.write::<Vec<u32>>(Out::ks, (0..self.0).collect());
         }
     }
 }
@@ -1480,6 +1492,8 @@ pub mod relay {
 
     use super::once::{Pick, Value};
     use crate::indirect;
+
+    mr_core::roles! { in { b, table } out { out } }
 
     /// The relay's node.
     pub struct Relay;
@@ -1504,9 +1518,9 @@ pub mod relay {
 
     impl DynNode for Relay {
         fn call(&mut self, _: usize, io: &mut Io) {
-            let b: Vec<u32> = io.input::<Vec<u32>>(0).clone();
-            let p: Value = io.input::<Value>(1).clone();
-            io.put::<Value>(0, indirect::shared(relay(self, &b, &*p), io.open_calls()));
+            let b: Vec<u32> = io.read::<Vec<u32>>(In::b).clone();
+            let p: Value = io.read::<Value>(In::table).clone();
+            io.write::<Value>(Out::out, indirect::shared(relay(self, &b, &*p), io.open_calls()));
         }
     }
 
@@ -1528,6 +1542,8 @@ pub mod relay {
 /// feature, read at the pixel's own index).
 pub mod glint {
     use mr_core::{Chosen, DynNode, ElementPart, Io, Knobs, Members, TypePart};
+
+    mr_core::roles! { in { x, glow, gleam } out { out } }
 
     /// The feature `shine`: its value the pixel's `glow`.
     pub struct Shine;
@@ -1571,12 +1587,12 @@ pub mod glint {
 
     impl DynNode for Glint {
         fn call(&mut self, _: usize, io: &mut Io) {
-            let x: &Vec<u32> = io.input(1);
-            let glow = self.0.holds::<Shine>().then(|| io.input::<Vec<u32>>(2));
-            let gleam = self.0.holds::<Gleam>().then(|| io.input::<Vec<u32>>(3));
+            let x: &Vec<u32> = io.read(In::x);
+            let glow = self.0.holds::<Shine>().then(|| io.read::<Vec<u32>>(In::glow));
+            let gleam = self.0.holds::<Gleam>().then(|| io.read::<Vec<u32>>(In::gleam));
             let at = |i: usize| self.0.with::<Shine>(|| glow.expect("held")[i]).with::<Gleam>(|| gleam.expect("held")[i]);
             let out: Vec<u32> = (0..x.len()).map(|i| glint(self, [0; 2], [0; 2], &x[i], at(i))).collect();
-            io.put(0, out);
+            io.write(Out::out, out);
         }
     }
 
@@ -1707,6 +1723,8 @@ pub mod sight {
 pub mod asked {
     use mr_core::{DynNode, Io, Knobs};
 
+    mr_core::roles! { in { x } out { out } }
+
     /// The node, made with the knob's value.
     pub struct Asker(pub u32);
 
@@ -1724,7 +1742,7 @@ pub mod asked {
 
     impl DynNode for Asker {
         fn call(&mut self, _: usize, io: &mut Io) {
-            io.put(0, vec![self.0; io.count()]);
+            io.write(Out::out, vec![self.0; io.count()]);
         }
     }
 
@@ -1740,8 +1758,8 @@ pub mod asked {
 
     impl DynNode for Plain {
         fn call(&mut self, _: usize, io: &mut Io) {
-            let x: Vec<u32> = io.input::<Vec<u32>>(2).iter().map(|x| x + 5).collect();
-            io.put(0, x);
+            let x: Vec<u32> = io.read::<Vec<u32>>(In::x).iter().map(|x| x + 5).collect();
+            io.write(Out::out, x);
         }
     }
 
@@ -1755,6 +1773,8 @@ pub mod asked {
 /// value over a late edge began as is read off its digits.
 pub mod tens {
     use mr_core::{DynNode, Io};
+
+    mr_core::roles! { in { x, last } out { v } }
 
     /// The node.
     pub struct Tens;
@@ -1774,9 +1794,9 @@ fn $self.tens(px: vec2<u32>, extent: vec2<u32>, x: $type.x, last: $type.last) ->
 
     impl DynNode for Tens {
         fn call(&mut self, _: usize, io: &mut Io) {
-            let (x, last): (&Vec<u32>, &Vec<u32>) = (io.input(1), io.input(2));
+            let (x, last): (&Vec<u32>, &Vec<u32>) = (io.read(In::x), io.read(In::last));
             let out: Vec<u32> = x.iter().zip(last).map(|(x, l)| 10 * l + x).collect();
-            io.put(0, out);
+            io.write(Out::v, out);
         }
     }
 }
@@ -1793,6 +1813,7 @@ pub struct Words {
 /// the port's type.
 fn colours(words: Words, io: &Io, f: impl Fn(usize) -> crate::image::Rgb) -> mr_core::Value {
     use mr_core::Element;
+
     let mut out = vec![];
     io.indices().for_each(|i| f(i as usize).write(&mut out));
     (words.download)(&out, None, 0)
@@ -1815,7 +1836,7 @@ pub fn bright(_: &Bright, _: [u32; 2], _: [u32; 2]) -> crate::image::Rgb {
 impl DynNode for Bright {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v = colours(self.0, io, |_| crate::image::Rgb(BRIGHT));
-        io.put_value(0, v);
+        io.write_value(Out::colour, v);
     }
 }
 
@@ -1832,11 +1853,11 @@ pub fn half(_: &Half, _: [u32; 2], _: [u32; 2], c: &crate::image::Rgb) -> crate:
 impl DynNode for Half {
     fn call(&mut self, _: usize, io: &mut Io) {
         use mr_core::Element;
-        let c = (self.0.upload)(io.value(1).expect("its colour"));
+        let c = (self.0.upload)(io.read_value(In::colour).expect("its colour"));
         let v = colours(self.0, io, |i| {
             crate::image::Rgb(crate::image::Rgb::read(&c[i * 3..]).map(|x| x * 0.5))
         });
-        io.put_value(0, v);
+        io.write_value(Out::colour, v);
     }
 }
 
@@ -1847,12 +1868,12 @@ pub fn apis(lib: &mr_core::Library) -> (&'static str, &'static str) {
     (lib.system().expect("an API the system runs in").0.0, shader)
 }
 
-/// A node writing its words at its output 0 when called: a planted size.
+/// A node writing its words at its output `size` when called: a planted size.
 pub struct Given(pub Vec<u32>);
 
 impl DynNode for Given {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, self.0.clone());
+        io.write(Out::size, self.0.clone());
     }
 }
 
@@ -1860,7 +1881,7 @@ impl DynNode for Given {
 /// planted [`list`]).
 pub fn size(words: &'static [u32], apis: (&'static str, &'static str)) -> mr_core::Component {
     let f = mr_core::FnDecl {
-        writes: vec![mr_core::Write::Output { port: 0, how: mr_core::Out::One }],
+        writes: vec![Out::size.write(mr_core::Out::One)],
         apis: vec![apis.0],
         ..mr_core::FnDecl::new("size", mr_core::Domain::Once)
     };
@@ -1886,15 +1907,14 @@ pub fn component(
     mr_core::Component { inputs, outputs, functions, code, ..mr_core::Component::new("A planted part.", mr_core::node_maker(new)) }
 }
 
-/// A pure function over the planted [`frame`] (stated by input 0) in both `apis`, reading the
-/// inputs `reads` at its own index and writing output 0.
-pub fn over_frame(name: &'static str, reads: &[usize], apis: (&'static str, &'static str)) -> mr_core::FnDecl {
-    use mr_core::{Access, Domain, Extent, Out, Read, Write};
+/// A pure function over the planted [`frame`] (stated by the input `size`) in both `apis`, reading
+/// `reads` and writing `to`.
+pub fn over_frame(name: &'static str, reads: Vec<mr_core::Read>, to: impl OutputRole, apis: (&'static str, &'static str)) -> mr_core::FnDecl {
     mr_core::FnDecl {
-        reads: reads.iter().map(|&input| Read::Input { input, how: Access::AtOwn }).collect(),
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        reads,
+        writes: vec![to.write(mr_core::Out::One)],
         apis: vec![apis.0, apis.1],
-        ..mr_core::FnDecl::new(name, Domain::Grid(Extent { input: 0, shape: &FRAME }))
+        ..mr_core::FnDecl::new(name, mr_core::Domain::Grid(In::size.extent(&FRAME)))
     }
 }
 
@@ -2080,7 +2100,7 @@ pub fn mix(
 
 impl DynNode for Mix {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let v: &Vec<u32> = io.input(0);
+        let v: &Vec<u32> = io.read(In::v);
         let n = count(io.extent);
         let (mut counts, mut tints, mut pairs) =
             (vec![Count(0); n], vec![Tint::default(); n], vec![Pair::default(); n]);
@@ -2092,15 +2112,15 @@ impl DynNode for Mix {
             tints[at].0 = std::array::from_fn(|k| tints[at].0[k] + t.0[k]);
             pairs[at].0 = std::array::from_fn(|k| pairs[at].0[k] + p.0[k]);
         }
-        io.put(0, counts);
-        io.put(1, tints);
-        io.put(2, pairs);
+        io.write(Out::count, counts);
+        io.write(Out::tint, tints);
+        io.write(Out::pair, pairs);
     }
 }
 
 impl DynNode for Sum {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let v: &Vec<u32> = io.input(0);
+        let v: &Vec<u32> = io.read(In::v);
         let count = count(io.extent);
         let (mut counts, mut weights) = (vec![Count(0); count], vec![Weight(0.0); count]);
         for i in io.indices() {
@@ -2108,8 +2128,8 @@ impl DynNode for Sum {
             counts[i as usize].0 += c.0;
             weights[i as usize].0 += w.0;
         }
-        io.put(0, counts);
-        io.put(1, weights);
+        io.write(Out::count, counts);
+        io.write(Out::weight, weights);
     }
 }
 
@@ -2141,11 +2161,13 @@ pub mod changing {
 
     use mr_core::known::{Expect, Frame, Known, given};
     use mr_core::{
-        Access, Component, Departs, Difference, Domain, DynNode, EdgeOf, Extent, FnDecl, InputOf, Io, KnobDecl, Library, Loss, MetaField, Mode, NodeType, Out, OutputOf, Port, Read,
-        Shape, Write,
+        Access, Component, Departs, Difference, Domain, DynNode, EdgeOf, FnDecl, InputOf, InputRole,
+        Io, KnobDecl, Library, Loss, MetaField, Mode, NodeType, OutputOf, OutputRole, Port, Read, Shape, Write,
     };
 
     use super::{ApiType, PLANTED, apis, elements};
+
+    mr_core::roles! { in { readings, last, amounts } out { readings, levels, sums, amounts, near } }
 
     pub const SOURCE: &str = "planted_source";
     pub const WHOLE: &str = "planted_whole";
@@ -2233,7 +2255,7 @@ pub mod changing {
                 }
             }
             self.frame += 1;
-            io.put(0, self.readings.iter().map(|r| Reading(*r)).collect::<Vec<_>>());
+            io.write(Out::readings, self.readings.iter().map(|r| Reading(*r)).collect::<Vec<_>>());
         }
     }
 
@@ -2241,8 +2263,8 @@ pub mod changing {
 
     impl DynNode for Whole {
         fn call(&mut self, _: usize, io: &mut Io) {
-            let levels: Vec<Level> = io.input::<Vec<Reading>>(0).iter().map(|r| level(r.0, 0)).collect();
-            io.put(0, levels);
+            let levels: Vec<Level> = io.read::<Vec<Reading>>(In::readings).iter().map(|r| level(r.0, 0)).collect();
+            io.write(Out::levels, levels);
         }
     }
 
@@ -2255,11 +2277,11 @@ pub mod changing {
     impl DynNode for Kept {
         fn call(&mut self, f: usize, io: &mut Io) {
             if f == TAKE {
-                self.kept = io.input::<Vec<Reading>>(0).iter().map(|r| r.0).collect();
+                self.kept = io.read::<Vec<Reading>>(In::readings).iter().map(|r| r.0).collect();
                 self.version += 1;
                 return;
             }
-            io.put(0, io.indices().map(|i| level(self.kept[i as usize], self.off)).collect::<Vec<_>>());
+            io.write(Out::levels, io.indices().map(|i| level(self.kept[i as usize], self.off)).collect::<Vec<_>>());
         }
         fn words_version(&self) -> u64 {
             self.version
@@ -2303,15 +2325,22 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
         FnDecl { reads, writes, apis: vec![apis(&crate::library()).0], ..FnDecl::new(name, Domain::Once) }
     }
 
-    const ALL: Read = Read::Input { input: 0, how: Access::AtAny };
-    const ONE: Write = Write::Output { port: 0, how: Out::One };
+    /// All of `input`.
+    fn all(input: In) -> Read {
+        input.read(Access::AtAny)
+    }
+
+    /// `output`, given at once.
+    fn one(output: Out) -> Write {
+        output.write(mr_core::Out::One)
+    }
 
     /// The generator [`SOURCE`].
     pub fn source() -> Component {
         Component {
             outputs: vec![readings()],
             knobs: vec![KnobDecl { name: "seed", default: Some(1.0), doc: "which readings", ..Default::default() }],
-            functions: vec![once("read", vec![Read::State], vec![Write::State, ONE])],
+            functions: vec![once("read", vec![Read::State], vec![Write::State, one(Out::readings)])],
             meta: &[("is", "generator")],
             ..Component::new(
                 "Planted: readings, about half of them changed each frame.",
@@ -2332,7 +2361,7 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
         Component {
             inputs: vec![readings()],
             outputs: vec![levels()],
-            functions: vec![once("give", vec![ALL], vec![ONE])],
+            functions: vec![once("give", vec![all(In::readings)], vec![one(Out::levels)])],
             meta: &[("is", "reference")],
             known: mr_core::known_maker(known),
             ..Component::new("Planted: each reading's level.", mr_core::node_maker(|_| Box::new(Whole)))
@@ -2342,12 +2371,12 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
     /// The technique [`KEPT`], or with levels `off` by its `code`, stated as `loss`, [`ROUNDED`].
     fn kept(off: u64, code: &'static str, loss: Loss) -> Component {
         let (native, device) = apis(&crate::library());
-        let take = FnDecl { apis: vec![native, device], ..once("take", vec![ALL], vec![Write::State]) };
+        let take = FnDecl { apis: vec![native, device], ..once("take", vec![all(In::readings)], vec![Write::State]) };
         let give = FnDecl {
             reads: vec![Read::State],
-            writes: vec![ONE],
+            writes: vec![one(Out::levels)],
             apis: vec![native, device],
-            ..FnDecl::new("give", Domain::Grid(Extent { input: 0, shape: &EACH }))
+            ..FnDecl::new("give", Domain::Grid(In::readings.extent(&EACH)))
         };
         Component {
             inputs: vec![readings()],
@@ -2385,14 +2414,14 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
 
     impl DynNode for Timed {
         fn call(&mut self, _: usize, io: &mut Io) {
-            let readings = io.input::<Vec<Reading>>(0).clone();
+            let readings = io.read::<Vec<Reading>>(In::readings).clone();
             self.frame += 1;
             self.stayed = if readings == self.last { self.stayed + 1 } else { 0 };
             let off = match self.tires {
                 true => u32::from(self.frame >= TIRED),
                 false => EXCITED.checked_shr(self.stayed).unwrap_or(0),
             };
-            io.put(0, readings.iter().map(|r| level(r.0, off)).collect::<Vec<_>>());
+            io.write(Out::levels, readings.iter().map(|r| level(r.0, off)).collect::<Vec<_>>());
             self.last = readings;
         }
     }
@@ -2402,7 +2431,7 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
         Component {
             inputs: vec![readings()],
             outputs: vec![levels()],
-            functions: vec![once("give", vec![Read::State, ALL], vec![Write::State, ONE])],
+            functions: vec![once("give", vec![Read::State, all(In::readings)], vec![Write::State, one(Out::levels)])],
             meta: &[("is", "technique")],
             loss: Loss::Design,
             settles: Some(128),
@@ -2417,8 +2446,8 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
 
     impl DynNode for Sums {
         fn call(&mut self, _: usize, io: &mut Io) {
-            let sums: Vec<Reading> = io.input::<Vec<Reading>>(0).iter().zip(io.input::<Vec<Reading>>(1)).map(|(r, s)| Reading(self.0(r.0, s.0))).collect();
-            io.put(0, sums);
+            let sums: Vec<Reading> = io.read::<Vec<Reading>>(In::readings).iter().zip(io.read::<Vec<Reading>>(In::last)).map(|(r, s)| Reading(self.0(r.0, s.0))).collect();
+            io.write(Out::sums, sums);
         }
     }
 
@@ -2440,13 +2469,12 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
             };
             vec![three("small", [4, 6, 1], [1, 0, 9], [5, 6, 10]), three("past 2^24", [1, 2, 3], [1 << 24, 0, 1 << 25], [(1 << 24) + 1, 2, (1 << 25) + 3])]
         };
-        let last = Read::Input { input: 1, how: Access::AtAny };
-        let mut sums = readings();
+                let mut sums = readings();
         sums.name = "sums";
         let c = Component {
-            inputs: vec![readings(), { let mut last = readings().starts_as("readings"); last.name = "last"; last }],
+            inputs: vec![readings(), { let mut last = readings().starts_as(In::readings); last.name = "last"; last }],
             outputs: vec![sums],
-            functions: vec![once("add", vec![ALL, last], vec![ONE])],
+            functions: vec![once("add", vec![all(In::readings), all(In::last)], vec![one(Out::sums)])],
             meta: if reference { &[("is", "reference")] } else { &[("is", "technique")] },
             ..Component::new(
                 "Planted: the readings added to the sums of the frame before.",
@@ -2466,7 +2494,7 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
 
     impl DynNode for Rising {
         fn call(&mut self, _: usize, io: &mut Io) {
-            io.put(0, (0..4).map(|i| Amount(i + self.0 * STEP)).collect::<Vec<_>>());
+            io.write(Out::amounts, (0..4).map(|i| Amount(i + self.0 * STEP)).collect::<Vec<_>>());
         }
     }
 
@@ -2475,7 +2503,7 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
         Component {
             outputs: vec![amounts("amounts")],
             knobs: vec![KnobDecl { name: "seed", default: Some(1.0), doc: "how many steps high", ..Default::default() }],
-            functions: vec![once("rise", vec![], vec![ONE])],
+            functions: vec![once("rise", vec![], vec![one(Out::amounts)])],
             meta: &[("is", "generator")],
             ..Component::new(
                 "Planted: amounts, the same every frame, a step higher at the next seed.",
@@ -2489,8 +2517,8 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
     impl DynNode for Nearing {
         fn call(&mut self, _: usize, io: &mut Io) {
             let near = |(a, l): (&Amount, &Amount)| Amount((i64::from(l.0) + (i64::from(a.0) - i64::from(l.0)) / 8) as u32);
-            let all: Vec<Amount> = io.input::<Vec<Amount>>(0).iter().zip(io.input::<Vec<Amount>>(1)).map(near).collect();
-            io.put(0, all);
+            let all: Vec<Amount> = io.read::<Vec<Amount>>(In::amounts).iter().zip(io.read::<Vec<Amount>>(In::last)).map(near).collect();
+            io.write(Out::near, all);
         }
     }
 
@@ -2503,11 +2531,10 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
             };
             vec![two("up", [8, 80], [0, 0], [1, 10]), two("down", [0, 5], [64, 5], [56, 5])]
         };
-        let last = Read::Input { input: 1, how: Access::AtAny };
-        let c = Component {
-            inputs: vec![amounts("amounts"), amounts("last").starts_as("amounts")],
+                let c = Component {
+            inputs: vec![amounts("amounts"), amounts("last").starts_as(In::amounts)],
             outputs: vec![amounts("near")],
-            functions: vec![once("near", vec![ALL, last], vec![ONE])],
+            functions: vec![once("near", vec![all(In::amounts), all(In::last)], vec![one(Out::near)])],
             meta: if reference { &[("is", "reference")] } else { &[("is", "technique")] },
             ..Component::new("Planted: an eighth of the way from its last amounts to those given.", mr_core::node_maker(|_| Box::new(Nearing)))
         };
@@ -2583,9 +2610,13 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
 /// by what they are: a writer over the frame of a type stating a form in the library, the native
 /// API and the API of text.
 pub mod bare {
-    use mr_core::{Access, Component, Domain, Extent, FnDecl, Library, Out, Port, Read, Write};
+    use mr_core::{
+        Access, Component, Domain, Extent, FnDecl, InputRole, Library, OutputRole, Port, Read,
+    };
 
     use super::{BRIGHT_CODE, Bright, HALF_CODE, Half, Words, apis};
+
+    mr_core::roles! { in { view, colour } out { colour } }
 
     /// The names [`bright`] and [`half`] have in [`library`].
     pub const ABOVE: &str = "bright";
@@ -2617,7 +2648,7 @@ pub mod bare {
                 Some(Found {
                     colour: Port { name: "colour", carries: vec![], ..colour.clone() },
                     view: Port { name: "view", ..view },
-                    domain: Domain::Grid(Extent { input: 0, shape }),
+                    domain: Domain::Grid(In::view.extent(shape)),
                     input,
                     knob,
                     apis: apis(&lib),
@@ -2634,7 +2665,7 @@ pub mod bare {
 
     fn over_frame(name: &'static str, reads: Vec<Read>) -> FnDecl {
         let (native, text) = found().apis;
-        FnDecl { reads, writes: vec![Write::Output { port: 0, how: Out::One }], apis: vec![native, text], ..FnDecl::new(name, found().domain) }
+        FnDecl { reads, writes: vec![Out::colour.write(mr_core::Out::One)], apis: vec![native, text], ..FnDecl::new(name, found().domain) }
     }
 
     pub fn bright() -> Component {
@@ -2658,8 +2689,8 @@ fn $self.bright(px: vec2<u32>, extent: vec2<u32>) -> Rgb {
         let f = found();
         Component {
             inputs: vec![f.view.clone(), f.colour.clone()],
-            outputs: vec![f.colour.clone().carries("colour")],
-            functions: vec![over_frame("half", vec![Read::Input { input: 1, how: Access::AtOwn }])],
+            outputs: vec![f.colour.clone().carries(In::colour)],
+            functions: vec![over_frame("half", vec![In::colour.read(Access::AtOwn)])],
             code: vec![(f.apis.0, HALF_CODE), (f.apis.1, HALF_TEXT)],
             ..Component::new("A planted reader halving a colour, bare.", mr_core::node_maker(|_| Box::new(Half(words()))))
         }

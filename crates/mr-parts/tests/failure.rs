@@ -17,8 +17,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mr_core::structure::Timing;
-use mr_core::{ApiDecl, Backend, Bind, Buf, Builds, Built, Calls, Component, DynNode, MakeComponent, BuiltStructure, Group, InputElement, Invalid, Io, Options, Plan, Program, Why};
+use mr_core::{
+    ApiDecl, Backend, Bind, Buf, Builds, Built, Calls, Component, DynNode, MakeComponent,
+    BuiltStructure, Group, InputElement, Invalid, Io, Options, Plan, Program, Why,
+};
 use mr_testing::built;
+
+mr_core::roles! { out { out } }
 
 const SCREEN: [u32; 2] = [64, 48];
 const GRAPH_NAMES: [&str; 2] = ["spine", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu"];
@@ -741,7 +746,8 @@ fn misputting(make: &MakeComponent, inject: &Arc<Inject>) -> MakeComponent {
     let (make, inject) = (make.clone(), inject.clone());
     mr_core::component_maker(move || {
         let c = make();
-        let writes: Vec<Vec<usize>> = c.functions.iter().map(|f| (0..c.outputs.len()).filter(|&p| f.writes_output(p)).collect()).collect();
+        let written = |f: &mr_core::FnDecl| c.outputs.iter().enumerate().filter(|(p, _)| f.writes_output(*p)).map(|(_, o)| o.role()).collect();
+        let writes: Vec<Vec<mr_core::PortRole>> = c.functions.iter().map(written).collect();
         let (new, inject) = (c.new.clone(), inject.clone());
         let new = mr_core::node_maker(move |k| {
             let (writes, inject) = (writes.clone(), inject.clone());
@@ -750,7 +756,7 @@ fn misputting(make: &MakeComponent, inject: &Arc<Inject>) -> MakeComponent {
                 let how = inject.misputting.load(Ordering::SeqCst);
                 for &p in writes[function].iter().filter(|_| how > 0) {
                     inject.misput.fetch_add(1, Ordering::SeqCst);
-                    if how == 1 { io.put(p, Another) } else { io.put_value(p, Box::new(Another)) }
+                    if how == 1 { io.write(p, Another) } else { io.write_value(p, Box::new(Another)) }
                 }
             })
         });
@@ -938,7 +944,7 @@ impl<const BESIDE: bool> DynNode for Marks<BESIDE> {
 }
 
 fn marks<const BESIDE: bool>() -> Component {
-    use mr_core::{Domain, FnDecl, Out, Port, Read, Stored, Write};
+    use mr_core::{Domain, FnDecl, OutputRole, Port, Read, Stored};
     let api = mr_parts::planted::apis(&mr_parts::library()).1;
     static TYPES: std::sync::OnceLock<[mr_core::ApiType; 1]> = std::sync::OnceLock::new();
     let numbers = Port::of::<Vec<u32>>("out").stored(Stored {
@@ -953,7 +959,7 @@ fn marks<const BESIDE: bool>() -> Component {
         outputs: vec![numbers],
         functions: vec![FnDecl {
             reads: vec![Read::State],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            writes: vec![Out::out.write(mr_core::Out::One)],
             apis: vec![api],
             pure: false,
             ..FnDecl::new("run", Domain::Once)

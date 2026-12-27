@@ -7,6 +7,8 @@ use crate::tree_mesh::{Corners, Items, Meets};
 use crate::reach::Reach;
 use mr_core::Element;
 
+mr_core::roles! { in { triangles } }
+
 /// A family's code: its walk in WGSL, and the path of its scalar query.
 pub type Family = (&'static str, &'static str);
 
@@ -30,8 +32,8 @@ impl Items for Value {
     fn corners(&self) -> Vec<Corners> {
         self.iter().map(|t| t.corners).collect()
     }
-    fn input(io: &mr_core::Io, i: usize) -> Self {
-        super::input(io, i)
+    fn input(io: &mr_core::Io) -> Self {
+        super::input(io, In::triangles)
     }
     /// At once where they are one list.
     fn same(&self, other: &Self) -> bool {

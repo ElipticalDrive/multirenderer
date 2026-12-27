@@ -8,9 +8,14 @@
 //! state its node builds unsaid leaves that state not kept up, as nothing says it reads it, so the
 //! world is never shown: a planted one does, and is refused naming its component and function.
 use mr_core::known::StateReads;
-use mr_core::{Component, Domain, DynNode, FnDecl, BuiltStructure, Io, Library, Out, Port, Read, Stored, Write, check, known};
+use mr_core::{
+    Component, Domain, DynNode, FnDecl, BuiltStructure, Io, Library, OutputRole, Port, Read, Stored,
+    Write, check, known,
+};
 use mr_parts::image::Image;
 use mr_parts::planted::changing;
+
+mr_core::roles! { out { out } }
 
 /// Gives how many times it ran (its state), or the same every run.
 struct Counter {
@@ -22,7 +27,7 @@ impl DynNode for Counter {
     fn call(&mut self, _: usize, io: &mut Io) {
         let before = self.ran;
         self.ran += 1;
-        io.put(0, vec![if self.reads_it { before } else { 7 }]);
+        io.write(Out::out, vec![if self.reads_it { before } else { 7 }]);
     }
 }
 
@@ -45,7 +50,7 @@ fn counter(declares: bool, reads_it: bool) -> Component {
         outputs: vec![numbers()],
         functions: vec![FnDecl {
             reads,
-            writes: vec![Write::State, Write::Output { port: 0, how: Out::One }],
+            writes: vec![Write::State, Out::out.write(mr_core::Out::One)],
             apis: native,
             ..FnDecl::new("tick", Domain::Once)
         }],
@@ -108,7 +113,7 @@ impl DynNode for Hidden {
         if f == 0 {
             self.ran += 1;
         } else {
-            io.put(0, vec![self.ran]);
+            io.write(Out::out, vec![self.ran]);
         }
     }
 }
@@ -120,7 +125,7 @@ impl DynNode for Hidden {
 fn native_state_is_compared_through_the_frames_after() {
     let mut c = counter(false, true);
     let tick = FnDecl { writes: vec![Write::State], ..c.functions[0].clone() };
-    let show = FnDecl { name: "show", reads: vec![Read::State], writes: vec![Write::Output { port: 0, how: Out::One }], ..c.functions[0].clone() };
+    let show = FnDecl { name: "show", reads: vec![Read::State], writes: vec![Out::out.write(mr_core::Out::One)], ..c.functions[0].clone() };
     c.functions = vec![tick, show];
     c.new = mr_core::node_maker(|_| Box::new(Hidden { ran: 0 }));
     let why = on_known(&c).expect_err("caught");
@@ -138,7 +143,7 @@ impl DynNode for Elsewhere {
     fn call(&mut self, f: usize, io: &mut Io) {
         assert_eq!(f, 0, "code for the device alone");
         self.0 += 1;
-        io.put(0, vec![7u32]);
+        io.write(Out::out, vec![7u32]);
     }
 }
 
@@ -153,7 +158,7 @@ fn a_function_without_native_code_is_passed_over() {
     c.outputs.push(Port { name: "asked", ..numbers() });
     c.functions.push(FnDecl {
         reads: vec![Read::State],
-        writes: vec![Write::Output { port: 1, how: Out::One }],
+        writes: vec![Write::Output { port: 1, how: mr_core::Out::One }],
         apis: vec![device],
         ..FnDecl::new("asked", Domain::Once)
     });

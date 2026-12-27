@@ -16,13 +16,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use mr_core::{
-    Access, Builds, Component, Domain, DynNode, Extent, FnDecl, FnGiven, Given, BuiltStructure, Io, Library,
-    Options, Out, Port, Read, TypeFn, Write, Why,
+    Access, Builds, Component, Domain, DynNode, Extent, FnDecl, FnGiven, Given, BuiltStructure,
+    InputRole, Io, Library, Options, Port, Read, TypeFn, Write, Why,
 };
 use mr_parts::{image::Image, planted};
 use mr_core::structure::Structure;
 use mr_testing::placed;
 use mr_testing::built;
+
+mr_core::roles! { in { table, of, ks } out { table, out, ks } }
 
 /// The planted table's values; `get(k)` is 0 past them.
 const DATA: [u32; 16] = [0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 9];
@@ -165,7 +167,7 @@ struct Provider(bool, Arc<Seen>);
 
 impl DynNode for Provider {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put::<TableValue>(0, Arc::new(Data { fast: self.0, seen: self.1.clone() }));
+        io.write::<TableValue>(Out::table, Arc::new(Data { fast: self.0, seen: self.1.clone() }));
     }
 }
 
@@ -191,7 +193,7 @@ fn $self.table.zero(lo: u32, hi: u32) -> bool {
 
 fn provider_decl() -> FnDecl {
     FnDecl {
-        writes: vec![Write::Output { port: 0, how: Out::Callable }],
+        writes: vec![Write::Output { port: 0, how: mr_core::Out::Callable }],
         apis: vec![apis().0, apis().1],
         ..FnDecl::new("table", Domain::Open)
     }
@@ -229,8 +231,8 @@ struct Seeker<const FAST: bool>;
 
 impl<const FAST: bool> DynNode for Seeker<FAST> {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let t: TableValue = io.input::<TableValue>(1).clone();
-        io.put(0, io.places().map(|px| seek::<FAST>(&*t, px[0])).collect::<Vec<u32>>());
+        let t: TableValue = io.read::<TableValue>(In::table).clone();
+        io.write(Out::out, io.places().map(|px| seek::<FAST>(&*t, px[0])).collect::<Vec<u32>>());
     }
 }
 
@@ -258,7 +260,7 @@ $end
 fn grid_decl(name: &'static str) -> FnDecl {
     FnDecl {
         reads: vec![Read::Input { input: 1, how: Access::Calls }],
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        writes: vec![Write::Output { port: 0, how: mr_core::Out::One }],
         apis: vec![apis().0, apis().1],
         ..FnDecl::new(name, Domain::Grid(Extent { input: 0, shape: &planted::FLAT }))
     }
@@ -270,7 +272,7 @@ fn seeker() -> Component {
         vec![list("size"), table("table").chooses("zero")],
         vec![list("out")],
         grid_decl("seek"),
-        |k| if k.offered(1, "zero") { Box::new(Seeker::<true>) } else { Box::new(Seeker::<false>) },
+        |k| if k.offers(In::table, "zero") { Box::new(Seeker::<true>) } else { Box::new(Seeker::<false>) },
         SEEK_WGSL,
     )
 }
@@ -280,8 +282,8 @@ struct Zeros;
 
 impl DynNode for Zeros {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let t: TableValue = io.input::<TableValue>(1).clone();
-        io.put(0, io.places().map(|px| t.zero(px[0], px[0] + 4) as u32).collect::<Vec<u32>>());
+        let t: TableValue = io.read::<TableValue>(In::table).clone();
+        io.write(Out::out, io.places().map(|px| t.zero(px[0], px[0] + 4) as u32).collect::<Vec<u32>>());
     }
 }
 
@@ -318,8 +320,8 @@ struct Reads;
 
 impl DynNode for Reads {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let t: TableValue = io.input::<TableValue>(1).clone();
-        io.put(0, io.places().map(|px| t.get(px[0] + 1)).collect::<Vec<u32>>());
+        let t: TableValue = io.read::<TableValue>(In::table).clone();
+        io.write(Out::out, io.places().map(|px| t.get(px[0] + 1)).collect::<Vec<u32>>());
     }
 }
 
@@ -347,14 +349,14 @@ struct RestsNode;
 
 impl DynNode for RestsNode {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let t: TableValue = io.input::<TableValue>(0).clone();
-        io.put::<TableValue>(0, Arc::new(Rests(t)));
+        let t: TableValue = io.read::<TableValue>(In::of).clone();
+        io.write::<TableValue>(Out::table, Arc::new(Rests(t)));
     }
 }
 
 /// Open functions requiring `rest` of the table they read.
 fn rests() -> Component {
-    let f = FnDecl { reads: vec![Read::Input { input: 0, how: Access::Calls }], ..provider_decl() };
+    let f = FnDecl { reads: vec![In::of.read(Access::Calls)], ..provider_decl() };
     let wgsl = "fn $self.table.get(k: u32) -> u32 { return select(0u, 1u, $of.rest(k)); }\n";
     component(vec![table("of").requires("rest")], vec![table("table")], f, |_| Box::new(RestsNode), wgsl)
 }
@@ -637,9 +639,9 @@ struct Each;
 
 impl DynNode for Each {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let (ks, t) = (io.input::<Vec<u32>>(0), io.input::<TableValue>(1));
+        let (ks, t) = (io.read::<Vec<u32>>(In::ks), io.read::<TableValue>(In::table));
         let out: Vec<u32> = ks.iter().map(|&k| t.zero(k, k + 4) as u32).collect();
-        io.put(0, out);
+        io.write(Out::out, out);
     }
 }
 
@@ -648,7 +650,7 @@ struct Indices;
 
 impl DynNode for Indices {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, io.places().map(|px| px[0]).collect::<Vec<u32>>());
+        io.write(Out::ks, io.places().map(|px| px[0]).collect::<Vec<u32>>());
     }
 }
 
@@ -665,8 +667,8 @@ fn the_members_of_a_work_group_are_given_the_adapter() {
     };
     let each = move || {
         let f = FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::AtOwn }, Read::Input { input: 1, how: Access::Calls }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![Read::Input { input: 0, how: Access::AtOwn }, In::table.read(Access::Calls)],
+            writes: vec![Write::Output { port: 0, how: mr_core::Out::One }],
             apis: vec![apis().0],
             ..FnDecl::new("each", Domain::Items { input: 0 })
         };

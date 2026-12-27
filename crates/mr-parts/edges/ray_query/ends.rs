@@ -8,6 +8,8 @@ use mr_core::{Cases, Component, Knobs, Meaning, Ray};
 
 use super::{CONTACTS, Finds, Hit, Members, Value};
 
+mr_core::roles! { out { query } }
+
 /// The hits a planted query leaves out, by their `t` and the reach asked.
 type LeavesOut = fn(f32, Reach) -> bool;
 
@@ -28,9 +30,9 @@ fn planted(reference: Component, out: LeavesOut) -> Component {
         new: mr_core::node_maker(move |k| {
             around(new(&Knobs { values: knobs.clone(), ..k.clone() }), move |inner, f, io| {
                 inner.call(f, io);
-                if let Some(q) = io.take_output(0) {
+                if let Some(q) = io.take_written(Out::query) {
                     let q = q.downcast::<Value>().expect("a ray query");
-                    super::put(io, 0, Short(*q, out));
+                    super::put(io, Out::query, Short(*q, out));
                 }
             })
         }),

@@ -92,6 +92,7 @@ pub fn component(lib: &Library, structure: &BuiltStructure, spec: &NodeSpec) -> 
 /// `knobs` given `decl`'s inputs and what its ports hold ([`Knobs::held_in`], [`Knobs::held_out`]).
 pub fn knobs(mut knobs: Knobs, decl: &Component, held: &Held) -> Knobs {
     knobs.inputs = decl.inputs.iter().map(|p| p.name).collect();
+    knobs.outputs = decl.outputs.iter().map(|p| p.name).collect();
     knobs.held_in = decl.inputs.iter().enumerate().flat_map(|(i, p)| names(p, held.input(p.name)).into_iter().map(move |n| (i, n))).collect();
     knobs.held_out = decl.outputs.iter().enumerate().flat_map(|(o, p)| names(p, held.output(p.name)).into_iter().map(move |n| (o, n))).collect();
     knobs.members_in = crate::members::indices(&decl.inputs, |p| held.input(p));

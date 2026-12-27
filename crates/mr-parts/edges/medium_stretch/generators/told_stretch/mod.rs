@@ -16,6 +16,7 @@ use crate::edges::{
 };
 use crate::featured::LIGHTING;
 use crate::nodes::medium_stretches;
+use crate::nodes::medium_stretches::{In, Out};
 use mr_core::{Component, DynNode, FnDecl, Io, Ray};
 
 const WGSL: &str = "
@@ -62,19 +63,19 @@ pub fn stretch(_: &Node) -> Told {
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        medium_stretch::put(io, 0, stretch(self));
+        medium_stretch::put(io, Out::stretch, stretch(self));
     }
 }
 
 pub type Is<'s> = crate::nodes::medium_stretches::MediumStretches<'s>;
 
 pub fn component() -> Component {
-    let told = medium_stretches::function(vec!["scalar", "wgsl"], &[]);
-    let mut inputs = medium_stretches::ports(the_world::port("sky").reads("lighting.sky"));
-    inputs.push(light_share::port("share").only_with(LIGHTING));
+    let told = medium_stretches::function(vec!["scalar", "wgsl"], []);
+    let mut inputs = medium_stretches::ports(the_world::port(In::sky).reads("lighting.sky"));
+    inputs.push(light_share::port(In::share).only_with(LIGHTING));
     crate::featured::by_view(Component {
         inputs,
-        outputs: vec![medium_stretches::stretch().carries("share")],
+        outputs: vec![medium_stretches::stretch().carries(In::share)],
         functions: vec![FnDecl { reads: vec![], ..told }],
         code: vec![("wgsl", WGSL), ("scalar", concat!("$with lighting\n$end\n", module_path!(), "::{stretch}"))],
         meta: &[("is", "generator"), ("scattering", "told")],

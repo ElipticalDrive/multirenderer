@@ -12,7 +12,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use mr_core::{BuiltStructure, Need, Program, structure::{EdgeSpec, End, Settings}};
+use mr_core::{
+    BuiltStructure, Need, Program, structure::{EdgeSpec, End, Settings},
+};
 use mr_editor::{command::Ask, editor::Editor};
 use mr_editor::session::Launch;
 use mr_editor::{
@@ -36,6 +38,8 @@ use mr_parts::flown::Pose;
 mod about_the_eye;
 use crate::common;
 use common::*;
+
+mr_core::roles! { in { size } out { cells } }
 
 
 /// [`mr_editor::doc::apply`], of a program defining nothing of its own.
@@ -3310,7 +3314,7 @@ struct Cells;
 impl mr_core::DynNode for Cells {
     fn call(&mut self, _: usize, io: &mut mr_core::Io) {
         let cells: Vec<u32> = io.indices().map(|_| 1).collect();
-        io.put(0, cells);
+        io.write(Out::cells, cells);
     }
 }
 
@@ -3319,7 +3323,7 @@ impl mr_core::DynNode for Cells {
 /// no size of: a list, as many cells as it has words.
 #[test]
 fn an_input_never_given_a_size_is_warned_of_in_the_log_once() {
-    use mr_core::{Component, Domain, Extent, FnDecl, Out, Port, Shape, Stored, Value, Write};
+    use mr_core::{Component, Domain, FnDecl, InputRole, OutputRole, Port, Shape, Stored, Value};
     const EACH: Shape = Shape::new("each", |words| [words.len() as u32, 1]);
     let list = |name| {
         let upload = |v: &Value| v.downcast_ref::<Vec<u32>>().expect("a list").clone();
@@ -3331,9 +3335,9 @@ fn an_input_never_given_a_size_is_warned_of_in_the_log_once() {
         inputs: vec![list("size")],
         outputs: vec![list("cells")],
         functions: vec![FnDecl {
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            writes: vec![Out::cells.write(mr_core::Out::One)],
             apis: vec!["scalar"],
-            ..FnDecl::new("fill", Domain::Grid(Extent { input: 0, shape: &EACH }))
+            ..FnDecl::new("fill", Domain::Grid(In::size.extent(&EACH)))
         }],
         ..Component::new("As many cells as its input has words.", mr_core::node_maker(|_| Box::new(Cells)))
     };

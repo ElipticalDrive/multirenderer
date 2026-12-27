@@ -22,8 +22,8 @@ use std::sync::{Arc, OnceLock};
 
 use mr_core::{
     Access, ApiType, Builds, Component, Domain, DynNode, EdgeHow, Extent, Feature, FnDecl,
-    BuiltStructure, InputElement, Io,
-    Library, Options, Out, Parts, Port, Program, Read, Stored, TypePart, Value, Write, Why, Invalid,
+    BuiltStructure, InputElement, InputRole, Io, Library, Options, OutputRole, Parts, Port, Program,
+    Read, Stored, TypePart, Value, Write, Why, Invalid,
 };
 use mr_parts::planted;
 use mr_parts::planted::within;
@@ -31,6 +31,8 @@ use mr_parts::planted::once;
 use mr_parts::planted::parts::{self as p, Elem, One, Two, W};
 use mr_core::structure::{Edge, Gate, Node, NodeSpec, Structure};
 use mr_testing::{built, node_mut, on_gpu};
+
+mr_core::roles! { in { x, glow, y, r#in, first, p } out { out, look, next, seen, table } }
 
 const SIZE: [u32; 2] = [16, 12];
 const PIXELS: u64 = (SIZE[0] * SIZE[1]) as u64;
@@ -204,10 +206,12 @@ const FRAME: mr_core::GridSize = Extent { input: 0, shape: &planted::FRAME };
 /// place it stands at by another path.
 #[test]
 fn a_constant_holds_a_library_s_shape_and_states_the_same_grid() {
-    let (own, theirs) = (over_frame("f", None, Out::One), planted::over_frame("f", &[], apis()));
+    let of = |f: FnDecl| component(vec![list("size")], vec![list("out")], f, p::new_plain, p::PLAIN, PLAIN);
+    // Placed among the ports of its component, as the library places it.
+    let theirs = mr_core::component_maker(move || of(planted::over_frame("f", vec![], Out::out, apis())))().functions.remove(0);
+    let own = over_frame("f", None, mr_core::Out::One);
     assert_eq!((own.domain, theirs.domain), (Domain::Grid(FRAME), Domain::Grid(FRAME)));
     assert_ne!(own.domain, Domain::Grid(Extent { input: 0, shape: &planted::FLAT }));
-    let of = |f: FnDecl| component(vec![list("size")], vec![list("out")], f, p::new_plain, p::PLAIN, PLAIN);
     let mut lib = mr_parts::library();
     lib.components_mut().push(("own", mr_core::component_maker(move || of(own.clone()))));
     lib.components_mut().push(("theirs", mr_core::component_maker(move || of(theirs.clone()))));
@@ -221,7 +225,7 @@ fn a_constant_holds_a_library_s_shape_and_states_the_same_grid() {
 }
 
 /// A function over the frame (stated from input 0) reading input 1 as `how` (none: no input).
-fn over_frame(name: &'static str, how: Option<Access>, out: Out) -> FnDecl {
+fn over_frame(name: &'static str, how: Option<Access>, out: mr_core::Out) -> FnDecl {
     FnDecl {
         reads: how.map(|how| Read::Input { input: 1, how }).into_iter().collect(),
         writes: vec![Write::Output { port: 0, how: out }],
@@ -243,7 +247,7 @@ $end
 
 fn give(c: Counts) -> Component {
     let new = move |k: &mr_core::Knobs| p::new_give(k, &c);
-    component(vec![list("size")], vec![one("out").gives("twice")], over_frame("give", None, Out::One), new, p::GIVE, GIVE)
+    component(vec![list("size")], vec![one("out").gives("twice")], over_frame("give", None, mr_core::Out::One), new, p::GIVE, GIVE)
 }
 
 const PASS: &str = "
@@ -259,8 +263,8 @@ $end
 fn pass() -> Component {
     component(
         vec![list("size"), one("x")],
-        vec![one("out").carries("x")],
-        over_frame("pass", Some(Access::AtOwn), Out::One),
+        vec![one("out").carries(In::x)],
+        over_frame("pass", Some(Access::AtOwn), mr_core::Out::One),
         p::new_pass,
         p::PASS,
         PASS,
@@ -281,7 +285,7 @@ fn $self.plain(px: vec2<u32>, extent: vec2<u32>, x: $type.x) -> u32 {
 ";
 
 fn plain() -> Component {
-    component(vec![list("size"), one("x")], vec![list("out")], over_frame("plain", Some(Access::AtOwn), Out::One), p::new_plain, p::PLAIN, PLAIN)
+    component(vec![list("size"), one("x")], vec![list("out")], over_frame("plain", Some(Access::AtOwn), mr_core::Out::One), p::new_plain, p::PLAIN, PLAIN)
 }
 
 const SUM: &str = "
@@ -298,7 +302,7 @@ fn sum() -> Component {
     component(
         vec![list("size"), one("x").reads("twice")],
         vec![list("out")],
-        over_frame("sum", Some(Access::AtOwn), Out::One),
+        over_frame("sum", Some(Access::AtOwn), mr_core::Out::One),
         p::new_sum,
         p::SUM,
         SUM,
@@ -318,8 +322,8 @@ $end
 /// `sum`, reading the part only with its feature `shine` (which its optional input `glow`
 /// exists only with, and gives where bound), on where its input `view` holds it.
 fn lit() -> Component {
-    let mut f = over_frame("lit", Some(Access::AtOwn), Out::One);
-    f.reads.push(Read::Input { input: 2, how: Access::AtAny });
+    let mut f = over_frame("lit", Some(Access::AtOwn), mr_core::Out::One);
+    f.reads.push(In::glow.read(Access::AtAny));
     let view = planted::sight::sight("view", apis().0, apis().1).reads("shine");
     component(
         vec![list("size"), one("x").reads_with("twice", SHINE), list("glow").optional().only_with(SHINE), view],
@@ -336,7 +340,7 @@ fn any() -> Component {
     component(
         vec![list("size"), one("x").reads("twice")],
         vec![list("out")],
-        over_frame("any", Some(Access::AtAny), Out::One),
+        over_frame("any", Some(Access::AtAny), mr_core::Out::One),
         p::new_any,
         "",
         "",
@@ -348,9 +352,9 @@ struct Any(bool);
 
 impl DynNode for Any {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let x = elements(io, 1, self.0);
+        let x = elements(io, In::x, self.0);
         let v: Vec<u32> = io.indices().map(|i| x.get(i as usize).map_or(0, |x| x.v)).collect();
-        io.put(0, v);
+        io.write(Out::out, v);
     }
 }
 
@@ -359,8 +363,8 @@ fn any_plain() -> Component {
     component(
         vec![list("size"), one("x")],
         vec![list("out")],
-        over_frame("any", Some(Access::AtAny), Out::One),
-        |k| Box::new(Any(k.input_holds(1, "twice"))),
+        over_frame("any", Some(Access::AtAny), mr_core::Out::One),
+        |k| Box::new(Any(k.holds(In::x, "twice"))),
         "",
         "",
     )
@@ -371,15 +375,15 @@ struct Hand;
 
 impl DynNode for Hand {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let v = io.input::<Vec<u32>>(0).clone();
-        io.put(0, v);
+        let v = io.read::<Vec<u32>>(In::x).clone();
+        io.write(Out::out, v);
     }
 }
 
 fn hand() -> Component {
     let f = FnDecl {
-        reads: vec![Read::Input { input: 0, how: Access::AtAny }],
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        reads: vec![In::x.read(Access::AtAny)],
+        writes: vec![Out::out.write(mr_core::Out::One)],
         apis: vec![apis().0],
         ..FnDecl::new("hand", Domain::Once)
     };
@@ -400,10 +404,10 @@ impl DynNode for Counting {
         match (f, self.look) {
             (0, _) => {
                 self.count += 1;
-                put_elements(io, 0, self.out, &[One { v: self.count, twice: () }], |x| counted(&self.counts, x));
+                put_elements(io, Out::out, self.out, &[One { v: self.count, twice: () }], |x| counted(&self.counts, x));
             }
-            (_, true) => io.put(1, std::sync::Arc::new(Shifted(Some(self.count))) as p::Looks<W>),
-            (_, false) => io.put(1, std::sync::Arc::new(Shifted(Some(self.count))) as p::Looks<()>),
+            (_, true) => io.write(Out::look, std::sync::Arc::new(Shifted(Some(self.count))) as p::Looks<W>),
+            (_, false) => io.write(Out::look, std::sync::Arc::new(Shifted(Some(self.count))) as p::Looks<()>),
         }
     }
     fn words_version(&self) -> u64 {
@@ -448,17 +452,17 @@ $end
 fn counting(c: Counts) -> Component {
     let count = FnDecl {
         reads: vec![Read::State],
-        writes: vec![Write::State, Write::Output { port: 0, how: Out::One }],
+        writes: vec![Write::State, Out::out.write(mr_core::Out::One)],
         apis: vec![apis().0, apis().1],
         pure: false,
         ..FnDecl::new("count", Domain::Once)
     };
     let mut c = component(vec![], vec![one("out").gives("twice"), look("look").gives("twice")], count, move |k| {
-        Box::new(Counting { counts: c.clone(), count: 0, out: k.output_holds(0, "twice"), look: k.output_holds(1, "twice") })
+        Box::new(Counting { counts: c.clone(), count: 0, out: k.gives(Out::out, "twice"), look: k.gives(Out::look, "twice") })
     }, "", COUNTING);
     c.functions.push(FnDecl {
         reads: vec![Read::State],
-        writes: vec![Write::Output { port: 1, how: Out::Callable }],
+        writes: vec![Out::look.write(mr_core::Out::Callable)],
         apis: vec![apis().0, apis().1],
         ..FnDecl::new("looks", Domain::Open)
     });
@@ -481,12 +485,12 @@ impl<const N: u32> DynNode for Relay<N> {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.seen.hold_then_crash(N);
         self.runs += 1;
-        let x: Vec<One<Option<u32>>> = elements(io, 0, self.takes);
+        let x: Vec<One<Option<u32>>> = elements(io, In::x, self.takes);
         // In a run none arrived in, the value held under the number it had: handed on once.
-        let number = io.number(0).map_or(0, |n| n.1);
+        let number = io.read_number(In::x).map_or(0, |n| n.1);
         let held = std::mem::replace(&mut self.number, number) == number;
         let x = x.into_iter().next().filter(|_| !held).unwrap_or(One { v: 0, twice: self.takes.then_some(0) });
-        put_elements(io, 0, self.gives, &[x], carried);
+        put_elements(io, Out::out, self.gives, &[x], carried);
     }
     fn words(&self) -> Vec<Vec<u32>> {
         self.seen.crash(N, 1);
@@ -509,16 +513,16 @@ impl<const N: u32> Drop for Relay<N> {
 
 fn relay<const N: u32>(seen: Arc<Seen>) -> Component {
     let f = FnDecl {
-        reads: vec![Read::State, Read::Input { input: 0, how: Access::AtAny }],
-        writes: vec![Write::State, Write::Output { port: 0, how: Out::One }],
+        reads: vec![Read::State, In::x.read(Access::AtAny)],
+        writes: vec![Write::State, Out::out.write(mr_core::Out::One)],
         apis: vec![apis().0],
         ..FnDecl::new("relay", Domain::Once)
     };
     let new = move |k: &mr_core::Knobs| -> Box<dyn DynNode> {
         seen.crash(N, 3);
-        Box::new(Relay::<N> { seen: seen.clone(), runs: 0, number: 0, takes: k.input_holds(0, "twice"), gives: k.output_holds(0, "twice") })
+        Box::new(Relay::<N> { seen: seen.clone(), runs: 0, number: 0, takes: k.holds(In::x, "twice"), gives: k.gives(Out::out, "twice") })
     };
-    component(vec![one("x").reads_number()], vec![one("out").carries("x")], f, new, "", "")
+    component(vec![one("x").reads_number()], vec![one("out").carries(In::x)], f, new, "", "")
 }
 
 /// How often the node `kept` gave its value, and its output with the part or without: kept
@@ -528,7 +532,7 @@ struct Kept<const WORDS: bool>(u32, bool, Counts);
 impl<const WORDS: bool> DynNode for Kept<WORDS> {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += 1;
-        put_elements(io, 0, self.1, &[One { v: self.0, twice: () }], |x| counted(&self.2, x));
+        put_elements(io, Out::out, self.1, &[One { v: self.0, twice: () }], |x| counted(&self.2, x));
     }
     fn words(&self) -> Vec<Vec<u32>> {
         vec![vec![self.0]]
@@ -545,11 +549,11 @@ impl<const WORDS: bool> DynNode for Kept<WORDS> {
 fn kept<const WORDS: bool>(c: Counts) -> Component {
     let f = FnDecl {
         reads: vec![Read::State],
-        writes: vec![Write::State, Write::Output { port: 0, how: Out::One }],
+        writes: vec![Write::State, Out::out.write(mr_core::Out::One)],
         apis: vec![apis().0],
         ..FnDecl::new("count", Domain::Once)
     };
-    component(vec![], vec![one("out").gives("twice")], f, move |k| Box::new(Kept::<WORDS>(0, k.output_holds(0, "twice"), c.clone())), "", "")
+    component(vec![], vec![one("out").gives("twice")], f, move |k| Box::new(Kept::<WORDS>(0, k.gives(Out::out, "twice"), c.clone())), "", "")
 }
 
 const GIVE_TWO: &str = "
@@ -573,7 +577,7 @@ $end
 
 fn give_two(c: Counts) -> Component {
     let new = move |k: &mr_core::Knobs| p::new_give_two(k, &c);
-    component(vec![list("size")], vec![two("out").gives("a").gives("b")], over_frame("give_two", None, Out::One), new, p::GIVE_TWO, GIVE_TWO)
+    component(vec![list("size")], vec![two("out").gives("a").gives("b")], over_frame("give_two", None, mr_core::Out::One), new, p::GIVE_TWO, GIVE_TWO)
 }
 
 const READ_A: &str = "
@@ -586,7 +590,7 @@ fn read_a() -> Component {
     component(
         vec![list("size"), two("x").reads("a")],
         vec![list("out")],
-        over_frame("read_a", Some(Access::AtOwn), Out::One),
+        over_frame("read_a", Some(Access::AtOwn), mr_core::Out::One),
         p::new_read_a,
         p::READ_A,
         READ_A,
@@ -601,21 +605,21 @@ fn $self.read_both_a(px: vec2<u32>, extent: vec2<u32>, x: $type.x, y: $type.y) -
 
 /// `read_a` over two inputs, each read at its own index.
 fn read_both_a() -> Component {
-    let mut f = over_frame("read_both_a", Some(Access::AtOwn), Out::One);
-    f.reads.push(Read::Input { input: 2, how: Access::AtOwn });
+    let mut f = over_frame("read_both_a", Some(Access::AtOwn), mr_core::Out::One);
+    f.reads.push(In::y.read(Access::AtOwn));
     component(vec![list("size"), two("x").reads("a"), two("y").reads("a")], vec![list("out")], f, p::new_read_both_a, p::READ_BOTH_A, READ_BOTH_A)
 }
 
 /// `v` of input 1, its code taking no part (scalar code only).
 fn take_none() -> Component {
-    let mut f = over_frame("take_none", Some(Access::AtOwn), Out::One);
+    let mut f = over_frame("take_none", Some(Access::AtOwn), mr_core::Out::One);
     f.apis = vec![apis().0];
     component(vec![list("size"), two("x")], vec![list("out")], f, p::new_take_none, p::TAKE_NONE, "")
 }
 
 /// A word of input 1 + `v` + `a` of input 2, and + `b` where `BOTH` (scalar code only).
 fn beside<const BOTH: bool>() -> Component {
-    let mut f = over_frame("beside", Some(Access::AtOwn), Out::One);
+    let mut f = over_frame("beside", Some(Access::AtOwn), mr_core::Out::One);
     f.reads.push(Read::Input { input: 2, how: Access::AtOwn });
     f.apis = vec![apis().0];
     let y = two("y").reads("a");
@@ -642,7 +646,7 @@ $end
 /// native caller).
 fn looks(c: Counts, scalar: &'static str) -> Component {
     let f = FnDecl {
-        writes: vec![Write::Output { port: 0, how: Out::Callable }],
+        writes: vec![Out::out.write(mr_core::Out::Callable)],
         apis: vec![apis().0, apis().1],
         ..FnDecl::new("looks", Domain::Open)
     };
@@ -663,19 +667,19 @@ fn $self.sample(px: vec2<u32>, extent: vec2<u32>) -> u32 {
 ";
 
 fn sample_plain() -> Component {
-    let f = over_frame("sample", Some(Access::Calls), Out::One);
+    let f = over_frame("sample", Some(Access::Calls), mr_core::Out::One);
     component(vec![list("size"), look("x")], vec![list("out")], f, |k| p::new_sample(k, false), "", SAMPLE_PLAIN)
 }
 
 fn sample_sum() -> Component {
-    let f = over_frame("sample", Some(Access::Calls), Out::One);
+    let f = over_frame("sample", Some(Access::Calls), mr_core::Out::One);
     component(vec![list("size"), look("x").reads("twice")], vec![list("out")], f, |k| p::new_sample(k, true), "", SAMPLE_SUM)
 }
 
 /// A reader of `x`, open functions, beside `read_a` of a second input (scalar code only).
 fn beside_a(name: &'static str, x: Port, new: fn(&mr_core::Knobs) -> Box<dyn DynNode>, code: &'static str) -> Component {
-    let mut f = over_frame(name, Some(Access::Calls), Out::One);
-    f.reads.push(Read::Input { input: 2, how: Access::AtOwn });
+    let mut f = over_frame(name, Some(Access::Calls), mr_core::Out::One);
+    f.reads.push(In::y.read(Access::AtOwn));
     f.apis = vec![apis().0];
     component(vec![list("size"), x, two("y").reads("a")], vec![list("out")], f, new, code, "")
 }
@@ -694,21 +698,21 @@ fn sample_sum_a() -> Component {
 /// The items `roots` gives.
 const ROOTS: [u32; 3] = [40, 27, 13];
 
-/// The elements of input `i` of `io`, whose value holds the part or not.
-fn elements(io: &Io, i: usize, held: bool) -> Vec<One<Option<u32>>> {
+/// The elements of `input` of `io`, whose value holds the part or not.
+fn elements(io: &Io, input: In, held: bool) -> Vec<One<Option<u32>>> {
     if held {
-        io.input::<Vec<One<W>>>(i).iter().map(|x| One { v: x.v, twice: Some(x.twice.0) }).collect()
+        io.read::<Vec<One<W>>>(input).iter().map(|x| One { v: x.v, twice: Some(x.twice.0) }).collect()
     } else {
-        io.input::<Vec<One<()>>>(i).iter().map(|x| One { v: x.v, twice: None }).collect()
+        io.read::<Vec<One<()>>>(input).iter().map(|x| One { v: x.v, twice: None }).collect()
     }
 }
 
-/// Writes `all` to output `o` of `io`, holding the part or not, each one's computed by `twice`.
-fn put_elements<T>(io: &mut Io, o: usize, held: bool, all: &[One<T>], twice: impl Fn(&One<T>) -> u32) {
+/// Writes `all` to `to` of `io`, holding the part or not, each one's computed by `twice`.
+fn put_elements<T>(io: &mut Io, to: Out, held: bool, all: &[One<T>], twice: impl Fn(&One<T>) -> u32) {
     if held {
-        io.put(o, all.iter().map(|x| One { v: x.v, twice: W(twice(x)) }).collect::<Vec<_>>());
+        io.write(to, all.iter().map(|x| One { v: x.v, twice: W(twice(x)) }).collect::<Vec<_>>());
     } else {
-        io.put(o, all.iter().map(|x| One { v: x.v, twice: () }).collect::<Vec<_>>());
+        io.write(to, all.iter().map(|x| One { v: x.v, twice: () }).collect::<Vec<_>>());
     }
 }
 
@@ -727,17 +731,17 @@ struct Roots(bool, Counts);
 
 impl DynNode for Roots {
     fn call(&mut self, _: usize, io: &mut Io) {
-        put_elements(io, 0, self.0, &ROOTS.map(|v| One { v, twice: () }), |x| counted(&self.1, x));
+        put_elements(io, Out::out, self.0, &ROOTS.map(|v| One { v, twice: () }), |x| counted(&self.1, x));
     }
 }
 
 fn roots(c: Counts) -> Component {
     let f = FnDecl {
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        writes: vec![Out::out.write(mr_core::Out::One)],
         apis: vec![apis().0],
         ..FnDecl::new("roots", Domain::Once)
     };
-    component(vec![], vec![one("out").gives("twice")], f, move |k| Box::new(Roots(k.output_holds(0, "twice"), c.clone())), "", "")
+    component(vec![], vec![one("out").gives("twice")], f, move |k| Box::new(Roots(k.gives(Out::out, "twice"), c.clone())), "", "")
 }
 
 /// A function over the items of input 0.
@@ -760,10 +764,10 @@ struct Halve {
 
 impl DynNode for Halve {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let items = elements(io, 0, self.read);
+        let items = elements(io, In::r#in, self.read);
         let next: Vec<One<()>> = items.iter().filter(|x| x.v >= 2).map(|x| One { v: x.v / 2, twice: () }).collect();
-        put_elements(io, 0, self.next, &next, |x| counted(&self.counts, x));
-        put_elements(io, 1, self.seen, &items, carried);
+        put_elements(io, Out::next, self.next, &next, |x| counted(&self.counts, x));
+        put_elements(io, Out::seen, self.seen, &items, carried);
     }
 }
 
@@ -785,11 +789,11 @@ $end
 ";
 
 fn halve(c: Counts) -> Component {
-    let emit = |port| Write::Output { port, how: Out::Emit };
+    let emit = |port| Write::Output { port, how: mr_core::Out::Emit };
     let new = move |k: &mr_core::Knobs| -> Box<dyn DynNode> {
-        Box::new(Halve { counts: c.clone(), read: k.input_holds(0, "twice"), next: k.output_holds(0, "twice"), seen: k.output_holds(1, "twice") })
+        Box::new(Halve { counts: c.clone(), read: k.holds(In::r#in, "twice"), next: k.gives(Out::next, "twice"), seen: k.gives(Out::seen, "twice") })
     };
-    component(vec![one("in").starts_as("first"), one("first").optional()], vec![one("next").gives("twice"), one("seen").carries("in")], over_items("halve", vec![Write::Output { port: 0, how: Out::Work }, emit(1)]), new, "", HALVE)
+    component(vec![one("in").starts_as(In::first), one("first").optional()], vec![one("next").gives("twice"), one("seen").carries(In::r#in)], over_items("halve", vec![Out::next.write(mr_core::Out::Work), emit(1)]), new, "", HALVE)
 }
 
 /// Its items again, carried.
@@ -797,8 +801,8 @@ struct Again(bool, bool);
 
 impl DynNode for Again {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let items = elements(io, 0, self.0);
-        put_elements(io, 0, self.1, &items, carried);
+        let items = elements(io, In::x, self.0);
+        put_elements(io, Out::out, self.1, &items, carried);
     }
 }
 
@@ -813,8 +817,8 @@ $end
 ";
 
 fn again() -> Component {
-    let new = |k: &mr_core::Knobs| -> Box<dyn DynNode> { Box::new(Again(k.input_holds(0, "twice"), k.output_holds(0, "twice"))) };
-    component(vec![one("x")], vec![one("out").carries("x")], over_items("again", vec![Write::Output { port: 0, how: Out::Work }]), new, "", AGAIN)
+    let new = |k: &mr_core::Knobs| -> Box<dyn DynNode> { Box::new(Again(k.holds(In::x, "twice"), k.gives(Out::out, "twice"))) };
+    component(vec![one("x")], vec![one("out").carries(In::x)], over_items("again", vec![Out::out.write(mr_core::Out::Work)]), new, "", AGAIN)
 }
 
 /// Per item v, or v + the part where that is read.
@@ -825,8 +829,8 @@ struct Word {
 
 impl DynNode for Word {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let items = elements(io, 0, self.held);
-        io.put(0, items.iter().map(|x| if self.reads { x.v + x.twice.expect("read, so held") } else { x.v }).collect::<Vec<u32>>());
+        let items = elements(io, In::x, self.held);
+        io.write(Out::out, items.iter().map(|x| if self.reads { x.v + x.twice.expect("read, so held") } else { x.v }).collect::<Vec<u32>>());
     }
 }
 
@@ -843,14 +847,14 @@ fn $self.word(i: u32, count: u32, area: vec2<u32>, x: $type.x) -> u32 {
 ";
 
 fn item_plain() -> Component {
-    let new = |k: &mr_core::Knobs| -> Box<dyn DynNode> { Box::new(Word { held: k.input_holds(0, "twice"), reads: false }) };
-    component(vec![one("x")], vec![list("out")], over_items("word", vec![Write::Output { port: 0, how: Out::One }]), new, "", ITEM_PLAIN)
+    let new = |k: &mr_core::Knobs| -> Box<dyn DynNode> { Box::new(Word { held: k.holds(In::x, "twice"), reads: false }) };
+    component(vec![one("x")], vec![list("out")], over_items("word", vec![Out::out.write(mr_core::Out::One)]), new, "", ITEM_PLAIN)
 }
 
 fn item_sum() -> Component {
-    let new = |k: &mr_core::Knobs| -> Box<dyn DynNode> { Box::new(Word { held: k.input_holds(0, "twice"), reads: true }) };
+    let new = |k: &mr_core::Knobs| -> Box<dyn DynNode> { Box::new(Word { held: k.holds(In::x, "twice"), reads: true }) };
     let x = one("x").reads("twice");
-    component(vec![x], vec![list("out")], over_items("word", vec![Write::Output { port: 0, how: Out::One }]), new, "", ITEM_SUM)
+    component(vec![x], vec![list("out")], over_items("word", vec![Out::out.write(mr_core::Out::One)]), new, "", ITEM_SUM)
 }
 
 fn table_port(name: &'static str) -> Port {
@@ -860,7 +864,7 @@ fn table_port(name: &'static str) -> Port {
 /// A table of open functions, compiled into its callers (scalar code only).
 fn table() -> Component {
     let f = FnDecl {
-        writes: vec![Write::Output { port: 0, how: Out::Callable }],
+        writes: vec![Out::table.write(mr_core::Out::Callable)],
         apis: vec![apis().0],
         ..FnDecl::new("table", Domain::Open)
     };
@@ -869,8 +873,8 @@ fn table() -> Component {
 
 /// Per item `v`, its code taking no part, + what a table gives at its index (scalar code only).
 fn item_pick() -> Component {
-    let mut f = over_items("item_pick", vec![Write::Output { port: 0, how: Out::One }]);
-    f.reads.push(Read::Input { input: 1, how: Access::Calls });
+    let mut f = over_items("item_pick", vec![Out::out.write(mr_core::Out::One)]);
+    f.reads.push(In::p.read(Access::Calls));
     f.apis = vec![apis().0];
     component(vec![one("x"), table_port("p")], vec![list("out")], f, p::new_item_pick, p::ITEM_PICK, "")
 }

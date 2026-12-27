@@ -14,7 +14,9 @@ use crate::edges::{
 };
 use crate::nodes::face_hits;
 use crate::{sides::Turned, through::Through};
-use mr_core::{Extent, Access, Component, Covers, Domain, DynNode, FnDecl, Io, Out, Read, Write};
+use mr_core::{Access, Component, Covers, Domain, DynNode, FnDecl, InputRole, Io, OutputRole};
+
+mr_core::roles! { in { camera, faces, view } out { hits } }
 
 pub struct Node {
     tmax: f32,
@@ -29,9 +31,9 @@ pub struct Node {
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let cam = io.input::<camera::Value>(0).clone();
-        let set = io.input::<faces::Value>(1).clone();
-        laid::run(io, self.held, |px, screen, held| hits(self, px, screen, &*cam, &set, (held, held)));
+        let cam = io.read::<camera::Value>(In::camera).clone();
+        let set = io.read::<faces::Value>(In::faces).clone();
+        laid::run(io, Out::hits, self.held, |px, screen, held| hits(self, px, screen, &*cam, &set, (held, held)));
     }
 }
 
@@ -87,18 +89,18 @@ pub type Is<'s> = face_hits::FaceHits<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![camera::port("camera"), faces::port("faces"), camera_data::port("view")],
-        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>("hits").gives(ray_query::ORIENTATION))],
+        inputs: vec![camera::port(In::camera), faces::port(In::faces), camera_data::port(In::view)],
+        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).gives(ray_query::ORIENTATION))],
         knobs: vec![
             face_hits::TIE.knob(0.0),
             EDGE.knob(0.0),
             ray_query::rank_knob(0.0),
         ],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::Calls }, Read::Input { input: 1, how: Access::AtAny }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::camera.read(Access::Calls), In::faces.read(Access::AtAny)],
+            writes: vec![Out::hits.write(mr_core::Out::One)],
             apis: vec!["scalar"],
-            ..FnDecl::new("hits", Domain::Grid(Extent { input: 2, shape: &camera_data::PIXELS }))
+            ..FnDecl::new("hits", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
         }],
         code: vec![("scalar", ray_query::holdings_code!("hits", "hits"))],
         meta: &[("is", "reference")],
@@ -112,7 +114,7 @@ pub fn component() -> Component {
             "Reference: the nearest front face along each pixel's camera ray.",
             mr_core::node_maker(|k| {
                 let (tie, any_side) = (Equal::of(&face_hits::TIE, k.get("tie")), k.get("edge") > 0.0);
-                Box::new(Node { tmax: camera_data::far(k), tie, any_side, rank: k.get("rank") as usize, held: ray_query::held_out(k, 0) })
+                Box::new(Node { tmax: camera_data::far(k), tie, any_side, rank: k.get("rank") as usize, held: ray_query::held_out(k, Out::hits) })
             }),
         )
     }

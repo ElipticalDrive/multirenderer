@@ -21,6 +21,7 @@ use crate::edges::{
     },
 };
 use crate::nodes::light_shares::{self, Around, panes};
+use crate::nodes::light_shares::Out;
 use mr_core::{Component, DynNode, Io, Members};
 
 /// The most rays per point and light.
@@ -93,7 +94,7 @@ pub type Is<'s> = crate::nodes::light_shares::LightShares<'s>;
 pub fn component() -> Component {
     crate::featured::by_view(Component {
         inputs: light_shares::ports_through(),
-        outputs: vec![light_share::port("share").gives(light_share::COLOUR)],
+        outputs: vec![light_share::port(Out::share).gives(light_share::COLOUR)],
         knobs: vec![sky::knobs::soft_shadows::rays(8.0), layers_knob(8.0)],
         functions: vec![light_shares::function_through(vec!["scalar", "wgsl"])],
         code: vec![

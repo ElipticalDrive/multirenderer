@@ -11,7 +11,10 @@ use crate::edges::{
     camera::{self, Camera, Cast, Cone},
     camera_data::{self, View},
 };
-use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Ray, Read, Vec3, Write};
+use crate::nodes::view_camera::{In, Out};
+use mr_core::{
+    Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole, Ray, Read, Vec3, Write,
+};
 
 use crate::edges::camera::exact::{Axes, V, aimed, dot, sub};
 
@@ -69,9 +72,9 @@ pub fn camera(node: &Node) -> Arc<Orthographic> {
 impl DynNode for Node {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
-            self.camera = Arc::new(Orthographic::of(io.input::<View>(0)));
+            self.camera = Arc::new(Orthographic::of(io.read::<View>(In::view)));
         } else {
-            camera::give(io, 0, camera(self));
+            camera::give(io, Out::camera, camera(self));
         }
     }
 }
@@ -80,18 +83,18 @@ pub type Is<'s> = crate::nodes::view_camera::ViewCamera<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![camera_data::port("view")],
-        outputs: vec![camera::port("camera")],
+        inputs: vec![camera_data::port(In::view)],
+        outputs: vec![camera::port(Out::camera)],
         functions: vec![
             FnDecl {
-                reads: vec![Read::Input { input: 0, how: Access::AtAny }],
+                reads: vec![In::view.read(Access::AtAny)],
                 writes: vec![Write::State],
                 apis: vec!["scalar"],
                 ..FnDecl::new("aim", Domain::Once)
             },
             FnDecl {
                 reads: vec![Read::State],
-                writes: vec![Write::Output { port: 0, how: Out::Callable }],
+                writes: vec![Out::camera.write(mr_core::Out::Callable)],
                 apis: vec!["scalar"],
                 ..FnDecl::new("camera", Domain::Open)
             },

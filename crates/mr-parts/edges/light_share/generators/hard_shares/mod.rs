@@ -9,6 +9,7 @@ use crate::edges::{
     the_world::lighting::lights,
 };
 use crate::nodes::light_shares::{self, Around};
+use crate::nodes::light_shares::Out;
 use mr_core::{Component, DynNode, Io, KnobDecl, Nil, Ray};
 
 /// What a surface of an even material lets through of each colour: three numbers of which none is
@@ -71,7 +72,7 @@ pub type Is<'s> = crate::nodes::light_shares::LightShares<'s>;
 pub fn component() -> Component {
     Component {
         inputs: light_shares::ports(lights::reading("lights")),
-        outputs: vec![light_share::port("share").gives(light_share::COLOUR)],
+        outputs: vec![light_share::port(Out::share).gives(light_share::COLOUR)],
         knobs: vec![KnobDecl {
             name: "panes",
             default: Some(1.0),

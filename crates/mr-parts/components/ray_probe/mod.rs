@@ -6,7 +6,8 @@ use crate::edges::{
     camera::{self, Camera, Sample},
     field::{self, Field},
 };
-use mr_core::{Extent, Access, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
+use crate::nodes::camera_samples::{In, Out};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole};
 
 pub struct Node;
 
@@ -19,10 +20,10 @@ pub fn rays<C: Camera + ?Sized>(_: &Node, px: [u32; 2], extent: [u32; 2], cam: &
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let cam: &camera::Value = io.input(0);
+        let cam: &camera::Value = io.read(In::camera);
         let screen = io.extent;
         let out = Field::from_fn(io, |px| rays(self, px, screen, &**cam));
-        io.put::<field::Value<Sample>>(0, Arc::new(out));
+        io.write::<field::Value<Sample>>(Out::rays, Arc::new(out));
     }
 }
 
@@ -37,13 +38,13 @@ pub type Is<'s> = crate::nodes::camera_samples::CameraSamples<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![camera::port("camera"), camera_data::port("view")],
-        outputs: vec![field::port::<Sample>("rays")],
+        inputs: vec![camera::port(In::camera), camera_data::port(In::view)],
+        outputs: vec![field::port::<Sample>(Out::rays)],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::Calls }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::camera.read(Access::Calls)],
+            writes: vec![Out::rays.write(mr_core::Out::One)],
             apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("rays", Domain::Grid(Extent { input: 1, shape: &camera_data::PIXELS }))
+            ..FnDecl::new("rays", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
         }],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{rays}"))],
         meta: &[("is", "probe")],

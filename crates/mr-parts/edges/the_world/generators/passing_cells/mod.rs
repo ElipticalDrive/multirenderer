@@ -15,7 +15,8 @@ use std::sync::Arc;
 use crate::edges::the_world::geometry::{self, Change};
 use crate::random::{hash, hash3};
 use crate::setting;
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, Out, Read, Write};
+use crate::nodes::changes_source::Out;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, OutputRole, Read, Write};
 
 /// The material of every cell standing in for the first part: none the world's cells have.
 const STAND_IN: u16 = 8;
@@ -70,7 +71,7 @@ impl DynNode for Node {
         let changes = between(&self.held, &next);
         self.held = next;
         self.frame += 1;
-        io.put::<geometry::Value>(0, Arc::new(changes));
+        io.write::<geometry::Value>(Out::changes, Arc::new(changes));
     }
 }
 
@@ -86,14 +87,14 @@ pub fn component() -> Component {
     let sizes = NEAR.iter().zip(UP_TO).zip(docs).map(|((&(name, default), high), doc)| setting::count(name, default, (0.0, high), doc));
     Component {
         outputs: vec![
-            crate::edges::the_world::port("changes").gives("geometry")
+            crate::edges::the_world::port(Out::changes).gives("geometry")
                 .within(geometry::NEAR_2_20, NEAR)
                 .within(geometry::NEAR_2_29, NEAR),
         ],
         knobs: std::iter::once(setting::seed(1.0, "which world, and which way the cube moves")).chain(sizes).collect(),
         functions: vec![FnDecl {
             reads: vec![Read::State],
-            writes: vec![Write::State, Write::Output { port: 0, how: Out::Emit }],
+            writes: vec![Write::State, Out::changes.write(mr_core::Out::Emit)],
             apis: vec!["scalar"],
             ..FnDecl::new("changes", Domain::Once)
         }],

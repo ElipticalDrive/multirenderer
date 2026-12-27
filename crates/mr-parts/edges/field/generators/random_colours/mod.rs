@@ -10,7 +10,8 @@ use crate::edges::{
 use crate::image::Rgb;
 use crate::random::{hash, number};
 use crate::setting;
-use mr_core::{Component, Domain, DynNode, Extent, FnDecl, Io, Out, Write};
+use crate::nodes::view_colours::{In, Out};
+use mr_core::{Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole};
 
 struct Node {
     seed: u32,
@@ -23,7 +24,7 @@ impl DynNode for Node {
             let i = px[1] * w + px[0];
             Rgb([0, 1, 2].map(|k| number(hash(s ^ (3 * i + k)), 0.0, 4.0, &[0.0, 1.0, 2.0])))
         });
-        io.put::<field::Value<Rgb>>(0, Arc::new(out));
+        io.write::<field::Value<Rgb>>(Out::colour, Arc::new(out));
     }
 }
 
@@ -31,13 +32,13 @@ pub type Is<'s> = crate::nodes::view_colours::ViewColours<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![camera_data::port("view")],
-        outputs: vec![field::port::<Rgb>("colour")],
+        inputs: vec![camera_data::port(In::view)],
+        outputs: vec![field::port::<Rgb>(Out::colour)],
         knobs: vec![setting::seed(1.0, "which colours")],
         functions: vec![FnDecl {
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            writes: vec![Out::colour.write(mr_core::Out::One)],
             apis: vec!["scalar"],
-            ..FnDecl::new("colour", Domain::Grid(Extent { input: 0, shape: &camera_data::PIXELS }))
+            ..FnDecl::new("colour", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
         }],
         meta: &[("is", "generator")],
         ..Component::new(

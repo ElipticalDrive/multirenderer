@@ -14,11 +14,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use mr_core::{
-    Access, Component, Cursor, CursorValue, Domain, DynNode, Extent, FnDecl, FnGiven, Given, BuiltStructure,
-    Io, Library, Options, Out, Port, Read, TypeFn, Write,
+    Access, Component, Cursor, CursorValue, Domain, DynNode, Extent, FnDecl, FnGiven, Given,
+    BuiltStructure, Io, Library, Options, OutputRole, Port, Read, TypeFn, Write,
 };
 use mr_parts::{image::Image, planted};
 use mr_testing::{built, placed};
+
+mr_core::roles! { in { table } out { size, table, out } }
 
 /// The planted table's values, in blocks of four; `get(k)` is 0 past them.
 const DATA: [u32; 16] = [0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 9];
@@ -79,13 +81,13 @@ struct Size;
 
 impl DynNode for Size {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, vec![N, 1]);
+        io.write(Out::size, vec![N, 1]);
     }
 }
 
 fn size() -> Component {
     let f = FnDecl {
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        writes: vec![Out::size.write(mr_core::Out::One)],
         apis: vec![apis().0],
         ..FnDecl::new("size", Domain::Once)
     };
@@ -174,7 +176,7 @@ struct Provider(Kind, Arc<Seen>);
 
 impl DynNode for Provider {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put::<TableValue>(0, Arc::new(Data(self.0, self.1.clone())));
+        io.write::<TableValue>(Out::table, Arc::new(Data(self.0, self.1.clone())));
     }
 }
 
@@ -226,7 +228,7 @@ fn $self.table.get_at(k: u32, at: ptr<function, $self.table.cursor>) -> u32 {
 
 fn provider_decl() -> FnDecl {
     FnDecl {
-        writes: vec![Write::Output { port: 0, how: Out::Callable }],
+        writes: vec![Write::Output { port: 0, how: mr_core::Out::Callable }],
         apis: vec![apis().0, apis().1],
         ..FnDecl::new("table", Domain::Open)
     }
@@ -259,8 +261,8 @@ struct Seeker<const CURSOR: bool>;
 
 impl<const CURSOR: bool> DynNode for Seeker<CURSOR> {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let t: TableValue = io.input::<TableValue>(1).clone();
-        io.put(0, io.places().map(|px| seek::<CURSOR>(&*t, px[0])).collect::<Vec<u32>>());
+        let t: TableValue = io.read::<TableValue>(In::table).clone();
+        io.write(Out::out, io.places().map(|px| seek::<CURSOR>(&*t, px[0])).collect::<Vec<u32>>());
     }
 }
 
@@ -300,7 +302,7 @@ fn $self.seek(px: vec2<u32>, extent: vec2<u32>) -> u32 {
 fn grid_decl() -> FnDecl {
     FnDecl {
         reads: vec![Read::Input { input: 1, how: Access::Calls }],
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        writes: vec![Write::Output { port: 0, how: mr_core::Out::One }],
         apis: vec![apis().0, apis().1],
         ..FnDecl::new("seek", Domain::Grid(Extent { input: 0, shape: &planted::FLAT }))
     }
@@ -311,7 +313,7 @@ fn seeker() -> Component {
         vec![list("size"), table("table").chooses("cursor")],
         vec![list("out")],
         grid_decl(),
-        |k| if k.offered(1, "cursor") { Box::new(Seeker::<true>) } else { Box::new(Seeker::<false>) },
+        |k| if k.offers(In::table, "cursor") { Box::new(Seeker::<true>) } else { Box::new(Seeker::<false>) },
         SEEK_WGSL,
     )
 }

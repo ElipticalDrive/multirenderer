@@ -13,7 +13,7 @@ pub(crate) use crate::edges::ray_query::generators::mesh_query::mapped::{Mesh, a
 
 use crate::edges::{camera_data, instances, ray_query, triangles};
 use crate::featured::MESH_TEXTURES;
-use mr_core::{Access, Domain, FnDecl, Io, Knobs, MetaField, Port, Read, Write};
+use mr_core::{Access, Domain, FnDecl, InputRole, Io, Knobs, MetaField, OutputRole, Port};
 
 mr_core::node_type! {
     MappedQuery: "A mesh's ray query whose hits hold their place in the texture map: of a hit on triangle (id - 1) mod n of the mesh of n, the texture its corners name and their coordinates weighted by the hit's weights; any other hit as it is.";
@@ -31,24 +31,24 @@ mr_core::node_type! {
 /// its request of the feature alone.
 pub(crate) fn ports() -> Vec<Port> {
     vec![
-        ray_query::port("inner").reads_with(ray_query::WEIGHTS, MESH_TEXTURES),
-        triangles::port("triangles").reads_with(triangles::COORDINATES, MESH_TEXTURES).only_with(MESH_TEXTURES).optional(),
-        instances::port("instances").only_with(MESH_TEXTURES).spare(),
-        camera_data::port("view"),
+        ray_query::port(In::inner).reads_with(ray_query::WEIGHTS, MESH_TEXTURES),
+        triangles::port(In::triangles).reads_with(triangles::COORDINATES, MESH_TEXTURES).only_with(MESH_TEXTURES).optional(),
+        instances::port(In::instances).only_with(MESH_TEXTURES).spare(),
+        camera_data::port(In::view),
     ]
 }
 
 /// The output: the query, its hits holding their place in the texture map too, and how far its
 /// coordinates go.
 pub(crate) fn query() -> Port {
-    ray_query::port("query").carries("inner").gives(ray_query::MAPPED).gives(ray_query::STRETCH).gives(ray_query::STEPS)
+    ray_query::port(Out::query).carries(In::inner).gives(ray_query::MAPPED).gives(ray_query::STRETCH).gives(ray_query::STEPS)
 }
 
 /// The function giving the output, in `apis`.
 pub(crate) fn function(apis: Vec<&'static str>) -> FnDecl {
     FnDecl {
-        reads: [Access::Calls, Access::AtAny, Access::AtAny].into_iter().enumerate().map(|(input, how)| Read::Input { input, how }).collect(),
-        writes: vec![Write::Output { port: 0, how: mr_core::Out::Callable }],
+        reads: vec![In::inner.read(Access::Calls), In::triangles.read(Access::AtAny), In::instances.read(Access::AtAny)],
+        writes: vec![Out::query.write(mr_core::Out::Callable)],
         apis,
         ..FnDecl::new("cast", Domain::Open)
     }
@@ -57,11 +57,11 @@ pub(crate) fn function(apis: Vec<&'static str>) -> FnDecl {
 /// Whether a node made as `k` says is given what the mesh's corners hold: where it is made with
 /// textures on meshes. Asked as the node is made, so code built together is given it.
 pub(crate) fn holds_corners(k: &Knobs) -> bool {
-    k.input_holds(1, triangles::COORDINATES)
+    k.holds(In::triangles, triangles::COORDINATES)
 }
 
 /// The triangles and the instances on the inputs [`ports`] of a node made with textures on meshes
 /// where `textured`.
 pub(crate) fn mesh<'a>(io: &'a Io, textured: bool) -> (Option<&'a triangles::Value>, Option<&'a instances::Value>) {
-    if textured { (io.input_if(1), io.input_if(2)) } else { (None, None) }
+    if textured { (io.read_if(In::triangles), io.read_if(In::instances)) } else { (None, None) }
 }

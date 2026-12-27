@@ -7,7 +7,8 @@ use crate::edges::{
     field,
     ray_query::{self, Finds, Hit, Members, Reach, laid},
 };
-use mr_core::{Extent, Access, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
+use crate::nodes::query_hits::{In, Out};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole};
 
 /// The function per pixel.
 #[inline]
@@ -57,9 +58,9 @@ ray_query::holdings!(hits<C: Camera, Q: Finds>(node: &Node, px: [u32; 2], extent
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let cam = io.input::<camera::Value>(0).clone();
-        let query = ray_query::input(io, 1);
-        laid::run(io, self.held, |px, screen, held| {
+        let cam = io.read::<camera::Value>(In::camera).clone();
+        let query = ray_query::input(io, In::query);
+        laid::run(io, Out::hits, self.held, |px, screen, held| {
             hit(&*cam, &query, px, screen, self.tmax, (held, held))
         });
     }
@@ -69,13 +70,13 @@ pub type Is<'s> = crate::nodes::query_hits::QueryHits<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![camera::port("camera"), ray_query::port("query"), camera_data::port("view")],
-        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>("hits").carries("query"))],
+        inputs: vec![camera::port(In::camera), ray_query::port(In::query), camera_data::port(In::view)],
+        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).carries(In::query))],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::Calls }, Read::Input { input: 1, how: Access::Calls }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::camera.read(Access::Calls), In::query.read(Access::Calls)],
+            writes: vec![Out::hits.write(mr_core::Out::One)],
             apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("hits", Domain::Grid(Extent { input: 2, shape: &camera_data::PIXELS }))
+            ..FnDecl::new("hits", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
         }],
         code: vec![
             ("wgsl", WGSL),
@@ -88,7 +89,7 @@ pub fn component() -> Component {
         loss: mr_core::Loss::Rounding(&[("gpu", 832)]),
         ..Component::new(
             "The first hit along the camera's ray through each pixel.",
-            mr_core::node_maker(|k| Box::new(Node { tmax: camera_data::far(k), held: ray_query::held_out(k, 0) })),
+            mr_core::node_maker(|k| Box::new(Node { tmax: camera_data::far(k), held: ray_query::held_out(k, Out::hits) })),
         )
     }
 }

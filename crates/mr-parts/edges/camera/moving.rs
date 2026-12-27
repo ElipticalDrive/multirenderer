@@ -3,7 +3,11 @@
 use std::sync::Arc;
 
 use super::{PINHOLE_WGSL, Pinhole};
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, Out, Port, Read, Write};
+use mr_core::{
+    Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, OutputRole, Port, Read, Write,
+};
+
+mr_core::roles! { out { camera } }
 
 /// The camera of a frame, by its number (0 the first).
 pub(crate) type Poses = Box<dyn Fn(u32) -> Pinhole + Send>;
@@ -26,7 +30,7 @@ impl DynNode for Node {
             self.camera = Arc::new((self.poses)(self.frame));
             self.frame += 1;
         } else {
-            super::give(io, 0, camera(self));
+            super::give(io, Out::camera, camera(self));
         }
     }
     fn words_version(&self) -> u64 {
@@ -48,7 +52,7 @@ impl DynNode for Node {
     }
 }
 
-/// The generator giving on `output` the camera `poses` makes of its knobs, a new one each frame.
+/// The generator giving on `output`, its output `camera`, the camera `poses` makes of its knobs, a new one each frame.
 pub(crate) fn component(doc: &'static str, output: Port, knobs: Vec<KnobDecl>, poses: fn(&Knobs) -> Poses) -> Component {
     Component {
         outputs: vec![output],
@@ -62,7 +66,7 @@ pub(crate) fn component(doc: &'static str, output: Port, knobs: Vec<KnobDecl>, p
             },
             FnDecl {
                 reads: vec![Read::State],
-                writes: vec![Write::Output { port: 0, how: Out::Callable }],
+                writes: vec![Out::camera.write(mr_core::Out::Callable)],
                 apis: vec!["scalar", "wgsl"],
                 ..FnDecl::new("camera", Domain::Open)
             },

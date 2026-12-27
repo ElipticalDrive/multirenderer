@@ -17,8 +17,10 @@ use mr_testing::{compiled, frame, frame_stored, structure, unopened};
 
 use mr_parts::{Fed, image::Image};
 use mr_core::structure::Timing;
-use mr_core::{Builds, EdgeHow, BuiltStructure, Options, Program, UnitSpec, Why};
+use mr_core::{Builds, EdgeHow, BuiltStructure, InputRole, Options, Program, UnitSpec, Why};
 use mr_testing::built;
+
+mr_core::roles! { in { b, f, x, last, r#in } out { out, v, f } }
 
 const SCREEN: [u32; 2] = [80, 50];
 const FRAMES: usize = 4;
@@ -325,8 +327,8 @@ struct Link(bool);
 
 impl mr_core::DynNode for Link {
     fn call(&mut self, _: usize, io: &mut mr_core::Io) {
-        let called: Option<Opened> = self.0.then(|| io.input::<Opened>(0).clone());
-        io.put::<Opened>(0, std::sync::Arc::new(move |x: u32| x + 1 + called.as_ref().map_or(0, |c| c(0))));
+        let called: Option<Opened> = self.0.then(|| io.read::<Opened>(In::b).clone());
+        io.write::<Opened>(Out::f, std::sync::Arc::new(move |x: u32| x + 1 + called.as_ref().map_or(0, |c| c(0))));
     }
 }
 
@@ -335,8 +337,8 @@ struct Ask;
 
 impl mr_core::DynNode for Ask {
     fn call(&mut self, _: usize, io: &mut mr_core::Io) {
-        let f = io.input::<Opened>(0).clone();
-        io.put(0, vec![f(0)]);
+        let f = io.read::<Opened>(In::f).clone();
+        io.write(Out::out, vec![f(0)]);
     }
 }
 
@@ -376,7 +378,7 @@ fn linked() -> mr_core::Library {
 /// too ten times `last` plus `x` ([`mr_parts::planted::tens`]), `last` stating that it starts as
 /// `x` (`tens`) or nothing (`tens_undeclared`).
 fn starting() -> mr_core::Library {
-    use mr_core::{Component, DynNode, KnobDecl, Knobs};
+    use mr_core::{Access, Component, DynNode, KnobDecl, Knobs};
     use mr_parts::planted::{self, tens};
     const RAMP: &str = "
 fn $self.ramp(px: vec2<u32>, extent: vec2<u32>) -> u32 {
@@ -387,13 +389,13 @@ fn $self.ramp(px: vec2<u32>, extent: vec2<u32>) -> u32 {
     let apis = planted::apis(&lib);
     let part = move |inputs: &[&'static str], run, code: [&'static str; 2], new: fn(&Knobs) -> Box<dyn DynNode>| Component {
         inputs: inputs.iter().map(|n| planted::list(n, apis)).collect(),
-        outputs: vec![planted::list("out", apis)],
+        outputs: vec![planted::list("v", apis)],
         functions: vec![run],
         code: vec![(apis.0, code[0]), (apis.1, code[1])],
         ..Component::new("A planted node.", mr_core::node_maker(new))
     };
     let tens = move |starts: Option<&'static str>| {
-        let run = planted::over_frame("tens", &[1, 2], apis);
+        let run = planted::over_frame("tens", vec![In::x.read(Access::AtOwn), In::last.read(Access::AtOwn)], Out::v, apis);
         let mut c = part(&["size", "x", "last"], run, [tens::CODE, tens::TEXT], |_| Box::new(tens::Tens));
         c.inputs[2].starts_as = starts;
         c
@@ -405,7 +407,7 @@ fn $self.ramp(px: vec2<u32>, extent: vec2<u32>) -> u32 {
     };
     lib.components_mut().extend([
         ("sized", mr_core::component_maker(sized)),
-        ("ramp", mr_core::component_maker(move || part(&["size"], planted::over_frame("ramp", &[], apis), [planted::RAMP, RAMP], |_| Box::new(planted::Ramp)))),
+        ("ramp", mr_core::component_maker(move || part(&["size"], planted::over_frame("ramp", vec![], Out::v, apis), [planted::RAMP, RAMP], |_| Box::new(planted::Ramp)))),
         ("tens", mr_core::component_maker(move || tens(Some("x")))),
         ("tens_undeclared", mr_core::component_maker(move || tens(None))),
     ]);
@@ -429,9 +431,9 @@ fn a_late_input_starts_as_the_value_it_states() {
                 let t = mr_testing::placed(s.node(component).named("t"), unit);
                 x.read("size", z.out("size"));
                 t.read("size", z.out("size"));
-                t.read("x", x.out("out"));
-                t.read("last", t.out("out")).late();
-                s.output(t.out("out")).named("t");
+                t.read("x", x.out("v"));
+                t.read("last", t.out("v")).late();
+                s.output(t.out("v")).named("t");
             });
             let said = format!("{component}, gpu {gpu}, fuse {fuse}");
             let Some(mut p) = mr_testing::made(&g, &lib, options(fuse)) else {
@@ -478,11 +480,11 @@ fn a_late_grid_is_fitted_to_a_size_made_on_a_device_in_the_same_run() {
             size.read("size", two.out("size"));
             size.read("x", z.out("size"));
             size.read("last", none.out("size"));
-            grid.read("size", size.out("out"));
+            grid.read("size", size.out("v"));
             seen.read("size", four.out("size"));
             seen.read("x", ones.out("size"));
-            seen.read("last", grid.out("out")).late();
-            s.output(seen.out("out")).named("seen");
+            seen.read("last", grid.out("v")).late();
+            s.output(seen.out("v")).named("seen");
         });
         let said = format!("gpu {gpu}, back {back}");
         let Some(mut p) = mr_testing::made(&g, &lib, options(true)) else {
@@ -547,7 +549,7 @@ struct Count(u32);
 impl mr_core::DynNode for Count {
     fn call(&mut self, _: usize, io: &mut mr_core::Io) {
         self.0 += 1;
-        io.put(0, vec![self.0]);
+        io.write(Out::out, vec![self.0]);
     }
     fn words(&self) -> Vec<Vec<u32>> {
         vec![vec![self.0]]
@@ -559,8 +561,8 @@ struct Answer;
 
 impl mr_core::DynNode for Answer {
     fn call(&mut self, _: usize, io: &mut mr_core::Io) {
-        let first = io.input::<Vec<u32>>(0).first().copied().unwrap_or(0);
-        io.put::<Opened>(0, std::sync::Arc::new(move |_| first));
+        let first = io.read::<Vec<u32>>(In::r#in).first().copied().unwrap_or(0);
+        io.write::<Opened>(Out::f, std::sync::Arc::new(move |_| first));
     }
 }
 
@@ -569,8 +571,8 @@ struct Words(fn(&mr_core::Value) -> Vec<u32>);
 
 impl mr_core::DynNode for Words {
     fn call(&mut self, _: usize, io: &mut mr_core::Io) {
-        let words = (self.0)(io.value(0).expect("a value"));
-        io.put(0, words);
+        let words = (self.0)(io.read_value(In::r#in).expect("a value"));
+        io.write(Out::out, words);
     }
 }
 

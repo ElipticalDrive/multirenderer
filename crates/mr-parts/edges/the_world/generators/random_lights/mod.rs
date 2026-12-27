@@ -4,7 +4,8 @@
 use crate::edges::the_world::lighting::sky::Lights;
 use crate::random::{self, hash, number};
 use crate::setting;
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
+use crate::nodes::lights_source::Out;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, OutputRole, Read, Write};
 
 struct Node {
     seed: u32,
@@ -16,7 +17,7 @@ impl DynNode for Node {
         let s = random::of_frame(self.seed, self.frame);
         let r = |i: u32| number(hash(s ^ i), 0.0, 1.0, &[0.0, 1.0]);
         self.frame += 1;
-        io.put::<Lights>(0, Lights { sky: [0, 1, 2].map(r), sides: [3, 4, 5, 6, 7, 8].map(r) });
+        io.write::<Lights>(Out::sky, Lights { sky: [0, 1, 2].map(r), sides: [3, 4, 5, 6, 7, 8].map(r) });
     }
 }
 
@@ -24,11 +25,11 @@ pub type Is<'s> = crate::nodes::lights_source::LightsSource<'s>;
 
 pub fn component() -> Component {
     Component {
-        outputs: vec![crate::edges::the_world::port("sky").gives("lighting.sky")],
+        outputs: vec![crate::edges::the_world::port(Out::sky).gives("lighting.sky")],
         knobs: vec![setting::seed(1.0, "which lights")],
         functions: vec![FnDecl {
             reads: vec![Read::State],
-            writes: vec![Write::State, Write::Output { port: 0, how: Out::One }],
+            writes: vec![Write::State, Out::sky.write(mr_core::Out::One)],
             apis: vec!["scalar"],
             ..FnDecl::new("lights", Domain::Once)
         }],

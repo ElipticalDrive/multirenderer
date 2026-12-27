@@ -38,8 +38,8 @@ pub type Is<'s> = crate::nodes::tone::Tone<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
-        outputs: vec![field::port::<Rgb>("colour").carries("colour"), field::port::<Rgb>("truth").carries("colour").truth_of("colour")],
+        inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour), field::port::<Rgb>(crate::truth::Out::truth).carries(In::colour).truth_of(Out::colour)],
         knobs: vec![corners::strength(0.5)],
         functions: field::map::with_truth(FnDecl { apis: vec!["scalar"], ..field::map::function("vignetted", In::colour, In::view, Out::colour, &camera_data::PIXELS) }),
         meta: &[("is", "reference"), ("effect", "vignetting")],

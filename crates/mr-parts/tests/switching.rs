@@ -20,14 +20,17 @@
 //! knob of the system itself (`mr_core::of_system`) is switched in no set, every part of the
 //! program following, and stays as set over a switch and an observation.
 use mr_core::{
-    Access, Builds, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure, Io, Isolated, Kind, Library,
-    Merge, Options, Out, Parts, Port, Program, Read, Stored, TypePart, Value, Write, Why, Invalid,
+    Access, Builds, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure,
+    InputRole, Io, Isolated, Kind, Library, Merge, Options, OutputRole, Parts, Port, Program, Read,
+    Stored, TypePart, Value, Write, Why, Invalid,
 };
 use mr_core::structure::{Gate, Node, Output, Structure, Timing};
 use mr_parts::planted;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use mr_testing::{built, set_field};
+
+mr_core::roles! { in { glow, x, y, p, z, last, c, of, wanted, r#in } out { out, wish, f } }
 
 const SIZE: [u32; 2] = [64, 40];
 
@@ -314,14 +317,14 @@ fn apis() -> (&'static str, &'static str) {
     mr_parts::planted::apis(&mr_parts::library())
 }
 
-fn first(io: &Io, i: usize) -> u32 {
-    io.input::<Words>(i).0.first().copied().unwrap_or(0)
+fn first(io: &Io, input: In) -> u32 {
+    io.read::<Words>(input).0.first().copied().unwrap_or(0)
 }
 
 fn once(name: &'static str, reads: &[usize]) -> FnDecl {
     FnDecl {
         reads: reads.iter().map(|&input| Read::Input { input, how: Access::AtAny }).collect(),
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        writes: vec![Write::Output { port: 0, how: mr_core::Out::One }],
         apis: vec![apis().0],
         ..FnDecl::new(name, Domain::Once)
     }
@@ -331,7 +334,7 @@ fn once(name: &'static str, reads: &[usize]) -> FnDecl {
 struct Constant(u32);
 impl DynNode for Constant {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, Words(vec![self.0]));
+        io.write(Out::out, Words(vec![self.0]));
     }
 }
 
@@ -339,8 +342,8 @@ impl DynNode for Constant {
 struct Glowing(bool);
 impl DynNode for Glowing {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let glow = if self.0 { first(io, 1) } else { 0 };
-        io.put(0, Words(vec![first(io, 0) + glow]));
+        let glow = if self.0 { first(io, In::glow) } else { 0 };
+        io.write(Out::out, Words(vec![first(io, In::x) + glow]));
     }
 }
 
@@ -354,7 +357,7 @@ fn glowing(f: Feature) -> Component {
     let view = planted::sight::sight("view", apis().0, apis().1);
     let inputs = vec![words("x"), words("glow").only_with(f), view.reads(f.name)];
     let new = mr_core::node_maker(move |k| Box::new(Glowing(k.with(f.name))));
-    Component { inputs, outputs: vec![words("out").carries("x")], functions: vec![once("paint", &[0, 1])], ..Component::new("A planted part.", new) }
+    Component { inputs, outputs: vec![words("out").carries(In::x)], functions: vec![once("paint", &[0, 1])], ..Component::new("A planted part.", new) }
 }
 
 /// Gives `[n]` at its nth run: its state. Counts as a call of an open value too.
@@ -364,7 +367,7 @@ impl DynNode for Counting {
     fn call(&mut self, _: usize, io: &mut Io) {
         io.open_calls().tick();
         self.0 += 1;
-        io.put(0, Words(vec![self.0]));
+        io.write(Out::out, Words(vec![self.0]));
     }
 }
 
@@ -386,7 +389,7 @@ struct Stepping;
 impl DynNode for Stepping {
     fn call(&mut self, _: usize, io: &mut Io) {
         STEPPED.fetch_add(1, Ordering::SeqCst);
-        io.put(0, Steps(vec![1]));
+        io.write(Out::out, Steps(vec![1]));
     }
 }
 
@@ -399,8 +402,8 @@ fn stepping() -> Component {
 struct Counted(bool);
 impl DynNode for Counted {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let glow = if self.0 { first(io, 1) } else { 0 };
-        io.put(0, Words(vec![io.input::<Steps>(0).0.len() as u32 + glow]));
+        let glow = if self.0 { first(io, In::glow) } else { 0 };
+        io.write(Out::out, Words(vec![io.read::<Steps>(In::x).0.len() as u32 + glow]));
     }
 }
 
@@ -422,7 +425,7 @@ thread_local! {
 struct Striding;
 impl DynNode for Striding {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, Steps(vec![1; STRIDES.get() as usize]));
+        io.write(Out::out, Steps(vec![1; STRIDES.get() as usize]));
     }
 }
 
@@ -432,14 +435,14 @@ fn striding() -> Component {
 }
 
 /// The steps its run took, as many 1s as of its input `x` and 2s as of its input `y`, where made
-/// with them (their indices); slower than what gives them, so some wait.
-struct Relaying([Option<usize>; 2]);
+/// with them; slower than what gives them, so some wait.
+struct Relaying([Option<In>; 2]);
 impl DynNode for Relaying {
     fn call(&mut self, _: usize, io: &mut Io) {
         std::thread::sleep(Duration::from_millis(5));
-        let of = |(i, k): (&Option<usize>, u32)| vec![k; i.map_or(0, |i| io.input::<Steps>(i).0.len())];
+        let of = |(input, k): (&Option<In>, u32)| vec![k; input.map_or(0, |input| io.read::<Steps>(input).0.len())];
         let all = self.0.iter().zip(1..).flat_map(of).collect();
-        io.put(0, Steps(all));
+        io.write(Out::out, Steps(all));
     }
 }
 
@@ -454,7 +457,7 @@ fn relaying(always: bool, shown: bool) -> Component {
         inputs.extend([steps("y").only_with(f), planted::sight::sight("view", apis().0, apis().1).reads(f.name)]);
     }
     let reads: Vec<usize> = (0..usize::from(always) + usize::from(shown)).collect();
-    let new = mr_core::node_maker(move |k| Box::new(Relaying([always.then_some(0), (shown && k.with(f.name)).then_some(usize::from(always))])));
+    let new = mr_core::node_maker(move |k| Box::new(Relaying([always.then_some(In::x), (shown && k.with(f.name)).then_some(In::y)])));
     let run = FnDecl { pure: false, ..once("relay", &reads) };
     Component { inputs, outputs: vec![steps("out")], functions: vec![run], ..Component::new("A planted part.", new) }
 }
@@ -481,13 +484,13 @@ fn count(name: &'static str) -> Port {
 struct Counts;
 impl DynNode for Counts {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, Count(first(io, 0)));
+        io.write(Out::out, Count(first(io, In::x)));
     }
 }
 
 fn counts() -> Component {
     let new = mr_core::node_maker(|_| Box::new(Counts));
-    Component { inputs: vec![words("x")], outputs: vec![count("out").carries("x")], functions: vec![once("number", &[0])], ..Component::new("A planted part.", new) }
+    Component { inputs: vec![words("x")], outputs: vec![count("out").carries(In::x)], functions: vec![once("number", &[0])], ..Component::new("A planted part.", new) }
 }
 
 /// `sums` reading as its `z` the word of `from`, as a number.
@@ -503,23 +506,23 @@ fn numbered<'s>(s: &'s Structure, sums: Node<'s>, from: Output<'s>) {
 struct Summing([u32; 2]);
 impl DynNode for Summing {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.input::<Steps>(2).0.iter().for_each(|&k| self.0[k as usize - 1] += 1);
-        io.put(0, Words(vec![self.0[0], self.0[1], io.input::<Count>(3).0]));
+        io.read::<Steps>(In::p).0.iter().for_each(|&k| self.0[k as usize - 1] += 1);
+        io.write(Out::out, Words(vec![self.0[0], self.0[1], io.read::<Count>(In::z).0]));
     }
 }
 
 fn summing() -> Component {
     let f = FnDecl { pure: false, ..once("sum", &[0, 1, 2, 3]) };
     let inputs = vec![steps("c"), steps("d"), steps("p"), count("z")];
-    Component { inputs, outputs: vec![words("out").carries("p").carries("z")], functions: vec![f], ..Component::new("A planted part.", mr_core::node_maker(|_| Box::new(Summing::default()))) }
+    Component { inputs, outputs: vec![words("out").carries(In::p).carries(In::z)], functions: vec![f], ..Component::new("A planted part.", mr_core::node_maker(|_| Box::new(Summing::default()))) }
 }
 
 /// How many steps arrived at its input `x`, which it has with `shine`.
 struct Looking(bool);
 impl DynNode for Looking {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let steps = if self.0 { io.input::<Steps>(0).0.len() } else { 0 };
-        io.put(0, Words(vec![steps as u32]));
+        let steps = if self.0 { io.read::<Steps>(In::x).0.len() } else { 0 };
+        io.write(Out::out, Words(vec![steps as u32]));
     }
 }
 
@@ -534,7 +537,7 @@ fn looking() -> Component {
 struct Passing;
 impl DynNode for Passing {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, Steps(io.input::<Steps>(0).0.clone()));
+        io.write(Out::out, Steps(io.read::<Steps>(In::x).0.clone()));
     }
 }
 
@@ -547,7 +550,7 @@ fn passing() -> Component {
 struct Merging;
 impl DynNode for Merging {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, Steps([0, 1].map(|i| io.input::<Steps>(i).0.clone()).concat()));
+        io.write(Out::out, Steps([In::x, In::y].map(|input| io.read::<Steps>(input).0.clone()).concat()));
     }
 }
 
@@ -561,7 +564,7 @@ fn merging() -> Component {
 struct Handing;
 impl DynNode for Handing {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, Words(io.input::<Words>(0).0.clone()));
+        io.write(Out::out, Words(io.read::<Words>(In::x).0.clone()));
     }
 }
 
@@ -569,7 +572,7 @@ impl DynNode for Handing {
 struct Trailing;
 impl DynNode for Trailing {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, Words(vec![first(io, 0) + first(io, 1)]));
+        io.write(Out::out, Words(vec![first(io, In::x) + first(io, In::last)]));
     }
 }
 
@@ -596,8 +599,8 @@ impl DynNode for Storing {
     fn call(&mut self, f: usize, io: &mut Io) {
         let held = self.0;
         match f {
-            0 => self.0 = first(io, 0),
-            _ => io.put::<Opened>(0, std::sync::Arc::new(move || held)),
+            0 => self.0 = first(io, In::x),
+            _ => io.write::<Opened>(Out::out, std::sync::Arc::new(move || held)),
         }
     }
     fn words(&self) -> Vec<Vec<u32>> {
@@ -618,7 +621,7 @@ fn storing() -> Component {
     let store = FnDecl { writes: vec![Write::State], ..once("store", &[0]) };
     let give = FnDecl {
         reads: vec![Read::State],
-        writes: vec![Write::Output { port: 0, how: Out::Callable }],
+        writes: vec![Out::out.write(mr_core::Out::Callable)],
         apis: vec![apis().0],
         ..FnDecl::new("give", Domain::Open)
     };
@@ -630,8 +633,8 @@ fn storing() -> Component {
 struct Asking;
 impl DynNode for Asking {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let glow = io.input::<Opened>(1)();
-        io.put(0, Words(vec![first(io, 0) + glow]));
+        let glow = io.read::<Opened>(In::glow)();
+        io.write(Out::out, Words(vec![first(io, In::x) + glow]));
     }
 }
 
@@ -648,9 +651,9 @@ fn counting_stored() -> Component {
             match f {
                 0 => {
                     STORED.fetch_add(1, Ordering::SeqCst);
-                    self.0 += io.input::<Steps>(0).0.len() as u32;
+                    self.0 += io.read::<Steps>(In::c).0.len() as u32;
                 }
-                _ => io.put::<Opened>(0, std::sync::Arc::new(move || held)),
+                _ => io.write::<Opened>(Out::out, std::sync::Arc::new(move || held)),
             }
         }
     }
@@ -665,15 +668,15 @@ fn adapting(late: bool) -> Component {
     struct Adapting(bool);
     impl DynNode for Adapting {
         fn call(&mut self, _: usize, io: &mut Io) {
-            let of = io.input::<Opened>(0).clone();
+            let of = io.read::<Opened>(In::of).clone();
             match self.0 {
-                false => io.put::<Opened>(0, std::sync::Arc::new(move || of() + 1)),
-                true => io.put(0, Words(vec![of().max(first(io, 1))])),
+                false => io.write::<Opened>(Out::out, std::sync::Arc::new(move || of() + 1)),
+                true => io.write(Out::out, Words(vec![of().max(first(io, In::last))])),
             }
         }
     }
     let calls = Read::Input { input: 0, how: Access::Calls };
-    let give = Write::Output { port: 0, how: Out::Callable };
+    let give = Write::Output { port: 0, how: mr_core::Out::Callable };
     let mut c = Component::new("A planted part.", mr_core::node_maker(move |_| Box::new(Adapting(late))));
     c.inputs = vec![opened("of")];
     if late {
@@ -692,7 +695,7 @@ fn adapting(late: bool) -> Component {
 fn asking() -> Component {
     let glow = opened("glow");
     let mut run = once("ask", &[0]);
-    run.reads.push(Read::Input { input: 1, how: Access::Calls });
+    run.reads.push(In::glow.read(Access::Calls));
     let new = mr_core::node_maker(|_| Box::new(Asking));
     Component { inputs: vec![words("x"), glow], outputs: vec![words("out")], functions: vec![run], ..Component::new("A planted part.", new) }
 }
@@ -701,7 +704,7 @@ fn asking() -> Component {
 fn handing(inputs: &[&'static str], new: fn() -> Box<dyn DynNode>) -> Component {
     let reads: Vec<usize> = (0..inputs.len()).collect();
     let inputs = inputs.iter().map(|n| words(n)).collect();
-    Component { inputs, outputs: vec![words("out").carries("x")], functions: vec![once("hand", &reads)], ..Component::new("A planted part.", mr_core::node_maker(move |_| new())) }
+    Component { inputs, outputs: vec![words("out").carries(In::x)], functions: vec![once("hand", &reads)], ..Component::new("A planted part.", mr_core::node_maker(move |_| new())) }
 }
 
 /// How many steps its input `c` gave so far: its state, which it declares; given as words where
@@ -712,10 +715,10 @@ struct Adding {
 }
 impl DynNode for Adding {
     fn call(&mut self, _: usize, io: &mut Io) {
-        self.sum += io.input::<Steps>(0).0.len() as u32;
+        self.sum += io.read::<Steps>(In::c).0.len() as u32;
         match self.beside {
-            false => io.put(0, Count(self.sum)),
-            true => io.put(0, Words(vec![self.sum])),
+            false => io.write(Out::out, Count(self.sum)),
+            true => io.write(Out::out, Words(vec![self.sum])),
         }
     }
     fn words(&self) -> Vec<Vec<u32>> {
@@ -727,14 +730,14 @@ impl DynNode for Adding {
 struct Pairing;
 impl DynNode for Pairing {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, Words(vec![io.input::<Count>(1).0, first(io, 0)]));
+        io.write(Out::out, Words(vec![io.read::<Count>(In::z).0, first(io, In::x)]));
     }
 }
 
 fn pairing() -> Component {
     let inputs = vec![words("x"), count("z")];
     let new = mr_core::node_maker(|_| Box::new(Pairing));
-    Component { inputs, outputs: vec![words("out").carries("x")], functions: vec![once("pair", &[0, 1])], ..Component::new("A planted part.", new) }
+    Component { inputs, outputs: vec![words("out").carries(In::x)], functions: vec![once("pair", &[0, 1])], ..Component::new("A planted part.", new) }
 }
 
 /// [`Adding`], reading words `x` too where `beside`.
@@ -759,8 +762,8 @@ fn keeping() -> Component {
     impl DynNode for Keeping {
         fn call(&mut self, _: usize, io: &mut Io) {
             KEPT.fetch_add(1, Ordering::SeqCst);
-            self.0 += io.input::<Steps>(0).0.len() as u32;
-            io.put(0, Words(vec![self.0]));
+            self.0 += io.read::<Steps>(In::c).0.len() as u32;
+            io.write(Out::out, Words(vec![self.0]));
         }
         fn words(&self) -> Vec<Vec<u32>> {
             vec![vec![self.0]]
@@ -781,13 +784,13 @@ fn tallying() -> Component {
     impl DynNode for Tallying {
         fn call(&mut self, _: usize, io: &mut Io) {
             CALLS[self.0].fetch_add(1, Ordering::SeqCst);
-            io.put(0, Words(io.input::<Words>(0).0.clone()));
+            io.write(Out::out, Words(io.read::<Words>(In::x).0.clone()));
         }
     }
     let x = words("x");
     let knobs = vec![mr_core::KnobDecl { name: "tag", doc: "which count", ..mr_core::KnobDecl::NONE }];
     let new = mr_core::node_maker(|k| Box::new(Tallying(k.get("tag") as usize)));
-    Component { inputs: vec![x], outputs: vec![words("out").carries("x")], knobs, functions: vec![once("tally", &[0])], ..Component::new("A planted part.", new) }
+    Component { inputs: vec![x], outputs: vec![words("out").carries(In::x)], knobs, functions: vec![once("tally", &[0])], ..Component::new("A planted part.", new) }
 }
 
 /// A planted view of one Rust type whatever features it requests, no form of it saying which.
@@ -823,12 +826,12 @@ fn bag(name: &'static str) -> Port {
 struct Bagging(bool);
 impl DynNode for Bagging {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, Bag { held: mr_core::PartBits::from(self.0), words: vec![1] });
+        io.write(Out::out, Bag { held: mr_core::PartBits::from(self.0), words: vec![1] });
     }
 }
 
 fn bagging() -> Component {
-    let new = mr_core::node_maker(|k| Box::new(Bagging(k.output_holds(0, "more"))));
+    let new = mr_core::node_maker(|k| Box::new(Bagging(k.gives(Out::out, "more"))));
     Component { outputs: vec![bag("out").gives("more")], functions: vec![once("bag", &[])], ..Component::new("A planted part.", new) }
 }
 
@@ -837,9 +840,9 @@ fn bagging() -> Component {
 struct Peeking(bool);
 impl DynNode for Peeking {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let bag = io.input::<Bag>(0);
+        let bag = io.read::<Bag>(In::x);
         let seen = vec![u32::from(bag.held != 0), bag.words.len() as u32, u32::from(self.0)];
-        io.put(0, Words(seen));
+        io.write(Out::out, Words(seen));
     }
 }
 
@@ -858,7 +861,7 @@ fn flagging() -> Component {
     let f = FEATURES[0];
     let new = mr_core::node_maker(move |k| Box::new(planted::asked::Asker(u32::from(k.with(f.name)))));
     let inputs = vec![planted::list("size", apis()), bag("x").reads_with("more", f), Port { name: "view", ..glance(0) }.reads(f.name)];
-    let run = FnDecl { apis: vec![apis().0], ..planted::over_frame("asked", &[], apis()) };
+    let run = FnDecl { apis: vec![apis().0], ..planted::over_frame("asked", vec![], Out::out, apis()) };
     let (outputs, code) = (vec![planted::list("out", apis())], vec![(apis().0, CODE)]);
     Component { inputs, outputs, functions: vec![run], code, ..Component::new("A planted part.", new) }
 }
@@ -866,7 +869,7 @@ fn flagging() -> Component {
 /// Over the frame its input `x` plus 5.
 fn five_more() -> Component {
     let inputs = ["size", "unread", "x"].map(|n| planted::list(n, apis())).to_vec();
-    let run = FnDecl { apis: vec![apis().0], ..planted::over_frame("plain", &[2], apis()) };
+    let run = FnDecl { apis: vec![apis().0], ..planted::over_frame("plain", vec![In::x.read(Access::AtOwn)], Out::out, apis()) };
     let (outputs, code) = (vec![planted::list("out", apis())], vec![(apis().0, planted::asked::PLAIN)]);
     let new = mr_core::node_maker(|_| Box::new(planted::asked::Plain));
     Component { inputs, outputs, functions: vec![run], code, ..Component::new("A planted part.", new) }
@@ -897,7 +900,7 @@ fn planted_library() -> Library {
         ("steps_later", mr_core::component_maker(steps_later)),
         ("striding", mr_core::component_maker(striding)),
         ("relays", mr_core::component_maker(|| relaying(true, false))),
-        ("relays_on", mr_core::component_maker(|| Component { outputs: vec![steps("out").carries("x")], ..relaying(true, false) })),
+        ("relays_on", mr_core::component_maker(|| Component { outputs: vec![steps("out").carries(In::x)], ..relaying(true, false) })),
         ("relays_more", mr_core::component_maker(|| relaying(true, true))),
         ("relays_shown", mr_core::component_maker(|| relaying(false, true))),
         ("sums", mr_core::component_maker(summing)),
@@ -1081,7 +1084,7 @@ fn a_knob_of_a_node_switched_away_is_set_before_it_is_switched_to() {
     struct Stated(u32);
     impl DynNode for Stated {
         fn call(&mut self, _: usize, io: &mut Io) {
-            io.put(0, Words(vec![self.0]));
+            io.write(Out::out, Words(vec![self.0]));
         }
     }
     let states = || Component {
@@ -2793,10 +2796,10 @@ fn wished(name: &'static str) -> Port {
 struct Loading(u32, u32);
 impl DynNode for Loading {
     fn call(&mut self, _: usize, io: &mut Io) {
-        self.0 += io.input::<Steps>(0).0.len() as u32;
-        let heard = io.value(1).and_then(|v| v.downcast_ref::<Wished>().expect("a wish").0.first().copied());
+        self.0 += io.read::<Steps>(In::c).0.len() as u32;
+        let heard = io.read_value(In::wanted).and_then(|v| v.downcast_ref::<Wished>().expect("a wish").0.first().copied());
         self.1 = heard.unwrap_or(self.1);
-        io.put(0, Loaded(vec![self.0, self.1]));
+        io.write(Out::out, Loaded(vec![self.0, self.1]));
     }
     fn words(&self) -> Vec<Vec<u32>> {
         vec![vec![self.0, self.1]]
@@ -2807,10 +2810,10 @@ impl DynNode for Loading {
 struct Wishing(bool);
 impl DynNode for Wishing {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let glow = if self.0 { first(io, 1) } else { 0 };
-        let took = io.input::<Loaded>(0).0.clone();
-        io.put(0, Words([took, vec![glow]].concat()));
-        io.put(1, Wished(vec![glow + 1]));
+        let glow = if self.0 { first(io, In::glow) } else { 0 };
+        let took = io.read::<Loaded>(In::r#in).0.clone();
+        io.write(Out::out, Words([took, vec![glow]].concat()));
+        io.write(Out::wish, Wished(vec![glow + 1]));
     }
 }
 
@@ -2824,7 +2827,7 @@ fn answered_back(mut lib: Library) -> Library {
             planted::sight::sight("view", apis().0, apis().1).reads(f.name),
         ];
         let mut run = once("wish", &[0, 1]);
-        run.writes.push(Write::Output { port: 1, how: Out::One });
+        run.writes.push(Out::wish.write(mr_core::Out::One));
         let new = mr_core::node_maker(move |k| Box::new(Wishing(k.with(f.name))));
         Component { inputs, outputs: vec![words("out"), wished("wish").says("in")], functions: vec![run], ..Component::new("A planted part.", new) }
     };
@@ -3255,7 +3258,7 @@ impl DynNode for Ticking {
             return;
         }
         let n = self.0;
-        io.put::<Asked>(0, std::sync::Arc::new(move |x: u32| x + n));
+        io.write::<Asked>(Out::f, std::sync::Arc::new(move |x: u32| x + n));
     }
     fn words_version(&self) -> u64 {
         self.0.into()
@@ -3269,9 +3272,9 @@ impl DynNode for Ticking {
 struct Piling;
 impl DynNode for Piling {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let of = |i: usize| io.input::<Vec<u32>>(i).first().copied().unwrap_or(0);
-        let sum = of(0) + of(1);
-        io.put(0, vec![sum]);
+        let of = |input| io.read::<Vec<u32>>(input).first().copied().unwrap_or(0);
+        let sum = of(In::x) + of(In::last);
+        io.write(Out::out, vec![sum]);
     }
 }
 
@@ -3287,7 +3290,7 @@ fn ticked() -> Library {
         let tick = FnDecl { reads: vec![Read::State], writes: vec![Write::State], pure: false, ..once("tick", &[]) };
         let open = FnDecl {
             reads: vec![Read::State],
-            writes: vec![Write::Output { port: 0, how: Out::Callable }],
+            writes: vec![Write::Output { port: 0, how: mr_core::Out::Callable }],
             apis: vec![apis().0, apis().1],
             ..FnDecl::new("f", Domain::Open)
         };

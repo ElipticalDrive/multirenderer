@@ -19,7 +19,8 @@ use crate::edges::{
 };
 use crate::directions;
 use crate::nodes::sky_opennesses::{self, Around};
-use mr_core::{Component, DynNode, FnDecl, Io, Members, Out, Ray, Write};
+use crate::nodes::sky_opennesses::Out;
+use mr_core::{Component, DynNode, FnDecl, Io, Members, OutputRole, Ray};
 
 /// The node: its occlusion rays per point, how far each goes, the most surfaces met along one and the
 /// features it is made with.
@@ -90,8 +91,8 @@ materials::kept_featured!(openness, truth<Q: Finds>(node: &Node, query: Q) -> im
 impl DynNode for Node {
     fn call(&mut self, function: usize, io: &mut Io) {
         match function {
-            0 => sky_opennesses::run(io, 0, self.features, |q, pics, through| openness(self, q, self.features, pics, through)),
-            _ => sky_opennesses::run(io, 1, self.features, |q, pics, through| truth(self, q, self.features, pics, through)),
+            0 => sky_opennesses::run(io, Out::openness, self.features, |q, pics, through| openness(self, q, self.features, pics, through)),
+            _ => sky_opennesses::run(io, crate::truth::Out::truth, self.features, |q, pics, through| truth(self, q, self.features, pics, through)),
         }
     }
 }
@@ -114,10 +115,10 @@ pub type Is<'s> = crate::nodes::sky_opennesses::SkyOpennesses<'s>;
 
 pub fn component() -> Component {
     let openness = sky_opennesses::function(vec!["scalar"]);
-    let truth = FnDecl { name: "truth", writes: vec![Write::Output { port: 1, how: Out::Callable }], ..openness.clone() };
+    let truth = FnDecl { name: "truth", writes: vec![crate::truth::Out::truth.write(mr_core::Out::Callable)], ..openness.clone() };
     crate::featured::by_view(Component {
         inputs: sky_opennesses::ports(),
-        outputs: vec![sky_openness::port("openness"), sky_openness::port("truth").truth_of("openness")],
+        outputs: vec![sky_openness::port(Out::openness), sky_openness::port(crate::truth::Out::truth).truth_of(Out::openness)],
         knobs: vec![knobs::occlusion_rays::occlusion_rays(4.0), knobs::occlusion_rays::reach(2.0), layers_knob(8.0)],
         functions: vec![openness, truth],
         code: vec![("scalar", materials::kept_code!("openness" and "truth"; []; [transparency]))],

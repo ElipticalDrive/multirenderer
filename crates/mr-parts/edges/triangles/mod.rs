@@ -12,7 +12,11 @@ pub mod trees;
 use std::sync::Arc;
 
 use crate::spot::Strides;
-use mr_core::{Across, ApiType, Category, Chosen, Difference, Element, ElementPart, Field, Has, Io, Members, Nil, Not, Number, Parts, Port, Role, Set, Stored, TypePart, math::rounding_steps};
+use mr_core::{
+    Across, ApiType, Category, Chosen, Difference, Element, ElementPart, Field, Has, InputRole, Io,
+    Members, Nil, Not, Number, OutputRole, Parts, Port, Role, Set, Stored, TypePart,
+    math::rounding_steps,
+};
 
 /// The WGSL of a triangle list a component keeps in its storage `$self.tris` (ten words each, as
 /// [`Triangle`]'s stored form): `fn $self.corner(k, c) -> vec3<f32>`, triangle `k`'s corner `c`.
@@ -829,8 +833,8 @@ fn variant(held: mr_core::PartBits) -> Port {
 }
 
 /// The bits of the parts the value on output `output` holds, as its node's knobs say.
-pub(crate) fn held_out(k: &mr_core::Knobs, output: usize) -> mr_core::PartBits {
-    PARTS.iter().enumerate().filter(|(_, p)| k.output_holds(output, p.name)).fold(0, |m, (b, _)| m | 1 << b)
+pub(crate) fn held_out(k: &mr_core::Knobs, output: impl OutputRole) -> mr_core::PartBits {
+    PARTS.iter().enumerate().filter(|(_, p)| k.gives(output, p.name)).fold(0, |m, (b, _)| m | 1 << b)
 }
 
 /// A port carrying triangles (as declared: holding no part); stored, one `Triangle` per item.
@@ -847,14 +851,14 @@ pub(crate) fn holding(held: mr_core::PartBits, plain: Vec<Triangle>, coordinates
 }
 
 /// Writes the mesh [`holding`] makes to output `output` of `io`.
-pub fn give(io: &mut Io, output: usize, held: mr_core::PartBits, plain: Vec<Triangle>, coordinates: impl Fn(usize, &Triangle) -> Option<Cornered>) {
-    io.put(output, holding(held, plain, coordinates));
+pub fn give(io: &mut Io, output: impl OutputRole, held: mr_core::PartBits, plain: Vec<Triangle>, coordinates: impl Fn(usize, &Triangle) -> Option<Cornered>) {
+    io.write(output, holding(held, plain, coordinates));
 }
 
-/// The triangles on input `i` of `io` as declared, holding no part (a reader not reading a part
+/// The triangles on the input `from` of `io` as declared, holding no part (a reader not reading a part
 /// another reader of the same value asks for): the triangles given, not copied.
-pub fn input(io: &Io, i: usize) -> Value {
-    io.input::<Value>(i).narrowed(0)
+pub fn input(io: &Io, from: impl InputRole) -> Value {
+    io.read::<Value>(from).narrowed(0)
 }
 
 /// Triangle `e` as one holding the parts of `B`, the parts both hold kept, for built code whose

@@ -6,7 +6,8 @@ use std::sync::Arc;
 use crate::edges::the_world::materials::transmission::{self, Transmission};
 use crate::random::{self, hash, number};
 use crate::setting;
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, Out, Read, Write};
+use crate::nodes::transmission_source::Out;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, OutputRole, Read, Write};
 
 struct Node {
     seed: u32,
@@ -19,7 +20,7 @@ impl DynNode for Node {
         let s = random::of_frame(self.seed, self.frame);
         let list = (0..self.count).map(|k| Transmission { share: number(hash(s ^ k), 0.0, 1.0, &[0.0, 1.0]) }).collect();
         self.frame += 1;
-        io.put::<transmission::Value>(0, Arc::new(list));
+        io.write::<transmission::Value>(Out::transmission, Arc::new(list));
     }
 }
 
@@ -27,11 +28,11 @@ pub type Is<'s> = crate::nodes::transmission_source::TransmissionSource<'s>;
 
 pub fn component() -> Component {
     Component {
-        outputs: vec![crate::edges::the_world::port("transmission").gives("materials.transmission")],
+        outputs: vec![crate::edges::the_world::port(Out::transmission).gives("materials.transmission")],
         knobs: vec![setting::seed(1.0, "which numbers"), setting::count("count", 8.0, (0.0, 1024.0), "materials given one")],
         functions: vec![FnDecl {
             reads: vec![Read::State],
-            writes: vec![Write::State, Write::Output { port: 0, how: Out::Emit }],
+            writes: vec![Write::State, Out::transmission.write(mr_core::Out::Emit)],
             apis: vec!["scalar"],
             ..FnDecl::new("transmission", Domain::Once)
         }],

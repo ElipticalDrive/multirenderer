@@ -7,7 +7,8 @@
 //! it.
 use crate::edges::triangles::{self, Cornered, Triangle, none, rectangle};
 use crate::picked;
-use mr_core::{Component, FnDecl, KnobDecl, Knobs, Out};
+use crate::nodes::triangles_source::Out;
+use mr_core::{Component, FnDecl, KnobDecl, Knobs};
 
 type Corners = [[f32; 3]; 3];
 
@@ -42,7 +43,7 @@ fn meshes() -> Vec<(&'static str, Vec<Triangle>)> {
 
 /// The meshes the knobs keep, holding the parts asked for.
 fn kept(k: &Knobs) -> picked::Cases<triangles::Value> {
-    let held = triangles::held_out(k, 0);
+    let held = triangles::held_out(k, Out::triangles);
     let all = meshes().into_iter().map(|(why, mesh)| (why, triangles::holding(held, mesh, |k, _| Some(coordinates(k))))).collect();
     match k.get("touch") as u32 {
         0 => all,
@@ -64,7 +65,7 @@ pub fn component() -> Component {
     picked::component(
         "Meshes picked by hand, one a frame.",
         triangles::port("triangles").gives(triangles::COORDINATES).within(triangles::TOUCHING, &[("touch", 1.0)]).within(triangles::CROWDED, &[("touch", 2.0)]),
-        FnDecl { apis: vec!["scalar"], ..picked::give(Out::Emit) },
+        FnDecl { apis: vec!["scalar"], ..picked::give(mr_core::Out::Emit) },
         1.0,
         vec![KnobDecl { name: "touch", default: Some(0.0), doc: "1: those alone whose triangles touch on the cell grid; 2: of those, the ones near the origin with legs of 1, 2 or 4 cells", step: 1.0, ..Default::default() }],
         kept,

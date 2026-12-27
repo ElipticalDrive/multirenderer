@@ -14,6 +14,7 @@ use crate::edges::{
     the_world::materials,
     ray_query::{Hit, Orientation},
 };
+use crate::nodes::shading::Out;
 use mr_core::{Members, Component, DynNode, Has, Io, Nil};
 use crate::image::Rgb;
 use crate::nodes::shading;
@@ -49,7 +50,7 @@ pub type Is<'s> = crate::nodes::shading::Shading<'s>;
 pub fn component() -> Component {
     crate::featured::by_view(Component {
         inputs: shading::ports(crate::edges::the_world::port("sky").reads("lighting.sky")),
-        outputs: vec![field::port::<Rgb>("colour")],
+        outputs: vec![field::port::<Rgb>(Out::colour)],
         functions: vec![shading::function(vec!["scalar"])],
         meta: &[("is", "reference")],
         known: mr_core::known_maker(known::answers),

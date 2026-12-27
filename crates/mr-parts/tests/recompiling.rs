@@ -7,12 +7,13 @@ use mr_testing::{recorded, sorted_words, unopened};
 use mr_core::compile::said;
 
 use mr_core::{
-    Builds, Component, DynNode, FnDecl, BuiltStructure, KnobDecl, Knobs,
-    Library,
-    Options, Port, Program, Why,
+    Access, Builds, Component, DynNode, FnDecl, BuiltStructure, InputRole, KnobDecl, Knobs, Library,
+    Options, Port, Program, Read, Why,
 };
 use mr_parts::planted;
 use mr_testing::{built, placed};
+
+mr_core::roles! { in { x } out { out } }
 
 const SIZE: [u32; 2] = [16, 12];
 
@@ -25,9 +26,9 @@ fn list(name: &'static str) -> Port {
     planted::list(name, apis())
 }
 
-/// A function over the frame (stated by input 0), reading inputs `reads` at its own index.
-fn over_frame(name: &'static str, reads: &[usize]) -> FnDecl {
-    planted::over_frame(name, reads, apis())
+/// A function over the frame reading `reads`.
+fn over_frame(name: &'static str, reads: Vec<Read>) -> FnDecl {
+    planted::over_frame(name, reads, Out::out, apis())
 }
 
 const ASKED: &str = "
@@ -52,7 +53,7 @@ fn component(inputs: Vec<Port>, f: FnDecl, new: fn(&Knobs) -> Box<dyn DynNode>, 
 
 /// Asks `precision` of its view.
 fn asker() -> Component {
-    component(vec![list("size"), view("view")], over_frame("asked", &[]), planted::asked::new, planted::asked::CODE, ASKED)
+    component(vec![list("size"), view("view")], over_frame("asked", vec![]), planted::asked::new, planted::asked::CODE, ASKED)
 }
 
 /// Adds 5 to its input `x` over the frame, asking no knob: the knob reaches it, a change
@@ -60,13 +61,13 @@ fn asker() -> Component {
 fn plain_view() -> Component {
     let new = |_: &Knobs| -> Box<dyn DynNode> { Box::new(planted::asked::Plain) };
     let code = planted::asked::PLAIN;
-    component(vec![list("size"), view("view"), list("x")], over_frame("plain", &[2]), new, code, PLAIN)
+    component(vec![list("size"), view("view"), list("x")], over_frame("plain", vec![In::x.read(Access::AtOwn)]), new, code, PLAIN)
 }
 
 /// Asks `precision` of two views.
 fn two_views() -> Component {
     let inputs = vec![list("size"), view("a"), view("b")];
-    component(inputs, over_frame("asked", &[]), planted::asked::new, planted::asked::CODE, ASKED)
+    component(inputs, over_frame("asked", vec![]), planted::asked::new, planted::asked::CODE, ASKED)
 }
 
 /// [`asker`] with a knob of its own named `name`.

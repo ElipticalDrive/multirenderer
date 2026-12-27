@@ -10,6 +10,7 @@
 //! taken in f32, row by row, and divided once by the weights'.
 use crate::edges::{camera_data::View, field};
 use crate::image::Rgb;
+use crate::nodes::resampled::{In, Out};
 use mr_core::{Component, DynNode, Io};
 
 pub struct Node;
@@ -109,8 +110,8 @@ impl Node {
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let from = *io.input::<View>(1);
-        field::window::run(self, io, |node, px, size, colours| Self::mean(node, px, size, colours, &from));
+        let from = *io.read::<View>(In::from);
+        field::window::run(self, io, (In::colour, Out::colour), |node, px, size, colours| Self::mean(node, px, size, colours, &from));
     }
 }
 
@@ -119,7 +120,7 @@ pub type Is<'s> = crate::nodes::resampled::Resampled<'s>;
 pub fn component() -> Component {
     Component {
         inputs: crate::nodes::resampled::inputs(),
-        outputs: vec![field::port::<Rgb>("colour").carries("colour")],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
         functions: vec![crate::nodes::resampled::function("mean", vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{Node::mean}"))],
         meta: &[("is", "technique")],

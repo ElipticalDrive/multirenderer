@@ -10,6 +10,8 @@ use mr_core::check::{Sampling, check, has_reference};
 use mr_core::meta::meaning;
 use mr_core::{Component, Cursor, Library, Meaning};
 
+mr_core::roles! { out { volume } }
+
 /// A volume answering as the one inside but for what is planted.
 struct Lying {
     inner: voxel_volume::Value,
@@ -65,9 +67,9 @@ fn planted(name: &str, empty: bool, cursor: bool) -> Component {
     c.new = mr_core::node_maker(move |k| {
         around(new(k), move |inner, f, io| {
             inner.call(f, io);
-            if let Some(v) = io.take_output(0) {
+            if let Some(v) = io.take_written(Out::volume) {
                 let inner = v.downcast::<voxel_volume::Value>().expect("a volume").as_ref().clone();
-                io.put::<voxel_volume::Value>(0, Arc::new(Lying { inner, empty, cursor }));
+                io.write::<voxel_volume::Value>(Out::volume, Arc::new(Lying { inner, empty, cursor }));
             }
         })
     });

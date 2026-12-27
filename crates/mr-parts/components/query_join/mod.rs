@@ -3,7 +3,8 @@
 //! place that casts rays).
 
 use crate::edges::ray_query::{self, Finds, Hit, Members, Reach};
-use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Ray, Read, Write};
+use crate::nodes::query_pair::{In, Out};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole, Ray};
 
 pub struct Join<A, B>(A, B);
 
@@ -38,8 +39,8 @@ pub fn cast<A, B>(_: &Node, first: A, second: B) -> Join<A, B> {
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let (first, second) = (ray_query::input(io, 0), ray_query::input(io, 1));
-        ray_query::put(io, 0, cast(self, first, second));
+        let (first, second) = (ray_query::input(io, In::first), ray_query::input(io, In::second));
+        ray_query::put(io, Out::query, cast(self, first, second));
     }
 }
 
@@ -47,11 +48,11 @@ pub type Is<'s> = crate::nodes::query_pair::QueryPair<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![ray_query::port("first"), ray_query::port("second")],
-        outputs: vec![ray_query::port("query").carries("first").carries("second")],
+        inputs: vec![ray_query::port(In::first), ray_query::port(In::second)],
+        outputs: vec![ray_query::port(Out::query).carries(In::first).carries(In::second)],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::Calls }, Read::Input { input: 1, how: Access::Calls }],
-            writes: vec![Write::Output { port: 0, how: Out::Callable }],
+            reads: vec![In::first.read(Access::Calls), In::second.read(Access::Calls)],
+            writes: vec![Out::query.write(mr_core::Out::Callable)],
             apis: vec!["scalar", "wgsl"],
             ..FnDecl::new("cast", Domain::Open)
         }],

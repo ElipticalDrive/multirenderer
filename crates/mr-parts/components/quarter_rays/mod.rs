@@ -17,7 +17,8 @@ use crate::edges::{
     tiles::{self, Tile},
     voxel_volume,
 };
-use mr_core::{Access, Combine, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
+use crate::nodes::tiled_hits::{In, Out};
+use mr_core::{Access, Combine, Component, DynNode, FnDecl, InputRole, Io, OutputRole};
 
 pub struct Node {
     tmax: f32,
@@ -70,36 +71,36 @@ impl DynNode for Node {
 
 fn run(node: &Node, io: &mut Io) {
     let held = Held::new(node.held);
-    let cam: &camera::Value = io.input(0);
-    let query = ray_query::input(io, 2);
-    let tiles: &tiles::Value = io.input(3);
+    let cam: &camera::Value = io.read(In::camera);
+    let query = ray_query::input(io, In::query);
+    let tiles: &tiles::Value = io.read(In::tiles);
     let screen = io.extent;
     let (children, values) = ray_query::settled(held, screen[0] as usize * screen[1] as usize, tiles.iter(), |i, count, t, out, landed| {
         quarter(node, i, count, screen, &**cam, &query, t, out, landed, (held, held))
     });
-    io.put::<tiles::Value>(0, Arc::new(children));
-    io.put::<laid::Value>(1, Arc::new(laid::HitField::of(held.bits(), &values)));
+    io.write::<tiles::Value>(Out::children, Arc::new(children));
+    io.write::<laid::Value>(Out::hits, Arc::new(laid::HitField::of(held.bits(), &values)));
 }
 
 pub type Is<'s> = crate::nodes::tiled_hits::TiledHits<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![camera::port("camera"), voxel_volume::port("volume"), ray_query::port("query"), tiles::port("tiles").starts_as("first"), camera_data::port("view"), tiles::port("first").optional()],
-        outputs: vec![tiles::port("children"), ray_query::casting(field::parted::<ray_query::Hits>("hits").carries("query"))],
+        inputs: vec![camera::port(In::camera), voxel_volume::port(In::volume), ray_query::port(In::query), tiles::port(In::tiles).starts_as(In::first), camera_data::port(In::view), tiles::port(In::first).optional()],
+        outputs: vec![tiles::port(Out::children), ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).carries(In::query))],
         knobs: vec![EDGE.knob(0.0), ray_query::rank_knob(0.0)],
         functions: vec![FnDecl {
             reads: vec![
-                Read::Input { input: 0, how: Access::Calls },
-                Read::Input { input: 2, how: Access::Calls },
-                Read::Input { input: 3, how: Access::AtOwn },
+                In::camera.read(Access::Calls),
+                In::query.read(Access::Calls),
+                In::tiles.read(Access::AtOwn),
             ],
             writes: vec![
-                Write::Output { port: 0, how: Out::Work },
-                Write::Output { port: 1, how: Out::Scatter(Combine::Unique, Extent { input: 4, shape: &camera_data::PIXELS }) },
+                Out::children.write(mr_core::Out::Work),
+                Out::hits.write(mr_core::Out::Scatter(Combine::Unique, In::view.extent(&camera_data::PIXELS))),
             ],
             apis: vec!["scalar"],
-            ..FnDecl::new("quarter", Domain::Items { input: 3 })
+            ..FnDecl::new("quarter", In::tiles.items())
         }],
         code: vec![("scalar", ray_query::holdings_code!("quarter", "hits", "query"))],
         meta: &[("is", "reference")],
@@ -107,7 +108,7 @@ pub fn component() -> Component {
         cases: mr_core::Cases { covers: vec![mr_core::Covers::of(EDGE)], rank: Some(ray_query::RANK), ..Default::default() },
         ..Component::new(
             "Reference: tiles quartered down to pixels, every pixel cast; no culling.",
-            mr_core::node_maker(|k| Box::new(Node { tmax: camera_data::far(k), any_side: k.get("edge") > 0.0, rank: k.get("rank") as usize, held: ray_query::held_out(k, 1) })),
+            mr_core::node_maker(|k| Box::new(Node { tmax: camera_data::far(k), any_side: k.get("edge") > 0.0, rank: k.get("rank") as usize, held: ray_query::held_out(k, Out::hits) })),
         )
     }
 }

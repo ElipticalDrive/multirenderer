@@ -8,7 +8,8 @@
 //! what a face looking down does: 0.4 facing up, 0.2 facing sideways, 0 facing down.
 use crate::edges::the_world::lighting::sky::Lights;
 use crate::edges::the_world::lighting::lights::day::{self, Day};
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, Out, Write};
+use crate::nodes::lights_source::Out;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, OutputRole};
 
 /// The lights and sky of `d`.
 pub fn lights(d: &Day) -> Lights {
@@ -24,7 +25,7 @@ struct Node(Day);
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put::<Lights>(0, lights(&self.0));
+        io.write::<Lights>(Out::sky, lights(&self.0));
     }
 }
 
@@ -32,10 +33,10 @@ pub type Is<'s> = crate::nodes::lights_source::LightsSource<'s>;
 
 pub fn component() -> Component {
     Component {
-        outputs: vec![crate::edges::the_world::port("sky").gives("lighting.sky")],
+        outputs: vec![crate::edges::the_world::port(Out::sky).gives("lighting.sky")],
         knobs: day::knobs(Day { hour: 12.0, latitude: 45.0, day: 80.0 }).to_vec(),
         functions: vec![FnDecl {
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            writes: vec![Out::sky.write(mr_core::Out::One)],
             apis: vec!["scalar"],
             ..FnDecl::new("lights", Domain::Once)
         }],

@@ -21,6 +21,7 @@ use crate::edges::{
 };
 use crate::image::Rgb;
 use crate::nodes::arriving_lights::{self, Around};
+use crate::nodes::arriving_lights::Out;
 use mr_core::{Component, DynNode, Io, Members, Ray};
 
 /// The node: its seed, how far its rays go, the most surfaces met along one, the frame's number
@@ -96,7 +97,7 @@ impl DynNode for Node {
         if f == 0 {
             return advance(self);
         }
-        arriving_lights::run(io, 0, self.features, |list, sky, ls, cast, query, share, pics, through| arriving(self, list, sky, ls, cast, query, share, self.features, pics, through));
+        arriving_lights::run(io, Out::arriving, self.features, |list, sky, ls, cast, query, share, pics, through| arriving(self, list, sky, ls, cast, query, share, self.features, pics, through));
     }
 }
 

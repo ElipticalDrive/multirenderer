@@ -8,26 +8,28 @@ use std::sync::Arc;
 
 use super::{Field, Value};
 use crate::image::Rgb;
-use mr_core::{Access, Domain, Extent, FnDecl, Io, Out, Read, Write};
+use mr_core::{Access, Domain, FnDecl, InputRole, Io, Out, OutputRole};
 
-/// The function `name` reading the colours at input 0 at any index, per index of the grid
-/// input 1 states by `shape`, one value out; pure, in `apis`.
-pub fn function(name: &'static str, shape: &'static mr_core::Shape, apis: Vec<&'static str>) -> FnDecl {
+/// The function `name` reading the colours of the input `from` at any index, per index of the grid
+/// the input `over` states by `shape`, one value out, to the output `to`; pure, in `apis`.
+pub fn function(
+    name: &'static str, from: impl InputRole, over: impl InputRole, to: impl OutputRole, shape: &'static mr_core::Shape, apis: Vec<&'static str>,
+) -> FnDecl {
     FnDecl {
-        reads: vec![Read::Input { input: 0, how: Access::AtAny }],
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        reads: vec![from.read(Access::AtAny)],
+        writes: vec![to.write(Out::One)],
         apis,
-        ..FnDecl::new(name, Domain::Grid(Extent { input: 1, shape }))
+        ..FnDecl::new(name, Domain::Grid(over.extent(shape)))
     }
 }
 
-/// The run of such a function: output 0 the field of `f`, its element function, of each pixel, the
-/// frame's size and the colours at input 0, over the cells the node is given.
-pub fn run<N>(node: &N, io: &mut Io, f: impl Fn(&N, [u32; 2], [u32; 2], &Value<Rgb>) -> Rgb) {
-    let colours: &Value<Rgb> = io.input(0);
+/// The run of such a function: the output `to` the field of `f`, its element function, of each pixel,
+/// the frame's size and the colours of the input `from`, over the cells the node is given.
+pub fn run<N>(node: &N, io: &mut Io, (from, to): (impl InputRole, impl OutputRole), f: impl Fn(&N, [u32; 2], [u32; 2], &Value<Rgb>) -> Rgb) {
+    let colours: &Value<Rgb> = io.read(from);
     let size = io.extent;
     let out = Field::from_fn(io, |px| f(node, px, size, colours));
-    io.put::<Value<Rgb>>(0, Arc::new(out));
+    io.write::<Value<Rgb>>(to, Arc::new(out));
 }
 
 /// The nine values of the window around `px` in a frame `size` large, row by row from the top

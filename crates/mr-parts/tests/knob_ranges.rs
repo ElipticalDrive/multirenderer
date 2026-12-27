@@ -7,6 +7,8 @@
 //! A camera of a view states no knob: what it shows is the view's to say.
 use mr_core::{Among, Component, InputKnob, KnobDecl, Meaning, NodeType, Options, Parts, Spacing, Stored, check, meta, model::declared_twice};
 
+mr_core::roles! { out { colour } }
+
 /// What is wrong with the declaration `k`: a default, an end or a mode off its steps, a step
 /// below 0, a range walked in ratio with an end at or below 0 (or none to walk).
 fn faults(k: &KnobDecl) -> Vec<String> {
@@ -208,7 +210,7 @@ fn a_knob_no_code_reads_is_told_and_one_of_cost_alone_is_not() {
                 mr_testing::around::around((of.new)(&given(k)), move |inner, function, io| {
                     for _ in 1..times {
                         inner.call(function, io);
-                        io.take_output(0).expect("the output written");
+                        io.take_written(Out::colour).expect("the output written");
                     }
                     inner.call(function, io);
                 })

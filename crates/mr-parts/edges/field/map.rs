@@ -7,6 +7,7 @@ use std::any::Any;
 use std::sync::Arc;
 
 use super::{Field, Value};
+use crate::truth::Out as Truth;
 use mr_core::known::{Expect, Frame, Known, given};
 use mr_core::{Access, Domain, FnDecl, InputRole, Io, Out, OutputRole};
 
@@ -32,14 +33,11 @@ pub fn run<N, A: Any, B: Any + Send + Sync>(
     io.write::<Value<B>>(to, Arc::new(out));
 }
 
-/// The output a node of two maps gives its truth on, beside its type's own.
-const TRUTH: &str = "truth";
-
 /// The functions of a reference giving a truth: `contract`, writing its node's output, and one
 /// alike writing the output `truth`, the truth of that ([`mr_core::Port::truth_of`]). They share
 /// no work, so each is a function of its own: the truth is worked out only where it is read.
 pub(crate) fn with_truth(contract: FnDecl) -> Vec<FnDecl> {
-    let truth = FnDecl { name: "truth", writes: vec![TRUTH.write(Out::One)], ..contract.clone() };
+    let truth = FnDecl { name: "truth", writes: vec![Truth::truth.write(Out::One)], ..contract.clone() };
     vec![contract, truth]
 }
 
@@ -51,7 +49,7 @@ pub(crate) fn run_with_truth<N, A: Any, B: Any + Send + Sync>(
 ) {
     match function {
         0 => run(node, io, (from, to), contract),
-        _ => run(node, io, (from, TRUTH), truth),
+        _ => run(node, io, (from, Truth::truth), truth),
     }
 }
 

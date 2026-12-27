@@ -9,7 +9,10 @@ use std::sync::Arc;
 
 use crate::indirect::Indirect;
 
-use mr_core::{ApiType, Category, Difference, Element, Field, Keeps, Number, Port, Ray, Region, Role, Takes, Vec3, math};
+use mr_core::{
+    ApiType, Category, Difference, Element, Field, Keeps, Number, OutputRole, Port, Ray, Region,
+    Role, Takes, Vec3, math,
+};
 
 pub use crate::cone::{Cast, Cone};
 pub use crate::sides::EDGE;
@@ -126,8 +129,8 @@ impl<T: Camera> Camera for Indirect<T> {
 /// Hands `value`, a provider's own camera (what its element function makes), over on output
 /// `port` as its dynamic form.
 #[inline]
-pub fn give<T: Camera + Send + Sync + 'static>(io: &mut mr_core::Io, port: usize, value: T) {
-    io.put::<Value>(port, crate::indirect::shared(value, io.open_calls()));
+pub fn give<T: Camera + Send + Sync + 'static>(io: &mut mr_core::Io, port: impl OutputRole, value: T) {
+    io.write::<Value>(port, crate::indirect::shared(value, io.open_calls()));
 }
 
 /// The camera carried, as its dynamic form (scalar code calling it at run time).

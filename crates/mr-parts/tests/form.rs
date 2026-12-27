@@ -11,8 +11,10 @@
 use std::sync::Arc;
 
 use mr_core::structure::{Edge, Gate, Structure};
-use mr_core::{Access, BuiltStructure, Component, Departs, Domain, DynNode, Empty, FnDecl, Io, KnobDecl, Library, Loss, Options, Out, Port, Program, Read, Stored, Write, Why};
+use mr_core::{Access, BuiltStructure, Component, Departs, Domain, DynNode, Empty, FnDecl, Io, KnobDecl, Library, Loss, Options, Port, Program, Read, Stored, Write, Why};
 use mr_parts::planted::{BRIGHT, bare};
+
+mr_core::roles! { in { r#in } out { out } }
 
 const SIZE: [u32; 2] = [64, 40];
 
@@ -245,10 +247,10 @@ struct WordsOf(Stored, bool);
 
 impl DynNode for WordsOf {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let words = (self.0.upload)(io.value(0).expect("a value bound"));
+        let words = (self.0.upload)(io.read_value(In::r#in).expect("a value bound"));
         match self.1 {
-            true => io.put::<Words>(0, Arc::new(move |k| words.get(k).copied())),
-            false => io.put_value(0, Box::new(words)),
+            true => io.write::<Words>(Out::out, Arc::new(move |k| words.get(k).copied())),
+            false => io.write_value(Out::out, Box::new(words)),
         }
     }
 }
@@ -263,8 +265,8 @@ struct Asked;
 
 impl DynNode for Asked {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let f = io.input::<Words>(0).clone();
-        io.put_value(0, Box::new((0..3).map_while(|k| f(k)).collect::<Vec<u32>>()));
+        let f = io.read::<Words>(In::r#in).clone();
+        io.write_value(Out::out, Box::new((0..3).map_while(|k| f(k)).collect::<Vec<u32>>()));
     }
 }
 
@@ -292,10 +294,10 @@ fn library() -> Library {
     // what such an edge does to a colour is seen too.
     let modes = mr_core::asking::Modes::SYNCHRONOUS.or_other();
     let colour = || Port { name: "in", ..bare::found().colour.clone() }.modes(modes);
-    let once = |read| (read, Out::One, Domain::Once);
+    let once = |read| (read, mr_core::Out::One, Domain::Once);
     let parts = [
         ("seen", part(colour(), numbers("out"), once(Access::AtAny), || Box::new(WordsOf(stored(), false)))),
-        ("over", part(colour(), words("out"), (Access::AtAny, Out::Callable, Domain::Open), || Box::new(WordsOf(stored(), true)))),
+        ("over", part(colour(), words("out"), (Access::AtAny, mr_core::Out::Callable, Domain::Open), || Box::new(WordsOf(stored(), true)))),
         ("asked", part(words("in"), numbers("out"), once(Access::Calls), || Box::new(Asked))),
     ];
     lib.components_mut().extend(parts);

@@ -7,7 +7,8 @@
 use std::sync::Arc;
 
 use crate::edges::the_world::geometry::{self, Change};
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, Out, Read, Write};
+use crate::nodes::changes_source::Out;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, OutputRole, Read, Write};
 
 /// A box: its lower corner, its upper corner (not included), its material.
 type Planted = ([i32; 3], [i32; 3], u16);
@@ -36,7 +37,7 @@ impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
         let changes = if self.frame == 0 { cells(&self.boxes) } else { vec![] };
         self.frame += 1;
-        io.put::<geometry::Value>(0, Arc::new(changes));
+        io.write::<geometry::Value>(Out::changes, Arc::new(changes));
     }
 }
 
@@ -53,11 +54,11 @@ pub fn component() -> Component {
     let docs = ["lower corner x", "lower corner y", "lower corner z", "upper corner x (not included)", "upper corner y (not included)", "upper corner z (not included)", "material (0: no box)"];
     let knobs = (0..2).flat_map(|b| (0..7).map(move |k| KnobDecl { name: NAMES[b][k], default: Some(defaults[b][k]), doc: docs[k], ..Default::default() })).collect();
     Component {
-        outputs: vec![crate::edges::the_world::port("changes").gives("geometry")],
+        outputs: vec![crate::edges::the_world::port(Out::changes).gives("geometry")],
         knobs,
         functions: vec![FnDecl {
             reads: vec![Read::State],
-            writes: vec![Write::State, Write::Output { port: 0, how: Out::Emit }],
+            writes: vec![Write::State, Out::changes.write(mr_core::Out::Emit)],
             apis: vec!["scalar"],
             ..FnDecl::new("changes", Domain::Once)
         }],

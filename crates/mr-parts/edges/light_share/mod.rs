@@ -24,7 +24,10 @@ use std::sync::Arc;
 
 use crate::featured::{COLOURED_SHADOWS, LIGHT_SEEN};
 use crate::indirect::Indirect;
-use mr_core::{ApiType, Category, Difference, Element, ElementPart, Field, Io, Number, Parts, Port, Role, Stored, TypePart, math::rounding_steps};
+use mr_core::{
+    ApiType, Category, Difference, Element, ElementPart, Field, Io, Number, OutputRole, Parts, Port,
+    Role, Stored, TypePart, math::rounding_steps,
+};
 
 /// The part of a share holding one number per colour.
 pub const COLOUR: &str = "colour";
@@ -140,8 +143,8 @@ pub fn open(v: &Value) -> &(dyn Native + 'static) {
 /// Hands `v`, a provider's own value (what its element function makes), over on output `port` as
 /// its dynamic form.
 #[inline]
-pub fn put<T: Shares + Send + Sync + 'static>(io: &mut Io, port: usize, v: T) {
-    io.put::<Value>(port, Arc::new(Indirect(v, io.open_calls().clone())));
+pub fn put<T: Shares + Send + Sync + 'static>(io: &mut Io, port: impl OutputRole, v: T) {
+    io.write::<Value>(port, Arc::new(Indirect(v, io.open_calls().clone())));
 }
 
 /// The share `v` for built code whose reader takes fewer parts than it holds: itself, asked for

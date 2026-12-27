@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
+use crate::nodes::tone::{In, Out};
 use mr_core::{Component, DynNode, Io};
 
 struct Node {
@@ -19,7 +20,7 @@ struct Node {
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let colours: &field::Value<Rgb> = io.input(0);
+        let colours: &field::Value<Rgb> = io.read(In::colour);
         let [w, h] = io.extent.map(i64::from);
         let colour = |x: i64, y: i64| {
             let i = (y.clamp(0, h - 1) * w + x.clamp(0, w - 1)) as usize;
@@ -41,7 +42,7 @@ impl DynNode for Node {
             let keep = 1.0 - s * (gx.abs() + gy.abs()).min(1.0);
             Rgb(c.map(|v| v * keep))
         });
-        io.put::<field::Value<Rgb>>(0, Arc::new(out));
+        io.write::<field::Value<Rgb>>(Out::colour, Arc::new(out));
     }
 }
 
@@ -49,10 +50,10 @@ pub type Is<'s> = crate::nodes::tone::Tone<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
-        outputs: vec![field::port::<Rgb>("colour").carries("colour")],
+        inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
         knobs: vec![outline::strength(1.0)],
-        functions: vec![field::window::function("outlined", &camera_data::PIXELS, vec!["scalar"])],
+        functions: vec![field::window::function("outlined", In::colour, In::view, Out::colour, &camera_data::PIXELS, vec!["scalar"])],
         meta: &[("is", "reference"), ("effect", "outlining")],
         known: mr_core::known_maker(known::answers),
         ..Component::new(

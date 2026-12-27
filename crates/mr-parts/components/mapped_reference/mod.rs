@@ -8,6 +8,7 @@ use crate::edges::{
     triangles,
 };
 use crate::nodes::mapped_query;
+use crate::nodes::mapped_query::{In, Out};
 use mr_core::{Component, DynNode, Io};
 
 /// The node: the features it is made with, and whether it is given what the mesh's corners hold.
@@ -32,8 +33,8 @@ crate::featured::featured!(cast<Q: Finds>(node: &Node, inner: Q, triangles: Opti
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
         let (triangles, instances) = mapped_query::mesh(io, self.textured);
-        let query = cast(self, ray_query::input(io, 0), triangles, instances, self.features);
-        ray_query::put(io, 0, query);
+        let query = cast(self, ray_query::input(io, In::inner), triangles, instances, self.features);
+        ray_query::put(io, Out::query, query);
     }
 }
 

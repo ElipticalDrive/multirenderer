@@ -26,7 +26,7 @@ use std::time::{Duration, SystemTime};
 
 use mr_core::{
     Access, ApiDecl, ApiFacts, BuildWhen, Builds, Cache, BuiltStructure, Component, Domain, DynNode, FnDecl, Io, BUILDS_LIMIT, Kept,
-    KeptFile, KnobDecl, Library, Options, Out, Port, Program, Read, Write, remove_kept,
+    KeptFile, KnobDecl, Library, Options, Port, Program, InputRole, OutputRole, remove_kept,
 };
 
 const SCREEN: [u32; 2] = [64, 48];
@@ -168,21 +168,22 @@ fn apis() -> (&'static str, &'static str) {
 /// `k + add`; `adds`, over the frame its input plus `add`; and `asks`, over the frame what
 /// `gives` gives at 5, with no knob of its own.
 fn adding() -> Library {
+    mr_core::roles! { in { table, x } out { out, table } }
     let list = |name| planted::list(name, apis());
     let table = Port::of::<planted::once::Value>;
-    let over = |name, reads: &[usize]| planted::over_frame(name, reads, apis());
+    let over = |name| planted::over_frame(name, vec![], Out::out, apis());
     let gives = move || {
-        let f = FnDecl { writes: vec![Write::Output { port: 0, how: Out::Callable }], ..FnDecl::new("table", Domain::Open) };
+        let f = FnDecl { writes: vec![Out::table.write(mr_core::Out::Callable)], ..FnDecl::new("table", Domain::Open) };
         text_part(vec![], table("table"), f, "fn $self.table.pick(k: u32) -> u32 { return k + u32($knob.add); }")
     };
     let asks = move || {
-        let f = FnDecl { reads: vec![Read::Input { input: 1, how: Access::Calls }], ..over("ask", &[]) };
+        let f = FnDecl { reads: vec![In::table.read(Access::Calls)], ..over("ask") };
         let code = "fn $self.ask(px: vec2<u32>, extent: vec2<u32>) -> u32 { return $table.pick(5u); }";
         text_part(vec![list("size"), table("table")], list("out"), f, code)
     };
     let adds = move || {
         let code = "fn $self.sum(px: vec2<u32>, extent: vec2<u32>, x: u32) -> u32 { return x + u32($knob.add); }";
-        text_part(vec![list("size"), list("x")], list("out"), over("sum", &[1]), code)
+        text_part(vec![list("size"), list("x")], list("out"), FnDecl { reads: vec![In::x.read(Access::AtOwn)], ..over("sum") }, code)
     };
     let mut lib = mr_parts::library();
     lib.components_mut().extend([

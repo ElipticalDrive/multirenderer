@@ -33,9 +33,12 @@ use mr_core::check::{Sampling, Score, Untested, check, policy};
 use mr_core::known::{Expect, Frame, Known, given};
 use mr_core::picked::{OwnCases, give};
 use mr_core::{
-    Access, ApiType, Case, Combine, Component, Covers, Domain, DynNode, Extent, FnDecl, Io, Keeps, KnobDecl, Mode, Out, Port, Rank, Read, Region,
-    Stored, Value, Write, CheckedBy, EdgeOf, InputOf, Meaning, MetaField, MetaValue, NodeType, OutputOf,
+    Access, ApiType, Case, Combine, Component, Covers, Domain, DynNode, FnDecl, InputRole, Io,
+    Keeps, KnobDecl, Mode, OutputRole, Port, Rank, Read, Region, Stored, Value, Write, CheckedBy,
+    EdgeOf, InputOf, Meaning, MetaField, MetaValue, NodeType, OutputOf,
 };
+
+mr_core::roles! { in { v, of, next, twice, more } out { sum, values, at, near, out, spare, breaches, told, met } }
 
 /// The library's first native API and its first other one.
 fn apis() -> (&'static str, &'static str) {
@@ -118,9 +121,9 @@ struct Sum(u32);
 
 impl DynNode for Sum {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let v: &Vec<u32> = io.input(0);
+        let v: &Vec<u32> = io.read(In::v);
         let s = v.iter().fold(0u32, |a, x| a.wrapping_add(*x)).wrapping_add(self.0);
-        io.put(0, Total(vec![s]));
+        io.write(Out::sum, Total(vec![s]));
     }
 }
 
@@ -192,12 +195,10 @@ fn values_type() -> NodeType {
     planted_type::<Values>(&[], &[words("values")])
 }
 
-const ONE: Write = Write::Output { port: 0, how: Out::One };
+const ONE: Write = Write::Output { port: 0, how: mr_core::Out::One };
 
 /// Twelve distinct values a frame; with `ties`, one value twice and the largest three times.
 struct Values {
-    /// The output it gives them on.
-    at: usize,
     seed: u32,
     ties: bool,
     frame: u32,
@@ -215,7 +216,7 @@ impl DynNode for Values {
                 v.push(largest);
             }
         }
-        io.put(self.at, v);
+        io.write(Out::values, v);
     }
 }
 
@@ -225,7 +226,7 @@ fn values() -> Component {
         vec![],
         vec![list("values").within(TIES, &[("ties", 1.0)])],
         vec![once("values", 0, vec![ONE])],
-        |k| Box::new(Values { at: 0, seed: k.get("seed") as u32, ties: k.get("ties") == 1.0, frame: 0 }),
+        |k| Box::new(Values { seed: k.get("seed") as u32, ties: k.get("ties") == 1.0, frame: 0 }),
         GENERATOR,
     );
     c.is = is::<Values>();
@@ -249,10 +250,10 @@ struct Other(fn(&[u32], u32) -> Option<usize>);
 
 impl DynNode for Other {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let v: &Vec<u32> = io.input(0);
+        let v: &Vec<u32> = io.read(In::v);
         let top = v.iter().max().copied().unwrap_or(0);
         let at = (self.0)(v, top).map_or_else(|| pick_of(v, false, false), |i| vec![i as u32]);
-        io.put(0, at);
+        io.write(Out::at, at);
     }
 }
 
@@ -284,11 +285,11 @@ struct PickRef(Tied);
 
 impl DynNode for PickRef {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let v: &Vec<u32> = io.input(0);
+        let v: &Vec<u32> = io.read(In::v);
         let top = v.iter().max();
         let tied: Vec<u32> = v.iter().enumerate().filter(|(_, x)| Some(*x) == top).map(|(i, _)| i as u32).collect();
         let at = if tied.is_empty() { 0 } else { self.0.pick(&tied) };
-        io.put(0, vec![at]);
+        io.write(Out::at, vec![at]);
     }
 }
 
@@ -299,9 +300,9 @@ struct Pick {
 
 impl DynNode for Pick {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let v: &Vec<u32> = io.input(0);
+        let v: &Vec<u32> = io.read(In::v);
         let out = pick_of(v, self.last, self.nothing);
-        io.put(0, out);
+        io.write(Out::at, out);
     }
 }
 
@@ -453,7 +454,7 @@ struct Land;
 
 impl DynNode for Land {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let v: &Vec<u32> = io.input(0);
+        let v: &Vec<u32> = io.read(In::v);
         let mut best: Vec<Option<(f32, u32)>> = vec![None; 8];
         for (i, &x) in v.iter().enumerate() {
             let b = &mut best[(x % 8) as usize];
@@ -461,9 +462,9 @@ impl DynNode for Land {
                 *b = Some((x as f32, i as u32));
             }
         }
-        io.put(0, Near(best.iter().map(|b| b.map_or(0, |(_, i)| i + 1)).collect()));
-        if io.wants_keys(0) {
-            io.put_keys(0, &best.iter().map(|b| b.map(|(d, _)| d)).collect::<Vec<_>>());
+        io.write(Out::near, Near(best.iter().map(|b| b.map_or(0, |(_, i)| i + 1)).collect()));
+        if io.keys_asked(Out::near) {
+            io.write_keys(Out::near, &best.iter().map(|b| b.map(|(d, _)| d)).collect::<Vec<_>>());
         }
     }
 }
@@ -476,10 +477,10 @@ fn $self.land(i: u32, count: u32, area: vec2<u32>, v: u32) {
 
 fn land() -> Component {
     let f = FnDecl {
-        reads: vec![Read::Input { input: 0, how: Access::AtOwn }],
-        writes: vec![Write::Output { port: 0, how: Out::Scatter(Combine::Nearest, Extent { input: 0, shape: &EIGHT }) }],
+        reads: vec![In::v.read(Access::AtOwn)],
+        writes: vec![Out::near.write(mr_core::Out::Scatter(Combine::Nearest, In::v.extent(&EIGHT)))],
         apis: vec![apis().0, apis().1],
-        ..FnDecl::new("land", Domain::Items { input: 0 })
+        ..FnDecl::new("land", In::v.items())
     };
     let mut c = component("Planted technique: items land by value, the nearest wins.", vec![list("v")], vec![near("near")], vec![f], |_| Box::new(Land), TECHNIQUE);
     c.is = is::<Land>();
@@ -492,7 +493,7 @@ struct LandRef(Tied);
 
 impl DynNode for LandRef {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let v: &Vec<u32> = io.input(0);
+        let v: &Vec<u32> = io.read(In::v);
         let mut out = vec![0; 8];
         for k in 0..8u32 {
             let at = v.iter().enumerate().filter(|(_, x)| *x % 8 == k).map(|(i, x)| (*x, i as u32));
@@ -500,7 +501,7 @@ impl DynNode for LandRef {
             let tied: Vec<u32> = at.filter(|(x, _)| Some(*x) == best).map(|(_, i)| i + 1).collect();
             out[k as usize] = if tied.is_empty() { 0 } else { self.0.pick(&tied) };
         }
-        io.put(0, Near(out));
+        io.write(Out::near, Near(out));
     }
 }
 
@@ -531,7 +532,7 @@ const SHORT: [(&str, &[u32]); 3] = [("one alone", &[5]), ("two, the later larger
 
 /// Lists for a technique's own cases of `v`.
 fn own(cases: &[(&'static str, &[u32])]) -> OwnCases {
-    let function = FnDecl { apis: vec![apis().0], ..give(Out::One) };
+    let function = FnDecl { apis: vec![apis().0], ..give(mr_core::Out::One) };
     OwnCases::of("v", list("own"), function, cases.iter().map(|(why, v)| (*why, v.to_vec())).collect())
 }
 
@@ -733,7 +734,7 @@ struct Endless(Tied);
 
 impl DynNode for Endless {
     fn call(&mut self, f: usize, io: &mut Io) {
-        if self.0.tie == 2.0 { io.put(0, vec![self.0.rank as u32]) } else { PickRef(self.0).call(f, io) }
+        if self.0.tie == 2.0 { io.write(Out::at, vec![self.0.rank as u32]) } else { PickRef(self.0).call(f, io) }
     }
 }
 
@@ -796,9 +797,9 @@ struct Moded(u32, u32);
 
 impl DynNode for Moded {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let v: &Vec<u32> = io.input(0);
+        let v: &Vec<u32> = io.read(In::v);
         let out = if v.len() > 1 { vec![v[0] + self.0, self.1] } else { vec![v[0] + self.0] };
-        io.put(0, out);
+        io.write(Out::out, out);
     }
 }
 
@@ -1160,13 +1161,13 @@ fn a_source_is_checked_by_what_its_type_declares() {
         struct Spare(Values);
         impl DynNode for Spare {
             fn call(&mut self, f: usize, io: &mut Io) {
-                if f == 1 { self.0.call(0, io) } else { io.put(0, vec![3u32]) }
+                if f == 1 { self.0.call(0, io) } else { io.write(Out::spare, vec![3u32]) }
             }
         }
         let c = values();
         let spare = once("spare", 0, vec![ONE]);
-        let own = FnDecl { writes: vec![Write::Output { port: 1, how: Out::One }], ..c.functions[0].clone() };
-        Component { meta: TECHNIQUE, outputs: vec![list("spare"), c.outputs[0].clone()], functions: vec![spare, own], new: mr_core::node_maker(|k| Box::new(Spare(Values { at: 1, seed: k.get("seed") as u32, ties: k.get("ties") == 1.0, frame: 0 }))), ..c }
+        let own = FnDecl { writes: vec![Write::Output { port: 1, how: mr_core::Out::One }], ..c.functions[0].clone() };
+        Component { meta: TECHNIQUE, outputs: vec![list("spare"), c.outputs[0].clone()], functions: vec![spare, own], new: mr_core::node_maker(|k| Box::new(Spare(Values { seed: k.get("seed") as u32, ties: k.get("ties") == 1.0, frame: 0 }))), ..c }
     }));
     assert_eq!(judged(&lib), without.iter().map(|(f, _)| (*f, vec!["spare"])).collect::<Vec<_>>());
     // None declared: no reference of its type, as any other part.
@@ -1213,8 +1214,8 @@ struct Contract<const K: u8>;
 
 impl<const K: u8> DynNode for Contract<K> {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let v: &Vec<u32> = io.input(0);
-        io.put(0, Breaches::<K>(vec![v.iter().filter(|x| flawed::<K>(**x)).count() as u32]));
+        let v: &Vec<u32> = io.read(In::v);
+        io.write(Out::breaches, Breaches::<K>(vec![v.iter().filter(|x| flawed::<K>(**x)).count() as u32]));
     }
 }
 
@@ -1239,7 +1240,7 @@ impl<const F: u32> DynNode for Lists<F> {
         self.0 += 1;
         let mut v: Vec<u32> = (0..12).map(|k| (self.0 * 7 + k * 13) % 97 + 1).collect();
         v.push(F);
-        io.put(0, v);
+        io.write(Out::values, v);
     }
 }
 
@@ -1527,14 +1528,14 @@ struct Meets;
 /// A generator of told lists from `inputs`.
 fn telling<const K: u8, const TOO: bool>() -> Component {
     let (inputs, make): (Vec<Port>, fn(u32, &mut Io)) = match K {
-        0 | 3 | 4 => (vec![], |s, io| io.put(0, Told::<K>((0..TOLD as u32).map(|k| (s + k * 13) % 97 + if TOO { 1000 } else { 1 }).collect()))),
+        0 | 3 | 4 => (vec![], |s, io| io.write(Out::told, Told::<K>((0..TOLD as u32).map(|k| (s + k * 13) % 97 + if TOO { 1000 } else { 1 }).collect()))),
         1 => (vec![told::<0>("of")], |_, io| {
-            let v = io.input::<Told<0>>(0).0.iter().map(|x| x + 1).collect();
-            io.put(0, Told::<1>(v));
+            let v = io.read::<Told<0>>(In::of).0.iter().map(|x| x + 1).collect();
+            io.write(Out::told, Told::<1>(v));
         }),
         _ => (vec![told::<0>("of")], |_, io| {
-            let v = io.input::<Told<0>>(0).0.iter().map(|x| x * 2).collect();
-            io.put(0, Told::<2>(v));
+            let v = io.read::<Told<0>>(In::of).0.iter().map(|x| x * 2).collect();
+            io.write(Out::told, Told::<2>(v));
         }),
     };
     let reads = inputs.len();
@@ -1566,9 +1567,9 @@ struct Meeting(fn(u32, u32) -> u32);
 
 impl DynNode for Meeting {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let (next, twice, more): (&Told<1>, &Told<2>, &Told<0>) = (io.input(0), io.input(1), io.input(2));
+        let (next, twice, more): (&Told<1>, &Told<2>, &Told<0>) = (io.read(In::next), io.read(In::twice), io.read(In::more));
         let met = next.0.iter().zip(&twice.0).zip(&more.0).map(|((n, t), m)| (self.0)(*n, *t) + m).collect();
-        io.put(0, Total(met));
+        io.write(Out::met, Total(met));
     }
 }
 

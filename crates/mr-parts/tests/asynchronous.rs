@@ -68,9 +68,15 @@ use std::time::{Duration, Instant};
 use mr_parts::image::Image;
 use mr_parts::planted::within;
 use mr_core::structure::{End, NodeSpec, Timing};
-use mr_core::{Access, Builds, Component, Domain, DynNode, EdgeHow, FnDecl, BuiltStructure, InputElement, Io, KnobDecl, Knobs, Library, Options, Out, Port, Program, Read, Stored, Write, Why};
+use mr_core::{
+    Access, Builds, Component, Domain, DynNode, EdgeHow, FnDecl, BuiltStructure, InputElement,
+    InputRole, Io, KnobDecl, Knobs, Library, Options, OutputRole, Port, PortRole, Program, Read,
+    Stored, Write, Why,
+};
 use mr_core::structure::{Edge, Gate, Node, Structure};
 use mr_testing::{built, edge_mut, node_mut, on_gpu, placed};
+
+mr_core::roles! { in { r#in, b, f, n, seen, beside } out { out, f, g, shown } }
 
 const SCREEN: [u32; 2] = [80, 50];
 /// Values of the source each streaming run waits for.
@@ -114,7 +120,7 @@ fn framed(g: &BuiltStructure, node: &str) -> bool {
 struct Stream {
     feeder: mr_parts::Feeder,
     /// Per member held: its output, the input of the feeder it is fed at, its stored form.
-    held: Vec<(usize, String, Stored)>,
+    held: Vec<(PortRole, String, Stored)>,
 }
 
 impl DynNode for Stream {
@@ -122,7 +128,7 @@ impl DynNode for Stream {
         let mut values = self.feeder.values(&[]);
         for (out, input, stored) in &self.held {
             let k = values.iter().position(|v| &v.0 == input).expect("each member fed");
-            io.put_value(*out, (stored.download)(&values.remove(k).2, None, stored.held));
+            io.write_value(*out, (stored.download)(&values.remove(k).2, None, stored.held));
         }
     }
 }
@@ -147,12 +153,13 @@ fn stream(port: Port) -> Component {
     for (path, _) in leaves.iter().filter(|l| !l.0.is_empty()) {
         out = out.gives(String::leak(path.clone()));
     }
+    let role = out.role();
     Component {
         outputs: vec![out],
         knobs: vec![KnobDecl { name: "edits", doc: "cells changed each value after the first", ..Default::default() }],
         functions: vec![FnDecl {
             reads: vec![Read::State],
-            writes: vec![Write::State, Write::Output { port: 0, how: Out::Emit }],
+            writes: vec![Write::State, Write::Output { port: 0, how: mr_core::Out::Emit }],
             apis: mr_parts::library().native_apis(),
             ..FnDecl::new("changes", Domain::Once)
         }],
@@ -166,7 +173,7 @@ fn stream(port: Port) -> Component {
                 let held = leaves
                     .iter()
                     .filter_map(|(path, m)| {
-                        let out = member_at(path, |o, part| k.member_out(o, part))?;
+                        let out = member_at(role, path, |o, part| k.member_written(o, part))?;
                         Some((out, input(path), m.stored.expect("a stored form")))
                     })
                     .collect();
@@ -568,26 +575,26 @@ fn a_source_joined_to_the_outputs_is_produced_by_the_frame() {
 
 /// The planted relay's ports: what it takes, what it gives and how it writes it; the native
 /// APIs running it.
-type RelayPorts = (Port, Port, Out, Vec<&'static str>);
+type RelayPorts = (Port, Port, mr_core::Out, Vec<&'static str>);
 
 /// Hands on what it takes, through the value's stored form: per member held (to any depth; the
 /// value itself where its type has none), its input, its output and its stored form.
-struct Relay(Vec<(usize, usize, Stored)>, Arc<Slow>);
+struct Relay(Vec<(PortRole, PortRole, Stored)>, Arc<Slow>);
 
 impl DynNode for Relay {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.1.relay_runs.fetch_add(1, Ordering::SeqCst);
         for (input, output, stored) in &self.0 {
-            let words = (stored.upload)(io.value(*input).expect("the relay's input is connected"));
-            io.put_value(*output, (stored.download)(&words, None, stored.held));
+            let words = (stored.upload)(io.read_value(*input).expect("the relay's input is connected"));
+            io.write_value(*output, (stored.download)(&words, None, stored.held));
         }
     }
 }
 
 /// The member at `path` (`PART.SUB`, empty: the port itself) of port 0, by `member` (input or
 /// output); none where it is not held.
-fn member_at(path: &str, member: impl Fn(usize, &str) -> Option<usize>) -> Option<usize> {
-    path.split('.').filter(|p| !p.is_empty()).try_fold(0, member)
+fn member_at(port: PortRole, path: &str, member: impl Fn(PortRole, &str) -> Option<PortRole>) -> Option<PortRole> {
+    path.split('.').filter(|p| !p.is_empty()).try_fold(port, member)
 }
 
 /// The planted relay of these ports.
@@ -600,15 +607,13 @@ fn relay((input, output, how, apis): RelayPorts, slow: Arc<Slow>) -> Component {
     }
     // It wants nothing of its own, whatever its reader does.
     let input = Port { receiver: input.receiver.as_ref().map(|_| mr_core::Receiver::Passive), ..input };
+    let (from, to) = (input.role(), output.role());
     Component {
         inputs: vec![input],
         outputs: vec![output],
         functions: vec![FnDecl {
-            reads: vec![Read::Input {
-                input: 0,
-                how: Access::AtAny,
-            }],
-            writes: vec![Write::Output { port: 0, how }],
+            reads: vec![from.read(Access::AtAny)],
+            writes: vec![to.write(how)],
             apis,
             ..FnDecl::new("relay", Domain::Once)
         }],
@@ -618,8 +623,8 @@ fn relay((input, output, how, apis): RelayPorts, slow: Arc<Slow>) -> Component {
                 let held = leaves
                     .iter()
                     .filter_map(|(path, m)| {
-                        let given = member_at(path, |o, part| k.member_out(o, part))?;
-                        let taken = member_at(path, |i, part| k.member_in(i, part))?;
+                        let given = member_at(to, path, |o, part| k.member_written(o, part))?;
+                        let taken = member_at(from, path, |i, part| k.member_read(i, part))?;
                         Some((taken, given, m.stored.expect("a stored form")))
                     })
                     .collect();
@@ -984,7 +989,7 @@ impl DynNode for Number {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.1.source_runs.fetch_add(1, Ordering::SeqCst);
         self.0 += 1;
-        io.put(0, vec![self.0]);
+        io.write(Out::out, vec![self.0]);
     }
 }
 
@@ -1008,7 +1013,7 @@ impl Drop for Bomb {
 
 impl DynNode for Note {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let value = io.input::<Vec<u32>>(0).clone();
+        let value = io.read::<Vec<u32>>(In::r#in).clone();
         std::thread::sleep(Duration::from_millis(self.delay));
         if self.held {
             self.slow.hold(self.slow.logged(self.log) as u64 + 1);
@@ -1017,7 +1022,7 @@ impl DynNode for Note {
             }
         }
         self.slow.logs.lock().unwrap()[self.log].push(value.clone());
-        io.put(0, value);
+        io.write(Out::out, value);
     }
 }
 
@@ -1037,7 +1042,7 @@ fn once(
         knobs,
         functions: vec![FnDecl {
             reads,
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            writes: vec![Write::Output { port: 0, how: mr_core::Out::One }],
             apis: native,
             pure: false,
             ..FnDecl::new("run", Domain::Once)
@@ -1344,9 +1349,9 @@ struct Tick {
 
 impl DynNode for Tick {
     fn call(&mut self, _: usize, io: &mut Io) {
-        self.slow.logs.lock().unwrap()[self.log].push(io.input::<Vec<u32>>(0).clone());
+        self.slow.logs.lock().unwrap()[self.log].push(io.read::<Vec<u32>>(In::r#in).clone());
         self.runs += 1;
-        io.put(0, vec![self.base + self.runs]);
+        io.write(Out::out, vec![self.base + self.runs]);
     }
 }
 
@@ -1778,8 +1783,8 @@ impl DynNode for Counter {
         }
         let count = self.count;
         // The counting by 1 calls another (see `opened_parts`).
-        let called: Option<Opened> = (self.step == 1).then(|| io.input::<Opened>(0).clone());
-        io.put::<Opened>(0, std::sync::Arc::new(move |x: u32| x + count + called.as_ref().map_or(0, |c| c(0))));
+        let called: Option<Opened> = (self.step == 1).then(|| io.read::<Opened>(In::b).clone());
+        io.write::<Opened>(Out::f, std::sync::Arc::new(move |x: u32| x + count + called.as_ref().map_or(0, |c| c(0))));
     }
     fn words_version(&self) -> u64 {
         self.count as u64
@@ -1800,8 +1805,8 @@ struct Asks(u32);
 
 impl DynNode for Asks {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let f = io.input::<Opened>(0).clone();
-        io.put(0, vec![f(self.0)]);
+        let f = io.read::<Opened>(In::f).clone();
+        io.write(Out::out, vec![f(self.0)]);
     }
 }
 
@@ -1850,7 +1855,7 @@ fn opened_parts(empty: bool) -> [Component; 3] {
                 FnDecl { reads: vec![Read::State], writes: vec![Write::State], apis: native.clone(), pure: false, ..FnDecl::new("tick", Domain::Once) },
                 FnDecl {
                     reads,
-                    writes: vec![Write::Output { port: 0, how: Out::Callable }],
+                    writes: vec![Out::f.write(mr_core::Out::Callable)],
                     apis: both.clone(),
                     ..FnDecl::new("f", Domain::Open)
                 },
@@ -1949,7 +1954,7 @@ struct Count(u32);
 impl DynNode for Count {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += 1;
-        io.put(0, vec![self.0]);
+        io.write(Out::out, vec![self.0]);
     }
 }
 
@@ -1959,8 +1964,8 @@ struct Reads;
 
 impl DynNode for Reads {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let (called, n) = (io.input::<Opened>(0).clone(), io.input::<Vec<u32>>(1).first().copied().unwrap_or(0));
-        io.put::<Opened>(0, std::sync::Arc::new(move |x: u32| x + n + called(0)));
+        let (called, n) = (io.read::<Opened>(In::b).clone(), io.read::<Vec<u32>>(In::n).first().copied().unwrap_or(0));
+        io.write::<Opened>(Out::f, std::sync::Arc::new(move |x: u32| x + n + called(0)));
     }
 }
 
@@ -1981,8 +1986,8 @@ fn reading() -> Library {
             inputs: vec![Port { name: "b", ..port.clone() }, words_numbers("n")],
             outputs: vec![port],
             functions: vec![FnDecl {
-                reads: vec![Read::Input { input: 0, how: Access::Calls }, Read::Input { input: 1, how: Access::AtAny }],
-                writes: vec![Write::Output { port: 0, how: Out::Callable }],
+                reads: vec![Read::Input { input: 0, how: Access::Calls }, In::n.read(Access::AtAny)],
+                writes: vec![Write::Output { port: 0, how: mr_core::Out::Callable }],
                 apis: both,
                 ..FnDecl::new("f", Domain::Open)
             }],
@@ -2569,7 +2574,7 @@ impl DynNode for Added {
             return self.counter.call(f, io);
         }
         let sum = self.counter.count + self.add;
-        io.put::<Opened>(0, std::sync::Arc::new(move |x: u32| x + sum));
+        io.write::<Opened>(Out::f, std::sync::Arc::new(move |x: u32| x + sum));
     }
     fn words_version(&self) -> u64 {
         self.counter.words_version()
@@ -2733,7 +2738,7 @@ struct Two;
 
 impl DynNode for Two {
     fn call(&mut self, k: usize, io: &mut Io) {
-        io.put::<Opened>(k, std::sync::Arc::new(move |x: u32| x + 1 + k as u32));
+        io.write::<Opened>([Out::f, Out::g][k], std::sync::Arc::new(move |x: u32| x + 1 + k as u32));
     }
     fn takes_words(&self) -> bool {
         true
@@ -2743,7 +2748,7 @@ impl DynNode for Two {
 
 fn two() -> Component {
     let base = opened_parts(true)[0].clone();
-    let open = |name, port| FnDecl { name, writes: vec![Write::Output { port, how: Out::Callable }], reads: vec![], ..base.functions[1].clone() };
+    let open = |name, port| FnDecl { name, writes: vec![Write::Output { port, how: mr_core::Out::Callable }], reads: vec![], ..base.functions[1].clone() };
     Component {
         outputs: vec![base.outputs[0].clone(), Port { name: "g", ..base.outputs[0].clone() }],
         functions: vec![open("f", 0), open("g", 1)],
@@ -2892,7 +2897,7 @@ fn turn(s: &Stepped) -> u64 {
 impl DynNode for Step {
     fn call(&mut self, _: usize, io: &mut Io) {
         let n = turn(&self.0);
-        io.put(0, Steps(vec![n as u32; if self.1 { n as usize } else { 1 }]));
+        io.write(Out::out, Steps(vec![n as u32; if self.1 { n as usize } else { 1 }]));
     }
 }
 
@@ -2911,7 +2916,7 @@ impl DynNode for Take {
         if self.held {
             turn(&self.s);
         }
-        let took = io.input::<Steps>(0).0.clone();
+        let took = io.read::<Steps>(In::r#in).0.clone();
         if !took.is_empty() && self.long > 0 {
             let mut worked = 0;
             while worked < self.long && !(self.ask && io.newer_waits()) {
@@ -2922,7 +2927,7 @@ impl DynNode for Take {
         }
         let mut all = self.s.took.lock().unwrap();
         all.push(took);
-        io.put(0, vec![all.concat().len() as u32]);
+        io.write(Out::out, vec![all.concat().len() as u32]);
     }
 }
 
@@ -2967,8 +2972,8 @@ struct Show;
 
 impl DynNode for Show {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let v = io.input::<Vec<u32>>(0).clone();
-        io.put(0, v);
+        let v = io.read::<Vec<u32>>(In::r#in).clone();
+        io.write(Out::out, v);
     }
 }
 
@@ -3173,12 +3178,12 @@ fn values_of_changes_piling_up_for_a_stalled_reader_stay_within_twice_their_join
     lib.components_mut().extend([(
         "pass",
         mr_core::component_maker(move || {
-            once(vec![keyed("in")], numbers("out"), vec![], |_| {
+            once(vec![keyed(In::r#in)], numbers("out"), vec![], |_| {
                 struct Pass;
                 impl DynNode for Pass {
                     fn call(&mut self, _: usize, io: &mut Io) {
-                        let v = io.input::<Keyed>(0).0.clone();
-                        io.put(0, v);
+                        let v = io.read::<Keyed>(In::r#in).0.clone();
+                        io.write(Out::out, v);
                     }
                 }
                 Box::new(Pass)
@@ -3218,12 +3223,12 @@ type Showed = Arc<Mutex<Vec<(&'static str, u32, bool)>>>;
 
 /// `show`: gives as `shown` the levels it reads as `seen`, logging the call as `who`'s on the
 /// object `inner`.
-fn show(who: &'static str, inner: &dyn DynNode, io: &mut Io, (seen, shown): (usize, usize), log: &Showed) {
+fn show(who: &'static str, inner: &dyn DynNode, io: &mut Io, log: &Showed) {
     use mr_parts::planted::changing::Level;
-    let levels = io.input::<Vec<Level>>(seen).clone();
+    let levels = io.read::<Vec<Level>>(In::seen).clone();
     let untouched = inner.words().iter().flatten().all(|w| *w == 0);
     log.lock().unwrap().push((who, levels.first().map_or(0, |l| l.0.to_bits()), untouched));
-    io.put(shown, levels);
+    io.write(Out::shown, levels);
 }
 
 /// The library of the planted levels with two components more. `kept_shows`: the levels kept
@@ -3239,9 +3244,9 @@ fn showing(log: &Showed) -> Library {
     let level = kept.outputs[0].clone();
     let levels = move |name| Port { name, ..level.clone() };
     let levels_too = levels.clone();
-    let shows = |seen: usize, shown: usize| FnDecl {
-        reads: vec![Read::Input { input: seen, how: Access::AtAny }],
-        writes: vec![Write::Output { port: shown, how: Out::One }],
+    let shows = || FnDecl {
+        reads: vec![In::seen.read(Access::AtAny)],
+        writes: vec![Out::shown.write(mr_core::Out::One)],
         apis: vec![native],
         pure: true,
         ..FnDecl::new("show", Domain::Once)
@@ -3252,11 +3257,11 @@ fn showing(log: &Showed) -> Library {
         let mut c = own.clone();
         c.inputs.push(levels("seen").reads_own("levels"));
         c.outputs.push(levels("shown"));
-        c.functions.push(shows(1, 1));
+        c.functions.push(shows());
         c.new = mr_core::node_maker(move |k| {
             let logs = logs.clone();
             around(new(k), move |inner, f, io| match f {
-                2 => show("its own", inner, io, (1, 1), &logs),
+                2 => show("its own", inner, io, &logs),
                 _ => inner.call(f, io),
             })
         });
@@ -3265,7 +3270,7 @@ fn showing(log: &Showed) -> Library {
     struct Shows(&'static str, Showed);
     impl DynNode for Shows {
         fn call(&mut self, _: usize, io: &mut Io) {
-            show(self.0, &*self, io, (0, 0), &self.1);
+            show(self.0, &*self, io, &self.1);
         }
     }
     let logs = log.clone();
@@ -3274,7 +3279,7 @@ fn showing(log: &Showed) -> Library {
         Component {
             inputs: vec![levels_too("seen"), Port { need: mr_core::Need::Optional, ..levels_too("beside") }],
             outputs: vec![levels_too("shown")],
-            functions: vec![FnDecl { reads: vec![Read::Input { input: 0, how: Access::AtAny }, Read::Input { input: 1, how: Access::AtAny }], ..shows(0, 0) }],
+            functions: vec![FnDecl { reads: vec![In::seen.read(Access::AtAny), In::beside.read(Access::AtAny)], ..shows() }],
             knobs: vec![KnobDecl { name: "last", default: Some(0.0), doc: "whether it is the last to show them", ..Default::default() }],
             ..Component::new(
                 "Planted: the levels it is given.",

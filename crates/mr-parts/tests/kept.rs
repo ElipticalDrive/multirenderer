@@ -21,6 +21,8 @@ use std::{collections::BTreeMap, hash::{DefaultHasher, Hash, Hasher}, sync::{Arc
 use mr_core::{Builds, Component, Domain, DynNode, FnDecl, BuiltStructure, InputElement, Io, Library, Need, Options, Port, Program, Read, Write, check};
 use mr_parts::image::Image;
 
+mr_core::roles! { out { faces } }
+
 const SCREEN: [u32; 2] = [160, 100];
 
 /// A world as cells and their materials (no entry: empty).
@@ -621,7 +623,7 @@ impl DynNode for Counting {
         self.0 += 1;
         let mut words = vec![0; self.1.words];
         words[0] = self.0;
-        io.put_value(0, (self.1.download)(&words, None, self.1.held));
+        io.write_value(Out::faces, (self.1.download)(&words, None, self.1.held));
     }
 }
 

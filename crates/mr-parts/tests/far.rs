@@ -51,9 +51,14 @@ use std::{
 };
 
 use mr_core::structure::Structure;
-use mr_core::{Category, Component, Domain, DynNode, FnDecl, Io, Isolated as _, Library, Options, Out, Parts, Port, Program, Read, Access, Stored, TypePart, Write, Why};
+use mr_core::{
+    Category, Component, Domain, DynNode, FnDecl, InputRole, Io, Isolated as _, Library, Options,
+    OutputRole, Parts, Port, PortRole, Program, Read, Access, Stored, TypePart, Write, Why,
+};
 use mr_core::far::{self, Key};
 use mr_parts::planted::bare;
+
+mr_core::roles! { in { seen, pairs, glow, numbers, glints, lit, now, before, camera, steps, r#in, size, loose, duo, rays, heard, told } out { numbers, shown, pairs, more, lit, half, out, loose, duo, rays, steps, passed, view, tells, wish } }
 
 #[path = "sources/far_own.rs"]
 mod far_own;
@@ -83,7 +88,7 @@ struct Counter(u32);
 impl DynNode for Counter {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += 1;
-        io.put_value(0, Box::new(Arc::new(vec![self.0, 2 * self.0, 7]) as Numbers));
+        io.write_value(Out::numbers, Box::new(Arc::new(vec![self.0, 2 * self.0, 7]) as Numbers));
     }
 }
 
@@ -97,8 +102,8 @@ impl DynNode for CounterShows {
         match f {
             0 => self.0.call(f, io),
             _ => {
-                let seen = io.input::<Numbers>(0).clone();
-                io.put_value(1, Box::new(seen));
+                let seen = io.read::<Numbers>(In::seen).clone();
+                io.write_value(Out::shown, Box::new(seen));
             }
         }
     }
@@ -171,9 +176,9 @@ impl DynNode for Pairs {
         self.0 += 1;
         let n = vec![self.0, 2 * self.0, 7];
         if self.1 {
-            io.put_value(0, Box::new(Arc::new(Wide(n.iter().flat_map(|&v| [v, 2 * v]).collect()))));
+            io.write_value(Out::pairs, Box::new(Arc::new(Wide(n.iter().flat_map(|&v| [v, 2 * v]).collect()))));
         } else {
-            io.put_value(0, Box::new(Arc::new(Narrow(n))));
+            io.write_value(Out::pairs, Box::new(Arc::new(Narrow(n))));
         }
     }
 }
@@ -183,14 +188,14 @@ struct PlusPairs(bool);
 
 impl DynNode for PlusPairs {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let given = io.value(0).expect("connected");
+        let given = io.read_value(In::pairs).expect("connected");
         let more: Vec<u32> = if self.0 {
             let w = &given.downcast_ref::<Arc<Wide>>().expect("held as read: wide").0;
             w.iter().step_by(2).map(|n| n + 1000).chain(w.iter().skip(1).step_by(2).copied()).collect()
         } else {
             given.downcast_ref::<Arc<Narrow>>().expect("held as read: narrow").0.iter().map(|n| n + 1000).collect()
         };
-        io.put_value(0, Box::new(Arc::new(more) as Numbers));
+        io.write_value(Out::more, Box::new(Arc::new(more) as Numbers));
     }
 }
 
@@ -201,9 +206,9 @@ struct Shining(bool);
 
 impl DynNode for Shining {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let glow = if self.0 { io.value(1).expect("connected").downcast_ref::<Numbers>().expect("numbers")[0] } else { 0 };
-        let given = io.value(0).expect("connected").downcast_ref::<Numbers>().expect("numbers");
-        io.put_value(0, Box::new(Arc::new(given.iter().map(|n| n + 1000 + glow).collect::<Vec<u32>>()) as Numbers));
+        let glow = if self.0 { io.read_value(In::glow).expect("connected").downcast_ref::<Numbers>().expect("numbers")[0] } else { 0 };
+        let given = io.read_value(In::numbers).expect("connected").downcast_ref::<Numbers>().expect("numbers");
+        io.write_value(Out::more, Box::new(Arc::new(given.iter().map(|n| n + 1000 + glow).collect::<Vec<u32>>()) as Numbers));
     }
 }
 
@@ -225,8 +230,8 @@ struct Dull(u32);
 
 impl DynNode for Dull {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let given = io.value(0).expect("connected").downcast_ref::<Numbers>().expect("numbers");
-        io.put_value(0, Box::new(Lit(given.iter().map(|n| n + self.0).collect())));
+        let given = io.read_value(In::numbers).expect("connected").downcast_ref::<Numbers>().expect("numbers");
+        io.write_value(Out::lit, Box::new(Lit(given.iter().map(|n| n + self.0).collect())));
     }
 }
 
@@ -235,9 +240,9 @@ struct Glinting(bool);
 
 impl DynNode for Glinting {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let glint = if self.0 { io.value(1).expect("connected").downcast_ref::<Numbers>().expect("numbers")[0] } else { 0 };
-        let given = &io.value(0).expect("connected").downcast_ref::<Lit>().expect("lit").0;
-        io.put_value(0, Box::new(Lit(given.iter().map(|n| n + 1000 + glint).collect())));
+        let glint = if self.0 { io.read_value(In::glints).expect("connected").downcast_ref::<Numbers>().expect("numbers")[0] } else { 0 };
+        let given = &io.read_value(In::lit).expect("connected").downcast_ref::<Lit>().expect("lit").0;
+        io.write_value(Out::more, Box::new(Lit(given.iter().map(|n| n + 1000 + glint).collect())));
     }
 }
 
@@ -277,30 +282,30 @@ fn duo(name: &'static str) -> Port {
 
 /// Gives a duo each run, each member where it is held: the counter's numbers, and doubled.
 #[derive(Default)]
-struct Dueted(u32, Option<usize>, Option<usize>);
+struct Dueted(u32, Option<PortRole>, Option<PortRole>);
 
 impl DynNode for Dueted {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += 1;
         let a = vec![self.0, 2 * self.0, 7];
         if let Some(b) = self.2 {
-            io.put_value(b, Box::new(Member::<1>(a.iter().map(|n| 2 * n).collect())));
+            io.write_value(b, Box::new(Member::<1>(a.iter().map(|n| 2 * n).collect())));
         }
         if let Some(at) = self.1 {
-            io.put_value(at, Box::new(Member::<0>(a)));
+            io.write_value(at, Box::new(Member::<0>(a)));
         }
     }
 }
 
 /// Per number of its duo's `a`, it plus its `b` plus 1000.
-struct Duet(Option<usize>, Option<usize>);
+struct Duet(Option<PortRole>, Option<PortRole>);
 
 impl DynNode for Duet {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let given = |at: Option<usize>| io.value(at.expect("held")).expect("given");
+        let given = |at: Option<PortRole>| io.read_value(at.expect("held")).expect("given");
         let a = given(self.0).downcast_ref::<Member<0>>().expect("its a").0.clone();
         let b = given(self.1).downcast_ref::<Member<1>>().expect("its b").0.clone();
-        io.put_value(0, Box::new(Arc::new(a.iter().zip(b.iter()).map(|(a, b)| a + b + 1000).collect::<Vec<u32>>()) as Numbers));
+        io.write_value(Out::more, Box::new(Arc::new(a.iter().zip(b.iter()).map(|(a, b)| a + b + 1000).collect::<Vec<u32>>()) as Numbers));
     }
 }
 
@@ -311,7 +316,7 @@ impl<const K: usize> DynNode for Half<K> {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += 1;
         let times = K as u32 + 1;
-        io.put_value(0, Box::new(Member::<K>(vec![times * self.0, times * 2 * self.0, times * 7])));
+        io.write_value(Out::half, Box::new(Member::<K>(vec![times * self.0, times * 2 * self.0, times * 7])));
     }
 }
 
@@ -320,8 +325,8 @@ struct Since;
 
 impl DynNode for Since {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let given = |k: usize| io.value(k).expect("connected").downcast_ref::<Numbers>().expect("numbers").to_vec();
-        io.put_value(0, Box::new(Arc::new([given(0), given(1)].concat()) as Numbers));
+        let given = |input| io.read_value(input).expect("connected").downcast_ref::<Numbers>().expect("numbers").to_vec();
+        io.write_value(Out::more, Box::new(Arc::new([given(In::now), given(In::before)].concat()) as Numbers));
     }
 }
 
@@ -330,8 +335,8 @@ struct Seen(Stored);
 
 impl DynNode for Seen {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let words = (self.0.upload)(io.value(0).expect("connected"));
-        io.put_value(0, Box::new(Arc::new(words) as Numbers));
+        let words = (self.0.upload)(io.read_value(In::camera).expect("connected"));
+        io.write_value(Out::more, Box::new(Arc::new(words) as Numbers));
     }
 }
 
@@ -340,10 +345,10 @@ struct Summed(u32, Vec<u32>);
 
 impl DynNode for Summed {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let given = io.value(0).expect("connected").downcast_ref::<Numbers>().expect("numbers");
+        let given = io.read_value(In::numbers).expect("connected").downcast_ref::<Numbers>().expect("numbers");
         self.1.resize(given.len(), 0);
         self.1.iter_mut().zip(given.iter()).for_each(|(s, n)| *s = s.wrapping_add(n.wrapping_mul(self.0)));
-        io.put_value(0, Box::new(Arc::new(self.1.clone()) as Numbers));
+        io.write_value(Out::more, Box::new(Arc::new(self.1.clone()) as Numbers));
     }
 
     fn words(&self) -> Vec<Vec<u32>> {
@@ -356,8 +361,8 @@ struct Piles(u32);
 
 impl DynNode for Piles {
     fn call(&mut self, _: usize, io: &mut Io) {
-        self.0 += io.input::<Steps>(0).0.len() as u32;
-        io.put_value(0, Box::new(Arc::new(vec![self.0]) as Numbers));
+        self.0 += io.read::<Steps>(In::steps).0.len() as u32;
+        io.write_value(Out::more, Box::new(Arc::new(vec![self.0]) as Numbers));
     }
 
     fn words(&self) -> Vec<Vec<u32>> {
@@ -435,8 +440,8 @@ impl DynNode for PlusEnding {
 
 impl DynNode for Plus {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let given = io.value(0).expect("connected").downcast_ref::<Numbers>().expect("numbers");
-        io.put_value(0, Box::new(Arc::new(given.iter().map(|n| n + 1000).collect::<Vec<u32>>()) as Numbers));
+        let given = io.read_value(In::numbers).expect("connected").downcast_ref::<Numbers>().expect("numbers");
+        io.write_value(Out::more, Box::new(Arc::new(given.iter().map(|n| n + 1000).collect::<Vec<u32>>()) as Numbers));
     }
 }
 
@@ -457,7 +462,7 @@ impl DynNode for Opens {
             return;
         }
         let count = self.0;
-        io.put::<Opened>(0, Arc::new(move |x: u32| x + count));
+        io.write::<Opened>(Out::out, Arc::new(move |x: u32| x + count));
     }
     fn words_version(&self) -> u64 {
         self.0 as u64
@@ -479,7 +484,7 @@ fn opens_node() -> Component {
         outputs: vec![opened("out")],
         functions: vec![
             FnDecl { reads: vec![Read::State], writes: vec![Write::State], apis: vec!["scalar"], pure: false, ..FnDecl::new("tick", Domain::Once) },
-            FnDecl { reads: vec![Read::State], writes: vec![Write::Output { port: 0, how: Out::Callable }], apis: vec!["scalar"], ..FnDecl::new("f", Domain::Open) },
+            FnDecl { reads: vec![Read::State], writes: vec![Out::out.write(mr_core::Out::Callable)], apis: vec!["scalar"], ..FnDecl::new("f", Domain::Open) },
         ],
         ..Component::new("Counts its runs; its open functions add the count.", mr_core::node_maker(|_| Box::new(Opens(0))))
     }
@@ -490,8 +495,8 @@ struct Asks;
 
 impl DynNode for Asks {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let v = io.input::<Opened>(0)(7);
-        io.put_value(0, Box::new(Arc::new(vec![v]) as Numbers));
+        let v = io.read::<Opened>(In::r#in)(7);
+        io.write_value(Out::out, Box::new(Arc::new(vec![v]) as Numbers));
     }
 }
 
@@ -501,8 +506,8 @@ fn asks_node() -> Component {
         inputs: vec![opened("in")],
         outputs: vec![numbers("out")],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::Calls }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::r#in.read(Access::Calls)],
+            writes: vec![Out::out.write(mr_core::Out::One)],
             apis: vec!["scalar"],
             pure: false,
             ..FnDecl::new("run", Domain::Once)
@@ -522,7 +527,7 @@ struct Sevens;
 
 impl DynNode for Sevens {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put_value(0, Box::new(Arc::new(vec![7u32; io.extent[0] as usize]) as Numbers));
+        io.write_value(Out::more, Box::new(Arc::new(vec![7u32; io.extent[0] as usize]) as Numbers));
     }
 }
 
@@ -531,8 +536,8 @@ struct Row;
 
 impl DynNode for Row {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let n = io.input::<Numbers>(0)[0];
-        io.put_value(0, Box::new(Arc::new((0..n).map(|k| 100 * n + k).collect::<Vec<u32>>()) as Numbers));
+        let n = io.read::<Numbers>(In::size)[0];
+        io.write_value(Out::more, Box::new(Arc::new((0..n).map(|k| 100 * n + k).collect::<Vec<u32>>()) as Numbers));
     }
 }
 
@@ -541,8 +546,8 @@ struct Cells;
 
 impl DynNode for Cells {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let given = io.input::<Numbers>(1);
-        io.put_value(0, Box::new(Arc::new(io.indices().map(|k| given[k as usize] + 1000).collect::<Vec<u32>>()) as Numbers));
+        let given = io.read::<Numbers>(In::numbers);
+        io.write_value(Out::more, Box::new(Arc::new(io.indices().map(|k| given[k as usize] + 1000).collect::<Vec<u32>>()) as Numbers));
     }
 }
 
@@ -553,13 +558,13 @@ impl DynNode for Slow {
     fn call(&mut self, _: usize, io: &mut Io) {
         std::thread::sleep(std::time::Duration::from_secs(1));
         self.0 += 1;
-        io.put_value(0, Box::new(Arc::new(vec![self.0]) as Numbers));
+        io.write_value(Out::numbers, Box::new(Arc::new(vec![self.0]) as Numbers));
     }
 }
 
 fn library() -> Library {
     let mut lib = bare::library();
-    let f = |reads, pure| FnDecl { reads, writes: vec![Write::Output { port: 0, how: Out::One }], pure, apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) };
+    let f = |reads, pure| FnDecl { reads, writes: vec![Write::Output { port: 0, how: mr_core::Out::One }], pure, apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) };
     let input = || vec![Read::Input { input: 0, how: Access::AtAny }];
     let counter = Component {
         outputs: vec![numbers("numbers")],
@@ -567,9 +572,9 @@ fn library() -> Library {
         ..Component::new("Other numbers each run.", mr_core::node_maker(|_| Box::new(Counter::default())))
     };
     let counter_shows = Component {
-        inputs: vec![numbers("seen").reads_own("numbers")],
+        inputs: vec![numbers("seen").reads_own(Out::numbers)],
         outputs: vec![numbers("numbers"), numbers("shown")],
-        functions: vec![f(vec![], false), FnDecl { writes: vec![Write::Output { port: 1, how: Out::One }], ..f(input(), true) }],
+        functions: vec![f(vec![], false), FnDecl { writes: vec![Out::shown.write(mr_core::Out::One)], ..f(input(), true) }],
         ..Component::new("Other numbers each run, and those it reads of its own.", mr_core::node_maker(|_| Box::new(CounterShows::default())))
     };
     let functions = &counter_shows.functions;
@@ -598,13 +603,13 @@ fn library() -> Library {
     let seven_ending = Component { functions: vec![f(vec![], true)], new: mr_core::node_maker(|_| Box::new(SevenEnding)), ..counter.clone() };
     let elsewhere = Component { new: mr_core::node_maker(|_| Box::new(elsewhere())), ..counter.clone() };
     // A type with no stored form.
-    let loose = Component { outputs: vec![Port::of::<Vec<f32>>("loose")], ..counter.clone() };
-    let tight = Component { inputs: vec![Port::of::<Vec<f32>>("loose")], ..plus.clone() };
+    let loose = Component { outputs: vec![Port::of::<Vec<f32>>(Out::loose)], ..counter.clone() };
+    let tight = Component { inputs: vec![Port::of::<Vec<f32>>(In::loose)], ..plus.clone() };
     // The counter said pure: skipped where what did not change is.
     let still = Component { functions: vec![f(vec![], true)], ..counter.clone() };
     let paired = Component {
         outputs: vec![pairs("pairs").gives("twice")],
-        ..Component::new("Pairs, other each run.", mr_core::node_maker(|k| Box::new(Pairs(0, k.output_holds(0, "twice")))))
+        ..Component::new("Pairs, other each run.", mr_core::node_maker(|k| Box::new(Pairs(0, k.gives(Out::pairs, "twice")))))
     };
     let narrow = Component {
         inputs: vec![pairs("pairs")],
@@ -625,13 +630,13 @@ fn library() -> Library {
     let glinting = Component {
         inputs: vec![lit("lit"), numbers("glints").only_with(GLINT), view.clone().reads(GLINT.name)],
         outputs: vec![lit("more")],
-        functions: vec![f(vec![Read::Input { input: 0, how: Access::AtAny }, Read::Input { input: 1, how: Access::AtAny }], true)],
+        functions: vec![f(vec![In::lit.read(Access::AtAny), In::glints.read(Access::AtAny)], true)],
         ..Component::new("Each number plus 1000, and with glint its glints.", mr_core::node_maker(|k| Box::new(Glinting(k.with(GLINT.name)))))
     };
     let shining = Component {
         inputs: vec![numbers("numbers"), numbers("glow").only_with(SHINE), view.reads(SHINE.name)],
         outputs: plus.outputs.clone(),
-        functions: vec![f(vec![Read::Input { input: 0, how: Access::AtAny }, Read::Input { input: 1, how: Access::AtAny }], true)],
+        functions: vec![f(vec![In::numbers.read(Access::AtAny), In::glow.read(Access::AtAny)], true)],
         ..Component::new("Each number plus 1000, and with shine its glow.", mr_core::node_maker(|k| Box::new(Shining(k.with(SHINE.name)))))
     };
     // Plus over the items of a piece, on a work group.
@@ -642,7 +647,7 @@ fn library() -> Library {
     let frame = mr_parts::frame_numbers().into_iter().find(|f| f.ty == camera.ty).expect("its frame's number").part;
     let framed = Component {
         inputs: vec![numbers("numbers"), Port { name: "camera", ..camera }.reads(frame)],
-        functions: vec![f(vec![Read::Input { input: 0, how: Access::AtAny }, Read::Input { input: 1, how: Access::AtAny }], true)],
+        functions: vec![f(vec![In::numbers.read(Access::AtAny), Read::Input { input: 1, how: Access::AtAny }], true)],
         ..plus.clone()
     };
     let passing = Component { inputs: vec![numbers("numbers")], ..plus.clone() };
@@ -657,8 +662,8 @@ fn library() -> Library {
         ..counter.clone()
     };
     let since = Component {
-        inputs: vec![numbers("now"), numbers("before").starts_as("now")],
-        functions: vec![f(vec![Read::Input { input: 0, how: Access::AtAny }, Read::Input { input: 1, how: Access::AtAny }], true)],
+        inputs: vec![numbers("now"), numbers("before").starts_as(In::now)],
+        functions: vec![f(vec![In::now.read(Access::AtAny), In::before.read(Access::AtAny)], true)],
         new: mr_core::node_maker(|_| Box::new(Since)),
         ..plus.clone()
     };
@@ -672,7 +677,7 @@ fn library() -> Library {
     };
     let sums = vec![Read::Input { input: 0, how: Access::AtAny }, Read::State];
     let summed = Component {
-        functions: vec![FnDecl { writes: vec![Write::State, Write::Output { port: 0, how: Out::One }], apis: vec!["scalar", apis().1], ..f(sums, false) }],
+        functions: vec![FnDecl { writes: vec![Write::State, Write::Output { port: 0, how: mr_core::Out::One }], apis: vec!["scalar", apis().1], ..f(sums, false) }],
         // Never run here: it gives its nodes the knobs of a node on a device.
         code: vec![(apis().1, "fn $self.f() {}")],
         knobs: vec![mr_core::KnobDecl { name: "scale", default: Some(1.0), ..Default::default() }],
@@ -687,27 +692,27 @@ fn library() -> Library {
     let (sums, still_a, still_b, unmade) = (pure(&summed), pure(&half_a), pure(&half_b), pure(&failing));
     let dueted = Component {
         outputs: vec![duo("duo").gives("a").gives("b")],
-        ..Component::new("A duo, other each run.", mr_core::node_maker(|k| Box::new(Dueted(0, k.member_out(0, "a"), k.member_out(0, "b")))))
+        ..Component::new("A duo, other each run.", mr_core::node_maker(|k| Box::new(Dueted(0, k.member_written(Out::duo, "a"), k.member_written(Out::duo, "b")))))
     };
     let dueted = Component { functions: counter.functions.clone(), ..dueted };
     let duet = Component {
         inputs: vec![duo("duo").reads("a").reads("b")],
         outputs: plus.outputs.clone(),
         functions: plus.functions.clone(),
-        ..Component::new("Its duo's members added, plus 1000.", mr_core::node_maker(|k| Box::new(Duet(k.member_in(0, "a"), k.member_in(0, "b")))))
+        ..Component::new("Its duo's members added, plus 1000.", mr_core::node_maker(|k| Box::new(Duet(k.member_read(In::duo, "a"), k.member_read(In::duo, "b")))))
     };
     // A row as wide as `size` says: its writer states the grid, or states none; and read at each
     // place of the grid `size` states.
     let across = mr_core::GridSize::Extent { input: 0, shape: &ROW };
     let rowed = Component {
         inputs: vec![numbers("size")],
-        functions: vec![FnDecl { writes: vec![Write::Output { port: 0, how: Out::Whole(across) }], ..f(input(), true) }],
+        functions: vec![FnDecl { writes: vec![Write::Output { port: 0, how: mr_core::Out::Whole(across) }], ..f(input(), true) }],
         ..Component::new("A row as wide as its size.", mr_core::node_maker(|_| Box::new(Row)))
     };
     let rowed = Component { outputs: plus.outputs.clone(), ..rowed };
     let sevens = Component {
         inputs: vec![],
-        functions: vec![FnDecl { writes: vec![Write::Output { port: 0, how: Out::Whole(mr_core::GridSize::Knobs(&WIDTH)) }], ..f(vec![], true) }],
+        functions: vec![FnDecl { writes: vec![Write::Output { port: 0, how: mr_core::Out::Whole(mr_core::GridSize::Knobs(&WIDTH)) }], ..f(vec![], true) }],
         knobs: vec![mr_core::KnobDecl { name: "width", default: Some(1.0), ..Default::default() }],
         new: mr_core::node_maker(|_| Box::new(Sevens)),
         ..rowed.clone()
@@ -715,7 +720,7 @@ fn library() -> Library {
     let spread = Component { functions: vec![f(input(), true)], ..rowed.clone() };
     let cells = Component {
         inputs: vec![numbers("size"), numbers("numbers")],
-        functions: vec![FnDecl { domain: Domain::Grid(across), ..f(vec![Read::Input { input: 1, how: Access::AtOwn }], true) }],
+        functions: vec![FnDecl { domain: Domain::Grid(across), ..f(vec![In::numbers.read(Access::AtOwn)], true) }],
         new: mr_core::node_maker(|_| Box::new(Cells)),
         ..plus.clone()
     };
@@ -793,8 +798,8 @@ struct RaysKept(Stored);
 
 impl DynNode for RaysKept {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let words = (self.0.upload)(io.value(0).expect("rays"));
-        io.put_value(0, (self.0.download)(&words, None, self.0.held));
+        let words = (self.0.upload)(io.read_value(In::rays).expect("rays"));
+        io.write_value(Out::rays, (self.0.download)(&words, None, self.0.held));
     }
 }
 
@@ -826,7 +831,7 @@ fn rays_kept() -> Component {
     Component {
         inputs: vec![rays()],
         outputs: vec![rays()],
-        functions: vec![FnDecl { reads, writes: vec![Write::Output { port: 0, how: Out::One }], apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) }],
+        functions: vec![FnDecl { reads, writes: vec![Write::Output { port: 0, how: mr_core::Out::One }], apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) }],
         ..Component::new("The rays it reads.", mr_core::node_maker(move |_| Box::new(RaysKept(stored))))
     }
 }
@@ -2757,7 +2762,7 @@ struct Stepper(u32);
 impl DynNode for Stepper {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += 1;
-        io.put(0, Steps(vec![self.0]));
+        io.write(Out::steps, Steps(vec![self.0]));
     }
 }
 
@@ -2766,15 +2771,15 @@ struct Passed;
 
 impl DynNode for Passed {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let took = io.input::<Steps>(0).0.clone();
-        io.put(0, Steps(took));
+        let took = io.read::<Steps>(In::steps).0.clone();
+        io.write(Out::passed, Steps(took));
     }
 }
 
 /// The library with the planted `stepper` and `passed`.
 fn changes_library() -> Library {
     let mut lib = mr_parts::library();
-    let f = |reads, pure| FnDecl { reads, writes: vec![Write::Output { port: 0, how: Out::One }], pure, apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) };
+    let f = |reads, pure| FnDecl { reads, writes: vec![Write::Output { port: 0, how: mr_core::Out::One }], pure, apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) };
     let stepper = Component {
         outputs: vec![steps("steps")],
         functions: vec![f(vec![], false)],
@@ -2783,7 +2788,7 @@ fn changes_library() -> Library {
     let passed = Component {
         inputs: vec![steps("steps")],
         outputs: vec![steps("passed")],
-        functions: vec![f(vec![Read::Input { input: 0, how: Access::AtAny }], true)],
+        functions: vec![f(vec![In::steps.read(Access::AtAny)], true)],
         ..Component::new("The steps it takes.", mr_core::node_maker(|_| Box::new(Passed)))
     };
     lib.components_mut().extend([
@@ -2986,7 +2991,7 @@ struct Given(u32);
 
 impl DynNode for Given {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, Arc::new(vec![self.0]) as Numbers);
+        io.write(Out::numbers, Arc::new(vec![self.0]) as Numbers);
     }
 }
 
@@ -3002,7 +3007,7 @@ impl DynNode for ViewFrom {
     fn call(&mut self, _: usize, io: &mut Io) {
         let mut view = far_own::GIVEN;
         view.eye[0] = self.0;
-        io.put(0, view);
+        io.write(Out::view, view);
     }
 }
 
@@ -3013,7 +3018,7 @@ fn own_on(machine: &str, n: u32) -> mr_core::structure::Assembled {
     let there = s.unit(&["cpu"]).named("there").on_machine(machine);
     let made = move || Component {
         outputs: vec![numbers("numbers")],
-        functions: vec![FnDecl { writes: vec![Write::Output { port: 0, how: Out::One }], apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) }],
+        functions: vec![FnDecl { writes: vec![Out::numbers.write(mr_core::Out::One)], apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) }],
         ..Component::new("A number.", mr_core::node_maker(move |_| Box::new(Given(n))))
     };
     let given = s.own_node("my_number", made).named("given").within(there);
@@ -3197,18 +3202,18 @@ struct Speaks {
 impl DynNode for Speaks {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.runs += 1;
-        let heard = io.value(usize::from(!self.source)).map(|v| v.downcast_ref::<Saying>().expect("something said").0.clone());
+        let heard = io.read_value(if self.source { In::heard } else { In::told }).map(|v| v.downcast_ref::<Saying>().expect("something said").0.clone());
         if let Some(heard) = heard.filter(|h| !h.is_empty()) {
             self.heard = heard;
         }
-        let took = if self.source { vec![self.runs] } else { io.input::<Sayable>(0).0.clone() };
+        let took = if self.source { vec![self.runs] } else { io.read::<Sayable>(In::r#in).0.clone() };
         // How much it heard, and the first and last of it.
         let of = |w: Option<&u32>| w.copied().unwrap_or(0);
         let heard = [self.heard.len() as u32, of(self.heard.first()), of(self.heard.last())];
-        io.put(0, Sayable([took, heard.to_vec()].concat()));
+        io.write(Out::out, Sayable([took, heard.to_vec()].concat()));
         // A state of its runs where the knob is below ten; of ten and above, one standing still.
         let says = if self.says < 10 { vec![self.runs * 10 + self.says] } else { vec![self.says; STILL] };
-        io.put(1, Saying(says));
+        io.write(if self.source { Out::tells } else { Out::wish }, Saying(says));
     }
 }
 
@@ -3228,7 +3233,7 @@ fn says_library() -> Library {
             reads.push(Read::State);
         }
         let outputs = vec![sayable("out"), if source { saying("tells").says("out") } else { saying("wish").says("in") }];
-        let mut writes: Vec<Write> = (0..2).map(|port| Write::Output { port, how: Out::One }).collect();
+        let mut writes: Vec<Write> = (0..2).map(|port| Write::Output { port, how: mr_core::Out::One }).collect();
         writes.extend((shone && source).then_some(Write::State));
         let functions = vec![FnDecl { reads, writes, pure: false, apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) }];
         let knobs = vec![mr_core::KnobDecl { name: "says", ..mr_core::KnobDecl::NONE }];
@@ -3242,7 +3247,7 @@ fn says_library() -> Library {
     }));
     let glows = Component {
         outputs: vec![numbers("numbers")],
-        functions: vec![FnDecl { writes: vec![Write::Output { port: 0, how: Out::One }], pure: false, apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) }],
+        functions: vec![FnDecl { writes: vec![Out::numbers.write(mr_core::Out::One)], pure: false, apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) }],
         ..Component::new("Other numbers each run.", mr_core::node_maker(|_| Box::new(Counter::default())))
     };
     lib.components_mut().extend([("glows", mr_core::component_maker(move || glows.clone()))]);

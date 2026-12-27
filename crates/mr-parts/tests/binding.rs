@@ -281,6 +281,54 @@ fn the_core_names_no_device() {
     assert_eq!(devices_named_in(&planted).len(), 2);
 }
 
+/// The number written first in `text`, blanks before it left out, if one is.
+fn numbered(text: &str) -> bool {
+    text.trim_start().starts_with(|c: char| c.is_ascii_digit())
+}
+
+/// The places in the code under `dir` where a number stands for an input or an output: in a fact of
+/// a function (`input: 1`, `port: 0`) or first in a call of `io` (`io.read(1)`): file, line.
+fn ports_numbered_in(dir: &Path) -> Vec<String> {
+    let mut all = vec![];
+    files(dir, false, &mut all);
+    all.retain(|f| f.extension().is_some_and(|e| e == "rs"));
+    let mut out = vec![];
+    for file in &all {
+        let code = code_of(&fs::read_to_string(file).unwrap_or_default());
+        let word = |c: char| c.is_alphanumeric() || c == '_';
+        let whole = |at: usize| !code[..at].ends_with(word);
+        let after = |what: &'static str| code.match_indices(what).filter(|&(at, _)| whole(at)).map(|(at, _)| at + what.len()).collect::<Vec<_>>();
+        let facts = ["input", "port"].map(after).concat().into_iter().filter(|&at| code[at..].trim_start().strip_prefix(':').is_some_and(numbered));
+        let calls = after("io.").into_iter().filter(|&at| {
+            let call = code[at..].trim_start_matches(word);
+            // The type it is called for goes before what it is called with.
+            let given = if call.starts_with("::<") { call.find(">(").map(|k| &call[k + 1..]) } else { Some(call) };
+            given.and_then(|g| g.strip_prefix('(')).is_some_and(numbered)
+        });
+        out.extend(facts.chain(calls).map(|at| format!("{}:{}", said(file), code[..at].matches('\n').count() + 1)));
+    }
+    out.sort();
+    out
+}
+
+/// A part names its inputs and outputs by their roles ([`mr_core::Role`]), wherever it states what
+/// its functions read and write and wherever its nodes' code does so.
+#[test]
+fn no_number_names_an_input_or_an_output() {
+    let of = |dir: &str| ports_numbered_in(&root().join(PARTS).join(dir));
+    let numbered = ["components", "nodes", "edges", "worlds", "src"].map(of).concat();
+    assert!(numbered.is_empty(), "an input or an output named by a number, not by its role:\n{}", numbered.join("\n"));
+    // Caught when named so, in each fact and each call; not in a comment, nor where a role names it.
+    let planted = root().join("target/binding/numbered");
+    let _ = fs::remove_dir_all(&planted);
+    fs::create_dir_all(&planted).unwrap();
+    let code = "// io.read(0), input: 0\nfn f(io: &mut Io) {\n    let r = Read::Input { input: 1, how };\n    let w = Write::Output { port:\n 0, how };\n    \
+                io.write::<Vec<u32>>(0, vec![]);\n    io.read(In::x);\n    let (input, port) = (io.read(2), In::x.read(how));\n}\n";
+    fs::write(planted.join("planted.rs"), code).unwrap();
+    let lines: Vec<String> = ports_numbered_in(&planted).iter().map(|p| p.rsplit(':').next().unwrap_or_default().to_string()).collect();
+    assert_eq!(lines, ["3", "4", "6", "8"]);
+}
+
 /// What a part never reaches for: files, the environment, the clock and the network. Camera, time
 /// and the world enter through the boundary, and nothing reaches a node by another route; what a
 /// part wants of the world it says over the world's edge.

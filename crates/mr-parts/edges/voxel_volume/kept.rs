@@ -9,7 +9,9 @@
 use std::{any::Any, collections::BTreeMap, sync::Arc};
 
 use super::VoxelVolume;
-use mr_core::{Access, Choice, Component, Domain, DynNode, FnDecl, Io, MakeAsking, MakeNode, Out, Port, Read, Write};
+use mr_core::{Access, Choice, Component, Domain, DynNode, FnDecl, InputRole, Io, MakeAsking, MakeNode, OutputRole, Port, Read, Role, Write};
+
+mr_core::roles! { in { changes, asked } out { volume, held, state } }
 
 /// A box of cells: its lowest, and the cell past its highest on each axis.
 pub type Cuboid = ([i32; 3], [i32; 3]);
@@ -81,14 +83,14 @@ pub trait Layout: VoxelVolume + Clone + Default + Send + Sync + 'static {
     /// Its value at output `port`, a view of the layout (by default those of [`component`]: the
     /// volume; what it holds of the box its input `asked` names, as the changes from nothing to it,
     /// sorted by (z, y, x); and what that is, [`Changes::answered`]).
-    fn give(io: &mut Io, port: usize, layout: Arc<Self>) {
+    fn give(io: &mut Io, port: Out, layout: Arc<Self>) {
         match port {
-            0 => super::give(io, port, layout),
-            1 => {
-                let asked = Self::By::asked(io.input_if(1));
-                io.put(port, sorted::<Self::By>(asked.map_or(vec![], |b| layout.held(b))));
+            Out::volume => super::give(io, port, layout),
+            Out::held => {
+                let asked = Self::By::asked(io.read_if(In::asked));
+                io.write(port, sorted::<Self::By>(asked.map_or(vec![], |b| layout.held(b))));
             }
-            _ => io.put(port, Self::By::answered(io.input_if(1))),
+            Out::state => io.write(port, Self::By::answered(io.read_if(In::asked))),
         }
     }
     /// Whether it is made from its code's words ([`Layout::of_words`]).
@@ -299,8 +301,8 @@ impl<T: Layout> Kept<T> {
 impl<T: Layout> DynNode for Kept<T> {
     fn call(&mut self, f: usize, io: &mut Io) {
         match f {
-            0 => self.update(io.input(0)),
-            f => T::give(io, f - 1, self.volume()),
+            0 => self.update(io.read(In::changes)),
+            f => T::give(io, [Out::volume, Out::held, Out::state][f - 1], self.volume()),
         }
     }
     fn words_version(&self) -> u64 {
@@ -345,35 +347,35 @@ fn own(changes: &Port) -> Port {
 /// The output `held` of a storage kept by what its input `changes` takes: of the type of that
 /// input's changes.
 pub fn held_port(changes: &Port) -> Port {
-    Port { name: "held", within: vec![], reads: vec![], receiver: None, ..own(changes) }
+    Port { name: Out::held.name(), within: vec![], reads: vec![], receiver: None, ..own(changes) }
 }
 
-/// The port `name` of a storage of what is said back over the edge of its input `changes`.
-fn said_port(changes: &Port, name: &'static str) -> Port {
-    own(changes).back.expect("a storage's changes are answered back")(name)
+/// The port of a storage, by its role, of what is said back over the edge of its input `changes`.
+fn said_port(changes: &Port, role: impl Role) -> Port {
+    own(changes).back.expect("a storage's changes are answered back")(role.name())
 }
 
 /// The input `asked` of a storage kept by what its input `changes` takes: the box `held` is to give
 /// the cells of ([`Changes::asked`]); unbound, everything. The storage keeps nothing of it, so what
 /// is asked for next is the asker's to know.
 pub fn asked_port(changes: &Port) -> Port {
-    said_port(changes, "asked").optional()
+    said_port(changes, In::asked).optional()
 }
 
 /// Its output `state`: which box `held` gives, and as of which value of the edge
 /// ([`Changes::answered`]).
 pub fn state_port(changes: &Port) -> Port {
-    said_port(changes, "state")
+    said_port(changes, Out::state)
 }
 
-/// The functions giving a storage's outputs `held` and `state`, of the indices `held` and the one
-/// after, from its input `asked`, of index 1, in `apis`, where its state is.
-pub fn giving_held(held: usize, apis: Vec<&'static str>) -> [FnDecl; 2] {
-    let asked = Read::Input { input: 1, how: Access::AtAny };
-    let gives = |port| vec![Write::Output { port, how: Out::Emit }];
+/// The functions giving a storage's outputs `held` and `state`, from its input
+/// `asked`, in `apis`, where its state is.
+pub fn giving_held(apis: Vec<&'static str>) -> [FnDecl; 2] {
+    let asked = In::asked.read(Access::AtAny);
+    let gives = |port: Out| vec![port.write(mr_core::Out::Emit)];
     [
-        FnDecl { reads: vec![asked, Read::State], writes: gives(held), apis: apis.clone(), ..FnDecl::new("held", Domain::Once) },
-        FnDecl { reads: vec![asked], writes: gives(held + 1), apis, ..FnDecl::new("state", Domain::Once) },
+        FnDecl { reads: vec![asked, Read::State], writes: gives(Out::held), apis: apis.clone(), ..FnDecl::new("held", Domain::Once) },
+        FnDecl { reads: vec![asked], writes: gives(Out::state), apis, ..FnDecl::new("state", Domain::Once) },
     ]
 }
 
@@ -400,7 +402,7 @@ pub fn component<T: Layout>(
     let code = wgsl.map(|w| ("wgsl", w)).into_iter().chain([("scalar", &*scalar)]).collect();
     let (asked, held, state) = (asked_port(&changes), held_port(&changes), state_port(&changes));
     let mut c = component_of::<T>(doc, changes, vec![volume], update, code);
-    c.functions.extend(giving_held(c.outputs.len(), c.functions[0].apis.clone()));
+    c.functions.extend(giving_held(c.functions[0].apis.clone()));
     c.inputs.push(asked);
     c.outputs.extend([held, state]);
     Component { asks: Some(asking::<T::By>()), ..c }
@@ -419,20 +421,20 @@ pub(crate) fn component_of<T: Layout>(
     // In one order whatever the code's.
     let mut stated: Vec<&'static str> = code.iter().map(|(api, _)| *api).collect();
     stated.sort_unstable();
-    let open = outputs.iter().enumerate().map(|(port, o)| FnDecl {
+    let open = outputs.iter().map(|o| FnDecl {
         reads: vec![Read::State],
-        writes: vec![Write::Output { port, how: Out::Callable }],
+        writes: vec![o.role().write(mr_core::Out::Callable)],
         apis: stated.clone(),
         ..FnDecl::new(o.name, Domain::Open)
     });
     let (domain, how, apis) = match update {
         Update::Once => (Domain::Once, Access::AtAny, vec!["scalar"]),
-        Update::PerChange => (Domain::Items { input: 0 }, Access::AtOwn, stated.clone()),
+        Update::PerChange => (In::changes.items(), Access::AtOwn, stated.clone()),
     };
     Component {
         inputs: vec![changes],
         functions: [FnDecl {
-            reads: vec![Read::Input { input: 0, how }, Read::State],
+            reads: vec![In::changes.read(how), Read::State],
             writes: vec![Write::State],
             apis,
             ..FnDecl::new("update", domain)

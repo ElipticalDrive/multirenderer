@@ -13,11 +13,14 @@ use mr_testing::{recorded, sorted_words};
 use std::sync::OnceLock;
 
 use mr_core::{
-    Access, ApiType, Builds, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure, Io,
-    Kind, Knobs, Library, Options, Out, Port, Program, Read, Stored, Value, Write, Why, Invalid,
+    Access, ApiType, Builds, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure,
+    InputRole, Io, Kind, Knobs, Library, Options, Port, Program, Read, Stored, Value, Write, Why,
+    Invalid,
 };
 use mr_parts::planted;
 use mr_parts::planted::sight::Sight;
+
+mr_core::roles! { in { x, glow, gleam, view } out { v, out, view } }
 
 const SIZE: [u32; 2] = [16, 12];
 const PIXELS: u32 = SIZE[0] * SIZE[1];
@@ -70,15 +73,15 @@ fn component(
     planted::component(inputs, outputs, vec![f], new, scalar, wgsl, apis())
 }
 
-/// A function over the frame (stated from input 0) reading inputs `reads` at its own index.
-fn over_frame(name: &'static str, reads: &[usize]) -> FnDecl {
-    planted::over_frame(name, reads, apis())
+/// A function over the frame reading `reads` and writing `to`.
+fn over_frame(name: &'static str, reads: Vec<Read>, to: Out) -> FnDecl {
+    planted::over_frame(name, reads, to, apis())
 }
 
 fn once(name: &'static str, reads: &[usize]) -> FnDecl {
     FnDecl {
         reads: reads.iter().map(|&input| Read::Input { input, how: Access::AtAny }).collect(),
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        writes: vec![Write::Output { port: 0, how: mr_core::Out::One }],
         apis: vec![apis().0],
         ..FnDecl::new(name, Domain::Once)
     }
@@ -95,7 +98,7 @@ fn $self.ramp(px: vec2<u32>, extent: vec2<u32>) -> u32 {
 ";
 
 fn ramp() -> Component {
-    component(vec![list("size")], vec![list("out")], over_frame("ramp", &[]), |_| Box::new(planted::Ramp), planted::RAMP, RAMP)
+    component(vec![list("size")], vec![list("v")], over_frame("ramp", vec![], Out::v), |_| Box::new(planted::Ramp), planted::RAMP, RAMP)
 }
 
 const GLINT: &str = "
@@ -126,7 +129,7 @@ fn glint_inputs() -> Vec<Port> {
 fn vglint() -> Component {
     let mut inputs = glint_inputs();
     inputs.push(sight("view").reads("shine").reads("gleam"));
-    let f = over_frame("glint", &[1, 2, 3]);
+    let f = over_frame("glint", [In::x, In::glow, In::gleam].map(|i| i.read(Access::AtOwn)).to_vec(), Out::out);
     component(inputs, vec![list("out")], f, planted::glint::new, planted::glint::CODE, GLINT)
 }
 
@@ -140,30 +143,30 @@ impl DynNode for PassSight {
 }
 
 fn pass_as<const B: u32>(io: &mut Io) {
-    let v = io.input::<Vec<Sight<B>>>(0).clone();
-    io.put(0, v);
+    let v = io.read::<Vec<Sight<B>>>(In::view).clone();
+    io.write(Out::view, v);
 }
 
 fn pass_sight() -> Component {
     let new = |k: &Knobs| -> Box<dyn DynNode> {
-        let held = u32::from(k.input_holds(0, "shine")) | u32::from(k.input_holds(0, "gleam")) << 1;
+        let held = u32::from(k.holds(In::view, "shine")) | u32::from(k.holds(In::view, "gleam")) << 1;
         Box::new(PassSight([pass_as::<0>, pass_as::<1>, pass_as::<2>, pass_as::<3>][held as usize]))
     };
-    component(vec![sight("view")], vec![sight("view").carries("view")], once("pass", &[0]), new, "", "")
+    component(vec![sight("view")], vec![sight("view").carries(In::view)], once("pass", &[0]), new, "", "")
 }
 
 /// A node over the frame with two views, reading neither (the ramp's words).
 fn two_views() -> Component {
     let new = |_: &Knobs| -> Box<dyn DynNode> { Box::new(planted::Ramp) };
     let inputs = vec![list("size"), sight("a"), sight("b")];
-    component(inputs, vec![list("out")], over_frame("ramp", &[]), new, planted::RAMP, RAMP)
+    component(inputs, vec![list("v")], over_frame("ramp", vec![], Out::v), new, planted::RAMP, RAMP)
 }
 
 /// `two_views` whose output's type carries no kind of information `shine` concerns (a
 /// diagnostic's): asked nothing.
 fn unshining() -> Component {
     let mut c = two_views();
-    c.outputs[0] = marks("out");
+    c.outputs[0] = marks("v");
     c
 }
 
@@ -228,7 +231,7 @@ fn sized(s: &Structure) -> (Node<'_>, Node<'_>) {
 /// `n` reading `z`'s size and `r`'s words on each of `ports`, those edges given to `mark`.
 fn reads<'s>(n: Node<'s>, z: Node<'s>, r: Node<'s>, ports: &[&str], mark: impl Fn(Edge<'s>)) {
     n.read("size", z.out("size"));
-    ports.iter().for_each(|port| mark(n.read(port, r.out("out"))));
+    ports.iter().for_each(|port| mark(n.read(port, r.out("v"))));
 }
 
 /// `g` compiled and its sources built; `None` where a device does not open here.
@@ -294,7 +297,7 @@ fn passed(t: &str) -> BuiltStructure {
         t.read("a", q.out("view"));
         t.read("b", q.out("view"));
         s.output(n.out("out")).named("n");
-        s.output(t.out("out")).named("t");
+        s.output(t.out("v")).named("t");
     })
 }
 
@@ -308,7 +311,7 @@ fn into_two(a: (&str, &[(&str, i32)]), b: (&str, &[(&str, i32)])) -> BuiltStruct
         t.read("size", z.out("size"));
         t.read("a", first);
         t.read("b", second);
-        s.output(t.out("out")).named("t");
+        s.output(t.out("v")).named("t");
     })
 }
 
@@ -448,7 +451,7 @@ fn two_equal_extents_are_two_grids_to_fusion() {
     for how in [How::CpuFused, How::GpuFused] {
         let Some((p, _)) = compiled(&lit_and_plain(how)) else { continue };
         let said = |p: &Program, e: &str| p.edges().iter().find(|x| x.edge == e).map(|x| x.to_string()).unwrap_or_default();
-        for e in ["r.out -> m.x", "r.out -> n.x"] {
+        for e in ["r.v -> m.x", "r.v -> n.x"] {
             assert_eq!(said(&p, e), format!("{e}: fused"), "{how:?}");
         }
         let sizes = as_how(how, |s| {
@@ -463,6 +466,6 @@ fn two_equal_extents_are_two_grids_to_fusion() {
             s.output(n.out("out")).named("n");
         });
         let (p, _) = compiled(&sizes).expect("opened once");
-        assert!(said(&p, "r.out -> n.x").contains("the writer `r.ramp` is not over the same grid"), "{how:?}: {}", said(&p, "r.out -> n.x"));
+        assert!(said(&p, "r.v -> n.x").contains("the writer `r.ramp` is not over the same grid"), "{how:?}: {}", said(&p, "r.v -> n.x"));
     }
 }

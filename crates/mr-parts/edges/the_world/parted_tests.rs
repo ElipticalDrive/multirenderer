@@ -8,7 +8,8 @@ use std::thread::ThreadId;
 use mr_core::asking::Request;
 
 use mr_core::{
-    Access, Component, Domain, DynNode, Element, FnDecl, InputValue, Io, Knobs, Out, Port, Program, Read, Structure, Write,
+    Access, Component, Domain, DynNode, Element, FnDecl, InputRole, InputValue, Io, Knobs,
+    OutputRole, Port, Program, Structure,
 };
 
 use super::geometry::{self, Change};
@@ -16,6 +17,8 @@ use super::parted::{Answer, Parted, Provider};
 use super::world_state::{self, Cuboid, Entry, Mark, State};
 use crate::{Clock, Fed, Feeder, World};
 use mr_core::asking::Source;
+
+mr_core::roles! { in { told, changes } out { runs, wish } }
 
 /// The full cells of a world, or of what a receiver holds.
 type Held = BTreeMap<[i32; 3], u16>;
@@ -60,15 +63,15 @@ impl DynNode for Keeps {
     fn call(&mut self, _: usize, io: &mut Io) {
         let mut s = self.0.lock().unwrap();
         s.runs += 1;
-        // The world's geometry, the member read, stands after the inputs declared.
-        for c in io.input::<geometry::Value>(2).iter() {
+        // The world's geometry, the member read, stands for its port.
+        for c in io.read::<geometry::Value>(In::changes).iter() {
             if c.material == 0 { s.held.remove(&c.cell) } else { s.held.insert(c.cell, c.material) };
         }
-        if let Some(told) = io.value(1).and_then(|v| v.downcast_ref::<world_state::Value>().expect("a state").state()) {
+        if let Some(told) = io.read_value(In::told).and_then(|v| v.downcast_ref::<world_state::Value>().expect("a state").state()) {
             s.told = told;
         }
-        io.put(0, vec![s.runs]);
-        io.put(1, State { serial: s.runs, as_of: s.told.serial, entries: s.wants.clone(), ..State::default() }.value());
+        io.write(Out::runs, vec![s.runs]);
+        io.write(Out::wish, State { serial: s.runs, as_of: s.told.serial, entries: s.wants.clone(), ..State::default() }.value());
     }
 }
 
@@ -79,11 +82,11 @@ fn receiving() -> (Program, Arc<Mutex<Seen>>) {
     let runs = Port::of::<Vec<u32>>("runs").stored(mr_core::Stored::new(1, |v| v.downcast_ref::<Vec<u32>>().expect("runs").clone(), |w, _, _| Box::new(w.to_vec())));
     let some = [mr_core::Choice::new::<Keeps>(mr_core::strategy::STRATEGY, "some", &[], ())];
     let keeps = Component {
-        inputs: vec![super::port("changes").reads("geometry").strategies(some), world_state::port("told").hears("changes")],
-        outputs: vec![runs, world_state::port("wish").says("changes")],
+        inputs: vec![super::port(In::changes).reads("geometry").strategies(some), world_state::port(In::told).hears("changes")],
+        outputs: vec![runs, world_state::port(Out::wish).says("changes")],
         functions: vec![FnDecl {
-            reads: (0..2).map(|input| Read::Input { input, how: Access::AtAny }).collect(),
-            writes: (0..2).map(|port| Write::Output { port, how: Out::One }).collect(),
+            reads: [In::changes, In::told].map(|role| role.read(Access::AtAny)).to_vec(),
+            writes: [Out::runs, Out::wish].map(|role| role.write(mr_core::Out::One)).to_vec(),
             apis: crate::library().native_apis(),
             pure: false,
             ..FnDecl::new("f", Domain::Once)

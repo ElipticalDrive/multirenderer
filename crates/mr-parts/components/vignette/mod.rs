@@ -57,8 +57,8 @@ pub type Is<'s> = crate::nodes::tone::Tone<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
-        outputs: vec![field::port::<Rgb>("colour").carries("colour")],
+        inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
         knobs: vec![corners::strength(0.5)],
         functions: vec![field::map::function("vignetted", In::colour, In::view, Out::colour, &camera_data::PIXELS)],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{vignetted}"))],

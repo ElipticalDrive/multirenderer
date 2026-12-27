@@ -11,7 +11,8 @@ use std::sync::Arc;
 use crate::edges::the_world::materials::pictures::{self, Face, Picture, SQUARE, Textures, turned};
 use crate::random::{self, hash, number};
 use crate::setting;
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, Out, Read, Write};
+use crate::nodes::pictures_source::Out;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, OutputRole, Read, Write};
 
 /// The most texels a picture is wide or high.
 const WIDEST: u32 = 4;
@@ -53,7 +54,7 @@ impl DynNode for Node {
             let at = [0; 2].map(|_| number(next(), -1.0, 1.0, &[0.0]));
             *f = Face::of(f.id(), SQUARE.map(|p| turned(turn, p)).map(|c| [0, 1].map(|i| at[i] + size * c[i])));
         }
-        io.put::<pictures::Value>(0, Arc::new(t));
+        io.write::<pictures::Value>(Out::pictures, Arc::new(t));
     }
 }
 
@@ -61,7 +62,7 @@ pub type Is<'s> = crate::nodes::pictures_source::PicturesSource<'s>;
 
 pub fn component() -> Component {
     Component {
-        outputs: vec![crate::edges::the_world::port("pictures").gives("materials.pictures")],
+        outputs: vec![crate::edges::the_world::port(Out::pictures).gives("materials.pictures")],
         knobs: vec![
             setting::seed(1.0, "which textures"),
             setting::count("count", 8.0, (0.0, 1024.0), "materials given textures"),
@@ -69,7 +70,7 @@ pub fn component() -> Component {
         ],
         functions: vec![FnDecl {
             reads: vec![Read::State],
-            writes: vec![Write::State, Write::Output { port: 0, how: Out::Emit }],
+            writes: vec![Write::State, Out::pictures.write(mr_core::Out::Emit)],
             apis: vec!["scalar"],
             ..FnDecl::new("pictures", Domain::Once)
         }],

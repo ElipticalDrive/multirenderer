@@ -8,7 +8,8 @@ use crate::edges::{
     ray_query::{self, Allowed, Finds, Hit, Members, Reach, Rules},
     voxel_volume::{self, VoxelVolume},
 };
-use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Ray, Read, Write};
+use crate::nodes::volume_query::{In, Out};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole, Ray};
 
 /// The cells, and how a ray meets them where it touches faces, edges or corners.
 pub struct Cells(ray_query::Binned, Allowed);
@@ -48,8 +49,8 @@ pub fn cast<V: VoxelVolume>(node: &Node, volume: V) -> Cells {
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let volume: &voxel_volume::Value = io.input(0);
-        ray_query::put(io, 0, cast(self, volume.clone()));
+        let volume: &voxel_volume::Value = io.read(In::volume);
+        ray_query::put(io, Out::query, cast(self, volume.clone()));
     }
 }
 
@@ -57,12 +58,12 @@ pub type Is<'s> = crate::nodes::volume_query::VolumeQuery<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![voxel_volume::port("volume")],
-        outputs: vec![ray_query::port("query").gives(ray_query::ORIENTATION)],
+        inputs: vec![voxel_volume::port(In::volume)],
+        outputs: vec![ray_query::port(Out::query).gives(ray_query::ORIENTATION)],
         knobs: vec![ray_query::CONTACT.knob(0.0), ray_query::CROSSING.knob(0.0), ray_query::TIE.knob(0.0), ray_query::rank_knob(0.0)],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::Calls }],
-            writes: vec![Write::Output { port: 0, how: Out::Callable }],
+            reads: vec![In::volume.read(Access::Calls)],
+            writes: vec![Out::query.write(mr_core::Out::Callable)],
             apis: vec!["scalar"],
             ..FnDecl::new("cast", Domain::Open)
         }],

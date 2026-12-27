@@ -13,7 +13,8 @@ use crate::edges::{
     field::{self, Field},
 };
 use crate::image::Rgb;
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
+use crate::nodes::colour_history::{In, Out};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole};
 
 struct Node {
     /// The knob `weight` as an f32, read as the techniques read it.
@@ -30,15 +31,15 @@ impl Node {
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let colours: &field::Value<Rgb> = io.input(0);
-        let last: &field::Value<Rgb> = io.input(1);
+        let colours: &field::Value<Rgb> = io.read(In::colour);
+        let last: &field::Value<Rgb> = io.read(In::last);
         let w = io.extent[0];
         let out = Field::from_fn(io, |[x, y]| {
             let at = (y * w + x) as usize;
             let (c, l) = (&colours.values[at], &last.values[at]);
             Rgb([0, 1, 2].map(|i| self.channel(c[i], l[i])))
         });
-        io.put::<field::Value<Rgb>>(0, Arc::new(out));
+        io.write::<field::Value<Rgb>>(Out::colour, Arc::new(out));
     }
 }
 
@@ -46,14 +47,14 @@ pub type Is<'s> = crate::nodes::colour_history::ColourHistory<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![field::port::<Rgb>("colour"), crate::nodes::colour_history::last(), camera_data::port("view")],
-        outputs: vec![field::port::<Rgb>("colour").carries("colour")],
+        inputs: vec![field::port::<Rgb>(In::colour), crate::nodes::colour_history::last(), camera_data::port(In::view)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
         knobs: vec![history::weight(0.25)],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::AtOwn }, Read::Input { input: 1, how: Access::AtOwn }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::colour.read(Access::AtOwn), In::last.read(Access::AtOwn)],
+            writes: vec![Out::colour.write(mr_core::Out::One)],
             apis: vec!["scalar"],
-            ..FnDecl::new("blended", Domain::Grid(Extent { input: 2, shape: &camera_data::PIXELS }))
+            ..FnDecl::new("blended", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
         }],
         meta: &[("is", "reference"), ("rejection", "none")],
         known: mr_core::known_maker(known::answers),

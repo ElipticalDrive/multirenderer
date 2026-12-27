@@ -5,20 +5,21 @@ mod known;
 
 use std::sync::Arc;
 
+use crate::nodes::changes_breaches::{In, Out};
 use mr_core::check::Breach;
 use crate::edges::{
     contract,
     the_world::geometry::{self},
 };
-use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole};
 
 struct Node;
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let changes: &geometry::Value = io.input(0);
+        let changes: &geometry::Value = io.read(In::changes);
         let out: Vec<Breach> = geometry::breaches(changes).into_iter().map(Breach).collect();
-        io.put::<contract::Value>(0, Arc::new(out));
+        io.write::<contract::Value>(Out::breaches, Arc::new(out));
     }
 }
 
@@ -26,11 +27,11 @@ pub type Is<'s> = crate::nodes::changes_breaches::ChangesBreaches<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![crate::edges::the_world::port("changes").reads("geometry").passive()],
-        outputs: vec![contract::port("breaches")],
+        inputs: vec![crate::edges::the_world::port(In::changes).reads("geometry").passive()],
+        outputs: vec![contract::port(Out::breaches)],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::AtAny }],
-            writes: vec![Write::Output { port: 0, how: Out::Emit }],
+            reads: vec![In::changes.read(Access::AtAny)],
+            writes: vec![Out::breaches.write(mr_core::Out::Emit)],
             apis: vec!["scalar"],
             ..FnDecl::new("breaches", Domain::Once)
         }],

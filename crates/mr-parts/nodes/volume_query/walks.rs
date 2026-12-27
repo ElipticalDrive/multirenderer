@@ -7,9 +7,10 @@ use crate::edges::{
     ray_query::{self, Finds, Hit, Members, Reach, Rules},
     voxel_volume::{self, VoxelVolume, stepping},
 };
+use super::{In, Out};
 use mr_core::{
-    Access, AtRun, Choices, Component, Cursor, Domain, DynNode, FnDecl, Io, Knobs, Out, Ray, Read, Write,
-    named,
+    Access, AtRun, Choices, Component, Cursor, Domain, DynNode, FnDecl, InputRole, Io, Knobs,
+    OutputRole, Ray, named,
 };
 
 /// How a walk steps: its fields what its knobs say.
@@ -93,8 +94,8 @@ impl<S: Stepping> Node<S> {
 
 impl<S: Stepping> DynNode for Node<S> {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let volume: &voxel_volume::Value = io.input(0);
-        ray_query::put(io, 0, Node::cast(self.1, self, volume.clone()));
+        let volume: &voxel_volume::Value = io.read(In::volume);
+        ray_query::put(io, Out::query, Node::cast(self.1, self, volume.clone()));
     }
 }
 
@@ -106,17 +107,17 @@ pub fn component<S: Stepping>(
     steps: fn(&Knobs) -> S,
 ) -> Component {
     let make = move |k: &Knobs| -> Box<dyn DynNode> {
-        Box::new(Node(steps(k), S::CHOOSES.iter().map(|c| k.offered(0, c)).collect()))
+        Box::new(Node(steps(k), S::CHOOSES.iter().map(|c| k.offers(In::volume, c)).collect()))
     };
     // In one order whatever the code's.
     let mut apis: Vec<&'static str> = code.iter().map(|(api, _)| *api).collect();
     apis.sort_unstable();
     Component {
-        inputs: vec![S::CHOOSES.iter().fold(stepping::port("volume"), |p, c| p.chooses(c))],
-        outputs: vec![ray_query::port("query").gives(ray_query::ORIENTATION)],
+        inputs: vec![S::CHOOSES.iter().fold(stepping::port(In::volume), |p, c| p.chooses(c))],
+        outputs: vec![ray_query::port(Out::query).gives(ray_query::ORIENTATION)],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::Calls }],
-            writes: vec![Write::Output { port: 0, how: Out::Callable }],
+            reads: vec![In::volume.read(Access::Calls)],
+            writes: vec![Out::query.write(mr_core::Out::Callable)],
             apis,
             ..FnDecl::new("cast", Domain::Open)
         }],

@@ -18,7 +18,9 @@ use std::sync::{
 };
 
 use super::world_state::{self, Cuboid, Entry, Mark, State, Value};
-use mr_core::{Access, Choice, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, MakeNode, Out, PartBits, Port, Read, Write, node_maker, strategy::STRATEGY};
+use mr_core::{Access, Choice, Component, Domain, DynNode, FnDecl, InputRole, Io, KnobDecl, Knobs, MakeNode, OutputRole, PartBits, Port, PortRole, node_maker, strategy::STRATEGY};
+
+mr_core::roles! { in { told, took, heuristic } out { wish } }
 
 /// A strategy: what a storage wants of its edge.
 pub trait Strategy: 'static {
@@ -79,7 +81,7 @@ pub struct ByPriority;
 
 impl Strategy for ByPriority {
     const NAME: &'static str = "by_priority";
-    const INPUTS: &'static [fn() -> Port] = &[|| world_state::port("heuristic")];
+    const INPUTS: &'static [fn() -> Port] = &[|| world_state::port(In::heuristic)];
     fn wants(_: &State, told: &State, inputs: &[Option<&State>], _: &Knobs) -> Vec<Entry> {
         let Some(heuristic) = inputs[0] else { return vec![wanted(EVERYWHERE, 0.0)] };
         let never = |e: &&Entry| told.entries.iter().any(|t| t.mark == Mark::CannotEver && t.covers(e));
@@ -94,14 +96,13 @@ impl Strategy for ByPriority {
 /// the component, and the maker of what its function `wish` is called on (see the module's
 /// documentation).
 pub fn asking(mut c: Component, chosen: &Choice) -> (Component, MakeNode) {
-    let named = |p: Port| c.inputs.iter().position(|q| q.name == p.name).expect("an input of its strategy's");
-    let heard: Vec<usize> = chosen.inputs().map(named).collect();
-    let (over, took, wish) = (c.inputs[0].name, c.inputs.len() + 1, c.outputs.len());
-    c.inputs.extend([world_state::port("told").hears(over), world_state::port("took").reads_own("told").optional()]);
-    c.outputs.push(world_state::port("wish").says(over));
+    let heard: Vec<PortRole> = chosen.inputs().map(|p| p.role()).collect();
+    let over = c.inputs[0].name;
+    c.inputs.extend([world_state::port(In::told).hears(over), world_state::port(In::took).reads_own(In::told).optional()]);
+    c.outputs.push(world_state::port(Out::wish).says(over));
     c.functions.push(FnDecl {
-        reads: std::iter::once(took).chain(heard.iter().copied()).map(|input| Read::Input { input, how: Access::AtAny }).collect(),
-        writes: vec![Write::Output { port: wish, how: Out::Emit }],
+        reads: std::iter::once(In::took.read(Access::AtAny)).chain(heard.iter().map(|role| role.read(Access::AtAny))).collect(),
+        writes: vec![Out::wish.write(mr_core::Out::Emit)],
         apis: vec!["scalar"],
         // It goes by the newest of what it read, whenever that came.
         pure: false,
@@ -113,17 +114,15 @@ pub fn asking(mut c: Component, chosen: &Choice) -> (Component, MakeNode) {
     let said = Arc::new(AtomicU32::new(0));
     let by = node_maker(move |k| {
         let holds = over.held;
-        Box::new(Asks { took, said_at: wish, heard: heard.clone(), wants, holds, knobs: k.clone(), count: said.clone(), own: State::default(), source: State::default(), inputs: vec![None; heard.len()], never: 0, wish: None })
+        Box::new(Asks { heard: heard.clone(), wants, holds, knobs: k.clone(), count: said.clone(), own: State::default(), source: State::default(), inputs: vec![None; heard.len()], never: 0, wish: None })
     });
     (c, by)
 }
 
 /// What `wish` is called on: what it goes by.
 struct Asks {
-    /// Its ports: the input `took`, the output `wish`, and the inputs its strategy reads.
-    took: usize,
-    said_at: usize,
-    heard: Vec<usize>,
+    /// The inputs its strategy reads.
+    heard: Vec<PortRole>,
     wants: Wants,
     /// The information the edge holds, as bits of its type's parts.
     holds: PartBits,
@@ -143,14 +142,14 @@ struct Asks {
 impl DynNode for Asks {
     fn call(&mut self, _: usize, io: &mut Io) {
         let mut another = self.wish.is_none();
-        if let Some(took) = io.input_if::<Value>(self.took).and_then(Value::state) {
+        if let Some(took) = io.read_if::<Value>(In::took).and_then(Value::state) {
             self.own = State { as_of: took.serial, ..State::default() };
             self.source = State { as_of: 0, hints: Default::default(), ..took };
             another = true;
         }
         let mut known = true;
-        for (&i, newest) in self.heard.iter().zip(&mut self.inputs) {
-            let Some(now) = io.input_if::<Value>(i) else { continue };
+        for (&role, newest) in self.heard.iter().zip(&mut self.inputs) {
+            let Some(now) = io.read_if::<Value>(role) else { continue };
             if let Some(now) = now.state().filter(|now| newest.as_ref() != Some(now)) {
                 (*newest, another) = (Some(now), true);
             }
@@ -158,12 +157,12 @@ impl DynNode for Asks {
         }
         // What an input bound says is not known yet, so what is wanted is not.
         if !known {
-            return io.put(self.said_at, Value::default());
+            return io.write(Out::wish, Value::default());
         }
         if another {
             self.decide();
         }
-        io.put(self.said_at, self.wish.as_ref().map_or_else(Value::default, State::value));
+        io.write(Out::wish, self.wish.as_ref().map_or_else(Value::default, State::value));
     }
 }
 

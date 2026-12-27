@@ -8,7 +8,10 @@ use crate::edges::{
     ray_query::{self, Allowed, Finds, Hit, Members, Reach, Rules},
     the_world::geometry,
 };
-use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Ray, Read, Write};
+use crate::nodes::changes_query::{In, Out};
+use mr_core::{
+    Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole, Ray, Read, Write,
+};
 
 /// The cells, and how a ray meets them where it touches faces, edges or corners.
 pub struct Cells(ray_query::Binned, Allowed);
@@ -32,7 +35,7 @@ pub fn query(node: &Node) -> Cells {
 impl DynNode for Node {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
-            let changes: &geometry::Value = io.input(0);
+            let changes: &geometry::Value = io.read(In::changes);
             for c in changes.iter() {
                 let key = [c.cell[2], c.cell[1], c.cell[0]];
                 if c.material == 0 {
@@ -42,7 +45,7 @@ impl DynNode for Node {
                 }
             }
         } else {
-            ray_query::put(io, 0, query(self));
+            ray_query::put(io, Out::query, query(self));
         }
     }
     fn words(&self) -> Vec<Vec<u32>> {
@@ -60,19 +63,19 @@ impl DynNode for Node {
 /// The reference, as the component of its node type declares it.
 pub fn reference() -> Component {
     Component {
-        inputs: vec![crate::edges::the_world::port("changes").reads("geometry").passive()],
-        outputs: vec![ray_query::port("query").gives(ray_query::ORIENTATION)],
+        inputs: vec![crate::edges::the_world::port(In::changes).reads("geometry").passive()],
+        outputs: vec![ray_query::port(Out::query).gives(ray_query::ORIENTATION)],
         knobs: vec![ray_query::CONTACT.knob(0.0), ray_query::CROSSING.knob(0.0), ray_query::TIE.knob(0.0), ray_query::rank_knob(0.0)],
         functions: vec![
             FnDecl {
-                reads: vec![Read::Input { input: 0, how: Access::AtAny }, Read::State],
+                reads: vec![In::changes.read(Access::AtAny), Read::State],
                 writes: vec![Write::State],
                 apis: vec!["scalar"],
                 ..FnDecl::new("update", Domain::Once)
             },
             FnDecl {
                 reads: vec![Read::State],
-                writes: vec![Write::Output { port: 0, how: Out::Callable }],
+                writes: vec![Out::query.write(mr_core::Out::Callable)],
                 apis: vec!["scalar"],
                 ..FnDecl::new("query", Domain::Open)
             },

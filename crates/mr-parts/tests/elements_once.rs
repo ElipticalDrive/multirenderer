@@ -16,10 +16,13 @@
 use mr_testing::unopened;
 
 use mr_core::{
-    Access, Builds, Component, Domain, DynNode, FnDecl, BuiltStructure, Library, Options, Out, Port, Program, Read, Write,
+    Access, Builds, Component, Domain, DynNode, FnDecl, BuiltStructure, InputRole, Library, Options,
+    OutputRole, Port, Program, Read, Write,
 };
 use mr_parts::planted::{self, once};
 use mr_testing::{built, placed};
+
+mr_core::roles! { in { table } out { table, out, ks } }
 
 /// The value computed directly.
 fn direct() -> u32 {
@@ -56,7 +59,7 @@ fn $self.ask() -> u32 {
 
 fn table() -> Component {
     let f = FnDecl {
-        writes: vec![Write::Output { port: 0, how: Out::Callable }],
+        writes: vec![Out::table.write(mr_core::Out::Callable)],
         apis: vec![apis().0, apis().1],
         ..FnDecl::new("table", Domain::Open)
     };
@@ -65,8 +68,8 @@ fn table() -> Component {
 
 fn asker() -> Component {
     let f = FnDecl {
-        reads: vec![Read::Input { input: 0, how: Access::Calls }],
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        reads: vec![In::table.read(Access::Calls)],
+        writes: vec![Out::out.write(mr_core::Out::One)],
         apis: vec![apis().0, apis().1],
         ..FnDecl::new("ask", Domain::Once)
     };
@@ -88,7 +91,7 @@ const ITEMS: u32 = 13;
 
 fn count() -> Component {
     let f = FnDecl {
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        writes: vec![Out::ks.write(mr_core::Out::One)],
         apis: vec![apis().0],
         ..FnDecl::new("count", Domain::Once)
     };
@@ -104,7 +107,7 @@ fn hoister() -> Component {
     };
     let each = FnDecl {
         reads: vec![Read::State, Read::Input { input: 1, how: Access::AtOwn }],
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        writes: vec![Out::out.write(mr_core::Out::One)],
         apis: vec![apis().0, apis().1],
         ..FnDecl::new("each", Domain::Items { input: 1 })
     };
@@ -245,7 +248,7 @@ fn a_build_is_checked_beside_providers_reading_each_other_s_values() {
     let relay = || {
         let f = FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::Calls }],
-            writes: vec![Write::Output { port: 0, how: Out::Callable }],
+            writes: vec![Write::Output { port: 0, how: mr_core::Out::Callable }],
             apis: vec![apis().0],
             ..FnDecl::new("twice", Domain::Open)
         };
@@ -254,7 +257,7 @@ fn a_build_is_checked_beside_providers_reading_each_other_s_values() {
     let both = || {
         let f = FnDecl {
             reads: (0..2).map(|input| Read::Input { input, how: Access::Calls }).collect(),
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            writes: vec![Write::Output { port: 0, how: mr_core::Out::One }],
             apis: vec![apis().0],
             ..FnDecl::new("both", Domain::Once)
         };

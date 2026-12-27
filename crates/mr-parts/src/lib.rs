@@ -521,6 +521,7 @@ pub(crate) mod real;
 pub mod probe;
 pub mod reach;
 pub mod tree_mesh;
+pub mod truth;
 pub mod random;
 #[cfg(test)]
 pub(crate) mod same_bits;

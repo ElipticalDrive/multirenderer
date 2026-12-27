@@ -38,10 +38,15 @@ use mr_testing::unopened;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use mr_core::{Access, ApiType, Builds, Combine, Component, Domain, DynNode, EdgeHow, Extent, FnDecl, GridSize, BuiltStructure, Io, Options, Out, Port, Program, Read, Stored, Value, Write, Why};
+use mr_core::{
+    Access, ApiType, Builds, Combine, Component, Domain, DynNode, EdgeHow, Extent, FnDecl, GridSize,
+    BuiltStructure, InputRole, Io, Options, Port, Program, Read, Stored, Value, Write, Why,
+};
 use mr_parts::planted;
 use mr_testing::recorded::{Sources, recording};
 use mr_testing::{built, placed};
+
+mr_core::roles! { in { a, b, v, c } out { a, b, size, c, out, twice, big, u1, u2, near, total, odd, v, u, sums, frame, flat, cheap, dear, nth, runs } }
 
 const SCREEN: [u32; 2] = [16, 12];
 const A: usize = 50;
@@ -93,7 +98,7 @@ const fn at(input: usize, how: Access) -> Read {
     Read::Input { input, how }
 }
 
-const fn out(port: usize, how: Out) -> Write {
+const fn out(port: usize, how: mr_core::Out) -> Write {
     Write::Output { port, how }
 }
 
@@ -112,17 +117,17 @@ struct Seed;
 
 impl DynNode for Seed {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, (0..A as u32).map(|i| (i * 37 + 11) % 97).collect::<Vec<u32>>());
-        io.put(1, (0..B as u32).map(|i| (i * 53 + 5) % 89).collect::<Vec<u32>>());
-        io.put(2, SCREEN.to_vec());
-        io.put(3, (0..C as u32).map(|i| (i * 29 + 3) % 83).collect::<Vec<u32>>());
+        io.write(Out::a, (0..A as u32).map(|i| (i * 37 + 11) % 97).collect::<Vec<u32>>());
+        io.write(Out::b, (0..B as u32).map(|i| (i * 53 + 5) % 89).collect::<Vec<u32>>());
+        io.write(Out::size, SCREEN.to_vec());
+        io.write(Out::c, (0..C as u32).map(|i| (i * 29 + 3) % 83).collect::<Vec<u32>>());
     }
 }
 
 /// The lists every shape reads, the frame's size (width, height) every grid is stated from,
 /// and a list longer than two bands.
 fn seed() -> Component {
-    let writes = (0..4).map(|p| out(p, Out::One)).collect();
+    let writes = (0..4).map(|p| out(p, mr_core::Out::One)).collect();
     let mut f = decl("seed", Domain::Once, vec![], writes);
     f.apis = vec![apis().0];
     component(vec![], vec![list("a"), list("b"), list("size"), list("c")], vec![f], |_| Box::new(Seed), "")
@@ -134,16 +139,16 @@ struct Gather;
 
 impl DynNode for Gather {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let a: &Vec<u32> = io.input(0);
-        let b = io.input_if::<Vec<u32>>(1);
+        let a: &Vec<u32> = io.read(In::a);
+        let b = io.read_if::<Vec<u32>>(In::b);
         let any = |k: u32| b.and_then(|b| b.get(k as usize)).copied().unwrap_or(0);
         let n = b.map_or(0, |b| b.len() as u32);
         let o: Vec<u32> = a.iter().map(|&x| x + if n == 0 { any(0) } else { any(x % n) }).collect();
         let twice = o.iter().map(|v| 2 * v).collect::<Vec<u32>>();
         let big = o.iter().copied().filter(|v| v % 3 == 0).collect::<Vec<u32>>();
-        io.put(0, o);
-        io.put(1, twice);
-        io.put(2, big);
+        io.write(Out::out, o);
+        io.write(Out::twice, twice);
+        io.write(Out::big, big);
     }
 }
 
@@ -165,9 +170,9 @@ fn gather() -> Component {
         vec![list("out"), list("twice"), list("big")],
         vec![decl(
             "gather",
-            Domain::Items { input: 0 },
+            In::a.items(),
             vec![at(0, Access::AtOwn), at(1, Access::AtAny)],
-            vec![out(0, Out::One), out(1, Out::One), out(2, Out::Emit)],
+            vec![out(0, mr_core::Out::One), out(1, mr_core::Out::One), out(2, mr_core::Out::Emit)],
         )],
         |_| Box::new(Gather),
         GATHER,
@@ -181,7 +186,7 @@ struct Scatters;
 
 impl DynNode for Scatters {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let b: &Vec<u32> = io.input(0);
+        let b: &Vec<u32> = io.read(In::b);
         let count = (io.extent[0] * io.extent[1]) as usize;
         let mut u1 = vec![0; count];
         let mut u2 = vec![0; count];
@@ -196,9 +201,9 @@ impl DynNode for Scatters {
                 near[i / 4] = i as u32 + 1;
             }
         }
-        io.put(0, u1);
-        io.put(1, u2);
-        io.put(2, near);
+        io.write(Out::u1, u1);
+        io.write(Out::u2, u2);
+        io.write(Out::near, near);
     }
 }
 
@@ -222,9 +227,9 @@ fn scatters() -> Component {
             Domain::Grid(flat_of(1)),
             vec![at(0, Access::AtAny)],
             vec![
-                out(0, Out::Scatter(Combine::Unique, flat_of(1))),
-                out(1, Out::Scatter(Combine::Unique, flat_of(1))),
-                out(2, Out::Scatter(Combine::Nearest, flat_of(1))),
+                out(0, mr_core::Out::Scatter(Combine::Unique, flat_of(1))),
+                out(1, mr_core::Out::Scatter(Combine::Unique, flat_of(1))),
+                out(2, mr_core::Out::Scatter(Combine::Nearest, flat_of(1))),
             ],
         )],
         |_| Box::new(Scatters),
@@ -242,10 +247,10 @@ struct Paint {
 
 impl DynNode for Paint {
     fn call(&mut self, function: usize, io: &mut Io) {
-        let b: &Vec<u32> = io.input(0);
+        let b: &Vec<u32> = io.read(In::b);
         if function == 1 {
             let total = self.odd + b.len() as u32 + b[b.len() - 1];
-            io.put(2, vec![total]);
+            io.write(Out::total, vec![total]);
             return;
         }
         let mut o = vec![];
@@ -258,8 +263,8 @@ impl DynNode for Paint {
             }
             o.push(v);
         }
-        io.put(0, o);
-        io.put(1, odd);
+        io.write(Out::out, o);
+        io.write(Out::odd, odd);
     }
     fn words(&self) -> Vec<Vec<u32>> {
         vec![vec![self.base, self.odd]]
@@ -292,9 +297,9 @@ fn paint() -> Component {
                 "paint",
                 Domain::Grid(frame_of(1)),
                 vec![at(0, Access::AtAny), Read::State],
-                vec![out(0, Out::One), Write::State, out(1, Out::Emit)],
+                vec![out(0, mr_core::Out::One), Write::State, out(1, mr_core::Out::Emit)],
             ),
-            decl("total", Domain::Once, vec![Read::State, at(0, Access::AtAny)], vec![out(2, Out::One)]),
+            decl("total", Domain::Once, vec![Read::State, at(0, Access::AtAny)], vec![out(2, mr_core::Out::One)]),
         ],
         |_| Box::new(Paint { base: 5, odd: 0 }),
         PAINT,
@@ -310,7 +315,7 @@ fn native(inputs: Vec<Port>, outputs: Vec<Port>, mut functions: Vec<FnDecl>, new
 }
 
 fn ramp() -> Component {
-    let f = decl("ramp", Domain::Grid(frame_of(0)), vec![], vec![out(0, Out::One)]);
+    let f = decl("ramp", Domain::Grid(frame_of(0)), vec![], vec![out(0, mr_core::Out::One)]);
     native(vec![list("size")], vec![frame("v")], vec![f], |_| Box::new(planted::Ramp), planted::RAMP)
 }
 
@@ -331,7 +336,7 @@ fn $self.ramp_grid(px: vec2<u32>, extent: vec2<u32>) -> u32 {
 ";
 
 fn ramp_grid() -> Component {
-    let f = decl("ramp_grid", Domain::Grid(flat_of(0)), vec![], vec![out(0, Out::One)]);
+    let f = decl("ramp_grid", Domain::Grid(flat_of(0)), vec![], vec![out(0, mr_core::Out::One)]);
     both(native(vec![list("size")], vec![list("v")], vec![f], |_| Box::new(planted::RampGrid), planted::RAMP_GRID), RAMP_GRID)
 }
 
@@ -343,7 +348,7 @@ fn split_with(new: fn(&mr_core::Knobs) -> Box<dyn DynNode>) -> Component {
             "split",
             Domain::Grid(frame_of(1)),
             vec![at(0, Access::AtOwn)],
-            vec![out(0, Out::One), out(1, Out::One), out(2, Out::Emit)],
+            vec![out(0, mr_core::Out::One), out(1, mr_core::Out::One), out(2, mr_core::Out::Emit)],
         )],
         new,
         planted::SPLIT,
@@ -353,7 +358,7 @@ fn split_with(new: fn(&mr_core::Knobs) -> Box<dyn DynNode>) -> Component {
 /// Refuses one of the values `v` it reads at its own index (`planted::Picky`), its nodes'
 /// calls counted in `calls`.
 fn picky(calls: Arc<AtomicUsize>) -> Component {
-    let f = decl("picky", Domain::Grid(frame_of(1)), vec![at(0, Access::AtOwn)], vec![out(0, Out::One)]);
+    let f = decl("picky", Domain::Grid(frame_of(1)), vec![at(0, Access::AtOwn)], vec![out(0, mr_core::Out::One)]);
     let new = move |_: &mr_core::Knobs| -> Box<dyn DynNode> { Box::new(planted::Picky(calls.clone())) };
     native(vec![frame("v"), list("size")], vec![frame("out")], vec![f], new, planted::PICKY)
 }
@@ -375,9 +380,9 @@ fn tally() -> Component {
                 "tally",
                 Domain::Grid(frame_of(2)),
                 vec![at(0, Access::AtOwn), at(1, Access::AtAny), Read::State],
-                vec![out(0, Out::One), Write::State, out(1, Out::Emit)],
+                vec![out(0, mr_core::Out::One), Write::State, out(1, mr_core::Out::Emit)],
             ),
-            decl("total", Domain::Once, vec![Read::State], vec![out(2, Out::One)]),
+            decl("total", Domain::Once, vec![Read::State], vec![out(2, mr_core::Out::One)]),
         ],
         |_| Box::new(planted::Tally { base: 5, odd: 0 }),
         planted::TALLY,
@@ -405,14 +410,14 @@ fn table_port(name: &'static str) -> Port {
 
 /// The provider of a table: an open function reading nothing.
 fn table() -> Component {
-    let f = decl("table", Domain::Open, vec![], vec![out(0, Out::Callable)]);
+    let f = decl("table", Domain::Open, vec![], vec![out(0, mr_core::Out::Callable)]);
     native(vec![], vec![table_port("table")], vec![f], |_| Box::new(planted::once::Giver), planted::once::GIVE)
 }
 
 /// An open function of a list (read at any index) and the table it calls, giving a table: the
 /// list's input first.
 fn relay() -> Component {
-    let f = decl("relay", Domain::Open, vec![at(0, Access::AtAny), at(1, Access::Calls)], vec![out(0, Out::Callable)]);
+    let f = decl("relay", Domain::Open, vec![at(0, Access::AtAny), at(1, Access::Calls)], vec![out(0, mr_core::Out::Callable)]);
     native(vec![list("b"), table_port("table")], vec![table_port("out")], vec![f], |_| Box::new(planted::relay::Relay), planted::relay::GIVE)
 }
 
@@ -425,7 +430,7 @@ fn relay_swapped() -> Component {
 
 /// The caller of a table's open functions over once.
 fn asker() -> Component {
-    let f = decl("ask", Domain::Once, vec![at(0, Access::Calls)], vec![out(0, Out::One)]);
+    let f = decl("ask", Domain::Once, vec![at(0, Access::Calls)], vec![out(0, mr_core::Out::One)]);
     native(vec![table_port("table")], vec![list("out")], vec![f], |_| Box::new(planted::once::Asker), planted::once::ASK)
 }
 
@@ -463,9 +468,9 @@ fn spread_cpu() -> Component {
             Domain::Grid(flat_of(2)),
             vec![at(0, Access::AtOwn), at(1, Access::AtAny)],
             vec![
-                out(0, Out::Scatter(Combine::Unique, flat_of(2))),
-                out(1, Out::Scatter(Combine::Unique, flat_of(2))),
-                out(2, Out::Scatter(Combine::Nearest, flat_of(2))),
+                out(0, mr_core::Out::Scatter(Combine::Unique, flat_of(2))),
+                out(1, mr_core::Out::Scatter(Combine::Unique, flat_of(2))),
+                out(2, mr_core::Out::Scatter(Combine::Nearest, flat_of(2))),
             ],
         )],
         |_| Box::new(planted::Spread),
@@ -478,8 +483,8 @@ struct Hand;
 
 impl DynNode for Hand {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let a = io.input::<Vec<u32>>(0).clone();
-        io.put(0, a);
+        let a = io.read::<Vec<u32>>(In::a).clone();
+        io.write(Out::v, a);
     }
 }
 
@@ -488,7 +493,7 @@ fn $self.hand(i: u32, count: u32, area: vec2<u32>, a: u32) { $emit.v(a); }
 ";
 
 fn hand() -> Component {
-    let f = decl("hand", Domain::Items { input: 0 }, vec![at(0, Access::AtOwn)], vec![out(0, Out::Emit)]);
+    let f = decl("hand", In::a.items(), vec![at(0, Access::AtOwn)], vec![out(0, mr_core::Out::Emit)]);
     component(vec![list("a")], vec![list("v")], vec![f], |_| Box::new(Hand), HAND)
 }
 
@@ -521,11 +526,11 @@ struct Drawn {
 impl DynNode for Drawn {
     fn call(&mut self, function: usize, io: &mut Io) {
         if function == 1 {
-            io.put(2, vec![1000 * self.sum + self.pixels]);
+            io.write(Out::total, vec![1000 * self.sum + self.pixels]);
             return;
         }
-        let v: &Vec<u32> = io.input(0);
-        let b: &Vec<u32> = io.input(1);
+        let v: &Vec<u32> = io.read(In::v);
+        let b: &Vec<u32> = io.read(In::b);
         let mut u = vec![0; (io.extent[0] * io.extent[1]) as usize];
         let mut odd = vec![];
         for &v in v {
@@ -536,8 +541,8 @@ impl DynNode for Drawn {
                 self.sum += v;
             }
         }
-        io.put(0, u);
-        io.put(1, odd);
+        io.write(Out::u, u);
+        io.write(Out::odd, odd);
     }
     fn words(&self) -> Vec<Vec<u32>> {
         vec![vec![self.base, self.pixels, self.sum]]
@@ -571,11 +576,11 @@ fn drawn() -> Component {
         vec![
             decl(
                 "draw",
-                Domain::Items { input: 0 },
+                In::v.items(),
                 vec![at(0, Access::AtOwn), at(1, Access::AtAny), Read::State],
-                vec![out(0, Out::Scatter(Combine::Unique, frame_of(2))), Write::State, out(1, Out::Emit)],
+                vec![out(0, mr_core::Out::Scatter(Combine::Unique, frame_of(2))), Write::State, out(1, mr_core::Out::Emit)],
             ),
-            decl("total", Domain::Once, vec![Read::State], vec![out(2, Out::One)]),
+            decl("total", Domain::Once, vec![Read::State], vec![out(2, mr_core::Out::One)]),
         ],
         |_| Box::new(Drawn { base: 5, pixels: 0, sum: 0 }),
         raster(DRAWN),
@@ -588,7 +593,7 @@ struct Near;
 
 impl DynNode for Near {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let v: &Vec<u32> = io.input(0);
+        let v: &Vec<u32> = io.read(In::v);
         let count = (io.extent[0] * io.extent[1]) as usize;
         let (mut u, mut near) = (vec![0; count], vec![0; count]);
         let mut best = vec![u32::MAX; count];
@@ -602,8 +607,8 @@ impl DynNode for Near {
                 }
             }
         }
-        io.put(0, u);
-        io.put(1, near);
+        io.write(Out::u, u);
+        io.write(Out::near, near);
     }
 }
 
@@ -616,9 +621,9 @@ fn $self.draw_at(i: u32, count: u32, area: vec2<u32>, v: u32, px: vec2<u32>) {
 ";
 
 fn drawn_near_writing(more: Option<Write>) -> Component {
-    let mut writes = vec![out(0, Out::Scatter(Combine::Unique, frame_of(1))), out(1, Out::Scatter(Combine::Nearest, frame_of(1)))];
+    let mut writes = vec![out(0, mr_core::Out::Scatter(Combine::Unique, frame_of(1))), out(1, mr_core::Out::Scatter(Combine::Nearest, frame_of(1)))];
     writes.extend(more);
-    let f = decl("draw", Domain::Items { input: 0 }, vec![at(0, Access::AtOwn)], writes);
+    let f = decl("draw", In::v.items(), vec![at(0, Access::AtOwn)], writes);
     component(vec![list("v"), list("size")], vec![list("u"), list("near")], vec![f], |_| Box::new(Near), raster(NEAR))
 }
 
@@ -632,8 +637,8 @@ fn drawn_near_state() -> Component {
 
 /// A drawn function writing `values` values at its own index.
 fn drawn_values(values: usize) -> Component {
-    let writes = (0..values).map(|p| out(p, Out::One)).collect();
-    let f = decl("draw", Domain::Items { input: 0 }, vec![at(0, Access::AtOwn)], writes);
+    let writes = (0..values).map(|p| out(p, mr_core::Out::One)).collect();
+    let f = decl("draw", In::v.items(), vec![at(0, Access::AtOwn)], writes);
     let outputs = [list("x"), list("y")].into_iter().take(values).collect();
     let code = raster("fn $self.draw_at(i: u32, count: u32, area: vec2<u32>, v: u32, px: vec2<u32>) {}\n");
     component(vec![list("v"), list("size")], outputs, vec![f], |_| Box::new(Hand), code)
@@ -649,7 +654,7 @@ fn drawn_two() -> Component {
 
 /// A once function stating a read at its own index, which it does not have.
 fn once_own() -> Component {
-    let f = decl("total", Domain::Once, vec![at(0, Access::AtOwn)], vec![out(0, Out::One)]);
+    let f = decl("total", Domain::Once, vec![at(0, Access::AtOwn)], vec![out(0, mr_core::Out::One)]);
     component(vec![list("v")], vec![list("total")], vec![f], |_| Box::new(Hand), "fn $self.total() {}\n")
 }
 
@@ -664,16 +669,16 @@ impl DynNode for Bands {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v: Vec<u32> = if self.grid {
             assert_eq!(io.count() as u32, io.extent[0] * io.extent[1], "a band is never split");
-            let b: &Vec<u32> = io.input(0);
+            let b: &Vec<u32> = io.read(In::b);
             (0..io.extent[0] * io.extent[1]).map(|i| b[i as usize % b.len()] + i).collect()
         } else {
-            io.input::<Vec<u32>>(0).clone()
+            io.read::<Vec<u32>>(In::c).clone()
         };
         let sums = v.chunks(64).flat_map(|band| band.iter().scan(0, |s, &x| {
             *s += x;
             Some(*s)
         }));
-        io.put(0, sums.collect::<Vec<u32>>());
+        io.write(Out::sums, sums.collect::<Vec<u32>>());
     }
 }
 
@@ -707,12 +712,12 @@ fn $self.sums(px: vec2<u32>, extent: vec2<u32>) -> u32 {
 
 /// The function `sums` in bands of `band` over `domain`, reading input 0 as `how`.
 fn banded(domain: Domain, how: Access, band: u32) -> FnDecl {
-    FnDecl { band, ..decl("sums", domain, vec![at(0, how)], vec![out(0, Out::One)]) }
+    FnDecl { band, ..decl("sums", domain, vec![at(0, how)], vec![out(0, mr_core::Out::One)]) }
 }
 
 /// [`Bands`] over the items of `c`, in bands of `band`, `c` read as `how`.
 fn bands_with(how: Access, band: u32) -> Component {
-    let f = banded(Domain::Items { input: 0 }, how, band);
+    let f = banded(In::c.items(), how, band);
     component(vec![list("c")], vec![list("sums")], vec![f], |_| Box::new(Bands { grid: false }), BANDS)
 }
 
@@ -750,7 +755,7 @@ fn bands_wide() -> Component {
 fn bands_drawn() -> Component {
     let f = FnDecl {
         band: 64,
-        ..decl("draw", Domain::Items { input: 0 }, vec![at(0, Access::AtAny)], vec![out(0, Out::Scatter(Combine::Unique, frame_of(1)))])
+        ..decl("draw", In::v.items(), vec![at(0, Access::AtAny)], vec![out(0, mr_core::Out::Scatter(Combine::Unique, frame_of(1)))])
     };
     let at = "fn $self.draw_at(i: u32, count: u32, area: vec2<u32>, px: vec2<u32>) {}\n";
     component(vec![list("v"), list("size")], vec![list("u")], vec![f], |_| Box::new(Hand), raster(at))
@@ -762,12 +767,12 @@ struct Areas;
 
 impl DynNode for Areas {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let a: &Vec<u32> = io.input(0);
+        let a: &Vec<u32> = io.read(In::a);
         let [w, h] = io.extent;
         let mut told = vec![0; (w * h) as usize];
         told.iter_mut().zip(a).for_each(|(t, a)| *t = 1000 * w + h + a);
-        io.put(0, told.clone());
-        io.put(1, told);
+        io.write(Out::frame, told.clone());
+        io.write(Out::flat, told);
     }
 }
 
@@ -780,8 +785,8 @@ fn $self.areas(i: u32, count: u32, area: vec2<u32>, a: u32) {
 ";
 
 fn areas() -> Component {
-    let writes = vec![out(0, Out::Scatter(Combine::Unique, frame_of(1))), out(1, Out::Scatter(Combine::Unique, flat_of(1)))];
-    let f = decl("areas", Domain::Items { input: 0 }, vec![at(0, Access::AtOwn)], writes);
+    let writes = vec![out(0, mr_core::Out::Scatter(Combine::Unique, frame_of(1))), out(1, mr_core::Out::Scatter(Combine::Unique, flat_of(1)))];
+    let f = decl("areas", In::a.items(), vec![at(0, Access::AtOwn)], writes);
     component(vec![list("a"), list("size")], vec![list("frame"), list("flat")], vec![f], |_| Box::new(Areas), AREAS)
 }
 
@@ -789,7 +794,7 @@ fn areas() -> Component {
 fn spread_half() -> Component {
     const HALF: mr_core::Shape = mr_core::Shape::new("half", |w| [w[0] * w[1] / 2, 1]);
     let mut c = spread_cpu();
-    c.functions[0].writes[0] = out(0, Out::Scatter(Combine::Unique, Extent { input: 2, shape: &HALF }));
+    c.functions[0].writes[0] = out(0, mr_core::Out::Scatter(Combine::Unique, Extent { input: 2, shape: &HALF }));
     c
 }
 
@@ -799,16 +804,16 @@ struct Thrifty(Arc<AtomicUsize>);
 
 impl DynNode for Thrifty {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, io.indices().collect::<Vec<u32>>());
-        if io.wants(1) {
+        io.write(Out::cheap, io.indices().collect::<Vec<u32>>());
+        if io.wanted(Out::dear) {
             self.0.fetch_add(io.count(), Ordering::SeqCst);
-            io.put(1, io.indices().map(|i| 7 * i + 1).collect::<Vec<u32>>());
+            io.write(Out::dear, io.indices().map(|i| 7 * i + 1).collect::<Vec<u32>>());
         }
     }
 }
 
 fn thrifty(worked: Arc<AtomicUsize>) -> Component {
-    let f = decl("thrifty", Domain::Grid(frame_of(0)), vec![], vec![out(0, Out::One), out(1, Out::One)]);
+    let f = decl("thrifty", Domain::Grid(frame_of(0)), vec![], vec![out(0, mr_core::Out::One), out(1, mr_core::Out::One)]);
     let new = move |_: &mr_core::Knobs| -> Box<dyn DynNode> { Box::new(Thrifty(worked.clone())) };
     native(vec![list("size")], vec![frame("cheap"), frame("dear")], vec![f], new, "")
 }
@@ -819,8 +824,8 @@ struct TwoWays;
 
 impl DynNode for TwoWays {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, io.indices().map(|i| 3 * i + 1).collect::<Vec<u32>>());
-        io.put(1, io.indices().map(|i| 5 * i + 2).collect::<Vec<u32>>());
+        io.write(Out::nth, io.indices().map(|i| 3 * i + 1).collect::<Vec<u32>>());
+        io.write(Out::runs, io.indices().map(|i| 5 * i + 2).collect::<Vec<u32>>());
     }
 }
 
@@ -833,7 +838,7 @@ fn $self.two_ways(px: vec2<u32>, extent: vec2<u32>) -> u32 {
 ";
 
 fn two_ways() -> Component {
-    let f = decl("two_ways", Domain::Grid(frame_of(0)), vec![], vec![out(0, Out::One), out(1, Out::One)]);
+    let f = decl("two_ways", Domain::Grid(frame_of(0)), vec![], vec![out(0, mr_core::Out::One), out(1, mr_core::Out::One)]);
     let outputs = vec![planted::divided::<planted::EveryNth>(list("nth")), list("runs").splits_as_stored(mr_core::Across::Never)];
     component(vec![list("size")], outputs, vec![f], |_| Box::new(TwoWays), TWO_WAYS)
 }

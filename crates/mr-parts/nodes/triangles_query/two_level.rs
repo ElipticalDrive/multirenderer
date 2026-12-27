@@ -14,6 +14,7 @@ use crate::edges::{
     ray_query::{self, Finds, Hit, Members, Reach, trees},
     triangles::{self, Triangle, Value},
 };
+use super::{In, Out};
 use crate::tree_mesh::{self, Items, Meets, Mesh, Nearest, Rule, never_empty};
 use mr_core::{Component, DynNode, Element, Io, Ray};
 
@@ -149,9 +150,9 @@ impl Node {
 impl DynNode for Node {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
-            self.update(&triangles::input(io, 0), io.input_if::<instances::Value>(1));
+            self.update(&triangles::input(io, In::triangles), io.read_if::<instances::Value>(In::instances));
         } else {
-            ray_query::put(io, 0, query(self));
+            ray_query::put(io, Out::query, query(self));
         }
     }
     fn words_version(&self) -> u64 {
@@ -195,7 +196,7 @@ const LOSS: mr_core::Loss = mr_core::Loss::Rounding(&[("cpu", 27137), ("gpu", 33
 
 /// The component `doc` whose tree over the mesh `rule` builds.
 pub fn component(doc: &'static str, rule: Rule<Tree>) -> Component {
-    let inputs = vec![triangles::port("triangles"), instances::port("instances").optional()];
+    let inputs = vec![triangles::port(In::triangles), instances::port(In::instances).optional()];
     let build = rule.build;
     let scalar = concat!(module_path!(), "::{query}");
     trees::declared(doc, inputs, (WGSL, scalar), rule.knobs, LOSS, move |k| Box::new(Node::new(build, k)))
@@ -342,7 +343,7 @@ fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
 pub(crate) fn answers_as_every_triangle_tried(rule: fn() -> Rule<Tree>) {
     use ray_query::{BEHIND, Full, RayQuery, Set};
     trees::answers_as_every_item_tried::<Value, _>(rule());
-    let knobs = trees::defaults(&component("", rule()));
+    let knobs = mr_core::Knobs::checked(&component("", rule()));
     let mut s = 29u64;
     let (mut met, mut flat) = (0, 0);
     for round in 0..300 {
@@ -401,7 +402,7 @@ fn random_copies(r: &mut dyn FnMut(u32) -> u32) -> Vec<Instance> {
 #[test]
 fn a_copy_moved_leaves_the_mesh_as_it_was() {
     let rule = || Rule { knobs: vec![], build: |c, _| box_tree::build(&tree_mesh::boxes(c)) };
-    let mut node = Node::new(rule().build, &trees::defaults(&component("", rule())));
+    let mut node = Node::new(rule().build, &mr_core::Knobs::checked(&component("", rule())));
     let mut s = 5u64;
     let mut r = |m: u32| mr_seeded::next(&mut s) % m;
     let mesh = <Value as Items>::random(&mut r);

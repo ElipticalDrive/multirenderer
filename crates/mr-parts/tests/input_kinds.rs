@@ -14,7 +14,10 @@ use std::sync::{
 use mr_core::check::{Sampling, Score, check};
 use mr_core::known::{Expect, Frame, Known, given};
 use mr_core::structure::{Settings, Structure};
-use mr_core::{Access, BuiltStructure, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Library, MetaField, Out, Port, Program, Read, Write, component_of};
+use mr_core::{
+    Access, BuiltStructure, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Library, MetaField,
+    OutputRole, Port, PortRole, Program, Read, Write, component_of,
+};
 use mr_testing::{built, ports::{retain_inputs, retain_outputs}, stored_words};
 
 mod adds {
@@ -60,7 +63,7 @@ struct Listed {
 
 impl DynNode for Listed {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, vec![self.first, 7]);
+        io.write(Out::words, vec![self.first, 7]);
         self.first += self.moves;
     }
 }
@@ -72,20 +75,20 @@ fn listed() -> Component {
             KnobDecl { name: "seed", default: Some(1.0), doc: "the first word", range: Some((0.0, 255.0)), ..Default::default() },
             KnobDecl { name: "moves", default: Some(0.0), doc: "how much more it is each run", range: Some((0.0, 1.0)), ..Default::default() },
         ],
-        functions: vec![FnDecl { writes: vec![Write::Output { port: 0, how: Out::One }], apis: native(), pure: false, ..FnDecl::new("list", Domain::Once) }],
+        functions: vec![FnDecl { writes: vec![Out::words.write(mr_core::Out::One)], apis: native(), pure: false, ..FnDecl::new("list", Domain::Once) }],
         meta: &[("is", "generator")],
         ..Component::new("Planted: two words.", mr_core::node_maker(|k| Box::new(Listed { first: k.get("seed") as u32, moves: k.get("moves") as u32 })))
     }
 }
 
 /// The sum of the first words of the inputs it adds, those given.
-struct Adding(Vec<bool>);
+struct Adding(Vec<PortRole>);
 
 impl DynNode for Adding {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let first = |i: usize| io.value(i).map_or(0, |_| io.input::<Vec<u32>>(i)[0]);
-        let sum = self.0.iter().enumerate().filter(|(_, adds)| **adds).map(|(i, _)| first(i)).sum::<u32>();
-        io.put(0, vec![sum]);
+        let first = |input: &PortRole| io.read_if::<Vec<u32>>(*input).map_or(0, |v| v[0]);
+        let sum = self.0.iter().map(first).sum::<u32>();
+        io.write(Out::sum, vec![sum]);
     }
 }
 
@@ -97,10 +100,12 @@ enum Does {
 }
 use Does::{Adds, Reads};
 
+mr_core::roles! { in { first, second, last } out { words, sum, next } }
+
 /// A component stating `meta`, having `inputs`.
 fn adding(meta: &'static [(&'static str, &'static str)], inputs: Vec<(Port, Does)>) -> Component {
-    let adds: Vec<bool> = inputs.iter().map(|(_, does)| *does == Adds).collect();
-    let added = adds.clone();
+    let added: Vec<bool> = inputs.iter().map(|(_, does)| *does == Adds).collect();
+    let adds: Vec<PortRole> = inputs.iter().filter(|(_, does)| *does == Adds).map(|(p, _)| p.role()).collect();
     let reads = (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect();
     let known = move || {
         let answer = |name, by: u32| {
@@ -113,7 +118,7 @@ fn adding(meta: &'static [(&'static str, &'static str)], inputs: Vec<(Port, Does
     Component {
         inputs: inputs.into_iter().map(|(p, _)| p).collect(),
         outputs: vec![list("sum")],
-        functions: vec![FnDecl { reads, writes: vec![Write::Output { port: 0, how: Out::One }], apis: native(), ..FnDecl::new("add", Domain::Once) }],
+        functions: vec![FnDecl { reads, writes: vec![Out::sum.write(mr_core::Out::One)], apis: native(), ..FnDecl::new("add", Domain::Once) }],
         meta,
         known: if meta == REFERENCE { mr_core::known_maker(known) } else { mr_core::known_maker(mr_core::known::none) },
         ..Component::new("Planted: a sum.", mr_core::node_maker(move |_| Box::new(Adding(adds.clone()))))
@@ -136,9 +141,9 @@ struct Reusing(Arc<AtomicU32>);
 
 impl DynNode for Reusing {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let of = |i: usize| io.value(i).map_or(0, |_| io.input::<Vec<u32>>(i)[0]);
-        let now = [of(0), of(1)];
-        let last = io.input::<Vec<u32>>(2);
+        let of = |input| io.read_if::<Vec<u32>>(input).map_or(0, |v| v[0]);
+        let now = [of(In::first), of(In::second)];
+        let last = io.read::<Vec<u32>>(In::last);
         let sum = match last[..] {
             [a, b, sum] if [a, b] == now => {
                 self.0.fetch_add(1, Ordering::Relaxed);
@@ -146,15 +151,15 @@ impl DynNode for Reusing {
             }
             _ => now[0] + now[1],
         };
-        io.put(0, vec![sum]);
-        io.put(1, vec![now[0], now[1], sum]);
+        io.write(Out::sum, vec![sum]);
+        io.write(Out::next, vec![now[0], now[1], sum]);
     }
 }
 
 fn reusing(reused: Arc<AtomicU32>) -> Component {
     let mut c = adding(TECHNIQUE, vec![(list("first"), Adds), (list("second").optional(), Adds), (list("last"), Reads)]);
     c.outputs.push(list("next"));
-    c.functions[0].writes.push(Write::Output { port: 1, how: Out::One });
+    c.functions[0].writes.push(Write::Output { port: 1, how: mr_core::Out::One });
     c.new = mr_core::node_maker(move |_| Box::new(Reusing(reused.clone())));
     c
 }
@@ -182,7 +187,7 @@ fn a_component_states_what_its_type_allows() {
     let lib = library(vec![("whole", of_type(whole)), ("bare", of_type(bare)), ("reusing", of_type(|| reusing(Arc::default())))]);
     assert_eq!(mr_core::meta::refused(&lib), Vec::<String>::new());
     let said = |from: fn() -> Component, change: &dyn Fn(&mut Component)| {
-        let mut c = from();
+        let mut c = mr_core::component_maker(from)();
         c.is = adds::node_type().is;
         change(&mut c);
         mr_core::meta::refusal(&lib, "odd", &c)
@@ -216,7 +221,7 @@ fn a_component_states_what_its_type_allows() {
     assert_eq!(said(whole, &|c| retain_outputs(c, |_| false)), odd(format!("it has the output `sum` ({words}) of its type 0 times, not once")));
     let given_too = |c: &mut Component| {
         c.outputs.push(list("next"));
-        c.functions[0].writes.push(Write::Output { port: 1, how: Out::One });
+        c.functions[0].writes.push(Write::Output { port: 1, how: mr_core::Out::One });
     };
     assert_eq!(said(whole, &given_too), None);
     let gives = format!("`sum` ({words}); `next` ({words}), given by some components");
@@ -372,15 +377,15 @@ fn an_output_no_reference_gives_is_compared_with_nothing_and_said() {
         struct Both;
         impl DynNode for Both {
             fn call(&mut self, _: usize, io: &mut Io) {
-                let of = |i: usize| io.value(i).map_or(0, |_| io.input::<Vec<u32>>(i)[0]);
-                let (a, b) = (of(0), of(1));
-                io.put(0, vec![a + b]);
-                io.put(1, vec![a, b, 0]);
+                let of = |input| io.read_if::<Vec<u32>>(input).map_or(0, |v| v[0]);
+                let (a, b) = (of(In::first), of(In::second));
+                io.write(Out::sum, vec![a + b]);
+                io.write(Out::next, vec![a, b, 0]);
             }
         }
         let mut c = reference();
         c.outputs.push(list("next"));
-        c.functions[0].writes.push(Write::Output { port: 1, how: Out::One });
+        c.functions[0].writes.push(Write::Output { port: 1, how: mr_core::Out::One });
         c.new = mr_core::node_maker(|_| Box::new(Both));
         c.known = mr_core::known_maker(|| {
             let answer = |name, a: u32, b: u32| {

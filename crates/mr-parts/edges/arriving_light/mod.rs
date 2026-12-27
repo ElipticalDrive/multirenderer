@@ -7,7 +7,10 @@ use std::sync::Arc;
 
 use crate::featured::LIGHT_ARRIVING;
 use crate::indirect::Indirect;
-use mr_core::{ApiType, Category, Difference, Element, ElementPart, Field, Io, Number, Port, Role, TypePart, math::rounding_steps};
+use mr_core::{
+    ApiType, Category, Difference, Element, ElementPart, Field, Io, Number, OutputRole, Port, Role,
+    TypePart, math::rounding_steps,
+};
 
 /// [`crate::featured::BOUNCES`] as a member of the set of features a node is made with.
 pub struct Bounced;
@@ -53,8 +56,8 @@ pub fn open(v: &Value) -> &(dyn Arriving + Send + Sync + 'static) {
 /// Hands `v`, a provider's own value (what its element function makes), over on output `port` as
 /// its dynamic form.
 #[inline]
-pub fn put<T: Arriving + Send + Sync + 'static>(io: &mut Io, port: usize, v: T) {
-    io.put::<Value>(port, Arc::new(Indirect(v, io.open_calls().clone())));
+pub fn put<T: Arriving + Send + Sync + 'static>(io: &mut Io, port: impl OutputRole, v: T) {
+    io.write::<Value>(port, Arc::new(Indirect(v, io.open_calls().clone())));
 }
 
 /// A port carrying the light arriving from other surfaces. It states no empty value: light nobody

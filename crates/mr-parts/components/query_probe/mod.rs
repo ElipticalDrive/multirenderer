@@ -15,7 +15,8 @@ use crate::edges::{
     ray_query::{self, Finds, Hit, Members, laid},
 };
 use crate::setting;
-use mr_core::{Extent, Access, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
+use crate::nodes::query_samples::{In, Out};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole};
 
 const WGSL: &str = concat!(
     "
@@ -143,8 +144,8 @@ ray_query::holdings!(hits<Q: Finds>(node: &Node, px: [u32; 2], extent: [u32; 2],
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let q = ray_query::input(io, 0);
-        laid::run(io, self.held, |px, screen, held| hits(self, px, screen, &q, (held, held)));
+        let q = ray_query::input(io, In::query);
+        laid::run(io, Out::hits, self.held, |px, screen, held| hits(self, px, screen, &q, (held, held)));
     }
 }
 
@@ -152,21 +153,21 @@ pub type Is<'s> = crate::nodes::query_samples::QuerySamples<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![ray_query::port("query").within(ray_query::CONTACTS, &[("aim", 1.0), ("ends", 1.0)]), camera_data::port("view")],
-        outputs: vec![field::parted::<ray_query::Hits>("hits").carries("query")],
+        inputs: vec![ray_query::port(In::query).within(ray_query::CONTACTS, &[("aim", 1.0), ("ends", 1.0)]), camera_data::port(In::view)],
+        outputs: vec![field::parted::<ray_query::Hits>(Out::hits).carries(In::query)],
         knobs: vec![setting::seed(1.0, "which rays"), setting::size("range", 12.0, (1.0, 65536.0), "rays start and aim within this many cells of the origin"), setting::count("aim", 0.0, (0.0, 1.0), "1: rays meet cells where they touch (on faces, through edges and corners)"), setting::count("ends", 0.0, (0.0, 1.0), "1: one ray in four ends exactly at what it meets, one in four starts exactly on something, one in four is asked from exactly where it meets something")],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::Calls }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::query.read(Access::Calls)],
+            writes: vec![Out::hits.write(mr_core::Out::One)],
             apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("hits", Domain::Grid(Extent { input: 1, shape: &camera_data::PIXELS }))
+            ..FnDecl::new("hits", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
         }],
         code: vec![("wgsl", WGSL), ("scalar", ray_query::holdings_code!("hits", "hits", "query"))],
         meta: &[("is", "probe")],
         probes: Some(0),
         ..Component::new(
             "Samples a ray query: the hits of random rays.",
-            mr_core::node_maker(|k| Box::new(Node { seed: k.get("seed") as u32, range: (k.get("range") as u32).max(1), aim: k.get("aim") == 1.0, ends: k.get("ends") == 1.0, held: ray_query::held_out(k, 0) })),
+            mr_core::node_maker(|k| Box::new(Node { seed: k.get("seed") as u32, range: (k.get("range") as u32).max(1), aim: k.get("aim") == 1.0, ends: k.get("ends") == 1.0, held: ray_query::held_out(k, Out::hits) })),
         )
     }
 }

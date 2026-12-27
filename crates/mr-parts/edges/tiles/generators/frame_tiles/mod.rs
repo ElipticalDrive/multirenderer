@@ -8,8 +8,9 @@ use crate::edges::{
     tiles::{self, Tile},
 };
 use crate::setting;
+use crate::nodes::view_tiles::{In, Out};
 use mr_core::known::{Expect, Frame, Known, given};
-use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole};
 
 struct Node {
     size: u32,
@@ -17,13 +18,13 @@ struct Node {
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let size: View = *io.input(0);
+        let size: View = *io.read(In::view);
         let (w, h, s) = (size.w, size.h, self.size);
         let tiles = (0..h.div_ceil(s))
             .flat_map(|ty| (0..w.div_ceil(s)).map(move |tx| (tx * s, ty * s)))
             .map(|(x0, y0)| Tile { x0, y0, x1: (x0 + s).min(w), y1: (y0 + s).min(h) })
             .collect();
-        io.put::<tiles::Value>(0, Arc::new(tiles));
+        io.write::<tiles::Value>(Out::tiles, Arc::new(tiles));
     }
 }
 
@@ -46,12 +47,12 @@ fn answers() -> Vec<Known> {
 /// The reference, as the component of its node type declares it.
 pub fn reference() -> Component {
     Component {
-        inputs: vec![camera_data::port("view")],
-        outputs: vec![tiles::port("tiles")],
+        inputs: vec![camera_data::port(In::view)],
+        outputs: vec![tiles::port(Out::tiles)],
         knobs: vec![setting::size("size", 64.0, (8.0, 1024.0), "edge of a tile, pixels (at least 1)")],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::AtAny }],
-            writes: vec![Write::Output { port: 0, how: Out::Emit }],
+            reads: vec![In::view.read(Access::AtAny)],
+            writes: vec![Out::tiles.write(mr_core::Out::Emit)],
             apis: vec!["scalar"],
             ..FnDecl::new("tiles", Domain::Once)
         }],

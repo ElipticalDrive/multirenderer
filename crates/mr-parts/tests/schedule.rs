@@ -17,9 +17,14 @@ use std::sync::{Arc, Mutex};
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
-use mr_core::{Access, Component, Domain, DynNode, Failure, FnDecl, Io, KnobDecl, Library, Options, Out, Port, Program, Read, Stored, Write};
+use mr_core::{
+    Access, Component, Domain, DynNode, Failure, FnDecl, Io, KnobDecl, Library, Options, OutputRole,
+    Port, PortRole, Program, Read, Stored,
+};
 use mr_core::structure::{Gate, Structure};
 use mr_testing::built;
+
+mr_core::roles! { out { out } }
 
 /// What the planted nodes of a program did, and what holds them.
 struct Seen {
@@ -69,7 +74,7 @@ fn numbers(name: &'static str) -> Port {
 /// what it reads (of two, the first's ten times and the second's; 0 where nothing came).
 struct Step {
     seen: Arc<Seen>,
-    inputs: usize,
+    inputs: Vec<PortRole>,
     id: u32,
     held: bool,
     crash_at: u32,
@@ -85,17 +90,17 @@ impl DynNode for Step {
             assert!(start.elapsed() < Duration::from_secs(30), "nothing let the run go on");
             std::thread::sleep(Duration::from_millis(1));
         }
-        if let (1, Some((first, last))) = (self.inputs, io.number(0)) {
+        if let [input] = self.inputs[..] && let Some((first, last)) = io.read_number(input) {
             assert_eq!(first, last, "a whole value is one");
-            self.seen.read.lock().unwrap().push((self.id, last, io.input::<Vec<u32>>(0).first().map_or(0, |v| v % 1000)));
+            self.seen.read.lock().unwrap().push((self.id, last, io.read::<Vec<u32>>(input).first().map_or(0, |v| v % 1000)));
         }
-        let read = (0..self.inputs).map(|i| io.input::<Vec<u32>>(i).first().copied().unwrap_or(0) % 1000);
+        let read = self.inputs.iter().map(|input| io.read::<Vec<u32>>(*input).first().copied().unwrap_or(0) % 1000);
         let gives = read.fold(0, |sum, v| sum * 10 + v) * 1000 + self.runs % 1000;
         self.seen.runs.lock().unwrap().push((self.id, gives));
         self.seen.by.lock().unwrap().insert((self.id, std::thread::current().id()));
         self.seen.under_way.fetch_sub(1, Ordering::SeqCst);
         assert!(self.runs != self.crash_at, "planted crash");
-        io.put(0, vec![gives]);
+        io.write(Out::out, vec![gives]);
     }
 }
 
@@ -112,7 +117,7 @@ fn step(seen: &Arc<Seen>, inputs: &'static [&'static str]) -> mr_core::MakeCompo
             knobs: vec![knob("id"), knob("held"), knob("crash_at")],
             functions: vec![FnDecl {
                 reads: (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect(),
-                writes: vec![Write::Output { port: 0, how: Out::One }],
+                writes: vec![Out::out.write(mr_core::Out::One)],
                 apis: native.clone(),
                 pure: false,
                 ..FnDecl::new("run", Domain::Once)
@@ -120,7 +125,7 @@ fn step(seen: &Arc<Seen>, inputs: &'static [&'static str]) -> mr_core::MakeCompo
             ..Component::new(
                 "A planted node.",
                 mr_core::node_maker(move |k| {
-                    Box::new(Step { seen: seen.clone(), inputs: inputs.len(), id: k.get("id") as u32, held: k.get("held") != 0.0, crash_at: k.get("crash_at") as u32, runs: 0 })
+                    Box::new(Step { seen: seen.clone(), inputs: inputs.iter().map(|&n| numbers(n).role()).collect(), id: k.get("id") as u32, held: k.get("held") != 0.0, crash_at: k.get("crash_at") as u32, runs: 0 })
                 }),
             )
         }

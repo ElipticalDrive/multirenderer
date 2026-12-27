@@ -13,11 +13,14 @@ use std::any::TypeId;
 use mr_core::known::{Expect, Frame, Known, by_member, given};
 use mr_core::structure::{Node, Structure};
 use mr_core::{
-    Access, BuiltStructure, Component, Domain, DynNode, EdgeOf, Extent, FnDecl, GridSize, InputOf, Io, KnobShape, Knobs, Library, MetaField, NodeType, Out,
-    OutputOf, Port, Program, Read, Write, Why, Invalid,
+    Access, BuiltStructure, Component, Domain, DynNode, EdgeOf, FnDecl, GridSize, InputOf,
+    InputRole, Io, KnobShape, Knobs, Library, MetaField, NodeType, OutputOf, OutputRole, Port,
+    PortRole, Program, Read, Write, Why, Invalid,
 };
 use mr_parts::planted::{self, changing};
 use mr_testing::{built, stored_words};
+
+mr_core::roles! { in { r#in, first } out { out, none, more, seen } }
 
 fn apis() -> (&'static str, &'static str) {
     planted::apis(&mr_parts::library())
@@ -30,7 +33,7 @@ fn words(name: &'static str) -> Port {
 /// A function of a native API, once a run, reading `reads` at any index, writing its output 0.
 fn once(reads: &[usize]) -> FnDecl {
     let reads = reads.iter().map(|&input| Read::Input { input, how: Access::AtAny }).collect();
-    FnDecl { reads, writes: vec![Write::Output { port: 0, how: Out::One }], apis: vec![apis().0], ..FnDecl::new("give", Domain::Once) }
+    FnDecl { reads, writes: vec![Out::out.write(mr_core::Out::One)], apis: vec![apis().0], ..FnDecl::new("give", Domain::Once) }
 }
 
 fn component(inputs: Vec<Port>, functions: Vec<FnDecl>, new: fn(&Knobs) -> Box<dyn DynNode>) -> Component {
@@ -39,14 +42,14 @@ fn component(inputs: Vec<Port>, functions: Vec<FnDecl>, new: fn(&Knobs) -> Box<d
 
 /// The items of every member of its list input 0, in order, after `own`.
 struct Merge {
-    members: std::ops::Range<usize>,
+    members: Vec<PortRole>,
     own: Vec<u32>,
 }
 
 impl DynNode for Merge {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let given = self.members.clone().flat_map(|k| io.input::<Vec<u32>>(k).clone());
-        io.put(0, self.own.iter().copied().chain(given).collect::<Vec<u32>>());
+        let given = self.members.iter().flat_map(|k| io.read::<Vec<u32>>(*k).clone());
+        io.write(Out::out, self.own.iter().copied().chain(given).collect::<Vec<u32>>());
     }
 }
 
@@ -54,7 +57,7 @@ impl DynNode for Merge {
 struct Merged;
 
 fn merge() -> Component {
-    component(vec![words("in").list().optional()], vec![once(&[0])], |k| Box::new(Merge { members: k.list_in(0), own: vec![] }))
+    component(vec![words("in").list().optional()], vec![once(&[0])], |k| Box::new(Merge { members: k.members_read(In::r#in), own: vec![] }))
 }
 
 /// [`merge`] needing a member, its items of a type synchronous only.
@@ -65,7 +68,7 @@ fn merge_some() -> Component {
 
 /// Of the type of [`merge`], with no list: its one item is 7.
 fn merge_none() -> Component {
-    component(vec![], vec![once(&[])], |_| Box::new(Merge { members: 0..0, own: vec![7] }))
+    component(vec![], vec![once(&[])], |_| Box::new(Merge { members: vec![], own: vec![7] }))
 }
 
 /// The items 40, 27, 13; `none`: no items.
@@ -73,8 +76,8 @@ struct Items;
 
 impl DynNode for Items {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, ITEMS.to_vec());
-        io.put(1, Vec::<u32>::new());
+        io.write(Out::out, ITEMS.to_vec());
+        io.write(Out::none, Vec::<u32>::new());
     }
 }
 
@@ -82,7 +85,7 @@ const ITEMS: [u32; 3] = [40, 27, 13];
 
 fn items() -> Component {
     let mut f = once(&[]);
-    f.writes.push(Write::Output { port: 1, how: Out::One });
+    f.writes.push(Out::none.write(mr_core::Out::One));
     Component { outputs: vec![words("out"), words("none")], ..component(vec![], vec![f], |_| Box::new(Items)) }
 }
 
@@ -92,7 +95,7 @@ struct Ticks(u32);
 impl DynNode for Ticks {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += 1;
-        io.put(0, vec![self.0]);
+        io.write(Out::out, vec![self.0]);
     }
 }
 
@@ -113,24 +116,24 @@ fn halves_of(items: &[u32]) -> [Vec<u32>; 2] {
 
 impl DynNode for Halves {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let items: Vec<u32> = io.input::<Vec<u32>>(0).clone();
+        let items: Vec<u32> = io.read::<Vec<u32>>(In::r#in).clone();
         let [half, third] = halves_of(&items);
-        io.put(0, half);
-        io.put(1, third);
-        io.put(2, items);
+        io.write(Out::out, half);
+        io.write(Out::more, third);
+        io.write(Out::seen, items);
     }
 }
 
 fn halves() -> Component {
     let out = |port, how| Write::Output { port, how };
     let f = FnDecl {
-        reads: vec![Read::Input { input: 0, how: Access::AtOwn }],
-        writes: vec![out(0, Out::Work), out(1, Out::Work), out(2, Out::Emit)],
+        reads: vec![In::r#in.read(Access::AtOwn)],
+        writes: vec![out(0, mr_core::Out::Work), out(1, mr_core::Out::Work), out(2, mr_core::Out::Emit)],
         apis: vec![apis().0],
-        ..FnDecl::new("halve", Domain::Items { input: 0 })
+        ..FnDecl::new("halve", In::r#in.items())
     };
     let outputs = vec![words("out"), words("more"), words("seen")];
-    Component { outputs, ..component(vec![words("in").starts_as("first"), words("first").optional()], vec![f], |_| Box::new(Halves)) }
+    Component { outputs, ..component(vec![words("in").starts_as(In::first), words("first").optional()], vec![f], |_| Box::new(Halves)) }
 }
 
 fn merged() -> NodeType {
@@ -362,14 +365,14 @@ fn held_back() -> Component {
     struct Held;
     impl DynNode for Held {
         fn call(&mut self, _: usize, io: &mut Io) {
-            let items = io.input::<Vec<u32>>(0).clone();
-            io.put(0, items);
+            let items = io.read::<Vec<u32>>(In::r#in).clone();
+            io.write(Out::out, items);
         }
     }
     let mut f = once(&[0]);
-    f.domain = Domain::Items { input: 0 };
-    f.reads = vec![Read::Input { input: 0, how: Access::AtOwn }];
-    component(vec![words("in").starts_as("first"), words("first").optional()], vec![f], |_| Box::new(Held))
+    f.domain = In::r#in.items();
+    f.reads = vec![In::r#in.read(Access::AtOwn)];
+    component(vec![words("in").starts_as(In::first), words("first").optional()], vec![f], |_| Box::new(Held))
 }
 
 /// A list is refused where a function would run over it, or as what an input starts as.
@@ -388,13 +391,13 @@ fn a_list_declared_as_one_value_is_refused() {
         c.functions[0].domain = domain;
         said(c)
     };
-    for domain in [Domain::Items { input: 0 }, Domain::Grid(Extent { input: 0, shape: &planted::FLAT })] {
+    for domain in [In::r#in.items(), Domain::Grid(In::r#in.extent(&planted::FLAT))] {
         let why = over(domain);
         assert!(why.contains("`give` runs over its input `in`, a list, which has several values and no one size"), "{why}");
     }
     // Nor is a grid it writes, not running over it, sized by one.
-    let size = Extent { input: 0, shape: &planted::FLAT };
-    for how in [Out::Whole(size), Out::Scatter(mr_core::Combine::Unique, size)] {
+    let size = In::r#in.extent(&planted::FLAT);
+    for how in [mr_core::Out::Whole(size), mr_core::Out::Scatter(mr_core::Combine::Unique, size)] {
         let mut c = merge();
         c.functions[0].writes = vec![Write::Output { port: 0, how }];
         let why = said(c);
@@ -432,7 +435,7 @@ fn summed_type() -> NodeType {
 /// Per index the sum of its members' readings there, member k's k + 1 times; `wrong` 1 leaves
 /// out the last of several members, 2 gives ones where there is none.
 struct Sum {
-    members: std::ops::Range<usize>,
+    members: Vec<PortRole>,
     wrong: u32,
 }
 
@@ -440,11 +443,11 @@ impl DynNode for Sum {
     fn call(&mut self, _: usize, io: &mut Io) {
         let count = self.members.len() - usize::from(self.wrong == 1 && self.members.len() > 1);
         let mut sums = vec![u32::from(self.wrong == 2 && count == 0); changing::MANY];
-        for k in 0..count {
-            let given = io.input::<Vec<changing::Reading>>(self.members.start + k);
+        for (k, member) in self.members[..count].iter().enumerate() {
+            let given = io.read::<Vec<changing::Reading>>(*member);
             sums.iter_mut().zip(given).for_each(|(s, r)| *s += (k as u32 + 1) * r.0);
         }
-        io.put(0, sums.into_iter().map(changing::Reading).collect::<Vec<_>>());
+        io.write(Out::out, sums.into_iter().map(changing::Reading).collect::<Vec<_>>());
     }
 }
 
@@ -467,7 +470,7 @@ fn summed() -> Component {
         functions: vec![once(&[0])],
         meta: &[("is", "reference")],
         known: mr_core::known_maker(known),
-        ..Component::new("Planted: its members' readings summed.", mr_core::node_maker(|k| Box::new(Sum { members: k.list_in(0), wrong: 0 })))
+        ..Component::new("Planted: its members' readings summed.", mr_core::node_maker(|k| Box::new(Sum { members: k.members_read(In::r#in), wrong: 0 })))
     }
 }
 
@@ -478,7 +481,7 @@ const ROW: KnobShape = KnobShape::new("row", |_| [changing::MANY as u32, 1]);
 fn summed_text(wrong: u32, code: &'static str) -> Component {
     let f = FnDecl {
         reads: vec![Read::Input { input: 0, how: Access::AtOwn }],
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        writes: vec![Write::Output { port: 0, how: mr_core::Out::One }],
         apis: vec![apis().0, apis().1],
         ..FnDecl::new("sum", Domain::Grid(GridSize::Knobs(&ROW)))
     };
@@ -487,7 +490,7 @@ fn summed_text(wrong: u32, code: &'static str) -> Component {
         code: vec![(apis().1, code)],
         meta: &[("is", "technique")],
         known: mr_core::known_maker(mr_core::known::none),
-        new: mr_core::node_maker(move |k| Box::new(Sum { members: k.list_in(0), wrong })),
+        new: mr_core::node_maker(move |k| Box::new(Sum { members: k.members_read(In::r#in), wrong })),
         ..summed()
     }
 }

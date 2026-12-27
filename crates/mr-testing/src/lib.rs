@@ -18,8 +18,13 @@ use std::collections::BTreeSet;
 
 use mr_core::compile::{Output, Shared};
 use mr_core::structure::{EdgeSpec, End, GateSpec, GroupSpec, INPUT_PORT, Input, InputSpec, Node, NodeSpec, PLACE, Settings, Structure, Unit};
-use mr_core::{Backend, Buf, Failure, BuiltStructure, InputValue, Invalid, Library, Options, Program, compile::StoredOutput, Why};
+use mr_core::{
+    Backend, Buf, Failure, BuiltStructure, InputValue, Invalid, Library, Options, OutputRole,
+    Program, compile::StoredOutput, Why,
+};
 use mr_parts::{Fed, Feeder, image::Image};
+
+mr_core::roles! { out { out } }
 
 /// The programs the tests state for themselves, beside the shipped ones: [`plain`].
 fn own() -> [mr_parts::Written; 1] {
@@ -735,25 +740,26 @@ impl Branch {
 /// giving each output of a function the value it gave at the call of it before (stale; at its
 /// first call, that of a second call): wrong wherever what it reads changes between frames.
 fn stale_where(c: &mr_core::Component, stale: impl Fn(&mr_core::Knobs) -> bool + Send + Sync + 'static) -> mr_core::Component {
-    let (new, outputs) = (c.new.clone(), c.outputs.len());
+    let (new, outputs) = (c.new.clone(), c.outputs.iter().map(mr_core::Port::role).collect::<Vec<_>>());
     let new = mr_core::node_maker(move |k| {
         if !stale(k) {
             return new(k);
         }
         let mut last = std::collections::HashMap::new();
+        let outputs = outputs.clone();
         around::around(new(k), move |inner, function, io| {
             inner.call(function, io);
-            for o in 0..outputs {
-                let Some(now) = io.take_output(o) else { continue };
+            for &o in &outputs {
+                let Some(now) = io.take_written(o) else { continue };
                 let before = match last.insert((function, o), now) {
                     Some(before) => before,
                     // At its first call, a second call's value.
                     None => {
                         inner.call(function, io);
-                        io.take_output(o).expect("given at the first call")
+                        io.take_written(o).expect("given at the first call")
                     }
                 };
-                io.put_value(o, before);
+                io.write_value(o, before);
             }
         })
     });
@@ -769,7 +775,7 @@ fn native_places(lib: &Library, c: &mr_core::Component) -> Vec<&'static str> {
 /// Planted: the library's first technique (compared with a reference) placed in a native API
 /// with an input that one part with code there gives offering a function and another gives
 /// without: its node stale ([`stale_where`]) only where the input's provider offers it, the choice made as a
-/// native node makes it ([`mr_core::Knobs::offered`]) ([`Branch`]; its API the native one).
+/// native node makes it ([`mr_core::Knobs::offers`]) ([`Branch`]; its API the native one).
 pub fn stale_branch(lib: &Library) -> Branch {
     let made = lib.made();
     made.parts
@@ -778,14 +784,15 @@ pub fn stale_branch(lib: &Library) -> Branch {
         .find_map(|p| {
             let c = &p.component;
             let api = *native_places(lib, c).first()?;
-            c.inputs.iter().enumerate().find_map(|(i, input)| {
-                // Only what the input uses is offered to it ([`mr_core::Knobs::offered`]).
+            c.inputs.iter().find_map(|input| {
+                // Only what the input uses is offered to it ([`mr_core::Knobs::offers`]).
                 let used = |n: &&str| input.uses.iter().any(|(u, _)| u == n);
                 let of_type = |q: &mr_core::meta::Part| q.component.outputs.iter().filter(|o| o.ty == input.ty).flat_map(|o| o.offers.clone()).filter(used).collect::<Vec<_>>();
                 let gives = |q: &&mr_core::meta::Part| q.name != p.name && lib.has_code(&q.component, api) && q.component.outputs.iter().any(|o| o.ty == input.ty);
                 let (offering, name) = made.parts.iter().filter(gives).find_map(|q| of_type(q).first().map(|&n| (q.name, n)))?;
                 let plain = made.parts.iter().filter(gives).find(|q| !of_type(q).contains(&name))?.name;
-                let broken = stale_where(c, move |k| k.offered(i, name));
+                let from = input.role();
+                let broken = stale_where(c, move |k| k.offers(from, name));
                 Some(Branch { name: p.name, api, ty: input.ty, input: input.name, offered: name, offering, plain, broken, mended: c.clone() })
             })
         })
@@ -795,7 +802,7 @@ pub fn stale_branch(lib: &Library) -> Branch {
 /// Planted: the library's first technique (compared with a reference, with inputs, giving values
 /// and no function its readers call) placed in a native API with an output whose type states parts:
 /// its node stale ([`stale_where`]) only where the value on that output does not hold the type's
-/// first part, the choice made as a native node makes it ([`mr_core::Knobs::output_holds`]).
+/// first part, the choice made as a native node makes it ([`mr_core::Knobs::gives`]).
 pub fn stale_unheld(lib: &Library) -> Unheld {
     let made = lib.made();
     made.parts
@@ -805,9 +812,10 @@ pub fn stale_unheld(lib: &Library) -> Unheld {
         .find_map(|p| {
             let c = &p.component;
             let api = *native_places(lib, c).first()?;
-            let (o, port) = c.outputs.iter().enumerate().find(|(_, o)| o.parts.as_ref().is_some_and(|t| !t.parts.is_empty()))?;
+            let port = c.outputs.iter().find(|o| o.parts.as_ref().is_some_and(|t| !t.parts.is_empty()))?;
             let part = port.parts.as_ref()?.parts[0].name;
-            let broken = stale_where(c, move |k| !k.output_holds(o, part));
+            let to = port.role();
+            let broken = stale_where(c, move |k| !k.gives(to, part));
             Some(Unheld { name: p.name, api, output: port.name, part, broken, mended: c.clone() })
         })
         .expect("a technique placed natively with an output stating parts")
@@ -1002,7 +1010,7 @@ pub fn formless(lib: &Library) -> (&'static str, &'static str, Library, Library)
     let component = |meta: &'static [(&'static str, &'static str)]| {
         let new = mr_core::node_maker(|_| -> Box<dyn mr_core::DynNode> { panic!("planted: never made") });
         let give = mr_core::FnDecl {
-            writes: vec![mr_core::Write::Output { port: 0, how: mr_core::Out::One }],
+            writes: vec![Out::out.write(mr_core::Out::One)],
             apis: vec![native],
             ..mr_core::FnDecl::new("give", mr_core::Domain::Once)
         };

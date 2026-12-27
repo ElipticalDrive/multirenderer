@@ -6,7 +6,8 @@ use crate::edges::{
     camera::{self, PINHOLE_WGSL, Pinhole},
     camera_data::{self, View},
 };
-use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
+use crate::nodes::view_camera::{In, Out};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole, Read, Write};
 
 pub struct Node {
     camera: Arc<Pinhole>,
@@ -22,14 +23,14 @@ pub fn camera(node: &Node) -> Arc<Pinhole> {
 impl DynNode for Node {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
-            let p = io.input::<View>(0);
+            let p = io.read::<View>(In::view);
             let aimed = Pinhole::looking(p.eye, p.target, p.fov, p.shift);
             if aimed.words() != self.camera.words() {
                 self.camera = Arc::new(aimed);
                 self.version += 1;
             }
         } else {
-            camera::give(io, 0, camera(self));
+            camera::give(io, Out::camera, camera(self));
         }
     }
     fn words_version(&self) -> u64 {
@@ -63,18 +64,18 @@ pub type Is<'s> = crate::nodes::view_camera::ViewCamera<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![camera_data::port("view")],
-        outputs: vec![camera::port("camera")],
+        inputs: vec![camera_data::port(In::view)],
+        outputs: vec![camera::port(Out::camera)],
         functions: vec![
             FnDecl {
-                reads: vec![Read::Input { input: 0, how: Access::AtAny }],
+                reads: vec![In::view.read(Access::AtAny)],
                 writes: vec![Write::State],
                 apis: vec!["scalar", "wgsl"],
                 ..FnDecl::new("aim", Domain::Once)
             },
             FnDecl {
                 reads: vec![Read::State],
-                writes: vec![Write::Output { port: 0, how: Out::Callable }],
+                writes: vec![Out::camera.write(mr_core::Out::Callable)],
                 apis: vec!["scalar", "wgsl"],
                 ..FnDecl::new("camera", Domain::Open)
             },

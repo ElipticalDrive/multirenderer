@@ -12,7 +12,8 @@ use crate::edges::{
 };
 use crate::random::hash;
 use crate::setting;
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
+use crate::nodes::state_samples::{In, Out};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole};
 
 struct Node {
     seed: u32,
@@ -29,10 +30,10 @@ impl Node {
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let state = io.input::<world_state::Value>(0).state();
+        let state = io.read::<world_state::Value>(In::state).state();
         let width = io.extent[0];
         let cells: Vec<_> = io.places().map(|px| self.cell(px[1] * width + px[0])).collect();
-        io.put::<field::Value<Sample>>(0, Arc::new(Field { values: Sample::of(state.as_ref(), &cells) }));
+        io.write::<field::Value<Sample>>(Out::samples, Arc::new(Field { values: Sample::of(state.as_ref(), &cells) }));
     }
 }
 
@@ -40,17 +41,17 @@ pub type Is<'s> = crate::nodes::state_samples::StateSamples<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![world_state::port("state"), camera_data::port("view")],
-        outputs: vec![field::port::<Sample>("samples")],
+        inputs: vec![world_state::port(In::state), camera_data::port(In::view)],
+        outputs: vec![field::port::<Sample>(Out::samples)],
         knobs: vec![
             setting::seed(1.0, "which cells"),
             setting::size("range", 12.0, (1.0, 65536.0), "the nearest cells sampled lie within this many of the origin"),
         ],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::AtAny }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::state.read(Access::AtAny)],
+            writes: vec![Out::samples.write(mr_core::Out::One)],
             apis: vec!["scalar"],
-            ..FnDecl::new("samples", Domain::Grid(Extent { input: 1, shape: &camera_data::PIXELS }))
+            ..FnDecl::new("samples", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
         }],
         meta: &[("is", "probe")],
         probes: Some(0),

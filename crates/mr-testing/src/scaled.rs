@@ -1,7 +1,9 @@
 //! A program making its picture for a second view of its own, of another size than the one it is
 //! handed: what the step closing a chain of post effects brings back to the view's size.
 use mr_core::structure::{EdgeSpec, End};
-use mr_core::{BuiltStructure, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Library, Out, Port, Read, Write};
+use mr_core::{BuiltStructure, Component, Domain, DynNode, FnDecl, Io, KnobDecl, InputRole, Library, OutputRole, Port};
+
+mr_core::roles! { in { view } out { view } }
 
 /// The planted component, and the id of its node in [`scaled`].
 pub const SCALED: &str = "scaled_view";
@@ -12,10 +14,10 @@ struct Node(f64, Port, [usize; 2]);
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
         let stored = self.1.stored.expect("stored");
-        let value = io.value(0).expect("its view");
+        let value = io.read_value(In::view).expect("its view");
         let mut words = (stored.upload)(value);
         self.2.iter().for_each(|&k| words[k] = (f64::from(words[k]) * self.0) as u32);
-        io.put_value(0, (stored.download)(&words, None, stored.held));
+        io.write_value(Out::view, (stored.download)(&words, None, stored.held));
     }
 }
 
@@ -39,8 +41,8 @@ pub fn scaled(structure: &BuiltStructure, by: f64) -> (Library, BuiltStructure) 
             outputs: vec![port.clone().carries("view")],
             knobs: vec![KnobDecl { name: "by", default: Some(1.0), doc: "planted", ..KnobDecl::NONE }],
             functions: vec![FnDecl {
-                reads: vec![Read::Input { input: 0, how: mr_core::Access::AtAny }],
-                writes: vec![Write::Output { port: 0, how: Out::One }],
+                reads: vec![In::view.read(mr_core::Access::AtAny)],
+                writes: vec![Out::view.write(mr_core::Out::One)],
                 apis: vec!["scalar"],
                 ..FnDecl::new("scaled", Domain::Once)
             }],

@@ -19,7 +19,11 @@ use crate::edges::{
     triangles::{self, Triangle, reference::{self, Rules}},
 };
 use crate::nodes::triangles_query;
-use mr_core::{Access, Case, Component, Covers, Domain, DynNode, FnDecl, Io, Out, Ray, Read, Write};
+use mr_core::{
+    Access, Case, Component, Covers, Domain, DynNode, FnDecl, InputRole, Io, OutputRole, Ray,
+};
+
+mr_core::roles! { in { triangles, instances } out { query } }
 
 pub struct Mesh {
     triangles: triangles::Value,
@@ -82,16 +86,16 @@ impl Node {
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let tris = &triangles::input(io, 0);
-        let copies = if self.placing { io.input_if::<instances::Value>(1).cloned() } else { None };
-        ray_query::put(io, 0, of_copies::query(self, tris, copies.as_ref()));
+        let tris = &triangles::input(io, In::triangles);
+        let copies = if self.placing { io.read_if::<instances::Value>(In::instances).cloned() } else { None };
+        ray_query::put(io, Out::query, of_copies::query(self, tris, copies.as_ref()));
     }
 }
 
 /// The reference, as the component of its node type declares it: taking instances too.
 pub fn reference() -> Component {
     Component {
-        inputs: vec![triangles::port("triangles"), instances::port("instances").optional()],
+        inputs: vec![triangles::port(In::triangles), instances::port(In::instances).optional()],
         code: vec![("scalar", concat!(module_path!(), "::of_copies::{query}"))],
         known: mr_core::known_maker(known::of_copies),
         ..declared(true)
@@ -101,11 +105,11 @@ pub fn reference() -> Component {
 /// The cases it covers.
 const CASES: [Case; 4] = [triangles_query::EDGE, reference::OVERLAP, reference::PLANE, triangles_query::START];
 
-/// The query over a mesh in place; `placing`: reading instances on its second input.
+/// The query over a mesh in place; `placing`: reading instances too.
 fn declared(placing: bool) -> Component {
     Component {
-        inputs: vec![triangles::port("triangles")],
-        outputs: vec![ray_query::port("query").gives(ray_query::ORIENTATION).gives(ray_query::WEIGHTS).gives(ray_query::EXIT)],
+        inputs: vec![triangles::port(In::triangles)],
+        outputs: vec![ray_query::port(Out::query).gives(ray_query::ORIENTATION).gives(ray_query::WEIGHTS).gives(ray_query::EXIT)],
         knobs: vec![
             triangles_query::EDGE.knob(0.0),
             reference::OVERLAP.knob(0.0),
@@ -115,8 +119,8 @@ fn declared(placing: bool) -> Component {
             ray_query::behind_knob(ray_query::BEHIND as f64),
         ],
         functions: vec![FnDecl {
-            reads: (0..=usize::from(placing)).map(|input| Read::Input { input, how: Access::AtAny }).collect(),
-            writes: vec![Write::Output { port: 0, how: Out::Callable }],
+            reads: [In::triangles, In::instances][..=usize::from(placing)].iter().map(|role| role.read(Access::AtAny)).collect(),
+            writes: vec![Out::query.write(mr_core::Out::Callable)],
             apis: vec!["scalar"],
             ..FnDecl::new("query", Domain::Open)
         }],
@@ -142,8 +146,8 @@ struct Mapping(Node);
 
 impl DynNode for Mapping {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let query = mapped::query(&self.0, io.input::<triangles::Value>(0));
-        ray_query::put(io, 0, query);
+        let query = mapped::query(&self.0, io.read::<triangles::Value>(In::triangles));
+        ray_query::put(io, Out::query, query);
     }
 }
 
@@ -154,7 +158,7 @@ pub fn component() -> Component {
     let of = declared(false);
     let mapped = [ray_query::MAPPED, ray_query::STRETCH, ray_query::STEPS];
     Component {
-        inputs: vec![triangles::port("triangles").reads(triangles::COORDINATES)],
+        inputs: vec![triangles::port(In::triangles).reads(triangles::COORDINATES)],
         outputs: of.outputs.iter().cloned().map(|query| mapped.iter().fold(query, |q, part| q.gives(part))).collect(),
         code: vec![("scalar", concat!(module_path!(), "::mapped::{query}"))],
         meta: &[("is", "generator")],

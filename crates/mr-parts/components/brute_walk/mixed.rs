@@ -8,6 +8,8 @@ use crate::edges::{
 };
 use mr_core::{Component, DynNode, Io, Knobs, Ray};
 
+mr_core::roles! { in { volume } out { query } }
+
 /// Cells met by one of two rules, touched or stepped through, per ray.
 struct Contacts(Vec<ray_query::Cell>, Resolve);
 
@@ -23,8 +25,8 @@ struct Node(Resolve);
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let volume: &voxel_volume::Value = io.input(0);
-        ray_query::put(io, 0, Contacts(super::filled(volume), self.0));
+        let volume: &voxel_volume::Value = io.read(In::volume);
+        ray_query::put(io, Out::query, Contacts(super::filled(volume), self.0));
     }
 }
 

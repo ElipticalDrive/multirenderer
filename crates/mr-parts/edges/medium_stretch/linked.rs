@@ -6,6 +6,8 @@ use mr_parts::edges::medium_stretch::{Seen, Stretches, Value, put};
 
 use crate::features::told_of;
 
+mr_core::roles! { out { stretch } }
+
 /// Media doing nothing to the light.
 struct Clear;
 
@@ -17,7 +19,7 @@ impl Stretches for Clear {
 
 impl DynNode for Clear {
     fn call(&mut self, _: usize, io: &mut Io) {
-        put(io, 0, Clear);
+        put(io, Out::stretch, Clear);
     }
 }
 

@@ -5,7 +5,8 @@
 use crate::edges::the_world::world_state::{self, Entry, Mark, State};
 use crate::random::{self, hash, unit};
 use crate::setting;
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, Out, Read, Write};
+use crate::nodes::state_source::Out;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, OutputRole, Read, Write};
 
 struct Node {
     seed: u32,
@@ -33,7 +34,7 @@ impl Node {
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, self.state());
+        io.write(Out::state, self.state());
         self.frame += 1;
     }
 }
@@ -42,11 +43,11 @@ pub type Is<'s> = crate::nodes::state_source::StateSource<'s>;
 
 pub fn component() -> Component {
     Component {
-        outputs: vec![world_state::port("state")],
+        outputs: vec![world_state::port(Out::state)],
         knobs: vec![setting::seed(1.0, "which boxes"), setting::count("count", 48.0, (0.0, 1024.0), "boxes named in a frame")],
         functions: vec![FnDecl {
             reads: vec![Read::State],
-            writes: vec![Write::State, Write::Output { port: 0, how: Out::Emit }],
+            writes: vec![Write::State, Out::state.write(mr_core::Out::Emit)],
             apis: vec!["scalar"],
             ..FnDecl::new("state", Domain::Once)
         }],

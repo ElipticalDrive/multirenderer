@@ -5,7 +5,8 @@
 //! and a random frame's number (given where a reader reads it). `seed` chooses them.
 use crate::edges::camera_data::{self, View};
 use crate::setting;
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
+use crate::nodes::view_source::Out;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, OutputRole, Read, Write};
 use crate::random::{self, hash};
 
 struct Node {
@@ -31,7 +32,7 @@ impl Node {
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put::<View>(0, self.view());
+        io.write::<View>(Out::view, self.view());
         self.frame += 1;
     }
 }
@@ -40,7 +41,7 @@ pub type Is<'s> = crate::nodes::view_source::ViewSource<'s>;
 
 pub fn component() -> Component {
     Component {
-        outputs: vec![camera_data::port("view").gives(camera_data::FRAME).within(camera_data::ODD, &[("w", 33.0), ("h", 33.0)])],
+        outputs: vec![camera_data::port(Out::view).gives(camera_data::FRAME).within(camera_data::ODD, &[("w", 33.0), ("h", 33.0)])],
         knobs: vec![
             setting::seed(1.0, "which poses and lenses"),
             setting::share("distance", 30.0, (1.0, 1024.0), "eyes within this many cells of the origin"),
@@ -49,7 +50,7 @@ pub fn component() -> Component {
         ],
         functions: vec![FnDecl {
             reads: vec![Read::State],
-            writes: vec![Write::State, Write::Output { port: 0, how: Out::One }],
+            writes: vec![Write::State, Out::view.write(mr_core::Out::One)],
             apis: vec!["scalar"],
             ..FnDecl::new("view", Domain::Once)
         }],

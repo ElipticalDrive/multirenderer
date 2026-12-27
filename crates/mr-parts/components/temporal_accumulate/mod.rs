@@ -15,7 +15,8 @@ use crate::edges::{
 };
 use crate::image::Rgb;
 use crate::nodes::colour_history;
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
+use crate::nodes::colour_history::{In, Out};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole};
 
 const WGSL: &str = concat!(
     crate::blend::blend_wgsl!(),
@@ -40,7 +41,7 @@ pub fn blended(node: &Node, _: [u32; 2], _: [u32; 2], c: &Rgb, last: &Rgb) -> Rg
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let last = field::Value::<Rgb>::clone(io.input(1));
+        let last = field::Value::<Rgb>::clone(io.read(In::last));
         let of = |[w, _]: [u32; 2], [x, y]: [u32; 2]| &last.values[(y * w + x) as usize];
         field::map::run(self, io, (colour_history::In::colour, colour_history::Out::colour), |node, px, size, c| blended(node, px, size, c, of(size, px)));
     }
@@ -50,14 +51,14 @@ pub type Is<'s> = crate::nodes::colour_history::ColourHistory<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![field::port::<Rgb>("colour"), colour_history::last(), camera_data::port("view")],
-        outputs: vec![field::port::<Rgb>("colour").carries("colour")],
+        inputs: vec![field::port::<Rgb>(In::colour), colour_history::last(), camera_data::port(In::view)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
         knobs: vec![history::weight(0.25)],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::AtOwn }, Read::Input { input: 1, how: Access::AtOwn }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::colour.read(Access::AtOwn), In::last.read(Access::AtOwn)],
+            writes: vec![Out::colour.write(mr_core::Out::One)],
             apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("blended", Domain::Grid(Extent { input: 2, shape: &camera_data::PIXELS }))
+            ..FnDecl::new("blended", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
         }],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{blended}"))],
         meta: &[("is", "technique"), ("rejection", "none")],

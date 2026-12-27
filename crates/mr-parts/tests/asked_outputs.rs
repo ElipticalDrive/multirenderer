@@ -37,8 +37,10 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use std::time::Instant;
 
 use mr_core::compile::{Format, Output, Shared};
-use mr_core::{Access, Builds, BuiltStructure, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Library, Merge, Options, Out, Port, Program, Read, Stored, Value, Write};
+use mr_core::{Access, Builds, BuiltStructure, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Library, Merge, Options, Port, Program, Read, Stored, Value, Write};
 use mr_testing::{Framed, built, opened, structure, show, unopened};
+
+mr_core::roles! { in { r#in } out { out, more } }
 
 /// The structure's shaded output and the two given beside it.
 const SHOWN: &str = "image";
@@ -291,7 +293,7 @@ struct Step(Runs, usize);
 impl DynNode for Step {
     fn call(&mut self, _: usize, io: &mut Io) {
         let n = self.0[self.1].fetch_add(1, Ordering::SeqCst) + 1;
-        io.put(0, Steps(vec![n as u32]));
+        io.write(Out::out, Steps(vec![n as u32]));
     }
 }
 
@@ -300,8 +302,8 @@ struct Gather(Runs, usize, Vec<u32>);
 impl DynNode for Gather {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0[self.1].fetch_add(1, Ordering::SeqCst);
-        self.2.extend(&io.input::<Steps>(0).0);
-        io.put(0, self.2.clone());
+        self.2.extend(&io.read::<Steps>(In::r#in).0);
+        io.write(Out::out, self.2.clone());
     }
 }
 
@@ -316,7 +318,7 @@ fn counting(runs: &Runs) -> Library {
             Component {
                 functions: vec![FnDecl {
                     reads: (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect(),
-                    writes: vec![Write::Output { port: 0, how: Out::One }],
+                    writes: vec![Write::Output { port: 0, how: mr_core::Out::One }],
                     apis: apis.clone(),
                     pure: false,
                     ..FnDecl::new("run", Domain::Once)
@@ -385,7 +387,7 @@ struct Relay(Runs, usize);
 impl DynNode for Relay {
     fn call(&mut self, f: usize, io: &mut Io) {
         self.0[self.1 + f].fetch_add(1, Ordering::SeqCst);
-        io.put(f, Steps(io.input::<Steps>(0).0.clone()));
+        io.write([Out::out, Out::more][f], Steps(io.read::<Steps>(In::r#in).0.clone()));
     }
 }
 
@@ -394,8 +396,8 @@ struct Total(Runs, usize, Vec<u32>);
 impl DynNode for Total {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0[self.1].fetch_add(1, Ordering::SeqCst);
-        self.2.extend(&io.input::<Steps>(0).0);
-        io.put(0, self.2.clone());
+        self.2.extend(&io.read::<Steps>(In::r#in).0);
+        io.write(Out::out, self.2.clone());
     }
     fn words(&self) -> Vec<Vec<u32>> {
         vec![self.2.clone()]
@@ -406,7 +408,7 @@ impl DynNode for Total {
 struct Beside;
 impl DynNode for Beside {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, io.input::<Vec<u32>>(0).clone());
+        io.write(Out::out, io.read::<Vec<u32>>(In::r#in).clone());
     }
 }
 
@@ -416,7 +418,7 @@ fn relaying(runs: &Runs) -> Library {
     let native: Vec<&'static str> = lib.apis().iter().filter(|(_, a)| a.facts.native).map(|(n, _)| *n).collect();
     let function = move |name, reads: usize, port| FnDecl {
         reads: (0..reads).map(|input| Read::Input { input, how: Access::AtAny }).collect(),
-        writes: vec![Write::Output { port, how: Out::One }],
+        writes: vec![Write::Output { port, how: mr_core::Out::One }],
         apis: native.clone(),
         ..FnDecl::new(name, Domain::Once)
     };

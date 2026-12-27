@@ -13,7 +13,7 @@ use crate::edges::{
 };
 use crate::image::Rgb;
 use mr_core::{
-    Access, Members, Extent, Domain, FnDecl, Io, MetaField, Port, Read, Write,
+    Access, InputRole, Members, Domain, FnDecl, Io, MetaField, OutputRole, Port,
 };
 
 mr_core::node_type! {
@@ -25,35 +25,31 @@ mr_core::node_type! {
     form: &[MetaField::IS_COMPARED],
 }
 
-/// The inputs a component of this type reads first, in this order: `hits` (orientation where
+/// The inputs a component of this type reads: `hits` (orientation where
 /// lit or textured, and what a read of pictures takes, `ray_query::seeing`), `view`, `materials`
 /// (their colours), `lights` (their ambient ones shown) and `sky` (as the component reads it), both
 /// only with lighting, then the
 /// pictures' (`materials::seen_ports`). A component with further inputs adds them after these.
 pub(crate) fn ports(sky: Port) -> Vec<Port> {
-    let hits = field::parted::<ray_query::Hits>("hits")
+    let hits = field::parted::<ray_query::Hits>(In::hits)
         .reads_with(ray_query::ORIENTATION, sky::LIGHTING)
         .reads_with(ray_query::ORIENTATION, pictures::TEXTURES);
-    let lit = [lights::reading("lights"), sky].map(|port| port.only_with(sky::LIGHTING));
-    let mine = [ray_query::seeing(hits), camera_data::port("view"), the_world::port("materials").reads("materials.colours")];
+    let lit = [lights::reading(In::lights), sky].map(|port| port.only_with(sky::LIGHTING));
+    let mine = [ray_query::seeing(hits), camera_data::port(In::view), the_world::port(In::materials).reads("materials.colours")];
     mine.into_iter().chain(lit).chain(materials::seen_ports()).collect()
 }
 
 /// The function `colour` over the view's pixels, reading [`ports`], in `apis`.
 pub fn function(apis: Vec<&'static str>) -> FnDecl {
     FnDecl {
-        reads: vec![
-            Read::Input { input: 0, how: Access::AtOwn },
-            Read::Input { input: 2, how: Access::AtAny },
-            Read::Input { input: 3, how: Access::AtAny },
-            Read::Input { input: 4, how: Access::AtAny },
-        ]
-        .into_iter()
-        .chain(materials::seen_reads())
-        .collect(),
-        writes: vec![Write::Output { port: 0, how: mr_core::Out::One }],
+        reads: [In::hits.read(Access::AtOwn)]
+            .into_iter()
+            .chain([In::materials, In::lights, In::sky].map(|role| role.read(Access::AtAny)))
+            .chain(materials::seen_reads())
+            .collect(),
+        writes: vec![Out::colour.write(mr_core::Out::One)],
         apis,
-        ..FnDecl::new("colour", Domain::Grid(Extent { input: 1, shape: &camera_data::PIXELS }))
+        ..FnDecl::new("colour", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
     }
 }
 
@@ -63,16 +59,16 @@ pub fn function(apis: Vec<&'static str>) -> FnDecl {
 pub fn run<F: Members>(
     io: &mut Io, features: F, shade: impl Fn([u32; 2], &Hit<Held>, &[materials::Material], &[Light], &F, Seen) -> Rgb,
 ) {
-    let hits: laid::Value = io.input::<laid::Value>(0).clone();
-    let list: &materials::Value = io.input(2);
-    let f = features.with::<sky::Lit>(|| *io.input::<Lights>(4));
-    let lights: &[Light] = io.input_if::<lights::Value>(3).map_or(&[], |l| l);
+    let hits: laid::Value = io.read::<laid::Value>(In::hits).clone();
+    let list: &materials::Value = io.read(In::materials);
+    let f = features.with::<sky::Lit>(|| *io.read::<Lights>(In::sky));
+    let lights: &[Light] = io.read_if::<lights::Value>(In::lights).map_or(&[], |l| l);
     let seen = Seen::read(io, &f);
     let extent = io.extent;
     let w = extent[0] as usize;
     let at = |px: [u32; 2]| hits.get(px[1] as usize * w + px[0] as usize);
     let out = Field::from_fn(io, |px| shade(px, &at(px), list, lights, &f, seen));
-    io.put::<field::Value<Rgb>>(0, Arc::new(out));
+    io.write::<field::Value<Rgb>>(Out::colour, Arc::new(out));
 }
 
 /// The WGSL of a component of this type, for `concat!`: the read of pictures

@@ -208,6 +208,11 @@ pub struct Mode {
     pub name: &'static str,
 }
 
+/// The place of the role `role` among the ports named `names`, which has one.
+fn found(names: &[&str], what: &str, role: impl crate::Role) -> usize {
+    names.iter().position(|n| *n == role.name()).unwrap_or_else(|| panic!("the node has no {what} of the role `{}`", role.name()))
+}
+
 /// The knob values a node was made with, in the component's declared order.
 #[derive(Clone, Debug, Default)]
 pub struct Knobs {
@@ -226,6 +231,8 @@ pub struct Knobs {
     pub left_out: Vec<(&'static str, usize)>,
     /// The names of its inputs, in order: what a role is found among ([`Knobs::holds`]).
     pub inputs: Vec<&'static str>,
+    /// The names of its outputs, in order: what a role is found among ([`Knobs::gives`]).
+    pub outputs: Vec<&'static str>,
     /// The parts of their types ([`Parts`]) its inputs' values hold (per input index) and its
     /// outputs' values hold (per output index), as traced from the structure ([`crate::parts`]).
     /// A node object chooses its code by them when it is made, never while running.
@@ -312,7 +319,7 @@ impl Knobs {
                 recompiling.push((k.knob.name, k.checked()));
             }
         }
-        Knobs { values: c.knobs.iter().map(|k| (k.name, k.default_value())).collect(), recompiling, inputs: c.inputs.iter().map(|p| p.name).collect(), ..Knobs::default() }
+        Knobs { values: c.knobs.iter().map(|k| (k.name, k.default_value())).collect(), recompiling, inputs: c.inputs.iter().map(|p| p.name).collect(), outputs: c.outputs.iter().map(|p| p.name).collect(), ..Knobs::default() }
     }
     /// The value of the knob needing recompilation `name` reaching the node's inputs
     /// ([`Knobs::recompiling`]); none where none reaches it. A node object chooses its code by
@@ -340,8 +347,39 @@ impl Knobs {
     }
     /// [`Knobs::input_holds`] of the input of the role `role`, which the node's component has.
     pub fn holds(&self, role: impl crate::InputRole, part: &str) -> bool {
-        let input = self.inputs.iter().position(|n| *n == role.name());
-        self.input_holds(input.unwrap_or_else(|| panic!("the node has no input of the role `{}`", role.name())), part)
+        self.input_holds(self.input(role), part)
+    }
+    /// [`Knobs::output_holds`] of the output of the role `role`, which the node's component has.
+    pub fn gives(&self, role: impl crate::OutputRole, part: &str) -> bool {
+        self.output_holds(self.output(role), part)
+    }
+    /// [`Knobs::offered`] of the input of the role `role`, which the node's component has.
+    pub fn offers(&self, role: impl crate::InputRole, name: &str) -> bool {
+        self.offered(self.input(role), name)
+    }
+    /// The role of the input that is the member `part` of the input of the role `role`, a type of
+    /// members ([`crate::Parts::members`]); none where its value does not hold that part.
+    pub fn member_read(&self, role: impl crate::InputRole, part: &str) -> Option<crate::PortRole> {
+        self.member_in(self.input(role), part).map(|m| crate::PortRole::of(self.inputs[m]))
+    }
+    /// The role of the output that is the member `part` of the output of the role `role` (as
+    /// [`Knobs::member_read`]).
+    pub fn member_written(&self, role: impl crate::OutputRole, part: &str) -> Option<crate::PortRole> {
+        self.member_out(self.output(role), part).map(|m| crate::PortRole::of(self.outputs[m]))
+    }
+    /// The roles of the inputs that are the members of the list input of the role `role`
+    /// ([`crate::Port::list`](fn@crate::Port::list)), in the order of their numbers; empty where it
+    /// has none.
+    pub fn members_read(&self, role: impl crate::InputRole) -> Vec<crate::PortRole> {
+        self.list_in(self.input(role)).map(|m| crate::PortRole::of(self.inputs[m])).collect()
+    }
+    /// The place of the input of the role `role`.
+    fn input(&self, role: impl crate::InputRole) -> usize {
+        found(&self.inputs, "input", role)
+    }
+    /// The place of the output of the role `role`.
+    fn output(&self, role: impl crate::OutputRole) -> usize {
+        found(&self.outputs, "output", role)
     }
     /// The input that is the member `part` of input `input`, a type of members
     /// ([`crate::Parts::members`]); none where its value does not hold that part.

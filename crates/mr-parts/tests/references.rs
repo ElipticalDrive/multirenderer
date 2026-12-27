@@ -17,8 +17,8 @@ use mr_core::known::Expect;
 use mr_core::backend::{Backend, Bind, Buf, Built, Calls, Plan};
 use mr_core::feed::Generated;
 use mr_core::{
-    Access, Cases, Component, Domain, DynNode, FnDecl, BuiltStructure, Io, Keeps, KnobDecl, Library, Mode, Need, Out, Port, Read, Region,
-    Takes, Write,
+    Access, Cases, Component, Domain, DynNode, FnDecl, BuiltStructure, Io, Keeps, KnobDecl, Library,
+    Mode, Need, Out, Port, PortRole, Read, Region, Takes, Write,
 };
 use mr_core::{Meaning, MakeComponent, Topology, UnitSpec};
 use mr_core::meta::meaning;
@@ -911,13 +911,13 @@ fn a_camera_wrong_only_on_a_corner_of_cells_scores_lower() {
     right.code.retain(|(a, _)| native(a));
     // Alike: the original in the same wrapping, dropping nothing.
     let wrapped = |right: &Component, wrong: bool, random: bool| {
-        let (mut c, new) = (right.clone(), right.new.clone());
+        let (mut c, new, from) = (right.clone(), right.new.clone(), right.inputs[0].role());
         if random {
             c.inputs[0].generators = &["random_pose"];
         }
         c.new = mr_core::node_maker(move |k| {
             let on_corner = move |f: usize, io: &Io| {
-                let words = (stored.upload)(io.value(0).expect("a view"));
+                let words = (stored.upload)(io.read_value(from).expect("a view"));
                 wrong && f == 0 && eye.iter().all(|&w| f32::from_bits(words[w]).fract() == 0.0)
             };
             dropping(new(k), on_corner)
@@ -2030,13 +2030,13 @@ fn narrowed(name: &'static str, input: usize, region: Region, stated: bool) -> C
     let native = |a: &&str| lib.apis().iter().any(|(n, d)| n == a && d.facts.native);
     c.functions.iter_mut().for_each(|f| f.apis.retain(native));
     c.code.retain(|(a, _)| native(a));
-    let new = c.new.clone();
+    let (new, from) = (c.new.clone(), c.inputs[input].role());
     if stated {
         c.inputs[input] = c.inputs[input].clone().within(region, &[]);
     }
     c.new = mr_core::node_maker(move |k| {
         let drop = move |_: usize, io: &Io| {
-            if let Some(v) = io.value(input) {
+            if let Some(v) = io.read_value(from) {
                 assert!(region.contains(v), "planted: a value of input {input} outside the region `{}`", region.name);
             }
             false
@@ -2126,7 +2126,7 @@ type SetAs = Option<(&'static str, Mode, &'static str)>;
 fn numbered((name, input, region, value, stated): Numbered, own: f64, fed: Fed) -> Component {
     let Takes::Knob(knob) = region.takes else { panic!("takes no knob's value") };
     let mut c = takes_level_views().component(name).unwrap();
-    let (new, within) = (c.new.clone(), c.inputs[input].within.clone());
+    let (new, from, within) = (c.new.clone(), c.inputs[input].role(), c.inputs[input].within.clone());
     let k = c.knobs.iter_mut().find(|k| k.name == knob).expect("declared");
     (k.default, k.range) = (Some(value), Some((value, value)));
     if let Some(n) = stated {
@@ -2139,7 +2139,7 @@ fn numbered((name, input, region, value, stated): Numbered, own: f64, fed: Fed) 
         let holds = within.iter().any(|w| w.region == region && w.holds(&k.values, |_| f64::NAN));
         let fed = fed.clone();
         let drop = move |_: usize, io: &Io| {
-            if let Some(v) = io.value(input).filter(|_| holds) {
+            if let Some(v) = io.read_value(from).filter(|_| holds) {
                 let at = |n: f64| region.at(|_| n).contains(v);
                 assert!(at(stated.unwrap_or(value)), "planted: a value outside the region `{}` it was asked inside", region.name);
                 let mut fed = fed.lock().unwrap();
@@ -2170,11 +2170,11 @@ fn takes_level_views() -> Library {
     c.knobs.push(KnobDecl { name: "in_plane", default: Some(knob), doc: "planted", range: Some((knob, knob)), ..KnobDecl::NONE });
     c.functions[0].apis = vec!["scalar"];
     c.code = vec![];
-    let new = c.new.clone();
+    let (new, from) = (c.new.clone(), c.inputs[0].role());
     c.new = mr_core::node_maker(move |k| {
         let region = level.at(|n| k.get(n));
         around(new(k), move |inner, function, io| {
-            let camera = io.value(0).expect("a camera");
+            let camera = io.read_value(from).expect("a camera");
             if !region.contains(camera) {
                 mr_core::refuse("a camera that is not level");
             }
@@ -2282,14 +2282,14 @@ fn a_region_of_an_undeclared_knob_is_refused() {
 
 /// A planted source: each frame its outputs are the inputs of a contract's case (its name and
 /// the case).
-struct Source(&'static str, usize);
+struct Source(&'static str, usize, Vec<PortRole>);
 
 impl DynNode for Source {
     fn call(&mut self, _: usize, io: &mut Io) {
         let (name, case) = (self.0, self.1);
         let mut cases = (mr_parts::library().component(name).unwrap().known)();
-        for (i, v) in std::mem::take(&mut cases[case].frames[0].inputs).into_iter().enumerate() {
-            io.put_value(i, v.expect("a value per input"));
+        for (to, v) in self.2.iter().zip(std::mem::take(&mut cases[case].frames[0].inputs)) {
+            io.write_value(*to, v.expect("a value per input"));
         }
     }
 }
@@ -2314,6 +2314,7 @@ fn breaking(name: &'static str, case: usize) -> Component {
             FnDecl { name: "out", domain, reads: vec![], stated: None, writes: vec![Write::Output { port: p, how }], pure: true, apis: vec![native], chooses: None, band: 1 }
         })
         .collect();
+    let given: Vec<PortRole> = contract.inputs.iter().map(|p| Port { name: named(p), ..p.clone() }.role()).collect();
     let mut planted = Component {
         doc: "a planted source",
         is: source.is,
@@ -2326,7 +2327,7 @@ fn breaking(name: &'static str, case: usize) -> Component {
             .collect(),
         knobs: vec![],
         functions,
-        new: mr_core::node_maker(move |_| Box::new(Source(name, case))),
+        new: mr_core::node_maker(move |_| Box::new(Source(name, case, given.clone()))),
         code: vec![],
         meta: &[],
         probes: None,
@@ -2877,9 +2878,9 @@ fn on_edges(wrong: Wrong, planted: Arc<Mutex<BTreeSet<Vec<u32>>>>) -> Component 
     c.cases = Cases { keeps: vec![Keeps { case: "edge", mode: any.name, apis: &[] }], ..Default::default() };
     // Numbers without modes, tried at their defaults alone.
     c.knobs.iter_mut().for_each(|k| (k.modes, k.range) = (&[], Some((k.default_value(), k.default_value()))));
-    let (new, hits) = (c.new.clone(), c.outputs[0].clone());
+    let (new, hits, to) = (c.new.clone(), c.outputs[0].clone(), c.outputs[0].role());
     c.new = mr_core::node_maker(move |k| {
-        let held = hits.parts.as_ref().map_or(0, |p| p.bits(k.held_out.iter().filter(|h| h.0 == 0).map(|h| h.1)));
+        let held = hits.parts.as_ref().map_or(0, |p| p.bits(p.parts.iter().map(|p| p.name).filter(|p| k.gives(to, p))));
         let ranked = |rank: usize| {
             let mut k = k.clone();
             for (name, value) in &mut k.values {
@@ -2896,7 +2897,7 @@ fn on_edges(wrong: Wrong, planted: Arc<Mutex<BTreeSet<Vec<u32>>>>) -> Component 
         let call = move |first: &mut dyn DynNode, f: usize, io: &mut Io| {
             let mut words = |node: &mut dyn DynNode| {
                 node.call(f, io);
-                (form.upload)(&io.take_output(0).expect("its hits"))
+                (form.upload)(&io.take_written(to).expect("its hits"))
             };
             let mut allowed = vec![words(first)];
             allowed.extend(others.iter_mut().map(|n| words(&mut **n)));
@@ -2918,7 +2919,7 @@ fn on_edges(wrong: Wrong, planted: Arc<Mutex<BTreeSet<Vec<u32>>>>) -> Component 
                 out[i * n..][..n].copy_from_slice(&hit);
                 planted.lock().unwrap().insert(cell.iter().flat_map(|&w| [allowed[0][i * n + w], hit[w]]).collect());
             }
-            io.put_value(0, (form.download)(&out, None, held));
+            io.write_value(to, (form.download)(&out, None, held));
         };
         around(ranked(0), call)
     });

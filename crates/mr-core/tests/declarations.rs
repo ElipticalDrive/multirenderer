@@ -6,10 +6,13 @@
 use std::sync::Arc;
 
 use mr_core::{
-    Access, Cases, Component, Domain, DynNode, EdgeOf, FnDecl, InputOf, KnobDecl, Library, Loss, Meaning, MetaField, MetaValue,
-    NodeType, Out, OutputOf, Port, Read, Stored, Value, Write, known, known_maker, meta, node_maker,
+    Access, Cases, Component, Domain, DynNode, EdgeOf, FnDecl, InputOf, InputRole, KnobDecl,
+    Library, Loss, Meaning, MetaField, MetaValue, NodeType, OutputOf, OutputRole, Port, Read,
+    Stored, Value, Write, known, known_maker, meta, node_maker,
 };
 use mr_core::structure::Structure;
+
+mr_core::roles! { in { a } out { out } }
 
 fn maker() -> mr_core::MakeNode {
     node_maker(|_| -> Box<dyn DynNode> { panic!("not made in these tests") })
@@ -47,10 +50,10 @@ fn same(a: &Component, b: &Component) -> bool {
 fn a_declaration_of_only_the_required_fields_equals_the_one_written_in_full() {
     let new = maker();
     let short = Component {
-        outputs: vec![Port::of::<u32>("out")],
+        outputs: vec![Port::of::<u32>(Out::out)],
         knobs: vec![KnobDecl { name: "k", default: Some(1.0), ..Default::default() }],
         functions: vec![FnDecl {
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            writes: vec![Out::out.write(mr_core::Out::One)],
             pure: false,
             ..FnDecl::new("give", Domain::Once)
         }],
@@ -61,14 +64,14 @@ fn a_declaration_of_only_the_required_fields_equals_the_one_written_in_full() {
         doc: "Gives a number.",
         is: None,
         inputs: vec![],
-        outputs: vec![Port::of::<u32>("out")],
+        outputs: vec![Port::of::<u32>(Out::out)],
         knobs: vec![KnobDecl { name: "k", default: Some(1.0), doc: "", ..KnobDecl::NONE }],
         functions: vec![FnDecl {
             name: "give",
             domain: Domain::Once,
             reads: vec![],
             stated: None,
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            writes: vec![Out::out.write(mr_core::Out::One)],
             pure: false,
             apis: vec![],
             chooses: None,
@@ -120,8 +123,8 @@ fn typed() -> NodeType {
 }
 
 fn stating(meta: &'static [(&'static str, &'static str)]) -> Component {
-    let give = FnDecl { writes: vec![Write::Output { port: 0, how: Out::One }], ..FnDecl::new("give", Domain::Once) };
-    Component { is: number(), outputs: vec![Port::of::<u32>("out")], functions: vec![give], meta, ..Component::new("Gives a number.", maker()) }
+    let give = FnDecl { writes: vec![Out::out.write(mr_core::Out::One)], ..FnDecl::new("give", Domain::Once) };
+    Component { is: number(), outputs: vec![Port::of::<u32>(Out::out)], functions: vec![give], meta, ..Component::new("Gives a number.", maker()) }
 }
 
 #[test]
@@ -194,8 +197,9 @@ fn a_declared_range_reaches_the_library_and_clamps_nothing() {
 #[test]
 fn a_wrong_function_fact_is_refused_when_the_part_is_listed() {
     let refused = |c: Component| {
-        let made = c.clone();
-        let lib = Library::new(vec![("number", mr_core::component_maker(move || made.clone()))], vec![("number", typed)], vec![]);
+        let made = mr_core::component_maker(move || c.clone());
+        let c = made();
+        let lib = Library::new(vec![("number", made)], vec![("number", typed)], vec![]);
         assert_eq!(meta::refusal(&lib, "number", &c).into_iter().collect::<Vec<_>>(), meta::refused(&lib));
         meta::refused(&lib)
     };
@@ -224,8 +228,8 @@ fn a_receiver_stating_neither_is_refused_by_name() {
     }
     type Stating = fn(Port) -> Port;
     let refused_asking = |fault: Stating, asks: Option<mr_core::MakeAsking>| {
-        let mut c = user(Domain::Once, Out::One, "m::{f}", "t::{at, collect}");
-        c.functions[0].reads = vec![Read::Input { input: 0, how: Access::AtAny }];
+        let mut c = user(Domain::Once, mr_core::Out::One, "m::{f}", "t::{at, collect}");
+        c.functions[0].reads = vec![In::a.read(Access::AtAny)];
         c.asks = asks;
         c.inputs[0] = fault(c.inputs[0].clone().category(mr_core::Category::new("numbers", "A number.")));
         let lib = Library::new(vec![("user", mr_core::component_maker(move || c.clone()))], vec![("passing", passing)], fusing());
@@ -395,17 +399,17 @@ fn passing() -> NodeType {
 
 /// A component whose function `f` (`domain`, writing `out` as `how`) reads its input at its own
 /// index, listing the fusing API; its code `code`, its ports' type's code `port`.
-fn user(domain: Domain, how: Out, code: &'static str, port: &'static str) -> Component {
+fn user(domain: Domain, how: mr_core::Out, code: &'static str, port: &'static str) -> Component {
     let f = FnDecl {
-        reads: vec![Read::Input { input: 0, how: Access::AtOwn }],
-        writes: vec![Write::Output { port: 0, how }],
+        reads: vec![In::a.read(Access::AtOwn)],
+        writes: vec![Out::out.write(how)],
         apis: vec!["host"],
         ..FnDecl::new("f", domain)
     };
     Component {
         is: number(),
-        inputs: vec![Port::of::<u32>("a").code("host", port).stored(Stored::new(1, upload, download))],
-        outputs: vec![Port::of::<u32>("out").code("host", port)],
+        inputs: vec![Port::of::<u32>(In::a).code("host", port).stored(Stored::new(1, upload, download))],
+        outputs: vec![Port::of::<u32>(Out::out).code("host", port)],
         functions: vec![f],
         code: vec![("host", code)],
         meta: &[("is", "technique")],
@@ -423,7 +427,7 @@ fn two_shapes_of_one_name_are_refused_naming_both() {
     const OTHER: mr_core::Shape = mr_core::Shape::new("row", |w| [1, w[0]]);
     type Of = &'static mr_core::Shape;
     let over = |shape: Of| Domain::Grid(mr_core::Extent { input: 0, shape });
-    let one = move |shape: Of| user(over(shape), Out::One, "m::{f}", "t::{at, collect}");
+    let one = move |shape: Of| user(over(shape), mr_core::Out::One, "m::{f}", "t::{at, collect}");
     let lib = |parts: Vec<(&'static str, Component)>| {
         let parts = parts.into_iter().map(|(name, c)| (name, mr_core::component_maker(move || c.clone()))).collect();
         Library::new(parts, vec![("passing", passing)], fusing())
@@ -432,7 +436,7 @@ fn two_shapes_of_one_name_are_refused_naming_both() {
     let shapes = |lib: &Library| -> Vec<String> { meta::refused(lib).into_iter().filter(|e| e.contains("two shapes")).collect() };
     let within = |then: Of| {
         let mut c = stating(&[("is", "reference")]);
-        let how = Out::Whole(mr_core::Extent { input: 0, shape: then });
+        let how = mr_core::Out::Whole(mr_core::Extent { input: 0, shape: then });
         (c.functions[0].domain, c.functions[0].writes) = (over(&ROW), vec![Write::Output { port: 0, how }]);
         shapes(&Library::new(vec![("number", mr_core::component_maker(move || c.clone()))], vec![("number", typed)], vec![]))
     };
@@ -466,18 +470,18 @@ fn two_shapes_of_one_name_are_refused_naming_both() {
 #[test]
 fn a_function_whose_build_lacks_an_item_is_refused_naming_it() {
     const ONE: mr_core::Shape = mr_core::Shape::new("one", |_| [1, 1]);
-    let grid = Domain::Grid(mr_core::Extent { input: 0, shape: &ONE });
+    let grid = Domain::Grid(In::a.extent(&ONE));
     let lib = |c: Component| {
         let c = Arc::new(c);
         Library::new(vec![("user", mr_core::component_maker(move || (*c).clone()))], vec![("passing", passing)], fusing())
     };
-    let fine = meta::refused(&lib(user(grid, Out::One, "m::{f}", "t::{at, collect}")));
+    let fine = meta::refused(&lib(user(grid, mr_core::Out::One, "m::{f}", "t::{at, collect}")));
     assert!(fine.is_empty(), "{fine:?}");
     let cases = [
-        (user(grid, Out::One, "$if a.x\nm::{f}\n$end", "t::{at, collect}"), "element function `f`"),
-        (user(Domain::Open, Out::Callable, "m::{f}", "t::{at, collect}"), "at its own index though open"),
-        (user(grid, Out::Callable, "m::{f}", "t::{at, collect}"), "writes open functions to its output `out`"),
-        (user(grid, Out::One, "m::{f}", "t::{at}"), "states no `collect`"),
+        (user(grid, mr_core::Out::One, "$if a.x\nm::{f}\n$end", "t::{at, collect}"), "element function `f`"),
+        (user(Domain::Open, mr_core::Out::Callable, "m::{f}", "t::{at, collect}"), "at its own index though open"),
+        (user(grid, mr_core::Out::Callable, "m::{f}", "t::{at, collect}"), "writes open functions to its output `out`"),
+        (user(grid, mr_core::Out::One, "m::{f}", "t::{at}"), "states no `collect`"),
     ];
     for (c, why) in cases {
         let refused = meta::refused(&lib(c));
@@ -497,16 +501,16 @@ fn every_domain_built_is_refused_lacking_what_its_build_takes() {
         Library::new(vec![("user", mr_core::component_maker(move || (*c).clone()))], vec![("passing", passing)], fusing())
     };
     let calling = |domain: Domain, port: &'static str| {
-        let mut c = user(domain, Out::One, "m::{f}", port);
-        c.functions[0].reads = vec![Read::Input { input: 0, how: Access::Calls }];
+        let mut c = user(domain, mr_core::Out::One, "m::{f}", port);
+        c.functions[0].reads = vec![In::a.read(Access::Calls)];
         c
     };
-    let items = Domain::Items { input: 0 };
+    let items = In::a.items();
     const ONE: mr_core::Shape = mr_core::Shape::new("one", |_| [1, 1]);
     let mut whole = calling(Domain::Once, "t::{open, collect}");
-    whole.functions[0].writes = vec![Write::Output { port: 0, how: Out::Whole(mr_core::Extent { input: 0, shape: &ONE }) }];
-    let mut once = user(Domain::Once, Out::One, "m::{f}", "t::{at}");
-    once.functions[0].reads = vec![Read::Input { input: 0, how: Access::AtAny }];
+    whole.functions[0].writes = vec![Write::Output { port: 0, how: mr_core::Out::Whole(In::a.extent(&ONE)) }];
+    let mut once = user(Domain::Once, mr_core::Out::One, "m::{f}", "t::{at}");
+    once.functions[0].reads = vec![In::a.read(Access::AtAny)];
     let cases = [
         (calling(Domain::Once, "t::{open}"), Some("states no `collect`")),
         (calling(Domain::Once, "t::{open, collect}"), None),

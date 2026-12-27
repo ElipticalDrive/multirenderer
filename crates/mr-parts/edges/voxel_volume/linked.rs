@@ -10,11 +10,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use mr_core::structure::{EdgeSpec, End, NodeSpec};
-use mr_core::{Access, Component, Cursor, Domain, DynNode, FnDecl, BuiltStructure, Io, Library, Options};
-use mr_core::{Out, Port, Program, Read, Stored, Write};
+use mr_core::{
+    Access, Component, Cursor, Domain, DynNode, FnDecl, BuiltStructure, InputRole, Io, Library,
+    Options, OutputRole,
+};
+use mr_core::{Port, Program, Stored};
 
 use mr_parts::edges::voxel_volume::{Value, VoxelVolume, generators::cells_volume, planted, port};
 use mr_parts::planted as shapes;
+
+mr_core::roles! { in { r#in, v, volume, size } out { out, v } }
 
 /// The camera's grid: one ray per pixel.
 const SCREEN: [u32; 2] = [64, 40];
@@ -61,8 +66,8 @@ struct Pass(Arc<Counts>);
 
 impl DynNode for Pass {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let volume: Value = io.input::<Value>(0).clone();
-        io.put::<Value>(0, Arc::new(Counted(volume, self.0.clone())));
+        let volume: Value = io.read::<Value>(In::r#in).clone();
+        io.write::<Value>(Out::out, Arc::new(Counted(volume, self.0.clone())));
     }
 }
 
@@ -74,8 +79,8 @@ fn pass(ty: Port, counts: Arc<Counts>) -> Component {
         inputs: vec![port("in")],
         outputs: vec![port("out")],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::Calls }],
-            writes: vec![Write::Output { port: 0, how: Out::Callable }],
+            reads: vec![In::r#in.read(Access::Calls)],
+            writes: vec![Out::out.write(mr_core::Out::Callable)],
             apis: vec!["scalar"],
             ..FnDecl::new("pass", Domain::Open)
         }],
@@ -251,14 +256,14 @@ struct EveryCell;
 
 impl DynNode for EveryCell {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let (v, volume): (&Vec<u32>, &Value) = (io.input(1), io.input(2));
+        let (v, volume): (&Vec<u32>, &Value) = (io.read(In::v), io.read(In::volume));
         let empty = |k: u32| {
             let (lo, hi) = planted::of(k);
             let row = |y, z| (lo[0]..hi[0]).all(|x| volume.material([x, y, z]) == 0);
             (lo[2]..hi[2]).all(|z| (lo[1]..hi[1]).all(|y| row(y, z)))
         };
         let out: Vec<u32> = io.places().map(|px| 2 * v[px[0] as usize] + empty(px[0]) as u32).collect();
-        io.put(0, out);
+        io.write(Out::out, out);
     }
 }
 
@@ -274,11 +279,11 @@ fn an_adapter_is_compiled_into_the_code_of_its_reader() {
     let apis = shapes::apis(&lib);
     let native = apis.0;
     let list = move |name| shapes::list(name, apis);
-    let over = move |name, reads| FnDecl {
+    let over = move |name, to: Out, reads| FnDecl {
         reads,
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        writes: vec![to.write(mr_core::Out::One)],
         apis: vec![native],
-        ..FnDecl::new(name, Domain::Grid(mr_core::Extent { input: 0, shape: &shapes::FLAT }))
+        ..FnDecl::new(name, Domain::Grid(In::size.extent(&shapes::FLAT)))
     };
     let part = move |inputs, output, f, new: fn(&mr_core::Knobs) -> Box<dyn DynNode>, code: Option<&'static str>| Component {
         inputs,
@@ -287,13 +292,13 @@ fn an_adapter_is_compiled_into_the_code_of_its_reader() {
         code: code.map(|c| (native, c)).into_iter().collect(),
         ..Component::new("A planted part.", mr_core::node_maker(new))
     };
-    let ramp = move || part(vec![list("size")], list("v"), over("ramp", vec![]), |_| Box::new(shapes::Ramp), Some(shapes::RAMP));
-    let both = || vec![Read::Input { input: 1, how: Access::AtOwn }, Read::Input { input: 2, how: Access::Calls }];
+    let ramp = move || part(vec![list("size")], list("v"), over("ramp", Out::v, vec![]), |_| Box::new(shapes::Ramp), Some(shapes::RAMP));
+    let both = || vec![In::v.read(Access::AtOwn), In::volume.read(Access::Calls)];
     let boxes = move || {
         let inputs = vec![list("size"), list("v"), port("volume").requires("empty")];
-        part(inputs, list("out"), over("boxes", both()), |_| Box::new(planted::Boxes), Some(planted::BOXES))
+        part(inputs, list("out"), over("boxes", Out::out, both()), |_| Box::new(planted::Boxes), Some(planted::BOXES))
     };
-    let every = move || part(vec![list("size"), list("v"), port("volume")], list("out"), over("every", both()), |_| Box::new(EveryCell), None);
+    let every = move || part(vec![list("size"), list("v"), port("volume")], list("out"), over("every", Out::out, both()), |_| Box::new(EveryCell), None);
     // The storage with no code to build: called at run time.
     let called = || Component { code: vec![], ..cells_volume::reference() };
     lib.components_mut().extend([

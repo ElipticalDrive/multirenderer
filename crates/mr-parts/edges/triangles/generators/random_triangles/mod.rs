@@ -13,7 +13,8 @@
 use crate::edges::triangles::{self, Cornered, Triangle};
 use crate::random::{self, hash};
 use crate::setting;
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, Out, Read, Write};
+use crate::nodes::triangles_source::Out;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, OutputRole, Read, Write};
 
 struct Node {
     /// The parts its triangles hold.
@@ -86,7 +87,7 @@ impl DynNode for Node {
             [r, r >> 8].map(|r| (r % 13) as f32 / 4.0 - 1.0)
         };
         let picture = |k: usize| self.random(16 * k as u32 + 14) % 5;
-        triangles::give(io, 0, self.held, tris, |k, _| Some(Cornered { picture: picture(k), at: [0, 1, 2].map(|c| at(k, c)) }));
+        triangles::give(io, Out::triangles, self.held, tris, |k, _| Some(Cornered { picture: picture(k), at: [0, 1, 2].map(|c| at(k, c)) }));
         self.frame += 1;
     }
 }
@@ -95,7 +96,7 @@ pub type Is<'s> = crate::nodes::triangles_source::TrianglesSource<'s>;
 
 pub fn component() -> Component {
     Component {
-        outputs: vec![triangles::port("triangles").gives(triangles::COORDINATES).within(triangles::TOUCHING, &[("touch", 1.0)]).within(triangles::CROWDED, &[("touch", 2.0)])],
+        outputs: vec![triangles::port(Out::triangles).gives(triangles::COORDINATES).within(triangles::TOUCHING, &[("touch", 1.0)]).within(triangles::CROWDED, &[("touch", 2.0)])],
         knobs: vec![
             setting::seed(1.0, "which sample"),
             setting::count("count", 24.0, (0.0, 1024.0), "triangles a frame"),
@@ -104,14 +105,14 @@ pub fn component() -> Component {
         ],
         functions: vec![FnDecl {
             reads: vec![Read::State],
-            writes: vec![Write::State, Write::Output { port: 0, how: Out::Emit }],
+            writes: vec![Write::State, Out::triangles.write(mr_core::Out::Emit)],
             apis: vec!["scalar"],
             ..FnDecl::new("triangles", Domain::Once)
         }],
         meta: &[("is", "generator")],
         ..Component::new(
             "Random meshes, for the checks of components.",
-            mr_core::node_maker(|k: &Knobs| Box::new(Node { seed: k.get("seed") as u32, count: k.get("count") as u32, range: (k.get("range") as u32).max(1), touch: k.get("touch") as u32, frame: 0, held: triangles::held_out(k, 0) })),
+            mr_core::node_maker(|k: &Knobs| Box::new(Node { seed: k.get("seed") as u32, count: k.get("count") as u32, range: (k.get("range") as u32).max(1), touch: k.get("touch") as u32, frame: 0, held: triangles::held_out(k, Out::triangles) })),
         )
     }
 }

@@ -11,7 +11,8 @@ use crate::edges::{
 };
 use crate::random::off_a_face;
 use crate::setting;
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
+use crate::nodes::openness_samples::{In, Out};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole};
 
 const WGSL: &str = concat!(
     crate::random::hash_wgsl!(),
@@ -39,9 +40,9 @@ pub fn samples<S: Openness + ?Sized>(node: &Node, px: [u32; 2], extent: [u32; 2]
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let (openness, extent) = (io.input::<sky_openness::Value>(0).clone(), io.extent);
+        let (openness, extent) = (io.read::<sky_openness::Value>(In::openness).clone(), io.extent);
         let out = Field::from_fn(io, |px| samples(self, px, extent, &*openness));
-        io.put::<field::Value<Sample>>(0, Arc::new(out));
+        io.write::<field::Value<Sample>>(Out::samples, Arc::new(out));
     }
 }
 
@@ -49,14 +50,14 @@ pub type Is<'s> = crate::nodes::openness_samples::OpennessSamples<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![sky_openness::port("openness"), camera_data::port("view")],
-        outputs: vec![field::port::<Sample>("samples")],
+        inputs: vec![sky_openness::port(In::openness), camera_data::port(In::view)],
+        outputs: vec![field::port::<Sample>(Out::samples)],
         knobs: vec![setting::seed(1.0, "which points"), setting::size("range", 12.0, (1.0, 65536.0), "points are drawn within this many cells of the origin")],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::Calls }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::openness.read(Access::Calls)],
+            writes: vec![Out::samples.write(mr_core::Out::One)],
             apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("samples", Domain::Grid(Extent { input: 1, shape: &camera_data::PIXELS }))
+            ..FnDecl::new("samples", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
         }],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{samples}"))],
         meta: &[("is", "probe")],

@@ -19,7 +19,11 @@ use crate::edges::{
 };
 use crate::through::Through;
 use crate::setting;
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Samplings, Vec3, Write};
+use crate::nodes::query_hits::{In, Out};
+use mr_core::{
+    Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole, Read, Samplings, Vec3,
+    Write,
+};
 use crate::random::{self, hash};
 
 pub struct Node {
@@ -120,12 +124,12 @@ impl DynNode for Node {
         if f == 0 {
             advance(self);
         } else if f == 2 {
-            let cam = io.input::<camera::Value>(0).clone();
-            camera::give(io, 1, camera(self, cam));
+            let cam = io.read::<camera::Value>(In::camera).clone();
+            camera::give(io, Out::camera, camera(self, cam));
         } else {
-            let cam = io.input::<camera::Value>(0).clone();
-            let query = ray_query::input(io, 1);
-            laid::run(io, self.held, |px, screen, held| {
+            let cam = io.read::<camera::Value>(In::camera).clone();
+            let query = ray_query::input(io, In::query);
+            laid::run(io, Out::hits, self.held, |px, screen, held| {
                 hits(self, px, screen, &*cam, &query, (held, held))
             });
         }
@@ -136,8 +140,8 @@ pub type Is<'s> = crate::nodes::query_hits::QueryHits<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![camera::port("camera"), ray_query::port("query"), camera_data::port("view")],
-        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>("hits").carries("query")), camera::port("camera")],
+        inputs: vec![camera::port(In::camera), ray_query::port(In::query), camera_data::port(In::view)],
+        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).carries(In::query)), camera::port(Out::camera)],
         knobs: vec![
             setting::seed(1.0, "which jitters"),
             setting::size("grid", 4.0, (1.0, 16.0), "sub-pixels along each axis a jitter chooses among (below 1 taken as 1: the centres, no jitter)"),
@@ -151,14 +155,14 @@ pub fn component() -> Component {
                 ..FnDecl::new("advance", Domain::Once)
             },
             FnDecl {
-                reads: vec![Read::State, Read::Input { input: 0, how: Access::Calls }, Read::Input { input: 1, how: Access::Calls }],
-                writes: vec![Write::Output { port: 0, how: Out::One }],
+                reads: vec![Read::State, In::camera.read(Access::Calls), In::query.read(Access::Calls)],
+                writes: vec![Out::hits.write(mr_core::Out::One)],
                 apis: vec!["scalar"],
-                ..FnDecl::new("hits", Domain::Grid(Extent { input: 2, shape: &camera_data::PIXELS }))
+                ..FnDecl::new("hits", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
             },
             FnDecl {
-                reads: vec![Read::State, Read::Input { input: 0, how: Access::Calls }],
-                writes: vec![Write::Output { port: 1, how: Out::Callable }],
+                reads: vec![Read::State, In::camera.read(Access::Calls)],
+                writes: vec![Out::camera.write(mr_core::Out::Callable)],
                 apis: vec!["scalar"],
                 ..FnDecl::new("camera", Domain::Open)
             },
@@ -171,7 +175,7 @@ pub fn component() -> Component {
             "The first hit along a camera ray through each pixel, moved inside it by a jitter drawn per frame; with the camera whose rays they are.",
             mr_core::node_maker(|k| {
                 let grid = (k.get("grid") as u32).max(1);
-                Box::new(Node { seed: k.get("seed") as u32, grid, tmax: camera_data::far(k), frame: 0, held: ray_query::held_out(k, 0) })
+                Box::new(Node { seed: k.get("seed") as u32, grid, tmax: camera_data::far(k), frame: 0, held: ray_query::held_out(k, Out::hits) })
             }),
         )
     }

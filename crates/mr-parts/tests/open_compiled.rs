@@ -7,11 +7,16 @@
 //! their caller, generic over them, is built too.
 use mr_testing::shipped_and;
 
-use mr_core::{Access, Builds, Component, Domain, Feature, FnDecl, BuiltStructure, Options, Out, Port, Program, Read, Write};
+use mr_core::{
+    Access, Builds, Component, Domain, Feature, FnDecl, BuiltStructure, Options, OutputRole, Port,
+    Program, Read,
+};
 use mr_parts::image::Image;
 use mr_parts::planted::{self, once};
 use mr_core::feed::Generated;
 use mr_testing::{built, edge_mut, end, fed_by, link};
+
+mr_core::roles! { out { table, out } }
 
 const SCREEN: [u32; 2] = [64, 40];
 
@@ -189,7 +194,7 @@ fn a_caller_of_open_functions_that_may_be_missing_is_built_with_and_without_them
     let table = move |name| Port::of::<once::Value>(name).code(apis.0, once::OPEN);
     let gives = move || Component {
         outputs: vec![table("table")],
-        functions: vec![FnDecl { writes: vec![Write::Output { port: 0, how: Out::Callable }], apis: vec![apis.0], ..FnDecl::new("table", Domain::Open) }],
+        functions: vec![FnDecl { writes: vec![Out::table.write(mr_core::Out::Callable)], apis: vec![apis.0], ..FnDecl::new("table", Domain::Open) }],
         code: vec![(apis.0, once::GIVE)],
         ..Component::new("A planted part.", mr_core::node_maker(|_| Box::new(once::Giver)))
     };
@@ -198,7 +203,7 @@ fn a_caller_of_open_functions_that_may_be_missing_is_built_with_and_without_them
         outputs: vec![planted::list("out", apis)],
         functions: vec![FnDecl {
             reads: [0, 1].map(|input| Read::Input { input, how: Access::Calls }).to_vec(),
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            writes: vec![Out::out.write(mr_core::Out::One)],
             apis: vec![apis.0],
             ..FnDecl::new("maybe", Domain::Once)
         }],

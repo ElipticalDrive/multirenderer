@@ -26,7 +26,11 @@ use crate::cone::{Cast, Cone};
 use crate::spot::{InPicture, Spot, Strides};
 use crate::indirect::Indirect;
 
-use mr_core::{ApiType, Category, Difference, Element, ElementPart, Family, Field, Io, Knobs, Number, Parts, Port, Ray, Role, Said, Stored, TypePart, math::{self, rounding_steps}};
+use mr_core::{
+    ApiType, Category, Difference, Element, ElementPart, Family, Field, InputRole, Io, Knobs,
+    Number, OutputRole, Parts, Port, Ray, Role, Said, Stored, TypePart,
+    math::{self, rounding_steps},
+};
 
 pub use crate::reach::Reach;
 pub use mr_core::{Members, Set};
@@ -1110,8 +1114,8 @@ impl<S: Set> Element for Hit<S> {
 }
 
 /// The bits of the parts the value on output `output` holds, as its node's knobs say.
-pub(crate) fn held_out(k: &Knobs, output: usize) -> mr_core::PartBits {
-    PARTS.iter().enumerate().filter(|(_, p)| k.output_holds(output, p.name)).fold(0, |m, (b, _)| m | 1 << b)
+pub(crate) fn held_out(k: &Knobs, output: impl OutputRole) -> mr_core::PartBits {
+    PARTS.iter().enumerate().filter(|(_, p)| k.gives(output, p.name)).fold(0, |m, (b, _)| m | 1 << b)
 }
 
 /// The hits of a scatter and their distances (infinite for a miss): `landed` of each item of
@@ -1161,10 +1165,10 @@ pub fn settled<S: Members, T, C>(
     (children, values)
 }
 
-/// The distances at output 0 as its keys if a reader wants them (`None` for a miss).
-pub(crate) fn put_distances(io: &mut Io, near: &[f32]) {
-    if io.wants_keys(0) {
-        io.put_keys(0, &near.iter().map(|&t| t.is_finite().then_some(t)).collect::<Vec<_>>());
+/// The distances at the output `to` as its keys if a reader wants them (`None` for a miss).
+pub(crate) fn put_distances(io: &mut Io, to: impl OutputRole, near: &[f32]) {
+    if io.keys_asked(to) {
+        io.write_keys(to, &near.iter().map(|&t| t.is_finite().then_some(t)).collect::<Vec<_>>());
     }
 }
 
@@ -1326,8 +1330,8 @@ pub fn open(v: &Value) -> &(dyn Native + 'static) {
 /// Hands `q`, a provider's own query (what its element function makes), over on output `port` as
 /// its dynamic form: one instance for every set its readers ask.
 #[inline]
-pub fn put<Q: Finds + Send + Sync + 'static>(io: &mut Io, port: usize, q: Q) {
-    io.put::<Value>(port, Arc::new(Indirect(q, io.open_calls().clone())));
+pub fn put<Q: Finds + Send + Sync + 'static>(io: &mut Io, port: impl OutputRole, q: Q) {
+    io.write::<Value>(port, Arc::new(Indirect(q, io.open_calls().clone())));
 }
 
 /// Element functions of a caller per set held by the query it calls (`I`, its hits' parts) and
@@ -1582,9 +1586,9 @@ impl Finds for Asked {
     }
 }
 
-/// The query on input `i`, as [`asked`].
-pub fn input(io: &Io, i: usize) -> Asked {
-    asked(io.input(i))
+/// The query on the input `from`, as [`asked`].
+pub fn input(io: &Io, from: impl InputRole) -> Asked {
+    asked(io.read(from))
 }
 
 /// The query `v`, asked with the parts its reader asks but those a caster's hits give themselves

@@ -32,12 +32,15 @@ use mr_testing::unopened;
 use std::collections::HashMap;
 
 use mr_core::{
-    Access, Combine, Component, Domain, DynNode, EdgeOf, Extent, FnDecl, GridSize, BuiltStructure, InputOf, Io, MetaField, NodeType, Options, Out, OutputOf,
-    Port, Program, Read, Write, Why, Invalid,
+    Access, Combine, Component, Domain, DynNode, EdgeOf, Extent, FnDecl, GridSize, BuiltStructure,
+    InputOf, InputRole, Io, MetaField, NodeType, Options, OutputOf, Port, Program, Read, Write, Why,
+    Invalid,
 };
 use mr_parts::planted;
 use mr_core::structure::{Gate, Node, Structure};
 use mr_testing::built;
+
+mr_core::roles! { in { r#in, more, first, f } out { out, root, size, more, total, next, seen, mark, last, near, a, b, count } }
 
 /// The grid `tree` scatters into: one row of `N`.
 const N: u32 = 64;
@@ -70,7 +73,7 @@ const fn at(input: usize, how: Access) -> Read {
     Read::Input { input, how }
 }
 
-const fn out(port: usize, how: Out) -> Write {
+const fn out(port: usize, how: mr_core::Out) -> Write {
     Write::Output { port, how }
 }
 
@@ -83,15 +86,15 @@ struct Seed;
 
 impl DynNode for Seed {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, SEEDS.to_vec());
-        io.put(1, vec![2u32]);
-        io.put(2, vec![N, 1]);
-        io.put(3, SEEDS.to_vec());
+        io.write(Out::out, SEEDS.to_vec());
+        io.write(Out::root, vec![2u32]);
+        io.write(Out::size, vec![N, 1]);
+        io.write(Out::more, SEEDS.to_vec());
     }
 }
 
 fn seed() -> Component {
-    let mut f = decl("seed", Domain::Once, vec![], vec![out(0, Out::One), out(1, Out::One), out(2, Out::One), out(3, Out::One)]);
+    let mut f = decl("seed", Domain::Once, vec![], vec![out(0, mr_core::Out::One), out(1, mr_core::Out::One), out(2, mr_core::Out::One), out(3, mr_core::Out::One)]);
     f.apis = vec![apis().0];
     component(vec![], vec![list("out"), list("root"), list("size"), list("more")], vec![f], |_| Box::new(Seed), "")
 }
@@ -113,10 +116,10 @@ fn tree_of(v: u32, n: u32) -> (Vec<u32>, u32, u32) {
 impl DynNode for Tree {
     fn call(&mut self, function: usize, io: &mut Io) {
         if function == 1 {
-            io.put(4, vec![self.calls]);
+            io.write(Out::total, vec![self.calls]);
             return;
         }
-        let items: &Vec<u32> = io.input(0);
+        let items: &Vec<u32> = io.read(In::r#in);
         let n = io.extent[0];
         let (mut next, mut seen, mut mark, mut last) = (vec![], vec![], vec![0; n as usize], vec![]);
         let mut near = vec![0; n as usize];
@@ -129,12 +132,12 @@ impl DynNode for Tree {
             near[(v % 8) as usize] = v;
             self.calls += 1;
         }
-        io.put(0, next);
-        io.put(1, seen);
-        io.put(2, mark);
-        io.put(3, last);
+        io.write(Out::next, next);
+        io.write(Out::seen, seen);
+        io.write(Out::mark, mark);
+        io.write(Out::last, last);
         if self.nearest {
-            io.put(5, near);
+            io.write(Out::near, near);
         }
     }
     fn words(&self) -> Vec<Vec<u32>> {
@@ -161,19 +164,19 @@ fn $self.total() -> u32 {
 
 fn tree_decls(nearest: bool) -> (Vec<Port>, Vec<FnDecl>) {
     let mut writes = vec![
-        out(3, Out::One),
-        out(0, Out::Work),
-        out(1, Out::Emit),
-        out(2, Out::Scatter(Combine::Unique, flat(1))),
+        out(3, mr_core::Out::One),
+        out(0, mr_core::Out::Work),
+        out(1, mr_core::Out::Emit),
+        out(2, mr_core::Out::Scatter(Combine::Unique, flat(1))),
         Write::State,
     ];
     let mut outputs = vec![list("next"), list("seen"), planted::divided::<planted::EveryNth>(list("mark")), list("last"), list("total")];
     if nearest {
-        writes.push(out(5, Out::Scatter(Combine::Nearest, flat(1))));
+        writes.push(out(5, mr_core::Out::Scatter(Combine::Nearest, flat(1))));
         outputs.push(list("near"));
     }
     let grow = decl("grow", Domain::Items { input: 0 }, vec![at(0, Access::AtOwn), Read::State], writes);
-    let total = decl("total", Domain::Once, vec![Read::State], vec![out(4, Out::One)]);
+    let total = decl("total", Domain::Once, vec![Read::State], vec![out(4, mr_core::Out::One)]);
     (outputs, vec![grow, total])
 }
 
@@ -192,8 +195,8 @@ fn tree_near() -> Component {
 }
 
 /// Items over `in`, `more` (optional) read at any index (its count m): `a` v / 2 for v >= 2,
-/// `b` v / 3 for v >= 3, `seen` 100v + m, `last` v + m per item.
-struct Step;
+/// `b` v / 3 for v >= 3, `seen` 100v + m, `last` v + m per item. It is made with its items' role.
+struct Step(In);
 
 /// What `step` writes for item `v` beside `m` more: a, b, seen, last.
 fn step_of(v: u32, m: u32) -> (Option<u32>, Option<u32>, u32, u32) {
@@ -202,8 +205,8 @@ fn step_of(v: u32, m: u32) -> (Option<u32>, Option<u32>, u32, u32) {
 
 impl DynNode for Step {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let items: &Vec<u32> = io.input(0);
-        let m = io.input_if::<Vec<u32>>(1).map_or(0, |b| b.len() as u32);
+        let items: &Vec<u32> = io.read(self.0);
+        let m = io.read_if::<Vec<u32>>(In::more).map_or(0, |b| b.len() as u32);
         let (mut a, mut b, mut seen, mut last) = (vec![], vec![], vec![], vec![]);
         for &v in items {
             let (x, y, s, l) = step_of(v, m);
@@ -212,10 +215,10 @@ impl DynNode for Step {
             seen.push(s);
             last.push(l);
         }
-        io.put(0, a);
-        io.put(1, b);
-        io.put(2, seen);
-        io.put(3, last);
+        io.write(Out::a, a);
+        io.write(Out::b, b);
+        io.write(Out::seen, seen);
+        io.write(Out::last, last);
     }
 }
 
@@ -229,18 +232,22 @@ fn $self.step(i: u32, count: u32, area: vec2<u32>, v: u32) -> u32 {
 }
 ";
 
-fn step() -> Component {
-    let f = decl(
+/// The one function of `step`, over the items of `items`.
+fn stepping(items: In) -> FnDecl {
+    decl(
         "step",
-        Domain::Items { input: 0 },
-        vec![at(0, Access::AtOwn), at(1, Access::AtAny)],
-        vec![out(3, Out::One), out(0, Out::Work), out(1, Out::Work), out(2, Out::Emit)],
-    );
+        items.items(),
+        vec![items.read(Access::AtOwn), In::more.read(Access::AtAny)],
+        vec![out(3, mr_core::Out::One), out(0, mr_core::Out::Work), out(1, mr_core::Out::Work), out(2, mr_core::Out::Emit)],
+    )
+}
+
+fn step() -> Component {
     component(
         vec![fed("in", "first"), fed("more", "more_first").optional(), list("first").optional(), list("more_first").optional()],
         vec![list("a"), list("b"), list("seen"), list("last")],
-        vec![f],
-        |_| Box::new(Step),
+        vec![stepping(In::r#in)],
+        |_| Box::new(Step(In::r#in)),
         STEP,
     )
 }
@@ -264,7 +271,7 @@ fn steps() -> NodeType {
 
 /// `step` of one round: it runs over `first` and has no input fed back.
 fn step_once() -> Component {
-    Component { inputs: vec![list("first"), list("more").optional()], ..step() }
+    Component { inputs: vec![list("first"), list("more").optional()], functions: vec![stepping(In::first)], new: mr_core::node_maker(|_| Box::new(Step(In::first))), ..step() }
 }
 
 /// `step` with one emitted output of no stored form (the same type, so it binds alike):
@@ -278,7 +285,7 @@ fn step_bare<const BARE: usize>() -> Component {
 }
 
 fn lift() -> Component {
-    let f = decl("lift", Domain::Grid(flat(1)), vec![at(0, Access::AtOwn)], vec![out(0, Out::One)]);
+    let f = decl("lift", Domain::Grid(flat(1)), vec![at(0, Access::AtOwn)], vec![out(0, mr_core::Out::One)]);
     let v = planted::divided::<planted::EveryNth>(list("v"));
     let mut c = component(vec![list("m"), list("size")], vec![v], vec![f], |_| Box::new(planted::Lift), LIFT);
     c.code.push((apis().0, planted::LIFT));
@@ -296,7 +303,7 @@ fn spot() -> Component {
         "spot",
         Domain::Grid(flat(1)),
         vec![at(0, Access::AtOwn)],
-        vec![out(0, Out::Scatter(Combine::Nearest, flat(1)))],
+        vec![out(0, mr_core::Out::Scatter(Combine::Nearest, flat(1)))],
     );
     let mut c = component(vec![list("v"), list("size")], vec![list("near")], vec![f], |_| Box::new(planted::Spot), SPOT);
     c.code.push((apis().0, planted::SPOT));
@@ -314,7 +321,7 @@ fn $self.spot(px: vec2<u32>, extent: vec2<u32>, v: u32) {
 
 /// Over the planted grid: `v` = (5 i + 2) % 53, its scalar code [`planted::ramp_grid`].
 fn ramp() -> Component {
-    let f = decl("ramp_grid", Domain::Grid(flat(0)), vec![], vec![out(0, Out::One)]);
+    let f = decl("ramp_grid", Domain::Grid(flat(0)), vec![], vec![out(0, mr_core::Out::One)]);
     let mut c = component(vec![list("size")], vec![planted::divided::<planted::EveryNth>(list("v"))], vec![f], |_| Box::new(planted::RampGrid), RAMP);
     c.code.push((apis().0, planted::RAMP_GRID));
     c
@@ -328,7 +335,7 @@ fn $self.ramp_grid(px: vec2<u32>, extent: vec2<u32>) -> u32 {
 
 /// As [`planted::sum`]: each v summed into `count` and `weight` as their types state.
 fn sum() -> Component {
-    let stated = |port| out(port, Out::Scatter(Combine::Stated, flat(1)));
+    let stated = |port| out(port, mr_core::Out::Scatter(Combine::Stated, flat(1)));
     let f = decl("sum", Domain::Grid(flat(1)), vec![at(0, Access::AtOwn)], vec![stated(0), stated(1)]);
     let outputs = vec![planted::elements::<planted::Count>("count", apis(), "u32"), planted::elements::<planted::Weight>("weight", apis(), "f32")];
     let mut c = component(vec![list("v"), list("size")], outputs, vec![f], |_| Box::new(planted::Sum), SUM);
@@ -346,7 +353,7 @@ fn $self.sum(px: vec2<u32>, extent: vec2<u32>, v: u32) {
 
 /// As [`planted::mix`]: as `sum`, and colours and pairs of whole numbers summed too.
 fn mix() -> Component {
-    let stated = |port| out(port, Out::Scatter(Combine::Stated, flat(1)));
+    let stated = |port| out(port, mr_core::Out::Scatter(Combine::Stated, flat(1)));
     let f = decl("mix", Domain::Grid(flat(1)), vec![at(0, Access::AtOwn)], vec![stated(0), stated(1), stated(2)]);
     let outputs = vec![
         planted::elements::<planted::Count>("count", apis(), "u32"),
@@ -383,12 +390,12 @@ struct Square;
 
 impl DynNode for Square {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, SQUARE.to_vec());
+        io.write(Out::size, SQUARE.to_vec());
     }
 }
 
 fn square() -> Component {
-    let mut f = decl("square", Domain::Once, vec![], vec![out(0, Out::One)]);
+    let mut f = decl("square", Domain::Once, vec![], vec![out(0, mr_core::Out::One)]);
     f.apis = vec![apis().0];
     component(vec![], vec![list("size")], vec![f], |_| Box::new(Square), "")
 }
@@ -425,8 +432,8 @@ struct Pass;
 
 impl DynNode for Pass {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let items: &Vec<u32> = io.input(0);
-        io.put(0, items.clone());
+        let items: &Vec<u32> = io.read(In::r#in);
+        io.write(Out::out, items.clone());
     }
 }
 
@@ -440,14 +447,14 @@ fn $self.pass(i: u32, count: u32, area: vec2<u32>, v: u32) {
 /// A filter stating its items as work that ends when fed back: it is fed back only in cycles
 /// whose work `tree` ends.
 fn pass() -> Component {
-    let f = decl("pass", Domain::Items { input: 0 }, vec![at(0, Access::AtOwn), at(1, Access::AtAny)], vec![out(0, Out::Work)]);
+    let f = decl("pass", In::r#in.items(), vec![at(0, Access::AtOwn), at(1, Access::AtAny)], vec![out(0, mr_core::Out::Work)]);
     component(vec![list("in"), list("grid")], vec![list("out")], vec![f], |_| Box::new(Pass), PASS)
 }
 
 /// `pass` stating plainly emitted items: a filter whose output type equals its input's.
 fn filter() -> Component {
     let mut c = pass();
-    c.functions[0].writes = vec![out(0, Out::Emit)];
+    c.functions[0].writes = vec![out(0, mr_core::Out::Emit)];
     c.inputs[0].starts_as = Some("first");
     c.inputs.push(list("first").optional());
     c
@@ -464,28 +471,28 @@ impl DynNode for Tally {
     fn call(&mut self, function: usize, io: &mut Io) {
         match function {
             0 => {
-                let items: &Vec<u32> = io.input(0);
+                let items: &Vec<u32> = io.read(In::r#in);
                 let next: Vec<u32> = items.iter().flat_map(|&v| tree_of(v, N).0).collect();
                 self.0 += items.len() as u32;
-                io.put(0, next);
+                io.write(Out::next, next);
             }
-            1 => io.put(1, vec![self.0]),
+            1 => io.write(Out::total, vec![self.0]),
             _ => {
                 let calls = self.0;
-                io.put::<Counted>(2, std::sync::Arc::new(move |x| calls + x));
+                io.write::<Counted>(Out::count, std::sync::Arc::new(move |x| calls + x));
             }
         }
     }
 }
 
 fn tally() -> Component {
-    let mut grow = decl("grow", Domain::Items { input: 0 }, vec![at(0, Access::AtOwn), Read::State], vec![out(0, Out::Work), Write::State]);
-    let mut total = decl("total", Domain::Once, vec![Read::State], vec![out(1, Out::One)]);
-    let mut count = decl("count", Domain::Open, vec![Read::State], vec![out(2, Out::Callable)]);
+    let mut grow = decl("grow", In::r#in.items(), vec![at(0, Access::AtOwn), Read::State], vec![out(0, mr_core::Out::Work), Write::State]);
+    let mut total = decl("total", Domain::Once, vec![Read::State], vec![out(1, mr_core::Out::One)]);
+    let mut count = decl("count", Domain::Open, vec![Read::State], vec![out(2, mr_core::Out::Callable)]);
     for f in [&mut grow, &mut total, &mut count] {
         f.apis = vec![apis().0];
     }
-    component(vec![fed("in", "first"), list("first").optional()], vec![list("next"), list("total"), Port::of::<Counted>("count")], vec![grow, total, count], |_| Box::new(Tally(0)), "")
+    component(vec![fed("in", "first"), list("first").optional()], vec![list("next"), list("total"), Port::of::<Counted>(Out::count)], vec![grow, total, count], |_| Box::new(Tally(0)), "")
 }
 
 /// Hands on what the open functions it takes give for 0.
@@ -493,15 +500,15 @@ struct Ask;
 
 impl DynNode for Ask {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let f = io.input::<Counted>(0).clone();
-        io.put(0, vec![f(0)]);
+        let f = io.read::<Counted>(In::f).clone();
+        io.write(Out::out, vec![f(0)]);
     }
 }
 
 fn ask() -> Component {
-    let mut f = decl("ask", Domain::Once, vec![at(0, Access::Calls)], vec![out(0, Out::One)]);
+    let mut f = decl("ask", Domain::Once, vec![at(0, Access::Calls)], vec![out(0, mr_core::Out::One)]);
     f.apis = vec![apis().0];
-    component(vec![Port::of::<Counted>("f")], vec![list("out")], vec![f], |_| Box::new(Ask), "")
+    component(vec![Port::of::<Counted>(In::f)], vec![list("out")], vec![f], |_| Box::new(Ask), "")
 }
 
 fn library() -> mr_core::Library {

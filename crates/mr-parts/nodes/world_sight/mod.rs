@@ -19,7 +19,10 @@ use crate::edges::{
     the_world::world_state::{self, Entry, Mark, State},
     voxel_volume::{self, VoxelVolume},
 };
-use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, MetaField, Read, Spacing, Write};
+use mr_core::{
+    Access, Component, Domain, DynNode, FnDecl, InputRole, Io, KnobDecl, Knobs, MetaField,
+    OutputRole, Read, Spacing, Write,
+};
 
 pub mod known;
 
@@ -137,10 +140,10 @@ impl<L: Looks> Node<L> {
 
 impl<L: Looks> DynNode for Node<L> {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let (camera, volume) = (camera::open(io.input(0)), voxel_volume::open(io.input(2)));
+        let (camera, volume) = (camera::open(io.read(In::camera)), voxel_volume::open(io.read(In::volume)));
         let mut words = vec![];
-        Node::look(self, camera, io.input(1), volume, io.input_if(3), &mut words);
-        io.put(0, world_state::collect(words));
+        Node::look(self, camera, io.read(In::view), volume, io.read_if(In::told), &mut words);
+        io.write(Out::seen, world_state::collect(words));
     }
 }
 
@@ -164,14 +167,20 @@ pub fn component<L: Looks>(
     knobs: Vec<KnobDecl>,
     looks: fn(&Knobs) -> L,
 ) -> Component {
-    let reads = [Access::Calls, Access::AtAny, Access::Calls, Access::AtAny].into_iter().enumerate();
+    let reads = vec![
+        In::camera.read(Access::Calls),
+        In::view.read(Access::AtAny),
+        In::volume.read(Access::Calls),
+        In::told.read(Access::AtAny),
+        Read::State,
+    ];
     Component {
-        inputs: vec![camera::port("camera"), camera_data::port("view"), voxel_volume::port("volume"), world_state::port("told").optional()],
-        outputs: vec![world_state::port("seen")],
+        inputs: vec![camera::port(In::camera), camera_data::port(In::view), voxel_volume::port(In::volume), world_state::port(In::told).optional()],
+        outputs: vec![world_state::port(Out::seen)],
         knobs: std::iter::once(SIDE).chain(knobs).collect(),
         functions: vec![FnDecl {
-            reads: reads.map(|(input, how)| Read::Input { input, how }).chain([Read::State]).collect(),
-            writes: vec![Write::State, Write::Output { port: 0, how: mr_core::Out::Emit }],
+            reads,
+            writes: vec![Write::State, Out::seen.write(mr_core::Out::Emit)],
             apis: code.iter().map(|(api, _)| *api).collect(),
             ..FnDecl::new("look", Domain::Once)
         }],

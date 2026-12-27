@@ -17,14 +17,17 @@ use std::sync::{
 
 use mr_core::check::{Sampling, Score, check};
 use mr_core::structure::Settings;
-use mr_core::picked;
+use mr_core::{PortRole, picked};
 use mr_core::known::{self, Expect, Frame, Known, given};
 use mr_core::{
-    Access, Builds, Category, Component, Domain, DynNode, EdgeOf, Extent, FnDecl, BuiltStructure, InputOf, Io, KnobDecl, Library, MetaField, NodeType, Options,
-    Out, OutputOf, Parts, Port, Read, Stored, TypePart, Value, Write,
+    Access, Builds, Category, Component, Domain, DynNode, EdgeOf, FnDecl, BuiltStructure, InputOf,
+    InputRole, Io, KnobDecl, Library, MetaField, NodeType, Options, OutputOf, OutputRole, Parts,
+    Port, Read, Stored, TypePart, Value, Write,
 };
 use mr_parts::planted::{self, nested};
 use mr_testing::{built, placed};
+
+mr_core::roles! { in { t, size, r#in, hint, a, b, now, before, beside } out { out, v } }
 
 const N: u32 = 16;
 
@@ -89,15 +92,15 @@ fn of_u(k: u32) -> u32 {
 }
 
 /// Gives each member held: `a` by [`of_a`], `inner.u` by [`of_u`].
-struct Give(Option<usize>, Option<usize>);
+struct Give(Option<PortRole>, Option<PortRole>);
 
 impl DynNode for Give {
     fn call(&mut self, _: usize, io: &mut Io) {
         if let Some(a) = self.0 {
-            io.put(a, A(Arc::new(of_a)));
+            io.write(a, A(Arc::new(of_a)));
         }
         if let Some(u) = self.1 {
-            io.put(u, U(Arc::new(of_u)));
+            io.write(u, U(Arc::new(of_u)));
         }
     }
 }
@@ -113,38 +116,38 @@ $end
 
 fn give() -> Component {
     let f = FnDecl {
-        writes: vec![Write::Output { port: 0, how: Out::Callable }],
+        writes: vec![Out::out.write(mr_core::Out::Callable)],
         apis: vec![apis().0, apis().1],
         ..FnDecl::new("nest", Domain::Open)
     };
     let new = |k: &mr_core::Knobs| {
-        let u = k.member_out(0, "inner").and_then(|i| k.member_out(i, "u"));
-        Box::new(Give(k.member_out(0, "a"), u)) as Box<dyn DynNode>
+        let u = k.member_written(Out::out, "inner").and_then(|i| k.member_written(i, "u"));
+        Box::new(Give(k.member_written(Out::out, "a"), u)) as Box<dyn DynNode>
     };
     component(vec![], vec![nest("out").gives("a").gives("inner.u")], f, new, GIVE_WGSL)
 }
 
 /// Per index `k`: the member read at `k`, plus 100.
-struct Reader(usize, fn(&Value) -> &Get);
+struct Reader(PortRole, fn(&Value) -> &Get);
 
 impl DynNode for Reader {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let get = (self.1)(io.value(self.0).expect("its member given")).clone();
-        io.put(0, io.places().map(|px| get(px[0]) + 100).collect::<Vec<u32>>());
+        let get = (self.1)(io.read_value(self.0).expect("its member given")).clone();
+        io.write(Out::out, io.places().map(|px| get(px[0]) + 100).collect::<Vec<u32>>());
     }
 }
 
 fn reader(
     part: &'static str,
-    at: fn(&mr_core::Knobs) -> Option<usize>,
+    at: fn(&mr_core::Knobs) -> Option<PortRole>,
     get: fn(&Value) -> &Get,
     wgsl: &'static str,
 ) -> Component {
     let f = FnDecl {
-        reads: vec![Read::Input { input: 1, how: Access::Calls }],
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        reads: vec![In::t.read(Access::Calls)],
+        writes: vec![Out::out.write(mr_core::Out::One)],
         apis: vec![apis().0, apis().1],
-        ..FnDecl::new("read", Domain::Grid(Extent { input: 0, shape: &planted::FLAT }))
+        ..FnDecl::new("read", Domain::Grid(In::size.extent(&planted::FLAT)))
     };
     let new = move |k: &mr_core::Knobs| Box::new(Reader(at(k).expect("its member held"), get)) as Box<dyn DynNode>;
     component(vec![list("size"), nest("t").reads(part)], vec![list("out")], f, new, wgsl)
@@ -153,7 +156,7 @@ fn reader(
 fn read_a() -> Component {
     reader(
         "a",
-        |k| k.member_in(1, "a"),
+        |k| k.member_read(In::t, "a"),
         |v| &v.downcast_ref::<A>().expect("a").0,
         "fn $self.read(px: vec2<u32>, extent: vec2<u32>) -> u32 { return $t.a.get(px.x) + 100u; }\n",
     )
@@ -162,7 +165,7 @@ fn read_a() -> Component {
 fn read_u() -> Component {
     reader(
         "inner.u",
-        |k| k.member_in(k.member_in(1, "inner")?, "u"),
+        |k| k.member_read(k.member_read(In::t, "inner")?, "u"),
         |v| &v.downcast_ref::<U>().expect("u").0,
         "fn $self.read(px: vec2<u32>, extent: vec2<u32>) -> u32 { return $t.inner.u.get(px.x) + 100u; }\n",
     )
@@ -271,12 +274,12 @@ struct Up {
 impl DynNode for Up {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.ran += 1;
-        let mut v = if self.generates { (0..9).map(|k| k * self.ran).collect() } else { io.input::<Listed>(0).0.clone() };
+        let mut v = if self.generates { (0..9).map(|k| k * self.ran).collect() } else { io.read::<Listed>(In::r#in).0.clone() };
         v.iter_mut().for_each(|x| *x += 1);
         if let Some(last) = v.last_mut() {
             *last += self.off;
         }
-        io.put(0, Listed(v));
+        io.write(Out::out, Listed(v));
     }
 }
 
@@ -298,7 +301,7 @@ fn up(is: &'static [(&'static str, &'static str)], off: u32) -> Component {
     let state = if generates { vec![Write::State] } else { vec![] };
     let f = FnDecl {
         reads: if generates { vec![Read::State] } else { vec![Read::Input { input: 0, how: Access::AtAny }] },
-        writes: [state, vec![Write::Output { port: 0, how: Out::Emit }]].concat(),
+        writes: [state, vec![Out::out.write(mr_core::Out::Emit)]].concat(),
         apis: vec![apis().0],
         ..FnDecl::new("up", Domain::Once)
     };
@@ -391,13 +394,13 @@ struct Seeded<const MEMBER: bool>(u32);
 impl<const MEMBER: bool> DynNode for Seeded<MEMBER> {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v = vec![self.0; 9];
-        if MEMBER { io.put(0, Listed(v)) } else { io.put(0, v) }
+        if MEMBER { io.write(Out::out, Listed(v)) } else { io.write(Out::out, v) }
     }
 }
 
 fn seeded<const MEMBER: bool>() -> Component {
     let f = FnDecl {
-        writes: vec![Write::Output { port: 0, how: Out::Emit }],
+        writes: vec![Write::Output { port: 0, how: mr_core::Out::Emit }],
         apis: vec![apis().0],
         ..FnDecl::new("seeded", Domain::Once)
     };
@@ -416,13 +419,13 @@ struct Hinted(Option<u32>);
 
 impl DynNode for Hinted {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let v = io.input::<Listed>(0).0.clone();
+        let v = io.read::<Listed>(In::r#in).0.clone();
         let more = match self.0 {
-            Some(unbound) if io.value(1).is_none() => unbound,
-            Some(_) => u32::from(io.input::<Vec<u32>>(1)[0] == v[0]),
+            Some(unbound) if io.read_value(In::hint).is_none() => unbound,
+            Some(_) => u32::from(io.read::<Vec<u32>>(In::hint)[0] == v[0]),
             None => 0,
         };
-        io.put(0, Listed(v.iter().map(|x| x + 1 + more).collect()));
+        io.write(Out::out, Listed(v.iter().map(|x| x + 1 + more).collect()));
     }
 }
 
@@ -434,7 +437,7 @@ fn hinted(is: &'static [(&'static str, &'static str)], hint: Option<u32>) -> Com
     }
     let f = FnDecl {
         reads: (0..inputs.len()).map(read).collect(),
-        writes: vec![Write::Output { port: 0, how: Out::Emit }],
+        writes: vec![Out::out.write(mr_core::Out::Emit)],
         apis: vec![apis().0],
         ..FnDecl::new("hinted", Domain::Once)
     };
@@ -610,7 +613,7 @@ struct Counted(Arc<AtomicU32>);
 impl DynNode for Counted {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0.fetch_add(1, Ordering::Relaxed);
-        io.put(0, vec![1u32; 9]);
+        io.write(Out::out, vec![1u32; 9]);
     }
 }
 
@@ -662,8 +665,8 @@ struct Apart<const FIRST: usize>;
 impl<const FIRST: usize> DynNode for Apart<FIRST> {
     fn call(&mut self, _: usize, io: &mut Io) {
         let less = |(a, b): (&u32, &u32)| a.wrapping_sub(*b);
-        let v = io.input::<Listed>(FIRST).0.iter().zip(&io.input::<Listed>(1 - FIRST).0).map(less).collect();
-        io.put(0, Listed(v));
+        let v = io.read::<Listed>(In::a).0.iter().zip(&io.read::<Listed>(In::b).0).map(less).collect();
+        io.write(Out::out, Listed(v));
     }
 }
 
@@ -671,7 +674,7 @@ fn apart<const FIRST: usize>(is: &'static [(&'static str, &'static str)]) -> Com
     let read = |input| Read::Input { input, how: Access::AtAny };
     let f = FnDecl {
         reads: vec![read(0), read(1)],
-        writes: vec![Write::Output { port: 0, how: Out::Emit }],
+        writes: vec![Out::out.write(mr_core::Out::Emit)],
         apis: vec![apis().0],
         ..FnDecl::new("apart", Domain::Once)
     };
@@ -725,9 +728,9 @@ fn minus(out: Port) -> Component {
     let read = |input| Read::Input { input, how: Access::AtOwn };
     let f = FnDecl {
         reads: vec![read(0), read(1)],
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        writes: vec![Write::Output { port: 0, how: mr_core::Out::One }],
         apis: vec![apis().0],
-        ..FnDecl::new("less", Domain::Items { input: 0 })
+        ..FnDecl::new("less", In::a.items())
     };
     let known = || {
         let frame = Frame {
@@ -845,30 +848,30 @@ const AS: [u32; 2] = [2, 9];
 const BS: [u32; 3] = [4, 1, 6];
 
 /// Gives [`AS`] and [`BS`] at the outputs of its two members.
-struct Plant(usize, usize);
+struct Plant(PortRole, PortRole);
 
 impl DynNode for Plant {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(self.0, nested::A(AS.to_vec()));
-        io.put(self.1, nested::B(BS.to_vec()));
+        io.write(self.0, nested::A(AS.to_vec()));
+        io.write(self.1, nested::B(BS.to_vec()));
     }
 }
 
 fn plant() -> Component {
     let f = FnDecl {
-        writes: vec![Write::Output { port: 0, how: Out::Emit }],
+        writes: vec![Out::out.write(mr_core::Out::Emit)],
         apis: vec![apis().0],
         ..FnDecl::new("plant", Domain::Once)
     };
     let new = |k: &mr_core::Knobs| {
-        let leaf = |member, part| k.member_out(k.member_out(0, member).expect("held"), part).expect("held");
+        let leaf = |member, part| k.member_written(k.member_written(Out::out, member).expect("held"), part).expect("held");
         Box::new(Plant(leaf("x", "a"), leaf("y", "b"))) as Box<dyn DynNode>
     };
     component(vec![], vec![tree("out").gives("x.a").gives("y.b")], f, new, "")
 }
 
 fn ramp() -> Component {
-    let f = FnDecl { apis: vec![apis().0], ..planted::over_frame("ramp", &[], apis()) };
+    let f = FnDecl { apis: vec![apis().0], ..planted::over_frame("ramp", vec![], Out::v, apis()) };
     let c = component(vec![list("size")], vec![list("v")], f, |_| Box::new(planted::Ramp), "");
     Component { code: vec![(apis().0, planted::RAMP)], ..c }
 }
@@ -879,7 +882,7 @@ fn read_tree() -> Component {
     let f = FnDecl {
         reads: vec![read(1, Access::AtOwn), read(2, Access::AtAny)],
         apis: vec![apis().0],
-        ..planted::over_frame("nested", &[], apis())
+        ..planted::over_frame("nested", vec![], Out::out, apis())
     };
     let known = || {
         let lists = known::by_member(vec![("x.a", given(nested::A(vec![2, 9]))), ("y.b", given(nested::B(vec![4, 1])))]);
@@ -890,7 +893,7 @@ fn read_tree() -> Component {
         vec![Known { name: "two", at: vec![], frames: vec![frame] }]
     };
     let new = |k: &mr_core::Knobs| {
-        let leaf = |member, part| k.member_in(k.member_in(2, member).expect("held"), part).expect("held");
+        let leaf = |member, part| k.member_read(k.member_read(In::t, member).expect("held"), part).expect("held");
         Box::new(nested::Nested { a: leaf("x", "a"), b: leaf("y", "b") }) as Box<dyn DynNode>
     };
     let inputs = vec![list("size"), list("v"), tree("t").reads("x.a").reads("y.b")];
@@ -1008,7 +1011,7 @@ struct Threes(mr_core::PartBits);
 
 impl DynNode for Threes {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, Three { held: self.0, words: (0..5 * width(self.0) as u32).map(|k| 7 * k + 1).collect() });
+        io.write(Out::out, Three { held: self.0, words: (0..5 * width(self.0) as u32).map(|k| 7 * k + 1).collect() });
     }
 }
 
@@ -1024,7 +1027,7 @@ fn a_value_holding_two_of_three_parts_comes_back_from_its_split() {
             .gives("x")
             .gives("y")
     };
-    let f = || FnDecl { writes: vec![Write::Output { port: 0, how: Out::One }], apis: vec![apis().0], ..FnDecl::new("threes", Domain::Once) };
+    let f = || FnDecl { writes: vec![Write::Output { port: 0, how: mr_core::Out::One }], apis: vec![apis().0], ..FnDecl::new("threes", Domain::Once) };
     let held = |k: &mr_core::Knobs| THREE.iter().enumerate().filter(|(_, p)| k.output_holds(0, p.name)).fold(0, |m, (b, _)| m | 1 << b);
     let mut lib = mr_parts::library();
     lib.types_mut().push(("planted_three", || planted_type::<Three>(vec![], vec![("out", EdgeOf::of::<Three>())], &[MetaField::IS_SOURCE])));
@@ -1049,9 +1052,9 @@ impl<const OPEN: bool> DynNode for Counting<OPEN> {
         self.ran += u32::from(f == 0);
         let v = [self.seed, self.ran];
         match (OPEN, f) {
-            (false, _) => io.put(0, v.to_vec()),
+            (false, _) => io.write(Out::out, v.to_vec()),
             (true, 0) => {}
-            (true, _) => io.put(0, A(Arc::new(move |k| v[k as usize]))),
+            (true, _) => io.write(Out::out, A(Arc::new(move |k| v[k as usize]))),
         }
     }
     fn words_version(&self) -> u64 {
@@ -1080,8 +1083,8 @@ fn counting<const OPEN: bool>() -> Component {
     let f = FnDecl { reads: vec![Read::State], writes: vec![Write::State], apis: vec![apis().0], ..FnDecl::new("count", Domain::Once) };
     let write = |how| Write::Output { port: 0, how };
     let functions = match OPEN {
-        true => vec![f.clone(), FnDecl { writes: vec![write(Out::Callable)], ..FnDecl { name: "value", domain: Domain::Open, ..f } }],
-        false => vec![FnDecl { writes: vec![Write::State, write(Out::Emit)], ..f }],
+        true => vec![f.clone(), FnDecl { writes: vec![write(mr_core::Out::Callable)], ..FnDecl { name: "value", domain: Domain::Open, ..f } }],
+        false => vec![FnDecl { writes: vec![Write::State, write(mr_core::Out::Emit)], ..f }],
     };
     Component {
         meta: &[("is", "generator")],
@@ -1099,16 +1102,16 @@ struct Since<const OPEN: bool>(Option<u32>, Option<u32>);
 
 impl<const OPEN: bool> DynNode for Since<OPEN> {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let of = |i: usize| {
-            let v = io.value(i)?;
+        let of = |input| {
+            let v = io.read_value(input)?;
             Some(if OPEN { [0, 1].map(|k| (v.downcast_ref::<A>().expect("functions").0)(k)) } else { v.downcast_ref::<Vec<u32>>().expect("words")[..].try_into().expect("two") })
         };
-        let since = match (of(0), of(1)) {
+        let since = match (of(In::now), of(In::before)) {
             (Some([s, now]), Some([t, before])) => self.0.unwrap_or(if s == t { now.wrapping_sub(before) } else { 1000 }),
             (None, Some(_)) => self.1.unwrap_or(2000),
             (_, None) => 3000,
         };
-        io.put(0, Listed(vec![since]));
+        io.write(Out::out, Listed(vec![since]));
     }
 }
 
@@ -1117,7 +1120,7 @@ fn since<const OPEN: bool>(is: &'static [(&'static str, &'static str)], spared: 
     let read = |input| Read::Input { input, how: if OPEN { Access::Calls } else { Access::AtAny } };
     let f = FnDecl {
         reads: vec![read(0), read(1)],
-        writes: vec![Write::Output { port: 0, how: Out::Emit }],
+        writes: vec![Out::out.write(mr_core::Out::Emit)],
         apis: vec![apis().0],
         ..FnDecl::new("since", Domain::Once)
     };
@@ -1214,10 +1217,10 @@ struct Beside(u32);
 
 impl DynNode for Beside {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let [now, before] = [0, 1].map(|i| io.input::<Vec<u32>>(i)[0]);
-        let beside = io.input::<Listed>(2).0[0];
+        let [now, before] = [In::now, In::before].map(|input| io.read::<Vec<u32>>(input)[0]);
+        let beside = io.read::<Listed>(In::beside).0[0];
         let wrong = self.0 > 0 && [now, beside].contains(&self.0);
-        io.put(0, vec![now, before, beside + u32::from(wrong)]);
+        io.write(Out::out, vec![now, before, beside + u32::from(wrong)]);
     }
 }
 
@@ -1225,7 +1228,7 @@ fn beside(is: &'static [(&'static str, &'static str)], wrong_at: u32) -> Compone
     let read = |input| Read::Input { input, how: Access::AtAny };
     let f = FnDecl {
         reads: vec![read(0), read(1), read(2)],
-        writes: vec![Write::Output { port: 0, how: Out::Emit }],
+        writes: vec![Out::out.write(mr_core::Out::Emit)],
         apis: vec![apis().0],
         ..FnDecl::new("beside", Domain::Once)
     };
@@ -1258,7 +1261,7 @@ fn numbered<V>(first: u32, of: fn(u32) -> V) -> picked::Cases<V> {
 /// each as long as a list may be. A node wrong at one case alone scores less, whichever it is.
 #[test]
 fn every_picked_case_is_scored_where_an_input_is_anothers_value_of_before() {
-    let give = || FnDecl { apis: vec![apis().0], ..picked::give(Out::Emit) };
+    let give = || FnDecl { apis: vec![apis().0], ..picked::give(mr_core::Out::Emit) };
     let scored = |wrong_at: u32| {
         let mut lib = mr_parts::library();
         lib.types_mut().extend([

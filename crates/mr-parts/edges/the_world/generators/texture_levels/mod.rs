@@ -9,25 +9,26 @@ mod known;
 use std::sync::Arc;
 
 use crate::edges::the_world::{self, materials::{levels, pictures}};
-use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
+use crate::nodes::pictures_levels::{In, Out};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole};
 
 struct Node;
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let made = levels::made(io.input::<pictures::Value>(0));
-        io.put::<levels::Value>(0, Arc::new(made));
+        let made = levels::made(io.read::<pictures::Value>(In::pictures));
+        io.write::<levels::Value>(Out::levels, Arc::new(made));
     }
 }
 
 /// The reference, as the component of its node type declares it.
 pub fn reference() -> Component {
     Component {
-        inputs: vec![the_world::port("pictures").reads("materials.pictures")],
-        outputs: vec![levels::output("levels")],
+        inputs: vec![the_world::port(In::pictures).reads("materials.pictures")],
+        outputs: vec![levels::output(Out::levels)],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::AtAny }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::pictures.read(Access::AtAny)],
+            writes: vec![Out::levels.write(mr_core::Out::One)],
             apis: vec!["scalar"],
             ..FnDecl::new("levels", Domain::Once)
         }],

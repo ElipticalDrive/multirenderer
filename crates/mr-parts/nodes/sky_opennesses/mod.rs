@@ -14,7 +14,7 @@ use crate::edges::{
     the_world::materials::{self, Kept, pictures, transmission::{self, Transparent}},
 };
 use crate::featured::TRANSPARENCY;
-use mr_core::{Access, Domain, FnDecl, Io, Members, MetaField, Port, Read, Write};
+use mr_core::{Access, Domain, FnDecl, InputRole, Io, Members, MetaField, OutputRole, Port};
 
 mr_core::node_type! {
     SkyOpennesses: "How open the sky is at any point of a surface: of rays leaving it into the side the surface looks to, a short way, the share meeting nothing.";
@@ -30,29 +30,23 @@ mr_core::node_type! {
     form: &[MetaField::IS_COMPARED],
 }
 
-/// The inputs of a component of this type, in this order: the view, the query (with transparency
+/// The inputs of a component of this type: the view, the query (with transparency
 /// its hits holding their orientation and where the ray leaves them), the pictures refining what a
 /// surface lets through and the light let through.
 pub(crate) fn ports() -> Vec<Port> {
     vec![
-        camera_data::port("view"),
-        ray_query::port("query").reads_with(ray_query::ORIENTATION, TRANSPARENCY).reads_with(ray_query::EXIT, TRANSPARENCY),
+        camera_data::port(In::view),
+        ray_query::port(In::query).reads_with(ray_query::ORIENTATION, TRANSPARENCY).reads_with(ray_query::EXIT, TRANSPARENCY),
         materials::pictures_port(),
-        transmission::reading("transmission"),
+        transmission::reading(In::transmission),
     ]
 }
 
-/// The inputs of [`ports`] its function reads.
-const QUERY: usize = 1;
-const PICTURES: usize = 2;
-const TRANSMISSION: usize = 3;
-
 /// The open function `openness` of a component taking [`ports`], in `apis`: what it reads.
 pub(crate) fn function(apis: Vec<&'static str>) -> FnDecl {
-    let reads = [(QUERY, Access::Calls), (PICTURES, Access::AtAny), (TRANSMISSION, Access::AtAny)];
     FnDecl {
-        reads: reads.map(|(input, how)| Read::Input { input, how }).to_vec(),
-        writes: vec![Write::Output { port: 0, how: mr_core::Out::Callable }],
+        reads: vec![In::query.read(Access::Calls), In::pictures.read(Access::AtAny), In::transmission.read(Access::AtAny)],
+        writes: vec![Out::openness.write(mr_core::Out::Callable)],
         apis,
         ..FnDecl::new("openness", Domain::Open)
     }
@@ -88,11 +82,11 @@ impl<Q: Finds, F: Members> Around<Q, F> {
 /// The run of a node made with the features `f`: what `openness` (its element function) makes of the
 /// inputs [`ports`], handed over on output `port` as its dynamic form.
 pub fn run<F: Members, S: Openness + Send + Sync + 'static>(
-    io: &mut Io, port: usize, f: F, openness: impl Fn(ray_query::Asked, Kept, Option<&transmission::Value>) -> S,
+    io: &mut Io, port: impl OutputRole, f: F, openness: impl Fn(ray_query::Asked, Kept, Option<&transmission::Value>) -> S,
 ) {
-    let query = ray_query::input(io, QUERY);
-    let pictures = Kept::read(io, &f, PICTURES);
-    let transmission = f.holds::<Transparent>().then(|| io.input_if::<transmission::Value>(TRANSMISSION)).flatten();
+    let query = ray_query::input(io, In::query);
+    let pictures = Kept::read(io, &f, In::pictures);
+    let transmission = f.holds::<Transparent>().then(|| io.read_if::<transmission::Value>(In::transmission)).flatten();
     let made = openness(query, pictures, transmission);
     sky_openness::put(io, port, made);
 }

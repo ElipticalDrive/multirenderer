@@ -12,7 +12,8 @@
 use std::sync::Arc;
 
 use crate::edges::the_world::lighting::lights::{self, day::{self, Day}, Light};
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Write};
+use crate::nodes::light_list_source::Out;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, KnobDecl, OutputRole};
 
 /// The lights of the day `d`, the sun of angular size `sun`, the second direction light `sky`.
 pub(crate) fn mix(d: &Day, sun: f32, sky: f32) -> Vec<Light> {
@@ -29,7 +30,7 @@ struct Node(Vec<Light>);
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put::<lights::Value>(0, Arc::new(self.0.clone()));
+        io.write::<lights::Value>(Out::lights, Arc::new(self.0.clone()));
     }
 }
 
@@ -38,10 +39,10 @@ pub type Is<'s> = crate::nodes::light_list_source::LightListSource<'s>;
 pub fn component() -> Component {
     let sky = KnobDecl { name: "sky_size", default: Some(0.2), doc: "the second direction light's angular size, radians", range: Some((0.0, 1.5)), ..Default::default() };
     Component {
-        outputs: vec![crate::edges::the_world::port("lights").gives("lighting.lights")],
+        outputs: vec![crate::edges::the_world::port(Out::lights).gives("lighting.lights")],
         knobs: day::knobs(Day { hour: 12.0, latitude: 45.0, day: 80.0 }).into_iter().chain([day::size_knob(0.0), sky]).collect(),
         functions: vec![FnDecl {
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            writes: vec![Out::lights.write(mr_core::Out::One)],
             apis: vec!["scalar"],
             ..FnDecl::new("lights", Domain::Once)
         }],

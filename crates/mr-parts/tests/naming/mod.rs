@@ -170,8 +170,10 @@ pub fn names(code: &str, name: &str) -> bool {
         if before.is_some_and(ident) || after.starts_with(ident) {
             return false;
         }
+        // A role (`In::camera`) is a port's, whatever part has the same name.
+        let role = ["In::", "Out::"].iter().any(|r| code[..i].strip_suffix(r).is_some_and(|b| !b.ends_with(ident)));
         before == Some('"') && after.starts_with('"')
-            || code[..i].ends_with("::")
+            || code[..i].ends_with("::") && !role
             || after.starts_with("::")
     })
 }

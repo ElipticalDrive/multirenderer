@@ -6,8 +6,8 @@
 //! run join into one, each cell's last change kept, so a cell appears at most once in the joined
 //! set too.
 use mr_core::{
-    Access, ApiType, Category, Domain, Element, Field, FnDecl, Number, Out, Port, Read, Region, Role, Takes,
-    Write,
+    Access, ApiType, Category, Domain, Element, Field, FnDecl, InputRole, Number, Out, OutputRole,
+    Port, Read, Region, Role, Takes, Write,
 };
 
 use super::world_state;
@@ -27,12 +27,12 @@ impl From<([i32; 3], u16)> for Change {
     }
 }
 
-/// The function `name` of a node keeping its state from world changes, its first input: called
-/// once on the CPU, it takes them in and emits the node's first output.
-pub fn from_changes(name: &'static str) -> FnDecl {
+/// The function `name` of a node keeping its state from world changes, its input `from`:
+/// called once on the CPU, it takes them in and emits the output `to`.
+pub fn from_changes(name: &'static str, from: impl InputRole, to: impl OutputRole) -> FnDecl {
     FnDecl {
-        reads: vec![Read::Input { input: 0, how: Access::AtAny }, Read::State],
-        writes: vec![Write::State, Write::Output { port: 0, how: Out::Emit }],
+        reads: vec![from.read(Access::AtAny), Read::State],
+        writes: vec![Write::State, to.write(Out::Emit)],
         apis: vec!["scalar"],
         ..FnDecl::new(name, Domain::Once)
     }

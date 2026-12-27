@@ -16,6 +16,7 @@ use crate::edges::{
 };
 use crate::directions;
 use crate::nodes::sky_opennesses::{self, Around};
+use crate::nodes::sky_opennesses::Out;
 use mr_core::{Component, DynNode, Io, Members, Ray};
 
 const WGSL: &str = concat!(
@@ -85,7 +86,7 @@ materials::kept_featured!(openness<Q: Finds>(node: &Node, query: Q) -> Few<Q, F>
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        sky_opennesses::run(io, 0, self.features, |q, pics, through| openness(self, q, self.features, pics, through));
+        sky_opennesses::run(io, Out::openness, self.features, |q, pics, through| openness(self, q, self.features, pics, through));
     }
 }
 
@@ -94,7 +95,7 @@ pub type Is<'s> = crate::nodes::sky_opennesses::SkyOpennesses<'s>;
 pub fn component() -> Component {
     crate::featured::by_view(Component {
         inputs: sky_opennesses::ports(),
-        outputs: vec![sky_openness::port("openness")],
+        outputs: vec![sky_openness::port(Out::openness)],
         knobs: vec![knobs::occlusion_rays::occlusion_rays(4.0), knobs::occlusion_rays::reach(2.0), layers_knob(8.0)],
         functions: vec![sky_opennesses::function(vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", materials::kept_code!("openness"; []; [transparency]))],

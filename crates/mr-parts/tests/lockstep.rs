@@ -14,10 +14,15 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use mr_core::{Access, Builds, Component, Domain, DynNode, EdgeHow, Extent, FnDecl, BuiltStructure, Io, KnobDecl, Library, Options, Out, Port, Program, Read, Stored, Write};
+use mr_core::{
+    Access, Builds, Component, Domain, DynNode, EdgeHow, Extent, FnDecl, BuiltStructure, Io,
+    KnobDecl, Library, Options, OutputRole, Port, Program, Read, Stored,
+};
 use mr_parts::planted;
 use mr_core::structure::{Gate, Input, Node, Output, Structure};
 use mr_testing::built;
+
+mr_core::roles! { in { r#in } out { out, v } }
 
 /// The knob `id` of each planted node that ran on a value, in the order of the runs.
 type Runs = Arc<Mutex<Vec<u32>>>;
@@ -42,7 +47,7 @@ impl DynNode for Count {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.count += 1;
         self.runs.lock().unwrap().push(0);
-        io.put(0, if self.size { vec![self.count, 1] } else { vec![self.count] });
+        io.write(Out::out, if self.size { vec![self.count, 1] } else { vec![self.count] });
     }
 }
 
@@ -51,11 +56,11 @@ struct Add(u32, Runs);
 
 impl DynNode for Add {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let gives: Vec<u32> = io.input::<Vec<u32>>(0).iter().map(|v| v * 10 + self.0).collect();
+        let gives: Vec<u32> = io.read::<Vec<u32>>(In::r#in).iter().map(|v| v * 10 + self.0).collect();
         if !gives.is_empty() {
             self.1.lock().unwrap().push(self.0);
         }
-        io.put(0, gives);
+        io.write(Out::out, gives);
     }
 }
 
@@ -67,7 +72,7 @@ fn node(inputs: &[&'static str], pure: bool, new: impl Fn(&mr_core::Knobs) -> Bo
         knobs: vec![KnobDecl { name: "id", ..Default::default() }],
         functions: vec![FnDecl {
             reads: (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect(),
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            writes: vec![Out::out.write(mr_core::Out::One)],
             pure,
             apis: native(),
             ..FnDecl::new("run", Domain::Once)
@@ -81,10 +86,10 @@ fn over_grid(name: &'static str, inputs: Vec<Port>, reads: Vec<Read>, code: &'st
     let size = inputs.iter().position(|p| p.name == "size").expect("a size");
     Component {
         inputs,
-        outputs: vec![numbers("out")],
+        outputs: vec![numbers("v")],
         functions: vec![FnDecl {
             reads,
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            writes: vec![Out::v.write(mr_core::Out::One)],
             apis: vec![native()[0]],
             ..FnDecl::new(name, Domain::Grid(Extent { input: size, shape: &planted::FLAT }))
         }],
@@ -209,8 +214,8 @@ fn a_chain_in_lockstep_is_fused_by_the_rules_of_fusion() {
             let (v, w) = (s.node("ramp").named("v"), s.node("lift").named("w"));
             let r = part(s, "r", "add", 3);
             v.read("size", size.out("out"));
-            for (port, from) in [("m", v), ("size", size)] {
-                let mut edge = w.read(port, from.out("out"));
+            for (port, from) in [("m", v.out("v")), ("size", size.out("out"))] {
+                let mut edge = w.read(port, from);
                 if asynchronous {
                     edge = edge.asynchronous();
                 }
@@ -218,7 +223,7 @@ fn a_chain_in_lockstep_is_fused_by_the_rules_of_fusion() {
                     edge.knob("waiting", waiting);
                 }
             }
-            r.read("in", w.out("out")).asynchronous();
+            r.read("in", w.out("v")).asynchronous();
             s.output(r.out("out")).named("r");
         })
     };
@@ -227,7 +232,7 @@ fn a_chain_in_lockstep_is_fused_by_the_rules_of_fusion() {
     for (asynchronous, waiting, fuse, tasks) in cases {
         let (mut p, _) = compiled(&text(asynchronous, waiting), Options { fuse, ..Options::default() });
         assert_eq!(p.tasks(), tasks);
-        let shown = report(&p, "v.out -> w.m");
+        let shown = report(&p, "v.v -> w.m");
         match (tasks, fuse) {
             _ if !asynchronous => assert_eq!((shown.lockstep.clone(), shown.how == EdgeHow::Fused), (None, fuse)),
             (1, true) => assert_eq!(shown.lockstep, Some(Ok(EdgeHow::Fused))),

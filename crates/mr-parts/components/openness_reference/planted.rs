@@ -10,6 +10,8 @@ use crate::planted::around;
 use mr_core::check::{Sampling, TRUTH, check};
 use mr_core::{Component, Departs, Nil, Ray};
 
+mr_core::roles! { out { openness } }
+
 /// Openness by four diagonals on the side of +x alone, each mirrored to the surface's side.
 struct OneSided<Q>(Q, f32);
 
@@ -48,7 +50,7 @@ fn sided() -> Component {
         new: mr_core::node_maker(move |k| {
             let reach = k.get("reach") as f32;
             around(new(k), move |inner, function, io| match function {
-                0 => sky_opennesses::run(io, 0, Nil, |q, _, _| OneSided(q, reach)),
+                0 => sky_opennesses::run(io, Out::openness, Nil, |q, _, _| OneSided(q, reach)),
                 _ => inner.call(function, io),
             })
         }),

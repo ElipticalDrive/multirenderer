@@ -3,10 +3,12 @@
 //! here by `view_kept` (its other component, giving the view it reads), whose view is the output.
 //! The view crosses as a raw stream, written there and read here by a way of the program's own.
 use mr_core::{
-    Access, Component, Domain, DynNode, FnDecl, Io, Knobs, Out, Read, Way, Write,
+    Access, Component, Domain, DynNode, FnDecl, InputRole, Io, Knobs, OutputRole, Read, Way,
     structure::{Build, Structure},
 };
 use mr_parts::edges::camera_data::{self, View};
+
+mr_core::roles! { in { view } out { view } }
 
 /// The far machine the component's unit is on.
 pub const MACHINE: &str = "far-hosted";
@@ -19,7 +21,7 @@ struct Given;
 
 impl DynNode for Given {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, GIVEN);
+        io.write(Out::view, GIVEN);
     }
 }
 
@@ -28,21 +30,21 @@ struct Kept;
 
 impl DynNode for Kept {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let view = *io.input::<View>(0);
-        io.put(0, view);
+        let view = *io.read::<View>(In::view);
+        io.write(Out::view, view);
     }
 }
 
 /// The function of a component of this program, reading what `reads` names.
 fn function(reads: Vec<Read>) -> FnDecl {
-    let writes = vec![Write::Output { port: 0, how: Out::One }];
+    let writes = vec![Out::view.write(mr_core::Out::One)];
     FnDecl { reads, writes, apis: vec!["scalar"], ..FnDecl::new("view", Domain::Once) }
 }
 
 /// A component this program defines: a source of the view [`GIVEN`].
 pub fn given() -> Component {
     Component {
-        outputs: vec![camera_data::port("view")],
+        outputs: vec![camera_data::port(Out::view)],
         functions: vec![function(vec![])],
         ..Component::new("A source of one camera view.", mr_core::node_maker(|_| Box::new(Given)))
     }
@@ -51,9 +53,9 @@ pub fn given() -> Component {
 /// A component this program defines: the view it reads.
 pub fn kept() -> Component {
     Component {
-        inputs: vec![camera_data::port("view")],
-        outputs: vec![camera_data::port("view")],
-        functions: vec![function(vec![Read::Input { input: 0, how: Access::AtAny }])],
+        inputs: vec![camera_data::port(In::view)],
+        outputs: vec![camera_data::port(Out::view)],
+        functions: vec![function(vec![In::view.read(Access::AtAny)])],
         ..Component::new("The view it reads.", mr_core::node_maker(|_| Box::new(Kept)))
     }
 }

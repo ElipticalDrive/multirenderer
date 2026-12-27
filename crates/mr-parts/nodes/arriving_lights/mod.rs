@@ -23,7 +23,9 @@ use crate::directions;
 use crate::featured::{COLOURED_SHADOWS, MESH_TEXTURES, TRANSPARENCY};
 use crate::image::Rgb;
 use crate::random::hash;
-use mr_core::{Access, Domain, FnDecl, Io, Members, MetaField, Port, Ray, Read, Write};
+use mr_core::{
+    Access, Domain, FnDecl, InputRole, Io, Members, MetaField, OutputRole, Port, Ray, Read, Write,
+};
 
 /// The direction off a surface oriented `n` drawn for pixel `px` in frame `frame` by `seed`, one
 /// long: as dense as the cosine of its angle to n, so that the mean of the light along many is the
@@ -59,46 +61,40 @@ mr_core::node_type! {
     form: &[MetaField::IS_COMPARED],
 }
 
-/// The inputs of a component of this type, in this order: the view, the materials' colours, the
+/// The inputs of a component of this type: the view, the materials' colours, the
 /// sky's light, the lights and the textures they shine through (with light textures), the query
 /// (its hits holding their orientation, and with textures on meshes their place in the texture map,
 /// with transparency where the ray leaves them), the shares (per colour with coloured shadows), the
 /// pictures and the light the materials let through.
 pub(crate) fn ports() -> Vec<Port> {
     vec![
-        camera_data::port("view"),
-        the_world::port("materials").reads("materials.colours"),
-        sky::lit::port("sky"),
-        lights::reading("lights"),
+        camera_data::port(In::view),
+        the_world::port(In::materials).reads("materials.colours"),
+        sky::lit::port(In::sky),
+        lights::reading(In::lights),
         lights::textures_port(),
-        ray_query::port("query").reads(ray_query::ORIENTATION).reads_with(ray_query::MAPPED, MESH_TEXTURES).reads_with(ray_query::EXIT, TRANSPARENCY),
-        light_share::port("share").reads_with(COLOUR, COLOURED_SHADOWS),
+        ray_query::port(In::query).reads(ray_query::ORIENTATION).reads_with(ray_query::MAPPED, MESH_TEXTURES).reads_with(ray_query::EXIT, TRANSPARENCY),
+        light_share::port(In::share).reads_with(COLOUR, COLOURED_SHADOWS),
         materials::pictures_port(),
-        transmission::reading("transmission"),
+        transmission::reading(In::transmission),
     ]
 }
-
-/// The inputs of [`ports`] holding the lights' textures and called, the pictures' and the light's
-/// let through.
-pub(crate) const CAST: usize = 4;
-pub(crate) const QUERY: usize = 5;
-pub(crate) const SHARE: usize = 6;
-pub(crate) const PICTURES: usize = 7;
-const TRANSMISSION: usize = 8;
 
 /// The output of a component of this type: what its shares support (a light's extent, say), the
 /// light brought does too.
 pub(crate) fn arriving() -> Port {
-    arriving_light::port("arriving").carries("share")
+    arriving_light::port(Out::arriving).carries(In::share)
 }
 
 /// The functions of a component drawing anew each frame, in `apis`: `advance`, once a frame,
 /// writing its state, and the open function `arriving`, reading it and [`ports`].
 pub(crate) fn functions(apis: Vec<&'static str>) -> Vec<FnDecl> {
-    let own = [(1, Access::AtAny), (2, Access::AtAny), (3, Access::AtAny), (CAST, Access::AtAny), (QUERY, Access::Calls), (SHARE, Access::Calls), (PICTURES, Access::AtAny), (TRANSMISSION, Access::AtAny)];
+    let at_any = [In::materials, In::sky, In::lights, In::light_textures].map(|role| role.read(Access::AtAny));
+    let called = [In::query, In::share].map(|role| role.read(Access::Calls));
+    let through = [In::pictures, In::transmission].map(|role| role.read(Access::AtAny));
     let arriving = FnDecl {
-        reads: [Read::State].into_iter().chain(own.map(|(input, how)| Read::Input { input, how })).collect(),
-        writes: vec![Write::Output { port: 0, how: mr_core::Out::Callable }],
+        reads: [Read::State].into_iter().chain(at_any).chain(called).chain(through).collect(),
+        writes: vec![Out::arriving.write(mr_core::Out::Callable)],
         apis: apis.clone(),
         ..FnDecl::new("arriving", Domain::Open)
     };
@@ -172,13 +168,13 @@ fn gathered<I: Set, Q: RayQuery<I>, S: Passes>(panes: &Panes<Q, S>, ray: &Ray, r
 /// element function) makes of the inputs [`ports`], handed over on output
 /// `port` as its dynamic form.
 pub fn run<F: Members, S: Arriving + Send + Sync + 'static>(
-    io: &mut Io, port: usize, f: F,
+    io: &mut Io, port: impl OutputRole, f: F,
     arriving: impl Fn(&materials::Value, &Lights, &lights::Value, Option<&pictures::Value>, Asked, light_share::Value, Kept, Option<&transmission::Value>) -> S,
 ) {
-    let pictures = Kept::read(io, &f, PICTURES);
-    let share = io.input::<light_share::Value>(SHARE).clone();
-    let transmission = f.holds::<Transparent>().then(|| io.input_if::<transmission::Value>(TRANSMISSION)).flatten();
-    let made = arriving(io.input(1), io.input(2), io.input(3), io.input_if(CAST), ray_query::input(io, QUERY), share, pictures, transmission);
+    let pictures = Kept::read(io, &f, In::pictures);
+    let share = io.read::<light_share::Value>(In::share).clone();
+    let transmission = f.holds::<Transparent>().then(|| io.read_if::<transmission::Value>(In::transmission)).flatten();
+    let made = arriving(io.read(In::materials), io.read(In::sky), io.read(In::lights), io.read_if(In::light_textures), ray_query::input(io, In::query), share, pictures, transmission);
     arriving_light::put(io, port, made);
 }
 

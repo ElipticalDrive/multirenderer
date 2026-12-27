@@ -289,8 +289,8 @@ macro_rules! node_type {
             }
         }
 
-        $crate::node_type!(@roles In InputRole "an input" $($input)* $($($spared)*)? $($($asked)*)? $($($more)*)?);
-        $crate::node_type!(@roles Out OutputRole "an output" $($output)* $($($extra)*)?);
+        $crate::roles!(@side In InputRole "an input" $($input)* $($($spared)*)? $($($asked)*)? $($($more)*)?);
+        $crate::roles!(@side Out OutputRole "an output" $($output)* $($($extra)*)?);
 
         #[doc = concat!("A placed node: ", $doc)]
         #[derive(Clone, Copy)]
@@ -372,27 +372,6 @@ macro_rules! node_type {
                 self
             }
         }
-    };
-    (@roles $of:ident $side:ident $what:literal $($role:ident)*) => {
-        #[doc = concat!("What a component of the type names ", $what, " by.")]
-        #[allow(non_camel_case_types, dead_code)]
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum $of {
-            $(
-                #[doc = concat!("The role `", stringify!($role), "`.")]
-                $role,
-            )*
-        }
-
-        impl $crate::Role for $of {
-            fn name(self) -> &'static str {
-                match self {
-                    $($of::$role => stringify!($role),)*
-                }
-            }
-        }
-
-        impl $crate::$side for $of {}
     };
     (@inputs $($input:ident: $takes:ty,)*) => {
         $(

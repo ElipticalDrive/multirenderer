@@ -9,8 +9,14 @@ use std::{
     sync::OnceLock,
 };
 
-use mr_core::{Access, Builds, Component, Domain, DynNode, FnDecl, BuiltStructure, InputElement, InputValue, Io, Isolated, Library, Options, Out, Port, Program, Read, Renderer, Stored, Worker, Write, input, worker, Why};
+use mr_core::{
+    Access, Builds, Component, Domain, DynNode, FnDecl, BuiltStructure, InputElement, InputRole,
+    InputValue, Io, Isolated, Library, Options, OutputRole, Port, Program, Renderer, Stored, Worker,
+    input, worker, Why,
+};
 use mr_testing::built;
+
+mr_core::roles! { in { r#in } out { out } }
 
 const SCREEN: [u32; 2] = [4, 3];
 /// What a worker started by this test serves: a structure's text.
@@ -31,8 +37,8 @@ struct Pass(Stored);
 impl DynNode for Pass {
     fn call(&mut self, _: usize, io: &mut Io) {
         let stored = &self.0;
-        let words = (stored.upload)(io.value(0).expect("connected"));
-        io.put_value(0, (stored.download)(&words, None, stored.held));
+        let words = (stored.upload)(io.read_value(In::r#in).expect("connected"));
+        io.write_value(Out::out, (stored.download)(&words, None, stored.held));
     }
 }
 
@@ -46,8 +52,8 @@ fn pass(k: usize) -> Component {
         inputs: vec![port("in")],
         outputs: vec![port("out")],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::AtAny }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::r#in.read(Access::AtAny)],
+            writes: vec![Out::out.write(mr_core::Out::One)],
             apis: mr_parts::library().native_apis(),
             ..FnDecl::new("pass", Domain::Once)
         }],

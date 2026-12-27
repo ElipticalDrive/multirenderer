@@ -21,9 +21,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use mr_core::structure::{Structure, Unit};
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, BuiltStructure, Io, KnobDecl, Library, Merge, Options, Out, Port, Program, RanOn, Read, Stored, Write, Why, Invalid};
+use mr_core::{
+    Access, Component, Domain, DynNode, Extent, FnDecl, BuiltStructure, Io, KnobDecl, Library,
+    Merge, Options, OutputRole, Port, Program, RanOn, Read, Stored, Why, Invalid,
+};
 use mr_parts::planted::{self, EveryNth, divided};
 use mr_testing::{built, frame_stored, structure, unopened};
+
+mr_core::roles! { in { r#in } out { out } }
 
 /// The device slot the system itself runs on.
 const HOST: &str = "cpu";
@@ -71,12 +76,12 @@ impl DynNode for Step {
         self.runs += 1;
         std::thread::sleep(Duration::from_micros(200));
         let gives = match self.reads {
-            true => io.input::<Vec<u32>>(0).first().map_or(0, |v| if *v == 0 { 0 } else { v * 10 + 1 }),
+            true => io.read::<Vec<u32>>(In::r#in).first().map_or(0, |v| if *v == 0 { 0 } else { v * 10 + 1 }),
             false => self.runs,
         };
         seen.runs.lock().unwrap().push((self.id, gives));
         seen.now[self.unit].fetch_sub(1, Ordering::SeqCst);
-        io.put(0, vec![gives]);
+        io.write(Out::out, vec![gives]);
     }
 }
 
@@ -94,7 +99,7 @@ fn library(seen: &Arc<Seen>) -> Library {
                 knobs: vec![knob("id"), knob("unit")],
                 functions: vec![FnDecl {
                     reads: if reads { vec![Read::Input { input: 0, how: Access::AtAny }] } else { vec![] },
-                    writes: vec![Write::Output { port: 0, how: Out::One }],
+                    writes: vec![Out::out.write(mr_core::Out::One)],
                     apis: native.clone(),
                     pure: reads,
                     ..FnDecl::new("run", Domain::Once)
@@ -414,7 +419,7 @@ fn whole_numbers() -> Library {
     let list = move |name| divided::<EveryNth>(planted::list(name, apis));
     let over = move |name, inputs: Vec<Port>, reads, code| {
         let frame = Domain::Grid(Extent { input: 0, shape: &planted::FRAME });
-        let writes = vec![Write::Output { port: 0, how: Out::One }];
+        let writes = vec![Out::out.write(mr_core::Out::One)];
         Component {
             inputs: [vec![planted::list("size", apis)], inputs].concat(),
             outputs: vec![list("out")],

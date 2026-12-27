@@ -6,8 +6,10 @@
 //! row by row, become the output's value.
 use std::any::Any;
 
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Port, Read};
-use mr_core::Write;
+use mr_core::{
+    Access, Component, Domain, DynNode, FnDecl, InputRole, Io, Out, OutputRole, Port, PortRole,
+};
+
 
 use crate::random::{hash, unit};
 
@@ -167,15 +169,18 @@ pub fn samples<E: Meet>(set: &[E], at: impl Iterator<Item = u32>, seed: u32) -> 
 
 struct Node<V, E: Meet, W> {
     seed: u32,
+    /// The input of what it probes, the output of the samples.
+    set: PortRole,
+    samples: PortRole,
     elements: fn(&V) -> Vec<E>,
     value: fn(Vec<E::Hit>) -> W,
 }
 
 impl<V: Any, E: Meet + 'static, W: Any + Send + Sync> DynNode for Node<V, E, W> {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let set = (self.elements)(io.input::<V>(0));
+        let set = (self.elements)(io.read::<V>(self.set));
         let out = (self.value)(samples(&set, io.indices(), self.seed));
-        io.put::<W>(0, out);
+        io.write::<W>(self.samples, out);
     }
 }
 
@@ -191,22 +196,23 @@ pub fn component<V: Any, E: Meet + 'static, W: Any + Send + Sync>(
     elements: fn(&V) -> Vec<E>,
     value: fn(Vec<E::Hit>) -> W,
 ) -> Component {
+    let (from, to) = (set.role(), samples.role());
     Component {
-        inputs: vec![set, view],
-        outputs: vec![samples],
         knobs: vec![crate::setting::seed(seed, "which rays")],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::AtAny }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![set.role().read(Access::AtAny)],
+            writes: vec![samples.role().write(Out::One)],
             apis: vec![api],
-            ..FnDecl::new("samples", Domain::Grid(Extent { input: 1, shape }))
+            ..FnDecl::new("samples", Domain::Grid(view.role().extent(shape)))
         }],
+        inputs: vec![set, view],
+        outputs: vec![samples],
         meta: &[("is", "probe")],
         probes: Some(0),
         ..Component::new(
             doc,
             mr_core::node_maker(move |k| {
-                Box::new(Node { seed: k.get("seed") as u32, elements, value })
+                Box::new(Node { seed: k.get("seed") as u32, set: from, samples: to, elements, value })
             }),
         )
     }

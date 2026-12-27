@@ -9,7 +9,8 @@ use std::sync::Arc;
 use crate::edges::instances::{self, Instance};
 use crate::random::{self, hash};
 use crate::setting;
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, Out, Write};
+use crate::nodes::instances_source::Out;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, OutputRole, Write};
 
 struct Node {
     seed: u32,
@@ -63,7 +64,7 @@ impl Node {
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
         let list: Vec<Instance> = (0..self.count).map(|k| self.instance(k)).collect();
-        io.put::<instances::Value>(0, Arc::new(list));
+        io.write::<instances::Value>(Out::instances, Arc::new(list));
         self.frame += 1;
     }
 }
@@ -72,7 +73,7 @@ pub type Is<'s> = crate::nodes::instances_source::InstancesSource<'s>;
 
 pub fn component() -> Component {
     Component {
-        outputs: vec![instances::port("instances").within(instances::WHOLE, &[("whole", 1.0)])],
+        outputs: vec![instances::port(Out::instances).within(instances::WHOLE, &[("whole", 1.0)])],
         knobs: vec![
             setting::seed(1.0, "which sample"),
             setting::count("count", 4.0, (0.0, 1024.0), "instances a frame"),
@@ -80,7 +81,7 @@ pub fn component() -> Component {
             setting::count("whole", 0.0, (0.0, 1.0), "1: each places cells on cells, the axes in any order and turned round or not"),
         ],
         functions: vec![FnDecl {
-            writes: vec![Write::State, Write::Output { port: 0, how: Out::Emit }],
+            writes: vec![Write::State, Out::instances.write(mr_core::Out::Emit)],
             reads: vec![mr_core::Read::State],
             apis: vec!["scalar"],
             ..FnDecl::new("instances", Domain::Once)

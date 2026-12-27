@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use crate::edges::the_world::geometry::{self, Change};
 use crate::setting;
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, Out, Read, Write};
+use crate::nodes::changes_source::Out;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, OutputRole, Read, Write};
 use crate::random::{self, hash};
 
 struct Node {
@@ -69,7 +70,7 @@ impl DynNode for Node {
         }
         geometry::Cells::apply(&mut self.world, &changes);
         self.frame += 1;
-        io.put::<geometry::Value>(0, Arc::new(changes));
+        io.write::<geometry::Value>(Out::changes, Arc::new(changes));
     }
 }
 
@@ -79,7 +80,7 @@ pub fn component() -> Component {
     Component {
         // A world of the default size lies near the origin.
         outputs: vec![
-            crate::edges::the_world::port("changes").gives("geometry")
+            crate::edges::the_world::port(Out::changes).gives("geometry")
                 .within(geometry::NEAR_2_20, &[("size", 16.0)])
                 .within(geometry::NEAR_2_29, &[("size", 16.0)]),
         ],
@@ -91,7 +92,7 @@ pub fn component() -> Component {
         ],
         functions: vec![FnDecl {
             reads: vec![Read::State],
-            writes: vec![Write::State, Write::Output { port: 0, how: Out::Emit }],
+            writes: vec![Write::State, Out::changes.write(mr_core::Out::Emit)],
             apis: vec!["scalar"],
             ..FnDecl::new("changes", Domain::Once)
         }],

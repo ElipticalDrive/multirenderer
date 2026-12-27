@@ -15,8 +15,13 @@
 //! is refused by name, and so is a grid whose extent is read in pieces. An item keeps its index
 //! in the whole set, and the set's count, on whichever member it runs.
 use mr_core::structure::{Node, Structure, Unit};
-use mr_core::{Access, Cells, Combine, Component, Domain, DynNode, FnDecl, BuiltStructure, Io, Library, Options, Out, Program, Read, Write, Why, Invalid};
+use mr_core::{
+    Access, Cells, Combine, Component, Domain, DynNode, FnDecl, BuiltStructure, InputRole, Io,
+    Library, Options, OutputRole, Program, Read, Write, Why, Invalid,
+};
 use mr_testing::{built, end, frame_stored, structure, link, node_of};
+
+mr_core::roles! { in { r#in, size } out { out, size, count, weight, mark } }
 
 /// The device slot the system itself runs on.
 const HOST: &str = "cpu";
@@ -294,8 +299,8 @@ struct Moved(mr_core::Stored);
 
 impl DynNode for Moved {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let words: Vec<u32> = (self.0.upload)(io.value(0).expect("bound")).iter().map(|w| w + 1).collect();
-        io.put_value(0, (self.0.download)(&words, None, self.0.held));
+        let words: Vec<u32> = (self.0.upload)(io.read_value(In::r#in).expect("bound")).iter().map(|w| w + 1).collect();
+        io.write_value(Out::out, (self.0.download)(&words, None, self.0.held));
     }
 }
 
@@ -311,7 +316,7 @@ fn a_node_over_a_list_split_over_a_group_gives_its_values() {
         outputs: vec![mr_core::Port { name: "out", ..tiles }],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtOwn }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            writes: vec![Write::Output { port: 0, how: mr_core::Out::One }],
             apis: vec![apis().0],
             ..FnDecl::new("f", Domain::Items { input: 0 })
         }],
@@ -400,8 +405,8 @@ fn library() -> Library {
             inputs,
             outputs,
             functions: vec![FnDecl {
-                reads: vec![Read::Input { input: 0, how }],
-                writes: vec![Write::Output { port: 0, how: Out::One }],
+                reads: vec![In::r#in.read(how)],
+                writes: vec![Out::out.write(mr_core::Out::One)],
                 apis: vec!["scalar"],
                 ..FnDecl::new("f", domain)
             }],
@@ -418,7 +423,7 @@ fn library() -> Library {
         ("items_nearest", mr_core::component_maker(items_nearest)),
         ("items_unkeyed", mr_core::component_maker(items_unkeyed)),
         ("crashing", planted(&colour, Access::AtOwn, view.1)),
-        ("unsplit", planted(&unsplit, Access::AtOwn, Domain::Items { input: 0 })),
+        ("unsplit", planted(&unsplit, Access::AtOwn, In::r#in.items())),
         ("once", planted(&colour, Access::AtAny, Domain::Once)),
         ("over_unsplit", planted(&unsplit, Access::AtAny, view.1)),
     ];
@@ -639,13 +644,13 @@ struct Seeds;
 
 impl DynNode for Seeds {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, (0..ITEMS).map(|v| (v * 37) % ITEMS).collect::<Vec<u32>>());
-        io.put(1, GRID.to_vec());
+        io.write(Out::out, (0..ITEMS).map(|v| (v * 37) % ITEMS).collect::<Vec<u32>>());
+        io.write(Out::size, GRID.to_vec());
     }
 }
 
 fn seeds() -> Component {
-    let writes = vec![Write::Output { port: 0, how: Out::One }, Write::Output { port: 1, how: Out::One }];
+    let writes = vec![Out::out.write(mr_core::Out::One), Out::size.write(mr_core::Out::One)];
     Component {
         outputs: vec![words("out", true), words("size", false)],
         functions: vec![FnDecl { writes, apis: vec![apis().0], ..FnDecl::new("seeds", Domain::Once) }],
@@ -655,11 +660,11 @@ fn seeds() -> Component {
 
 /// Over the items `in`: `out` each by [`numbered_as`].
 fn numbered() -> Component {
-    let (reads, writes) = (vec![Read::Input { input: 0, how: Access::AtOwn }], vec![Write::Output { port: 0, how: Out::One }]);
+    let (reads, writes) = (vec![In::r#in.read(Access::AtOwn)], vec![Out::out.write(mr_core::Out::One)]);
     Component {
         inputs: vec![words("in", true)],
         outputs: vec![words("out", true)],
-        functions: vec![FnDecl { reads, writes, apis: vec![apis().0], ..FnDecl::new("number", Domain::Items { input: 0 }) }],
+        functions: vec![FnDecl { reads, writes, apis: vec![apis().0], ..FnDecl::new("number", In::r#in.items()) }],
         ..Component::new("Planted: items numbered.", mr_core::node_maker(|_| Box::new(Numbered)))
     }
 }
@@ -673,9 +678,9 @@ struct Numbered;
 
 impl DynNode for Numbered {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let (count, items) = io.items(io.input::<Vec<u32>>(0).iter());
+        let (count, items) = io.items(io.read::<Vec<u32>>(In::r#in).iter());
         let out: Vec<u32> = items.map(|(i, &v)| numbered_as(v, count, i)).collect();
-        io.put(0, out);
+        io.write(Out::out, out);
     }
 }
 
@@ -721,10 +726,10 @@ fn an_item_keeps_its_index_in_a_share() {
 
 /// Over the items `in`, scattering into the grid `size` gives, as `how` into `outputs`.
 fn over_items(outputs: Vec<mr_core::Port>, how: Combine, new: fn(&mr_core::Knobs) -> Box<dyn DynNode>) -> Component {
-    let extent = mr_core::Extent { input: 1, shape: &mr_parts::planted::FLAT };
-    let writes = (0..outputs.len()).map(|port| Write::Output { port, how: Out::Scatter(how, extent) }).collect();
-    let reads = vec![Read::Input { input: 0, how: Access::AtOwn }];
-    let f = FnDecl { reads, writes, pure: true, apis: vec![apis().0], ..FnDecl::new("scatter", Domain::Items { input: 0 }) };
+    let extent = In::size.extent(&mr_parts::planted::FLAT);
+    let writes = (0..outputs.len()).map(|port| Write::Output { port, how: mr_core::Out::Scatter(how, extent) }).collect();
+    let reads = vec![In::r#in.read(Access::AtOwn)];
+    let f = FnDecl { reads, writes, pure: true, apis: vec![apis().0], ..FnDecl::new("scatter", In::r#in.items()) };
     Component {
         inputs: vec![words("in", true), words("size", false)],
         outputs,
@@ -748,13 +753,13 @@ impl DynNode for SumItems {
         use mr_parts::planted::{Count, Weight};
         let n = (io.extent[0] * io.extent[1]) as usize;
         let (mut counts, mut weights) = (vec![Count(0); n], vec![Weight(0.0); n]);
-        for &v in io.input::<Vec<u32>>(0) {
+        for &v in io.read::<Vec<u32>>(In::r#in) {
             let (i, c, w) = mr_parts::planted::sum_of(v);
             counts[i as usize].0 += c.0;
             weights[i as usize].0 += w.0;
         }
-        io.put(0, counts);
-        io.put(1, weights);
+        io.write(Out::count, counts);
+        io.write(Out::weight, weights);
     }
 }
 
@@ -794,15 +799,15 @@ impl DynNode for Near {
         let mut mark = vec![0u32; (io.extent[0] * io.extent[1]) as usize];
         // The indices past the eighth have none, which the keys handed need not say.
         let mut best = [None; 8];
-        for (i, &v) in io.items(io.input::<Vec<u32>>(0).iter()).1 {
+        for (i, &v) in io.items(io.read::<Vec<u32>>(In::r#in).iter()).1 {
             let (k, t) = near_of(i, v);
             if best[k as usize].is_none_or(|b| t < b) {
                 (best[k as usize], mark[k as usize]) = (Some(t), i + 1);
             }
         }
-        io.put(0, mark);
-        if io.wants_keys(0) {
-            io.put_keys(0, &best);
+        io.write(Out::mark, mark);
+        if io.keys_asked(Out::mark) {
+            io.write_keys(Out::mark, &best);
         }
     }
 }
@@ -813,10 +818,10 @@ struct Mark;
 impl DynNode for Mark {
     fn call(&mut self, _: usize, io: &mut Io) {
         let mut mark = vec![0u32; (io.extent[0] * io.extent[1]) as usize];
-        for &v in io.input::<Vec<u32>>(0) {
+        for &v in io.read::<Vec<u32>>(In::r#in) {
             mark[v as usize] = 7 * v + 1;
         }
-        io.put(0, mark);
+        io.write(Out::mark, mark);
     }
 }
 

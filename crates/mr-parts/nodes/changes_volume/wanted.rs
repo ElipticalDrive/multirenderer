@@ -9,14 +9,17 @@ use mr_core::members::{Through, through};
 use mr_core::strategy::STRATEGY;
 use mr_core::structure::Assembled;
 use mr_core::{
-    Access, Builds, BuiltStructure, Category, Choice, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, Library, Options, Out, Port, Program, Read,
-    Receiver, Stored, Structure, Write,
+    Access, Builds, BuiltStructure, Category, Choice, Component, Domain, DynNode, FnDecl, InputRole,
+    Io, KnobDecl, Knobs, Library, Options, OutputRole, Port, Program, Read, Receiver, Stored,
+    Structure, Write,
 };
 
 use crate::edges::the_world::{self, geometry, strategy::{ByPriority, EVERYWHERE, Strategy, strategy, wanted}, world_state::{self, Cuboid, Entry, Mark, State}};
 use crate::edges::voxel_volume;
 use crate::{Clock, Feeder};
 use mr_core::asking::{Answers, Request};
+
+mr_core::roles! { in { volume, cells, wanted } out { cells, changes, told } }
 
 /// A planted strategy's calls, by the number its node's knob `log` has: what each was made from.
 static ASKED: Mutex<BTreeMap<u32, Vec<u32>>> = Mutex::new(BTreeMap::new());
@@ -175,10 +178,10 @@ struct Counts;
 
 impl DynNode for Counts {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let volume: &voxel_volume::Value = io.input(0);
+        let volume: &voxel_volume::Value = io.read(In::volume);
         let held = (0..ROW).filter(|&x| [0, -1].iter().any(|&y| volume.material([x, y, 0]) != 0));
         let held: Vec<u32> = held.map(|x| x as u32).collect();
-        io.put(0, held);
+        io.write(Out::cells, held);
     }
 }
 
@@ -189,13 +192,13 @@ impl DynNode for Source {
     fn call(&mut self, _: usize, io: &mut Io) {
         let mut log = self.0.lock().unwrap();
         log.given += 1;
-        if let Some(state) = io.value(0).and_then(|v| v.downcast_ref::<world_state::Value>().expect("a state").state()) {
+        if let Some(state) = io.read_value(In::wanted).and_then(|v| v.downcast_ref::<world_state::Value>().expect("a state").state()) {
             log.heard.push(state);
         }
         let cell = geometry::Change { cell: [log.given as i32, 0, 0], material: 1 };
-        // The world's geometry, the member written, stands after the outputs declared.
-        io.put(1, State { serial: log.given, ..State::default() }.value());
-        io.put::<geometry::Value>(2, Arc::new(vec![cell]));
+        // The world's geometry, the member written, stands for its port.
+        io.write(Out::told, State { serial: log.given, ..State::default() }.value());
+        io.write::<geometry::Value>(Out::changes, Arc::new(vec![cell]));
     }
 }
 
@@ -204,8 +207,8 @@ struct HandsOn;
 
 impl DynNode for HandsOn {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let cells = io.input::<Vec<u32>>(0).clone();
-        io.put(0, cells);
+        let cells = io.read::<Vec<u32>>(In::cells).clone();
+        io.write(Out::cells, cells);
     }
 }
 
@@ -219,11 +222,11 @@ fn library() -> Library {
     let mut lib = crate::library();
     let native = lib.native_apis();
     let counts = Component {
-        inputs: vec![voxel_volume::port("volume")],
+        inputs: vec![voxel_volume::port(In::volume)],
         outputs: vec![numbers("cells")],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::Calls }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::volume.read(Access::Calls)],
+            writes: vec![Out::cells.write(mr_core::Out::One)],
             apis: native,
             ..FnDecl::new("ask", Domain::Once)
         }],
@@ -234,8 +237,8 @@ fn library() -> Library {
         inputs: vec![numbers("cells")],
         outputs: vec![numbers("cells")],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::AtAny }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::cells.read(Access::AtAny)],
+            writes: vec![Out::cells.write(mr_core::Out::One)],
             apis: lib.native_apis(),
             ..FnDecl::new("hand_on", Domain::Once)
         }],
@@ -583,11 +586,11 @@ fn a_storage_holds_of_a_world_what_its_strategy_wants_and_no_more() {
 fn of_a_source(lib: &Library, (name, on): (&str, &str), apart: bool, log: &Arc<Mutex<Log>>) -> Assembled {
     let of = log.clone();
     let source = Component {
-        inputs: vec![world_state::port("wanted").hears("changes")],
-        outputs: vec![the_world::port("changes").gives("geometry"), world_state::port("told").says("changes")],
+        inputs: vec![world_state::port(In::wanted).hears("changes")],
+        outputs: vec![the_world::port(Out::changes).gives("geometry"), world_state::port(Out::told).says("changes")],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::AtAny }],
-            writes: (0..2).map(|port| Write::Output { port, how: Out::One }).collect(),
+            reads: vec![In::wanted.read(Access::AtAny)],
+            writes: [Out::changes, Out::told].map(|role| role.write(mr_core::Out::One)).to_vec(),
             apis: lib.native_apis(),
             pure: false,
             ..FnDecl::new("give", Domain::Once)
@@ -661,8 +664,8 @@ struct Deaf(i32);
 impl DynNode for Deaf {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += 1;
-        // The world's geometry, the member written, stands after the output declared.
-        io.put::<geometry::Value>(1, Arc::new(vec![geometry::Change { cell: [self.0, 0, 0], material: 1 }]));
+        // The world's geometry, the member written, stands for its port.
+        io.write::<geometry::Value>(Out::changes, Arc::new(vec![geometry::Change { cell: [self.0, 0, 0], material: 1 }]));
     }
 }
 
@@ -673,10 +676,10 @@ impl DynNode for Deaf {
 fn a_strategy_nobody_hears_is_no_hindrance() {
     let mut lib = library();
     let source = Component {
-        outputs: vec![the_world::port("changes").gives("geometry")],
+        outputs: vec![the_world::port(Out::changes).gives("geometry")],
         functions: vec![FnDecl {
             reads: vec![Read::State],
-            writes: vec![Write::State, Write::Output { port: 0, how: Out::One }],
+            writes: vec![Write::State, Out::changes.write(mr_core::Out::One)],
             apis: lib.native_apis(),
             ..FnDecl::new("give", Domain::Once)
         }],

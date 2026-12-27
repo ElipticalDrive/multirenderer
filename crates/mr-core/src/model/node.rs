@@ -218,6 +218,39 @@ impl Io<'_> {
     pub fn write<T: Any + Send + Sync>(&mut self, role: impl OutputRole, value: T) {
         self.put(self.placed(1, "output", role), value)
     }
+    /// The value on the input of the role `role` as the system holds it, if connected.
+    pub fn read_value(&self, role: impl InputRole) -> Option<&Value> {
+        self.value(self.placed(0, "input", role))
+    }
+    /// Stores the output of the role `role` from a value as the system holds it (of the output's
+    /// carried type).
+    pub fn write_value(&mut self, role: impl OutputRole, value: Value) {
+        self.put_value(self.placed(1, "output", role), value)
+    }
+    /// The value the output of the role `role` holds so far in this call, if one was stored.
+    pub fn written(&self, role: impl OutputRole) -> Option<&Value> {
+        self.output(self.placed(1, "output", role))
+    }
+    /// [`Io::written`], taken out (none left stored).
+    pub fn take_written(&mut self, role: impl OutputRole) -> Option<Value> {
+        self.take_output(self.placed(1, "output", role))
+    }
+    /// Whether anything reads what the call writes to the output of the role `role`, as [`Io::wants`].
+    pub fn wanted(&self, role: impl OutputRole) -> bool {
+        self.wants(self.placed(1, "output", role))
+    }
+    /// Whether the system asks for the keys of the output of the role `role`, as [`Io::wants_keys`].
+    pub fn keys_asked(&self, role: impl OutputRole) -> bool {
+        self.wants_keys(self.placed(1, "output", role))
+    }
+    /// Hands the keys of the output of the role `role`, as [`Io::put_keys`].
+    pub fn write_keys(&mut self, role: impl OutputRole, nearest: &[Option<f32>]) {
+        self.put_keys(self.placed(1, "output", role), nearest)
+    }
+    /// Which of its source's values the input of the role `role` holds, as [`Io::number`].
+    pub fn read_number(&self, role: impl InputRole) -> Option<(u64, u64)> {
+        self.number(self.placed(0, "input", role))
+    }
     /// The place of the port of the role `role` among its node's inputs (`side` 0) or outputs (1).
     fn placed(&self, side: usize, what: &str, role: impl Role) -> usize {
         let found = super::role::place(self.ports[side], role.name());

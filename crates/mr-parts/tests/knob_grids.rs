@@ -8,11 +8,13 @@
 //! two nodes, or by two shapes, they are not. On a work group the node's grid divides, and its
 //! scatters join, as those a value sizes. A shape asking a knob the node has not is refused.
 use mr_core::{
-    Access, Builds, BuiltStructure, Combine, Component, Domain, DynNode, EdgeHow, FnDecl, GridSize, Io, KnobDecl, KnobShape, Library, Options, Out, Port,
-    Program, Read, Write, Why,
+    Access, Builds, BuiltStructure, Combine, Component, Domain, DynNode, EdgeHow, FnDecl, GridSize,
+    InputRole, Io, KnobDecl, KnobShape, Library, Options, Port, Program, Read, Write, Why,
 };
 use mr_parts::planted::{self, laid};
 use mr_testing::{built, placed};
+
+mr_core::roles! { in { a, last } out { v, a } }
 
 /// The grid of a node's knobs, and the same turned.
 const GRID: GridSize = GridSize::Knobs(&laid::ACROSS);
@@ -40,7 +42,7 @@ const fn own(input: usize) -> Read {
     Read::Input { input, how: Access::AtOwn }
 }
 
-const fn out(port: usize, how: Out) -> Write {
+const fn out(port: usize, how: mr_core::Out) -> Write {
     Write::Output { port, how }
 }
 
@@ -73,10 +75,10 @@ fn $self.tilt(px: vec2<u32>, extent: vec2<u32>, v: u32) -> u32 {
 /// `tilt` over the grid `over`.
 fn laid_over(over: GridSize) -> Component {
     let functions = vec![
-        FnDecl { writes: vec![out(0, Out::One)], ..FnDecl::new("lay", Domain::Grid(GRID)) },
+        FnDecl { writes: vec![out(0, mr_core::Out::One)], ..FnDecl::new("lay", Domain::Grid(GRID)) },
         FnDecl {
             reads: vec![own(0)],
-            writes: vec![out(1, Out::One), out(2, Out::Scatter(Combine::Unique, TURNED))],
+            writes: vec![out(1, mr_core::Out::One), out(2, mr_core::Out::Scatter(Combine::Unique, TURNED))],
             ..FnDecl::new("tilt", Domain::Grid(over))
         },
     ];
@@ -89,12 +91,12 @@ struct Strewn;
 impl DynNode for Strewn {
     fn call(&mut self, _: usize, io: &mut Io) {
         let mut v = vec![0; (io.extent[0] * io.extent[1]) as usize];
-        for &a in io.input::<Vec<u32>>(0) {
+        for &a in io.read::<Vec<u32>>(In::a) {
             if let Some(v) = v.get_mut(a as usize) {
                 *v = a + 1;
             }
         }
-        io.put(0, v);
+        io.write(Out::v, v);
     }
 }
 
@@ -105,8 +107,8 @@ fn $self.strew(i: u32, count: u32, area: vec2<u32>, a: u32) {
 ";
 
 fn strewn() -> Component {
-    let writes = vec![out(0, Out::Scatter(Combine::Unique, GRID))];
-    let f = FnDecl { reads: vec![own(0)], writes, ..FnDecl::new("strew", Domain::Items { input: 0 }) };
+    let writes = vec![out(0, mr_core::Out::Scatter(Combine::Unique, GRID))];
+    let f = FnDecl { reads: vec![own(0)], writes, ..FnDecl::new("strew", In::a.items()) };
     sized(vec![cut("a")], vec![list("v")], vec![f], |_| Box::new(Strewn), ["", STREWN])
 }
 
@@ -119,12 +121,12 @@ impl DynNode for Whole {
             *sum += i;
             Some(*sum)
         });
-        io.put(0, sums.collect::<Vec<u32>>());
+        io.write(Out::v, sums.collect::<Vec<u32>>());
     }
 }
 
 fn whole() -> Component {
-    let f = FnDecl { writes: vec![out(0, Out::Whole(GRID))], ..FnDecl::new("sum", Domain::Once) };
+    let f = FnDecl { writes: vec![out(0, mr_core::Out::Whole(GRID))], ..FnDecl::new("sum", Domain::Once) };
     sized(vec![], vec![list("v")], vec![f], |_| Box::new(Whole), ["", ""])
 }
 
@@ -133,10 +135,10 @@ struct Trail;
 
 impl DynNode for Trail {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let last: &Vec<u32> = io.input(0);
+        let last: &Vec<u32> = io.read(In::last);
         assert_eq!(last.len(), (io.extent[0] * io.extent[1]) as usize, "a late value of another size");
         let v: Vec<u32> = io.indices().map(|i| last[i as usize] + i + 1).collect();
-        io.put(0, v);
+        io.write(Out::v, v);
     }
 }
 
@@ -147,13 +149,13 @@ fn $self.trail(px: vec2<u32>, extent: vec2<u32>, last: u32) -> u32 {
 ";
 
 fn trail() -> Component {
-    let f = FnDecl { reads: vec![own(0)], writes: vec![out(0, Out::One)], ..FnDecl::new("trail", Domain::Grid(GRID)) };
+    let f = FnDecl { reads: vec![own(0)], writes: vec![out(0, mr_core::Out::One)], ..FnDecl::new("trail", Domain::Grid(GRID)) };
     sized(vec![cut("last")], vec![cut("v")], vec![f], |_| Box::new(Trail), ["", TRAIL])
 }
 
 /// `lay` alone, its value dividing into shares.
 fn plain() -> Component {
-    let f = FnDecl { writes: vec![out(0, Out::One)], ..FnDecl::new("lay", Domain::Grid(GRID)) };
+    let f = FnDecl { writes: vec![out(0, mr_core::Out::One)], ..FnDecl::new("lay", Domain::Grid(GRID)) };
     sized(vec![], vec![cut("v")], vec![f], |k| Box::new(laid::Laid::new(k)), ["", ""])
 }
 
@@ -162,12 +164,12 @@ struct Items;
 
 impl DynNode for Items {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, (0..ITEMS).map(|i| i * 7 % ITEMS).collect::<Vec<u32>>());
+        io.write(Out::a, (0..ITEMS).map(|i| i * 7 % ITEMS).collect::<Vec<u32>>());
     }
 }
 
 fn items() -> Component {
-    let f = FnDecl { writes: vec![out(0, Out::One)], ..FnDecl::new("items", Domain::Once) };
+    let f = FnDecl { writes: vec![out(0, mr_core::Out::One)], ..FnDecl::new("items", Domain::Once) };
     sized(vec![], vec![cut("a")], vec![f], |_| Box::new(Items), ["", ""])
 }
 
@@ -175,7 +177,7 @@ fn items() -> Component {
 fn astray() -> Component {
     const ASTRAY: KnobShape = KnobShape::new("astray", |k| [k.get("wide") as u32, 1]);
     let mut c = whole();
-    c.functions[0].writes = vec![out(0, Out::Whole(GridSize::Knobs(&ASTRAY)))];
+    c.functions[0].writes = vec![out(0, mr_core::Out::Whole(GridSize::Knobs(&ASTRAY)))];
     c
 }
 

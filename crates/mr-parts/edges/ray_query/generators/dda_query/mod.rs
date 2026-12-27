@@ -12,8 +12,10 @@ use crate::edges::{
     voxel_volume::{self, VoxelVolume, stepping::{self, Dda}},
 };
 use crate::setting;
+use crate::nodes::volume_query::{In, Out};
 use mr_core::{
-    Access, AtRun, Choices, Component, Cursor, Domain, DynNode, FnDecl, Io, Out, Ray, Read, Write,
+    Access, AtRun, Choices, Component, Cursor, Domain, DynNode, FnDecl, InputRole, Io, OutputRole,
+    Ray,
 };
 
 /// The optional functions of its volume its code chooses by, in the order of its choices
@@ -136,8 +138,8 @@ const SCALAR: &str = concat!(module_path!(), "::{cast}");
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let volume: &voxel_volume::Value = io.input(0);
-        ray_query::put(io, 0, cast(self.1, self, volume.clone()));
+        let volume: &voxel_volume::Value = io.read(In::volume);
+        ray_query::put(io, Out::query, cast(self.1, self, volume.clone()));
     }
 }
 
@@ -145,8 +147,8 @@ impl DynNode for Node {
 /// once for it and for this type's generator [`component`].
 pub fn technique() -> Component {
     Component {
-        inputs: vec![CHOICES.iter().fold(stepping::port("volume"), |p, c| p.chooses(c))],
-        outputs: vec![ray_query::port("query").gives(ray_query::ORIENTATION)],
+        inputs: vec![CHOICES.iter().fold(stepping::port(In::volume), |p, c| p.chooses(c))],
+        outputs: vec![ray_query::port(Out::query).gives(ray_query::ORIENTATION)],
         knobs: vec![setting::count(
             "side",
             0.0,
@@ -154,8 +156,8 @@ pub fn technique() -> Component {
             "the side of the cubes `empty` is asked of, in cells, rounded down to a power of two (0: the side the volume states)",
         )],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::Calls }],
-            writes: vec![Write::Output { port: 0, how: Out::Callable }],
+            reads: vec![In::volume.read(Access::Calls)],
+            writes: vec![Out::query.write(mr_core::Out::Callable)],
             apis: vec!["scalar", "wgsl"],
             ..FnDecl::new("cast", Domain::Open)
         }],
@@ -168,7 +170,7 @@ pub fn technique() -> Component {
         ..Component::new(
             "Steps cell by cell through the volume's bounds to the first non-empty cell.",
             mr_core::node_maker(|k| {
-                let choices = CHOICES.iter().map(|c| k.offered(0, c)).collect();
+                let choices = CHOICES.iter().map(|c| k.offers(In::volume, c)).collect();
                 Box::new(Node(k.get("side") as i32, choices))
             }),
         )

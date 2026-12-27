@@ -1,7 +1,7 @@
 //! A planted node dimming the colours it reads ([`dimming`]), and the library with a planted post
 //! effect of it reading the frame's number: each colour by a number of its own per frame, in
 //! every other way the library's vignette.
-use mr_core::{Access, Component, DynNode, Io, Library, Port, Read};
+use mr_core::{Access, Component, DynNode, InputRole, Io, Library, Port};
 
 /// The planted effect.
 pub const NUMBERED: &str = "flickering";
@@ -23,13 +23,13 @@ impl<F: Fn(&Io) -> f32 + Send + 'static> DynNode for Dimming<F> {
     fn call(&mut self, _: usize, io: &mut Io) {
         let stored = self.colour.stored.expect("stored");
         let by = (self.by)(io);
-        let words: Vec<u32> = (stored.upload)(io.value(0).expect("colours")).iter().map(|w| (f32::from_bits(*w) * by).to_bits()).collect();
-        io.put_value(0, (stored.download)(&words, None, stored.held));
+        let words: Vec<u32> = (stored.upload)(io.read_value(self.colour.role()).expect("colours")).iter().map(|w| (f32::from_bits(*w) * by).to_bits()).collect();
+        io.write_value(self.colour.role(), (stored.download)(&words, None, stored.held));
     }
 }
 
-/// A node giving at output 0 the colours at input 0, of the port `colour`, each times `by` of the
-/// call.
+/// A node giving at its output the colours at its input, both of the port `colour`, each times `by`
+/// of the call.
 pub fn dimming(colour: Port, by: impl Fn(&Io) -> f32 + Send + 'static) -> Box<dyn DynNode> {
     Box::new(Dimming { colour, by })
 }
@@ -42,11 +42,12 @@ pub fn numbered_in(mut lib: Library) -> Library {
     let all = c.inputs[1].parts.as_ref().map_or(0, |p| (1 << p.parts.len()) - 1);
     let (colour, view) = (c.inputs[0].clone(), c.inputs[1].holding(all).stored.expect("stored"));
     let word = view.fields.iter().find(|f| f.name == number.field).expect("a field of the view").word;
+    let number_of = c.inputs[1].role();
     let new = mr_core::node_maker(move |_| dimming(colour.clone(), move |io| {
-        1.0 / (1 << ((view.upload)(io.value(1).expect("a view"))[word] % 4)) as f32
+        1.0 / (1 << ((view.upload)(io.read_value(number_of).expect("a view"))[word] % 4)) as f32
     }));
     c.functions[0].name = "flickered";
-    c.functions[0].reads.push(Read::Input { input: 1, how: Access::AtAny });
+    c.functions[0].reads.push(number_of.read(Access::AtAny));
     c = Component { code: vec![("wgsl", WGSL)], knobs: vec![], new, ..c };
     lib.components_mut().push((NUMBERED, mr_core::component_maker(move || c.clone())));
     lib

@@ -4,17 +4,19 @@
 //! label it keeps; another of one edited while it runs, whose label is another too, though the node
 //! holds the same.
 use mr_core::{
-    Component, Domain, DynNode, FnDecl, Io, Library, Out, Port, Program, Read, Value, Write, far::Code, label::Label,
-    model::Access,
+    Component, Domain, DynNode, FnDecl, Io, Library, OutputRole, Port, Program, Read, Value, Write,
+    far::Code, label::Label, model::Access,
 };
 use mr_parts::feed::{Fed, Feeder};
+
+mr_core::roles! { out { out } }
 
 /// Counts the values it folded.
 struct Folds(u32);
 impl DynNode for Folds {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += 1;
-        io.put(0, self.0);
+        io.write(Out::out, self.0);
     }
 }
 
@@ -36,7 +38,7 @@ fn library() -> Library {
         outputs: vec![num("out").labelled()],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }, Read::State],
-            writes: vec![Write::State, Write::Output { port: 0, how: Out::One }],
+            writes: vec![Write::State, Out::out.write(mr_core::Out::One)],
             apis: mr_parts::library().native_apis(),
             ..FnDecl::new("fold", Domain::Once)
         }],

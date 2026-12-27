@@ -10,6 +10,8 @@ use mr_core::{Component, DynNode, Io};
 use crate::edges::the_world::geometry::{self, Cells, Change};
 use crate::edges::voxel_volume::{self, VoxelVolume};
 
+mr_core::roles! { in { changes } out { volume } }
+
 /// How far beyond the cells its newest changes set the storage [`Forgetful`] looks after its
 /// cells: further than the frames of a world standing around the origin reach.
 const LOOKS_AFTER: i32 = 32;
@@ -52,9 +54,9 @@ impl VoxelVolume for Forgetful {
 impl DynNode for Forgetful {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f != 0 {
-            return voxel_volume::give(io, 0, Arc::new(self.clone()));
+            return voxel_volume::give(io, Out::volume, Arc::new(self.clone()));
         }
-        let changes: &geometry::Value = io.input(0);
+        let changes: &geometry::Value = io.read(In::changes);
         (self.1)(&mut self.0, changes);
     }
 }

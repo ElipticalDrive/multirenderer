@@ -10,6 +10,8 @@ use mr_core::{Component, DynNode, Io, Knobs, Ray};
 
 use triangles::reference::{V, cross, dot, sub};
 
+mr_core::roles! { in { triangles } out { query } }
+
 /// Triangles met by one of two rules of their edges, closed or open, per ray.
 struct Edges(triangles::Value, Resolve);
 
@@ -53,8 +55,8 @@ struct Node(Resolve);
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let tris = &triangles::input(io, 0);
-        ray_query::put(io, 0, Edges(tris.clone(), self.0));
+        let tris = &triangles::input(io, In::triangles);
+        ray_query::put(io, Out::query, Edges(tris.clone(), self.0));
     }
 }
 

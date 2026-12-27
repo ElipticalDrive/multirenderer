@@ -6,7 +6,8 @@
 //! frames). It moves slowly with the point, which a device rounds otherwise.
 use crate::edges::{camera_data::{self, View}, ray_query, sky_openness::{self, Openness}};
 use crate::nodes::sky_opennesses;
-use mr_core::{Access, Component, DynNode, Io, Read};
+use crate::nodes::sky_opennesses::{In, Out};
+use mr_core::{Access, Component, DynNode, InputRole, Io};
 
 const WGSL: &str = "
 fn $self.openness.open(p: vec3<f32>, n: vec3<f32>, px: vec2<u32>) -> f32 {
@@ -39,8 +40,8 @@ pub fn openness(_: &Node, view: &View) -> Told {
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let told = openness(self, io.input(0));
-        sky_openness::put(io, 0, told);
+        let told = openness(self, io.read(In::view));
+        sky_openness::put(io, Out::openness, told);
     }
 }
 
@@ -48,10 +49,10 @@ pub type Is<'s> = crate::nodes::sky_opennesses::SkyOpennesses<'s>;
 
 pub fn component() -> Component {
     let mut openness = sky_opennesses::function(vec!["scalar", "wgsl"]);
-    openness.reads = vec![Read::Input { input: 0, how: Access::AtAny }];
+    openness.reads = vec![In::view.read(Access::AtAny)];
     Component {
-        inputs: vec![camera_data::port("view"), ray_query::port("query")],
-        outputs: vec![sky_openness::port("openness")],
+        inputs: vec![camera_data::port(In::view), ray_query::port(In::query)],
+        outputs: vec![sky_openness::port(Out::openness)],
         functions: vec![openness],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{openness}"))],
         meta: &[("is", "generator")],

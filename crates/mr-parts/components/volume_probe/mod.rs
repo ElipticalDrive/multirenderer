@@ -20,8 +20,9 @@ use crate::edges::{
     voxel_volume::{self, BoxSample, Sample, VoxelVolume, WalkSample},
 };
 use crate::setting;
+use crate::nodes::volume_samples::{In, Out};
 use mr_core::{
-    Access, AtRun, Choices, Component, Cursor, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write,
+    Access, AtRun, Choices, Component, Cursor, Domain, DynNode, FnDecl, InputRole, Io, OutputRole,
 };
 
 /// The optional functions of its volume it asks where offered, in the order of its choices.
@@ -223,20 +224,20 @@ pub fn walks<C: Choices, T: VoxelVolume + ?Sized>(
 
 impl DynNode for Node {
     fn call(&mut self, f: usize, io: &mut Io) {
-        let v: &voxel_volume::Value = io.input(0);
+        let v: &voxel_volume::Value = io.read(In::volume);
         let (size, choices) = (io.extent, self.choices);
         match f {
             0 => {
                 let out = Field::from_fn(io, |px| samples(choices, self, px, size, &**v));
-                io.put::<field::Value<Sample>>(0, Arc::new(out));
+                io.write::<field::Value<Sample>>(Out::samples, Arc::new(out));
             }
             1 => {
                 let out = Field::from_fn(io, |px| empties(choices, self, px, size, &**v));
-                io.put::<field::Value<BoxSample>>(1, Arc::new(out));
+                io.write::<field::Value<BoxSample>>(Out::empty, Arc::new(out));
             }
             _ => {
                 let out = Field::from_fn(io, |px| walks(choices, self, px, size, &**v));
-                io.put::<field::Value<WalkSample>>(2, Arc::new(out));
+                io.write::<field::Value<WalkSample>>(Out::cursor, Arc::new(out));
             }
         }
     }
@@ -247,23 +248,22 @@ pub type Is<'s> = crate::nodes::volume_samples::VolumeSamples<'s>;
 pub fn component() -> Component {
     Component {
         inputs: vec![
-            CHOICES.iter().fold(voxel_volume::port("volume"), |p, c| p.chooses(c)),
-            camera_data::port("view"),
+            CHOICES.iter().fold(voxel_volume::port(In::volume), |p, c| p.chooses(c)),
+            camera_data::port(In::view),
         ],
         outputs: vec![
-            field::port::<Sample>("samples"),
-            field::port::<BoxSample>("empty"),
-            field::port::<WalkSample>("cursor"),
+            field::port::<Sample>(Out::samples),
+            field::port::<BoxSample>(Out::empty),
+            field::port::<WalkSample>(Out::cursor),
         ],
         knobs: vec![setting::seed(1.0, "which cells"), setting::size("range", 12.0, (1.0, 65536.0), "cells sampled within this many of the origin")],
-        functions: ["samples", "empties", "walks"]
+        functions: [("samples", Out::samples), ("empties", Out::empty), ("walks", Out::cursor)]
             .into_iter()
-            .enumerate()
-            .map(|(port, name)| FnDecl {
-                reads: vec![Read::Input { input: 0, how: Access::Calls }],
-                writes: vec![Write::Output { port, how: Out::One }],
+            .map(|(name, to)| FnDecl {
+                reads: vec![In::volume.read(Access::Calls)],
+                writes: vec![to.write(mr_core::Out::One)],
                 apis: vec!["scalar", "wgsl"],
-                ..FnDecl::new(name, Domain::Grid(Extent { input: 1, shape: &camera_data::PIXELS }))
+                ..FnDecl::new(name, Domain::Grid(In::view.extent(&camera_data::PIXELS)))
             })
             .collect(),
         code: vec![
@@ -276,7 +276,7 @@ pub fn component() -> Component {
             "Samples a voxel volume: the materials of random cells, and any outside its bounds; \
              what its `empty` says of random boxes, and walks with its cursor, where offered.",
             mr_core::node_maker(|k| {
-                let choices = CHOICES.iter().map(|c| k.offered(0, c)).collect();
+                let choices = CHOICES.iter().map(|c| k.offers(In::volume, c)).collect();
                 Box::new(Node { seed: k.get("seed") as u32, range: (k.get("range") as u32).max(1), choices })
             }),
         )

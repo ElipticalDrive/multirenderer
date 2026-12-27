@@ -14,7 +14,10 @@ use std::sync::Arc;
 
 use crate::featured::{LIGHT_SCATTERED, LIGHT_SEEN, MEDIA_BETWEEN_SURFACES};
 use crate::indirect::Indirect;
-use mr_core::{ApiType, Category, Difference, Element, ElementPart, Field, Io, Number, Port, Ray, Role, TypePart, Vec3, math::rounding_steps};
+use mr_core::{
+    ApiType, Category, Difference, Element, ElementPart, Field, Io, Number, OutputRole, Port, Ray,
+    Role, TypePart, Vec3, math::rounding_steps,
+};
 
 /// [`MEDIA_BETWEEN_SURFACES`] as a member of the set of features a node is made with
 /// (`crate::featured`).
@@ -81,8 +84,8 @@ pub fn open(v: &Value) -> &(dyn Stretches + Send + Sync + 'static) {
 /// Hands `v`, a provider's own value (what its element function makes), over on output `port` as
 /// its dynamic form.
 #[inline]
-pub fn put<T: Stretches + Send + Sync + 'static>(io: &mut Io, port: usize, v: T) {
-    io.put::<Value>(port, crate::indirect::shared(v, io.open_calls()));
+pub fn put<T: Stretches + Send + Sync + 'static>(io: &mut Io, port: impl OutputRole, v: T) {
+    io.write::<Value>(port, crate::indirect::shared(v, io.open_calls()));
 }
 
 const WGSL: &str = "struct MediumSeen { kept: vec3<f32>, added: vec3<f32> }

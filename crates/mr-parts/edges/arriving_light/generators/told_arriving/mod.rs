@@ -11,7 +11,8 @@ use crate::edges::{
     light_share, ray_query,
 };
 use crate::nodes::arriving_lights;
-use mr_core::{Access, Component, DynNode, FnDecl, Io, Read};
+use crate::nodes::arriving_lights::{In, Out};
+use mr_core::{Access, Component, DynNode, FnDecl, InputRole, Io, Role};
 
 const WGSL: &str = "
 fn $self.arriving.arriving(p: vec3<f32>, n: vec3<f32>, px: vec2<u32>) -> vec3<f32> {
@@ -43,8 +44,8 @@ pub fn arriving(_: &Node, view: &View) -> Told {
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let told = arriving(self, io.input(0));
-        arriving_light::put(io, 0, told);
+        let told = arriving(self, io.read(In::view));
+        arriving_light::put(io, Out::arriving, told);
     }
 }
 
@@ -55,14 +56,15 @@ pub fn component() -> Component {
     // It brings nothing with a feature: no pictures, no textures of the lights, no hit's place in
     // the texture map, the shares one number.
     let mut inputs = arriving_lights::ports();
-    inputs.truncate(arriving_lights::PICTURES);
-    inputs[arriving_lights::QUERY] = ray_query::port("query");
-    inputs[arriving_lights::SHARE] = light_share::port("share");
-    inputs.remove(arriving_lights::CAST);
+    inputs.retain(|p| ![In::pictures, In::transmission, In::light_textures].iter().any(|role| role.name() == p.name));
+    for plain in [ray_query::port(In::query), light_share::port(In::share)] {
+        let at = inputs.iter().position(|p| p.name == plain.name).expect("an input of every component of the type");
+        inputs[at] = plain;
+    }
     Component {
         inputs,
         outputs: vec![arriving_lights::arriving()],
-        functions: vec![FnDecl { reads: vec![Read::Input { input: 0, how: Access::AtAny }], ..told }],
+        functions: vec![FnDecl { reads: vec![In::view.read(Access::AtAny)], ..told }],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{arriving}"))],
         meta: &[("is", "generator")],
         ..Component::new(

@@ -19,7 +19,8 @@ use crate::edges::{
     ray_query::{self, Hit, Members, laid},
 };
 use crate::image::Rgb;
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
+use crate::nodes::distance_tone::{In, Out};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole};
 
 struct Node {
     focus: f64,
@@ -41,8 +42,8 @@ impl Node {
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let colours: field::Value<Rgb> = io.input::<field::Value<Rgb>>(0).clone();
-        let hits: laid::Value = io.input::<laid::Value>(1).clone();
+        let colours: field::Value<Rgb> = io.read::<field::Value<Rgb>>(In::colour).clone();
+        let hits: laid::Value = io.read::<laid::Value>(In::hits).clone();
         let [w, h] = io.extent;
         let out = Field::from_fn(io, |[x, y]| {
             let hit = hits.get((y * w + x) as usize);
@@ -50,7 +51,7 @@ impl DynNode for Node {
             let window = field::window::square(&colours.values, size, x.into(), y.into(), self.reach(&hit));
             Rgb([0, 1, 2].map(|k| field::mean::rounded(&window.iter().map(|p| (p[k], 1)).collect::<Vec<_>>())))
         });
-        io.put::<field::Value<Rgb>>(0, Arc::new(out));
+        io.write::<field::Value<Rgb>>(Out::colour, Arc::new(out));
     }
 }
 
@@ -58,14 +59,14 @@ pub type Is<'s> = crate::nodes::distance_tone::DistanceTone<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![field::port::<Rgb>("colour"), field::parted::<ray_query::Hits>("hits"), camera_data::port("view")],
-        outputs: vec![field::port::<Rgb>("colour").carries("colour")],
+        inputs: vec![field::port::<Rgb>(In::colour), field::parted::<ray_query::Hits>(In::hits), camera_data::port(In::view)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
         knobs: vec![field::focus::focus(16.0), field::focus::range(8.0), field::focus::reach(2.0)],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::AtAny }, Read::Input { input: 1, how: Access::AtOwn }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::colour.read(Access::AtAny), In::hits.read(Access::AtOwn)],
+            writes: vec![Out::colour.write(mr_core::Out::One)],
             apis: vec!["scalar"],
-            ..FnDecl::new("blurred", Domain::Grid(Extent { input: 2, shape: &camera_data::PIXELS }))
+            ..FnDecl::new("blurred", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
         }],
         meta: &[("is", "reference"), ("effect", "defocus")],
         known: mr_core::known_maker(known::answers),

@@ -7,14 +7,17 @@ use std::any::TypeId;
 
 use mr_core::known::{self, Expect, Frame, Known};
 use mr_core::{
-    Access, ApiDecl, ApiFacts, Case, CheckedBy, Combine, Component, Covers, Departs, Domain, DynNode, EdgeOf, Extent, Feature, FnDecl,
-    InputOf, Io, Keeps, KnobDecl, Library, Loss, MakeNodeType, Meaning, MetaField, MetaValue, Mode, Need, NodeType, Options, Out,
-    OutputOf, Parts, Port, Program, Rank, Read, Region, Shape, Stored, Takes, TypePart, Value, Write, component_maker, guard,
-    known_maker, meta, node_maker, variant,
+    Access, ApiDecl, ApiFacts, Case, CheckedBy, Combine, Component, Covers, Departs, Domain,
+    DynNode, EdgeOf, Feature, FnDecl, InputOf, InputRole, Io, Keeps, KnobDecl, Library, Loss,
+    MakeNodeType, Meaning, MetaField, MetaValue, Mode, Need, NodeType, Options, OutputOf,
+    OutputRole, Parts, Port, Program, Rank, Read, Region, Shape, Stored, Takes, TypePart, Value,
+    Write, component_maker, guard, known_maker, meta, node_maker, variant,
 };
 use mr_parts::World;
 use mr_testing::{gated, wired};
 use mr_testing::kinds::{By::*, Held::*, Kind, Seen, Thing, When::*, astray, blind, broken, homeless, rule, says};
+
+mr_core::roles! { in { a } out { out } }
 
 /// The table: every kind of the library, its worlds and its programs.
 const KINDS: &[Kind] = &[
@@ -144,21 +147,21 @@ const COMPONENT: Kind = Kind {
         }),
         says("a function over the items of an input reads it", Author, Refusal {
             when: Listed, by: "mr_core::compile::nodes::check_declaration", ask: refused, said: "runs over the items of input 0 without reading it",
-            planted: || passing(|c| (c.functions[0].domain, c.functions[0].reads) = (Domain::Items { input: 0 }, vec![])),
+            planted: || passing(|c| (c.functions[0].domain, c.functions[0].reads) = (In::a.items(), vec![])),
         }),
         rule("N7", Author, Type("mr_core::Out::Scatter")),
         rule("N7", Author, Refusal {
             when: Listed, by: "mr_core::compile::nodes::check_declaration", ask: refused, said: "which runs such a function several times per call",
             planted: || {
                 const ONE: &Shape = &Shape::new("one", |_| [1, 1]);
-                let scatter = Out::Scatter(Combine::Nearest, Extent { input: 0, shape: ONE });
-                let writes = vec![Write::Output { port: 0, how: scatter }, Write::State];
+                let scatter = mr_core::Out::Scatter(Combine::Nearest, In::a.extent(ONE));
+                let writes = vec![Out::out.write(scatter), Write::State];
                 running(ApiFacts { repeats: &[Combine::Nearest], ..FACTS }, |c| c.functions[0].writes = writes)
             },
         }),
         rule("N7", Author, Refusal {
             when: Listed, by: "mr_core::compile::nodes::check_declaration", ask: refused, said: "runs once a run and has no index",
-            planted: || passing(|c| c.functions[0].reads = vec![Read::Input { input: 0, how: Access::AtOwn }]),
+            planted: || passing(|c| c.functions[0].reads = vec![In::a.read(Access::AtOwn)]),
         }),
         rule("N6", Author, Refusal {
             when: Listed, by: "mr_core::compile::nodes::band", ask: refused, said: "which has no order of calls to band",
@@ -166,7 +169,7 @@ const COMPONENT: Kind = Kind {
         }),
         rule("N6", Author, Refusal {
             when: Listed, by: "mr_core::compile::nodes::band", ask: refused, said: "runs bands of at most",
-            planted: || running(ApiFacts { band: 4, ..FACTS }, |c| (c.functions[0].domain, c.functions[0].band) = (Domain::Items { input: 0 }, 8)),
+            planted: || running(ApiFacts { band: 4, ..FACTS }, |c| (c.functions[0].domain, c.functions[0].band) = (In::a.items(), 8)),
         }),
         says("a grid's shape is known by its name, one shape's alone", Author, Refusal {
             when: Listed, by: "mr_core::compile::nodes::check_declaration", ask: refused, said: "two shapes are named `one`",
@@ -174,7 +177,7 @@ const COMPONENT: Kind = Kind {
                 const ONE: &Shape = &Shape::new("one", |_| [1, 1]);
                 const TWO: &Shape = &Shape::new("one", |_| [2, 1]);
                 passing(|c| {
-                    let over = |shape| Domain::Grid(Extent { input: 0, shape });
+                    let over = |shape| Domain::Grid(In::a.extent(shape));
                     let again = FnDecl { name: "again", domain: over(TWO), ..c.functions[0].clone() };
                     c.functions[0].domain = over(ONE);
                     c.functions.push(again);
@@ -197,7 +200,7 @@ const COMPONENT: Kind = Kind {
             when: Listed, by: "mr_core::meta::use_misfit", ask: refused, said: "its code states no element function `give`",
             planted: || running(ApiFacts { fuses: true, ..FACTS }, |c| {
                 c.code = vec![(PLANTED, "fn other() {}")];
-                c.functions[0].domain = Domain::Items { input: 0 };
+                c.functions[0].domain = In::a.items();
                 c.functions.push(FnDecl { writes: vec![], domain: Domain::Open, ..c.functions[0].clone() });
             }),
         }),
@@ -534,7 +537,7 @@ const NODE_TYPE: Kind = Kind {
     name: "node type",
     ty: "mr_core::NodeType",
     dir: "nodes",
-    made_of: &["MetaValue", "MetaField", "EdgeOf", "InputOf", "OutputOf", "Role", "InputRole", "OutputRole", "CheckedBy", "Case"],
+    made_of: &["MetaValue", "MetaField", "EdgeOf", "InputOf", "OutputOf", "Role", "InputRole", "OutputRole", "PortRole", "CheckedBy", "Case"],
     all: |seen| seen.library.made().types.iter().map(|(n, t)| Thing::new(n, t.clone())).collect(),
     promises: &[
         says("it has an identity its components state it by", Author, Refusal {
@@ -933,18 +936,18 @@ struct Gives;
 
 impl DynNode for Gives {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, 1u32);
+        io.write(Out::out, 1u32);
     }
 }
 
 fn passer() -> Component {
     let stored = Stored::new(1, |v: &Value| vec![*v.downcast_ref::<u32>().expect("a number")], |w: &[u32], _, _| Box::new(w[0]));
-    let reads = vec![Read::Input { input: 0, how: Access::AtAny }];
-    let give = FnDecl { reads, writes: vec![Write::Output { port: 0, how: Out::One }], ..FnDecl::new("give", Domain::Once) };
+    let reads = vec![In::a.read(Access::AtAny)];
+    let give = FnDecl { reads, writes: vec![Out::out.write(mr_core::Out::One)], ..FnDecl::new("give", Domain::Once) };
     Component {
         is: passes().is,
-        inputs: vec![Port::of::<u32>("a").stored(stored)],
-        outputs: vec![Port::of::<u32>("out").stored(stored)],
+        inputs: vec![Port::of::<u32>(In::a).stored(stored)],
+        outputs: vec![Port::of::<u32>(Out::out).stored(stored)],
         functions: vec![give],
         meta: &[("is", "technique")],
         ..Component::new("Passes a number.", node_maker(|_| Box::new(Gives)))

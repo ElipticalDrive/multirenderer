@@ -5,9 +5,14 @@
 //! checked, and a node reading a split's pieces is given the cells the one named gives, over a grid
 //! and over items. (In rounds: rounds.rs.)
 use mr_core::structure::Structure;
-use mr_core::{Access, Cells, Component, Domain, DynNode, Extent, FnDecl, BuiltStructure, Io, Library, Out, Port, Program, Read, Write};
+use mr_core::{
+    Access, Cells, Component, Domain, DynNode, FnDecl, BuiltStructure, InputRole, Io, Library, Port,
+    Program, Write,
+};
 use mr_parts::planted::{self, Division, EveryNth, divided};
 use mr_testing::{built, unopened};
+
+mr_core::roles! { in { v, all, size } out { out } }
 
 /// The grid: no side a multiple of the members tried.
 const SIZE: [u32; 2] = [13, 7];
@@ -23,10 +28,10 @@ struct Placed;
 
 impl DynNode for Placed {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let (v, all): (&Vec<u32>, _) = (io.input(1), io.input(2));
+        let (v, all): (&Vec<u32>, _) = (io.read(In::v), io.read(In::all));
         let own = |[x, y]: [u32; 2]| &v[(y * io.extent[0] + x) as usize];
         let out: Vec<u32> = io.places().map(|px| placed(self, px, io.extent, own(px), all)).collect();
-        io.put(0, out);
+        io.write(Out::out, out);
     }
 }
 
@@ -45,15 +50,15 @@ fn $self.placed(px: vec2<u32>, extent: vec2<u32>, v: u32) -> u32 {
 fn library<D: Division>() -> Library {
     let mut lib = mr_parts::library();
     let apis = planted::apis(&lib);
-    let frame = Domain::Grid(Extent { input: 0, shape: &planted::FRAME });
-    let writes = vec![Write::Output { port: 0, how: Out::One }];
+    let frame = Domain::Grid(In::size.extent(&planted::FRAME));
+    let writes = vec![Write::Output { port: 0, how: mr_core::Out::One }];
     let ramp = Component {
         inputs: vec![planted::list("size", apis)],
         outputs: vec![list::<D>("v")],
         functions: vec![FnDecl { writes: writes.clone(), apis: vec![apis.0], ..FnDecl::new("ramp", frame) }],
         ..Component::new("A planted ramp.", mr_core::node_maker(|_| Box::new(planted::Ramp)))
     };
-    let reads = vec![Read::Input { input: 1, how: Access::AtOwn }, Read::Input { input: 2, how: Access::AtAny }];
+    let reads = vec![In::v.read(Access::AtOwn), In::all.read(Access::AtAny)];
     let placed = Component {
         inputs: vec![planted::list("size", apis), list::<D>("v"), list::<D>("all")],
         outputs: vec![list::<D>("out")],
@@ -216,11 +221,11 @@ struct Noting(Seen, bool);
 
 impl DynNode for Noting {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let v: &Vec<u32> = io.input(0);
+        let v: &Vec<u32> = io.read(In::v);
         let given: Vec<u32> = if self.1 { v.clone() } else { io.cells.of(v, 1).flatten().copied().collect() };
         let cells = if self.1 { Cells::new(io.items(v.iter()).1.map(|(i, _)| i..i + 1)) } else { io.cells.clone() };
         self.0.lock().unwrap().push((cells, v.clone()));
-        io.put(0, given);
+        io.write(Out::out, given);
     }
 }
 
@@ -236,8 +241,8 @@ fn noted(by: Option<&str>, items: bool) -> (Vec<Call>, Vec<u32>) {
         let ramp = Component { outputs: vec![two("v")], ..make() };
         *make = mr_core::component_maker(move || ramp.clone());
     }
-    let domain = if items { Domain::Items { input: 0 } } else { Domain::Grid(Extent { input: 1, shape: &planted::FRAME }) };
-    let (reads, writes) = (vec![Read::Input { input: 0, how: Access::AtOwn }], vec![Write::Output { port: 0, how: Out::One }]);
+    let domain = if items { In::v.items() } else { Domain::Grid(In::size.extent(&planted::FRAME)) };
+    let (reads, writes) = (vec![In::v.read(Access::AtOwn)], vec![Write::Output { port: 0, how: mr_core::Out::One }]);
     let notes = seen.clone();
     let noting = Component {
         inputs: vec![two("v"), planted::list("size", apis)],

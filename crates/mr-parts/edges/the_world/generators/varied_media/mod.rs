@@ -9,7 +9,8 @@
 use std::sync::Arc;
 
 use crate::edges::the_world::lighting::media::{self, Medium};
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, Out, Write};
+use crate::nodes::media_source::Out;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, OutputRole};
 
 /// The media of the list.
 pub(crate) fn mix() -> Vec<Medium> {
@@ -25,7 +26,7 @@ struct Node(Vec<Medium>);
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put::<media::Value>(0, Arc::new(self.0.clone()));
+        io.write::<media::Value>(Out::media, Arc::new(self.0.clone()));
     }
 }
 
@@ -33,9 +34,9 @@ pub type Is<'s> = crate::nodes::media_source::MediaSource<'s>;
 
 pub fn component() -> Component {
     Component {
-        outputs: vec![crate::edges::the_world::port("media").gives("lighting.media")],
+        outputs: vec![crate::edges::the_world::port(Out::media).gives("lighting.media")],
         functions: vec![FnDecl {
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            writes: vec![Out::media.write(mr_core::Out::One)],
             apis: vec!["scalar"],
             ..FnDecl::new("media", Domain::Once)
         }],

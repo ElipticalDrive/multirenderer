@@ -3,14 +3,16 @@
 use std::sync::{Arc, Mutex};
 
 use mr_core::{
-    Access, Builds, BuiltStructure, Choice, Component, Domain, DynNode, FnDecl, Io, Isolated, KnobDecl, Knobs, Library, Options, Out, Port, Program, Read, Renderer,
-    Structure, Write,
+    Access, Builds, BuiltStructure, Choice, Component, Domain, DynNode, FnDecl, InputRole, Io,
+    Isolated, KnobDecl, Knobs, Library, Options, OutputRole, Port, Program, Renderer, Structure,
     members::{Through, through},
 };
 
 use super::{geometry, world_state};
 use crate::{Clock, Feeder};
 use mr_core::asking::{Answers, Request, Source};
+
+mr_core::roles! { in { changes, told, a, b } out { out, wish } }
 
 /// A port of numbers, each a word.
 fn numbers(name: &'static str) -> Port {
@@ -54,16 +56,16 @@ struct Picky(i32, i32, bool);
 impl DynNode for Picky {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.1 += 1;
-        let told = io.value(1).and_then(|v| v.downcast_ref::<world_state::Value>().expect("a state").state());
-        // The world's geometry, the member read, stands after the inputs declared.
-        let cells = io.input::<geometry::Value>(2).iter().map(|c| c.cell[0] as u32);
+        let told = io.read_value(In::told).and_then(|v| v.downcast_ref::<world_state::Value>().expect("a state").state());
+        // The world's geometry, the member read, stands for its port.
+        let cells = io.read::<geometry::Value>(In::changes).iter().map(|c| c.cell[0] as u32);
         let serial = told.map_or(0, |t| t.serial);
-        io.put(0, cells.chain([serial]).collect::<Vec<u32>>());
+        io.write(Out::out, cells.chain([serial]).collect::<Vec<u32>>());
         if self.2 {
             let (lo, hi) = wanted(self.0, self.1);
             let entry = world_state::Entry { lo, hi, info: 0, priority: 1.0, mark: world_state::Mark::Wanted, as_of: serial };
             let state = world_state::State { serial: self.1 as u32, as_of: serial, entries: vec![entry], ..Default::default() };
-            io.put(1, state.value());
+            io.write(Out::wish, state.value());
         }
     }
 }
@@ -78,8 +80,8 @@ fn wanted(at: i32, run: i32) -> ([i32; 3], [i32; 3]) {
 fn asking() -> Library {
     let part = |inputs: Vec<Port>, outputs: Vec<Port>, new: fn(&Knobs) -> Box<dyn DynNode>| Component {
         functions: vec![FnDecl {
-            reads: (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect(),
-            writes: (0..outputs.len()).map(|port| Write::Output { port, how: Out::One }).collect(),
+            reads: inputs.iter().map(|p| p.role().read(Access::AtAny)).collect(),
+            writes: outputs.iter().map(|p| p.role().write(mr_core::Out::One)).collect(),
             apis: crate::library().native_apis(),
             pure: false,
             ..FnDecl::new("f", Domain::Once)
@@ -109,8 +111,8 @@ struct Both;
 
 impl DynNode for Both {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let all = [0, 1].map(|i| io.input::<Vec<u32>>(i).clone()).concat();
-        io.put(0, all);
+        let all = [In::a, In::b].map(|role| io.read::<Vec<u32>>(role).clone()).concat();
+        io.write(Out::out, all);
     }
 }
 

@@ -8,6 +8,9 @@
 //! the role where that place is to stand until the component is made
 //! ([`component_maker`](crate::component_maker)), which knows its ports; one of a role it gave no port
 //! is refused, naming both ([`Component::misnamed`]).
+//!
+//! A part of no node type (a generator, a node of a program's own) states its roles itself ([`roles!`](crate::roles)).
+//! Code going over the ports of any component, whatever its type, names one by the port ([`Port::role`]).
 use super::*;
 use std::sync::{Mutex, PoisonError};
 
@@ -39,6 +42,78 @@ pub trait OutputRole: Role {
     fn write(self, how: Out) -> Write {
         Write::Output { port: unplaced(self.name()), how }
     }
+}
+
+/// The role of a port met as a value: what code going over the ports of any component names one by
+/// ([`Port::role`]), and what a node keeps of the members it was made with ([`Knobs::member_in`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PortRole(&'static str);
+
+impl PortRole {
+    /// The role of the port named `name`.
+    pub(crate) fn of(name: &'static str) -> PortRole {
+        PortRole(name)
+    }
+}
+
+impl Role for PortRole {
+    fn name(self) -> &'static str {
+        self.0
+    }
+}
+
+impl InputRole for PortRole {}
+
+impl OutputRole for PortRole {}
+
+impl Port {
+    /// Its role: what a fact or a node's code of its component names it by.
+    pub fn role(&self) -> PortRole {
+        PortRole(self.name)
+    }
+}
+
+/// The roles of a part of no node type: its inputs' the values of an enum `In`, its outputs' those of
+/// an enum `Out`, as [`node_type!`](crate::node_type) makes them of a node type's.
+///
+/// ```
+/// mr_core::roles! { in { changes, r#in } out { volume } }
+/// # fn main() {
+/// use mr_core::Role;
+/// assert_eq!([In::changes.name(), In::r#in.name(), Out::volume.name()], ["changes", "in", "volume"]);
+/// # }
+/// ```
+#[macro_export]
+macro_rules! roles {
+    ($(in { $($input:ident),* $(,)? })? $(out { $($output:ident),* $(,)? })?) => {
+        $($crate::roles!(@side In InputRole "an input" $($input)*);)?
+        $($crate::roles!(@side Out OutputRole "an output" $($output)*);)?
+    };
+    (@side $of:ident $side:ident $what:literal $($role:ident)*) => {
+        #[doc = concat!("What a component names ", $what, " by.")]
+        #[allow(non_camel_case_types, dead_code)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum $of {
+            $(
+                #[doc = concat!("The role `", stringify!($role), "`.")]
+                $role,
+            )*
+        }
+
+        impl $crate::Role for $of {
+            fn name(self) -> &'static str {
+                match self {
+                    // A role named as a word of Rust is written `r#in`.
+                    $($of::$role => {
+                        const NAME: &str = stringify!($role);
+                        NAME.strip_prefix("r#").unwrap_or(NAME)
+                    })*
+                }
+            }
+        }
+
+        impl $crate::$side for $of {}
+    };
 }
 
 /// A name is a role: that of a port no node type names, as of code several types share.

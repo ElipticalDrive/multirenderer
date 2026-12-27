@@ -12,6 +12,7 @@ use crate::edges::{
 };
 use crate::nodes::mapped_query::{self, Mesh};
 use crate::spot::InPicture;
+use crate::nodes::mapped_query::{In, Out};
 use mr_core::{Component, DynNode, Io, Ray};
 
 /// The query of `inner`, over `mesh` (none without the feature).
@@ -169,8 +170,8 @@ crate::featured::featured!(cast<Q: Finds>(node: &Node, inner: Q, triangles: Opti
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
         let (triangles, instances) = mapped_query::mesh(io, self.textured);
-        let query = cast(self, ray_query::input(io, 0), triangles, instances, self.features);
-        ray_query::put(io, 0, query);
+        let query = cast(self, ray_query::input(io, In::inner), triangles, instances, self.features);
+        ray_query::put(io, Out::query, query);
     }
 }
 

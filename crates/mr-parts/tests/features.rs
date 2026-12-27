@@ -24,12 +24,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use mr_core::{
-    Access, ApiType, Builds, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure, InputElement, Io, Kind,
-    Library, Options, Out, Port, Program, Read, Stored, UnitSpec, Value, Write, Why, Invalid,
+    Access, ApiType, Builds, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure,
+    InputElement, InputRole, Io, Kind, Library, Options, OutputRole, Port, Program, Read, Stored,
+    UnitSpec, Value, Write, Why, Invalid,
 };
 use mr_parts::planted;
 use mr_core::structure::{Edge, Gate, Input, Node, Structure, Timing};
 use mr_testing::{built, placed, set_field};
+
+mr_core::roles! { in { glow, x, first, share, glimmer, gleam, y, f, h } out { out, sparkle, f, g, colour } }
 
 const SIZE: [u32; 2] = [64, 40];
 
@@ -424,14 +427,14 @@ fn view(features: &[Feature]) -> Port {
 }
 
 /// The first word of input `i`, 0 when none.
-fn first(io: &Io, i: usize) -> u32 {
-    io.input::<Words>(i).0.first().copied().unwrap_or(0)
+fn first(io: &Io, input: In) -> u32 {
+    io.read::<Words>(input).0.first().copied().unwrap_or(0)
 }
 
 fn once(name: &'static str, reads: &[usize], writes: &[usize]) -> FnDecl {
     FnDecl {
         reads: reads.iter().map(|&input| Read::Input { input, how: Access::AtAny }).collect(),
-        writes: writes.iter().map(|&port| Write::Output { port, how: Out::One }).collect(),
+        writes: writes.iter().map(|&port| Write::Output { port, how: mr_core::Out::One }).collect(),
         apis: vec![native(&mr_parts::library())],
         ..FnDecl::new(name, Domain::Once)
     }
@@ -445,7 +448,7 @@ fn planted(inputs: Vec<Port>, outputs: Vec<Port>, functions: Vec<FnDecl>, new: i
 struct Base;
 impl DynNode for Base {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, Words(vec![1]));
+        io.write(Out::out, Words(vec![1]));
     }
 }
 
@@ -453,8 +456,8 @@ impl DynNode for Base {
 struct Shiny(bool);
 impl DynNode for Shiny {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let glow = if self.0 { first(io, 1) } else { 0 };
-        io.put(0, Words(vec![first(io, 0) + glow]));
+        let glow = if self.0 { first(io, In::glow) } else { 0 };
+        io.write(Out::out, Words(vec![first(io, In::x) + glow]));
     }
 }
 
@@ -462,7 +465,7 @@ impl DynNode for Shiny {
 struct Marked;
 impl DynNode for Marked {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, Marks(vec![first(io, 0)]));
+        io.write(Out::out, Marks(vec![first(io, In::x)]));
     }
 }
 
@@ -470,7 +473,7 @@ impl DynNode for Marked {
 struct Same;
 impl DynNode for Same {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, Words(vec![first(io, 0)]));
+        io.write(Out::out, Words(vec![first(io, In::x)]));
     }
 }
 
@@ -479,10 +482,10 @@ struct Extra(Arc<Seen>);
 impl DynNode for Extra {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
-            io.put(0, Marks(vec![first(io, 0)]));
+            io.write(Out::out, Marks(vec![first(io, In::x)]));
         } else {
             self.0.sparks.fetch_add(1, Ordering::Relaxed);
-            io.put(1, Words(vec![100 * first(io, 0)]));
+            io.write(Out::sparkle, Words(vec![100 * first(io, In::x)]));
         }
     }
 }
@@ -495,7 +498,7 @@ fn shiny() -> Component {
     planted(inputs, vec![words("out")], vec![once("paint", &[0, 1], &[0])], |k| Box::new(Shiny(k.with(SHINE.name))))
 }
 fn pass() -> Component {
-    planted(vec![words("x").starts_as("first"), words("first").optional()], vec![words("out").carries("x")], vec![once("pass", &[0], &[0])], |_| Box::new(Same))
+    planted(vec![words("x").starts_as(In::first), words("first").optional()], vec![words("out").carries(In::x)], vec![once("pass", &[0], &[0])], |_| Box::new(Same))
 }
 fn block() -> Component {
     planted(vec![words("x")], vec![words("out")], vec![once("block", &[0], &[0])], |_| Box::new(Same))
@@ -735,7 +738,7 @@ fn share(name: &'static str) -> Port {
 struct Shares;
 impl DynNode for Shares {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, Share(2));
+        io.write(Out::out, Share(2));
     }
 }
 
@@ -743,8 +746,8 @@ impl DynNode for Shares {
 struct First;
 impl DynNode for First {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let s = io.input::<Share>(0).0;
-        io.put(0, Share(s));
+        let s = io.read::<Share>(In::first).0;
+        io.write(Out::out, Share(s));
     }
 }
 
@@ -752,8 +755,8 @@ impl DynNode for First {
 struct Shaded;
 impl DynNode for Shaded {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let s = io.input::<Share>(0).0;
-        io.put(0, Words(vec![s]));
+        let s = io.read::<Share>(In::share).0;
+        io.write(Out::out, Words(vec![s]));
     }
 }
 
@@ -851,7 +854,7 @@ fn a_carried_feature_an_unbound_input_exists_only_with_is_not_supported() {
     let clear = || planted(vec![view(&[GLINT]), words("glow").only_with(GLINT)], vec![share("out")], vec![once("give", &[1], &[0])], |_| Box::new(Shares));
     let halves = || {
         let inputs = vec![share("share"), words("glow").only_with(GLINT).optional(), view(&[GLINT])];
-        planted(inputs, vec![words("out").carries("share")], vec![once("shade", &[0, 1], &[0])], |_| Box::new(Shaded))
+        planted(inputs, vec![words("out").carries(In::share)], vec![once("shade", &[0, 1], &[0])], |_| Box::new(Shaded))
     };
     lib.components_mut().extend([("clear", mr_core::component_maker(clear)), ("halves", mr_core::component_maker(halves))]);
     let structure = |bound: bool, glint: i32| {
@@ -906,7 +909,7 @@ fn layers(name: &'static str) -> Port {
 struct Layered;
 impl DynNode for Layered {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, Layers(vec![1]));
+        io.write(Out::out, Layers(vec![1]));
     }
 }
 
@@ -914,8 +917,8 @@ impl DynNode for Layered {
 struct Seeing;
 impl DynNode for Seeing {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let word = io.input::<Layers>(0).0[0];
-        io.put(0, Words(vec![word]));
+        let word = io.read::<Layers>(In::x).0[0];
+        io.write(Out::out, Words(vec![word]));
     }
 }
 
@@ -931,10 +934,10 @@ fn a_feature_read_through_a_part_nothing_on_the_path_gives_is_not_supported() {
     let make = |out: Port| planted(vec![], vec![out], vec![once("make", &[], &[0])], |_| Box::new(Layered));
     let grained = move || make(layers("out").gives("grain"));
     let plain = move || make(layers("out"));
-    let hand = || planted(vec![layers("x")], vec![layers("out").carries("x")], vec![once("hand", &[0], &[0])], |_| Box::new(Layered));
+    let hand = || planted(vec![layers("x")], vec![layers("out").carries(In::x)], vec![once("hand", &[0], &[0])], |_| Box::new(Layered));
     let finisher = || {
         let inputs = vec![layers("x").reads_with("grain", SHINE), view(&[SHINE])];
-        planted(inputs, vec![layers("out").carries("x").gives("finish")], vec![once("finish", &[0], &[0])], |_| Box::new(Layered))
+        planted(inputs, vec![layers("out").carries(In::x).gives("finish")], vec![once("finish", &[0], &[0])], |_| Box::new(Layered))
     };
     let see = || planted(vec![layers("x").reads_with("finish", SHINE), view(&[SHINE])], vec![words("out")], vec![once("see", &[0], &[0])], |_| Box::new(Seeing));
     lib.components_mut().extend([
@@ -1113,7 +1116,7 @@ fn a_chain_of_nodes_each_bringing_its_own_feature_is_valid_in_any_order() {
     let mut lib = planted_library(&Arc::default());
     let adding = |f: Feature| move || {
         let inputs = vec![words("x"), words("glow").only_with(f), view(&[f])];
-        planted(inputs, vec![words("out").carries("x")], vec![once("paint", &[0, 1], &[0])], move |k| Box::new(Shiny(k.with(f.name))))
+        planted(inputs, vec![words("out").carries(In::x)], vec![once("paint", &[0, 1], &[0])], move |k| Box::new(Shiny(k.with(f.name))))
     };
     lib.components_mut().extend([
         ("shines", mr_core::component_maker(adding(SHINE))),
@@ -1630,13 +1633,13 @@ struct Glimmers(bool, bool);
 impl DynNode for Glimmers {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 1 {
-            return io.put(1, Words(vec![7 * first(io, 3)]));
+            return io.write(Out::sparkle, Words(vec![7 * first(io, In::glimmer)]));
         }
-        let mut v = first(io, 0);
-        for (i, on) in [(1, self.0), (2, self.1), (3, self.0 && self.1)] {
-            v += if on { first(io, i) } else { 0 };
+        let mut v = first(io, In::x);
+        for (input, on) in [(In::glow, self.0), (In::gleam, self.1), (In::glimmer, self.0 && self.1)] {
+            v += if on { first(io, input) } else { 0 };
         }
-        io.put(0, Words(vec![v]));
+        io.write(Out::out, Words(vec![v]));
     }
 }
 
@@ -1700,15 +1703,15 @@ fn glimmers() -> Component {
 struct Joins;
 impl DynNode for Joins {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let y = io.value(1).map_or(0, |_| first(io, 1));
-        io.put(0, Words(vec![first(io, 0) + y]));
+        let y = io.read_value(In::y).map_or(0, |_| first(io, In::y));
+        io.write(Out::out, Words(vec![first(io, In::x) + y]));
     }
 }
 
 fn joins() -> Component {
     planted(
         vec![words("x"), words("y").optional()],
-        vec![words("out").carries("x").carries("y")],
+        vec![words("out").carries(In::x).carries(In::y)],
         vec![once("join", &[0, 1], &[0])],
         |_| Box::new(Joins),
     )
@@ -1818,9 +1821,9 @@ struct Opens;
 impl DynNode for Opens {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
-            io.put::<Opened>(0, std::sync::Arc::new(|x| 1000 * x));
+            io.write::<Opened>(Out::sparkle, std::sync::Arc::new(|x| 1000 * x));
         } else {
-            io.put::<Opened>(1, std::sync::Arc::new(|x| x + 1));
+            io.write::<Opened>(Out::f, std::sync::Arc::new(|x| x + 1));
         }
     }
     fn takes_words(&self) -> bool {
@@ -1833,8 +1836,8 @@ impl DynNode for Opens {
 struct Asks;
 impl DynNode for Asks {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let f = io.input::<Opened>(0).clone();
-        io.put(0, Marks(vec![f(7)]));
+        let f = io.read::<Opened>(In::f).clone();
+        io.write(Out::out, Marks(vec![f(7)]));
     }
 }
 
@@ -1843,7 +1846,7 @@ fn opened(name: &'static str) -> Port {
 }
 
 fn opens() -> Component {
-    let open = |name, port| FnDecl { domain: Domain::Open, writes: vec![Write::Output { port, how: Out::Callable }], ..once(name, &[], &[]) };
+    let open = |name, port| FnDecl { domain: Domain::Open, writes: vec![Write::Output { port, how: mr_core::Out::Callable }], ..once(name, &[], &[]) };
     let outputs = vec![opened("sparkle").only_with(SHINE), opened("f")];
     planted(vec![view(&[SHINE])], outputs, vec![open("spark", 0), open("plain", 1)], |_| Box::new(Opens))
 }
@@ -1853,29 +1856,29 @@ struct Wordless;
 impl DynNode for Wordless {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 1 {
-            io.put::<Opened>(0, std::sync::Arc::new(|x| x));
+            io.write::<Opened>(Out::f, std::sync::Arc::new(|x| x));
         }
     }
 }
 
 fn wordless() -> Component {
     let keep = FnDecl { writes: vec![Write::State], ..once("keep", &[], &[]) };
-    let writes = vec![Write::Output { port: 0, how: Out::Callable }];
+    let writes = vec![Out::f.write(mr_core::Out::Callable)];
     let give = FnDecl { domain: Domain::Open, reads: vec![Read::State], writes, ..once("give", &[], &[]) };
     planted(vec![], vec![opened("f")], vec![keep, give], |_| Box::new(Wordless))
 }
 
 fn asks() -> Component {
     let mut f = once("ask", &[], &[0]);
-    f.reads = vec![Read::Input { input: 0, how: Access::Calls }];
-    planted(vec![opened("f")], vec![marks("out").carries("f")], vec![f], |_| Box::new(Asks))
+    f.reads = vec![In::f.read(Access::Calls)];
+    planted(vec![opened("f")], vec![marks("out").carries(In::f)], vec![f], |_| Box::new(Asks))
 }
 
 /// Gives `[0]`.
 struct Tied;
 impl DynNode for Tied {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put(0, Words(vec![0]));
+        io.write(Out::out, Words(vec![0]));
     }
 }
 
@@ -1886,20 +1889,20 @@ fn tied(how: Access, requires: bool, apis: Option<&'static str>) -> Component {
     let top = mr_core::TypeFn { name: "top", ..Default::default() };
     let f = if requires { opened("f").type_fn(top).requires("top") } else { opened("f") };
     let mut tie = once("tie", &[], &[0]);
-    tie.reads = vec![Read::Input { input: 0, how }, Read::Input { input: 1, how: Access::AtAny }];
+    tie.reads = vec![Read::Input { input: 0, how }, In::x.read(Access::AtAny)];
     if let Some(api) = apis {
         tie.apis = vec![api];
     }
-    let c = planted(vec![f, words("x").starts_as("first"), words("first").optional()], vec![words("out")], vec![tie], |_| Box::new(Tied));
+    let c = planted(vec![f, words("x").starts_as(In::first), words("first").optional()], vec![words("out")], vec![tie], |_| Box::new(Tied));
     Component { code: apis.map(|api| (api, "")).into_iter().collect(), ..c }
 }
 
 /// A planted node with open inputs `f` and `h`, giving the open value `g`, whose function reads
 /// `f` by calling it and `h` as `how` says.
 fn relay(how: Access) -> Component {
-    let mut g = FnDecl { domain: Domain::Open, writes: vec![Write::Output { port: 0, how: Out::Callable }], ..once("relay", &[], &[]) };
-    g.reads = vec![Read::Input { input: 0, how: Access::Calls }, Read::Input { input: 1, how }];
-    planted(vec![opened("f"), opened("h").starts_as("first"), opened("first").optional()], vec![opened("g")], vec![g], |_| Box::new(Opens))
+    let mut g = FnDecl { domain: Domain::Open, writes: vec![Out::g.write(mr_core::Out::Callable)], ..once("relay", &[], &[]) };
+    g.reads = vec![In::f.read(Access::Calls), In::h.read(how)];
+    planted(vec![opened("f"), opened("h").starts_as(In::first), opened("first").optional()], vec![opened("g")], vec![g], |_| Box::new(Opens))
 }
 
 /// How a table's row marks an edge.
@@ -1957,10 +1960,10 @@ struct Tints(bool);
 impl DynNode for Tints {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
-            return io.put::<Opened>(0, std::sync::Arc::new(|x| 1000 * x));
+            return io.write::<Opened>(Out::sparkle, std::sync::Arc::new(|x| 1000 * x));
         }
-        let glow = self.0.then(|| io.input::<Opened>(0).clone());
-        io.put::<Opened>(1, std::sync::Arc::new(move |x| x + 1 + glow.as_ref().map_or(0, |g| 100 * g(x))));
+        let glow = self.0.then(|| io.read::<Opened>(In::glow).clone());
+        io.write::<Opened>(Out::f, std::sync::Arc::new(move |x| x + 1 + glow.as_ref().map_or(0, |g| 100 * g(x))));
     }
     fn takes_words(&self) -> bool {
         true
@@ -2069,13 +2072,13 @@ fn a_technique_is_scored_through_each_features_path() {
                 let outputs = outputs.clone();
                 mr_testing::around::around(inner(k), move |inner, function, io| {
                     inner.call(function, io);
-                    for (o, port) in outputs.iter().enumerate() {
-                        let (Some(stored), Some(v)) = (&port.stored, io.take_output(o)) else { continue };
+                    for port in &outputs {
+                        let (Some(stored), Some(v)) = (&port.stored, io.take_written(port.role())) else { continue };
                         let mut words = (stored.upload)(&v);
                         if let Some(w) = words.first_mut() {
                             *w = if *w == 12345.0f32.to_bits() { 54321.0f32.to_bits() } else { 12345.0f32.to_bits() };
                         }
-                        io.put_value(o, (stored.download)(&words, Some(v), stored.held));
+                        io.write_value(port.role(), (stored.download)(&words, Some(v), stored.held));
                     }
                 })
             });
@@ -2139,9 +2142,9 @@ struct Small {
 impl DynNode for Small {
     fn call(&mut self, function: usize, io: &mut Io) {
         self.with.call(function, io);
-        let v = io.take_output(0).expect("the output written");
+        let v = io.take_written(Out::colour).expect("the output written");
         match (self.output.stored.expect("stored").upload)(&v).len() <= SMALL {
-            true => io.put_value(0, v),
+            true => io.write_value(Out::colour, v),
             false => self.without.call(function, io),
         }
     }

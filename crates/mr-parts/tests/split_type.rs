@@ -8,8 +8,13 @@
 use std::sync::Arc;
 
 use mr_core::structure::{Structure, Unit};
-use mr_core::{Access, Across, Cells, Component, Domain, DynNode, FnDecl, BuiltStructure, Io, Joins, Library, Options, Out, Port, Program, Why, Invalid};
+use mr_core::{
+    Access, Across, Cells, Component, Domain, DynNode, FnDecl, BuiltStructure, InputRole, Io, Joins,
+    Library, Options, Port, Program, Why, Invalid,
+};
 use mr_core::{Read, Split, Stored, Write, split::joined};
+
+mr_core::roles! { in { run, whole, a, b } out { numbers, placed, beside, sums } }
 
 /// The type split: numbers.
 type Numbers = Arc<Vec<u32>>;
@@ -74,7 +79,7 @@ struct Counted;
 
 impl DynNode for Counted {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put_value(0, Box::new(Arc::new((0..COUNT).collect::<Vec<u32>>()) as Numbers));
+        io.write_value(Out::numbers, Box::new(Arc::new((0..COUNT).collect::<Vec<u32>>()) as Numbers));
     }
 }
 
@@ -83,9 +88,9 @@ struct Placed;
 
 impl DynNode for Placed {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let run = io.value(0).expect("a run").downcast_ref::<Run>().expect("a run, not the numbers");
+        let run = io.read_value(In::run).expect("a run").downcast_ref::<Run>().expect("a run, not the numbers");
         let numbers = run.numbers.iter().map(|n| n + 1000 * run.first).collect();
-        io.put_value(0, Box::new(Run { first: run.first, numbers }));
+        io.write_value(Out::placed, Box::new(Run { first: run.first, numbers }));
     }
 }
 
@@ -94,11 +99,11 @@ struct Beside;
 
 impl DynNode for Beside {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let whole = io.value(1).expect("the whole").downcast_ref::<Numbers>().expect("the numbers").clone();
-        let run = io.value(0).expect("a run").downcast_ref::<Run>().expect("a run, not the numbers");
+        let whole = io.read_value(In::whole).expect("the whole").downcast_ref::<Numbers>().expect("the numbers").clone();
+        let run = io.read_value(In::run).expect("a run").downcast_ref::<Run>().expect("a run, not the numbers");
         let at = |k: usize| whole[run.first as usize + k];
         let numbers = run.numbers.iter().enumerate().map(|(k, n)| n + at(k)).collect();
-        io.put_value(0, Box::new(Run { first: run.first, numbers }));
+        io.write_value(Out::beside, Box::new(Run { first: run.first, numbers }));
     }
 }
 
@@ -110,24 +115,24 @@ fn placed(numbers: &[u32], members: usize) -> Vec<u32> {
 
 fn library() -> Library {
     let mut lib = mr_parts::library();
-    let f = |domain, reads| FnDecl { reads, writes: vec![Write::Output { port: 0, how: Out::One }], apis: vec!["scalar"], ..FnDecl::new("f", domain) };
+    let f = |domain, reads| FnDecl { reads, writes: vec![Write::Output { port: 0, how: mr_core::Out::One }], apis: vec!["scalar"], ..FnDecl::new("f", domain) };
     let counted = Component {
         outputs: vec![numbers("numbers")],
         functions: vec![f(Domain::Once, vec![])],
         ..Component::new("The numbers to COUNT.", mr_core::node_maker(|_| Box::new(Counted)))
     };
     let placed = Component {
-        inputs: vec![Port::of::<Run>("run")],
-        outputs: vec![Port::of::<Run>("placed")],
-        functions: vec![f(Domain::Items { input: 0 }, vec![Read::Input { input: 0, how: Access::AtOwn }])],
+        inputs: vec![Port::of::<Run>(In::run)],
+        outputs: vec![Port::of::<Run>(Out::placed)],
+        functions: vec![f(In::run.items(), vec![In::run.read(Access::AtOwn)])],
         ..Component::new("A run placed by where it starts.", mr_core::node_maker(|_| Box::new(Placed)))
     };
     let summed = Component { inputs: vec![numbers("numbers")], ..counted.clone() };
-    let reads = vec![Read::Input { input: 0, how: Access::AtOwn }, Read::Input { input: 1, how: Access::AtAny }];
+    let reads = vec![Read::Input { input: 0, how: Access::AtOwn }, In::whole.read(Access::AtAny)];
     let beside = Component {
-        inputs: vec![Port::of::<Run>("run"), numbers("whole")],
-        outputs: vec![Port::of::<Run>("beside")],
-        functions: vec![f(Domain::Items { input: 0 }, reads)],
+        inputs: vec![Port::of::<Run>(In::run), numbers("whole")],
+        outputs: vec![Port::of::<Run>(Out::beside)],
+        functions: vec![f(In::run.items(), reads)],
         ..Component::new("A run beside the whole.", mr_core::node_maker(|_| Box::new(Beside)))
     };
     lib.components_mut().extend([
@@ -403,9 +408,9 @@ struct Paired;
 
 impl DynNode for Paired {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let of = |i: usize| io.value(i).expect("numbers").downcast_ref::<Numbers>().expect("the numbers").clone();
-        let sums: Vec<u32> = of(0).iter().zip(of(1).iter()).map(|(a, b)| a + b).collect();
-        io.put_value(0, Box::new(Arc::new(sums) as Numbers));
+        let of = |input| io.read_value(input).expect("numbers").downcast_ref::<Numbers>().expect("the numbers").clone();
+        let sums: Vec<u32> = of(In::a).iter().zip(of(In::b).iter()).map(|(a, b)| a + b).collect();
+        io.write_value(Out::sums, Box::new(Arc::new(sums) as Numbers));
     }
 }
 
@@ -418,17 +423,17 @@ fn paired(first: Option<&str>, second: Option<&str>, source: Option<&str>) -> (B
         let down = |w: &[u32], _: Option<mr_core::Value>, _: mr_core::PartBits| Box::new(Arc::new(w.to_vec()) as Numbers) as mr_core::Value;
         Port::of::<Numbers>(name).stored(Stored::new(1, up, down)).splits_as_stored(Across::Never).splits::<Dealt>()
     };
-    let writes = vec![Write::Output { port: 0, how: Out::One }];
+    let writes = vec![Write::Output { port: 0, how: mr_core::Out::One }];
     let given = Component {
         outputs: vec![port("numbers")],
         functions: vec![FnDecl { writes: writes.clone(), apis: vec!["scalar"], ..FnDecl::new("f", Domain::Once) }],
         ..Component::new("The numbers to COUNT.", mr_core::node_maker(|_| Box::new(Counted)))
     };
-    let reads = vec![Read::Input { input: 0, how: Access::AtOwn }, Read::Input { input: 1, how: Access::AtOwn }];
+    let reads = vec![In::a.read(Access::AtOwn), In::b.read(Access::AtOwn)];
     let paired = Component {
         inputs: vec![port("a"), port("b")],
         outputs: vec![port("sums")],
-        functions: vec![FnDecl { reads, writes, apis: vec!["scalar"], ..FnDecl::new("f", Domain::Items { input: 0 }) }],
+        functions: vec![FnDecl { reads, writes, apis: vec!["scalar"], ..FnDecl::new("f", In::a.items()) }],
         ..Component::new("Numbers summed pair by pair.", mr_core::node_maker(|_| Box::new(Paired)))
     };
     let mut lib = mr_parts::library();

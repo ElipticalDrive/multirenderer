@@ -10,7 +10,8 @@ use crate::edges::{
     ray_query::{self, Held, Hit, Members, laid},
     camera_data,
 };
-use mr_core::{Extent, Access, Combine, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
+use crate::nodes::face_hits::{In, Out};
+use mr_core::{Access, Combine, Component, DynNode, FnDecl, InputRole, Io, OutputRole};
 
 pub struct Node {
     tmax: f32,
@@ -137,14 +138,14 @@ ray_query::holdings!(hits<C: Camera>(node: &Node, i: u32, count: u32, screen: [u
 impl Node {
     fn run(&self, io: &mut Io) {
         let held = Held::new(self.held);
-        let cam: &camera::Value = io.input(0);
-        let faces: &faces::Value = io.input(1);
+        let cam: &camera::Value = io.read(In::camera);
+        let faces: &faces::Value = io.read(In::faces);
         let screen = io.extent;
         let (values, near) = ray_query::nearest_wins(held, io, faces.iter(), |i, count, face, landed| {
             hits(self, i, count, screen, &**cam, face, landed, (held, held))
         });
-        io.put::<laid::Value>(0, Arc::new(laid::HitField::of(held.bits(), &values)));
-        ray_query::put_distances(io, &near);
+        io.write::<laid::Value>(Out::hits, Arc::new(laid::HitField::of(held.bits(), &values)));
+        ray_query::put_distances(io, Out::hits, &near);
     }
 }
 
@@ -158,13 +159,13 @@ pub type Is<'s> = crate::nodes::face_hits::FaceHits<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![camera::port("camera"), faces::port("faces"), camera_data::port("view")],
-        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>("hits").gives(ray_query::ORIENTATION))],
+        inputs: vec![camera::port(In::camera), faces::port(In::faces), camera_data::port(In::view)],
+        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).gives(ray_query::ORIENTATION))],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::Calls }, Read::Input { input: 1, how: Access::AtOwn }],
-            writes: vec![Write::Output { port: 0, how: Out::Scatter(Combine::Nearest, Extent { input: 2, shape: &camera_data::PIXELS }) }],
+            reads: vec![In::camera.read(Access::Calls), In::faces.read(Access::AtOwn)],
+            writes: vec![Out::hits.write(mr_core::Out::Scatter(Combine::Nearest, In::view.extent(&camera_data::PIXELS)))],
             apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("hits", Domain::Items { input: 1 })
+            ..FnDecl::new("hits", In::faces.items())
         }],
         code: vec![("wgsl", WGSL), ("scalar", ray_query::holdings_code!("hits", "hits"))],
         meta: &[("is", "technique")],
@@ -172,7 +173,7 @@ pub fn component() -> Component {
         loss: ray_query::CAST_ON_DEVICE,
         ..Component::new(
             "The nearest front face hit through each pixel, faces scattered into the screen.",
-            mr_core::node_maker(|k| Box::new(Node { tmax: camera_data::far(k), held: ray_query::held_out(k, 0) })),
+            mr_core::node_maker(|k| Box::new(Node { tmax: camera_data::far(k), held: ray_query::held_out(k, Out::hits) })),
         )
     }
 }

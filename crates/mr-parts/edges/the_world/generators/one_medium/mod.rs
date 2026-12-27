@@ -4,13 +4,14 @@
 use std::sync::Arc;
 
 use crate::edges::the_world::lighting::media::{self, Medium};
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Write};
+use crate::nodes::media_source::Out;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, KnobDecl, OutputRole};
 
 struct Node(Medium);
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put::<media::Value>(0, Arc::new(vec![self.0]));
+        io.write::<media::Value>(Out::media, Arc::new(vec![self.0]));
     }
 }
 
@@ -19,10 +20,10 @@ pub type Is<'s> = crate::nodes::media_source::MediaSource<'s>;
 pub fn component() -> Component {
     let density = KnobDecl { name: "density", default: Some(0.02), doc: "the medium's density per unit of distance", range: Some((0.0, 2.0)), ..Default::default() };
     Component {
-        outputs: vec![crate::edges::the_world::port("media").gives("lighting.media")],
+        outputs: vec![crate::edges::the_world::port(Out::media).gives("lighting.media")],
         knobs: vec![density],
         functions: vec![FnDecl {
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            writes: vec![Out::media.write(mr_core::Out::One)],
             apis: vec!["scalar"],
             ..FnDecl::new("media", Domain::Once)
         }],

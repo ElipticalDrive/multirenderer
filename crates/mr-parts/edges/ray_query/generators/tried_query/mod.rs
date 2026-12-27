@@ -10,7 +10,10 @@ use crate::edges::{
     triangles::{self, kept::Kept},
 };
 use crate::tree_mesh::Nearest;
-use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Ray, Read, Write};
+use crate::nodes::triangles_query::{In, Out};
+use mr_core::{
+    Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole, Ray, Read, Write,
+};
 
 /// The triangles, and how far past a hit the point naming its cell is taken.
 pub struct Mesh(triangles::Value, f32);
@@ -74,9 +77,9 @@ pub struct Node {
 impl DynNode for Node {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
-            self.kept.take(&triangles::input(io, 0));
+            self.kept.take(&triangles::input(io, In::triangles));
         } else {
-            ray_query::put(io, 0, query(self));
+            ray_query::put(io, Out::query, query(self));
         }
     }
     fn words_version(&self) -> u64 {
@@ -97,19 +100,19 @@ impl DynNode for Node {
 /// made here once for it and for this type's generator [`component`].
 pub fn technique() -> Component {
     Component {
-        inputs: vec![triangles::port("triangles")],
-        outputs: vec![ray_query::port("query").gives(ray_query::ORIENTATION).gives(ray_query::WEIGHTS).gives(ray_query::EXIT)],
+        inputs: vec![triangles::port(In::triangles)],
+        outputs: vec![ray_query::port(Out::query).gives(ray_query::ORIENTATION).gives(ray_query::WEIGHTS).gives(ray_query::EXIT)],
         knobs: vec![ray_query::behind_knob(ray_query::BEHIND as f64)],
         functions: vec![
             FnDecl {
-                reads: vec![Read::Input { input: 0, how: Access::AtAny }],
+                reads: vec![In::triangles.read(Access::AtAny)],
                 writes: vec![Write::State],
                 apis: vec!["scalar"],
                 ..FnDecl::new("update", Domain::Once)
             },
             FnDecl {
                 reads: vec![Read::State],
-                writes: vec![Write::Output { port: 0, how: Out::Callable }],
+                writes: vec![Out::query.write(mr_core::Out::Callable)],
                 apis: vec!["scalar", "wgsl"],
                 ..FnDecl::new("query", Domain::Open)
             },

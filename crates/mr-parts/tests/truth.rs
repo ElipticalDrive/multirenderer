@@ -17,11 +17,16 @@
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use mr_core::check::{Sampling, TRUTH, Score, check};
-use mr_core::{BuiltStructure, Component, Domain, DynNode, Element, Io, Library, Meaning, Options, Out, Write};
+use mr_core::{
+    BuiltStructure, Component, Domain, DynNode, Element, Io, Library, Meaning, Options, OutputRole,
+    Write,
+};
 use mr_parts::image::Rgb;
 use mr_parts::planted::Words;
 use mr_parts::planted::changing::{self, KEPT, WHOLE};
 use mr_testing::{around::around, behind_the_output, end, made, structure};
+
+mr_core::roles! { in { colour } out { truth, levels, colour } }
 
 /// The library with reference `r` giving a truth every word two above its output's, and a copy of
 /// `r` (its own truth not stated) compared with it, named `copy`, stating technique `t`'s
@@ -41,7 +46,7 @@ fn planted(t: &'static str, r: &'static str, copy: &'static str) -> (Library, Ar
             let stored = out.stored.unwrap();
             let truth = mr_core::Port { name: "truth", ..out.clone() }.truth_of(out.name);
             let functions = c.functions.iter().cloned().map(|mut f| {
-                f.writes.push(Write::Output { port: 1, how: Out::One });
+                f.writes.push(Out::truth.write(mr_core::Out::One));
                 f
             });
             let (new, far) = (c.new.clone(), far.clone());
@@ -50,10 +55,10 @@ fn planted(t: &'static str, r: &'static str, copy: &'static str) -> (Library, Ar
                 functions: functions.collect(),
                 new: mr_core::node_maker(move |k| {
                     let far = far.clone();
-                    // The truth made from output 0, through its stored form.
+                    // The truth made from what it gives, through its stored form.
                     around(new(k), move |inner, function, io| {
                         inner.call(function, io);
-                        let Some(value) = io.output(0) else { return };
+                        let Some(value) = io.written(Out::levels) else { return };
                         let own = (stored.upload)(value);
                         let words: Vec<u32> = own.iter().map(|w| w.wrapping_add(2)).collect();
                         let (measure, n) = (stored.measure.expect("a type stating a measure"), stored.words);
@@ -62,7 +67,7 @@ fn planted(t: &'static str, r: &'static str, copy: &'static str) -> (Library, Ar
                                 far.fetch_max(d.steps.expect("a measure in steps"), Ordering::Relaxed);
                             }
                         }
-                        io.put_value(1, (stored.download)(&words, None, stored.held));
+                        io.write_value(Out::truth, (stored.download)(&words, None, stored.held));
                     })
                 }),
                 ..c
@@ -171,9 +176,9 @@ struct Works(Worked, Words);
 
 impl DynNode for Works {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let words = (self.1.upload)(io.value(0).expect("fed"));
+        let words = (self.1.upload)(io.read_value(In::colour).expect("fed"));
         let given: Vec<Rgb> = words.chunks(Rgb::WORDS).map(Rgb::read).collect();
-        io.put_value(0, value(self.1, &(self.0)(&given, io.extent)));
+        io.write_value(Out::colour, value(self.1, &(self.0)(&given, io.extent)));
     }
 }
 
@@ -185,7 +190,7 @@ impl DynNode for Stripes {
         let [w, h] = io.extent;
         let given: Vec<Rgb> = (0..w * h).map(|i| Rgb([(i % w / 3 % 2) as f32, 0.5, 0.25])).collect();
         let values = if function == 0 { given } else { (self.0)(&given, [w, h]) };
-        io.put_value(function, value(self.1, &values));
+        io.write_value([Out::colour, Out::truth][function], value(self.1, &values));
     }
 }
 

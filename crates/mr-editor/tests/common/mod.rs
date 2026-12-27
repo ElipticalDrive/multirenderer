@@ -575,12 +575,12 @@ pub fn near_only() -> mr_core::Library {
     c.knobs.push(mr_core::KnobDecl { name: "reach", default: Some(1000.0), doc: "planted", ..mr_core::KnobDecl::NONE });
     c.functions.iter_mut().for_each(|f| f.apis = vec!["scalar"]);
     c.code = vec![];
-    let (new, view) = (c.new.clone(), c.inputs[0].stored.expect("a view is stored"));
+    let (new, from, view) = (c.new.clone(), c.inputs[0].role(), c.inputs[0].stored.expect("a view is stored"));
     let x = view.fields.iter().find(|f| f.name == "x").expect("where the eye is").word;
     c.new = mr_core::node_maker(move |k| {
         let reach = k.get("reach");
         mr_testing::around::around(new(k), move |inner, function, io| {
-            if f64::from(f32::from_bits((view.upload)(io.value(0).expect("a view"))[x])) > reach {
+            if f64::from(f32::from_bits((view.upload)(io.read_value(from).expect("a view"))[x])) > reach {
                 mr_core::refuse("an eye too far off");
             }
             inner.call(function, io);

@@ -5,13 +5,14 @@
 use std::any::TypeId;
 
 use mr_core::{
-    Component, Domain, DynNode, FnDecl, Io, Out, Write,
-    structure::{Build, Structure},
+    Component, Domain, DynNode, FnDecl, Io, structure::{Build, Structure}, OutputRole,
 };
 use mr_parts::{
     edges::the_world::{self, lighting::sky::Lights},
     nodes::lights_source::LightsSource,
 };
+
+mr_core::roles! { out { sky } }
 
 #[allow(dead_code)]
 #[path = "own.rs"]
@@ -27,7 +28,7 @@ struct Sky;
 
 impl DynNode for Sky {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put::<Lights>(0, lights());
+        io.write::<Lights>(Out::sky, lights());
     }
 }
 
@@ -35,9 +36,9 @@ impl DynNode for Sky {
 pub fn sky() -> Component {
     Component {
         is: Some(TypeId::of::<LightsSource>()),
-        outputs: vec![the_world::port("sky").gives("lighting.sky")],
+        outputs: vec![the_world::port(Out::sky).gives("lighting.sky")],
         functions: vec![FnDecl {
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            writes: vec![Out::sky.write(mr_core::Out::One)],
             apis: vec!["scalar"],
             ..FnDecl::new("lights", Domain::Once)
         }],

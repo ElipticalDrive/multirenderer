@@ -48,11 +48,14 @@ use mr_core::guard::Records;
 use mr_core::sample::{Feeds, NODES, draws, sample, sample_from, sizes};
 use mr_core::structure::{NodeSpec, Structure, written};
 use mr_core::{
-    Access, Builds, Component, Domain, DynNode, EdgeHow, EdgeOf, FnDecl, BuiltStructure, InputElement, Io, Library, Meaning, Merge,
-    MetaField, MetaValue, NodeType, Options, Out, Port, Program, Read, Stored, UnitSpec, Write, input, Why,
+    Access, Builds, Component, Domain, DynNode, EdgeHow, EdgeOf, FnDecl, BuiltStructure,
+    InputElement, InputRole, Io, Library, Meaning, Merge, MetaField, MetaValue, NodeType, Options,
+    Port, PortRole, Program, Read, Stored, UnitSpec, Write, input, Why,
 };
 use std::sync::OnceLock;
 use std::time::Duration;
+
+mr_core::roles! { in { r#in } out { out } }
 
 /// Seeds sampled by default.
 const SEEDS: u64 = 100;
@@ -897,10 +900,10 @@ impl DynNode for Hands {
     fn call(&mut self, _: usize, io: &mut Io) {
         let stored = parted().1.holding(self.held).stored.unwrap();
         let words = match self.reads {
-            true => (stored.upload)(io.value(0).expect("connected")),
+            true => (stored.upload)(io.read_value(In::r#in).expect("connected")),
             false => words(self.held),
         };
-        io.put_value(0, (stored.download)(&words, None, stored.held));
+        io.write_value(Out::out, (stored.download)(&words, None, stored.held));
     }
 }
 
@@ -911,7 +914,7 @@ fn hands(inputs: Vec<Port>, output: Port, new: fn(&mr_core::Knobs) -> Box<dyn Dy
         outputs: vec![output],
         functions: vec![FnDecl {
             reads,
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            writes: vec![Write::Output { port: 0, how: mr_core::Out::One }],
             apis: mr_parts::library().native_apis(),
             ..FnDecl::new("hand", Domain::Once)
         }],
@@ -923,7 +926,7 @@ fn hands(inputs: Vec<Port>, output: Port, new: fn(&mr_core::Knobs) -> Box<dyn Dy
 fn generator() -> Component {
     let new = |k: &mr_core::Knobs| -> Box<dyn DynNode> {
         let parts = parted().1.parts.clone().unwrap();
-        Box::new(Hands { held: parts.bits(parts.parts.iter().map(|p| p.name).filter(|p| k.output_holds(0, p))), reads: false })
+        Box::new(Hands { held: parts.bits(parts.parts.iter().map(|p| p.name).filter(|p| k.gives(Out::out, p))), reads: false })
     };
     let parts = parted().1.parts.clone().unwrap().parts;
     let out = parts.iter().fold(Port { name: "out", ..parted().1.clone() }, |p, part| p.gives(part.name));
@@ -1086,12 +1089,12 @@ struct Drops(u32, fn(u32) -> bool);
 impl DynNode for Drops {
     fn call(&mut self, _: usize, io: &mut Io) {
         let stored = parted().1.holding(mr_core::PartBits::MAX).stored.unwrap();
-        let mut words = (stored.upload)(io.value(0).expect("connected"));
+        let mut words = (stored.upload)(io.read_value(In::r#in).expect("connected"));
         if (self.1)(self.0) {
             words.truncate(words.len() - stored.words);
         }
         self.0 += 1;
-        io.put_value(0, (stored.download)(&words, None, stored.held));
+        io.write_value(Out::out, (stored.download)(&words, None, stored.held));
     }
 }
 
@@ -1101,15 +1104,16 @@ fn counts() -> Component {
     hands(r.inputs, r.outputs[0].clone(), |_| Box::new(Drops(0, |calls| calls > 0)))
 }
 
-/// Hands on the cells of the picture it is called for, the first element of each call another.
-struct Marks(Stored);
+/// Hands on, from the one port to the other, the cells of the picture it is called for, the first
+/// element of each call another.
+struct Marks(Stored, [PortRole; 2]);
 
 impl DynNode for Marks {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let (all, n) = ((self.0.upload)(io.value(0).expect("connected")), self.0.words);
+        let (all, n) = ((self.0.upload)(io.read_value(self.1[0]).expect("connected")), self.0.words);
         let mut words: Vec<u32> = io.indices().flat_map(|i| &all[i as usize * n..][..n]).copied().collect();
         words.iter_mut().take(1).for_each(|w| *w = 7f32.to_bits());
-        io.put_value(0, (self.0.download)(&words, None, self.0.held));
+        io.write_value(self.1[1], (self.0.download)(&words, None, self.0.held));
     }
 }
 
@@ -1117,24 +1121,26 @@ impl DynNode for Marks {
 /// for the host is [`Marks`]: what it gives depends on where it runs.
 fn skewed() -> Component {
     let c = mr_parts::library().component("tone_curve").unwrap();
-    let stored = c.inputs[0].stored.unwrap();
-    Component { new: mr_core::node_maker(move |_| Box::new(Marks(stored))), ..c }
+    let (stored, ports) = (c.inputs[0].stored.unwrap(), [c.inputs[0].role(), c.outputs[0].role()]);
+    Component { new: mr_core::node_maker(move |_| Box::new(Marks(stored, ports))), ..c }
 }
 
 /// A picture handed on by [`Marks`]: over pieces it is not what it is over the whole.
 fn marks() -> Component {
     let c = mr_parts::library().component("tone_curve").unwrap();
     let stored = c.inputs[0].stored.unwrap();
+    let (from, to) = (Port { name: "in", ..c.inputs[0].clone() }, Port { name: "out", ..c.inputs[0].clone() }.carries("in"));
+    let ports = [from.role(), to.role()];
     Component {
-        inputs: vec![Port { name: "in", ..c.inputs[0].clone() }, c.inputs[1].clone()],
-        outputs: vec![Port { name: "out", ..c.inputs[0].clone() }.carries("in")],
+        inputs: vec![from, c.inputs[1].clone()],
+        outputs: vec![to],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::AtOwn }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::r#in.read(Access::AtOwn)],
+            writes: vec![Write::Output { port: 0, how: mr_core::Out::One }],
             apis: vec!["scalar"],
             ..FnDecl::new("mark", c.functions[0].domain)
         }],
-        ..Component::new("Marks a picture.", mr_core::node_maker(move |_| Box::new(Marks(stored))))
+        ..Component::new("Marks a picture.", mr_core::node_maker(move |_| Box::new(Marks(stored, ports))))
     }
 }
 

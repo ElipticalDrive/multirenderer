@@ -14,13 +14,14 @@
 use std::sync::Arc;
 
 use crate::edges::the_world::lighting::lights::{self, day::{self, Day}};
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, Out, Write};
+use crate::nodes::light_list_source::Out;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, OutputRole};
 
 struct Node(Day, f32);
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        io.put::<lights::Value>(0, Arc::new(vec![day::sun_light(&self.0, self.1)]));
+        io.write::<lights::Value>(Out::lights, Arc::new(vec![day::sun_light(&self.0, self.1)]));
     }
 }
 
@@ -28,10 +29,10 @@ pub type Is<'s> = crate::nodes::light_list_source::LightListSource<'s>;
 
 pub fn component() -> Component {
     Component {
-        outputs: vec![crate::edges::the_world::port("lights").gives("lighting.lights")],
+        outputs: vec![crate::edges::the_world::port(Out::lights).gives("lighting.lights")],
         knobs: day::knobs(Day { hour: 12.0, latitude: 45.0, day: 80.0 }).into_iter().chain([day::size_knob(0.0)]).collect(),
         functions: vec![FnDecl {
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            writes: vec![Out::lights.write(mr_core::Out::One)],
             apis: vec!["scalar"],
             ..FnDecl::new("lights", Domain::Once)
         }],

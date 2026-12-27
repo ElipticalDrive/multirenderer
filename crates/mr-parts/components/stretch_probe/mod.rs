@@ -13,7 +13,8 @@ use crate::edges::{
 };
 use crate::random::{exact, hash};
 use crate::setting;
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
+use crate::nodes::stretch_samples::{In, Out};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole};
 
 const WGSL: &str = concat!(
     crate::random::hash_wgsl!(),
@@ -59,10 +60,10 @@ pub fn samples<S: Stretches + ?Sized, C: Camera + ?Sized>(node: &Node, px: [u32;
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let (stretch, cam) = (io.input::<medium_stretch::Value>(0).clone(), io.input::<camera::Value>(2).clone());
+        let (stretch, cam) = (io.read::<medium_stretch::Value>(In::stretch).clone(), io.read::<camera::Value>(In::camera).clone());
         let extent = io.extent;
         let out = Field::from_fn(io, |px| samples(self, px, extent, &*stretch, &*cam));
-        io.put::<field::Value<Sample>>(0, Arc::new(out));
+        io.write::<field::Value<Sample>>(Out::samples, Arc::new(out));
     }
 }
 
@@ -70,18 +71,18 @@ pub type Is<'s> = crate::nodes::stretch_samples::StretchSamples<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![medium_stretch::port("stretch"), camera_data::port("view"), camera::port("camera")],
-        outputs: vec![field::port::<Sample>("samples")],
+        inputs: vec![medium_stretch::port(In::stretch), camera_data::port(In::view), camera::port(In::camera)],
+        outputs: vec![field::port::<Sample>(Out::samples)],
         knobs: vec![
             setting::seed(1.0, "which stretches and media"),
             setting::size("range", 32.0, (1.0, 65536.0), "stretches start within this distance of the eye and are at most this long"),
             setting::size("media", 5.0, (1.0, 64.0), "how many of the world's media are asked of, from the first"),
         ],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::Calls }, Read::Input { input: 2, how: Access::Calls }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::stretch.read(Access::Calls), In::camera.read(Access::Calls)],
+            writes: vec![Out::samples.write(mr_core::Out::One)],
             apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("samples", Domain::Grid(Extent { input: 1, shape: &camera_data::PIXELS }))
+            ..FnDecl::new("samples", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
         }],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{samples}"))],
         meta: &[("is", "probe")],

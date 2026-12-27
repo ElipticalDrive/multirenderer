@@ -5,10 +5,15 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 
-use mr_core::{Access, BuiltStructure, Category, Component, Domain, DynNode, FnDecl, Io, Library, Options, Out, Port, Program, Read, Stored, Structure, Write};
+use mr_core::{
+    Access, BuiltStructure, Category, Component, Domain, DynNode, FnDecl, InputRole, Io, Library,
+    Options, OutputRole, Port, Program, Stored, Structure,
+};
 
 use crate::edges::the_world::{self, geometry, world_state::{self, Entry, Mark, State}};
 use crate::edges::voxel_volume::{self, VoxelVolume, kept};
+
+mr_core::roles! { in { volume } out { materials } }
 
 /// Materials, one a cell asked: a type of this test's own.
 type Materials = Arc<Vec<u32>>;
@@ -31,10 +36,10 @@ struct Asks;
 
 impl DynNode for Asks {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let volume: &voxel_volume::Value = io.input(0);
+        let volume: &voxel_volume::Value = io.read(In::volume);
         let cells = ASKED.flat_map(|z| ASKED.flat_map(move |y| ASKED.map(move |x| [x, y, z])));
         let materials: Vec<u32> = cells.map(|c| volume.material(c).into()).collect();
-        io.put(0, Arc::new(materials) as Materials);
+        io.write(Out::materials, Arc::new(materials) as Materials);
     }
 }
 
@@ -43,11 +48,11 @@ fn asking() -> Library {
     let mut lib = crate::library();
     let native: Vec<&str> = lib.native_apis();
     let asks = move || Component {
-        inputs: vec![voxel_volume::port("volume")],
+        inputs: vec![voxel_volume::port(In::volume)],
         outputs: vec![materials("materials")],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::Calls }],
-            writes: vec![Write::Output { port: 0, how: Out::One }],
+            reads: vec![In::volume.read(Access::Calls)],
+            writes: vec![Out::materials.write(mr_core::Out::One)],
             apis: native.clone(),
             ..FnDecl::new("ask", Domain::Once)
         }],

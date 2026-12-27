@@ -13,11 +13,12 @@ use std::time::{Duration, Instant};
 use mr_core::structure::{Gate, GroupSpec, InputSpec};
 use mr_testing::{built, group_of, input_node, link, node_of, show, wired};
 use mr_core::{
-    Access, Category, Component, Domain, DynNode, FnDecl, BuiltStructure, Io, Knobs, Library, Need, Out, Parts, Port, Program, Read, Stored,
-    TypePart, Value, Write,
-    groups::Join,
+    Access, Category, Component, Domain, DynNode, FnDecl, BuiltStructure, Io, Knobs, Library, Need,
+    Parts, Port, PortRole, Program, Read, Stored, TypePart, Value, Write, groups::Join,
     structure::{Group, Node, Output, Structure, written}, Why,
 };
+
+mr_core::roles! { in { n, p } out { out, u, v } }
 
 struct Nest;
 struct Inner;
@@ -93,7 +94,7 @@ fn number(name: &'static str) -> Port {
 fn once(inputs: Vec<Port>, outputs: Vec<Port>, pure: bool, new: impl Fn(&Knobs) -> Box<dyn DynNode> + Send + Sync + 'static) -> Component {
     let f = FnDecl {
         reads: (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect(),
-        writes: (0..outputs.len()).map(|port| Write::Output { port, how: Out::One }).collect(),
+        writes: (0..outputs.len()).map(|port| Write::Output { port, how: mr_core::Out::One }).collect(),
         pure,
         apis: vec![native()],
         ..FnDecl::new("f", Domain::Once)
@@ -101,15 +102,15 @@ fn once(inputs: Vec<Port>, outputs: Vec<Port>, pure: bool, new: impl Fn(&Knobs) 
     Component { inputs, outputs, functions: vec![f], ..Component::new("A planted part.", mr_core::node_maker(new)) }
 }
 
-/// Gives `u` 3 (`U`), `v` 5 (`V`), `plain` 7 (`Plain`), each asked for by its place.
-struct Give(&'static [u32]);
+/// Gives `u` 3 (`U`), `v` 5 (`V`), `plain` 7 (`Plain`), each at the output beside it.
+struct Give(&'static [(Out, u32)]);
 impl DynNode for Give {
     fn call(&mut self, _: usize, io: &mut Io) {
-        for (o, w) in self.0.iter().enumerate() {
+        for (to, w) in self.0 {
             match w {
-                3 => io.put(o, U(3)),
-                5 => io.put(o, V(5)),
-                _ => io.put(o, Plain(7)),
+                3 => io.write(*to, U(3)),
+                5 => io.write(*to, V(5)),
+                _ => io.write(*to, Plain(7)),
             }
         }
     }
@@ -123,7 +124,7 @@ impl<T: Word> DynNode for Count<T> {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         self.0 += 1;
-        io.put(0, T::new(self.0));
+        io.write(Out::out, T::new(self.0));
     }
 }
 
@@ -153,21 +154,21 @@ impl DynNode for Held {
     fn call(&mut self, _: usize, io: &mut Io) {
         held();
         self.0 += 1;
-        io.put(0, V(self.0));
+        io.write(Out::out, V(self.0));
     }
 }
 
 /// Its value's words, each 1000 times the one after.
-struct Sum(Vec<usize>);
+struct Sum(Vec<PortRole>);
 impl DynNode for Sum {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let word = |i: &usize| {
-            let v = io.value(*i).expect("bound");
+        let word = |i: &PortRole| {
+            let v = io.read_value(*i).expect("bound");
             let of = [v.downcast_ref::<U>().map(Word::get), v.downcast_ref::<V>().map(Word::get), v.downcast_ref::<Plain>().map(Word::get)];
             of.into_iter().flatten().next().expect("a word")
         };
         let sum: u32 = self.0.iter().map(word).fold(0, |s, w| s * 1000 + w);
-        io.put(0, sum);
+        io.write(Out::out, sum);
     }
 }
 
@@ -175,8 +176,8 @@ impl DynNode for Sum {
 struct Passes;
 impl DynNode for Passes {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let n = *io.input::<u32>(0);
-        io.put(0, n);
+        let n = *io.read::<u32>(In::n);
+        io.write(Out::out, n);
     }
 }
 
@@ -186,29 +187,29 @@ fn named(p: Port, name: &'static str) -> Port {
 
 fn read_inner(p: Port) -> Component {
     let p = p.reads("u").reads("v");
-    once(vec![p], vec![number("out")], true, |k| Box::new(Sum(vec![k.member_in(0, "u").unwrap(), k.member_in(0, "v").unwrap()])))
+    once(vec![p], vec![number("out")], true, |k| Box::new(Sum(vec![k.member_read(In::p, "u").unwrap(), k.member_read(In::p, "v").unwrap()])))
 }
 
 fn library() -> Library {
     let mut lib = mr_parts::library();
     let count = |t: fn() -> Component| mr_core::component_maker(t);
     lib.components_mut().extend([
-        ("give_u", count(|| once(vec![], vec![named(word::<U>(), "out")], true, |_| Box::new(Give(&[3]))))),
-        ("give_v", count(|| once(vec![], vec![named(word::<V>(), "out")], true, |_| Box::new(Give(&[5]))))),
-        ("give_plain", count(|| once(vec![], vec![named(word::<Plain>(), "out")], true, |_| Box::new(Give(&[7]))))),
-        ("give_both", count(|| once(vec![], vec![named(word::<U>(), "u"), named(word::<V>(), "v")], true, |_| Box::new(Give(&[3, 5]))))),
+        ("give_u", count(|| once(vec![], vec![named(word::<U>(), "out")], true, |_| Box::new(Give(&[(Out::out, 3)]))))),
+        ("give_v", count(|| once(vec![], vec![named(word::<V>(), "out")], true, |_| Box::new(Give(&[(Out::out, 5)]))))),
+        ("give_plain", count(|| once(vec![], vec![named(word::<Plain>(), "out")], true, |_| Box::new(Give(&[(Out::out, 7)]))))),
+        ("give_both", count(|| once(vec![], vec![named(word::<U>(), "u"), named(word::<V>(), "v")], true, |_| Box::new(Give(&[(Out::u, 3), (Out::v, 5)]))))),
         ("count_u", count(|| once(vec![], vec![named(word::<U>(), "out")], false, |_| Box::new(Count::<U>(0, false, Default::default()))))),
         ("count_v", count(|| once(vec![], vec![named(word::<V>(), "out")], false, |_| Box::new(Count::<V>(0, true, Default::default()))))),
         ("held_v", count(|| once(vec![], vec![named(word::<V>(), "out")], false, |_| Box::new(Held(0))))),
         ("held_number", count(|| once(vec![number("n")], vec![number("out")], true, |_| Box::new(HeldPasses)))),
-        ("read_u", count(|| once(vec![named(word::<U>(), "u")], vec![number("out")], true, |_| Box::new(Sum(vec![0]))))),
+        ("read_u", count(|| once(vec![named(word::<U>(), "u")], vec![number("out")], true, |_| Box::new(Sum(vec![number("u").role()]))))),
         ("read_inner", count(|| read_inner(inner("p")))),
         ("read_arriving", count(|| read_inner(Port { need: Need::Always, ..inner("p") }))),
         ("read_number", count(|| once(vec![number("n")], vec![number("out")], true, |_| Box::new(Passes)))),
-        ("read_part", count(|| once(vec![inner("p").reads("v")], vec![number("out")], true, |k| Box::new(Sum(vec![k.member_in(0, "v").unwrap()]))))),
+        ("read_part", count(|| once(vec![inner("p").reads("v")], vec![number("out")], true, |k| Box::new(Sum(vec![k.member_read(In::p, "v").unwrap()]))))),
         ("read_nest", count(|| once(vec![nest("p").reads("inner.u").reads("inner.v").reads("plain")], vec![number("out")], true, |k| {
-            let i = k.member_in(0, "inner").unwrap();
-            Box::new(Sum(vec![k.member_in(i, "u").unwrap(), k.member_in(i, "v").unwrap(), k.member_in(0, "plain").unwrap()]))
+            let i = k.member_read(In::p, "inner").unwrap();
+            Box::new(Sum(vec![k.member_read(i, "u").unwrap(), k.member_read(i, "v").unwrap(), k.member_read(In::p, "plain").unwrap()]))
         }))),
     ]);
     lib

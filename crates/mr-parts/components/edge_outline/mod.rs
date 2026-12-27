@@ -10,6 +10,7 @@
 use crate::edges::field::knobs::outline;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
+use crate::nodes::tone::{In, Out};
 use mr_core::Component;
 
 /// The outlined colour of pixel `px` of `colours`, a frame `size` large, at `strength`.
@@ -53,16 +54,16 @@ pub fn outlined(node: &Node, px: [u32; 2], size: [u32; 2], colours: &field::Valu
     outline(&colours.values, px, size, node.strength)
 }
 
-crate::called::called!(Node, field::window::run, outlined);
+crate::called::called!(Node, field::window::run, (In::colour, Out::colour), outlined);
 
 pub type Is<'s> = crate::nodes::tone::Tone<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![field::port::<Rgb>("colour"), camera_data::port("view")],
-        outputs: vec![field::port::<Rgb>("colour").carries("colour")],
+        inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
         knobs: vec![outline::strength(1.0)],
-        functions: vec![field::window::function("outlined", &camera_data::PIXELS, vec!["scalar", "wgsl"])],
+        functions: vec![field::window::function("outlined", In::colour, In::view, Out::colour, &camera_data::PIXELS, vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{outlined}"))],
         meta: &[("is", "technique"), ("effect", "outlining")],
         // Rounding: the measure of a strong edge is a sum in another order than the reference's,

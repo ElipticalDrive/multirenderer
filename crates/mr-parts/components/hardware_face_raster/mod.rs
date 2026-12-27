@@ -2,7 +2,8 @@
 //! camera bounds it to, every pixel's ray is met with the face exactly, and the nearest hit per
 //! pixel wins (a scatter). Back faces are skipped. Nothing hit: `Hit::MISS`.
 use crate::edges::{camera, faces, camera_data, field, ray_query};
-use mr_core::{Extent, Access, Combine, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
+use crate::nodes::face_hits::{In, Out};
+use mr_core::{Access, Combine, Component, DynNode, FnDecl, InputRole, Io, OutputRole};
 
 struct Node;
 
@@ -67,13 +68,13 @@ pub type Is<'s> = crate::nodes::face_hits::FaceHits<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![camera::port("camera"), faces::port("faces"), camera_data::port("view")],
-        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>("hits").gives(ray_query::ORIENTATION))],
+        inputs: vec![camera::port(In::camera), faces::port(In::faces), camera_data::port(In::view)],
+        outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).gives(ray_query::ORIENTATION))],
         functions: vec![FnDecl {
-            reads: vec![Read::Input { input: 0, how: Access::Calls }, Read::Input { input: 1, how: Access::AtOwn }],
-            writes: vec![Write::Output { port: 0, how: Out::Scatter(Combine::Nearest, Extent { input: 2, shape: &camera_data::PIXELS }) }],
+            reads: vec![In::camera.read(Access::Calls), In::faces.read(Access::AtOwn)],
+            writes: vec![Out::hits.write(mr_core::Out::Scatter(Combine::Nearest, In::view.extent(&camera_data::PIXELS)))],
             apis: vec!["wgsl"],
-            ..FnDecl::new("hits", Domain::Items { input: 1 })
+            ..FnDecl::new("hits", In::faces.items())
         }],
         code: vec![("wgsl", WGSL)],
         meta: &[("is", "technique")],

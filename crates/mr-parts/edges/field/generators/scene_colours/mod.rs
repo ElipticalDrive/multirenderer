@@ -23,7 +23,8 @@ use crate::image::Rgb;
 use crate::random::{hash, uniform};
 use crate::reach::Reach;
 use crate::setting;
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
+use crate::nodes::view_colours::{In, Out};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole};
 
 /// The rays of the truth along each side of a pixel: with twice as many it moves by far less than
 /// the techniques differ (the test below).
@@ -134,14 +135,15 @@ struct Node {
 
 impl DynNode for Node {
     fn call(&mut self, function: usize, io: &mut Io) {
-        let (scene, size) = (Scene::new(self.seed, io.input::<View>(0)), io.extent);
-        let out = if function == 0 {
-            Field::from_fn(io, |px| Rgb(scene.seen(px, size)))
+        let (scene, size) = (Scene::new(self.seed, io.read::<View>(In::view)), io.extent);
+        if function == 0 {
+            let out = Field::from_fn(io, |px| Rgb(scene.seen(px, size)));
+            io.write::<field::Value<Rgb>>(Out::colour, Arc::new(out));
         } else {
             let truth = scene.truth(size, SIDE);
-            Field::from_fn(io, |[x, y]| truth[(y * size[0] + x) as usize])
-        };
-        io.put::<field::Value<Rgb>>(function, Arc::new(out));
+            let out = Field::from_fn(io, |[x, y]| truth[(y * size[0] + x) as usize]);
+            io.write::<field::Value<Rgb>>(crate::truth::Out::truth, Arc::new(out));
+        }
     }
 }
 
@@ -149,14 +151,14 @@ pub type Is<'s> = crate::nodes::view_colours::ViewColours<'s>;
 
 pub fn component() -> Component {
     let colour = FnDecl {
-        reads: vec![Read::Input { input: 0, how: Access::AtAny }],
-        writes: vec![Write::Output { port: 0, how: Out::One }],
+        reads: vec![In::view.read(Access::AtAny)],
+        writes: vec![Out::colour.write(mr_core::Out::One)],
         apis: vec!["scalar"],
-        ..FnDecl::new("colour", Domain::Grid(Extent { input: 0, shape: &camera_data::PIXELS }))
+        ..FnDecl::new("colour", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
     };
     Component {
-        inputs: vec![camera_data::port("view")],
-        outputs: vec![field::port::<Rgb>("colour"), field::port::<Rgb>("truth").truth_of("colour")],
+        inputs: vec![camera_data::port(In::view)],
+        outputs: vec![field::port::<Rgb>(Out::colour), field::port::<Rgb>(crate::truth::Out::truth).truth_of(Out::colour)],
         knobs: vec![setting::seed(1.0, "which scene")],
         functions: field::map::with_truth(colour),
         meta: &[("is", "generator")],
