@@ -762,6 +762,13 @@ impl Program {
                     self.known.way(w).iter().for_each(|f| f.begin_again(nodes));
                     // Taken for the run beginning, it waits there no more.
                     self.arrived_but.push((w, nodes.clone()));
+                } else if self.plan.ports[slot].changes.is_some() && before.is_none() {
+                    // Made of nothing given again: whoever makes it of nothing new gives it again.
+                    // The other states here hold what they took.
+                    let states = (0..self.plan.nodes.len()).filter(|&n| self.holds_state(n));
+                    let others = states.map(|n| &self.plan.nodes[n].id).filter(|id| !nodes.contains(*id)).cloned();
+                    let others = others.collect::<BTreeSet<_>>().into();
+                    self.feeds.iter().for_each(|f| f.owe_for(&self.plan.nodes[w].id, &others));
                 }
             } else if self.own_input(&self.plan.nodes[w].id).is_some() {
                 if none && before.is_none_or(|given| !given.contains(&self.plan.nodes[w].id)) {

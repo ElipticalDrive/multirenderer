@@ -409,6 +409,10 @@ impl Program {
         if self.failed.is_some() {
             return;
         }
+        if std::mem::take(&mut self.takes_nothing) {
+            self.labels.next(vec![]);
+            return;
+        }
         // A value arriving says itself whom it is none for.
         let known = &self.known;
         self.arrived_but.retain(|(n, _)| !known.arrives(*n));
@@ -431,7 +435,9 @@ impl Program {
         // Made otherwise since the value before, what is made of it starts over.
         match self.contained(|p| p.arrived_since(taken)) {
             Ok(Ok(stale)) => {
-                self.feeds.iter().for_each(|f| f.forget(&stale));
+                // Held since an earlier run it is as stale: nothing is made of it and what is new.
+                self.feeds.iter().for_each(|f| f.drop_stale(&self.known, &mut anew));
+                self.arrived_anew(&anew);
                 labels.retain(|(id, _)| !stale.contains(id));
                 self.labels.next(labels);
             }
@@ -444,8 +450,13 @@ impl Program {
         }
     }
 
-    /// Tells every producer this program reads that it runs, taking nothing: a program run only
-    /// on a value arriving lets them start before its first run. A producer that failed fails
+    /// The next run takes nothing that arrived: it is made of what it holds.
+    pub(crate) fn takes_nothing_next(&mut self) {
+        self.takes_nothing = true;
+    }
+
+    /// Tells every producer this program reads that it runs, taking nothing: a program waiting for
+    /// something new lets them start before its first run. A producer that failed fails
     /// the program with its failure, which its next run gives.
     pub(crate) fn start_producers(&mut self) {
         if self.failed.is_none() {
@@ -453,9 +464,9 @@ impl Program {
         }
     }
 
-    /// Whether a value waits for this program in a queue of any producer it reads.
-    pub(crate) fn value_waits(&self) -> bool {
-        self.feeds.iter().any(asynchronous::Feed::waiting)
+    /// Whether something new waits for this program in a queue of any producer it reads.
+    pub(crate) fn has_news(&self) -> bool {
+        self.feeds.iter().any(asynchronous::Feed::has_news)
     }
 
     /// Per source node of an asynchronous edge, how many of its values have arrived in runs

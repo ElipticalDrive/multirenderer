@@ -636,6 +636,9 @@ pub(crate) struct Run {
     leaving: Vec<End>,
     /// Its nodes, and the features each is made without.
     nodes: Vec<(String, Vec<&'static str>)>,
+    /// Whether what they give follows from what enters alone ([`Component::keeps_nothing`]), no
+    /// edge between them bringing the value of the run before.
+    keeps_nothing: bool,
     inputs: Vec<Entering>,
     outputs: Vec<Leaving>,
     told: Told,
@@ -690,11 +693,15 @@ fn made_by_the_system(_: &crate::Knobs) -> Box<dyn DynNode> {
 impl Run {
     /// What `there` is of `structure` as made for the features requested, no value crossing yet:
     /// the nodes that one leaves out ([`crate::features`]) stand there no more.
-    pub(crate) fn of(there: &There, structure: &BuiltStructure) -> Run {
+    pub(crate) fn of(there: &There, structure: &BuiltStructure, lib: &Library) -> Run {
         let There { machine, section, nodes, knobs, identity, views, entering, heard, leaving } = there;
         let left_out = nodes.iter().filter(|id| !structure.nodes.iter().any(|n| n.id == **id)).cloned().collect();
+        let within = |e: &EdgeSpec| on(nodes, &e.to.node) && structure.sources(&e.from).iter().any(|s| on(nodes, &s.node));
+        let late = structure.edges.iter().any(|e| (e.timing == Timing::Late || e.timing.is_asynchronous()) && within(e));
         let nodes = structure.nodes.iter().filter(|n| on(nodes, &n.id));
+        let same = |n| structure.declared(lib, n).is_some_and(|c| c.keeps_nothing());
         Run {
+            keeps_nothing: !late && nodes.clone().all(same),
             nodes: nodes.map(|n| (n.id.clone(), structure.without(&n.id))).collect(),
             machine: machine.clone(),
             section: *section,
@@ -726,6 +733,11 @@ impl Run {
     /// Whether node `node` stands there.
     pub(crate) fn has(&self, node: &str) -> bool {
         self.nodes.iter().any(|n| n.0 == node)
+    }
+
+    /// Whether what its nodes give follows from what enters alone.
+    pub(crate) fn keeps_nothing(&self) -> bool {
+        self.keeps_nothing
     }
 
     /// Whether no node stands there: it is asked nothing.

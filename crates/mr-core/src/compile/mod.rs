@@ -132,6 +132,8 @@ mod kept_data_tests;
 #[cfg(test)]
 mod labels_tests;
 #[cfg(test)]
+mod news_tests;
+#[cfg(test)]
 mod pace_tests;
 #[cfg(test)]
 mod modes_tests;
@@ -370,6 +372,8 @@ pub struct Program {
     /// state began again since they were made: an arriving node, or an input node holding changes
     /// set before.
     arrived_but: Vec<(usize, crate::asynchronous::Nodes)>,
+    /// The next run takes nothing that arrived ([`Program::takes_nothing_next`]).
+    takes_nothing: bool,
     /// What nodes reading changes that are none for some of those beside others are still to take.
     turns: turns::Turns,
     /// Open functions arriving from another program: where their words arrive, the slot they

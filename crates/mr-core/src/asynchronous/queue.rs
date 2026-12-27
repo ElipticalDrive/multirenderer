@@ -76,6 +76,9 @@ pub(super) struct Line {
     pub(super) restarted: Vec<String>,
     /// The state made of what it gives that began again since its last run began.
     pub(super) begun_again: Vec<Begun>,
+    /// The run of the producer that began last was made for the parts it owed a value
+    /// ([`Line::owes`]) alone: what it finishes is what was given before, given them again.
+    pub(super) again: bool,
     /// Its input nodes among `set` given whole: that replaces what its program still holds of them.
     whole: BTreeSet<String>,
     /// Per source node, how many values of it were given: the number of the last ([`Mark::number`]).
@@ -131,11 +134,24 @@ impl Line {
     }
 
     /// The number of the next value of source node `node`: one more than that of the one before,
-    /// whoever reads it and whatever became of that.
+    /// whoever reads it and whatever became of that; of one given again the one it had.
     pub(super) fn number(&mut self, node: &str) -> u64 {
         let given = self.given.entry(node.into()).or_default();
-        *given += 1;
+        if !self.again || *given == 0 {
+            *given += 1;
+        }
         *given
+    }
+
+    /// Whether a part reading it is owed what was given ([`Queue::owe`]).
+    pub(super) fn owes(&self) -> bool {
+        self.started && self.queues.values().any(|q| !q.unread && q.is_owed())
+    }
+
+    /// The nodes that took what the parts reading it are owed of changes, whichever part they are in.
+    pub(super) fn owes_but(&self) -> Nodes {
+        let owed = self.queues.values().filter(|q| !q.unread && q.is_owed()).filter_map(|q| q.owed.as_ref());
+        owed.flat_map(|but| but.iter().cloned()).collect::<BTreeSet<_>>().into()
     }
 
     /// What the caller set since the last run began, taken.
@@ -290,6 +306,10 @@ pub(super) struct Queue {
     /// Nothing that runs reads what waits here ([`super::producer::mark_read`]): no run of the
     /// part takes it, and none is wanted for it.
     pub(super) unread: bool,
+    /// The part reading it holds nothing of what was given here, and nothing waits: it is new, or
+    /// began anew. A producer with nothing new to make gives it once more what it gave: of changes,
+    /// none for these nodes, which took them.
+    owed: Option<Nodes>,
     pub(super) by: ReadBy,
     /// Per output, how the part reads it.
     asks: Vec<Reads>,
@@ -361,6 +381,7 @@ impl Queue {
             again: None,
             begun_again: vec![],
             unread: false,
+            owed: Some(Nodes::default()),
             by,
             asks,
             heard: None,
@@ -397,6 +418,33 @@ impl Queue {
         self.reads() == Reads::Own && (self.again.is_some() || !self.values.is_empty())
     }
 
+    /// Whether a value waits here, which is new to the part. What makes nobody run is so by a rule of
+    /// its own ([`Queue::asks_anew`], [`Queue::own_waits`]).
+    pub(super) fn has_news(&self) -> bool {
+        !self.runs_nobody() && (self.again.is_some() || !self.values.is_empty())
+    }
+
+    /// The part holds nothing of what was given here, but for what its nodes `but` took of changes.
+    pub(super) fn owe(&mut self, but: &Nodes) {
+        self.owed = Some(match &self.owed {
+            Some(was) => was.intersection(but).cloned().collect::<BTreeSet<_>>().into(),
+            None => but.clone(),
+        });
+    }
+
+    /// `mark`, of what the part is given again here, none for the nodes that took it.
+    pub(super) fn owed(&self, mut mark: Mark) -> Mark {
+        if let Some(but) = self.owed.as_ref().filter(|_| self.of_changes()) {
+            mark.leaves_out(but);
+        }
+        mark
+    }
+
+    /// Whether the part is to be given again what was given here.
+    pub(super) fn is_owed(&self) -> bool {
+        self.owed.is_some() && self.again.is_none() && self.values.is_empty()
+    }
+
     /// Whether anything is asked of the part here.
     pub(super) fn asks(&self) -> bool {
         self.asks.contains(&Reads::Asked)
@@ -424,6 +472,9 @@ impl Queue {
     /// The part began anew, or may have: what it heard is to be heard again.
     pub(super) fn forget_heard(&mut self) {
         self.heard = None;
+        if self.only_asked() {
+            self.owe(&Nodes::default());
+        }
     }
 
     /// It goes on as the queue `now` of a structure compiled anew: read as that says.
@@ -454,6 +505,7 @@ impl Queue {
     /// What is asked of the part takes the place of whatever was and is not heard yet; what asks
     /// for nothing, of nothing.
     pub(super) fn put(&mut self, value: Vec<Words>, mark: Mark) {
+        self.owed = None;
         if self.only_asked() {
             let asked = self.asked(&value);
             if asked.iter().all(|a| a.is_empty()) {
@@ -498,6 +550,13 @@ impl Queue {
         self.taken = before.iter().map(|(q, _)| q.taken).min().unwrap_or(0);
         self.number = before.iter().map(|(q, _)| q.number).max().unwrap_or((0, 0));
         self.replaced = before.iter().map(|(q, _)| q.replaced).max().unwrap_or(0);
+        if self.of_changes() {
+            // Held by the nodes that took them, what was given is owed the others alone.
+            self.owed = None;
+            for (q, none) in &before {
+                q.owed.iter().for_each(|but| self.owe(&but.union(none).cloned().collect::<BTreeSet<_>>().into()));
+            }
+        }
         let most = before.iter().map(|(q, _)| q.values.len() + usize::from(q.again.is_some())).max();
         for (q, none) in before {
             if self.of_changes() {
@@ -543,6 +602,7 @@ impl Queue {
             self.replaced += stale.count();
         }
         let first = self.values.pop_front()?;
+        self.owed = None;
         self.taken += first.count();
         self.hears(&first);
         let mut mark = first.mark;
@@ -595,8 +655,9 @@ impl Queue {
         }
     }
 
-    /// No value waits.
+    /// No value waits, and none the part took is one any more.
     pub(super) fn clear(&mut self) {
+        self.owe(&Nodes::default());
         self.values.clear();
         (self.kept, self.again) = (None, None);
     }

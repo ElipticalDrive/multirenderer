@@ -21,7 +21,7 @@ use super::{
     open::{Gift, HandedClosure, closure_of, gifts},
     producer::{Lines, Paused, Producer, only_inputs, start},
     queue::{PartId, Queue, ReadBy, Reads, Reader, waiting},
-    run::{Arrival, ComesFrom, Feed, Given, Gives, Shared},
+    run::{Arrival, ComesFrom, Feed, Given, Gives, Runs, Shared},
     sections::{After, Sections},
     whole::Whole,
 };
@@ -53,11 +53,24 @@ pub(super) struct Part {
 }
 
 impl Part {
-    /// Whether it is made only of gates (and the nodes standing for what they read): an
-    /// asynchronous node, run only on a value arriving, roused when one joins what it reads.
-    pub(super) fn is_run_on_arrival(&self, gates: &[Gate]) -> bool {
+    /// When it has a next value, by what its functions state of themselves, those of a far
+    /// machine's run too. Open functions arriving are new only as they arrive.
+    pub(super) fn runs(&self, lib: &Library, gates: &[Gate], inputs: &[crate::input::Input]) -> Runs {
         let arrives = |id: &String| self.arrivals.iter().any(|a| a.node == *id);
-        !self.arrivals.is_empty() && self.structure.nodes.iter().all(|n| arrives(&n.id) || gates.iter().any(|g| g.node == n.id && g.far().is_none()))
+        let whole = Whole::new(&self.structure, lib, gates, inputs);
+        let own = || (0..self.structure.nodes.len()).filter(|&n| !arrives(&self.structure.nodes[n].id));
+        if !self.arrivals.is_empty() && own().all(|n| whole.is_on_edge(n)) {
+            return Runs::OnArrival;
+        }
+        let late = |e: &EdgeSpec| e.timing == Timing::Late || e.timing.is_asynchronous() && !arrives(&e.from.node);
+        let pure = |n: usize| {
+            let node = &self.structure.nodes[n];
+            match gates.iter().find(|g| g.node == node.id).and_then(Gate::far) {
+                Some(run) => run.keeps_nothing(),
+                None => whole.component(node).is_some_and(|c| c.keeps_nothing()),
+            }
+        };
+        if !self.structure.edges.iter().any(late) && own().all(pure) { Runs::OnNews } else { Runs::Always }
     }
 }
 

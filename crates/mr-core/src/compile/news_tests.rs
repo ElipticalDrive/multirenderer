@@ -1,0 +1,500 @@
+//! What is new to a section whose functions are all pure, one planted case for each thing that
+//! makes it run once more; and that nothing else does: it stands, its readers holding its last.
+use std::sync::{Arc, Mutex};
+
+use super::*;
+use crate::{
+    Component, Domain, DynNode, FnDecl, InputElement, Io, KnobDecl, Merge, Out, Port, Read, Value, Write, asynchronous::Paused,
+    model::Access, structure::{Gate, Structure},
+};
+
+struct Numbers(Vec<u32>);
+
+fn numbers(name: &'static str) -> Port {
+    let upload = |v: &Value| v.downcast_ref::<Numbers>().expect("numbers").0.clone();
+    Port::of::<Numbers>(name).stored(crate::Stored::new(1, upload, |w, _, _| Box::new(Numbers(w.to_vec()))))
+}
+
+struct Added(Vec<u32>);
+
+/// Numbers to be added, which are changes.
+fn added(name: &'static str) -> Port {
+    let upload = |v: &Value| v.downcast_ref::<Added>().expect("changes").0.clone();
+    Port::of::<Added>(name).stored(crate::Stored::new(1, upload, |w, _, _| Box::new(Added(w.to_vec())))).changes(crate::end_to_end)
+}
+
+/// Per run of a planted node its knob `id`, the number of the value on its first input, and what
+/// it gave.
+type Runs = Arc<Mutex<Vec<(u32, u64, u32)>>>;
+
+/// Gives the sum of what it reads and its knob `by`, and where it counts, its runs instead of that;
+/// by [`FAILS`] it panics.
+struct Sum {
+    runs: Runs,
+    id: u32,
+    by: u32,
+    counts: Option<u32>,
+    inputs: usize,
+}
+
+impl DynNode for Sum {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        let read: u32 = (0..self.inputs).map(|i| io.input::<Numbers>(i).0.iter().sum::<u32>()).sum();
+        let number = if self.inputs > 0 { io.number(0).map_or(0, |n| n.1) } else { 0 };
+        assert!(self.by != FAILS, "planted");
+        let sum = match &mut self.counts {
+            Some(runs) => {
+                *runs += 1;
+                *runs
+            }
+            None => read + self.by,
+        };
+        self.runs.lock().unwrap().push((self.id, number, sum));
+        io.put(0, Numbers(vec![sum]));
+    }
+}
+
+/// Gives a change by its knob `by`, or keeps the sum of those it took.
+struct Changing(u32, bool);
+
+impl DynNode for Changing {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        if !self.1 {
+            return io.put(0, Added(vec![self.0]));
+        }
+        self.0 += io.input::<Added>(0).0.iter().sum::<u32>();
+        io.put(0, Numbers(vec![self.0]));
+    }
+
+    fn words(&self) -> Vec<Vec<u32>> {
+        vec![vec![self.0]]
+    }
+}
+
+/// Hands changes on as they are.
+struct Passes;
+
+impl DynNode for Passes {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        let taken = io.input::<Added>(0).0.clone();
+        io.put(0, Added(taken));
+    }
+}
+
+fn library(runs: &Runs) -> Library {
+    let node = |inputs: Vec<Port>, outputs: Vec<Port>, pure: bool, new| Component {
+        functions: vec![FnDecl {
+            reads: (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect(),
+            writes: vec![Write::Output { port: 0, how: Out::One }],
+            apis: vec!["native"],
+            pure,
+            ..FnDecl::new("f", Domain::Once)
+        }],
+        inputs,
+        outputs,
+        knobs: ["id", "by"].map(|name| KnobDecl { name, ..KnobDecl::NONE }).to_vec(),
+        ..Component::new("", new)
+    };
+    let sum = |inputs: usize, counts: Option<u32>| {
+        let runs = runs.clone();
+        crate::node_maker(move |k| Box::new(Sum { runs: runs.clone(), id: k.get("id") as u32, by: k.get("by") as u32, counts, inputs }))
+    };
+    let out = || vec![numbers("out")];
+    let one = || vec![numbers("a").reads_number()];
+    let two = || vec![numbers("a").reads_number(), numbers("b")];
+    let mut keeps = node(vec![added("a")], out(), false, crate::node_maker(|_| Box::new(Changing(0, true))));
+    keeps.functions[0].reads.push(Read::State);
+    keeps.functions[0].writes.push(Write::State);
+    let all = [
+        ("counts", node(vec![], out(), false, sum(0, Some(0)))),
+        ("gives", node(vec![], out(), true, sum(0, None))),
+        ("adds", node(one(), out(), true, sum(1, None))),
+        ("adds_both", node(two(), out(), true, sum(2, None))),
+        ("shows", node(one(), out(), false, sum(1, None))),
+        ("shows_both", node(two(), out(), false, sum(2, None))),
+        ("changes", node(vec![], vec![added("out")], true, crate::node_maker(|k| Box::new(Changing(k.get("by") as u32, false))))),
+        ("passes", node(vec![added("a")], vec![added("out")], true, crate::node_maker(|_| Box::new(Passes)))),
+        ("keeps", keeps),
+    ];
+    let apis = super::tests::apis().into_iter().filter(|a| a.0 == "native").collect();
+    Library::new(all.into_iter().map(|(n, c)| (n, crate::component_maker(move || c.clone()))).collect(), vec![], apis)
+}
+
+/// A program of `write`, each section by itself, run in turns on the thread asking.
+fn planted(write: impl Fn(&Structure)) -> (Program, Runs) {
+    let runs = Runs::default();
+    let options = Options { deterministic: true, narrow_after: 0, merge: Merge::Off, builds: crate::Builds::Wait, ..Options::default() };
+    (Program::compile_with(&built(write), &library(&runs), options).unwrap_or_else(|e| panic!("{e:?}")), runs)
+}
+
+fn built(write: impl Fn(&Structure)) -> BuiltStructure {
+    let s = Structure::default();
+    write(&s);
+    s.built().unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Node `name`, of number `id`, adding `by`.
+fn node<'s>(s: &'s Structure, component: &str, name: &str, (id, by): (i32, i32)) -> crate::structure::Node<'s> {
+    s.node(component).named(name).knob("id", id).knob("by", by)
+}
+
+/// What output `name` shows in the last of ten runs, in which whatever can run did.
+fn shown(p: &mut Program, name: &str) -> u32 {
+    let run = |p: &mut Program| {
+        let all = p.next_values().unwrap_or_else(|f| panic!("{f}"));
+        all.iter().find(|o| o.name == name).unwrap_or_else(|| panic!("no output {name}")).words.first().copied().unwrap_or(0)
+    };
+    (0..10).map(|_| run(p)).last().unwrap()
+}
+
+/// What node `id` gave in each of its runs.
+fn gave(runs: &Runs, id: u32) -> Vec<u32> {
+    runs.lock().unwrap().iter().filter(|r| r.0 == id).map(|r| r.2).collect()
+}
+
+/// The number of the value node `id` read last.
+fn number(runs: &Runs, id: u32) -> u64 {
+    runs.lock().unwrap().iter().rev().find(|r| r.0 == id).expect("it ran").1
+}
+
+/// The section holding `node` starts no run until this is dropped.
+fn paused(p: &Program, node: &str) -> Paused {
+    let at = p.producers.iter().position(|s| s.has(node)).expect("a section of its own");
+    Paused::new(&p.producers[at..=at])
+}
+
+/// The numbers of the planted nodes: the pure one asked of, and its reader of the main section.
+const PURE: u32 = 1;
+const SHOWS: u32 = 2;
+
+/// The knob `by` a planted node fails with.
+const FAILS: u32 = 999;
+
+/// `pure`, of a section of its own, shown as output `out`.
+fn show(s: &Structure, pure: crate::structure::Node) {
+    let shows = node(s, "shows", "shows", (SHOWS as i32, 0));
+    shows.read("a", pure.out("out")).asynchronous();
+    s.output(shows.out("out")).named("out");
+}
+
+/// A value held is nothing new: read once, it is given once, under one number. A knob of a node of
+/// the section is: one value more.
+#[test]
+fn a_value_held_is_read_once_and_a_knob_set_makes_one_more() {
+    let (mut p, runs) = planted(|s| {
+        let pure = node(s, "adds", "pure", (1, 100));
+        pure.read("a", node(s, "counts", "counts", (0, 0)).out("out")).asynchronous();
+        show(s, pure);
+    });
+    shown(&mut p, "out");
+    let writer = paused(&p, "counts");
+    let last = shown(&mut p, "out");
+    let (made, at) = (gave(&runs, PURE), number(&runs, SHOWS));
+    assert_eq!(made, (0..made.len() as u32).map(|k| 100 + k).collect::<Vec<_>>(), "of nothing first, then of each value once");
+    assert_eq!(at, made.len() as u64);
+    assert_eq!(shown(&mut p, "out"), last);
+    assert_eq!((gave(&runs, PURE).len(), number(&runs, SHOWS)), (made.len(), at), "it stands");
+    p.set_knob("pure", "by", 200.0).unwrap();
+    assert_eq!(shown(&mut p, "out"), last + 100);
+    assert_eq!((gave(&runs, PURE).len(), number(&runs, SHOWS)), (made.len() + 1, at + 1), "once for the knob");
+    drop(writer);
+    assert!(shown(&mut p, "out") > last + 100, "it goes on");
+}
+
+/// A value set at an input node of the section is new, as one arriving is.
+#[test]
+fn a_value_set_at_an_input_node_makes_one_more() {
+    let (mut p, runs) = planted(|s| {
+        let pure = node(s, "adds", "pure", (1, 100));
+        pure.read("a", s.input("Numbers").named("x"));
+        show(s, pure);
+    });
+    assert_eq!((shown(&mut p, "out"), gave(&runs, PURE)), (100, vec![100]));
+    for k in 1..4 {
+        p.set_input("x", &InputElement::of("Numbers", &[]), vec![k]).unwrap();
+        assert_eq!(shown(&mut p, "out"), 100 + k);
+        assert_eq!((gave(&runs, PURE).len() as u32, number(&runs, SHOWS)), (1 + k, 1 + u64::from(k)), "once a value set");
+    }
+}
+
+/// It is so from when it is set: the section runs on it though nobody asks for a run.
+#[test]
+fn a_value_set_wakes_a_section_that_stands() {
+    let runs = Runs::default();
+    let chain = built(|s| {
+        let (first, pure) = (node(s, "adds", "first", (3, 10)), node(s, "adds", "pure", (1, 100)));
+        first.read("a", s.input("Numbers").named("x"));
+        pure.read("a", first.out("out")).asynchronous();
+        show(s, pure);
+    });
+    let options = Options { merge: Merge::Off, builds: crate::Builds::Wait, ..Options::default() };
+    let mut p = Program::compile_with(&chain, &library(&runs), options).unwrap_or_else(|e| panic!("{e:?}"));
+    for _ in 0..5 {
+        p.next_values().unwrap();
+        p.settle();
+    }
+    p.set_input("x", &InputElement::of("Numbers", &[]), vec![5]).unwrap();
+    let began = std::time::Instant::now();
+    while gave(&runs, 3).last() != Some(&15) {
+        assert!(began.elapsed().as_secs() < 10, "never: {runs:?}");
+        std::thread::yield_now();
+    }
+}
+
+/// What it reads failing is new to it: it fails by that, and does not stand on what it holds.
+#[test]
+fn a_section_that_stands_fails_with_what_it_reads() {
+    let (mut p, _) = planted(|s| {
+        let pure = node(s, "adds", "pure", (1, 100));
+        pure.read("a", node(s, "gives", "seven", (0, 7)).out("out")).asynchronous();
+        show(s, pure);
+    });
+    assert_eq!(shown(&mut p, "out"), 107);
+    p.set_knob("seven", "by", f64::from(FAILS)).unwrap();
+    assert!((0..10).any(|_| p.next_values().is_err()), "it stands on 107");
+}
+
+/// A section reading nothing that arrives gives its one value once. An edge of it observed since,
+/// a reader begun since and an output asked for again are each given it again, and nobody else is:
+/// who read it before counts it once.
+#[test]
+fn a_constant_is_given_once_and_again_to_who_is_new_alone() {
+    let write = |more: bool| {
+        move |s: &Structure| {
+            let pure = node(s, "adds", "pure", (1, 100));
+            pure.read("a", node(s, "gives", "seven", (0, 7)).out("out"));
+            show(s, pure);
+            if more {
+                let reads = node(s, "adds", "reads", (3, 1000));
+                reads.read("a", pure.out("out")).asynchronous();
+                s.output(reads.out("out")).named("more");
+            }
+        }
+    };
+    let (mut p, runs) = planted(write(false));
+    assert_eq!((shown(&mut p, "out"), gave(&runs, PURE), number(&runs, SHOWS)), (107, vec![107], 1));
+    let edge = built(write(false)).edges.iter().position(|e| e.to.node == "pure").unwrap();
+    p.observe(edge, Some("seen")).unwrap();
+    // An observation shows a value in the run it arrives in.
+    let seen: Vec<u32> = (0..10).flat_map(|_| p.next_values().unwrap().into_iter().find(|o| o.name == "seen").unwrap().words.to_vec()).collect();
+    assert_eq!((seen, number(&runs, SHOWS)), (vec![7], 1), "observed");
+    p.observe(edge, None).unwrap();
+    p.take_structure(&built(write(true)));
+    assert_eq!(p.took_structure(), Some(Ok(())));
+    assert_eq!((shown(&mut p, "more"), shown(&mut p, "out")), (1107, 107), "a reader begun since");
+    assert!(runs.lock().unwrap().iter().filter(|r| r.0 == SHOWS).all(|r| r.1 <= 1), "one number for one value: {runs:?}");
+    p.want_outputs(Some(&["out"])).unwrap();
+    shown(&mut p, "out");
+    p.want_outputs(None).unwrap();
+    assert_eq!((shown(&mut p, "more"), shown(&mut p, "out")), (1107, 107), "asked for again");
+    assert!(gave(&runs, PURE).len() < 10, "it stands between: {runs:?}");
+}
+
+/// What reads a constant in the main section, left out while its output is not asked for, is given
+/// it again once it is, past a gate too, which holds nothing to give itself.
+#[test]
+fn an_output_asked_for_again_is_given_a_constant_past_a_gate_too() {
+    for gated in [false, true] {
+        let (mut p, _) = planted(|s| {
+            // Read by both, it makes one section of them, the main one.
+            let beside = node(s, "gives", "beside", (0, 1));
+            for (name, by) in [("one", 10), ("two", 20)] {
+                let shows = node(s, "shows_both", name, (5, 0));
+                let edge = shows.read("a", node(s, "gives", &format!("gives_{name}"), (6, by)).out("out")).asynchronous();
+                if gated {
+                    edge.gate(Gate::default().knob("latency", 0));
+                }
+                shows.read("b", beside.out("out"));
+                s.output(shows.out("out")).named(name);
+            }
+        });
+        // What crosses a gate takes its time.
+        let arrives = |p: &mut Program| {
+            let began = std::time::Instant::now();
+            while shown(p, "two") != 21 {
+                assert!(began.elapsed().as_secs() < 10, "gated {gated}: never given");
+            }
+        };
+        arrives(&mut p);
+        p.want_outputs(Some(&["one"])).unwrap();
+        shown(&mut p, "one");
+        p.want_outputs(None).unwrap();
+        arrives(&mut p);
+    }
+}
+
+/// Of two values arriving one never comes: the section runs for each of the other, reading the
+/// empty one, and is settled as it stands.
+#[test]
+fn a_value_that_never_comes_holds_up_nothing() {
+    let (mut p, runs) = planted(|s| {
+        let pure = node(s, "adds_both", "pure", (1, 100));
+        pure.read("a", node(s, "counts", "counts", (0, 0)).out("out")).asynchronous();
+        pure.read("b", node(s, "counts", "never", (4, 0)).out("out")).asynchronous();
+        show(s, pure);
+    });
+    let _never = paused(&p, "never");
+    shown(&mut p, "out");
+    let _writer = paused(&p, "counts");
+    let last = shown(&mut p, "out");
+    assert_eq!((last, gave(&runs, 0).len() as u32), (100 + gave(&runs, 0).len() as u32, last - 100));
+    assert_eq!(gave(&runs, PURE), (100..=last).collect::<Vec<_>>());
+}
+
+/// Settling ends where every section stands, on a constant, and one asking then is given all of it.
+#[test]
+fn a_program_of_constants_settles() {
+    let write = |s: &Structure| {
+        let (pure, seven) = (node(s, "adds", "pure", (1, 100)), node(s, "gives", "seven", (0, 7)));
+        pure.read("a", seven.out("out")).asynchronous();
+        show(s, pure);
+    };
+    for _ in 0..50 {
+        let runs = Runs::default();
+        let options = Options { merge: Merge::Off, builds: crate::Builds::Wait, ..Options::default() };
+        let mut p = Program::compile_with(&built(write), &library(&runs), options).unwrap_or_else(|e| panic!("{e:?}"));
+        for _ in 0..3 {
+            p.settle();
+            p.next_values().unwrap();
+        }
+        p.settle();
+        assert_eq!(gave(&runs, SHOWS).last(), Some(&107), "{runs:?}");
+        assert!(p.settled() && gave(&runs, 0) == [7] && gave(&runs, PURE).len() <= 2, "{runs:?}");
+    }
+}
+
+/// Pure sections on a cycle start it, and it goes on as its reader takes; so does one reading
+/// itself, late or asynchronously: what it gave last is new to it.
+#[test]
+fn a_cycle_and_a_section_reading_itself_go_on() {
+    for (name, late) in [("a cycle", None), ("itself", Some(false)), ("itself late", Some(true))] {
+        let (mut p, runs) = planted(|s| {
+            let pure = node(s, "adds", "pure", (1, 1));
+            let edge = match late {
+                None => {
+                    let other = node(s, "adds", "other", (3, 1));
+                    other.read("a", pure.out("out")).asynchronous();
+                    pure.read("a", other.out("out"))
+                }
+                Some(_) => pure.read("a", pure.out("out")),
+            };
+            if late == Some(true) { edge.late() } else { edge.asynchronous() };
+            show(s, pure);
+        });
+        let first = shown(&mut p, "out");
+        assert!(first >= 3 && shown(&mut p, "out") >= first + 5, "{name}: it goes on: {runs:?}");
+    }
+}
+
+/// A switch making the section otherwise makes one more value; one that leaves it as it was, none;
+/// sections joined and parted go on giving what they gave.
+#[test]
+fn a_structure_taken_over_makes_one_more_where_it_makes_it_otherwise() {
+    let write = |by: i32, beside: i32, joined: bool| {
+        move |s: &Structure| {
+            let pure = node(s, "adds", "pure", (1, by));
+            let edge = pure.read("a", node(s, "gives", "seven", (0, 7)).out("out"));
+            if !joined {
+                edge.asynchronous();
+            }
+            show(s, pure);
+            s.output(node(s, "gives", "beside", (4, beside)).out("out")).named("beside");
+        }
+    };
+    let (mut p, runs) = planted(write(100, 1, false));
+    let mut take = |to: BuiltStructure| {
+        p.take_structure(&to);
+        assert_eq!(p.took_structure(), Some(Ok(())));
+        (shown(&mut p, "out"), number(&runs, SHOWS))
+    };
+    let (_, before) = take(built(write(100, 1, false)));
+    assert_eq!(take(built(write(100, 2, false))), (107, before), "another section made otherwise");
+    let (value, after) = take(built(write(200, 2, false)));
+    assert!(value == 207 && after > before, "{value}, number {after} after {before}");
+    assert_eq!(take(built(write(200, 2, true))).0, 207, "joined");
+    assert_eq!(take(built(write(300, 2, false))).0, 307, "parted");
+}
+
+/// So does one that leaves its nodes as they were and joins them otherwise.
+#[test]
+fn a_section_joined_otherwise_within_makes_one_more() {
+    let write = |of_mid: bool| {
+        move |s: &Structure| {
+            let (seven, mid) = (node(s, "gives", "seven", (0, 7)), node(s, "adds", "mid", (3, 1)));
+            mid.read("a", seven.out("out"));
+            let pure = node(s, "adds_both", "pure", (1, 100));
+            pure.read("a", if of_mid { mid.out("out") } else { seven.out("out") });
+            pure.read("b", mid.out("out"));
+            show(s, pure);
+        }
+    };
+    let (mut p, _) = planted(write(false));
+    assert_eq!(shown(&mut p, "out"), 115);
+    p.take_structure(&built(write(true)));
+    assert_eq!(p.took_structure(), Some(Ok(())));
+    assert_eq!(shown(&mut p, "out"), 116);
+}
+
+/// Changes made of nothing are given once, and once more to state that began again, it alone: the
+/// other of its section, holding what it took, takes them no second time. Past a gate too.
+#[test]
+fn state_begun_again_alone_is_given_the_changes_of_a_constant_again() {
+    for gated in [false, true] {
+        let (mut p, _) = planted(|s| {
+            let (passes, both) = (node(s, "passes", "passes", (0, 0)), node(s, "shows_both", "both", (SHOWS as i32, 0)));
+            let edge = passes.read("a", node(s, "changes", "changes", (0, 7)).out("out")).asynchronous();
+            if gated {
+                edge.gate(Gate::default().knob("latency", 0));
+            }
+            for (name, input) in [("one", "a"), ("two", "b")] {
+                let keeps = node(s, "keeps", name, (0, 0));
+                keeps.read("a", passes.out("out"));
+                both.read(input, keeps.out("out"));
+            }
+            s.output(both.out("out")).named("both");
+        });
+        // What crosses a gate takes its time, and more than is to come would by then have.
+        let arrives = |p: &mut Program| {
+            let began = std::time::Instant::now();
+            while shown(p, "both") != 14 {
+                assert!(began.elapsed().as_secs() < 10, "gated {gated}: {}", shown(p, "both"));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            assert_eq!(shown(p, "both"), 14, "gated {gated}: no change twice");
+        };
+        arrives(&mut p);
+        p.start_over("one").unwrap();
+        arrives(&mut p);
+    }
+}
+
+
+
+/// Changes a constant gave reach a reader begun since, it alone; and two readers becoming one
+/// section, or two again, hold what each took.
+#[test]
+fn changes_of_a_constant_reach_nobody_twice() {
+    let write = |readers: usize, joined: bool| {
+        move |s: &Structure| {
+            let changes = node(s, "changes", "changes", (0, 7));
+            let keeps: Vec<_> = ["one", "two"][..readers].iter().map(|name| node(s, "keeps", name, (0, 0))).collect();
+            for (k, name) in keeps.iter().zip(["out", "more"]) {
+                k.read("a", changes.out("out")).asynchronous();
+                s.output(k.out("out")).named(name);
+            }
+            if joined {
+                let both = node(s, "shows_both", "both", (SHOWS as i32, 0));
+                both.read("a", keeps[0].out("out"));
+                both.read("b", keeps[1].out("out"));
+                s.output(both.out("out")).named("both");
+            }
+        }
+    };
+    let (mut p, _) = planted(write(1, false));
+    assert_eq!(shown(&mut p, "out"), 7);
+    for (joined, name) in [(false, "a reader begun since"), (true, "one section"), (false, "two again")] {
+        p.take_structure(&built(write(2, joined)));
+        assert_eq!(p.took_structure(), Some(Ok(())));
+        assert_eq!((shown(&mut p, "out"), shown(&mut p, "more")), (7, 7), "{name}");
+    }
+}

@@ -481,7 +481,7 @@ pub(crate) fn expand(
         away: vec![],
     };
     let mut errors = vec![];
-    let mut runs: Vec<Run> = there.iter().map(|t| Run::of(t, structure)).collect();
+    let mut runs: Vec<Run> = there.iter().map(|t| Run::of(t, structure, lib)).collect();
     // The far run a node is of, by its id (one of no section known: the machine's first): an input
     // node is this machine's, wherever nodes placed nowhere run.
     let far = |id: &str| far_of(structure, there, inputs, id);

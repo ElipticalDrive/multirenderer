@@ -15,7 +15,7 @@ use crate::{
     label::{Asking, Labelled},
     scheduler::{Scheduler, Work},
 };
-use super::{open::Gift, parts::Part, queue::{Line, Mark, Reader}, run::{Arrival, ComesFrom, Feed, Given, Gives, PartProgram, Shared, Stopped, Taken, drop_contained}};
+use super::{open::Gift, parts::Part, queue::{Line, Mark, Reader}, run::{Arrival, ComesFrom, Feed, Given, Gives, PartProgram, Runs, Shared, Stopped, Taken, drop_contained}};
 
 /// The producers of a program ([`Program::asked_in_runs`]).
 pub struct AskedInRuns(Vec<Arc<Shared>>);
@@ -230,7 +230,7 @@ pub(super) struct Remade {
     pub(super) nodes: Arc<BTreeSet<String>>,
     called: HashSet<String>,
     inside: Vec<String>,
-    on_arrival: bool,
+    runs: Runs,
     /// Its program, where the one that runs is not what the part makes.
     pub(super) anew: Option<Anew>,
 }
@@ -474,7 +474,7 @@ impl Producer {
     /// of its runs.
     pub(crate) fn try_knob(&self, node: &str, knob: &str, value: f64) -> Result<(), String> {
         match self.called.contains(node) {
-            true => self.change(node, |p| p.try_knob(node, knob, value)),
+            true => self.shared.change(|r| r.program.try_knob(node, knob, value)).unwrap_or_else(|e| Err(e.said(node))),
             false => Ok(()),
         }
     }
@@ -518,6 +518,7 @@ impl Producer {
                 line.entered.insert(node, label);
             }
         }
+        self.shared.rouse(&line);
         Ok(())
     }
 
@@ -543,6 +544,7 @@ impl Producer {
         if label.is_asked() {
             line.entered.insert(node.into(), label);
         }
+        self.shared.rouse(&line);
         Ok(())
     }
 
@@ -595,9 +597,13 @@ impl Producer {
         self.set(node, label, |line| crate::input::set_field(&mut line.set, node, field, value))
     }
 
-    /// Makes `change` to its program, between two of its runs.
+    /// Makes `change` to what its program's nodes read, between two of its runs.
     fn change<T>(&self, node: &str, change: impl FnOnce(&mut Program) -> Result<T, String>) -> Result<T, String> {
-        self.shared.change(|r| change(&mut r.program)).unwrap_or_else(|e| Err(e.said(node)))
+        let change = |r: &mut PartProgram| {
+            r.anew = true;
+            change(&mut r.program)
+        };
+        self.shared.change(change).unwrap_or_else(|e| Err(e.said(node)))
     }
 
     /// The far machines' runs its program holds.
@@ -615,7 +621,7 @@ impl Producer {
     /// to take over what runs (its nodes' state, slots, what it finished), then told to
     /// ([`Producer::take_over`]). `changed`: the sources whose values hold other parts than before.
     pub(super) fn remake(&self, part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::input::Input], changed: HashSet<String>) -> Result<Remade, Vec<Invalid>> {
-        let on_arrival = part.is_run_on_arrival(gates);
+        let runs = part.runs(lib, gates, inputs);
         let Part { structure, edges, arrivals, sources, checked, asking, nodes, inside, .. } = part;
         let called = called(&arrivals);
         let seen = Compiled::of(&structure, &arrivals, gates, inputs, &sources);
@@ -623,7 +629,7 @@ impl Producer {
         // A part made only of input nodes runs nothing.
         if seen == self.compiled || !self.fed.is_empty() {
             let edges = edges.into_iter().zip(self.edges.iter().map(|(_, e)| e.clone())).collect();
-            return Ok(Remade { edges, sources, made_of, nodes, called, inside, on_arrival, anew: None });
+            return Ok(Remade { edges, sources, made_of, nodes, called, inside, runs, anew: None });
         }
         let make = checked.expect("checked in the gathering").make;
         let made = self.shared.change(|_| contained_compiler(|| make(&structure, lib, (&arrivals, gates, inputs))));
@@ -631,7 +637,7 @@ impl Producer {
         program.begin_labels(&asking);
         let edges = edges.into_iter().zip(program.edges().to_vec()).collect();
         let anew = Anew { program, map: None, brought: Brought::default(), seen, changed };
-        Ok(Remade { edges, sources, made_of, nodes, called, inside, on_arrival, anew: Some(anew) })
+        Ok(Remade { edges, sources, made_of, nodes, called, inside, runs, anew: Some(anew) })
     }
 
     /// From now on it gives what it finishes to the parts reading it in `remade`, its program
@@ -642,20 +648,25 @@ impl Producer {
     /// `switch`.
     pub(super) fn take_over(&mut self, remade: Remade, switch: u64) -> Vec<String> {
         let mut restarted = vec![];
-        let Remade { edges, sources, made_of, nodes, called, inside, on_arrival, anew } = remade;
+        let Remade { edges, sources, made_of, nodes, called, inside, runs, anew } = remade;
         let read = |sources: &[Given]| sources.iter().map(|s| (s.node.clone(), s.readers.clone())).collect::<Vec<_>>();
         if let Some(Anew { program, map, brought, seen, changed }) = anew {
             self.feeds = program.feeds().to_vec();
             self.state_inputs = program.state_inputs();
             let map = map.expect("made ready");
+            let other = seen.nodes != self.compiled.nodes || seen.knobs != self.compiled.knobs;
+            let since = |r: &PartProgram| sources.iter().map(|s| r.program.known().since(&s.of)).collect::<Vec<_>>();
             let named = self.shared.change(|r| {
+                let was = since(r);
                 r.sources = sources.clone();
                 r.finished.iter_mut().for_each(|f| f.retain(|(node, ..)| !changed.contains(node)));
-                r.on_arrival = on_arrival;
-                if on_arrival {
+                r.runs = runs;
+                if runs != Runs::Always {
                     seen.arriving.iter().for_each(|(_, from)| from.read_by(&self.shared));
                 }
                 r.program.become_anew(program, &map, &brought, switch);
+                // Compiled for something else alone (an edge observed), it makes what it made.
+                r.anew |= other || since(r) != was;
                 r.program.restarted()
             });
             restarted = named.unwrap_or_default();
@@ -700,7 +711,10 @@ impl Producer {
     /// Its program is told what is labelled ([`crate::compile::Labels::told`]), between two runs.
     pub(crate) fn tell_labels(&self, asking: &Arc<Asking>, entered: &HashMap<String, Labelled>, lacking: &[String]) {
         if self.is_task() {
-            let _ = self.shared.change(|r| r.program.told_labels(asking, entered, lacking));
+            let _ = self.shared.change(|r| {
+                r.anew = true;
+                r.program.told_labels(asking, entered, lacking);
+            });
         }
     }
 }
@@ -752,7 +766,7 @@ pub(super) fn only_inputs(structure: &BuiltStructure, inputs: &[crate::input::In
 /// Starts one producer: its program compiled and handed to the scheduler, which runs it once a
 /// part reading it runs.
 pub(super) fn start(part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::input::Input]) -> Result<Producer, Vec<Invalid>> {
-    let on_arrival = part.is_run_on_arrival(gates);
+    let runs = part.runs(lib, gates, inputs);
     let Part { structure, edges, arrivals, sources, inside, shared, nodes, checked, asking, .. } = part;
     let Checked { engines, make } = checked.expect("checked in the gathering");
     let called = called(&arrivals);
@@ -792,10 +806,10 @@ pub(super) fn start(part: Part, lib: &Library, gates: &[Gate], inputs: &[crate::
         let shared = &producer.shared;
         // The machine giving no thread: a failure of the start, no fault of the structure.
         shared.scheduler.staffed(&shared.task).map_err(|e| vec![Invalid::new(Why::Failed, "a producer", e)])?;
-        if on_arrival {
+        if runs != Runs::Always {
             arrivals.iter().for_each(|a| a.shared.read_by(shared));
         }
-        *shared.program() = Some(PartProgram { program, sources, on_arrival, finished: None, links });
+        *shared.program() = Some(PartProgram { program, sources, runs, anew: true, finished: None, links });
         let mut line = shared.lock();
         line.has_program = true;
         shared.rouse(&line);

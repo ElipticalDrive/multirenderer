@@ -180,7 +180,7 @@ impl Io<'_> {
     /// inputs: an input node the caller sets is no such edge, and code of a device's own (a
     /// dispatch) is not interrupted; only a call the CPU runs asks.
     pub fn newer_waits(&self) -> bool {
-        self.newer.iter().any(crate::asynchronous::Feed::waiting)
+        self.newer.iter().any(crate::asynchronous::Feed::has_news)
     }
     /// How many cells of its grid a function over a grid covers: one value per cell of each
     /// output it writes at its own index.

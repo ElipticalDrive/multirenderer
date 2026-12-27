@@ -6,9 +6,10 @@
 //! it gives depends on that value alone, and nothing but it takes the writing part's values. Then
 //! running the reader directly after the writer, in the writer's run, gives for each value the
 //! writer makes the very value the two parts apart give for it, in the same order. What two parts
-//! apart may give besides are values made of no value at all (the reader run before one was
-//! there, on its input's empty value): whether and how often that happens is the schedule's, so
-//! no value is owed to it, and in lockstep it does not happen.
+//! apart may give besides is one value made of no value at all (the reader's first run, where none
+//! was there yet, on its input's empty value; its functions pure, it runs again only once one is):
+//! whether that happens is the schedule's, so no value is owed to it, and in lockstep it does not
+//! happen.
 //!
 //! Which parts in lockstep are merged is a compile-time option ([`Merge`]): none; those on the
 //! cores of one unit (the default: a placement the program states is kept, each unit a domain of

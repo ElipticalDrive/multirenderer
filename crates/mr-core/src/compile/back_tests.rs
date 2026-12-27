@@ -489,6 +489,14 @@ fn both_ways(deterministic: bool, is: Is) -> (Program, Seen) {
     (p, ends)
 }
 
+/// The planted node type `name` states its function pure.
+fn made_pure(lib: &mut Library, name: &str) {
+    let mut planted = lib.component(name).expect("planted");
+    planted.functions[0].pure = true;
+    let made = lib.components_mut().iter_mut().find(|c| c.0 == name).expect("planted");
+    made.1 = crate::component_maker(move || planted.clone());
+}
+
 /// How many runs the source and the receiver made.
 fn made(ends: &Seen) -> (usize, usize) {
     let e = ends.0.lock().unwrap();
@@ -593,6 +601,36 @@ fn a_source_starting_over_is_told_again_what_is_wanted() {
     drop(seen(&ends, "heard again", |e| e.heard.len() == source + 1 && e.heard[source] == [7]));
 }
 
+/// So by a receiver whose functions are all pure, which stands with nothing new to say: that source
+/// is given again what it said last.
+#[test]
+fn a_source_starting_over_is_told_again_by_a_receiver_that_stands() {
+    let (structure, mut lib, ends) = ends_joined(Is::Read);
+    made_pure(&mut lib, "ends_receiver");
+    let mut p = Program::compile_with(&structure, &lib, unmerged(false)).unwrap_or_else(|e| panic!("{e:?}"));
+    ends.0.lock().unwrap().says = 7;
+    ask(&mut p, 1);
+    drop(seen(&ends, "the first heard", |e| e.heard.iter().any(|h| *h == [7])));
+    stands(&p);
+    // The source runs for nobody but what it hears: its value waits untaken.
+    let hold = paused(&p, "s");
+    let (heard, took) = (made(&ends).0, ends.0.lock().unwrap().took.last().cloned());
+    p.start_over("s").unwrap();
+    drop(hold);
+    let e = seen(&ends, "heard again", |e| e.heard[heard..].iter().any(|h| *h == [7]));
+    assert_eq!(e.took.last().cloned(), took, "said again of what it held: what waits for it is still to be taken");
+    drop(e);
+    stands(&p);
+    let _hold = paused(&p, "s");
+    let mut last = 0;
+    for _ in 0..5 {
+        stands(&p);
+        last = ask(&mut p, 1)[0][0];
+    }
+    let e = ends.0.lock().unwrap();
+    assert_eq!(e.took[last as usize - 1], [e.heard.len() as u32], "shown is what was made of the source's last");
+}
+
 /// A source begun while the program runs, a section of its own from then on, is told as one there
 /// from the start: it runs for what it hears.
 #[test]
@@ -619,11 +657,15 @@ fn a_source_begun_in_a_switch_runs_for_what_it_hears() {
 
 /// A receiver nobody reads runs for nobody, though its source would hear what it wants: its device
 /// is not opened, and what it does not take is not said to be missed. The source runs for its
-/// other reader. So too one read before and left since.
+/// other reader. So too one read before and left since, and one whose functions are all pure.
 #[test]
 fn hearing_a_receiver_nobody_reads_does_not_run_it() {
-    for is in [Is::Unread, Is::ReadApart] {
-        let (mut p, ends) = both_ways(true, is);
+    for (is, pure) in [(Is::Unread, false), (Is::ReadApart, false), (Is::Unread, true), (Is::ReadApart, true)] {
+        let (structure, mut lib, ends) = ends_joined(is);
+        if pure {
+            made_pure(&mut lib, "ends_receiver");
+        }
+        let mut p = Program::compile_with(&structure, &lib, unmerged(true)).unwrap_or_else(|e| panic!("{e:?}"));
         if is == Is::ReadApart {
             ask(&mut p, 3);
             assert!(made(&ends).1 > 0, "read, it runs");
@@ -633,8 +675,8 @@ fn hearing_a_receiver_nobody_reads_does_not_run_it() {
         let (before, missed) = (made(&ends), p.replaced());
         ask(&mut p, 5);
         let after = made(&ends);
-        assert!(after.0 >= before.0 + 4 && after.1 == before.1, "{is:?}: {before:?}, {after:?}");
-        assert_eq!(p.replaced(), missed, "{is:?}");
+        assert!(after.0 >= before.0 + 4 && after.1 == before.1, "{is:?}, pure {pure}: {before:?}, {after:?}");
+        assert_eq!(p.replaced(), missed, "{is:?}, pure {pure}");
     }
 }
 
@@ -695,9 +737,9 @@ impl DynNode for Wishes {
 }
 
 /// A program of one receiver of the input node `given`, whose source is [`Latched`]: the two as
-/// the test holds them, and what rouses the source.
+/// the test holds them, and what rouses the source: free, it runs from here on, and gives at once.
 fn sourced(deterministic: bool) -> (Program, Planting1, Arc<crate::asking::Sourced>) {
-    let planting = Arc::new(Mutex::new(Planting { says: 7, clock: 1, ..Planting::default() }));
+    let planting = Arc::new(Mutex::new(Planting { says: 7, clock: 1, open: !deterministic, ..Planting::default() }));
     let mut lib = library(&Heard::default());
     let Component { inputs, outputs, mut functions, .. } = lib.component("asks").expect("planted");
     // What it took is its state: started over, its input node is to be given again.
@@ -794,7 +836,6 @@ fn a_source_runs_while_its_request_is_unanswered_under_every_order() {
 #[test]
 fn a_source_answers_between_two_pictures_and_while_none_is_asked() {
     let (mut p, planting, _source) = sourced(false);
-    planting.lock().unwrap().open = true;
     p.settle();
     assert_eq!(ask(&mut p, 1), [[1, 0]], "what it gave before any run was asked");
     p.settle();

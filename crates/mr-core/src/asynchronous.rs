@@ -44,8 +44,14 @@
 //! ones of one part, fused by the rules of fusion ([`crate::lockstep`]).
 //!
 //! One rule says when a part runs and what a reader of it misses, whichever part it is. A part runs
-//! when someone wants its next value ([`queue::Line::is_wanted`]): a part reading it with room for
-//! one, or the caller asking for what its own part makes. A reader has room while fewer values
+//! when it has a next value and someone wants that ([`queue::Line::is_wanted`]): a part reading it
+//! with room for one, or the caller asking for what its own part makes. It has one always where a
+//! function of it keeps something from run to run or states no purity, or a late edge of it does;
+//! else what it gives follows from what it reads, and it has one once something of that is new
+//! ([`run::Runs`]): a value or another wish arriving, an input set, a knob or a switch, all of it
+//! before its first run. Till then it stands. A reader that holds nothing of what it was given (one
+//! new, or begun again) is given that again by a part that stands, it alone and under the number it
+//! had ([`queue::Line::owes`]). A reader has room while fewer values
 //! wait for it than its edges let, the knob `waiting` of each ([`KNOBS`], one by default: the part
 //! is one value ahead of it and nothing queues); several edges from one part into another are
 //! taken together, so the smallest holds. Of several readers one wanting is enough: a slower one
@@ -63,21 +69,22 @@
 //! So a part nothing that runs reads (only an output not asked for does, [`crate::compile`],
 //! itself or through other producers) starts no run ([`producer::mark_read`]). Of what a part
 //! gives that runs for something else, what nothing reads is not made ([`demand`]). Producers so
-//! feed producers to any depth, in chains, trees and cycles. No part needs a value to run, so on a
-//! cycle none waits for another's: each runs as the next wants what it makes, and where each has a
-//! value waiting for the next, all stand until a reader outside the cycle wants one. The caller's
-//! program owns every producer, and dropping it stops them all. An input node in a producer's part
-//! is set by the caller as in its own part, in every part holding it; the value reaches each one's
-//! next run, the last where several were set since a run began, the caller never waiting for a run
-//! under way. What is said of its values ([`crate::back`]) is set with them, so that no run takes
-//! the one without the other.
+//! feed producers to any depth, in chains, trees and cycles. No part needs a value for its first
+//! run, so on a cycle none waits for another's: each runs as the next wants what it makes, and
+//! where each has a value waiting for the next, all stand until a reader outside the cycle wants
+//! one. The caller's program owns every producer, and dropping it stops them all. An input node in
+//! a producer's part is set by the caller as in its own part, in every part holding it; the value
+//! reaches each one's next run, the last where several were set since a run began, the caller never
+//! waiting for a run under way. What is said of its values ([`crate::back`]) is set with them, so
+//! that no run takes the one without the other.
 //!
 //! A part made only of input nodes runs nothing: the caller is its producer, each value it sets
 //! joining the values waiting for each part reading it in the same way. A part made only of gates
 //! is an asynchronous node with an asynchronous input (the gates of an asynchronous edge,
-//! [`crate::gate`]): it runs only when a value waits for it too (or what it reads failed), each
-//! value crossing once, in order; a value joining what it reads wakes it, and the producers it
-//! reads start once it is started.
+//! [`crate::gate`]): only a value arriving is new to it (or what it reads failing), its first run
+//! no exception, each value crossing once, in order, and what it is owed again its own producer
+//! owes it. A value joining what a part waiting for something new reads wakes it, and the producers
+//! it reads start once it is started.
 //!
 //! A group read asynchronously ([`crate::groups`]) arrives whole: the nodes its joining part
 //! joins are one part, as are the gates its joined value passes into one reader, so its members

@@ -410,6 +410,16 @@ impl DynNode for Parting {
 /// Each number plus 1000.
 struct Plus;
 
+/// Seven, the far side it runs on ended as it is to give it.
+struct SevenEnding;
+
+impl DynNode for SevenEnding {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        ends_at(3);
+        io.put_value(0, Box::new(Arc::new(vec![7u32]) as Numbers));
+    }
+}
+
 /// [`Plus`], ending the far side [`TO_END`] holds, if any, in its run.
 struct PlusEnding;
 
@@ -585,6 +595,7 @@ fn library() -> Library {
         }),
         ..counter.clone()
     };
+    let seven_ending = Component { functions: vec![f(vec![], true)], new: mr_core::node_maker(|_| Box::new(SevenEnding)), ..counter.clone() };
     let elsewhere = Component { new: mr_core::node_maker(|_| Box::new(elsewhere())), ..counter.clone() };
     // A type with no stored form.
     let loose = Component { outputs: vec![Port::of::<Vec<f32>>("loose")], ..counter.clone() };
@@ -744,6 +755,7 @@ fn library() -> Library {
         ("wide", mr_core::component_maker(move || wide.clone())),
         ("counter", mr_core::component_maker(move || counter.clone())),
         ("counter_shows", mr_core::component_maker(move || counter_shows.clone())),
+        ("seven_ending", mr_core::component_maker(move || seven_ending.clone())),
         ("still", mr_core::component_maker(move || still.clone())),
         ("ending", mr_core::component_maker(move || ending.clone())),
         ("failing", mr_core::component_maker(move || failing.clone())),
@@ -758,7 +770,7 @@ fn library() -> Library {
         ("rays_ending", mr_core::component_maker(rays_ending)),
         ("elsewhere", mr_core::component_maker(move || elsewhere.clone())),
     ]);
-    let planted = ["piles", "sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "narrow", "wide", "counter", "counter_shows", "still", "ending", "failing", "plus", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
+    let planted = ["piles", "sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "framed", "piecewise", "shining", "paired", "narrow", "wide", "counter", "counter_shows", "seven_ending", "still", "ending", "failing", "plus", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
     derived(lib, &planted)
 }
 
@@ -869,6 +881,7 @@ fn program(machine: Option<&str>, source: &str, reader: &str) -> mr_core::struct
 /// (`None`: all of it here); one output. `counter`, `ending` and `elsewhere`: that component there, what it gives
 /// plus 1000, then summed here, then a counter here and the numbers that gave the run before.
 /// `slow`: a counter here, then that there read at its own pace; `both`: that counter there too.
+/// `still`, `seven_ending`: that component there, always the same, read at its own pace.
 /// `mixed`: a counter here and one there, joined, read at its own pace; `mixed_led`: the one here
 /// plus 1000, and beside them sums there that only a feature turned off reads. `input`: the words of an
 /// input given there, read at its own pace. `two`: a counter there, summed on a second machine, plus
@@ -916,6 +929,7 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
             let own = if case == "both" { own.within(there) } else { own };
             joined("both", own.out("numbers"), paced(s.node("slow").named("slow").within(there).out("numbers")))
         }
+        "still" | "seven_ending" => paced(s.node(case).named("counted").within(there).out("numbers")),
         "mixed" => {
             let own = s.node("counter").named("own").out("numbers");
             paced(joined("both", own, s.node("counter").named("counted").within(there).out("numbers")))
@@ -2481,6 +2495,26 @@ fn when_a_machine_is_found_lost_decides_whether_the_run_is_made_again() {
     assert_eq!(run(&mut p), (1 + 2 + 3, 0));
     p.start_over("summed").unwrap();
     assert_eq!([run(&mut p), run(&mut p)], [(4, 1), (4 + 5, 1)]);
+}
+
+/// A section on a far machine whose functions are all pure stands as one here: a constant there is
+/// given once, once more for a node of it started over, and the machine's loss makes it no other.
+/// Where the machine ends in the one run it makes, what stands in for it makes that run.
+#[test]
+fn a_constant_on_a_far_machine_is_given_once_and_not_lost_with_it() {
+    let arrived = |p: &Program| p.arrived().iter().find(|a| a.0 == "counted").map_or(0, |a| a.1);
+    let ask = |p: &mut Program| (0..10).map(|_| shown(p)).last().unwrap();
+    let side = rested("still", "far-still");
+    let mut p = waited(&resting("still", Some("far-still"))).unwrap();
+    assert_eq!((ask(&mut p), arrived(&p)), (vec![1001, 1002, 1007], 1));
+    assert_eq!((ask(&mut p), arrived(&p)), (vec![1001, 1002, 1007], 1));
+    p.start_over("counted").unwrap();
+    assert_eq!((ask(&mut p), arrived(&p)), (vec![1001, 1002, 1007], 2));
+    drop(side);
+    assert_eq!(ask(&mut p), [1001, 1002, 1007]);
+    let _side = rested("seven_ending", "far-seven");
+    let mut p = waited(&resting("seven_ending", Some("far-seven"))).unwrap();
+    assert_eq!((ask(&mut p), p.diverted().len()), (vec![1007], 1));
 }
 
 /// A machine found lost by being asked for a knob, or to start a node over, is run without as one

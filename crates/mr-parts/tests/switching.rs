@@ -2906,8 +2906,9 @@ fn no_set_prepares_nothing() {
 const SKIP: &str = mr_core::compile::SKIP_UNCHANGED.name;
 
 /// A view read by nothing; a constant tallied twice over, read late and tallied again; a constant
-/// tallied in a producer's part and read asynchronously; a producer's count read so: its tallies
-/// counted from `tag` on.
+/// tallied in a producer's part that counts its runs beside it, so has a next value whenever one
+/// is wanted, and read asynchronously; a producer's count read so: its tallies counted from `tag`
+/// on.
 fn tallied(tag: usize) -> BuiltStructure {
     built(|s| {
         s.input("Vec<Sight<0>>").named("v");
@@ -2919,7 +2920,10 @@ fn tallied(tag: usize) -> BuiltStructure {
         late.read("x", here.out("out")).late();
         s.output(late.out("out")).named("late");
         there.read("x", s.node("one").named("one").out("out"));
-        for (name, from) in [("made", there.out("out")), ("counted", s.node("counting").named("counting").out("out"))] {
+        let runs = s.node("trails").named("runs");
+        runs.read("x", there.out("out"));
+        runs.read("last", s.node("counting").named("beside").out("out"));
+        for (name, from) in [("made", runs.out("out")), ("counted", s.node("counting").named("counting").out("out"))] {
             let n = tally("tallies_later", 2).named(name);
             n.read("x", from).asynchronous();
             s.output(n.out("out")).named(&format!("{name}_there"));

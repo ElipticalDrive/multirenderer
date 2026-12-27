@@ -24,7 +24,7 @@ pub(super) struct Shared {
     pub(super) program: Mutex<Option<PartProgram>>,
     pub(super) task: Task,
     pub(super) scheduler: Arc<Scheduler>,
-    /// The lines of the producers reading it that run only on a value arriving: woken when a
+    /// The lines of the producers reading it that wait for something new: woken when a
     /// value joins its queues.
     pub(super) readers: Mutex<Vec<Weak<Shared>>>,
 }
@@ -201,13 +201,28 @@ pub(crate) type Taken = (bool, u64);
 /// What a run finished of a source node: the words it hands on, and what goes beside them.
 pub(super) type Finished = (String, Vec<Words>, Mark);
 
+/// When a part has a next value: what makes it run once a part reading it wants one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Runs {
+    /// Always: a function of it keeps something from run to run, or states no purity.
+    Always,
+    /// Once something it reads is new, all it reads being so before its first run: what it gives
+    /// follows from what it reads.
+    OnNews,
+    /// Once a value arrives: it is made only of gates, an edge's own, which hold nothing to give
+    /// between two values.
+    OnArrival,
+}
+
 /// What runs a producer's part: its program and what its runs give.
 pub(super) struct PartProgram {
     pub(super) program: Program,
     /// Its source nodes read by other parts.
     pub(super) sources: Vec<Given>,
-    /// It is made only of gates: run only on a value arriving.
-    pub(super) on_arrival: bool,
+    pub(super) runs: Runs,
+    /// Something its nodes read is new since its last run began, beside what arrives and what was
+    /// set at its input nodes: a knob, what a switch made otherwise, all before the first.
+    pub(super) anew: bool,
     /// What a run finished, per source node, not given yet: programs are being compiled anew
     /// ([`Line::paused`]).
     pub(super) finished: Option<Vec<Finished>>,
@@ -216,15 +231,24 @@ pub(super) struct PartProgram {
 }
 
 impl PartProgram {
-    /// One step of the part `shared`: a run, where a part reading it wants its next value
-    /// ([`Line::is_wanted`]; `on_arrival`: and a value waits for it) or one asks it for something it
+    /// One step of the part `shared`: a run, where it has a next value ([`Runs`]) and a part
+    /// reading it wants that ([`Line::is_wanted`]) or one asks it for something it
     /// has not heard yet ([`Queue::asks_anew`]), or what it says goes by a value of its own node that
     /// waits ([`Queue::own_waits`]), what it finished given at once. Its program reads
     /// the producers it takes values from as the caller's does.
+    ///
+    /// With no next value to make, or none wanted, it runs for a part it owes one ([`Line::owes`]),
+    /// on what it holds and taking nothing: that part alone is given what it gave last, under the
+    /// number that had. Gates, which hold none, are owed it themselves.
     fn step(&mut self, shared: &Shared) -> Step {
         // Seen with its own line free: who asks may be asked by it too, and look at that line. What
         // is asked after this wakes it again.
         let asked = self.program.feeds().iter().any(|f| f.asks_anew() || f.any(Queue::own_waits));
+        // The producers it reads start once it is started, no value of theirs waited for by a run.
+        if self.runs != Runs::Always && shared.lock().started {
+            self.program.start_producers();
+        }
+        let news = self.runs == Runs::Always || self.program.has_news();
         let line = shared.lock();
         if line.held() {
             return Step::Waits;
@@ -238,19 +262,29 @@ impl PartProgram {
             return Step::Waits;
         }
         let mut line = line;
-        // Run only on a value arriving: the producers it reads start once it is started.
-        if self.on_arrival && line.started {
-            self.program.start_producers();
-        }
-        if line.failed.is_some() || !(asked || line.is_wanted()) || (self.on_arrival && !self.program.value_waits()) {
+        let otherwise = self.runs == Runs::OnNews && (self.anew || !line.set.is_empty());
+        let next = asked || (news || otherwise) && line.is_wanted();
+        let again = !next && !otherwise && self.runs != Runs::Always && line.owes();
+        if line.failed.is_some() || !(next || again) {
             return Step::Waits;
         }
+        if again && self.runs == Runs::OnArrival {
+            let but = line.owes_but();
+            drop(line);
+            self.program.feeds().iter().for_each(|f| f.owe(&but));
+            return Step::Waits;
+        }
+        line.again = again;
         line.in_run = true;
         line.begun += 1;
         let set = line.taken();
         let begun_again = std::mem::take(&mut line.begun_again);
         drop(line);
         self.take(set);
+        self.anew = false;
+        if again {
+            self.program.takes_nothing_next();
+        }
         // After what was set: given whole since, it is for what began.
         for b in begun_again {
             if let Some(s) = self.sources.iter().find(|s| s.node == b.node) {
@@ -271,7 +305,7 @@ impl PartProgram {
             Err(f) => {
                 line.failed = Some(f);
                 drop(line);
-                // Readers run only on a value arriving take the failure.
+                // Readers waiting for something new take the failure.
                 shared.joined();
             }
         }
@@ -294,6 +328,7 @@ impl PartProgram {
         if self.program.failure().is_some() {
             return;
         }
+        self.anew |= !set.is_empty();
         self.program.given_whole_next(whole);
         for i in &set {
             if let Some((element, words)) = &i.words {
@@ -480,9 +515,29 @@ impl Feed {
 
     /// Its reader began anew, or may have ([`Queue::forget_heard`]).
     pub(super) fn forget_heard(&self) {
+        self.each(|_| true, Queue::forget_heard);
+    }
+
+    /// Its reader holds nothing of what was given it here, but for what the nodes `but` took of
+    /// changes ([`Queue::owe`]).
+    fn owe(&self, but: &Nodes) {
+        self.each(|_| true, |q| q.owe(but));
+    }
+
+    /// [`Feed::owe`], of its arriving node `node` alone.
+    pub(crate) fn owe_for(&self, node: &str, but: &Nodes) {
+        self.each(|n| n == node, |q| q.owe(but));
+    }
+
+    /// Does `change` to its reader's queues of the arriving nodes `of`, the producer woken where that
+    /// owes it a value.
+    fn each(&self, of: impl Fn(&String) -> bool, change: impl Fn(&mut Queue)) {
         let mut line = self.0.lock();
-        for key in &self.1 {
-            line.queues.get_mut(key).into_iter().for_each(Queue::forget_heard);
+        for key in self.1.iter().filter(|k| of(&k.0)) {
+            line.queues.get_mut(key).into_iter().for_each(&change);
+        }
+        if line.owes() {
+            self.0.rouse(&line);
         }
     }
 
@@ -503,14 +558,16 @@ impl Feed {
         }
     }
 
-    /// What was taken for the arriving nodes `nodes` is none any more: never handed on.
-    pub(crate) fn forget(&self, nodes: &[String]) {
-        if nodes.is_empty() {
-            return;
-        }
+    /// What its reader took of it, now or before, is held no more where what the reader awaits since
+    /// (`known`) says that were it waiting it would not be taken: its arriving nodes, in `anew`.
+    pub(crate) fn drop_stale(&self, known: &Known, anew: &mut Vec<String>) {
         let mut line = self.0.lock();
-        for key in self.1.iter().filter(|k| nodes.contains(&k.0)) {
-            line.queues.get_mut(key).expect("made with the arriving node").held = None;
+        for key in &self.1 {
+            let queue = line.queues.get_mut(key).expect("made with the arriving node");
+            if queue.took.take_if(|since| !known.takes(&key.0, since)).is_some() {
+                (queue.held, queue.lost) = (None, true);
+                anew.push(key.0.clone());
+            }
         }
     }
 
@@ -536,7 +593,7 @@ impl Feed {
         }
     }
 
-    /// Before a run of a reader run only on a value arriving: tells the producer its reader
+    /// Before a run of a reader that waits for something new: tells the producer its reader
     /// runs, taking nothing; the producer's failure, if it failed.
     pub(crate) fn start(&self) -> Option<Failure> {
         let mut line = self.0.lock();
@@ -547,11 +604,10 @@ impl Feed {
         line.fails().cloned()
     }
 
-    /// Whether a value waits in any of its reader's queues, or the producer failed (its reader
-    /// runs to take the failure).
-    pub(crate) fn waiting(&self) -> bool {
-        let line = self.0.lock();
-        line.fails().is_some() || self.1.iter().map(|key| &line.queues[key]).any(|q| q.again.is_some() || !q.values.is_empty())
+    /// Whether something new waits in any of its reader's queues ([`Queue::has_news`]), or the
+    /// producer failed (its reader runs to take the failure).
+    pub(crate) fn has_news(&self) -> bool {
+        self.any(Queue::has_news) || self.0.lock().fails().is_some()
     }
 }
 
@@ -789,15 +845,22 @@ impl Given {
     /// on `line` for each part reading it. For a
     /// part nobody reads, one not made whole is none, and what waits is none any more: read again,
     /// that part starts with a value made from then on, what it makes of them starting over
-    /// ([`super::demand`]).
+    /// ([`super::demand`]). Given again ([`Line::again`]), it joins what waits for those owed it.
     fn join(&self, line: &mut Line, value: Option<(&Vec<Words>, &Mark)>, run: u64) {
         let whole = !self.made.contains(&false);
         let number = value.map(|_| line.number(&self.node));
         for r in &self.readers {
+            let again = line.again;
             let queue = line.queues.get_mut(&(self.node.clone(), r.clone())).expect("made with what gives it");
+            if again && !queue.is_owed() {
+                continue;
+            }
             match value.filter(|_| whole || !queue.unread) {
                 Some((words, mark)) => {
                     let mut mark = queue.finished(mark.clone(), run);
+                    if again {
+                        mark = queue.owed(mark);
+                    }
                     mark.number = number.map_or((0, 0), |n| (n, n));
                     queue.put(words.clone(), mark);
                 }

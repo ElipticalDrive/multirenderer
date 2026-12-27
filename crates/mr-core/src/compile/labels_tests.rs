@@ -90,7 +90,7 @@ fn library(labelled: bool, digest: &str) -> Library {
     let shows = |labelled: bool| Component {
         inputs: vec![num("in")],
         outputs: vec![if labelled { out(num("out")) } else { num("out") }],
-        functions: once(vec![read(0)], vec![one]),
+        functions: vec![FnDecl { pure: true, ..once(vec![read(0)], vec![one]).remove(0) }],
         ..Component::new("", crate::node_maker(|_| Box::new(Show)))
     };
     // Its state goes on by a number that is no change.
@@ -291,6 +291,40 @@ fn a_knob_set_behind_a_state_leaves_it_no_label_until_it_starts_over() {
         set(&mut p, &[1, 4]);
         assert_eq!(label(&mut p), Ok(of(a, 3, "d", &[&[1, 4]])));
     }
+}
+
+/// A label asked for since is that of a value a section gave before it was, and stands on.
+#[test]
+fn a_label_asked_for_since_is_that_of_a_value_given_before() {
+    let shown = |asked: bool| {
+        built(|s| {
+            let (first, last) = (s.node("show").named("first"), s.node("show").named("last"));
+            first.read("in", s.input(&num("").category_name()).named("n"));
+            last.read("in", first.out("out")).asynchronous();
+            s.output(last.out("out")).named("out");
+            if asked {
+                let shown = s.node("shown").named("shown");
+                shown.read("in", last.out("out"));
+                s.output(shown.out("out")).named("labelled");
+            }
+        })
+    };
+    let begun = |asked: bool| {
+        let mut p = compiled(&shown(asked), &library(true, "d"));
+        p.set_input("n", &InputElement::of(&num("").category_name(), &[]), vec![5]).unwrap();
+        (0..4).for_each(|_| _ = p.next_values().unwrap());
+        p
+    };
+    let mut p = begun(false);
+    p.take_structure(&shown(true));
+    // Taken over by the first run after its programs are built.
+    let began = std::time::Instant::now();
+    while p.took_structure().is_none() {
+        assert!(began.elapsed().as_secs() < 20, "never taken over");
+        p.next_values().unwrap();
+    }
+    let since = label(&mut p);
+    assert_eq!((since.is_ok(), &since), (true, &label(&mut begun(true))));
 }
 
 /// How many values were digested on this thread is counted by [`crate::label::digested`].

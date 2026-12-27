@@ -267,6 +267,13 @@ fn pass() -> Component {
     )
 }
 
+/// [`give`] stating no purity: a part holding it has a next value each time one is wanted.
+fn give_anew(c: Counts) -> Component {
+    let mut c = give(c);
+    c.functions[0].pure = false;
+    c
+}
+
 const PLAIN: &str = "
 fn $self.plain(px: vec2<u32>, extent: vec2<u32>, x: $type.x) -> u32 {
     return x.v;
@@ -879,6 +886,7 @@ fn library(seen: &Arc<Seen>) -> Library {
     lib.components_mut().extend([
         ("size", mr_core::component_maker(|| planted::size(&SIZE, apis()))),
         ("give", counting_in(give)),
+        ("give_anew", counting_in(give_anew)),
         ("pass", mr_core::component_maker(pass)),
         ("plain", mr_core::component_maker(plain)),
         ("sum", mr_core::component_maker(sum)),
@@ -1841,14 +1849,14 @@ fn an_input_s_edge_observed_while_running_holds_all_parts() {
     });
 }
 
-/// An edge from or within a producer, observed while it runs: the producer, compiled anew on
-/// its thread, gives every part from then on, what it gave before read as nothing.
+/// An edge from or within a producer, observed while it runs: the producer, which has a next value
+/// whenever one is wanted, compiled anew on its thread, gives every part from then on, what it gave before read as nothing.
 #[test]
 fn a_producer_s_edge_observed_while_running_holds_all_parts() {
     let seen = Arc::<Seen>::default();
     let wide: Vec<u32> = (0..PIXELS as u32).flat_map(|i| [base(i), 2 * base(i) + 1]).collect();
     let body = built(|s| {
-        let made = [("y", "size"), ("z", "size"), ("g", "give"), ("p", "pass")];
+        let made = [("y", "size"), ("z", "size"), ("g", "give_anew"), ("p", "pass")];
         let [y, z, g, p] = nodes_of(s, made);
         let a = s.node("any_plain").named("a");
         sizes(y, &[g, p]);

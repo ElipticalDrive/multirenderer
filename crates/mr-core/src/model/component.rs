@@ -388,6 +388,12 @@ impl Component {
         !self.functions.is_empty() && self.functions.iter().all(same) && self.outputs.iter().all(|p| p.changes.is_none())
     }
 
+    /// Whether what its nodes give follows from what they read alone: every function pure, none
+    /// writing its node's state.
+    pub(crate) fn keeps_nothing(&self) -> bool {
+        self.functions.iter().all(|f| f.pure && !f.writes_state())
+    }
+
     /// A component described by `doc`, its nodes made by `new`, stating nothing else: no node
     /// type, ports, knobs, functions, code or metadata, no known answers ([`crate::known::none`]),
     /// no cases, no loss, no time to settle. A declaration states what differs from it (`..Component::new(doc, new)`).
