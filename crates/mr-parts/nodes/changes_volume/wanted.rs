@@ -225,7 +225,7 @@ fn library() -> Library {
     };
     lib.components_mut().push(("planted_counts", mr_core::component_maker(move || counts.clone())));
     let reads = Component {
-        inputs: vec![numbers("cells").asynchronous()],
+        inputs: vec![numbers("cells")],
         outputs: vec![numbers("cells")],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }],
@@ -654,8 +654,8 @@ impl DynNode for Deaf {
 }
 
 /// Of a source that hears nothing nobody reads what is wanted: the strategy is never run, and it is
-/// no hindrance where the storage's state is on a device it has no code for; read in the same run,
-/// no edge of the structure asynchronous, the storage is given what it always is.
+/// no hindrance where the storage's state is on a device it has no code for; each run taken
+/// settled, the source a section one value ahead, the storage is given what it always is.
 #[test]
 fn a_strategy_nobody_hears_is_no_hindrance() {
     let mut lib = library();
@@ -681,7 +681,9 @@ fn a_strategy_nobody_hears_is_no_hindrance() {
         s.output(counts.out("cells")).named("cells");
         let Some(mut p) = compiled(&s.assembled(lib.clone()).unwrap_or_else(|e| panic!("{name}: {e}"))) else { continue };
         for n in 1..=4 {
-            assert_eq!(p.next_values().unwrap_or_else(|e| panic!("{e}"))[0].words[..], (1..=n).collect::<Vec<_>>(), "{name} on {on}");
+            p.settle();
+            // The first run holds no world yet: the source begins with it.
+            assert_eq!(p.next_values().unwrap_or_else(|e| panic!("{e}"))[0].words[..], (1..n).collect::<Vec<_>>(), "{name} on {on}");
         }
         assert_eq!(asked_of(log), Vec::<u32>::new(), "{name} on {on}: asked for nobody");
     }

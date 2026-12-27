@@ -1507,6 +1507,7 @@ fn values_of(lib: &Library, port: &crate::Port, place: &Place) -> Result<(Vec<Va
     for (k, ((mut fed, id, given), _)) in ways.into_iter().enumerate() {
         fed.output(lib, "value".into(), crate::structure::End { node: id, port: given.into() });
         let mut p = Program::compile_fed(&fed, lib, Options::default()).map_err(|e| format!("way {k}: {e:?}"))?;
+        p.settle();
         let outputs = p.next_stored().map_err(|f| format!("way {k}: a run failed: {f}"))?;
         let (_, words, form) = &outputs[0];
         out.push((format!("way {k}"), *form, words.to_vec()));
@@ -3543,6 +3544,7 @@ fn run_way(c: &Component, contract: bool, mut way: Run, sampling: &Sampling, set
         ideal.open_only = way.at.k >= whole;
         ideal.devices = p.device_names();
         for frame in 0..sampling.frames {
+            p.settle();
             let outputs = p
                 .next_stored()
                 .map_err(|f| Unscored::failed(format!("seed {seed}, frame {frame}{}: a run failed: {f}", case(frame))))?;
@@ -3605,6 +3607,7 @@ fn run_way(c: &Component, contract: bool, mut way: Run, sampling: &Sampling, set
                 }
             }
             for (said, q) in &mut held {
+                q.settle();
                 let theirs = q.next_stored().map_err(|f| Unscored::failed(format!("seed {seed}, frame {frame}{}, where {said}: a run failed: {f}", case(frame))))?;
                 for (out, words, stored) in candidates.as_asked(theirs).iter().filter(|(n, ..)| !alternative(n)) {
                     let Some((_, full, whole)) = outputs.iter().find(|(n, ..)| n == out) else { continue };

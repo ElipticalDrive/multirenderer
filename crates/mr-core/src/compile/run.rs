@@ -507,6 +507,16 @@ impl Program {
         asynchronous::settled(&self.producers)
     }
 
+    /// Waits until it is settled ([`Program::settled`]), its producers started where no run did
+    /// yet: a run taken then shows all that was given it, the first too, whatever the pace of its
+    /// sections. What takes a picture to compare takes it so.
+    pub fn settle(&mut self) {
+        self.start_producers();
+        while !self.settled() {
+            std::thread::yield_now();
+        }
+    }
+
     /// Asked from work holding a core (a check), its producers may need that core: they have a
     /// turn on it.
     fn producers_turn(&self) {

@@ -329,7 +329,7 @@ fn counting(runs: &Runs) -> Library {
         })
     };
     let step = planted(vec![], steps("out"), |runs, at| Box::new(Step(runs, at)));
-    let gather = planted(vec![steps("in").asynchronous()], taken("out"), |runs, at| Box::new(Gather(runs, at, vec![])));
+    let gather = planted(vec![steps("in")], taken("out"), |runs, at| Box::new(Gather(runs, at, vec![])));
     lib.components_mut().extend([("step", step), ("gather", gather)]);
     lib
 }
@@ -440,7 +440,7 @@ fn relaying(runs: &Runs) -> Library {
         run.reads.push(Read::State);
         run.writes.push(Write::State);
         Component {
-            inputs: vec![steps("in").asynchronous()],
+            inputs: vec![steps("in")],
             outputs: vec![taken("out")],
             functions: vec![run],
             knobs: at(),
@@ -448,7 +448,7 @@ fn relaying(runs: &Runs) -> Library {
         }
     })));
     lib.components_mut().push(("beside", mr_core::component_maker(move || Component {
-        inputs: vec![taken("in").asynchronous(), steps("with")],
+        inputs: vec![taken("in"), steps("with")],
         outputs: vec![taken("out")],
         functions: vec![function("run", 2, 0)],
         ..Component::new("A planted node.", mr_core::node_maker(|_| Box::new(Beside)))

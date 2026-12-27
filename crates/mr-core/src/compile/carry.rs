@@ -166,10 +166,11 @@ impl Program {
 
     /// Gives the nodes made again for open functions that arrive from another program
     /// (`arrived_shadows`) the state words that arrived this run: natively taken by the node
-    /// object, on each engine holding words calling them uploaded there. Where none arrived,
-    /// the slot holds its type's empty value and they are not called natively.
+    /// object, on each engine holding words calling them uploaded there. Where none arrived
+    /// and none is held, the slot holds its type's empty value and they are not called natively.
     pub(super) fn carry_arrived(&mut self) {
         for k in 0..self.arriving.len() {
+            let mut held = self.arriving[k].held.take();
             let arrived = match &self.arriving[k].tap {
                 // Given as the far machine's run ends, within the run (`Program::cross_far`).
                 Tap::Run(..) => continue,
@@ -177,8 +178,9 @@ impl Program {
                     let name = name.clone();
                     self.giver(&name).ok().and_then(|g| g.value.as_ref().map(crate::input::SetWords::one)).filter(|w| !w.is_empty())
                 }
-                tap => tap.take(),
+                tap => tap.take(&mut held),
             };
+            self.arriving[k].held = held;
             self.give_arrived(k, arrived.as_deref());
         }
     }

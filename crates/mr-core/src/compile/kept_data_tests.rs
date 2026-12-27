@@ -140,7 +140,7 @@ fn shows_kept(kept: bool) -> Component {
 
 fn library() -> Library {
     let square = component(vec![num("n"), sum("kept").optional().kept_as("out")], vec![sum("out"), num("built")], false, |_| Box::new(Square));
-    let shown = component(vec![sum("in").asynchronous(), num("built").asynchronous()], vec![sum("out"), num("built")], false, |_| Box::new(Show));
+    let shown = component(vec![sum("in"), num("built")], vec![sum("out"), num("built")], false, |_| Box::new(Show));
     of(vec![("store", keeps(1, false)), ("tens", keeps(10, false)), ("square", square), ("show", shown), ("shows_kept", shows_kept(false))])
 }
 

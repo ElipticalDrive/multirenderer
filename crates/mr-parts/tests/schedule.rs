@@ -90,7 +90,7 @@ fn step(seen: &Arc<Seen>, inputs: &'static [&'static str]) -> mr_core::MakeCompo
     mr_core::component_maker(move || {
         let seen = seen.clone();
         Component {
-            inputs: inputs.iter().map(|&n| numbers(n).asynchronous()).collect(),
+            inputs: inputs.iter().map(|&n| numbers(n)).collect(),
             outputs: vec![numbers("out")],
             knobs: vec![knob("id"), knob("held"), knob("crash_at")],
             functions: vec![FnDecl {

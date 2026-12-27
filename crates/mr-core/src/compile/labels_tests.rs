@@ -88,7 +88,7 @@ fn library(labelled: bool, digest: &str) -> Library {
         ..Component::new("", crate::node_maker(|k| Box::new(Times(k.get("by") as u32))))
     };
     let shows = |labelled: bool| Component {
-        inputs: vec![num("in").asynchronous()],
+        inputs: vec![num("in")],
         outputs: vec![if labelled { out(num("out")) } else { num("out") }],
         functions: once(vec![read(0)], vec![one]),
         ..Component::new("", crate::node_maker(|_| Box::new(Show)))

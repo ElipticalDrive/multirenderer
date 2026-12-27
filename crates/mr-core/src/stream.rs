@@ -408,7 +408,7 @@ pub(crate) fn component(word: &str, of: &Port, own: &[(&str, Choice)], lib: &Lib
     }
     let given: Vec<Choice> = own.iter().map(|c| c.1.clone()).collect();
     let (held, wrong) = with_own(of, &given);
-    let (value, stream) = (bare(of, VALUE), Port { asynchronous: true, ..port(STREAM) });
+    let (value, stream) = (bare(of, VALUE), port(STREAM));
     let writes = word == WRITE;
     let (doc, input, output, function) = match writes {
         true => ("Writes a value as a raw stream, by a way its type states.", value, stream, WRITE),

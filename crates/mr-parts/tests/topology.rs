@@ -89,7 +89,7 @@ fn library(seen: &Arc<Seen>) -> Library {
             let seen = seen.clone();
             let knob = |name| KnobDecl { name, ..Default::default() };
             Component {
-                inputs: if reads { vec![numbers("in").asynchronous()] } else { vec![] },
+                inputs: if reads { vec![numbers("in")] } else { vec![] },
                 outputs: vec![numbers("out")],
                 knobs: vec![knob("id"), knob("unit")],
                 functions: vec![FnDecl {

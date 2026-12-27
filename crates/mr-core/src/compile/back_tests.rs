@@ -114,7 +114,7 @@ fn library(heard: &Heard) -> Library {
     let receives = |says: bool| crate::node_maker(move |k| Box::new(Receives(k.get("wants") as u32, says, 0)));
     let heard = heard.clone();
     let source = crate::node_maker(move |_| Box::new(Source(heard.clone())));
-    let takes = |name| list(name).asynchronous();
+    let takes = |name| list(name);
     let all = [
         ("source", node(vec![wish("wanted").hears("out")], vec![list("out"), wish("told").says("out")], source)),
         ("asks", node(vec![takes("in").strategies([strategy("some")]), wish("told").hears("in")], vec![list("out"), wish("wish").says("in")], receives(true))),
@@ -124,7 +124,7 @@ fn library(heard: &Heard) -> Library {
         }),
         ("passive", node(vec![takes("in").passive(), wish("told").hears("in")], vec![list("out")], receives(false))),
         ("halves", halves()),
-        ("joins", node(vec![list("a").passive().asynchronous(), list("b").passive().asynchronous()], vec![list("out")], crate::node_maker(|_| Box::new(Joins)))),
+        ("joins", node(vec![list("a").passive(), list("b").passive()], vec![list("out")], crate::node_maker(|_| Box::new(Joins)))),
     ];
     let apis = super::tests::apis().into_iter().filter(|a| a.0 == "native").collect();
     Library::new(all.into_iter().map(|(n, c)| (n, crate::component_maker(move || c.clone()))).collect(), vec![], apis)

@@ -51,7 +51,7 @@ impl Port {
     /// the empty value of its type, and what was said last goes on being so.
     pub fn hears(mut self, port: &'static str) -> Port {
         self.hears = Some(port);
-        self.optional().asynchronous()
+        self.optional()
     }
     /// A port of a type whose values several makers say at once (for the edge type's constructor):
     /// `join` makes one of each maker's newest, in their stored form.

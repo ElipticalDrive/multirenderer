@@ -22,6 +22,9 @@ pub(super) struct Arriving {
     /// open functions are.
     pub(super) observed: Option<String>,
     pub(super) tap: asynchronous::Tap,
+    /// The state words that arrived last, where they are held between arrivals
+    /// ([`asynchronous::Tap::take`]).
+    pub(super) held: Option<std::sync::Arc<[u32]>>,
     /// The slot they are read from: the first node's output.
     pub(super) root: usize,
     /// The nodes made again, in the order their words arrive.
@@ -209,7 +212,7 @@ pub(super) fn arrived_shadows(
             let empties = empties_again(m, empties.collect(), n);
             let shadows = (first..first + called.len()).collect();
             let origins = called.iter().map(|c| c.origin.clone()).collect();
-            arriving.push(Arriving { observed: observed.clone(), tap, root, shadows, origins, carried, empties, own });
+            arriving.push(Arriving { observed: observed.clone(), tap, held: None, root, shadows, origins, carried, empties, own });
         }
     }
     if errors.is_empty() { Ok(arriving) } else { Err(errors) }

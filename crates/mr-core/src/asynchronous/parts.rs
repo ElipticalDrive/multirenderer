@@ -698,11 +698,6 @@ fn asynchronous_edges(whole: &Whole, refused_inputs: &mut Vec<End>, errors: &mut
                 "mismatched types: {} carries {}, {} takes {}",
                 structure.end_said(&e.from), out.category_name(), e.to, inp.category_name()
             ))
-        } else if !inp.asynchronous {
-            Some(format!(
-                "mismatched types: {} does not take an asynchronous edge",
-                e.to
-            ))
         } else {
             crate::compile::carried_late(out, how == Some(Out::Callable)).map(|reason| format!("mismatched types: {} carries {reason}", structure.end_said(&e.from)))
         };

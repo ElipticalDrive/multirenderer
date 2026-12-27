@@ -40,9 +40,6 @@ crate::wire::wired! {
         pub how: EdgeHow,
         /// The gates on it, each as its knobs say, in the order what crosses passes them.
         pub gates: Vec<String>,
-        /// For a gated plain edge when `Options::gates_async` is on: made asynchronous, or
-        /// why it could not be.
-        pub forced: Option<Result<(), String>>,
         /// An asynchronous edge whose source runs for others than its reader too (the caller,
         /// another part): when `waiting` values wait untaken, the newest replaces the oldest,
         /// counted ([`Program::replaced`]).
@@ -118,11 +115,6 @@ impl std::fmt::Display for EdgeShown {
         }
         for g in &self.gates {
             write!(f, "; through {g}")?;
-        }
-        match &self.forced {
-            Some(Ok(())) => write!(f, "; made asynchronous by the option")?,
-            Some(Err(why)) => write!(f, "; not made asynchronous: {why}")?,
-            None => {}
         }
         match &self.observed {
             Some(name) => write!(f, "; observed as `{name}`"),
@@ -258,7 +250,6 @@ pub(super) fn edge_report(
                 edge,
                 how,
                 gates: vec![],
-                forced: None,
                 replaces: false,
                 lockstep: None,
                 observed: e.observe.clone(),

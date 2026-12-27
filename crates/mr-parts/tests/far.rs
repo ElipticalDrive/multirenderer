@@ -634,7 +634,7 @@ fn library() -> Library {
         functions: vec![f(vec![Read::Input { input: 0, how: Access::AtAny }, Read::Input { input: 1, how: Access::AtAny }], true)],
         ..plus.clone()
     };
-    let passing = Component { inputs: vec![numbers("numbers").asynchronous()], ..plus.clone() };
+    let passing = Component { inputs: vec![numbers("numbers")], ..plus.clone() };
     let half_a = Component {
         outputs: vec![Port { name: "half", ..duo_variant(1) }],
         new: mr_core::node_maker(|_| Box::new(Half::<0>(0))),
@@ -709,7 +709,7 @@ fn library() -> Library {
         ..plus.clone()
     };
     let piles = Component {
-        inputs: vec![steps("steps").asynchronous()],
+        inputs: vec![steps("steps")],
         new: mr_core::node_maker(|_| Box::new(Piles(0))),
         ..sums.clone()
     };
@@ -2747,7 +2747,7 @@ fn changes_library() -> Library {
         ..Component::new("A step each run.", mr_core::node_maker(|_| Box::new(Stepper::default())))
     };
     let passed = Component {
-        inputs: vec![steps("steps").asynchronous()],
+        inputs: vec![steps("steps")],
         outputs: vec![steps("passed")],
         functions: vec![f(vec![Read::Input { input: 0, how: Access::AtAny }], true)],
         ..Component::new("The steps it takes.", mr_core::node_maker(|_| Box::new(Passed)))
@@ -3183,7 +3183,7 @@ fn says_library() -> Library {
     let speaks = |source: bool| {
         let (mut inputs, mut reads) = (vec![saying("heard").hears("out")], vec![Read::Input { input: 0, how: Access::AtAny }]);
         if !source {
-            inputs = vec![sayable("in").asynchronous().strategies([mr_core::Choice::new::<Speaks>(mr_core::strategy::STRATEGY, "some", &[], ())]), saying("told").hears("in")];
+            inputs = vec![sayable("in").strategies([mr_core::Choice::new::<Speaks>(mr_core::strategy::STRATEGY, "some", &[], ())]), saying("told").hears("in")];
             reads.push(Read::Input { input: 1, how: Access::AtAny });
         }
         let outputs = vec![sayable("out"), if source { saying("tells").says("out") } else { saying("wish").says("in") }];

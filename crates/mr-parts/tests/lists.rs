@@ -54,7 +54,7 @@ impl DynNode for Merge {
 struct Merged;
 
 fn merge() -> Component {
-    component(vec![words("in").asynchronous().list().optional()], vec![once(&[0])], |k| Box::new(Merge { members: k.list_in(0), own: vec![] }))
+    component(vec![words("in").list().optional()], vec![once(&[0])], |k| Box::new(Merge { members: k.list_in(0), own: vec![] }))
 }
 
 /// [`merge`] needing a member.

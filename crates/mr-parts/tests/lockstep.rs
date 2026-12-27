@@ -62,7 +62,7 @@ impl DynNode for Add {
 /// A planted node taking `inputs`, each asynchronously or not, run once a run.
 fn node(inputs: &[&'static str], pure: bool, new: impl Fn(&mr_core::Knobs) -> Box<dyn DynNode> + Send + Sync + 'static) -> Component {
     Component {
-        inputs: inputs.iter().map(|n| numbers(n).asynchronous()).collect(),
+        inputs: inputs.iter().map(|n| numbers(n)).collect(),
         outputs: vec![numbers("out")],
         knobs: vec![KnobDecl { name: "id", ..Default::default() }],
         functions: vec![FnDecl {
@@ -117,7 +117,7 @@ fn library(runs: &Runs) -> Library {
         ("add_keeping", add(&["in"], false)),
         ("ramp", mr_core::component_maker(|| over_grid("ramp_grid", vec![numbers("size")], vec![], planted::RAMP_GRID, || Box::new(planted::RampGrid)))),
         ("lift", mr_core::component_maker(|| {
-            let inputs = vec![numbers("m").asynchronous(), numbers("size").asynchronous()];
+            let inputs = vec![numbers("m"), numbers("size")];
             over_grid("lift", inputs, vec![Read::Input { input: 0, how: Access::AtOwn }], planted::LIFT, || Box::new(planted::Lift))
         })),
     ]);

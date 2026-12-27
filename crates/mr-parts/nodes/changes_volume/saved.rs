@@ -143,11 +143,12 @@ fn keeping(lib: &Library, name: &str, on: &str, shown: bool, saved: Saved) -> Op
             let walk = s.node(pieces(lib)).named("walk").knob("piece", side);
             walk.read("changes", world);
             let held = s.group(&the_world::port("").category_name()).named("kept").member("geometry", storage.out(held));
-            walk.read("held", held);
+            // Read with the storage's state of the same run.
+            walk.read("held", held).synchronous();
             walk.read("state", storage.out(state));
             storage.read("asked", walk.out("asks"));
             let write = s.node("write").named("write").knob("way", "runs");
-            write.read("value", walk.out("piece"));
+            write.read("value", walk.out("piece")).synchronous();
             s.output(walk.out("piece")).named("pieces");
             s.output(walk.out("given")).named("given");
             s.output(write.out("stream")).named("saved");
@@ -171,8 +172,11 @@ fn set(p: &mut Program, name: &str, words: Vec<u32>) {
     p.set_input(name, &element, words).unwrap();
 }
 
-/// What `p` gives in its next run, by the names of its outputs.
+/// What `p` gives in its next run, settled before it (what is kept is a world's, its edges
+/// asynchronous: the sections it crosses have made what they make of what was set), by the names
+/// of its outputs.
 fn next(p: &mut Program) -> BTreeMap<String, Vec<u32>> {
+    p.settle();
     p.next_stored().unwrap_or_else(|e| panic!("{e}")).into_iter().map(|o| (o.0.to_string(), o.1.to_vec())).collect()
 }
 
@@ -223,7 +227,8 @@ fn loading(lib: &Library, storages: &[&'static str]) -> Program {
     let world = s.group(&the_world::port("").category_name()).named("loaded").member("geometry", read.out("value"));
     for (k, name) in storages.iter().enumerate() {
         let (storage, asks) = (s.node(name).named(&format!("storage{k}")), s.node("planted_asks").named(&format!("asks{k}")));
-        storage.read("changes", world);
+        // Each stream is loaded in the run that reads it.
+        storage.read("changes", world).synchronous();
         asks.read("volume", storage.out(giving(lib, name, voxel_volume::port(""))));
         s.output(asks.out("materials")).named(&format!("materials{k}"));
     }
@@ -390,7 +395,7 @@ fn planting<const DROPS: bool>() -> Library {
     let mut lib = asking();
     let is = lib.component(saving(&lib)[0].0).unwrap().is;
     let planted = move || {
-        let changes = the_world::port("changes").reads("geometry").strategies(the_world::strategy::stated()).asynchronous();
+        let changes = the_world::port("changes").reads("geometry").strategies(the_world::strategy::stated());
         let c = kept::component::<Planted<DROPS>>("A planted storage.", changes, voxel_volume::port("volume"), kept::Update::Once, None);
         Component { is, code: vec![], ..c }
     };

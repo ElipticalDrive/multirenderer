@@ -1,0 +1,11 @@
+# The spine, its storage selected, then the asynchronous edge of its world.
+open spine
+wait compiled
+wait 1 s
+pick node store
+wait 10
+shot target/editor/c-spine-node.png
+pick edge world.value store.changes
+wait 10
+shot target/editor/c-spine-edge.png
+quit

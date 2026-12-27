@@ -345,7 +345,7 @@ fn own(changes: &Port) -> Port {
 /// The output `held` of a storage kept by what its input `changes` takes: of the type of that
 /// input's changes.
 pub fn held_port(changes: &Port) -> Port {
-    Port { name: "held", asynchronous: false, within: vec![], reads: vec![], receiver: None, ..own(changes) }
+    Port { name: "held", within: vec![], reads: vec![], receiver: None, ..own(changes) }
 }
 
 /// The port `name` of a storage of what is said back over the edge of its input `changes`.

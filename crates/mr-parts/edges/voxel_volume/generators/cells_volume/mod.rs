@@ -57,7 +57,7 @@ impl DynNode for Node {
 
 /// The reference, as the component of its node type declares it.
 pub fn reference() -> Component {
-    let changes = crate::edges::the_world::port("changes").reads("geometry").strategies(crate::edges::the_world::strategy::stated()).asynchronous();
+    let changes = crate::edges::the_world::port("changes").reads("geometry").strategies(crate::edges::the_world::strategy::stated());
     Component {
         outputs: vec![voxel_volume::port("volume"), voxel_volume::kept::held_port(&changes), voxel_volume::kept::state_port(&changes)],
         inputs: vec![changes.clone(), voxel_volume::kept::asked_port(&changes)],

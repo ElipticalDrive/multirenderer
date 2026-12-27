@@ -6,21 +6,18 @@ stay as they are. All three examples here are `spine` with a few lines changed.
 
 ## At its own pace
 
-Some work takes longer than a frame, such as loading a world. A value read with `.asynchronous()` is
-taken when it is there, and no frame waits for it. The program
-[`spine-async`](../../crates/mr-parts/programs/spine-async.rs) reads its world so:
+Some work takes longer than a frame, such as loading a world. A value read over an asynchronous
+edge is taken when it is there, and no frame waits for it. Every edge type states the mode of its
+edges and whether it supports the other: a world is asynchronous, so
+[`spine`](../../crates/mr-parts/programs/spine.rs) reads its world so without saying it. A program
+says the other mode with `.asynchronous()` or `.synchronous()` where the type supports it, and of
+an edge it says asynchronous how many finished values may wait:
 
 ```rust
 store.changes(world.asynchronous().knob("waiting", f64::INFINITY));
 ```
 
-The knob says how many finished values may wait. Here it is any number, so that no change of the
-world is lost. An input must say that it can take such a value; those that read changes of
-the world do.
-
-```sh
-target/release/multirenderer fly spine-async --world=forest
-```
+Here it is any number, so that no change of the world is lost.
 
 ## One node on two devices
 

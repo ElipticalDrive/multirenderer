@@ -119,7 +119,7 @@ fn made(c: &Component, given: &[(&'static str, Choice)], set: f64) -> Result<(Co
     let own = c.inputs.len();
     for (s, port) in all.iter().flat_map(|s| s.inputs().map(move |p| (s, p))) {
         match c.inputs.iter().position(|p| p.name == port.name) {
-            None => c.inputs.push(port.asynchronous()),
+            None => c.inputs.push(port),
             // Two strategies reading one thing read it at one input.
             Some(k) if k >= own && c.inputs[k].ty == port.ty => {}
             Some(_) => return Err((Why::Twice, format!("has an input `{}`, and {s} reads another of that name", port.name))),

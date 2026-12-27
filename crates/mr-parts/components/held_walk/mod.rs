@@ -230,14 +230,14 @@ pub fn component() -> Component {
     let reads = |input| Read::Input { input, how: Access::AtAny };
     let gives = |port| Write::Output { port, how: Out::Emit };
     let of_state = |name, input, port| FnDecl { reads: vec![reads(input), Read::State], writes: vec![gives(port)], apis: vec!["scalar"], ..FnDecl::new(name, Domain::Once) };
-    let changes = the_world::port("changes").reads("geometry").passive().asynchronous();
+    let changes = the_world::port("changes").reads("geometry").passive();
     Component {
         outputs: vec![world_state::port("asks"), Port { name: "piece", ..held_port(&changes) }, world_state::port("given")],
         inputs: vec![
             changes.clone(),
             the_world::port("held").reads("geometry").passive(),
             world_state::port("state"),
-            world_state::port("asked").optional().asynchronous(),
+            world_state::port("asked").optional(),
         ],
         knobs: vec![KnobDecl {
             name: "piece",

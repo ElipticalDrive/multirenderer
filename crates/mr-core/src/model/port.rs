@@ -47,9 +47,6 @@ pub struct Port {
     /// without it too ([`Port::spare`](fn@Port::spare)). Of any other such input the feature needs
     /// it: left unconnected, its node does not support the feature ([`crate::features`]).
     pub spare: bool,
-    /// For an input: whether it takes an asynchronous edge (a value arriving at a time not
-    /// known in advance; see [`crate::Program`]). An input that does not declare it refuses one.
-    pub asynchronous: bool,
     /// The modes of its type's edges ([`Port::modes`](fn@Port::modes)); none stated: the library
     /// refuses the type.
     pub modes: Option<crate::asking::Modes>,
@@ -334,7 +331,6 @@ impl Port {
             element: None,
             need: Need::Always,
             spare: false,
-            asynchronous: false,
             reads_number: false,
             modes: None,
             starts_as: None,
@@ -376,15 +372,15 @@ impl Port {
         // Every field named: one added says here whose it is. First the type's.
         let Port {
             ty, ty_name, code, own_code, stored, splittings, streamings, element, type_fns, empty, parts, held, category, changes, back, together,
-            numbered, generators, follows,
+            numbered, generators, follows, modes,
             // Its node's.
-            name: _, need: _, spare: _, asynchronous: _, starts_as: _, kept_as: _, reads_own: _, list: _, within: _, offers: _, uses: _,
+            name: _, need: _, spare: _, reads_number: _, starts_as: _, kept_as: _, reads_own: _, list: _, within: _, offers: _, uses: _,
             only_with: _, carries: _, reads: _, only_while: _, needed_while: _, gives: _, truth_of: _, towards: _, labelled: _, receiver: _,
             says: _, hears: _, handed_on: _,
         } = self.clone();
         Port {
             ty, ty_name, code, own_code, stored, splittings, streamings, element, type_fns, empty, parts, held, category, changes, back, together,
-            numbered, generators, follows,
+            numbered, generators, follows, modes,
             ..Port::of::<()>(name)
         }
     }
@@ -761,13 +757,6 @@ impl Port {
         self.within.push(Within { region, when });
         self
     }
-    /// An input that takes an asynchronous edge as well as an edge in the run: each run it
-    /// holds the next value its producer finished; with none, the last of a whole state and the
-    /// empty value of a type of changes.
-    pub fn asynchronous(mut self) -> Port {
-        self.asynchronous = true;
-        self
-    }
     /// An output whose values are labelled ([`crate::label`]): each known by a digest of all it
     /// was made from and by, which the system works out ([`crate::Program::labels`]).
     pub fn labelled(mut self) -> Port {
@@ -828,7 +817,6 @@ impl Port {
     /// arrives where nothing is bound there.
     pub fn reads_own(mut self, output: &'static str) -> Port {
         self.reads_own = Some(output);
-        self.asynchronous = true;
         self
     }
     /// An input taking several edges, each a member of its own (`PORT.0`, `PORT.1`, ...) with its

@@ -1656,6 +1656,10 @@ impl Document {
                     let value = (*timing == is).then_some(Value::Nothing);
                     splices.extend(source.set(made, None, call, None, value.as_ref()).map_err(at)?);
                 }
+                // A program's `synchronous` goes with any other timing; in the frame it stays as said.
+                if *timing != Timing::InFrame {
+                    splices.extend(source.set(made, None, Call::Synchronous, None, None).map_err(at)?);
+                }
                 // The knobs another timing declares go with it.
                 for (other, ..) in Timing::ALL.iter().filter(|t| t.0 != *timing) {
                     for knob in other.stated().declared_knobs() {

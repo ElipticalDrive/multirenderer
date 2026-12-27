@@ -33,7 +33,7 @@ impl DynNode for Node {
 /// The reference, as the component of its node type declares it.
 pub fn reference() -> Component {
     Component {
-        inputs: vec![crate::edges::the_world::port("changes").reads("geometry").passive().asynchronous()],
+        inputs: vec![crate::edges::the_world::port("changes").reads("geometry").passive()],
         outputs: vec![faces::port("faces")],
         functions: vec![geometry::from_changes("faces")],
         meta: &[("is", "reference")],

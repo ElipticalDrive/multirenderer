@@ -34,7 +34,7 @@ impl Far {
             c.functions[0].apis = vec!["far api"];
             c
         };
-        let taking = || Component { inputs: vec![Port::of::<u32>("in").asynchronous()], ..component(true, num("out")) };
+        let taking = || Component { inputs: vec![Port::of::<u32>("in")], ..component(true, num("out")) };
         lib.components_mut().push(("far source", crate::component_maker(move || there(component(false, num("out"))))));
         lib.components_mut().push(("far taking", crate::component_maker(move || there(taking()))));
         lib

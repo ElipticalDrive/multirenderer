@@ -180,7 +180,7 @@ impl Element for Change {
 /// A port carrying world changes; stored, one `Change` per item, and written as runs of cells too
 /// (`runs`). What its receivers say back is a [`world_state`].
 pub fn port(name: &'static str) -> Port {
-    list::port::<Change>(name).changes(joined).streams::<runs::Runs>().back(world_state::port).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other())
+    list::port::<Change>(name).changes(joined).streams::<runs::Runs>().back(world_state::port).modes(crate::edges::the_world::MODES)
 }
 
 /// Changes made one after another as one: each cell's last change, where the cell first

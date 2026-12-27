@@ -138,8 +138,6 @@ pub struct DeclaredPort {
     pub ty: &'static str,
     /// Whether it must be connected ([`Port::need`]).
     pub need: Need,
-    /// Whether it takes an asynchronous edge ([`Port::asynchronous`]).
-    pub asynchronous: bool,
     /// The input it starts as over a late edge ([`Port::starts_as`](field@Port::starts_as)).
     pub starts_as: Option<&'static str>,
     /// The output it is given back as that was kept on disk ([`Port::kept_as`](field@Port::kept_as)).
@@ -165,7 +163,6 @@ impl Declared {
             name: p.name,
             ty: p.ty_name,
             need: p.need,
-            asynchronous: p.asynchronous,
             starts_as: p.starts_as,
             kept_as: p.kept_as,
             reads_own: p.reads_own,
@@ -192,8 +189,8 @@ impl Declared {
         let port = |d: &DeclaredPort| {
             let of = made.edges.iter().find(|p| p.ty_name == d.ty).map(|p| p.of_its_type(d.name));
             let of = of.unwrap_or_else(|| Port { ty_name: d.ty, ..Port::of::<Unknown>(d.name) });
-            let DeclaredPort { need, asynchronous, starts_as, kept_as, reads_own, list, .. } = *d;
-            Port { need, asynchronous, starts_as, kept_as, reads_own, list, carries: d.carries.clone(), gives: d.gives.clone(), back: None, ..of }
+            let DeclaredPort { need, starts_as, kept_as, reads_own, list, .. } = *d;
+            Port { need, starts_as, kept_as, reads_own, list, carries: d.carries.clone(), gives: d.gives.clone(), back: None, ..of }
         };
         let name = self.name;
         Component {
@@ -293,7 +290,7 @@ fn knob_in(m: &mut In) -> io::Result<KnobDecl> {
 /// The declaration `d` reported.
 pub(super) fn declared_out(m: Out, d: &Declared) -> Out {
     let port = |m: Out, p: &DeclaredPort| {
-        let m = need_out(m.str(p.name).str(p.ty), &p.need).u32(p.asynchronous as u32).u32(p.list as u32);
+        let m = need_out(m.str(p.name).str(p.ty), &p.need).u32(p.list as u32);
         let m = option(m, &p.starts_as, |m, s| m.str(s));
         let m = option(m, &p.kept_as, |m, s| m.str(s));
         let m = option(m, &p.reads_own, |m, s| m.str(s));
@@ -307,9 +304,9 @@ pub(super) fn declared_out(m: Out, d: &Declared) -> Out {
 /// A declaration reported ([`declared_out`]).
 pub(super) fn declared_in(m: &mut In) -> io::Result<Declared> {
     let port = |m: &mut In| {
-        let (name, ty, need, asynchronous, list) = (m.name()?, m.name()?, need_in(m)?, m.u32()? != 0, m.u32()? != 0);
+        let (name, ty, need, list) = (m.name()?, m.name()?, need_in(m)?, m.u32()? != 0);
         let (starts_as, kept_as, reads_own) = (optional(m, In::name)?, optional(m, In::name)?, optional(m, In::name)?);
-        Ok(DeclaredPort { name, ty, need, asynchronous, starts_as, kept_as, reads_own, list, carries: names_in(m)?, gives: names_in(m)? })
+        Ok(DeclaredPort { name, ty, need, starts_as, kept_as, reads_own, list, carries: names_in(m)?, gives: names_in(m)? })
     };
     let (name, doc, node_type) = (m.name()?, m.name()?, optional(m, In::name)?);
     let (inputs, outputs) = (list(m, port)?, list(m, port)?);
@@ -438,7 +435,7 @@ mod tests {
         let c = Component {
             is: Some(TypeId::of::<u32>()),
             inputs: vec![
-                Port { need: Need::OneOf("either"), asynchronous: true, starts_as: Some("c"), kept_as: Some("b"), ..Port::of::<u32>("a") },
+                Port { need: Need::OneOf("either"), starts_as: Some("c"), kept_as: Some("b"), ..Port::of::<u32>("a") },
                 Port::of::<f32>("d").reads_own("b"),
             ],
             outputs: vec![Port { carries: vec!["a"], ..Port::of::<f32>("b") }],
@@ -454,7 +451,7 @@ mod tests {
         assert_eq!(back, declared);
         let lib = Declared::added(types(|| NodeType { is: Some(TypeId::of::<f32>()), ..Default::default() }), &[back]);
         let held = lib.component("mine").unwrap();
-        let ports = |c: &Component| c.inputs.iter().chain(&c.outputs).map(|p| (p.name, p.ty_name, p.need, p.asynchronous, p.starts_as, p.kept_as, p.reads_own, p.carries.clone())).collect::<Vec<_>>();
+        let ports = |c: &Component| c.inputs.iter().chain(&c.outputs).map(|p| (p.name, p.ty_name, p.need, p.starts_as, p.kept_as, p.reads_own, p.carries.clone())).collect::<Vec<_>>();
         assert_eq!(ports(&held), ports(&c));
         assert_eq!((declared.node_type, held.is), (Some("numbers"), Some(TypeId::of::<f32>())));
         assert_eq!((held.doc, held.knobs, held.meta), (c.doc, c.knobs, c.meta));

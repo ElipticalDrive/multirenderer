@@ -203,8 +203,8 @@ fn library() -> Library {
         ("held_number", count(|| once(vec![number("n")], vec![number("out")], true, |_| Box::new(HeldPasses)))),
         ("read_u", count(|| once(vec![named(word::<U>(), "u")], vec![number("out")], true, |_| Box::new(Sum(vec![0]))))),
         ("read_inner", count(|| read_inner(inner("p")))),
-        ("read_arriving", count(|| read_inner(Port { need: Need::Always, ..inner("p").asynchronous() }))),
-        ("read_number", count(|| once(vec![number("n").asynchronous()], vec![number("out")], true, |_| Box::new(Passes)))),
+        ("read_arriving", count(|| read_inner(Port { need: Need::Always, ..inner("p") }))),
+        ("read_number", count(|| once(vec![number("n")], vec![number("out")], true, |_| Box::new(Passes)))),
         ("read_part", count(|| once(vec![inner("p").reads("v")], vec![number("out")], true, |k| Box::new(Sum(vec![k.member_in(0, "v").unwrap()]))))),
         ("read_nest", count(|| once(vec![nest("p").reads("inner.u").reads("inner.v").reads("plain")], vec![number("out")], true, |k| {
             let i = k.member_in(0, "inner").unwrap();

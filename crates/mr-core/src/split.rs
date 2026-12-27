@@ -543,7 +543,7 @@ impl Side {
 
 /// A port named `name` of the type of `of`, as a generic node has it: taking an asynchronous edge.
 pub(crate) fn bare(of: &Port, name: &'static str) -> Port {
-    of.of_its_type(name).asynchronous()
+    of.of_its_type(name)
 }
 
 /// A name for the generic part `word` of the type of `of` by the split `by`: one per type and

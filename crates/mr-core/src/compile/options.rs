@@ -153,10 +153,6 @@ options! {
         /// one's architecture. Every valid structure runs either way.
         for_machine: bool = 1.0, words "for this machine", says ["builds for this machine", "baseline builds"],
             doc "build for this machine, with its own instruction set; off, for any of its architecture";
-        /// Make every gated plain edge asynchronous where its input takes asynchronous edges
-        /// (off by default); the edge report says which edges it changed and which it could not.
-        gates_async: bool = 0.0, words "gates async", says ["gates as written", "gates async"],
-            doc "make every gated edge asynchronous where its input takes asynchronous edges";
         /// Remove from the code a back end makes what the values known when it is made decide
         /// (on by default). Off, the code is left as made; no result changes either way.
         fold: bool = 1.0, words "fold", says ["", "unfolded code"],

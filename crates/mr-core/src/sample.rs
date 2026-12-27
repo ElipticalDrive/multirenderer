@@ -300,7 +300,7 @@ fn draw(lib: &Library, seed: u64, nodes: usize, attempt: u64, from: Option<usize
             let (k, i, given) = pending.remove(0);
             let (ty, takes_async) = {
                 let input = &parts[made[k].part].1.inputs[i];
-                (input.ty, input.asynchronous)
+                (input.ty, input.modes.is_some_and(|m| m.takes(true)))
             };
             let existing: Vec<(usize, usize)> = made
                 .iter()

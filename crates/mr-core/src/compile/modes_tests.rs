@@ -36,7 +36,7 @@ fn library(modes: Option<Modes>) -> Library {
         let functions = vec![FnDecl { reads, writes, apis: vec!["native"], pure: false, ..FnDecl::new("f", Domain::Once) }];
         Component { inputs, outputs: vec![number("out", modes)], functions, ..Component::new("", crate::node_maker(move |_| Box::new(Hands(takes)))) }
     };
-    let all = [("makes", node(vec![])), ("takes", node(vec![number("in", modes).asynchronous()]))];
+    let all = [("makes", node(vec![])), ("takes", node(vec![number("in", modes)]))];
     let apis = super::tests::apis().into_iter().filter(|a| a.0 == "native").collect();
     Library::new(all.into_iter().map(|(n, c)| (n, crate::component_maker(move || c.clone()))).collect(), vec![], apis)
 }

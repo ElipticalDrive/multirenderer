@@ -344,7 +344,7 @@ fn port(p: &Port, name: String) -> PortAbout {
         Need::Optional => notes.push("may be left unconnected".into()),
         Need::OneOf(group) => notes.push(format!("one of the group `{group}` must be connected")),
     }
-    if p.asynchronous {
+    if p.modes.is_some_and(|m| m.takes(true)) {
         notes.push("takes an async edge".into());
     }
     if let Some(input) = p.starts_as {
@@ -386,7 +386,7 @@ fn port(p: &Port, name: String) -> PortAbout {
     if !stored && !p.has_members() {
         notes.push("an open value: functions, not stored".into());
     }
-    PortAbout { name: p.name.into(), ty: Some(name), ty_doc: p.category.map(|k| k.sentence()), need: p.need, asynchronous: p.asynchronous, starts_as: p.starts_as, list: p.list, stored, declared: true, notes }
+    PortAbout { name: p.name.into(), ty: Some(name), ty_doc: p.category.map(|k| k.sentence()), need: p.need, asynchronous: p.modes.is_some_and(|m| m.takes(true)), starts_as: p.starts_as, list: p.list, stored, declared: true, notes }
 }
 
 /// The edge types of `lib`, by name, each with the ports carrying it.

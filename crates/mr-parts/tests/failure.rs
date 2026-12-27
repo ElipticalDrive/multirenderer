@@ -637,7 +637,7 @@ fn on_devices(g: &BuiltStructure, mut check: impl FnMut(&Inject, Fed, &mr_core::
         let make = listed.clone();
         *listed = mr_core::component_maker(move || {
             let mut c = make();
-            c.inputs.iter_mut().filter(|p| p.name == "hits").for_each(|p| p.asynchronous = true);
+            c.inputs.iter_mut().filter(|p| p.name == "hits").for_each(|p| p.modes = Some(mr_core::asking::Modes::SYNCHRONOUS.or_other()));
             c
         });
         let Some(p) = compile(g, &lib) else { continue };

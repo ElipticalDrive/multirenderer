@@ -39,8 +39,6 @@
 //! value waits its turn as ungated (as many as `waiting` lets; the caller's and its part's
 //! newest replacing the oldest, counted; a producer waiting for room), crosses once, in order,
 //! and goes on to its node; the gates run only on a value arriving ([`crate::asynchronous`]).
-//! [`crate::Options::gates_async`] makes a gated plain edge asynchronous where its input
-//! takes such edges; the edge report says which it changed and which it could not, and why.
 //!
 //! An edge carrying open functions is gated like any other: what crosses is the state they
 //! run over, the words of their node and of every node they call, then the stored words of
@@ -321,7 +319,6 @@ impl Gate {
             within: vec![],
             offers: vec![],
             uses: vec![],
-            asynchronous: true,
             ..(**port).clone()
         };
         let apis: Vec<&'static str> = lib.native_apis();
@@ -411,12 +408,10 @@ pub(crate) struct Expanded {
     away: Vec<(String, String)>,
 }
 
-/// A gated edge: its index in the structure given, its gates as shown, whether it was forced
-/// asynchronous.
+/// A gated edge: its index in the structure given, its gates as shown.
 struct Gated {
     of: usize,
     gates: Vec<String>,
-    forced: Option<Result<(), String>>,
 }
 
 /// The run of id `run` among `runs`.
@@ -459,8 +454,7 @@ fn read_here<'g>(structure: &'g BuiltStructure, far: &impl Fn(&str) -> Option<&'
 }
 
 /// `structure` with every gate a node of its own on its edge: `A.x -> B.y gate gate` becomes
-/// `A.x -> g1`, `g1 -> g2` (in this run) and `g2 -> B.y` (the edge's own timing). With
-/// `force`, a gated plain edge into an input taking asynchronous edges becomes one. And what is
+/// `A.x -> g1`, `g1 -> g2` (in this run) and `g2 -> B.y` (the edge's own timing). And what is
 /// refused, the checks after it going on: an edge refused, here or before
 /// ([`BuiltStructure::refused`](field@BuiltStructure::refused)), stays without its gates.
 ///
@@ -472,7 +466,6 @@ fn read_here<'g>(structure: &'g BuiltStructure, far: &impl Fn(&str) -> Option<&'
 pub(crate) fn expand(
     structure: &BuiltStructure,
     lib: &Library,
-    force: bool,
     inputs: &[crate::input::Input],
     (there, origins): (&[There], &[usize]),
 ) -> (Expanded, Vec<Invalid>) {
@@ -506,20 +499,8 @@ pub(crate) fn expand(
     };
     let crosses = |e: &EdgeSpec| far(&e.from.node) != far(&e.to.node);
     let plain = |e: &EdgeSpec| e.timing.in_run();
-    // Whether it becomes an asynchronous edge, where asked of it.
-    let takes = |e: &EdgeSpec| component(&e.to).and_then(|c| c.inputs.iter().find(|p| p.name == e.to.port).map(|p| p.asynchronous));
-    let becomes = |e: &EdgeSpec| plain(e) && (crosses(e) || !e.gates.is_empty()) && takes(e) == Some(true);
-    // What is said over an edge ([`crate::back`]) goes as that does: the edges at the port of node
-    // `end` it is said over.
-    let said_over = |end: &End| component(end).and_then(|c| crate::back::said_over(&c, &end.port));
-    let goes_as = |end: &End, port: &str| structure.edges.iter().any(|d| [&d.from, &d.to].into_iter().any(|x| x.node == end.node && crate::model::is_at(port, &x.port)) && becomes(d));
-    let forced = |e: &EdgeSpec| force && match said_over(&e.to).map(|port| (&e.to, port)).or_else(|| Some((&e.from, said_over(&e.from)?))) {
-        Some(_) if crate::back::is_joining(&e.from.node) => false,
-        Some((end, port)) => (plain(e) || e.timing == Timing::Late) && goes_as(end, port) && takes(e) == Some(true),
-        None => becomes(e),
-    };
     let (twice, wrong) = crate::far::again(structure, &places, far, |e| {
-        !structure.refused.contains(&e.to) && e.timing != Timing::Late && !e.timing.is_asynchronous() && !forced(e)
+        !structure.refused.contains(&e.to) && e.timing != Timing::Late && !e.timing.is_asynchronous()
     });
     errors.extend(wrong);
     let read = read_here(structure, &far);
@@ -529,7 +510,7 @@ pub(crate) fn expand(
     let read: HashSet<&str> = asked.map(|p| p.0).filter(|id| !run_of(&mut runs, id).is_empty()).collect();
     // Open functions between machines: what crosses is the state of the nodes they are made
     // over, once a run, and the other side makes those nodes again. Why those of `e` do not.
-    let marked = |e: &EdgeSpec| !plain(e) || !e.gates.is_empty() || forced(e);
+    let marked = |e: &EdgeSpec| !plain(e) || !e.gates.is_empty();
     let open_refused = |e: &EdgeSpec| -> Option<String> {
         if marked(e) {
             return Some(
@@ -664,8 +645,6 @@ pub(crate) fn expand(
         let refused = if let Some(p) = other {
             let why = crate::split::whole_or_piece(&port, p).unwrap_or_default();
             Some((Why::TypeMismatch, format!("mismatched types: {} carries {}, {} takes {}{why}", e.from, port.category_name(), e.to, p.category_name())))
-        } else if to_far.is_some() && e.timing.is_asynchronous() && into.is_some_and(|p| !p.asynchronous) {
-            Some((Why::TypeMismatch, format!("mismatched types: {} does not take an asynchronous edge", e.to)))
         } else if e.timing.fuse() == Some(true) {
             Some((Why::Conflict, format!("a gated edge is never fused: its gates stand on it in the compiled program{between}")))
         } else if how != Some(Out::Callable) && port.stored.is_none() {
@@ -704,16 +683,6 @@ pub(crate) fn expand(
             gates: vec![],
             ..e.clone()
         };
-        let forced = match into {
-            Some(_) if forced(e) => {
-                last.timing = Timing::asynchronous();
-                Some(Ok(()))
-            }
-            Some(_) if force && plain(e) => {
-                Some(Err(format!("{} does not take an asynchronous edge", e.to)))
-            }
-            _ => None,
-        };
         // Each gate a node; the value passes them in turn within the run, then the edge's
         // own timing takes it to its input. An asynchronous edge reaches its first gate
         // asynchronously too, with the edge's knobs: its source's part never waits for the
@@ -750,7 +719,8 @@ pub(crate) fn expand(
             out.structure.edges.push(EdgeSpec {
                 from: from.clone(),
                 to: to.clone(),
-                timing: if caller && i == 0 { last.timing.clone() } else { Timing::default() },
+                // In the run, whatever its type's default: said so.
+                timing: if caller && i == 0 { last.timing.clone() } else { Timing::InRun { fuse: None, said: true } },
                 gates: vec![],
                 observe: None,
                 places: e.places.clone(),
@@ -779,7 +749,6 @@ pub(crate) fn expand(
         out.edges.push(Gated {
             of,
             gates: end(from_far).into_iter().chain(gates).chain(end(to_far)).collect(),
-            forced,
         });
     }
     // An output shows a far machine's value as anything here reads it.
@@ -871,7 +840,6 @@ impl Expanded {
                     edge: edge.clone(),
                     how: crate::compile::EdgeHow::Stored(why.clone()),
                     gates: vec![],
-                    forced: None,
                     replaces: false,
                     lockstep: None,
                     observed: None,
@@ -884,7 +852,6 @@ impl Expanded {
         for g in &self.edges {
             let e = &mut edges[g.of];
             e.gates = g.gates.clone();
-            e.forced = g.forced.clone();
         }
         edges
     }

@@ -841,11 +841,22 @@ impl Tap {
     }
 
     /// Of a producer's line: the words that arrived this run, if any did (taken: once a run); none
-    /// of open functions the producer did not make ([`unmade`]).
-    pub(crate) fn take(&self) -> Option<Arc<[u32]>> {
+    /// of open functions the producer did not make ([`unmade`]). Read as a value, they are a whole
+    /// state, held between arrivals as any ([`Arrival::holds`]) in `last`: in a run in which none
+    /// arrived, those that did last, unless made before a switch the part now awaits.
+    pub(crate) fn take(&self, last: &mut Option<Arc<[u32]>>) -> Option<Arc<[u32]>> {
         let Tap::Queue(Waiting { shared, key, at }) = self else { return None };
         let mut line = shared.lock();
         let queue = line.queues.get_mut(key).expect("made with the arriving node");
-        queue.held.as_mut().map(|held| std::mem::take(&mut held[*at].0)).filter(|words| !words.is_empty())
+        let fresh = queue.held.as_mut().map(|held| std::mem::take(&mut held[*at].0)).filter(|words| !words.is_empty());
+        if !matches!(queue.by, ReadBy::Edge { to_gates: false }) || queue.reads() != Reads::Values {
+            return fresh;
+        }
+        if fresh.is_some() {
+            last.clone_from(&fresh);
+        } else if queue.lost {
+            *last = None;
+        }
+        last.clone()
     }
 }

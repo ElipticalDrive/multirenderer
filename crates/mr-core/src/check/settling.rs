@@ -195,6 +195,7 @@ impl Settling<'_> {
             if frame == 2 {
                 self.next_seeds(&fed, &mut p).map_err(|why| failed("the values of frame 2", &why))?;
             }
+            p.settle();
             let outputs = p.next_stored().map_err(|why| failed(&format!("frame {frame}"), &why))?;
             run.push(candidates.as_asked(outputs));
         }

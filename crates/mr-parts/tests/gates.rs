@@ -4,7 +4,7 @@
 //! plain program that takes a gate (found by trying, none named): latency L makes every frame take
 //! at least L with the same frames, two gates add up, bandwidth B makes every frame take at least
 //! the bytes the relay passed over B (the relay's sockets are real: it passes bytes every frame).
-//! The world's asynchronous edge of spine-async gated: the first frame runs before any value
+//! The world's edge into the plain program's storage, any number waiting, gated: the first frame runs before any value
 //! arrives, which takes at least the latency, and each frame shows the plain structure's world
 //! after some number of its values, never fewer than before and never more than arrived, each value
 //! set once the one before is shown. With the option to make gated edges asynchronous, every
@@ -19,7 +19,7 @@
 //! same holes every run, each piece's words either the plain run's or zeros, some of each;
 //! resending, the plain frames, later (at least three latencies a frame: pieces, notice, pieces
 //! again), the relays counting drops. Every edge of the plain program gated at loss 0.3, in its
-//! frame and late, the world's asynchronous edge of spine-async too, runs or fails contained;
+//! frame and late, the world's edge any number waits on too, runs or fails contained;
 //! the iterated edge of discover resending gives its plain frames. Every edge carrying
 //! open functions of the plain program (on the CPU, its walk on the GPU, all on the GPU) and
 //! spine-mesh gated (latency 0 and 5 ms): the state they run over crosses (the relay passes bytes),
@@ -106,8 +106,8 @@ fn gate(knobs: &[(&str, f64)]) -> GateSpec {
 
 /// Its mark `fuse` or `apart` taken off, if it has one.
 fn unfused(e: &mut EdgeSpec) {
-    if e.timing.in_run() {
-        e.timing = Timing::default();
+    if let Timing::InRun { fuse, .. } = &mut e.timing {
+        *fuse = None;
     }
 }
 
@@ -133,7 +133,10 @@ fn every_edge_gated_without_latency_gives_the_plain_frames() {
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     for name in ["plain", "plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu", "faces.rs"] {
-        let g = structure(name);
+        let mut g = structure(name);
+        // In its frame: the world's edges said synchronous (one asynchronous gated: the test of it).
+        let world = mr_testing::world(&g).to_string();
+        g.edges.iter_mut().filter(|e| e.from.node == world).for_each(|e| e.timing = Timing::InRun { fuse: None, said: true });
         let Some(plain) = compile(&g, &lib) else {
             eprintln!("SKIPPED: {name}");
             continue;
@@ -242,14 +245,26 @@ fn bandwidth_paces_the_bytes() {
 fn arrived(p: &Program, e: &mr_core::structure::EdgeSpec) -> u64 {
     let all = p.arrived();
     assert!(all.iter().all(|(n, _)| *n == e.from.node || n.starts_with(&format!("{}.", e.from.node))), "{}: arrivals reported as {all:?}", shown(e));
-    all.iter().map(|a| a.1).sum()
+    // Of a world, every member arrives by an edge of its own: the one the edge's port reads.
+    let member = e.to.port.split_once('.').map_or(e.to.port.as_str(), |p| p.1);
+    let of_edge = |n: &str| n == e.from.node || !n.contains('.') || n.ends_with(&format!(".{member}")) || member == "changes" && n.ends_with(".geometry");
+    all.iter().filter(|a| of_edge(&a.0)).map(|a| a.1).sum()
+}
+
+/// The plain program, the edge of its world into its storage stating any number of values waiting,
+/// and that edge.
+fn streamed() -> (BuiltStructure, usize) {
+    let mut g = structure("plain");
+    let (world, store) = (mr_testing::world(&g).to_string(), mr_testing::storage(&g).id.clone());
+    let k = g.edges.iter().position(|e| e.from.node == world && e.to.node == store).expect("the world's edge");
+    g.edges[k].timing = Timing::Asynchronous { knobs: vec![("waiting".into(), f64::INFINITY)] };
+    (g, k)
 }
 
 #[test]
 fn a_gated_asynchronous_edge_never_holds_the_frame() {
     let lib = mr_parts::library();
-    let g = structure("spine-async");
-    let k = g.edges.iter().position(|e| e.timing.is_asynchronous()).expect("an asynchronous edge");
+    let (g, k) = streamed();
     let edge = shown(&g.edges[k]);
     let mut sync = g.clone();
     sync.edges[k].timing = Timing::default();
@@ -302,58 +317,6 @@ fn a_gated_asynchronous_edge_never_holds_the_frame() {
     let first = first.unwrap();
     assert!(first >= Duration::from_secs_f64(latency / 1e3), "{edge}: arrived after {first:?}");
     println!("{edge} gated, {latency} ms: the first value after {first:?}");
-}
-
-#[test]
-fn the_option_makes_gated_edges_asynchronous_where_their_input_takes_it() {
-    let lib = mr_parts::library();
-    let g = structure("plain");
-    let forcing = Options {
-        gates_async: true,
-        ..options()
-    };
-    let (mut made, mut not) = (0, 0);
-    for k in 0..g.edges.len() {
-        let edge = shown(&g.edges[k]);
-        let mut p = match compile_with(&gated(&g, k, vec![gate(&[])]), &lib, forcing).unwrap() {
-            Ok(p) => p,
-            Err(e) => {
-                assert!(unsendable(&e), "{edge}: {e:?}");
-                continue;
-            }
-        };
-        let report = p.edge_shown(k).unwrap().clone();
-        match &report.forced {
-            Some(Ok(())) => {
-                assert!(matches!(report.how, EdgeHow::Asynchronous { .. }), "{report}");
-                let start = Instant::now();
-                while arrived(&p, &g.edges[k]) == 0 {
-                    assert!(start.elapsed() < Duration::from_secs(60), "{edge}: nothing arrives");
-                    shot(&mut p);
-                }
-                made += 1;
-            }
-            Some(Err(why)) => {
-                assert!(why.contains("does not take an asynchronous edge"), "{report}");
-                assert!(!matches!(report.how, EdgeHow::Asynchronous { .. }), "{report}");
-                not += 1;
-            }
-            None => panic!("{edge}: the option not reported: {report}"),
-        }
-        println!("{report}");
-        // Off, the same edge stays in its frame.
-        let p = compile(&gated(&g, k, vec![gate(&[])]), &lib).unwrap().unwrap();
-        let report = p.edge_shown(k).unwrap();
-        assert_eq!(report.forced, None, "{report}");
-    }
-    let world = g.edges.iter().position(|e| e.from.node == "world").unwrap();
-    let mut p = compile_with(&gated(&g, world, vec![gate(&[])]), &lib, forcing)
-        .unwrap()
-        .unwrap();
-    let report = p.edge_shown(world).unwrap();
-    assert_eq!(report.forced, Some(Ok(())), "the world's edge: {report}");
-    shot(&mut p);
-    assert!(made > 0 && not > 0, "made {made}, not {not}");
 }
 
 /// Component `make`, its nodes counting in `rounds` the calls of its functions reading its
@@ -420,12 +383,11 @@ fn a_gate_on_an_iterated_edge_is_crossed_once_a_round() {
     // Without latency, then with it, once and twice on the edge.
     for latencies in [vec![0.0], vec![30.0], vec![15.0, 20.0]] {
         let gates: Vec<_> = latencies.iter().map(|&l| gate(&[("latency", l)])).collect();
-        let forcing = Options { gates_async: true, ..options() };
         let with = gated(&with_items, k, gates.clone());
-        let mut p = compile_with(&with, &lib, forcing).unwrap().unwrap();
+        let mut p = compile(&with, &lib).unwrap().unwrap();
         let report = p.edge_shown(k).unwrap();
         assert_eq!(report.how, EdgeHow::Iterated, "{report}");
-        assert_eq!((report.gates.len(), &report.forced), (latencies.len(), &None), "{report}");
+        assert_eq!(report.gates.len(), latencies.len(), "{report}");
         assert_eq!(stored_frames(&mut p), want, "{edge} {latencies:?}: frames differ");
         let latency = Duration::from_secs_f64(latencies.iter().sum::<f64>() / 1e3);
         for name in ["discover", "discover store.place=gpu walk.place=gpu disc.place=gpu shade.place=gpu"] {
@@ -452,8 +414,7 @@ fn a_gate_on_an_iterated_edge_is_crossed_once_a_round() {
 fn gates_are_written_on_edges() {
     // The renderer's asynchronous edge, as `state` states it anew.
     let edged = |state: &dyn Fn(&mut EdgeSpec)| {
-        let mut g = structure("spine-async");
-        let a = g.edges.iter().position(|e| e.timing.is_asynchronous()).unwrap();
+        let (mut g, a) = streamed();
         g.edges[a].timing = Timing::asynchronous();
         state(&mut g.edges[a]);
         (g, a)
@@ -671,14 +632,13 @@ fn every_edge_at_loss_runs_or_fails_contained() {
     println!("plain at loss 0.3: {ran} frames ran; failed contained: {failed:?}");
     assert!(ran > 0);
     // The world's asynchronous edge: frames run while values arrive with holes.
-    let g = structure("spine-async");
-    let k = g.edges.iter().position(|e| e.timing.is_asynchronous()).expect("an asynchronous edge");
+    let (g, k) = streamed();
     let mut p = compile(&gated(&g, k, lossy()), &lib).unwrap().unwrap();
     let start = Instant::now();
     while arrived(&p, &g.edges[k]) < 2 {
         assert!(start.elapsed() < Duration::from_secs(60), "values stopped arriving");
         if let Err(f) = frame(&mut p, SCREEN) {
-            println!("spine-async's world edge at loss 0.3 failed, contained: {f}");
+            println!("the world's edge at loss 0.3 failed, contained: {f}");
             break;
         }
     }
@@ -851,7 +811,7 @@ impl DynNode for Shown {
 /// Input `in` taking an asynchronous edge, output `out` giving on what it read.
 fn shown_node() -> Component {
     Component {
-        inputs: vec![numbers("in").asynchronous()],
+        inputs: vec![numbers("in")],
         outputs: vec![numbers("out")],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }],
@@ -1052,7 +1012,7 @@ impl DynNode for Asks {
 /// Input `in` taking open functions asynchronously, output `out` what they give for 0.
 fn asks_node() -> Component {
     Component {
-        inputs: vec![opened("in").asynchronous()],
+        inputs: vec![opened("in")],
         outputs: vec![numbers("out")],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::Calls }],

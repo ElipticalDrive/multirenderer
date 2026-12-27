@@ -49,7 +49,7 @@ impl DynNode for Carried {
 /// The system's node with one output `out` and one function writing it, `function`.
 pub(super) fn system_component(doc: &'static str, out: Port, function: FnDecl, code: Vec<(&'static str, &'static str)>) -> Component {
     Component {
-        outputs: vec![Port { need: Need::Always, asynchronous: false, within: vec![], ..out }],
+        outputs: vec![Port { need: Need::Always, within: vec![], ..out }],
         functions: vec![function],
         code,
         ..Component::new(doc, crate::node_maker(made_by_the_system))

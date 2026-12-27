@@ -281,7 +281,7 @@ fn library() -> Library {
             ..FnDecl::new("f", domain)
         };
         let c = Component {
-            inputs: vec![input.asynchronous()],
+            inputs: vec![input],
             outputs: vec![output],
             functions: vec![function],
             ..Component::new("A planted reader of words.", mr_core::node_maker(move |_| make()))

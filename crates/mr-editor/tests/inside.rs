@@ -815,10 +815,10 @@ fn the_open_picker_shows_the_programs_as_a_tree_folded_by_the_arrows_or_listed()
     let texts = frame(&mut app, vec![]);
     assert!(has(&texts, &closed) && !has(&texts, &opened) && texts.len() == folded, "{texts:?}");
     // Typed words open every branch of a match and hide the others.
-    frame(&mut app, vec![egui::Event::Text("async".into())]);
+    frame(&mut app, vec![egui::Event::Text("transp".into())]);
     frame(&mut app, vec![]);
     let texts = frame(&mut app, vec![]);
-    assert!(has(&texts, "spine-async") && !has(&texts, "face_hits  ("), "{texts:?}");
+    assert!(has(&texts, "spine-transparency") && !has(&texts, "face_hits  ("), "{texts:?}");
     // Listed, as it was, and kept so.
     app.editor.push(Command::parse("picker list").unwrap());
     frame(&mut app, vec![]);

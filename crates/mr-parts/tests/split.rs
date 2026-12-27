@@ -102,7 +102,7 @@ fn same(name: &str, whole: &BuiltStructure, g: &BuiltStructure, node: &str, n: u
 
 #[test]
 fn a_shipped_program_split_over_a_work_group_gives_its_values() {
-    for name in ["spine", "spine-mesh", "textured", "spine-async"] {
+    for name in ["spine", "spine-mesh", "textured"] {
         let g = structure(name);
         let shade = mr_testing::shown(&g).id.clone();
         for n in [2, 3] {

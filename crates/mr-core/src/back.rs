@@ -77,13 +77,6 @@ pub(crate) fn hears(end: &End, c: &Component) -> bool {
     is_joining(&end.node) || over().is_some_and(|named| c.outputs.iter().any(|p| p.name == named))
 }
 
-/// The port of a node of `c` over whose edge what is said by its output, or heard by its input,
-/// `port` is said, if any.
-pub(crate) fn said_over(c: &Component, port: &str) -> Option<&'static str> {
-    let output = c.outputs.iter().find(|p| p.name == port).and_then(|p| p.says);
-    output.or_else(|| c.inputs.iter().find(|p| p.name == port)?.hears)
-}
-
 /// Per input node of `structure` read asynchronously with what is said of its values, the two: of
 /// one part, so that whoever reads both takes them together.
 pub(crate) fn with_told(structure: &BuiltStructure) -> Vec<crate::asynchronous::Together> {
@@ -307,7 +300,7 @@ fn joining(back: &Port, makers: usize, join: Option<ChangesJoin>, stored: Stored
     let reads = (0..makers).map(|input| Read::Input { input, how: Access::AtAny }).chain([Read::State]).collect();
     let writes = vec![Write::State, Write::Output { port: 0, how: Out::One }];
     Component {
-        inputs: (0..makers).map(|i| Port { name: member(i), ..back.clone() }.asynchronous()).collect(),
+        inputs: (0..makers).map(|i| Port { name: member(i), ..back.clone() }).collect(),
         outputs: vec![back.clone()],
         functions: vec![FnDecl { reads, writes, apis, pure: false, ..FnDecl::new("join", Domain::Once) }],
         ..Component::new("What several receivers say back over one edge, made one.", crate::node_maker(move |_| Box::new(Joining { newest: vec![vec![]; makers], join, stored, version: 0 })))

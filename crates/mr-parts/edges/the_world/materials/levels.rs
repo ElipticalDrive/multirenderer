@@ -368,7 +368,7 @@ pub fn port(name: &'static str) -> Port {
 
 /// The port carrying levels whatever the features (a node making them gives them so).
 pub fn output(name: &'static str) -> Port {
-    Port::of::<Value>(name).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).category(Category::new(
+    Port::of::<Value>(name).modes(crate::edges::the_world::MODES).category(Category::new(
         "picture levels",
         "Each texture's levels of means, each half the size of the one before, down to one texel.",
     ))

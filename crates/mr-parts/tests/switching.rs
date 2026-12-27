@@ -408,7 +408,7 @@ impl DynNode for Counted {
 fn steps_later() -> Component {
     let f = FEATURES[0];
     let view = planted::sight::sight("view", apis().0, apis().1);
-    let inputs = vec![steps("x").asynchronous(), words("glow").only_with(f), view.reads(f.name)];
+    let inputs = vec![steps("x"), words("glow").only_with(f), view.reads(f.name)];
     let new = mr_core::node_maker(move |k| Box::new(Counted(k.with(f.name))));
     Component { inputs, outputs: vec![words("out")], functions: vec![once("count", &[0, 1])], ..Component::new("A planted part.", new) }
 }
@@ -448,10 +448,10 @@ fn relaying(always: bool, shown: bool) -> Component {
     let f = FEATURES[0];
     let mut inputs = vec![];
     if always {
-        inputs.push(steps("x").asynchronous());
+        inputs.push(steps("x"));
     }
     if shown {
-        inputs.extend([steps("y").asynchronous().only_with(f), planted::sight::sight("view", apis().0, apis().1).reads(f.name)]);
+        inputs.extend([steps("y").only_with(f), planted::sight::sight("view", apis().0, apis().1).reads(f.name)]);
     }
     let reads: Vec<usize> = (0..usize::from(always) + usize::from(shown)).collect();
     let new = mr_core::node_maker(move |k| Box::new(Relaying([always.then_some(0), (shown && k.with(f.name)).then_some(usize::from(always))])));
@@ -510,7 +510,7 @@ impl DynNode for Summing {
 
 fn summing() -> Component {
     let f = FnDecl { pure: false, ..once("sum", &[0, 1, 2, 3]) };
-    let inputs = vec![steps("c"), steps("d"), steps("p").asynchronous(), count("z")];
+    let inputs = vec![steps("c"), steps("d"), steps("p"), count("z")];
     Component { inputs, outputs: vec![words("out").carries("p").carries("z")], functions: vec![f], ..Component::new("A planted part.", mr_core::node_maker(|_| Box::new(Summing::default()))) }
 }
 
@@ -525,7 +525,7 @@ impl DynNode for Looking {
 
 fn looking() -> Component {
     let f = FEATURES[0];
-    let inputs = vec![steps("x").asynchronous().only_with(f), planted::sight::sight("view", apis().0, apis().1).reads(f.name)];
+    let inputs = vec![steps("x").only_with(f), planted::sight::sight("view", apis().0, apis().1).reads(f.name)];
     let new = mr_core::node_maker(move |k| Box::new(Looking(k.with(f.name))));
     Component { inputs, outputs: vec![words("out")], functions: vec![once("look", &[0])], ..Component::new("A planted part.", new) }
 }
@@ -553,7 +553,7 @@ impl DynNode for Merging {
 
 fn merging() -> Component {
     let new = mr_core::node_maker(|_| Box::new(Merging));
-    let inputs = vec![steps("x").asynchronous(), steps("y").asynchronous()];
+    let inputs = vec![steps("x"), steps("y")];
     Component { inputs, outputs: vec![steps("out")], functions: vec![once("merge", &[0, 1])], ..Component::new("A planted part.", new) }
 }
 
@@ -688,9 +688,9 @@ fn adapting(late: bool) -> Component {
     c
 }
 
-/// [`Asking`], `glow` read asynchronously where `later`.
-fn asking(later: bool) -> Component {
-    let glow = if later { opened("glow").asynchronous() } else { opened("glow") };
+/// [`Asking`].
+fn asking() -> Component {
+    let glow = opened("glow");
     let mut run = once("ask", &[0]);
     run.reads.push(Read::Input { input: 1, how: Access::Calls });
     let new = mr_core::node_maker(|_| Box::new(Asking));
@@ -702,12 +702,6 @@ fn handing(inputs: &[&'static str], new: fn() -> Box<dyn DynNode>) -> Component 
     let reads: Vec<usize> = (0..inputs.len()).collect();
     let inputs = inputs.iter().map(|n| words(n)).collect();
     Component { inputs, outputs: vec![words("out").carries("x")], functions: vec![once("hand", &reads)], ..Component::new("A planted part.", mr_core::node_maker(move |_| new())) }
-}
-
-/// `c`, its inputs taking asynchronous edges.
-fn later(mut c: Component) -> Component {
-    c.inputs = c.inputs.into_iter().map(Port::asynchronous).collect();
-    c
 }
 
 /// How many steps its input `c` gave so far: its state, which it declares; given as words where
@@ -781,8 +775,8 @@ fn keeping() -> Component {
 /// Per number `tag` of a planted tally, its calls so far.
 static CALLS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
 
-/// Hands on what it reads, each call counted under its knob `tag`; it reads across parts or not.
-fn tallying(later: bool) -> Component {
+/// Hands on what it reads, each call counted under its knob `tag`.
+fn tallying() -> Component {
     struct Tallying(usize);
     impl DynNode for Tallying {
         fn call(&mut self, _: usize, io: &mut Io) {
@@ -790,7 +784,7 @@ fn tallying(later: bool) -> Component {
             io.put(0, Words(io.input::<Words>(0).0.clone()));
         }
     }
-    let x = if later { words("x").asynchronous() } else { words("x") };
+    let x = words("x");
     let knobs = vec![mr_core::KnobDecl { name: "tag", doc: "which count", ..mr_core::KnobDecl::NONE }];
     let new = mr_core::node_maker(|k| Box::new(Tallying(k.get("tag") as usize)));
     Component { inputs: vec![x], outputs: vec![words("out").carries("x")], knobs, functions: vec![once("tally", &[0])], ..Component::new("A planted part.", new) }
@@ -886,7 +880,7 @@ fn planted_library() -> Library {
     };
     let shines_later = || {
         let mut c = glowing(FEATURES[0]);
-        c.inputs[0] = words("x").asynchronous();
+        c.inputs[0] = words("x");
         c
     };
     lib.components_mut().extend([
@@ -896,8 +890,8 @@ fn planted_library() -> Library {
         ("flags", mr_core::component_maker(flagging)),
         ("five_more", mr_core::component_maker(five_more)),
         ("counting", mr_core::component_maker(counting)),
-        ("tallies", mr_core::component_maker(|| tallying(false))),
-        ("tallies_later", mr_core::component_maker(|| tallying(true))),
+        ("tallies", mr_core::component_maker(tallying)),
+        ("tallies_later", mr_core::component_maker(tallying)),
         ("shines_later", mr_core::component_maker(shines_later)),
         ("stepping", mr_core::component_maker(stepping)),
         ("steps_later", mr_core::component_maker(steps_later)),
@@ -915,11 +909,11 @@ fn planted_library() -> Library {
         ("looks", mr_core::component_maker(looking)),
         ("hands", mr_core::component_maker(|| handing(&["x"], || Box::new(Handing)))),
         ("trails", mr_core::component_maker(|| handing(&["x", "last"], || Box::new(Trailing)))),
-        ("trails_later", mr_core::component_maker(|| later(handing(&["x", "last"], || Box::new(Trailing))))),
-        ("adds_later", mr_core::component_maker(|| later(adding(true)))),
+        ("trails_later", mr_core::component_maker(|| handing(&["x", "last"], || Box::new(Trailing)))),
+        ("adds_later", mr_core::component_maker(|| adding(true))),
         ("adds_by", mr_core::component_maker(|| Component {
             knobs: vec![mr_core::KnobDecl { name: "by", default: Some(0.0), doc: "read by nothing", ..mr_core::KnobDecl::NONE }],
-            ..later(adding(true))
+            ..adding(true)
         })),
         ("refuses", mr_core::component_maker(|| handing(&["x"], || Box::new(Refusing)))),
         ("pairs", mr_core::component_maker(pairing)),
@@ -929,9 +923,9 @@ fn planted_library() -> Library {
         ("counts_stored", mr_core::component_maker(counting_stored)),
         ("adapts", mr_core::component_maker(|| adapting(false))),
         ("rings", mr_core::component_maker(|| adapting(true))),
-        ("asks_beside", mr_core::component_maker(|| asking(false))),
-        ("asks_later", mr_core::component_maker(|| asking(true))),
-        ("hands_later", mr_core::component_maker(|| Component { inputs: vec![words("x").asynchronous()], ..handing(&["x"], || Box::new(Handing)) })),
+        ("asks_beside", mr_core::component_maker(asking)),
+        ("asks_later", mr_core::component_maker(asking)),
+        ("hands_later", mr_core::component_maker(|| Component { inputs: vec![words("x")], ..handing(&["x"], || Box::new(Handing)) })),
         ("one", mr_core::component_maker(|| constant(1))),
         ("ten", mr_core::component_maker(|| constant(10))),
         ("hundred", mr_core::component_maker(|| constant(100))),

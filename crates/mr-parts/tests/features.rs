@@ -521,6 +521,12 @@ fn planted_library(seen: &Arc<Seen>) -> Library {
         ("base", mr_core::component_maker(base)),
         ("shiny", mr_core::component_maker(shiny)),
         ("pass", mr_core::component_maker(pass)),
+        // Its input of a type synchronous only.
+        ("pass_in_run", mr_core::component_maker(|| {
+            let mut c = pass();
+            c.inputs[0] = c.inputs[0].clone().modes(mr_core::asking::Modes::SYNCHRONOUS);
+            c
+        })),
         ("block", mr_core::component_maker(block)),
         ("blind", mr_core::component_maker(blind)),
         ("extra", mr_core::component_maker(move || extra(sparks.clone()))),
@@ -1265,13 +1271,13 @@ fn a_fault_of_each_check_is_refused_beside_every_other() {
             wired(&[("fq", "pass")], &[("ff", "fq.x")], |g| g.inputs.push(input_node("ff", "Words", &[("zz", 1.0)]))),
             &[(Why::Value, "ff")],
         ),
-        // Gates, and the split into programs.
+        // Gates, and an edge's mode.
         (
             wired(&[("tb", "base"), ("tp", "pass")], &[("tb.out", "tp.x")], |g| g.edges[0].gates.push(gated(&[("loss", 2.0)]))),
             &[(Why::Value, "tb.out -> tp.x")],
         ),
         (
-            wired(&[("sb", "base"), ("sp", "pass")], &[("sb.out", "sp.x")], |g| g.edges[0].timing = Timing::asynchronous()),
+            wired(&[("sb", "base"), ("sp", "pass_in_run")], &[("sb.out", "sp.x")], |g| g.edges[0].timing = Timing::asynchronous()),
             &[(Why::TypeMismatch, "sb.out -> sp.x")],
         ),
         // Nodes: of no component, one declaring itself wrongly, two of a name.
@@ -1862,7 +1868,7 @@ fn wordless() -> Component {
 fn asks() -> Component {
     let mut f = once("ask", &[], &[0]);
     f.reads = vec![Read::Input { input: 0, how: Access::Calls }];
-    planted(vec![opened("f").asynchronous()], vec![marks("out").carries("f")], vec![f], |_| Box::new(Asks))
+    planted(vec![opened("f")], vec![marks("out").carries("f")], vec![f], |_| Box::new(Asks))
 }
 
 /// Gives `[0]`.

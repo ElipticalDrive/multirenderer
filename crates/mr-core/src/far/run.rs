@@ -660,7 +660,6 @@ fn port_named(port: &Port, name: &End) -> Port {
     Port {
         name: wire::kept(&name.to_string()),
         need: Need::Always,
-        asynchronous: true,
         starts_as: None,
         within: vec![],
         offers: vec![],

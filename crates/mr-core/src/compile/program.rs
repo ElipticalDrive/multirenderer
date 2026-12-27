@@ -435,7 +435,7 @@ impl Program {
         refused.add(own.refused);
         let lib = own.lib.as_ref().unwrap_or(lib);
         let (expanded, inputs) = &refused.of(crate::input::expand(&featured, lib));
-        let mut gated = refused.of(gate::expand(expanded, lib, options.gates_async, inputs, (&there, &origins)));
+        let mut gated = refused.of(gate::expand(expanded, lib, inputs, (&there, &origins)));
         let mut together = gated.together(&joined);
         together.extend(crate::back::with_told(&gated.structure));
         together.extend(own.together);

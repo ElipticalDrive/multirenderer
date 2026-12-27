@@ -482,7 +482,7 @@ fn apart(shaped: Shaped, merge: crate::Merge, structure: &BuiltStructure) -> (Pr
     let c = counts_apart(shaped, &log);
     lib.components_mut().push(("counts", crate::component_maker(move || c.clone())));
     // `taking`, joined to what it reads as `with` by an ordinary edge.
-    let beside = || Component { inputs: vec![Port::of::<u32>("in").asynchronous(), Port::of::<u32>("with")], ..component(true, num("out")) };
+    let beside = || Component { inputs: vec![Port::of::<u32>("in"), Port::of::<u32>("with")], ..component(true, num("out")) };
     lib.components_mut().push(("taking beside", crate::component_maker(beside)));
     let options = Options { deterministic: true, merge, ..Options::default() };
     (Program::compile_with(structure, &lib, options).unwrap_or_else(|e| panic!("{e:?}")), log)
@@ -1614,7 +1614,7 @@ fn knobbed() -> Library {
         ..component(false, num("out"))
     };
     lib.components_mut().push(("knobbed", crate::component_maker(make)));
-    let taking = || Component { inputs: vec![Port::of::<u32>("in").asynchronous()], ..component(true, num("out")) };
+    let taking = || Component { inputs: vec![Port::of::<u32>("in")], ..component(true, num("out")) };
     lib.components_mut().push(("taking", crate::component_maker(taking)));
     let two = || Component { inputs: vec![two_counts()], ..component(false, num("out")) };
     lib.components_mut().push(("two counts", crate::component_maker(two)));
@@ -2323,7 +2323,7 @@ fn opened_or_stored() -> Library {
         let types = &[crate::ApiType { api: "text", name: "u32", decls: "" }];
         let stored = crate::Stored { types, ..crate::Stored::new(1, |_| vec![0], |_, _, _| Box::new(0u32)) };
         let empty = crate::Empty { native: || Box::new(0u32), code: &[("text", "")], offers: &[] };
-        Port::of::<u32>(name).stored(stored).asynchronous().empty(empty)
+        Port::of::<u32>(name).stored(stored).empty(empty)
     }
     let part = |reads: Option<Access>, out: Out| Component {
         inputs: reads.map(|_| port("in")).into_iter().collect(),

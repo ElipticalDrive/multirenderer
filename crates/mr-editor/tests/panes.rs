@@ -68,7 +68,7 @@ fn said(e: &Editor, kind: Kind) -> Vec<String> {
 
 #[test]
 fn the_status_lists_what_the_program_reports() {
-    for name in ["plain", "spine-async"] {
+    for name in ["plain"] {
         let mut e = editor(name, &[]);
         until_shown(&mut e, SIZE, "frames", |e| e.compiled() && open(e).session.status().is_some() && open(e).session.over(Duration::from_secs(1)).is_some());
         let (g, status) = (open(&e).doc.graph().clone(), open(&e).session.status().unwrap().clone());

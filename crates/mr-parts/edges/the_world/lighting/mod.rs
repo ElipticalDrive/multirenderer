@@ -22,7 +22,7 @@ fn variant(held: mr_core::PartBits) -> Port {
         1 => sky::port(""),
         2 => lights::port(""),
         4 => media::port(""),
-        _ => Port::of::<Lighting>("").modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).category(Category::new("world lighting", "The sky and its light, and a list of lights.")),
+        _ => Port::of::<Lighting>("").modes(crate::edges::the_world::MODES).category(Category::new("world lighting", "The sky and its light, and a list of lights.")),
     }
 }
 

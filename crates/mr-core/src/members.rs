@@ -396,6 +396,7 @@ pub fn through(structure: &BuiltStructure, lib: &Library, stage: Through) -> Res
         }
         Through::Members => {
             let mut f = crate::compile::featured(structure, lib, &[]);
+            f.refused.extend(crate::asking::modes(&mut f.featured, &f.lib));
             let ((traced, _), wrong) = gathered(&f.featured, &f.lib);
             f.refused.extend(wrong);
             (traced, f.lib, f.refused, f.lacking)

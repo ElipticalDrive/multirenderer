@@ -75,13 +75,13 @@ fn library(logs: &Logs, changes: bool) -> Library {
         crate::node_maker(move |k| Box::new(Logged(logs.clone(), k.get("log") as usize, takes)))
     };
     let makes = node(vec![], logged(false));
-    let takes = node(vec![list("in", changes).asynchronous()], logged(true));
+    let takes = node(vec![list("in", changes)], logged(true));
     let joins = node(["a", "b", "c"].map(|n| list(n, changes)).to_vec(), crate::node_maker(|_| Box::new(Joins)));
     let counted = {
         let logs = logs.clone();
         crate::node_maker(move |k| Box::new(Counted(logs.clone(), k.get("log") as usize)))
     };
-    let counts = node(vec![list("in", changes).asynchronous().reads_number()], counted);
+    let counts = node(vec![list("in", changes).reads_number()], counted);
     let all = [("makes", makes), ("takes", takes), ("joins", joins), ("counts", counts)];
     let apis = super::tests::apis().into_iter().filter(|a| a.0 == "native").collect();
     Library::new(all.into_iter().map(|(n, c)| (n, crate::component_maker(move || c.clone()))).collect(), vec![], apis)

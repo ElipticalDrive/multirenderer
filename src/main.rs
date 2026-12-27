@@ -979,11 +979,6 @@ fn run(args: &[String]) -> Result<(), String> {
                     if let Some(join) = &e.joined {
                         said += &format!("; joined by the {join}");
                     }
-                    match &e.forced {
-                        Some(Ok(())) => said += "; made asynchronous by --gates-async",
-                        Some(Err(why)) => said += &format!("; not made asynchronous: {why}"),
-                        None => {}
-                    }
                     said
                 });
                 let noted = noted.unwrap_or_else(|| match kept.contains(&at) {

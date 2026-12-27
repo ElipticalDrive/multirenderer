@@ -100,7 +100,7 @@ fn taking(port: &Port, stored: Stored, apis: Vec<&'static str>) -> Component {
     let bare = Port { name: INPUT_PORT, hears: None, reads_own: None, need: crate::Need::Always, ..port.clone() };
     Component {
         inputs: vec![bare.clone()],
-        outputs: vec![Port { asynchronous: false, ..bare }],
+        outputs: vec![bare],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }],
             writes: vec![Write::Output { port: 0, how: Out::One }],

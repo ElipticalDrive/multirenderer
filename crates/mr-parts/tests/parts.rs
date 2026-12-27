@@ -327,7 +327,7 @@ fn lit() -> Component {
 /// `sum` reading at any index, its input taking an asynchronous edge (CPU only).
 fn any() -> Component {
     component(
-        vec![list("size"), one("x").reads("twice").asynchronous()],
+        vec![list("size"), one("x").reads("twice")],
         vec![list("out")],
         over_frame("any", Some(Access::AtAny), Out::One),
         p::new_any,
@@ -350,7 +350,7 @@ impl DynNode for Any {
 /// `plain` reading at any index, its input taking an asynchronous edge (CPU only).
 fn any_plain() -> Component {
     component(
-        vec![list("size"), one("x").asynchronous()],
+        vec![list("size"), one("x")],
         vec![list("out")],
         over_frame("any", Some(Access::AtAny), Out::One),
         |k| Box::new(Any(k.input_holds(1, "twice"))),
@@ -376,7 +376,7 @@ fn hand() -> Component {
         apis: vec![apis().0],
         ..FnDecl::new("hand", Domain::Once)
     };
-    component(vec![list("x").asynchronous()], vec![list("out")], f, |_| Box::new(Hand), "", "")
+    component(vec![list("x")], vec![list("out")], f, |_| Box::new(Hand), "", "")
 }
 
 /// A count of its runs as state; its open functions over it (output `look`), and on `out` the
@@ -505,7 +505,7 @@ fn relay<const N: u32>(seen: Arc<Seen>) -> Component {
         seen.crash(N, 3);
         Box::new(Relay::<N> { seen: seen.clone(), runs: 0, takes: k.input_holds(0, "twice"), gives: k.output_holds(0, "twice") })
     };
-    component(vec![one("x").asynchronous()], vec![one("out").carries("x")], f, new, "", "")
+    component(vec![one("x")], vec![one("out").carries("x")], f, new, "", "")
 }
 
 /// How often the node `kept` gave its value, and its output with the part or without: kept
@@ -651,7 +651,7 @@ fn $self.sample(px: vec2<u32>, extent: vec2<u32>) -> u32 {
 
 fn sample_plain() -> Component {
     let f = over_frame("sample", Some(Access::Calls), Out::One);
-    component(vec![list("size"), look("x").asynchronous()], vec![list("out")], f, |k| p::new_sample(k, false), "", SAMPLE_PLAIN)
+    component(vec![list("size"), look("x")], vec![list("out")], f, |k| p::new_sample(k, false), "", SAMPLE_PLAIN)
 }
 
 fn sample_sum() -> Component {

@@ -772,7 +772,7 @@ pub(crate) fn uses() -> crate::Uses {
 /// [`TEXTURES`] states so on its own port, optional: left unconnected, the structure does not use
 /// textures); stored, one word per item; its WGSL readers given `ray_query_side`.
 pub fn port(name: &'static str) -> Port {
-    Port::of::<Value>(name).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).category(Category::new(
+    Port::of::<Value>(name).modes(crate::edges::the_world::MODES).category(Category::new(
         "pictures",
         "The world's one texture map, each texture's rectangle in it and, per block type and face, a texture's number and the coordinates of the face's corners in it.",
     ))
