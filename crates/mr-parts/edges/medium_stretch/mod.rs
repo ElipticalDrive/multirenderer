@@ -14,8 +14,9 @@ use std::sync::Arc;
 
 use crate::featured::{LIGHT_SCATTERED, LIGHT_SEEN, MEDIA_BETWEEN_SURFACES};
 use crate::indirect::Indirect;
+use crate::passed;
 use mr_core::{
-    ApiType, Category, Difference, Element, ElementPart, Field, Io, Number, OutputRole, Port, Ray,
+    ApiType, Category, Difference, EdgeFn, Element, ElementPart, Field, Io, Number, OutputRole, Passed, Port, Ray,
     Role, TypePart, Vec3, math::rounding_steps,
 };
 
@@ -56,6 +57,13 @@ pub trait Stretches {
     fn seen(&self, ray: &Ray, from: f32, length: f32, which: usize, px: [u32; 2]) -> Seen;
 }
 
+/// [`Stretches`] as code of every API gives and calls it.
+const FUNCTIONS: &[EdgeFn] = &[EdgeFn::closure(
+    "seen",
+    &[("ray", passed::RAY), ("from", passed::NUMBER), ("length", passed::NUMBER), ("which", passed::COUNT), ("px", passed::PIXEL)],
+    Passed::Own(&[ApiType { api: "wgsl", name: "MediumSeen", decls: WGSL }]),
+)];
+
 /// What such an edge carries.
 pub type Value = Arc<dyn Stretches + Send + Sync>;
 
@@ -89,7 +97,6 @@ pub fn put<T: Stretches + Send + Sync + 'static>(io: &mut Io, port: impl OutputR
 }
 
 const WGSL: &str = "struct MediumSeen { kept: vec3<f32>, added: vec3<f32> }
-// What media do over a stretch provides: fn $self.PORT.seen(ray: Ray, start: f32, length: f32, which: u32, px: vec2<u32>) -> MediumSeen
 ";
 
 /// A port carrying what a world's media do over a stretch. It states no empty value: what nobody
@@ -99,6 +106,7 @@ pub fn port(role: impl Role) -> Port {
     Port::of::<Value>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS)
         .code("scalar", concat!(module_path!(), "::{open}"))
         .code("wgsl", WGSL)
+        .functions(FUNCTIONS)
         .category(Category::new("medium stretches", "Asked for a stretch of a ray, what a medium of the world keeps of the light and adds to it there.").carrying(&[LIGHT_SEEN, LIGHT_SCATTERED]))
         .generators(&["told_stretch"])
 }

@@ -12,11 +12,12 @@
 //!
 //! - `$self.NAME`: every top-level name it defines (functions, bindings), so two nodes of one
 //!   component never collide;
-//! - `$self.PORT.NAME`: the open function `NAME` its open output `PORT` provides (as that
-//!   output's edge type states it), so one node may give several outputs whose types name
+//! - `$self.PORT.NAME`: the open function `NAME` its open output `PORT` provides, written with the
+//!   arguments and the result that output's edge type declares ([`mr_core::EdgeFn`]), so one node may give several outputs whose types name
 //!   the same functions (top-level names never contain `__`);
-//! - `$PORT.NAME`: the open function `NAME` of whatever is bound to its input `PORT`, compiled
-//!   in (an open function is always compiled into its caller);
+//! - `$PORT.NAME`: the open function `NAME`, one that input's edge type declares, of whatever is
+//!   bound to its input `PORT`, compiled in (these two are held to the types before anything is
+//!   built, [`called`]; an open function is always compiled into its caller);
 //! - `$bind.K`: the binding number of its `K`-th binding, declared
 //!   `@group(0) @binding($bind.K) var<storage, read_write> $self.NAME: TYPE;`, whose words the
 //!   node gives ([`mr_core::DynNode::words`]) from its state, wherever that lives (always
@@ -132,6 +133,7 @@
 //! An open function has the name and
 //! signature its edge type states. Every shader starts with [`PRELUDE`] and the declarations of
 //! the types its nodes' ports carry.
+mod called;
 mod fold;
 mod gpu;
 mod paint;
@@ -583,6 +585,7 @@ pub fn api() -> ApiDecl {
         cache: Cache::None("the GPU driver caches compiled code"),
         forms: extension::FORMS,
         combines: extension::COMBINES,
+        misfit: Some(called::misfit),
     }
 }
 

@@ -366,6 +366,7 @@ fn fusing() -> Vec<(&'static str, mr_core::ApiDecl)> {
         cache: mr_core::Cache::None("a test's"),
         forms: &[],
         combines: &[],
+        misfit: None,
     };
     vec![("host", decl)]
 }

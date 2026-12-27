@@ -20,11 +20,13 @@ use mr_testing::{ports::retain_inputs, recorded, sorted_words};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 
+use mr_core::EdgeFn;
 use mr_core::{
     Role as _, Access, ApiType, Builds, Component, Domain, DynNode, EdgeHow, Extent, Feature, FnDecl,
     BuiltStructure, InputElement, InputRole, Io, Library, Options, OutputRole, Parts, Port, Program,
     Read, Stored, TypePart, Value, Write, Why, Invalid,
 };
+use mr_parts::passed;
 use mr_parts::planted;
 use mr_parts::planted::within;
 use mr_parts::planted::once;
@@ -175,17 +177,19 @@ fn two(name: &'static str) -> Port {
 fn look_variant(held: mr_core::PartBits) -> Port {
     static E: [OnceLock<[(&'static str, &'static str); 1]>; 2] = [OnceLock::new(), OnceLock::new()];
     let port = match held {
-        0 => Port::of::<p::Looks<()>>("").code(apis().0, p::LOOK_CODE).code(apis().1, "struct One0 { v: u32 }").empty(mr_core::Empty {
+        0 => Port::of::<p::Looks<()>>("").code(apis().0, p::LOOK_CODE).empty(mr_core::Empty {
             native: || Box::new(std::sync::Arc::new(Shifted(None)) as p::Looks<()>),
             code: E[0].get_or_init(|| [(apis().1, "fn $self.value.look(i: u32, extent: vec2<u32>) -> One0 { return One0(0u); }\n")]),
             offers: &[],
         }),
-        _ => Port::of::<p::Looks<W>>("").code(apis().0, p::LOOK_CODE).code(apis().1, "struct One1 { v: u32, twice: u32 }").empty(mr_core::Empty {
+        _ => Port::of::<p::Looks<W>>("").code(apis().0, p::LOOK_CODE).empty(mr_core::Empty {
             native: || Box::new(std::sync::Arc::new(Shifted(None)) as p::Looks<W>),
             code: E[1].get_or_init(|| [(apis().1, "fn $self.value.look(i: u32, extent: vec2<u32>) -> One1 { return One1(0u, 0u); }\n")]),
             offers: &[],
         }),
     };
+    let port = port.functions(const { &[EdgeFn::closure("look", &[("i", passed::COUNT), ("extent", passed::PIXEL)], mr_core::Passed::Element)] });
+    let port = port.element(one_variant(held).stored.expect("a grid of it is stored"));
     port.parts(Parts { parts: ONE_PARTS, variant: mr_core::variant(look_variant), stated: &[], members: false, input_knobs: &[] })
 }
 
@@ -450,16 +454,12 @@ $else
     return $type.out(v);
 $end
 }
-$holds look.twice
-fn $self.look.look(i: u32, extent: vec2<u32>) -> One1 {
-$else
-fn $self.look.look(i: u32, extent: vec2<u32>) -> One0 {
-$end
+fn $self.look.look(i: u32, extent: vec2<u32>) -> $type.look {
     let v = (i * 7u + 3u) % 61u + $self.state[0];
 $holds look.twice
-    return One1(v, 2u * v + 1u);
+    return $type.look(v, 2u * v + 1u);
 $else
-    return One0(v);
+    return $type.look(v);
 $end
 }
 ";
@@ -643,16 +643,12 @@ fn beside<const BOTH: bool>() -> Component {
 }
 
 const LOOKS: &str = "
-$holds out.twice
-fn $self.out.look(i: u32, extent: vec2<u32>) -> One1 {
-$else
-fn $self.out.look(i: u32, extent: vec2<u32>) -> One0 {
-$end
+fn $self.out.look(i: u32, extent: vec2<u32>) -> $type.out {
     let v = (i * 7u + 3u) % 61u;
 $holds out.twice
-    return One1(v, 2u * v + 1u);
+    return $type.out(v, 2u * v + 1u);
 $else
-    return One0(v);
+    return $type.out(v);
 $end
 }
 ";

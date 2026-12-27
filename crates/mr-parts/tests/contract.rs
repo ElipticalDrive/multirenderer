@@ -234,6 +234,7 @@ const COMPONENT: Kind = Kind {
             }),
         }),
         says("its WGSL passes the lint", Author, Test("component::every_components_wgsl_passes_the_lint")),
+        says("what its WGSL calls and gives over its edges is what their types declare, and nothing called at once calls what is called one at a time", Author, Test("open_compiled::a_node_calling_or_giving_what_no_edge_type_declares_is_refused_by_name")),
         says("every top-level name of its WGSL is its own", Author, Test("component::every_top_level_name_of_a_components_wgsl_is_its_own")),
         says("a line of its code that chooses names what it declares", Author, Test("component::every_directive_of_a_components_code_names_what_it_declares")),
         says("its element function for the CPU takes its arguments in the order of its reads", Author, Test("scalar_calls::every_scalar_function_takes_its_arguments_in_the_order_of_its_reads")),
@@ -431,7 +432,7 @@ const EDGE_TYPE: Kind = Kind {
     dir: "edges",
     made_of: &[
         "Port", "Category", "Kind", "Stored", "ApiType", "Element", "Form", "Combining", "Difference", "Field", "Empty",
-        "TypeFn", "Region", "Within", "Cursor", "CursorValue", "Parts", "TypePart", "Follows", "Family",
+        "TypeFn", "EdgeFn", "Region", "Within", "Cursor", "CursorValue", "Parts", "TypePart", "Follows", "Family",
         "ElementPart", "Members", "Set", "Laid", "Nil", "Has", "Not", "Valued", "Chosen", "AskedBy",
     ],
     all: |seen| edge_types(seen).into_iter().map(|p| Thing::new(p.category_name(), p)).collect(),
@@ -448,7 +449,8 @@ const EDGE_TYPE: Kind = Kind {
                     let splits: Vec<&str> = q.splittings.iter().map(|s| s.name()).collect();
                     let ways: Vec<&str> = q.ways().iter().map(|w| w.name()).collect();
                     let stored = q.stored.as_ref().map(|s| (s.words, s.types));
-                    format!("{:?} {:?} {splits:?} {ways:?} {stored:?} {}", q.category, q.generators, q.one_input)
+                    let called: Vec<&str> = q.called().map(|f| f.name).collect();
+                    format!("{:?} {:?} {splits:?} {ways:?} {stored:?} {called:?} {}", q.category, q.generators, q.one_input)
                 };
                 let made = seen.library.made();
                 let other = made.parts.iter().find(|c| ports(c).any(|q| q.ty == p.ty && q.held == p.held && said(q) != said(p)));
@@ -1064,7 +1066,7 @@ fn running(facts: ApiFacts, fault: impl FnOnce(&mut Component)) -> Seen {
     c.functions[0].apis = vec![PLANTED];
     fault(&mut c);
     let open = mr_core::opener(|_| Err("never opened".into()));
-    let api = ApiDecl { facts, reaches: Vec::new, open, cache: mr_core::Cache::None("never run"), forms: &[], combines: &[] };
+    let api = ApiDecl { facts, reaches: Vec::new, open, cache: mr_core::Cache::None("never run"), forms: &[], combines: &[], misfit: None };
     library(vec![c], passes, vec![(PLANTED, api)])
 }
 

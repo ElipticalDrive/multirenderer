@@ -13,10 +13,12 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use mr_core::{EdgeFn, Passed};
 use mr_core::{
     Access, Component, Cursor, CursorValue, Domain, DynNode, Extent, FnDecl, FnGiven, Given,
     BuiltStructure, Io, Library, Options, OutputRole, Port, Read, TypeFn, Write,
 };
+use mr_parts::passed;
 use mr_parts::{image::Image, planted};
 use mr_testing::{built, placed};
 use mr_core::structure::Part as _;
@@ -65,14 +67,18 @@ trait Table {
 type TableValue = Arc<dyn Table + Send + Sync>;
 
 /// The planted type's cursor.
-const CURSOR: TypeFn = TypeFn { name: "cursor", ..TypeFn::NONE };
+const CURSOR: TypeFn = TypeFn {
+    name: "cursor",
+    functions: const { &[EdgeFn::closure("get_at", &[("k", passed::COUNT), ("at", Passed::Cursor)], passed::COUNT)] },
+    ..TypeFn::NONE
+};
 
 fn apis() -> (&'static str, &'static str) {
     mr_parts::planted::apis(&mr_parts::library())
 }
 
 fn table(name: &'static str) -> Port {
-    Port::of::<TableValue>(name).type_fn(CURSOR)
+    Port::of::<TableValue>(name).functions(const { &[EdgeFn::closure("get", &[("k", passed::COUNT)], passed::COUNT)] }).type_fn(CURSOR)
 }
 
 /// A list of words: one `u32` per element.

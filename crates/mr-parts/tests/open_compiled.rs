@@ -4,11 +4,12 @@
 //! and both give the same images. And every native component offering or calling open
 //! functions states the element function a build needs. With planted parts: open functions that
 //! may be missing are compiled in where given, and where not (left unbound, or their feature off)
-//! their caller, generic over them, is built too.
+//! their caller, generic over them, is built too. What a node calls and gives over its edges is what
+//! their types declare, else it is refused before anything is built.
 use mr_testing::shipped_and;
 
 use mr_core::{
-    Access, Builds, Component, Domain, Feature, FnDecl, BuiltStructure, Options, OutputRole, Port,
+    Access, Builds, Called, Component, Domain, EdgeFn, Feature, FnDecl, BuiltStructure, Options, OutputRole, Passed, Port,
     Program, Read,
 };
 use mr_parts::image::Image;
@@ -241,4 +242,62 @@ fn a_caller_of_open_functions_that_may_be_missing_is_built_with_and_without_them
             assert_eq!(calls == 0, fuse, "{what}: {calls} calls through dynamic forms");
         }
     }
+}
+
+/// Component `name` of the library, `from` in its text code replaced by `to`, and changed by `with`.
+fn changed(lib: &mr_core::Library, name: &str, from: &str, to: &str, with: impl FnOnce(&mut Component)) -> Component {
+    let mut c = lib.component(name).expect("of the library");
+    let text = planted::apis(lib).1;
+    let code = c.code.iter_mut().find(|(api, _)| *api == text).expect("it has code as text");
+    assert!(code.1.contains(from), "{name}: no `{from}`");
+    code.1 = String::leak(code.1.replace(from, to));
+    with(&mut c);
+    c
+}
+
+/// What a node's text calls over its edges, and gives on them, is what their types declare, else it
+/// is refused by its name before anything is built: a function the type of an input has not, an input
+/// that is none, a function given that is none of its output's type or takes or answers otherwise;
+/// and a function called one at a time, named by one that is called at once or by a helper it calls.
+#[test]
+fn a_node_calling_or_giving_what_no_edge_type_declares_is_refused_by_name() {
+    let lib = mr_parts::library();
+    let (shade, open) = (LitShading::LitShade.name(), mr_parts::parts::SkyOpennesses::AmbientOcclusion.name());
+    let same = |_: &mut Component| {};
+    let plain = |c: &mut Component| {
+        const CAST: &[EdgeFn] = &[EdgeFn { form: Called::Plain, ..EdgeFn::closure("cast", &[], Passed::Element) }];
+        c.inputs.iter_mut().find(|p| p.name == "query").expect("it asks a query").functions = CAST;
+    };
+    let through = |c: &mut Component| {
+        plain(c);
+        let code = c.code.iter_mut().find(|(api, _)| *api == planted::apis(&lib).1).expect("it has code as text");
+        code.1 = String::leak(format!("{}\nfn $self.seen(ray: Ray, a: f32, b: f32) -> $type.query {{ return $query.cast(ray, a, b); }}\n", code.1));
+    };
+    let gives = "fn $self.openness.open(p: vec3<f32>, n: vec3<f32>, px: vec2<u32>) -> f32 {";
+    let called = |inside: &str| format!("{gives} {inside}");
+    let cases = [
+        (changed(&lib, shade, "$arriving.arriving(", "$arriving.nosuch(", same), "declares no function `nosuch` (it declares: `arriving`)"),
+        (changed(&lib, shade, "$arriving.arriving(", "$absent.arriving(", same), "it has no input `absent`"),
+        (changed(&lib, open, gives, "fn $self.openness.shut(p: vec3<f32>) -> f32 {", same), "declares no function `shut` (it declares: `open`)"),
+        (changed(&lib, open, gives, "fn $self.absent.open(p: vec3<f32>) -> f32 {", same), "it has no output `absent`"),
+        (changed(&lib, open, gives, &gives.replace("p: vec3<f32>, ", ""), same), "declares `(p: vec3<f32>, n: vec3<f32>, px: vec2<u32>) -> f32`"),
+        (changed(&lib, open, gives, &gives.replace("px: vec2<u32>", "px: vec2i"), same), "declares `(p: vec3<f32>, n: vec3<f32>, px: vec2<u32>) -> f32`"),
+        (changed(&lib, open, gives, &gives.replace("-> f32", "-> u32"), same), "declares `(p: vec3<f32>, n: vec3<f32>, px: vec2<u32>) -> f32`"),
+        (changed(&lib, open, gives, &called("let hit = $query.cast(ray, 0.0, 1.0);"), plain), "is called one at a time, inside `$self.openness.open`, which"),
+        (changed(&lib, open, "$query.cast(", "$self.seen(", through), "is called one at a time, inside `$self.openness.open`, through `$self.seen`"),
+        (changed(&lib, open, gives, &gives.replace("vec2<u32>", "vec2u"), same), ""),
+        (changed(&lib, open, gives, &format!("// $query.nosuch\n{gives}"), same), ""),
+    ];
+    for (k, (c, said)) in cases.iter().enumerate() {
+        let name = if k < 2 { shade } else { open };
+        let why = mr_core::meta::refusal(&lib, name, c).unwrap_or_default();
+        assert!(why.contains(said) && why.is_empty() == said.is_empty() && (why.is_empty() || why.contains(name)), "{k}: `{why}`, not `{said}`");
+    }
+    // And a node a pipeline brings, as the pipeline is compiled.
+    let mut own = lib.clone();
+    let c = cases[0].0.clone();
+    own.components_mut().iter_mut().find(|(name, _)| *name == shade).expect("of the library").1 = mr_core::component_maker(move || c.clone());
+    let (_, g) = shipped_and(&[]).into_iter().find(|(_, g)| g.nodes.iter().any(|n| n.component == shade)).expect("one shades so");
+    let refused = Program::compile_with(&g, &own, Options::default()).err().expect("refused");
+    assert!(refused.iter().any(|e| e.to_string().contains(cases[0].1)), "{refused:?}");
 }

@@ -19,12 +19,14 @@
 //! caller counts (a gate's bytes, calls through open values) goes on being counted. A view's
 //! knob of the system itself (`mr_core::of_system`) is switched in no set, every part of the
 //! program following, and stays as set over a switch and an observation.
+use mr_core::EdgeFn;
 use mr_core::{
     Access, Builds, Category, Component, Domain, DynNode, Feature, FnDecl, BuiltStructure,
     InputRole, Io, Isolated, Kind, Library, Merge, Options, OutputRole, Parts, Port, Program, Read,
     Stored, TypePart, Value, Write, Why, Invalid,
 };
 use mr_core::structure::{Gate, Node, Output, Part as _, Structure, Timing};
+use mr_parts::passed;
 use mr_parts::planted;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -1080,6 +1082,7 @@ fn on_other_devices() -> Library {
         cache: mr_core::Cache::None("a test's"),
         forms: &[],
         combines: &[],
+        misfit: None,
     };
     let mut lib = planted_library();
     lib.apis_mut().push(("beside", api));
@@ -3300,7 +3303,7 @@ fn ticked() -> Library {
     static CODE: std::sync::OnceLock<[(&'static str, &'static str); 1]> = std::sync::OnceLock::new();
     fn port(name: &'static str) -> Port {
         let code = CODE.get_or_init(|| [(apis().1, "fn $self.value.f(x: u32) -> u32 { return 7u; }\n")]);
-        Port::of::<Asked>(name).empty(mr_core::Empty { native: || Box::new(std::sync::Arc::new(|_: u32| 7u32) as Asked), code, offers: &[] })
+        Port::of::<Asked>(name).functions(const { &[EdgeFn::closure("f", &[("x", passed::COUNT)], passed::COUNT)] }).empty(mr_core::Empty { native: || Box::new(std::sync::Arc::new(|_: u32| 7u32) as Asked), code, offers: &[] })
     }
     let ticks = || {
         let tick = FnDecl { reads: vec![Read::State], writes: vec![Write::State], pure: false, ..once("tick", &[]) };

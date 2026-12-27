@@ -8,9 +8,10 @@ pub mod moving;
 use std::sync::Arc;
 
 use crate::indirect::Indirect;
+use crate::passed;
 
 use mr_core::{
-    ApiType, Category, Difference, Element, Field, Keeps, Number, OutputRole, Port, Ray, Region,
+    ApiType, Category, Difference, EdgeFn, Element, Field, Keeps, Number, OutputRole, Port, Ray, Region,
     Role, Takes, Vec3, math,
 };
 
@@ -139,13 +140,16 @@ pub fn open(v: &Value) -> &(dyn Camera + Send + Sync) {
     &**v
 }
 
-/// A port carrying a camera. In WGSL a camera provides
-/// `fn $self.PORT.ray(px: vec2<u32>, screen: vec2<u32>) -> Ray`,
-/// `fn $self.PORT.cone(screen: vec2<u32>) -> vec2<f32>` (its rays' footprint, [`Cone`]: width,
-/// spread) and
-/// `fn $self.PORT.bounds(lo: vec3<f32>, hi: vec3<f32>, screen: vec2<u32>) -> vec4<u32>`: pixels
-/// `[x0, y0, x1, y1)` holding every pixel whose ray can meet the box `lo..hi` (the whole
-/// screen is always right).
+/// [`Camera`] as code written as text gives and calls it: the ray, with no footprint; `cone`, its
+/// rays' footprint alone ([`Cone`]: width, spread); and `bounds`, of the box `lo..hi` in place of
+/// points.
+const FUNCTIONS: &[EdgeFn] = &[
+    EdgeFn::closure("ray", &[("px", passed::PIXEL), ("screen", passed::PIXEL)], passed::RAY),
+    EdgeFn::closure("cone", &[("screen", passed::PIXEL)], passed::PAIR),
+    EdgeFn::closure("bounds", &[("lo", passed::TRIPLE), ("hi", passed::TRIPLE), ("screen", passed::PIXEL)], passed::PIXELS),
+];
+
+/// A port carrying a camera.
 ///
 /// Its empty value sees nothing ([`Nowhere`]): whatever is asked of it, a reader finds what it
 /// finds of a true camera with nothing in view, never a place on the frame.
@@ -153,12 +157,7 @@ pub fn port(role: impl Role) -> Port {
     Port::of::<Value>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS).category(Category::new(
         "cameras",
         "Once a frame, the ray through any point of the frame.",
-    )).code("scalar", concat!(module_path!(), "::{open}")).code(
-        "wgsl",
-        "// A camera provides: fn $self.PORT.ray(px: vec2<u32>, screen: vec2<u32>) -> Ray\n\
-         // fn $self.PORT.cone(screen: vec2<u32>) -> vec2<f32> (width, spread)\n\
-         // and fn $self.PORT.bounds(lo: vec3<f32>, hi: vec3<f32>, screen: vec2<u32>) -> vec4<u32>\n",
-    ).empty(mr_core::Empty {
+    )).code("scalar", concat!(module_path!(), "::{open}")).functions(FUNCTIONS).empty(mr_core::Empty {
         native: || Box::new(Arc::new(Nowhere) as Value),
         code: &[(
             "wgsl",

@@ -25,10 +25,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 use crate::cone::{Cast, Cone};
 use crate::spot::{InPicture, Spot, Strides};
 use crate::indirect::Indirect;
+use crate::passed;
 
 use mr_core::{
-    ApiType, Category, Difference, Element, ElementPart, Family, Field, InputRole, Io, Knobs,
-    Number, OutputRole, Parts, Port, Ray, Role, Said, Stored, TypePart,
+    ApiType, Category, Difference, EdgeFn, Element, ElementPart, Family, Field, InputRole, Io, Knobs,
+    Number, OutputRole, Parts, Passed, Port, Ray, Role, Said, Stored, TypePart,
     math::{self, rounding_steps},
 };
 
@@ -925,13 +926,15 @@ fn ray_query_cell_behind(ray: Ray, t: f32, n: vec3<f32>, behind: f32) -> vec3<i3
 }
 ";
 
+/// [`RayQuery`] as code written as text gives and calls it, the reach as its two ends: the first hit
+/// within it, its material 0 where nothing is hit.
+const FUNCTIONS: &[EdgeFn] = &[EdgeFn::closure("cast", &[("ray", passed::RAY), ("tmin", passed::NUMBER), ("tmax", passed::NUMBER)], Passed::Element)];
+
 /// The WGSL every ray query port declares (with [`SIDE_WGSL`], [`PLACE_WGSL`] and
 /// [`CELL_WGSL`]): [`crate::box_tree::box_enter`] as `ray_query_box_enter(lo, hi, o, d, tmin, limit)`
 /// (-1: none), and the blocks' slab and meet ([`crate::box_tree::meet`]) as `ray_query_slab`,
 /// `ray_query_block_meet` and `ray_query_before`.
-pub const WGSL: &str = "// A ray query provides: fn $self.PORT.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.PORT (material 0: nothing hit)
-
-// A little past limit, for a search of boxes whose distances round, so that an item met at
+pub const WGSL: &str = "// A little past limit, for a search of boxes whose distances round, so that an item met at
 // exactly limit is not passed by; what is met there is held to limit itself (box_tree::box_enter).
 fn ray_query_past(limit: f32) -> f32 {
     return limit * (1.0 + 1.0 / 65536.0) + 1.1754944e-38;
@@ -1543,6 +1546,7 @@ fn query_variant(held: mr_core::PartBits) -> Port {
     Port::of::<Value>("").modes(mr_core::asking::Modes::SYNCHRONOUS)
         .code("scalar", concat!(module_path!(), "::{open, narrow, given}"))
         .code("wgsl", WGSL)
+        .functions(FUNCTIONS)
         .code("wgsl", SIDE_WGSL)
         .code("wgsl", PLACE_WGSL)
         .code("wgsl", CELL_WGSL)

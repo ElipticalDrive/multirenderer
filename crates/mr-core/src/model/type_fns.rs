@@ -27,12 +27,15 @@ pub struct TypeFn {
     /// adapter is put around another's). Given to the reader requiring the function alone: the
     /// provider's other readers call its own value.
     pub native: Option<fn(&Value) -> Value>,
+    /// What a provider offering it writes and a reader calls ([`EdgeFn`]): the function itself, or
+    /// the several an optional ability brings.
+    pub functions: &'static [EdgeFn],
 }
 
 impl TypeFn {
     /// An optional function stating nothing: no name, no default, no adapter (a declaration
     /// states what differs: `..TypeFn::NONE`, or `..Default::default()` outside a constant).
-    pub const NONE: TypeFn = TypeFn { name: "", default: &[], adapter: &[], native: None };
+    pub const NONE: TypeFn = TypeFn { name: "", default: &[], adapter: &[], native: None, functions: &[] };
 }
 
 impl Default for TypeFn {

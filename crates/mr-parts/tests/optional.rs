@@ -15,10 +15,12 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
+use mr_core::EdgeFn;
 use mr_core::{
     Access, Builds, Component, Domain, DynNode, Extent, FnDecl, FnGiven, Given, BuiltStructure,
     InputRole, Io, Library, Options, Port, Read, TypeFn, Write, Why,
 };
+use mr_parts::passed;
 use mr_parts::{image::Image, planted};
 use mr_core::structure::{Part as _, Structure};
 use mr_testing::placed;
@@ -136,6 +138,7 @@ fn type_fns() -> [TypeFn; 3] {
                 default: leak(vec![(text, ZERO_DEFAULT)]),
                 adapter: leak(vec![(text, ZERO_ADAPTED)]),
                 native: Some(zeroed),
+                functions: const { &[EdgeFn::closure("zero", &[("lo", passed::COUNT), ("hi", passed::COUNT)], passed::YES)] },
             },
             TypeFn { name: "top", ..Default::default() },
             TypeFn { name: "rest", adapter: leak(vec![(text, REST_ADAPTED)]), ..Default::default() },
@@ -145,7 +148,8 @@ fn type_fns() -> [TypeFn; 3] {
 
 /// A port carrying a table.
 fn table(name: &'static str) -> Port {
-    type_fns().into_iter().fold(Port::of::<TableValue>(name), Port::type_fn)
+    let port = Port::of::<TableValue>(name).functions(const { &[EdgeFn::closure("get", &[("k", passed::COUNT)], passed::COUNT)] });
+    type_fns().into_iter().fold(port, Port::type_fn)
 }
 
 /// A list of words: one `u32` per element.

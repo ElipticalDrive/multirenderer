@@ -17,8 +17,7 @@ pub struct Port {
     pub ty: TypeId,
     /// The carried type's name, for diagnostics.
     pub ty_name: &'static str,
-    /// Per API, the declarations code using values of this type needs (and, for a type of
-    /// open functions, the signatures a provider defines, as a comment): its type's own, stated
+    /// Per API, the declarations code using values of this type needs: its type's own, stated
     /// before the type's parts ([`Port::parts`](fn@Port::parts)).
     pub code: Vec<(&'static str, &'static str)>,
     /// Per API, the declarations this port states beyond its type's, a type with parts: stated
@@ -75,6 +74,9 @@ pub struct Port {
     pub within: Vec<Within>,
     /// The optional functions its type states ([`TypeFn`]), stated by the edge type.
     pub type_fns: Vec<TypeFn>,
+    /// The functions called over its type's edges that every provider gives ([`EdgeFn`]), stated by
+    /// the edge type; with those of the optional ones, [`Port::called`].
+    pub functions: &'static [EdgeFn],
     /// For an output: the optional functions of its type its node gives itself (the others
     /// are its type's default or adapter where a reader calls them).
     pub offers: Vec<&'static str>,
@@ -351,6 +353,7 @@ impl Port {
             ordered: false,
             within: vec![],
             type_fns: vec![],
+            functions: &[],
             offers: vec![],
             uses: vec![],
             empty: None,
@@ -386,7 +389,7 @@ impl Port {
     pub(crate) fn of_its_type(&self, name: &'static str) -> Port {
         // Every field named: one added says here whose it is. First the type's.
         let Port {
-            ty, ty_name, code, own_code, stored, splittings, streamings, element, type_fns, empty, parts, held, category, changes, back, asked_by, together,
+            ty, ty_name, code, own_code, stored, splittings, streamings, element, type_fns, functions, empty, parts, held, category, changes, back, asked_by, together,
             numbered, one_input, generators, follows, modes,
             // Its node's.
             name: _, need: _, spare: _, reads_number: _, starts_as: _, kept_as: _, reads_own: _, list: _, ordered: _, within: _, offers: _, uses: _,
@@ -394,7 +397,7 @@ impl Port {
             says: _, hears: _, holds_asked: _, handed_on: _,
         } = self.clone();
         Port {
-            ty, ty_name, code, own_code, stored, splittings, streamings, element, type_fns, empty, parts, held, category, changes, back, asked_by, together,
+            ty, ty_name, code, own_code, stored, splittings, streamings, element, type_fns, functions, empty, parts, held, category, changes, back, asked_by, together,
             numbered, one_input, generators, follows, modes,
             ..Port::of::<()>(name)
         }
@@ -610,6 +613,7 @@ impl Port {
             streamings: v.streamings,
             element: v.element,
             type_fns: v.type_fns,
+            functions: v.functions,
             empty: v.empty,
             ..self.clone()
         }
@@ -642,6 +646,7 @@ impl Port {
             streamings: v.streamings,
             element: v.element,
             type_fns: v.type_fns,
+            functions: v.functions,
             empty: v.empty,
             category: v.category,
             changes: v.changes,

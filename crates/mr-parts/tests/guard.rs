@@ -516,6 +516,7 @@ fn a_device_that_cannot_be_opened_is_unchecked_unless_required() {
             cache: mr_core::Cache::None("it opens nothing"),
             forms,
             combines,
+            misfit: None,
         },
     ));
     for f in &mut c.functions {

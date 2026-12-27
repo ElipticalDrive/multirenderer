@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use crate::featured::SKY_SEEN;
 use crate::indirect::Indirect;
+use crate::passed;
 use mr_core::{
-    ApiType, Category, Difference, Element, ElementPart, Field, Io, Number, OutputRole, Port, Role,
+    ApiType, Category, Difference, EdgeFn, Element, ElementPart, Field, Io, Number, OutputRole, Port, Role,
     TypePart, math::rounding_steps,
 };
 
@@ -26,6 +27,9 @@ pub trait Openness {
     /// drawing its rays draws them by).
     fn open(&self, p: [f32; 3], n: [f32; 3], px: [u32; 2]) -> f32;
 }
+
+/// [`Openness`] as code of every API gives and calls it.
+const FUNCTIONS: &[EdgeFn] = &[EdgeFn::closure("open", &[("p", passed::TRIPLE), ("n", passed::TRIPLE), ("px", passed::PIXEL)], passed::NUMBER)];
 
 /// What an openness edge carries.
 pub type Value = Arc<dyn Openness + Send + Sync>;
@@ -64,7 +68,7 @@ pub fn put<T: Openness + Send + Sync + 'static>(io: &mut Io, port: impl OutputRo
 pub fn port(role: impl Role) -> Port {
     Port::of::<Value>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS)
         .code("scalar", concat!(module_path!(), "::{open}"))
-        .code("wgsl", "// How open the sky is provides: fn $self.PORT.open(p: vec3<f32>, n: vec3<f32>, px: vec2<u32>) -> f32\n")
+        .functions(FUNCTIONS)
         .category(Category::new("sky openness", "Asked at a point of a surface, how much of the sky's light on its side reaches it.").carrying(&[SKY_SEEN]))
         .generators(&["told_openness"])
 }

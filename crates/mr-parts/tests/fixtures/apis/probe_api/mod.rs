@@ -23,5 +23,6 @@ pub fn api() -> ApiDecl {
         cache: Cache::None("it builds nothing"),
         forms: &[],
         combines: &[],
+        misfit: None,
     }
 }

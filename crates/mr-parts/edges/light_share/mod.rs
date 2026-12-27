@@ -24,8 +24,9 @@ use std::sync::Arc;
 
 use crate::featured::{COLOURED_SHADOWS, LIGHT_SEEN};
 use crate::indirect::Indirect;
+use crate::passed;
 use mr_core::{
-    ApiType, Category, Difference, Element, ElementPart, Field, Io, Number, OutputRole, Parts, Port,
+    ApiType, Category, Difference, EdgeFn, Element, ElementPart, Field, Io, Number, OutputRole, Parts, Passed, Port,
     Role, Stored, TypePart, math::rounding_steps,
 };
 
@@ -51,6 +52,9 @@ pub trait Shares {
     /// colour ([`numbers`]); of no light (`which` past the list), 0.
     fn share<const N: usize>(&self, p: [f32; 3], which: usize, px: [u32; 2]) -> [f32; N];
 }
+
+/// [`Shares`] as code of every API gives and calls it.
+const FUNCTIONS: &[EdgeFn] = &[EdgeFn::closure("share", &[("p", passed::TRIPLE), ("which", passed::COUNT), ("px", passed::PIXEL)], Passed::Element)];
 
 /// The share `c` a surface lets through of each colour, in `N` numbers: 3, the colours' own; 1,
 /// their mean (in f64, rounded once: of three equal ones, that one).
@@ -175,7 +179,7 @@ fn variant(held: mr_core::PartBits) -> Port {
     };
     Port::of::<Value>("").modes(mr_core::asking::Modes::SYNCHRONOUS)
         .code("scalar", concat!(module_path!(), "::{open, narrow}"))
-        .code("wgsl", "// A light's share provides: fn $self.PORT.share(p: vec3<f32>, which: u32, px: vec2<u32>) -> $type.PORT\n")
+        .functions(FUNCTIONS)
         .element(answers)
         .category(Category::new("light shares", "Asked at a point, how much of a light is seen from there.").carrying(&[LIGHT_SEEN]))
         .parts(Parts { parts: PARTS, variant: mr_core::variant(variant), stated: &[], members: false, input_knobs: &[] })

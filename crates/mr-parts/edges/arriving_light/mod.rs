@@ -7,8 +7,9 @@ use std::sync::Arc;
 
 use crate::featured::LIGHT_ARRIVING;
 use crate::indirect::Indirect;
+use crate::passed;
 use mr_core::{
-    ApiType, Category, Difference, Element, ElementPart, Field, Io, Number, OutputRole, Port, Role,
+    ApiType, Category, Difference, EdgeFn, Element, ElementPart, Field, Io, Number, OutputRole, Port, Role,
     TypePart, math::rounding_steps,
 };
 
@@ -27,6 +28,9 @@ pub trait Arriving {
     /// technique drawing its rays draws them by).
     fn arriving(&self, p: [f32; 3], n: [f32; 3], px: [u32; 2]) -> [f32; 3];
 }
+
+/// [`Arriving`] as code of every API gives and calls it.
+const FUNCTIONS: &[EdgeFn] = &[EdgeFn::closure("arriving", &[("p", passed::TRIPLE), ("n", passed::TRIPLE), ("px", passed::PIXEL)], passed::TRIPLE)];
 
 /// What an edge of arriving light carries.
 pub type Value = Arc<dyn Arriving + Send + Sync>;
@@ -65,7 +69,7 @@ pub fn put<T: Arriving + Send + Sync + 'static>(io: &mut Io, port: impl OutputRo
 pub fn port(role: impl Role) -> Port {
     Port::of::<Value>(role.name()).modes(mr_core::asking::Modes::SYNCHRONOUS)
         .code("scalar", concat!(module_path!(), "::{open}"))
-        .code("wgsl", "// Arriving light provides: fn $self.PORT.arriving(p: vec3<f32>, n: vec3<f32>, px: vec2<u32>) -> vec3<f32>\n")
+        .functions(FUNCTIONS)
         .category(Category::new("arriving light", "Asked at a point of a surface, the light arriving there from other surfaces.").carrying(&[LIGHT_ARRIVING]))
         .generators(&["told_arriving"])
 }

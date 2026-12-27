@@ -1131,7 +1131,7 @@ mod tests {
     fn fused() -> (&'static str, ApiDecl) {
         let facts = ApiFacts { native: true, shader: false, fuses: true, ties: &[], repeats: &[], band: u32::MAX };
         let open = crate::opener(|_| Err("never opened".into()));
-        ("fused", ApiDecl { facts, reaches: Vec::new, open, cache: Cache::None("a test's"), forms: &[], combines: &[] })
+        ("fused", ApiDecl { facts, reaches: Vec::new, open, cache: Cache::None("a test's"), forms: &[], combines: &[], misfit: None })
     }
 
     /// Why a planted component with one open function `tint` and this code is refused, and how

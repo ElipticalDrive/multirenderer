@@ -27,6 +27,21 @@ pub(crate) const COMBINES: &[(&str, CombineCode)] = &[
     )),
 ];
 
+/// What the functions of edge types take and answer with ([`mr_core::Passed::Of`]), each by its name
+/// and as it is called here.
+pub(crate) const PASSED: &[(&str, &str)] = &[
+    ("yes", "bool"),
+    ("count", "u32"),
+    ("whole", "i32"),
+    ("number", "f32"),
+    ("pair", "vec2<f32>"),
+    ("triple", "vec3<f32>"),
+    ("pixel", "vec2<u32>"),
+    ("pixels", "vec4<u32>"),
+    ("cell", "vec3<i32>"),
+    ("ray", "Ray"),
+];
+
 /// The text of the combine `name` ([`COMBINES`]) landing `word` on `at`, if this extension
 /// holds it.
 pub(crate) fn landed(name: &str, at: &str, word: &str) -> Option<String> {

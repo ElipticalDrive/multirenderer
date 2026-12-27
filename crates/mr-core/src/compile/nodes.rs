@@ -734,5 +734,7 @@ pub(crate) fn check_declaration(c: &crate::Component, lib: &Library) -> Result<(
             ));
         }
     }
-    Ok(())
+    // What its code calls and gives over its edges is what their types declare.
+    let read = lib.apis().iter().filter(|(api, _)| c.code(api).is_some());
+    read.filter_map(|(_, decl)| decl.misfit?(c)).next().map_or(Ok(()), Err)
 }

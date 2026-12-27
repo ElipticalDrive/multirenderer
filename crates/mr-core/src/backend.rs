@@ -119,6 +119,10 @@ pub struct ApiDecl {
     /// combine's name: a node scattering as its element's type states is refused in an API
     /// whose extension lacks that type's combine.
     pub combines: &'static [(&'static str, crate::CombineCode)],
+    /// Why a component's code for it is none before anything is built, for an API whose code is text
+    /// that the system itself reads: it calls or gives what no edge type of its ports declares
+    /// ([`crate::EdgeFn`]). None: the API's own compiler reads all of it.
+    pub misfit: Option<fn(&crate::Component) -> Option<String>>,
 }
 
 /// What one run of a function covers, for a back end that runs it.

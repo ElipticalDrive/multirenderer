@@ -15,10 +15,12 @@
 //! `Once` stating no element function calls it) while a built caller calls both.
 use mr_testing::unopened;
 
+use mr_core::EdgeFn;
 use mr_core::{
     Access, Builds, Component, Domain, DynNode, FnDecl, BuiltStructure, InputRole, Library, Options,
     OutputRole, Port, Program, Read, Write,
 };
+use mr_parts::passed;
 use mr_parts::planted::{self, once};
 use mr_testing::{built, placed};
 use mr_core::structure::Part as _;
@@ -46,7 +48,7 @@ fn list(name: &'static str) -> Port {
 }
 
 fn table_port(name: &'static str) -> Port {
-    Port::of::<once::Value>(name).code(apis().0, once::OPEN)
+    Port::of::<once::Value>(name).code(apis().0, once::OPEN).functions(const { &[EdgeFn::closure("pick", &[("k", passed::COUNT)], passed::COUNT)] })
 }
 
 fn component(inputs: Vec<Port>, outputs: Vec<Port>, f: FnDecl, new: fn() -> Box<dyn DynNode>, scalar: &'static str, wgsl: &'static str) -> Component {

@@ -70,8 +70,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use mr_parts::passed;
 use mr_parts::image::Image;
 use mr_parts::planted::within;
+use mr_core::EdgeFn;
 use mr_core::structure::{Edge, End, Gate, Node, NodeSpec, Part as _, Structure, Timing};
 use mr_core::{
     Role as _, Access, Builds, Component, Domain, DynNode, EdgeHow, FnDecl, BuiltStructure, InputElement,
@@ -1916,7 +1918,7 @@ const ASKING_CODE: &str = "fn $self.run() -> u32 { return $f.f(0u); }\n";
 /// calling one, which it may take asynchronously), and a reader taking them asynchronously, the type stating an empty value
 /// (every number 0) or not; their open functions and the reader also in the API holding words.
 fn opened_parts(empty: bool) -> [Component; 3] {
-    let mut port = Port::of::<Opened>("f");
+    let mut port = Port::of::<Opened>("f").functions(const { &[EdgeFn::closure("f", &[("x", passed::COUNT)], passed::COUNT)] });
     if empty {
         static EMPTY: std::sync::OnceLock<[(&'static str, &'static str); 1]> = std::sync::OnceLock::new();
         let code = EMPTY.get_or_init(|| [(words_api(), "fn $self.value.f(x: u32) -> u32 { return 0u; }\n")]);

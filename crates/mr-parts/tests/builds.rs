@@ -15,6 +15,7 @@
 //! runs itself as a child process for each step, all from a directory of its own ([`Place`]),
 //! where no other process changes a library or a build. Names no component and no API of the parts.
 use mr_testing::{built, frame, placed, structure};
+use mr_parts::passed;
 use mr_parts::{Fed, planted};
 use mr_parts::libraries::{Running, made_of, running};
 use std::env::consts::{DLL_EXTENSION, DLL_SUFFIX};
@@ -24,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime};
 
+use mr_core::EdgeFn;
 use mr_core::{
     Access, ApiDecl, ApiFacts, BuildWhen, Builds, Cache, BuiltStructure, Component, Domain, DynNode, FnDecl, Io, BUILDS_LIMIT, Kept,
     KeptFile, KnobDecl, Library, Options, Port, Program, InputRole, OutputRole, remove_kept,
@@ -89,6 +91,7 @@ fn planted_api() -> (&'static str, ApiDecl) {
         cache: Cache::Kept { list: planted_list, remove: planted_remove, clear: planted_clear },
         forms: &[],
         combines: &[],
+        misfit: None,
     };
     ("planted", api)
 }
@@ -175,7 +178,7 @@ fn apis() -> (&'static str, &'static str) {
 fn adding() -> Library {
     mr_core::roles! { in { table, x } out { out, table } }
     let list = |name| planted::list(name, apis());
-    let table = Port::of::<planted::once::Value>;
+    let table = |name| Port::of::<planted::once::Value>(name).functions(const { &[EdgeFn::closure("pick", &[("k", passed::COUNT)], passed::COUNT)] });
     let over = |name| planted::over_frame(name, vec![], Out::out, apis());
     let gives = move || {
         let f = FnDecl { writes: vec![Out::table.write(mr_core::Out::Callable)], ..FnDecl::new("table", Domain::Open) };

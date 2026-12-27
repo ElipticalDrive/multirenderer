@@ -542,6 +542,7 @@ pub mod paint;
 pub(crate) mod picked;
 pub(crate) mod real;
 pub mod parts;
+pub mod passed;
 pub mod probe;
 pub mod reach;
 pub mod tree_mesh;

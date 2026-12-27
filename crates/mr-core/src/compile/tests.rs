@@ -54,6 +54,7 @@ pub(super) fn apis() -> Vec<(&'static str, ApiDecl)> {
                 cache: Cache::None("a test's"),
                 forms: &[],
                 combines: &[],
+                misfit: None,
             },
         ),
         (
@@ -77,6 +78,7 @@ pub(super) fn apis() -> Vec<(&'static str, ApiDecl)> {
                 cache: Cache::None("a test's"),
                 forms: &[],
                 combines: &[],
+                misfit: None,
             },
         ),
     ]

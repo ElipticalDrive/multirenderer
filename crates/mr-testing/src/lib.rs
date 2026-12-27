@@ -921,6 +921,7 @@ pub fn unopenable(lib: &Library) -> (&'static str, mr_core::ApiDecl) {
         cache: mr_core::Cache::None("it opens nothing"),
         forms: native.forms,
         combines: native.combines,
+        misfit: native.misfit,
     };
     ("unopenable", decl)
 }
@@ -942,6 +943,7 @@ pub fn another_native(lib: &Library) -> (&'static str, mr_core::ApiDecl) {
         cache: mr_core::Cache::None("it builds nothing"),
         forms: system.forms,
         combines: system.combines,
+        misfit: system.misfit,
     };
     ("another", decl)
 }

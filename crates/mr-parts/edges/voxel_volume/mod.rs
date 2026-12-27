@@ -3,9 +3,10 @@
 use std::sync::Arc;
 
 use crate::indirect::Indirect;
+use crate::passed;
 
 use mr_core::{
-    ApiType, Category, Cursor, Difference, Element, Field, Number, OutputRole, Port, Role, TypeFn,
+    ApiType, Category, Cursor, Difference, EdgeFn, Element, Field, Number, OutputRole, Passed, Port, Role, TypeFn,
 };
 
 pub mod kept;
@@ -47,14 +48,28 @@ pub trait VoxelVolume {
     }
 }
 
+/// [`VoxelVolume`] as code written as text gives and calls it: the bounds as two functions, the
+/// least cell and the one past the greatest (empty when any max <= min). What a provider may give
+/// beside these stands with the optional function bringing it ([`EMPTY`], [`EMPTY_SIDE`], [`CURSOR`]).
+const FUNCTIONS: &[EdgeFn] = &[
+    EdgeFn::closure("bounds_min", &[], passed::CELL),
+    EdgeFn::closure("bounds_max", &[], passed::CELL),
+    EdgeFn::closure("material", &[("cell", passed::CELL)], passed::COUNT),
+];
+
 /// The cursor (a position a lookup hands back and the next takes; [`mr_core::Cursor`]): a
 /// provider offering it (`.offers("cursor")`) gives `material_at` and, if it offers `empty`,
-/// `empty_at`, each taking it; in WGSL its type `$self.PORT.cursor` (zero words: the start)
-/// and `fn $self.PORT.material_at(cell: vec3<i32>, at: ptr<function, $self.PORT.cursor>) ->
-/// u32`, `fn $self.PORT.empty_at(lo: vec3<i32>, hi: vec3<i32>, at: ptr<function,
-/// $self.PORT.cursor>) -> bool`. A reader chooses its code with it or without; there is no
+/// `empty_at`, each taking it; in WGSL its type is `$self.PORT.cursor` (zero words: the start).
+/// A reader chooses its code with it or without; there is no
 /// adapter (without a cursor, the reader's code without it is the one that costs nothing).
-pub(crate) const CURSOR: TypeFn = TypeFn { name: "cursor", ..TypeFn::NONE };
+pub(crate) const CURSOR: TypeFn = TypeFn {
+    name: "cursor",
+    functions: &[
+        EdgeFn::closure("material_at", &[("cell", passed::CELL), ("at", Passed::Cursor)], passed::COUNT),
+        EdgeFn::closure("empty_at", &[("lo", passed::CELL), ("hi", passed::CELL), ("at", Passed::Cursor)], passed::YES),
+    ],
+    ..TypeFn::NONE
+};
 
 /// [`DEFAULT_SIDE`], as a macro, so that the WGSL default says the same number.
 macro_rules! default_side {
@@ -67,11 +82,11 @@ const DEFAULT_SIDE: i32 = default_side!();
 
 /// The optional function `empty_side`: the side of the aligned cubes `empty` answers best at
 /// ([`VoxelVolume::empty_side`]); a provider offers it (`.offers("empty_side")`) where it has a
-/// size of its own; the default says [`DEFAULT_SIDE`]. In WGSL `fn $self.PORT.empty_side() ->
-/// i32`.
+/// size of its own; the default says [`DEFAULT_SIDE`].
 const EMPTY_SIDE: TypeFn = TypeFn {
     name: "empty_side",
     default: &[("wgsl", concat!("fn $self.PORT.empty_side() -> i32 { return ", default_side!(), "; }\n"))],
+    functions: &[EdgeFn::closure("empty_side", &[], passed::WHOLE)],
     ..TypeFn::NONE
 };
 
@@ -85,6 +100,7 @@ pub(crate) const EMPTY: TypeFn = TypeFn {
     default: &[("wgsl", "fn $self.PORT.empty(lo: vec3<i32>, hi: vec3<i32>) -> bool { return false; }\n")],
     adapter: &[("wgsl", EMPTY_ADAPTED_WGSL), ("scalar", concat!(module_path!(), "::{giving_empty}"))],
     native: Some(emptied),
+    functions: &[EdgeFn::closure("empty", &[("lo", passed::CELL), ("hi", passed::CELL)], passed::YES)],
 };
 
 /// [`EMPTY`]'s adapter in WGSL, as [`empty_adapted`].
@@ -285,13 +301,7 @@ fn declared_port(role: impl Role) -> Port {
         "voxel volumes",
         "Which material fills any cell of the world, 0 for empty.",
     )).type_fn(EMPTY).type_fn(EMPTY_SIDE).type_fn(CURSOR);
-    port.code("scalar", concat!(module_path!(), "::{open}")).code("wgsl", 
-        "// A voxel volume provides: fn $self.PORT.bounds_min() -> vec3<i32>, fn $self.PORT.bounds_max() -> vec3<i32>\n\
-         // (max exclusive; empty when any max <= min), fn $self.PORT.material(cell: vec3<i32>) -> u32\n\
-         // and, if it offers `empty`, fn $self.PORT.empty(lo: vec3<i32>, hi: vec3<i32>) -> bool\n\
-         // and fn $self.PORT.empty_side() -> i32 (see EMPTY_SIDE);\n\
-         // if it offers `cursor`, its type $self.PORT.cursor and the functions taking it (see CURSOR)\n",
-    )
+    port.code("scalar", concat!(module_path!(), "::{open}")).functions(FUNCTIONS)
     .empty(mr_core::Empty {
         native: || Box::new(Arc::new(NoCell) as Value),
         code: &[(

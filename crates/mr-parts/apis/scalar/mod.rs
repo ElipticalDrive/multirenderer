@@ -1144,6 +1144,7 @@ pub fn api() -> ApiDecl {
         cache: Cache::Kept { list: || Ok(kept()?.list()), remove, clear: || kept()?.clear() },
         forms: extension::FORMS,
         combines: extension::COMBINES,
+        misfit: None,
     }
 }
 

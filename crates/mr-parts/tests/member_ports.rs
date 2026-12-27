@@ -15,6 +15,7 @@ use std::sync::{
     atomic::{AtomicU32, Ordering},
 };
 
+use mr_core::EdgeFn;
 use mr_core::check::{Sampling, Score, check};
 use mr_core::structure::{Part as _, Settings};
 use mr_core::{PortRole, picked};
@@ -24,6 +25,7 @@ use mr_core::{
     InputRole, Io, KnobDecl, Library, MetaField, NodeType, Options, OutputOf, OutputRole, Parts,
     Port, Read, Stored, TypePart, Value, Write,
 };
+use mr_parts::passed;
 use mr_parts::planted::{self, nested};
 use mr_testing::{built, placed};
 
@@ -58,16 +60,19 @@ const NEST: &[TypePart] = &[
 ];
 const INNER: &[TypePart] = &[TypePart { name: "u", doc: "a member of open functions", needs: &[] }];
 
+/// What a member of open functions is asked.
+const GET: &[EdgeFn] = &[EdgeFn::closure("get", &[("k", passed::COUNT)], passed::COUNT)];
+
 fn inner_variant(held: mr_core::PartBits) -> Port {
     match held {
-        1 => Port::of::<U>("").category(Category::new("nest inner u", "values by index")),
+        1 => Port::of::<U>("").functions(GET).category(Category::new("nest inner u", "values by index")),
         _ => Port::of::<Inner>("").category(Category::new("nest inner", "a member of members")),
     }
 }
 
 fn nest_variant(held: mr_core::PartBits) -> Port {
     match held {
-        1 => Port::of::<A>("").category(Category::new("nest a", "values by index")),
+        1 => Port::of::<A>("").functions(GET).category(Category::new("nest a", "values by index")),
         2 => inner_variant(0).parts(Parts { parts: INNER, variant: mr_core::variant(inner_variant), stated: &[], members: true, input_knobs: &[] }),
         _ => Port::of::<Nest>("").category(Category::new("nest", "a member and a member of members")),
     }
@@ -262,7 +267,7 @@ fn listed(name: &'static str) -> Port {
 fn duo_variant(held: mr_core::PartBits) -> Port {
     match held {
         1 => listed(""),
-        2 => Port::of::<A>("").category(Category::new("duo b", "values by index")),
+        2 => Port::of::<A>("").functions(GET).category(Category::new("duo b", "values by index")),
         _ => Port::of::<Duo>("").category(Category::new("duo", "two members")),
     }
 }
@@ -1085,7 +1090,7 @@ impl<const OPEN: bool> DynNode for Counting<OPEN> {
 /// A port of what [`Counting`] gives, fed by it.
 fn counted<const OPEN: bool>(name: &'static str) -> Port {
     match OPEN {
-        true => Port::of::<A>(name).category(Category::new("counted", "values by index")).generators(&["counting"]),
+        true => Port::of::<A>(name).functions(GET).category(Category::new("counted", "values by index")).generators(&["counting"]),
         false => list(name).generators(&["counting"]),
     }
 }
