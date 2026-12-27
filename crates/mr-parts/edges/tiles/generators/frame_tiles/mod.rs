@@ -7,8 +7,9 @@ use crate::edges::{
     camera_data::{self, View},
     tiles::{self, Tile},
 };
+use crate::setting;
 use mr_core::known::{Expect, Frame, Known, given};
-use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Read, Write};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
 
 struct Node {
     size: u32,
@@ -47,7 +48,7 @@ pub fn reference() -> Component {
     Component {
         inputs: vec![camera_data::port("view")],
         outputs: vec![tiles::port("tiles")],
-        knobs: vec![KnobDecl { name: "size", default: Some(64.0), doc: "edge of a tile, pixels (at least 1)", step: 1.0, ..Default::default() }],
+        knobs: vec![setting::size("size", 64.0, (8.0, 1024.0), "edge of a tile, pixels (at least 1)")],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }],
             writes: vec![Write::Output { port: 0, how: Out::Emit }],

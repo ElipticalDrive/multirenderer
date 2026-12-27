@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use crate::edges::instances::{self, Instance};
 use crate::random::{self, hash};
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, Out, Write};
+use crate::setting;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, Out, Write};
 
 struct Node {
     seed: u32,
@@ -70,14 +71,13 @@ impl DynNode for Node {
 pub type Is<'s> = crate::nodes::instances_source::InstancesSource<'s>;
 
 pub fn component() -> Component {
-    let whole = |name, default, doc| KnobDecl { name, default: Some(default), doc, step: 1.0, ..Default::default() };
     Component {
         outputs: vec![instances::port("instances").within(instances::WHOLE, &[("whole", 1.0)])],
         knobs: vec![
-            whole("seed", 1.0, "which sample"),
-            whole("count", 4.0, "instances a frame"),
-            whole("range", 8.0, "the box of shifts, cells each side of the origin"),
-            whole("whole", 0.0, "1: each places cells on cells, the axes in any order and turned round or not"),
+            setting::seed(1.0, "which sample"),
+            setting::count("count", 4.0, (0.0, 1024.0), "instances a frame"),
+            setting::size("range", 8.0, (1.0, 65536.0), "the box of shifts, cells each side of the origin"),
+            setting::count("whole", 0.0, (0.0, 1.0), "1: each places cells on cells, the axes in any order and turned round or not"),
         ],
         functions: vec![FnDecl {
             writes: vec![Write::State, Write::Output { port: 0, how: Out::Emit }],

@@ -842,6 +842,13 @@ pub(crate) const fn axis_hit(t: f32, cell: [i32; 3], normal: [i8; 3], material: 
 /// keep.
 pub(crate) const BEHIND: f32 = 1.0 / 1024.0;
 
+/// The knob of [`BEHIND`], of a component naming the cells of what it meets by [`cell_behind`] and of
+/// the reference judging it: another value names other cells.
+pub(crate) const fn behind_knob(default: f64) -> mr_core::KnobDecl {
+    let doc = "how far past a hit along the ray, at the least, in units of length, the point naming its cell is taken";
+    crate::setting::scale("behind", default, (1.0 / 4096.0, 1.0 / 256.0), doc)
+}
+
 /// How deep behind the surface the point naming a hit's cell lies at the least, as a share of its
 /// coordinates' size: 8 rounding steps of `f32` (2^-20), one each for the product and the sum
 /// of `o + d t` and for the point's own, the rest for the `t` of who found the hit.
@@ -865,16 +872,15 @@ pub(crate) fn cell_behind(ray: &Ray, t: f32, n: [f32; 3], behind: f32) -> [i32; 
     [0, 1, 2].map(|a| (ray.origin[a] + d[a] * t + (d[a] * s - n[a] * short)).floor() as i32)
 }
 
-/// [`cell_behind`] in `f64`, the point taken as far past the hit as the contract says (the
-/// references'), `into` the way straight into what was met, of any length.
-pub(crate) fn cell_behind64(o: [f64; 3], d: [f64; 3], t: f64, into: [f64; 3]) -> [i32; 3] {
+/// [`cell_behind`] in `f64` (the references'), the point taken `behind` past the hit, `into` the way straight into what was met, of any length.
+pub(crate) fn cell_behind64(o: [f64; 3], d: [f64; 3], t: f64, into: [f64; 3], behind: f64) -> [i32; 3] {
     let most = |v: [f64; 3]| v[0].abs().max(v[1].abs()).max(v[2].abs());
     let unit = |v: [f64; 3]| {
         let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
         v.map(|c| c / l)
     };
     let deep = f64::from(PAST) * (most(o) + t.abs() * most(d));
-    let (past, along, into) = (f64::from(BEHIND).max(deep), unit(d), unit(into));
+    let (past, along, into) = (behind.max(deep), unit(d), unit(into));
     let short = (deep - past * (along[0] * into[0] + along[1] * into[1] + along[2] * into[2])).max(0.0);
     [0, 1, 2].map(|a| (o[a] + d[a] * t + along[a] * past + into[a] * short).floor() as i32)
 }
@@ -1723,7 +1729,8 @@ pub(crate) const RANK: mr_core::Rank = mr_core::Rank { knob: "rank", most: 64 };
 
 /// The knob of [`RANK`].
 pub(crate) fn rank_knob(default: f64) -> mr_core::KnobDecl {
-    mr_core::KnobDecl { name: RANK.knob, default: Some(default), doc: "where a case is left free (`any`): which of the distinct answers allowed, the last where there are fewer", ..Default::default() }
+    let doc = "where a case is left free (`any`): which of the distinct answers allowed, the last where there are fewer";
+    crate::setting::count(RANK.knob, default, (0.0, RANK.most as f64 - 1.0), doc)
 }
 
 /// What a walk reference's knobs allow: the ways to decide, and which of the answers they give.
@@ -2397,7 +2404,7 @@ mod tests {
                     let t = (20000.0 - f64::from(start)) / d[0];
                     let ray = Ray { origin: [start, (0.5 - d[1] * t) as f32, (0.5 - d[2] * t) as f32], dir };
                     let want = [behind, 0, 0];
-                    assert_eq!(cell_behind64(ray.origin.map(f64::from), d, t, [f64::from(sign), 0.0, 0.0]), want, "in f64: {ray:?}");
+                    assert_eq!(cell_behind64(ray.origin.map(f64::from), d, t, [f64::from(sign), 0.0, 0.0], BEHIND.into()), want, "in f64: {ray:?}");
                     assert_eq!(cell_behind(&ray, t as f32, [-sign, 0.0, 0.0], BEHIND), want, "{ray:?}");
                 }
             }

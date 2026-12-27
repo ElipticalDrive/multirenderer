@@ -358,6 +358,10 @@ const KNOB: Kind = Kind {
             when: Listed, by: "mr_core::model::declared_twice", ask: refused, said: "declares two knobs named `size`",
             planted: || passing(|c| c.knobs = vec![KnobDecl { name: "size", default: Some(0.0), ..KnobDecl::NONE }; 2]),
         }),
+        says("of a technique or a reference, a number states its range or its modes, a seed too", Author, Refusal {
+            when: Listed, by: "mr_core::meta::unranged", ask: refused, said: "its knob `size` states neither a range",
+            planted: || passing(|c| c.knobs = vec![KnobDecl { name: "size", default: Some(0.0), ..KnobDecl::NONE }]),
+        }),
         rule("O1", Author, Test("knob_ranges::every_knob_states_its_default_and_what_it_does")),
         rule("O1", Core, Test("declarations::a_knob_stating_no_default_is_0_and_warned_of")),
         says("its default, its modes and the ends of its range stand on its steps", Author, Test("knob_ranges::every_knob_states_values_on_its_steps_and_a_walk_it_can_take")),

@@ -8,7 +8,8 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use crate::edges::the_world::geometry::{self, Change};
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, Out, Read, Write};
+use crate::setting;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, Out, Read, Write};
 use crate::random::{self, hash};
 
 struct Node {
@@ -75,8 +76,6 @@ impl DynNode for Node {
 pub type Is<'s> = crate::nodes::changes_source::ChangesSource<'s>;
 
 pub fn component() -> Component {
-    let knob = |name, default, doc| KnobDecl { name, default: Some(default), doc, ..Default::default() };
-    let whole = |name, default, doc| KnobDecl { step: 1.0, ..knob(name, default, doc) };
     Component {
         // A world of the default size lies near the origin.
         outputs: vec![
@@ -85,9 +84,9 @@ pub fn component() -> Component {
                 .within(geometry::NEAR_2_29, &[("size", 16.0)]),
         ],
         knobs: vec![
-            whole("seed", 1.0, "which sample"),
-            whole("size", 16.0, "the world's box, cells a side, around the origin"),
-            whole("edits", 48.0, "changes a frame after the first"),
+            setting::seed(1.0, "which sample"),
+            setting::size("size", 16.0, (1.0, 1024.0), "the world's box, cells a side, around the origin"),
+            setting::count("edits", 48.0, (0.0, 1024.0), "changes a frame after the first"),
         ],
         functions: vec![FnDecl {
             reads: vec![Read::State],

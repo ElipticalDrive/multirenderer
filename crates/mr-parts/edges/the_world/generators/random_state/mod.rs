@@ -4,7 +4,8 @@
 //! ever, each since some value before the state's own. `seed` chooses them.
 use crate::edges::the_world::world_state::{self, Entry, Mark, State};
 use crate::random::{self, hash, unit};
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, Out, Read, Write};
+use crate::setting;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, Out, Read, Write};
 
 struct Node {
     seed: u32,
@@ -40,10 +41,9 @@ impl DynNode for Node {
 pub type Is<'s> = crate::nodes::state_source::StateSource<'s>;
 
 pub fn component() -> Component {
-    let whole = |name, default, doc| KnobDecl { name, default: Some(default), doc, step: 1.0, ..Default::default() };
     Component {
         outputs: vec![world_state::port("state")],
-        knobs: vec![whole("seed", 1.0, "which boxes"), whole("count", 48.0, "boxes named in a frame")],
+        knobs: vec![setting::seed(1.0, "which boxes"), setting::count("count", 48.0, (0.0, 1024.0), "boxes named in a frame")],
         functions: vec![FnDecl {
             reads: vec![Read::State],
             writes: vec![Write::State, Write::Output { port: 0, how: Out::Emit }],

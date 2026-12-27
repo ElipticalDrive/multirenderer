@@ -198,7 +198,7 @@ pub fn component(doc: &'static str, rule: Rule<Tree>) -> Component {
     let inputs = vec![triangles::port("triangles"), instances::port("instances").optional()];
     let build = rule.build;
     let scalar = concat!(module_path!(), "::{query}");
-    trees::declared(doc, inputs, (WGSL, scalar), (rule.behind, rule.knobs), LOSS, move |k| Box::new(Node::new(build, k)))
+    trees::declared(doc, inputs, (WGSL, scalar), rule.knobs, LOSS, move |k| Box::new(Node::new(build, k)))
 }
 
 /// The same in WGSL. Bindings: 0 the triangles, ten words each (their stored form); 1 the
@@ -328,7 +328,8 @@ fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     }
     var miss: $type.query;
     if (best < 0) { return miss; }
-    return $self.hit(u32(best), ray, bt, facing, f32($knob.behind));
+    // Behind the hit by the edge type's contract (ray_query::BEHIND).
+    return $self.hit(u32(best), ray, bt, facing, 1.0 / 1024.0);
 }
 "
 );
@@ -399,7 +400,7 @@ fn random_copies(r: &mut dyn FnMut(u32) -> u32) -> Vec<Instance> {
 #[cfg(test)]
 #[test]
 fn a_copy_moved_leaves_the_mesh_as_it_was() {
-    let rule = || Rule { behind: crate::edges::ray_query::BEHIND as f64, knobs: vec![], build: |c, _| box_tree::build(&tree_mesh::boxes(c)) };
+    let rule = || Rule { knobs: vec![], build: |c, _| box_tree::build(&tree_mesh::boxes(c)) };
     let mut node = Node::new(rule().build, &trees::defaults(&component("", rule())));
     let mut s = 5u64;
     let mut r = |m: u32| mr_seeded::next(&mut s) % m;

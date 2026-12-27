@@ -19,8 +19,9 @@ use crate::edges::{
     field::{self, Field},
     voxel_volume::{self, BoxSample, Sample, VoxelVolume, WalkSample},
 };
+use crate::setting;
 use mr_core::{
-    Access, AtRun, Choices, Component, Cursor, Domain, DynNode, Extent, FnDecl, Io, KnobDecl, Out, Read, Write,
+    Access, AtRun, Choices, Component, Cursor, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write,
 };
 
 /// The optional functions of its volume it asks where offered, in the order of its choices.
@@ -244,8 +245,6 @@ impl DynNode for Node {
 pub type Is<'s> = crate::nodes::volume_samples::VolumeSamples<'s>;
 
 pub fn component() -> Component {
-    let knob = |name, default, doc| KnobDecl { name, default: Some(default), doc, ..Default::default() };
-    let whole = |name, default, doc| KnobDecl { step: 1.0, ..knob(name, default, doc) };
     Component {
         inputs: vec![
             CHOICES.iter().fold(voxel_volume::port("volume"), |p, c| p.chooses(c)),
@@ -256,7 +255,7 @@ pub fn component() -> Component {
             field::port::<BoxSample>("empty"),
             field::port::<WalkSample>("cursor"),
         ],
-        knobs: vec![whole("seed", 1.0, "which cells"), whole("range", 12.0, "cells sampled within this many of the origin")],
+        knobs: vec![setting::seed(1.0, "which cells"), setting::size("range", 12.0, (1.0, 65536.0), "cells sampled within this many of the origin")],
         functions: ["samples", "empties", "walks"]
             .into_iter()
             .enumerate()

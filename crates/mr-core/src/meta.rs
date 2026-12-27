@@ -589,7 +589,8 @@ pub fn refusal(lib: &Library, name: &str, c: &Component) -> Option<String> {
 /// declares, or it names an API wrongly ([`api_misfit`]), or it declares two knobs of one name, or
 /// states its rounding at a value it cannot depart by, or that it settles as no check can measure, or an input of a
 /// type answered back that states not how it has its part in that ([`Receiver`](crate::Receiver)), or
-/// a fact of its functions that no compile takes ([`check_declaration`]), if so.
+/// a fact of its functions that no compile takes ([`check_declaration`]), or a knob its checks could
+/// try at its default alone ([`unranged`]), if so.
 fn misfit(made: &Made, lib: &Library, name: &str, c: &Component) -> Option<String> {
     let apis = lib.apis();
     api_misfit(apis, name, c)
@@ -601,6 +602,20 @@ fn misfit(made: &Made, lib: &Library, name: &str, c: &Component) -> Option<Strin
         .or_else(|| misfit_in_type(made, name, c))
         .or_else(|| crate::model::receiver_misfit(c).map(|why| format!("component `{name}`: {why}")))
         .or_else(|| check_declaration(c, lib).err().map(|why| format!("component `{name}` declares itself wrongly: {why}")))
+        .or_else(|| unranged(made, name, c))
+}
+
+/// Why the checks of component `name` (`c`), a technique or a reference, would try a knob of numbers at
+/// its default alone and say nothing of it: it states neither a range nor modes, if one does.
+fn unranged(made: &Made, name: &str, c: &Component) -> Option<String> {
+    let (_, ty) = &made.types[made.type_at(c)?];
+    let judged = matches!(fit(ty, c.meta).ok().flatten(), Some(Meaning::Compared | Meaning::Reference));
+    let k = c.knobs.iter().filter(|_| judged).find(|k| k.range.is_none() && crate::check::tried_at_its_ends(c, k))?;
+    Some(format!(
+        "component `{name}`: its knob `{}` states neither a range (`KnobDecl::range`) nor modes, so its checks would try it at its default alone; \
+         of a seed, whose values are all alike, state any range that starts at 0, as 0 to 255",
+        k.name
+    ))
 }
 
 /// Why component `name` (`c`) has a port of a type with parts that states no `narrow` (of a

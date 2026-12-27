@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use crate::edges::the_world::materials::{self, Material};
 use crate::random::{self, hash, number};
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, Out, Read, Write};
+use crate::setting;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, Out, Read, Write};
 
 struct Node {
     seed: u32,
@@ -26,11 +27,9 @@ impl DynNode for Node {
 pub type Is<'s> = crate::nodes::materials_source::MaterialsSource<'s>;
 
 pub fn component() -> Component {
-    let knob = |name, default, doc| KnobDecl { name, default: Some(default), doc, ..Default::default() };
-    let whole = |name, default, doc| KnobDecl { step: 1.0, ..knob(name, default, doc) };
     Component {
         outputs: vec![crate::edges::the_world::port("materials").gives("materials.colours")],
-        knobs: vec![whole("seed", 1.0, "which colours"), whole("count", 8.0, "materials coloured")],
+        knobs: vec![setting::seed(1.0, "which colours"), setting::count("count", 8.0, (0.0, 1024.0), "materials coloured")],
         functions: vec![FnDecl {
             reads: vec![Read::State],
             writes: vec![Write::State, Write::Output { port: 0, how: Out::Emit }],

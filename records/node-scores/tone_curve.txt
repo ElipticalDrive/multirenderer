@@ -1,5 +1,10 @@
 # Scores recorded by the guard: KEY, OUTPUT, EQUAL/TOTAL, KIND=COUNT[ largest STEPS by N0,N1,...]..., tab-separated.
 # Written only when asked (`multirenderer scores record`); a later score of a key is judged against it.
+# at=VALUE: the score of an end of a knob's range (`KNOB lowest`, `KNOB highest` in its key), the knob at VALUE; one at another VALUE is no record of it.
 # changed=N/TOTAL of INPUT: of TOTAL values of the output, N differ bit for bit from those of its input INPUT (of the output's type and item count; one field per such input); 0 fails the check.
 tone_curve vs tone_reference (scalar on cpu)	colour	61380/61380	truth=24308 largest 1 by 0,24308	changed=49076/61380 of colour
+tone_curve vs tone_reference (scalar on cpu; white highest)	colour	61380/61380	at=64	truth=27040 largest 1 by 0,27040	changed=49076/61380 of colour
+tone_curve vs tone_reference (scalar on cpu; white lowest)	colour	61380/61380	at=1	truth=9248 largest 1 by 0,9248	changed=9248/61380 of colour
 tone_curve vs tone_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	colour	61380/61380	truth=24308 largest 1 by 0,24308	changed=49076/61380 of colour
+tone_curve vs tone_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; white highest)	colour	61380/61380	at=64	truth=27040 largest 1 by 0,27040	changed=49076/61380 of colour
+tone_curve vs tone_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; white lowest)	colour	61380/61380	at=1	truth=9248 largest 1 by 0,9248	changed=9248/61380 of colour

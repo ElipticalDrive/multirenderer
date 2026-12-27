@@ -11,7 +11,8 @@ use crate::edges::{
     the_world::world_state::{self, Sample},
 };
 use crate::random::hash;
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, KnobDecl, Out, Read, Write};
+use crate::setting;
+use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
 
 struct Node {
     seed: u32,
@@ -38,13 +39,12 @@ impl DynNode for Node {
 pub type Is<'s> = crate::nodes::state_samples::StateSamples<'s>;
 
 pub fn component() -> Component {
-    let whole = |name, default, range, doc| KnobDecl { name, default: Some(default), doc, range, step: 1.0, ..Default::default() };
     Component {
         inputs: vec![world_state::port("state"), camera_data::port("view")],
         outputs: vec![field::port::<Sample>("samples")],
         knobs: vec![
-            whole("seed", 1.0, None, "which cells"),
-            whole("range", 12.0, Some((1.0, 65536.0)), "the nearest cells sampled lie within this many of the origin"),
+            setting::seed(1.0, "which cells"),
+            setting::size("range", 12.0, (1.0, 65536.0), "the nearest cells sampled lie within this many of the origin"),
         ],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }],

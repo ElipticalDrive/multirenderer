@@ -10,7 +10,8 @@ use std::sync::Arc;
 
 use crate::edges::the_world::materials::pictures::{self, Face, Picture, SQUARE, Textures, turned};
 use crate::random::{self, hash, number};
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, Out, Read, Write};
+use crate::setting;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, Out, Read, Write};
 
 /// The most texels a picture is wide or high.
 const WIDEST: u32 = 4;
@@ -59,14 +60,12 @@ impl DynNode for Node {
 pub type Is<'s> = crate::nodes::pictures_source::PicturesSource<'s>;
 
 pub fn component() -> Component {
-    let knob = |name, default, doc| KnobDecl { name, default: Some(default), doc, ..Default::default() };
-    let whole = |name, default, doc| KnobDecl { step: 1.0, ..knob(name, default, doc) };
     Component {
         outputs: vec![crate::edges::the_world::port("pictures").gives("materials.pictures")],
         knobs: vec![
-            whole("seed", 1.0, "which textures"),
-            whole("count", 8.0, "materials given textures"),
-            whole("pictures", 4.0, "pictures the faces choose from (0: none)"),
+            setting::seed(1.0, "which textures"),
+            setting::count("count", 8.0, (0.0, 1024.0), "materials given textures"),
+            setting::count("pictures", 4.0, (0.0, 64.0), "pictures the faces choose from (0: none)"),
         ],
         functions: vec![FnDecl {
             reads: vec![Read::State],

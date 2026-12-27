@@ -22,7 +22,8 @@ use crate::box_tree::slab;
 use crate::image::Rgb;
 use crate::random::{hash, uniform};
 use crate::reach::Reach;
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, KnobDecl, Out, Read, Write};
+use crate::setting;
+use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
 
 /// The rays of the truth along each side of a pixel: with twice as many it moves by far less than
 /// the techniques differ (the test below).
@@ -156,7 +157,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour"), field::port::<Rgb>("truth").truth_of("colour")],
-        knobs: vec![KnobDecl { name: "seed", default: Some(1.0), doc: "which scene", step: 1.0, ..Default::default() }],
+        knobs: vec![setting::seed(1.0, "which scene")],
         functions: field::map::with_truth(colour),
         meta: &[("is", "generator")],
         ..Component::new(

@@ -10,7 +10,8 @@ use crate::edges::{
     sky_openness::{self, Openness, Sample},
 };
 use crate::random::off_a_face;
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, KnobDecl, Out, Read, Write};
+use crate::setting;
+use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
 
 const WGSL: &str = concat!(
     crate::random::hash_wgsl!(),
@@ -47,11 +48,10 @@ impl DynNode for Node {
 pub type Is<'s> = crate::nodes::openness_samples::OpennessSamples<'s>;
 
 pub fn component() -> Component {
-    let whole = |name, default, doc| KnobDecl { name, default: Some(default), doc, step: 1.0, ..Default::default() };
     Component {
         inputs: vec![sky_openness::port("openness"), camera_data::port("view")],
         outputs: vec![field::port::<Sample>("samples")],
-        knobs: vec![whole("seed", 1.0, "which points"), whole("range", 12.0, "points are drawn within this many cells of the origin")],
+        knobs: vec![setting::seed(1.0, "which points"), setting::size("range", 12.0, (1.0, 65536.0), "points are drawn within this many cells of the origin")],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::Calls }],
             writes: vec![Write::Output { port: 0, how: Out::One }],

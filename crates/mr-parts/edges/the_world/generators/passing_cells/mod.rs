@@ -14,7 +14,8 @@ use std::sync::Arc;
 
 use crate::edges::the_world::geometry::{self, Change};
 use crate::random::{hash, hash3};
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, Out, Read, Write};
+use crate::setting;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, Out, Read, Write};
 
 /// The material of every cell standing in for the first part: none the world's cells have.
 const STAND_IN: u16 = 8;
@@ -80,15 +81,14 @@ const NEAR: &[(&str, f64)] = &[("size", 8.0), ("step", 3.0), ("far", 100.0)];
 
 pub fn component() -> Component {
     let docs = ["the cube held, cells a side", "cells it moves on along each axis", "cells it goes away along each axis"];
-    let knob = |name, default, doc| KnobDecl { name, default: Some(default), doc, step: 1.0, ..Default::default() };
-    let sizes = NEAR.iter().zip(docs).map(|(&(name, default), doc)| knob(name, default, doc));
+    let sizes = NEAR.iter().zip(docs).map(|(&(name, default), doc)| setting::count(name, default, (0.0, 1024.0), doc));
     Component {
         outputs: vec![
             crate::edges::the_world::port("changes").gives("geometry")
                 .within(geometry::NEAR_2_20, NEAR)
                 .within(geometry::NEAR_2_29, NEAR),
         ],
-        knobs: std::iter::once(knob("seed", 1.0, "which world, and which way the cube moves")).chain(sizes).collect(),
+        knobs: std::iter::once(setting::seed(1.0, "which world, and which way the cube moves")).chain(sizes).collect(),
         functions: vec![FnDecl {
             reads: vec![Read::State],
             writes: vec![Write::State, Write::Output { port: 0, how: Out::Emit }],

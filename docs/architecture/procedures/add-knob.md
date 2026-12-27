@@ -6,9 +6,11 @@ property of the picture that costs more is [a feature](add-feature.md).
 **Steps.**
 
 1. A `KnobDecl` in the component's `knobs`: name, default, a sentence, `range`, `step` in its own
-   unit, `spacing` where it is walked in ratio, `modes` where its values are choices with names. A
-   knob that several components share stands beside their edge type (`edges/field/knobs.rs`), a
-   function of the default, which each component states.
+   unit, `spacing` where it is walked in ratio, `modes` where its values are choices with names.
+   Most are one line of `crates/mr-parts/src/setting.rs`. A number of a technique or a reference
+   with neither range nor modes is refused by name; a seed, its values all alike, takes the range
+   of `setting::seed`. A knob that several components share stands beside their edge type
+   (`edges/field/knobs.rs`), a function of the default, which each component states.
 2. If it changes what the outcome should be, the reference of the type gets the same knob, with the
    same range, step and spacing; if it only changes how the outcome is reached, the reference has
    none.

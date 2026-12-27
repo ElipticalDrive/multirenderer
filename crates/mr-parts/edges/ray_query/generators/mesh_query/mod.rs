@@ -26,13 +26,15 @@ pub struct Mesh {
     /// Its copies' placings; none: the mesh once, in place.
     instances: Option<instances::Value>,
     rules: Rules,
+    /// How far past a hit the point naming its cell is taken.
+    behind: f64,
 }
 
 impl Finds for Mesh {
     fn find<O: Members>(&self, ray: &Ray, reach: Reach, none: O) -> Option<Hit<O>> {
         let (o, d) = (ray.origin.map(f64::from), ray.dir.map(f64::from));
         let hit = |t, n, facing, i, tri: &Triangle| {
-            let hit = Hit::of(none, t as f32, ray_query::cell_behind64(o, d, t, reference::into(n, facing)), tri.material);
+            let hit = Hit::of(none, t as f32, ray_query::cell_behind64(o, d, t, reference::into(n, facing), self.behind), tri.material);
             hit.orientation(|| triangles::orientation(n, facing))
                 .with::<ray_query::Weights>(|| reference::weights_of(tri, i, o, d, t).into())
                 .with::<ray_query::Exit>(|| t as f32)
@@ -59,7 +61,7 @@ pub mod of_copies {
         if let Some(why) = instances.and_then(|i| instances::unnamed(i.len(), triangles.len(), 1 << 32)) {
             mr_core::refuse(why);
         }
-        Mesh { triangles: triangles.clone(), instances: instances.cloned(), rules: node.rules }
+        Mesh { triangles: triangles.clone(), instances: instances.cloned(), rules: node.rules, behind: node.behind }
     }
 }
 
@@ -68,6 +70,14 @@ pub struct Node {
     rules: Rules,
     /// Whether it may be given instances.
     placing: bool,
+    behind: f64,
+}
+
+impl Node {
+    fn of(k: &mr_core::Knobs, placing: bool) -> Node {
+        let rules = Rules::of(k, "overlap", ray_query::RANK.knob).starting(k.get("start"));
+        Node { rules, placing, behind: k.get("behind") }
+    }
 }
 
 impl DynNode for Node {
@@ -102,6 +112,7 @@ fn declared(placing: bool) -> Component {
             reference::PLANE.knob(0.0),
             triangles_query::START.knob(0.0),
             ray_query::rank_knob(0.0),
+            ray_query::behind_knob(ray_query::BEHIND as f64),
         ],
         functions: vec![FnDecl {
             reads: (0..=usize::from(placing)).map(|input| Read::Input { input, how: Access::AtAny }).collect(),
@@ -119,7 +130,7 @@ fn declared(placing: bool) -> Component {
         },
         ..Component::new(
             "Reference: the nearest triangle along the ray, each tried exactly in f64.",
-            mr_core::node_maker(move |k| Box::new(Node { rules: Rules::of(k, "overlap", ray_query::RANK.knob).starting(k.get("start")), placing })),
+            mr_core::node_maker(move |k| Box::new(Node::of(k, placing))),
         )
     }
 }
@@ -148,7 +159,7 @@ pub fn component() -> Component {
         code: vec![("scalar", concat!(module_path!(), "::mapped::{query}"))],
         meta: &[("is", "generator")],
         known: mr_core::known_maker(Vec::new),
-        new: mr_core::node_maker(|k| Box::new(Mapping(Node { rules: Rules::of(k, "overlap", ray_query::RANK.knob).starting(k.get("start")), placing: false }))),
+        new: mr_core::node_maker(|k| Box::new(Mapping(Node::of(k, false)))),
         ..of
     }
 }

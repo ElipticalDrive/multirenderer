@@ -1,13 +1,34 @@
 # Scores recorded by the guard: KEY, OUTPUT, EQUAL/TOTAL, KIND=COUNT[ largest STEPS by N0,N1,...]..., tab-separated.
 # Written only when asked (`multirenderer scores record`); a later score of a key is judged against it.
+# at=VALUE: the score of an end of a knob's range (`KNOB lowest`, `KNOB highest` in its key), the knob at VALUE; one at another VALUE is no record of it.
 # changed=N/TOTAL of INPUT: of TOTAL values of the output, N differ bit for bit from those of its input INPUT (of the output's type and item count; one field per such input); 0 fails the check.
 dense_grid vs cell_map (scalar on cpu)	volume.samples	61380/61380
 dense_grid vs cell_map (scalar on cpu)	volume.empty	61380/61380
 dense_grid vs cell_map (scalar on cpu)	volume.cursor	61380/61380
 dense_grid vs cell_map (scalar on cpu)	held	7836/7836	changed=19636/19661 of changes
 dense_grid vs cell_map (scalar on cpu)	state.samples	61380/61380
+dense_grid vs cell_map (scalar on cpu; brick highest)	volume.samples	61380/61380	at=64
+dense_grid vs cell_map (scalar on cpu; brick highest)	volume.empty	61380/61380	at=64
+dense_grid vs cell_map (scalar on cpu; brick highest)	volume.cursor	61380/61380	at=64
+dense_grid vs cell_map (scalar on cpu; brick highest)	held	7836/7836	at=64	changed=19636/19661 of changes
+dense_grid vs cell_map (scalar on cpu; brick highest)	state.samples	61380/61380	at=64
+dense_grid vs cell_map (scalar on cpu; brick lowest)	volume.samples	61380/61380	at=1
+dense_grid vs cell_map (scalar on cpu; brick lowest)	volume.empty	61380/61380	at=1
+dense_grid vs cell_map (scalar on cpu; brick lowest)	volume.cursor	61380/61380	at=1
+dense_grid vs cell_map (scalar on cpu; brick lowest)	held	7836/7836	at=1	changed=19636/19661 of changes
+dense_grid vs cell_map (scalar on cpu; brick lowest)	state.samples	61380/61380	at=1
 dense_grid vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	volume.samples	61380/61380
 dense_grid vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	volume.empty	61380/61380
 dense_grid vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	volume.cursor	61380/61380
 dense_grid vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	held	7836/7836	changed=19636/19661 of changes
 dense_grid vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	state.samples	61380/61380
+dense_grid vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; brick highest)	volume.samples	61380/61380	at=64
+dense_grid vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; brick highest)	volume.empty	61380/61380	at=64
+dense_grid vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; brick highest)	volume.cursor	61380/61380	at=64
+dense_grid vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; brick highest)	held	7836/7836	at=64	changed=19636/19661 of changes
+dense_grid vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; brick highest)	state.samples	61380/61380	at=64
+dense_grid vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; brick lowest)	volume.samples	61380/61380	at=1
+dense_grid vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; brick lowest)	volume.empty	61380/61380	at=1
+dense_grid vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; brick lowest)	volume.cursor	61380/61380	at=1
+dense_grid vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; brick lowest)	held	7836/7836	at=1	changed=19636/19661 of changes
+dense_grid vs cell_map (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; brick lowest)	state.samples	61380/61380	at=1

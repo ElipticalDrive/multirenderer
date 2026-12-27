@@ -10,7 +10,7 @@ use crate::edges::{
     triangles::{self, kept::Kept},
 };
 use crate::tree_mesh::Nearest;
-use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Ray, Read, Write};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Ray, Read, Write};
 
 /// The triangles, and how far past a hit the point naming its cell is taken.
 pub struct Mesh(triangles::Value, f32);
@@ -99,12 +99,7 @@ pub fn technique() -> Component {
     Component {
         inputs: vec![triangles::port("triangles")],
         outputs: vec![ray_query::port("query").gives(ray_query::ORIENTATION).gives(ray_query::WEIGHTS).gives(ray_query::EXIT)],
-        knobs: vec![KnobDecl {
-            name: "behind",
-            default: Some(ray_query::BEHIND as f64),
-            doc: "how far past a hit along the ray, at the least, in units of length, the point naming its cell is taken",
-            ..Default::default()
-        }],
+        knobs: vec![ray_query::behind_knob(ray_query::BEHIND as f64)],
         functions: vec![
             FnDecl {
                 reads: vec![Read::Input { input: 0, how: Access::AtAny }],

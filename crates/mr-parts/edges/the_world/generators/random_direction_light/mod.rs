@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use crate::edges::the_world::lighting::lights::{self, Light};
 use crate::random::{self, hash, number};
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Read, Write};
+use crate::setting;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
 
 struct Node {
     seed: u32,
@@ -30,7 +31,7 @@ pub type Is<'s> = crate::nodes::light_list_source::LightListSource<'s>;
 pub fn component() -> Component {
     Component {
         outputs: vec![crate::edges::the_world::port("lights").gives("lighting.lights")],
-        knobs: vec![KnobDecl { name: "seed", default: Some(1.0), doc: "which light", step: 1.0, ..Default::default() }],
+        knobs: vec![setting::seed(1.0, "which light")],
         functions: vec![FnDecl {
             reads: vec![Read::State],
             writes: vec![Write::State, Write::Output { port: 0, how: Out::One }],

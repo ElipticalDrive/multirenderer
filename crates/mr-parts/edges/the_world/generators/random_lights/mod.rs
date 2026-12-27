@@ -3,7 +3,8 @@
 //! bit random; now and then exactly 0 or 1). `seed` chooses them.
 use crate::edges::the_world::lighting::sky::Lights;
 use crate::random::{self, hash, number};
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Read, Write};
+use crate::setting;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
 
 struct Node {
     seed: u32,
@@ -24,7 +25,7 @@ pub type Is<'s> = crate::nodes::lights_source::LightsSource<'s>;
 pub fn component() -> Component {
     Component {
         outputs: vec![crate::edges::the_world::port("sky").gives("lighting.sky")],
-        knobs: vec![KnobDecl { name: "seed", default: Some(1.0), doc: "which lights", step: 1.0, ..Default::default() }],
+        knobs: vec![setting::seed(1.0, "which lights")],
         functions: vec![FnDecl {
             reads: vec![Read::State],
             writes: vec![Write::State, Write::Output { port: 0, how: Out::One }],

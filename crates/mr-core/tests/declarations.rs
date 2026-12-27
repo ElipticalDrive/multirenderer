@@ -287,7 +287,7 @@ fn a_known_answer_that_expects_nothing_or_stands_twice_is_refused() {
 /// one stating 0 is not; nor is a knob without a doc, warned of too.
 #[test]
 fn a_knob_stating_no_default_is_0_and_warned_of() {
-    const STATED: KnobDecl = KnobDecl { name: "stated", default: Some(0.0), doc: "a number", ..KnobDecl::NONE };
+    const STATED: KnobDecl = KnobDecl { name: "stated", default: Some(0.0), doc: "a number", range: Some((0.0, 1.0)), ..KnobDecl::NONE };
     const UNSTATED: KnobDecl = KnobDecl { name: "unstated", default: None, ..STATED };
     const WORDLESS: KnobDecl = KnobDecl { name: "wordless", doc: "", ..STATED };
     let warned = |knobs: &'static [KnobDecl]| {
@@ -300,6 +300,31 @@ fn a_knob_stating_no_default_is_0_and_warned_of() {
     assert_eq!(warned(&[STATED]), Vec::<String>::new());
     let said = ["component `number`: its knob `unstated` states no default, so it is 0", "component `number`: its knob `wordless` does not say what it does (`doc`)"];
     assert_eq!(warned(&[STATED, UNSTATED, WORDLESS]), said);
+}
+
+/// A number of a technique or a reference stating neither a range nor modes is refused, by its name
+/// and its component's, for its checks would try its default alone; of a generator, which nothing
+/// tries at its ends, it is not, nor is one with a range, with modes, or the rank of the free cases.
+#[test]
+fn a_number_no_check_could_try_beyond_its_default_is_refused() {
+    const BARE: KnobDecl = KnobDecl { name: "bare", default: Some(1.0), doc: "a number", ..KnobDecl::NONE };
+    const NAMED: KnobDecl = KnobDecl { modes: &[mr_core::Mode { value: 1.0, name: "on" }], ..BARE };
+    const RANK: mr_core::Rank = mr_core::Rank { knob: "bare", most: 2 };
+    let refused = |is: &'static str, knob: KnobDecl, rank: Option<mr_core::Rank>| {
+        let meta: &'static [(&str, &str)] = Box::leak(Box::new([("is", is)]));
+        let cases = Cases { rank, ..Default::default() };
+        let c = Component { knobs: vec![knob], cases, ..stating(meta) };
+        let lib = Library::new(vec![("number", mr_core::component_maker(move || c.clone()))], vec![("number", typed)], vec![]);
+        meta::refused(&lib).into_iter().filter(|why| why.contains("its knob `bare` states neither a range")).collect::<Vec<_>>()
+    };
+    for is in ["technique", "reference"] {
+        let said = refused(is, BARE, None);
+        assert!(said.len() == 1 && said[0].starts_with("component `number`"), "{is}: {said:?}");
+        assert!(refused(is, KnobDecl { range: Some((0.0, 4.0)), ..BARE }, None).is_empty(), "{is}");
+        assert!(refused(is, NAMED, None).is_empty(), "{is}");
+    }
+    assert!(refused("reference", BARE, Some(RANK)).is_empty());
+    assert!(refused("generator", BARE, None).is_empty());
 }
 
 struct Idle;

@@ -13,7 +13,7 @@ use crate::edges::{
     ray_query,
     triangles::{self, kept::Kept},
 };
-use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Read, Write};
+use mr_core::{Access, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
 
 /// The query in WGSL. Bindings: 0 the triangles, ten words each (their stored form), and the
 /// structure over their corners (words 1).
@@ -101,12 +101,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![triangles::port("triangles")],
         outputs: vec![ray_query::port("query").gives(ray_query::ORIENTATION).gives(ray_query::WEIGHTS).gives(ray_query::EXIT)],
-        knobs: vec![KnobDecl {
-            name: "behind",
-            default: Some(ray_query::BEHIND as f64),
-            doc: "how far past a hit along the ray, at the least, in units of length, the point naming its cell is taken",
-            ..Default::default()
-        }],
+        knobs: vec![ray_query::behind_knob(ray_query::BEHIND as f64)],
         functions: vec![
             FnDecl {
                 reads: vec![Read::Input { input: 0, how: Access::AtAny }],

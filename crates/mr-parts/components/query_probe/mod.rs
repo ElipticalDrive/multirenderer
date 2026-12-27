@@ -14,7 +14,8 @@ use crate::edges::{
     field,
     ray_query::{self, Finds, Hit, Members, laid},
 };
-use mr_core::{Extent, Access, Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Read, Write};
+use crate::setting;
+use mr_core::{Extent, Access, Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
 
 const WGSL: &str = concat!(
     "
@@ -150,12 +151,10 @@ impl DynNode for Node {
 pub type Is<'s> = crate::nodes::query_samples::QuerySamples<'s>;
 
 pub fn component() -> Component {
-    let knob = |name, default, doc| KnobDecl { name, default: Some(default), doc, ..Default::default() };
-    let whole = |name, default, doc| KnobDecl { step: 1.0, ..knob(name, default, doc) };
     Component {
         inputs: vec![ray_query::port("query").within(ray_query::CONTACTS, &[("aim", 1.0), ("ends", 1.0)]), camera_data::port("view")],
         outputs: vec![field::parted::<ray_query::Hits>("hits").carries("query")],
-        knobs: vec![whole("seed", 1.0, "which rays"), whole("range", 12.0, "rays start and aim within this many cells of the origin"), knob("aim", 0.0, "1: rays meet cells where they touch (on faces, through edges and corners)"), knob("ends", 0.0, "1: one ray in four ends exactly at what it meets, one in four starts exactly on something, one in four is asked from exactly where it meets something")],
+        knobs: vec![setting::seed(1.0, "which rays"), setting::size("range", 12.0, (1.0, 65536.0), "rays start and aim within this many cells of the origin"), setting::count("aim", 0.0, (0.0, 1.0), "1: rays meet cells where they touch (on faces, through edges and corners)"), setting::count("ends", 0.0, (0.0, 1.0), "1: one ray in four ends exactly at what it meets, one in four starts exactly on something, one in four is asked from exactly where it meets something")],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::Calls }],
             writes: vec![Write::Output { port: 0, how: Out::One }],

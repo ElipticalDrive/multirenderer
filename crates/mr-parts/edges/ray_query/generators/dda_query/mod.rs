@@ -11,8 +11,9 @@ use crate::edges::{
     ray_query::{self, Finds, Hit, Members, Reach, Rules},
     voxel_volume::{self, VoxelVolume, stepping::{self, Dda}},
 };
+use crate::setting;
 use mr_core::{
-    Access, AtRun, Choices, Component, Cursor, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Ray, Read, Write,
+    Access, AtRun, Choices, Component, Cursor, Domain, DynNode, FnDecl, Io, Out, Ray, Read, Write,
 };
 
 /// The optional functions of its volume its code chooses by, in the order of its choices
@@ -146,13 +147,12 @@ pub fn technique() -> Component {
     Component {
         inputs: vec![CHOICES.iter().fold(stepping::port("volume"), |p, c| p.chooses(c))],
         outputs: vec![ray_query::port("query").gives(ray_query::ORIENTATION)],
-        knobs: vec![KnobDecl {
-            name: "side",
-            default: Some(0.0),
-            doc: "the side of the cubes `empty` is asked of, in cells, rounded down to a power of two (0: the side the volume states)",
-            step: 1.0,
-            ..Default::default()
-        }],
+        knobs: vec![setting::count(
+            "side",
+            0.0,
+            (0.0, 64.0),
+            "the side of the cubes `empty` is asked of, in cells, rounded down to a power of two (0: the side the volume states)",
+        )],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::Calls }],
             writes: vec![Write::Output { port: 0, how: Out::Callable }],

@@ -17,10 +17,11 @@ pub struct KnobDecl {
     pub doc: &'static str,
     /// Its distinct modes, if it has any (each a value that picks a different way of working,
     /// as opposed to a magnitude): the checks of components try every one. Empty: tried at
-    /// its default only.
+    /// its default and at the ends of its range.
     pub modes: &'static [Mode],
     /// Its meaningful range, if declared: the lowest and highest value worth setting (for a
-    /// slider over it, and said where the knob is explained). Not a clamp: a value outside it
+    /// slider over it, and said where the knob is explained); a number of a technique or a reference
+    /// states it, a seed's too, or is refused ([`crate::meta::refused`]). Not a clamp: a value outside it
     /// is accepted unchanged.
     pub range: Option<(f64, f64)>,
     /// The size of its steps, in the knob's own unit (1: whole numbers; 1/128: 128ths), 0 none:

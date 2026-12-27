@@ -12,7 +12,8 @@ use crate::edges::{
 };
 use crate::image::Rgb;
 use crate::random::{hash, number};
-use mr_core::{Component, Domain, DynNode, Extent, FnDecl, Io, KnobDecl, Out, Write};
+use crate::setting;
+use mr_core::{Component, Domain, DynNode, Extent, FnDecl, Io, Out, Write};
 
 struct Node {
     seed: u32,
@@ -40,7 +41,7 @@ pub fn component() -> Component {
     Component {
         inputs: vec![camera_data::port("view")],
         outputs: vec![field::port::<Rgb>("colour")],
-        knobs: vec![KnobDecl { name: "seed", default: Some(1.0), doc: "which colours", step: 1.0, ..Default::default() }],
+        knobs: vec![setting::seed(1.0, "which colours")],
         functions: vec![FnDecl {
             writes: vec![Write::Output { port: 0, how: Out::One }],
             apis: vec!["scalar"],

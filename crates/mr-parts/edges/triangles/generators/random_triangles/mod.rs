@@ -12,7 +12,8 @@
 
 use crate::edges::triangles::{self, Cornered, Triangle};
 use crate::random::{self, hash};
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, KnobDecl, Knobs, Out, Read, Write};
+use crate::setting;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, Knobs, Out, Read, Write};
 
 struct Node {
     /// The parts its triangles hold.
@@ -93,15 +94,13 @@ impl DynNode for Node {
 pub type Is<'s> = crate::nodes::triangles_source::TrianglesSource<'s>;
 
 pub fn component() -> Component {
-    let knob = |name, default, doc| KnobDecl { name, default: Some(default), doc, ..Default::default() };
-    let whole = |name, default, doc| KnobDecl { step: 1.0, ..knob(name, default, doc) };
     Component {
         outputs: vec![triangles::port("triangles").gives(triangles::COORDINATES).within(triangles::TOUCHING, &[("touch", 1.0)]).within(triangles::CROWDED, &[("touch", 2.0)])],
         knobs: vec![
-            whole("seed", 1.0, "which sample"),
-            whole("count", 24.0, "triangles a frame"),
-            whole("range", 8.0, "the box of corners, cells each side of the origin"),
-            whole("touch", 0.0, "1: triangles on the cell grid that touch (share edges, fold, lie on each other); 2: the same, near the origin, so that meshes lie on each other"),
+            setting::seed(1.0, "which sample"),
+            setting::count("count", 24.0, (0.0, 1024.0), "triangles a frame"),
+            setting::size("range", 8.0, (1.0, 65536.0), "the box of corners, cells each side of the origin"),
+            setting::count("touch", 0.0, (0.0, 2.0), "1: triangles on the cell grid that touch (share edges, fold, lie on each other); 2: the same, near the origin, so that meshes lie on each other"),
         ],
         functions: vec![FnDecl {
             reads: vec![Read::State],

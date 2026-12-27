@@ -12,7 +12,8 @@ use crate::edges::{
     medium_stretch::{self, Sample, Stretches},
 };
 use crate::random::{exact, hash};
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, KnobDecl, Out, Read, Write};
+use crate::setting;
+use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
 
 const WGSL: &str = concat!(
     crate::random::hash_wgsl!(),
@@ -68,14 +69,13 @@ impl DynNode for Node {
 pub type Is<'s> = crate::nodes::stretch_samples::StretchSamples<'s>;
 
 pub fn component() -> Component {
-    let whole = |name, default, doc| KnobDecl { name, default: Some(default), doc, step: 1.0, ..Default::default() };
     Component {
         inputs: vec![medium_stretch::port("stretch"), camera_data::port("view"), camera::port("camera")],
         outputs: vec![field::port::<Sample>("samples")],
         knobs: vec![
-            whole("seed", 1.0, "which stretches and media"),
-            whole("range", 32.0, "stretches start within this distance of the eye and are at most this long"),
-            whole("media", 5.0, "how many of the world's media are asked of, from the first"),
+            setting::seed(1.0, "which stretches and media"),
+            setting::size("range", 32.0, (1.0, 65536.0), "stretches start within this distance of the eye and are at most this long"),
+            setting::size("media", 5.0, (1.0, 64.0), "how many of the world's media are asked of, from the first"),
         ],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::Calls }, Read::Input { input: 2, how: Access::Calls }],

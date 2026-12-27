@@ -41,12 +41,7 @@ pub(crate) mod white {
 
     /// The knob `white`.
     pub(crate) const fn white(default: f64) -> KnobDecl {
-        KnobDecl {
-            name: "white",
-            default: Some(default),
-            doc: "the brightness the curve maps to 1",
-            ..KnobDecl::NONE
-        }
+        crate::setting::scale("white", default, (1.0, 64.0), "the brightness the curve maps to 1")
     }
 }
 

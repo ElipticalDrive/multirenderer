@@ -11,7 +11,8 @@ use crate::edges::{
 };
 use crate::featured::COLOURED_SHADOWS;
 use crate::random::{exact, hash};
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, KnobDecl, Out, Read, Write};
+use crate::setting;
+use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Write};
 
 const WGSL: &str = concat!(
     crate::random::hash_wgsl!(),
@@ -67,14 +68,13 @@ impl DynNode for Node {
 pub type Is<'s> = crate::nodes::share_samples::ShareSamples<'s>;
 
 pub fn component() -> Component {
-    let whole = |name, default, doc| KnobDecl { name, default: Some(default), doc, step: 1.0, ..Default::default() };
     crate::featured::by_view(Component {
         inputs: vec![light_share::port("share").reads_with(COLOUR, COLOURED_SHADOWS), camera_data::port("view")],
         outputs: vec![field::port::<Sample>("samples")],
         knobs: vec![
-            whole("seed", 1.0, "which points and lights"),
-            whole("range", 12.0, "points are drawn within this many cells of the origin"),
-            whole("lights", 4.0, "how many of the world's lights are asked of, from the first"),
+            setting::seed(1.0, "which points and lights"),
+            setting::size("range", 12.0, (1.0, 65536.0), "points are drawn within this many cells of the origin"),
+            setting::size("lights", 4.0, (1.0, 64.0), "how many of the world's lights are asked of, from the first"),
         ],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::Calls }],

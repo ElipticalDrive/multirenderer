@@ -578,10 +578,12 @@ fn a_technique_is_compared_only_with_references_of_its_subtype() {
     assert!([q.name, reference, "reference_copy"].iter().all(|n| why.contains(&format!("`{n}`"))), "{why}");
 }
 
-/// Technique `name`, the default of its knob `knob` the value.
+/// Technique `name`, its knob `knob` holding the value alone: its default, and all of its range
+/// (at the ends of a wider one its reference takes the same value, whatever the default).
 fn set_otherwise(name: &'static str, knob: &'static str, value: f64) -> Component {
     let mut c = mr_parts::library().component(name).unwrap();
-    c.knobs.iter_mut().find(|k| k.name == knob).expect("declared").default = Some(value);
+    let k = c.knobs.iter_mut().find(|k| k.name == knob).expect("declared");
+    (k.default, k.range) = (Some(value), Some((value, value)));
     c
 }
 

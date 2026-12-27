@@ -1,7 +1,7 @@
 //! The query through a tree over items ([`crate::tree_mesh`]), the one body of every component
 //! whose tree a rule builds: its hits, its node's calls and the component, given the items'
 //! port, the family's code and the rule. A hit names the cell just behind its point along the
-//! ray (how far, the knob `behind`), and where asked the item's orientation.
+//! ray (how far, the edge type says: [`super::BEHIND`]), and where asked the item's orientation.
 use super::{
     EXIT, Exit, Finds, Hit, Members, ORIENTATION, WEIGHTS, Weights, cell_behind, held_out, port, put,
 };
@@ -72,38 +72,31 @@ pub fn component<I: Items, T: Walk>(
     rule: Rule<T>,
 ) -> Component {
     let build = rule.build;
-    declared(doc, vec![items], family, (rule.behind, rule.knobs), I::LOSS, move |k| Box::new(node::<I, T>(build, k)))
+    declared(doc, vec![items], family, rule.knobs, I::LOSS, move |k| Box::new(node::<I, T>(build, k)))
 }
 
 /// The node made with the knobs `k` whose tree over items `I` `build` builds.
 pub fn node<I: Items, T: Walk>(build: fn(&[Corners], &mr_core::Knobs) -> T, k: &mr_core::Knobs) -> Node<I, T> {
-    Node::new(build, k, held_out(k, 0), k.get("behind") as f32)
+    Node::new(build, k, held_out(k, 0), super::BEHIND)
 }
 
 /// The component `doc` reading `inputs` when they change and answering from what `make` then
-/// holds of them, with its code (its walk in WGSL, the path of its scalar query), the default of the
-/// query's knob `behind` with its own `knobs` after it, and its `loss`: what every query through a
+/// holds of them, with its code (its walk in WGSL, the path of its scalar query), its `knobs`
+/// and its `loss`: what every query through a
 /// tree declares.
 pub fn declared(
     doc: &'static str,
     inputs: Vec<Port>,
     (wgsl, scalar): (&'static str, &'static str),
-    (behind, knobs): (f64, Vec<KnobDecl>),
+    knobs: Vec<KnobDecl>,
     loss: mr_core::Loss,
     make: impl Fn(&mr_core::Knobs) -> Box<dyn DynNode> + Send + Sync + 'static,
 ) -> Component {
-    let behind = KnobDecl {
-        name: "behind",
-        default: Some(behind),
-        doc: "how far past a hit along the ray, at the least, in units of length, the point \
-              naming its cell is taken",
-        ..Default::default()
-    };
     let reads = (0..inputs.len()).map(|input| Read::Input { input, how: Access::AtAny }).collect();
     Component {
         inputs,
         outputs: vec![port("query").gives(ORIENTATION).gives(WEIGHTS).gives(EXIT)],
-        knobs: std::iter::once(behind).chain(knobs).collect(),
+        knobs,
         functions: vec![
             FnDecl {
                 reads,

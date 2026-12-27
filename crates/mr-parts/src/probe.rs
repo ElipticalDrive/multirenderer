@@ -6,7 +6,7 @@
 //! row by row, become the output's value.
 use std::any::Any;
 
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, KnobDecl, Out, Port, Read};
+use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Port, Read};
 use mr_core::Write;
 
 use crate::random::{hash, unit};
@@ -194,7 +194,7 @@ pub fn component<V: Any, E: Meet + 'static, W: Any + Send + Sync>(
     Component {
         inputs: vec![set, view],
         outputs: vec![samples],
-        knobs: vec![KnobDecl { name: "seed", default: Some(seed), doc: "which rays", step: 1.0, ..KnobDecl::NONE }],
+        knobs: vec![crate::setting::seed(seed, "which rays")],
         functions: vec![FnDecl {
             reads: vec![Read::Input { input: 0, how: Access::AtAny }],
             writes: vec![Write::Output { port: 0, how: Out::One }],

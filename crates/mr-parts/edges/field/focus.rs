@@ -1,6 +1,7 @@
 //! The knobs of a blur led by each pixel's distance against a distance in focus, written once
 //! for depth of field and its reference: `focus`, `range` and `reach` (each a function of the
 //! default its node states), the largest reach [`MOST`].
+use crate::setting;
 use mr_core::KnobDecl;
 
 /// The largest reach a pixel takes.
@@ -8,22 +9,17 @@ pub(crate) const MOST: u32 = 4;
 
 /// The knob `focus`.
 pub(crate) const fn focus(default: f64) -> KnobDecl {
-    KnobDecl {
-        name: "focus",
-        default: Some(default),
-        doc: "the distance in focus: a pixel whose hit lies this far away keeps sharp",
-        ..KnobDecl::NONE
-    }
+    setting::scale("focus", default, (1.0, 1024.0), "the distance in focus: a pixel whose hit lies this far away keeps sharp")
 }
 
 /// The knob `range`.
 pub(crate) const fn range(default: f64) -> KnobDecl {
-    KnobDecl {
-        name: "range",
-        default: Some(default),
-        doc: "the distance, above 0, over which the blur grows by one pixel of reach: a pixel's reach is the whole part of |distance - focus| / range, at most reach (range 0 or less: every pixel the largest)",
-        ..KnobDecl::NONE
-    }
+    setting::scale(
+        "range",
+        default,
+        (0.25, 256.0),
+        "the distance, above 0, over which the blur grows by one pixel of reach: a pixel's reach is the whole part of |distance - focus| / range, at most reach (range 0 or less: every pixel the largest)",
+    )
 }
 
 /// The knob `reach`.

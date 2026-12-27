@@ -4,7 +4,8 @@
 //! between 30 and 90 degrees, a lens shift between -1 and 1 and a height between 8 and 64 cells,
 //! and a random frame's number (given where a reader reads it). `seed` chooses them.
 use crate::edges::camera_data::{self, View};
-use mr_core::{Component, Domain, DynNode, FnDecl, Io, KnobDecl, Out, Read, Write};
+use crate::setting;
+use mr_core::{Component, Domain, DynNode, FnDecl, Io, Out, Read, Write};
 use crate::random::{self, hash};
 
 struct Node {
@@ -38,15 +39,13 @@ impl DynNode for Node {
 pub type Is<'s> = crate::nodes::view_source::ViewSource<'s>;
 
 pub fn component() -> Component {
-    let knob = |name, default, doc| KnobDecl { name, default: Some(default), doc, ..Default::default() };
-    let whole = |name, default, doc| KnobDecl { step: 1.0, ..knob(name, default, doc) };
     Component {
         outputs: vec![camera_data::port("view").gives(camera_data::FRAME).within(camera_data::ODD, &[("w", 33.0), ("h", 33.0)])],
         knobs: vec![
-            whole("seed", 1.0, "which poses and lenses"),
-            knob("distance", 30.0, "eyes within this many cells of the origin"),
-            whole("w", 33.0, "the output's width"),
-            whole("h", 31.0, "the output's height"),
+            setting::seed(1.0, "which poses and lenses"),
+            setting::share("distance", 30.0, (1.0, 1024.0), "eyes within this many cells of the origin"),
+            setting::size("w", 33.0, (1.0, 4096.0), "the output's width"),
+            setting::size("h", 31.0, (1.0, 4096.0), "the output's height"),
         ],
         functions: vec![FnDecl {
             reads: vec![Read::State],

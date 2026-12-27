@@ -3,18 +3,18 @@
 //! where a reader reads it). `seed` chooses where in their list it starts.
 use crate::edges::camera_data::{self, poses};
 use crate::picked;
-use mr_core::{Component, FnDecl, KnobDecl, Out};
+use crate::setting;
+use mr_core::{Component, FnDecl, Out};
 
 pub type Is<'s> = crate::nodes::view_source::ViewSource<'s>;
 
 pub fn component() -> Component {
-    let whole = |name, default, doc| KnobDecl { name, default: Some(default), doc, step: 1.0, ..Default::default() };
     picked::component(
         "Camera data of poses and lenses picked by hand, one a frame.",
         camera_data::port("view").gives(camera_data::FRAME).within(camera_data::ODD, &[("w", 33.0), ("h", 33.0)]),
         FnDecl { apis: vec!["scalar"], ..picked::give(Out::One) },
         1.0,
-        vec![whole("w", 33.0, "the output's width"), whole("h", 31.0, "the output's height")],
+        vec![setting::size("w", 33.0, (1.0, 4096.0), "the output's width"), setting::size("h", 31.0, (1.0, 4096.0), "the output's height")],
         |k| poses::picked(k.get("w") as u32, k.get("h") as u32),
     )
 }

@@ -18,7 +18,8 @@ use crate::edges::{
     ray_query::{self, Finds, Hit, Members, Reach, laid},
 };
 use crate::through::Through;
-use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, KnobDecl, Out, Read, Samplings, Vec3, Write};
+use crate::setting;
+use mr_core::{Access, Component, Domain, DynNode, Extent, FnDecl, Io, Out, Read, Samplings, Vec3, Write};
 use crate::random::{self, hash};
 
 pub struct Node {
@@ -134,14 +135,12 @@ impl DynNode for Node {
 pub type Is<'s> = crate::nodes::query_hits::QueryHits<'s>;
 
 pub fn component() -> Component {
-    let knob = |name, default, doc| KnobDecl { name, default: Some(default), doc, ..Default::default() };
-    let whole = |name, default, doc| KnobDecl { step: 1.0, ..knob(name, default, doc) };
     Component {
         inputs: vec![camera::port("camera"), ray_query::port("query"), camera_data::port("view")],
         outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>("hits").carries("query")), camera::port("camera")],
         knobs: vec![
-            whole("seed", 1.0, "which jitters"),
-            whole("grid", 4.0, "sub-pixels along each axis a jitter chooses among (below 1 taken as 1: the centres, no jitter)"),
+            setting::seed(1.0, "which jitters"),
+            setting::size("grid", 4.0, (1.0, 16.0), "sub-pixels along each axis a jitter chooses among (below 1 taken as 1: the centres, no jitter)"),
         ],
         functions: vec![
             FnDecl {

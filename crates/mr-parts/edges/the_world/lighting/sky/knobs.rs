@@ -75,13 +75,7 @@ pub(crate) mod bounces {
 
     /// The knob `seed`.
     pub(crate) const fn seed(default: f64) -> KnobDecl {
-        KnobDecl {
-            name: "seed",
-            default: Some(default),
-            doc: "which bounces",
-            step: 1.0,
-            ..KnobDecl::NONE
-        }
+        crate::setting::seed(default, "which bounces")
     }
 
     /// The knob `reach`.

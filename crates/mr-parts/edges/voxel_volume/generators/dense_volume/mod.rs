@@ -11,7 +11,8 @@ use crate::edges::{
     },
     the_world::geometry,
 };
-use mr_core::{Component, KnobDecl};
+use crate::setting;
+use mr_core::Component;
 
 /// The knob `brick`'s default: the side of a brick, in cells.
 const BRICK: f64 = 4.0;
@@ -268,13 +269,7 @@ pub fn technique() -> Component {
         Some(WGSL),
     );
     Component {
-        knobs: vec![KnobDecl {
-            name: "brick",
-            default: Some(BRICK),
-            doc: "the side of a brick, in cells (rounded down to a power of two, at least 1)",
-            step: 1.0,
-            ..Default::default()
-        }],
+        knobs: vec![setting::size("brick", BRICK, (1.0, 64.0), "the side of a brick, in cells (rounded down to a power of two, at least 1)")],
         new: mr_core::node_maker(|k| Box::new(Kept::new(Grid::empty(k.get("brick") as i32)))),
         ..kept
     }

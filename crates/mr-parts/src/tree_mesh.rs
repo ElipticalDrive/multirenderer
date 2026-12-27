@@ -75,10 +75,8 @@ pub(crate) fn never_empty(list: &[u32]) -> Vec<u32> {
     words
 }
 
-/// How a component builds its tree: the default of the query's knob `behind`, its own knobs (after
-/// the query's), and the tree over the items' corners given the knobs the node is made with.
+/// How a component builds its tree: its knobs, and the tree over the items' corners given the knobs the node is made with.
 pub struct Rule<T> {
-    pub behind: f64,
     pub knobs: Vec<mr_core::KnobDecl>,
     pub build: fn(&[Corners], &Knobs) -> T,
 }

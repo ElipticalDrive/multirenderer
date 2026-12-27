@@ -2949,14 +2949,21 @@ fn at_value(c: &Component, modes: &[(&'static str, Mode)]) -> Option<f64> {
     modes.iter().find(|(k, _)| numbers(k)).map(|(_, m)| m.value)
 }
 
-/// The settings of the knobs of numbers `c` declares (without modes, no corner case, none its
+/// Whether knob `k` of `c` is one of numbers its checks try at the ends of its range: without
+/// modes, covering no corner case, not the rank ([`crate::Cases::rank`]), whose every value the
+/// check tries where a case is free, nor of a strategy, which changes no result.
+pub(crate) fn tried_at_its_ends(c: &Component, k: &crate::KnobDecl) -> bool {
+    let of_cases = c.cases.covers.iter().map(|d| d.knob).chain(c.cases.rank.map(|r| r.knob));
+    k.modes.is_empty() && !of_cases.into_iter().any(|n| n == k.name) && !crate::strategy::is_of(c, k.name)
+}
+
+/// The settings of the knobs of numbers `c` declares ([`tried_at_its_ends`], none its
 /// reference `r` declares with modes): each end of its range that is not its default, one knob
 /// at a time, every other knob at its default (a knob with modes at the mode of its default
 /// value, else its first) and no feature left out but those hiding the knob ([`hiding`]).
 fn ends(lib: &Library, c: &Component, r: &Component) -> Vec<Vec<(&'static str, Mode)>> {
-    let case = |k: &crate::KnobDecl| c.cases.covers.iter().any(|d| d.knob == k.name);
     let base = defaults(c);
-    let numbers = |k: &&crate::KnobDecl| k.modes.is_empty() && !case(k) && !crate::strategy::is_of(c, k.name) && !r.knobs.iter().any(|d| d.name == k.name && !d.modes.is_empty());
+    let numbers = |k: &&crate::KnobDecl| tried_at_its_ends(c, k) && !r.knobs.iter().any(|d| d.name == k.name && !d.modes.is_empty());
     let mut sets = vec![];
     for k in c.knobs.iter().filter(numbers) {
         let Some((lo, hi)) = k.range else { continue };
