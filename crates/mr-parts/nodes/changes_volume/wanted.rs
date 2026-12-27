@@ -3,7 +3,7 @@
 //! runs on; at a pace of its own, which no run of the storage waits for. Orders are planted: a
 //! section held until the test lets it go, runs counted, the deterministic schedule.
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, atomic::{AtomicU32, Ordering}};
 
 use mr_core::members::{Through, through};
 use mr_core::strategy::STRATEGY;
@@ -36,6 +36,13 @@ const LOG: &[KnobDecl] = &[KnobDecl { name: "log", doc: "which test asks", ..Kno
 /// Keeps that the strategy was asked, of the test `knobs` say.
 fn asked(own: &State, knobs: &Knobs) {
     ASKED.lock().unwrap().entry(knobs.get("log") as u32).or_default().push(own.as_of);
+}
+
+/// A number no other log has, whichever tests run beside: a test reads what its own strategies were
+/// asked and nothing else. The one after it is its own too.
+fn new_log() -> u32 {
+    static NEXT: AtomicU32 = AtomicU32::new(1);
+    NEXT.fetch_add(2, Ordering::Relaxed)
 }
 
 fn asked_of(log: u32) -> Vec<u32> {
@@ -379,7 +386,7 @@ fn any_receivers_strategy_is_replaced_by_a_programs_own() {
     for (name, ..) in &all {
         let listed = lib.component(name).unwrap();
         for on in devices(&lib, name) {
-            let g = receiving(&lib, name, on, strategy::<ThreeBoxes>(), true, 1);
+            let g = receiving(&lib, name, on, strategy::<ThreeBoxes>(), true, new_log());
             let made = through(&g.structure, &g.library, Through::Back).unwrap_or_else(|e| panic!("{name}: {e:?}"));
             let ids = |g: &BuiltStructure| g.nodes.iter().map(|n| n.id.clone()).collect::<Vec<_>>();
             assert_eq!(ids(&made.structure), ids(&g.structure), "{name}");
@@ -397,7 +404,7 @@ fn any_receivers_strategy_is_replaced_by_a_programs_own() {
             let heard = std::mem::take(&mut log.lock().unwrap().heard);
             assert!(!heard.is_empty() && heard.iter().all(|s| boxes(s) == BOXES), "{name} on {on}: {heard:?}");
             // Given and not picked: all is wanted. Then picked, by the knob alone.
-            let mut p = compiled(&receiving(&lib, name, on, strategy::<ThreeBoxes>(), false, 1)).expect("opened above");
+            let mut p = compiled(&receiving(&lib, name, on, strategy::<ThreeBoxes>(), false, new_log())).expect("opened above");
             let (mut feeder, log) = fed(along);
             (0..3).for_each(|_| _ = run(&mut p, &mut feeder));
             assert_eq!(log.lock().unwrap().heard, [], "{name} on {on}");
@@ -419,8 +426,8 @@ fn any_receivers_strategy_is_replaced_by_a_programs_own() {
 #[test]
 fn a_strategy_switched_while_running_keeps_its_storage_and_its_world() {
     let lib = library();
-    for (at, (name, on)) in storages(&lib).into_iter().enumerate() {
-        let log = 700 + at as u32;
+    for (name, on) in storages(&lib) {
+        let log = new_log();
         let Some(mut p) = compiled(&receiving(&lib, name, on, strategy::<ThreeBoxes>(), false, log)) else { continue };
         let (mut feeder, heard) = fed(along);
         let mine = lib_modes(&lib.component(name).unwrap()) as f64;
@@ -462,9 +469,9 @@ fn lib_modes(c: &Component) -> usize {
 #[test]
 fn a_strategy_held_for_k_runs_holds_no_picture_and_asks_nothing_twice() {
     let lib = library();
-    for (at, (name, on)) in storages(&lib).into_iter().enumerate() {
+    for (name, on) in storages(&lib) {
         for k in 0..=4 {
-            let log = 100 + 10 * at as u32 + k;
+            let log = new_log();
             let Some(mut p) = compiled(&receiving(&lib, name, on, strategy::<Following>(), true, log)) else { continue };
             let (mut feeder, heard) = fed(along);
             let mut n = 0;
@@ -499,8 +506,8 @@ fn a_strategy_held_for_k_runs_holds_no_picture_and_asks_nothing_twice() {
 #[test]
 fn a_wish_overtaken_before_it_is_taken_brings_nothing_and_is_counted() {
     let lib = library();
-    for (at, (name, on)) in storages(&lib).into_iter().enumerate() {
-        let log = 200 + at as u32;
+    for (name, on) in storages(&lib) {
+        let log = new_log();
         let Some(mut p) = compiled(&receiving(&lib, name, on, strategy::<Following>(), true, log)) else { continue };
         let (mut feeder, heard) = fed(as_wanted);
         (0..3).for_each(|_| _ = run_far(&mut p, &mut feeder));
@@ -527,7 +534,7 @@ fn a_gpu_storages_state_adds_no_wait_and_no_copy() {
     let lib = library();
     for (name, ..) in receivers(&lib).into_iter().filter(|r| devices(&lib, r.0).len() > 1) {
         let counted = |picked: bool| {
-            let mut p = compiled(&receiving(&lib, name, "gpu", strategy::<Following>(), picked, 300))?;
+            let mut p = compiled(&receiving(&lib, name, "gpu", strategy::<Following>(), picked, new_log()))?;
             let (mut feeder, log) = fed(along);
             let runs: Vec<(usize, usize)> = (0..6).map(|_| (run(&mut p, &mut feeder), (p.waits(), p.downloaded())).1).collect();
             assert_eq!(log.lock().unwrap().heard.is_empty(), !picked);
@@ -545,8 +552,8 @@ fn a_gpu_storages_state_adds_no_wait_and_no_copy() {
 #[test]
 fn information_the_edge_does_not_hold_comes_back_cannot_ever() {
     let lib = library();
-    for (at, (name, on)) in storages(&lib).into_iter().enumerate() {
-        let log = 400 + at as u32;
+    for (name, on) in storages(&lib) {
+        let log = new_log();
         let Some(mut p) = compiled(&receiving(&lib, name, on, strategy::<Beyond>(), true, log)) else { continue };
         let (mut feeder, heard) = fed(along);
         (0..5).for_each(|_| _ = run(&mut p, &mut feeder));
@@ -615,8 +622,8 @@ fn a_storage_holds_of_a_world_what_its_strategy_wants_and_no_more() {
     let lib = library();
     let feed: crate::feed::Member = |path| (path == "geometry").then_some(row as crate::NewFeed);
     let world = ("row", crate::World { feed, settings: &[], small: &[], ..crate::worlds().swap_remove(0).1 });
-    for (at, (name, on)) in storages(&lib).into_iter().enumerate() {
-        let log = 600 + at as u32;
+    for (name, on) in storages(&lib) {
+        let log = new_log();
         let Some(mut p) = compiled(&receiving(&lib, name, on, strategy::<OfRow>(), true, log)) else { continue };
         let mut feeder = Feeder::among(std::slice::from_ref(&world), &p.inputs(), &[]).unwrap();
         let both: Vec<u32> = (3..10).chain(20..31).collect();
@@ -654,7 +661,7 @@ fn a_storage_takes_a_world_in_pieces() {
     let feed: crate::feed::Member = |path| (path == "geometry").then_some(row as crate::NewFeed);
     let world = ("row", crate::World { feed, settings: &[], small: &[], ..crate::worlds().swap_remove(0).1 });
     for (name, on) in storages(&lib) {
-        let Some(mut p) = compiled(&receiving(&lib, name, on, strategy::<Pieces>(), true, 650)) else { continue };
+        let Some(mut p) = compiled(&receiving(&lib, name, on, strategy::<Pieces>(), true, new_log())) else { continue };
         let mut feeder = Feeder::among(std::slice::from_ref(&world), &p.inputs(), &[]).unwrap();
         let mut counts = vec![];
         // The world is made on a thread of its own, however long that takes.
@@ -809,8 +816,8 @@ fn a_strategy_nobody_hears_is_no_hindrance() {
         ..Component::new("A planted source hearing nothing.", mr_core::node_maker(|_| Box::new(Deaf(0))))
     };
     lib.components_mut().push((Planted::Deaf.name(), mr_core::component_maker(move || source.clone())));
-    for (at, (name, on)) in storages(&lib).into_iter().enumerate() {
-        let (log, (_, _, input)) = (700 + at as u32, receivers(&lib).into_iter().find(|r| r.0 == name).expect("a receiver"));
+    for (name, on) in storages(&lib) {
+        let (log, (_, _, input)) = (new_log(), receivers(&lib).into_iter().find(|r| r.0 == name).expect("a receiver"));
         let s = Structure::default();
         let node = s.add(lib.listing(name).unwrap()).named("receiver").within(s.unit(&[on]).named("there")).choice(strategy::<ThreeBoxes>());
         node.knob("log", f64::from(log)).knob(STRATEGY, ThreeBoxes::NAME);
@@ -900,8 +907,8 @@ fn a_strategy_wanting_something_new_of_every_state_drives_nobody() {
 #[test]
 fn a_storage_starting_over_counts_its_states_on() {
     let lib = library();
-    for (at, (name, on)) in storages(&lib).into_iter().enumerate() {
-        let log = 500 + 10 * at as u32;
+    for (name, on) in storages(&lib) {
+        let log = new_log();
         let Some(mut p) = compiled(&receiving(&lib, name, on, strategy::<Following>(), true, log)) else { continue };
         let (mut feeder, heard) = fed(along);
         (0..4).for_each(|_| _ = run_far(&mut p, &mut feeder));
