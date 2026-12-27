@@ -146,6 +146,7 @@ impl Program {
             return self.run_as(&mut of);
         }
         self.before_fed();
+        self.take_answers();
         // One it cannot run without: found before the run where it is known, else by it.
         let mut found = self.far_runs().find_map(crate::far::Running::lost);
         loop {
@@ -316,7 +317,8 @@ impl Program {
     }
 
     /// After a run: what its receivers said back to input nodes in it stands in place of what they
-    /// said before ([`Program::back`]). One saying nothing new (it is of a part of its own, and
+    /// said before ([`Program::back`]); of an input node with a source, as the request the source
+    /// answers ([`Program::source`]). One saying nothing new (it is of a part of its own, and
     /// nothing arrived) goes on wanting what it said; where none says anything new, nothing is.
     fn say_back(&mut self) {
         for (input, says) in std::mem::take(&mut self.back) {
@@ -331,8 +333,13 @@ impl Program {
             let words: Vec<&[u32]> = says.iter().map(|(end, _)| self.caller.said.get(end).map_or(&[][..], |w| w)).collect();
             let one = crate::back::one(self.plan.ports[says[0].1].together, &words);
             if said && !one.is_empty() {
-                self.caller.back.retain(|b| b.0 != input);
-                self.caller.back.push((input.clone(), one));
+                match self.caller.sources.iter().find(|s| s.0.input() == input) {
+                    Some((source, _)) => source.wants(one),
+                    None => {
+                        self.caller.back.retain(|b| b.0 != input);
+                        self.caller.back.push((input.clone(), one));
+                    }
+                }
             }
             self.back.push((input, says));
         }
@@ -357,11 +364,13 @@ impl Program {
     /// stored form of its type, what several said made one; no words where nothing was said since,
     /// as before the first run. The program around hands it to whatever gives that input node its
     /// values, before the next; what that says with one is set at the input node
-    /// [`crate::back::told`] names. Of an input node not named all is wanted. Asking takes it.
+    /// [`crate::back::told`] names. Of an input node not named all is wanted. Asking takes it. None
+    /// is named that has a source: the source hears it ([`Program::source`]).
     pub fn back(&mut self) -> Vec<(String, Arc<[u32]>)> {
         let mut said = std::mem::take(&mut self.caller.back);
-        let of = |input: &String| said.iter_mut().find(|b| b.0 == *input).map(|b| std::mem::take(&mut b.1)).unwrap_or_default();
-        self.back.iter().map(|b| &b.0).map(of).zip(&self.back).map(|(words, b)| (b.0.clone(), words)).collect()
+        let mut of = |input: &String| said.iter_mut().find(|b| b.0 == *input).map(|b| std::mem::take(&mut b.1)).unwrap_or_default();
+        let unsourced = self.back.iter().map(|b| &b.0).filter(|input| !self.caller.sources.iter().any(|s| s.0.input() == **input));
+        unsourced.map(|input| (input.clone(), of(input))).collect()
     }
 
     /// After a run: what it gives the producers reading it joins what waits for them.
@@ -501,10 +510,12 @@ impl Program {
 
     /// Whether every producer it owns runs nothing until something changes for it (the caller
     /// asks for values or sets something): each waits, seen at one moment, and none roused
-    /// another. What the producers did so far is then all they do.
+    /// another. What the producers did so far is then all they do. So with its sources
+    /// ([`Program::source`]): each answered what is wanted of it and says it is settled, and
+    /// nothing one gave waits for a run to take it.
     pub fn settled(&self) -> bool {
         self.producers_turn();
-        asynchronous::settled(&self.producers)
+        asynchronous::settled(&self.producers) && self.sources_settled(true)
     }
 
     /// Waits until it is settled ([`Program::settled`]), its producers started where no run did
@@ -512,7 +523,8 @@ impl Program {
     /// sections. What takes a picture to compare takes it so.
     pub fn settle(&mut self) {
         self.start_producers();
-        while !self.settled() {
+        while !(asynchronous::settled(&self.producers) && self.sources_settled(false)) {
+            self.producers_turn();
             std::thread::yield_now();
         }
     }

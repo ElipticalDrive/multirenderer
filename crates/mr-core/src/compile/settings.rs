@@ -445,7 +445,20 @@ impl Program {
     /// or the first value set, and none does from there to that run. So what is made for the
     /// program as it is then ([`Program::inputs`]) is run by it, wherever it is made and however
     /// late it comes ([`crate::renderer::Shot::restarted`]).
+    ///
+    /// None is named that has a source ([`Program::source`]): the source is told, and gives what
+    /// holds now.
     pub fn restarted(&mut self) -> Vec<String> {
+        self.gather_restarted();
+        self.sources_anew();
+        let named = std::mem::take(&mut self.caller.restarted);
+        self.caller.whole.extend(named.iter().cloned());
+        named
+    }
+
+    /// Names every input node whose readers' state started over since [`Program::restarted`] was
+    /// last asked, wherever that was.
+    pub(super) fn gather_restarted(&mut self) {
         self.before_fed();
         // Those filling state a far machine started over, by the values entering it.
         for n in 0..self.plan.nodes.len() {
@@ -457,9 +470,6 @@ impl Program {
         for i in self.producers.iter().flat_map(|p| p.take_restarted()).collect::<Vec<_>>() {
             self.restart(i);
         }
-        let named = std::mem::take(&mut self.caller.restarted);
-        self.caller.whole.extend(named.iter().cloned());
-        named
     }
 
     /// Input node `input` is one of [`Program::restarted`], named once.

@@ -1,4 +1,5 @@
-//! How what an edge carries is asked for and handed over. Here: the mode of an edge.
+//! How what an edge carries is asked for and handed over. Here: the mode of an edge, and a source
+//! outside the structure ([`Source`]).
 //!
 //! Every edge type states, once, in its own declaration, the mode its edges have where a program
 //! says nothing, synchronous or asynchronous, and whether it supports the other ([`Modes`],
@@ -8,6 +9,10 @@
 //! ([`modes`]). A late or an iterated edge is a synchronous one of another run or round. The
 //! library refuses a type stating none, and one claiming asynchronous edges that has neither an
 //! empty value nor a stored form ([`unstated`]): of the edge types it declares.
+mod source;
+
+pub use source::{Answer, Answers, Request, Source, Sourced};
+
 use crate::model::is_at;
 use crate::structure::{BuiltStructure, Timing};
 use crate::{Invalid, Library, Why};

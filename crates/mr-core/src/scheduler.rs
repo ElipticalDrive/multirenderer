@@ -653,6 +653,11 @@ impl Scheduler {
         }
     }
 
+    /// Whether its tasks run only where the caller asks.
+    pub(crate) fn deterministic(&self) -> bool {
+        self.deterministic
+    }
+
     /// Something changed for `work`: it is ready to step.
     pub(crate) fn rouse(&self, work: Arc<dyn Work>) {
         if !self.deterministic {

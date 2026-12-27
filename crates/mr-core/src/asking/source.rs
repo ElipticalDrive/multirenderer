@@ -1,0 +1,214 @@
+//! A source outside the structure: whatever gives an input node its values and hears what the
+//! input's readers want ([`Source`]). It is a task of the program's scheduler ([`Sourced`]), run
+//! while its request is not answered: when what is wanted becomes another, when its readers begin
+//! over, and when whoever made it says that something changed for it ([`Sourced::rouse`]). So it
+//! answers between two runs of the program and while none is asked for. What it gives waits for the
+//! program's next run, which sets it at the input node, what the source says of it beside it.
+//!
+//! Deterministic, it runs as every task does: once at most where a run of the program begins,
+//! before the run, so what it gives for a request is in the run after the one that made the request.
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use crate::scheduler::{Scheduler, Step, Task, Work};
+
+/// What stands for a source to answer: the one request of its readers together.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Request {
+    /// Rises by one whenever the request becomes another; an answer says which it was given for.
+    pub number: u32,
+    /// What the readers want, made one, in the stored form of what the input's type says back;
+    /// none where they want everything. Empty: less than everything, and what is not said yet.
+    pub wants: Option<Arc<[u32]>>,
+    /// The readers hold nothing any more (their state started over): the next answer is what
+    /// holds now, whole. Said once.
+    pub anew: bool,
+}
+
+/// What a source gives: a value of its input node, in the stored form of its type.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Answer {
+    /// The number of the request the source had heard when it gave this.
+    pub of: u32,
+    /// The value.
+    pub value: Vec<u32>,
+    /// What the source says of the value, in the stored form of what the type says back; empty
+    /// where it says nothing.
+    pub says: Vec<u32>,
+}
+
+/// Where a source puts its answers while it is asked.
+pub struct Answers {
+    of: u32,
+    given: Vec<Answer>,
+}
+
+impl Answers {
+    /// Gives `value`, saying `says` of it.
+    pub fn give(&mut self, value: Vec<u32>, says: Vec<u32>) {
+        self.given.push(Answer { of: self.of, value, says });
+    }
+}
+
+/// What gives an input node its values, outside the structure.
+pub trait Source: Send {
+    /// Asked as `wanted` stands now: gives what it has for it, none or several values, and comes
+    /// back at once. What takes long it does elsewhere, and is not settled meanwhile.
+    fn asked(&mut self, wanted: &Request, to: &mut Answers);
+    /// Whether all that is wanted of it was given or cannot ever be. One that is not is asked
+    /// again when the program's next run begins, and by whoever waits for the program to settle.
+    fn settled(&self) -> bool {
+        true
+    }
+}
+
+/// A source at its input node, as the scheduler runs it and its maker rouses it.
+pub struct Sourced {
+    input: String,
+    task: Task,
+    scheduler: Arc<Scheduler>,
+    source: Mutex<Box<dyn Source>>,
+    line: Mutex<Line>,
+}
+
+/// What stands between a source and its program.
+#[derive(Default)]
+struct Line {
+    wanted: Request,
+    /// The number of the request the source was last asked with; none: never asked.
+    heard: Option<u32>,
+    /// Something changed for the source since it was last asked.
+    roused: bool,
+    /// The source said it was not settled when last asked.
+    unsettled: bool,
+    /// What it gave and the program has not taken.
+    given: Vec<Answer>,
+    /// Why it crashed, not yet taken.
+    failed: Option<String>,
+}
+
+fn lock<T: ?Sized>(of: &Mutex<T>) -> MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Sourced {
+    /// `source` at input node `input`, on `scheduler`; `less`: its readers want less than
+    /// everything, and nothing is said yet.
+    pub(crate) fn new(input: &str, source: Box<dyn Source>, less: bool, scheduler: Arc<Scheduler>) -> Arc<Sourced> {
+        let wanted = Request { wants: less.then(|| Arc::from([])), ..Request::default() };
+        let line = Mutex::new(Line { wanted, ..Line::default() });
+        let task = Task::on(scheduler.group(None));
+        Arc::new(Sourced { input: input.into(), task, scheduler, source: Mutex::new(source), line })
+    }
+
+    /// The input node it gives the values of.
+    pub fn input(&self) -> &str {
+        &self.input
+    }
+
+    /// Something changed for the source (what it gives the values of went on): it is asked again.
+    pub fn rouse(self: &Arc<Self>) {
+        lock(&self.line).roused = true;
+        self.scheduler.rouse(self.clone());
+    }
+
+    /// The request becomes another by `change`, which says whether it did: the source is asked.
+    fn request(self: &Arc<Self>, change: impl FnOnce(&mut Request) -> bool) {
+        let mut line = lock(&self.line);
+        if change(&mut line.wanted) {
+            line.wanted.number = line.wanted.number.wrapping_add(1);
+            drop(line);
+            self.scheduler.rouse(self.clone());
+        }
+    }
+
+    /// Its readers want `wants`, made one: a request for it stands in place of the one before.
+    /// One equal to what stands changes nothing.
+    pub(crate) fn wants(self: &Arc<Self>, wants: Arc<[u32]>) {
+        self.request(|r| {
+            let other = r.wants.as_ref() != Some(&wants);
+            if other {
+                r.wants = Some(wants);
+            }
+            other
+        });
+    }
+
+    /// Whether its readers want less than everything (`less`), as the program holds them now.
+    pub(crate) fn wants_less(self: &Arc<Self>, less: bool) {
+        self.request(|r| {
+            let other = r.wants.is_some() != less;
+            if other {
+                r.wants = less.then(|| Arc::from([]));
+            }
+            other
+        });
+    }
+
+    /// Its readers hold nothing any more.
+    pub(crate) fn anew(self: &Arc<Self>) {
+        self.request(|r| {
+            r.anew = true;
+            true
+        });
+    }
+
+    /// A source that said it was not settled is asked again.
+    pub(crate) fn poll(self: &Arc<Self>) {
+        if lock(&self.line).unsettled {
+            self.rouse();
+        }
+    }
+
+    /// What it gave since this was last asked, oldest first, and why it crashed if it did.
+    pub(crate) fn take(&self) -> (Vec<Answer>, Option<String>) {
+        let mut line = lock(&self.line);
+        (std::mem::take(&mut line.given), line.failed.take())
+    }
+
+    /// Whether it does nothing until something changes for it: its request is answered, it is
+    /// settled and no step of it is under way; `taken`: and nothing it gave waits to be taken. A
+    /// source not settled is asked again. Deterministic, it runs with the program's next run only.
+    pub(crate) fn settled(self: &Arc<Self>, taken: bool) -> bool {
+        if self.scheduler.deterministic() {
+            return true;
+        }
+        self.poll();
+        let idle = self.scheduler.settled(std::iter::once(&self.task));
+        let line = lock(&self.line);
+        idle && !line.roused && !line.unsettled && line.heard == Some(line.wanted.number) && !(taken && !line.given.is_empty())
+    }
+}
+
+impl Work for Sourced {
+    fn task(&self) -> &Task {
+        &self.task
+    }
+
+    fn step(&self) -> Step {
+        let wanted = {
+            let mut line = lock(&self.line);
+            if line.heard == Some(line.wanted.number) && !line.roused {
+                return Step::Waits;
+            }
+            (line.roused, line.heard) = (false, Some(line.wanted.number));
+            let wanted = line.wanted.clone();
+            line.wanted.anew = false;
+            wanted
+        };
+        let mut to = Answers { of: wanted.number, given: vec![] };
+        let mut source = lock(&self.source);
+        let asked = catch_unwind(AssertUnwindSafe(|| {
+            source.asked(&wanted, &mut to);
+            !source.settled()
+        }));
+        drop(source);
+        let mut line = lock(&self.line);
+        line.given.extend(to.given);
+        match asked {
+            Ok(unsettled) => line.unsettled = unsettled,
+            Err(crash) => (line.unsettled, line.failed) = (false, Some(crate::compile::panic_text(&*crash))),
+        }
+        Step::Ran
+    }
+}

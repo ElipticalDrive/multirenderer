@@ -637,3 +637,188 @@ fn hearing_a_receiver_nobody_reads_does_not_run_it() {
         assert_eq!(p.replaced(), missed, "{is:?}");
     }
 }
+
+// ---- A source outside the structure, a task of the scheduler.
+
+/// A planted source and the receiver of its input node, as a test sees and holds them.
+#[derive(Default)]
+struct Planting {
+    /// The round under way: the run of the program asked for, by number.
+    round: u32,
+    /// What the receiver says from its next run on.
+    says: u32,
+    /// The source gives: until then it gives nothing and is not settled.
+    open: bool,
+    /// What the source gives as its value.
+    clock: u32,
+    /// Per round, who ran: the source, with the request it was asked; the receiver, with what it
+    /// took and was told, in its first run and in each it is told something (what is told is of
+    /// its value alone, so of a run taking one).
+    trace: Vec<String>,
+}
+
+type Planting1 = Arc<Mutex<Planting>>;
+
+/// Gives the clock, saying the number of the request it was asked with.
+struct Latched(Planting1);
+
+impl crate::asking::Source for Latched {
+    fn asked(&mut self, wanted: &crate::asking::Request, to: &mut crate::asking::Answers) {
+        let mut s = self.0.lock().unwrap();
+        let (round, anew) = (s.round, if wanted.anew { " anew" } else { "" });
+        s.trace.push(format!("{round}: asked {} {:?}{anew}", wanted.number, wanted.wants.as_deref().expect("less than all")));
+        if s.open {
+            to.give(vec![s.clock], vec![wanted.number]);
+        }
+    }
+
+    fn settled(&self) -> bool {
+        self.0.lock().unwrap().open
+    }
+}
+
+/// Takes what is given and what it is told with it, and says what the test has it say.
+struct Wishes(Planting1);
+
+impl DynNode for Wishes {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        let mut s = self.0.lock().unwrap();
+        let took = io.value(0).map_or(vec![], |v| v.downcast_ref::<List>().expect("a list").0.clone());
+        let told = io.value(1).map_or(vec![], |v| v.downcast_ref::<Said>().expect("what is said").0.clone());
+        if !told.is_empty() || !s.trace.iter().any(|l| l.contains(": took ")) {
+            let round = s.round;
+            s.trace.push(format!("{round}: took {took:?} told {told:?}"));
+        }
+        io.put(0, List([took, told].concat()));
+        io.put(1, Said(vec![s.says]));
+    }
+}
+
+/// A program of one receiver of the input node `given`, whose source is [`Latched`]: the two as
+/// the test holds them, and what rouses the source.
+fn sourced(deterministic: bool) -> (Program, Planting1, Arc<crate::asking::Sourced>) {
+    let planting = Arc::new(Mutex::new(Planting { says: 7, clock: 1, ..Planting::default() }));
+    let mut lib = library(&Heard::default());
+    let Component { inputs, outputs, mut functions, .. } = lib.component("asks").expect("planted");
+    // What it took is its state: started over, its input node is to be given again.
+    functions[0].reads.push(Read::State);
+    functions[0].writes.push(Write::State);
+    let of = planting.clone();
+    let wishes = Component { inputs, outputs, functions, ..Component::new("", crate::node_maker(move |_| Box::new(Wishes(of.clone())))) };
+    lib.components_mut().extend([("wishes", crate::component_maker(move || wishes.clone()))]);
+    let s = Structure::default();
+    let one = s.node("wishes").named("one");
+    one.read("in", s.input(&list("").category_name()).named("given"));
+    s.output(one.out("out")).named("out");
+    let mut p = Program::compile_with(&s.built().unwrap_or_else(|e| panic!("{e}")), &lib, unmerged(deterministic)).unwrap_or_else(|e| panic!("{e:?}"));
+    let source = p.source("given", Box::new(Latched(planting.clone()))).unwrap();
+    (p, planting, source)
+}
+
+/// What [`sourced`] traces over nine rounds, by the rule alone: the receiver says another wish from
+/// round `at[0]` on, the source gives from round `at[1]` on, and it is roused, its clock a hundred
+/// on, before round `at[2]`. A source runs where a run begins, once, while its request is not
+/// answered: it was not asked with that number, it was roused, or it said it was not settled. What
+/// it gives is in the run beginning; what that run's receiver says is the request from then on,
+/// another number only where it is another wish.
+fn traced_by_rule(at: [u32; 3]) -> Vec<String> {
+    let (mut number, mut heard, mut roused, mut unsettled) = (0, None, true, false);
+    let (mut says, mut open, mut clock, mut wants) = (7, false, 1, vec![]);
+    let mut trace = vec![];
+    for round in 1..=9 {
+        (says, open) = (if round == at[0] { 8 } else { says }, open || round == at[1]);
+        if round == at[2] {
+            (clock, roused) = (clock + 100, true);
+        }
+        if heard != Some(number) || roused || unsettled {
+            trace.push(format!("{round}: asked {number} {wants:?}"));
+            (heard, roused, unsettled) = (Some(number), false, !open);
+            if open {
+                trace.push(format!("{round}: took [{clock}] told [{number}]"));
+            }
+        }
+        if round == 1 && trace.len() == 1 {
+            trace.push("1: took [] told []".into());
+        }
+        if wants != [says] {
+            (wants, number) = (vec![says], number + 1);
+        }
+    }
+    trace
+}
+
+/// [`sourced`], deterministic, run nine rounds with the three things let go at the rounds `at`
+/// ([`traced_by_rule`]): its trace.
+fn traced(at: [u32; 3]) -> Vec<String> {
+    let (mut p, planting, source) = sourced(true);
+    for round in 1..=9 {
+        let mut s = planting.lock().unwrap();
+        s.round = round;
+        (s.says, s.open) = (if round == at[0] { 8 } else { s.says }, s.open || round == at[1]);
+        if round == at[2] {
+            s.clock += 100;
+            source.rouse();
+        }
+        drop(s);
+        ask(&mut p, 1);
+    }
+    std::mem::take(&mut planting.lock().unwrap().trace)
+}
+
+/// A source runs while its request is not answered, and for nothing else, whatever the order in
+/// which its receiver says another wish, it begins to give and its maker rouses it: under every
+/// order the whole trace, round by round, is what the rule gives. So each value the receiver took
+/// is the source's as of the request it says, the newest wish is asked last, and no request is
+/// asked twice but for a source roused or not settled.
+#[test]
+fn a_source_runs_while_its_request_is_unanswered_under_every_order() {
+    let wish_then_open_then_roused = [
+        "1: asked 0 []", "1: took [] told []", "2: asked 1 [7]", "3: asked 1 [7]", "4: asked 2 [8]", "5: asked 2 [8]",
+        "5: took [1] told [2]", "7: asked 2 [8]", "7: took [101] told [2]",
+    ];
+    assert_eq!(traced([3, 5, 7]), wish_then_open_then_roused);
+    for at in [[3, 5, 7], [3, 7, 5], [5, 3, 7], [5, 7, 3], [7, 3, 5], [7, 5, 3]] {
+        let trace = traced(at);
+        assert_eq!(trace, traced_by_rule(at), "let go at {at:?}");
+        let asked: Vec<&str> = trace.iter().filter_map(|l| l.split_once(": asked ")).map(|l| l.1).collect();
+        assert!(asked.last().is_some_and(|a| a.ends_with("[8]")), "{at:?}: the newest wish stands: {trace:?}");
+        for told in trace.iter().filter_map(|l| l.split_once(" told [")).map(|l| l.1.trim_end_matches(']')).filter(|t| !t.is_empty()) {
+            assert!(asked.iter().any(|a| a.split(' ').next() == Some(told)), "{at:?}: an answer of no request asked: {trace:?}");
+        }
+    }
+}
+
+/// A source answers between two runs of its program and while none is asked for: what its
+/// receiver said in a run it hears with no run asked, and what it gives for it waits, the program
+/// not settled, until the next run takes it.
+#[test]
+fn a_source_answers_between_two_pictures_and_while_none_is_asked() {
+    let (mut p, planting, _source) = sourced(false);
+    planting.lock().unwrap().open = true;
+    p.settle();
+    assert_eq!(ask(&mut p, 1), [[1, 0]], "what it gave before any run was asked");
+    p.settle();
+    let s = planting.lock().unwrap();
+    assert_eq!(s.trace, ["0: asked 0 []", "0: took [1] told [0]", "0: asked 1 [7]"], "asked for the wish, no run asked");
+    drop(s);
+    assert!(!p.settled(), "its answer waits for a run");
+    assert_eq!(ask(&mut p, 1), [[1, 1]]);
+    p.settle();
+    assert!(p.settled(), "the same wish again: nothing asked, nothing waits");
+    assert_eq!(planting.lock().unwrap().trace.len(), 4, "the answer taken, and nobody asked again");
+}
+
+/// A source whose readers' state started over is told so, once, and the program names its input
+/// node to nobody else: what the source gives then is all they hold.
+#[test]
+fn a_source_is_told_that_its_readers_begin_over() {
+    let (mut p, planting, _source) = sourced(true);
+    planting.lock().unwrap().open = true;
+    ask(&mut p, 3);
+    p.start_over("one").unwrap();
+    planting.lock().unwrap().round = 4;
+    ask(&mut p, 2);
+    assert_eq!(p.restarted(), Vec::<String>::new());
+    let s = planting.lock().unwrap();
+    assert_eq!(s.trace[4..], ["4: asked 2 [7] anew", "4: took [1] told [2]"], "{:?}", s.trace);
+}

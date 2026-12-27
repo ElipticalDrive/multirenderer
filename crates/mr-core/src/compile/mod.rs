@@ -119,6 +119,7 @@ mod swap_checks;
 mod switch;
 mod system;
 mod since;
+mod sourced;
 mod take_over;
 mod turns;
 mod unchanged;
@@ -263,6 +264,9 @@ struct CallerSet {
     /// What each receiver of an input node said last, by the output it says it by
     /// (`Program::say_back`).
     said: HashMap<String, Arc<[u32]>>,
+    /// The sources giving input nodes their values ([`Program::source`]), each with whether its
+    /// input node was held when a run last began.
+    sources: Vec<(Arc<crate::asking::Sourced>, bool)>,
     /// What is said with the next value of an input node, by that node: given with it
     /// ([`Program::set_input`]).
     telling: HashMap<String, (crate::InputElement, Vec<u32>)>,
