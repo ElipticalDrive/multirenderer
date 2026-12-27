@@ -39,8 +39,8 @@ pub fn node(white: f64) -> Box<dyn DynNode> {
     Box::new(Node { white })
 }
 
-/// The component this program defines: a tone curve, a technique the library's reference of it
-/// judges.
+/// The component this program defines: a tone curve, compared with the library's reference of
+/// it.
 pub fn component() -> Component {
     let white = KnobDecl {
         name: "white",
@@ -55,7 +55,7 @@ pub fn component() -> Component {
         outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
         knobs: vec![white],
         functions: vec![FnDecl { apis: vec!["scalar"], ..field::map::function("curved", In::colour, In::view, Out::colour, &camera_data::PIXELS) }],
-        meta: &[("is", "technique"), ("effect", "curve")],
+        tested: mr_core::tested_by(mr_parts::parts::Tone::ToneReference),
         ..Component::new(
             "A tone curve of the program's own: each channel c >= 0 to c (1 + c / white²) / (1 + c).",
             mr_core::node_maker(|k| node(k.get("white"))),

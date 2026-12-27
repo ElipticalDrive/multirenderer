@@ -118,7 +118,7 @@ pub fn component() -> Component {
             },
         ],
         code: vec![("wgsl", WGSL)],
-        meta: &[("is", "technique")],
+        tested: mr_core::tested_by(crate::parts::TrianglesQuery::TriangleWalk),
         loss: triangles::LOSS,
         cases: mr_core::Cases {
             // The device states neither whose an edge is, nor which of equally near triangles it

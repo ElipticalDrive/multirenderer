@@ -51,7 +51,7 @@ fn section(editor: &Editor, ui: &mut Ui, key: String, title: impl Into<egui::Wid
 fn component(editor: &Editor, ui: &mut Ui, name: &str) {
     let Some(c) = editor.library.component(name) else { return };
     wrapped(ui, c.doc);
-    for (field, value) in c.meta {
+    for (field, value) in &c.meta {
         ui.horizontal_wrapped(|ui| {
             ui.weak(*field);
             ui.label(*value);

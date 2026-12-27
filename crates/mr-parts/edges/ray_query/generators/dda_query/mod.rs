@@ -162,7 +162,6 @@ pub fn technique() -> Component {
             ..FnDecl::new("cast", Domain::Open)
         }],
         code: vec![("wgsl", WGSL), ("scalar", SCALAR)],
-        meta: &[("is", "technique")],
         // It visits exactly the cells of a walk stepping face by face, from outside the bounds
         // too; in wgsl, of faces met at once, the one the device's division rounds nearer.
         cases: Rules::stepping(),

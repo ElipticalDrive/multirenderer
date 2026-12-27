@@ -172,7 +172,7 @@ pub fn component() -> Component {
             ("wgsl", WGSL),
             ("scalar", materials::seen_code!([ray_query::holdings_code] ("colour", "hits", "query"); []; [lighting, occlusion, bounces, coloured_shadows, light_textures, transparency, media_between_surfaces])),
         ],
-        meta: &[("is", "technique")],
+        tested: mr_core::tested_by(crate::parts::LitShading::LitReference),
         cases: mr_core::Cases { keeps: crate::edges::camera::AS_ROUNDED.to_vec(), ..Default::default() },
         // Rounding: exact on the CPU without transparency; with it its front-to-back sums in f32
         // differ from the reference's back-to-front ones in f64, a rounding more with each surface

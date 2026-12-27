@@ -31,10 +31,10 @@ pub(crate) fn resolved<O: Members>(resolve: Resolve, ray: &Ray, modes: impl Fn(u
 }
 
 /// A technique with the ports and functions of `reference`, made by `new`, stating `mode` of
-/// `case`.
+/// `case`; which reference it is compared with, who lists it says.
 pub(crate) fn like(reference: Component, new: fn(&Knobs) -> Box<dyn DynNode>, case: &'static str, mode: &'static str) -> Component {
     let cases = Cases { keeps: vec![Keeps { case, mode, ..Default::default() }], ..Cases::default() };
-    Component { doc: "Planted technique.", new: mr_core::node_maker(new), meta: &[("is", "technique")], knobs: vec![], known: mr_core::known_maker(mr_core::known::none), cases, ..reference }
+    Component { doc: "Planted technique.", new: mr_core::node_maker(new), meta: &[], knobs: vec![], known: mr_core::known_maker(mr_core::known::none), cases, ..reference }
 }
 
 /// The scores of planted technique `name`.
@@ -82,7 +82,10 @@ fn made(scores: &[Score]) -> Vec<Made> {
 /// differ alone), so the variants differ in it. `T` is the struct of the techniques' node type.
 pub(crate) fn free_of_each_ray<T: Any>(mixed: fn() -> Component, decided: [fn() -> Component; 2], off: fn() -> Component) {
     let mut lib = crate::library();
-    lib.components_mut().extend([("planted_mixed", mr_core::component_of::<T>(mixed)), ("planted_first", mr_core::component_of::<T>(decided[0])), ("planted_second", mr_core::component_of::<T>(decided[1])), ("planted_off", mr_core::component_of::<T>(off))]);
+    let of_type = |p: &&mr_core::meta::Part| p.component.is == Some(std::any::TypeId::of::<T>());
+    let tested = lib.made().parts.iter().filter(of_type).find(|p| p.meaning == Some(mr_core::Meaning::Reference)).map(|p| p.name);
+    let judged = |make: fn() -> Component| mr_core::component_of::<T>(move || Component { tested, ..make() });
+    lib.components_mut().extend([("planted_mixed", judged(mixed)), ("planted_first", judged(decided[0])), ("planted_second", judged(decided[1])), ("planted_off", judged(off))]);
     let s = scores(&lib, "planted_mixed");
     for s in &s {
         assert!(s.outcome.as_ref().unwrap_or_else(|e| panic!("{s}: {e}")).fraction() == 1.0, "{s}");

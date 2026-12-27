@@ -1,4 +1,4 @@
-//! Checks of components, each against the reference of its type, through the compiler like
+//! Checks of components, each against the reference it names, through the compiler like
 //! any structure (so code of every API is checked where it runs), their ports paired by name. For
 //! each way of feeding the component the check builds one structure: chains of
 //! generators, those the inputs' types list (each where the compiler puts it or at the
@@ -792,12 +792,10 @@ fn decl(lib: &Library, name: &str) -> Option<Component> {
     lib.made().part(name).map(|p| p.component.clone())
 }
 
-/// The references of `c`'s type in the library's order (a type may have several, for subtypes
-/// and policies): the components whose metadata carries [`Meaning::Reference`] and states the
-/// subtype `c` states ([`crate::meta::subtype`]; a type without one: all of them). A source (no
-/// inputs) has nothing to be compared with: its type's references are those of the node types
-/// its type declares ([`crate::NodeType::checked_by`]); it is never compared with another's
-/// output.
+/// The references judging `c`, in the library's order: the one it names
+/// ([`Component::tested`](field@Component::tested)); a reference is its own. A source (no inputs) has
+/// nothing to be compared with: its references are those of the node types its type declares
+/// ([`crate::NodeType::checked_by`]).
 pub fn references_of(lib: &Library, c: &Component) -> Vec<&'static str> {
     references_in(&lib.made(), c)
 }
@@ -810,14 +808,14 @@ fn references_in(made: &crate::meta::Made, c: &Component) -> Vec<&'static str> {
 
 /// The references of `c`, a group per judge: each group gives one reference a check of `c` is
 /// judged by ([`policies`]). A source: a group per node type its type declares
-/// ([`crate::NodeType::checked_by`]); any other: one, its type's references of its subtype.
+/// ([`crate::NodeType::checked_by`]); any other: the one it names, or itself, a reference.
 fn judges(made: &crate::meta::Made, c: &Component) -> Vec<Vec<&'static str>> {
     if c.inputs.is_empty() {
         return made.type_at(c).map_or(vec![], |t| crate::meta::checks(made, made.types[t].0, &made.types[t].1).0);
     }
-    let ours = |p: &&crate::meta::Part| crate::meta::same_type(&p.component, c) && crate::meta::same_subtype(made, c, &p.component);
-    let all: Vec<_> = made.parts.iter().filter(|p| p.meaning == Some(Meaning::Reference)).filter(ours).map(|p| p.name).collect();
-    if all.is_empty() { vec![] } else { vec![all] }
+    let named = c.tested.or(c.listed).and_then(|n| made.part(n));
+    let ours = named.filter(|p| p.meaning == Some(Meaning::Reference) && crate::meta::same_type(&p.component, c));
+    ours.map(|p| vec![p.name]).into_iter().collect()
 }
 
 /// Whether some reference judges `c` ([`policies`]); which ones, and how each is set, is
@@ -935,18 +933,18 @@ fn decided(r: &Component, case: &str, mode: &str) -> Option<(crate::Covers, Mode
 }
 
 /// The reference `c` is checked against when it runs on `api` (`None`: what it states for every
-/// API), and how it is set: of `c`'s type's references of its subtype ([`references_of`]), the
-/// one deciding the most of the cases `c` keeps there (a component two of them judge equally is
-/// refused: [`crate::meta::refused`]); what it does not decide marks `c` as not fully tested. A source checked by
-/// several node types: the first of [`policies`].
+/// API), and how it is set: the one it names ([`references_of`]); what of the cases `c` keeps there
+/// that one does not decide marks `c` as not fully tested. A source checked by several node types:
+/// the first of [`policies`].
 pub fn policy(lib: &Library, c: &Component, api: Option<&str>) -> Option<Policy> {
     policies(lib, c, api).into_iter().next()
 }
 
 /// Every reference `c` is checked against when it runs on `api`, each judging alone (a failure
 /// of any fails `c`): of each node type checking a source ([`crate::NodeType::checked_by`]), in
-/// the order declared, the one [`policy`] would pick among that type's references (a reference
-/// picked twice, once); of any other component, its one [`policy`].
+/// the order declared, the one of that type's references deciding the most of the cases `c` keeps
+/// there (one two of them judge equally is refused: [`crate::meta::refused`]; a reference picked
+/// twice, once); of any other component, its one [`policy`].
 pub fn policies(lib: &Library, c: &Component, api: Option<&str>) -> Vec<Policy> {
     let mut out: Vec<Policy> = vec![];
     for group in judges(&lib.made(), c) {
@@ -1017,7 +1015,7 @@ fn pick(lib: &Library, c: &Component, api: Option<&str>, among: Vec<&'static str
     Some(Policy { reference, kept, setting, rank, free, untested })
 }
 
-/// Whether [`check_all`] checks `p`: a technique (compared with a reference of its type), or a
+/// Whether [`check_all`] checks `p`: a technique (compared with the reference it names), or a
 /// source of any meaning to the checks (a generator among them) whose type declares node types
 /// checking it ([`crate::NodeType::checked_by`]) with a reference.
 fn checked_by_all(made: &crate::meta::Made, p: &crate::meta::Part) -> bool {
@@ -1230,20 +1228,19 @@ fn tally_line(lib: &Library, name: &str, sampling: &Sampling, seconds: f64) {
     ));
 }
 
-/// The techniques (compared with a reference of their type) no reference of the library covers:
+/// The techniques whose reference the library has not, or, sources, no reference their types declare:
 /// nothing would compare them.
 pub fn unreferenced(lib: &Library) -> Vec<&'static str> {
     let made = lib.made();
     made.parts.iter().filter(|p| p.meaning == Some(Meaning::Compared) && references_in(&made, &p.component).is_empty()).map(|p| p.name).collect()
 }
 
-/// The components whose metadata fits their type's form and carries no meaning to the checks,
-/// the form offering one ([`crate::meta::offers_meaning`]): stated to be unchecked, none of the
-/// checks of components compares them.
+/// The components naming no reference they are tested by and stating nothing else they are to the
+/// checks ([`crate::meta::means`]): none of the checks of components compares them.
 pub fn unchecked(lib: &Library) -> Vec<&'static str> {
     let made = lib.made();
     let fits = |p: &crate::meta::Part| {
-        p.ty.is_some_and(|t| crate::meta::offers_meaning(&made.types[t].1) && crate::meta::fit(&made.types[t].1, p.component.meta).is_ok())
+        p.ty.is_some_and(|t| crate::meta::offers_meaning(&made.types[t].1) && crate::meta::means(&made.types[t].1, &p.component).is_ok())
     };
     made.parts.iter().filter(|p| p.meaning.is_none() && fits(p)).map(|p| p.name).collect()
 }
@@ -2670,7 +2667,7 @@ fn contract_structures(lib: &Library, name: &str, c: &Component, reference: &str
         .collect()
 }
 
-/// Checks component `name` against a reference of its type at every placement its code offers
+/// Checks component `name` against its reference at every placement its code offers
 /// (none: one failed score saying why, [`unplaced`]; a check never gives no score)
 /// (the one [`policy`] picks for the cases it keeps there, set to them; a source, against each
 /// of [`policies`], every one judging), once that reference's

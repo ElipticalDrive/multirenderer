@@ -110,7 +110,7 @@ pub fn component() -> Component {
         knobs: vec![knobs::bounces::seed(1.0), knobs::bounces::reach(8.0), layers_knob(8.0)],
         functions: arriving_lights::functions(vec!["scalar"]),
         code: vec![("scalar", materials::kept_code!("arriving, advance"; []; [coloured_shadows, light_textures, mesh_textures, transparency]))],
-        meta: &[("is", "technique")],
+        tested: mr_core::tested_by(crate::parts::ArrivingLights::ArrivingReference),
         // Of a ray through surfaces the colours composited front to back in f32: exact where every
         // surface stops a ray.
         loss: mr_core::Loss::RoundingAt(

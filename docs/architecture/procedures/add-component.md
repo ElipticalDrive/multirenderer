@@ -13,9 +13,9 @@ copied from a reference.
    shares, the code is copied from there, or PATTERN is refused and those that can be copied are
    named. It prints the parts that each port of the node type gives or reads in
    the type's other techniques, and the steps below. The copy builds and passes PATTERN's checks
-   until it is rewritten; of a reference it makes a technique, so a new reference states
-   `("is", "reference")` and known answers itself.
-2. Its unit test first: its scalar function against its type's reference, bit for bit, over a few
+   until it is rewritten; of a reference it makes a technique naming it (`tested`), so a new
+   reference states `("is", "reference")` and known answers itself.
+2. Its unit test first: its scalar function against the reference it names, bit for bit, over a few
    thousand made inputs with ties (`use crate::same_bits::{Made, same_bits};`).
 3. Rewrite each marked place and drop its mark: the docs; the facts (cases, regions, knobs, APIs;
    `loss`: `Design` where it is lossy by design, `Rounding` or `RoundingAt` with the largest

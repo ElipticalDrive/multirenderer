@@ -29,15 +29,13 @@ use mr_testing::{around::around, behind_the_output, end, made, structure};
 mr_core::roles! { in { colour } out { truth, levels, colour } }
 
 /// The library with reference `r` giving a truth every word two above its output's, and a copy of
-/// `r` (its own truth not stated) compared with it, named `copy`, stating technique `t`'s
-/// metadata; and the largest distance of the truths given so far, in the type's own steps.
-fn planted(t: &'static str, r: &'static str, copy: &'static str) -> (Library, Arc<AtomicU64>) {
+/// `r` (its own truth not stated) compared with it, named `copy`; and the largest distance of the truths given so far, in the type's own steps.
+fn planted(r: &'static str, copy: &'static str) -> (Library, Arc<AtomicU64>) {
     let far = Arc::<AtomicU64>::default();
     let mut lib = changing::library();
-    let meta = lib.component(t).unwrap().meta;
     let original = lib.components().iter().find(|(n, _)| *n == r).unwrap().1.clone();
     let plain = original.clone();
-    lib.components_mut().push((copy, mr_core::component_maker(move || Component { meta, ..plain() })));
+    lib.components_mut().push((copy, mr_core::component_maker(move || Component { meta: &[], tested: Some(r), ..plain() })));
     for (_, make) in lib.components_mut().iter_mut().filter(|(n, _)| *n == r) {
         let (original, far) = (original.clone(), far.clone());
         *make = mr_core::component_maker(move || {
@@ -96,7 +94,7 @@ fn seen(scores: &[Score]) -> Seen {
 #[test]
 fn a_technique_is_held_to_the_contract_and_scored_against_the_truth() {
     let (t, r) = (KEPT, WHOLE);
-    let (lib, far) = planted(t, r, "a_planted_copy");
+    let (lib, far) = planted(r, "a_planted_copy");
     let copy = seen(&check(&lib, "a_planted_copy", &Sampling::default()));
     assert!(!copy.is_empty(), "the copy gave no score");
     let far = far.load(Ordering::Relaxed);

@@ -43,7 +43,8 @@ mod words {
 
 const FORM: &[MetaField] = &[MetaField::IS_SOURCE];
 const REFERENCE: &[(&str, &str)] = &[("is", "reference")];
-const TECHNIQUE: &[(&str, &str)] = &[("is", "technique")];
+/// Of what is no reference.
+const NONE: &[(&str, &str)] = &[];
 
 fn list(name: &'static str) -> Port {
     mr_parts::planted::list(name, mr_parts::planted::apis(&mr_parts::library())).generators(&["listed"])
@@ -125,12 +126,12 @@ fn adding(meta: &'static [(&'static str, &'static str)], inputs: Vec<(Port, Does
 
 /// Having the required input and three of its own, needing all but the fourth.
 fn whole() -> Component {
-    adding(TECHNIQUE, vec![(list("first"), Adds), (list("second"), Adds), (list("third"), Adds), (list("fourth").optional(), Adds)])
+    adding(NONE, vec![(list("first"), Adds), (list("second"), Adds), (list("third"), Adds), (list("fourth").optional(), Adds)])
 }
 
 /// Having the required input and one of its own, needing the first alone.
 fn bare() -> Component {
-    adding(TECHNIQUE, vec![(list("first"), Adds), (list("second").optional(), Adds)])
+    adding(NONE, vec![(list("first"), Adds), (list("second").optional(), Adds)])
 }
 
 /// The sum of the first two, reusing the one of the run before where they are the same: what it
@@ -155,7 +156,7 @@ impl DynNode for Reusing {
 }
 
 fn reusing(reused: Arc<AtomicU32>) -> Component {
-    let mut c = adding(TECHNIQUE, vec![(list("first"), Adds), (list("second").optional(), Adds), (list("last"), Reads)]);
+    let mut c = adding(NONE, vec![(list("first"), Adds), (list("second").optional(), Adds), (list("last"), Reads)]);
     c.outputs.push(list("next"));
     c.functions[0].writes.push(Write::Output { port: 1, how: mr_core::Out::One });
     c.new = mr_core::node_maker(move |_| Box::new(Reusing(reused.clone())));
@@ -168,7 +169,7 @@ fn library(components: Vec<(&'static str, mr_core::MakeComponent)>) -> Library {
     lib.components_mut().extend([
         ("listed", component_of::<words::Listed<'static>>(listed)),
         // The same as a source a structure may hold, which a generator is not.
-        ("words", component_of::<words::Listed<'static>>(|| Component { meta: TECHNIQUE, ..listed() })),
+        ("words", component_of::<words::Listed<'static>>(|| Component { meta: NONE, ..listed() })),
     ]);
     lib.components_mut().extend(components);
     lib
@@ -229,7 +230,7 @@ fn a_component_states_what_its_type_allows() {
 #[test]
 fn a_role_not_required_has_the_edge_type_its_component_gives_it() {
     fn counted() -> Component {
-        adding(TECHNIQUE, vec![(list("first"), Adds), (list("second").optional(), Adds), (Port::of::<u32>("fourth").optional(), Reads)])
+        adding(NONE, vec![(list("first"), Adds), (list("second").optional(), Adds), (Port::of::<u32>("fourth").optional(), Reads)])
     }
     let lib = library(vec![("whole", of_type(whole)), ("counted", of_type(counted))]);
     assert_eq!(mr_core::meta::refused(&lib), Vec::<String>::new());
@@ -350,7 +351,8 @@ fn a_technique_hands_its_results_on_to_itself() {
 }
 
 fn checked(reference: fn() -> Component, technique: mr_core::MakeComponent) -> Score {
-    let lib = library(vec![("adds_reference", of_type(reference)), ("technique", technique)]);
+    let compared = mr_core::component_maker(move || Component { tested: Some("adds_reference"), ..technique() });
+    let lib = library(vec![("adds_reference", of_type(reference)), ("technique", compared)]);
     let scores = check(&lib, "technique", &Sampling { seeds: vec![1, 2], frames: 2, ways: Sampling::WAYS });
     let [score] = &scores[..] else { panic!("{} scores", scores.len()) };
     score.clone()
@@ -372,9 +374,9 @@ fn an_input_one_of_the_two_lacks_is_fed_to_the_other_alone() {
     fn more(meta: &'static [(&'static str, &'static str)], does: Does) -> Component {
         adding(meta, vec![(list("first"), Adds), (list("second"), Adds), (list("third"), does)])
     }
-    let plainly = || of_type(|| Component { known: mr_core::known_maker(mr_core::known::none), meta: TECHNIQUE, ..plain() });
-    assert_eq!(fraction(&checked(plain, of_type(|| more(TECHNIQUE, Reads)))), 1.0);
-    assert_eq!(fraction(&checked(plain, of_type(|| more(TECHNIQUE, Adds)))), 0.0);
+    let plainly = || of_type(|| Component { known: mr_core::known_maker(mr_core::known::none), meta: NONE, ..plain() });
+    assert_eq!(fraction(&checked(plain, of_type(|| more(NONE, Reads)))), 1.0);
+    assert_eq!(fraction(&checked(plain, of_type(|| more(NONE, Adds)))), 0.0);
     assert_eq!(fraction(&checked(|| more(REFERENCE, Reads), plainly())), 1.0);
     assert_eq!(fraction(&checked(|| more(REFERENCE, Adds), plainly())), 0.0);
 }

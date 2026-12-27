@@ -52,7 +52,7 @@ pub fn component() -> Component {
         knobs: vec![outline::strength(1.0)],
         functions: vec![field::window::function("outlined", &camera_data::PIXELS, vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{outlined}"))],
-        meta: &[("is", "technique"), ("effect", "outlining")],
+        tested: mr_core::tested_by(crate::parts::Tone::SobelReference),
         // Rounding: the measure of a strong edge is a sum in another order than the reference's,
         // its rounding scaled by the pixel: 40 steps seen on the CPU and llvmpipe, 44 on NVIDIA.
         loss: mr_core::Loss::Rounding(&[("cpu", 40), ("gpu", 44)]),
@@ -71,7 +71,7 @@ pub fn component() -> Component {
 | `knobs` | a name, a default, a range and a sentence each | a setting on the command line, a slider in the editor |
 | `functions` | it runs once per pixel of the view and reads the colours anywhere | order, fusion, splitting, and skipping it when nothing changed |
 | `code` | the WGSL text, and the name of the Rust function | it runs on both devices |
-| `meta` | it is a technique, and its effect is outlining | it is checked against the reference of that effect |
+| `tested` | the reference it is compared with | it is checked against that one, which says what its job is: outlining |
 | `loss` | how far its rounding may be from the reference's | a larger difference is reported |
 
 There is no loop over the pixels here, no buffer, no transfer to the GPU and no test against the

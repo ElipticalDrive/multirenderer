@@ -4,7 +4,7 @@
 use std::{any::Any, sync::Arc};
 
 use super::{Defined, Definition, Part, Placed};
-use crate::{Access, Component, Domain, DynNode, FnDecl, Io, Library, MetaField, MetaValue, InputRole, NodeType, Out, OutputRole, Port, PortRole};
+use crate::{Access, Component, Domain, DynNode, FnDecl, Io, Library, MetaField, InputRole, NodeType, Out, OutputRole, Port, PortRole};
 
 /// A conversion a program defines: a struct whose fields are its settings, placed by
 /// [`Structure::add`](super::Structure::add), each value placed a component of its own. Its code
@@ -52,15 +52,9 @@ pub trait Converted<'s>: Placed<'s> {
     fn give(gives: Self::Gives, io: &mut Io);
 }
 
-/// The form of the metadata of a conversion's type: unchecked where its component states
-/// nothing, as every conversion's does.
-pub const CONVERSION_FORM: &[MetaField] = &[MetaField {
-    name: "is",
-    doc: "Unchecked, a reference of the type, or a technique compared with one.",
-    values: &[MetaValue { name: "unchecked", meaning: None }, MetaValue::REFERENCE, MetaValue::TECHNIQUE],
-    default: Some("unchecked"),
-    subtype: false,
-}];
+/// The form of the metadata of a conversion's type: unchecked where its component names no
+/// reference.
+pub const CONVERSION_FORM: &[MetaField] = &[MetaField::IS_REFERENCE];
 
 /// A node of a conversion.
 struct Running<C>(C);

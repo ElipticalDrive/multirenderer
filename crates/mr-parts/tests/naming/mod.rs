@@ -194,6 +194,14 @@ pub fn names_value(code: &str, name: &str) -> bool {
     })
 }
 
+/// `code` without the references it names in saying what tests it (`tested_by(..)`): the one place
+/// where a component names another, held to be a reference of its type by the library's refusal.
+fn but_its_reference(code: &str) -> String {
+    let mut parts = code.split("tested_by(");
+    let first = parts.next().unwrap_or_default().to_string();
+    parts.fold(first, |all, p| all + "tested_by(" + p.split_once(')').map_or("", |(_, rest)| rest))
+}
+
 /// Every file under `root` that names a part it may not name.
 pub fn violations(root: &Path) -> Vec<String> {
     violations_of(root, None)
@@ -229,6 +237,9 @@ pub fn violations_typed(root: &Path, only: Option<(&str, &str)>, types: &[(&str,
         let mut code = code_of(&fs::read_to_string(file).unwrap_or_default());
         if PROGRAMS.iter().any(|p| file.starts_with(root.join(p))) || states_structures(file.strip_prefix(root).unwrap()) {
             code = code.replace('"', " ");
+        }
+        if file.starts_with(root.join(PARTS).join("components")) {
+            code = but_its_reference(&code);
         }
         for (kind, name, dir) in &parts {
             if !own && only.is_some_and(|o| o != (*kind, name.as_str())) {

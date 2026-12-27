@@ -35,7 +35,7 @@ fn frame(g: &BuiltStructure, on: bool) -> Option<(Vec<StoredOutput>, Removed)> {
 /// The library's vignetting technique with a knob for its strength, by what it states.
 fn vignetting(lib: &mr_core::Library) -> String {
     let stated = |c: &mr_core::Component| {
-        c.meta.contains(&("effect", "vignetting")) && c.meta.contains(&("is", "technique")) && c.knobs.iter().any(|k| k.name == "strength")
+        c.tested.is_some() && mr_core::meta::job(&lib.made(), c).contains(&("effect", "vignetting")) && c.knobs.iter().any(|k| k.name == "strength")
     };
     let found = lib.components().iter().map(|(n, _)| *n).find(|n| lib.component(n).is_some_and(|c| stated(&c)));
     found.expect("a vignetting technique").to_string()

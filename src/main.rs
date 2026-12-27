@@ -835,11 +835,11 @@ fn fuzz(names: &[String]) -> Result<(), String> {
     }
 }
 
-/// What the line of part `name` ends with where it is a component of `lib`: its metadata as stated
-/// (`is=technique ...`), then the corner cases of its type its checks leave untested.
+/// What the line of part `name` ends with where it is a component of `lib`: what it is within
+/// its node type (`tested by=... ...`), then the corner cases of its type its checks leave untested.
 fn stated(lib: &mr_core::Library, name: &str) -> String {
     let Some(c) = lib.component(name) else { return String::new() };
-    let meta: String = c.meta.iter().map(|(k, v)| format!(" {k}={v}")).collect();
+    let meta: String = mr_core::meta::facts(&lib.made(), &c).iter().map(|(k, v)| format!(" {k}={v}")).collect();
     let mark = mr_core::check::not_fully_tested(&mr_core::check::untested(lib, name, &c));
     meta + &mark.map_or(String::new(), |m| format!(" ({m})"))
 }
@@ -1190,7 +1190,7 @@ mod tests {
     use super::*;
 
     /// A component's line names the corner cases it is not tested at, here of one not saying what
-    /// it gives there, behind its metadata; of one fully tested, its metadata alone.
+    /// it gives there, behind the reference it names; of one fully tested, that reference alone.
     #[test]
     fn a_components_line_names_the_corner_cases_it_is_not_tested_at() {
         let lib = mr_parts::library();
@@ -1200,7 +1200,7 @@ mod tests {
         let mut planted = lib.clone();
         planted.components_mut().push(("unsaid", mr_core::component_maker(move || unsaid.clone())));
         let (whole, marked) = (stated(&lib, saying), stated(&planted, "unsaid"));
-        assert!(whole.contains(" is=") && !whole.contains('('), "{whole}");
+        assert!(whole.contains(" tested by=") && !whole.contains('('), "{whole}");
         let mark = marked.strip_prefix(&whole).unwrap_or_else(|| panic!("{marked}"));
         assert!(mark.starts_with(" (not fully tested: case ") && mark.ends_with("(it states no answer))"), "{mark}");
         assert_eq!(stated(&lib, "no such part"), "");

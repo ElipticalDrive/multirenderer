@@ -650,18 +650,16 @@ fn stating(c: &mr_core::Component, field: &'static str, value: &'static str) -> 
     mr_core::component_maker(move || c.clone())
 }
 
-/// A new value of a subtype arrives with its reference and touches no file of its type: of the
-/// first technique with inputs whose type has a subtype field and has references of more than
-/// one value of it, planted beside the library (no type changed) a copy of its reference
-/// stating a value no part states (first in the library's order) and a copy of the technique
-/// stating it. Both are taken, and the copy is checked against the planted reference only,
-/// scoring as the technique does against its own; a copy stating a value no reference states
-/// is refused naming the value.
+/// A new job of a type arrives with its reference and touches no file of its type: of the first
+/// technique with inputs whose type has a subtype field and has references of more than one value
+/// of it, planted beside the library (no type changed) a copy of its reference stating a value no
+/// part states (first in the library's order) and a copy of the technique naming it. Both are
+/// taken, the copy does that job and is checked against the planted reference only, scoring as the
+/// technique does against its own.
 #[test]
-fn a_new_subtype_value_arrives_with_its_reference() {
+fn a_new_job_arrives_with_its_reference() {
     use mr_core::Meaning;
     const NEW: &str = "planted_new";
-    const UNDECLARED: &str = "planted_undeclared";
     let lib = mr_parts::library();
     let made = lib.made();
     let subtype_of = |p: &mr_core::meta::Part| made.types[p.ty?].1.form.iter().find(|f| f.subtype).map(|f| f.name);
@@ -684,7 +682,9 @@ fn a_new_subtype_value_arrives_with_its_reference() {
     println!("{}: `{field}` of {:?}, reference {reference}", p.name, values(p, field));
     let mut planted = lib.clone();
     planted.components_mut().insert(0, ("reference_b", stating(&r, field, NEW)));
-    planted.components_mut().push(("technique_b", stating(&p.component, field, NEW)));
+    let c = mr_core::Component { tested: Some("reference_b"), ..p.component.clone() };
+    planted.components_mut().push(("technique_b", mr_core::component_maker(move || c.clone())));
+    assert_eq!(mr_core::meta::job(&planted.made(), &planted.component("technique_b").unwrap()), [(field, NEW)]);
     let types = |l: &mr_core::Library| l.types().iter().map(|(n, f)| (*n, *f as usize)).collect::<Vec<_>>();
     assert_eq!(types(&planted), types(&lib), "no node type changed");
     assert_eq!(mr_core::meta::refused(&planted), Vec::<String>::new());
@@ -699,9 +699,4 @@ fn a_new_subtype_value_arrives_with_its_reference() {
     }
     let compared = |s: &mr_core::check::Score| s.outcome.as_ref().is_ok_and(|i| i.total > 0);
     assert!(b.iter().any(compared), "technique_b compared nothing");
-    planted.components_mut().push(("technique_c", stating(&p.component, field, UNDECLARED)));
-    let c = planted.component("technique_c").unwrap();
-    let why = mr_core::meta::refusal(&planted, "technique_c", &c).expect("refused");
-    println!("{why}");
-    assert!(why.contains(&format!("`{field}` states `{UNDECLARED}`")) && why.contains(NEW), "{why}");
 }

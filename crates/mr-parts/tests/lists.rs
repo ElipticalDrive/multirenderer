@@ -415,7 +415,7 @@ fn a_list_declared_as_one_value_is_refused() {
     // Whether an input is a list is its component's to say: another of the type takes one value.
     let mut lib = library();
     fn plain() -> Component {
-        Component { inputs: vec![words("in").optional()], meta: &[("is", "technique")], ..merge() }
+        Component { inputs: vec![words("in").optional()], ..merge() }
     }
     lib.components_mut().push(("plain", mr_core::component_of::<Merged>(plain)));
     let why = mr_core::meta::refused(&lib).join("\n");
@@ -493,7 +493,8 @@ fn summed_text(wrong: u32, code: &'static str) -> Component {
     Component {
         functions: vec![f],
         code: vec![(apis().1, code)],
-        meta: &[("is", "technique")],
+        meta: &[],
+        tested: Some("summed"),
         known: mr_core::known_maker(mr_core::known::none),
         new: mr_core::node_maker(move |k| Box::new(Sum { members: k.members_read(In::r#in), wrong })),
         ..summed()

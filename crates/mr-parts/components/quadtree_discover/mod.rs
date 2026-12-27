@@ -207,7 +207,7 @@ pub fn component() -> Component {
             ("wgsl", WGSL),
             ("scalar", ray_query::holdings_code!("discover", ["sight"], "hits", "query")),
         ],
-        meta: &[("is", "technique")],
+        tested: mr_core::tested_by(crate::parts::TiledHits::QuarterRays),
         cases: mr_core::Cases { keeps: camera::AS_ROUNDED.to_vec(), ..Default::default() },
         known: mr_core::known_maker(known::answers),
         loss: ray_query::CAST_ON_DEVICE,

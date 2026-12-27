@@ -66,7 +66,7 @@ pub fn component() -> Component {
         outputs: vec![field::port::<Rgb8>(Out::colour).carries(In::colour)],
         functions: vec![field::map::function("dithered", In::colour, In::view, Out::colour, &camera_data::PIXELS)],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{dithered}"))],
-        meta: &[("is", "technique")],
+        tested: mr_core::tested_by(crate::parts::Quantised::DitherReference),
         ..Component::new(
             "Ordered dithering: each channel in [0, 1] to the level floor(255 c + (M + 1/2) / 16), M of the 4x4 Bayer matrix.",
             mr_core::node_maker(|_| Box::new(Node)),

@@ -67,7 +67,7 @@ fn far(reference: fn() -> Component) -> ([f64; 2], Vec<mr_core::guard::Recorded>
     let (_, make) = lib.components_mut().iter_mut().find(|(n, _)| *n == own()).expect("in the library");
     *make = mr_core::component_maker(reference);
     lib.components_mut().push(("a_planted_technique", mr_core::component_maker(move || {
-        let mut c = Component { meta: &[("is", "technique")], known: mr_core::known_maker(Vec::new), code: vec![], ..reference() };
+        let mut c = Component { meta: &[], tested: Some(own()), known: mr_core::known_maker(Vec::new), code: vec![], ..reference() };
         c.outputs.truncate(1);
         c.functions.truncate(1);
         c

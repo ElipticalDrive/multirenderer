@@ -46,9 +46,9 @@
   reference has to do is follow the contract: one made for a component may require an input that is
   not common, and need not behave right with it unconnected (owner, 2026-12-27). A new node type is
   made only where no existing one covers the job: no two types are redundant (owner, 2026-12-23).
-- What a component is within its node type (the type's reference, or one compared with it) is a
-  value the component itself states. The checks act on that value, never on the component's name
-  (owner, 2026-12-01).
+- Each node names its reference of choice in its metadata, or none, which says that it is untested.
+  It must follow that reference and may deviate everywhere else. The checks act on that statement
+  (owner, 2026-12-27).
 - A node type defines a set of metadata present in every node of that type, describing what each one
   is; whether a node is a reference lives there. The node type describes the form of that metadata,
   and each node has its own value of it (owner, 2026-12-01).

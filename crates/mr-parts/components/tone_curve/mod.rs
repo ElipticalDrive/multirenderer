@@ -57,7 +57,7 @@ pub fn component() -> Component {
         knobs: vec![white::white(2.0)],
         functions: vec![field::map::function("toned", In::colour, In::view, Out::colour, &camera_data::PIXELS)],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{Node::toned}"))],
-        meta: &[("is", "technique"), ("effect", "curve")],
+        tested: mr_core::tested_by(crate::parts::Tone::ToneReference),
         ..Component::new(
             "A tone curve: each channel c >= 0 to c (1 + c / white²) / (1 + c); white becomes 1.",
             mr_core::node_maker(|k| {

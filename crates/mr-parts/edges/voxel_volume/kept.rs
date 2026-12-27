@@ -445,7 +445,6 @@ pub(crate) fn component_of<T: Layout>(
         .collect(),
         outputs,
         code,
-        meta: &[("is", "technique")],
         ..Component::new(doc, mr_core::node_maker(|_| Box::new(Kept::<T>::default())))
     }
 }

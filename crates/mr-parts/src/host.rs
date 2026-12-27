@@ -614,8 +614,8 @@ const FAILED: &str = "failed: ";
 /// The checks of what `a`'s program defines. Its components, each as a component of the library is
 /// checked: the library takes it ([`meta::refusal`]), every feature it declares can be on
 /// ([`check::never_on`]), what is warned of its knobs is said ([`unstated`]), it declares the state it reads
-/// ([`check::state_reads`]), it answers alike given back what it kept on disk ([`check::given_back`]), and, where some reference of its type judges it, its check against
-/// that reference at every placement its code offers ([`check::check`], over `sampling`), each
+/// ([`check::state_reads`]), it answers alike given back what it kept on disk ([`check::given_back`]), and, where it names its reference, or some judge the source it is, its check against
+/// that one at every placement its code offers ([`check::check`], over `sampling`), each
 /// score judged by the loss the component states alone ([`guard::beyond_loss`]: one not reachable on
 /// this machine is no failure). One no reference judges meets the first four. Each way it gives a
 /// node of its own is held to what it says it loses, as a type's is ([`check::own_way_round_trips`]),
@@ -645,7 +645,7 @@ pub fn checks(a: &Assembled, sampling: &Sampling) -> Checked {
             continue;
         }
         if !check::has_reference(lib, &c) {
-            out.lines.push(format!("{name}: no reference of its type judges it: checked by its declaration alone"));
+            out.lines.push(format!("{name}: no reference judges it: checked by its declaration alone"));
             continue;
         }
         for s in check::check(lib, name, sampling) {

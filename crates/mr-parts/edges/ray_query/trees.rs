@@ -115,7 +115,6 @@ pub fn declared(
             },
         ],
         code: vec![("wgsl", wgsl), ("scalar", scalar)],
-        meta: &[("is", "technique")],
         cases: mr_core::Cases {
             // Of items met at one distance the one whose computed t rounds lower is hit (of
             // equal ones the first listed).

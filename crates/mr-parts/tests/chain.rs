@@ -87,11 +87,16 @@ fn effect_where(fits: impl Fn(&Component) -> bool) -> String {
     effects.filter_map(|n| Some((n, lib.component(n)?))).find(|(_, c)| carrying(c) && fits(c)).unwrap().0.into()
 }
 
+/// What job of its type `c` does, as its reference says.
+fn job(c: &Component) -> Vec<(&'static str, &'static str)> {
+    mr_core::meta::job(&mr_parts::library().made(), c)
+}
+
 /// The tone curve whose words state the curve this file works on the host, computed (its one
 /// knob `white`; a table of it has more).
 fn curve(c: &Component) -> bool {
     let computed = c.knobs.len() == 1;
-    c.meta.contains(&("effect", "curve")) && c.doc.contains("c (1 + c / white²) / (1 + c)") && computed
+    job(c).contains(&("effect", "curve")) && c.doc.contains("c (1 + c / white²) / (1 + c)") && computed
 }
 
 /// An effect with an input of the type it gives other than the one it carries: its history.
@@ -232,7 +237,7 @@ fn accumulating(g: &BuiltStructure, fits: impl Fn(&Component) -> bool) -> Vec<Ef
 fn a_history_begins_with_the_frames_own_colours() {
     let g = structure("spine");
     let Some(given) = outputs(&g) else { return };
-    let effects = accumulating(&g, |c| c.meta.contains(&("rejection", "none")));
+    let effects = accumulating(&g, |c| job(c).contains(&("rejection", "none")));
     let first = Chain::new(mr_parts::library(), effects).frame(&g, &given, &[view(&g)]).unwrap();
     assert!(first.words == given[0].words, "the first frame is not the colours given");
 }

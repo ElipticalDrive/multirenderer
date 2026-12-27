@@ -151,7 +151,7 @@ pub fn component() -> Component {
             },
         ],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{camera}"))],
-        meta: &[("is", "technique"), ("projection", "orthographic")],
+        tested: mr_core::tested_by(crate::parts::ViewCamera::OrthographicReference),
         loss: mr_core::Loss::Rounding(&[("cpu", 2), ("gpu", 4)]),
         ..Component::new(
             "An orthographic camera as the camera data gives it (pose, lens shift, the view's height); y is up.",

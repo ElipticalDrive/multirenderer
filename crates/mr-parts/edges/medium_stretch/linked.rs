@@ -66,7 +66,7 @@ fn a_feature_changing_nothing_is_stated_by_the_code_alone() {
         *text = format!("{EMPTY}{text}").leak();
     }
     let with = |code: Vec<(&'static str, &'static str)>, new: Option<mr_core::MakeNode>| {
-        let c = Component { code, new: new.unwrap_or(told.new.clone()), meta: &[("is", "technique"), ("scattering", "told")], ..told.clone() };
+        let c = Component { code, new: new.unwrap_or(told.new.clone()), meta: &[], tested: Some("lit_medium_reference"), ..told.clone() };
         let mut lib = lib.clone();
         lib.components_mut().push(("planted_stretch", mr_core::component_maker(move || c.clone())));
         lib

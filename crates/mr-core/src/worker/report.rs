@@ -126,6 +126,8 @@ pub struct Declared {
     pub knobs: Vec<KnobDecl>,
     /// What it is within its node type ([`Component::meta`]).
     pub meta: &'static [(&'static str, &'static str)],
+    /// The reference it names ([`Component::tested`]).
+    pub tested: Option<&'static str>,
 }
 
 /// A port of a [`Declared`] component: what is its own; what is its type's (how its values are
@@ -178,6 +180,7 @@ impl Declared {
             outputs: c.outputs.iter().map(port).collect(),
             knobs: c.knobs.clone(),
             meta: c.meta,
+            tested: c.tested,
         }
     }
 
@@ -198,6 +201,7 @@ impl Declared {
             outputs: self.outputs.iter().map(port).collect(),
             knobs: self.knobs.clone(),
             meta: self.meta,
+            tested: self.tested,
             ..Component::new(self.doc, crate::node_maker(move |_| panic!("component `{name}` runs in its program's worker only")))
         }
     }
@@ -335,7 +339,8 @@ pub(super) fn declared_out(m: Out, d: &Declared) -> Out {
     };
     let m = count(count(option(m.str(d.name).str(d.doc), &d.node_type, |m, t| m.str(t)), &d.inputs, port), &d.outputs, port);
     let m = count(m, &d.knobs, knob_out);
-    count(m, d.meta, |m, (field, value)| m.str(field).str(value))
+    let m = count(m, d.meta, |m, (field, value)| m.str(field).str(value));
+    option(m, &d.tested, |m, r| m.str(r))
 }
 
 /// A declaration reported ([`declared_out`]).
@@ -349,7 +354,7 @@ pub(super) fn declared_in(m: &mut In) -> io::Result<Declared> {
     let (inputs, outputs) = (list(m, port)?, list(m, port)?);
     let knobs = list(m, knob_in)?;
     let meta = kept_slice(list(m, |m| Ok((m.name()?, m.name()?)))?);
-    Ok(Declared { name, doc, node_type, inputs, outputs, knobs, meta })
+    Ok(Declared { name, doc, node_type, inputs, outputs, knobs, meta, tested: optional(m, In::name)? })
 }
 
 /// The declaration `c` of a choice reported.
@@ -479,7 +484,8 @@ mod tests {
             outputs: vec![Port { carries: vec!["a"], ..Port::of::<f32>("b") }],
             // One stating no default is told from one stating 0.
             knobs: vec![knob, KnobDecl { name: "unstated", default: None, ..knob }, KnobDecl { name: "zero", default: Some(0.0), ..knob }],
-            meta: &[("is", "technique")],
+            meta: &[("made", "by hand")],
+            tested: Some("exact"),
             ..Component::new("Gives b.", crate::node_maker(|_| unimplemented!()))
         };
         let declared = Declared::of("mine", &c, &types(|| NodeType { is: Some(TypeId::of::<u32>()), ..Default::default() }));
@@ -492,7 +498,7 @@ mod tests {
         let ports = |c: &Component| c.inputs.iter().chain(&c.outputs).map(|p| (p.name, p.ty_name, p.need, p.starts_as, p.kept_as, p.reads_own, p.carries.clone())).collect::<Vec<_>>();
         assert_eq!(ports(&held), ports(&c));
         assert_eq!((declared.node_type, held.is), (Some("numbers"), Some(TypeId::of::<f32>())));
-        assert_eq!((held.doc, held.knobs, held.meta), (c.doc, c.knobs, c.meta));
+        assert_eq!((held.doc, held.knobs, held.meta, held.tested), (c.doc, c.knobs, c.meta, c.tested));
     }
 
     /// A choice's declaration comes back equal, and as a choice of another library it reads the

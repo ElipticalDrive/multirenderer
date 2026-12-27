@@ -285,7 +285,7 @@ def self_check():
         # A reference of a type there was judges its techniques; written here or declared elsewhere.
         (["nodes/fresh"], {node: "takes", own: of("shade", is_reference)}, {}, True),
         (["nodes/fresh"], {node: "takes", own: of("shade", "crate::edges::light::reference()")}, {}, True),
-        (["nodes/fresh"], {node: "takes", own: of("shade", 'meta: &[("is", "technique")]')}, {}, False),
+        (["nodes/fresh"], {node: "takes", own: of("shade", "tested: mr_core::tested_by(crate::parts::Shade::Plain),")}, {}, False),
         # A type that a source's type there was says checks it.
         (["nodes/fresh"], {node: "gives { breaches: contract::Value }"}, source, True),
         (["nodes/fresh"], {node: "takes"}, {"crates/mr-parts/nodes/source/mod.rs": "checked_by: vec![]"}, True),

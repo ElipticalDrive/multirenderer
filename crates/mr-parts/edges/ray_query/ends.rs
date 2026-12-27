@@ -36,7 +36,8 @@ fn planted(reference: Component, out: LeavesOut) -> Component {
                 }
             })
         }),
-        meta: &[("is", "technique")],
+        meta: &[],
+        tested: reference.listed,
         knobs: vec![],
         known: mr_core::known_maker(mr_core::known::none),
         cases: Cases::default(),

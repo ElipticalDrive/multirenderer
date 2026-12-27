@@ -97,7 +97,7 @@ pub fn component() -> Component {
         outputs: vec![faces::port(Out::faces)],
         knobs: vec![KnobDecl { name: "update", default: Some(1.0), doc: "1 patches the faces around each change, 0 finds them all afresh", modes: &[Mode { value: 1.0, name: "patch" }, Mode { value: 0.0, name: "rebuild" }], ..KnobDecl::NONE }],
         functions: vec![geometry::from_changes("faces", In::changes, Out::faces)],
-        meta: &[("is", "technique")],
+        tested: mr_core::tested_by(crate::parts::ChangesFaces::FaceList),
         ..Component::new(
             "Every side of a solid cell facing an empty one, from the world's changes.",
             mr_core::node_maker(|k: &Knobs| Box::new(Node { patch: k.get("update") != 0.0, ..Node::default() })),

@@ -167,7 +167,7 @@ pub fn component() -> Component {
             },
         ],
         code: vec![("wgsl", WGSL)],
-        meta: &[("is", "technique")],
+        tested: mr_core::tested_by(crate::parts::ChangesQuery::CellWalk),
         // It meets cells as closed boxes by distances the device's division rounds, so a cell
         // only touched is hit or not, and of faces met at once any is crossed first.
         cases: ray_query::Rules::boxes(),

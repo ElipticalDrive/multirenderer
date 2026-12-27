@@ -57,7 +57,7 @@ pub fn component() -> Component {
             ..FnDecl::new("cast", Domain::Open)
         }],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{cast}"))],
-        meta: &[("is", "technique")],
+        tested: mr_core::tested_by(crate::parts::QueryPair::NearestOf),
         cases: mr_core::Cases { keeps: vec![mr_core::Keeps { case: "join", mode: "first", ..Default::default() }], ..Default::default() },
         // The queries it asks round on a GPU, itself nothing: over cells by 2 steps, over
         // triangles the distance by 2931 where the ray grazes one, seen on NVIDIA.

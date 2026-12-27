@@ -4,5 +4,8 @@
 pub type Is<'s> = crate::nodes::triangles_query::TrianglesQuery<'s>;
 
 pub fn component() -> mr_core::Component {
-    crate::edges::ray_query::generators::tried_query::technique()
+    mr_core::Component {
+        tested: mr_core::tested_by(crate::parts::TrianglesQuery::TriangleWalk),
+        ..crate::edges::ray_query::generators::tried_query::technique()
+    }
 }

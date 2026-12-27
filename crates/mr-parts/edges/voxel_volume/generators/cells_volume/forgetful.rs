@@ -73,7 +73,8 @@ fn a_storage_keeping_what_left_or_was_replaced_is_found() {
     const PASSING: &str = "passing_cells";
     let with = |fault: Option<Takes>, passing: bool| {
         let mut lib = crate::library();
-        let mut whole = Component { meta: &[("is", "technique")], ..super::reference() };
+        let judge = lib.made().of_type("changes_volume").find(|p| p.meaning == Some(mr_core::Meaning::Reference)).map(|p| p.name);
+        let mut whole = Component { meta: &[], tested: judge, ..super::reference() };
         // Its volume alone, which the check asks around the origin.
         whole.inputs.truncate(1);
         whole.outputs.truncate(1);

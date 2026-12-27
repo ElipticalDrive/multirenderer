@@ -30,7 +30,7 @@ fn download(_: &[u32], _: Option<Value>, _: mr_core::PartBits) -> Value {
 fn same(a: &Component, b: &Component) -> bool {
     let d = |c: &Component| {
         format!(
-            "{} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {}",
+            "{} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {}",
             c.doc,
             c.inputs,
             c.outputs,
@@ -38,6 +38,7 @@ fn same(a: &Component, b: &Component) -> bool {
             c.functions,
             c.code,
             c.meta,
+            c.tested,
             c.cases,
             c.loss,
             (c.known)().len()
@@ -57,7 +58,6 @@ fn a_declaration_of_only_the_required_fields_equals_the_one_written_in_full() {
             pure: false,
             ..FnDecl::new("give", Domain::Once)
         }],
-        meta: &[("is", "technique")],
         ..Component::new("Gives a number.", new.clone())
     };
     let full = Component {
@@ -79,7 +79,9 @@ fn a_declaration_of_only_the_required_fields_equals_the_one_written_in_full() {
         }],
         new,
         code: vec![],
-        meta: &[("is", "technique")],
+        meta: &[],
+        tested: None,
+        listed: None,
         probes: None,
         known: known_maker(known::none),
         cases: Cases { covers: vec![], rank: None, keeps: vec![], own: vec![] },
@@ -127,48 +129,62 @@ fn stating(meta: &'static [(&'static str, &'static str)]) -> Component {
     Component { is: number(), outputs: vec![Port::of::<u32>(Out::out.name())], functions: vec![give], meta, ..Component::new("Gives a number.", maker()) }
 }
 
+/// One compared with the reference `truth`.
+fn named() -> Component {
+    Component { tested: Some("truth"), ..stating(&[]) }
+}
+
 #[test]
 fn a_metadata_field_with_a_default_may_go_unstated() {
     let t = typed();
-    assert_eq!(meta::fit(&t, &[("is", "technique")]), Ok(Some(Meaning::Compared)));
-    assert_eq!(meta::fit(&t, &[("is", "technique")]), meta::fit(&t, &[("is", "technique"), ("subtype", "plain")]));
+    assert_eq!(meta::fit(&t, &[]), Ok(None));
+    assert_eq!(meta::fit(&t, &[]), meta::fit(&t, &[("subtype", "plain")]));
     assert_eq!(meta::fit(&t, &[("is", "reference"), ("subtype", "odd")]), Ok(Some(Meaning::Reference)));
     let wrong = NodeType {
         form: &[MetaField { name: "subtype", values: &[MetaValue { name: "plain", meaning: None }], default: Some("odd"), ..MetaField::NONE }],
         ..typed()
     };
     assert_eq!(meta::fit(&wrong, &[]), Err("its type's field `subtype` defaults to `odd`, a value it does not allow (it allows: plain)".into()));
-    let lib = Library::new(vec![("number", mr_core::component_maker(|| stating(&[("is", "technique")])))], vec![("number", typed)], vec![]);
+    let lib = Library::new(vec![("number", mr_core::component_maker(named)), ("truth", mr_core::component_maker(|| stating(&[("is", "reference")])))], vec![("number", typed)], vec![]);
     assert!(meta::refused(&lib).is_empty(), "{:?}", meta::refused(&lib));
     assert_eq!(meta::meaning(&lib, &lib.component("number").unwrap()), Some(Meaning::Compared));
 }
 
 #[test]
 fn a_metadata_field_without_a_default_is_still_required() {
-    let t = typed();
-    assert_eq!(meta::fit(&t, &[("subtype", "odd")]), Err("it states no value of field `is`".into()));
-    let lib = Library::new(vec![("number", mr_core::component_maker(|| stating(&[("subtype", "odd")])))], vec![("number", typed)], vec![]);
+    fn sorted() -> NodeType {
+        const SORT: MetaField = MetaField { name: "sort", values: &[MetaValue { name: "odd", meaning: None }], ..MetaField::NONE };
+        NodeType { form: &[MetaField::IS_COMPARED, SORT], ..typed() }
+    }
+    assert_eq!(meta::fit(&sorted(), &[("is", "reference")]), Err("it states no value of field `sort`".into()));
+    // One whose values say what a component is to the checks is stated by those that are one.
+    assert_eq!(meta::fit(&sorted(), &[("sort", "odd")]), Ok(None));
+    let lib = Library::new(vec![("number", mr_core::component_maker(|| stating(&[("is", "reference")])))], vec![("number", sorted)], vec![]);
     assert_eq!(
         meta::refused(&lib),
-        vec!["component `number`: its metadata does not fit the form of its node type `number`: it states no value of field `is`".to_string()]
+        vec!["component `number`: its metadata does not fit the form of its node type `number`: it states no value of field `sort`".to_string()]
     );
 }
 
-/// A subtype field lists no values and no default: any value a node states fits the form (the
-/// values that exist are those its type's references state), and a form listing values or a
+/// A subtype field lists no values and no default: any value a reference states fits the form, and
+/// it states one; what names its reference states none, that one saying it of both; and a form listing values or a
 /// default of a subtype is refused.
 #[test]
 fn a_subtype_field_takes_any_value_and_lists_none() {
     const KIND: MetaField = MetaField { name: "kind", doc: "A subtype.", subtype: true, ..MetaField::NONE };
     let t = NodeType { form: &[MetaField::IS_COMPARED, KIND], ..typed() };
-    assert_eq!(meta::fit(&t, &[("is", "technique"), ("kind", "anything")]), Ok(Some(Meaning::Compared)));
-    assert_eq!(meta::fit(&t, &[("is", "technique")]), Err("it states no value of field `kind`".into()));
+    assert_eq!(meta::fit(&t, &[("is", "reference"), ("kind", "anything")]), Ok(Some(Meaning::Reference)));
+    assert_eq!(meta::fit(&t, &[("is", "reference")]), Err("it states no value of field `kind`".into()));
+    assert_eq!(meta::means(&t, &named()), Ok(Some(Meaning::Compared)));
+    assert_eq!(meta::means(&t, &stating(&[])), Ok(None));
+    let both = Component { meta: &[("kind", "a")], ..named() };
+    assert_eq!(meta::means(&t, &both), Err("it states `kind` `a` and names the reference `truth`, which says that of both".into()));
     let said = "its type's field `kind` is a subtype, whose values are those its references declare, yet it lists values or a default of its own";
     const LISTING: MetaField = MetaField { values: &[MetaValue { name: "a", meaning: None }], ..KIND };
     const DEFAULTING: MetaField = MetaField { default: Some("a"), ..KIND };
     for f in [LISTING, DEFAULTING] {
         let form: &'static [MetaField] = Box::leak(vec![MetaField::IS_COMPARED, f].into_boxed_slice());
-        assert_eq!(meta::fit(&NodeType { form, ..typed() }, &[("is", "technique"), ("kind", "a")]), Err(said.into()));
+        assert_eq!(meta::fit(&NodeType { form, ..typed() }, &[("is", "reference"), ("kind", "a")]), Err(said.into()));
     }
 }
 
@@ -317,10 +333,11 @@ fn a_number_no_check_could_try_beyond_its_default_is_refused() {
     const NAMED: KnobDecl = KnobDecl { modes: &[mr_core::Mode { value: 1.0, name: "on" }], ..BARE };
     const RANK: mr_core::Rank = mr_core::Rank { knob: "bare", most: 2 };
     let refused = |is: &'static str, knob: KnobDecl, rank: Option<mr_core::Rank>| {
-        let meta: &'static [(&str, &str)] = Box::leak(Box::new([("is", is)]));
+        let meta: &'static [(&str, &str)] = if is == "technique" { &[] } else { Box::leak(Box::new([("is", is)])) };
         let cases = Cases { rank, ..Default::default() };
-        let c = Component { knobs: vec![knob], cases, ..stating(meta) };
-        let lib = Library::new(vec![("number", mr_core::component_maker(move || c.clone()))], vec![("number", typed)], vec![]);
+        let c = Component { knobs: vec![knob], cases, tested: (is == "technique").then_some("truth"), ..stating(meta) };
+        let truth = mr_core::component_maker(|| stating(&[("is", "reference")]));
+        let lib = Library::new(vec![("number", mr_core::component_maker(move || c.clone())), ("truth", truth)], vec![("number", typed)], vec![]);
         meta::refused(&lib).into_iter().filter(|why| why.contains("its knob `bare` states neither a range")).collect::<Vec<_>>()
     };
     for is in ["technique", "reference"] {
@@ -375,7 +392,7 @@ fn tinted() -> NodeType {
 /// is asked for `narrow` alone.
 #[test]
 fn a_type_with_parts_without_narrow_or_to_is_refused_with_its_name() {
-    let giving = |code: &'static str| Component { outputs: vec![parted(code)], ..stating(&[("is", "technique")]) };
+    let giving = |code: &'static str| Component { outputs: vec![parted(code)], ..stating(&[]) };
     let lib = |code: &'static str| Library::new(vec![("tinted", mr_core::component_maker(move || giving(code)))], vec![("tinted", tinted)], fusing());
     let refused = meta::refused(&lib("m::{at}"));
     assert_eq!(refused.len(), 1, "{refused:?}");
@@ -412,7 +429,6 @@ fn user(domain: Domain, how: mr_core::Out, code: &'static str, port: &'static st
         outputs: vec![Port::of::<u32>(Out::out.name()).code("host", port)],
         functions: vec![f],
         code: vec![("host", code)],
-        meta: &[("is", "technique")],
         ..Component::new("Passes a number.", maker())
     }
 }
@@ -613,7 +629,7 @@ fn a_value_of_the_run_before_is_of_another_input_of_its_type() {
         let own = || {
             let words = ["a", "b", "c", "d"].map(Port::of::<u32>);
             let own = [Port::of::<f32>("x"), Port::of::<u32>("l").list().optional(), Port::of::<f32>("y").optional()];
-            Component { inputs: words.into_iter().chain(own).collect(), ..stating(&[("is", "technique")]) }
+            Component { inputs: words.into_iter().chain(own).collect(), ..stating(&[]) }
         };
         meta::refused(&Library::new(vec![("number", mr_core::component_maker(own))], vec![("number", taking)], vec![]))
     }

@@ -4,5 +4,8 @@
 pub type Is<'s> = crate::nodes::volume_query::VolumeQuery<'s>;
 
 pub fn component() -> mr_core::Component {
-    crate::edges::ray_query::generators::dda_query::technique()
+    mr_core::Component {
+        tested: mr_core::tested_by(crate::parts::VolumeQuery::BruteWalk),
+        ..crate::edges::ray_query::generators::dda_query::technique()
+    }
 }

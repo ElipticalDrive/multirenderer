@@ -123,7 +123,7 @@ pub fn component() -> Component {
         outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
         functions: vec![crate::nodes::resampled::function("mean", vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{Node::mean}"))],
-        meta: &[("is", "technique")],
+        tested: mr_core::tested_by(crate::parts::Resampled::AreaMeanReference),
         cases: mr_core::Cases { own: vec![crate::nodes::resampled::sizes("scalar")], ..Default::default() },
         loss: mr_core::Loss::Rounding(&[("cpu", 13), ("gpu", 13)]),
         ..Component::new(

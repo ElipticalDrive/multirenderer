@@ -168,7 +168,7 @@ pub fn component() -> Component {
             },
         ],
         code: vec![("scalar", ray_query::holdings_code!("hits", ["advance", "camera"], "hits", "query"))],
-        meta: &[("is", "technique")],
+        tested: mr_core::tested_by(crate::parts::QueryHits::PixelRays),
         cases: mr_core::Cases { keeps: vec![camera::AS_CAST], ..Default::default() },
         loss: mr_core::Loss::Design,
         ..Component::new(

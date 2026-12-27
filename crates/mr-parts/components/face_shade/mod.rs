@@ -70,7 +70,7 @@ pub fn component() -> Component {
             ("wgsl", WGSL),
             ("scalar", materials::seen_code!([ray_query::holdings_code] ("colour", "hits"); [lighting])),
         ],
-        meta: &[("is", "technique")],
+        tested: mr_core::tested_by(crate::parts::Shading::MaterialShade),
         ..Component::new(
             "Colour from the material, times the light on the face's side and of the ambient lights; sky on a miss. Unlit: the material's colour, black on a miss.",
             mr_core::node_maker(|k| Box::new(Node { faintest: lights::faintest(k), features: mr_core::made_with::<holds::Features>(k) })),

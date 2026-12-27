@@ -2386,7 +2386,7 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
             outputs: vec![levels()],
             functions: vec![take, give],
             code: vec![(device, code)],
-            meta: &[("is", "technique")],
+            tested: Some(WHOLE),
             loss,
             ..Component::new(
                 "Planted: the levels of the readings it took last.",
@@ -2435,7 +2435,7 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
             inputs: vec![readings()],
             outputs: vec![levels()],
             functions: vec![once("give", vec![Read::State, all(In::readings)], vec![Write::State, one(Out::levels)])],
-            meta: &[("is", "technique")],
+            tested: Some(WHOLE),
             loss: Loss::Design,
             settles: Some(128),
             ..Component::new(
@@ -2478,7 +2478,8 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
             inputs: vec![readings(), { let mut last = readings().starts_as(In::readings); last.name = "last"; last }],
             outputs: vec![sums],
             functions: vec![once("add", vec![all(In::readings), all(In::last)], vec![one(Out::sums)])],
-            meta: if reference { &[("is", "reference")] } else { &[("is", "technique")] },
+            meta: if reference { &[("is", "reference")] } else { &[] },
+            tested: (!reference).then_some(SUMS),
             ..Component::new(
                 "Planted: the readings added to the sums of the frame before.",
                 mr_core::node_maker(move |_| Box::new(Sums(if reference { Sums::exact } else { Sums::narrow }))),
@@ -2538,7 +2539,8 @@ fn $self.give(px: vec2<u32>, extent: vec2<u32>) -> f32 {
             inputs: vec![amounts("amounts"), amounts("last").starts_as(In::amounts)],
             outputs: vec![amounts("near")],
             functions: vec![once("near", vec![all(In::amounts), all(In::last)], vec![one(Out::near)])],
-            meta: if reference { &[("is", "reference")] } else { &[("is", "technique")] },
+            meta: if reference { &[("is", "reference")] } else { &[] },
+            tested: (!reference).then_some(NEARED),
             ..Component::new("Planted: an eighth of the way from its last amounts to those given.", mr_core::node_maker(|_| Box::new(Nearing)))
         };
         if reference { Component { known: mr_core::known_maker(known), ..c } } else { Component { settles: Some(8), ..c } }

@@ -101,7 +101,7 @@ pub fn component() -> Component {
             ("wgsl", WGSL),
             ("scalar", materials::kept_code!("share"; [extent]; [transparency, coloured_shadows])),
         ],
-        meta: &[("is", "technique")],
+        tested: mr_core::tested_by(crate::parts::LightShares::ShareReference),
         // Of a ray through surfaces the product in f32 of what each lets through, met behind one
         // another by up to 4 steps: more the more surfaces it goes through, and fewer where what they
         // let through is of no texture; where every surface stops a ray, as on a GPU, exact. One

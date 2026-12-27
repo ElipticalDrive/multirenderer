@@ -459,9 +459,9 @@ fn a_state_made_of_a_value_given_whole_is_not_made_again_while_it_stands() {
 }
 
 /// `lib` with `c` in the place of its component `name`. A generator belongs outside a structure:
-/// its functions stand in one as a technique's.
+/// its functions stand in one as those of a component stating nothing.
 fn with(lib: &Library, name: &str, c: Component) -> Library {
-    let meta = if c.meta.contains(&("is", "generator")) { &[("is", "technique")] } else { c.meta };
+    let meta = if c.meta.contains(&("is", "generator")) { &[] } else { c.meta };
     let c = Component { meta, ..c };
     let mut lib = lib.clone();
     mr_testing::remade(&mut lib, name, mr_core::component_maker(move || c.clone()));

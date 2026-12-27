@@ -22,7 +22,7 @@ type](add-edge-type.md) too.
    expecting different outcomes. A known answer states every input of the reference, `None` for one
    left unconnected; it is run with every feature the reference has, so an input that exists only
    with a feature is given.
-3. A technique, if there is one yet: a component of the type.
+3. A technique, if there is one yet: a component of the type naming that reference (`tested`).
 4. Code that components of the type share goes in the type's directory, which they alone may name.
 5. `scripts/check.py component NAME` for the reference, then for each technique.
 

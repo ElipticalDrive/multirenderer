@@ -82,7 +82,7 @@ pub fn component() -> Component {
             ("wgsl", WGSL),
             ("scalar", ray_query::holdings_code!("hits", "hits", "query")),
         ],
-        meta: &[("is", "technique")],
+        tested: mr_core::tested_by(crate::parts::QueryHits::PixelRays),
         cases: mr_core::Cases { keeps: camera::AS_ROUNDED.to_vec(), ..Default::default() },
         // More than casters meeting cells alone (`ray_query::CAST_ON_DEVICE`): over triangles the
         // query's distance rounds further, and the hit's place with it.

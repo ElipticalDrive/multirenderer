@@ -138,7 +138,7 @@ impl Library {
             .map(|(name, f)| {
                 let component = self.declaration(name, f);
                 let ty = made.type_at(&component);
-                let meaning = ty.and_then(|t| fit(&made.types[t].1, component.meta).ok().flatten());
+                let meaning = ty.and_then(|t| means(&made.types[t].1, &component).ok().flatten());
                 Part { name, component, ty, meaning }
             })
             .collect();
@@ -192,13 +192,18 @@ pub fn taken<'g>(structure: &'g BuiltStructure, lib: &Library) -> (Cow<'g, Built
 
 /// The meaning `meta` carries under `t`'s form, or why it does not fit the form: every field of
 /// the form stated once with a value it allows, or not stated where the field has a default
-/// (which it is then given), no other field, at most one value carrying a meaning. A subtype
-/// field ([`MetaField::subtype`]) lists no values and has no default: any value fits the form,
-/// and the values that exist are those its type's references state ([`refused`]).
+/// (which it is then given) or values carrying meanings (whoever states none is none of these), no
+/// other field, at most one value carrying a meaning. A subtype field ([`MetaField::subtype`])
+/// lists no values and has no default: any value fits the form, and a reference states one. That a
+/// component is compared is no value of a form ([`means`]).
 pub fn fit(t: &NodeType, meta: &[(&'static str, &'static str)]) -> Result<Option<Meaning>, String> {
     if let Some(f) = t.form.iter().find(|f| f.subtype && (!f.values.is_empty() || f.default.is_some())) {
         let field = f.name;
         return Err(format!("its type's field `{field}` is a subtype, whose values are those its references declare, yet it lists values or a default of its own"));
+    }
+    let compared = |f: &&MetaField| f.values.iter().any(|v| v.meaning == Some(Meaning::Compared));
+    if let Some(f) = t.form.iter().find(compared) {
+        return Err(format!("its type's field `{}` has a value saying that a component is compared, which one says by naming its reference", f.name));
     }
     let unallowed = |f: &MetaField| f.default.filter(|d| !f.values.iter().any(|v| v.name == *d));
     if let Some((f, d)) = t.form.iter().find_map(|f| unallowed(f).map(|d| (f, d))) {
@@ -233,40 +238,71 @@ pub fn fit(t: &NodeType, meta: &[(&'static str, &'static str)]) -> Result<Option
             meaning = Some(m);
         }
     }
-    if let Some(f) = t.form.iter().find(|f| !meta.iter().any(|(g, _)| *g == f.name)) {
+    let required = |f: &MetaField| if f.subtype { meaning == Some(Meaning::Reference) } else { !carries_meaning(f) };
+    if let Some(f) = t.form.iter().find(|f| required(f) && !meta.iter().any(|(g, _)| *g == f.name)) {
         return Err(format!("it states no value of field `{}`", f.name));
     }
     Ok(meaning)
 }
 
+/// What component `c` of node type `t` is to the checks, or why what it states does not fit the
+/// type's form ([`fit`]): the meaning its metadata carries; compared, where it names the reference it
+/// is tested by ([`Component::tested`]), or states nothing and is a source whose type declares what
+/// checks it ([`NodeType::checked_by`]); else none: it is unchecked.
+pub fn means(t: &NodeType, c: &Component) -> Result<Option<Meaning>, String> {
+    let stated = fit(t, c.meta)?;
+    let states = |of: fn(&MetaField) -> bool| c.meta.iter().find(|(f, _)| t.form.iter().any(|g| g.name == *f && of(g)));
+    match (stated, c.tested) {
+        (Some(_), Some(r)) => {
+            let (field, value) = states(carries_meaning).copied().unwrap_or_default();
+            Err(format!("it states `{field}` `{value}` and names the reference `{r}`: it is the one or compared with the other"))
+        }
+        (None, Some(r)) => match states(|f| f.subtype) {
+            Some((field, value)) => Err(format!("it states `{field}` `{value}` and names the reference `{r}`, which says that of both")),
+            None => Ok(Some(Meaning::Compared)),
+        },
+        (None, None) if states(carries_meaning).is_none() && c.inputs.is_empty() && !t.checked_by.is_empty() => Ok(Some(Meaning::Compared)),
+        (stated, None) => Ok(stated),
+    }
+}
+
+/// Whether a value of `f` carries a meaning to the checks.
+fn carries_meaning(f: &MetaField) -> bool {
+    f.values.iter().any(|v| v.meaning.is_some())
+}
+
 /// Whether `t`'s form offers a value carrying a meaning to the checks: else no node of the type
-/// could state whether it is checked, and every component of it is refused ([`refused`]).
+/// could state that it is its reference, and every component of it is refused ([`refused`]).
 pub(crate) fn offers_meaning(t: &NodeType) -> bool {
-    t.form.iter().any(|f| f.values.iter().any(|v| v.meaning.is_some()))
+    t.form.iter().any(carries_meaning)
 }
 
-/// The values `meta` gives the subtype fields of `t`'s form ([`MetaField::subtype`]), in the
-/// form's order: each stated value, or the field's default where not stated.
-pub fn subtype(t: &NodeType, meta: &[(&'static str, &'static str)]) -> Vec<(&'static str, Option<&'static str>)> {
-    let value = |f: &MetaField| meta.iter().find(|(g, _)| *g == f.name).map(|(_, v)| *v).or(f.default);
-    t.form.iter().filter(|f| f.subtype).map(|f| (f.name, value(f))).collect()
+/// The job of its node type `c` does, as (field, value) of the fields that are subtypes
+/// ([`MetaField::subtype`]): as the reference it names states it, or it itself where it names none.
+pub fn job(made: &Made, c: &Component) -> Vec<(&'static str, &'static str)> {
+    let from = c.tested.map_or(Some(c), |r| made.part(r).map(|p| &p.component));
+    let (Some(t), Some(from)) = (made.type_at(c), from) else { return vec![] };
+    let is = |field: &str| made.types[t].1.form.iter().any(|f| f.subtype && f.name == field);
+    from.meta.iter().filter(|(f, _)| is(f)).copied().collect()
 }
 
-/// Whether components `a` and `b` state the same subtype ([`subtype`]) under `a`'s node type;
-/// true where it has none.
-pub(crate) fn same_subtype(made: &Made, a: &Component, b: &Component) -> bool {
-    made.type_at(a).is_none_or(|t| subtype(&made.types[t].1, a.meta) == subtype(&made.types[t].1, b.meta))
+/// What `c` is within its node type, as (field, value), for people: what it states, or the
+/// reference it is tested by and the job that one states ([`job`]).
+pub fn facts(made: &Made, c: &Component) -> Vec<(&'static str, &'static str)> {
+    let named = c.tested.map(|r| ("tested by", r));
+    let read = named.map_or(vec![], |_| job(made, c));
+    c.meta.iter().copied().chain(named).chain(read).collect()
 }
 
 fn list(names: &[&str]) -> String {
     if names.is_empty() { "none".into() } else { names.join(", ") }
 }
 
-/// What `c` is to the checks: the meaning its metadata carries under its type's form. None where
-/// it carries none, or where it is refused ([`refused`]).
+/// What `c` is to the checks ([`means`]). None where it is unchecked, or where it is refused
+/// ([`refused`]).
 pub fn meaning(lib: &Library, c: &Component) -> Option<Meaning> {
     let made = lib.made();
-    fit(&made.types[made.type_at(c)?].1, c.meta).ok().flatten()
+    means(&made.types[made.type_at(c)?].1, c).ok().flatten()
 }
 
 /// Every component of the library with its name and meaning ([`meaning`]).
@@ -306,15 +342,15 @@ pub(crate) fn checks(made: &Made, name: &str, t: &NodeType) -> (Vec<Vec<&'static
 /// whose ports do not fit its type's contract (each of a role of the type's, those the type requires
 /// or says every component gives there and of its edge type, [`NodeType`]), one whose metadata does
 /// not fit its type's form, one of a type whose form offers no value carrying a meaning ([`offers_meaning`]), one
-/// reading a part only with a feature that is none of its own, a technique whose subtype no
-/// reference of its type states ([`subtype`]), a node type without an identity, one stating wrongly
+/// reading a part only with a feature that is none of its own, one naming as its reference what is
+/// none of its type (`reference_misfit`), a node type without an identity, one stating wrongly
 /// which of its inputs are of the same data or another's value of before (`same_misfit`, `before_misfit`),
 /// one stating wrongly which inputs an output's data comes from or not at all where that is asked (`of_misfit`, `of_unstated`), one listed twice, a
 /// declared check of a source's type that is none ([`checks`]), an input starting as none that can
 /// give it its value, or as another of its type's components does not
 /// ([`Port::starts_as`](fn@Port::starts_as)), an output coming nearer to the truth of none of its
-/// type ([`Port::towards`](field@Port::towards)), a component compared that two
-/// references judge equally, two probes of one edge type ([`undecided`]), two knobs of one name in
+/// type ([`Port::towards`](field@Port::towards)), a source that two references of a type checking
+/// it judge equally, two probes of one edge type ([`undecided`]), two knobs of one name in
 /// one declaration, of a component, an edge's timing, a gate or the options
 /// ([`crate::model::declared_twice`]), one name for two of what is set at an input node of an edge
 /// type (a part or a feature requested, a knob, a field of its value), a function's facts that no
@@ -531,10 +567,11 @@ fn of_unstated(made: &Made) -> Vec<String> {
 }
 
 /// Why nothing says which part of the library checks component `name` (`c`), or what `c`
-/// checks, if so: two references judge it equally ([`crate::check::policy`]), or it is a probe
-/// of an edge type another probes too ([`crate::check::probe_of`]).
+/// checks, if so: a source, two references of a type checking it judge it equally
+/// ([`crate::check::policy`]), or it is a probe of an edge type another probes too
+/// ([`crate::check::probe_of`]).
 fn undecided(lib: &Library, made: &Made, name: &str, c: &Component) -> Option<String> {
-    let means = fit(&made.types[made.type_at(c)?].1, c.meta).ok().flatten();
+    let means = means(&made.types[made.type_at(c)?].1, c).ok().flatten();
     let probed = |c: &Component| c.probes.and_then(|i| c.inputs.get(i)).map(|i| i.typed());
     match means {
         Some(Meaning::Probe) => {
@@ -591,8 +628,8 @@ pub fn unfed(lib: &Library) -> Vec<String> {
 /// Why the library refuses component `name` (`c`), if it does: it states no declared node type, its
 /// ports are not its type's, its metadata does not fit its type's form, its type's form offers no
 /// value carrying a meaning ([`offers_meaning`]), it reads a part only with a feature none of its
-/// ports declares ([`Port::features`](crate::Port::features)), no reference of its type states its
-/// subtype ([`subtype`]), it names an API wrongly ([`api_misfit`]), its type declares a check that
+/// ports declares ([`Port::features`](crate::Port::features)), what it names as its reference is none
+/// of its type (`reference_misfit`), it names an API wrongly ([`api_misfit`]), its type declares a check that
 /// is none, or nothing says which part checks it ([`undecided`]).
 pub fn refusal(lib: &Library, name: &str, c: &Component) -> Option<String> {
     let made = lib.made();
@@ -630,7 +667,7 @@ fn misfit(made: &Made, lib: &Library, name: &str, c: &Component) -> Option<Strin
 /// its default alone and say nothing of it: it states neither a range nor modes, if one does.
 fn unranged(made: &Made, name: &str, c: &Component) -> Option<String> {
     let (_, ty) = &made.types[made.type_at(c)?];
-    let judged = matches!(fit(ty, c.meta).ok().flatten(), Some(Meaning::Compared | Meaning::Reference));
+    let judged = matches!(means(ty, c).ok().flatten(), Some(Meaning::Compared | Meaning::Reference));
     let k = c.knobs.iter().filter(|_| judged).find(|k| k.range.is_none() && crate::check::tried_at_its_ends(c, k))?;
     Some(format!(
         "component `{name}`: its knob `{}` states neither a range (`KnobDecl::range`) nor modes, so its checks would try it at its default alone; \
@@ -917,12 +954,12 @@ fn misfit_in_type(made: &Made, name: &str, c: &Component) -> Option<String> {
             names(c.inputs.iter().map(|p| p.category_name())),
             names(c.outputs.iter().map(|p| p.category_name()))
         )),
-        Some((t, ty)) => fit(ty, c.meta).err().map(|why| format!("component `{name}`: its metadata does not fit the form of its node type `{t}`: {why}")).or_else(|| {
+        Some((t, ty)) => means(ty, c).err().map(|why| format!("component `{name}`: its metadata does not fit the form of its node type `{t}`: {why}")).or_else(|| {
             (!offers_meaning(ty)).then(|| {
-                format!("component `{name}` of node type `{t}`: the form of its type offers no value carrying a meaning to the checks, so no node of it is compared, nor stated unchecked by a value of the form")
+                format!("component `{name}` of node type `{t}`: the form of its type offers no value carrying a meaning to the checks, so no component of it could be its reference")
             })
         }).or_else(|| port_misfit(made, t, ty, name, c)).or_else(|| start_misfit(made, t, name, c)).or_else(|| towards_misfit(t, name, c)).or_else(|| case_misfit(t, ty, name, c)).or_else(|| {
-            let probe = fit(ty, c.meta).ok().flatten() == Some(Meaning::Probe);
+            let probe = means(ty, c).ok().flatten() == Some(Meaning::Probe);
             match c.probes {
                 None if probe => Some(format!("component `{name}`: a probe stating no input it probes (`probes`)")),
                 Some(i) if probe && i >= c.inputs.len() => Some(format!("component `{name}`: probes its input {i}, and has {} inputs", c.inputs.len())),
@@ -946,33 +983,7 @@ fn misfit_in_type(made: &Made, name: &str, c: &Component) -> Option<String> {
                 }
                 _ => None,
             }
-        }).or_else(|| {
-            let ty_of = made.type_at(c)?;
-            let values = subtype(ty, c.meta);
-            let compared = fit(ty, c.meta).ok().flatten() == Some(Meaning::Compared) && !c.inputs.is_empty();
-            if !compared || values.is_empty() {
-                return None;
-            }
-            let references: Vec<&Part> = made.parts.iter().filter(|p| p.meaning == Some(Meaning::Reference) && p.ty == Some(ty_of)).collect();
-            let undeclared = values.iter().find_map(|(f, v)| {
-                let mut declared: Vec<&str> = vec![];
-                for d in references.iter().filter_map(|p| subtype(ty, p.component.meta).into_iter().find(|(g, _)| g == f)?.1) {
-                    if !declared.contains(&d) {
-                        declared.push(d);
-                    }
-                }
-                (!declared.contains(&(*v)?)).then(|| (f, v.unwrap_or("none"), declared))
-            });
-            if let Some((f, v, declared)) = undeclared {
-                let declared = list(&declared);
-                return Some(format!("component `{name}` of node type `{t}`: its subtype field `{f}` states `{v}`, which no reference of its type declares (declared: {declared}), so nothing would compare it"));
-            }
-            let referenced = references.iter().any(|p| same_subtype(made, c, &p.component));
-            let stated: Vec<String> = values.iter().map(|(f, v)| format!("`{f}` `{}`", v.unwrap_or("none"))).collect();
-            (!referenced).then(|| {
-                format!("component `{name}` of node type `{t}`: no reference of its type states its subtype ({}), so nothing would compare it", stated.join(", "))
-            })
-        }).or_else(|| {
+        }).or_else(|| reference_misfit(made, t, name, c)).or_else(|| {
             let own = |f: &str| c.inputs.iter().chain(&c.outputs).any(|p| p.features().iter().any(|o| o.name == f));
             c.inputs.iter().find_map(|p| {
                 let (part, f) = p.reads.iter().find_map(|(part, f)| f.filter(|f| !own(f.name)).map(|f| (part, f)))?;
@@ -983,6 +994,19 @@ fn misfit_in_type(made: &Made, name: &str, c: &Component) -> Option<String> {
             })
         }),
     }
+}
+
+/// Why what component `name` (`c`), of node type `t`, names as its reference
+/// ([`Component::tested`]) is none it could be compared with, if so.
+fn reference_misfit(made: &Made, t: &str, name: &str, c: &Component) -> Option<String> {
+    let named = c.tested?;
+    let why = match made.part(named) {
+        None => "which the library has not".to_string(),
+        Some(p) if !same_type(&p.component, c) => format!("which is of node type `{}`", made.type_name(p).unwrap_or("none")),
+        Some(p) if p.meaning != Some(Meaning::Reference) => "which is no reference".into(),
+        Some(_) => return None,
+    };
+    Some(format!("component `{name}` of node type `{t}` names as its reference `{named}`, {why}"))
 }
 
 fn names(t: impl Iterator<Item = String>) -> String {

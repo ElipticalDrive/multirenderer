@@ -3,9 +3,9 @@ use super::*;
 
 /// What a node is to the checks of components ([`crate::check`]): the four meanings the checks
 /// know. A component states its type ([`Component::is`](field@Component::is));
-/// the checks compare each node with a reference of its type, on inputs generators make, open
+/// the checks compare each node with the reference it names, on inputs generators make, open
 /// outputs turned into stored values by probes. A node type's metadata form says which of its
-/// values carry which meaning ([`MetaValue::meaning`]).
+/// values carry which of the other meanings ([`MetaValue::meaning`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Meaning {
     /// A reference of its type: written for clarity, trusted through its known answers
@@ -16,7 +16,8 @@ pub enum Meaning {
     /// test lives with the edge type), each element of their output zero words where kept,
     /// else a breach in its type's measure.
     Reference,
-    /// One compared with a reference of its type.
+    /// One compared with the reference it names ([`Component::tested`](field@Component::tested)),
+    /// or a source with those its type declares: no value of a form says so ([`crate::meta::means`]).
     Compared,
     /// Makes sampled values of its outputs' types for the checks, an input it has made by other
     /// generators (the hits of a query along a camera's rays); a knob
@@ -44,9 +45,6 @@ impl MetaValue {
     /// `reference`: a reference of its type ([`Meaning::Reference`]).
     pub const REFERENCE: MetaValue =
         MetaValue { name: "reference", meaning: Some(Meaning::Reference) };
-    /// `technique`: compared with a reference of its type ([`Meaning::Compared`]).
-    pub const TECHNIQUE: MetaValue =
-        MetaValue { name: "technique", meaning: Some(Meaning::Compared) };
     /// `generator`: makes sampled values for the checks ([`Meaning::Generator`]).
     pub(crate) const GENERATOR: MetaValue =
         MetaValue { name: "generator", meaning: Some(Meaning::Generator) };
@@ -55,7 +53,9 @@ impl MetaValue {
 }
 
 /// A field of a node type's metadata form: every node of the type states one of its values, or
-/// is given the field's default where the form states one.
+/// is given the field's default where the form states one. One whose values carry meanings to the
+/// checks is stated by the nodes that are one of these; one that is a subtype, by its type's
+/// references.
 #[derive(Clone, Copy, Debug)]
 pub struct MetaField {
     /// The field's name.
@@ -67,11 +67,9 @@ pub struct MetaField {
     /// The value a node not stating the field has, one of `values`; none: every node states
     /// it ([`crate::meta::fit`]). None for a subtype.
     pub default: Option<&'static str>,
-    /// Whether the field is a subtype: the type lists no values of it and no default; every
-    /// node states one, the values that exist being those its type's references state, each
-    /// reference declaring its own. A node is compared only with references of its type
-    /// stating the same value, and a node compared stating a value no reference of its type
-    /// states is refused ([`crate::check::references_of`], [`crate::meta::refused`]).
+    /// Whether the field is a subtype, a job of the type's: the type lists no values of it and no
+    /// default; every reference states one, and the values that exist are those. A node naming its
+    /// reference states none, its job being read from that one ([`crate::meta::job`]).
     pub subtype: bool,
 }
 
@@ -88,16 +86,16 @@ impl Default for MetaField {
 }
 
 impl MetaField {
-    /// The field `is` of a type whose nodes are references or techniques compared with one, or
-    /// generators an edge type supplies that make its values from others' for the checks.
+    /// The field `is` of a type whose nodes are references or compared with one, which state
+    /// none, or generators an edge type supplies that make its values from others' for the checks.
     pub const IS_COMPARED: MetaField = MetaField {
         name: "is",
-        doc: "A reference of the type, a technique compared with one, or a generator making values for the checks.",
-        values: &[MetaValue::REFERENCE, MetaValue::TECHNIQUE, MetaValue::GENERATOR],
+        doc: "A reference of the type, or a generator making values for the checks.",
+        values: &[MetaValue::REFERENCE, MetaValue::GENERATOR],
         default: None,
         subtype: false,
     };
-    /// The field `is` of a type whose nodes are only references.
+    /// The field `is` of a type no generator is of.
     pub const IS_REFERENCE: MetaField = MetaField {
         name: "is",
         doc: "A reference of the type.",
@@ -106,11 +104,11 @@ impl MetaField {
         subtype: false,
     };
     /// The field `is` of a source's type: generators, or sources compared with the references
-    /// of the types it is checked by ([`NodeType::checked_by`]).
+    /// of the types it is checked by ([`NodeType::checked_by`]), which state none.
     pub const IS_SOURCE: MetaField = MetaField {
         name: "is",
-        doc: "A generator of sampled values for the checks, or a source compared with the references of its type (which probe its contract).",
-        values: &[MetaValue::GENERATOR, MetaValue::TECHNIQUE],
+        doc: "A generator of sampled values for the checks.",
+        values: &[MetaValue::GENERATOR],
         default: None,
         subtype: false,
     };

@@ -89,7 +89,7 @@ pub type Is<'s> = crate::nodes::world_sight::WorldSight<'s>;
 
 pub fn component() -> Component {
     Component {
-        meta: &[("is", "technique")],
+        tested: mr_core::tested_by(crate::parts::WorldSight::SightReference),
         loss: mr_core::Loss::Design,
         known: mr_core::known_maker(|| known::answers(&[("apart", "1")])),
         ..world_sight::component(

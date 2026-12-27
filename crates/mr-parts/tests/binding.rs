@@ -195,6 +195,8 @@ fn a_program_names_components_only_as_a_structure_file_does() {
         ("programs/places.rs", "use mr_parts::parts::SomeType::{Other, SomePart};\n"),
         ("src/places.rs", "fn program(s: &Structure) { s.add(mr_parts::parts::SomeType::SomePart); }\n"),
         ("src/groups.rs", "use mr_parts::parts::SomeType::{Other, SomePart};\n"),
+        ("components/tested/mod.rs", "fn c() { mr_core::tested_by(crate::parts::SomeType::SomePart) }\n"),
+        ("components/uses/mod.rs", "fn c() { mr_core::tested_by(crate::parts::SomeType::Other); crate::parts::SomeType::SomePart.name() }\n"),
         ("src/others.rs", "use mr_parts::parts::{SomePart, SomeType::SomePartOther};\n"),
     ] {
         let file = tree.join(PARTS).join(file);
@@ -204,7 +206,7 @@ fn a_program_names_components_only_as_a_structure_file_does() {
     let mut v = violations_typed(&tree, None, &[]);
     v.sort();
     let named = |f: &str| format!("crates/mr-parts/{f} names components/some_part");
-    assert_eq!(v, [named("programs/reaches.rs"), named("src/groups.rs"), named("src/places.rs"), named("src/says.rs"), named("tests/reaches.rs")]);
+    assert_eq!(v, [named("components/uses/mod.rs"), named("programs/reaches.rs"), named("src/groups.rs"), named("src/places.rs"), named("src/says.rs"), named("tests/reaches.rs")]);
 }
 
 /// The words the core never says (lower case), with what each would name.

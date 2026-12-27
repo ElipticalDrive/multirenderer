@@ -254,7 +254,7 @@ fn library() -> Library {
             continue;
         }
         assert!(input < c.inputs.len());
-        let c = Component { meta: &[("is", "technique")], ..c };
+        let c = Component { meta: &[], ..c };
         lib.components_mut().iter_mut().find(|l| l.0 == name).unwrap().1 = mr_core::component_maker(move || c.clone());
     }
     lib

@@ -183,7 +183,7 @@ pub fn component() -> Component {
         outputs: vec![mapped_query::query()],
         functions: vec![mapped_query::function(vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", crate::featured::featured_code!("cast"; [mesh_textures]))],
-        meta: &[("is", "technique")],
+        tested: mr_core::tested_by(crate::parts::MappedQuery::MappedReference),
         // On the CPU the place's sum in f32 alone. On a GPU the query it asks rounds there too: the
         // distance by 2931 steps seen on NVIDIA, the place following its weights by 730.
         loss: mr_core::Loss::Rounding(&[("cpu", 10), ("gpu", 2931)]),

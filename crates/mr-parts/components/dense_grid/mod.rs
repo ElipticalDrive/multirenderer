@@ -4,5 +4,8 @@
 pub type Is<'s> = crate::nodes::changes_volume::ChangesVolume<'s>;
 
 pub fn component() -> mr_core::Component {
-    crate::edges::voxel_volume::generators::dense_volume::technique()
+    mr_core::Component {
+        tested: mr_core::tested_by(crate::parts::ChangesVolume::CellMap),
+        ..crate::edges::voxel_volume::generators::dense_volume::technique()
+    }
 }

@@ -7,10 +7,13 @@ use crate::tree_mesh::{Rule, boxes};
 pub type Is<'s> = crate::nodes::triangles_query::TrianglesQuery<'s>;
 
 pub fn component() -> mr_core::Component {
-    two_level::component(
-        "The nearest of a mesh's triangles along the ray, through a bounding volume hierarchy.",
-        rule(),
-    )
+    mr_core::Component {
+        tested: mr_core::tested_by(crate::parts::TrianglesQuery::TriangleWalk),
+        ..two_level::component(
+            "The nearest of a mesh's triangles along the ray, through a bounding volume hierarchy.",
+            rule(),
+        )
+    }
 }
 
 fn rule() -> Rule<tree::Tree> {

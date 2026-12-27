@@ -1030,16 +1030,10 @@ pub fn refused_beside_each_other(lib: &Library, faults: &[(BuiltStructure, &[(Wh
 struct Formless;
 
 /// Planted: a node type `planted_formless` giving [`Formless`], its form left as `Default` gives
-/// it (empty), and a component `planted_unformed` of it, sound but for stating no metadata,
-/// beside `lib`'s: the type's name, the component's, the library planted, and the library with
-/// the type's form stated (a field `is` offering `technique` and `unchecked`, the latter carrying
-/// no meaning) and the component stating `unchecked`.
+/// it (empty), and a component `planted_unformed` of it, sound and naming no reference, beside
+/// `lib`'s: the type's name, the component's, the library planted, and the library with the type's
+/// form stated (a field `is` offering `reference`).
 pub fn formless(lib: &Library) -> (&'static str, &'static str, Library, Library) {
-    const IS: mr_core::MetaField = mr_core::MetaField {
-        name: "is",
-        values: &[mr_core::MetaValue::TECHNIQUE, mr_core::MetaValue { name: "unchecked", meaning: None }],
-        ..mr_core::MetaField::NONE
-    };
     fn ty() -> mr_core::NodeType {
         mr_core::NodeType {
             doc: "planted",
@@ -1049,10 +1043,10 @@ pub fn formless(lib: &Library) -> (&'static str, &'static str, Library, Library)
         }
     }
     fn stated() -> mr_core::NodeType {
-        mr_core::NodeType { form: &[IS], ..ty() }
+        mr_core::NodeType { form: &[mr_core::MetaField::IS_REFERENCE], ..ty() }
     }
     let native = mr_parts::planted::apis(lib).0;
-    let component = |meta: &'static [(&'static str, &'static str)]| {
+    let component = || {
         let new = mr_core::node_maker(|_| -> Box<dyn mr_core::DynNode> { panic!("planted: never made") });
         let give = mr_core::FnDecl {
             writes: vec![Out::out.write(mr_core::Out::One)],
@@ -1060,7 +1054,7 @@ pub fn formless(lib: &Library) -> (&'static str, &'static str, Library, Library)
             ..mr_core::FnDecl::new("give", mr_core::Domain::Once)
         };
         let outputs = vec![mr_core::Port::of::<Formless>("out").modes(mr_core::asking::Modes::SYNCHRONOUS.or_other())];
-        let c = mr_core::Component { outputs, functions: vec![give], meta, ..mr_core::Component::new("planted", new) };
+        let c = mr_core::Component { outputs, functions: vec![give], ..mr_core::Component::new("planted", new) };
         mr_core::component_of::<Formless>(move || c.clone())
     };
     let with = |t: mr_core::MakeNodeType, c: mr_core::MakeComponent| {
@@ -1069,7 +1063,7 @@ pub fn formless(lib: &Library) -> (&'static str, &'static str, Library, Library)
         l.components_mut().push(("planted_unformed", c));
         l
     };
-    ("planted_formless", "planted_unformed", with(ty, component(&[])), with(stated, component(&[("is", "unchecked")])))
+    ("planted_formless", "planted_unformed", with(ty, component()), with(stated, component()))
 }
 
 /// The structure `g` with a node `post` of `component` of `lib` behind its first output: its

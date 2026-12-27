@@ -62,7 +62,7 @@ pub fn component() -> Component {
         knobs: vec![corners::strength(0.5)],
         functions: vec![field::map::function("vignetted", In::colour, In::view, Out::colour, &camera_data::PIXELS)],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{vignetted}"))],
-        meta: &[("is", "technique"), ("effect", "vignetting")],
+        tested: mr_core::tested_by(crate::parts::Tone::VignetteReference),
         ..Component::new(
             "A vignette: each pixel's colour scaled by max(0, 1 - strength · d²), d² 1 at the corners.",
             mr_core::node_maker(|k| Box::new(Node { s: k.get("strength") as f32 })),

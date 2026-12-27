@@ -77,7 +77,7 @@ pub fn component() -> Component {
             ..FnDecl::new("hits", In::faces.items())
         }],
         code: vec![("wgsl", WGSL)],
-        meta: &[("is", "technique")],
+        tested: mr_core::tested_by(crate::parts::FaceHits::FaceRays),
         // A GPU rounds the camera's ray, so one meeting an edge exactly falls on either side of it.
         cases: mr_core::Cases { keeps: vec![mr_core::Keeps { case: "edge", mode: "any", ..Default::default() }], ..Default::default() },
         loss: ray_query::CAST_ON_DEVICE,

@@ -104,11 +104,11 @@ pub struct About {
     pub knobs: Vec<KnobDecl>,
     /// Its node type's name and doc, if one is declared for its ports.
     pub node_type: Option<(&'static str, &'static str)>,
-    /// What it is within its node type: (field, value).
-    pub meta: &'static [(&'static str, &'static str)],
+    /// What it is within its node type: (field, value) ([`meta::facts`]).
+    pub meta: Vec<(&'static str, &'static str)>,
     /// Whether it is a reference of its type.
     pub reference: bool,
-    /// Whether it is stated unchecked: what it is within its node type says nothing to the checks.
+    /// Whether it is unchecked: it names no reference and is nothing else to the checks.
     pub unchecked: bool,
     /// The corner cases of its type its checks leave untested, in words ([`check::untested`]).
     pub untested: Vec<String>,
@@ -455,9 +455,9 @@ fn api(name: &'static str, decl: &ApiDecl) -> ApiAbout {
     ApiAbout { name, facts, slots: (decl.reaches)().iter().map(|r| (r.device, r.host)).collect() }
 }
 
-/// Whether `meta` fits `form` and carries no meaning to the checks under it.
-fn unchecked(form: &'static [MetaField], meta: &[(&'static str, &'static str)]) -> bool {
-    meta::fit(&NodeType { form, ..NodeType::default() }, meta) == Ok(None)
+/// Whether `c`, of a type of form `form`, fits it and is nothing to the checks.
+fn unchecked(form: &'static [MetaField], c: &Component) -> bool {
+    meta::means(&NodeType { form, ..NodeType::default() }, c) == Ok(None)
 }
 
 /// The component `c` of `lib`, named `name`, described; the types its ports carry named by
@@ -470,9 +470,9 @@ fn about(lib: &Library, names: &mut HashMap<TypeId, String>, name: &str, c: Comp
         inputs: all(&c.inputs),
         outputs: all(&c.outputs),
         node_type: meta::type_of(lib, &c).map(|(n, t)| (n, t.doc)),
-        meta: c.meta,
+        meta: meta::facts(&lib.made(), &c),
         reference: meta::meaning(lib, &c) == Some(Meaning::Reference),
-        unchecked: meta::type_of(lib, &c).is_some_and(|(_, t)| unchecked(t.form, c.meta)),
+        unchecked: meta::type_of(lib, &c).is_some_and(|(_, t)| unchecked(t.form, &c)),
         untested: check::untested(lib, name, &c),
         refused: meta::refusal(lib, name, &c),
         knobs: lib.node_knobs(&c),
@@ -530,13 +530,15 @@ impl Described {
         let (library, lib) = (Described::default(), mr_parts::host::library(reported));
         let mut names = library.names.clone();
         let described = |d: &Declared| {
-            let about = about(&lib, &mut names, d.name, lib.component(d.name)?);
+            let c = lib.component(d.name)?;
+            let alone = unchecked(CONVERSION_FORM, &c);
+            let about = about(&lib, &mut names, d.name, c);
             // Of a type the program defines too, which no library here holds: its own holds
             // the component to it, and its form is that of every such type.
             Some((d.name, match (about.node_type, d.node_type) {
                 (None, Some(ty)) => {
                     let (node_type, refused) = (Some((ty, "A node type the program defines.")), None);
-                    About { node_type, refused, unchecked: unchecked(CONVERSION_FORM, d.meta), ..about }
+                    About { node_type, refused, unchecked: alone, ..about }
                 }
                 _ => about,
             }))

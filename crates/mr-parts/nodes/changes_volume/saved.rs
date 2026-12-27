@@ -406,11 +406,12 @@ impl<const DROPS: bool> kept::Layout for Planted<DROPS> {
 /// The library with [`Planted`] as a technique of the type of the storages.
 fn planting<const DROPS: bool>() -> Library {
     let mut lib = asking();
-    let is = lib.component(saving(&lib)[0].0).unwrap().is;
+    let (saves, judge) = saving(&lib)[0];
+    let is = lib.component(saves).unwrap().is;
     let planted = move || {
         let changes = the_world::port(In::changes).reads("geometry").strategies(the_world::strategy::stated());
         let c = kept::component::<Planted<DROPS>>("A planted storage.", changes, voxel_volume::port(In::volume), kept::Update::Once, None);
-        Component { is, code: vec![], ..c }
+        Component { is, tested: Some(judge), code: vec![], ..c }
     };
     lib.components_mut().push(("a_planted_storage", mr_core::component_maker(planted)));
     lib

@@ -37,19 +37,6 @@ fn contracts(lib: &Library) -> Vec<&'static str> {
     references(lib).into_iter().filter(|n| sources.iter().any(|s| mr_core::check::references_of(lib, s).contains(n))).collect()
 }
 
-/// Metadata a planted component of `c`'s ports states to be compared with its type's
-/// references: the value of its type's form carrying that meaning (the other fields at their
-/// first values).
-fn compared(lib: &Library, c: &Component) -> &'static [(&'static str, &'static str)] {
-    let (_, t) = mr_core::meta::type_of(lib, c).expect("a declared type");
-    let meta: Vec<(&'static str, &'static str)> = t
-        .form
-        .iter()
-        .map(|f| (f.name, f.values.iter().find(|v| v.meaning == Some(Meaning::Compared)).unwrap_or(&f.values[0]).name))
-        .collect();
-    Box::leak(meta.into_boxed_slice())
-}
-
 /// Every reference passes its hand-checked known answers, of which it gives two at least
 /// ([`mr_core::known::trust_reference`], the rule every check applies); one with fewer is
 /// untrusted, a failure of the library.
@@ -143,7 +130,7 @@ fn an_untrusted_reference_scores_nothing() {
     }
 }
 
-/// Every technique with a reference of its type is scored at one placement at least, and at
+/// Every technique naming its reference is scored at one placement at least, and at
 /// every other unless what it needs cannot be reached here (a device that cannot be opened or
 /// lacks a capability the code declares: a refusal or a failed run of any other kind fails);
 /// scores are printed, not graded, and guarded: one worse than the last recorded for its key
@@ -180,7 +167,7 @@ fn every_technique_scores_against_its_reference() {
     let lib = mr_parts::library();
     assert_eq!(uncovered, mr_core::check::unreferenced(&lib));
     println!("stated unchecked (their metadata carries no meaning to the checks): {:?}", mr_core::check::unchecked(&lib));
-    assert!(uncovered.is_empty(), "techniques no reference of their type covers (to be compared, or stated unchecked): {uncovered:?}");
+    assert!(uncovered.is_empty(), "techniques no reference of their type covers (the one each names, or a source's type says): {uncovered:?}");
     // The rules of one component ([`its_rules`]), for each component scored or checked.
     let checked = mr_core::check::checked(&lib);
     let mut names: Vec<&str> = scores.iter().map(|s| s.component.as_str()).chain(checked.iter().copied().filter(|n| ran.contains(n))).collect();
@@ -442,25 +429,12 @@ fn through_a_technique(lib: &Library, name: &str) -> Option<&'static str> {
     Some(t.unwrap_or_else(|| panic!("{name}: a probe no technique's check draws on: nothing checks it")).name)
 }
 
-/// The type of the library's first technique with inputs, its form allowing one more value in
-/// every field but a subtype (which lists none), carrying no meaning to the checks.
-fn allowing_unchecked() -> mr_core::NodeType {
-    let lib = mr_parts::library();
-    let made = lib.made();
-    let p = made.parts.iter().find(|p| p.meaning == Some(Meaning::Compared) && !p.component.inputs.is_empty()).expect("a technique with inputs");
-    let mut t = made.types[p.ty.expect("typed")].1.clone();
-    let none = mr_core::MetaValue { name: "unchecked", meaning: None };
-    let form: Vec<mr_core::MetaField> =
-        t.form.iter().map(|f| if f.subtype { *f } else { mr_core::MetaField { values: Box::leak([f.values, &[none]].concat().into_boxed_slice()), ..*f } }).collect();
-    t.form = Box::leak(form.into_boxed_slice());
-    t
-}
-
-/// Planted: a technique's type without its references, and a copy of the technique stating a
-/// value of its type's form that carries no meaning. The techniques are found unreferenced
-/// (what [`every_technique_scores_against_its_reference`] fails on), the copy stated unchecked.
+/// Planted: a technique's type without its references, and a copy of the technique naming none.
+/// The techniques are found unreferenced (what [`every_technique_scores_against_its_reference`]
+/// fails on) and refused, each naming what the library has not; the copy is refused nothing and
+/// listed unchecked.
 #[test]
-fn a_technique_no_reference_covers_is_found_unless_stated_unchecked() {
+fn a_technique_no_reference_covers_is_found_and_one_naming_none_is_unchecked() {
     let lib = mr_parts::library();
     assert!(mr_core::check::unreferenced(&lib).is_empty());
     let made = lib.made();
@@ -470,16 +444,18 @@ fn a_technique_no_reference_covers_is_found_unless_stated_unchecked() {
     let (references, techniques) = (of(Meaning::Reference), of(Meaning::Compared));
     let mut planted = lib.clone();
     planted.components_mut().retain(|(n, _)| !references.contains(n));
-    mr_testing::retyped(&mut planted, ty, allowing_unchecked);
     let c = p.component.clone();
-    let meta: &'static [(&'static str, &'static str)] = Box::leak(c.meta.iter().map(|(f, _)| (*f, "unchecked")).collect::<Vec<_>>().into_boxed_slice());
-    planted.components_mut().push(("stated_unchecked", mr_core::component_maker(move || Component { meta, ..c.clone() })));
+    planted.components_mut().push(("untested", mr_core::component_maker(move || Component { tested: None, ..c.clone() })));
     let unreferenced = mr_core::check::unreferenced(&planted);
     println!("{ty} without its references {references:?}: unreferenced {unreferenced:?}");
     assert_eq!(unreferenced, techniques);
-    assert_eq!(mr_core::meta::refusal(&planted, "stated_unchecked", &planted.component("stated_unchecked").unwrap()), None);
-    assert!(mr_core::check::unchecked(&planted).contains(&"stated_unchecked"));
-    assert!(!mr_core::check::unchecked(&lib).contains(&"stated_unchecked"));
+    for name in techniques {
+        let why = mr_core::meta::refusal(&planted, name, &planted.component(name).unwrap()).expect("refused");
+        assert!(why.contains(&format!("`{name}`")) && why.contains("which the library has not"), "{why}");
+    }
+    assert_eq!(mr_core::meta::refusal(&planted, "untested", &planted.component("untested").unwrap()), None);
+    assert!(mr_core::check::unchecked(&planted).contains(&"untested") && !mr_core::check::checked(&planted).contains(&"untested"));
+    assert!(!mr_core::check::unchecked(&lib).contains(&"untested"));
 }
 
 /// Every input of the library is of a type listing a generator giving it, every name listed
@@ -547,67 +523,59 @@ fn a_type_whose_form_offers_no_meaning_is_refused() {
     assert!(mr_core::check::unchecked(&stated).contains(&name));
 }
 
-/// `c` stating `value` for its field `field` (its other metadata kept), made by a maker.
-fn stating(c: &Component, field: &'static str, value: &'static str) -> MakeComponent {
-    let kept = c.meta.iter().copied().filter(|(f, _)| *f != field);
-    let meta: &'static [(&'static str, &'static str)] = Box::leak(kept.chain([(field, value)]).collect::<Vec<_>>().into_boxed_slice());
-    let c = Component { meta, ..c.clone() };
-    mr_core::component_maker(move || c.clone())
-}
-
-/// Planted, no file of any node type touched: of the library's first technique with inputs
-/// whose type has a subtype field, a copy of its reference stating a value of that field no
-/// component states (first in the library's order, then last), and a copy of the technique
-/// stating it. The value exists because that reference declares it: nothing is refused, and
-/// each technique is compared with the reference of its own subtype whatever the order. A copy
-/// stating a value no reference declares is refused in plain words naming it, the field, the
-/// value and the values declared, and has no reference. In a type without a subtype a copy of the
-/// reference judges as well as it does: the technique is refused, naming both.
+/// Planted, no file of any node type touched: of the library's first type with references of two
+/// jobs and a technique, a copy of the technique naming the reference of the other job is compared
+/// with that one and does its job, whatever its own code was written for and in whatever order the
+/// library lists them; the technique stays with its own. One naming what the library has not, a
+/// component of another type, no reference, or stating its job beside the reference, is refused in
+/// plain words naming both, and has no reference. A copy of the reference beside it changes nothing:
+/// the technique is compared with the one it names.
 #[test]
-fn a_technique_is_compared_only_with_references_of_its_subtype() {
-    const NEW: &str = "planted_new";
-    const UNDECLARED: &str = "planted_undeclared";
+fn a_technique_is_compared_with_the_reference_it_names() {
     let lib = mr_parts::library();
     let made = lib.made();
+    let job = |p: &mr_core::meta::Part| mr_core::meta::job(&made, &p.component);
     let techniques = || made.parts.iter().filter(|p| p.meaning == Some(Meaning::Compared) && !p.component.inputs.is_empty());
-    let subtype_of = |p: &mr_core::meta::Part| made.types[p.ty.expect("typed")].1.form.iter().find(|f| f.subtype).map(|f| f.name);
-    let p = techniques().find(|p| subtype_of(p).is_some()).expect("a technique of a type with a subtype");
-    let field = subtype_of(p).unwrap();
-    let reference = policy(&lib, &p.component, None).map(|q| q.reference).expect("referenced");
-    let r = lib.component(reference).unwrap();
-    let own = r.meta.iter().find(|(f, _)| *f == field).map(|(_, v)| *v).expect("the reference states its subtype");
+    let other = |p: &mr_core::meta::Part| made.parts.iter().find(|q| q.meaning == Some(Meaning::Reference) && q.ty == p.ty && job(q) != job(p));
+    let (p, b) = techniques().find_map(|p| Some((p, other(p)?))).expect("a technique of a type with two jobs");
+    let own = p.component.tested.expect("named");
+    let naming = |c: &Component, tested: &'static str, meta: &'static [(&'static str, &'static str)]| {
+        let c = Component { tested: Some(tested), meta, ..c.clone() };
+        mr_core::component_maker(move || c.clone())
+    };
+    let judge = |lib: &Library, name: &str| policy(lib, &lib.component(name).unwrap(), None).map(|q| q.reference);
     for first in [true, false] {
         let mut planted = lib.clone();
-        let b = ("reference_b", stating(&r, field, NEW));
-        if first { planted.components_mut().insert(0, b) } else { planted.components_mut().push(b) }
-        planted.components_mut().push(("technique_b", stating(&p.component, field, NEW)));
-        assert!(planted.types().iter().map(|(n, f)| (*n, *f as usize)).eq(lib.types().iter().map(|(n, f)| (*n, *f as usize))));
+        let copy = ("technique_b", naming(&p.component, b.name, p.component.meta));
+        if first { planted.components_mut().insert(0, copy) } else { planted.components_mut().push(copy) }
         assert_eq!(mr_core::meta::refused(&planted), Vec::<String>::new());
-        let tb = planted.component("technique_b").unwrap();
-        println!("{field}, reference_b first {first}: {} -> {:?}, technique_b -> {:?}", p.name, policy(&planted, &p.component, None).map(|q| q.reference), policy(&planted, &tb, None).map(|q| q.reference));
-        assert_eq!(policy(&planted, &p.component, None).map(|q| q.reference), Some(reference));
-        assert_eq!(policy(&planted, &tb, None).map(|q| q.reference), Some("reference_b"));
-        assert_eq!(mr_core::check::references_of(&planted, &tb), vec!["reference_b"]);
-        planted.components_mut().push(("technique_c", stating(&p.component, field, UNDECLARED)));
-        let tc = planted.component("technique_c").unwrap();
-        let why = mr_core::meta::refusal(&planted, "technique_c", &tc).expect("refused");
-        println!("{why}");
-        assert!(why.contains("`technique_c`") && why.contains(&format!("`{field}` states `{UNDECLARED}`")), "{why}");
-        let declared = why.split_once("(declared: ").and_then(|(_, r)| r.split_once(')')).map(|(s, _)| s).unwrap_or_else(|| panic!("{why}"));
-        let declared: Vec<&str> = declared.split(", ").collect();
-        assert!(declared.contains(&NEW) && declared.contains(&own) && !declared.contains(&UNDECLARED), "{why}");
-        assert!(mr_core::meta::refused(&planted).contains(&why));
-        assert_eq!(policy(&planted, &tc, None).map(|q| q.reference), None);
+        assert_eq!((judge(&planted, p.name), judge(&planted, "technique_b")), (Some(own), Some(b.name)));
+        let c = planted.component("technique_b").unwrap();
+        assert_eq!(mr_core::meta::job(&planted.made(), &c), job(b));
+        assert!(mr_core::check::references_of(&planted, &c) == [b.name] && mr_core::check::checked(&planted).contains(&"technique_b"));
+        let scores = check(&planted, "technique_b", &Sampling { seeds: vec![1], frames: 1, ways: 1 });
+        assert!(!scores.is_empty() && scores.iter().all(|s| s.reference == b.name), "{scores:?}");
     }
-    let q = techniques().find(|q| subtype_of(q).is_none()).expect("a technique of a type without a subtype");
-    let reference = policy(&lib, &q.component, None).map(|q| q.reference).expect("referenced");
-    let r = lib.component(reference).unwrap();
+    let foreign = made.parts.iter().find(|q| q.meaning == Some(Meaning::Reference) && q.ty != p.ty).expect("another type").name;
+    for (tested, meta, said) in [
+        ("nowhere", &[][..], "which the library has not"),
+        (foreign, &[], "which is of node type"),
+        (p.name, &[], "which is no reference"),
+        (own, b.component.meta, "it is the one or compared with the other"),
+        (own, job(b).leak(), "which says that of both"),
+    ] {
+        let mut planted = lib.clone();
+        planted.components_mut().push(("astray", naming(&p.component, tested, meta)));
+        let why = mr_core::meta::refusal(&planted, "astray", &planted.component("astray").unwrap()).expect("refused");
+        println!("{why}");
+        assert!(why.contains("`astray`") && why.contains(&format!("`{tested}`")) && why.contains(said), "{why}");
+        assert!(mr_core::meta::refused(&planted).contains(&why));
+    }
+    let r = lib.component(own).unwrap();
     let mut twice = lib.clone();
-    let copy = mr_core::component_maker(move || r.clone());
-    twice.components_mut().insert(0, ("reference_copy", copy));
-    let why = mr_core::meta::refusal(&twice, q.name, &q.component).expect("refused");
-    println!("{why}");
-    assert!([q.name, reference, "reference_copy"].iter().all(|n| why.contains(&format!("`{n}`"))), "{why}");
+    twice.components_mut().insert(0, ("reference_copy", mr_core::component_maker(move || r.clone())));
+    assert_eq!(mr_core::meta::refused(&twice), Vec::<String>::new());
+    assert_eq!(judge(&twice, p.name), Some(own));
 }
 
 /// Technique `name`, its knob `knob` holding the value alone: its default, and all of its range
@@ -2315,7 +2283,7 @@ fn breaking(name: &'static str, case: usize) -> Component {
         })
         .collect();
     let given: Vec<PortRole> = contract.inputs.iter().map(|p| Port { name: named(p), ..p.clone() }.role()).collect();
-    let mut planted = Component {
+    Component {
         doc: "a planted source",
         is: source.is,
         inputs: vec![],
@@ -2330,6 +2298,8 @@ fn breaking(name: &'static str, case: usize) -> Component {
         new: mr_core::node_maker(move |_| Box::new(Source(name, case, given.clone()))),
         code: vec![],
         meta: &[],
+        tested: None,
+        listed: None,
         probes: None,
         known: mr_core::known_maker(mr_core::known::none),
         cases: Default::default(),
@@ -2340,9 +2310,7 @@ fn breaking(name: &'static str, case: usize) -> Component {
         asks: None,
         beside: None,
         misnamed: None,
-    };
-    planted.meta = compared(&lib, &planted);
-    planted
+    }
 }
 
 /// The references a source's type declares check it are exactly those taking its outputs whose
@@ -2756,7 +2724,7 @@ fn a_wrong_value_in_code_for_a_part_not_held_breaks_the_rule() {
 fn set(name: &'static str, case: &'static str, mode: Mode, stated: &'static str) -> Component {
     let lib = mr_parts::library();
     let mut c = lib.component(name).expect("listed");
-    c.meta = compared(&lib, &c);
+    (c.meta, c.tested) = (&[], c.listed);
     c.cases = Cases { covers: vec![], rank: None, keeps: vec![Keeps { case, mode: stated, apis: &[] }], ..Default::default() };
     for k in &mut c.knobs {
         k.modes = &[];
@@ -2874,7 +2842,7 @@ fn on_edges(wrong: Wrong, planted: Arc<Mutex<BTreeSet<Vec<u32>>>>) -> Component 
     let any = c.cases.covers.iter().find(|d| d.knob == "edge").and_then(|d| d.case.any).expect("a case left free");
     let form = c.outputs[0].stored_form().expect("hits are stored");
     let cell = ["cx", "cy", "cz"].map(|n| form.fields.iter().find(|f| f.name == n).expect("a field of the cell").word);
-    c.meta = compared(&lib, &c);
+    (c.meta, c.tested) = (&[], c.listed);
     c.cases = Cases { keeps: vec![Keeps { case: "edge", mode: any.name, apis: &[] }], ..Default::default() };
     // Numbers without modes, tried at their defaults alone.
     c.knobs.iter_mut().for_each(|k| (k.modes, k.range) = (&[], Some((k.default_value(), k.default_value()))));

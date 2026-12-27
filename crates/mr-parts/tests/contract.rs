@@ -85,7 +85,7 @@ const LIBRARY: Kind = Kind {
                 let all = [refused(seen), unfed(seen), refused_worlds(seen)].concat();
                 kept(all.is_empty(), all.join("; "))
             },
-            planted: || (passing(|c| c.meta = &[]), Thing::new("planted", ())),
+            planted: || (passing(|c| c.meta = &[("sort", "odd")]), Thing::new("planted", ())),
         }),
         says("it warns of nothing", Author, Walk {
             ask: |seen, _| {
@@ -116,7 +116,15 @@ const COMPONENT: Kind = Kind {
         }),
         rule("Q9", Author, Refusal {
             when: Listed, by: "mr_core::meta::fit", ask: refused, said: "its metadata does not fit the form of its node type",
-            planted: || passing(|c| c.meta = &[]),
+            planted: || passing(|c| c.meta = &[("sort", "odd")]),
+        }),
+        rule("Q9", Author, Refusal {
+            when: Listed, by: "mr_core::meta::means", ask: refused, said: "it is the one or compared with the other",
+            planted: || library(vec![Component { tested: Some("two"), ..reference() }, reference()], passes, vec![]),
+        }),
+        rule("Q9", Author, Refusal {
+            when: Listed, by: "mr_core::meta::reference_misfit", ask: refused, said: "names as its reference `two`, which is no reference",
+            planted: || library(vec![Component { tested: Some("two"), ..passer() }, passer()], passes, vec![]),
         }),
         rule("Q8", Author, Refusal {
             when: Listed, by: "mr_core::meta::port_misfit", ask: refused, said: "is none its type names",
@@ -311,9 +319,9 @@ const REFERENCE: Kind = Kind {
             when: Listed, by: "mr_core::meta::case_misfit", ask: refused, said: "it covers the corner case `side`, which its type does not describe",
             planted: || passing(|c| c.cases.covers = vec![Covers::of(SIDE)]),
         }),
-        says("no other of its type judges the same components equally", Author, Refusal {
+        says("no other of its type judges the same sources equally", Author, Refusal {
             when: Listed, by: "mr_core::meta::undecided", ask: refused, said: "nothing says which judges it",
-            planted: || library(vec![passer(), stating("reference"), stating("reference")], passes, vec![]),
+            planted: judged_by_two,
         }),
         says("it states the range of a knob its techniques state one of", Author, Test("knob_ranges::references_state_their_techniques_ranges")),
         rule("Q11", Author, Test("truth::a_technique_is_held_to_the_contract_and_scored_against_the_truth")),
@@ -369,7 +377,10 @@ const KNOB: Kind = Kind {
         }),
         says("of a technique or a reference, a number states its range or its modes, a seed too", Author, Refusal {
             when: Listed, by: "mr_core::meta::unranged", ask: refused, said: "its knob `size` states neither a range",
-            planted: || passing(|c| c.knobs = vec![KnobDecl { name: "size", default: Some(0.0), ..KnobDecl::NONE }]),
+            planted: || {
+                let knobs = vec![KnobDecl { name: "size", default: Some(0.0), ..KnobDecl::NONE }];
+                library(vec![Component { knobs, tested: Some("two"), ..passer() }, reference()], passes, vec![])
+            },
         }),
         rule("O1", Author, Test("knob_ranges::every_knob_states_its_default_and_what_it_does")),
         rule("O1", Core, Test("declarations::a_knob_stating_no_default_is_0_and_warned_of")),
@@ -581,10 +592,10 @@ const NODE_TYPE: Kind = Kind {
             },
             planted: || (passing(|_| {}), Thing::new("passing", NodeType { outputs: vec![OutputOf::new("other", EdgeOf::of::<u32>())], ..passes() })),
         }),
-        rule("Q9", Author, Test("references::a_technique_no_reference_covers_is_found_unless_stated_unchecked")),
+        rule("Q9", Author, Test("references::a_technique_no_reference_covers_is_found_and_one_naming_none_is_unchecked")),
         rule("Q9", Author, Refusal {
             when: Listed, by: "mr_core::meta::offers_meaning", ask: refused, said: "offers no value carrying a meaning to the checks",
-            planted: || library(vec![Component { meta: &[], ..passer() }], || NodeType { form: &[], ..passes() }, vec![]),
+            planted: || library(vec![passer()], || NodeType { form: &[], ..passes() }, vec![]),
         }),
         rule("Q9", Author, Refusal {
             when: Listed, by: "mr_core::meta::fit", ask: refused, said: "is a subtype, whose values are those its references declare",
@@ -593,7 +604,7 @@ const NODE_TYPE: Kind = Kind {
                 library(vec![passer()], || NodeType { form: &[MetaField::IS_COMPARED, SUBTYPE], ..passes() }, vec![])
             },
         }),
-        says("a component of it is compared only with references of its subtype", Core, Test("references::a_technique_is_compared_only_with_references_of_its_subtype")),
+        says("a component of it does the job of the reference it names", Core, Test("references::a_technique_is_compared_with_the_reference_it_names")),
         says("inputs it states to be of the same data are two or more it has", Author, Refusal {
             when: Listed, by: "mr_core::meta::same_misfit", ask: refused, said: "that takes two inputs at least",
             planted: || library(vec![], || NodeType { same: vec![vec!["a"]], ..passes() }, vec![]),
@@ -955,13 +966,35 @@ fn passer() -> Component {
         inputs: vec![Port::of::<u32>("a").stored(stored)],
         outputs: vec![Port::of::<u32>("out").stored(stored)],
         functions: vec![give],
-        meta: &[("is", "technique")],
         ..Component::new("Passes a number.", node_maker(|_| Box::new(Gives)))
     }
 }
 
-fn stating(is: &'static str) -> Component {
-    Component { meta: if is == "reference" { &[("is", "reference")] } else { &[("is", "technique")] }, ..passer() }
+fn reference() -> Component {
+    Component { meta: &[("is", "reference")], ..passer() }
+}
+
+/// The type of a source of numbers, checked by those passing one.
+fn gives() -> NodeType {
+    let number = EdgeOf::of::<u32>();
+    NodeType {
+        doc: "Gives a number.",
+        is: Some(TypeId::of::<Gives>()),
+        outputs: vec![OutputOf::new("out", number)],
+        checked_by: vec![CheckedBy { inputs: vec![number], outputs: vec![number] }],
+        form: &[MetaField::IS_SOURCE],
+        ..Default::default()
+    }
+}
+
+/// A source of numbers and two references of the type its own says checks it.
+fn judged_by_two() -> Seen {
+    let mut seen = library(vec![reference(), reference()], passes, vec![]);
+    let give = FnDecl { reads: vec![], ..passer().functions.remove(0) };
+    let source = Component { is: gives().is, inputs: vec![], functions: vec![give], ..passer() };
+    seen.library.components_mut().push(("source", component_maker(move || source.clone())));
+    seen.library.types_mut().push(("giving", gives));
+    seen
 }
 
 /// A feature of the planted, said to be `doc`.
@@ -1010,7 +1043,7 @@ fn running(facts: ApiFacts, fault: impl FnOnce(&mut Component)) -> Seen {
 
 /// A reference with `fault` put in, giving the known answers `known`.
 fn answering(fault: impl FnOnce(&mut Component), known: fn() -> Vec<Known>) -> Seen {
-    let mut c = Component { known: known_maker(known), ..stating("reference") };
+    let mut c = Component { known: known_maker(known), ..reference() };
     fault(&mut c);
     library(vec![c], passes, vec![])
 }

@@ -61,7 +61,7 @@ pub fn component() -> Component {
             ..FnDecl::new("blended", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
         }],
         code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{blended}"))],
-        meta: &[("is", "technique"), ("rejection", "none")],
+        tested: mr_core::tested_by(crate::parts::ColourHistory::HistoryReference),
         settles: Some(128),
         ..Component::new(
             "Temporal accumulation: each channel to last + weight · (colour - last), last the frame before's result over a late edge.",

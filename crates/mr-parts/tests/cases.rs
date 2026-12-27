@@ -8,8 +8,8 @@
 //! stated wrong lower on the made inputs only, unstated is checked under the default; stated
 //! free scores 100 % whichever it keeps (of three tied the first, the middle or the last: the
 //! reference gives each by its rank) and the score names the case. With a second reference of the
-//! type, `pick_ref_empty`, covering case `empty`, a technique stating it is checked against it, and
-//! one stating a case neither decides is refused, nothing saying which judges it; one stating a mode
+//! type, `pick_ref_empty`, covering case `empty`, each technique is checked against the one it
+//! names, whichever decides more of its cases, and only a source both judge is refused; one stating a mode
 //! its one reference does not give is marked not fully tested, not failed. `land` scatters item indices,
 //! nearest value wins, and states nothing: its tie is its API's (first on the CPU, any on the
 //! GPU), read from the API it is placed on, and scores 100 % on made ties either way.
@@ -19,7 +19,7 @@
 //!
 //! What a node is comes from its type's metadata form (`mr_core::meta`): the planted type of
 //! `total` (a list's sum) has a form of its own, with a field no other type has and a value
-//! meaning nothing to the checks; the check picks its references by the values its nodes
+//! meaning nothing to the checks; the check finds its references by the values they
 //! state, refuses a value the form does not allow and a component of no declared type, and a
 //! kind added to that type alone touches no other type or node. A source is checked by the
 //! references of the node types its own type declares, by their edge types: one of each type,
@@ -96,7 +96,7 @@ fn total_port(name: &'static str) -> Port {
 }
 
 /// The planted form of `total`'s type: `role` with two values meaning a reference (one per
-/// subtype), one compared, one meaning nothing to the checks; `carry`, a field no other type
+/// job), others meaning nothing to the checks, stated by what names its reference or none; `carry`, a field no other type
 /// has.
 const TOTAL_FORM: &[MetaField] = &[
     MetaField {
@@ -105,7 +105,7 @@ const TOTAL_FORM: &[MetaField] = &[
         values: &[
             MetaValue { name: "exact", meaning: Some(Meaning::Reference) },
             MetaValue { name: "wrapping", meaning: Some(Meaning::Reference) },
-            MetaValue { name: "candidate", meaning: Some(Meaning::Compared) },
+            MetaValue { name: "candidate", meaning: None },
             MetaValue { name: "sketch", meaning: None },
         ],
         ..MetaField::NONE
@@ -129,6 +129,7 @@ impl DynNode for Sum {
 
 fn total(meta: &'static [(&'static str, &'static str)], new: fn(&mr_core::Knobs) -> Box<dyn DynNode>) -> Component {
     let mut c = component("Planted: a list's sum.", vec![list("v")], vec![total_port("sum")], vec![once("sum", 1, vec![ONE])], new, meta);
+    c.tested = meta.iter().any(|(_, role)| ["candidate", "draft"].contains(role)).then_some("total_exact");
     c.is = is::<Total>();
     c.known = mr_core::known_maker(|| {
         let frame = |v: Vec<u32>, s: u32| Frame { inputs: vec![given(v)], expect: vec![Some(Expect::stored(Total(vec![s])))] };
@@ -156,7 +157,8 @@ fn once(name: &'static str, inputs: usize, writes: Vec<Write>) -> FnDecl {
 
 const GENERATOR: &[(&str, &str)] = &[("is", "generator")];
 const REFERENCE: &[(&str, &str)] = &[("is", "reference")];
-const TECHNIQUE: &[(&str, &str)] = &[("is", "technique")];
+/// Of what names the reference it is compared with, or a source.
+const NONE: &[(&str, &str)] = &[];
 
 /// The form of the planted types' metadata.
 const FORM: &[MetaField] = &[MetaField {
@@ -165,7 +167,6 @@ const FORM: &[MetaField] = &[MetaField {
     values: &[
         MetaValue { name: "generator", meaning: Some(Meaning::Generator) },
         MetaValue { name: "reference", meaning: Some(Meaning::Reference) },
-        MetaValue { name: "technique", meaning: Some(Meaning::Compared) },
     ],
     ..MetaField::NONE
 }];
@@ -308,7 +309,8 @@ impl DynNode for Pick {
 
 /// A `pick` keeping the last of ties if `last`, stating `keeps`.
 fn pick(new: fn(&mr_core::Knobs) -> Box<dyn DynNode>, keeps: Vec<Keeps>) -> Component {
-    let mut c = component("Planted technique: the index of the largest value.", vec![list("v")], vec![list("at")], vec![once("pick", 1, vec![ONE])], new, TECHNIQUE);
+    let mut c = component("Planted technique: the index of the largest value.", vec![list("v")], vec![list("at")], vec![once("pick", 1, vec![ONE])], new, NONE);
+    c.tested = Some("pick_ref");
     c.is = is::<Pick>();
     c.cases.keeps = keeps;
     c
@@ -359,7 +361,7 @@ fn pick_middle() -> Component {
     pick(first, vec![keeps("tie", "middle")])
 }
 fn pick_nothing() -> Component {
-    pick(|_| Box::new(Pick { last: false, nothing: true }), vec![keeps("empty", "nothing")])
+    Component { tested: Some("pick_ref_empty"), ..pick(|_| Box::new(Pick { last: false, nothing: true }), vec![keeps("empty", "nothing")]) }
 }
 
 /// The case of tied values, as the planted types describe it, made by `ties`.
@@ -482,7 +484,8 @@ fn land() -> Component {
         apis: vec![apis().0, apis().1],
         ..FnDecl::new("land", In::v.items())
     };
-    let mut c = component("Planted technique: items land by value, the nearest wins.", vec![list("v")], vec![near("near")], vec![f], |_| Box::new(Land), TECHNIQUE);
+    let mut c = component("Planted technique: items land by value, the nearest wins.", vec![list("v")], vec![near("near")], vec![f], |_| Box::new(Land), NONE);
+    c.tested = Some("land_ref");
     c.is = is::<Land>();
     c.code = vec![(apis().1, LAND)];
     c
@@ -769,26 +772,18 @@ fn a_reference_giving_no_rank_or_answers_without_end_is_refused() {
 }
 
 #[test]
-fn a_type_with_two_references_checks_each_technique_against_the_one_deciding_its_cases() {
-    let lib = two_references();
-    let c = |n: &str| lib.component(n).unwrap();
-    assert_eq!(policy(&lib, &c("pick_first"), None).map(|q| q.reference), Some("pick_ref"));
-    assert_eq!(policy(&lib, &c("pick_nothing"), None).map(|q| q.reference), Some("pick_ref_empty"));
-    // Where both decide as many, nothing says which judges: refused by name, whatever the order.
-    let mut turned = lib.clone();
-    turned.components_mut().reverse();
-    for lib in [&lib, &turned] {
-        for name in ["pick_unstated_first", "pick_middle"] {
-            let why = mr_core::meta::refusal(lib, name, &c(name)).expect("refused");
-            assert!([name, "pick_ref", "pick_ref_empty"].iter().all(|n| why.contains(&format!("`{n}`"))) && why.contains("nothing says which judges it"), "{why}");
-            assert!(mr_core::meta::refused(lib).contains(&why));
-            let s = scores(lib, name);
-            assert!(s.len() == 1 && s[0].outcome.as_ref().err().map(|e| &e.why) == Some(&why), "{s:?}");
-        }
-        assert_eq!(mr_core::meta::refusal(lib, "pick_first", &c("pick_first")), None);
+fn a_type_with_two_references_checks_each_technique_against_the_one_it_names() {
+    let mut lib = two_references();
+    // Naming the one that decides none of the cases it keeps, though the other would.
+    let turned = || Component { tested: Some("pick_ref_empty"), ..pick_first() };
+    lib.components_mut().push(("pick_turned", mr_core::component_maker(turned)));
+    assert_eq!(mr_core::meta::refused(&lib), Vec::<String>::new());
+    for (name, reference) in [("pick_first", "pick_ref"), ("pick_middle", "pick_ref"), ("pick_nothing", "pick_ref_empty"), ("pick_turned", "pick_ref_empty")] {
+        assert_eq!(policy(&lib, &lib.component(name).unwrap(), None).map(|q| q.reference), Some(reference), "{name}");
     }
     let s = scores(&lib, "pick_nothing");
     assert!(!s.is_empty() && s.iter().all(|s| s.reference == "pick_ref_empty" && s.cases == vec![("empty", "nothing")] && fraction(s) == 1.0));
+    assert!(scores(&lib, "pick_turned").iter().all(|s| s.reference == "pick_ref_empty"));
 }
 
 /// Gives of a list its first value plus the knob `add`, then of a longer one the knob `end` as
@@ -991,7 +986,7 @@ fn the_check_picks_references_by_the_metadata_of_their_type() {
     // Same ports, same code: what each is comes from the values it states.
     assert_eq!(mr_core::check::references_of(&lib, &c), vec!["total_exact"]);
     assert_eq!(mr_core::meta::meaning(&lib, &lib.component("total_sketch").unwrap()), None, "a value meaning nothing to the checks");
-    // The components the checks compare (those with a reference of their type).
+    // The components the checks compare (those naming a reference).
     let checked = mr_core::fuzz::checked(&lib);
     assert!(checked.contains(&"total_right") && checked.contains(&"total_off"), "{checked:?}");
     assert!(!checked.contains(&"total_exact") && !checked.contains(&"total_sketch"), "references and nodes of no meaning are not compared: {checked:?}");
@@ -1006,7 +1001,7 @@ fn metadata_not_fitting_its_form_and_ports_of_no_type_are_refused() {
     lib.components_mut().push(("total_unstated", mr_core::component_maker(|| total(&[("role", "candidate")], |_| Box::new(Sum(0))))));
     lib.components_mut().push(("total_foreign", mr_core::component_maker(|| total(&[("role", "candidate"), ("carry", "wide"), ("tie", "first")], |_| Box::new(Sum(0))))));
     lib.components_mut().push(("total_twice", mr_core::component_maker(|| total(&[("role", "exact"), ("carry", "wide"), ("role", "candidate")], |_| Box::new(Sum(0))))));
-    lib.components_mut().push(("no_type", mr_core::component_maker(|| component("Planted: of no declared type.", vec![total_port("t")], vec![list("v")], vec![once("x", 1, vec![ONE])], |_| Box::new(Sum(0)), TECHNIQUE))));
+    lib.components_mut().push(("no_type", mr_core::component_maker(|| component("Planted: of no declared type.", vec![total_port("t")], vec![list("v")], vec![once("x", 1, vec![ONE])], |_| Box::new(Sum(0)), NONE))));
     lib.types_mut().push(("planted_total_again", total_type));
     let refused = mr_core::meta::refused(&lib);
     for r in &refused {
@@ -1035,7 +1030,7 @@ fn node_types_of_equal_ports_stand_side_by_side() {
     struct Twin;
     let mut lib = library();
     lib.types_mut().push(("planted_twin", || NodeType { cases: vec![TIE], ..planted_type::<Twin>(&[words("v")], &[words("at")]) }));
-    lib.components_mut().extend([("twin_ref", mr_core::component_of::<Twin>(pick_ref)), ("twin_last", mr_core::component_of::<Twin>(pick_last))]);
+    lib.components_mut().extend([("twin_ref", mr_core::component_of::<Twin>(pick_ref)), ("twin_last", mr_core::component_of::<Twin>(|| Component { tested: Some("twin_ref"), ..pick_last() }))]);
     assert_eq!(mr_core::meta::refused(&lib), Vec::<String>::new());
     for (name, ty, reference) in [("pick_last", "planted_pick", "pick_ref"), ("twin_last", "planted_twin", "twin_ref")] {
         let c = lib.component(name).unwrap();
@@ -1129,7 +1124,7 @@ fn a_source_is_checked_by_what_its_type_declares() {
     let with = |name: &str, of: fn() -> NodeType| {
         let mut lib = library();
         mr_testing::retyped(&mut lib, name, of);
-        lib.components_mut().push(("source", mr_core::component_maker(|| Component { meta: TECHNIQUE, ..values() })));
+        lib.components_mut().push(("source", mr_core::component_maker(|| Component { meta: NONE, ..values() })));
         lib
     };
     let found = |lib: &mr_core::Library| mr_core::check::references_of(lib, &lib.component("source").unwrap());
@@ -1146,6 +1141,9 @@ fn a_source_is_checked_by_what_its_type_declares() {
     let mut lib = with("planted_values", values_checked_by::<Vec<u32>, Vec<u32>>);
     lib.components_mut().push(("pick_ref_empty", mr_core::component_maker(pick_ref_empty)));
     assert_eq!(found(&lib), vec!["pick_ref", "pick_ref_empty"]);
+    // Which of two judges it a source does not say, and nothing else does: refused by name.
+    let why = mr_core::meta::refusal(&lib, "source", &lib.component("source").unwrap()).expect("refused");
+    assert!(["source", "pick_ref", "pick_ref_empty"].iter().all(|n| why.contains(&format!("`{n}`"))) && why.contains("nothing says which judges it"), "{why}");
     // An output only some sources of the type give is no part of what checks it, wherever it
     // stands among the others: compared with nothing, and said.
     let some = || {
@@ -1167,7 +1165,7 @@ fn a_source_is_checked_by_what_its_type_declares() {
         let c = values();
         let spare = once("spare", 0, vec![ONE]);
         let own = FnDecl { writes: vec![Write::Output { port: 1, how: mr_core::Out::One }], ..c.functions[0].clone() };
-        Component { meta: TECHNIQUE, outputs: vec![list("spare"), c.outputs[0].clone()], functions: vec![spare, own], new: mr_core::node_maker(|k| Box::new(Spare(Values { seed: k.get("seed") as u32, ties: k.get("ties") == 1.0, frame: 0 }))), ..c }
+        Component { meta: NONE, outputs: vec![list("spare"), c.outputs[0].clone()], functions: vec![spare, own], new: mr_core::node_maker(|k| Box::new(Spare(Values { seed: k.get("seed") as u32, ties: k.get("ties") == 1.0, frame: 0 }))), ..c }
     }));
     assert_eq!(judged(&lib), without.iter().map(|(f, _)| (*f, vec!["spare"])).collect::<Vec<_>>());
     // None declared: no reference of its type, as any other part.
@@ -1246,7 +1244,7 @@ impl<const F: u32> DynNode for Lists<F> {
 
 /// A planted source technique of lists adding `F` (1: kept by both contracts).
 fn lists<const F: u32>() -> Component {
-    let c = component("Planted source of lists.", vec![], vec![list("values")], vec![once("values", 0, vec![ONE])], |_| Box::new(Lists::<F>(0)), TECHNIQUE);
+    let c = component("Planted source of lists.", vec![], vec![list("values")], vec![once("values", 0, vec![ONE])], |_| Box::new(Lists::<F>(0)), NONE);
     Component { is: is::<Values>(), ..c }
 }
 
@@ -1354,9 +1352,9 @@ fn total_draft_type() -> NodeType {
             values: &[
                 MetaValue { name: "exact", meaning: Some(Meaning::Reference) },
                 MetaValue { name: "wrapping", meaning: Some(Meaning::Reference) },
-                MetaValue { name: "candidate", meaning: Some(Meaning::Compared) },
+                MetaValue { name: "candidate", meaning: None },
                 MetaValue { name: "sketch", meaning: None },
-                MetaValue { name: "draft", meaning: Some(Meaning::Compared) },
+                MetaValue { name: "draft", meaning: None },
             ],
             ..MetaField::NONE
         },
@@ -1432,7 +1430,9 @@ fn every_decided_case_the_library_states_is_exercised() {
     };
     // Each technique as it states its cases, and each made to state a mode otherwise (the same
     // at every API looking at it), checked once, at once first; judged after in the loops' order.
-    let meanings = mr_core::meta::meanings(&lib);
+    // (A generator made of a technique's declaration names no reference: the technique's check is its.)
+    let mut meanings = mr_core::meta::meanings(&lib);
+    meanings.retain(|(_, _, m)| *m == Some(Meaning::Compared));
     let mut jobs: Vec<(&'static str, Option<(&'static str, &'static str)>)> = vec![];
     for (name, c, _) in &meanings {
         for k in &c.cases.keeps {
@@ -1553,7 +1553,8 @@ fn telling<const K: u8, const TOO: bool>() -> Component {
 fn meeting(value: fn(next: u32, twice: u32) -> u32, meta: &'static [(&'static str, &'static str)]) -> Component {
     let inputs = vec![told::<1>("next"), told::<2>("twice"), told::<0>("more")];
     let new = mr_core::node_maker(move |_| Box::new(Meeting(value)));
-    let mut c = Component { inputs, outputs: vec![total_port("met")], functions: vec![once("meet", 3, vec![ONE])], meta, is: is::<Meets>(), ..Component::new("Planted: told lists met.", new) };
+    let tested = (meta != REFERENCE).then_some("meets_ref");
+    let mut c = Component { tested, inputs, outputs: vec![total_port("met")], functions: vec![once("meet", 3, vec![ONE])], meta, is: is::<Meets>(), ..Component::new("Planted: told lists met.", new) };
     c.known = mr_core::known_maker(|| {
         let inputs = vec![given(Told::<1>(vec![6, 4])), given(Told::<2>(vec![10, 6])), given(Told::<0>(vec![100, 200]))];
         let one = vec![given(Told::<1>(vec![8])), given(Told::<2>(vec![14])), given(Told::<0>(vec![1]))];
@@ -1599,8 +1600,8 @@ fn told_library<const SAME: u8>() -> mr_core::Library {
         ("told_next_too", mr_core::component_maker(telling::<1, true>)),
         ("told_twice", mr_core::component_maker(telling::<2, false>)),
         ("meets_ref", mr_core::component_maker(|| meeting(|next, _| next - 1, REFERENCE))),
-        ("meets_right", mr_core::component_maker(|| meeting(|_, twice| twice / 2, TECHNIQUE))),
-        ("meets_low", mr_core::component_maker(|| meeting(|_, twice| (twice / 2).min(500), TECHNIQUE))),
+        ("meets_right", mr_core::component_maker(|| meeting(|_, twice| twice / 2, NONE))),
+        ("meets_low", mr_core::component_maker(|| meeting(|_, twice| (twice / 2).min(500), NONE))),
     ]);
     lib
 }

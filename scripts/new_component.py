@@ -34,9 +34,13 @@ PARTS = ROOT / "crates/mr-parts"
 KINDS = ("components", "nodes", "edges", "apis", "worlds")
 PAGES = {"components": "add-component", "nodes": "add-node-type", "worlds": "add-world", "programs": "add-program"}  # what is copied, by its procedure
 
-# What the generator of an edge type shares with a component: the component is a call of it, and the
-# generator, below it, it again stated a generator.
-CALL = re.compile(r"pub fn component\(\) -> (?:mr_core::)?Component \{\n    crate::([\w:]+)::(\w+)\(\)\n\}\n")
+# What the generator of an edge type shares with a component: the component is a call of it, beside
+# the reference it names where it is a technique, and the generator, below it, it again stated a
+# generator.
+TESTED = r"tested: mr_core::tested_by\(crate::parts::\w+::\w+\),"
+CALL = re.compile(r"pub fn component\(\) -> (?:mr_core::)?Component \{\n"
+                  rf"(?:    (?:mr_core::)?Component \{{\n        ({TESTED})\n        \.\.|    )"
+                  r"crate::([\w:]+)::(\w+)\(\)\n(?:    \}\n)?\}\n")
 DOC = r"(?:///.*\n)*"
 GENERATOR = re.compile(DOC + r'pub fn component\(\) -> Component \{\n    Component \{ meta: &\[\("is", "generator"\)\], \.\.(\w+)\(\) \}\n\}\n')
 
@@ -48,10 +52,10 @@ def declared(component):
     call = CALL.search((own / "mod.rs").read_text())
     if not call:
         return own, None
-    there = PARTS / call[1].replace("::", "/")
+    there = PARTS / call[2].replace("::", "/")
     text = (there / "mod.rs").read_text() if (there / "mod.rs").is_file() else ""
     made = GENERATOR.search(text)
-    return (there, call[2]) if made and made[1] == call[2] and f"\npub fn {call[2]}() -> Component {{\n" in text else None
+    return (there, call[3]) if made and made[1] == call[3] and f"\npub fn {call[3]}() -> Component {{\n" in text else None
 
 
 def type_of(component):
@@ -60,11 +64,38 @@ def type_of(component):
     return m and m[1]
 
 
-def alone(text, function):
-    """The `text` of a declaration by `function` shared with a generator, as a component's own: the
-    generator away, what declares it named as a component's is."""
+def alone(text, function, component):
+    """The `text` of a declaration by `function` shared with a generator, as `component`'s own: the
+    generator away, what declares it named as a component's is, and naming the reference it names."""
     text = GENERATOR.sub("", text)
-    return re.sub(rf"^{DOC}pub fn {function}\(\) -> Component", "pub fn component() -> Component", text, flags=re.M).rstrip("\n") + "\n"
+    text = re.sub(rf"^{DOC}pub fn {function}\(\) -> Component", "pub fn component() -> Component", text, flags=re.M).rstrip("\n") + "\n"
+    tested = CALL.search((PARTS / "components" / component / "mod.rs").read_text())[1]
+    return naming(text, tested) if tested else text
+
+
+def naming(text, tested):
+    """`text` of a component, its declaration stating `tested`."""
+    head, body = text.split("pub fn component()", 1)
+    return head + "pub fn component()" + body.replace("\n    Component {\n", f"\n    Component {{\n        {tested}\n", 1)
+
+
+def camel(n):
+    return "".join(w.capitalize() for w in n.split("_"))
+
+
+def judged(reference):
+    """What a technique compared with `reference` states."""
+    of = re.search(r"pub type Is<'\w+> = .*?(\w+)<", (PARTS / "components" / reference / "mod.rs").read_text())
+    return f"tested: mr_core::tested_by(crate::parts::{of[1]}::{camel(reference)}),"
+
+
+def technique(text, reference):
+    """The `text` of `reference` as a technique's compared with it: without its known answers."""
+    if m := re.search(r"known_maker\((\w+)\),\n", text):
+        # Answers of the file's own.
+        text = re.sub(rf"^{DOC}fn {m[1]}\(\).*?^\}}\n\n|^use mr_core::known::.*?;\n", "", text, flags=re.M | re.S)
+    text = re.sub(r"^mod known;\n+|^ *known: mr_core::known_maker\(.*\),\n", "", text, flags=re.M)
+    return re.sub(r'meta: &\[\("is", "reference"\).*?\],', lambda _: judged(reference), text)
 
 
 def self_check():
@@ -77,8 +108,12 @@ def self_check():
             refused.append(n)
             continue
         text = (found[0] / "mod.rs").read_text()
-        text = alone(text, found[1]) if found[1] else text
-        if CALL.search(text) or text.count("pub fn component()") != 1 or '("is", "generator")' in text:
+        text = alone(text, found[1], n) if found[1] else text
+        named = re.search(TESTED, (PARTS / "components" / n / "mod.rs").read_text())
+        if CALL.search(text) or text.count("pub fn component()") != 1 or '("is", "generator")' in text or (named and text.count(named[0]) != 1):
+            bad.append(n)
+        # A reference's copy names it, and is one no more.
+        if '("is", "reference")' in text and ('("is", "reference")' in (made := technique(text, n)) or made.count(judged(n)) != 1):
             bad.append(n)
     print(f"new_component --self-check: {'ok' if not bad else 'FAILED: ' + ', '.join(bad)} "
           f"({len(names)} components, refused: {', '.join(refused) or 'none'})")
@@ -117,20 +152,14 @@ if kind == "components":
     src, function = found
 
 
-def camel(n):
-    return "".join(w.capitalize() for w in n.split("_"))
-
-
-def technique(text):
-    """A reference's `text` as a technique's: without its known answers."""
-    if m := re.search(r"known_maker\((\w+)\),\n", text):
-        # Answers of the file's own.
-        text = re.sub(rf"^{DOC}fn {m[1]}\(\).*?^\}}\n\n|^use mr_core::known::.*?;\n", "", text, flags=re.M | re.S)
-    text = re.sub(r"^mod known;\n+|^ *known: mr_core::known_maker\(.*\),\n", "", text, flags=re.M)
-    return text.replace('("is", "reference")', '("is", "technique")')
-
-
 def renamed(text):
+    """`text` with the pattern's name the new one, but in saying which reference it is tested by."""
+    kept = re.findall(TESTED, text)
+    said = re.split(TESTED, text)
+    return "".join(a + b for a, b in zip(map(named, said), [*kept, ""]))
+
+
+def named(text):
     if function:
         # Its type names are the edge type's to say, not the component's.
         return re.sub(rf"\b({re.escape(pattern)}|{re.escape(src.name)})\b", name, text)
@@ -197,8 +226,8 @@ plan = []
 for f in files:
     rel = f.relative_to(src)
     text = f.read_text()
-    text = alone(text, function) if function and rel == pathlib.Path("mod.rs") else text
-    new = renamed(technique(text) if reference else text)
+    text = alone(text, function, pattern) if function and rel == pathlib.Path("mod.rs") else text
+    new = renamed(technique(text, pattern) if reference else text)
     if f.suffix == ".rs":
         new, marks = marked(new)
         plan.append((rel, marks, text.count("\n")))

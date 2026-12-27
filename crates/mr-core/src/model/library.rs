@@ -218,7 +218,7 @@ impl Library {
         }
         // Made outside the lock: a maker may ask the library itself.
         self.made_count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let c = f();
+        let c = Component { listed: Some(name), ..f() };
         let mut declared = lock();
         declared.retain(|(n, _, _)| *n != name);
         declared.push((name, f.clone(), std::sync::Arc::new(c.clone())));

@@ -9,7 +9,7 @@ use mr_testing::drawn::{Rng, seed};
 use mr_testing::{unfed, edge_between, frame, structure, rays, shown, twice, unopened, walk};
 
 use mr_parts::image::Image;
-use mr_core::{Builds, BuiltStructure, Library, MakeComponent, Options, Program, UnitSpec, Why, Invalid};
+use mr_core::{Builds, BuiltStructure, Library, Options, Program, UnitSpec, Why, Invalid};
 
 const SCREEN: [u32; 2] = [160, 100];
 
@@ -169,33 +169,34 @@ fn most_varied(made: &mr_core::meta::Made, g: &BuiltStructure) -> usize {
 }
 
 /// The components that may stand in the place of component `c`, which a node of a shipped structure
-/// is, and give its answer: those of its node type stating its subtype
-/// ([`mr_core::meta::subtype`]; another subtype, such as a camera of another projection, gives
+/// is, and give its answer: those of its node type doing its job
+/// ([`mr_core::meta::job`]; another job, such as a camera of another projection, gives
 /// another answer by design), but for a generator, which is no node of a structure. `c` among them.
 fn alternatives(made: &mr_core::meta::Made, c: &str) -> Vec<&'static str> {
     let p = made.part(c).unwrap_or_else(|| panic!("`{c}` in the library"));
     let ty = p.ty.unwrap_or_else(|| panic!("`{c}` has a node type"));
-    let form = &made.types[ty].1;
-    let own = mr_core::meta::subtype(form, p.component.meta);
+    let own = mr_core::meta::job(made, &p.component);
     made.of_type(made.types[ty].0)
-        .filter(|q| q.meaning != Some(mr_core::Meaning::Generator) && mr_core::meta::subtype(form, q.component.meta) == own)
+        .filter(|q| q.meaning != Some(mr_core::Meaning::Generator) && mr_core::meta::job(made, &q.component) == own)
         .map(|q| q.name)
         .collect()
 }
 
-/// Only components of the slot's subtype stand in its place: a planted component of the
-/// camera's node type stating another projection is of its type but not among the alternatives
-/// of the camera of faces, and one stating the camera's own projection is.
+/// Only components doing the slot's job stand in its place: a planted component of the camera's
+/// node type naming a reference of another projection is of its type but not among the alternatives
+/// of the camera of faces, and one naming the camera's own reference is.
 #[test]
-fn alternatives_are_of_the_slot_s_subtype() {
+fn alternatives_do_the_slot_s_job() {
     let mut lib = mr_parts::library();
     let cam = structure("faces.rs").nodes.iter().find(|n| n.id == "cam").expect("a camera node").component.clone();
-    let of = |meta: &'static [(&'static str, &'static str)], c: &str| -> MakeComponent {
-        let base = mr_parts::library().component(c).expect("the camera");
-        mr_core::component_maker(move || mr_core::Component { meta, ..base.clone() })
-    };
-    lib.components_mut().push(("planted_other", of(&[("is", "technique"), ("projection", "panoramic")], &cam)));
-    lib.components_mut().push(("planted_same", of(&[("is", "technique"), ("projection", "pinhole")], &cam)));
+    let base = lib.component(&cam).expect("the camera");
+    let named = base.tested.expect("a technique");
+    let truth = mr_core::Component { meta: &[("is", "reference"), ("projection", "panoramic")], ..lib.component(named).expect("listed") };
+    lib.components_mut().push(("planted_panoramic", mr_core::component_maker(move || truth.clone())));
+    for (name, tested) in [("planted_other", "planted_panoramic"), ("planted_same", named)] {
+        let c = mr_core::Component { tested: Some(tested), ..base.clone() };
+        lib.components_mut().push((name, mr_core::component_maker(move || c.clone())));
+    }
     let made = lib.made();
     let ty = made.type_name(made.part(&cam).expect("listed")).expect("typed");
     assert!(made.of_type(ty).any(|p| p.name == "planted_other"), "the planted component is of the camera's type");

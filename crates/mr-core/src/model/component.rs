@@ -31,6 +31,14 @@ pub struct Component {
     /// declares ([`NodeType::form`]), as (field, value) pairs, one per field of the form. The
     /// checks read what it is from here ([`crate::meta`]), never from its name.
     pub meta: &'static [(&'static str, &'static str)],
+    /// The reference it is compared with, a component of its own node type, by its name: that of
+    /// the value naming it ([`tested_by`]). None: it is unchecked, unless its metadata says what
+    /// else it is to the checks, or it is a source, whose type says what checks it
+    /// ([`NodeType::checked_by`]). What job of its type it does is that reference's to say
+    /// ([`MetaField::subtype`]).
+    pub tested: Option<&'static str>,
+    /// Its name in the library it is listed in; set where it is made for it ([`Library::component`]).
+    pub listed: Option<&'static str>,
     /// For a probe ([`Meaning::Probe`]): the input (by index) whose value it probes, the others
     /// fed by generators; none for any other component. The checks find a type's probe by it,
     /// never by the order of the library or by its other inputs' types.
@@ -68,6 +76,12 @@ pub struct Component {
     /// refusal of it ([`crate::meta::refused`]). Set where it is made ([`component_maker`]), the fact
     /// taken out.
     pub misnamed: Option<String>,
+}
+
+/// The reference `reference`, a value of the enum of a component's own node type, as the component
+/// names it ([`Component::tested`]).
+pub fn tested_by(reference: impl crate::structure::Part) -> Option<&'static str> {
+    Some(reference.name())
 }
 
 /// A component whose input states strategies with what runs them and says what the one its node's
@@ -426,6 +440,8 @@ impl Component {
             new,
             code: vec![],
             meta: &[],
+            tested: None,
+            listed: None,
             probes: None,
             known: crate::known_maker(crate::known::none),
             cases: Cases::default(),

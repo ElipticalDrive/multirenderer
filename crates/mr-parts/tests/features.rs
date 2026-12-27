@@ -2082,7 +2082,7 @@ fn a_technique_is_scored_through_each_features_path() {
                     }
                 })
             });
-            Component { meta: &[("is", "technique")], known: mr_core::known_maker(Vec::new), new, ..r.clone() }
+            Component { meta: &[], tested: Some(REFERENCE), known: mr_core::known_maker(Vec::new), new, ..r.clone() }
         })
     };
     let sampling = mr_core::check::Sampling { seeds: vec![1], frames: 1, ways: 1 };
@@ -2105,7 +2105,7 @@ fn a_technique_is_scored_through_each_features_path() {
     let mut more = r.clone();
     more.inputs.push(Port { name: "planted_more", ..r.inputs[0].clone() }.only_with(feature).optional());
     let mut planted = lib.clone();
-    planted.components_mut().push(("planted_more", mr_core::component_maker(move || Component { meta: &[("is", "technique")], known: mr_core::known_maker(Vec::new), ..more.clone() })));
+    planted.components_mut().push(("planted_more", mr_core::component_maker(move || Component { meta: &[], tested: Some(REFERENCE), known: mr_core::known_maker(Vec::new), ..more.clone() })));
     mr_testing::retyped(&mut planted, "shading", || mr_testing::naming("shading", "planted_more"));
     let scores = mr_core::check::check(&planted, "planted_more", &sampling);
     for left_out in [true, false] {
@@ -2121,7 +2121,7 @@ fn a_technique_is_scored_through_each_features_path() {
         p.reads.retain(|(n, _)| *n != FEATURE);
     }
     let mut planted = lib.clone();
-    planted.components_mut().push(("planted_unread", mr_core::component_maker(move || Component { meta: &[("is", "technique")], ..unread.clone() })));
+    planted.components_mut().push(("planted_unread", mr_core::component_maker(move || Component { meta: &[], tested: Some(REFERENCE), ..unread.clone() })));
     let scores = mr_core::check::check(&planted, "planted_unread", &sampling);
     let why: Vec<String> = scores.iter().filter_map(|s| s.outcome.as_ref().err().map(|e| e.why.clone())).collect();
     assert!(scores.len() == 1 && why.len() == 1 && why[0].contains(&format!("`{FEATURE}`")) && why[0].contains("never on"), "{why:?}");
@@ -2175,7 +2175,7 @@ fn a_feature_declared_and_ignored_is_told_and_one_no_input_shows_apart() {
                 new((of.new)(k), (of.new)(&without), &of)
             });
             match technique {
-                true => Component { meta: &[("is", "technique")], known: mr_core::known_maker(Vec::new), new: node, ..r.clone() },
+                true => Component { meta: &[], tested: Some(REFERENCE), known: mr_core::known_maker(Vec::new), new: node, ..r.clone() },
                 false => Component { new: node, ..r.clone() },
             }
         })

@@ -162,7 +162,7 @@ pub fn component() -> Component {
         knobs: vec![medium::cells_knob(64.0)],
         functions: vec![medium::function(vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", crate::featured::featured_code!("through"; [media]))],
-        meta: &[("is", "technique")],
+        tested: mr_core::tested_by(crate::parts::Medium::ThroughMediaReference),
         cases: mr_core::Cases { keeps: crate::edges::camera::AS_ROUNDED.to_vec(), ..Default::default() },
         // Its sums from the eye on in f32, the reference's towards it in f64: the more stretches,
         // the further, so most where the view has no media between surfaces and it sees them all.

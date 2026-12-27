@@ -99,7 +99,7 @@ pub fn component() -> Component {
         knobs: vec![knobs::occlusion_rays::occlusion_rays(4.0), knobs::occlusion_rays::reach(2.0), layers_knob(8.0)],
         functions: vec![sky_opennesses::function(vec!["scalar", "wgsl"])],
         code: vec![("wgsl", WGSL), ("scalar", materials::kept_code!("openness"; []; [transparency]))],
-        meta: &[("is", "technique")],
+        tested: mr_core::tested_by(crate::parts::SkyOpennesses::OpennessReference),
         // Of a ray through surfaces the product in f32 of what each lets through, and the mean of the
         // rays' products: exact where every surface stops a ray, and the farther a ray goes, the more
         // surfaces it meets.

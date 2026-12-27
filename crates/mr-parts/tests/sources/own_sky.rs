@@ -42,7 +42,6 @@ pub fn sky() -> Component {
             apis: vec!["scalar"],
             ..FnDecl::new("lights", Domain::Once)
         }],
-        meta: &[("is", "technique")],
         ..Component::new("A still evening sky, its light on faces stronger from above.", mr_core::node_maker(|_| Box::new(Sky)))
     }
 }

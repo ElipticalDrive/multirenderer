@@ -296,7 +296,7 @@ fn answers() -> Vec<Known> {
 
 /// The node [`Up`] adding `off` more, stating itself as `is`.
 fn up(is: &'static [(&'static str, &'static str)], off: u32) -> Component {
-    let generates = is[0].1 == "generator";
+    let generates = is == [("is", "generator")];
     let inputs = if generates { vec![] } else { vec![duo("in").reads("a")] };
     let state = if generates { vec![Write::State] } else { vec![] };
     let f = FnDecl {
@@ -307,6 +307,7 @@ fn up(is: &'static [(&'static str, &'static str)], off: u32) -> Component {
     };
     Component {
         meta: is,
+        tested: is.is_empty().then_some("up_reference"),
         known: if generates { mr_core::known_maker(mr_core::known::none) } else { mr_core::known_maker(answers) },
         ..component(inputs, vec![duo("out").gives("a")], f, move |_| Box::new(Up { generates, off, ran: 0 }), "")
     }
@@ -334,8 +335,8 @@ fn duo_library() -> Library {
     lib.components_mut().extend([
         ("duo_values", mr_core::component_of::<Duo>(|| up(&[("is", "generator")], 0))),
         ("up_reference", mr_core::component_of::<Up>(|| up(&[("is", "reference")], 0))),
-        ("up_right", mr_core::component_of::<Up>(|| up(&[("is", "technique")], 0))),
-        ("up_wrong", mr_core::component_of::<Up>(|| up(&[("is", "technique")], 3))),
+        ("up_right", mr_core::component_of::<Up>(|| up(UNSTATED, 0))),
+        ("up_wrong", mr_core::component_of::<Up>(|| up(UNSTATED, 3))),
     ]);
     lib
 }
@@ -345,7 +346,7 @@ fn duo_library() -> Library {
 #[test]
 fn a_node_giving_one_stored_member_is_held_to_its_known_answers() {
     assert_eq!(known::trust_reference(&up(&[("is", "reference")], 0)), Ok(2));
-    let why = known::trust(&up(&[("is", "technique")], 3)).expect_err("another value");
+    let why = known::trust(&up(UNSTATED, 3)).expect_err("another value");
     assert!(why.contains("element 1: [9], expected [6]"), "{why}");
 }
 
@@ -357,7 +358,7 @@ fn a_node_giving_one_stored_member_is_seen_to_read_its_state() {
     c.functions[0].reads.clear();
     let why = known::undeclared_state_reads(&mr_parts::library(), &c, &known::known_reads(&c), &|_, _| None).expect_err("unsaid");
     assert!(why.contains("`out` differs"), "{why}");
-    let mut c = up(&[("is", "technique")], 0);
+    let mut c = up(UNSTATED, 0);
     c.new = mr_core::node_maker(|k| {
         assert!(k.recompiled("precision").is_some(), "its member's knob reaches it");
         Box::new(Up { generates: false, off: 0, ran: 0 })
@@ -443,6 +444,7 @@ fn hinted(is: &'static [(&'static str, &'static str)], hint: Option<u32>) -> Com
     };
     Component {
         meta: is,
+        tested: is.is_empty().then_some("hinted_reference"),
         known: match (is == REFERENCE, hint) {
             (true, None) => mr_core::known_maker(answers),
             (true, Some(_)) => mr_core::known_maker(unhinted),
@@ -460,7 +462,8 @@ fn unhinted() -> Vec<Known> {
 }
 
 const REFERENCE: &[(&str, &str)] = &[("is", "reference")];
-const TECHNIQUE: &[(&str, &str)] = &[("is", "technique")];
+/// Of what names the reference it is compared with.
+const UNSTATED: &[(&str, &str)] = &[];
 
 /// The planted library with the generators [`Hinted`] is fed by, its type naming the `hint` some
 /// components have.
@@ -489,7 +492,7 @@ fn an_optional_input_the_reference_lacks_is_fed_to_the_checked_node_alone() {
     let mut lib = hinted_library();
     lib.components_mut().extend([
         ("hinted_reference", mr_core::component_of::<Up>(|| hinted(REFERENCE, None))),
-        ("hinted", mr_core::component_of::<Up>(|| hinted(TECHNIQUE, Some(0)))),
+        ("hinted", mr_core::component_of::<Up>(|| hinted(UNSTATED, Some(0)))),
     ]);
     let made = lib.made();
     let ty = |name| made.type_name(made.parts.iter().find(|p| p.name == name).expect("planted"));
@@ -514,7 +517,7 @@ fn an_optional_input_no_generator_feeds_fails_the_check() {
     ] {
         let mut lib = hinted_library();
         let starved = move || {
-            let mut c = hinted(TECHNIQUE, Some(0));
+            let mut c = hinted(UNSTATED, Some(0));
             c.inputs.iter_mut().filter(|p| p.name == "hint").for_each(|p| p.generators = generators);
             c
         };
@@ -570,7 +573,7 @@ fn an_optional_input_of_a_generator_nothing_feeds_fails_the_check() {
             })),
             ("over_starved", mr_core::component_of::<Duo>(move || reading(vec![listed("over").generators(ITSELF)]))),
             ("hinted_reference", mr_core::component_of::<Up>(move || fed(REFERENCE, None))),
-            ("hinted", mr_core::component_of::<Up>(move || fed(TECHNIQUE, None))),
+            ("hinted", mr_core::component_of::<Up>(move || fed(UNSTATED, None))),
         ]);
         let scores = check(&lib, "hinted", &Sampling { seeds: vec![1], frames: 1, ways: Sampling::WAYS });
         assert!(!scores.is_empty(), "no score");
@@ -593,7 +596,7 @@ fn a_node_wrong_only_where_an_optional_input_is_not_connected_is_found() {
         let mut lib = hinted_library();
         lib.components_mut().extend([
             ("hinted_reference", mr_core::component_of::<Up>(move || hinted(REFERENCE, reference))),
-            ("hinted", mr_core::component_of::<Up>(move || hinted(TECHNIQUE, Some(more)))),
+            ("hinted", mr_core::component_of::<Up>(move || hinted(UNSTATED, Some(more)))),
         ]);
         let scores = check(&lib, "hinted", &Sampling { seeds: vec![1, 2], frames: 2, ways: Sampling::WAYS });
         assert_eq!(scores.len(), 1, "the way is no key of its own");
@@ -630,7 +633,7 @@ fn an_edge_into_an_optional_input_waits_unread_for_a_component_having_it() {
             let runs = counted.clone();
             Component { meta: &[], new: Arc::new(move |_| Box::new(Counted(runs.clone()))), ..seeded::<false>() }
         })),
-        ("lacks_hint", mr_core::component_of::<Up>(|| hinted(TECHNIQUE, None))),
+        ("lacks_hint", mr_core::component_of::<Up>(|| hinted(UNSTATED, None))),
         ("takes_hint", mr_core::component_of::<Up>(|| hinted(REFERENCE, Some(0)))),
     ]);
     let first = built(|s| {
@@ -691,6 +694,7 @@ fn apart<const FIRST: usize>(is: &'static [(&'static str, &'static str)]) -> Com
     let inputs = if FIRST == 0 { vec![port("a"), port("b")] } else { vec![port("b"), port("a")] };
     Component {
         meta: is,
+        tested: is.is_empty().then_some("apart_reference"),
         known: mr_core::known_maker(if FIRST == 0 { known } else { mr_core::known::none }),
         ..component(inputs, vec![listed("out")], f, |_| Box::new(Apart::<FIRST>), "")
     }
@@ -710,7 +714,7 @@ fn inputs_of_one_edge_type_pair_by_their_names_in_whatever_order() {
     lib.components_mut().extend([
         ("seeded_member", mr_core::component_of::<Duo>(seeded::<true>)),
         ("apart_reference", mr_core::component_of::<Apart<0>>(|| apart::<0>(&[("is", "reference")]))),
-        ("apart_other_order", mr_core::component_of::<Apart<0>>(|| apart::<1>(&[("is", "technique")]))),
+        ("apart_other_order", mr_core::component_of::<Apart<0>>(|| apart::<1>(UNSTATED))),
     ]);
     let scores = check(&lib, "apart_other_order", &Sampling { seeds: vec![1, 2], frames: 2, ways: Sampling::WAYS });
     assert!(!scores.is_empty(), "no score");
@@ -1134,6 +1138,7 @@ fn since<const OPEN: bool>(is: &'static [(&'static str, &'static str)], spared: 
     };
     Component {
         meta: is,
+        tested: is.is_empty().then_some("since_reference"),
         known: mr_core::known_maker(if is == REFERENCE { known } else { mr_core::known::none }),
         ..component(vec![port("now"), port("before")], vec![listed("out")], f, move |_| Box::new(Since::<OPEN>(gives.0, gives.1)), "")
     }
@@ -1162,7 +1167,7 @@ fn since_library<const OPEN: bool>(spared: bool, gives: (Option<u32>, Option<u32
     lib.components_mut().extend([
         ("counting", mr_core::component_of::<Counting<OPEN>>(counting::<OPEN>)),
         ("since_reference", mr_core::component_of::<Since<OPEN>>(move || since::<OPEN>(REFERENCE, spared, (None, None)))),
-        ("since", mr_core::component_of::<Since<OPEN>>(move || since::<OPEN>(TECHNIQUE, spared, gives))),
+        ("since", mr_core::component_of::<Since<OPEN>>(move || since::<OPEN>(UNSTATED, spared, gives))),
     ]);
     lib
 }
@@ -1246,6 +1251,7 @@ fn beside(is: &'static [(&'static str, &'static str)], wrong_at: u32) -> Compone
     let words = |name| list(name).generators(&["picked_words"]);
     Component {
         meta: is,
+        tested: is.is_empty().then_some("beside_reference"),
         known: mr_core::known_maker(if is == REFERENCE { known } else { mr_core::known::none }),
         ..component(vec![words("now"), words("before"), listed("beside").generators(&["picked_listed"])], vec![list("out")], f, move |_| Box::new(Beside(wrong_at)), "")
     }
@@ -1279,7 +1285,7 @@ fn every_picked_case_is_scored_where_an_input_is_anothers_value_of_before() {
             ("picked_listed", mr_core::component_of::<Duo>(move || picked::component("Picked lists.", listed("out"), give(), 1.0, vec![], |_| numbered(101, |k| Listed(vec![k]))))),
             ("beside_reference", mr_core::component_of::<Beside>(|| beside(REFERENCE, 0))),
             ("beside", mr_core::component_of::<Beside>(move || {
-                let mut c = beside(TECHNIQUE, wrong_at);
+                let mut c = beside(UNSTATED, wrong_at);
                 c.cases.own = vec![picked::OwnCases::of("now", words("out"), give(), numbered(201, |k| vec![k]))];
                 c
             })),

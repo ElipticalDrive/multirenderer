@@ -218,7 +218,7 @@ fn a_knob_no_code_reads_is_told_and_one_of_cost_alone_is_not() {
             let mut c = Component { new, ..r.clone() };
             c.knobs.extend(passes.map(|_| PASSES));
             if technique {
-                (c.meta, c.known) = (&[("is", "technique"), ("effect", "outlining")], mr_core::known_maker(Vec::new));
+                (c.meta, c.tested, c.known) = (&[], Some(REFERENCE), mr_core::known_maker(Vec::new));
             }
             c
         })

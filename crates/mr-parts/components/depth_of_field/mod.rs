@@ -107,7 +107,7 @@ pub fn component() -> Component {
             ..FnDecl::new("blurred", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
         }],
         code: vec![("wgsl", WGSL), ("scalar", ray_query::holdings_code!("blurred", "hits"))],
-        meta: &[("is", "technique"), ("effect", "defocus")],
+        tested: mr_core::tested_by(crate::parts::DistanceTone::DepthOfFieldReference),
         loss: mr_core::Loss::Rounding(&[("cpu", 0), ("gpu", 0)]),
         ..Component::new(
             "Depth of field: each pixel the exact mean of the square window of reach min(reach, floor(|distance - focus| / range)) around it, a miss the largest; the gather form by the pixel's own reach.",

@@ -122,7 +122,6 @@ pub fn component<S: Stepping>(
             ..FnDecl::new("cast", Domain::Open)
         }],
         code,
-        meta: &[("is", "technique")],
         // It visits exactly the cells of a walk stepping face by face, from outside the bounds
         // too; on a GPU, of faces met at once, the one the device's division rounds nearer.
         cases: Rules::stepping(),

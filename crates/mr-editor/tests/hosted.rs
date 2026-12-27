@@ -809,7 +809,7 @@ fn a_conversion_of_the_program_is_shown_unchecked() {
         assert!(!texts.iter().any(|t| t.contains("states no node type")), "{texts:?}");
     }
     let texts = shown("shade");
-    assert!(!texts.iter().any(|t| t == "unchecked") && texts.iter().any(|t| t == "technique"), "{texts:?}");
+    assert!(!texts.iter().any(|t| t == "unchecked") && texts.iter().any(|t| t == "tested by"), "{texts:?}");
 }
 
 /// A source's program that can be handed the chain's nodes shows its first frame with them; one

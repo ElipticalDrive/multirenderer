@@ -168,7 +168,7 @@ pub fn component() -> Component {
             ..FnDecl::new("hits", In::faces.items())
         }],
         code: vec![("wgsl", WGSL), ("scalar", ray_query::holdings_code!("hits", "hits"))],
-        meta: &[("is", "technique")],
+        tested: mr_core::tested_by(crate::parts::FaceHits::FaceRays),
         cases: mr_core::Cases { keeps: camera::AS_ROUNDED.to_vec(), ..Default::default() },
         loss: ray_query::CAST_ON_DEVICE,
         ..Component::new(

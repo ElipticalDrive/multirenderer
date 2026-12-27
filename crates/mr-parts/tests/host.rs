@@ -162,11 +162,11 @@ fn a_component_of_the_program_runs_among_the_library_s_here_and_through_its_host
     let reported = worker.structure().wait().unwrap().unwrap();
     let own: Vec<&str> = reported.own.iter().map(|d| d.name).collect();
     assert_eq!((&reported.structure, own), (&here.structure, vec!["own_curve"]));
-    // Declared as it is here: another process holds its ports, knobs and metadata.
+    // Declared as it is here: another process holds its ports, knobs, metadata and reference.
     let held = mr_parts::host::library(&reported).component("own_curve").unwrap();
     let mine = own::component();
     let ports = |c: &Component| c.inputs.iter().chain(&c.outputs).map(|p| (p.name, p.ty)).collect::<Vec<_>>();
-    assert_eq!((ports(&held), held.knobs, held.meta), (ports(&mine), mine.knobs, mine.meta));
+    assert_eq!((ports(&held), held.knobs, held.meta, held.tested), (ports(&mine), mine.knobs, mine.meta, mine.tested));
     let shot = worker.shoot_with(vec![], sized(&here.structure, SIZE), true).wait().unwrap();
     let there = shot.outputs.unwrap();
     toned_by_its_code(&there);
