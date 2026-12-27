@@ -4,8 +4,8 @@
 //! contract, and what is no part of it is the component's own; a structure is held to what the
 //! component standing there needs; a
 //! component lacking an input stands in its edge's place and back; and the check feeds an input
-//! to the one having it, and compares an output its reference does not give with nothing,
-//! saying so.
+//! its reference lacks to the component alone, and compares an output its reference does not give
+//! with nothing, marking the component as not fully tested there.
 use std::sync::{
     Arc,
     atomic::{AtomicU32, Ordering},
@@ -41,6 +41,15 @@ mod words {
     }
 }
 
+mod counts {
+    mr_core::node_type! {
+        Counted: "Gives a count.";
+        takes {}
+        gives { count: u32 }
+        form: super::FORM,
+    }
+}
+
 const FORM: &[MetaField] = &[MetaField::IS_SOURCE];
 const REFERENCE: &[(&str, &str)] = &[("is", "reference")];
 /// Of what is no reference.
@@ -48,6 +57,12 @@ const NONE: &[(&str, &str)] = &[];
 
 fn list(name: &'static str) -> Port {
     mr_parts::planted::list(name, mr_parts::planted::apis(&mr_parts::library())).generators(&["listed"])
+}
+
+/// A port of a count, an edge type of its own.
+fn count(name: &'static str) -> Port {
+    let stored = mr_core::Stored::new(1, |v: &mr_core::Value| vec![*v.downcast_ref::<u32>().expect("a count")], |w: &[u32], _, _| Box::new(w[0]));
+    Port::of::<u32>(name).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).stored(stored).generators(&["counted"])
 }
 
 fn native() -> Vec<&'static str> {
@@ -80,6 +95,24 @@ fn listed() -> Component {
     }
 }
 
+/// A count of two.
+struct Counted;
+
+impl DynNode for Counted {
+    fn call(&mut self, _: usize, io: &mut Io) {
+        io.write(Out::count, 2u32);
+    }
+}
+
+fn counted() -> Component {
+    Component {
+        outputs: vec![count("count")],
+        functions: vec![FnDecl { writes: vec![Out::count.write(mr_core::Out::One)], apis: native(), ..FnDecl::new("count", Domain::Once) }],
+        meta: &[("is", "generator")],
+        ..Component::new("Planted: a count.", mr_core::node_maker(|_| Box::new(Counted)))
+    }
+}
+
 /// The sum of the first words of the inputs it adds, those given.
 struct Adding(Vec<PortRole>);
 
@@ -99,7 +132,7 @@ enum Does {
 }
 use Does::{Adds, Reads};
 
-mr_core::roles! { in { first, second, last } out { words, sum, next } }
+mr_core::roles! { in { first, second, last } out { words, count, sum, next } }
 
 /// A component stating `meta`, having `inputs`.
 fn adding(meta: &'static [(&'static str, &'static str)], inputs: Vec<(Port, Does)>) -> Component {
@@ -165,9 +198,10 @@ fn reusing(reused: Arc<AtomicU32>) -> Component {
 
 fn library(components: Vec<(&'static str, mr_core::MakeComponent)>) -> Library {
     let mut lib = mr_parts::library();
-    lib.types_mut().extend([("planted_adds", adds::node_type as mr_core::MakeNodeType), ("planted_listed", words::node_type)]);
+    lib.types_mut().extend([("planted_adds", adds::node_type as mr_core::MakeNodeType), ("planted_listed", words::node_type), ("planted_counted", counts::node_type)]);
     lib.components_mut().extend([
         ("listed", component_of::<words::Listed<'static>>(listed)),
+        ("counted", component_of::<counts::Counted<'static>>(counted)),
         // The same as a source a structure may hold, which a generator is not.
         ("words", component_of::<words::Listed<'static>>(|| Component { meta: NONE, ..listed() })),
     ]);
@@ -230,15 +264,15 @@ fn a_component_states_what_its_type_allows() {
 #[test]
 fn a_role_not_required_has_the_edge_type_its_component_gives_it() {
     fn counted() -> Component {
-        adding(NONE, vec![(list("first"), Adds), (list("second").optional(), Adds), (Port::of::<u32>("fourth").optional(), Reads)])
+        adding(NONE, vec![(list("first"), Adds), (list("second").optional(), Adds), (count("fourth").optional(), Reads)])
     }
-    let lib = library(vec![("whole", of_type(whole)), ("counted", of_type(counted))]);
+    let lib = library(vec![("whole", of_type(whole)), ("counting", of_type(counted))]);
     assert_eq!(mr_core::meta::refused(&lib), Vec::<String>::new());
     let of = |name: &str| lib.component(name).unwrap().inputs.iter().find(|p| p.name == "fourth").unwrap().typed();
-    assert_ne!(of("whole"), of("counted"));
+    assert_ne!(of("whole"), of("counting"));
     let mut odd = counted();
     odd.is = adds::node_type().is;
-    odd.inputs[0] = Port::of::<u32>("first");
+    odd.inputs[0] = count("first");
     let said = mr_core::meta::refusal(&lib, "odd", &odd).expect("refused");
     assert!(said.contains("its input `first`"), "{said}");
 }
@@ -364,8 +398,19 @@ fn fraction(s: &Score) -> f64 {
     i.fraction()
 }
 
-/// An input that is its component's own is fed to it though its reference lacks it: it is right
-/// whatever it reads there, and wrong where it adds it. One the reference requires and the component
+/// Holds that score `s` and its verdict mark its component as not fully tested by
+/// `by` alone, or not at all.
+fn marked(s: &Score, by: Option<&str>) {
+    let verdict = mr_core::guard::Records::default().judge(&library(vec![]), std::slice::from_ref(s));
+    for said in [s.to_string(), verdict[0].to_string()] {
+        let mark = by.map(|by| format!("not fully tested: {by}"));
+        assert!(mark.as_ref().map_or(!said.contains("not fully tested"), |m| said.contains(m)), "{by:?}: {said}");
+    }
+}
+
+/// An input that is its component's own is fed to it though its reference lacks it, or has one of
+/// another edge type: it is right whatever it reads there, and wrong where it adds it, and marked as
+/// not fully tested at that input. One the reference requires and the component
 /// lacks, or has of another edge type, is refused, naming both, and nothing is scored; one the
 /// reference does without is left unconnected there.
 #[test]
@@ -377,21 +422,31 @@ fn an_input_its_reference_lacks_is_fed_and_one_its_reference_requires_is_had() {
         adding(meta, vec![(list("first"), Adds), (list("second"), Adds), (list("third"), does)])
     }
     let plainly = || of_type(|| Component { known: mr_core::known_maker(mr_core::known::none), meta: NONE, ..plain() });
-    assert_eq!(fraction(&checked(plain, of_type(|| more(NONE, Reads)))), 1.0);
-    assert_eq!(fraction(&checked(plain, of_type(|| more(NONE, Adds)))), 0.0);
-    let (words, count) = (list("third").category_name(), Port::of::<u32>("third").category_name());
-    let other = || adding(NONE, vec![(list("first"), Adds), (list("second"), Adds), (Port::of::<u32>("third"), Reads)]);
-    for (technique, has) in [(plainly(), "none of that role".to_string()), (of_type(other), format!("one of `{count}` there"))] {
+    for (does, share) in [(Reads, 1.0), (Adds, 0.0)] {
+        let s = checked(plain, of_type(move || more(NONE, does)));
+        assert_eq!(fraction(&s), share, "{s}");
+        marked(&s, Some("input `third` (its reference has none of that role)"));
+    }
+    marked(&checked(plain, plainly()), None);
+    let (words, other_type) = (list("third").category_name(), count("third").category_name());
+    let other = || adding(NONE, vec![(list("first"), Adds), (list("second"), Adds), (count("third"), Reads)]);
+    for (technique, has) in [(plainly(), "none of that role".to_string()), (of_type(other), format!("one of `{other_type}` there"))] {
         let s = checked(|| more(REFERENCE, Reads), technique);
         let why = &s.outcome.as_ref().expect_err("refused").why;
         assert_eq!(why, &format!("component `technique` of node type `planted_adds` names as its reference `adds_reference`, which requires the input `third` (`{words}`), where the component has {has}"));
     }
     let spared = || adding(REFERENCE, vec![(list("first"), Adds), (list("second"), Adds), (list("third").optional(), Adds)]);
-    assert_eq!(fraction(&checked(spared, plainly())), 1.0);
+    let s = checked(spared, plainly());
+    assert_eq!(fraction(&s), 1.0);
+    marked(&s, None);
+    marked(&checked(spared, of_type(|| more(NONE, Adds))), None);
+    let s = checked(spared, of_type(other));
+    assert_eq!(fraction(&s), 1.0, "each is fed its own: {s}");
+    marked(&s, Some(&format!("input `third` (`{other_type}` here, `{words}` in its reference)")));
 }
 
 /// An output only some components give is compared with nothing where the reference does not
-/// give it, right or wrong, and the score and its verdict say so; where the reference gives it,
+/// give it, or gives one of another edge type, right or wrong, and the score and its verdict say so; where the reference gives it,
 /// it is compared as any other.
 #[test]
 fn an_output_no_reference_gives_is_compared_with_nothing_and_said() {
@@ -421,15 +476,39 @@ fn an_output_no_reference_gives_is_compared_with_nothing_and_said() {
         });
         c
     }
+    // `next` of another edge type: a count, given by nothing that is asked of it.
+    fn giving_a_count() -> Component {
+        struct Counting;
+        impl DynNode for Counting {
+            fn call(&mut self, _: usize, io: &mut Io) {
+                let of = |input| io.read_if::<Vec<u32>>(input).map_or(0, |v| v[0]);
+                io.write(Out::sum, vec![of(In::first) + of(In::second)]);
+                io.write(Out::next, 2u32);
+            }
+        }
+        let mut c = reference();
+        c.outputs.push(count("next"));
+        c.functions[0].writes.push(Write::Output { port: 1, how: mr_core::Out::One });
+        c.new = mr_core::node_maker(|_| Box::new(Counting));
+        c.known = mr_core::known_maker(|| {
+            let answer = |name, a: u32, b: u32| {
+                Known { name, at: vec![], frames: vec![Frame { inputs: vec![given(vec![a]), given(vec![b])], expect: vec![Some(Expect::stored(vec![a + b])), None] }] }
+            };
+            vec![answer("one and two", 1, 2), answer("five and three", 5, 3)]
+        });
+        c
+    }
     let technique = || of_type(|| reusing(Arc::default()));
     let outputs = |s: &Score| s.outcome.as_ref().unwrap().outputs.iter().map(|o| o.output.clone()).collect::<Vec<_>>();
     let s = checked(reference, technique());
-    assert_eq!((fraction(&s), &s.uncompared[..], outputs(&s)), (1.0, &["next"][..], vec!["sum".to_string()]), "{s}");
-    let verdict = mr_core::guard::Records::default().judge(&library(vec![]), std::slice::from_ref(&s));
-    for said in [s.to_string(), verdict[0].to_string()] {
-        assert!(said.contains("compared with nothing, the reference not giving it: `next`"), "{said}");
-    }
+    assert_eq!((fraction(&s), outputs(&s)), (1.0, vec!["sum".to_string()]), "{s}");
+    let last = "input `last` (its reference has none of that role)";
+    marked(&s, Some(&format!("{last}, output `next` (compared with nothing: its reference has none of that role)")));
     let s = checked(giving, technique());
-    assert_eq!((&s.uncompared[..], outputs(&s)), (&[][..], vec!["sum".to_string(), "next".to_string()]), "{s}");
+    assert_eq!(outputs(&s), vec!["sum".to_string(), "next".to_string()], "{s}");
     assert!(fraction(&s) < 1.0 && !s.to_string().contains("compared with nothing"), "the third word differs: {s}");
+    let s = checked(giving_a_count, technique());
+    assert_eq!((fraction(&s), outputs(&s)), (1.0, vec!["sum".to_string()]), "{s}");
+    let (words, other_type) = (list("next").category_name(), count("next").category_name());
+    marked(&s, Some(&format!("{last}, output `next` (compared with nothing: `{words}` here, `{other_type}` in its reference)")));
 }

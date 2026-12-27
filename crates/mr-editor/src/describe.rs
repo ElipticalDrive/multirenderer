@@ -110,7 +110,8 @@ pub struct About {
     pub reference: bool,
     /// Whether it is unchecked: it names no reference and is nothing else to the checks.
     pub unchecked: bool,
-    /// The corner cases of its type its checks leave untested, in words ([`check::untested`]).
+    /// The corner cases of its type, and the inputs and outputs of its own, its checks leave
+    /// untested, in words ([`check::untested`]).
     pub untested: Vec<String>,
     /// The APIs it has code in.
     pub apis: Vec<&'static str>,
@@ -119,8 +120,8 @@ pub struct About {
 }
 
 impl About {
-    /// What is said of its correctness: that it is unchecked, or each corner case of its type it is
-    /// not tested at; of one fully tested, nothing.
+    /// What is said of its correctness: that it is unchecked, or each corner case of its type,
+    /// input and output it is not tested at; of one fully tested, nothing.
     pub fn correctness(&self) -> Option<String> {
         if self.unchecked { Some("unchecked".into()) } else { check::not_fully_tested(&self.untested) }
     }

@@ -218,7 +218,7 @@ pub struct NodeType {
     pub outputs: Vec<OutputOf>,
     /// The names of the roles its components' other outputs may have, as
     /// [`NodeType::input_roles`]. One is compared with nothing where the reference judging a
-    /// component does not give it, which its score says ([`crate::check::Score::uncompared`]).
+    /// component does not give it, which its score says ([`crate::check::Untested`]).
     pub output_roles: Vec<&'static str>,
     /// On a source's type (no inputs): the node types whose references check that its outputs
     /// keep their contract; empty where none does, and on every other type.

@@ -140,16 +140,14 @@ pub struct Score {
     pub cases: Vec<(&'static str, &'static str)>,
     /// The cases among them left free: an element equal to any answer the case allows is equal.
     pub free: Vec<&'static str>,
-    /// The corner cases of the component's node type not tested by the score ([`Untested`]): the
-    /// component is not fully tested, said beside the score, neither scored nor failed.
+    /// The corner cases of the component's node type, and its own inputs and outputs, not tested by
+    /// the score ([`Untested`]): the component is not fully tested, said beside the score, neither
+    /// scored nor failed.
     pub untested: Vec<Untested>,
     /// The inputs not fed inside a region (input, region) where a reference's corner case is
     /// exercised by values made inside it: every way making them has a node without code at its
     /// placement, so no score inside it is made there; said, neither scored nor failed.
     pub unfed: Vec<(&'static str, &'static str)>,
-    /// Its outputs that not every component of its type gives ([`crate::NodeType::output_roles`])
-    /// and this reference does not: compared with nothing; said, neither scored nor failed.
-    pub uncompared: Vec<&'static str>,
     /// The variant of its code it ran in, in words: of the choices its code tests, what the way
     /// it was fed and read lacks of what its ports' types declare (a function an input's
     /// provider does not offer, a part an input does not hold or an output does not give), and
@@ -645,10 +643,6 @@ impl std::fmt::Display for Score {
             let u: Vec<String> = self.unfed.iter().map(|(i, r)| format!("{i} inside {r}")).collect();
             write!(f, "[not fed here, no way making it having code here: {}] ", u.join(", "))?;
         }
-        if !self.uncompared.is_empty() {
-            let u: Vec<String> = self.uncompared.iter().map(|o| format!("`{o}`")).collect();
-            write!(f, "[compared with nothing, the reference not giving it: {}] ", u.join(", "))?;
-        }
         if let Some(why) = self.otherwise() {
             write!(f, "[{why}] ")?;
         }
@@ -727,11 +721,21 @@ fn contract_pairing(c: &Component, given: &[usize], i: usize, to: &[crate::Port]
     to.iter().enumerate().filter(|(_, p)| p.typed() == ty).nth(k).map(|(j, _)| j)
 }
 
-/// The outputs of `c` compared with nothing where `r` judges it ([`Score::uncompared`]).
-fn uncompared(lib: &Library, c: &Component, r: &Component) -> Vec<&'static str> {
-    let given = crate::meta::given_by_all(&lib.made(), c);
-    let none = |(o, p): &(usize, &crate::Port)| p.truth_of.is_none() && !given.contains(o) && (probes_contract(c, r) || pairing(p, &r.outputs).is_none());
-    c.outputs.iter().enumerate().filter(none).map(|(_, p)| p.name).collect()
+/// The inputs and outputs of `c` that its check against `r` does not test: those `r` has none of
+/// the same role and edge type for, and of a source whose contract `r` probes, the outputs not every
+/// component of its type gives. (A list's members stand for it, in `c` as a check feeds it.)
+fn uncovered(lib: &Library, c: &Component, r: &Component) -> Vec<Untested> {
+    let alone = |p: &&crate::Port, to: &[crate::Port]| p.truth_of.is_none() && pairing(p, to).is_none();
+    let types = |p: &crate::Port, to: &[crate::Port]| to.iter().find(|q| q.name == p.name).map(|q| (carried(p), carried(q)));
+    let inputs = c.inputs.iter().filter(|p| crate::lists::member(p.name).is_none() && alone(p, &r.inputs));
+    let inputs = inputs.map(|p| Untested::Input { role: p.name, types: types(p, &r.inputs) });
+    if probes_contract(c, r) {
+        let given = crate::meta::given_by_all(&lib.made(), c);
+        let own = c.outputs.iter().enumerate().filter(|(o, p)| p.truth_of.is_none() && !given.contains(o));
+        return own.map(|(_, p)| Untested::Output { role: p.name, types: None }).collect();
+    }
+    let outputs = c.outputs.iter().filter(|p| alone(p, &r.outputs));
+    inputs.chain(outputs.map(|p| Untested::Output { role: p.name, types: types(p, &r.outputs) })).collect()
 }
 
 /// Why `name` (`c`) cannot be checked against `reference` (`r`), where it cannot: each output of
@@ -742,7 +746,7 @@ fn uncompared(lib: &Library, c: &Component, r: &Component) -> Vec<&'static str> 
 /// so too where `c` leaves it to an input it carries and `r`, carrying one as well, does not.
 /// A port one of the two lacks is one its type says only some have ([`crate::meta::refused`]): an
 /// input of `c` is fed to it alone, one of `r` is left unconnected ([`lacked`]), an output
-/// compared with nothing ([`uncompared`]).
+/// compared with nothing ([`uncovered`]).
 fn unpaired(lib: &Library, name: &str, c: &Component, reference: &str, r: &Component) -> Result<(), String> {
     let mut said = vec![];
     if probes_contract(c, r) {
@@ -879,43 +883,70 @@ pub struct Policy {
     pub rank: Option<Rank>,
     /// The cases left free: an element equal to any answer the case allows is equal.
     pub free: Vec<&'static str>,
-    /// The cases of the component's node type this leaves untested.
+    /// The cases of the component's node type, and the inputs and outputs of its own, this leaves
+    /// untested.
     pub untested: Vec<Untested>,
 }
 
-/// A corner case that no score of a component tests: its reference does not cover it (or not
-/// the answer the component states), or the component says nothing of it, so nothing says that
-/// both do the same work there. It marks the component as not fully tested and refuses nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Untested {
-    /// The case, by its name.
-    pub case: &'static str,
-    /// The answer the component states to it; none: it states none.
-    pub answer: Option<&'static str>,
-    /// Whether the reference covers the case (in another answer than the one stated).
-    pub covered: bool,
+/// What no score of a component tests, so that nothing says that it and its reference do the same
+/// work there. It marks the component as not fully tested and refuses nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Untested {
+    /// A corner case: the reference does not cover it (or not the answer the component states), or
+    /// the component says nothing of it.
+    Case {
+        /// The case, by its name.
+        case: &'static str,
+        /// The answer the component states to it; none: it states none.
+        answer: Option<&'static str>,
+        /// Whether the reference covers the case (in another answer than the one stated).
+        covered: bool,
+    },
+    /// An input the reference has none of the same role and edge type for: the component is fed it
+    /// alone.
+    Input {
+        /// Its role, by name.
+        role: &'static str,
+        /// The component's edge type and the reference's, in words, where that has one of the role.
+        types: Option<(String, String)>,
+    },
+    /// An output the reference gives none of the same role and edge type as: it is compared with
+    /// nothing.
+    Output {
+        /// Its role, by name.
+        role: &'static str,
+        /// The component's edge type and the reference's, in words, where that gives one of the role.
+        types: Option<(String, String)>,
+    },
 }
 
 impl std::fmt::Display for Untested {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        match (self.covered, self.answer) {
-            (false, _) => write!(f, "case {} (its reference does not cover it)", self.case),
-            (true, Some(answer)) => write!(f, "case {} (its reference does not give the answer `{answer}`)", self.case),
-            (true, None) => write!(f, "case {} (it states no answer)", self.case),
+        let (what, role, types) = match self {
+            Untested::Case { case, covered: false, .. } => return write!(f, "case {case} (its reference does not cover it)"),
+            Untested::Case { case, answer: Some(answer), .. } => return write!(f, "case {case} (its reference does not give the answer `{answer}`)"),
+            Untested::Case { case, answer: None, .. } => return write!(f, "case {case} (it states no answer)"),
+            Untested::Input { role, types } => ("input", role, types),
+            Untested::Output { role, types } => ("output", role, types),
+        };
+        write!(f, "{what} `{role}` ({}", if what == "output" { "compared with nothing: " } else { "" })?;
+        match types {
+            Some((own, theirs)) => write!(f, "`{own}` here, `{theirs}` in its reference)"),
+            None => write!(f, "its reference has none of that role)"),
         }
     }
 }
 
-/// What marks a component leaving `cases` untested, naming each; none where there is none. The one
+/// What marks a component leaving `untested` so, naming each; none where there is none. The one
 /// wording, wherever a score or a description is shown.
-pub fn not_fully_tested<T: std::fmt::Display>(cases: &[T]) -> Option<String> {
-    (!cases.is_empty()).then(|| format!("not fully tested: {}", cases.iter().map(T::to_string).collect::<Vec<_>>().join(", ")))
+pub fn not_fully_tested<T: std::fmt::Display>(untested: &[T]) -> Option<String> {
+    (!untested.is_empty()).then(|| format!("not fully tested: {}", untested.iter().map(T::to_string).collect::<Vec<_>>().join(", ")))
 }
 
-/// The corner cases of its node type that the checks of component `name` (`c`) leave untested
-/// ([`Untested`]), in words, each with the APIs it is so on where not on all `c` runs on: of a
-/// technique, by the references judging it, of a reference, those it does not cover. None of
-/// any other component.
+/// The corner cases of its node type, and the inputs and outputs of its own, that the checks of
+/// component `name` (`c`) leave untested ([`Untested`]), in words, each with the APIs it is so on
+/// where not on all `c` runs on: of a technique, by the references judging it, of a reference, the
+/// cases it does not cover. None of any other component.
 pub fn untested(lib: &Library, name: &str, c: &Component) -> Vec<String> {
     let mut apis: Vec<&'static str> = c.functions.iter().flat_map(|f| f.apis.iter().copied()).collect();
     apis.sort_unstable();
@@ -1020,7 +1051,7 @@ fn pick(lib: &Library, c: &Component, api: Option<&str>, among: Vec<&'static str
                     free.push(case);
                 }
             }
-            None => untested.push(Untested { case, answer: Some(mode), covered: covering(&r, case).is_some() }),
+            None => untested.push(Untested::Case { case, answer: Some(mode), covered: covering(&r, case).is_some() }),
         }
     }
     // Of the others its type describes: one a knob of the component decides, which the reference
@@ -1029,10 +1060,11 @@ fn pick(lib: &Library, c: &Component, api: Option<&str>, among: Vec<&'static str
     for case in of_type.iter().map(|k| k.name).filter(|n| !kept.iter().any(|(k, _)| k == n) && covering(c, n).is_none()) {
         let by = covering(&r, case);
         if !by.is_some_and(|d| c.knobs.iter().any(|k| k.name == d.knob && !k.modes.is_empty())) {
-            untested.push(Untested { case, answer: None, covered: by.is_some() });
+            untested.push(Untested::Case { case, answer: None, covered: by.is_some() });
         }
     }
-    let kept = kept.into_iter().filter(|(k, _)| !untested.iter().any(|u| u.case == *k)).collect();
+    let kept = kept.into_iter().filter(|(k, _)| !untested.iter().any(|u| matches!(u, Untested::Case { case, .. } if case == k))).collect();
+    untested.extend(uncovered(lib, c, &r));
     let rank = r.cases.rank.filter(|_| !free.is_empty());
     Some(Policy { reference, kept, setting, rank, free, untested })
 }
@@ -2180,7 +2212,7 @@ fn structures(lib: &Library, name: &str, c: &Component, reference: &str, r: &Com
     // A truth the checked component gives (a reference checked against itself) is no output
     // of its type: nothing pairs with it.
     for (o, port) in c.outputs.iter().enumerate().filter(|(_, p)| p.truth_of.is_none()) {
-        // One the reference does not give is compared with nothing ([`uncompared`]).
+        // One the reference does not give is compared with nothing ([`uncovered`]).
         let Some(rk) = pairing(port, &r.outputs) else { continue };
         if ci.iter().any(|&(k, _)| k == o) || ri.iter().any(|&(k, _)| k == rk) {
             continue;
@@ -2703,7 +2735,7 @@ fn check_untallied(lib: &Library, name: &str, sampling: &Sampling) -> Vec<Score>
     let c = lib.component(name).unwrap_or_else(|| panic!("no component `{name}`"));
     // Its many programs find their devices open.
     let _keep = crate::Keep::new();
-    let unscored = |reference: &str, e: String| Score { component: name.into(), reference: reference.into(), placement: "-".into(), modes: vec![], departs: vec![], regions: vec![], made: None, cases: vec![], free: vec![], untested: vec![], unfed: vec![], uncompared: vec![], variant: vec![], end: false, extreme: None, shows: vec![], outcome: Err(Unscored::failed(e)) };
+    let unscored = |reference: &str, e: String| Score { component: name.into(), reference: reference.into(), placement: "-".into(), modes: vec![], departs: vec![], regions: vec![], made: None, cases: vec![], free: vec![], untested: vec![], unfed: vec![], variant: vec![], end: false, extreme: None, shows: vec![], outcome: Err(Unscored::failed(e)) };
     if let Some(why) = crate::meta::refusal(lib, name, &c) {
         return vec![unscored("-", why)];
     }
@@ -2837,7 +2869,6 @@ fn check_untallied(lib: &Library, name: &str, sampling: &Sampling) -> Vec<Score>
                         free: policy.free.clone(),
                         untested: policy.untested.clone(),
                         unfed: vec![],
-                        uncompared: uncompared(lib, &c, &r),
                         variant,
                         end: at_end,
                         extreme: at_value(&c, modes).filter(|_| *i >= ended),

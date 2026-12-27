@@ -186,10 +186,9 @@ pub struct Judged {
     /// never failing it. That the inputs of its check show nothing of it, or that it is stated to
     /// change nothing and does: said so too, a failure of the check ([`failures`]).
     pub shows: Vec<Told>,
-    /// What else is said with the verdict, no key of its own: the corner cases left untested
-    /// ([`Score::untested`]), the inputs not fed inside a region
-    /// at its placement ([`Score::unfed`]), the outputs compared with nothing
-    /// ([`Score::uncompared`]).
+    /// What else is said with the verdict, no key of its own: the corner cases, inputs and outputs
+    /// left untested ([`Score::untested`]), the inputs not fed inside a region at its placement
+    /// ([`Score::unfed`]).
     pub beside: Vec<String>,
 }
 
@@ -776,13 +775,8 @@ impl Records {
                 let now = now.map(|r| r.into_iter().map(|o| Output { at: s.extreme, ..o }).collect());
                 let verdict = s.extreme.and_then(|_| beyond_loss(lib, s)).map_or(verdict, Verdict::Failed);
                 let unfed = s.unfed.iter().map(|(i, r)| format!("{i} inside {r}")).collect::<Vec<_>>();
-                let uncompared = s.uncompared.iter().map(|o| format!("`{o}`")).collect::<Vec<_>>();
-                let listed = |what: &str, all: Vec<String>| (!all.is_empty()).then(|| format!("{what}: {}", all.join(", ")));
-                let beside = [
-                    crate::check::not_fully_tested(&s.untested),
-                    listed("not fed here, no way making it having code here", unfed),
-                    listed("compared with nothing, the reference not giving it", uncompared),
-                ];
+                let unfed = (!unfed.is_empty()).then(|| format!("not fed here, no way making it having code here: {}", unfed.join(", ")));
+                let beside = [crate::check::not_fully_tested(&s.untested), unfed];
                 let beside = beside.into_iter().flatten().chain(settled_otherwise(was.as_ref(), now.as_ref())).collect();
                 let shows = s.shows.iter().map(|f| Told { shown: f.shown, said: f.said(&s.component, &s.reference) }).collect();
                 Judged { key, now, was, verdict, beyond: beyond(lib, s), stated: stated(lib, s), otherwise: s.otherwise(), shows, beside }

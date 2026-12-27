@@ -26,9 +26,10 @@
 - An input the contract does not require is its component's own: the component gives it a role and
   an edge type and may declare it optional, meaning that unconnected is no fault; it may as well
   require it. An output not every component gives is its component's own in the same way (owner,
-  2026-12-27). It is compared with nothing unless the reference judging the component gives it, and
-  the check says so. **◇** A component that does not fit the contract is refused by the role's name,
-  and so is a structure leaving an input unconnected that its component needs.
+  2026-12-27). **◇** Where the reference judging the component has none of that role and edge type,
+  the component is fed the input alone, or its output is compared with nothing, and it is marked as
+  not fully tested there ([Q15]). **◇** A component that does not fit the contract is refused by the
+  role's name, and so is a structure leaving an input unconnected that its component needs.
 - **◇** A role is added to a contract with the first component that uses it, in the type's one
   declaration, by one line; a role no component uses is refused.
 - A component can stand in another's place only if its outputs cover the outputs read: a structure

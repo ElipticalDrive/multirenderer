@@ -635,7 +635,7 @@ fn an_unstated_case_is_checked_under_the_reference_default() {
     let lib = library();
     let s = scores(&lib, "pick_unstated_first");
     let (plain, made) = pair(&s);
-    assert!(made.cases.is_empty() && made.free.is_empty() && made.untested == vec![Untested { case: "tie", answer: None, covered: true }], "{made}");
+    assert!(made.cases.is_empty() && made.free.is_empty() && made.untested == vec![Untested::Case { case: "tie", answer: None, covered: true }], "{made}");
     assert_eq!((fraction(plain), fraction(made)), (1.0, 1.0));
     let s = scores(&lib, "pick_unstated_last");
     let (plain, made) = pair(&s);
@@ -887,7 +887,7 @@ fn an_answer_no_reference_gives_is_marked_not_failed() {
     let s = scores(&lib, "pick_middle");
     let (plain, made) = pair(&s);
     for s in [plain, made] {
-        assert_eq!(s.untested, vec![Untested { case: "tie", answer: Some("middle"), covered: true }]);
+        assert_eq!(s.untested, vec![Untested::Case { case: "tie", answer: Some("middle"), covered: true }]);
         assert!(s.cases.is_empty());
     }
     assert_eq!(fraction(plain), 1.0, "scored as measured under the default");
@@ -1152,7 +1152,7 @@ fn a_source_is_checked_by_what_its_type_declares() {
         ty
     };
     let mut lib = with("planted_values", some);
-    let judged = |lib: &mr_core::Library| scores(lib, "source").iter().map(|s| (fraction(s), s.uncompared.clone())).collect::<Vec<_>>();
+    let judged = |lib: &mr_core::Library| scores(lib, "source").iter().map(|s| (fraction(s), s.untested.clone())).collect::<Vec<_>>();
     let without = judged(&lib);
     assert!(!without.is_empty() && without.iter().all(|(_, none)| none.is_empty()), "{without:?}");
     mr_testing::remade(&mut lib, "source", mr_core::component_maker(|| {
@@ -1167,7 +1167,7 @@ fn a_source_is_checked_by_what_its_type_declares() {
         let own = FnDecl { writes: vec![Write::Output { port: 1, how: mr_core::Out::One }], ..c.functions[0].clone() };
         Component { meta: NONE, outputs: vec![list("spare"), c.outputs[0].clone()], functions: vec![spare, own], new: mr_core::node_maker(|k| Box::new(Spare(Values { seed: k.get("seed") as u32, ties: k.get("ties") == 1.0, frame: 0 }))), ..c }
     }));
-    assert_eq!(judged(&lib), without.iter().map(|(f, _)| (*f, vec!["spare"])).collect::<Vec<_>>());
+    assert_eq!(judged(&lib), without.iter().map(|(f, _)| (*f, vec![Untested::Output { role: "spare", types: None }])).collect::<Vec<_>>());
     // None declared: no reference of its type, as any other part.
     let lib = with("planted_values", values_type);
     assert_eq!(mr_core::meta::refused(&lib), Vec::<String>::new());
