@@ -26,7 +26,10 @@
 //! checks of many components) runs on the same groups ([`at_once`]): the pieces are offered to
 //! the groups they belong on as tasks, and the thread asking does, on a core of theirs, those no
 //! other has begun. So no piece needs a thread, none is started for it beyond the group's cores,
-//! and a call made inside a piece ends however busy the cores are. Two rules keep a thread that
+//! and a call made inside a piece ends however busy the cores are. No more pieces are begun so at
+//! once than the group has cores, those waiting among them: a piece waiting for a task or a token
+//! leaves its core, and a thread started for the task would otherwise begin another piece, whose
+//! own pieces wait in turn, until all there are were begun, each on a thread of its own. Two rules keep a thread that
 //! holds a core from waiting on work that needs one: whatever waits for another's work gives its
 //! core up ([`waiting`]), and asking a program for values lets what is ready have a turn
 //! ([`turn`]).
@@ -111,8 +114,14 @@ impl Task {
 
 #[derive(Default)]
 struct State {
-    /// The tasks ready to step, oldest first, each with whose it is.
-    ready: VecDeque<(Arc<Share>, Arc<dyn Work>)>,
+    /// The tasks ready to step, oldest first.
+    ready: VecDeque<Ready>,
+    /// Of those, the ones another thread does where none steps them ([`Work::offered`]).
+    offers: VecDeque<Ready>,
+    /// How many of these are being stepped, those waiting for something among them.
+    offering: usize,
+    /// How many were made ready so far.
+    made: u64,
     /// Cores no thread holds.
     free: usize,
     /// Threads with nothing to do, and how many cores were handed to them that none took yet.
@@ -124,6 +133,33 @@ struct State {
     threads: usize,
     /// Nobody can ask it for anything any more: its threads end.
     closed: bool,
+}
+
+/// A task ready to step: its number among all made ready, whose it is, and it.
+type Ready = (u64, Arc<Share>, Arc<dyn Work>);
+
+impl State {
+    /// `work`, of `share`, is ready from here on.
+    fn push(&mut self, share: Arc<Share>, work: Arc<dyn Work>) {
+        self.made += 1;
+        let to = if work.offered() { &mut self.offers } else { &mut self.ready };
+        to.push_back((self.made, share, work));
+    }
+
+    /// How many of the ready tasks may be stepped, on `size` cores: of those offered, no more at
+    /// once than there are cores.
+    fn open(&self, size: usize) -> usize {
+        self.ready.len() + self.offers.len().min(size.saturating_sub(self.offering))
+    }
+
+    /// The oldest of those [`State::open`] counts.
+    fn pop(&mut self, size: usize) -> Option<(Arc<Share>, Arc<dyn Work>)> {
+        let offer = self.offers.front().filter(|_| self.offering < size).map(|o| o.0);
+        let offered = offer.is_some_and(|o| self.ready.front().is_none_or(|r| o < r.0));
+        self.offering += usize::from(offered);
+        let (_, share, work) = if offered { &mut self.offers } else { &mut self.ready }.pop_front()?;
+        Some((share, work))
+    }
 }
 
 /// A group of cores, as the threads on it share it.
@@ -253,7 +289,7 @@ impl Share {
         match work.task().at() {
             At::Idle => {
                 work.task().set(At::Ready);
-                state.ready.push_back((self.clone(), work));
+                state.push(self.clone(), work);
                 self.cores().dispatch(&mut state);
             }
             At::Stepping => work.task().set(At::Roused),
@@ -523,7 +559,7 @@ impl Cores {
         for _ in 0..state.back.min(state.free) {
             self.freed.notify_one();
         }
-        while state.free > state.back && state.ready.len() > state.handed {
+        while state.free > state.back && state.open(self.size) > state.handed {
             if state.idle == 0 && !(self.lacks(state) && self.start(state)) {
                 // The threads there are take what is ready in turn.
                 return;
@@ -538,7 +574,7 @@ impl Cores {
     /// Whether what is ready needs one thread more: there are fewer than cores, or, those there
     /// are waiting, a task is ready that no other thread does.
     fn lacks(&self, state: &State) -> bool {
-        state.threads < self.size || state.ready.iter().filter(|(_, w)| !w.offered()).count() > state.handed
+        state.threads < self.size || state.ready.len() > state.handed
     }
 
     /// Starts a thread, idle; whether it could.
@@ -567,7 +603,7 @@ impl Cores {
             // A thread that waited goes on before the next task begins: this core is for it where
             // no free one is. (Leaving it where one is, it would be handed to this thread again.)
             while state.back <= state.free
-                && let Some((share, work)) = state.ready.pop_front()
+                && let Some((share, work)) = state.pop(self.size)
             {
                 work.task().set(At::Stepping);
                 drop(state);
@@ -575,9 +611,10 @@ impl Cores {
                 let step = stepped(&*work);
                 drop(exit());
                 state = self.lock();
+                state.offering -= usize::from(work.offered());
                 if step != Step::Waits || work.task().at() == At::Roused {
                     work.task().set(At::Ready);
-                    state.ready.push_back((share, work));
+                    state.push(share, work);
                 } else {
                     work.task().set(At::Idle);
                     // The last hold on it, or on the group, may be this one: what goes with
@@ -781,6 +818,37 @@ mod tests {
             }
         });
         settle(&scheduler, &works);
+    }
+
+    /// Pieces within pieces within pieces, each of the innermost waiting for a task of its own: a
+    /// thread more is started for a task, never for a piece more, so no more pieces are begun at
+    /// once than the cores and the caller do, and no more threads than cores wait in one.
+    #[test]
+    fn a_thread_started_for_a_task_begins_no_piece_beyond_the_cores() {
+        const CORES: usize = 4;
+        let scheduler = on(CORES);
+        let share = scheduler.groups[0].clone();
+        let (now, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let eight = || (0..8).map(|k| (share.clone(), k)).collect::<Vec<(Arc<Share>, usize)>>();
+        let innermost = |k: usize| {
+            most.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+            let (tell, told) = mpsc::channel();
+            scheduler.rouse(counted(1, move || tell.send(()).unwrap()));
+            waiting(|| {
+                told.recv_timeout(Duration::from_secs(30)).expect("the task ran");
+                // As long as another piece would need to begin.
+                std::thread::sleep(Duration::from_millis(1));
+            });
+            now.fetch_sub(1, Ordering::SeqCst);
+            k
+        };
+        let within = |_| at_once(eight(), usize::MAX, innermost).into_iter().sum::<usize>();
+        let sums = at_once(eight(), usize::MAX, |_| at_once(eight(), usize::MAX, within).into_iter().sum::<usize>());
+        assert_eq!(sums, [8 * 28; 8]);
+        let (most, threads) = (most.into_inner(), share.lock().threads);
+        assert!(most <= CORES + 1, "{most} pieces begun at once on {CORES} cores");
+        // Those in a piece, and those stepping a task.
+        assert!(threads <= 2 * CORES, "{threads} threads on {CORES} cores");
     }
 
     /// On one core, a step waiting for what another task does (as one does whose program a caller
