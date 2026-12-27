@@ -104,7 +104,8 @@ What its parts hold: [lights, media, textures](world-parts.md).
     it: none a program sees, wires or names, and none the system places.
   - **◇** The knob's values are the strategies the node states and those the program gave that node,
     with parameters as an edge type's ways have them. The place is the one a type's ways stand in
-    ([Edge types](edge-types.md), Serialization), so a program gives a generic node a way of its own
+    ([Splitting and
+    serialization](splitting-and-serialization.md)), so a program gives a generic node a way of its own
     likewise. What a strategy needs beside the storage's own inputs it states as optional inputs,
     shown as the node's own as its parameters are.
 

@@ -52,7 +52,8 @@ holds a section and never states it. A cost that grows is a warning, never an er
 | [Timing](timing.md) | when an edge's value arrives: sections, groups, late and asynchronous edges | G11–G18 |
 | [Asking and answering](asking.md) | how what an asynchronous edge carries is asked for and handed over | G36 |
 | [Keeping state](keeping-state.md) | what a section keeps when the structure changes, and what outlives it on disk | G37 |
-| [Edge types](edge-types.md) | data types on edges: what crosses, parts, identity, splitting, serialization | T1–T16, T20–T23 |
+| [Edge types](edge-types.md) | data types on edges: what a type declares, what crosses, parts, identity | T1–T16 |
+| [Splitting and serialization](splitting-and-serialization.md) | how a type splits its data, and turns it into a stream and back | T20–T23 |
 | [Nodes](nodes.md) | what a node, a knob and a function state; scatters; work that creates work | N1–N12, O1 |
 | [Topology, devices and APIs](topology.md) | machines, units, devices and APIs | D1–D15, D20–D24, X3 |
 | [Control, compilation and speed](compilation.md) | control, compile-time options, fusion, builds, and what speed demands | C1, C3–C18, S1–S7 |
