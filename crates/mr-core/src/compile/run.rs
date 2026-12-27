@@ -420,7 +420,7 @@ impl Program {
             return;
         }
         let at = |id: &String| self.plan.nodes.iter().position(|n| n.id == *id).expect("an arriving node");
-        let but: Vec<_> = taken.iter().filter(|t| !t.1.but.is_empty()).map(|(id, m)| (at(id), m.but.clone())).collect();
+        let but: Vec<_> = taken.iter().filter(|t| !t.1.but.is_empty()).map(|(id, m)| (at(id), self.none_here(&m.but))).collect();
         self.arrived_but.extend(but);
         let (taken, mut labels): (Vec<_>, Vec<_>) = taken.into_iter().map(|(id, m)| ((id.clone(), m.since), (id, m.labels))).unzip();
         // Made otherwise since the value before, what is made of it starts over.

@@ -1633,9 +1633,9 @@ fn a_producer_set_faster_than_it_runs_delivers() {
 }
 
 /// A source counting its runs read in its producer, observed on and off on the running program:
-/// what a run gave is shown at most once, in order.
+/// what its runs gave is shown in order, the last held where nothing arrived since.
 #[test]
-fn an_edge_within_a_producer_observed_shows_each_of_its_runs_once() {
+fn an_edge_within_a_producer_observed_shows_its_runs_in_order() {
     let slow = Arc::new(Slow::default());
     let within_q = |s: &Structure| {
         let n = s.node("number").named("n");
@@ -1655,9 +1655,9 @@ fn an_edge_within_a_producer_observed_shows_each_of_its_runs_once() {
             assert!(start.elapsed() < Duration::from_secs(30), "round {round}: {shown} shown");
             let out = frame_stored(&mut p, SCREEN).unwrap_or_else(|f| panic!("{f}"));
             for &v in out.iter().find(|o| o.0 == "seen").expect("observed").1.iter() {
-                assert!(v > last, "round {round}: {v} after {last}");
+                assert!(v >= last, "round {round}: {v} after {last}");
+                shown += usize::from(v > last);
                 last = v;
-                shown += 1;
             }
         }
         p.observe(0, None).unwrap_or_else(|e| panic!("{e}"));

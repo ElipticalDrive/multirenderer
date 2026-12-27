@@ -828,7 +828,7 @@ fn feeder(graph: &BuiltStructure, inputs: Vec<(String, String)>, around: &Around
 /// they say nothing ([`Feeder::asked`]); as it stands where no world can be told to feed it (none
 /// is chosen).
 pub fn asked(graph: &BuiltStructure, lib: &Library, around: &Around) -> Asked {
-    feeder(graph, mr_parts::inputs_asking(graph), around).map_or_else(|_| Asked::bare(graph), |f| f.asked(graph, lib))
+    feeder(graph, mr_parts::inputs_asking(graph, lib), around).map_or_else(|_| Asked::bare(graph), |f| f.asked(graph, lib))
 }
 
 /// The feeds of one program's input nodes.
@@ -862,7 +862,7 @@ impl Boundary {
     /// (its compilation then gives the reasons too).
     pub fn of(graph: &BuiltStructure, lib: &Library, around: &Around) -> Result<Boundary, String> {
         // A member only a feature switched on later reads is fed from the start.
-        let feeder = feeder(graph, mr_parts::inputs_switched(graph), around)?;
+        let feeder = feeder(graph, mr_parts::inputs_switched(graph, lib), around)?;
         // What each value holds is traced from its readers: the structure's edges kept.
         let read = BuiltStructure { inputs: graph.inputs.iter().filter(|i| is_read(graph, &i.name)).cloned().collect(), ..graph.clone() };
         let graph = BuiltStructure { inputs: read.inputs.clone(), ..BuiltStructure::default() };

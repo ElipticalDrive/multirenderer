@@ -275,9 +275,10 @@ struct Set {
 }
 
 /// Waits for what there is to do; while a structure handed is waited for, frames are made though
-/// paused (a program takes one over between two runs), the worlds held; `first`: a frame is made at once, as the first is; `told`: when the status
-/// was last asked for.
-fn next(shared: &Shared, first: bool, told: Option<Instant>) -> Next {
+/// paused (a program takes one over between two runs), the worlds held; so they are, at the
+/// session's pace, while the worlds held have more to show (`loading`); `first`: a frame is made at
+/// once, as the first is; `told`: when the status was last asked for.
+fn next(shared: &Shared, first: bool, loading: bool, told: Option<Instant>) -> Next {
     let mut s = shared.lock();
     loop {
         if s.stop {
@@ -287,10 +288,10 @@ fn next(shared: &Shared, first: bool, told: Option<Instant>) -> Next {
             s = shared.wake.wait(s).unwrap_or_else(PoisonError::into_inner);
             continue;
         }
-        if first || s.take.is_some() || s.build.is_some() || !s.knobs.is_empty() || s.jumped || s.again || s.goes_on() && s.pace.due() {
+        if first || s.take.is_some() || s.build.is_some() || !s.knobs.is_empty() || s.jumped || s.again || (loading || s.goes_on()) && s.pace.due() {
             s.asking = true;
             let knobs = std::mem::take(&mut s.knobs);
-            let held = s.held || s.paused && (s.takes() || s.again || s.build.is_some());
+            let held = s.held || s.paused && (loading || s.takes() || s.again || s.build.is_some());
             s.again = false;
             let (at, take) = s.take.take().map(|(at, structure, lib)| (at, (structure, lib))).unzip();
             let build = s.build.take();
@@ -305,7 +306,7 @@ fn next(shared: &Shared, first: bool, told: Option<Instant>) -> Next {
         if stale.is_zero() {
             return Next::Status;
         }
-        let due = s.pace.wait().filter(|_| s.goes_on()).unwrap_or(stale);
+        let due = s.pace.wait().filter(|_| loading || s.goes_on()).unwrap_or(stale);
         s = shared.wake.wait_timeout(s, due.min(stale)).unwrap_or_else(PoisonError::into_inner).0;
     }
 }
@@ -419,9 +420,9 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: 
     let mut asked_for = None::<Vec<String>>;
     // Those last asked for in shared memory: none, as it starts.
     let mut shared_so = vec![];
-    // The inputs the frame before left to be given anew: the next is made at once. So it is while
-    // the worlds, held, have more to show than the last frame did.
+    // The inputs the frame before left to be given anew: the next is made at once.
     let mut restarted = vec![];
+    // The worlds, held, have more to show than the last frame did.
     let mut loading = false;
     loop {
         let mut given = None;
@@ -429,7 +430,7 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: 
         let (mut asks, mut withheld) = (false, false);
         // The driver's turn giving a frame, and each part of it the driver ran itself.
         let (mut turn, mut parts) = (None, vec![]);
-        match next(shared, first || !restarted.is_empty() || std::mem::take(&mut loading), told) {
+        match next(shared, first || !restarted.is_empty(), loading, told) {
             Next::Stop => return,
             Next::Status => {}
             Next::Frame { pose, size, held, around, wanted, shared: shares, mut set } => {
@@ -491,7 +492,7 @@ fn drive(shared: &Shared, renderer: &dyn Isolated, graph: &BuiltStructure, lib: 
                 });
                 parts.push(("inputs: the worlds' and the driven values", made.elapsed()));
                 given = Some(done.and_then(|done| shot(renderer, values, done.knobs_refused, &mut restarted)));
-                // Held, the worlds still give what that frame's readers ask: shown at once.
+                // Held, the worlds still give what that frame's readers ask: the next shows it.
                 loading = match &mut boundary {
                     Ok(b) if held => b.carry(true, |answers| renderer.carry(answers).wait().ok()).unwrap_or(false),
                     _ => false,

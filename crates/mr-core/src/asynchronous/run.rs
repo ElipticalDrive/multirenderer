@@ -624,7 +624,7 @@ pub(crate) struct Arrival {
     pub(super) reader: Reader,
     /// For an observed edge a producer reads: the observation's name.
     pub(crate) observed: Option<String>,
-    /// Read as a value, or an output another part makes: in a run in which nothing arrived it
+    /// Read as a value, an output another part makes, or an edge observed there: in a run in which nothing arrived it
     /// holds the last value that did (the empty value before the first), under the number that
     /// one had; of a type whose values are changes, the empty value (no change twice).
     pub(crate) holds: bool,

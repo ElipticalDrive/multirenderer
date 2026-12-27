@@ -28,6 +28,11 @@ struct Setting {
     label: Labelled,
 }
 
+/// Among the nodes changes are none for, before the id of a state: every state of a section not
+/// holding that one. So are changes a constant gives again, for state of one section that began again:
+/// all others that take them, however many sections on through nodes holding no state, took them.
+const WITHIN: &str = "all but the section of ";
+
 impl Program {
     /// The value `word` gives knob `knob` of node `node`: a number, or the name of one of the
     /// modes the knob declares.
@@ -766,10 +771,10 @@ impl Program {
                     self.arrived_but.push((w, nodes.clone()));
                 } else if self.plan.ports[slot].changes.is_some() && before.is_none() {
                     // Made of nothing given again: whoever makes it of nothing new gives it again.
-                    // The other states here hold what they took.
-                    let states = (0..self.plan.nodes.len()).filter(|&n| self.holds_state(n));
-                    let others = states.map(|n| &self.plan.nodes[n].id).filter(|id| !nodes.contains(*id)).cloned();
-                    let others = others.collect::<BTreeSet<_>>().into();
+                    // The other states here hold what they took, and those of every other section.
+                    let states = self.states();
+                    let within = states.first().map(|first| format!("{WITHIN}{first}"));
+                    let others = states.difference(nodes).cloned().chain(within).collect::<BTreeSet<_>>().into();
                     self.feeds.iter().for_each(|f| f.owe_for(&self.plan.nodes[w].id, &others));
                 }
             } else if self.own_input(&self.plan.nodes[w].id).is_some() {
@@ -784,6 +789,21 @@ impl Program {
                 }
                 slots.extend(self.slots_read(w).into_iter().filter(|s| !slots.contains(s)).collect::<Vec<_>>());
             }
+        }
+    }
+
+    /// The nodes holding state, by id.
+    fn states(&self) -> BTreeSet<String> {
+        (0..self.plan.nodes.len()).filter(|&n| self.holds_state(n)).map(|n| self.plan.nodes[n].id.clone()).collect()
+    }
+
+    /// `but`, which changes arriving are none for, with every state here where they are given again
+    /// for another section's alone ([`WITHIN`]).
+    pub(super) fn none_here(&self, but: &Nodes) -> Nodes {
+        let here = |id: &str| self.plan.nodes.iter().any(|n| n.id == id);
+        match but.iter().filter_map(|b| b.strip_prefix(WITHIN)).all(here) {
+            true => but.clone(),
+            false => but.union(&self.states()).cloned().collect::<BTreeSet<_>>().into(),
         }
     }
 

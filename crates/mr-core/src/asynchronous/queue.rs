@@ -347,7 +347,7 @@ pub(super) enum ReadBy {
         to_gates: bool,
     },
     /// The caller, observing an edge: no reader of it, so it neither has the producer run nor holds
-    /// it, where something else reads it; and none of its values joined: the last made.
+    /// it back, where something else reads it; and none of its values joined: the last made.
     Observation,
     /// The caller, taking an output a producer makes.
     Output,

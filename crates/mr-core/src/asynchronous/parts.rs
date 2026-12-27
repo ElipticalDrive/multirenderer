@@ -1044,7 +1044,7 @@ impl Split {
             shared: self.parts[k].shared.clone(),
             reader: None,
             observed: Some(name.into()),
-            holds: false,
+            holds: out == Out::One,
             reads: Reads::Values,
             of: ComesFrom::default(),
         }, (ReadBy::Observation, Reads::Values));

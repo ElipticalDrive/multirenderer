@@ -275,9 +275,9 @@ fn a_constant_is_given_once_and_again_to_who_is_new_alone() {
     assert_eq!((shown(&mut p, "out"), gave(&runs, PURE), number(&runs, SHOWS)), (107, vec![107], 1));
     let edge = built(write(false)).edges.iter().position(|e| e.to.node == "pure").unwrap();
     p.observe(edge, Some("seen")).unwrap();
-    // An observation shows a value in the run it arrives in.
+    // An observation holds the last value that arrived, as an output does.
     let seen: Vec<u32> = (0..10).flat_map(|_| p.next_values().unwrap().into_iter().find(|o| o.name == "seen").unwrap().words.to_vec()).collect();
-    assert_eq!((seen, number(&runs, SHOWS)), (vec![7], 1), "observed");
+    assert_eq!((seen.is_empty(), seen.iter().all(|&s| s == 7), number(&runs, SHOWS)), (false, true, 1), "observed");
     p.observe(edge, None).unwrap();
     p.take_structure(&built(write(true)));
     assert_eq!(p.took_structure(), Some(Ok(())));
@@ -496,5 +496,37 @@ fn changes_of_a_constant_reach_nobody_twice() {
         p.take_structure(&built(write(2, joined)));
         assert_eq!(p.took_structure(), Some(Ok(())));
         assert_eq!((shown(&mut p, "out"), shown(&mut p, "more")), (7, 7), "{name}");
+    }
+}
+
+/// Changes a constant gave, given again to state that began again, reach no state two sections on
+/// that took them, though a node without state beside it hands them on. Past gates too.
+#[test]
+fn changes_given_again_go_no_further_than_the_section_that_lacks_them() {
+    for gated in [false, true] {
+        let (mut p, _) = planted(|s| {
+            let (passes, near, far) = (node(s, "passes", "passes", (0, 0)), node(s, "keeps", "near", (0, 0)), node(s, "keeps", "far", (0, 0)));
+            near.read("a", passes.out("out"));
+            let given = passes.read("a", node(s, "changes", "changes", (0, 7)).out("out")).asynchronous();
+            let on = far.read("a", passes.out("out")).asynchronous();
+            if gated {
+                given.gate(Gate::default().knob("latency", 0));
+                on.gate(Gate::default().knob("latency", 0));
+            }
+            s.output(near.out("out")).named("near");
+            s.output(far.out("out")).named("far");
+        });
+        let arrives = |p: &mut Program, what: &str| {
+            let began = std::time::Instant::now();
+            let both = |p: &mut Program| (shown(p, "near"), shown(p, "far"));
+            while both(p) != (7, 7) {
+                assert!(began.elapsed().as_secs() < 10, "gated {gated}, {what}: {:?}", both(p));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            assert_eq!(both(p), (7, 7), "gated {gated}, {what}: no change twice");
+        };
+        arrives(&mut p, "first");
+        p.start_over("near").unwrap();
+        arrives(&mut p, "near begun again");
     }
 }

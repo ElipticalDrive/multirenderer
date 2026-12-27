@@ -212,7 +212,7 @@ fn refusals(g: &BuiltStructure) -> Vec<mr_core::Invalid> {
 
 /// What the views of `g` ask for fed world `world` at its default settings.
 fn asked(g: &BuiltStructure, world: &str) -> mr_parts::Asked {
-    Feeder::of_world(&mr_parts::inputs_asking(g), world).unwrap().asked(g, &mr_parts::library())
+    Feeder::of_world(&mr_parts::inputs_asking(g, &mr_parts::library()), world).unwrap().asked(g, &mr_parts::library())
 }
 
 /// Every world fed to the general program, whose view says nothing of features: refused naming
@@ -277,7 +277,7 @@ fn a_part_of_the_world_read_for_a_feature_alone_is_asked() {
     let sky = format!("{world}.lighting.sky");
     let read = |inputs: &[(String, String)]| inputs.iter().any(|i| i.0 == sky);
     assert!(!read(&mr_parts::inputs_of(&g)), "read though its feature is not asked for");
-    assert!(read(&mr_parts::inputs_asking(&g)));
+    assert!(read(&mr_parts::inputs_asking(&g, &mr_parts::library())));
     let made = asked(&g, mr_testing::tests_world());
     assert!(made.requested.contains(&(view, "lighting")), "{:?}", made.requested);
 }

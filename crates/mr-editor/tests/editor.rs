@@ -32,6 +32,8 @@ use mr_editor::{
 };
 use mr_parts::flown::Pose;
 
+#[path = "../../mr-parts/tests/sources/about_the_eye.rs"]
+mod about_the_eye;
 use crate::common;
 use common::*;
 
@@ -510,6 +512,50 @@ fn a_member_first_held_while_a_session_runs_is_fed() {
         let differ: Vec<&String> = got.keys().filter(|k| got[*k] != want[*k]).collect();
         assert!(differ.is_empty(), "{what}: {differ:?} differ from a session begun so");
     }
+}
+
+/// Paused, a session shows what its view comes to want as it moves: the frame made for the view
+/// moved says it, and what the world, held, gives for it is shown with no more asked for. The
+/// frames go at the session's pace, and end with what was wanted.
+#[test]
+fn a_paused_session_shows_what_a_moving_view_comes_to_want() {
+    let lib = about_the_eye::library();
+    let mut g = mr_testing::built_in(&lib, about_the_eye::build);
+    ["lighting", "media"].iter().for_each(|f| mr_testing::set_field(&mut g, "view", f, Some(0.0)));
+
+    let at = |x: f64| Pose { eye: [x, 0.0, 0.0], yaw: 0.0, pitch: 0.0 };
+    let (near, far) = (at(0.0), at(8.0));
+    fn paused(pose: &Pose) -> Drive<'_> {
+        Drive { pose: Some(pose), held: true, paused: true, cap: Some(20.0), launch: Launch::TestThread, ..Drive::default() }
+    }
+    let around = Around { world: Some("test_world".into()), ..chosen(&g) };
+    let mut s = Session::with_library("looks", &g, lib, &around, &paused(&near), Leaving::default());
+    s.shown_at([64, 40]);
+    let shows = |s: &Session| s.outputs().first().map(|o| o.words.to_vec());
+    // Within a deadline of its own: what never comes is what this test is to find.
+    let comes = |s: &mut Session, pose: &Pose, what: &str| {
+        let (began, x, mut say) = (Instant::now(), pose.eye[0] as u32, vec![]);
+        while !shows(s).is_some_and(|w| w[0] == x && w[1] > 0) {
+            assert!(began.elapsed() < Duration::from_secs(60), "{what}: {:?}, {} frames, {:?}, {say:?}", shows(s), s.counts().1, s.state());
+            s.tick(&paused(pose), &mut say);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    comes(&mut s, &near, "the first view");
+    // The view moves: a frame of it is asked for, as where a reader could not open the last.
+    s.tick(&paused(&far), &mut vec![]);
+    s.again();
+    let (before, began) = (s.counts().1, Instant::now());
+    comes(&mut s, &far, "the view moved");
+    let rest = |s: &mut Session| {
+        std::thread::sleep(Duration::from_millis(300));
+        s.tick(&paused(&far), &mut vec![]);
+        s.counts().1
+    };
+    let mut frames = rest(&mut s);
+    while { let now = rest(&mut s); std::mem::replace(&mut frames, now) != now } {}
+    // At twenty a second, whatever is on its way meanwhile.
+    assert!((frames - before) as f64 <= 3.0 + 20.0 * began.elapsed().as_secs_f64(), "{} frames in {:?}", frames - before, began.elapsed());
 }
 
 /// The plain program with its picture gone into a history `trail`, shown as `image`, the picture

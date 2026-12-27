@@ -414,7 +414,7 @@ fn structure(name: &str) -> Result<BuiltStructure, String> {
 
 /// `structure`, of `library`, as compiled ([`readied`]), fed by the worlds the arguments choose.
 fn asked(structure: &BuiltStructure, library: &Library) -> Result<(Asked, Option<String>), String> {
-    Ok(readied(structure, library, &feeder(&mr_parts::inputs_asking(structure))?))
+    Ok(readied(structure, library, &feeder(&mr_parts::inputs_asking(structure, library))?))
 }
 
 /// `structure`, of `library`, its views asking for what the worlds of `feeder` use where they say
@@ -909,7 +909,7 @@ fn run(args: &[String]) -> Result<(), String> {
             // waited for.
             let (mut worlds, mut replies) = (vec![], vec![]);
             for (p, r) in paths.iter().zip(&renderers) {
-                let mut fed = structure(p).ok().map(|g| feeder(&mr_parts::inputs_switched(&g))).transpose()?;
+                let mut fed = structure(p).ok().map(|g| feeder(&mr_parts::inputs_switched(&g, &mr_parts::library()))).transpose()?;
                 if let Some(fed) = &mut fed {
                     fed.carry(true, |answers| r.carry(answers).wait().ok())?;
                 }
@@ -929,7 +929,7 @@ fn run(args: &[String]) -> Result<(), String> {
                         if !shown.is_empty() {
                             // The window's worlds begin anew, as its first frame is given them.
                             let structure = structure(path)?;
-                            let fed = feeder(&mr_parts::inputs_switched(&structure))?;
+                            let fed = feeder(&mr_parts::inputs_switched(&structure, &mr_parts::library()))?;
                             windowed.push(((structure, r, fed), shown));
                         }
                     }
@@ -1040,7 +1040,7 @@ fn run(args: &[String]) -> Result<(), String> {
             let mut flown = vec![];
             for path in paths {
                 let structure = structure(path)?;
-                let fed = feeder(&mr_parts::inputs_switched(&structure))?;
+                let fed = feeder(&mr_parts::inputs_switched(&structure, &mr_parts::library()))?;
                 flown.push((structure, isolated(path)?, fed));
             }
             eprintln!("{}", window::KEYS);
@@ -1232,7 +1232,7 @@ mod tests {
     #[test]
     fn a_picture_of_half_the_size_is_written_at_the_views() {
         let (library, half) = mr_testing::scaled::scaled(&mr_testing::structure("spine"), 0.5);
-        let feeder = Feeder::of_world(&mr_parts::inputs_asking(&half), mr_testing::tests_world()).unwrap();
+        let feeder = Feeder::of_world(&mr_parts::inputs_asking(&half, &library), mr_testing::tests_world()).unwrap();
         let (asked, unchained) = readied(&half, &library, &feeder);
         assert_eq!(unchained, None);
         let size = [64, 40];

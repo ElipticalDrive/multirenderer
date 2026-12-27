@@ -7,8 +7,8 @@
 //! value after the gate, each with the grid its writer wrote it over; a late edge carrying open
 //! functions hands out a handle on which a probe of its type gives what it gave on the edge in
 //! time the frame before (the type's empty value in the first frame). An edge a producer reads
-//! observed: the values the producer's runs saw reach the frame's caller in order, the
-//! frame never holding the producer, also observed on a running program (the producer
+//! observed: the values the producer's runs saw reach the frame's caller in order, the last
+//! held where none arrived (of changes: the empty value), the frame never holding the producer, also observed on a running program (the producer
 //! compiled anew on its thread goes on); open functions a producer reads observed, as compiled
 //! or on a running program, hand out a handle on the functions as the producer's run left
 //! them (the type's empty value in a frame in which none arrived), the frame unchanged. An

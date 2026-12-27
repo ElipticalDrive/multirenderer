@@ -207,7 +207,7 @@ fn a_frame_is_run_by_the_program_its_values_were_made_for_whoever_makes_them() {
     hold(true);
     let (made, with) = (g.clone(), lib.clone());
     let r = mr_core::Renderer::start("held elsewhere", move || Program::compile_with(&made, &with, options()));
-    let mut feeder = mr_testing::feeder(&mr_parts::inputs_switched(&g));
+    let mut feeder = mr_testing::feeder(&mr_parts::inputs_switched(&g, &lib));
     let mut values = |restarted: &[String]| -> Vec<mr_core::InputValue> {
         mr_parts::sized(&g, SIZE).unwrap().into_iter().chain(feeder.values(restarted)).collect()
     };
