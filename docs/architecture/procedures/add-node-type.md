@@ -22,7 +22,8 @@ type](add-edge-type.md) too.
 5. `scripts/check.py component NAME` for the reference, then for each technique.
 
 **Ends when** `scripts/check.py changed BASE` passes. It runs `component` for each component added,
-and `contract`: no input or output unused by every component, no type without a component.
+and `contract`: no input or output unused by every component, no type without a component. No other
+part is scored as long as none there was can reach the type: none names it, and it judges none.
 
 **Never.** The core or an unrelated component changed for it: what the core lacks is added to it in
 general terms, as a change of its own. A second type for a job one already does.

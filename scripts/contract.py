@@ -58,18 +58,22 @@ def kinds():
     return found
 
 
-def holding(where):
+def holding(where, new=False):
     """The test files holding what whoever adds a thing under crates/mr-parts/`where` must keep:
     the tables' own, whose walks go over every thing, and those the table of the kind lying there
     names (its `dir`; a program is a file, not a directory). What the core keeps for the kind is
-    held where the core changes."""
+    held where the core changes. `new`: of a directory of it that new parts alone reach, whose
+    generators, lying in it, are new too: their table's tests as well, and of `references`, which scores
+    every component, the tests promised alone (`references::TEST`)."""
     tables = ROOT / "crates/mr-parts/tests/contract.rs"
     found = {tables.stem}
     for body in TABLE.findall(tables.read_text()):
-        if f'    dir: "{where}",' in body or where == "programs" and '    name: "program",' in body:
+        name = re.search(r'^    name: "([^"]*)"', body, re.M).group(1)
+        if f'    dir: "{where}",' in body or where == "programs" and name == "program" or new and where == "edges" and name == "generator":
             for m in PROMISE.finditer(body):
                 if m.group(3) != "Core" and m.group(4) == "Test":
-                    found.add(re.match(r'\("(\w+)::', body[m.end():]).group(1))
+                    file, test = re.match(r'\("(\w+)::(\w+)"', body[m.end():]).groups()
+                    found.add(f"{file}::{test}" if new and file == "references" else file)
     return found
 
 

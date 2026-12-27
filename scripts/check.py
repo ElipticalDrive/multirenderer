@@ -21,14 +21,14 @@ exists yet.
 
 Default: spec layout build clippy test. `layout`: the lint of where everything lies
 (`scripts/layout.py`). `spec`: the lint of the constitution, docs/architecture/
-(`scripts/spec.py`). `build`: the workspace and its tests in the `verify` profile
+(`scripts/spec.py`), and of the scripts beside it over made cases (`--self-check`). `build`: the workspace and its tests in the `verify` profile
 (optimised, debug assertions and overflow checks on), warnings count as failures. `clippy`:
 clippy over the workspace, then over the program alone, without the parts planted for tests, every
 warning a failure. Clippy brings the cross-check of one Windows
 target with it (code gated by platform is otherwise seen by CI alone), begun beside clippy where
 memory allows. `test`: the workspace's tests in the
 `verify` profile, the binding tests among them, each test file (a module of its crate's one test
-target) in processes of its own; `test FILE...` only those test files (e.g.
+target) in processes of its own; `test FILE...` only those test files, `FILE::TEST` that test alone (e.g.
 `test edits spine` for `crates/*/tests/{edits,spine}.rs`), for a step's own tests; a name may
 carry its directory and `.rs` (dropped), one matching no test file of the workspace is an
 error before anything is built, and a run of names in which no test ran fails. `release`:
@@ -66,7 +66,8 @@ why: `component NAME` for each component when every path is a component's own an
 named nowhere outside its own paths (the rule: scripts/changed.py), else the fallback, the
 arguments after `--else` (default: `clippy test units binding`, the test files the change
 touches, those holding the contract of the kind of part it touches, and `references` where it touches
-code every score hangs on), and beside it `component
+code every score hangs on: not where all it touches of that is a new node or edge type that new
+parts alone reach), and beside it `component
 NAME` for each component touched or added, whatever else changed; when every path is
 components' own but some are named elsewhere, the fallback also runs the test files naming
 them. A component so gated that has no record fails, told the command that makes it. Those a changed component judges (their recorded scores are
@@ -142,6 +143,9 @@ if what[0] not in ("one", "component", "records", "changed", "counts"):
     if unknown := [w for w in what if w not in STEPS]:
         sys.exit(f"unknown: {' '.join(unknown)} (test files are named after `test`)")
 files = [os.path.basename(f).removesuffix(".rs") for f in files]
+# The test files named, and of those of which single tests alone are (`FILE::TEST`), which.
+modules = [f.split("::")[0] for f in files]
+SINGLE = {m: {f for f in files if f.startswith(f"{m}::")} for m in modules if m not in files}
 
 
 def test_targets():
@@ -177,7 +181,7 @@ def exact(module, *names):
 
 
 known = set(TARGETS_OF) | {"units"}
-if missing := [f for f in files if f not in known]:
+if missing := [f for f in modules if f not in known]:
     sys.exit(f"no such test file: {' '.join(missing)}")
 
 
@@ -522,7 +526,7 @@ def shards(name, tests):
     """The test-name lists of the processes of module `name` ([None]: one process, all of its
     target; a module of a target of many runs its own names): processes of at most `SHARD`
     tests where it is set, each test of `DIVIDED` one of its own."""
-    whole = [m for m, targets in TARGETS_OF.items() if name in targets] == [name]
+    whole = [m for m, targets in TARGETS_OF.items() if name in targets] == [name] and name not in SINGLE
     if SHARD <= 0 or len(tests) <= SHARD:
         return [None] if whole else [tests]
     divided = [[t] for t in tests if t in DIVIDED]
@@ -653,6 +657,10 @@ def run_tests(files):
         return s, t
     wanted = [m for m in sorted(TARGETS_OF) if not files or m in files]
     tests = listed(flags, sorted({t for m in wanted for t in TARGETS_OF[m]}))
+    for m, only in SINGLE.items():
+        if gone := sorted(only - set(tests[m])):
+            return 1, f"test result: FAILED. 0 passed; {len(gone)} failed; 0 ignored (no such test: {' '.join(gone)})\n"
+        tests[m] = sorted(only)
     # A file named that holds no test (a target's root, a file its root does not list) is said:
     # beside others that run it would pass unseen.
     if empty := [m for m in wanted if files and not tests[m]]:
@@ -695,7 +703,7 @@ def run_tests(files):
         # A module far over its usual time is said (scripts/checktimes.py keeps the history).
         # (A part's time is no module's usual time.)
         took_s = time.monotonic() - began
-        if count[module] == 1 and (line := checktimes.note(module, took_s, s == 0, t)):
+        if count[module] == 1 and module not in SINGLE and (line := checktimes.note(module, took_s, s == 0, t)):
             t += f"\nslow: {line}\n"
         if s != 0 and not re.search(r"test result: FAILED", t):
             # The process died (a signal, a build error; perhaps at exit, its tests passed): count
@@ -1100,7 +1108,8 @@ if what[0] == "changed":
         changed.paths(ROOT, a[0] if a else None),
         lambda n: (ROOT / changed.COMPONENTS / n / "mod.rs").is_file(),
         lambda n: changed.named_by(ROOT, n), lambda n: changed.judged_by(ROOT, n),
-        *([fallback] if fallback else []), there=holds_tests, holding=contract.holding)
+        *([fallback] if fallback else []), there=holds_tests, holding=contract.holding,
+        **changed.new_types(ROOT, a[0] if a else None))
     if kind == "none":
         sys.exit(print(f"changed: nothing to gate ({why})"))
     gates = [" ".join(chosen), f"component {' '.join(names)}" if names else "",
@@ -1127,14 +1136,18 @@ def windows_checks():
 beside = {}
 
 
+CHOOSING = [["check.py", "changed", "--self-check"]]
+
+
 def step(w):
     """One step of the run; its exit status (0 passed)."""
     rc = 0
     if w == "clippy" and "windows" in what and available_gb() >= BESIDE_GB:
         beside["windows"] = concurrent.futures.ThreadPoolExecutor(1).submit(windows_checks)
     if w in ("spec", "layout"):
-        r = subprocess.run([sys.executable, str(ROOT / f"scripts/{w}.py")], cwd=ROOT)
-        rc |= r.returncode != 0
+        # With the constitution's lint, the scripts that say what a change must meet, over made cases.
+        for call in [[f"{w}.py"], *(CHOOSING if w == "spec" else [])]:
+            rc |= subprocess.run([sys.executable, str(ROOT / "scripts" / call[0]), *call[1:]], cwd=ROOT).returncode != 0
     elif w == "build":
         s, t = cargo(["build", "--workspace", "--all-targets", "--profile", "verify", "--message-format=short"], logs / "build-verify.log")
         rc |= compiled("build verify", s, t)
@@ -1149,7 +1162,7 @@ def step(w):
         s, t = cargo(["clippy", *PROGRAM, "--message-format=short", "--", "-D", "warnings"], logs / "clippy-program.log")
         rc |= compiled("clippy of the program", s, t)
     elif w == "test":
-        s, t = run_tests(files)
+        s, t = run_tests(list(dict.fromkeys(modules)))
         rc |= tests("tests" + (f" {' '.join(files)}" if files else ""), s, t)
     elif w == "windows":
         for target, s, t in beside.pop("windows").result() if "windows" in beside else windows_checks():
