@@ -5,8 +5,8 @@
 use mr_parts::image::Image;
 use mr_core::pipeline::Pipeline;
 use mr_core::CompiledPipeline;
-use mr_testing::{built, fed_by};
-use mr_parts::parts::{ChangesVolume, LightShares, LitShading, QueryHits, ViewCamera, VolumeQuery};
+use mr_testing::built;
+use mr_parts::parts::{ChangesVolume, LightListSource, LightShares, LightsSource, LitShading, QueryHits, ViewCamera, VolumeQuery};
 
 const SCREEN: [u32; 2] = [64, 40];
 
@@ -21,24 +21,23 @@ fn at(hour: f64) -> Image {
         let walk = s.add(VolumeQuery::Dda).named("walk");
         let prim = s.add(QueryHits::Primary).named("prim");
         let shade = s.add(LitShading::LitShade).named("shade");
-        let (sun, sky) = (s.input("light list").named("sun"), s.input("lights").named("sky"));
+        let sun = s.add(LightListSource::DayLight).named("sun").knob("hour", hour).knob("latitude", 45.0);
+        let sky = s.add(LightsSource::DayLights).named("sky").knob("hour", hour).knob("latitude", 45.0);
         store.changes(world);
         walk.volume(store.volume);
         prim.camera(cam.camera);
         prim.query(walk.query);
         shade.hits(prim.hits);
         shade.materials(world);
-        shade.sky(sky);
-        shade.lights(sun);
+        shade.sky(sky.sky);
+        shade.lights(sun.lights);
         shade.camera(cam.camera);
-        mr_testing::shared(s, LightShares::LightRays, None, view, sun, (cam, walk, prim, shade));
+        mr_testing::shared(s, LightShares::LightRays, None, view, sun.lights, (cam, walk, prim, shade));
         prim.view(view);
         shade.view(view);
         s.output(shade.colour).named("image");
     };
-    let (lib, day) = (mr_parts::library(), [("hour", hour), ("latitude", 45.0)]);
-    let g = fed_by(&lib, &built(text), &[("sun", "day_light", &day), ("sky", "day_lights", &day)]);
-    let mut p = CompiledPipeline::compile_fed(&g, &lib, Default::default()).map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut p = CompiledPipeline::compile(&built(text), &mr_parts::library()).map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}"));
     mr_parts::set_size(&mut p, SCREEN).unwrap();
     let out = p.run_settled().unwrap();
     mr_parts::images(&out, Some(SCREEN)).remove(0).1
@@ -57,10 +56,11 @@ fn two_hours_of_a_day_give_two_images() {
 
 /// The stored light the generator gives at `hour`, `latitude`, `day`.
 fn generated(hour: f64, latitude: f64, day: f64) -> Vec<u32> {
-    let lib = mr_parts::library();
-    let g = built(|s| _ = s.output(s.input("light list").named("sun")).named("sun"));
-    let g = fed_by(&lib, &g, &[("sun", "day_light", &[("hour", hour), ("latitude", latitude), ("day", day)])]);
-    let p = CompiledPipeline::compile_fed(&g, &lib, Default::default()).unwrap_or_else(|e| panic!("{e:?}"));
+    let g = built(|s| {
+        let sun = s.add(LightListSource::DayLight).named("sun").knob("hour", hour).knob("latitude", latitude).knob("day", day);
+        s.output(sun.lights).named("sun");
+    });
+    let p = CompiledPipeline::compile(&g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}"));
     let out = mr_testing::run_stored(&mut mr_testing::fed(p), [8, 8]).unwrap();
     out[0].1.to_vec()
 }

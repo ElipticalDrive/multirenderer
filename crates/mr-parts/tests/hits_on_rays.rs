@@ -46,7 +46,7 @@ fn cast() -> (BuiltPipeline, BTreeMap<TypeId, End>) {
 }
 
 /// The nodes concerned: of each node type giving hits, those whose inputs can all come `from`
-/// the rays (no generator, which stands outside a pipeline).
+/// the rays (no generator, which makes values to check by).
 fn concerned(lib: &Library, from: &BTreeMap<TypeId, End>) -> Vec<(&'static str, Node)> {
     let [hits, ..] = types();
     let fed = |c: &Node| c.inputs.iter().all(|i| i.need != Need::Always || from.contains_key(&i.typed()));

@@ -43,7 +43,6 @@ use std::collections::BTreeMap;
 
 use mr_testing::{built, end, link, instance_of, unopened};
 use mr_core::scoring::Compared;
-use mr_core::feed::Generated;
 use mr_core::guard::Records;
 use mr_core::sample::{Feeds, INSTANCES, draws, sample, sample_from, sizes};
 use mr_core::pipeline::{EdgeSpec, InstanceSpec, Pipeline, by_name, written};
@@ -1413,7 +1412,7 @@ fn sampled_pipelines_drawing_one_node() {
     let lib = mr_parts::library();
     let c = lib.node(&name).unwrap_or_else(|| panic!("`{name}` is no node"));
     if mr_core::meta::meaning(&lib, &c) == Some(Meaning::Generator) {
-        println!("one node: a generator, no node instance of a pipeline: none drawn");
+        println!("one node: a generator, which none is drawn for");
         return;
     }
     let mut t = Tally::default();
@@ -1525,40 +1524,6 @@ fn a_finding_pasted_holds_its_pipeline_and_runs() {
     one_pipeline(&mut t, h.seed, g, sizes);
     assert_eq!(t.ran, 1, "it runs");
     assert!(t.findings.is_empty(), "{}", t.findings.join("\n"));
-}
-
-/// The node instances of `g` whose node is a generator ([`Meaning::Generator`], as its declaration
-/// says).
-fn generator_instances(g: &BuiltPipeline) -> Vec<String> {
-    let lib = mr_parts::library();
-    let made = lib.made();
-    let generator = |name: &str| made.parts.iter().any(|p| p.name == name && p.meaning == Some(Meaning::Generator));
-    g.instances.iter().filter(|n| generator(&n.node)).map(|n| format!("{} = {}", n.id, n.node)).collect()
-}
-
-/// A pipeline a generator feeds holds an input node where the generator was: each generator of the
-/// library added to a feed ([`Generated::instance`]) and shown by a pipeline output
-/// ([`Generated::output`]) leaves the pipeline no generator node, and joined again it is the
-/// pipeline planted.
-#[test]
-fn a_fed_pipeline_holds_input_nodes_where_its_generators_were() {
-    let lib = mr_parts::library();
-    let made = lib.made();
-    let generators: Vec<_> = made.parts.iter().filter(|p| p.meaning == Some(Meaning::Generator)).collect();
-    assert!(generators.len() > 1);
-    for p in generators {
-        let out = p.node.outputs[0].role();
-        let planted = built(|s| {
-            let n0 = s.add(lib.listing(p.name).unwrap()).named("n0");
-            s.output(n0.out(out)).named("o");
-        });
-        let mut fed = Generated::new(BuiltPipeline::default());
-        fed.instance(planted.instances[0].clone(), true);
-        fed.output(&lib, "o".into(), planted.outputs[0].1.clone());
-        assert!(generator_instances(&fed.pipeline).is_empty(), "{}: {:?}", p.name, fed.pipeline.instances);
-        assert_eq!(fed.pipeline.inputs.len(), 1, "{}", p.name);
-        assert_eq!(fed.joined(), planted, "{}", p.name);
-    }
 }
 
 /// An entry of [`LEFT_OUT`] leaves its seed out while the seed draws its pipeline, and is a

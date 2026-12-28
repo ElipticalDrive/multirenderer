@@ -7,11 +7,11 @@
 //! their own too: a technique for one of the three goes with those standing for the others, unchanged.
 use mr_core::scoring::{Sampling, TRUTH, check};
 use mr_core::pipeline::{BuiltPipeline, Part, Placed};
-use mr_core::{Node, Invalid, Library, Options, CompiledPipeline, Why};
-use mr_testing::{built, edge_mut, end, fed_by, run_stored, link, on_gpu, settled_at, unopened};
+use mr_core::{Node, Library, Options, CompiledPipeline, Why};
+use mr_testing::{built, edge_mut, end, run_stored, link, on_gpu, settled_at, unopened};
 use mr_parts::parts::{
-    ArrivingLights, ArrivingSamples, ChangesVolume, LightShares, LitShading, Nodes, OpennessSamples,
-    PicturesLevels, QueryHits, ShareSamples, SkyOpennesses, ViewCamera, VolumeQuery,
+    ArrivingLights, ArrivingSamples, ChangesVolume, LightListSource, LightShares, LitShading, Nodes, OpennessSamples,
+    PicturesLevels, QueryHits, ShareSamples, SkyOpennesses, TransmissionSource, ViewCamera, VolumeQuery,
 };
 
 mr_core::roles! {
@@ -26,8 +26,8 @@ mr_core::parts! { Planted { GreyRays = "grey_rays" } }
 const SCREEN: [u32; 2] = [64, 40];
 const COLOURED: (&str, i32) = ("coloured_shadows", 1);
 
-/// The reader `read` asking `node` for the shares of the input `lights` among the test world's
-/// cells and materials letting light through as the input `through` says, the view requesting
+/// The reader `read` asking `node` for the shares of generated `lights` among the test world's
+/// cells and materials letting light through as a generator, `through`, says, the view requesting
 /// `features`.
 fn asking(node: impl Part, features: &[(&'static str, i32)]) -> BuiltPipeline {
     built(|s| {
@@ -43,26 +43,20 @@ fn asking(node: impl Part, features: &[(&'static str, i32)]) -> BuiltPipeline {
         prim.camera(cam.camera);
         prim.query(walk.query);
         prim.view(view);
-        let lights = s.input("light list").named("lights");
-        let through = s.input("transmission list").named("through");
+        let lights = s.add(LightListSource::LightMix).named("lights");
+        let through = s.add(TransmissionSource::RandomTransmission).named("through");
         let share = s.add(node).instance().named("share");
         share.read(In::hits, prim.hits);
         share.read(In::view, view);
         share.read(In::camera, cam.camera);
-        share.read(In::lights, lights);
+        share.read(In::lights, lights.lights);
         share.read(In::query, walk.query);
-        share.read(In::transmission, through);
+        share.read(In::transmission, through.transmission);
         let read = s.add(ShareSamples::ShareProbe).named("read");
         read.share(share.out(Out::share));
         read.view(view);
         s.output(read.samples).named("samples");
     })
-}
-
-/// `g`, of [`asking`], compiled, its lights and transmission fed by generators.
-fn compiled(g: &BuiltPipeline, lib: &Library, options: Options) -> Result<CompiledPipeline, Vec<Invalid>> {
-    let g = fed_by(lib, g, &[("lights", "light_mix", &[]), ("through", "random_transmission", &[])]);
-    CompiledPipeline::compile_fed(&g, lib, options)
 }
 
 /// What a pipeline gives and how it came to: the samples of its second run, the functions run for
@@ -76,12 +70,12 @@ struct Said {
     source: String,
 }
 
-/// `g` [`compiled`] and run; none where a device it asks for cannot be opened here.
+/// `g`, of [`asking`], compiled and run; none where a device it asks for cannot be opened here.
 fn said(g: &BuiltPipeline, lib: &Library, fuse: bool) -> Option<Said> {
     let options = Options { fuse, ..Options::default() };
     // Every function in every run: nothing changes before the second.
     let g = &mr_testing::without(g, lib, mr_core::compile::SKIP_UNCHANGED.name);
-    let p = match compiled(g, lib, options) {
+    let p = match CompiledPipeline::compile_with(g, lib, options) {
         Err(e) if unopened(&e) => return None,
         p => p.unwrap_or_else(|e| panic!("{e:?}")),
     };
@@ -220,25 +214,20 @@ fn a_technique_without_the_colours_is_refused_where_they_are_requested() {
     lib.nodes_mut().push((Planted::GreyRays.name(), mr_core::node_maker(grey)));
     let [grey, both] = [asking(Planted::GreyRays, &[("transparency", 1)]), asking(LightShares::LightRays, &[("transparency", 1)])].map(|g| said(&g, &lib, true).expect("runs on the CPU"));
     assert_eq!((grey.words, grey.share), (both.words, both.share));
-    let e = compiled(&asking(Planted::GreyRays, &[COLOURED]), &lib, Options::default()).err().expect("refused");
+    let e = CompiledPipeline::compile_with(&asking(Planted::GreyRays, &[COLOURED]), &lib, Options::default()).err().expect("refused");
     assert_eq!(e, [(Why::PartsNotGiven, "read.share")]);
     assert!(e[0].reason.contains("colour") && e[0].reason.contains("`share`"), "{e:?}");
 }
 
-/// One technique planted for the shares of lights, for how open the sky is or for the light arriving
+/// One node put in for the shares of lights, for how open the sky is or for the light arriving
 /// goes with the shipped pipeline's own for the other two, unchanged: nothing is written per pair,
 /// and nothing tried per pair (that a technique of the library runs in its place: swaps.rs).
 #[test]
 fn a_technique_goes_with_what_stands_for_the_rest_of_the_light() {
     let _keep = mr_core::Keep::new();
-    let mut lib = mr_parts::library();
-    // Each a generator of its edge type made a node: written in a file of its own, naming none.
-    let planted = [("planted_shares", "share", "hard_shares"), ("planted_openness", "openness", "told_openness"), ("planted_light", "arriving", "told_arriving")];
-    for (name, _, from) in planted {
-        let made = lib.node(from).expect("in the library");
-        lib.nodes_mut().push((name, mr_core::node_maker(move || Node { meta: &[], ..made.clone() })));
-    }
-    for (name, id, _) in planted {
+    let lib = mr_parts::library();
+    // Each a generator of its edge type: written in a file of its own, naming none.
+    for (name, id) in [("hard_shares", "share"), ("told_openness", "openness"), ("told_arriving", "arriving")] {
         let picture = |feature: &str| {
             let mut g = mr_testing::pipeline(&format!("spine {feature}"));
             mr_testing::instance_mut(&mut g, id).node = name.into();
@@ -315,9 +304,7 @@ fn a_changed_reach_changes_a_technique_and_its_reference_alike() {
 /// lights seen whole (by the same rays among no cells) lie from them.
 #[test]
 fn a_shadow_technique_reaches_the_points_of_a_medium() {
-    let mut lib = mr_parts::library();
-    let made = lib.node("stated_cells").expect("in the library");
-    lib.nodes_mut().push(("no_cells", mr_core::node_maker(move || Node { meta: &[], ..made.clone() })));
+    let lib = mr_parts::library();
     let shipped = mr_testing::pipeline("spine-lit-medium view.media=1");
     let picture = |technique: &str, cells: bool| {
         let mut g = shipped.clone();
@@ -330,7 +317,7 @@ fn a_shadow_technique_reaches_the_points_of_a_medium() {
         }));
         edge_mut(&mut g, "share.share", "shafts.share").from = end("beams.share");
         if !cells {
-            let mut none = mr_testing::instance_of("none", "no_cells");
+            let mut none = mr_testing::instance_of("none", "stated_cells");
             none.knobs = vec![("a_material".into(), 0.0), ("b_material".into(), 0.0)];
             g.instances.extend([none, mr_testing::instance_of("empty", "dense_grid"), mr_testing::instance_of("past", "dda")]);
             g.edges.extend([link("none.changes", "empty.changes"), link("empty.volume", "past.volume")]);
@@ -393,7 +380,7 @@ fn a_technique_for_shares_is_scored_against_the_share_itself() {
 #[test]
 fn a_truth_of_shares_nothing_reads_is_not_worked_out() {
     let lib = mr_parts::library();
-    let calls = |g: &BuiltPipeline| compiled(g, &lib, Options { fuse: false, ..Options::default() }).unwrap_or_else(|e| panic!("{e:?}")).calls();
+    let calls = |g: &BuiltPipeline| CompiledPipeline::compile_with(g, &lib, Options { fuse: false, ..Options::default() }).unwrap_or_else(|e| panic!("{e:?}")).calls();
     let mut g = asking(LightShares::ShareReference, &[]);
     let contract = calls(&g);
     assert!(contract.contains(&"share.share".into()) && !contract.contains(&"share.truth".into()), "{contract:?}");

@@ -263,7 +263,7 @@ fn numbers(name: &'static str) -> Port {
     Port::of::<Vec<u32>>(name).modes(mr_core::asking::Modes::SYNCHRONOUS.or_other()).nothing_back().category(Category::new("planted cells", "Which cells are held.")).stored(Stored::new(1, up, |w, _, _| Box::new(w.to_vec())))
 }
 
-/// The library, its generators usable in a pipeline, with a node asking a volume.
+/// The library with a node asking a volume.
 fn library() -> Library {
     let mut lib = mr_parts::library();
     let native = lib.native_apis();
@@ -301,15 +301,6 @@ fn library() -> Library {
         ..Node::new(mr_core::instance_maker(|_| Box::new(HandsOn)))
     };
     lib.nodes_mut().push((Planted::Reads.name(), mr_core::node_maker(move || reads.clone())));
-    for (name, input, _) in receivers(&lib) {
-        let c = lib.node(name).unwrap();
-        if !c.meta.contains(&("is", "generator")) {
-            continue;
-        }
-        assert!(input < c.inputs.len());
-        let c = Node { meta: &[], ..c };
-        lib.nodes_mut().iter_mut().find(|l| l.0 == name).unwrap().1 = mr_core::node_maker(move || c.clone());
-    }
     lib
 }
 

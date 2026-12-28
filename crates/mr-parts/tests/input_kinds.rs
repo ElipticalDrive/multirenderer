@@ -136,7 +136,7 @@ use Does::{Adds, Reads};
 
 mr_core::roles! { in { first, second, last, fourth, third } out { words, count, sum, next } }
 
-mr_core::parts! { Planted { Words = "words", Reusing = "reusing", Whole = "whole", Bare = "bare" } }
+mr_core::parts! { Planted { Words = "listed", Reusing = "reusing", Whole = "whole", Bare = "bare" } }
 
 /// A node stating `meta`, having `inputs`.
 fn adding(meta: &'static [(&'static str, &'static str)], inputs: Vec<(Port, Does)>) -> Node {
@@ -205,10 +205,8 @@ fn library(nodes: Vec<(&'static str, mr_core::MakeNode)>) -> Library {
     let mut lib = mr_parts::library();
     lib.types_mut().extend([("planted_adds", adds::node_type as mr_core::MakeNodeType), ("planted_listed", words::node_type), ("planted_counted", counts::node_type)]);
     lib.nodes_mut().extend([
-        ("listed", node_of::<words::Listed<'static>>(listed)),
+        (Planted::Words.name(), node_of::<words::Listed<'static>>(listed)),
         ("counted", node_of::<counts::Counted<'static>>(counted)),
-        // The same as a source a pipeline may hold, which a generator is not.
-        (Planted::Words.name(), node_of::<words::Listed<'static>>(|| Node { meta: NONE, ..listed() })),
     ]);
     lib.nodes_mut().extend(nodes);
     lib

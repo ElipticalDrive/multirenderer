@@ -1128,26 +1128,6 @@ pub fn worlds_chosen(g: &BuiltPipeline) -> Vec<(String, String)> {
     g.inputs.iter().filter(|i| fed.feeds(&i.name)).map(|i| (i.name.clone(), tests_world().to_string())).collect()
 }
 
-/// What feeds an input node of a pipeline: the input node, the generator, its knobs (the others at
-/// their defaults).
-pub type FedBy<'a> = (&'a str, &'a str, &'a [(&'a str, f64)]);
-
-/// `pipeline` with the input nodes `by` names fed from outside, each by the output of its type of a
-/// generator of `lib`. Compiled by [`CompiledPipeline::compile_fed`].
-pub fn fed_by(lib: &Library, pipeline: &BuiltPipeline, by: &[FedBy]) -> mr_core::feed::Generated {
-    let mut fed = mr_core::feed::Generated::new(pipeline.clone());
-    for &(input, generator, knobs) in by {
-        let instance = fed.pipeline.inputs.iter().find(|i| i.name == input).unwrap_or_else(|| panic!("no input node `{input}`"));
-        let ty = mr_core::input::stored_type(lib, &instance.ty).unwrap_or_else(|e| panic!("{e}")).ty;
-        let made = lib.node(generator).unwrap_or_else(|| panic!("no node `{generator}`"));
-        let out = made.outputs.iter().find(|o| o.typed() == ty).unwrap_or_else(|| panic!("`{generator}` gives no `{}`", instance.ty));
-        // Joined, the generator stands in the input node's place, so under its name.
-        fed.feeds.push((input.into(), end(&format!("{input}.{}", out.name))));
-        fed.instance(InstanceSpec { knobs: values(knobs), ..instance_of(input, generator) }, true);
-    }
-    fed
-}
-
 /// The back end of the API the system runs in, opened where it does, if that builds functions
 /// together (native code from sources); or why there is none.
 pub fn fusing_backend(lib: &mr_core::Library) -> Result<Box<dyn mr_core::Backend>, String> {

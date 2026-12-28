@@ -283,7 +283,7 @@ fn one_node(lib: &Library, pipelines: &[(String, BuiltPipeline)], name: &str) ->
     let ty = made.type_name(q);
     let held = holders(&made, pipelines).into_iter().find(|(t, _)| Some(*t) == ty).map_or(vec![], |h| h.1);
     if held.is_empty() || !standing(&made, ty.unwrap()).any(|p| p.name == name) {
-        let why = if held.is_empty() { "none holds its type" } else { "a generator stands outside pipelines" };
+        let why = if held.is_empty() { "none holds its type" } else { "a generator, put in no node's place" };
         return (Tally::default(), format!("shown in no shipped pipeline: {why}"));
     }
     let (t, tried) = node_swaps(lib, &held, q);

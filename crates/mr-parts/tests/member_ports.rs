@@ -33,7 +33,7 @@ mr_core::roles! { in { t, size, r#in, hint, a, b, now, before, beside, v } out {
 
 mr_core::parts! {
     Planted {
-        Size = "size", GiveNest = "give_nest", MemberSource = "member_source",
+        Size = "size", GiveNest = "give_nest", MemberSource = "seeded_member",
         WordsSource = "words_source", TakesHint = "takes_hint", More = "more", Few = "few",
         Minus = "minus", Ramp = "ramp", Plant = "plant", ReadTree = "read_tree", ReadA = "read_a",
         ReadU = "read_u",
@@ -642,10 +642,9 @@ fn an_edge_into_an_optional_input_waits_unread_for_a_node_having_it() {
     let mut lib = hinted_library();
     let counted = runs.clone();
     lib.nodes_mut().extend([
-        (Planted::MemberSource.name(), mr_core::node_maker(|| Node { meta: &[], ..seeded::<true>() })),
         (Planted::WordsSource.name(), mr_core::node_maker(move || {
             let runs = counted.clone();
-            Node { meta: &[], new: Arc::new(move |_| Box::new(Counted(runs.clone()))), ..seeded::<false>() }
+            Node { new: Arc::new(move |_| Box::new(Counted(runs.clone()))), ..seeded::<false>() }
         })),
         ("lacks_hint", mr_core::node_of::<Up>(|| hinted(UNSTATED, None))),
         (Planted::TakesHint.name(), mr_core::node_of::<Up>(|| hinted(REFERENCE, Some(0)))),
@@ -771,8 +770,7 @@ fn known_answers_hand_a_member_standing_as_an_input_at_that_input() {
 #[test]
 fn a_node_writes_an_output_standing_as_one_member() {
     assert_eq!(known::trust(&minus(duo("out").gives("a"))), Ok(1));
-    // A node of a pipeline, no generator, giving the values one makes.
-    let source = |out, off| Node { meta: &[], outputs: vec![out], ..up(&[("is", "generator")], off) };
+    let source = |out, off| Node { outputs: vec![out], ..up(&[("is", "generator")], off) };
     let mut lib = duo_library();
     lib.nodes_mut().extend([
         (Planted::Minus.name(), mr_core::node_maker(|| minus(duo("out").gives("a")))),

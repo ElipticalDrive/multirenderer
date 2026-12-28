@@ -92,7 +92,7 @@ mr_core::parts! {
     Planted {
         Number = "number", SomePart = "some_part", Take = "take", Added = "added", Note = "note",
         Two = "two", Step = "step", Free = "free", Show = "show", Pass = "pass",
-        Readings = "readings", Shows = "shows", Base = "base", Give = "give", Count = "count",
+        Readings = "planted_source", Shows = "shows", Base = "base", Give = "give", Count = "count",
         Reads = "reads", Tick = "tick", KeptShows = "kept_shows", Kept = "planted_kept",
         BaseNw = "base_nw", TickingFed = "ticking_fed", TickingNw = "ticking_nw",
         Ticking = "ticking", Patched = "patched", Tell = "tell", Hear = "hear", Mix = "mix",
@@ -3669,9 +3669,7 @@ fn showing(log: &Showed) -> Library {
             )
         }
     });
-    // The planted readings made within the pipeline: no generator feeding an input node.
-    let readings = mr_core::node_maker(|| Node { meta: &[], ..changing::source() });
-    lib.nodes_mut().extend([("kept_shows", kept_shows), ("shows", alone), ("readings", readings)]);
+    lib.nodes_mut().extend([("kept_shows", kept_shows), ("shows", alone)]);
     lib
 }
 

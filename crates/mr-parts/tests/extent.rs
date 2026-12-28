@@ -3,8 +3,9 @@
 //! comparison of two pipelines, which the world feeds alike (run on every world before, the
 //! others showed nothing more); a view asking it is refused for a pipeline whose lit output a
 //! reader of lights without it gives, naming the output and the edges.
-use mr_core::{BuiltPipeline, Library, Options, CompiledPipeline, Why};
-use mr_testing::{edge_mut, end, pipeline};
+use mr_core::{BuiltPipeline, Options, CompiledPipeline, Why};
+use mr_core::pipeline::InstanceSpec;
+use mr_testing::{edge_mut, end, instance_of, pipeline};
 
 const SCREEN: [u32; 2] = [64, 40];
 
@@ -31,35 +32,29 @@ fn asking(g: &BuiltPipeline, extent: bool) -> BuiltPipeline {
     g
 }
 
-/// `g` with its lights those of an input node `sun`.
+/// `g` with its lights a sun 0.3 radians across.
 fn sunlit(g: &BuiltPipeline) -> BuiltPipeline {
     let mut g = g.clone();
-    g.inputs.push(mr_testing::input_instance("sun", "light list", &[]));
+    let knobs = [("hour", 10.0), ("latitude", 45.0), ("sun_size", 0.3)].map(|(k, v)| (k.to_string(), v)).to_vec();
+    g.instances.push(InstanceSpec { knobs, ..instance_of("sun", "day_light") });
     for reader in ["share", "shade"] {
-        edge_mut(&mut g, "world", &format!("{reader}.lights")).from = end("sun");
+        edge_mut(&mut g, "world", &format!("{reader}.lights")).from = end("sun.lights");
     }
     g
 }
 
-/// The library with `one_ray` beside its nodes: the shares of lights by one ray towards each
-/// light's centre, which the type of shares has as a generator, as a node instance of a pipeline:
-/// its knob
-/// `panes` 0, every surface stopping a ray.
-fn with_one_ray() -> Library {
-    let mut lib = mr_parts::library();
-    let mut made = lib.node("hard_shares").expect("in the library");
-    made.knobs.iter_mut().find(|k| k.name == "panes").expect("declared").default = Some(0.0);
-    let instance = move || mr_core::Node { meta: &[], ..made.clone() };
-    lib.nodes_mut().push(("one_ray", mr_core::node_maker(instance)));
-    lib
+/// Has `n` find the shares of lights by one ray towards each light's centre, every surface stopping
+/// a ray.
+fn one_ray(n: &mut InstanceSpec) {
+    n.node = "hard_shares".into();
+    n.knobs.push(("panes".into(), 0.0));
 }
 
 /// The words of the third run of `g` fed `world`, each taken settled; `None` where its device is
 /// not here.
 fn third(g: &BuiltPipeline, world: &str) -> Option<Vec<u32>> {
-    let lib = with_one_ray();
     let options = Options { ..Default::default() };
-    let compiled_pipeline = mr_testing::compiled(g, &lib, options)?.unwrap_or_else(|e| panic!("{e:?}"));
+    let compiled_pipeline = mr_testing::compiled(g, &mr_parts::library(), options)?.unwrap_or_else(|e| panic!("{e:?}"));
     let mut fed = mr_parts::Fed::with(compiled_pipeline, world).unwrap();
     mr_parts::set_size(&mut fed, SCREEN).unwrap();
     fed.run_settled().unwrap();
@@ -67,12 +62,9 @@ fn third(g: &BuiltPipeline, world: &str) -> Option<Vec<u32>> {
     Some(fed.run_settled().unwrap().remove(0).words.to_vec())
 }
 
-/// The words of the third run of `g`, each taken settled, its input `sun` fed a sun 0.3 radians
-/// across.
+/// The words of the third run of `g`, each taken settled.
 fn third_fed(g: &BuiltPipeline) -> Vec<u32> {
-    let lib = with_one_ray();
-    let g = mr_testing::fed_by(&lib, g, &[("sun", "day_light", &[("hour", 10.0), ("latitude", 45.0), ("sun_size", 0.3)])]);
-    let p = CompiledPipeline::compile_fed(&g, &lib, Default::default()).unwrap_or_else(|e| panic!("{e:?}"));
+    let p = CompiledPipeline::compile(g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}"));
     let mut fed = mr_testing::fed(p);
     mr_parts::set_size(&mut fed, SCREEN).unwrap();
     fed.run_settled().unwrap();
@@ -88,7 +80,7 @@ fn rays_across_lights_made_without_the_extent_shade_as_one_ray_each_bit_for_bit(
     let without = asking(&soft, false);
     // One ray towards each light's centre, by another node.
     let mut hard = without.clone();
-    mr_testing::instance_mut(&mut hard, "share").node = "one_ray".into();
+    one_ray(mr_testing::instance_mut(&mut hard, "share"));
     let world = mr_testing::tests_world();
     for (s, h) in [(without.clone(), hard.clone()), (all_on_gpu(&without), all_on_gpu(&hard))] {
         let Some(a) = third(&s, world) else { continue };
@@ -103,13 +95,14 @@ fn rays_across_lights_made_without_the_extent_shade_as_one_ray_each_bit_for_bit(
 
 #[test]
 fn a_view_asking_the_extent_is_refused_for_a_pipeline_holding_a_hard_reader() {
-    let lib = with_one_ray();
+    let lib = mr_parts::library();
     // The spine, each light's share found by one ray.
     let mut hard = pipeline("spine");
-    mr_testing::instance_mut(&mut hard, "share").node = "one_ray".into();
+    one_ray(mr_testing::instance_mut(&mut hard, "share"));
     // A medium's shares found so, those of the surfaces behind it by rays across the lights.
     let mut medium = pipeline("spine-lit-medium");
-    medium.instances.push(mr_testing::instance_of("beams", "one_ray"));
+    medium.instances.push(instance_of("beams", ""));
+    one_ray(mr_testing::instance_mut(&mut medium, "beams"));
     let read: Vec<_> = medium.edges.iter().filter(|e| e.to.instance == "share").cloned().collect();
     medium.edges.extend(read.into_iter().map(|mut e| {
         e.to.instance = "beams".into();

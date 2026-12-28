@@ -11,8 +11,8 @@ use mr_testing::exact::{compare, met};
 use mr_testing::unopened;
 use mr_parts::{Fed, image::Image, reach::Reach};
 use mr_core::{BuiltPipeline, Invalid, CompiledPipeline, Ray};
-use mr_testing::{built, fed_by, placed};
-use mr_parts::parts::{QueryHits, QueryPair, QuerySamples, TrianglesQuery, ViewCamera};
+use mr_testing::{built, placed};
+use mr_parts::parts::{QueryHits, QueryPair, QuerySamples, TrianglesQuery, TrianglesSource, ViewCamera};
 
 mr_core::roles! { in { query } out {} }
 
@@ -265,14 +265,15 @@ fn joined_meshes_differ_between_apis_only_where_their_triangles_are_met_at_one_d
     let _keep = mr_core::Keep::new();
     let lib = mr_parts::library();
     let pipeline = |gpu: bool, seed: u32| {
-        let g = built(|s| {
+        built(|s| {
             let gpu = gpu.then(|| s.unit(&["gpu"]));
             let view = s.input("camera data").named("view").field("w", 64).field("h", 64);
             let q = [0, 1].map(|k| {
-                let m = s.input("triangles").named(&format!("m{k}"));
+                let m = s.add(TrianglesSource::RandomTriangles).named(&format!("m{k}"));
+                m.knob("count", 24).knob("touch", 1).knob("range", 2).knob("seed", f64::from(seed + [0, 100][k]));
                 let q = s.add(TrianglesQuery::TriangleQuery).named(&format!("q{k}"));
-                q.triangles(m);
-                s.output(m).named(&format!("m{k}"));
+                q.triangles(m.triangles);
+                s.output(m.triangles).named(&format!("m{k}"));
                 q
             });
             let j = placed(s.add(QueryPair::QueryJoin).named("j"), gpu);
@@ -283,9 +284,7 @@ fn joined_meshes_differ_between_apis_only_where_their_triangles_are_met_at_one_d
                 p.view(view);
                 s.output(p.hits).named(&format!("h{n}"));
             }
-        });
-        let knobs = |seed: u32| [("count", 24.0), ("touch", 1.0), ("range", 2.0), ("seed", f64::from(seed))];
-        fed_by(&lib, &g, &[("m0", "random_triangles", &knobs(seed)), ("m1", "random_triangles", &knobs(seed + 100))])
+        })
     };
     let t_of = |h: &[u32; 8]| f32::from_bits(h[0]);
     // A hit's cell and material, as the measure of hits compares.
@@ -294,7 +293,7 @@ fn joined_meshes_differ_between_apis_only_where_their_triangles_are_met_at_one_d
     for seed in 1..=40 {
         // Per API the meshes and the hits of the two and of their join.
         let run = |gpu| {
-            let out = opened(CompiledPipeline::compile_fed(&pipeline(gpu, seed), &lib, Default::default()))?.run_once().unwrap_or_else(|e| panic!("{e:?}"));
+            let out = opened(CompiledPipeline::compile(&pipeline(gpu, seed), &lib))?.run_once().unwrap_or_else(|e| panic!("{e:?}"));
             let words = |n: &str| out.iter().find(|o| o.name == n).unwrap().words.clone();
             // An output holds every part its producer gives: the corners and material lead each
             // of its 24 triangles.

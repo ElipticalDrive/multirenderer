@@ -4,8 +4,7 @@
 //! the stand-alone form and the code built together, which calls the function its author wrote,
 //! give the same words: a shipped pipeline of the three run both ways. The stand-alone forms
 //! written by hand in the library are counted, and their number may only fall.
-use mr_core::feed::Generated;
-use mr_core::{CompiledPipeline, Library, Node, Options};
+use mr_core::{BuiltPipeline, CompiledPipeline, Library, Node, Options};
 use mr_core::pipeline::{Builder, chain::{Chain, Effect}};
 use mr_parts::image::Image;
 use mr_parts::planted;
@@ -102,8 +101,8 @@ type Ran = (Vec<(String, Image)>, Vec<String>);
 
 /// The images of the second run of `g` (each run settled), and the sources of the builds it made
 /// and runs; `None` where its devices cannot be opened here.
-fn run(g: &Generated, lib: &Library, options: Options) -> Option<Ran> {
-    let mut p = match CompiledPipeline::compile_fed(g, lib, options) {
+fn run(g: &BuiltPipeline, lib: &Library, options: Options) -> Option<Ran> {
+    let mut p = match CompiledPipeline::compile_with(g, lib, options) {
         Err(e) if mr_testing::unopened(&e) => return None,
         made => made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}")),
     };
@@ -142,7 +141,7 @@ fn the_stand_alone_form_and_the_code_built_together_give_the_same_words() {
     let chain = Chain { effects: vec![curve.clone(), curve], ..Chain::default() };
     let toned = Builder::of(spine, lib.clone()).build(&Default::default(), Some(&chain)).unwrap();
     assert_eq!((toned.chained.len(), toned.unchained), (2, None));
-    let g = Generated::new(toned.pipeline);
+    let g = toned.pipeline;
     let Some((apart, none)) = run(&g, &lib, Options { fuse: false, ..Options::default() }) else {
         eprintln!("SKIPPED: its devices cannot be opened here");
         return;

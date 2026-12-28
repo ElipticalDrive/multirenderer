@@ -169,7 +169,7 @@ fn most_varied(made: &mr_core::meta::Made, g: &BuiltPipeline) -> usize {
 /// The nodes that may stand in the place of node `c`, which a node instance of a shipped pipeline
 /// is, and give its answer: those of its node type doing its job
 /// ([`mr_core::meta::job`]; another job, such as a camera of another projection, gives
-/// another answer by design), but for a generator, which is no node instance of a pipeline. `c`
+/// another answer by design), but for a generator, whose values answer nothing. `c`
 /// among them.
 fn alternatives(made: &mr_core::meta::Made, c: &str) -> Vec<&'static str> {
     let p = made.part(c).unwrap_or_else(|| panic!("`{c}` in the library"));

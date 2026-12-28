@@ -283,30 +283,14 @@ impl CompiledPipeline {
 
     /// [`CompiledPipeline::compile`] with `options`. A crash while compiling (in the compiler, or
     /// in a part it calls into) is returned as a problem of "the compiler"; the caller lives on.
+    /// With the switchable set the pipeline states ([`super::switch`]): its refusals among the
+    /// pipeline's, its members checked once the pipeline is not refused, and the combinations one
+    /// switch away compiled in the background.
     pub fn compile_with(
         pipeline: &BuiltPipeline,
         lib: &Library,
         options: Options,
     ) -> Result<CompiledPipeline, Vec<Invalid>> {
-        CompiledPipeline::with_set(pipeline, lib, options)
-    }
-
-    /// Every refusal of `pipeline` as [`CompiledPipeline::compile_with`] gathers them before any
-    /// code of it is made; none if it is made. No code is made.
-    pub fn refused(pipeline: &BuiltPipeline, lib: &Library, options: Options) -> Vec<Invalid> {
-        compiling(pipeline, || CompiledPipeline::gathered(pipeline, lib, options, None, To::Judge)).err().unwrap_or_default()
-    }
-
-    /// A pipeline with the generators feeding its input nodes ([`crate::feed::Generated`]), compiled
-    /// as the one pipeline they are.
-    pub fn compile_fed(fed: &crate::feed::Generated, lib: &Library, options: Options) -> Result<CompiledPipeline, Vec<Invalid>> {
-        CompiledPipeline::with_set(&fed.joined(), lib, options)
-    }
-
-    /// `pipeline` gathered and made ([`CompiledPipeline::gathered`]), with the switchable set it
-    /// states ([`super::switch`]): its refusals among the pipeline's, its members checked once the
-    /// pipeline is not refused, and the combinations one switch away compiled in the background.
-    fn with_set(pipeline: &BuiltPipeline, lib: &Library, options: Options) -> Result<CompiledPipeline, Vec<Invalid>> {
         let (set, mut refused) = super::switch::stated(pipeline, lib);
         let made = || {
             compiling(pipeline, || CompiledPipeline::gathered(pipeline, lib, options, None, To::Make)?.expect("made").starts())
@@ -327,6 +311,12 @@ impl CompiledPipeline {
         let mut compiled = made()?;
         compiled.switch = Some(Box::new(super::switch::Switches::start(&compiled, set, pipeline, options, lib)));
         Ok(compiled)
+    }
+
+    /// Every refusal of `pipeline` as [`CompiledPipeline::compile_with`] gathers them before any
+    /// code of it is made; none if it is made. No code is made.
+    pub fn refused(pipeline: &BuiltPipeline, lib: &Library, options: Options) -> Vec<Invalid> {
+        compiling(pipeline, || CompiledPipeline::gathered(pipeline, lib, options, None, To::Judge)).err().unwrap_or_default()
     }
 
     /// [`CompiledPipeline::compile_with`] of `pipeline`, beside a running pipeline (`running`), to

@@ -15,14 +15,13 @@ use mr_core::scoring::{Sampling, Score, check, has_reference, policies, policy};
 use mr_core::known::{Known, trust};
 use mr_core::known::Expect;
 use mr_core::backend::{Backend, Bind, Buf, Built, Calls, Plan};
-use mr_core::feed::Generated;
 use mr_core::{
     Access, Cases, Node, Domain, DynInstance, FnDecl, BuiltPipeline, Io, Keeps, KnobDecl, Library,
     Mode, Need, Out, Port, PortRole, Read, Region, Takes, Write,
 };
 use mr_core::{Meaning, MakeNode, Topology, UnitSpec};
 use mr_core::meta::meaning;
-use mr_core::pipeline::InstanceSpec;
+use mr_core::pipeline::{End, InstanceSpec};
 use mr_testing::{end, link, instance_of};
 
 use crate::nodes::against_reference::{MADE_WRONG, held, its_rules};
@@ -1023,8 +1022,7 @@ struct Wiring<'a> {
     /// Whether a value is read by every input it can be bound to (else each has a node of its
     /// own): reads can be fused only of writers over the same grid, stated by the same value.
     sharing: bool,
-    /// The pipeline and the generators feeding it.
-    fed: Generated,
+    pipeline: BuiltPipeline,
     instances: usize,
     /// When sharing: the outputs there are.
     made: Vec<Made>,
@@ -1044,14 +1042,14 @@ impl<'a> Wiring<'a> {
         let unit = |(i, p): (usize, &Place)| UnitSpec::on(&format!("k{i}"), &[p.device]);
         let units = places.iter().enumerate().map(unit).collect();
         let pipeline = BuiltPipeline { topology: Topology { units, ..Topology::default() }, ..BuiltPipeline::default() };
-        Wiring { lib, parts, places, sharing, fed: Generated::new(pipeline), instances: 0, made: vec![] }
+        Wiring { lib, parts, places, sharing, pipeline, instances: 0, made: vec![] }
     }
     /// What is kept to undo the nodes made since.
-    fn mark(&self) -> (Generated, usize, usize) {
-        (self.fed.clone(), self.instances, self.made.len())
+    fn mark(&self) -> (BuiltPipeline, usize, usize) {
+        (self.pipeline.clone(), self.instances, self.made.len())
     }
-    fn undo(&mut self, (fed, instances, made): (Generated, usize, usize)) {
-        (self.fed, self.instances) = (fed, instances);
+    fn undo(&mut self, (pipeline, instances, made): (BuiltPipeline, usize, usize)) {
+        (self.pipeline, self.instances) = (pipeline, instances);
         self.made.truncate(made);
     }
     /// A node instance of `c`, named `name`, `knobs` set (others at their defaults), on the first
@@ -1077,7 +1075,7 @@ impl<'a> Wiring<'a> {
             knobs: knobs.iter().map(|&(k, v)| (k.to_string(), v)).collect(),
             ..instance_of(&id, name)
         };
-        self.fed.instance(instance, meaning(self.lib, c) == Some(Meaning::Generator));
+        self.pipeline.instances.push(instance);
         let path = [path, &[name]].concat();
         let default = |k: &str| c.knobs.iter().find(|d| d.name == k).map_or(f64::NAN, |d| d.default_value());
         for (i, input) in c.inputs.iter().enumerate() {
@@ -1098,7 +1096,7 @@ impl<'a> Wiring<'a> {
                 }
             };
             match from {
-                Some(from) => self.fed.edge(self.lib, link(&from, &format!("{id}.{}", input.name))),
+                Some(from) => self.pipeline.edges.push(link(&from, &format!("{id}.{}", input.name))),
                 None if input.need == Need::Always => return None,
                 None => {}
             }
@@ -1175,7 +1173,7 @@ fn shown(
     knobs: &[(&str, f64)],
     places: &[Place],
     sharing: bool,
-) -> Option<Generated> {
+) -> Option<BuiltPipeline> {
     let mut w = Wiring::new(lib, parts, places, sharing);
     let read_at = |p: usize| places.iter().copied().find(|x| c.outputs[p].stored_form().is_none() && opens(c, p, x.api));
     let read_at: Vec<Option<Place>> = (0..c.outputs.len()).map(read_at).collect();
@@ -1217,9 +1215,26 @@ fn shown(
         }
     }
     for (i, from) in shown.iter().enumerate() {
-        w.fed.output(lib, format!("out{i}"), end(from));
+        w.pipeline.outputs.push((format!("out{i}"), end(from)));
     }
-    (!shown.is_empty()).then_some(w.fed)
+    (!shown.is_empty()).then_some(w.pipeline)
+}
+
+/// The outputs of generators in `g` of a type stating `feature`, each shown or read by a node that
+/// is no generator.
+fn made_for(lib: &Library, g: &BuiltPipeline, feature: &str) -> Vec<End> {
+    let made = lib.made();
+    let node = |id: &str| made.part(&g.instances.iter().find(|n| n.id == id)?.node).filter(|p| p.meaning == Some(Meaning::Generator));
+    let read = g.edges.iter().filter(|e| node(&e.to.instance).is_none()).map(|e| &e.from);
+    let mut ends: Vec<End> = vec![];
+    for end in read.chain(g.outputs.iter().map(|(_, end)| end)) {
+        let output = node(&end.instance).and_then(|p| p.node.outputs.iter().find(|o| o.name == end.port));
+        let port = output.and_then(|o| mr_core::input::stored_type(lib, &o.category_name()).ok());
+        if !ends.contains(end) && port.and_then(|p| p.parts).is_some_and(|p| p.stated.contains(&feature)) {
+            ends.push(end.clone());
+        }
+    }
+    ends
 }
 
 /// The pipelines a node is run in at `places`, each with what is set in it: its knobs at
@@ -1232,7 +1247,7 @@ fn settings(
     part: (&'static str, &Node),
     places: &[Place],
     sharing: bool,
-) -> (Vec<(String, Generated)>, Vec<String>) {
+) -> (Vec<(String, BuiltPipeline)>, Vec<String>) {
     let mut sets: Vec<Vec<(&str, f64)>> = vec![vec![]];
     sets.extend(part.1.knobs.iter().flat_map(|k| k.modes.iter().map(|m| vec![(k.name, m.value)])));
     let (mut pipelines, mut not) = (vec![], vec![]);
@@ -1243,17 +1258,11 @@ fn settings(
             continue;
         };
         if knobs.is_empty() {
-            let (_, supported) = mr_core::features::apply(&pipeline.joined(), lib).unwrap_or_else(|e| panic!("{said}:\n{}{e:?}", pipeline.joined()));
+            let (_, supported) = mr_core::features::apply(&pipeline, lib).unwrap_or_else(|e| panic!("{said}:\n{pipeline}{e:?}"));
             for feature in supported.iter().flat_map(|s| &s.supported).collect::<BTreeSet<_>>() {
-                // Not requested by the input nodes whose type states it.
+                // Not requested of the values made for the others whose type states it.
                 let mut off = pipeline.clone();
-                for i in &mut off.pipeline.inputs {
-                    let port = mr_core::input::stored_type(lib, &i.ty).ok();
-                    if port.and_then(|p| p.parts).is_some_and(|p| p.stated.contains(feature)) {
-                        i.fields.retain(|f| f.0 != **feature);
-                        i.fields.push((feature.to_string(), 0.0));
-                    }
-                }
+                off.stated = made_for(lib, &pipeline, feature).into_iter().map(|end| (end, vec![(feature.to_string(), 0.0)])).collect();
                 pipelines.push((format!("{said} {feature} off"), off));
             }
         }
@@ -1265,13 +1274,12 @@ fn settings(
 /// The words of every output of each run.
 type Runs = Vec<Vec<Vec<u32>>>;
 
-/// The pipeline of `fed` and its runs, each on other made values and taken settled; `None` (said)
+/// `pipeline` compiled and its runs, each on other made values and taken settled; `None` (said)
 /// where a device cannot be opened or lacks
 /// what the code needs.
-fn run(said: &str, fed: &Generated, lib: &Library, options: mr_core::Options, last: &Last) -> Option<(mr_core::CompiledPipeline, Runs)> {
+fn run(said: &str, pipeline: &BuiltPipeline, lib: &Library, options: mr_core::Options, last: &Last) -> Option<(mr_core::CompiledPipeline, Runs)> {
     last.store(false, Ordering::SeqCst);
-    let pipeline = fed.joined();
-    let mut p = match mr_core::CompiledPipeline::compile_fed(fed, lib, options) {
+    let mut p = match mr_core::CompiledPipeline::compile_with(pipeline, lib, options) {
         Ok(p) => p,
         Err(e) if mr_core::compile::unreachable(&e) => {
             eprintln!("SKIPPED: {said}: {e:?}");
@@ -1336,7 +1344,7 @@ fn a_function_changes_no_state_it_does_not_declare() {
                 continue;
             };
             pipelines += 1;
-            assert!(once.iter().flatten().any(|words| !words.is_empty()), "{said}: nothing shown\n{}", pipeline.joined());
+            assert!(once.iter().flatten().any(|words| !words.is_empty()), "{said}: nothing shown\n{pipeline}");
             let how = [
                 (Watch::Twice, "calling its functions that declare no write of state twice"),
                 (Watch::Apart, "calling its functions that declare no write of state on node instances of their own"),
@@ -1374,10 +1382,9 @@ fn built_code_changes_no_state_its_functions_do_not_declare() {
     for (name, c, _) in &parts {
         let (made, not) = settings(&lib, &parts, (name, c), &at, true);
         not.iter().for_each(|n| println!("{n} (natively)"));
-        for (said, fed) in made {
-            let pipeline = fed.joined();
+        for (said, pipeline) in made {
             let together = mr_core::Options { fuse: true, ..unfused() };
-            let (p, all_runs) = run(&said, &fed, &lib, together, &Last::default()).expect("native");
+            let (p, all_runs) = run(&said, &pipeline, &lib, together, &Last::default()).expect("native");
             if p.builds().is_empty() {
                 continue;
             }
@@ -1393,7 +1400,7 @@ fn built_code_changes_no_state_its_functions_do_not_declare() {
                 fused.insert(named(e.edge.split_once(" -> ").expect("an edge").0));
             }
             built.extend(p.builds().iter().map(|b| named(&b.function)));
-            let (_, apart) = run(&said, &fed, &lib, unfused(), &Last::default()).expect("native");
+            let (_, apart) = run(&said, &pipeline, &lib, unfused(), &Last::default()).expect("native");
             if all_runs != apart {
                 failed.push(format!("{said}: its functions built together give other runs than apart\n{pipeline}"));
             }

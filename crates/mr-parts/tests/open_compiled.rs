@@ -15,10 +15,9 @@ use mr_core::{
 };
 use mr_parts::image::Image;
 use mr_parts::planted::{self, once};
-use mr_core::feed::Generated;
-use mr_testing::{built, edge_mut, end, fed_by, link};
+use mr_testing::{built, edge_mut, end, link};
 use mr_core::pipeline::Part as _;
-use mr_parts::parts::{ChangesVolume, LightShares, LitShading, QueryHits, ViewCamera, VolumeQuery};
+use mr_parts::parts::{ChangesVolume, LightListSource, LightShares, LitShading, QueryHits, ViewCamera, VolumeQuery};
 
 mr_core::roles! { in { p, q, transmission, view } out { table, out } }
 
@@ -28,8 +27,8 @@ const SCREEN: [u32; 2] = [64, 40];
 
 /// The images of the third run of `g` (each taken settled, the world in it), and the calls made
 /// through dynamic code in it; `None` where its devices cannot be opened here.
-fn counted(g: &Generated, options: Options) -> Option<(Vec<(String, Image)>, u64)> {
-    let mut p = match CompiledPipeline::compile_fed(g, &mr_parts::library(), options) {
+fn counted(g: &BuiltPipeline, options: Options) -> Option<(Vec<(String, Image)>, u64)> {
+    let mut p = match CompiledPipeline::compile_with(g, &mr_parts::library(), options) {
         Err(e) if mr_testing::unopened(&e) => return None,
         made => made.map(mr_testing::fed).unwrap_or_else(|e| panic!("{e:?}")),
     };
@@ -51,7 +50,6 @@ fn native_callers_make_no_indirect_call_of_open_functions_compiled_in() {
     let mut seen = 0;
     // Beside the shipped pipelines, the native callers of open functions a setting chooses.
     for (name, g) in shipped_and(&["spine walk=brute_walk", "spine view.extent=1"]) {
-        let g = Generated::new(g);
         let Some((dynamic, through)) = counted(&g, Options { fuse: false, ..Options::default() }) else {
             eprintln!("SKIPPED: {name}: its devices cannot be opened here");
             continue;
@@ -113,7 +111,7 @@ fn every_native_node_with_open_functions_states_its_element_functions() {
 
 /// The spine seeing through what lets light through, its shading asking what lies behind of its
 /// query `query` (`walk` the primary rays' own; `plain` another, holding no part the hits do), its
-/// shadow rays cast through it, by the lights of its input `light` ([`lit`]).
+/// shadow rays cast through it, by a direction light.
 fn shadowed(query: &str) -> BuiltPipeline {
     built(|s| {
         let view = s.input("camera data").named("view").field("w", 320).field("h", 200).field("lighting", 1).field("transparency", 1);
@@ -125,7 +123,7 @@ fn shadowed(query: &str) -> BuiltPipeline {
         let plain = s.add(VolumeQuery::BruteWalk).named("plain");
         let prim = s.add(QueryHits::Primary).named("prim");
         let shade = s.add(LitShading::LitShade).named("shade");
-        let light = s.input("light list").named("light");
+        let light = s.add(LightListSource::RandomDirectionLight).named("light");
         store.changes(world);
         walk.volume(store.volume);
         plain.volume(store.volume);
@@ -134,21 +132,16 @@ fn shadowed(query: &str) -> BuiltPipeline {
         shade.hits(prim.hits);
         shade.materials(world);
         shade.sky(world);
-        shade.lights(light);
+        shade.lights(light.lights);
         shade.camera(cam.camera);
         let caster = if query == "walk" { walk } else { plain };
         shade.query(caster.query);
         shade.transmission(world);
-        mr_testing::shared(s, LightShares::LightRays, None, view, light, (cam, caster, prim, shade)).read(In::transmission, world);
+        mr_testing::shared(s, LightShares::LightRays, None, view, light.lights, (cam, caster, prim, shade)).read(In::transmission, world);
         prim.view(view);
         shade.view(view);
         s.output(shade.colour).named("image");
     })
-}
-
-/// `g`, of [`shadowed`], its light a direction light.
-fn lit(g: &BuiltPipeline) -> Generated {
-    fed_by(&mr_parts::library(), g, &[("light", "random_direction_light", &[])])
 }
 
 /// A caller reading hits apart from the query it calls is built for each holding of both: its
@@ -157,7 +150,7 @@ fn lit(g: &BuiltPipeline) -> Generated {
 fn a_caller_of_a_query_holding_fewer_parts_than_its_hits_is_built() {
     let _keep = mr_core::Keep::new();
     for query in ["plain", "walk"] {
-        let g = lit(&shadowed(query));
+        let g = shadowed(query);
         let (dynamic, through) = counted(&g, Options { fuse: false, ..Options::default() }).expect("on the CPU");
         assert!(through > 0, "{query}: the shading calls its query through its dynamic code");
         let built = Options::default();
@@ -179,7 +172,7 @@ fn an_open_read_called_at_run_time_by_a_fusing_caller_says_why() {
     let at = g.edges.iter().position(|e| e.from == end("join.query")).unwrap();
     let joined = [link("walk.query", "join.query.0"), link("plain.query", "join.query.1")];
     g.edges.splice(at..at, joined);
-    let p = CompiledPipeline::compile_fed(&lit(&g), &mr_parts::library(), Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
+    let p = CompiledPipeline::compile(&g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}"));
     let called: Vec<_> = p.edges().iter().filter(|e| matches!(e.how, mr_core::EdgeHow::Called(_))).collect();
     let joined = called.iter().find(|e| e.edge == "walk.query -> join.query.0").expect("the join's call of the walk at run time");
     assert!(joined.to_string().contains("made at run time"), "{joined}");
