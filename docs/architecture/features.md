@@ -148,9 +148,9 @@
   - A port that reads a part only with a feature, where its providers give that part on demand,
     declares that feature as well, as a port existing only with it does (owner, 2026-12-09).
 - **◇** A component's code over features is one element function generic over the features its node
-  is made with: each feature's work is done where it is held, nothing where not. Built code takes
-  the set as a type, every choice a constant; the dynamic form is one instance for every set. A
-  further feature adds a member, never a copy of the code per combination.
+  is made with: each feature's work is done where it is held, nothing where not. The code takes the
+  set as a type, every choice a constant. A further feature adds a member, never a copy of the code
+  per combination.
 
 ### F8 Not doing unchanged work again
 

@@ -239,7 +239,7 @@ const COMPONENT: Kind = Kind {
         says("every top-level name of its WGSL is its own", Author, Test("component::every_top_level_name_of_a_components_wgsl_is_its_own")),
         says("a line of its code that chooses names what it declares", Author, Test("component::every_directive_of_a_components_code_names_what_it_declares")),
         says("its element function for the CPU takes its arguments in the order of its reads", Author, Test("scalar_calls::every_scalar_function_takes_its_arguments_in_the_order_of_its_reads")),
-        rule("C13", Author, Test("scalar_calls::a_dynamic_form_calls_the_element_functions_its_component_names")),
+        says("its hand-written call calls the element functions it names", Author, Test("scalar_calls::a_dynamic_form_calls_the_element_functions_its_component_names")),
         says("what it states of the data of its inputs and outputs is of one not every component of its type has", Author, Refusal {
             when: Listed, by: "mr_core::meta::same_misfit", ask: refused, said: "the type states that",
             planted: || {

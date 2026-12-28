@@ -8,9 +8,9 @@
 ### C3 Compile-time options
 
 - Any technique that does not significantly affect the deterministic functions of a structure's
-  execution (fusion, when and how code is built, caching, the order of work the system chooses, and
-  the like) is taken during compilation as an optional feature that the user can control if they
-  wish (owner, 2026-11-29). **◇** Each such option has a default, and turning it off still runs
+  execution (fusion, how code is built, caching, the order of work the system chooses, and the
+  like) is taken during compilation as an optional feature that the user can control if they wish
+  (owner, 2026-11-29). **◇** Each such option has a default, and turning it off still runs
   every valid structure.
 
 ### C4–C10 Fusion
@@ -45,25 +45,17 @@
 
 ### C13–C18 Builds
 
-- Every component ships compiled once in a dynamic form, its inputs called indirectly and every
-  output stored. Any valid structure runs from it at once; the optimised build, checked against it,
-  replaces it when ready.
-- The dynamic form of a function with scalar element code calls that element function; it does not
-  state again what it works out. A loop several components share is written once, with their type
-  (owner, 2026-12-24).
-- **◇** Optimised code is built in the background by default: the structure runs at once in its
-  dynamic form, and the built form replaces it between two runs when every build is ready; a failed
-  build is shown and the dynamic form runs on. Waiting for the builds before the first run is the
-  other choice.
-- Before built code replaces other code, it is run beside what it replaces and their outputs
-  compared, the result shown; how many comparisons are made is a lever the operator controls, none
-  included (owner, 2026-11-29). This holds wherever built code replaces other code: also when the
-  builds were waited for before the first run, and when code is rebuilt for a knob change (owner,
-  2026-11-30). **◇** One comparison by default; a difference is shown, not refused.
+- A pipeline runs once its builds are done; no other form of a function stands in for one until
+  then.
+- A loop several components share is written once, with their type.
+- While a changed pipeline is built, the one before the change runs on; the new one takes over
+  between two runs when every build is ready. **◇** A failed build is shown: the pipeline before
+  the change runs on, and one with none before it does not run.
 - Builds are made for the user's machine and cached. A build of native code is loaded into the
-  running program and replaces the dynamic form there, without a restart (owner, 2026-11-29): the
-  core and the parts are themselves shared libraries, and the build is linked against those very
-  files.
+  running program, without a restart (owner, 2026-11-29): the core and the parts are themselves
+  shared libraries, and the build is linked against those very files. **◇** A machine that cannot
+  make a build runs what needs none and what it finds built; what it cannot run it refuses, saying
+  what is missing.
 - A build for the machine uses the machine's own instruction set, as a compile option that is on by
   default. The builds kept on disk have a size limit the user sets (4 GB by default), and a command
   clears them (owner, 2026-11-30). The limit is one for all builds on disk, whichever API keeps
