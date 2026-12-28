@@ -712,6 +712,7 @@ impl Program {
         self.times.clear();
         self.part("carry values over", |p| {
             p.carry_late();
+            p.begin_empty();
             p.follow_left_out();
             p.carry_open();
             p.carry_arrived();

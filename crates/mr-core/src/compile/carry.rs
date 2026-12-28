@@ -88,17 +88,23 @@ impl Program {
         }
     }
 
+    /// Before the first run no open function has given anything: each is its type's empty value.
+    pub(super) fn begin_empty(&mut self) {
+        if self.counted.runs_begun == 0 {
+            self.empty_now.extend((0..self.slots.len()).filter(|&s| self.plan.ports[s].stored.is_none()));
+        }
+    }
+
     /// Gives each slot a late edge carrying open functions binds (`Plan::empty`) the value its
     /// source gave at the end of the run before (natively: that value, which holds the state
-    /// it was made over), its type's empty value in the first run, where its source held
-    /// that value as the run before ended, or where what it held then is nowhere
+    /// it was made over), its type's empty value where its source held that value as the run
+    /// before ended ([`Program::begin_empty`]), or where what it held then is nowhere
     /// ([`Program::begins_late`]); and each shadow its
     /// original's state as it stands now, at the run's start, on every engine code calling it
     /// runs on: those words themselves, or a copy where they are written in place before a
     /// caller runs ([`Program::shadow_copy`]). One given it in a run left, which its original may
     /// have gone on from since, holds it ([`super::gone_on`]).
     pub(super) fn carry_open(&mut self) {
-        let first = self.counted.runs_begun == 0;
         self.counted.runs_begun += 1;
         let held_empty = std::mem::take(&mut self.empty_now);
         // Latest made first, as below: each takes its original's knobs and words with its state.
@@ -123,12 +129,12 @@ impl Program {
             let port = self.plan.nodes[s].slots.iter().position(|&x| x == slot).expect("its writer's slot");
             let source = self.plan.nodes[self.plan.shadow[&s]].slots[port];
             let before = std::mem::take(&mut self.last[source]).native;
-            let nothing = first || self.begins_late(s);
+            let nothing = held_empty.contains(&source) || self.begins_late(s);
             let native = match before {
                 Some(v) if !nothing => v,
                 _ => self.empty_value(z),
             };
-            if nothing || held_empty.contains(&source) {
+            if nothing {
                 self.empty_now.insert(slot);
             }
             self.slots[slot] = Slot { native: Some(native), ..Slot::default() };

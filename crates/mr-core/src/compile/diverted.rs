@@ -210,6 +210,7 @@ impl Program {
         self.unchanged.all = false;
         // Left before it ran anything, it holds what the run before gave.
         let Some(began) = self.began.take() else { return };
+        let empty = std::mem::take(&mut self.empty_now);
         self.stand(began);
         // From what is no late value on, so that each takes the value carried from it.
         let mut late: Vec<(usize, usize, usize)> = self.plan.late.iter().map(|(&l, &of)| {
@@ -233,10 +234,10 @@ impl Program {
             let Some(port) = self.plan.nodes[s].slots.iter().position(|&x| x == slot).filter(|_| of != s) else { continue };
             let source = self.plan.nodes[of].slots[port];
             self.slots[source] = std::mem::take(&mut self.slots[slot]);
-            match self.empty_now.contains(&slot) {
-                true => self.empty_now.insert(source),
-                false => self.empty_now.remove(&source),
-            };
+            // Empty as the run began, or as what it was then is nowhere: so it is to the next.
+            if empty.contains(&slot) {
+                self.empty_now.insert(source);
+            }
         }
         // Open functions are made anew each run and never stand: what this run made of them goes.
         for ((s, last), port) in self.slots.iter_mut().zip(&mut self.last).zip(&self.plan.ports) {

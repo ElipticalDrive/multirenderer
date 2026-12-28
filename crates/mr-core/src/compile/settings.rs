@@ -875,7 +875,7 @@ impl Program {
     pub(super) fn follow_left_out(&mut self) {
         if self.may_be_left() {
             let (left_out, arrived_but) = (self.left_out.clone(), self.arrived_but.clone());
-            self.began = Some(Began { left_out, arrived_but, waits: self.turns.waits_now(), stood: Default::default(), entered: vec![] });
+            self.began = Some(Began { left_out, arrived_but, empty: self.empty_now.clone(), waits: self.turns.waits_now(), stood: Default::default(), entered: vec![] });
         }
         self.turns.begin(self.stands.taking());
         let (was, arrived) = (std::mem::take(&mut self.left_out), std::mem::take(&mut self.arrived_but));

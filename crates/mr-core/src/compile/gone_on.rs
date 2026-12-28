@@ -22,7 +22,8 @@
 //! left. A late edge of open functions made over it that was there then holds it as it was
 //! ([`Stands::holds_before`]); one that comes in with the run going on, by a switch or a structure
 //! taking over in between, holds nothing yet, wherever its callers run
-//! ([`Program::begins_late`]).
+//! ([`Program::begins_late`]). So does one that comes in with the very first run going on, whatever
+//! it is made of: no run before it gave anything ([`Began::empty`]).
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
@@ -93,6 +94,8 @@ pub(super) struct Began {
     pub(super) left_out: HashMap<String, HashSet<usize>>,
     /// [`Program::arrived_but`].
     pub(super) arrived_but: Vec<(usize, Nodes)>,
+    /// The open functions that were their type's empty value ([`Program::empty_now`]).
+    pub(super) empty: HashSet<usize>,
     /// What nodes were still to take by turns.
     pub(super) waits: Waits,
     /// Once it was made to its end: what stood in it, and the changes its input nodes held.
@@ -191,7 +194,7 @@ impl Program {
         self.stands.before.extend(self.plan.shadow.keys());
         let taking = self.turns.left(began.waits, |n| &self.plan.nodes[n].id);
         self.stands.taking.extend(taking);
-        (self.left_out, self.arrived_but) = (began.left_out, began.arrived_but);
+        (self.left_out, self.arrived_but, self.empty_now) = (began.left_out, began.arrived_but, began.empty);
     }
 
     /// The functions that ran to their end in the run under way, or needed not to. None where it ran

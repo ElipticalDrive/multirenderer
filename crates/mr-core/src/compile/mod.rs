@@ -366,7 +366,8 @@ pub struct Program {
     /// and is written before a caller runs. Elsewhere the original's words of the run's
     /// start are the shadow's.
     shadow_copy: HashSet<(usize, usize)>,
-    /// The slots of [`Plan::empty`] holding their type's empty value this run.
+    /// The slots of [`Plan::empty`] holding their type's empty value this run; between two, the open
+    /// functions that held it as the last ended.
     empty_now: HashSet<usize>,
     /// Per node whose state began again, by id and in whatever part, the slots whose changes, of
     /// the run under way or else the last, are none for it: it is given them again whole

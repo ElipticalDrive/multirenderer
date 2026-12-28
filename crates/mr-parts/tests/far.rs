@@ -108,8 +108,10 @@ type Numbers = Arc<Vec<u32>>;
 fn numbers(name: &'static str) -> Port {
     let up = |v: &mr_core::Value| v.downcast_ref::<Numbers>().expect("numbers").to_vec();
     let down = |w: &[u32], _: Option<mr_core::Value>, _: mr_core::PartBits| Box::new(Arc::new(w.to_vec()) as Numbers) as mr_core::Value;
+    static TYPES: std::sync::OnceLock<[mr_core::ApiType; 1]> = std::sync::OnceLock::new();
+    let types = TYPES.get_or_init(|| [mr_core::ApiType { api: apis().1, name: "u32", decls: "" }]);
     // Split by their stored form where a work group runs over them.
-    Port::of::<Numbers>(name).stored(Stored::new(1, up, down)).splits_as_stored(mr_core::Across::Anywhere)
+    Port::of::<Numbers>(name).stored(Stored { types, ..Stored::new(1, up, down) }).splits_as_stored(mr_core::Across::Anywhere)
 }
 
 /// Gives other numbers each run: the run's number, twice it, seven.
@@ -460,7 +462,8 @@ impl DynNode for Halves {
     }
 }
 
-/// [`Summed`], the far side it runs on ended as it is to give its third sums.
+/// [`Summed`], the far side it runs on ended as it is to give its third sums, or as many before
+/// them as its knob `past` says.
 struct SummedEnding(Summed, u32);
 
 impl DynNode for SummedEnding {
@@ -557,7 +560,10 @@ impl DynNode for Plus {
 type Opened = Arc<dyn Fn(u32) -> u32 + Send + Sync>;
 
 fn opened(name: &'static str) -> Port {
-    Port::of::<Opened>(name).empty(mr_core::Empty { native: || Box::new(Arc::new(|_: u32| 0u32) as Opened), code: &[], offers: &[] })
+    static EMPTY: std::sync::OnceLock<[(&'static str, &'static str); 1]> = std::sync::OnceLock::new();
+    let code = EMPTY.get_or_init(|| [(apis().1, "fn $self.value.f(x: u32) -> u32 { return 0u; }\n")]);
+    let port = Port::of::<Opened>(name).functions(const { &[mr_core::EdgeFn::closure("f", &[("x", mr_parts::passed::COUNT)], mr_parts::passed::COUNT)] });
+    port.empty(mr_core::Empty { native: || Box::new(Arc::new(|_: u32| 0u32) as Opened), code, offers: &[] })
 }
 
 /// The count of its runs as its state, in words; its open functions add it.
@@ -629,6 +635,9 @@ impl DynNode for AsksShining {
 
 /// Whether making an [`AsksShining`] with `shine` waits, until a [`LetsGo`] runs.
 static HELD: (Mutex<bool>, std::sync::Condvar) = (Mutex::new(false), std::sync::Condvar::new());
+
+/// Taken by each test that sets [`HELD`]: one lets go what another holds.
+static HOLDS: Mutex<()> = Mutex::new(());
 
 /// The numbers it reads, letting go what [`HELD`] holds.
 struct LetsGo;
@@ -859,7 +868,8 @@ fn library() -> Library {
         new: mr_core::node_maker(|k| Box::new(Summed(k.get("scale") as u32, vec![]))),
         ..plus.clone()
     };
-    let summed_ending = Component { new: mr_core::node_maker(|k| Box::new(SummedEnding(Summed(k.get("scale") as u32, vec![]), 0))), ..summed.clone() };
+    let summed_ending = Component { new: mr_core::node_maker(|k| Box::new(SummedEnding(Summed(k.get("scale") as u32, vec![]), k.get("past") as u32))), ..summed.clone() };
+    let summed_ending = Component { knobs: [&summed.knobs[..], &[mr_core::KnobDecl { name: "past", ..Default::default() }]].concat(), ..summed_ending };
     let parting = Component { new: mr_core::node_maker(|k| Box::new(Parting::new(k.get("scale") as u32))), ..summed.clone() };
     let plus_ending = Component { new: mr_core::node_maker(|_| Box::new(PlusEnding)), ..plus.clone() };
     // Pure ones: there only where something reads them.
@@ -970,7 +980,8 @@ fn library() -> Library {
     };
     let opens_number = Component {
         inputs: vec![numbers("numbers")],
-        functions: vec![FnDecl { reads: vec![In::numbers.read(Access::AtAny)], ..opens_over.functions[0].clone() }],
+        functions: vec![FnDecl { reads: vec![In::numbers.read(Access::AtAny)], apis: vec!["scalar", apis().1], ..opens_over.functions[0].clone() }],
+        code: vec![(apis().1, "fn $self.out.f(x: u32) -> u32 { return x + $any.numbers(0u); }\n")],
         new: mr_core::node_maker(|_| Box::new(OpensNumber)),
         ..opens_over.clone()
     };
@@ -991,6 +1002,8 @@ fn library() -> Library {
             drop(HELD.1.wait_timeout_while(HELD.0.lock().unwrap(), wait, |held| *held && shines).unwrap());
             Box::new(AsksShining(shines))
         }),
+        functions: vec![FnDecl { apis: vec!["scalar", apis().1], ..asks_beside.functions[0].clone() }],
+        code: vec![(apis().1, "$with shine\nfn $self.run() -> u32 { return $in.f(7u); }\n$else\nfn $self.run() -> u32 { return 0u; }\n$end\n")],
         ..asks_beside.clone()
     };
     let lets_go = Component { new: mr_core::node_maker(|_| Box::new(LetsGo)), ..plus.clone() };
@@ -1205,7 +1218,9 @@ fn program(machine: Option<&str>, source: &str, reader: &str) -> mr_core::struct
 /// gate that waits for a second machine, and calling a count's of another section; `rounds`: how
 /// many items a cycle run in rounds took, summed there; `gated`: what open functions over a count
 /// give past a gate, summed there, and, once that is, past others, over a late edge too: that
-/// machine ended as it is to give its third sums in each. `sections`: a counter here and its sums,
+/// machine ended as it is to give its third sums in each. `first_late` and a device: what open
+/// functions of a number give now, summed there, that machine ended in its first run, and, with
+/// `shine`, what they give late to a caller on that device. `sections`: a counter here and its sums,
 /// with `ending` there and open functions past a gate called after it, and another counter and its
 /// sums, one section with `shine`, else two; then what each of the two gives. `fed`: the numbers of
 /// an input summed there. `rays`: a camera's rays made on a device here, passed on there.
@@ -1511,6 +1526,25 @@ fn resting(case: &str, machine: Option<&str>) -> mr_core::structure::Assembled {
             let all = all.map(|(k, (now, late))| joined(&format!("both_{k}"), now, late)).collect::<Vec<_>>();
             let all = all.into_iter().enumerate().reduce(|(_, all), (k, more)| (k, joined(&format!("all_{k}"), all, more)));
             joined("all", all.expect("some").1, asked.out(Out::more))
+        }
+        "first_late cpu" | "first_late gpu" => {
+            let count = s.add(Planted::Counter).named("count").out(Out::numbers);
+            let number = s.add(Planted::OpensNumber).named("number");
+            number.read(In::numbers, count.clone());
+            let now = s.add(Planted::Asks).named("now");
+            now.read(In::r#in, number.out(Out::out));
+            let on = s.unit(&[case.split_once(' ').expect("where").1]).named("on");
+            let late = s.add(Planted::AsksShining).named("late").within(on);
+            late.read(In::r#in, number.out(Out::out)).late();
+            late.read(In::numbers, count);
+            late.read(In::view, s.input("Vec<Sight<0>>").named("v").field("shine", 0).field("switchable.shine", 1));
+            let lets = s.add(Planted::LetsGo).named("lets");
+            let own = s.add(Planted::Summed).named("own");
+            own.read(In::numbers, now.out(Out::out));
+            lets.read(In::numbers, own.out(Out::more));
+            let asked = s.add(Planted::SummedEnding).named("asked").within(there).knob("past", 2.0);
+            asked.read(In::numbers, lets.out(Out::more));
+            joined("all", joined("both", now.out(Out::out), late.out(Out::out)), asked.out(Out::more))
         }
         "sections" => {
             let section = |name: &str, more: Option<mr_core::structure::Output>| {
@@ -3042,6 +3076,7 @@ fn late_functions_past_gates_go_on_with_a_run_left() {
 /// those of the run itself.
 #[test]
 fn a_late_edge_brought_into_a_run_left_never_holds_that_run() {
+    let _alone = HOLDS.lock();
     let machine = "far-left-shone-late";
     let _sides = [rested("shone_late", machine), rested("shone_late", &format!("{machine}-b"))];
     let mut p = waited(&resting("shone_late", Some(machine))).unwrap();
@@ -3072,6 +3107,40 @@ fn a_late_edge_brought_into_a_run_left_never_holds_that_run() {
         }
         before = now;
     }
+}
+
+/// So is the first run there is: a late edge of open functions made of values alone that a switch
+/// brings into it holds nothing yet, as in any first run, its caller here or on a device; from the
+/// next run on it holds those of the run before.
+#[test]
+fn a_late_edge_brought_into_a_first_run_left_holds_nothing_yet() {
+    let _alone = HOLDS.lock();
+    let mut wrong = vec![];
+    for on in ["cpu", "gpu"] {
+        let (case, machine) = (format!("first_late {on}"), format!("far-first-late-{on}"));
+        let a = resting(&case, None);
+        if Program::refused(&a.structure, &a.library, Options::default()).iter().any(|e| e.why == Why::Unreachable) {
+            eprintln!("SKIPPED: {on}");
+            continue;
+        }
+        let _side = rested(&case, &machine);
+        let mut p = waited(&resting(&case, Some(&machine))).unwrap_or_else(|e| panic!("{on}: {e}"));
+        p.finish_preparing().unwrap();
+        // Compiled again for the knob, held until this run lets it go.
+        *HELD.0.lock().unwrap() = true;
+        p.set_knob("own", "scale", 2.0).unwrap();
+        p.set_knob("v", "shine", 1.0).unwrap();
+        assert!(p.switching().unwrap().waiting.is_some());
+        let given = (1..=4).map(|_| shown(&mut p)[..2].to_vec()).collect::<Vec<_>>();
+        // What is still compiled beside it holds a device, which is not to close as the process ends.
+        p.finish_preparing().unwrap();
+        assert_eq!(p.diverted().len(), 1, "{on}");
+        let now_and_late = (1..=4).map(|n| vec![7 + n, if n == 1 { 0 } else { 6 + n }]).collect::<Vec<_>>();
+        if given != now_and_late {
+            wrong.push(format!("{on}: {given:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// So is it by a section joined to another, or parted from one, while its run left waits to go on,
