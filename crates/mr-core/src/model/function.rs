@@ -361,6 +361,9 @@ pub struct FnDecl {
     /// Of a function written in one of the two forms ([`crate::Signature`]): what its code takes
     /// beside its inputs. None: one written per index, as its domain says.
     pub formed: Option<crate::Formed>,
+    /// Whether it is told that readers begin over ([`crate::Anew`]): it takes that and gives all it
+    /// gave, or what it gives follows from what is asked of it, so that any call gives it again.
+    pub anew: bool,
 }
 
 /// A once-a-run function's write of state that only chooses among samplings the checks hold
@@ -391,6 +394,7 @@ impl FnDecl {
             chooses: None,
             band: 1,
             formed: None,
+            anew: false,
         }
     }
     /// The inputs its code takes, each once, in the order its reads are stated: also those it lost to
@@ -421,7 +425,7 @@ impl FnDecl {
     }
     /// Whether it is told that readers of what it gives begin over ([`crate::Anew`]).
     pub fn takes_anew(&self) -> bool {
-        self.formed.is_some_and(|f| f.anew)
+        self.anew
     }
     /// Whether what its code gives is its output's finished value, not one item of it: one written
     /// in the form called one at a time ([`crate::Signature`]).

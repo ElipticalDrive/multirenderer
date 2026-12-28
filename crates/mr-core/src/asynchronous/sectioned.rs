@@ -1201,7 +1201,7 @@ impl Split {
         let stand: Vec<bool> = self.parts.iter().map(|p| p.runs(lib, whole.gates, inputs) == Runs::OnNews).collect();
         let constant: Vec<Vec<Arc<Shared>>> = (0..instances.len()).map(|m| {
             // Told, one that keeps something gives them again too ([`crate::Anew`]), whatever it is
-            // made of.
+            // made of: in the section holding it, not where one of its name stands for what arrives.
             if whole.takes_anew(m) {
                 // Where it arrives, by its own name, it is not made.
                 let here = |n: &InstanceSpec| n.id == instances[m].id && !self.arrivals.iter().any(|a| a.instance == n.id);

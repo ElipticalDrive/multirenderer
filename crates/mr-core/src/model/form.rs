@@ -85,7 +85,8 @@ pub struct Formed {
     /// The native API whose code of it is its path alone: its node instance, which chooses by its
     /// knobs ([`Knobs::with`](fn@crate::Knobs::with)), whatever features it is made with.
     pub by_path: Option<&'static str>,
-    /// Whether it takes that readers begin over ([`crate::Anew`]), called alone then too.
+    /// Whether its signature takes that readers begin over ([`crate::Anew`]), called alone then
+    /// too ([`crate::FnDecl::anew`]).
     pub anew: bool,
 }
 
@@ -203,6 +204,7 @@ impl Node {
                 }).collect(),
                 chooses: form.chooses,
                 pure: !form.timer,
+                anew: form.anew,
                 formed: Some(Formed { extent: form.extent, choices: form.choices, held: form.held, timer: form.timer, anew: form.anew, by_path: code.map(|_| api) }),
                 ..FnDecl::new(name, domain)
             });

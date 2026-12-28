@@ -15,7 +15,7 @@
 //! the node instances there.
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use crate::{DynInstance, asynchronous::Mark, backend::Plan, far::Running};
+use crate::{DynInstance, FnDecl, Invalid, Library, Node, Read, Why, asynchronous::Mark, backend::Plan, far::Running, pipeline::{BuiltPipeline, End}};
 use super::{Call, CompiledPipeline, settings::WITHIN};
 
 /// Among the node instances changes are none for: whatever took them as they were given first,
@@ -286,4 +286,35 @@ impl CompiledPipeline {
     pub(super) fn given_before(&self, slot: usize) -> bool {
         !matches!(self.source, super::Source::Part) && !self.told.outward && self.left_out.get(TOLD).is_some_and(|s| s.contains(&slot))
     }
+}
+
+/// The edges of `pipeline`, of `lib`, by which a node instance keeping something gives changes, not
+/// told that who reads them begins over, to one that keeps what it was given, directly or through
+/// others keeping nothing: begun over, that one would lack what was given before, unsaid. Each
+/// refused by the edge. A node that states no more than that a function of its is not pure does not
+/// say that it keeps something, and is none.
+pub(super) fn untold(pipeline: &BuiltPipeline, lib: &Library) -> Vec<Invalid> {
+    let nodes: Vec<Option<Node>> = pipeline.instances.iter().map(|n| pipeline.declared(lib, n)).collect();
+    let at = |end: &End| pipeline.instances.iter().position(|n| n.id == end.instance);
+    let mut refused = vec![];
+    for (n, c) in nodes.iter().enumerate() {
+        let Some(c) = c.as_ref().filter(|c| !c.takes_anew() && c.functions.iter().any(FnDecl::writes_state)) else { continue };
+        let changes = |c: &Node, port: &str| c.outputs.iter().any(|p| p.name == port && p.changes.is_some());
+        let of = |n: usize, c: &Node| pipeline.edges.iter().filter(|e| at(&e.from) == Some(n) && changes(c, &e.from.port)).collect::<Vec<_>>();
+        let (mut edges, mut i) = (of(n, c), 0);
+        while let Some(&e) = edges.get(i) {
+            i += 1;
+            let Some((m, reader)) = at(&e.to).and_then(|m| Some((m, nodes[m].as_ref()?))) else { continue };
+            let takes = |f: &&FnDecl| f.reads.iter().any(|r| matches!(r, Read::Input { input, .. } if reader.inputs[*input].name == e.to.port));
+            if reader.functions.iter().filter(takes).any(FnDecl::writes_state) {
+                let (gives, keeps) = (&pipeline.instances[n].id, &e.to.instance);
+                let why = format!("`{gives}` gives changes and keeps something from call to call, and no `anew: &Anew` tells its function that a reader begins over: `{keeps}`, which keeps what it is given, could not be given again what holds");
+                refused.push(Invalid::new(Why::Conflict, pipeline.edge_said(e), why));
+            } else if reader.keeps_nothing() {
+                let on: Vec<_> = of(m, reader).into_iter().filter(|e| !edges.iter().any(|x| std::ptr::eq(*x, *e))).collect();
+                edges.extend(on);
+            }
+        }
+    }
+    refused
 }

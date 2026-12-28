@@ -6,7 +6,7 @@ use super::*;
 #[test]
 fn a_cube_steps_on_goes_far_and_comes_back() {
     for seed in 1..4 {
-        let instance = NodeInstance { seed, size: 8, step: 3, far: 100, run: 0, held: Held::new() };
+        let instance = NodeInstance { seed, size: 8, step: 3, far: 100, run: 0, held: Held::new(), given: mr_core::GivenSoFar::new(volume::port(Out::changes)) };
         let mut held = Held::new();
         for (run, along) in [0, 3, 103, 3, 3, 6].into_iter().enumerate() {
             let next = instance.at(run as i32);

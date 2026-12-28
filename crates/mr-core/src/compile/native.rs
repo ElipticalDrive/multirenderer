@@ -123,7 +123,6 @@ impl CompiledPipeline {
             }
         }
         self.hold_arrived(n);
-        self.told.was_called(n);
     }
 
     /// `v`, what function `f` of node instance `n` put on output `p` in native engine `e`: of the

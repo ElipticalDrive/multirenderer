@@ -4,7 +4,7 @@
 //! Which case a run gives follows from the node's seed, the run and the list ([`which`]), never from
 //! how long it runs; a case appended to a list changes nothing but the places that come to give it.
 //! A list has [`PLACES`]: one no longer is given whole by the first seeds, [`RUNS`] runs of each.
-use crate::{Node, Domain, DynInstance, FnDecl, Io, KnobDecl, Knobs, Out, Port, Read, Write};
+use crate::{GivenSoFar, Node, Domain, DynInstance, FnDecl, Io, KnobDecl, Knobs, Out, Port, Read, Write};
 
 /// Cases in the order given, each with why it is there.
 pub type Cases<V> = Vec<(&'static str, V)>;
@@ -38,12 +38,23 @@ struct NodeInstance<V> {
     cases: Cases<V>,
     seed: u32,
     run: u32,
+    /// What it gave, where its output is one of changes.
+    given: Option<GivenSoFar>,
 }
 
 impl<V: Clone + Send + Sync + 'static> DynInstance for NodeInstance<V> {
     fn call(&mut self, _: usize, io: &mut Io) {
+        if io.anew().is() {
+            let given = self.given.as_ref().expect("told after a first call, of an output of changes");
+            return io.put::<V>(0, given.all());
+        }
         let (_, value) = &self.cases[which(self.seed, self.run, self.cases.len())];
-        io.put::<V>(0, value.clone());
+        let mut value = value.clone();
+        let port = &io.ports[1][0];
+        if port.standing().map_or(port.changes, |m| m.changes).is_some() {
+            value = self.given.get_or_insert_with(|| GivenSoFar::new(port.clone())).keep(value);
+        }
+        io.put::<V>(0, value);
         self.run += 1;
     }
 }
@@ -51,7 +62,7 @@ impl<V: Clone + Send + Sync + 'static> DynInstance for NodeInstance<V> {
 /// The one function of a generator of picked cases, called once a run, writing its output as
 /// `how` says; the generator adds the API its values are made in.
 pub fn give(how: Out) -> FnDecl {
-    FnDecl { reads: vec![Read::State], writes: vec![Write::State, Write::Output { port: 0, how }], ..FnDecl::new("give", Domain::Once) }
+    FnDecl { reads: vec![Read::State], writes: vec![Write::State, Write::Output { port: 0, how }], anew: true, ..FnDecl::new("give", Domain::Once) }
 }
 
 /// The generator of the cases `cases` gives of its knobs (`seed`, its default `at`, then
@@ -67,6 +78,6 @@ pub fn node<V: Clone + Send + Sync + 'static>(
         outputs: vec![output],
         knobs: std::iter::once(seed(at)).chain(knobs).collect(),
         functions: vec![function],
-        ..Node::new(crate::instance_maker(move |k: &Knobs| Box::new(NodeInstance { cases: cases(k), seed: k.get("seed") as u32, run: 0 })))
+        ..Node::new(crate::instance_maker(move |k: &Knobs| Box::new(NodeInstance { cases: cases(k), seed: k.get("seed") as u32, run: 0, given: None })))
     }
 }

@@ -121,7 +121,7 @@ impl Node {
             f.apis.push(api);
             // What native code takes beside its inputs, that code says.
             if native {
-                f.formed = other.functions[theirs].formed;
+                (f.formed, f.anew) = (other.functions[theirs].formed, other.functions[theirs].anew);
             }
         }
         self.code.extend(other.code(api).map(|code| (api, code)));

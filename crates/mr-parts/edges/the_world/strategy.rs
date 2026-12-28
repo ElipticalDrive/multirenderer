@@ -161,6 +161,8 @@ fn asking(mut c: Node) -> (Node, MakeInstance) {
         apis: vec!["scalar"],
         // It goes by the newest of what it read, whenever that came.
         pure: false,
+        // A wish is whole and follows from what is heard: any call says it again.
+        anew: true,
         ..FnDecl::new("wish", Domain::Once)
     });
     let over = c.inputs[0].standing().unwrap_or_else(|| c.inputs[0].clone());

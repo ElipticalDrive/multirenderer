@@ -10,8 +10,8 @@ use mr_core::strategy::STRATEGY;
 use mr_core::pipeline::{BuildsIn as _, Assembled, Part as _};
 use mr_core::{
     Access, BuiltPipeline, Category, Choice, Node, Domain, DynInstance, FnDecl, InputRole,
-    Io, KnobDecl, Knobs, Library, Options, OutputRole, Port, CompiledPipeline, Read, Receiver, Stored,
-    Pipeline, Write,
+    Io, KnobDecl, Knobs, Library, Options, OutputRole, Port, CompiledPipeline, Receiver, Stored,
+    Pipeline,
 };
 
 use mr_parts::boxes::Cuboid;
@@ -819,6 +819,29 @@ fn run_naming(p: &mut CompiledPipeline, at: Cuboid, serial: u32) {
     p.next_values().unwrap_or_else(|e| panic!("{e}"));
 }
 
+/// A source inside a pipeline begun over hears again what its storage wants, though that is no other
+/// than before and what says it is called for no other cause.
+#[test]
+fn a_source_begun_over_hears_the_wish_that_stands() {
+    let lib = library();
+    for (name, on) in storages(&lib) {
+        let log = Arc::<Mutex<Log>>::default();
+        let Some(mut p) = compiled(&of_a_source(&lib, (name, on), None, false, &log)) else { continue };
+        (0..4).for_each(|_| run_naming(&mut p, BOXES[0], 1));
+        for turn in 0..3 {
+            p.settle();
+            log.lock().unwrap().heard.clear();
+            p.start_over("source").unwrap();
+            for _ in 0..4 {
+                run_naming(&mut p, BOXES[0], 1);
+                p.settle();
+            }
+            let heard = &log.lock().unwrap().heard;
+            assert!(heard.last().is_some_and(|s| boxes(s) == [BOXES[0]]), "{name} on {on}, begun over {turn} times: {heard:?}");
+        }
+    }
+}
+
 /// Of a source at a pace of its own: held while its storage wants one thing after another, it hears
 /// the newest alone, and by its number how many it did not; the same wanted again has no number of
 /// its own, and makes the source run no more than its storage takes values.
@@ -899,9 +922,11 @@ fn a_strategy_nobody_hears_is_no_hindrance() {
     let source = Node {
         outputs: vec![the_world::port(Out::changes).gives("volume")],
         functions: vec![FnDecl {
-            reads: vec![Read::State],
-            writes: vec![Write::State, Out::changes.write(mr_core::Out::One)],
+            writes: vec![Out::changes.write(mr_core::Out::One)],
             apis: lib.native_apis(),
+            // Of the run alone: what it counts by is not stated kept, or it would have to be told
+            // who begins over.
+            pure: false,
             ..FnDecl::new("give", Domain::Once)
         }],
         doc: "A planted source hearing nothing.",

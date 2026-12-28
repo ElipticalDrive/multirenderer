@@ -146,19 +146,35 @@ fn in_run(g: &BuiltPipeline, instance: &str) -> bool {
 struct Stream {
     feeder: mr_parts::Feeder,
     /// Per member held: its output, the input of the feeder it is fed at (none: the world states
-    /// none), its stored form.
-    held: Vec<(PortRole, Option<String>, Stored)>,
+    /// none), its port.
+    held: Vec<(PortRole, Option<String>, Port)>,
+    /// What it gave of each, in its stored form: of changes all, of others the last.
+    given: Vec<Vec<Vec<u32>>>,
 }
 
 impl DynInstance for Stream {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let mut values = self.feeder.values(&[]);
-        for (out, input, stored) in &self.held {
+        let anew = io.anew().is();
+        let mut values = if anew { vec![] } else { self.feeder.values(&[]) };
+        for ((out, input, port), given) in self.held.iter().zip(&mut self.given) {
+            let stored = port.stored.expect("a stored form");
+            if anew {
+                let all: Vec<&[u32]> = given.iter().map(|w| &w[..]).collect();
+                let mut whole = vec![];
+                port.changes.unwrap_or(mr_core::end_to_end)(&all, &mut whole);
+                io.write_value(*out, (stored.download)(&whole, None, stored.held));
+                continue;
+            }
             let fed = input.as_ref().map(|input| {
                 let k = values.iter().position(|v| &v.0 == input).expect("each member the world states fed");
                 values.remove(k).2
             });
-            io.write_value(*out, (stored.download)(fed.as_deref().unwrap_or(&[]), None, stored.held));
+            let fed = fed.as_deref().unwrap_or(&[]);
+            if port.changes.is_none() {
+                given.clear();
+            }
+            given.push(fed.to_vec());
+            io.write_value(*out, (stored.download)(fed, None, stored.held));
         }
     }
 }
@@ -193,6 +209,7 @@ fn stream(port: Port) -> Node {
             reads: vec![Read::State],
             writes: vec![Write::State, Write::Output { port: 0, how: mr_core::Out::Emit }],
             apis: mr_parts::library().native_apis(),
+            anew: true,
             ..FnDecl::new("changes", Domain::Once)
         }],
         doc: "The test world's values, one a run.",
@@ -205,10 +222,10 @@ fn stream(port: Port) -> Node {
                 .iter()
                 .filter_map(|(path, m)| {
                     let out = member_at(role, path, |o, part| k.member_written(o, part))?;
-                    Some((out, stated(path).then(|| input(path)), m.stored.expect("a stored form")))
+                    Some((out, stated(path).then(|| input(path)), m.clone()))
                 })
-                .collect();
-            Box::new(Stream { feeder, held })
+                .collect::<Vec<_>>();
+            Box::new(Stream { feeder, given: vec![vec![]; held.len()], held })
         }))
     }
 }

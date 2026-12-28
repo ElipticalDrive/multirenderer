@@ -116,6 +116,8 @@ pub struct NodeInstance<L> {
     side: i32,
     /// The states said so far.
     said: u32,
+    /// The last of them, said again to who begins over.
+    last: world_state::Value,
 }
 
 #[mr_macros::functions]
@@ -125,13 +127,18 @@ impl<L: Looks> NodeInstance<L> {
     #[inline]
     pub fn look(
         &mut self, camera: impl Camera, view: &View, volume: impl VoxelVolume, told: Option<&world_state::Value>, view_reach: impl ViewReach,
+        anew: &mr_core::Anew,
     ) -> world_state::Value {
+        if anew.is() {
+            return self.last.clone();
+        }
         let told = told.and_then(world_state::Value::state);
         let mut scene = Scene { camera: &camera, screen: [view.w, view.h], volume: &volume, reach: view_reach.far(), given: told.as_ref().map(Given::of) };
         let mut seen = Seen { side: self.side, cubes: HashMap::new() };
         self.looks.look(&mut scene, &mut seen);
         self.said = self.said.wrapping_add(1);
-        seen.state(self.said, told.map_or(0, |t| t.serial)).value()
+        self.last = seen.state(self.said, told.map_or(0, |t| t.serial)).value();
+        self.last.clone()
     }
 }
 
@@ -161,7 +168,7 @@ pub fn node<L: Looks>(
         knobs: std::iter::once(SIDE).chain(knobs).collect(),
         code,
         ..Node::new(
-            mr_core::instance_maker(move |k| Box::new(NodeInstance { looks: looks(k), side: k.get("side") as i32, said: 0 })),
+            mr_core::instance_maker(move |k| Box::new(NodeInstance { looks: looks(k), side: k.get("side") as i32, said: 0, last: Default::default() })),
         )
     };
     node.formed(NodeInstance::<L>::forms(), "scalar", None)

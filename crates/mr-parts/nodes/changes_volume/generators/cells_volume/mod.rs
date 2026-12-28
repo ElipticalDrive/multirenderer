@@ -58,7 +58,8 @@ impl NodeInstance {
         self.0.clone()
     }
 
-    /// Of what it holds, what is asked of it and this run's changes to that.
+    /// Of what it holds, what is asked of it and this run's changes to that: what follows from
+    /// these, so a call for readers that begin over is as any other.
     #[function(gives = Out::held)]
     fn held(&self, asked: Option<&world_state::Value>, changes: &volume::Value) -> volume::Value {
         let asked = <volume::Value as kept::Changes>::asked(asked);
@@ -80,13 +81,16 @@ impl NodeInstance {
 /// The reference, as the node of its node type declares it.
 pub fn reference() -> Node {
     let changes = crate::edges::the_world::port(In::changes).reads("volume").strategies(crate::edges::the_world::strategy::stated());
-    NodeInstance::node("scalar", Node {
+    let mut node = NodeInstance::node("scalar", Node {
         outputs: vec![voxel_volume::port(Out::volume), voxel_volume::kept::held_port(&changes), voxel_volume::kept::state_port(&changes)],
         inputs: vec![changes.clone(), voxel_volume::kept::asked_port(&changes)],
         own: kept::own_facts(),
         asks: kept::asking(&changes),
         ..Node::new(mr_core::instance_maker(|_| Box::<NodeInstance>::default()))
-    })
+    });
+    // As the storages state it ([`kept::giving_held`]): what it holds and is asked says it all.
+    node.functions.iter_mut().filter(|f| f.name == "held" || f.name == "state").for_each(|f| f.anew = true);
+    node
 }
 
 /// The generator that feeds the type: the reference itself, so that its known answers vouch for what

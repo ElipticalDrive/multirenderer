@@ -69,5 +69,5 @@ pub use node_type::*;
 pub use instance::*;
 pub use library::*;
 pub use host::{Bytes, File, FileDecl, Host};
-pub use anew::Anew;
+pub use anew::{Anew, GivenSoFar};
 pub use timer::Timer;

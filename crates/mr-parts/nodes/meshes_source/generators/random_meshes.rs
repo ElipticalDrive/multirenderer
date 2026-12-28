@@ -17,6 +17,8 @@ struct NodeInstance {
     /// The parts its triangles hold.
     held: PartBits,
     run: u32,
+    /// All it gave, joined.
+    given: mr_core::GivenSoFar,
 }
 
 impl NodeInstance {
@@ -65,10 +67,13 @@ impl NodeInstance {
 impl NodeInstance {
     /// The changes of one run after another.
     #[function(gives = Out::changes)]
-    fn changes(&mut self) -> meshes::Value {
+    fn changes(&mut self, anew: &mr_core::Anew) -> meshes::Value {
+        if anew.is() {
+            return self.given.all();
+        }
         let changes = self.of_run();
         self.run += 1;
-        meshes::Value::of(changes, self.held)
+        self.given.keep(meshes::Value::of(changes, self.held))
     }
 }
 
@@ -81,7 +86,9 @@ pub fn node() -> Node {
             setting::count("edits", 12.0, (0.0, 1024.0), "changes a run after the first"),
         ],
         ..Node::new(mr_core::instance_maker(|k: &Knobs| {
-            Box::new(NodeInstance { seed: k.get("seed") as u32, count: k.get("count") as u32, edits: k.get("edits") as u32, held: triangles::held_out(k, Out::changes), run: 0 })
+            let held = triangles::held_out(k, Out::changes);
+            let given = mr_core::GivenSoFar::new(meshes::port(Out::changes).holding(held));
+            Box::new(NodeInstance { seed: k.get("seed") as u32, count: k.get("count") as u32, edits: k.get("edits") as u32, held, run: 0, given })
         }))
     })
 }

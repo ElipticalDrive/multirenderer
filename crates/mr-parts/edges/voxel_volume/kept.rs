@@ -518,13 +518,14 @@ pub fn state_port(changes: &Port) -> Port {
 }
 
 /// The functions giving a storage's outputs `held` and `state`, from its input `asked` and, the
-/// first, this run's changes, in `apis`, where its state is.
+/// first, this run's changes, in `apis`, where its state is. What they give follows from what is
+/// held and what is asked, so a call for readers that begin over is as any other.
 pub fn giving_held(apis: Vec<&'static str>) -> [FnDecl; 2] {
     let asked = In::asked.read(Access::AtAny);
     let gives = |port: Out| vec![port.write(mr_core::Out::Emit)];
     [
-        FnDecl { reads: vec![asked, In::changes.read(Access::AtAny), Read::State], writes: gives(Out::held), apis: apis.clone(), ..FnDecl::new("held", Domain::Once) },
-        FnDecl { reads: vec![asked, Read::State], writes: gives(Out::state), apis, ..FnDecl::new("state", Domain::Once) },
+        FnDecl { reads: vec![asked, In::changes.read(Access::AtAny), Read::State], writes: gives(Out::held), apis: apis.clone(), anew: true, ..FnDecl::new("held", Domain::Once) },
+        FnDecl { reads: vec![asked, Read::State], writes: gives(Out::state), apis, anew: true, ..FnDecl::new("state", Domain::Once) },
     ]
 }
 

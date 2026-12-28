@@ -17,6 +17,8 @@ struct NodeInstance {
     seed: u32,
     size: i32,
     edits: u32,
+    /// All it gave, joined.
+    given: mr_core::GivenSoFar,
     run: u32,
     /// The world as emitted so far.
     world: BTreeMap<[i32; 3], u16>,
@@ -37,7 +39,10 @@ impl NodeInstance {
 impl NodeInstance {
     /// The run's changes.
     #[function(gives = Out::changes)]
-    fn changes(&mut self) -> volume::Value {
+    fn changes(&mut self, anew: &mr_core::Anew) -> volume::Value {
+        if anew.is() {
+            return self.given.all();
+        }
         let (s, lo) = (self.size, -self.size / 2);
         let mut changes = vec![];
         if self.run == 0 {
@@ -73,7 +78,7 @@ impl NodeInstance {
         }
         volume::Cells::apply(&mut self.world, &changes);
         self.run += 1;
-        Arc::new(changes)
+        self.given.keep(Arc::new(changes))
     }
 }
 
@@ -92,7 +97,7 @@ pub fn node() -> Node {
             setting::count("edits", 48.0, (0.0, 1024.0), "changes a run after the first"),
         ],
         ..Node::new(mr_core::instance_maker(|k: &Knobs| {
-            Box::new(NodeInstance { seed: k.get("seed") as u32, size: (k.get("size") as i32).max(1), edits: k.get("edits") as u32, run: 0, world: BTreeMap::new() })
+            Box::new(NodeInstance { seed: k.get("seed") as u32, size: (k.get("size") as i32).max(1), edits: k.get("edits") as u32, run: 0, given: mr_core::GivenSoFar::new(volume::port(Out::changes)), world: BTreeMap::new() })
         }))
     })
 }

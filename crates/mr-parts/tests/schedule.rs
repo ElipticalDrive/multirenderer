@@ -511,7 +511,10 @@ struct Stepping(Arc<Told>);
 #[mr_macros::functions]
 impl Stepping {
     #[function(gives = Out::steps)]
-    pub fn step(&mut self, timer: &Timer) -> Steps {
+    pub fn step(&mut self, timer: &Timer, anew: &mr_core::Anew) -> Steps {
+        if anew.is() {
+            return Steps(vec![self.0.calls.load(Ordering::SeqCst) as u32]);
+        }
         timer.every(HOUR.as_secs_f64());
         self.0.calls.fetch_add(1, Ordering::SeqCst);
         Steps(vec![1])

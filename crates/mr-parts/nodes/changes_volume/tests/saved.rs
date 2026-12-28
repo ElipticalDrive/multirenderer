@@ -17,6 +17,7 @@ use mr_parts::edges::voxel_volume::{self, VoxelVolume, kept};
 use mr_core::pipeline::generic::{Read, Write};
 use mr_core::scoring::Bench;
 use mr_core::pipeline::Part as _;
+use crate::told::{hold_the_same, keeper, read_by_two};
 
 mr_core::roles! { in { volume, changes, asked, heuristic } out { materials } }
 
@@ -399,6 +400,65 @@ fn what_is_asked_stands_while_nothing_else_is() {
                 next(&mut p).remove("held").unwrap()
             }).collect();
             assert_eq!(given, [vec![4, 4, 4, 2, 0, 0, 0, 1], vec![4, 4, 4, 2, 1, 1, 1, 5], vec![0, 0, 0, 0, 4, 4, 4, 0], vec![]], "{name} on {on}");
+        }
+    }
+}
+
+/// Of what a storage gives nobody asked for boxes of, a reader begun over holds again what it held,
+/// and what is said of it; wherever the storage's state is.
+#[test]
+fn a_reader_of_a_storage_begun_over_holds_what_it_held() {
+    for (name, _) in saving(&asking()) {
+        for port in [volume::port(mr_core::PortRole::UNNAMED), world_state::port(mr_core::PortRole::UNNAMED)] {
+            let mut lib = asking();
+            let maker = lib.node(name).unwrap();
+            let role = giving(&lib, name, port);
+            let out = maker.outputs.iter().find(|o| o.role() == role).unwrap().clone();
+            lib.nodes_mut().push(("keeps", keeper(&maker, out.name)));
+            for on in devices(&lib, name) {
+                let s = Pipeline::default();
+                let storage = s.add(lib.listing(name).unwrap()).named("storage").within(s.unit(&[on]).named("there"));
+                storage.read(In::changes, s.input("world"));
+                read_by_two(&s, storage.out(role), "of");
+                let g = s.built_in(&lib).unwrap_or_else(|e| panic!("{name}: {e}"));
+                let mut p = match CompiledPipeline::compile_with(&g, &lib, Options::default()) {
+                    Err(e) if e.iter().any(|e| e.why == mr_core::Why::unopened()) => continue,
+                    p => p.unwrap_or_else(|e| panic!("{e:?}\n{g}")),
+                };
+                set(&mut p, "world.volume", between(&World::new(), &worlds()[0]));
+                hold_the_same(&mut p, "of", &out, &format!("{name}.{} on {on}", out.name));
+            }
+        }
+    }
+}
+
+/// A storage that asks another for what it holds, in pieces or by what matters, and begins over asks
+/// again and comes to hold the same, at every cell, edited since too.
+#[test]
+fn a_storage_begun_over_is_filled_again_as_it_asks() {
+    let lib = asking();
+    let all = saving(&lib);
+    let nexts = all.iter().map(|a| a.0).cycle().skip(1);
+    for ((name, _), into) in all.iter().zip(nexts) {
+        for (on, by) in devices(&lib, name).iter().flat_map(|on| [(on, "in_pieces"), (on, "by_priority")]) {
+            let Some(mut p) = keeping(&lib, name, on, true, Saved::Into(8.0, into, by)) else { continue };
+            let mut before = World::new();
+            for (k, world) in worlds().into_iter().enumerate() {
+                set(&mut p, "world.volume", between(&before, &world));
+                for begun in 0..3 {
+                    if begun > 0 {
+                        p.start_over("filled").unwrap();
+                    }
+                    // What it held before goes on being shown a run or two, each settled before.
+                    (0..4).for_each(|_| _ = next(&mut p));
+                    let full = (0..1000).any(|_| {
+                        let given = next(&mut p);
+                        given["filled"] == given["materials"] && given["materials"].iter().filter(|m| **m != 0).count() == world.len()
+                    });
+                    assert!(full, "{name} on {on} into {into}, {by}, world {k}, begun over {begun} times");
+                }
+                before = world;
+            }
         }
     }
 }

@@ -29,6 +29,8 @@ struct NodeInstance {
     size: i32,
     step: i32,
     far: i32,
+    /// All it gave, joined.
+    given: mr_core::GivenSoFar,
     run: i32,
     held: Held,
 }
@@ -69,12 +71,15 @@ fn between(from: &Held, to: &Held) -> Vec<Change> {
 impl NodeInstance {
     /// The run's changes.
     #[function(gives = Out::changes)]
-    fn changes(&mut self) -> volume::Value {
+    fn changes(&mut self, anew: &mr_core::Anew) -> volume::Value {
+        if anew.is() {
+            return self.given.all();
+        }
         let next = self.at(self.run);
         let changes = between(&self.held, &next);
         self.held = next;
         self.run += 1;
-        Arc::new(changes)
+        self.given.keep(Arc::new(changes))
     }
 }
 
@@ -96,7 +101,7 @@ pub fn node() -> Node {
         ..Node::new(mr_core::instance_maker(|k: &Knobs| {
             let whole = |name| k.get(name) as i32;
             let (size, step, far) = (whole("size").max(1), whole("step"), whole("far"));
-            Box::new(NodeInstance { seed: k.get("seed") as u32, size, step, far, run: 0, held: Held::new() })
+            Box::new(NodeInstance { seed: k.get("seed") as u32, size, step, far, run: 0, given: mr_core::GivenSoFar::new(volume::port(Out::changes)), held: Held::new() })
         }))
     })
 }

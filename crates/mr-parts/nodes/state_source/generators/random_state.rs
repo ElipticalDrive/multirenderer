@@ -12,6 +12,8 @@ struct NodeInstance {
     seed: u32,
     count: u32,
     run: u32,
+    /// All it gave, joined: the newest that states something.
+    given: mr_core::GivenSoFar,
 }
 
 impl NodeInstance {
@@ -36,10 +38,13 @@ impl NodeInstance {
 impl NodeInstance {
     /// The run's state.
     #[function(gives = Out::state)]
-    fn state(&mut self) -> world_state::Value {
-        let given = self.made();
+    fn state(&mut self, anew: &mr_core::Anew) -> world_state::Value {
+        if anew.is() {
+            return self.given.all();
+        }
+        let made = self.made();
         self.run += 1;
-        given
+        self.given.keep(made)
     }
 }
 
@@ -48,7 +53,7 @@ pub fn node() -> Node {
         outputs: vec![world_state::port(Out::state)],
         knobs: vec![setting::seed(1.0, "which boxes"), setting::count("count", 48.0, (0.0, 1024.0), "boxes named in a run")],
         ..Node::new(
-            mr_core::instance_maker(|k: &Knobs| Box::new(NodeInstance { seed: k.get("seed") as u32, count: k.get("count") as u32, run: 0 })),
+            mr_core::instance_maker(|k: &Knobs| Box::new(NodeInstance { seed: k.get("seed") as u32, count: k.get("count") as u32, run: 0, given: mr_core::GivenSoFar::new(world_state::port(Out::state)) })),
         )
     })
 }

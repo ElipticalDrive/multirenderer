@@ -230,6 +230,10 @@ fn buildable(plan: &Plan, n: usize, f: usize, reader: bool, fused: Option<usize>
         let name = plan.name(n, f);
         return Err(format!("`{name}` takes a timer, which its node instance's own `call` is given"));
     }
+    if decl.formed.is_some_and(|f| f.anew) {
+        let name = plan.name(n, f);
+        return Err(format!("`{name}` takes that readers begin over, which its node instance's own `call` is given"));
+    }
     // What each use takes of its port's type is stated: the declaration check.
     let stated = |slot: usize, item: &str| {
         port_fn(plan, slot, item).map(drop).expect("stated, or refused by the declaration check `meta::use_misfit`")

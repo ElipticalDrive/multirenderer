@@ -885,7 +885,8 @@ impl CompiledPipeline {
                 // On a work group, each member's share runs on its own cores.
                 if self.members[n].is_empty() { self.placed(n, 1, run) } else { run(self) }
             }
-            self.running.clear();
+            // Whatever engine it ran on.
+            std::mem::take(&mut self.running).into_iter().for_each(|(n, _)| self.told.was_called(n));
         }
     }
 

@@ -174,6 +174,7 @@ pub(crate) fn stages<'a>(pipeline: &'a BuiltPipeline, lib: &'a Library, knobs: &
     refused.extend(crate::asking::modes(&mut featured, &lib));
     let ((mut traced, mut split_of), wrong) = crate::members::gathered(&featured, &lib);
     refused.extend(wrong);
+    refused.extend(super::told::untold(&traced, &lib));
     refused.extend(crate::asking::carried(&mut traced, &mut split_of, &lib));
     Staged { lib, featured, features, origins, traced, split_of, refused, lacking: count, unread }
 }

@@ -1338,12 +1338,15 @@ impl DynInstance for Folds {
     }
 }
 
-/// Counts the changes it reads and hands them on.
-struct HandsOn(u32);
+/// Keeps the changes it reads and hands them on, all of them to who begins over.
+struct HandsOn(Vec<u32>);
 impl DynInstance for HandsOn {
     fn call(&mut self, _: usize, io: &mut Io) {
+        if io.anew().is() {
+            return io.put(0, Steps(self.0.clone()));
+        }
         let all = io.input::<Steps>(0).0.clone();
-        self.0 += all.len() as u32;
+        self.0.extend(&all);
         io.put(0, Steps(all));
     }
 }
@@ -1376,7 +1379,8 @@ fn folding(a: &Told, b: &Told) -> Library {
     poked.functions.push(FnDecl { pure: false, ..once("poke", vec![], vec![Write::State]) });
     let mut regardless = folds.clone();
     regardless.functions[0].pure = false;
-    let hands_on = Node { outputs: vec![steps("out")], new: crate::instance_maker(|_| Box::new(HandsOn(0))), ..folds.clone() };
+    let mut hands_on = Node { outputs: vec![steps("out")], new: crate::instance_maker(|_| Box::new(HandsOn(vec![]))), ..folds.clone() };
+    hands_on.functions[0].anew = true;
     let all = [("a", tells(a)), ("b", tells(b)), ("folds", folds), ("beside", beside), ("poked", poked), ("regardless", regardless), ("hands_on", hands_on), ("viewed", viewed())];
     let made = all.into_iter().map(|(name, c)| (name, crate::node_maker(move || c.clone()))).collect();
     Library::new(made, vec![], apis())

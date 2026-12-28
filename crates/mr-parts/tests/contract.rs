@@ -107,7 +107,7 @@ const NODE: ThingKind = ThingKind {
     dir: "",
     made_of: &[
         "FnDecl", "Shape", "KnobShape", "Samplings", "StatedSteps", "OwnFacts", "DynInstance", "AsAny", "Io", "InstanceRef", "Group",
-        "Choices", "AtRun", "No", "On", "Off", "Signature", "Formed", "Chooses", "HoldsParts", "Timer", "Anew",
+        "Choices", "AtRun", "No", "On", "Off", "Signature", "Formed", "Chooses", "HoldsParts", "Timer", "Anew", "GivenSoFar",
         "Nearest", "Unique", "Combined", "Emitted", "InGrid",
         "Defined", "Held", "OpenCalls", "FileDecl", "File", "Bytes", "Host",
     ],

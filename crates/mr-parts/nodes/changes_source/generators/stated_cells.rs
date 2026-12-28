@@ -15,6 +15,8 @@ type Planted = ([i32; 3], [i32; 3], u16);
 
 struct NodeInstance {
     boxes: [Planted; 2],
+    /// All it gave, joined.
+    given: mr_core::GivenSoFar,
     run: u32,
 }
 
@@ -37,10 +39,13 @@ pub fn cells(boxes: &[Planted]) -> Vec<Change> {
 impl NodeInstance {
     /// The run's changes.
     #[function(gives = Out::changes)]
-    fn changes(&mut self) -> volume::Value {
+    fn changes(&mut self, anew: &mr_core::Anew) -> volume::Value {
+        if anew.is() {
+            return self.given.all();
+        }
         let changes = if self.run == 0 { cells(&self.boxes) } else { vec![] };
         self.run += 1;
-        Arc::new(changes)
+        self.given.keep(Arc::new(changes))
     }
 }
 
@@ -62,7 +67,7 @@ pub fn node() -> Node {
                 let v = |i: usize| k.get(NAMES[b][i]) as i32;
                 ([v(0), v(1), v(2)], [v(3), v(4), v(5)], k.get(NAMES[b][6]).clamp(0.0, 65535.0) as u16)
             };
-            Box::new(NodeInstance { boxes: [boxed(0), boxed(1)], run: 0 })
+            Box::new(NodeInstance { boxes: [boxed(0), boxed(1)], run: 0, given: mr_core::GivenSoFar::new(volume::port(Out::changes)) })
         }))
     })
 }
