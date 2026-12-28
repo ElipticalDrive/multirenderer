@@ -729,6 +729,12 @@ impl Fed {
         self.compiled.next_stored()
     }
 
+    /// [`Fed::run_stored`], made of everything fed so far ([`CompiledPipeline::settled_stored`]).
+    pub fn settled_stored(&mut self) -> Result<Vec<StoredOutput>, Failure> {
+        self.fed()?;
+        self.compiled.settled_stored()
+    }
+
     /// The next run as a shot of a renderer takes it, its cost with it
     /// ([`mr_core::renderer::shoot`]): of `driven` (the view's number among it, where an input
     /// holds it) and the worlds.

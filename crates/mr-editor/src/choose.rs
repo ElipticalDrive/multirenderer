@@ -367,7 +367,8 @@ pub(crate) fn file(path: &Path, heads: &Heads, library: &Described) -> Entry {
 
 /// The ranks pipelines are classed by, the most telling first: how the image comes about
 /// (the node type of what feeds the first node instance every input reaches, from where two inputs
-/// meet), what stands between the inputs that reach it only through that and it (their node
+/// meet; a node instance nothing feeds that gives changes, as one making a world does, counts as an
+/// input), what stands between the inputs that reach it only through that and it (their node
 /// instances fed by them alone, by node), where those run (devices, APIs), and the variant (a
 /// reference among them, node instances after the image's, edges asynchronous, late, iterated or
 /// gated).
@@ -392,7 +393,12 @@ pub fn kinds(library: &Described, graph: &BuiltPipeline) -> Vec<String> {
             }
         }
     }
-    let reached: Vec<(&str, BTreeSet<&str>)> = graph.inputs.iter().map(|i| (i.name.as_str(), reached_from(&now, &i.name))).collect();
+    let spec = |id: &str| graph.instances.iter().find(|n| n.id == id);
+    let gives_changes = |n: &InstanceSpec| library.lib().node(&n.node).is_some_and(|c| c.outputs.iter().any(|p| p.changes.is_some()));
+    let unfed = |n: &InstanceSpec| graph.edges.iter().all(|e| e.to.instance != n.id);
+    let made = graph.instances.iter().filter(|n| unfed(n) && gives_changes(n)).map(|n| n.id.as_str());
+    let sources: Vec<&str> = graph.inputs.iter().map(|i| i.name.as_str()).chain(made).collect();
+    let reached: Vec<(&str, BTreeSet<&str>)> = sources.iter().map(|i| (*i, reached_from(&now, i))).collect();
     let fed = |id: &str| reached.iter().filter(|r| r.1.contains(id)).map(|r| r.0).collect::<BTreeSet<_>>();
     // The nodes the outputs show, in an order where each comes after what feeds it now.
     let mut needed: BTreeSet<&str> = graph.outputs.iter().map(|o| o.1.instance.as_str()).collect();
@@ -423,7 +429,6 @@ pub fn kinds(library: &Described, graph: &BuiltPipeline) -> Vec<String> {
     let Some(&meet) = order.iter().find(|n| fed(n).is_superset(&used)).or(order.last()) else { return vec![] };
     let feeds = |a: &str, b: &str| now.iter().any(|e| e.from.instance == a && e.to.instance == b);
     let seen = order.iter().copied().find(|n| feeds(n, meet) && fed(n).len() >= 2).unwrap_or(meet);
-    let spec = |id: &str| graph.instances.iter().find(|n| n.id == id);
     let about = |id: &str| spec(id).and_then(|n| library.node(&n.node));
     let image = about(seen).and_then(|a| a.node_type).map_or_else(|| spec(seen).map_or(String::new(), |n| n.node.clone()), |t| t.0.to_string());
     let mut through: BTreeSet<&str> = fed(seen).into_iter().filter(|i| !feeds(i, meet)).collect();
@@ -436,12 +441,14 @@ pub fn kinds(library: &Described, graph: &BuiltPipeline) -> Vec<String> {
         list.retain(|x| if out.contains(x) { false } else { out.push(x.clone()); true });
         out
     };
-    let chains = graph.inputs.iter().filter(|i| through.contains(i.name.as_str())).map(|i| {
-        let alone = order.iter().filter(|n| fed(n) == [i.name.as_str()].into());
+    // Neither a source itself nor what one feeds past the image's node (a world's lights).
+    let past = |n: &str| sources.contains(&n) || fed(n).len() == 1 && !reached_from(&now, n).contains(seen);
+    let chains = sources.iter().filter(|i| through.contains(*i)).map(|i| {
+        let alone = order.iter().filter(|n| fed(n) == [*i].into() && !past(n));
         once(alone.filter_map(|n| spec(n)).map(|n| n.node.clone()).collect()).join(" → ")
     });
     let storage = words(chains.filter(|c| !c.is_empty()).collect(), "none");
-    let behind: Vec<&str> = order.iter().copied().filter(|n| fed(n).iter().any(|i| through.contains(i))).collect();
+    let behind: Vec<&str> = order.iter().copied().filter(|n| fed(n).iter().any(|i| through.contains(i)) && !past(n)).collect();
     let mut devices = BTreeSet::new();
     let mut apis = BTreeSet::new();
     for n in behind.iter().filter_map(|n| spec(n)) {

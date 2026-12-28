@@ -9,15 +9,15 @@ use mr_yardsticks::{GpuSpine, Grid, Pose, Screen, cpu_frame};
 
 const TMAX: f32 = 1000.0;
 
-/// The pipeline's pixels on its second frame of `screen` (its camera data's size), with the test
-/// world of floor edge `size` fed to its world input.
+/// The pipeline's pixels on its second frame of `screen` (its camera data's size), the world it
+/// holds the test world of floor edge `size`, there whole.
 fn pipeline_image(name: &str, size: i32, screen: Screen) -> Vec<[u8; 3]> {
-    let g = pipeline(name);
+    let (name, settings) = name.split_once(' ').unwrap_or((name, ""));
+    let g = pipeline(&format!("{name} world={} world.size={size} {settings}", mr_testing::tests_world()));
     let mut p = mr_testing::fed(CompiledPipeline::compile(&g, &mr_parts::library()).unwrap_or_else(|e| panic!("{e:?}")));
-    p.feeder.set("world", "size", size as f64).unwrap();
     mr_parts::set_size(&mut p, [screen.w, screen.h]).unwrap();
-    p.run_once().unwrap();
-    let out = p.run_once().unwrap().into_iter().find(|o| o.name == "image").unwrap();
+    p.run_settled().unwrap();
+    let out = p.run_settled().unwrap().into_iter().find(|o| o.name == "image").unwrap();
     mr_parts::show(&out, None).expect("shown").rgb
 }
 

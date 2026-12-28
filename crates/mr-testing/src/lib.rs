@@ -608,6 +608,12 @@ pub fn run_stored(p: &mut impl FedRuns, s: [u32; 2]) -> Result<Vec<StoredOutput>
     p.stored()
 }
 
+/// [`run_stored`], settled ([`Fed::settled_stored`]): a world made inside is in it from the first.
+pub fn settled_stored(p: &mut Fed, s: [u32; 2]) -> Result<Vec<StoredOutput>, Failure> {
+    let _ = mr_parts::set_size(p.compiled(), s);
+    p.settled_stored()
+}
+
 /// The image size `s` given to the camera data of pipeline `g`, and the whole world to its world
 /// inputs at their default settings, as a pipeline's code compiled anew is given first.
 pub fn sized(g: &BuiltPipeline, s: [u32; 2]) -> Vec<InputValue> {
@@ -759,19 +765,29 @@ pub fn shown(g: &BuiltPipeline) -> &mr_core::pipeline::InstanceSpec {
     g.instances.iter().find(|n| n.id == g.outputs[0].1.instance).expect("a node instance shown")
 }
 
-/// The rays of a spine-shaped pipeline: going down from the node the output shows by each node's
-/// first feeder, the first node fed by two nodes (the camera and the walk).
+/// The rays of a spine-shaped pipeline: of the node instances the output is made of, the nearest
+/// to it whose node is of the type giving a query's hits seen through a camera.
 pub fn rays(g: &BuiltPipeline) -> &mr_core::pipeline::InstanceSpec {
-    let mut at = shown(g);
-    loop {
-        let fed = feeders(g, &at.id);
-        assert!(!fed.is_empty(), "rays fed by two node instances below the shown one");
-        if fed.len() >= 2 {
-            return at;
+    let lib = mr_parts::library();
+    let casts = |n: &InstanceSpec| {
+        let node = lib.node(&n.node)?;
+        mr_core::meta::type_of(&lib, &node).filter(|(name, _)| *name == RAYS)
+    };
+    let mut at = vec![shown(g)];
+    let mut next = 0;
+    while let Some(&n) = at.get(next) {
+        if casts(n).is_some() {
+            return n;
         }
-        at = fed[0];
+        let more: Vec<_> = feeders(g, &n.id).into_iter().filter(|f| at.iter().all(|a| a.id != f.id)).collect();
+        at.extend(more);
+        next += 1;
     }
+    panic!("no rays below the node instance shown")
 }
+
+/// The node type of rays: a query's hits seen through a camera.
+const RAYS: &str = "query_hits";
 
 /// The walk of a spine-shaped pipeline: the rays' feeder that is itself fed by a node.
 pub fn walk(g: &BuiltPipeline) -> &mr_core::pipeline::InstanceSpec {

@@ -129,12 +129,14 @@ fn spine() -> Spine {
     let into = full.edges.iter().filter(|e| kept.contains(&e.to.instance));
     g.edges = into.filter(fed).cloned().collect();
     g.inputs.retain(|i| g.edges.iter().any(|e| e.from.instance == i.name));
-    // Cut before what reads the features its inputs request (the shading): it requests none.
+    // Cut before what reads the features its inputs request (the shading): it does without each,
+    // and says so, or those its world uses would be asked for.
     let lib = mr_parts::library();
     for i in &mut g.inputs {
         let port = mr_core::input::stored_type(&lib, &i.ty).ok();
         let stated = port.and_then(|p| p.parts).map_or(&[][..], |p| p.stated);
         i.fields.retain(|(f, _)| !stated.contains(&f.as_str()));
+        i.fields.extend(stated.iter().map(|f| (f.to_string(), 0.0)));
     }
     g.outputs = vec![("hits".into(), read.from.clone())];
     Spine { g, store: kept[1].clone(), walk: kept[2].clone() }
@@ -229,13 +231,12 @@ fn counting(spine: &Spine, counts: &Arc<Counts>) -> (Library, Vec<Store>, Vec<Wa
     (lib, stores, walks)
 }
 
-/// The hits of the first run of `g` on `world`, each part called through its dynamic code.
-fn hits(g: &BuiltPipeline, lib: &Library, world: &str) -> Result<(std::sync::Arc<[u32]>, Stored), String> {
+/// The hits of the first run of `g` made of all its world, each part called through its dynamic
+/// code.
+fn hits(g: &BuiltPipeline, lib: &Library) -> Result<(std::sync::Arc<[u32]>, Stored), String> {
     let options = Options { fuse: false, ..Options::default() };
     let p = CompiledPipeline::compile_with(g, lib, options).map_err(|e| format!("{e:?}"))?;
-    let mut p = mr_parts::Fed::with(p, world)?;
-    mr_parts::set_size(&mut p.compiled, SCREEN)?;
-    let out = p.run_stored().map_err(|f| f.to_string())?;
+    let out = mr_testing::settled_stored(&mut mr_testing::fed(p), SCREEN).map_err(|f| f.to_string())?;
     let (_, words, stored) = out.into_iter().find(|(n, ..)| n == "hits").ok_or("no hits")?;
     Ok((words, stored))
 }
@@ -250,10 +251,9 @@ fn the_counted_volume_answers_as_the_volume() {
     let k = stores.iter().position(|s| s.0 == instance(&spine.store)).expect("the spine's storage");
     let walk = *walks.iter().find(|w| w.0 == instance(&spine.walk)).expect("the spine's walk");
     let store = (stores[k].0, stores[k].1, stores[k].2.name);
-    let world = mr_testing::tests_world();
-    let direct = hits(&spine.pipeline(store, walk, None), &lib, world).unwrap().0;
+    let direct = hits(&spine.pipeline(store, walk, None), &lib).unwrap().0;
     let counted = format!("counted_{k}");
-    let through = hits(&spine.pipeline(store, walk, Some(&counted)), &lib, world).unwrap().0;
+    let through = hits(&spine.pipeline(store, walk, Some(&counted)), &lib).unwrap().0;
     assert!(counts.0.load(Ordering::SeqCst) > 0, "calls counted");
     assert!(direct.iter().any(|&w| w != 0) && direct == through, "the same hits");
 }

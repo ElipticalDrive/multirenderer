@@ -1959,7 +1959,7 @@ fn a_pipeline_of_typed_nodes_edited_builds_what_was_shown() {
     let file = dir.join("typed.rs");
     fs::write(&file, common::pipeline_text("plain")).unwrap();
     let mut doc = Document::open(&file).unwrap();
-    assert_eq!(doc.graph(), &mr_testing::unasked("plain"));
+    assert_eq!(doc.graph(), &mr_testing::handed(mr_testing::unasked("plain")));
     let edge = |from: End, to: End| EdgeId { from, to };
     let world = |port: &str| edge(end("world", mr_core::pipeline::INPUT_PORT), end("more", port));
     let hits = edge(end("prim", "hits"), end("more", "hits"));
@@ -2069,7 +2069,7 @@ fn an_edge_waits_unread_for_a_node_having_its_input() {
     let dir = config("unread");
     fs::create_dir_all(&dir).unwrap();
     let text = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../graphs/mesh-copies.rs")).unwrap();
-    let text = text.replaced("s.add(TrianglesQuery::TriangleBvh)", "s.add(mr_parts::parts::TrianglesQuery::TriangleBvh)").replaced("TrianglesQuery, ", "");
+    let text = text.replaced("s.add(TrianglesQuery::TriangleBvh)", "s.add(mr_parts::parts::TrianglesQuery::TriangleBvh)").replaced(" TrianglesQuery,", "");
     assert!(text.contains("s.add(mr_parts::parts::TrianglesQuery::TriangleBvh)"));
     let file = dir.join("unread.rs");
     fs::write(&file, &text).unwrap();
@@ -2970,6 +2970,17 @@ fn the_pipelines_shipped_classify_into_a_tree_of_kinds_no_branch_holding_all_and
     assert!(!shown.is_empty() && shown.len() < files.len());
     assert!(shown.iter().all(|e| e.key.contains("discover")), "{:?}", shown.iter().map(|e| &e.key).collect::<Vec<_>>());
     assert!(some.iter().all(|t| !matches!(t, choose::Twig::Branch { open: false, .. })));
+}
+
+/// A pipeline is filed as what it is, its world made inside it or handed in from outside.
+#[test]
+fn a_pipeline_is_filed_alike_with_its_world_inside_and_handed_in() {
+    let library = Described::new(&mr_parts::library());
+    for (name, g) in mr_testing::shipped() {
+        let handed = mr_testing::handed(g.clone());
+        assert_ne!(handed, g, "{name} holds no world");
+        assert_eq!(choose::kinds(&library, &g), choose::kinds(&library, &handed), "{name}");
+    }
 }
 
 /// What the inspector says of a node's correctness names each corner case of its type that it

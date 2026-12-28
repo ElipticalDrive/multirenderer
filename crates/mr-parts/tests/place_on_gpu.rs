@@ -17,7 +17,7 @@ use std::any::TypeId;
 use mr_core::compile::StoredOutput;
 use mr_core::pipeline::{EdgeSpec, InstanceSpec, Timing};
 use mr_core::{Node, BuiltPipeline, Library, Meaning, Options};
-use mr_testing::{compiled, run_stored, link, instance_of, pictured_by_side, shipped_and, show};
+use mr_testing::{compiled, link, instance_of, pictured_by_side, settled_stored, shipped_and, show};
 
 const SIZE: [u32; 2] = [64, 40];
 const RUNS: usize = 2;
@@ -27,7 +27,8 @@ const DEPTH: usize = 3;
 /// The shipped pipeline reading pictures whose node reading the place runs on the GPU (the
 /// textured spine, its shading placed there), and that node's input of hits (node, port).
 fn base(lib: &Library) -> (BuiltPipeline, (String, String)) {
-    let shipped = shipped_and(&["textured walk.place=gpu prim.place=gpu shade.place=gpu"]);
+    let run = format!("textured world={} walk.place=gpu prim.place=gpu shade.place=gpu", pictured_by_side());
+    let shipped = shipped_and(&[&run]);
     let reads = |g: &BuiltPipeline| mr_testing::reads_part(lib, g, PICTURES);
     let found = shipped.iter().filter(|(_, g)| reads(g)).find_map(|(_, g)| {
         let reader = g.instances.iter().filter(|n| n.unit.is_some()).find_map(|n| {
@@ -254,13 +255,14 @@ fn unused_left_out(g: &mut BuiltPipeline) {
     }
 }
 
-/// The runs of `g`, or why one failed (`Err(None)`: its devices cannot be opened here, or a
-/// node has no code for where it is).
+/// The runs of `g`, each made of all its world (the parts of a world made inside arrive some runs
+/// later, on each device at its own pace), or why one failed (`Err(None)`: its devices cannot be
+/// opened here, or a node has no code for where it is).
 fn runs(g: &BuiltPipeline, lib: &Library) -> Result<Vec<Vec<StoredOutput>>, Option<String>> {
     let options = Options::default();
     let compiled_pipeline = compiled(g, lib, options).ok_or(None)?.map_err(|e| Some(format!("not compiled: {}", mr_core::compile::said(&e))))?;
     let mut fed = mr_parts::Fed::with(compiled_pipeline, pictured_by_side()).map_err(Some)?;
-    (0..RUNS).map(|_| run_stored(&mut fed, SIZE).map_err(|f| Some(f.to_string()))).collect()
+    (0..RUNS).map(|_| settled_stored(&mut fed, SIZE).map_err(|f| Some(f.to_string()))).collect()
 }
 
 /// `g` with every node on the CPU.
@@ -313,6 +315,9 @@ fn every_producer_of_the_place_on_the_gpu_gives_the_picture_it_gives_on_the_cpu(
         let allowed = stated(name, &base.shown, base.api);
         let mut counts = vec![];
         for (run, (ours, theirs)) in there.iter().zip(&here).enumerate() {
+            for (at, words, stored) in theirs.iter().filter(|o| o.0 != base.shown) {
+                assert!(words.chunks(stored.words).any(|p| p != &words[..stored.words]), "{name} run {run}: `{at}` is of one colour: no world");
+            }
             let (found, pictures, hits) = unexplained(ours, theirs, &base.shown, &allowed);
             let at = |i: usize| format!("pixel ({}, {})", i % SIZE[0] as usize, i / SIZE[0] as usize);
             counts.push(format!("run {run}: {pictures} pixels differ, {hits} hits, {} not within its records", found.len()));
