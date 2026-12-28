@@ -58,7 +58,7 @@ impl Stepping {
         }
         self.calls += 1;
         if self.calls <= EDITS {
-            timer.after(Duration::from_millis(2));
+            timer.after(0.002);
         }
         let now = step(self.calls);
         self.given += now.iter().sum::<u32>();

@@ -48,8 +48,8 @@ pub struct Signature {
     pub gives: Vec<(&'static str, Option<Sink>)>,
     /// Whether it may write its node instance.
     pub writes: bool,
-    /// Of one that may: whether what it writes there follows from its inputs alone, not from what
-    /// it finds.
+    /// Whether what it gives, and writes there if it may, follows from its inputs alone, not from
+    /// what a function before it wrote there.
     pub afresh: bool,
     /// Of one that may: that its state only chooses among samplings held equally good.
     pub chooses: Option<Samplings>,
@@ -128,7 +128,7 @@ impl Node {
     /// item and what it puts into its sinks written as they say; any other closure is one value per
     /// cell of the output's grid ([`Port::sized`]). One called one at a time runs once a run, gives the output's value
     /// whole and writes its node's state where it may. Whoever does not write the state of a node
-    /// that has some reads it; whoever writes it reads it too, but where it makes it afresh. An
+    /// that has some reads it; whoever writes it reads it too; neither where it says `afresh`. An
     /// input asked through its functions is called where its edge type has functions called over
     /// its edges, and is else read at the caller's own cell; a finished value is read anywhere. One
     /// whose signature stands without a body has code in the node's other APIs alone. One

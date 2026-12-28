@@ -20,7 +20,7 @@
 //! anew by other settings nothing is given yet: it says from which value on what it gave before is no
 //! more ([`Mark::LetGo`]), so who asks for a world in pieces asks for all of it again.
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, atomic::{AtomicU32, Ordering::Relaxed}};
+use std::sync::{Arc, atomic::{AtomicU32, Ordering::Relaxed}};
 use std::thread::JoinHandle;
 
 use mr_core::Element;
@@ -381,6 +381,18 @@ impl<P: Piece> Parted<P> {
         (self.heard, self.asked) = (!asked, Asked::default());
     }
 
+    /// Its readers say `wants` from now on (none: they want all; empty: nothing said yet).
+    fn hears(&mut self, wants: Option<&[u32]>) {
+        let less = wants.is_some_and(|w| !w.is_empty());
+        if !less || !self.less {
+            self.in_parts(wants.is_some());
+        }
+        self.less = less;
+        if let Some(said) = wants.filter(|_| less) {
+            self.wanted(said);
+        }
+    }
+
     /// Every box given, of each other wanted that it cannot be given, now or ever, or where its first
     /// cells lie, where the next cells lie, and since when what was given of the world before is no
     /// more.
@@ -655,85 +667,110 @@ impl<P: Piece> OfFeed<P> {
     }
 }
 
-/// A world made as a whole and standing from then on, given by a node inside a pipeline as its
-/// readers ask over the edge: all of it while none says what it wants, else by [`Parted`] every box
-/// their wish names and it has. It keeps nothing of who asks, so what it gives follows from the
-/// wish alone: a node made of it holds no state, and readers begun over are given it again.
-pub struct Standing<P: Piece = Change> {
-    /// All of it, as changes from nothing.
-    all: Vec<u32>,
-    /// It by its places, once a box of it was asked for.
-    kept: OnceLock<Arc<Mutex<P::Kept>>>,
-    /// The last wish and what answers it.
-    last: Mutex<Option<(Vec<u32>, Answered)>>,
-}
-
-/// What answers a wish: the changes, and what is said of them.
-type Answered = (Arc<Vec<u32>>, world_state::Value);
-
-/// Pieces that stand, as a provider: it has every box.
-struct Stands<P: Piece>(Arc<Mutex<P::Kept>>);
-
-impl<P: Piece> Stands<P> {
-    fn all(&self) -> MutexGuard<'_, P::Kept> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+impl<P: Piece> Provider<P> for Made<P> {
+    fn changed(&mut self) -> Vec<P> {
+        self.step()
     }
-}
-
-impl<P: Piece> Provider<P> for Stands<P> {
     fn give(&mut self, asked: &Entry) -> Answer<P> {
-        Answer::Has(self.all().within((asked.lo, asked.hi)))
+        Answer::Has(self.holds.within((asked.lo, asked.hi)))
     }
     fn beside(&mut self, held: &P::Kept) -> Vec<P> {
-        self.all().beside(held)
+        self.holds.beside(held)
     }
     fn first(&self, within: Cuboid, side: i32, known: &dyn Fn(Cuboid) -> bool) -> Option<Cuboid> {
-        self.all().first(within, side, known)
+        self.holds.first(within, side, known)
     }
 }
 
-impl<P: Piece> Standing<P> {
-    /// The world `all` is, in the stored form of changes from nothing.
-    pub fn of(all: Vec<u32>) -> Standing<P> {
-        Standing { all, kept: OnceLock::new(), last: Mutex::new(None) }
+/// What makes a world's feed, from its first value on.
+pub type Begins = Box<dyn Fn() -> crate::Feed + Send>;
+
+/// What of a world lies in space, given by a node inside a pipeline as its readers ask over the edge:
+/// value by value, all of it while none says what it wants, else by [`Parted`] what the boxes wanted
+/// hold and its readers have not.
+pub struct Living<P: Piece = Change> {
+    begins: Begins,
+    join: mr_core::ChangesJoin,
+    /// How many values of its feed were given.
+    count: u32,
+    /// What its readers said last (none: nobody says anything).
+    said: Option<Vec<u32>>,
+    given: Option<Way<P>>,
+}
+
+/// How a world is given.
+enum Way<P: Piece> {
+    Whole(crate::Feed),
+    Parted(Box<Parted<P>>),
+}
+
+impl<P: Piece> Living<P> {
+    /// The world whose feed `begins` makes, its values of the type of `port`.
+    pub fn of(begins: Begins, port: fn(mr_core::PortRole) -> mr_core::Port) -> Living<P> {
+        let join = port(mr_core::PortRole::UNNAMED).changes.expect("a type of changes");
+        Living { begins, join, count: 0, said: None, given: None }
     }
 
-    /// What its readers are to have by `asked`, what they say (none: nobody says anything).
-    pub fn cells(&self, asked: Option<&world_state::Value>) -> Vec<u32> {
-        asked.map_or_else(|| self.all.clone(), |asked| self.answered(asked).0.to_vec())
-    }
-
-    /// What is said of that.
-    pub fn told(&self, asked: Option<&world_state::Value>) -> world_state::Value {
-        asked.map_or_else(world_state::Value::default, |asked| self.answered(asked).1)
-    }
-
-    /// What answers the wish `asked`, one in which nothing is said yet too.
-    fn answered(&self, asked: &world_state::Value) -> Answered {
-        let state = asked.state();
-        let said = state.as_ref().map_or(vec![], State::words);
-        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, answered)) = last.as_ref().filter(|(of, _)| *of == said) {
-            return answered.clone();
+    /// `values`, made one after another, as one.
+    fn joined(&self, mut values: Vec<Vec<u32>>) -> Vec<u32> {
+        if values.len() == 1 {
+            return values.remove(0);
         }
-        let kept = self.kept.get_or_init(|| {
-            let mut kept = P::Kept::default();
-            kept.takes(&self.all);
-            Arc::new(Mutex::new(kept))
-        });
-        let world = Stands::<P>(kept.clone());
-        // What its readers let go they may hold still, in no box they want: it is said gone.
-        let boxes = |mark| state.iter().flat_map(|s| &s.entries).filter(move |e| e.mark == mark && e.info == 0).map(|e| (e.lo, e.hi));
-        let wanted: Vec<Cuboid> = boxes(Mark::Wanted).collect();
-        let let_go = boxes(Mark::LetGo).flat_map(|b| world.all().within(b));
-        let held = words(let_go.filter(|p| !wanted.iter().any(|b| lies_in(p, b))));
-        let count = state.as_ref().map_or(0, |s| s.serial);
-        let mut parted = Parted::after(vec![Box::new(world)], After { held, count }, Clock::default()).at_once(usize::MAX);
-        parted.less = true;
-        parted.in_parts(true);
-        parted.wanted(&said);
-        let answered = (Arc::new(parted.next(true)), world_state::collect(parted.told()));
-        last.insert((said, answered)).1.clone()
+        let mut one = vec![];
+        (self.join)(&values.iter().map(Vec::as_slice).collect::<Vec<_>>(), &mut one);
+        one
+    }
+
+    /// What its readers are to have beside what they hold, by `asked`, what they say, at the value
+    /// `at` of its feed (from 1, never falling).
+    pub fn give(&mut self, asked: Option<&world_state::Value>, at: u32) -> Vec<u32> {
+        // Where nothing new is said the last wish stands; before the first, that nothing is said
+        // yet is a wish too.
+        let said = asked.map(|a| a.state().map(|s| s.words()).or_else(|| self.said.clone()).unwrap_or_default());
+        if said.is_some() && !matches!(self.given, Some(Way::Parted(_))) {
+            let held = if self.count > 0 { self.all() } else { vec![] };
+            let mut made = Made::<P> { feed: (self.begins)(), holds: P::Kept::default(), count: 0 };
+            (0..self.count).for_each(|_| _ = made.step());
+            let parted = Parted::after(vec![Box::new(made)], After { held, count: self.count }, Clock::default());
+            // Nobody asks again for what one value leaves out.
+            self.given = Some(Way::Parted(Box::new(parted.at_once(usize::MAX))));
+            self.said = None;
+        }
+        let begins = &self.begins;
+        let steps = at.saturating_sub(self.count);
+        self.count += steps;
+        let values = match self.given.get_or_insert_with(|| Way::Whole(begins())) {
+            Way::Whole(feed) => (0..steps).map(|_| feed()).collect(),
+            Way::Parted(parted) => {
+                if self.said != said {
+                    parted.hears(said.as_deref());
+                }
+                let values: Vec<_> = if steps == 0 { vec![parted.next(false)] } else { (0..steps).map(|_| parted.next(true)).collect() };
+                parted.gone.clear();
+                values
+            }
+        };
+        self.said = said;
+        self.joined(values)
+    }
+
+    /// All its readers hold, as changes from nothing.
+    pub fn all(&self) -> Vec<u32> {
+        match &self.given {
+            Some(Way::Parted(parted)) => words(parted.held.all()),
+            _ => {
+                let mut feed = (self.begins)();
+                self.joined((0..self.count).map(|_| feed()).collect())
+            }
+        }
+    }
+
+    /// What is said of what they hold: nothing where they say nothing.
+    pub fn told(&self) -> world_state::Value {
+        match &self.given {
+            Some(Way::Parted(parted)) if self.said.is_some() => world_state::collect(parted.told()),
+            _ => world_state::Value::default(),
+        }
     }
 }
 

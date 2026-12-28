@@ -466,8 +466,8 @@ impl Clock {
         self.1 += 1;
         if told.asking.load(Ordering::SeqCst) {
             match told.asks {
-                Asks::Every(interval) if self.1 == 1 => timer.every(interval),
-                Asks::After(wait, most) if self.1 <= most => timer.after(wait),
+                Asks::Every(interval) if self.1 == 1 => timer.every(interval.as_secs_f64()),
+                Asks::After(wait, most) if self.1 <= most => timer.after(wait.as_secs_f64()),
                 _ => {}
             }
         }
@@ -490,7 +490,7 @@ impl Hears {
     #[allow(clippy::ptr_arg)] // The value the edge carries.
     pub fn hear(&mut self, r#in: &Vec<u32>, timer: &Timer) -> Vec<u32> {
         self.1 += 1;
-        timer.every(HOUR);
+        timer.every(HOUR.as_secs_f64());
         self.0.heard.lock().unwrap().push(r#in.first().copied().unwrap_or(0));
         self.0.calls.fetch_add(1, Ordering::SeqCst);
         vec![self.1]
@@ -512,7 +512,7 @@ struct Stepping(Arc<Told>);
 impl Stepping {
     #[function(gives = Out::steps)]
     pub fn step(&mut self, timer: &Timer) -> Steps {
-        timer.every(HOUR);
+        timer.every(HOUR.as_secs_f64());
         self.0.calls.fetch_add(1, Ordering::SeqCst);
         Steps(vec![1])
     }

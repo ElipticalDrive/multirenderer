@@ -141,7 +141,7 @@ impl Timely {
     pub fn count(&mut self, timer: &mr_core::Timer) -> Numbers {
         self.0.0 += 1;
         if self.0.0 == 1 {
-            timer.every(std::time::Duration::from_millis(self.1));
+            timer.every(self.1 as f64 / 1000.0);
         }
         Arc::new(vec![self.0.0])
     }

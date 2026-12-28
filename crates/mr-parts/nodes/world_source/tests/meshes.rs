@@ -36,7 +36,7 @@ fn one_triangle() -> mr_parts::World {
 #[test]
 fn a_world_inside_gives_its_meshes() {
     let mut lib = mr_parts::library();
-    lib.nodes_mut().push(("mesh_inside", mr_core::node_maker(|| made(one_triangle(), &[]))));
+    lib.nodes_mut().push(("mesh_inside", mr_core::node_maker(|| made(one_triangle(), false))));
     // Its mesh in place of the pipeline's own.
     let mut given = mr_testing::pipeline_fed("mesh");
     given.edges.iter_mut().filter(|e| e.from.instance == "mesh").for_each(|e| e.from = end("meshes.triangles"));

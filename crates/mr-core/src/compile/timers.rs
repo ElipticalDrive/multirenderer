@@ -56,19 +56,21 @@ impl Timers {
 
     /// A run begins, the call of all that is due: `deterministic`, of all asked for; made on what is
     /// held (`holds`), of none; nor of one `told` something in it ([`super::told`]). `far`: the far
-    /// machines' runs all of which waits, and until when.
-    pub(super) fn called(&mut self, deterministic: bool, holds: bool, far: Vec<(usize, Instant)>, told: &super::told::Told) {
+    /// machines' runs all of which waits, and until when (none: for ever).
+    pub(super) fn called(&mut self, deterministic: bool, holds: bool, far: Vec<(usize, Option<Instant>)>, told: &super::told::Told) {
         self.waiting.clear();
         if self.is_empty() {
             return;
         }
         let now = (!deterministic).then(Instant::now);
-        self.waiting.extend(far.into_iter().filter(|(_, due)| holds || now.is_some_and(|now| now < *due)).map(|f| f.0));
+        self.waiting.extend(far.into_iter().filter(|(_, due)| holds || due.is_none_or(|due| now.is_some_and(|now| now < due))).map(|f| f.0));
         for (&n, timer) in &self.own {
             if !holds && !told.tells(n) && timer.called(now) {
                 self.due.insert(n);
             }
-            if timer.due().is_some() && !self.due.contains(&n) {
+            let comes = self.due.contains(&n);
+            timer.comes(comes);
+            if timer.waits() && !comes {
                 self.waiting.insert(n);
             }
         }
@@ -115,12 +117,12 @@ impl CompiledPipeline {
     /// machines' runs too, and none is to be told anything ([`super::told`]).
     pub(crate) fn awaits_calls(&self) -> bool {
         let far = || self.timers.far.iter().all(|&n| self.far_run(n).is_some_and(Running::awaits_calls));
-        !self.timers.is_empty() && self.timers.own.values().all(|t| t.due().is_some()) && far() && !self.is_to_tell()
+        !self.timers.is_empty() && self.timers.own.values().all(Timer::waits) && far() && !self.is_to_tell()
     }
 
-    /// The far machines' runs all of which waits for calls, and when the first is due.
-    pub(super) fn far_waiting(&self) -> Vec<(usize, Instant)> {
-        self.timers.far.iter().filter_map(|&n| Some((n, self.far_run(n).filter(|r| r.awaits_calls())?.due()?))).collect()
+    /// The far machines' runs all of which waits for calls, and when the first is due (none: never).
+    pub(super) fn far_waiting(&self) -> Vec<(usize, Option<Instant>)> {
+        self.timers.far.iter().filter_map(|&n| Some((n, self.far_run(n).filter(|r| r.awaits_calls())?.due()))).collect()
     }
 
     /// When a node instance of the caller's section asked to be called next ([`crate::Timer`]):

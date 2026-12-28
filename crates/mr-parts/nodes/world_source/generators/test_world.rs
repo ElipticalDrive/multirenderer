@@ -102,12 +102,9 @@ fn changes(values: &[f64]) -> crate::Feed {
     })
 }
 
-/// The settings that shape it as it stands.
-const OWN: &[&str] = &["size", "sun_size"];
-
-/// It made inside a pipeline, standing as it was made.
+/// It made inside a pipeline.
 pub fn node() -> mr_core::Node {
-    crate::nodes::world_source::made(world(), OWN)
+    crate::nodes::world_source::made(world(), true)
 }
 
 /// The test world as a world the pipeline feeds input nodes with.

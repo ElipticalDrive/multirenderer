@@ -139,6 +139,56 @@ fn a_knob_of_a_world_inside_set_while_it_runs_shows_that_world() {
     assert!(picture(&mut running) == before, "its storage begun over");
 }
 
+/// Runs `p` until it shows `want`, and then a while, in which it goes on showing it.
+fn comes_to(p: &mut CompiledPipeline, want: &[u32], what: &str) {
+    let began = std::time::Instant::now();
+    while picture(p) != want {
+        assert!(began.elapsed().as_secs() < 20, "{what}: never shown");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    for _ in 0..10 {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        assert!(picture(p) == want, "{what}: shown, and then no more");
+    }
+}
+
+/// A world inside goes on by its clock, as many values as it is told, and shows then what the same
+/// world handed in shows after as many: whether its storage asks for all of it or box by box, and
+/// begun over, before it stands or after.
+#[test]
+fn a_world_inside_goes_on_by_the_clock() {
+    const TIMES: usize = 6;
+    let lib = mr_parts::library();
+    let given = handed(pipeline("plain"));
+    let mut p = fed(&given, &lib).unwrap();
+    p.feeder.set("world", "edits", 24.0).unwrap();
+    let still = settled(&mut p);
+    (1..TIMES).for_each(|_| _ = settled(&mut p));
+    let want = settled(&mut p);
+    assert!(want != still, "its edits are not seen");
+    let mut g = holding(given, &lib);
+    instance_mut(&mut g, "world").knobs.extend([("edits", 24.0), ("every", 0.003), ("times", TIMES as f64)].map(|(k, v)| (k.to_string(), v)));
+    for strategy in [None, Some("by_priority"), Some("in_pieces")] {
+        let mut g = g.clone();
+        if let Some(strategy) = strategy {
+            let stated = lib.node(&instance_mut(&mut g, "store").node).unwrap().knobs;
+            let modes = stated.iter().find(|k| k.name == STRATEGY).expect("strategies").modes;
+            instance_mut(&mut g, "store").knobs.push((STRATEGY.into(), modes.iter().find(|m| m.name == strategy).expect("stated").value));
+        }
+        let mut p = compiled(&g, &lib).unwrap();
+        for _ in 0..3 {
+            picture(&mut p);
+            p.start_over("store").unwrap();
+        }
+        comes_to(&mut p, &want, &format!("{strategy:?}, begun over as it goes on"));
+        p.start_over("store").unwrap();
+        comes_to(&mut p, &want, &format!("{strategy:?}, begun over as it stands"));
+        p.set_knob("world", "times", 0.0).unwrap();
+        p.set_knob("world", "every", 0.0).unwrap();
+        comes_to(&mut p, &still, &format!("{strategy:?}, made to stand"));
+    }
+}
+
 /// The hour of the day a world inside is shown at moves its sun: at noon the picture is that of the
 /// world handed in, whose day is noon where nothing is said, and set while it runs that of one
 /// compiled at it.

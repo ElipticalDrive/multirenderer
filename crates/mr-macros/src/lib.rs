@@ -15,7 +15,7 @@
 //!   Emitted<T>` for a set. What it returns, if anything, is one value per item.
 //! - **The state.** What `&mut self` writes goes on from what it finds there, so it runs every
 //!   run; one making it anew from its inputs says so (`afresh`), and is not run again while they
-//!   stand. State that only chooses among samplings held equally good says that
+//!   stand. So says one with `&self` that reads nothing of what another function writes there. State that only chooses among samplings held equally good says that
 //!   (`chooses = Samplings {..}`).
 //! - **The output.** `gives = Out::ROLE`, of several `gives = (Out::ROLE, ..)`: the one returned
 //!   first, then those of its sinks, in their order; or `truth_of = Out::ROLE`: the truth that output
@@ -305,7 +305,7 @@ fn read(f: &mut ImplItemFn) -> Result<Option<Function>, Error> {
     let refused = match (writes, closure, &said) {
         (true, true, _) => Some("a function giving a closure writes nothing: `&self`"),
         (false, _, Said { gives, .. }) if gives.is_empty() => Some("which output it gives: `#[function(gives = Out::ROLE)]`; only one writing its node instance (`&mut self`) may give none"),
-        (false, _, Said { afresh: true, .. } | Said { chooses: Some(_), .. }) => Some("`afresh` and `chooses` speak of the state it writes: `&mut self`"),
+        (false, _, Said { chooses: Some(_), .. }) => Some("`chooses` speaks of the state it writes: `&mut self`"),
         _ => None,
     };
     if let Some(why) = refused {

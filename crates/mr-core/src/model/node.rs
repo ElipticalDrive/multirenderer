@@ -512,10 +512,11 @@ impl Node {
     }
 
     /// Whether its nodes are told that readers of the changes they give begin over
-    /// ([`crate::Anew`]): every function giving some takes that.
+    /// ([`crate::Anew`]): every function giving some and keeping something takes that. One that
+    /// writes nothing of the state it reads gives all of it again as it is.
     pub(crate) fn takes_anew(&self) -> bool {
-        let changes = |f: &&FnDecl| self.outputs.iter().enumerate().any(|(p, o)| o.changes.is_some() && f.writes_output(p));
-        self.functions.iter().filter(changes).count() > 0 && self.functions.iter().filter(changes).all(FnDecl::takes_anew)
+        let changes = |f: &&FnDecl| f.writes_state() && self.outputs.iter().enumerate().any(|(p, o)| o.changes.is_some() && f.writes_output(p));
+        self.functions.iter().any(|f| changes(&f)) && self.functions.iter().filter(changes).all(FnDecl::takes_anew)
     }
 
     /// Whether what its nodes give follows from what they read alone: every function pure, none

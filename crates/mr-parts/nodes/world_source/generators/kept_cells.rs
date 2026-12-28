@@ -2,52 +2,41 @@
 //! empty world written as the way `runs` writes them ([`volume::Runs`]). How the world looks is no
 //! part of the file: another node says it. A file that cannot be read, or holds no such cells,
 //! fails the pipeline, naming it.
-use std::sync::OnceLock;
-
-use crate::edges::the_world::{parted::Standing, volume::{self, Runs}, world_state};
+use crate::edges::the_world::{parted::Living, volume::{self, Runs}, world_state};
 use crate::nodes::world_source::{In, Out, answering, elements, hearing, of_nothing};
-use mr_core::{Element, File, FileDecl, Knobs, Node, Way};
+use mr_core::{Anew, Element, File, FileDecl, Knobs, Node, Timer, Way};
 
 /// The one file read.
 const FILE: FileDecl = FileDecl { name: "cells", doc: "the world's cells, as changes from an empty world written by the way `runs`" };
 
 struct NodeInstance {
-    file: File,
-    /// How the runs of the file go.
-    runs: Knobs,
-    /// Its cells, once asked for.
-    cells: OnceLock<Standing>,
+    cells: Living,
 }
 
-impl NodeInstance {
-    /// The cells of the file, in the stored form.
-    fn read(&self) -> Result<Vec<u32>, String> {
-        let cells = Runs::read(&self.file.all()?, &self.runs).map_err(|why| format!("{:?}: {why}", self.file))?;
-        let mut words = vec![];
-        cells.iter().for_each(|c| c.write(&mut words));
-        match volume::breaches(&cells).iter().position(|&b| b != 0) {
-            Some(k) => Err(format!("{:?}: cell {:?} is set twice", self.file, cells[k].cell)),
-            None => Ok(words),
-        }
-    }
-
-    fn standing(&self) -> &Standing {
-        self.cells.get_or_init(|| Standing::of(self.read().unwrap_or_else(|why| panic!("{why}"))))
+/// The cells of `file`, its runs going as `runs` say, in the stored form.
+fn read(file: &File, runs: &Knobs) -> Result<Vec<u32>, String> {
+    let cells = Runs::read(&file.all()?, runs).map_err(|why| format!("{file:?}: {why}"))?;
+    let mut words = vec![];
+    cells.iter().for_each(|c| c.write(&mut words));
+    match volume::breaches(&cells).iter().position(|&b| b != 0) {
+        Some(k) => Err(format!("{file:?}: cell {:?} is set twice", cells[k].cell)),
+        None => Ok(words),
     }
 }
 
 #[mr_macros::functions]
 impl NodeInstance {
-    /// The cells asked for.
+    /// Those of the cells asked for its readers have not; to readers begun over all they held.
     #[function(gives = Out::cells)]
-    fn cells(&self, asked: Option<&world_state::Value>) -> volume::Value {
-        elements(&self.standing().cells(asked))
+    fn cells(&mut self, asked: Option<&world_state::Value>, timer: &Timer, anew: &Anew) -> volume::Value {
+        timer.never();
+        elements(&if anew.is() { self.cells.all() } else { self.cells.give(asked, 1) })
     }
 
-    /// What is given with those cells.
+    /// Which boxes they hold with that.
     #[function(gives = Out::told)]
-    fn told(&self, asked: Option<&world_state::Value>) -> world_state::Value {
-        self.standing().told(asked)
+    fn told(&self) -> world_state::Value {
+        self.cells.told()
     }
 }
 
@@ -60,7 +49,13 @@ pub fn node() -> Node {
         files: vec![FILE],
         ..Node::new(mr_core::instance_maker(|k: &Knobs| {
             let runs = Knobs { values: Runs::KNOBS.iter().map(|d| (d.name, k.get(d.name))).collect(), ..Knobs::default() };
-            Box::new(NodeInstance { file: k.file(FILE.name), runs, cells: OnceLock::new() })
+            let file = k.file(FILE.name);
+            let all = move || read(&file, &runs).unwrap_or_else(|why| panic!("{why}"));
+            let begins = move || {
+                let all = all();
+                Box::new(move || all.clone()) as crate::Feed
+            };
+            Box::new(NodeInstance { cells: Living::of(Box::new(begins), volume::port) })
         }))
     })
 }

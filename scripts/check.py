@@ -1191,7 +1191,7 @@ def node(name, record, gate=False):
     units = f"{layout.PARTS}/nodes/{laid[name][0]}/tests/{name}.rs"
     files += [ROOT / units] if (ROOT / units).is_file() else []
     if gate and (left := [f"{p.relative_to(ROOT)}:{n}" for p in files
-                          for n, l in enumerate(p.read_text().splitlines(), 1) if "// NEW(" in l]):
+                          for n, l in enumerate(p.read_text(errors="replace").splitlines(), 1) if "// NEW(" in l]):
         sys.exit(f"node {name}: FAILED: copied places still to be rewritten: {', '.join(left)}")
     stages = []
     began = [time.monotonic()]

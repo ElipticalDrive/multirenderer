@@ -68,7 +68,7 @@ pub fn NAME(&self, choices: C, extent: [u32; 2], ROLE: .., ROLE: ..) -> ..
   (`.work()`).
 - `&self` writes nothing; `&mut self` may write the node instance, and may then give nothing
   (`#[function]`). `afresh`: it makes the state from its inputs alone, and is not run again while they
-  stand. `chooses = Samplings { .. }`: it chooses the samplings of a run. `truth_of = Out::ROLE`: it gives
+  stand; with `&self`, it reads nothing of what `&mut self` writes there. `chooses = Samplings { .. }`: it chooses the samplings of a run. `truth_of = Out::ROLE`: it gives
   the truth of that output.
 - `pub`: its code is built together with that of its neighbours. A signature without a body is a function
   with code in WGSL alone. A method marked `#[state]` is one of

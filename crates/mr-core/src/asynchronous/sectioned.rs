@@ -1203,7 +1203,9 @@ impl Split {
             // Told, one that keeps something gives them again too ([`crate::Anew`]), whatever it is
             // made of.
             if whole.takes_anew(m) {
-                let callers = self.gives.iter().filter(|_| self.callers.instances.iter().any(|n| n.id == instances[m].id));
+                // Where it arrives, by its own name, it is not made.
+                let here = |n: &InstanceSpec| n.id == instances[m].id && !self.arrivals.iter().any(|a| a.instance == n.id);
+                let callers = self.gives.iter().filter(|_| self.callers.instances.iter().any(here));
                 let held = self.parts.iter().filter(|p| p.instances.contains(&instances[m].id)).map(|p| p.shared.clone());
                 return held.chain(callers.map(|g| g.shared.clone())).collect();
             }
