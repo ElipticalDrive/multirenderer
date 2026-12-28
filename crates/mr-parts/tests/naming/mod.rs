@@ -1,8 +1,8 @@
 //! The naming rule of the binding tests, shared by `binding.rs` (over the whole tree) and
 //! `node.rs` (for one part): code outside a part's directory never names it (an edge type
 //! may be named by nodes, node types, worlds and renderers' sources, an API by nodes and edge
-//! types, a node type by renderers' sources and by what lies in its directory, its nodes, and
-//! a generator by the edge types and elements, which list the generators making their values, and by
+//! types, a world by nodes, which make it inside a pipeline, a node type by renderers' sources and
+//! by what lies in its directory, its nodes, and a generator by the edge types and elements, which list the generators making their values, and by
 //! nodes, which may share its code).
 //! "Names" means, in code (comments and text for people left out, see [`code_of`]): the string
 //! `"name"`, or `name` joined to a path by `::`, or a node's Rust value (`Type::Name`).
@@ -287,6 +287,7 @@ pub fn violations_of(root: &Path, only: Option<(&str, &str)>) -> Vec<String> {
                 // the values fed, which may be another's of values of its own.
                 "edges" => under("nodes") || under("worlds") || source || under("edges") && file.ends_with("fed.rs"),
                 "apis" => under("nodes") || under("edges"),
+                "worlds" => under("nodes"),
                 "nodes" => source,
                 // An element listing its generators may be the library's own (`src/`).
                 NODE if part.place() == "generators" => under("edges") || under("nodes") || under("src"),

@@ -10,18 +10,18 @@ What its parts hold: [lights, media, textures](world-parts.md).
 - Only what supplies an authoritative world can give a measure of completeness, and only where that
   world may be compared with another (owner, 2026-12-24).
 - **◇** Which world feeds an input is chosen by whatever uses the renderer (its pipeline's code, the
-  worker, a viewer, a command, a test), never by the pipeline. There is no default world: where
-  several worlds could feed an input and none is chosen, the input is refused, naming it and those
-  worlds; where one could, it does.
+  worker, a viewer, a command, a test); a world made inside is chosen as any node is, by the
+  pipeline. There is no default world for an input: where several worlds could feed one and none is
+  chosen, the input is refused, naming it and those worlds; where one could, it does.
 - The world keeps the data of what it ideally looks like (the colours of its materials, its sky, its
   lights), itself or in an entity it owns; it is a shading node's contract to render that
   accurately. A world may hold whatever kinds of data it wants; where it lacks some, the nodes that
   need them cannot be supported, since nothing provides their inputs (owner, 2026-11-30).
 - The world is one edge that contains the edges describing its parts, each of an edge type of its
-  own: volume, meshes, materials and lighting. A pipeline has one world input, the world's changes
-  arriving with it; a node states which parts it reads, as with any type's parts given on demand,
-  and a part no node reads costs nothing. What the world uses of each part it states itself, by the
-  rule of features.
+  own: volume, meshes, materials and lighting. A pipeline has at most one world input, the world's
+  changes arriving with it; a node states which parts it reads, as with any type's parts given on
+  demand, and a part no node reads costs nothing. What the world uses of each part it states itself,
+  by the rule of features.
 - A world's storage follows the features the view requests and need do nothing that is not
   requested. It states what it supports, which meets or exceeds what the view requests.
 

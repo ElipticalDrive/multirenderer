@@ -9,12 +9,12 @@
 //!   an output of every box named `said`; until then [`Interface::open`] alone gives words, and any
 //!   other refusal is told by its answer ([`Refused`]).
 //! - A box going on from another's state will be given that one as `from`; any but none is refused.
-//! - The functions a host gives a box (a file by name, a device, news of a port) will be handed to
-//!   [`Interface::open`]: a pipeline calls none today, so none is asked for.
+//! - Of the functions a host gives a box ([`Host`]) there is the one that lends a file to read; one
+//!   to write, a device and news of a port will stand beside it.
 //!
 //! **Threads**: any thread may call. The calls of one box wait for each other, so a value put while
 //! another thread takes one enters after that run.
-use std::{ffi::c_void, slice};
+use std::{ffi::c_void, mem::MaybeUninit, slice};
 
 mod listing;
 mod load;
@@ -206,6 +206,108 @@ impl Text {
     }
 }
 
+/// A file lent to a box: whoever is given it has it until it is dropped, which tells the host, once.
+#[repr(C)]
+pub struct File {
+    owner: *mut c_void,
+    size: u64,
+    read: unsafe extern "C" fn(owner: *const c_void, at: u64, into: *mut u8, len: usize) -> bool,
+    release: extern "C" fn(*mut c_void),
+}
+
+// SAFETY: a file's owner may be sent and shared ([`File::owning`]), and nothing else is reached.
+unsafe impl Send for File {}
+// SAFETY: as above; its owner is only read.
+unsafe impl Sync for File {}
+
+/// What a host reads a file it lends by, wherever it has it.
+pub trait Bytes: Send + Sync {
+    /// How many bytes it has.
+    fn size(&self) -> u64;
+    /// Fills `into` with those from the byte `at` on; whether it did.
+    fn read(&self, at: u64, into: &mut [u8]) -> bool;
+}
+
+unsafe extern "C" fn read<T: Bytes>(owner: *const c_void, at: u64, into: *mut u8, len: usize) -> bool {
+    // SAFETY: made of a box of a `T` by `File::owning`, and `into` has room for `len` bytes, set.
+    let (owner, into) = unsafe { (&*owner.cast::<T>(), slice::from_raw_parts_mut(into, len)) };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| owner.read(at, into))).unwrap_or(false)
+}
+
+impl File {
+    /// The file `owner` reads.
+    pub fn owning<T: Bytes + 'static>(owner: T) -> File {
+        let size = owner.size();
+        File { owner: Box::into_raw(Box::new(owner)).cast(), size, read: read::<T>, release: dropped::<T> }
+    }
+}
+
+impl Bytes for File {
+    fn size(&self) -> u64 {
+        self.size
+    }
+    fn read(&self, at: u64, into: &mut [u8]) -> bool {
+        // SAFETY: its owner stands until it is dropped, and `into` is as long as is said.
+        unsafe { (self.read)(self.owner, at, into.as_mut_ptr(), into.len()) }
+    }
+}
+
+impl Drop for File {
+    fn drop(&mut self) {
+        (self.release)(self.owner);
+    }
+}
+
+/// What a host gives a box as it opens: what the box may ask of it until it is closed, from any
+/// thread.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Host {
+    ctx: *const c_void,
+    /// Lends the file `name` (`INSTANCE.FILE`) into `into`, written only where it says it does:
+    /// where it has none of that name, a node instance reading it is refused.
+    file: unsafe extern "C" fn(ctx: *const c_void, name: Text, into: *mut File) -> bool,
+}
+
+// SAFETY: what `ctx` leads to is shared ([`Lends`]), and nothing else is reached.
+unsafe impl Send for Host {}
+// SAFETY: as above.
+unsafe impl Sync for Host {}
+
+/// What gives a host's files by their names.
+pub type Lends = dyn Fn(&str) -> Option<File> + Send + Sync;
+
+unsafe extern "C" fn lend(ctx: *const c_void, name: Text, into: *mut File) -> bool {
+    // SAFETY: made of such a function by `Host::lending`, which stands as long as the box is open;
+    // the name stands during the call.
+    let (lends, name) = unsafe { (&*ctx.cast::<Box<Lends>>(), name.read()) };
+    let file = name.ok().and_then(|name| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| lends(&name))).ok()?);
+    // SAFETY: the box has room there for a file.
+    file.map(|file| unsafe { into.write(file) }).is_some()
+}
+
+impl Host {
+    /// The host whose files `lends` gives.
+    ///
+    /// # Safety
+    /// `lends` stays where it is until every box given this is closed.
+    // The box it lies in has the plain address the host keeps; what it holds, a trait's, has none.
+    #[allow(clippy::borrowed_box)]
+    pub unsafe fn lending(lends: &Box<Lends>) -> Host {
+        Host { ctx: (lends as *const Box<Lends>).cast(), file: lend }
+    }
+
+    /// Its file `name`, if it has one.
+    ///
+    /// # Safety
+    /// The box it was given to is open, or opening.
+    pub unsafe fn file(&self, name: &str) -> Option<File> {
+        let mut into = MaybeUninit::uninit();
+        // SAFETY: the name stands during the call, `into` has room, and it is written where so said.
+        unsafe { (self.file)(self.ctx, Text::of(name), into.as_mut_ptr()).then(|| into.assume_init()) }
+    }
+}
+
 /// What stands behind the pointer to an open box: known to the box alone.
 #[repr(C)]
 pub struct Open {
@@ -219,9 +321,10 @@ pub struct Interface {
     pub key: u64,
     /// What the box says of itself, nothing of it opened: its ports ([`listing()`]), as text.
     pub listing: extern "C" fn() -> Value,
-    /// Opens it: `given` the run's own configuration, a line `NAME=VALUE` each; `from` none (null).
+    /// Opens it: `host` what it may ask of whoever runs it, `given` the run's own configuration, a
+    /// line `NAME=VALUE` each; `from` none (null).
     /// Null where it does not open: then, and only then, `why` is written.
-    pub open: unsafe extern "C" fn(given: Text, from: *mut Open, why: *mut Value) -> *mut Open,
+    pub open: unsafe extern "C" fn(host: Host, given: Text, from: *mut Open, why: *mut Value) -> *mut Open,
     /// Gives input `port` the value `value`, which the box drops, taken or refused.
     pub put: unsafe extern "C" fn(open: *mut Open, port: u32, value: Value) -> u32,
     /// Takes output `port`'s next value into `into`, written only where the answer is [`DONE`]:

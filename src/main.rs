@@ -160,6 +160,8 @@ const USAGE: &str = "usage (RENDERER: a shipped renderer's name, as spine; edit 
                                                e.g. world.size=48 world.edits=24)
   --world=NAME                                 the world fed to every input node of a type it
                                                feeds; needed where several worlds could feed one
+  --file=INSTANCE.FILE=PATH                    the file on disk a node instance reads as its file
+                                               FILE; one it is given none for is refused
   WxH                                          the frame's size, given to each input node of a
                                                type that gives a width and height (default: the
                                                renderer's own)
@@ -199,6 +201,7 @@ const USAGE: &str = "usage (RENDERER: a shipped renderer's name, as spine; edit 
 /// commands it is given to (`worker` is what `run` and `fly` start with every option given).
 const OPTIONS: &[(&str, &[&str])] = &[
     ("--option=NAME=VALUE", &["run", "show", "fly", "time", "readback", "worker"]),
+    ("--file=INSTANCE.FILE=PATH", &["run", "show", "fly", "time", "readback", "worker"]),
     ("--world=NAME", &["run", "show", "fly", "time", "readback", "worker"]),
     ("--cap=FPS", &["fly", "time", "worker"]),
     ("--want=FPS", &["fly", "time", "worker"]),
@@ -421,7 +424,15 @@ fn shipped(name: &str) -> Result<mr_parts::Written, String> {
 /// holding no effect: the step alone that brings a picture of another size to the view's.
 fn built(name: &str, settings: &Settings) -> Result<Assembled, String> {
     let of = shipped(name)?;
-    Builder::new(move |settings| of.assembled_with(settings)).build(settings, Some(&Chain::default()))
+    let mut made = Builder::new(move |settings| of.assembled_with(settings)).build(settings, Some(&Chain::default()))?;
+    made.library.lend(mr_core::Host::of_paths(&files()?)?);
+    Ok(made)
+}
+
+/// The files given as `--file=INSTANCE.FILE=PATH`, by the names node instances ask for them by.
+fn files() -> Result<Vec<(String, std::path::PathBuf)>, String> {
+    let given = std::env::args().filter_map(|a| a.strip_prefix("--file=").map(str::to_string));
+    given.map(|a| a.split_once('=').map(|(name, path)| (name.to_string(), path.into())).ok_or(format!("`--file={a}` is not --file=INSTANCE.FILE=PATH"))).collect()
 }
 
 /// The pipeline of the shipped renderer named `name`, given the settings given, as compiled

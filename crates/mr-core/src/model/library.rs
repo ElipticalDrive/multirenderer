@@ -52,6 +52,8 @@ pub struct Library {
     /// What the code of its parts is, as the build derived it ([`Library::code`]): shared with
     /// its copies until one changes it.
     code: std::sync::Arc<crate::far::Code>,
+    /// What whoever compiles with it lends the nodes ([`Library::lend`]).
+    host: crate::Host,
 }
 
 /// A copy keeps the identity (its lists are the same) and with it every declaration made so
@@ -65,6 +67,7 @@ impl Clone for Library {
         copy.choices = self.choices.clone();
         copy.identity = self.identity;
         copy.code = self.code.clone();
+        copy.host = self.host.clone();
         copy.made = self.made.lock().unwrap_or_else(|e| e.into_inner()).clone().into();
         copy.declared = self.declared.lock().unwrap_or_else(|e| e.into_inner()).clone().into();
         copy
@@ -82,7 +85,7 @@ impl Library {
     pub fn new(nodes: Vec<(&'static str, MakeNode)>, types: Vec<(&'static str, MakeNodeType)>, apis: Vec<(&'static str, crate::ApiDecl)>) -> Library {
         let identity = new_identity();
         let (made, declared, made_count) = Default::default();
-        Library { nodes, types, edges: vec![], apis, choices: vec![], identity, made, declared, made_count, code: Default::default() }
+        Library { nodes, types, edges: vec![], apis, choices: vec![], identity, made, declared, made_count, code: Default::default(), host: Default::default() }
     }
 
     /// It, its edge types being `edges`, by name, each with a port of every type it declares.
@@ -183,6 +186,17 @@ impl Library {
     pub fn choices_mut(&mut self) -> &mut Vec<(&'static str, crate::Choice)> {
         self.identity = new_identity();
         &mut self.choices
+    }
+
+    /// What is compiled with it, and with its copies, is lent what `host` has from now on: the files
+    /// its nodes state ([`Node::files`]).
+    pub fn lend(&mut self, host: crate::Host) {
+        self.host = host;
+    }
+
+    /// What it lends.
+    pub(crate) fn host(&self) -> &crate::Host {
+        &self.host
     }
 
     /// How many node declarations this library has made so far (a copy starts at zero:

@@ -25,6 +25,8 @@ pub struct Node {
     pub own: OwnFacts,
     /// Its knobs, in order.
     pub knobs: Vec<KnobDecl>,
+    /// The files it reads, each lent by whoever runs the pipeline ([`crate::Host`]), in order.
+    pub files: Vec<crate::FileDecl>,
     /// Its functions, in order (a function is named by its index here).
     pub functions: Vec<FnDecl>,
     /// Makes a node in the dynamic code: its state, and its code for a native API.
@@ -522,6 +524,7 @@ impl Node {
             outputs: vec![],
             own: OwnFacts::default(),
             knobs: vec![],
+            files: vec![],
             functions: vec![],
             new,
             code: vec![],

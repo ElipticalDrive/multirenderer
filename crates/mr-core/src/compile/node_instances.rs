@@ -340,7 +340,9 @@ pub(super) fn make_instances<'a>(
         m.homeless.extend(homeless.then_some(n));
         m.feature_own.extend(own.iter().enumerate().filter(|&(f, &k)| f != k).map(|(f, &k)| ((n, f), k)));
         let engines = chosen.iter().map(|&(device, api)| m.engine(devices.slots[device].name, &lib.apis()[api])).collect();
-        add_instance(&mut m, given, spec, decl.clone(), knobs.clone(), engines);
+        let knobs = Knobs { files: lib.host().lent(&spec.id, &decl.files), ..knobs.clone() };
+        m.misfits.extend(crate::Host::lacking(&knobs.files).map(|why| (n, Invalid::new(Why::MissingInput, &spec.id, why))));
+        add_instance(&mut m, given, spec, decl.clone(), knobs, engines);
     }
     m
 }

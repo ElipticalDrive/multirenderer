@@ -7,6 +7,8 @@
 //! output no one ever took is left where it was made, on its device. What a box takes on a device
 //! has its handle as this library's back end holds it ([`mr_core::Buf`]).
 //!
+//! The files its nodes read ([`mr_core::Node::files`]) are lent by whoever opens it ([`Host`]).
+//!
 //! [`crate::host::build_box`] makes the file of a pipeline's source; [`around`] opens one around a
 //! pipeline this process compiled.
 use std::{
@@ -16,7 +18,7 @@ use std::{
 };
 
 pub use mr_box::Interface;
-use mr_box::{DEVICE, DONE, FAILED, HOST, KEY, Knob, NO_PORT, NOTHING, Open, Port, Running, Side, Text, Value, WRONG_TYPE, WRONG_VALUE};
+use mr_box::{Bytes as _, DEVICE, DONE, FAILED, HOST, Host, KEY, Knob, NO_PORT, NOTHING, Open, Port, Running, Side, Text, Value, WRONG_TYPE, WRONG_VALUE};
 pub use mr_core::pipeline::Builder;
 use mr_core::{
     BuiltPipeline, CompiledPipeline, InputElement, Library, Options,
@@ -214,7 +216,28 @@ extern "C" fn listing<S: Source>() -> Value {
     Value::text(mr_box::listing(&contained(|| assembled::<S>().and_then(|a| ports(&a.pipeline, &a.library)))))
 }
 
-unsafe extern "C" fn open<S: Source>(given: Text, from: *mut Open, why: *mut Value) -> *mut Open {
+/// A file whoever opened the box lent, as a node reads it.
+struct Lent(mr_box::File);
+
+impl mr_core::Bytes for Lent {
+    fn size(&self) -> u64 {
+        self.0.size()
+    }
+    fn read(&self, at: u64, into: &mut [u8]) -> Result<(), String> {
+        self.0.read(at, into).then_some(()).ok_or_else(|| "it cannot be read".into())
+    }
+}
+
+/// The files `host` lends, for a library a pipeline is compiled with.
+fn lent(host: Host) -> mr_core::Host {
+    mr_core::Host::new(move |name| {
+        // SAFETY: a pipeline asks as it is compiled, which is while its box opens or is open.
+        let file = unsafe { host.file(name) }?;
+        Some(Arc::new(Lent(file)) as Arc<dyn mr_core::Bytes>)
+    })
+}
+
+unsafe extern "C" fn open<S: Source>(host: Host, given: Text, from: *mut Open, why: *mut Value) -> *mut Open {
     let opened = contained(|| {
         if !from.is_null() {
             return Err("`from` is a box, and none goes on from another's state yet: only null is taken".into());
@@ -222,7 +245,8 @@ unsafe extern "C" fn open<S: Source>(given: Text, from: *mut Open, why: *mut Val
         // SAFETY: the caller's text stands during the call.
         let given = unsafe { given.read() }?;
         let options = given.lines().filter(|l| !l.is_empty()).try_fold(Options::default(), |o, line| o.with_word(line))?;
-        let a = assembled::<S>()?;
+        let mut a = assembled::<S>()?;
+        a.library.lend(lent(host));
         let ports = ports(&a.pipeline, &a.library)?;
         Boxed::new(CompiledPipeline::compile_with(&a.pipeline, &a.library, options).map_err(|e| said(&e))?, ports)
     });

@@ -17,13 +17,15 @@
 - The renderer only renders (owner, 2026-12-09). The Rust program that uses it talks to it through
   the input nodes and receives its results through the output nodes; an edge that carries both ways,
   as the world's does ([Loading a world in parts](world.md)), carries back through its input node.
-  The renderer does no post-processing and generates nothing.
-- Camera, time and the world with its changes enter through the boundary, and nothing reaches a node
-  by another route. A pipeline cannot and should not generate its own world: the world and the
-  camera data are inputs to the renderer (owner, 2026-11-30). A renderer pipeline changes neither
-  the world nor the view: it converts them into another form (owner, 2026-12-07). A node may give a
-  second view beside the one handed in, of another size with the same camera, to render smaller and
-  enlarge afterwards (owner, 2026-12-24).
+  The renderer does no post-processing.
+- Camera, time and a world handed in with its changes enter through the boundary, and nothing
+  outside reaches a node by another route. A world may also be made inside the pipeline: what makes
+  it is an ordinary node, its settings that node's knobs, and it is asked and answers by its edge
+  as any world is. A file such a node reads is lent by whoever runs the pipeline, by the name it
+  asks for; without it the pipeline is refused, naming the file (the architect, 2026-12-28). A
+  pipeline changes neither the world nor the view given: it converts them into another form (owner,
+  2026-12-07). A node may give a second view beside the one handed in, of another size with the same
+  camera, to render smaller and enlarge afterwards (owner, 2026-12-24).
 
 ### G9 Input nodes, output nodes and the view
 
@@ -57,8 +59,9 @@
   node accepts, or prepares it for the viewer's convenience, is a knob of the view input, work of
   the editor's side, never a node instance of the renderer: the view input describes which view
   inside the world is rendered. The day (hour, latitude, day of the year) describes the world to be
-  rendered, so it is a knob of the world input (owner, 2026-12-08); a world's sky and lights
-  following it are the editor setting the pipeline's inputs by itself, no part of the pipeline.
+  rendered, so it is a knob of the world input (owner, 2026-12-08), or of the node making the world;
+  a world's sky and lights following it from outside are the editor setting the pipeline's inputs by
+  itself, no part of the pipeline.
 - The size of a render is a knob of the view, arriving with the view's data at its input node, and
   is agnostic to where the picture is used. Nothing states a display's size: fitting the picture to
   a window or a screen is done by whoever shows it. Changing the size may require a rebuild. The

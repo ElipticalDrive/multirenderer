@@ -112,7 +112,13 @@ impl CompiledPipeline {
             None => match self.unswitched(instance, knob) {
                 Some(why) => return Err(why),
                 None if waits && self.waits_for_code(instance, knob, value) => return Ok(()),
-                None => self.change_knob(instance, knob, value).map(|()| false)?,
+                None => {
+                    self.change_knob(instance, knob, value)?;
+                    for reader in self.filled_by(instance) {
+                        self.start_over_once(&reader)?;
+                    }
+                    false
+                }
             },
         };
         self.unchanged.run_anew();
@@ -122,6 +128,50 @@ impl CompiledPipeline {
             self.knobs_changed();
         }
         Ok(())
+    }
+
+    /// The node instances holding state made of the changes node instance `instance` gives, directly
+    /// or through node instances holding none, where it makes them of nothing: made otherwise from
+    /// now on they are all there is again, so that state begins over with them. Those made of what
+    /// it reads go on from what was given, the state holding what was made before too.
+    fn filled_by(&self, instance: &str) -> Vec<String> {
+        let Source::BuiltPipeline(s) = &self.source else { return vec![] };
+        // Asked cheaply first: hardly any gives changes.
+        let gives = |c: &crate::Node| c.outputs.iter().any(|p| p.changes.is_some() || p.has_members());
+        let Some(c) = crate::split::node_of(s, &self.lib, instance).filter(gives) else { return vec![] };
+        if s.edges.iter().any(|e| e.to.instance == instance && !crate::asking::hears(&e.to, &c)) {
+            return vec![];
+        }
+        let Ok(whole) = crate::members::through(s, &self.lib, crate::members::Through::Members) else { return vec![] };
+        let node = |id: &str| whole.library.node(&whole.pipeline.instances.iter().find(|n| n.id == id)?.node);
+        // Whether the member `path` of what `p` carries, or all of it where that is empty, is changes.
+        fn changes(p: &crate::Port, path: &str) -> bool {
+            let mut steps = path.split('.').filter(|s| !s.is_empty()).map(|s| p.parts.as_ref()?.parts.iter().position(|t| t.name == s));
+            match steps.next() {
+                None => p.changes.is_some(),
+                Some(None) => false,
+                Some(Some(k)) => changes(&p.member(k), path.trim_start_matches('.').split_once('.').map_or("", |s| s.1)),
+            }
+        }
+        let (mut from, mut found, mut i) = (vec![instance.to_string()], vec![], 0);
+        while i < from.len() {
+            let at = from[i].clone();
+            let giver = node(&at);
+            for e in whole.pipeline.edges.iter().filter(|e| e.from.instance == at) {
+                let of = |p: &crate::Port| e.from.port.strip_prefix(p.name).filter(|r| r.is_empty() || r.starts_with('.')).is_some_and(|r| changes(p, r));
+                let changes = giver.as_ref().is_some_and(|c| c.outputs.iter().any(of));
+                let to = &e.to.instance;
+                let Some(reader) = node(to).filter(|_| changes && to != instance && !found.contains(to)) else { continue };
+                let holds = reader.functions.iter().any(|f| f.writes.contains(&crate::Write::State));
+                if holds {
+                    found.push(to.clone());
+                } else if !from.contains(to) {
+                    from.push(to.clone());
+                }
+            }
+            i += 1;
+        }
+        found
     }
 
     /// Node instance `instance` of `pipeline`, this pipeline's, of `c`, goes on with the strategy

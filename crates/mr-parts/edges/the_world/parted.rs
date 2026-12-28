@@ -20,7 +20,7 @@
 //! anew by other settings nothing is given yet: it says from which value on what it gave before is no
 //! more ([`Mark::LetGo`]), so who asks for a world in pieces asks for all of it again.
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, atomic::{AtomicU32, Ordering::Relaxed}};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, atomic::{AtomicU32, Ordering::Relaxed}};
 use std::thread::JoinHandle;
 
 use mr_core::Element;
@@ -652,6 +652,88 @@ impl<P: Piece> OfFeed<P> {
             made.reach(&self.asked);
             self.made = Some(made);
         }
+    }
+}
+
+/// A world made as a whole and standing from then on, given by a node inside a pipeline as its
+/// readers ask over the edge: all of it while none says what it wants, else by [`Parted`] every box
+/// their wish names and it has. It keeps nothing of who asks, so what it gives follows from the
+/// wish alone: a node made of it holds no state, and readers begun over are given it again.
+pub struct Standing<P: Piece = Change> {
+    /// All of it, as changes from nothing.
+    all: Vec<u32>,
+    /// It by its places, once a box of it was asked for.
+    kept: OnceLock<Arc<Mutex<P::Kept>>>,
+    /// The last wish and what answers it.
+    last: Mutex<Option<(Vec<u32>, Answered)>>,
+}
+
+/// What answers a wish: the changes, and what is said of them.
+type Answered = (Arc<Vec<u32>>, world_state::Value);
+
+/// Pieces that stand, as a provider: it has every box.
+struct Stands<P: Piece>(Arc<Mutex<P::Kept>>);
+
+impl<P: Piece> Stands<P> {
+    fn all(&self) -> MutexGuard<'_, P::Kept> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl<P: Piece> Provider<P> for Stands<P> {
+    fn give(&mut self, asked: &Entry) -> Answer<P> {
+        Answer::Has(self.all().within((asked.lo, asked.hi)))
+    }
+    fn beside(&mut self, held: &P::Kept) -> Vec<P> {
+        self.all().beside(held)
+    }
+    fn first(&self, within: Cuboid, side: i32, known: &dyn Fn(Cuboid) -> bool) -> Option<Cuboid> {
+        self.all().first(within, side, known)
+    }
+}
+
+impl<P: Piece> Standing<P> {
+    /// The world `all` is, in the stored form of changes from nothing.
+    pub fn of(all: Vec<u32>) -> Standing<P> {
+        Standing { all, kept: OnceLock::new(), last: Mutex::new(None) }
+    }
+
+    /// What its readers are to have by `asked`, what they say (none: nobody says anything).
+    pub fn cells(&self, asked: Option<&world_state::Value>) -> Vec<u32> {
+        asked.map_or_else(|| self.all.clone(), |asked| self.answered(asked).0.to_vec())
+    }
+
+    /// What is said of that.
+    pub fn told(&self, asked: Option<&world_state::Value>) -> world_state::Value {
+        asked.map_or_else(world_state::Value::default, |asked| self.answered(asked).1)
+    }
+
+    /// What answers the wish `asked`, one in which nothing is said yet too.
+    fn answered(&self, asked: &world_state::Value) -> Answered {
+        let state = asked.state();
+        let said = state.as_ref().map_or(vec![], State::words);
+        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, answered)) = last.as_ref().filter(|(of, _)| *of == said) {
+            return answered.clone();
+        }
+        let kept = self.kept.get_or_init(|| {
+            let mut kept = P::Kept::default();
+            kept.takes(&self.all);
+            Arc::new(Mutex::new(kept))
+        });
+        let world = Stands::<P>(kept.clone());
+        // What its readers let go they may hold still, in no box they want: it is said gone.
+        let boxes = |mark| state.iter().flat_map(|s| &s.entries).filter(move |e| e.mark == mark && e.info == 0).map(|e| (e.lo, e.hi));
+        let wanted: Vec<Cuboid> = boxes(Mark::Wanted).collect();
+        let let_go = boxes(Mark::LetGo).flat_map(|b| world.all().within(b));
+        let held = words(let_go.filter(|p| !wanted.iter().any(|b| lies_in(p, b))));
+        let count = state.as_ref().map_or(0, |s| s.serial);
+        let mut parted = Parted::after(vec![Box::new(world)], After { held, count }, Clock::default()).at_once(usize::MAX);
+        parted.less = true;
+        parted.in_parts(true);
+        parted.wanted(&said);
+        let answered = (Arc::new(parted.next(true)), world_state::collect(parted.told()));
+        last.insert((said, answered)).1.clone()
     }
 }
 

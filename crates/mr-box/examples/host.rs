@@ -3,6 +3,7 @@
 //!
 //! `host FILE [STEP...]`, a step one argument:
 //! - `list`: the box's listing;
+//! - `file NAME PATH`: lends every box opened from then on the bytes in PATH as its file NAME;
 //! - `open GIVEN...`: opens it (closing the one open), given each `NAME=VALUE`;
 //! - `put PORT FILE [LIKE]`: gives input PORT the words in FILE, said to be of the type of the port
 //!   LIKE (PORT itself where it is not said);
@@ -19,7 +20,7 @@ use std::{
     },
 };
 
-use mr_box::{DEVICE, HOST, Loaded, Running, Side, Value, listing};
+use mr_box::{Bytes, DEVICE, File, HOST, Loaded, Running, Side, Value, listing};
 
 /// Words given a box, counted as it lets go of them.
 struct Counted(Vec<u32>, Arc<AtomicUsize>);
@@ -36,7 +37,22 @@ impl Drop for Counted {
     }
 }
 
+/// Bytes a box may read.
+struct Held(Arc<Vec<u8>>);
+
+impl Bytes for Held {
+    fn size(&self) -> u64 {
+        self.0.len() as u64
+    }
+    fn read(&self, at: u64, into: &mut [u8]) -> bool {
+        let from = self.0.get(at as usize..).and_then(|from| from.get(..into.len()));
+        from.map(|from| into.copy_from_slice(from)).is_some()
+    }
+}
+
 struct Host {
+    /// The files lent, by name.
+    files: Vec<(String, Arc<Vec<u8>>)>,
     of: Loaded,
     open: Option<Running>,
     /// The words given to boxes, and of these how many were let go of.
@@ -59,8 +75,15 @@ impl Host {
             ["list"] => Ok(listing(&Ok(self.of.ports.clone())).trim_end().into()),
             ["open", ref given @ ..] => {
                 self.open = None;
-                self.open = Some(self.of.open(&given.join("\n"))?);
+                let files = self.files.clone();
+                let lends = move |name: &str| files.iter().rev().find(|f| f.0 == name).map(|f| File::owning(Held(f.1.clone())));
+                self.open = Some(self.of.open_lending(&given.join("\n"), Box::new(lends))?);
                 Ok("open".into())
+            }
+            ["file", name, path] => {
+                let bytes = fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+                self.files.push((name.into(), Arc::new(bytes)));
+                Ok("lent".into())
             }
             ["put", port, file, ref like @ ..] => {
                 let bytes = fs::read(file).map_err(|e| format!("{file}: {e}"))?;
@@ -103,7 +126,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut host = Host { of, open: None, given: 0, let_go: Arc::default() };
+    let mut host = Host { files: vec![], of, open: None, given: 0, let_go: Arc::default() };
     for step in args {
         match host.step(&step) {
             Ok(said) => println!("{said}"),

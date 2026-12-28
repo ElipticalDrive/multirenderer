@@ -597,7 +597,7 @@ impl Feed {
         let line = self.0.lock();
         let read = self.1.iter().filter_map(|key| Some((&key.0, line.queues.get(key).filter(|q| !q.unread && !q.runs_nobody())?)));
         read.map(|(instance, q)| match line.newest(instance) {
-            Some(first) => (q.number.1 >= first).then_some(true),
+            Some(first) => (q.number.1 >= first && !q.lacks()).then_some(true),
             None => Some(false),
         }).try_fold(true, |all, one| Some(all && one?))
     }

@@ -27,7 +27,7 @@ pub const fn knobs(default: Day) -> [KnobDecl; 3] {
 }
 
 /// The day the world's input node states as its default, the one a world is fed at before its knobs act.
-const SHOWN: Day = Day { hour: 12.0, latitude: 45.0, day: 80.0 };
+pub(crate) const SHOWN: Day = Day { hour: 12.0, latitude: 45.0, day: 80.0 };
 
 /// The day as knobs of the world's input node: the hour, latitude and day the world is shown
 /// at, acting on its lights ([`follow`]).
@@ -41,7 +41,7 @@ const fn input_knob(i: usize) -> InputKnob {
 /// day feeds, the list's first ([`super::feed`]) where it is a direction light, made the whole
 /// [`sun_light`] of that day at its own size; every other light, the world's own of any kind,
 /// left as it is. Made from the knobs' values alone, so made twice it is the same.
-fn follow(words: &mut [u32], at: usize, knobs: &[(&str, f64)]) {
+pub(crate) fn follow(words: &mut [u32], at: usize, knobs: &[(&str, f64)]) {
     let light = Light::read(words);
     if at != 0 || light.kind != LightKind::Direction {
         return;

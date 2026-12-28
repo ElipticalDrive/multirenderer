@@ -109,7 +109,7 @@ const NODE: ThingKind = ThingKind {
         "FnDecl", "Shape", "KnobShape", "Samplings", "StatedSteps", "OwnFacts", "DynInstance", "AsAny", "Io", "InstanceRef", "Group",
         "Choices", "AtRun", "No", "On", "Off", "Signature", "Formed", "Chooses", "HoldsParts", "Timer",
         "Nearest", "Unique", "Combined", "Emitted", "InGrid",
-        "Defined", "Held", "OpenCalls",
+        "Defined", "Held", "OpenCalls", "FileDecl", "File", "Bytes", "Host",
     ],
     all: nodes,
     promises: &[

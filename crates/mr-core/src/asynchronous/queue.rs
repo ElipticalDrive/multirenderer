@@ -557,16 +557,26 @@ impl Queue {
         mark
     }
 
+    /// Whether state made of the changes it takes here lacks some given here, under a number it may
+    /// have taken already: what it is owed again, waiting or still to be made. A value kept is none.
+    pub(super) fn lacks(&self) -> bool {
+        let again = |p: &Place| !p.mark.kept && p.mark.number.1 <= self.number.1;
+        self.of_changes() && (self.owed.is_some() || self.values.iter().any(again))
+    }
+
     /// Whether the section is to be given again what was given here.
     pub(super) fn is_owed(&self) -> bool {
         self.owed.is_some() && self.again.is_none() && self.values.is_empty()
     }
 
-    /// It goes on as the queue `now` of a pipeline compiled anew: read as that says.
+    /// It goes on as the queue `now` of a pipeline compiled anew: read as that says, of as many
+    /// outputs, where each is read not known until its section took a value of them.
     pub(super) fn read_as(&mut self, now: &Queue) {
         if self.asks != now.asks {
             self.asks.clone_from(&now.asks);
             self.changes.clone_from(&now.changes);
+            self.ports.clone_from(&now.ports);
+            self.there.clone_from(&now.there);
         }
     }
 

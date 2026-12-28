@@ -286,7 +286,7 @@ fn a_wall_is_seen_as_far_as_the_view_reaches_by_every_way_of_hits() {
     let mut ways: Vec<String> = ["reference", "faces", "cells-hardware", "discover", "discover disc=quarter_rays", "spine prim=jittered_rays"].map(String::from).to_vec();
     ways.extend(["face_rays", "hardware_face_raster raster.place=gpu", "face_raster raster.place=gpu"].map(|c| format!("faces raster={c}")));
     ways.push("plain cam.place=gpu store.place=gpu walk.place=gpu prim.place=gpu shade.place=gpu".into());
-    let all: Vec<_> = ways.iter().map(|way| (way.clone(), pipeline(way))).collect();
+    let all: Vec<_> = ways.iter().map(|way| (way.clone(), crate::world_inside::handed(pipeline(way)))).collect();
     let mut wrong = vec![];
     for (way, g) in &all {
         let [Some(near), Some(far)] = [1000.0, 2000.0].map(|reach| along_x(g, reach, wall_behind::<false>)) else { continue };

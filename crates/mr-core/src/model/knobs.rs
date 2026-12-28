@@ -251,6 +251,8 @@ pub struct Knobs {
     /// its inputs, each name once with its value, as traced from the input nodes
     /// ([`crate::parts::Held::knobs`]).
     pub recompiling: Vec<(&'static str, f64)>,
+    /// The files its node states ([`crate::Node::files`]), each by its name there ([`Knobs::file`]).
+    pub files: Vec<(&'static str, crate::File)>,
     /// What its code asked of it by [`Knobs::offers`], [`Knobs::recompiled`], [`Knobs::holds`] and
     /// [`Knobs::gives`] (shared by its clones): the choices its code makes, each a
     /// variant a check compares ([`Knobs::choices`]).
@@ -467,6 +469,11 @@ impl Knobs {
             "its code asks for feature `{asked}`, which none of its ports declares, so it would be on whatever the pipeline asks: \
              a port that exists only with it states it (`only_with`)"
         ))
+    }
+    /// The file its node states as `name`, for its code to read as it runs: made before anyone is
+    /// asked for it, it is one nobody lent.
+    pub fn file(&self, name: &str) -> crate::File {
+        self.files.iter().find(|f| f.0 == name).map_or_else(|| crate::File::none(name), |f| f.1.clone())
     }
     /// The value of knob `name`; panics if the node declares none so.
     pub fn get(&self, name: &str) -> f64 {

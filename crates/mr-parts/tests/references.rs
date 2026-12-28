@@ -1977,6 +1977,7 @@ fn breaking(name: &'static str, case: usize) -> Node {
             .collect(),
         own: mr_core::OwnFacts::default(),
         knobs: vec![],
+        files: vec![],
         functions,
         new: mr_core::instance_maker(move |_| Box::new(Source(name, case, given.clone()))),
         code: vec![],

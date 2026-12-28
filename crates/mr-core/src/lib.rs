@@ -61,6 +61,7 @@ pub use model::{
     Variant, chosen, chosen_code, code_item, node_maker, node_of, measure_of, Combining, CombineCode, NativeCombine, Form, FormCode, NativeForm, instance_maker, unsaid, variant,
 };
 pub use model::{Combined, Emitted, InGrid, Nearest, Unique};
+pub use model::{Bytes, File, FileDecl, Host};
 pub use model::{AtRun, Choices, No, Off, On, offers_chosen};
 pub use model::{Asked, Chooses, Formed, GivesEdge, HoldsParts, Signature, Sink, TakesEdge, Timer};
 pub use model::{Chosen, ElementPart, Has, Laid, Members, Nil, Not, Set, named};

@@ -1,7 +1,7 @@
 //! What a host does with a box: its file loaded ([`Loaded`]), and it open ([`Running`]).
 use std::{ffi::OsStr, fmt, mem::MaybeUninit, ptr};
 
-use crate::{DONE, FAILED, Interface, KEY, NO_PORT, NOTHING, Open, Port, SYMBOL, Side, Text, Value, WRONG_TYPE, WRONG_VALUE, listed};
+use crate::{DONE, FAILED, Host, Interface, KEY, Lends, NO_PORT, NOTHING, Open, Port, SYMBOL, Side, Text, Value, WRONG_TYPE, WRONG_VALUE, listed};
 
 /// A box's file loaded: it stays so until the process ends, as threads and values of it may.
 #[derive(Clone)]
@@ -57,16 +57,25 @@ impl Loaded {
         self.ports.iter().position(|p| p.side == side && p.name == name).map(|k| k as u32)
     }
 
-    /// It open, given `given` ([`Interface::open`]), or why it does not open.
+    /// It open, given `given` ([`Interface::open`]) and lent no file, or why it does not open.
     pub fn open(&self, given: &str) -> Result<Running, String> {
+        self.open_lending(given, Box::new(|_| None))
+    }
+
+    /// It open, given `given` and the files `lends` gives by their names ([`Host`]), or why it does
+    /// not open.
+    pub fn open_lending(&self, given: &str, lends: Box<Lends>) -> Result<Running, String> {
+        let lends = Box::new(lends);
+        // SAFETY: what is lent goes with the box running, after it is closed.
+        let host = unsafe { Host::lending(&lends) };
         let mut why = MaybeUninit::uninit();
         // SAFETY: the text stands until the call returns, and `why` has room for a value.
-        let open = unsafe { (self.interface.open)(Text::of(given), ptr::null_mut(), why.as_mut_ptr()) };
+        let open = unsafe { (self.interface.open)(host, Text::of(given), ptr::null_mut(), why.as_mut_ptr()) };
         if open.is_null() {
             // SAFETY: written where nothing opened.
             return Err(unsafe { why.assume_init() }.as_text());
         }
-        Ok(Running { interface: self.interface, open })
+        Ok(Running { interface: self.interface, open, _lends: Some(lends) })
     }
 }
 
@@ -109,6 +118,8 @@ impl fmt::Display for Refused {
 pub struct Running {
     interface: &'static Interface,
     open: *mut Open,
+    /// What it was lent files by, let go of once it is closed.
+    _lends: Option<Box<Box<Lends>>>,
 }
 
 // SAFETY: any thread may call a box.
@@ -122,7 +133,7 @@ impl Running {
     /// # Safety
     /// It is open, and nobody else closes it.
     pub unsafe fn of(interface: &'static Interface, open: *mut Open) -> Running {
-        Running { interface, open }
+        Running { interface, open, _lends: None }
     }
 
     /// What stands open, and by which interface.

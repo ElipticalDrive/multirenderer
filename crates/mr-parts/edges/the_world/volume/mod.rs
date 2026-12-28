@@ -13,6 +13,7 @@ use mr_core::{
 use crate::list;
 
 mod runs;
+pub use runs::Runs;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Change {

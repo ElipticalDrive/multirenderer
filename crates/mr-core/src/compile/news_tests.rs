@@ -643,7 +643,24 @@ fn state_begun_again_alone_is_given_the_changes_of_a_constant_again() {
     }
 }
 
-
+/// A knob set on what gives changes made of nothing leaves nothing of those before: the state made
+/// of them, here behind a node instance holding none, begins over and holds the new ones alone.
+#[test]
+fn state_made_of_changes_begins_over_as_a_knob_makes_them_otherwise() {
+    let (mut p, _) = planted(|s| {
+        let passes = instance(s, Planted::Passes, "passes", (0, 0));
+        passes.read("a", instance(s, Planted::Changes, "changes", (0, 7)).out("out")).asynchronous();
+        let keeps = instance(s, Planted::Keeps, "keeps", (0, 0));
+        keeps.read("a", passes.out("out"));
+        s.output(keeps.out("out")).named("out");
+    });
+    assert_eq!(shown(&mut p, "out"), 7);
+    for by in [9, 4, 7] {
+        p.set_knob("changes", "by", f64::from(by)).unwrap();
+        let settled = p.settled_values().unwrap_or_else(|f| panic!("{f}"));
+        assert_eq!(settled[0].words[..], [by], "the first picture settled");
+    }
+}
 
 /// Changes a constant gave reach a reader begun since, it alone; and two readers becoming one
 /// section, or two again, hold what each took.

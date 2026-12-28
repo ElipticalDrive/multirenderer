@@ -129,6 +129,7 @@ const LIT: (mr_parts::parts::SurfaceColours, mr_parts::parts::DirectLights, mr_p
 #[path = "uploads.rs"] mod uploads;
 #[path = "view_features.rs"] mod view_features;
 #[path = "ways.rs"] mod ways;
+#[path = "world_inside.rs"] mod world_inside;
 #[path = "world_parts.rs"] mod world_parts;
 #[path = "world_pictures.rs"] mod world_pictures;
 #[path = "worlds.rs"] mod worlds;

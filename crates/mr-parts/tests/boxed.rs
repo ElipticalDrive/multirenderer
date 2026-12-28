@@ -329,6 +329,54 @@ fn a_box_is_built_with_the_step_closing_the_chain() {
     assert!(image.as_words().unwrap() == want.iter().find(|o| o.0 == "image").unwrap().1);
 }
 
+/// The bytes a box may read, counting how often it did.
+struct Kept(Vec<u8>, Arc<AtomicUsize>);
+
+impl mr_box::Bytes for Kept {
+    fn size(&self) -> u64 {
+        self.0.len() as u64
+    }
+    fn read(&self, at: u64, into: &mut [u8]) -> bool {
+        self.1.fetch_add(1, Ordering::Relaxed);
+        into.copy_from_slice(&self.0[at as usize..][..into.len()]);
+        true
+    }
+}
+
+/// A node instance in a box reads its file through whoever opened the box; opened by one lending no
+/// such file, the box does not open, and says which.
+#[test]
+fn a_box_reads_a_file_whoever_opens_it_lends() {
+    struct Reads;
+    impl boxed::Source for Reads {
+        fn builder() -> Builder {
+            let lib = mr_parts::library();
+            Builder::of(crate::world_inside::kept(&lib), lib)
+        }
+    }
+    static READS: boxed::Interface = boxed::interface::<Reads>();
+    let of = Loaded::by(&READS).unwrap();
+    let why = of.open(GIVEN).err().expect("no file");
+    assert!(why.contains("`kept.cells`"), "{why}");
+    let bytes = crate::world_inside::file(&crate::world_inside::cells());
+    let read = Arc::new(AtomicUsize::new(0));
+    let counted = read.clone();
+    let lends = move |name: &str| (name == "kept.cells").then(|| mr_box::File::owning(Kept(bytes.clone(), counted.clone())));
+    let running = of.open_lending(GIVEN, Box::new(lends)).unwrap();
+    let a = <Reads as boxed::Source>::builder().build(&Settings::default(), None).unwrap();
+    for (name, _, words) in sized(&a.pipeline, SIZE) {
+        let k = of.port(Side::In, &name).unwrap();
+        running.put(k, Value::words(words, of.ports[k as usize].of())).unwrap();
+    }
+    let image = of.port(Side::Out, "image").unwrap();
+    let seen = || running.take(image, HOST, true).unwrap().unwrap().as_words().unwrap().to_vec();
+    let first = seen();
+    // The world is of a section of its own: a picture made before it came shows the sky alone.
+    let shown = (0..200).map(|_| seen()).any(|now| now != first || now.chunks(3).any(|c| c != &now[..3]));
+    assert!(shown, "no world");
+    assert_eq!(read.load(Ordering::Relaxed), 1, "read once");
+}
+
 /// A box opened from another is refused, and so is a file around no pipeline.
 #[test]
 fn a_box_of_no_pipeline_says_why() {
@@ -349,10 +397,12 @@ fn a_box_of_no_pipeline_says_why() {
     }
     static NATIVE: boxed::Interface = boxed::interface::<Native>();
     let running = Loaded::by(&NATIVE).unwrap().open("").unwrap();
+    let lends: Box<mr_box::Lends> = Box::new(|_| None);
     let mut why = std::mem::MaybeUninit::uninit();
-    // SAFETY: the box is open and `why` has room for a value, written where none opens.
+    // SAFETY: the box is open, `lends` stands, and `why` has room for a value, written where none
+    // opens.
     let why = unsafe {
-        assert!((NATIVE.open)(mr_box::Text::of(""), running.inside().1, why.as_mut_ptr()).is_null());
+        assert!((NATIVE.open)(mr_box::Host::lending(&lends), mr_box::Text::of(""), running.inside().1, why.as_mut_ptr()).is_null());
         why.assume_init()
     };
     assert!(why.as_text().contains("`from`"), "{}", why.as_text());
