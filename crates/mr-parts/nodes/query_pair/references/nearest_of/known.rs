@@ -61,7 +61,7 @@ pub fn answers() -> Vec<Known> {
             ],
         },
         joined("hit_of_first", 1),
-        joined("last", 2),
+        joined("hit_of_last", 2),
     ]
 }
 

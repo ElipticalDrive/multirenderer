@@ -1,6 +1,6 @@
-//! Why a triangle's orientation differs between APIs by many rounding steps of a node: one
+//! Why a triangle's orientation differs between APIs by many rounding steps of a coordinate: one
 //! triangle with its corners off any grid, one ray from the eye at its middle, through the
-//! triangle query and primary rays on the CPU and the GPU. The normal's node near 0 is the
+//! triangle query and primary rays on the CPU and the GPU. The normal's coordinate near 0 is the
 //! difference of two nearly equal products (26.3376 - 26.3315); the CPU rounds each product
 //! (Rust never fuses), a device may fuse one product into the subtraction (WGSL code is compiled
 //! with contraction allowed), rounding once. Both are within rounding steps of the products, so
@@ -63,7 +63,7 @@ fn a_fused_product_moves_a_small_node_by_thousands_of_its_steps() {
     let c = TRI;
     let e = |i: usize| [0, 1, 2].map(|a| c[i][a] - c[0][a]);
     let (e1, e2) = (e(1), e(2));
-    // The edges are exact in f32; the normal's x node, and its length, as the CPU has it.
+    // The edges are exact in f32; the normal's x, and its length, as the CPU has it.
     let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
     let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
     // The rays meet it from behind the normal: the orientation is -n / |n|.

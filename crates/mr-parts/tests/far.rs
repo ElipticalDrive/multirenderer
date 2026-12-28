@@ -1,4 +1,4 @@
-//! A unit on a far machine: the same pipeline's worker process serving it over loopback (this
+//! A unit on a far machine: the same program's worker process serving it over loopback (this
 //! test binary run again, its address taken by the system), the edge from its node instance to the
 //! reader here a gate with a real far end, and one from a node instance here to a node instance
 //! there. The values it gives are the one-machine pipeline's, exactly, whichever way they cross

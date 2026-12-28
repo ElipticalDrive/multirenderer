@@ -4,7 +4,7 @@
 //! angle its disc spans, 0 a point at infinity), an area light (a parallelogram: its centre and the
 //! two half-edges from it) and an ambient light (uniform and without direction). Each states its
 //! colour and its intensity apart; their product, made in one place ([`Light::strength`]), is its
-//! strength: a factor per colour node of a face's colour where the light falls square on (1:
+//! strength: a factor per number of a face's colour where the light falls square on (1:
 //! the colour as it is), an ambient light's on every face alike; a point's and an area's are those
 //! at distance 1, falling off with the square of the distance.
 //!
@@ -130,7 +130,7 @@ impl Light {
         Light { texture: number + 1, facing, ..self }
     }
 
-    /// Its strength per colour node: its colour times its intensity, each product an f32 one.
+    /// Its strength for each colour: its colour times its intensity, each product an f32 one.
     #[inline]
     pub fn strength(&self) -> Vec3 {
         self.colour.map(|c| c * self.intensity)
@@ -148,7 +148,7 @@ impl Light {
 pub type Value = list::Value<Light>;
 
 /// `d` scaled to length 1 (each step an f32 one: the root of the sum of squares, then a
-/// quotient per node).
+/// quotient per coordinate).
 pub fn unit(d: Vec3) -> Vec3 {
     let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
     d.map(|c| c / len)

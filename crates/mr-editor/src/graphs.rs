@@ -187,7 +187,7 @@ fn parsed(text: &str) -> Result<BTreeMap<String, Indexed>, String> {
     Ok(all)
 }
 
-/// `path` as a list names it: from where this pipeline was started, where it lies under that.
+/// `path` as a list names it: from where this program was started, where it lies under that.
 pub fn named(path: &Path) -> String {
     let here = std::env::current_dir().ok();
     here.and_then(|d| path.strip_prefix(d).ok()).unwrap_or(path).display().to_string()

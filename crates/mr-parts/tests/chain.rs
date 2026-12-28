@@ -34,8 +34,8 @@ fn view(g: &BuiltPipeline) -> (String, InputElement, Vec<u32>) {
     view_at(g, 1)
 }
 
-/// The view of [`view`] at the run numbered `run`.
-fn view_at(g: &BuiltPipeline, one_run: u32) -> (String, InputElement, Vec<u32>) {
+/// The view of [`view`], its number `number`.
+fn view_at(g: &BuiltPipeline, number: u32) -> (String, InputElement, Vec<u32>) {
     let mut sized = mr_parts::sized(g, SIZE).unwrap();
     assert_eq!(sized.len(), 1, "one view");
     let (name, element, _) = sized.remove(0);
@@ -44,7 +44,7 @@ fn view_at(g: &BuiltPipeline, one_run: u32) -> (String, InputElement, Vec<u32>) 
     let whole = port.holding(all);
     let spec = g.inputs.iter().find(|i| i.name == name).unwrap();
     let mut fields = spec.fields.clone();
-    fields.extend([("w".into(), SIZE[0] as f64), ("h".into(), SIZE[1] as f64), ("run".into(), one_run as f64)]);
+    fields.extend([("w".into(), SIZE[0] as f64), ("h".into(), SIZE[1] as f64), ("number".into(), number as f64)]);
     let fields: Vec<_> = fields.into_iter().filter(|(f, _)| whole.stored.unwrap().fields.iter().any(|x| x.name == f)).collect();
     let words = mr_core::input::with_fields(&whole, None, &fields).unwrap().unwrap();
     (name, InputElement::given(&element.ty, &port, all), words)

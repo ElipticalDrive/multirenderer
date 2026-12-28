@@ -1,6 +1,6 @@
 # scripts/check.py on every push: builds, clippy and tests (the binding tests among them)
 # without warnings, and the Windows cross-checks. The toolchain is the one
-# `rust-toolchain.toml` pins (rustup installs it, with its nodes and targets). Mesa's
+# `rust-toolchain.toml` pins (rustup installs it, with its components and targets). Mesa's
 # software Vulkan driver (lavapipe) stands in for a GPU, so the GPU placements are tested.
 name: check
 on:

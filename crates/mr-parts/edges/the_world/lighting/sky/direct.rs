@@ -116,7 +116,7 @@ $with lighting
     let r = $", $camera, ".ray(px, screen);
     let origin = r.origin + r.dir * h.t + n * (1.0 / 1024.0);
     let open = $self.open(px, origin, n);
-    // Per node: a vector times two numbers the GPU multiplies in another order (NVIDIA).
+    // Per coordinate: a vector times two numbers the GPU multiplies in another order (NVIDIA).
     let own = vec3<f32>(c.x * side * open, c.y * side * open, c.z * side * open);
     return $self.gathered(px, origin, n, c, $self.light_sum(origin, own, c, px, n, open));
 $else

@@ -6,7 +6,7 @@ use mr_core::{Case, MetaField, Mode};
 pub const JOIN: Case = Case {
     name: "queries_at_one_distance",
     doc: "of the queries' hits at equal t: 0 the first's of the list, 1 the last's",
-    answers: &[Mode { value: 0.0, name: "hit_of_first" }, Mode { value: 1.0, name: "last" }],
+    answers: &[Mode { value: 0.0, name: "hit_of_first" }, Mode { value: 1.0, name: "hit_of_last" }],
     any: None,
     made: &[triangles::CROWDED],
 };

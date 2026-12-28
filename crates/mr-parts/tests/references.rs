@@ -329,7 +329,7 @@ fn a_pipeline_no_check_may_make_breaks_the_rules() {
 /// a score worse than its record is; stating the answer it gives, nothing is.
 #[test]
 fn a_case_answered_otherwise_than_stated_is_said_and_fails_nothing() {
-    for (stated, other) in [("last", true), ("first", false)] {
+    for (stated, other) in [("hit_of_last", true), ("hit_of_first", false)] {
         let mut lib = mr_parts::library();
         let mut c = lib.node("query_join").expect("listed");
         assert_eq!((c.cases.keeps[0].case, c.cases.keeps[0].mode), ("queries_at_one_distance", "hit_of_first"));

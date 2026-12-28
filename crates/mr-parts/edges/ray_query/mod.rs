@@ -439,7 +439,7 @@ impl ElementPart for Direction {
     }
     /// In steps of [`math::UNIT_STEP`] of its length (the most of its three coordinates'
     /// differences over the longer one's largest coordinate, rounded up to whole steps), so a
-    /// node near zero counts by the whole direction, not by its own size.
+    /// coordinate near zero counts by the whole direction, not by its own size.
     fn differ(a: &[f32; 3], b: &[f32; 3]) -> Option<Difference> {
         let size = (0..3).map(|k| f64::from(a[k].abs().max(b[k].abs()))).fold(0.0, f64::max);
         let most = (0..3).map(|k| (f64::from(a[k]) - f64::from(b[k])).abs()).fold(0.0, f64::max);
@@ -2640,7 +2640,7 @@ mod tests {
     }
 
     /// The reduced case of a fused product (one triangle, corners off any grid): the normal's x
-    /// node is a difference of nearly equal products, thousands of its own rounding steps
+    /// is a difference of nearly equal products, thousands of its own rounding steps
     /// apart when one product is fused, a few steps of 2^-24.
     #[test]
     fn a_fused_product_is_a_few_steps_of_the_orientation() {

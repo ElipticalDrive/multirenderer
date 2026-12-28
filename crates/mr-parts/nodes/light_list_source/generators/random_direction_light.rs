@@ -1,7 +1,7 @@
 //! A generator of lights for the checks of nodes: each run one direction light of
 //! angular size 0, toward a random direction in the
 //! upper half of space (+y up: y from 1/16 to 1, x and z from -1 to 1, the vector then scaled to
-//! length 1) and a random strength per colour node from 0 to 1, each number drawn as
+//! length 1) and a random strength per number of a colour from 0 to 1, each number drawn as
 //! [`crate::random`] says (now and then exactly 0 or 1 for the strength). `seed` chooses them.
 use std::sync::Arc;
 

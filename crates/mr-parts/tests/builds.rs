@@ -239,10 +239,10 @@ fn a_knob_builds_only_the_code_holding_it() {
     }
 }
 
-/// A directory of this test alone, holding this pipeline, the libraries it runs and the crates they
+/// A directory of this test alone, holding this program, the libraries it runs and the crates they
 /// were built with, each file the same one as cargo's (a hard link) until either name is given
 /// another. Cargo's own is every build's in this tree: one beside this test puts other libraries
-/// there, against which nothing built before is found or fits, and every pipeline running from it
+/// there, against which nothing built before is found or fits, and every program running from it
 /// adds to its cache of builds and removes from it. Removed with all it holds when dropped.
 struct Place(mr_testing::Scratch);
 
@@ -253,7 +253,7 @@ impl Place {
         // Laid out as cargo's, which is how a build finds the crates.
         let crates = place.0.join("build").join("all").join("linked").join("out");
         fs::create_dir_all(&crates).unwrap();
-        fs::hard_link(std::env::current_exe().unwrap(), place.compiled()).unwrap();
+        fs::hard_link(std::env::current_exe().unwrap(), place.program()).unwrap();
         for library in &libraries {
             for file in made_of(&library.path) {
                 fs::hard_link(&file, place.0.join(file.file_name().unwrap())).unwrap();
@@ -280,15 +280,15 @@ impl Place {
         place
     }
 
-    /// This pipeline there.
-    fn compiled(&self) -> PathBuf {
+    /// This program there.
+    fn program(&self) -> PathBuf {
         self.0.join(std::env::current_exe().unwrap().file_name().unwrap())
     }
 
-    /// Runs `command`, a pipeline there, with the libraries there: Windows looks beside the
-    /// pipeline first, other systems where a variable says.
+    /// Runs `command`, a program there, with the libraries there: Windows looks beside the
+    /// program first, other systems where a variable says.
     fn command(&self) -> Command {
-        let mut command = Command::new(self.compiled());
+        let mut command = Command::new(self.program());
         if cfg!(not(windows)) {
             let set = std::env::var_os(SEARCHED).unwrap_or_default();
             let all = std::iter::once(self.0.to_path_buf()).chain(std::env::split_paths(&set));
@@ -323,7 +323,7 @@ fn child_limited(what: &str, limit: Option<u64>) -> String {
     done(command, what)
 }
 
-/// Runs `command`, this pipeline, as this test doing `what`; returns what it printed.
+/// Runs `command`, this program, as this test doing `what`; returns what it printed.
 fn done(mut command: Command, what: &str) -> String {
     let this = mr_testing::test_name(module_path!(), "builds_listed_cached_and_checked");
     let out = command.args(["--exact", this.as_str(), "--nocapture", "--test-threads=1"]).env(CHILD, what).output().unwrap();

@@ -82,13 +82,13 @@ struct Held {
     /// The sizes it runs at one after the other, `; ` between them, each its inputs stating a
     /// size as `NAME WxH`, `, ` between them, `-` for none.
     sizes: &'static str,
-    compiled: fn(&Pipeline),
+    pipeline: fn(&Pipeline),
 }
 
 impl Held {
     /// Its pipeline and the sizes it runs at.
     fn read(&self) -> (BuiltPipeline, Vec<Size>) {
-        let g = built(self.compiled);
+        let g = built(self.pipeline);
         let sizes = sizes_of(&g, self.sizes).unwrap_or_else(|e| panic!("the pipeline held of seed {}: {e}", self.seed));
         (g, sizes)
     }
@@ -104,7 +104,7 @@ const REPLAY: &[Held] = &[
         found: "a GPU node instance bound to an empty state buffer smaller than one element the shader declares",
         seed: 153,
         sizes: "i0 13x25; i0 19x24; i0 25x8",
-        compiled: |s| {
+        pipeline: |s| {
             let k_gpu = s.unit(&["gpu"]).named("k_gpu");
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("world").named("i1");
@@ -120,7 +120,7 @@ const REPLAY: &[Held] = &[
         found: "the same as seed 153 through another world (then the node instance test_world, now an input)",
         seed: 205,
         sizes: "i1 32x3; i1 10x1; i1 5x26",
-        compiled: |s| {
+        pipeline: |s| {
             let k_gpu = s.unit(&["gpu"]).named("k_gpu");
             let i0 = s.input("world").named("i0");
             let i1 = s.input("camera data").named("i1");
@@ -143,7 +143,7 @@ const REPLAY: &[Held] = &[
         found: "a late value not fitted to its grid, read by a writer compiled into its reader",
         seed: 3557,
         sizes: "i0 20x24, i1 5x12, i2 9x14; i0 12x5, i1 12x5, i2 14x9; i0 5x12, i1 5x12, i2 6x6",
-        compiled: |s| {
+        pipeline: |s| {
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("camera data").named("i1");
             let i2 = s.input("camera data").named("i2");
@@ -169,7 +169,7 @@ const REPLAY: &[Held] = &[
         found: "a walk in WGSL over a late storage, called by rays on the cpu: 431 of 1308 hits differed fused",
         seed: 5,
         sizes: "i0 27x11, i1 27x11, i3 27x11; i0 11x27, i1 11x27, i3 11x27; i0 2x30, i1 2x30, i3 2x30",
-        compiled: |s| {
+        pipeline: |s| {
             let k_gpu = s.unit(&["gpu"]).named("k_gpu");
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("camera data").named("i1");
@@ -196,7 +196,7 @@ const REPLAY: &[Held] = &[
         found: "runs unfused, a fused run failed: the discovery's built code took its query as holding the parts its hits hold, the query holding none (its writer on the GPU, the query called, not compiled in)",
         seed: 37,
         sizes: "i0 7x28, i1 7x28, i2 7x28; i0 22x15, i1 19x12, i2 22x15; i0 12x16, i1 12x16, i2 12x16",
-        compiled: |s| {
+        pipeline: |s| {
             let k_gpu = s.unit(&["gpu"]).named("k_gpu");
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("camera data").named("i1");
@@ -225,7 +225,7 @@ const REPLAY: &[Held] = &[
         found: "runs unfused, a fused run failed: n3.cast failed: panicked: input 0 has no value this run",
         seed: 8,
         sizes: "i0 18x24; i0 16x28; i0 6x11",
-        compiled: |s| {
+        pipeline: |s| {
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("world").named("i1");
             let n0 = s.add(LitShading::LitShade).named("n0").api("scalar");
@@ -263,7 +263,7 @@ const REPLAY: &[Held] = &[
         found: "split, a late value joined of pieces kept the size it had before its grid changed: Split: run 3: output n1_outlined differs at word 0 (Some(1065353216), was Some(1056964608))",
         seed: 45,
         sizes: "i0 4x1, i1 4x1, i2 4x1; i0 25x23, i1 25x23, i2 8x6; i0 16x14, i1 16x14, i2 16x14",
-        compiled: |s| {
+        pipeline: |s| {
             let k_gpu = s.unit(&["gpu"]).named("k_gpu");
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("camera data").named("i1");
@@ -286,7 +286,7 @@ const REPLAY: &[Held] = &[
         found: "split, a value handed on holding more parts than its readers read, fitted to another grid as if it held theirs: Split: run 4: output n0_colour differs at word 0 (Some(1061855318), was Some(1061664081))",
         seed: 200,
         sizes: "i0 12x9; i0 9x30; i0 25x21",
-        compiled: |s| {
+        pipeline: |s| {
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("world").named("i1");
             let n0 = s.add(LitShading::LitShade).named("n0").api("scalar");
@@ -324,7 +324,7 @@ const REPLAY: &[Held] = &[
         found: "a cube of what is seen at the end of the numbers a cell has overflowed; then the priorities of cubes, of a type stating no measure, taken for a fault where a camera's rounding made them",
         seed: 201,
         sizes: "i0 18x6, i1 18x6, i4 20x10; i0 32x12, i1 32x12, i4 32x12; i0 32x7, i1 32x7, i4 32x7",
-        compiled: |s| {
+        pipeline: |s| {
             let k_gpu = s.unit(&["gpu"]).named("k_gpu");
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("camera data").named("i1");
@@ -354,7 +354,7 @@ const REPLAY: &[Held] = &[
         found: "the same as seed 201, the camera read in the same run",
         seed: 323,
         sizes: "i0 13x8, i1 13x8, i3 13x8, i4 13x8; i0 15x15, i1 13x4, i3 13x4, i4 13x4; i0 4x13, i1 27x25, i3 4x13, i4 4x13",
-        compiled: |s| {
+        pipeline: |s| {
             let k_gpu = s.unit(&["gpu"]).named("k_gpu");
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("camera data").named("i1");
@@ -384,7 +384,7 @@ const REPLAY: &[Held] = &[
         found: "brought to the host, a probe differs by 1 step in the weights of the open query it calls, which states a rounding and stands on the default unit",
         seed: 1,
         sizes: "i0 24x30, i2 6x26; i0 9x11, i2 9x11; i0 11x9, i2 6x12",
-        compiled: |s| {
+        pipeline: |s| {
             let k_gpu = s.unit(&["gpu"]).named("k_gpu");
             let i0 = s.input("camera data").named("i0");
             let i1 = s.input("triangles").named("i1");
@@ -1600,7 +1600,7 @@ fn a_seed_left_out_for_a_pipeline_it_no_longer_draws_is_a_finding() {
     let lib = mr_parts::library();
     let g = sample(&lib, 0);
     // Entries of seeds 0 and 1, each holding what seed 0 draws.
-    let entry = |seed: u64| Held { found: "planted", seed, sizes: "-", compiled: |_| {} };
+    let entry = |seed: u64| Held { found: "planted", seed, sizes: "-", pipeline: |_| {} };
     let mut t = Tally::default();
     assert_eq!(left_out(&mut t, &[entry(0)], |_| g.clone()), [0]);
     assert!(t.findings.is_empty(), "{}", t.findings.join("\n"));

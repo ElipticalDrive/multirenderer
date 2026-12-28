@@ -8,8 +8,8 @@ use mr_parts::{
     parts::{ChangesFaces, FaceHits, Shading, ViewCamera},
 };
 
-mod instances {
-    include!(concat!(env!("OUT_DIR"), "/laid_out.instances.rs"));
+mod nodes {
+    include!(concat!(env!("OUT_DIR"), "/laid_out.nodes.rs"));
 }
 
 /// The renderer.

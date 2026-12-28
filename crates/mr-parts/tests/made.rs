@@ -102,6 +102,6 @@ fn every_node_is_a_value_of_its_type_s_enum() {
     assert!(NodeTypes::ALL.iter().all(|t| t.name().parse() == Ok(*t)));
     assert_eq!("tone_curve".parse(), Ok(Nodes::Tone(Tone::ToneCurve)));
     assert_eq!(Nodes::Tone(Tone::ToneCurve).value(), "Tone::ToneCurve");
-    assert_eq!("tone_curv".parse::<Nodes>(), Err("no node instance is named `tone_curv`; the nearest is `tone_curve`".into()));
+    assert_eq!("tone_curv".parse::<Nodes>(), Err("no node is named `tone_curv`; the nearest is `tone_curve`".into()));
     assert_eq!("tones".parse::<NodeTypes>(), Err("no node type is named `tones`; the nearest is `tone`".into()));
 }

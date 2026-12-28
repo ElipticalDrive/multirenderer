@@ -132,12 +132,12 @@ fn step(seen: &Arc<Seen>, inputs: &'static [&'static str]) -> mr_core::MakeNode 
     })
 }
 
-fn planted(seen: &Arc<Seen>, compiled: impl FnOnce(&Pipeline), deterministic: bool) -> CompiledPipeline {
+fn planted(seen: &Arc<Seen>, code: impl FnOnce(&Pipeline), deterministic: bool) -> CompiledPipeline {
     let mut lib: Library = mr_parts::library();
     lib.nodes_mut().extend([("source", step(seen, &[])), ("one", step(seen, &["in"])), ("two", step(seen, &["a", "b"]))]);
     let options = Options { deterministic, ..Options::default() };
     // Its outputs arrive together: their readers are the caller's section.
-    let mut g = built(compiled);
+    let mut g = built(code);
     mr_testing::together(&mut g, &mut lib);
     CompiledPipeline::compile_with(&g, &lib, options).unwrap_or_else(|e| panic!("{e:?}"))
 }

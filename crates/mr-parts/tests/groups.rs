@@ -226,10 +226,10 @@ fn library() -> Library {
     lib
 }
 
-/// The pipeline `compiled` builds, which the pipeline's code the converter writes of it would build
+/// The pipeline `code` builds, which the pipeline's code the converter writes of it would build
 /// (its statements in `says`).
-fn both(compiled: fn(&Pipeline), says: &[&str]) -> BuiltPipeline {
-    let pipeline = built(compiled);
+fn both(code: fn(&Pipeline), says: &[&str]) -> BuiltPipeline {
+    let pipeline = built(code);
     let rust = by_name(&pipeline).unwrap();
     says.iter().for_each(|w| assert!(rust.contains(w), "{w} in\n{rust}"));
     pipeline
@@ -530,8 +530,8 @@ fn outputs_in_no_group_together_arrive_each_at_its_own_pace() {
 /// Runs of `text` until 20 values arrived, in order, each with members of one run (`count_u`'s
 /// and `count_v`'s, one slower than the other): before the first both empty, and where none arrived
 /// both of the last, held.
-fn arrive_together(compiled: impl FnOnce(&Pipeline)) {
-    let pipeline = built(compiled);
+fn arrive_together(code: impl FnOnce(&Pipeline)) {
+    let pipeline = built(code);
     let mut p = compile(&pipeline);
     assert_eq!(p.joins().len(), 1);
     let (mut seen, mut last, start) = (0, 0, std::time::Instant::now());

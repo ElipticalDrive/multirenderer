@@ -215,7 +215,7 @@ fn a_node_of_the_pipeline_meets_the_library_s_checks_there_and_here() {
 /// Nodes of a pipeline's own laid out beside its source as the library's are, in their node type's
 /// directory with their facts in JSON, are found by its host's build, and one is checked against the
 /// reference its JSON alone names; a JSON naming none is refused by the build, in the same words as
-/// the library's.
+/// the library's, those the library has of that type named.
 #[test]
 fn a_pipeline_s_nodes_laid_out_in_their_type_s_directory_are_found_by_its_host() {
     let checked = mr_parts::host::check(&source("laid_out.rs")).unwrap_or_else(|d| panic!("{d:?}"));
@@ -231,7 +231,7 @@ fn a_pipeline_s_nodes_laid_out_in_their_type_s_directory_are_found_by_its_host()
     std::fs::copy(source("laid_out/nodes/tone/halved.rs"), ty.join("halved.rs")).unwrap();
     std::fs::copy(source("laid_out/nodes/tone/halved.json"), ty.join("halved.json")).unwrap();
     let said = mr_parts::host::build(&dir.join("laid_out.rs")).expect_err("its reference is not there");
-    let want = "nodes/tone/halved.json: \"reference\": \"references/halved_reference\" points at nothing; this type's references: none";
+    let want = "nodes/tone/halved.json: \"reference\": \"references/halved_reference\" points at nothing; this type's references: references/";
     assert!(said.iter().any(|d| d.message.contains(want)), "{said:?}");
 }
 

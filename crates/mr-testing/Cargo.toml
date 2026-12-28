@@ -15,5 +15,5 @@ workspace = true
 mr-core.workspace = true
 mr-seeded.workspace = true
 # The parts planted for tests are named here. A build of the whole workspace so has them in the
-# library; one of the pipeline alone (`cargo build`) has not.
+# library; one of the program alone (`cargo build`) has not.
 mr-parts = { workspace = true, features = ["planted"] }

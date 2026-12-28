@@ -44,6 +44,8 @@ ALLOWED = [
     ('^crates/mr-parts/apis/wgsl/fold\\.rs$', '\\bcomponents\\b', "a field of the shader compiler's"),
     ('^crates/mr-parts/tests/binding\\.rs$', '\\bpath::Component\\b', 'a piece of a path, in the standard library'),
     ('^crates/(mr-parts/(build/code|tests/binding)|mr-testing/src/contract)\\.rs$', '\\.components\\(\\)', 'the pieces of a path, in the standard library'),
+    ('^(rust-toolchain\\.toml|\\.github/workflows/check\\.yml)$', '\\bcomponents\\b', "rustup's, of a toolchain"),
+    ('^install\\.py$', '\\bVisualStudio\\.Component\\b', "Visual Studio's, of what its installer installs"),
 ]
 TEXT = (".md", ".rs", ".py", ".wgsl", ".toml", ".yml", ".txt", ".tour")
 

@@ -321,7 +321,7 @@ fn a_dying_worker_leaves_the_rest_going_on() {
     let contained = start(&format!("{healthy_name} panic"));
     let invalid = start(&format!("{healthy_name} invalid"));
     let leaving = start(&format!("{healthy_name} leave"));
-    let mut missing = Command::new(env::current_exe().unwrap().with_file_name("no-such-compiled_pipeline"));
+    let mut missing = Command::new(env::current_exe().unwrap().with_file_name("no-such-program"));
     missing.stdout(Stdio::null());
     let missing = Worker::start("missing", missing, "");
 
@@ -757,7 +757,7 @@ fn every_shipped_pipeline_can_be_handed_to_a_worker() {
     let shipped = mr_testing::shipped();
     let lost: Vec<String> = shipped
         .iter()
-        .filter_map(|(name, g)| Some(format!("{name}: {}", Worker::start_built(name, Command::new("no-such-compiled_pipeline"), "", g).err()?)))
+        .filter_map(|(name, g)| Some(format!("{name}: {}", Worker::start_built(name, Command::new("no-such-program"), "", g).err()?)))
         .collect();
     assert_eq!(lost, Vec::<String>::new(), "of {}", shipped.len());
 }

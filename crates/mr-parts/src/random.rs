@@ -166,7 +166,7 @@ fn exact_grid(range: u32) -> (u32, f32) {
 
 /// Ray `i` of seed `seed` and its reach, as a probe of ray queries asks it: from and towards
 /// points of the box of `range` cells each side of the origin, each coordinate [`exact`], or, a
-/// special ray, on a grid of 1/64 of a cell; one in eight with a direction node zero, one in
+/// special ray, on a grid of 1/64 of a cell; one in eight with a zero in its direction, one in
 /// four within a short reach (else 1000), one in four asked from a distance along it, up to where it
 /// was aimed, on no grid (so a face is met just there only where it is asked so, [`at_an_end`]);
 /// `aim`: made to meet cells where they touch (starting on a face, through an edge or a corner, or

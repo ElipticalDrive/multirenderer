@@ -1,7 +1,7 @@
 //! Values every part may share: small vector helpers and rays. None of these
 //! is an edge type; edge types are built from them.
 
-/// Three `f32` nodes: a position or a direction.
+/// Three `f32` coordinates: a position or a direction.
 pub type Vec3 = [f32; 3];
 
 /// The sum, componentwise.
@@ -103,7 +103,7 @@ impl crate::Element for Vec3 {
     fn read(w: &[u32]) -> Self {
         [0, 1, 2].map(|i| f32::from_bits(w[i]))
     }
-    /// Per node, its rounding steps.
+    /// Per coordinate, its rounding steps.
     const MEASURE: Option<fn(&Self, &Self) -> Vec<crate::Difference>> = Some(|a, b| {
         ["x", "y", "z"]
             .into_iter()

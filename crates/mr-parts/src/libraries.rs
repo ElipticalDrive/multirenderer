@@ -7,13 +7,13 @@ use std::path::{Path, PathBuf};
 
 /// The compiler this library was built with, by its path in its sysroot: what is built against it
 /// must be built by the same. Asked of it at the build, not found by where std was loaded from,
-/// which may be a copy beside the pipeline.
+/// which may be a copy beside the program.
 pub fn rustc() -> &'static Path {
     Path::new(include_str!(concat!(env!("OUT_DIR"), "/rustc.txt")))
 }
 
-/// Why the pipeline `tool` of the Rust toolchain was not run, `e` being what starting it said: in
-/// one line, that the toolchain is not there and what installs it, where there is no such pipeline.
+/// Why the program `tool` of the Rust toolchain was not run, `e` being what starting it said: in
+/// one line, that the toolchain is not there and what installs it, where there is no such program.
 pub fn unstarted(tool: &Path, e: &std::io::Error) -> String {
     match e.kind() {
         std::io::ErrorKind::NotFound => {

@@ -21,7 +21,7 @@ AppData, and the installer stops on it).
 It asks before installing what is missing: the Rust toolchain (rustup) and a C compiler (on
 Windows, Visual Studio Build Tools with C++ and a Windows SDK; `install.py status` lists what is
 missing). It builds from this checkout (or `--source <git URL or directory>`) into
-`~/.local/share/multirenderer` (Windows: `%LOCALAPPDATA%\multirenderer`) and puts the pipeline
+`~/.local/share/multirenderer` (Windows: `%LOCALAPPDATA%\multirenderer`) and puts the program
 in its `bin` with the shared libraries it runs on (the core, the parts and Rust's std), on your
 PATH, with a desktop or Start menu entry. The sources and the toolchain stay installed:
 generated builds are compiled against them.

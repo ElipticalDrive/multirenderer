@@ -1,4 +1,4 @@
-//! Far machines: units on another machine, run by the same pipeline's worker process there, and
+//! Far machines: units on another machine, run by the same program's worker process there, and
 //! the edges between machines.
 //!
 //! A pipeline names a far machine where it puts a unit on it
@@ -16,7 +16,7 @@
 //! than the one before. An edge whose type has no stored form is refused before anything runs,
 //! naming the edge and both machines, by the rule of gates.
 //!
-//! The far side is the same pipeline's worker process started there ([`serve`]), holding the same
+//! The far side is the same program's worker process started there ([`serve`]), holding the same
 //! library: it listens (on 127.0.0.1 unless the person starting it gives another address), and
 //! takes only a caller showing the key it was started with ([`Key`]: from a file or the
 //! environment, never an argument, never printed or logged); before that it reads a bounded
@@ -340,7 +340,7 @@ impl Code {
 pub fn identity(cut: &BuiltPipeline, lib: &Library) -> String {
     let mut text = cut_lines(cut).join("\n");
     for name in used_nodes(cut) {
-        text.push_str(&format!("\ncomponent {name}:"));
+        text.push_str(&format!("\nnode {name}:"));
         let Some(c) = lib.node(name) else {
             text.push_str(" none");
             continue;

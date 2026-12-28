@@ -88,17 +88,17 @@ pub(crate) const SEEN: Duration = Duration::from_secs(10);
 pub enum Launch {
     /// In a worker process: the command that serves as one, compiling with the options given.
     Process(fn(&Options) -> Result<Command, String>),
-    /// On a thread of this process: a test harness's, which has no worker pipeline to start;
+    /// On a thread of this process: a test harness's, which has no worker program to start;
     /// never a user's choice (a hard crash there takes the editor down).
     TestThread,
 }
 
 impl Default for Launch {
-    /// This pipeline as its subcommand `worker`, naming no renderer: it is handed the name of
+    /// This program as its subcommand `worker`, naming no renderer: it is handed the name of
     /// the shipped pipeline's code it runs and the pipeline to compile.
     fn default() -> Launch {
         Launch::Process(|options| {
-            let me = std::env::current_exe().map_err(|e| format!("cannot find this pipeline: {e}"))?;
+            let me = std::env::current_exe().map_err(|e| format!("cannot find this program: {e}"))?;
             let mut command = Command::new(me);
             command.arg("worker").stdout(std::process::Stdio::null());
             // Each option that is not at its default, as the worker's command line takes it.
