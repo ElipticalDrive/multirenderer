@@ -39,8 +39,9 @@
 //! listed ([`Host::sources`]), so a caller watching them knows when to build it again.
 //!
 //! What cargo says of the build is read from its JSON messages: the compiler's diagnostics of
-//! the host and its source each with its file, line and column ([`Diagnostic`]); a build that
-//! fails is reported so, never a panic.
+//! the host and its source each with its file, line and column ([`Diagnostic`]), and the errors of
+//! any other crate built for it by that crate's name; a build that fails is reported so, never a
+//! panic.
 //!
 //! The nodes a source defines ([`mr_core::Pipeline::own_instance`]) are added to the library
 //! its host compiles with ([`crate::assembled`]), and the worker reports them ([`reported`]).
@@ -56,7 +57,7 @@ use std::{
     time::Duration,
 };
 
-use cargo_metadata::{Message, diagnostic::DiagnosticLevel};
+use cargo_metadata::{CompilerMessage, Message, diagnostic::DiagnosticLevel};
 use mr_core::{
     model::unstated,
     BuiltPipeline, Library, Options, CompiledPipeline, Worker,
@@ -406,12 +407,36 @@ fn built(of: &Path, sources: &[PathBuf], made: Made) -> Result<Vec<Host>, Vec<Di
     if !lock.exists() {
         fs::copy(root.join("Cargo.lock"), &lock).map_err(|e| said(format!("{}: {e}", lock.display())))?;
     }
+    let into = target.join("hosts").join(hosts_target(&features));
+    let (program, warnings) = cargo_built(&dir, &name, &profile, &into)?;
+    let runs = if cfg!(windows) { own_copy(&program).map_err(said)? } else { program.clone() };
+    let hosts = target.join("hosts");
+    let mut read = dep_info(&program.with_extension("d"));
+    read.retain(|f| !f.starts_with(&hosts));
+    let host = |source: &PathBuf| Host {
+        source: source.clone(),
+        program: runs.clone(),
+        warnings: warnings.clone(),
+        sources: read.clone(),
+    };
+    Ok(sources.iter().map(host).collect())
+}
+
+/// The program (or shared library) cargo builds of the package `name` in `dir`, in `profile` into
+/// `target`, and what the compiler warned of it; where it fails, what the compiler said of the
+/// package, and the errors of every other crate built for it.
+fn cargo_built(
+    dir: &Path,
+    name: &str,
+    profile: &str,
+    target: &Path,
+) -> Result<(PathBuf, Vec<Diagnostic>), Vec<Diagnostic>> {
     let cargo = std::env::var_os("CARGO").unwrap_or("cargo".into());
     let mut child = Command::new(&cargo)
-        .args(["build", "--message-format=json", "--profile", &profile, "--manifest-path"])
+        .args(["build", "--message-format=json", "--profile", profile, "--manifest-path"])
         .arg(dir.join("Cargo.toml"))
-        .env("CARGO_TARGET_DIR", target.join("hosts").join(hosts_target(&features)))
-        .current_dir(&dir)
+        .env("CARGO_TARGET_DIR", target)
+        .current_dir(dir)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -425,24 +450,10 @@ fn built(of: &Path, sources: &[PathBuf], made: Made) -> Result<Vec<Host>, Vec<Di
     let (mut diagnostics, mut program) = (vec![], None);
     for message in Message::parse_stream(BufReader::new(child.stdout.take().expect("piped"))).flatten() {
         match message {
-            Message::CompilerMessage(m) if m.target.name == name => {
-                let error = match m.message.level {
-                    DiagnosticLevel::Error | DiagnosticLevel::Ice => true,
-                    DiagnosticLevel::Warning => false,
-                    _ => continue,
-                };
-                let span = m.message.spans.iter().find(|s| s.is_primary);
-                diagnostics.push(Diagnostic {
-                    error,
-                    file: span.map(|s| dir.join(&s.file_name)),
-                    line: span.map_or(0, |s| s.line_start),
-                    column: span.map_or(0, |s| s.column_start),
-                    message: m.message.message,
-                });
-            }
+            Message::CompilerMessage(m) => diagnostics.extend(diagnostic(m, dir, name)),
             Message::CompilerArtifact(a) if a.target.name == name => {
-                let library = a.filenames.iter().find(|f| f.extension() == Some(DLL_EXTENSION));
-                program = if made == Made::Box { library.map(PathBuf::from) } else { a.executable.map(PathBuf::from) };
+                let library = a.filenames.into_iter().find(|f| f.extension() == Some(DLL_EXTENSION));
+                program = a.executable.or(library).map(PathBuf::from);
             }
             _ => {}
         }
@@ -450,19 +461,7 @@ fn built(of: &Path, sources: &[PathBuf], made: Made) -> Result<Vec<Host>, Vec<Di
     let ended = child.wait().map_err(|e| said(format!("cargo: {e}")))?;
     let cargo_said = cargo_said.join().unwrap_or_default();
     match program {
-        Some(program) if ended.success() => {
-            let runs = if cfg!(windows) { own_copy(&program).map_err(said)? } else { program.clone() };
-            let hosts = target.join("hosts");
-            let mut read = dep_info(&program.with_extension("d"));
-            read.retain(|f| !f.starts_with(&hosts));
-            let host = |source: &PathBuf| Host {
-                source: source.clone(),
-                program: runs.clone(),
-                warnings: diagnostics.clone(),
-                sources: read.clone(),
-            };
-            Ok(sources.iter().map(host).collect())
-        }
+        Some(program) if ended.success() => Ok((program, diagnostics)),
         _ if diagnostics.iter().any(|d| d.error) => Err(diagnostics),
         _ => {
             // From the first error on: what a build script said stands in the lines after it.
@@ -472,6 +471,36 @@ fn built(of: &Path, sources: &[PathBuf], made: Made) -> Result<Vec<Host>, Vec<Di
             Err(said(format!("the build failed ({ended}): {why}")))
         }
     }
+}
+
+/// What the compiler said in `m`, built for the package `name` in `dir`: an error of any crate,
+/// one of another than the package by that crate's name; a warning of the package alone. One of no
+/// place (the linker's) says its notes too, where its cause stands.
+fn diagnostic(m: CompilerMessage, dir: &Path, name: &str) -> Option<Diagnostic> {
+    let (own, said) = (m.target.name == name, m.message);
+    let error = match said.level {
+        DiagnosticLevel::Error | DiagnosticLevel::Ice => true,
+        DiagnosticLevel::Warning if own => false,
+        _ => return None,
+    };
+    let span = said.spans.iter().find(|s| s.is_primary);
+    let of = if own { String::new() } else { format!("the crate `{}`: ", m.target.name) };
+    let mut message = of + &said.message;
+    if span.is_none() {
+        said.children.iter().for_each(|c| message.push_str(&format!("\n{}", c.message)));
+    }
+    // A crate's files are named from the directory its compiler ran in, one its root file lies in.
+    let file = |named: &str| {
+        let mut within = m.target.src_path.as_std_path().ancestors().map(|d| d.join(named));
+        within.find(|f| f.is_file()).unwrap_or_else(|| dir.join(named))
+    };
+    Some(Diagnostic {
+        error,
+        file: span.map(|s| file(&s.file_name)),
+        line: span.map_or(0, |s| s.line_start),
+        column: span.map_or(0, |s| s.column_start),
+        message,
+    })
 }
 
 /// How long a copy ([`own_copy`]) no build gives any more is left for who may still start it.
@@ -811,6 +840,41 @@ mod tests {
         assert_eq!(named("/t/host: /a/b.rs /my\\ own/c\\ d.rs\n\n/a/b.rs:\n"), ["/a/b.rs", "/my own/c d.rs"]);
         assert_eq!(named(r"C:\t\host.exe: C:\mr\build.rs \\?\C:\my\ own\c.rs"), [r"C:\mr\build.rs", r"\\?\C:\my own\c.rs"]);
         assert!(named("").is_empty() && named("/t/host: ").is_empty());
+    }
+
+    /// Of a package whose dependency does not build, the refusal is the compiler's own error of that
+    /// dependency: by its name, at its place, or with what the linker said, which has none.
+    #[test]
+    fn a_dependency_that_does_not_build_says_the_compiler_s_error() {
+        let dir = mr_seeded::Scratch::new("host-dependency");
+        let write = |file: &str, text: &str| {
+            let path = dir.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        let package = |name: &str, rest: &str| {
+            format!("[package]\nname = {name:?}\nversion = \"0.0.0\"\nedition = \"2024\"\n{rest}")
+        };
+        let needs = "[dependencies]\nother = { path = \"../other\" }\n[workspace]\n";
+        write("one/Cargo.toml", &package("one", needs));
+        write("one/src/main.rs", "fn main() {}\n");
+        write("other/Cargo.toml", &package("other", "[lib]\ncrate-type = [\"dylib\"]\n"));
+        let refused = |text: &str| {
+            write("other/src/lib.rs", text);
+            cargo_built(&dir.join("one"), "one", "dev", &dir.join("built")).expect_err("it does not build")
+        };
+        let typed = refused("pub fn wrong() -> u32 {\n    \"a text\"\n}\n");
+        let d = typed.iter().find(|d| d.file.is_some()).unwrap_or_else(|| panic!("{typed:?}"));
+        let at = (d.file.clone(), d.line, d.column);
+        assert_eq!(at, (Some(dir.join("other/src/lib.rs")), 2, 5), "{d}");
+        let says = |d: &Diagnostic, all: [&str; 2]| d.error && all.iter().all(|w| d.message.contains(w));
+        assert!(says(d, ["`other`", "mismatched types"]), "{d}");
+        let linked = refused(
+            "#[link(name = \"mr_not_there\")]\nunsafe extern \"C\" {\n    fn mr_absent();\n}\n\n\
+             pub fn f() {\n    unsafe { mr_absent() }\n}\n",
+        );
+        assert!(linked.iter().any(|d| says(d, ["`other`: linking with", "mr_not_there"])), "{linked:?}");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     /// A build has a copy of its own to run, one while it is the same, beside it copies of the
