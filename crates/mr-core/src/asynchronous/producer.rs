@@ -881,7 +881,7 @@ impl Producer {
     /// Whether a run of it took all it was given: values set, knobs, what is asked of it.
     fn took_all(&self) -> bool {
         let took = self.shared.compiled().as_ref().is_none_or(|r| {
-            r.finished.is_none() && !(r.anew && r.runs != Runs::OnArrival) && !r.compiled.is_asked_anew() && !r.compiled.is_to_tell()
+            r.finished.is_none() && !(r.anew && r.runs != Runs::OnArrival) && !r.compiled.is_asked_anew() && !r.compiled.is_to_tell() && !r.compiled.own_waits()
         });
         took && self.shared.lock().set.is_empty()
     }

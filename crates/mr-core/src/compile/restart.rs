@@ -125,7 +125,7 @@ impl CompiledPipeline {
             // Of both.
             arriving, states, known, labels, caller, counted, timers, told,
             // Left by its runs.
-            mates, beside, pieces, keys, empty_now, left_out, arrived_but, news, takes_nothing, held_only, turns,
+            mates, beside, pieces, keys, empty_now, left_out, arrived_but, news, takes_nothing, held_only, own_waits, turns,
             began, stands, given, given_knobs, kept_instances, slots, numbers, starting, last, scratch, read,
             outputs_read, words_copied, shares, emit_room, there, lent, round, waits, uploaded, downloaded,
             rounds_run, runs_of_calls, times, parts, shot, host_words, running, submitted, inside, failed, gave,
@@ -143,7 +143,7 @@ impl CompiledPipeline {
         (*mates, *beside, *pieces, *keys) = (HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new());
         (*empty_now, *left_out, *arrived_but) = (HashSet::new(), HashMap::new(), vec![]);
         *news = asynchronous::News { given: true, arrived: vec![] };
-        (*takes_nothing, *held_only) = (false, false);
+        (*takes_nothing, *held_only, *own_waits) = (false, false, false);
         (*turns, *began, *stands) = (Default::default(), None, Default::default());
         (*given, *given_knobs, *kept_instances) = (HashMap::new(), HashMap::new(), HashSet::new());
         *slots = (0..slot_count).map(|_| Slot::default()).collect();

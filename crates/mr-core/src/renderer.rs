@@ -77,6 +77,9 @@ pub struct Shot {
     pub due: Option<std::time::Duration>,
     /// Every node instance the caller runs that may ask for calls waits for one.
     pub awaits: bool,
+    /// Something the last run made, took or was told waits for the node instance it is of, which
+    /// hears it in the next ([`CompiledPipeline::holds_all`]).
+    pub own_waits: bool,
 }
 
 /// What a restart gives ([`Isolated::restart`]): the knobs and inputs set again but refused,
@@ -472,7 +475,7 @@ pub fn shoot(compiled: &mut CompiledPipeline, knobs: Vec<Knob>, inputs: Vec<Inpu
     let (switched, took) = (compiled.switched(), compiled.took_pipeline());
     let restarted = asked.unwrap_or_else(|| compiled.restarted());
     let due = compiled.next_due().map(|at| at.saturating_duration_since(std::time::Instant::now()));
-    Shot { outputs, refused, unbuilt: compiled.unbuilt(), waits, restarted, switched, took, warned: compiled.warned(), due, awaits: compiled.awaits_calls() }
+    Shot { outputs, refused, unbuilt: compiled.unbuilt(), waits, restarted, switched, took, warned: compiled.warned(), due, awaits: compiled.awaits_calls(), own_waits: compiled.own_waits() }
 }
 
 /// Sets `knobs`, then `inputs`: those refused and why, and per input whether it was taken.

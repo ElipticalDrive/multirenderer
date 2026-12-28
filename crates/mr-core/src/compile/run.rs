@@ -244,6 +244,7 @@ impl CompiledPipeline {
                 p.label_outputs();
                 p.part("keep on disk", CompiledPipeline::keep);
                 p.made_to_its_end();
+                p.own_waits = p.finds_own_waits();
                 out
             })?;
             if self.options.deterministic && !self.producers.is_empty() {
@@ -674,12 +675,14 @@ impl CompiledPipeline {
     /// section is done.
     ///
     /// What a late edge carries is the value of the run before, as the pipeline says, and is not
-    /// asked for its own.
+    /// asked for its own; but what a node instance made, took or is told there and has not heard is,
+    /// on a far machine too ([`CompiledPipeline::own_waits`]).
     pub fn holds_all(&self) -> bool {
         self.producers_turn();
         let told = |input: &String| self.caller.sources.iter().any(|s| s.0.input() == crate::asking::told_of(input).unwrap_or(input));
         let taken = !self.news.given && !self.caller.answered && self.caller.handed.is_none() && self.caller.waiting.knobs.is_empty() && !self.is_asked_anew();
         taken
+            && !self.own_waits()
             && self.told_all()
             && asynchronous::settled(&self.producers)
             && self.caller.sources.iter().all(|s| s.0.took_all())
@@ -687,6 +690,46 @@ impl CompiledPipeline {
             && !self.producers.iter().any(|p| p.has_restarted(|input| told(&input.to_string())))
             && asynchronous::hold_all(&self.feeds, &self.producers)
             && self.switching().is_none_or(|s| s.waiting.is_none())
+    }
+
+    /// Whether, after its last run, something waits over a late edge for the node instance it is of,
+    /// which hears it in the next: what it made or took, or is told ([`crate::Port::reads_own`],
+    /// [`crate::Port::hears`]). What it then says may ask for more. Of node instances on a far
+    /// machine, as the last shot said.
+    pub(crate) fn own_waits(&self) -> bool {
+        self.own_waits || self.far_runs().any(crate::far::Running::own_waits)
+    }
+
+    /// [`CompiledPipeline::own_waits`] of its own node instances, a run just made. What is said is a
+    /// state: the same as was heard in that run says nothing new. So is any whole value; of other
+    /// changes, any wait.
+    fn finds_own_waits(&mut self) -> bool {
+        if self.plan.late.is_empty() {
+            return false;
+        }
+        let mut own = vec![];
+        for n in &self.plan.instances {
+            for (input, &slot) in n.decl.inputs.iter().zip(&n.bound) {
+                let Some((late, &source)) = slot.and_then(|s| Some((s, self.plan.late.get(&s)?))) else { continue };
+                let of = input.reads_own.and_then(|own| n.decl.inputs.iter().find(|i| i.name == own));
+                if input.hears.is_some() || input.reads_own.is_some() {
+                    own.push((late, source, input.changes.is_some(), input.hears.or(of.and_then(|i| i.hears)).is_some()));
+                }
+            }
+        }
+        own.into_iter().any(|(late, source, changes, said)| {
+            let made = |s: &super::Slot| s.native.is_some() || !s.held.is_empty();
+            if !made(&self.slots[source]) || changes && self.is_empty(source) {
+                return false;
+            }
+            if changes && !said || !made(&self.slots[late]) {
+                return true;
+            }
+            let [mut now, mut heard] = [vec![], vec![]];
+            self.read_words(source, &mut now);
+            self.read_words(late, &mut heard);
+            now != heard
+        })
     }
 
     /// Runs settled ([`CompiledPipeline::settle`]), `run` each, until what one gave is made of

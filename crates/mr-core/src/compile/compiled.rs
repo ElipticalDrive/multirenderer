@@ -1030,6 +1030,7 @@ impl CompiledPipeline {
                     news: crate::asynchronous::News { given: true, arrived: vec![] },
                     takes_nothing: false,
                     held_only: false,
+                    own_waits: false,
                     turns: super::turns::Turns::default(),
                     began: None,
                     stands: super::gone_on::Stands::default(),

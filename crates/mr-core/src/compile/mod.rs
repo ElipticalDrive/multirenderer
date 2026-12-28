@@ -413,6 +413,9 @@ pub struct CompiledPipeline {
     takes_nothing: bool,
     /// The run under way, or else the last, takes nothing that arrived.
     held_only: bool,
+    /// Something its last run made, took or was told waits for a function of the same node instance
+    /// ([`CompiledPipeline::own_waits`]).
+    own_waits: bool,
     /// What node instances reading changes that are none for some of those beside others are still
     /// to take.
     turns: turns::Turns,

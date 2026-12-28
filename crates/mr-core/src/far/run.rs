@@ -1129,7 +1129,7 @@ impl Run {
     pub(crate) fn running(&self, requests: &Arc<Requests>) -> Box<dyn DynInstance> {
         let session = self.session.clone().expect("connected to before any code is made");
         let (run, requests) = (self.clone(), requests.clone());
-        Box::new(Running { run, session, requests, extents: vec![], entering: vec![], left: vec![], due: None, awaits: AtomicBool::new(false) })
+        Box::new(Running { run, session, requests, extents: vec![], entering: vec![], left: vec![], due: None, awaits: AtomicBool::new(false), own_waits: false })
     }
 }
 
@@ -1149,6 +1149,8 @@ pub(crate) struct Running {
     due: Option<Instant>,
     /// Whether all there wait for a call, as the last shot told, nothing there changed since.
     awaits: AtomicBool,
+    /// Whether one there is to hear something of its own yet, as the last shot told.
+    own_waits: bool,
 }
 
 impl Running {
@@ -1177,6 +1179,12 @@ impl Running {
     /// something there was changed since.
     pub(crate) fn awaits_calls(&self) -> bool {
         self.run.timed && self.awaits.load(Ordering::Relaxed)
+    }
+
+    /// Whether something waits there for the node instance it is of ([`crate::CompiledPipeline::holds_all`]),
+    /// as the last shot told.
+    pub(crate) fn own_waits(&self) -> bool {
+        self.own_waits
     }
 
     /// Something there is changed: it is to be asked, whatever waits.
@@ -1347,12 +1355,13 @@ impl DynInstance for Running {
             self.session.tell_next();
         }
         let shown = waiting(|| self.session.run(&self.run.told, given, knobs));
-        let (shown, warned, (due, awaits)) = shown.unwrap_or_else(|fault| match self.run.named(fault) {
+        let (shown, warned, (due, awaits, own_waits)) = shown.unwrap_or_else(|fault| match self.run.named(fault) {
             Fault::Lost(lost) => std::panic::resume_unwind(Box::new(lost)),
             Fault::Refused(why) => panic!("{why}"),
         });
         self.due = due.and_then(|wait| Instant::now().checked_add(wait));
-        self.awaits = AtomicBool::new(awaits && self.due.is_some());
+        self.own_waits = own_waits;
+        self.awaits = AtomicBool::new(awaits && !own_waits && self.due.is_some());
         self.arrived(&shown, warned);
         self.extents.clear();
         self.left.clear();
@@ -1374,7 +1383,7 @@ impl DynInstance for Running {
 
     /// The far side starts over too ([`Session::begin_anew`]).
     fn begin_anew(&mut self) -> Result<(), String> {
-        (self.extents, self.entering, self.left, self.due) = (vec![], vec![], vec![], None);
+        (self.extents, self.entering, self.left, self.due, self.own_waits) = (vec![], vec![], vec![], None, false);
         self.changed();
         self.run.arrivals().begin_anew();
         self.session.begin_anew()

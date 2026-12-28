@@ -687,7 +687,7 @@ fn answering(shot: &Result<Shot, Failure>, crossed: Option<&mut Crossed>) -> Out
     });
     // A time too far off for the clock is none.
     m = option(m, &shot.due, |m, due| m.u64(due.as_nanos().try_into().unwrap_or(u64::MAX)));
-    m = m.u32(shot.awaits.into());
+    m = m.u32(shot.awaits.into()).u32(shot.own_waits.into());
     match &shot.outputs {
         Err(f) => f.put(m.u32(0)),
         Ok(outputs) => {
@@ -726,7 +726,7 @@ pub(crate) fn answered(m: &mut In, crossed: Option<&mut Crossed>) -> io::Result<
     let switched = m.u32()? != 0;
     let took = optional(m, |m| results(m, |_| Ok(()), |m| m.str()))?;
     let due = optional(m, |m| Ok(std::time::Duration::from_nanos(m.u64()?)))?;
-    let awaits = m.u32()? != 0;
+    let (awaits, own_waits) = (m.u32()? != 0, m.u32()? != 0);
     let outputs = match m.u32()? {
         0 => Err(Failure::take(m)?),
         _ => Ok((0..m.u64()?)
@@ -759,6 +759,7 @@ pub(crate) fn answered(m: &mut In, crossed: Option<&mut Crossed>) -> io::Result<
         warned,
         due,
         awaits,
+        own_waits,
     }))
 }
 

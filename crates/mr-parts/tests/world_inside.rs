@@ -138,7 +138,7 @@ fn a_knob_of_a_world_inside_set_while_it_runs_shows_that_world() {
 
 /// Sets `knob` of the storage `store` while `p` runs. Of the runs made since, those that say they are
 /// made of everything given show `want`, the world whole, and some do.
-fn remade(p: &mut CompiledPipeline, store: &str, (knob, value): (&str, f64), want: &[u32], what: &str) {
+pub(crate) fn remade(p: &mut CompiledPipeline, store: &str, (knob, value): (&str, f64), want: &[u32], what: &str) {
     p.set_knob(store, knob, value).unwrap();
     p.finish_builds();
     let began = std::time::Instant::now();

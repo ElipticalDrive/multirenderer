@@ -4613,7 +4613,8 @@ fn a_history_begins_as_the_world_first_comes_across_machines() {
 }
 
 /// A storage on a far machine asking a world made here by one strategy after another, each three of
-/// them, comes to hold the world as it does here.
+/// them, comes to hold the world as it does here, in pieces too, and no run says it is made of
+/// everything given before it shows it whole.
 #[test]
 fn a_far_storage_asking_by_one_strategy_after_another_holds_the_world() {
     let side = says_served(ASKING, "far-asking");
@@ -4627,21 +4628,10 @@ fn a_far_storage_asking_by_one_strategy_after_another_holds_the_world() {
     assert!(want.chunks(3).any(|p| p != &want[..3]), "one colour");
     let mut p = compile(&asking_pipeline(Some("far-asking"))).unwrap_or_else(|e| panic!("{e}"));
     assert!(image(&mut p) == want, "as begun");
-    for (n, strategy) in crate::world_inside::WALK.into_iter().enumerate() {
-        p.set_knob("store", "strategy", strategy as f64).unwrap();
-        p.finish_builds();
-        // Until it shows the world and goes on so, not until it says it does: a strategy there hears
-        // in a run what its storage took in the one before, which nobody here is told of.
-        let mut shown = 0;
-        for _ in 0..1500 {
-            std::thread::sleep(std::time::Duration::from_millis(1));
-            let shows = p.next_values().unwrap_or_else(|f| panic!("{f}")).remove(0).words == want;
-            shown = if shows { shown + 1 } else { 0 };
-            if shown == 5 {
-                break;
-            }
-        }
-        assert_eq!(shown, 5, "strategy {strategy}, number {n} of the walk");
+    // In pieces small enough that many runs go by before the storage is filled.
+    p.set_knob("store", "piece", 8.0).unwrap();
+    for strategy in crate::world_inside::WALK {
+        crate::world_inside::remade(&mut p, "store", ("strategy", strategy as f64), &want, "far");
     }
 }
 
