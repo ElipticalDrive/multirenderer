@@ -20,6 +20,10 @@ exists yet.
   scripts/check.py records [--self-check]
   scripts/check.py counts [DIR...]
   scripts/check.py hang --self-check
+  scripts/check.py ends --self-check
+
+A run that ends, by itself, by a signal or as its caller dies, leaves no process it started
+(`scripts/ends.py`).
 
 Default: spec layout build clippy test. `layout`: the lint of where everything lies
 (`scripts/layout.py`). `spec`: the lint of the constitution, docs/architecture/
@@ -100,6 +104,7 @@ import threading
 import time
 
 import checktimes
+import ends
 
 # Each line as it is printed: through a pipe (CI's log) the totals otherwise wait in the buffer
 # until the end, and a killed run shows none of them.
@@ -108,6 +113,10 @@ sys.stdout.reconfigure(line_buffering=True)
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if {"-h", "--help"} & set(sys.argv[1:]):
     sys.exit(print(__doc__))
+# Whatever this run starts ends with it, however it ends.
+release = ends.keep()
+if sys.argv[1:2] == ["ends"]:
+    sys.exit(ends.main(sys.argv[2:], __file__))
 # What cargo builds for the program as it is shipped: it and the crates it is made of, not the
 # whole workspace, whose mr-testing asks for the parts planted for tests.
 PROGRAM = ["-p", "multirenderer"]
@@ -1290,6 +1299,7 @@ if what[0] == "changed":
         sys.exit(1)
     if kind == "component":
         sys.exit(0)
+    release()
     os.execv(sys.executable, [sys.executable, __file__, *chosen])
 
 
@@ -1305,7 +1315,7 @@ def windows_checks():
 beside = {}
 
 
-CHOOSING = [["check.py", "changed", "--self-check"], ["new_component.py", "--self-check"], ["contract.py", "--self-check"], ["layout.py", "--self-check"]]
+CHOOSING = [["check.py", "changed", "--self-check"], ["check.py", "ends", "--self-check"], ["new_component.py", "--self-check"], ["contract.py", "--self-check"], ["layout.py", "--self-check"]]
 # What a new node's skeleton is made by: where a change touches one, a skeleton of each node type is built.
 SKELETONS = {"scripts/new_component.py", "scripts/skeleton.py", "crates/mr-core/src/structure/typed.rs", "crates/mr-core/src/model/role.rs"}
 
