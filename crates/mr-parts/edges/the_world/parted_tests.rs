@@ -213,7 +213,7 @@ impl Provider for Partial {
         match (self.1(asked), s.ready) {
             (false, _) => Answer::Lacks,
             (true, false) => Answer::NotNow,
-            (true, true) => Answer::Cells(within(&s.cells, std::slice::from_ref(asked)).into_iter().map(Change::from).collect()),
+            (true, true) => Answer::Has(within(&s.cells, std::slice::from_ref(asked)).into_iter().map(Change::from).collect()),
         }
     }
     fn first(&self, (lo, hi): Cuboid, side: i32, known: &dyn Fn(Cuboid) -> bool) -> Option<Cuboid> {
@@ -540,6 +540,40 @@ fn a_request_saying_nothing_takes_the_place_of_the_one_before() {
     assert!(kept.0.is_empty() && kept.given().is_empty(), "nothing is wanted: {:?}", kept.1);
     kept.hear(&feeder.given(false, request(&part, 3)));
     assert_eq!(kept.given().iter().map(place).collect::<Vec<_>>(), [LOW]);
+}
+
+/// A box its reader let go is forgotten: no change to it is given, and wanted again it is given
+/// whole, but for what its reader kept, lying in another box wanted since. One it may hold cells of is
+/// not forgotten.
+#[test]
+fn a_box_let_go_is_forgotten_until_it_is_wanted_again() {
+    let all = cells(|_| true);
+    let store = Arc::new(Mutex::new(Store { cells: all.clone(), ready: true, ..Store::default() }));
+    let mut parted = Parted::of(vec![Box::new(Partial(store.clone(), |_| true))], Clock::default());
+    parted.in_parts(true);
+    let entry = |mark, (lo, hi): Cuboid| Entry { mark, ..wish(lo, hi, 0.0) };
+    let mut number = 0;
+    // The cells given once `entries` are said, and the boxes told as given.
+    let mut said = |entries: &[Entry]| {
+        number += 1;
+        parted.wanted(&wanting(number, entries));
+        let mut given = Held::new();
+        taken(&mut given, &parted.next(false));
+        let told = world_state::collect(parted.told()).state().expect("a state");
+        (given, marked(&told, Mark::Given).iter().map(place).collect::<Vec<_>>())
+    };
+    // Over a part of the first alone.
+    let over = ([-2, -6, -3], [1, 1, 4]);
+    let [low, both] = [LOW, over].map(|at| entry(Mark::Wanted, at));
+    let part = |at: &[Entry]| within(&all, at);
+    let gone = entry(Mark::LetGo, LOW);
+    assert_eq!(said(&[low]), (part(&[low]), vec![LOW]));
+    assert_eq!(said(&[entry(Mark::Wanted, HIGH), gone]), (part(&[entry(Mark::Wanted, HIGH)]), vec![HIGH]), "let go");
+    assert_eq!(said(&[low]).0, part(&[low]), "wanted again");
+    assert_eq!(said(&[gone, entry(Mark::MayHold, LOW)]), (Held::new(), vec![LOW, HIGH]), "it may be held");
+    let less = |of: Held, than: Held| of.into_iter().filter(|c| !than.contains_key(&c.0)).collect::<Held>();
+    assert_eq!(said(&[both, gone]).0, less(part(&[both]), part(&[low])), "what both have is kept");
+    assert_eq!(said(&[low]).0, less(part(&[low]), part(&[both])), "and the rest given again");
 }
 
 /// A world gone through in pieces says where the next cells lie, by the unit asked for, of what

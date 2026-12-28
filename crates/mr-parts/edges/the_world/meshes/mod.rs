@@ -1,6 +1,7 @@
 //! The world's meshes, a part of the world ([`super`]) whose own parts are members: `triangles` (one
 //! mesh, [`triangles`]) and `instances` (the placements of its copies, [`instances`]). A world
 //! holding none states neither, each its type's empty value: no triangle, placed nowhere.
+pub mod copies;
 pub mod instances;
 pub mod triangles;
 

@@ -27,6 +27,11 @@ pub(crate) fn is_in(cell: [i32; 3], of: &Cuboid) -> bool {
     (0..3).all(|a| (of.0[a]..of.1[a]).contains(&cell[a]))
 }
 
+/// Whether the boxes `a` and `b` have a cell in common.
+pub(crate) fn meet(a: &Cuboid, b: &Cuboid) -> bool {
+    (0..3).all(|k| a.0[k].max(b.0[k]) < a.1[k].min(b.1[k]))
+}
+
 /// All there is.
 const ALL: Cuboid = ([i32::MIN; 3], [i32::MAX; 3]);
 
@@ -36,7 +41,7 @@ pub(crate) fn cube([x, y, z]: [i32; 3], side: i32) -> [i32; 3] {
 }
 
 /// Whether the box `of` lies in one of `all`.
-fn covered<'a>(of: Cuboid, all: impl IntoIterator<Item = &'a Cuboid>) -> bool {
+pub(crate) fn covered<'a>(of: Cuboid, all: impl IntoIterator<Item = &'a Cuboid>) -> bool {
     all.into_iter().any(|b| (0..3).all(|a| b.0[a] <= of.0[a] && of.1[a] <= b.1[a]))
 }
 
