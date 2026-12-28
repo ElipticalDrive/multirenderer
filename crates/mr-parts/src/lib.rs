@@ -22,7 +22,8 @@ use build_code as code;
 #[path = "../build/nodes.rs"]
 mod build_nodes;
 
-/// A procedure judging nodes, as its JSON states it (`nodes/TYPE/tests/`, `procedures/`).
+/// A test procedure, as its JSON states it: one of a node type (`nodes/TYPE/tests/`), or one every type
+/// shares (at the root of `nodes/`), which those of the types call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Procedure {
     /// Its path in the library, without the extension.
@@ -33,7 +34,7 @@ pub struct Procedure {
     pub judges: &'static str,
     /// The gate it runs in.
     pub gate: &'static str,
-    /// The nodes whose JSON names it.
+    /// The nodes whose JSON names it: none of a shared one.
     pub of: &'static [&'static str],
 }
 

@@ -468,7 +468,8 @@ fn reached_in(dir: &Path) -> Vec<String> {
     files(dir, false, &mut all);
     let ident = |c: char| c.is_alphanumeric() || c == '_';
     for file in all.iter().filter(|f| f.extension().is_some_and(|e| e == "rs")) {
-        if file.components().any(|c| c.as_os_str() == "tests") {
+        // Test code: a directory `tests/`, or the procedures at the root of `nodes/`.
+        if file.components().any(|c| c.as_os_str() == "tests") || file.parent().is_some_and(|d| d.ends_with("mr-parts/nodes")) {
             continue;
         }
         let text = fs::read_to_string(file).unwrap_or_default();

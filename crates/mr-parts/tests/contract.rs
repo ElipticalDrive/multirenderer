@@ -56,6 +56,7 @@ fn a_table_pointing_at_nothing_is_found() {
         says("b", Author, Test("binding::absent")),
         says("c", Author, Test("binding::wanted")),
         says("d", Author, Build("absent words")),
+        says("f", Author, Procedure("nodes/absent")),
         says("e", Author, refusal),
         says("e", Author, Review),
         says("", Author, Review),
@@ -66,6 +67,7 @@ fn a_table_pointing_at_nothing_is_found() {
     let part = format!("names the part `{part}`");
     let wanted = [
         "no type `mr_core::Absent`", "no rule `no such`", "a: no `mr_core::Node::absent`", "b: no test", "c: no test", "d: the build says no",
+        "f: no `nodes/absent`",
         "e: no `mr_core::meta::absent`", "e: promised twice", "is said by a rule or in words", &part,
     ];
     let missed: Vec<_> = wanted.iter().filter(|w| !found.iter().any(|f| f.contains(**w))).collect();
@@ -110,6 +112,7 @@ const NODE: ThingKind = ThingKind {
     all: nodes,
     promises: &[
         says("its name is its directory's, in lower snake case", Author, Build("a name is lower snake case (it becomes a module)")),
+        says("its JSON names one test procedure, of its own node type", Author, Build("is of the node type {type}")),
         says("it states a node type the library declares", Author, Refusal {
             when: Listed, by: "mr_core::meta::misfit_in_type", ask: refused, said: "states no node type the library declares",
             planted: || passing(|c| c.is = Some(TypeId::of::<u8>())),
@@ -259,7 +262,7 @@ const NODE: ThingKind = ThingKind {
         says("each feature it declares can be on", Author, Test("features::every_feature_declared_can_be_on")),
         says("a feature its code for an API lacks is refused there", Core, Test("features::a_feature_the_code_of_an_api_lacks_is_refused_there")),
         says("it stands in the place of any other of its node type, refused only for a reason", Author, Test("swaps::every_node_of_a_node_instances_type_stands_in_its_place")),
-        rule("Q7", Author, Test("references::every_technique_scores_against_its_reference")),
+        rule("Q7", Author, Procedure("nodes/against_reference")),
         rule("Q13", Author, Test("references::a_planted_region_is_respected")),
         says("a region taking a knob's value names a knob it declares", Author, Refusal {
             when: Listed, by: "mr_core::meta::misfit_in_type", ask: refused, said: "takes the value of knob `absent`, which it does not declare",
@@ -310,7 +313,7 @@ const REFERENCE: ThingKind = ThingKind {
         rule("Q9", Author, Review),
         says("it is written for clarity alone", Author, Review),
         rule("Q10", Core, Test("references::an_untrusted_reference_scores_nothing")),
-        says("it passes its known answers", Author, Test("references::every_reference_passes_its_known_answers")),
+        says("it passes its known answers", Author, Procedure("nodes/known_answers")),
         rule("Q10", Author, Refusal {
             when: Checked, by: "mr_core::known::trust_reference", ask: untrusted, said: "1 known answer(s): a reference needs",
             planted: || answering(|_| {}, || vec![answer("one")]),
@@ -370,7 +373,7 @@ const KNOWN_ANSWER: ThingKind = ThingKind {
     promises: &[
         says("it is worked by hand, never taken from what runs", Author, Review),
         says("it states each output's value, or questions its value answers", Author, Type("mr_core::known::Expect")),
-        says("its node passes it", Author, Test("references::every_node_passes_the_known_answers_it_gives")),
+        says("its node passes it", Author, Procedure("nodes/known_answers")),
         says("it expects something of some output", Author, Refusal {
             when: Checked, by: "mr_core::known::passed", ask: untrusted, said: "empty expects nothing of any output",
             planted: || answering(|_| {}, || vec![Known { runs: vec![KnownRun { inputs: vec![None], expect: vec![None] }], ..answer("empty") }]),
@@ -418,7 +421,7 @@ const KNOB: ThingKind = ThingKind {
         rule("O1", Core, Type("mr_core::model::as_read")),
         rule("O1", Author, Review),
         rule("Q13", Core, Test("declarations::a_declared_range_reaches_the_library_and_clamps_nothing")),
-        rule("Q13", Core, Test("references::every_technique_scores_against_its_reference")),
+        rule("Q13", Core, Procedure("nodes/against_reference")),
         rule("Q13", Core, Test("references::one_feature_more_adds_one_check_and_no_reference")),
         rule("Q13", Core, Test("guard::a_score_at_a_knobs_end_is_judged_by_its_stated_loss_alone")),
         rule("Q13", Core, Test("guard::a_score_at_a_knobs_end_is_recorded_with_the_knobs_value")),
@@ -579,7 +582,7 @@ const GENERATOR: ThingKind = ThingKind {
                 seen
             },
         }),
-        says("what it gives in its stored form is the same on a GPU", Author, Test("references::a_generators_stored_output_is_the_same_on_the_gpu")),
+        says("what it gives in its stored form is the same on a GPU", Author, Procedure("nodes/generator")),
     ],
 };
 

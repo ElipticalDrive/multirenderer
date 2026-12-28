@@ -41,10 +41,11 @@ carry its directory and `.rs` (dropped), one matching no test file of the worksp
 error before anything is built, and a run of names in which no test ran fails. `release`:
 the release build of the program, no part planted for tests in it. `windows`: zero-warning
 cross-checks for both Windows targets (installed by `rust-toolchain.toml`) when named (or by `all`). `all`: everything. `one NAME...`: the
-nodes named alone, side by side, as the whole run checks every node (its known answers, its check against its reference, its scores
-printed and guarded against its record: references.rs `the_nodes_mr_check_one_names`; a
+nodes named alone, side by side, each by its own test (`nodes::NAME`, of tests/nodes.rs), the one the whole run
+runs: the procedure its JSON names, of its node type's `tests/`, which holds it to its known answers and to its
+reference, its scores printed and guarded against its record; a
 probe, having no reference of its type, through the first technique whose output it probes,
-said so), and by name where the run held over 4 GB of memory.
+said so. By name where the run held over 4 GB of memory.
 `node NAME`: everything a new node meets, cheapest first, stopping at the first
 failure (the message leads with the node and the stage), the seconds of each stage
 said: (0) clippy over the workspace, failing on a lint in the node's directory (its unit
@@ -52,7 +53,7 @@ tests included; a lint elsewhere is said, not failed); (a) its own unit tests
 (`nodes::NAME::` of the library's tests); (b) the binding
 and metadata rules asked of its directory alone (tests/node.rs: the naming rule, the
 library's refusals, undeclared state reads) and the library's knobs' defaults and ranges; (c) its WGSL linted (directive lines, builtin
-names at module scope, WGSL's grammar); (d) `one NAME`; (e) its `linked.rs`, where it has one; (f) it stands in the place of its
+names at module scope, WGSL's grammar); (d) `one NAME`; (e) the tests of its type alone (its `tests/`), where it has any; (f) it stands in the place of its
 type's context in the shipped pipelines or, where that cannot show it, of the smallest other that
 can, at every placement its code offers (swaps.rs for the one name); (g) sampled pipelines grown
 from it (sampled.rs for the one name, a few). The scores (d) made are its record, written by (d)
@@ -72,15 +73,15 @@ origin/main; `git diff --name-only BASE` and the untracked files), one line sayi
 why: `node NAME` for each node when every path is a node's own and each is
 named nowhere outside its own paths (the rule: scripts/changed.py), else the fallback, the
 arguments after `--else` (default: `clippy test units binding`, the test files the change
-touches, those holding the contract of the kind of part it touches, and `references` where it touches
+touches, those holding the contract of the kind of part it touches, and `nodes` and `references` where it touches
 code every score hangs on: not where all it touches of that is a new node instance or edge type that new
 parts alone reach), and beside it `node
 NAME` for each node touched or added, whatever else changed; when every path is
 nodes' own but some are named elsewhere, the fallback also runs the test files naming
 them. A node so gated that has no record fails, told the command that makes it. Those a changed node judges (their recorded scores are
 against it) and that are not gated themselves are scored against their records in one run of
-the test of `one`, nothing recorded: one comparing less than recorded fails, as does one not scored, by
-name; not run where `references` is among the fallback's tests, which scores every one. `--self-check`: the choice over made path lists, alone.
+their tests, nothing recorded: one comparing less than recorded fails, as does one not scored, by
+name; not run where `nodes` is among the fallback's tests, which scores every one. `--self-check`: the choice over made path lists, alone.
 `MR_CHECK_PROGRESS=1` (CI sets it): each cargo run is said as it starts and as it ends, with its
 seconds, its peak resident memory and the memory then available, so a run killed from outside
 names where it was. `MR_CHECK_SHARD=N` (CI sets it): each test module run as processes of at
@@ -364,9 +365,9 @@ def builder(args):
 
 
 # The test modules holding the most memory, run one at a time on the machine, with the GB that must be
-# available for one to begin, twice its peak: `references` holds 3.7 (2026-12-27; 41.6 and killed
+# available for one to begin, twice its peak: `nodes` holds 6, `references` 3.7 (2026-12-27; 41.6 and killed
 # while two generators' ranges ended at a billion cells).
-HEAVY = {"references": 8}
+HEAVY = {"references": 8, "nodes": 12}
 
 
 def heavy(module):
@@ -673,7 +674,7 @@ def cargo_now(args, log, env, most):
 # place for the runs holding heavy modules made it 42 and 88 s, and a place held only while such
 # a module ran 81 and 85 s.
 JOBS = max(2, min(6, (os.cpu_count() or 4) // 4))
-LONGEST = ("references", "swaps", "fuzz", "sampled", "spine", "cases")
+LONGEST = ("nodes", "references", "swaps", "fuzz", "sampled", "spine", "cases")
 
 
 # Where no real GPU holds the devices' memory (CI's lavapipe), a test binary's resident memory
@@ -688,7 +689,6 @@ SHARD = int(os.environ.get("MR_CHECK_SHARD", "0"))
 # and the dealing of the other test processes leaves them out. Declare a test that divides
 # itself here.
 DIVIDED = {
-    "references::every_technique_scores_against_its_reference",
     "references::values_made_for_a_case_meet_it",
 }
 
@@ -756,6 +756,11 @@ def opened(path, binary):
 # neighbour busy beside them lengthens, so its tests also run one at a time (ALONE's value: the
 # arguments after `--`).
 ALONE = {"timing": ["--test-threads=1"]}
+
+
+# Modules each of whose tests is a check: as many at once as `mr_core::scoring::each_at_once` does items, one
+# per core, or as `MR_CHECK_AT_ONCE` says (CI's, for the memory each holds).
+ONE_A_TEST = {"nodes": [f"--test-threads={os.environ.get('MR_CHECK_AT_ONCE') or max(1, (os.cpu_count() or 2) // 2)}"]}
 
 
 # Modules that take no core tokens (`MR_CORES=0`, mr_core::cores): their tests make many short
@@ -873,7 +878,7 @@ def run_tests(files):
         usual = checktimes.usual(past.get(n, []))
         return -usual if usual is not None else LONGEST.index(n) if n in LONGEST else len(LONGEST)
     def args(n, part, more=()):
-        tail = [*(["--exact", *part] if part else []), *more]
+        tail = [*(["--exact", *part] if part else []), *more, *ONE_A_TEST.get(n, [])]
         return [*(a for t in TARGETS_OF[n] for a in ("--test", t)), *(["--", *tail] if tail else [])]
     # (weight, module, cargo's arguments after `test`)
     jobs = [(weight(n), n, args(n, part)) for n in wanted if n not in ALONE and tests[n]
@@ -1030,14 +1035,15 @@ def one(names, alone=True, record=False, judged=False):
     run does ([`program_left`]); else, a stage of `node`, of its lines only scores below 100 % and
     verdicts other than equal or new at 100 % printed (`judged`: of the scores the verdicts
     alone). `record`: the scores made their record."""
+    import layout
+    if unknown := sorted(set(names) - set(layout.nodes())):
+        sys.exit(f"no node: {' '.join(unknown)}")
     log = logs / ("test-judged.log" if judged else "test-one.log")
     flags = ["--workspace", "--profile", "verify"]
-    s, t = cargo(["test", "-q", *flags, *exact("references", "the_nodes_mr_check_one_names"),
-                  "--ignored", "--nocapture"], log,
-                 {"MR_CHECK_ONE": " ".join(names), **({"MR_CHECK_RECORD": "1"} if record else {})})
-    # What the test printed (its scores and verdicts), then the totals and any failure.
-    printed = re.search(r"^running 1 test\n(.*?)^test result", t, re.M | re.S)
-    text = re.sub(r"\n?[.F]$", "", printed[1].rstrip()) if printed else t[-3000:]
+    s, t = cargo(["test", *flags, *exact("nodes", *names), "--nocapture", *ONE_A_TEST["nodes"]], log, {"MR_CHECK_RECORD": "1"} if record else {})
+    # What the tests printed (their scores and verdicts), then the totals and any failure.
+    printed = re.search(r"^running \d+ tests?\n(.*?)^test result", t, re.M | re.S)
+    text = re.sub(r"^test \S+ \.\.\. (?:ok$\n?)?", "", printed[1].rstrip(), flags=re.M) if printed else t[-3000:]
     # Its worse scores are said under their heading, by `tests`.
     text = "\n".join(l for l in text.splitlines() if not l.startswith(TOLD))
     said = text
@@ -1046,7 +1052,7 @@ def one(names, alone=True, record=False, judged=False):
         lines = [l for l in text.splitlines() if not l.startswith(("unstated loss: ", "scored: "))
                  and not (l.startswith("guard: ") and SCANNED["worse"] in l)]
         plain = re.compile(r": 100\.0000 % |^guard: .*: (equal to the record|no record yet; now [^;]*?(\d+)/\2)(; not fully tested: [^;]*)?$"
-                           r"|^cores: |^test \S+ has been running for over"
+                           r"|^cores: |^test \S+ has been running for over|: gives no known answers$"
                            + (r"|^\w+ vs \w+ \(|^\w+: \d+ known answers passed$" if judged else ""))
         shown = [l[:300] for l in lines if not plain.search(l)]
         text = "\n".join(shown + [f"({len(lines) - len(shown)} lines at 100 %, equal or new at 100 %: {log})"])
@@ -1180,8 +1186,11 @@ def node(name, record, gate=False):
     if name not in (laid := layout.nodes()):
         sys.exit(f"node {name}: no crates/mr-parts/nodes/TYPE/.../{name}.json")
     # Its files: its code, or its directory, and the JSON beside it.
-    at = layout.PARTS + "/" + laid[name][2]
-    files = [p for p in (ROOT / at).parent.rglob("*") if p.is_file() and (p.with_suffix("") == ROOT / at or ROOT / at in p.parents)]
+    home = layout.PARTS + "/" + laid[name][2]
+    files = [p for p in (ROOT / home).parent.rglob("*") if p.is_file() and (p.with_suffix("") == ROOT / home or ROOT / home in p.parents)]
+    # Its unit tests lie in its type's `tests/`.
+    units = f"{layout.PARTS}/nodes/{laid[name][0]}/tests/{name}.rs"
+    files += [ROOT / units] if (ROOT / units).is_file() else []
     if gate and (left := [f"{p.relative_to(ROOT)}:{n}" for p in files
                           for n, l in enumerate(p.read_text().splitlines(), 1) if "// NEW(" in l]):
         sys.exit(f"node {name}: FAILED: copied places still to be rewritten: {', '.join(left)}")
@@ -1208,7 +1217,7 @@ def node(name, record, gate=False):
     # fails; one elsewhere is said (a crate failing before mr-parts would hide its lints).
     s, t = cargo(["clippy", "--workspace", "--all-targets", "--message-format=short", "--", "-D", "warnings"],
                  logs / "clippy-node.log")
-    own = (f"{at}/", f"{at}.rs")
+    own = (f"{home}/", f"{home}.rs", units)
     lints = sorted(set(re.findall(r"^\S+:\d+:\d+: (?:warning|error).*$", t, re.M)))
     # Cargo gives the path from the workspace's root, or whole (in a worktree): either way.
     mine = [l for l in lints if l.startswith(own) or any(f"/{o}" in l.split(":", 1)[0] for o in own)]
@@ -1253,13 +1262,13 @@ def node(name, record, gate=False):
     if record:
         after = recorded(path)
         print(f"(d) {name}: {len(after.keys() - before.keys())} keys recorded anew, {len(after)} in {path.relative_to(ROOT)}")
-    # (e) What its type says linked as another crate links the library (its `linked.rs`), where it has any.
+    # (e) What tests its type alone, linked as another crate links the library, where it has any.
     ty = laid[name][0]
-    if (ROOT / layout.PARTS / "nodes" / ty / "linked.rs").is_file():
+    if layout.linked(ty):
         begin("(e) linked tests")
         s, t = cargo(["test", "-q", *flags, "--test", "parts_tests", "--", f"linked::nodes::{ty}::"],
                      logs / "test-node-linked.log")
-        stage(tests(f"(e) {name}: its type's linked tests", s, t))
+        stage(tests(f"(e) {name}: the tests of its type", s, t))
     begin("(f) shipped pipelines")
     s, t = cargo(["test", "-q", *flags, *exact("swaps", "one_node_stands_in_its_place"), "--ignored",
                   "--nocapture"], logs / "test-node-swaps.log", env)

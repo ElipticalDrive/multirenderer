@@ -1,3 +1,4 @@
 {
-  "does": "Samples a ray query: the hits of random rays."
+  "does": "Samples a ray query: the hits of random rays.",
+  "procedure": "../tests/checked"
 }

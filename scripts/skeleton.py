@@ -407,6 +407,10 @@ def made(name, kind, takes=(), gives=(), reference=None, untested=False, languag
     at = f"nodes/{kind}/references/{name}" if known_too else f"nodes/{kind}/{name}"
     says = {"does": f"// NEW({name}) doc: what it does, in one sentence."}
     says |= {} if known_too else {"reference": f"references/{reference}" if reference else None}
+    # A new type's one procedure calls what every node must pass, as those of the other types do.
+    like = None if contract else next(k for k in sorted(contracts()) if layout.procedure(k))
+    procedure = layout.procedure(like or kind)
+    says["procedure"] = f"../{procedure}" if known_too else procedure
     files = {f"{at}.json": json.dumps(says, indent=2) + "\n",
              f"{at}/mod.rs" if known_too else f"{at}.rs": head("the module doc below: how it does it, and what holds of it", "what this node does")
              + ("mod known;\n\n" if known_too else "") + uses + f"use {home}{roles};\nuse mr_core::{{{', '.join(sorted(core))}}};\n\n"
@@ -428,6 +432,7 @@ def made(name, kind, takes=(), gives=(), reference=None, untested=False, languag
             declared += f"    roles {{ {', '.join(loose)} }}\n"
         declared += "    gives {" + "".join(f"\n        {r}: {t}," for r, t, _ in outputs) + "\n    }\n    cases {}\n    fields: &[MetaField::IS_COMPARED],\n}\n"
         declared, uses = shortened(declared)
+        files |= {f"nodes/{kind}/{procedure}{end}": (PARTS / "nodes" / like / f"{procedure}{end}").read_text() for end in (".rs", ".json")}
         files[f"nodes/{kind}/contract.rs"] = (head("the module doc below: what its nodes share", "the job of this node type") + uses + "use mr_core::MetaField;\n\n"
                                          + mark("fact", "the job in one sentence, its corner cases, and what an output's data comes from (`of`)") + declared)
     return files, [(contract.file, side, r) for side, r in (("In", new_in), ("Out", new_out)) if r]
@@ -492,7 +497,8 @@ def unmarked(name, files):
             marked = marked or f"// NEW({name}) " in line
             if ("todo!()" in line or "TODO" in line) and not marked:
                 bad.append(f"{path}: `{line.strip()}` before any mark")
-        bad += [] if marked else [f"{path}: no mark"]
+        # A new type's procedure is whole as it is.
+        bad += [] if marked or "/tests/" in path else [f"{path}: no mark"]
     return bad
 
 

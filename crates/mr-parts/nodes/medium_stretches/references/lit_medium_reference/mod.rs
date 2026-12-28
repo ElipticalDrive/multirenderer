@@ -16,6 +16,7 @@
 //! phase, refraction) it refuses ([`medium_stretches::rendered`]), rather than ignore it.
 mod known;
 #[cfg(test)]
+#[path = "../../tests/lit_medium_reference.rs"]
 mod tests;
 
 use crate::edges::the_world::lighting::sky::knobs::lit_steps;

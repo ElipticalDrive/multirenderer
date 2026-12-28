@@ -1,3 +1,4 @@
 {
-  "does": "Steps cell by cell through the volume's bounds to the first non-empty cell."
+  "does": "Steps cell by cell through the volume's bounds to the first non-empty cell.",
+  "procedure": "../tests/checked"
 }

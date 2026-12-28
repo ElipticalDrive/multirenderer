@@ -1087,20 +1087,12 @@ pub fn checked(lib: &Library) -> Vec<&'static str> {
 /// The scores in the library's order, as checked one after the other: the nodes are
 /// checked at once by [`each_at_once`].
 pub fn check_all(lib: &Library, sampling: &Sampling) -> (Vec<Score>, Vec<&'static str>) {
-    let (scores, uncovered, _) = check_all_of(lib, sampling, false);
-    (scores, uncovered)
-}
-
-/// [`check_all`], and the names of the nodes it ran: with `divided`, only this share's
-/// slice of them ([`my_share`]), the other shares' nodes not run.
-pub fn check_all_of(lib: &Library, sampling: &Sampling, divided: bool) -> (Vec<Score>, Vec<&'static str>, Vec<&'static str>) {
     let made = lib.made();
     let (covered, uncovered): (Vec<_>, Vec<_>) =
         made.parts.iter().filter(|p| checked_by_all(&made, p)).partition(|p| !references_in(&made, &p.node).is_empty());
-    let covered = if divided { my_share("check_all nodes", &covered, |i, _| i) } else { covered };
     let each = |p: &&crate::meta::MadeNode| check(lib, p.name, sampling);
     let scores = in_spans(&covered, |some| each_at_once(some, each)).into_iter().flatten().collect();
-    (scores, uncovered.iter().map(|p| p.name).collect(), covered.iter().map(|p| p.name).collect())
+    (scores, uncovered.iter().map(|p| p.name).collect())
 }
 
 /// The share `MR_CHECK_PART=I/N` names (CI's machines each run one; `scripts/check.py` says the

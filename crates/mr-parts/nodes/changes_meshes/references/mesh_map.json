@@ -1,3 +1,4 @@
 {
-  "does": "Reference storage of meshes: an ordered map of the triangles and one of the copies, listed anew every run."
+  "does": "Reference storage of meshes: an ordered map of the triangles and one of the copies, listed anew every run.",
+  "procedure": "../tests/checked"
 }

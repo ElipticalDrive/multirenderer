@@ -1,4 +1,5 @@
 {
   "does": "Half of each channel.",
-  "reference": "references/halved_reference"
+  "reference": "references/halved_reference",
+  "procedure": "tests/checked"
 }

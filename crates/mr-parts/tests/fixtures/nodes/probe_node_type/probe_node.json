@@ -1,4 +1,5 @@
 {
   "does": "Gives the probe value.",
-  "reference": "references/probe_reference"
+  "reference": "references/probe_reference",
+  "procedure": "tests/laid_whole"
 }

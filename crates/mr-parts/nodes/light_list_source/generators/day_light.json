@@ -1,3 +1,4 @@
 {
-  "does": "The sun at an hour of a day and a latitude, by the solar-position rule: its strength 0 below the horizon, reddish while low."
+  "does": "The sun at an hour of a day and a latitude, by the solar-position rule: its strength 0 below the horizon, reddish while low.",
+  "procedure": "../tests/checked"
 }

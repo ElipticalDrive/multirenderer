@@ -1,4 +1,5 @@
 {
   "does": "The material's colour times the side's light, plus per light times its strength, n . toward and the share of it seen from the hit point, as the node instance giving the shares says; with bounces plus the light arriving from other surfaces, else with occlusion the side's light dimmed by how open the sky is, as the node instances giving them say; sky on a miss. Unlit: the material's colour, black on a miss.",
-  "reference": "references/lit_reference"
+  "reference": "references/lit_reference",
+  "procedure": "tests/checked"
 }

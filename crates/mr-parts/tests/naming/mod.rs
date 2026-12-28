@@ -38,11 +38,15 @@ pub const PIPELINES: &[&str] = &["crates/mr-parts/pipelines", "graphs"];
 /// as a node of the library does; so a source may name both.
 pub const SOURCES: &[&str] = &["crates/mr-parts/tests/sources"];
 
-/// Whether `file` (its path in the tree) is test code, read as a pipeline is: tests state
-/// pipelines, as pipelines do, so they say the names of the parts in them as strings.
+/// Whether `file` (its path in the tree) is test code (a node type's lies in its `tests/`, the
+/// procedures any node's may call at the root of `nodes/`), read as a pipeline is: tests state pipelines, as pipelines do, so they say the names of the parts in them as strings.
 fn states_pipelines(file: &Path) -> bool {
     let at: Vec<&str> = file.iter().filter_map(|c| c.to_str()).collect();
-    matches!(at[..], ["crates", _, "tests", ..] | ["crates", "mr-testing", ..] | [.., "linked.rs"])
+    matches!(
+        at[..],
+        ["crates", _, "tests", ..] | ["crates", "mr-testing", ..] | ["crates", "mr-parts", "nodes", _, "tests", ..]
+            | ["crates", "mr-parts", "nodes", _] | [.., "linked.rs"]
+    )
 }
 
 pub fn root() -> PathBuf {

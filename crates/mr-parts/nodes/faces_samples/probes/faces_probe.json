@@ -1,3 +1,4 @@
 {
-  "does": "Samples a face set by rays from outside it: the nearest face each meets, and its copies."
+  "does": "Samples a face set by rays from outside it: the nearest face each meets, and its copies.",
+  "procedure": "../tests/checked"
 }

@@ -1,3 +1,4 @@
 {
-  "does": "Samples what media do to the light: what one of them keeps and adds over a random stretch of each pixel's ray."
+  "does": "Samples what media do to the light: what one of them keeps and adds over a random stretch of each pixel's ray.",
+  "procedure": "../tests/checked"
 }

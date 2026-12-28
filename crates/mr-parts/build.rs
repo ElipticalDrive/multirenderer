@@ -31,10 +31,6 @@ fn main() {
     // Each part's line, by its kind and name.
     let mut list: Vec<(usize, String, String)> = vec![];
     let laid = nodes::Read::of(root, None);
-    // (One that is not there would have the build run again each time.)
-    for dir in [root.join("nodes"), root.join("procedures")].iter().filter(|d| d.is_dir()) {
-        println!("cargo::rerun-if-changed={}", dir.display());
-    }
     nodes::held(&laid);
     let (mut nodes, mut types, mut apis, mut edges) = (String::new(), String::new(), String::new(), String::new());
     let (mut paintings, mut worlds, mut linked) = (String::new(), String::new(), String::new());
@@ -59,11 +55,12 @@ fn main() {
             if !nodes::module_name(&name) {
                 panic!("part directory `{dir}/{name}`: a name is lower snake case (it becomes a module)");
             }
-            let tests = base.join(&name).join("linked.rs");
-            if tests.is_file() {
-                writeln!(linked, "    #[path = {:?}]\n    mod {name};", tests.display().to_string()).unwrap();
-            }
             if dir == "nodes" {
+                // What tests the type as another crate sees the library.
+                let linking: String = laid.types[&name].tests.iter().map(|(n, f)| format!("        #[path = {:?}]\n        mod {n};\n", f.display().to_string())).collect();
+                if !linking.is_empty() {
+                    writeln!(linked, "    mod {name} {{\n{linking}    }}").unwrap();
+                }
                 code.push_str(&nodes::module(&laid, &name, "crate"));
                 writeln!(types, "            ({name:?}, nodes::{name}::node_type as fn() -> mr_core::NodeType),").unwrap();
                 list.push(part(&name, "NodeType"));
@@ -72,6 +69,10 @@ fn main() {
                     list.push(part(&f.name, "Node"));
                 }
                 continue;
+            }
+            let tests = base.join(&name).join("linked.rs");
+            if tests.is_file() {
+                writeln!(linked, "    #[path = {:?}]\n    mod {name};", tests.display().to_string()).unwrap();
             }
             println!("cargo::rerun-if-changed={}", base.join(&name).display());
             let path = base.join(&name).join("mod.rs").display().to_string();
@@ -131,6 +132,8 @@ fn main() {
     writeln!(code, "/// How each API that does makes pictures on a window's device, by name.\npub fn paintings() -> Vec<(&'static str, paint::Painting)> {{\n    let all = [\n{paintings}    ];\n    all.into_iter().filter_map(|(name, p)| Some((name, p?))).collect()\n}}").unwrap();
     writeln!(code, "/// Every edge type as its directory declares it, by name, made once.\npub fn edge_types() -> &'static [(&'static str, EdgeType)] {{\n    static ALL: std::sync::OnceLock<Vec<(&'static str, EdgeType)>> = std::sync::OnceLock::new();\n    ALL.get_or_init(|| vec![\n{edges}    ])\n}}").unwrap();
     writeln!(code, "/// Every world the pipeline may feed input nodes with, by name.\n#[allow(clippy::vec_init_then_push)]\npub fn worlds() -> Vec<(&'static str, World)> {{\n    let mut all = vec![];\n{worlds}    all\n}}").unwrap();
+    // The test of each node (`tests/nodes.rs`).
+    fs::write(Path::new(&out).join("tested.rs"), laid.tested()).unwrap();
     // The parts' tests linked against the library as other crates link it (`tests/linked.rs`).
     fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("linked.rs"), linked).unwrap();
     fs::write(

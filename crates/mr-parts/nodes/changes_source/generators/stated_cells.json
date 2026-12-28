@@ -1,4 +1,5 @@
 {
   "does": "Two boxes of cells stated by its knobs, given once.",
+  "procedure": "../tests/checked",
   "unlisted": "for tests that plant a world, which state what they want in it"
 }

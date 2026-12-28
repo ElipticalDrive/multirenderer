@@ -1,3 +1,4 @@
 {
-  "does": "Random triangles and copies of a mesh that come, change and go, for the checks of nodes."
+  "does": "Random triangles and copies of a mesh that come, change and go, for the checks of nodes.",
+  "procedure": "../tests/checked"
 }

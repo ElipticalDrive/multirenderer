@@ -1,3 +1,4 @@
 {
-  "does": "Material colours picked by hand, a list a run."
+  "does": "Material colours picked by hand, a list a run.",
+  "procedure": "../tests/checked"
 }

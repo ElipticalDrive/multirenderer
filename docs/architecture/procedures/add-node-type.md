@@ -25,8 +25,13 @@ type](add-edge-type.md) too.
    left unconnected; it is run with every feature the reference has, so an input that exists only
    with a feature is given.
 3. A technique, if there is one yet: a node of the type whose JSON names that reference.
-4. Code that nodes of the type share goes in the type's directory, which they alone may name: `contract.rs`, or a file beside it.
-5. `scripts/check.py node NAME` for the reference, then for each technique.
+4. Its test procedures lie in `tests/`, each a program testing any node given to it (`pub fn test(of:
+   &Tested, name: &str)`) with its JSON beside it; a node's JSON names one. The skeleton brings
+   `tests/checked`, which calls the shared ones at the root of `nodes/`: known answers, a truth, what a
+   generator promises, its reference. What else every node of the type must pass is added there, never in
+   a node. A test of the type alone is a file there without a JSON.
+5. Code that nodes of the type share goes in the type's directory, which they alone may name: `contract.rs`, or a file beside it.
+6. `scripts/check.py node NAME` for the reference, then for each technique.
 
 **Ends when** `scripts/check.py changed BASE` passes. It runs `node` for each node added,
 and `contract`: no input or output unused by every node, no type without a node. No other

@@ -2,5 +2,6 @@
   "does": "Reference: dark outlines by Sobel's sums taken apart, each column or row smoothed first, over the whole image's lumas.",
   "job": {
     "effect": "outlining"
-  }
+  },
+  "procedure": "../tests/checked"
 }

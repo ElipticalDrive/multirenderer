@@ -93,7 +93,7 @@ pub enum By {
 pub enum Held {
     /// The compiler, by the type or its member at this path.
     Type(&'static str),
-    /// The library's build script, which stops saying these words.
+    /// The library's build script, which stops saying these words, its own or those of `build/layout.json`.
     Build(&'static str),
     /// Asked here of every thing of the kind.
     Walk {
@@ -117,6 +117,8 @@ pub enum Held {
     },
     /// The test `FILE::NAME`, of a file of some crate's `tests/`.
     Test(&'static str),
+    /// The test of each node, by the shared test procedure at this path, which those of the node types call.
+    Procedure(&'static str),
     /// Whoever reviews the change: no code can tell.
     Review,
     /// Nothing yet.
@@ -270,6 +272,14 @@ fn runs(test: &str) -> bool {
     })
 }
 
+/// Whether `at` is a test procedure every node type shares, and the one some node names calls it.
+fn called(at: &str) -> bool {
+    let (shared, named): (Vec<&mr_parts::Procedure>, Vec<_>) = mr_parts::PROCEDURES.iter().partition(|p| p.of.is_empty());
+    let call = format!("{}::test(", at.rsplit('/').next().unwrap_or(at));
+    let code = |at: &str| read(root().join("crates/mr-parts").join(format!("{at}.rs")));
+    shared.iter().any(|p| p.at == at) && named.iter().any(|p| code(p.at).contains(&call))
+}
+
 /// The numbers of the constitution's sections (`docs/architecture/`): those a heading begins with
 /// (`### G12, G13 Title`; `### C4–C10 Title`, a range holding every number in it) and those of a
 /// row of the vocabulary (`| **Term** | O5 | .. |`).
@@ -305,6 +315,7 @@ fn told(held: &Held) -> Option<(&'static str, &'static str)> {
         Held::Type(s) => Some(("type", s)),
         Held::Build(s) => Some(("build", s)),
         Held::Test(s) => Some(("test", s)),
+        Held::Procedure(s) => Some(("procedure", s)),
         Held::Review => Some(("review", "")),
         Held::Nothing => Some(("nothing", "")),
         Held::Untrue => Some(("untrue", "")),
@@ -322,7 +333,7 @@ pub fn astray(kinds: &[ThingKind]) -> Vec<String> {
     let named = |dir: PathBuf| (dir.file_name().expect("a crate's name").to_string_lossy().replace('-', "_"), dir);
     let crates = std::fs::read_dir(root().join("crates")).expect("the crates").flatten().map(|e| named(e.path()));
     let crates: BTreeMap<_, _> = crates.map(|(name, dir)| (name, sources(&dir.join("src")))).collect();
-    let (rules, build) = (rules(), read(root().join("crates/mr-parts/build.rs")));
+    let (rules, build) = (rules(), ["build.rs", "build/layout.json"].map(|f| read(root().join("crates/mr-parts").join(f))).concat());
     let parts: BTreeSet<&str> = mr_parts::PARTS.iter().map(|p| p.name).collect();
     for (i, kind) in kinds.iter().enumerate() {
         let mut say = |why: String| out.push(format!("{}: {why}", kind.name));
@@ -348,11 +359,12 @@ pub fn astray(kinds: &[ThingKind]) -> Vec<String> {
                 Held::Type(path) if !exists(&crates, path) => say(format!("{at}: no `{path}`")),
                 Held::Refusal { by, .. } if !exists(&crates, by) => say(format!("{at}: no `{by}`")),
                 Held::Test(test) if !runs(test) => say(format!("{at}: no test `{test}`")),
+                Held::Procedure(shared) if !called(shared) => say(format!("{at}: no `{shared}` a node type's procedure calls")),
                 Held::Build(words) if !build.contains(words) => say(format!("{at}: the build says no `{words}`")),
                 _ => {}
             }
             let held = match &p.held {
-                Held::Type(s) | Held::Build(s) | Held::Test(s) | Held::Refusal { by: s, .. } => s,
+                Held::Type(s) | Held::Build(s) | Held::Test(s) | Held::Procedure(s) | Held::Refusal { by: s, .. } => s,
                 _ => "",
             };
             let texts = [kind.name, kind.ty, p.says, held];

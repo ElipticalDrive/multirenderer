@@ -26,7 +26,7 @@ PROMISE = re.compile(r"^        (rule|says)\(\s*" + STRING + r",\s*(\w+),\s*(\w+
 KEEPS = {"Author": "whoever writes one", "Pipeline": "whoever writes a program", "Core": "the core"}
 HOLDS = {
     "Type": "the compiler, by `{}`", "Build": "the build, which stops saying \"{}\"",
-    "Test": "the test `{}`", "Walk": "a walk over every one, in the table",
+    "Test": "the test `{}`", "Procedure": "the test of each node, by the procedure `{}`", "Walk": "a walk over every one, in the table",
     "Review": "review alone", "Nothing": "NOTHING", "Untrue": "NOTHING: the code does not keep it",
 }
 
@@ -73,8 +73,9 @@ def holding(where, new=False):
     the tables' own, whose walks go over every thing, and those the table of the kind lying there
     names (its `dir`; a program is a file, not a directory). What the core keeps for the kind is
     held where the core changes. `new`: of a directory of it that new parts alone reach, whose
-    generators, lying in it, are new too: their table's tests as well, and of `references`, which scores
-    every node, the tests promised alone (`references::TEST`)."""
+    generators, lying in it, are new too: their table's tests as well. What a procedure holds is held by
+    the test of each node (`nodes`), but of new parts, each gated by itself, by theirs; of `references`,
+    whose tests check many nodes, the tests promised alone (`references::TEST`)."""
     tables = ROOT / "crates/mr-parts/tests/contract.rs"
     found = {tables.stem}
     for body in read(tables):
@@ -84,6 +85,8 @@ def holding(where, new=False):
                 if m.group(3) != "Core" and m.group(4) == "Test":
                     file, test = re.match(r'\("(\w+)::(\w+)"', body[m.end():]).groups()
                     found.add(f"{file}::{test}" if new and file == "references" else file)
+                elif m.group(3) != "Core" and m.group(4) == "Procedure" and not new:
+                    found.add("nodes")
     return found
 
 

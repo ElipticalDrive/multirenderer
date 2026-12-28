@@ -1,3 +1,4 @@
 {
-  "does": "Reference: rounding only (the technique's own places); the share of rays towards places across the light (with extent) meeting nothing before it, or with transparency the mean of the products of the shares the surfaces each meets let through, in f64; its truth by rays across the whole of the light."
+  "does": "Reference: rounding only (the technique's own places); the share of rays towards places across the light (with extent) meeting nothing before it, or with transparency the mean of the products of the shares the surfaces each meets let through, in f64; its truth by rays across the whole of the light.",
+  "procedure": "../tests/checked"
 }

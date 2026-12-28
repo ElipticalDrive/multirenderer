@@ -1,3 +1,4 @@
 {
-  "does": "A world held in part, its parts arriving and leaving, for the checks of nodes."
+  "does": "A world held in part, its parts arriving and leaving, for the checks of nodes.",
+  "procedure": "../tests/checked"
 }

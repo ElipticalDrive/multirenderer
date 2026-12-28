@@ -1,3 +1,4 @@
 {
-  "does": "Reference: every side of a solid cell facing an empty one."
+  "does": "Reference: every side of a solid cell facing an empty one.",
+  "procedure": "../tests/checked"
 }

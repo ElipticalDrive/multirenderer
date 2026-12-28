@@ -1,4 +1,5 @@
 {
   "does": "A vignette: each pixel's colour scaled by max(0, 1 - strength · d²), d² 1 at the corners.",
-  "reference": "references/vignette_reference"
+  "reference": "references/vignette_reference",
+  "procedure": "tests/checked"
 }

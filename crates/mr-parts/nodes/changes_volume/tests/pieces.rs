@@ -4,17 +4,25 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::boxes::{Asked, Cuboid};
-use crate::edges::the_world::{
+use mr_parts::boxes::{Asked, Cuboid};
+use mr_parts::edges::the_world::{
     volume,
     in_pieces::InPieces,
     strategy::{self, EVERYWHERE, Strategy},
     world_state::{self, Entry, Hints, Mark, State},
 };
-use crate::edges::voxel_volume::{VoxelVolume, kept::{self, Changes}};
+use mr_parts::edges::voxel_volume::{VoxelVolume, kept::{self, Changes}};
 use mr_core::Knobs;
 
 type Cells = BTreeMap<[i32; 3], u16>;
+
+/// The states of several makers as their edge joins them.
+fn as_one(states: &[State]) -> world_state::Value {
+    let (words, mut one): (Vec<_>, _) = (states.iter().map(State::words).collect(), vec![]);
+    let join = world_state::port(mr_core::PortRole::UNNAMED).together.expect("joined where several make it");
+    join(&words.iter().map(|w: &Vec<u32>| &w[..]).collect::<Vec<_>>(), &mut one);
+    world_state::collect(one)
+}
 
 const LO: i32 = i32::MIN;
 const HI: i32 = i32::MAX;
@@ -250,7 +258,7 @@ fn no_change_overtaking_a_piece_is_lost() {
             let still = runs > 100;
             if still || mr_seeded::below(&mut seed, 3) == 0 {
                 let all: Vec<State> = askers.iter().map(|a| a.says.clone()).collect();
-                (standing, asked_in) = (world_state::as_one(&all), runs);
+                (standing, asked_in) = (as_one(&all), runs);
             }
             let wants = <volume::Value as Changes>::asked(Some(&standing));
             let first = |b, passed: &dyn Fn(Cuboid) -> bool| kept::first(&*storage, b, wants.side(), passed);

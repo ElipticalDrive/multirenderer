@@ -1,3 +1,4 @@
 {
-  "does": "Reference: the share of the occlusion rays into the surface's side, up to four along the cube's diagonals, meeting nothing near, or with transparency the mean of the products of the shares the surfaces each meets let through, in f64; its truth by rays over the whole of that side."
+  "does": "Reference: the share of the occlusion rays into the surface's side, up to four along the cube's diagonals, meeting nothing near, or with transparency the mean of the products of the shares the surfaces each meets let through, in f64; its truth by rays over the whole of that side.",
+  "procedure": "../tests/checked"
 }

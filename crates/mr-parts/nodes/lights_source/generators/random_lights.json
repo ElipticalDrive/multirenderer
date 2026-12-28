@@ -1,3 +1,4 @@
 {
-  "does": "Random lights and sky, a new one each run, for the checks of nodes."
+  "does": "Random lights and sky, a new one each run, for the checks of nodes.",
+  "procedure": "../tests/checked"
 }

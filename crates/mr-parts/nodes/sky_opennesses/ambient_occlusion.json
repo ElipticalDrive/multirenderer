@@ -1,4 +1,5 @@
 {
   "does": "The share of a few occlusion rays into the surface's side, up to four along the cube's diagonals, meeting nothing near, or with transparency what the surfaces met let through.",
-  "reference": "references/openness_reference"
+  "reference": "references/openness_reference",
+  "procedure": "tests/checked"
 }

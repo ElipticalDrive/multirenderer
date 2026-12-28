@@ -1,3 +1,4 @@
 {
-  "does": "Random worlds and random edits, for the checks of nodes."
+  "does": "Random worlds and random edits, for the checks of nodes.",
+  "procedure": "../tests/checked"
 }

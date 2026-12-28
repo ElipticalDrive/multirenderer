@@ -3,9 +3,5 @@
   "job": {
     "made": "constant"
   },
-  "procedures": [
-    {
-      "run": "../tests/laid_check"
-    }
-  ]
+  "procedure": "../tests/laid_check"
 }

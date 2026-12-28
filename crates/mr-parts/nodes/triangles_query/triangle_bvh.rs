@@ -16,7 +16,5 @@ fn rule() -> Rule<tree::Tree> {
 }
 
 #[cfg(test)]
-#[test]
-fn the_tree_answers_as_every_triangle_tried() {
-    two_level::answers_as_every_triangle_tried(rule);
-}
+#[path = "tests/triangle_bvh.rs"]
+mod tests;

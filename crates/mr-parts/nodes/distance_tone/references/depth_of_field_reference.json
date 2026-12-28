@@ -2,5 +2,6 @@
   "does": "Reference: depth of field on one image, each pixel's reach min(reach, floor(|distance - focus| / range)) in f64, the mean of its square window exact and rounded once.",
   "job": {
     "effect": "defocus"
-  }
+  },
+  "procedure": "../tests/checked"
 }

@@ -3,10 +3,17 @@
 //! own nodes are laid out so beside its source.
 //!
 //! A JSON names a node, and its code is the `.rs` of the same stem beside it or the directory of
-//! that stem with a `mod.rs`; a `.rs` with no JSON is code the type's nodes share, in `tests/` a
-//! unit test of the type, and `contract.rs` declares the type. Where a node lies says what it is. The places, the keys, their
+//! that stem with a `mod.rs`; a `.rs` with no JSON is code the type's nodes share, and `contract.rs`
+//! declares the type. Where a node lies says what it is. The places, the keys, their
 //! kinds and the words of every error are `build/layout.json`'s, which `scripts/layout.py` reads
 //! too, so it refuses the same without building, in the same words.
+//!
+//! In a type's `tests/` a JSON names a test procedure: a program testing any node given to it, the
+//! `.rs` beside it with `pub fn test(&Tested, &str)`. Each node names one, of its type, which
+//! calls those every type shares, at the root of `nodes/`; the build writes a test per node, named
+//! after it ([`Read::tested`]). A `.rs` there with no JSON, named as a module of the type is (a node, code
+//! they share, the contract), holds that one's unit tests, its module `tests`; any other tests the type
+//! as whoever links the library sees it.
 //!
 //! The facts are written as Rust ([`module`]): beside a node's module `NAME` a function `NAME`
 //! giving what its code declares with the JSON's facts put in, a reference as the value naming it.
@@ -48,7 +55,8 @@ pub struct Type {
     pub contract: Option<PathBuf>,
     /// The modules its nodes share, by name.
     pub shared: Vec<(String, PathBuf)>,
-    /// Its unit tests (`tests/`), by name: modules of the crate's own tests.
+    /// The tests of the type linked with the library (`tests/`), by name: none is of one module's
+    /// own, which names those itself.
     pub tests: Vec<(String, PathBuf)>,
 }
 
@@ -94,7 +102,6 @@ fn fits(v: &Value, kind: &str) -> bool {
         "true" => *v == Value::Bool(true),
         "texts by name" => by_name(|v| fits(v, "a text")),
         "whole numbers by name" => by_name(Value::is_u64),
-        "values by name" => v.is_object(),
         _ => panic!("build/layout.json: no kind {kind:?}"),
     }
 }
@@ -196,8 +203,21 @@ impl Read {
                 let rust = |p: &Path| p.extension().is_some_and(|x| x == "rs") && *p != contract && !p.with_extension("json").is_file();
                 code::names(dir, rust).into_iter().map(|f| (stem(Path::new(&f)), dir.join(f))).collect::<Vec<_>>()
             };
-            let shared = own(&dir).into_iter().filter(|(_, f)| !f.file_name().is_some_and(|n| code::test(&n.to_string_lossy()))).collect();
-            let one = Type { contract: declares(root), shared, tests: own(&dir.join("tests")) };
+            let shared: Vec<_> = own(&dir).into_iter().filter(|(_, f)| !f.file_name().is_some_and(|n| code::test(&n.to_string_lossy()))).collect();
+            // Of a module's own unit tests, that module's code.
+            let module = |name: &str| {
+                let node = all.iter().filter(|(place, _)| place != "tests").find(|(_, json)| stem(json) == name).and_then(|(_, json)| code::beside(json));
+                let shared = shared.iter().find(|(n, _)| n == name).map(|(_, f)| f.clone());
+                node.or(shared).or((stem(&contract) == name).then(|| contract.clone()))
+            };
+            let (units, tests): (Vec<_>, Vec<_>) = own(&dir.join("tests")).into_iter().partition(|(name, _)| module(name).is_some());
+            for (name, _) in &units {
+                let text = module(name).and_then(|f| fs::read_to_string(f).ok()).unwrap_or_default();
+                if !text.contains(&format!("tests/{name}.rs\"]")) {
+                    read.wrong.push(format!("nodes/{ty}/tests/{name}.rs: {}", said("unrun", &[("name", name)])));
+                }
+            }
+            let one = Type { contract: declares(root), shared, tests };
             if one.contract.is_none() && library.and_then(declares).is_none() {
                 read.wrong.push(format!("nodes/{ty}: {}", said("undeclared", &[("type", &ty)])));
             }
@@ -206,8 +226,9 @@ impl Read {
                 read.json(&ty, &place, lies(&place), &json);
             }
         }
-        for json in code::jsons(&root.join("procedures")) {
-            read.json("", "", LAYOUT["places"]["procedures"].as_str(), &json);
+        let shared = code::names(&root.join("nodes"), |p| p.is_file() && p.extension().is_some_and(|x| x == "json"));
+        for json in shared {
+            read.json("", "", LAYOUT["places"]["nodes"].as_str(), &root.join("nodes").join(json));
         }
         let every: Vec<&Found> = read.found.iter().chain(&beside.found).collect();
         let mut wrong = vec![];
@@ -231,7 +252,8 @@ impl Read {
                 let with = [("key", key.as_str()), ("path", path), ("what", what), ("all", &of)];
                 match from_root(&f.at, path).and_then(|at| known(&at, &every)) {
                     None => put(said("nothing", &with)),
-                    Some((ty, _)) if ty != f.ty && !ty.is_empty() => put(said("type", &[("key", key), ("path", path), ("type", &ty)])),
+                    Some((ty, _)) if ty.is_empty() => put(said("shared", &[("key", key), ("path", path), ("type", &f.ty)])),
+                    Some((ty, _)) if ty != f.ty => put(said("type", &[("key", key), ("path", path), ("type", &ty)])),
                     Some((_, is)) if is != format!("a {what}") => put(said("what", &with)),
                     Some(_) => {}
                 }
@@ -244,8 +266,7 @@ impl Read {
     /// The JSON `json`, of the type `ty` in its directory `place`, where `is` lies.
     fn json(&mut self, ty: &str, place: &str, is: Option<&str>, json: &Path) {
         let name = stem(json);
-        let dir = if ty.is_empty() { "procedures".into() } else { format!("nodes/{ty}") };
-        let at = [dir.as_str(), place, &name].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join("/");
+        let at = ["nodes", ty, place, &name].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join("/");
         let mut wrong = |what: &str, with: &[(&str, &str)]| self.wrong.push(format!("{at}.json: {}", said(what, with)));
         let Some(is) = is else {
             let places = LAYOUT["places"].as_object().into_iter().flatten();
@@ -271,16 +292,39 @@ impl Read {
         self.found.iter().filter(move |f| f.is != "a procedure" && ty.is_none_or(|t| t == f.ty))
     }
 
+    /// The path of the procedure the node `n` names; empty where its JSON is wrong.
+    fn procedure(n: &Found) -> String {
+        n.says.get("procedure").and_then(Value::as_str).and_then(|p| from_root(&n.at, p)).unwrap_or_default()
+    }
+
+    /// A test per node, as Rust, named after it, which runs the procedure its JSON names; beside
+    /// them the procedures: those every type shares a module each, a type's in a module of its name.
+    pub fn tested(&self) -> String {
+        let procedures = |ty: &str| {
+            let of = self.found.iter().filter(|f| f.is == "a procedure" && f.ty == ty);
+            of.map(|p| format!("#[path = {:?}]\npub mod {};\n", p.code.display().to_string(), p.name)).collect::<String>()
+        };
+        let mut all = procedures("");
+        for ty in self.types.keys() {
+            writeln!(all, "mod {ty} {{\n{}}}", procedures(ty)).unwrap();
+        }
+        let mut nodes: Vec<&Found> = self.nodes(None).collect();
+        nodes.sort_by(|a, b| a.name.cmp(&b.name));
+        for n in &nodes {
+            let at = Read::procedure(n);
+            let by = at.rsplit('/').next().unwrap();
+            writeln!(all, "#[test]\nfn {}() {{\n    {}::{by}::test(&TESTED, {:?});\n}}", n.name, n.ty, n.name).unwrap();
+        }
+        let names: Vec<&str> = nodes.iter().map(|n| n.name.as_str()).collect();
+        writeln!(all, "/// The nodes with a test here, by name.\nconst NODES: &[&str] = &{names:?};").unwrap();
+        all
+    }
+
     /// The procedures found, as Rust: each its path, what its JSON says and the nodes naming it.
     pub fn procedures(&self) -> String {
         let mut all = String::new();
         for p in self.found.iter().filter(|f| f.is == "a procedure") {
-            let runs = |n: &&Found| {
-                let uses = n.says.get("procedures").and_then(Value::as_array).into_iter().flatten();
-                let mut led = uses.filter_map(|u| from_root(&n.at, u["run"].as_str()?));
-                led.any(|at| at == p.at)
-            };
-            let of: Vec<&str> = self.nodes(None).filter(runs).map(|n| n.name.as_str()).collect();
+            let of: Vec<&str> = self.nodes(None).filter(|n| Read::procedure(n) == p.at).map(|n| n.name.as_str()).collect();
             let text = |key: &str| p.says[key].as_str().unwrap_or_default();
             let [does, judges, gate] = ["does", "judges", "gate"].map(text);
             writeln!(all, "    Procedure {{ at: {:?}, does: {does:?}, judges: {judges:?}, gate: {gate:?}, of: &{of:?} }},", p.at).unwrap();
@@ -318,9 +362,6 @@ pub fn module(read: &Read, ty: &str, library: &str) -> String {
     }
     for (name, file) in &one.shared {
         writeln!(text, "{}pub mod {name};", place(file)).unwrap();
-    }
-    for (name, file) in &one.tests {
-        writeln!(text, "#[cfg(test)]\n{}mod {name};", place(file)).unwrap();
     }
     let mut places: BTreeMap<&str, Vec<&Found>> = BTreeMap::new();
     read.nodes(Some(ty)).for_each(|f| places.entry(&f.place).or_default().push(f));
@@ -370,7 +411,7 @@ fn facts(read: &Read, f: &Found, library: &str) -> String {
             "loss" => put("loss", loss(v)),
             "settles" => put("settles", format!("Some({v})")),
             "unlisted" => put("unlisted", format!("Some({:?})", v.as_str().unwrap())),
-            // What it is ("job") stands above; its procedures are listed apart ([`Read::procedures`]).
+            // What it is ("job") stands above; its procedure runs apart ([`Read::tested`]).
             _ => {}
         }
     }
@@ -456,11 +497,14 @@ mod tests {
             ("nodes/probe_laid/tests/laid_check", "a procedure"),
             ("nodes/probe_node_type/probe_node", "a node"),
             ("nodes/probe_node_type/references/probe_reference", "a reference"),
-            ("procedures/laid_everywhere", "a procedure"),
+            ("nodes/probe_node_type/tests/laid_whole", "a procedure"),
+            ("nodes/laid_everywhere", "a procedure"),
         ];
         assert_eq!(found, want);
-        let shared: Vec<&str> = read.types.values().next().unwrap().shared.iter().map(|s| s.0.as_str()).collect();
-        assert_eq!((read.types.len(), shared), (2, vec!["shared"]));
+        let one = read.types.values().next().unwrap();
+        let named = |of: &[(String, PathBuf)]| of.iter().map(|s| s.0.clone()).collect::<Vec<_>>();
+        // The unit tests of `laid_one` are its own.
+        assert_eq!((read.types.len(), named(&one.shared), named(&one.tests)), (2, vec!["shared".into()], vec!["laid_linked".into()]));
         let text = module(&read, &read.found[0].ty, "crate");
         for says in [
             "tested: mr_core::tested_by(crate::parts::ProbeLaid::LaidReference)",
@@ -474,7 +518,16 @@ mod tests {
             assert!(text.contains(says), "{says}\n{text}");
         }
         let procedures = read.procedures();
-        assert!(procedures.contains("judges: \"node against reference\", gate: \"step\", of: &[\"laid_one\", \"laid_reference\"]"), "{procedures}");
+        assert!(procedures.contains("judges: \"node against reference\", gate: \"step\", of: &[\"laid_one\", \"laid_two\", \"laid_generator\", \"laid_reference\"]"), "{procedures}");
+        let tested = read.tested();
+        for says in [
+            "laid_everywhere.rs\"]\npub mod laid_everywhere;\nmod probe_laid {\n",
+            "#[test]\nfn laid_reference() {\n    probe_laid::laid_check::test(&TESTED, \"laid_reference\");\n}",
+            "#[test]\nfn probe_node() {\n    probe_node_type::laid_whole::test(&TESTED, \"probe_node\");\n}",
+        ] {
+            assert!(tested.contains(says), "{says}\n{tested}");
+        }
+        assert_eq!(tested.matches("#[test]").count(), 6);
     }
 
     /// `scripts/layout.py --self-check` holds the same cases, so both refuse in the same words.
@@ -483,7 +536,7 @@ mod tests {
         let cases: Value = serde_json::from_str(&fs::read_to_string(fixtures().join("refused.json")).unwrap()).unwrap();
         for case in cases.as_array().unwrap() {
             let root = mr_seeded::Scratch::new("laid-refused");
-            ["nodes", "procedures"].iter().for_each(|d| copy(&fixtures().join(d), &root.join(d)));
+            copy(&fixtures().join("nodes"), &root.join("nodes"));
             for (file, text) in case["with"].as_object().unwrap() {
                 let file = root.join(file);
                 fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -504,13 +557,13 @@ mod tests {
         let dir = root.join("nodes/probe_laid");
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("own.rs"), "").unwrap();
-        fs::write(dir.join("own.json"), "{\"does\": \"Gives.\", \"reference\": \"references/laid_reference\"}").unwrap();
+        fs::write(dir.join("own.json"), "{\"does\": \"Gives.\", \"reference\": \"references/laid_reference\", \"procedure\": \"tests/laid_check\"}").unwrap();
         let read = Read::of(&root, Some(&fixtures()));
         assert!(read.wrong.is_empty(), "{:?}", read.wrong);
         let text = module(&read, &read.found[0].ty, "mr_parts");
         assert!(text.contains("tested: mr_core::tested_by(mr_parts::parts::ProbeLaid::LaidReference)"), "{text}");
         assert!(text.contains("pub use mr_parts::nodes::probe_laid::*;"), "{text}");
-        assert_eq!(Read::of(&root, None).wrong.len(), 2);
+        assert_eq!(Read::of(&root, None).wrong.len(), 3);
     }
 
     /// The code of a node laid out so is a part of its own, its type's without it; it runs its type's.

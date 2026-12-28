@@ -1,4 +1,5 @@
 {
   "does": "Gives the probe value, from a directory.",
-  "reference": null
+  "reference": null,
+  "procedure": "tests/laid_check"
 }

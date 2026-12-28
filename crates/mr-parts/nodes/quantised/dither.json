@@ -1,4 +1,5 @@
 {
   "does": "Ordered dithering: each channel in [0, 1] to the level floor(255 c + (M + 1/2) / 16), M of the 4x4 Bayer matrix.",
-  "reference": "references/dither_reference"
+  "reference": "references/dither_reference",
+  "procedure": "tests/checked"
 }

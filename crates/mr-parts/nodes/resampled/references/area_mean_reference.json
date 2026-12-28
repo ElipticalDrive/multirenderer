@@ -1,3 +1,4 @@
 {
-  "does": "Reference: each pixel the mean of the picture over the area it covers, the exact sum rounded once."
+  "does": "Reference: each pixel the mean of the picture over the area it covers, the exact sum rounded once.",
+  "procedure": "../tests/checked"
 }

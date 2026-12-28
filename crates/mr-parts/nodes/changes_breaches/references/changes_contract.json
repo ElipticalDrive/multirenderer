@@ -1,3 +1,4 @@
 {
-  "does": "Reference of world-change sources: the contract of world changes probed at every item."
+  "does": "Reference of world-change sources: the contract of world changes probed at every item.",
+  "procedure": "../tests/checked"
 }

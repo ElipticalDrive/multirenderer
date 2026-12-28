@@ -1,0 +1,5 @@
+{
+  "does": "Holds a generator to giving the same runs when made again, and in every API it has code for what it gives natively.",
+  "judges": "node alone",
+  "gate": "landing"
+}

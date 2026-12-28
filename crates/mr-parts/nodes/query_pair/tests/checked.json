@@ -1,0 +1,5 @@
+{
+  "does": "Holds a node of the type to its known answers, its truth, what a generator promises, and its reference.",
+  "judges": "node against reference",
+  "gate": "landing"
+}

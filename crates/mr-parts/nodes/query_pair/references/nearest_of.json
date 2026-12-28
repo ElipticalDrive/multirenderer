@@ -1,3 +1,4 @@
 {
-  "does": "Reference: of ray queries' hits the nearest."
+  "does": "Reference: of ray queries' hits the nearest.",
+  "procedure": "../tests/checked"
 }

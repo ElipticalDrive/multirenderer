@@ -81,8 +81,7 @@ def fits(v, kind):
     return {"a text": text, "a path": text, "a path or null": lambda v: v is None or text(v),
             "a whole number": whole, "a number": lambda v: type(v) in (int, float),
             "true": lambda v: v is True, "texts by name": lambda _: by_name(text),
-            "whole numbers by name": lambda _: by_name(whole),
-            "values by name": lambda v: isinstance(v, dict)}[kind](v)
+            "whole numbers by name": lambda _: by_name(whole)}[kind](v)
 
 
 def keys(says, of):
@@ -168,8 +167,17 @@ def laid(root, files, library=None):
         for f in jsons:
             place = "/".join(f.split("/")[2:-1])
             add(ty, place, LAID["places"].get(f"nodes/T/{place}" if place else "nodes/T"), f)
-    for f in sorted(f for f in files if re.fullmatch(r"procedures/[^/]+\.json", f)):
-        add("", "", LAID["places"]["procedures"], f)
+        # The unit tests of a module of the type are that module's own, which names them.
+        nodes = {posixpath.basename(f)[:-5]: f[:-5] for f in reversed(jsons) if "/tests/" not in f}
+        for f in sorted(own):
+            if not (m := re.fullmatch(rf"{here}tests/([^/]+)\.rs", f)) or f"{f[:-3]}.json" in held:
+                continue
+            at = nodes.get(m[1], here + m[1])
+            code = next((c for c in (f"{at}.rs", f"{at}/mod.rs") if c in held), None)
+            if code and f'tests/{m[1]}.rs"]' not in (root / code).read_text():
+                wrong.append(f"{f}: {said('unrun', name=m[1])}")
+    for f in sorted(f for f in files if re.fullmatch(r"nodes/[^/]+\.json", f)):
+        add("", "", LAID["places"]["nodes"], f)
 
     every = found + beside[0]
     for k, f in enumerate(found):
@@ -190,7 +198,9 @@ def laid(root, files, library=None):
             there = next((o for o in every if o["at"] == to), None)
             if there is None:
                 put(said("nothing", **names))
-            elif there["ty"] not in ("", f["ty"]):
+            elif there["ty"] == "":
+                put(said("shared", key=key, path=path, type=f["ty"]))
+            elif there["ty"] != f["ty"]:
                 put(said("type", key=key, path=path, type=there["ty"]))
             elif there["kind"] != f"a {what}":
                 put(said("what", **names))
@@ -203,6 +213,19 @@ def nodes(root=ROOT / PARTS):
     files = [p.relative_to(root).as_posix() for p in (root / "nodes").rglob("*") if p.is_file()]
     return {f["name"]: (f["ty"], f["kind"].removeprefix("a "), f["at"])
             for f in laid(root, files)[0] if f["kind"] != "a procedure"}
+
+
+def procedure(ty, root=ROOT / PARTS):
+    """The path in the directory of the node type `ty` of its first test procedure; None where it has none."""
+    found = sorted((root / "nodes" / ty / "tests").glob("*.json"))
+    return f"tests/{found[0].stem}" if found else None
+
+
+def linked(ty, root=ROOT / PARTS):
+    """The files testing the node type `ty` alone: those of its `tests/` that are no procedure and no module's
+    own unit tests."""
+    named = {m for f in (root / "nodes" / ty).rglob("*.rs") for m in re.findall(r'^#\[path = "(?:\.\./)*tests/(\w+)\.rs"\]', f.read_text(), re.M)}
+    return [f for f in sorted((root / "nodes" / ty / "tests").glob("*.rs")) if not f.with_suffix(".json").is_file() and f.stem not in named]
 
 
 def code(at, root=ROOT / PARTS):
@@ -273,8 +296,7 @@ def self_check():
     for case in [{"case": "the fixtures", "with": {}, "says": []}, *refused]:
         with tempfile.TemporaryDirectory() as root:
             root = pathlib.Path(root)
-            for d in ("nodes", "procedures"):
-                shutil.copytree(fixtures / d, root / d)
+            shutil.copytree(fixtures / "nodes", root / "nodes")
             for f, text in case["with"].items():
                 if text is None:
                     (root / f).unlink()

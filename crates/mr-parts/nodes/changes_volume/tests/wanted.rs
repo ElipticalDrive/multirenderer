@@ -14,10 +14,10 @@ use mr_core::{
     Pipeline, Write,
 };
 
-use crate::boxes::Cuboid;
-use crate::edges::the_world::{self, meshes::{self, instances}, volume, in_pieces::InPieces, strategy::{ByPriority, EVERYWHERE, Strategy, strategy, wanted}, world_state::{self, Entry, Hints, Mark, State}};
-use crate::edges::voxel_volume;
-use crate::{Clock, Feeder};
+use mr_parts::boxes::Cuboid;
+use mr_parts::edges::the_world::{self, meshes::{self, instances}, volume, in_pieces::InPieces, strategy::{ByPriority, EVERYWHERE, Strategy, strategy, wanted}, world_state::{self, Entry, Hints, Mark, State}};
+use mr_parts::edges::voxel_volume;
+use mr_parts::{Clock, Feeder};
 use mr_core::{PortRole, asking::{Answers, Request}};
 
 mr_core::roles! { in { volume, copies, cells, wanted, heuristic } out { cells, changes, told, volume } }
@@ -103,7 +103,7 @@ impl Strategy for OfRow {
 }
 
 /// The feed of a world of one row of cells along x, given at once.
-fn row(_: &[f64]) -> crate::Feed {
+fn row(_: &[f64]) -> mr_parts::Feed {
     let mut cells: Vec<[i32; 3]> = (0..ROW).map(|x| [x, 0, 0]).collect();
     Box::new(move || words_of_cells(&std::mem::take(&mut cells)))
 }
@@ -265,7 +265,7 @@ fn numbers(name: &'static str) -> Port {
 
 /// The library, its generators usable in a pipeline, with a node asking a volume.
 fn library() -> Library {
-    let mut lib = crate::library();
+    let mut lib = mr_parts::library();
     let native = lib.native_apis();
     let counts = Node {
         inputs: vec![voxel_volume::port(In::volume)],
@@ -674,8 +674,8 @@ fn by_priority_a_storage_wants_what_the_heuristic_names() {
 #[test]
 fn a_storage_holds_of_a_world_what_its_strategy_wants_and_no_more() {
     let lib = library();
-    let feed: crate::feed::Member = |path| (path == "volume").then_some(row as crate::NewFeed);
-    let world = ("row", crate::World { feed, settings: &[], small: &[], ..crate::worlds().swap_remove(0).1 });
+    let feed: fn(&str) -> Option<mr_parts::NewFeed> = |path| (path == "volume").then_some(row as mr_parts::NewFeed);
+    let world = ("row", mr_parts::World { feed, settings: &[], small: &[], ..mr_parts::worlds().swap_remove(0).1 });
     for (name, on) in storages(&lib) {
         let log = new_log();
         let Some(mut p) = compiled(&receiving(&lib, name, on, strategy::<OfRow>(), true, log)) else { continue };
@@ -713,8 +713,8 @@ impl Strategy for Pieces {
 #[test]
 fn a_storage_takes_a_world_in_pieces() {
     let lib = library();
-    let feed: crate::feed::Member = |path| (path == "volume").then_some(row as crate::NewFeed);
-    let world = ("row", crate::World { feed, settings: &[], small: &[], ..crate::worlds().swap_remove(0).1 });
+    let feed: fn(&str) -> Option<mr_parts::NewFeed> = |path| (path == "volume").then_some(row as mr_parts::NewFeed);
+    let world = ("row", mr_parts::World { feed, settings: &[], small: &[], ..mr_parts::worlds().swap_remove(0).1 });
     for (name, on) in storages(&lib) {
         let Some(mut p) = compiled(&receiving(&lib, name, on, strategy::<Pieces>(), true, new_log())) else { continue };
         let mut feeder = Feeder::among(std::slice::from_ref(&world), &p.inputs(), &[]).unwrap();
@@ -741,15 +741,15 @@ fn a_storage_takes_a_world_in_pieces() {
 fn a_world_changed_is_taken_in_pieces_again() {
     const LONG: u32 = 160;
     /// A row of [`LONG`] cells, from where its setting says.
-    fn row_from(values: &[f64]) -> crate::Feed {
+    fn row_from(values: &[f64]) -> mr_parts::Feed {
         let from = values[0] as i32;
         let mut cells: Vec<[i32; 3]> = (from..from + LONG as i32).map(|x| [x, 0, 0]).collect();
         Box::new(move || words_of_cells(&std::mem::take(&mut cells)))
     }
-    const FROM: &[KnobDecl] = &[crate::setting::count("from", 0.0, (0.0, 200.0), "where")];
+    const FROM: &[KnobDecl] = &[KnobDecl { name: "from", default: Some(0.0), range: Some((0.0, 200.0)), step: 1.0, doc: "where", ..KnobDecl::NONE }];
     let lib = library();
-    let feed: crate::feed::Member = |path| (path == "volume").then_some(row_from as crate::NewFeed);
-    let world = ("row", crate::World { feed, settings: FROM, small: &[], ..crate::worlds().swap_remove(0).1 });
+    let feed: fn(&str) -> Option<mr_parts::NewFeed> = |path| (path == "volume").then_some(row_from as mr_parts::NewFeed);
+    let world = ("row", mr_parts::World { feed, settings: FROM, small: &[], ..mr_parts::worlds().swap_remove(0).1 });
     let mut wrong = vec![];
     for (name, on) in storages(&lib) {
         for (taken, from) in [(LONG, 100), (LONG / 2, 40), (LONG / 2, 200), (0, 40)] {

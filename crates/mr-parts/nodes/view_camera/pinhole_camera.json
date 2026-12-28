@@ -1,4 +1,5 @@
 {
   "does": "A pinhole camera as the camera data gives it (pose, field of view, lens shift); y is up.",
-  "reference": "references/pinhole_reference"
+  "reference": "references/pinhole_reference",
+  "procedure": "tests/checked"
 }

@@ -1,3 +1,4 @@
 {
-  "does": "The nearest of a mesh's triangles along the ray, every triangle tried."
+  "does": "The nearest of a mesh's triangles along the ray, every triangle tried.",
+  "procedure": "../tests/checked"
 }

@@ -1,3 +1,4 @@
 {
-  "does": "Samples the light arriving from other surfaces: how much of it reaches each random point off a face."
+  "does": "Samples the light arriving from other surfaces: how much of it reaches each random point off a face.",
+  "procedure": "../tests/checked"
 }

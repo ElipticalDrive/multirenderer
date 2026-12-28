@@ -1,3 +1,4 @@
 {
-  "does": "Reference storage: an ordered map of the non-empty cells."
+  "does": "Reference storage: an ordered map of the non-empty cells.",
+  "procedure": "../tests/checked"
 }

@@ -1,3 +1,4 @@
 {
-  "does": "The textures' levels of means, each half the size of the one before, down to one texel."
+  "does": "The textures' levels of means, each half the size of the one before, down to one texel.",
+  "procedure": "../tests/checked"
 }

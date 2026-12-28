@@ -1,0 +1,5 @@
+{
+  "does": "Holds a node giving a truth to working it out in a function of its own, run only where the truth is read.",
+  "judges": "node alone",
+  "gate": "landing"
+}

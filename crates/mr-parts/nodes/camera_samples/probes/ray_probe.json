@@ -1,3 +1,4 @@
 {
-  "does": "Probe of cameras: the ray through every pixel."
+  "does": "Probe of cameras: the ray through every pixel.",
+  "procedure": "../tests/checked"
 }

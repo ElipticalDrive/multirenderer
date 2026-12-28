@@ -3,7 +3,7 @@
 //! gives each run the same image wherever its node instances run, and, where a knob builds the
 //! pipeline afresh every run, the image it gives patching it. The pipelines themselves are checked
 //! against their types' references over sampled changes by the node checks
-//! (`tests/references.rs`); a pipeline is configured only by its node instances' knobs, as a user
+//! (`tests/nodes.rs`); a pipeline is configured only by its node instances' knobs, as a user
 //! would. And lists of edits the caller sets one after another before a run all reach the world,
 //! read as they are set or over an asynchronous edge.
 use mr_testing::{edge_mut, pipeline, images, instance_mut};

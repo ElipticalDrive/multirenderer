@@ -1,3 +1,4 @@
 {
-  "does": "Textures of the materials' faces picked by hand, a world's a run."
+  "does": "Textures of the materials' faces picked by hand, a world's a run.",
+  "procedure": "../tests/checked"
 }

@@ -1,4 +1,5 @@
 {
   "does": "The first hit along a camera ray through each pixel, moved inside it by a jitter drawn per run; with the camera whose rays they are.",
-  "reference": "references/pixel_rays"
+  "reference": "references/pixel_rays",
+  "procedure": "tests/checked"
 }

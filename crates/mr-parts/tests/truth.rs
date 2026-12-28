@@ -7,8 +7,8 @@
 //! reference giving no truth leaves the scores of its techniques without the kind. The technique
 //! and its reference are planted ones ([`mr_parts::planted::changing`]).
 //!
-//! The library's own references giving a truth work it out in a function of its own, so a
-//! pipeline reading only the contract never runs it.
+//! The library's own nodes giving a truth work it out in a function of its own, so a pipeline reading only
+//! the contract never runs it: held of each by its test (`nodes/truth.rs`).
 //!
 //! A generator may give the truth of what it gives too, and an output be made to come nearer to an
 //! input's truth than that input is (`Port::towards`): each such effect is measured against it,
@@ -17,14 +17,11 @@
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use mr_core::scoring::{Sampling, TRUTH, Score, check};
-use mr_core::{
-    BuiltPipeline, Node, Domain, DynInstance, Element, Io, Library, Meaning, Options, OutputRole,
-    Write,
-};
+use mr_core::{Node, DynInstance, Element, Io, Library, Meaning, OutputRole};
 use mr_parts::image::Rgb;
 use mr_parts::planted::Words;
 use mr_parts::planted::changing::{self, KEPT, WHOLE};
-use mr_testing::{around::around, behind_the_output, end, made, pipeline};
+use mr_testing::around::around;
 
 mr_core::roles! { in { colour } out { truth, levels, colour } }
 
@@ -111,53 +108,6 @@ fn a_technique_is_held_to_the_contract_and_scored_against_the_truth() {
     let contract = |s: &Seen| s.iter().map(|o| (o.0, o.1, o.2.clone())).collect::<Vec<_>>();
     assert_eq!(contract(&before), contract(&after), "the contract's score is as without the truth");
     assert!(after.iter().all(|o| o.3.is_some_and(|(n, _)| n > 0)), "the truth scored: {after:?}");
-}
-
-/// Every node of the library giving a truth, with its name, each such output's index and
-/// that of the function writing it.
-fn truths(lib: &Library) -> Vec<(&'static str, Node, usize, usize)> {
-    let mut found = vec![];
-    for (name, _) in lib.nodes() {
-        let c = lib.node(name).unwrap();
-        for truth in (0..c.outputs.len()).filter(|&o| c.outputs[o].truth_of.is_some()) {
-            let writes = |w: &Write| matches!(w, Write::Output { port, .. } if *port == truth);
-            let f = c.functions.iter().position(|f| f.writes.iter().any(writes)).expect("a function writing the truth");
-            found.push((*name, c.clone(), truth, f));
-        }
-    }
-    assert!(!found.is_empty(), "no node of the library gives a truth");
-    found
-}
-
-#[test]
-fn a_truth_is_written_by_a_function_of_its_own() {
-    let shared = truths(&mr_parts::library()).into_iter().filter(|(_, c, _, f)| c.functions[*f].writes.len() > 1);
-    let shared: Vec<_> = shared.map(|(name, c, _, f)| format!("{name}.{}", c.functions[f].name)).collect();
-    assert!(shared.is_empty(), "functions writing a truth and more: {shared:?}");
-}
-
-/// Each that maps a colour, behind a pipeline's (`tests/light_asked_of_nodes.rs` shows it of an
-/// open one): its contract alone read, the truth's function is not run; the truth alone read, it
-/// is.
-#[test]
-fn a_truth_nothing_reads_is_not_worked_out() {
-    let (lib, spine) = (mr_parts::library(), pipeline("spine"));
-    let mut ran = vec![];
-    let follows = |c: &Node| mr_core::meta::meaning(&lib, c) != Some(Meaning::Generator);
-    for (name, c, truth, f) in truths(&lib).into_iter().filter(|(_, c, _, f)| follows(c) && c.functions[*f].domain != Domain::Open) {
-        let mut g = behind_the_output(&lib, &spine, name);
-        let call = format!("post.{}", c.functions[f].name);
-        let calls = |g: &BuiltPipeline| made(g, &lib, Options::default()).expect("the CPU").calls();
-        let contract = calls(&g);
-        assert!(contract.iter().any(|c| c.starts_with("post.")), "{name}: the contract is worked out: {contract:?}");
-        if contract.contains(&call) {
-            ran.push(format!("{name}: {contract:?}"));
-        }
-        g.outputs[0].1 = end(&format!("post.{}", c.outputs[truth].name));
-        let read = calls(&g);
-        assert!(read.contains(&call), "{name}: the truth read is worked out: {read:?}");
-    }
-    assert!(ran.is_empty(), "a truth nothing reads is worked out:\n{}", ran.join("\n"));
 }
 
 /// A field worked out from one of an image `size` large.

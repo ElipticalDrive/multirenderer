@@ -6,13 +6,13 @@
     "nodes/T/generators": "a generator",
     "nodes/T/probes": "a probe",
     "nodes/T/tests": "a procedure",
-    "procedures": "a procedure"
+    "nodes": "a procedure"
   },
   "keys": {
     "a node": [
       "does: a text",
       "reference: a path or null",
-      "procedures?: a list of a use",
+      "procedure: a path",
       "loss?: a loss",
       "settles?: a whole number",
       "unlisted?: a text"
@@ -20,27 +20,23 @@
     "a reference": [
       "does: a text",
       "job?: texts by name",
-      "procedures?: a list of a use"
+      "procedure: a path"
     ],
     "a generator": [
       "does: a text",
       "job?: texts by name",
-      "procedures?: a list of a use",
+      "procedure: a path",
       "unlisted?: a text"
     ],
     "a probe": [
       "does: a text",
       "job?: texts by name",
-      "procedures?: a list of a use"
+      "procedure: a path"
     ],
     "a procedure": [
       "does: a text",
       "judges: one of",
       "gate: one of"
-    ],
-    "a use": [
-      "run: a path",
-      "with?: values by name"
     ],
     "a loss": [
       "why: a text",
@@ -61,8 +57,9 @@
   },
   "either": { "a loss": ["design", "rounding"], "a departure": ["without", "knob"] },
   "together": { "a loss": [["departs", "rounding"]], "a departure": [["knob", "at"], ["at", "knob"]] },
-  "leads to": { "reference": "reference", "run": "procedure" },
+  "leads to": { "reference": "reference", "procedure": "procedure" },
   "says": {
+    "unrun": "{name} is a module of the type and does not name it (`mod tests;` at this path): it runs nowhere",
     "code": "no {name}.rs and no {name}/mod.rs beside it",
     "name": "a name is lower snake case (it becomes a module)",
     "twice": "{other} has its name",
@@ -78,6 +75,7 @@
     "together": "\"{key}\" without \"{other}\"",
     "nothing": "\"{key}\": \"{path}\" points at nothing; this type's {what}s: {all}",
     "what": "\"{key}\": \"{path}\" is no {what}; this type's {what}s: {all}",
-    "type": "\"{key}\": \"{path}\" is of the node type {type}"
+    "type": "\"{key}\": \"{path}\" is of the node type {type}",
+    "shared": "\"{key}\": \"{path}\" is shared by every node type: a procedure of the node type {type} calls it"
   }
 }

@@ -1,3 +1,4 @@
 {
-  "does": "A dense box of cells, laid anew around the non-empty ones when a change falls outside it."
+  "does": "A dense box of cells, laid anew around the non-empty ones when a change falls outside it.",
+  "procedure": "../tests/checked"
 }

@@ -1,3 +1,4 @@
 {
-  "does": "Reference: tiles quartered down to pixels, every pixel cast; no culling."
+  "does": "Reference: tiles quartered down to pixels, every pixel cast; no culling.",
+  "procedure": "../tests/checked"
 }

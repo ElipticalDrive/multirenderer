@@ -6,7 +6,7 @@
 //! places the node instance and at every placement the node's code offers
 //! (`mr_core::scoring::placements`): each compiles and runs, or lacks only code for its place. What
 //! the pipeline then shows is given no score: a node is held to its type's reference on its own
-//! inputs (references.rs), never in a pipeline. A generator, feeding pipelines from outside, never
+//! inputs (nodes.rs), never in a pipeline. A generator, feeding pipelines from outside, never
 //! stands in one. One pipeline per node, not every node instance of every pipeline: a node's swaps
 //! are its own, a new pipeline adds none unless it shows what no other does. (Every shipped
 //! pipeline run as a whole: pipelines.rs.) Names no node and no node instance: they are found by

@@ -1,0 +1,5 @@
+{
+  "does": "Holds a node to the known answers it gives: a reference to two at least and to one for each mode of each corner case it covers, any other to those it has.",
+  "judges": "node alone",
+  "gate": "landing"
+}

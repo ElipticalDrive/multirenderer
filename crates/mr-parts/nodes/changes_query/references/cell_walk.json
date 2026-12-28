@@ -1,3 +1,4 @@
 {
-  "does": "Reference: the nearest box of the changed world's cells along the ray."
+  "does": "Reference: the nearest box of the changed world's cells along the ray.",
+  "procedure": "../tests/checked"
 }

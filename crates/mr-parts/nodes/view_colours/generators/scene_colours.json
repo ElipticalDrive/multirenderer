@@ -1,3 +1,4 @@
 {
-  "does": "Fields of the colours of a scene of boxes, one ray per pixel, with their truth by many rays per pixel."
+  "does": "Fields of the colours of a scene of boxes, one ray per pixel, with their truth by many rays per pixel.",
+  "procedure": "../tests/checked"
 }

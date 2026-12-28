@@ -3,7 +3,7 @@
 //! (placements on devices, node instances split across devices, APIs chosen, one-unit units, live
 //! knobs, fusion) leaves its picture what the same pipeline gives unfused on the host ([`plain`]),
 //! word for word, their nodes being exact. Nodes themselves are checked against their
-//! types' references by the node checks (`tests/references.rs`), and each edge type for
+//! types' references by the node checks (`tests/nodes.rs`), and each edge type for
 //! each way it can travel by `tests/joints.rs`.
 use mr_testing::drawn::{Rng, seed};
 use mr_testing::{unfed, edge_between, run_at, pipeline, rays, shown, twice, unopened, walk};
@@ -154,7 +154,7 @@ fn scattered_faces_are_the_same_fused_or_not() {
 /// The pieces placements are made of are tested, not every placement: a placement is right where
 /// each of its node instances is right on its device and each edge crossing between devices is
 /// right. Each node on each device its code offers is held to its type's reference by the
-/// node checks (`tests/references.rs`, at every placement), each edge type crossing between devices
+/// node checks (`tests/nodes.rs`, at every placement), each edge type crossing between devices
 /// (or engines) each way by `tests/joints.rs`; here a fixed number is drawn per run ([`DRAWN`],
 /// from [`seed`]: `MR_DRAW_SEED` draws them again), so the work never grows with the product of
 /// node instances, nodes and places.

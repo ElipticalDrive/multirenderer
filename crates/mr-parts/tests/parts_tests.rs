@@ -25,6 +25,7 @@
 #[path = "closes.rs"] mod closes;
 #[path = "formed.rs"] mod formed;
 #[path = "node.rs"] mod node;
+#[path = "nodes.rs"] mod nodes;
 #[path = "contract.rs"] mod contract;
 #[path = "covered.rs"] mod covered;
 #[path = "cursors.rs"] mod cursors;
@@ -62,7 +63,6 @@
 #[path = "labels.rs"] mod labels;
 #[path = "late.rs"] mod late;
 #[path = "light_asked_of_nodes.rs"] mod light_asked_of_nodes;
-#[path = "light_kept.rs"] mod light_kept;
 #[path = "light_textures.rs"] mod light_textures;
 #[path = "linked.rs"] mod linked;
 #[path = "lists.rs"] mod lists;
@@ -103,7 +103,6 @@
 #[path = "shapes.rs"] mod shapes;
 #[path = "shares.rs"] mod shares;
 #[path = "side_by_side.rs"] mod side_by_side;
-#[path = "sight.rs"] mod sight;
 #[path = "speed.rs"] mod speed;
 #[path = "spine.rs"] mod spine;
 #[path = "split.rs"] mod split;
@@ -115,7 +114,6 @@
 #[path = "textured_shading.rs"] mod textured_shading;
 #[path = "textures.rs"] mod textures;
 #[path = "topology.rs"] mod topology;
-#[path = "triangle_edges.rs"] mod triangle_edges;
 #[path = "triangle_orientation.rs"] mod triangle_orientation;
 #[path = "truth.rs"] mod truth;
 #[path = "uploads.rs"] mod uploads;

@@ -1,3 +1,4 @@
 {
-  "does": "Reference: every cell the ray of each pixel runs through, up to the first that hides, in f64."
+  "does": "Reference: every cell the ray of each pixel runs through, up to the first that hides, in f64.",
+  "procedure": "../tests/checked"
 }

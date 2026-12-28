@@ -101,6 +101,14 @@ def technique(text):
     return re.sub(r"^mod known;\n+|^ *known: mr_core::known_maker\(.*\),\n", "", text, flags=re.M)
 
 
+def tested(text):
+    """The unit tests `text` of a reference as those of a technique copied from it: without each that calls its
+    known answers, which stay behind; empty where none is left."""
+    known = r"(?<!::)\bknown::|\bsuper::known::"
+    left = re.sub(rf"^{DOC}#\[test\]\nfn .*?^\}}\n\n?", lambda m: "" if re.search(known, m[0]) else m[0], text, flags=re.M | re.S)
+    return left.rstrip("\n") + "\n" if "#[test]" in left else ""
+
+
 def said(pattern, name):
     """The JSON of `name`, a copy of the node `pattern`: (its path without the ending, its text)."""
     ty, is_, at = layout.nodes()[pattern]
@@ -110,6 +118,7 @@ def said(pattern, name):
         # What a reference states of its job is its type's to say, not a technique's.
         says = {k: v for k, v in says.items() if k != "job"} | {"reference": f"references/{pattern}"}
         at = f"nodes/{ty}/{pattern}"
+        says["procedure"] = says["procedure"].removeprefix("../")
     # No list has it yet; one that is in none says why itself.
     says.pop("unlisted", None)
     return f"{at.rsplit('/', 1)[0]}/{name}", json.dumps(says, indent=2, ensure_ascii=False) + "\n"
@@ -280,11 +289,11 @@ def named(text):
 MARK = f"// NEW({name})"
 
 
-def marked(text):
-    """`text` with a mark before each place holding the pattern's own algorithm or statement."""
+def marked(text, in_test=False):
+    """`text` with a mark before each place holding the pattern's own algorithm or statement; `in_test`: a file
+    of unit tests."""
     out, marks = [], []
     lines = text.splitlines(keepends=True)
-    in_test = False
     for i, line in enumerate(lines):
         t = line.strip()
         ind = line[: len(line) - len(line.lstrip())]
@@ -318,17 +327,33 @@ files = [src] if one_file else sorted(p for p in src.rglob("*") if p.is_file() a
 if kind == "nodes":
     # What declares the type and what its nodes share, not its nodes.
     files = [p for p in files if p.parent == src and p.suffix == ".rs" and not p.with_suffix(".json").is_file()]
+    # Its procedures, and the unit tests of what is copied.
+    files += [p for p in sorted((src / "tests").iterdir()) if p.with_suffix(".json").is_file() or src / p.name in files]
+# A node's unit tests lie in its type's `tests/`, by its name.
+own = PARTS / "nodes" / main.relative_to(PARTS / "nodes").parts[0] / "tests" / f"{(main.parent if main.name == 'mod.rs' else main).stem}.rs" if kind == "node" else None
+if own and own.is_file() and (not reference or tested(own.read_text())):
+    files = [*files, own]
 plan = []
 for f in files:
-    rel = f.relative_to(src)
+    rel = f.with_name(f"{name}.rs") if f == own else f.relative_to(src)
     text = f.read_text()
     text = alone(text, function) if function and f == main else text
+    text = tested(text) if reference and f == own else text
     new = named(technique(text) if reference else text)
-    if f.suffix == ".rs":
-        new, marks = marked(new)
+    if own and own not in files:
+        # None of its unit tests is left.
+        new = re.sub(r'^#\[cfg\(test\)\]\n#\[path = "[^"]*tests/\w+\.rs"\]\nmod tests;\n\n?', "", new, flags=re.M)
+    if own:
+        # The way to them from where the copy lies.
+        to = dst if one_file else dst / rel
+        up = "../" * (len(to.relative_to(PARTS / "nodes").parts) - 2) if f != own else ""
+        new = re.sub(r'^(#\[path = ")(?:\.\./)*(tests/)', lambda m: m[1] + up + m[2], new, flags=re.M)
+    # A procedure is whole as it is.
+    if f.suffix == ".rs" and not (f.parent.name == "tests" and f.with_suffix(".json").is_file()):
+        new, marks = marked(new, f.parent.name == "tests")
         plan.append((rel, marks, text.count("\n")))
     if not dry:
-        to = dst if one_file else dst / rel
+        to = rel if f == own else dst if one_file else dst / rel
         to.parent.mkdir(parents=True, exist_ok=True)
         to.write_text(new)
 if says and not dry:
@@ -338,7 +363,7 @@ print(f"{'would make' if dry else 'made'} {dst.relative_to(ROOT)} from {src.rela
 KINDS_OF_MARK = ("code", "doc", "fact", "test")
 for rel, marks, n in plan:
     counted = ", ".join(f"{marks.count(k)} {k}" for k in KINDS_OF_MARK if k in marks)
-    print(f" {src.name if one_file else rel}: {n} lines, {len(marks)} places marked `{MARK} KIND:` ({counted or 'none'})")
+    print(f" {rel.relative_to(PARTS) if rel.is_absolute() else src.name if one_file else rel}: {n} lines, {len(marks)} places marked `{MARK} KIND:` ({counted or 'none'})")
 
 if parts:
     tell_parts(parts)

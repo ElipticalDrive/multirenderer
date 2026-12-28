@@ -10,9 +10,9 @@ use mr_core::{
     Options, OutputRole, Port, CompiledPipeline, Stored, Pipeline,
 };
 
-use crate::boxes::Cuboid;
-use crate::edges::the_world::{self, volume, world_state::{self, Entry, Mark, State}};
-use crate::edges::voxel_volume::{self, VoxelVolume, kept};
+use mr_parts::boxes::Cuboid;
+use mr_parts::edges::the_world::{self, volume, world_state::{self, Entry, Mark, State}};
+use mr_parts::edges::voxel_volume::{self, VoxelVolume, kept};
 use mr_core::pipeline::generic::{Read, Write};
 use mr_core::pipeline::Part as _;
 
@@ -50,7 +50,7 @@ impl DynInstance for Asks {
 
 /// The library with the node asking a volume at every cell of a box.
 fn asking() -> Library {
-    let mut lib = crate::library();
+    let mut lib = mr_parts::library();
     let native: Vec<&str> = lib.native_apis();
     let asks = move || Node {
         inputs: vec![voxel_volume::port(In::volume)],

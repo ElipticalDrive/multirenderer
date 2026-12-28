@@ -1,4 +1,5 @@
 {
   "does": "The nearest front face hit through each pixel, faces drawn by the GPU's rasteriser.",
-  "reference": "references/face_rays"
+  "reference": "references/face_rays",
+  "procedure": "tests/checked"
 }

@@ -1,0 +1,5 @@
+{
+  "does": "Scores a node against its reference at every placement its code offers, each score held to its record, and a reference against itself.",
+  "judges": "node against reference",
+  "gate": "landing"
+}

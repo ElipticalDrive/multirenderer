@@ -386,15 +386,6 @@ fn together(values: &[&[u32]], into: &mut Vec<u32>) {
     into.extend_from_slice(&one.value().0);
 }
 
-/// The states of several makers as an edge joins them.
-#[cfg(test)]
-pub(crate) fn as_one(states: &[State]) -> Value {
-    let words: Vec<Vec<u32>> = states.iter().map(State::words).collect();
-    let mut into = vec![];
-    together(&words.iter().map(|w| &w[..]).collect::<Vec<_>>(), &mut into);
-    collect(into)
-}
-
 /// The one value all of `values` are, or none stated (0).
 fn alike<T: Copy + PartialEq + Default>(mut values: impl Iterator<Item = T>) -> T {
     let first = values.next().unwrap_or_default();

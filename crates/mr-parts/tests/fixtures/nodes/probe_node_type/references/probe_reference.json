@@ -2,5 +2,6 @@
   "does": "Reference: gives the probe value.",
   "job": {
     "made": "constant"
-  }
+  },
+  "procedure": "../tests/laid_whole"
 }

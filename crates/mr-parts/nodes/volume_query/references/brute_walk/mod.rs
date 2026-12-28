@@ -2,7 +2,8 @@
 //! (the edge type's shared reference walk).
 mod known;
 #[cfg(test)]
-mod mixed;
+#[path = "../../tests/brute_walk.rs"]
+mod tests;
 
 use crate::edges::{
     ray_query::{self, Allowed, Finds, Hit, Members, Reach, Rules},

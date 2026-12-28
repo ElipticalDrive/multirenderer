@@ -1,4 +1,5 @@
 {
   "does": "Several ray queries asked as one: the nearest hit.",
-  "reference": "references/nearest_of"
+  "reference": "references/nearest_of",
+  "procedure": "tests/checked"
 }

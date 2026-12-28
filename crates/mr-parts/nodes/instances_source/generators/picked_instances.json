@@ -1,3 +1,4 @@
 {
-  "does": "Placements of copies of a mesh picked by hand, a list a run."
+  "does": "Placements of copies of a mesh picked by hand, a list a run.",
+  "procedure": "../tests/checked"
 }

@@ -1,3 +1,4 @@
 {
-  "does": "Reference: the nearest front face along each pixel's camera ray."
+  "does": "Reference: the nearest front face along each pixel's camera ray.",
+  "procedure": "../tests/checked"
 }

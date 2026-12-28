@@ -11,7 +11,8 @@
 mod known;
 pub mod mapped;
 #[cfg(test)]
-mod mixed;
+#[path = "../../tests/mesh_query.rs"]
+mod tests;
 
 use crate::edges::{
     the_world::meshes::instances,

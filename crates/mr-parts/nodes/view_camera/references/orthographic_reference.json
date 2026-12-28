@@ -2,5 +2,6 @@
   "does": "Reference of orthographic cameras made of camera data: parallel rays toward the target from a view of the camera data's height and lens shift.",
   "job": {
     "projection": "orthographic"
-  }
+  },
+  "procedure": "../tests/checked"
 }

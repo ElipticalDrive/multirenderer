@@ -1,4 +1,5 @@
 {
   "does": "Ray queries answered by the GPU's hardware over one box per non-empty cell.",
-  "reference": "references/cell_walk"
+  "reference": "references/cell_walk",
+  "procedure": "tests/checked"
 }

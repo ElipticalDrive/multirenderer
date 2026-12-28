@@ -7,3 +7,7 @@ pub fn node() -> mr_core::Node {
         ..giving("laid_one", 7)
     }
 }
+
+#[cfg(test)]
+#[path = "tests/laid_one.rs"]
+mod tests;

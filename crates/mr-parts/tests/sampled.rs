@@ -1539,7 +1539,7 @@ fn generator_instances(g: &BuiltPipeline) -> Vec<String> {
 
 /// No shipped pipeline, no pipeline held here and no pipeline of the seeds sampled by default has
 /// a generator node; a pipeline with one is told by [`generator_instances`] and refused by the
-/// compiler (so no check builds one: `references.rs` judges the refusals of every check).
+/// compiler (so no check builds one: `nodes/against_reference.rs` judges the refusals of every check).
 #[test]
 fn no_shipped_held_or_sampled_pipeline_has_a_generator_node() {
     let lib = mr_parts::library();

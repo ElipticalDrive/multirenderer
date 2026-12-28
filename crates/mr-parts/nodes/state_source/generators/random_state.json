@@ -1,3 +1,4 @@
 {
-  "does": "What a source might say of its world, random boxes given or not, for the checks of nodes."
+  "does": "What a source might say of its world, random boxes given or not, for the checks of nodes.",
+  "procedure": "../tests/checked"
 }

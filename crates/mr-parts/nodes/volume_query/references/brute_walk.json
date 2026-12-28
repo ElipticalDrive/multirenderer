@@ -1,3 +1,4 @@
 {
-  "does": "Reference: the nearest of every non-empty cell's box along the ray."
+  "does": "Reference: the nearest of every non-empty cell's box along the ray.",
+  "procedure": "../tests/checked"
 }

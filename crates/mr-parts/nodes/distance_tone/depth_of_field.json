@@ -1,4 +1,5 @@
 {
   "does": "Depth of field: each pixel the exact mean of the square window of reach min(reach, floor(|distance - focus| / range)) around it, a miss the largest; the gather form by the pixel's own reach.",
-  "reference": "references/depth_of_field_reference"
+  "reference": "references/depth_of_field_reference",
+  "procedure": "tests/checked"
 }

@@ -1,4 +1,5 @@
 {
   "does": "Resampling: each pixel the mean of the picture over the area it covers.",
-  "reference": "references/area_mean_reference"
+  "reference": "references/area_mean_reference",
+  "procedure": "tests/checked"
 }

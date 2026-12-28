@@ -13,10 +13,12 @@ node. A further reference of a type is added in the same way, copied from a refe
    is rewritten, and of a reference it is a technique compared with it, so a new reference is moved to
    `references/`, says no `reference` and states known answers itself. Either way each place to write is marked
    (`// NEW(NAME) code:`, `doc:`, `fact:`, `test:`), and a mark left standing fails `binding`.
-2. Its unit test first: its scalar function against the reference it names, bit for bit, over a few
-   thousand made inputs with ties (`use crate::same_bits::{Made, same_bits};`).
+2. Its unit test first, in the type's `tests/NAME.rs`, which the node's file names
+   (`#[cfg(test)] #[path = "tests/NAME.rs"] mod tests;`): its scalar function against the reference it
+   names, bit for bit, over a few thousand made inputs with ties (`use crate::same_bits::{Made, same_bits};`).
 3. Rewrite each marked place and drop its mark: the docs; the JSON beside the code, `NAME.json`
-   (`does`, one sentence; `reference`, the path of the one it is compared with, or `null`: untested;
+   (`does`, one sentence; `procedure`, the path of the one test procedure of its node type that tests
+   it; `reference`, the path of the one it is compared with, or `null`: untested;
    `settles`, the outputs it takes where it builds its result up over several), which alone says these;
    the facts in the code (cases, regions, knobs, APIs;
    `loss`: `Design` where it is lossy by design, `Rounding` or `RoundingAt` with the largest
@@ -33,7 +35,8 @@ node. A further reference of a type is added in the same way, copied from a refe
 **Ends when** `scripts/check.py changed BASE` passes, having picked `node NAME` alone: it does
 so only where nothing outside the node's own paths was touched.
 
-**Never.** A file but its own (`NAME.json`, `NAME.rs` or `NAME/`) and its record. A record edited by hand. A check softened to raise
+**Never.** A file but its own (`NAME.json`, `NAME.rs` or `NAME/`, the type's `tests/NAME.rs`) and its record.
+A test procedure in a node's file, or one named that is not its type's. A record edited by hand. A check softened to raise
 a score.
 
 **Cost.** Per added node: `in_per`, `out_per`, `rec_lines_per`, `rec_bytes_per`, `keys_per`,

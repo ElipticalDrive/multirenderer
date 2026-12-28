@@ -59,16 +59,16 @@ jobs:
           # of 16 after 35 min, then the runner was ended): every binary as processes of at most
           # 4 tests each.
           MR_CHECK_SHARD: "4"
-          # check_all (the one test of references holding the library) closes its devices and
-          # trims the heap after every 4 nodes: lavapipe holds memory per open device.
+          # The checks of nodes close their devices and trim the heap after every 4: lavapipe holds
+          # memory per open device.
           MR_CHECK_SPAN: "4"
           # What a check holds while it works (~1 GB on lavapipe) closing devices cannot give
-          # back: each_at_once runs one item at a time. Measured (B266): one at a time, share 1
-          # took 230 min (every_technique_scores_against_its_reference alone) and share 7 130 min;
-          # two at a time (run 49117809936) share 7 was killed at 67 min (exit 143, the runner's
-          # memory) and shares 1 and 2 ran past 70 min. So neither setting helps alone: the three
-          # long tests of `references` divide themselves over the shares (mr_core::check::my_share,
-          # by MR_CHECK_PART; scripts/check.py DIVIDED), each share running a slice of their items.
+          # back: each_at_once runs one item at a time, and the tests of `nodes`, a check each, run
+          # one at a time (scripts/check.py ONE_A_TEST). Measured: one at a time, the check of every
+          # node in one share took 230 min; two at a time (run 49117809936) a share was killed at
+          # 67 min (exit 143, the runner's memory). So neither setting helps alone: each node's is a
+          # test of its own, dealt over the shares, and the long test of `references` divides itself
+          # over them (mr_core::scoring::my_share, by MR_CHECK_PART; scripts/check.py DIVIDED).
           # timeout-minutes stays 240 until a run shows the times of the slices.
           MR_CHECK_AT_ONCE: "1"
       - if: always()

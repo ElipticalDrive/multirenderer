@@ -1,3 +1,4 @@
 {
-  "does": "Meshes picked by hand, one a run."
+  "does": "Meshes picked by hand, one a run.",
+  "procedure": "../tests/checked"
 }

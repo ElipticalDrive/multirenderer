@@ -1,4 +1,5 @@
 {
   "does": "Colour from the material, times the light on the face's side and of the ambient lights; sky on a miss. Unlit: the material's colour, black on a miss.",
-  "reference": "references/material_shade"
+  "reference": "references/material_shade",
+  "procedure": "tests/checked"
 }

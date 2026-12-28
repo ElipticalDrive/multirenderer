@@ -1,4 +1,5 @@
 {
   "does": "Makes the probe value.",
+  "procedure": "../tests/laid_check",
   "unlisted": "no edge type's list names what the tests add"
 }

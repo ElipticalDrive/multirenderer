@@ -1,3 +1,4 @@
 {
-  "does": "Samples a voxel volume: the materials of random cells, and any outside its bounds; what its `empty` says of random boxes, and walks with its cursor, where offered."
+  "does": "Samples a voxel volume: the materials of random cells, and any outside its bounds; what its `empty` says of random boxes, and walks with its cursor, where offered.",
+  "procedure": "../tests/checked"
 }

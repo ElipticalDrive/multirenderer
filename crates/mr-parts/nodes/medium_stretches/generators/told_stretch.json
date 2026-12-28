@@ -2,5 +2,6 @@
   "does": "What media do to the light over a stretch of a ray, told by a plain function of the ray, the stretch, the medium and the pixel, for the checks of its readers.",
   "job": {
     "scattering": "told"
-  }
+  },
+  "procedure": "../tests/checked"
 }

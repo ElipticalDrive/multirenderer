@@ -1,3 +1,4 @@
 {
-  "does": "Pinhole cameras of poses and lenses picked by hand, one a run."
+  "does": "Pinhole cameras of poses and lenses picked by hand, one a run.",
+  "procedure": "../tests/checked"
 }

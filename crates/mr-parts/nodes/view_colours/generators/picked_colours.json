@@ -1,3 +1,4 @@
 {
-  "does": "Fields of colours in patterns picked by hand, side by side."
+  "does": "Fields of colours in patterns picked by hand, side by side.",
+  "procedure": "../tests/checked"
 }

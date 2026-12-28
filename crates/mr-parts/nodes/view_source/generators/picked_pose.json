@@ -1,3 +1,4 @@
 {
-  "does": "Camera data of poses and lenses picked by hand, one a run."
+  "does": "Camera data of poses and lenses picked by hand, one a run.",
+  "procedure": "../tests/checked"
 }

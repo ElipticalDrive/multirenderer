@@ -8,7 +8,7 @@
 //! its colours in the form the view feeding the output refined asks, the headroom among it.
 //!
 //! The effects as nodes behind the pipeline ([`appended`]): each the spine feeds as its divided
-//! form (what an effect works out is held to its reference on its own inputs, references.rs); a
+//! form (what an effect works out is held to its reference on its own inputs, nodes.rs); a
 //! picture on the GPU stays there; a part of the view only an effect reads is given; an effect is
 //! on a unit it has code for, or refused by name; the nodes keep their names as others come and go.
 //!

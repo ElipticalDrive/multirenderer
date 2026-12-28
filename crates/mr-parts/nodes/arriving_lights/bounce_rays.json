@@ -1,4 +1,5 @@
 {
   "does": "The shaded colour of what a bounce ray drawn per pixel and run meets, the sky where it meets nothing, with transparency seen through the surfaces letting light through.",
-  "reference": "references/arriving_reference"
+  "reference": "references/arriving_reference",
+  "procedure": "tests/checked"
 }

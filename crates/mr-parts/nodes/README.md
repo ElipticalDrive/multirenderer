@@ -8,7 +8,16 @@ One directory per node type, named by the type (lower snake case):
 - beside each node's code, `NAME.json`: what it does in one sentence (`does`), the reference it is
   compared with (`reference`, a path; `null`: untested), and the other facts `build/layout.json`
   lists. What it says is said nowhere in the code: a declaration stating it too is refused.
-- `tests/`: what tests the type alone.
+- `tests/`: its test procedures, each a Rust program testing any node given to it, `pub fn test(of:
+  &Tested, name: &str)`, with a JSON beside it (`does`, `judges`, `gate`). Each node's JSON names one
+  (`procedure`), of its own type, which calls the shared ones it wants. Then the unit tests of a
+  node, `NAME.rs` by its name, and of what the nodes share, by the file's: the file tested names them
+  (`#[cfg(test)] #[path = "tests/NAME.rs"] mod tests;`), and holds no test itself. Any other file tests the
+  type alone, linked with the library as another crate is (`mr_testing` is at hand).
+
+At the root of `nodes/` lie the test procedures any type's may call: `known_answers`, `truth`, `generator`,
+`against_reference`. A node is tested by none for where it lies: what every node of a type must pass
+its type's procedure calls. The build writes a test per node, `nodes::NAME`, red alone where the node fails.
 
 No code of the library outside a node's own files names the node, but for a generator: the edge
 types list it and nodes may share its code. The shipped pipelines (`pipelines/`)

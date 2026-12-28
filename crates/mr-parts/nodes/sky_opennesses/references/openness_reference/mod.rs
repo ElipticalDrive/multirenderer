@@ -9,7 +9,8 @@
 //! orientation), each ray as long in the world as a diagonal's.
 mod known;
 #[cfg(test)]
-mod planted;
+#[path = "../../tests/openness_reference.rs"]
+mod tests;
 
 use crate::edges::{
     light_share,
@@ -93,20 +94,6 @@ impl DynInstance for NodeInstance {
         match function {
             0 => sky_opennesses::run(io, Out::openness, self.features, |q, pics, through| openness(self, q, self.features, pics, through)),
             _ => sky_opennesses::run(io, crate::truth::Out::truth, self.features, |q, pics, through| truth(self, q, self.features, pics, through)),
-        }
-    }
-}
-
-/// Made without some of its features, the node gives the answers of the rest.
-#[cfg(test)]
-#[test]
-fn each_feature_left_out_gives_its_answers() {
-    for (without, answers) in [("textures", known::untextured()), ("transparency", known::opaque())] {
-        let c = node();
-        let new = c.new.clone();
-        let c = Node { new: mr_core::instance_maker(move |k| new(&mr_core::Knobs { without: vec![without], ..k.clone() })), ..c };
-        for k in answers {
-            mr_core::known::run(&c, &k).unwrap_or_else(|e| panic!("without {without}: {e}"));
         }
     }
 }
