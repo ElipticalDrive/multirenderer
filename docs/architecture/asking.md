@@ -26,11 +26,11 @@ How what an asynchronous edge carries is asked for and handed over. When a secti
   place offered is the source's alone until the answer is given. A buffer for several readers is
   given back once the last has read it.
 - There are two kinds of request. An *update* gets one answer. A *subscription* gets one at every
-  change, or, by a knob of the receiver, changes batched, which costs less to send and arrives later
-  (owner, 2026-12-26). **◇** Its first answer is what holds now, so nothing falls between asking
-  and subscribing; it stands until its maker replaces or ends it. An update is the same, ended by
-  its answer. So one request of each maker stands on an edge at most: a newer one replaces it,
-  answered or not, and what the older already brought is more than wanted ([G35]).
+  change, or, by a knob of the receiver, several changes in one batch, which costs less to send and
+  arrives later (owner, 2026-12-26). **◇** Its first answer is what holds now, so nothing falls
+  between asking and subscribing; it stands until its maker replaces or ends it. An update is the
+  same, ended by its answer. So one request of each maker stands on an edge at most: a newer one
+  replaces it, answered or not, and what the older already brought is more than wanted ([G35]).
 - The edge provides the means of transfer and no strategy: the sender has its own for sending, the
   receiver its own for requesting (owner, 2026-12-26).
 - **◇** A reader that says nothing of what it wants subscribes to each next value as it has room

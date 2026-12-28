@@ -46,7 +46,8 @@ piece, approved as set). A term's number is its section.
 | **API** | O9, O10 | The interface by which software speaks to a device's hardware (scalar code, WGSL through wgpu, AVX2, AVX-512). Rasterisation is a technique, not an API: it is a node type or a group of them, whose code uses the hardware rasteriser through an API that reaches it (owner, 2026-11-29); **◇** likewise hardware ray queries. |
 | **Back end** | O11 | A pairing of device and API, nothing more; it is not a structure of execution. |
 | **Unit** | O21 | A domain of control in the topology: a CPU or a group of CPUs, or a GPU's domain of control (owner, 2026-12-21). |
-| **Batch** |  | **◇** Consecutive calls on one device engine, driven from its device; its checks are made once at its end. Not a unit of the topology. |
+| **Batch** |  | A buffer of data passed between users: data, never a way of running. |
+| **Run of calls** |  | **◇** Consecutive calls on one device engine, driven from its device; its checks are made once at its end. Not a unit of the topology. |
 | **Shader** |  | Code run on a GPU. A node walking rays through a data structure is a *walk*. |
 
 ## The system
