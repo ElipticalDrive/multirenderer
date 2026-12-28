@@ -13,6 +13,7 @@
 //! ray, for every colour alike.
 use crate::edges::{
     field,
+    light_reach::LightReach,
     light_share::{self, Shares},
     ray_query::{Exiting, Finds, Plain, panes::{layers, layers_knob}},
     the_world::{
@@ -54,8 +55,6 @@ $end
 pub struct NodeInstance {
     rays: u32,
     layers: u32,
-    /// How far a light with a direction alone reaches.
-    far: f32,
     across: bool,
     /// How pictures refine what surfaces let through, and whether these let any through.
     pictures: Option<bool>,
@@ -84,8 +83,8 @@ impl NodeInstance {
     /// transparency and textures.
     #[function(gives = Out::share)]
     #[inline]
-    pub fn share<Q: Finds>(&self, lights: &lights::Value, query: Q, pictures: Option<&pictures::Value>, transmission: Option<&transmission::Value>) -> Cast<Q> {
-        let around = Around::of(lights, query, self.far).through(Kept::asked(pictures, self.pictures), transmission.filter(|_| self.transparency), self.layers);
+    pub fn share<Q: Finds>(&self, lights: &lights::Value, light_reach: impl LightReach, query: Q, pictures: Option<&pictures::Value>, transmission: Option<&transmission::Value>) -> Cast<Q> {
+        let around = Around::of(lights, query, light_reach.far()).through(Kept::asked(pictures, self.pictures), transmission.filter(|_| self.transparency), self.layers);
         Cast { around, rays: self.rays, across: self.across }
     }
 }
@@ -100,7 +99,6 @@ pub fn node() -> Node {
             Box::new(NodeInstance {
                 rays: (k.get("rays") as u32).clamp(1, MOST),
                 layers: layers(k),
-                far: lights::far(k),
                 across: k.with(EXTENT.name),
                 pictures: materials::refining(k),
                 transparency: k.with(TRANSPARENCY.name),

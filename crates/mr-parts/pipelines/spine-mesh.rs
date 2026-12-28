@@ -6,7 +6,7 @@
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
     ChangesVolume, FaintestLights, MappedQuery, QueryHits, QueryPair, Shading, TrianglesQuery,
-    ViewCamera, VolumeQuery,
+    ViewCamera, ViewReaches, VolumeQuery,
 };
 
 /// The renderer.
@@ -36,6 +36,7 @@ impl Build for Renderer {
         let tris = s.add(TrianglesQuery::TriangleQuery).named("tris");
         let mapped = s.add(MappedQuery::MappedByWeights).named("mapped");
         let join = s.add(QueryPair::QueryJoin).named("join");
+        let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
         let prim = s.add(QueryHits::Primary).named("prim");
         let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::FaceShade).named("shade");
@@ -55,6 +56,7 @@ impl Build for Renderer {
         shade.sky(world);
         shade.lights(world);
         prim.view(view);
+        prim.view_reach(view_reach.view_reach);
         shade.view(view);
         shade.faintest(faintest.faintest);
         s.output(shade.colour).named("image");

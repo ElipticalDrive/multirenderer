@@ -22,9 +22,10 @@ use crate::edges::{
     arriving_light,
     camera, camera_data, direct_light,
     field,
+    media_reach,
     medium_stretch::{self, Gathered, Stretches, exact},
-    ray_query::{self, Full, Hit, RayQuery, Set, laid, bodies::{self, Walk, cells, stretches}, panes::{Met, Panes, Passes, Way}},
-    side_light, sky_openness, surface_colour,
+    ray_query::{self, Full, Hit, RayQuery, Set, laid, bodies::{Walk, cells, stretches}, panes::{Met, Panes, Passes, Way}},
+    side_light, sky_openness, surface_colour, view_reach,
     the_world::{lighting::sky::{self, Lights}, materials::{self, pictures, transmission}},
 };
 use crate::featured::{BOUNCES, LIGHTING, MEDIA, MEDIA_BETWEEN_SURFACES, MESH_TEXTURES, OCCLUSION, TRANSPARENCY};
@@ -44,6 +45,8 @@ mr_core::node_type! {
         side: side_light::Value,
     }
     roles {
+        view_reach: view_reach::Value,
+        media_reach: media_reach::Value,
         openness: sky_openness::Value,
         arriving: arriving_light::Value,
         stretch: medium_stretch::Value,
@@ -70,7 +73,8 @@ pub(crate) fn own() -> OwnFacts {
 /// arriving from other surfaces (with bounces too); what the media do over a stretch (only with
 /// media between surfaces; whether there are media the view says); and only with transparency the
 /// query (its hits holding their orientation, where the ray leaves them and with textures on meshes
-/// their place in the texture map), the light let through and the pictures refining it.
+/// their place in the texture map), the light let through, the pictures refining it and how far things
+/// are seen; how far media are, only with media between surfaces.
 pub(crate) fn ports() -> Vec<Port> {
     let hits = [LIGHTING, pictures::TEXTURES, TRANSPARENCY].into_iter()
         .fold(field::parted::<ray_query::Hits>(In::hits), |hits, with| hits.reads_with(ray_query::ORIENTATION, with))
@@ -91,6 +95,8 @@ pub(crate) fn ports() -> Vec<Port> {
         query.only_with(TRANSPARENCY).optional(),
         materials::pictures_port(),
         transmission::reading(In::transmission).goes_on(list::any::<transmission::Transmission>(), "every material opaque"),
+        view_reach::port(In::view_reach).only_with(TRANSPARENCY),
+        media_reach::port(In::media_reach).only_with(MEDIA_BETWEEN_SURFACES),
     ]
 }
 
@@ -110,16 +116,10 @@ pub fn panes<'a, Q: ?Sized>(
     list.map(|list| Panes::new(query, layers, transmission::lets(list, pics)))
 }
 
-/// How far a node of this type made with `k` follows the camera's ray behind what lets light through
-/// (`camera_data::far`): only with transparency; without it it asks no query, and 0.
-pub fn far(k: &Knobs) -> f32 {
-    if k.with(TRANSPARENCY.name) { camera_data::far(k) } else { 0.0 }
-}
-
-/// How far the media between surfaces are gathered by a node of this type made with `k`
-/// (`bodies::far`): only with media between surfaces, and where its view asks for media.
-pub fn media(k: &Knobs) -> Option<f32> {
-    (k.with(MEDIA_BETWEEN_SURFACES.name) && k.holds(In::view, MEDIA.name)).then(|| bodies::far(k))
+/// Whether a node of this type made with `k` gathers the media between surfaces: only with media
+/// between surfaces, and where its view asks for media.
+pub fn media(k: &Knobs) -> bool {
+    k.with(MEDIA_BETWEEN_SURFACES.name) && k.holds(In::view, MEDIA.name)
 }
 
 /// The media behind the first surface a pixel's ray meets, for a shading going on through surfaces:
@@ -152,7 +152,7 @@ impl<M: Stretches + ?Sized> Behind<'_, M> {
 }
 
 /// The media behind the first surface along `ray`, pixel `px`'s, as `stretch` says they do: only
-/// where it is given and the view asks for them, as far as `media` says ([`media()`]).
+/// where it is given and the view asks for them ([`media()`]), as far as `media` says.
 #[inline]
 pub fn between<'a, M: Stretches + ?Sized>(stretch: Option<&'a M>, media: Option<f32>, ray: &'a Ray, px: [u32; 2]) -> Option<Behind<'a, M>> {
     stretch.zip(media).map(|(stretch, far)| Behind { stretch, ray, px, far })
@@ -161,7 +161,7 @@ pub fn between<'a, M: Stretches + ?Sized>(stretch: Option<&'a M>, media: Option<
 /// Front to back along the camera's ray: the colour `shade(hit)` gives each surface met
 /// (a miss too), each weighted by the share of light let through by the surfaces before
 /// it and by the share it does not let through itself ([`Panes::share`]), the next found behind each
-/// letting light through ([`Panes::each`]) as far as `far` along the ray ([`far()`]), until a
+/// letting light through ([`Panes::each`]) as far as `far` along the ray, until a
 /// surface lets nothing through, the sky, or `panes.layers` surfaces were met; the light let
 /// through the last of those is lost. With `media` what lies behind the first surface is seen
 /// through the media between it and the first. Each step an f32 one ([`Gathered`]). Without `panes`

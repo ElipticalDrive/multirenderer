@@ -14,6 +14,7 @@
 mod known;
 
 use crate::edges::{
+    light_reach::LightReach,
     light_share::{self, Shares},
     ray_query::{Exiting, Finds, Plain, panes::{layers, layers_knob}},
     the_world::{
@@ -37,8 +38,6 @@ const TRUTH: u32 = 16;
 pub struct NodeInstance {
     rays: u32,
     layers: u32,
-    /// How far a light with a direction alone reaches.
-    far: f32,
     across: bool,
     /// How pictures refine what surfaces let through, and whether these let any through.
     pictures: Option<bool>,
@@ -72,8 +71,8 @@ impl<Q: Finds> Shares for Sampled<Q> {
 impl NodeInstance {
     /// What a point's share is found from.
     #[inline]
-    fn around<Q: Finds>(&self, lights: &lights::Value, query: Q, pictures: Option<&pictures::Value>, transmission: Option<&transmission::Value>) -> Around<Q> {
-        Around::of(lights, query, self.far).through(Kept::asked(pictures, self.pictures), transmission.filter(|_| self.transparency), self.layers)
+    fn around<Q: Finds>(&self, lights: &lights::Value, far: f32, query: Q, pictures: Option<&pictures::Value>, transmission: Option<&transmission::Value>) -> Around<Q> {
+        Around::of(lights, query, far).through(Kept::asked(pictures, self.pictures), transmission.filter(|_| self.transparency), self.layers)
     }
 }
 
@@ -83,15 +82,15 @@ impl NodeInstance {
     /// transparency and textures.
     #[function(gives = Out::share)]
     #[inline]
-    pub fn share<Q: Finds>(&self, lights: &lights::Value, query: Q, pictures: Option<&pictures::Value>, transmission: Option<&transmission::Value>) -> Sampled<Q> {
-        Sampled { around: self.around(lights, query, pictures, transmission), rays: Some(self.rays), across: self.across }
+    pub fn share<Q: Finds>(&self, lights: &lights::Value, light_reach: impl LightReach, query: Q, pictures: Option<&pictures::Value>, transmission: Option<&transmission::Value>) -> Sampled<Q> {
+        Sampled { around: self.around(lights, light_reach.far(), query, pictures, transmission), rays: Some(self.rays), across: self.across }
     }
 
     /// Their truth.
     #[function(truth_of = Out::share)]
     #[inline]
-    pub fn truth<Q: Finds>(&self, lights: &lights::Value, query: Q, pictures: Option<&pictures::Value>, transmission: Option<&transmission::Value>) -> Sampled<Q> {
-        Sampled { around: self.around(lights, query, pictures, transmission), rays: None, across: self.across }
+    pub fn truth<Q: Finds>(&self, lights: &lights::Value, light_reach: impl LightReach, query: Q, pictures: Option<&pictures::Value>, transmission: Option<&transmission::Value>) -> Sampled<Q> {
+        Sampled { around: self.around(lights, light_reach.far(), query, pictures, transmission), rays: None, across: self.across }
     }
 }
 
@@ -110,7 +109,6 @@ pub fn reference() -> Node {
             Box::new(NodeInstance {
                 rays: (k.get("rays") as u32).clamp(1, MOST),
                 layers: layers(k),
-                far: lights::far(k),
                 across: k.with(EXTENT.name),
                 pictures: materials::refining(k),
                 transparency: k.with(TRANSPARENCY.name),

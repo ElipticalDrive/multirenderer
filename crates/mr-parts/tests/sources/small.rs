@@ -1,7 +1,7 @@
 //! A renderer built through its host in the tests: the world's exposed faces scattered, nearest
 //! wins, then shaded.
 use mr_core::pipeline::{Build, Pipeline};
-use mr_parts::parts::{ChangesFaces, FaceHits, FaintestLights, Shading, ViewCamera};
+use mr_parts::parts::{ChangesFaces, FaceHits, FaintestLights, Shading, ViewCamera, ViewReaches};
 
 /// The renderer.
 #[derive(Default)]
@@ -18,6 +18,7 @@ impl Build for Renderer {
         let world = s.input("world").named("world");
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let exposed = s.add(ChangesFaces::ExposedFaces).named("exposed");
+        let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
         let raster = s.add(FaceHits::FaceRaster).named("raster");
         let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::FaceShade).named("shade");
@@ -30,6 +31,7 @@ impl Build for Renderer {
         shade.sky(world);
         shade.lights(world);
         raster.view(view);
+        raster.view_reach(view_reach.view_reach);
         shade.view(view);
         shade.faintest(faintest.faintest);
         s.output(shade.colour).named("image");

@@ -15,6 +15,7 @@ pub(crate) use super::panes::seen_wgsl;
 
 use crate::edges::{
     camera, camera_data, field,
+    light_reach,
     light_share,
     ray_query::{self, Finds, laid, panes::{Panes, Passes}},
     the_world::{
@@ -32,6 +33,7 @@ mr_core::node_type! {
         view: camera_data::View,
         camera: camera::Value,
         lights: lights::Value,
+        light_reach: light_reach::Value,
         query: ray_query::Value,
     }
     roles { pictures: materials::pictures::Value, transmission: transmission::Value }
@@ -43,7 +45,7 @@ mr_core::node_type! {
 /// The inputs of a node of this type taking no transparency; the lights read
 /// by `lights` (a port of [`lights::reading`] or [`lights::across`]).
 pub(crate) fn ports(lights: Port) -> Vec<Port> {
-    vec![field::parted::<ray_query::Hits>(In::hits), camera_data::port(In::view), camera::port(In::camera), lights, ray_query::port(In::query)]
+    vec![field::parted::<ray_query::Hits>(In::hits), camera_data::port(In::view), camera::port(In::camera), lights, light_reach::port(In::light_reach), ray_query::port(In::query)]
 }
 
 /// The inputs of a node going on through surfaces letting light through: [`ports`], the lights
@@ -67,7 +69,7 @@ pub struct Around<Q> {
     pictures: Kept,
     transmission: Option<transmission::Value>,
     layers: u32,
-    /// How far a light with a direction alone reaches ([`lights::far`]).
+    /// How far a light with a direction alone reaches (`edges::light_reach`).
     pub far: f32,
 }
 

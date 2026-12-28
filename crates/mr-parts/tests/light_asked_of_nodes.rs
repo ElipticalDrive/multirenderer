@@ -399,8 +399,8 @@ fn media_between_surfaces_are_asked_of_the_same_node() {
     let made = |between: i32, media: i32, [shade, seen]: [&str; 2], told: bool| {
         let mut g = mr_testing::pipeline(&format!("spine-lit-medium view.media={media}"));
         g.inputs.iter_mut().find(|i| i.name == "view").expect("a view").fields.extend([("transparency".into(), 1.0), ("media_between_surfaces".into(), between.into())]);
-        g.edges.extend([link("walk.query", "shade.query"), link("world", "shade.transmission"), link("world", "share.transmission")]);
-        g.edges.extend(told.then(|| link("shafts.stretch", "shade.stretch")));
+        g.edges.extend([link("walk.query", "shade.query"), link("view_reach.view_reach", "shade.view_reach"), link("world", "shade.transmission"), link("world", "share.transmission")]);
+        g.edges.extend(told.then(|| [link("shafts.stretch", "shade.stretch"), link("media_reach.media_reach", "shade.media_reach")]).into_iter().flatten());
         mr_testing::instance_mut(&mut g, "shade").node = shade.into();
         mr_testing::instance_mut(&mut g, "seen").node = seen.into();
         CompiledPipeline::compile_with(&g, &lib, Options { fuse: false, ..Options::default() })

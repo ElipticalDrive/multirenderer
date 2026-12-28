@@ -1067,7 +1067,7 @@ fn the_media_need_the_textures_only_where_these_refine_what_they_see_through() {
     let asking = |of: [bool; 4]| {
         let mut g = mr_testing::pipeline("spine-lit-medium");
         let more = [
-            ("walk.query", "shade.query"), ("world", "shade.transmission"), ("world", "shade.pictures"), ("world", "surface.pictures"), ("shafts.stretch", "shade.stretch"),
+            ("walk.query", "shade.query"), ("view_reach.view_reach", "shade.view_reach"), ("media_reach.media_reach", "shade.media_reach"), ("world", "shade.transmission"), ("world", "shade.pictures"), ("world", "surface.pictures"), ("shafts.stretch", "shade.stretch"),
             ("world", "share.transmission"), ("world", "share.pictures"),
         ];
         g.edges.extend(more.map(|(from, to)| mr_testing::link(from, to)));

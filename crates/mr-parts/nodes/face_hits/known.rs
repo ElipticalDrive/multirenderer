@@ -11,6 +11,7 @@ use crate::edges::{
     camera::{self, Rays},
     faces::{self, Face},
     ray_query::{self, Hit, Full},
+    view_reach,
 };
 use mr_core::known::{Expect, KnownRun, Known, given};
 use crate::edges::camera_data::View;
@@ -22,7 +23,7 @@ pub(crate) fn case(name: &'static str, screen: View, rays: Vec<Ray>, set: Vec<Fa
     let set: faces::Value = Arc::new(set);
     let want: Vec<Hit<Full>> = hits;
     let want = crate::edges::ray_query::laid::of(&want);
-    Known { name, at: vec![], runs: vec![KnownRun { inputs: vec![given(cam), given(set), given(screen)], expect: vec![Some(Expect::stored(want))] }] }
+    Known { name, at: vec![], runs: vec![KnownRun { inputs: vec![given(cam), given(set), given(screen), given(view_reach::held(1000.0))], expect: vec![Some(Expect::stored(want))] }] }
 }
 
 pub(crate) fn answers() -> Vec<Known> {

@@ -19,14 +19,14 @@ fn each_run_one_sub_pixel_for_every_pixel_and_grid_one_gives_the_centres() {
     let cam = Pinhole::looking([1.0, 2.0, 3.0], [4.0, 1.0, -2.0], 60.0, 0.25);
     let mut seen = std::collections::HashSet::new();
     for (seed, grid) in [(1, 4), (7, 3), (3, 1)] {
-        let mut instance = NodeInstance { seed, grid, tmax: 1000.0, run: 0, held: 0 };
+        let mut instance = NodeInstance { seed, grid, run: 0, held: 0 };
         for _ in 0..200 {
             instance.advance();
             let j = instance.jitter();
             assert!(j[0] < grid && j[1] < grid);
             seen.insert((grid, j));
             for (px, screen) in [([0, 0], [7, 5]), ([6, 4], [7, 5]), ([3, 9], [16, 10])] {
-                let got: Hit<Full> = instance.hits(Full::NONE, screen, &cam, ray_query::Kept(Echo))(px);
+                let got: Hit<Full> = instance.hits(Full::NONE, screen, &cam, ray_query::Kept(Echo), 1000.0f32)(px);
                 // The finer grid's ray, the footprint its pixel's.
                 let fine = cam.ray([px[0] * grid + j[0], px[1] * grid + j[1]], [screen[0] * grid, screen[1] * grid]);
                 let want = crate::cone::Cast { cone: cam.ray(px, screen).cone, ..fine };

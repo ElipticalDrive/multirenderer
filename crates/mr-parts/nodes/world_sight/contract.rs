@@ -3,7 +3,7 @@
 //! [`Mark::Seen`], nearest first, its priority 1 / (1 + the distance at which it is first come into).
 //!
 //! A cell is seen where the ray of a sample of the view runs through it (through more than a
-//! point) before it leaves the first cell that hides, or goes farther than the view's `view_reach`. A cell hides
+//! point) before it leaves the first cell that hides, or goes farther than the reach asked (`edges::view_reach`). A cell hides
 //! where it is not empty and, where the source tells what it gave (`told`), lies in a box given: what stands in
 //! the place of a part not there yet hides nothing, and neither does a place nothing stands in. Where
 //! nothing is told the volume alone says it.
@@ -17,13 +17,14 @@ pub(super) use crate::edges::{
     camera::{self, Camera},
     camera_data::{self, View},
     the_world::world_state::{self, Entry, Mark, State},
+    view_reach::{self, ViewReach},
     voxel_volume::{self, VoxelVolume},
 };
 pub(super) use mr_core::{Node, KnobDecl, Knobs, MetaField, Spacing};
 
 mr_core::node_type! {
     WorldSight: "What of a world is seen from a view: the boxes its rays run through up to what hides the rest, the nearest first.";
-    takes { camera: camera::Value, view: View, volume: voxel_volume::Value }
+    takes { camera: camera::Value, view: View, volume: voxel_volume::Value, view_reach: view_reach::Value }
     roles { told: world_state::Value }
     gives { seen: world_state::Value }
     of { seen: [volume] }
@@ -112,7 +113,6 @@ pub trait Looks: Send + Sync + 'static {
 pub struct NodeInstance<L> {
     looks: L,
     side: i32,
-    reach: f32,
     /// The states said so far.
     said: u32,
 }
@@ -122,9 +122,11 @@ impl<L: Looks> NodeInstance<L> {
     /// What it sees, as the state of the next number.
     #[function(gives = Out::seen)]
     #[inline]
-    pub fn look(&mut self, camera: impl Camera, view: &View, volume: impl VoxelVolume, told: Option<&world_state::Value>) -> world_state::Value {
+    pub fn look(
+        &mut self, camera: impl Camera, view: &View, volume: impl VoxelVolume, told: Option<&world_state::Value>, view_reach: impl ViewReach,
+    ) -> world_state::Value {
         let told = told.and_then(world_state::Value::state);
-        let mut scene = Scene { camera: &camera, screen: [view.w, view.h], volume: &volume, reach: self.reach, given: told.as_ref().map(Given::of) };
+        let mut scene = Scene { camera: &camera, screen: [view.w, view.h], volume: &volume, reach: view_reach.far(), given: told.as_ref().map(Given::of) };
         let mut seen = Seen { side: self.side, cubes: HashMap::new() };
         self.looks.look(&mut scene, &mut seen);
         self.said = self.said.wrapping_add(1);
@@ -153,12 +155,12 @@ pub fn node<L: Looks>(
     looks: fn(&Knobs) -> L,
 ) -> Node {
     let node = Node {
-        inputs: vec![camera::port(In::camera), camera_data::port(In::view), voxel_volume::port(In::volume), world_state::port(In::told).optional()],
+        inputs: vec![camera::port(In::camera), camera_data::port(In::view), voxel_volume::port(In::volume), world_state::port(In::told).optional(), view_reach::port(In::view_reach)],
         outputs: vec![world_state::port(Out::seen)],
         knobs: std::iter::once(SIDE).chain(knobs).collect(),
         code,
         ..Node::new(
-            mr_core::instance_maker(move |k| Box::new(NodeInstance { looks: looks(k), side: k.get("side") as i32, reach: camera_data::far(k), said: 0 })),
+            mr_core::instance_maker(move |k| Box::new(NodeInstance { looks: looks(k), side: k.get("side") as i32, said: 0 })),
         )
     };
     node.formed(NodeInstance::<L>::forms(), "scalar", None)

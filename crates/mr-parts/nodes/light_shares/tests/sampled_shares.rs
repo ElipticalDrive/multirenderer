@@ -1,17 +1,13 @@
 use super::*;
+use crate::edges::light_reach;
 
-/// What stands 1200 away shadows a point where the view's lights reach 2000.
+/// What stands 1200 away shadows a point where the lights reach 2000.
 #[test]
-fn a_light_reaches_as_far_as_the_view_says() {
+fn a_light_reaches_as_far_as_it_is_asked_to() {
     let c = reference();
-    let new = c.new.clone();
-    let farther = move |k: &mr_core::Knobs| {
-        let recompiling = k.recompiling.iter().map(|&(n, v)| (n, if n == "light_reach" { 2000.0 } else { v })).collect();
-        new(&mr_core::Knobs { recompiling, ..k.clone() })
-    };
-    let c = Node { new: mr_core::instance_maker(farther), ..c };
-    mr_core::known::run(&c, &known::far(0.0)).unwrap_or_else(|e| panic!("{e}"));
-    assert!(mr_core::known::run(&c, &known::far(1.0)).is_err());
+    let farther = |k| crate::held::asking(&c, k, "light_reach", light_reach::held(2000.0));
+    mr_core::known::run(&c, &farther(known::far(0.0))).unwrap_or_else(|e| panic!("{e}"));
+    assert!(mr_core::known::run(&c, &farther(known::far(1.0))).is_err());
 }
 
 /// Made without some of its features, the node gives the answers of the rest: each set's its

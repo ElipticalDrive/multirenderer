@@ -8,7 +8,7 @@
 //! `layers` of them, and composited from the farthest in f64 (`ray_query::panes::through`), as along
 //! the camera's ray. Beside it the truth that one ray estimates: the mean of the same light over every
 //! direction of the surface's side ([`directions::about`], as dense as the cosine to its orientation;
-//! over the whole sphere where it has none), as far as the view's lights reach (`lights::far`),
+//! over the whole sphere where it has none), as far as the view's lights reach (`edges::light_reach`),
 //! whatever the pixel, run and seed.
 mod known;
 
@@ -16,10 +16,11 @@ use crate::directions;
 use crate::edges::{
     arriving_light::Arriving,
     direct_light::Direct,
+    light_reach::LightReach,
     ray_query::{Behind, Finds, Full, Hit, Orientation, Placed, RayQuery, Reach, panes::{Panes, layers, layers_knob, through}},
     side_light::Side,
     surface_colour::Surface,
-    the_world::{lighting::{lights, sky::{Lights, direct::{at, point}, knobs}}, materials::{Kept, pictures, transmission}},
+    the_world::{lighting::sky::{Lights, direct::{at, point}, knobs}, materials::{Kept, pictures, transmission}},
 };
 use crate::featured::FRACTIONAL_COORDINATES;
 use crate::image::Rgb;
@@ -27,14 +28,12 @@ use crate::nodes::arriving_lights::{self, Asking, In, Out};
 use mr_core::{Node, Port, Ray};
 
 /// The node: its seed, how far its rays go, the most surfaces met along one, the view's number
-/// (how many runs `advance` began), how far the truth's rays go, as far as the lights of the view
-/// reach, what surfaces are asked by and whether pictures are read at the coordinates stated.
+/// (how many runs `advance` began), what surfaces are asked by and whether pictures are read at the coordinates stated.
 pub struct NodeInstance {
     seed: u32,
     reach: f32,
     layers: u32,
     run: u32,
-    far: f32,
     asking: Asking,
     fractional: bool,
 }
@@ -130,8 +129,9 @@ impl NodeInstance {
     #[allow(clippy::too_many_arguments)]
     pub fn truth<C: Surface, D: Direct, S: Side, Q: Finds>(
         &self, sky: &Lights, surface: C, direct: D, side: S, query: Q, pictures: Option<&pictures::Value>, transmission: Option<&transmission::Value>,
+        light_reach: impl LightReach,
     ) -> Brought<C, D, S, Q> {
-        let along = Along::All { far: self.far };
+        let along = Along::All { far: light_reach.far() };
         Brought { sky: sky.sky, surface, direct, side, query, asking: self.asking, pictures: Kept::of(pictures, self.fractional), transmission: transmission.cloned(), layers: self.layers, along }
     }
 }
@@ -148,7 +148,6 @@ pub fn node() -> Node {
                 reach: k.get("reach") as f32,
                 layers: layers(k),
                 run: 0,
-                far: lights::far(k),
                 asking: Asking::of(k),
                 fractional: k.with(FRACTIONAL_COORDINATES.name),
             })

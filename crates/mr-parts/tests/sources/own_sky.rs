@@ -11,7 +11,7 @@ use mr_parts::{
     edges::the_world::{self, lighting::sky::Lights},
     nodes::lights_source::LightsSource,
 };
-use mr_parts::parts::{ChangesFaces, FaceHits, FaintestLights, Shading, ViewCamera};
+use mr_parts::parts::{ChangesFaces, FaceHits, FaintestLights, Shading, ViewCamera, ViewReaches};
 
 mr_core::roles! { in { colour, view } out { sky, colour } }
 
@@ -59,6 +59,7 @@ impl Build for Renderer {
         let world = s.input("world").named("world");
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let exposed = s.add(ChangesFaces::ExposedFaces).named("exposed");
+        let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
         let raster = s.add(FaceHits::FaceRaster).named("raster");
         let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::FaceShade).named("shade");
@@ -73,6 +74,7 @@ impl Build for Renderer {
         shade.lights(world);
         shade.sky(sky.out(Out::sky));
         raster.view(view);
+        raster.view_reach(view_reach.view_reach);
         shade.view(view);
         shade.faintest(faintest.faintest);
         curve.read(In::colour, shade.colour);

@@ -4,7 +4,7 @@
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
     ChangesFaces, ChangesVolume, FaceHits, FaintestLights, QueryHits, Shading, ViewCamera,
-    VolumeQuery,
+    ViewReaches, VolumeQuery,
 };
 
 /// The renderer.
@@ -19,6 +19,7 @@ impl Build for Renderer {
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let store = s.add(ChangesVolume::DenseGrid).named("store");
         let walk = s.add(VolumeQuery::Dda).named("walk");
+        let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
         let prim = s.add(QueryHits::Primary).named("prim");
         let exposed = s.add(ChangesFaces::ExposedFaces).named("exposed");
         let raster = s.add(FaceHits::FaceRaster).named("raster");
@@ -31,10 +32,12 @@ impl Build for Renderer {
         prim.camera(cam.camera);
         prim.query(walk.query);
         prim.view(view);
+        prim.view_reach(view_reach.view_reach);
         exposed.changes(world);
         raster.camera(cam.camera);
         raster.faces(exposed.faces);
         raster.view(view);
+        raster.view_reach(view_reach.view_reach);
         cast.hits(prim.hits);
         cast.materials(world);
         cast.sky(world);

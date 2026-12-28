@@ -1774,9 +1774,9 @@ fn ways_of(lib: &Library, port: &crate::Port, inside: &[Region], made: &[Region]
             // The other ways of its inputs, one at a time or together: of the lead provider,
             // unplaced.
             if lead && j == 0 {
-                let mut others = together.alone(&at_first);
-                others.truncate(cap);
-                rest.extend(others.into_iter().map(|(f, w, picks)| (fed_by(&picks), inputs[f].1[w].1)));
+                let own = |&(f, w, _): &(usize, usize, Vec<usize>)| inputs[f].1[w].1;
+                let others = cut(together.alone(&at_first), cap, own);
+                rest.extend(others.iter().map(|other| (fed_by(&other.2), own(other))));
                 for members in together.moves(&at_first) {
                     let mut picks = at_first.clone();
                     members.iter().for_each(|(f, ways)| picks[*f] = ways[0]);
@@ -1786,9 +1786,24 @@ fn ways_of(lib: &Library, port: &crate::Port, inside: &[Region], made: &[Region]
         }
     }
     firsts.extend(rest);
-    firsts.truncate(cap);
+    let firsts = cut(firsts, cap, |way| way.1);
     known.insert(key, firsts.clone());
     Ok(firsts)
+}
+
+/// At most `cap` of `ways` in their order: what must go is, from the last on, first a way that is
+/// no case of its `own` (one placed otherwise), so that an input more, whatever feeds it, pushes
+/// out no case of another's, and never the first of all.
+fn cut<T>(mut ways: Vec<T>, cap: usize, own: impl Fn(&T) -> bool) -> Vec<T> {
+    let mut over = ways.len().saturating_sub(cap);
+    for k in (1..ways.len()).rev() {
+        if over > 0 && !own(&ways[k]) {
+            ways.remove(k);
+            over -= 1;
+        }
+    }
+    ways.truncate(cap);
+    ways
 }
 
 /// The groups of inputs of `c` it or its node type states to be of the same data
@@ -4082,6 +4097,14 @@ mod tests {
         let mut truth = score(0, None);
         truth.outputs[0].kinds[0].name = TRUTH;
         assert_eq!(beyond(truth, 0), 0);
+    }
+
+    /// Of more ways than are run, those that are no case of their own go before any that is, and
+    /// the first of all stays.
+    #[test]
+    fn a_way_placed_otherwise_pushes_out_no_case() {
+        let kept = |cap| cut(vec![(0, false), (1, true), (2, false), (3, true), (4, false)], cap, |w| w.1).iter().map(|w| w.0).collect::<Vec<_>>();
+        assert_eq!([5, 4, 3, 2, 1].map(kept), [vec![0, 1, 2, 3, 4], vec![0, 1, 2, 3], vec![0, 1, 3], vec![0, 1], vec![0]]);
     }
 
     /// A difference of as many steps as a u64 holds (a number against none) is said as any other.

@@ -93,17 +93,19 @@ pub fn matters(serial: u32, lo: [i32; 3], hi: [i32; 3]) -> Vec<u32> {
 /// `mesh` alone the mesh's query, with `cells` alone the cells'.
 pub fn both_shown(mesh: bool, cells: bool) -> BuiltPipeline {
     use mr_parts::parts::{
-    ChangesMeshes, ChangesVolume, FaintestLights, QueryHits, QueryPair, Shading, TrianglesQuery,
-    ViewCamera, VolumeQuery,
-};
+        ChangesMeshes, ChangesVolume, FaintestLights, QueryHits, QueryPair, Shading, TrianglesQuery,
+        ViewCamera, ViewReaches, VolumeQuery,
+    };
     built(|s| {
         let view = s.input("camera data").named("view").field("w", 64).field("h", 40);
         let world = s.input("world").named("world");
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         cam.view(view);
+        let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
         let prim = s.add(QueryHits::Primary).named("prim");
         prim.camera(cam.camera);
         prim.view(view);
+        prim.view_reach(view_reach.view_reach);
         let of_cells = cells.then(|| {
             let (store, walk) = (s.add(ChangesVolume::DenseGrid).named("store"), s.add(VolumeQuery::Dda).named("walk"));
             store.changes(world);
@@ -145,9 +147,8 @@ pub const PIXELS: [u32; 2] = [48, 30];
 /// input node `matters` names. What the storage holds is given too.
 pub fn walked(storage: &str, parts: bool, gpu: bool) -> BuiltPipeline {
     let mut g = both_shown(true, false);
-    for (field, value) in [("fov", 70.0), ("view_reach", f64::from(REACH))] {
-        set_field(&mut g, "view", field, Some(value));
-    }
+    set_field(&mut g, "view", "fov", Some(70.0));
+    mr_testing::instance_mut(&mut g, "view_reach").knobs.push(("distance".into(), f64::from(REACH)));
     let meshes = mr_testing::instance_mut(&mut g, "meshes");
     *meshes = mr_testing::instance_of("meshes", storage);
     if parts {

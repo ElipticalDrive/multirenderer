@@ -3,8 +3,9 @@
 //! a medium sees is found by one node, by shadow rays through the same walk.
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
-    ChangesVolume, DirectLights, FaintestLights, LightShares, LitShading, Medium, MediumStretches,
-    QueryHits, SideLights, SurfaceColours, ViewCamera, VolumeQuery,
+    ChangesVolume, DirectLights, FaintestLights, LightReaches, LightShares, LitShading,
+    MediaReaches, Medium, MediumStretches, QueryHits, SideLights, SurfaceColours, ViewCamera,
+    ViewReaches, VolumeQuery,
 };
 
 /// The renderer.
@@ -19,6 +20,9 @@ impl Build for Renderer {
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let store = s.add(ChangesVolume::DenseGrid).named("store");
         let walk = s.add(VolumeQuery::Dda).named("walk");
+        let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
+        let light_reach = s.add(LightReaches::FarthestShadow).named("light_reach");
+        let media_reach = s.add(MediaReaches::FarthestMedia).named("media_reach");
         let prim = s.add(QueryHits::Primary).named("prim");
         let share = s.add(LightShares::LightRays).named("share");
         let surface = s.add(SurfaceColours::MaterialColour).named("surface");
@@ -38,6 +42,7 @@ impl Build for Renderer {
         share.lights(world);
         share.query(walk.query);
         share.view(view);
+        share.light_reach(light_reach.light_reach);
         surface.materials(world);
         surface.view(view);
         direct.lights(world);
@@ -56,6 +61,7 @@ impl Build for Renderer {
         shade.side(side.side);
         shade.camera(cam.camera);
         prim.view(view);
+        prim.view_reach(view_reach.view_reach);
         shade.view(view);
         shafts.media(world);
         shafts.view(view);
@@ -67,6 +73,7 @@ impl Build for Renderer {
         shafts.share(share.share);
         seen.colour(shade.colour);
         seen.view(view);
+        seen.media_reach(media_reach.media_reach);
         seen.camera(cam.camera);
         seen.query(walk.query);
         seen.stretch(shafts.stretch);

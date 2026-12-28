@@ -86,7 +86,7 @@ pub fn built(pipeline_code: impl FnOnce(&Pipeline)) -> BuiltPipeline {
 }
 
 /// The nodes each holding one value for all who ask it.
-const HOLDERS: &[&str] = &["least_light"];
+const HOLDERS: &[&str] = &["least_light", "farthest_seen", "farthest_shadow", "farthest_media"];
 
 /// `g`, each input nobody connects that asks a value such a node holds ([`HOLDERS`]) fed from one
 /// instance of it, named as its output: a test's pipeline states one only where it is about it.

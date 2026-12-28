@@ -267,7 +267,7 @@ fn shared_outputs_are_given_on_after_another_pipeline_is_taken() {
         return eprintln!("SKIPPED: no device opens");
     }
     let shown = pipeline(ON_GPU).outputs[0].0.clone();
-    let mut other = pipeline(&format!("{ON_GPU} view.view_reach=4"));
+    let mut other = pipeline(&format!("{ON_GPU} view_reach.distance=4"));
     mr_testing::show(&mut other, "hits", "prim.hits");
     let on_thread = || -> Box<dyn Isolated> { Box::new(RendererThread::start(ON_GPU, || make(ON_GPU, Some("wait")))) };
     let shot = |r: &dyn Isolated| r.shoot_with(vec![], sized(&pipeline("spine"), SCREEN), true).wait().unwrap();

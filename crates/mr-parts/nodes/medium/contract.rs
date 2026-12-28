@@ -16,8 +16,9 @@
 use crate::edges::{
     camera, camera_data,
     field,
+    media_reach,
     medium_stretch,
-    ray_query::{self, Finds, Full, Hit, RayQuery, Reach, bodies, panes::Passes},
+    ray_query::{self, Finds, Full, Hit, RayQuery, Reach, panes::Passes},
     the_world::{self, materials::{pictures::{self, Shown}, transmission::{self, Transmission}}},
 };
 use crate::featured::{FRACTIONAL_COORDINATES, MEDIA, MEDIA_BETWEEN_SURFACES, TEXTURES, TRANSPARENCY};
@@ -31,6 +32,7 @@ mr_core::node_type! {
         view: camera_data::View,
         camera: camera::Value,
         query: ray_query::Value,
+        media_reach: media_reach::Value,
     }
     roles {
         stretch: medium_stretch::Value,
@@ -50,8 +52,8 @@ pub(crate) fn own() -> OwnFacts {
 }
 
 /// The inputs of a node of this type: the shaded colours, the view, the camera,
-/// the query, and what the media do over a stretch, the textures refining the light let through and
-/// the light the materials let through, all read only with the feature `media`: a view asking it is
+/// the query, and what the media do over a stretch, the textures refining the light let through,
+/// the light the materials let through and how far media are seen, all read only with the feature `media`: a view asking it is
 /// refused where nobody gives the stretches or the light let through, and where nobody gives the
 /// textures only if it asks too for what they may refine ([`REFINED`]). Whether the view goes on
 /// through surfaces, with media between them and with textures, it reads as the view says it: what
@@ -68,6 +70,7 @@ pub(crate) fn ports() -> Vec<Port> {
         the_world::port(In::pictures).reads("materials.pictures").only_with(MEDIA).needed_while(REFINED)
             .goes_on(pictures::THERE, "no texture on that side"),
         the_world::port(In::transmission).reads("materials.transmission").only_with(MEDIA).optional(),
+        media_reach::port(In::media_reach).only_with(MEDIA),
     ]
 }
 
@@ -101,14 +104,12 @@ pub(crate) fn cells_knob(default: f64) -> mr_core::KnobDecl {
     mr_core::KnobDecl { default: Some(default), ..CELLS }
 }
 
-/// How a node follows a ray through the cells letting light through: up to `cells` of them, as
-/// `far` as media are gathered (`bodies::far`), and only where it goes `on` behind the first, the
+/// How a node follows a ray through the cells letting light through: up to `cells` of them, and only where it goes `on` behind the first, the
 /// view asking for transparency and not for media between surfaces, by textures too where it asks
 /// for them.
 #[derive(Clone, Copy)]
 pub struct Follows {
     pub cells: u32,
-    pub far: f32,
     /// Whether media are seen at all.
     pub media: bool,
     on: bool,
@@ -122,7 +123,7 @@ impl Follows {
         let asks = |f: mr_core::Feature| k.holds(In::view, f.name);
         let on = asks(TRANSPARENCY) && !asks(MEDIA_BETWEEN_SURFACES);
         let textures = asks(TEXTURES).then(|| asks(FRACTIONAL_COORDINATES));
-        Follows { cells: (k.get("cells") as u32).max(1), far: bodies::far(k), media: k.with(MEDIA.name), on, textures }
+        Follows { cells: (k.get("cells") as u32).max(1), media: k.with(MEDIA.name), on, textures }
     }
 
     /// What the cells met let through, of the numbers `list` and, where the view asks for them, the
@@ -133,10 +134,10 @@ impl Follows {
     }
 
     /// What `ray` meets of `query` from `from` along it on; a miss where that is nothing before the
-    /// media end.
+    /// media end, at `far`.
     #[inline]
-    pub fn met<Q: Finds + ?Sized>(&self, query: &Q, ray: &Ray, from: f32) -> Hit<Full> {
-        let reach = Reach { from, to: self.far };
+    pub fn met<Q: Finds + ?Sized>(&self, query: &Q, ray: &Ray, from: f32, far: f32) -> Hit<Full> {
+        let reach = Reach { from, to: far };
         let met = if reach.some() { RayQuery::<Full>::cast(query, ray, reach) } else { None };
         met.unwrap_or(Hit::MISS)
     }

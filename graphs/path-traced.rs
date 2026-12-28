@@ -5,8 +5,9 @@
 //! less a new run weighs in `kept`, the calmer), and a trail behind what moves.
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
-    ArrivingLights, ChangesVolume, ColourHistory, DirectLights, FaintestLights, LightShares,
-    LitShading, QueryHits, SideLights, SkyOpennesses, SurfaceColours, ViewCamera, VolumeQuery,
+    ArrivingLights, ChangesVolume, ColourHistory, DirectLights, FaintestLights, LightReaches,
+    LightShares, LitShading, QueryHits, SideLights, SkyOpennesses, SurfaceColours, ViewCamera,
+    ViewReaches, VolumeQuery,
 };
 
 /// The renderer.
@@ -27,6 +28,8 @@ impl Build for Renderer {
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let store = s.add(ChangesVolume::DenseGrid).named("store");
         let walk = s.add(VolumeQuery::Dda).named("walk");
+        let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
+        let light_reach = s.add(LightReaches::FarthestShadow).named("light_reach");
         let rays = s.add(QueryHits::JitteredRays).named("rays");
         let share = s.add(LightShares::LightRays).named("share");
         let openness = s.add(SkyOpennesses::AmbientOcclusion).named("openness");
@@ -43,6 +46,7 @@ impl Build for Renderer {
         rays.camera(cam.camera);
         rays.query(walk.query);
         rays.view(view);
+        rays.view_reach(view_reach.view_reach);
         openness.query(walk.query);
         openness.view(view);
         surface.materials(world);
@@ -62,11 +66,13 @@ impl Build for Renderer {
         arriving.side(side.side);
         arriving.query(walk.query);
         arriving.view(view);
+        arriving.light_reach(light_reach.light_reach);
         share.hits(rays.hits);
         share.camera(rays.camera);
         share.lights(world);
         share.query(walk.query);
         share.view(view);
+        share.light_reach(light_reach.light_reach);
         shade.hits(rays.hits);
         shade.sky(world);
         shade.surface(surface.surface);
@@ -75,6 +81,7 @@ impl Build for Renderer {
         shade.camera(rays.camera);
         shade.query(walk.query);
         shade.view(view);
+        shade.view_reach(view_reach.view_reach);
         shade.openness(openness.openness);
         shade.arriving(arriving.arriving);
         kept.colour(shade.colour);

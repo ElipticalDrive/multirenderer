@@ -65,7 +65,7 @@ fn feed<const BESIDE: bool>(path: &str) -> Option<mr_parts::NewFeed> {
 fn colour(beside: bool, media: bool, [walk, shade, seen]: [&str; 3], gpu: bool) -> Option<[f32; 3]> {
     let mut g = mr_testing::pipeline("spine-lit-medium view.transparency=1 view.lighting=0");
     mr_testing::set_field(&mut g, "view", "media", Some(f64::from(u8::from(media))));
-    let more = [("walk.query", "shade.query"), ("world", "shade.transmission"), ("world", "share.transmission")];
+    let more = [("walk.query", "shade.query"), ("view_reach.view_reach", "shade.view_reach"), ("world", "shade.transmission"), ("world", "share.transmission")];
     g.edges.extend(more.map(|(from, to)| mr_testing::link(from, to)));
     for (id, name) in [("cam", "orthographic_camera"), ("walk", walk), ("shade", shade), ("seen", seen)] {
         mr_testing::instance_mut(&mut g, id).node = name.into();

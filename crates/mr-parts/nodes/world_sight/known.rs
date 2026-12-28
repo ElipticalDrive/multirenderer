@@ -37,7 +37,7 @@ fn run(w: u32, cells: &[[i32; 3]], told: Option<State>, want: State) -> KnownRun
     let camera: camera::Value = Arc::new(Along);
     let volume: voxel_volume::Value = Arc::new(Cells { bounds: ([0; 3], [2, 1, 9]), cells: cells.iter().map(|&c| (c, 1)).collect() });
     KnownRun {
-        inputs: vec![given(camera), given(View { w, h: 1, ..View::EMPTY }), given(volume), told.and_then(|t| given(t.value()))],
+        inputs: vec![given(camera), given(View { w, h: 1, ..View::EMPTY }), given(volume), told.and_then(|t| given(t.value())), given(view_reach::held(1000.0))],
         expect: vec![Some(Expect::stored(want.value()))],
     }
 }

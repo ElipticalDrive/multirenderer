@@ -6,6 +6,7 @@ use std::sync::Arc;
 use crate::edges::{
     camera::{self, Rays},
     ray_query::{self, Hit, Full, RayQuery, Reach},
+    view_reach,
 };
 use mr_core::known::{Expect, KnownRun, Known, given};
 use crate::edges::camera_data::View;
@@ -37,7 +38,7 @@ fn case(name: &'static str, screen: View, dirs: Vec<[f32; 3]>, hits: Vec<Hit<Ful
     };
     let want: Vec<Hit<Full>> = hits.into_iter().map(placed).collect();
     let want = crate::edges::ray_query::laid::of(&want);
-    Known { name, at: vec![], runs: vec![KnownRun { inputs: vec![given(cam), given(query), given(screen)], expect: vec![Some(Expect::stored(want))] }] }
+    Known { name, at: vec![], runs: vec![KnownRun { inputs: vec![given(cam), given(query), given(screen), given(view_reach::held(1000.0))], expect: vec![Some(Expect::stored(want))] }] }
 }
 
 pub fn answers() -> Vec<Known> {
@@ -49,7 +50,7 @@ pub fn answers() -> Vec<Known> {
         case("rows in order", View { w: 1, h: 2, ..View::EMPTY }, vec![[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], vec![Hit::MISS, NEAR]),
     ];
     let edges = ray_query::beside::worked::edges().into_iter().map(|a| {
-        let inputs = vec![given(Arc::new(Rays(vec![a.ray])) as camera::Value), given(a.query), given(View { w: 1, h: 1, ..View::EMPTY })];
+        let inputs = vec![given(Arc::new(Rays(vec![a.ray])) as camera::Value), given(a.query), given(View { w: 1, h: 1, ..View::EMPTY }), given(view_reach::held(1000.0))];
         Known { name: a.name, at: a.at, runs: vec![KnownRun { inputs, expect: vec![Some(Expect::stored(ray_query::laid::of(&[a.hit])))] }] }
     });
     hits.into_iter().chain(edges).collect()

@@ -3938,7 +3938,7 @@ fn pipelines() -> Vec<(String, BuiltPipeline)> {
     let (mut levels, mut between) = (mr_testing::unasked("textured view.footprint=1"), mr_testing::unasked("spine-lit-medium"));
     levels.instances.push(mr_testing::instance_of("levels", "picture_levels"));
     levels.edges.extend([mr_testing::link("world", "levels.pictures"), mr_testing::link("levels.levels", "shade.levels")]);
-    let asked = [("walk.query", "shade.query"), ("world", "shade.transmission"), ("world", "share.transmission"), ("shafts.stretch", "shade.stretch")];
+    let asked = [("walk.query", "shade.query"), ("view_reach.view_reach", "shade.view_reach"), ("media_reach.media_reach", "shade.media_reach"), ("world", "shade.transmission"), ("world", "share.transmission"), ("shafts.stretch", "shade.stretch")];
     between.edges.extend(asked.map(|(from, to)| mr_testing::link(from, to)));
     let shipped = mr_parts::pipelines().into_iter().map(|p| (p.name.to_string(), mr_testing::unasked(p.name)));
     shipped.chain([("textured with levels".into(), levels), ("spine-lit-medium between".into(), between)]).collect()

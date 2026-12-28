@@ -4,6 +4,7 @@
 //! material's number, [`PANE`] of an even one and none of an odd one, so a reader of one number, of
 //! three and of those in another order are told apart; with the knob `panes` 0, none of any.
 use crate::edges::{
+    light_reach::LightReach,
     light_share::{self, Shares},
     ray_query::{Finds, Plain, RayQuery, Reach},
     the_world::lighting::lights,
@@ -22,7 +23,7 @@ fn $self.share.share(p: vec3<f32>, which: u32, px: vec2<u32>) -> $type.share {
     if (which >= $count.lights) { return $type.share(0.0); }
     let l = $any.lights(which);
     if (!light_placed(l)) { return $type.share(1.0); }
-    let q = $query.cast(Ray(p, light_toward(l, p)), 0.0, light_reach(l, p, $knob.light_reach));
+    let q = $query.cast(Ray(p, light_toward(l, p)), 0.0, light_reach(l, p, $light_reach.far()));
     if (q.material == 0u) { return $type.share(1.0); }
     if ($knob.panes == 0.0 || (q.material & 1u) != 0u) { return $type.share(0.0); }
 $holds share.colour
@@ -52,17 +53,16 @@ impl<Q: Finds> Shares for Hard<Q> {
     }
 }
 
-/// How far a light with a direction alone reaches, and whether what an even material makes lets
-/// light through.
-pub struct NodeInstance(f32, bool);
+/// Whether what an even material makes lets light through.
+pub struct NodeInstance(bool);
 
 #[mr_macros::functions]
 impl NodeInstance {
     /// Its shares.
     #[function(gives = Out::share)]
     #[inline]
-    pub fn share<Q: Finds>(&self, lights: &lights::Value, query: Q) -> Hard<Q> {
-        Hard(Around::of(lights, query, self.0), self.1)
+    pub fn share<Q: Finds>(&self, lights: &lights::Value, light_reach: impl LightReach, query: Q) -> Hard<Q> {
+        Hard(Around::of(lights, query, light_reach.far()), self.0)
     }
 }
 
@@ -79,7 +79,7 @@ pub fn node() -> Node {
         }],
         code: vec![("wgsl", WGSL)],
         ..Node::new(
-            mr_core::instance_maker(|k| Box::new(NodeInstance(lights::far(k), k.get("panes") != 0.0))),
+            mr_core::instance_maker(|k| Box::new(NodeInstance(k.get("panes") != 0.0))),
         )
     })
 }

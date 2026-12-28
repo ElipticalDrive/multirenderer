@@ -18,12 +18,14 @@ use crate::edges::{
     camera_data,
     direct_light::Direct,
     field::Each,
+    media_reach::MediaReach,
     medium_stretch::Stretches,
     ray_query::{self, Behind, Finds, Full, Hit, Orientation, panes::{layers, layers_knob, through}},
     side_light::Side,
     sky_openness::Openness,
     surface_colour::Surface,
     the_world::{lighting::sky::{Lights, direct::{at, point}}, materials::{Seen, pictures, transmission}},
+    view_reach::ViewReach,
 };
 use crate::featured::{FRACTIONAL_COORDINATES, LIGHTING, TEXTURES};
 use crate::image::Rgb;
@@ -33,14 +35,13 @@ use crate::spot::Spot;
 use crate::through::Through;
 use mr_core::{InputRole, Members, Node, Ray};
 
-/// The node: the most surfaces met along one ray, how far the camera's is followed, how far media
-/// between surfaces are gathered (where its view asks for them), whether textures are asked for,
+/// The node: the most surfaces met along one ray, whether media between surfaces are
+/// gathered (where its view asks for them), whether textures are asked for,
 /// whether pictures are read at the coordinates stated, and of a ray meeting an edge exactly, whether it is answered on any side of it, else
 /// as it is cast, and by which of the answers.
 pub struct NodeInstance {
     layers: u32,
-    far: f32,
-    media: Option<f32>,
+    media: bool,
     textures: bool,
     fractional: bool,
     any_side: bool,
@@ -88,8 +89,12 @@ impl NodeInstance {
         query: Option<impl Finds>,
         pictures: Option<&pictures::Value>,
         transmission: Option<&transmission::Value>,
+        view_reach: Option<impl ViewReach>,
+        media_reach: Option<impl MediaReach>,
     ) -> impl Fn([u32; 2]) -> Rgb {
         let hit = hits.own();
+        let far = view_reach.map_or(0.0, |r| r.far());
+        let gathered = media_reach.filter(|_| self.media).map(|r| r.far());
         move |px| {
             let (first, ray) = (hit(px), &camera.ray(px, extent));
             // The colour of what was met as `h`, on the side `on` of an edge met exactly.
@@ -115,10 +120,10 @@ impl NodeInstance {
             };
             let lets = Seen::of(pictures, self.fractional, None).textures();
             let panes = query.as_ref().and_then(|q| lit_shading::panes(q, transmission, lets, self.layers));
-            let media = lit_shading::between(stretch.as_ref(), self.media, ray, px);
+            let media = lit_shading::between(stretch.as_ref(), gathered, ray, px);
             let arrives = |met: &[_], i, c| media.as_ref().map_or(c, |m| m.arrives(met, i, c));
             self.on_each_side(first.t, || camera.exact(px, extent), |on| {
-                through::<_, Behind, _, _>(&first, ray, panes.as_ref(), self.far, arrives, |h| seen(h, on))
+                through::<_, Behind, _, _>(&first, ray, panes.as_ref(), far, arrives, |h| seen(h, on))
             })
         }
     }
@@ -135,7 +140,6 @@ pub fn node() -> Node {
         ..Node::new(mr_core::instance_maker(|k| {
             Box::new(NodeInstance {
                 layers: layers(k),
-                far: lit_shading::far(k),
                 media: lit_shading::media(k),
                 textures: k.with(TEXTURES.name),
                 fractional: k.with(FRACTIONAL_COORDINATES.name),

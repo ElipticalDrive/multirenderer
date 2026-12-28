@@ -2,7 +2,8 @@
 //! its own tiles, iterated) until single pixels, which ask the walk.
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
-    ChangesVolume, FaintestLights, Shading, TiledHits, ViewCamera, ViewTiles, VolumeQuery,
+    ChangesVolume, FaintestLights, Shading, TiledHits, ViewCamera, ViewReaches, ViewTiles,
+    VolumeQuery,
 };
 
 /// The renderer.
@@ -18,6 +19,7 @@ impl Build for Renderer {
         let store = s.add(ChangesVolume::DenseGrid).named("store");
         let walk = s.add(VolumeQuery::Dda).named("walk");
         let seed = s.add(ViewTiles::ScreenTiles).named("seed");
+        let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
         let disc = s.add(TiledHits::QuadtreeDiscover).named("disc");
         let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::FaceShade).named("shade");
@@ -35,6 +37,7 @@ impl Build for Renderer {
         shade.lights(world);
         seed.view(view);
         disc.view(view);
+        disc.view_reach(view_reach.view_reach);
         shade.view(view);
         shade.faintest(faintest.faintest);
         s.output(shade.colour).named("image");

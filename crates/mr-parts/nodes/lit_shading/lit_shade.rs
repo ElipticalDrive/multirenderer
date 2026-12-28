@@ -15,12 +15,14 @@ use crate::edges::{
     camera_data,
     direct_light::Direct,
     field::Each,
+    media_reach::MediaReach,
     medium_stretch::Stretches,
     ray_query::{self, Behind, Finds, Full, Hit, Orientation, panes::{layers, layers_knob}},
     side_light::Side,
     sky_openness::Openness,
     surface_colour::Surface,
     the_world::{lighting::sky::{Lights, direct::{at, point}}, materials::{Seen, pictures, transmission}},
+    view_reach::ViewReach,
 };
 use crate::featured::{FRACTIONAL_COORDINATES, TEXTURES};
 use crate::image::Rgb;
@@ -73,13 +75,12 @@ $end
 "
 );
 
-/// The node: the most surfaces met along one ray, how far the camera's is followed, how far media
-/// between surfaces are gathered (where its view asks for them), whether textures are asked for and
+/// The node: the most surfaces met along one ray, whether media between surfaces are
+/// gathered (where its view asks for them), whether textures are asked for and
 /// whether pictures are read at the coordinates stated.
 pub struct NodeInstance {
     layers: u32,
-    far: f32,
-    media: Option<f32>,
+    media: bool,
     textures: bool,
     fractional: bool,
 }
@@ -123,8 +124,12 @@ impl NodeInstance {
         query: Option<impl Finds>,
         pictures: Option<&pictures::Value>,
         transmission: Option<&transmission::Value>,
+        view_reach: Option<impl ViewReach>,
+        media_reach: Option<impl MediaReach>,
     ) -> impl Fn([u32; 2]) -> Rgb {
         let hit = hits.own();
+        let far = view_reach.map_or(0.0, |r| r.far());
+        let gathered = media_reach.filter(|_| self.media).map(|r| r.far());
         let lets = Seen::of(pictures, self.fractional, None).textures();
         move |px| {
             let ray: &Ray = &camera.ray(px, extent);
@@ -139,8 +144,8 @@ impl NodeInstance {
                 Rgb([0, 1, 2].map(|k| c[k] * light[k]))
             };
             let panes = query.as_ref().and_then(|q| lit_shading::panes(q, transmission, lets, self.layers));
-            let media = lit_shading::between(stretch.as_ref(), self.media, ray, px);
-            lit_shading::through::<_, Behind, _, _, _>(&hit(px), ray, self.far, panes.as_ref(), media.as_ref(), shade)
+            let media = lit_shading::between(stretch.as_ref(), gathered, ray, px);
+            lit_shading::through::<_, Behind, _, _, _>(&hit(px), ray, far, panes.as_ref(), media.as_ref(), shade)
         }
     }
 }
@@ -154,7 +159,7 @@ pub fn node() -> Node {
         code: vec![("wgsl", WGSL)],
         cases: mr_core::Cases { keeps: crate::edges::camera::AS_ROUNDED.to_vec(), ..Default::default() },
         ..Node::new(mr_core::instance_maker(|k| {
-            Box::new(NodeInstance { layers: layers(k), far: lit_shading::far(k), media: lit_shading::media(k), textures: k.with(TEXTURES.name), fractional: k.with(FRACTIONAL_COORDINATES.name) })
+            Box::new(NodeInstance { layers: layers(k), media: lit_shading::media(k), textures: k.with(TEXTURES.name), fractional: k.with(FRACTIONAL_COORDINATES.name) })
         }))
     }))
 }

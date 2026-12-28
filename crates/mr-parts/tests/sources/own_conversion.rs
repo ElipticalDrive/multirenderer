@@ -7,7 +7,7 @@ use mr_core::pipeline::{Build, Conversion, Pipeline};
 use mr_parts::{
     edges::{camera_data::View, field::{Field, Value}, the_world::World},
     image::Rgb,
-    parts::{ChangesFaces, FaceHits, FaintestLights, Shading, ViewCamera},
+    parts::{ChangesFaces, FaceHits, FaintestLights, Shading, ViewCamera, ViewReaches},
 };
 
 mr_core::conversion! {
@@ -46,12 +46,14 @@ impl Build for Renderer {
         let world = s.input("world").named("world").holding::<World>();
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let exposed = s.add(ChangesFaces::ExposedFaces).named("exposed");
+        let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
         let raster = s.add(FaceHits::FaceRaster).named("raster");
         cam.view(view);
         exposed.changes(world);
         raster.camera(cam.camera);
         raster.faces(exposed.faces);
         raster.view(view);
+        raster.view_reach(view_reach.view_reach);
         let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::FaceShade).named("shade").view(view).materials(world).lights(world).sky(world);
         shade.hits(raster.hits).faintest(faintest.faintest);

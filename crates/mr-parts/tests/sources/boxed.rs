@@ -10,7 +10,7 @@ use mr_parts::{
     edges::{camera_data, field},
     image::Rgb,
     nodes::tone::{In, Out, Tone},
-    parts::{self, ChangesFaces, FaceHits, FaintestLights, Shading, ViewCamera},
+    parts::{self, ChangesFaces, FaceHits, FaintestLights, Shading, ViewCamera, ViewReaches},
 };
 
 /// A node of `crashing`: whether it crashes, by its knob.
@@ -51,6 +51,7 @@ impl Build for Renderer {
         let world = s.input("world").named("world");
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let exposed = s.add(ChangesFaces::ExposedFaces).named("exposed");
+        let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
         let raster = s.add(FaceHits::FaceRaster).named("raster");
         let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::FaceShade).named("shade");
@@ -64,6 +65,7 @@ impl Build for Renderer {
         shade.sky(world);
         shade.lights(world);
         raster.view(view);
+        raster.view_reach(view_reach.view_reach);
         shade.view(view);
         shade.faintest(faintest.faintest);
         handed.read(In::colour, shade.colour);

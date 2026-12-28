@@ -10,6 +10,7 @@ use std::sync::Arc;
 use crate::edges::{
     camera::{self, Rays},
     camera_data::View,
+    light_reach,
     light_share::{Shares, Value},
     ray_query::{self, Exit, Full, Hit, RayQuery, Reach, laid},
     the_world::{
@@ -55,7 +56,7 @@ fn case(name: &'static str, slabs: &[(f32, u16)], asked: Vec<Asked>) -> Known {
     let numbers: transmission::Value = Arc::new([0.0, 1.0, 0.5, 0.5].map(|share| Transmission { share }).to_vec());
     let camera: camera::Value = Arc::new(Rays(vec![]));
     let hits: laid::Value = laid::of(&[Hit::<Full>::MISS; 0]);
-    let inputs = vec![given(hits), given(View::EMPTY), given(camera), given(Arc::new(LIGHTS.to_vec()) as lights::Value), given(query), given(pics), given(numbers)];
+    let inputs = vec![given(hits), given(View::EMPTY), given(camera), given(Arc::new(LIGHTS.to_vec()) as lights::Value), given(light_reach::held(1000.0)), given(query), given(pics), given(numbers)];
     let expect = Expect::asked(move |v: &Value| {
         let wrong = |&(z, which, one, colours): &Asked| {
             let p = [0.5, 0.5, z];

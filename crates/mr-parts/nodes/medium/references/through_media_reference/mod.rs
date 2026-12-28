@@ -11,6 +11,7 @@ mod known;
 
 use crate::edges::{
     camera::{Camera, EDGE},
+    media_reach::MediaReach,
     medium_stretch::{Stretches, exact},
     ray_query::{self, Finds, Full, Hit, beside, bodies::{Stretch, cells, stretches}, panes::{Passes, leaving}},
     the_world::materials::{pictures, transmission},
@@ -32,10 +33,10 @@ pub struct NodeInstance {
 impl NodeInstance {
     /// What the ray meets in turn, each letting light through but perhaps the last (a miss the end
     /// of the media), and whether that one ends the ray (else the count did).
-    fn met<Q: Finds + ?Sized>(&self, ray: &Ray, query: &Q, lets: &impl Passes) -> (Vec<Hit<Full>>, bool) {
+    fn met<Q: Finds + ?Sized>(&self, ray: &Ray, query: &Q, far: f32, lets: &impl Passes) -> (Vec<Hit<Full>>, bool) {
         let (mut asked, mut met) = (0.0, Vec::<Hit<Full>>::new());
         for _ in 0..self.follows.cells {
-            let h = self.follows.met(query, ray, asked);
+            let h = self.follows.met(query, ray, asked, far);
             let on = self.follows.goes_on(lets, ray, met.last(), &h);
             met.push(h);
             if !on {
@@ -50,18 +51,19 @@ impl NodeInstance {
     /// left free on each side of an edge `through`, the ray without rounding, meets exactly.
     #[allow(clippy::too_many_arguments)]
     fn seen<Q: Finds + ?Sized, M: Stretches + ?Sized>(
-        &self, px: [u32; 2], c: Rgb, ray: &Ray, through: impl Fn() -> Option<Through>, query: &Q, stretch: &M, lets: &impl Passes,
+        &self, px: [u32; 2], c: Rgb, ray: &Ray, through: impl Fn() -> Option<Through>, query: &Q, stretch: &M, far: f32, lets: &impl Passes,
     ) -> Rgb {
         let free = if self.any_side { through() } else { None };
-        beside::on_each_side(query, self.follows.far, free, self.rank, |q| self.walked(px, c, ray, q, stretch, lets))
+        beside::on_each_side(query, far, free, self.rank, |q| self.walked(px, c, ray, q, stretch, far, lets))
     }
 
-    /// The colour `c` of pixel `px` seen along `ray` through the media crossed before the first
+    /// The colour `c` of pixel `px` seen along `ray` through the media up to `far`, crossed before the first
     /// thing `query` meets that `lets` says light does not go on behind.
-    fn walked<Q: Finds + ?Sized, M: Stretches + ?Sized>(&self, px: [u32; 2], c: Rgb, ray: &Ray, query: &Q, stretch: &M, lets: &impl Passes) -> Rgb {
-        let (met, ends) = self.met(ray, query, lets);
+    #[allow(clippy::too_many_arguments)]
+    fn walked<Q: Finds + ?Sized, M: Stretches + ?Sized>(&self, px: [u32; 2], c: Rgb, ray: &Ray, query: &Q, stretch: &M, far: f32, lets: &impl Passes) -> Rgb {
+        let (met, ends) = self.met(ray, query, far, lets);
         let eye = Stretch { from: 0.0, to: 0.0, which: 0 };
-        let mut crossed: Vec<Stretch> = [eye].into_iter().chain(cells(&met, self.follows.far)).collect();
+        let mut crossed: Vec<Stretch> = [eye].into_iter().chain(cells(&met, far)).collect();
         let last = crossed[crossed.len() - 1];
         if ends {
             crossed.pop();
@@ -75,7 +77,7 @@ impl NodeInstance {
 #[mr_macros::functions]
 impl NodeInstance {
     /// Each pixel's colour: the one given, seen along the camera's ray through the world's media where
-    /// the node is made with them (then what they do over a stretch is given, and the light the
+    /// the node is made with them (then what they do over a stretch and how far they are followed are given, and the light the
     /// materials let through and the textures refining it), else as it is.
     #[function(gives = Out::colour)]
     #[allow(clippy::too_many_arguments)]
@@ -87,14 +89,15 @@ impl NodeInstance {
         camera: impl Camera,
         query: impl Finds,
         stretch: Option<impl Stretches>,
+        media_reach: Option<impl MediaReach>,
         pictures: Option<&pictures::Value>,
         transmission: Option<&transmission::Value>,
     ) -> impl Fn([u32; 2]) -> Rgb {
         let colour = colour.own();
-        let media = stretch.zip(transmission).filter(|_| self.follows.media);
+        let media = stretch.zip(media_reach).zip(transmission).filter(|_| self.follows.media).map(|((m, far), list)| (m, far.far(), list));
         move |px| {
             let c = colour(px);
-            media.as_ref().map_or(c, |(m, list)| self.seen(px, c, &camera.ray(px, extent), || camera.exact(px, extent), &query, m, &self.follows.lets(list, pictures)))
+            media.as_ref().map_or(c, |(m, far, list)| self.seen(px, c, &camera.ray(px, extent), || camera.exact(px, extent), &query, m, *far, &self.follows.lets(list, pictures)))
         }
     }
 }

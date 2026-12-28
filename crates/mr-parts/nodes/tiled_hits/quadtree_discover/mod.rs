@@ -11,6 +11,7 @@ use crate::edges::{
     field,
     ray_query::{self, Finds, Hit, Members, Reach},
     tiles::{self, Tile},
+    view_reach::{self, ViewReach},
     voxel_volume::{self, VoxelVolume},
 };
 use crate::edges::camera_data::{self, View};
@@ -19,7 +20,6 @@ use crate::nodes::tiled_hits::{In, Out};
 use mr_core::{Emitted, HoldsParts, InputRole, Node, Unique};
 
 pub struct NodeInstance {
-    tmax: f32,
     /// The parts its hits hold.
     held: mr_core::PartBits,
     /// What the camera sees of the volume's bounds, `[x0, y0, x1, y1)` (`sight`).
@@ -62,7 +62,7 @@ fn $self.discover(tiles: Tile) {
     if (c.x0 >= c.x1 || c.y0 >= c.y1) { return; }
     if (c.x1 - c.x0 == 1u && c.y1 - c.y0 == 1u) {
         let ray = $camera.ray(vec2<u32>(c.x0, c.y0), screen);
-        let h = $query.cast(ray, 0.0, f32($knob.view_reach));
+        let h = $query.cast(ray, 0.0, $view_reach.far());
         var out = $as.hits.query(h);
 ", ray_query::placed_wgsl!(), "
         $scatter.hits(c.y0 * screen.x + c.x0, 0.0, out);
@@ -108,13 +108,14 @@ impl NodeInstance {
         camera: impl Camera,
         query: impl Finds,
         tiles: impl Items<Tile>,
+        view_reach: impl ViewReach,
     ) -> impl Fn(usize, &mut Emitted<Tile>, &mut Unique<Hit<O>>) {
-        let tile = tiles.own();
+        let (tile, reach) = (tiles.own(), Reach::to(view_reach.far()));
         move |i, children, hits| {
             let Some(t) = clip(&tile(i), self.seen) else { return };
             if t.size() == [1, 1] {
                 let ray = camera.ray([t.x0, t.y0], extent);
-                hits.put([t.x0, t.y0], ray_query::cast_placed(&query, &ray, Reach::to(self.tmax), held));
+                hits.put([t.x0, t.y0], ray_query::cast_placed(&query, &ray, reach, held));
             } else {
                 children.extend(t.quarters());
             }
@@ -144,14 +145,14 @@ impl NodeInstance {
 pub fn node() -> Node {
     let hits = ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).carries(In::query));
     NodeInstance::node("scalar", Node {
-        inputs: vec![camera::port(In::camera), voxel_volume::port(In::volume), ray_query::port(In::query), tiles::port(In::tiles).starts_as(In::first), camera_data::port(In::view), tiles::port(In::first).optional()],
+        inputs: vec![camera::port(In::camera), voxel_volume::port(In::volume), ray_query::port(In::query), tiles::port(In::tiles).starts_as(In::first), camera_data::port(In::view), tiles::port(In::first).optional(), view_reach::port(In::view_reach)],
         outputs: vec![tiles::port(Out::children).work(), hits.sized(In::view.extent(&camera_data::PIXELS))],
         code: vec![("wgsl", WGSL)],
         cases: mr_core::Cases { keeps: camera::AS_ROUNDED.to_vec(), ..Default::default() },
         known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|k| {
             let held = ray_query::held_out(k, Out::hits);
-            Box::new(NodeInstance { tmax: camera_data::far(k), held, seen: [0; 4], version: 0 })
+            Box::new(NodeInstance { held, seen: [0; 4], version: 0 })
         }))
     })
 }

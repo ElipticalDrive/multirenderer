@@ -483,7 +483,7 @@ fn through_half_a_pane(x: f64, media: bool, [shade, seen]: [&str; 2], gpu: bool)
     let mut g = mr_testing::pipeline("spine-lit-medium view.transparency=1 view.textures=1 view.lighting=0");
     let pose = [("x", x), ("y", 0.5), ("z", -2.0), ("tx", x), ("ty", 0.5), ("tz", 0.5), ("shift", 0.0), ("media", f64::from(u8::from(media)))];
     pose.into_iter().for_each(|(f, v)| mr_testing::set_field(&mut g, "view", f, Some(v)));
-    let more = [("walk.query", "shade.query"), ("world", "shade.transmission"), ("world", "shade.pictures"), ("world", "surface.pictures"), ("world", "share.transmission"), ("world", "share.pictures")];
+    let more = [("walk.query", "shade.query"), ("view_reach.view_reach", "shade.view_reach"), ("world", "shade.transmission"), ("world", "shade.pictures"), ("world", "surface.pictures"), ("world", "share.transmission"), ("world", "share.pictures")];
     g.edges.extend(more.map(|(from, to)| mr_testing::link(from, to)));
     mr_testing::instance_mut(&mut g, "shade").node = shade.into();
     mr_testing::instance_mut(&mut g, "seen").node = seen.into();

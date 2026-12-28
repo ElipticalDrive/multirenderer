@@ -3,8 +3,8 @@
 //! to back through surfaces letting light through, the walk asked again behind each.
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
-    ChangesQuery, DirectLights, FaintestLights, LightShares, LitShading, QueryHits, SideLights,
-    SurfaceColours, ViewCamera,
+    ChangesQuery, DirectLights, FaintestLights, LightReaches, LightShares, LitShading, QueryHits,
+    SideLights, SurfaceColours, ViewCamera, ViewReaches,
 };
 
 /// The renderer.
@@ -22,6 +22,8 @@ impl Build for Renderer {
         let world = s.input("world").named("world");
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let cells = s.add(ChangesQuery::CellWalk).named("cells");
+        let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
+        let light_reach = s.add(LightReaches::FarthestShadow).named("light_reach");
         let rays = s.add(QueryHits::Primary).named("rays");
         let share = s.add(LightShares::LightRays).named("share");
         let surface = s.add(SurfaceColours::MaterialColour).named("surface");
@@ -34,6 +36,7 @@ impl Build for Renderer {
         rays.camera(cam.camera);
         rays.query(cells.query);
         rays.view(view);
+        rays.view_reach(view_reach.view_reach);
         share.hits(rays.hits);
         share.camera(cam.camera);
         share.lights(world);
@@ -41,6 +44,7 @@ impl Build for Renderer {
         share.pictures(world);
         share.transmission(world);
         share.view(view);
+        share.light_reach(light_reach.light_reach);
         surface.materials(world);
         surface.pictures(world);
         surface.view(view);
@@ -63,6 +67,7 @@ impl Build for Renderer {
         shade.camera(cam.camera);
         shade.query(cells.query);
         shade.view(view);
+        shade.view_reach(view_reach.view_reach);
         s.output(shade.colour).named("image");
     }
 }

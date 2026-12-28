@@ -7,6 +7,7 @@ use crate::edges::{
     faces::{self, Face},
     field,
     ray_query::{self, Hit, Members},
+    view_reach::{self, ViewReach},
 };
 use crate::formed::Items;
 use crate::nodes::face_hits::{In, Out};
@@ -48,7 +49,7 @@ fn $self.hits_at(faces: Face, px: vec2<u32>) {
     let d = ray.dir[a];
     if (d * n >= 0.0) { return; }
     let t = (plane - ray.origin[a]) / d;
-    if (!(t >= 0.0 && t <= f32($knob.view_reach))) { return; }
+    if (!(t >= 0.0 && t <= $view_reach.far())) { return; }
     // Within the square, by products (the edge type's test, its sign known: -n).
     let w = -n * (plane - ray.origin[a]);
     let pb = w * ray.dir[b];
@@ -76,21 +77,18 @@ impl NodeInstance {
         extent: [u32; 2],
         camera: impl Camera,
         faces: impl Items<Face>,
+        view_reach: impl ViewReach,
     ) -> impl Fn(usize, &mut Nearest<Hit<O>>);
 }
 
 pub fn node() -> Node {
     let hits = ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).gives(ray_query::ORIENTATION));
     NodeInstance::node("scalar", Node {
-        inputs: vec![camera::port(In::camera), faces::port(In::faces), camera_data::port(In::view)],
+        inputs: vec![camera::port(In::camera), faces::port(In::faces), camera_data::port(In::view), view_reach::port(In::view_reach)],
         outputs: vec![hits.sized(In::view.extent(&camera_data::PIXELS))],
         code: vec![("wgsl", WGSL)],
         // A GPU rounds the camera's ray, so one meeting an edge exactly falls on either side of it.
         cases: mr_core::Cases { keeps: vec![mr_core::Keeps { case: "ray_through_cell_edge", mode: "either_side", ..Default::default() }], ..Default::default() },
-        ..Node::new(mr_core::instance_maker(|k| {
-            // Read by its text: asked here, so that a change of it makes the node anew.
-            camera_data::far(k);
-            Box::new(NodeInstance)
-        }))
+        ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))
     })
 }

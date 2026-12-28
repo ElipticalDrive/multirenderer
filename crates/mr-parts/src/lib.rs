@@ -554,6 +554,7 @@ pub mod folding;
 pub mod libraries;
 pub(crate) mod light_at;
 pub mod list;
+pub(crate) mod held;
 pub mod host;
 pub mod view_number;
 pub mod image;

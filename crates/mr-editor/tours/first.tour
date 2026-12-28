@@ -51,6 +51,12 @@ say The primary rays need the view's size too: connect the view input to their p
 do connect data prim.view
 done edge camera data primary.view
 
+say How far things are seen is asked too: from the primary rays' port "view_reach", choose a new
+say node giving it and pick farthest_seen. {doc farthest_seen}
+do ask instance into prim.view_reach
+do choose farthest_seen
+done edge farthest_seen.view_reach primary.view_reach
+
 say From the primary rays' port "hits", choose a new node taking it and pick face_shade.
 say {doc face_shade}
 do ask instance from prim.hits
@@ -65,6 +71,12 @@ do connect world shade.lights
 done edge world face_shade.materials
 done edge world face_shade.sky
 done edge world face_shade.lights
+
+say How faint a light still counts it asks as well: from its port "faintest", choose a new node
+say giving it and pick least_light. {doc least_light}
+do ask instance into shade.faintest
+do choose least_light
+done edge least_light.faintest face_shade.faintest
 
 say And the view input to the shading's port "view".
 do connect data shade.view
@@ -87,8 +99,8 @@ do save
 done runs
 done picture
 
-say Turn a knob and watch the picture: click the view input's name beside its line, set view_reach
-say ({knob camera data.view_reach}) to 40 and press Enter. The pipeline follows.
-do input-field data view_reach 40
-done knob camera data.view_reach
+say Turn a knob and watch the picture: click the name of the node farthest_seen beside its
+say line, set distance ({knob farthest_seen.distance}) to 40 and press Enter. The pipeline follows.
+do knob seen distance 40
+done knob farthest_seen.distance
 done runs

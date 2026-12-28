@@ -209,10 +209,9 @@ fn variant(held: mr_core::PartBits) -> Port {
 /// lets a node accepting only level views be used on any view through it; `headroom` and
 /// `precision` state the form of the colour the pipeline gives out and need recompilation;
 /// `white` is the user's offset from the default white point, read by the pipeline's mapping;
-/// `view_reach`, `light_reach` and `media_reach`, needing recompilation, how far the camera's ray, a
-/// light and a medium reach, `anisotropy`, needing it too, how many samples a texture read takes at
-/// most, and `motion_terms`, needing it too, how many terms of the camera's motion are followed.
-const KNOBS: &[InputKnob] = &[LEVEL, HEADROOM, PRECISION, WHITE, view_reach(1000.0), light_reach(1000.0), media_reach(128.0), ANISOTROPY, motion::TERMS];
+/// `anisotropy`, needing recompilation, how many samples a texture read takes at most, and
+/// `motion_terms`, needing it too, how many terms of the camera's motion are followed.
+const KNOBS: &[InputKnob] = &[LEVEL, HEADROOM, PRECISION, WHITE, ANISOTROPY, motion::TERMS];
 
 /// The headroom of the colour form above full white, in whole bits; 0 (none): SDR. More than the
 /// highest the colour's form holds is refused by it ([`HIGHEST`](crate::image::HIGHEST)).
@@ -263,43 +262,6 @@ pub(crate) const WHITE: InputKnob = InputKnob {
     recompiles: false,
     widens: false,
 };
-
-/// How far the camera's ray goes, in units of its direction, from the eye to all it meets, also behind
-/// what lets light through: read by every node asking what a pixel sees and by the shading going on
-/// behind it ([`far`]), the references too.
-const fn view_reach(default: f64) -> InputKnob {
-    reach("view_reach", default, "How far from the eye things are seen, also behind what lets light through; beyond it is the sky.")
-}
-
-/// How far the camera's ray goes, in units of its direction: the view's knob `view_reach` reaching a
-/// node made with `k` (WGSL: `$knob.view_reach`).
-pub(crate) fn far(k: &mr_core::Knobs) -> f32 {
-    k.recompiled("view_reach").expect("a view reaches every node instance following the camera's rays") as f32
-}
-
-/// How far a thing may stand from a point and still hide a light with a direction from it, in units of
-/// distance: read by every node casting rays towards the world's lights (`lights::far`), the
-/// references too. A light with a place hides behind what stands before it, however far.
-const fn light_reach(default: f64) -> InputKnob {
-    reach("light_reach", default, "How far from a point a thing may stand and still shadow it from a light that has a direction alone, as the sun.")
-}
-
-/// How far along the camera's ray the world's media are gathered, in units of distance: read by
-/// every node following a ray through them (`ray_query::bodies::far`), the references too.
-const fn media_reach(default: f64) -> InputKnob {
-    reach("media_reach", default, "How far from the eye the world's media are seen; beyond it they take away and add no light.")
-}
-
-/// A knob of a distance, by its ratio, up to one no world made reaches.
-const fn reach(name: &'static str, default: f64, doc: &'static str) -> InputKnob {
-    InputKnob {
-        knob: KnobDecl { name, default: Some(default), doc, range: Some((1.0, 65536.0)), spacing: mr_core::Spacing::Logarithmic, ..KnobDecl::NONE },
-        apply: |_, _, _| {},
-        member: "",
-        recompiles: true,
-        widens: false,
-    }
-}
 
 /// The most samples a texture read takes along the long side of its footprint, 1 one sample: read by
 /// the one read of pictures by their levels (`materials::levels`), the references' too.

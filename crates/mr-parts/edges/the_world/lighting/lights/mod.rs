@@ -279,12 +279,6 @@ impl Kept {
     }
 }
 
-/// How far a ray towards a direction light goes, in units of its direction: the view's knob
-/// `light_reach` reaching a node made with `k` (WGSL: `$knob.light_reach`).
-pub fn far(k: &mr_core::Knobs) -> f32 {
-    k.recompiled("light_reach").expect("a view reaches every node instance casting rays towards the lights") as f32
-}
-
 /// The strength from which on a light counts at a point: 2^-`stops`, those the node's input `faintest`
 /// answers, held only to the powers an `f32` writes in full (WGSL: `$self.counts`, [`counts_wgsl!`]).
 #[inline]

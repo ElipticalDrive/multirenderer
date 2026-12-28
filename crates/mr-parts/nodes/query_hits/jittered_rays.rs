@@ -16,6 +16,7 @@ use crate::edges::{
     camera_data,
     field,
     ray_query::{self, Finds, Hit, Members, Reach},
+    view_reach::{self, ViewReach},
 };
 use crate::through::Through;
 use crate::setting;
@@ -26,7 +27,6 @@ use mr_core::{InputRole, Node, Samplings, Vec3};
 pub struct NodeInstance {
     seed: u32,
     grid: u32,
-    tmax: f32,
     /// The view's number: how many runs `advance` began.
     run: u32,
     /// The parts its hits hold.
@@ -102,12 +102,12 @@ impl NodeInstance {
     /// `hits` per pixel.
     #[function(gives = Out::hits)]
     #[inline]
-    pub fn hits<O: Members>(&self, held: O, extent: [u32; 2], camera: impl Camera, query: impl Finds) -> impl Fn([u32; 2]) -> Hit<O> {
-        let moved = self.camera(camera);
+    pub fn hits<O: Members>(&self, held: O, extent: [u32; 2], camera: impl Camera, query: impl Finds, view_reach: impl ViewReach) -> impl Fn([u32; 2]) -> Hit<O> {
+        let (moved, reach) = (self.camera(camera), Reach::to(view_reach.far()));
         move |px| {
             // Its footprint asked of the camera only where the hits hold it.
             let ray = if held.holds::<ray_query::Footprint>() { moved.ray(px, extent) } else { moved.fine(px, extent) };
-            ray_query::cast_placed(&query, &ray, Reach::to(self.tmax), held)
+            ray_query::cast_placed(&query, &ray, reach, held)
         }
     }
 
@@ -121,7 +121,7 @@ impl NodeInstance {
 
 pub fn node() -> Node {
     NodeInstance::node("scalar", Node {
-        inputs: vec![camera::port(In::camera), ray_query::port(In::query), camera_data::port(In::view)],
+        inputs: vec![camera::port(In::camera), ray_query::port(In::query), camera_data::port(In::view), view_reach::port(In::view_reach)],
         outputs: vec![ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).carries(In::query)).sized(In::view.extent(&camera_data::PIXELS)), camera::port(Out::camera)],
         knobs: vec![
             setting::seed(1.0, "which jitters"),
@@ -130,7 +130,7 @@ pub fn node() -> Node {
         cases: mr_core::Cases { keeps: vec![camera::AS_CAST], ..Default::default() },
         ..Node::new(mr_core::instance_maker(|k| {
             let grid = (k.get("grid") as u32).max(1);
-            Box::new(NodeInstance { seed: k.get("seed") as u32, grid, tmax: camera_data::far(k), run: 0, held: ray_query::held_out(k, Out::hits) })
+            Box::new(NodeInstance { seed: k.get("seed") as u32, grid, run: 0, held: ray_query::held_out(k, Out::hits) })
         }))
     })
 }

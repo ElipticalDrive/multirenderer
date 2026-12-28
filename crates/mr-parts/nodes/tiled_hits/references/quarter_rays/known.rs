@@ -10,6 +10,7 @@ use crate::edges::{
     camera_data::View,
     ray_query::{self, Hit, Full, RayQuery, Reach},
     tiles::{self, Tile},
+    view_reach,
 };
 use mr_core::Ray;
 use mr_core::known::{Expect, KnownRun, Known, given};
@@ -55,7 +56,7 @@ fn run(tiles: Vec<Tile>, children: Vec<Tile>, hits: [Hit<Full>; 6]) -> KnownRun 
     let placed = |h: Hit<Full>| of(h).map_or(h, |(p, d)| h.with::<ray_query::Place>(|| p).with::<ray_query::Direction>(|| d));
     let hits: Vec<Hit<Full>> = hits.map(placed).to_vec();
     let hits = crate::edges::ray_query::laid::of(&hits);
-    KnownRun { inputs: vec![given(camera()), None, given(query), given(tiles), given(SIZE), None], expect: vec![Some(Expect::stored(children)), Some(Expect::stored(hits))] }
+    KnownRun { inputs: vec![given(camera()), None, given(query), given(tiles), given(SIZE), None, given(view_reach::held(1000.0))], expect: vec![Some(Expect::stored(children)), Some(Expect::stored(hits))] }
 }
 
 pub fn answers() -> Vec<Known> {
@@ -96,7 +97,7 @@ pub fn answers() -> Vec<Known> {
     let edges = ray_query::beside::worked::edges().into_iter().map(|a| {
         let camera: camera::Value = Arc::new(Rays(vec![a.ray]));
         let tiles: tiles::Value = Arc::new(vec![t(0, 0, 1, 1)]);
-        let inputs = vec![given(camera), None, given(a.query), given(tiles), given(View { w: 1, h: 1, ..View::EMPTY }), None];
+        let inputs = vec![given(camera), None, given(a.query), given(tiles), given(View { w: 1, h: 1, ..View::EMPTY }), None, given(view_reach::held(1000.0))];
         let none: tiles::Value = Arc::new(vec![]);
         let expect = vec![Some(Expect::stored(none)), Some(Expect::stored(ray_query::laid::of(&[a.hit])))];
         Known { name: a.name, at: a.at, runs: vec![KnownRun { inputs, expect }] }

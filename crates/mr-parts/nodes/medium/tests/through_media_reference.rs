@@ -1,17 +1,18 @@
 use super::*;
+use crate::edges::media_reach;
 
-/// Media are gathered as far as the view says: up to 4 from the eye.
+/// Media are gathered as far as is asked: up to 4 from the eye.
 #[test]
-fn media_end_where_the_view_says() {
+fn media_end_where_their_reach_does() {
     let c = node();
     let new = c.new.clone();
-    let nearer = move |k: &mr_core::Knobs| {
-        let recompiling = k.recompiling.iter().map(|&(n, v)| (n, if n == "media_reach" { 4.0 } else { v })).collect();
+    let without = move |k: &mr_core::Knobs| {
         let held_in = k.held_in.iter().copied().filter(|(_, held)| *held != "media_between_surfaces").collect();
-        new(&mr_core::Knobs { recompiling, held_in, ..k.clone() })
+        new(&mr_core::Knobs { held_in, ..k.clone() })
     };
-    let c = Node { new: mr_core::instance_maker(nearer), ..c };
+    let c = Node { new: mr_core::instance_maker(without), ..c };
     for k in known::near() {
+        let k = crate::held::asking(&c, k, "media_reach", media_reach::held(4.0));
         mr_core::known::run(&c, &k).unwrap_or_else(|e| panic!("{e}"));
     }
 }

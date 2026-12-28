@@ -7,13 +7,13 @@ use crate::edges::{
     field,
     ray_query::{self, Hit, Members},
     camera_data,
+    view_reach::{self, ViewReach},
 };
 use crate::formed::Items;
 use crate::nodes::face_hits::{In, Out};
 use mr_core::{HoldsParts, InputRole, Nearest, Node};
 
 pub struct NodeInstance {
-    tmax: f32,
     /// The parts its hits hold.
     held: mr_core::PartBits,
 }
@@ -80,7 +80,7 @@ fn $self.hits(faces: Face) {
     var hi = lo + vec3<f32>(1.0);
     lo[a] = plane;
     hi[a] = plane;
-    let tmax = f32($knob.view_reach);
+    let tmax = $view_reach.far();
     let r = $camera.bounds(lo, hi, screen);
     for (var y = r.y; y < r.w; y++) {
         for (var x = r.x; x < r.z; x++) {
@@ -125,13 +125,14 @@ impl NodeInstance {
         extent: [u32; 2],
         camera: impl Camera,
         faces: impl Items<Face>,
+        view_reach: impl ViewReach,
     ) -> impl Fn(usize, &mut Nearest<Hit<O>>) {
-        let face = faces.own();
+        let (face, tmax) = (faces.own(), view_reach.far());
         move |i, hits| {
             let face = face(i);
             let [x0, y0, x1, y1] = camera.bounds(&corners(&face), extent);
             for px in (y0..y1).flat_map(|y| (x0..x1).map(move |x| [x, y])) {
-                if let Some(hit) = meet(&camera, &face, px, extent, self.tmax, held) {
+                if let Some(hit) = meet(&camera, &face, px, extent, tmax, held) {
                     hits.put(px, hit.t, hit);
                 }
             }
@@ -142,12 +143,12 @@ impl NodeInstance {
 pub fn node() -> Node {
     let hits = ray_query::casting(field::parted::<ray_query::Hits>(Out::hits).gives(ray_query::ORIENTATION));
     NodeInstance::node("scalar", Node {
-        inputs: vec![camera::port(In::camera), faces::port(In::faces), camera_data::port(In::view)],
+        inputs: vec![camera::port(In::camera), faces::port(In::faces), camera_data::port(In::view), view_reach::port(In::view_reach)],
         outputs: vec![hits.sized(In::view.extent(&camera_data::PIXELS))],
         code: vec![("wgsl", WGSL)],
         cases: mr_core::Cases { keeps: camera::AS_ROUNDED.to_vec(), ..Default::default() },
         ..Node::new(
-            mr_core::instance_maker(|k| Box::new(NodeInstance { tmax: camera_data::far(k), held: ray_query::held_out(k, Out::hits) })),
+            mr_core::instance_maker(|k| Box::new(NodeInstance { held: ray_query::held_out(k, Out::hits) })),
         )
     })
 }

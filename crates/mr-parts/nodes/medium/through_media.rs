@@ -9,6 +9,7 @@
 //! as it is.
 use crate::edges::{
     camera::Camera,
+    media_reach::MediaReach,
     medium_stretch::{Gathered, Stretches},
     ray_query::{Finds, bodies::Walk, panes::{Passes, joined_wgsl, leaving}},
     the_world::materials::{pictures, transmission},
@@ -58,7 +59,7 @@ fn $self.through(px: vec2<u32>, screen: vec2<u32>, c: Rgb) -> Rgb {
 $with media
     let ray = $camera.ray(px, screen);
     let cells = max(u32($knob.cells), 1u);
-    let reach = f32($knob.media_reach);
+    let reach = $media_reach.far();
     var left = vec3<f32>(1.0);
     var gathered = vec3<f32>(0.0);
     // Where the body the ray is in began, the medium inside it, where the last cell was left and
@@ -106,15 +107,16 @@ pub struct NodeInstance {
 }
 
 impl NodeInstance {
-    /// The colour `c` of pixel `px` seen along `ray` through the media crossed before the first
+    /// The colour `c` of pixel `px` seen along `ray` through the media up to `far`, crossed before the first
     /// thing `query` meets that `lets` says light does not go on behind.
+    #[allow(clippy::too_many_arguments)]
     #[inline]
-    fn walked<Q: Finds + ?Sized, M: Stretches + ?Sized>(&self, px: [u32; 2], c: Rgb, ray: &Ray, query: &Q, stretch: &M, lets: &impl Passes) -> Rgb {
-        let (mut walk, mut light, mut asked) = (Walk::start(self.follows.far), Gathered::EYE, 0.0);
+    fn walked<Q: Finds + ?Sized, M: Stretches + ?Sized>(&self, px: [u32; 2], c: Rgb, ray: &Ray, query: &Q, stretch: &M, far: f32, lets: &impl Passes) -> Rgb {
+        let (mut walk, mut light, mut asked) = (Walk::start(far), Gathered::EYE, 0.0);
         let mut on = |from, length, which| light.through(&stretch.seen(ray, from, length, which, px));
         let (mut whole, mut before) = (false, None);
         for _ in 0..self.follows.cells {
-            let h = self.follows.met(query, ray, asked);
+            let h = self.follows.met(query, ray, asked, far);
             walk.meets(asked, &h, &mut on);
             whole = !self.follows.goes_on(lets, ray, before.as_ref(), &h);
             if whole {
@@ -134,7 +136,7 @@ impl NodeInstance {
 #[mr_macros::functions]
 impl NodeInstance {
     /// Each pixel's colour: the one given, seen along the camera's ray through the world's media where
-    /// the node is made with them (then what they do over a stretch is given, and the light the
+    /// the node is made with them (then what they do over a stretch and how far they are followed are given, and the light the
     /// materials let through and the textures refining it), else as it is.
     #[function(gives = Out::colour)]
     #[allow(clippy::too_many_arguments)]
@@ -146,14 +148,15 @@ impl NodeInstance {
         camera: impl Camera,
         query: impl Finds,
         stretch: Option<impl Stretches>,
+        media_reach: Option<impl MediaReach>,
         pictures: Option<&pictures::Value>,
         transmission: Option<&transmission::Value>,
     ) -> impl Fn([u32; 2]) -> Rgb {
         let colour = colour.own();
-        let media = stretch.zip(transmission).filter(|_| self.follows.media);
+        let media = stretch.zip(media_reach).zip(transmission).filter(|_| self.follows.media).map(|((m, far), list)| (m, far.far(), list));
         move |px| {
             let c = colour(px);
-            media.as_ref().map_or(c, |(m, list)| self.walked(px, c, &camera.ray(px, extent), &query, m, &self.follows.lets(list, pictures)))
+            media.as_ref().map_or(c, |(m, far, list)| self.walked(px, c, &camera.ray(px, extent), &query, m, *far, &self.follows.lets(list, pictures)))
         }
     }
 }

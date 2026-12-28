@@ -1,17 +1,17 @@
-//! How far the camera's ray goes, a light reaches a point and a ray gathers media, the view's knobs
-//! `view_reach`, `light_reach` and `media_reach`: what stands beyond the first is not seen, behind
+//! How far the camera's ray goes, a light reaches a point and a ray gathers media, each held by one node
+//! instance (`farthest_seen`, `farthest_shadow` and `farthest_media`): what stands beyond the first is not seen, behind
 //! what lets light through either, beyond the second it shadows nothing, beyond the third no medium is
 //! seen, in every technique as in its reference; at the upper end of the second every
-//! storage and walk of cells still answers rightly and its rays end; and a change of one leaves
-//! stale the nodes reading it alone.
+//! storage and walk of cells still answers rightly and its rays end; one set while running shows as
+//! compiled at its value; and a setting of the name the view had for one is refused.
 use mr_core::{Options, CompiledPipeline};
 use mr_testing::{all_on_gpu, built, compiled, run_stored, link, on_gpu, set_field, pipeline, unopened};
 use mr_parts::parts::{
-    ChangesQuery, ChangesVolume, LightShares, Nodes, QueryHits, ShareSamples, ViewCamera,
+    ChangesQuery, ChangesVolume, LightReaches, LightShares, Nodes, QueryHits, ShareSamples, ViewCamera,
     VolumeQuery,
 };
 
-mr_core::roles! { in { camera, changes, hits, lights, query, view, volume } out { query, share, changes, volume } }
+mr_core::roles! { in { camera, changes, hits, light_reach, lights, query, view, volume } out { query, share, changes, volume } }
 
 const SCREEN: [u32; 2] = [64, 40];
 
@@ -46,7 +46,7 @@ type Way = (Option<Nodes>, (In, Out), Nodes);
 fn shares(lib: &mr_core::Library, technique: Nodes, way: Way, reach: f64, gpu: bool) -> Option<Vec<f32>> {
     let (store, (taken, given), query) = way;
     let mut g = built(|s| {
-        let view = s.input("camera data").named("view").field("w", 64).field("h", 40).field("light_reach", reach);
+        let view = s.input("camera data").named("view").field("w", 64).field("h", 40);
         let world = s.input("world").named("world");
         let (cam, walk, prim) = (s.add(ViewCamera::PinholeCamera).named("cam"), s.add(query).named("walk"), s.add(QueryHits::Primary).named("prim"));
         let (share, read) = (s.add(technique).named("share"), s.add(ShareSamples::ShareProbe).named("read"));
@@ -66,6 +66,7 @@ fn shares(lib: &mr_core::Library, technique: Nodes, way: Way, reach: f64, gpu: b
         share.read(In::view, view);
         share.read(In::camera, cam.camera);
         share.read(In::lights, world);
+        share.read(In::light_reach, s.add(LightReaches::FarthestShadow).named("light_reach").knob("distance", reach).light_reach);
         share.read(In::query, walk.out(Out::query));
         read.share(share.out(Out::share));
         read.view(view);
@@ -172,13 +173,14 @@ pub(super) fn panes(path: &str) -> Option<mr_parts::NewFeed> {
     }
 }
 
-/// The picture of the renderer of `name` with `fields` of its view set and `parts` in the place of
+/// The picture of the renderer of `name` with `fields` of its view set, media seen up to `reach` and `parts` in the place of
 /// nodes', of [`panes`].
-fn picture(name: &str, fields: &[(&str, f64)], parts: &[(&str, &str)], gpu: bool) -> Option<Vec<f32>> {
+fn picture(name: &str, fields: &[(&str, f64)], reach: f64, parts: &[(&str, &str)], gpu: bool) -> Option<Vec<f32>> {
     let mut g = pipeline(name);
     fields.iter().for_each(|&(f, v)| set_field(&mut g, "view", f, Some(v)));
+    mr_testing::instance_mut(&mut g, "media_reach").knobs.push(("distance".into(), reach));
     if parts.iter().any(|p| p.0 == "shade") {
-        g.edges.extend([link("walk.query", "shade.query"), link("world", "shade.transmission"), link("world", "share.transmission"), link("shafts.stretch", "shade.stretch")]);
+        g.edges.extend([link("view_reach.view_reach", "shade.view_reach"), link("media_reach.media_reach", "shade.media_reach"), link("walk.query", "shade.query"), link("world", "shade.transmission"), link("world", "share.transmission"), link("shafts.stretch", "shade.stretch")]);
     }
     parts.iter().for_each(|&(instance, part)| mr_testing::instance_mut(&mut g, instance).node = part.into());
     if gpu {
@@ -203,8 +205,8 @@ fn media_beyond_their_reach_are_not_seen() {
     let _keep = mr_core::Keep::new();
     for between in [0.0, 1.0] {
         let at = |reach: f64| {
-            let fields = [("media", 1.0), ("transparency", 1.0), ("media_between_surfaces", between), ("media_reach", reach)];
-            let of = |shade, seen| picture("spine-lit-medium", &fields, &[("shade", shade), ("seen", seen)], false).expect("the CPU");
+            let fields = [("media", 1.0), ("transparency", 1.0), ("media_between_surfaces", between)];
+            let of = |shade, seen| picture("spine-lit-medium", &fields, reach, &[("shade", shade), ("seen", seen)], false).expect("the CPU");
             let (technique, reference) = (of("lit_shade", "through_media"), of("lit_reference", "through_media_reference"));
             let off = apart(&technique, &reference);
             assert!(off < 1.0 / 4096.0, "between surfaces {between} at {reach}: {off} off the references");
@@ -214,7 +216,7 @@ fn media_beyond_their_reach_are_not_seen() {
         assert!(apart(&at(8.0), &far) > 1.0 / 64.0, "between surfaces {between}: the reach changes nothing");
         at(65536.0);
     }
-    let of = |reach, gpu| picture("spine-lit-medium", &[("media", 1.0), ("media_reach", reach)], &[], gpu);
+    let of = |reach, gpu| picture("spine-lit-medium", &[("media", 1.0)], reach, &[], gpu);
     let near = of(8.0, false).expect("the CPU");
     assert!(apart(&near, &of(128.0, false).expect("the CPU")) > 1.0 / 64.0, "the reach changes nothing");
     if let Some(gpu) = of(8.0, true) {
@@ -244,9 +246,10 @@ fn wall_behind<const PANE: bool>(path: &str) -> Option<mr_parts::NewFeed> {
 /// rays reaching `reach`; none where no device opens.
 fn along_x(g: &mr_core::BuiltPipeline, reach: f64, feed: fn(&str) -> Option<mr_parts::NewFeed>) -> Option<Vec<[f32; 3]>> {
     let mut g = g.clone();
-    for (field, value) in [("x", 0.0), ("y", 0.5), ("z", 0.5), ("tx", 1200.0), ("ty", 0.5), ("tz", 0.5), ("fov", 1.0), ("shift", 0.0), ("view_reach", reach)] {
+    for (field, value) in [("x", 0.0), ("y", 0.5), ("z", 0.5), ("tx", 1200.0), ("ty", 0.5), ("tz", 0.5), ("fov", 1.0), ("shift", 0.0)] {
         set_field(&mut g, "view", field, Some(value));
     }
+    mr_testing::instance_mut(&mut g, "view_reach").knobs.push(("distance".into(), reach));
     let options = Options::default();
     let p = compiled(&g, &mr_parts::library(), options)?.unwrap_or_else(|e| panic!("{e:?}"));
     let mut p = fed(p, feed);
@@ -295,19 +298,37 @@ fn a_wall_is_seen_as_far_as_the_view_reaches_by_every_way_of_hits() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// A reach set while running gives the picture of the pipeline compiled at its value, on the CPU and
+/// the GPU, and another than before.
 #[test]
-fn a_change_of_a_reach_leaves_stale_the_nodes_reading_it_alone() {
-    let stale = |name: &str, knob: &str| {
-        let options = Options::default();
-        let p = compiled(&pipeline(name), &mr_parts::library(), options).expect("the CPU").unwrap_or_else(|e| panic!("{name}: {e:?}"));
-        p.incomplete(knob, 512.0).into_iter().map(|n| n.to_string()).collect::<Vec<_>>()
-    };
-    assert_eq!(stale("spine-lit-medium view.media=1", "light_reach"), ["share"]);
-    assert_eq!(stale("spine-lit-medium view.media=1", "media_reach"), ["seen"]);
-    for knob in ["light_reach", "media_reach"] {
-        assert!(stale("plain", knob).is_empty(), "{knob}");
+fn a_reach_set_while_running_shows_as_compiled_at_its_value() {
+    let _keep = mr_core::Keep::new();
+    for (holder, near) in [("view_reach", 20.0), ("light_reach", 3.0), ("media_reach", 8.0)] {
+        for gpu in [false, true] {
+            let made = |distance: Option<f64>| {
+                let mut g = pipeline("spine-lit-medium view.media=1");
+                mr_testing::instance_mut(&mut g, holder).knobs.extend(distance.map(|d| ("distance".into(), d)));
+                if gpu {
+                    all_on_gpu(&mut g);
+                }
+                compiled(&g, &mr_parts::library(), Options::default()).map(|p| fed(p.unwrap_or_else(|e| panic!("{holder}: {e:?}")), panes))
+            };
+            let (Some(mut set), Some(mut at)) = (made(None), made(Some(near))) else { continue };
+            let shown = |p: &mut mr_parts::Fed| mr_testing::words::<Vec<(String, Vec<u32>)>>(run_stored(p, SCREEN).unwrap());
+            let was = shown(&mut set);
+            set.set_knob(holder, "distance", near).unwrap_or_else(|e| panic!("{holder}: {e}"));
+            set.finish_builds();
+            let now = shown(&mut set);
+            assert!(now == shown(&mut at), "{holder}, gpu {gpu}: not as compiled at it");
+            assert!(now != was, "{holder}, gpu {gpu}: changes nothing");
+        }
     }
-    for (name, reading) in [("plain", &["prim"][..]), ("spine-lit-medium view.media=1", &["prim"]), ("faces", &["raster"]), ("spine-transparency", &["rays"]), ("spine-transparency view.transparency=1", &["rays", "shade"])] {
-        assert_eq!(stale(name, "view_reach"), reading, "{name}");
+}
+
+#[test]
+fn the_names_the_view_had_for_them_are_refused() {
+    for name in ["view_reach", "light_reach", "media_reach"] {
+        let e = CompiledPipeline::compile(&pipeline(&format!("spine view.{name}=8")), &mr_parts::library()).err().expect("refused");
+        assert!(e.iter().any(|e| e.to_string().contains("view") && e.reason.contains(name)), "{e:?}");
     }
 }

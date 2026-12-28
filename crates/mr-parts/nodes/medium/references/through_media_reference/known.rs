@@ -12,6 +12,7 @@ use crate::edges::{
     camera::{self, Rays},
     camera_data::View,
     field::{self, Field},
+    media_reach,
     medium_stretch::{self, Seen, Stretches},
     ray_query::{self, Exit, Full, Hit, RayQuery, Reach},
     the_world::materials::{pictures::{self, Picture, TRANSMISSION, Textures}, transmission::{self, Transmission}},
@@ -73,7 +74,7 @@ fn asked(name: &'static str, at: Vec<(&'static str, &'static str)>, ray: Ray, qu
     let halves = Picture { size: [2, 1], texels: vec![[1.0; 3], [0.0; 3]] };
     let sides: &[[Option<u32>; 6]] = &[[None; 6], [None; 6], [None; 6], [Some(0); 6]];
     let pics: pictures::Value = Arc::new(Textures::packed_with(&[halves], &[], &[(TRANSMISSION, sides)]));
-    let inputs = vec![given(colours), given(View { w: 1, h: 1, ..View::EMPTY }), given(camera), given(query), given(stretch), given(pics), given(list)];
+    let inputs = vec![given(colours), given(View { w: 1, h: 1, ..View::EMPTY }), given(camera), given(query), given(stretch), given(pics), given(list), given(media_reach::held(128.0))];
     Known { name, at, runs: vec![KnownRun { inputs, expect: vec![Some(expect)] }] }
 }
 

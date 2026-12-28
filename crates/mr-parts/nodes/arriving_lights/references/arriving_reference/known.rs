@@ -9,6 +9,7 @@ use crate::edges::{
     arriving_light::Value,
     camera_data::View,
     direct_light::{self, Direct},
+    light_reach,
     ray_query::{self, Exit, Full, Hit, RayQuery, Reach},
     side_light::{self, Side},
     surface_colour::{self, Surface},
@@ -121,6 +122,7 @@ fn inputs(direct: direct_light::Value, query: ray_query::Value) -> Vec<Option<mr
         given(query),
         given(Arc::new(Textures::default()) as pictures::Value),
         given(Arc::new([0.0, 0.5].map(|share| Transmission { share }).to_vec()) as transmission::Value),
+        given(light_reach::held(1000.0)),
     ]
 }
 

@@ -28,7 +28,7 @@ wait 0.5 s
 shot target/editor/i-output.png
 dismiss
 goes image view
-input-field view view_reach 40
+knob view_reach distance 40
 option kept_paths 3
 wait compiled
 pick -

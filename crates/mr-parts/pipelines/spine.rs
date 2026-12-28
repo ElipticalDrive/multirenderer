@@ -5,8 +5,9 @@
 //! them go on through surfaces letting light through.
 use mr_core::pipeline::{Build, Pipeline};
 use mr_parts::parts::{
-    ArrivingLights, ChangesVolume, DirectLights, FaintestLights, LightShares, LitShading,
-    QueryHits, SideLights, SkyOpennesses, SurfaceColours, ViewCamera, VolumeQuery,
+    ArrivingLights, ChangesVolume, DirectLights, FaintestLights, LightReaches, LightShares,
+    LitShading, QueryHits, SideLights, SkyOpennesses, SurfaceColours, ViewCamera, ViewReaches,
+    VolumeQuery,
 };
 
 /// The renderer.
@@ -21,6 +22,8 @@ impl Build for Renderer {
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let store = s.add(ChangesVolume::DenseGrid).named("store");
         let walk = s.add(VolumeQuery::Dda).named("walk");
+        let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
+        let light_reach = s.add(LightReaches::FarthestShadow).named("light_reach");
         let prim = s.add(QueryHits::Primary).named("prim");
         let share = s.add(LightShares::LightRays).named("share");
         let openness = s.add(SkyOpennesses::AmbientOcclusion).named("openness");
@@ -41,6 +44,7 @@ impl Build for Renderer {
         share.query(walk.query);
         share.transmission(world);
         share.view(view);
+        share.light_reach(light_reach.light_reach);
         openness.query(walk.query);
         openness.transmission(world);
         openness.view(view);
@@ -62,6 +66,7 @@ impl Build for Renderer {
         arriving.query(walk.query);
         arriving.transmission(world);
         arriving.view(view);
+        arriving.light_reach(light_reach.light_reach);
         shade.hits(prim.hits);
         shade.sky(world);
         shade.surface(surface.surface);
@@ -73,7 +78,9 @@ impl Build for Renderer {
         shade.query(walk.query);
         shade.transmission(world);
         prim.view(view);
+        prim.view_reach(view_reach.view_reach);
         shade.view(view);
+        shade.view_reach(view_reach.view_reach);
         s.output(shade.colour).named("image");
     }
 }

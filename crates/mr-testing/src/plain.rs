@@ -3,7 +3,9 @@
 //! every edge, or edit a pipeline whose nodes must all be made anew: no ray is cast towards a
 //! light.
 use mr_core::pipeline::{Build, Pipeline};
-use mr_parts::parts::{ChangesVolume, FaintestLights, QueryHits, Shading, ViewCamera, VolumeQuery};
+use mr_parts::parts::{
+    ChangesVolume, FaintestLights, QueryHits, Shading, ViewCamera, ViewReaches, VolumeQuery,
+};
 
 /// The renderer.
 #[derive(Default)]
@@ -17,6 +19,7 @@ impl Build for Renderer {
         let cam = s.add(ViewCamera::PinholeCamera).named("cam");
         let store = s.add(ChangesVolume::DenseGrid).named("store");
         let walk = s.add(VolumeQuery::Dda).named("walk");
+        let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
         let prim = s.add(QueryHits::Primary).named("prim");
         let faintest = s.add(FaintestLights::LeastLight).named("faintest");
         let shade = s.add(Shading::FaceShade).named("shade");
@@ -30,6 +33,7 @@ impl Build for Renderer {
         shade.sky(world);
         shade.lights(world);
         prim.view(view);
+        prim.view_reach(view_reach.view_reach);
         shade.view(view);
         shade.faintest(faintest.faintest);
         s.output(shade.colour).named("image");

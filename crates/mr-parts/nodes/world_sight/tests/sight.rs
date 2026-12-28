@@ -1,11 +1,11 @@
 //! What of a world is seen, said by every node of the type that says it: read from the volume a
 //! storage held the run before and from what the world's source told of what it gave.
 use mr_core::{Library, Options, CompiledPipeline, input::InputElement};
-use mr_parts::parts::{ChangesVolume, ViewCamera};
+use mr_parts::parts::{ChangesVolume, ViewCamera, ViewReaches};
 
-mr_core::roles! { in { camera, told, view, volume } out { seen } }
+mr_core::roles! { in { camera, told, view, view_reach, volume } out { seen } }
 
-/// The view's reach, and the side of the boxes said.
+/// How far is seen, and the side of the boxes said.
 const REACH: f64 = 64.0;
 const SIDE: i32 = 8;
 
@@ -60,7 +60,7 @@ fn all(lib: &Library) -> Vec<&'static str> {
 /// wires from the world's input node.
 fn seen(lib: &Library, node: &str, cells: &[[i32; 3]], told: Option<&State>) -> Vec<State> {
     let g = mr_testing::built(|s| {
-        let view = s.input("camera data").named("view").field("w", 32).field("h", 24).field("view_reach", REACH);
+        let view = s.input("camera data").named("view").field("w", 32).field("h", 24);
         let world = s.input("world").named("world");
         let (cam, store) = (s.add(ViewCamera::PinholeReference).named("cam"), s.add(ChangesVolume::DenseGrid).named("store"));
         let look = s.add(lib.listing(node).unwrap()).named("look");
@@ -68,6 +68,7 @@ fn seen(lib: &Library, node: &str, cells: &[[i32; 3]], told: Option<&State>) -> 
         store.changes(world);
         look.read(In::camera, cam.camera);
         look.read(In::view, view);
+        look.read(In::view_reach, s.add(ViewReaches::FarthestSeen).named("view_reach").knob("distance", REACH).view_reach);
         look.read(In::volume, store.volume).late();
         if told.is_some() {
             look.read(In::told, world.told_of("volume"));
@@ -107,7 +108,7 @@ fn boxes(state: &State) -> Vec<([i32; 3], [i32; 3])> {
 
 /// Of a wall the source gave, nothing behind the boxes it stands in is seen, from the run after the storage
 /// took it; the wall itself is. The same cells standing where the source gave nothing hide nothing: what is seen is
-/// what is in a world of no cell, out to the view's reach. Told nothing, the volume says it alone.
+/// what is in a world of no cell, out as far as is seen. Told nothing, the volume says it alone.
 #[test]
 fn what_a_wall_hides_is_not_wanted_and_a_box_not_given_hides_nothing() {
     let lib = mr_parts::library();

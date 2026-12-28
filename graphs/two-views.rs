@@ -2,7 +2,9 @@
 //! both asking the one walk through the one store. Two outputs, `image` and `map`, each of its own
 //! view input. Nothing is lost.
 use mr_core::pipeline::{Build, Pipeline};
-use mr_parts::parts::{ChangesVolume, FaintestLights, QueryHits, Shading, ViewCamera, VolumeQuery};
+use mr_parts::parts::{
+    ChangesVolume, FaintestLights, QueryHits, Shading, ViewCamera, ViewReaches, VolumeQuery,
+};
 
 /// The renderer.
 #[derive(Default)]
@@ -29,6 +31,7 @@ impl Build for Renderer {
         let over = s.add(ViewCamera::OrthographicCamera).named("over");
         let store = s.add(ChangesVolume::DenseGrid).named("store");
         let walk = s.add(VolumeQuery::Dda).named("walk");
+        let view_reach = s.add(ViewReaches::FarthestSeen).named("view_reach");
         let prim = s.add(QueryHits::Primary).named("prim");
         let down = s.add(QueryHits::Primary).named("down");
         let faintest = s.add(FaintestLights::LeastLight).named("faintest");
@@ -40,10 +43,12 @@ impl Build for Renderer {
         prim.camera(cam.camera);
         prim.query(walk.query);
         prim.view(view);
+        prim.view_reach(view_reach.view_reach);
         over.view(above);
         down.camera(over.camera);
         down.query(walk.query);
         down.view(above);
+        down.view_reach(view_reach.view_reach);
         shade.hits(prim.hits);
         shade.materials(world);
         shade.sky(world);

@@ -25,6 +25,8 @@ shot target/editor/q-2-picker.png
 choose primary
 connect cam.camera prim.camera
 connect view prim.view
+ask instance into prim.view_reach
+choose farthest_seen
 ask instance from prim.hits
 choose face_shade
 connect view shade.view
@@ -43,6 +45,8 @@ connect lighting shade.sky
 ask input
 choose light list
 connect list shade.lights
+ask instance into shade.faintest
+choose least_light
 ask output
 choose shade.colour
 rename-output colour image

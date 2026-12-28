@@ -17,6 +17,7 @@ use crate::edges::{
     camera_data::View,
     field::{self, Field},
     direct_light::{self, Direct},
+    media_reach,
     medium_stretch::{self, Seen, Stretches},
     ray_query::{self, Exit, Full, Hit, RayQuery, Reach},
     side_light::{self, Side},
@@ -24,6 +25,7 @@ use crate::edges::{
     surface_colour::{self, Surface},
     the_world::lighting::sky::Lights,
     the_world::materials::{pictures::{self, Picture, TRANSMISSION, Textures}, transmission::{self, Transmission}},
+    view_reach,
 };
 use crate::image::Rgb;
 use crate::spot::Spot;
@@ -162,6 +164,7 @@ fn case_at(at: Vec<(&'static str, &'static str)>, x: f32, [alone, gaining]: [&'s
         let inputs = vec![
             given(laid.clone()), given(View { w, h: 1, ..View::EMPTY }), given(cam.clone()), given(surface.clone()), given(SKY), given(direct.clone()), given(side.clone()),
             openness.clone().and_then(given), arriving.and_then(given), given(stretch.clone()), given(query.clone()), given(pics.clone()), given(numbers.clone()),
+            given(view_reach::held(1000.0)), given(media_reach::held(128.0)),
         ];
         Known { name, at: at.clone(), runs: vec![KnownRun { inputs, expect: vec![Some(Expect::stored(want))] }] }
     };

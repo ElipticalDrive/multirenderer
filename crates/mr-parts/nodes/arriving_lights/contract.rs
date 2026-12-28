@@ -12,7 +12,7 @@
 //! Its nodes share their inputs ([`ports`]), the direction ([`drawn`]) and what a surface is asked by
 //! ([`Asking`]).
 use crate::edges::{
-    arriving_light, camera_data, direct_light,
+    arriving_light, camera_data, direct_light, light_reach,
     ray_query::{self, Hit},
     side_light, surface_colour,
     the_world::{lighting::sky::{self, direct}, materials::{self, pictures, transmission}},
@@ -47,6 +47,7 @@ mr_core::node_type! {
         direct: direct_light::Value,
         side: side_light::Value,
         query: ray_query::Value,
+        light_reach: light_reach::Value,
     }
     roles {
         pictures: pictures::Value,
@@ -84,7 +85,8 @@ impl Asking {
 /// The inputs of a node of this type: the view, the sky's light, the colours of surfaces, the light of
 /// the lights and of the side they look to, the query (its hits holding their orientation, and with
 /// textures on meshes their place in the texture map, with transparency where the ray leaves them),
-/// the pictures refining what a surface lets through and the light the materials let through.
+/// the pictures refining what a surface lets through, the light the materials let through, and how far
+/// the lights reach, as far as the truth looks.
 pub(crate) fn ports() -> Vec<Port> {
     vec![
         camera_data::port(In::view),
@@ -95,6 +97,7 @@ pub(crate) fn ports() -> Vec<Port> {
         ray_query::port(In::query).reads(ray_query::ORIENTATION).reads_with(ray_query::MAPPED, MESH_TEXTURES).reads_with(ray_query::EXIT, TRANSPARENCY),
         materials::pictures_port(),
         transmission::reading(In::transmission),
+        light_reach::port(In::light_reach),
     ]
 }
 

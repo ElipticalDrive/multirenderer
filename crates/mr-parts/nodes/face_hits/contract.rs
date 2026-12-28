@@ -1,6 +1,6 @@
 //! Faces seen through a camera: the hit of each sample of a view.
 
-use crate::edges::{camera, camera_data, faces, ray_query};
+use crate::edges::{camera, camera_data, faces, ray_query, view_reach};
 use mr_core::{Case, MetaField, Mode};
 
 /// Faces met at equal t (a nearest-wins scatter's tie): the first by the faces' shared order
@@ -16,7 +16,7 @@ pub const TIE: Case = Case {
 
 mr_core::node_type! {
     FaceHits: "Faces seen through a camera: the hit of each sample of a view.";
-    takes { faces: faces::Value, camera: camera::Value, view: camera_data::View }
+    takes { faces: faces::Value, camera: camera::Value, view: camera_data::View, view_reach: view_reach::Value }
     gives { hits: ray_query::laid::Value }
     of { hits: [faces] }
     cases { TIE, camera::EDGE }

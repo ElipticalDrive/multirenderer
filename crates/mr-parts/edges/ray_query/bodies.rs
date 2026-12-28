@@ -9,13 +9,6 @@
 //! So its stretch begins where the last cell was left.
 use super::{Exit, Full, Hit, panes::leaving};
 
-/// How far along a ray the media are gathered, in units of its direction: the view's knob
-/// `media_reach` reaching a node made with `k` (WGSL: `$knob.media_reach`). A stretch ends there,
-/// whether the ray meets something beyond it or nothing.
-pub(crate) fn far(k: &mr_core::Knobs) -> f32 {
-    k.recompiled("media_reach").expect("a view reaches every node instance following a ray through media") as f32
-}
-
 /// A ray's way through bodies and the space between them, in t from its origin.
 #[derive(Clone, Copy, Debug)]
 pub struct Walk {
@@ -24,7 +17,7 @@ pub struct Walk {
     within: usize,
     /// Where it left the last cell met.
     left: f32,
-    /// How far it is followed ([`far`]).
+    /// How far it is followed.
     far: f32,
 }
 

@@ -51,7 +51,7 @@ pub fn across<I: Set, Q: RayQuery<I> + ?Sized, J: Set, B: RayQuery<J> + ?Sized, 
 
 /// [`across`] in WGSL, every surface stopping a ray, so one number:
 /// `fn $self.seen(px: vec2<u32>, origin: vec3<f32>, l: Light, d: vec3<f32>) -> f32`, for a node
-/// with the knob `rays`, the feature `extent` and an input `query`, holding `hash_wgsl!`,
+/// with the knob `rays`, the feature `extent` and the inputs `query` and `light_reach`, holding `hash_wgsl!`,
 /// `place_wgsl!` and `quotient_wgsl!`.
 macro_rules! seen_wgsl {
     () => {
@@ -68,7 +68,7 @@ $with extent
 $else
     let none = true;
 $end
-    let reach = light_reach(l, origin, $knob.light_reach);
+    let reach = light_reach(l, origin, $light_reach.far());
     let rays = select(clamp(u32($knob.rays), 1u, 16u), 1u, none);
     var free = 0;
     for (var i = 0u; i < rays; i++) {
