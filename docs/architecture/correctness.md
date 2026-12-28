@@ -75,12 +75,11 @@ the rules: its results are scored against nothing (owner, 2026-11-30, 2026-12-23
 - A technique is often several nodes in a pipeline. The pipeline represents many different forms,
   and they are not checked against a set of known forms: a pipeline is checked for following the
   rules enough to compile, and what it does after that is anyone's bet (owner, 2026-11-30).
-- The post effects a pipeline's code runs after its pipeline's output nodes are no part of holding the
-  pipeline, each being checked against its own reference; no bound is stated for a chain of them. A
-  post effect may enlarge what the pipeline's stated loss allows, a cost accepted and left to be
-  judged. A test of a whole system, a pipeline with post effects run on its outputs, may be
-  described by the user, as a kind of its own that is not the checking of a pipeline (owner,
-  2026-12-09).
+- The post effects the builder inserts are no part of holding the pipeline, each being checked
+  against its own reference; no bound is stated for a chain of them. A post effect may enlarge what
+  the pipeline's stated loss allows, a cost accepted and left to be judged. A test of a whole
+  system, a pipeline with post effects in it, may be described by the user, as a kind of its own
+  that is not the checking of a pipeline (owner, 2026-12-09).
 - Correctness is tested only where it can be without the work growing beyond linear; testing
   everything may be impossible (owner, 2026-12-22).
 - Placements are not enumerated: the pieces of a pipeline are tested, not the pipelines, and if

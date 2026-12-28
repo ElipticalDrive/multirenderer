@@ -108,8 +108,8 @@ far.
   them (proposal accepted by the owner, 2026-12-01).
   - **◇** An input node holds alike the parts its readers read: a value given it holding more parts
     of its type is taken without them, dropped where it enters by the fields its stored forms name,
-    so a pipeline's code hands each pipeline (and the chain of post effects) the one value it holds, the
-    view's number among its parts.
+    so a pipeline's code hands each pipeline the one value it holds, the view's number among its
+    parts.
   - A port read with a part by one reader and without it by another gives one value, with the part;
     the reader that does not read it ignores it. Nothing is computed twice and no node is made twice
     for it (proposal accepted by the owner, 2026-12-01).

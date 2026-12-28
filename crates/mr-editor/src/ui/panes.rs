@@ -73,7 +73,7 @@ pub(crate) static PANES: &[About] = &[
         pane: Pane::Of("chain"),
         icon: "⛓",
         title: "Post effects",
-        doc: "the chain of post effects run after the pipelines, with their knobs: the editor's setting",
+        doc: "the chain of post effects inserted in the pipelines, with their knobs: the editor's setting",
         home: Place::Group(Group::RightLower),
         bare: false,
         window: [520.0, 760.0],

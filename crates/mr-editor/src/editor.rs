@@ -262,8 +262,9 @@ pub struct Editor {
     pub preferences: bool,
     /// The hint line along the panes and the pickers shown.
     pub hints: bool,
-    /// The chain of post effects run after the pipelines: the editor's own setting, no pipeline's.
-    pub chain: crate::chain::Setting,
+    /// The chain of post effects inserted in the pipelines run: the editor's own setting, no
+    /// pipeline's.
+    pub chain: crate::chain::Chain,
     /// What the editor has to say, until it is read: at its start, and of an own copy made.
     pub notice: Option<String>,
     pub log: Vec<Line>,
@@ -361,7 +362,7 @@ impl Default for Editor {
             scales: Scales::default(),
             preferences: false,
             hints: true,
-            chain: crate::chain::Setting::default(),
+            chain: crate::chain::Chain::default(),
             notice: None,
             log: vec![],
             said: 0,

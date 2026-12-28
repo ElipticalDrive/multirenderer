@@ -146,7 +146,7 @@ fn full_white_is_where_the_view_puts_it() {
     g.inputs[view].fields.push(("white".into(), 47.0));
     assert_eq!(white(&g, &lib, &image), 250.0);
     let (with, half) = mr_testing::scaled::scaled(&g, 0.5);
-    let chained = mr_parts::chain::appended(&half, &with, &[], None, None).unwrap();
+    let chained = mr_core::pipeline::Builder::of(half, with.clone()).build(&Default::default(), Some(Default::default())).unwrap().pipeline;
     assert_eq!(chained.outputs.len(), 2);
     for (name, _) in &chained.outputs {
         assert_eq!(white(&chained, &with, name), 250.0, "{name}");

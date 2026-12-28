@@ -10,8 +10,8 @@
 - Whatever is a property of the picture and costs more to give is a feature (owner, 2026-12-26).
 - Features (lighting, textures, meshes, levels of detail, transparency, animation, world edits,
   debug views, HDR (a headroom above none, requested like any feature) and later ones) need not be
-  universal. Post effects are no feature of a renderer (owner, 2026-12-09): they are library
-  nodes the pipeline's code runs after its pipeline (see [Post-processing](post-processing.md)), and
+  universal. Post effects are no feature of a renderer (owner, 2026-12-09): they are library nodes
+  the builder inserts before the output they refine (see [Post-processing](post-processing.md)), and
   they keep being supported as such.
 - The set of features is in effect constant: the whole set supported now keeps being supported (the
   list above, with animated non-voxel instances integrated with the world, lighting integrated with

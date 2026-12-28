@@ -5,7 +5,7 @@
 //! sink named. Unconnected: an output an observer shows goes
 //! to the first display when one exists, else to `NAME.ppm` in the directory given; any other
 //! goes nowhere, as does what an output gave before a chain of post effects refined it
-//! ([`crate::chain::bare`]).
+//! ([`mr_core::pipeline::chain::bare`]).
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -66,7 +66,7 @@ pub fn connect(outputs: &[(String, String)], given: &[(String, Sink)], display: 
         .iter()
         .map(|(name, ty)| {
             let shown = crate::shown(ty);
-            let bare = outputs.iter().any(|(of, _)| crate::chain::bare(of) == *name);
+            let bare = outputs.iter().any(|(of, _)| mr_core::pipeline::chain::bare(of) == *name);
             let mut sinks = vec![];
             for (_, sink) in given.iter().filter(|(n, _)| n == name) {
                 let sink = match sink {

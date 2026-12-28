@@ -7,7 +7,7 @@
 //! the view feeding it, and says which it could refine where it names none; and an effect gives
 //! its colours in the form the view feeding the output refined asks, the headroom among it.
 //!
-//! The effects as nodes behind the pipeline ([`appended`]): each the spine feeds as its divided
+//! The effects as nodes the builder inserts ([`mr_core::pipeline::Builder::build`]): each the spine feeds as its divided
 //! form (what an effect works out is held to its reference on its own inputs, nodes.rs); a
 //! picture on the GPU stays there; a part of the view only an effect reads is given; an effect is
 //! on a unit it has code for, or refused by name; the nodes keep their names as others come and go.
@@ -19,7 +19,8 @@
 use mr_core::compile::Output;
 use mr_core::input::InputElement;
 use mr_core::{Node, BuiltPipeline, Options};
-use mr_parts::chain::{Effect, appended, bare, closing, names, places};
+use mr_core::pipeline::chain::{Effect, bare, closing, names, places};
+use mr_core::pipeline::{Builder, Settings, chain};
 use mr_testing::divided::Chain;
 use mr_testing::numbered;
 use mr_testing::scaled::{SCALED, scaled};
@@ -336,6 +337,14 @@ fn of_two_outputs_of_one_type_the_named_one_is_refined_with_its_own_view() {
     assert!(missing.contains("no output") && !missing.contains("several"), "{missing}");
 }
 
+/// `g` with the chain of `effects`, closed by `closing`, refining `refines`, as its builder
+/// inserts it; why, where it is refused.
+fn appended(g: &BuiltPipeline, lib: &mr_core::Library, effects: &[Effect], closing: Option<&Effect>, refines: Option<&str>) -> Result<BuiltPipeline, String> {
+    let chain = chain::Chain { effects: effects.to_vec(), closing: closing.cloned(), refines: refines.map(Into::into) };
+    let made = Builder::of(g.clone(), lib.clone()).build(&Settings::default(), Some(&chain))?;
+    made.unchained.map_or(Ok(made.pipeline), Err)
+}
+
 /// `effects` as nodes of `g` ([`appended`]), refining its only output of their type.
 fn behind(g: &BuiltPipeline, lib: &mr_core::Library, effects: &[Effect]) -> BuiltPipeline {
     appended(g, lib, effects, None, None).unwrap_or_else(|e| panic!("{}: {e}", effects[0].node))
@@ -354,6 +363,36 @@ fn run_whole(g: &BuiltPipeline, lib: &mr_core::Library, name: &str, one_run: u32
     p.set_input(&input, &element, words).unwrap();
     let words = |all: Vec<Output>| all.into_iter().find(|o| o.name == name).unwrap().words.to_vec();
     Some((0..runs).map(|_| words(mr_testing::FedRuns::outputs(&mut p).unwrap_or_else(|e| panic!("{e}")))).collect())
+}
+
+/// A pipeline's code built with a chain, by no program but its builder: the pipeline built holds
+/// the effects, given its settings as without them, and compiled as any gives the picture refined
+/// and the bare one beside it. With no chain asked for it is as its code builds it; a chain refused
+/// leaves it so too, saying why.
+#[test]
+fn a_pipeline_is_built_with_a_chain_as_with_its_settings() {
+    use mr_parts::planted::bare as planted;
+    let builder = Builder::new(|settings| {
+        let mut made = mr_parts::pipeline("spine").expect("shipped").assembled_with(settings)?;
+        made.library.nodes_mut().push((planted::HALVED, mr_core::node_maker(planted::half)));
+        Ok(made)
+    });
+    let settings = Settings::parse(["view.shift=0.5"]).unwrap();
+    let of = |effects: Vec<Effect>| chain::Chain { effects, ..Default::default() };
+    let build = |chain: Option<&chain::Chain>| builder.build(&settings, chain).unwrap();
+    let alone = build(None);
+    let made = build(Some(&of(vec![Effect::new(planted::HALVED, &[]); 2])));
+    assert_eq!((&made.chained[..], &made.unchained), (&["half_1".to_string(), "half_2".into()][..], &None));
+    assert_eq!(made.pipeline.inputs, alone.pipeline.inputs, "its settings");
+    let run = |a: &mr_core::pipeline::Assembled| Some(outputs_at(&mut compiled(&a.pipeline, &a.library, unbuilt())?.unwrap(), SIZE).unwrap());
+    let (Some(plain), Some(both)) = (run(&alone), run(&made)) else { return eprintln!("SKIPPED: no device opens") };
+    assert_eq!(floats(&both[0]), floats(&plain[0]).iter().map(|c| c * 0.25).collect::<Vec<_>>());
+    let last = both.last().unwrap();
+    assert_eq!((&last.name, &last.words), (&bare(&plain[0].name), &plain[0].words));
+
+    let refused = build(Some(&of(vec![Effect::new("no_such_node", &[])])));
+    assert!(refused.unchained.unwrap().contains("`no_such_node`"));
+    assert_eq!((refused.pipeline, refused.chained), (alone.pipeline, vec![]));
 }
 
 /// The picture and the effect behind it on the GPU, only the picture refined asked for: nothing

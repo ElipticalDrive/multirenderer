@@ -1,9 +1,9 @@
-//! The pipeline's chain of post effects: library nodes run behind the pipeline, in the order
-//! the user chose, each with its knobs and its place. The chain is the pipeline's setting; no
-//! pipeline holds it: [`appended`] gives a copy of the pipeline to run, the effects its node
-//! instances, so what they read stays where it was made. Every effect's input that its output
-//! carries (the colour it refines) takes the effect before's output, the first effect's that of the
-//! pipeline output the chain refines: the one it names, or else the only output of that type (a
+//! A chain of post effects: ordinary nodes the builder inserts before the output they refine
+//! ([`Builder::build`](super::Builder::build)), in the order chosen, each with its knobs and its
+//! place. The chain is a setting given to the builder, as knobs are; no pipeline's code states it.
+//! What the effects read stays where it was made. Every effect's input that its output
+//! carries (the value it refines) takes the effect before's output, the first effect's what was
+//! given to the output the chain refines: the one it names, or else the only output of that type (a
 //! reference's truth of its output is no value of the chain); an input of the type its output
 //! gives, other than that one, is its history, its own output of the run before over a late edge
 //! (so the pipeline holds it, one per effect); every other input takes the value of its type among
@@ -11,23 +11,70 @@
 //! edges), and where none is of it the chain is refused, naming the type. Nothing depends on which
 //! effects these are.
 //!
-//! What an effect writes is in the form the view asks, as what the pipeline's nodes write is: it
-//! reads what is made of the view, or the view.
+//! What an effect writes is in the form the view asks, as what the pipeline's other nodes write is:
+//! it reads what is made of the view, or the view.
 //!
 //! One step closes every chain, whatever it holds: a post effect like any, bringing the picture to
-//! the size of the view the pipeline hands in. The nodes that can stand there are found by what
-//! they declare ([`closing`]): one of a node type stating the value refined to be of the same data as
-//! a view, its output over the grid of another view. The first view is the one whose grid the
+//! the size of the view handed in. The nodes that can stand there are found by what
+//! they declare ([`closing`]): one of a node type stating the value refined to be of the same data
+//! as a view, its output over the grid of another view. The first view is the one whose grid the
 //! pipeline wrote the output over, followed back through its edges; every effect before the step
 //! reads that one too, and no value over the grid of another. Where it is the view handed in, the
 //! picture has its size already, and no node instance is added.
-use mr_core::pipeline::{EdgeSpec, End, INPUT_PORT, InstanceSpec, Timing};
-use mr_core::{Node, BuiltPipeline, Library, Port};
+use super::{Assembled, BuiltPipeline, EdgeSpec, End, INPUT_PORT, InstanceSpec, Timing};
+use crate::{Library, Node, Port};
+
+/// A chain of post effects, the setting [`Builder::build`](super::Builder::build) takes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Chain {
+    /// Its effects, in order.
+    pub effects: Vec<Effect>,
+    /// The step closing it; `None`: the first node that can ([`closing`]), its knobs at their
+    /// defaults.
+    pub closing: Option<Effect>,
+    /// The pipeline output it refines, by name; `None`: the only one of the type its first effect
+    /// refines.
+    pub refines: Option<String>,
+}
+
+/// The chain holding no effect.
+static NONE: Chain = Chain { effects: Vec::new(), closing: None, refines: None };
+
+impl Default for &Chain {
+    fn default() -> Self {
+        &NONE
+    }
+}
+
+impl Chain {
+    /// The step closing it: the one chosen, or else the first of `lib` that can.
+    pub fn last(&self, lib: &Library) -> Option<Effect> {
+        self.closing.clone().or_else(|| closing(lib).first().map(|n| Effect::new(n, &[])))
+    }
+
+    /// Inserts it in what `made` holds ([`inserted`]); where it is refused, the step closing it
+    /// alone, and where that is refused too, nothing. The node instances added and why it was
+    /// refused are kept in `made`.
+    pub(super) fn insert(&self, made: &mut Assembled) {
+        let own = made.pipeline.instances.len();
+        let with = |effects: &[Effect]| inserted(&made.pipeline, &made.library, effects, self.last(&made.library), self.refines.as_deref());
+        let whole = with(&self.effects);
+        let unchained = whole.as_ref().err().cloned();
+        let taken = whole.or_else(|why| if self.effects.is_empty() { Err(why) } else { with(&[]) });
+        if let Ok(pipeline) = taken {
+            made.chained = pipeline.instances[own..].iter().map(|n| n.id.clone()).collect();
+            made.pipeline = pipeline;
+        }
+        made.unchained = unchained;
+    }
+}
 
 /// One post effect of a chain: a library node by its name, its knobs, and its place.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Effect {
+    /// The node, by name.
     pub node: String,
+    /// Its knobs set, by name; the others are at their defaults.
     pub knobs: Vec<(String, f64)>,
     /// The unit it runs on, one of the pipeline's by name; `None`: that of the node writing the
     /// output the chain refines, where the effect has code there, else the default unit.
@@ -72,7 +119,7 @@ fn closes(lib: &Library, c: &Node) -> Option<Closes> {
     let refined = c.inputs.iter().find(|i| i.name == out.carries[0])?;
     let port = c.outputs.iter().position(|o| o.name == out.name)?;
     let to = &c.inputs[c.functions.iter().find_map(|f| f.grid_written(port))?.input()?];
-    let (_, ty) = mr_core::meta::type_of(lib, c)?;
+    let (_, ty) = crate::meta::type_of(lib, c)?;
     let same = c.same(&ty).find(|g| g.contains(&refined.name) && !g.contains(&to.name))?;
     let viewed = c.inputs.iter().any(|i| i.name != refined.name && i.typed() == to.typed() && same.contains(&i.name));
     viewed.then(|| Closes { refines: refined.category_name(), view: to.category_name(), to: to.name })
@@ -82,7 +129,7 @@ fn closes(lib: &Library, c: &Node) -> Option<Closes> {
 /// one naming none.
 pub fn closing(lib: &Library) -> Vec<&'static str> {
     let made = lib.made();
-    let technique = |m: Option<mr_core::Meaning>| m == Some(mr_core::Meaning::Compared);
+    let technique = |m: Option<crate::Meaning>| m == Some(crate::Meaning::Compared);
     made.parts.iter().filter(|p| technique(p.meaning) && closes(lib, &p.node).is_some()).map(|p| p.name).collect()
 }
 
@@ -158,12 +205,12 @@ pub fn refined(effects: &[Effect], lib: &Library, outputs: &[(String, String)], 
 }
 
 /// The name of the output giving what output `name` gave before a chain refined it
-/// ([`appended`]).
+/// ([`Chain`]).
 pub fn bare(name: &str) -> String {
     format!("{name} bare")
 }
 
-/// The node instances `effects` are in `pipeline` ([`appended`]), in order: the node's name and
+/// The node instances `effects` are in `pipeline` ([`Chain`]), in order: the node's name and
 /// which of its node it is in the chain, from 1, so one keeps its name as others come and go; none
 /// a name the pipeline has.
 pub fn names(pipeline: &BuiltPipeline, effects: &[Effect]) -> Vec<String> {
@@ -185,7 +232,7 @@ pub fn names(pipeline: &BuiltPipeline, effects: &[Effect]) -> Vec<String> {
 /// whole CPU where none is stated): of a work group, for each of its units.
 fn has_code_on(pipeline: &BuiltPipeline, lib: &Library, c: &Node, unit: Option<&str>) -> bool {
     let unit = unit.or(pipeline.topology.default.as_deref());
-    let reached = |on: &dyn Fn(&mr_core::Reach) -> bool| lib.apis().iter().any(|(api, a)| (a.reaches)().iter().any(on) && lib.has_code(c, api));
+    let reached = |on: &dyn Fn(&crate::Reach) -> bool| lib.apis().iter().any(|(api, a)| (a.reaches)().iter().any(on) && lib.has_code(c, api));
     let Some(name) = unit else { return lib.system().is_some_and(|(_, on)| reached(&|r| r.device == on)) };
     match pipeline.topology.unit(name) {
         Some(u) if u.is_group() => u.members.iter().all(|m| has_code_on(pipeline, lib, c, Some(m))),
@@ -229,23 +276,21 @@ fn end_of<'a>(pipeline: &'a BuiltPipeline, name: &str) -> &'a End {
     &pipeline.outputs.iter().find(|o| o.0 == name).expect("one of its outputs").1
 }
 
-/// `pipeline` with the chain of `effects` behind the output it refines ([`refined`]), closed by the
-/// step `last` (`None`: the first [`closing`] node of `lib`, its knobs at their defaults): a
-/// copy to run, the pipeline itself as it is. Each effect is a node instance ([`names`]) on the
+/// `pipeline` with the chain of `effects` inserted before the output it refines ([`refined`]),
+/// closed by the step `last`. Each effect is a node instance ([`names`]) on the
 /// unit it is given; the input its output carries reads the effect before's output, the first
-/// effect's the output refined; an input of the type its output gives, other than that one, is its
-/// history, its own output of the run before; an input of a view's type reads the view whose grid
-/// the output refined is over; every other input reads the value of its type among the pipeline's
-/// outputs over that grid (or over none) and the input nodes feeding the output refined. The
-/// closing step brings the last effect's output from that view's size to that of the view handed
-/// in; it is no node instance where the two are one view. The last output takes the name of the
-/// output refined, whose own value follows as [`bare`]. No effects: the step alone, behind the
-/// output of another size than the view's; the pipeline, where there is none. Refused where a node
-/// is not in `lib` or carries no input to its output, where nothing or more than one value is of a
+/// effect's what the output refined was given; an input of the type its output gives, other than
+/// that one, is its history, its own output of the run before; an input of a view's type reads the
+/// view whose grid the output refined is over; every other input reads the value of its type among
+/// the pipeline's outputs over that grid (or over none) and the input nodes feeding the output
+/// refined. The closing step brings the last effect's output from that view's size to that of the
+/// view handed in; it is no node instance where the two are one view. What is made so is given to
+/// the output refined; what that was given before is an output more, [`bare`]. No effects: the step
+/// alone, before the output of another size than the view's; the pipeline as it is, where there is
+/// none. Refused where a node is not in `lib` or carries no input to its output, where nothing or more than one value is of a
 /// type an effect needs, where an effect has no code for its unit, and where no step can close it,
 /// each named.
-pub fn appended(pipeline: &BuiltPipeline, lib: &Library, effects: &[Effect], last: Option<&Effect>, refines: Option<&str>) -> Result<BuiltPipeline, String> {
-    let last = last.cloned().or_else(|| closing(lib).first().map(|n| Effect::new(n, &[])));
+fn inserted(pipeline: &BuiltPipeline, lib: &Library, effects: &[Effect], last: Option<Effect>, refines: Option<&str>) -> Result<BuiltPipeline, String> {
     let step = match &last {
         Some(e) => {
             let c = lib.node(&e.node).ok_or(format!("no node `{}`", e.node))?;
@@ -368,7 +413,7 @@ pub fn feeding(pipeline: &BuiltPipeline, output: &str) -> Vec<String> {
 
 /// The input nodes that make the view whose grid output `output` of `pipeline` is over
 /// ([`stated_by`]); all those feeding it where no value states its grid.
-pub(crate) fn viewed(pipeline: &BuiltPipeline, lib: &Library, output: &str) -> Vec<String> {
+pub fn viewed(pipeline: &BuiltPipeline, lib: &Library, output: &str) -> Vec<String> {
     let Some((_, end)) = pipeline.outputs.iter().find(|o| o.0 == output) else { return vec![] };
     let instance = stated_by(pipeline, lib, end).map_or_else(|| end.instance.clone(), |v| v.1.instance);
     reaching(pipeline, instance)

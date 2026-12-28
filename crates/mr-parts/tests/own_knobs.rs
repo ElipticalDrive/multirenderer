@@ -36,7 +36,7 @@ fn a_count_set_from_three_to_five_makes_five_and_the_others_go_on() {
     let builder = Builder::new(built);
     let again = builder.clone();
     let make = move || {
-        let a = again.build(&Settings::default()).map_err(mr_core::Unmade::from)?;
+        let a = again.build(&Settings::default(), None).map_err(mr_core::Unmade::from)?;
         CompiledPipeline::compile_with(&a.pipeline, &a.library, options).map_err(mr_core::Unmade::from)
     };
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sources/counted.rs");

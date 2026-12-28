@@ -379,7 +379,7 @@ fn the_chain_refines_the_shown_output_reading_the_frame_number() {
         let held = numbers.iter().filter(|f| f.ty == port.ty).any(|f| element.parts.iter().any(|p| p == f.part));
         assert!(!held, "the spine reads the frame's number at `{}`: the test shows nothing", i.name);
     }
-    let chain = mr_editor::chain::Setting { effects: vec![mr_editor::chain::Effect::new(effect, &[])], ..Default::default() };
+    let chain = mr_editor::chain::Chain { effects: vec![mr_editor::chain::Effect::new(effect, &[])], ..Default::default() };
     let drive = Drive { chain: &chain, launch: Launch::TestThread, ..Drive::default() };
     let mut s = Session::with_library("chained", &g, lib.clone(), &chosen(&g), &drive, Leaving::default());
     s.shown_at([64, 40]);
@@ -418,7 +418,7 @@ fn setting_the_camera_restarts_the_chains_histories() {
     let g = pipeline("spine");
     let ty = mr_editor::chain::offered(&mr_editor::chain::carriers(&lib), &g, &lib).first().unwrap().1.clone();
     let effect = with_a_history(&lib, &ty);
-    let chain = mr_editor::chain::Setting { effects: vec![mr_editor::chain::Effect::new(effect, &[])], ..Default::default() };
+    let chain = mr_editor::chain::Chain { effects: vec![mr_editor::chain::Effect::new(effect, &[])], ..Default::default() };
     let level = mr_editor::boundary::pose(&g, &lib).unwrap();
     let drive = Drive { pose: Some(&level), chain: &chain, held: true, launch: Launch::TestThread, ..Drive::default() };
     // Started paused: the frame looked at is the first made, however late the look.
@@ -459,7 +459,7 @@ fn switching_a_feature_restarts_the_chains_histories() {
     view.fields.push((format!("{}lighting", mr_core::compile::SWITCHABLE), 1.0));
     let ty = mr_editor::chain::offered(&mr_editor::chain::carriers(&lib), &g, &lib).first().unwrap().1.clone();
     let effect = with_a_history(&lib, &ty);
-    let chain = mr_editor::chain::Setting { effects: vec![mr_editor::chain::Effect::new(effect, &[])], ..Default::default() };
+    let chain = mr_editor::chain::Chain { effects: vec![mr_editor::chain::Effect::new(effect, &[])], ..Default::default() };
     let drive = Drive { chain: &chain, held: true, launch: Launch::TestThread, ..Drive::default() };
     let mut s = Session::start("chained", &g, &chosen(&g), &drive, Leaving::default());
     s.shown_at([64, 40]);
@@ -584,8 +584,8 @@ fn trailing_spine() -> BuiltPipeline {
 }
 
 /// A chain of one effect of `node` refining `image`.
-fn chain_of(node: &str, knobs: &[(&str, f64)]) -> mr_editor::chain::Setting {
-    mr_editor::chain::Setting { effects: vec![mr_editor::chain::Effect::new(node, knobs)], refines: Some("image".into()), ..Default::default() }
+fn chain_of(node: &str, knobs: &[(&str, f64)]) -> mr_editor::chain::Chain {
+    mr_editor::chain::Chain { effects: vec![mr_editor::chain::Effect::new(node, knobs)], refines: Some("image".into()), ..Default::default() }
 }
 
 /// An effect added to what runs keeps the pipeline: no other is started, so the world is not fed
@@ -595,7 +595,7 @@ fn chain_of(node: &str, knobs: &[(&str, f64)]) -> mr_editor::chain::Setting {
 fn an_effect_added_keeps_what_the_renderer_holds() {
     let g = trailing_spine();
     let value = |s: &Session, name: &str| s.outputs().iter().find(|o| o.name == name).map(|o| o.words.clone());
-    let none = mr_editor::chain::Setting::default();
+    let none = mr_editor::chain::Chain::default();
     let paused = Drive { chain: &none, held: true, paused: true, launch: Launch::TestThread, ..Drive::default() };
     let mut s = Session::start("trailing", &g, &chosen(&g), &paused, Leaving::default());
     s.shown_at([64, 40]);
@@ -671,7 +671,7 @@ fn an_effect_runs_on_the_unit_given_or_the_chain_is_not_shown() {
 #[test]
 fn a_picture_of_another_size_is_shown_at_the_views() {
     let (lib, g) = mr_testing::scaled::scaled(&pipeline("spine"), 0.5);
-    let none = mr_editor::chain::Setting::default();
+    let none = mr_editor::chain::Chain::default();
     let drive = Drive { chain: &none, launch: Launch::TestThread, ..Drive::default() };
     let mut s = Session::with_library("halved", &g, lib, &chosen(&g), &drive, Leaving::default());
     s.shown_at([64, 40]);
@@ -693,7 +693,7 @@ fn a_picture_of_another_size_is_shown_at_the_views() {
 fn the_headroom_set_live_is_the_chains() {
     let g = pipeline("spine");
     let curve = mr_editor::chain::Effect::new("tone_curve", &[("white", 0.1)]);
-    let chain = mr_editor::chain::Setting { effects: vec![curve], ..Default::default() };
+    let chain = mr_editor::chain::Chain { effects: vec![curve], ..Default::default() };
     let drive = Drive { chain: &chain, held: true, launch: Launch::TestThread, ..Drive::default() };
     let mut s = Session::start("brightened", &g, &chosen(&g), &drive, Leaving::default());
     s.shown_at([64, 40]);
@@ -1574,7 +1574,7 @@ fn what_is_kept_survives_and_what_does_not_read_is_ignored() {
         text: Some("# A.\n\ntext\nnode n = c\n".into()),
     };
     assert_eq!(Was::parse_draft(&was.draft()).as_ref(), Ok(&was));
-    let kept = Kept { graphs: vec![Was { text: None, ..was }], pose: Some(Pose { eye: [0.1, 1e30, -5.0], yaw: 1.0 / 3.0, pitch: 0.0 }), speed: Some(2.5), cap: None, want: Some(1.0), list: true, sort: mr_editor::choose::Sort { by: mr_editor::choose::By::Nodes, down: true }, hints_off: true, chain: mr_editor::chain::Setting { effects: vec![mr_editor::chain::Effect::new("some", &[("k", 0.5), ("j", -2.0)]), mr_editor::chain::Effect::new("other", &[])], refines: Some("lit".into()), ..Default::default() } };
+    let kept = Kept { graphs: vec![Was { text: None, ..was }], pose: Some(Pose { eye: [0.1, 1e30, -5.0], yaw: 1.0 / 3.0, pitch: 0.0 }), speed: Some(2.5), cap: None, want: Some(1.0), list: true, sort: mr_editor::choose::Sort { by: mr_editor::choose::By::Nodes, down: true }, hints_off: true, chain: mr_editor::chain::Chain { effects: vec![mr_editor::chain::Effect::new("some", &[("k", 0.5), ("j", -2.0)]), mr_editor::chain::Effect::new("other", &[])], refines: Some("lit".into()), ..Default::default() } };
     assert_eq!(Kept::parse(&kept.text()).as_ref(), Ok(&kept));
     // The directory is where the variable says.
     let only = |name: &'static str| move |v: &str| (v == name).then(|| "/there".into());

@@ -10,7 +10,7 @@ place: the centre, a group of tabs, or a window of its own.
 | View | the right dock, upper | what the open pipelines give, flown through |
 | Inspector | the right dock, lower | what is selected, in full |
 | Knobs | the right dock, lower | every knob of the shown pipeline, by node instance, with a filter |
-| Post effects | the right dock, lower | the chain of post effects run after the pipelines, with their knobs: the editor's setting |
+| Post effects | the right dock, lower | the chain of post effects inserted in the pipelines, with their knobs: the editor's setting |
 | Status | the right dock, lower | how every open pipeline runs: speed, placement, builds |
 | Keys | the right dock, lower | every key and mouse gesture |
 | Library | the left dock | what there is: nodes, edge types, APIs, worlds |

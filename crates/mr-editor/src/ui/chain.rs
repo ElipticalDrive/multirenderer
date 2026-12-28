@@ -6,7 +6,7 @@
 //! script's.
 use egui::{ComboBox, RichText, ScrollArea, Ui};
 use mr_core::Library;
-use mr_parts::chain::places;
+use mr_core::pipeline::chain::places;
 
 use super::{inspector::rows, tip::Tip};
 use crate::{

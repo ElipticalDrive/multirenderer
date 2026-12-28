@@ -6,7 +6,7 @@
 //! written by hand in the library are counted, and their number may only fall.
 use mr_core::feed::Generated;
 use mr_core::{CompiledPipeline, Library, Node, Options};
-use mr_parts::chain::{Effect, appended};
+use mr_core::pipeline::{Builder, chain::{Chain, Effect}};
 use mr_parts::image::Image;
 use mr_parts::planted;
 use mr_testing::built;
@@ -139,8 +139,10 @@ fn the_stand_alone_form_and_the_code_built_together_give_the_same_words() {
     }
     // Two of them: the second reads the first at its own cell, so the two are built together.
     let curve = Effect::new(FORMED[0].0, &[]);
-    let toned = appended(&spine, &lib, &[curve.clone(), curve], None, None).unwrap_or_else(|e| panic!("{e}"));
-    let g = Generated::new(toned);
+    let chain = Chain { effects: vec![curve.clone(), curve], ..Chain::default() };
+    let toned = Builder::of(spine, lib.clone()).build(&Default::default(), Some(&chain)).unwrap();
+    assert_eq!((toned.chained.len(), toned.unchained), (2, None));
+    let g = Generated::new(toned.pipeline);
     let Some((apart, none)) = run(&g, &lib, Options { fuse: false, ..Options::default() }) else {
         eprintln!("SKIPPED: its devices cannot be opened here");
         return;

@@ -2,7 +2,7 @@
 //! pipeline compiled, to run it again.
 use std::sync::{Arc, Mutex, PoisonError};
 
-use super::{Assembled, BuiltPipeline, Settings};
+use super::{Assembled, BuiltPipeline, Settings, chain::Chain};
 use crate::Library;
 
 /// Runs a pipeline: what it builds given settings, ready to compile.
@@ -26,10 +26,26 @@ impl Builder {
         Builder { build: Arc::new(Mutex::new(Box::new(build))), last: Arc::default() }
     }
 
-    /// What it builds given `settings`.
-    pub fn build(&self, settings: &Settings) -> Result<Assembled, String> {
-        let made = self.build.lock().unwrap_or_else(PoisonError::into_inner)(settings)?;
+    /// Of the pipeline `pipeline` of `library` as it stands, one edited say: settings are applied
+    /// to it ([`Settings::apply`]).
+    pub fn of(pipeline: BuiltPipeline, library: Library) -> Builder {
+        Builder::new(move |settings| {
+            let mut made = Assembled::of(pipeline.clone(), library.clone());
+            settings.apply(&mut made.pipeline, &made.library, &[])?;
+            Ok(made)
+        })
+    }
+
+    /// What it builds given `settings`, the post effects of `chain` inserted before the output they
+    /// refine ([`Chain`]), the step closing it among them; `None`: no chain, not even that step.
+    /// Where the chain is refused, that step alone is inserted, where it can be, and why is said
+    /// ([`Assembled::unchained`]).
+    pub fn build(&self, settings: &Settings, chain: Option<&Chain>) -> Result<Assembled, String> {
+        let mut made = self.build.lock().unwrap_or_else(PoisonError::into_inner)(settings)?;
         *self.last.lock().unwrap_or_else(PoisonError::into_inner) = Some((made.pipeline.knobs.values(), made.library.clone()));
+        if let Some(chain) = chain {
+            chain.insert(&mut made);
+        }
         Ok(made)
     }
 
@@ -40,7 +56,7 @@ impl Builder {
         let last = self.last.lock().unwrap_or_else(PoisonError::into_inner).clone();
         match last.filter(|l| l.0 == values) {
             Some((_, library)) => Ok(library),
-            None => Ok(self.build(&Settings::building(&pipeline.knobs))?.library),
+            None => Ok(self.build(&Settings::building(&pipeline.knobs), None)?.library),
         }
     }
 }

@@ -209,6 +209,7 @@ use crate::{
 
 mod building;
 mod built;
+pub mod chain;
 mod conversion;
 pub mod generic;
 mod settings;
@@ -460,6 +461,11 @@ pub struct Assembled {
     pub library: Library,
     /// Those nodes by name, in the order they were defined.
     pub own: Vec<String>,
+    /// The node instances of the chain of post effects the builder inserted ([`Builder::build`]),
+    /// in order.
+    pub chained: Vec<String>,
+    /// Why that chain is not in it as given, where it was refused.
+    pub unchained: Option<String>,
 }
 
 /// A unit of a [`Pipeline`].
@@ -534,6 +540,11 @@ fn owned(names: &[&str]) -> Vec<String> {
 }
 
 impl Assembled {
+    /// `pipeline`, ready to compile with `library` as it is.
+    pub fn of(pipeline: BuiltPipeline, library: Library) -> Assembled {
+        Assembled { pipeline, library, own: vec![], chained: vec![], unchained: None }
+    }
+
     /// What the pipeline defines, its nodes and the choices it gives node instances, running the
     /// parts
     /// `runs` of the code ([`crate::far::Code`]), as the build derived them of its source. The
@@ -735,7 +746,7 @@ impl Pipeline {
             lib.choices_mut().extend(made.choices.iter().cloned());
         }
         let pipeline = self.built_with(Some(&lib))?;
-        Ok(Assembled { pipeline, library: lib, own: made.own.iter().map(|(n, _)| n.to_string()).collect() })
+        Ok(Assembled { own: made.own.iter().map(|(n, _)| n.to_string()).collect(), ..Assembled::of(pipeline, lib) })
     }
 
     /// A group: a value of the type of members named `ty`, its members given by

@@ -820,7 +820,7 @@ impl Isolated for RendererThread {
         let (settings, builder) = (settings.clone(), self.builder.clone());
         self.ask(move |_| {
             let b = builder.ok_or("it was built by no pipeline")?;
-            contained(|| b.build(&settings).map(|a| Reported::of(&a)))
+            contained(|| b.build(&settings, None).map(|a| Reported::of(&a)))
         })
     }
 

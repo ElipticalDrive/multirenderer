@@ -1,48 +1,20 @@
 //! The chain of post effects as the editor holds it: its own setting, not a pipeline's (no
-//! pipeline file holds it), kept with its other settings ([`crate::prefs::Kept::chain`]). It is
-//! the effects, in order, each a library node by its name with its knobs and its place
-//! ([`mr_parts::chain::Effect`]), the step closing it, which brings the picture to the view's size
-//! and is always there, and the pipeline output it refines where it names one ([`Setting`]); the
+//! pipeline file holds it), kept with its other settings ([`crate::prefs::Kept::chain`]) and given
+//! to the builder of every pipeline run ([`Chain`]). The
 //! changes the user makes to it are [`Change`]s, the same from the pane, a script and the kept
 //! lines.
-use mr_core::{BuiltPipeline, Library, pipeline::End};
-pub use mr_parts::chain::{Effect, closing, outputs};
+pub use mr_core::pipeline::chain::{Chain, Effect, closing, outputs};
+use mr_core::{BuiltPipeline, Library, pipeline::{End, chain::{carried, feeding}}};
 
-/// The chain as the editor holds it: its effects, in order, the step closing it (`None`: the first
-/// node that can, [`closing`]), and the pipeline output it refines by name (`None`: the only
-/// output of the type its first effect refines).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Setting {
-    pub effects: Vec<Effect>,
-    pub closing: Option<Effect>,
-    pub refines: Option<String>,
-}
-
-/// The chain holding nothing, the setting of a [`crate::session::Drive`] by default.
-static NONE: Setting = Setting { effects: Vec::new(), closing: None, refines: None };
-
-impl Default for &Setting {
-    fn default() -> Self {
-        &NONE
+/// The effect at place `at` of `chain`, the closing step's being the one after the last effect's.
+fn at<'a>(chain: &'a mut Chain, at: usize, lib: &Library) -> Result<&'a mut Effect, String> {
+    let len = chain.effects.len();
+    if at == len
+        && let Some(last) = chain.last(lib)
+    {
+        return Ok(chain.closing.insert(last));
     }
-}
-
-impl Setting {
-    /// The step closing the chain: the one chosen, or else the first of `lib` that can.
-    pub fn last(&self, lib: &Library) -> Option<Effect> {
-        self.closing.clone().or_else(|| closing(lib).first().map(|n| Effect::new(n, &[])))
-    }
-
-    /// The effect at place `at`, the closing step's being the one after the last effect's.
-    fn at(&mut self, at: usize, lib: &Library) -> Result<&mut Effect, String> {
-        let len = self.effects.len();
-        if at == len
-            && let Some(last) = self.last(lib)
-        {
-            return Ok(self.closing.insert(last));
-        }
-        self.effects.get_mut(at).ok_or(format!("the chain has no effect at {at} (it holds {len})"))
-    }
+    chain.effects.get_mut(at).ok_or(format!("the chain has no effect at {at} (it holds {len})"))
 }
 
 /// A change of the chain. A place is counted from 0, the closing step's the one after the last
@@ -98,8 +70,8 @@ impl Change {
 /// node is not in `lib`, where the closing step would be moved or taken out, and where a
 /// node would stand in the place of the closing step that cannot, or among the effects that
 /// closes a chain. The output and the units named are not held to a pipeline: the chain
-/// runs behind every pipeline opened, and one having none of that name refuses it as it runs.
-pub fn apply(setting: &mut Setting, change: &Change, lib: &Library) -> Result<(), String> {
+/// stands in every pipeline run, and one having none of that name refuses it as it runs.
+pub fn apply(setting: &mut Chain, change: &Change, lib: &Library) -> Result<(), String> {
     let len = setting.effects.len();
     let place = |at: usize| match at {
         _ if at < len => Ok(at),
@@ -121,11 +93,11 @@ pub fn apply(setting: &mut Setting, change: &Change, lib: &Library) -> Result<()
             setting.effects.insert(to, effect);
         }
         Change::Knob(at, knob, value) => {
-            let knobs = &mut setting.at(*at, lib)?.knobs;
+            let knobs = &mut self::at(setting, *at, lib)?.knobs;
             knobs.retain(|(k, _)| k != knob);
             knobs.extend(value.map(|v| (knob.clone(), v)));
         }
-        Change::Place(at, unit) => setting.at(*at, lib)?.place.clone_from(unit),
+        Change::Place(at, unit) => self::at(setting, *at, lib)?.place.clone_from(unit),
         Change::Closing(None) => setting.closing = None,
         Change::Closing(Some(name)) => {
             if !closing(lib).contains(&name.as_str()) {
@@ -141,7 +113,7 @@ pub fn apply(setting: &mut Setting, change: &Change, lib: &Library) -> Result<()
 /// The lines keeping `chain`: one `effect NAME KNOB=VALUE ...` per effect, in order, `effect-place
 /// UNIT` after one given a unit, `closing NAME KNOB=VALUE ...` and `closing-place UNIT` alike where
 /// the closing step is chosen, and `refines OUTPUT` where it names the output it refines.
-pub fn lines(chain: &Setting) -> String {
+pub fn lines(chain: &Chain) -> String {
     let line = |word: &str, e: &Effect| {
         let knobs = e.knobs.iter().map(|(k, v)| format!(" {k}={v}")).collect::<String>();
         let place = e.place.iter().map(|u| format!("{word}-place {u}\n")).collect::<String>();
@@ -152,7 +124,7 @@ pub fn lines(chain: &Setting) -> String {
 }
 
 /// Reads a line [`lines`] wrote into `chain`; `false`: it is no line of the chain's.
-pub fn line(chain: &mut Setting, words: &[&str]) -> Result<bool, String> {
+pub fn line(chain: &mut Chain, words: &[&str]) -> Result<bool, String> {
     match words {
         ["refines", output] => chain.refines = Some(output.to_string()),
         ["effect-place", unit] => chain.effects.last_mut().ok_or("a place of no effect")?.place = Some(unit.to_string()),
@@ -176,12 +148,12 @@ fn kept(name: &str, knobs: &[&str]) -> Result<Effect, String> {
 }
 
 /// Every node of `lib` a chain may hold among its effects (none that closes it), by name, with the
-/// type of its output carrying an input ([`mr_parts::chain::carried`]): the effect refines a value
+/// type of its output carrying an input ([`carried`]): the effect refines a value
 /// of that type.
 pub fn carriers(lib: &Library) -> Vec<(&'static str, String)> {
-    let carried = |n: &str| lib.node(n).and_then(|c| mr_parts::chain::carried(&c).map(|o| o.category_name()));
+    let refined = |n: &str| lib.node(n).and_then(|c| carried(&c).map(|o| o.category_name()));
     let closing = closing(lib);
-    lib.nodes().iter().filter(|(n, _)| !closing.contains(n)).filter_map(|(n, _)| Some((*n, carried(n)?))).collect()
+    lib.nodes().iter().filter(|(n, _)| !closing.contains(n)).filter_map(|(n, _)| Some((*n, refined(n)?))).collect()
 }
 
 /// A value the chain needs that no output of the pipeline gives, and the node outputs an edge
@@ -196,11 +168,10 @@ pub struct Missing {
 /// What `chain` needs that `graph` could give by an output more, each type once: the type its
 /// first effect refines where no output is of it, then every other input of an effect that
 /// neither an output nor a view feeding the refined output is of.
-pub fn missing(chain: &Setting, graph: &BuiltPipeline, lib: &Library) -> Vec<Missing> {
+pub fn missing(chain: &Chain, graph: &BuiltPipeline, lib: &Library) -> Vec<Missing> {
     let given = outputs(graph, lib);
     let parts: Vec<(&str, mr_core::Node)> = chain.effects.iter().filter_map(|e| Some((e.node.as_str(), lib.node(&e.node)?))).collect();
     let Some((first, c)) = parts.first() else { return vec![] };
-    let carried = mr_parts::chain::carried;
     let Some(refines) = carried(c).and_then(|o| c.inputs.iter().find(|i| i.name == o.carries[0])) else { return vec![] };
     let refined = match &chain.refines {
         Some(name) => given.iter().find(|(n, _)| n == name),
@@ -212,7 +183,7 @@ pub fn missing(chain: &Setting, graph: &BuiltPipeline, lib: &Library) -> Vec<Mis
         None if chain.refines.is_none() => needed.push((*first, refines.category_name())),
         None => {}
         Some((name, _)) => {
-            let fed = mr_parts::chain::feeding(graph, name);
+            let fed = feeding(graph, name);
             let views: Vec<&str> = graph.inputs.iter().filter(|i| fed.contains(&i.name)).map(|i| i.ty.as_str()).collect();
             for (effect, c) in &parts {
                 let Some(out) = carried(c) else { continue };

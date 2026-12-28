@@ -29,8 +29,9 @@
 //! built is handed to that ([`Isolated::build`], [`Isolated::take_pipeline`]), what runs going on;
 //! it is the document's as one built anew is.
 //!
-//! The chain of post effects ([`crate::chain`]) is nodes of the copy of the pipeline its pipeline's
-//! code is handed ([`appended`]), never of the document's or the session's own. Another chain is
+//! The chain of post effects ([`crate::chain`]) is a setting the builder of what runs is given
+//! ([`mr_core::pipeline::Builder::build`]): its effects are nodes of the pipeline run, never of the
+//! document's or the session's own. Another chain is
 //! another pipeline the running pipeline's code takes over ([`Isolated::take_pipeline`]), what runs
 //! going on; one it cannot take is compiled by a pipeline of its own. Its knobs are set as any
 //! node's. A frame that does not continue the last (the view or the world jumped) starts its nodes
@@ -52,9 +53,8 @@ use std::{
 };
 
 use mr_core::of_system::OF_SYSTEM;
-use mr_core::{Failure, BuiltPipeline, Invalid, Isolated, Knob, Library, Options, CompiledPipeline, RendererThread, Shot, Status, Why, Worker, compile::{Format, Output, said}, features::Supported, requested::Judgement, worker::Reported, pipeline::{EdgeSpec, End, InputSpec, InstanceSpec, Said as Setting, Settings}};
+use mr_core::{Failure, BuiltPipeline, Invalid, Isolated, Knob, Library, Options, CompiledPipeline, RendererThread, Shot, Status, Why, Worker, compile::{Format, Output, said}, features::Supported, requested::Judgement, worker::Reported, pipeline::{Assembled, Builder, EdgeSpec, End, InputSpec, InstanceSpec, Said as Setting, Settings, chain::Chain}};
 use mr_parts::{
-    chain::{Effect, appended},
     flown::Pose,
     host::{self, Diagnostic, Host},
     paced::Live,
@@ -121,8 +121,8 @@ pub struct Drive<'a> {
     pub cap: Option<f64>,
     pub want: Option<f64>,
     pub launch: Launch,
-    /// The chain of post effects run behind every pipeline.
-    pub chain: &'a crate::chain::Setting,
+    /// The chain of post effects inserted in every pipeline.
+    pub chain: &'a Chain,
 }
 
 /// The state of an open pipeline, always one of these.
@@ -1046,6 +1046,13 @@ pub struct Speed {
     pub worst: f64,
 }
 
+/// What the builder of `graph` of `lib` builds with `chain` in it: the pipeline is the document's as
+/// edited, so nothing else is set.
+fn with_chain(graph: &BuiltPipeline, lib: &Library, chain: &Chain) -> Assembled {
+    let built = Builder::of(graph.clone(), lib.clone()).build(&Settings::default(), Some(chain));
+    built.expect("no setting to refuse")
+}
+
 /// Why the chain of a source whose worker cannot be handed a pipeline is not shown.
 const UNHANDED: &str = "the pipeline running is its source's own, which cannot be handed another pipeline";
 
@@ -1083,8 +1090,8 @@ pub struct Session {
     shown: Option<Vec<String>>,
     /// Those taken in shared memory ([`Session::share`]).
     shared: Vec<String>,
-    /// The chain of post effects run behind its pipelines, and why it is not shown.
-    chain: crate::chain::Setting,
+    /// The chain of post effects inserted in its pipelines, and why it is not shown.
+    chain: Chain,
     unchained: Option<String>,
     /// The pipelines last looked at with the chain's nodes, or with its closing step alone, each
     /// without the knobs of its nodes, the options, and why it is refused.
@@ -1468,32 +1475,36 @@ impl Session {
         }
     }
 
-    /// `graph` with the chain's nodes behind it and those nodes; where the chain is refused, with
+    /// `graph` with the chain's nodes, as its builder inserts them
+    /// ([`mr_core::pipeline::Builder::build`]), and those nodes; where the chain is refused, with
     /// the step closing it alone, the reason said once; `graph` where that is refused too. One whose
     /// pipeline would be refused is refused here, so a chain never keeps a pipeline from running.
     fn chained(&mut self, graph: &BuiltPipeline, lib: &Library) -> (BuiltPipeline, Vec<String>) {
-        let effects = self.chain.effects.clone();
-        let mut made = self.behind(graph, lib, &effects);
-        self.unshown(made.as_ref().err().cloned());
-        if made.is_err() && !effects.is_empty() {
-            made = self.behind(graph, lib, &[]);
+        let alone = Chain { effects: vec![], ..self.chain.clone() };
+        let mut why = None;
+        for chain in [self.chain.clone(), alone] {
+            let made = with_chain(graph, lib, &chain);
+            let refused = self.chain_refused(graph, &made.pipeline, lib);
+            why = why.or(made.unchained).or(refused.clone());
+            if refused.is_none() {
+                self.unshown(why);
+                return (made.pipeline, made.chained);
+            }
         }
-        let made = made.unwrap_or_else(|_| graph.clone());
-        let instances = made.instances[graph.instances.len()..].iter().map(|n| n.id.clone()).collect();
-        (made, instances)
+        self.unshown(why);
+        (graph.clone(), vec![])
     }
 
-    /// `graph` with `effects` and the step closing the chain behind it, or why it is refused.
-    fn behind(&mut self, graph: &BuiltPipeline, lib: &Library, effects: &[Effect]) -> Result<BuiltPipeline, String> {
-        let g = appended(graph, lib, effects, self.chain.closing.as_ref(), self.chain.refines.as_deref())?;
-        if g == *graph {
-            return Ok(g);
+    /// Why `g`, which is `graph` with the chain's nodes, would be refused, if it would.
+    fn chain_refused(&mut self, graph: &BuiltPipeline, g: &BuiltPipeline, lib: &Library) -> Option<String> {
+        if g == graph {
+            return None;
         }
         let options = self.around.options;
         let mut form = g.clone();
         form.instances.iter_mut().for_each(|n| n.knobs.clear());
         if !self.looked.iter().any(|l| (&l.0, l.1) == (&form, options)) {
-            let mut refused = CompiledPipeline::refused(&g, lib, options);
+            let mut refused = CompiledPipeline::refused(g, lib, options);
             // Not for the chain: what the pipeline alone is refused for (it is the
             // pipeline's to say), as a source's own nodes, which run in its worker.
             if !refused.is_empty() {
@@ -1503,16 +1514,16 @@ impl Session {
             self.looked.truncate(1);
             self.looked.insert(0, (form.clone(), options, (!refused.is_empty()).then(|| said(&refused))));
         }
-        match self.looked.iter().find(|l| (&l.0, l.1) == (&form, options)).and_then(|l| l.2.clone()) {
-            Some(why) => Err(why),
-            None => Ok(g),
-        }
+        self.looked.iter().find(|l| (&l.0, l.1) == (&form, options)).and_then(|l| l.2.clone())
     }
 
     /// Why a pipeline's code of `of` that can be handed no pipeline is not all the user asked for,
     /// if so: the chain holds effects, or its closing step is needed.
     fn unhanded_chain(&self, of: &BuiltPipeline, lib: &Library) -> Option<String> {
-        let closed = || appended(of, lib, &[], self.chain.closing.as_ref(), self.chain.refines.as_deref()).map_or(true, |g| g != *of);
+        let closed = || {
+            let made = with_chain(of, lib, &self.chain);
+            made.unchained.is_some() || !made.chained.is_empty()
+        };
         (!self.chain.effects.is_empty() || closed()).then(|| UNHANDED.into())
     }
 

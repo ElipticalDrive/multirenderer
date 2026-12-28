@@ -220,7 +220,7 @@ pub struct Kept {
     /// The hint line hidden.
     pub hints_off: bool,
     /// The chain of post effects ([`crate::chain`]).
-    pub chain: crate::chain::Setting,
+    pub chain: crate::chain::Chain,
 }
 
 impl Kept {

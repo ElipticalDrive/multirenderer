@@ -16,7 +16,7 @@ Files:
 - [The view](the-view.md): the rendered picture and flying in it
 - [Status, Library and Log](status-library-and-log.md): the Status, Library and Log panes
 - [Keys and gestures](keys-and-gestures.md): every key, gesture and menu item
-- [Post effects](post-effects.md): effects after the pipeline
+- [Post effects](post-effects.md): effects on what a pipeline gives
 - [Preferences and what is kept](preferences-and-what-is-kept.md): preferences and the files written
 - [The script hook](the-script-hook.md): driving the editor by a script
 - [What it does not do](what-it-does-not-do.md): its limits

@@ -873,7 +873,7 @@ pub fn serve_given<E: Into<Unmade>, F: Into<Unmade>>(
     mut compile: impl FnMut(&Assembled) -> Result<CompiledPipeline, F> + Send + 'static,
 ) -> Result<(), String> {
     serving(Arc::default(), build, move |source, pipeline, builder| match pipeline {
-        Some(g) => compile(&Assembled { pipeline: g.clone(), library: builder.library(g)?, own: vec![] }).map_err(Into::into),
+        Some(g) => compile(&Assembled::of(g.clone(), builder.library(g)?)).map_err(Into::into),
         None => make(source).map_err(Into::into),
     })
 }
@@ -900,9 +900,9 @@ pub fn serve_built<E: Into<Unmade>>(
         assembled
     };
     serving(built, build, move |_, pipeline, builder| {
-        let assembled = builder.build(&settings)?;
+        let assembled = builder.build(&settings, None)?;
         match pipeline {
-            Some(g) => compile(&Assembled { pipeline: g.clone(), library: builder.library(g)?, own: assembled.own }).map_err(Into::into),
+            Some(g) => compile(&Assembled { own: assembled.own, ..Assembled::of(g.clone(), builder.library(g)?) }).map_err(Into::into),
             None => compile(&assembled).map_err(Into::into),
         }
     })

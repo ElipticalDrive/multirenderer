@@ -1061,7 +1061,7 @@ fn caller(
         return;
     }
     let made = move |_: &str| -> Result<CompiledPipeline, Unmade> {
-        compile(&Assembled { pipeline: pipeline.clone(), library: built.library.clone(), own: built.own.clone() })
+        compile(&Assembled { own: built.own.clone(), ..Assembled::of(pipeline.clone(), built.library.clone()) })
     };
     let more = move |kind: u32, m: &mut In, renderer: &RendererThread| match kind {
         worker::TOLD => {

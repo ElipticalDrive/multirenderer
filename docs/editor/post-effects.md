@@ -1,13 +1,14 @@
 ## Post effects
 
-The chain of post effects (which ones, in what order, their knobs) is a setting of the editor,
-not of a pipeline. The Post effects pane lists it in order: per effect its node, buttons moving
-it earlier or later and removing it, and its knobs as rows like every other knob's. `add an
-effect` offers the nodes refining a value of a type the shown pipeline's outputs give (the
-type its output carrying an input is of). `refines` names the pipeline output the chain refines,
-among the shown pipeline's outputs of the type its first effect refines; named none, it refines the
-only output of that type, and where several are, the chain is refused naming them. The chain is
-given the view that output's pixels are of (traced by the pipeline's edges), not every view.
+The chain of post effects (which ones, in what order, their knobs) is a setting of the editor, not
+of a pipeline: the builder of a pipeline inserts them before the output they refine. The Post
+effects pane lists it in order: per effect its node, buttons moving it earlier or later and removing
+it, and its knobs as rows like every other knob's. `add an effect` offers the nodes refining a value
+of a type the shown pipeline's outputs give (the type its output carrying an input is of). `refines`
+names the pipeline output the chain refines, among the shown pipeline's outputs of the type its
+first effect refines; named none, it refines the only output of that type, and where several are,
+the chain is refused naming them. The chain is given the view that output's pixels are of (traced by
+the pipeline's edges), not every view.
 
 A last step is always there and is neither moved nor removed: it brings the picture to the size of
 the view. A pipeline may make its picture for a second view of its own, smaller to render less, or

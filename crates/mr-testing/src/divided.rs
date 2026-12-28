@@ -1,7 +1,7 @@
-//! The divided form of a chain of post effects ([`mr_parts::chain`]): the chain run after the
+//! The divided form of a chain of post effects ([`mr_core::pipeline::chain`]): the chain run after the
 //! pipeline as a compiled pipeline of its own, compiled from a pipeline made of the chain and of
 //! the types it is given, on the values the first compiled pipeline gave out. What the chain as nodes behind
-//! the pipeline ([`mr_parts::chain::appended`]) is held to: the inputs are found by the same rules.
+//! the pipeline ([`mr_core::pipeline::Builder::build`]) is held to: the inputs are found by the same rules.
 //!
 //! A value given from an input node of the pipeline is given as that node states it: with every
 //! knob of its type needing recompilation ([`mr_core::InputKnob::recompiles`]) at the value it has
@@ -10,7 +10,7 @@ use mr_core::compile::Output;
 use mr_core::input::InputElement;
 use mr_core::pipeline::{self, Input, Pipeline};
 use mr_core::{BuiltPipeline, Library, Options, Port, CompiledPipeline};
-use mr_parts::chain::{Effect, carried, feeding, refined};
+use mr_core::pipeline::chain::{Effect, carried, feeding, refined};
 
 /// A value the chain is given: an input node's name in the chain's pipeline, its element and
 /// words.

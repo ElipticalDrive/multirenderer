@@ -45,7 +45,7 @@ copy, its first edit making your own).
 | `source-keep` | `file/mine` | its source's file changed on disk under unsaved text: take the file's, or keep the text typed (saving then writes it over the file's) |
 | `preferences` | `on/off` | the preferences window |
 | `heard` |  | take the notice of a start away |
-| `chain-add` | `NAME` | the node NAME at the end of the chain of post effects run behind the pipelines (the editor's setting) |
+| `chain-add` | `NAME` | the node NAME at the end of the chain of post effects inserted in the pipelines (the editor's setting) |
 | `chain-remove` | `N` | the chain's Nth post effect taken out (from 0) |
 | `chain-move` | `N N` | the chain's post effect at the first place moved to the second |
 | `chain-knob` | `N NAME VALUE` | a knob of the chain's Nth post effect set (`-`: back at its default) |

@@ -1,36 +1,34 @@
 # Post-processing
 
-### G7 Post effects are run by the pipeline's code, after the pipeline
+### G7 Post effects are nodes the builder inserts before the output they refine
 
-- Post-processing is no part of the renderer's pipeline (owner, 2026-12-09). Every post effect is a
-  library node, checked against its reference as every node is; the pipeline's code runs them after
-  the pipeline, in the order the user chose, on what the pipeline gives out at its output nodes.
+- Every post effect is an ordinary node of the pipeline: a library node under the same rules as any
+  other (typed inputs, devices, knobs), checked against its reference. The builder inserts them, in
+  the order the user chose, before the output they refine; no program runs any after the pipeline
+  (architect, 2026-12-27).
 - Post-processing refines the constructed image and is no part of generating it. Compositing
-  constructs the image, so it is rendering, inside the pipeline. A post effect needs either the
-  present outputs alone or also information over time: temporal refinement is post-processing, its
-  history held as below (owner, 2026-12-09).
-- An aim reached by taking more samples while the image is made is generating, so a node of the
-  pipeline; reached by working on the finished image, it is a post effect (owner, 2026-12-09).
+  constructs the image, so it is rendering. A post effect needs either the present outputs alone or
+  also information over time: temporal refinement is post-processing, its history held as below
+  (owner, 2026-12-09).
+- An aim reached by taking more samples while the image is made is generating; reached by working on
+  the finished image, it is a post effect (owner, 2026-12-09).
 - One post-processing step is always there: bringing the renderer's output to the view's size by
   resampling. So a pipeline may give an image of another resolution or sample count, and that step
   brings it to the view's; the resolve of a multisampled image is this step (owner, 2026-12-09).
   Fitting the result to a display is not part of it ([Boundary](boundary.md)).
 - **◇** The resampling step is a post effect like any (a checked library node, exchangeable),
   the one that cannot be absent.
-- The divisions the description states (pipeline, post effect, mapping to a display) are of the
+- The divisions the description states (rendering, post effect, mapping to a display) are of the
   description, as the lines between nodes are ([P5]): what is compiled may merge across them,
   whichever is faster, as long as it is functionally identical (owner, 2026-12-09).
 - **◇** That it is functionally identical is shown as fusing is: the merged form against the divided
   one; the checking of a pipeline stays at its outputs in the divided form.
-- A post effect is a node under the same rules as any other (typed inputs, devices, knobs, a
-  reference), only run by the pipeline's code instead of the pipeline (owner, 2026-12-09).
-- The chain of post effects (which ones, in what order, their knobs) is a setting of whatever uses
-  the renderer (the Rust program around it, the worker, a viewer), outside the renderer: no part
-  of the renderer holds it, and whatever uses it may keep it with its own local state (owner,
-  2026-12-09).
-- **◇** The boundary hands the chain the pipeline's whole view: the view's type with every part
-  given on demand, not only the parts the pipeline reads, so a post effect reading a part no node of
-  the pipeline reads is not refused for it.
+- The chain of post effects (which ones, in what order, their knobs) is a setting given to the
+  builder, as knobs are, by whatever uses the renderer (the Rust program around it, a viewer), which
+  may keep it with its own local state; no pipeline's code states it (owner, 2026-12-09; architect,
+  2026-12-27).
+- **◇** The view handed in may hold every part its type gives on demand, not only the parts the
+  pipeline reads without the chain, so a post effect reading another is not refused for it.
 - **◇** The chain's output replaces, in the view, the pipeline output it refined; the bare output
   stays selectable beside it, by the means that choose any other output shown.
 - A temporal post effect's history is held by the pipeline, one per post effect, and restarted when

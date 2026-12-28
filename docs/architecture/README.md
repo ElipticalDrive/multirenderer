@@ -46,7 +46,7 @@ holds a section and never states it. A cost that grows is a warning, never an er
 | [Vocabulary](vocabulary.md) | what each term means, and the words retired | O2–O13, O15–O24 |
 | [The pipeline's code and its pipeline](pipeline.md) | the Rust program that builds and runs the pipeline, its host and workers, and how nodes are wired | G1–G5, R1–R12, X2 |
 | [The boundary](boundary.md) | input and output nodes, the view, and the one form colour leaves the renderer in | G6, G9–G10, G19, G34 |
-| [Post-processing](post-processing.md) | the post effects the pipeline's code runs after the pipeline | G7 |
+| [Post-processing](post-processing.md) | the post effects the builder inserts before the output they refine | G7 |
 | [The world](world.md) | the world as one edge, and how its regions are loaded while the renderer runs | G8, G22–G23, G25–G33, G35 |
 | [What the world holds](world-parts.md) | the world's lights, what a point sees of them, its media and its textures | F9, G20–G21, G24 |
 | [Timing](timing.md) | when an edge's value arrives: sections, groups, late and asynchronous edges | G11–G18 |

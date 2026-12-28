@@ -22,7 +22,7 @@ pub fn white(pipeline: &BuiltPipeline, lib: &Library, output: &str) -> f64 {
         let port = input::stored_type(lib, &instance.ty).ok()?;
         input::knobs(&port, &instance.fields).into_iter().find(|(k, _)| k.knob.name == WHITE).map(|k| k.1)
     };
-    WHITE_POINT + crate::chain::viewed(pipeline, lib, output).into_iter().find_map(offset).unwrap_or(0.0)
+    WHITE_POINT + mr_core::pipeline::chain::viewed(pipeline, lib, output).into_iter().find_map(offset).unwrap_or(0.0)
 }
 
 /// How a display turns its codes into light, read the other way: the code of a light, and the form

@@ -12,10 +12,10 @@ use std::{fs, path::Path, process::ExitCode, time::Instant};
 use mr_core::{
     BUILDS_LIMIT, Cache, DATA_LIMIT, EdgeHow, BuiltPipeline, Isolated, Library, Options, CompiledPipeline, Unmade, Worker, compile::Output, kept_limit,
     on_disk, remove_kept,
-    pipeline::{Assembled, Settings}, worker,
+    pipeline::{Assembled, Builder, Settings, chain::Chain}, worker,
 };
 use mr_parts::{
-    Asked, Fed, Feeder, chain,
+    Asked, Fed, Feeder,
     sink::{self, Sink},
 };
 
@@ -405,32 +405,24 @@ fn shipped(name: &str) -> Result<mr_parts::Written, String> {
     })
 }
 
+/// What the shipped renderer named `name` builds given `settings`, the chain of post effects in it
+/// holding no effect: the step alone that brings a picture of another size to the view's.
+fn built(name: &str, settings: &Settings) -> Result<Assembled, String> {
+    let of = shipped(name)?;
+    Builder::new(move |settings| of.assembled_with(settings)).build(settings, Some(&Chain::default()))
+}
+
 /// The pipeline of the shipped renderer named `name`, given the settings given, as compiled
 /// ([`asked`]).
 fn pipeline(name: &str) -> Result<BuiltPipeline, String> {
-    let made = shipped(name)?.assembled_with(&settings()?)?;
-    Ok(asked(&made.pipeline, &made.library)?.0.pipeline)
+    let made = built(name, &settings()?)?;
+    Ok(asked(&made.pipeline, &made.library)?.pipeline)
 }
 
-/// `pipeline`, of `library`, as compiled ([`readied`]), fed by the worlds the arguments choose.
-fn asked(pipeline: &BuiltPipeline, library: &Library) -> Result<(Asked, Option<String>), String> {
-    Ok(readied(pipeline, library, &feeder(&mr_parts::inputs_asking(pipeline, library))?))
-}
-
-/// `pipeline`, of `library`, its views asking for what the worlds of `feeder` use where they say
-/// nothing ([`Feeder::asked`]), and the chain of post effects behind it ([`chain::appended`], as
-/// the editor's): no effect, the step alone that brings a picture of another size to the view's.
-/// It is what is compiled, and what its inputs are fed by. Where the chain is refused it stands
-/// without, and why is given beside.
-fn readied(pipeline: &BuiltPipeline, library: &Library, feeder: &Feeder) -> (Asked, Option<String>) {
-    let mut asked = feeder.asked(pipeline, library);
-    match chain::appended(&asked.pipeline, library, &[], None, None) {
-        Ok(chained) => {
-            asked.pipeline = chained;
-            (asked, None)
-        }
-        Err(why) => (asked, Some(why)),
-    }
+/// `pipeline`, of `library`, its views asking for what the worlds the arguments choose use where
+/// they say nothing ([`Feeder::asked`]): what is compiled, and what its inputs are fed by.
+fn asked(pipeline: &BuiltPipeline, library: &Library) -> Result<Asked, String> {
+    Ok(feeder(&mr_parts::inputs_asking(pipeline, library))?.asked(pipeline, library))
 }
 
 /// The pipeline of the renderer named `name` compiled with the options and knobs given, with the
@@ -447,10 +439,10 @@ fn compile_timed(name: &str, timed: bool) -> Result<(BuiltPipeline, CompiledPipe
     let mut given = settings()?;
     let at = words.next().unwrap_or_default();
     given.0.extend(Settings::parse(words)?.0);
-    let made = shipped(at)?.assembled_with(&given)?;
-    let (asked, unchained) = asked(&made.pipeline, &made.library)?;
+    let made = built(at, &given)?;
+    let asked = asked(&made.pipeline, &made.library)?;
     asked.said().iter().for_each(|l| eprintln!("{name}: {l}"));
-    unchained.iter().for_each(|why| eprintln!("{name}: the chain of post effects is not shown: {why}"));
+    made.unchained.iter().for_each(|why| eprintln!("{name}: the chain of post effects is not shown: {why}"));
     let compiled = compile_in(name, &asked.pipeline, &made.library, timed).map_err(|u| {
         let without = asked.without(&u.invalid).map_or(String::new(), |w| format!("\n  {w}"));
         Unmade::new(u.text + &without, u.invalid)
@@ -1178,6 +1170,7 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mr_core::pipeline::chain::bare;
 
     /// A node's line names the corner cases it is not tested at, here of one not saying what
     /// it gives there, behind the reference it names; of one fully tested, that reference alone.
@@ -1244,15 +1237,17 @@ mod tests {
         assert!(kept == image(r.shoot_with(vec![], vec![], true).wait().unwrap()), "a later frame shows more");
     }
 
-    /// A pipeline making its picture at half the view's size is compiled with the step closing the
+    /// A pipeline making its picture at half the view's size is built with the step closing the
     /// chain: the file its output is written to is of the view's size, and the picture as made
     /// stays beside it, of its own size, going nowhere unless connected.
     #[test]
     fn a_picture_of_half_the_size_is_written_at_the_views() {
         let (library, half) = mr_testing::scaled::scaled(&mr_testing::pipeline("spine"), 0.5);
         let feeder = Feeder::of_world(&mr_parts::inputs_asking(&half, &library), mr_testing::tests_world()).unwrap();
-        let (asked, unchained) = readied(&half, &library, &feeder);
-        assert_eq!(unchained, None);
+        let built = |g: &BuiltPipeline, lib: &Library| Builder::of(g.clone(), lib.clone()).build(&Settings::default(), Some(&Chain::default())).unwrap();
+        let made = built(&half, &library);
+        assert_eq!(made.unchained, None);
+        let asked = feeder.asked(&made.pipeline, &library);
         let size = [64, 40];
         let mut compiled = mr_testing::made(&asked.pipeline, &library, Options::default()).expect("the CPU alone");
         let outputs = mr_testing::outputs_at(&mut compiled, size).unwrap();
@@ -1267,14 +1262,13 @@ mod tests {
         let alone = written(&[]);
         headed(&alone[0], "P6\n64 40\n");
         assert_eq!(alone.len(), 1, "the picture as made goes nowhere");
-        let both = written(&[(chain::bare(&half.outputs[0].0), Sink::File(dir.join("bare.ppm")))]);
+        let both = written(&[(bare(&half.outputs[0].0), Sink::File(dir.join("bare.ppm")))]);
         assert_eq!(both.len(), 2);
         headed(&both[1], "P6\n32 20\n");
         let _ = fs::remove_dir_all(&dir);
 
         // At the view's size there is nothing to bring, and no node.
         let whole = mr_testing::pipeline("spine");
-        let (asked, _) = readied(&whole, &mr_parts::library(), &feeder);
-        assert_eq!(asked.pipeline.instances, whole.instances);
+        assert_eq!(built(&whole, &mr_parts::library()).pipeline, whole);
     }
 }
