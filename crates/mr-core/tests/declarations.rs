@@ -70,6 +70,7 @@ fn a_declaration_of_only_the_required_fields_equals_the_one_written_in_full() {
         outputs: vec![Port::of::<u32>(Out::out.name())],
         knobs: vec![KnobDecl { name: "k", default: Some(1.0), doc: "", ..KnobDecl::NONE }],
         files: vec![],
+        uses: None,
         functions: vec![FnDecl {
             name: "give",
             domain: Domain::Once,

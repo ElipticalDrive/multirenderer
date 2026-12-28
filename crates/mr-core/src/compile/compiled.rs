@@ -7,6 +7,7 @@ use crate::{
     asynchronous::{self, Arrival, Feed, Lines, Producer},
     backend::Plan,
     gate,
+    model::Domain,
     pipeline::BuiltPipeline,
     far::{Fault, Lost},
     input::InputSet,
@@ -102,6 +103,7 @@ pub(crate) struct Featured<'a> {
 /// ([`crate::asking::wired`]) and each node instance of it made with its strategies
 /// ([`crate::strategy::with_strategies`]), picked by the knobs `knobs` set since it was stated.
 pub(crate) fn featured<'a>(pipeline: &BuiltPipeline, lib: &'a Library, knobs: &[Knob]) -> Featured<'a> {
+    let pipeline = &*crate::features::as_used(pipeline, lib);
     let (of_siblings, mut refused) = super::siblings::chosen(pipeline, lib);
     let pipeline = of_siblings.as_ref().unwrap_or(pipeline);
     let (told, wrong) = crate::asking::wired(pipeline, lib);
@@ -305,6 +307,7 @@ impl CompiledPipeline {
         lib: &Library,
         options: Options,
     ) -> Result<CompiledPipeline, Vec<Invalid>> {
+        let pipeline = &*crate::features::as_used(pipeline, lib);
         let (set, mut refused) = super::switch::stated(pipeline, lib);
         let made = || {
             compiling(pipeline, || CompiledPipeline::gathered(pipeline, lib, options, None, To::Make)?.expect("made").starts())
@@ -977,6 +980,9 @@ impl CompiledPipeline {
                     true => hands_on.iter().copied().filter(|&n| crate::gate::sends(&*dynamic[n])).collect(),
                     false => HashSet::new(),
                 };
+                let stored = |n: &usize| plan.instances[*n].decl.functions.iter().all(|f| f.domain != Domain::Open);
+                let holds = |n: &usize| arrivals.iter().any(|a| a.holds && a.instance == plan.instances[*n].id);
+                let holding = (0..dynamic.len()).filter(holds).filter(stored).collect();
                 hands_on.extend((0..dynamic.len()).filter(|&n| dynamic[n].hands_on()));
                 let handles = handles(&plan, &engines, &exec, &states, &dynamic, &mut native_open, observed);
                 let bound = bound(pipeline, &ends);
@@ -1050,6 +1056,7 @@ impl CompiledPipeline {
                     across,
                     hands_on,
                     crossed_once,
+                    holding,
                     handles,
                     source: Source::Part,
                     features: vec![],

@@ -379,13 +379,13 @@ impl Given {
     }
 }
 
-/// A pipeline whose views ask for what the worlds fed to it use ([`Feeder::asked`]).
+/// A pipeline whose views ask for what the worlds fed to it and made in it use ([`Feeder::asked`]).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Asked {
     /// The pipeline, each feature a view says nothing of asked for (1) where a world uses it,
     /// else not (0); what a view says stays.
     pub pipeline: BuiltPipeline,
-    /// Each world fed, by name, with the features it uses at its settings.
+    /// Each world fed or made inside, by name, with the features it uses at its settings.
     pub uses: Vec<(&'static str, BTreeSet<&'static str>)>,
     /// What is asked for that no view said: input node, feature.
     pub requested: Vec<(String, &'static str)>,
@@ -399,12 +399,12 @@ impl Asked {
         Asked { pipeline: pipeline.clone(), ..Asked::default() }
     }
 
-    /// Whether a world fed uses `feature`.
+    /// Whether one of the worlds uses `feature`.
     pub fn used(&self, feature: &str) -> bool {
         self.uses.iter().any(|u| u.1.contains(feature))
     }
 
-    /// The worlds fed using `feature`, by name.
+    /// The worlds using `feature`, by name.
     pub fn using(&self, feature: &str) -> String {
         self.uses.iter().filter(|u| u.1.contains(feature)).map(|u| u.0).collect::<Vec<_>>().join(", ")
     }
@@ -552,14 +552,16 @@ impl Feeder {
         self.fed.iter().filter(|f| is(&f.input, input)).find_map(|f| f.world)
     }
 
-    /// `pipeline`, of `lib`, its views asking for what the worlds fed use, at their settings: for
+    /// `pipeline`, of `lib`, its views asking for what the worlds fed and those made inside use, at
+    /// their settings: for
     /// each input whose type states features ([`mr_core::Parts::stated`](field@mr_core::Parts::stated)),
     /// each it says nothing of is asked for where a world uses it, whether the pipeline
     /// supports it or not (one that does not is then refused, naming it), else not. The one place
     /// that default is made: whoever chooses the worlds compiles what this gives.
     pub fn asked(&self, pipeline: &BuiltPipeline, lib: &Library) -> Asked {
         let set = self.clock.time().worlds.clone();
-        let uses = self.worlds.iter().zip(&set).map(|((name, world), set)| (*name, world.features_at(&set.values))).collect();
+        let fed = self.worlds.iter().zip(&set).map(|((name, world), set)| (*name, world.features_at(&set.values)));
+        let uses = fed.chain(mr_core::features::used_inside(pipeline, lib)).collect();
         let mut asked = Asked { uses, ..Asked::bare(pipeline) };
         let mut inputs = std::mem::take(&mut asked.pipeline.inputs);
         for i in &mut inputs {
@@ -1107,14 +1109,23 @@ mod tests {
     fn a_value_that_is_no_change_is_not_given_again() {
         let world = crate::worlds()[0].0;
         let lib = crate::library();
-        let pipelines = crate::pipelines().into_iter().map(|p| crate::inputs_of(&p.built().unwrap()));
-        let feeders = pipelines.map(|inputs| (Feeder::of_world(&inputs, world).unwrap(), inputs));
+        // A shipped pipeline reading a world's cells, which are changes, and more of it, the world it
+        // holds an input node of the same name.
+        let mut g = crate::pipelines()[0].built().unwrap();
+        let made: Vec<String> = g.instances.iter().filter(|n| crate::worlds().iter().any(|w| w.0 == n.node)).map(|n| n.id.clone()).collect();
+        g.instances.retain(|n| !made.contains(&n.id));
+        for from in g.edges.iter_mut().map(|e| &mut e.from).filter(|from| made.contains(&from.instance)) {
+            from.port = mr_core::pipeline::INPUT_PORT.into();
+        }
+        let handed = |name| mr_core::pipeline::InputSpec { name, ty: "world".into(), fields: vec![], knobs: vec![], places: Default::default() };
+        g.inputs.extend(made.into_iter().map(handed));
+        let inputs = crate::inputs_of(&g);
+        let mut feeder = Feeder::of_world(&inputs, world).unwrap();
         let changes = |f: &Feeder, inputs: &[(String, String)]| -> Vec<String> {
             let of = |g: &Given| inputs.iter().find(|i| i.0 == g.input).and_then(|i| mr_core::input::stored_type(&lib, &i.1).ok());
             f.fed.iter().filter(|g| of(g).is_some_and(|p| p.changes.is_some())).map(|g| g.input.clone()).collect()
         };
-        let both = |f: &(Feeder, Vec<(String, String)>)| (1..f.0.fed.len()).contains(&changes(&f.0, &f.1).len());
-        let (mut feeder, inputs) = feeders.into_iter().find(both).expect("a pipeline reading changes and more of its world");
+        assert!((1..feeder.fed.len()).contains(&changes(&feeder, &inputs).len()), "changes and more: {inputs:?}");
         let fed: Vec<String> = feeder.fed.iter().map(|f| f.input.clone()).collect();
         feeder.anew(&fed);
         assert!(feeder.given(false, vec![]).is_empty(), "before the first tick there is no world");

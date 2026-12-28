@@ -92,7 +92,7 @@ impl CompiledPipeline {
     /// pipeline may define other nodes ([`crate::pipeline::Builder::library`]).
     pub fn take_pipeline_in(&mut self, pipeline: &BuiltPipeline, lib: &Library) {
         self.caller.took = None;
-        self.caller.handed = Some(Handed { pipeline: Box::new(pipeline.clone()), lib: lib.clone(), compiling: None });
+        self.caller.handed = Some(Handed { pipeline: Box::new(crate::features::as_used(pipeline, lib).into_owned()), lib: lib.clone(), compiling: None });
         self.follow_lost(None, false);
         self.follow_handed(false);
     }

@@ -278,11 +278,10 @@ fn a_state_is_held_under_one_number_and_changes_are_counted_once() {
         ask(&mut p, 1);
         let made = MADE.get();
         ask(&mut p, 5);
-        // A state held is in its slot already: nothing is made of its stored form again, where
-        // changes, of which none are held, are made empty each run. (The slow reader's own value
-        // arrives anew each run, a copy each.)
+        // A state held is in its slot already, and none of changes is none still: nothing is made of
+        // the stored form again. (The slow reader's own value arrives anew each run, a copy each.)
         let again = MADE.get() - made;
-        assert_eq!(again, if changes { 10 } else { 5 }, "changes {changes}: copies in five runs");
+        assert_eq!(again, 5, "changes {changes}: copies in five runs");
         let still = logs.lock().unwrap()[SLOW].clone();
         let held = &still[still.len() - 5..];
         assert!(held[0][1] > 0, "changes {changes}: a value arrived: {still:?}");

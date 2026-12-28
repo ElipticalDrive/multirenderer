@@ -22,6 +22,9 @@
 //! not known yet, so the function runs: nothing is read back or waited for to know it. Left out is
 //! a function an output of which is itself of changes: what that holds where it is not run is
 //! stated nowhere, and the last run's would be a change given twice.
+//! The system's node instance handing on what an asynchronous producer made is such a function where
+//! it holds what arrived last: in a run nothing arrived in, its states stand and its changes are
+//! none, so what reads its states alone does not run for the changes given beside them.
 //! One that has to run regardless (it counts its runs, or reads its own last output over a late
 //! edge that may stand still) states itself not pure.
 //!
@@ -165,6 +168,13 @@ impl CompiledPipeline {
         if !same || !written.iter().all(|&s| self.of_changes(s) || self.last[s].native.is_some() || !self.last[s].held.is_empty()) {
             return false;
         }
+        self.gives_again(written);
+        self.unchanged.kept_runs.push((n, f));
+        true
+    }
+
+    /// The slots `written` hold what the last run left there; those of changes, none.
+    fn gives_again(&mut self, written: Vec<usize>) {
         for s in written {
             self.slots[s] = std::mem::take(&mut self.last[s]);
             if self.of_changes(s) && !self.holds_none(s) {
@@ -174,8 +184,6 @@ impl CompiledPipeline {
                 self.counts().kept_slots.push(s);
             }
         }
-        self.unchanged.kept_runs.push((n, f));
-        true
     }
 
     /// Whether function `f` of node instance `n` runs now. If not, its outputs take the last run's
@@ -197,7 +205,9 @@ impl CompiledPipeline {
         }
         let decl = &self.plan.instances[n].decl.functions[f];
         let once = self.crossed_once.contains(&n) && self.changes_read(n, f).next().is_none();
-        let free = (decl.pure || once)
+        // Holding what arrived, and given nothing new (its mark stands): the same again.
+        let holds = self.unchanged.skips && self.holding.contains(&n);
+        let free = (decl.pure || once || holds)
             && !self.unchanged.all
             && self.exec[n].len() == 1
             && !self.over_gates.iter().any(|c| c.gate == n)
@@ -225,9 +235,13 @@ impl CompiledPipeline {
             if !self.unchanged.skips && !once {
                 return self.runs_uncounted(n, f);
             }
-            for s in written {
-                self.slots[s] = std::mem::take(&mut self.last[s]);
-                self.counts().kept_slots.push(s);
+            if holds {
+                self.gives_again(written);
+            } else {
+                for s in written {
+                    self.slots[s] = std::mem::take(&mut self.last[s]);
+                    self.counts().kept_slots.push(s);
+                }
             }
             self.unchanged.kept_runs.push((n, f));
             return false;

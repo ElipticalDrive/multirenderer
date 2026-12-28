@@ -56,6 +56,10 @@
 //! running. No node instance is made twice for a feature: a feature wanted both ways in one
 //! pipeline is two view inputs, each followed by node instances of its own.
 //!
+//! What a node makes may use features too, as it states by its knobs ([`Node::uses`]): of each that
+//! some node instance's uses, a view saying nothing requests it, supported or not ([`as_used`]), so
+//! no pipeline states them by hand; one saying 0 does without.
+//!
 //! A feature of the set a view states switchable at run time is switched by its knob with no
 //! recompilation: each combination near the present one is compiled apart, folded as here
 //! ([`crate::compile::Switching`]).
@@ -63,6 +67,7 @@
 //! Which of the features requested the values shown use is asked of [`used`].
 //!
 //! A view's knob of the system itself changes no picture and is none of these: [`crate::of_system`].
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 mod ungiven;
@@ -364,6 +369,41 @@ fn views<'g>(pipeline: &'g BuiltPipeline, lib: &Library, instance: &str) -> Vec<
     fed.map(|i| (i, stated_by(lib, &i.ty))).filter(|(_, s)| !s.is_empty()).collect()
 }
 
+/// The features used by the values of each node instance of `pipeline` that states them
+/// ([`Node::uses`]), at the knobs the pipeline states, by the node's name.
+pub fn used_inside(pipeline: &BuiltPipeline, lib: &Library) -> Vec<(&'static str, BTreeSet<&'static str>)> {
+    let of = |n: &crate::pipeline::InstanceSpec| {
+        let c = lib.node(&n.node)?;
+        let said = |k: &crate::KnobDecl| n.knobs.iter().rev().find(|(name, _)| name == k.name).map_or(k.default_value(), |s| k.rounded(s.1));
+        let uses = c.uses.as_ref()?(&crate::Knobs { values: c.knobs.iter().map(|k| (k.name, said(k))).collect(), ..crate::Knobs::default() });
+        Some((c.listed?, uses.into_iter().collect()))
+    };
+    pipeline.instances.iter().filter_map(of).collect()
+}
+
+/// `pipeline`, each of its views requesting the features it says nothing of that a node instance's
+/// values use ([`Node::uses`]), at the knobs the pipeline states: what is compiled. Given what it
+/// gave, the same.
+pub(crate) fn as_used<'g>(pipeline: &'g BuiltPipeline, lib: &Library) -> Cow<'g, BuiltPipeline> {
+    let unsaid = |i: &InputSpec| -> Vec<&'static str> {
+        stated_by(lib, &i.ty).iter().copied().filter(|f| !i.fields.iter().any(|(name, _)| name == f)).collect()
+    };
+    let unsaid: Vec<Vec<&'static str>> = pipeline.inputs.iter().map(unsaid).collect();
+    let mut out = Cow::Borrowed(pipeline);
+    // Said all there is, no node is asked: what it answers may cost making its values.
+    if unsaid.iter().all(Vec::is_empty) {
+        return out;
+    }
+    let used: BTreeSet<&'static str> = used_inside(pipeline, lib).into_iter().flat_map(|u| u.1).collect();
+    for (k, features) in unsaid.iter().enumerate() {
+        let features = features.iter().filter(|f| used.contains(*f));
+        for f in features {
+            out.to_mut().inputs[k].fields.push((f.to_string(), 1.0));
+        }
+    }
+    out
+}
+
 /// Whether the view `i` requests `feature`: its knob, as set last, is 1.
 fn asks(i: &InputSpec, feature: &str) -> bool {
     i.fields.iter().rev().find(|f| f.0 == feature).is_some_and(|f| f.1 == 1.0)
@@ -430,7 +470,7 @@ type Applied = (BuiltPipeline, Vec<Supported>, Vec<usize>, Vec<Invalid>);
 
 /// [`apply`], with per edge kept its index in `pipeline`.
 pub fn apply_with_origins(pipeline: &BuiltPipeline, lib: &Library) -> Result<Applied, Vec<Invalid>> {
-    crate::compile::unrefused(gathered(pipeline, lib))
+    crate::compile::unrefused(gathered(&as_used(pipeline, lib), lib))
 }
 
 /// [`apply_with_origins`], and what is refused, the checks after it going on: an edge refused stays,

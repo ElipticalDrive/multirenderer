@@ -27,6 +27,9 @@ pub struct Node {
     pub knobs: Vec<KnobDecl>,
     /// The files it reads, each lent by whoever runs the pipeline ([`crate::Host`]), in order.
     pub files: Vec<crate::FileDecl>,
+    /// Of one that makes what others read: which features what it makes uses, by its knobs. A view
+    /// that says nothing of one of them requests it ([`crate::features`]).
+    pub uses: Option<MakeUses>,
     /// Its functions, in order (a function is named by its index here).
     pub functions: Vec<FnDecl>,
     /// Makes a node in the dynamic code: its state, and its code for a native API.
@@ -171,6 +174,9 @@ pub fn unsaid(n: Node) -> Node {
 /// A node whose input states strategies with what runs them and says what the one its node
 /// instance's knob picks wants ([`Port::says`](fn@Port::says)).
 pub type MakeAsking = std::sync::Arc<dyn Fn(Node) -> Node + Send + Sync>;
+
+/// Which features what a node makes uses, its node instance's knobs given ([`Node::uses`]).
+pub type MakeUses = std::sync::Arc<dyn Fn(&crate::Knobs) -> Vec<&'static str> + Send + Sync>;
 
 /// What a node states of its scores against its type's reference: a score below 100 % of
 /// a node stating [`Loss::None`] is shown loudly when first recorded
@@ -532,6 +538,7 @@ impl Node {
             own: OwnFacts::default(),
             knobs: vec![],
             files: vec![],
+            uses: None,
             functions: vec![],
             new,
             code: vec![],
