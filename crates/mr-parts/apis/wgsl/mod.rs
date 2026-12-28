@@ -22,7 +22,8 @@
 //!   `@group(0) @binding($bind.K) var<storage, read_write> $self.NAME: TYPE;`, whose words the
 //!   node gives ([`mr_core::DynNode::words`]) from its state, wherever that lives (always
 //!   `read_write`: every shader compiling in some of the node's code gets all of it, its
-//!   state-writing functions too);
+//!   state-writing functions too; a function others call, and what it calls, only reads it: one
+//!   that stores to it is refused before anything is built, [`alone`]);
 //! - `$boxes.K`: the binding number of a hardware acceleration structure over the boxes in the
 //!   node's `K`-th words (six floats each: lowest corner, highest corner; one primitive per
 //!   box, its index the box's), declared
@@ -133,6 +134,7 @@
 //! An open function has the name and
 //! signature its edge type states. Every shader starts with [`PRELUDE`] and the declarations of
 //! the types its nodes' ports carry.
+mod alone;
 mod called;
 mod fold;
 mod gpu;

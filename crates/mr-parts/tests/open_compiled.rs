@@ -5,7 +5,8 @@
 //! functions states the element function a build needs. With planted parts: open functions that
 //! may be missing are compiled in where given, and where not (left unbound, or their feature off)
 //! their caller, generic over them, is built too. What a node calls and gives over its edges is what
-//! their types declare, else it is refused before anything is built.
+//! their types declare, else it is refused before anything is built, as is one whose functions that
+//! others call write.
 use mr_testing::shipped_and;
 
 use mr_core::{
@@ -300,4 +301,72 @@ fn a_node_calling_or_giving_what_no_edge_type_declares_is_refused_by_name() {
     let (_, g) = shipped_and(&[]).into_iter().find(|(_, g)| g.nodes.iter().any(|n| n.component == shade)).expect("one shades so");
     let refused = Program::compile_with(&g, &own, Options::default()).err().expect("refused");
     assert!(refused.iter().any(|e| e.to_string().contains(cases[0].1)), "{refused:?}");
+}
+
+/// The functions of a node that others call only read, else it is refused by its name before anything
+/// is built, naming the function and what it writes: one that stores to what the node binds, itself,
+/// through a helper (written `$self.NAME` or not), or only where the value holds a part or does not; one that writes by an atomic; and one that puts, emits or scatters.
+/// Not one that stores to its own variables or loads by an atomic, nor a node others call one function
+/// of while another, run by the system, stores.
+#[test]
+fn a_node_whose_function_others_call_writes_is_refused_by_name() {
+    use mr_parts::parts::{ChangesQuery, ChangesVolume};
+    let lib = mr_parts::library();
+    let (bricks, grid, boxes) = (ChangesVolume::BrickMap.name(), ChangesVolume::DenseGrid.name(), ChangesQuery::HardwareCellQuery.name());
+    let same = |_: &mut Component| {};
+    let and = |more: &'static str| {
+        let text = planted::apis(&lib).1;
+        move |c: &mut Component| {
+            let code = c.code.iter_mut().find(|(api, _)| *api == text).expect("it has code as text");
+            code.1 = String::leak(format!("{}\n{more}\n", code.1));
+        }
+    };
+    let given = "fn $self.volume.material(cell: vec3<i32>) -> u32 {";
+    let called = |inside: &str| format!("{given} {inside}");
+    let cast = "fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {";
+    let within = |more: &str| format!("{cast}\n{more}\n");
+    let pool = "writes `$self.pool` inside `$self.volume.material`";
+    let material = "inside `$self.volume.material`, which is called at once: a function others call only reads";
+    let scene = "@group(0) @binding($boxes.0)";
+    let kept = |at: &str| format!("@group(0) @binding($bind.7) var<storage, read_write> $self.kept: array<u32>;\n{at}");
+    // The query keeps a word of its own, and its `cast` stores to it as `inside` says.
+    let keeping = |inside: &str| {
+        let mut c = changed(&lib, boxes, scene, &kept(scene), same);
+        let text = planted::apis(&lib).1;
+        let code = c.code.iter_mut().find(|(api, _)| *api == text).expect("it has code as text");
+        assert!(code.1.contains(cast), "{boxes}: no `{cast}`");
+        code.1 = String::leak(code.1.replace(cast, &within(inside)));
+        c
+    };
+    let cases = [
+        (bricks, changed(&lib, bricks, given, &called("$self.pool[0] = 1u;"), same), pool),
+        (bricks, changed(&lib, bricks, given, &called("$self.bump(3u);"), and("fn $self.bump(k: u32) { $self.pool[k] += 1u; }")), "`$self.volume.material`, through `$self.bump`"),
+        (bricks, changed(&lib, bricks, given, &called("bump(3u);"), and("fn bump(k: u32) { $self.pool[k] += 1u; }")), "`$self.volume.material`, through `bump`"),
+        (bricks, changed(&lib, bricks, given, &called("var x = 1u; x += 1u;"), same), ""),
+        (bricks, changed(&lib, bricks, given, given, and("fn $self.bump(k: u32) { $self.pool[k] += 1u; }")), ""),
+        (grid, changed(&lib, grid, given, &called("atomicAdd(&$self.bricks[0], 1u);"), same), "writes `$self.bricks` by `atomicAdd` inside `$self.volume.material`"),
+        (grid, changed(&lib, grid, given, &called("atomicStore(&$self.bricks[0], 1u);"), same), "writes `$self.bricks` by `atomicStore`"),
+        (grid, changed(&lib, grid, given, &called("$self.bump();"), and("fn $self.bump() { atomicMax(&$self.need[1], 1); }")), "by `atomicMax` inside `$self.volume.material`, through `$self.bump`"),
+        (grid, changed(&lib, grid, given, &called("$put.volume(1u);"), same), "writes `$put.volume` inside"),
+        (grid, changed(&lib, grid, given, &called("$emit.volume(1u);"), same), "writes `$emit.volume` inside"),
+        (grid, changed(&lib, grid, given, &called("$scatter.volume(0u, 0.0, 1u);"), same), material),
+        (grid, changed(&lib, grid, given, given, same), ""),
+        (boxes, keeping("$holds query.orientation\n$self.kept[0] = 1u;\n$end"), "writes `$self.kept` inside `$self.query.cast`"),
+        (boxes, keeping("$holds query.orientation\n$else\n$self.kept[0] = 1u;\n$end"), "writes `$self.kept` inside `$self.query.cast`"),
+        (boxes, keeping("let kept = $self.kept[0];"), ""),
+    ];
+    let wrong = cases.iter().enumerate().filter_map(|(k, (name, c, said))| {
+        let why = mr_core::meta::refusal(&lib, name, c).unwrap_or_default();
+        let right = why.contains(said) && why.is_empty() == said.is_empty() && (why.is_empty() || why.contains(name));
+        (!right).then(|| format!("{k}: `{why}`, not `{said}`"))
+    });
+    let wrong: Vec<String> = wrong.collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    // And a node a pipeline brings, as the pipeline is compiled.
+    let mut own = lib.clone();
+    let c = changed(&lib, grid, given, &called("$self.cells[0] = 1u;"), same);
+    own.components_mut().iter_mut().find(|(name, _)| *name == grid).expect("of the library").1 = mr_core::component_maker(move || c.clone());
+    let (_, g) = shipped_and(&[]).into_iter().find(|(_, g)| g.nodes.iter().any(|n| n.component == grid)).expect("one stores so");
+    let refused = Program::compile_with(&g, &own, Options::default()).err().expect("refused");
+    assert!(refused.iter().any(|e| e.to_string().contains("writes `$self.cells` inside `$self.volume.material`")), "{refused:?}");
 }

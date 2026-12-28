@@ -2,26 +2,32 @@
 //! ([`EdgeFn`]) before any shader is made: each `$PORT.NAME` names an input and a function of its
 //! type, each `fn $self.PORT.NAME` an output and a function of its type with the arguments and the
 //! result declared, and nothing that gives a closure, nor a helper it calls, names a function
-//! called one at a time ([`Called::Plain`]). The code is read whole, whatever its lines choose
-//! ([`mr_core::chosen`]), so a mistake in a part no program has built yet is found too.
+//! called one at a time ([`Called::Plain`]), nor writes: no `$put`, `$emit` or `$scatter`, no atomic
+//! but the one that loads, and no store to the node's state ([`super::alone`]). The code is read
+//! whole, whatever its lines choose ([`mr_core::chosen`]), so a mistake in a part no program has
+//! built yet is found too.
+use std::ops::Range;
+
 use mr_core::{Called, Component, EdgeFn, Passed, Port};
 
-use super::{API, extension};
+use super::{API, alone, extension};
 
 /// The words that stand before `.NAME` and are no input (module doc of the API).
 const HEADS: [&str; 14] = ["self", "bind", "boxes", "corners", "len", "knob", "type", "as", "bound", "emit", "scatter", "put", "any", "count"];
 
-/// A function the code defines: the names of `$self.A.B` (else none), what stands between its
-/// parentheses, its result and its body.
-struct Defined<'a> {
-    path: Vec<&'a str>,
+/// A function the code defines: its name as written, the names of `$self.A.B` (else none), what
+/// stands between its parentheses, its result and its body, and where it stands.
+pub(super) struct Defined<'a> {
+    pub name: &'a str,
+    pub path: Vec<&'a str>,
     params: &'a str,
     gives: &'a str,
     body: &'a str,
+    pub at: Range<usize>,
 }
 
 /// A function named over an edge: the port's name as written, its type and the function.
-struct Named {
+pub(super) struct Named {
     at: String,
     port: Port,
     name: String,
@@ -29,16 +35,19 @@ struct Named {
 
 /// Why `c`'s WGSL calls or gives over its edges what their types do not declare, if it does.
 pub(super) fn misfit(c: &Component) -> Option<String> {
-    let src = read(c.code(API)?);
+    let code = c.code(API)?;
+    let src = read(code);
     let defined = functions(&src);
     paths(&src).filter(|p| !HEADS.contains(&p[0])).find_map(|p| unknown(c, &p))
         .or_else(|| defined.iter().find_map(|f| misgiven(c, f)))
         .or_else(|| defined.iter().find_map(|f| plain_within(c, &defined, f)))
+        .or_else(|| defined.iter().find_map(|f| written_within(c, &defined, f)))
+        .or_else(|| alone::misfit(c, code))
 }
 
 /// `src` as it is read here: without its comments and the lines choosing among its others, a
 /// repeated line's `#` as its first member.
-fn read(src: &str) -> String {
+pub(super) fn read(src: &str) -> String {
     let choice = |l: &str| ["$if ", "$else", "$end", "$with ", "$holds ", "$each "].iter().any(|c| l.trim_start().starts_with(c));
     let lines = src.lines().filter(|l| !choice(l));
     lines.map(|l| l.split("//").next().unwrap_or(l).replace('#', "0") + "\n").collect()
@@ -56,7 +65,7 @@ fn paths(src: &str) -> impl Iterator<Item = Vec<&str>> {
 }
 
 /// The functions `src` defines.
-fn functions(src: &str) -> Vec<Defined<'_>> {
+pub(super) fn functions(src: &str) -> Vec<Defined<'_>> {
     let mut all = vec![];
     let mut rest = src;
     while let Some(i) = rest.find("fn ") {
@@ -65,12 +74,15 @@ fn functions(src: &str) -> Vec<Defined<'_>> {
         if !starts {
             continue;
         }
+        let from = src.len() - rest.len() - 3;
         let name = rest.trim_start();
         let path = name.strip_prefix("$self.").map(path).unwrap_or_default();
         let Some((params, after)) = rest.find('(').and_then(|i| enclosed(&rest[i..], ['(', ')'])) else { break };
         let Some(opens) = after.find('{') else { break };
         let Some((body, after)) = enclosed(&after[opens..], ['{', '}']).map(|(b, a)| ((&after[..opens], b), a)) else { break };
-        all.push(Defined { path, params, gives: body.0.trim().trim_start_matches("->"), body: body.1 });
+        let name = name.split('(').next().unwrap_or(name).trim_end();
+        let at = from..src.len() - after.len();
+        all.push(Defined { name, path, params, gives: body.0.trim().trim_start_matches("->"), body: body.1, at });
         rest = after;
     }
     all
@@ -90,7 +102,7 @@ fn enclosed(s: &str, [open, close]: [char; 2]) -> Option<(&str, &str)> {
 
 /// The port among `ports` that `path` starts with (a member of a list, or of a type of members, to
 /// any depth), of several the one named longest, and the names after it.
-fn port_at<'p>(ports: &[Port], path: &[&'p str]) -> Option<(Port, Vec<&'p str>)> {
+pub(super) fn port_at<'p>(ports: &[Port], path: &[&'p str]) -> Option<(Port, Vec<&'p str>)> {
     let named = |p: &&Port| path.starts_with(&p.name.split('.').collect::<Vec<_>>());
     let port = ports.iter().filter(named).max_by_key(|p| p.name.len())?;
     let mut rest = &path[port.name.split('.').count()..];
@@ -107,7 +119,7 @@ fn port_at<'p>(ports: &[Port], path: &[&'p str]) -> Option<(Port, Vec<&'p str>)>
 }
 
 /// The function `path` names over an edge of one of `ports`.
-fn named(ports: &[Port], path: &[&str]) -> Option<Named> {
+pub(super) fn named(ports: &[Port], path: &[&str]) -> Option<Named> {
     let (port, rest) = port_at(ports, path)?;
     Some(Named { at: path[..path.len() - rest.len()].join("."), port, name: rest.first()?.to_string() })
 }
@@ -115,7 +127,7 @@ fn named(ports: &[Port], path: &[&str]) -> Option<Named> {
 impl Named {
     /// What its type declares of it; an optional function stating none of its own is known by its
     /// name alone, as an optional one's own type is (a cursor's).
-    fn declared(&self) -> Result<Option<&EdgeFn>, String> {
+    pub(super) fn declared(&self) -> Result<Option<&EdgeFn>, String> {
         match self.port.called().find(|f| f.name == self.name) {
             Some(f) => Ok(Some(f)),
             None if self.port.type_fn_named(&self.name).is_some() => Ok(None),
@@ -147,7 +159,7 @@ fn compared(t: &str) -> String {
 }
 
 /// What `p` is called in the code of a provider giving it on its output `at`.
-fn in_wgsl(p: &Passed, at: &str) -> Option<String> {
+pub(super) fn in_wgsl(p: &Passed, at: &str) -> Option<String> {
     match p {
         Passed::Of(name) => extension::PASSED.iter().find(|p| p.0 == *name).map(|p| p.1.to_string()),
         Passed::Own(names) => names.iter().find(|t| t.api == API).map(|t| t.name.to_string()),
@@ -198,32 +210,73 @@ fn parameters(params: &str) -> Vec<&str> {
     all.into_iter().filter_map(|p| Some(p.split_once(':')?.1.trim())).collect()
 }
 
+/// Whether `f` gives a closure on an output of `c`: others call it as often as they like, also at
+/// once. (An optional function its type says no form of is one: only [`Called::Plain`] is not.)
+pub(super) fn called_at_once(c: &Component, f: &Defined) -> bool {
+    f.path.len() > 1 && named(&c.outputs, &f.path).is_some_and(|n| n.declared().is_ok_and(|d| d.is_none_or(|d| d.form == Called::Closure)))
+}
+
+/// `f` and every function of `defined` it calls, itself or through others, each once.
+pub(super) fn reached<'d, 'a>(defined: &'d [Defined<'a>], f: &'d Defined<'a>) -> Vec<&'d Defined<'a>> {
+    let (mut all, mut k) = (vec![f], 0);
+    while let Some(&at) = all.get(k) {
+        k += 1;
+        // A helper is met by its name, `$self.A.B` or `$self.A`, whatever is taken of its result, or
+        // as a word where it is written without `$self`.
+        let calls = |d: &Defined| match d.path.is_empty() {
+            true => at.body.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).any(|w| w == d.name),
+            false => paths(at.body).any(|p| p[0] == "self" && p[1..] == d.path[..]),
+        };
+        let found: Vec<&Defined> = defined.iter().filter(|d| !all.iter().any(|t| std::ptr::eq(*t, *d)) && calls(d)).collect();
+        all.extend(found);
+    }
+    all
+}
+
+/// Where, inside the function named `f`, the function named `at` stands: in itself, or through it.
+fn inside(at: &str, f: &str) -> String {
+    let through = if at == f { String::new() } else { format!(", through `{at}`") };
+    format!("inside `{f}`{through}, which is called at once")
+}
+
 /// Why `f`, where it gives a closure, or a helper it calls names a function called one at a time,
 /// if so: its caller calls it as often as it likes, also at once.
 fn plain_within(c: &Component, defined: &[Defined], f: &Defined) -> Option<String> {
-    let is = |ports: &[Port], path: &[&str], form: Called| {
-        named(ports, path).is_some_and(|n| n.declared().is_ok_and(|f| f.is_some_and(|f| f.form == form)))
+    let plain = |ports: &[Port], path: &[&str]| {
+        named(ports, path).is_some_and(|n| n.declared().is_ok_and(|f| f.is_some_and(|f| f.form == Called::Plain)))
     };
-    if !is(&c.outputs, &f.path, Called::Closure) {
-        return None;
-    }
-    let (mut todo, mut k) = (vec![f], 0);
-    while let Some(&at) = todo.get(k) {
-        k += 1;
-        for p in paths(at.body) {
-            let plain = if p[0] == "self" { is(&c.outputs, &p[1..], Called::Plain) } else { !HEADS.contains(&p[0]) && is(&c.inputs, &p, Called::Plain) };
-            if plain {
-                let through = if std::ptr::eq(at, f) { String::new() } else { format!(", through `$self.{}`", at.path.join(".")) };
-                return Some(format!(
-                    "its WGSL calls `${}`, which is called one at a time, inside `$self.{}`{through}, which is called at once: only closures can be called there",
-                    p.join("."), f.path.join(".")
-                ));
-            }
-            // A helper is met by its name, `$self.A.B` or `$self.A`, whatever is taken of its result.
-            let helper = |d: &&Defined| p[0] == "self" && !d.path.is_empty() && p[1..] == d.path[..] && !todo.iter().any(|t| std::ptr::eq(*t, *d));
-            let found: Vec<&Defined> = defined.iter().filter(helper).collect();
-            todo.extend(found);
-        }
-    }
-    None
+    let is = |p: &Vec<&str>| if p[0] == "self" { plain(&c.outputs, &p[1..]) } else { !HEADS.contains(&p[0]) && plain(&c.inputs, p) };
+    let within = if called_at_once(c, f) { reached(defined, f) } else { vec![] };
+    within.into_iter().find_map(|at| {
+        let p = paths(at.body).find(is)?;
+        Some(format!("its WGSL calls `${}`, which is called one at a time, {}: only closures can be called there", p.join("."), inside(at.name, f.name)))
+    })
+}
+
+/// Why `f`, where it gives a closure, or a helper it calls writes what its text alone shows, if so:
+/// by `$put`, `$emit`, `$scatter` or an atomic.
+fn written_within(c: &Component, defined: &[Defined], f: &Defined) -> Option<String> {
+    let within = if called_at_once(c, f) { reached(defined, f) } else { vec![] };
+    within.into_iter().find_map(|at| {
+        let by_name = paths(at.body).find(|p| ["put", "emit", "scatter"].contains(&p[0])).map(|p| format!("`${}`", p.join(".")));
+        Some(writes(&by_name.or_else(|| atomic(at.body))?, at.name, f.name))
+    })
+}
+
+/// The refusal of `f`, which gives a closure, writing `what` in `at`, itself or a helper it calls.
+pub(super) fn writes(what: &str, at: &str, f: &str) -> String {
+    format!("its WGSL writes {what} {}: a function others call only reads", inside(at, f))
+}
+
+/// What `body` writes by an atomic, and by which, if it does; one that loads writes nothing.
+fn atomic(body: &str) -> Option<String> {
+    body.match_indices("atomic").find_map(|(i, _)| {
+        let starts = !body[..i].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+        let rest = &body[i..];
+        let name = &rest[..rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))?];
+        let args = rest[name.len()..].trim_start();
+        let (args, _) = enclosed(args.starts_with('(').then_some(args)?, ['(', ')'])?;
+        let to = args.trim_start_matches(['&', ' ', '(']).split(['[', ',', ')']).next()?.trim();
+        (starts && name != "atomicLoad").then(|| format!("`{to}` by `{name}`"))
+    })
 }
