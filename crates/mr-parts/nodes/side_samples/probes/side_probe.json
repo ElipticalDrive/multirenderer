@@ -1,0 +1,4 @@
+{
+  "does": "Samples the light of the side a surface looks to: how much of it reaches each random point off a face.",
+  "procedure": "../tests/checked"
+}

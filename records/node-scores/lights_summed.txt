@@ -1,0 +1,7 @@
+# Scores recorded by the guard: KEY, OUTPUT, EQUAL/TOTAL, KIND=COUNT[ largest STEPS by N0,N1,...]..., tab-separated.
+# Written only when asked (`multirenderer scores record`); a later score of a key is judged against it.
+lights_summed vs direct_reference (scalar on cpu; coloured_shadows without; light_textures without)	direct.samples	282348/282348
+lights_summed vs direct_reference (scalar on cpu; light_textures without; coloured_shadows without)	direct.samples	282348/282348
+lights_summed vs direct_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	direct.samples	59696/61380	colour=1684 largest 7 by 0,925,560,199
+lights_summed vs direct_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; coloured_shadows without; share holds no colour)	direct.samples	59714/61380	colour=1666 largest 7 by 0,913,548,205
+lights_summed vs direct_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; light_textures without)	direct.samples	59427/61380	colour=1953 largest 7 by 0,1122,654,177

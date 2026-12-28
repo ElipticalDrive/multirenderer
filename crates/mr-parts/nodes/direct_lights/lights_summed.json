@@ -1,0 +1,7 @@
+{
+  "does": "Per light its strength at the point times n . toward times the share of it seen from there, asked where the light counts and the surface looks towards it, summed exactly and rounded once.",
+  "reference": "references/direct_reference",
+  "procedure": "tests/checked",
+  "loss": { "why": "Exact on the CPU. On a GPU the direction towards a light with a place, its distance and n . toward round otherwise, which its strength, falling with the square of the distance, amplifies.",
+            "rounding": { "gpu": 7 } }
+}

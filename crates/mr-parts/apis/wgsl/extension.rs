@@ -40,6 +40,7 @@ pub(crate) const PASSED: &[(&str, &str)] = &[
     ("pixels", "vec4<u32>"),
     ("cell", "vec3<i32>"),
     ("ray", "Ray"),
+    ("spot", "Spot"),
 ];
 
 /// The text of the combine `name` ([`COMBINES`]) landing `word` on `at`, if this extension

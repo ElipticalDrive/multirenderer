@@ -1,0 +1,5 @@
+{
+  "does": "The colour of a surface's material, or of its picture at the place met, by the nearest texel or the picture's levels.",
+  "reference": "references/surface_reference",
+  "procedure": "tests/checked"
+}

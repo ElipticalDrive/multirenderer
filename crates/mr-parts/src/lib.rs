@@ -538,6 +538,7 @@ pub mod formed;
 pub use mr_macros::functions;
 pub mod folding;
 pub mod libraries;
+pub(crate) mod light_at;
 pub mod list;
 pub mod host;
 pub mod view_number;

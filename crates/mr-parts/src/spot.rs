@@ -63,3 +63,8 @@ pub struct Spot {
     pub stretch: [f32; 2],
     pub steps: Strides,
 }
+
+/// [`Spot`] in WGSL, its parts in one row: `cone` the footprint's width and spread, `picture` and `at` as
+/// [`InPicture`], `steps` along (xy) and across (zw).
+pub(crate) const WGSL: &str = "struct Spot { material: u32, side: u32, place: vec2<f32>, t: f32, dir: vec3<f32>, n: vec3<f32>, cone: vec2<f32>, picture: u32, at: vec2<f32>, stretch: vec2<f32>, steps: vec4<f32> }
+";

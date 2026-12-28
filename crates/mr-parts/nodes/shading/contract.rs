@@ -74,11 +74,14 @@ pub fn run<F: Members>(
 }
 
 /// The WGSL of a node of this type, for `concat!`: the read of pictures
-/// (`materials::seen_wgsl!`), then `sky::lit::colour_wgsl!(miss, then)`.
+/// (`ray_query::spot_wgsl!`, `materials::seen_wgsl!`), then `sky::lit::colour_wgsl!(miss, then)`.
 macro_rules! wgsl {
     ($miss:literal, $then:literal) => {
         concat!(
-            $crate::edges::the_world::materials::seen_wgsl!("hits"),
+            "$with textures\n",
+            $crate::edges::ray_query::spot_wgsl!("hits"),
+            "$end\n",
+            $crate::edges::the_world::materials::seen_wgsl!(),
             $crate::edges::the_world::lighting::sky::lit::colour_wgsl!($miss, $then)
         )
     };

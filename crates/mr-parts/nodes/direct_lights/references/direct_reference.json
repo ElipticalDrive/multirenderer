@@ -1,0 +1,4 @@
+{
+  "does": "Reference: per light a direction leads towards, its strength at the point times n . toward, where above 0, times the share of it seen from there, summed in f64.",
+  "procedure": "../tests/checked"
+}

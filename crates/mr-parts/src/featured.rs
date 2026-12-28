@@ -36,6 +36,16 @@ pub(crate) const SKY_SEEN: mr_core::InformationKind =
 pub(crate) const LIGHT_ARRIVING: mr_core::InformationKind =
     mr_core::InformationKind { name: "light arriving", doc: "the light arriving at a surface from other surfaces, their colours in it" };
 
+/// The colour of a surface itself, whatever light falls on it: the kind of information what gives it
+/// carries (`edges::surface_colour`), apart from the colour made of it.
+pub(crate) const SURFACE_COLOUR: mr_core::InformationKind =
+    mr_core::InformationKind { name: "surface colour", doc: "the colour of a surface itself, whatever light falls on it" };
+
+/// The light arriving at a surface straight from the world's lights: the kind of information what
+/// sums it carries (`edges::direct_light`), apart from the colour made of it.
+pub(crate) const LIGHT_DIRECT: mr_core::InformationKind =
+    mr_core::InformationKind { name: "direct light", doc: "the light arriving at a surface straight from the lights, what lies between taken away" };
+
 /// The light a medium scatters towards the eye: the kind of information what a medium does over a
 /// stretch of a ray carries (`edges::medium_stretch`) beside how much of a light is seen from
 /// there.
@@ -70,7 +80,7 @@ viewed! {
     pub const EXTENT: Feature = Feature {
         name: "extent",
         doc: "a light's size (a direction light's disc, a point light's diameter, an area light's parallelogram), shadow rays towards places across it; without it: each light seen at its centre, one ray towards it",
-        concerns: &[COLOUR, LIGHT_SEEN, LIGHT_ARRIVING],
+        concerns: &[COLOUR, LIGHT_SEEN, LIGHT_DIRECT, LIGHT_ARRIVING],
     };
 
     /// Light textures: a light shining through the texture it names of the world's map, spread
@@ -81,7 +91,7 @@ viewed! {
     pub(crate) const LIGHT_TEXTURES: Feature = Feature {
         name: "light_textures",
         doc: "a light shining through the texture it names, by the direction its light leaves in, per colour (a spot light: a point light with a texture dark outside its cone); without it: every light alike every way",
-        concerns: &[COLOUR, LIGHT_ARRIVING, LIGHT_SCATTERED],
+        concerns: &[COLOUR, LIGHT_DIRECT, LIGHT_ARRIVING, LIGHT_SCATTERED],
     };
 
     /// Textures: a picture on the faces of a block in place of its material's one flat colour.
@@ -90,7 +100,7 @@ viewed! {
     pub const TEXTURES: Feature = Feature {
         name: "textures",
         doc: "a picture on the faces of blocks, the texel at the place hit in place of the material's flat colour; without it: flat colours",
-        concerns: &[COLOUR, LIGHT_ARRIVING],
+        concerns: &[COLOUR, SURFACE_COLOUR, LIGHT_ARRIVING],
     };
 
     /// Fractional coordinates: a face shows its texture at the coordinates its corners state, a
@@ -99,7 +109,7 @@ viewed! {
     pub(crate) const FRACTIONAL_COORDINATES: Feature = Feature {
         name: "fractional_coordinates",
         doc: "with textures, a face showing its texture at the coordinates its corners state, a part of the picture or the picture repeated; without it: the picture once, whole",
-        concerns: &[COLOUR, LIGHT_ARRIVING],
+        concerns: &[COLOUR, SURFACE_COLOUR, LIGHT_ARRIVING],
     };
 
     /// Mip levels: with textures, a texture seen far away or aslant shows the mean of its texels
@@ -109,7 +119,7 @@ viewed! {
     pub const MIP_LEVELS: Feature = Feature {
         name: "mip_levels",
         doc: "with textures, a texture far away or aslant showing the mean of its texels under the pixel (its level of means by the pixel's footprint); without it: the nearest texel",
-        concerns: &[COLOUR],
+        concerns: &[COLOUR, SURFACE_COLOUR],
     };
 
     /// Footprint: a texture read covers the ray's footprint at the hit, its width there as its
@@ -127,7 +137,7 @@ viewed! {
     pub(crate) const TRANSPARENCY: Feature = Feature {
         name: "transparency",
         doc: "a surface letting through its material's share of light (a number, a texture refining it), what lies behind seen and lit through it; without it: every surface opaque",
-        concerns: &[COLOUR, LIGHT_SEEN, SKY_SEEN, LIGHT_ARRIVING],
+        concerns: &[COLOUR, LIGHT_SEEN, LIGHT_DIRECT, SKY_SEEN, LIGHT_ARRIVING],
     };
 
     /// Media: the world's media ([`crate::edges::the_world::materials::media`]) between the eye and

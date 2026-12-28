@@ -1,0 +1,4 @@
+{
+  "does": "Samples the light the world's lights bring: how much of it reaches each random point off a face.",
+  "procedure": "../tests/checked"
+}

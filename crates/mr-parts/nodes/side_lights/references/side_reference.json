@@ -1,0 +1,4 @@
+{
+  "does": "Reference: the sky's light on the side a surface looks to plus the strength of each ambient light that counts, summed in f64.",
+  "procedure": "../tests/checked"
+}

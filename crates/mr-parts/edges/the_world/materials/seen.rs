@@ -42,6 +42,7 @@ pub(crate) fn pictures_port() -> Port {
         .only_with(crate::featured::TEXTURES)
         .optional()
         .goes_on(pictures::THERE, "no texture on that side")
+        .code("wgsl", crate::spot::WGSL)
 }
 
 /// The reads of [`seen_ports`] for a function, in that order.
@@ -127,11 +128,13 @@ impl<'a> Seen<'a> {
 }
 
 /// What an open function keeps of pictures, as its node's features chose: the textures (with
-/// textures), read at a point.
+/// textures), and their levels (with mip levels: [`Kept::levelled`]), without which they are read at
+/// a point.
 #[derive(Clone, Debug, Default)]
 pub struct Kept {
     pictures: Option<pictures::Value>,
     fractional: bool,
+    levels: Option<(levels::Value, i64)>,
 }
 
 impl Kept {
@@ -139,7 +142,14 @@ impl Kept {
     /// coordinates.
     #[inline]
     pub fn of(pictures: Option<&pictures::Value>, fractional: bool) -> Kept {
-        Kept { pictures: pictures.cloned(), fractional }
+        Kept { pictures: pictures.cloned(), fractional, levels: None }
+    }
+
+    /// With the value of `levels::port`, given with mip levels, a read taking at most `most` samples
+    /// ([`levels::most`]).
+    #[inline]
+    pub fn levelled(self, levels: Option<&levels::Value>, most: i64) -> Kept {
+        Kept { levels: levels.map(|l| (l.clone(), most)), ..self }
     }
 
     /// Of the input `from` of `io` ([`pictures_port`]), read where the node is made with
@@ -151,7 +161,7 @@ impl Kept {
     /// The pictures kept, as a shader reads them.
     #[inline]
     pub fn seen(&self) -> Seen<'_> {
-        Seen::of(self.pictures.as_ref(), self.fractional, None)
+        Seen::of(self.pictures.as_ref(), self.fractional, self.levels.as_ref().map(|(l, most)| (l, *most)))
     }
 }
 
@@ -225,64 +235,32 @@ macro_rules! unread_wgsl {
 }
 pub(crate) use unread_wgsl;
 
-/// [`Seen::surface`] in WGSL, for `concat!` into a shader's WGSL (inside nothing: it states its
-/// own `$with textures`), its hits on the port `$hits`: `$self.surface(h, c)` the colour of the
-/// surface of hit `h` (holding its orientation and place) whose material's colour is `c`, called
-/// only with textures. With mip levels, `$self.level_texel(m, side, place, t, dir, n, cone, c)`
-/// the texel of the level the footprint (`levels_footprint`, the levels port's) chooses;
-/// without, `$self.texel(m, side, place, c)` (`pictures::texel_wgsl!`). A hit stating its place in
+/// [`Seen::surface`] in WGSL, for `concat!` into a node's WGSL (inside nothing: it states its
+/// own `$with textures`): `$self.pictured(at, c)` the colour of the surface met at `at`, a `Spot`
+/// (declared by the input of the pictures, [`pictures_port`]), whose material's colour is `c`,
+/// called only with textures. With mip levels, `$self.level_texel(m, side, place, t, dir, n, cone,
+/// c)` the texel of the level the footprint (`levels_footprint`, the levels port's) chooses;
+/// without, `$self.texel(m, side, place, c)` (`pictures::texel_wgsl!`). A spot stating its place in
 /// the map is read there: `$self.stated_texel(n, at, c)` (`pictures::stated_texel_wgsl!`), with mip
 /// levels `$self.stated_level_texel(n, at, stretch, steps, t, dir, n, cone, c)`.
 macro_rules! seen_wgsl {
-    ($hits:literal) => {
+    () => {
         concat!(
             "\n$with textures\n",
             $crate::edges::the_world::materials::pictures::texel_wgsl!(),
-            "$with mip_levels\n",
-            $crate::edges::the_world::materials::level_texel_wgsl!($hits),
-            "$end
-$holds ", $hits, ".mapped
-",
             $crate::edges::the_world::materials::pictures::stated_texel_wgsl!(),
-            "$with mip_levels
-",
+            "$with mip_levels\n",
+            $crate::edges::the_world::materials::level_texel_wgsl!(),
             $crate::edges::the_world::materials::stated_level_texel_wgsl!(),
             "$end
-$end
-fn $self.surface(h: $type.", $hits, ", c: vec3<f32>) -> vec3<f32> {
-$holds ", $hits, ".mapped
-    if (h.tex == 1u) { return c; }
-$end
-    let n = vec3<f32>(h.nx, h.ny, h.nz);
-    let place = vec2<f32>(h.u, h.v);
+fn $self.pictured(at: Spot, c: vec3<f32>) -> vec3<f32> {
+    if (at.picture == 1u) { return c; }
 $with mip_levels
-    var dir = vec3<f32>(0.0);
-$holds ", $hits, ".direction
-    dir = vec3<f32>(h.dx, h.dy, h.dz);
-$end
-    var cone = vec2<f32>(0.0);
-$holds ", $hits, ".footprint
-    cone = vec2<f32>(h.fw, h.fs);
-$end
-$holds ", $hits, ".mapped
-    if (h.tex > 1u) {
-        var stretch = vec2<f32>(0.0);
-$holds ", $hits, ".stretch
-        stretch = vec2<f32>(h.su, h.sv);
-$end
-        var steps = vec4<f32>(0.0);
-$holds ", $hits, ".steps
-        steps = vec4<f32>(h.lu, h.lv, h.wu, h.wv);
-$end
-        return $self.stated_level_texel(h.tex - 2u, vec2<f32>(h.tu, h.tv), stretch, steps, h.t, dir, n, cone, c);
-    }
-$end
-    return $self.level_texel(h.material, ray_query_side(n), place, h.t, dir, n, cone, c);
+    if (at.picture > 1u) { return $self.stated_level_texel(at.picture - 2u, at.at, at.stretch, at.steps, at.t, at.dir, at.n, at.cone, c); }
+    return $self.level_texel(at.material, at.side, at.place, at.t, at.dir, at.n, at.cone, c);
 $else
-$holds ", $hits, ".mapped
-    if (h.tex > 1u) { return $self.stated_texel(h.tex - 2u, vec2<f32>(h.tu, h.tv), c); }
-$end
-    return $self.texel(h.material, ray_query_side(n), place, c);
+    if (at.picture > 1u) { return $self.stated_texel(at.picture - 2u, at.at, c); }
+    return $self.texel(at.material, at.side, at.place, c);
 $end
 }
 $end
@@ -300,12 +278,12 @@ pub(crate) use seen_wgsl;
 /// [`Levels::along`] reads, by `$self.averaged(m, f, id, side, middle, long, wide, texels, held, c)`,
 /// the mean of the samples along the longer of the two sides of the footprint (`levels::mean`);
 /// `$self.sampled(m, f, id, side, place, l, c)` one sample, of level `l`, where `f` is 0 of the
-/// texture `id` at the place a hit on the port `$hits` states.
+/// texture `id` at the place the spot states.
 /// `$self.level(id, foot)` the level the footprint `foot` chooses of the texture of number plus one
 /// `id`, `$self.nearest(id, l, p, c)` the texel of its level `l` nearest the coordinates `p`.
 macro_rules! level_texel_wgsl {
-    ($hits:literal) => {
-        concat!("fn $self.level_texel(m: u32, side: u32, place: vec2<f32>, t: f32, dir: vec3<f32>, n: vec3<f32>, cone: vec2<f32>, c: vec3<f32>) -> vec3<f32> {
+    () => {
+        "fn $self.level_texel(m: u32, side: u32, place: vec2<f32>, t: f32, dir: vec3<f32>, n: vec3<f32>, cone: vec2<f32>, c: vec3<f32>) -> vec3<f32> {
     if ($count.pictures == 0u || $count.levels == 0u || (cone.x == 0.0 && cone.y == 0.0)) { return $self.texel(m, side, place, c); }
     let f = $self.mapping(m, side);
     if (f == 0u) { return c; }
@@ -354,12 +332,10 @@ fn $self.averaged(m: u32, f: u32, id: u32, side: u32, middle: vec2<f32>, long: v
     return sum / f32(taps);
 }
 fn $self.sampled(m: u32, f: u32, id: u32, side: u32, place: vec2<f32>, l: u32, c: vec3<f32>) -> vec3<f32> {
-$holds ", $hits, ".mapped
     if (f == 0u) {
         if (l == 0u) { return $self.stated_texel(id - 1u, place, c); }
         return $self.nearest(id, l, $self.stated_held(place), c);
     }
-$end
     if (l == 0u) { return $self.texel(m, side, place, c); }
     return $self.nearest(id, l, $self.coordinates(f, side, place), c);
 }
@@ -377,7 +353,7 @@ fn $self.nearest(id: u32, l: u32, p: vec2<f32>, c: vec3<f32>) -> vec3<f32> {
     let i = $any.levels(head).w + 3u * (y * w + x);
     return vec3<f32>(bitcast<f32>($any.levels(i).w), bitcast<f32>($any.levels(i + 1u).w), bitcast<f32>($any.levels(i + 2u).w));
 }
-")
+"
     };
 }
 pub(crate) use level_texel_wgsl;

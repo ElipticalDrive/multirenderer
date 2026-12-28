@@ -62,6 +62,60 @@ macro_rules! called {
 }
 pub(crate) use called;
 
+/// `closure! { trait NAME { fn FUNCTION(ARG: TYPE => PASSED, ..) -> TYPE => PASSED; } }`: all an edge
+/// type of one closure states of it, once: the trait a provider writes and a reader asks; the
+/// same as code of every API gives and calls it (`FUNCTIONS`, each argument and the answer by its
+/// name in [`crate::passed`]); what an edge of it carries, `Value`, and its dynamic code
+/// ([`called!`], `open`); and each way a value of it is held asked as itself.
+macro_rules! closure {
+    ($(#[$doc:meta])* trait $name:ident { $(#[$does:meta])* fn $f:ident($($a:ident: $t:ty => $p:ident),+ $(,)?) -> $r:ty => $g:ident; }) => {
+        $(#[$doc])*
+        pub trait $name {
+            $(#[$does])*
+            fn $f(&self, $($a: $t),+) -> $r;
+        }
+
+        /// The same as code of every API gives and calls it.
+        const FUNCTIONS: &[::mr_core::EdgeFn] = &[::mr_core::EdgeFn::closure(stringify!($f), &[$((stringify!($a), $crate::passed::$p)),+], $crate::passed::$g)];
+
+        /// What an edge of the type carries.
+        pub type Value = ::std::sync::Arc<dyn $name + Send + Sync>;
+
+        /// A reference to one is asked (code built together holds its providers' values so).
+        impl<T: $name + ?Sized> $name for &T {
+            #[inline]
+            fn $f(&self, $($a: $t),+) -> $r {
+                (**self).$f($($a),+)
+            }
+        }
+
+        /// A shared one is asked (the value an edge carries, taken by whoever asks it).
+        impl<T: $name + ?Sized> $name for ::std::sync::Arc<T> {
+            #[inline]
+            fn $f(&self, $($a: $t),+) -> $r {
+                (**self).$f($($a),+)
+            }
+        }
+
+        /// Its dynamic code: each call counted.
+        impl<T: $name> $name for $crate::indirect::Indirect<T> {
+            fn $f(&self, $($a: $t),+) -> $r {
+                self.tick();
+                self.0.$f($($a),+)
+            }
+        }
+
+        /// What the edge carries, as its dynamic code (scalar code calling it at run time).
+        #[inline]
+        pub fn open(v: &Value) -> &(dyn $name + Send + Sync + 'static) {
+            &**v
+        }
+
+        $crate::formed::called!(Value, $name);
+    };
+}
+pub(crate) use closure;
+
 /// The input of the role `role` as its reader asks it.
 #[inline]
 pub fn taken<'a, T: Taken>(io: &'a Io, role: impl InputRole) -> T::As<'a> {

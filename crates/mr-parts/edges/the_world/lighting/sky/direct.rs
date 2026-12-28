@@ -77,7 +77,7 @@ pub fn shade<'a>(c: Vec3, n: [f32; 3], t: f32, ray: &Ray, l: &Lights, list: impl
 /// one number, or a `vec3<f32>`, one per colour). It holds `lights::sum_wgsl!`, which sums the
 /// terms. With the feature `textures` (pictures on the node's port `pictures`, its hits holding
 /// their place) the material's colour is the surface's colour by the node's own
-/// `$self.surface(h, c)` (`materials::seen_wgsl!`, which the node holds). Without the feature
+/// `$self.pictured($self.spot(h), c)` (`materials::seen_wgsl!`, which the node holds). Without the feature
 /// `lighting` the surface's colour as it is, black on a miss: it then reads no light and calls none
 /// of the node's own functions of it.
 macro_rules! shade_wgsl {
@@ -108,7 +108,7 @@ $end
         c = vec3<f32>(m.r, m.g, m.b);
     }
 $with textures
-    c = $self.surface(h, c);
+    c = $self.pictured($self.spot(h), c);
 $end
 $with lighting
     let n = vec3<f32>(h.nx, h.ny, h.nz);

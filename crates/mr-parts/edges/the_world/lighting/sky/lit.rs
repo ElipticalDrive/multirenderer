@@ -51,8 +51,8 @@ pub fn colour(
 /// WGSL expression of the colour on a miss (of `l` the lights, `px`, `screen`), `$then` one of
 /// the colour on a hit (of `c` the surface's colour times the light on its side and
 /// each ambient light's, `l`, `h`).
-/// With the feature `textures` it calls the node's own `$self.surface(h, c)`
-/// (`materials::seen_wgsl!`, which the node holds).
+/// With the feature `textures` it calls the node's own `$self.pictured(at, c)` and `$self.spot(h)`
+/// (`materials::seen_wgsl!` and `ray_query::spot_wgsl!`, which the node holds).
 macro_rules! colour_wgsl {
     ($miss:literal, $then:literal) => {
         concat!(
@@ -79,7 +79,7 @@ $end
         s = vec3<f32>(m.r, m.g, m.b);
     }
 $with textures
-    s = $self.surface(h, s);
+    s = $self.pictured($self.spot(h), s);
 $end
 $with lighting
     let c = $self.ambient(s * lights_side(l, vec3<f32>(h.nx, h.ny, h.nz)), s);

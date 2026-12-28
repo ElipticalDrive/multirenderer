@@ -1,0 +1,4 @@
+{
+  "does": "Samples the colours of surfaces: each where a random ray met one.",
+  "procedure": "../tests/checked"
+}

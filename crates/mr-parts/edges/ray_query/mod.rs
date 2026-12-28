@@ -760,6 +760,46 @@ impl<S: mr_core::Members> From<&Hit<S>> for Spot {
     }
 }
 
+/// `spot_wgsl!("hits")`: the same of a hit of the port `hits` in WGSL, for `concat!` into its reader's:
+/// `fn $self.spot(h: $type.hits) -> Spot` (`crate::spot::WGSL`, declared by the port the spot goes to,
+/// as `ray_query_side` is); what a texture alone is read by only with the feature `textures` (with it
+/// the hits hold their orientation and place), a part the hit does not hold at its value of none.
+macro_rules! spot_wgsl {
+    ($hits:literal) => {
+        concat!(
+            "fn $self.spot(h: $type.", $hits, ") -> Spot {
+    var s = Spot();
+    s.material = h.material;
+$with textures
+    s.t = h.t;
+    s.n = vec3<f32>(h.nx, h.ny, h.nz);
+    s.side = ray_query_side(s.n);
+    s.place = vec2<f32>(h.u, h.v);
+$holds ", $hits, ".direction
+    s.dir = vec3<f32>(h.dx, h.dy, h.dz);
+$end
+$holds ", $hits, ".footprint
+    s.cone = vec2<f32>(h.fw, h.fs);
+$end
+$holds ", $hits, ".mapped
+    s.picture = h.tex;
+    s.at = vec2<f32>(h.tu, h.tv);
+$end
+$holds ", $hits, ".stretch
+    s.stretch = vec2<f32>(h.su, h.sv);
+$end
+$holds ", $hits, ".steps
+    s.steps = vec4<f32>(h.lu, h.lv, h.wu, h.wv);
+$end
+$end
+    return s;
+}
+"
+        )
+    };
+}
+pub(crate) use spot_wgsl;
+
 /// Where `h`, met along `ray`, a ray no camera made, met its surface of orientation `m`: its place on
 /// that side of its cell or, where it holds one, in the texture map, read at a point.
 #[inline]

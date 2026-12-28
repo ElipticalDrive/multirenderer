@@ -16,10 +16,10 @@ const WGSL: &str = concat!(
     crate::random::hash_wgsl!(),
     crate::random::exact_wgsl!(),
     crate::random::off_a_face_wgsl!(),
-    "fn $self.samples(px: vec2<u32>, screen: vec2<u32>) -> ArrivingSample {
+    "fn $self.samples(px: vec2<u32>, screen: vec2<u32>) -> ColourSample {
     let at = $self.off_a_face(px.y * screen.x + px.x, u32($knob.seed), max(u32($knob.range), 1u));
     let c = $arriving.arriving(at[0], at[1], px);
-    return ArrivingSample(c.x, c.y, c.z);
+    return ColourSample(c.x, c.y, c.z);
 }
 "
 );

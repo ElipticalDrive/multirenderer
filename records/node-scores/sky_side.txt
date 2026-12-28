@@ -1,0 +1,4 @@
+# Scores recorded by the guard: KEY, OUTPUT, EQUAL/TOTAL, KIND=COUNT[ largest STEPS by N0,N1,...]..., tab-separated.
+# Written only when asked (`multirenderer scores record`); a later score of a key is judged against it.
+sky_side vs side_reference (scalar on cpu)	side.samples	73656/73656
+sky_side vs side_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	side.samples	73656/73656

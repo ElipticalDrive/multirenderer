@@ -23,3 +23,5 @@ pub const PIXELS: Passed = Passed::Of("pixels");
 pub const CELL: Passed = Passed::Of("cell");
 /// A ray ([`mr_core::Ray`]).
 pub const RAY: Passed = Passed::Of("ray");
+/// Where a ray met a surface ([`crate::spot::Spot`]).
+pub const SPOT: Passed = Passed::Of("spot");

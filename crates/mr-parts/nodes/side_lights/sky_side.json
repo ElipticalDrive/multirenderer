@@ -1,0 +1,5 @@
+{
+  "does": "The sky's light on the side a surface looks to plus each ambient light's strength, summed exactly and rounded once.",
+  "reference": "references/side_reference",
+  "procedure": "tests/checked"
+}

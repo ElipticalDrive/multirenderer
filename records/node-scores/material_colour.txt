@@ -1,0 +1,9 @@
+# Scores recorded by the guard: KEY, OUTPUT, EQUAL/TOTAL, KIND=COUNT[ largest STEPS by N0,N1,...]..., tab-separated.
+# Written only when asked (`multirenderer scores record`); a later score of a key is judged against it.
+material_colour vs surface_reference (scalar on cpu; fractional_coordinates without; textures without; mip_levels without)	surface.samples	61380/61380
+material_colour vs surface_reference (scalar on cpu; mip_levels without; textures without; fractional_coordinates without)	surface.samples	61380/61380
+material_colour vs surface_reference (scalar on cpu; textures without; fractional_coordinates without; mip_levels without)	surface.samples	61380/61380
+material_colour vs surface_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU)	surface.samples	61380/61380
+material_colour vs surface_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; fractional_coordinates without)	surface.samples	61380/61380
+material_colour vs surface_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; mip_levels without)	surface.samples	61380/61380
+material_colour vs surface_reference (wgsl on gpu; NVIDIA GeForce RTX 5060 Laptop GPU; textures without)	surface.samples	61380/61380

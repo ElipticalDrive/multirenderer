@@ -55,7 +55,10 @@ fn shade<S: Members, L: Shares + ?Sized, O: Openness + ?Sized, A: Arriving + ?Si
 
 /// The same per pixel, in WGSL.
 const WGSL: &str = concat!(
-    materials::seen_wgsl!("hits"),
+    "$with textures\n",
+    ray_query::spot_wgsl!("hits"),
+    "$end\n",
+    materials::seen_wgsl!(),
     sky::direct::shade_wgsl!("hits", "materials", "sky", "lights", "camera"),
     "
 $with lighting

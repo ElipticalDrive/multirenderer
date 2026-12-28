@@ -60,8 +60,13 @@ impl ElementPart for Mipped {
     type Value = i64;
     const NONE: i64 = 1;
     fn made(k: &mr_core::Knobs) -> i64 {
-        k.recompiled("anisotropy").expect("a view reaches every node instance reading levels") as i64
+        most(k)
     }
+}
+
+/// The most samples a read of a node made with `k` takes: the knob `anisotropy` of the view.
+pub fn most(k: &mr_core::Knobs) -> i64 {
+    k.recompiled("anisotropy").expect("a view reaches every node instance reading levels") as i64
 }
 
 /// The levels of every texture, by its number: of each, levels 1 and up.
