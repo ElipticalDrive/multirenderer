@@ -472,6 +472,26 @@ impl Compared {
         self.add_any(ours, &[theirs])
     }
 
+    /// Compares one run's elements as [`Compared::add`], where both `ours` and `theirs` were made by
+    /// nodes leaving a corner case free, `answers` those it allows (each of every element): elements
+    /// differing by a kind not counted in steps are equal where each differs from one of the answers
+    /// in steps at most, for the case allows both. Gives how many are so.
+    pub fn add_allowed(&mut self, ours: &[u32], theirs: &[u32], answers: &[&[u32]]) -> usize {
+        let mut allowed = 0;
+        let of = |v: &[u32], i: usize| v.chunks(self.words).nth(i).map(<[u32]>::to_vec);
+        let mut held = ours.to_vec();
+        for (i, (x, y)) in ours.chunks(self.words).zip(theirs.chunks(self.words)).enumerate() {
+            let in_kind = |a: &[u32], b: &[u32]| self.apart(a, b) == Some(None);
+            let answer = |v: &[u32]| answers.iter().filter_map(|a| of(a, i)).any(|a| !in_kind(v, &a));
+            if in_kind(x, y) && answer(x) && answer(y) {
+                held[i * self.words..][..y.len()].copy_from_slice(y);
+                allowed += 1;
+            }
+        }
+        self.add(&held, theirs);
+        allowed
+    }
+
     /// Compares one run's elements, `ours` against each of `theirs` (the answers a free
     /// corner case allows, the first the reference's default): an element equal to its
     /// counterpart in one of them is equal, else measured against the nearest of them (no
@@ -3757,6 +3777,33 @@ fn first_way(lib: &Library, name: &str, fed: bool) -> Result<(crate::CompiledPip
 mod tests {
     use super::*;
     use crate::Invalid;
+
+    /// Two answers of a case left free count as equal where the case allows both, each told by its
+    /// kind and its steps aside; one it does not allow stays a difference in kind, whichever side
+    /// gives it, and one in steps is measured as ever.
+    #[test]
+    fn elements_differing_in_kind_are_equal_only_where_a_free_case_allows_both() {
+        // A cell and a distance: another cell is a difference in kind, another distance in steps.
+        let measure = |a: &[u32], b: &[u32], _| match a[0] == b[0] {
+            false => vec![Difference { kind: "cell", steps: None }],
+            true => vec![Difference { kind: "t", steps: Some(u64::from(a[1].abs_diff(b[1]))) }],
+        };
+        let stored = Stored { measure: Some(measure), ..Stored::new(2, |_| vec![], |_, _, _| Box::new(())) };
+        let compare = |ours: &[u32], theirs: &[u32], answers: &[&[u32]]| {
+            let mut c = Compared::new("out", &stored);
+            let allowed = c.add_allowed(ours, theirs, answers);
+            let kind = |name| c.kind(name).map_or(0, |k| k.count);
+            (allowed, c.equal, c.total, kind("cell"), kind("t"))
+        };
+        // The first element has two answers, cells 1 and 2; the second the one, cell 5.
+        let answers: [&[u32]; 2] = [&[1, 10, 5, 10], &[2, 10, 5, 10]];
+        assert_eq!(compare(&[1, 12, 5, 10], &[2, 9, 5, 10], &answers), (1, 2, 2, 0, 0));
+        assert_eq!(compare(&[1, 12, 5, 13], &[2, 9, 5, 10], &answers), (1, 1, 2, 0, 1));
+        assert_eq!(compare(&[3, 10, 5, 10], &[2, 10, 5, 10], &answers), (0, 1, 2, 1, 0));
+        assert_eq!(compare(&[1, 10, 5, 10], &[3, 10, 5, 10], &answers), (0, 1, 2, 1, 0));
+        assert_eq!(compare(&[1, 10, 6, 10], &[1, 10, 5, 10], &answers), (0, 1, 2, 1, 0));
+        assert_eq!(compare(&[1, 10, 5, 10], &[2, 10, 5, 10], &[]), (0, 1, 2, 1, 0));
+    }
 
     /// What remains of an output where a part is withheld is compared with the full case by the
     /// fields its narrower form names, each at the word the full form holds it; the same form is

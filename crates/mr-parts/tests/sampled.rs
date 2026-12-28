@@ -24,7 +24,10 @@
 //! As far as its nodes are exact: the node instances a pipeline draws on a device brought to the
 //! host ([`home`]), and with them the open functions they call: an output equal where nothing
 //! brought that is not [`exact`] stands before it, else measured, a difference of a kind not
-//! counted in steps a finding (how roundings add up along a pipeline no node states). One of a type
+//! counted in steps a finding (how roundings add up along a pipeline no node states), but for two
+//! answers a corner case allows that a node of the pipeline states it leaves free: a ray meeting an
+//! edge exactly falls on either side of it as its camera is rounded, and the node's reference tells
+//! which answers those are ([`answers`]). One of a type
 //! stating no measure says nothing there of how far it is off, so that change does not judge it;
 //! how many it did not is counted and said. A fault planted for each change is caught.
 //!
@@ -42,7 +45,7 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use mr_testing::{built, end, link, instance_of, unopened};
-use mr_core::scoring::Compared;
+use mr_core::scoring::{Compared, policy};
 use mr_core::guard::Records;
 use mr_core::sample::{Feeds, INSTANCES, draws, sample, sample_from, sizes};
 use mr_core::pipeline::{EdgeSpec, InstanceSpec, Pipeline, by_name, written};
@@ -422,6 +425,26 @@ const REPLAY: &[Held] = &[
             s.output(n2.hits).named("n2_hits");
         },
     },
+    Held {
+        found: "its camera brought to the host, rays meeting an edge exactly fall on its other side: 7 of 176 hits in the wrong cell, each side allowed by the case the raster states it leaves free",
+        seed: 0,
+        sizes: "i0 19x15; i0 22x8; i0 8x19",
+        pipeline: |s| {
+            let k_gpu = s.unit(&["gpu"]).named("k_gpu");
+            let i0 = s.input("camera data").named("i0");
+            let i1 = s.input("world").named("i1");
+            let n0 = s.add(FaceHits::HardwareFaceRaster).named("n0").within(k_gpu).api("wgsl");
+            let n1 = s.add(ViewCamera::PinholeCamera).named("n1").within(k_gpu).api("wgsl");
+            let n2 = s.add(ChangesFaces::FaceList).named("n2").api("scalar");
+            n0.camera(n1.camera);
+            n0.faces(n2.faces.asynchronous());
+            n0.view(i0);
+            n1.view(i0);
+            n2.changes(i1);
+            s.output(n0.hits).named("n0_hits");
+            s.output(n2.faces).named("n2_faces");
+        },
+    },
 ];
 
 /// The seed of the pipeline [`REPLAY`] holds that runs on the host alone: the planted finding's.
@@ -747,26 +770,70 @@ fn differing(got: &[Run], want: &[Run]) -> Option<String> {
     })
 }
 
+/// Every answer that pipeline `at_home` may give where nodes of `g` state, for the API they run in
+/// there, that they leave a corner case free: its runs with each such node's reference in its place,
+/// left free as the node leaves it, at each rank in turn (all at one). None where no node leaves one
+/// free, or the references do not run there, which is said.
+fn answers(lib: &Library, g: &BuiltPipeline, at_home: &BuiltPipeline, run: &dyn Fn(&BuiltPipeline) -> Result<Vec<Run>, String>) -> Vec<Vec<Run>> {
+    let (mut truth, mut ranks) = (at_home.clone(), vec![]);
+    for (n, was) in truth.instances.iter_mut().zip(&g.instances) {
+        let Some(c) = lib.node(&was.node) else { continue };
+        let Some((policy, rank)) = policy(lib, &c, was.api.as_deref()).and_then(|p| p.rank.map(|r| (p, r))) else { continue };
+        let r = lib.node(policy.reference).expect("listed");
+        n.node = policy.reference.into();
+        (n.unit, n.api, n.on) = (None, None, vec![]);
+        n.knobs.retain(|(k, _)| r.knobs.iter().any(|q| q.name == k));
+        n.knobs.extend(policy.setting.iter().map(|(k, v)| (k.to_string(), *v)));
+        ranks.push((n.id.clone(), rank));
+    }
+    let most = ranks.iter().map(|(_, r)| r.most).max().unwrap_or(0);
+    let all: Result<Vec<_>, String> = (0..most).map(|k| {
+        let mut at = truth.clone();
+        for (id, rank) in &ranks {
+            let n = at.instances.iter_mut().find(|n| n.id == *id).expect("a node instance of it");
+            n.knobs.push((rank.knob.into(), k as f64));
+        }
+        run(&at)
+    }).collect();
+    all.unwrap_or_else(|why| {
+        println!("the answers of the cases left free are not known: {why}");
+        vec![]
+    })
+}
+
 /// How an output of the runs `got` differs from `want`, said, where it may not: at all but for
-/// those `behind` a rounding, by a kind not counted in steps for these; `None`: none does. One
+/// those `behind` a rounding, by a kind not counted in steps for these, unless both are among the
+/// `answers` a corner case left free allows (asked only then); `None`: none does. One
 /// differing as it may is printed; one behind a rounding whose type states no measure too, not
 /// judged and counted in `unjudged`. Runs are passed over as by [`differing`].
-fn beyond(got: &[Run], want: &[Run], behind: &[String], unjudged: &Cell<usize>) -> Option<String> {
+fn beyond(got: &[Run], want: &[Run], behind: &[String], unjudged: &Cell<usize>, answers: &dyn Fn() -> Vec<Vec<Run>>) -> Option<String> {
+    let known = std::cell::OnceCell::new();
     got.iter().zip(want).enumerate().filter(|(_, (a, b))| a.1 == b.1).find_map(|(f, (got, want))| {
         want.0.iter().find_map(|(name, words, stored)| {
+            let of = |r: &Run| r.0.iter().find(|o| o.0 == *name).map(|o| o.1.clone());
+            let ours = of(got).expect("an output of both");
             let mut c = Compared::new(name, stored);
-            c.add(&got.0.iter().find(|o| o.0 == *name)?.1, words);
+            c.add(&ours, words);
             if c.equal == c.total {
                 return None;
             }
-            let said = format!("run {f}: {c}");
+            let mut said = format!("run {f}: {c}");
             let rounded = behind.contains(name);
             if rounded && !c.measured() {
                 unjudged.set(unjudged.get() + 1);
                 println!("on the host, not judged, behind a rounding and of no measure: {said}");
                 return None;
             }
-            if !rounded || c.kinds.iter().any(|k| k.largest.is_none()) {
+            let in_kind = |c: &Compared| c.kinds.iter().any(|k| k.largest.is_none());
+            if rounded && in_kind(&c) {
+                // Of the same run, made of the same arrivals.
+                let runs = known.get_or_init(answers).iter().filter_map(|r| r.get(f)).filter(|r| r.1 == want.1);
+                let each: Vec<_> = runs.filter_map(of).collect();
+                c = Compared::new(name, stored);
+                let allowed = c.add_allowed(&ours, words, &each.iter().map(|w| &w[..]).collect::<Vec<_>>());
+                said = format!("{said}; {allowed} of them two answers of a case left free");
+            }
+            if !rounded || in_kind(&c) {
                 return Some(said);
             }
             println!("on the host, {said}");
@@ -781,12 +848,12 @@ fn beyond(got: &[Run], want: &[Run], behind: &[String], unjudged: &Cell<usize>) 
 fn changed(lib: &Library, g: &BuiltPipeline, seed: u64, sizes: &[Size], plain: &[Run], unjudged: &Cell<usize>) -> Vec<(Change, Option<String>)> {
     let options = compared(false);
     let refused = |e: Vec<mr_core::Invalid>| format!("refused: {}", mr_core::compile::said(&e));
+    let ran = |p: Result<CompiledPipeline, String>| p.and_then(|mut p| {
+        let mut feeds = Feeds::new(lib, &p, seed)?;
+        run(&mut p, &mut feeds, sizes)
+    });
     let run = |p: Result<CompiledPipeline, String>, differ: &dyn Fn(&[Run]) -> Option<String>| -> Option<String> {
-        let ran = p.and_then(|mut p| {
-            let mut feeds = Feeds::new(lib, &p, seed)?;
-            run(&mut p, &mut feeds, sizes)
-        });
-        match ran {
+        match ran(p) {
             Ok(got) => differ(&got),
             Err(why) => Some(why),
         }
@@ -794,12 +861,13 @@ fn changed(lib: &Library, g: &BuiltPipeline, seed: u64, sizes: &[Size], plain: &
     let alike = |got: &[Run]| differing(got, plain);
     let mut all = vec![(Change::Plainly, run(CompiledPipeline::compile_with(&mr_testing::without(g, lib, mr_core::compile::SKIP_UNCHANGED.name), lib, plainly(options)).map_err(refused), &alike))];
     if let Some((at_home, behind)) = home(g, lib) {
+        let answers = || answers(lib, g, &at_home, &|g| ran(CompiledPipeline::compile_with(g, lib, options).map_err(refused)));
         match CompiledPipeline::compile_with(&at_home, lib, options) {
             // A node it reads may have code of a device alone, which nothing on the host calls.
             Err(e) if e.iter().all(|i| LASTING.contains(&i.why)) => {
                 println!("not on the host: {}", mr_core::compile::said(&e));
             }
-            p => all.push((Change::Home, run(p.map_err(refused), &|got| beyond(got, plain, &behind, unjudged)))),
+            p => all.push((Change::Home, run(p.map_err(refused), &|got| beyond(got, plain, &behind, unjudged, &answers)))),
         }
     }
     if let Some(p) = first_split(g, lib, seed) {
