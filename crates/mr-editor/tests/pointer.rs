@@ -1257,10 +1257,11 @@ fn a_tip_in_a_menu_covers_none_of_its_rows() {
 #[test]
 fn the_pipelines_are_a_window_of_their_own() {
     let shipped = shipped();
-    let spine = mr_testing::unasked("spine");
-    let other = shipped.iter().map(|p| (p.clone(), built(p))).find(|g| g.1 != spine).expect("a pipeline not the spine's");
+    let other = shipped.iter().map(|p| (p.clone(), built(p))).find(|g| g.1 != mr_testing::unasked("spine")).expect("a pipeline not the spine's");
     let stem = other.0.file_stem().unwrap().to_string_lossy().into_owned();
     let mut h = Hand::new("spine", "");
+    // As this hand opened it: with the world handed in, so not word for word the shipped one.
+    let opened = h.app.editor.shown().unwrap().doc.graph().clone();
     let open = |h: &mut Hand| {
         h.click(h.find("📂 Open").center());
         assert!(matches!(h.asked(), Some(Asked::Pick(Choice::File { .. }))));
@@ -1272,7 +1273,7 @@ fn the_pipelines_are_a_window_of_their_own() {
     h.frames(4);
     assert!(h.asked().is_none());
     assert!(h.seen("MultiRenderer: open").is_none());
-    assert_eq!(h.app.editor.shown().unwrap().doc.graph(), &spine);
+    assert_eq!(h.app.editor.shown().unwrap().doc.graph(), &opened);
     // Typed for and Enter.
     open(&mut h);
     h.write(&stem);
@@ -1293,7 +1294,7 @@ fn the_pipelines_are_a_window_of_their_own() {
     let file = h.file.display().to_string();
     h.run(&format!("open {file}"));
     h.frames(4);
-    assert_eq!(h.app.editor.shown().unwrap().doc.graph(), &spine);
+    assert_eq!(h.app.editor.shown().unwrap().doc.graph(), &opened);
     open(&mut h);
     h.write(&stem);
     h.frames(4);
