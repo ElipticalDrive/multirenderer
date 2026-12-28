@@ -1,6 +1,6 @@
 //! A generator of what one side of a world's edge asks of the other, for the checks of components:
 //! each frame one of the states picked by hand below, naming boxes of cells about the worlds the
-//! geometry's generators make. `seed` chooses where among them it starts.
+//! volume's generators make. `seed` chooses where among them it starts.
 use crate::boxes::Cuboid;
 use crate::edges::the_world::world_state::{self, Entry, Hints, Mark, State};
 use crate::picked;

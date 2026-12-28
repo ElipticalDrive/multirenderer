@@ -13,31 +13,19 @@ pub(crate) use seen::{
 pub(crate) mod sheet;
 pub mod transmission;
 
-use mr_core::{ApiType, Category, Difference, Element, Field, Number, Parts, Port, Role, TypePart, Vec3};
+use mr_core::{ApiType, Category, Difference, Element, Field, Number, Port, Role, Vec3};
 
 use crate::list;
 
 /// The materials as a whole; never a value of its own (its members are).
-pub(crate) struct Materials;
+pub struct Materials;
 
-const PARTS: &[TypePart] = &[
-    TypePart { name: "colours", doc: "the colour of each material", needs: &[] },
-    TypePart { name: "pictures", doc: "the texture map and each block face's texture in it", needs: &[] },
-    TypePart { name: "transmission", doc: "the share of light each material lets through, times its texture's where it maps one, per colour", needs: &[] },
-];
-
-fn variant(held: mr_core::PartBits) -> Port {
-    match held {
-        1 => port(mr_core::PortRole::UNNAMED),
-        2 => pictures::port(mr_core::PortRole::UNNAMED),
-        4 => transmission::port(mr_core::PortRole::UNNAMED),
-        _ => Port::of::<Materials>("").modes(crate::edges::the_world::MODES).category(Category::new("world materials", "The materials' colours, their pictures and the light they let through.")),
-    }
-}
-
-/// The materials as the world's member: its members `colours`, `pictures` and `transmission`.
-pub fn members() -> Port {
-    variant(0).parts(Parts { parts: PARTS, variant: mr_core::variant(variant), stated: &[], members: true, input_knobs: &[] })
+super::of_members! {
+    Materials: "world materials", "The materials' colours, their pictures and the light they let through.";
+    "colours": "the colour of each material" = || port(mr_core::PortRole::UNNAMED), |p| crate::feed::leaf(p, feed::<W>);
+    "pictures": "the texture map and each block face's texture in it" = || pictures::port(mr_core::PortRole::UNNAMED), |p| crate::feed::leaf(p, W::PICTURES.unwrap_or(patterned::feed::<W>));
+    "transmission": "the share of light each material lets through, times its texture's where it maps one, per colour" = || transmission::port(mr_core::PortRole::UNNAMED), |p| crate::feed::leaf(p, transmission::feed::<W>);
+    gives Value, pictures::Value, transmission::Value
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,14 +42,6 @@ pub trait Coloured {
     fn colours(_: &[f64]) -> Vec<[f32; 3]> {
         Self::COLOURS.to_vec()
     }
-}
-
-/// The materials of a world stating `W` of its own, as their members' values: their colours
-/// ([`feed`]), their pictures and the light they let through ([`transmission::feed`]).
-pub fn member<W: super::Own>(path: &str) -> Option<crate::NewFeed> {
-    let colours = |p: &str| crate::feed::leaf(p, feed::<W>);
-    let pictures = |p: &str| crate::feed::leaf(p, W::PICTURES.unwrap_or(patterned::feed::<W>));
-    crate::feed::member(path, PARTS, &[colours, pictures, |p| crate::feed::leaf(p, transmission::feed::<W>)])
 }
 
 /// The colours of a [`Coloured`] world's materials, each value.
@@ -110,7 +90,7 @@ pub fn colour(list: &[Material], material: u16) -> Vec3 {
 
 /// A port carrying materials; stored, one `Material` per item.
 pub fn port(role: impl Role) -> Port {
-    list::port::<Material>(role).category(Category::new(
+    super::stated(list::port::<Material>(role), None).category(Category::new(
         "materials",
         "The colour of each of a world's materials.",
     ))

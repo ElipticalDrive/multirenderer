@@ -21,7 +21,7 @@ fn fed(world: &mr_parts::World, t: std::any::TypeId) -> Option<Vec<u32>> {
 
 /// The cells set by a world's first changes (cell, material), 0 left out.
 fn cells(world: &mr_parts::World) -> Vec<([i32; 3], u32)> {
-    let words = fed(world, ty("geometry")).expect("changes fed");
+    let words = fed(world, ty("volume")).expect("changes fed");
     words.chunks(4).map(|w| ([w[0] as i32, w[1] as i32, w[2] as i32], w[3])).filter(|c| c.1 != 0).collect()
 }
 

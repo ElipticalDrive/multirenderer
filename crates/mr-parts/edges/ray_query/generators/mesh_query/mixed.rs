@@ -4,7 +4,7 @@ use crate::edges::{
         self, Finds, Hit, Members, Reach,
         mixed::{Resolve, free_of_each_ray, like, resolved},
     },
-    triangles,
+    the_world::meshes::triangles,
 };
 use mr_core::{Component, DynNode, Io, Knobs, Ray};
 

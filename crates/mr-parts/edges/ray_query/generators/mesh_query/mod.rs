@@ -14,9 +14,9 @@ pub mod mapped;
 mod mixed;
 
 use crate::edges::{
-    instances,
+    the_world::meshes::instances,
     ray_query::{self, Finds, Hit, Members, Reach},
-    triangles::{self, Triangle, reference::{self, Rules}},
+    the_world::meshes::triangles::{self, Triangle, reference::{self, Rules}},
 };
 use crate::nodes::triangles_query;
 use mr_core::{

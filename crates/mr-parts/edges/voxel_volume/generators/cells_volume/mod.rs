@@ -10,7 +10,7 @@ use std::sync::Arc;
 use crate::boxes::{Asked, Cuboid};
 use crate::edges::{
     voxel_volume::{self, VoxelVolume, kept},
-    the_world::{geometry, world_state},
+    the_world::{volume, world_state},
 };
 use crate::nodes::changes_volume::{In, Out};
 use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole, Read, Write};
@@ -52,30 +52,30 @@ impl Node {
 impl DynNode for Node {
     fn call(&mut self, f: usize, io: &mut Io) {
         if f == 0 {
-            let changes: &geometry::Value = io.read(In::changes);
+            let changes: &volume::Value = io.read(In::changes);
             let cells = Arc::make_mut(&mut self.0);
-            geometry::Cells::apply(&mut cells.0, changes);
+            volume::Cells::apply(&mut cells.0, changes);
         } else if f == 1 {
             voxel_volume::give(io, Out::volume, volume(self));
         } else if f == 3 {
             let said = io.read_if::<world_state::Value>(In::asked);
-            let asked = <geometry::Value as kept::Changes>::asked(said);
+            let asked = <volume::Value as kept::Changes>::asked(said);
             let first = |b, passed: &dyn Fn(Cuboid) -> bool| self.first(&asked, b, passed);
             io.write(Out::state, world_state::answered(said, &asked.left(first), asked.next(first)));
         } else {
-            let asked = <geometry::Value as kept::Changes>::asked(io.read_if(In::asked));
+            let asked = <volume::Value as kept::Changes>::asked(io.read_if(In::asked));
             let left = asked.left(|b, passed| self.first(&asked, b, passed));
             let held = |b| self.0.0.iter().filter(|(c, _)| inside(c, b)).map(|(&c, &m)| (c, m)).collect();
-            let changes = io.read::<geometry::Value>(In::changes);
+            let changes = io.read::<volume::Value>(In::changes);
             let given = asked.given(&left, held, changes.iter().map(|c| (c.cell, c.material)));
-            io.write::<geometry::Value>(Out::held, Arc::new(given.into_iter().map(geometry::Change::from).collect()));
+            io.write::<volume::Value>(Out::held, Arc::new(given.into_iter().map(volume::Change::from).collect()));
         }
     }
 }
 
 /// The reference, as the component of its node type declares it.
 pub fn reference() -> Component {
-    let changes = crate::edges::the_world::port(In::changes).reads("geometry").strategies(crate::edges::the_world::strategy::stated());
+    let changes = crate::edges::the_world::port(In::changes).reads("volume").strategies(crate::edges::the_world::strategy::stated());
     Component {
         outputs: vec![voxel_volume::port(Out::volume), voxel_volume::kept::held_port(&changes), voxel_volume::kept::state_port(&changes)],
         inputs: vec![changes.clone(), voxel_volume::kept::asked_port(&changes)],

@@ -794,7 +794,7 @@ pub(crate) fn uses() -> crate::Uses {
 
 /// A port carrying lights; stored, one `Light` per item, declaring [`WGSL`].
 pub fn port(role: impl Role) -> Port {
-    list::port::<Light>(role)
+    crate::edges::the_world::stated(list::port::<Light>(role), None)
         .category(Category::new("light list", "A world's lights: points, directions, areas and ambient light."))
         .code("wgsl", WGSL)
 }

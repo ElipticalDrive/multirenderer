@@ -35,7 +35,7 @@ fn cells(blocks: bool) -> Vec<u32> {
 /// blocks where `BLOCKS`; one light falling through them onto both.
 fn feed<const BLOCKS: bool>(path: &str) -> Option<mr_parts::NewFeed> {
     match path {
-        "geometry" => Some(|_| {
+        "volume" => Some(|_| {
             let mut given = Some(cells(BLOCKS));
             Box::new(move || given.take().unwrap_or_default())
         }),
@@ -136,7 +136,7 @@ fn what_touches_a_block_is_lit_through_it_as_if_it_were_not_there() {
 /// any ray asked for goes; one step of the ground stands in it.
 fn bed<const WATER: u32>(path: &str) -> Option<mr_parts::NewFeed> {
     match path {
-        "geometry" => Some(|_| {
+        "volume" => Some(|_| {
             let all = (-7..7).flat_map(|x| (-7..7).flat_map(move |y| (-7..7).map(move |z| [x, y, z])));
             let of = |c: [i32; 3]| if c[1] < 0 || c == [1, 0, 1] || c == [1, 1, 2] { 1 } else { WATER };
             let words: Vec<u32> = all.map(|c| (c, of(c))).filter(|(_, m)| *m > 0).flat_map(|(c, m)| c.map(|x| x as u32).into_iter().chain([m])).collect();

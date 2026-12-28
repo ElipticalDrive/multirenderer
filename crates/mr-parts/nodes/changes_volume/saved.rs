@@ -11,7 +11,7 @@ use mr_core::{
 };
 
 use crate::boxes::Cuboid;
-use crate::edges::the_world::{self, geometry, world_state::{self, Entry, Mark, State}};
+use crate::edges::the_world::{self, volume, world_state::{self, Entry, Mark, State}};
 use crate::edges::voxel_volume::{self, VoxelVolume, kept};
 use mr_core::structure::generic::{Read, Write};
 use mr_core::structure::Part as _;
@@ -94,7 +94,7 @@ fn between(from: &World, to: &World) -> Vec<u32> {
 /// types of their ports alone, each with the reference of its type.
 fn saving(lib: &Library) -> Vec<(&'static str, &'static str)> {
     let volume = voxel_volume::port(mr_core::PortRole::UNNAMED).typed();
-    let world = geometry::port(mr_core::PortRole::UNNAMED).typed();
+    let world = volume::port(mr_core::PortRole::UNNAMED).typed();
     let gives = |c: &Component, ty| c.outputs.iter().any(|o| o.typed() == ty);
     let outside = Some(mr_core::Meaning::Generator);
     let all = mr_core::meta::meanings(lib).into_iter().filter(|m| m.2 != outside).map(|(name, c, _)| (name, c));
@@ -137,7 +137,7 @@ fn keeping(lib: &Library, name: &str, on: &str, shown: bool, saved: Saved) -> Op
         asks.read(In::volume, storage.out(giving(lib, name, voxel_volume::port(mr_core::PortRole::UNNAMED))));
         s.output(asks.out(Out::materials)).named("materials");
     }
-    let (held, state) = (giving(lib, name, geometry::port(mr_core::PortRole::UNNAMED)), giving(lib, name, world_state::port(mr_core::PortRole::UNNAMED)));
+    let (held, state) = (giving(lib, name, volume::port(mr_core::PortRole::UNNAMED)), giving(lib, name, world_state::port(mr_core::PortRole::UNNAMED)));
     match saved {
         Saved::Not => {}
         Saved::Asked => {
@@ -159,7 +159,7 @@ fn keeping(lib: &Library, name: &str, on: &str, shown: bool, saved: Saved) -> Op
         }
         Saved::Into(side, into, by) => {
             let filled = s.add(lib.listing(into).unwrap()).named("filled").knob("strategy", by).knob("piece", side);
-            filled.read(In::changes, s.group(&the_world::port(mr_core::PortRole::UNNAMED).category_name()).named("kept").member("geometry", storage.out(held)));
+            filled.read(In::changes, s.group(&the_world::port(mr_core::PortRole::UNNAMED).category_name()).named("kept").member("volume", storage.out(held)));
             let asks = s.add(Planted::PlantedAsks).named("asks_filled");
             asks.read(In::volume, filled.out(giving(lib, into, voxel_volume::port(mr_core::PortRole::UNNAMED))));
             s.output(asks.out(Out::materials)).named("filled");
@@ -196,7 +196,7 @@ fn next(p: &mut Program) -> BTreeMap<String, Vec<u32>> {
 /// before, and on until a run gives no piece, the last one's stream being a run after it, each run's
 /// outputs handed to `each`.
 fn saved(p: &mut Program, changes: Vec<u32>, mut each: impl FnMut(BTreeMap<String, Vec<u32>>)) {
-    set(p, "world.geometry", changes);
+    set(p, "world.volume", changes);
     let mut whole = 0;
     for _ in 0..100_000 {
         let given = next(p);
@@ -231,7 +231,7 @@ fn held_before(p: &mut Program, worlds: &[World]) {
     p.want_outputs(Some(&["materials"])).unwrap();
     taken_over(p, 1);
     for two in worlds.windows(2) {
-        set(p, "world.geometry", between(&two[0], &two[1]));
+        set(p, "world.volume", between(&two[0], &two[1]));
         next(p);
     }
     p.want_outputs(None).unwrap();
@@ -265,7 +265,7 @@ fn loading(lib: &Library, storages: &[&'static str]) -> Program {
     let s = Structure::default();
     let read = s.add(Read).named("read").of("world changes").knob("way", "runs");
     read.stream(s.input("raw stream").named("file"));
-    let world = s.group(&the_world::port(mr_core::PortRole::UNNAMED).category_name()).named("loaded").member("geometry", read.value);
+    let world = s.group(&the_world::port(mr_core::PortRole::UNNAMED).category_name()).named("loaded").member("volume", read.value);
     for (k, name) in storages.iter().enumerate() {
         let (storage, asks) = (s.add(lib.listing(name).unwrap()).named(&format!("storage{k}")), s.add(Planted::PlantedAsks).named(&format!("asks{k}")));
         storage.read(In::changes, world);
@@ -343,7 +343,7 @@ fn boxes_of_odd_sides_are_given_cell_for_cell() {
                 let asked = State { serial: k as u32 + 7 + unit, as_of: k as u32 + 1, hints, entries };
                 let up = world_state::port(mr_core::PortRole::UNNAMED).stored.unwrap().upload;
                 let changes = between(&before, &world);
-                set(&mut p, "world.geometry", changes.clone());
+                set(&mut p, "world.volume", changes.clone());
                 set(&mut p, "asked", up(&(Box::new(asked.value()) as mr_core::Value)));
                 let given = next(&mut p);
                 let at = |c: &[i32; 3], all: &[([i32; 3], [i32; 3])]| all.iter().any(|b| (0..3).all(|a| (b.0[a]..b.1[a]).contains(&c[a])));
@@ -392,7 +392,7 @@ fn what_is_asked_stands_while_nothing_else_is() {
             let asked = State { serial: 1, entries: vec![entry([0; 3], [2; 3], Mark::Held), entry([4; 3], [6; 3], Mark::Wanted)], ..State::default() };
             set(&mut p, "asked", asked.words());
             let given: Vec<Vec<u32>> = [vec![0, 0, 0, 1, 4, 4, 4, 2, 9, 9, 9, 3], vec![1, 1, 1, 5], vec![0, 0, 0, 0, 4, 4, 4, 0], vec![8, 8, 8, 1]].into_iter().map(|changes| {
-                set(&mut p, "world.geometry", changes);
+                set(&mut p, "world.volume", changes);
                 next(&mut p).remove("held").unwrap()
             }).collect();
             assert_eq!(given, [vec![4, 4, 4, 2, 0, 0, 0, 1], vec![4, 4, 4, 2, 1, 1, 1, 5], vec![0, 0, 0, 0, 4, 4, 4, 0], vec![]], "{name} on {on}");
@@ -435,7 +435,7 @@ fn a_storage_taken_over_in_pieces_keeps_no_cell_cleared_meanwhile() {
         for (on, whole) in devices(&lib, name).iter().flat_map(|on| [(on, "all"), (on, "by_priority")]) {
             let Some(mut p) = keeping(&lib, name, on, true, Saved::Into(4.0, into, whole)) else { continue };
             let mut world = worlds().swap_remove(0);
-            set(&mut p, "world.geometry", between(&World::new(), &world));
+            set(&mut p, "world.volume", between(&World::new(), &world));
             let whole_by = (0..1000).any(|_| {
                 let given = next(&mut p);
                 given["filled"] == given["materials"] && given["filled"].iter().any(|m| *m != 0)
@@ -447,7 +447,7 @@ fn a_storage_taken_over_in_pieces_keeps_no_cell_cleared_meanwhile() {
             let given_anew = |p: &mut Program, world: &World| {
                 if !p.restarted().is_empty() {
                     assert_eq!(whole, "all", "{name} on {on}: what each holds stands");
-                    set(p, "world.geometry", between(&World::new(), world));
+                    set(p, "world.volume", between(&World::new(), world));
                 }
             };
             for _ in 0..40 {
@@ -456,7 +456,7 @@ fn a_storage_taken_over_in_pieces_keeps_no_cell_cleared_meanwhile() {
                 given_anew(&mut p, &world);
                 next(&mut p);
                 given_anew(&mut p, &less);
-                set(&mut p, "world.geometry", between(&world, &less));
+                set(&mut p, "world.volume", between(&world, &less));
                 let there = (0..100).any(|_| {
                     let given = next(&mut p);
                     given_anew(&mut p, &less);
@@ -529,7 +529,7 @@ fn a_world_256_a_side_come_while_all_is_asked_for_is_not_given_at_once() {
         set(&mut p, "asked", asked.words());
         let said = |given: &BTreeMap<String, Vec<u32>>| stated(&given["state"]).entries;
         assert_eq!(said(&next(&mut p)), [entry([i32::MIN; 3], [i32::MAX; 3], Mark::Given, 5)], "{name}: of no cell all is given");
-        set(&mut p, "world.geometry", between(&World::new(), &world));
+        set(&mut p, "world.volume", between(&World::new(), &world));
         let came = next(&mut p);
         assert_eq!(came["held"].len(), 4 * world.len(), "{name}: what came");
         let after = next(&mut p);
@@ -573,7 +573,7 @@ impl<const DROPS: bool> VoxelVolume for Kept<DROPS> {
 }
 
 impl<const DROPS: bool> kept::Layout for Kept<DROPS> {
-    type By = geometry::Value;
+    type By = volume::Value;
     fn apply(&mut self, cell: [i32; 3], material: u16) {
         self.0.remove(&cell);
         if material != 0 {
@@ -594,7 +594,7 @@ fn planting<const DROPS: bool>() -> Library {
     let (saves, judge) = saving(&lib)[0];
     let is = lib.component(saves).unwrap().is;
     let planted = move || {
-        let changes = the_world::port(In::changes).reads("geometry").strategies(the_world::strategy::stated());
+        let changes = the_world::port(In::changes).reads("volume").strategies(the_world::strategy::stated());
         let c = kept::component::<Kept<DROPS>>("A planted storage.", changes, voxel_volume::port(In::volume), kept::Update::Once, None);
         Component { is, tested: Some(judge), code: vec![], ..c }
     };
@@ -652,7 +652,7 @@ fn a_world_no_one_saves_costs_nothing() {
                 let (mut before, mut ran) = (World::new(), vec![]);
                 for world in worlds() {
                     let so_far = calls(&p);
-                    set(&mut p, "world.geometry", between(&before, &world));
+                    set(&mut p, "world.volume", between(&before, &world));
                     // A section whose value waits for the caller goes on once that took it.
                     let by_caller: Vec<String> = (0..2).flat_map(|_| (next(&mut p), p.ran()).1).collect();
                     p.settle();

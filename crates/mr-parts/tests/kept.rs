@@ -56,7 +56,7 @@ impl Run {
         };
         let mut element = None;
         for (name, el, w) in mr_testing::feeder(&p.inputs()).values(&[]) {
-            if name == "world.geometry" {
+            if name == "world.volume" {
                 element = Some(el);
             } else {
                 p.set_input(&name, &el, w).unwrap();
@@ -69,7 +69,7 @@ impl Run {
     /// One frame with `changes`: its image, the functions it ran, the bytes it uploaded.
     fn frame(&mut self, changes: &World) -> (Image, Vec<String>, usize) {
         let words = changes.iter().flat_map(|(c, &m)| [c[0] as u32, c[1] as u32, c[2] as u32, m]).collect();
-        self.p.set_input("world.geometry", &self.element, words).unwrap();
+        self.p.set_input("world.volume", &self.element, words).unwrap();
         let out = self.p.next_values().unwrap();
         let image = mr_parts::images(&out, Some(SCREEN)).into_iter().find(|(n, _)| n == "image").unwrap().1;
         (image, self.p.ran(), self.p.uploaded())
@@ -84,11 +84,11 @@ fn asking(g: &BuiltStructure, lib: &Library, skips: bool) -> BuiltStructure {
 /// The knob's name.
 const SKIP: &str = mr_core::compile::SKIP_UNCHANGED.name;
 
-/// The first world's geometry the structure's world source gives (all of it, as changes).
+/// The first world's volume the structure's world source gives (all of it, as changes).
 fn first_world(structure: &str) -> World {
     let g = mr_testing::structure(structure);
     let inputs = mr_parts::inputs_of(&g);
-    let (_, _, w) = mr_testing::feeder(&inputs).values(&[]).into_iter().find(|v| v.0 == "world.geometry").unwrap();
+    let (_, _, w) = mr_testing::feeder(&inputs).values(&[]).into_iter().find(|v| v.0 == "world.volume").unwrap();
     w.as_chunks::<4>().0.iter().map(|c| ([c[0] as i32, c[1] as i32, c[2] as i32], c[3])).collect()
 }
 

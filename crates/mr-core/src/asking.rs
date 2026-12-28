@@ -69,6 +69,9 @@ pub(crate) fn modes(structure: &mut BuiltStructure, lib: &Library) -> Vec<Invali
         let e = &structure.edges[k];
         let node = structure.nodes.iter().find(|n| n.id == e.to.node);
         let port = node.and_then(|n| lib.component(&n.component)).and_then(|c| c.inputs.into_iter().find(|p| is_at(p.name, &e.to.port)));
+        // One member of a whole crosses as the whole does.
+        let whole = |p: &Port| crate::groups::output(structure, lib, &e.from).ok().filter(|f| f.taken_by(p).is_some());
+        let port = port.map(|p| whole(&p).unwrap_or(p));
         let Some((port, modes)) = port.and_then(|p| Some((p.category_name(), p.modes?))) else { continue };
         let said = match &e.timing {
             Timing::InRun { fuse: None, said: false } => None,

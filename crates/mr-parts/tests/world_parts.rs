@@ -1,8 +1,13 @@
 //! The world is one input node of a structure, its parts given where a node reads them: in a
 //! shipped structure, a part no node reads (lighting where the view requests none, pictures
 //! without textures) is no input of the program, so it is neither fed, stored nor bound.
-use mr_core::{BuiltStructure, Program};
-use mr_testing::{sized, structure, set_field};
+use mr_core::{BuiltStructure, Library, Program};
+use mr_parts::{Fed, World, feed::Feeder};
+use mr_testing::{built, end, sized, structure, set_field};
+
+#[path = "sources/planted_world.rs"]
+mod planted_world;
+use planted_world::{In, Out, Planted, mesh_alone, with_lamp};
 
 /// The inputs a program of `g` is fed.
 fn inputs(g: &BuiltStructure) -> Vec<String> {
@@ -22,7 +27,7 @@ fn a_structure_reading_no_lighting_is_fed_none() {
     let (lit, unlit) = (inputs(&lit), inputs(&unlit));
     assert!(lit.iter().any(|n| n == "world.lighting.sky"), "{lit:?}");
     assert!(unlit.iter().all(|n| !n.starts_with("world.lighting")), "{unlit:?}");
-    assert!(unlit.iter().any(|n| n == "world.geometry") && unlit.iter().any(|n| n == "world.materials.colours"), "{unlit:?}");
+    assert!(unlit.iter().any(|n| n == "world.volume") && unlit.iter().any(|n| n == "world.materials.colours"), "{unlit:?}");
 }
 
 #[test]
@@ -87,8 +92,8 @@ fn broken_data_is_said_by_what_reads_it() {
     // The member broken, who reads it, what is said, and how it is broken.
     type Broken<'a> = (&'a str, &'a str, &'a str, &'a dyn Fn(&mut Vec<u32>));
     let stops: [Broken; 6] = [
-        ("world.geometry", "store", "material 70000", &|w| w[3] = 70000),
-        ("world.geometry", "store", "is set twice", &|w| w.extend_from_within(..4)),
+        ("world.volume", "store", "material 70000", &|w| w[3] = 70000),
+        ("world.volume", "store", "is set twice", &|w| w.extend_from_within(..4)),
         ("world.materials.colours", "shade", "`g` of item 0 is NaN", &|w| w[1] = f32::NAN.to_bits()),
         (LIGHTS, "shade", "light 0 is of kind 9", &|w| w[0] = 9),
         (PICTURES, "shade", "words end before", &|w| w.truncate(w.len() / 2)),
@@ -133,7 +138,7 @@ fn a_world_lacking_what_is_requested_is_said_and_one_with_more_is_not() {
     let mut plain = textured.clone();
     set_field(&mut plain, "view", "textures", None);
     let (frame, warned) = shown(&textured, PICTURES, |w| *w = vec![0; 5]);
-    let without = shown(&plain, "world.geometry", |_| {});
+    let without = shown(&plain, "world.volume", |_| {});
     assert_eq!(frame, without.0, "each material's colour");
     assert!(warned.len() == 1 && warned[0].0 == "shade" && warned[0].1.contains("maps no texture"), "{warned:?}");
     let (frame, warned) = shown(&textured, LIGHTS, Vec::clear);
@@ -163,4 +168,115 @@ fn a_view_is_looked_at_once_all_its_fields_are_set() {
     at([("x", 5.0), ("y", 6.0), ("z", 7.0), ("tx", 1.0), ("ty", 2.0), ("tz", 3.0)]).unwrap();
     let f = at([("x", 1.0), ("y", 2.0), ("z", 3.0), ("tx", 1.0), ("ty", 2.0), ("tz", 3.0)]).unwrap_err();
     assert!(f.reason.starts_with("refused: ") && f.reason.contains("is the eye itself"), "{f}");
+}
+
+/// The spine, what of it reads `lights` reading the node `lamp`'s if `lamp`.
+fn spine_lit(lamp: bool) -> BuiltStructure {
+    let mut g = structure("spine");
+    if lamp {
+        let world = mr_testing::world(&g).to_string();
+        let own = built(|s| {
+            let node = s.add(Planted::Lamp).named("lamp");
+            node.read(In::lights, s.input("world").named(&world));
+            s.output(node.out(Out::more)).named("lights");
+        });
+        g.edges.iter_mut().filter(|e| e.to.port == "lights").for_each(|e| e.from = end("lamp.more"));
+        g.nodes.extend(own.nodes);
+        g.edges.extend(own.edges);
+    }
+    g
+}
+
+/// The settled picture of `g`, of `lib`, fed world `world`.
+fn picture(g: &BuiltStructure, lib: &Library, world: (&'static str, World)) -> Vec<f32> {
+    let program = Program::compile(g, lib).unwrap_or_else(|e| panic!("{e:?}"));
+    let feeder = Feeder::among(&[world], &program.inputs(), &[]).unwrap();
+    let mut fed = Fed::of(program, feeder);
+    mr_parts::set_size(&mut fed, [64, 40]).unwrap();
+    fed.frame_settled().unwrap_or_else(|e| panic!("{e}"))[0].words.iter().map(|w| f32::from_bits(*w)).collect()
+}
+
+fn tests_world() -> (&'static str, World) {
+    mr_parts::worlds().into_iter().find(|w| w.0 == mr_testing::tests_world()).expect("the tests' world")
+}
+
+/// Lighting is wired by itself: a node giving lights, one of them none of the world's, feeds every
+/// reader of a world's lights, no world of its own beside it, and the picture is lit by that light
+/// too: nowhere darker, somewhere brighter. What reads more of the world than such a node gives is
+/// refused, naming both.
+#[test]
+fn a_node_giving_lights_alone_lights_the_picture() {
+    let lib = with_lamp();
+    let [plain, more] = [false, true].map(|lamp| picture(&spine_lit(lamp), &lib, tests_world()));
+    assert_eq!(plain.len(), more.len());
+    assert!(plain.iter().zip(&more).all(|(a, b)| b >= a), "darker by a light more");
+    let brighter = plain.iter().zip(&more).filter(|(a, b)| **b > **a + 0.01).count();
+    assert!(brighter > plain.len() / 50, "{brighter} of {} brighter", plain.len());
+
+    let mut wrong = spine_lit(true);
+    wrong.edges.iter_mut().filter(|e| e.to.port == "sky").for_each(|e| e.from = end("lamp.more"));
+    let refused = Program::compile(&wrong, &lib).map(|_| ()).expect_err("a sky read of lights");
+    assert!(refused.iter().any(|r| r.at.starts_with("shade.sky") && r.reason.contains("sky") && r.reason.contains("lamp.more")), "{refused:?}");
+}
+
+/// The voxels of the world and its mesh joined, each storage wired from the one world input; with
+/// `mesh` alone the mesh's query, with `cells` alone the cells'.
+fn both_shown(mesh: bool, cells: bool) -> BuiltStructure {
+    use mr_parts::parts::{ChangesVolume, QueryHits, QueryPair, Shading, TrianglesQuery, ViewCamera, VolumeQuery};
+    built(|s| {
+        let view = s.input("camera data").named("view").field("w", 64).field("h", 40);
+        let world = s.input("world").named("world");
+        let cam = s.add(ViewCamera::PinholeCamera).named("cam");
+        cam.view(view);
+        let prim = s.add(QueryHits::Primary).named("prim");
+        prim.camera(cam.camera);
+        prim.view(view);
+        let of_cells = cells.then(|| {
+            let (store, walk) = (s.add(ChangesVolume::DenseGrid).named("store"), s.add(VolumeQuery::Dda).named("walk"));
+            store.changes(world);
+            walk.volume(store.volume);
+            walk.query
+        });
+        let of_mesh = mesh.then(|| {
+            let tris = s.add(TrianglesQuery::TriangleBvh).named("tris");
+            tris.triangles(world);
+            tris.instances(world);
+            tris.query
+        });
+        match (of_cells, of_mesh) {
+            (Some(a), Some(b)) => {
+                let join = s.add(QueryPair::QueryJoin).named("join");
+                join.first(a);
+                join.second(b);
+                prim.query(join.query);
+            }
+            (a, b) => _ = prim.query(a.or(b).expect("one of them")),
+        }
+        let shade = s.add(Shading::FaceShade).named("shade");
+        shade.hits(prim.hits);
+        shade.materials(world);
+        shade.sky(world);
+        shade.lights(world);
+        shade.view(view);
+        s.output(shade.colour).named("image");
+    })
+}
+
+/// A world's volume and its meshes are asked for each by its own storage and held by it alone, and
+/// a world holding one of them holds the other empty: joined, the picture is that of the one it
+/// holds, whichever that is.
+#[test]
+fn volume_and_meshes_are_each_held_by_itself_and_empty_where_a_world_has_none() {
+    let of = |mesh, cells| inputs(&both_shown(mesh, cells)).into_iter().filter(|n| n.starts_with("world.volume") || n.starts_with("world.meshes")).collect::<Vec<_>>();
+    assert_eq!(of(false, true), ["world.volume"]);
+    assert_eq!(of(true, false), ["world.meshes.triangles", "world.meshes.instances"]);
+    assert_eq!(of(true, true).len(), 3);
+
+    let lib = mr_parts::library();
+    for (world, mesh) in [(("mesh_alone", mesh_alone()), true), (tests_world(), false)] {
+        let shown = |mesh, cells| picture(&both_shown(mesh, cells), &lib, world.clone());
+        let (joined, one, other) = (shown(true, true), shown(mesh, !mesh), shown(!mesh, mesh));
+        assert!(joined == one, "{}: joined with nothing it is another picture", world.0);
+        assert!(one != other, "{}: nothing is seen of it", world.0);
+    }
 }

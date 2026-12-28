@@ -448,7 +448,7 @@ fn a_free_triangle_behind_a_pane_shows_its_texel() {
 /// them a medium taking away 1/8 of the light per unit of distance, in the cells none.
 fn half_a_pane(path: &str) -> Option<mr_parts::NewFeed> {
     match path {
-        "geometry" => Some(|_| {
+        "volume" => Some(|_| {
             let wall = (-3..4).flat_map(|x| (-3..4).map(move |y| [x as u32, y as u32, 5, 2]));
             let mut cells = Some(wall.chain([[0, 0, 0, 1]]).flatten().collect::<Vec<u32>>());
             Box::new(move || cells.take().unwrap_or_default())

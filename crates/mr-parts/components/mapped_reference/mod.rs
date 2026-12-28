@@ -3,9 +3,9 @@
 mod known;
 
 use crate::edges::{
-    instances,
+    the_world::meshes::instances,
     ray_query::{self, Finds, Members, generators::mesh_query::mapped::Exact},
-    triangles,
+    the_world::meshes::triangles,
 };
 use crate::nodes::mapped_query;
 use crate::nodes::mapped_query::{In, Out};

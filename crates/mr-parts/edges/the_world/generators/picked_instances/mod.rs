@@ -3,7 +3,7 @@
 //! gives those alone whose copies each place cells on cells ([`instances::WHOLE`]).
 use std::sync::Arc;
 
-use crate::edges::instances::{self, Instance};
+use crate::edges::the_world::meshes::instances::{self, Instance};
 use crate::picked;
 use crate::nodes::instances_source::Out;
 use mr_core::{Component, FnDecl, KnobDecl, Knobs};

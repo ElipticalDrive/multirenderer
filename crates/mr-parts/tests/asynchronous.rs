@@ -47,7 +47,7 @@
 //! How many finished values may wait on an edge is its knob `waiting`: with no frame taking
 //! them, the producer finishes exactly that many (one by default) and waits, and any number
 //! with `inf`; every value then arrives once, in order, a frame taking every one waiting (the
-//! world's geometry is changes, joined); a producer reading a producer is bounded alike. One output of a planted source read by two inputs of the frame and by a
+//! world's volume is changes, joined); a producer reading a producer is bounded alike. One output of a planted source read by two inputs of the frame and by a
 //! producer, whose output the frame reads: no reading part gets a value twice, and each
 //! gets them oldest first, both inputs of the frame the same in the same frame; the source runs
 //! while either part has room, the smallest bound of a part's edges holding, and stops with the
@@ -975,7 +975,7 @@ fn as_many_values_wait_on_an_edge_as_it_says() {
             runs_stop_at(&p, &slow.source_runs, || arrived(&p) + most, "frames not taken");
             let before = arrived(&p);
             let shown = image(&mut p);
-            // As many waited, and this frame takes them all: the world's geometry is changes.
+            // As many waited, and this frame takes them all: the world's volume is changes.
             let now = before + most;
             assert_eq!(arrived(&p), now, "{most} waiting");
             assert!(shown == plain[now as usize - 1], "{most} waiting: the world after {now} values");
@@ -1041,7 +1041,7 @@ fn a_producer_reading_a_producer_is_bounded_alike() {
         runs_stop_at(&p, &slow.source_runs, || of(&p, "world") + world_most, "the world");
         let got = image(&mut p);
         // Each frame takes the relay's values waiting, each holding the world's that waited for
-        // it, joined (the world's geometry is changes): never fewer than before, nor more than
+        // it, joined (the world's volume is changes): never fewer than before, nor more than
         // as many as may wait on both.
         let mut next: Vec<usize> = may_show.iter().flat_map(|&m| m..=m + (world_most * relay_most) as usize).collect();
         next.sort_unstable();
@@ -1372,7 +1372,7 @@ fn a_knob_an_edge_does_not_have_is_refused() {
 
 /// The plain program, its world input streamed to the storage, any number of values waiting.
 /// The caller never waits: values set with no frame between all wait, none replaced. The
-/// world's geometry is changes: a frame takes every value waiting, joined, so the frames are
+/// world's volume is changes: a frame takes every value waiting, joined, so the frames are
 /// the plain structure's (24 edits a frame, the reader kept in step) after as many values as
 /// arrived. With one value let wait, those set join the one waiting, none replaced: the
 /// slower reader sees the same world as the plain structure after as many values.
@@ -1393,7 +1393,7 @@ fn an_input_node_streams_to_its_reader() {
         p.feeder.feed(&mut p.program).unwrap();
     }
     // Of the edge any number waits on; of the world's states one waits, the newest.
-    let none_replaced = |p: &Program| p.replaced().iter().all(|r| r.0 != "world.geometry");
+    let none_replaced = |p: &Program| p.replaced().iter().all(|r| r.0 != "world.volume");
     assert!(none_replaced(&p), "{:?}", p.replaced());
     // The first frame takes those and the one it sets; then one a frame.
     let n = VALUES as usize;
@@ -3507,7 +3507,7 @@ struct Keyed(Vec<u32>);
 static KEY_JOINS: AtomicU64 = AtomicU64::new(0);
 static KEY_JOIN_MOST: AtomicU64 = AtomicU64::new(0);
 
-/// Each key's last number, where the key first appeared (as the world's geometry joins cells).
+/// Each key's last number, where the key first appeared (as the world's volume joins cells).
 fn last_of_each(values: &[&[u32]], into: &mut Vec<u32>) {
     KEY_JOINS.fetch_add(1, Ordering::SeqCst);
     KEY_JOIN_MOST.fetch_max(values.iter().map(|v| v.len() as u64).sum(), Ordering::SeqCst);

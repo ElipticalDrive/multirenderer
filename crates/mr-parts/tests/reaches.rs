@@ -25,7 +25,7 @@ fn far_wall() -> Vec<([i32; 3], u16)> {
 /// What of the cells and lights of a world is fed: the far wall under one light along the x axis.
 fn feed(path: &str) -> Option<mr_parts::NewFeed> {
     match path {
-        "geometry" => Some(|_| {
+        "volume" => Some(|_| {
             let mut cells = Some(far_wall());
             Box::new(move || cells.take().unwrap_or_default().into_iter().flat_map(|([x, y, z], m)| [x as u32, y as u32, z as u32, m.into()]).collect())
         }),
@@ -226,7 +226,7 @@ fn media_beyond_their_reach_are_not_seen() {
 /// pane right before the eye letting all light through.
 fn wall_behind<const PANE: bool>(path: &str) -> Option<mr_parts::NewFeed> {
     match path {
-        "geometry" => Some(|_| {
+        "volume" => Some(|_| {
             let wall = (-16..16).flat_map(|y| (-24..24).map(move |z| ([1200, y, z], 1)));
             let pane = (-2..2).flat_map(|y| (-2..2).map(move |z| ([2, y, z], 2))).filter(|_| PANE);
             let mut cells = Some(wall.chain(pane).chain([([-20, 0, 0], 1)]).collect::<Vec<([i32; 3], u32)>>());

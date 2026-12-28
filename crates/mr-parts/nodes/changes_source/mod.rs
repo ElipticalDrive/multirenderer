@@ -1,11 +1,11 @@
 //! Makes world changes.
-use crate::edges::{contract, the_world::geometry};
+use crate::edges::{contract, the_world::volume};
 use mr_core::MetaField;
 
 mr_core::node_type! {
     ChangesSource: "Makes world changes.";
     takes {}
-    gives { changes: geometry::Value }
-    checked_by { (geometry::Value) -> (contract::Value) }
+    gives { changes: volume::Value }
+    checked_by { (volume::Value) -> (contract::Value) }
     form: &[MetaField::IS_SOURCE],
 }

@@ -191,6 +191,17 @@ impl<'g> Table<'g> {
             .filter(|&(o, i)| self.out_port(o).parts.is_some() && self.out_port(o).ty == self.in_port(i).ty)
             .collect()
     }
+    /// Edges from an output of a type of members to an input of the type of one of them, to any
+    /// depth ([`crate::members`]), none refused already: the output, the member that is or holds
+    /// what the input takes, and the input.
+    fn taking(&self) -> Vec<(At, PartBits, &'g End)> {
+        let taking = |e: &'g crate::structure::EdgeSpec| {
+            let (o, i) = (self.output_at(&e.from)?, self.input_at(&e.to)?);
+            let from = self.out_port(o);
+            Some((o, from.parts.as_ref()?.bits([from.taken_by(self.in_port(i))?]), &e.to))
+        };
+        self.structure.edges.iter().filter(|e| !self.structure.refused.contains(&e.to)).filter_map(taking).collect()
+    }
     /// Carried inputs: per output, the inputs stating parts it carries.
     fn carried(&self) -> Vec<(At, At)> {
         let mut out = vec![];
@@ -502,6 +513,12 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
         *asked_out.entry(o).or_default() |= bits;
         *need_out.entry(o).or_default() |= bits;
     }
+    // An input taking one member of what its edge carries asks that one.
+    let taking = t.taking();
+    for &(o, bits, _) in &taking {
+        *asked_out.entry(o).or_default() |= bits;
+        *need_out.entry(o).or_default() |= bits;
+    }
     // To a fixed point (cycles included).
     loop {
         let before = (asked_in.clone(), asked_out.clone(), need_in.clone(), need_out.clone());
@@ -588,6 +605,11 @@ pub(crate) fn gathered(structure: &BuiltStructure, lib: &Library) -> (BuiltStruc
     };
     let mut given: HashMap<(usize, usize), PartBits> = HashMap::new();
     let mut refused_at: Vec<End> = vec![];
+    for &(o, bits, to) in taking.iter().filter(|t| t.1 & !gives(t.0) != 0) {
+        let (port, from) = (out_port(o), ids[o.0]);
+        refused_at.push(to.clone());
+        errors.push(Invalid::new(Why::PartsNotGiven, to, format!("takes the part {} of {}, which `{from}` does not give", names(port, bits).join(", "), port.category_name())));
+    }
     for &(o, i) in &edges {
         let brought = asked_out.get(&o).copied().unwrap_or(0);
         let asked = match in_port(i).has_members() && !observed(o, i) {

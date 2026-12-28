@@ -4303,7 +4303,7 @@ fn a_storage_on_a_far_machine_wants_by_its_strategy() {
     let entries = [[1, 2, 3, 4, 7, 12, 0, 1.0f32.to_bits(), 3, 0], [2, 9, 3, 7, 10, 8, 0, 2.0f32.to_bits(), 3, 0]];
     for machine in [None, Some("far-storage")] {
         let mut p = waited(&storage_program(machine)).unwrap_or_else(|e| panic!("{machine:?}: {e}"));
-        let (changes, matters) = (p.input_element("world.geometry").unwrap().clone(), p.input_element("matters").unwrap().clone());
+        let (changes, matters) = (p.input_element("world.volume").unwrap().clone(), p.input_element("matters").unwrap().clone());
         let (mut run, mut of) = (0, 0);
         for (named, entry) in (1..).zip(&entries) {
             p.set_input("matters", &matters, state(named, entry)).unwrap();
@@ -4312,11 +4312,11 @@ fn a_storage_on_a_far_machine_wants_by_its_strategy() {
             while said.get(7..15) != Some(&entry[..8]) {
                 run += 1;
                 assert!(run < 3000, "{machine:?}: nothing heard of it: {said:?}");
-                p.set_input(&mr_core::asking::told("world.geometry"), &matters, state(run, &[])).unwrap();
-                p.set_input("world.geometry", &changes, vec![run, 0, 0, 1]).unwrap();
+                p.set_input(&mr_core::asking::told("world.volume"), &matters, state(run, &[])).unwrap();
+                p.set_input("world.volume", &changes, vec![run, 0, 0, 1]).unwrap();
                 let held = says_given(&mut p).remove(0);
                 assert_eq!(held.len(), 4 * run as usize, "{machine:?}: the world of each run");
-                let wanted = p.carry(vec![]).into_iter().find(|r| r.0 == "world.geometry").and_then(|r| r.1.wants);
+                let wanted = p.carry(vec![]).into_iter().find(|r| r.0 == "world.volume").and_then(|r| r.1.wants);
                 said = wanted.map_or(said, |w| w.to_vec());
             }
             assert_eq!(said.len(), 17, "{machine:?}: {said:?}");
@@ -4359,7 +4359,7 @@ fn a_storage_is_saved_in_pieces_across_a_far_machine() {
         let side = says_served(&format!("{SAVED}{there}"), &name);
         far::reach(&name, side.1, key("k"));
         let mut p = waited(&saved_program(there, Some(&name))).unwrap_or_else(|e| panic!("{there}: {e}"));
-        let element = p.input_element("world.geometry").unwrap().clone();
+        let element = p.input_element("world.volume").unwrap().clone();
         let cells = |of: std::ops::Range<u32>| of.map(|x| [40 * x, x % 7, 500 * (x % 3), 1 + x]).collect::<Vec<_>>();
         let mut world: std::collections::BTreeMap<[u32; 3], u32> = Default::default();
         let mut saved = world.clone();
@@ -4367,7 +4367,7 @@ fn a_storage_is_saved_in_pieces_across_a_far_machine() {
         for changes in [cells(0..20), edit, vec![[80, 2, 1000, 0]]] {
             world.extend(changes.iter().map(|&[x, y, z, m]| ([x, y, z], m)));
             world.retain(|_, m| *m != 0);
-            p.set_input("world.geometry", &element, changes.concat()).unwrap();
+            p.set_input("world.volume", &element, changes.concat()).unwrap();
             let mut runs = 0;
             while saved != world {
                 runs += 1;
@@ -4393,7 +4393,7 @@ fn a_strategy_switched_while_running_keeps_its_storage_and_its_world() {
     let entry = [1, 2, 3, 4, 7, 12, 0, 1.0f32.to_bits(), 3, 0];
     for machine in [None, Some("far-switched")] {
         let mut p = waited(&storage_program(machine)).unwrap_or_else(|e| panic!("{machine:?}: {e}"));
-        let (changes, matters) = (p.input_element("world.geometry").unwrap().clone(), p.input_element("matters").unwrap().clone());
+        let (changes, matters) = (p.input_element("world.volume").unwrap().clone(), p.input_element("matters").unwrap().clone());
         p.set_input("matters", &matters, state(1, &entry)).unwrap();
         let mut run = 0;
         // By priority as it is stated, everything, and by priority again.
@@ -4406,12 +4406,12 @@ fn a_strategy_switched_while_running_keeps_its_storage_and_its_world() {
             while said != Some(wanted) {
                 run += 1;
                 assert!(run < last, "{machine:?}, {strategy:?}: it says {said:?}");
-                p.set_input(&mr_core::asking::told("world.geometry"), &matters, state(run, &[])).unwrap();
-                p.set_input("world.geometry", &changes, vec![run, 0, 0, 1]).unwrap();
+                p.set_input(&mr_core::asking::told("world.volume"), &matters, state(run, &[])).unwrap();
+                p.set_input("world.volume", &changes, vec![run, 0, 0, 1]).unwrap();
                 let held = says_given(&mut p).remove(0);
                 assert_eq!(p.restarted(), Vec::<String>::new(), "{machine:?}, {strategy:?}, run {run}");
                 assert_eq!(held.len(), 4 * run as usize, "{machine:?}, {strategy:?}: the world of each run");
-                let wants = p.carry(vec![]).into_iter().find(|r| r.0 == "world.geometry").and_then(|r| r.1.wants).map(|w| w.to_vec());
+                let wants = p.carry(vec![]).into_iter().find(|r| r.0 == "world.volume").and_then(|r| r.1.wants).map(|w| w.to_vec());
                 let boxed = |w: &Vec<u32>| w.get(7..13).map(<[u32]>::to_vec);
                 let named = wants.as_ref().and_then(boxed).filter(|b| b[..] == entry[..6]);
                 said = Some(named.map(|_| &entry[..6]));

@@ -1,5 +1,5 @@
 //! Makes triangles.
-use crate::edges::triangles;
+use crate::edges::the_world::meshes::triangles;
 use mr_core::MetaField;
 
 mr_core::node_type! {

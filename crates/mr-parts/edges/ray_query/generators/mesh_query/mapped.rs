@@ -7,9 +7,9 @@
 //! triangle naming no picture: a place showing none; a hit on no triangle states none. What the
 //! generator gives, and the reference of the node type that maps a mesh's hits.
 use crate::edges::{
-    instances::{self, Instance},
+    the_world::meshes::instances::{self, Instance},
     ray_query::{self, Finds, Hit, Mapped, Members, Reach, Steps, Stretch, Weighed, Weights},
-    triangles::{self, Coordinates, Cornered, Triangle, reference},
+    the_world::meshes::triangles::{self, Coordinates, Cornered, Triangle, reference},
 };
 use crate::spot::{InPicture, Strides};
 use mr_core::Ray;

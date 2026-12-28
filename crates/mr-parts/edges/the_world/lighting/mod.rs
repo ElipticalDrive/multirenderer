@@ -6,37 +6,13 @@ pub mod lights;
 pub mod media;
 pub mod sky;
 
-use mr_core::{Category, Parts, Port, TypePart};
-
 /// The lighting as a whole; never a value of its own (its members are).
-pub(crate) struct Lighting;
+pub struct Lighting;
 
-const PARTS: &[TypePart] = &[
-    TypePart { name: "sky", doc: "the sky's colour and its light on a face by the side it faces", needs: &[] },
-    TypePart { name: "lights", doc: "a list of lights: points, directions, areas and ambient light", needs: &[] },
-    TypePart { name: "media", doc: "a list of media: boxes of space filled with matter taking light away and scattering it", needs: &[] },
-];
-
-fn variant(held: mr_core::PartBits) -> Port {
-    match held {
-        1 => sky::port(mr_core::PortRole::UNNAMED),
-        2 => lights::port(mr_core::PortRole::UNNAMED),
-        4 => media::port(mr_core::PortRole::UNNAMED),
-        _ => Port::of::<Lighting>("").modes(crate::edges::the_world::MODES).category(Category::new("world lighting", "The sky and its light, and a list of lights.")),
-    }
-}
-
-/// The lighting as the world's member: a type of members.
-pub fn members() -> Port {
-    variant(0).parts(Parts { parts: PARTS, variant: mr_core::variant(variant), stated: &[], members: true, input_knobs: &[] })
-}
-
-/// The lighting of a world stating `W` of its own, as its members' values: its sky
-/// ([`sky::feed`]), its lights, the sun of the world's day, its ambient light and what it states
-/// beside them ([`lights::feed`]), and its media ([`media::feed`]).
-pub fn member<W: super::Own>(path: &str) -> Option<crate::NewFeed> {
-    let lights = |p: &str| crate::feed::leaf(p, lights::feed::<W>);
-    let sky = |p: &str| crate::feed::leaf(p, sky::feed::<W>);
-    let media = |p: &str| crate::feed::leaf(p, media::feed::<W>);
-    crate::feed::member(path, PARTS, &[sky, lights, media])
+super::of_members! {
+    Lighting: "world lighting", "The sky and its light, and a list of lights.";
+    "sky": "the sky's colour and its light on a face by the side it faces" = || sky::port(mr_core::PortRole::UNNAMED), |p| crate::feed::leaf(p, sky::feed::<W>);
+    "lights": "a list of lights: points, directions, areas and ambient light" = || lights::port(mr_core::PortRole::UNNAMED), |p| crate::feed::leaf(p, lights::feed::<W>);
+    "media": "a list of media: boxes of space filled with matter taking light away and scattering it" = || media::port(mr_core::PortRole::UNNAMED), |p| crate::feed::leaf(p, media::feed::<W>);
+    gives sky::Lights, lights::Value, media::Value
 }

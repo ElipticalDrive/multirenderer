@@ -7,7 +7,7 @@
 //! device as words.
 use crate::edges::{
     ray_query::{self, Finds, Hit, Members, Reach},
-    triangles::{self, kept::Kept},
+    the_world::meshes::triangles::{self, kept::Kept},
 };
 use crate::tree_mesh::Nearest;
 use crate::nodes::triangles_query::{In, Out};
@@ -34,13 +34,13 @@ const WGSL: &str = concat!(
 @group(0) @binding($bind.0) var<storage, read_write> $self.tris: array<u32>;
 
 ",
-    crate::edges::triangles::corner_wgsl!(),
+    crate::edges::the_world::meshes::triangles::corner_wgsl!(),
     "
 ",
-    crate::edges::triangles::meet_wgsl!(),
+    crate::edges::the_world::meshes::triangles::meet_wgsl!(),
     "
 ",
-    crate::edges::triangles::hit_wgsl!(),
+    crate::edges::the_world::meshes::triangles::hit_wgsl!(),
     "
 fn $self.query.cast(ray: Ray, tmin: f32, tmax: f32) -> $type.query {
     var best = -1;

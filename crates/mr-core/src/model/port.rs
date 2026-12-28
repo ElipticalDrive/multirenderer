@@ -411,13 +411,33 @@ impl Port {
         }
     }
     /// The member of its type, to any depth, that is of Rust type `ty`, as a port reads or gives it
-    /// (`PART`, `PART.SUB`), if one is.
+    /// (`PART`, `PART.SUB`), if one alone is.
     pub(crate) fn member_of(&self, ty: TypeId) -> Option<&'static str> {
-        let parts = self.parts.as_ref().filter(|p| p.members)?;
-        parts.parts.iter().enumerate().find_map(|(k, part)| {
+        match self.members_of(ty)[..] {
+            [path] => Some(path),
+            _ => None,
+        }
+    }
+    /// Its type as declared, whatever of its parts it holds: a port holding some is of the variant
+    /// of its type holding them ([`Port::holding`]).
+    pub(crate) fn declared_ty(&self) -> TypeId {
+        self.parts.as_ref().map_or(self.ty, |p| (p.variant)(0).ty)
+    }
+    /// The member of its type that is or holds what the input `to` takes, where `to` is of the type
+    /// of one, to any depth, and not of its own: an edge from it to `to` carries that one alone.
+    pub(crate) fn taken_by(&self, to: &Port) -> Option<&'static str> {
+        let ty = to.declared_ty();
+        let path = self.member_of(ty).filter(|_| self.declared_ty() != ty)?;
+        Some(path.split_once('.').map_or(path, |(part, _)| part))
+    }
+    fn members_of(&self, ty: TypeId) -> Vec<&'static str> {
+        let Some(parts) = self.parts.as_ref().filter(|p| p.members) else { return vec![] };
+        let of = |(k, part): (usize, &TypePart)| {
             let m = self.member(k);
-            if m.ty == ty { Some(part.name) } else { m.member_of(ty).map(|sub| crate::members::name(part.name, sub)) }
-        })
+            let deeper = m.members_of(ty).into_iter().map(|sub| crate::members::name(part.name, sub));
+            (m.declared_ty() == ty).then_some(part.name).into_iter().chain(deeper).collect::<Vec<_>>()
+        };
+        parts.parts.iter().enumerate().flat_map(of).collect()
     }
     /// The name the user sees for its type: its category's whole name ([`Category::named`]); a
     /// type declaring none (only tests' own types) by its Rust type's name, paths cut.
@@ -654,6 +674,7 @@ impl Port {
     /// member's type may state parts of its own (on demand, or members again): the port's
     /// parts `PART.SUB` read or given are the member's `SUB`, and an output carrying an input
     /// carries that input's member of the same part.
+    /// It has the generators its type states, or, stating none, those of this port's.
     pub fn member(&self, part: usize) -> Port {
         let parts = self.parts.as_ref().expect("a type of members");
         let v = (parts.variant)(1 << part);
@@ -686,6 +707,7 @@ impl Port {
             asked_by: v.asked_by,
             numbered: v.numbered,
             one_input: v.one_input,
+            generators: if v.generators.is_empty() { self.generators } else { v.generators },
             offers: vec![],
             uses: vec![],
             only_with: self.only_with.iter().chain(v.only_with.iter().filter(|f| !self.only_with.contains(f))).copied().collect(),

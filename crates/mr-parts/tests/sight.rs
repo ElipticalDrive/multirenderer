@@ -85,9 +85,9 @@ fn seen(lib: &Library, component: &str, cells: &[[i32; 3]], told: Option<&State>
     let run = |k: usize| {
         let given = if k == 0 { cells } else { &[] };
         if let Some(told) = told {
-            set(&mut p, &mr_core::asking::told("world.geometry"), words_of(told));
+            set(&mut p, &mr_core::asking::told("world.volume"), words_of(told));
         }
-        set(&mut p, "world.geometry", given.iter().flat_map(|c| [c[0] as u32, c[1] as u32, c[2] as u32, 1]).collect());
+        set(&mut p, "world.volume", given.iter().flat_map(|c| [c[0] as u32, c[1] as u32, c[2] as u32, 1]).collect());
         stated(&p.next_values().unwrap()[0].words)
     };
     (0..3).map(run).collect()

@@ -1,13 +1,13 @@
 //! A renderer with a conversion of its own that takes what components of the library take in ways of
 //! their own, and gives a member of a world to one of them.
 use mr_core::structure::{Build, Conversion, Structure};
-use mr_parts::edges::{camera_data::View, instances, the_world::{World, geometry, materials::pictures}, tiles};
+use mr_parts::edges::{camera_data::View, the_world::meshes::instances, the_world::{World, volume, materials::pictures}, tiles};
 use mr_parts::parts::{ChangesFaces, ViewTiles};
 
 mr_core::conversion! {
     Taking: "Makes a world's changes of several values.";
     takes { view: View, tiles: tiles::Value, pictures: pictures::Value, instances: instances::Value }
-    gives { changes: geometry::Value }
+    gives { changes: volume::Value }
     of { changes: [view] }
 }
 

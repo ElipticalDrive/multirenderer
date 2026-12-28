@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::boxes::{Asked, Cuboid};
 use crate::edges::the_world::{
-    geometry,
+    volume,
     in_pieces::InPieces,
     strategy::{self, EVERYWHERE, Strategy},
     world_state::{self, Entry, Hints, Mark, State},
@@ -252,7 +252,7 @@ fn no_change_overtaking_a_piece_is_lost() {
                 let all: Vec<State> = askers.iter().map(|a| a.says.clone()).collect();
                 (standing, asked_in) = (world_state::as_one(&all), runs);
             }
-            let wants = <geometry::Value as Changes>::asked(Some(&standing));
+            let wants = <volume::Value as Changes>::asked(Some(&standing));
             let first = |b, passed: &dyn Fn(Cuboid) -> bool| kept::first(&*storage, b, wants.side(), passed);
             let left = wants.left(first);
             let given = wants.given(&left, |b| kept::held(&*storage, b), changes.iter().map(|(&c, &m)| (c, m)));
@@ -303,7 +303,7 @@ fn empty_space_costs_no_run() {
         let mut reader = vec![];
         loop {
             let asked = says(&mut by, &told, None, 16).value();
-            let wants = <geometry::Value as Changes>::asked(Some(&asked));
+            let wants = <volume::Value as Changes>::asked(Some(&asked));
             if wants.wanted.is_empty() {
                 break;
             }

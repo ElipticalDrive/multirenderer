@@ -10,7 +10,7 @@
 //! cells a side and start within 2 cells of the origin ([`triangles::CROWDED`]). `seed` chooses all of it; each frame's mesh
 //! is new.
 
-use crate::edges::triangles::{self, Cornered, Triangle};
+use crate::edges::the_world::meshes::triangles::{self, Cornered, Triangle};
 use crate::random::{self, hash};
 use crate::setting;
 use crate::nodes::triangles_source::Out;
@@ -51,7 +51,7 @@ impl Node {
         } else if pick % 16 == 1 {
             corners[2] = corners[1];
         }
-        Triangle { corners, material: material(r(10)), parts: crate::edges::triangles::none() }
+        Triangle { corners, material: material(r(10)), parts: crate::edges::the_world::meshes::triangles::none() }
     }
 
     /// Triangle `k` of a touching mesh: the one or the other half of one of the two squares of a
@@ -73,7 +73,7 @@ impl Node {
         let (b, c) = ((a + 1) % 3, (a + 2) % 3);
         let axes = if k % 4 < 2 || r(5).is_multiple_of(4) { [b, c] } else { [b, a] };
         let half = if k.is_multiple_of(2) { [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]] } else { [[0.0, 0.0], [1.0, 1.0], [0.0, 1.0]] };
-        Triangle { corners: half.map(|by| along(axes, by)), material: material(self.random(16 * k + 10)), parts: crate::edges::triangles::none() }
+        Triangle { corners: half.map(|by| along(axes, by)), material: material(self.random(16 * k + 10)), parts: crate::edges::the_world::meshes::triangles::none() }
     }
 }
 

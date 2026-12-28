@@ -9,7 +9,7 @@ use crate::edges::{
         self, VoxelVolume,
         kept::{self, Extent, Layout, Update},
     },
-    the_world::geometry,
+    the_world::volume,
 };
 use crate::nodes::changes_volume::{In, Out};
 use mr_core::{Component, Cursor, CursorValue};
@@ -247,7 +247,7 @@ fn $self.volume.empty_at(lo: vec3<i32>, hi: vec3<i32>, at: ptr<function, $self.v
 ";
 
 impl Layout for Bricks {
-    type By = geometry::Value;
+    type By = volume::Value;
     /// The box just holding `lo` to `hi` and the cells held.
     fn reach(&mut self, lo: [i32; 3], hi: [i32; 3]) {
         let (min, size) = self.extent.reaching(lo, hi);
@@ -274,7 +274,7 @@ pub fn component() -> Component {
         tested: mr_core::tested_by(crate::parts::ChangesVolume::CellMap),
         ..kept::component::<Bricks>(
             "Two levels: a top grid of 4x4x4 bricks, each empty or one of a pool; lookups resume from a cursor.",
-            crate::edges::the_world::port(In::changes).reads("geometry").strategies(crate::edges::the_world::strategy::stated()),
+            crate::edges::the_world::port(In::changes).reads("volume").strategies(crate::edges::the_world::strategy::stated()),
             voxel_volume::port(Out::volume).offers("empty").offers("cursor"),
             Update::Once,
             Some(WGSL),
@@ -292,7 +292,7 @@ mod tests {
     /// The levels made afresh from every non-empty cell, in one batch in the cells' order:
     /// the box just holding them.
     fn rebuilt(cells: &HashMap<[i32; 3], u16>) -> Arc<Bricks> {
-        let change = |(&cell, &material): (&[i32; 3], &u16)| geometry::Change { cell, material };
+        let change = |(&cell, &material): (&[i32; 3], &u16)| volume::Change { cell, material };
         let mut sorted: Vec<_> = cells.iter().map(change).collect();
         sorted.sort_unstable_by_key(|c| c.cell);
         let mut node = kept::Kept::<Bricks>::default();
@@ -305,7 +305,7 @@ mod tests {
     #[test]
     fn a_far_move_lays_no_box_over_both_places() {
         let mut b = Bricks::default();
-        kept::updated(&mut b, &Arc::new(vec![geometry::Change { cell: [0; 3], material: 1 }]));
+        kept::updated(&mut b, &Arc::new(vec![volume::Change { cell: [0; 3], material: 1 }]));
         b.apply([0; 3], 0);
         Layout::reach(&mut b, [400; 3], [400; 3]);
         assert_eq!(b.top.len(), 1);
@@ -331,7 +331,7 @@ mod tests {
                     let c = [r(span) - span / 2, r(span) - 3, r(span)];
                     batch.insert(c, if r(3) == 0 { 0 } else { 1 + r(5) as u16 });
                 }
-                let changes: Vec<_> = batch.iter().map(|(&cell, &material)| geometry::Change { cell, material }).collect();
+                let changes: Vec<_> = batch.iter().map(|(&cell, &material)| volume::Change { cell, material }).collect();
                 let before = node.volume().touched;
                 node.update(&Arc::new(changes.clone()));
                 assert!(node.volume().touched - before <= 2 * changes.len() as u64, "round {round}");

@@ -5,7 +5,7 @@
 //! ([`triangles::CROWDED`]). With texture coordinates, triangle `k` shows
 //! picture `k` mod 5 (0: none), its corners on quarters of it from one picture before it to one past
 //! it.
-use crate::edges::triangles::{self, Cornered, Triangle, none, rectangle};
+use crate::edges::the_world::meshes::triangles::{self, Cornered, Triangle, none, rectangle};
 use crate::picked;
 use crate::nodes::triangles_source::Out;
 use mr_core::{Component, FnDecl, KnobDecl, Knobs};

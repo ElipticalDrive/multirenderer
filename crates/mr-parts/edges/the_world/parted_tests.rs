@@ -13,7 +13,7 @@ use mr_core::{
 };
 
 use crate::boxes::Cuboid;
-use super::geometry::{self, Change};
+use super::volume::{self, Change};
 use super::in_pieces::InPieces;
 use super::parted::{Answer, Parted, Provider};
 use super::strategy::Strategy as _;
@@ -73,8 +73,8 @@ impl DynNode for Keeps {
     fn call(&mut self, _: usize, io: &mut Io) {
         let mut s = self.0.lock().unwrap();
         s.runs += 1;
-        // The world's geometry, the member read, stands for its port.
-        for c in io.read::<geometry::Value>(In::changes).iter() {
+        // The world's volume, the member read, stands for its port.
+        for c in io.read::<volume::Value>(In::changes).iter() {
             if c.material == 0 { s.held.remove(&c.cell) } else { s.held.insert(c.cell, c.material) };
         }
         if let Some(told) = io.read_value(In::told).and_then(|v| v.downcast_ref::<world_state::Value>().expect("a state").state()) {
@@ -92,7 +92,7 @@ fn receiving() -> (Program, Arc<Mutex<Seen>>) {
     let runs = Port::of::<Vec<u32>>("runs").stored(mr_core::Stored::new(1, |v| v.downcast_ref::<Vec<u32>>().expect("runs").clone(), |w, _, _| Box::new(w.to_vec())));
     let some = [mr_core::Choice::new::<Keeps>(mr_core::strategy::STRATEGY, "some", &[], ())];
     let keeps = Component {
-        inputs: vec![super::port(In::changes).reads("geometry").strategies(some), world_state::port(In::told).hears("changes")],
+        inputs: vec![super::port(In::changes).reads("volume").strategies(some), world_state::port(In::told).hears("changes")],
         outputs: vec![runs, world_state::port(Out::wish).says("changes")],
         functions: vec![FnDecl {
             reads: [In::changes, In::told].map(|role| role.read(Access::AtAny)).to_vec(),
@@ -115,7 +115,7 @@ fn receiving() -> (Program, Arc<Mutex<Seen>>) {
 }
 
 /// The input node of the world's changes, as a program holds it.
-const GEOMETRY: &str = "world.geometry";
+const VOLUME: &str = "world.volume";
 
 /// A program of one receiver fed by the world `world`, its settings the small ones it states; and
 /// the settings' values.
@@ -126,7 +126,7 @@ fn fed_by(world: (&'static str, World)) -> (Fed, Arc<Mutex<Seen>>, Vec<f64>) {
     for (name, value) in world.1.small {
         let k = world.1.settings.iter().position(|s| s.name == *name).expect("a setting it has");
         values[k] = world.1.settings[k].rounded(*value);
-        feeder.set(GEOMETRY, name, *value).unwrap();
+        feeder.set(VOLUME, name, *value).unwrap();
     }
     (Fed::of(p, feeder), seen, values)
 }
@@ -149,7 +149,7 @@ fn every_world_loads_in_parts_to_the_same_world() {
     let mut whole_at_once = vec![];
     for (name, world) in crate::worlds() {
         let (mut fed, seen, values) = fed_by((name, world.clone()));
-        let mut feed = (world.feed)("geometry").expect("a world's geometry")(&values);
+        let mut feed = (world.feed)("volume").expect("a world's volume")(&values);
         let (mut truth, first) = (Held::new(), feed());
         taken(&mut truth, &first);
         assert!(!truth.is_empty(), "{name}: no cell");
@@ -249,7 +249,7 @@ fn a_provider_that_never_answers_holds_no_run() {
     let world = cells(|c| (c[0] + c[1] + c[2]) % 3 != 0);
     let store = |ready| Arc::new(Mutex::new(Store { cells: world.clone(), ready, ..Store::default() }));
     let (slow, quick) = (store(false), store(true));
-    let input = p.inputs().into_iter().find(|i| i.0 == GEOMETRY).expect("the changes");
+    let input = p.inputs().into_iter().find(|i| i.0 == VOLUME).expect("the changes");
     let mut feeder = Feeder::among(&[], &p.inputs(), &[]).unwrap();
     let providers: Vec<Box<dyn Provider>> = vec![Box::new(Partial(slow.clone(), |e| e.hi[0] <= 0)), Box::new(Partial(quick.clone(), |e| e.hi[0] <= 6))];
     let parted = Parted::of(providers, feeder.clock());
@@ -300,7 +300,7 @@ fn held_back(_: &[f64]) -> crate::Feed {
 #[test]
 fn a_world_never_made_holds_no_run() {
     RUNS.set(std::thread::current().id()).expect("set once");
-    let feed: crate::feed::Member = |path| (path == "geometry").then_some(held_back as crate::NewFeed);
+    let feed: crate::feed::Member = |path| (path == "volume").then_some(held_back as crate::NewFeed);
     let (_, one) = crate::worlds().swap_remove(0);
     let (mut fed, seen, _) = fed_by(("held_back", World { feed, settings: &[], small: &[], ..one }));
     let at = ([0, -2, 0], [i32::MAX, 3, 1]);
@@ -365,7 +365,7 @@ fn an_answer_overtaken_is_whole_in_the_newest_told() {
                 port.changes.expect("changes")(&words, &mut one);
                 one
             };
-            taken(&mut held, &as_one(geometry::port(mr_core::PortRole::UNNAMED), waits.iter().map(|w| &w.0[..]).collect()));
+            taken(&mut held, &as_one(volume::port(mr_core::PortRole::UNNAMED), waits.iter().map(|w| &w.0[..]).collect()));
             let told = as_one(world_state::port(mr_core::PortRole::UNNAMED), waits.iter().map(|w| &w.1[..]).collect());
             let told = world_state::collect(told).state().expect("a state");
             waits.clear();
@@ -432,7 +432,7 @@ struct Hears(Held, State);
 impl Hears {
     fn hear(&mut self, values: &[InputValue]) {
         for (name, _, words) in values {
-            if name == GEOMETRY {
+            if name == VOLUME {
                 taken(&mut self.0, words);
             } else {
                 let told = world_state::collect(words.to_vec()).state().expect("a state");
@@ -449,18 +449,18 @@ impl Hears {
 /// The feeder of [`slab`], its receivers saying what they want from the first value or not.
 fn slabs(in_parts: bool) -> Feeder {
     const START: &[mr_core::KnobDecl] = &[crate::setting::count("start", 0.0, (0.0, 100.0), "where")];
-    let feed: crate::feed::Member = |path| (path == "geometry").then_some(slab as crate::NewFeed);
+    let feed: crate::feed::Member = |path| (path == "volume").then_some(slab as crate::NewFeed);
     let (_, one) = crate::worlds().swap_remove(0);
-    let mut inputs = vec![(GEOMETRY.to_string(), geometry::port(mr_core::PortRole::UNNAMED).category_name())];
+    let mut inputs = vec![(VOLUME.to_string(), volume::port(mr_core::PortRole::UNNAMED).category_name())];
     if in_parts {
-        inputs.push((mr_core::asking::told(GEOMETRY), world_state::port(mr_core::PortRole::UNNAMED).category_name()));
+        inputs.push((mr_core::asking::told(VOLUME), world_state::port(mr_core::PortRole::UNNAMED).category_name()));
     }
     Feeder::among(&[("slab", World { feed, settings: START, small: &[], ..one })], &inputs, &[]).unwrap()
 }
 
 /// What the receiver wants, as a program tells the feeder: the request standing.
 fn back(entries: &[Entry]) -> Vec<(String, Request)> {
-    vec![(GEOMETRY.to_string(), Request { number: 1, wants: Some(wanting(1, entries).into()), anew: false })]
+    vec![(VOLUME.to_string(), Request { number: 1, wants: Some(wanting(1, entries).into()), anew: false })]
 }
 
 /// A world given in parts whose settings change takes the one before away and gives the parts of the
@@ -477,7 +477,7 @@ fn a_world_in_parts_is_set_anew_reread_and_wanted_whole() {
         values
     };
     for start in [0, 50] {
-        feeder.set(GEOMETRY, "start", f64::from(start)).unwrap();
+        feeder.set(VOLUME, "start", f64::from(start)).unwrap();
         value = 0;
         until("the part given", || {
             run(&mut feeder, &mut kept, &wants, &[]);
@@ -487,12 +487,12 @@ fn a_world_in_parts_is_set_anew_reread_and_wanted_whole() {
         });
     }
     let mut anew = Hears::default();
-    anew.hear(&run(&mut feeder, &mut kept, &wants, &[GEOMETRY.to_string()]));
+    anew.hear(&run(&mut feeder, &mut kept, &wants, &[VOLUME.to_string()]));
     value += 1;
     let part = within(&slab_at(50, value), &kept.given());
     assert!(!part.is_empty() && part.len() < slab_at(50, value).len());
     assert_eq!((&anew.0, &kept.0), (&part, &part));
-    run(&mut feeder, &mut kept, &[(GEOMETRY.to_string(), Request { number: 2, ..Request::default() })], &[]);
+    run(&mut feeder, &mut kept, &[(VOLUME.to_string(), Request { number: 2, ..Request::default() })], &[]);
     assert_eq!(kept.0, slab_at(50, value + 1), "nobody says what they want: all");
 }
 
@@ -503,7 +503,7 @@ fn a_world_in_parts_is_set_anew_reread_and_wanted_whole() {
 #[test]
 fn a_world_held_gives_what_comes_to_be_wanted_and_moves_no_time() {
     let (mut feeder, mut kept) = (slabs(true), Hears::default());
-    let less = |wants: Option<Vec<u32>>, number| vec![(GEOMETRY.to_string(), Request { number, wants: wants.map(Into::into), anew: false })];
+    let less = |wants: Option<Vec<u32>>, number| vec![(VOLUME.to_string(), Request { number, wants: wants.map(Into::into), anew: false })];
     let part = [wish([3, -1, -2], [16, 60, 7], 0.0)];
     assert_eq!(feeder.given(false, less(Some(wanting(1, &part)), 1)), [], "no tick yet");
     kept.hear(&feeder.given(true, less(Some(vec![]), 2)));
@@ -525,13 +525,13 @@ fn a_world_held_gives_what_comes_to_be_wanted_and_moves_no_time() {
 fn a_request_saying_nothing_takes_the_place_of_the_one_before() {
     let store = Arc::new(Mutex::new(Store { cells: cells(|_| true), ready: true, ..Store::default() }));
     let inputs = [
-        (GEOMETRY.to_string(), geometry::port(mr_core::PortRole::UNNAMED).category_name()),
-        (mr_core::asking::told(GEOMETRY), world_state::port(mr_core::PortRole::UNNAMED).category_name()),
+        (VOLUME.to_string(), volume::port(mr_core::PortRole::UNNAMED).category_name()),
+        (mr_core::asking::told(VOLUME), world_state::port(mr_core::PortRole::UNNAMED).category_name()),
     ];
     let mut feeder = Feeder::among(&[], &inputs, &[]).unwrap();
     let parted = Parted::of(vec![Box::new(Partial(store.clone(), |_| true))], feeder.clock());
     feeder.supplying(&inputs[0], Box::new(parted)).unwrap();
-    let request = |wants: &[u32], number| vec![(GEOMETRY.to_string(), Request { number, wants: Some(wants.into()), anew: false })];
+    let request = |wants: &[u32], number| vec![(VOLUME.to_string(), Request { number, wants: Some(wants.into()), anew: false })];
     let part = wanting(1, &[wish(LOW.0, LOW.1, 0.0)]);
     let mut kept = Hears::default();
     assert_eq!(feeder.given(false, request(&part, 1)), [], "no tick yet");
@@ -551,7 +551,7 @@ fn a_world_says_where_its_next_cells_lie() {
     let asked = |number, unit, entries: Vec<Entry>| {
         let hints = world_state::Hints { unit, ..world_state::Hints::default() };
         let said = State { serial: number, hints, entries, ..State::default() }.words();
-        vec![(GEOMETRY.to_string(), Request { number, wants: Some(said.into()), anew: false })]
+        vec![(VOLUME.to_string(), Request { number, wants: Some(said.into()), anew: false })]
     };
     let corner = ([-900; 3], [-899; 3]);
     let all = |to: i32| ([-900; 3], [900, 900, to]);
@@ -658,8 +658,8 @@ fn a_world_given_whole_stays_so() {
 fn a_program_tells_before_its_first_run_that_less_than_all_is_wanted() {
     let (mut p, _) = receiving();
     let wanted = Request { wants: Some(Arc::from([])), ..Default::default() };
-    assert_eq!(p.carry(vec![]), [(GEOMETRY.to_string(), wanted)]);
-    assert!(p.inputs().iter().any(|i| i.0 == mr_core::asking::told(GEOMETRY)), "{:?}", p.inputs());
+    assert_eq!(p.carry(vec![]), [(VOLUME.to_string(), wanted)]);
+    assert!(p.inputs().iter().any(|i| i.0 == mr_core::asking::told(VOLUME)), "{:?}", p.inputs());
 }
 
 /// Gone through in pieces, what several providers have is held whole and as it is now, though all of

@@ -19,7 +19,7 @@ use crate::random::{hash, hash3};
 use crate::edges::{
     the_world::lighting::{lights::Light, sky::{Lighting, Lights}},
     the_world::materials::{Coloured},
-    the_world::geometry::{self, Edited, Seeded, Change},
+    the_world::volume::{self, Edited, Seeded, Change},
 };
 
 #[cfg(test)]
@@ -206,5 +206,5 @@ impl crate::edges::the_world::Own for Shape {
     const SUN_SIZE: f64 = 0.0;
     const SMALL: &'static [(&'static str, f64)] =
         &[("extent", 24.0), ("trees", 4.0), ("high", 12.0), ("canopy", 2.0)];
-    const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;
+    const VOLUME: Option<crate::NewFeed> = Some(volume::feed::<Edited<Shape>>);
 }

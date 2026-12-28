@@ -320,7 +320,7 @@ fn a_node_given_two_storages_is_told_of_and_no_shipped_program_gives_one() {
     g.nodes.push(other);
     g.edges.push(mr_testing::link("world", "other.changes"));
     mr_testing::edge_mut(&mut g, "store.volume", "disc.volume").from = mr_testing::end("other.volume");
-    let line = "node `disc` expects its inputs `query` and `volume` to be of the same data, and nothing guarantees it: `query` is of `store`, `volume` of `other`; their lines part at `world.geometry`";
+    let line = "node `disc` expects its inputs `query` and `volume` to be of the same data, and nothing guarantees it: `query` is of `store`, `volume` of `other`; their lines part at `world.volume`";
     assert_eq!(told(&g), [line]);
 }
 

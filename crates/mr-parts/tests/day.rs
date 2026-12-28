@@ -185,7 +185,7 @@ fn the_days_knobs_leave_the_worlds_own_direction_lights_unmoved() {
 
 /// Each world whose lights move by its feed (a light of its list differing from one value to the
 /// next, the sun apart: it moves by the day's knobs), at least one: the lit frame of a shipped
-/// structure changes from frame to frame with it, the world's geometry fixed.
+/// structure changes from frame to frame with it, the world's volume fixed.
 #[test]
 fn a_world_feeding_a_light_that_moves_changes_the_lit_frame() {
     let _keep = mr_core::Keep::new();

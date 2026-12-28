@@ -6,9 +6,9 @@
 //! (0, 0), (4, 0), (0, 4)) the point (x, y) weighs `[x / 4, y / 4]`; its id is the index of the
 //! triangle met in the list plus one.
 use crate::edges::{
-    instances::{self, Instance},
+    the_world::meshes::instances::{self, Instance},
     ray_query::{self, Hit, Full},
-    triangles::{self, Triangle},
+    the_world::meshes::triangles::{self, Triangle},
 };
 use mr_core::Ray;
 use mr_core::known::{Frame, Known, given};
@@ -18,7 +18,7 @@ fn ray(origin: [f32; 3], dir: [f32; 3]) -> Ray {
 }
 
 fn tri(a: [f32; 3], b: [f32; 3], c: [f32; 3], material: u16) -> Triangle {
-    Triangle { corners: [a, b, c], material, parts: crate::edges::triangles::none() }
+    Triangle { corners: [a, b, c], material, parts: crate::edges::the_world::meshes::triangles::none() }
 }
 
 fn frame(tris: Vec<Triangle>, asked: Vec<(Ray, f32, Option<Hit<Full>>)>) -> Frame {

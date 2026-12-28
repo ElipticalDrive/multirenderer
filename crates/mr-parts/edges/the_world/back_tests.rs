@@ -8,7 +8,7 @@ use mr_core::{
     members::{Through, through},
 };
 
-use super::{geometry, world_state};
+use super::{volume, world_state};
 use crate::{Clock, Feeder};
 use mr_core::asking::{Answers, Request, Source};
 
@@ -59,8 +59,8 @@ impl DynNode for Picky {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.1 += 1;
         let told = io.read_value(In::told).and_then(|v| v.downcast_ref::<world_state::Value>().expect("a state").state());
-        // The world's geometry, the member read, stands for its port.
-        let cells = io.read::<geometry::Value>(In::changes).iter().map(|c| c.cell[0] as u32);
+        // The world's volume, the member read, stands for its port.
+        let cells = io.read::<volume::Value>(In::changes).iter().map(|c| c.cell[0] as u32);
         let serial = told.map_or(0, |t| t.serial);
         io.write(Out::out, cells.chain([serial]).collect::<Vec<u32>>());
         if self.2 {
@@ -93,7 +93,7 @@ fn asking() -> Library {
         knobs: vec![KnobDecl { name: "at", ..KnobDecl::NONE }],
         ..Component::new("A planted node.", mr_core::node_maker(new))
     };
-    let inputs = |strategy: Choice| vec![super::port(In::changes).reads("geometry").strategies([strategy]), world_state::port(In::told).hears("changes")];
+    let inputs = |strategy: Choice| vec![super::port(In::changes).reads("volume").strategies([strategy]), world_state::port(In::told).hears("changes")];
     let wish = world_state::port(Out::wish).says("changes");
     let all = [
         ("picky", part(inputs(strategy("some")), vec![numbers("out"), wish], |k| Box::new(Picky(k.get("at") as i32, 0, true)))),
@@ -119,7 +119,7 @@ impl DynNode for Both {
 }
 
 /// The input node of the world's changes, as the program holds it: a member of the world.
-const GEOMETRY: &str = "world.geometry";
+const VOLUME: &str = "world.volume";
 
 /// Two receivers of the components `kinds` reading the changes of one input node of the world.
 fn asked_by(kinds: [Planted; 2]) -> BuiltStructure {
@@ -145,7 +145,7 @@ fn a_wish_reaches_the_supplier_in_the_next_run() {
     let run = |kinds: [Planted; 2], how: &str| -> Vec<Line> {
         let g = asked_by(kinds);
         let log = Arc::<Mutex<Vec<Line>>>::default();
-        let input = (GEOMETRY.to_string(), geometry::port(mr_core::PortRole::UNNAMED).category_name());
+        let input = (VOLUME.to_string(), volume::port(mr_core::PortRole::UNNAMED).category_name());
         let mut feeder = Feeder::among(&[], std::slice::from_ref(&input), &[]).unwrap();
         feeder.supplying(&input, Box::new(Listens(log.clone(), 0, feeder.clock(), None))).unwrap();
         // Each reader's cell and the serial it was told with it.
@@ -198,8 +198,8 @@ impl DynNode for Hears {
             self.0.lock().unwrap().push(state);
         }
         io.write(Out::said, world_state::State { serial: self.1, ..Default::default() }.value());
-        // The world's geometry, the member written, stands for its port.
-        io.write::<geometry::Value>(Out::given, Arc::new(vec![geometry::Change { cell: [self.1 as i32, 0, 0], material: 1 }]));
+        // The world's volume, the member written, stands for its port.
+        io.write::<volume::Value>(Out::given, Arc::new(vec![volume::Change { cell: [self.1 as i32, 0, 0], material: 1 }]));
     }
 }
 
@@ -211,7 +211,7 @@ fn a_receiver_begun_again_is_heard_though_it_counts_from_less() {
     let of = log.clone();
     let source = Component {
         inputs: vec![world_state::port(In::asked).hears("given")],
-        outputs: vec![super::port(Out::given).gives("geometry"), world_state::port(Out::said).says("given")],
+        outputs: vec![super::port(Out::given).gives("volume"), world_state::port(Out::said).says("given")],
         functions: vec![FnDecl {
             reads: vec![In::asked.read(Access::AtAny)],
             writes: [Out::given, Out::said].map(|role| role.write(mr_core::Out::One)).to_vec(),
@@ -256,7 +256,7 @@ fn only_what_is_wanted_less_than_whole_adds_to_a_structure() {
     let adds = |kinds: [Planted; 2]| {
         let made = |stage| through(&asked_by(kinds), &asking(), stage).unwrap_or_else(|e| panic!("{e:?}")).structure;
         let after = made(Through::Back);
-        assert_eq!(after == made(Through::Members), !after.inputs.iter().any(|i| i.name == mr_core::asking::told(GEOMETRY)), "{kinds:?}");
+        assert_eq!(after == made(Through::Members), !after.inputs.iter().any(|i| i.name == mr_core::asking::told(VOLUME)), "{kinds:?}");
         after.inputs.len()
     };
     assert_eq!([[Planted::Picky, Planted::Picky], [Planted::Picky, Planted::Greedy], [Planted::Greedy, Planted::Greedy]].map(adds), [2, 1, 1]);

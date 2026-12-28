@@ -70,7 +70,7 @@ frame, only what depends on them runs; the camera does not:
 ```console
 $ target/release/multirenderer time spine 64x40 5 --world=forest world.edits=24
 [...]
-  0 device waits per frame; the last frame ran: world.geometry.give store.update shade.colour
+  0 device waits per frame; the last frame ran: world.volume.give store.update shade.colour
 ```
 
 `shade.colour` stands for the walk, the rays, the lights' shares and the shading, which were compiled

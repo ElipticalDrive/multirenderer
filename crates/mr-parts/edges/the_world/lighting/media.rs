@@ -280,7 +280,7 @@ pub const CATEGORY: Category = Category::new("media list", "A world's media by w
 
 /// A port carrying media; stored, one `Medium` per item.
 pub fn port(role: impl Role) -> Port {
-    list::port::<Medium>(role).category(CATEGORY)
+    crate::edges::the_world::stated(list::port::<Medium>(role), None).category(CATEGORY)
 }
 
 /// A list of media holding one uses media.

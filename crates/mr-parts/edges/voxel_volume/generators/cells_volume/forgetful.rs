@@ -7,7 +7,7 @@ use mr_core::check::{Sampling, Score, check};
 use mr_core::guard::key;
 use mr_core::{Component, DynNode, Io};
 
-use crate::edges::the_world::geometry::{self, Cells, Change};
+use crate::edges::the_world::volume::{self, Cells, Change};
 use crate::edges::voxel_volume::{self, VoxelVolume};
 
 mr_core::roles! { in { changes } out { volume } }
@@ -56,7 +56,7 @@ impl DynNode for Forgetful {
         if f != 0 {
             return voxel_volume::give(io, Out::volume, Arc::new(self.clone()));
         }
-        let changes: &geometry::Value = io.read(In::changes);
+        let changes: &volume::Value = io.read(In::changes);
         (self.1)(&mut self.0, changes);
     }
 }

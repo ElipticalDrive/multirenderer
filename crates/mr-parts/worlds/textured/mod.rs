@@ -18,7 +18,7 @@ use crate::edges::{
         Coloured,
         pictures::{self, Picture, Pictured, Textures, picture_file},
     },
-    the_world::geometry::{self, Change, Edited, Seeded},
+    the_world::volume::{self, Change, Edited, Seeded},
 };
 
 #[cfg(test)]
@@ -107,6 +107,6 @@ pub fn world() -> crate::World {
 
 impl crate::edges::the_world::Own for Shape {
     const SUN_SIZE: f64 = 0.0;
-    const GEOMETRY: crate::NewFeed = geometry::feed::<Edited<Shape>>;
+    const VOLUME: Option<crate::NewFeed> = Some(volume::feed::<Edited<Shape>>);
     const PICTURES: Option<crate::NewFeed> = Some(pictures::feed::<Shape>);
 }

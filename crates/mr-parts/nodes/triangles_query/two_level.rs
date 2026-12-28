@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use crate::box_tree::{self, Tree};
 use crate::edges::{
-    instances::{self, Instance},
+    the_world::meshes::instances::{self, Instance},
     ray_query::{self, Finds, Hit, Members, Reach, trees},
-    triangles::{self, Triangle, Value},
+    the_world::meshes::triangles::{self, Triangle, Value},
 };
 use super::{In, Out};
 use crate::tree_mesh::{self, Items, Meets, Mesh, Nearest, Rule, never_empty};
@@ -218,7 +218,7 @@ const WGSL: &str = concat!(
 @group(0) @binding($bind.5) var<storage, read_write> $self.top_order: array<u32>;
 
 ",
-    crate::edges::instances::placing_wgsl!(),
+    crate::edges::the_world::meshes::instances::placing_wgsl!(),
     "
 // How many triangles the mesh has.
 fn $self.each() -> u32 {
@@ -239,13 +239,13 @@ fn $self.corner(k: u32, c: u32) -> vec3<f32> {
 }
 
 ",
-    crate::edges::triangles::corner_wgsl!("mesh_corner"),
+    crate::edges::the_world::meshes::triangles::corner_wgsl!("mesh_corner"),
     "
 ",
-    crate::edges::triangles::meet_wgsl!(),
+    crate::edges::the_world::meshes::triangles::meet_wgsl!(),
     "
 ",
-    crate::edges::triangles::hit_wgsl!("$self.own(k)"),
+    crate::edges::the_world::meshes::triangles::hit_wgsl!("$self.own(k)"),
     "
 ",
     crate::box_tree::enters_wgsl!("enters_top", "top_nodes"),

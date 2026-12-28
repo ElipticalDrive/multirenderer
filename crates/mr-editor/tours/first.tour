@@ -19,8 +19,8 @@ say asks for the two ends. The port "view" carries {type pinhole_camera.view}.
 do connect data cam.view
 done edge camera data pinhole_camera.view
 
-say Add an input of the type world, the world: its geometry, materials and lighting, each read
-say where a node asks for it. Add it as you added the view.
+say Add an input of the type world, the world: its volume, meshes, materials and
+say lighting, each read where a node asks for it. Add it as you added the view.
 do ask input
 do choose world
 done input world

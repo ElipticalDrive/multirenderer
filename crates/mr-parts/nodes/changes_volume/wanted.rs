@@ -15,7 +15,7 @@ use mr_core::{
 };
 
 use crate::boxes::Cuboid;
-use crate::edges::the_world::{self, geometry, in_pieces::InPieces, strategy::{ByPriority, EVERYWHERE, Strategy, strategy, wanted}, world_state::{self, Entry, Hints, Mark, State}};
+use crate::edges::the_world::{self, volume, in_pieces::InPieces, strategy::{ByPriority, EVERYWHERE, Strategy, strategy, wanted}, world_state::{self, Entry, Hints, Mark, State}};
 use crate::edges::voxel_volume;
 use crate::{Clock, Feeder};
 use mr_core::{PortRole, asking::{Answers, Request}};
@@ -217,10 +217,10 @@ impl DynNode for Source {
         if let Some(state) = io.read_value(In::wanted).and_then(|v| v.downcast_ref::<world_state::Value>().expect("a state").state()) {
             log.heard.push(state);
         }
-        let cell = geometry::Change { cell: [log.given as i32, 0, 0], material: 1 };
-        // The world's geometry, the member written, stands for its port.
+        let cell = volume::Change { cell: [log.given as i32, 0, 0], material: 1 };
+        // The world's volume, the member written, stands for its port.
         io.write(Out::told, State { serial: log.given, ..State::default() }.value());
-        io.write::<geometry::Value>(Out::changes, Arc::new(vec![cell]));
+        io.write::<volume::Value>(Out::changes, Arc::new(vec![cell]));
     }
 }
 
@@ -325,11 +325,11 @@ fn compiled(Assembled { structure: g, library: lib, .. }: &Assembled) -> Option<
 }
 
 /// The input node of the world's changes, as a program holds it.
-const GEOMETRY: &str = "world.geometry";
+const VOLUME: &str = "world.volume";
 
 /// What feeds a program its world from a planted source giving `cells`, and that source's log.
 fn fed(cells: Cells) -> (Feeder, Arc<Mutex<Log>>) {
-    let input = (GEOMETRY.to_string(), geometry::port(mr_core::PortRole::UNNAMED).category_name());
+    let input = (VOLUME.to_string(), volume::port(mr_core::PortRole::UNNAMED).category_name());
     let log = Arc::<Mutex<Log>>::default();
     let mut feeder = Feeder::among(&[], std::slice::from_ref(&input), &[]).unwrap();
     feeder.supplying(&input, Box::new(Logged(log.clone(), cells, vec![], feeder.clock(), None))).unwrap();
@@ -621,7 +621,7 @@ fn by_priority_a_storage_wants_what_the_heuristic_names() {
 #[test]
 fn a_storage_holds_of_a_world_what_its_strategy_wants_and_no_more() {
     let lib = library();
-    let feed: crate::feed::Member = |path| (path == "geometry").then_some(row as crate::NewFeed);
+    let feed: crate::feed::Member = |path| (path == "volume").then_some(row as crate::NewFeed);
     let world = ("row", crate::World { feed, settings: &[], small: &[], ..crate::worlds().swap_remove(0).1 });
     for (name, on) in storages(&lib) {
         let log = new_log();
@@ -660,7 +660,7 @@ impl Strategy for Pieces {
 #[test]
 fn a_storage_takes_a_world_in_pieces() {
     let lib = library();
-    let feed: crate::feed::Member = |path| (path == "geometry").then_some(row as crate::NewFeed);
+    let feed: crate::feed::Member = |path| (path == "volume").then_some(row as crate::NewFeed);
     let world = ("row", crate::World { feed, settings: &[], small: &[], ..crate::worlds().swap_remove(0).1 });
     for (name, on) in storages(&lib) {
         let Some(mut p) = compiled(&receiving(&lib, name, on, strategy::<Pieces>(), true, new_log())) else { continue };
@@ -695,7 +695,7 @@ fn a_world_changed_is_taken_in_pieces_again() {
     }
     const FROM: &[KnobDecl] = &[crate::setting::count("from", 0.0, (0.0, 200.0), "where")];
     let lib = library();
-    let feed: crate::feed::Member = |path| (path == "geometry").then_some(row_from as crate::NewFeed);
+    let feed: crate::feed::Member = |path| (path == "volume").then_some(row_from as crate::NewFeed);
     let world = ("row", crate::World { feed, settings: FROM, small: &[], ..crate::worlds().swap_remove(0).1 });
     let mut wrong = vec![];
     for (name, on) in storages(&lib) {
@@ -715,7 +715,7 @@ fn a_world_changed_is_taken_in_pieces_again() {
                 held
             };
             assert_eq!(until(&mut feeder, &|held| held.len() as u32 >= taken).len() as u32, taken, "{name} on {on}");
-            feeder.set(GEOMETRY, "from", f64::from(from)).unwrap();
+            feeder.set(VOLUME, "from", f64::from(from)).unwrap();
             let held = until(&mut feeder, &|held| held.iter().copied().eq(from..from + LONG));
             if !held.iter().copied().eq(from..from + LONG) {
                 wrong.push(format!("{name} on {on}, {taken} taken of the one before: {} cells of the one from {from}", held.len()));
@@ -733,7 +733,7 @@ fn of_a_source(lib: &Library, (name, on): (&str, &str), given: Option<Choice>, a
     let of = log.clone();
     let source = Component {
         inputs: vec![world_state::port(In::wanted).hears("changes")],
-        outputs: vec![the_world::port(Out::changes).gives("geometry"), world_state::port(Out::told).says("changes")],
+        outputs: vec![the_world::port(Out::changes).gives("volume"), world_state::port(Out::told).says("changes")],
         functions: vec![FnDecl {
             reads: vec![In::wanted.read(Access::AtAny)],
             writes: [Out::changes, Out::told].map(|role| role.write(mr_core::Out::One)).to_vec(),
@@ -840,8 +840,8 @@ struct Deaf(i32);
 impl DynNode for Deaf {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.0 += 1;
-        // The world's geometry, the member written, stands for its port.
-        io.write::<geometry::Value>(Out::changes, Arc::new(vec![geometry::Change { cell: [self.0, 0, 0], material: 1 }]));
+        // The world's volume, the member written, stands for its port.
+        io.write::<volume::Value>(Out::changes, Arc::new(vec![volume::Change { cell: [self.0, 0, 0], material: 1 }]));
     }
 }
 
@@ -852,7 +852,7 @@ impl DynNode for Deaf {
 fn a_strategy_nobody_hears_is_no_hindrance() {
     let mut lib = library();
     let source = Component {
-        outputs: vec![the_world::port(Out::changes).gives("geometry")],
+        outputs: vec![the_world::port(Out::changes).gives("volume")],
         functions: vec![FnDecl {
             reads: vec![Read::State],
             writes: vec![Write::State, Out::changes.write(mr_core::Out::One)],

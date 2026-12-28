@@ -1,5 +1,5 @@
 //! Makes instances.
-use crate::edges::instances;
+use crate::edges::the_world::meshes::instances;
 use mr_core::MetaField;
 
 mr_core::node_type! {

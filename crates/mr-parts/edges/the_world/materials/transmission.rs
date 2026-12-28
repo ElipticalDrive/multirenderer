@@ -140,7 +140,7 @@ const _: () = assert!(super::pictures::key(TRANSMISSION) == 0x0792_80e5, "the ke
 
 /// A port carrying the list; stored, one number per material.
 pub fn port(role: impl Role) -> Port {
-    list::port::<Transmission>(role).category(Category::new("transmission list", "The share of light each of a world's materials lets through."))
+    super::super::stated(list::port::<Transmission>(role), None).category(Category::new("transmission list", "The share of light each of a world's materials lets through."))
 }
 
 /// A port reading the list (`materials.transmission`), existing only with [`TRANSPARENCY`];

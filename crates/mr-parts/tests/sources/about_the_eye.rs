@@ -6,7 +6,7 @@ use mr_core::{
     Access, Choice, Component, Domain, DynNode, FnDecl, InputRole, Io, Library, OutputRole, Port,
     PortRole, Stored, structure::Structure,
 };
-use mr_parts::edges::{camera_data::{self, View}, the_world::{self, geometry, world_state}};
+use mr_parts::edges::{camera_data::{self, View}, the_world::{self, volume, world_state}};
 use mr_core::structure::Part as _;
 
 mr_core::roles! { in { changes, told, view } out { seen, wish } }
@@ -15,8 +15,8 @@ mr_core::parts! { Planted { Looks = "looks" } }
 
 /// Gives the eye's place along x and how many cells it holds there.
 struct AboutTheEye {
-    /// The world's geometry, the member of its input `changes` it reads.
-    geometry: PortRole,
+    /// The world's volume, the member of its input `changes` it reads.
+    volume: PortRole,
     held: BTreeSet<[i32; 3]>,
     runs: u32,
 }
@@ -30,7 +30,7 @@ impl DynNode for AboutTheEye {
     fn call(&mut self, _: usize, io: &mut Io) {
         self.runs += 1;
         let x = io.read::<View>(In::view).eye[0].round() as i32;
-        for c in io.read::<geometry::Value>(self.geometry).iter() {
+        for c in io.read::<volume::Value>(self.volume).iter() {
             if c.material == 0 { self.held.remove(&c.cell) } else { self.held.insert(c.cell) };
         }
         let told = io.read_value(In::told).and_then(|v| v.downcast_ref::<world_state::Value>().expect("a state").state());
@@ -50,7 +50,7 @@ pub fn library() -> Library {
     let some = [Choice::new::<AboutTheEye>(mr_core::strategy::STRATEGY, "some", &[], ())];
     let looks = Component {
         inputs: vec![
-            the_world::port(In::changes).reads("geometry").strategies(some),
+            the_world::port(In::changes).reads("volume").strategies(some),
             world_state::port(In::told).hears("changes"),
             camera_data::port(In::view),
         ],
@@ -62,8 +62,8 @@ pub fn library() -> Library {
             ..FnDecl::new("f", Domain::Once)
         }],
         ..Component::new("A receiver of the cells about the eye.", mr_core::node_maker(|k| {
-            let geometry = k.member_read(In::changes, "geometry").expect("the member it reads");
-            Box::new(AboutTheEye { geometry, held: BTreeSet::new(), runs: 0 })
+            let volume = k.member_read(In::changes, "volume").expect("the member it reads");
+            Box::new(AboutTheEye { volume, held: BTreeSet::new(), runs: 0 })
         }))
     };
     lib.components_mut().push((Planted::Looks.name(), mr_core::component_maker(move || looks.clone())));

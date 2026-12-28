@@ -11,7 +11,7 @@
 //! alone: the query is the device's.
 use crate::edges::{
     ray_query,
-    triangles::{self, kept::Kept},
+    the_world::meshes::triangles::{self, kept::Kept},
 };
 use crate::nodes::triangles_query::{In, Out};
 use mr_core::{Access, Component, Domain, DynNode, FnDecl, InputRole, Io, OutputRole, Read, Write};
@@ -24,10 +24,10 @@ const WGSL: &str = concat!(
 @group(0) @binding($corners.1) var $self.scene: acceleration_structure;
 
 ",
-    crate::edges::triangles::corner_wgsl!(),
+    crate::edges::the_world::meshes::triangles::corner_wgsl!(),
     "
 ",
-    crate::edges::triangles::hit_wgsl!(),
+    crate::edges::the_world::meshes::triangles::hit_wgsl!(),
     "
 // Where the ray meets triangle k, which the device named, from its corners: t, not below tmin, and 1
 // where met from the side its normal points to, else -1: the sign of the determinant

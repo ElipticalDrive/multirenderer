@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use super::*;
-use geometry::shared_tests::{cells, set_once, with, the_whole_then_a_few_cells_alike_by_seed};
+use volume::shared_tests::{cells, set_once, with, the_whole_then_a_few_cells_alike_by_seed};
 
 #[test]
 fn its_changes_are_the_whole_then_a_few_cells_alike_by_seed() {
@@ -113,7 +113,7 @@ fn it_is_neither_empty_nor_full_at_any_end_of_its_knobs() {
     });
     for values in ends {
         let s = Shape::of(&values);
-        let whole = set_once(&cells(&geometry::feed::<Edited<Shape>>(&values)()));
+        let whole = set_once(&cells(&volume::feed::<Edited<Shape>>(&values)()));
         assert!(!whole.is_empty(), "{s:?}: empty");
         assert!((whole.len() as i32) < s.extent.pow(3), "{s:?}: full");
         trunks_and_canopies(&s, 0, &whole);

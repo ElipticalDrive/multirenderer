@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use crate::edges::instances::{self, Instance};
+use crate::edges::the_world::meshes::instances::{self, Instance};
 use crate::random::{self, hash};
 use crate::setting;
 use crate::nodes::instances_source::Out;

@@ -23,7 +23,7 @@ use mr_core::{
 /// Under the name `$corner` where given.
 macro_rules! corner_wgsl {
     () => {
-        crate::edges::triangles::corner_wgsl!("corner")
+        crate::edges::the_world::meshes::triangles::corner_wgsl!("corner")
     };
     ($corner:literal) => {
         concat!(
@@ -60,7 +60,7 @@ pub(crate) use meet_wgsl;
 /// of triangle `k` in it where that is not `k`.
 macro_rules! hit_wgsl {
     () => {
-        crate::edges::triangles::hit_wgsl!("k")
+        crate::edges::the_world::meshes::triangles::hit_wgsl!("k")
     };
     ($listed:literal) => {
         concat!(
@@ -919,16 +919,5 @@ mod tests {
             assert_eq!(differ(&other[..stored.words]), if has { vec![COORDINATES] } else { vec![] });
         }
     }
-}
-
-pub fn edge_type() -> crate::EdgeType {
-    crate::EdgeType::of(port)
-}
-
-/// The generators this type supplies: components making its values for the checks of its
-/// readers (and for tests stating structures), one directory each under `generators/`, found and
-/// listed in the library by the build as the components are.
-pub mod generators {
-    include!(concat!(env!("OUT_DIR"), "/generators/triangles.rs"));
 }
 

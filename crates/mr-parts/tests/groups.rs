@@ -327,6 +327,35 @@ fn a_group_read_member_by_member_alone_has_no_joining_part_and_a_member_nobody_r
     assert_eq!(output(&mut p, "y"), 5);
 }
 
+/// Between a type and that of one of its members, to any depth, an edge carries that member, either
+/// way: as named by hand, and nothing is joined.
+#[test]
+fn an_edge_between_a_whole_and_one_member_of_it_carries_that_member() {
+    let mut p = compile(&both(|s| {
+        let (a, b, c) = (s.add(Planted::GiveU).named("a"), s.add(Planted::GiveV).named("b"), s.add(Planted::GivePlain).named("c"));
+        let (one, deep, part) = (s.add(Planted::ReadU).named("one"), s.add(Planted::ReadU).named("deep"), s.add(Planted::ReadPart).named("part"));
+        let g = s.group("nest inner").named("g").member("u", a.out(Out::out)).member("v", b.out(Out::out));
+        let outer = s.group("nest").named("outer").member("inner", g).member("plain", c.out(Out::out));
+        one.read(In::u, g);
+        deep.read(In::u, outer);
+        part.read(In::p, b.out(Out::out));
+        for (r, shown) in [(one, "one's"), (deep, "deep's"), (part, "part's")] {
+            s.output(r.out(Out::out)).named(shown);
+        }
+    }, &["one.read(\"u\", g);", "deep.read(\"u\", outer);", "part.read(\"p\", b.out(\"out\"));"]));
+    assert_eq!(p.joins(), []);
+    let edges: Vec<&str> = p.edges().iter().map(|e| e.edge.as_str()).collect();
+    assert_eq!(edges, ["a.out -> one.u", "a.out -> deep.u", "b.out -> part.p.v"]);
+    // Reading no input, all of it is made beside the caller, and arrives.
+    let start = Instant::now();
+    while p.next_stored().unwrap().iter().any(|o| o.1[0] == 0) && start.elapsed() < Duration::from_secs(60) {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    for (name, value) in [("one's", 3), ("deep's", 3), ("part's", 5)] {
+        assert_eq!(output(&mut p, name), value, "{name}");
+    }
+}
+
 /// Inside a group a group: each joined once, the outer one of the inner one's joined value; a
 /// whole group shown is an output per member, its caller reading them together.
 #[test]
@@ -635,9 +664,15 @@ fn what_is_no_group_is_refused() {
     refused(|g| { g.r.read(In::q, g.good()); }, Why::Unknown, "r.q", "`q`");
     refused(|g| {
         let good = g.good();
-        g.s.add(Planted::ReadU).named("s").read(In::u, good);
+        g.s.add(Planted::ReadNumber).named("s").read(In::n, good);
         g.r.read(In::p, good);
-    }, Why::TypeMismatch, "g.value -> s.u", "");
+    }, Why::TypeMismatch, "g.value -> s.n", "");
+    // One member of what is given is taken, and is not given.
+    refused(|g| {
+        let v = g.group("nest inner", &[("v", g.b.out(Out::out))]);
+        g.s.add(Planted::ReadU).named("s").read(In::u, v);
+        g.r.read(In::p, v);
+    }, Why::PartsNotGiven, "s.u", "u");
     refused(|g| {
         let own = g.group("nest", &[]);
         g.r.read(In::p, own.member("inner", own));
@@ -686,9 +721,9 @@ fn a_fault_of_a_group_is_refused_beside_every_other() {
         (read("i", &[("u", "ia.out"), ("v", "in")], |g| g.inputs.push(input_node("in", "nothing", &[]))), &[(Why::Unknown, "i")]),
         (read("p", &[("u", "pa.out")], |_| {}), &[(Why::Unfit, "pr.p")]),
         (read("m", &[("u", "ma.out"), ("v", "mb.out")], |g| {
-            g.nodes.push(node_of("ms", "read_u"));
-            g.edges.push(link("m", "ms.u"));
-        }), &[(Why::TypeMismatch, "m.value -> ms.u")]),
+            g.nodes.push(node_of("ms", "read_number"));
+            g.edges.push(link("m", "ms.n"));
+        }), &[(Why::TypeMismatch, "m.value -> ms.n")]),
         // A group given a refused one is as refused, and says nothing.
         (read("o", &[("w", "oa.out")], |g| {
             g.groups.push(group_of("oo", "nest", &[("inner", "o")]));
@@ -790,7 +825,7 @@ fn a_world_put_together_by_a_group_compiles_as_one_that_comes_whole() {
     assert_eq!(came(&whole), came(&grouped));
     assert_eq!(whole.features(), grouped.features());
     assert_eq!(whole.joins(), []);
-    // The storage reads its geometry alone; what reads materials and lighting reads each alone
+    // The storage reads its volume alone; what reads materials and lighting reads each alone
     // too, where no port of the renderer reads both.
     let together = grouped.edges().iter().filter(|e| e.joined.is_some()).count();
     assert_eq!(together > 0, !grouped.joins().is_empty());

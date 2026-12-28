@@ -11,9 +11,9 @@
 use std::sync::Arc;
 
 use crate::edges::{
-    instances::{self, Instance},
+    the_world::meshes::instances::{self, Instance},
     ray_query::{self, Full, Hit, Kept, Mapped, RayQuery, Reach, Steps, Stretch, Weights},
-    triangles::{self, Coordinates, Cornered, Triangle},
+    the_world::meshes::triangles::{self, Coordinates, Cornered, Triangle},
 };
 use crate::spot::{InPicture, Strides};
 use mr_core::Ray;

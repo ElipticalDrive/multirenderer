@@ -25,7 +25,7 @@ fn fed(g: &mr_core::BuiltStructure, feed: fn(&str) -> Option<mr_parts::NewFeed>)
 /// The cell at the origin, and where `AMONG` two more, off every ray asked, so that the ray starts
 /// within the bounds and steps up to the cell, else enters it with the bounds.
 fn cell<const AMONG: bool>(path: &str) -> Option<mr_parts::NewFeed> {
-    if path != "geometry" {
+    if path != "volume" {
         let worlds = mr_parts::worlds();
         return (worlds.iter().find(|w| w.0 == mr_testing::tests_world()).expect("the world").1.feed)(path);
     }

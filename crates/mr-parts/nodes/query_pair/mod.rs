@@ -1,5 +1,5 @@
 //! One ray query of two.
-use crate::edges::{ray_query, triangles};
+use crate::edges::{ray_query, the_world::meshes::triangles};
 use mr_core::{Case, MetaField, Mode};
 
 /// The two queries' hits at equal t: the first query's, or the second's.

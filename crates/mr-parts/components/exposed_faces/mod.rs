@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use crate::edges::{
     faces::{self, Face},
-    the_world::geometry::{self, SIDES, beside},
+    the_world::volume::{self, SIDES, beside},
 };
 use crate::nodes::changes_faces::{In, Out};
 use mr_core::{Component, DynNode, Io, KnobDecl, Knobs, Mode};
@@ -74,8 +74,8 @@ impl Node {
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let changes: &geometry::Value = io.read(In::changes);
-        geometry::Cells::apply(&mut self.cells, changes);
+        let changes: &volume::Value = io.read(In::changes);
+        volume::Cells::apply(&mut self.cells, changes);
         if !changes.is_empty() {
             if self.patch {
                 self.patch(changes.iter().map(|c| c.cell));
@@ -93,10 +93,10 @@ pub type Is<'s> = crate::nodes::changes_faces::ChangesFaces<'s>;
 
 pub fn component() -> Component {
     Component {
-        inputs: vec![crate::edges::the_world::port(In::changes).reads("geometry").passive()],
+        inputs: vec![crate::edges::the_world::port(In::changes).reads("volume").passive()],
         outputs: vec![faces::port(Out::faces)],
         knobs: vec![KnobDecl { name: "update", default: Some(1.0), doc: "1 patches the faces around each change, 0 finds them all afresh", modes: &[Mode { value: 1.0, name: "patch" }, Mode { value: 0.0, name: "rebuild" }], ..KnobDecl::NONE }],
-        functions: vec![geometry::from_changes("faces", In::changes, Out::faces)],
+        functions: vec![volume::from_changes("faces", In::changes, Out::faces)],
         tested: mr_core::tested_by(crate::parts::ChangesFaces::FaceList),
         ..Component::new(
             "Every side of a solid cell facing an empty one, from the world's changes.",
@@ -127,7 +127,7 @@ mod tests {
                 }
                 for (&c, &m) in &batch {
                     for n in [&mut kept, &mut fresh] {
-                        geometry::Cells::set(&mut n.cells, c, m);
+                        volume::Cells::set(&mut n.cells, c, m);
                     }
                 }
                 let held = (r(4) == 0).then(|| kept.faces.clone());

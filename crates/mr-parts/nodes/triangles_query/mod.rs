@@ -1,6 +1,6 @@
 //! A ray query over triangles. Its components walking a bounding volume hierarchy share all but
 //! how it is built ([`two_level`]).
-use crate::edges::{instances, ray_query, triangles::{self, reference}};
+use crate::edges::{ray_query, the_world::meshes::{instances, triangles::{self, reference}}};
 use mr_core::{Case, MetaField, Mode};
 
 pub mod two_level;

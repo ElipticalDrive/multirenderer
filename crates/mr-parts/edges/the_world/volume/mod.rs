@@ -10,7 +10,6 @@ use mr_core::{
     Port, Read, Region, Role, Takes, Write,
 };
 
-use super::{strategy, world_state};
 use crate::list;
 
 mod runs;
@@ -179,9 +178,9 @@ impl Element for Change {
 }
 
 /// A port carrying world changes; stored, one `Change` per item, and written as runs of cells too
-/// (`runs`). What its receivers say back is a [`world_state`].
+/// (`runs`). What its receivers say back is a [`world_state`](super::world_state).
 pub fn port(role: impl Role) -> Port {
-    list::port::<Change>(role).changes(joined).streams::<runs::Runs>().back(world_state::port).asked_by(strategy::asked_by).modes(crate::edges::the_world::MODES)
+    super::stated(list::port::<Change>(role), Some(joined)).streams::<runs::Runs>()
 }
 
 /// Changes made one after another as one: each cell's last change, where the cell first

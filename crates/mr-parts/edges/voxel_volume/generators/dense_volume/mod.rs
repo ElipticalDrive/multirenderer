@@ -9,7 +9,7 @@ use crate::edges::{
         self, VoxelVolume,
         kept::{self, Kept, Layout, Update},
     },
-    the_world::geometry,
+    the_world::volume,
 };
 use crate::setting;
 use crate::nodes::changes_volume::{In, Out};
@@ -218,7 +218,7 @@ fn $self.volume.empty_side() -> i32 {
 ";
 
 impl Layout for Grid {
-    type By = geometry::Value;
+    type By = volume::Value;
     fn reach(&mut self, lo: [i32; 3], hi: [i32; 3]) {
         self.reach(lo, hi);
     }
@@ -264,7 +264,7 @@ impl Layout for Grid {
 pub fn technique() -> Component {
     let kept = kept::component::<Grid>(
         "A dense box of cells, laid anew around the non-empty ones when a change falls outside it.",
-        crate::edges::the_world::port(In::changes).reads("geometry").strategies(crate::edges::the_world::strategy::stated()),
+        crate::edges::the_world::port(In::changes).reads("volume").strategies(crate::edges::the_world::strategy::stated()),
         voxel_volume::port(Out::volume).offers("empty").offers("empty_side"),
         Update::PerChange,
         Some(WGSL),

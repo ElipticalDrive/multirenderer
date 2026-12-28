@@ -272,7 +272,7 @@ fn arrived(p: &Program, e: &mr_core::structure::EdgeSpec) -> u64 {
     assert!(all.iter().all(|(n, _)| *n == e.from.node || n.starts_with(&format!("{}.", e.from.node))), "{}: arrivals reported as {all:?}", shown(e));
     // Of a world, every member arrives by an edge of its own: the one the edge's port reads.
     let member = e.to.port.split_once('.').map_or(e.to.port.as_str(), |p| p.1);
-    let of_edge = |n: &str| n == e.from.node || !n.contains('.') || n.ends_with(&format!(".{member}")) || member == "changes" && n.ends_with(".geometry");
+    let of_edge = |n: &str| n == e.from.node || !n.contains('.') || n.ends_with(&format!(".{member}")) || member == "changes" && n.ends_with(".volume");
     all.iter().filter(|a| of_edge(&a.0)).map(|a| a.1).sum()
 }
 
@@ -467,7 +467,7 @@ fn gates_are_written_on_edges() {
     ] {
         let (g, _) = edged(&|e| e.gates = vec![gate(bad)]);
         let e = Program::compile_with(&g, &lib, options()).map(mr_testing::fed).err().unwrap();
-        let at = "world.geometry.value -> store.changes.geometry";
+        let at = "world.volume.value -> store.changes.volume";
         assert!(e.iter().any(|e| *e == (why, at) && e.reason.contains(named)), "{bad:?}: {e:?}");
     }
     // On an edge of the frame marked `fuse`: the gate stands between what would be one function.

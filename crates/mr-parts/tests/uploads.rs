@@ -52,7 +52,7 @@ impl Run {
         let mut element = None;
         let mut inputs = vec![];
         for (name, el, w) in mr_testing::feeder(&p.inputs()).values(&[]) {
-            if name == "world.geometry" {
+            if name == "world.volume" {
                 element = Some(el);
             } else {
                 let w = given.iter().find(|g| g.0 == name).map_or(w, |g| g.1.clone());
@@ -68,7 +68,7 @@ impl Run {
 
     /// Gives `changes` as the next frame's world changes.
     fn set(&mut self, changes: &World) {
-        self.p.set_input("world.geometry", &self.element, words(changes)).unwrap();
+        self.p.set_input("world.volume", &self.element, words(changes)).unwrap();
     }
 
     /// The words input `name` was last given.
@@ -92,11 +92,11 @@ impl Run {
     }
 }
 
-/// The first world's geometry the structure's world source gives (all of it, as changes).
+/// The first world's volume the structure's world source gives (all of it, as changes).
 fn first_world() -> World {
     let g = mr_testing::structure(RENDERER);
     let inputs = mr_parts::inputs_of(&g);
-    let (_, _, w) = mr_testing::feeder(&inputs).values(&[]).into_iter().find(|v| v.0 == "world.geometry").unwrap();
+    let (_, _, w) = mr_testing::feeder(&inputs).values(&[]).into_iter().find(|v| v.0 == "world.volume").unwrap();
     w.as_chunks::<4>().0.iter().map(|c| ([c[0] as i32, c[1] as i32, c[2] as i32], c[3])).collect()
 }
 

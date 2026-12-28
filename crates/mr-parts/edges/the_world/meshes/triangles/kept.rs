@@ -33,7 +33,7 @@ impl Kept {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::edges::triangles::{Triangle, none};
+    use crate::edges::the_world::meshes::triangles::{Triangle, none};
 
     /// A mesh differing from the last only in the sign of a zero is another: its words differ.
     #[test]

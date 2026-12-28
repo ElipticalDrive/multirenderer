@@ -11,7 +11,7 @@ use crate::random::hash;
 use crate::edges::{
     the_world::lighting::{lights::Light, sky::{Lighting, Lights}},
     the_world::materials::{Coloured},
-    the_world::geometry::Change,
+    the_world::volume::Change,
 };
 
 /// Value `f`'s edits (`f` >= 1): `n` cells (at most `s`) in a run along x (odd values) or z,
@@ -114,7 +114,7 @@ use crate::edges::the_world::lighting::media::Medium;
 
 impl crate::edges::the_world::Own for Look {
     const SUN_SIZE: f64 = 0.0;
-    const GEOMETRY: crate::NewFeed = changes;
+    const VOLUME: Option<crate::NewFeed> = Some(changes);
     /// A ground fog around the cells, thinning with height (0.05 at height 1, halving over 2 going
     /// up), so a structure showing media shows some.
     const MEDIA: &'static [Medium] = &[Medium { halving: 2.0, base: 1.0, ..Medium::everywhere(0.05) }];

@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::edges::the_world::geometry::{self, Change};
+use crate::edges::the_world::volume::{self, Change};
 use crate::random::{hash, hash3};
 use crate::setting;
 use crate::nodes::changes_source::Out;
@@ -71,7 +71,7 @@ impl DynNode for Node {
         let changes = between(&self.held, &next);
         self.held = next;
         self.frame += 1;
-        io.write::<geometry::Value>(Out::changes, Arc::new(changes));
+        io.write::<volume::Value>(Out::changes, Arc::new(changes));
     }
 }
 
@@ -87,9 +87,9 @@ pub fn component() -> Component {
     let sizes = NEAR.iter().zip(UP_TO).zip(docs).map(|((&(name, default), high), doc)| setting::count(name, default, (0.0, high), doc));
     Component {
         outputs: vec![
-            crate::edges::the_world::port(Out::changes).gives("geometry")
-                .within(geometry::NEAR_2_20, NEAR)
-                .within(geometry::NEAR_2_29, NEAR),
+            crate::edges::the_world::port(Out::changes).gives("volume")
+                .within(volume::NEAR_2_20, NEAR)
+                .within(volume::NEAR_2_29, NEAR),
         ],
         knobs: std::iter::once(setting::seed(1.0, "which world, and which way the cube moves")).chain(sizes).collect(),
         functions: vec![FnDecl {
@@ -130,14 +130,14 @@ mod tests {
                     assert!(next.keys().all(|c| (lo..lo + 8).contains(&c[a])), "seed {seed}, frame {frame}, axis {a}");
                 }
                 let changes = between(&held, &next);
-                assert_eq!(geometry::breaches(&changes), vec![0; changes.len()]);
+                assert_eq!(volume::breaches(&changes), vec![0; changes.len()]);
                 let stay = held.keys().filter(|c| next.contains_key(*c)).count();
                 let replaced = held.iter().filter(|(c, m)| next.get(*c).is_some_and(|n| n != *m)).count();
                 assert_eq!(replaced, if frame == 1 { stay } else { 0 });
                 assert_eq!(next.len() == 512 && next.values().all(|&m| m == STAND_IN), frame == 0);
                 assert_eq!(changes.len(), held.len() + next.len() - 2 * stay + replaced);
                 assert_eq!(stay > 0, [false, true, false, false, true, true][frame], "seed {seed}, frame {frame}");
-                geometry::Cells::apply(&mut held, &changes);
+                volume::Cells::apply(&mut held, &changes);
                 assert_eq!(held, next);
             }
         }

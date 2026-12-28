@@ -11,7 +11,7 @@
 //! hit names its triangle and its copy ([`Mesh::hit`]).
 pub(crate) use crate::edges::ray_query::generators::mesh_query::mapped::{Mesh, asked};
 
-use crate::edges::{camera_data, instances, ray_query, triangles};
+use crate::edges::{camera_data, the_world::meshes::instances, ray_query, the_world::meshes::triangles};
 use crate::featured::MESH_TEXTURES;
 use mr_core::{Access, Domain, FnDecl, InputRole, Io, Knobs, MetaField, OutputRole, OwnFacts, Port};
 

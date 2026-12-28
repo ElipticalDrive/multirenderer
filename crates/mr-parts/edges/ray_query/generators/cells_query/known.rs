@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::edges::{
     ray_query::{self, Hit, Full},
-    the_world::geometry::{self, Change},
+    the_world::volume::{self, Change},
 };
 use mr_core::Ray;
 use mr_core::known::{Frame, Known, given};
@@ -16,14 +16,14 @@ fn ray(origin: [f32; 3], dir: [f32; 3]) -> Ray {
 }
 
 fn frame(changes: Vec<([i32; 3], u16)>, asked: Vec<(Ray, f32, Option<Hit<Full>>)>) -> Frame {
-    let changes: geometry::Value = Arc::new(changes.into_iter().map(|(cell, material)| Change { cell, material }).collect());
+    let changes: volume::Value = Arc::new(changes.into_iter().map(|(cell, material)| Change { cell, material }).collect());
     Frame { inputs: vec![given(changes)], expect: vec![Some(ray_query::answers(asked))] }
 }
 
 pub fn answers() -> Vec<Known> {
     // The modes of its corner cases, as every walk reference decides them.
     let modes = ray_query::worked::answers(|cells| {
-        let changes: geometry::Value = Arc::new(cells.iter().map(|&(cell, material)| Change { cell, material }).collect());
+        let changes: volume::Value = Arc::new(cells.iter().map(|&(cell, material)| Change { cell, material }).collect());
         given(changes)
     });
     own().into_iter().chain(modes).collect()

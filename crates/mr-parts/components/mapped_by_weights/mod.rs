@@ -6,9 +6,9 @@
 //! The same in WGSL. Without the feature `mesh_textures` the query as it
 //! is.
 use crate::edges::{
-    instances::{self, Instance},
+    the_world::meshes::instances::{self, Instance},
     ray_query::{self, Finds, Hit, Mapped, Members, Reach, Steps, Stretch, Weighed, Weights},
-    triangles::{self, Cornered, meet::sub},
+    the_world::meshes::triangles::{self, Cornered, meet::sub},
 };
 use crate::nodes::mapped_query::{self, Mesh};
 use crate::spot::InPicture;

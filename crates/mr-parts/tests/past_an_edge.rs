@@ -41,7 +41,7 @@ fn library() -> Library {
 /// all light through, and the block of material 3 the ray passes by.
 fn feed<const BESIDE: bool>(path: &str) -> Option<mr_parts::NewFeed> {
     match path {
-        "geometry" => Some(|_| {
+        "volume" => Some(|_| {
             let wall = (3..7).flat_map(|x| (-1..3).map(move |y| [x as u32, y as u32, 5, 2]));
             let beside = [[0, 0, 0, 1], [0, 1, 1, 3]].into_iter().filter(|_| BESIDE);
             let mut cells = Some(wall.chain(beside).flatten().collect::<Vec<u32>>());

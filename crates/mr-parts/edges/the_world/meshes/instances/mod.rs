@@ -175,17 +175,6 @@ pub fn port(role: impl Role) -> Port {
     list::port::<Instance>(role).code("scalar", list::CODE)
 }
 
-pub fn edge_type() -> crate::EdgeType {
-    crate::EdgeType::of(port)
-}
-
-/// The generators this type supplies: components making its values for the checks of its
-/// readers (and for tests stating structures), one directory each under `generators/`, found and
-/// listed in the library by the build as the components are.
-pub mod generators {
-    include!(concat!(env!("OUT_DIR"), "/generators/instances.rs"));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

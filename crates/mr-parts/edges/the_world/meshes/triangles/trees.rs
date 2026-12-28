@@ -58,7 +58,7 @@ impl Items for Value {
         let mut tris: Vec<Triangle> = (0..r(60) + 1)
             .map(|_| {
                 let corners = [point(r), point(r), point(r)];
-                Triangle { corners, material: 1 + r(5) as u16, parts: crate::edges::triangles::none() }
+                Triangle { corners, material: 1 + r(5) as u16, parts: crate::edges::the_world::meshes::triangles::none() }
             })
             .collect();
         for _ in 0..r(4) {

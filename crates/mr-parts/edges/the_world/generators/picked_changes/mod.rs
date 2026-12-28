@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::edges::the_world::geometry::{self, Change};
+use crate::edges::the_world::volume::{self, Change};
 use crate::picked;
 use crate::nodes::changes_source::Out;
 use mr_core::{Component, FnDecl};
@@ -96,7 +96,7 @@ fn frames() -> Vec<(&'static str, Vec<Put>)> {
     ]
 }
 
-fn changes() -> picked::Cases<geometry::Value> {
+fn changes() -> picked::Cases<volume::Value> {
     frames().into_iter().map(|(why, boxes)| (why, Arc::new(set(&boxes)))).collect()
 }
 
@@ -105,7 +105,7 @@ pub type Is<'s> = crate::nodes::changes_source::ChangesSource<'s>;
 pub fn component() -> Component {
     picked::component(
         "Worlds and edits picked by hand, a frame of a script after another.",
-        crate::edges::the_world::port(Out::changes).gives("geometry").within(geometry::NEAR_2_20, &[]).within(geometry::NEAR_2_29, &[]),
+        crate::edges::the_world::port(Out::changes).gives("volume").within(volume::NEAR_2_20, &[]).within(volume::NEAR_2_29, &[]),
         FnDecl { apis: vec!["scalar"], ..picked::give(mr_core::Out::Emit) },
         1.0,
         vec![],
@@ -116,7 +116,7 @@ pub fn component() -> Component {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::edges::the_world::geometry::Cells;
+    use crate::edges::the_world::volume::Cells;
     use mr_core::check::Sampling;
 
     /// A check meets every frame, each run of it a whole script from its start; every frame keeps
@@ -131,11 +131,11 @@ mod tests {
         for seed in Sampling::default().seeds {
             assert_eq!(picked::which(seed, 0, all.len()) % length, 0, "seed {seed} starts within a script");
         }
-        for near in [geometry::NEAR_2_20, geometry::NEAR_2_29] {
+        for near in [volume::NEAR_2_20, volume::NEAR_2_29] {
             assert_eq!(picked::inside(all.clone(), &near).len(), all.len(), "{}", near.name);
         }
         for (why, c) in &all {
-            assert!(!geometry::breaches(c).contains(&1), "{why}");
+            assert!(!volume::breaches(c).contains(&1), "{why}");
             assert!(c.iter().flat_map(|c| c.cell).all(|x| (-16..16).contains(&x)), "{why}");
         }
         let (mut emptied, mut idle) = (false, false);

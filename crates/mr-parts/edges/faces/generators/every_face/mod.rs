@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::edges::{
     faces::{self, Face},
-    the_world::geometry::{self, SIDES, beside},
+    the_world::volume::{self, SIDES, beside},
 };
 use crate::nodes::changes_faces::{In, Out};
 use mr_core::{Component, DynNode, Io};
@@ -17,8 +17,8 @@ struct Node(BTreeMap<[i32; 3], u16>);
 
 impl DynNode for Node {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let changes: &geometry::Value = io.read(In::changes);
-        geometry::Cells::apply(&mut self.0, changes);
+        let changes: &volume::Value = io.read(In::changes);
+        volume::Cells::apply(&mut self.0, changes);
         let mut faces = vec![];
         for (&cell, &material) in &self.0 {
             for normal in SIDES {
@@ -34,9 +34,9 @@ impl DynNode for Node {
 /// The reference, as the component of its node type declares it.
 pub fn reference() -> Component {
     Component {
-        inputs: vec![crate::edges::the_world::port(In::changes).reads("geometry").passive()],
+        inputs: vec![crate::edges::the_world::port(In::changes).reads("volume").passive()],
         outputs: vec![faces::port(Out::faces)],
-        functions: vec![geometry::from_changes("faces", In::changes, Out::faces)],
+        functions: vec![volume::from_changes("faces", In::changes, Out::faces)],
         meta: &[("is", "reference")],
         known: mr_core::known_maker(known::answers),
         ..Component::new(

@@ -21,7 +21,7 @@ use std::thread::JoinHandle;
 
 use mr_core::Element;
 
-use super::geometry::{self, Change};
+use super::volume::{self, Change};
 use super::world_state::{self, Entry, Mark, State};
 use mr_core::asking::{Answers, Request, Source};
 
@@ -515,7 +515,7 @@ impl OfFeed {
 /// How a world's changes to the cells are given in parts: by [`Parted`].
 pub(super) fn parting() -> Parting {
     Parting {
-        ty: std::any::TypeId::of::<geometry::Value>(),
+        ty: std::any::TypeId::of::<volume::Value>(),
         new: |new, clock| Box::new(Parted::of_world(new, After::default(), clock)),
         whole: |count| {
             let entries = vec![entry(EVERYWHERE, Mark::Given, count)];
