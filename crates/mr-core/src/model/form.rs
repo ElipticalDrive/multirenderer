@@ -33,16 +33,22 @@ pub struct Signature {
     pub extent: bool,
     /// Whether it takes the choices its inputs' offers make.
     pub choices: bool,
+    /// Whether it takes its node instance's [`Timer`], by which it asks to be called: one called one
+    /// at a time.
+    pub timer: bool,
 }
 
 /// What the code of a function written in one of the two forms takes beside its inputs, after
-/// its node instance: the choices its inputs' offers make, then the extent of what it gives.
+/// its node instance: the choices its inputs' offers make, then the extent of what it gives. (One
+/// taking a timer is called with it by its node's own call alone.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Formed {
     /// The extent of what it gives.
     pub extent: bool,
     /// The choices its inputs' offers make.
     pub choices: bool,
+    /// Its node instance's timer.
+    pub timer: bool,
 }
 
 /// The edge type of the input of role `ROLE` (the role as a number) of the roles it is
@@ -82,7 +88,8 @@ impl Node {
     /// ([`Port::sized`]). One called one at a time runs once a run, gives the output's value
     /// whole and writes its node's state. An input asked through its functions is called where its edge type has functions
     /// called over its edges, and is else read at the caller's own cell; a finished value is
-    /// read anywhere.
+    /// read anywhere. One taking a timer has no code but in `api` and is not pure: what it gives
+    /// depends on when it is called.
     pub fn formed(mut self, forms: Vec<Signature>, api: &'static str, code: Option<&'static str>) -> Node {
         self.code.extend(code.map(|code| (api, code)));
         let mut apis: Vec<&'static str> = self.code.iter().map(|(api, _)| *api).chain([api]).collect();
@@ -113,8 +120,9 @@ impl Node {
             self.functions.push(FnDecl {
                 reads: form.takes.iter().map(read).collect(),
                 writes: (!closure).then_some(Write::State).into_iter().chain([Write::Output { port: unplaced(form.gives), how }]).collect(),
-                apis: apis.clone(),
-                formed: Some(Formed { extent: form.extent, choices: form.choices }),
+                apis: if form.timer { vec![api] } else { apis.clone() },
+                pure: !form.timer,
+                formed: Some(Formed { extent: form.extent, choices: form.choices, timer: form.timer }),
                 ..FnDecl::new(name, domain)
             });
         }

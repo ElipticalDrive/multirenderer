@@ -95,6 +95,7 @@ impl CompiledPipeline {
         let fitted = self.fitted(n, f, extent);
         let mut io = io_of(&self.plan, &self.slots, (n, f), (extent, cells), &fitted, (&self.counted.open_calls, &self.feeds, &self.numbers));
         io.keys_wanted = self.keys_wanted((n, f));
+        io.timer = self.timers.of(n);
         let instance = &self.plan.instances[n];
         let own = self.own_fn.get(&(n, f)).copied().unwrap_or(f);
         let (object, own) = match &instance.decl.beside {
@@ -189,6 +190,7 @@ pub(super) fn io_of<'a>(
         stored_out: instance.slots.iter().map(|&s| plan.ports[s].stored.as_ref()).collect(),
         newer,
         numbers: instance.bound.iter().enumerate().map(|(i, s)| s.filter(|_| instance.decl.inputs.get(i).is_some_and(|p| p.reads_number)).and_then(|s| numbers[s])).collect(),
+        timer: None,
     };
     for (i, m) in crate::members::standing(&instance.knobs.members_in) {
         io.inputs[i] = io.inputs[m];

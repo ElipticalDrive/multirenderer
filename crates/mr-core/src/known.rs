@@ -265,7 +265,8 @@ fn call_all((c, knobs): (&Node, &Knobs), instance: &mut dyn crate::DynInstance, 
         let extent = extent(c, knobs, f, inputs);
         let stored_in = c.inputs.iter().map(|p| p.stored.as_ref()).collect();
         let stored_out = c.outputs.iter().map(|p| p.stored.as_ref()).collect();
-        let mut io = Io { inputs: inputs.to_vec(), outputs: (0..c.outputs.len()).map(|_| None).collect(), ports: [&c.inputs, &c.outputs], extent, cells: crate::Cells::whole(extent), share: None, unread: vec![], keys_wanted: vec![], keys: vec![], open_calls: Default::default(), stored_in, stored_out, newer: &[], numbers: vec![] };
+        let timer = crate::Timer::default();
+        let mut io = Io { inputs: inputs.to_vec(), outputs: (0..c.outputs.len()).map(|_| None).collect(), ports: [&c.inputs, &c.outputs], extent, cells: crate::Cells::whole(extent), share: None, unread: vec![], keys_wanted: vec![], keys: vec![], open_calls: Default::default(), stored_in, stored_out, newer: &[], numbers: vec![], timer: Some(&timer) };
         catch_unwind(AssertUnwindSafe(|| instance.call(f, &mut io))).map_err(|p| format!("`{}` panicked: {}", c.functions[f].name, said(&p)))?;
         for (p, v) in io.outputs.into_iter().enumerate() {
             if let Some(v) = v {

@@ -497,6 +497,11 @@ impl Node {
         !self.functions.is_empty() && self.functions.iter().all(same) && self.outputs.iter().all(|p| p.changes.is_none())
     }
 
+    /// Whether one of its functions asks for calls ([`crate::Timer`]).
+    pub(crate) fn takes_timer(&self) -> bool {
+        self.functions.iter().any(FnDecl::takes_timer)
+    }
+
     /// Whether what its nodes give follows from what they read alone: every function pure, none
     /// writing its node's state.
     pub(crate) fn keeps_nothing(&self) -> bool {

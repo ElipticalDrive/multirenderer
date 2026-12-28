@@ -74,7 +74,7 @@ mr_core::roles! {
 mr_core::parts! {
     Planted {
         FarView = "far_view", RaysKept = "rays_kept", Passing = "passing", Since = "since",
-        Counter = "counter", Slow = "slow", Sums = "sums", Shining = "shining",
+        Counter = "counter", Timely = "timely", Slow = "slow", Sums = "sums", Shining = "shining",
         Parting = "parting", Held = "held", PairedParting = "paired_parting", Summed = "summed",
         Ending = "ending", Opens = "opens", Asks = "asks", Piles = "piles", Stepper = "stepper",
         SummedEnding = "summed_ending", Seen = "seen", RaysEnding = "rays_ending",
@@ -129,6 +129,25 @@ impl DynInstance for Counter {
         self.0 += 1;
         io.write_value(Out::numbers, Box::new(Arc::new(vec![self.0, 2 * self.0, 7]) as Numbers));
     }
+}
+
+/// [`Counter`], which asks in its first call to be called again and again.
+struct Timely(Counter);
+
+#[mr_macros::functions]
+impl Timely {
+    #[function(gives = Out::numbers)]
+    pub fn count(&mut self, timer: &mr_core::Timer) -> Numbers {
+        self.0.0 += 1;
+        if self.0.0 == 1 {
+            timer.every(std::time::Duration::from_millis(4));
+        }
+        Arc::new(vec![self.0.0])
+    }
+}
+
+impl mr_core::GivesEdge<{ Out::numbers as usize }> for Out {
+    type Edge = Numbers;
 }
 
 /// [`Counter`] with a function `show` giving as `shown` the numbers it reads as `seen`, the node's
@@ -753,6 +772,13 @@ fn library() -> Library {
         doc: "Other numbers each run.",
         ..Node::new(mr_core::instance_maker(|_| Box::new(Counter::default())))
     };
+    let timely = Node {
+        functions: vec![],
+        new: mr_core::instance_maker(|_| Box::new(Timely(Counter::default()))),
+        doc: "A count, risen by a timer.",
+        ..counter.clone()
+    };
+    let timely = timely.formed(Timely::forms(), "scalar", None);
     let counter_shows = Node {
         inputs: vec![numbers("seen").reads_own(Out::numbers)],
         outputs: vec![numbers("numbers"), numbers("shown")],
@@ -1084,6 +1110,7 @@ fn library() -> Library {
         ("narrow", mr_core::node_maker(move || narrow.clone())),
         (Planted::Wide.name(), mr_core::node_maker(move || wide.clone())),
         (Planted::Counter.name(), mr_core::node_maker(move || counter.clone())),
+        (Planted::Timely.name(), mr_core::node_maker(move || timely.clone())),
         (Planted::CounterShows.name(), mr_core::node_maker(move || counter_shows.clone())),
         ("seven_ending", mr_core::node_maker(move || seven_ending.clone())),
         ("still", mr_core::node_maker(move || still.clone())),
@@ -1101,7 +1128,7 @@ fn library() -> Library {
         (Planted::RaysEnding.name(), mr_core::node_maker(rays_ending)),
         ("elsewhere", mr_core::node_maker(move || elsewhere.clone())),
     ]);
-    let planted = ["opens_over", "opens_number", "asks_twice", "asks_shining", "lets_go", "piles_beside", "tells", "both_steps", "mixed_steps", "summed_all", "halves", "asks_beside", "piles", "sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "in_run", "piecewise", "shining", "paired", "paired_parting", "stepper", "held", "narrow", "wide", "counter", "counter_shows", "seven_ending", "still", "ending", "failing", "plus", "going", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
+    let planted = ["opens_over", "opens_number", "asks_twice", "asks_shining", "lets_go", "piles_beside", "tells", "both_steps", "mixed_steps", "summed_all", "halves", "asks_beside", "piles", "sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "in_run", "piecewise", "shining", "paired", "paired_parting", "stepper", "held", "narrow", "wide", "timely", "counter", "counter_shows", "seven_ending", "still", "ending", "failing", "plus", "going", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
     derived(lib, &planted)
 }
 
@@ -1708,6 +1735,12 @@ fn crossing(case: &str, far: bool) -> mr_core::pipeline::Assembled {
                 _ => {}
             }
             read_here(there.out(Out::more));
+        }
+        // Counting there by a timer, read here at its own pace.
+        "timed" => {
+            let more = plus("more");
+            more.read(In::numbers, s.add(Planted::Timely).named("timely").within(a).out(Out::numbers)).asynchronous();
+            s.output(more.out(Out::more)).named("o");
         }
         // Read there and here by nodes that cannot go on with a broken number, or that do.
         "broken" | "borne" => {
@@ -2630,6 +2663,23 @@ fn a_far_node_read_at_its_own_pace_holds_up_no_run_of_the_rest() {
     // The slow one's numbers arrive, at its pace.
     while shown(&mut p, "late").is_empty() {
         assert!(start.elapsed() < std::time::Duration::from_secs(30), "never shown");
+    }
+    drop(p);
+    drop(side);
+}
+
+/// A node of a far machine asking for calls gets them, its section here run for that: asked for
+/// values once, more are made than the reader has room for.
+#[test]
+fn a_far_node_is_called_when_it_asked_to_be() {
+    let side = start_built("far-timed-a", "k", "crossing timed");
+    far::reach("far-timed-a", side.1, key("k"));
+    let mut p = compile(&crossing("timed", true)).unwrap();
+    values(&mut p).unwrap();
+    let start = std::time::Instant::now();
+    while p.replaced().iter().all(|(_, n)| *n < 5) {
+        assert!(start.elapsed() < std::time::Duration::from_secs(60), "it was not called: {:?}", p.replaced());
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
     drop(p);
     drop(side);

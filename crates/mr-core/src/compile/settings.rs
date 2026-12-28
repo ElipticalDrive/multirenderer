@@ -1162,6 +1162,7 @@ impl CompiledPipeline {
         self.dynamic[m] = (p.decl.new)(&p.knobs);
         self.mates.remove(&m);
         self.beside.remove(&m);
+        self.timers.begins(m);
     }
 
     /// Those of [`CompiledPipeline::state_inputs`], each to be given whole next, as those

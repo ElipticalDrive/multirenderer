@@ -127,6 +127,7 @@ mod system;
 mod since;
 mod sourced;
 mod take_over;
+mod timers;
 mod turns;
 mod unchanged;
 mod run_of_calls;
@@ -364,6 +365,8 @@ pub struct CompiledPipeline {
     /// Per slot written in pieces and read by a joining section alone, the pieces, each with the
     /// cells it holds, until it joins them.
     pieces: HashMap<usize, Vec<(crate::Cells, Value)>>,
+    /// By which its node instances ask to be called ([`timers`]).
+    timers: timers::Timers,
     /// What runs its producers, and its node instances' calls on their units' cores.
     scheduler: std::sync::Arc<Scheduler>,
     engines: Vec<Engine>,

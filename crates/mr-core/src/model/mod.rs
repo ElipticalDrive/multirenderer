@@ -23,6 +23,7 @@ mod node;
 mod node_type;
 mod instance;
 mod library;
+mod timer;
 
 pub use port::*;
 pub use type_parts::*;
@@ -45,3 +46,4 @@ pub use node::*;
 pub use node_type::*;
 pub use instance::*;
 pub use library::*;
+pub use timer::Timer;

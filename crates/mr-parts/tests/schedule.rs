@@ -10,23 +10,30 @@
 //! waiting for the other and for the caller they stand, and go on as the caller asks. A producer
 //! that crashes fails the pipeline naming its node, deterministic at the same ask each time.
 //! Dropping a pipeline whose producers never have to wait ends the run under way and starts no
-//! other.
+//! other. A node may ask to be called ([`mr_core::Timer`]): it is, with nothing new for it and nobody
+//! wanting its value, one call at a time, also once a pipeline handed took over; dropped or started
+//! over, a pipeline calls for nothing asked before; the caller is told what its own section asks;
+//! and where no node asks no thread waits by the clock.
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use mr_core::{
     Access, Node, Domain, DynInstance, Failure, FnDecl, Io, KnobDecl, Library, Options, OutputRole,
-    Port, PortRole, CompiledPipeline, Read, Stored,
+    Port, PortRole, CompiledPipeline, Read, Stored, Timer,
 };
 use mr_core::pipeline::{Gate, Pipeline};
 use mr_testing::built;
 
 mr_core::roles! { in { a, b, r#in } out { out } }
 
-mr_core::parts! { Planted { Source = "source", One = "one", Two = "two" } }
+mr_core::parts! { Planted { Source = "source", One = "one", Two = "two", Clock = "clock" } }
+
+impl mr_core::GivesEdge<{ Out::out as usize }> for Out {
+    type Edge = Vec<u32>;
+}
 
 /// What the planted nodes of a pipeline did, and what holds them.
 struct Seen {
@@ -392,4 +399,226 @@ fn dropping_the_pipeline_stops_every_task() {
     assert_eq!(seen.under_way.load(Ordering::SeqCst), 0, "a run outlived the pipeline");
     std::thread::sleep(Duration::from_millis(50));
     assert_eq!(seen.runs().len(), runs, "a part ran after its pipeline was dropped");
+}
+
+/// What a planted node asks of its timer, and in which of its calls.
+#[derive(Clone, Copy)]
+enum Asks {
+    /// An interval, in the first.
+    Every(Duration),
+    /// One call more after a time, in each of the first so many.
+    After(Duration, u32),
+}
+
+/// What the calls of a planted clock did.
+struct Told {
+    asks: Asks,
+    /// Whether it asks at all.
+    asking: AtomicBool,
+    calls: AtomicUsize,
+    under_way: AtomicUsize,
+}
+
+impl Told {
+    fn new(asks: Asks) -> Arc<Told> {
+        Arc::new(Told { asks, asking: AtomicBool::new(true), calls: AtomicUsize::new(0), under_way: AtomicUsize::new(0) })
+    }
+
+    fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+
+    /// Waits, asking the pipeline for nothing, until so many calls were made (60 s bound a hang).
+    fn until(&self, calls: usize) {
+        let start = Instant::now();
+        while self.calls() < calls {
+            assert!(start.elapsed() < Duration::from_secs(60), "{} calls of {calls}", self.calls());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+/// Counts its calls and gives the count, reading nothing.
+struct Clock(Arc<Told>, u32);
+
+#[mr_macros::functions]
+impl Clock {
+    #[function(gives = Out::out)]
+    pub fn tick(&mut self, timer: &Timer) -> Vec<u32> {
+        let told = &self.0;
+        assert_eq!(told.under_way.fetch_add(1, Ordering::SeqCst), 0, "two calls at once");
+        self.1 += 1;
+        if told.asking.load(Ordering::SeqCst) {
+            match told.asks {
+                Asks::Every(interval) if self.1 == 1 => timer.every(interval),
+                Asks::After(wait, most) if self.1 <= most => timer.after(wait),
+                _ => {}
+            }
+        }
+        // Some calls last longer than what is asked for.
+        if self.1.is_multiple_of(4) {
+            std::thread::sleep(3 * BEAT);
+        }
+        told.calls.fetch_add(1, Ordering::SeqCst);
+        told.under_way.fetch_sub(1, Ordering::SeqCst);
+        vec![self.1]
+    }
+}
+
+const BEAT: Duration = Duration::from_millis(4);
+
+fn clocked(told: &Arc<Told>) -> Library {
+    let mut lib = mr_parts::library();
+    let native = lib.native_apis()[0];
+    let told = told.clone();
+    let clock = mr_core::node_maker(move || {
+        let told = told.clone();
+        let node = Node {
+            outputs: vec![numbers("out")],
+            doc: "A planted clock.",
+            ..Node::new(mr_core::instance_maker(move |_| Box::new(Clock(told.clone(), 0))))
+        };
+        node.formed(Clock::forms(), native, None)
+    });
+    lib.nodes_mut().extend([("clock", clock), ("one", step(&Seen::new(0), &["in"])), ("source", step(&Seen::new(0), &[]))]);
+    lib
+}
+
+/// `node` on a core of its own, read at its own pace by a node of the caller's section; `through`:
+/// by way of another, in its section.
+fn read_from(node: Planted, through: bool) -> mr_core::BuiltPipeline {
+    built(|s| {
+        let own = s.unit(&["cpu"]).cores(1).named("own");
+        let mut out = s.add(node).named("t").within(own).out(Out::out);
+        if through {
+            let by = s.add(Planted::One).named("by").within(own);
+            by.read(In::r#in, out);
+            out = by.out(Out::out);
+        }
+        let r = s.add(Planted::One).named("r");
+        r.read(In::r#in, out).asynchronous();
+        s.output(r.out(Out::out)).named("r");
+    })
+}
+
+fn compiled(pipeline: &mr_core::BuiltPipeline, told: &Arc<Told>, options: Options) -> CompiledPipeline {
+    CompiledPipeline::compile_with(pipeline, &clocked(told), options).unwrap_or_else(|e| panic!("{e:?}"))
+}
+
+/// How often a thread of the unit `own` waited by the clock.
+fn timed_waits(p: &CompiledPipeline) -> u64 {
+    p.ran_on().iter().find(|r| r.units.contains(&"own".to_string())).expect("the unit ran something").timed_waits
+}
+
+/// Waits until none of `p`'s sections has anything to do (60 s bound a hang).
+fn rests(p: &CompiledPipeline) {
+    let start = Instant::now();
+    while !p.settled() {
+        assert!(start.elapsed() < Duration::from_secs(60), "it never rested");
+        std::thread::yield_now();
+    }
+}
+
+/// Asked for values once, the pipeline wants no more than one more: the calls after are the
+/// timer's. What a slow reader has not taken is replaced, and said so.
+#[test]
+fn a_node_is_called_at_its_interval_with_nothing_new() {
+    let told = Told::new(Asks::Every(BEAT));
+    let mut p = compiled(&read_from(Planted::Clock, false), &told, Options::default());
+    values(&mut p).unwrap();
+    told.until(20);
+    assert!(timed_waits(&p) > 0);
+    assert!(p.replaced().iter().any(|(node, n)| node == "t" && *n > 0), "{:?}", p.replaced());
+    assert!(p.edges().iter().any(|e| e.replaces), "the edge says that values may be replaced");
+    // The pipeline handed holds another node in the clock's section, which counts on and asks no
+    // more: what it asked goes on.
+    p.take_pipeline(&read_from(Planted::Clock, true));
+    let start = Instant::now();
+    loop {
+        values(&mut p).unwrap();
+        match p.took_pipeline() {
+            Some(took) => break took.unwrap(),
+            None => assert!(start.elapsed() < Duration::from_secs(60), "it never took over"),
+        }
+    }
+    told.until(told.calls() + 20);
+}
+
+#[test]
+fn a_node_is_called_once_for_each_time_it_asked_for() {
+    let told = Told::new(Asks::After(BEAT, 5));
+    let mut p = compiled(&read_from(Planted::Clock, false), &told, Options::default());
+    values(&mut p).unwrap();
+    told.until(6);
+    rests(&p);
+    // One more where the caller took a value as it asked.
+    assert!((6..=7).contains(&told.calls()), "{} calls", told.calls());
+}
+
+#[test]
+fn without_a_timer_no_thread_waits_by_the_clock() {
+    let told = Told::new(Asks::Every(BEAT));
+    let mut p = compiled(&read_from(Planted::Source, false), &told, Options::default());
+    for _ in 0..20 {
+        values(&mut p).unwrap();
+        rests(&p);
+    }
+    assert_eq!((timed_waits(&p), p.next_due()), (0, None));
+}
+
+/// One call is pending as the pipeline starts over or ends. Started over, the node asks for none:
+/// it is called for what is wanted of it, then no more.
+#[test]
+fn what_was_asked_before_a_restart_or_a_drop_calls_nobody() {
+    let told = Told::new(Asks::Every(BEAT));
+    let mut p = compiled(&read_from(Planted::Clock, false), &told, Options::default());
+    values(&mut p).unwrap();
+    told.until(5);
+    told.asking.store(false, Ordering::SeqCst);
+    p.restart().unwrap();
+    values(&mut p).unwrap();
+    rests(&p);
+    let calls = told.calls();
+    std::thread::sleep(10 * BEAT);
+    assert_eq!(told.calls(), calls, "called for what was asked before the restart");
+    told.asking.store(true, Ordering::SeqCst);
+    p.restart().unwrap();
+    values(&mut p).unwrap();
+    told.until(calls + 5);
+    drop(p);
+    let calls = told.calls();
+    assert_eq!(told.under_way.load(Ordering::SeqCst), 0, "a call outlived the pipeline");
+    std::thread::sleep(10 * BEAT);
+    assert_eq!(told.calls(), calls, "called after its pipeline was dropped");
+}
+
+/// The caller runs its own section: it is told when, and a restart asks for nothing.
+#[test]
+fn the_caller_is_told_when_its_own_section_is_to_be_called() {
+    let told = Told::new(Asks::Every(BEAT));
+    let pipeline = built(|s| {
+        s.output(s.add(Planted::Clock).named("t").out(Out::out)).named("t");
+    });
+    let mut p = compiled(&pipeline, &told, Options::default());
+    assert_eq!(p.next_due(), None);
+    values(&mut p).unwrap();
+    let first = p.next_due().expect("asked");
+    std::thread::sleep(first.saturating_duration_since(Instant::now()));
+    assert_eq!(told.calls(), 1, "nobody but the caller calls it");
+    assert_eq!(values(&mut p).unwrap(), [2]);
+    assert!(p.next_due().expect("asked again and again") > first);
+    p.restart().unwrap();
+    assert_eq!(p.next_due(), None);
+}
+
+/// Deterministic, no clock is looked at: a clock is called once each time the caller asks.
+#[test]
+fn a_deterministic_schedule_calls_as_the_caller_asks() {
+    let told = Told::new(Asks::Every(Duration::from_secs(3600)));
+    let options = Options { deterministic: true, ..Options::default() };
+    let mut p = compiled(&read_from(Planted::Clock, false), &told, options);
+    for asked in 1..=5 {
+        values(&mut p).unwrap();
+        assert_eq!(told.calls(), asked);
+    }
 }

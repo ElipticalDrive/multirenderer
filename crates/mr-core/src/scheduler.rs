@@ -34,6 +34,12 @@
 //! core up ([`waiting`]), and asking a pipeline for values lets what is ready have a turn
 //! ([`turn`]).
 //!
+//! A task may be to step at a time ([`Task::call_at`]: a node of its section asked to be called,
+//! [`crate::Timer`]). The time is kept with the ready tasks of its group; an idle thread waits no
+//! longer than until the first of them, and the task is then roused as by anything new. A thread
+//! busy looks between two steps. Where a core is free and no thread idle one is started, as for a
+//! task ready; where no task has such a time, no wait ends by the clock.
+//!
 //! The caller's section is run by the caller, on the thread it asks on, when it asks for values: it
 //! is there already, so nothing is handed over and no core is taken for what is on the default
 //! unit; a node instance of it placed on other cores runs on those.
@@ -47,7 +53,8 @@ use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap, VecDeque},
     panic::{AssertUnwindSafe, catch_unwind},
-    sync::{Arc, Condvar, Mutex, MutexGuard, atomic::{AtomicU64, AtomicUsize, Ordering}},
+    sync::{Arc, Condvar, Mutex, MutexGuard, Weak, atomic::{AtomicU64, AtomicUsize, Ordering}},
+    time::Instant,
 };
 
 use crate::{compile::Keeps, cores::Pool, topology::{Driven, RanOn, WHOLE}};
@@ -95,7 +102,17 @@ enum At {
 #[derive(Debug, Default)]
 pub(crate) struct Task {
     at: Mutex<At>,
+    calls: Mutex<Calls>,
     home: usize,
+}
+
+/// When a task is to step though nothing rouses it.
+#[derive(Debug, Default)]
+struct Calls {
+    /// As it said last ([`Task::call_at`]).
+    at: Option<Instant>,
+    /// As its group keeps it, or did until then.
+    kept: Option<Instant>,
 }
 
 impl Task {
@@ -110,6 +127,27 @@ impl Task {
 
     fn set(&self, at: At) {
         *self.at.lock().unwrap_or_else(|e| e.into_inner()) = at;
+    }
+
+    /// Said in a step of it: it is to step at `at`, if anything else does not rouse it before; a
+    /// time said before is no more.
+    pub(crate) fn call_at(&self, at: Option<Instant>) {
+        locked(&self.calls).at = at;
+    }
+}
+
+/// A task to step at a time. It holds neither the task nor its group.
+struct Due {
+    at: Instant,
+    share: Weak<Share>,
+    work: Weak<dyn Work>,
+    /// Where the task is, by which it is told: nothing is looked at there.
+    task: usize,
+}
+
+impl Task {
+    fn place(&self) -> usize {
+        std::ptr::from_ref(self).addr()
     }
 }
 
@@ -132,6 +170,11 @@ struct State {
     back: usize,
     /// Threads started, idle ones among them.
     threads: usize,
+    /// The tasks to step at a time.
+    due: Vec<Due>,
+    /// Until when an idle thread waits for the first of them; and how many such waits began.
+    watched: Option<Instant>,
+    timed: u64,
     /// Nobody can ask it for anything any more: its threads end.
     closed: bool,
 }
@@ -151,6 +194,11 @@ impl State {
     /// once than there are cores.
     fn open(&self, size: usize) -> usize {
         self.ready.len() + self.offers.len().min(size.saturating_sub(self.offering))
+    }
+
+    /// When the first of the tasks to step at a time is to.
+    fn first_due(&self) -> Option<Instant> {
+        self.due.iter().map(|d| d.at).min()
     }
 
     /// The oldest of those [`State::open`] counts.
@@ -563,12 +611,79 @@ impl Cores {
         while state.free > state.back && state.open(self.size) > state.handed {
             if state.idle == 0 && !(self.lacks(state) && self.start(state)) {
                 // The threads there are take what is ready in turn.
-                return;
+                break;
             }
             state.idle -= 1;
             state.handed += 1;
             state.free -= 1;
             self.called.notify_one();
+        }
+        self.watch(state);
+    }
+
+    /// Sees that an idle thread waits for the first of the tasks to step at a time, where a core is
+    /// free for it: one that is busy looks itself, between two steps ([`Cores::call_due`]).
+    fn watch(self: &Arc<Self>, state: &mut State) {
+        let Some(first) = state.first_due() else { return };
+        if state.watched.is_some_and(|until| until <= first) || state.free <= state.back {
+            return;
+        }
+        if state.idle > 0 || self.start(state) {
+            self.called.notify_one();
+        }
+    }
+
+    /// Rouses the tasks whose time to step has come.
+    fn call_due<'a>(&'a self, mut state: MutexGuard<'a, State>) -> MutexGuard<'a, State> {
+        if state.due.is_empty() {
+            return state;
+        }
+        let now = Instant::now();
+        let (due, later) = std::mem::take(&mut state.due).into_iter().partition(|d| d.at <= now);
+        state.due = later;
+        // Rousing locks it, as may letting go of what only this holds.
+        drop(state);
+        for Due { share, work, .. } in due {
+            if let (Some(share), Some(work)) = (share.upgrade(), work.upgrade()) {
+                share.rouse(work);
+            }
+        }
+        self.lock()
+    }
+
+    /// An idle thread waits until it is called, or until the first of the tasks to step at a time
+    /// is to, where no other waits for that.
+    fn rest<'a>(&'a self, mut state: MutexGuard<'a, State>) -> MutexGuard<'a, State> {
+        let first = state.first_due().filter(|&at| state.watched.is_none_or(|until| at < until));
+        let Some(at) = first else {
+            return self.called.wait(state).unwrap_or_else(|e| e.into_inner());
+        };
+        let left = at.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return self.call_due(state);
+        }
+        state.timed += 1;
+        state.watched = Some(at);
+        let (mut state, _) = self.called.wait_timeout(state, left).unwrap_or_else(|e| e.into_inner());
+        if state.watched == Some(at) {
+            state.watched = None;
+        }
+        state
+    }
+
+    /// After a step of `work`, of `share`: its group keeps the time it is to step at.
+    fn keep_call(state: &mut State, share: &Arc<Share>, work: &Arc<dyn Work>) {
+        let mut calls = locked(&work.task().calls);
+        if calls.at == calls.kept {
+            return;
+        }
+        calls.kept = calls.at;
+        let at = calls.at;
+        drop(calls);
+        let task = work.task().place();
+        state.due.retain(|d| d.task != task);
+        if let Some(at) = at {
+            state.due.push(Due { at, share: Arc::downgrade(share), work: Arc::downgrade(work), task });
         }
     }
 
@@ -598,21 +713,26 @@ impl Cores {
                     state.idle -= 1;
                     return;
                 }
-                state = self.called.wait(state).unwrap_or_else(|e| e.into_inner());
+                state = self.rest(state);
             }
             state.handed -= 1;
             // A thread that waited goes on before the next task begins: this core is for it where
             // no free one is. (Leaving it where one is, it would be handed to this thread again.)
-            while state.back <= state.free
-                && let Some((share, work)) = state.pop(self.size)
+            while {
+                state = self.call_due(state);
+                state.back <= state.free
+            } && let Some((share, work)) = state.pop(self.size)
             {
                 work.task().set(At::Stepping);
+                // Another is to wait for what this one looks at only after the step.
+                self.watch(&mut state);
                 drop(state);
                 share.clone().enter();
                 let step = stepped(&*work);
                 drop(exit());
                 state = self.lock();
                 state.offering -= usize::from(work.offered());
+                Cores::keep_call(&mut state, &share, &work);
                 if step != Step::Waits || work.task().at() == At::Roused {
                     work.task().set(At::Ready);
                     state.push(share, work);
@@ -681,7 +801,7 @@ impl Scheduler {
         let ran = |c: &Arc<Share>| {
             let calls = locked(&c.calls);
             let calls = calls.iter().map(|(n, k)| (n.clone(), k.load(Ordering::Relaxed))).filter(|c| c.1 > 0).collect();
-            RanOn { units: c.units.clone(), cores: c.cores().size, at_once: c.most.load(Ordering::SeqCst), calls }
+            RanOn { units: c.units.clone(), cores: c.cores().size, at_once: c.most.load(Ordering::SeqCst), calls, timed_waits: c.lock().timed }
         };
         self.groups.iter().filter(|c| !c.units.is_empty()).map(ran).collect()
     }
@@ -708,8 +828,18 @@ impl Scheduler {
         }
     }
 
+    /// `task` is to step at no time any more: it ends.
+    pub(crate) fn forget_calls(&self, task: &Task) {
+        let mut calls = locked(&task.calls);
+        calls.at = None;
+        if calls.kept.take().is_some() {
+            drop(calls);
+            self.groups[task.home].lock().due.retain(|d| d.task != task.place());
+        }
+    }
+
     /// Whether none of `tasks` is ready or stepping, seen at one moment: they do nothing until
-    /// something from outside them rouses one.
+    /// something from outside them rouses one, or a time one is to step at comes.
     pub(crate) fn settled<'a>(&self, mut tasks: impl Iterator<Item = &'a Task>) -> bool {
         // Nothing else holds two groups' states at once, and the one others lock so is each one's
         // first.
@@ -871,5 +1001,106 @@ mod tests {
         assert_eq!(waits.left.load(Ordering::SeqCst), 0);
         let share = &scheduler.groups[0];
         assert_eq!((share.lock().threads, share.most.load(Ordering::SeqCst)), (2, 1));
+    }
+
+    /// Steps each time it is called, asking `most` times to be called again after `wait`.
+    struct Called {
+        task: Task,
+        wait: Duration,
+        most: usize,
+        steps: AtomicUsize,
+        tell: Mutex<Option<mpsc::Sender<()>>>,
+    }
+
+    impl Called {
+        fn new(wait: Duration, most: usize, tell: Option<mpsc::Sender<()>>) -> Arc<Called> {
+            Arc::new(Called { task: Task::default(), wait, most, steps: AtomicUsize::new(0), tell: Mutex::new(tell) })
+        }
+
+        fn steps(&self) -> usize {
+            self.steps.load(Ordering::SeqCst)
+        }
+
+        fn until(&self, steps: usize) {
+            let start = Instant::now();
+            while self.steps() < steps {
+                assert!(start.elapsed() < Duration::from_secs(30), "it was not called");
+                std::thread::yield_now();
+            }
+        }
+    }
+
+    impl Work for Called {
+        fn task(&self) -> &Task {
+            &self.task
+        }
+
+        fn step(&self) -> Step {
+            let steps = self.steps.fetch_add(1, Ordering::SeqCst) + 1;
+            self.task.call_at((steps <= self.most).then(|| Instant::now() + self.wait));
+            if steps > 1 && let Some(tell) = &*locked(&self.tell) {
+                tell.send(()).unwrap();
+            }
+            Step::Waits
+        }
+    }
+
+    /// A task asking for a time is stepped once for each it asked, with nothing rousing it, by the
+    /// one thread there is; of tasks asking for none, no wait ends by the clock.
+    #[test]
+    fn a_task_is_stepped_when_it_asked_to_be() {
+        let scheduler = on(4);
+        let plain = counted(5, || ());
+        scheduler.rouse(plain.clone());
+        settle(&scheduler, &[plain as Arc<dyn Work>]);
+        assert_eq!(scheduler.groups[0].lock().timed, 0);
+        let work = Called::new(Duration::from_millis(2), 10, None);
+        scheduler.rouse(work.clone());
+        work.until(11);
+        settle(&scheduler, &[work.clone() as Arc<dyn Work>]);
+        assert_eq!(work.steps(), 11);
+        let state = scheduler.groups[0].lock();
+        assert!(state.timed > 0 && state.due.is_empty());
+        assert_eq!(state.threads, 1);
+    }
+
+    /// The only thread started steps a task that ends once another is called at its time: a free
+    /// core has a thread waiting for that.
+    #[test]
+    fn a_time_comes_while_every_thread_steps() {
+        let scheduler = on(2);
+        let (tell, told) = mpsc::channel();
+        let work = Called::new(Duration::from_millis(20), 1, Some(tell));
+        scheduler.rouse(work.clone());
+        work.until(1);
+        let told = Mutex::new(told);
+        let waits = counted(1, move || told.lock().unwrap().recv_timeout(Duration::from_secs(30)).expect("the other was called"));
+        scheduler.rouse(waits.clone());
+        settle(&scheduler, &[waits.clone() as Arc<dyn Work>, work.clone()]);
+        assert_eq!((waits.left.load(Ordering::SeqCst), work.steps()), (0, 2));
+    }
+
+    /// A task forgotten is not stepped at the time it asked for, nor is one gone.
+    #[test]
+    fn a_task_that_ends_is_not_called_after() {
+        let scheduler = on(1);
+        let wait = Duration::from_millis(20);
+        let (ends, goes) = (Called::new(wait, usize::MAX, None), Called::new(wait, usize::MAX, None));
+        let both: [Arc<dyn Work>; 2] = [ends.clone(), goes.clone()];
+        both.iter().for_each(|w| scheduler.rouse(w.clone()));
+        ends.until(1);
+        goes.until(1);
+        settle(&scheduler, &both);
+        scheduler.forget_calls(&ends.task);
+        settle(&scheduler, &both);
+        let steps = ends.steps();
+        drop((both, goes));
+        std::thread::sleep(3 * wait);
+        assert_eq!(ends.steps(), steps);
+        let start = Instant::now();
+        while !scheduler.groups[0].lock().due.is_empty() {
+            assert!(start.elapsed() < Duration::from_secs(30), "one gone is still waited for");
+            std::thread::yield_now();
+        }
     }
 }

@@ -66,7 +66,7 @@ pub use model::{
     Variant, chosen, chosen_code, code_item, node_maker, node_of, known_maker, measure_of, Combining, CombineCode, NativeCombine, Form, FormCode, NativeForm, instance_maker, tested_by, unsaid, variant,
 };
 pub use model::{AtRun, Choices, No, Off, On, offers_chosen};
-pub use model::{Asked, Chooses, Formed, GivesEdge, Grouped, Signature, TakesEdge};
+pub use model::{Asked, Chooses, Formed, GivesEdge, Grouped, Signature, TakesEdge, Timer};
 pub use model::{Chosen, ElementPart, Has, Laid, Members, Nil, Not, Set, Valued, made_with, named};
 pub use asynchronous::{AskedInRuns, Paused};
 pub use input::InputElement;

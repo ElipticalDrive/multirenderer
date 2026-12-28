@@ -73,6 +73,9 @@ pub struct Shot {
     /// What stands wrong in the values given and their readers go on without
     /// ([`CompiledPipeline::warned`]).
     pub warned: Vec<(String, String)>,
+    /// How long from now a node instance the caller runs asked to be called
+    /// ([`CompiledPipeline::next_due`]).
+    pub due: Option<std::time::Duration>,
 }
 
 /// What a restart gives ([`Isolated::restart`]): the knobs and inputs set again but refused,
@@ -479,7 +482,8 @@ pub fn shoot(compiled: &mut CompiledPipeline, knobs: Vec<Knob>, inputs: Vec<Inpu
     let asked = (!ask).then(|| compiled.restarted());
     let (switched, took) = (compiled.switched(), compiled.took_pipeline());
     let restarted = asked.unwrap_or_else(|| compiled.restarted());
-    Shot { outputs, refused, unbuilt: compiled.unbuilt(), waits, restarted, switched, took, warned: compiled.warned() }
+    let due = compiled.next_due().map(|at| at.saturating_duration_since(std::time::Instant::now()));
+    Shot { outputs, refused, unbuilt: compiled.unbuilt(), waits, restarted, switched, took, warned: compiled.warned(), due }
 }
 
 /// Sets `knobs`, then `inputs`: those refused and why, and per input whether it was taken.

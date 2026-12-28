@@ -193,7 +193,12 @@ impl Work for Shared {
     }
 
     fn step(&self) -> Step {
-        self.contained(&mut self.compiled(), |r| r.step(self)).unwrap_or(Step::Waits)
+        let step = |r: &mut SectionPipeline| {
+            let step = r.step(self);
+            self.task.call_at(r.compiled.next_due());
+            step
+        };
+        self.contained(&mut self.compiled(), step).unwrap_or(Step::Waits)
     }
 }
 
@@ -253,7 +258,8 @@ impl SectionPipeline {
     /// reading it wants that ([`Line::is_wanted`]) or another section asks it for something it has
     /// not heard yet ([`crate::asking`]), or it only says what a node instance wants
     /// ([`Line::says`]) and something it says that by is new, or it goes on with a run left, wanted
-    /// as that was; what it finished given at once. Its pipeline reads the producers it takes
+    /// as that was, or a node instance asked to be called by now ([`crate::Timer`]), whoever has room;
+    /// what it finished given at once. Its pipeline reads the producers it takes
     /// values from as the caller's does.
     ///
     /// With no next value to make, or none wanted, it runs for a section it owes one
@@ -289,7 +295,7 @@ impl SectionPipeline {
         let otherwise = self.runs == Runs::OnNews && (self.anew || asked_anew || !line.set.is_empty());
         // What a node instance wants goes by all the section reads, whichever pace that comes at.
         let asked = asked || line.says && (heard || self.anew);
-        let next = self.compiled.goes_on_with_a_run() || asked || (news || otherwise) && line.is_wanted();
+        let next = self.compiled.goes_on_with_a_run() || asked || self.compiled.is_due() || (news || otherwise) && line.is_wanted();
         let again = !next && !otherwise && self.runs != Runs::Always && line.owes();
         if line.failed.is_some() || !(next || again) {
             return Step::Waits;

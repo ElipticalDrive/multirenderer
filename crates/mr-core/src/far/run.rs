@@ -7,6 +7,7 @@
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     sync::{Arc, Mutex, MutexGuard, PoisonError, atomic::Ordering},
+    time::Instant,
 };
 
 use crate::{
@@ -668,6 +669,8 @@ pub(crate) struct Run {
     /// Whether what they give follows from what enters alone ([`Node::keeps_nothing`]), no
     /// edge between them bringing the value of the run before.
     keeps_nothing: bool,
+    /// Whether one of them asks for calls ([`Node::takes_timer`]).
+    takes_timer: bool,
     inputs: Vec<Entering>,
     outputs: Vec<Leaving>,
     told: Told,
@@ -735,6 +738,7 @@ impl Run {
         let same = |n| pipeline.declared(lib, n).is_some_and(|c| c.keeps_nothing());
         Run {
             keeps_nothing: !late && instances.clone().all(same),
+            takes_timer: instances.clone().any(|n| pipeline.declared(lib, n).is_some_and(|c| c.takes_timer())),
             instances: instances.map(|n| (n.id.clone(), pipeline.without(&n.id))).collect(),
             machine: machine.clone(),
             section: *section,
@@ -1059,7 +1063,7 @@ impl Run {
     pub(crate) fn running(&self, requests: &Arc<Requests>) -> Box<dyn DynInstance> {
         let session = self.session.clone().expect("connected to before any code is made");
         let (run, requests) = (self.clone(), requests.clone());
-        Box::new(Running { run, session, requests, extents: vec![], entering: vec![], left: vec![] })
+        Box::new(Running { run, session, requests, extents: vec![], entering: vec![], left: vec![], due: None })
     }
 }
 
@@ -1075,12 +1079,24 @@ pub(crate) struct Running {
     /// Per open function leaving, the state words it is made over there, as the last shot gave
     /// them.
     left: Vec<Vec<u32>>,
+    /// When a node instance there asked to be called next.
+    due: Option<Instant>,
 }
 
 impl Running {
     /// The machine whose node instances it runs.
     pub(crate) fn machine(&self) -> &str {
         &self.run.machine
+    }
+
+    /// Whether a node instance there may ask for calls ([`crate::Timer`]).
+    pub(crate) fn takes_timer(&self) -> bool {
+        self.run.takes_timer
+    }
+
+    /// When one there asked to be called next, as the last shot told.
+    pub(crate) fn due(&self) -> Option<Instant> {
+        self.due
     }
 
     /// Whether its machine names a fallback.
@@ -1224,10 +1240,11 @@ impl DynInstance for Running {
         };
         let knobs = self.run.views.iter().flat_map(asks).collect();
         let shown = waiting(|| self.session.run(&self.run.told, given, knobs));
-        let (shown, warned) = shown.unwrap_or_else(|fault| match self.run.named(fault) {
+        let (shown, warned, due) = shown.unwrap_or_else(|fault| match self.run.named(fault) {
             Fault::Lost(lost) => std::panic::resume_unwind(Box::new(lost)),
             Fault::Refused(why) => panic!("{why}"),
         });
+        self.due = due.and_then(|wait| Instant::now().checked_add(wait));
         self.arrived(&shown, warned);
         self.extents.clear();
         self.left.clear();
@@ -1249,7 +1266,7 @@ impl DynInstance for Running {
 
     /// The far side starts over too ([`Session::begin_anew`]).
     fn begin_anew(&mut self) -> Result<(), String> {
-        (self.extents, self.entering, self.left) = (vec![], vec![], vec![]);
+        (self.extents, self.entering, self.left, self.due) = (vec![], vec![], vec![], None);
         self.run.arrivals().begin_anew();
         self.session.begin_anew()
     }

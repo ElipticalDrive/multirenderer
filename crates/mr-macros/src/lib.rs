@@ -10,7 +10,8 @@
 //!   `In::colour`; a name that is no role fails in rustc at the parameter). `impl Trait`, by
 //!   reference or by value, asks the input through its edge type's functions; `&T` takes its
 //!   finished value; `Option` of either is an input that need not be there. `extent: [u32; 2]`
-//!   is the extent of what the function gives, `choices` the choices its inputs' offers make.
+//!   is the extent of what the function gives, `choices` the choices its inputs' offers make,
+//!   `timer: &Timer` what a function called one at a time asks for calls by (`mr_core::Timer`).
 //!   `#[features]` marks the set of features the node is made with, `#[group]` a value made of
 //!   several inputs, which its type names (`mr_core::Grouped`).
 //! - **What it writes:** `forms()`, the list the node's declaration is made from
@@ -46,6 +47,8 @@ enum Param {
     Extent,
     /// The choices its inputs' offers make.
     Choices,
+    /// The timer its node instance asks for calls by.
+    Timer,
     /// The set of features its node is made with.
     Features,
     /// Several inputs as one value of this type, which names them.
@@ -145,6 +148,11 @@ fn read(f: &mut ImplItemFn) -> Result<Option<Function>, Error> {
             Param::Extent
         } else if name == "choices" {
             Param::Choices
+        } else if name == "timer" {
+            if closure {
+                return Err(Error::new(name.span(), "a closure asks for no call: `&mut self` takes a timer"));
+            }
+            Param::Timer
         } else {
             let (ty, optional) = optional(&arg.ty).map_or((&*arg.ty, false), |inner| (inner, true));
             Param::Input { role: name.clone(), takes: takes(ty, &generics)?, optional }
@@ -191,6 +199,7 @@ fn form(f: &Function) -> Tokens {
     });
     let extent = f.params.iter().any(|p| matches!(p, Param::Extent));
     let choices = f.params.iter().any(|p| matches!(p, Param::Choices));
+    let timer = f.params.iter().any(|p| matches!(p, Param::Timer));
     let gives = &f.gives;
     quote! {
         ::mr_core::Signature {
@@ -200,6 +209,7 @@ fn form(f: &Function) -> Tokens {
             gives: ::mr_core::Role::name(#gives),
             extent: #extent,
             choices: #choices,
+            timer: #timer,
         }
     }
 }
@@ -213,6 +223,7 @@ fn arm(f: &Function) -> Tokens {
         match p {
             Param::Extent => args.push(quote!(io.extent)),
             Param::Choices => args.push(quote!(::mr_core::Chooses::choices(&*self))),
+            Param::Timer => args.push(quote!(io.timer())),
             Param::Features | Param::Group(_) => unreachable!("refused by `written`"),
             Param::Input { role, takes, optional } => {
                 let edge = taken(role);

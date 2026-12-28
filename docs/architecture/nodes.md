@@ -2,9 +2,10 @@
 
 ### N1 A node owns state and exposes functions
 
-- A node owns state and exposes callable functions. It has no executive control: it never decides
-  when it runs. A synchronous function may loop over what it was given and call closures in the
-  loop.
+- A node owns state and exposes callable functions. It may decide when it runs, by asking to be
+  called after a time or at an interval (architect, 2026-12-27); it has no other executive control,
+  and one call of it at a time is under way. A synchronous function may loop over what it was given
+  and call closures in the loop.
 
 ### O1 Knobs
 

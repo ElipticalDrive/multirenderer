@@ -481,6 +481,7 @@ impl CompiledPipeline {
                     }
                     self.beside.insert(n, own);
                 }
+                self.timers.goes_on(n, &old.timers, m);
                 self.tell_strategy(n);
             }
             if !map.apart && old.states[m].owner == self.states[n].owner {

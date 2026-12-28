@@ -20,8 +20,8 @@ impl<T: Any> AsAny for T {
 }
 
 /// A node in the dynamic code: its inputs read through the system and every output stored. It
-/// has no control of its own: the system calls its functions, by index into
-/// [`Node::functions`], when and as often as it decides.
+/// has no control of its own: the system calls its functions, by index into [`Node::functions`],
+/// also where the node asked for a call at a time ([`Timer`]).
 pub trait DynInstance: Send + AsAny {
     /// Runs function `function` (index into [`Node::functions`]) once for the call's index,
     /// reading and writing through `io`.
@@ -170,6 +170,8 @@ pub struct Io<'a> {
     pub(crate) newer: &'a [crate::asynchronous::Feed],
     /// Per input stating that it reads it ([`crate::Port::reads_number`]), the number of its value.
     pub(crate) numbers: Vec<Option<(u64, u64)>>,
+    /// The node instance's timer, where the function takes it ([`Io::timer`]).
+    pub(crate) timer: Option<&'a Timer>,
 }
 
 impl Io<'_> {
@@ -186,6 +188,10 @@ impl Io<'_> {
     /// dispatch) is not interrupted; only a call the CPU runs asks.
     pub fn newer_waits(&self) -> bool {
         self.newer.iter().any(crate::asynchronous::Feed::has_news)
+    }
+    /// By which the node instance asks to be called ([`Timer`]): of a function that takes it.
+    pub fn timer(&self) -> &Timer {
+        self.timer.expect("the function's signature takes a timer")
     }
     /// How many cells of its grid a function over a grid covers: one value per cell of each
     /// output it writes at its own index.

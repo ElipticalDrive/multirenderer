@@ -310,4 +310,7 @@ pub struct RanOn {
     pub at_once: usize,
     /// Per node with work run on it, how many calls of its functions it ran, by name.
     pub calls: Vec<(String, u64)>,
+    /// How often a thread of it, idle, waited no longer than until a call a node asked for
+    /// ([`crate::Timer`]), of whatever pipeline runs on it.
+    pub timed_waits: u64,
 }

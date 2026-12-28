@@ -3,7 +3,7 @@
 ### C1 Control lies outside the nodes
 
 - Control lies outside the nodes. **◇** The system decides what is called, when, in what order and
-  where results are held.
+  where results are held; the call a node asked for ([N1]) it makes when that is due.
 
 ### C3 Compile-time options
 

@@ -168,6 +168,8 @@ pub(crate) struct Producer {
     feeds: Vec<Feed>,
     /// A node instance of it hears what is asked of it ([`crate::asking`]).
     hears: bool,
+    /// A node instance of it may ask for calls ([`crate::Timer`]).
+    takes_timer: bool,
     /// Its node instances read asynchronously within it, in lockstep.
     pub(super) inside: Vec<String>,
     /// What its pipeline was compiled for.
@@ -560,9 +562,10 @@ impl Producer {
 
     /// Whether it may run for another than one of the sections reading it: several do, a node
     /// instance of it hears what is asked of it ([`crate::asking`]), it says what a node instance
-    /// of another wants ([`super::queue::Queue::own_waits`]), or the caller sets its values.
+    /// of another wants ([`super::queue::Queue::own_waits`]), one asks for calls, or the caller sets
+    /// its values.
     pub(crate) fn outruns_a_reader(&self) -> bool {
-        !self.is_task() || self.hears || self.shared.lock().readers() > 1 || self.feeds.iter().any(|f| f.is_own())
+        !self.is_task() || self.hears || self.takes_timer || self.shared.lock().readers() > 1 || self.feeds.iter().any(|f| f.is_own())
     }
 
     /// Whether the scheduler runs it: not a section made only of input nodes.
@@ -862,6 +865,7 @@ impl Producer {
         if let Some(Anew { compiled, map, brought, seen, changed }) = anew {
             self.feeds = compiled.feeds().to_vec();
             self.hears = compiled.hears_any();
+            self.takes_timer = compiled.takes_timer();
             self.last.clear();
             self.state_inputs = compiled.state_inputs();
             let map = map.expect("made ready");
@@ -995,6 +999,7 @@ impl Drop for Producer {
         self.shared.lock().has_pipeline = false;
         self.links.close();
         let compiled = self.shared.compiled().take();
+        self.shared.scheduler.forget_calls(&self.shared.task);
         drop_contained(compiled);
         // With what waits, which may hold a device: a thread that has just run the section may let
         // go of the line last, and none of its is to close a device after the pipeline is gone.
@@ -1047,6 +1052,7 @@ pub(super) fn start(part: Section, lib: &Library, gates: &[Gate], inputs: &[crat
     compiled.begin_labels(&asking);
     let mut producer = Producer {
         hears: compiled.hears_any(),
+        takes_timer: compiled.takes_timer(),
         inputs: compiled.input_elements().into_iter().filter(|(n, _)| !arriving.contains(n)).collect(),
         ports: inputs.iter().filter(|i| instances.contains(&i.instance)).map(|i| (i.instance.clone(), i.port().clone())).collect(),
         state_inputs: compiled.state_inputs(),

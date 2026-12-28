@@ -426,6 +426,11 @@ impl FnDecl {
     pub(crate) fn runs_unread(&self) -> bool {
         !self.pure || self.writes.is_empty()
     }
+    /// Whether it takes its node instance's timer ([`crate::Timer`]).
+    pub fn takes_timer(&self) -> bool {
+        self.formed.is_some_and(|f| f.timer)
+    }
+
     /// Whether it writes the node's state.
     pub fn writes_state(&self) -> bool {
         self.writes.contains(&Write::State)

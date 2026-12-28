@@ -107,7 +107,7 @@ const NODE: ThingKind = ThingKind {
     dir: "",
     made_of: &[
         "FnDecl", "Shape", "KnobShape", "Samplings", "StatedSteps", "OwnFacts", "DynInstance", "AsAny", "Io", "InstanceRef", "Group",
-        "Choices", "AtRun", "No", "On", "Off", "Signature", "Formed", "Chooses", "Grouped",
+        "Choices", "AtRun", "No", "On", "Off", "Signature", "Formed", "Chooses", "Grouped", "Timer",
     ],
     all: nodes,
     promises: &[
@@ -162,6 +162,7 @@ const NODE: ThingKind = ThingKind {
         rule("Q8", Core, Test("input_kinds::an_input_its_reference_lacks_is_fed_and_one_its_reference_requires_is_had")),
         rule("Q8", Core, Test("input_kinds::an_output_no_reference_gives_is_compared_with_nothing_and_said")),
         rule("N1", Author, Type("mr_core::DynInstance")),
+        rule("N1", Core, Test("schedule::a_node_is_called_at_its_interval_with_nothing_new")),
         rule("N2", Author, Review),
         rule("N3", Core, Type("mr_core::Io")),
         rule("N5", Core, Test("added_parts::adding_parts_touches_only_their_files")),

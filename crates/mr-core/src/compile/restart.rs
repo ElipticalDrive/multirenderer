@@ -123,7 +123,7 @@ impl CompiledPipeline {
             keeping: _, lib: _, requests: _, switch: _, computes: _, asking: _, diverted: _, diverting: _,
             half_changed: _, _alive: _,
             // Of both.
-            arriving, states, known, labels, caller, counted,
+            arriving, states, known, labels, caller, counted, timers,
             // Left by its runs.
             mates, beside, pieces, keys, empty_now, left_out, arrived_but, news, takes_nothing, held_only, turns,
             began, stands, given, given_knobs, kept_instances, slots, numbers, starting, last, scratch, read,
@@ -133,6 +133,7 @@ impl CompiledPipeline {
         } = self;
         arriving.iter_mut().for_each(|a| a.held = None);
         states.iter_mut().for_each(|s| *s = InstanceState { owner: s.owner, ..InstanceState::default() });
+        timers.begin_anew();
         known.begin_anew();
         labels.begin_anew();
         *caller = std::mem::take(caller).begun_anew();

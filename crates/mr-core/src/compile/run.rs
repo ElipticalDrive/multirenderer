@@ -714,6 +714,7 @@ impl CompiledPipeline {
 
     /// Runs one run: every function of the schedule.
     fn run(&mut self) {
+        self.timers.called(self.options.deterministic);
         // The last run's values stay in `last` while this run goes: a late edge gives them, a
         // writer not run gives them again, and a new value may take their memory.
         for (s, l) in self.slots.iter_mut().zip(&mut self.last) {
