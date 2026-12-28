@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use crate::edges::the_world::materials::media::{self, Medium};
 use crate::nodes::media_source::Out;
-use mr_core::{Node, Domain, DynInstance, FnDecl, Io, OutputRole};
+use mr_core::Node;
 
 /// The media of the list.
 pub(crate) fn mix() -> Vec<Medium> {
@@ -24,20 +24,18 @@ pub(crate) fn mix() -> Vec<Medium> {
 
 struct NodeInstance(Vec<Medium>);
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        io.write::<media::Value>(Out::media, Arc::new(self.0.clone()));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The list.
+    #[function(gives = Out::media)]
+    fn media(&self) -> media::Value {
+        Arc::new(self.0.clone())
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         outputs: vec![crate::edges::the_world::port(Out::media).gives("materials.media")],
-        functions: vec![FnDecl {
-            writes: vec![Out::media.write(mr_core::Out::One)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("media", Domain::Once)
-        }],
         ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance(mix()))))
-    }
+    })
 }

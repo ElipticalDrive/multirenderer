@@ -11,12 +11,10 @@
 //! more. Its weights are taken over their sum, so a flat field stays flat and beyond the run's
 //! edge nothing is asked. It overshoots beside an edge by a few hundredths of the edge's height,
 //! which the range of the colours leaves room for.
-use std::sync::Arc;
-
 use crate::edges::{
     camera::{Camera, Pinhole},
     camera_data::{self, View},
-    field::{self, Field},
+    field,
 };
 use crate::box_tree::slab;
 use crate::image::Rgb;
@@ -24,7 +22,7 @@ use crate::random::{hash, uniform};
 use crate::reach::Reach;
 use crate::setting;
 use crate::nodes::view_colours::{In, Out};
-use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole};
+use mr_core::{Node, InputRole};
 
 /// The rays of the truth along each side of a pixel: with twice as many it moves by far less than
 /// the techniques differ (the test below).
@@ -133,34 +131,29 @@ struct NodeInstance {
     seed: u32,
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, function: usize, io: &mut Io) {
-        let (scene, size) = (Scene::new(self.seed, io.read::<View>(In::view)), io.extent);
-        if function == 0 {
-            let out = Field::from_fn(io, |px| Rgb(scene.seen(px, size)));
-            io.write::<field::Value<Rgb>>(Out::colour, Arc::new(out));
-        } else {
-            let truth = scene.truth(size, SIDE);
-            let out = Field::from_fn(io, |[x, y]| truth[(y * size[0] + x) as usize]);
-            io.write::<field::Value<Rgb>>(crate::truth::Out::truth, Arc::new(out));
-        }
+#[mr_macros::functions]
+impl NodeInstance {
+    /// What the ray through each pixel's middle meets.
+    #[function(gives = Out::colour)]
+    fn colour(&self, extent: [u32; 2], view: &View) -> impl Fn([u32; 2]) -> Rgb {
+        let scene = Scene::new(self.seed, view);
+        move |px| Rgb(scene.seen(px, extent))
+    }
+    /// The mean of what many meet.
+    #[function(truth_of = Out::colour)]
+    fn truth(&self, extent: [u32; 2], view: &View) -> impl Fn([u32; 2]) -> Rgb {
+        let truth = Scene::new(self.seed, view).truth(extent, SIDE);
+        move |[x, y]| truth[(y * extent[0] + x) as usize]
     }
 }
 
 pub fn node() -> Node {
-    let colour = FnDecl {
-        reads: vec![In::view.read(Access::AtAny)],
-        writes: vec![Out::colour.write(mr_core::Out::One)],
-        apis: vec!["scalar"],
-        ..FnDecl::new("colour", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
-    };
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![camera_data::port(In::view)],
-        outputs: vec![field::port::<Rgb>(Out::colour), field::port::<Rgb>(crate::truth::Out::truth).truth_of(Out::colour)],
+        outputs: vec![field::port::<Rgb>(Out::colour).sized(In::view.extent(&camera_data::PIXELS)), field::port::<Rgb>(crate::truth::Out::truth).truth_of(Out::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![setting::seed(1.0, "which scene")],
-        functions: field::map::with_truth(colour),
         ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance { seed: k.get("seed") as u32 })))
-    }
+    })
 }
 
 #[cfg(test)]

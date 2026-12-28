@@ -4,7 +4,7 @@
 use std::any::TypeId;
 
 use mr_core::{
-    Node, DynInstance, FnDecl, Io, KnobDecl,
+    Node, DynInstance, InputRole, KnobDecl,
     pipeline::{Build, Pipeline},
 };
 use mr_parts::{
@@ -29,9 +29,13 @@ struct NodeInstance {
     white: f64,
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        field::map::run(self, io, (In::colour, Out::colour), |instance, _, _, c: &Rgb| Rgb(c.map(|c| curved(c, instance.white))));
+#[mr_parts::functions]
+impl NodeInstance {
+    /// Each pixel's colour along the curve.
+    #[function(gives = Out::colour)]
+    fn curved(&self, colour: impl field::Each<Rgb>) -> impl Fn([u32; 2]) -> Rgb {
+        let colour = colour.own();
+        move |px| Rgb(colour(px).map(|c| curved(c, self.white)))
     }
 }
 
@@ -50,16 +54,15 @@ pub fn node() -> Node {
         range: Some((0.5, 16.0)),
         ..KnobDecl::NONE
     };
-    Node {
+    NodeInstance::node("scalar", Node {
         is: Some(TypeId::of::<Tone>()),
         inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
-        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![white],
-        functions: vec![FnDecl { apis: vec!["scalar"], ..field::map::function("curved", In::colour, In::view, Out::colour, &camera_data::PIXELS) }],
         tested: mr_core::tested_by(parts::Tone::ToneReference),
         doc: "A tone curve of the pipeline's own: each channel c >= 0 to c (1 + c / white²) / (1 + c).",
         ..Node::new(mr_core::instance_maker(|k| instance(k.get("white"))))
-    }
+    })
 }
 
 /// The renderer.

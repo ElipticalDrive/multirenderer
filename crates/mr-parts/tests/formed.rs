@@ -167,9 +167,9 @@ fn sources(dir: &std::path::Path, into: &mut Vec<std::path::PathBuf>) {
 }
 
 /// How many stand-alone forms the library's own code writes by hand: an `impl` of
-/// `DynInstance`, or `called!`. The attribute writes those of the functions it reads. What a node
-/// type's `tests/` plant is no node of the library.
-const BY_HAND: usize = 125;
+/// `DynInstance`. The attribute writes those of the functions it reads. What a node type's
+/// `tests/` plant is no node of the library.
+const BY_HAND: usize = 77;
 
 #[test]
 fn the_stand_alone_forms_written_by_hand_only_become_fewer() {
@@ -181,8 +181,7 @@ fn the_stand_alone_forms_written_by_hand_only_become_fewer() {
     let nodes = parts.join("nodes");
     files.retain(|f| !f.strip_prefix(&nodes).is_ok_and(|f| f.iter().any(|c| c == "tests")));
     let by_hand = |line: &str| {
-        let written = line.strip_prefix("impl").is_some_and(|rest| rest.contains("DynInstance for ") && rest.starts_with(['<', ' ']));
-        written || line.contains("called::called!(")
+        line.strip_prefix("impl").is_some_and(|rest| rest.contains("DynInstance for ") && rest.starts_with(['<', ' ']))
     };
     let count: usize = files.iter().map(|f| std::fs::read_to_string(f).expect("read").lines().filter(|l| by_hand(l)).count()).sum();
     assert!(count <= BY_HAND, "{count} stand-alone forms are written by hand, {BY_HAND} before: a function is written in one of the two forms");

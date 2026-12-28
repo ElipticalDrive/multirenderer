@@ -11,6 +11,7 @@ use mr_core::{Across, Cells, Io, Members, Set, Split, split::joined};
 
 use super::{Full, Held, Hit};
 use crate::bands::{BANDS, bands};
+use crate::formed::Each;
 
 /// An element computed in place as the one holding fewer parts ([`super::to`]).
 pub use super::to;
@@ -61,6 +62,31 @@ pub struct HitField {
 
 /// What an edge of a field of hits carries.
 pub type Value = Arc<HitField>;
+
+/// The hits read by their cells, over the grid of the call reading them, each holding what the
+/// field holds.
+pub struct Read<'a> {
+    hits: &'a HitField,
+    width: usize,
+}
+
+impl Each<Hit<Held>> for Read<'_> {
+    #[inline]
+    fn own(self) -> impl Fn([u32; 2]) -> Hit<Held> + Sync {
+        move |px| self.hits.get(px[1] as usize * self.width + px[0] as usize)
+    }
+}
+
+impl crate::formed::Taken for Value {
+    type As<'a> = Read<'a>;
+    #[inline]
+    fn taken<'a>(io: &'a Io, v: &'a Value) -> Read<'a> {
+        Read { hits: v, width: io.extent[0] as usize }
+    }
+}
+
+/// A hit as a function written per cell asks its field at it.
+pub use crate::formed::own;
 
 impl HitField {
     /// `len` misses holding the parts set in `bits` (every word zero: what a device's cleared

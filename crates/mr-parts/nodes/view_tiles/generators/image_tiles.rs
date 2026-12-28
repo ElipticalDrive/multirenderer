@@ -10,21 +10,23 @@ use crate::edges::{
 use crate::setting;
 use crate::nodes::view_tiles::{In, Out};
 use mr_core::known::{Expect, KnownRun, Known, given};
-use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole};
+use mr_core::Node;
 
 struct NodeInstance {
     size: u32,
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let size: View = *io.read(In::view);
-        let (w, h, s) = (size.w, size.h, self.size);
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The tiles, row by row.
+    #[function(gives = Out::tiles)]
+    fn tiles(&self, view: &View) -> tiles::Value {
+        let (w, h, s) = (view.w, view.h, self.size);
         let tiles = (0..h.div_ceil(s))
             .flat_map(|ty| (0..w.div_ceil(s)).map(move |tx| (tx * s, ty * s)))
             .map(|(x0, y0)| Tile { x0, y0, x1: (x0 + s).min(w), y1: (y0 + s).min(h) })
             .collect();
-        io.write::<tiles::Value>(Out::tiles, Arc::new(tiles));
+        Arc::new(tiles)
     }
 }
 
@@ -46,21 +48,15 @@ fn answers() -> Vec<Known> {
 
 /// The reference, as the node of its node type declares it.
 pub fn reference() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![camera_data::port(In::view)],
         outputs: vec![tiles::port(Out::tiles)],
         knobs: vec![setting::size("size", 64.0, (8.0, 1024.0), "edge of a tile, pixels (at least 1)")],
-        functions: vec![FnDecl {
-            reads: vec![In::view.read(Access::AtAny)],
-            writes: vec![Out::tiles.write(mr_core::Out::Emit)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("tiles", Domain::Once)
-        }],
         known: mr_core::known_maker(answers),
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { size: (k.get("size") as u32).max(1) })),
         )
-    }
+    })
 }
 
 /// The generator the type lists: the reference itself, so that its known answers vouch for what

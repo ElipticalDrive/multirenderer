@@ -6,7 +6,7 @@
 use crate::edges::camera_data::{self, View};
 use crate::setting;
 use crate::nodes::view_source::Out;
-use mr_core::{Node, Domain, DynInstance, FnDecl, Io, OutputRole, Read, Write};
+use mr_core::Node;
 use crate::random::{self, hash};
 
 struct NodeInstance {
@@ -18,7 +18,7 @@ struct NodeInstance {
 }
 
 impl NodeInstance {
-    fn view(&self) -> View {
+    fn posed(&self) -> View {
         let s = random::of_run(self.seed, self.run);
         let r = |i: u32| random::unit(hash(s ^ i));
         let [eye, mut target] = random::eye_and_target(s, self.distance);
@@ -30,15 +30,19 @@ impl NodeInstance {
     }
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        io.write::<View>(Out::view, self.view());
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The run's pose.
+    #[function(gives = Out::view)]
+    fn view(&mut self) -> View {
+        let given = self.posed();
         self.run += 1;
+        given
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         outputs: vec![camera_data::port(Out::view).gives(camera_data::NUMBER).within(camera_data::ODD, &[("w", 33.0), ("h", 33.0)])],
         knobs: vec![
             setting::seed(1.0, "which poses and lenses"),
@@ -46,14 +50,8 @@ pub fn node() -> Node {
             setting::size("w", 33.0, (1.0, 4096.0), "the output's width"),
             setting::size("h", 31.0, (1.0, 4096.0), "the output's height"),
         ],
-        functions: vec![FnDecl {
-            reads: vec![Read::State],
-            writes: vec![Write::State, Out::view.write(mr_core::Out::One)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("view", Domain::Once)
-        }],
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { seed: k.get("seed") as u32, distance: k.get("distance") as f32, size: [k.get("w") as u32, k.get("h") as u32], run: 0 })),
         )
-    }
+    })
 }

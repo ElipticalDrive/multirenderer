@@ -2,18 +2,29 @@
 //! them, `#[function(gives = Out::ROLE)]` on each. It reads a function's form from its signature
 //! and writes beside it, untouched, what follows from that alone:
 //!
-//! - **The form.** `&self`: the function gives a closure (an `impl Fn`, or a value of its
-//!   output's edge type's trait where that has several functions), asked once and called at will,
-//!   which writes nothing. `&mut self`: it is called one at a time, may write its node instance
-//!   and gives its output's finished value.
+//! - **The form.** `&self` giving an `impl Fn`, or a value of its output's edge type's trait
+//!   where that has functions called over its edges: a closure, asked once and called at will,
+//!   which writes nothing. Any other function is called one at a time and gives its output's
+//!   finished value; with `&mut self` it may write its node instance, and may then give no output
+//!   (`#[function]`), with `&self` it writes nothing.
+//! - **The state.** What `&mut self` writes goes on from what it finds there, so it runs every
+//!   run; one making it anew from its inputs says so (`afresh`), and is not run again while they
+//!   stand. State that only chooses among samplings held equally good says that
+//!   (`chooses = Samplings {..}`).
+//! - **The output.** `gives = Out::ROLE`, or `truth_of = Out::ROLE`: the truth that output
+//!   approximates (`mr_core::Port::truth_of`), on the output `mr_parts::truth::Out::truth`.
 //! - **The inputs.** A parameter is the input of the role it is named as (`colour` is
-//!   `In::colour`; a name that is no role fails in rustc at the parameter). `impl Trait`, by
-//!   reference or by value, asks the input through its edge type's functions; `&T` takes its
-//!   finished value; `Option` of either is an input that need not be there. `extent: [u32; 2]`
+//!   `In::colour`; a name that is no role fails in rustc at the parameter). `impl Trait` asks the
+//!   input through its edge type's functions, whatever is given and however long it is held;
+//!   `&T` takes its finished value; `Option` of either is an input that need not be there. `extent: [u32; 2]`
 //!   is the extent of what the function gives, `choices` the choices its inputs' offers make,
 //!   `timer: &Timer` what a function called one at a time asks for calls by (`mr_core::Timer`).
 //!   `#[features]` marks the set of features the node is made with, `#[group]` a value made of
 //!   several inputs, which its type names (`mr_core::Grouped`).
+//! - **The code.** A function that is `pub` is code others are built together with; one that is
+//!   not runs by its node instance alone.
+//! - **What a node's state is to the system** (`words`, `take_words` and the like) stands beside
+//!   the functions, each method marked `#[state]`: they are `mr_core::DynInstance`'s own.
 //! - **What it writes:** `forms()`, the list the node's declaration is made from
 //!   (`mr_core::Node::formed`); `node(API, ..)`, that declaration with the functions and their
 //!   code in the native API named; and the stand-alone form, `mr_core::DynInstance::call`, which takes each
@@ -31,10 +42,8 @@ use syn::{Error, FnArg, GenericArgument, GenericParam, ImplItem, ImplItemFn, Ite
 
 /// How a parameter takes its input.
 enum Takes {
-    /// Asked through its edge type's functions, the parameter a reference (`&impl Trait`).
+    /// Asked through its edge type's functions (`impl Trait`, or a generic of the function).
     Asked,
-    /// The same, the parameter taken by value (`impl Trait`, or a generic of the function).
-    Owned,
     /// Its finished value, of this type (`&T`).
     Value(Box<Type>),
 }
@@ -58,9 +67,62 @@ enum Param {
 /// One function as read from its signature.
 struct Function {
     name: syn::Ident,
+    /// Whether what it returns is an `impl Fn`.
     closure: bool,
-    gives: syn::Path,
+    /// Whether it may write its node instance (`&mut self`).
+    writes: bool,
+    /// Whether others are built together with it (`pub`).
+    code: bool,
+    said: Said,
     params: Vec<Param>,
+}
+
+/// What the attribute on a function says beside its signature.
+#[derive(Default)]
+struct Said {
+    /// The output it gives, or whose truth it gives where `truth`.
+    gives: Option<syn::Path>,
+    truth: bool,
+    afresh: bool,
+    chooses: Option<syn::Expr>,
+}
+
+/// What `attr`, `#[function(..)]`, says.
+fn said(attr: &syn::Attribute) -> Result<Said, Error> {
+    let mut said = Said::default();
+    if matches!(attr.meta, syn::Meta::Path(_)) {
+        return Ok(said);
+    }
+    attr.parse_nested_meta(|meta| {
+        let truth = meta.path.is_ident("truth_of");
+        if truth || meta.path.is_ident("gives") {
+            if said.gives.is_some() {
+                return Err(meta.error("a function gives one output"));
+            }
+            let gives = meta.value()?.parse::<syn::Path>()?;
+            if gives.segments.len() < 2 {
+                return Err(Error::new(gives.span(), "the output by its role: `Out::ROLE`"));
+            }
+            (said.gives, said.truth) = (Some(gives), truth);
+        } else if meta.path.is_ident("afresh") {
+            said.afresh = true;
+        } else if meta.path.is_ident("chooses") {
+            said.chooses = Some(meta.value()?.parse()?);
+        } else {
+            return Err(meta.error(
+                "a function states `gives = Out::ROLE` or `truth_of = Out::ROLE`, `afresh` and `chooses = ..`: the rest is read from its signature",
+            ));
+        }
+        Ok(())
+    })?;
+    Ok(said)
+}
+
+/// Whether `f` returns an `impl Fn`.
+fn gives_closure(f: &ImplItemFn) -> bool {
+    let syn::ReturnType::Type(_, ty) = &f.sig.output else { return false };
+    let Type::ImplTrait(of) = bare(ty) else { return false };
+    of.bounds.iter().any(|b| matches!(b, syn::TypeParamBound::Trait(t) if t.path.segments.last().is_some_and(|s| s.ident == "Fn")))
 }
 
 /// `Option<T>`'s `T`, where `ty` is one.
@@ -86,16 +148,16 @@ fn bare(ty: &Type) -> &Type {
 /// How a parameter of type `ty` takes its input, `generics` the function's own type parameters.
 fn takes(ty: &Type, generics: &[syn::Ident]) -> Result<Takes, Error> {
     match bare(ty) {
-        Type::ImplTrait(_) => Ok(Takes::Owned),
-        Type::Path(p) if p.path.get_ident().is_some_and(|i| generics.contains(i)) => Ok(Takes::Owned),
+        Type::ImplTrait(_) => Ok(Takes::Asked),
+        Type::Path(p) if p.path.get_ident().is_some_and(|i| generics.contains(i)) => Ok(Takes::Asked),
         Type::Reference(r) if r.mutability.is_none() => match bare(&r.elem) {
-            Type::ImplTrait(_) => Ok(Takes::Asked),
+            Type::ImplTrait(_) => Err(Error::new(ty.span(), "an input that is asked is taken by value, `impl Trait`: what is given may be a reference to one")),
             Type::Slice(_) => Err(Error::new(ty.span(), "a role that is a list is taken as a slice, which this attribute does not write yet")),
             inner => Ok(Takes::Value(Box::new(inner.clone()))),
         },
         _ => Err(Error::new(
             ty.span(),
-            "a parameter is an input by its role's name: `&T` takes its finished value, `impl Trait` or `&impl Trait` asks it through its edge type's functions, `Option` of either need not be there",
+            "a parameter is an input by its role's name: `&T` takes its finished value, `impl Trait` asks it through its edge type's functions, `Option` of either need not be there",
         )),
     }
 }
@@ -105,30 +167,29 @@ fn takes(ty: &Type, generics: &[syn::Ident]) -> Result<Takes, Error> {
 fn read(f: &mut ImplItemFn) -> Result<Option<Function>, Error> {
     let Some(at) = f.attrs.iter().position(|a| a.path().is_ident("function")) else { return Ok(None) };
     let attr = f.attrs.remove(at);
-    let mut gives = None;
-    attr.parse_nested_meta(|meta| match meta.path.is_ident("gives") {
-        true => {
-            gives = Some(meta.value()?.parse::<syn::Path>()?);
-            Ok(())
-        }
-        false => Err(meta.error("`gives = Out::ROLE` is all a function states: the rest is read from its signature")),
-    })?;
-    let gives = gives.ok_or_else(|| Error::new(attr.span(), "which output it gives: `#[function(gives = Out::ROLE)]`"))?;
-    if gives.segments.len() < 2 {
-        return Err(Error::new(gives.span(), "the output by its role: `Out::ROLE`"));
-    }
+    let said = said(&attr)?;
     let generics: Vec<syn::Ident> = f.sig.generics.params.iter().filter_map(|p| match p {
         GenericParam::Type(t) => Some(t.ident.clone()),
         _ => None,
     }).collect();
     let mut args = f.sig.inputs.iter();
-    let closure = match args.next() {
-        Some(FnArg::Receiver(r)) if r.reference.is_some() && r.colon_token.is_none() => r.mutability.is_none(),
+    let writes = match args.next() {
+        Some(FnArg::Receiver(r)) if r.reference.is_some() && r.colon_token.is_none() => r.mutability.is_some(),
         other => {
             let span = other.map_or(f.sig.paren_token.span.join(), Spanned::span);
-            return Err(Error::new(span, "`&self`: it gives a closure, called at will; `&mut self`: it is called one at a time"));
+            return Err(Error::new(span, "`&self`: it writes nothing; `&mut self`: it may write its node instance"));
         }
     };
+    let closure = gives_closure(f);
+    let refused = match (writes, closure, &said) {
+        (true, true, _) => Some("a function giving a closure writes nothing: `&self`"),
+        (false, _, Said { gives: None, .. }) => Some("which output it gives: `#[function(gives = Out::ROLE)]`; only one writing its node instance (`&mut self`) may give none"),
+        (false, _, Said { afresh: true, .. } | Said { chooses: Some(_), .. }) => Some("`afresh` and `chooses` speak of the state it writes: `&mut self`"),
+        _ => None,
+    };
+    if let Some(why) = refused {
+        return Err(Error::new(attr.span(), why));
+    }
     let mut params = vec![];
     let mut marks = vec![];
     for arg in args {
@@ -149,8 +210,8 @@ fn read(f: &mut ImplItemFn) -> Result<Option<Function>, Error> {
         } else if name == "choices" {
             Param::Choices
         } else if name == "timer" {
-            if closure {
-                return Err(Error::new(name.span(), "a closure asks for no call: `&mut self` takes a timer"));
+            if !writes {
+                return Err(Error::new(name.span(), "what writes nothing asks for no call: `&mut self` takes a timer"));
             }
             Param::Timer
         } else {
@@ -158,8 +219,18 @@ fn read(f: &mut ImplItemFn) -> Result<Option<Function>, Error> {
             Param::Input { role: name.clone(), takes: takes(ty, &generics)?, optional }
         });
     }
+    // Code built together hands them in this order.
+    let first = |p: &Param| match p {
+        Param::Choices => 0,
+        Param::Extent => 1,
+        _ => 2,
+    };
+    if !params.is_sorted_by_key(first) {
+        return Err(Error::new(f.sig.paren_token.span.join(), "`choices` first, then `extent`, then the inputs"));
+    }
     unmarked(f);
-    Ok(Some(Function { name: f.sig.ident.clone(), closure, gives, params }))
+    let code = matches!(f.vis, syn::Visibility::Public(_));
+    Ok(Some(Function { name: f.sig.ident.clone(), closure, writes, code, said, params }))
 }
 
 /// `f` without the marks on its parameters, which rustc knows none of.
@@ -200,13 +271,22 @@ fn form(f: &Function) -> Tokens {
     let extent = f.params.iter().any(|p| matches!(p, Param::Extent));
     let choices = f.params.iter().any(|p| matches!(p, Param::Choices));
     let timer = f.params.iter().any(|p| matches!(p, Param::Timer));
-    let gives = &f.gives;
+    let gives = match (&f.said.gives, f.said.truth) {
+        (None, _) => quote!(None),
+        (Some(_), true) => quote!(Some(::mr_core::Role::name(::mr_parts::truth::Out::truth))),
+        (Some(gives), false) => quote!(Some(::mr_core::Role::name(#gives))),
+    };
+    let (writes, afresh) = (f.writes, f.said.afresh);
+    let chooses = f.said.chooses.as_ref().map_or(quote!(None), |c| quote!(Some(#c)));
     quote! {
         ::mr_core::Signature {
             name: #name,
             called: ::mr_core::Called::#called,
             takes: ::std::iter::empty::<(&'static str, ::mr_core::Asked)>()#(.chain(#takes))*.collect(),
-            gives: ::mr_core::Role::name(#gives),
+            gives: #gives,
+            writes: #writes,
+            afresh: #afresh,
+            chooses: #chooses,
             extent: #extent,
             choices: #choices,
             timer: #timer,
@@ -229,10 +309,8 @@ fn arm(f: &Function) -> Tokens {
                 let edge = taken(role);
                 let role = quote_spanned!(role.span()=> In::#role);
                 let (get, arg) = match (takes, optional) {
-                    (Takes::Asked, false) => (quote!(::mr_parts::formed::taken::<#edge>(io, #role)), quote!(&#local)),
-                    (Takes::Asked, true) => (quote!(::mr_parts::formed::taken_if::<#edge>(io, #role)), quote!(#local.as_ref())),
-                    (Takes::Owned, false) => (quote!(::mr_parts::formed::owned::<#edge>(io, #role)), quote!(#local)),
-                    (Takes::Owned, true) => (quote!(::mr_parts::formed::owned_if::<#edge>(io, #role)), quote!(#local)),
+                    (Takes::Asked, false) => (quote!(::mr_parts::formed::taken::<#edge>(io, #role)), quote!(#local)),
+                    (Takes::Asked, true) => (quote!(::mr_parts::formed::taken_if::<#edge>(io, #role)), quote!(#local)),
                     (Takes::Value(ty), false) => (quote!(io.read::<#ty>(#role)), quote!(#local)),
                     (Takes::Value(ty), true) => (quote!(io.read_if::<#ty>(#role)), quote!(#local)),
                 };
@@ -241,17 +319,21 @@ fn arm(f: &Function) -> Tokens {
             }
         }
     }
-    let (name, gives, edge) = (&f.name, &f.gives, given(&f.gives));
-    let made = match f.closure {
-        true => quote!(<#edge as ::mr_parts::formed::Given<_>>::made(io, Self::#name(self, #(#args),*))),
-        false => quote!(Self::#name(self, #(#args),*)),
+    let name = &f.name;
+    let Some(gives) = &f.said.gives else {
+        return quote! {{
+            #(#lets)*
+            Self::#name(self, #(#args),*);
+        }};
     };
+    let edge = given(gives);
+    let port = if f.said.truth { quote!(::mr_parts::truth::Out::truth) } else { quote!(#gives) };
     quote! {{
         let made: #edge = {
             #(#lets)*
-            #made
+            <#edge as ::mr_parts::formed::Given<_, _>>::made(io, Self::#name(self, #(#args),*))
         };
-        io.write::<#edge>(#gives, made);
+        io.write::<#edge>(#port, made);
     }}
 }
 
@@ -273,6 +355,17 @@ fn written(args: Tokens, item: &mut ItemImpl) -> Result<Tokens, Error> {
     let by_hand = by_hand(args)?;
     if let Some((_, of, _)) = &item.trait_ {
         return Err(Error::new(of.span(), "the functions of a node stand in an `impl` block of its own"));
+    }
+    let (state, own): (Vec<ImplItem>, _) = std::mem::take(&mut item.items).into_iter().partition(|i| matches!(i, ImplItem::Fn(f) if of_state(f)));
+    item.items = own;
+    let state: Vec<ImplItem> = state.into_iter().map(|mut i| {
+        if let ImplItem::Fn(f) = &mut i {
+            f.attrs.retain(|a| !a.path().is_ident("state"));
+        }
+        i
+    }).collect();
+    if let (true, Some(i)) = (by_hand, state.first()) {
+        return Err(Error::new(i.span(), "with `call = by_hand` what the state is stands in the author's own `impl DynInstance`"));
     }
     let mut functions = vec![];
     let mut errors: Option<Error> = None;
@@ -304,13 +397,19 @@ fn written(args: Tokens, item: &mut ItemImpl) -> Result<Tokens, Error> {
     // The native code of a type that is one: its functions by their paths. One generic over
     // something names its code itself, per thing.
     let node = generics.params.is_empty().then(|| {
-        let names: Vec<String> = functions.iter().map(|f| format!("{}::{}", ty.to_token_stream().to_string().replace(' ', ""), f.name)).collect();
-        let names = names.join(", ");
+        let names: Vec<String> = functions.iter().filter(|f| f.code).map(|f| format!("{}::{}", ty.to_token_stream().to_string().replace(' ', ""), f.name)).collect();
+        let code = match names.is_empty() {
+            true => quote!(::core::option::Option::None),
+            false => {
+                let names = names.join(", ");
+                quote!(::core::option::Option::Some(concat!(module_path!(), "::{", #names, "}")))
+            }
+        };
         quote! {
             /// The declaration `node` with its functions, as their signatures say, and their
-            /// code in the native API `api`: these same functions.
+            /// code in the native API `api`: these same functions, those that are `pub`.
             pub fn node(api: &'static str, node: ::mr_core::Node) -> ::mr_core::Node {
-                node.formed(Self::forms(), api, ::core::option::Option::Some(concat!(module_path!(), "::{", #names, "}")))
+                node.formed(Self::forms(), api, #code)
             }
         }
     });
@@ -327,6 +426,7 @@ fn written(args: Tokens, item: &mut ItemImpl) -> Result<Tokens, Error> {
                         _ => unreachable!("it has no further function"),
                     }
                 }
+                #(#state)*
             }
         }
     });
@@ -342,6 +442,11 @@ fn written(args: Tokens, item: &mut ItemImpl) -> Result<Tokens, Error> {
     })
 }
 
+/// Whether `f` is a method of `mr_core::DynInstance` saying what the node's state is.
+fn of_state(f: &ImplItemFn) -> bool {
+    f.attrs.iter().any(|a| a.path().is_ident("state"))
+}
+
 /// See the crate's own text.
 #[proc_macro_attribute]
 pub fn functions(args: TokenStream, item: TokenStream) -> TokenStream {
@@ -350,7 +455,7 @@ pub fn functions(args: TokenStream, item: TokenStream) -> TokenStream {
         // The attributes of the functions go even so: rustc knows none of them.
         for i in &mut item.items {
             if let ImplItem::Fn(f) = i {
-                f.attrs.retain(|a| !a.path().is_ident("function"));
+                f.attrs.retain(|a| !a.path().is_ident("function") && !a.path().is_ident("state"));
                 unmarked(f);
             }
         }

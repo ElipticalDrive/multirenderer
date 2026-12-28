@@ -16,29 +16,27 @@ use std::sync::Arc;
 
 use crate::edges::the_world::lighting::lights::{self, day::{self, Day}};
 use crate::nodes::light_list_source::Out;
-use mr_core::{Node, Domain, DynInstance, FnDecl, Io, OutputRole};
+use mr_core::Node;
 
 struct NodeInstance(Day, f32);
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        io.write::<lights::Value>(Out::lights, Arc::new(vec![day::sun_light(&self.0, self.1)]));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The day's sun alone.
+    #[function(gives = Out::lights)]
+    fn lights(&self) -> lights::Value {
+        Arc::new(vec![day::sun_light(&self.0, self.1)])
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         outputs: vec![crate::edges::the_world::port(Out::lights).gives("lighting.lights")],
         knobs: day::knobs(Day { hour: 12.0, latitude: 45.0, day: 80.0 }).into_iter().chain([day::size_knob(0.0)]).collect(),
-        functions: vec![FnDecl {
-            writes: vec![Out::lights.write(mr_core::Out::One)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("lights", Domain::Once)
-        }],
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance(Day::of(k), k.get("sun_size") as f32))),
         )
-    }
+    })
 }
 
 #[cfg(test)]

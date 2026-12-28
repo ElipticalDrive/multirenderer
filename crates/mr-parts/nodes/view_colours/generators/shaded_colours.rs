@@ -4,17 +4,15 @@
 //! values carry low bits as shading leaves them (where `random_colours` lies on a grid of
 //! 2^-22, on which sums and differences are often exact); in [0, 4), over the grid of the
 //! camera data's pixels. Tried by every reader of the type in a run of its own.
-use std::sync::Arc;
-
 use crate::edges::{
     camera_data,
-    field::{self, Field},
+    field,
 };
 use crate::image::Rgb;
 use crate::random::{hash, number};
 use crate::setting;
 use crate::nodes::view_colours::{In, Out};
-use mr_core::{Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole};
+use mr_core::{Node, InputRole};
 
 struct NodeInstance {
     seed: u32,
@@ -28,26 +26,23 @@ pub(crate) fn shaded(s: u32, i: u32, k: u32) -> f32 {
     (albedo * (direct * facing + ambient)).min(4f32.next_down())
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let (s, w) = (hash(self.seed), io.extent[0]);
-        let out = Field::from_fn(io, |px| Rgb([0, 1, 2].map(|k| shaded(s, px[1] * w + px[0], k))));
-        io.write::<field::Value<Rgb>>(Out::colour, Arc::new(out));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Each pixel's colour, drawn by its number.
+    #[function(gives = Out::colour)]
+    fn colour(&self, extent: [u32; 2]) -> impl Fn([u32; 2]) -> Rgb {
+        let (s, w) = (hash(self.seed), extent[0]);
+        move |px| Rgb([0, 1, 2].map(|k| shaded(s, px[1] * w + px[0], k)))
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![camera_data::port(In::view)],
-        outputs: vec![field::port::<Rgb>(Out::colour)],
+        outputs: vec![field::port::<Rgb>(Out::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![setting::seed(1.0, "which colours")],
-        functions: vec![FnDecl {
-            writes: vec![Out::colour.write(mr_core::Out::One)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("colour", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
-        }],
         ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance { seed: k.get("seed") as u32 })))
-    }
+    })
 }
 
 #[cfg(test)]

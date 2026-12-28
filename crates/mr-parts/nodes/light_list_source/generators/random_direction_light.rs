@@ -9,36 +9,33 @@ use crate::edges::the_world::lighting::lights::{self, Light};
 use crate::random::{self, hash, number};
 use crate::setting;
 use crate::nodes::light_list_source::Out;
-use mr_core::{Node, Domain, DynInstance, FnDecl, Io, OutputRole, Read, Write};
+use mr_core::Node;
 
 struct NodeInstance {
     seed: u32,
     run: u32,
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
+#[mr_macros::functions]
+impl NodeInstance {
+    /// One light, another each run.
+    #[function(gives = Out::lights)]
+    fn lights(&mut self) -> lights::Value {
         let s = random::of_run(self.seed, self.run);
         let r = |i: u32, lo: f32, specials: &[f32]| number(hash(s ^ i), lo, 1.0, specials);
         self.run += 1;
         let d = [r(0, -1.0, &[]), r(1, 1.0 / 16.0, &[]), r(2, -1.0, &[])];
         let light = Light::direction(lights::unit(d), [3, 4, 5].map(|i| r(i, 0.0, &[0.0, 1.0])), 1.0, 0.0);
-        io.write::<lights::Value>(Out::lights, Arc::new(vec![light]));
+        Arc::new(vec![light])
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         outputs: vec![crate::edges::the_world::port(Out::lights).gives("lighting.lights")],
         knobs: vec![setting::seed(1.0, "which light")],
-        functions: vec![FnDecl {
-            reads: vec![Read::State],
-            writes: vec![Write::State, Out::lights.write(mr_core::Out::One)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("lights", Domain::Once)
-        }],
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { seed: k.get("seed") as u32, run: 0 })),
         )
-    }
+    })
 }

@@ -10,7 +10,7 @@ use crate::edges::the_world::meshes::instances::{self, Instance};
 use crate::random::{self, hash};
 use crate::setting;
 use crate::nodes::instances_source::Out;
-use mr_core::{Node, Domain, DynInstance, FnDecl, Io, Knobs, OutputRole, Write};
+use mr_core::{Node, Knobs};
 
 struct NodeInstance {
     seed: u32,
@@ -61,16 +61,20 @@ impl NodeInstance {
     }
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The run's copies.
+    #[function(gives = Out::instances)]
+    fn instances(&mut self) -> instances::Value {
         let list: Vec<Instance> = (0..self.count).map(|k| self.instance(k)).collect();
-        io.write::<instances::Value>(Out::instances, Arc::new(list));
+        let given = Arc::new(list);
         self.run += 1;
+        given
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         outputs: vec![instances::port(Out::instances).within(instances::WHOLE, &[("whole", 1.0)])],
         knobs: vec![
             setting::seed(1.0, "which sample"),
@@ -78,16 +82,10 @@ pub fn node() -> Node {
             setting::size("range", 8.0, (1.0, 65536.0), "the box of shifts, cells each side of the origin"),
             setting::count("whole", 0.0, (0.0, 1.0), "1: each places cells on cells, the axes in any order and turned round or not"),
         ],
-        functions: vec![FnDecl {
-            writes: vec![Write::State, Out::instances.write(mr_core::Out::Emit)],
-            reads: vec![mr_core::Read::State],
-            apis: vec!["scalar"],
-            ..FnDecl::new("instances", Domain::Once)
-        }],
         ..Node::new(
             mr_core::instance_maker(|k: &Knobs| Box::new(NodeInstance { seed: k.get("seed") as u32, count: k.get("count") as u32, range: k.get("range") as u32, whole: k.get("whole") == 1.0, run: 0 })),
         )
-    }
+    })
 }
 
 #[cfg(test)]

@@ -16,7 +16,7 @@ use crate::edges::the_world::volume::{self, Change};
 use crate::random::{hash, hash3};
 use crate::setting;
 use crate::nodes::changes_source::Out;
-use mr_core::{Node, Domain, DynInstance, FnDecl, Io, Knobs, OutputRole, Read, Write};
+use mr_core::{Node, Knobs};
 
 /// The material of every cell standing in for the first part: none the world's cells have.
 const STAND_IN: u16 = 8;
@@ -65,13 +65,16 @@ fn between(from: &Held, to: &Held) -> Vec<Change> {
     gone.chain(come).collect()
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The run's changes.
+    #[function(gives = Out::changes)]
+    fn changes(&mut self) -> volume::Value {
         let next = self.at(self.run);
         let changes = between(&self.held, &next);
         self.held = next;
         self.run += 1;
-        io.write::<volume::Value>(Out::changes, Arc::new(changes));
+        Arc::new(changes)
     }
 }
 
@@ -83,25 +86,19 @@ const UP_TO: [f64; 3] = [32.0, 1024.0, 1024.0];
 pub fn node() -> Node {
     let docs = ["the cube held, cells a side", "cells it moves on along each axis", "cells it goes away along each axis"];
     let sizes = NEAR.iter().zip(UP_TO).zip(docs).map(|((&(name, default), high), doc)| setting::count(name, default, (0.0, high), doc));
-    Node {
+    NodeInstance::node("scalar", Node {
         outputs: vec![
             crate::edges::the_world::port(Out::changes).gives("volume")
                 .within(volume::NEAR_2_20, NEAR)
                 .within(volume::NEAR_2_29, NEAR),
         ],
         knobs: std::iter::once(setting::seed(1.0, "which world, and which way the cube moves")).chain(sizes).collect(),
-        functions: vec![FnDecl {
-            reads: vec![Read::State],
-            writes: vec![Write::State, Out::changes.write(mr_core::Out::Emit)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("changes", Domain::Once)
-        }],
         ..Node::new(mr_core::instance_maker(|k: &Knobs| {
             let whole = |name| k.get(name) as i32;
             let (size, step, far) = (whole("size").max(1), whole("step"), whole("far"));
             Box::new(NodeInstance { seed: k.get("seed") as u32, size, step, far, run: 0, held: Held::new() })
         }))
-    }
+    })
 }
 
 #[cfg(test)]

@@ -75,6 +75,14 @@ impl<T: Stretches + ?Sized> Stretches for &T {
     }
 }
 
+/// A shared one is asked (the value an edge carries, taken by whoever asks it).
+impl<T: Stretches + ?Sized> Stretches for Arc<T> {
+    #[inline]
+    fn seen(&self, ray: &Ray, from: f32, length: f32, which: usize, px: [u32; 2]) -> Seen {
+        (**self).seen(ray, from, length, which, px)
+    }
+}
+
 /// Its dynamic code: each call counted.
 impl<T: Stretches> Stretches for Indirect<T> {
     fn seen(&self, ray: &Ray, from: f32, length: f32, which: usize, px: [u32; 2]) -> Seen {
@@ -88,6 +96,8 @@ impl<T: Stretches> Stretches for Indirect<T> {
 pub fn open(v: &Value) -> &(dyn Stretches + Send + Sync + 'static) {
     &**v
 }
+
+crate::formed::called!(Value, Stretches);
 
 /// Hands `v`, a provider's own value (what its element function makes), over on output `port` as
 /// its dynamic code.

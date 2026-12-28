@@ -1,57 +1,11 @@
-//! A map per pixel over a field, written once for the techniques that are one (tone curves,
-//! dithers) to draw on: its function ([`function`]), its run in Rust
-//! generic over the element function ([`run`]), the known answer of one ([`case`], of a pixel
-//! of greys [`greys`]), and in WGSL
-//! a colour mapped channel by channel ([`channels!`]).
+//! What the techniques that are a map per pixel over a field share (tone curves, dithers): the
+//! known answer of one ([`case`], of a pixel of greys [`greys`]), and in WGSL a colour mapped
+//! channel by channel ([`channels!`]).
 use std::any::Any;
 use std::sync::Arc;
 
 use super::{Field, Value};
-use crate::truth::Out as Truth;
 use mr_core::known::{Expect, KnownRun, Known, given};
-use mr_core::{Access, Domain, FnDecl, InputRole, Io, Out, OutputRole};
-
-/// The function `name` of a map: per index of the grid the input `over` states by `shape`, the value
-/// there of its field, the input `from`, in, one value out, to the output `to`; pure, in scalar code
-/// and WGSL.
-pub fn function(name: &'static str, from: impl InputRole, over: impl InputRole, to: impl OutputRole, shape: &'static mr_core::Shape) -> FnDecl {
-    FnDecl {
-        reads: vec![from.read(Access::AtOwn)],
-        writes: vec![to.write(Out::One)],
-        apis: vec!["scalar", "wgsl"],
-        ..FnDecl::new(name, Domain::Grid(over.extent(shape)))
-    }
-}
-
-/// A map's run: the output `to` the field of `f`, its element function, of each pixel of the grid and
-/// its value of the field `from`, over the cells the node is given.
-pub fn run<N, A: Any, B: Any + Send + Sync>(
-    instance: &N, io: &mut Io, (from, to): (impl InputRole, impl OutputRole), f: impl Fn(&N, [u32; 2], [u32; 2], &A) -> B,
-) {
-    let (size, input): (_, &Value<A>) = (io.extent, io.read(from));
-    let out = Field::from_fn(io, |px| f(instance, px, size, &input.values[(px[1] * size[0] + px[0]) as usize]));
-    io.write::<Value<B>>(to, Arc::new(out));
-}
-
-/// The functions of a reference giving a truth: `contract`, writing its node's output, and one
-/// alike writing the output `truth`, the truth of that ([`mr_core::Port::truth_of`]). They share
-/// no work, so each is a function of its own: the truth is worked out only where it is read.
-pub(crate) fn with_truth(contract: FnDecl) -> Vec<FnDecl> {
-    let truth = FnDecl { name: "truth", writes: vec![Truth::truth.write(Out::One)], ..contract.clone() };
-    vec![contract, truth]
-}
-
-/// The run of function `function` of two maps [`with_truth`] made: the field of `contract` or
-/// that of `truth`, each an element function as [`run`] takes it.
-pub(crate) fn run_with_truth<N, A: Any, B: Any + Send + Sync>(
-    instance: &N, function: usize, io: &mut Io, (from, to): (impl InputRole, impl OutputRole), contract: impl Fn(&N, [u32; 2], [u32; 2], &A) -> B,
-    truth: impl Fn(&N, [u32; 2], [u32; 2], &A) -> B,
-) {
-    match function {
-        0 => run(instance, io, (from, to), contract),
-        _ => run(instance, io, (from, Truth::truth), truth),
-    }
-}
 
 /// A known answer of a map: with `grid` the value of input 1, the values `input` give `want`,
 /// each given as anything that converts into the field's element (`case::<A, B, _>`).
@@ -112,44 +66,3 @@ macro_rules! quotient_wgsl {
     };
 }
 pub(crate) use quotient_wgsl;
-
-#[cfg(test)]
-mod tests {
-    use super::super::{Field, Value, port};
-    use super::{function, run};
-    use crate::image::Rgb;
-    use mr_core::{Node, Shape};
-    use std::sync::Arc;
-
-    mr_core::roles! { in { colour, size } out { colour } }
-
-    struct NodeInstance;
-
-    /// The grid's width and height, and its own index as one number.
-    fn sized(_: &NodeInstance, [x, y]: [u32; 2], [w, h]: [u32; 2], c: &Rgb) -> Rgb {
-        Rgb([w as f32, h as f32, (y * w + x) as f32 - c[0]])
-    }
-
-    crate::called::called!(NodeInstance, run, (In::colour, Out::colour), sized);
-
-    /// The grid the first element of the input states, in its first two numbers.
-    const STATED: Shape = Shape::new("stated", |words| [f32::from_bits(words[0]) as u32, f32::from_bits(words[1]) as u32]);
-
-    /// Over a grid 5 wide and 3 high every call is given the grid's size, not its own index, and
-    /// the value at its own index.
-    #[test]
-    fn the_element_function_is_given_the_grid() {
-        let c = Node {
-            inputs: vec![port::<Rgb>(In::colour), port::<Rgb>(In::size)],
-            outputs: vec![port::<Rgb>(Out::colour)],
-            functions: vec![function("sized", In::colour, In::size, Out::colour, &STATED)],
-            doc: "Gives the size of its grid.",
-            ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))
-        };
-        let field = |values| Box::new(Arc::new(Field { values }) as Value<Rgb>) as mr_core::Value;
-        let inputs = [field((0..15).map(|i| Rgb([i as f32, 0.0, 0.0])).collect()), field(vec![Rgb([5.0, 3.0, 0.0])])];
-        let out = mr_core::known::call(&c, &inputs.each_ref().map(Some)).expect("it runs");
-        let out: &Value<Rgb> = out[0].as_ref().and_then(|v| v.downcast_ref()).expect("its field");
-        assert_eq!(out.values, vec![Rgb([5.0, 3.0, 0.0]); 15]);
-    }
-}

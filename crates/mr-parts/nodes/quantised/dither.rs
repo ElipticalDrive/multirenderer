@@ -13,7 +13,7 @@ use crate::edges::{
 };
 use crate::image::Rgb;
 use crate::nodes::quantised::{In, Out};
-use mr_core::Node;
+use mr_core::{Node, InputRole};
 
 /// The 4x4 Bayer matrix's entry at pixel `px`, from the bits of x ^ y and y.
 #[inline]
@@ -50,22 +50,24 @@ fn $self.noise(px: vec2<u32>) -> f32 {
 
 pub struct NodeInstance;
 
-/// `dithered` per pixel, for scalar code built together.
-#[inline]
-pub fn dithered(_: &NodeInstance, px: [u32; 2], _: [u32; 2], c: &Rgb) -> Rgb8 {
-    level(px, c)
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Each pixel's colour, dithered.
+    #[function(gives = Out::colour)]
+    #[inline]
+    pub fn dithered(&self, colour: impl field::Each<Rgb>) -> impl Fn([u32; 2]) -> Rgb8 + Sync {
+        let colour = colour.own();
+        move |px| level(px, &colour(px))
+    }
 }
 
-crate::called::called!(NodeInstance, field::map::run, (In::colour, Out::colour), dithered);
-
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
-        outputs: vec![field::port::<Rgb8>(Out::colour).carries(In::colour)],
-        functions: vec![field::map::function("dithered", In::colour, In::view, Out::colour, &camera_data::PIXELS)],
-        code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{dithered}"))],
+        outputs: vec![field::port::<Rgb8>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS))],
+        code: vec![("wgsl", WGSL)],
         ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))
-    }
+    })
 }
 
 #[cfg(test)]

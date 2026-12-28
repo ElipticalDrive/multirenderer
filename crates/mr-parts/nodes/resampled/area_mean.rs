@@ -8,10 +8,10 @@
 //! `q` of the new one's, and lengths counted in q-ths of a pixel of the picture: a new pixel is `p`
 //! long, a pixel of the picture `q`, every end and overlap a whole number. The weighted sum is
 //! taken in f32, row by row, and divided once by the weights'.
-use crate::edges::{camera_data::View, field};
+use crate::edges::{camera_data::{self, View}, field};
 use crate::image::Rgb;
 use crate::nodes::resampled::{In, Out};
-use mr_core::{Node, DynInstance, Io};
+use mr_core::{Node, InputRole};
 
 pub struct NodeInstance;
 
@@ -100,30 +100,24 @@ fn $self.mean(px: vec2<u32>, screen: vec2<u32>) -> Rgb {
 }
 ";
 
+#[mr_macros::functions]
 impl NodeInstance {
-    /// `mean` per pixel, for scalar code built together.
+    /// Each new pixel's mean.
+    #[function(gives = Out::colour)]
     #[inline]
-    pub fn mean(_: &Self, px: [u32; 2], size: [u32; 2], colours: &field::Value<Rgb>, from: &View) -> Rgb {
-        mean(&colours.values, [from.w, from.h], px, size)
-    }
-}
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let from = *io.read::<View>(In::from);
-        field::window::run(self, io, (In::colour, Out::colour), |instance, px, size, colours| Self::mean(instance, px, size, colours, &from));
+    pub fn mean(&self, extent: [u32; 2], colour: &field::Value<Rgb>, from: &View) -> impl Fn([u32; 2]) -> Rgb + Sync {
+        move |px| mean(&colour.values, [from.w, from.h], px, extent)
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: crate::nodes::resampled::inputs(),
-        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
-        functions: vec![crate::nodes::resampled::function("mean", vec!["scalar", "wgsl"])],
-        code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{NodeInstance::mean}"))],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::to.extent(&camera_data::PIXELS))],
+        code: vec![("wgsl", WGSL)],
         cases: mr_core::Cases { own: vec![crate::nodes::resampled::sizes("scalar")], ..Default::default() },
         ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))
-    }
+    })
 }
 
 #[cfg(test)]

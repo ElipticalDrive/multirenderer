@@ -1,8 +1,8 @@
 //! The two forms a node's function is written in, and the facts that follow from one
 //! ([`Node::formed`]). A function giving a closure is asked once, with a shared reference to its
 //! node instance, and what it gives is called at will until its caller ends: it writes nothing.
-//! Any other is called one at a time, may write its node instance and gives its output's finished
-//! value. Which of the two a function is its author's signature says, read by the attribute on a
+//! Any other is called one at a time, may write its node instance (where it takes it by `&mut`)
+//! and gives its output's finished value, or none. Which of the two a function is its author's signature says, read by the attribute on a
 //! node's functions; what one item of an output is the output's edge type says, how many there
 //! are its port ([`Port::sized`]).
 use super::role::unplaced;
@@ -23,12 +23,20 @@ pub enum Asked {
 pub struct Signature {
     /// The function's name.
     pub name: &'static str,
-    /// Which of the two forms it has.
+    /// Which of the two forms what it returns has: a closure, or a value. A value asked through
+    /// functions called over its edges is a closure too ([`Node::formed`]).
     pub called: Called,
     /// The inputs it takes, by their roles' names, in the order of its parameters.
     pub takes: Vec<(&'static str, Asked)>,
-    /// The output it gives, by its role's name.
-    pub gives: &'static str,
+    /// The output it gives, by its role's name, if any.
+    pub gives: Option<&'static str>,
+    /// Whether it may write its node instance.
+    pub writes: bool,
+    /// Of one that may: whether what it writes there follows from its inputs alone, not from what
+    /// it finds.
+    pub afresh: bool,
+    /// Of one that may: that its state only chooses among samplings held equally good.
+    pub chooses: Option<Samplings>,
     /// Whether it takes the extent of what it gives.
     pub extent: bool,
     /// Whether it takes the choices its inputs' offers make.
@@ -86,9 +94,10 @@ impl Node {
     /// A function giving a closure whose output's edge type has functions called over its edges
     /// gives those; any other closure is one value per cell of the output's grid
     /// ([`Port::sized`]). One called one at a time runs once a run, gives the output's value
-    /// whole, and reads and writes its node's state, which a closure beside it reads too. An input
-    /// asked through its functions is called where its edge type has functions called over its
-    /// edges, and is else read at the caller's own cell; a finished value is read anywhere. One
+    /// whole and writes its node's state where it may. Whoever does not write the state of a node
+    /// that has some reads it; whoever writes it reads it too, but where it makes it afresh. An
+    /// input asked through its functions is called where its edge type has functions called over
+    /// its edges, and is else read at the caller's own cell; a finished value is read anywhere. One
     /// taking a timer has no code but in `api` and is not pure: what it gives depends on when it is
     /// called.
     pub fn formed(mut self, forms: Vec<Signature>, api: &'static str, code: Option<&'static str>) -> Node {
@@ -96,16 +105,21 @@ impl Node {
         let mut apis: Vec<&'static str> = self.code.iter().map(|(api, _)| *api).chain([api]).collect();
         apis.sort_unstable();
         apis.dedup();
-        let keeps = forms.iter().any(|form| form.called != Called::Closure);
+        let holds_state = forms.iter().any(|f| f.writes);
         for form in forms {
             let name = form.name;
-            let output = self.outputs.iter().find(|p| p.name == form.gives);
-            let output = output.unwrap_or_else(|| panic!("`{name}` gives `{}`, which is no output of its node", form.gives));
-            let closure = form.called == Called::Closure;
-            let (domain, how) = match (closure, output.called().next().is_some(), output.extent) {
+            let output = form.gives.map(|gives| {
+                let output = self.outputs.iter().find(|p| p.name == gives);
+                output.unwrap_or_else(|| panic!("`{name}` gives `{gives}`, which is no output of its node"))
+            });
+            let called = output.is_some_and(|o| o.called().next().is_some());
+            assert!(!(called && form.writes), "`{name}` gives functions called over the edges of an output, and may write its node instance: they are given by `&self`");
+            let closure = called || form.called == Called::Closure;
+            let extent = output.and_then(|o| o.extent);
+            let (domain, how) = match (closure, called, extent) {
                 (true, true, _) => (Domain::Open, Out::Callable),
                 (true, false, Some(extent)) => (Domain::Grid(extent), Out::One),
-                (true, false, None) => panic!("`{name}` gives a closure over the cells of `{}`, whose port states no extent", form.gives),
+                (true, false, None) => panic!("`{name}` gives a closure over the cells of an output whose port states no extent"),
                 (false, _, Some(extent)) => (Domain::Once, Out::Whole(extent)),
                 (false, _, None) => (Domain::Once, Out::One),
             };
@@ -120,9 +134,10 @@ impl Node {
                 Read::Input { input: unplaced(role), how }
             };
             self.functions.push(FnDecl {
-                reads: keeps.then_some(Read::State).into_iter().chain(form.takes.iter().map(read)).collect(),
-                writes: (!closure).then_some(Write::State).into_iter().chain([Write::Output { port: unplaced(form.gives), how }]).collect(),
+                reads: (holds_state && !form.afresh).then_some(Read::State).into_iter().chain(form.takes.iter().map(read)).collect(),
+                writes: form.writes.then_some(Write::State).into_iter().chain(form.gives.map(|gives| Write::Output { port: unplaced(gives), how })).collect(),
                 apis: if form.timer { vec![api] } else { apis.clone() },
+                chooses: form.chooses,
                 pure: !form.timer,
                 formed: Some(Formed { extent: form.extent, choices: form.choices, timer: form.timer }),
                 ..FnDecl::new(name, domain)

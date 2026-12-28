@@ -5,13 +5,10 @@
 //! volume's bounds and its own fields (made from its knobs) as [`Walk`].
 use crate::edges::{
     ray_query::{self, Finds, Hit, Members, Reach, Rules},
-    voxel_volume::{self, VoxelVolume, stepping},
+    voxel_volume::{VoxelVolume, stepping},
 };
 use super::{In, Out};
-use mr_core::{
-    Access, AtRun, Choices, Node, Cursor, Domain, DynInstance, FnDecl, InputRole, Io, Knobs,
-    OutputRole, Ray, named,
-};
+use mr_core::{AtRun, Choices, Chooses, Node, Cursor, DynInstance, Knobs, Ray, named};
 
 /// How a walk steps: its fields what its knobs say.
 pub trait Stepping: Copy + Send + Sync + 'static {
@@ -82,20 +79,20 @@ impl<V: VoxelVolume, S: Stepping, C: Choices> Finds for Walk<V, S, C> {
 /// The node of a walk stepping as `S`, with the choices its volume's offers make.
 pub struct NodeInstance<S>(S, AtRun);
 
-impl<S: Stepping> NodeInstance<S> {
-    /// Its query, for scalar code built together (the volume compiled in where the build gives
-    /// it as its provider's own value, the choices its volume's offers make given first) and its
-    /// node's own `call` alike: the walk over the volume.
-    #[inline]
-    pub fn cast<V: VoxelVolume, C: Choices>(choices: C, instance: &Self, volume: V) -> Walk<V, S, C> {
-        Walk::over(volume, instance.0, choices)
+impl<S> Chooses for NodeInstance<S> {
+    fn choices(&self) -> AtRun {
+        self.1
     }
 }
 
-impl<S: Stepping> DynInstance for NodeInstance<S> {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let volume: &voxel_volume::Value = io.read(In::volume);
-        ray_query::put(io, Out::query, NodeInstance::cast(self.1, self, volume.clone()));
+#[mr_macros::functions]
+impl<S: Stepping> NodeInstance<S> {
+    /// Its query: the walk over the volume, the volume compiled in where the build gives it as
+    /// its provider's own value.
+    #[function(gives = Out::query)]
+    #[inline]
+    pub fn cast<C: Choices, V: VoxelVolume>(&self, choices: C, volume: V) -> Walk<V, S, C> {
+        Walk::over(volume, self.0, choices)
     }
 }
 
@@ -108,24 +105,16 @@ pub fn node<S: Stepping>(
     let make = move |k: &Knobs| -> Box<dyn DynInstance> {
         Box::new(NodeInstance(steps(k), S::CHOOSES.iter().map(|c| k.offers(In::volume, c)).collect()))
     };
-    // In one order whatever the code's.
-    let mut apis: Vec<&'static str> = code.iter().map(|(api, _)| *api).collect();
-    apis.sort_unstable();
-    Node {
+    let node = Node {
         inputs: vec![S::CHOOSES.iter().fold(stepping::port(In::volume), |p, c| p.chooses(c))],
         outputs: vec![ray_query::port(Out::query).gives(ray_query::ORIENTATION)],
-        functions: vec![FnDecl {
-            reads: vec![In::volume.read(Access::Calls)],
-            writes: vec![Out::query.write(mr_core::Out::Callable)],
-            apis,
-            ..FnDecl::new("cast", Domain::Open)
-        }],
         code,
         // It visits exactly the cells of a walk stepping face by face, from outside the bounds
         // too; on a GPU, of faces met at once, the one the device's division rounds nearer.
         cases: Rules::stepping(),
         ..Node::new(mr_core::instance_maker(make))
-    }
+    };
+    node.formed(NodeInstance::<S>::forms(), "scalar", None)
 }
 
 #[cfg(test)]

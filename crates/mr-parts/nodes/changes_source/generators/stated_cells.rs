@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use crate::edges::the_world::volume::{self, Change};
 use crate::nodes::changes_source::Out;
-use mr_core::{Node, Domain, DynInstance, FnDecl, Io, KnobDecl, Knobs, OutputRole, Read, Write};
+use mr_core::{Node, KnobDecl, Knobs};
 
 /// A box: its lower corner, its upper corner (not included), its material.
 type Planted = ([i32; 3], [i32; 3], u16);
@@ -33,11 +33,14 @@ pub fn cells(boxes: &[Planted]) -> Vec<Change> {
     out
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The run's changes.
+    #[function(gives = Out::changes)]
+    fn changes(&mut self) -> volume::Value {
         let changes = if self.run == 0 { cells(&self.boxes) } else { vec![] };
         self.run += 1;
-        io.write::<volume::Value>(Out::changes, Arc::new(changes));
+        Arc::new(changes)
     }
 }
 
@@ -51,15 +54,9 @@ pub fn node() -> Node {
     let defaults = [[0.0, 0.0, 0.0, 8.0, 1.0, 8.0, 1.0], [3.0, 1.0, 3.0, 4.0, 2.0, 4.0, 2.0]];
     let docs = ["lower corner x", "lower corner y", "lower corner z", "upper corner x (not included)", "upper corner y (not included)", "upper corner z (not included)", "material (0: no box)"];
     let knobs = (0..2).flat_map(|b| (0..7).map(move |k| KnobDecl { name: NAMES[b][k], default: Some(defaults[b][k]), doc: docs[k], ..Default::default() })).collect();
-    Node {
+    NodeInstance::node("scalar", Node {
         outputs: vec![crate::edges::the_world::port(Out::changes).gives("volume")],
         knobs,
-        functions: vec![FnDecl {
-            reads: vec![Read::State],
-            writes: vec![Write::State, Out::changes.write(mr_core::Out::Emit)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("changes", Domain::Once)
-        }],
         ..Node::new(mr_core::instance_maker(|k: &Knobs| {
             let boxed = |b: usize| {
                 let v = |i: usize| k.get(NAMES[b][i]) as i32;
@@ -67,7 +64,7 @@ pub fn node() -> Node {
             };
             Box::new(NodeInstance { boxes: [boxed(0), boxed(1)], run: 0 })
         }))
-    }
+    })
 }
 
 #[cfg(test)]

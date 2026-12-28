@@ -521,7 +521,6 @@ pub(crate) mod bands;
 pub mod box_tree;
 pub mod boxed;
 pub mod boxes;
-pub(crate) mod called;
 pub mod cone;
 pub(crate) mod crossing;
 pub mod spot;
@@ -535,6 +534,8 @@ pub mod feed;
 pub(crate) mod featured;
 pub mod flown;
 pub mod formed;
+/// The attribute on a node's functions, for a pipeline's own nodes.
+pub use mr_macros::functions;
 pub mod folding;
 pub mod libraries;
 pub mod list;

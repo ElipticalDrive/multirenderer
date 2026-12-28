@@ -127,6 +127,8 @@ impl<T: Camera> Camera for Indirect<T> {
     }
 }
 
+crate::formed::called!(Value, Camera);
+
 /// Hands `value`, a provider's own camera (what its element function makes), over on output
 /// `port` as its dynamic code.
 #[inline]

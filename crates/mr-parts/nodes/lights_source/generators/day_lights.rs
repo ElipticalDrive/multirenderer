@@ -9,7 +9,7 @@
 use crate::edges::the_world::lighting::sky::Lights;
 use crate::edges::the_world::lighting::lights::day::{self, Day};
 use crate::nodes::lights_source::Out;
-use mr_core::{Node, Domain, DynInstance, FnDecl, Io, OutputRole};
+use mr_core::Node;
 
 /// The lights and sky of `d`.
 pub fn lights(d: &Day) -> Lights {
@@ -23,23 +23,21 @@ pub fn lights(d: &Day) -> Lights {
 
 struct NodeInstance(Day);
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        io.write::<Lights>(Out::sky, lights(&self.0));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The day's lights.
+    #[function(gives = Out::sky)]
+    fn lights(&self) -> Lights {
+        lights(&self.0)
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         outputs: vec![crate::edges::the_world::port(Out::sky).gives("lighting.sky")],
         knobs: day::knobs(Day { hour: 12.0, latitude: 45.0, day: 80.0 }).to_vec(),
-        functions: vec![FnDecl {
-            writes: vec![Out::sky.write(mr_core::Out::One)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("lights", Domain::Once)
-        }],
         ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance(Day::of(k)))))
-    }
+    })
 }
 
 #[cfg(test)]

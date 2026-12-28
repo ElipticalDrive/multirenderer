@@ -62,7 +62,7 @@
 //!   value, `f` giving what landed on each index of its grid (none: the type's empty value);
 //!   `len(&V) -> usize`, the number of items of a value a function runs over;
 //!   `own(&E) -> W`, where a function written in one of the two forms reads it at its own index:
-//!   the element as what its reader asks, implementing the type's trait;
+//!   the element as what its reader asks, implementing the type's trait and handed by value;
 //!   `view(&V) -> &W`, where stated, the form its built code reads a value in: every value
 //!   read is bound through it, so `at`, `len` and a function taking the whole value take `&W`;
 //! - a node giving open functions: per such function, `fn NAME(instance, ARGS) -> V`, `V`
@@ -510,17 +510,17 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                     // Open functions are made whole before the loop and answer whatever set of
                     // parts is asked; an element is made in it, holding what its slot holds.
                     let value = match plan.instances[p].decl.functions[g].domain == Domain::Open {
-                        true => value,
+                        true => format!("&{value}"),
                         false => {
                             let value = self.taken(slot, get, (held, took), optional, Some((&value, &mut *body)))?;
                             // A function written in one of the two forms asks its field at the cell.
                             match decl.formed {
                                 Some(_) => format!("{}(&{value})", named_fn(&plan.ports[slot].holding(took), "own")?),
-                                None => value,
+                                None => format!("&{value}"),
                             }
                         }
                     };
-                    if optional { format!("Some(&{value})") } else { format!("&{value}") }
+                    if optional { format!("Some({value})") } else { value }
                 } else if how == Access::AtOwn {
                     // At its index of the value as its code takes it: the `at` of the type
                     // holding the parts taken.
@@ -532,7 +532,7 @@ fn source(plan: &Plan, n: usize, f: usize) -> Result<(String, Vec<Bind>), String
                         (None, _) => cell,
                         (Some(_), optional) => {
                             let own = named_fn(&plan.ports[slot].holding(took), "own")?;
-                            if optional { format!("{cell}.map({own}).as_ref()") } else { format!("&{own}({cell})") }
+                            if optional { format!("{cell}.map({own})") } else { format!("{own}({cell})") }
                         }
                     }
                 } else if open(plan, slot) {

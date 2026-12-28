@@ -5,9 +5,8 @@
 //! two bits in 64ths, plus 1/64 of how far the view's eye lies past a whole x (so it moves with the
 //! runs). It moves slowly with the point, which a device rounds otherwise.
 use crate::edges::{camera_data::{self, View}, ray_query, sky_openness::{self, Openness}};
-use crate::nodes::sky_opennesses;
 use crate::nodes::sky_opennesses::{In, Out};
-use mr_core::{Access, Node, DynInstance, InputRole, Io};
+use mr_core::Node;
 
 const WGSL: &str = "
 fn $self.openness.open(p: vec3<f32>, n: vec3<f32>, px: vec2<u32>) -> f32 {
@@ -31,28 +30,22 @@ impl Openness for Told {
 
 pub struct NodeInstance;
 
-/// Its openness, for scalar code built together and its node's own `call` alike.
-#[inline]
-pub fn openness(_: &NodeInstance, view: &View) -> Told {
-    let x = view.eye[0];
-    Told((x - x.floor()) * 0.015625)
-}
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let told = openness(self, io.read(In::view));
-        sky_openness::put(io, Out::openness, told);
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Its openness.
+    #[function(gives = Out::openness)]
+    #[inline]
+    pub fn openness(&self, view: &View) -> Told {
+        let x = view.eye[0];
+        Told((x - x.floor()) * 0.015625)
     }
 }
 
 pub fn node() -> Node {
-    let mut openness = sky_opennesses::function(vec!["scalar", "wgsl"]);
-    openness.reads = vec![In::view.read(Access::AtAny)];
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![camera_data::port(In::view), ray_query::port(In::query)],
         outputs: vec![sky_openness::port(Out::openness)],
-        functions: vec![openness],
-        code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{openness}"))],
+        code: vec![("wgsl", WGSL)],
         ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))
-    }
+    })
 }

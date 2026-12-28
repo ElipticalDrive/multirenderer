@@ -208,6 +208,8 @@ pub(crate) fn enclosing(mut cells: impl Iterator<Item = [i32; 3]>) -> ([i32; 3],
     (lo, hi)
 }
 
+crate::formed::called!(Value, VoxelVolume);
+
 /// Hands `value`, a provider's own volume (what its element function makes), over on output
 /// `port` as its dynamic code.
 #[inline]

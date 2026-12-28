@@ -1,36 +1,9 @@
 //! The square window of a pixel over a colour field, written once for the techniques reading it
-//! whole and their references: its function ([`function`]) and run ([`run`]; both also of any
-//! per-pixel technique reading the colours at any index), the nine values of the smallest
+//! whole and their references: the nine values of the smallest
 //! ([`gather`]) and the mean of any ([`square_mean`], in WGSL [`square_mean_wgsl!`]), each a pixel
 //! beyond the image's edge the edge's own and one past the colours' end black, and, for the
 //! references, its values gathered in another way ([`square`]).
-use std::sync::Arc;
-
-use super::{Field, Value};
 use crate::image::Rgb;
-use mr_core::{Access, Domain, FnDecl, InputRole, Io, Out, OutputRole};
-
-/// The function `name` reading the colours of the input `from` at any index, per index of the grid
-/// the input `over` states by `shape`, one value out, to the output `to`; pure, in `apis`.
-pub fn function(
-    name: &'static str, from: impl InputRole, over: impl InputRole, to: impl OutputRole, shape: &'static mr_core::Shape, apis: Vec<&'static str>,
-) -> FnDecl {
-    FnDecl {
-        reads: vec![from.read(Access::AtAny)],
-        writes: vec![to.write(Out::One)],
-        apis,
-        ..FnDecl::new(name, Domain::Grid(over.extent(shape)))
-    }
-}
-
-/// The run of such a function: the output `to` the field of `f`, its element function, of each pixel,
-/// the image's size and the colours of the input `from`, over the cells the node is given.
-pub fn run<N>(instance: &N, io: &mut Io, (from, to): (impl InputRole, impl OutputRole), f: impl Fn(&N, [u32; 2], [u32; 2], &Value<Rgb>) -> Rgb) {
-    let colours: &Value<Rgb> = io.read(from);
-    let size = io.extent;
-    let out = Field::from_fn(io, |px| f(instance, px, size, colours));
-    io.write::<Value<Rgb>>(to, Arc::new(out));
-}
 
 /// The nine values of the window around `px` in an image `size` large, row by row from the top
 /// left, each by [`super::clamped_at`]. The scalar side of [`window_wgsl!`].

@@ -10,31 +10,27 @@ use std::sync::Arc;
 
 use crate::edges::the_world::{self, materials::{levels, pictures}};
 use crate::nodes::pictures_levels::{In, Out};
-use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole};
+use mr_core::Node;
 
 struct NodeInstance;
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let made = levels::made(io.read::<pictures::Value>(In::pictures));
-        io.write::<levels::Value>(Out::levels, Arc::new(made));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The levels of every texture.
+    #[function(gives = Out::levels)]
+    fn levels(&self, pictures: &pictures::Value) -> levels::Value {
+        Arc::new(levels::made(pictures))
     }
 }
 
 /// The reference, as the node of its node type declares it.
 pub fn reference() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![the_world::port(In::pictures).reads("materials.pictures").goes_on(pictures::THERE, "no levels of that texture")],
         outputs: vec![levels::output(Out::levels)],
-        functions: vec![FnDecl {
-            reads: vec![In::pictures.read(Access::AtAny)],
-            writes: vec![Out::levels.write(mr_core::Out::One)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("levels", Domain::Once)
-        }],
         known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))
-    }
+    })
 }
 
 /// The generator the type lists: the reference itself, so that its known answers vouch for what

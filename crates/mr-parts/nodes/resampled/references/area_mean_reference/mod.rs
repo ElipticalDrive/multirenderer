@@ -6,10 +6,10 @@
 //! ([`rounded`](field::mean::rounded)). A picture of no pixels gives black.
 mod known;
 
-use crate::edges::{camera_data::View, field};
+use crate::edges::{camera_data::{self, View}, field};
 use crate::image::Rgb;
 use crate::nodes::resampled::{In, Out};
-use mr_core::{Node, DynInstance, Io};
+use mr_core::{Node, InputRole};
 
 struct NodeInstance;
 
@@ -20,26 +20,27 @@ fn shared(x: u32, from: u32, to: u32) -> Vec<(usize, i32)> {
     (0..from).map(|i| (i as usize, of(i) as i32)).filter(|&(_, w)| w > 0).collect()
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let from = *io.read::<View>(In::from);
-        field::window::run(self, io, (In::colour, Out::colour), |_, px, size, colours| {
-            let (columns, rows) = (shared(px[0], from.w, size[0]), shared(px[1], from.h, size[1]));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Each new pixel's mean.
+    #[function(gives = Out::colour)]
+    fn mean(&self, extent: [u32; 2], colour: &field::Value<Rgb>, from: &View) -> impl Fn([u32; 2]) -> Rgb {
+        move |px| {
+            let (columns, rows) = (shared(px[0], from.w, extent[0]), shared(px[1], from.h, extent[1]));
             Rgb([0, 1, 2].map(|k| {
-                let at = |i: usize, j: usize| field::any(&colours.values, j * from.w as usize + i)[k];
+                let at = |i: usize, j: usize| field::any(&colour.values, j * from.w as usize + i)[k];
                 let all: Vec<(f32, i32)> = rows.iter().flat_map(|&(j, v)| columns.iter().map(move |&(i, w)| (at(i, j), v * w))).collect();
                 field::mean::rounded(&all)
             }))
-        });
+        }
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: crate::nodes::resampled::inputs(),
-        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
-        functions: vec![crate::nodes::resampled::function("mean", vec!["scalar"])],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::to.extent(&camera_data::PIXELS))],
         known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))
-    }
+    })
 }

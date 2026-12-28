@@ -11,7 +11,7 @@ use crate::edges::{
     the_world::volume::{self, SIDES, beside},
 };
 use crate::nodes::changes_faces::{In, Out};
-use mr_core::{Node, DynInstance, Io, KnobDecl, Knobs, Mode};
+use mr_core::{Node, KnobDecl, Knobs, Mode};
 
 #[derive(Default)]
 struct NodeInstance {
@@ -72,9 +72,11 @@ impl NodeInstance {
     }
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let changes: &volume::Value = io.read(In::changes);
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The faces of the cells as the changes leave them.
+    #[function(gives = Out::faces)]
+    fn faces(&mut self, changes: &volume::Value) -> faces::Value {
         volume::Cells::apply(&mut self.cells, changes);
         if !changes.is_empty() {
             if self.patch {
@@ -85,20 +87,19 @@ impl DynInstance for NodeInstance {
                 self.faces = Arc::new(faces.collect());
             }
         }
-        io.write::<faces::Value>(Out::faces, self.faces.clone());
+        self.faces.clone()
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![crate::edges::the_world::port(In::changes).reads("volume").passive()],
         outputs: vec![faces::port(Out::faces)],
         knobs: vec![KnobDecl { name: "update", default: Some(1.0), doc: "1 patches the faces around each change, 0 finds them all afresh", modes: &[Mode { value: 1.0, name: "patch" }, Mode { value: 0.0, name: "rebuild" }], ..KnobDecl::NONE }],
-        functions: vec![volume::from_changes("faces", In::changes, Out::faces)],
         ..Node::new(
             mr_core::instance_maker(|k: &Knobs| Box::new(NodeInstance { patch: k.get("update") != 0.0, ..NodeInstance::default() })),
         )
-    }
+    })
 }
 
 #[cfg(test)]

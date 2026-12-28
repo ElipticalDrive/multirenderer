@@ -6,7 +6,7 @@ use crate::edges::the_world::world_state::{self, Entry, Mark, State};
 use crate::random::{self, hash, unit};
 use crate::setting;
 use crate::nodes::state_source::Out;
-use mr_core::{Node, Domain, DynInstance, FnDecl, Io, Knobs, OutputRole, Read, Write};
+use mr_core::{Node, Knobs};
 
 struct NodeInstance {
     seed: u32,
@@ -16,7 +16,7 @@ struct NodeInstance {
 
 impl NodeInstance {
     /// The state of the image, none in the first.
-    fn state(&self) -> world_state::Value {
+    fn made(&self) -> world_state::Value {
         if self.run == 0 {
             return world_state::Value::default();
         }
@@ -32,25 +32,23 @@ impl NodeInstance {
     }
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        io.write(Out::state, self.state());
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The run's state.
+    #[function(gives = Out::state)]
+    fn state(&mut self) -> world_state::Value {
+        let given = self.made();
         self.run += 1;
+        given
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         outputs: vec![world_state::port(Out::state)],
         knobs: vec![setting::seed(1.0, "which boxes"), setting::count("count", 48.0, (0.0, 1024.0), "boxes named in a run")],
-        functions: vec![FnDecl {
-            reads: vec![Read::State],
-            writes: vec![Write::State, Out::state.write(mr_core::Out::Emit)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("state", Domain::Once)
-        }],
         ..Node::new(
             mr_core::instance_maker(|k: &Knobs| Box::new(NodeInstance { seed: k.get("seed") as u32, count: k.get("count") as u32, run: 0 })),
         )
-    }
+    })
 }

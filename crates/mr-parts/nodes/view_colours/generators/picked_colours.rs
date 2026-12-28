@@ -2,16 +2,14 @@
 //! picked by hand below, side by side over the grid of the camera data's pixels, one after
 //! another in their order, row by row of patterns. `seed` chooses where in their list the first
 //! starts.
-use std::sync::Arc;
-
 use crate::edges::{
     camera_data,
-    field::{self, Field},
+    field,
 };
 use crate::image::Rgb;
 use crate::picked::{self, places, which};
 use crate::nodes::view_colours::{In, Out};
-use mr_core::{Node, Domain, DynInstance, FnDecl, InputRole, Io, scoring::Sampling, OutputRole};
+use mr_core::{InputRole, Node, scoring::Sampling};
 
 /// The pixels a pattern is wide and high.
 const SIDE: u32 = 8;
@@ -51,31 +49,28 @@ struct NodeInstance {
     seed: u32,
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let w = io.extent[0];
-        let out = Field::from_fn(io, |px| {
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Each pixel's colour by the pattern it lies in.
+    #[function(gives = Out::colour)]
+    fn colour(&self, extent: [u32; 2]) -> impl Fn([u32; 2]) -> Rgb {
+        let w = extent[0];
+        move |px| {
             let (k, [x, y]) = place(px, w, self.seed, self.patterns.len());
             Rgb(self.patterns[k].1(x, y))
-        });
-        io.write::<field::Value<Rgb>>(Out::colour, Arc::new(out));
+        }
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![camera_data::port(In::view)],
-        outputs: vec![field::port::<Rgb>(Out::colour)],
+        outputs: vec![field::port::<Rgb>(Out::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![picked::seed(1.0)],
-        functions: vec![FnDecl {
-            writes: vec![Out::colour.write(mr_core::Out::One)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("colour", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
-        }],
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { patterns: patterns(), seed: k.get("seed") as u32 })),
         )
-    }
+    })
 }
 
 #[cfg(test)]

@@ -7,33 +7,33 @@
 mod known;
 
 use crate::edges::field::knobs::outline;
-use std::sync::Arc;
-
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use crate::nodes::tone::{In, Out};
-use mr_core::{Node, DynInstance, Io};
+use mr_core::{Node, InputRole};
 
 struct NodeInstance {
     strength: f32,
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let colours: &field::Value<Rgb> = io.read(In::colour);
-        let [w, h] = io.extent.map(i64::from);
-        let colour = |x: i64, y: i64| {
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Each pixel's colour, darkened by the edges of the whole image's lumas.
+    #[function(gives = Out::colour)]
+    fn outlined(&self, extent: [u32; 2], colour: &field::Value<Rgb>) -> impl Fn([u32; 2]) -> Rgb {
+        let [w, h] = extent.map(i64::from);
+        let at = move |x: i64, y: i64| {
             let i = (y.clamp(0, h - 1) * w + x.clamp(0, w - 1)) as usize;
-            field::any(&colours.values, i)
+            field::any(&colour.values, i)
         };
-        let lumas: Vec<f32> = (0..w * h).map(|i| field::luma(colour(i % w, i / w))).collect();
-        let l = |x: i64, y: i64| lumas[(y.clamp(0, h - 1) * w + x.clamp(0, w - 1)) as usize];
-        let column = |x: i64, y: i64| (l(x, y - 1) + l(x, y + 1)) + 2.0 * l(x, y);
-        let row = |x: i64, y: i64| (l(x - 1, y) + l(x + 1, y)) + 2.0 * l(x, y);
+        let lumas: Vec<f32> = (0..w * h).map(|i| field::luma(at(i % w, i / w))).collect();
+        let l = move |x: i64, y: i64| lumas[(y.clamp(0, h - 1) * w + x.clamp(0, w - 1)) as usize];
         let s = self.strength;
-        let out = field::Field::from_fn(io, |[x, y]| {
+        move |[x, y]| {
+            let column = |x: i64, y: i64| (l(x, y - 1) + l(x, y + 1)) + 2.0 * l(x, y);
+            let row = |x: i64, y: i64| (l(x - 1, y) + l(x + 1, y)) + 2.0 * l(x, y);
             let (x, y) = (i64::from(x), i64::from(y));
-            let c = colour(x, y);
+            let c = at(x, y);
             if s == 0.0 {
                 return c;
             }
@@ -41,20 +41,18 @@ impl DynInstance for NodeInstance {
             let gy = row(x, y + 1) - row(x, y - 1);
             let keep = 1.0 - s * (gx.abs() + gy.abs()).min(1.0);
             Rgb(c.map(|v| v * keep))
-        });
-        io.write::<field::Value<Rgb>>(Out::colour, Arc::new(out));
+        }
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
-        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![outline::strength(1.0)],
-        functions: vec![field::window::function("outlined", In::colour, In::view, Out::colour, &camera_data::PIXELS, vec!["scalar"])],
         known: mr_core::known_maker(known::answers),
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { strength: k.get("strength").clamp(0.0, 1.0) as f32 })),
         )
-    }
+    })
 }

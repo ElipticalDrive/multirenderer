@@ -6,15 +6,13 @@
 mod known;
 
 use crate::edges::field::knobs::history;
-use std::sync::Arc;
-
 use crate::edges::{
     camera_data,
-    field::{self, Field},
+    field,
 };
 use crate::image::Rgb;
 use crate::nodes::colour_history::{In, Out};
-use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole};
+use mr_core::{Node, InputRole};
 
 struct NodeInstance {
     /// The knob `weight` as an f32, read as the techniques read it.
@@ -29,32 +27,25 @@ impl NodeInstance {
     }
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let colours: &field::Value<Rgb> = io.read(In::colour);
-        let last: &field::Value<Rgb> = io.read(In::last);
-        let w = io.extent[0];
-        let out = Field::from_fn(io, |[x, y]| {
-            let at = (y * w + x) as usize;
-            let (c, l) = (&colours.values[at], &last.values[at]);
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Each pixel's colour blended with the last run's.
+    #[function(gives = Out::colour)]
+    fn blended(&self, colour: impl field::Each<Rgb>, last: impl field::Each<Rgb>) -> impl Fn([u32; 2]) -> Rgb {
+        let (colour, last) = (colour.own(), last.own());
+        move |px| {
+            let (c, l) = (colour(px), last(px));
             Rgb([0, 1, 2].map(|i| self.channel(c[i], l[i])))
-        });
-        io.write::<field::Value<Rgb>>(Out::colour, Arc::new(out));
+        }
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![field::port::<Rgb>(In::colour), crate::nodes::colour_history::last(), camera_data::port(In::view)],
-        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![history::weight(0.25)],
-        functions: vec![FnDecl {
-            reads: vec![In::colour.read(Access::AtOwn), In::last.read(Access::AtOwn)],
-            writes: vec![Out::colour.write(mr_core::Out::One)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("blended", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
-        }],
         known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance { weight: k.get("weight") as f32 })))
-    }
+    })
 }

@@ -43,6 +43,14 @@ impl<T: Arriving + ?Sized> Arriving for &T {
     }
 }
 
+/// A shared one is asked (the value an edge carries, taken by whoever asks it).
+impl<T: Arriving + ?Sized> Arriving for Arc<T> {
+    #[inline]
+    fn arriving(&self, p: [f32; 3], n: [f32; 3], px: [u32; 2]) -> [f32; 3] {
+        (**self).arriving(p, n, px)
+    }
+}
+
 /// Its dynamic code: each call counted.
 impl<T: Arriving> Arriving for Indirect<T> {
     fn arriving(&self, p: [f32; 3], n: [f32; 3], px: [u32; 2]) -> [f32; 3] {
@@ -56,6 +64,8 @@ impl<T: Arriving> Arriving for Indirect<T> {
 pub fn open(v: &Value) -> &(dyn Arriving + Send + Sync + 'static) {
     &**v
 }
+
+crate::formed::called!(Value, Arriving);
 
 /// Hands `v`, a provider's own value (what its element function makes), over on output `port` as
 /// its dynamic code.

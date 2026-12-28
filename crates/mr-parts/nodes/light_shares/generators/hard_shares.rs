@@ -11,7 +11,7 @@ use crate::edges::{
 use crate::nodes::light_shares::{self, Around};
 use crate::nodes::light_shares::Out;
 use crate::nodes::light_shares::In;
-use mr_core::{Node, DynInstance, Io, KnobDecl, Nil, Ray};
+use mr_core::{Node, KnobDecl, Nil, Ray};
 
 /// What a surface of an even material lets through of each colour: three numbers of which none is
 /// another nor their mean, the one number, 0.5.
@@ -56,20 +56,18 @@ impl<Q: Finds> Shares for Hard<Q> {
 /// light through.
 pub struct NodeInstance(f32, bool);
 
-/// Its shares, for scalar code built together and its node's own `call` alike.
-#[inline]
-pub fn share<Q: Finds>(instance: &NodeInstance, lights: &lights::Value, query: Q) -> Hard<Q> {
-    Hard(Around::of(lights, query, Nil, Default::default(), None, (1, instance.0)), instance.1)
-}
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        light_shares::run(io, Nil, |ls, q, _, _| share(self, ls, q));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Its shares.
+    #[function(gives = Out::share)]
+    #[inline]
+    pub fn share<Q: Finds>(&self, lights: &lights::Value, query: Q) -> Hard<Q> {
+        Hard(Around::of(lights, query, Nil, Default::default(), None, (1, self.0)), self.1)
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: light_shares::ports(lights::reading(In::lights)),
         outputs: vec![light_share::port(Out::share).gives(light_share::COLOUR)],
         knobs: vec![KnobDecl {
@@ -79,10 +77,9 @@ pub fn node() -> Node {
             step: 1.0,
             ..Default::default()
         }],
-        functions: vec![light_shares::function(vec!["scalar", "wgsl"])],
-        code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{share}"))],
+        code: vec![("wgsl", WGSL)],
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance(lights::far(k), k.get("panes") != 0.0))),
         )
-    }
+    })
 }

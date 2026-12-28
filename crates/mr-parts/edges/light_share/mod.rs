@@ -144,6 +144,8 @@ pub fn open(v: &Value) -> &(dyn Native + 'static) {
     &**v
 }
 
+crate::formed::called!(Value, Shares);
+
 /// Hands `v`, a provider's own value (what its element function makes), over on output `port` as
 /// its dynamic code.
 #[inline]

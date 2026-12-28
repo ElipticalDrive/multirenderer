@@ -13,7 +13,7 @@ use crate::edges::{
 use crate::image::Rgb;
 use crate::nodes::tone::{In, Out};
 use crate::real::Real;
-use mr_core::{Node, FnDecl};
+use mr_core::{Node, InputRole};
 
 struct NodeInstance {
     white: f64,
@@ -28,19 +28,28 @@ impl NodeInstance {
     }
 }
 
-crate::called::called!(
-    NodeInstance, field::map::run_with_truth, (In::colour, Out::colour),
-    |instance, _, _, c: &Rgb| Rgb(c.map(|c| instance.channel::<f32>(c))),
-    |instance, _, _, c: &Rgb| Rgb(c.map(|c| instance.channel::<f64>(c)))
-);
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Each pixel's colour through the curve, in f32.
+    #[function(gives = Out::colour)]
+    fn toned(&self, colour: impl field::Each<Rgb>) -> impl Fn([u32; 2]) -> Rgb {
+        let colour = colour.own();
+        move |px| Rgb(colour(px).map(|c| self.channel::<f32>(c)))
+    }
+    /// The same in f64, rounded once.
+    #[function(truth_of = Out::colour)]
+    fn truth(&self, colour: impl field::Each<Rgb>) -> impl Fn([u32; 2]) -> Rgb {
+        let colour = colour.own();
+        move |px| Rgb(colour(px).map(|c| self.channel::<f64>(c)))
+    }
+}
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
-        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour), field::port::<Rgb>(crate::truth::Out::truth).carries(In::colour).truth_of(Out::colour)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS)), field::port::<Rgb>(crate::truth::Out::truth).carries(In::colour).truth_of(Out::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![white::white(2.0)],
-        functions: field::map::with_truth(FnDecl { apis: vec!["scalar"], ..field::map::function("toned", In::colour, In::view, Out::colour, &camera_data::PIXELS) }),
         known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance { white: k.get("white") })))
-    }
+    })
 }

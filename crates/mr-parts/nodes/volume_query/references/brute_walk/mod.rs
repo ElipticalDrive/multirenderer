@@ -10,7 +10,7 @@ use crate::edges::{
     voxel_volume::{self, VoxelVolume},
 };
 use crate::nodes::volume_query::{In, Out};
-use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole, Ray};
+use mr_core::{Node, Ray};
 
 /// The cells, and how a ray meets them where it touches faces, edges or corners.
 pub struct Cells(ray_query::Binned, Allowed);
@@ -41,34 +41,23 @@ fn filled<V: VoxelVolume + ?Sized>(volume: &V) -> Vec<([i32; 3], u16)> {
     cells
 }
 
-/// Its query, for scalar code built together: made once from the volume, which is compiled in
-/// where the build gives it as its provider's own value.
-#[inline]
-pub fn cast<V: VoxelVolume>(instance: &NodeInstance, volume: V) -> Cells {
-    Cells(filled(&volume).into(), instance.0.clone())
-}
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let volume: &voxel_volume::Value = io.read(In::volume);
-        ray_query::put(io, Out::query, cast(self, volume.clone()));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Its query, made once from the volume.
+    #[function(gives = Out::query)]
+    #[inline]
+    pub fn cast(&self, volume: impl VoxelVolume) -> Cells {
+        Cells(filled(&volume).into(), self.0.clone())
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![voxel_volume::port(In::volume)],
         outputs: vec![ray_query::port(Out::query).gives(ray_query::ORIENTATION)],
         knobs: vec![ray_query::CONTACT.knob(0.0), ray_query::CROSSING.knob(0.0), ray_query::TIE.knob(0.0), ray_query::rank_knob(0.0)],
-        functions: vec![FnDecl {
-            reads: vec![In::volume.read(Access::Calls)],
-            writes: vec![Out::query.write(mr_core::Out::Callable)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("cast", Domain::Open)
-        }],
-        code: vec![("scalar", concat!(module_path!(), "::{cast}"))],
         known: mr_core::known_maker(known::answers),
         cases: Rules::cases(),
         ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance(Allowed::of(k)))))
-    }
+    })
 }

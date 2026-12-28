@@ -1,5 +1,5 @@
 //! What the pipeline's nodes of the type share.
-use mr_core::{Node, DynInstance, FnDecl, Io};
+use mr_core::{InputRole, Node};
 use mr_parts::{
     edges::{camera_data, field},
     image::Rgb,
@@ -8,19 +8,22 @@ use mr_parts::{
 
 struct NodeInstance(fn(f32) -> f32);
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        field::map::run(self, io, (In::colour, Out::colour), |instance, _, _, c: &Rgb| Rgb(c.map(instance.0)));
+#[mr_parts::functions]
+impl NodeInstance {
+    /// Each pixel's colour, channel by channel.
+    #[function(gives = Out::colour)]
+    fn mapped(&self, colour: impl field::Each<Rgb>) -> impl Fn([u32; 2]) -> Rgb {
+        let colour = colour.own();
+        move |px| Rgb(colour(px).map(self.0))
     }
 }
 
-/// A node taking each channel through `f`, by the function `name`.
-pub fn by_channel(name: &'static str, f: fn(f32) -> f32) -> Node {
-    Node {
+/// A node taking each channel through `f`.
+pub fn by_channel(f: fn(f32) -> f32) -> Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
-        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
-        functions: vec![FnDecl { apis: vec!["scalar"], ..field::map::function(name, In::colour, In::view, Out::colour, &camera_data::PIXELS) }],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS))],
         doc: "",
         ..Node::new(mr_core::instance_maker(move |_| Box::new(NodeInstance(f))))
-    }
+    })
 }

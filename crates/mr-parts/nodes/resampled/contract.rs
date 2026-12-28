@@ -4,7 +4,7 @@
 use crate::edges::{camera_data::{self, View}, field};
 use crate::image::Rgb;
 use mr_core::picked::{OwnCases, give};
-use mr_core::{Access, Domain, FnDecl, InputRole, MetaField, OutputRole, Port};
+use mr_core::{FnDecl, MetaField, Port};
 
 mr_core::node_type! {
     Resampled: "Brings the colours of one view's pixels to the size of another view.";
@@ -19,17 +19,6 @@ mr_core::node_type! {
 /// view whose size they are brought to.
 pub fn inputs() -> Vec<Port> {
     vec![field::port::<Rgb>(In::colour), camera_data::port(In::from), camera_data::port(In::to)]
-}
-
-/// The function `name` of such a node, in `apis`: per pixel of the view `to` one colour, of
-/// the colours at any index and the view `from`.
-pub fn function(name: &'static str, apis: Vec<&'static str>) -> FnDecl {
-    FnDecl {
-        reads: vec![In::colour.read(Access::AtAny), In::from.read(Access::AtAny)],
-        writes: vec![Out::colour.write(mr_core::Out::One)],
-        apis,
-        ..FnDecl::new(name, Domain::Grid(In::to.extent(&camera_data::PIXELS)))
-    }
 }
 
 /// The sizes a technique of the type is checked at beside the one its inputs' type gives both

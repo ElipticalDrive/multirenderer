@@ -15,16 +15,14 @@
 //! from bleeding under near ones). Against the reference, which picks r from f64 by a
 //! division and a floor, only the choice of r can differ: where |t - focus| lies within
 //! rounding steps of a multiple of `range`.
-use std::sync::Arc;
-
 use crate::edges::{
     camera_data,
-    field::{self, Field},
-    ray_query::{self, Hit, Members, laid},
+    field,
+    ray_query::{self, Hit, Members},
 };
 use crate::image::Rgb;
 use crate::nodes::distance_tone::{In, Out};
-use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole};
+use mr_core::{Node, InputRole};
 
 pub struct NodeInstance {
     /// The knob `focus`, in f32.
@@ -74,37 +72,23 @@ const WGSL: &str = concat!(
 "
 );
 
-/// `blur` per pixel, for scalar code built together, its hits holding `S`.
-#[inline]
-pub fn blurred<S: Members>(instance: &NodeInstance, px: [u32; 2], size: [u32; 2], colours: &field::Value<Rgb>, h: &Hit<S>) -> Rgb {
-    blur(instance, &colours.values, px, size, h)
-}
-ray_query::holdings!(blurred<>(instance: &NodeInstance, px: [u32; 2], size: [u32; 2], colours: &field::Value<Rgb>, h: &Hit<O>)
-    -> Rgb);
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let colours: field::Value<Rgb> = io.read::<field::Value<Rgb>>(In::colour).clone();
-        let hits: laid::Value = io.read::<laid::Value>(In::hits).clone();
-        let size = io.extent;
-        let at = |px: [u32; 2]| hits.get((px[1] * size[0] + px[0]) as usize);
-        let out = Field::from_fn(io, |px| blur(self, &colours.values, px, size, &at(px)));
-        io.write::<field::Value<Rgb>>(Out::colour, Arc::new(out));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Each pixel's colour, blurred by its hit's distance.
+    #[function(gives = Out::colour)]
+    #[inline]
+    pub fn blurred<S: Members>(&self, extent: [u32; 2], colour: &field::Value<Rgb>, hits: impl field::Each<Hit<S>>) -> impl Fn([u32; 2]) -> Rgb + Sync {
+        let hit = hits.own();
+        move |px| blur(self, &colour.values, px, extent, &hit(px))
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![field::port::<Rgb>(In::colour), field::parted::<ray_query::Hits>(In::hits), camera_data::port(In::view)],
-        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![field::focus::focus(16.0), field::focus::range(8.0), field::focus::reach(2.0)],
-        functions: vec![FnDecl {
-            reads: vec![In::colour.read(Access::AtAny), In::hits.read(Access::AtOwn)],
-            writes: vec![Out::colour.write(mr_core::Out::One)],
-            apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("blurred", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
-        }],
-        code: vec![("wgsl", WGSL), ("scalar", ray_query::holdings_code!("blurred", "hits"))],
+        code: vec![("wgsl", WGSL)],
         ..Node::new(mr_core::instance_maker(|k| {
             Box::new(NodeInstance {
                 focus: k.get("focus") as f32,
@@ -113,7 +97,7 @@ pub fn node() -> Node {
                 
             })
         }))
-    }
+    })
 }
 
 #[cfg(test)]

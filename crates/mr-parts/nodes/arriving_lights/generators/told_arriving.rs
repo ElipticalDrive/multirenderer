@@ -6,13 +6,13 @@
 //! past a whole x (so it moves with the runs). It moves slowly with the point, which a device
 //! rounds otherwise.
 use crate::edges::{
-    arriving_light::{self, Arriving},
+    arriving_light::Arriving,
     camera_data::View,
     light_share, ray_query,
 };
 use crate::nodes::arriving_lights;
 use crate::nodes::arriving_lights::{In, Out};
-use mr_core::{Access, Node, DynInstance, FnDecl, InputRole, Io, Role};
+use mr_core::{Node, Role};
 
 const WGSL: &str = "
 fn $self.arriving.arriving(p: vec3<f32>, n: vec3<f32>, px: vec2<u32>) -> vec3<f32> {
@@ -35,22 +35,18 @@ impl Arriving for Told {
 
 pub struct NodeInstance;
 
-/// Its light, for scalar code built together and its node's own `call` alike.
-#[inline]
-pub fn arriving(_: &NodeInstance, view: &View) -> Told {
-    let x = view.eye[0];
-    Told((x - x.floor()) * 0.015625)
-}
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let told = arriving(self, io.read(In::view));
-        arriving_light::put(io, Out::arriving, told);
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Its light.
+    #[function(gives = Out::arriving)]
+    #[inline]
+    pub fn arriving(&self, view: &View) -> Told {
+        let x = view.eye[0];
+        Told((x - x.floor()) * 0.015625)
     }
 }
 
 pub fn node() -> Node {
-    let told = arriving_lights::functions(vec!["scalar", "wgsl"]).pop().expect("the open function");
     // It brings nothing with a feature: no pictures, no textures of the lights, no hit's place in
     // the texture map, the shares one number.
     let mut inputs = arriving_lights::ports();
@@ -59,11 +55,10 @@ pub fn node() -> Node {
         let at = inputs.iter().position(|p| p.name == plain.name).expect("an input of every node of the type");
         inputs[at] = plain;
     }
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs,
         outputs: vec![arriving_lights::arriving()],
-        functions: vec![FnDecl { reads: vec![In::view.read(Access::AtAny)], ..told }],
-        code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{arriving}"))],
+        code: vec![("wgsl", WGSL)],
         ..Node::new(mr_core::instance_maker(|_| Box::new(NodeInstance)))
-    }
+    })
 }

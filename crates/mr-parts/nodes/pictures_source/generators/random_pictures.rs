@@ -12,7 +12,7 @@ use crate::edges::the_world::materials::pictures::{self, Face, Picture, SQUARE, 
 use crate::random::{self, hash, number};
 use crate::setting;
 use crate::nodes::pictures_source::Out;
-use mr_core::{Node, Domain, DynInstance, FnDecl, Io, Knobs, OutputRole, Read, Write};
+use mr_core::{Node, Knobs};
 
 /// The most texels a picture is wide or high.
 const WIDEST: u32 = 4;
@@ -24,8 +24,11 @@ struct NodeInstance {
     run: u32,
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The run's pictures.
+    #[function(gives = Out::pictures)]
+    fn pictures(&mut self) -> pictures::Value {
         let s = random::of_run(self.seed, self.run);
         let mut i = 0u32;
         let mut next = || {
@@ -54,27 +57,21 @@ impl DynInstance for NodeInstance {
             let at = [0; 2].map(|_| number(next(), -1.0, 1.0, &[0.0]));
             *f = Face::of(f.id(), SQUARE.map(|p| turned(turn, p)).map(|c| [0, 1].map(|i| at[i] + size * c[i])));
         }
-        io.write::<pictures::Value>(Out::pictures, Arc::new(t));
+        Arc::new(t)
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         outputs: vec![crate::edges::the_world::port(Out::pictures).gives("materials.pictures")],
         knobs: vec![
             setting::seed(1.0, "which textures"),
             setting::count("count", 8.0, (0.0, 1024.0), "materials given textures"),
             setting::count("pictures", 4.0, (0.0, 64.0), "pictures the faces choose from (0: none)"),
         ],
-        functions: vec![FnDecl {
-            reads: vec![Read::State],
-            writes: vec![Write::State, Out::pictures.write(mr_core::Out::Emit)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("pictures", Domain::Once)
-        }],
         ..Node::new(mr_core::instance_maker(|k: &Knobs| {
             let count = |name| k.get(name).max(0.0) as u32;
             Box::new(NodeInstance { seed: k.get("seed") as u32, count: count("count"), pictures: count("pictures"), run: 0 })
         }))
-    }
+    })
 }

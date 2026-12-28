@@ -1190,7 +1190,7 @@ impl Family for Hits {
             ..Stored::new(w.fields.len(), upload_field, download_field)
         };
         let port = Port::of::<laid::Value>("").modes(mr_core::asking::Modes::SYNCHRONOUS).nothing_back()
-            .code("scalar", concat!(module_path!(), "::laid::{view, at, len, collect, scattered, narrow, to}"))
+            .code("scalar", concat!(module_path!(), "::laid::{view, at, len, collect, scattered, narrow, to, own}"))
             .code("wgsl", CELL_WGSL)
             .stored(stored)
             .splits::<laid::HitField>()
@@ -1343,14 +1343,7 @@ pub fn put<Q: Finds + Send + Sync + 'static>(io: &mut Io, port: impl OutputRole,
     io.write::<Value>(port, Arc::new(Indirect(q, io.open_calls().clone())));
 }
 
-/// A provider's own query, given as what it is asked through, carried as its dynamic code
-/// ([`put`]).
-impl<Q: Finds + Send + Sync + 'static> crate::formed::Given<Q> for Value {
-    #[inline]
-    fn made(io: &Io, q: Q) -> Value {
-        Arc::new(Indirect(q, io.open_calls().clone()))
-    }
-}
+crate::formed::called!(Value, Finds);
 
 /// Element functions of a caller per set held by the query it calls (`I`, its hits' parts) and
 /// by the hits it writes (`O`), for scalar code built together, which names its types:

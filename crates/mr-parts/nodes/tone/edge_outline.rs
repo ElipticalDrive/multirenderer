@@ -4,14 +4,13 @@
 //! gx = ((l2 - l0) + 2 (l5 - l3)) + (l8 - l6) and gy = ((l6 - l0) + 2 (l7 - l1)) + (l8 - l2),
 //! added in this order in the scalar code and the WGSL alike, and the measure |gx| + |gy| (no
 //! square root); the pixel is darkened to c · (1 - `strength` · min(measure, 1)). `strength` 0
-//! gives the input back exactly. One function per pixel reading the window (`Access::AtAny`),
-//! in f32; the weights are powers of two, so only the order of the additions and the lumas'
+//! gives the input back exactly. Worked in f32; the weights are powers of two, so only the order of the additions and the lumas'
 //! products (fused into one step or not) part it from its reference, by rounding steps.
 use crate::edges::field::knobs::outline;
 use crate::edges::{camera_data, field};
 use crate::image::Rgb;
 use crate::nodes::tone::{In, Out};
-use mr_core::Node;
+use mr_core::{Node, InputRole};
 
 /// The outlined colour of pixel `px` of `colours`, an image `size` large, at `strength`.
 #[inline]
@@ -48,25 +47,26 @@ pub struct NodeInstance {
     strength: f32,
 }
 
-/// `outline` per pixel, for scalar code built together.
-#[inline]
-pub fn outlined(instance: &NodeInstance, px: [u32; 2], size: [u32; 2], colours: &field::Value<Rgb>) -> Rgb {
-    outline(&colours.values, px, size, instance.strength)
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Each pixel's colour, darkened by the edges in its window.
+    #[function(gives = Out::colour)]
+    #[inline]
+    pub fn outlined(&self, extent: [u32; 2], colour: &field::Value<Rgb>) -> impl Fn([u32; 2]) -> Rgb + Sync {
+        move |px| outline(&colour.values, px, extent, self.strength)
+    }
 }
 
-crate::called::called!(NodeInstance, field::window::run, (In::colour, Out::colour), outlined);
-
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
-        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![outline::strength(1.0)],
-        functions: vec![field::window::function("outlined", In::colour, In::view, Out::colour, &camera_data::PIXELS, vec!["scalar", "wgsl"])],
-        code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{outlined}"))],
+        code: vec![("wgsl", WGSL)],
         ..Node::new(
             mr_core::instance_maker(|k| Box::new(NodeInstance { strength: k.get("strength").clamp(0.0, 1.0) as f32 })),
         )
-    }
+    })
 }
 
 #[cfg(test)]

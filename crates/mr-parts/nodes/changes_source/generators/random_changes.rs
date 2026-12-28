@@ -10,7 +10,7 @@ use std::sync::Arc;
 use crate::edges::the_world::volume::{self, Change};
 use crate::setting;
 use crate::nodes::changes_source::Out;
-use mr_core::{Node, Domain, DynInstance, FnDecl, Io, Knobs, OutputRole, Read, Write};
+use mr_core::{Node, Knobs};
 use crate::random::{self, hash};
 
 struct NodeInstance {
@@ -33,8 +33,11 @@ impl NodeInstance {
     }
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
+#[mr_macros::functions]
+impl NodeInstance {
+    /// The run's changes.
+    #[function(gives = Out::changes)]
+    fn changes(&mut self) -> volume::Value {
         let (s, lo) = (self.size, -self.size / 2);
         let mut changes = vec![];
         if self.run == 0 {
@@ -70,12 +73,12 @@ impl DynInstance for NodeInstance {
         }
         volume::Cells::apply(&mut self.world, &changes);
         self.run += 1;
-        io.write::<volume::Value>(Out::changes, Arc::new(changes));
+        Arc::new(changes)
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         // A world of the default size lies near the origin.
         outputs: vec![
             crate::edges::the_world::port(Out::changes).gives("volume")
@@ -88,14 +91,8 @@ pub fn node() -> Node {
             setting::size("size", 16.0, (1.0, 64.0), "the world's box, cells a side, around the origin"),
             setting::count("edits", 48.0, (0.0, 1024.0), "changes a run after the first"),
         ],
-        functions: vec![FnDecl {
-            reads: vec![Read::State],
-            writes: vec![Write::State, Out::changes.write(mr_core::Out::Emit)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("changes", Domain::Once)
-        }],
         ..Node::new(mr_core::instance_maker(|k: &Knobs| {
             Box::new(NodeInstance { seed: k.get("seed") as u32, size: (k.get("size") as i32).max(1), edits: k.get("edits") as u32, run: 0, world: BTreeMap::new() })
         }))
-    }
+    })
 }

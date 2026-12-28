@@ -7,41 +7,43 @@ use crate::edges::{
     camera_data::{self, View},
 };
 use crate::nodes::view_camera::{In, Out};
-use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole, Read, Write};
+use mr_core::{Node, DynInstance};
 
 pub struct NodeInstance {
     camera: Arc<Pinhole>,
     version: u64,
 }
 
-/// Its camera, for scalar code built together and its node's own `call` alike.
-#[inline]
-pub fn camera(instance: &NodeInstance) -> Arc<Pinhole> {
-    instance.camera.clone()
-}
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, f: usize, io: &mut Io) {
-        if f == 0 {
-            let p = io.read::<View>(In::view);
-            let aimed = Pinhole::looking(p.eye, p.target, p.fov, p.shift);
-            if aimed.words() != self.camera.words() {
-                self.camera = Arc::new(aimed);
-                self.version += 1;
-            }
-        } else {
-            camera::give(io, Out::camera, camera(self));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Its camera made as the view stands, new only where that changes it.
+    #[function(afresh)]
+    fn aim(&mut self, view: &View) {
+        let aimed = Pinhole::looking(view.eye, view.target, view.fov, view.shift);
+        if aimed.words() != self.camera.words() {
+            self.camera = Arc::new(aimed);
+            self.version += 1;
         }
     }
+    /// Its camera.
+    #[function(gives = Out::camera)]
+    #[inline]
+    pub fn camera(&self) -> Arc<Pinhole> {
+        self.camera.clone()
+    }
+    #[state]
     fn words_version(&self) -> u64 {
         self.version
     }
+    #[state]
     fn words(&self) -> Vec<Vec<u32>> {
         vec![self.camera.words()]
     }
+    #[state]
     fn takes_words(&self) -> bool {
         true
     }
+    #[state]
     fn take_words(&mut self, words: Vec<Vec<u32>>) {
         let words = words.into_iter().next().expect("the camera's binding");
         self.camera = Arc::new(Pinhole::of_words(&words));
@@ -61,24 +63,10 @@ const AIM_WGSL: &str = camera::aim_wgsl!("    $self.p[12] = tan(radians(pose.fov
 static CODE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| format!("{PINHOLE_WGSL}{AIM_WGSL}"));
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![camera_data::port(In::view)],
         outputs: vec![camera::port(Out::camera)],
-        functions: vec![
-            FnDecl {
-                reads: vec![In::view.read(Access::AtAny)],
-                writes: vec![Write::State],
-                apis: vec!["scalar", "wgsl"],
-                ..FnDecl::new("aim", Domain::Once)
-            },
-            FnDecl {
-                reads: vec![Read::State],
-                writes: vec![Out::camera.write(mr_core::Out::Callable)],
-                apis: vec!["scalar", "wgsl"],
-                ..FnDecl::new("camera", Domain::Open)
-            },
-        ],
-        code: vec![("wgsl", CODE.as_str()), ("scalar", concat!(module_path!(), "::{camera}"))],
+        code: vec![("wgsl", CODE.as_str())],
         ..Node::new(mr_core::instance_maker(new))
-    }
+    })
 }

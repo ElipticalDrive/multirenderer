@@ -12,9 +12,7 @@ use crate::edges::{
     camera_data::{self, View},
 };
 use crate::nodes::view_camera::{In, Out};
-use mr_core::{
-    Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole, Ray, Read, Vec3, Write,
-};
+use mr_core::{Node, Ray, Vec3};
 
 use crate::edges::camera::exact::{Axes, V, aimed, dot, sub};
 
@@ -63,46 +61,30 @@ pub struct NodeInstance {
     camera: Arc<Orthographic>,
 }
 
-/// Its camera, for scalar code built together and its node's own `call` alike.
-#[inline]
-pub fn camera(instance: &NodeInstance) -> Arc<Orthographic> {
-    instance.camera.clone()
-}
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, f: usize, io: &mut Io) {
-        if f == 0 {
-            self.camera = Arc::new(Orthographic::of(io.read::<View>(In::view)));
-        } else {
-            camera::give(io, Out::camera, camera(self));
-        }
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Its camera made as the view stands.
+    #[function(afresh)]
+    fn aim(&mut self, view: &View) {
+        self.camera = Arc::new(Orthographic::of(view));
+    }
+    /// Its camera.
+    #[function(gives = Out::camera)]
+    #[inline]
+    pub fn camera(&self) -> Arc<Orthographic> {
+        self.camera.clone()
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![camera_data::port(In::view)],
         outputs: vec![camera::port(Out::camera)],
-        functions: vec![
-            FnDecl {
-                reads: vec![In::view.read(Access::AtAny)],
-                writes: vec![Write::State],
-                apis: vec!["scalar"],
-                ..FnDecl::new("aim", Domain::Once)
-            },
-            FnDecl {
-                reads: vec![Read::State],
-                writes: vec![Out::camera.write(mr_core::Out::Callable)],
-                apis: vec!["scalar"],
-                ..FnDecl::new("camera", Domain::Open)
-            },
-        ],
-        code: vec![("scalar", concat!(module_path!(), "::{camera}"))],
         known: mr_core::known_maker(known::answers),
         ..Node::new(
             mr_core::instance_maker(|_| Box::new(NodeInstance { camera: Arc::new(Orthographic::of(&View::EMPTY)) })),
         )
-    }
+    })
 }
 
 #[cfg(test)]

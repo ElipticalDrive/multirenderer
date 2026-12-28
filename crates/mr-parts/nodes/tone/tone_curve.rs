@@ -43,7 +43,7 @@ impl NodeInstance {
     /// Each pixel's colour through the curve.
     #[function(gives = Out::colour)]
     #[inline]
-    pub fn toned(&self, colour: &impl field::Each<Rgb>) -> impl Fn([u32; 2]) -> Rgb + Sync {
+    pub fn toned(&self, colour: impl field::Each<Rgb>) -> impl Fn([u32; 2]) -> Rgb + Sync {
         let colour = colour.own();
         move |px| Rgb(colour(px).map(|c| channel(c, self.w2)))
     }

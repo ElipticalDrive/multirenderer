@@ -42,6 +42,14 @@ impl<T: Openness + ?Sized> Openness for &T {
     }
 }
 
+/// A shared one is asked (the value an edge carries, taken by whoever asks it).
+impl<T: Openness + ?Sized> Openness for Arc<T> {
+    #[inline]
+    fn open(&self, p: [f32; 3], n: [f32; 3], px: [u32; 2]) -> f32 {
+        (**self).open(p, n, px)
+    }
+}
+
 /// Its dynamic code: each call counted.
 impl<T: Openness> Openness for Indirect<T> {
     fn open(&self, p: [f32; 3], n: [f32; 3], px: [u32; 2]) -> f32 {
@@ -55,6 +63,8 @@ impl<T: Openness> Openness for Indirect<T> {
 pub fn open(v: &Value) -> &(dyn Openness + Send + Sync + 'static) {
     &**v
 }
+
+crate::formed::called!(Value, Openness);
 
 /// Hands `v`, a provider's own value (what its element function makes), over on output `port` as
 /// its dynamic code.

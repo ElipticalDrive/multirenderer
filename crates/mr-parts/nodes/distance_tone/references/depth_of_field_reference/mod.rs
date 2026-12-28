@@ -11,16 +11,14 @@
 //! the subtraction are f64); the mean itself is the same correctly rounded number.
 mod known;
 
-use std::sync::Arc;
-
 use crate::edges::{
     camera_data,
-    field::{self, Field},
-    ray_query::{self, Hit, Members, laid},
+    field,
+    ray_query::{self, Hit, Members},
 };
 use crate::image::Rgb;
 use crate::nodes::distance_tone::{In, Out};
-use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole};
+use mr_core::{Node, InputRole};
 
 struct NodeInstance {
     focus: f64,
@@ -40,32 +38,25 @@ impl NodeInstance {
     }
 }
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let colours: field::Value<Rgb> = io.read::<field::Value<Rgb>>(In::colour).clone();
-        let hits: laid::Value = io.read::<laid::Value>(In::hits).clone();
-        let [w, h] = io.extent;
-        let out = Field::from_fn(io, |[x, y]| {
-            let hit = hits.get((y * w + x) as usize);
-            let size = [i64::from(w), i64::from(h)];
-            let window = field::window::square(&colours.values, size, x.into(), y.into(), self.reach(&hit));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Each pixel's colour, blurred by its hit's distance.
+    #[function(gives = Out::colour)]
+    fn blurred<S: Members>(&self, extent: [u32; 2], colour: &field::Value<Rgb>, hits: impl field::Each<Hit<S>>) -> impl Fn([u32; 2]) -> Rgb {
+        let hit = hits.own();
+        let size = extent.map(i64::from);
+        move |[x, y]| {
+            let window = field::window::square(&colour.values, size, x.into(), y.into(), self.reach(&hit([x, y])));
             Rgb([0, 1, 2].map(|k| field::mean::rounded(&window.iter().map(|p| (p[k], 1)).collect::<Vec<_>>())))
-        });
-        io.write::<field::Value<Rgb>>(Out::colour, Arc::new(out));
+        }
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![field::port::<Rgb>(In::colour), field::parted::<ray_query::Hits>(In::hits), camera_data::port(In::view)],
-        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![field::focus::focus(16.0), field::focus::range(8.0), field::focus::reach(2.0)],
-        functions: vec![FnDecl {
-            reads: vec![In::colour.read(Access::AtAny), In::hits.read(Access::AtOwn)],
-            writes: vec![Out::colour.write(mr_core::Out::One)],
-            apis: vec!["scalar"],
-            ..FnDecl::new("blurred", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
-        }],
         known: mr_core::known_maker(known::answers),
         ..Node::new(mr_core::instance_maker(|k| {
             Box::new(NodeInstance {
@@ -75,5 +66,5 @@ pub fn node() -> Node {
                 
             })
         }))
-    }
+    })
 }

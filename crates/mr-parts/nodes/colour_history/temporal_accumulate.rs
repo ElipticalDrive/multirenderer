@@ -17,7 +17,7 @@ use crate::edges::{
 use crate::image::Rgb;
 use crate::nodes::colour_history;
 use crate::nodes::colour_history::{In, Out};
-use mr_core::{Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole};
+use mr_core::{Node, InputRole};
 
 const WGSL: &str = concat!(
     crate::blend::blend_wgsl!(),
@@ -34,34 +34,28 @@ pub struct NodeInstance {
     w: f32,
 }
 
-/// `blended` per pixel, for scalar code built together.
-#[inline]
-pub fn blended(instance: &NodeInstance, _: [u32; 2], _: [u32; 2], c: &Rgb, last: &Rgb) -> Rgb {
-    Rgb([0, 1, 2].map(|i| blend(c[i], last[i], instance.w)))
-}
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
-        let last = field::Value::<Rgb>::clone(io.read(In::last));
-        let of = |[w, _]: [u32; 2], [x, y]: [u32; 2]| &last.values[(y * w + x) as usize];
-        field::map::run(self, io, (colour_history::In::colour, colour_history::Out::colour), |instance, px, size, c| blended(instance, px, size, c, of(size, px)));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Each pixel's colour blended with the last run's.
+    #[function(gives = Out::colour)]
+    #[inline]
+    pub fn blended(&self, colour: impl field::Each<Rgb>, last: impl field::Each<Rgb>) -> impl Fn([u32; 2]) -> Rgb + Sync {
+        let (colour, last) = (colour.own(), last.own());
+        move |px| {
+            let (c, l) = (colour(px), last(px));
+            Rgb([0, 1, 2].map(|i| blend(c[i], l[i], self.w)))
+        }
     }
 }
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![field::port::<Rgb>(In::colour), colour_history::last(), camera_data::port(In::view)],
-        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![history::weight(0.25)],
-        functions: vec![FnDecl {
-            reads: vec![In::colour.read(Access::AtOwn), In::last.read(Access::AtOwn)],
-            writes: vec![Out::colour.write(mr_core::Out::One)],
-            apis: vec!["scalar", "wgsl"],
-            ..FnDecl::new("blended", Domain::Grid(In::view.extent(&camera_data::PIXELS)))
-        }],
-        code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{blended}"))],
+        code: vec![("wgsl", WGSL)],
         ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance { w: k.get("weight") as f32 })))
-    }
+    })
 }
 
 #[cfg(test)]

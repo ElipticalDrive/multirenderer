@@ -3,7 +3,7 @@
 use std::any::TypeId;
 
 use mr_core::{
-    DynInstance, FnDecl, Io, KnobDecl, Node,
+    InputRole, KnobDecl, Node,
     pipeline::{Build, Pipeline},
 };
 use mr_parts::{
@@ -16,26 +16,28 @@ use mr_parts::{
 /// A node of `crashing`: whether it crashes, by its knob.
 struct NodeInstance(bool);
 
-impl DynInstance for NodeInstance {
-    fn call(&mut self, _: usize, io: &mut Io) {
+#[mr_parts::functions]
+impl NodeInstance {
+    /// Each pixel's colour as it is.
+    #[function(gives = Out::colour)]
+    fn handed_on(&self, colour: impl field::Each<Rgb>) -> impl Fn([u32; 2]) -> Rgb {
         assert!(!self.0, "crashed as its knob says");
-        field::map::run(self, io, (In::colour, Out::colour), |_, _, _, c: &Rgb| *c);
+        colour.own()
     }
 }
 
 /// The node this pipeline defines: its input as it is.
 fn node() -> Node {
     let crash = KnobDecl { name: "crash", default: Some(0.0), doc: "1: it crashes when next called", range: Some((0.0, 1.0)), ..KnobDecl::NONE };
-    Node {
+    NodeInstance::node("scalar", Node {
         is: Some(TypeId::of::<Tone>()),
         inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
-        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![crash],
-        functions: vec![FnDecl { apis: vec!["scalar"], ..field::map::function("handed_on", In::colour, In::view, Out::colour, &camera_data::PIXELS) }],
         tested: mr_core::tested_by(parts::Tone::ToneReference),
         doc: "A picture as it is, or a crash.",
         ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance(k.get("crash") == 1.0))))
-    }
+    })
 }
 
 /// The renderer.

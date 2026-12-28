@@ -10,10 +10,7 @@ use crate::edges::{
     camera_data::{self, View},
 };
 use crate::nodes::view_camera::{In, Out};
-use mr_core::{
-    Access, Node, Domain, DynInstance, FnDecl, InputRole, Io, OutputRole, Ray, Read, Vec3, Write,
-    math,
-};
+use mr_core::{Node, Ray, Vec3, math};
 
 /// The camera: eye, its three axes, half the view's height and the shift.
 pub struct Orthographic {
@@ -74,34 +71,36 @@ pub struct NodeInstance {
     version: u64,
 }
 
-/// Its camera, for scalar code built together and its node's own `call` alike.
-#[inline]
-pub fn camera(instance: &NodeInstance) -> Arc<Orthographic> {
-    instance.camera.clone()
-}
-
-impl DynInstance for NodeInstance {
-    fn call(&mut self, f: usize, io: &mut Io) {
-        if f == 0 {
-            let p = io.read::<View>(In::view);
-            let aimed = Orthographic::looking(p.eye, p.target, p.height, p.shift);
-            if aimed.words() != self.camera.words() {
-                self.camera = Arc::new(aimed);
-                self.version += 1;
-            }
-        } else {
-            camera::give(io, Out::camera, camera(self));
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Its camera made as the view stands, new only where that changes it.
+    #[function(afresh)]
+    fn aim(&mut self, view: &View) {
+        let aimed = Orthographic::looking(view.eye, view.target, view.height, view.shift);
+        if aimed.words() != self.camera.words() {
+            self.camera = Arc::new(aimed);
+            self.version += 1;
         }
     }
+    /// Its camera.
+    #[function(gives = Out::camera)]
+    #[inline]
+    pub fn camera(&self) -> Arc<Orthographic> {
+        self.camera.clone()
+    }
+    #[state]
     fn words_version(&self) -> u64 {
         self.version
     }
+    #[state]
     fn words(&self) -> Vec<Vec<u32>> {
         vec![self.camera.words()]
     }
+    #[state]
     fn takes_words(&self) -> bool {
         true
     }
+    #[state]
     fn take_words(&mut self, words: Vec<Vec<u32>>) {
         let words = words.into_iter().next().expect("the camera's binding");
         self.camera = Arc::new(Orthographic::of_words(&words));
@@ -131,29 +130,15 @@ fn $self.camera.cone(screen: vec2<u32>) -> vec2<f32> {
 );
 
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![camera_data::port(In::view)],
         outputs: vec![camera::port(Out::camera)],
-        functions: vec![
-            FnDecl {
-                reads: vec![In::view.read(Access::AtAny)],
-                writes: vec![Write::State],
-                apis: vec!["scalar", "wgsl"],
-                ..FnDecl::new("aim", Domain::Once)
-            },
-            FnDecl {
-                reads: vec![Read::State],
-                writes: vec![Out::camera.write(mr_core::Out::Callable)],
-                apis: vec!["scalar", "wgsl"],
-                ..FnDecl::new("camera", Domain::Open)
-            },
-        ],
-        code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{camera}"))],
+        code: vec![("wgsl", WGSL)],
         ..Node::new(mr_core::instance_maker(|_| {
             let p = View::EMPTY;
             Box::new(NodeInstance { camera: Arc::new(Orthographic::looking(p.eye, p.target, p.height, p.shift)), version: 0 })
         }))
-    }
+    })
 }
 
 #[cfg(test)]

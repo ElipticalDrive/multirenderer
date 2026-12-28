@@ -13,7 +13,7 @@ use crate::edges::{
 };
 use crate::image::Rgb;
 use crate::nodes::tone::{In, Out};
-use mr_core::Node;
+use mr_core::{Node, InputRole};
 
 /// The scale of pixel `px` of an image `size` large at strength `s`.
 #[inline]
@@ -44,24 +44,28 @@ pub struct NodeInstance {
     s: f32,
 }
 
-/// `vignetted` per pixel, for scalar code built together.
-#[inline]
-pub fn vignetted(instance: &NodeInstance, px: [u32; 2], size: [u32; 2], c: &Rgb) -> Rgb {
-    let k = scale(px, size, instance.s);
-    Rgb(c.map(|c| c * k))
+#[mr_macros::functions]
+impl NodeInstance {
+    /// Each pixel's colour, darkened by where it lies.
+    #[function(gives = Out::colour)]
+    #[inline]
+    pub fn vignetted(&self, extent: [u32; 2], colour: impl field::Each<Rgb>) -> impl Fn([u32; 2]) -> Rgb + Sync {
+        let colour = colour.own();
+        move |px| {
+            let k = scale(px, extent, self.s);
+            Rgb(colour(px).map(|c| c * k))
+        }
+    }
 }
 
-crate::called::called!(NodeInstance, field::map::run, (In::colour, Out::colour), vignetted);
-
 pub fn node() -> Node {
-    Node {
+    NodeInstance::node("scalar", Node {
         inputs: vec![field::port::<Rgb>(In::colour), camera_data::port(In::view)],
-        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour)],
+        outputs: vec![field::port::<Rgb>(Out::colour).carries(In::colour).sized(In::view.extent(&camera_data::PIXELS))],
         knobs: vec![corners::strength(0.5)],
-        functions: vec![field::map::function("vignetted", In::colour, In::view, Out::colour, &camera_data::PIXELS)],
-        code: vec![("wgsl", WGSL), ("scalar", concat!(module_path!(), "::{vignetted}"))],
+        code: vec![("wgsl", WGSL)],
         ..Node::new(mr_core::instance_maker(|k| Box::new(NodeInstance { s: k.get("strength") as f32 })))
-    }
+    })
 }
 
 #[cfg(test)]

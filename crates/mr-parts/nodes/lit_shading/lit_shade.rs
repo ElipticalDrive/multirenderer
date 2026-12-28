@@ -121,31 +121,41 @@ impl NodeInstance {
     pub fn colour<O: Members, I: Set, F: Members>(
         &self,
         extent: [u32; 2],
-        hits: &(impl Each<Hit<O>> + ?Sized),
+        hits: impl Each<Hit<O>>,
         materials: &materials::Value,
         sky: Option<&Lights>,
         lights: Option<&lights::Value>,
         light_textures: Option<&pictures::Value>,
-        camera: &(impl Camera + ?Sized),
-        share: Option<&(impl Shares + ?Sized)>,
-        openness: Option<&(impl Openness + ?Sized)>,
-        arriving: Option<&(impl Arriving + ?Sized)>,
-        stretch: Option<&(impl Stretches + ?Sized)>,
-        query: Option<&(impl RayQuery<I> + ?Sized)>,
+        camera: impl Camera,
+        share: Option<impl Shares>,
+        openness: Option<impl Openness>,
+        arriving: Option<impl Arriving>,
+        stretch: Option<impl Stretches>,
+        query: Option<impl RayQuery<I>>,
         #[features] f: F,
         #[group] seen: materials::Seen,
         transmission: Option<&transmission::Value>,
     ) -> impl Fn([u32; 2]) -> Rgb {
         let hit = hits.own();
         move |px| {
-            let panes = query.and_then(|q| lit_shading::panes(q, transmission, seen.textures(), self.layers));
-            let asks = Asks::of(sky, lights, light_textures, share, f.holds::<Coloured>(), openness, arriving);
+            let panes = query.as_ref().and_then(|q| lit_shading::panes(q, transmission, seen.textures(), self.layers));
+            let asks = Asks::of(sky, lights, light_textures, share.as_ref(), f.holds::<Coloured>(), openness.as_ref(), arriving.as_ref());
             let first: &Ray = &camera.ray(px, extent);
-            let media = lit_shading::between(stretch, self.media, first, px);
+            let media = lit_shading::between(stretch.as_ref(), self.media, first, px);
             lit_shading::through(&hit(px), first, self.far, panes.as_ref(), media.as_ref(), |h| {
                 shade(h, first, px, materials, self.faintest, asks.as_ref(), seen)
             })
         }
+    }
+}
+
+/// A query asked with the parts `I` alone, by a reference to it.
+struct With<'a, Q: ?Sized, I>(&'a Q, std::marker::PhantomData<I>);
+
+impl<I: Set, Q: RayQuery<I> + ?Sized> RayQuery<I> for With<'_, Q, I> {
+    #[inline]
+    fn cast(&self, ray: &Ray, reach: ray_query::Reach) -> Option<Hit<I>> {
+        self.0.cast(ray, reach)
     }
 }
 
@@ -162,7 +172,7 @@ pub fn colour<
     cast: Option<&pictures::Value>, cam: &C, share: Option<&L>, openness: Option<&N>, arriving: Option<&A>, stretch: Option<&M>, query: Option<&Q>,
     f: F, seen: materials::Seen, transmission: Option<&transmission::Value>,
 ) -> Rgb {
-    instance.colour(extent, &field::own(h), list, l, ls, cast, cam, share, openness, arriving, stretch, query, f, seen, transmission)(px)
+    instance.colour(extent, field::own(h), list, l, ls, cast, cam, share, openness, arriving, stretch, query.map(|q| With(q, std::marker::PhantomData::<I>)), f, seen, transmission)(px)
 }
 materials::seen_holdings!([ray_query::holdings] colour<C: Camera, L: Shares, N: Openness, A: Arriving, M: Stretches, Q: RayQuery<I>>(instance: &NodeInstance, px: [u32; 2], extent: [u32; 2],
     h: &Hit<O>, list: &materials::Value, l: Option<&Lights>, ls: Option<&lights::Value>, cast: Option<&pictures::Value>, cam: &C, share: Option<&L>,
