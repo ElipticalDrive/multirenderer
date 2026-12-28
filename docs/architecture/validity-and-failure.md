@@ -19,11 +19,11 @@
 - Late edges whose closures call each other in a cycle are a self-reference error: each call around
   the cycle asks for a value further back, without end. It is an error of its own kind
   (`SelfReference`), not a type mismatch (`TypeMismatch`; owner, 2026-12-01).
-- **◇** A pipeline is invalid by what its node instances, edges and units declare and by nothing else:
-  mismatched types (`TypeMismatch`), a needed input missing (`MissingInput`), no implementation for a
-  node instance's devices and API (`Unfit`), a cycle with no timing to break it (`Cycle`), a statement of a
-  function that its place in the pipeline cannot keep ([Node instances](node instances.md)); the core states every
-  kind in one place (`Why`). Each refusal names the
+- **◇** A pipeline is invalid by what its node instances, edges and units declare and by nothing
+  else: mismatched types (`TypeMismatch`), a needed input missing (`MissingInput`), no
+  implementation for a node instance's devices and API (`Unfit`), a cycle with no timing to break it
+  (`Cycle`), a statement of a function that its place in the pipeline cannot keep
+  ([Nodes](nodes.md)); the core states every kind in one place (`Why`). Each refusal names the
   place and the reason. A node cannot refuse a named partner, a pairing, a position or a count.
 - A pipeline naming a generator as one of its nodes is invalid, by the generator's meaning alone
   (`Generator`): the refusal names the node and says it belongs outside the pipeline, feeding an
@@ -54,7 +54,7 @@
 ### L5, L6 Failure is defined behaviour
 
 - Failure is defined behaviour: a build that errors, a device limit or a crash is shown, and the
-  pipeline around the renderer lives on.
+  Rust program around the renderer lives on.
 - A refusal while running does not make a valid pipeline invalid. What handles the data gives a
   warning where the pipeline can continue, and an error where it cannot. Either is shown with the
   node and the reason, and reads the same from every API. A node may so refuse an input outside the

@@ -29,7 +29,7 @@ multirenderer graphs index
 ```
 
 builds all of them in one build and writes `graphs/index.txt`, which holds what each is made of, as
-its pipeline says. Nothing is entered by hand. The test `graphs` fails where the index is not of the graphs
-as they stand, where one no longer builds (naming its file and line) or fails to run, and where one
-has the pipeline of another or of a shipped pipeline's code: what differs by a node, a place or a
-knob alone is a [setting](writing-a-renderer.md) of the other. No picture is given a score.
+its pipeline says. Nothing is entered by hand. The test `graphs` fails where the index is not of the
+graphs as they stand, where one no longer builds (naming its file and line) or fails to run, and
+where one has the pipeline of another or of a shipped pipeline: what differs by a node, a place or
+a knob alone is a [setting](writing-a-renderer.md) of the other. No picture is given a score.

@@ -15,48 +15,49 @@ does not stall); the new pipeline replaces the old one when it gave its first fr
 
 **A pipeline's Rust source** (a `.rs` file not built in) is opened by building its host (a small
 Rust project cargo builds under `target/hosts/`) and run in that host's worker process, compiled
-with the pipeline's options; the nodes it defines are known by their declarations, beside
-the lines and in what feeds the inputs. Its files (the source and every file cargo
-says the host was built from) are watched: a change builds the host again and starts its
-worker, and the pipeline running goes on and is shown until the new one gave its first frame;
-then the pipeline the source builds now stands beside it. The knobs set in the editor are set
-on the new pipeline again where its node instances still take them; one whose node instance is gone is said in
-the log. A source that does not build keeps the pipeline running, cargo's errors its reasons at
-their lines. One that does not build when opened opens all the same, as if its first build
-failed: its text editable, the reasons at their lines, no node instance shown and nothing running
-(the pane says `does not build … nothing runs until it builds`) until it is saved and builds;
-its draft is there again as any other's. A knob set on a node instance goes to the pipeline running at once (no
-build) and is written into the source's text, not saved: the literal of the `.knob` call that
-sets it is replaced, or a `.knob(name, value)` call is added after the calls naming the node instance
-where none sets it (a mode by its name); the Text pane says `runs as shown, the knobs set live;
-not saved`. Where the value is no literal (a constant, an expression, a helper's argument) or
-the call is in a loop, the knob is set live alone and the pane says at which line it is
-computed (a click goes there). The text is edited where the pipeline recorded its calls (the places the pipeline's
-calls gave), every other byte kept, comments and formatting with them. A plain structural edit
-is applied to the pipeline shown at once, as to any pipeline's code, and written into the text, not
-saved; refused by either, neither changes, and undo takes both back. Saved, the pipeline its
-build gives is shown in place of the one shown, whatever that was; where edits changed it
-and the build gives another, the log says so once. What is added is one call as a pipeline's code written by hand states it, put where a
-paste puts lines (at the end of the function taking the pipeline, a name it binds made free
-there): a node instance (`let name = s.add(mr_parts::parts::NodeType::NodeInstance).named("name");`; of a node
-the pipeline defines itself `let name = first.another().named("name");`), an input
+with the pipeline's options; the nodes it defines are known by their declarations, beside the lines
+and in what feeds the inputs. Its files (the source and every file cargo says the host was built
+from) are watched: a change builds the host again and starts its worker, and the pipeline running
+goes on and is shown until the new one gave its first frame; then the pipeline the source builds now
+stands beside it. The knobs set in the editor are set on the new pipeline again where its node
+instances still take them; one whose node instance is gone is said in the log. A source that does
+not build keeps the pipeline running, cargo's errors its reasons at their lines. One that does not
+build when opened opens all the same, as if its first build failed: its text editable, the reasons
+at their lines, no node instance shown and nothing running (the pane says
+`does not build … nothing runs until it builds`) until it is saved and builds; its draft is there
+again as any other's. A knob set on a node instance goes to the pipeline running at once (no build)
+and is written into the source's text, not saved: the literal of the `.knob` call that sets it is
+replaced, or a `.knob(name, value)` call is added after the calls naming the node instance where
+none sets it (a mode by its name); the Text pane says
+`runs as shown, the knobs set live; not saved`. Where the value is no literal (a constant, an
+expression, a helper's argument) or the call is in a loop, the knob is set live alone and the pane
+says at which line it is computed (a click goes there). The text is edited where the pipeline
+recorded its calls (the places the code's calls gave), every other byte kept, comments and
+formatting with them. A plain structural edit is applied to the pipeline shown at once, as to any
+pipeline's code, and written into the text, not saved; refused by either, neither changes, and undo
+takes both back. Saved, the pipeline its build gives is shown in place of the one shown, whatever
+that was; where edits changed it and the build gives another, the log says so once. What is added is
+one call as a pipeline's code written by hand states it, put where a paste puts lines (at the end of
+the function taking the pipeline, a name it binds made free there): a node instance
+(`let name = s.add(mr_parts::parts::NodeType::Node).named("name");`; of a node the pipeline's
+code defines itself `let name = first.another().named("name");`), an input
 (`s.input("type").named("name")`), a unit (`s.unit(&["gpu"]).named("name")`), an output
-(`s.output(from.port).named("name");`), an edge (`to.port(from.port);`; of a node instance the pipeline
-defines itself `to.read(In::port, from.out(Out::port));`, by the role the source names already:
-one it names nowhere is refused).
-A field, a unit of a node instance and a knob of a node instance not built yet are set in the call stating it
-(`.field`, `.within`, `.knob`), or one added after the calls on the object. A node instance is removed
-(its `let` and the statements of its edges; refused where its name is used elsewhere, at that
-line), renamed (its `.named` literal, or one added), an input and an output renamed so, an edge
-unbound (its statement) or rebound (both). A unit is renamed and removed as a node instance is, a gate
-taken off its edge (its `.gate` call). What an output shows is its call's argument, replaced where
-that is bound before it. A node instance duplicated is written as a node instance added, its knobs, unit, API and
-devices set on it (one of the pipeline's own node, or split, is refused). The description is
-the pipeline's head comment (its `//!` lines), written anew. What an edit added is edited before a build as
-what the pipeline recorded. Plain means made once (no loop, no closure),
-by a call the pipeline recorded in the document's own file (or by an edit made since
-it was built, whose place the editor keeps), bound to a name of its own. Any other edit is refused,
-naming the source line that prevents it (or the file): there the pipeline is edited in the source.
+(`s.output(from.port).named("name");`), an edge (`to.port(from.port);`; of a node
+the pipeline's code defines itself `to.read(In::port, from.out(Out::port));`, by the role the source names
+already: one it names nowhere is refused). A field, a unit of a node instance and a knob of a node
+instance not built yet are set in the call stating it (`.field`, `.within`, `.knob`), or one added
+after the calls on the object. A node instance is removed (its `let` and the statements of its
+edges; refused where its name is used elsewhere, at that line), renamed (its `.named` literal, or
+one added), an input and an output renamed so, an edge unbound (its statement) or rebound (both). A
+unit is renamed and removed as a node instance is, a gate taken off its edge (its `.gate` call).
+What an output shows is its call's argument, replaced where that is bound before it. A node instance
+duplicated is written as a node instance added, its knobs, unit, API and devices set on it (one of
+a node the pipeline's code defines itself, or split, is refused). The description is the pipeline's
+head comment (its `//!` lines), written anew. What an edit added is edited before a build as what
+the pipeline recorded. Plain means made once (no loop, no closure), by a call the pipeline recorded
+in the document's own file (or by an edit made since it was built, whose place the editor keeps),
+bound to a name of its own. Any other edit is refused, naming the source line that prevents it (or
+the file): there the pipeline is edited in the source.
 
 **The source is the document.** Such a document is its source's text, shown in the Text pane,
 highlighted as Rust: typed there;

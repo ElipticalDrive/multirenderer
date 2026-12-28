@@ -56,8 +56,8 @@ it cannot be shown, and why. `save picture` writes the tile as it is shown, with
 value beside it, into `runs/`. `remove the tile` sends the output nowhere; for an observed edge
 it can also stop observing.
 
-**Observing an edge.** `show in the view` on an edge observes it under a name and gives it a
-tile: the editor's (`observe A.out B.in NAME`, kept with the pipeline's session, never in the
-pipeline's source), its pipeline's code compiled anew by its worker of its own pipeline, no build. On an
-output port it uses an output node or an edge of the port that there is, and where there is neither adds an output node, which is written into
-the pipeline's source.
+**Observing an edge.** `show in the view` on an edge observes it under a name and gives it a tile:
+the editor's (`observe A.out B.in NAME`, kept with the pipeline's session, never in the pipeline's
+source), its pipeline compiled anew by its worker, no build. On an output port it uses an output
+node or an edge of the port that there is, and where there is neither adds an output node, which is
+written into the pipeline's source.

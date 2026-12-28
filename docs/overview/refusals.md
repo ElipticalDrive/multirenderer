@@ -1,8 +1,8 @@
 # Refusals
 
-A pipeline that cannot work is refused before it draws anything. The message names the place and
-the reason, and nothing is quietly put in the place of what was asked for. The messages below are
-what the pipeline prints.
+A pipeline that cannot work is refused before it draws anything. The message names the place and the
+reason, and nothing is quietly put in the place of what was asked for. The messages below are what
+the program prints.
 
 **A value handed to the wrong input.** A copy of `spine` gives `prim` the camera where the ray query
 belongs. Both faults are listed, not only the first:

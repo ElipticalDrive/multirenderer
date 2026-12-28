@@ -46,10 +46,11 @@ the rules: its results are scored against nothing (owner, 2026-11-30, 2026-12-23
 
 ### Q18 No pipeline is judged by another
 
-- **No pipeline is judged by another pipeline** (owner, 2026-12-23). Pipelines differ in pipeline,
-  and the pipelines there can be grow exponentially with the parts, so there can be no test
-  pipeline for each; what holds a pipeline has to be something other than another pipeline. This is
-  so of a reference pipeline written by hand and of one derived from the pipeline's own nodes alike.
+- **No pipeline is judged by another pipeline** (owner, 2026-12-23). Pipelines differ in the node
+  instances they hold and how edges join them, and the pipelines there can be grow exponentially
+  with the parts, so there can be no test pipeline for each; what holds a pipeline has to be
+  something other than another pipeline. This is so of a reference pipeline written by hand and of
+  one derived from the pipeline's own nodes alike.
 - Two outcomes follow, and both are accepted (owner, 2026-12-23): losses, each within what its own
   part is allowed, may add up to a poor picture; and correct parts, validly wired, may be something
   their author did not mean. Neither is a gap to close: there is no check, score, warning or

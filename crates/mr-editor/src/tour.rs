@@ -1,6 +1,6 @@
 //! A tour: a file of steps played over the shown pipeline, one at a time. A step says what to do
 //! and why, holds the script's lines that do it ("do it for me") and the conditions on the
-//! pipeline or its pipeline's code that say it is done; the player goes on once they hold. Nothing
+//! pipeline or on how it runs that say it is done; the player goes on once they hold. Nothing
 //! here names a node, a pipeline or a step: those are the file's.
 //!
 //! The file: steps parted by blank lines, `#` lines skipped; each line of a step starts with a

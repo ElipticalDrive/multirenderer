@@ -18,7 +18,7 @@ touched among them. Where an action has a check beside it, its page says so.
 | [Adding a world](add-world.md) | a scene the pipeline feeds a renderer |
 | [Adding a feature](add-feature.md) | a property of the picture that a view can ask for |
 | [Adding a knob](add-knob.md) | a number a person or a pipeline may set |
-| [Adding a pipeline](add-pipeline.md) | a shipped renderer; a graph kept as source |
+| [Adding a pipeline](add-pipeline.md) | a shipped renderer; a pipeline kept as source |
 | [Changing a part others stand on](change-a-part.md) | a reference, a type, a generator, shared code |
 | [Making it faster](make-faster.md) | a part or shared code, what it gives staying as it is |
 | [Removing a part](remove-a-part.md) | any of the above |

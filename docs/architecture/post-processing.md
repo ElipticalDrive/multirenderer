@@ -25,8 +25,9 @@
 - A post effect is a node under the same rules as any other (typed inputs, devices, knobs, a
   reference), only run by the pipeline's code instead of the pipeline (owner, 2026-12-09).
 - The chain of post effects (which ones, in what order, their knobs) is a setting of whatever uses
-  the renderer (its pipeline, the worker, a viewer), outside the renderer: no part of the renderer
-  holds it, and whatever uses it may keep it with its own local state (owner, 2026-12-09).
+  the renderer (the Rust program around it, the worker, a viewer), outside the renderer: no part
+  of the renderer holds it, and whatever uses it may keep it with its own local state (owner,
+  2026-12-09).
 - **◇** The boundary hands the chain the pipeline's whole view: the view's type with every part
   given on demand, not only the parts the pipeline reads, so a post effect reading a part no node of
   the pipeline reads is not refused for it.

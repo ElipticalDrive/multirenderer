@@ -3741,7 +3741,7 @@ fn requestable(lib: &Library) -> &'static [&'static str] {
 /// switched as its knob switches it: the runs after are those of the pipeline compiled for the
 /// request, and a history of the picture begins with them, holding nothing of the picture before.
 /// Each in the smallest pipeline ([`pipelines`]) whose picture uses it and that can be switched
-/// (one holding a state no other program can take over refuses it by name): a few compilations per
+/// (one holding a state no other pipeline can take over refuses it by name): a few compilations per
 /// feature.
 #[test]
 fn every_feature_a_view_requests_is_switched_by_its_field_as_compiled() {

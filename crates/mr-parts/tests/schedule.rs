@@ -3,7 +3,7 @@
 //! cores, run no more at once than there are cores, and none on the caller's thread; every value
 //! arrives once, oldest first. A part that needs a value (made only of a gate) does not run while the producer
 //! it reads is held, however often the caller asks, and runs once a value. With the option
-//! `deterministic` every part runs on the caller's thread and two pipelines of a pipeline (two
+//! `deterministic` every part runs on the caller's thread and two compilations of one pipeline (two
 //! producers feeding one reader, one of them fed by a third) run their parts in the same order
 //! and give the same values; nothing runs between two asks. Two producers reading each other
 //! asynchronously go on, neither waiting for the other, in both schedules; where each has a value

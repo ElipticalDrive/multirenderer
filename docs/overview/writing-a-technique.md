@@ -126,7 +126,7 @@ to fill in (`--like edge_outline` copies a node that is like it instead). The se
 check the new one must meet, the cheapest first. A renderer may also define a node in its own
 source, as [this one](../../crates/mr-parts/tests/sources/own.rs) does.
 
-The steps are in [Adding a node](../architecture/procedures/add-node.md), how its functions
-take their arguments in the [nodes' README](../../crates/mr-parts/nodes/README.md), the rules
-in [node instances](../architecture/node instances.md) and [topology, devices and
-APIs](../architecture/topology.md). Next: [checking](checking.md).
+The steps are in [Adding a node](../architecture/procedures/add-node.md), how its functions take
+their arguments in the [nodes' README](../../crates/mr-parts/nodes/README.md), the rules in
+[nodes](../architecture/nodes.md) and [topology, devices and APIs](../architecture/topology.md).
+Next: [checking](checking.md).

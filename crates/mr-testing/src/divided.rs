@@ -1,6 +1,6 @@
 //! The divided form of a chain of post effects ([`mr_parts::chain`]): the chain run after the
-//! pipeline as a pipeline's code of its own, compiled from a pipeline made of the chain and of the
-//! types it is given, on the values the pipeline's code gave out. What the chain as nodes behind
+//! pipeline as a compiled pipeline of its own, compiled from a pipeline made of the chain and of
+//! the types it is given, on the values the first compiled pipeline gave out. What the chain as nodes behind
 //! the pipeline ([`mr_parts::chain::appended`]) is held to: the inputs are found by the same rules.
 //!
 //! A value given from an input node of the pipeline is given as that node states it: with every

@@ -78,13 +78,13 @@ impl Build for Renderer {
 }
 ```
 
-It places parts, hands each the values it reads, and says what comes out. `cam` turns the view
-into a camera, `store` keeps the world's cells, `walk` follows a ray through them, `prim` casts a
-ray for each pixel, `share` casts more from what those hit towards the lights, and `shade` colours
-it by the light that gets there. `openness` and `arriving` find light in other ways and
-[run only when asked for](combinations.md#light-found-in-other-ways). Each part is a *node instance*; the technique
-it is made of is a *node*, a value of its type of node such as `VolumeQuery::Dda`, called `dda`
-outside the pipeline.
+It places parts, hands each the values it reads, and says what comes out. `cam` turns the view into
+a camera, `store` keeps the world's cells, `walk` follows a ray through them, `prim` casts a ray for
+each pixel, `share` casts more from what those hit towards the lights, and `shade` colours it by the
+light that gets there. `openness` and `arriving` find light in other ways and
+[run only when asked for](combinations.md#light-found-in-other-ways). Each part is a *node
+instance*; the technique it is made of is a *node*, a value of its type of node such as
+`VolumeQuery::Dda`, called `dda` outside the pipeline's code.
 
 ![A small forest of cubes on a square of ground, seen from above a corner](pictures/forest.webp)
 

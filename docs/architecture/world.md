@@ -29,9 +29,9 @@ What its parts hold: [lights, media, textures](world-parts.md).
 
 - Saving a world is an operation in the contract of the world's storage: it gives out what the
   storage holds in a raw form, to memory or straight to a file in a format others can read. So what
-  is saved is what that storage holds (owner, 2026-12-26). **◇** It leaves by an output node and the
-  pipeline writes the file, so the renderer still changes no world. Materials and lights are saved by
-  the world's other parts.
+  is saved is what that storage holds (owner, 2026-12-26). **◇** It leaves by an output node and
+  the pipeline's code writes the file, so the renderer still changes no world. Materials and
+  lights are saved by the world's other parts.
 
 ## Loading a world in parts
 
@@ -104,12 +104,11 @@ What its parts hold: [lights, media, textures](world-parts.md).
   2026-12-26).
   - **◇** A strategy is a further function of its storage whose body is supplied. No node stands for
     it: none a pipeline sees, wires or names, and none the system places.
-  - **◇** The knob's values are the strategies the node states and those the pipeline gave that node,
-    with parameters as an edge type's ways have them. The place is the one a type's ways stand in
-    ([Splitting and
-    serialization](splitting-and-serialization.md)), so a pipeline gives a generic node a way of its own
-    likewise. What a strategy needs beside the storage's own inputs it states as optional inputs,
-    shown as the node's own as its parameters are.
+  - **◇** The knob's values are the strategies the node states and those the pipeline's code gave
+    that node, with parameters as an edge type's ways have them. The place is the one a type's ways
+    stand in ([Splitting and serialization](splitting-and-serialization.md)), so a pipeline gives a
+    generic node a way of its own likewise. What a strategy needs beside the storage's own inputs it
+    states as optional inputs, shown as the node's own as its parameters are.
 
 ### G35 Strategy and loading beside the renderer
 
@@ -134,8 +133,8 @@ What its parts hold: [lights, media, textures](world-parts.md).
 - A heuristic informs the strategy, so that whoever writes one need not find out what matters: from
   the view it can be computed approximately, without rendering, what is visible and what affects the
   image (owner, 2026-12-26).
-- The heuristic is given by a node or by the pipeline. That node is one like any other: it reads
-  anything from its inputs, and requests another optional input where it needs one (owner,
+- The heuristic is given by a node or by the pipeline's code. That node is one like any other: it
+  reads anything from its inputs, and requests another optional input where it needs one (owner,
   2026-12-26).
   - **◇** A storage knows no view: its strategy reads the heuristic and what the other side states,
     and asks for regions.

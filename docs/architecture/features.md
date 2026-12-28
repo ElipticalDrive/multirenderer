@@ -31,8 +31,8 @@
 
 ### F3 What a pipeline supports is declared
 
-- What a pipeline supports is declared for that pipeline, including its devices and node
-  configuration. It is never asked for what it lacks, and reports name what was left out.
+- What a pipeline supports is declared for it as built, its devices and node configuration
+  included. It is never asked for what it lacks, and reports name what was left out.
 
 ### F4 An unused feature costs nothing; switching at run time
 
@@ -43,13 +43,13 @@
   Redundant or near-redundant paths in the compiled output are accepted as long as they are bounded.
   **◇** Folding removes what lies outside the set switchable at run time, not everything the present
   request leaves unused; the set is stated with the pipeline, by knobs of the view
-  (`switchable.FEATURE`), and its paths are kept compiled as pipelines, each folded for its own
+  (`switchable.FEATURE`), and its paths are kept as compiled pipelines, each folded for its own
   combination of the set: the present one and those a single switch away, never every combination.
   **◇** A switch chooses between compiled paths, so no hot path carries a flag for it (see
   [Speed](compilation.md)): the pipeline compiled for the combination switched to takes over what
-  runs (what becomes of a section's state: [G37]). A switchable feature may be built
-  in as long as it costs nothing while the pipeline runs; a reasonable growth of the build is not
-  counted as a cost (owner, 2026-12-23).
+  runs (what becomes of a section's state: [G37]). A switchable feature may be built in as long as
+  it costs nothing while the pipeline runs; a reasonable growth of the build is not counted as a
+  cost (owner, 2026-12-23).
 - A renderer supports as many features as fit within a reasonable size, not every feature there is.
   One shader may serve several purposes as long as a feature that is off costs nothing, as a
   function that is not called does (owner, 2026-12-23). **◇** That it costs nothing is measured, not

@@ -102,12 +102,12 @@ a trade-off or in anything else essential, is not redundant.
 
 ### P1 A renderer is a pipeline of parts, built by a Rust program, and nothing else
 
-The pipeline is ordinary Rust (see [The pipeline](pipeline.md)). There is no fixed list of stages, no
-set of blessed shapes and no required step: some pipelines never have a step another has, because
-they blur the lines (owner, 2026-12-21). Any valid pipeline from the inputs to the outputs is a
-pipeline, and every renderer fits it.
+The pipeline's code is ordinary Rust (see [The pipeline](pipeline.md)). There is no fixed list of
+stages, no set of blessed shapes and no required step: some pipelines never have a step another has,
+because they blur the lines (owner, 2026-12-21). Any valid arrangement of node instances and edges
+from the inputs to the outputs is a pipeline, and every renderer fits it.
 
-### P2 Pipeline pipelines are fully generic
+### P2 Pipelines are fully generic
 
 Something is not generic only when the owner says so, for that case.
 

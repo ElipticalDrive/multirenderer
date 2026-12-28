@@ -1,10 +1,10 @@
 # The pipeline's code and its pipeline
 
-### R1–R4 A renderer is set up by a pipeline
+### R1–R4 A renderer is set up by a pipeline's code
 
-- A renderer is set up by a pipeline: plain Rust calling the library through a formal API. It creates
-  objects (parts, values, units) and gives each references to the objects it reads or contains, so
-  the system sees the pipeline as the code describes it (owner, 2026-12-21).
+- A renderer is set up by a pipeline's code: plain Rust calling the library through a formal API.
+  It creates objects (parts, values, units) and gives each references to the objects it reads or
+  contains, so the system sees the pipeline as the code describes it (owner, 2026-12-21).
 - The Rust program is the primary way to describe a whole pipeline. A graph is no concept of the
   architecture or of the APIs (owner, 2026-12-24).
 - The API is the description, not a graph format. Being Rust, the pipeline is never limited by what
@@ -23,11 +23,11 @@
 - What calls the renderer is in charge. The system may place work inside a unit it is given, never
   beyond it (owner, 2026-12-21; on moving work: [Topology and devices](topology.md)).
 
-### R7, R8 What a pipeline may define, and what one pipeline stands for
+### R7, R8 What a pipeline's code may define, and what one stands for
 
-- A pipeline may define nodes of its own: the pipeline takes a node the pipeline's code defines, a
-  value of the form the library's nodes have, which the host adds to the library it compiles
-  with; it meets the same checks as a library node (owner, 2026-12-22).
+- A pipeline's code may define nodes of its own: the pipeline takes a node its code defines, a
+  value of the form the library's nodes have, which the host adds to the library it compiles with;
+  it meets the same checks as a library node (owner, 2026-12-22).
 - A pipeline may define a node type of its own, as a struct in its Rust, and use its nodes like any
   other (owner, 2026-12-24). **◇** Such a type may come without a reference; its nodes are then
   shown as unchecked, never as correct.
@@ -42,14 +42,14 @@
   takes over as another does ([C15]), what it leaves untouched keeping its state ([G37]). A value
   outside its range is refused.
 - Which node a node instance runs and where it runs are named settings given to the pipeline, not
-  another pipeline (owner, 2026-12-23). **◇** Two pipelines build the same pipeline when they hold
-  the same node instances, by name and node type, joined by the same edges; **◇** an edge's marks
-  (late, asynchronous, not fused) say when and how its value travels, so they belong to the edge,
-  and two pipelines differing in marks are two pipelines. The node of a node instance, its unit, its
-  knobs' values and the fields of an input node are not part of the pipeline, nor is which of its
-  node type's inputs the chosen node reads: an input nothing reads costs nothing. A node instance
-  more or less, another node type or another edge is another pipeline: another pipeline's, or the
-  same one's with its own knobs at other values.
+  another pipeline (owner, 2026-12-23). **◇** Two builds give the same pipeline when what they
+  built holds the same node instances, by name and node type, joined by the same edges; **◇** an
+  edge's marks (late, asynchronous, not fused) say when and how its value travels, so they belong to
+  the edge, and builds differing in marks give two pipelines. The node of a node instance, its
+  unit, its knobs' values and the fields of an input node are not part of the pipeline, nor is which
+  of its node type's inputs the chosen node reads: an input nothing reads costs nothing. A node
+  instance more or less, another node type or another edge is another pipeline, built by other code
+  or by the same code with its own knobs at other values.
 - **◇** A pipeline's code may rebuild parts of its pipeline between values, as a knob needing recompilation
   does; a decision inside the making of one value belongs to a part.
 

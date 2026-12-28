@@ -2,21 +2,22 @@
 
 ### G6 The pipeline meets the rest only at its input and output nodes
 
-- The pipeline meets the rest of the pipeline's code only at named **input nodes** and **output
-  nodes**, which mark its boundary. Whatever uses the renderer (its pipeline, the worker, a viewer
-  such as the editor) lets the user connect its own functions to them: the render coordinates come
-  in from it; a screen output goes wherever it is connected, by default to the first display. The
-  renderer is agnostic to where its inputs come from and what its outputs are used for; everything
-  beyond the boundary is for whatever uses the renderer to decide (owner, 2026-11-30).
+- The pipeline meets the rest of the Rust program only at named **input nodes** and **output
+  nodes**, which mark its boundary. Whatever uses the renderer (the Rust program around it, the
+  worker, a viewer such as the editor) lets the user connect its own functions to them: the render
+  coordinates come in from it; a screen output goes wherever it is connected, by default to the
+  first display. The renderer is agnostic to where its inputs come from and what its outputs are
+  used for; everything beyond the boundary is for whatever uses the renderer to decide (owner,
+  2026-11-30).
 - Any edge type can be an input or an output of a pipeline: the boundary, of that type, between the
   pipeline and the code outside it on the machine and device where that input or output lies.
   Outside code is treated as a node there, calling and called through the boundary's edge. A send to
   another machine is inside the pipeline.
 - Analysis happens inside the pipeline, ahead of the output node (owner, 2026-11-30).
-- The renderer only renders (owner, 2026-12-09). The pipeline that uses it talks to it through the
-  input nodes and receives its results through the output nodes; an edge that carries both ways, as
-  the world's does ([Loading a world in parts](world.md)), carries back through its input node. The
-  renderer does no post-processing and generates nothing.
+- The renderer only renders (owner, 2026-12-09). The Rust program that uses it talks to it through
+  the input nodes and receives its results through the output nodes; an edge that carries both ways,
+  as the world's does ([Loading a world in parts](world.md)), carries back through its input node.
+  The renderer does no post-processing and generates nothing.
 - Camera, time and the world with its changes enter through the boundary, and nothing reaches a node
   by another route. A pipeline cannot and should not generate its own world: the world and the
   camera data are inputs to the renderer (owner, 2026-11-30). A renderer pipeline changes neither
@@ -26,15 +27,15 @@
 
 ### G9 Input nodes, output nodes and the view
 
-- An input node is code outside the pipeline handing data in (owner, 2026-12-07): the pipeline's way
-  of talking to the renderer, in the pipeline's own representation. Each is typed, and its value is
-  set by the caller of the renderer. Compilation may reduce the distinction to a much lower-level
-  interface (owner, 2026-11-30). Neither an input node nor an output node is a part of the pipeline
-  (owner, 2026-12-08): that it looks like a node from inside is an appearance, kept so the
-  pipeline's nodes know nothing of what lies outside. It is the interface between the outside and
-  the inside of the renderer, and the compiled output need hold no such detour. **◇** So an input
-  node may hold knobs that are no part of the value it hands in: they are read only by the code
-  outside the pipeline, and the pipeline never receives them.
+- An input node is code outside the pipeline handing data in (owner, 2026-12-07): the Rust
+  program's way of talking to the renderer, in the pipeline's own representation. Each is typed,
+  and its value is set by the caller of the renderer. Compilation may reduce the distinction to a
+  much lower-level interface (owner, 2026-11-30). Neither an input node nor an output node is a part
+  of the pipeline (owner, 2026-12-08): that it looks like a node from inside is an appearance, kept
+  so the pipeline's nodes know nothing of what lies outside. It is the interface between the outside
+  and the inside of the renderer, and the compiled output need hold no such detour. **◇** So an
+  input node may hold knobs that are no part of the value it hands in: they are read only by the
+  code outside the pipeline, and the pipeline never receives them.
 - Whether an edge fits the node reading it is checked at compile time, by the edge's features. What
   only the data shows is checked as it enters at an input of the pipeline or arrives from another
   machine, once per value, by light checks the edge type gives; what one node makes for another in
@@ -58,8 +59,8 @@
   a window or a screen is done by whoever shows it. Changing the size may require a rebuild. The
   core knows only a grid sized by that value (owner, 2026-11-30). **◇** So the core knows no image,
   colour or screen.
-- The pipeline outside decides how to show or save what an output gives (owner, 2026-11-30), a colour
-  on a display by its own mapping (owner, 2026-12-08).
+- The Rust program outside decides how to show or save what an output gives (owner, 2026-11-30), a
+  colour on a display by its own mapping (owner, 2026-12-08).
 - An output is handed to its reader as words by default. A reader sharing the device the output
   lives on may ask for it where it lives (the device's buffer, laid out in its type's stored form),
   and then it is not read back; an output nobody asked for is not read (owner, 2026-12-07).

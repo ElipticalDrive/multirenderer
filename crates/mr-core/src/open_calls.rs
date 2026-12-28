@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 /// The calls made through dynamic code of open values, while counting is on. A pipeline owns
 /// one ([`crate::CompiledPipeline::open_calls`]) and hands it to every call of its nodes
 /// ([`crate::Io::open_calls`]): the values a node makes count in the pipeline that holds them,
-/// so no other program's calls are counted.
+/// so no other pipeline's calls are counted.
 #[derive(Debug, Default)]
 pub struct OpenCalls {
     on: AtomicBool,
