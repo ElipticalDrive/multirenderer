@@ -14,7 +14,7 @@ use crate::{
     scheduler::{Scheduler, Step, Task, Work, waiting as waiting_for},
 };
 use crate::pipeline::closure::{Gift, HandedClosure};
-use super::{queue::{Begun, Line, Mark, News, NodeInstances, brings, Crossing, OfPorts, Owed, Queue, ReadBy, Reader, Reads, Set, There, Words, changes}};
+use super::{queue::{Begun, Line, Mark, News, NodeInstances, brings, Crossing, Owed, Queue, ReadBy, Reader, Reads, Set, There, Words, changes}};
 
 /// A section as the scheduler and the sections reading it see it: its line and what runs it.
 pub(super) struct Shared {
@@ -335,6 +335,7 @@ impl SectionPipeline {
             self.compiled.feeds().iter().for_each(|f| f.owe(&owed));
             return Step::Waits;
         }
+        let told = owed_of(&self.sources, &line);
         line.again = again;
         line.in_run = true;
         line.begun += 1;
@@ -347,6 +348,7 @@ impl SectionPipeline {
         if again {
             self.compiled.takes_nothing_next();
         }
+        self.compiled.owes_told(told, again);
         // After what was set: given whole since, it is for what began.
         for b in begun_again {
             if let Some(s) = self.sources.iter().find(|s| s.instance == b.instance) {
@@ -357,6 +359,8 @@ impl SectionPipeline {
         let restarted = self.compiled.restarted();
         let mut news = self.compiled.take_news();
         news.given |= given;
+        // Who was told in it takes what was new after.
+        self.anew |= !again && (given || heard) && self.compiled.told_any();
         self.new = renewed(&self.sources, &news);
         let mut line = shared.lock();
         line.in_run = false;
@@ -425,7 +429,7 @@ impl SectionPipeline {
         let beside = |s: &Given| {
             let labels = self.compiled.gift_labels(&s.of, &s.gifts, &[]);
             let kept = self.compiled.keeps_gifts(&s.instance, &s.of, &s.gifts, &labels);
-            Mark { since: self.compiled.known().since(&s.of), labels, but: self.compiled.none_for(&s.of), number: (0, 0), kept }
+            Mark { labels, kept, ..self.compiled.mark_of(&s.of, &s.told) }
         };
         let marks: Vec<Mark> = self.sources.iter().filter(|s| s.is_made()).map(beside).collect();
         Ok(all.into_iter().zip(marks).map(|((instance, words), mark)| (instance, words, mark)).collect())
@@ -479,20 +483,26 @@ impl Gives {
         self.sources.iter().flat_map(|s| &s.gifts)
     }
 
-    /// Per source made, the node instance making it and what it gives of it.
-    pub(crate) fn sources(&self) -> impl Iterator<Item = (&String, &[Gift])> {
-        self.made().map(|s| (&s.of, &s.gifts[..]))
+    /// Per source made, the node instance making it, what it gives of it, and those that can be told
+    /// it is made of ([`Given::told`]).
+    pub(crate) fn sources(&self) -> impl Iterator<Item = (&String, &[Gift], &[String])> {
+        self.made().map(|s| (&s.of, &s.gifts[..], &s.told[..]))
+    }
+
+    /// The node instances to be told that a producer reading what they give begins over
+    /// ([`owed_of`]).
+    pub(crate) fn owed_of(&self) -> Vec<String> {
+        owed_of(&self.sources, &self.shared.lock())
     }
 
     /// After a run: per source made, the words of each output it gives ([`Gift`]) join the values
-    /// waiting for each producer reading it, as those a producer finished do. `known`: the switches
-    /// they were made since; `beside`: per source, its labels, the node instances its changes are
-    /// none for, and whether it is what the run before gave, kept: that is new to nobody, so a
-    /// producer owed it is given it, it alone ([`Queue::owe`]), and where none is, its words are
+    /// waiting for each producer reading it, as those a producer finished do. `beside`: per source,
+    /// what goes beside its value, and whether it is what the run before gave, kept: that is new to
+    /// nobody, so a producer owed it is given it, it alone ([`Queue::owe`]), and where none is, its words are
     /// not made. `news`: what was new in the run; a value kept is made of none.
-    pub(crate) fn give(&self, (known, news): (&Known, &News), beside: Vec<(OfPorts, NodeInstances, bool)>, mut words: impl FnMut(&Gift) -> Words) {
+    pub(crate) fn give(&self, news: &News, beside: Vec<(Mark, bool)>, mut words: impl FnMut(&Gift) -> Words) {
         let mut kept = vec![];
-        let finished: Vec<Finished> = self.made().zip(beside).filter_map(|(s, (labels, but, again))| {
+        let finished: Vec<Finished> = self.made().zip(beside).filter_map(|(s, (mark, again))| {
             if again {
                 kept.push(s.instance.clone());
                 if !s.is_owed(&self.shared.lock()) {
@@ -500,7 +510,7 @@ impl Gives {
                 }
             }
             let value = s.each_made().map(|g| g.map_or_else(unmade, &mut words)).collect();
-            Some((s.instance.clone(), value, Mark { since: known.since(&s.of), labels, but, ..Mark::default() }))
+            Some((s.instance.clone(), value, mark))
         }).collect();
         self.shared.give(self.shared.lock(), &self.sources, &finished, (&kept, &renewed(&self.sources, news)));
     }
@@ -619,7 +629,7 @@ impl Feed {
     /// owe it once more, none for `others`, who took it. No run of theirs begins meanwhile, so
     /// nothing they give is passed over on the way nor given twice.
     pub(crate) fn begin_again_along(way: &[Feed], constants: &[Feed], lacking: &NodeInstances, others: &NodeInstances) {
-        let owed = Owed { but: others.clone(), lacking: lacking.clone() };
+        let owed = Owed { but: others.clone(), lacking: lacking.clone(), since: None };
         for f in constants {
             f.0.lock().asked += 1;
             f.begin_again(lacking);
@@ -981,6 +991,15 @@ pub(super) struct Given {
     pub(super) made_of: Vec<(String, bool)>,
     /// How many other node instances give sections values made of its own that its own are made of.
     pub(super) round: u32,
+    /// The node instances of its section its values are made of, through others holding no state, that
+    /// can be told that readers begin over ([`crate::Anew`]), by id.
+    pub(super) told: Vec<String>,
+}
+
+/// Of `sources`, given over `line`, the node instances to be told that a section reading them begins
+/// over: those that can be, of what one is owed.
+fn owed_of(sources: &[Given], line: &Line) -> Vec<String> {
+    sources.iter().filter(|s| !s.told.is_empty() && s.is_owed(line)).flat_map(|s| s.told.iter().cloned()).collect()
 }
 
 /// Of `sources`, those whose values are made of what is new in a run, `news` ([`Given::renewed`]).
@@ -1043,12 +1062,13 @@ impl Given {
             }
             match value.filter(|_| whole || !queue.unread) {
                 Some((words, mark)) => {
-                    let mut mark = queue.finished(mark.clone(), run);
+                    let (mut words, mut mark) = (words.clone(), queue.finished(mark.clone(), run));
                     if again {
                         mark = queue.owed(mark);
                     }
+                    mark = queue.as_owed(&mut words, mark);
                     mark.number = number.map_or((0, 0), |n| (n, n));
-                    queue.put(words.clone(), mark);
+                    queue.put(words, mark);
                 }
                 None => queue.clear(),
             }

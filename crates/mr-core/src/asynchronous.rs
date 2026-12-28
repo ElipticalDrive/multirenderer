@@ -53,16 +53,17 @@
 //! something of that is new ([`run::Runs`]): a value or another wish arriving, an input set, a knob
 //! or a switch, all of it before its first run. Till then it stands. A reader that holds nothing of
 //! what it was given (one new, or begun again) is given that again by a section that stands, it
-//! alone and under the number it had ([`queue::Line::owes`]). A reader has room while fewer values
-//! wait for it than its edges let, the knob `waiting` of each ([`KNOBS`], one by default: the
-//! section is one value ahead of it and nothing queues); several edges from one section into
-//! another are taken together, so the smallest holds. Of several readers one wanting is enough: a
-//! slower one holds nobody. What a reader has not taken waits for it: with as many waiting as may,
-//! a value of changes joins the newest of them, none lost, and any other replaces the oldest,
-//! counted ([`queue::Queue::put`], [`CompiledPipeline::replaced`]); with `waiting=inf` none is. An
-//! observation is no reader: it wants a value only of a section nothing else reads. What a
-//! section's readers ask of it is no value it reads ([`crate::asking`]): hearing it wants no next
-//! one of theirs, so two sections joined both ways do not drive each other; it runs itself,
+//! alone and under the number it had ([`queue::Line::owes`]); of changes, what the section's node
+//! instances that keep something gave is given it by them, told so ([`crate::Anew`]). A reader has
+//! room while fewer values wait for it than its edges let, the knob `waiting` of each ([`KNOBS`],
+//! one by default: the section is one value ahead of it and nothing queues); several edges from one
+//! section into another are taken together, so the smallest holds. Of several readers one wanting
+//! is enough: a slower one holds nobody. What a reader has not taken waits for it: with as many
+//! waiting as may, a value of changes joins the newest of them, none lost, and any other replaces
+//! the oldest, counted ([`queue::Queue::put`], [`CompiledPipeline::replaced`]); with `waiting=inf`
+//! none is. An observation is no reader: it wants a value only of a section nothing else reads.
+//! What a section's readers ask of it is no value it reads ([`crate::asking`]): hearing it wants no
+//! next one of theirs, so two sections joined both ways do not drive each other; it runs itself,
 //! whatever its readers have room for, once another section asks for something else than stood. A
 //! function running apart from its node instance's others that only says what the node instance
 //! wants of such a one makes nobody run either by what it reads of its node instance or is told by

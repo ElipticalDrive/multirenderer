@@ -20,7 +20,9 @@ struct Numbers(Vec<u32>);
 
 fn numbers(name: &'static str) -> Port {
     let upload = |v: &Value| v.downcast_ref::<Numbers>().expect("numbers").0.clone();
-    Port::of::<Numbers>(name).stored(crate::Stored::new(1, upload, |w, _, _| Box::new(Numbers(w.to_vec()))))
+    const FIRST: &[crate::Field] = &[crate::Field { name: "first", word: 0, number: crate::Number::U32 }];
+    let stored = crate::Stored::new(1, upload, |w, _, _| Box::new(Numbers(w.to_vec())));
+    Port::of::<Numbers>(name).stored(crate::Stored { fields: FIRST, ..stored })
 }
 
 struct Added(Vec<u32>);
@@ -227,6 +229,30 @@ fn a_value_held_is_read_once_and_a_knob_set_makes_one_more() {
     assert_eq!((gave(&runs, PURE).len(), number(&runs, SHOWS)), (made.len() + 1, at + 1), "once for the knob");
     drop(writer);
     assert!(shown(&mut p, "out") > last + 100, "it goes on");
+}
+
+/// An input node in a section of input nodes alone takes a field of its value set as a knob, and is
+/// refused any other and to start over, as one of the caller's section is, whether anything ran yet
+/// or not.
+#[test]
+fn a_field_is_set_as_a_knob_alike_in_every_section() {
+    for apart in [false, true] {
+        let (mut p, _) = planted(|s| {
+            let pure = instance(s, Planted::Adds, "pure", (1, 100));
+            let edge = pure.read("a", s.input("Numbers").named("x"));
+            if apart {
+                edge.asynchronous();
+            }
+            show(s, pure);
+        });
+        for k in 1..3 {
+            assert_eq!(p.set_knob("x", "none", 1.0), Err("`Numbers` has no field `none` (it has: first)".into()), "apart {apart}");
+            assert_eq!(p.start_over("x"), Err("`x` is the system's own: it holds no state to start over".into()), "apart {apart}");
+            p.set_knob("x", "first", f64::from(k)).unwrap();
+            p.settle();
+            assert_eq!(shown(&mut p, "out"), 100 + k, "apart {apart}");
+        }
+    }
 }
 
 /// A value set at an input node of the section is new, as one arriving is.

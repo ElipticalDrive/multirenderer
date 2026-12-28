@@ -63,7 +63,7 @@ pub use model::{
 pub use model::{Combined, Emitted, InGrid, Nearest, Unique};
 pub use model::{Bytes, File, FileDecl, Host};
 pub use model::{AtRun, Choices, No, Off, On, offers_chosen};
-pub use model::{Asked, Chooses, Formed, GivesEdge, Holds, HoldsParts, Signature, Sink, TakesEdge, Timer};
+pub use model::{Anew, Asked, Chooses, Formed, GivesEdge, Holds, HoldsParts, Signature, Sink, TakesEdge, Timer};
 pub use model::{Chosen, ElementPart, Has, Laid, Members, Nil, Not, Set, named};
 pub use asynchronous::{AskedInRuns, Paused};
 pub use input::InputElement;

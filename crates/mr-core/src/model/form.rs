@@ -65,6 +65,8 @@ pub struct Signature {
     /// Whether it takes its node instance's [`Timer`], by which it asks to be called: one called one
     /// at a time.
     pub timer: bool,
+    /// Whether it is told that readers begin over ([`crate::Anew`]): one called one at a time.
+    pub anew: bool,
 }
 
 /// What the code of a function written in one of the two forms takes beside its inputs, after
@@ -83,6 +85,8 @@ pub struct Formed {
     /// The native API whose code of it is its path alone: its node instance, which chooses by its
     /// knobs ([`Knobs::with`](fn@crate::Knobs::with)), whatever features it is made with.
     pub by_path: Option<&'static str>,
+    /// Whether it takes that readers begin over ([`crate::Anew`]), called alone then too.
+    pub anew: bool,
 }
 
 /// The edge type of the input of role `ROLE` (the role as a number) of the roles it is
@@ -193,13 +197,13 @@ impl Node {
             self.functions.push(FnDecl {
                 reads: (holds_state && !form.afresh).then_some(Read::State).into_iter().chain(form.takes.iter().map(read)).collect(),
                 writes: form.writes.then_some(Write::State).into_iter().chain(form.gives.iter().map(written)).collect(),
-                apis: apis.iter().copied().filter(|of| match (*of == api, form.timer) {
+                apis: apis.iter().copied().filter(|of| match (*of == api, form.timer || form.anew) {
                     (true, _) => form.native,
-                    (false, timer) => !timer && (!form.writes || has(of, name)),
+                    (false, alone) => !alone && (!form.writes || has(of, name)),
                 }).collect(),
                 chooses: form.chooses,
                 pure: !form.timer,
-                formed: Some(Formed { extent: form.extent, choices: form.choices, held: form.held, timer: form.timer, by_path: code.map(|_| api) }),
+                formed: Some(Formed { extent: form.extent, choices: form.choices, held: form.held, timer: form.timer, anew: form.anew, by_path: code.map(|_| api) }),
                 ..FnDecl::new(name, domain)
             });
         }

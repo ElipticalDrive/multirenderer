@@ -505,6 +505,13 @@ impl Node {
         self.functions.iter().any(FnDecl::takes_timer)
     }
 
+    /// Whether its nodes are told that readers of the changes they give begin over
+    /// ([`crate::Anew`]): every function giving some takes that.
+    pub(crate) fn takes_anew(&self) -> bool {
+        let changes = |f: &&FnDecl| self.outputs.iter().enumerate().any(|(p, o)| o.changes.is_some() && f.writes_output(p));
+        self.functions.iter().filter(changes).count() > 0 && self.functions.iter().filter(changes).all(FnDecl::takes_anew)
+    }
+
     /// Whether what its nodes give follows from what they read alone: every function pure, none
     /// writing its node's state.
     pub(crate) fn keeps_nothing(&self) -> bool {
@@ -695,7 +702,7 @@ mod tests {
         const ON: crate::Feature = crate::Feature { name: "on", doc: "", concerns: &[] };
         let form = || crate::Signature {
             name: "f", called: Called::Plain, takes: vec![], gives: vec![("o", None)], writes: false, afresh: false, chooses: None,
-            extent: false, choices: false, held: None, native: true, timer: false,
+            extent: false, choices: false, held: None, native: true, timer: false, anew: false,
         };
         let ports = || Node {
             inputs: vec![Port::of::<u32>("i").only_with(ON).optional()],

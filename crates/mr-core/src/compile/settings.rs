@@ -32,7 +32,12 @@ struct Setting {
 /// section not holding that one. So are changes a constant gives again, for state of one section
 /// that began again: all others that take them, however many sections on through node instances
 /// holding no state, took them.
-const WITHIN: &str = "all but the section of ";
+pub(super) const WITHIN: &str = "all but the section of ";
+
+/// Why node instance `instance`, an input node or a gate, is not started over.
+pub(crate) fn holds_no_state(instance: &str) -> String {
+    format!("`{instance}` is the system's own: it holds no state to start over")
+}
 
 impl CompiledPipeline {
     /// The value `word` gives knob `knob` of node instance `instance`: a number, or the name of one
@@ -106,7 +111,7 @@ impl CompiledPipeline {
         }
         let switched = match self.switch_knob(instance, knob, value) {
             Some(switched) => switched.map(|()| true)?,
-            None if self.giver(instance).is_ok_and(|g| !crate::input::passed_over(&g.port, knob)) => {
+            None if self.has_field(instance, knob) => {
                 self.keep_input_field(instance, knob, value).map(|()| true)?
             }
             None => match self.unswitched(instance, knob) {
@@ -128,6 +133,14 @@ impl CompiledPipeline {
             self.knobs_changed();
         }
         Ok(())
+    }
+
+    /// Whether `instance` is an input node, in whichever section, to whose value alone `knob` is
+    /// said, as a field of it.
+    fn has_field(&mut self, instance: &str, knob: &str) -> bool {
+        let own = self.giver(instance).ok().map(|g| g.port.clone());
+        let port = own.or_else(|| self.producers.iter().find_map(|p| p.port_of_input(instance).cloned()));
+        port.is_some_and(|p| !crate::input::passed_over(&p, knob))
     }
 
     /// The node instances holding state made of the changes node instance `instance` gives, directly
@@ -588,8 +601,12 @@ impl CompiledPipeline {
         // Those filling state a far machine started over, by the values entering it.
         for n in 0..self.plan.instances.len() {
             let Some(run) = self.far_run(n) else { continue };
-            let slots = run.restarted().into_iter().filter_map(|k| self.plan.instances[n].bound[k]).collect();
-            self.inputs_behind(slots).into_iter().for_each(|i| self.names_restarted(i));
+            let slots: Vec<usize> = run.restarted().into_iter().filter_map(|k| self.plan.instances[n].bound[k]).collect();
+            if slots.is_empty() {
+                continue;
+            }
+            self.inputs_behind(slots.clone()).into_iter().for_each(|i| self.names_restarted(i));
+            self.leave_out(slots, &BTreeSet::from([self.plan.instances[n].id.clone()]).into(), None);
         }
         // Those filling state a producer started over as a value arrived there.
         for i in self.producers.iter().flat_map(|p| p.take_restarted()).collect::<Vec<_>>() {
@@ -855,7 +872,7 @@ impl CompiledPipeline {
         }
         let n = here.ok_or(format!("no node instance `{instance}`"))?;
         if self.plan.instances[n].node.is_empty() {
-            return Err(format!("`{instance}` is the system's own: it holds no state to start over"));
+            return Err(holds_no_state(instance));
         }
         begin(self, n)?;
         for p in apart {
@@ -883,6 +900,7 @@ impl CompiledPipeline {
     /// more than those inputs, which nothing gives again, it takes too.
     pub(super) fn filled_again(&mut self, instances: &[usize]) {
         self.inputs_read(instances).into_iter().for_each(|i| self.names_restarted(i));
+        self.lacks_there(instances);
         instances.iter().for_each(|&n| self.labels.begins(&self.plan.instances[n].id));
         let filled: Vec<usize> = instances.iter().copied().filter(|&n| self.holds_state(n)).collect();
         let slots = filled.iter().flat_map(|&n| self.slots_read(n)).collect();
@@ -914,6 +932,8 @@ impl CompiledPipeline {
         }
         // The places those of the producers read wait at, and the first of what no input node makes.
         let (mut way, mut constants): (Vec<Feed>, Vec<Feed>) = (vec![], vec![]);
+        // Those here that are told of it ([`super::told`]).
+        let mut told = BTreeSet::new();
         let mut i = 0;
         while i < slots.len() {
             let slot = slots[i];
@@ -923,7 +943,9 @@ impl CompiledPipeline {
             if let Some(&source) = self.plan.late.get(&slot).filter(|_| none) {
                 instances.iter().for_each(|n| _ = self.left_out.entry(n.clone()).or_default().insert(source));
             }
-            if self.known.arrives(w) {
+            if self.told.can(w) {
+                told.extend((before.is_none() && self.plan.ports[slot].changes.is_some()).then_some(w));
+            } else if self.known.arrives(w) {
                 let more = |all: &mut Vec<Feed>, of: &[Feed]| of.iter().for_each(|f| if !all.contains(f) { all.push(f.clone()) });
                 if none && before.is_none() {
                     more(&mut way, self.known.way(w));
@@ -946,19 +968,22 @@ impl CompiledPipeline {
                 slots.extend(self.slots_read(w).into_iter().filter(|s| !slots.contains(s)).collect::<Vec<_>>());
             }
         }
+        if !told.is_empty() {
+            self.told.owe(told, instances);
+        }
         if way.is_empty() && constants.is_empty() {
             return;
         }
         // Whoever makes changes of nothing new gives them again, however many sections back. The other
         // states here hold what they took, and those of every other section.
         let states = self.states();
-        let within = states.first().map(|first| format!("{WITHIN}{first}"));
+        let within = states.first().or(instances.first()).map(|first| format!("{WITHIN}{first}"));
         let others = states.difference(instances).cloned().chain(within).collect::<BTreeSet<_>>().into();
         Feed::begin_again_along(&way, &constants, instances, &others);
     }
 
     /// The node instances holding state, by id.
-    fn states(&self) -> BTreeSet<String> {
+    pub(super) fn states(&self) -> BTreeSet<String> {
         (0..self.plan.instances.len()).filter(|&n| self.holds_state(n)).map(|n| self.plan.instances[n].id.clone()).collect()
     }
 
@@ -989,6 +1014,7 @@ impl CompiledPipeline {
             let (left_out, arrived_but) = (self.left_out.clone(), self.arrived_but.clone());
             self.began = Some(Began { left_out, arrived_but, empty: self.empty_now.clone(), waits: self.turns.waits_now(), stood: Default::default(), entered: vec![] });
         }
+        self.arrived_but.extend(self.told_but());
         self.turns.begin(self.stands.taking());
         let (was, arrived) = (std::mem::take(&mut self.left_out), std::mem::take(&mut self.arrived_but));
         if was.is_empty() && arrived.is_empty() && self.turns.none() && !self.stands.leaves_out() {
@@ -1105,7 +1131,7 @@ impl CompiledPipeline {
         if !self.across.iter().any(read) || !slots.iter().all(made) {
             return None;
         }
-        let mark = Mark { since: self.known.since(instance), but: self.none_for(instance), ..Mark::default() };
+        let mark = self.mark_of(instance, &[]);
         Some((slots.into_iter().map(|s| (Crossing::Words(self.output_words(s)), self.slots[s].extent)).collect(), mark))
     }
 
@@ -1131,7 +1157,9 @@ impl CompiledPipeline {
     /// `run`, the calls of node instance `n` alone, the slots whose changes are none for it
     /// ([`CompiledPipeline::left_out`]) holding none meanwhile.
     pub(super) fn leaving_out(&mut self, n: usize, run: impl FnOnce(&mut CompiledPipeline)) {
-        let slots: Vec<usize> = self.left_out.get(&self.plan.instances[n].id).into_iter().flatten().copied().collect();
+        // But what it gives itself, told that others begin over.
+        let slots = self.left_out.get(&self.plan.instances[n].id).into_iter().flatten().copied();
+        let slots: Vec<usize> = slots.filter(|s| !self.plan.instances[n].slots.contains(s)).collect();
         let none = slots.into_iter().map(|s| (s, self.slot_of(s, &[]))).collect();
         self.with_slots(none, run);
     }
@@ -1143,8 +1171,8 @@ impl CompiledPipeline {
     }
 
     /// Whether the value of `slot` is made of input nodes alone, through node instances holding no
-    /// state, and of what is always the same ([`crate::Node::always_the_same`]): given again, they
-    /// make all of it again.
+    /// state, of what is always the same ([`crate::Node::always_the_same`]) and of what is told to
+    /// give it again ([`super::told`]): given again, they make all of it again.
     pub(super) fn given_again(&self, slot: usize) -> bool {
         let (mut slots, mut i) = (vec![slot], 0);
         while i < slots.len() {
@@ -1152,6 +1180,9 @@ impl CompiledPipeline {
             i += 1;
             if self.caller.once.contains(&self.plan.instances[w].id) {
                 return false;
+            }
+            if self.told.can(w) {
+                continue;
             }
             if self.own_input(&self.plan.instances[w].id).is_some() || self.known.given_again(w) || self.plan.instances[w].decl.always_the_same() {
                 continue;
@@ -1213,6 +1244,7 @@ impl CompiledPipeline {
         self.mates.remove(&m);
         self.beside.remove(&m);
         self.timers.begins(m);
+        self.told.begins(m);
     }
 
     /// Those of [`CompiledPipeline::state_inputs`], each to be given whole next, as those

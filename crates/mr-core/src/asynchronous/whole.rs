@@ -62,6 +62,16 @@ impl<'a> Whole<'a> {
         }
     }
 
+    /// Whether node instance `n` is told that readers begin over ([`Node::takes_anew`]), a far
+    /// machine's run as those there are.
+    pub(super) fn takes_anew(&self, n: usize) -> bool {
+        let instance = &self.pipeline.instances[n];
+        match self.gates.iter().find(|g| g.instance == instance.id).and_then(Gate::far) {
+            Some(run) => run.takes_anew(),
+            None => self.node(instance).is_some_and(|c| c.takes_anew()),
+        }
+    }
+
     /// Whether an ordinary edge from `a` to `b` makes them one section's. An input node joins no
     /// sections by being read: whoever reads it, at whatever time, reads the value the caller set
     /// (the gates of its edge are that edge, so its section).

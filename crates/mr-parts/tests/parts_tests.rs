@@ -123,6 +123,7 @@ const LIT: (mr_parts::parts::SurfaceColours, mr_parts::parts::DirectLights, mr_p
 #[path = "switching.rs"] mod switching;
 #[path = "textured_shading.rs"] mod textured_shading;
 #[path = "textures.rs"] mod textures;
+#[path = "told.rs"] mod told;
 #[path = "topology.rs"] mod topology;
 #[path = "triangle_orientation.rs"] mod triangle_orientation;
 #[path = "truth.rs"] mod truth;

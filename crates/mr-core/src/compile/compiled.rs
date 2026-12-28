@@ -1000,6 +1000,7 @@ impl CompiledPipeline {
                 let known = super::Known::of(&plan, arrivals);
                 let compiled = CompiledPipeline {
                     timers: super::timers::Timers::new(&plan, &dynamic),
+                    told: super::told::Told::new(&plan, &dynamic),
                     plan,
                     dynamic,
                     exec,

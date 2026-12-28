@@ -211,6 +211,10 @@ impl CompiledPipeline {
             self.parts.clear();
             self.began = None;
             let holds = self.takes_nothing;
+            // What a far machine started over may be owed something made here.
+            if self.may_tell() && self.far_runs().next().is_some() {
+                self.gather_restarted();
+            }
             self.part("feed the producers", CompiledPipeline::feed_producers);
             self.part("read what is kept on disk", CompiledPipeline::read_kept);
             let out = self.contained(|p| {
@@ -223,7 +227,16 @@ impl CompiledPipeline {
                 p.say_back();
                 let given = |o: &&(String, usize)| p.wants(&o.0) && p.computes(&o.0);
                 let outputs: Vec<_> = p.outputs.iter().filter(given).cloned().collect();
-                let out = p.part("read the outputs back", |p| outputs.into_iter().map(|(name, slot)| of(p, name, slot)).collect());
+                let out = p.part("read the outputs back", |p| {
+                    let mut given = |p: &mut CompiledPipeline, (name, slot): (String, usize)| {
+                        // Told for some reader, it is nothing new to the caller, who took it.
+                        let again = p.given_before(slot).then(|| (slot, p.slot_of(slot, &[])));
+                        let mut out = None;
+                        p.with_slots(again.into_iter().collect(), |p| out = Some(of(p, name, slot)));
+                        out.expect("given")
+                    };
+                    outputs.into_iter().map(|o| given(p, o)).collect()
+                });
                 p.changes_received();
                 p.label_outputs();
                 p.part("keep on disk", CompiledPipeline::keep);
@@ -412,14 +425,13 @@ impl CompiledPipeline {
     fn give(&mut self) {
         let Some((gives, given)) = self.gives.take() else { return };
         let mut beside = vec![];
-        for (of, gifts) in gives.sources() {
-            let (labels, but) = (self.gift_labels(of, gifts, &given), self.none_for(of));
+        for (of, gifts, told) in gives.sources() {
+            let labels = self.gift_labels(of, gifts, &given);
             let kept = self.kept_since(of, (of, gifts), &given, &labels) || self.gave_already(gifts, &given);
-            beside.push((labels, but, kept));
+            beside.push((asynchronous::Mark { labels, ..self.mark_of(of, told) }, kept));
         }
-        let known = std::mem::take(&mut self.known);
         let news = std::mem::take(&mut self.news);
-        gives.give((&known, &news), beside, |g| match g {
+        gives.give(&news, beside, |g| match g {
             asynchronous::Gift::Stored(n) => {
                 let slot = given.iter().find(|g| g.0 == *n).expect("every output made is kept").1;
                 let handed = match self.taken_there(n, slot) {
@@ -430,7 +442,6 @@ impl CompiledPipeline {
             }
             asynchronous::Gift::Open(ids, values, empties) => (asynchronous::Crossing::Words(self.closure_state(ids, values, empties).into()), None),
         });
-        self.known = known;
         self.gives = Some((gives, given));
     }
 
@@ -656,6 +667,7 @@ impl CompiledPipeline {
         let told = |input: &String| self.caller.sources.iter().any(|s| s.0.input() == crate::asking::told_of(input).unwrap_or(input));
         let taken = !self.news.given && !self.caller.answered && self.caller.handed.is_none() && self.caller.waiting.knobs.is_empty() && !self.is_asked_anew();
         taken
+            && self.told_all()
             && asynchronous::settled(&self.producers)
             && self.caller.sources.iter().all(|s| s.0.took_all())
             && !self.caller.restarted.iter().any(told)
@@ -734,7 +746,8 @@ impl CompiledPipeline {
     /// Runs one run: every function of the schedule; `holds`: on what it holds alone.
     fn run(&mut self, holds: bool) {
         let far = self.far_waiting();
-        self.timers.called(self.options.deterministic, holds, far);
+        self.begin_told();
+        self.timers.called(self.options.deterministic, holds, far, &self.told);
         // The last run's values stay in `last` while this run goes: a late edge gives them, a
         // writer not run gives them again, and a new value may take their memory.
         for (s, l) in self.slots.iter_mut().zip(&mut self.last) {

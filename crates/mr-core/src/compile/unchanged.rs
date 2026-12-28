@@ -148,7 +148,7 @@ impl CompiledPipeline {
     /// Whether function `f` of node instance `n` does not run now, as its node instance waits for a
     /// call and nothing it reads is new: its outputs are then the last run's, those of changes empty.
     pub(super) fn waits_now(&mut self, (n, f): (usize, usize)) -> bool {
-        if self.unchanged.all || !self.timers.waits(n) {
+        if self.unchanged.all || !self.timers.waits(n) || self.tells_now((n, f)) {
             return false;
         }
         let instance = &self.plan.instances[n];
@@ -183,6 +183,15 @@ impl CompiledPipeline {
     /// writes sees it changed).
     pub(super) fn runs_now(&mut self, n: usize, f: usize) -> bool {
         if !self.unchanged.counts() {
+            self.unchanged.ran.push((n, f));
+            return true;
+        }
+        // Told that readers begin over, it takes nothing: what it reads is as new to it after.
+        if self.tells_now((n, f)) {
+            for s in super::bind::written(&self.plan.instances[n], f) {
+                *self.counts().slot.entry(s).or_default() += 1;
+            }
+            *self.counts().state.entry(n).or_default() += 1;
             self.unchanged.ran.push((n, f));
             return true;
         }
@@ -297,6 +306,11 @@ impl CompiledPipeline {
     /// Whether the values of `slot` are changes.
     fn of_changes(&self, slot: usize) -> bool {
         self.plan.ports[slot].changes.is_some()
+    }
+
+    /// Whether a function of node instance `n` reads changes.
+    pub(super) fn reads_changes(&self, n: usize) -> bool {
+        (0..self.plan.instances[n].decl.functions.len()).any(|f| self.changes_read(n, f).next().is_some())
     }
 
     /// The slots of changes function `f` of node instance `n` reads.

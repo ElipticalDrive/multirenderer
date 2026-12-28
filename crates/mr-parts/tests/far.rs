@@ -76,7 +76,7 @@ mr_core::parts! {
         FarView = "far_view", RaysKept = "rays_kept", Passing = "passing", Since = "since",
         Counter = "counter", Timely = "timely", Slow = "slow", Sums = "sums", Shining = "shining",
         Parting = "parting", Held = "held", PairedParting = "paired_parting", Summed = "summed",
-        Ending = "ending", Opens = "opens", Asks = "asks", Piles = "piles", Stepper = "stepper",
+        Ending = "ending", Opens = "opens", Asks = "asks", Piles = "piles", Stepper = "stepper", Telling = "telling",
         SummedEnding = "summed_ending", Seen = "seen", RaysEnding = "rays_ending",
         Going = "going", Piecewise = "piecewise", Plus = "plus", Wide = "wide", Paired = "paired", Duet = "duet",
         Dueted = "dueted", HalfA = "half_a", HalfB = "half_b", Tight = "tight", Loose = "loose",
@@ -145,6 +145,10 @@ impl Timely {
         }
         Arc::new(vec![self.0.0])
     }
+}
+
+impl mr_core::GivesEdge<{ Out::steps as usize }> for Out {
+    type Edge = Steps;
 }
 
 impl mr_core::GivesEdge<{ Out::numbers as usize }> for Out {
@@ -422,6 +426,23 @@ impl DynInstance for Summed {
 
     fn words(&self) -> Vec<Vec<u32>> {
         vec![self.1.clone()]
+    }
+}
+
+/// Gives `[n]` in its nth call, and all of them again to who begins over.
+#[derive(Default)]
+struct Telling(Vec<u32>);
+
+#[mr_macros::functions]
+impl Telling {
+    #[function(gives = Out::steps)]
+    fn tell(&mut self, anew: &mr_core::Anew) -> Steps {
+        if anew.is() {
+            return Steps(self.0.clone());
+        }
+        let next = self.0.len() as u32 + 1;
+        self.0.push(next);
+        Steps(vec![next])
     }
 }
 
@@ -966,6 +987,12 @@ fn library() -> Library {
         ..Node::new(mr_core::instance_maker(|_| Box::new(Stepper(0))))
     };
     let stepper = Node { functions: counter.functions.clone(), ..stepper };
+    let telling = Node {
+        outputs: vec![steps("steps")],
+        doc: "One step a run, all told to who begins over.",
+        ..Node::new(mr_core::instance_maker(|_| Box::new(Telling::default())))
+    };
+    let telling = telling.formed(Telling::forms(), "scalar", None);
     let piles_beside = Node {
         inputs: vec![steps("steps"), numbers("numbers")],
         functions: vec![FnDecl { reads: vec![In::steps.read(Access::AtAny), In::numbers.read(Access::AtAny), Read::State], ..sums.functions[0].clone() }],
@@ -1108,6 +1135,7 @@ fn library() -> Library {
         (Planted::Paired.name(), mr_core::node_maker(move || paired.clone())),
         (Planted::PairedParting.name(), mr_core::node_maker(move || paired_parting.clone())),
         (Planted::Stepper.name(), mr_core::node_maker(move || stepper.clone())),
+        (Planted::Telling.name(), mr_core::node_maker(move || telling.clone())),
         (Planted::Held.name(), mr_core::node_maker(move || held.clone())),
         ("narrow", mr_core::node_maker(move || narrow.clone())),
         (Planted::Wide.name(), mr_core::node_maker(move || wide.clone())),
@@ -1130,7 +1158,7 @@ fn library() -> Library {
         (Planted::RaysEnding.name(), mr_core::node_maker(rays_ending)),
         ("elsewhere", mr_core::node_maker(move || elsewhere.clone())),
     ]);
-    let planted = ["opens_over", "opens_number", "asks_twice", "asks_shining", "lets_go", "piles_beside", "tells", "both_steps", "mixed_steps", "summed_all", "halves", "asks_beside", "piles", "sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "in_run", "piecewise", "shining", "paired", "paired_parting", "stepper", "held", "narrow", "wide", "timely", "counter", "counter_shows", "seven_ending", "still", "ending", "failing", "plus", "going", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
+    let planted = ["telling", "opens_over", "opens_number", "asks_twice", "asks_shining", "lets_go", "piles_beside", "tells", "both_steps", "mixed_steps", "summed_all", "halves", "asks_beside", "piles", "sums", "still_a", "still_b", "unmade", "sevens", "rowed", "spread", "cells", "passing", "summed", "summed_ending", "parting", "plus_ending", "dueted", "duet", "half_a", "half_b", "since", "seen", "dull", "glinting", "in_run", "piecewise", "shining", "paired", "paired_parting", "stepper", "held", "narrow", "wide", "timely", "counter", "counter_shows", "seven_ending", "still", "ending", "failing", "plus", "going", "loose", "tight", "far_view", "rays_kept", "rays_ending", "elsewhere", "opens", "asks", "slow", bare::ABOVE, bare::HALVED];
     derived(lib, &planted)
 }
 
@@ -1952,6 +1980,26 @@ fn crossing(case: &str, far: bool) -> mr_core::pipeline::Assembled {
             seen.read(In::numbers, joins.out(Out::more)).asynchronous();
             s.output(seen.out(Out::more)).named("o");
         }
+        // Steps counted twice, made here and counted there or the other way about, each count to
+        // be started over; the edges between ordinary or not.
+        "told_there" | "told_there_apart" | "told_here" | "told_here_apart" => {
+            let there = case.starts_with("told_there");
+            let telling = s.add(Planted::Telling).named("telling");
+            let telling = if there { telling.within(a) } else { telling };
+            let piles = |name: &str| {
+                let piles = s.add(Planted::Piles).named(name);
+                let piles = if there { piles } else { piles.within(a) };
+                let edge = piles.read(In::steps, telling.out(Out::steps));
+                if case.ends_with("apart") {
+                    edge.asynchronous();
+                }
+                piles.out(Out::more)
+            };
+            let both = s.add(Planted::Since).named("both");
+            both.read(In::now, piles("one"));
+            both.read(In::before, piles("two"));
+            s.output(both.out(Out::more)).named("o");
+        }
         // Sums there of a counter here, read as it is or late.
         "entering" | "entering_late" | "started_over" => {
             let kept = s.add(Planted::Summed).named("kept").within(a);
@@ -2580,6 +2628,21 @@ fn a_node_of_a_far_machine_starts_over_there() {
     });
     assert_eq!((given[1][0].1[3], given[2][0].1[3]), (2, 1), "counted to two, then started over");
     assert!(given[2][0].1[0] > given[1][0].1[0], "the sums beside it go on");
+}
+
+/// A node that keeps something is told that a reader begins over across machines too, whichever end
+/// is there: that reader is given all again, the one beside it nothing twice.
+#[test]
+fn a_reader_begun_over_is_given_all_across_machines() {
+    for case in ["told_there", "told_there_apart", "told_here", "told_here_apart"] {
+        let given = alike(case, &["a"], 12, |run, p| match run {
+            4 => p.start_over("one").unwrap(),
+            7 => p.start_over("two").unwrap(),
+            _ => {}
+        });
+        let counts: Vec<&[u32]> = given.iter().map(|g| &g[0].1[..]).collect();
+        assert!(counts[11][0] >= 8 && counts[11][0] == counts[11][1], "{case}: {counts:?}");
+    }
 }
 
 /// A knob set on a node of a far machine keeps its value as a switch here has the far side
@@ -3828,7 +3891,7 @@ fn a_far_side_follows_what_is_asked_of_the_system() {
 const CHANGES_CHILD: &str = "MR_FAR_CHANGES_CHILD";
 
 /// A planted list of steps, a type of changes.
-struct Steps(Vec<u32>);
+pub struct Steps(Vec<u32>);
 
 fn steps(name: &'static str) -> Port {
     let up = |v: &mr_core::Value| v.downcast_ref::<Steps>().expect("steps").0.clone();

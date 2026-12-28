@@ -194,6 +194,8 @@ pub struct Io<'a> {
     pub(crate) numbers: Vec<Option<(u64, u64)>>,
     /// The node instance's timer, where the function takes it ([`Io::timer`]).
     pub(crate) timer: Option<&'a Timer>,
+    /// Whether the call is made for readers that begin over ([`Io::anew`]).
+    pub(crate) anew: crate::Anew,
 }
 
 impl Io<'_> {
@@ -214,6 +216,10 @@ impl Io<'_> {
     /// By which the node instance asks to be called ([`Timer`]): of a function that takes it.
     pub fn timer(&self) -> &Timer {
         self.timer.expect("the function's signature takes a timer")
+    }
+    /// Whether this call is made for readers of the node instance that begin over ([`crate::Anew`]).
+    pub fn anew(&self) -> &crate::Anew {
+        &self.anew
     }
     /// How many cells of its grid a function over a grid covers: one value per cell of each
     /// output it writes at its own index.

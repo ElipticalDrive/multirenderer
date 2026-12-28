@@ -419,6 +419,10 @@ impl FnDecl {
     pub fn takes_timer(&self) -> bool {
         self.formed.is_some_and(|f| f.timer)
     }
+    /// Whether it is told that readers of what it gives begin over ([`crate::Anew`]).
+    pub fn takes_anew(&self) -> bool {
+        self.formed.is_some_and(|f| f.anew)
+    }
     /// Whether what its code gives is its output's finished value, not one item of it: one written
     /// in the form called one at a time ([`crate::Signature`]).
     pub fn gives_finished(&self) -> bool {

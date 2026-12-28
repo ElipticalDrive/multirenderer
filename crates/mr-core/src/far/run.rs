@@ -692,6 +692,10 @@ pub(crate) struct Run {
     takes_timer: bool,
     /// Whether each of them asks for calls or keeps nothing, no such edge between them.
     timed: bool,
+    /// Whether all the changes leaving it are made by node instances told that readers begin over
+    /// ([`Node::takes_anew`]), directly or through others there that keep nothing and read no
+    /// changes entering.
+    takes_anew: bool,
     inputs: Vec<Entering>,
     outputs: Vec<Leaving>,
     told: Told,
@@ -742,6 +746,29 @@ fn member<'a>(port: &'a str, whole: &str) -> Option<&'a str> {
     if rest.is_empty() { Some(rest) } else { rest.strip_prefix('.') }
 }
 
+/// [`Run::takes_anew`] of `there`, no edge between its node instances bringing the value of the run
+/// before.
+fn told_there(there: &There, pipeline: &BuiltPipeline, lib: &Library) -> bool {
+    let of = |id: &str| pipeline.instances.iter().find(|n| n.id == id).and_then(|n| pipeline.declared(lib, n));
+    let changes = |end: &End| of(&end.instance).is_some_and(|c| c.outputs.iter().any(|p| p.name == end.port && p.changes.is_some()));
+    let mut ends: Vec<End> = there.leaving.iter().filter(|e| changes(e)).cloned().collect();
+    let (mut told, mut i) = (false, 0);
+    while let Some(end) = ends.get(i).cloned() {
+        i += 1;
+        let Some(c) = of(&end.instance).filter(|_| on(&there.instances, &end.instance)) else { return false };
+        if c.takes_anew() {
+            told = true;
+        } else if c.keeps_nothing() {
+            let read = pipeline.edges.iter().filter(|e| e.to.instance == end.instance).flat_map(|e| pipeline.sources(&e.from));
+            let read: Vec<End> = read.filter(|s| changes(s) && !ends.contains(s)).collect();
+            ends.extend(read);
+        } else {
+            return false;
+        }
+    }
+    told
+}
+
 /// Made only by the system, from a [`Run`].
 fn made_by_the_system(_: &crate::Knobs) -> Box<dyn DynInstance> {
     unreachable!("a far run's node instance is made by the system")
@@ -757,7 +784,9 @@ impl Run {
         let late = pipeline.edges.iter().any(|e| (e.timing == Timing::Late || e.timing.is_asynchronous()) && within(e));
         let instances = pipeline.instances.iter().filter(|n| on(instances, &n.id));
         let same = |n| pipeline.declared(lib, n).is_some_and(|c| c.keeps_nothing());
+        let takes_anew = !late && told_there(there, pipeline, lib);
         Run {
+            takes_anew,
             keeps_nothing: !late && instances.clone().all(same),
             timed: !late && instances.clone().all(|n| same(n) || pipeline.declared(lib, n).is_some_and(|c| c.takes_timer())),
             takes_timer: instances.clone().any(|n| pipeline.declared(lib, n).is_some_and(|c| c.takes_timer())),
@@ -825,6 +854,11 @@ impl Run {
     /// Whether all its node instances that keep something may ask for calls ([`crate::Timer`]).
     pub(crate) fn is_timed(&self) -> bool {
         self.timed
+    }
+
+    /// Whether it is told that readers of what it gives begin over ([`crate::Anew`]).
+    pub(crate) fn takes_anew(&self) -> bool {
+        self.takes_anew
     }
 
     /// Whether no node instance stands there: it is asked nothing.
@@ -1128,6 +1162,11 @@ impl Running {
         self.run.takes_timer
     }
 
+    /// [`Run::takes_anew`].
+    pub(crate) fn takes_anew(&self) -> bool {
+        self.run.takes_anew
+    }
+
     /// When one there asked to be called next, as the last shot told.
     pub(crate) fn due(&self) -> Option<Instant> {
         self.due
@@ -1218,6 +1257,12 @@ impl Running {
         self.session.left(&inputs.map(|(_, i)| i.name.as_str()).collect::<Vec<_>>());
     }
 
+    /// The changes entering at its inputs `inputs`, by index, in its next call are none new: they are
+    /// for the state there that began over alone.
+    pub(crate) fn given_again(&self, inputs: &[usize]) {
+        self.session.gives_again(&inputs.iter().map(|&k| self.run.inputs[k].name.as_str()).collect::<Vec<_>>());
+    }
+
     /// Has a node instance there start over ([`Session::start_over`]).
     pub(crate) fn start_over(&self, instance: &str) -> Result<(), String> {
         self.changed();
@@ -1289,6 +1334,9 @@ impl DynInstance for Running {
             asked.map(|(name, on)| (view.clone(), name.to_string(), on)).collect::<Vec<Knob>>()
         };
         let knobs = self.run.views.iter().flat_map(asks).collect();
+        if io.anew().is() {
+            self.session.tell_next();
+        }
         let shown = waiting(|| self.session.run(&self.run.told, given, knobs));
         let (shown, warned, (due, awaits)) = shown.unwrap_or_else(|fault| match self.run.named(fault) {
             Fault::Lost(lost) => std::panic::resume_unwind(Box::new(lost)),

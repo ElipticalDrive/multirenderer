@@ -486,6 +486,7 @@ impl CompiledPipeline {
                     self.beside.insert(n, own);
                 }
                 self.timers.goes_on(n, &old.timers, m);
+                self.told.goes_on(n, &old.told, m);
                 self.tell_strategy(n);
             }
             if !map.apart && old.states[m].owner == self.states[n].owner {
@@ -521,6 +522,9 @@ impl CompiledPipeline {
             self.last[s] = std::mem::take(&mut old.last[o]);
             self.scratch[s] = std::mem::take(&mut old.scratch[o]);
         }
+        let owed = |id: &str| if map.apart { here.contains(id) } else { self.plan.instances.iter().any(|n| n.id == id) };
+        let left = old.goes_on_with_a_run();
+        self.told.owed_before(&mut old.told, owed, |m| !left || old.stands.has(m));
         self.stands_as(old, map);
         // Of node instances' outputs alone, each taken over by one slot.
         let slot = |o: &usize| slot_back.get(o).copied();
@@ -580,7 +584,12 @@ impl CompiledPipeline {
         self.empty_now.extend(outputs.into_iter().filter(|&s| self.plan.ports[s].stored.is_none()));
         self.empty_values(fresh);
         self.caller.switched |= !fresh.is_empty();
-        let begins = new.iter().filter(|&&n| self.made_again_for(n).is_none()).chain(fresh).copied().collect::<Vec<_>>();
+        let mut begins = new.iter().filter(|&&n| self.made_again_for(n).is_none()).chain(fresh).copied().collect::<Vec<_>>();
+        // What was still to be given again is so here, by whoever makes it now.
+        let still = self.told.still();
+        begins.extend((0..self.plan.instances.len()).filter(|&n| still.contains(&self.plan.instances[n].id)));
+        begins.sort_unstable();
+        begins.dedup();
         self.filled_again(&begins);
         // An input node begun with them holds no change from before, to be given again: what it
         // gives in the next run is new to all, as compiled alone.

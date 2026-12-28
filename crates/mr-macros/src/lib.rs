@@ -30,7 +30,8 @@
 //!   choices its inputs' offers make,
 //!   `held: O` the parts what it gives holds, a set (`mr_core::Members`), as its readers read
 //!   them, of several outputs those of the one whose type names `O` (its node instance says which: `mr_core::HoldsParts`),
-//!   `timer: &Timer` what a function called one at a time asks for calls by (`mr_core::Timer`).
+//!   `timer: &Timer` what a function called one at a time asks for calls by (`mr_core::Timer`);
+//!   `anew: &Anew` whether readers of the changes it gives begin over (`mr_core::Anew`).
 //! - **The code.** A function that is `pub` is code others are built together with; one that is
 //!   not runs by its node instance alone. A signature alone, `;` in place of a body, is a function
 //!   with code in other APIs alone: rustc checks its types, and nothing calls it natively.
@@ -101,6 +102,8 @@ enum Param {
     Held,
     /// The timer its node instance asks for calls by.
     Timer,
+    /// Whether it is called for readers that begin over.
+    Anew,
 }
 
 /// One function as read from its signature.
@@ -351,6 +354,11 @@ fn read(f: &mut ImplItemFn) -> Result<Option<Function>, Error> {
                 return Err(Error::new(name.span(), "what writes nothing asks for no call: `&mut self` takes a timer"));
             }
             Param::Timer
+        } else if name == "anew" {
+            if !writes {
+                return Err(Error::new(name.span(), "what keeps nothing gives all again as it is: `&mut self` takes this"));
+            }
+            Param::Anew
         } else {
             let (ty, optional) = optional(&arg.ty).map_or((&*arg.ty, false), |inner| (inner, true));
             let takes = takes(ty, &generics)?;
@@ -437,6 +445,7 @@ fn form(f: &Function) -> Tokens {
     let extent = f.params.iter().any(|p| matches!(p, Param::Extent));
     let choices = f.params.iter().any(|p| matches!(p, Param::Choices));
     let timer = f.params.iter().any(|p| matches!(p, Param::Timer));
+    let anew = f.params.iter().any(|p| matches!(p, Param::Anew));
     let roles: Vec<Tokens> = f.said.gives.iter().map(|gives| {
         let port = output(f, gives);
         quote!(::mr_core::Role::name(#port))
@@ -473,6 +482,7 @@ fn form(f: &Function) -> Tokens {
             held: #held,
             native: #native,
             timer: #timer,
+            anew: #anew,
         }
     }
 }
@@ -493,6 +503,7 @@ fn arm(f: &Function) -> Tokens {
             Param::Choices => args.push(quote!(::mr_core::Chooses::choices(&*self))),
             Param::Held => args.push(quote!(held)),
             Param::Timer => args.push(quote!(io.timer())),
+            Param::Anew => args.push(quote!(io.anew())),
             Param::Input { role, takes, optional } => {
                 let edge = taken(role);
                 let role = quote_spanned!(role.span()=> In::#role);

@@ -129,6 +129,7 @@ mod since;
 mod sourced;
 mod take_over;
 mod timers;
+mod told;
 mod turns;
 mod unchanged;
 mod run_of_calls;
@@ -187,6 +188,7 @@ pub(crate) use entered::Arrivals;
 pub(crate) use compiled::{featured, stages};
 pub(crate) use engines::Engine;
 pub(crate) use node_instances::{check_declaration, held_runs_on, plan_instances};
+pub(crate) use settings::holds_no_state;
 pub(crate) use compiled::{Checked, Demand, Laid, Needs};
 pub(crate) use failure::{panic_text, unrefused};
 pub(crate) use late::{carried_late, late_id};
@@ -371,6 +373,8 @@ pub struct CompiledPipeline {
     pieces: HashMap<usize, Vec<(crate::Cells, Value)>>,
     /// By which its node instances ask to be called ([`timers`]).
     timers: timers::Timers,
+    /// Those of them told that readers begin over ([`told`]).
+    told: told::Told,
     /// What runs its producers, and its node instances' calls on their units' cores.
     scheduler: std::sync::Arc<Scheduler>,
     engines: Vec<Engine>,

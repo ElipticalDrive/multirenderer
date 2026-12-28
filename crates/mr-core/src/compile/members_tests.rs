@@ -621,21 +621,32 @@ fn a_part_of_a_member_nobody_reads_is_neither_given_nor_fed() {
 #[test]
 fn knobs_a_type_of_members_states_act_on_the_member_they_name_seeing_every_knob_of_the_node() {
     let set = |p: &mut CompiledPipeline| p.set_input("n.inner.u", &InputElement::of("nest inner u", &[]), vec![7]).unwrap();
-    let shown_with = |fields: &[(&str, i32)]| {
+    // Read as it is, or by an edge that makes the input node a section of its own.
+    let shown_by = |fields: &[(&str, i32)], apart: bool| {
         let text = |s: &Pipeline| {
             let mut n = s.input("nest").named("n");
             for &(name, value) in fields {
                 n = n.field(name, value);
             }
             let r = s.add(Planted::ReadU).named("r");
-            r.read("n", n);
+            let edge = r.read("n", n);
+            if apart {
+                edge.asynchronous();
+            }
             s.output(r.out("out")).named("shown");
         };
         let mut p = CompiledPipeline::compile(&built(text), &nested()).unwrap_or_else(|e| panic!("{e:?}"));
         assert_eq!(p.inputs(), [("n.inner.u".to_string(), "nest inner u".to_string())]);
+        p.settle();
         let given = shown(&mut p, "r");
         set(&mut p);
+        p.settle();
         (given, shown(&mut p, "r"))
+    };
+    let shown_with = |fields: &[(&str, i32)]| {
+        let [here, apart] = [false, true].map(|apart| shown_by(fields, apart));
+        assert_eq!(here, apart, "{fields:?}: in a section of its own");
+        here
     };
     assert_eq!(shown_with(&[]), (100, 107), "at their defaults, as given");
     assert_eq!(shown_with(&[("also", 2)]), (120, 120), "`set` runs at its default, `also` being off its own");

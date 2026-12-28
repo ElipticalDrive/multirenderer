@@ -132,6 +132,7 @@ impl Source {
             readers: self.readers.iter().map(|r| r.part.map(|k| held[k].clone())).collect(),
             made_of: vec![],
             round: 0,
+            told: vec![],
         }
     }
 }
@@ -1147,7 +1148,7 @@ impl Split {
     /// `gift` of producer `k`, of its output `from`, reaches the caller's section as `arrival`, one
     /// value waiting at most, reported under the node instance making it.
     fn give_caller(&mut self, k: usize, (gift, from): (Gift, &End), arrival: Arrival, (by, reads): (ReadBy, Reads)) {
-        self.parts[k].sources.push(Given { instance: arrival.instance.clone(), of: from.instance.clone(), gifts: vec![gift], readers: vec![None], made: vec![true], made_of: vec![], round: 0 });
+        self.parts[k].sources.push(Given { instance: arrival.instance.clone(), of: from.instance.clone(), gifts: vec![gift], readers: vec![None], made: vec![true], made_of: vec![], round: 0, told: vec![] });
         let shown = from.instance.clone();
         self.arrive(None, arrival, Some(1), (shown.clone(), shown), (by, vec![reads]));
     }
@@ -1199,6 +1200,13 @@ impl Split {
         }
         let stand: Vec<bool> = self.parts.iter().map(|p| p.runs(lib, whole.gates, inputs) == Runs::OnNews).collect();
         let constant: Vec<Vec<Arc<Shared>>> = (0..instances.len()).map(|m| {
+            // Told, one that keeps something gives them again too ([`crate::Anew`]), whatever it is
+            // made of.
+            if whole.takes_anew(m) {
+                let callers = self.gives.iter().filter(|_| self.callers.instances.iter().any(|n| n.id == instances[m].id));
+                let held = self.parts.iter().filter(|p| p.instances.contains(&instances[m].id)).map(|p| p.shared.clone());
+                return held.chain(callers.map(|g| g.shared.clone())).collect();
+            }
             if whole.is_input(m) || whole.is_on_edge(m) || of_changes[m] || !changing(m) || behind(m, &handed).iter().any(|&b| whole.is_input(b)) {
                 return vec![];
             }
@@ -1206,6 +1214,17 @@ impl Split {
             held.map(|(p, _)| p.shared.clone()).collect()
         }).collect();
         constant.iter().zip(&mut handed).filter(|(by, _)| !by.is_empty()).for_each(|(_, h)| h.clear());
+        // Per source, those told that it is made of in its section; its queues are told of so.
+        let by = self.parts.iter_mut().map(|p| (p.shared.clone(), &mut p.sources));
+        for (shared, sources) in by.chain(self.gives.iter_mut().map(|g| (g.shared.clone(), &mut g.sources))) {
+            for s in sources {
+                let Some(n) = whole.instance(&s.of) else { continue };
+                let told = behind(n, &handed).into_iter().filter(|&m| whole.takes_anew(m) && constant[m].iter().any(|by| Arc::ptr_eq(by, &shared)));
+                s.told = told.map(|m| instances[m].id.clone()).collect();
+                let of = self.queues.iter_mut().filter(|(line, key, q)| Arc::ptr_eq(line, &shared) && key.0 == s.instance && !matches!(q.by, ReadBy::Observation));
+                of.for_each(|(.., q)| q.told = !s.told.is_empty());
+            }
+        }
         // Per queue values wait in, the node instance they are of, the node instances that node
         // instance hands on, and those of the section reading it (none: the caller's).
         let named = std::mem::take(&mut self.named);

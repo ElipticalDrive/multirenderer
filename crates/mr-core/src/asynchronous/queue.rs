@@ -199,7 +199,7 @@ impl Line {
         let owed: Vec<&Owed> = self.queues.values().filter(|q| !q.unread && q.is_owed()).filter_map(|q| q.owed.as_ref()).collect();
         let all = |of: fn(&Owed) -> &NodeInstances| owed.iter().flat_map(|o| of(o).iter().cloned()).collect::<BTreeSet<_>>().into();
         let whole = owed.iter().any(|o| o.lacking.is_empty());
-        Owed { but: all(|o| &o.but), lacking: if whole { NodeInstances::default() } else { all(|o| &o.lacking) } }
+        Owed { but: all(|o| &o.but), lacking: if whole { NodeInstances::default() } else { all(|o| &o.lacking) }, since: None }
     }
 
     /// What the caller set since the last run began, taken.
@@ -316,6 +316,11 @@ pub(crate) struct Mark {
     /// It is the value given before it, kept, its number that one's: it waits and is taken as any,
     /// so its reader's pace is its maker's as ever, and is nothing new to who holds that one.
     pub(crate) kept: bool,
+    /// It holds all that was given before it, of what can be told that readers begin over
+    /// ([`crate::Anew`]): given first, or told; else it is none for who is owed that.
+    pub(crate) whole: bool,
+    /// Told, it is nothing new but to who is owed it.
+    pub(crate) told: bool,
 }
 
 /// Node instances of a pipeline, by id, in whatever section.
@@ -407,6 +412,10 @@ pub(super) struct Queue {
     /// here: it is new, or began anew. A producer with nothing new to make gives it once more what it
     /// gave.
     owed: Option<Owed>,
+    /// What makes its values can be told that their reader begins over ([`crate::Anew`]): it is, as
+    /// soon as something is owed, and a value alone that says it holds all serves that
+    /// ([`Mark::whole`]).
+    pub(super) told: bool,
     pub(super) by: ReadBy,
     /// Per output, how the section reads it.
     asks: Vec<Reads>,
@@ -430,6 +439,30 @@ pub(super) struct Owed {
     /// The node instances of whatever section whose state lacks them: a value that is none for
     /// these is not what is owed. None named: the section lacks all.
     pub(super) lacking: NodeInstances,
+    /// Where the section lacks all, what state of its that began again meanwhile is owed: a value
+    /// made before that, which serves the section, is none for it.
+    pub(super) since: Option<Arc<Owed>>,
+}
+
+impl Owed {
+    /// It, `more` owed too.
+    fn with(&self, more: &Owed) -> Owed {
+        let but = Arc::new(&*self.but & &*more.but);
+        if !self.lacking.is_empty() && !more.lacking.is_empty() {
+            return Owed { but, lacking: Arc::new(&*self.lacking | &*more.lacking), since: None };
+        }
+        let named = |o: &Owed| if o.lacking.is_empty() { o.since.as_deref().cloned() } else { Some(o.clone()) };
+        let since = [self, more].into_iter().filter_map(named).reduce(|a, b| a.with(&b));
+        Owed { but, lacking: NodeInstances::default(), since: since.map(Arc::new) }
+    }
+
+    /// What is owed yet, a value none for `but` given: what those of `but` that lack it are.
+    fn served(self, but: &NodeInstances) -> Option<Owed> {
+        let owed = if self.lacking.is_empty() { Arc::unwrap_or_clone(self.since?) } else { self };
+        let lacking = &*owed.lacking & &**but;
+        let but = Arc::new(&*owed.but | &(&*owed.lacking - &lacking));
+        (!lacking.is_empty()).then(|| Owed { but, lacking: lacking.into(), since: None })
+    }
 }
 
 /// How a section reads an output of a node instance of another.
@@ -488,6 +521,7 @@ impl Queue {
             begun_again: vec![],
             unread: false,
             owed: Some(Owed::default()),
+            told: false,
             by,
             asks,
             there: vec![None; ports.len()],
@@ -528,31 +562,45 @@ impl Queue {
 
     /// `more` is owed too, with what is already.
     pub(super) fn owe(&mut self, more: &Owed) {
-        self.owed = Some(match &self.owed {
-            Some(was) => Owed {
-                but: Arc::new(&*was.but & &*more.but),
-                lacking: match was.lacking.is_empty() || more.lacking.is_empty() {
-                    true => NodeInstances::default(),
-                    false => Arc::new(&*was.lacking | &*more.lacking),
-                },
-            },
-            None => more.clone(),
-        });
+        self.owed = Some(self.owed.as_ref().map_or_else(|| more.clone(), |was| was.with(more)));
     }
 
     /// A value none for the node instances `but` waits here, or is taken: what is owed of it is
     /// owed no more, but to those of `but` that lack it.
-    fn serve(&mut self, but: &NodeInstances) {
-        self.owed = self.owed.take().filter(|o| !o.lacking.is_disjoint(but)).map(|o| {
-            let lacking = &*o.lacking & &**but;
-            Owed { but: Arc::new(&*o.but | &(&*o.lacking - &lacking)), lacking: lacking.into() }
-        });
+    fn serve(&mut self, Mark { but, whole, .. }: &Mark) {
+        if self.told && !whole {
+            return;
+        }
+        self.owed = self.owed.take().and_then(|o| o.served(but));
     }
 
     /// `mark`, of what the section is given again here, none for the node instances that took it.
     pub(super) fn owed(&self, mut mark: Mark) -> Mark {
         if let Some(owed) = self.owed.as_ref().filter(|_| self.of_changes()) {
             mark.leaves_out(&owed.but);
+        }
+        mark
+    }
+
+    /// `value`, `mark` beside it, just made by what can be told that its reader begins over, as it is
+    /// to wait here: told, it is for who is owed it alone; else it is none for who is, being among
+    /// what is told then.
+    pub(super) fn as_owed(&self, value: &mut [Words], mut mark: Mark) -> Mark {
+        let nothing = match &self.owed {
+            _ if !self.told => false,
+            None => mark.told,
+            Some(_) if mark.told => {
+                mark = self.owed(mark);
+                false
+            }
+            Some(_) if mark.whole => false,
+            Some(owed) => {
+                mark.leaves_out(&owed.lacking);
+                owed.lacking.is_empty()
+            }
+        };
+        if nothing {
+            no_change(&self.changes, value);
         }
         mark
     }
@@ -564,14 +612,16 @@ impl Queue {
         self.of_changes() && (self.owed.is_some() || self.values.iter().any(again))
     }
 
-    /// Whether the section is to be given again what was given here.
+    /// Whether the section is to be given again what was given here: once it took what waits, but of
+    /// a maker told so, who goes on giving.
     pub(super) fn is_owed(&self) -> bool {
-        self.owed.is_some() && self.again.is_none() && self.values.is_empty()
+        self.owed.is_some() && (self.told || self.again.is_none() && self.values.is_empty())
     }
 
     /// It goes on as the queue `now` of a pipeline compiled anew: read as that says, of as many
     /// outputs, where each is read not known until its section took a value of them.
     pub(super) fn read_as(&mut self, now: &Queue) {
+        self.told = now.told;
         if self.asks != now.asks {
             self.asks.clone_from(&now.asks);
             self.changes.clone_from(&now.changes);
@@ -600,7 +650,7 @@ impl Queue {
     pub(super) fn put(&mut self, value: Vec<Words>, mut mark: Mark) {
         // Who is owed it holds it no more.
         mark.kept &= self.owed.is_none();
-        self.serve(&mark.but);
+        self.serve(&mark);
         let alike = self.values.back().is_some_and(|p| p.mark.alike(&mark));
         if !self.has_room() && (alike || !self.of_changes()) {
             if self.of_changes()
@@ -645,7 +695,7 @@ impl Queue {
             // Held by the node instances that took them, what was given is owed the others alone.
             self.owed = None;
             for (q, none) in &before {
-                q.owed.iter().for_each(|o| self.owe(&Owed { but: Arc::new(&*o.but | &**none), lacking: o.lacking.clone() }));
+                q.owed.iter().for_each(|o| self.owe(&Owed { but: Arc::new(&*o.but | &**none), ..o.clone() }));
             }
         }
         let most = before.iter().map(|(q, _)| q.values.len() + usize::from(q.again.is_some())).max();
@@ -700,7 +750,7 @@ impl Queue {
         }
         let first = self.values.pop_front()?;
         let holds = self.owed.is_none() && self.took.is_some() && self.number == first.mark.number;
-        self.serve(&first.mark.but);
+        self.serve(&first.mark);
         self.taken += first.count();
         let mut mark = first.mark;
         mark.kept &= holds;
@@ -753,10 +803,10 @@ impl Queue {
 
     /// It, nothing having waited in it yet.
     fn begun_anew(self) -> Queue {
-        let Queue { carries, ports, changes, most, unread, by, asks, shown, of, .. } = self;
+        let Queue { carries, ports, changes, most, unread, told, by, asks, shown, of, .. } = self;
         let there = vec![None; ports.len()];
         Queue {
-            carries, ports, changes, most, unread, by, asks, shown, of, there,
+            carries, ports, changes, most, unread, told, by, asks, shown, of, there,
             values: VecDeque::new(),
             taken: 0,
             replaced: 0,

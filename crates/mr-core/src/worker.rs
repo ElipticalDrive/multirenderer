@@ -69,6 +69,12 @@ pub(crate) const TOLD: u32 = 6;
 pub(crate) const KNOB: u32 = 7;
 pub(crate) const OVER: u32 = 9;
 pub(crate) const LEFT: u32 = 12;
+/// Of a far machine's pipeline: its next shot gives again all it gave, its reader beginning over
+/// ([`CompiledPipeline::tell_next`]).
+pub(crate) const ANEW: u32 = 15;
+/// Of a far machine's pipeline: the changes its next shot gives at some input nodes were given
+/// before, and are for the state there that began over ([`CompiledPipeline::takes_told`]).
+pub(crate) const AGAIN: u32 = 16;
 /// Of a far machine's pipeline: it starts over, given nothing yet
 /// ([`CompiledPipeline::restart_unfed`]).
 pub(crate) const AFRESH: u32 = 13;

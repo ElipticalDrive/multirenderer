@@ -157,8 +157,8 @@ pub(crate) struct Producer {
     /// Its input nodes filling its node instances' state ([`CompiledPipeline::state_inputs`]).
     pub(crate) state_inputs: Vec<String>,
     /// A section made only of input nodes runs nothing: the caller's values are its values. Per
-    /// such input node, its type's port and its value now.
-    pub(super) fed: HashMap<String, (Port, Vec<u32>)>,
+    /// such input node, what it holds.
+    pub(super) fed: HashMap<String, FedInput>,
     /// Per input node, the value the caller gave it last and its label: the same again is nothing
     /// new ([`Producer::news`]). None: not known, whatever is given is new.
     last: HashMap<String, (Arc<[u32]>, Labelled)>,
@@ -541,6 +541,10 @@ pub(crate) struct Sets {
     pub(crate) label: Labelled,
 }
 
+/// Of an input node the caller is the producer of: its type's port, its value now and its knobs,
+/// which make every value given there ([`crate::input::prepared`]).
+pub(super) type FedInput = (Port, Vec<u32>, Vec<(crate::InputKnob, f64)>);
+
 /// What a value given an input node is to the section holding it ([`Producer::news`]).
 #[derive(Clone, Copy, PartialEq)]
 enum News {
@@ -634,6 +638,10 @@ impl Producer {
     /// Changes a knob of one of its node instances, between two of its runs; the input nodes whose
     /// readers' state started over ([`CompiledPipeline::restarted`]).
     pub(crate) fn set_knob(&mut self, instance: &str, knob: &str, value: f64) -> Result<Vec<String>, String> {
+        // Made only of input nodes: the fields of their values are set as such, before this.
+        if !self.is_task() {
+            return Err(format!("`{instance}` has no knob `{knob}`"));
+        }
         let restarted = self.change(instance, |p| p.set_knob(instance, knob, value).map(|()| p.restarted()))?;
         // As the pipeline states it with the knobs set ([`crate::compile`]'s stages).
         if let Some(n) = Arc::make_mut(&mut self.compiled).instances.iter_mut().find(|n| n.id == instance) {
@@ -646,6 +654,9 @@ impl Producer {
     /// Starts one of its node instances over ([`CompiledPipeline::start_over`]), between two of its
     /// runs; the input nodes whose readers' state did.
     pub(crate) fn start_over(&self, instance: &str) -> Result<Vec<String>, String> {
+        if !self.is_task() {
+            return Err(crate::compile::holds_no_state(instance));
+        }
         self.change(instance, |p| p.start_over(instance).map(|()| p.restarted()))
     }
 
@@ -800,7 +811,9 @@ impl Producer {
         }
         let mut given = vec![];
         for Sets { instance, words, whole, label } in sets {
-            self.fed.get_mut(&instance).expect("an input fed by the caller").1 = words.to_vec();
+            let (port, now, knobs) = self.fed.get_mut(&instance).expect("an input fed by the caller");
+            *now = crate::input::prepared(port, knobs, words.to_vec());
+            let words: Arc<[u32]> = now.clone().into();
             given.push((self.news(&instance, &words, whole.is_some(), &label), instance, words, label));
         }
         let mut line = self.shared.lock();
@@ -835,7 +848,7 @@ impl Producer {
     /// Sets a field of one of its input nodes ([`CompiledPipeline::set_input_field`]) from its next
     /// run on. `label`: that of what entered so far.
     pub(crate) fn set_input_field(&mut self, instance: &str, field: &str, value: f64, label: Labelled) -> Result<(), String> {
-        if let Some((port, now)) = self.fed.get(instance) {
+        if let Some((port, now, _)) = self.fed.get(instance) {
             let words = crate::input::with_fields(port, Some(now.clone()), &[(field.to_string(), value)])?.expect("fields given");
             return self.give(vec![Sets { instance: instance.into(), words: words.into(), whole: None, label }]);
         }
@@ -868,7 +881,7 @@ impl Producer {
     /// Whether a run of it took all it was given: values set, knobs, what is asked of it.
     fn took_all(&self) -> bool {
         let took = self.shared.compiled().as_ref().is_none_or(|r| {
-            r.finished.is_none() && !(r.anew && r.runs != Runs::OnArrival) && !r.compiled.is_asked_anew()
+            r.finished.is_none() && !(r.anew && r.runs != Runs::OnArrival) && !r.compiled.is_asked_anew() && !r.compiled.is_to_tell()
         });
         took && self.shared.lock().set.is_empty()
     }
@@ -997,7 +1010,8 @@ impl Producer {
         self.stated = stated(inputs, &self.instances);
         let mut given = vec![];
         for i in own() {
-            if let Some((port, now)) = self.fed.get_mut(&i.instance).filter(|f| f.0.ty != i.port().ty) {
+            self.fed.get_mut(&i.instance).into_iter().for_each(|f| f.2 = i.knobs().to_vec());
+            if let Some((port, now, _)) = self.fed.get_mut(&i.instance).filter(|f| f.0.ty != i.port().ty) {
                 self.last.remove(&i.instance);
                 *port = i.port().clone();
                 *now = i.given().cloned().unwrap_or_else(|| crate::input::empty(i.port()));
@@ -1106,11 +1120,11 @@ pub(super) fn start(mut part: Section, lib: &Library, gates: &[Gate], inputs: &[
     let called = called(&arrivals);
     let arriving: HashSet<String> = arrivals.iter().map(|a| a.instance.clone()).collect();
     // Made only of input nodes: nothing to run, the caller's values are its values.
-    let fed: HashMap<String, (Port, Vec<u32>)> = match only_inputs(&pipeline, inputs) {
+    let fed = match only_inputs(&pipeline, inputs) {
         true => inputs
             .iter()
             .filter(|i| instances.contains(&i.instance))
-            .map(|i| (i.instance.clone(), (i.port().clone(), i.given().cloned().unwrap_or_else(|| crate::input::empty(i.port())))))
+            .map(|i| (i.instance.clone(), (i.port().clone(), i.given().cloned().unwrap_or_else(|| crate::input::empty(i.port())), i.knobs().to_vec())))
             .collect(),
         false => HashMap::new(),
     };

@@ -89,12 +89,14 @@ impl CompiledPipeline {
     /// Calls function `f` of node instance `n` through native engine `e`.
     pub(super) fn native_call(&mut self, n: usize, f: usize, e: usize, cells: Option<&Cells>) {
         let extent = self.known_extent(n, f);
+        self.enters_again(n);
         let grids = self.grids(n, f);
         let fitted = self.fitted(n, f, extent);
         let mut io = io_of(&self.plan, &self.slots, (n, f), (extent, cells), &fitted, (&self.counted.open_calls, &self.feeds, &self.numbers));
         io.keys_wanted = self.keys_wanted((n, f));
         io.grids = grids;
         io.timer = self.timers.of(n);
+        io.anew = crate::Anew(self.tells_now((n, f)));
         let instance = &self.plan.instances[n];
         let own = self.own_fn.get(&(n, f)).copied().unwrap_or(f);
         let (object, own) = match &instance.decl.beside {
@@ -121,6 +123,7 @@ impl CompiledPipeline {
             }
         }
         self.hold_arrived(n);
+        self.told.was_called(n);
     }
 
     /// `v`, what function `f` of node instance `n` put on output `p` in native engine `e`: of the
@@ -191,6 +194,7 @@ pub(super) fn io_of<'a>(
         newer: Some(newer),
         numbers: instance.bound.iter().enumerate().map(|(i, s)| s.filter(|_| instance.decl.inputs.get(i).is_some_and(|p| p.reads_number)).and_then(|s| numbers[s])).collect(),
         timer: None,
+        anew: crate::Anew::default(),
     };
     for (i, m) in crate::members::standing(&instance.knobs.members_in) {
         io.inputs[i] = io.inputs[m];

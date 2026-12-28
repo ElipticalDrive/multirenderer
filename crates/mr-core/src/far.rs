@@ -782,6 +782,20 @@ impl Session {
         state.left = state.change(&self.at, message).is_ok();
     }
 
+    /// What reads it here begins over: the next shot gives again all that is made there by node
+    /// instances told so ([`CompiledPipeline::tell_next`]). A connection lost by it is found so by
+    /// that shot.
+    fn tell_next(&self) {
+        _ = self.state().change(&self.at, Out::new().u32(worker::ANEW));
+    }
+
+    /// The changes the next shot gives at the input nodes `names` there were given before
+    /// ([`CompiledPipeline::takes_told`]); a connection lost as in [`Session::tell_next`].
+    fn gives_again(&self, names: &[&str]) {
+        let message = names.iter().fold(Out::new().u32(worker::AGAIN).u64(names.len() as u64), |m, name| m.str(name));
+        _ = self.state().change(&self.at, message);
+    }
+
     /// The input nodes there filling state that started over since this was last asked
     /// ([`CompiledPipeline::restarted`]). Asking takes them.
     fn restarted(&self) -> Vec<String> {
@@ -1033,6 +1047,17 @@ fn caller(
             let instance = m.str().ok()?;
             Some(changed(renderer, move |p| p.start_over(&instance)))
         }
+        worker::AGAIN => {
+            let names = worker::list(m, In::str).ok()?;
+            Some(changed(renderer, move |p| {
+                p.takes_told(&names);
+                Ok(())
+            }))
+        }
+        worker::ANEW => Some(changed(renderer, |p| {
+            p.tell_next();
+            Ok(())
+        })),
         worker::LEFT => {
             let once = worker::list(m, In::str).ok()?;
             Some(changed(renderer, move |p| {

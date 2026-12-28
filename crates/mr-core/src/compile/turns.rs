@@ -15,7 +15,7 @@ use std::{
 };
 
 use crate::model::{Domain, Read};
-use super::{CompiledPipeline, Slot};
+use super::{CompiledPipeline, Slot, told::TOLD};
 
 /// A slot of changes and the words a node instance takes of it.
 pub(super) type Taken = (usize, Arc<[u32]>);
@@ -74,6 +74,12 @@ impl Turns {
             turns.push_back(Turn { but, ..Turn::default() });
         }
         turns.back_mut().expect("one at least").words.entry(slot).or_default().push(words);
+    }
+
+    /// Node instance `id` takes nothing in the run beginning, what it is to take in those after.
+    pub(super) fn waits_for_next(&mut self, id: &str) {
+        let none = Turn { but: BTreeSet::from([TOLD.to_string()]), ..Turn::default() };
+        self.waiting.entry(id.into()).or_default().push_front(none);
     }
 
     /// What node instance `id` is still to take of slots that `filled` says are given again whole
@@ -181,7 +187,11 @@ impl CompiledPipeline {
             }
         }
         let turns = self.turns.waiting.get_mut(&id).expect("it takes turns");
-        let mut now = turns.pop_front().expect("one at least").words;
+        let Turn { but, words: mut now } = turns.pop_front().expect("one at least");
+        // Nothing came meanwhile: it is not called for that.
+        if but.contains(TOLD) && turns.iter().all(|t| t.words.is_empty()) {
+            turns.clear();
+        }
         if turns.is_empty() {
             self.turns.waiting.remove(&id);
         }

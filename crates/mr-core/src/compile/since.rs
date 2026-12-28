@@ -167,6 +167,11 @@ impl Known {
         self.constants.get(&n).map_or(&[], Vec::as_slice)
     }
 
+    /// Whether any arriving node instance hands on such changes ([`Known::constants`]).
+    pub(super) fn has_constants(&self) -> bool {
+        self.constants.values().any(|c| !c.is_empty())
+    }
+
     /// Whether arriving node instance `n` holds the last value that arrived in a run nothing
     /// arrives in.
     pub(super) fn holds(&self, n: usize) -> bool {

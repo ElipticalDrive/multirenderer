@@ -423,6 +423,11 @@ impl Input {
         &self.instance
     }
 
+    /// Its knobs with their values ([`knobs`]).
+    pub(crate) fn knobs(&self) -> &[(crate::InputKnob, f64)] {
+        &self.knobs
+    }
+
     /// Its type's port, holding the parts its readers read ([`crate::parts`]).
     pub(crate) fn port(&self) -> &Port {
         &self.port
