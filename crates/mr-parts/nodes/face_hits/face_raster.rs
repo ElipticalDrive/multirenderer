@@ -11,7 +11,7 @@ use crate::edges::{
     camera_data,
 };
 use crate::nodes::face_hits::{In, Out};
-use mr_core::{Access, Combine, Node, DynInstance, FnDecl, InputRole, Io, OutputRole};
+use mr_core::{Access, Combine, Node, DynInstance, FnDecl, InputRole, Io, Nearest, OutputRole};
 
 pub struct NodeInstance {
     tmax: f32,
@@ -141,11 +141,16 @@ impl NodeInstance {
         let cam: &camera::Value = io.read(In::camera);
         let faces: &faces::Value = io.read(In::faces);
         let screen = io.extent;
-        let (values, near) = ray_query::nearest_wins(held, io, faces.iter(), |i, count, face, landed| {
-            hits(self, i, count, screen, &**cam, face, landed, (held, held))
-        });
-        io.write::<laid::Value>(Out::hits, Arc::new(laid::HitField::of(held.bits(), &values)));
-        ray_query::put_distances(io, Out::hits, &near);
+        let mut nearest = Nearest::new(screen, Hit::miss(held));
+        let mut landed = vec![];
+        let (count, faces) = io.items(faces.iter());
+        for (i, face) in faces {
+            hits(self, i, count, screen, &**cam, face, &mut landed, (held, held));
+            nearest.of_item(i);
+            nearest.extend(landed.drain(..));
+        }
+        io.write::<laid::Value>(Out::hits, Arc::new(laid::HitField::of(held.bits(), nearest.values())));
+        io.write_keys(Out::hits, &nearest);
     }
 }
 

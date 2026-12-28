@@ -573,19 +573,14 @@ pub fn spot(_: &Spot, _: [u32; 2], _: [u32; 2], v: &u32, near: &mut Vec<(u32, f3
 impl DynInstance for Spot {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v: &Vec<u32> = io.read(In::v);
-        let count = count(io.extent);
-        let (mut near, mut best) = (vec![0; count], vec![None; count]);
-        for &v in io.indices().filter_map(|i| v.get(i as usize)).filter(|&&v| v != 0) {
-            let (i, d) = spot_of(v);
-            if best[i as usize].is_none_or(|b| d < b) {
-                best[i as usize] = Some(d);
-                near[i as usize] = v;
-            }
+        let mut near = mr_core::Nearest::new(io.extent, 0);
+        for (i, &v) in io.indices().filter_map(|i| Some((i, v.get(i as usize)?))).filter(|&(_, &v)| v != 0) {
+            let (at, d) = spot_of(v);
+            near.of_item(i);
+            near.put(at, d, v);
         }
-        io.write(Out::near, near);
-        if io.keys_asked(Out::near) {
-            io.write_keys(Out::near, &best);
-        }
+        io.write_keys(Out::near, &near);
+        io.write(Out::near, near.into_values());
     }
 }
 

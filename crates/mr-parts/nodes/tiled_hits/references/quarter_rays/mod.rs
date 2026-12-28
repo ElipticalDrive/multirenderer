@@ -18,7 +18,7 @@ use crate::edges::{
     voxel_volume,
 };
 use crate::nodes::tiled_hits::{In, Out};
-use mr_core::{Access, Combine, Node, DynInstance, FnDecl, InputRole, Io, OutputRole};
+use mr_core::{Access, Combine, Emitted, Node, DynInstance, FnDecl, InputRole, Io, OutputRole, Unique};
 
 pub struct NodeInstance {
     tmax: f32,
@@ -75,11 +75,16 @@ fn run(instance: &NodeInstance, io: &mut Io) {
     let query = ray_query::input(io, In::query);
     let tiles: &tiles::Value = io.read(In::tiles);
     let screen = io.extent;
-    let (children, values) = ray_query::settled(held, screen[0] as usize * screen[1] as usize, tiles.iter(), |i, count, t, out, landed| {
-        quarter(instance, i, count, screen, &**cam, &query, t, out, landed, (held, held))
-    });
-    io.write::<tiles::Value>(Out::children, Arc::new(children));
-    io.write::<laid::Value>(Out::hits, Arc::new(laid::HitField::of(held.bits(), &values)));
+    let (mut children, mut hits) = (Emitted::default(), Unique::new(screen, Hit::miss(held)));
+    let (mut given, mut landed) = (vec![], vec![]);
+    let (count, tiles) = io.items(tiles.iter());
+    for (i, t) in tiles {
+        quarter(instance, i, count, screen, &**cam, &query, t, &mut given, &mut landed, (held, held));
+        children.extend(given.drain(..));
+        hits.extend(landed.drain(..).map(|(k, _, hit)| (k, hit)));
+    }
+    io.write::<tiles::Value>(Out::children, Arc::new(children.into_values()));
+    io.write::<laid::Value>(Out::hits, Arc::new(laid::HitField::of(held.bits(), hits.values())));
 }
 
 pub fn node() -> Node {

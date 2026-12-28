@@ -108,6 +108,7 @@ const NODE: ThingKind = ThingKind {
     made_of: &[
         "FnDecl", "Shape", "KnobShape", "Samplings", "StatedSteps", "OwnFacts", "DynInstance", "AsAny", "Io", "InstanceRef", "Group",
         "Choices", "AtRun", "No", "On", "Off", "Signature", "Formed", "Chooses", "Grouped", "Timer",
+        "Nearest", "Unique", "Combined", "Emitted", "InGrid",
     ],
     all: nodes,
     promises: &[

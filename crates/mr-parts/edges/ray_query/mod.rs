@@ -1117,60 +1117,6 @@ pub(crate) fn held_out(k: &Knobs, output: impl OutputRole) -> mr_core::PartBits 
     PARTS.iter().enumerate().filter(|(_, p)| k.gives(output, p.name)).fold(0, |m, (b, _)| m | 1 << b)
 }
 
-/// The hits of a scatter and their distances (infinite for a miss): `landed` of each item of
-/// those the call `io` is given (its index in the whole set, the set's item count, the item, a
-/// list to fill with the pixel, the distance and the hit of each pixel it lands on) over the
-/// pixels of the call's grid, the nearest hit per pixel winning, of equally near ones the first.
-pub(crate) fn nearest_wins<S: Members, T>(
-    gives: S,
-    io: &Io,
-    items: impl ExactSizeIterator<Item = T>,
-    mut landed: impl FnMut(u32, u32, T, &mut Vec<(u32, f32, Hit<S>)>),
-) -> (Vec<Hit<S>>, Vec<f32>) {
-    let size = io.extent[0] as usize * io.extent[1] as usize;
-    let mut near = vec![f32::INFINITY; size];
-    let mut values = vec![Hit::miss(gives); size];
-    let mut list = vec![];
-    let (count, items) = io.items(items);
-    for (i, item) in items {
-        landed(i, count, item, &mut list);
-        for (k, t, hit) in list.drain(..) {
-            if t < near[k as usize] {
-                (near[k as usize], values[k as usize]) = (t, hit);
-            }
-        }
-    }
-    (values, near)
-}
-
-/// The hits of a descent over tiles: `entered_is_hit` of each item (its index, the item count, the
-/// item, a list for the children it gives, a list for the pixel and the hit of each pixel it
-/// settles) over `size` pixels; the children and the hits (the last landed on a pixel wins).
-pub fn settled<S: Members, T, C>(
-    gives: S,
-    size: usize,
-    items: impl ExactSizeIterator<Item = T>,
-    mut step: impl FnMut(u32, u32, T, &mut Vec<C>, &mut Vec<(u32, f32, Hit<S>)>),
-) -> (Vec<C>, Vec<Hit<S>>) {
-    let mut values = vec![Hit::miss(gives); size];
-    let (mut children, mut landed) = (vec![], vec![]);
-    let count = items.len() as u32;
-    for (i, item) in items.enumerate() {
-        step(i as u32, count, item, &mut children, &mut landed);
-    }
-    for (k, _, hit) in landed {
-        values[k as usize] = hit;
-    }
-    (children, values)
-}
-
-/// The distances at the output `to` as its keys if a reader wants them (`None` for a miss).
-pub(crate) fn put_distances(io: &mut Io, to: impl OutputRole, near: &[f32]) {
-    if io.keys_asked(to) {
-        io.write_keys(to, &near.iter().map(|&t| t.is_finite().then_some(t)).collect::<Vec<_>>());
-    }
-}
-
 /// Hits as a family of elements stating the parts ([`PARTS`]): a container of hits (a field of
 /// them, one per pixel) holds the hits holding what its readers read.
 pub struct Hits;

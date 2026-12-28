@@ -646,10 +646,34 @@ fn apis() -> (&'static str, &'static str) {
     mr_parts::planted::apis(&mr_parts::library())
 }
 
-/// A list of words; `items`: one that splits, as its stored form, into runs of items.
+/// A list of words; `items`: one that splits, as its stored form, into runs of items, or [`Dealt`].
 fn words(name: &'static str, items: bool) -> mr_core::Port {
     let p = mr_parts::planted::list(name, apis());
-    if items { p.splits_as_stored(mr_core::Across::Never) } else { p }
+    if items { p.splits_as_stored(mr_core::Across::Never).splits::<Dealt>() } else { p }
+}
+
+/// A list of words dealt out in turn, the first to the last member: a later member's items lie
+/// between an earlier one's, and before all of them.
+struct Dealt;
+
+impl mr_core::Split for Dealt {
+    const NAME: &'static str = "dealt";
+    type Value = Vec<u32>;
+    type Piece = Vec<u32>;
+    const REACH: mr_core::Across = mr_core::Across::Never;
+    fn count(v: &Vec<u32>) -> usize {
+        v.len()
+    }
+    fn shares([w, h]: [u32; 2], members: usize) -> Vec<Cells> {
+        let of = |k: usize| (0..w * h).skip(members - 1 - k).step_by(members);
+        (0..members).map(|k| Cells::new(of(k).map(|i| i..i + 1))).collect()
+    }
+    fn piece(v: &Vec<u32>, cells: &Cells) -> Vec<u32> {
+        cells.of(v, 1).flatten().copied().collect()
+    }
+    fn join(pieces: Vec<(Cells, Vec<u32>)>, _: Option<Vec<u32>>) -> Vec<u32> {
+        mr_core::split::joined(pieces, 1)
+    }
 }
 
 /// Once: `out` the items 0..ITEMS shuffled, `size` the grid's.
@@ -812,19 +836,14 @@ struct Near;
 
 impl DynInstance for Near {
     fn call(&mut self, _: usize, io: &mut Io) {
-        let mut mark = vec![0u32; (io.extent[0] * io.extent[1]) as usize];
-        // The indices past the eighth have none, which the keys handed need not say.
-        let mut best = [None; 8];
+        let mut mark = mr_core::Nearest::new(io.extent, 0u32);
         for (i, &v) in io.items(io.read::<Vec<u32>>(In::r#in).iter()).1 {
             let (k, t) = near_of(i, v);
-            if best[k as usize].is_none_or(|b| t < b) {
-                (best[k as usize], mark[k as usize]) = (Some(t), i + 1);
-            }
+            mark.of_item(i);
+            mark.put(k, t, i + 1);
         }
-        io.write(Out::mark, mark);
-        if io.keys_asked(Out::mark) {
-            io.write_keys(Out::mark, &best);
-        }
+        io.write_keys(Out::mark, &mark);
+        io.write(Out::mark, mark.into_values());
     }
 }
 
@@ -900,8 +919,9 @@ fn a_scatter_on_a_work_group_joins_the_members_grids_by_its_combine() {
 }
 
 /// The items landing on one index at different distances, the nearest in the first share, in the
-/// last or equally near in several: on a work group the grid is that of one unit, the first of
-/// equally near ones winning. A node handing no keys fails the run, named.
+/// last or equally near in several: on a work group the grid is that of one unit, the lowest item
+/// of equally near ones winning, whether the members' items lie one after the other or are dealt
+/// out in turn. A node handing no keys fails the run, named.
 #[test]
 fn a_nearest_wins_scatter_on_a_work_group_joins_by_the_keys_its_members_hand() {
     let lib = library();
@@ -914,12 +934,16 @@ fn a_nearest_wins_scatter_on_a_work_group_joins_by_the_keys_its_members_hand() {
         }
     }
     assert!(want[..3].iter().all(|&w| w > ITEMS * 2 / 3) && want[3..6].iter().all(|&w| (1..=8).contains(&w)), "{want:?}");
-    for members in [0, 2, 3] {
+    for (members, by) in [(0, None), (2, None), (3, None), (2, Some("dealt")), (3, Some("dealt"))] {
+        let mut g = scattering(Planted::ItemsNearest, &[Out::mark], members, false);
+        if members > 0 {
+            mr_testing::instance_mut(&mut g, "cut").by = by.map(Into::into);
+        }
         for deterministic in [false, true] {
-            let mut p = made(&scattering(Planted::ItemsNearest, &[Out::mark], members, false), &lib, deterministic);
+            let mut p = made(&g, &lib, deterministic);
             for _ in 0..2 {
                 let got: std::collections::HashMap<_, _> = mr_testing::stored_words(&mut p);
-                assert_eq!(got["mark"], want, "{members} members, deterministic {deterministic}");
+                assert_eq!(got["mark"], want, "{members} members, by {by:?}, deterministic {deterministic}");
             }
         }
     }

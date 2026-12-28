@@ -158,8 +158,8 @@ pub struct Io<'a> {
     pub(crate) unread: Vec<bool>,
     /// Per output, whether the system asks for its nearest-wins scatter's keys.
     pub(crate) keys_wanted: Vec<bool>,
-    /// Per output, the keys handed.
-    pub(crate) keys: Vec<Option<Vec<u32>>>,
+    /// Per output, the keys handed, as [`super::won`] says.
+    pub(crate) keys: Vec<Option<Vec<u64>>>,
     /// The pipeline's count of calls through open values' dynamic code.
     pub(crate) open_calls: std::sync::Arc<crate::OpenCalls>,
     /// Per input, its port's stored form.
@@ -265,16 +265,14 @@ impl Io<'_> {
     pub fn wanted(&self, role: impl OutputRole) -> bool {
         self.wants(self.placed(1, "output", role))
     }
-    /// Whether the system asks for the keys of the output of the role `role`, a nearest-wins
-    /// scatter: then the call must hand them ([`Io::write_keys`]), or it fails.
-    pub fn keys_asked(&self, role: impl OutputRole) -> bool {
-        self.keys_wanted.get(self.placed(1, "output", role)).copied().unwrap_or(false)
-    }
-    /// Hands the distance that won at each index of the grid of the output of the role `role` (`None`
-    /// where nothing landed; indices past the end none), when [`Io::keys_asked`].
-    pub fn write_keys(&mut self, role: impl OutputRole, nearest: &[Option<f32>]) {
+    /// Hands the distance and the item that won at each index of the grid of the output of the role
+    /// `role`, written from `nearest`, where the system asks for them: a call writing a nearest-wins
+    /// scatter hands them, or it fails there.
+    pub fn write_keys<E>(&mut self, role: impl OutputRole, nearest: &Nearest<E>) {
         let at = self.placed(1, "output", role);
-        self.keys[at] = Some(keys_of(nearest));
+        if self.keys_wanted.get(at).copied().unwrap_or(false) {
+            self.keys[at] = Some(nearest.keys().to_vec());
+        }
     }
     /// The place of the port of the role `role` among its node's inputs (`side` 0) or outputs (1).
     fn placed(&self, side: usize, what: &str, role: impl Role) -> usize {
@@ -318,9 +316,9 @@ impl Io<'_> {
     }
 }
 
-/// The keys ([`crate::nearest_key`], 0 for none) of the distances that won.
-fn keys_of(nearest: &[Option<f32>]) -> Vec<u32> {
-    nearest.iter().map(|d| d.map_or(0, crate::nearest_key)).collect()
+/// The keys of the distances that won ([`super::won`], 0 for none), their items not told.
+fn keys_of(nearest: &[Option<f32>]) -> Vec<u64> {
+    nearest.iter().map(|d| d.map_or(0, |d| super::won(crate::nearest_key(d), u32::MAX))).collect()
 }
 
 /// What code a native API built sees when it runs: what its bindings are bound to (by the
@@ -363,7 +361,7 @@ pub(crate) enum Bound<'a> {
     Input(Option<&'a Value>),
     Output(Option<Value>),
     /// [`crate::Bind::Keys`]: whether asked for, and the keys handed.
-    Keys(bool, Option<Vec<u32>>),
+    Keys(bool, Option<Vec<u64>>),
     Other,
 }
 
@@ -428,7 +426,8 @@ impl<'a> Group<'a> {
     pub fn wants_keys(&self, k: usize) -> bool {
         matches!(self.binds[k], Bound::Keys(true, _))
     }
-    /// Hands the keys bound at `k`, as [`Io::write_keys`].
+    /// Hands the keys bound at `k`: the distance that won at each index (`None` where nothing
+    /// landed; indices past the end none).
     pub fn put_keys(&mut self, k: usize, nearest: &[Option<f32>]) {
         match &mut self.binds[k] {
             Bound::Keys(_, v) => *v = Some(keys_of(nearest)),

@@ -181,7 +181,8 @@ pub enum Bind {
 /// The key of a nearest-wins scatter's distance (at least 0): larger is nearer, never 0, so
 /// keys compare as the distances do, reversed ([`Bind::Keys`], [`crate::Io::write_keys`]).
 pub fn nearest_key(distance: f32) -> u32 {
-    u32::MAX - distance.max(0.0).to_bits()
+    // The sum makes 0 of -0, whose bits are not those of 0.
+    u32::MAX - (distance.max(0.0) + 0.0).to_bits()
 }
 
 /// A round's value joined into the value of the rounds before it ([`Backend::join`]), as an

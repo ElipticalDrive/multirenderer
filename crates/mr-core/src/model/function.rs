@@ -240,9 +240,9 @@ impl Out {
 pub enum Combine {
     /// Each value comes with a distance; the nearest wins (ties: any of them). An index
     /// nothing lands on holds what the function states as empty. Where the system asks
-    /// ([`Io::keys_asked`], [`Group::wants_keys`]: the scatter's grids are joined, those of the
+    /// ([`Io::write_keys`], [`Group::wants_keys`]: the scatter's grids are joined, those of the
     /// rounds it is read after or those of the shares its node is split into),
-    /// the function also hands it the distance that won at each index ([`Io::write_keys`]), as
+    /// the function also hands it the distance that won at each index, and its item, as
     /// the built code of every API does ([`crate::Bind::Keys`]).
     Nearest,
     /// Each index is written at most once (by one call, once); an index nothing lands on holds
@@ -256,7 +256,7 @@ pub enum Combine {
 
 impl Combine {
     /// Whether a scatter of it hands the key that won at each index where the system asks
-    /// ([`crate::Io::keys_asked`]): the grids of rounds and of shares join by those keys.
+    /// ([`crate::Io::write_keys`]): the grids of rounds and of shares join by those keys.
     pub fn keyed(self) -> bool {
         match self {
             Combine::Nearest => true,
@@ -266,8 +266,9 @@ impl Combine {
     /// Joins `from`, a later grid of the scatter (elements of `size` words), into `into`, the
     /// join so far of earlier ones of the same extent, by this combine: unique, each index
     /// nothing landed on so far (all its words zero) taken from `from`; nearest wins, each index
-    /// whose key in `keys` (`from`'s, then the join's, one per index) is strictly nearer, with
-    /// its key (among equally near ones the earlier); stated, each index combined by `stated`,
+    /// whose key in `keys` (`from`'s, then the join's, one per index: a distance and an item) is
+    /// strictly higher, with its key (of equally near ones the lower item's, the earlier where the
+    /// keys tell none); stated, each index combined by `stated`,
     /// the native code of the type's combine ([`crate::CombineCode::Native`]). Keys and that code
     /// are asked only by the combine that needs them.
     pub fn join_words(
@@ -275,7 +276,7 @@ impl Combine {
         size: usize,
         into: &mut [u32],
         from: &[u32],
-        keys: Option<(&[u32], &mut [u32])>,
+        keys: Option<(&[u64], &mut [u64])>,
         stated: Option<crate::NativeCombine>,
     ) {
         assert_eq!(into.len(), from.len(), "a scatter's grid changed size between the grids joined");

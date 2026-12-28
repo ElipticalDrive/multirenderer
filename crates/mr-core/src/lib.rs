@@ -64,6 +64,7 @@ pub use model::{
     AskedBy, Field, Follows, Keeps, KnobDecl, Knobs, Library, Loss, Departs, StatedSteps, Steps, MakeNode, MakeAsking, MakeKnown, MakeInstance, MakeNodeType, Meaning, Measure, Meets, MeetsTest, MetaField, MetaValue, Mode, NodeType, Need, Number, OnBroken, Out, OutputOf, OutputRole, OwnFacts, in_steps, PartBits, Parts, Passed, Port, PortRole, ChangesJoin, PILE_FLOOR, end_to_end, Rank, Read, Receiver, Region, Role, Said, SaidBack, InputKnob, KnobShape, Samplings, Shape, Spacing, Stored, Takes, Test, Tested, TypeFn, TypePart, Use, Value, Within, Write,
     Variant, chosen, chosen_code, code_item, node_maker, node_of, known_maker, measure_of, Combining, CombineCode, NativeCombine, Form, FormCode, NativeForm, instance_maker, tested_by, unsaid, variant,
 };
+pub use model::{Combined, Emitted, InGrid, Nearest, Unique};
 pub use model::{AtRun, Choices, No, Off, On, offers_chosen};
 pub use model::{Asked, Chooses, Formed, GivesEdge, Grouped, Signature, TakesEdge, Timer};
 pub use model::{Chosen, ElementPart, Has, Laid, Members, Nil, Not, Set, Valued, made_with, named};

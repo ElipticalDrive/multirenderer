@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::{Value, backend::{Buf, Join, Plan}, model::{Combine, Out, Write}};
+use crate::{Value, backend::{Buf, Join, Plan}, model::{Combine, Out, Write, tells, untold, won}};
 use super::{CompiledPipeline, failure::{Invalid, Why}, order::Block};
 
 /// An edge marked `iterated`, while compiling: the input it binds (node instance, input), the input
@@ -26,16 +26,16 @@ pub(super) struct Rounds {
     pub(super) collect: Vec<(usize, Out)>,
 }
 
-/// A nearest-wins scatter's keys (`Bind::Keys`), handed by native code or held on an engine
-/// (engine, buffer, words).
+/// A nearest-wins scatter's keys: handed by native code, each a distance and its item
+/// ([`crate::model::won`]), or held on an engine (engine, buffer, words: `Bind::Keys`).
 pub(super) enum Keys {
-    Handed(Vec<u32>),
+    Handed(Vec<u64>),
     Held(usize, Buf, usize),
 }
 
 /// The grids of a scatter joined so far, in the output's stored form: their words and, of a
 /// keyed combine, the key each index holds.
-type Joint = (Vec<u32>, Vec<u32>);
+type Joint = (Vec<u32>, Vec<u64>);
 
 /// A value read after the rounds, joined over them on the device of engine `e`: its buffer, its
 /// number of elements and the room for them, and a nearest-wins scatter's keys.
@@ -185,7 +185,9 @@ impl CompiledPipeline {
                 match how {
                     Out::Emit | Out::Work => joined.entry(slot).or_default().extend(words),
                     Out::Scatter(combine, _) => {
+                        // Of equally near values the earlier round's, whatever their items.
                         let keys = if combine.keyed() { self.host_keys(slot) } else { vec![] };
+                        let keys = keys.into_iter().map(untold).collect();
                         self.join_grid(slot, combine, grids.entry(slot).or_default(), words, keys);
                     }
                     Out::One | Out::Whole(_) | Out::Callable => unreachable!("not joined"),
@@ -220,7 +222,7 @@ impl CompiledPipeline {
     /// into `joint`, the join of the grids before it (none: it is the join so far), by the combine
     /// through the slot's stored form: the one join of a scatter's grids on the host, whether
     /// rounds or the shares of a split wrote them ([`Combine::join_words`]).
-    fn join_grid(&self, slot: usize, combine: Combine, joint: &mut Option<Joint>, words: Vec<u32>, mut keys: Vec<u32>) {
+    fn join_grid(&self, slot: usize, combine: Combine, joint: &mut Option<Joint>, words: Vec<u32>, mut keys: Vec<u64>) {
         let size = self.plan.ports[slot].stored.expect("checked: a scatter joined has a stored form").words;
         // Handed for fewer indices than the grid has: nothing landed on the rest.
         keys.resize(if combine.keyed() { words.len() / size } else { 0 }, 0);
@@ -233,8 +235,13 @@ impl CompiledPipeline {
     }
 
     /// `slot` the join of `grids`, the whole grids the shares of its writer scattered into, in
-    /// order, each with its keys where they are asked for ([`CompiledPipeline::keyed`]).
-    pub(super) fn joined_by_combine(&mut self, slot: usize, combine: Combine, grids: Vec<(Value, Vec<u32>)>) {
+    /// order, each with its keys where they are asked for ([`CompiledPipeline::keyed`]). Of equally
+    /// near values the lowest item's wins, whichever share it is in; where a share does not tell its
+    /// items, the earlier share's.
+    pub(super) fn joined_by_combine(&mut self, slot: usize, combine: Combine, mut grids: Vec<(Value, Vec<u64>)>) {
+        if !grids.iter().all(|(_, keys)| keys.iter().all(|&k| tells(k))) {
+            grids.iter_mut().for_each(|(_, keys)| keys.iter_mut().for_each(|k| *k = untold(*k)));
+        }
         let stored = self.plan.ports[slot].stored.expect("checked: a scatter in shares has a stored form");
         let mut joint = None;
         for (grid, keys) in grids {
@@ -352,9 +359,9 @@ impl CompiledPipeline {
 
     /// The keys a native call of node instance `n` handed, by slot, of `keys` per output: those
     /// `wanted`. One not handed fails the call.
-    pub(super) fn handed(&self, n: usize, wanted: &[bool], keys: Vec<Option<Vec<u32>>>) -> HashMap<usize, Vec<u32>> {
+    pub(super) fn handed(&self, n: usize, wanted: &[bool], keys: Vec<Option<Vec<u64>>>) -> HashMap<usize, Vec<u64>> {
         let instance = &self.plan.instances[n];
-        let taken = |(p, keys): (usize, Option<Vec<u32>>)| {
+        let taken = |(p, keys): (usize, Option<Vec<u64>>)| {
             let keys = keys.unwrap_or_else(|| panic!("{} did not hand the keys of its nearest-wins scatter `{}`", instance.id, instance.decl.outputs[p].name));
             (instance.slots[p], keys)
         };
@@ -370,11 +377,15 @@ impl CompiledPipeline {
         }
     }
 
-    /// The keys the last run of `slot`'s writer handed, as words on the host.
-    pub(super) fn host_keys(&mut self, slot: usize) -> Vec<u32> {
+    /// The keys the last run of `slot`'s writer handed, on the host; of those held on an engine the
+    /// items are not told.
+    pub(super) fn host_keys(&mut self, slot: usize) -> Vec<u64> {
         match self.take_keys(slot) {
             Keys::Handed(keys) => keys,
-            Keys::Held(e, buf, words) => self.download(e, &buf, words),
+            Keys::Held(e, buf, words) => {
+                let keys = self.download(e, &buf, words);
+                keys.into_iter().map(|k| if k == 0 { 0 } else { won(k, u32::MAX) }).collect()
+            }
         }
     }
 

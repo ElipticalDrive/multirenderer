@@ -459,17 +459,13 @@ struct Land;
 impl DynInstance for Land {
     fn call(&mut self, _: usize, io: &mut Io) {
         let v: &Vec<u32> = io.read(In::v);
-        let mut best: Vec<Option<(f32, u32)>> = vec![None; 8];
-        for (i, &x) in v.iter().enumerate() {
-            let b = &mut best[(x % 8) as usize];
-            if b.is_none_or(|(d, _)| (x as f32) < d) {
-                *b = Some((x as f32, i as u32));
-            }
+        let mut near = mr_core::Nearest::new([8, 1], 0);
+        for (i, &x) in (0..).zip(v) {
+            near.of_item(i);
+            near.put(x % 8, x as f32, i + 1);
         }
-        io.write(Out::near, Near(best.iter().map(|b| b.map_or(0, |(_, i)| i + 1)).collect()));
-        if io.keys_asked(Out::near) {
-            io.write_keys(Out::near, &best.iter().map(|b| b.map(|(d, _)| d)).collect::<Vec<_>>());
-        }
+        io.write_keys(Out::near, &near);
+        io.write(Out::near, Near(near.into_values()));
     }
 }
 

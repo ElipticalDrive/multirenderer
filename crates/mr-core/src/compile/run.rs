@@ -9,10 +9,10 @@ use super::{CompiledPipeline, Slot, Source, bind::written, failure::Failure, nat
 
 /// What a share of a split call wrote, in the order of the outputs, and by slot the keys of its
 /// nearest-wins scatters.
-type Share = (Vec<Value>, HashMap<usize, Vec<u32>>);
+type Share = (Vec<Value>, HashMap<usize, Vec<u64>>);
 
 /// What a member's native call left in its [`Io`], per output: the values, and the keys handed.
-type Left = (Vec<Option<Value>>, Vec<Option<Vec<u32>>>);
+type Left = (Vec<Option<Value>>, Vec<Option<Vec<u64>>>);
 
 /// One output of a run: the output node's name, its type ([`crate::Port::category_name`]), its
 /// value in its stored form and, when its writer wrote it over a grid, that grid's width and
